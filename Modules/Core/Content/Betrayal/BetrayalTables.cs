@@ -8,9 +8,10 @@ namespace GameServer.Modules.Betrayal;
 /// </summary>
 public static class BetrayalTables
 {
-    /// <summary>A BetrayalJobs row a mission in a map can be: the two a server places with objects and monsters alone.
-    /// BaseDefence (1, Fortification) and LabDefence (4, Research) need the level generator's own fort and laboratory.</summary>
-    public enum Job { Unassigned = 0, Transportation = 2, Intervention = 3 }
+    /// <summary>The map jobs as indexed by BetrayalJobs and the terrain-generation job mask.</summary>
+    public enum Job { Unassigned = 0, Fortification = 1, Transportation = 2, Intervention = 3, Research = 4 }
+
+    public const string LaboratoryFeature = "BetrayalLaboratory";
 
     /// <summary>A Syndicate member who leads a mission: the BetrayalTargets row (the board and the MakeChoice name it by
     /// row), its Id, its division (BetrayalJobsKey) and its monster (MonsterVarietiesKey).</summary>
@@ -31,7 +32,7 @@ public static class BetrayalTables
 
     internal static int MoreLife(int level) => lifeScaling.GetValueOrDefault(level);
     static (ushort NpcRow, ushort AudioRow)? junArrivalCart, junArrivalIntervention, junGenericIntro,
-        junChoicesCart, junChoicesIntervention, junInterrogate;
+        junChoicesCart, junChoicesIntervention, junInterrogate, junFailedCart;
     static Dictionary<(int TargetRow, int Cue), DialogueEntry[]> dialogue = [];
 
     /// <summary>The CoreLeagues row of Betrayal, looked up by its Id (a bit of MapDisableLeagues).</summary>
@@ -40,10 +41,7 @@ public static class BetrayalTables
     /// <summary>The Rulesets row JobAssassinationRules, the Intervention's (the 0x1f and the 0x2c9 name it).</summary>
     public static byte? AssassinationRules => assassinationRules;
 
-    /// <summary>The members who lead a mission: the BetrayalTargets rows whose division is Transportation or Intervention
-    /// and that have a monster, in table order. The others are in a division a map mission here does not place
-    /// (Fortification, Research), in none (Haku, Hillock, Cameria, Riker) or not on the board at all (Catarina and the
-    /// rows without a division).</summary>
+    /// <summary>The BetrayalTargets with an assigned map division and a monster variety, in table order.</summary>
     public static IReadOnlyList<Member> Members => members;
     public static IReadOnlyList<Member> Targets => targets;
     public static IReadOnlyList<Member> Candidates => candidates;
@@ -53,6 +51,7 @@ public static class BetrayalTables
     public static (ushort NpcRow, ushort AudioRow)? JunChoicesCartAudio => junChoicesCart;
     public static (ushort NpcRow, ushort AudioRow)? JunChoicesInterventionAudio => junChoicesIntervention;
     public static (ushort NpcRow, ushort AudioRow)? JunInterrogateAudio => junInterrogate;
+    public static (ushort NpcRow, ushort AudioRow)? JunFailedCartAudio => junFailedCart;
 
     /// <summary>Reads the module's tables; called from the module's <c>Load</c>.</summary>
     public static void LoadGameData()
@@ -63,17 +62,17 @@ public static class BetrayalTables
             .Where(r => r.Index > 0 && r.IntOrNull("MonsterVarietiesKey") is >= 0 and <= ushort.MaxValue)
             .Select(r => new Member(r.Index, r.TextOrNull("Id") ?? "", (Job)(r.IntOrNull("BetrayalJobsKey") ?? 0),
                 (ushort)r.Int("MonsterVarietiesKey")) { Rank = r.IntOrNull("BetrayalRanksKey") ?? 0 })];
-        members = [.. targets.Where(m => m.Job is Job.Transportation or Job.Intervention)];
-        candidates = [.. targets.Where(m => m.Job is Job.Unassigned or Job.Transportation or Job.Intervention)];
+        members = [.. targets.Where(m => m.Job is >= Job.Fortification and <= Job.Research)];
+        candidates = [.. targets.Where(m => m.Job is >= Job.Unassigned and <= Job.Research)];
         lifeScaling = ClientTables.TableOrEmpty("BetrayalTargetLifeScalingPerLevel")
             .Where(row => row.IntOrNull("Level") is > 0)
             .ToDictionary(row => row.Int("Level"), row => row.Int("MoreLife"));
-        junArrivalCart = junArrivalIntervention = junGenericIntro = junChoicesCart = junChoicesIntervention = junInterrogate = null;
+        junArrivalCart = junArrivalIntervention = junGenericIntro = junChoicesCart = junChoicesIntervention = junInterrogate = junFailedCart = null;
         foreach (var r in ClientTables.TableOrEmpty("NPCTextAudio"))
         {
             string? id = r.TextOrNull("Id");
             if (id is not ("JunOrtoiCloseToCart" or "JunOrtoiAssassinationOngoingArrival" or "JunOrtoiGenericMissionIntro"
-                or "JunOrtoiOnCompletionCart" or "JunOrtoiAssassinationOverArrival" or "JunOrtoiIfRelease"))
+                or "JunOrtoiOnCompletionCart" or "JunOrtoiAssassinationOverArrival" or "JunOrtoiIfRelease" or "JunOrtoiOnFailureCart"))
                 continue;
             int[] npcs = r.Ints("NPCs");
             if (npcs.Length == 0 || npcs[0] is < 0 or > ushort.MaxValue || r.Index is < 0 or > ushort.MaxValue) continue;
@@ -84,6 +83,7 @@ public static class BetrayalTables
                 case "JunOrtoiAssassinationOngoingArrival": junArrivalIntervention = entry; break;
                 case "JunOrtoiGenericMissionIntro": junGenericIntro = entry; break;
                 case "JunOrtoiOnCompletionCart": junChoicesCart = entry; break;
+                case "JunOrtoiOnFailureCart": junFailedCart = entry; break;
                 case "JunOrtoiAssassinationOverArrival": junChoicesIntervention = entry; break;
                 case "JunOrtoiIfRelease": junInterrogate = entry; break;
             }

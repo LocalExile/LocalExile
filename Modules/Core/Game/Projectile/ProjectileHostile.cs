@@ -1,3 +1,4 @@
+using GameServer.Core;
 using System.Net.Sockets;
 using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Login;
@@ -5,9 +6,13 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    internal const int BoneHuskConeMortar = 6336;
+    internal const int SpectralSawblade = 6577;
     internal const int IgnaVaalFireball = 3368;
     internal const int AntalieVaalBurningArrow = 3379;
     internal const int AntalieIceShot = 2275;
+    internal const int WurmSpitLaunch = 3849, WurmSpitImpact = 7405;
+    internal const int FelixCausticTrap = 703;
 
     // Development fallback for lobbed skills without a radius stat, in cells. The Sand Spitter's native straight
     // projectile uses direct contact and never this fallback.
@@ -68,14 +73,17 @@ public static partial class Game
         var effects = m.Effects;
         int? grantedEffect = a.Effect ?? a.ReleaseEffect;
         bool toruulThrow = grantedEffect is int throwEffect && IsToruulSpectralThrow(throwEffect);
+        bool tulShield = TulShield.Handles(m, grantedEffect);
+        var kosisSword = KosisSwords.For(m.Variety, grantedEffect);
         var skill = grantedEffect is int sourceEffect ? NativeMonsterSkillStats(SkillsFor(player), sourceEffect, m.Level) : null;
         int SkillStat(uint key) => NativeMonsterStat(skill, key);
         int count = (int)Math.Clamp((long)projectile.Count + effects.AdditionalProjectiles - m.Mods.Effects.AdditionalProjectiles
             + SkillStat(Stat.NumberOfAdditionalArrows), 1, 256);
-        projectile = projectile with { Count = count };
+        bool murgethTrunk = MurgethTree.Skill(m.Variety, grantedEffect ?? -1) && grantedEffect == MurgethTree.Trunk;
+        projectile = projectile with { Count = tulShield || kosisSword is not null || murgethTrunk ? 1 : count };
         int EffectStat(uint id) => effects[id];
         int nativeEffect = grantedEffect ?? -1;
-        bool ballLightning = MonsterBallLightningArt(nativeEffect) is not null;
+        string? ballLightningArt = MonsterBallLightningArt(nativeEffect);
         bool scaleAnimation = SkillStat(Stat.MortarProjectileScaleAnimationSpeedInsteadOfProjectileSpeed) != 0;
         int IncreasedSpeed(uint key) => scaleAnimation ? 0 : EffectStat(key);
         int RawSpeed(uint key) => scaleAnimation ? 0 : ActorScale.Saturate((long)EffectStat(key) + SkillStat(key));
@@ -90,6 +98,9 @@ public static partial class Game
             aim = from + (aim - from).Rotate((random.NextDouble() - .5) * spread);
             speed = Math.Max(.1, speed * (1 + (random.NextDouble() * 2 - 1) * variation));
         }
+        if (projectile.AimOffsetRadians != 0)
+            aim = from + (aim - from).Rotate(projectile.AimOffsetRadians);
+
         double distance = Math.Max(1, (aim - from).Length);
         var toward = (aim - from).Unit;
         // The release point: the clip's contact keyframe along the line to the aim (the Spitter's lies 4.2 cells behind a
@@ -119,6 +130,22 @@ public static partial class Game
         // Retain the legacy landing model for server-created lobbed skills. Native straight mortar attacks use
         // their cell-based minimum range and scattered destinations above, not this untraced lob model.
         double landing = Math.Max(0.5, Math.Max((aim - origin).Length, projectile.MinimumRange / WorldUnits.PerCell - ahead));
+        if (nativeEffect == BoneHuskConeMortar && projectile.Lobbed && SkillStat(Stat.MortarConeAngle) is > 0 and var coneDegrees)
+        {
+            double cone = Math.Clamp(coneDegrees, 1, 360) * Math.PI / 180;
+            double minimum = projectile.MinimumRange / WorldUnits.PerCell;
+            double maximum = Math.Max(minimum, projectile.SpreadRadius / WorldUnits.PerCell);
+            double range = Math.Clamp((aim - from).Length, minimum, maximum);
+            var forward = (aim - from).Unit;
+            var rng = AreaRng(player);
+            nativeTargets = new ProjectileVector[projectile.Count];
+            for (int i = 0; i < projectile.Count; i++)
+            {
+                double angle = ((i + rng.NextDouble()) / projectile.Count - .5) * cone;
+                nativeTargets[i] = from + forward.Rotate(angle) * range;
+            }
+            origin = from;
+        }
         var target = projectile.Lobbed ? origin + toward * landing : aim;
         var profile = MonsterProjectileProfile(projectile, speed, landing, Math.Max(distance, a.Range) * 1.5 + 5);
         profile = profile with
@@ -126,6 +153,16 @@ public static partial class Game
             // Each Greust spear already rolled its speed at the animation release.
             SpeedVariationPercent = greustBarrage ? 0 : Math.Clamp(SkillStat(Stat.ProjectileSpeedVariationPlusPct), 0, 99),
         };
+        if (m.Variety?.Row == 4688 && a.Effect == FelixCausticTrap && a.FromTrapOrMine && a.Ground is { } caustic)
+            profile = profile with
+            {
+                Range = Math.Max(.5, (aim - origin).Length),
+                EndArea = new("Caustic Arrow impact", caustic.Radius * effects.AreaScaleFactor),
+                EndAreaReasons = new HashSet<ProjectileEndReason>
+                {
+                    ProjectileEndReason.Distance, ProjectileEndReason.Enemy, ProjectileEndReason.Terrain,
+                },
+            };
         if (a.Effect == 5572 && a.Summon is not null)
             profile = profile with { DirectDamage = false, EndArea = null };
         if (!profile.Lobbed)
@@ -174,6 +211,33 @@ public static partial class Game
                 },
             };
         }
+        if (m.Variety?.Row == 5312 && nativeEffect == 6655 && profile.EndArea is { } firstImpact
+            && SkillStat(Stat.NumberOfChains) > 0)
+        {
+            var second = profile with
+            {
+                Id = "Metadata/Projectiles/MatriarchFireMortar2",
+                Count = 1,
+                Range = firstImpact.Radius * 2,
+                HideVisual = false,
+                EndArea = firstImpact with
+                {
+                    Stage = "Matriarch fire mortar second impact",
+                    Multiplier = DamageFactor(SkillStat(Stat.FireMortarSecondHitDamagePlusPctFinal)),
+                },
+            };
+            profile = profile with
+            {
+                Id = "Metadata/Projectiles/MatriarchFireMortar1",
+                EndArea = firstImpact with { Stage = "Matriarch fire mortar first impact" },
+                EndEmission = new(second)
+                {
+                    EndReasons = new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing },
+                },
+            };
+        }
+        if (murgethTrunk)
+            profile = profile with { Range = Math.Max(.5, (target - origin).Length) };
         if (a.Effect == 5107 && profile.Lobbed)
             profile = profile with { GroundChains = Math.Clamp(SkillStat(Stat.NumberOfChains), 0, 32) };
         if (SkillStat(Stat.LightningTrapProjectilesLeaveShockingGround) != 0
@@ -192,6 +256,28 @@ public static partial class Game
                     ChildPayload = parent => parent is HostileProjectileOffense source
                         ? source with { OnEnd = at => PlaceHostileGround(player, id, shockGround, groundStats, at,
                             shockGround.ArtCells, groundMs / 1000d) }
+                        : parent,
+                },
+            };
+        }
+        if (m.Variety?.Row == 4189 && nativeEffect == 2905
+            && SkillStat(Stat.ProjectilesDropGroundFire) != 0
+            && SkillStat(Stat.BaseProjectileGroundEffectDuration) is > 0 and var fireMs
+            && GroundKindOf("Fire", SkillStat(Stat.GroundFireArtVariation)) is { ArtCells: > 0 } fire)
+        {
+            int fireDamage = SkillStat(Stat.ProjectileSkillDotGroundFireAreaDamagePerMinute);
+            if (fireDamage <= 0) fireDamage = SkillStat(Stat.BaseProjectileSkillDotGroundFireAreaDamagePerMinute);
+            if (fireDamage <= 0) fireDamage = (int)Math.Clamp(30 * a.Damage.MaxTotal, 1, int.MaxValue);
+            var groundStats = new Dictionary<uint, int> { [Stat.BaseFireDamageTakenPerMinute] = fireDamage };
+            var marker = new ProjectileProfile(projectile.Metadata)
+                { HideVisual = true, DirectDamage = false, Speed = 1, Range = .01 };
+            profile = profile with
+            {
+                TravelEmission = new(marker, Interval: Math.Max(1, ProjectileRuntime.Time(fire.ArtCells / speed)))
+                {
+                    ChildPayload = parent => parent is HostileProjectileOffense source
+                        ? source with { OnEnd = at => PlaceHostileGround(player, id, fire, groundStats,
+                            at, fire.ArtCells, fireMs / 1000d) }
                         : parent,
                 },
             };
@@ -229,15 +315,33 @@ public static partial class Game
             a = a with { Damage = a.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Cold,
                     Own(Stat.SkillPhysicalDamagePctToConvertToCold))) };
         }
-        if (ballLightning)
+        if (ballLightningArt is not null)
         {
             profile = BallLightningPulses("BallLightning", profile, SkillStat);
             if (profile.Pulse is { } pulse)
-                profile = profile with
-                {
-                    Pulse = pulse with { Radius = SkillArea.Radius(SkillStat(Stat.ActiveSkillBaseAreaOfEffectRadius), SkillStat, spell: true) },
-                };
+            {
+                int radius = SkillStat(Stat.ActiveSkillBaseAreaOfEffectRadius);
+                if (radius == 0 && ballLightningArt == HarbingerCatalog.BallLightningProjectile)
+                    radius = 20;
+                profile = profile with { Pulse = pulse with { Radius = SkillArea.Radius(radius, SkillStat, spell: true) } };
+            }
         }
+        if (nativeEffect == SpectralSawblade && SkillStat(Stat.ProjectilesBounceRandomlyTerrainOnly) != 0)
+        {
+            int variance = SkillStat(Stat.ProjectilesBounceMaxVarianceDeg);
+            profile = profile with
+            {
+                Range = Math.Max(1, SkillStat(Stat.ProjectilesBounceMaxTravelDistanceAllBounces)),
+                TerrainBounceLegRange = Math.Max(0, SkillStat(Stat.ProjectilesBounceMaxTravelDistancePerBounce)),
+                TerrainBounces = Math.Clamp(SkillStat(Stat.ProjectilesBounceRandomlyOnCollisionXTimes), 0, 256),
+                RandomTerrainBounce = variance == 0,
+                TerrainBounceVarianceRadians = variance * Math.PI / 180,
+                Pierce = -1, Chain = 0, Fork = 0, Split = 0, StopOnEnemy = false,
+            };
+        }
+        bool defiledSaw = DefiledExtractorSawblade.Handles(m.Variety, a.Effect);
+        if (defiledSaw) profile = DefiledExtractorSawblade.Flight(profile);
+        if (tulShield) profile = TulShield.Profile(profile, SkillStat);
         if (toruulThrow)
         {
             double deceleration = ToruulDeceleration(SkillStat(Stat.SpectralThrowDecelerationOverride));
@@ -251,25 +355,53 @@ public static partial class Game
                 HitRule = new(ProjectileHitScope.Projectile),
             };
         }
+        var wurmImpact = m.Variety?.Row == 2832 && a.Effect == WurmSpitLaunch
+            ? m.Kit.FirstOrDefault(skill => skill.Effect == WurmSpitImpact)?.Attack : null;
+        if (wurmImpact is { AreaRadius: > 0 })
+            profile = profile with
+            {
+                DirectDamage = false,
+                Range = profile.Lobbed ? landing : Math.Max(.5, (target - origin).Length),
+                EndArea = new("Wurm spit impact", wurmImpact.AreaRadius * effects.AreaScaleFactor),
+                EndAreaReasons = new HashSet<ProjectileEndReason>
+                {
+                    ProjectileEndReason.Distance, ProjectileEndReason.Terrain, ProjectileEndReason.Landing,
+                },
+            };
         if (nativeTargets is not null)
             profile = profile with { ContactCells = SkillsFor(player).ProjectileContactCells(projectile.Metadata) };
+        MaybeQueuePurunaNova(session, m, grantedEffect, sequence, aim);
         var owner = session.ActorKey(id, m);
         double flightCells = projectile.Lobbed ? landing : (aim - origin).Length;
         var presentation = MonsterProjectilePresentation(SkillsFor(player).Clips(projectile.Metadata), flightCells / profile.Speed);
         if (release?.Point is { } launch) presentation = (presentation ?? new ProjectilePresentation()) with { LaunchHeight = launch.HeightSteps };
+        string? groundImpactArt = wurmImpact is null ? projectile.LandingArt
+            : "Metadata/Effects/Spells/discharge_03/discharge_core.ao";
+        if (groundImpactArt is { } landingArt)
+            presentation = (presentation ?? new ProjectilePresentation()) with
+            {
+                EventEffect = value => value.Kind == ProjectileEventKind.Area ? landingArt : null,
+                EffectAnimatedFlags = 8,
+                EffectLifetime = ProjectileRuntime.Time(1.4),
+            };
         Console.WriteLine($"[gateway] {session.Player.Connection.Remote} monster 0x{id:x} ({m.Label}) releases {projectile.Metadata} from {origin}"
             + $" ({ahead:0.0} cells toward the aim, {(release?.Point is { } up ? up.HeightSteps.ToString() : "default")} steps up"
             + $"{(release is null ? "" : $", clip {release.Clip} at {release.Fraction:0.000} of the attack{(release.FacesAway ? ", facing away" : "")}")})"
             + $" aim={aim}{(projectile.Lobbed ? $" lands at {target} ({landing:0.0} cells)" : "")}");
+        var projectileArea = player.Area;
         return new ProjectileUse(profile, owner, owner, 2, origin, target)
-            { ProjectileTargets = nativeTargets, ReturnAnchor = toruulThrow ? owner : null,
+            { ProjectileTargets = nativeTargets, ReturnAnchor = toruulThrow || tulShield ? owner : null,
                 TargetPierce = target => target.Id == player.Id && PlayerStat(player, Stat.ProjectilesAlwaysPierceYou) != 0,
-                Payload = new HostileProjectileOffense(id, m, a, action, $"{m.Label} {projectile.Metadata}")
+                Payload = new HostileProjectileOffense(id, m, wurmImpact ?? a, action, $"{m.Label} {projectile.Metadata}")
                     { Presentation = presentation, Sequence = sequence, AreaDamage = coneDamage,
                         MinionDamageFactor = Math.Max(0, 1 + SkillStat(Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d),
                         CloseRangePenaltyPct = Math.Clamp(SkillStat(Stat.MonsterReversePointBlankDamageMinusPctAtMinimumRange), 0, 100),
                         SecondFormCriticalIncreasePct = secondFormCritical,
-                        OnEnd = a.Effect == 5572 && a.Summon is { } orb ? at => MonsterSummon(player, id, m, orb, at)
+                        OnEnd = kosisSword is not null ? at => KosisSwords.Land(player, id, m, kosisSword, action, at)
+                            : m.Variety?.Row == 8444 && a.Effect == OmniphobiaVomit.Mortar
+                                ? at => OmniphobiaVomit.Land(player, id, m, a, at, sequence)
+                            : defiledSaw ? at => DefiledExtractorSawblade.Land(player, projectileArea, id, m, a, at)
+                            : a.Effect == 5572 && a.Summon is { } orb ? at => MonsterSummon(player, id, m, orb, at)
                             : a.Ground is null ? null : at => LeaveSkillGround(player, id, a, at) } };
     }
 

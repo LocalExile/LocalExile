@@ -133,6 +133,56 @@ public static partial class MapTorment
         if (cells.Count > 0) Console.WriteLine($"[torment] {cells.Count} spirits surround the map boss");
     }
 
+    sealed record PlayerTouch(int Row, ushort Buff, Dictionary<uint, int> Stats);
+    static readonly Store<Player, PlayerTouch> PlayerTouchesBySpirit = new();
+
+    static bool CanBeTouched(Player player) => player.PlayerLife > 0 && AllowsSpiritTouch(CharacterPlayerStats(player));
+
+    static bool AllowsSpiritTouch(IReadOnlyDictionary<uint, int> stats) =>
+        stats.GetValueOrDefault(Stat.PlayerCanBeTouchedByTormentedSpirits) > 0
+        && stats.GetValueOrDefault(Stat.LocalDisplayTouchedByTormentedIllegalFisherman) <= 0;
+
+    static async Task SetPlayerTouch(Player player, TormentCatalog.Spirit? spirit)
+    {
+        PlayerTouchesBySpirit.TryGetValue(player, out var previous);
+        if (previous?.Row == spirit?.Row) return;
+
+        if (spirit is null)
+        {
+            PlayerTouchesBySpirit.Remove(player);
+            await SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, previous!.Buff), "torment: touch ends");
+        }
+        else
+        {
+            var stats = TouchStats(spirit);
+            ushort buff = previous?.Buff ?? NextBuffId(player);
+            PlayerTouchesBySpirit.AddOrUpdate(player, new PlayerTouch(spirit.Row, buff, stats));
+            if (previous is null)
+                await SendWorldRecord(player, player.Id, InstanceEntities.AddBuff(player.Id, buff, TormentCatalog.TouchedPlayerBuff),
+                    "torment: player touched");
+        }
+
+        using var fresh = new PlayerStatScope(player, fresh: true);
+        InvalidatePlayerStatSources(player);
+        RecomputePoolsAndSpeed(player);
+        await SendPlayerStatSnapshot(player, () => PlayerStatsOffFrames(player), null);
+    }
+
+    static Dictionary<uint, int> TouchStats(TormentCatalog.Spirit spirit)
+    {
+        // The first row contains the spirit-specific Touch. The remaining rows are for monsters.
+        var (_, native) = TormentCatalog.Roll(spirit.Touch.Take(1), Random.Shared);
+        var result = new Dictionary<uint, int>
+        {
+            [Stat.DamagePlusPct] = 50,
+            [Stat.AttackSpeedPlusPct] = 50,
+            [Stat.CastSpeedPlusPct] = 50,
+            [Stat.MovementVelocityPlusPct] = 50,
+        };
+        AddPlayerSpiritStats(result, native);
+        return result;
+    }
+
     // ---- Speaker of the Dead: the spirits possess players, not monsters ----
 
     /// <summary>A player's possession: which spirits, the seconds left of each, and how many monsters each still touches.</summary>
@@ -294,6 +344,8 @@ public static partial class MapTorment
     /// monster-only stats (drops, the monster flags) are left out. Nothing when no spirit possesses the player.</summary>
     public static Dictionary<uint, int> PlayerStats(Player player, Dictionary<uint, int> stats)
     {
+        if (player.PlayerLife > 0 && PlayerTouchesBySpirit.TryGetValue(player, out var touch) && AllowsSpiritTouch(stats))
+            foreach (var (key, value) in touch.Stats) stats[key] = stats.GetValueOrDefault(key) + value;
         if (!Possessed.TryGetValue(player, out var possession)) return stats;
         Dictionary<uint, int> own;
         lock (possession)
@@ -318,16 +370,21 @@ public static partial class MapTorment
         {
             if (TormentCatalog.ByRow(row) is not { } spirit) continue;
             var (_, stats) = TormentCatalog.Roll(spirit.Grip, Random.Shared);
-            foreach (var (key, value) in stats)
-            {
-                string name = Program.Stats.Name(key);
-                if (!name.StartsWith("monster_", StringComparison.Ordinal) && !name.Contains("possess", StringComparison.Ordinal)
-                    && !name.StartsWith("torment_", StringComparison.Ordinal) && !name.Contains("drop", StringComparison.Ordinal)
-                    && !name.StartsWith("from_league_", StringComparison.Ordinal) && name != "cant_touch_this")
-                    result[key] = result.GetValueOrDefault(key) + value;
-            }
+            AddPlayerSpiritStats(result, stats);
         }
         return result;
+    }
+
+    static void AddPlayerSpiritStats(Dictionary<uint, int> result, Dictionary<uint, int> stats)
+    {
+        foreach (var (key, value) in stats)
+        {
+            string name = Program.Stats.Name(key);
+            if (!name.StartsWith("monster_", StringComparison.Ordinal) && !name.Contains("possess", StringComparison.Ordinal)
+                && !name.StartsWith("torment_", StringComparison.Ordinal) && !name.Contains("drop", StringComparison.Ordinal)
+                && !name.StartsWith("from_league_", StringComparison.Ordinal) && name != "cant_touch_this")
+                result[key] = result.GetValueOrDefault(key) + value;
+        }
     }
 
     // ---- the Torment Scarab's release and dig ----

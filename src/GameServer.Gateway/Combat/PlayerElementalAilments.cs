@@ -285,9 +285,10 @@ public sealed class PlayerElementalAilments
             if (chill >= 5) Add(Kind.Chill, chill, 2 * SourceFactor(Stat.ActiveSkillChillDurationPlusPctFinal));
             if (!settings.NeverFreeze && (critical || RandomRolls.Chance(settings.FreezeChance, 100, random)))
                 Add(Kind.Freeze, 100, Math.Min(3, 6 * freeze) * SourceFactor(Stat.ActiveSkillFreezeDurationPlusPctFinal));
-            double shock = Math.Min(50, Math.Floor(50 * Math.Pow(lightning, .4)
-                * Math.Max(0, 1 + EffectOnSelfPct(Kind.Shock, get) / 100.0)
-                * SourceFactor(Stat.ActiveSkillShockEffectPlusPctFinal)));
+            double shockModifier = Math.Max(0, 1 + EffectOnSelfPct(Kind.Shock, get) / 100.0)
+                * SourceFactor(Stat.ActiveSkillShockEffectPlusPctFinal);
+            double shock = MonsterElementalAilments.Effectiveness(lightning, 1, shockModifier, 50,
+                settings.SourceStats?.Invoke(Stat.ShockMinimumDamageTakenIncreasePct) ?? 0);
             if (shock >= 5 && (critical || RandomRolls.Chance(settings.ShockChance, 100, random)))
                 Add(Kind.Shock, shock, 2 * Math.Max(0, 1 + settings.ShockDurationFinalPct / 100.0));
         }
@@ -352,15 +353,21 @@ public sealed class PlayerElementalAilments
     public void HoldChill(uint holder, double baseMagnitude, double until, double now, Func<uint, int> get) =>
         HoldChill(holder, baseMagnitude, until, now, get, allowNew: true);
 
-    public void HoldChill(uint holder, double baseMagnitude, double until, double now, Func<uint, int> get, bool allowNew)
+    public void HoldChill(uint holder, double baseMagnitude, double until, double now, Func<uint, int> get, bool allowNew) =>
+        HoldNonDamagingAura(Kind.Chill, holder, baseMagnitude, until, now, get, allowNew);
+
+    public void HoldNonDamagingAura(Kind kind, uint holder, double baseMagnitude, double until, double now,
+        Func<uint, int> get, bool allowNew = true)
     {
+        if (kind is not (Kind.Chill or Kind.Shock)) return;
         lock (effects)
         {
-            double magnitude = until <= now || Immune(Kind.Chill, get) || IsProtected(Kind.Chill, now) ? 0
-                : Math.Min(30, Math.Floor(baseMagnitude * Math.Max(0, 1 + EffectOnSelfPct(Kind.Chill, get) / 100d)));
-            int index = effects.FindIndex(effect => effect.Kind == Kind.Chill && effect.Holder == holder);
+            double magnitude = until <= now || Immune(kind, get) || IsProtected(kind, now) ? 0
+                : Math.Min(kind == Kind.Chill ? 30 : 50,
+                    Math.Floor(baseMagnitude * Math.Max(0, 1 + EffectOnSelfPct(kind, get) / 100d)));
+            int index = effects.FindIndex(effect => effect.Kind == kind && effect.Holder == holder);
             bool renewing = index >= 0 && effects[index].Until > now;
-            if (magnitude >= 5 && !renewing && (!allowNew || AdmissionGate is { } gate && !gate(Kind.Chill))) return;
+            if (magnitude >= 5 && !renewing && (!allowNew || AdmissionGate is { } gate && !gate(kind))) return;
             if (index >= 0)
             {
                 var old = effects[index];
@@ -368,7 +375,11 @@ public sealed class PlayerElementalAilments
                 effects.RemoveAt(index);
             }
             else if (magnitude < 5) return;
-            if (magnitude >= 5) effects.Add(new(Kind.Chill, now, until, magnitude) { Holder = holder });
+            if (magnitude >= 5)
+            {
+                effects.Add(new(kind, now, until, magnitude) { Holder = holder });
+                if (!renewing && kind == Kind.Shock) addedCounts[(int)kind]++;
+            }
         }
         Changed?.Invoke();
     }
@@ -417,7 +428,11 @@ public sealed class PlayerElementalAilments
     /// unmitigated Fire DoT amount (with shock/source taken and <paramref name="dotTakenFactor"/> applied, before
     /// resistance/immunity/Guard), for callers that shift Fire DoT into other damage types before mitigation.</summary>
     public double AdvanceRaw(double from, double until, Func<uint, int> get,
-        Func<uint, int>? takenFrom = null, double dotTakenFactor = 1, bool suppressShock = false)
+        Func<uint, int>? takenFrom = null, double dotTakenFactor = 1, bool suppressShock = false) =>
+        AdvanceRaw(from, until, get, takenFrom, dotTakenFactor, suppressShock, default);
+
+    public double AdvanceRaw(double from, double until, Func<uint, int> get,
+        Func<uint, int>? takenFrom, double dotTakenFactor, bool suppressShock, DamageTakenWindow fireDamageTime)
     {
         lock (effects)
         {
@@ -432,7 +447,8 @@ public sealed class PlayerElementalAilments
                 if (unaffectedByIgnite || effects.Where(e => e.Kind == Kind.Ignite && e.From <= at && at < e.Until)
                         .MaxBy(e => e.Magnitude) is not { } ignite) continue;
                 int fromSource = ignite.Source is uint source && takenFrom is not null ? takenFrom(source) : 0;
-                damage += ignite.Magnitude * DamageTakenFactor(at, fromSource, suppressShock) * (boundaries[i] - boundaries[i - 1]);
+                damage += ignite.Magnitude * DamageTakenFactor(at, fromSource, suppressShock)
+                    * fireDamageTime.Seconds(boundaries[i - 1], boundaries[i]);
             }
             effects.RemoveAll(e => e.Until <= until);
             return damage * dotTakenFactor;

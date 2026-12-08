@@ -21,7 +21,7 @@ public static class TormentCatalog
     // The Effect mods: no stats, their BuffTemplate is the touch's buff (BuffDefinitions torment_touched 388,
     // torment_possessed 389; the Faridun pair for the Mirage's Deserter).
     public const string TouchedEffect = "TormentTouchedEffect", PossessedEffect = "TormentPossessedEffect";
-    public const ushort TouchedBuff = 388, PossessedBuff = 389;
+    public const ushort TouchedBuff = 388, PossessedBuff = 389, TouchedPlayerBuff = 2095;
     /// <summary>A possessed player's buff (BuffDefinitions torment_possessed_player: "Possession"), Speaker of the Dead.</summary>
     public const ushort PossessedPlayerBuff = 2113;
 

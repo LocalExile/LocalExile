@@ -42,13 +42,17 @@ public static class HitMitigation
     /// mitigation <c>Armour / (Armour + 5 × rawPhysicalDamage)</c> when <paramref name="armourEnabled"/> is true,
     /// capped at 90% total PDR.</summary>
     public static double PhysicalReduction(MonsterCatalog monsters, SpawnedMonster m, double rawPhysicalDamage,
-        int flatReductionPct, bool armourEnabled)
+        int flatReductionPct, bool armourEnabled) =>
+        PhysicalReduction(monsters, m, rawPhysicalDamage, flatReductionPct, armourEnabled, double.NaN);
+
+    internal static double PhysicalReduction(MonsterCatalog monsters, SpawnedMonster m, double rawPhysicalDamage,
+        int flatReductionPct, bool armourEnabled, double now)
     {
         double armourPdr = 0;
         if (armourEnabled && rawPhysicalDamage > 0)
         {
             int baseArmour = m.Variety is not null ? monsters.BaseArmour(m.Variety, m.Level) ?? 0 : 0;
-            int armour = m.Effects.Armour(baseArmour);
+            int armour = Math.Max(0, m.Effects.Armour(baseArmour) - 5000 * Game.CorrosionStacks(m, now));
             if (armour > 0)
                 armourPdr = 100.0 * armour / (armour + 5.0 * rawPhysicalDamage);
         }

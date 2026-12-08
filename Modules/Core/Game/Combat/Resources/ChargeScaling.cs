@@ -33,6 +33,5 @@ public static class ChargeScaling
     public const uint AllCountAsMaximum = Stat.CountAsHavingMaxEnduranceFrenzyPowerCharges;
 
     // Built once: the condition flags ask on every item-stat lookup (performance.md, "Hot paths").
-    static readonly uint[] CountAsMaximumStats = [.. Enum.GetValues<ChargeType>()
-        .OrderBy(t => (int)t).Select(t => Stat.Of($"count_as_having_max_{Charges.Name(t)}_charges"))];
+    static readonly uint[] CountAsMaximumStats = [.. Charges.Types.Select(t => Stat.Of($"count_as_having_max_{Charges.Name(t)}_charges"))];
 }

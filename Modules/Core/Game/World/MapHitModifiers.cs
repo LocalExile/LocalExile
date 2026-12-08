@@ -1,8 +1,36 @@
+using System.Globalization;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
 public static partial class Game
 {
+    const string MapDamageCycleStart = "Game/MapDamageCycleStart";
+    sealed record MapDamageCycle(double Start);
+    static readonly RuleTable<GameArea, MapDamageCycle> MapDamageCycles = new();
+
+    internal static void StartMapDamageCycle(GameArea area, Player player)
+    {
+        if (MapModsOf(player)?.Get(Stat.MapUberMapPlayerDamageCycle) is not > 0) return;
+        MapDamageCycles.GetValue(area, _ =>
+        {
+            double now = AreaTime(player);
+            var culture = CultureInfo.InvariantCulture;
+            var start = player.Instance.ContentState.GetOrAdd(MapDamageCycleStart, _ => now.ToString("R", culture));
+            return new(double.TryParse(start, NumberStyles.Float, culture, out double value) ? value : now);
+        });
+    }
+
+    static bool MapDamageCycleBlocksDamage(Player player)
+    {
+        if (MapModsOf(player)?.Get(Stat.MapUberMapPlayerDamageCycle) is not > 0) return false;
+        double now = AreaTime(player);
+        StartMapDamageCycle(player.Area, player);
+        return MapDamageCycleBlocksDamage(player.Area, now);
+    }
+
+    static bool MapDamageCycleBlocksDamage(GameArea area, double now) =>
+        MapDamageCycles.TryGetValue(area, out var cycle) && Math.Max(0, now - cycle.Start) % 10 >= 7;
+
     static int EqualisingPercent(Player player, SpawnedMonster source) =>
         source.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
             ? Math.Clamp(MapModsOf(player)?.Get(Stat.MapRareUniqueMonstersRemovePctLifeManaEsOnHit) ?? 0, 0, 100)

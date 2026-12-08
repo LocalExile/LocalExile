@@ -11,8 +11,11 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
     public readonly ManaRecoupState Mana = new(player?.UtilityFlaskEffects);
     internal readonly PriorityQueue<uint, double> DelayedHitLifeLoss = new();
     public readonly TimedBlind PlayerBlind = new();
+    internal int ManastormMaximumLightning;
+    internal double ManastormUntil;
     internal FlameTouchedState? FlameTouched;
     internal VaalTemptationState? Temptation;
+    internal LastBreathRecovery? LastBreath;
     internal Dictionary<GemSourceLifetimes.SourceLifetime, double>? VaalTailwindUses;
     internal double MinionLifeLossCarry, MinionShieldLossCarry;
     public readonly Dictionary<uint, (SpawnedMonster Target, TimedBlind Blind)> Targets = [];
@@ -25,6 +28,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
     {
         public (uint Amount, double Remaining)[] DelayedHitLifeLoss { get; init; } = [];
         internal VaalTemptationState.Snapshot? Temptation { get; init; }
+        internal (int MaximumLightning, double Seconds) Manastorm { get; init; }
     }
     public Snapshot? TransferCheckpoint;
     public bool Loading;
@@ -48,6 +52,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
         DelayedHitLifeLoss = [.. DelayedHitLifeLoss.UnorderedItems.Select(loss =>
             (loss.Element, Math.Max(0, loss.Priority - at)))],
         Temptation = Temptation?.Capture(at),
+        Manastorm = (ManastormMaximumLightning, Math.Max(0, ManastormUntil - at)),
     };
     public void CollectRetiredTargets(Player player)
     {
@@ -79,7 +84,12 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
             Game.RestoreChargeDegeneration(player, degeneration, at);
         if (player is not null) Game.RestoreRecentHitLifeLoss(player, TransferCheckpoint?.RecentHitLifeLoss, at);
         if (player is not null) Game.RestoreCatCycle(player, TransferCheckpoint?.Cat);
-        if (TransferCheckpoint is { } snapshot) RestoreDelayedHitLifeLoss(snapshot, at);
+        if (TransferCheckpoint is { } snapshot)
+        {
+            RestoreDelayedHitLifeLoss(snapshot, at);
+            Mana.RestoreCriticalWindow(snapshot.Mana, at);
+            RestoreManastorm(snapshot, at);
+        }
         RestoreTemptation(TransferCheckpoint?.Temptation, at);
         Mana.Take(at); Mana.DiscardRecoveryFraction(); PlayerBlind.Read(at); TransferCheckpoint = null;
     }
@@ -96,6 +106,13 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
         if (player is not null) Game.RestoreCatCycle(player, value.Cat);
         RestoreDelayedHitLifeLoss(value, at);
         RestoreTemptation(value.Temptation, at);
+        RestoreManastorm(value, at);
+    }
+
+    void RestoreManastorm(Snapshot value, double at)
+    {
+        ManastormMaximumLightning = value.Manastorm.MaximumLightning;
+        ManastormUntil = at + value.Manastorm.Seconds;
     }
 
     void RestoreDelayedHitLifeLoss(Snapshot value, double at)
@@ -113,7 +130,11 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
     public void Clear()
     {
         MinionLifeLossCarry = MinionShieldLossCarry = 0;
+        ManastormMaximumLightning = 0;
+        ManastormUntil = 0;
         VaalTailwindUses = null;
+        if (player is not null) LastBreath?.Clear(player);
+        LastBreath = null;
         if (player is not null)
         {
             Temptation?.Clear(player);
@@ -177,6 +198,7 @@ public static partial class Game
         RecordArcaneWakeManaSpentLocked(player, amount, AreaTime(player));
         var state = ResourceEffectsOf(player);
         if (!ResourceEffectsCurrent(player, state)) return;
+        ApplyLastBreathForPaidManaLocked(player, state, amount, AreaTime(player));
         int Get(uint key) => playerStats.GetValueOrDefault(key);
         long gain = state.Mana.Spent(amount, Get(ManaRecoveryRules.RagePer200));
         if (gain > 0) player.Rage.Gain(gain, ResourceEffectsTime(player), RageStats.Inputs(player, Get), Get(Stat.HasSoulGainPrevention) != 0);
@@ -184,7 +206,46 @@ public static partial class Game
             Get(Stat.LocalDisplayGainPowerChargeOnSpendingMana) > 0 ? 1 : 0);
         if (frenzy > 0) ChargesOf(player).Enqueue(new ChargeEvent.Grant(ChargeType.Frenzy, frenzy, "mana spent"));
         if (power > 0) ChargesOf(player).Enqueue(new ChargeEvent.Grant(ChargeType.Power, power, "mana spent"));
+        if (state.Mana.SpendForCritical(amount, Get(Stat.GainCriticalStrikeChancePctFor2SecondsWhenYouSpend800Mana),
+            ResourceEffectsTime(player))) MarkPlayerStats(player, PlayerStatStep.Sources);
     }
+    const ushort SacrificialZealBuffRow = 1718;
+
+    internal static Task ApplySacrificialZealLocked(Player player, uint paidMana, IReadOnlyDictionary<uint, int> stats)
+    {
+        int perMinutePct = stats.GetValueOrDefault(Stat.GainSacrificialZealOnSkillUsePctCostAsDamagePerMinute);
+        if (paidMana == 0 || perMinutePct <= 0 || !CurrentGameRules) return Task.CompletedTask;
+
+        int added = (int)(paidMana / 4);
+        return AddPlayerDebuff(player, SacrificialZealBuffRow, player.Id, new Dictionary<uint, int>
+        {
+            [Stat.BasePhysicalDamageTakenPerMinuteUnaffectedByLevelScaling] =
+                ActorScale.Saturate((long)paidMana * perMinutePct / 100),
+            [Stat.SpellMinimumAddedPhysicalDamage] = added,
+            [Stat.SpellMaximumAddedPhysicalDamage] = added,
+            [Stat.HasSacrificialZeal] = 1,
+        }, 4, endsOnDeath: true);
+    }
+
+    static void SacrificeManastormManaLocked(Player player, ushort skill)
+    {
+        if (player.PlayerMana == 0 || player.PlayerLife == 0 || player.LeavingArea || !CurrentGameRules) return;
+        int lightningPercent = StatSourceValues(player).GetValueOrDefault(Stat.OnCastLoseAllManaGainPctAsMaximumLightningDamageFor4Seconds);
+        if (lightningPercent <= 0 || IsTotemSkill(player, skill)
+            || PlacedKind(SupportedSkill(player, skill)) != (false, false)) return;
+
+        var effects = ResourceEffectsOf(player);
+        if (!ResourceEffectsCurrent(player, effects)) return;
+        uint sacrificed = player.PlayerMana;
+        player.PlayerMana = 0;
+        effects.ManastormMaximumLightning = ActorScale.Saturate((long)sacrificed * lightningPercent / 100);
+        effects.ManastormUntil = ResourceEffectsTime(player) + 4;
+        EnsureConditionalItemPools(player);
+        player.AuraStatsDirty = true;
+        InvalidatePlayerStatSources(player);
+        player.Frames.Area?.Life.Resend(player);
+    }
+
     public static void SettleFullManaLocked(Player player, double at)
     {
         if (player.ResourceEffectsState is ResourceEffectsState state && ResourceEffectsCurrent(player, state)
@@ -268,6 +329,7 @@ public static partial class Game
         AdvancePlayerAilmentsLocked(player, from, now, stats);
         if (player.PlayerLife > 0) AdvanceSiphoningDamageLocked(player, now, stats);
         if (player.PlayerLife > 0) AdvanceHerEmbraceDamageLocked(player, now, stats);
+        if (player.PlayerLife > 0) AdvanceHerBlessingDamageLocked(player, now, stats);
         if (player.PlayerLife > 0) AdvanceFlameTouchedDamage(player, now, stats);
         if (player.PlayerLife > 0) AdvanceUtilityFlaskChaosDamageLocked(player, now, stats);
         if (player.PlayerLife > 0) AdvanceChargeDegenerationLocked(player, now, stats);

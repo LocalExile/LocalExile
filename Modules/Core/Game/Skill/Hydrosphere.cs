@@ -258,10 +258,11 @@ public static partial class Game
             var stats = shot.ActualCaster ?? CharacterPlayerStats(Player);
             var rng = contact.Projectile.RandomSource;
             var packet = contact.IsArea ? shot.AreaHit ?? shot.Hit : shot.Hit;
-            var hit = new SkillDamageContext(shot.Spell ? SkillHitKind.Spell : SkillHitKind.Attack, stats)
-                .Hit(packet).Scale(contact.Multiplier).Roll(rng);
             bool critical = RollCriticalStrike(Player, shot.CriticalChance, shot.SkillStats,
                 attack: !shot.Spell, skillRoll: shot.CriticalRoll, playerStats: stats);
+            var rolls = HitRollsFor(stats).ForSkill(shot.SkillStats.GetValueOrDefault, spell: shot.Spell);
+            var hit = new SkillDamageContext(shot.Spell ? SkillHitKind.Spell : SkillHitKind.Attack, stats)
+                .Hit(packet).Scale(contact.Multiplier).Roll(rng, rolls.LuckRolls(rolls.CriticalDamageRolls(0, critical)));
             ApplyHydroHit(sphere, hit, critical, stats, shot.SkillStats, contact.At, rng);
             return ProjectileHitResult.Hit;
         }
@@ -277,10 +278,11 @@ public static partial class Game
             var supported = SupportedSkill(Player, skill);
             var caster = CharacterPlayerStats(Player);
             var random = AreaRng(Player);
-            var packet = new SkillDamageContext(spell ? SkillHitKind.Spell : SkillHitKind.Attack, caster)
-                .Hit(SupportedHitFrom(inputs, suppress: false)).Roll(random);
             bool crit = RollCriticalStrike(Player, SupportedCriticalChanceFor(Player, skill, release: false), supported.Stats,
                 attack: !spell, skillRoll: criticalRoll, playerStats: caster);
+            var rolls = HitRollsFor(caster).ForSkill(supported.Stats.GetValueOrDefault, spell);
+            var packet = new SkillDamageContext(spell ? SkillHitKind.Spell : SkillHitKind.Attack, caster)
+                .Hit(SupportedHitFrom(inputs, suppress: false)).Roll(random, rolls.LuckRolls(rolls.CriticalDamageRolls(0, crit)));
             ApplyHydroHit(sphere, packet, crit, caster, supported.Stats, at, random);
         }
 

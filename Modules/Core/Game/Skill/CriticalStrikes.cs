@@ -104,7 +104,8 @@ public static partial class Game
         return CriticalStrikePolicy.ExtraRolls(Sum(Stat.ExtraCriticalRolls),
             Sum(Stat.ExtraCriticalRollsWhileOnLowLife), onLowLife,
             Sum(Stat.ExtraCriticalRollsDuringFocus), Player(Stat.HasFocus) != 0,
-            Player(Stat.KeystoneSharpAndBrittle) != 0 || Own(Stat.KeystoneSharpAndBrittle) != 0);
+            Player(Stat.KeystoneSharpAndBrittle) != 0 || Own(Stat.KeystoneSharpAndBrittle) != 0,
+            extreme: Player(Stat.ExtremeLuckUnluck) != 0 || Own(Stat.ExtremeLuckUnluck) != 0);
     }
 
     public static bool CriticalProhibited(Player player, bool attack, IReadOnlyDictionary<uint, int>? own = null)
@@ -143,6 +144,8 @@ public static partial class Game
         bool attack, bool spell, SkillCriticalRoll? skillRoll, IReadOnlyDictionary<uint, int>? playerStats, bool forced, Random? random)
     {
         twice = false;
+        if (attack && skillRoll?.GuaranteedAttackCritical == true)
+            return !CriticalProhibitedBy(playerStats ?? CharacterPlayerStats(player), attack, own);
         if (!forced && chance <= 0 && !(playerStats is null
             ? BoundFateRotations.TryGetValue(player, out _)
             : playerStats.GetValueOrDefault(Stat.AlwaysCrit) != 0) && !HoldingFishingRod(player)) return false;
@@ -167,13 +170,40 @@ public static partial class Game
     static int BifurcatedCriticalMultiplier(int multiplier, bool twice) => twice && multiplier > 100
         ? ActorScale.Saturate(100L + 2L * (multiplier - 100)) : multiplier;
 
-    public static SkillCriticalRoll CaptureSkillCriticalRoll(Player player, ushort skillId)
+    sealed record RetaliationCritical(double From, double Until, int Epoch);
+    static readonly RuleTable<Player, RetaliationCritical> RetaliationCriticals = new();
+    const uint RetaliationCriticalWindow = Stat.AlwaysCritOnNextNonChannellingAttackWithinXMsAfterBeingCrit;
+
+    internal static void ArmRetaliationCritical(Player player, IReadOnlyDictionary<uint, int> stats, double now)
     {
-        int effect = SkillEffectId(player, skillId) is { } id ? SkillsFor(player).EffectRow(id) : -1;
-        var own = skillId == SkillCatalog.FirstSkillId
-            ? SkillsFor(player).EffectStats(effect, 1).ToDictionary(kv => kv.Item1, kv => kv.Item2)
-            : SupportedSkill(player, skillId).Stats;
-        return new(CriticalExtraRollsFor(player, CharacterPlayerStats(player), own));
+        if (player.PlayerLife > 0 && stats.GetValueOrDefault(RetaliationCriticalWindow) is > 0 and var milliseconds)
+            RetaliationCriticals.AddOrUpdate(player, new(now, now + milliseconds / 1000d, player.IncomingHitEpoch));
+    }
+
+    public static SkillCriticalRoll CaptureSkillCriticalRoll(Player player, ushort skillId) =>
+        CaptureSkillCriticalRoll(player, skillId, acceptedAt: null);
+
+    internal static SkillCriticalRoll CaptureSkillCriticalRoll(Player player, ushort skillId, double? acceptedAt)
+    {
+        var skills = SkillsFor(player);
+        int effect = SkillEffectId(player, skillId) is { } id ? skills.EffectRow(id) : -1;
+        bool ordinary = skillId == SkillCatalog.FirstSkillId;
+        var gem = ordinary ? null : SupportedSkill(player, skillId);
+        var own = ordinary ? skills.EffectStats(effect, 1).ToDictionary(kv => kv.Item1, kv => kv.Item2) : gem!.Stats;
+        var stats = CharacterPlayerStats(player);
+        int extraRolls = CriticalExtraRollsFor(player, stats, own);
+        bool shieldBlock = !ordinary && stats.GetValueOrDefault(Stat.CountAsBlockingAttackFromShieldAttackFirstTarget) != 0
+            && ShieldWeapon(player, skillId) is not null;
+        bool guaranteed = false;
+        if (acceptedAt is double now && RetaliationCriticals.TryGetValue(player, out var armed)
+            && now >= armed.From && armed.Epoch == player.IncomingHitEpoch
+            && (ordinary || skills.IsAttack(effect) && !skills.IsChannelled(effect)
+                && PlacedKind(gem!) == (false, false) && !IsTotemSkill(player, skillId)))
+        {
+            RetaliationCriticals.Remove(player);
+            guaranteed = now < armed.Until && stats.GetValueOrDefault(RetaliationCriticalWindow) > 0;
+        }
+        return new(extraRolls) { GuaranteedAttackCritical = guaranteed, BlocksFirstShieldTarget = shieldBlock };
     }
 
     // Baited Breath (always_crit_while_holding_fishing_rod): while holding a Fishing Rod every hit is a critical strike

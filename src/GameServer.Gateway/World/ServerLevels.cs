@@ -577,6 +577,7 @@ public static class ServerLevels
             // An object counts as an exit only if a player can walk up to it: a walkable cell within the walk-up range
             // of an area transition (PlayerWalk.InWalkUpRange, size 5: 13 cells).
             var exits = AreaExits.Resolve(files, result, (x, y) => WithinReach(walk.Walk, walk.Width, walk.Height, x, y, 13));
+            Program.GameLogicOrNull?.AddGeneratedExits(areaId, files, result, exits.Exits);
             // A room's waypoint line when no tile places one (The Ledge).
             if (!objects.Any(o => o.Type == GameServer.Core.Protocol.Instance.WaypointObject.MetadataPath)) objects.AddRange(AreaObjects.RoomWaypoints(result));
             var start = AreaObjects.Start(result);
@@ -661,7 +662,7 @@ public static class ServerLevels
             && !type.Contains("/League", StringComparison.OrdinalIgnoreCase)
             && !type.Contains("TrickChest", StringComparison.OrdinalIgnoreCase));
 
-    static bool WithinReach(byte[] cells, int w, int h, int x, int y, int r)
+    internal static bool WithinReach(byte[] cells, int w, int h, int x, int y, int r)
     {
         for (int dy = -r; dy <= r; dy++)
             for (int dx = -r; dx <= r; dx++)

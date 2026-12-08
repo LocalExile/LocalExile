@@ -1,0 +1,136 @@
+using GameServer.Core.Projectiles;
+using GameServer.Core.Protocol.Instance;
+
+public static partial class Game
+{
+    internal static class DefiledExtractorSawblade
+    {
+        const int Effect = 8883;
+        const string StationaryType = "Metadata/Projectiles/DeceleratingProjectilesKitavaStationary";
+        const double Windup = .25, Duration = 4, Radius = 4;
+        static readonly double[] Contacts = [.086, .362, .638, .914];
+
+        internal static bool Handles(MonsterCatalog.Variety? variety, int? effect) =>
+            variety?.Row == 5590 && effect == Effect;
+
+        internal static MonsterAttack? Build(Player player, MonsterCatalog.Variety variety, byte level)
+        {
+            var catalog = SkillsFor(player);
+            if (catalog.Projectile("Metadata/Projectiles/DeceleratingProjectilesKitava") is not { } row) return null;
+            var shot = new SkillCatalog.MonsterProjectileInfo(row.Id, row.Speed, false,
+                catalog.ProjectileContactCells(row.Id) ?? 2);
+            return BossKits.AttackFor(player, variety, level, Effect, 0x4000) with
+            {
+                Effect = Effect, Projectile = shot, Ranged = true, Range = 45,
+                Release = MonsterReleaseFor(player, variety, Effect, catalog.MaxLevelAt(Effect, level), shot),
+            };
+        }
+
+        internal static ProjectileProfile Flight(ProjectileProfile profile) => profile with
+        {
+            Legs = _ => new DeceleratingFlight(profile.Speed),
+            Pierce = -1, StopOnEnemy = false, Chain = 0, Fork = 0, Split = 0,
+        };
+
+        sealed class DeceleratingFlight(double speed) : IProjectileLegs
+        {
+            const int Steps = 8;
+            const double FlightSeconds = .9;
+            ProjectileVector origin, direction;
+            double launchSpeed;
+            int step;
+
+            public double Lifetime => FlightSeconds + .3;
+            public bool EndsAfterLegs => true;
+            public ProjectileLeg First(ProjectileVector from, ProjectileVector aim) => First(from, aim, speed);
+            public ProjectileLeg First(ProjectileVector from, ProjectileVector aim, double actualSpeed)
+            {
+                origin = from;
+                direction = (aim - from).Unit;
+                launchSpeed = actualSpeed;
+                return Next(from, false);
+            }
+
+            public ProjectileLeg Next(ProjectileVector from, bool blocked)
+            {
+                double elapsed = ++step * (FlightSeconds / Steps);
+                var target = origin + direction * (launchSpeed * elapsed * (1 - elapsed / (2 * FlightSeconds)));
+                return new(target, Math.Max(.1, (target - from).Length * Steps / FlightSeconds));
+            }
+
+            public ProjectileLegTurn? NextTurn(ProjectileVector from, bool blocked) =>
+                blocked || step >= Steps ? null : new(Next(from, false));
+        }
+
+        sealed class Stationary(uint sourceId, SpawnedMonster source, MonsterAttack attack, (int X, int Y) at, double started)
+        {
+            public (int X, int Y) At { get; } = at;
+            public uint SourceId { get; } = sourceId;
+            public SpawnedMonster Source { get; } = source;
+            public MonsterAttack Attack { get; } = attack;
+            public double Started { get; } = started;
+            public int NextContact;
+        }
+
+        static readonly RuleTable<GameArea, Dictionary<uint, Stationary>> Blades = new();
+
+        internal static async Task Land(Player player, GameArea area, uint id, SpawnedMonster source,
+            MonsterAttack attack, (int X, int Y) at)
+        {
+            await SendWorldBatch(player, [], admission =>
+            {
+                if (!CurrentGameWork || !ReferenceEquals(player.Area, area)) return null;
+                uint saw = player.TakeObjectId();
+                var blob = new BlobWriter().U8(0).U8(0).Positioned(at.X, at.Y);
+                new StateMachineData([], 0).Write(blob);
+                blob.U8(0).U8(0); // Default Animated rig and no tasks; Timer has no create payload.
+                var bytes = new WorldRecordBuilder(player, admission);
+                bytes.Create(saw, InstanceEntities.CreateObject(saw, InstanceEntities.ObjectTypeHash(StationaryType), blob.ToArray()));
+                bytes.Presentation(saw, InstanceProtocol.EnterWakeZone(saw));
+                Blades.GetOrCreateValue(area)[saw] = new(id, source, attack with
+                {
+                    Projectile = null, AreaRadius = Radius,
+                }, at, AreaTime(player) + Windup);
+                return bytes.Build();
+            });
+        }
+
+        internal static async Task Tick(Player player)
+        {
+            var area = player.Area;
+            if (!Blades.TryGetValue(area, out var blades) || blades.Count == 0) return;
+            var contacts = new List<Stationary>();
+            await SendWorldBatch(player, [], admission =>
+            {
+                if (!CurrentGameWork || player.Paused || !ReferenceEquals(player.Area, area)) return null;
+                double now = AreaTime(player);
+                var bytes = new WorldRecordBuilder(player, admission);
+                foreach (var (id, blade) in blades.ToArray())
+                {
+                    if (now >= blade.Started + Duration + .4)
+                    {
+                        blades.Remove(id);
+                        bytes.Remove(id);
+                        continue;
+                    }
+                    bool pending = false;
+                    while (blade.NextContact < (int)Duration * Contacts.Length
+                        && now >= blade.Started + blade.NextContact / Contacts.Length + Contacts[blade.NextContact % Contacts.Length])
+                    {
+                        blade.NextContact++;
+                        pending = true;
+                    }
+                    if (pending && now < blade.Started + Duration) contacts.Add(blade);
+                }
+                return bytes.Count == 0 ? null : bytes.Build();
+            });
+            if (contacts.Count == 0 || !ReferenceEquals(player.Area, area)) return;
+            var targets = player.Instance.PlayersExcept(player.Id).Prepend(player)
+                .Where(peer => ReferenceEquals(peer.Area, area)).ToArray();
+            foreach (var blade in contacts)
+                foreach (var target in targets)
+                    await ArenaHazards.Hit(target, blade.SourceId, blade.Source, blade.Attack, at => Dist(at, blade.At) <= Radius,
+                        () => CurrentGameWork && ReferenceEquals(target.Area, area), actorSource: false);
+        }
+    }
+}

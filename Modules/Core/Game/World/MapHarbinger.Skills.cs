@@ -54,6 +54,9 @@ public static partial class MapHarbinger
         public double HitDelay { get; set; }
         public bool HitFired { get; set; }
         public string? ImpactAo { get; init; }
+        public double MarkerDelay { get; set; }
+        public string? MarkerAo { get; set; }
+        public double MarkerSeconds { get; init; }
     }
 
     sealed class PlayerCurseState
@@ -91,11 +94,20 @@ public static partial class MapHarbinger
                 : WithBehaviourVariation(player, skill.EffectRow, attack.InPlaceSkillStats());
             if (catalog.FindByRow(skill.SkillId, skill.EffectRow, effLevel, stats) is { } gs)
                 granted.Add(gs);
+            if (skill.CascadeEffectRow is int cascade)
+            {
+                int rank = catalog.MaxLevelAt(cascade, level);
+                var cast = new MonsterAttack(skill.CascadeSkillId, skill.CastSeconds, SkillEngageRange, DamagePacket.Empty)
+                    { Spell = true, Scripted = true };
+                if (catalog.FindByRow(skill.CascadeSkillId, cascade, rank,
+                    MonsterActionSkillStats(player, cascade, rank, cast)) is { } parent)
+                    granted.Add(parent);
+            }
         }
         return granted.Count > 0 ? granted : null;
     }
 
-    static MonsterAttack BuildSkillAttack(Player player, ActorSkill skill, byte level)
+    internal static MonsterAttack BuildSkillAttack(Player player, ActorSkill skill, byte level)
     {
         var catalog = SkillsFor(player);
         var native = GolemData.Skill(catalog, skill.EffectRow, level);
@@ -123,10 +135,6 @@ public static partial class MapHarbinger
                 .Add(DamageType.Physical, new(-phys.Min * frac, -phys.Max * frac));
         }
 
-        // AttachedVaalChargedBlast2 scales with stage count (charged_blast_spell_damage_+%_final_per_stack = 40; 3 stages).
-        if (skill.Role == SkillRole.ChargedBlast && Raw(Stat.ChargedBlastSpellDamagePlusPctFinalPerStack) is int perStack and > 0)
-            damage = damage.Scale(1.0 + 3 * perStack / 100.0);
-
         SkillCatalog.MonsterProjectileInfo? projectile = skill.Role switch
         {
             SkillRole.FireMortar => BuildFireMortarProjectile(Raw),
@@ -138,7 +146,7 @@ public static partial class MapHarbinger
         {
             Spell = true,
             Scripted = true,
-            Effect = skill.Role == SkillRole.FireMortar ? skill.EffectRow : null,
+            Effect = skill.Role is SkillRole.FireMortar or SkillRole.BallLightning ? skill.EffectRow : null,
             Ranged = projectile is not null,
             Projectile = projectile,
         };
@@ -158,9 +166,7 @@ public static partial class MapHarbinger
     static SkillCatalog.MonsterProjectileInfo BuildBallLightningProjectile(Func<uint, int> raw)
     {
         int count = 1 + Math.Max(0, raw(Stat.NumberOfAdditionalProjectiles));
-        int speedPct = raw(Stat.BaseProjectileSpeedPlusPct);
-        int speed = Math.Max(60, (int)Math.Round(BallLightningSpeed * (1.0 + speedPct / 100.0)));
-        return new(BallLightningProjectile, speed, Lobbed: false, CollisionRadius: 3)
+        return new(BallLightningProjectile, BallLightningSpeed, Lobbed: false, CollisionRadius: 3)
         {
             Count = count,
             SpreadRadians = count > 1 ? Math.Tau : 0,
@@ -237,15 +243,21 @@ public static partial class MapHarbinger
         var nearest = players.MinBy(p => Distance(p, pos));
         if (Distance(pos, nearest) > SkillEngageRange) return;
 
-        // Decrement active cooldowns first; execute at most one cast per actor per tick.
+        // A cast can outlast its scaled cooldown. Keep the wait time of other eligible skills so they
+        // get a turn even when the first skill in the native list is already ready again.
         ActorSkill? ready = null;
+        double readyRemaining = 0;
         foreach (var skill in kit.Skills)
         {
             if (skill.Role is SkillRole.Summon or SkillRole.AllyDamageAura or SkillRole.PlayerCurseAura) continue;
-            double rem = Math.Max(0, cds.GetValueOrDefault(skill.EffectRow, 0) - seconds);
-            cds[skill.EffectRow] = rem;
-            if (rem > 0 || ready is not null) continue;
-            if (CanCastSkill(player, h, skill, pos, nearest)) ready = skill;
+            double remaining = cds.GetValueOrDefault(skill.EffectRow) - seconds;
+            if (remaining <= 0 && !CanCastSkill(player, h, skill, pos, nearest)) remaining = 0;
+            else if (remaining <= 0 && (ready is null || remaining < readyRemaining))
+            {
+                ready = skill;
+                readyRemaining = remaining;
+            }
+            cds[skill.EffectRow] = remaining;
         }
         if (ready is null || area.Busy(actorId)) return;
 
@@ -447,39 +459,31 @@ public static partial class MapHarbinger
             }
 
             case SkillRole.SkyBeam:
-            {
-                var attack = BuildSkillAttack(player, skill, level);
-                await SendActorSkillAction(player, actorId, skill.SkillId, target, player.Id);
-                await SpawnEffect(player, area, target, SkyBeamAo, 1.2);
-                area.Hazards.Add(new()
-                {
-                    At = target,
-                    Radius = 14,
-                    Remaining = 1.1,
-                    SourceId = actorId,
-                    DelayedHit = attack,
-                    HitDelay = 0.9,
-                    ImpactAo = SkyBeamImpactAo,
-                });
-                area.HasHazards = true;
-                break;
-            }
-
             case SkillRole.ChargedBlast:
             {
+                if (skill.CascadeEffectRow is not int parentEffect) break;
+                var (_, _, source) = await SendActorSkillAction(player, actorId, skill.CascadeSkillId, target, player.Id);
+                if (source is null) break;
+
                 var attack = BuildSkillAttack(player, skill, level);
-                await SendActorSkillAction(player, actorId, skill.SkillId, target, player.Id);
-                await SpawnEffect(player, area, target, FlameblastMarkerAo, 1.2);
-                area.Hazards.Add(new()
+                var parent = GolemData.Skill(SkillsFor(player), parentEffect, level).Stats;
+                foreach (var strike in AttachedStrikes(skill, parent, native.Stats))
                 {
-                    At = target,
-                    Radius = 16,
-                    Remaining = 1.2,
-                    SourceId = actorId,
-                    DelayedHit = attack,
-                    HitDelay = 1.0,
-                    ImpactAo = FlameblastExplodeAo,
-                });
+                    bool skyBeam = skill.Role == SkillRole.SkyBeam;
+                    area.Hazards.Add(new()
+                    {
+                        At = target,
+                        Radius = strike.Radius,
+                        Remaining = strike.HitAt + .2,
+                        SourceId = actorId,
+                        DelayedHit = attack with { Damage = attack.Damage.Scale(strike.DamageFactor) },
+                        HitDelay = strike.HitAt,
+                        MarkerDelay = strike.MarkerAt,
+                        MarkerSeconds = strike.HitAt - strike.MarkerAt,
+                        MarkerAo = skyBeam ? SkyBeamAo : FlameblastMarkerAo,
+                        ImpactAo = skyBeam ? SkyBeamImpactAo : FlameblastExplodeAo,
+                    });
+                }
                 area.HasHazards = true;
                 break;
             }
@@ -523,6 +527,43 @@ public static partial class MapHarbinger
                     area.HasHazards = true;
                 }
                 break;
+            }
+        }
+    }
+
+    internal readonly record struct AttachedStrike(double MarkerAt, double HitAt, double Radius, double DamageFactor);
+
+    internal static IEnumerable<AttachedStrike> AttachedStrikes(ActorSkill skill, IReadOnlyDictionary<uint, int> parent,
+        IReadOnlyDictionary<uint, int> child)
+    {
+        if (child.GetValueOrDefault(Stat.CastOnTriggerCascadeEvent) == 0
+            || parent.GetValueOrDefault(Stat.TriggerSkillRestriction) != child.GetValueOrDefault(Stat.TriggerSkillRestriction))
+            yield break;
+
+        if (skill.Role == SkillRole.SkyBeam)
+        {
+            int count = parent.GetValueOrDefault(Stat.TriggerCascadeNumberOfSpikes);
+            double interval = parent.GetValueOrDefault(Stat.TriggerCascadeMsBetweenSpikes) / 1000d;
+            double duration = child.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
+            if (interval <= 0 || duration <= 0) yield break;
+            double radius = SkillArea.Radius(14, stat => child.GetValueOrDefault(stat), spell: true);
+            for (int i = 0; i < count; i++)
+            {
+                double marker = skill.CastSeconds + i * interval;
+                yield return new(marker, marker + duration, radius, 1);
+            }
+        }
+        else
+        {
+            // The Vaal Flameblast cascade row selects the attached skill but supplies no spike count or delay.
+            // Keep the locally modelled three charge stages and advance them across separate releases.
+            double perStage = child.GetValueOrDefault(Stat.ChargedBlastSpellDamagePlusPctFinalPerStack) / 100d;
+            double interval = .33;
+            for (int stage = 1; stage <= 3; stage++)
+            {
+                double marker = skill.CastSeconds + (stage - 1) * interval;
+                double radius = SkillArea.Radius(17 - stage, stat => child.GetValueOrDefault(stat), spell: true);
+                yield return new(marker, marker + interval, radius, 1 + stage * perStage);
             }
         }
     }
@@ -597,16 +638,27 @@ public static partial class MapHarbinger
         for (int i = area.Hazards.Count - 1; i >= 0; i--)
         {
             var hazard = area.Hazards[i];
+            if (hazard.MarkerAo is { } marker)
+            {
+                hazard.MarkerDelay -= dt;
+                if (hazard.MarkerDelay <= 0)
+                {
+                    hazard.MarkerAo = null;
+                    if (player.Area.Monsters.TryGetValue(hazard.SourceId, out var caster) && !caster.Dead && caster.Life > 0)
+                        await SpawnEffect(player, area, hazard.At, marker, hazard.MarkerSeconds);
+                }
+            }
             if (hazard.DelayedHit is { } hit && !hazard.HitFired)
             {
                 hazard.HitDelay -= dt;
                 if (hazard.HitDelay <= 0)
                 {
                     hazard.HitFired = true;
-                    if (hazard.ImpactAo is { } ao)
-                        await SpawnEffect(player, area, hazard.At, ao, 0.8);
                     player.Area.Monsters.TryGetValue(hazard.SourceId, out var source);
-                    if (source is not null)
+                    bool cancelled = hazard.MarkerSeconds > 0 && source is not { Dead: false, Life: > 0 };
+                    if (!cancelled && hazard.ImpactAo is { } ao)
+                        await SpawnEffect(player, area, hazard.At, ao, 0.8);
+                    if (!cancelled && source is not null)
                     {
                         foreach (var member in members)
                             await ArenaHazards.Hit(member, hazard.SourceId, source, hit,

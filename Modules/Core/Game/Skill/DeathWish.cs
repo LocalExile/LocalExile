@@ -191,7 +191,7 @@ public static partial class Game
                         continue;
                     bool critical = RollCriticalStrike(player, 600, source.Stats, attack: false, criticalRoll, playerStats);
                     var (damage, _, resisted, takenRules) = ResolveMonsterHit(monster,
-                        spellPacket.Roll(rng, hitRolls.DamageExtraRolls), critical: critical, attack: false, now, mods,
+                        spellPacket.Roll(rng, hitRolls.LuckRolls(hitRolls.CriticalDamageRolls(hitRolls.DamageExtraRolls, critical))), critical: critical, attack: false, now, mods,
                         PenetrationAgainst(player, id, now, penetration),
                         hitRolls.InvertsResistance(rng), rng, trapOrMine: false, spell: true);
                     int chaos = MonsterHitChaosDamage(monster, resisted, spell: true, now, damage, takenRules);

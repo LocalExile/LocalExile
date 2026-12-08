@@ -26,9 +26,9 @@ public sealed class ChargeDegeneration
     }
 
     public void Advance(double now, ChargeSession session, Func<double, double, double> moving) =>
-        Advance(now, session, moving, default);
+        Advance(now, session, moving, default, default);
 
-    internal void Advance(double now, ChargeSession session, Func<double, double, double> moving, DamageTakenWindow damageTime)
+    internal void Advance(double now, ChargeSession session, Func<double, double, double> moving, DamageTakenWindow damageTime, DamageTakenWindow fireTime)
     {
         if (double.IsNaN(At)) { At = now; return; }
         if (now <= At) return;
@@ -39,7 +39,8 @@ public sealed class ChargeDegeneration
             var limits = session.Limits(type);
             int minimum = limits.Minimum, count = session.Effective(type);
             double end = Math.Min(now, i == 0 ? HitUntil : i == 2 ? CritUntil : double.PositiveInfinity);
-            double Seconds(double until) => i == 1 ? damageTime.MovingSeconds(At, until, moving) : damageTime.Seconds(At, until);
+            double Seconds(double until) => i == 1 ? damageTime.MovingSeconds(At, until, moving)
+                : (i == 0 ? fireTime : damageTime).Seconds(At, until);
             double seconds = minimum * Seconds(end)
                 + Math.Max(0, count - minimum) * Seconds(Math.Min(end, session.State.ExpiresAt(type)));
             Pending[i] += seconds * PerMinute[i] / 60d;

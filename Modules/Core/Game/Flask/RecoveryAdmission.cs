@@ -53,7 +53,15 @@ public static partial class Game
             if (character(Stat.RemoveBleedOnLifeFlaskUse) != 0)
                 player.IncomingAilments.RemoveOrProtectBleeding(now, 0);
         }
-        ApplyMinionRecoveryFlasksLocked(player, flask.Item, (byte)slot, use, recovery, local, character, now);
+        double share = NearbyLifeFlaskShare(use, character);
+        if (appliesToPlayer && share > 0)
+        {
+            ApplyNearbyLifeFlaskLocked(player, (byte)slot, recovery, share,
+                local.GetValueOrDefault(Stat.LocalUniqueFlaskRecoverPctMaximumLifeWhenEffectReachesDuration), now);
+            recovery = ScaleFlaskLife(recovery, 1 - share);
+        }
+        if (share < 1)
+            ApplyMinionRecoveryFlasksLocked(player, flask.Item, (byte)slot, use, recovery, local, character, now);
         // Sample the payer at accepted use, including a hybrid flask whose life recovery goes to a minion.
         int chargeChance = use.ManaPerUse > 0 ? character(Stat.GainPowerChargeOnManaFlaskUsePctChance) : 0;
         if (chargeChance > 0 && RandomRolls.Chance(chargeChance, 100, AreaRng(player)))
@@ -216,7 +224,8 @@ public static partial class Game
     static void ApplyEquipmentFlaskUseEffectsLocked(Player player, double now)
     {
         bool cleanse = player.IncomingAilments.Bleeding(now) || player.ElementalAilments.HasEffects
-            || !player.RuleAilments.Idle || FlameTouchedOf(player)?.Source is not null;
+            || !player.RuleAilments.Idle || FlameTouchedOf(player)?.Source is not null
+            || player.RighteousFire is { IsOrdinaryGem: true };
         bool hasSouls = player.SoulEater.Stacks(now) > 0;
         if (!cleanse && !hasSouls) return;
         // Read equipment at the paid use, after the flask's own suffix has had a chance to grant immunity.
@@ -239,7 +248,7 @@ public static partial class Game
         if (stats.GetValueOrDefault(Stat.RemoveIgniteAndBurningOnFlaskUse) != 0)
         {
             player.ElementalAilments.RemoveOrProtectIgnite(now, 0);
-            EndFlameTouched(player, now);
+            ClearFlaskBurningLocked(player, now);
         }
         if (stats.GetValueOrDefault(Stat.RemoveChillAndFreezeOnFlaskUse) != 0)
             RemoveFlaskChillFreezeLocked(player, now, 0);
@@ -282,7 +291,7 @@ public static partial class Game
         if (shock > 0 && player.ElementalAilments.RemoveOrProtectShock(now, shock))
             Console.WriteLine($"[gateway] flask removed shock and protects for {shock} s");
         if (DispelsBurning(local))
-            EndFlameTouched(player, now);
+            ClearFlaskBurningLocked(player, now);
     }
 
     // "of Interference" / "of Obstruction" / "of Occlusion" / "of Restraint" (Mods rows 27798-27805): Hinders enemies
@@ -346,5 +355,12 @@ public static partial class Game
         || local.GetValueOrDefault(Stat.LocalFlaskImmuneToMaimForXSecondsIfMaimed) > 0 && HasPlayerDebuff(player, MaimedBuffRow)
         || local.GetValueOrDefault(Stat.LocalFlaskImmuneToHinderForXSecondsIfHindered) > 0 && HasPlayerDebuff(player, HinderedBuffRow)
         || local.GetValueOrDefault(Stat.LocalFlaskRemoveCursesOnUse) != 0 && HasAnyPlayerCurse(player, now)
-        || DispelsBurning(local) && FlameTouchedActive(player);
+        || DispelsBurning(local) && (FlameTouchedActive(player) || player.RighteousFire is { IsOrdinaryGem: true });
+
+    private static void ClearFlaskBurningLocked(Player player, double now)
+    {
+        EndFlameTouched(player, now);
+        if (player.RighteousFire is { IsOrdinaryGem: true } rf && PlanRighteousFireDetachLocked(player, rf) is { } plan)
+            QueueRighteousFireCleanupLocked(player, plan, "Righteous Fire removed by flask");
+    }
 }

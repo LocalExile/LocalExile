@@ -15,6 +15,13 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
     /// <summary>What a timer does when it is due.</summary>
     public enum Due { RemovePortal, RemoveSpawners, Shackles, Interrogate, Leave }
 
+    // The estimated server travel speed in grid cells per second. The actual deadline is the convoy's arrival.
+    const double TransportSpeed = 4;
+    public readonly record struct CartTravel((int X, int Y) Offset, double Seconds, double StartedAt, double? StoppedAt = null)
+    {
+        public double Progress(double now) => Math.Clamp(((StoppedAt ?? now) - StartedAt) / Seconds, 0, 1);
+    }
+
     /// <summary>One frame at 30 a second.</summary>
     public const double FrameSeconds = 1.0 / 30;
 
@@ -27,14 +34,16 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
     readonly List<(double At, Due What)> timers = [];
     Stage stage;
     double clock;
+    CartTravel? transport;
+    bool failed;
 
     public sealed record Snapshot(BetrayalPlan.Plan Plan, byte Level, Stage Stage, double Clock,
         (double At, Due What)[] Timers, uint Jun, uint[] Carts, uint[] Spawners, uint Portal, uint Member,
-        uint Choice, (int X, int Y)? ChoiceCell);
+        uint Choice, (int X, int Y)? ChoiceCell, CartTravel? Transport = null, bool Failed = false);
 
     public Snapshot Save()
     {
-        lock (gate) return new(Plan, Level, stage, clock, [.. timers], Jun, [.. Carts], [.. Spawners], Portal, Member, Choice, ChoiceCell);
+        lock (gate) return new(Plan, Level, stage, clock, [.. timers], Jun, [.. Carts], [.. Spawners], Portal, Member, Choice, ChoiceCell, transport, failed);
     }
 
     public static BetrayalRun Restore(Snapshot saved)
@@ -42,7 +51,7 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
         var run = new BetrayalRun(saved.Plan, saved.Level)
         {
             stage = saved.Stage, clock = saved.Clock, Jun = saved.Jun, Portal = saved.Portal,
-            Member = saved.Member, Choice = saved.Choice, ChoiceCell = saved.ChoiceCell,
+            Member = saved.Member, Choice = saved.Choice, ChoiceCell = saved.ChoiceCell, transport = saved.Transport, failed = saved.Failed,
         };
         run.timers.AddRange(saved.Timers); run.Carts.AddRange(saved.Carts); run.Spawners.AddRange(saved.Spawners);
         return run;
@@ -64,7 +73,49 @@ public sealed class BetrayalRun(BetrayalPlan.Plan plan, byte level)
     public (int X, int Y)? ChoiceCell { get; set; }
 
     public Stage Current { get { lock (gate) return stage; } }
-    public bool HasTimers { get { lock (gate) return timers.Count > 0; } }
+    public bool HasTimers { get { lock (gate) return timers.Count > 0 || transport is { StoppedAt: null }; } }
+    public bool Failed { get { lock (gate) return failed; } }
+
+    public bool BeginTransport((int X, int Y) offset)
+    {
+        lock (gate)
+        {
+            if (stage != Stage.Fight || Plan.Job != Job.Transportation || transport is not null || offset == (0, 0)) return false;
+            transport = new(offset, double.Hypot(offset.X, offset.Y) / TransportSpeed, clock);
+            return true;
+        }
+    }
+
+    public (CartTravel Travel, double Fraction)? TransportState()
+    {
+        lock (gate) return transport is { } move ? (move, move.Progress(clock)) : null;
+    }
+
+    public void StopTransport()
+    {
+        lock (gate)
+            if (transport is { StoppedAt: null } move) transport = move with { StoppedAt = clock };
+    }
+
+    public bool Fail()
+    {
+        lock (gate) return stage is (Stage.Fight or Stage.Defeated) && MarkFailed();
+    }
+
+    internal bool OnInterventionDeath(bool anotherMemberFighting = false)
+    {
+        lock (gate) return Plan.Job == Job.Intervention
+            && (stage == Stage.Fight || stage == Stage.Defeated && anotherMemberFighting) && MarkFailed();
+    }
+
+    bool MarkFailed()
+    {
+        failed = true;
+        stage = Stage.Done;
+        timers.Clear();
+        if (transport is { StoppedAt: null } move) transport = move with { StoppedAt = clock };
+        return true;
+    }
 
     /// <summary>The Intervention's ruleset data (0x2c9 of JobAssassinationRules): 1 while the member fights, else 0 [capture:
     /// 0 at the area's entry and at the defeat, 1 at the start]. Null for a Transportation, which has no ruleset, and once the

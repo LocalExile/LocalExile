@@ -45,7 +45,8 @@ public static partial class Game
     // A successful manual physical removal is already the source's end. Retire every canonical row for that gem, including
     // inactive regular/Vaal rows, then eagerly remove the actual owned actors and persist before the handler's first send
     // suspend. The normal equipment publication that follows reconciles the player's stat and skill lists.
-    public static void RetireDirectMinionSourcesLocked(Player player, IReadOnlyList<PlayerSkillSource> sources)
+    public static void RetireDirectMinionSourcesLocked(Player player, IReadOnlyList<PlayerSkillSource> sources,
+        bool manuallyUnsocketed = false)
     {
         if (sources.Count == 0) return;
         var expectedRf = player.RighteousFire;
@@ -54,7 +55,12 @@ public static partial class Game
             && ReferenceEquals(player.GemSourceLifetimes.Current(lifetime.Key), lifetime)
             && sources.Any(source => source.Identity == lifetime.Key);
         RetireGemSourceLifetimesLocked(player, sources);
-        if (matchesRetiringRf && PlanRighteousFireDetachLocked(player, expectedRf) is { } cleanup)
+        if (matchesRetiringRf && manuallyUnsocketed && expectedRf is { IsOrdinaryGem: true })
+        {
+            expectedRf.SelfBurnOnly = true;
+            QueueRighteousFireCleanupLocked(player, ClearRighteousFireAuraLocked(player, expectedRf), "Righteous Fire gem unsocketed");
+        }
+        else if (matchesRetiringRf && PlanRighteousFireDetachLocked(player, expectedRf) is { } cleanup)
             QueueRighteousFireCleanupLocked(player, cleanup, "Righteous Fire source retired");
         var sourceIds = sources.Select(source => source.Id).ToHashSet();
         using (new PlayerStatScope(player, fresh: true))

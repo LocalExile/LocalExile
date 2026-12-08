@@ -74,13 +74,16 @@ sealed class ExtraRoomPool
             if (count == 0) return;
         }
         for (int i = 0; i < count; i++) Rows.Add(row);
-        if (row.Tiles.Count != 0) HasTiles = true;
+        _tilePaths.AddRange(row.Tiles);
         if (row.Link >= 0) Add(Row(row.Link), count);
     }
 
-    /// <summary>A row added tiles to the pool's tile store (+0x90): the second store a fill room's tagged slot falls
-    /// back to (<c>0x141fef200</c>). The tiles stay when their row leaves.</summary>
-    public bool HasTiles { get; private set; }
+    readonly List<string> _tilePaths = [];
+
+    /// <summary>The second store a tagged fill slot falls back to. Its tiles stay after their feature is placed.</summary>
+    public TileStore? CreateTileStore(TerrainCache files) => _tilePaths.Count == 0 ? null : new(files,
+        _tilePaths.Distinct(StringComparer.OrdinalIgnoreCase).SelectMany(path => path.EndsWith(".tst", StringComparison.OrdinalIgnoreCase)
+            ? files.TileList(path) : [(1, path, 0xff)]));
 
     /// <summary><c>0x141d8f230</c>: the subgraph's share of the rows by its weight (its master's +0x152): all of them
     /// when no weight is left to share by; else rows × weight / left, plus one when <c>Next(left)</c> falls below the

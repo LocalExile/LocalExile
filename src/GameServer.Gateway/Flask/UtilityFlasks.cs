@@ -400,6 +400,17 @@ public static class UtilityFlasks
             return false;
         }
 
+        public int HighestActiveValue(Flasks.Effects running, uint stat, double at)
+        {
+            int highest = 0;
+            foreach (var use in _uses)
+                foreach (var source in use.Stats)
+                    if (source.Stat == stat && source.Value > highest && use.Effects.Any(effect =>
+                        running.ExpectedEnd(effect, at) is double end && at < end && running.IsActive(effect.ItemId, at)))
+                        highest = source.Value;
+            return highest;
+        }
+
         /// <summary>The recovery carriers of a flag, until the caller prunes completed uses.</summary>
         public IEnumerable<Flasks.Effect> EffectsWithStat(uint stat)
         {

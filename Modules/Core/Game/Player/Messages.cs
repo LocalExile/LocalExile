@@ -313,16 +313,7 @@ public static partial class Game
                     }
                     if (!await CastGemSkill(player, use.SkillId, dashUse!.From, (use.X, use.Y),
                             sequence: use.Slot, dashReceipt: dashUse)) continue;
-                    bool dashAcknowledged = false;
-                    await SendWorldRecords(player, player.Id, () =>
-                        [InstanceProtocol.ActionStarted(player.Id, dashUse.From.X, dashUse.From.Y, use.X, use.Y,
-                            use.SkillId, use.Slot, use.Flags), InstanceProtocol.ActionEnded(player.Id)],
-                        $"0x01ab player skill 0x{use.SkillId:x4} {gem.Name}: accepted Dash from ({dashUse.From.X}, {dashUse.From.Y}) " +
-                        $"to ({dashUse.To.X}, {dashUse.To.Y}) (t={dashUse.AcceptedAt:0.000})",
-                        still: () => dashAcknowledged = dashUse.ConfirmNativeUse(player));
-                    if (!dashAcknowledged) continue;
-                    await SendNativeCooldownRefresh(player);
-                    ResyncAfter(player, MovementSeconds(player, gem.Effect, gem.Level, use.SkillId), gem.Name);
+                    await AcknowledgeDashUse(player, dashUse!, (use.X, use.Y), use.Slot, use.Flags, gem.Name);
                     continue;
                 }
                 Mark("ready");

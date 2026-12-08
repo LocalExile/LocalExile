@@ -4,14 +4,20 @@ public static partial class Game
 {
     public static DamagePacket MonsterTemporaryHit(SpawnedMonster monster, MonsterAttack attack, Random random)
     {
-        var hit = MonsterTemporaryHit(monster, attack.Damage, random, attack: !attack.Spell && !attack.Secondary);
-        return attack.OnlyDamageType is { } type && !ReferenceEquals(hit, attack.Damage)
-            ? DamagePacket.Of(type, hit[type]) : hit;
+        var hit = MonsterTemporaryHit(monster, attack.Damage, random, attack: !attack.Spell && !attack.Secondary,
+            convertBarnacles: attack.OnlyDamageType is null);
+        if (attack.OnlyDamageType is not { } type) return hit;
+        var filtered = ReferenceEquals(hit, attack.Damage) ? hit : DamagePacket.Of(type, hit[type]);
+        int coldConversion = monster.Effects[Stat.BaseFromEnemyPhysicalDamagePctToConvertToCold];
+        return type == DamageType.Physical && coldConversion > 0
+            ? filtered.Convert(new DamageConversion().Add(DamageType.Physical, DamageType.Cold, coldConversion))
+            : filtered;
     }
 
     /// <summary>Temporary offensive sources are added together, then converted once. The attack already includes
     /// its permanent monster modifiers; temporary type increases also apply to newly gained damage.</summary>
-    public static DamagePacket MonsterTemporaryHit(SpawnedMonster monster, DamagePacket hit, Random random, bool attack = false)
+    public static DamagePacket MonsterTemporaryHit(SpawnedMonster monster, DamagePacket hit, Random random, bool attack = false,
+        bool convertBarnacles = true)
     {
         int buffExtraFire = monster.BuffStats?.GetValueOrDefault(Stat.PhysicalDamagePctToAddAsFire) ?? 0;
         int randomGain = monster.Mods.Effects[Stat.PhysicalDamagePctToAddAsRandomElement];
@@ -20,7 +26,7 @@ public static partial class Game
             if (monster.TemporaryStats.Count == 0) return hit;
             if (monster.TemporaryStats.Count == 1)
                 foreach (var only in monster.TemporaryStats.Values)
-                    return TemporaryMonsterDamage(hit, only, random, attack);
+                    return TemporaryMonsterDamage(hit, only, random, attack, convertBarnacles);
         }
         var extra = new Dictionary<uint, int>();
         if (randomGain > 0) extra[Stat.PhysicalDamagePctToAddAsRandomElement] = randomGain;
@@ -36,11 +42,11 @@ public static partial class Game
             uint stat = Stat.PhysicalDamagePctToAddAsFire;
             extra[stat] = ActorScale.Saturate((long)extra.GetValueOrDefault(stat) + buffExtraFire);
         }
-        return TemporaryMonsterDamage(hit, extra, random, attack);
+        return TemporaryMonsterDamage(hit, extra, random, attack, convertBarnacles);
     }
 
     public static DamagePacket TemporaryMonsterDamage(DamagePacket hit, IReadOnlyDictionary<uint, int> extra, Random random,
-        bool attack = false)
+        bool attack = false, bool convertBarnacles = true)
     {
         int Get(uint key) => extra.GetValueOrDefault(key);
         if (attack)
@@ -58,6 +64,8 @@ public static partial class Game
             .AddGain(DamageType.Physical, DamageType.Cold, Get(Stat.PhysicalDamagePctToAddAsCold))
             .AddGain(DamageType.Physical, DamageType.Lightning, Get(Stat.PhysicalDamagePctToAddAsLightning))
             .AddGain(DamageType.Physical, DamageType.Chaos, Get(Stat.PhysicalDamagePctToAddAsChaos) + Get(Stat.NonChaosDamageToAddAsChaosDamagePct));
+        if (convertBarnacles)
+            conversion.Add(DamageType.Physical, DamageType.Cold, Get(Stat.BaseFromEnemyPhysicalDamagePctToConvertToCold));
         int elementalChaos = Get(Stat.ElementalDamagePctToAddAsChaos) + Get(Stat.NonChaosDamageToAddAsChaosDamagePct);
         foreach (var type in new[] { DamageType.Fire, DamageType.Cold, DamageType.Lightning })
             conversion.AddGain(type, DamageType.Chaos, elementalChaos);

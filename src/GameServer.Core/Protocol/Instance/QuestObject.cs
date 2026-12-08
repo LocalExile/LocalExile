@@ -28,6 +28,8 @@ public sealed record QuestObject(int GridX, int GridY, IReadOnlyList<string> Com
     string? Model = null, byte TransitionState = 1, bool Opened = false, bool Blocked = false, ushort Team = 0)
 {
     public bool Awake { get; init; }
+    /// <summary>InteractionAction flags. Bit 0 enables click interaction.</summary>
+    public byte InteractionFlags { get; init; }
     /// <summary>Uniform Positioned scale (default 1; e.g. 1.2 for Deepwater flame barriers from their room .arm lines).</summary>
     public float Scale { get; init; } = 1;
     public IReadOnlyList<string> Components { get; init => field = Owned.List(value); } = Owned.List(Components);
@@ -127,7 +129,7 @@ public sealed record QuestObject(int GridX, int GridY, IReadOnlyList<string> Com
                 case "StateMachine": StateMachine!.Write(w); break;
                 case "TriggerableBlockage": if (Blocked) w.U8(1).U8(0); else w.U8(0); break;
                 case "NPC": w.U8(0).U8(0xff); break;
-                case "InteractionAction": w.U8(0); break;
+                case "InteractionAction": w.U8((byte)(InteractionFlags & ~0x04)); break;
                 case "MinimapIcon": w.U8((byte)(HideMinimapIcon ? 0x06 : 0)); break;
                 case "HarvestWorldObject":
                     if (HarvestSeeds.Count > byte.MaxValue) throw new ArgumentException("too many harvest seed rows");

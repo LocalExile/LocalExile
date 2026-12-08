@@ -93,6 +93,7 @@ public static class Flasks
         // An accepted recipient snapshot, independent of the Game assembly that admitted the paid use.
         public bool CopyManaToLife { get; set; }
         public uint ItemId { get; init; }
+        public uint Source { get; init; }
         public int RecoverLifeAtEndPct { get; init; }
         public bool RestoresMana => ManaPerSecond > 0 || ManaAtEnd > 0;
 

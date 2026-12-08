@@ -141,7 +141,7 @@ public sealed partial class MercenaryModule
                     })
                 : await SpawnMonster(player, variety, area.Level, MonsterRarity.Unique, at.X, at.Y, instanceOwned: true,
                     ownedLooks: MercenaryEquipment.Looks(equipment, fallback), extraMods: MercenaryEquipment.Effects(equipment, difficulty, stats),
-                    ownedKit: KitOf(player, variety, pick.Build, area.Level, area.Seed, area: stats), shape: o => o with
+                    ownedKit: KitOf(player, variety, pick.Build, area.Level, area.Seed), shape: o => o with
                     {
                         Name = wildName, MercenaryBuild = pick.Build.Hash16, StateMachine = States(variety, MercenaryWire.DuelStates), HasDialogue = false, NpcFlags = 0,
                     });

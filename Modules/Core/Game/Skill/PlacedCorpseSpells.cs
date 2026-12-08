@@ -178,7 +178,7 @@ public static partial class Game
                 if (contact.IsZero) continue;
                 bool critical = scavenging && RollCriticalStrike(Player, CriticalChanceOn(Player, id, criticalChance, null),
                     own, attack: false, skillRoll: criticalRoll, playerStats: caster);
-                var rolled = contact.Roll(rng, hitRolls.DamageExtraRolls);
+                var rolled = contact.Roll(rng, hitRolls.LuckRolls(hitRolls.CriticalDamageRolls(hitRolls.DamageExtraRolls, critical)));
                 if (scavenging)
                 {
                     rolled = hitRolls.ForCriticalStrike(critical, caster, own).ApplyDamageMultiplier(rolled, rng);
@@ -212,7 +212,7 @@ public static partial class Game
                     try
                     {
                         AilmentsOnHitLocked(Player, id, monster, resisted, spell: false, critical, criticalMultiplier,
-                            caster, own, now, rng, sourceEffect: supported.Effect, poison: poison, sourceSkill: skill, blind: blind,
+                            caster, own, now, rng, lifeBeforeHit: lifeBefore, sourceEffect: supported.Effect, poison: poison, sourceSkill: skill, blind: blind,
                             hitOrigin: at, playerHit: playerHit, attackerHasReversedStat: playerHit,
                             decay: totem ? new(DecayActor.Totem)
                                 : device is not null ? new(device.Mine ? DecayActor.Mine : DecayActor.Trap) : default);

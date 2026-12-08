@@ -25,13 +25,15 @@ public static class ChargeMaxima
             enduranceBonus: get(Stat.MaximumEnduranceChargesPlusWhileAffectedByDetermination),
             frenzyBonus: get(Stat.MaximumFrenzyChargesPlusWhileAffectedByGrace),
             powerBonus: get(Stat.MaximumPowerChargesPlusWhileAffectedByDiscipline));
-        if (get(FrenzyEqualsPower) == 0 && get(AllZero) == 0) return rows;
+        int overrideEndurance = get(Stat.AmbusChargeMaxEnduranceChargeOverride);
+        if (get(FrenzyEqualsPower) == 0 && get(AllZero) == 0 && overrideEndurance == 0) return rows;
         int endurance = Value(ChargeType.Endurance), frenzy = Value(ChargeType.Frenzy), power = Value(ChargeType.Power);
         if (get(FrenzyEqualsPower) != 0)
         {
             frenzy = power;
             if (get(ChargePanelStats.EnduranceEqualsFrenzy) != 0) endurance = frenzy;
         }
+        if (overrideEndurance != 0) endurance = Math.Max(0, overrideEndurance);
         if (get(AllZero) != 0) endurance = frenzy = power = 0;
         return [(Names[0], endurance), (Names[1], frenzy), (Names[2], power)];
 

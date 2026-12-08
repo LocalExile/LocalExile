@@ -75,6 +75,7 @@ public static partial class Game
             if (signal is { } step) state.Accepted(step, flask.Id);
             double now = AreaTime(player);
             if (NamedFlaskRecent(type.Id) is { } recent) player.RecentEvents.Record(recent, now);
+            UseDivinationFlaskBuffLocked(player, local.GetValueOrDefault(DivinationFlaskDuration), now);
             if (Get(Stat.FlasksApplyToYourZombiesAndSpectres) != 0)
                 foreach (var minion in FlaskMinions(player, raisedOnly: true))
                     ApplyMinionUtilityFlaskLocked(player, minion, flask, type, utility, local, Get, now);
@@ -270,6 +271,7 @@ public static partial class Game
             + (monster?.Rarity == MonsterRarity.Normal ? Get(Stat.NormalMonsterDroppedItemQuantityPlusPct) : 0)
             + (frozen ? Get(Stat.KilledMonsterDroppedItemQuantityPlusPctWhenFrozen) : 0));
         int rawPlayerIir = ActorScale.Saturate((long)Get(Stat.BaseItemFoundRarityPlusPct) + Get(Stat.ItemFoundRarityPlusPct)
+            + MapGlittering.Rarity(player, monster)
             + (monster?.Rarity == MonsterRarity.Magic ? Get(Stat.MagicMonsterDroppedItemRarityPlusPct) : 0)
             + (monster?.Rarity == MonsterRarity.Unique ? Get(Stat.UniqueMonsterDroppedItemRarityPlusPct) : 0)
             + (monster?.Rarity is MonsterRarity.Rare or MonsterRarity.Unique ? Get(Stat.RareOrUniqueMonsterDroppedItemRarityPlusPct) : 0)

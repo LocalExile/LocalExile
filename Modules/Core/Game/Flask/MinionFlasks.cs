@@ -99,7 +99,7 @@ public static partial class Game
     }
 
     static void StartMinionRecoveryFlaskLocked(Player player, GolemState.Golem minion, byte slot,
-        FlaskRecovery.Use recovery, double now, double share = 1, int recoveryAtEndPct = 0)
+        FlaskRecovery.Use recovery, double now, double share = 1, int recoveryAtEndPct = 0, uint source = 0)
     {
         RecoverMinionLifeLocked(player, minion, (long)Math.Min(long.MaxValue, Math.Floor(recovery.InstantLife * share)));
         if (minion.Monster.Life == minion.Monster.MaxLife && !recovery.LifeStaysAtFull) return;
@@ -114,9 +114,9 @@ public static partial class Game
             effects[lifeEffect] = effects[lifeEffect] with { RecoverLifeAtEndPct = recoveryAtEndPct };
         foreach (var effect in effects)
         {
-            (minion.RecoveryFlasks ??= new()).Start(effect);
+            (minion.RecoveryFlasks ??= new()).Start(effect with { Source = source });
             if (FlaskBuffs)
-                player.Area.Buffs.Set(minion.Id, Flasks.Buff(player.Id, effect.Buff, effect.BuffRow, slot,
+                player.Area.Buffs.Set(minion.Id, Flasks.Buff(source == 0 ? player.Id : source, effect.Buff, effect.BuffRow, slot,
                     effect.Ends - now, [(uint)Math.Clamp(Math.Round(effect.LifePerSecond * 60), 0, uint.MaxValue)]));
         }
         if (recovery.ExtraLife > 0)
@@ -146,7 +146,7 @@ public static partial class Game
     static void ClearMinionRecoveryFlaskBuffs(Player player, GolemState.Golem minion, IEnumerable<Flasks.Effect> ended)
     {
         foreach (var effect in ended)
-            if (effect.BuffRow != 0) player.Area.Buffs.Clear(minion.Id, effect.BuffRow, player.Id, tag: effect.Buff);
+            if (effect.BuffRow != 0) player.Area.Buffs.Clear(minion.Id, effect.BuffRow, effect.Source == 0 ? player.Id : effect.Source, tag: effect.Buff);
     }
 
     static void ApplyMinionUtilityFlaskLocked(Player player, GolemState.Golem minion, InventoryItem flask,

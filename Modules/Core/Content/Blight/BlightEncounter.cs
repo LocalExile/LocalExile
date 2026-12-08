@@ -1201,7 +1201,10 @@ public sealed class BlightEncounter
                 bossOnly = d.BossOnlyLanes.Contains(lane);
             }
             var rarity = BlightWaves.RarityFor(index, totalPerLane, hasBoss, bossOnly, rng);
-            if (BlightWaves.VarietyFor(encType, lane, index, rarity) is not { } variety)
+            int wave = 1 + (index - 1) * 4 / totalPerLane;
+            var native = d.Blighted || d.UberBlighted || rarity == MonsterRarity.Unique ? null
+                : BlightWaves.NormalWaveVariety(encType, wave, d.Level, lane, index);
+            if ((native ?? BlightWaves.VarietyFor(encType, lane, index, rarity)) is not { } variety)
             {
                 lock (d) d.LaneSpawned[lane] = totalPerLane;
                 continue;

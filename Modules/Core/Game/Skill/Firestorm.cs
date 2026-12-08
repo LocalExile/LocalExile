@@ -62,7 +62,7 @@ public static partial class Game
             Runtime.Schedule(release, () =>
             {
                 if (!Active || !current() || !sacrifice.Current || !SameTriggerSource(source, SupportedSkill(Player, gem.Id))) return;
-                var playerStats = totem is null ? CharacterPlayerStats(Player) : TotemCasterStats(CharacterPlayerStats(Player));
+                var playerStats = totem is null ? CharacterPlayerStats(Player) : TotemCasterStats(CharacterPlayerStats(Player), totem);
                 int Own(uint key) => source.Stats.GetValueOrDefault(key);
                 int Caster(uint key) => playerStats.GetValueOrDefault(key);
                 var area = placedArea ?? source.Stats;

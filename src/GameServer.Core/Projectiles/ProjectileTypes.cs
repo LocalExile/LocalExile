@@ -251,6 +251,7 @@ public sealed record ProjectileProfile(string Id)
     public int? OutboundHitLimit { get; init; }
     public bool ReturnOnDistance { get; init; } = true;
     public bool IgnoreTerrainOnReturn { get; init; }
+    public bool TrackReturnAnchor { get; init; }
     /// <summary>Return-phase grant; CannotPierce still overrides it.</summary>
     public bool PierceAllOnReturn { get; init; }
     public bool ExcludeTurnaroundTarget { get; init; }
@@ -265,6 +266,9 @@ public sealed record ProjectileProfile(string Id)
     public bool CannotReturn { get; init; }
     public bool StopOnEnemy { get; init; }
     public int TerrainBounces { get; init; }
+    public double TerrainBounceVarianceRadians { get; init; }
+    public bool RandomTerrainBounce { get; init; }
+    public double TerrainBounceLegRange { get; init; }
     /// <summary>Chance (0-100) that a terrain collision redirects the projectile to a nearby enemy instead of ending,
     /// from "Projectiles have X% chance to be able to Chain when colliding with terrain"; one terrain chain per
     /// projectile.</summary>
@@ -405,6 +409,8 @@ public sealed class ProjectileEntity
     public int SuccessfulHits { get; internal set; }
     public double DamageMultiplier { get; internal set; } = 1;
     internal int Pierce, Fork, Chain, Split, TerrainBounces;
+    internal double BounceLegLimit = double.PositiveInfinity;
+    internal double FlightRemaining => Math.Min(Remaining, Math.Max(0, BounceLegLimit - Distance));
     internal bool HasSplit;
     internal int TerrainChainChance;
     internal int GroundChains;
@@ -445,12 +451,16 @@ public sealed class ProjectileEntity
     internal ProjectileEntity AreaSnapshot() => (ProjectileEntity)MemberwiseClone();
 }
 
+public enum ProjectilePassage { None, Pierce, Fork }
+
 public sealed record ProjectileDamage(ProjectileEntity Projectile, ProjectileActorKey Target, long At, string Stage,
     ProjectileVector Position, double Multiplier = 1)
 {
     public int Phase { get; } = Projectile.Phase;
     /// <summary>Selects the host's area offensive snapshot without changing direct-hit admission.</summary>
     public bool IsArea { get; init; }
+    /// <summary>The continuation selected for this direct contact, before the hit changes the flight.</summary>
+    public ProjectilePassage Passage { get; init; }
 }
 
 public sealed record ProjectileEvent(ProjectileEventKind Kind, ProjectileEntity Projectile, long At,

@@ -15,7 +15,11 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     internal Game.ArrowDistanceCritical? DistanceCritical { get; init; }
     public bool WeaponAttack { get; init; }
     internal bool FiresWandProjectiles { get; init; }
+    internal int SlowAttackDoubleDamageChance { get; init; }
+    internal int ForkingArrowCriticalIncrease { get; init; }
+    internal int PiercingArrowCriticalMultiplier { get; init; }
     internal bool DirectAttackContact { get; init; }
+    internal int SacrificedMinionArrows { get; init; }
     public GameServer.Core.Protocol.Instance.Item? SkeletonWeaponContactSource { get; init; }
     /// <summary>Whether an attack hit counts as a projectile attack (false for non-projectile rains and secondary explosions).</summary>
     public bool? ProjectileAttack { get; init; }
@@ -89,6 +93,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     internal readonly struct ImpaleModifiers(Game.ImpaleRules rules)
     {
         readonly int nonImpaledEffect = rules.NonImpaledEffectPercent;
+        readonly int bleedingEffect = rules.BleedingEffectPercent;
         // WeaponImpaleRules caps all five percentages at 100.
         readonly byte consumeAll = (byte)rules.ConsumeAllChance;
         readonly byte doNotConsume = (byte)rules.DoNotConsumeHitChance;
@@ -96,12 +101,24 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
         readonly byte ignore = (byte)rules.IgnorePhysReductionChance;
         readonly byte overwhelm = (byte)rules.OverwhelmPhysReductionPct;
         internal Game.ImpaleRules WithBase(ImpaleStats.Settings settings) =>
-            new(settings, nonImpaledEffect, consumeAll, doNotConsume, additional, ignore, overwhelm);
+            new(settings, nonImpaledEffect, consumeAll, doNotConsume, additional, ignore, overwhelm, bleedingEffect);
     }
     internal ImpaleModifiers ImpaleMasteries { get; init; }
-    internal Game.ImpaleRules ImpaleFor(bool critical) =>
-        ImpaleMasteries.WithBase(critical && hasCriticalImpaleSettings ? criticalImpaleSettings
-            : hasImpaleSettings ? impaleSettings : new(ImpaleChance));
+    internal int MaxDistanceImpaleEffect { get; init; }
+
+    internal Game.ImpaleRules ImpaleFor(bool critical, double distance = 0)
+    {
+        var settings = critical && hasCriticalImpaleSettings ? criticalImpaleSettings
+            : hasImpaleSettings ? impaleSettings : new(ImpaleChance);
+        if (settings.Chance > 0 && MaxDistanceImpaleEffect > 0)
+        {
+            // Use the same distance band as the existing projectile distance critical bonus.
+            double fraction = Math.Clamp((distance - 10.0) / 60.0, 0.0, 1.0);
+            int increase = (int)Math.Floor(MaxDistanceImpaleEffect * fraction);
+            settings = settings with { EffectPercent = ActorScale.Saturate((long)settings.EffectPercent + increase) };
+        }
+        return ImpaleMasteries.WithBase(settings);
+    }
     public AttackAccuracyProfile? AccuracyProfile { get; init; }
     public SkillCriticalRoll? CriticalRoll { get; init; }
     /// <summary>Released by the player's own totem: its kills are the player's own device's (OwnedKills).</summary>
@@ -116,6 +133,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     internal int DamageIncreasePerRemainingChain { get; init; }
     internal int DamageIncreasePerPreviousHit { get; init; }
     internal int DamageIncreasePerPierce { get; init; }
+    internal DamageRange ArrowFirePerPierce { get; init; }
     /// <summary>The local stats of the weapon an attack was made with (HitRollModifiers.ForWeapon); null for a spell.</summary>
     public IReadOnlyDictionary<uint, int>? WeaponLocal { get; init; }
     internal bool OffHandWeapon { get; init; }

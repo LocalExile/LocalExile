@@ -35,8 +35,7 @@ public static class MavenWitnessing
     /// <summary>S→C 0x001e ruleset string event opcode (<c>0x1421a44a0</c>).</summary>
     public const ushort RulesetEventId = 0x001e;
 
-    /// <summary>BuffDefinitions rows for Maven map boss witnessing (<c>maven_boss_buff</c>, <c>maven_boss_heal</c>).</summary>
-    public const ushort MavenBossBuffRow = 1753;
+    /// <summary>BuffDefinitions row for <c>maven_boss_heal</c>.</summary>
     public const ushort MavenBossHealBuffRow = 1772;
 
     public const int LqfAtlasReady = 1019;
@@ -51,6 +50,7 @@ public static class MavenWitnessing
         ["Positioned", "BaseEvents", "Animated", "InteractionAction", "StateMachine"];
     const byte CrucibleStateMachineComponentIndex = 4;
     const int CrucibleDeviceReach = 8;
+    const string CrucibleReleaseArt = "Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/Maven/monster_spawn_direction/spawnDirection.ao";
 
     static readonly Regex OpenMavenInvitationRegex =
         new(@"open_maven_invitation\s+(\w+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -81,11 +81,9 @@ public static class MavenWitnessing
     {
         public bool Active;
         public bool FirstWitness;
-        public bool SpectatorSpawned;
-        public uint SpectatorId;
-        public bool BossBuffed;
-        public bool BossHealed;
-        public bool ExtraBossesSpawned;
+        public readonly MavenBossSupport Support = new();
+        public uint SpectatorId => Support.ActorId;
+        public int ExtraBossesClaimed;
         public bool Completed;
     }
 
@@ -100,12 +98,15 @@ public static class MavenWitnessing
         public bool RewardClaimed;
         public HashSet<uint> BossIds = [];
         public List<string> PendingBosses = [];
+        public readonly Dictionary<int, (uint Id, bool Grace)> StagedBosses = [];
+        public readonly List<CampaignBossHelpers.TimedEffect> ReleaseEffects = [];
+        public bool Planned;
         public int NextBossIndex;
         public double NextReleaseAt = double.PositiveInfinity;
         public List<ushort> UsedWitnessHashes = [];
         public HashSet<string> CompletedPeers = new(StringComparer.OrdinalIgnoreCase);
         public byte AreaLevel = 73;
-        public bool SpectatorSpawned;
+        public readonly MavenBossSupport Support = new();
     }
 
     static readonly ConditionalWeakTable<InstanceState, MapWitnessState> MapStates = new();
@@ -472,20 +473,11 @@ public static class MavenWitnessing
             ? "MavenOffAtlasBossEncounter" : "MavenBossFightEncounter", state.SpectatorId);
     }
 
-    static async Task EnsureMavenSpectatorSpawned(Player player, MapWitnessState state)
+    static Task EnsureMavenSpectatorSpawned(Player player, MapWitnessState state)
     {
-        bool hasObserver;
-        lock (player.Npcs)
-            hasObserver = player.Npcs.Values.Any(n => string.Equals(n.Npc.Id, MavenObserverNpcId, StringComparison.Ordinal));
-        if (hasObserver) return;
-        if (global::Game.Npcs.Find(MavenObserverNpcId) is not { Supported: true } observer) return;
-        var boss = player.Area.Monsters.Values.FirstOrDefault(m => !m.Dead && m.Rarity == MonsterRarity.Unique);
-        var at = boss is not null
-            ? player.Layout.Near((boss.Walk.Position(global::Game.AreaTime(player)).X + 6,
-                boss.Walk.Position(global::Game.AreaTime(player)).Y - 6))
-            : player.Layout.Near((player.Layout.SpawnX + 8, player.Layout.SpawnY));
-        state.SpectatorId = await global::Game.SpawnNpc(player, observer, at.X, at.Y, 0f);
-        state.SpectatorSpawned = true;
+        var boss = player.Area.Monsters.Values.FirstOrDefault(m => global::Game.MonsterLiving(m) && m.Rarity == MonsterRarity.Unique);
+        var center = boss?.Walk.Position(global::Game.AreaTime(player)) ?? (player.Layout.SpawnX, player.Layout.SpawnY);
+        return state.Support.EnsureActor(player, center);
     }
 
     /// <summary>Scales Destructive Play's 1–3 summoned bosses inversely with remaining monsters in the map.</summary>
@@ -500,10 +492,17 @@ public static class MavenWitnessing
             return async (p, _) =>
             {
                 if (p.Closed || p.LeavingArea) return;
-                if (!CrucibleStates.TryGetValue(p.Instance, out var state) || !state.Started || state.Completed) return;
-                if (state.NextBossIndex >= state.PendingBosses.Count) return;
+                if (!CrucibleStates.TryGetValue(p.Instance, out var state) || !state.Started) return;
                 double now = global::Game.AreaTime(p);
-                if (now < state.NextReleaseAt) return;
+                if (state.Gate.Wait(0))
+                {
+                    try { await CampaignBossHelpers.ExpireEffects(p, state.ReleaseEffects, now); }
+                    finally { state.Gate.Release(); }
+                }
+                if (state.Completed) return;
+                var candidates = state.BossIds.ToArray();
+                await state.Support.Tick(p, candidates);
+                if (state.NextBossIndex >= state.PendingBosses.Count || now < state.NextReleaseAt) return;
                 await ReleaseNextCrucibleBosses(p, state, 1, announceDialog: true, requireDueAt: now);
             };
         }
@@ -514,77 +513,59 @@ public static class MavenWitnessing
             if (p.Closed || p.LeavingArea) return;
             if (!MapStates.TryGetValue(p.Instance, out var state) || !state.Active || state.Completed) return;
             await EnsureMavenSpectatorSpawned(p, state);
-            if (state.BossBuffed && state.BossHealed) return;
 
             var node = AtlasProgress.OfArea(p.Layout.Id);
+            List<uint> candidates = [];
             KeyValuePair<uint, SpawnedMonster> target = default;
             foreach (var kv in p.Area.Monsters)
             {
                 var m = kv.Value;
-                if (m.Dead || m.Life == 0 || m.Rarity != MonsterRarity.Unique) continue;
-                if (node is not null && m.Variety is { } v && !node.FinalBosses.Contains(v.Id)) continue;
-                target = kv;
-                break;
+                if (!global::Game.MonsterLiving(m) || m.Rarity != MonsterRarity.Unique
+                    || !(m.Aggro || MavenBossSupport.IsInjured(m))) continue;
+                if (AtlasKeystoneMechanics.IsDestructivePlayBoss(p.Instance, kv.Key)
+                    || AtlasKeystoneMechanics.IsAwakeningScarabBoss(p.Instance, kv.Key)) continue;
+                if (node is not null && (m.Variety is not { } v || !node.FinalBosses.Contains(v.Id))) continue;
+                candidates.Add(kv.Key);
+                if (target.Key == 0) target = kv;
             }
             if (target.Key == 0) return;
             var boss = target.Value;
             if (boss.MaxLife == 0) return;
 
-            if (!state.ExtraBossesSpawned && boss.Life < boss.MaxLife)
-            {
-                state.ExtraBossesSpawned = true;
-                int extraChance = global::Game.MapModsOf(p)?.Get(Stat.AtlasKeystoneMavenSpawnsExtraMapBossesWhileWitnessingChancePct) ?? 0;
-                if (extraChance > 0 && (extraChance >= 100 || global::Game.AreaRng(p).Next(100) < extraChance))
-                {
-                    var rng = global::Game.AreaRng(p);
-                    var supported = MapScarabBosses.Bosses.Where(v => v.Supported).ToArray();
-                    var pool = node is { FinalBosses.Count: > 0 }
-                        ? supported.Where(v => !node.FinalBosses.Contains(v.Id)).ToArray()
-                        : supported;
-                    if (pool.Length == 0) pool = supported;
-                    if (pool.Length > 0)
-                    {
-                        int count = DestructivePlayBossCount(global::Game.LivingMonstersLocked(p));
-                        var origin = boss.Walk.Position(AreaTime(p));
-                        byte lvl = (byte)Math.Clamp(global::Game.MapRunOf(p)?.Area.Level ?? 75, 1, 100);
-                        for (int i = 0; i < count; i++)
-                        {
-                            var chosen = pool[rng.Next(pool.Length)];
-                            double angle = 2.0 * Math.PI * i / count;
-                            var pos = p.Layout.Near((origin.X + (int)Math.Round(Math.Cos(angle) * 16), origin.Y + (int)Math.Round(Math.Sin(angle) * 16)));
-                            uint extraId = await global::Game.SpawnMonster(p, chosen, lvl, MonsterRarity.Unique, pos.X, pos.Y, log: true, alone: false, unrisen: false, bulk: true,
-                                owned: (id, _) => AtlasKeystoneMechanics.MarkDestructivePlayBoss(p.Instance, id));
-                            if (extraId != 0) AtlasKeystoneMechanics.MarkDestructivePlayBoss(p.Instance, extraId);
-                        }
-                        await PlayMavenDialog(p, "MavenReleaseBossIntoArena", state.SpectatorId);
-                    }
-                }
-            }
+            await SummonDestructivePlayBosses(p, state, node, boss.Walk.Position(AreaTime(p)));
 
-            if (!state.BossBuffed && boss.Life < boss.MaxLife * 85L / 100L)
-            {
-                state.BossBuffed = true;
-                ushort buffInst = p.NextBuff++;
-                await global::Game.SendWorldRecord(p, target.Key,
-                    InstanceEntities.AddBuff(target.Key, buffInst, MavenBossBuffRow, state.SpectatorId),
-                    $"0x01c1 Maven's Grace buff on boss 0x{target.Key:x}");
-                await PlayMavenDialog(p, "MavenGuardSkill", state.SpectatorId);
-            }
-            else if (!state.BossHealed && boss.Life < boss.MaxLife * 60L / 100L)
-            {
-                state.BossHealed = true;
-                uint heal = Math.Max(1u, boss.MaxLife * 15u / 100u);
-                boss.Life = Math.Min(boss.MaxLife, boss.Life + heal);
-                ushort buffInst = p.NextBuff++;
-                await global::Game.SendWorldRecord(p, target.Key,
-                    InstanceEntities.AddBuff(target.Key, buffInst, MavenBossHealBuffRow, state.SpectatorId),
-                    $"0x01c1 Maven boss heal buff on boss 0x{target.Key:x}");
-                await global::Game.SendWorldRecord(p, target.Key,
-                    InstanceProtocol.LifeUpdate(target.Key, boss.Life),
-                    $"0x01b1 Maven heals witnessed boss 0x{target.Key:x} to {boss.Life}/{boss.MaxLife}");
-                await PlayMavenDialog(p, "MavenHealSkill", state.SpectatorId);
-            }
+            await state.Support.Tick(p, candidates);
         };
+    }
+
+    static async Task SummonDestructivePlayBosses(Player player, MapWitnessState state, AtlasProgress.Node? node,
+        (int X, int Y) origin)
+    {
+        if (state.Completed || Volatile.Read(ref state.ExtraBossesClaimed) != 0
+            || global::Game.MapRunOf(player) is not { BossOption: 1 } run)
+            return;
+        int chance = global::Game.MapModsOf(player)?.Get(Stat.AtlasKeystoneMavenSpawnsExtraMapBossesWhileWitnessingChancePct) ?? 0;
+        if (chance <= 0 || Interlocked.CompareExchange(ref state.ExtraBossesClaimed, 1, 0) != 0) return;
+        var rng = global::Game.AreaRng(player);
+        if (chance < 100 && rng.Next(100) >= chance) return;
+
+        var pool = MapScarabBosses.Bosses.Where(v => v.Supported && node?.FinalBosses.Contains(v.Id) != true).ToList();
+        if (pool.Count == 0) return;
+        int count = Math.Min(pool.Count, DestructivePlayBossCount(global::Game.LivingMonstersLocked(player)));
+        byte level = (byte)Math.Clamp(run.Area.Level, 1, 100);
+        for (int i = 0; i < count; i++)
+        {
+            int choice = rng.Next(pool.Count);
+            var chosen = pool[choice];
+            pool.RemoveAt(choice);
+            double angle = 2.0 * Math.PI * i / count;
+            var at = player.Layout.Near((origin.X + (int)Math.Round(Math.Cos(angle) * 16),
+                origin.Y + (int)Math.Round(Math.Sin(angle) * 16)));
+            await global::Game.SpawnMonster(player, chosen, level, MonsterRarity.Unique, at.X, at.Y,
+                log: true, alone: false, unrisen: false, bulk: true,
+                owned: (id, _) => AtlasKeystoneMechanics.MarkDestructivePlayBoss(player.Instance, id));
+        }
+        await PlayMavenDialog(player, "MavenReleaseBossIntoArena", state.SpectatorId);
     }
 
     // ---- Map boss kill: first witness Beacon drop OR regular witness recording ---------------------------------------
@@ -593,8 +574,13 @@ public static class MavenWitnessing
     /// newly witnessed this map (so the caller can include flag <c>0x04</c> in <c>0x01a4</c>).</summary>
     public static async Task<bool> OnMapBossKilled(Player killer, Player peer, MonsterInfo monster, AtlasProgress.Node? node)
     {
-        if (!MapStates.TryGetValue(killer.Instance, out var state) || !state.Active)
+        if (!MapStates.TryGetValue(killer.Instance, out var state) || !state.Active
+            || AtlasKeystoneMechanics.IsDestructivePlayBoss(killer.Instance, monster.ObjectId)
+            || AtlasKeystoneMechanics.IsAwakeningScarabBoss(killer.Instance, monster.ObjectId))
             return false;
+
+        // A lethal first hit can reach the kill hook before any area tick observes the fight.
+        await SummonDestructivePlayBosses(killer, state, node, (monster.X, monster.Y));
 
         if (state.FirstWitness && !peer.Character.LeagueQuestFlags.Contains(EnvoyEncounters.LqfMavenBeacon)
             && !ClientHasQuestFlag(peer, "HaveMavenMapDeviceAlteration"))
@@ -720,6 +706,8 @@ public static class MavenWitnessing
             var device = new QuestObject(state.Center.X, state.Center.Y, CrucibleDeviceComponents)
             {
                 StateMachine = new StateMachineData([smVal], 0, ["current_state"]),
+                InteractionFlags = smVal is 0 or 2 ? (byte)1 : (byte)0,
+                Scale = 1.75f,
             };
             await global::Game.SendWorldCreate(player, state.DeviceId,
                 InstanceEntities.CreateObject(state.DeviceId, InstanceEntities.ObjectTypeHash(CrucibleDeviceType), device.Blob()),
@@ -727,16 +715,10 @@ public static class MavenWitnessing
             await global::Game.SendWorldRecord(player, state.DeviceId, InstanceProtocol.EnterWakeZone(state.DeviceId), null);
         }
 
-        bool hasObserver;
-        lock (player.Npcs)
-            hasObserver = player.Npcs.Values.Any(n => string.Equals(n.Npc.Id, MavenObserverNpcId, StringComparison.Ordinal));
-        if (!hasObserver && global::Game.Npcs.Find(MavenObserverNpcId) is { Supported: true } observer)
-        {
-            state.SpectatorSpawned = true;
-            var at = player.Layout.Near((state.Center.X, state.Center.Y - 12));
-            await global::Game.SpawnNpc(player, observer, at.X, at.Y, 0f);
-        }
+        await state.Support.EnsureActor(player, state.Center);
 
+        if (!state.Started && (run is null || string.Equals(run.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)))
+            await PrepareCrucibleBosses(player, state);
         await FlushQuestFlags(player, "MavenHub entry");
         if (!state.Started)
             await PlayMavenDialog(player, "MavenIntroMultiBossArena");
@@ -779,6 +761,8 @@ public static class MavenWitnessing
 
     internal static async Task StartCrucibleFight(Player player, CrucibleState state)
     {
+        await PrepareCrucibleBosses(player, state);
+        if (state.Started || state.StagedBosses.Count == 0 || player.Closed || player.LeavingArea) return;
         state.Started = true;
         var activeSm = new StateMachineData([1], 0, ["current_state"]);
         var peers = InstancePeers(player);
@@ -794,16 +778,50 @@ public static class MavenWitnessing
             catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
         }
 
-        var (bossVarieties, usedHashes) = ResolveCrucibleBosses(player, state.Fight);
-        state.UsedWitnessHashes = usedHashes;
-        state.BossIds.Clear();
-        state.PendingBosses = bossVarieties;
-        state.NextBossIndex = 0;
-
+        int count = state.StagedBosses.Count;
         bool releaseAll = global::Game.MapModsOf(player)?.Get(Stat.MavenReleaseAllBossesAtOnce) > 0;
-        int initial = releaseAll ? bossVarieties.Count : Math.Min(bossVarieties.Count, bossVarieties.Count >= 6 ? 2 : 1);
+        int initial = releaseAll ? count : count >= 6 ? 2 : 1;
         state.NextReleaseAt = global::Game.AreaTime(player) + 12.0;
         await ReleaseNextCrucibleBosses(player, state, initial, announceDialog: true);
+    }
+
+    static async Task PrepareCrucibleBosses(Player player, CrucibleState state)
+    {
+        var instance = player.Instance;
+        bool Current() => ReferenceEquals(player.Instance, instance) && !player.Closed && !player.LeavingArea;
+        await state.Gate.WaitAsync();
+        try
+        {
+            if (!Current() || state.Started) return;
+            if (!state.Planned)
+            {
+                (state.PendingBosses, state.UsedWitnessHashes) = ResolveCrucibleBosses(player, state.Fight);
+                state.Planned = true;
+            }
+            int total = state.PendingBosses.Count;
+            for (int index = 0; index < total && Current(); index++)
+            {
+                if (state.StagedBosses.ContainsKey(index)) continue;
+                string varietyId = state.PendingBosses[index];
+                if (global::Game.Monsters.Find(varietyId) is not { Supported: true } variety || variety.Id != varietyId)
+                    continue;
+                double angle = Math.Tau * index / total;
+                var pos = player.Layout.Near((state.Center.X + (int)Math.Round(Math.Cos(angle) * 14),
+                    state.Center.Y + (int)Math.Round(Math.Sin(angle) * 14)));
+                int slot = index;
+                await global::Game.SpawnMonster(player, variety, state.AreaLevel, MonsterRarity.Unique, pos.X, pos.Y,
+                    currentAction: null, log: true, alone: false, ownedCurrent: Current, noBodyUntilReleased: true,
+                    owned: (id, boss) =>
+                    {
+                        state.StagedBosses.Add(slot, (id, boss.EntranceGrace));
+                        boss.EntranceGrace = true;
+                        boss.ScriptHeld = true;
+                        boss.BusyUntil = double.PositiveInfinity;
+                        player.Area.Buffs.Set(id, new(AtlasBosses.MavenStasisBuffRow, id));
+                    });
+            }
+        }
+        finally { state.Gate.Release(); }
     }
 
     static async Task<int> ReleaseNextCrucibleBosses(Player player, CrucibleState state, int maxToSpawn, bool announceDialog,
@@ -816,24 +834,21 @@ public static class MavenWitnessing
         {
             if (state.Completed) return 0;
             if (requireDueAt is double dueAt && dueAt < state.NextReleaseAt) return 0;
-            int total = Math.Max(1, state.PendingBosses.Count);
             while (spawnedCount < maxToSpawn && state.NextBossIndex < state.PendingBosses.Count)
             {
                 int index = state.NextBossIndex++;
-                string varietyId = state.PendingBosses[index];
-                if (global::Game.Monsters.Find(varietyId) is not { Supported: true } variety || variety.Id != varietyId)
-                    continue;
-                double angle = 2.0 * Math.PI * index / total;
-                var pos = player.Layout.Near((
-                    state.Center.X + (int)Math.Round(Math.Cos(angle) * 14),
-                    state.Center.Y + (int)Math.Round(Math.Sin(angle) * 14)));
-                uint bossId = await global::Game.SpawnMonster(player, variety, state.AreaLevel, MonsterRarity.Unique,
-                    pos.X, pos.Y, log: true, alone: false);
-                if (bossId != 0)
-                {
-                    state.BossIds.Add(bossId);
-                    spawnedCount++;
-                }
+                if (!state.StagedBosses.Remove(index, out var staged)
+                    || !player.Area.Monsters.TryGetValue(staged.Id, out var boss) || boss.Dead) continue;
+                double now = global::Game.AreaTime(player);
+                boss.EntranceGrace = staged.Grace;
+                boss.NonBlocking = false;
+                boss.ScriptHeld = false;
+                boss.BusyUntil = now;
+                player.Area.Buffs.Clear(staged.Id, AtlasBosses.MavenStasisBuffRow, staged.Id);
+                state.BossIds.Add(staged.Id);
+                spawnedCount++;
+                await CampaignBossHelpers.SpawnTimedEffect(player, state.ReleaseEffects, boss.Walk.Position(now),
+                    CrucibleReleaseArt, now + 1.5);
             }
             if (spawnedCount > 0 || state.NextBossIndex < state.PendingBosses.Count)
                 state.NextReleaseAt = global::Game.AreaTime(player) + 12.0;
@@ -897,17 +912,9 @@ public static class MavenWitnessing
     {
         if (!CrucibleStates.TryGetValue(player.Instance, out var state) || !state.Started || state.Completed)
             return;
-        if (monster.ObjectId != 0) state.BossIds.Remove(monster.ObjectId);
-        // Count living hostile bosses remaining in the Crucible arena.
-        int livingBosses = 0;
-        foreach (var kv in player.Area.Monsters)
-        {
-            var m = kv.Value;
-            if (!m.Hostile || m.Dead || m.Life <= 0) continue;
-            if (monster.ObjectId != 0 && kv.Key == monster.ObjectId) continue;
-            if (state.BossIds.Contains(kv.Key) || m.Rarity == MonsterRarity.Unique)
-                livingBosses++;
-        }
+        if (monster.ObjectId == 0 || !state.BossIds.Remove(monster.ObjectId)) return;
+        int livingBosses = state.BossIds.Count(id =>
+            player.Area.Monsters.TryGetValue(id, out var boss) && global::Game.MonsterLiving(boss));
         if (state.NextBossIndex < state.PendingBosses.Count)
         {
             int released = 0;

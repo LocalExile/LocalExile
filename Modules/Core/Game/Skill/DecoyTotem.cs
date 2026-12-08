@@ -10,7 +10,7 @@ public static partial class Game
     {
         if (monster.DecoyTaunt is not { } taunt) return null;
         if (now < taunt.Until && !taunt.Owner.Closed && !taunt.Owner.LeavingArea && !taunt.Owner.RageRetired
-            && taunt.Owner.PendingTransfer is null && taunt.Owner.PlayerLife > 0 && taunt.Source.Alive(AreaTime(taunt.Owner)))
+            && taunt.Owner.PendingTransfer is null && taunt.Owner.PlayerLife > 0 && taunt.Source.CanBeHit(AreaTime(taunt.Owner)))
             return taunt;
         monster.DecoyTaunt = null;
         return null;
@@ -47,7 +47,7 @@ public static partial class Game
 
     static void TauntFromTotemLocked(Player player, TotemState.Totem totem, double radius, double seconds, double now)
     {
-        if (!totem.Alive(now) || radius <= 0 || seconds <= 0) return;
+        if (!totem.CanBeHit(now) || radius <= 0 || seconds <= 0) return;
         foreach (var (id, monster) in player.Area.Monsters)
         {
             // Its orders go to the owner's client, which must have been shown the monster (MonsterTargetsLocked).
@@ -223,7 +223,7 @@ public static partial class Game
         MonsterAttack attack, double now, double multiplier)
     {
         double clock = AreaTime(player);
-        if (!totem.Alive(clock)) return false;
+        if (!totem.CanBeHit(clock)) return false;
         var random = player.IncomingHitRandom;
         bool decoy = totem.DecoyRadius > 0;
         double sigil = decoy ? SigilEnemyDamageFactor(player, attacker, now) : 1;
@@ -270,12 +270,58 @@ public static partial class Game
                 attackerId = player.Area.Monsters.FirstOrDefault(entry => ReferenceEquals(entry.Value, attacker)).Key;
             TriggerFlamewoodLocked(player, totem, flamewood, attackerId, attacker, Math.Max(now, clock));
         }
-        if (totem.Life == 0)
+        var ownerStats = CharacterPlayerStats(player);
+        if (attacker.Hostile) ReflectUtilityTotemHitLocked(player, totem, ownerStats, clock);
+        if (totem.Life == 0 && !(attacker.Hostile && TryMakeSpectralTotemLocked(player, totem, ownerStats, clock)))
         {
             totem.DiedAt = clock;
             TotemsDiedLocked(player, clock, CharacterPlayerStats(player));
         }
         return true;
+    }
+
+    static bool TryMakeSpectralTotemLocked(Player owner, TotemState.Totem totem,
+        IReadOnlyDictionary<uint, int> stats, double now)
+    {
+        int maximum = stats.GetValueOrDefault(Stat.NumberOfGhostTotemsAllowed);
+        int duration = stats.GetValueOrDefault(Stat.BaseGhostTotemDuration);
+        if (maximum <= 0 || duration <= 0 || totem.Spectral) return false;
+        var existing = owner.Totems.Living(now).Where(t => t.Spectral).OrderBy(t => t.SpectralSince).ToArray();
+        foreach (var old in existing.Take(existing.Length - maximum + 1)) old.DiedAt = now;
+        totem.SpectralSince = now;
+        totem.SpectralDamagePct = stats.GetValueOrDefault(Stat.GhostTotemSkillDamagePlusPctFinal);
+        totem.Life = totem.MaxLife;
+        totem.Until = now + duration / 1000d;
+        totem.TauntAt = null;
+        totem.DecoyActionInterrupted = true;
+        owner.RemoveBlocker(totem.Id);
+        SetStats(owner, totem.Id, [(Stat.IsGhostTotem, 1), (Stat.GhostTotemDuration, duration),
+            (Stat.SkillDamagePlusPctFinalFromGhostTotem, totem.SpectralDamagePct)]);
+        owner.Totems.Changed?.Invoke();
+        return true;
+    }
+
+    // The specific stat lists the Vaal version alongside the three regular skills.
+    // The client tables expose the reflected amount without a separate radius.
+    const int UtilityTotemReflectRadius = 20;
+
+    static void ReflectUtilityTotemHitLocked(Player owner, TotemState.Totem totem,
+        IReadOnlyDictionary<uint, int> stats, double now)
+    {
+        int pct = Math.Max(stats.GetValueOrDefault(Stat.TotemPctMaximumLifeInflictedAsAoeFireDamageWhenHit),
+            stats.GetValueOrDefault(Stat.DecoyRejuvenationDevouringTotemTotemPctMaximumLifeInflictedAsAoeFireDamageWhenHit));
+        if (pct <= 0 || SkillsFor(owner).EffectId(totem.EffectRow)
+            is not ("DecoyTotem" or "DevouringTotem" or "RejuvenationTotem" or VaalRejuvenationTotemEffect)) return;
+
+        double fire = totem.MaxLife * (double)pct / 100;
+        var reflected = DamagePacket.Of(DamageType.Fire, fire, fire);
+        var at = totem.At;
+        // The reflected damage can kill, so take recipients before mutating the area.
+        foreach (var (id, enemy) in owner.Area.MonstersNear(at, UtilityTotemReflectRadius).ToArray())
+            if (TotemTargetable(enemy) && !enemy.WorldHidden && !enemy.EntranceGrace
+                && enemy.Effects[Stat.BaseCannotBeDamaged] == 0 && enemy.Effects[Stat.ImmuneToReflectedDamage] == 0
+                && Dist(enemy.Walk.Position(now), at) <= UtilityTotemReflectRadius)
+                ApplyReflectedDamageToMonsterLocked(owner, id, enemy, reflected, now);
     }
 
     static void StunDecoyTotemLocked(Player player, TotemState.Totem totem, SpawnedMonster attacker,

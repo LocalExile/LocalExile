@@ -87,10 +87,14 @@ public static partial class Game
         int xpMultiplier = speciesXpBonus > 0
             ? (int)Math.Round(variety.ExperienceMultiplier * (1 + speciesXpBonus / 100.0))
             : variety.ExperienceMultiplier;
+        var mapMods = MapModsOf(player);
+        int mapBossXp = mapMods?.Get(Stat.DisplayMapBossGivesExperiencePlusPct) ?? 0;
+        if (mapBossXp != 0 && MapEssences.IsMapBoss(player, variety))
+            xpMultiplier = (int)Math.Clamp(Math.Round(xpMultiplier * Math.Max(0, 1 + mapBossXp / 100d)), 0, int.MaxValue);
         var experience = KillExperience(PlayerOf(player), modMonster, baseXp, xpMultiplier, m.Rarity,
             player.Pools.Level, m.Level, partyShare);
         return NativeAreaRule(player.Layout.Hash, Stat.MapNoExperienceGain) > 0
-            || MapModsOf(player)?.Get(Stat.MapNoExperienceGain) > 0
+            || mapMods?.Get(Stat.MapNoExperienceGain) > 0
             ? (0u, experience.Gems) : experience;
     }
 
@@ -235,7 +239,8 @@ public static partial class Game
                         : AtlasBosses.IsDread(boss)
                             ? (AtlasBosses.IsDreadUber(boss) ? AtlasBosses.DreadBossUber : AtlasBosses.DreadBoss)
                             : boss.Id;
-                    bool isUber = areaLevel >= 85 || player.Layout.Id == "MapAtziri2";
+                    bool isUber = Sirus.OwnsKill(player, boss) ? Sirus.IsUberRewardRun(MapRunOf(player))
+                        : areaLevel >= 85 || player.Layout.Id == "MapAtziri2";
                     double bossFragIiq = (mapMods?.Get(Stat.MapIsUberMap) ?? 0) > 0 ? loot.AreaQuantityFactor : 1.0;
                     drops.AddRange(DropsFor(player).BossDrops(dropBossId, m.Level, rng, isUber: isUber,
                         snapshot: DropDataProvider.Default.Current, fragmentQuantityFactor: bossFragIiq));
@@ -262,6 +267,7 @@ public static partial class Game
                 areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
             var catMults = CategoryMultipliersFor(m, mapMods, loot);
             // Party bonus multiplies regular monster drops (Currency +100%/player, armour/jewellery/gems +23%/player, Uniques +50%/player in total; cards stay solo) — NEVER Map drops.
+            int ordinaryStart = drops.Count;
             drops.AddRange(DropsFor(player).Roll(
                 m.Level, m.Rarity, rng, iir,
                 balance.ItemDropMultiplier * (modded?.Quantity ?? 1) * loot.MonsterQuantityWithPartyFactor,
@@ -271,6 +277,8 @@ public static partial class Game
                 areaLevel: areaLevel, weights: modded?.Weights, context: killContext,
                 equipmentLevelBonus: Math.Max(0, m.Mods.Effects[Stat.MonsterDropHigherLevelGear] - ItemDrops.ItemLevelBonus(m.Rarity)),
                 categoryMultipliers: catMults));
+            TransformTraditionDrops(player, mapMods, mapTier, m.Rarity, m.Level, ordinaryStart, drops, rng,
+                cardArea, modded?.Weights, killContext);
             if (!noMaps && RollMapDropForKill(player, m.Level, m.Rarity, mapTier, rng, modded?.MapRelated ?? 1) is { } mapDrop)
             {
                 if (mapDrop.Type.Id == "Metadata/Items/Maps/MapKeyNightmareBoss" && player.Instance is not null)
@@ -310,11 +318,15 @@ public static partial class Game
             // exiles, league uniques).
             if (m.Rarity == MonsterRarity.Unique && mapTier > 0 && MapEssences.IsMapBoss(player, m.Variety))
                 drops.AddRange(AtlasBossExtraDrops(player, m.Level, mapTier, cardArea, rng, modded?.Weights));
+            if (!noMaps) drops.AddRange(RollSingularityMapDrops(player, m, mapMods, rng));
+            drops.AddRange(RollTitanicTreasureRewards(player, m, mapMods, rng, modded?.Weights, killContext));
         }
 
         if (modded is { Stacks.Count: > 0 }) drops.AddRange(ModStacks(player, modded));
         drops = ModdedDrops(player, modded, drops, m.Level, m.Rarity, iir, balance.EquipmentRarityMultiplier, rng);
         drops.AddRange(MadeDrops(player, modded));
+        if (award && mapMods?.Get(Stat.MapDivinationCardsSentToBoss) > 0)
+            TransferPilferingCards(player, drops, m);
         modded?.ApplyTransforms(drops);
         if (noMaps) drops.RemoveAll(d => d.Type.Class is "Map" or "MapKey");
         if (MapBeyond.CorruptsDrops(player, m.Variety?.Id)) CorruptDrops(player, drops, 100, rng);
@@ -334,8 +346,61 @@ public static partial class Game
                 if (drops[i].Item is { Rarity: ItemRarity.Magic, Identified: false } magic)
                     drops[i] = drops[i] with { Item = magic with { Identified = true } };
         var stacked = ItemDrops.Stacked(drops);
-        if (award) modded?.Award();
+        if (award)
+        {
+            modded?.Award();
+            if (stacked.Count > 0 && GameEvents.HandleKillLoot.For(player).Any(handle => handle(player, m, stacked))) return [];
+        }
         return stacked;
+    }
+
+    internal static void TransformTraditionDrops(Player player, MapMods? mods, int mapTier, MonsterRarity rarity,
+        int level, int first, List<ItemDrops.Drop> drops, Random rng, string areaId, DropWeights? weights,
+        DropContext context)
+    {
+        uint flag = rarity switch
+        {
+            MonsterRarity.Rare => Stat.MapRewardingRareMonsters,
+            MonsterRarity.Unique => Stat.MapRewardingUniqueMonsters,
+            _ => 0,
+        };
+        if (mapTier <= 0 || flag == 0 || mods is null || mods.Get(flag) <= 0 || first == drops.Count) return;
+
+        // The original selection weights are server-side. Use the implemented card and jewellery rewards
+        // with even weights. Keep encounter awards and already rolled non-equipment outside the conversion.
+        bool cards = rng.Next(2) == 0;
+        var catalog = DropsFor(player);
+        for (int i = first; i < drops.Count; i++)
+        {
+            if (!ItemDrops.EquipmentClasses.Contains(drops[i].Type.Class)) continue;
+            var reward = cards
+                ? catalog.Card(rng, level, areaId, mapTier, weights, context)
+                : catalog.Container(level, 1, 0, rng,
+                    type => type.Class is "Amulet" or "Ring" or "Belt" or "Jewel", context).FirstOrDefault();
+            if (reward is not null) drops[i] = reward;
+        }
+    }
+
+    internal static IEnumerable<ItemDrops.Drop> RollTitanicTreasureRewards(Player player, SpawnedMonster monster,
+        MapMods? map, Random random, DropWeights? weights, DropContext context)
+    {
+        if (monster.Rarity != MonsterRarity.Unique || !monster.OriginallyHostile
+            || map?.Get(Stat.MapUniqueMonsterXSpecialRewards) is not int count || count <= 0)
+            yield break;
+
+        var drops = DropsFor(player);
+        for (int i = 0; i < count; i++)
+        {
+            // The client specifies the number of rewards. Use the server's ordinary weighted reward pools
+            // for their contents until an original reward table is available.
+            ItemDrops.Drop? reward = random.Next(3) switch
+            {
+                0 => drops.Scarab(random, monster.Level, map, weights, context),
+                1 => drops.Card(random, monster.Level, weights, context),
+                _ => drops.CurrencyDrop(monster.Level, random, weights, context),
+            };
+            if (reward is { } item) yield return item;
+        }
     }
 
     /// <summary>Scatters a dropped item 3 to 6 cells around <paramref name="at"/>, falling back to <paramref name="at"/>

@@ -1,7 +1,18 @@
 /// <summary>A time-limited damage taken multiplier integrated over a continuous damage source's own interval.</summary>
 public readonly record struct DamageTakenWindow(double Start, double End, double Multiplier)
 {
-    public double Seconds(double from, double until) => Math.Max(0, until - from)
+    public double BlockedFrom { get; init; }
+    public double BlockedUntil { get; init; }
+
+    public double Seconds(double from, double until)
+    {
+        double allowed = WeightedSeconds(from, until);
+        if (BlockedUntil > BlockedFrom)
+            allowed -= WeightedSeconds(Math.Max(from, BlockedFrom), Math.Min(until, BlockedUntil));
+        return Math.Max(0, allowed);
+    }
+
+    double WeightedSeconds(double from, double until) => Math.Max(0, until - from)
         + (Multiplier - 1) * Math.Max(0, Math.Min(until, End) - Math.Max(from, Start));
 
     public double MovingSeconds(double from, double until, Func<double, double, double> moving)

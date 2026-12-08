@@ -441,7 +441,7 @@ public static partial class Game
                     done = items.Unsocket(row, s.ItemId, (int)s.Socket, items.NewItemId, out why);
                     if (done is not null && ItemModStats.EquipmentRows.Contains(row))
                     {
-                        RetireDirectMinionSourcesLocked(player, removedSources);
+                        RetireDirectMinionSourcesLocked(player, removedSources, manuallyUnsocketed: true);
                         ForgetGemActivation(player, done.Value.Held.Item);
                         RecomputePoolsAndSpeed(player);
                         ReconcileBeastCompanionsLocked(player);
@@ -1160,15 +1160,19 @@ public static partial class Game
         bool RecoveryTargetAvailable(Func<uint, int> read)
         {
             uint lifeCap = LifeCap(player);
+            double share = NearbyLifeFlaskShare(use, read);
+            bool redirectsAllLife = share >= 1;
+            var selfUse = redirectsAllLife ? use with { LifePerUse = 0 } : use;
             bool lifeStaysAtFull = read(Stat.LifeFlaskEffectsAreNotRemovedAtFullLife) > 0;
             bool manaStaysAtFull = local.GetValueOrDefault(Stat.LocalFlaskEffectNotRemovedAtFullMana) > 0
                 || read(Stat.ManaFlaskEffectsAreNotRemovedAtFullMana) > 0;
             return read(Stat.CannotBeAffectedByFlasks) == 0
-                && (Flasks.CanRecover(use, player.PlayerLife, lifeCap, player.PlayerMana, (uint)UnreservedMana(player),
+                && (Flasks.CanRecover(selfUse, player.PlayerLife, lifeCap, player.PlayerMana, (uint)UnreservedMana(player),
                         lifeStaysAtFull, manaStaysAtFull)
-                    || copyLife && player.PlayerLife < lifeCap || use.LifePerUse > 0 && CanRecoverFlaskEnergyShield(player, read)
-                    || ConditionalFlaskAilmentProtectionTriggered(player, local, AreaTime(player)))
-                || CanRecoverRaisedMinionsWithFlask(player, use, read);
+                    || copyLife && player.PlayerLife < lifeCap || selfUse.LifePerUse > 0 && CanRecoverFlaskEnergyShield(player, read)
+                    || ConditionalFlaskAilmentProtectionTriggered(player, local, AreaTime(player))
+                    || share > 0 && HasNearbyLifeFlaskTarget(player, r, AreaTime(player)))
+                || !redirectsAllLife && CanRecoverRaisedMinionsWithFlask(player, use, read);
         }
         canRecover = blockedReason is null && RecoveryTargetAvailable(Get);
         bool CurrentRecovery()
@@ -1201,6 +1205,13 @@ public static partial class Game
         var during = UtilityFlasks.DuringEffectSources(local,
             FlaskEffectScaling.Multiplier(flaskCharacter, playerLevel, local.GetValueOrDefault(Stat.LocalFlaskEffectPlusPct),
                 finalMultiplier: finalMultiplier));
+        uint lastBreath = Stat.LocalFlaskLifeGainOnSkillUsePctManaCost;
+        if (local.GetValueOrDefault(lastBreath) is > 0 and var lastBreathPct)
+        {
+            double effect = FlaskEffectScaling.Multiplier(flaskCharacter, playerLevel,
+                local.GetValueOrDefault(Stat.LocalFlaskEffectPlusPct), finalMultiplier: finalMultiplier);
+            during.Add(new("Last Breath skill cost recovery", lastBreath, UtilityFlasks.Scale(lastBreathPct, effect)));
+        }
         // This flag stays with its paid recovery rather than entering the reusable character stat snapshot.
         uint freeMana = Stat.LocalUniqueFlaskNoManaCostWhileHealing;
         if (local.GetValueOrDefault(freeMana) != 0)
@@ -2357,6 +2368,55 @@ public static partial class Game
 
     /// <summary>The result of applying a currency to an item, or null when the currency refuses the target. The random is
     /// AreaRng(player) normally and <see cref="ItemRolls.ForeseeRandom"/> for a Hinekora preview/commit.</summary>
+    static (Item First, Item Second)? ReflectJewellery(ItemCatalog catalog, ItemRolls rolls, Item item, Random random)
+    {
+        if (item is not { Rarity: ItemRarity.Rare, Identified: true, Synthesised: false, Influences: ItemInfluence.None }
+            || item.Sockets.Count != 0 || item.SkinTransferSource is not null || !rolls.Modifiable(item)
+            || catalog.ByHash(item.TypeHash) is not { Class: "Ring" or "Amulet" })
+            return null;
+
+        List<int> reflected = [];
+        for (int i = 0; i < item.Mods.Count; i++)
+        {
+            var mod = item.Mods[i];
+            if (mod.Section != ModSection.Explicit) continue;
+            // Domain 26 is the still-veiled placeholder, not a revealed Syndicate modifier.
+            if (catalog.Mods.ByHash(mod.Hash) is not { } def || def.Domain == 26) return null;
+            if (!def.Unscalable && mod.Values.Any(value => value != 0)) reflected.Add(i);
+        }
+        if (reflected.Count == 0) return null;
+
+        // 3.29 lowered the average. The server uses a conservative range pending an exact distribution.
+        int multiplier = random.Next(60, 71);
+        var firstGetsPositive = reflected.Select(_ => random.Next(2) == 0).ToArray();
+        if (reflected.Count > 1 && firstGetsPositive.All(positive => positive == firstGetsPositive[0]) && random.Next(10) != 0)
+        {
+            int flip = random.Next(reflected.Count);
+            firstGetsPositive[flip] = !firstGetsPositive[flip];
+        }
+        var first = item.Mods.ToArray();
+        var second = item.Mods.ToArray();
+        for (int slot = 0; slot < reflected.Count; slot++)
+        {
+            int i = reflected[slot];
+            var mod = item.Mods[i];
+            var positive = mod with
+            {
+                Values = [.. mod.Values.Select(value =>
+                    (int)(Math.Min(int.MaxValue, Math.Abs((long)value) * multiplier / 40) * Math.Sign(value)))],
+            };
+            var negative = catalog.Mods.ByHash(mod.Hash) is { } definition
+                && catalog.Mods.ById(definition.Id + "Inverted") is { } inverted
+                && inverted.Stats.Count == mod.Values.Count
+                    ? positive with { Hash = inverted.Hash }
+                    : positive with { Values = [.. positive.Values.Select(value => -value)] };
+            first[i] = firstGetsPositive[slot] ? positive : negative;
+            second[i] = firstGetsPositive[slot] ? negative : positive;
+        }
+        var baseItem = ItemRolls.ClearForesee(item) with { Mirrored = true };
+        return (baseItem with { Mods = first }, baseItem with { Mods = second, Note = null });
+    }
+
     internal static Item? CurrencyResult(Player player, Item target, uint currencyTypeHash, Random random)
     {
         const string Wisdom = "Metadata/Items/Currency/CurrencyIdentification";
@@ -2365,6 +2425,8 @@ public static partial class Game
         return type?.Id switch
         {
             Wisdom => target.Identified || !target.Components.Contains("Mods") ? null : target with { Identified = true },
+            CurrencyEffects.ReflectingMist when ItemsFor(player).CurrencyAction(type!) == "reflect_jewelry" =>
+                ReflectJewellery(ItemsFor(player), RollsFor(player), target, random)?.First,
             CurrencyEffects.ChromaticOrb => ItemsFor(player).ByHash(target.TypeHash) is { } targetType
                 && !HasFixedWhiteSockets(target, ItemsFor(player).Mods)
                 ? CurrencyEffects.Chromatic(target, ItemsFor(player).Requirements(targetType), random) : null,
@@ -2538,6 +2600,25 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, {refusal}{where}");
                 return;
             }
+            if (type?.Id == CurrencyEffects.ReflectingMist && ItemsFor(player).CurrencyAction(type) == "reflect_jewelry")
+            {
+                if (ReflectJewellery(ItemsFor(player), RollsFor(player), target.Item, random) is not { } pair)
+                {
+                    Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 Reflecting Mist on item {target.Id}: ineligible jewellery{where}");
+                    return;
+                }
+                Item first = foreseeing && player.ForesightRequest is { } request
+                    && request.TargetId == target.Id && request.CurrencyId == used.Id && request.Seed == target.Item.ForeseeSeed
+                    && request.Preview is { } preview
+                    ? preview : pair.First;
+                if (await CommitUse(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type.Name,
+                        first, pair.Second, expectedTarget: target.Item) is { Changed: { } firstHalf, Held: { } secondHalf })
+                {
+                    player.ForesightRequest = null;
+                    Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 Reflecting Mist ({used.Id}): reflected {firstHalf.Id} and {secondHalf.Id}{where}");
+                }
+                return;
+            }
             // Mirror of Kalandra: a mirrored copy of the target goes onto the (empty) cursor, as if picked up, for the player to
             // place; the target stays as it was and its place gets no message.
             if (type?.Id == CurrencyEffects.MirrorOfKalandra)
@@ -2552,14 +2633,13 @@ public static partial class Game
                 return;
             }
             // What the currency makes of the target, or null (nothing happens, nothing is spent).
-            // A corrupted item takes no currency but a Scroll of Wisdom and Tainted currency (which needs one). A mirrored item
+            // Corrupted items admit identifying, Tainted currency, and eligible Glimpse of Chaos re-corruption. A mirrored item
             // can still be identified with a Scroll of Wisdom (e.g. mirrored drops from strongboxes), and refuses all modifying
             // currency (a Reflective Oil is not modelled).
             result = type?.Id == CurrencyEffects.HinekorasLock
                 ? RollsFor(player).ApplyLock(target.Item, random)
                 : target.Item.Vestigial || (target.Item.Mirrored && type?.Id != Wisdom) ? null
-                : ItemModStats.IsLockedByCorruption(target.Item, ItemsFor(player).Mods) && type?.Id != Wisdom
-                    && type?.Id != VaalCorruption.DjinnOrb && !CurrencyEffects.TaintedIds.Contains(type?.Id ?? "") ? null
+                : ItemModStats.IsLockedByCorruption(target.Item, ItemsFor(player).Mods) && !CanApplyCurrencyToCorrupted(player, type?.Id, target.Item) ? null
                 : type?.Id == CurrencyEffects.FacetorsLens
                     ? (ItemsFor(player).ByHash(target.Item.TypeHash) is { } lensGemType
                         ? CurrencyEffects.ApplyFacetorsLens(target.Item, ItemsFor(player).Gem(lensGemType), used.Item.GemExperience)
@@ -2671,12 +2751,17 @@ public static partial class Game
             || action is "add_flask_seal" or "add_flask_injector");
 
     // The item error a handled currency gets from its target's state, or null: a mirrored item takes only a Scroll of Wisdom
-    // (a Reflective Oil is not modelled), a corrupted one only a Scroll of Wisdom and Tainted currency. An item the server
+    // (a Reflective Oil is not modelled), a corrupted one follows the currency's corruption admission. An item the server
     // does not handle keeps its "not handled" log instead of a reason. Vestigial items have no known string and stay silent.
     static bool RecognizedItemCurrency(Player player, ItemCatalog.BaseType type, bool essence) =>
         CurrencyEffects.Recognizes(ItemsFor(player), type, essence) || InfluencedItems.ExaltedOrbs.ContainsKey(type.Id)
         || type.Id is VaalCorruption.TempleCorrupt or VaalCorruption.TempleGemCorrupt
         || GameEvents.ResolveItemCurrencyEffect(player, type) is not null;
+
+    static bool CanApplyCurrencyToCorrupted(Player player, string? currencyId, Item target) =>
+        currencyId is "Metadata/Items/Currency/CurrencyIdentification" or VaalCorruption.DjinnOrb
+        || CurrencyEffects.TaintedIds.Contains(currencyId ?? "")
+        || currencyId == CurrencyEffects.VaalOrb && VaalCorruption.CanRecorrupt(ItemsFor(player), target);
 
     public static ushort? RefusedByState(Player player, Item currency, Item target)
     {
@@ -2690,8 +2775,7 @@ public static partial class Game
             && type.Id is not (CurrencyEffects.VaalOrb or VaalCorruption.AltarCorrupt or VaalCorruption.TempleCorrupt
                 or VaalCorruption.TempleGemCorrupt or CurrencyEffects.MirrorOfKalandra))
             return null;
-        return type.Id is "Metadata/Items/Currency/CurrencyIdentification" or VaalCorruption.DjinnOrb || CurrencyEffects.TaintedIds.Contains(type.Id)
-            ? null : InstanceItems.ItemErrorTargetCorrupted;
+        return CanApplyCurrencyToCorrupted(player, type.Id, target) ? null : InstanceItems.ItemErrorTargetCorrupted;
     }
 
     // ClientStrings row 1211 ItemErrorTargetNotIdentified ("Target is not identified."), row 1229 ItemErrorSocketsNotEmpty
@@ -2765,12 +2849,12 @@ public static partial class Game
     // items. Null when nothing changed.
     static async Task<(InventoryItem? Changed, InventoryItem? Held)?> CommitUse(Player player, PlayerInventories items, AccountStash stash,
         ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name, Item? change, Item? held,
-        IReadOnlyCollection<string>? questFlags = null, bool revealFlash = false)
+        IReadOnlyCollection<string>? questFlags = null, bool revealFlash = false, Item? expectedTarget = null)
     {
         bool flagged = questFlags is { Count: > 0 };
         if (Saves.Atomically(() =>
             {
-                var moved = ItemMoves.Use(items, stash, used, target, change, held);
+                var moved = ItemMoves.Use(items, stash, used, target, change, held, expectedTarget);
                 if (moved is not null && flagged) CharacterSaves.ChangeQuestFlags(CharacterName(player), questFlags!, true);
                 return moved;
             }) is not var (left, changed, heldItem))

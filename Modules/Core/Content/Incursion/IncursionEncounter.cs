@@ -50,6 +50,7 @@ public sealed class IncursionEncounter
     ];
     /// <summary>Where the character's temple plan is saved (<c>IPlayerWorld.CharacterData</c>).</summary>
     public const string TempleKey = "Incursion.temple.v1";
+    const string PassageStone = "Metadata/Items/Incursion/IncursionKey";
 
     public sealed class Treasure
     {
@@ -58,6 +59,8 @@ public sealed class IncursionEncounter
     }
 
     /// <summary>The instance's incursions with what they need to run: Alva and her portal, the run's room and who is in it.</summary>
+    internal sealed record PassageDoor(string Direction, (int X, int Y) Cell);
+
     internal sealed class Live(IncursionRun run)
     {
         public readonly IncursionRun Run = run;
@@ -77,6 +80,10 @@ public sealed class IncursionEncounter
         public readonly List<uint> Spawned = [];
         /// <summary>Read by a click before it takes <see cref="Gate"/>, written under it.</summary>
         public readonly ConcurrentDictionary<uint, Treasure> Treasures = [];
+        public readonly ConcurrentDictionary<uint, PassageDoor> Doors = [];
+        public readonly HashSet<uint> PassageStones = [];
+        public readonly Dictionary<string, int> HeldStones = new(StringComparer.Ordinal);
+        public DelayedLoot? Loot;
         public double Clock, EnteredAt, EffectAt;
         /// <summary>The start delay is over and the timer is running.</summary>
         public bool Started;
@@ -87,13 +94,49 @@ public sealed class IncursionEncounter
         public int Dirty;
     }
 
+    internal sealed record LootDrop(string Character, CharacterSaves.SavedItem Item);
+
+    internal sealed class DelayedLoot
+    {
+        readonly List<LootDrop> drops = [];
+        bool closed;
+
+        public void Add(string character, IReadOnlyList<ItemDrops.Drop> items)
+        {
+            lock (drops)
+            {
+                if (closed) return;
+                foreach (var item in items) drops.Add(new(character, CharacterSaves.ToSaved(item.Item)));
+            }
+        }
+
+        public LootDrop[] Save()
+        {
+            lock (drops) return [.. drops];
+        }
+
+        public void Restore(IEnumerable<LootDrop> items) => drops.AddRange(items);
+
+        public LootDrop[] Close()
+        {
+            lock (drops)
+            {
+                closed = true;
+                LootDrop[] items = [.. drops];
+                drops.Clear();
+                return items;
+            }
+        }
+    }
+
     internal sealed record Body(uint Id, int Variety, int X, int Y);
     sealed record Saved(IncursionRun.Snapshot Run, uint Alva, uint Portal, uint Effect,
         (int X, int Y) AlvaCell, (int X, int Y) PortalCell, (int X, int Y) Centre, (int X, int Y) Landing,
         string? Owner, string[] Inside, string? Temple, IncursionTemple.PickedRoom? Pick, string Room,
         uint[] Objects, uint[] Spawned, Dictionary<uint, Treasure> Treasures,
         double Clock, double EnteredAt, double EffectAt, bool Started, bool Building, Body[] Bodies,
-        bool AnySuccess = false, bool MissionFailed = false);
+        bool AnySuccess = false, bool MissionFailed = false,
+        Dictionary<uint, PassageDoor>? Doors = null, uint[]? PassageStones = null, Dictionary<string, int>? HeldStones = null, LootDrop[]? Loot = null);
     const string SaveKey = "Incursion.encounter.v1";
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
 
@@ -108,11 +151,14 @@ public sealed class IncursionEncounter
             }
         string[] inside; lock (live.Inside) inside = [.. live.Inside.Select(CharacterName)];
         uint[] spawned; lock (live.Spawned) spawned = [.. live.Spawned];
+        uint[] stones;
+        Dictionary<string, int> held;
+        lock (live.PassageStones) { stones = [.. live.PassageStones]; held = new(live.HeldStones, StringComparer.Ordinal); }
         player.Instance.ContentState[SaveKey] = JsonSerializer.Serialize(new Saved(live.Run.Save(), live.Alva, live.Portal, live.Effect,
             live.AlvaCell, live.PortalCell, live.RoomCentre, live.Landing, live.Owner is null ? null : CharacterName(live.Owner), inside,
             live.Temple?.ToJson(), live.Pick, live.RoomId, [.. live.RoomObjects], spawned, new(live.Treasures),
             live.Clock, live.EnteredAt, live.EffectAt, live.Started, live.Building, [.. bodies],
-            live.AnySuccess, live.MissionFailed), Json);
+            live.AnySuccess, live.MissionFailed, new(live.Doors), stones, held, live.Loot?.Save()), Json);
         Interlocked.CompareExchange(ref live.Dirty, 0, revision);
     }
 
@@ -131,11 +177,20 @@ public sealed class IncursionEncounter
         if (IncursionTables.AllRooms.FirstOrDefault(r => r.Id == s.Room) is { } room) live.Room = IncursionRoom.Read(room.PastArm);
         live.RoomObjects.AddRange(s.Objects); live.Spawned.AddRange(s.Spawned);
         foreach (var (id, treasure) in s.Treasures) live.Treasures[id] = treasure;
+        foreach (var (id, door) in s.Doors ?? []) live.Doors[id] = door;
+        live.PassageStones.UnionWith(s.PassageStones ?? []);
+        foreach (var (name, count) in s.HeldStones ?? []) live.HeldStones[name] = count;
+        if (s.Run.Stage == IncursionRun.Stage.Inside)
+        {
+            live.Loot = new();
+            live.Loot.Restore(s.Loot ?? []);
+        }
         foreach (string name in s.Inside) if (Member(name) is { } member) live.Inside.Add(member);
         return live;
     }
 
     readonly ConditionalWeakTable<InstanceState, Live> lives = new();
+    readonly ConditionalWeakTable<SpawnedMonster, DelayedLoot> lootSources = new();
 
     /// <summary>Drops the module's tables (module unload); the instance's monsters stay as the area's own.</summary>
     public void Clear()
@@ -143,6 +198,7 @@ public sealed class IncursionEncounter
         foreach (var (_, live) in lives)
             if (Volatile.Read(ref live.Dirty) != 0 && live.Owner is { } owner) Persist(owner, live);
         lives.Clear();
+        lootSources.Clear();
     }
 
     Live? LiveOf(Player player)
@@ -302,12 +358,14 @@ public sealed class IncursionEncounter
             if (live.Bindings is { } bindings)
             {
                 var used = new HashSet<uint>(); var ids = new Dictionary<uint, uint>();
+                var architects = live.Run.Save().Architects;
                 foreach (var body in bindings)
                 {
                     var found = player.Area.Monsters.FirstOrDefault(p => !used.Contains(p.Key) && !p.Value.Dead && p.Value.Variety?.Row == body.Variety
                         && (p.Key == body.Id || Distance(p.Value.Walk.Position(AreaTime(player)), (body.X, body.Y)) <= 4));
                     if (found.Value is null) continue;
                     used.Add(found.Key); ids[body.Id] = found.Key;
+                    if (live.Loot is { } loot && !architects.ContainsKey(body.Id)) lootSources.AddOrUpdate(found.Value, loot);
                 }
                 live.Run.Rebind(ids); live.Bindings = null;
             }
@@ -328,11 +386,47 @@ public sealed class IncursionEncounter
             try
             {
                 lock (live.Inside) live.Inside.Remove(player);
+                await DropHeldPassageStones(player, live);
                 Persist(player, live);
             }
             finally { live.Gate.Release(); }
         }
         await SyncFlagOff(player);
+    }
+
+    public async Task OnDeath(PlayerDiedContext death)
+    {
+        var player = death.Player;
+        if (LiveOf(player) is not { } live) return;
+        await live.Gate.WaitAsync();
+        try
+        {
+            await DropHeldPassageStones(player, live);
+            Persist(player, live);
+        }
+        finally { live.Gate.Release(); }
+    }
+
+    static async Task DropHeldPassageStones(Player player, Live live)
+    {
+        var drops = new List<(uint Id, WorldItemObject Item)>();
+        lock (live.PassageStones)
+        {
+            if (!live.HeldStones.Remove(CharacterName(player), out int count)
+                || live.Run.Current != IncursionRun.Stage.Inside || live.Run.Left is not > 0
+                || ItemsFor(player).Find(PassageStone) is not { Supported: true } type) return;
+            var at = player.Walk.Position(AreaTime(player));
+            for (int i = 0; i < count; i++)
+            {
+                var ground = new WorldItemObject(at.X, at.Y, ItemCatalog.Create(type));
+                uint id = player.Instance.Ground.Add(ground, player);
+                live.PassageStones.Add(id);
+                drops.Add((id, ground));
+            }
+        }
+        var sender = Clients(player).FirstOrDefault(c => c != player) ?? player;
+        foreach (var (id, ground) in drops)
+            await SendGroundItem(sender, id, ground, "Stone of Passage dropped on leaving", justDropped: true);
     }
 
     /// <summary>Alva, as an NPC of this player and the session/tutorial flags her options and mission tracker need.</summary>
@@ -505,7 +599,63 @@ public sealed class IncursionEncounter
             return await Interact(player, live, use, requestedAt, live.PortalCell, 4, () => Enter(player, live));
         if (live.Treasures.TryGetValue(use.TargetId, out var treasure))
             return await Interact(player, live, use, requestedAt, treasure.Cell, 4, () => OpenTreasure(player, live, use.TargetId));
+        if (live.Doors.TryGetValue(use.TargetId, out var door))
+            return await Interact(player, live, use, requestedAt, door.Cell, 4, () => OpenPassage(player, live, use.TargetId));
         return false;
+    }
+
+    public async Task<bool> UsePassageStone(Player player, uint id, WorldItemObject ground,
+        InstanceTransfer.UseSkillOnObject use, double requestedAt)
+    {
+        if (ItemsFor(player).ByHash(ground.Item.TypeHash)?.Id != PassageStone) return false;
+        if (LiveOf(player) is not { } live) return true;
+        return await Interact(player, live, use, requestedAt, (ground.GridX, ground.GridY), 3, async () =>
+        {
+            if (!CanUsePassage(player, live)) return;
+            lock (live.PassageStones)
+            {
+                if (!live.PassageStones.Contains(id) || player.Instance.Ground.Take(id, ground) is null) return;
+                live.PassageStones.Remove(id);
+                string name = CharacterName(player);
+                live.HeldStones[name] = live.HeldStones.GetValueOrDefault(name) + 1;
+            }
+            await SendWorldRemoval(player, id, "Stone of Passage picked up");
+            await PlayerOf(player).Tell("Picked up a Stone of Passage.");
+        });
+    }
+
+    static bool CanUsePassage(Player player, Live live)
+    {
+        if (live.Run.Current != IncursionRun.Stage.Inside || live.Run.Left is not > 0) return false;
+        lock (live.Inside) return live.Inside.Contains(player);
+    }
+
+    async Task OpenPassage(Player player, Live live, uint id)
+    {
+        if (!CanUsePassage(player, live) || live.Temple is not { } temple || live.Pick is not { } pick
+            || !live.Doors.TryGetValue(id, out var door)) return;
+        string name = CharacterName(player);
+        bool used = false;
+        lock (live.PassageStones)
+        {
+            int held = live.HeldStones.GetValueOrDefault(name);
+            if (held > 0 && temple.OpenDoor(pick.Slot, door.Direction))
+            {
+                if (held == 1) live.HeldStones.Remove(name);
+                else live.HeldStones[name] = held - 1;
+                live.Doors.TryRemove(id, out _);
+                live.RoomObjects.Remove(id);
+                used = true;
+            }
+        }
+        if (!used)
+        {
+            await PlayerOf(player).Tell("This passage requires a Stone of Passage.");
+            return;
+        }
+        await SendWorldRemoval(player, id, "Altar of Passage opened");
+        foreach (var member in InsideClients(player, live))
+            await Send(member, IncursionWire.TempleState(temple, true, pick), "0x0223 Incursion passage opened");
     }
 
     static async Task<bool> Interact(Player player, Live live, InstanceTransfer.UseSkillOnObject use, double requestedAt,
@@ -714,18 +864,23 @@ public sealed class IncursionEncounter
                 await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(IncursionWire.DoorType),
                     IncursionWire.DoorBody(cell, rotation)), $"ClosedDoorPast 0x{id:x} at ({cell.X}, {cell.Y})", awaitBirth: false);
                 live.RoomObjects.Add(id);
+                live.Doors[id] = new PassageDoor(direction, cell);
             }
         // The monsters go in as an area's population does (Monsters.PopulateArea): created in bulk, a lockstep client's together
         // so they share frames, and the overlay's count waits for the last of them.
         uint[] made;
+        var loot = new DelayedLoot();
+        live.Loot = loot;
         lock (live.Spawned) live.Spawned.Clear();
         using (HoldMonstersRemaining(player))
         {
             async Task<uint> Spawn((MonsterCatalog.Variety Variety, MonsterRarity Rarity, (int X, int Y) Cell, bool Architect, int Row) m)
             {
-                uint id = await SpawnMonster(player, m.Variety, (byte)level, m.Rarity, m.Cell.X, m.Cell.Y, log: false, alone: false, bulk: true);
-                if (id != 0) lock (live.Spawned) live.Spawned.Add(id);
-                return id;
+                return await SpawnEncounterMonster(player, m.Variety, (byte)level, m.Rarity, m.Cell.X, m.Cell.Y, id =>
+                {
+                    lock (live.Spawned) live.Spawned.Add(id);
+                    if (!m.Architect && player.Area.Monsters.TryGetValue(id, out var body)) lootSources.AddOrUpdate(body, loot);
+                });
             }
             if (player.Connection.LockstepClient) made = await Task.WhenAll(chosen.Select(Spawn).ToList());
             else
@@ -776,6 +931,7 @@ public sealed class IncursionEncounter
         if (LiveOf(kill.Player) is not { } live) return;
         if (!live.Run.Kill(kill.Monster.ObjectId, IncursionTables.KillSeconds(live.Run.Level, kill.Monster.Rarity))) return;
         Interlocked.Increment(ref live.Dirty);
+        if (kill.Monster.Rarity == MonsterRarity.Rare) DropPassageStone(kill, live);
         if (live.Run.Used != live.Run.Spots.Count - 1 || live.Run.KilledArchitects.Count == 0
             || MapModsOf(kill.Player)?.Get(Stat.MapFinalIncursionArchitectCopiesTemple) is not > 0
             || live.Temple is null
@@ -794,6 +950,35 @@ public sealed class IncursionEncounter
         var ground = new WorldItemObject(kill.At.X, kill.At.Y, item);
         uint groundId = kill.Player.Instance.Ground.Add(ground, kill.Player);
         kill.Later(() => SendGroundItem(kill.Player, groundId, ground, "Timelines architect temple", justDropped: true));
+    }
+
+    public bool DeferLoot(Player player, SpawnedMonster monster, IReadOnlyList<ItemDrops.Drop> drops)
+    {
+        if (!lootSources.TryGetValue(monster, out var loot)) return false;
+        loot.Add(CharacterName(player), drops);
+        if (LiveOf(player) is { } live) Interlocked.Increment(ref live.Dirty);
+        return true;
+    }
+
+    static void DropPassageStone(KillContext kill, Live live)
+    {
+        if (live.Doors.IsEmpty || !CanUsePassage(kill.Player, live)
+            || ItemsFor(kill.Player).Find(PassageStone) is not { Supported: true } type) return;
+
+        var ground = new WorldItemObject(kill.At.X, kill.At.Y, ItemCatalog.Create(type));
+        uint id;
+        lock (live.PassageStones)
+        {
+            if (live.Run.Current != IncursionRun.Stage.Inside || live.Run.Left is not > 0
+                || live.PassageStones.Count + live.HeldStones.Values.Sum() >= live.Doors.Count) return;
+            id = kill.Player.Instance.Ground.Add(ground, kill.Player);
+            live.PassageStones.Add(id);
+        }
+        kill.Later(async () =>
+        {
+            if (ReferenceEquals(kill.Player.Instance.Ground.Get(id), ground))
+                await SendGroundItem(kill.Player, id, ground, "Incursion Stone of Passage", justDropped: true);
+        });
     }
 
     /// <summary>A click on a cursed treasure: 8 seconds off the clock and the chest's three component updates [capture].</summary>
@@ -826,7 +1011,10 @@ public sealed class IncursionEncounter
         bool spotSuccess = killed.Count > 0 || run.Killed > 0;
         if (spotSuccess) live.AnySuccess = true;
         var leftovers = run.Finish();
+        var rewards = live.Loot?.Close() ?? [];
+        live.Loot = null;
         await RemoveRoom(player, live, leftovers);
+        await DropLoot(player, live, rewards);
         if (temple is not null)
         {
             if (live.Pick is { } pick && live.Owner is { } owner && Clients(player).Contains(owner))
@@ -888,12 +1076,35 @@ public sealed class IncursionEncounter
             if (ClientHasQuestFlag(player, flag)) await SetQuestFlags(player, [flag], false);
     }
 
-    async Task Return(Player player, Live live, List<Player> inside)
+    static (int X, int Y)? ReturnCell(AreaLayout layout, Live live)
     {
-        var layout = player.Layout;
         var back = (X: live.AlvaCell.X + IncursionTables.ExitOffset.X, Y: live.AlvaCell.Y + IncursionTables.ExitOffset.Y);
-        var to = OnFloor(layout, back) ? back : OnFloor(layout, live.AlvaCell) ? live.AlvaCell : ((int X, int Y)?)null;
-        if (to is { } cell && inside.Count > 0)
+        return OnFloor(layout, back) ? back : OnFloor(layout, live.AlvaCell) ? live.AlvaCell : null;
+    }
+
+    static async Task DropLoot(Player player, Live live, IReadOnlyList<LootDrop> rewards)
+    {
+        if (rewards.Count == 0) return;
+        var clients = Clients(player);
+        var origin = ReturnCell(player.Layout, live) ?? live.AlvaCell;
+        var rng = AreaRng(player);
+        var groundItems = new List<(Player Sender, uint Id, WorldItemObject Ground)>();
+        foreach (var reward in rewards)
+        {
+            var killer = clients.FirstOrDefault(client => CharacterName(client) == reward.Character) ?? player;
+            var catalog = ItemsFor(killer);
+            var item = CharacterSaves.FromSaved(reward.Item, catalog);
+            var at = ScatterDropPosition(killer, origin, rng);
+            var ground = new WorldItemObject(at.X, at.Y, item);
+            groundItems.Add((killer, player.Instance.Ground.Add(ground, killer), ground));
+        }
+        foreach (var (sender, id, ground) in groundItems)
+            await SendGroundItem(sender, id, ground, "Incursion monster loot", justDropped: true);
+    }
+
+    static async Task Return(Player player, Live live, List<Player> inside)
+    {
+        if (ReturnCell(player.Layout, live) is { } cell && inside.Count > 0)
             await Task.WhenAll(inside.Select(client => Place(client, cell, "incursion return")));
     }
 
@@ -901,6 +1112,8 @@ public sealed class IncursionEncounter
     /// that has died is the corpse's own business.</summary>
     static async Task RemoveRoom(Player player, Live live, IReadOnlyList<uint> monsters)
     {
+        live.Loot?.Close();
+        live.Loot = null;
         foreach (uint id in monsters)
         {
             bool alive = false;
@@ -912,6 +1125,16 @@ public sealed class IncursionEncounter
         foreach (uint id in live.RoomObjects) await SendWorldRemoval(player, id);
         live.RoomObjects.Clear();
         live.Treasures.Clear();
+        live.Doors.Clear();
+        uint[] stones;
+        lock (live.PassageStones)
+        {
+            stones = [.. live.PassageStones];
+            live.PassageStones.Clear();
+            live.HeldStones.Clear();
+        }
+        foreach (uint id in stones)
+            if (player.Instance.Ground.Take(id) is not null) await SendWorldRemoval(player, id);
     }
 
     /// <summary>Fades and teleports the character onto a cell (0x00bb + 0x00cb + 0x01b7).</summary>

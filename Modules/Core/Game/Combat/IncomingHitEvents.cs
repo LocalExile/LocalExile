@@ -134,6 +134,8 @@ public static partial class Game
         long lifeDamage, bool damaged, bool critical = false, bool enemy = true, bool projectile = false, bool attack = false,
         SpawnedMonster? attacker = null, int fireDamage = 0)
     {
+        if (player.ResourceEffectsState is ResourceEffectsState { LastBreath: { } lastBreath })
+            lastBreath.Interrupt(player, now);
         if (enemy)
         {
             player.RecentEnemyHits.Record(now);
@@ -159,16 +161,9 @@ public static partial class Game
         {
             player.LastCritTakenAt = now;
             player.RecentEvents.Record(LabBootEnchantMechanics.TakenCritRecently, now);
+            ArmRetaliationCritical(player, stats, now);
         }
-        if (blocked)
-        {
-            player.RecentEvents.Record(StatConditions.Blocked, now);
-            OpenRetaliationWindows(player, blocked: true, now);
-            player.RecentEvents.Record(spell ? StatConditions.BlockedSpell : StatConditions.BlockedAttack, now);
-            QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Block);
-            if (enemy) TryQueueManaStaffWave(player, now);
-            if (ItemEffectRules.Enabled) CastSocketedSpellOnBlock(player, now, attacker);
-        }
+        if (blocked) RecordBlockLocked(player, now, spell, enemy, attacker);
         if (suppressed)
         {
             player.RecentEvents.Record(StatConditions.SuppressedSpell, now);
@@ -177,6 +172,7 @@ public static partial class Game
         if (lifeDamage > 0 && lifeDamage * 100 >= (long)player.PlayerMaxLife * 15)
         {
             player.RecentEvents.Record(StatConditions.TakenSavageHit, now);
+            LoseSpiritChargesOnSavageHitLocked(player, now, stats);
             OpenRetaliationWindows(player, blocked: false, now);
             QueueFlaskTrigger(player, FlaskEnchantments.Trigger.SavageHit);
         }
@@ -194,5 +190,32 @@ public static partial class Game
         var leech = LeechOf(player);
         player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife, life, ref leech.LifeInstantCarry, minimum: 1);
         TrimLeechLocked(player);
+    }
+
+    static void RecordBlockLocked(Player player, double now, bool spell, bool enemy, SpawnedMonster? attacker)
+    {
+        player.RecentEvents.Record(StatConditions.Blocked, now);
+        OpenRetaliationWindows(player, blocked: true, now);
+        player.RecentEvents.Record(spell ? StatConditions.BlockedSpell : StatConditions.BlockedAttack, now);
+        QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Block);
+        if (enemy) TryQueueManaStaffWave(player, now);
+        if (ItemEffectRules.Enabled) CastSocketedSpellOnBlock(player, now, attacker);
+        ApplyOnBlockEffectsLocked(player, PlayerStatValues(player), attacker, now);
+    }
+
+    static void ShieldFirstContactBlockLocked(Player player, SpawnedMonster target, SkillCriticalRoll? use,
+        IReadOnlyDictionary<uint, int> stats, double now)
+    {
+        if (target is not { Hostile: true, Invulnerable: false, EntranceGrace: false } || player.PlayerLife == 0
+            || use?.TakeShieldTargetBlock() != true) return;
+
+        uint life = player.PlayerLife, mana = player.PlayerMana;
+        RecoverOnBlockLocked(player, stats, now, attack: true);
+        var leech = LeechOf(player);
+        leech.InstantLifeChanged |= player.PlayerLife != life;
+        leech.InstantManaChanged |= player.PlayerMana != mana;
+        RecordBlockLocked(player, now, spell: false, enemy: true, attacker: target);
+        ChargesOf(player).Enqueue(new ChargeEvent.Block(Spell: false));
+        TriggerShieldShatterOnBlockLocked(player, now);
     }
 }

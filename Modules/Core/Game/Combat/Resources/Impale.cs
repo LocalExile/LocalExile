@@ -13,7 +13,8 @@ public static partial class Game
         int DoNotConsumeHitChance = 0,
         int AdditionalImpaleChance = 0,
         int IgnorePhysReductionChance = 0,
-        int OverwhelmPhysReductionPct = 0)
+        int OverwhelmPhysReductionPct = 0,
+        int BleedingEffectPercent = 0)
     {
         public static implicit operator ImpaleRules(ImpaleStats.Settings baseSettings) => new(baseSettings);
     }
@@ -61,18 +62,18 @@ public static partial class Game
         else MonsterDebuffsChanged(player, target.ObjectId);
     }
 
-    internal static (int Damage, double Reflected, bool Applied) WithImpaleHitLocked(Player player, SpawnedMonster target,
+    internal static (int Damage, double Reflected, bool Applied, ImpaleState.BleedingContact? Bleeding) WithImpaleHitLocked(Player player, SpawnedMonster target,
         int directDamage, DamagePacket rolled, bool critical, int sourceCriticalMultiplier,
         ImpaleRules rules, double hitMore = 1)
     {
-        if (target.Invulnerable) return (directDamage, 0, false);
+        if (target.Invulnerable) return (directDamage, 0, false, null);
         double physical = rolled[DamageType.Physical].Min
             * (critical ? Math.Max(0, sourceCriticalMultiplier) / 100.0 : 1) * Math.Max(0, hitMore);
         return ApplyPlayerImpaleContact(player, target, directDamage, physical, AreaTime(player), ProjectileWorldTime(player),
             rules, AreaRng(player));
     }
 
-    static (int Damage, double Reflected, bool Applied) ApplyPlayerImpaleContact(Player player, SpawnedMonster target,
+    static (int Damage, double Reflected, bool Applied, ImpaleState.BleedingContact? Bleeding) ApplyPlayerImpaleContact(Player player, SpawnedMonster target,
         int directDamage, double physical, double at, double mitigationAt, ImpaleRules rules, Random random)
     {
         if (rules.Base.Chance > 0 && player.Pools.ImpalesNearbyEnemies)
@@ -87,14 +88,14 @@ public static partial class Game
             foreach (var (_, enemy) in player.Area.MonstersNear(centre, ImpalerRadius))
                 if (!ReferenceEquals(enemy, target) && enemy is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }
                     && Dist(centre, enemy.Walk.Position(at)) <= ImpalerRadius
-                    && InflictImpaleLocked(enemy, physical, at, rules, random))
+                    && InflictImpaleLocked(enemy, physical, at, rules, random, bleeding: result.Bleeding))
                     NotifyMonsterImpaleChanged(player, enemy);
         }
         return result;
     }
 
     static bool InflictImpaleLocked(SpawnedMonster recipient, double physical, double at, ImpaleRules rules, Random random,
-        bool? wasNonImpaledOverride = null)
+        bool? wasNonImpaledOverride = null, ImpaleState.BleedingContact? bleeding = null)
     {
         if (physical <= 0 || rules.Base.Chance <= 0) return false;
         bool wasNonImpaled = wasNonImpaledOverride ?? recipient.Impale.LiveStacks(at) == 0;
@@ -105,11 +106,11 @@ public static partial class Game
             applications++;
         return recipient.Impale.TryInflict(physical, at, effect, rules.Base.Hits, rules.Base.Duration,
             applications, rules.Base.ReapplicationDelay, random, recipient.Effects[Stat.AvoidImpalePct],
-            rules.IgnorePhysReductionChance, rules.OverwhelmPhysReductionPct);
+            rules.IgnorePhysReductionChance, rules.OverwhelmPhysReductionPct, bleeding, rules.BleedingEffectPercent);
     }
 
-    static (int Damage, double Reflected, bool Applied) ApplyImpaleContact(SpawnedMonster target, int directDamage,
-        double physical, double at, double mitigationAt, ImpaleRules rules, Random random)
+    static (int Damage, double Reflected, bool Applied, ImpaleState.BleedingContact? Bleeding) ApplyImpaleContact(SpawnedMonster target, int directDamage,
+        double physical, double at, double mitigationAt, ImpaleRules rules, Random random, ImpaleState.BleedingContact? bleeding = null)
     {
         bool wasNonImpaled = target.Impale.LiveStacks(at) == 0;
         var triggered = s_triggeredImpales ??= [];
@@ -117,10 +118,12 @@ public static partial class Game
         bool consumeHit = !consumeAll && (rules.DoNotConsumeHitChance <= 0 || !RandomRolls.Chance(rules.DoNotConsumeHitChance, 100, random));
         target.Impale.Trigger(at, consumeAll, consumeHit, triggered);
         int reflected = MonsterImpaleDamage(target, triggered, mitigationAt, random);
-        bool applied = physical > 0 && rules.Base.Chance > 0
-            && RandomRolls.Chance(rules.Base.Chance, 100, random)
-            && InflictImpaleLocked(target, physical, at, rules, random, wasNonImpaled);
-        return (ImpaleStats.AddReflected(directDamage, reflected), reflected, applied);
+        int damage = ImpaleStats.AddReflected(directDamage, reflected);
+        if (physical <= 0 || rules.Base.Chance <= 0 || !RandomRolls.Chance(rules.Base.Chance, 100, random))
+            return (damage, reflected, false, null);
+        if (rules.BleedingEffectPercent != 0) bleeding ??= new ImpaleState.BleedingContact();
+        bool applied = InflictImpaleLocked(target, physical, at, rules, random, wasNonImpaled, bleeding);
+        return (damage, reflected, applied, applied ? bleeding : null);
     }
 
     internal static ImpaleStats.Settings WeaponImpaleSettings(IReadOnlyDictionary<uint, int> stats, StatCatalog catalog,
@@ -153,7 +156,8 @@ public static partial class Game
             DoNotConsumeHitChance: (int)Math.Clamp(doNotConsume, 0, 100),
             AdditionalImpaleChance: (int)Math.Clamp(Get(Stat.ChanceToInflictAdditionalImpalePct), 0, 100),
             IgnorePhysReductionChance: (int)Math.Clamp(Get(Stat.ImpaleHitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance), 0, 100),
-            OverwhelmPhysReductionPct: (int)Math.Clamp(Get(Stat.ImpalePhysReductionPctPenalty), 0, 100));
+            OverwhelmPhysReductionPct: (int)Math.Clamp(Get(Stat.ImpalePhysReductionPctPenalty), 0, 100),
+            BleedingEffectPercent: ActorScale.Saturate(Get(Stat.ImpaleDebuffEffectPlusPctFromHitsThatAlsoInflictBleeding)));
     }
 
     static ImpaleStats.Settings WithRingImpaleDuration(ImpaleStats.Settings settings, IReadOnlyDictionary<uint, int> stats) =>
@@ -296,7 +300,8 @@ public static partial class Game
         }
     }
 
-    internal readonly record struct ImpaleContact(double Physical, double At, ImpaleRules Rules, Random Random)
+    internal readonly record struct ImpaleContact(double Physical, double At, ImpaleRules Rules, Random Random,
+        ImpaleState.BleedingContact? Bleeding = null)
     {
         public ImpaleContact(double physical, double at, ImpaleStats.Settings settings, Random random)
             : this(physical, at, new ImpaleRules(settings), random) { }

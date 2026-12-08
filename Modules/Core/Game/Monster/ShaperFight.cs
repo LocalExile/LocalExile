@@ -12,7 +12,7 @@ using static Game;
 /// The melee keeps the variety's own attack time and reach (1755 ms, 6-12 units); everything else uses the clip's cast
 /// time, which is what keeps the fight paced like the original's.</para>
 /// </summary>
-sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBossFight(id, boss, player)
+sealed partial class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBossFight(id, boss, player)
 {
     protected override string Name => "[Shaper]";
     protected override ushort ImmunityRow => AtlasBosses.ShaperImmunityRow;
@@ -97,6 +97,7 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
     protected override async Task Ticks(Player player, double now)
     {
         await EnsureZana(player);
+        await TickMonsterPortal(player, now);
         if (zanaId != 0)
         {
             if (!halfSpoken && boss.Life * 2 <= boss.MaxLife) { halfSpoken = true; await Voice(669, 323); }
@@ -145,6 +146,7 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
         var target = watchers.MinBy(p => Distance(pos, p.Walk.Position(now)))!;
         var playerAt = target.Walk.Position(now);
         double distance = Distance(pos, playerAt);
+        if (await TryOpenMonsterPortal(player, now)) return;
 
         if (distance <= Variety.AttackRange + 1 && now >= nextMelee)
         {
@@ -241,6 +243,8 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
 
     protected override async Task Intermission(Player player, double now)
     {
+        await CloseMonsterPortal(player);
+        if (await StepPassage(player, now)) return;
         if (!intermission)
         {
             intermission = true;
@@ -278,11 +282,15 @@ sealed class ShaperFight(uint id, SpawnedMonster boss, Player player) : AtlasBos
     {
         intermission = false;
         waves = 0;
+        await ClearPassage(player);
+        await CloseMonsterPortal(player);
         if (zanaBubbleActive) await SetZanaBubble(player, false, AreaTime(player));
     }
 
     protected override async Task OnCleanup(Player player)
     {
+        await ClearPassage(player);
+        await CloseMonsterPortal(player);
         if (zanaBubbleActive) await SetZanaBubble(player, false, AreaTime(player));
         if (zanaId != 0 && HasZanaArena(player)) await Voice(671, 323); // "I'm so sorry father..."
     }

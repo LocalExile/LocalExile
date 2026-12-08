@@ -256,7 +256,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 foreach (var p in projectiles.Values)
                 {
                     if (p.WaitUntil > Now) continue;
-                    double distance = Math.Min(p.Remaining, seconds * p.Speed);
+                    double distance = Math.Min(p.FlightRemaining, seconds * p.Speed);
                     p.Position += p.Direction * distance;
                     p.Remaining -= distance;
                     p.Distance += distance;
@@ -313,9 +313,9 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         if (p.WaitUntil > Now)
             return p.ExpiresAt <= horizon ? new(p.ExpiresAt, p, null, ProjectileEndReason.Lifetime, default) : null;
         long end = Math.Min(horizon, p.ExpiresAt);
-        long rangeEnd = Now + (long)Math.Ceiling(Math.Max(0, p.Remaining) / p.Speed * QuantaPerSecond);
+        long rangeEnd = Now + (long)Math.Ceiling(Math.Max(0, p.FlightRemaining) / p.Speed * QuantaPerSecond);
         end = Math.Min(end, rangeEnd);
-        ProjectileVector to = p.Position + p.Direction * Math.Min(p.Remaining, p.Speed * (end - Now) / QuantaPerSecond);
+        ProjectileVector to = p.Position + p.Direction * Math.Min(p.FlightRemaining, p.Speed * (end - Now) / QuantaPerSecond);
         Contact? best = end == p.ExpiresAt ? new(end, p, null, ProjectileEndReason.Lifetime, default)
             : end == rangeEnd ? new(end, p, null, p.Profile.Lobbed ? ProjectileEndReason.Landing
                 : p.Phase == 0 ? ProjectileEndReason.Distance : ProjectileEndReason.Returned, default) : null;
@@ -476,8 +476,9 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             var contactArea = p.Phase == 0 || p.Profile.ContactAreaOnReturn ? p.Profile.ContactArea : null;
             ProjectileVector? centre = contactArea is { CentreOnContactTarget: true } ? target.Position(Now) : null;
             var contactDamage = terminal ?? (p.Profile.ContactAreaReplacesDirectContact ? contactArea : null);
+            var passage = contactDamage is null ? DirectPassage(p, actors, splitBonus, targetPierces) : ProjectilePassage.None;
             var result = Damage(p, target, contactDamage?.Stage ?? "direct", multiplier: contactDamage?.Multiplier ?? 1,
-                admissionStage: "direct", isArea: contactDamage is not null);
+                admissionStage: "direct", isArea: contactDamage is not null, passage: passage);
             if (result == ProjectileHitResult.Miss) return;
             if (contactArea is not null && (!contactArea.RequiresEnemyHit || result == ProjectileHitResult.Hit))
                 Area(p, contactArea, contactArea.ExcludeContactTarget ? target.Key : null, centre);
@@ -538,7 +539,20 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             {
                 p.TerrainBounces--;
                 p.TerrainLeg = null;
-                p.Direction = (p.Direction - c.Normal * (2 * p.Direction.Dot(c.Normal))).Unit;
+                var reflected = (p.Direction - c.Normal * (2 * p.Direction.Dot(c.Normal))).Unit;
+                if (p.Profile.RandomTerrainBounce)
+                {
+                    // Sample the clear side of the wall so the next terrain trace starts outside it.
+                    reflected = c.Normal.Unit.Rotate((p.Random.NextDouble() - .5) * Math.PI);
+                }
+                else if (p.Profile.TerrainBounceVarianceRadians > 0)
+                {
+                    var varied = reflected.Rotate((2 * p.Random.NextDouble() - 1) * p.Profile.TerrainBounceVarianceRadians);
+                    if (varied.Dot(c.Normal) > 0) reflected = varied;
+                }
+                p.Direction = reflected;
+                if (p.Profile.TerrainBounceLegRange > 0)
+                    p.BounceLegLimit = p.Distance + p.Profile.TerrainBounceLegRange;
                 p.Position += c.Normal * .001;
                 Publish(ProjectileEventKind.Redirect, p);
             }
@@ -595,7 +609,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
 
     ProjectileHitResult Damage(ProjectileEntity p, ProjectileActor target, string stage,
         long? group = null, ProjectileHitRule? rule = null, double multiplier = 1, string? admissionStage = null,
-        bool isArea = false, int? admissionPhase = null)
+        bool isArea = false, int? admissionPhase = null, ProjectilePassage passage = ProjectilePassage.None)
     {
         rule ??= (admissionStage ?? stage) == "direct" ? DirectHitRule(p) : p.Profile.HitRule;
         long g = group ?? (rule.Scope == ProjectileHitScope.Projectile ? p.Id : p.EmissionId);
@@ -609,7 +623,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 multiplier *= Math.Max(0, 1 + p.Profile.LifetimeDamageGainPercent / 100d
                     * Math.Clamp((Now - p.CreatedAt) / (double)life, 0, 1));
             }
-            result = world.Hit(new(p, target.Key, Now, stage, p.Position, multiplier * p.DamageMultiplier) { IsArea = isArea });
+            result = world.Hit(new(p, target.Key, Now, stage, p.Position, multiplier * p.DamageMultiplier)
+                { IsArea = isArea, Passage = passage });
             return result != ProjectileHitResult.Miss;
         });
         if (result == ProjectileHitResult.Hit)
@@ -622,6 +637,28 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
 
     static ProjectileHitRule DirectHitRule(ProjectileEntity p) =>
         p.Phase > 0 ? p.Profile.ReturnHitRule ?? p.Profile.HitRule : p.Profile.HitRule;
+
+    static bool PiercesWithoutSpending(ProjectileEntity p, bool targetPierces) =>
+        targetPierces || p.Phase > 0 && p.Profile.PierceAllOnReturn;
+
+    static ProjectilePassage PierceOrFork(ProjectileEntity p, bool targetPierces)
+    {
+        if (!p.Profile.CannotPierce && (p.Pierce != 0 || PiercesWithoutSpending(p, targetPierces)))
+            return ProjectilePassage.Pierce;
+        return !p.Profile.CannotFork && p.Fork > 0 ? ProjectilePassage.Fork : ProjectilePassage.None;
+    }
+
+    ProjectilePassage DirectPassage(ProjectileEntity p, IReadOnlyList<ProjectileActor> actors, int splitBonus, bool targetPierces)
+    {
+        var passage = PierceOrFork(p, targetPierces);
+        if (passage == ProjectilePassage.None || p.Profile.StopOnEnemy
+            || p.Phase == 0 && (p.Profile.OutboundHitLimit is not null || p.Legs is { TurnsOnEnemy: true }))
+            return ProjectilePassage.None;
+        if (!p.Profile.CannotSplit && (p.Split > 0 || splitBonus > 0)
+            && (p.Profile.SplitWithoutTargets || splitBonus > 0 || Nearby(p, actors, p.Profile.SplitRange).Any()))
+            return ProjectilePassage.None;
+        return passage;
+    }
 
     bool Continue(ProjectileEntity p, IReadOnlyList<ProjectileActor> actors, int splitBonus, bool targetPierces, ProjectileActorKey victim)
     {
@@ -637,14 +674,14 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             ApplyLegTurn(p, turn);
             return true;
         }
-        bool piercesWithoutSpending = p.Phase > 0 && profile.PierceAllOnReturn || targetPierces;
-        if (!profile.CannotPierce && (piercesWithoutSpending || p.Pierce != 0))
+        var passage = PierceOrFork(p, targetPierces);
+        if (passage == ProjectilePassage.Pierce)
         {
-            if (!piercesWithoutSpending && p.Pierce > 0) p.Pierce--;
+            if (!PiercesWithoutSpending(p, targetPierces) && p.Pierce > 0) p.Pierce--;
             p.EnemiesPierced++;
             return true;
         }
-        if (!profile.CannotFork && p.Fork > 0)
+        if (passage == ProjectilePassage.Fork)
         {
             p.Fork--;
             // Greater Fork's "chance for an additional Projectile when Forking": a third child straight ahead.
@@ -706,6 +743,18 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
     void End(ProjectileEntity p, ProjectileEndReason reason, bool allowReturn = true, ProjectileActorKey? victim = null,
         ProjectileVector? terrainNormal = null, ProjectileActorKey? hitTarget = null)
     {
+        if (reason == ProjectileEndReason.Returned && p.Profile.TrackReturnAnchor)
+        {
+            if (p.Use.ReturnPosition(world, Now) is not { } anchor)
+                reason = ProjectileEndReason.Consumed;
+            else if ((anchor - p.Position) is { Length: > .5 } offset && Now < p.ExpiresAt)
+            {
+                p.Direction = offset.Unit;
+                p.Remaining = offset.Length;
+                Publish(ProjectileEventKind.Redirect, p);
+                return;
+            }
+        }
         if (allowReturn && ReturnDestination(p, reason) is { } destination)
         {
             if (p.Profile.EndAreaOnReturnTurnaround && AllowsEndArea(p, reason) && p.Profile.EndArea is { } turnArea)

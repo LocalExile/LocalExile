@@ -76,6 +76,13 @@ public static class EmptySocketPools
         new(Stat.GlobalMeleeRangePlusPerWhiteSocketOnItem, SocketColour.White, false, Stat.MeleeRangePlus),
     ];
 
+    static readonly (uint Source, SocketColour Colour, uint Target)[] SocketedGemResistanceRules =
+    [
+        (Stat.UniqueFireDamageResistancePctWhenRedGemSocketed, SocketColour.Red, Stat.BaseFireDamageResistancePct),
+        (Stat.UniqueColdDamageResistancePctWhenGreenGemSocketed, SocketColour.Green, Stat.BaseColdDamageResistancePct),
+        (Stat.UniqueLightningDamageResistancePctWhenBlueGemSocketed, SocketColour.Blue, Stat.BaseLightningDamageResistancePct),
+    ];
+
     // Local (IsLocal = 1) per-socket rules (Crown of the Tyrant; applies flat added damage to the wearer; nearby ally aura projection is not modelled yet).
     static readonly ItemSocketRule[] LocalItemSocketRules =
     [
@@ -108,7 +115,7 @@ public static class EmptySocketPools
 
     /// <summary>Folds per-item socket-colour and empty-gem-socket modifiers (The Pariah, Scaeva, Prismatic Eclipse,
     /// Crown of the Tyrant) into <paramref name="sources"/> using each item's own socket counts.</summary>
-    public static void ApplyItemSocketScaling(IReadOnlyList<Item> active, ModCatalog mods, Dictionary<uint, int> sources)
+    public static void ApplyItemSocketScaling(IReadOnlyList<Item> active, ItemCatalog catalog, Dictionary<uint, int> sources)
     {
         bool anyGlobal = false;
         for (int i = 0; i < GlobalItemSocketRules.Length; i++)
@@ -120,7 +127,7 @@ public static class EmptySocketPools
             if (item.Sockets.Count == 0) continue;
             if (anyGlobal)
             {
-                var itemStats = Game.PlainItemSum(item, mods);
+                var itemStats = Game.PlainItemSum(item, catalog.Mods);
                 for (int i = 0; i < GlobalItemSocketRules.Length; i++)
                 {
                     var rule = GlobalItemSocketRules[i];
@@ -131,10 +138,19 @@ public static class EmptySocketPools
                             int.MinValue, int.MaxValue);
                 }
             }
+            foreach (var (source, colour, target) in SocketedGemResistanceRules)
+            {
+                int value = ItemModStats.LocalValue(item, catalog.Mods, source);
+                if (value == 0) continue;
+                if (item.Sockets.Any(socket => socket.Colour is not (SocketColour.Abyss or SocketColour.Delve)
+                    && socket.Gem is { } gem && catalog.ByHash(gem.TypeHash) is { } type
+                    && catalog.Gem(type)?.Colour == (int)colour))
+                    sources[target] = ActorScale.Saturate((long)sources.GetValueOrDefault(target) + value);
+            }
             for (int i = 0; i < LocalItemSocketRules.Length; i++)
             {
                 var rule = LocalItemSocketRules[i];
-                int value = ItemModStats.LocalValue(item, mods, rule.Source);
+                int value = ItemModStats.LocalValue(item, catalog.Mods, rule.Source);
                 if (value == 0) continue;
                 int count = CountItemSockets(item, rule.Colour, rule.EmptyGemSocket);
                 if (count > 0)

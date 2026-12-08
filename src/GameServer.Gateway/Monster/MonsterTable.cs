@@ -14,7 +14,14 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
     public new SpawnedMonster this[uint id]
     {
         get => base[id];
-        set { area.AssertOwner(); base[id] = value; Join(id, value); area.MonstersVersion++; }
+        set
+        {
+            area.AssertOwner();
+            if (TryGetValue(id, out var previous)) previous.World = null;
+            base[id] = value;
+            Join(id, value);
+            area.MonstersVersion++;
+        }
     }
 
     public new void Add(uint id, SpawnedMonster monster) { area.AssertOwner(); base.Add(id, monster); Join(id, monster); area.MonstersVersion++; }
@@ -33,6 +40,7 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
         area.AssertOwner();
         if (!TryGetValue(id, out monster!) || !base.Remove(id)) return false;
         marked.TryRemove(monster, out _);
+        monster.World = null;
         area.Grid.Remove(new(id));
         area.MonstersVersion++;
         return true;
@@ -41,7 +49,11 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
     public new void Clear()
     {
         area.AssertOwner();
-        foreach (var id in Keys) area.Grid.Remove(new(id));
+        foreach (var (id, monster) in this)
+        {
+            monster.World = null;
+            area.Grid.Remove(new(id));
+        }
         base.Clear();
         marked.Clear();
         area.MonstersVersion++;
@@ -51,6 +63,7 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
     // area's grid at once, not only from the next movement phase.
     void Join(uint id, SpawnedMonster monster)
     {
+        monster.World = area;
         if (!monster.Dead) area.Grid.Set(new(id), monster.Walk.Position(area.Time), monster.StopRange);
         monster.StatsMarked = marked;
         monster.LifeChanged = () =>

@@ -22,7 +22,12 @@ public static partial class Game
         if (!CurrentRampageWork || player.Closed || player.RageRetired || !CarriedRampage.TryGetValue(player.Ticket, out var entry)
             || entry.Character != CharacterName(player)
             || !CarriedRampage.TryRemove(new KeyValuePair<uint, RampageTransfer>(player.Ticket, entry))) return;
-        if (DateTime.UtcNow - entry.At <= TimeSpan.FromMinutes(5) && player.PlayerLife > 0 && RampageSource(player))
-            player.Rampage.Restore(entry.State, ProjectileWorldTime(player));
+        if (DateTime.UtcNow - entry.At > TimeSpan.FromMinutes(5) || player.PlayerLife == 0) return;
+        double now = ProjectileWorldTime(player);
+        // Actor creation restores the streak before the charge ticker takes its transfer entry.
+        bool carriedEndurance = CarriedCharges.TryGetValue(player.Ticket, out var charges)
+            && RampageAtEnduranceCap(player, key => PlayerStat(player, key), now,
+                charges.Charges.FirstOrDefault(charge => charge.Type == ChargeType.Endurance && charge.Remaining > 0).Held);
+        if (carriedEndurance || RampageSource(player)) player.Rampage.Restore(entry.State, now);
     }
 }

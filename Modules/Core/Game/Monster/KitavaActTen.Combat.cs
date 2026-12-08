@@ -232,7 +232,7 @@ static partial class KitavaActTen
                     p.Degens.Set(e, physical, fire, 0, 0, 0); e.Dps = physical + fire;
                     foreach (var g in p.Golems.All.Values.Concat(p.Reservations.Fighters.Values).Concat(p.Summons.Fighters.Values).ToArray())
                     {
-                        if (!GolemCurrent(p, g) || g.Monster.Dead || g.Monster.Invulnerable || g.Definition.Kind is "Agony" or "SkitterCold" or "SkitterLightning") continue;
+                        if (!GolemCurrent(p, g) || g.Monster.Dead || g.Monster.Invulnerable || g.Definition.Kind is "Agony" or "SkitterCold" or "SkitterLightning" or "SkitterFire") continue;
                         double rate = 0, elementalRate = 0;
                         foreach (var group in patches.Where(h => Active(g.Monster.Walk.Position(now), h)).GroupBy(h => h.Type))
                         {

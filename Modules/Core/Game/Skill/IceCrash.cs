@@ -3,6 +3,37 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    internal const int GladiatorIceCrash = 4816;
+
+    static async Task RunGladiatorIceCrash(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
+        int action, double startsAt, double duration, (int X, int Y) origin, (int X, int Y) aim, ushort sequence)
+    {
+        var stats = GolemData.Skill(SkillsFor(player), GladiatorIceCrash, monster.Level).Stats;
+        var centre = IceCrashUse.Impact(player, origin, aim, Math.Min(monster.Variety?.AttackRange ?? 12,
+            (int)Math.Ceiling(Dist(origin, aim))));
+        double contact = startsAt + duration * (StanceContact(player, monster, attack, sequence) ?? .5);
+        monster.BusyUntil = Math.Max(monster.BusyUntil, contact + 2 * IceCrashUse.Interval + player.LockstepActionTail);
+        uint[] multipliers = [Stat.IceCrashFirstStageDamagePlusPctFinal, Stat.IceCrashSecondHitDamagePlusPctFinal,
+            Stat.IceCrashThirdHitDamagePlusPctFinal];
+        var attempted = new HashSet<uint>();
+        bool Current() => MonsterActionCurrent(player, id, monster, action);
+
+        var instance = player.Instance;
+        for (int phase = 0; phase < multipliers.Length; phase++)
+        {
+            if (!await WaitMonsterActionTime(player, id, monster, action, contact + phase * IceCrashUse.Interval)) return;
+            double radius = SkillArea.Radius(IceCrashUse.BaseRadius(phase, stats), stats.GetValueOrDefault, spell: false)
+                * monster.Effects.AreaScaleFactor;
+            var hit = attack with { Damage = attack.Damage.Scale(DamageFactor(stats.GetValueOrDefault(multipliers[phase]))) };
+            foreach (var target in instance.Presence.PlayersExcept(player.Id).Prepend(player))
+            {
+                if (target.Closed || target.LeavingArea || !ReferenceEquals(target.Instance, instance)) continue;
+                await ArenaHazards.Hit(target, id, monster, hit, at => Dist(centre, at) <= radius, Current,
+                    firstContact: actor => attempted.Add(actor));
+            }
+        }
+    }
+
     // The IceCrash_ contact fixes the impact cell. Its update advances to the next ring every 0.4 seconds.
     internal sealed class IceCrashUse
     {

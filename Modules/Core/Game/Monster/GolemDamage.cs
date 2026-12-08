@@ -191,7 +191,7 @@ public static partial class Game
         var random = player.IncomingHitRandom;
         int Player(uint name) => GolemStat(g.Player, name);
         bool unwavering = effects[Stat.KeystoneUnwaveringStance] != 0;
-        if (!attack.Spell && !attack.Secondary && !unwavering)
+        if (!attack.Spell && !attack.Secondary && !attack.CannotBeEvaded && !unwavering)
         {
             int lowLifeEvasion = MonsterOnLowLife(m) ? effects[Stat.EvasionRatingPlusPctWhenOnLowLife] : 0;
             int baseEvasion = (Monsters.BaseEvasion(m.Level) ?? 0) + effects[Stat.BaseEvasionRating];
@@ -382,6 +382,8 @@ public static partial class Game
             else if (!MinionInstabilityLocked(player, g, now)) ShatteringIceGolemBurstLocked(player, g, now);
             return true;
         }
+        ArmMonsterStaticStrike(player, attacker, source, attack);
+        ArmYorishiIcePrison(player, attacker, source, attack, m.Walk.Position(now));
         EnemyFortifyOnHitLocked(player, attacker, source, attack, rolled, m.MaxLife, m.Rarity, now);
         StealChargesOnMonsterHitLocked(player, attacker, source, g, now, random);
         GainMonsterHitChargesLocked(player.Area, attacker, source, now, random);

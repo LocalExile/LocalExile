@@ -297,6 +297,7 @@ public static partial class Game
     /// <summary>Death, area change or combat retirement: drops Mirage Warriors and queues removals.</summary>
     internal static void MirageWarriorsRetire(Player player)
     {
+        RetireSuspendedMirages(player);
         if (!MirageWarriors.TryGetValue(player, out var state)) return;
         foreach (var w in state.Warriors)
         {
@@ -831,15 +832,15 @@ public static partial class Game
                         ? hitPacket : WeaponHit(hitInputs, offHitInputs, addedPhysical);
                     if (damageMore != 1) contactHit = contactHit.Scale(damageMore);
                     var targetRoll = damageRoll.Against(m, now);
-                    var rolled = WithConditionalSupportDamageLocked(player, skillStats, attack: true, m,
-                        GameEvents.WithOutgoingDamage(player, playerStats, m,
-                            targetRoll.RollBeforeCritical(contactHit, AreaRng(player), criticalDoubleDamage)), now);
                     int critChance = CriticalChanceOn(player, id, SupportedCriticalChance(player, skillId),
                         SupportedCriticalChanceVsBlinded(player, skillId, release: false, null),
                         SupportedCriticalChanceVsGround(player, skillId, release: false, null));
                     bool critical = RollCriticalStrike(player, fullLifeStrike.CriticalChance(critChance), skillStats,
                         attack: true, skillRoll: criticalRoll, playerStats: playerStats)
                         && EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom);
+                    var rolled = WithConditionalSupportDamageLocked(player, skillStats, attack: true, m,
+                        GameEvents.WithOutgoingDamage(player, playerStats, m,
+                            targetRoll.RollBeforeCriticalMultiplier(contactHit, AreaRng(player), criticalDoubleDamage, critical)), now);
                     rolled = targetRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage);
                     int sourceMultiplier = CriticalMultiplierWithWeapon(critMult, m, local);
                     int multiplier = CriticalMultiplierOn(m, sourceMultiplier, now, playerStats, skillStats);
@@ -850,12 +851,14 @@ public static partial class Game
                     double splashScale = splashMore.GetValueOrDefault(id, 1);
                     if (splashScale != 1) damage = (int)Math.Floor(damage * Math.Max(0, splashScale));
                     int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: false, now, damage, takenRules);
-                    damage = WithImpaleHitLocked(player, m, damage, rolled, critical,
-                        sourceMultiplier + LifeCriticalMultiplier(m, playerStats, skillStats), critical ? critImpale : impale, splashScale).Damage;
+                    var impaleResult = WithImpaleHitLocked(player, m, damage, rolled, critical,
+                        sourceMultiplier + LifeCriticalMultiplier(m, playerStats, skillStats), critical ? critImpale : impale, splashScale);
+                    damage = impaleResult.Damage;
                     var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: true, spell: false, critical, playerStats, skillStats);
                     var cull = Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local);
                     if (i == 0 && skillStats.GetValueOrDefault(Stat.GlacialHammerShatterFrozenEnemiesAt33PctLife) != 0)
                         cull = cull with { ShatterFrozen = true };
+                    uint lifeBefore = m.Life;
                     if (ApplyMonsterHitLocked(player, m, damage, rampageSource: null, playerStats: null, allyAt: warriorPos,
                         cull: cull, cullPlayer: playerStats,
                         chaosDamage: chaosDamage) is not { } applied) continue;
@@ -880,7 +883,7 @@ public static partial class Game
                         }
                         AilmentsOnHitLocked(player, id, m, mitigated, spell: false, critical, multiplier, playerStats, ailmentStats, now,
                             AreaRng(player), attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
-                            sourceEffect: gem.Effect, poison: damageMore == 1 ? poison : RepeatAilment(poison, damageMore),
+                            lifeBeforeHit: lifeBefore, sourceEffect: gem.Effect, poison: damageMore == 1 ? poison : RepeatAilment(poison, damageMore),
                             sourceSkill: skillId, blind: BlindHitInput.Capture(playerStats, skillStats, local),
                             ownHit: false, playerAilmentOwned: false,
                             hitOrigin: warriorPos, attackerSize: LivingCollision.Size(w.Monster),
@@ -894,7 +897,7 @@ public static partial class Game
                             dotPackets.AddRange(ign);
                         if (applied.Life > 0 && rolled[DamageType.Physical].Max > 0
                             && BleedOnHitLocked(player, id, m, damageMore == 1 ? bleed : RepeatAilment(bleed, damageMore),
-                                critical, now, reflect: false, playerOwned: false, attackHit: true) is { } bld)
+                                critical, now, reflect: false, playerOwned: false, attackHit: true, impaleContact: impaleResult.Bleeding) is { } bld)
                             dotPackets.AddRange(bld);
                     }
                     if (i == 0 && !m.Invulnerable && IsLightningStrike(gem.Effect)) meleeExcludedId = id;
@@ -964,11 +967,12 @@ public static partial class Game
                 else if (IsVolcanicFissure(gem.Effect))
                 {
                     int radius = SkillRadius(player, skillStats, spell: false, gem.Effect);
-                    var end = VolcanicFissureSweep.End(player.Layout, warriorPos, aim, radius);
+                    var path = VolcanicFissureSweep.Path(player.Layout, warriorPos, aim, radius,
+                        bendLeft: (w.Id & 1) == 0, blocked: point => player.Barrier.Contains(point));
                     using var mutation = ProjectileMutation(player, advance: false);
-                    ScheduleFissureEruption(player, session, skillId, gem, warriorPos, end, now, player.ProjectileEpoch,
+                    ScheduleFissureEruption(player, session, skillId, gem, warriorPos, path[^1], now, player.ProjectileEpoch,
                         criticalRoll, sequence: 0xffff, repeat: 0, more: 1, cryExerted: false, seismicExerted: false,
-                        radiusMore: 1, rallyingDamage: null, prepared: volley, mirage: w.Id);
+                        radiusMore: 1, rallyingDamage: null, prepared: volley, mirage: w.Id, travelled: VolcanicFissureSweep.Length(path));
                 }
                 else session.ReleaseNow(volley);
             }

@@ -279,7 +279,8 @@ public static partial class Game
         double seconds, object? holder, bool endsOnDeath = false, int casterIncreased = 0, double casterMore = 1,
         bool canReflect = true, bool allowLinkRedirect = true)
     {
-        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || InGracePeriod(player) || seconds <= 0) return;
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || seconds <= 0
+            || row != SacrificialZealBuffRow && InGracePeriod(player)) return;
         double now = AreaTime(player);
         if (row == 207 && DynamicScalingStats.UnaffectedByDesecratedGround(player)) return;
         if (FlaskMovementImmune(player, row, now)
@@ -462,6 +463,7 @@ public static partial class Game
     internal static async Task PlayerDebuffsTick(Player player)
     {
         double now = AreaTime(player);
+        await UpdatePlayerBearTrap(player);
         AdvanceArcaneSurgeOnChannel(player, now);
         int removeCurses = DueChannelCurseRemoval(player, now);
         bool selfCurseAura = HasSelfCurseAura(player);
@@ -506,10 +508,13 @@ public static partial class Game
             }
         }
         bool selfCursesChanged = StepSelfCurseAuras(player, set, now, selfCurseAura && !gluttonyImmune);
+        bool rageRemovedCurses = set.Active.Any(debuff => IsPlayerCurseRow(debuff.Row))
+            && RageCurseImmunity(player, PlayerStatValues(player).GetValueOrDefault)
+            && set.Active.RemoveAll(debuff => IsPlayerCurseRow(debuff.Row)) > 0;
         bool scaledCursesChanged = StepScaledPlayerCurses(player, set);
         // The resistances the degeneration is less of can change with anything else the player has.
         RefreshDebuffDegenerationLocked(player, set);
-        if (gone is null && !areaChanged && !selfCursesChanged && !scaledCursesChanged) return;
+        if (gone is null && !areaChanged && !selfCursesChanged && !rageRemovedCurses && !scaledCursesChanged) return;
         await EndPlayerDebuffs(player, set, gone ?? (IReadOnlyList<PlayerDebuff>)[]);
     }
 
@@ -606,6 +611,19 @@ public static partial class Game
         if (player.Closed) return;
         var set = DebuffsOf.GetValue(player, _ => new());
         double now = AreaTime(player);
+        if (player.PlayerLife > 0 && !player.LeavingArea && !player.RageRetired
+            && ReferenceEquals(set.Area, player.Layout) && set.ActiveCurses.ContainsKey(TemporalChainsPlayerBuffRow)
+            && StrongestPlayerCurse(set, TemporalChainsPlayerBuffRow, now) is null)
+        {
+            var rageStats = PlayerStatValues(player);
+            int Get(uint key) => rageStats.GetValueOrDefault(key);
+            if (Get(Stat.GainMaxRageOnLosingTemporalChainsDebuff) != 0)
+            {
+                var inputs = RageStats.Inputs(player, Get);
+                player.Rage.Gain(inputs.Maximum, ProjectileWorldTime(player), inputs, Get(Stat.HasSoulGainPrevention) != 0);
+                if (RageCurseImmunity(player, Get)) set.Active.RemoveAll(debuff => IsPlayerCurseRow(debuff.Row));
+            }
+        }
         ReconcilePlayerHinders(player, set, now);
         ReconcileActivePlayerCurses(player, set, now);
         player.Pools = PoolsFor(player, player.Pools.Level);
@@ -725,6 +743,8 @@ public static partial class Game
                     var values = set.Active[i].Stats;
                     perMinute += values.GetValueOrDefault(stat) + PercentageDegenerationPerMinute(values,
                         type, player.PlayerMaxLife, player.EnergyShield.Maximum);
+                    if (type == DamageType.Physical)
+                        perMinute += values.GetValueOrDefault(Stat.BasePhysicalDamageTakenPerMinuteUnaffectedByLevelScaling);
                 }
             if (perMinute <= 0) continue;
             double rate = perMinute / 60;

@@ -1,22 +1,27 @@
 using GameServer.Core.Protocol.Instance;
+using GameServer.Data.Ggpk;
 using GameServer.Modding;
 
 namespace GameServer.Modules.Betrayal;
 
 /// <summary>
 /// Betrayal: Jun's mission in map areas. A new instance rolls it from the map's master-mission stats
-/// (<see cref="BetrayalPlan.Rolled"/>); a Transportation (carts and their guards) or an Intervention (assassination portals
-/// and its ruleset) led by a Syndicate member of that division, who kneels by a MakeChoice when brought down
-/// (<see cref="BetrayalEncounter"/>). Not built yet: the choice window and the Syndicate board (the choice is Interrogate),
-/// the Fortification and Research missions, the cart's drive, the assassins the portals send, the members who intervene,
-/// the safehouses and Catarina, and the rewards.
+/// (<see cref="BetrayalPlan.Rolled"/>). Its four divisions share the encounter's member and choice flow
+/// (<see cref="BetrayalEncounter"/>); the two terrain jobs use the fort and laboratory supplied by the level generator.
 /// </summary>
 public sealed class BetrayalModule : IModule
 {
     readonly BetrayalEncounter encounter = new();
 
-    /// <summary>This module's game data, built once when it loads.</summary>
-    public static void LoadData() => BetrayalTables.LoadGameData();
+    static bool terrainAvailable;
+
+    /// <summary>This module's game data, built when it loads.</summary>
+    public static void LoadData()
+    {
+        BetrayalTables.LoadGameData();
+        terrainAvailable = File.Exists(GamePack.DefaultFile) && GamePack.Default.TryRead("Data/BetrayalJobs.datc64") is not null
+            && GamePack.Default.TryRead("Data/BetrayalForts.datc64") is not null;
+    }
 
     /// <inheritdoc/>
     public void Load(IModuleContext module)
@@ -24,6 +29,8 @@ public sealed class BetrayalModule : IModule
         LoadData();
         string id = module.Manifest.Id;
         GameEvents.MapOpening.Add(id, Opening);
+        GameHooks.AreaStatsComposed.Add(id, PlanTerrain);
+        GameEvents.FeatureFilled.Add(id, (_, feature) => feature == BetrayalTables.LaboratoryFeature);
         module.Lifetime.Own(new Cleanup(encounter.Clear));
         module.Lifetime.Own(RegisterDeliriumPauseSource(encounter.IsActivePause));
         module.Lifetime.Own(GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) =>
@@ -33,6 +40,7 @@ public sealed class BetrayalModule : IModule
         GameEvents.AreaPopulated.Add(id, encounter.Place);
         GameEvents.EnterMessages.Add(id, encounter.EnterMessages);
         GameEvents.PlayerEntered.Add(id, encounter.Entered);
+        GameEvents.PlayerDied.Add(id, (player, _) => encounter.PlayerDied(player));
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, seconds) => encounter.Has(player) ? encounter.Advance(player, seconds) : Task.CompletedTask));
         GameEvents.ObjectUse.Add(id, encounter.Use);
         GameEvents.Kill.Add(id, encounter.Killed);
@@ -53,6 +61,18 @@ public sealed class BetrayalModule : IModule
         GameEvents.Packet(InstanceUnveiling.RequestId).Add(id, (player, _) => Unveiling.Request(player));
         GameEvents.Packet(InstanceUnveiling.ChooseId).Add(id, (player, bytes) =>
             bytes.Length >= 3 ? Unveiling.Choose(player, bytes[2]) : Task.FromResult(false));
+    }
+
+    internal static void PlanTerrain(AreaStatsRequest request, Dictionary<uint, int> stats)
+    {
+        if (request.Map is not { } map || request.Area != map.Area.Hash16 || BetrayalTables.Members.Count == 0
+            || !MapDevices.IsRandomLeagueMapArea(request.Area) || stats.ContainsKey(Stat.BetrayalJobIndex) || !terrainAvailable) return;
+
+        var rng = new Random(unchecked((int)request.Seed) ^ 0x4a756e21);
+        bool rolled = BetrayalPlan.Rolled(map.Area.Id, stats, isMap: true, rng, request.HardMode,
+            BetrayalPlan.ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES")));
+        var job = rolled ? (BetrayalTables.Job)rng.Next(1, 5) : BetrayalTables.Job.Unassigned;
+        stats[Stat.BetrayalJobIndex] = BetrayalPlan.JobBit(job);
     }
 
     public static void Opening(MapOpening request)

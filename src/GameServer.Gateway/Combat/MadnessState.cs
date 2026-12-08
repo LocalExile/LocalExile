@@ -6,7 +6,7 @@ public sealed class MadnessState
     public ushort PassiveNode;
     public ushort Skill;
     public bool Active;
-    public double NextTouch, ReadyAt;
+    public double NextTouch, NextMania, ReadyAt;
     public double ExpiryRate = 1;
     public readonly int[] Touches = new int[4];
     public readonly double[] Until = new double[4];
@@ -18,7 +18,7 @@ public sealed class MadnessState
     {
         Active = false;
         PassiveNode = 0;
-        NextTouch = 0;
+        NextTouch = NextMania = 0;
         Array.Clear(Touches);
         Array.Clear(Until);
         Revision++;

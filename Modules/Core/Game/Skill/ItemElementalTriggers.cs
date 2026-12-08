@@ -24,19 +24,37 @@ public static partial class Game
             or ResentmentCindersEffect or AnimosityTearsEffect
             or SolartwineBlindingNovaEffect or BitingBraidNovaEffect;
 
+    const ushort CindersBuffRow = 1798, CinderflameBuffRow = 239;
+    const int MaxCinderflameStacks = 10, CinderflameExposureThreshold = 5;
+
+    sealed class CinderflameStack(double endsAt)
+    {
+        public double EndsAt { get; } = endsAt;
+    }
+
     sealed class ItemBowDotState
     {
-        public double FireUntil;
+        public readonly List<CinderflameStack> Cinderflame = [];
         public double PhysicalUntil;
     }
 
     static readonly RuleTable<SpawnedMonster, ItemBowDotState> ItemBowDots = new();
 
-    /// <summary>Number of active Cinders / Tears of Rot DoT effects on <paramref name="monster"/>.</summary>
+    /// <summary>Number of active Cinderflame and Tears of Rot damage effects on the enemy.</summary>
     public static int ActiveItemBowDotCount(SpawnedMonster monster, double now) =>
         ItemBowDots.TryGetValue(monster, out var state)
-            ? (now < state.FireUntil ? 1 : 0) + (now < state.PhysicalUntil ? 1 : 0)
+            ? state.Cinderflame.Count(s => s.EndsAt > now) + (now < state.PhysicalUntil ? 1 : 0)
             : 0;
+
+    internal static void ReconcileCinders(Player player)
+    {
+        bool active = CurrentGameRules && !player.Closed && !player.LeavingArea && player.PlayerLife > 0
+            && AllWornGrantedSkillsOf(player).Any(w => w.EffectId == ResentmentCindersEffect
+                && !w.Support && !IsInactive(player, w.Host) && LeagueFor(player).Rules.AllowsGemEffect(w.EffectId));
+        if (active) player.Area.Buffs.Keep(player.Id, new(CindersBuffRow, player.Id));
+        else if (player.Area.Buffs.HasRow(player.Id, CindersBuffRow))
+            player.Area.Buffs.Clear(player.Id, CindersBuffRow, player.Id);
+    }
 
     sealed class ItemShockedGroundPatch
     {
@@ -100,7 +118,7 @@ public static partial class Game
     // S-419 (FireBurstOnHit), S-421 (BoneNova), S-422 (IcicleBurst), S-423 (LightningBolt on crit),
     // S-424 (TriggeredShockedGroundOnHit).
     internal static int TriggerItemElementalOnHitLocked(Player player, SpawnedMonster target, bool attack,
-        bool critical, double now, bool melee = false)
+        bool critical, double now, bool melee = false, string? hitWeaponClass = null)
     {
         if (!target.Hostile || target.Invulnerable || !CurrentGameWork || player.Closed || player.LeavingArea
             || player.PendingTransfer is not null || player.Paused || player.PlayerLife == 0 || InTown(player)
@@ -178,7 +196,7 @@ public static partial class Game
             }
             else if (effectId is ResentmentCindersEffect or AnimosityTearsEffect)
             {
-                if (!attack || WeaponFor(player).ItemClass != "Bow") continue;
+                if (!attack || melee || (hitWeaponClass ?? WeaponFor(player).ItemClass) != "Bow") continue;
                 var gem = SupportedSkill(player, source.Id);
                 if (GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null) continue;
                 if (ExecuteItemBowDotLocked(player, source.Id, gem, effectId, target, now))
@@ -370,7 +388,7 @@ public static partial class Game
                     bool critical = critChance > 0
                         && RollCriticalStrike(player, critChance, gem.Stats, attack: false, criticalRoll, playerStats);
                     var (damage, _, resisted, takenRules) = ResolveMonsterHit(monster,
-                        hitRolls.RollBeforeDamageMultiplier(packet, rng), critical: critical, attack: false, now, mods,
+                        hitRolls.RollBeforeDamageMultiplier(packet, rng, critical), critical: critical, attack: false, now, mods,
                         PenetrationAgainst(player, id, now, penetration),
                         hitRolls.InvertsResistance(rng), rng, trapOrMine: false, spell: true);
                     if (critical)
@@ -479,7 +497,7 @@ public static partial class Game
                     hitSet.Add(bestId);
                     bool critical = RollCriticalStrike(player, critChance, gem.Stats, attack: true, criticalRoll, playerStats);
                     var (damage, _, resisted, takenRules) = ResolveMonsterHit(bestMonster,
-                        hitRolls.RollBeforeDamageMultiplier(packet, rng), critical: critical, attack: true, now, mods,
+                        hitRolls.RollBeforeDamageMultiplier(packet, rng, critical), critical: critical, attack: true, now, mods,
                         PenetrationAgainst(player, bestId, now, penetration),
                         hitRolls.InvertsResistance(rng), rng, trapOrMine: false, spell: false);
                     if (critical)
@@ -617,8 +635,9 @@ public static partial class Game
         var session = ProjectilesFor(player);
         if (!session.Active) return false;
 
-        var cooldown = CooldownForSkill(player, skillId);
-        if (cooldown is not null)
+        bool isFire = effectId == ResentmentCindersEffect;
+        // Cinders is activated when the bow is equipped. Each subsequent bow hit applies a debuff stack.
+        if (!isFire && CooldownForSkill(player, skillId) is { } cooldown)
         {
             if (!TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { }, out var ticket,
                     null, true, null, skillId, null, reserveAttack: false, triggered: true, advanceProjectiles: false,
@@ -628,8 +647,6 @@ public static partial class Game
             ticket.CommitNativeUse(player, skillId, synchronizeProgress: true);
             session.Enqueue(() => SendNativeCooldownRefresh(player));
         }
-
-        bool isFire = effectId == ResentmentCindersEffect;
         var playerStats = CharacterPlayerStats(player);
         double duration = SkillDurationModifiers.Seconds(
             gem.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration, 3000),
@@ -642,41 +659,75 @@ public static partial class Game
         double dps = perMin / 60d;
         var dotState = ItemBowDots.GetOrCreateValue(target);
         double endsAt = now + duration;
-        if (isFire) dotState.FireUntil = Math.Max(dotState.FireUntil, endsAt);
+        CinderflameStack? cinderflame = null;
+        if (isFire)
+        {
+            var stacks = dotState.Cinderflame;
+            stacks.RemoveAll(s => s.EndsAt <= now);
+            if (stacks.Count >= CinderflameExposureThreshold
+                && playerStats.GetValueOrDefault(Stat.FireExposureOnHitMagnitudeVsMaxStacksResentmentDebuff) is < 0 and var baseExposure
+                && InflictedExposure(playerStats.GetValueOrDefault, DamageType.Fire, baseExposure) is < 0 and var exposure)
+                Expose(target, Array.IndexOf(ExposureTypes, DamageType.Fire), exposure, now);
+            if (stacks.Count >= MaxCinderflameStacks)
+                stacks.RemoveAt(0);
+            cinderflame = new(endsAt);
+            stacks.Add(cinderflame);
+            PresentCinderflame(player, target, dotState, now);
+        }
         else dotState.PhysicalUntil = Math.Max(dotState.PhysicalUntil, endsAt);
 
         var type = isFire ? DamageType.Fire : DamageType.Physical;
         uint targetId = target.ObjectId;
         int epoch = player.ProjectileEpoch;
-        double tickStep = 0.25;
+        const double tickStep = 0.25;
+        if (cinderflame is not null)
+        {
+            // Arm one tick at a time so cancelled/replaced stacks cannot leave a full chain of queued damage.
+            QueueTick(0, Math.Min(tickStep, duration));
+            return true;
+        }
+
         int ticks = Math.Clamp((int)Math.Ceiling(duration / tickStep), 1, 24);
         for (int t = 1; t <= ticks; t++)
+            QueueTick((t - 1) * tickStep, t * tickStep);
+
+        void QueueTick(double previous, double offset)
         {
-            double offset = t * tickStep;
-            AfterAsPlayer(player, offset, async p =>
+            double delay = cinderflame is null || previous == 0 ? offset : offset - (AreaTime(player) - now);
+            AfterAsPlayer(player, delay, async p =>
             {
                 bool killed = false;
                 using (ProjectileMutation(p, advance: false))
                 {
                     if (!CurrentGameWork || !p.ProjectileActive(epoch) || p.Closed || p.LeavingArea
-                        || target.Dead || target.Life == 0 || target.Invulnerable
-                        || !p.Area.Monsters.TryGetValue(targetId, out var live) || !ReferenceEquals(live, target))
+                        || target.Dead || target.Life == 0
+                        || !p.Area.Monsters.TryGetValue(targetId, out var live) || !ReferenceEquals(live, target)
+                        || cinderflame is not null && !dotState.Cinderflame.Contains(cinderflame))
                         return;
                     double tickNow = AreaTime(p);
-                    double raw = dps * tickStep * MonsterDotTaken(target, type, tickNow);
-                    int dmg = Math.Max(1, (int)Math.Round(raw));
-                    int lifeDmg = ApplyMonsterDotEnergyShieldLocked(p.Area, target, dmg, chaos: false, tickNow);
-                    bool stageStarts = false;
-                    if (lifeDmg > 0) (target.Life, stageStarts) = TakeOwnerDamageLocked(p, target, lifeDmg);
-                    target.Aggro = target.Life > 0;
-                    if (target.Life == 0)
+                    if (!target.Invulnerable)
                     {
-                        target.Dead = true;
-                        CleanupDeadMonsterLocked(p.Area, targetId, target);
-                        CollectVaalSoulAtDeathLocked(p, target);
-                        killed = true;
+                        double raw = dps * (offset - previous) * MonsterDotTaken(target, type, tickNow);
+                        int dmg = Math.Max(1, (int)Math.Round(raw));
+                        int lifeDmg = ApplyMonsterDotEnergyShieldLocked(p.Area, target, dmg, chaos: false, tickNow);
+                        bool stageStarts = false;
+                        if (lifeDmg > 0) (target.Life, stageStarts) = TakeOwnerDamageLocked(p, target, lifeDmg);
+                        target.Aggro = target.Life > 0;
+                        if (target.Life == 0)
+                        {
+                            target.Dead = true;
+                            CleanupDeadMonsterLocked(p.Area, targetId, target);
+                            CollectVaalSoulAtDeathLocked(p, target);
+                            killed = true;
+                        }
+                        if (stageStarts) CommitBossStage(p, targetId, target, tickNow);
                     }
-                    if (stageStarts) CommitBossStage(p, targetId, target, tickNow);
+                    if (cinderflame is not null)
+                    {
+                        if (offset < duration && !killed) QueueTick(offset, Math.Min(offset + tickStep, duration));
+                        else if (dotState.Cinderflame.Remove(cinderflame) && !killed)
+                            PresentCinderflame(p, target, dotState, tickNow);
+                    }
                 }
                 if (killed)
                 {
@@ -692,5 +743,15 @@ public static partial class Game
             flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
         session.Enqueue(() => SendWorldRecord(player, player.Id, action, $"0x01ce {effectId} triggered"));
         return true;
+    }
+
+    static void PresentCinderflame(Player player, SpawnedMonster target, ItemBowDotState state, double now)
+    {
+        var active = state.Cinderflame.Where(s => s.EndsAt > now).ToArray();
+        if (active.Length == 0)
+            player.Area.Buffs.Clear(target.ObjectId, CinderflameBuffRow, target.ObjectId);
+        else
+            player.Area.Buffs.Set(target.ObjectId, new(CinderflameBuffRow, target.ObjectId,
+                U68: Buff.Seconds(active.Max(s => s.EndsAt) - now), Stacks: (ushort)active.Length));
     }
 }

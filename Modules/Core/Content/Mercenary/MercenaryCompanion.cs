@@ -993,7 +993,7 @@ public sealed partial class MercenaryModule
             if (ExpireCompanionSelfBuffsLocked(player, comp, now)) auraRefreshKey = comp.Mercenary.Key;
 
             // 2. Life regeneration, Loyal Bodyguard Recoup, Out-of-Combat Regen, Energy Shield recharge
-            bool lifeChanged = StepCompanionResourcesLocked(comp, now, elapsed);
+            bool lifeChanged = StepCompanionResourcesLocked(player, comp, now, elapsed);
             if (lifeChanged)
                 player.Minions.OutputQueue.Add(new([], null, comp.EntityId, m, PlayerMinions.OutputKind.Life));
             if (comp.ShieldPool.Current != comp.LastSentEs)
@@ -1392,7 +1392,7 @@ public sealed partial class MercenaryModule
         return launchedProjectile;
     }
 
-    static bool StepCompanionResourcesLocked(CompanionRuntime comp, double now, double elapsed)
+    static bool StepCompanionResourcesLocked(Player player, CompanionRuntime comp, double now, double elapsed)
     {
         if (elapsed <= 0) return false;
         var m = comp.Monster;
@@ -1409,6 +1409,8 @@ public sealed partial class MercenaryModule
 
         // Loyal Bodyguard 4-second recoup ticks
         healing += comp.Recoup.Take(now);
+        if (player.Companion is { } companion && companion.EntityId == comp.EntityId)
+            healing += global::Game.AdvanceCompanionLifeFlasksLocked(player, companion, now - elapsed, now);
 
         // Energy Shield recharge
         comp.ShieldPool.Advance(now - elapsed, now, stat => m.Effects[stat], alive: true);
@@ -1991,12 +1993,12 @@ public sealed partial class MercenaryModule
                 }
             }
             if (enemyCount > 0 && catalog.EffectId(effect)?.Contains("EnduringCry", StringComparison.OrdinalIgnoreCase) == true)
-                GrantMonsterChargeLocked(player.Area, comp.EntityId, m, ChargeType.Endurance, now, Math.Min(3, enemyCount));
+                global::Game.GrantCompanionChargeLocked(player, comp.EntityId, m, ChargeType.Endurance, now, Math.Min(3, enemyCount));
         }
 
         // Rally charge skills (MassFrenzy / MassPower)
         if (use.RallyCharge is ChargeType rally)
-            GrantMonsterChargeLocked(player.Area, comp.EntityId, m, rally, now, Math.Max(1, use.RallyCount));
+            global::Game.GrantCompanionChargeLocked(player, comp.EntityId, m, rally, now, Math.Max(1, use.RallyCount));
     }
 
     void ExecuteCompanionCurseLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending,

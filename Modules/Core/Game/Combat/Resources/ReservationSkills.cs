@@ -347,7 +347,7 @@ public static partial class Game
                     : CriticalHitMultiplier(150L + Player(Stat.BaseCriticalStrikeMultiplierPlus)
                         + Own(Stat.BaseCriticalStrikeMultiplierPlus), playerStats, skill.Stats);
                 multiplier = BifurcatedCriticalMultiplier(multiplier, twiceCritical);
-                var rolled = hitRolls.RollBeforeDamageMultiplier(targetPacket, AreaRng(player)).Scale(critical ? multiplier / 100.0 : 1);
+                var rolled = hitRolls.RollBeforeDamageMultiplier(targetPacket, AreaRng(player), critical).Scale(critical ? multiplier / 100.0 : 1);
                 rolled = hitRolls.Against(m, now).ForCriticalStrike(critical, playerStats, skill.Stats)
                     .ApplyDamageMultiplier(rolled, AreaRng(player));
                 bool invertElemental = thunder && hitRolls.InvertsResistance(AreaRng(player),
@@ -412,7 +412,7 @@ public static partial class Game
                     var own = new Dictionary<uint, int>(skill.Stats);
                     if (thunder) own[Stat.NeverShock] = 1;
                     AilmentsOnHitLocked(player, id, m, mitigated, spell, critical, 100, playerStats, own, now,
-                        AreaRng(player), sourceEffect: skill.Effect, poison: profile.Poison,
+                        AreaRng(player), lifeBeforeHit: lifeBefore, sourceEffect: skill.Effect, poison: profile.Poison,
                         blind: BlindHitInput.Capture(playerStats, own));
                     if (thunder)
                         CursesOnHitLocked(player, m, aura.SkillId, spell: false, now, own, playerStats,
@@ -495,6 +495,7 @@ public static partial class Game
             catChanged |= AvianReconcileLocked(player, now);
             catChanged |= CrabReconcileLocked(player, now);
             catChanged |= MadnessReconcileLocked(player, now);
+            StepManiaLocked(player, now);
             if (catChanged)
             {
                 player.Pools = PoolsFor(player, player.Pools.Level);

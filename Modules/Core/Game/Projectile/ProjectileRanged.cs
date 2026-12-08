@@ -75,7 +75,15 @@ public static partial class Game
         // the server sends the object.
         bool clientDrawn = player.Connection.ClientDrawnShot == projectileId;
         var character = CharacterPlayerStats(player);
-        int Get(uint key) => character.GetValueOrDefault(key);
+        int preparedArrows = 0;
+        if (projectileId == OrdinaryRangedAttack.Arrow && WeaponProfileFor(player, activeSet: true).Bow)
+        {
+            preparedArrows = ActorScale.Saturate((long)ChargesOf(player).TakeFrenzyArrows()
+                + SacrificeMinionForArrowsLocked(player, character.GetValueOrDefault(Stat.SacrificeMinionToFireXAdditionalArrows),
+                    ProjectileWorldTime(player)));
+        }
+        int Get(uint key) => key == Stat.NumberOfAdditionalArrows
+            ? ActorScale.Add(key, character.GetValueOrDefault(key), preparedArrows) : character.GetValueOrDefault(key);
         int RawCritical(uint name) => IsCriticalProhibition(name) ? 0 : Get(name);
         int effect = SkillEffectId(player, SkillCatalog.FirstSkillId) is { } id ? SkillsFor(player).EffectRow(id) : -1;
         var weapon = WeaponProfileFor(player, activeSet: true);
@@ -131,6 +139,8 @@ public static partial class Game
             captured.CriticalMultiplier, wand ? "ordinary wand" : "ordinary bow")
         {
             DistanceCritical = distanceCritical,
+            ForkingArrowCriticalIncrease = wand ? 0 : Get(Stat.CriticalStrikeChancePlusPctForForkingArrows),
+            PiercingArrowCriticalMultiplier = wand ? 0 : Get(Stat.CriticalStrikeMultiplierForArrowsThatPiercePlus),
             WeaponAttack = true,
             WeaponClass = sourceWeapon.ItemClass,
             BowKillTrigger = CaptureBowKillTrigger(player, sourceWeapon, character),
@@ -143,6 +153,7 @@ public static partial class Game
             DamageIncreasePerChain = damagePerChain,
             DamageIncreasePerRemainingChain = damagePerRemainingChain,
             DamageIncreasePerPierce = damagePerPierce,
+            ArrowFirePerPierce = wand ? default : ArrowFirePerPierce(Get),
             Spider = new(raw, conversion, character, character, true, false, false, true, [], OrdinaryRangedSkillTypes, 1,
                 WieldingWand: sourceWeapon.WieldingWand, Volatile: false,
                 Local: sourceWeapon.LocalSources,
@@ -164,6 +175,8 @@ public static partial class Game
             Penetration = captured.Penetration, ResistanceMods = captured.ResistanceMods, ImpaleChance = captured.ImpaleChance,
             ImpaleSettings = captured.ImpaleSettings,
             ImpaleMasteries = new(impale),
+            MaxDistanceImpaleEffect = ActorScale.Saturate((long)Get(Stat.ImpaleEffectPlusPctMaxAsDistanceTravelledIncreases)
+                + ownStats.GetValueOrDefault(Stat.ImpaleEffectPlusPctMaxAsDistanceTravelledIncreases)),
             AccuracyProfile = captured.AccuracyProfile,
             Ignite = VoraciousFlame(IgniteWithTargetCondition(ailmentRows, ailmentContext, raw, conversion, Get, Get, 0, player: player), Get),
             Poison = PoisonSettingsFrom(ailmentRows, "main_hand", Get, sourceWeapon.LocalSources,
@@ -189,7 +202,9 @@ public static partial class Game
             Presentation = (wand ? OrdinaryWandPresentation : OrdinaryArrowPresentation) with { LaunchHeight = release?.HeightSteps },
             // The target's blood and particles on contact, matched to this shot's action (0x1af, kind 3).
             HitPacket = true, ActionSequence = sequence, ClientPredicted = clientDrawn,
-            FiresWandProjectiles = wand && Get(Stat.ProjectilesAreNotFired) == 0
+            FiresWandProjectiles = wand && Get(Stat.ProjectilesAreNotFired) == 0,
+            SlowAttackDoubleDamageChance = Get(Stat.ChanceToDealDoubleAttackDamagePctIfAttackTimeLongerThan1Second) is > 0 and var slowAttackChance
+                && DefaultAttackSeconds(player, hand, character) > 1 ? slowAttackChance : 0,
         };
         var origin = ProjectileSession.Vector(player.Walk.Position(session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond));
         var target = ProjectileSession.Vector(aim);
@@ -207,6 +222,24 @@ public static partial class Game
         return new(profile, new(player.Id, session.Player.ProjectileEpoch), new(player.Id, session.Player.ProjectileEpoch), 1,
             origin, target)
             { Payload = shot, ReturnAnchor = new(player.Id, session.Player.ProjectileEpoch) };
+    }
+
+    static int SacrificeMinionForArrowsLocked(Player player, int arrows, double now)
+    {
+        if (arrows <= 0) return 0;
+        List<GolemState.Golem> eligible = [];
+        foreach (var (id, monster) in player.Area.Monsters)
+        {
+            if (monster is not { Life: > 0, Dead: false, Invulnerable: false, WorldHidden: false }
+                || monster.Effects[Stat.BaseCannotBeDamaged] != 0
+                || OwnedFighter(player, id) is not { } minion || !ReferenceEquals(minion.Monster, monster)
+                || !GolemCurrent(player, minion))
+                continue;
+            eligible.Add(minion);
+        }
+        if (eligible.Count == 0) return 0;
+        GolemDieLocked(player, eligible[AreaRng(player).Next(eligible.Count)], now, ownerConsumed: true);
+        return arrows;
     }
 
     // The ordinary shot's flight as the server simulates it, and with it the count the client's record carries.
@@ -231,7 +264,9 @@ public static partial class Game
     {
         var weapon = WeaponProfileFor(player, activeSet: true);
         if (!player.Connection.LockstepClient || OrdinaryRangedAttack.ProjectileId(weapon) is not { } projectileId) return [];
-        int Get(uint key) => character.GetValueOrDefault(key);
+        int preparedArrows = weapon.Bow ? ChargesOf(player).PreparedFrenzyArrows : 0;
+        int Get(uint key) => key == Stat.NumberOfAdditionalArrows
+            ? ActorScale.Add(key, character.GetValueOrDefault(key), preparedArrows) : character.GetValueOrDefault(key);
         int n = OrdinaryRangedProfile(player, projectileId, weapon.Bow, Get).Count;
         return weapon.Bow
             ? [(Stat.TotalNumberOfProjectilesToFire, n), (Stat.VirtualTotalNumberOfProjectiles, n),

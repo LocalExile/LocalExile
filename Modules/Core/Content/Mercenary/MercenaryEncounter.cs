@@ -735,7 +735,7 @@ public sealed partial class MercenaryModule
     }
 
     static IReadOnlyList<MonsterKitSkill>? KitOf(Player player, MonsterCatalog.Variety variety, MercenaryTables.Build build,
-        byte level, int seed, IReadOnlyList<MercenaryTables.RolledSkill>? rolled = null, IReadOnlyDictionary<uint, int>? area = null)
+        byte level, int seed, IReadOnlyList<MercenaryTables.RolledSkill>? rolled = null)
     {
         var effects = rolled is { Count: > 0 }
             ? MercenaryTables.EffectsFromRolled(rolled, encounter: true)
@@ -746,17 +746,7 @@ public sealed partial class MercenaryModule
             var fallback = BossKits.KitFromEffects(player, variety, level, [MercenaryTables.MeleeFallbackEffect, .. effects]);
             if (fallback.Count > 0) kit = fallback;
         }
-        if (kit.Count == 0) return null;
-        if (area is null) return kit;
-        bool onslaught = area.GetValueOrDefault(Stat.MapMercenaryHaveOnslaught) > 0;
-        int cdr = area.GetValueOrDefault(Stat.MapMercenaryCooldownSpeedPlusPct);
-        if (!onslaught && cdr == 0) return kit;
-        return [.. kit.Select(k => k with
-        {
-            Attack = onslaught ? k.Attack with { Seconds = k.Attack.Seconds / 1.2 } : k.Attack,
-            CooldownSeconds = cdr != 0 && k.CooldownSeconds > 0
-                ? Math.Max(0.2, k.CooldownSeconds / Math.Max(0.2, 1.0 + cdr / 100.0)) : k.CooldownSeconds,
-        })];
+        return kit.Count == 0 ? null : kit;
     }
 
     async Task<bool> StartDuel(Player player, Run run)
@@ -777,7 +767,7 @@ public sealed partial class MercenaryModule
             {
                 Name = displayName, StateMachine = duel, MercenaryBuild = build.Hash16, HasDialogue = false, NpcFlags = 0,
                 Skills = WithPortalOut(player, variety, run.Level, m.Skills),
-            }, ownedKit: KitOf(player, variety, build, run.Level, run.Seed, run.Skills, mapStats));
+            }, ownedKit: KitOf(player, variety, build, run.Level, run.Seed, run.Skills));
         if (id == 0) return false;
         bool aborted;
         lock (run)
@@ -832,7 +822,7 @@ public sealed partial class MercenaryModule
             var mapStats = MercenaryEquipment.MapStatsOf(player);
             uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Unique, at.X, at.Y, instanceOwned: true,
                 ownedLooks: looks, extraMods: MercenaryEquipment.Effects(wild.Equipment, wild.Difficulty, mapStats),
-                ownedKit: KitOf(player, variety, build, run.Level, run.Seed, area: mapStats), shape: o => o with
+                ownedKit: KitOf(player, variety, build, run.Level, run.Seed), shape: o => o with
                 {
                     Name = wild.Name, MercenaryBuild = build.Hash16, HideMinimapIcon = true, // as when idle (PlaceWilds)
                     StateMachine = States(variety, MercenaryWire.DuelStates), HasDialogue = false, NpcFlags = 0,

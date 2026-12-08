@@ -62,14 +62,13 @@ public static class DamageModel
     public static bool Suppresses(int chance, int roll, bool lucky = false, bool unlucky = false) =>
         roll < EffectiveSuppressionChance(chance, lucky, unlucky);
 
-    /// <summary>Rolls two independent chances when suppression is lucky or unlucky.</summary>
-    public static bool Suppresses(int chance, Random random, bool lucky = false, bool unlucky = false)
-    {
-        int roll = random.Next(100);
-        if (lucky != unlucky)
-            roll = lucky ? Math.Min(roll, random.Next(100)) : Math.Max(roll, random.Next(100));
-        return roll < Math.Clamp(chance, 0, SpellSuppressionChanceCap);
-    }
+    /// <summary>Rolls spell suppression with the player's resolved luck policy.</summary>
+    public static bool Suppresses(int chance, Random random, bool lucky = false, bool unlucky = false) =>
+        Suppresses(chance, random, extreme: false, lucky: lucky, unlucky: unlucky);
+
+    public static bool Suppresses(int chance, Random random, bool extreme, bool lucky, bool unlucky) =>
+        RandomRolls.ChanceRoll(random, 100, RandomRolls.LuckRolls((lucky ? 1 : 0) - (unlucky ? 1 : 0), extreme))
+            < Math.Clamp(chance, 0, SpellSuppressionChanceCap);
 
     /// <summary>The chance after a lucky or unlucky suppression roll, capped by <see cref="SpellSuppressionChanceCap"/>.</summary>
     public static double EffectiveSuppressionChance(int chance, bool lucky = false, bool unlucky = false)
@@ -150,6 +149,19 @@ public static class DamageModel
     /// better roll, so its effective chance is <c>1 - (1 - p)^2</c> (PoB CalcDefence's lucky block branch).</summary>
     public static bool Blocks(int chance, double roll, bool lucky = false, bool unlucky = false) =>
         roll < EffectiveBlockChance(chance, lucky, unlucky);
+
+    /// <summary>Resolves block. Ordinary effects use the existing equivalent probability from one draw.</summary>
+    public static bool Blocks(int chance, Random random, bool lucky = false, bool unlucky = false, bool extreme = false)
+    {
+        double roll = random.NextDouble() * 100;
+        if (!extreme || lucky == unlucky) return Blocks(chance, roll, lucky, unlucky);
+        for (int i = 0; i < 2; i++)
+        {
+            double next = random.NextDouble() * 100;
+            roll = lucky ? Math.Min(roll, next) : Math.Max(roll, next);
+        }
+        return roll < Math.Clamp(chance, 0, BlockChanceCap);
+    }
 
     /// <summary>The chance after lucky/unlucky block (one extra roll each); capped by <see cref="BlockChanceCap"/>.</summary>
     public static double EffectiveBlockChance(int chance, bool lucky = false, bool unlucky = false)

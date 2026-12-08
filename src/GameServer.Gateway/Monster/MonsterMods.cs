@@ -352,7 +352,8 @@ public sealed class MonsterModEffects
     /// taken stats (<see cref="HandOverMore(IReadOnlyCollection{uint}, IReadOnlyCollection{uint}, IReadOnlyCollection{uint})"/>).</summary>
     public double DamageTaken(bool spell, double increasedPct = 0) => Math.Max(0, 1 + (this[Stat.BaseDamageTakenPlusPct] + increasedPct) / 100.0)
         * (spell ? Math.Max(0, 1 + this[Stat.RareMonsterModSpellDamageTakenPlusPctFinal] / 100.0) : 1)
-        * Math.Max(0, 1 + this[Stat.MapMonsterDamageTakenPlusPctFinalFromAtlasKeystone] / 100.0) * More(_moreTaken);
+        * Math.Max(0, 1 + this[Stat.MapMonsterDamageTakenPlusPctFinalFromAtlasKeystone] / 100.0)
+        * Math.Max(0, 1 + this[Stat.DamageTakenPlusPctFinalFromSoulEaterIfNotPlayer] / 100.0) * More(_moreTaken);
 
     /// <summary>The chance to block an attack (monster_base_block_%), capped at Monster.ot's maximum_block_%.</summary>
     public int BlockChance => (int)Math.Clamp((long)this[Stat.MonsterBaseBlockPct] + this[Stat.ShieldBlockPct], 0,
@@ -608,24 +609,48 @@ public sealed class MonsterModCatalog
         var tags = TagsOf(variety, rarity, alone);
         var chosen = new List<ModCatalog.Mod>(forced ?? []);
         if (rarity is MonsterRarity.Magic or MonsterRarity.Rare)
-        {
-            int want = count ?? AffixCount(rarity, level, rng);
-            var (maxPrefix, maxSuffix) = MaxAffixes(rarity);
-            var pool = Pool(tags, level, RollUnsupported);
-            while (chosen.Count < want)
-            {
-                var allowed = pool.Where(p => chosen.Count(c => c.GenerationType == p.Mod.GenerationType)
-                        < (p.Mod.GenerationType == Prefix ? maxPrefix : maxSuffix)
-                    && !chosen.Any(c => c.Hash == p.Mod.Hash || c.Families.Intersect(p.Mod.Families).Any())).ToList();
-                if (allowed.Count == 0) break;
-                chosen.Add(Pick(allowed, rng));
-            }
-        }
+            PickAffixes(chosen, Pool(tags, level, RollUnsupported), count ?? AffixCount(rarity, level, rng), MaxAffixes(rarity), rng);
         var affixes = chosen.OrderBy(m => m.GenerationType == Suffix ? 1 : 0).Select(m => m.Roll(ModSection.Explicit, rng));
         var innate = Innate(rarity).Select(m => m.Roll(ModSection.Hidden, rng));
         var all = (IReadOnlyList<ItemMod>)[.. innate, .. affixes];
         var name = rarity == MonsterRarity.Rare ? RareName(tags, rng) : [];
         return Create(all, name, rarity, level);
+    }
+
+    static void PickAffixes(List<ModCatalog.Mod> chosen, IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool,
+        int want, (int MaxPrefix, int MaxSuffix) limits, Random rng)
+    {
+        while (chosen.Count < want)
+        {
+            var allowed = pool.Where(p => chosen.Count(c => c.GenerationType == p.Mod.GenerationType)
+                    < (p.Mod.GenerationType == Prefix ? limits.MaxPrefix : limits.MaxSuffix)
+                && !chosen.Any(c => c.Hash == p.Mod.Hash || c.Families.Intersect(p.Mod.Families).Any())).ToList();
+            if (allowed.Count == 0) break;
+            chosen.Add(Pick(allowed, rng));
+        }
+    }
+
+    public MonsterModSet AddTitanicAffixes(MonsterModSet basis, MonsterCatalog.Variety variety,
+        int level, bool alone, int count, Random rng)
+    {
+        const string source = "TitanicScarabLegend";
+        if (count <= 0 || basis.AppliedSources.Contains(source, StringComparer.Ordinal)) return basis;
+
+        var chosen = basis.Affixes.Select(m => mods.ByHash(m.Hash)).OfType<ModCatalog.Mod>().ToList();
+        int existingCount = chosen.Count;
+        var tags = TagsOf(variety, MonsterRarity.Unique, alone);
+        // The scarab grants an additional set to a unique. Use monster spawn weights and families from the native pool.
+        PickAffixes(chosen, Pool(tags, level, RollUnsupported), ActorScale.Saturate((long)existingCount + count),
+            (int.MaxValue, int.MaxValue), rng);
+        var added = chosen.Skip(existingCount).OrderBy(m => m.GenerationType == Suffix)
+            .Select(m => m.Roll(ModSection.Explicit, rng)).ToArray();
+        var effects = Create(added, [], MonsterRarity.Normal, level).Effects;
+        return basis with
+        {
+            Mods = [.. basis.Mods, .. added],
+            Effects = basis.Effects.Plus(effects),
+            AppliedSources = [.. basis.AppliedSources, source],
+        };
     }
 
     /// <summary>

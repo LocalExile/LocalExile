@@ -27,6 +27,8 @@ public static partial class Game
     ];
 
     const string PacifyEffect = "Pacify";
+    static readonly uint GrowingHexEffect = Stat.Of("non_aura_hexes_gain_20%_effect_per_second");
+    static readonly uint ExpireHexAtDoubleEffect = Stat.Of("hexes_expire_on_reaching_200%_effect");
 
     public static bool MonsterDamageSuppressed(SpawnedMonster m, double now) =>
         m.HasCurses && m.Curses.DelayedStat(Stat.BaseDealNoDamage, now) > 0;
@@ -167,12 +169,19 @@ public static partial class Game
         double amplifiesAt = amplify == 0 ? double.PositiveInfinity : now + (until - now) / 2;
         double maledictionAt = !hexUnaffected && !definition.Mark && double.IsFinite(until) && Get(Stat.WhileCurseIs33PctExpiredMalediction) != 0
             ? now + (until - now) / 3 : double.PositiveInfinity;
+        (double At, int Pct)? Threshold(uint key, double portion) =>
+            !aura && !definition.Mark && !hexUnaffected && double.IsFinite(until) && Get(key) is > 0 and var pct
+                ? (now + (until - now) * portion, pct) : null;
+        var lateHinder = Threshold(Stat.WhileCurseIs25PctExpiredHinderEnemyPct, .25);
+        var lateTaken = Threshold(Stat.WhileCurseIs75PctExpiredEnemyDamageTakenPlusPct, .75);
         bool amplified = false;
         if (transferred is not null)
         {
             until = RecipientEffectTime.RetimedDeadline(transferred.Until, now, transferred.Rate, rate);
             amplifiesAt = RecipientEffectTime.RetimedDeadline(transferred.AmplifiesAt, now, transferred.Rate, rate);
             maledictionAt = RecipientEffectTime.RetimedDeadline(transferred.MaledictionAt, now, transferred.Rate, rate);
+            lateHinder = MonsterCurses.RetimeThreshold(transferred.LateHinder, now, transferred.Rate, rate);
+            lateTaken = MonsterCurses.RetimeThreshold(transferred.LateDamageTaken, now, transferred.Rate, rate);
             amplified = amplify != 0 && (amplifiesAt <= now || transferred.AmplifiedStats is null);
             if (monster.HasCurses && monster.Curses.All.GetValueOrDefault((caster, effect)) is { } current
                 && (current.Aura || current.Until >= until)) return false;
@@ -182,7 +191,13 @@ public static partial class Game
         var magnitude = new MonsterCurses.Magnitude(baseStats, increased, more, amplify);
         int received = DyingBreathCurseEffect(monster);
         monster.Curses.SetReceivedCurseEffect(received);
-        if (received != 0) stats = magnitude.Scale(received, amplified);
+        bool grows = Get(GrowingHexEffect) != 0;
+        bool expiresAtDouble = Get(ExpireHexAtDoubleEffect) != 0;
+        var growth = !aura && !definition.Mark && !hexUnaffected && (grows || expiresAtDouble)
+            ? transferred?.Growth ?? new MonsterCurses.HexGrowth(now, grows, expiresAtDouble)
+            : null;
+        int growthApplied = growth?.IncreasedAt(now) ?? 0;
+        if (received != 0 || growthApplied != 0) stats = magnitude.Scale(received, amplified, growthApplied);
         bool preventsRegeneration = definition.Mark && Get(Stat.MarkedEnemiesCannotRegenerateLife) != 0;
         if (aura && monster.Curses.All.GetValueOrDefault((caster, effect)) is { Aura: true } existing
             && existing.Skill == skill && existing.ExpandedCapacity == expandedCapacity && existing.CursedDamageTaken == damageTaken
@@ -217,6 +232,8 @@ public static partial class Game
             ExpandedCapacity = expandedCapacity,
             IgnoresLimit = ignoresLimit,
             CursedDamageTaken = damageTaken,
+            MarkedDamageTaken = definition.Mark ? Get(Stat.MarkedEnemyDamageTakenPlusPct) : 0,
+            MarkedAccuracy = definition.Mark ? Get(Stat.MarkedEnemyAccuracyRatingPlusPct) : 0,
             PreventsCriticalStrikes = preventsCritical,
             PreventsLifeRegeneration = preventsRegeneration,
             TransferChance = definition.Mark ? Get(Stat.YourMarksTransferToNearbyEnemiesOnDeathPctChance) : 0,
@@ -228,16 +245,21 @@ public static partial class Game
             AmplifiesAt = amplified ? double.PositiveInfinity : amplifiesAt,
             EffectMagnitude = magnitude,
             HasAmplified = amplified,
-            AmplifiedStats = amplify == 0 || amplified ? null : magnitude.Scale(monster.Curses.ReceivedCurseEffect, true),
+            Growth = growth,
+            GrowthApplied = growthApplied,
+            AmplifiedStats = amplify == 0 || amplified ? null : magnitude.Scale(received, true, growthApplied),
             SkillEffectSeconds = effect == PenanceMarkEffect
                 ? SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), n => GolemStat(playerStats, n), Own) : 0,
             MaledictionAt = maledictionAt,
+            LateHinder = lateHinder,
+            LateDamageTaken = lateTaken,
             AlchemistGround = effect == "AlchemistsMark" ? AlchemistGroundFor(player, curseStats, playerStats) : null,
             TriggerOnEnd = endTrigger,
             BuffCaster = buffCaster ?? caster,
         };
         monster.Curses.Put(curse, limit);
         if (!ReferenceEquals(monster.Curses.All.GetValueOrDefault((curse.Caster, curse.Effect)), curse)) return false;
+        if (growth is { ExpiresAtDouble: true }) monster.Curses.Expire(now);
         if (!aura && !curse.Mark && !fromPlacement && caster == player.Id && transferred is null
             && Get(Stat.CursesReflectedToSelf) != 0)
             ReflectSocketedHexLocked(player, effect, definition.Buff, curseStats, now,
@@ -360,6 +382,32 @@ public static partial class Game
     }
 
     const string CursedEnemyRecently = "cursed_enemy";
+
+    static readonly RuleTable<GameArea, HashSet<Player>> ChillingAreaDamageOwners = new();
+
+    static void KeepChillingAreaDamageOwner(Player player, int percent)
+    {
+        if (percent > 0)
+            ChillingAreaDamageOwners.GetValue(player.Area, static _ => []).Add(player);
+        else if (ChillingAreaDamageOwners.TryGetValue(player.Area, out var active))
+            active.Remove(player);
+    }
+
+    static int ChillingAreaLightningTaken(SpawnedMonster monster, double now)
+    {
+        if (!double.IsFinite(now) || monster.World is not { } area
+            || !ChillingAreaDamageOwners.TryGetValue(area, out var candidates)) return 0;
+        int percent = 0;
+        foreach (var owner in candidates)
+            if (!owner.Closed && !owner.LeavingArea && owner.PlayerLife > 0 && ReferenceEquals(owner.Area, area)
+                && InOwnedChillingArea(owner, monster, now))
+                percent = Math.Max(percent, CharacterPlayerStats(owner).GetValueOrDefault(Stat.ChillingAreasAlsoGrantLightningDamageTakenPlusPct));
+        return percent;
+    }
+
+    static bool InAnyChillingArea(Player player, SpawnedMonster monster, double now) =>
+        ProjectileSession.OnChillingDamageGround(player.Area, monster, now) || InOwnedChillingArea(player, monster, now)
+        || player.Area.PlayerMembers().Any(peer => !ReferenceEquals(peer, player) && InOwnedChillingArea(peer, monster, now));
 
     static bool InOwnedChillingArea(Player player, SpawnedMonster monster, double now)
     {
@@ -879,12 +927,14 @@ public static partial class Game
                 SettleBleeding(m, now);
                 m.Ignites.SetExpiryRate(now, rate); m.Poisons.SetExpiryRate(now, rate); m.Ailments.SetExpiryRate(now, rate);
                 m.RetimeSourceMarks(InflictedKeys[(int)AilmentType.Poison], now, oldRate, rate);
-                RetimeGlacialCageChills(m, now, oldRate, rate);
+                RetimeAccumulatedAilments(m, now, oldRate, rate);
                 m.Decay.SetExpiryRate(now, rate);
                 m.RuleAilments.SetExpiryRate(now, rate);
                 m.SpiderWebs.SetExpiryRate(now, rate);
                 m.TauntedUntil = RecipientEffectTime.RetimedDeadline(m.TauntedUntil, now, oldRate, rate);
                 m.CoveredInFrostUntil = RecipientEffectTime.RetimedDeadline(m.CoveredInFrostUntil, now, oldRate, rate);
+                if (Corrosion.TryGetValue(m, out var corrosion))
+                    corrosion.Until = RecipientEffectTime.RetimedDeadline(corrosion.Until, now, oldRate, rate);
                 m.RecipientDebuffRate = rate;
                 RetimePestilentStrike(player, id, m, now, oldRate, rate);
                 RetimeSoulrendDamage(player.Area, id, m, now, oldRate, rate);

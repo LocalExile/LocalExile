@@ -18,7 +18,7 @@ public static partial class Game
     /// <summary>A ground kind as drawn: the buff it keeps on whoever stands in it, its GroundEffects row and art, and the
     /// radius (world units) the art is drawn for (GroundEffects __col4, as FlaskGrounds reads it).</summary>
     public sealed record GroundKind(string Type, ushort BuffRow, ushort ArtRow, string Art, double ArtRadius,
-        bool UseEffectObject = false)
+        bool UseEffectObject = false, string? NativeType = null)
     {
         /// <summary>The radius the art is drawn for, in cells.</summary>
         public double ArtCells => ArtRadius / WorldPerCell;
@@ -49,6 +49,12 @@ public static partial class Game
     /// variation has none. Null for a kind the tables do not have.</summary>
     public static GroundKind? GroundKindOf(string type, int variation = 0)
     {
+        if (type == DistantMemory.QuicksandKind && GroundKindOf("Quicksand", variation) is { } sand)
+            return sand with { Type = type, BuffRow = DistantMemory.QuicksandBuff };
+
+        if (type == "WeaverWeb")
+            return new(type, 0, 0, "Metadata/Effects/Spells/ground_effects_v2/web/web.ao", 10 * WorldPerCell,
+                UseEffectObject: true, NativeType: "Metadata/Effects/Spells/monsters_effects/vaalspiderboss_e/WeaverWeb");
         if (type == "ChaosSandstorm")
             return new(type, BuffRows.Find("sandstorm_chaos"), 0,
                 "Metadata/Effects/Spells/monsters_effects/sandstorm/sandstorm_purple.ao", 0, UseEffectObject: true);
@@ -66,7 +72,7 @@ public static partial class Game
     /// object: the skill's own action draws that ground.</summary>
     public static async Task PlaceHostileGround(Player player, uint owner, GroundKind kind,
         IReadOnlyDictionary<uint, int> stats, (int X, int Y) at, double radius, double seconds,
-        (int X, int Y)? trailEnd = null)
+        (int X, int Y)? trailEnd = null, int triggerId = 0)
     {
         if (radius <= 0 || seconds <= 0) return;
         int count = 0;
@@ -80,6 +86,7 @@ public static partial class Game
             bool drawn = kind.Art.Length > 0;
             float scale = kind.ArtRadius > 0 ? (float)(radius * WorldPerCell / kind.ArtRadius) : 1;
             var bytes = new WorldRecordBuilder(player, admission);
+            var native = kind.NativeType is { } objectType ? QuestObjectTypes.Find(objectType) : null;
             var end = trailEnd ?? at;
             int segments = (int)Math.Ceiling(Dist(at, end) / Math.Max(1, radius));
             (int X, int Y)? previous = null;
@@ -93,12 +100,15 @@ public static partial class Game
                 uint ground = player.TakeObjectId();
                 if (count == 0) first = ground;
                 HostileGrounds.GetOrCreateValue(player.Area)[ground] = new(ground, owner, kind.BuffRow, stats, point,
-                    radius, now + seconds, drawn, kind.UseEffectObject);
+                    radius, now + seconds, drawn, kind.UseEffectObject, triggerId);
                 count++;
                 if (!drawn) continue;
-                if (kind.UseEffectObject)
+                if (native is not null && MonsterObject.CanSerializeLifeEffect(native.Components))
+                    bytes.Create(ground, InstanceEntities.CreateObject(ground, InstanceEntities.ObjectTypeHash(kind.NativeType!),
+                        new MonsterObject(point.X, point.Y, 1, native.Components) { Scale = scale, Blocking = false }.Blob()));
+                else if (kind.UseEffectObject)
                     bytes.Create(ground, InstanceEntities.CreateObject(ground, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
-                        new EffectObject(point.X, point.Y, kind.Art) { Flags0 = EffectObject.FixedRotation }.Blob()));
+                        new EffectObject(point.X, point.Y, kind.Art) { Flags0 = EffectObject.FixedRotation, Scale = kind.NativeType is null ? 1 : scale }.Blob()));
                 else
                     bytes.Create(ground, InstanceEntities.CreateObject(ground, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath),
                         new GroundEffectObject(point.X, point.Y, kind.ArtRow, kind.Art, (float)seconds) { Scale = scale, Team = 1 }.Blob()));
@@ -147,9 +157,10 @@ public static partial class Game
     {
         var area = player.Area;
         HostileGrounds.TryGetValue(area, out var grounds);
+        MapGrounds.TryGetValue(area, out var mapGrounds);
         var holders = GroundHolders.GetValue(player, _ => []);
         EncounterGrounds.TryGetValue(player.Instance, out var shared);
-        if ((grounds is null || grounds.IsEmpty) && shared is not { IsEmpty: false } && holders.Count == 0 && !player.InCausticCloud
+        if ((grounds is null || grounds.IsEmpty) && shared is not { IsEmpty: false } && mapGrounds?.Hostile.Length is not > 0 && holders.Count == 0 && !player.InCausticCloud
             && !HasGroundContact(player, GroundContactSource.MonsterSkill)) return;
         Dictionary<ushort, MonsterPlacedObjects.Ground?> standing = [];
         await SendWorldBatch(player, [], admission =>
@@ -167,7 +178,7 @@ public static partial class Game
                 }
             var playerAt = player.Walk.Position(now);
             bool exposed = player.PlayerLife > 0 && !InGracePeriod(player);
-            var unaffected = exposed && (grounds is { IsEmpty: false } || shared is { IsEmpty: false }) ? UnaffectedByGround(player) : default;
+            var unaffected = exposed && (grounds is { IsEmpty: false } || shared is { IsEmpty: false } || mapGrounds?.Hostile.Length is > 0) ? UnaffectedByGround(player) : default;
             ushort fireRow = GroundTypes.GetValueOrDefault("Fire").Buff;
             ushort causticRow = GroundTypes.GetValueOrDefault("CausticCloud").Buff;
             ushort fireBuff = unaffected.Burning ? fireRow : (ushort)0;
@@ -185,6 +196,7 @@ public static partial class Game
                     if (now >= ground.Until) shared.TryRemove(id, out _);
             IEnumerable<MonsterPlacedObjects.Ground> liveGrounds = grounds?.Values ?? Enumerable.Empty<MonsterPlacedObjects.Ground>();
             if (shared is not null) liveGrounds = liveGrounds.Concat(shared.Values);
+            if (mapGrounds?.Hostile is { Length: > 0 } patches) liveGrounds = liveGrounds.Concat(patches);
             if (exposed)
             foreach (var ground in liveGrounds)
             {

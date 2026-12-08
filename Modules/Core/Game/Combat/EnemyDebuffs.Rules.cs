@@ -113,9 +113,11 @@ public static partial class Game
     /// the other participants' stay.</summary>
     public static void ForgetSourceValues(Player player)
     {
+        KeepChillingAreaDamageOwner(player, 0);
         if (DebuffStepsOf.TryGetValue(player, out var steps)) steps.ClearNearbyChills();
         ForgetAscendancyBuffs(player);
         double now = AreaTime(player);
+        ClearLinkExposureLocked(player, now);
         foreach (var m in player.Area.Monsters.Values) Forget(m);
         foreach (var m in player.Area.DormantMonsters.Values) Forget(m);
 
@@ -261,7 +263,7 @@ public static partial class Game
 
     sealed class NearbyElementExposures
     {
-        public readonly Dictionary<uint, int>[] BySource = [[], [], []];
+        public readonly Dictionary<(uint Player, bool Linked), int>[] BySource = [[], [], []];
         public readonly int[] Strongest = new int[3];
         public bool Empty => BySource[0].Count == 0 && BySource[1].Count == 0 && BySource[2].Count == 0;
     }
@@ -281,7 +283,8 @@ public static partial class Game
         return index >= 0 && NearbyExposuresOf.TryGetValue(target, out var exposure) ? exposure.Strongest[index] : 0;
     }
 
-    static bool SetNearbyExposure(SpawnedMonster target, int index, uint source, int value, out bool newlyApplied)
+    static bool SetNearbyExposure(SpawnedMonster target, int index, uint source, int value, out bool newlyApplied,
+        bool linked = false)
     {
         newlyApplied = false;
         if (!NearbyExposuresOf.TryGetValue(target, out var exposure))
@@ -290,11 +293,12 @@ public static partial class Game
             exposure = NearbyExposuresOf.GetOrCreateValue(target);
         }
         var map = exposure.BySource[index];
-        int previous = map.GetValueOrDefault(source);
+        var key = (source, linked);
+        int previous = map.GetValueOrDefault(key);
         if (previous == value) return false;
         if (previous == 0 && value < 0) newlyApplied = true;
-        if (value == 0) map.Remove(source);
-        else map[source] = value;
+        if (value == 0) map.Remove(key);
+        else map[key] = value;
         if (map.Count == 0)
         {
             exposure.Strongest[index] = 0;
@@ -674,6 +678,7 @@ public static partial class Game
             new(ReachesHostileMonsters(player, body: false), new EntityId(player.Id), id => MonsterDebuffsChanged(player, id.Value)));
         // Yoke of Suffering: each wearer keeps their own value on a shared monster (PerAilmentTypeTaken).
         int perAilmentType = StatOf(playerStats, Stat.AilmentTypesApplyDamageTakenPlusPct);
+        KeepChillingAreaDamageOwner(player, alive ? StatOf(playerStats, Stat.ChillingAreasAlsoGrantLightningDamageTakenPlusPct) : 0);
         var hash = new HashCode();
         hash.Add(alive); hash.Add(InTown(player)); hash.Add(player.EnemyDebuffs.TauntedDamageTakenPct); hash.Add(perAilmentType);
         hash.Add(trackPresence);
@@ -729,6 +734,11 @@ public static partial class Game
                 : PassiveBuffAuras.EnemyAurasFor(currentNodes, currentHardMode, EnemyAuraActs);
             var steps = DebuffStepsOf.GetValue(player, static owner => new(owner));
             if (!CurrentGameWork) return null;
+            var bloodlineAuras = player.PlayerLife == 0 ? []
+                : PassiveBuffAuras.For(player.Character.DescendancyNodes, currentHardMode);
+            int RadiusOf(string template) => bloodlineAuras.FirstOrDefault(aura => aura.Template == template && aura.Enemies)?.Radius ?? 0;
+            StepBarnacleDebuffLocked(player, now, RadiusOf(BarnacleAuraTemplate));
+            SetDrowningDomainLocked(player, RadiusOf(DrowningDomainTemplate));
             var scope = PrepareEnemyDebuffs(player, now, current, currentNodes, currentHardMode, steps);
             uint[] ids;
             lock (steps.Gate)
@@ -836,6 +846,7 @@ public static partial class Game
         Timed(ref m.CrushedUntil, ref m.CrushShownUntil, ref m.CrushBuff, CrushedBuffRow, null);
         Timed(ref m.MaimedUntil, ref m.MaimShownUntil, ref m.MaimBuff, MaimedBuffRow, null);
         double hinderUntil = Math.Max(Math.Max(m.HinderedUntil, m.TotemHinderedUntil), BlightHinder(m, now).Until);
+        if (m.HasCurses) hinderUntil = Math.Max(hinderUntil, m.Curses.Hinder(now).Until);
         if (m.WitherHinders is { } witherHinders)
         {
             witherHinders.RemoveAll(h => !living || h.Until <= now);
@@ -992,6 +1003,7 @@ public static partial class Game
             foreach (var hinder in hinders) Next(hinder.Until);
         Next(m.CoveredInAshUntil); Next(m.DebilitatedUntil);
         Next(m.CoveredInFrostUntil);
+        Next(PresentCorrosionLocked(player.Area, id, m, now));
         foreach (double until in m.ExposureUntil) Next(until);
         foreach (var stack in m.Withered) Next(stack.Until);
         if (impaleStacks > 0) Next(impaleEarliest);

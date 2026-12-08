@@ -300,6 +300,8 @@ public static partial class Game
             }
         }
         (physical, other, chaos) = InterceptSoulLinkHit(player, physical, other, chaos, at);
+        if (enemyHit && physical > 0)
+            RecordPhysicalHitShieldRecoveryLocked(player, at, Get(Stat.RecoverPctEnergyShieldOver1SecondWhenYouTakePhysicalDamageFromEnemyHits));
         CrabPhysicalHitLocked(player, physical, at, playerStats);
         bool divineFlesh = Get(Stat.KeystoneDivineFlesh) != 0;
         bool protectsMana = !divineFlesh
@@ -616,7 +618,7 @@ public static partial class Game
     public const double DivineShieldWindowSeconds = 4.0;
     public const double DivineShieldRatePerSecond = 0.03;
 
-    sealed class DivineShieldRecovery
+    sealed class IncomingHitRecoveryWindows(double duration)
     {
         readonly Queue<(double At, double Amount)> hits = new();
 
@@ -629,26 +631,27 @@ public static partial class Game
         {
             double total = 0;
             foreach (var (at, amount) in hits)
-                total += amount * Math.Max(0, Math.Min(now, at + DivineShieldWindowSeconds) - Math.Max(from, at));
-            while (hits.TryPeek(out var oldest) && oldest.At + DivineShieldWindowSeconds <= now) hits.Dequeue();
+                total += amount * Math.Max(0, Math.Min(now, at + duration) - Math.Max(from, at));
+            while (hits.TryPeek(out var oldest) && oldest.At + duration <= now) hits.Dequeue();
             return total * perSecond;
         }
 
         public void Prune(double now)
         {
-            while (hits.TryPeek(out var oldest) && oldest.At + DivineShieldWindowSeconds <= now) hits.Dequeue();
+            while (hits.TryPeek(out var oldest) && oldest.At + duration <= now) hits.Dequeue();
         }
 
         public void Clear() => hits.Clear();
     }
 
-    static readonly Store<Player, DivineShieldRecovery> DivineShieldStates = new();
+    static readonly Store<Player, IncomingHitRecoveryWindows> DivineShieldStates = new();
+    static readonly Store<Player, IncomingHitRecoveryWindows> PhysicalHitShieldStates = new();
 
     public static void RecordDivineShieldPreventedLocked(Player player, double now, double amount,
         IReadOnlyDictionary<uint, int> stats)
     {
         if (amount <= 0 || stats.GetValueOrDefault(Stat.KeystoneDivineShield) == 0) return;
-        DivineShieldStates.GetValue(player, static _ => new()).Add(now, amount);
+        DivineShieldStates.GetValue(player, static _ => new(DivineShieldWindowSeconds)).Add(now, amount);
     }
 
     public static double TakeDivineShieldPreventedLocked(Player player, double from, double now, Func<uint, int> get)
@@ -657,6 +660,22 @@ public static partial class Game
         if (get(Stat.KeystoneDivineShield) == 0) { state.Clear(); return 0; }
         double perSecond = DivineShieldRatePerSecond * EnergyShield.RegenerationMultiplier(get);
         return state.Take(from, now, perSecond);
+    }
+
+    internal static void RecordPhysicalHitShieldRecoveryLocked(Player player, double now, int percent)
+    {
+        if (percent <= 0 || player.PlayerLife == 0 || player.Pools.EnergyShield == 0) return;
+        double amount = player.Pools.EnergyShield * (percent / 100d);
+        PhysicalHitShieldStates.GetValue(player, static _ => new(1)).Add(now, amount);
+    }
+
+    internal static double TakePhysicalHitShieldRecoveryLocked(Player player, double from, double now, Func<uint, int> get)
+    {
+        if (!PhysicalHitShieldStates.TryGetValue(player, out var state)) return 0;
+        double multiplier = ShieldRecoupBlocked(get) ? 0 : RecoupRate(get, shield: true)
+            * PanelStats.MapRecoveryMultiplier(get)
+            * PanelStats.FinalRecoverySpeedMultiplier(get, Stat.EnergyShieldRecoverySpeedPlusPctFinalFromMap);
+        return state.Take(from, now, multiplier);
     }
 
     public static void ClearDivineShield(Player player)

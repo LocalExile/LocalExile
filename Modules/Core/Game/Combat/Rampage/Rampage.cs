@@ -34,6 +34,7 @@ public static partial class Game
         bool? rampageSource = null, IReadOnlyDictionary<uint, int>? playerStats = null, bool poisonDeath = false,
         bool deferLifeLoss = false)
     {
+        if (MapDamageCycleBlocksDamage(player)) return (m.Life, false);
         var result = deferLifeLoss ? TakeDamageLocked(m, damage, player.Area)
             : TakeAreaDamageLocked(player.Area, m, damage, ProjectileWorldTime(player));
         if (result.Life > 0 && result.Life < m.Life && m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
@@ -82,7 +83,17 @@ public static partial class Game
     {
         uint? meleeKey = (RampageSession.Source), killKey = (RampageSession.KillSource);
         int Get(uint key) => playerStats is not null ? playerStats.GetValueOrDefault(key) : PlayerStat(player, key);
-        return (meleeKey is uint m2 && Get(m2) != 0, killKey is uint k2 && Get(k2) != 0);
+        return (meleeKey is uint m2 && Get(m2) != 0, killKey is uint k2 && Get(k2) != 0
+            || RampageAtEnduranceCap(player, Get, ProjectileWorldTime(player)));
+    }
+
+    static bool RampageAtEnduranceCap(Player player, Func<uint, int> get, double now, int? carried = null)
+    {
+        if (get(Stat.GainRampageWhileAtMaximumEnduranceCharges) == 0 || Charges.Converted(ChargeType.Endurance, get)) return false;
+        var state = player.PlayerChargeState;
+        int held = carried ?? (now < state.ExpiresAt(ChargeType.Endurance) ? state.Held(ChargeType.Endurance) : 0);
+        var limits = ChargeMaxima.LimitsOf(ChargeType.Endurance, get, held);
+        return limits.Maximum > 0 && Math.Max(held, limits.Minimum) >= limits.Maximum;
     }
 
     static bool RampageSource(Player player, IReadOnlyDictionary<uint, int>? playerStats = null)
@@ -101,7 +112,7 @@ public static partial class Game
         bool enabled = meleeGrants || killSource;
         // Kills alone (player_gain_rampage_stacks) do not make ordinary melee hits grant stacks.
         double now = ProjectileWorldTime(player);
-        ReconcileRampage(player, enabled, now);
+        enabled = ReconcileRampage(player, enabled, now, playerStats);
         int movement = player.Rampage.Current.MovementPercent;
         player.Rampage.MeleeHit(now, enabled, true, true, meleeGrants, true);
         RampageThresholdEffects(player);
@@ -115,7 +126,7 @@ public static partial class Game
         if (!target.Hostile || player.PlayerLife == 0 || !CurrentRampageWork || !RampageActive(player)) return;
         bool enabled = source ?? RampageSource(player, playerStats);
         double now = ProjectileWorldTime(player);
-        ReconcileRampage(player, enabled, now);
+        enabled = ReconcileRampage(player, enabled, now, playerStats);
         int movement = player.Rampage.Current.MovementPercent;
         if (player.Rampage.Kill(now, target, enabled, true, true, true)
             && player.Rampage.KillsInStreak % 50 == 0
@@ -165,10 +176,15 @@ public static partial class Game
     }
 
     // Contact accounting needs only this mechanic, not a full character/skill stat rebuild for every victim.
-    static RampageState.Value ReconcileRampage(Player player, bool enabled, double now)
+    static bool ReconcileRampage(Player player, bool enabled, double now, IReadOnlyDictionary<uint, int>? stats)
     {
         var before = player.Rampage.Current;
         var value = player.Rampage.Observe(now, enabled, player.PlayerLife > 0, !player.Closed && !player.RageRetired);
+        if (before.Active && !value.Active && player.PlayerLife > 0 && !player.LeavingArea
+            && (stats?.GetValueOrDefault(Stat.LoseEnduranceChargesOnRampageEnd)
+                ?? PlayerStat(player, Stat.LoseEnduranceChargesOnRampageEnd)) != 0
+            && ChargesOf(player).Spend(ChargeType.Endurance, int.MaxValue, ResourceEffectsTime(player)) > 0)
+            enabled = RampageSource(player, stats);
         if (before.MovementPercent != value.MovementPercent)
             player.ApplyMovementSpeedAt(enabled && player.PlayerLife > 0 && before.ExpiresAt is double end && now >= end ? end : now);
         if (enabled && player.PlayerLife > 0 && !player.Closed && !player.LeavingArea && !player.RageRetired)
@@ -188,28 +204,29 @@ public static partial class Game
             // Flush primitive cleanup once, then the worker releases its lease when idle.
             EnsureRampageWorker(player, runtime);
         }
-        return value;
+        return enabled;
     }
 
-    static bool RampageEnabled(IReadOnlyDictionary<uint, int> stats) =>
+    static bool RampageEnabled(Player player, IReadOnlyDictionary<uint, int> stats, double now) =>
         (RampageSession.Source is var meleeKey && stats.GetValueOrDefault(meleeKey) != 0)
-        || (RampageSession.KillSource is var killKey && stats.GetValueOrDefault(killKey) != 0);
+        || (RampageSession.KillSource is var killKey && stats.GetValueOrDefault(killKey) != 0)
+        || RampageAtEnduranceCap(player, stats.GetValueOrDefault, now);
 
     // The streak as the stats allow it (PlayerStatsUpdated): cleared without a source, the movement speed and worker.
     static void ReconcileRampageSource(Player player, IReadOnlyDictionary<uint, int> stats)
     {
         if (!CurrentRampageWork) return;
         double now = player.LeavingArea && player.RampageTransferAt is double frozen ? frozen : ProjectileWorldTime(player);
-        ReconcileRampage(player, RampageEnabled(stats), now);
+        ReconcileRampage(player, RampageEnabled(player, stats, now), now, stats);
     }
 
     static void WithRampage(Player player, StatMap stats)
     {
         if (!CurrentRampageWork) return;
         if (Stat.MaxRampageStacks is var maximumStacks) stats[maximumStacks] = RampageState.MaximumStacks;
-        if (!RampageEnabled(stats) || player.PlayerLife == 0) return;
         // Pausing holds the game clock; it does not remove a streak.
         double now = player.LeavingArea && player.RampageTransferAt is double frozen ? frozen : ProjectileWorldTime(player);
+        if (!RampageEnabled(player, stats, now) || player.PlayerLife == 0) return;
         var value = player.Rampage.Current;
         if (value.ExpiresAt is not double expires || now >= expires) return;
         StatsChangeAt(expires, () => ProjectileWorldTime(player));
