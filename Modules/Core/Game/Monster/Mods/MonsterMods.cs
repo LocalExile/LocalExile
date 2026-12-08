@@ -17,6 +17,7 @@ public static partial class Game
         LoadMonsterChargesData();
         LoadMonsterAurasData();
         LoadMonsterGroundAndMarkModData();
+        LoadMonsterPackBeaconModData();
     }
 
     static bool MonsterOnLowLife(SpawnedMonster monster) => !monster.Dead && monster.Life > 0
