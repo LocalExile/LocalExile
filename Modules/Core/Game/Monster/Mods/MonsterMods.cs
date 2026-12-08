@@ -189,6 +189,8 @@ public static partial class Game
     static bool MonsterAttackCannotCrit(Player player, SpawnedMonster source, MonsterAttack attack) =>
         VaalOversoul.CannotCrit(source, attack)
         || source.Effects[Stat.GlobalCannotCrit] != 0
+        // Stun Mastery: "Hits against you Cannot be Critical Strikes if you've been Stunned Recently" folds onto this stat.
+        || CharacterPlayerStats(player).GetValueOrDefault(Stat.NeverTakeCriticalStrike) != 0
         || attack.Effect is int effect
             && NativeMonsterStat(NativeMonsterSkillStats(SkillsFor(player), effect, source.Level), Stat.GlobalCannotCrit) != 0;
 
@@ -519,7 +521,8 @@ public static partial class Game
         var stats = CharacterPlayerStats(player);
         int Get(uint stat) => stats.GetValueOrDefault(stat);
         double rechargeAge = now - player.EnergyShield.LastRechargeStartedAt;
-        if (Get(Stat.SelfTakeNoExtraDamageFromCriticalStrikes) != 0
+        // A player who cannot be critically struck also takes no extra damage from a crit a path rolled anyway.
+        if (Get(Stat.SelfTakeNoExtraDamageFromCriticalStrikes) != 0 || Get(Stat.NeverTakeCriticalStrike) != 0
             || Get(Stat.SelfTakeNoExtraDamageFromCriticalStrikesIfEnergyShieldRechargeStartedRecently) != 0
                 && rechargeAge >= 0 && rechargeAge < RecentEvents.WindowSeconds
             || Get(Stat.SelfTakeNoExtraDamageFromCriticalStrikesIfHaveBeenCritRecently) != 0
