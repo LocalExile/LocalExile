@@ -27,24 +27,24 @@ public static partial class MapStrongboxes
     static readonly byte[] CurrencyRows = [PlayerInventories.MainInventory, PlayerInventories.ExpandedInventory];
 
     /// <summary>GameEvents.Packet(0x79): Shift-click / repeat currency use by type hash on a strongbox.</summary>
-    public static Task<bool> UseItemTypeOn(Player player, byte[] message)
+    public static async Task<bool> UseItemTypeOn(Player player, byte[] message)
     {
-        if (message.Length < InstanceItems.UseItemTypeOnObjectLength) return Task.FromResult(false);
+        if (message.Length < InstanceItems.UseItemTypeOnObjectLength) return false;
         var req = InstanceItems.ReadUseItemTypeOnObject(message);
-        if (!TryArea(player, out var area)
+        if (await EnsureAreaAsync(player) is not { } area
             || area.Boxes?.FirstOrDefault(b => b.Id == req.TargetObjectId) is null)
-            return Task.FromResult(false);
+            return false;
         var items = ItemsOf(player);
         foreach (byte row in CurrencyRows)
             if (items.Items(row).LastOrDefault(i => i.Item.TypeHash == req.TypeHash && items.RowOf(i.Id) == row && !items.IsOffered(i.Id)) is { } stack)
-                return UseItemOnCore(player, new(PlayerInventories.InventoryId(row), stack.Id, req.TargetObjectId), "0x0079", allowPublicStash: false);
+                return await UseItemOnCore(player, new(PlayerInventories.InventoryId(row), stack.Id, req.TargetObjectId), "0x0079", allowPublicStash: false);
         if (OpenStash(player) is { } stash)
             for (int tab = 0; tab < stash.Count; tab++)
                 if (stash.IsShownTab(tab) && !stash.IsPublic(tab)
                     && stash.Inventory(tab).Items.FirstOrDefault(i => i.Item.TypeHash == req.TypeHash) is { } stashStack)
-                    return UseItemOnCore(player, new(stash.InventoryOf(tab), stashStack.Id, req.TargetObjectId), "0x0079", allowPublicStash: false);
+                    return await UseItemOnCore(player, new(stash.InventoryOf(tab), stashStack.Id, req.TargetObjectId), "0x0079", allowPublicStash: false);
         Console.WriteLine($"[map-content] {player.Connection.Remote} <= 0x0079 type 0x{req.TypeHash:x8} on strongbox 0x{req.TargetObjectId:x}: none left in inventory or stash");
-        return Task.FromResult(true);
+        return true;
     }
 
     static AccountStash? OpenStash(Player player) =>
@@ -52,7 +52,7 @@ public static partial class MapStrongboxes
 
     static async Task<bool> UseItemOnCore(Player player, InstanceItems.UseItemOnObject use, string opcode, bool allowPublicStash)
     {
-        if (!TryArea(player, out var area)
+        if (await EnsureAreaAsync(player) is not { } area
             || area.Boxes?.FirstOrDefault(b => b.Id == use.TargetObjectId) is not { } target) return false;
         string Log(string text) => $"[map-content] {player.Connection.Remote} <= {opcode} item {use.ItemId} (inventory {use.InventoryId}) on strongbox 0x{use.TargetObjectId:x}: {text}";
         var items = ItemsOf(player);

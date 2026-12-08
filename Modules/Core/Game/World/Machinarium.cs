@@ -88,6 +88,7 @@ public static class Machinarium
     // boss has risen.
     const string ObjectsKey = "Machinarium.objects";
     static readonly string BossRisen = Quests.InstanceFlag("MachinariumBossRisen");
+    static readonly string DelusionDropped = Quests.InstanceFlag("MachinariumDelusionDropped");
 
     public static bool HoldsBoss(string areaId, string varietyId) => areaId == Area && varietyId == Boss;
 
@@ -495,20 +496,34 @@ public static class Machinarium
     public static void OnKill(KillContext kill)
     {
         var player = kill.Player;
-        if (player.Layout.Id != Area || kill.VarietyId != Boss || player.Instance is not { } instance
-            || !Runs.TryGetValue(instance, out var run)) return;
+        if (player.Layout.Id != Area || kill.VarietyId != Boss || player.Instance is not { } instance) return;
+        var run = Runs.GetValue(instance, _ => new Run());
         var at = kill.At;
         int areaLevel = Level(player);
-        kill.Later(() => DropDelusion(player, instance, run, at, areaLevel));
+        var level = player.Layout.Level;
+        kill.Later(() => DropDelusion(player, instance, run, at, areaLevel, level));
     }
 
-    static async Task DropDelusion(Player player, InstanceState instance, Run run, (int X, int Y) at, int areaLevel)
+    static async Task DropDelusion(Player player, InstanceState instance, Run run, (int X, int Y) at, int areaLevel,
+        ServerLevels.Level? level)
     {
         await run.Gate.WaitAsync();
         try
         {
-            if (run.Dropped) return;
+            if (run.Dropped || !instance.SetState(DelusionDropped)) return;
             run.Dropped = true;
+            if (!run.Planned && level is not null)
+            {
+                var objs = level.RoomObjects;
+                for (int arm = 0; arm < 3; arm++)
+                    for (int element = 1; element <= 3; element++)
+                    {
+                        string buttonType = ButtonType(arm, element);
+                        if (objs.FirstOrDefault(o => o.Type == buttonType) is { } button
+                            && instance.Transitioned(buttonType, button.X, button.Y))
+                            run.Choice[arm] = element;
+                    }
+            }
             var carrier = LiveAreaPlayer(player, instance);
             var rng = carrier is not null ? AreaRng(carrier) : Random.Shared;
             int Pick(int arm) => run.Choice[arm] > 0 ? run.Choice[arm] : 1 + rng.Next(3);
