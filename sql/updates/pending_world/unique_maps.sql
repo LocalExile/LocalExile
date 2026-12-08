@@ -1,7 +1,7 @@
 -- The 3.29 unique maps (UniqueMaps) as unique items: base from MapStashUniqueMapInfo.BaseItem (the tier-1 map key,
 -- or The Beachhead's and The Tower of Ordeals' own bases), art from UniqueMaps.ItemVisualIdentityKey, and the fixed
 -- explicit mods poewiki's item_mods lists for each (Cargo items/item_mods, 2026-12-03). Drop-disabled maps (poewiki
--- drop_enabled 0) and the Replicas (Heist rewards) are encounter-only. Replica Cortex was already added by the divination unique catalogue.
+-- drop_enabled 0), vendor/Delve/Synthesis exclusives, and the Replicas (Heist rewards) are encounter-only. Replica Cortex was already added by the divination unique catalogue.
 INSERT INTO unique_items (name,base_type,item_level,encounter_only,own_implicits) VALUES ('Vaults of Atziri','Metadata/Items/Maps/MapKeyTier1',75,0,0);
 INSERT INTO unique_item_identities VALUES ('Vaults of Atziri','Metadata/Items/Maps/MapKeyTier1','UniqueMap1');
 INSERT INTO unique_item_mods VALUES ('Vaults of Atziri','Metadata/Items/Maps/MapKeyTier1',0,0,'MapChestItemRarityUniqueMap1');
@@ -83,7 +83,7 @@ INSERT INTO unique_item_mods VALUES ('Whakawairua Tuahu','Metadata/Items/Maps/Ma
 INSERT INTO unique_items (name,base_type,item_level,encounter_only,own_implicits) VALUES ('Hall of Grandmasters','Metadata/Items/Maps/MapKeyTier1',78,0,0);
 INSERT INTO unique_item_identities VALUES ('Hall of Grandmasters','Metadata/Items/Maps/MapKeyTier1','UniqueMap16');
 INSERT INTO unique_item_mods VALUES ('Hall of Grandmasters','Metadata/Items/Maps/MapKeyTier1',0,0,'MapDisplayGrandmasters');
-INSERT INTO unique_items (name,base_type,item_level,encounter_only,own_implicits) VALUES ('The Vinktar Square','Metadata/Items/Maps/MapKeyTier1',75,0,0);
+INSERT INTO unique_items (name,base_type,item_level,encounter_only,own_implicits) VALUES ('The Vinktar Square','Metadata/Items/Maps/MapKeyTier1',75,1,0);
 INSERT INTO unique_item_identities VALUES ('The Vinktar Square','Metadata/Items/Maps/MapKeyTier1','UniqueMap2_13');
 INSERT INTO unique_item_mods VALUES ('The Vinktar Square','Metadata/Items/Maps/MapKeyTier1',0,0,'MapMonsterAvoidShockUnique__1');
 INSERT INTO unique_item_mods VALUES ('The Vinktar Square','Metadata/Items/Maps/MapKeyTier1',0,1,'MapMonsterDamageUnique__1');
@@ -138,7 +138,7 @@ INSERT INTO unique_item_mods VALUES ('The Twilight Temple','Metadata/Items/Maps/
 INSERT INTO unique_item_mods VALUES ('The Twilight Temple','Metadata/Items/Maps/MapKeyTier1',0,3,'MapPlayerCurseFlammabilityUnique__2');
 INSERT INTO unique_item_mods VALUES ('The Twilight Temple','Metadata/Items/Maps/MapKeyTier1',0,4,'MapPlayerCurseFrostbiteUnique__2');
 INSERT INTO unique_item_mods VALUES ('The Twilight Temple','Metadata/Items/Maps/MapKeyTier1',0,5,'MapTwilightTempleBonuses_1');
-INSERT INTO unique_items (name,base_type,item_level,encounter_only,own_implicits) VALUES ('Doryani''s Machinarium','Metadata/Items/Maps/MapKeyTier1',72,0,0);
+INSERT INTO unique_items (name,base_type,item_level,encounter_only,own_implicits) VALUES ('Doryani''s Machinarium','Metadata/Items/Maps/MapKeyTier1',72,1,0);
 INSERT INTO unique_item_identities VALUES ('Doryani''s Machinarium','Metadata/Items/Maps/MapKeyTier1','UniqueMap3_22_');
 INSERT INTO unique_item_mods VALUES ('Doryani''s Machinarium','Metadata/Items/Maps/MapKeyTier1',0,0,'MapDoryanisMachinariumDisplayUnique__1');
 INSERT INTO unique_item_mods VALUES ('Doryani''s Machinarium','Metadata/Items/Maps/MapKeyTier1',0,1,'MapIncreasedExperienceGainUnique__2');
@@ -151,31 +151,31 @@ INSERT INTO unique_item_mods VALUES ('Pillars of Arun','Metadata/Items/Maps/MapK
 INSERT INTO unique_item_mods VALUES ('Pillars of Arun','Metadata/Items/Maps/MapKeyTier1',0,2,'MapPillarsOfArunDisplayUnique__1');
 INSERT INTO unique_item_mods VALUES ('Pillars of Arun','Metadata/Items/Maps/MapKeyTier1',0,3,'MapPillarsOfVastiriBonuses_1');
 INSERT INTO unique_item_mods VALUES ('Pillars of Arun','Metadata/Items/Maps/MapKeyTier1',0,4,'MapPlayersMovementSkillsCooldownRecoveryUnique___1');
-INSERT INTO unique_items (name,base_type,item_level,encounter_only,own_implicits) VALUES ('Altered Distant Memory','Metadata/Items/Maps/MapKeyTier1',81,0,0);
+INSERT INTO unique_items (name,base_type,item_level,encounter_only,own_implicits) VALUES ('Altered Distant Memory','Metadata/Items/Maps/MapKeyTier1',81,1,0);
 INSERT INTO unique_item_identities VALUES ('Altered Distant Memory','Metadata/Items/Maps/MapKeyTier1','UniqueMap21');
 INSERT INTO unique_item_mods VALUES ('Altered Distant Memory','Metadata/Items/Maps/MapKeyTier1',0,0,'MapAddsExtraSynthesisMods');
 INSERT INTO unique_item_mods VALUES ('Altered Distant Memory','Metadata/Items/Maps/MapKeyTier1',0,1,'MapAddsExtraSynthesisSpecialMods');
 INSERT INTO unique_item_mods VALUES ('Altered Distant Memory','Metadata/Items/Maps/MapKeyTier1',0,2,'MapMonsterLevelOverrideSynthesisGuardian_');
 INSERT INTO unique_item_mods VALUES ('Altered Distant Memory','Metadata/Items/Maps/MapKeyTier1',0,3,'SynthesisUniqueMapsMod_');
-INSERT INTO unique_items (name,base_type,item_level,encounter_only,own_implicits) VALUES ('Augmented Distant Memory','Metadata/Items/Maps/MapKeyTier1',81,0,0);
+INSERT INTO unique_items (name,base_type,item_level,encounter_only,own_implicits) VALUES ('Augmented Distant Memory','Metadata/Items/Maps/MapKeyTier1',81,1,0);
 INSERT INTO unique_item_identities VALUES ('Augmented Distant Memory','Metadata/Items/Maps/MapKeyTier1','UniqueMap22');
 INSERT INTO unique_item_mods VALUES ('Augmented Distant Memory','Metadata/Items/Maps/MapKeyTier1',0,0,'MapAddsExtraSynthesisMods');
 INSERT INTO unique_item_mods VALUES ('Augmented Distant Memory','Metadata/Items/Maps/MapKeyTier1',0,1,'MapAddsExtraSynthesisSpecialMods');
 INSERT INTO unique_item_mods VALUES ('Augmented Distant Memory','Metadata/Items/Maps/MapKeyTier1',0,2,'MapMonsterLevelOverrideSynthesisGuardian_');
 INSERT INTO unique_item_mods VALUES ('Augmented Distant Memory','Metadata/Items/Maps/MapKeyTier1',0,3,'SynthesisUniqueMapsMod_');
-INSERT INTO unique_items (name,base_type,item_level,encounter_only,own_implicits) VALUES ('Twisted Distant Memory','Metadata/Items/Maps/MapKeyTier1',81,0,0);
+INSERT INTO unique_items (name,base_type,item_level,encounter_only,own_implicits) VALUES ('Twisted Distant Memory','Metadata/Items/Maps/MapKeyTier1',81,1,0);
 INSERT INTO unique_item_identities VALUES ('Twisted Distant Memory','Metadata/Items/Maps/MapKeyTier1','UniqueMap23');
 INSERT INTO unique_item_mods VALUES ('Twisted Distant Memory','Metadata/Items/Maps/MapKeyTier1',0,0,'MapAddsExtraSynthesisMods');
 INSERT INTO unique_item_mods VALUES ('Twisted Distant Memory','Metadata/Items/Maps/MapKeyTier1',0,1,'MapAddsExtraSynthesisSpecialMods');
 INSERT INTO unique_item_mods VALUES ('Twisted Distant Memory','Metadata/Items/Maps/MapKeyTier1',0,2,'MapMonsterLevelOverrideSynthesisGuardian_');
 INSERT INTO unique_item_mods VALUES ('Twisted Distant Memory','Metadata/Items/Maps/MapKeyTier1',0,3,'SynthesisUniqueMapsMod_');
-INSERT INTO unique_items (name,base_type,item_level,encounter_only,own_implicits) VALUES ('Rewritten Distant Memory','Metadata/Items/Maps/MapKeyTier1',81,0,0);
+INSERT INTO unique_items (name,base_type,item_level,encounter_only,own_implicits) VALUES ('Rewritten Distant Memory','Metadata/Items/Maps/MapKeyTier1',81,1,0);
 INSERT INTO unique_item_identities VALUES ('Rewritten Distant Memory','Metadata/Items/Maps/MapKeyTier1','UniqueMap24');
 INSERT INTO unique_item_mods VALUES ('Rewritten Distant Memory','Metadata/Items/Maps/MapKeyTier1',0,0,'MapAddsExtraSynthesisMods');
 INSERT INTO unique_item_mods VALUES ('Rewritten Distant Memory','Metadata/Items/Maps/MapKeyTier1',0,1,'MapAddsExtraSynthesisSpecialMods');
 INSERT INTO unique_item_mods VALUES ('Rewritten Distant Memory','Metadata/Items/Maps/MapKeyTier1',0,2,'MapMonsterLevelOverrideSynthesisGuardian_');
 INSERT INTO unique_item_mods VALUES ('Rewritten Distant Memory','Metadata/Items/Maps/MapKeyTier1',0,3,'SynthesisUniqueMapsMod_');
-INSERT INTO unique_items (name,base_type,item_level,encounter_only,own_implicits) VALUES ('Cortex','Metadata/Items/Maps/MapKeyTier1',81,0,0);
+INSERT INTO unique_items (name,base_type,item_level,encounter_only,own_implicits) VALUES ('Cortex','Metadata/Items/Maps/MapKeyTier1',81,1,0);
 INSERT INTO unique_item_identities VALUES ('Cortex','Metadata/Items/Maps/MapKeyTier1','UniqueMap25');
 INSERT INTO unique_item_mods VALUES ('Cortex','Metadata/Items/Maps/MapKeyTier1',0,0,'MapAddsExtraSynthesisMods');
 INSERT INTO unique_item_mods VALUES ('Cortex','Metadata/Items/Maps/MapKeyTier1',0,1,'MapAddsExtraSynthesisSpecialModsCortex');

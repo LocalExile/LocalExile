@@ -2005,7 +2005,10 @@ public sealed class ItemDrops
         // Atlas "unique map conversion" (map_dropped_map_as_random_unique_map_permilliage).
         if (uniqueMapPermillage > 0 && rng.Next(1000) < uniqueMapPermillage
             && UniqueMapDrop(monsterLevel, rng, itemLevel: monsterLevel + ItemLevelBonus(monster)) is { } uMap)
-            return uMap;
+            return uMap.Type.Class == "MapKey" && maps?.KeyOfTier(tier) is uint keyHash
+                && catalog.ByHash(keyHash) is { Supported: true } keyType
+                ? uMap with { Item = uMap.Item with { TypeHash = keyType.Hash }, Type = keyType }
+                : uMap;
         return MapAtTier(tier, monsterLevel, monster, rng, increasedRarity, corruptEightMods, fromCampaign: mapTier <= 0);
     }
 
@@ -2028,7 +2031,9 @@ public sealed class ItemDrops
         else if (!fromCampaign && rng.NextDouble() < Math.Min(0.05, UniqueMapChance * Math.Max(0, 100 + increasedRarity) / 100.0)
             && UniqueMapDrop(monsterLevel, rng, item.ItemLevel) is { } uniqueMap)
             // On the tier the map drop rolled: unique maps drop at varied tiers and play at their key's.
-            return uniqueMap with { Item = uniqueMap.Item with { TypeHash = type.Hash }, Type = type };
+            return uniqueMap.Type.Class == "MapKey"
+                ? uniqueMap with { Item = uniqueMap.Item with { TypeHash = type.Hash }, Type = type }
+                : uniqueMap;
         else if (rolls is not null)
         {
             double iirFactor = Math.Max(0, 100 + increasedRarity) / 100.0;

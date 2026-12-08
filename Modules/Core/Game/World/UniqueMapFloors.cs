@@ -1,5 +1,6 @@
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
+using GameServer.Data.Terrain.Generation;
 using static Game;
 using static Program;
 
@@ -84,6 +85,8 @@ public static class UniqueMapFloors
 
     static readonly RuleTable<InstanceState, Run> Runs = new();
     static string ClearedFlag(int floor) => Quests.InstanceFlag($"UniqueMapFloors.Cleared{floor}");
+    static string CowardWaveKey(int floor) => $"UniqueMapFloors.Wave{floor}";
+    const string ObaTimerKey = "UniqueMapFloors.ObaTimer";
     static readonly string DoneFlag = Quests.InstanceFlag("UniqueMapFloors.Done");
 
     public static bool Handles(string areaId) => areaId is CowardsTrial or ObasTrove;
@@ -139,6 +142,7 @@ public static class UniqueMapFloors
                 run.Floors[0].Cleared = true;
                 foreach (var floor in run.Floors) floor.Cleared |= player.Instance.HasState(ClearedFlag(floor.Index));
                 run.Done = player.Instance.HasState(DoneFlag);
+                RestoreObaTimer(player, run);
                 Console.WriteLine($"[gateway] {player.Layout.Id}: {run.Floors.Length} floor(s) at " +
                     string.Join(", ", run.Floors.Select(f => $"{f.From:0}-{(f.To == double.MaxValue ? "end" : f.To.ToString("0"))}")));
                 await RefreshGates(player);
@@ -158,7 +162,13 @@ public static class UniqueMapFloors
                 {
                     if (!occupied) continue;
                     floor.Started = true;
-                    if (player.Layout.Id == CowardsTrial) floor.Waves = CowardWaves(player, floor);
+                    if (player.Layout.Id == CowardsTrial)
+                    {
+                        floor.Waves = CowardWaves(player, floor);
+                        if (player.Instance.ContentState.TryGetValue(CowardWaveKey(floor.Index), out var savedWave)
+                            && int.TryParse(savedWave, out int nextWave) && nextWave > 0)
+                            floor.NextWave = Math.Min(nextWave, floor.Waves.Count);
+                    }
                     floor.NextWaveAt = now;
                 }
                 if (floor.NextWave < floor.Waves.Count && (now >= floor.NextWaveAt || Living(player, floor, now, onlySpawned: true) <= 3))
@@ -189,8 +199,9 @@ public static class UniqueMapFloors
 
     const string ObaTreasureKey = "UniqueMapFloors.ObaTreasure";
 
-    // Oba's treasure room (poewiki): two rare Ornate Strongboxes on the room's own spots and his three unique boxes between
-    // them, at the room's area level (+5). Once per instance, kept in its content state.
+    // Oba's treasure room (poewiki): two rare Ornate Strongboxes on the room's own spots and his three unique boxes on
+    // the room's ObaChest1-3 points (falling back to between the Ornate boxes if absent), at the room's area level (+5).
+    // Once per instance, kept in its content state.
     static async Task PlaceObaTreasure(Player player, Run run)
     {
         if (player.Instance.ContentState.ContainsKey(ObaTreasureKey) || run.Floors.Length == 0) return;
@@ -198,17 +209,33 @@ public static class UniqueMapFloors
         var room = run.Floors[^1];
         var ornate = (player.Layout.Level?.RoomObjects ?? [])
             .Where(o => o.Type == "Metadata/Chests/StrongBoxes/Ornate" && room.Contains(o.X)).Select(o => (o.X, o.Y)).ToList();
-        if (ornate.Count == 0) return;
+        var named = new Dictionary<string, (int X, int Y)>(StringComparer.OrdinalIgnoreCase);
+        if (player.Layout.Level is { } levelData)
+            foreach (var r in levelData.Records.SelectMany(record => record.Rooms))
+                foreach (var point in r.Room.Points)
+                    if (point.Name is "ObaChest1" or "ObaChest2" or "ObaChest3")
+                    {
+                        var (px, py, _) = AreaObjects.Place(r, point.X, point.Y, point.Angle);
+                        if (room.Contains(px)) named[point.Name] = (px, py);
+                    }
+        if (ornate.Count == 0 && named.Count == 0) return;
         var mods = MapModsOf(player) ?? MapMods.None;
         int level = Math.Clamp((MapRunOf(player)?.Area.Level ?? 68) + 5, 1, 100);
         var requests = ornate.Select(at => new MapStrongboxes.SpawnRequest(at.X, at.Y, null, level, mods)
             { TypeId = "Metadata/Chests/StrongBoxes/Ornate", Rarity = 2 }).ToList();
-        var (from, to) = (ornate.MinBy(o => o.X), ornate.MaxBy(o => o.X));
         string[] uniques = ["ObaChest1", "ObaChest2", "ObaChest3"];
+        ((int X, int Y) from, (int X, int Y) to) = ornate.Count > 0 ? (ornate.MinBy(o => o.X), ornate.MaxBy(o => o.X)) : ((0, 0), (0, 0));
         for (int i = 0; i < uniques.Length; i++)
         {
-            double t = (i + 1) / 4.0;
-            var at = player.Layout.Near(((int)Math.Round(from.X + (to.X - from.X) * t), (int)Math.Round(from.Y + (to.Y - from.Y) * t) - 25));
+            (int X, int Y) at;
+            if (named.TryGetValue(uniques[i], out var exact))
+                at = exact;
+            else if (ornate.Count > 0)
+            {
+                double t = (i + 1) / 4.0;
+                at = player.Layout.Near(((int)Math.Round(from.X + (to.X - from.X) * t), (int)Math.Round(from.Y + (to.Y - from.Y) * t) - 25));
+            }
+            else continue;
             requests.Add(new MapStrongboxes.SpawnRequest(at.X, at.Y, null, level, mods) { Unique = uniques[i] });
         }
         int placed = await MapStrongboxes.SpawnAt(player, requests, new Random(unchecked((int)player.Seed)));
@@ -243,14 +270,16 @@ public static class UniqueMapFloors
         var waves = new List<string[]>();
         for (int w = 0; w < WavesPerFloor; w++) waves.Add([.. Basic, .. theme]);
         var mods = MapModsOf(player);
+        var rng = new Random(unchecked((int)player.Seed ^ (floor.Index * 0x45d9f3b)));
         foreach (var (stat, varieties) in Extras)
-            if (mods?.Get(stat) > 0) waves.Insert(Random.Shared.Next(1, waves.Count + 1), varieties);
+            if (mods?.Get(stat) > 0) waves.Insert(rng.Next(1, waves.Count + 1), varieties);
         return waves;
     }
 
     static async Task SpawnWave(Player player, Floor floor, double now)
     {
         int w = floor.NextWave++;
+        player.Instance.ContentState[CowardWaveKey(floor.Index)] = floor.NextWave.ToString();
         floor.NextWaveAt = now + WaveSeconds;
         var pool = floor.Waves[w].Select(id => Monsters.Find(id)).OfType<MonsterCatalog.Variety>().Where(v => v.Supported).ToArray();
         var spots = (player.Layout.Level?.RoomObjects ?? [])
@@ -296,6 +325,27 @@ public static class UniqueMapFloors
         return id != 0;
     }
 
+    static void RestoreObaTimer(Player player, Run run)
+    {
+        if (player.Layout.Id != ObasTrove || !player.Instance.ContentState.TryGetValue(ObaTimerKey, out var saved)) return;
+        var parts = saved.Split(',');
+        if (parts.Length >= 4
+            && double.TryParse(parts[0], System.Globalization.CultureInfo.InvariantCulture, out double start)
+            && double.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture, out double len)
+            && int.TryParse(parts[2], out int stage)
+            && int.TryParse(parts[3], out int countdown))
+        {
+            run.TimerStart = start;
+            run.TimerLength = len;
+            run.TimerStage = stage;
+            run.Countdown = countdown;
+        }
+    }
+
+    static void SaveObaTimer(Player player, Run run) =>
+        player.Instance.ContentState[ObaTimerKey] = string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"{run.TimerStart:R},{run.TimerLength:R},{run.TimerStage},{run.Countdown}");
+
     // Oba's "Area becomes fatal after some time": 9 minutes alone, 6 in a party, his lines at each quarter, then his count.
     static async Task ObaTimer(Player player, Run run, double now)
     {
@@ -304,27 +354,41 @@ public static class UniqueMapFloors
         foreach (var p in players)
             if (run.Greeted.Add(p) && !run.Done) await TellOne(p, ObaPlayerJoined);
         if (run.Done || !IsMonsterRunner(player)) return;
+        bool timerChanged = false;
         if (run.TimerStart < 0)
         {
             run.TimerStart = now;
             run.TimerLength = players.Length > 1 ? ObaPartySeconds : ObaSoloSeconds;
+            timerChanged = true;
+        }
+        else if (players.Length > 1 && run.TimerLength > ObaPartySeconds)
+        {
+            run.TimerLength = ObaPartySeconds;
+            timerChanged = true;
         }
         double elapsed = now - run.TimerStart;
         ushort[] lines = [Oba75, Oba50, Oba25, ObaBeginDeathCount];
         while (run.TimerStage < lines.Length && elapsed >= run.TimerLength * (run.TimerStage + 1) / 4)
         {
             await Tell(player, lines[run.TimerStage++]);
+            timerChanged = true;
             if (run.TimerStage == lines.Length) run.NextCountdownAt = now + 1;
         }
+        if (timerChanged) SaveObaTimer(player, run);
         if (run.TimerStage < lines.Length || now < run.NextCountdownAt) return;
         run.NextCountdownAt = now + 1;
         if (--run.Countdown > 0)
         {
+            SaveObaTimer(player, run);
             await Tell(player, ObaFinalCountdown, run.Countdown.ToString());
             return;
         }
         // Oba's kill is for whoever is still in the trove, every second until it is cleared (re-entering kills again).
-        if (run.Countdown == 0) await Tell(player, ObaKillPlayer);
+        if (run.Countdown == 0)
+        {
+            SaveObaTimer(player, run);
+            await Tell(player, ObaKillPlayer);
+        }
         run.Countdown = 0;
         foreach (var p in players)
         {

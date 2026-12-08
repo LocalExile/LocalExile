@@ -455,9 +455,12 @@ public sealed class MapDevice
             // A map's own level stats: map_item_level_override sets the area level (the Synthesis unique maps: 81, Cortex
             // 83), map_level_+ moves it (Hallowed Ground's -2 to +2).
             if (runMods.Get(Stat.MapItemLevelOverride) is > 0 and var overrideLevel)
-                area = area with { Level = overrideLevel };
+                area = area with { Level = overrideLevel, Tier = Math.Clamp(overrideLevel - 67, 1, 16) };
             if (runMods.Get(Stat.MapLevelPlus) is not 0 and var levelPlus)
-                area = area with { Level = Math.Clamp(area.Level + levelPlus, 1, 100) };
+            {
+                int adjusted = Math.Clamp(area.Level + levelPlus, 1, 100);
+                area = area with { Level = adjusted, Tier = Math.Clamp(adjusted - 67, 1, 16) };
+            }
             return new Opening(area, runMods) { PantheonSoul = pantheonSoul };
         }
         if (_runs.Match([.. slots.Select(s => s.BaseRow)]) is { } recipe && AreaOfWorld(recipe) is { } recipeArea)

@@ -79,6 +79,28 @@ public static partial class MapStrongboxes
     static readonly Store<InstanceState, Area> Areas = new();
     static readonly Store<Player, HashSet<uint>> Presented = new();
 
+    // Lazily restores instance boxes from ContentState after an in-area module hot-reload (Enter only fires on entry),
+    // seeding Shown from live area objects so already-created strongboxes stay clickable and open in place.
+    static bool TryArea(Player player, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Area? area)
+    {
+        area = null;
+        if (player.Instance is not { } instance) return false;
+        if (Areas.TryGetValue(instance, out area) && area.Boxes is not null) return true;
+        if (!instance.ContentState.TryGetValue(SaveKey, out string? saved)) return false;
+        area = Areas.GetOrCreateValue(instance);
+        lock (area)
+        {
+            if (area.Boxes is null)
+            {
+                var boxes = JsonSerializer.Deserialize<List<Box>>(saved) ?? [];
+                foreach (var box in boxes)
+                    if (player.Area.Objects.Has(box.Id)) area.Shown[box.Id] = box;
+                area.Boxes = boxes;
+            }
+        }
+        return true;
+    }
+
     public static void Opening(MapOpening request)
     {
         if (request.Campaign || request.Opening is not { } opening
@@ -808,7 +830,7 @@ public static partial class MapStrongboxes
 
     public static async Task<bool> Use(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
-        if (!Areas.TryGetValue(player.Instance, out var area) || area.Boxes?.FirstOrDefault(b => b.Id == use.TargetId) is not { } box) return false;
+        if (!TryArea(player, out var area) || area.Boxes?.FirstOrDefault(b => b.Id == use.TargetId) is not { } box) return false;
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return true;
         if (box.Phase != 0)
         {
@@ -844,7 +866,7 @@ public static partial class MapStrongboxes
     /// <summary>GameEvents.ChestsOpened: a warcry that opens nearby chests opens the closed boxes in its radius.</summary>
     public static async Task OpenNear(Player player, (int X, int Y) at, int radius)
     {
-        if (player.Instance is null || !Areas.TryGetValue(player.Instance, out var area) || area.Boxes is null) return;
+        if (!TryArea(player, out var area) || area.Boxes is null) return;
         await area.Gate.WaitAsync();
         try
         {
@@ -1119,7 +1141,7 @@ public static partial class MapStrongboxes
     /// waiting wave of the opened boxes and spawn it now.</summary>
     internal static async Task SpawnWavesNow(Player player)
     {
-        if (player.Instance is null || !Areas.TryGetValue(player.Instance, out var area) || area.Boxes is null) return;
+        if (!TryArea(player, out var area) || area.Boxes is null) return;
         await area.Gate.WaitAsync();
         try
         {
@@ -1144,7 +1166,7 @@ public static partial class MapStrongboxes
     /// still applies: a box drops only once its guards are dead.</summary>
     internal static async Task DropNow(Player player)
     {
-        if (player.Instance is null || !Areas.TryGetValue(player.Instance, out var area) || area.Boxes is null) return;
+        if (!TryArea(player, out var area) || area.Boxes is null) return;
         await area.Gate.WaitAsync();
         try
         {
@@ -1161,7 +1183,7 @@ public static partial class MapStrongboxes
 
     public static async Task Tick(Player player)
     {
-        if (!Areas.TryGetValue(player.Instance, out var area) || area.Boxes is not { } boxes || player.Closed || player.LeavingArea) return;
+        if (!TryArea(player, out var area) || area.Boxes is not { } boxes || player.Closed || player.LeavingArea) return;
         if (area.Zones.Count > 0 || ZoneShare.TryGetValue(player, out var share) && share.Dps > 0
             || Game.HasGroundContact(player, Game.GroundContactSource.Strongbox)) TickZones(player, area);
         if (!boxes.Any(b => b.Phase == 1)) return;
@@ -1267,7 +1289,7 @@ public static partial class MapStrongboxes
 
     public static void Describe(Player player, JsonObject state)
     {
-        if (!Areas.TryGetValue(player.Instance, out var area) || area.Boxes is null) return;
+        if (!TryArea(player, out var area) || area.Boxes is null) return;
         state["strongboxes"] = JsonSerializer.SerializeToNode(area.Boxes);
     }
 

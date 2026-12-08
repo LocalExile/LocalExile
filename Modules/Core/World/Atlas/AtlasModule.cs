@@ -272,7 +272,8 @@ public sealed class AtlasModule : IModule
         GameEvents.ContainerOpened.Add(module.Manifest.Id, CompleteMapOnContainerOpened);
         // A map's own objective (Oba's fifth room) completes it once per instance, as its objective chest would.
         GameEvents.MapObjectiveCompleted.Add(module.Manifest.Id, (player, objective) =>
-            AtlasProgress.OfArea(player.Layout.Id) is { } node && global::Game.MapRunOf(player) is not null
+            !ValdoMaps.InValdoMap(player)
+            && AtlasProgress.OfArea(player.Layout.Id) is { } node && global::Game.MapRunOf(player) is not null
             && (player.Instance is null || player.Instance.SetState(ObjectiveCompletedFlag))
                 ? CompleteMapObjective(player, node, objective) : Task.CompletedTask);
         // Minion, party, and non-playerKill deaths emit GameEvents.Kill without MonsterKilled.

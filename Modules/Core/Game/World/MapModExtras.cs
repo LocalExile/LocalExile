@@ -138,7 +138,12 @@ public static partial class Game
                 foreach (var r in due)
                 {
                     uint id = await ReviveMonster(player, r.Variety, r.Level, r.Rarity, r.Where, r.Mods, MonsterModSet.None);
-                    if (id != 0) lock (state.Risen) state.Risen.Add(id);
+                    if (id != 0)
+                    {
+                        if (player.Area.Monsters.TryGetValue(id, out var revived) || player.Area.DormantMonsters.TryGetValue(id, out revived))
+                            revived.NoRewards = true;
+                        lock (state.Risen) state.Risen.Add(id);
+                    }
                 }
             }
             if (state.Allies.Count > 0)
@@ -148,7 +153,12 @@ public static partial class Game
                 foreach (var ally in allies)
                 {
                     uint id = await ReviveMonster(player, ally.Variety, ally.Level, MonsterRarity.Rare, ally.Where, ally.Mods, MonsterModSet.None);
-                    if (id != 0) await MakeMonsterAlly(player, id, SynthesisAllySeconds);
+                    if (id != 0)
+                    {
+                        if (player.Area.Monsters.TryGetValue(id, out var revived) || player.Area.DormantMonsters.TryGetValue(id, out revived))
+                            revived.NoRewards = true;
+                        await MakeMonsterAlly(player, id, SynthesisAllySeconds);
+                    }
                 }
             }
         }
@@ -437,11 +447,10 @@ public static partial class Game
     internal static void SynthesisedFracture(Player player, SpawnedMonster m, List<ItemDrops.Drop> drops, double chance, Random rng)
     {
         if (chance <= 0) return;
-        var rolls = RollsFor(player);
         for (int i = 0; i < drops.Count; i++)
             if (drops[i].Item is { Rarity: ItemRarity.Magic or ItemRarity.Rare } item && drops[i].Type.Class is { } cls
                 && UniqueBossRareClasses.Contains(cls) && rng.NextDouble() < chance
-                && CurrencyEffects.Fracture(item, rolls, rng) is { } fractured)
+                && ItemRolls.FractureDropped(item, drops[i].Type, rng) is { } fractured)
                 drops[i] = drops[i] with { Item = fractured };
     }
 
@@ -457,6 +466,42 @@ public static partial class Game
         return bonus;
     }
 
+    static readonly string[] QualityCurrencyIds =
+    [
+        "Metadata/Items/Currency/CurrencyWeaponQuality",
+        "Metadata/Items/Currency/CurrencyArmourQuality",
+        "Metadata/Items/Currency/CurrencyFlaskQuality",
+        "Metadata/Items/Currency/CurrencyGemQuality",
+        "Metadata/Items/Currency/CurrencyMapQuality",
+    ];
+
+    static readonly (SynthesisedStatKeys Chance, SynthesisedStatKeys? Count, Func<ItemCatalog.BaseType, bool> Pick)[] SynthesisedStackableDrops =
+    [
+        (K_additional_breach_splinter_drop_chance, K_drop_additional_breach_splinter,
+            t => t.Id.StartsWith("Metadata/Items/Currency/CurrencyBreach", StringComparison.Ordinal) && t.Id.EndsWith("Shard", StringComparison.Ordinal)),
+        (K_additional_fossil_drop_chance, null,
+            t => t.Id.StartsWith("Metadata/Items/Currency/CurrencyDelveCrafting", StringComparison.Ordinal)),
+        (K_additional_essence_drop_chance, null,
+            t => t.Id.StartsWith("Metadata/Items/Currency/CurrencyEssence", StringComparison.Ordinal) && !t.Id.Contains("Corrupt", StringComparison.Ordinal)),
+        (K_additional_vaal_fragment_drop_chance, null,
+            t => t.Class == "MapFragment" && t.Id.StartsWith("Metadata/Items/MapFragments/CurrencyVaalFragment1_", StringComparison.Ordinal)),
+    ];
+
+    static readonly (SynthesisedStatKeys Chance, Func<ItemCatalog.BaseType, bool> Pick, ItemInfluence Influence)[] SynthesisedRareDrops =
+    [
+        (K_additional_jewel_drop_chance,
+            t => t.Id is "Metadata/Items/Jewels/JewelStr" or "Metadata/Items/Jewels/JewelDex" or "Metadata/Items/Jewels/JewelInt",
+            ItemInfluence.None),
+        (K_additional_abyss_jewel_drop_chance,
+            t => t.Class == "AbyssJewel" && !t.Id.Contains("Conglomerate", StringComparison.Ordinal),
+            ItemInfluence.None),
+        (K_additional_talisman_drop_chance,
+            t => t.Class == "Amulet" && t.Id.Contains("/Talisman", StringComparison.Ordinal),
+            ItemInfluence.None),
+        (K_additional_shaper_item_drop_chance, t => UniqueBossRareClasses.Contains(t.Class), ItemInfluence.Shaper),
+        (K_additional_elder_item_drop_chance, t => UniqueBossRareClasses.Contains(t.Class), ItemInfluence.Elder),
+    ];
+
     /// <summary>Synthesised monsters' additional currency, divination card and map drops.</summary>
     static IEnumerable<ItemDrops.Drop> SynthesisedExtraDrops(Player player, SpawnedMonster m, Random rng, DropWeights? weights,
         DropContext context)
@@ -465,51 +510,86 @@ public static partial class Game
         if (mods is null || !IsSynthesised(m)) yield break;
         var drops = DropsFor(player);
         bool rare = m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique;
-        int currencies = rare ? SynthesisedStat(mods, m, K_drop_additional_currency)
-            : RandomRolls.Chance(SynthesisedStat(mods, m, K_additional_currency_item_drop_chance), 100, rng) ? 1 : 0;
-        currencies += rare ? SynthesisedStat(mods, m, K_drop_additional_quality_currency)
-            : RandomRolls.Chance(SynthesisedStat(mods, m, K_additional_quality_currency_item_drop_chance), 100, rng) ? 1 : 0;
+        // "Synthesised [Rare/Magic] Monsters have X% chance to drop an additional …" / "drop an additional …":
+        // sum both guaranteed count and percent chance uniformly across rarities.
+        int Extra(SynthesisedStatKeys chanceName, SynthesisedStatKeys? countName = null) =>
+            (countName is { } countKeys ? Math.Max(0, SynthesisedStat(mods, m, countKeys)) : 0)
+            + (RandomRolls.Chance(SynthesisedStat(mods, m, chanceName), 100, rng) ? 1 : 0);
+        int currencies = Extra(K_additional_currency_item_drop_chance, K_drop_additional_currency);
         for (int i = 0; i < currencies; i++)
             if (drops.CurrencyDrop(m.Level, rng, weights, context) is { } currency) yield return currency;
+        int qualityCurrencies = Extra(K_additional_quality_currency_item_drop_chance, K_drop_additional_quality_currency);
+        for (int i = 0; i < qualityCurrencies; i++)
+            if (QualityCurrency(player, m.Level, rng) is { } quality) yield return quality;
         if (RandomRolls.Chance(SynthesisedStat(mods, m, K_additional_divination_card_drop_chance), 100, rng)
             && drops.Card(rng, m.Level, weights, context) is { } card) yield return card;
         if (rare && RandomRolls.Chance(SynthesisedStat(mods, m, K_additional_map_drop_chance), 100, rng)
             && drops.Map(m.Level, m.Rarity, Math.Max(1, MapRunOf(player)?.Area.Tier ?? 1), rng, chanceFactor: 1_000_000) is { } map)
             yield return map;
-        // "Synthesised [Rare/Magic] Monsters have X% chance to drop an additional …": a rare monster's stat is a count for
-        // splinters, shards and currency ("drop_additional_*"), a chance (%) for the rest.
-        int Extra(SynthesisedStatKeys chanceName, SynthesisedStatKeys? countName = null) =>
-            countName is { } countKeys && SynthesisedStat(mods, m, countKeys) is > 0 and var count ? count
-            : RandomRolls.Chance(SynthesisedStat(mods, m, chanceName), 100, rng) ? 1 : 0;
-        foreach (var (count, pick) in new (int, Func<ItemCatalog.BaseType, bool>)[]
+        int shards = Extra(K_additional_currency_shard_drop_chance, K_drop_additional_currency_shard);
+        for (int i = 0; i < shards; i++)
+            if (CurrencyShard(player, m.Level, rng) is { } shard) yield return shard;
+        foreach (var (chanceKey, countKey, pick) in SynthesisedStackableDrops)
         {
-            (Extra(K_additional_currency_shard_drop_chance, K_drop_additional_currency_shard),
-                t => t.Class == "StackableCurrency" && t.Id.EndsWith("Shard", StringComparison.Ordinal) && !t.Id.Contains("Breach", StringComparison.Ordinal)),
-            (Extra(K_additional_breach_splinter_drop_chance, K_drop_additional_breach_splinter),
-                t => t.Id.StartsWith("Metadata/Items/Currency/CurrencyBreach", StringComparison.Ordinal) && t.Id.EndsWith("Shard", StringComparison.Ordinal)),
-            (Extra(K_additional_fossil_drop_chance), t => t.Id.StartsWith("Metadata/Items/Currency/CurrencyDelveCrafting", StringComparison.Ordinal)),
-            (Extra(K_additional_essence_drop_chance), t => t.Id.StartsWith("Metadata/Items/Currency/CurrencyEssence", StringComparison.Ordinal)
-                && !t.Id.Contains("Corrupt", StringComparison.Ordinal) && t.DropLevel <= m.Level),
-            (Extra(K_additional_vaal_fragment_drop_chance), t => t.Class == "MapFragment" && t.Id.Contains("/VaalFragment", StringComparison.Ordinal)),
-        })
+            int count = Extra(chanceKey, countKey);
             for (int i = 0; i < count; i++)
-                if (Stackable(player, pick, rng) is { } stack) yield return stack;
-        foreach (var (count, pick, influence) in new (int, Func<ItemCatalog.BaseType, bool>, ItemInfluence)[]
+                if (Stackable(player, pick, m.Level, rng) is { } stack) yield return stack;
+        }
+        foreach (var (chanceKey, pick, influence) in SynthesisedRareDrops)
         {
-            (Extra(K_additional_jewel_drop_chance), t => t.Class == "Jewel" && !t.Id.Contains("Timeless", StringComparison.Ordinal), ItemInfluence.None),
-            (Extra(K_additional_abyss_jewel_drop_chance), t => t.Class == "AbyssJewel", ItemInfluence.None),
-            (Extra(K_additional_talisman_drop_chance), t => t.Class == "Amulet" && t.Id.Contains("/Talisman", StringComparison.Ordinal), ItemInfluence.None),
-            (Extra(K_additional_shaper_item_drop_chance), t => UniqueBossRareClasses.Contains(t.Class), ItemInfluence.Shaper),
-            (Extra(K_additional_elder_item_drop_chance), t => UniqueBossRareClasses.Contains(t.Class), ItemInfluence.Elder),
-        })
+            int count = Extra(chanceKey);
             for (int i = 0; i < count; i++)
                 if (RareOf(player, pick, m.Level, influence, rng) is { } rolled) yield return rolled;
+        }
     }
 
-    // One of the catalogue's supported stackable items the filter picks, a stack of one.
-    static ItemDrops.Drop? Stackable(Player player, Func<ItemCatalog.BaseType, bool> pick, Random rng)
+    // One of the five standard quality currencies weighted by DropDataProvider.CurrencyWeights, a stack of one.
+    static ItemDrops.Drop? QualityCurrency(Player player, int level, Random rng)
     {
-        var types = ItemsFor(player).All.Where(t => t.Supported && pick(t)).ToList();
+        var catalog = ItemsFor(player);
+        var weights = DropDataProvider.Default.Current.CurrencyWeights;
+        double WeightOf(ItemCatalog.BaseType t) =>
+            weights.TryGetValue(t.Id, out var row) && row.Enabled && row.Weight > 0 ? row.Weight : 1.0;
+        double total = 0;
+        for (int i = 0; i < QualityCurrencyIds.Length; i++)
+            if (catalog.ById(QualityCurrencyIds[i]) is { Supported: true } t && t.DropLevel <= level)
+                total += WeightOf(t);
+        if (total <= 0) return null;
+        double pick = rng.NextDouble() * total;
+        for (int i = 0; i < QualityCurrencyIds.Length; i++)
+        {
+            if (catalog.ById(QualityCurrencyIds[i]) is not { Supported: true } t || t.DropLevel > level) continue;
+            double wt = WeightOf(t);
+            if (pick < wt) return new(ItemCatalog.Create(t) with { StackSize = 1 }, t);
+            pick -= wt;
+        }
+        return null;
+    }
+
+    // One of the active 3.29 currency shards (HarbingerCatalog.Shards, weighted), a stack of one.
+    static ItemDrops.Drop? CurrencyShard(Player player, int level, Random rng)
+    {
+        var catalog = ItemsFor(player);
+        var shards = HarbingerCatalog.Shards;
+        double total = 0;
+        for (int i = 0; i < shards.Count; i++)
+            if (catalog.ById(shards[i].Id) is { Supported: true } t && t.DropLevel <= level && shards[i].Weight > 0)
+                total += shards[i].Weight;
+        if (total <= 0) return null;
+        double pick = rng.NextDouble() * total;
+        for (int i = 0; i < shards.Count; i++)
+        {
+            if (catalog.ById(shards[i].Id) is not { Supported: true } t || t.DropLevel > level || shards[i].Weight <= 0) continue;
+            if (pick < shards[i].Weight) return new(ItemCatalog.Create(t) with { StackSize = 1 }, t);
+            pick -= shards[i].Weight;
+        }
+        return null;
+    }
+
+    // One of the catalogue's supported stackable items the filter picks, legal at the monster's level, a stack of one.
+    static ItemDrops.Drop? Stackable(Player player, Func<ItemCatalog.BaseType, bool> pick, int level, Random rng)
+    {
+        var types = ItemsFor(player).All.Where(t => t.Supported && t.DropLevel <= level && pick(t)).ToList();
         if (types.Count == 0) return null;
         var type = types[rng.Next(types.Count)];
         return new(ItemCatalog.Create(type) with { StackSize = 1 }, type);

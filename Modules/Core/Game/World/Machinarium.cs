@@ -495,31 +495,35 @@ public static class Machinarium
     public static void OnKill(KillContext kill)
     {
         var player = kill.Player;
-        if (player.Layout.Id != Area || kill.VarietyId != Boss || player.Instance is null
-            || !Runs.TryGetValue(player.Instance, out var run)) return;
+        if (player.Layout.Id != Area || kill.VarietyId != Boss || player.Instance is not { } instance
+            || !Runs.TryGetValue(instance, out var run)) return;
         var at = kill.At;
-        kill.Later(() => DropDelusion(player, run, at));
+        int areaLevel = Level(player);
+        kill.Later(() => DropDelusion(player, instance, run, at, areaLevel));
     }
 
-    static async Task DropDelusion(Player player, Run run, (int X, int Y) at)
+    static async Task DropDelusion(Player player, InstanceState instance, Run run, (int X, int Y) at, int areaLevel)
     {
         await run.Gate.WaitAsync();
         try
         {
             if (run.Dropped) return;
             run.Dropped = true;
-            var rng = AreaRng(player);
+            var carrier = LiveAreaPlayer(player, instance);
+            var rng = carrier is not null ? AreaRng(carrier) : Random.Shared;
             int Pick(int arm) => run.Choice[arm] > 0 ? run.Choice[arm] : 1 + rng.Next(3);
             int laser = Pick(0), minion = Pick(1), slam = Pick(2);
             if (Uniques.All.FirstOrDefault(d => d.Name == "Doryani's Delusion" && d.BaseTypeId == Bases[minion]) is not { } definition) return;
             string[] chosen = [Purities[slam], AddedDamage[laser]];
             var mods = definition.Mods.Where(m => !Purities.Contains(m) && !AddedDamage.Contains(m)).ToArray();
-            if (Uniques.Create(definition with { Variants = null, Mods = [.. chosen, .. mods] }, rng) is not { } item) return;
-            if (player.Instance is null) return;
-            var spot = CampaignBossHelpers.WalkableNear(player, at);
+            byte itemLevel = (byte)Math.Clamp(areaLevel + 2, 1, 100);
+            if (Uniques.Create(definition with { Variants = null, Mods = [.. chosen, .. mods], ItemLevel = itemLevel }, rng) is not { } item) return;
+            item = item with { Identified = false };
+            var spot = carrier is not null ? CampaignBossHelpers.WalkableNear(carrier, at) : at;
             var ground = new WorldItemObject(spot.X, spot.Y, item);
-            uint gid = player.Instance.Ground.Add(ground, player, shared: true);
-            await SendWorldCreate(player, gid, () => InstanceEntities.CreateObject(gid,
+            uint gid = instance.Ground.Add(ground, carrier ?? player, shared: true);
+            if (carrier is null) return;
+            await SendWorldCreate(carrier, gid, () => InstanceEntities.CreateObject(gid,
                 InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath), ground.Blob(justDropped: true)),
                 $"[{Area}] The Apex Assembly drops Doryani's Delusion ({Elements[minion]} base, {Elements[slam]} purity, " +
                 $"{Elements[laser]} damage) 0x{gid:x} at ({spot.X}, {spot.Y})", wake: true, awaitBirth: false);

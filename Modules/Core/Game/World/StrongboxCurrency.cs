@@ -31,7 +31,7 @@ public static partial class MapStrongboxes
     {
         if (message.Length < InstanceItems.UseItemTypeOnObjectLength) return Task.FromResult(false);
         var req = InstanceItems.ReadUseItemTypeOnObject(message);
-        if (player.Instance is null || !Areas.TryGetValue(player.Instance, out var area)
+        if (!TryArea(player, out var area)
             || area.Boxes?.FirstOrDefault(b => b.Id == req.TargetObjectId) is null)
             return Task.FromResult(false);
         var items = ItemsOf(player);
@@ -52,7 +52,7 @@ public static partial class MapStrongboxes
 
     static async Task<bool> UseItemOnCore(Player player, InstanceItems.UseItemOnObject use, string opcode, bool allowPublicStash)
     {
-        if (player.Instance is null || !Areas.TryGetValue(player.Instance, out var area)
+        if (!TryArea(player, out var area)
             || area.Boxes?.FirstOrDefault(b => b.Id == use.TargetObjectId) is not { } target) return false;
         string Log(string text) => $"[map-content] {player.Connection.Remote} <= {opcode} item {use.ItemId} (inventory {use.InventoryId}) on strongbox 0x{use.TargetObjectId:x}: {text}";
         var items = ItemsOf(player);
