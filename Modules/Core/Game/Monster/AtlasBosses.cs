@@ -743,6 +743,7 @@ static class AtlasBosses
         public bool EaterDrowning;
         /// <summary>In an Incarnation of Fear's orb: zangerboss_orb_degen's cannot_recover_life and no_energy_shield_recovery.</summary>
         public bool FearOrbFire;
+        public int InescapableDoomStacks;
     }
 
     static readonly Store<Player, PlayerEffectState> PlayerEffects = new();
@@ -780,6 +781,9 @@ static class AtlasBosses
             sources[Stat.BaseMaximumFireDamageResistancePct] = sources.GetValueOrDefault(Stat.BaseMaximumFireDamageResistancePct) - 5;
             sources[Stat.TravelSkillCooldownSpeedPlusPctFinalFromFireRune] = -50;
         }
+        if (state.InescapableDoomStacks > 0)
+            sources[Stat.BaseDamageTakenPlusPct] = sources.GetValueOrDefault(Stat.BaseDamageTakenPlusPct)
+                + 5 * state.InescapableDoomStacks;
         if (state.EaterDrowning)
             sources[Stat.MovementVelocityPlusPct] = sources.GetValueOrDefault(Stat.MovementVelocityPlusPct) - 35;
         if (state.FearOrbFire)
@@ -883,6 +887,7 @@ static class AtlasBosses
         state.SearingRuneUntil = 0;
         state.EaterDrowning = false;
         state.FearOrbFire = false;
+        state.InescapableDoomStacks = 0;
         if (player.Closed) return;
         foreach (ushort row in new[] { ZanaBubbleBuffRow, HungerDrowningRow, BlackStarSunlightRow, BlackStarMoonlightRow,
             MavenPunishmentRow, MavenMemoryGameDegenRow, ExarchSearingRuneRow, ExarchCauterisedRow, EaterDrowningRow,

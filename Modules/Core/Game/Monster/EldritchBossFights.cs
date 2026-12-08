@@ -494,7 +494,11 @@ internal sealed class EaterOfWorldsFight(uint id, SpawnedMonster boss, Player pl
 
     // Inescapable Doom energized sphere intermission.
     bool doomPhase;
-    double doomDetonateAt;
+    double doomDetonateAt, nextDoomPulse;
+    (int X, int Y) doomOrigin;
+    Player? doomTarget;
+    uint doomBeamFx;
+    readonly Dictionary<Player, int> doomStacks = [];
     readonly List<(uint Fx, (int X, int Y) At)> spheres = [];
 
     protected override async Task Ticks(Player player, double now)
@@ -514,6 +518,9 @@ internal sealed class EaterOfWorldsFight(uint id, SpawnedMonster boss, Player pl
             await Effect(player, tentacle.Where, TentacleHoleArt, 1.6);
             pending.Add((now + 0.85, tentacle.Where, 6, tentacle.Attack, SlamArt));
         }
+
+        if (doomPhase && now >= nextDoomPulse && now < doomDetonateAt)
+            await DoomPulse(player, now);
 
         // Advance chasing drown orbs and track Drowning debuff independently per player.
         foreach (var orb in drownOrbs.ToArray())
@@ -664,6 +671,57 @@ internal sealed class EaterOfWorldsFight(uint id, SpawnedMonster boss, Player pl
         }
     }
 
+    async Task DoomPulse(Player player, double now)
+    {
+        nextDoomPulse = now + 0.5;
+        var watchers = Watchers();
+        if (doomTarget is null || !watchers.Contains(doomTarget))
+            doomTarget = watchers.MinBy(peer => Distance(doomOrigin, peer.Walk.Position(now)));
+        if (doomTarget is null) return;
+        var aim = doomTarget.Walk.Position(now);
+        double dx = aim.X - doomOrigin.X, dy = aim.Y - doomOrigin.Y;
+        double length = Math.Sqrt(dx * dx + dy * dy);
+        if (length < 1) return;
+
+        if (doomBeamFx != 0) await RemoveEffect(doomBeamFx);
+        doomBeamFx = await Effect(player, aim, FocusBeamArt, 0.7);
+        var attack = Attack(player, AtlasBosses.EaterDoomLaserEffect);
+        foreach (var peer in watchers)
+        {
+            if (InGracePeriod(peer)) continue;
+            var at = peer.Walk.Position(now);
+            double x = at.X - doomOrigin.X, y = at.Y - doomOrigin.Y;
+            double along = (x * dx + y * dy) / length;
+            if (along < 0 || along > 65 || Math.Abs(x * dy - y * dx) / length > 4) continue;
+
+            int old = doomStacks.GetValueOrDefault(peer);
+            int stacks = Math.Min(10, old + 1);
+            if (stacks != old)
+            {
+                doomStacks[peer] = stacks;
+                AtlasBosses.EffectsOf(peer).InescapableDoomStacks = stacks;
+                peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.EaterLaserRow, id, Stacks: (ushort)stacks));
+                await RefreshPlayerStats(peer);
+            }
+            await Hit(peer, attack, doomOrigin);
+        }
+    }
+
+    async Task EndDoomBeam()
+    {
+        if (doomBeamFx != 0) await RemoveEffect(doomBeamFx);
+        doomBeamFx = 0;
+        doomTarget = null;
+        foreach (var peer in doomStacks.Keys)
+        {
+            if (!Present().Contains(peer)) continue;
+            AtlasBosses.EffectsOf(peer).InescapableDoomStacks = 0;
+            peer.Area.Buffs.Clear(peer.Id, AtlasBosses.EaterLaserRow, id);
+            await RefreshPlayerStats(peer);
+        }
+        doomStacks.Clear();
+    }
+
     protected override async Task Intermission(Player player, double now)
     {
         if (!doomPhase)
@@ -674,7 +732,10 @@ internal sealed class EaterOfWorldsFight(uint id, SpawnedMonster boss, Player pl
             var centre = Stage(player);
             await Teleport(player, centre, now);
             await Announce("INESCAPABLE DOOM! Step into all 6 energized spheres to disarm them before detonation!");
-            Swing(player, AtlasBosses.EaterDoomLaserEffect);
+            var laser = Attack(player, AtlasBosses.EaterDoomLaserEffect);
+            SwingWith(player, laser with { NoContact = true }, AtlasBosses.EaterDoomLaserEffect);
+            doomOrigin = centre;
+            nextDoomPulse = now + laser.Seconds;
             for (int i = 0; i < 6; i++)
             {
                 double angle = Math.Tau * i / 6;
@@ -706,6 +767,7 @@ internal sealed class EaterOfWorldsFight(uint id, SpawnedMonster boss, Player pl
         {
             // All spheres disarmed — interrupt Inescapable Doom!
             doomPhase = false;
+            await EndDoomBeam();
             await Shield(player, false);
             Swing(player, AtlasBosses.EaterBonkedEffect);
             EndIntermission();
@@ -728,6 +790,7 @@ internal sealed class EaterOfWorldsFight(uint id, SpawnedMonster boss, Player pl
             var nuke = Attack(player, AtlasBosses.EaterUltimateNukeEffect);
             var scaled = nuke with { Damage = nuke.Damage.Scale(1.8 + remaining * 0.35) };
             foreach (var peer in Watchers()) await Hit(peer, scaled, centre);
+            await EndDoomBeam();
             EndIntermission();
             nextBeam = now + 3;
             busyUntil = now + 2.0;
@@ -737,12 +800,14 @@ internal sealed class EaterOfWorldsFight(uint id, SpawnedMonster boss, Player pl
     protected override async Task OnIntermissionAborted(Player player)
     {
         doomPhase = false;
+        await EndDoomBeam();
         foreach (var sphere in spheres.ToArray()) await RemoveEffect(sphere.Fx);
         spheres.Clear();
     }
 
     protected override async Task OnCleanup(Player player)
     {
+        await EndDoomBeam();
         foreach (var sphere in spheres.ToArray()) await RemoveEffect(sphere.Fx);
         spheres.Clear();
         foreach (var orb in drownOrbs.ToArray()) await RemoveEffect(orb.Fx);
