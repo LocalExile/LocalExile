@@ -30,11 +30,24 @@ public enum ExitKind
 public sealed record PlacedExit(PlacedTileObject Object, ExitKind Kind, int Number, bool Enabled, string? Label,
     (int X, int Y)? Target, string? Room, string Why)
 {
-    /// <summary>The ExtraTerrainFeatures row whose "link" this gate is (<see cref="AreaExits.Links"/>), or null.</summary>
+    /// <summary>The ExtraTerrainFeatures row whose link this gate is (<see cref="AreaExits.Links"/>), or null.</summary>
     public string? Feature { get; init; }
-    /// <summary>The WorldAreas row of the sub-area a map-side "link" gate leads into (the Sacred Grove's HarvestLeague), so
-    /// the gate is labelled with that area's name; -1 for every other gate.</summary>
+    /// <summary>The WorldAreas row of the sub-area a map-side link gate leads into (e.g. HarvestLeague or an
+    /// Expedition subterranean area), so the gate is labelled with that area's name; -1 for every other gate.</summary>
     public int FeatureWorldArea { get; init; } = -1;
+    /// <summary>The map-cell footprint <c>(X0, Y0, X1, Y1)</c> of the placed feature room a map-side feature-linked
+    /// gate stands in, or null for every other exit.</summary>
+    public (int X0, int Y0, int X1, int Y1)? FeatureRoomRect { get; init; }
+}
+
+/// <summary>A placed <c>ExtraTerrainFeatures</c> room paired 1-to-1 in layout order with its sub-area record
+/// (<c>0x141f3d580</c>); for surface-only features without a sub-area, <see cref="SubArea"/> is null and
+/// <see cref="SubAreaWorldArea"/> is -1.</summary>
+public sealed record FeatureRoom(string Feature, PlacedRoom Room, int SubAreaWorldArea, DoodadRecord? SubArea)
+{
+    /// <summary>The placed room's footprint in map cells.</summary>
+    public (int X0, int Y0, int X1, int Y1) CellRect =>
+        (Room.X * 23, Room.Y * 23, (Room.X + Room.Width) * 23, (Room.Y + Room.Height) * 23);
 }
 
 /// <summary>A layout's named entrance point: where "entranceN" (enabled or not) sits, i.e. where a player arriving from
@@ -97,17 +110,42 @@ public static class AreaExits
         return (Resolve(rooms, objects, usable), Entrances(rooms, objects, usable));
     }
 
+    /// <summary>Every placed <c>ExtraTerrainFeatures</c> room across <paramref name="records"/>, paired 1-to-1 in layout
+    /// order with its matching secondary sub-area record (<c>0x141f3d580</c>).</summary>
+    public static List<FeatureRoom> FeatureRooms(IReadOnlyList<DoodadRecord> records)
+    {
+        var subAreas = new Dictionary<string, Queue<DoodadRecord>>(StringComparer.Ordinal);
+        foreach (var record in records)
+        {
+            if (record.FeatureRow is not { } row || record.FeatureWorldArea < 0) continue;
+            if (!subAreas.TryGetValue(row, out var q)) subAreas[row] = q = [];
+            q.Enqueue(record);
+        }
+        var result = new List<FeatureRoom>();
+        foreach (var record in records)
+            foreach (var room in record.Rooms)
+            {
+                if (room.Feature is not { } row) continue;
+                var sub = subAreas.TryGetValue(row, out var q) && q.Count > 0 ? q.Dequeue() : null;
+                result.Add(new FeatureRoom(row, room, sub?.FeatureWorldArea ?? -1, sub));
+            }
+        return result;
+    }
+
     /// <summary>The first number of the gates <see cref="Links"/> makes up: above any the 3.29 graphs use (22 at most).</summary>
     public const int LinkNumbers = 900;
 
-    /// <summary>An ExtraTerrainFeatures row whose descriptions (+0x29) say "link" (HarvestEncounter, BetrayalLaboratory,
-    /// SynthesisEncounter, the Sanctum rows, BrequelSkyHiveEncounter) joins the room it places to the "link" node of the
-    /// sub-area its world area adds (HarvestEncounter's harvest_encounter.arm and night_garden.dgr's garden.arm): a gate
-    /// each way within the area. Per row, in layout order, the k-th pool room pairs with the k-th "link" room of the
-    /// records the row added; pair k becomes "teleport{A}" "telepad{B}" in the pool room and "teleport{B}" "telepad{A}" in
-    /// the other (A = <see cref="LinkNumbers"/> + 2k, B = A + 1), which the slots then place as any gate. Rooms without a
-    /// partner are returned apart (no exit). Each gate names its row (<see cref="PlacedExit.Feature"/>): whether the
-    /// sub-area is filled, and so whether the gate stands, is the server's to decide.</summary>
+    /// <summary>Pairs placed <c>ExtraTerrainFeatures</c> rooms and graph <c>subarea=</c> rooms 1-to-1 in layout order
+    /// with the sub-area records they added (<c>0x141f3d580</c>).
+    /// <para>Pass 1: rows whose descriptions (+0x29) say <c>"link"</c> (HarvestEncounter, BetrayalLaboratory,
+    /// SynthesisEncounter, the Sanctum rows, BrequelSkyHiveEncounter) pair with the <c>"link"</c> rooms of the
+    /// matching secondary records, preserving each secondary record's distinct <see cref="DoodadRecord.FeatureWorldArea"/>.</para>
+    /// <para>Pass 2: graph nodes with <c>"subarea=&lt;tag&gt;"</c> and <c>"link"</c> pair with the matching secondary
+    /// record's <c>"link"</c> room.</para>
+    /// <para>Pass 3: secondary feature records without <c>"link"</c> rooms (such as Expedition Logbook subterranean
+    /// chambers, caves, and boss arenas) pair their entry room 1-to-1 in layout order with the surface rooms placed for
+    /// the same <see cref="DoodadRecord.FeatureRow"/>, marking the map-side gate <c>disabled</c> so the area's module
+    /// controls unlocking while carrying each pair's distinct <see cref="DoodadRecord.FeatureWorldArea"/>.</para></summary>
     internal static LinkRooms Links(IReadOnlyList<DoodadRecord> records)
     {
         var extra = new Dictionary<PlacedRoom, (string[] Descriptions, string? Row, int Into)>(ReferenceEqualityComparer.Instance);
@@ -122,7 +160,11 @@ public static class AreaExits
             }
             return null;
         }
-        static string TeleportDesc(int number, string label) => label.Length > 0 ? $"teleport{number}-{label}" : $"teleport{number}";
+        static string TeleportDesc(int number, string label, bool disabled)
+        {
+            string head = disabled ? $"teleport{number}disabled" : $"teleport{number}";
+            return label.Length > 0 ? $"{head}-{label}" : head;
+        }
         static string? SubAreaTagOf(IReadOnlyList<string> d)
         {
             foreach (string s in d)
@@ -130,25 +172,33 @@ public static class AreaExits
                     return s[8..];
             return null;
         }
+        static PlacedRoom? SubAreaEntryRoom(DoodadRecord record) =>
+            record.Rooms.FirstOrDefault(r => r.Feature is null && r.Room.Tag.Equals("entrance", StringComparison.OrdinalIgnoreCase))
+            ?? record.Rooms.FirstOrDefault(r => r.Feature is null && r.Room.Points.Any(p => TeleportPointName.IsMatch(p.Name)))
+            ?? record.Rooms.FirstOrDefault(r => r.Feature is null);
         int k = 0;
         void PairByKey(StringComparer comparer, Action<
-            Action<Dictionary<string, List<(PlacedRoom Room, string Label)>>, string, PlacedRoom, string>,
-            Dictionary<string, List<(PlacedRoom Room, string Label)>>,
-            Dictionary<string, List<(PlacedRoom Room, string Label)>>,
-            Dictionary<string, int>> collect, bool exposeFeature)
+            Action<string, PlacedRoom, string>,
+            Action<string, PlacedRoom, string, int>> collect, bool exposeFeature, bool disablePoolGate)
         {
             var order = new List<string>();
             var pool = new Dictionary<string, List<(PlacedRoom Room, string Label)>>(comparer);
-            var sub = new Dictionary<string, List<(PlacedRoom Room, string Label)>>(comparer);
-            var areas = new Dictionary<string, int>(comparer);
-            void Add(Dictionary<string, List<(PlacedRoom Room, string Label)>> to, string key, PlacedRoom room, string label)
+            var sub = new Dictionary<string, List<(PlacedRoom Room, string Label, int WorldArea)>>(comparer);
+            void AddPool(string key, PlacedRoom room, string label)
             {
                 if (!seen.Add(room)) return;
                 if (!pool.ContainsKey(key) && !sub.ContainsKey(key)) order.Add(key);
-                if (!to.TryGetValue(key, out var list)) to[key] = list = [];
+                if (!pool.TryGetValue(key, out var list)) pool[key] = list = [];
                 list.Add((room, label));
             }
-            collect(Add, pool, sub, areas);
+            void AddSub(string key, PlacedRoom room, string label, int worldArea)
+            {
+                if (!seen.Add(room)) return;
+                if (!pool.ContainsKey(key) && !sub.ContainsKey(key)) order.Add(key);
+                if (!sub.TryGetValue(key, out var list)) sub[key] = list = [];
+                list.Add((room, label, worldArea));
+            }
+            collect(AddPool, AddSub);
             foreach (var key in order)
             {
                 var a = pool.GetValueOrDefault(key) ?? [];
@@ -157,41 +207,57 @@ public static class AreaExits
                 for (int i = 0; i < n; i++, k++)
                 {
                     int to = LinkNumbers + 2 * k, back = to + 1;
-                    extra[a[i].Room] = ([TeleportDesc(to, a[i].Label), $"telepad{back}"], exposeFeature ? key : null, areas.GetValueOrDefault(key, -1));
-                    extra[b[i].Room] = ([TeleportDesc(back, b[i].Label), $"telepad{to}"], exposeFeature ? key : null, -1);
+                    extra[a[i].Room] = ([TeleportDesc(to, a[i].Label, disablePoolGate), $"telepad{back}"], exposeFeature ? key : null, b[i].WorldArea);
+                    extra[b[i].Room] = ([TeleportDesc(back, b[i].Label, disabled: false), $"telepad{to}"], exposeFeature ? key : null, -1);
                 }
-                foreach (var item in a.Skip(n).Concat(b.Skip(n))) unpaired.Add(item.Room);
+                foreach (var item in a.Skip(n)) unpaired.Add(item.Room);
+                foreach (var item in b.Skip(n)) unpaired.Add(item.Room);
             }
         }
-        PairByKey(StringComparer.Ordinal, (add, pool, sub, areas) =>
+        PairByKey(StringComparer.Ordinal, (addPool, addSub) =>
         {
             foreach (var record in records)
                 foreach (var room in record.Rooms)
-                    if (room.Feature is { } row && LinkLabel(room.FeatureDescriptions) is { } label) add(pool, row, room, label);
+                    if (room.Feature is { } row && LinkLabel(room.FeatureDescriptions) is { } label) addPool(row, room, label);
             foreach (var record in records)
                 if (record.FeatureRow is { } row)
-                {
-                    if (record.FeatureWorldArea >= 0) areas.TryAdd(row, record.FeatureWorldArea);
                     foreach (var room in record.Rooms)
                         if (room.Feature is null && LinkLabel(room.Descriptions) is { } label && SubAreaTagOf(room.Descriptions) is null)
-                            add(sub, row, room, label);
-                }
-        }, exposeFeature: true);
-        PairByKey(StringComparer.OrdinalIgnoreCase, (add, subPool, subTarget, subAreas) =>
+                            addSub(row, room, label, record.FeatureWorldArea);
+        }, exposeFeature: true, disablePoolGate: false);
+        PairByKey(StringComparer.OrdinalIgnoreCase, (addPool, addSub) =>
         {
             foreach (var record in records)
                 foreach (var room in record.Rooms)
                     if (room.Feature is null && LinkLabel(room.Descriptions) is { } label && SubAreaTagOf(room.Descriptions) is { Length: > 0 } tag)
-                        add(subPool, tag, room, label);
+                        addPool(tag, room, label);
             foreach (var record in records)
                 if (record.SubAreaTag is { Length: > 0 } tag)
-                {
-                    if (record.SubAreaWorldArea >= 0) subAreas.TryAdd(tag, record.SubAreaWorldArea);
                     foreach (var room in record.Rooms)
                         if (room.Feature is null && LinkLabel(room.Descriptions) is { } label && SubAreaTagOf(room.Descriptions) is null)
-                            add(subTarget, tag, room, label);
-                }
-        }, exposeFeature: false);
+                            addSub(tag, room, label, record.SubAreaWorldArea);
+        }, exposeFeature: false, disablePoolGate: false);
+        // Pass 3: feature sub-areas without "link" descriptions (e.g. Expedition Logbook subterranean entrances).
+        // Collect secondary sub-areas first so surface-only features without sub-areas (e.g. shrines, surface bosses)
+        // are not marked unpaired.
+        var unlinkedFeatures = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var record in records)
+            if (record.FeatureRow is { } row && record.FeatureWorldArea >= 0
+                && !record.Rooms.Any(r => r.Feature is null && LinkLabel(r.Descriptions) is not null))
+                unlinkedFeatures.Add(row);
+        if (unlinkedFeatures.Count > 0)
+            PairByKey(StringComparer.Ordinal, (addPool, addSub) =>
+            {
+                foreach (var record in records)
+                    foreach (var room in record.Rooms)
+                        if (room.Feature is { } row && unlinkedFeatures.Contains(row) && LinkLabel(room.FeatureDescriptions) is null)
+                            addPool(row, room, "");
+                foreach (var record in records)
+                    if (record.FeatureRow is { } row && unlinkedFeatures.Contains(row) && record.FeatureWorldArea >= 0
+                        && !record.Rooms.Any(r => r.Feature is null && LinkLabel(r.Descriptions) is not null)
+                        && SubAreaEntryRoom(record) is { } entry)
+                        addSub(row, entry, "", record.FeatureWorldArea);
+            }, exposeFeature: true, disablePoolGate: true);
         return new(extra, unpaired);
     }
 
@@ -526,10 +592,14 @@ public static class AreaExits
                 target = Telepad(rooms, d.Number, room);
                 if (target is null) why += $", no telepad{d.Number}";
             }
+            bool isLink = d.Kind == ExitKind.Teleport && d.Number >= LinkNumbers;
             yield return new PlacedExit(o, d.Kind, d.Number, d.Enabled, d.Label, target, room.Name, why)
             {
-                Feature = d.Kind == ExitKind.Teleport && d.Number >= LinkNumbers ? room.LinkFeature : null,
-                FeatureWorldArea = d.Kind == ExitKind.Teleport && d.Number >= LinkNumbers ? room.LinkInto : -1,
+                Feature = isLink ? room.LinkFeature : null,
+                FeatureWorldArea = isLink ? room.LinkInto : -1,
+                FeatureRoomRect = isLink && room.LinkFeature is not null && room.Room.Feature is not null
+                    ? (room.Room.X * 23, room.Room.Y * 23, (room.Room.X + room.Room.Width) * 23, (room.Room.Y + room.Room.Height) * 23)
+                    : null,
             };
         }
     }
