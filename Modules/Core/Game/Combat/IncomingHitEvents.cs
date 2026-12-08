@@ -172,7 +172,13 @@ public static partial class Game
         }
         if (suppressed)
         {
-            player.RecentEvents.RecordAmount(StatConditions.SuppressedSpell, now);
+            // Counted only for Spell Suppression Mastery: a counted record re-runs the stat sources on every change.
+            if (player.StatSourcesCache?.Sources is { } sources
+                && (sources.GetValueOrDefault(Stat.SpellSuppressionChancePctPerHitSuppressedRecently) != 0
+                    || sources.GetValueOrDefault(Stat.SpellDamagePctSuppressedPerHitSuppressedRecently) != 0))
+                player.RecentEvents.RecordAmount(StatConditions.SuppressedSpell, now);
+            else
+                player.RecentEvents.Record(StatConditions.SuppressedSpell, now);
             RecoverOnSuppressLocked(player, stats);
         }
         if (lifeDamage > 0 && lifeDamage * 100 >= (long)player.PlayerMaxLife * 15)
