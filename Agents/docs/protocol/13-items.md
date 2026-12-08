@@ -1170,8 +1170,9 @@ stash use): one item per click, the result onto the cursor (or the inventory whe
 (`Metadata/Items/DivinationCards/DivinationCardDeck`); a Veiled Scarab right-click goes out as the generic use (C→S
 0x58, no flag), so Ctrl or Shift + right-click opens it like a plain right-click. The scarab is one draw from the
 player's league scarab drop pool (`ItemDrops.Scarab`, see [drop data](../dev/drop-data-schema.md)), stack size 1. The
-"drew a card" chat line (ClientString 8009) names divination cards, so a revealed scarab sends none. Unknown: the real
-reveal weights (the scarab drop weights stand in).
+"drew a card" chat line (ClientString 8009) names divination cards, so a revealed scarab sends none. Sold to a vendor,
+each Veiled Scarab is one random scarab too (poewiki; [vendor recipes](24-vendor-recipes.md)), drawn from the main
+scarab drop pool as the three-scarab recipe. Unknown: the real reveal weights (the scarab drop weights stand in).
 
 ### Fracturing Orb (2026-10-21, verified live; rules rechecked 2026-10-30)
 

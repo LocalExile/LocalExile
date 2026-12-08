@@ -53,6 +53,8 @@ all original items. Socketed equipment cannot enter the sale until its gems have
 - Loreweave from 60 unique rings, Kingmaker from Soul Taker, Heartbreaker and one Orb of Fusing, and The Taming from
   Berek's Grip, Berek's Pass and Berek's Respite. Kingmaker and The Taming carry uniform Shaper or Elder influence.
 - Three ordinary scarabs yield one eligible scarab of a different type.
+- Each Veiled Scarab sold yields one random scarab of the scarab drop pool (poewiki: it "became a random scarab
+  when right-clicked or vendored").
 - Ordinary single-item fallback prices: unidentified magic/rare Transmutation shards, identified affix prices,
   six-explicit rare Augmentation and two-explicit rare Scouring, then Scroll Fragment.
 

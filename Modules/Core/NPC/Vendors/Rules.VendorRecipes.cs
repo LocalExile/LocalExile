@@ -476,6 +476,14 @@ sealed partial class VendorRecipes
             }
         }
 
+        // Veiled Scarab (poewiki: "became a random scarab when right-clicked or vendored"): each one sold is one random
+        // scarab of the drop pool, as its right-click reveal (Game.DrawStacked).
+        bool veiledSold = false;
+        foreach (var veiled in pool.Where(i => i.Left > 0 && i.Type.Id == Game.VeiledScarab))
+            for (; veiled.Left > 0 && _scarabDrops.Scarab(rng) is { } scarab; veiled.Left--, veiledSold = true)
+                currency[scarab.Item.TypeHash] = currency.GetValueOrDefault(scarab.Item.TypeHash) + 1;
+        if (veiledSold) recipes.Add("Veiled Scarabs for random scarabs"); // none drawn: the generic price applies
+
         ScarabRecipes(pool, rewards, recipes, rng);
         FlaskRecipes(pool, rewards, recipes, rng, Has, Spend);
 
