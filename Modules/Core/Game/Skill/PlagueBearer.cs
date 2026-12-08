@@ -313,6 +313,8 @@ public static partial class Game
                     int damage = (int)Math.Min(int.MaxValue, Math.Floor(total));
                     state.AuraCarry[id] = total - damage;
                     if (damage <= 0) continue;
+                    uint lifeBefore = m.Life;
+                    uint shieldBefore = CaptureMonsterShieldForDotLocked(player.Area, m);
                     int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage, chaos: true, now);
                     bool stageStarts = false;
                     if (lifeDamage > 0) (m.Life, stageStarts) = TakeOwnerDamageLocked(player, m, lifeDamage);
@@ -328,6 +330,7 @@ public static partial class Game
                         state.AuraCarry.Remove(id);
                         kills.Add((id, m));
                     }
+                    ReportMonsterDotLocked(player, id, m, DamageType.Chaos, damage, lifeBefore, shieldBefore, now);
                     if (stageStarts) CommitBossStage(player, id, m, now);
                 }
             }

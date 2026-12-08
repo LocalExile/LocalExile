@@ -1078,7 +1078,8 @@ public static partial class Game
         ImpaleContact? impale = settings.Base.Chance > 0 || target.Impale.Stacks > 0
             ? new(physicalAttack ? rolled[DamageType.Physical].Min : 0, now, settings, random) : null;
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
-            allyAt: from, cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale) is not { } hit) return false;
+            allyAt: from, cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale,
+            critical: critical, breakdown: mitigated) is not { } hit) return false;
         bool attackHit = !a.Attack.Spell && !a.Attack.Secondary;
         if (attackHit && damage > 0)
             MinionGainsLifeOnHitLocked(player, g, a, target);
@@ -1509,7 +1510,8 @@ public static partial class Game
                 double resisted = DamageModel.Mitigate(DamagePacket.Of(hazard.Type, raw, raw), t => MonsterHitResistance(m, t, default, now))[hazard.Type].Min;
                 double total = resisted * taken + hazard.DamageCarry.GetValueOrDefault(id);
                 int damage = (int)Math.Floor(total); hazard.DamageCarry[id] = total - damage;
-                if (damage <= 0 || ApplyMonsterIndirectDamageLocked(player, m, damage, hazard.Type == DamageType.Chaos ? damage : 0, allyAt: centre) is not { } hit) continue;
+                if (damage <= 0 || ApplyMonsterIndirectDamageLocked(player, m, damage, hazard.Type == DamageType.Chaos ? damage : 0, allyAt: centre,
+                    damageOverTimeType: hazard.Type) is not { } hit) continue;
                 if (hit.StageStarts) { CommitBossStage(player, id, m, now); hit = hit with { StageStarts = false }; }
                 CommitMinionHitLocked(player, id, m, hit, damage, now, $"golem {g.Id:x} ground damage",
                     source: g.Monster, skill: g.Own, fighter: g, damageOverTime: true);

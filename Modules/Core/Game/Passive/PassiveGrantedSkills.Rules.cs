@@ -681,7 +681,7 @@ public static partial class Game
                     BifurcatedCriticalMultiplier(CriticalMultiplierOn(m, multiplier, hitAt, playerStats, own), twiceCritical));
                 int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: true, hitAt, damage, takenRules);
                 var stun = OwnerStun(player, skill.Effect, m, damage, mitigated, melee: false, spell: true, critical, playerStats, own);
-                var applied = ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, critical: critical);
+                var applied = ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, critical: critical, breakdown: mitigated);
                 if (applied is not null) ApplyMonsterReflectToPlayerLocked(player, id, m, mitigated, damage,
                     critical, hitAt, playerStats, own, takenRules, spell: true);
                 if (applied is { StageStarts: true } staged)

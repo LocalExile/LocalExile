@@ -174,7 +174,8 @@ public static partial class Game
         uint lifeBefore = t.Life;
         uint shieldBefore = feedingFrenzy ? MonsterEnergyShieldOf(t).Current : 0;
         if (ApplyMonsterHitCoreLocked(player, t, damage, rampageSource: null, playerStats: null, allyAt: at,
-            cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale) is not { } hit) return null;
+            cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale,
+            critical: critical, breakdown: mitigated) is not { } hit) return null;
         bool knockedBack = false;
         if (supported is not null && beast is not null)
         {

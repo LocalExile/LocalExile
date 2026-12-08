@@ -755,7 +755,8 @@ public static partial class Game
                 ignoresProximityShield: snap.IgnoresProximityShield,
                 ownHit: state.OwnerContact,
                 reapHitOwner: state.Reap ? player : null, critical: critical,
-                onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(player, m, hallowingFlame, at));
+                onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(player, m, hallowingFlame, at),
+                breakdown: taken, impaleBonus: damage - directDamage);
 
             List<byte[]>? ignited = null, bled = null;
             string igniteLog = "", bleedLog = "";

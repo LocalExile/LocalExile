@@ -129,7 +129,7 @@ public static partial class Game
                     type => MonsterHitResistance(monster, type, default, at));
                 int damage = (int)Math.Round(resisted.MinTotal * MonsterDamageTaken(monster, spell: false,
                     at, elemental: true, hit: false));
-                if (ApplyMonsterIndirectDamageLocked(player, monster, damage) is { } applied)
+                if (ApplyMonsterIndirectDamageLocked(player, monster, damage, breakdown: resisted, reflected: true) is { } applied)
                     await NotifyMonsterHit(player, id, monster, applied, damage, $"{name} reflected damage", deaths: deaths);
             }
             foreach (var (id, monster) in deaths)

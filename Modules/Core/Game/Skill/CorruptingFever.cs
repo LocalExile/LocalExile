@@ -309,6 +309,8 @@ public static partial class Game
                     (done ??= []).Add(id);
                 }
                 if (damage == 0) continue;
+                uint lifeBefore = m.Life;
+                uint shieldBefore = CaptureMonsterShieldForDotLocked(player.Area, m);
                 int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage, chaos: false, AreaTime(player));
                 bool stageStarts = false;
                 if (lifeDamage > 0) (m.Life, stageStarts) = TakeOwnerDamageLocked(player, m, lifeDamage);
@@ -323,6 +325,7 @@ public static partial class Game
                     cb.Clear();
                     (done ??= []).Add(id);
                 }
+                ReportMonsterDotLocked(player, id, m, DamageType.Physical, damage, lifeBefore, shieldBefore, now);
                 hits.Add((id, m, m.Life, damage));
                 if (stageStarts) CommitBossStage(player, id, m, now);
             }
