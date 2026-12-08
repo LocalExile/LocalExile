@@ -147,8 +147,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [12](../docs/protocol/12-quests.md) §13–15; [act 4](../docs/game/campaign/act4.md),
   [act 5](../docs/game/campaign/act5.md), [act 6](../docs/game/campaign/act6.md).
 - The Pantheon: all 12 gods unlock from their boss kills, C→S 0x1ee saves and publishes major/minor choices, every god
-  power and upgrade stat evaluates in combat/recovery/flasks, Divine Vessels capture souls in maps into the Map Device,
-  and Sin's `UnlockPantheonPowerFromItem()` consumes filled vessels and opens the panel (not checked live).
+  power and upgrade stat evaluates in combat/recovery/flasks, Divine Vessels capture souls into the Map Device when the
+  owner is in the map at the boss kill, and Sin's `UnlockPantheonPowerFromItem()` consumes filled vessels and opens the
+  panel (not checked live).
   Code: `Modules/Core/Player/Pantheon`, Gateway `Player/PantheonCatalog.cs`, `World/MapDevice.cs`, Core
   `InstancePantheon.cs`.
   Docs: [pantheon](../docs/game/campaign/pantheon.md).
