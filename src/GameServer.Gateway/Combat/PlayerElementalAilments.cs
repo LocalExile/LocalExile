@@ -267,7 +267,10 @@ public sealed class PlayerElementalAilments
             void Add(Kind kind, double magnitude, double seconds) => AddLocked(kind, magnitude,
                 seconds * durationFactor, now, get, random, source, critAvoid, canInflict);
             double SourceFactor(uint stat) => Math.Max(0, 1 + (settings.SourceStats?.Invoke(stat) ?? 0) / 100d);
-            if (critical || RandomRolls.Chance(settings.IgniteChance, 100, random))
+            // Elemental Mastery: critical strikes against you no longer inherently ignite, freeze or shock;
+            // the ordinary chance roll still applies.
+            bool forced = critical && get(Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments) == 0;
+            if (forced || RandomRolls.Chance(settings.IgniteChance, 100, random))
             {
                 double fire = settings.AllDamageCanIgnite ? baseHit.MinTotal : baseHit[DamageType.Fire].Min;
                 Add(Kind.Ignite, fire * .9 * (critical ? MonsterCriticalAilmentMultiplier : 1)
@@ -288,7 +291,7 @@ public sealed class PlayerElementalAilments
                 * Math.Max(0, 1 + EffectOnSelfPct(Kind.Chill, get) / 100.0)
                 * Math.Max(0, 1 + settings.ChillEffectFinalPct / 100.0)));
             if (chill >= 5) Add(Kind.Chill, chill, 2 * SourceFactor(Stat.ActiveSkillChillDurationPlusPctFinal));
-            if (!settings.NeverFreeze && (critical || RandomRolls.Chance(settings.FreezeChance, 100, random)))
+            if (!settings.NeverFreeze && (forced || RandomRolls.Chance(settings.FreezeChance, 100, random)))
                 Add(Kind.Freeze, 100, Math.Min(3, 6 * freeze) * SourceFactor(Stat.ActiveSkillFreezeDurationPlusPctFinal)
                     * Math.Max(0, 1 + ((settings.SourceStats?.Invoke(Stat.FreezeDurationPlusPct) ?? 0) + (long)settings.FreezeDurationPlusPct) / 100d));
             double shock = Math.Min(50, Math.Floor(50 * Math.Pow(lightning, .4)
@@ -296,7 +299,7 @@ public sealed class PlayerElementalAilments
                     + (long)(settings.SourceStats?.Invoke(Stat.ShockEffectPlusPct) ?? 0)
                     + settings.ShockEffectPlusPct) / 100.0)
                 * SourceFactor(Stat.ActiveSkillShockEffectPlusPctFinal)));
-            if (shock >= 5 && (critical || RandomRolls.Chance(settings.ShockChance, 100, random)))
+            if (shock >= 5 && (forced || RandomRolls.Chance(settings.ShockChance, 100, random)))
                 Add(Kind.Shock, shock, 2 * Math.Max(0, 1 + settings.ShockDurationFinalPct / 100.0));
         }
     }
