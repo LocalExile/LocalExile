@@ -42,6 +42,7 @@ public static partial class Game
                 0, 0, 0, 0, CommanderElementalResistancePct: resistance, CommanderDamagePct: damage), AuraCatalog.BaseRadius, 0);
 
         if (ActiveUniqueHelmet(player) is not { } helmet) yield break;
+        var mods = ItemsFor(player).Mods;
         var damageFromSockets = new Dictionary<uint, int>();
         EmptySocketPools.ApplyItemSocketScaling([helmet], ItemsFor(player), damageFromSockets);
         if (damageFromSockets.Count > 0)
