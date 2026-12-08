@@ -33,9 +33,6 @@ public static partial class Game
         }).ToArray();
     }
 
-    internal static ushort? ActiveDivinationFlaskRow(Player player, double now) =>
-        DivinationFlasks.TryGetValue(player, out var state) && state.Until > now ? state.Buff.Row : null;
-
     static void UseDivinationFlaskBuffLocked(Player player, int durationCs, double now)
     {
         if (durationCs <= 0 || DivinationFlaskPool.Count == 0) return;
