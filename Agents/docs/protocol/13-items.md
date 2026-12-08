@@ -1180,10 +1180,14 @@ per name (of same-name twins the row the vendor sells, `ItemCatalog.IsLegacyGemT
 Graft, Vaal, Awakened or exceptional gem) is refused. Quality is kept and so is the level, capped at the new gem's
 maximum (a level 7 Fireball can become Brand Recall level 6); the experience is kept when it gives that level in the
 new gem, otherwise it becomes that level's threshold. Anything else is refused and nothing is spent. A Transfigured
-gem is taken as its base gem (the result is a normal variant). Unknown: the server's real output pool (the client only
-checks the input); what the next Lens does after a cap (here the capped level is kept: that Brand Recall turned into
-another blue gem stays level 6); league gem limits (`LeagueRules.AllowsGemBase`, e.g. Ruthless) are not applied to the
-result; the Lens has no natural source yet.
+gem is taken as its base gem (the result is a normal variant). The result follows the character's league like its gem
+drops: a gem `LeagueRules.AllowsGemBase` refuses (Ruthless: the movement gems such as Dash and Phase Run, Venom Gyre,
+Item Rarity Support) is never rolled, and the Lens is refused when no gem is left. In the real game Ruthless has no
+Lens source (poewiki: the Lens only comes from Tora's Research crafting bench; Ruthless disables the bench and Tora's
+Research reward there is a chest of Domination Scarabs), so this keeps a Lens brought in another way from making a gem
+the league does not allow. Unknown: the server's real output pool (the client only checks the input); what the next
+Lens does after a cap (here the capped level is kept: that Brand Recall turned into another blue gem stays level 6);
+the Lens has no natural source yet.
 
 ### Veiled Scarab (2026-12-07)
 
