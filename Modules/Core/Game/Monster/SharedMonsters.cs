@@ -88,25 +88,26 @@ public static partial class Game
         if (left.Instance is not { } instance) return;
         var world = instance.World;
         if (ReferenceEquals(world.PausedBy, left)) world.PausedBy = null;
-        if (left.Frames.Area is { } area)
+        if (ReferenceEquals(world.Populating, left)) world.Populating = null;
+        var area = left.Frames.Area ?? world.Area;
+        if (area is not null)
             foreach (var (_, m) in area.Monsters.Concat(area.DormantMonsters))
             {
                 if (ReferenceEquals(m.Target, left)) m.Target = null;
                 if (MonsterBrains.Find(m) is { } brain && ReferenceEquals(brain.Target, left)) brain.Target = null;
             }
-        if (!ReferenceEquals(world.Runner, left)) return;
         var next = left.Frames.Players().FirstOrDefault(p => !ReferenceEquals(p, left) && !p.Closed && !p.LeavingArea);
         if (next is not null)
         {
-            StepForViewLocked(next, world);
+            if (ReferenceEquals(world.Runner, left))
+                StepForViewLocked(next, world);
             return;
         }
         world.Runner = null;
-        if (left.Frames.Area is not { } keptArea) return;
+        if (area is null) return;
         double now = AreaTime(left);
-        foreach (var (id, m) in keptArea.Monsters.Concat(keptArea.DormantMonsters))
+        foreach (var (_, m) in area.Monsters.Concat(area.DormantMonsters))
         {
-            if (!world.MonsterOrigins.ContainsKey(id)) continue;
             var at = m.Walk.Position(now);
             m.Walk = new(at.X, at.Y, Math.Max(1, m.Walk.Speed), static (_, _) => false, 1, 1);
             (m.Aggro, m.Leg, m.LastTarget, m.Target) = (m.TemporarilyAllied, null, null, null);
