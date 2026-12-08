@@ -1916,6 +1916,11 @@ public static partial class Game
         if (stationaryArmour != 0)
             sources[Stat.PhysicalDamageReductionRatingPlusPct] = ActorScale.Saturate(
                 (long)sources.GetValueOrDefault(Stat.PhysicalDamageReductionRatingPlusPct) + stationaryArmour);
+        int rechargeEvasion = RechargeEvasion(player, sources, AreaTime(player));
+        ConditionalItemPools.GetOrCreateValue(player).AppliedRechargeEvasion = rechargeEvasion;
+        if (rechargeEvasion != 0)
+            sources[Stat.EvasionRatingPlusPct] = ActorScale.Saturate(
+                (long)sources.GetValueOrDefault(Stat.EvasionRatingPlusPct) + rechargeEvasion);
         var bonus = PassiveBonus(sources, weapons, snapshot.Attributes);
         int rageSpeed = sources.GetValueOrDefault(Stat.MovementSpeedPlusPctPer5Rage);
         int rageArmour = sources.GetValueOrDefault(Stat.ArmourPlusPctPerRage);

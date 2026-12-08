@@ -1616,7 +1616,12 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     {
         ConditionsChanged = () => MarkStatsDirty(StatInput.EnergyShield),
         Changed = () => Frames.Area?.Life.ChangedPool(this),
-        RechargeStarted = at => RecentEvents.Record(StatConditions.EnergyShieldRechargeStarted, at),
+        RechargeStarted = at =>
+        {
+            RecentEvents.Record(StatConditions.EnergyShieldRechargeStarted, at);
+            RecentEvents.Record(StatConditions.EnergyShieldRechargeStartedPast2Seconds, at,
+                StatConditions.EnergyShieldRechargeStartedPast2SecondsWindow);
+        },
     };
     EnergyShield? energyShield;
     CharacterStats.Pools pools = new(1, 50, 40, 2, 0);

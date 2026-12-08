@@ -272,6 +272,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Armour and Energy Shield Mastery recovers 5% of Energy Shield over 1 second on enemy physical hits.
   Leech Mastery recoups 25% of damage taken as Life after Leech was removed by filling Life recently.
   Spell Suppression Mastery changes suppression chance and prevented damage per hit suppressed recently.
+  Evasion and Energy Shield Mastery grants its Evasion Rating for 2 seconds after Energy Shield recharge starts.
 - Weapon-local Bloodseeker instant Life leech, Elder life gained against blinded enemies and culling against bleeding
   enemies, and Nametaker critical multiplier and instant leech follow the hand that makes the hit.
 - Replica Innsbury Edge supplies its local Withered chance to accepted weapon hits on the server. Live checks pending.
