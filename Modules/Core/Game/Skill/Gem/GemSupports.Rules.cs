@@ -2037,8 +2037,7 @@ public static partial class Game
             extra += shield.EnergyShield / 10 * per10Shield;
         if (attack && Sum(Stat.CriticalStrikeMultiplierPlusPctWithClawsDaggers) != 0)
             extra += ClawDaggerCriticalBonus(hitWeapon ?? WeaponFor(player), playerStats, gem.Stats);
-        var activeHand = hand ?? (hitWeapon is not null && ReferenceEquals(hitWeapon, OffhandWeaponFor(player))
-            ? AttackHand.Off : AttackHand.Main);
+        var activeHand = hand ?? (hitWeapon?.OffHand == true ? AttackHand.Off : AttackHand.Main);
         extra += JewelRound5SkillCriticalMultiplierBonus(skills, gem.Effect, WeaponProfileFor(player, activeSet: true), activeHand,
             k => ActorScale.Saturate(Sum(k)));
         return CriticalHitMultiplier((long)(attack ? AttackCriticalMultiplier(player, playerStats, gem.Effect, gem.Stats)

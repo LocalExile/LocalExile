@@ -105,8 +105,8 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
             EnergyShieldLeechFromSpellPerCurse = spell ? Math.Max(0, get(Stat.EnergyShieldLeechFromSpellDamagePermyriadPerCurseOnEnemy)) : 0,
             LifeOnBleedingHit = Math.Max(0, get(Stat.LifeGainedOnBleedingEnemyHit)),
             LifeOnIgnitedHit = attack ? Math.Max(0, get(Stat.LifeGainOnIgnitedEnemyHit)) : 0,
-            LifeOnElementalAilmentHit = Positive(Math.Max(0L, get(Stat.LifeGainedOnHitPerEnemyStatusAilment))
-                + (spell ? Math.Max(0L, get(Stat.LifeGainedOnSpellHitPerEnemyStatusAilment)) : 0L)),
+            LifeOnElementalAilmentHit = attack ? Positive(get(Stat.LifeGainedOnHitPerEnemyStatusAilment))
+                : spell ? Positive(get(Stat.LifeGainedOnSpellHitPerEnemyStatusAilment)) : 0,
             GainOnCursedAttackHit = attack ? (Positive(get(Stat.LifeGainedOnAttackHitVsCursedEnemies)),
                 Positive(get(Stat.ManaGainedOnAttackHitVsCursedEnemies))) : default,
         };

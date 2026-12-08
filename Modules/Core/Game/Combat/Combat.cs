@@ -866,7 +866,11 @@ public static partial class Game
                 if (exertedMore != 1) ownRolled = ownRolled.Scale(exertedMore);
                 long weaponMultiplier = (long)AttackCriticalMultiplier(player, playerStats)
                     + ClawDaggerCriticalBonus(weapon, playerStats, ownPenetration) + criticalRoll.AmbushCritMultiplier
-                    + JewelRound5HandCriticalMultiplierBonus(playerStats, hand);
+                    + JewelRound5HandCriticalMultiplierBonus(playerStats, hand)
+                    + (weapon.Melee
+                        && playerStats.GetValueOrDefault(Stat.MeleeCriticalStrikeMultiplierPlusWhileWieldingShield) is int shieldMeleeCrit and not 0
+                        && WeaponProfileFor(player, activeSet: true).Shield
+                        ? shieldMeleeCrit : 0);
                 double at = ProjectileWorldTime(player);
                 int sourceCriticalMultiplier = StunnedTargetCriticalMultiplier(m, CriticalMultiplierWithWeapon(
                     CriticalHitMultiplier(weaponMultiplier, playerStats, ownPenetration), m, weapon.LocalSources),

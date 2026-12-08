@@ -94,17 +94,18 @@ public static partial class Game
             ? WithDefaultAttackDamageBonuses(character, 0, distiller.PhysicalAsChaosPct)
             : character;
         var impale = WeaponImpaleRules(character, Stats, attack: true, ownStats, sourceWeapon);
+        int criticalMultiplier = ActorScale.Saturate((long)player.Pools.CriticalStrikeMultiplier
+            + JewelRound5HandCriticalMultiplierBonus(shotCharacter, hand));
         var captured = OrdinaryRangedShot.Capture(sourceWeapon, shotCharacter, ownStats, Stats,
-            handAccuracy, criticalChance,
-            ActorScale.Saturate((long)player.Pools.CriticalStrikeMultiplier + JewelRound5HandCriticalMultiplierBonus(shotCharacter, hand)),
-            impale.Base);
+            handAccuracy, criticalChance, criticalMultiplier, impale.Base);
         bool wand = projectileId == OrdinaryRangedAttack.Wand;
         ArrowDistanceCritical? distanceCritical = null;
         int arrowDistanceCrit = Get(Stat.ArrowCriticalStrikeChancePlusPctMaxAsDistanceTravelledIncreases);
         if (!wand && arrowDistanceCrit > 0 && Get(Stat.DisplayCriticalLinkOverridesMainHandCriticalStrikeChance) == 0)
         {
             int basis = AttackBaseCriticalStrike.OfMainHand(true, weapon.Critical, RawCritical);
-            long increased = player.Pools.CriticalStrikeChancePct;
+            long increased = player.Pools.CriticalStrikeChancePct
+                + JewelRound5AttackCriticalChanceBonusPct(character, AttackHand.Main);
             distanceCritical = CaptureArrowDistanceCritical(player, arrowDistanceCrit, Get(VsBlindedCriticalStat),
                 extra => AttackBaseCriticalStrike.ChanceOfBase(basis, increased + extra, RawCritical));
         }
@@ -112,7 +113,7 @@ public static partial class Game
             ? character.GetValueOrDefault(blindedDamageKey) : 0;
         var blindedCapture = additionalBlindedIncreased == 0 ? null
             : OrdinaryRangedShot.Capture(sourceWeapon, shotCharacter, ownStats, Stats,
-                handAccuracy, criticalChance, player.Pools.CriticalStrikeMultiplier, impale.Base,
+                handAccuracy, criticalChance, criticalMultiplier, impale.Base,
                 additionalBlindedIncreased);
         if (Get(Stat.KeystoneLightningPurist) != 0)
         {

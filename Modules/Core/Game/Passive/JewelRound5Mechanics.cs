@@ -38,7 +38,7 @@ public static partial class Game
                     sources[Stat.AllAttributesPlusPct] = AttributeModifiers.Signed(next);
                 }
                 if (pdrPerKeystone != 0)
-                    AddJewelSourceStat(sources, Stat.AdditionalPhysicalDamageReductionPct, (long)pdrPerKeystone * keystones);
+                    AddJewelSourceStat(sources, Stat.BaseAdditionalPhysicalDamageReductionPct, (long)pdrPerKeystone * keystones);
             }
         }
 
@@ -180,7 +180,7 @@ public static partial class Game
             ? AddPlayerDebuff(player, punishment.Buff, player.Id, punishment.Stats, punishment.BaseSeconds, endsOnDeath: true)
             : Task.CompletedTask;
 
-    /// <summary>Returns flat life gained on hit from <see cref="Stat.LifeGainedOnHitPerEnemyStatusAilment"/> (all hits)
+    /// <summary>Returns flat life gained on hit from <see cref="Stat.LifeGainedOnHitPerEnemyStatusAilment"/> (attacks)
     /// and <see cref="Stat.LifeGainedOnSpellHitPerEnemyStatusAilment"/> (spells) based on active elemental ailments
     /// on <paramref name="target"/>.</summary>
     public static int JewelRound5LifeGainOnHitFromAilments(int perAilment, SpawnedMonster target, double now)
@@ -198,12 +198,12 @@ public static partial class Game
         int pct = playerStats.GetValueOrDefault(Stat.RecoverPctMaximumLifeWhenCorpseDestroyedOrConsumed);
         if (pct <= 0 || LifeRecovery.NonLeechBlocked(playerStats.GetValueOrDefault)) return;
         uint before = player.PlayerLife;
-        double carry = 0;
+        var leech = LeechOf(player);
         player.PlayerLife = PetrifiedBlood.RecoverLife(player, before, (double)player.PlayerMaxLife * pct / 100,
-            ref carry, minimum: 1, ceilingPct: PetrifiedBlood.RecoveryCeilingPct(playerStats.GetValueOrDefault));
+            ref leech.LifeInstantCarry, minimum: 1, ceilingPct: PetrifiedBlood.RecoveryCeilingPct(playerStats.GetValueOrDefault));
         if (player.PlayerLife != before)
         {
-            LeechOf(player).InstantLifeChanged = true;
+            leech.InstantLifeChanged = true;
             TrimLeechLocked(player);
         }
     }
