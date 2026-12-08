@@ -17,6 +17,9 @@ public static class BuffRows
         /// <summary>The client behaviour class name (<c>BuffDefinitions.Id2</c>), or empty when none.</summary>
         public string Behaviour { get; init; } = "";
 
+        /// <summary>Whether <c>BuffDefinitions.CancelOnDeath</c> clears this buff/debuff when the actor dies.</summary>
+        public bool CancelOnDeath { get; init; }
+
         /// <summary>Each application is its own instance (MergeMode 1).</summary>
         public bool Stacks => MergeMode == 1;
     }
@@ -165,6 +168,7 @@ public static class BuffRows
                 r.IntOrNull("__col7") ?? 0, r.IntOrNull("BuffLimit") ?? 0, r.BoolOrNull("Invisible") ?? false)
             {
                 Behaviour = r.Text("Id2") ?? "",
+                CancelOnDeath = r.BoolOrNull("CancelOnDeath") ?? false,
             });
             byId.TryAdd(id, (ushort)r.Index);
         }

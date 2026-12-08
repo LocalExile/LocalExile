@@ -2,7 +2,6 @@ using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Act6To8Driver;
 using static CampaignBossHelpers;
-using static Game;
 using static Program;
 
 /// <summary>
@@ -15,7 +14,7 @@ using static Program;
 /// <c>TauntTarget[5999]</c> (<c>taunted</c> buff 408).</item>
 /// </list>
 /// </summary>
-public static class GemlingLegionEncounter
+internal sealed class GemlingLegionEncounter : IEncounter
 {
     public const string Area = "2_8_9";
     public const string Fireball = "Metadata/Monsters/GemlingLegionnaire/GemlingLegionnaireFireball";             // MV 4646
@@ -38,57 +37,67 @@ public static class GemlingLegionEncounter
     const string FireballImpactArt = "Metadata/Effects/Spells/monsters_effects/act6/abberath/combofireballbig.ao";
     const string CascadeImpactArt = "Metadata/Effects/Spells/monsters_effects/act8/dusk/carpetbomb/impact.ao";
 
-    static readonly RuleTable<InstanceState, Fight> Fights = new();
+    // Per-instance fight: the host owns one encounter object for the area instance.
+    readonly EncounterContext context;
+    // The kill hook only reports; the encounter owns the inbox, so a death reported before the fight exists is kept.
+    readonly System.Collections.Concurrent.ConcurrentQueue<uint> pendingDeaths = new();
+    Fight? fight;
+
+    public GemlingLegionEncounter(EncounterContext context) => this.context = context;
+
+    EncounterOutput Output => context.Output;
+    EncounterMath Formulas => context.Formulas;
+    BossCombat Combat => context.Combat;
+    EncounterRng Rng => context.Rng;
 
     public static bool IsLegionnaire(string? id) => id is Fireball or Earthquake or GlacialCascade or Captain;
 
-    public static async Task Tick(Player player)
+    public Task Bind(Player viewer) => Task.CompletedTask;
+
+    public async Task Step(Player runner, double now)
     {
-        if (player.Layout.Id != Area || !CurrentGameWork || !player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Paused)
-            return;
-        if (!Fights.TryGetValue(player.Instance, out var fight))
-        {
-            if (!player.Area.Monsters.Values.Any(m => m.Hostile && IsLegionnaire(m.Variety?.Id)))
-                return;
-            fight = Fights.GetValue(player.Instance, _ => new Fight(player.Area));
-        }
-        await fight.Gate.WaitAsync();
-        try
-        {
-            if (IsMonsterRunner(player))
-                await fight.Step(player, AreaTime(player));
-        }
-        finally { fight.Gate.Release(); }
+        if (!Current(runner)) return;
+        fight ??= HasBoss(runner) ? new Fight(this, context.Area) : null;
+        if (fight is null) return;
+        await fight.Step(runner, now);
     }
 
-    public static async Task OnMonsterKilled(MonsterKill kill)
-    {
-        var player = kill.Player;
-        if (player.Layout.Id != Area || !IsLegionnaire(kill.Monster.VarietyId)) return;
-        if (!Fights.TryGetValue(player.Instance, out var fight)) return;
-        await fight.Gate.WaitAsync();
-        try
-        {
-            await fight.OnLegionnaireDied(player, kill.Monster.ObjectId, AreaTime(player));
-        }
-        finally { fight.Gate.Release(); }
-    }
-
-    public static Task Leaving(Player player)
+    public Task Leaving(Player player)
     {
         if (player.Layout.Id != Area) return Task.CompletedTask;
         if (!player.Closed) player.Area.Buffs.ClearRow(player.Id, TauntedBuffRow);
         return Task.CompletedTask;
     }
 
-    public static IDisposable CleanupOnUnload() => new Cleanup();
-    sealed class Cleanup : IDisposable
+    public void Stop()
     {
-        public void Dispose()
-        {
-            foreach (var pair in Fights) pair.Value.StopAndClear();
-        }
+        fight?.StopAndClear();
+        fight = null;
+        pendingDeaths.Clear();
     }
+
+    static bool Current(Player player) =>
+        player.Layout.Id == Area && Game.CurrentGameWork && player.Connection.PlayerSent
+        && !player.Closed && !player.LeavingArea && !player.Paused;
+
+    static bool HasBoss(Player player) =>
+        player.Area.Monsters.Values.Any(m => m.Hostile && IsLegionnaire(m.Variety?.Id));
+
+    /// <summary>The kill hook only reports the death; the host pass applies it on the next step, once per reported death
+    /// (base's event semantics), and once for a scan-found batch (base's step fallback).</summary>
+    public static Task OnMonsterKilled(MonsterKill kill)
+    {
+        var player = kill.Player;
+        if (player.Layout.Id != Area || !IsLegionnaire(kill.Monster.VarietyId)) return Task.CompletedTask;
+        if (Game.TryGetLiveEncounter(player.Area, nameof(GemlingLegionEncounter), out var live)
+            && live is GemlingLegionEncounter encounter)
+            encounter.ReportDeath(kill.Monster.ObjectId);
+        return Task.CompletedTask;
+    }
+
+    internal void ReportDeath(uint id) => pendingDeaths.Enqueue(id);
+
+    internal bool TryTakeReportedDeath(out uint id) => pendingDeaths.TryDequeue(out id);
 
     sealed class MemberState
     {
@@ -100,9 +109,20 @@ public static class GemlingLegionEncounter
         public int CaptainSchool;
     }
 
-    sealed class Fight(GameArea area)
+    sealed class Fight
     {
-        public readonly SemaphoreSlim Gate = new(1, 1);
+        readonly GemlingLegionEncounter encounter;
+        readonly GameArea area;
+        EncounterOutput Output => encounter.Output;
+        EncounterMath Formulas => encounter.Formulas;
+        BossCombat Combat => encounter.Combat;
+        EncounterRng Rng => encounter.Rng;
+        public Fight(GemlingLegionEncounter encounter, GameArea area)
+        {
+            this.encounter = encounter;
+            this.area = area;
+        }
+
         readonly List<TimedEffect> effects = [];
         readonly List<ScheduledHit> hits = [];
         readonly Dictionary<uint, MemberState> members = [];
@@ -121,26 +141,28 @@ public static class GemlingLegionEncounter
                 }
         }
 
-        public async Task OnLegionnaireDied(Player runner, uint deadId, double now)
-        {
-            if (stopped || !countedDead.Add(deadId)) return;
-            await TriggerRestoreAndEscalate(runner, now);
-        }
-
         public async Task Step(Player runner, double now)
         {
-            if (stopped || !CurrentGameWork || runner.Paused) return;
+            if (stopped || !Game.CurrentGameWork || runner.Paused) return;
             await ExpireEffects(runner, effects, now);
             await ResolveHits(runner, hits, effects, now, () => !stopped);
 
             var all = runner.Area.Monsters.Where(p => p.Value.Hostile && IsLegionnaire(p.Value.Variety?.Id)).ToArray();
             if (all.Length == 0) return;
 
-            // Detect any death missed between ticks (e.g. DoT or portal re-entry)
-            bool newDeaths = false;
+            // The kill hook only reports ids; the host applies each reported death as its own event (base's hook path),
+            // before the scan fallback, which stays one batch for every death it alone finds (base's step path).
+            var reported = new List<uint>();
+            while (encounter.TryTakeReportedDeath(out uint reportedId))
+                reported.Add(reportedId);
+            foreach (uint id in reported)
+                if (countedDead.Add(id))
+                    await TriggerRestoreAndEscalate(runner, now);
+
+            bool scanned = false;
             foreach (var (id, m) in all)
                 if (!Alive(m) && countedDead.Add(id))
-                    newDeaths = true;
+                    scanned = true;
 
             var living = all.Where(p => Alive(p.Value)).ToArray();
             if (living.Length == 0)
@@ -149,7 +171,7 @@ public static class GemlingLegionEncounter
                 return;
             }
 
-            if (newDeaths)
+            if (scanned)
                 await TriggerRestoreAndEscalate(runner, now);
 
             int tier = CurrentTier();

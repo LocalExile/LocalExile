@@ -155,7 +155,9 @@ public sealed class SanctumHub
         var states = hub.DoorStates.Set("open", open ? 1 : 0);
         var info = QuestObjectTypes.Find(AirlockDoorType);
         int smIndex = info is null ? 3 : info.Components.ToList().IndexOf("StateMachine");
-        await Send(player, InstanceEntities.StateMachineUpdate(hub.EntranceDoorId, (byte)Math.Max(0, smIndex), states),
+        // 0x02bc is not an EntityMessage: as this player's own world record it stays ordered behind the frame's queued
+        // records instead of overtaking them on the socket.
+        await SendOwnWorldRecord(player, InstanceEntities.StateMachineUpdate(hub.EntranceDoorId, (byte)Math.Max(0, smIndex), states),
             open ? "0x02bc Sanctum airlock door open" : "0x02bc Sanctum airlock door closed");
         if (hub.DoorwayId != 0) await SanctumEncounter.SendObjectStateTo(player, hub.DoorwayId, "sanctum_ready", open ? 1 : 0);
     }

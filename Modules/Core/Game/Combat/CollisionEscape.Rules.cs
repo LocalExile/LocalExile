@@ -44,6 +44,7 @@ public static partial class Game
                 SetChannelSkill(player, 0, now);
             }
             player.Walk.Teleport(to.X, to.Y, now);
+            if (tell) player.EntryProtection.Reanchor(to);
         }
         if (!tell) return;
         await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), "stop action before collision correction");

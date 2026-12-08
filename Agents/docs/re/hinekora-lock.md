@@ -19,7 +19,8 @@ is modified."
 
 ## C→S 0x29d preview request
 
-The client does **not** request the preview on hover. It sends an **unframed** `0x029d` when the player uses a
+The client does **not** request the preview on hover. It sends a framed `0x029d` (20 bytes,
+`ClientPackets` `InstanceItems.CurrencyApplicationForesightRequestId`) when the player uses a
 currency on a foreseeing item (right-click the currency to enter use mode, then left-click the item):
 
 ```

@@ -65,9 +65,11 @@ public static partial class Game
             return null;
         }
         uint lifeBefore = player.PlayerLife, manaBefore = player.PlayerMana;
+        uint lifeCap = LifeCap(player);
+        int unreservedMana = UnreservedMana(player);
         // Liveness and the exact source/generation were admitted by 'still' before the charge deduction.
         var (life, mana) = FlaskRecovery.Instant(recovery, lifeBefore, manaBefore, player.PlayerMaxLife,
-            LifeCap(player), UnreservedMana(player))!.Value;
+            lifeCap, unreservedMana)!.Value;
         if (ManaRecoveryBlocked(player, now)) mana = Math.Min(manaBefore, mana);
         if (local.GetValueOrDefault(Stat.LocalUniqueFlaskInstantlyRemovesPctMaximumLife) is > 0 and var removeLife)
         {
@@ -104,6 +106,9 @@ public static partial class Game
         if (local.GetValueOrDefault(Stat.LocalUniqueFlaskStartEnergyShieldRecharge) != 0)
             player.EnergyShield.StartRecharge(now, character);
         ApplyConditionalFlaskAilmentProtectionLocked(player, local, now);
+        ApplyFlaskHinderNearbyEnemiesLocked(player, local, character,
+            !CountsAsFullLife(lifeBefore, player.PlayerMaxLife, character),
+            manaBefore < player.Pools.Mana, now);
         bool hadRecoveryFlask = player.FlaskEffects.Any;
         bool hadLifeFlask = player.FlaskEffects.AnyLife;
         if (recovery.ExtraLife > 0)
@@ -252,6 +257,9 @@ public static partial class Game
     internal static void ApplyConditionalFlaskAilmentProtectionLocked(Player player,
         IReadOnlyDictionary<uint, int> local, double now)
     {
+        // "of Warding" (local_flask_remove_curses_on_use, Mods row 6826 FlaskCurseImmunity1): the flask removes the
+        // player's curses when it is used. No other consumer of the stat existed.
+        if (local.GetValueOrDefault(Stat.LocalFlaskRemoveCursesOnUse) != 0) RemovePlayerCurses(player);
         int bleed = BleedFlaskProtection(local);
         if (bleed > 0 && player.IncomingAilments.RemoveOrProtectBleeding(now, bleed))
             Console.WriteLine($"[gateway] flask removed bleeding and protects for {bleed} s");
@@ -277,6 +285,51 @@ public static partial class Game
             EndFlameTouched(player, now);
     }
 
+    // "of Interference" / "of Obstruction" / "of Occlusion" / "of Restraint" (Mods rows 27798-27805): Hinders enemies
+    // within 3 metres (30 cells) with the rolled reduced Movement Speed (17-40%) for 4 seconds if used while not on Full
+    // Life (Life flasks) or not on Full Mana (Mana flasks).
+    static void ApplyFlaskHinderNearbyEnemiesLocked(Player player, IReadOnlyDictionary<uint, int> local,
+        Func<uint, int> character, bool notOnFullLife, bool notOnFullMana, double now)
+    {
+        if (InTown(player)) return;
+        int slow = 0;
+        if (notOnFullLife)
+            slow = Math.Max(slow, local.GetValueOrDefault(Stat.LocalFlaskHinderNearbyEnemiesPctFor4SecondsIfNotOnFullLife));
+        if (notOnFullMana)
+            slow = Math.Max(slow, local.GetValueOrDefault(Stat.LocalFlaskHinderNearbyEnemiesPctFor4SecondsIfNotOnFullMana));
+        if (slow <= 0) return;
+        const int radius = 30;
+        var at = player.Walk.Position(now);
+        int regeneration = character(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct);
+        int chaosTaken = character(Stat.HinderEnemyChaosDamageTakenPlusPct);
+        foreach (var (_, monster) in player.Area.MonstersNear(at, radius))
+        {
+            if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.WorldHidden || monster.Invulnerable
+                || Dist(at, monster.Walk.Position(now)) > radius) continue;
+            if (monster.Effects[Stat.ImmuneToHinder] != 0 || monster.Effects[Stat.YouCannotBeHindered] != 0) continue;
+            int pct = (int)Math.Clamp(Math.Round(slow * (1 + monster.Effects[Stat.HinderEffectOnSelfPlusPct] / 100d)), 0, 100);
+            if (pct <= 0) continue;
+            var hinders = monster.WitherHinders ??= [];
+            double until = now + HinderSeconds;
+            int same = hinders.FindIndex(h => h.Pct == pct);
+            if (same < 0) hinders.Add((until, pct));
+            else hinders[same] = (Math.Max(until, hinders[same].Until), pct);
+            if (regeneration < 0)
+                HinderRegeneration.GetOrCreateValue(monster).Add(now, until, 0 - Math.Max(-100, regeneration));
+            if (chaosTaken > 0)
+                RecordHinderChaosTakenLocked(monster, now, HinderSeconds, chaosTaken);
+            monster.PresentationChanged?.Invoke();
+        }
+    }
+
+    static bool HasAnyPlayerCurse(Player player, double now)
+    {
+        if (!DebuffsOf.TryGetValue(player, out var set) || !ReferenceEquals(set.Area, player.Layout)) return false;
+        foreach (var debuff in set.Active)
+            if (IsPlayerCurseRow(debuff.Row) && debuff.Until > now) return true;
+        return false;
+    }
+
     static bool ConditionalFlaskAilmentProtectionTriggered(Player player,
         IReadOnlyDictionary<uint, int> local, double now) =>
         BleedFlaskProtection(local) > 0
@@ -292,5 +345,6 @@ public static partial class Game
             && player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, now) > 0
         || local.GetValueOrDefault(Stat.LocalFlaskImmuneToMaimForXSecondsIfMaimed) > 0 && HasPlayerDebuff(player, MaimedBuffRow)
         || local.GetValueOrDefault(Stat.LocalFlaskImmuneToHinderForXSecondsIfHindered) > 0 && HasPlayerDebuff(player, HinderedBuffRow)
+        || local.GetValueOrDefault(Stat.LocalFlaskRemoveCursesOnUse) != 0 && HasAnyPlayerCurse(player, now)
         || DispelsBurning(local) && FlameTouchedActive(player);
 }

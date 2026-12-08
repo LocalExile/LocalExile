@@ -6,10 +6,9 @@ using static Game;
 using static Program;
 
 /// <summary>The Act 2 encounter; the Atziri, map and Machinarium actors have different skills.</summary>
-public static class VaalOversoul
+// The boss, its area and its two instance flags are in VaalOversoul.Table.cs.
+public static partial class VaalOversoul
 {
-    public const string Boss = "Metadata/Monsters/IncaShadowBoss/BossIncaShadow", Area = "1_2_14_3";
-    public static readonly string AltarUsed = Quests.InstanceFlag("VaalAltarUsed"), Defeated = Quests.InstanceFlag("VaalOversoulDefeated");
     public const int Slam = 1118, Summon = 1122, Laser = 1125, Travel = 1130, Ice = 1132, Cold = 1135, Rocks = 1137, RockHit = 1139;
     static readonly int[] Effects = [Rocks, Ice, Travel, Slam, Summon, Laser, RockHit, Cold];
     const string Art = "Metadata/Effects/Spells/monsters_effects/act2/inca_boss/";
@@ -128,11 +127,19 @@ public static class VaalOversoul
             bound.RemoveWhere(p => p.Closed || p.LeavingArea);
             if (!players.Contains(player)) players.Add(player);
             if (boss.Dead || !Awake(player) || !bound.Add(player)) return;
-            await Send(player, InstanceEntities.PlayerSkillsChange(id, SkillsFor(player, boss.Variety!, boss.Level)!,
-                boss.Attack is { } attack && !Effects.Any(e => Skill(e) == attack.SkillId) ? [attack.SkillId] : []), "[Vaal Oversoul] native skill list");
-            if (!rising) await Send(player,
-                InstanceEntities.TransitionableUpdate(id, TransitionIndex(), 2), "[Vaal Oversoul] targetable actor");
-            if (!burrowing) await Send(player, ModelScale(), "[Vaal Oversoul] model scale");
+            // What this player's own view of the fight needs is written to that player alone, as a world record of the
+            // boss (0x02bc is not an EntityMessage, so a raw send would overtake the frame's queued records).
+            var previousView = Program.ViewOf.Value;
+            Program.ViewOf.Value = player;
+            try
+            {
+                await SendWorldRecord(player, id, InstanceEntities.PlayerSkillsChange(id, SkillsFor(player, boss.Variety!, boss.Level)!,
+                    boss.Attack is { } attack && !Effects.Any(e => Skill(e) == attack.SkillId) ? [attack.SkillId] : []), "[Vaal Oversoul] native skill list");
+                if (!rising) await SendWorldRecord(player, id,
+                    InstanceEntities.TransitionableUpdate(id, TransitionIndex(), 2), "[Vaal Oversoul] targetable actor");
+                if (!burrowing) await SendWorldRecord(player, id, ModelScale(), "[Vaal Oversoul] model scale");
+            }
+            finally { Program.ViewOf.Value = previousView; }
         }
         public async Task Step(Player runner, double now)
         {
@@ -404,10 +411,23 @@ public static class VaalOversoul
         {
             foreach (var fx in effects.Where(f => f.Ends <= now).ToArray()) { effects.Remove(fx); await All(InstanceProtocol.RemoveObject(fx.Id)); }
         }
+        // One record per client: a record every player in the fight sees (an effect) goes into the area's frame once,
+        // while a record about the boss goes to each player whose client has it awake, to that player alone. Sending it
+        // once per player without a viewer made every client receive N creates for the same object.
         async Task All(byte[] message, bool monster = false)
         {
-            foreach (var p in players.Where(p => !p.Closed && !p.LeavingArea && (!monster || Awake(p))).ToArray())
-            { await Send(p, [.. message], null, still: () => !stopped && !p.Closed && !p.LeavingArea && (!monster || Awake(p))); }
+            var targets = players.Where(p => !p.Closed && !p.LeavingArea && (!monster || Awake(p))).ToArray();
+            if (!monster)
+            {
+                await SendToAreaMembers(targets, p => Send(p, [.. message], null,
+                    still: () => !stopped && !p.Closed && !p.LeavingArea));
+                return;
+            }
+            foreach (var p in targets)
+            {
+                await Private(p, () => SendWorldRecord(p, id, [.. message], null,
+                    still: () => !stopped && !p.Closed && !p.LeavingArea && Awake(p)));
+            }
         }
         byte TransitionIndex() => (byte)boss.Variety!.ComponentsOrBase.ToList().IndexOf("Transitionable");
         // The travel action sets x/y scale to zero underground. Viewers above ground need ordinary scale.
@@ -422,9 +442,9 @@ public static class VaalOversoul
         {
             stopped = true; boss.EntranceGrace = false;
             foreach (var p in players) ClearExposure(p);
+            // The effects go once, for every client (the area's records), not once per player.
             foreach (var fx in effects)
-                foreach (var p in players.Where(p => !p.Closed && !p.LeavingArea))
-                { _ = Send(p, InstanceProtocol.RemoveObject(fx.Id), null); }
+                _ = SendToAreaMembers(players, p => Send(p, InstanceProtocol.RemoveObject(fx.Id), null));
         }
         static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt(Math.Pow(a.X-b.X,2)+Math.Pow(a.Y-b.Y,2));
         static double LineDistance((int X, int Y) p, (int X, int Y) a, (int X, int Y) b)

@@ -622,6 +622,6 @@ public static partial class Game
                 Program.ToArea(player, bytes, "0x02bc player active cooldown progress/rate refresh", only: player);
             return Task.CompletedTask;
         }
-        return Send(player, [], "0x02bc player active cooldown progress/rate refresh", atGate: build);
+        return SendOwnWorldRecord(player, [], "0x02bc player active cooldown progress/rate refresh", atGate: build);
     }
 }
