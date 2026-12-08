@@ -101,7 +101,7 @@ public static partial class Game
             {
                 double carry = 0;
                 uint nextLife = Math.Min(LifeCap(player), PetrifiedBlood.RecoverLife(player, player.PlayerLife, lifeGain, ref carry,
-                    ceilingPct: PetrifiedBlood.RecoveryCeilingPct(playerStats.GetValueOrDefault)));
+                    ceilingPct: PetrifiedBlood.RecoveryCeilingPct(playerStats)));
                 if (nextLife > player.PlayerLife)
                 {
                     player.PlayerLife = nextLife;

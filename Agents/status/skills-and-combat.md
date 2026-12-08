@@ -257,15 +257,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   Trap and mine damage, Battlemage, Perseverance, physical reduction bypass and elemental ailment swaps apply offline.
 - Acrobatics, The Agnostic, Solipsism, Runebinder, Ghost Dance, Divine Shield, Imbalanced Guard, Wicked Ward,
   Corrupted Soul and Transcendence resolve their defences and drawbacks (not checked live).
-- Ghost Dance and Divine Shield stop Energy Shield recharge, regeneration, leech and instant gains at Evasion or Armour
-  (moving Armour while walking), and send the client a 0 recovery rate there so its globe does not predict past the
-  ceiling; shrine, daemon, essence and Breach hits feed Divine Shield and use a Ghost Shroud. "Cannot Recover Energy
-  Shield", "Cannot gain Energy Shield" and the no-recharge map mod stop recharge; Feast of Flesh recovers through the
-  shared Life and mana rules (Petrified Blood, Vaal Pact, no mana recovery).
-- "Cannot Recover Life or Energy Shield above 50%" from Valdo's Ritual map mod (inside a Ritual) and Executioner's
-  Presence (radius 30 debuff) caps every Life and Energy Shield recovery, and the client's Life rate goes out as 0 at
-  the cap (not checked live).
   Two-handed melee and mace stun modifiers, and doubled stun duration, apply on qualifying hits.
+- Ghost Dance and Divine Shield stop Energy Shield recharge, regeneration, leech and instant gains at Evasion or Armour
+  (moving Armour while walking), and send the client a 0 recovery rate there so its globe stops at the ceiling.
+  Shrine, daemon, essence and Breach hits feed Divine Shield and use a Ghost Shroud.
+  "Cannot Recover Energy Shield", "Cannot gain Energy Shield" and the no-recharge map mod stop recharge.
+  Feast of Flesh recovers through the shared Life and mana rules (Petrified Blood, Vaal Pact, no mana recovery).
+- "Cannot Recover Life or Energy Shield above 50%" from Valdo's Ritual map mod (inside a Ritual) and Executioner's
+  Presence (radius 30 debuff) caps every Life and Energy Shield recovery, instant flasks included (not checked live).
+  The client's Life rate goes out as 0 at the cap.
 
 - Summoned followers stop pathless walk orders and retry when a route becomes available.
 - Spell-totem summons keep their minion identity instead of inheriting their summoning skill's totem flags.
@@ -865,7 +865,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Native boss ailment chances and modifiers feed the ordinary hit application, with one avoidance roll per kind.
   Docs: [20](../docs/protocol/20-damage.md),
   [Gambler](../docs/game/gambler.md), [Polytheist](../docs/game/polytheist.md).
-- Continuous life and mana recovery; the mana globe holds while Soul Catcher or a Mana Siphoner blocks mana recovery.
+- Continuous life and mana recovery.
+  The mana globe holds while Soul Catcher or a Mana Siphoner blocks mana recovery (not checked live).
   Docs: [20](../docs/protocol/20-damage.md), "Continuous resource updates".
 - Consecrated ground while stationary. Docs: [13](../docs/protocol/13-items.md) Â§8a,
   [Paladin](../docs/game/paladin.md).

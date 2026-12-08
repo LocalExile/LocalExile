@@ -246,19 +246,28 @@ public static class PetrifiedBlood
     /// <c>archnemesis_cannot_recover_life_or_energy_shield_above_%</c> and, while <c>is_in_ritual</c> is active,
     /// <c>map_ritual_cannot_recover_life_or_energy_shield_above_X_%</c> and
     /// <c>cannot_recover_life_or_energy_shield_above_%_while_in_ritual</c>.</summary>
-    public static int RecoveryCeilingPct(Func<uint, int> get)
+    public static int RecoveryCeilingPct(Func<uint, int> get) =>
+        RecoveryCeilingPct(get(Stat.CannotRecoverLifeOrEnergyShieldAbovePct),
+            get(Stat.ArchnemesisCannotRecoverLifeOrEnergyShieldAbovePct), get(Stat.IsInRitual) > 0,
+            get(Stat.MapRitualCannotRecoverLifeOrEnergyShieldAboveXPct), get(Stat.CannotRecoverLifeOrEnergyShieldAbovePctWhileInRitual));
+
+    /// <summary><see cref="RecoveryCeilingPct(Func{uint, int})"/> read straight from a stats dictionary, without a delegate
+    /// (the per-tick and per-hit callers).</summary>
+    public static int RecoveryCeilingPct(IReadOnlyDictionary<uint, int> stats) =>
+        RecoveryCeilingPct(stats.GetValueOrDefault(Stat.CannotRecoverLifeOrEnergyShieldAbovePct),
+            stats.GetValueOrDefault(Stat.ArchnemesisCannotRecoverLifeOrEnergyShieldAbovePct), stats.GetValueOrDefault(Stat.IsInRitual) > 0,
+            stats.GetValueOrDefault(Stat.MapRitualCannotRecoverLifeOrEnergyShieldAboveXPct),
+            stats.GetValueOrDefault(Stat.CannotRecoverLifeOrEnergyShieldAbovePctWhileInRitual));
+
+    static int RecoveryCeilingPct(int general, int archnemesis, bool inRitual, int ritual, int ritualOwn)
     {
         int cap = 100;
-        int general = get(Stat.CannotRecoverLifeOrEnergyShieldAbovePct);
         if (general is > 0 and < 100) cap = Math.Min(cap, general);
-        int archnemesis = get(Stat.ArchnemesisCannotRecoverLifeOrEnergyShieldAbovePct);
         if (archnemesis is > 0 and < 100) cap = Math.Min(cap, archnemesis);
-        if (get(Stat.IsInRitual) > 0)
+        if (inRitual)
         {
-            int ritual = get(Stat.MapRitualCannotRecoverLifeOrEnergyShieldAboveXPct);
             if (ritual is > 0 and < 100) cap = Math.Min(cap, ritual);
-            int ritual2 = get(Stat.CannotRecoverLifeOrEnergyShieldAbovePctWhileInRitual);
-            if (ritual2 is > 0 and < 100) cap = Math.Min(cap, ritual2);
+            if (ritualOwn is > 0 and < 100) cap = Math.Min(cap, ritualOwn);
         }
         return cap;
     }
@@ -281,16 +290,16 @@ public static class PetrifiedBlood
     /// <summary>
     /// Life recovery other than flasks, including life leech, cannot raise Life above Low Life while Petrified Blood
     /// runs, nor above a "cannot recover above X%" ceiling (<paramref name="ceilingPct"/>, or the player's own through
-    /// <see cref="CeilingPctOf"/> when null). A pool already above gains nothing; below, the recovery stops at the
+    /// <see cref="CeilingPctOf"/> when 0 or less; 100 is none). A pool already above gains nothing; below, the recovery stops at the
     /// boundary. Damage (a negative amount) keeps the ordinary full maximum. Leech instances themselves are not cleared
     /// there: their own cap is maximum unreserved Life, but the recovery they apply here is capped like regeneration.
     /// </summary>
-    public static uint RecoverLife(Player player, uint current, double amount, ref double carry, uint minimum = 0, int? ceilingPct = null)
+    public static uint RecoverLife(Player player, uint current, double amount, ref double carry, uint minimum = 0, int ceilingPct = 0)
     {
         uint maximum = player.PlayerUnreservedLife;
         if (amount > 0)
         {
-            int pct = ceilingPct ?? CeilingPctOf?.Invoke(player) ?? 100;
+            int pct = ceilingPct > 0 ? ceilingPct : CeilingPctOf?.Invoke(player) ?? 100;
             if (player.PetrifiedBlood.Active)
             {
                 uint half = LowLifeMaximum(player);

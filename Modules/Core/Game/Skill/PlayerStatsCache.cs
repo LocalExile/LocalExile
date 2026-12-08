@@ -291,23 +291,29 @@ public static partial class Game
         long conditions = ManaState(player)
             | (player.PlayerLife == 0 ? 8L : 0) | (CriticalOnLowLife(player, stats) ? 16L : 0)
             | (CountsAsFullLife(player.PlayerLife, player.PlayerMaxLife, stats) ? 32L : 0)
-            | (PetrifiedBloodCapped(player, stats) ? 64L : 0)
+            | (LifeRecoveryCapped(player, stats) ? 64L : 0)
             | (player.Walk.Moving(AreaTime(player)) ? 128L : 0);
         if (Interlocked.Exchange(ref frame.Conditions, conditions) == conditions) return;
         frame.Updated = true;
         foreach (var step in ConditionReaders) graph.MarkRule((int)step);
     }
 
-    static bool PetrifiedBloodCapped(Player player, IReadOnlyDictionary<uint, int> stats)
+    // Life at Petrified Blood's Low Life boundary or a "cannot recover above X%" ceiling (Valdo's Ritual, Executioner's
+    // Presence), within the snapshot's margin: crossing either changes the life_recovery_per_minute the snapshot sends.
+    static bool LifeRecoveryCapped(Player player, IReadOnlyDictionary<uint, int> stats)
     {
-        if (!player.PetrifiedBlood.Active || player.PlayerLife == 0) return false;
+        if (player.PlayerLife == 0) return false;
+        int ceilingPct = PetrifiedBlood.RecoveryCeilingPct(stats);
+        if (!player.PetrifiedBlood.Active && ceilingPct >= 100) return false;
         var recoveryGet = PanelStats.WhileMoving(name => name is var key ? stats.GetValueOrDefault(key) : 0,
             player.Walk.Moving(AreaTime(player)));
         var (lifeRegenPerMinute, _) = PanelStats.LifeRegeneration(
             recoveryGet, player.Pools.Life, player.Pools.EnergyShield,
             LifeRegenerationKeystoneFactor(name => stats.GetValueOrDefault(name)));
         uint margin = PetrifiedBlood.RecoveryMargin(lifeRegenPerMinute / 60);
-        return (long)player.PlayerLife + margin >= (uint)((long)player.PlayerMaxLife * LowLifeThresholdPct(stats) / 100);
+        return player.PetrifiedBlood.Active
+                && (long)player.PlayerLife + margin >= (uint)((long)player.PlayerMaxLife * LowLifeThresholdPct(stats) / 100)
+            || PetrifiedBlood.LifeCeilingReached(player, player.PlayerLife, ceilingPct, margin);
     }
 
     static readonly bool VerifyFrameStats = Environment.GetEnvironmentVariable("Game_STATS_FRAME_VERIFY") == "1";

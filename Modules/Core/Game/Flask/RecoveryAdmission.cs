@@ -72,6 +72,10 @@ public static partial class Game
         var (life, mana) = FlaskRecovery.Instant(recovery, lifeBefore, manaBefore, player.PlayerMaxLife,
             lifeCap, unreservedMana)!.Value;
         if (ManaRecoveryBlocked(player, now)) mana = Math.Min(manaBefore, mana);
+        // "Cannot recover Life above X%" (Valdo's Ritual, Executioner's Presence) holds instant Life as it holds Life over
+        // time: the flask raises Life to the ceiling at most, and never lowers Life already above it.
+        if (life > lifeBefore && PetrifiedBlood.LifeCeiling(player, PetrifiedBlood.RecoveryCeilingPct(character)) is uint lifeCeiling)
+            life = Math.Min(life, Math.Max(lifeBefore, lifeCeiling));
         if (local.GetValueOrDefault(Stat.LocalUniqueFlaskInstantlyRemovesPctMaximumLife) is > 0 and var removeLife)
         {
             uint removed = (uint)Math.Min(life, ((long)player.PlayerMaxLife * removeLife + 99) / 100);

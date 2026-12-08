@@ -109,7 +109,7 @@ public static partial class Game
                 && (long)player.PlayerLife + recoveryMargin
                     >= (uint)((long)player.PlayerMaxLife * LowLifeThresholdPct(stats) / 100)
                 || PetrifiedBlood.LifeCeilingReached(player, player.PlayerLife,
-                    PetrifiedBlood.RecoveryCeilingPct(name => stats.GetValueOrDefault(name)), recoveryMargin),
+                    PetrifiedBlood.RecoveryCeilingPct(stats), recoveryMargin),
             LifeRegenerationToEnergyShield = lifeRegenerationToEnergyShield, Moving = moving,
             IsPhasing = player.IsPhasing, MapLightRadiusPct = MapModsOf(player)?.Get(Stat.MapPlayerLightRadiusPlusPct) ?? 0,
             BlindLess = PlayerBlindPenalty(player, stats),

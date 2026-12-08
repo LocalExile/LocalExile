@@ -67,8 +67,9 @@ public sealed class EnergyShield
     /// <summary>Start the recharge timer at an accepted use or block.</summary>
     public void StartRecharge(double now, Func<uint, int> get)
     {
-        if (!double.IsFinite(now) || Current >= Maximum || Recharging || RechargePerMinute(Maximum, get) <= 0
-            || get(Stat.CannotRecoverEnergyShield) != 0 || get(Stat.NoEnergyShieldRecovery) != 0) return;
+        if (!double.IsFinite(now) || Current >= Maximum || Recharging || ShieldRechargePerMinute(Maximum, get) <= 0) return;
+        // Already at a "cannot recover above X%" ceiling: nothing to recharge (Advance would stop it at once).
+        if (PetrifiedBlood.RecoveryCeilingPct(get) is int pct and < 100 && Current >= (uint)((long)Maximum * pct / 100)) return;
         interruptedAt = double.NegativeInfinity;
         LastRechargeStartedAt = rechargeStartedAt = now;
         Recharging = true;
@@ -211,7 +212,9 @@ public sealed class EnergyShield
     /// <summary>Recharge and regeneration from <paramref name="from"/> to <paramref name="to"/>. They stop at the maximum,
     /// Petrified Blood's ceiling and <paramref name="recoveryCeiling"/> (Ghost Dance / Divine Shield): recharge ends there
     /// as it does at the maximum, so the client is not told a recharge runs.</summary>
-    public void Advance(double from, double to, Func<uint, int> get, bool alive, uint recoveryCeiling = uint.MaxValue)
+    public void Advance(double from, double to, Func<uint, int> get, bool alive) => Advance(from, to, get, alive, uint.MaxValue);
+
+    public void Advance(double from, double to, Func<uint, int> get, bool alive, uint recoveryCeiling)
     {
         if (!alive) { Empty(); return; }
         if (NotDelayed(get)) interruptedAt = double.NegativeInfinity;

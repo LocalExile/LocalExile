@@ -611,16 +611,11 @@ public static partial class Game
         return ceiling;
     }
 
-    /// <summary>Whether a recovery ceiling below the maximum may apply: Ghost Dance, Divine Shield or a
-    /// "cannot recover above X%" ceiling (PetrifiedBlood.RecoveryCeilingPct).</summary>
-    static bool EnergyShieldCeilingPossible(Func<uint, int> get) =>
-        get(Stat.KeystoneGhostDance) != 0 || get(Stat.KeystoneDivineShield) != 0 || PetrifiedBlood.RecoveryCeilingPct(get) < 100;
-
     /// <summary>Energy Shield's recovery ceiling: the maximum, a "cannot recover above X%" ceiling, and Ghost Dance's /
     /// Divine Shield's, the lowest of them (the one the recovery tick uses).</summary>
     public static uint EnergyShieldRecoveryCeiling(Player player, IReadOnlyDictionary<uint, int> stats) =>
         EnergyShieldCapForKeystones(player,
-            EnergyShieldRecoveryCeiling(player, PetrifiedBlood.RecoveryCeilingPct(stats.GetValueOrDefault)), stats);
+            EnergyShieldRecoveryCeiling(player, PetrifiedBlood.RecoveryCeilingPct(stats)), stats);
 
     /// <summary>The ceiling for an instant gain outside the recovery tick (leech, on kill, on hit, flasks): the recovery
     /// ceiling, or the current amount while Energy Shield cannot be recovered at all ("Cannot gain Energy Shield").</summary>
@@ -637,8 +632,11 @@ public static partial class Game
     /// pool, so the recovery rate it predicts from goes out as 0 then (as Petrified Blood's Low Life boundary does for Life).</summary>
     public static bool EnergyShieldRecoveryCapped(Player player, IReadOnlyDictionary<uint, int> stats, double perMinute)
     {
-        if (!EnergyShieldCeilingPossible(stats.GetValueOrDefault)) return false;
-        uint ceiling = EnergyShieldRecoveryCeiling(player, stats);
+        // Read once, without a delegate: this runs on every Energy Shield send and stats publish.
+        int pct = PetrifiedBlood.RecoveryCeilingPct(stats);
+        if (pct >= 100 && stats.GetValueOrDefault(Stat.KeystoneGhostDance) == 0
+            && stats.GetValueOrDefault(Stat.KeystoneDivineShield) == 0) return false;
+        uint ceiling = EnergyShieldCapForKeystones(player, EnergyShieldRecoveryCeiling(player, pct), stats);
         return ceiling < player.EnergyShield.Maximum
             && (long)player.EnergyShield.Current + PetrifiedBlood.RecoveryMargin(perMinute / 60) >= ceiling;
     }

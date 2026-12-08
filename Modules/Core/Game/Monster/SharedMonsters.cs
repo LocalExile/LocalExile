@@ -291,7 +291,7 @@ public static partial class Game
         return new JoiningRelease(GameEvents.TransferResolved.Add("Game", Returning));
     }
     static readonly Func<Player, uint> ReservedManaOf = p => (uint)ReservedMana(p);
-    static readonly Func<Player, int> RecoveryCeilingPctOf = p => PetrifiedBlood.RecoveryCeilingPct(CharacterPlayerStats(p).GetValueOrDefault);
+    static readonly Func<Player, int> RecoveryCeilingPctOf = p => PetrifiedBlood.RecoveryCeilingPct(CharacterPlayerStats(p));
     static readonly Action<GameArea, uint, IReadOnlyList<(uint Key, int Value)>> RelayWalk = RelayWalkForStats;
     sealed class JoiningRelease(IDisposable returning) : IDisposable
     {
