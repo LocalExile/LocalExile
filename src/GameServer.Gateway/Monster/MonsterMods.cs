@@ -298,11 +298,22 @@ public sealed class MonsterModEffects
     /// <summary>The resistance to one damage type the mods give (before the cap; physical has none here).</summary>
     public int Resistance(DamageType type) => type switch
     {
-        DamageType.Fire => this[Stat.BaseFireDamageResistancePct] + this[Stat.BaseResistAllElementsPct],
-        DamageType.Cold => this[Stat.BaseColdDamageResistancePct] + this[Stat.BaseResistAllElementsPct],
-        DamageType.Lightning => this[Stat.BaseLightningDamageResistancePct] + this[Stat.BaseResistAllElementsPct],
-        DamageType.Chaos => this[Stat.BaseChaosDamageResistancePct],
+        DamageType.Fire => this[Stat.BaseFireDamageResistancePct] + this[Stat.BaseResistAllElementsPct] + this[Stat.ResistAllPct],
+        DamageType.Cold => this[Stat.BaseColdDamageResistancePct] + this[Stat.BaseResistAllElementsPct] + this[Stat.ResistAllPct],
+        DamageType.Lightning => this[Stat.BaseLightningDamageResistancePct] + this[Stat.BaseResistAllElementsPct] + this[Stat.ResistAllPct],
+        DamageType.Chaos => this[Stat.BaseChaosDamageResistancePct] + this[Stat.ResistAllPct],
         _ => 0,
+    };
+
+    /// <summary>Whether the monster is immune to this damage type (physical, fire, cold, lightning or chaos immunity).</summary>
+    public bool IsImmuneTo(DamageType type) => type switch
+    {
+        DamageType.Physical => this[Stat.PhysicalImmunity] != 0,
+        DamageType.Fire => this[Stat.BaseFireImmunity] != 0,
+        DamageType.Cold => this[Stat.BaseColdImmunity] != 0,
+        DamageType.Lightning => this[Stat.BaseLightningImmunity] != 0,
+        DamageType.Chaos => this[Stat.ChaosImmunity] != 0,
+        _ => false,
     };
 
     public int MaximumResistance(DamageType type) => Math.Clamp(MaxResistance
@@ -394,6 +405,9 @@ public sealed class MonsterModEffects
     /// <summary>"Takes no extra damage from critical strikes": a critical hit on it deals its normal damage.</summary>
     public bool NoExtraCriticalDamage => this[Stat.SelfTakeNoExtraDamageFromCriticalStrikes] > 0;
 
+    /// <summary><c>never_take_critical_strike</c>: hits against this monster can never be critical strikes.</summary>
+    public bool CannotBeCrit => this[Stat.NeverTakeCriticalStrike] != 0;
+
     /// <summary>The increased damage a hit gets for the target's missing life: hit_damage_+%_per_10%_missing_enemy_life
     /// per whole 10% of the target's life it misses.</summary>
     public int ExecutionerPct(uint life, uint maxLife) => maxLife == 0 ? 0
@@ -457,7 +471,15 @@ public sealed class MonsterModCatalog
         Stat.DealChaosDamagePerSecondFor10SecondsOnHit,
         Stat.NonChaosDamageToAddAsChaosDamagePct, Stat.AttackSpeedPlusPct, Stat.BaseCastSpeedPlusPct, Stat.BaseMovementVelocityPlusPct,
         Stat.BaseFireDamageResistancePct, Stat.BaseColdDamageResistancePct, Stat.BaseLightningDamageResistancePct,
-        Stat.BaseChaosDamageResistancePct, Stat.BaseResistAllElementsPct, Stat.BaseAdditionalPhysicalDamageReductionPct,
+        Stat.BaseChaosDamageResistancePct, Stat.BaseResistAllElementsPct, Stat.ResistAllPct,
+        Stat.PhysicalImmunity, Stat.BaseFireImmunity, Stat.BaseColdImmunity, Stat.BaseLightningImmunity, Stat.ChaosImmunity,
+        Stat.BaseAvoidIgnitePct, Stat.NeverTakeCriticalStrike,
+        Stat.ApplyXRandomCursesOnHit, Stat.ApplyPetrificationForXSecondsOnHit,
+        Stat.AttacksImpaleOnHitPctChance, Stat.ImpaleDebuffEffectPlusPct,
+        Stat.CriticalStrikeChanceAgainstEnemiesOnFullLifePlusPct,
+        Stat.IgniteDurationPlusPct, Stat.FreezeDurationPlusPct, Stat.ShockEffectPlusPct,
+        Stat.MonsterAllDroppedItemsAreCorruptedPct, Stat.DroppedItemsAreFullyLinked,
+        Stat.BaseAdditionalPhysicalDamageReductionPct,
         Stat.EvasionRatingPlusPct, Stat.AccuracyRatingPlusPct, Stat.AlwaysCrit,
         Stat.LifeRegenerationRatePerMinutePct, Stat.RareMonsterModSpellDamageTakenPlusPctFinal, Stat.BaseDamageTakenPlusPct,
         Stat.MonsterBaseBlockPct, Stat.BaseCannotBeStunned, Stat.HitDamagePlusPctPer10PctMissingEnemyLife,

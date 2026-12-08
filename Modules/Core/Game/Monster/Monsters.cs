@@ -3863,7 +3863,7 @@ public static partial class Game
             code: HitCode(mitigated), angle: HitAngle(here.X - from.X, here.Y - from.Y));
         if (!blocked && meleeHit)
             EnemyFortifyOnHitLocked(player, id, m, a, rolled, player.PlayerMaxLife, MonsterRarity.Normal, now);
-        var hitDebuffs = !blocked && life > 0 ? CollectMonsterHitDebuffs(player, a, m.Effects, player.IncomingHitRandom) : null;
+        var hitDebuffs = !blocked && life > 0 ? CollectMonsterHitDebuffs(player, a, m.Effects, player.IncomingHitRandom, stats) : null;
         if (!blocked && life > 0)
             TryQueueRandomMarkOnHitLocked(player, id, m, now, player.IncomingHitRandom);
         return new(packet, life, player.PlayerMana, manaBefore, damage, rawDamage, blocked, monsterCritical, recovery, armour, spirit)
@@ -3971,6 +3971,9 @@ public static partial class Game
             AllDamageCanIgnite = skill.AllDamageCanIgnite || all || e[Stat.AllDamageCanIgnite] != 0,
             AllDamageCanFreeze = skill.AllDamageCanFreeze || all || e[Stat.AllDamageCanFreeze] != 0,
             AllDamageCanShock = skill.AllDamageCanShock || all || e[Stat.AllDamageCanShock] != 0,
+            IgniteDurationPlusPct = ActorScale.Saturate((long)skill.IgniteDurationPlusPct + e[Stat.IgniteDurationPlusPct]),
+            FreezeDurationPlusPct = ActorScale.Saturate((long)skill.FreezeDurationPlusPct + e[Stat.FreezeDurationPlusPct]),
+            ShockEffectPlusPct = ActorScale.Saturate((long)skill.ShockEffectPlusPct + e[Stat.ShockEffectPlusPct]),
         };
     }
 
@@ -3993,7 +3996,28 @@ public static partial class Game
 
     static readonly IReadOnlyDictionary<uint, int> MonsterHitMaimStats = new Dictionary<uint, int> { [Stat.MovementVelocityPlusPct] = -30 };
 
-    static IReadOnlyList<MonsterDebuffSpec>? CollectMonsterHitDebuffs(Player player, MonsterAttack attack, MonsterModEffects e, Random random)
+    const ushort PetrifiedPlayerBuffRow = 613; // BuffDefinitions[613] = petrified
+    static readonly IReadOnlyDictionary<uint, int> MonsterHitPetrifiedStats = new Dictionary<uint, int>
+    {
+        [Stat.IsPetrified] = 1,
+        [Stat.ActionSpeedMinusPct] = 100,
+    };
+
+    static readonly (string Effect, uint Flag, ushort Buff)[] MonsterHitRandomHexes =
+    [
+        ("TemporalChains", Stat.YouAreCursedWithTemporalChains, 69),
+        ("ElementalWeakness", Stat.YouAreCursedWithElementalWeakness, 70),
+        ("Flammability", Stat.YouAreCursedWithFlammability, 71),
+        ("Frostbite", Stat.YouAreCursedWithFrostbite, 72),
+        ("Conductivity", Stat.YouAreCursedWithConductivity, 73),
+        ("Enfeeble", Stat.YouAreCursedWithEnfeeble, 76),
+        ("Vulnerability", Stat.YouAreCursedWithVulnerability, 79),
+        ("Punishment", Stat.YouAreCursedWithPunishment, 81),
+        ("Despair", Stat.YouAreCursedWithDespair, 1016),
+    ];
+
+    static IReadOnlyList<MonsterDebuffSpec>? CollectMonsterHitDebuffs(Player player, MonsterAttack attack, MonsterModEffects e, Random random,
+        IReadOnlyDictionary<uint, int>? playerStats = null)
     {
         var baseDebuffs = attack.Debuffs;
         var hitDebuffs = attack.HitDebuffs;
@@ -4011,7 +4035,11 @@ public static partial class Game
         bool hinder = attack.Spell && GameServer.Core.World.RandomRolls.Chance(e[Stat.SpellsChanceToHinderOnHitPct], 100, random);
         bool temporalChains = GameServer.Core.World.RandomRolls.Chance(e[Stat.CurseOnHitPctTemporalChains], 100, random);
         bool vulnerability = GameServer.Core.World.RandomRolls.Chance(e[Stat.CurseOnHitPctVulnerability], 100, random);
-        if (!crush && !wither && !maim && !hinder && !vulnerability && !temporalChains && fireExp >= 0 && coldExp >= 0 && lightExp >= 0)
+        int randomCurses = Math.Max(0, e[Stat.ApplyXRandomCursesOnHit]);
+        int petrifySeconds = (playerStats?.GetValueOrDefault(Stat.ImmuneToPetrification) ?? 0) != 0
+            ? 0 : Math.Max(0, e[Stat.ApplyPetrificationForXSecondsOnHit]);
+        if (!crush && !wither && !maim && !hinder && !vulnerability && !temporalChains
+            && randomCurses == 0 && petrifySeconds == 0 && fireExp >= 0 && coldExp >= 0 && lightExp >= 0)
         {
             if (hitDebuffs.Count == 0) return baseDebuffs.Count > 0 ? baseDebuffs : null;
             if (baseDebuffs.Count == 0) return hitDebuffs;
@@ -4028,6 +4056,26 @@ public static partial class Game
             if (curse.GetValueOrDefault(Stat.BaseSkillEffectDuration) is > 0 and var duration)
                 list.Add(new(CurseCatalog.All["TemporalChains"].Buff, MonsterSkills.CursePlayerStats(curse), duration / 1000d));
         }
+        if (randomCurses > 0)
+        {
+            int count = Math.Min(randomCurses, MonsterHitRandomHexes.Length);
+            Span<int> order = stackalloc int[MonsterHitRandomHexes.Length];
+            for (int i = 0; i < order.Length; i++) order[i] = i;
+            var skills = SkillsFor(player);
+            for (int i = 0; i < count; i++)
+            {
+                int pick = random.Next(i, order.Length);
+                (order[i], order[pick]) = (order[pick], order[i]);
+                var hex = MonsterHitRandomHexes[order[i]];
+                var native = ItemCurseStats(skills, hex.Effect, 1);
+                var curseStats = MonsterSkills.CursePlayerStats(native);
+                curseStats[hex.Flag] = 1;
+                double duration = native.GetValueOrDefault(Stat.BaseSkillEffectDuration) is > 0 and var ms ? ms / 1000d : 8d;
+                list.Add(new(hex.Buff, curseStats, duration));
+            }
+        }
+        if (petrifySeconds > 0)
+            list.Add(new(PetrifiedPlayerBuffRow, MonsterHitPetrifiedStats, petrifySeconds));
         if (fireExp < 0) list.Add(new(ExposureBuffRows[0], new Dictionary<uint, int> { [Stat.BaseFireDamageResistancePct] = fireExp }, ExposureSeconds));
         if (coldExp < 0) list.Add(new(ExposureBuffRows[1], new Dictionary<uint, int> { [Stat.BaseColdDamageResistancePct] = coldExp }, ExposureSeconds));
         if (lightExp < 0) list.Add(new(ExposureBuffRows[2], new Dictionary<uint, int> { [Stat.BaseLightningDamageResistancePct] = lightExp }, ExposureSeconds));
