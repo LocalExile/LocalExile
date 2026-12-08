@@ -59,6 +59,8 @@ public static class MapScarabPacks
             request.HandledContent.Add(Incursion);
             RollFragmentCount(request, IncursionCountStat, random);
         }
+        if (ReadyPacks(AtlasPacks))
+            RollFragmentCount(request, Stat.MapContainsXAdditionalAtlasPacks, random);
     }
 
     public static void RollFragmentCount(MapOpening request, uint name, Random random)
