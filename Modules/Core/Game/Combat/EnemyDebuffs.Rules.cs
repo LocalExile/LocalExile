@@ -703,8 +703,8 @@ public static partial class Game
         hash.Add(totemDamageTaken);
         hash.Add(fortifyDamageTaken);
         foreach (var totem in surveillance) hash.Add(totem.Id);
+        // Not the mine ids: a mine's zone entering or leaving steps just the monsters near it (the zone callbacks).
         hash.Add(mineTaken); hash.Add(mineDealt);
-        foreach (uint mine in mines) hash.Add(mine);
         if (nearbyChill)
         {
             hash.Add(playerStats.GetValueOrDefault(Stat.VirtualChillEffectPlusPct));
