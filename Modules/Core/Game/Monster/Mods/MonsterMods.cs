@@ -16,6 +16,7 @@ public static partial class Game
         MonsterModRolls = new MonsterModCatalog(Items.Mods);
         LoadMonsterChargesData();
         LoadMonsterAurasData();
+        LoadMonsterGroundAndMarkModData();
     }
 
     static bool MonsterOnLowLife(SpawnedMonster monster) => !monster.Dead && monster.Life > 0

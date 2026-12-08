@@ -657,6 +657,7 @@ public static partial class MapTorment
         uint id = kill.Monster.ObjectId;
         if (id == 0 || kill.Player.Instance is null) return;
         Game.QueueMartyrExplosionLocked(kill.Player, id, kill.Monster, kill.At);
+        Game.QueueMonsterDeathGroundLocked(kill.Player.Area, id, kill.Monster, kill.At);
         if (!Areas.TryGetValue(kill.Player.Instance, out var area)) return;
         Mark? mark;
         bool spirit;

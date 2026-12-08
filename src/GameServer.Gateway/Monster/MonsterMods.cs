@@ -523,6 +523,9 @@ public sealed class MonsterModCatalog
         "MonsterModLunarisTouched", "MonsterModSolarisTouched", "MonsterModArakaaliTouched",
         "MonsterModBrineKingTouched", "MonsterModTukohamaTouched", "MonsterModAbberathTouched",
         "MonsterModShakariTouched", "MonsterModInnocenceTouched", "MonsterModKitavaTouched",
+        "MonsterModBurningGroundOnDeath", "MonsterModBurningGroundOnDeathSanctum", "MonsterModBurningGroundTrail",
+        "MonsterModChilledGroundOnDeath", "MonsterModShockedGroundOnDeath", "MonsterModShockedGroundTrail",
+        "MonsterModApplyRandomMark",
     ];
 
     /// <summary>Whether a monster mod can be honoured (the pool's filter, and the PR's table). A mod with a buff, a
