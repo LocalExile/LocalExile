@@ -1,4 +1,6 @@
 using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
@@ -6,33 +8,126 @@ using GameServer.Modding;
 namespace GameServer.Modules.Expedition;
 
 /// <summary>
-/// Expedition NPC services for Tujen (Haggle), Gwennen (Gamble), Rog (Deal), and Dannig (Exchange):
-/// opens native vendor inventory windows priced in each faction's Expedition Artifacts, spends artifacts directly from
-/// the Expedition Locker (<c>ExpeditionStorage1</c>, row 69), inventory, or stash, and supports stock refresh using
-/// Exotic Coinage / Astragali / Scrap Metal / Burial Medallions (C→S 0x00da or <c>/expedition_refresh</c>).
+/// Expedition NPC services for Gwennen (Gamble), Tujen (Haggle), Rog (Deal), and Dannig (Exchange):
+/// opens native vendor inventory windows priced in each faction's Expedition Artifacts, persists vendor stock and
+/// per-offer haggle/discount state in <see cref="AccountStash.ModuleData"/> across Gateway restarts and module
+/// hot-reload, handles stock refresh via C→S <c>0x0171</c> (<c>ExpeditionVendorRefreshId</c>) or
+/// <c>/expedition_refresh</c>, routes Tujen haggles (<c>0x0177</c>), Rog crafting (<c>0x008a</c> + <c>0x00da</c>),
+/// Dannig discounted stack exchanges (<c>0x0173</c> + <c>0x008a</c> <c>Extra</c>), and Gwennen Ward-enabled gambles.
 /// </summary>
 public static class ExpeditionVendor
 {
     public enum VendorKind { Gwennen = 0, Tujen = 1, Rog = 2, Dannig = 3 }
 
-    sealed class ActiveVendorShop(VendorKind kind, uint npcObject, SpawnedNpc npc, uint tabId,
-        Dictionary<uint, InventoryItem> offers, Dictionary<uint, bool> gambleFlags)
+    /// <summary>Retail minimum character level (<c>ClientStrings[5864]</c> <c>ErrorTooLowLevelForExpeditionShop</c>).</summary>
+    public const int MinVendorLevel = 35;
+
+    /// <summary>Client Dannig exchange cap on owned artifacts (<c>FUN_140759c00</c>).</summary>
+    public const int MaxArtifactBalanceCap = 50000;
+
+    const uint ShopTabId = NpcShops.FirstTabId + 0x20;
+    const string StockKeyPrefix = "expedition.vendor.stock.v1.";
+
+    static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    static readonly ItemInfluence[] GambleInfluences =
+    [
+        ItemInfluence.Shaper,
+        ItemInfluence.Elder,
+        ItemInfluence.Crusader,
+        ItemInfluence.Redeemer,
+        ItemInfluence.Hunter,
+        ItemInfluence.Warlord,
+    ];
+
+    // Expedition Ward Armour uniques (world.db marks encounter_only=1; retail Gwennen can gamble them on matching Ward bases).
+    static readonly HashSet<string> GwennenExpeditionUniques = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Faithguard",
+        "Nightgrip",
+        "Olroth's Charge",
+        "Cadigan's Crown",
+        "Medved's Challenge",
+        "Vorana's March",
+    };
+
+    sealed record SavedPrice(uint Currency, uint Amount);
+
+    sealed record SavedOffer(
+        Guid Token,
+        int SlotIndex,
+        byte X,
+        byte Y,
+        CharacterSaves.SavedItem Item,
+        List<SavedPrice> Price,
+        byte DiscountPct = 0,
+        bool IsGamble = false,
+        ExpeditionTujen.HaggleState? Haggle = null);
+
+    sealed record SavedStock(int Version, List<SavedOffer> Offers);
+
+    internal sealed record VendorOffer(
+        Guid Token,
+        int SlotIndex,
+        byte X,
+        byte Y,
+        Item Item,
+        byte DiscountPct = 0,
+        bool IsGamble = false,
+        ExpeditionTujen.HaggleState? Haggle = null);
+
+    internal sealed class ActiveVendorShop(VendorKind kind, uint npcObject, SpawnedNpc npc, uint tabId,
+        Dictionary<uint, (InventoryItem InvItem, VendorOffer Offer)> offers)
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
         public VendorKind Kind { get; } = kind;
         public uint NpcObject { get; } = npcObject;
         public SpawnedNpc Npc { get; } = npc;
         public uint TabId { get; } = tabId;
-        public Dictionary<uint, InventoryItem> Offers { get; } = offers;
-        public Dictionary<uint, bool> GambleFlags { get; } = gambleFlags;
+        public Dictionary<uint, (InventoryItem InvItem, VendorOffer Offer)> Offers { get; } = offers;
         public uint Revision;
     }
 
-    static readonly ConditionalWeakTable<Player, StrongBox<ActiveVendorShop?>> ActiveShops = new();
-    static readonly ConditionalWeakTable<AccountStash, Dictionary<VendorKind, List<Item>>> StockCache = new();
-    const uint ShopTabId = NpcShops.FirstTabId + 0x20;
+    internal sealed class VendorItemPools
+    {
+        public ItemCatalog.BaseType[] WardArmour { get; }
+        public ItemCatalog.BaseType[] EquipmentWithWard { get; }
+        public ItemCatalog.BaseType[] StandardJewels { get; }
 
-    public static void ClearAll() => ActiveShops.Clear();
+        public VendorItemPools(ItemCatalog catalog)
+        {
+            var baseEq = ExpeditionTables.RewardsFor(catalog).Equipment;
+            var ward = new List<ItemCatalog.BaseType>();
+            var jewels = new List<ItemCatalog.BaseType>();
+            foreach (var t in catalog.All)
+            {
+                if (!t.Supported) continue;
+                if (t.Tags.Contains("ward_armour")) ward.Add(t);
+                else if (t.Class == "Jewel") jewels.Add(t);
+            }
+            WardArmour = [.. ward];
+            EquipmentWithWard = [.. baseEq.Concat(ward).DistinctBy(t => t.Row)];
+            StandardJewels = [.. jewels];
+        }
+    }
+
+    static readonly ConditionalWeakTable<Player, StrongBox<ActiveVendorShop?>> ActiveShops = new();
+    static readonly ConditionalWeakTable<ItemCatalog, VendorItemPools> ExtraPoolCache = new();
+
+    internal static VendorItemPools PoolsFor(ItemCatalog catalog) =>
+        ExtraPoolCache.GetValue(catalog, static c => new VendorItemPools(c));
+
+    /// <summary>Loads vendor-related client data (delegates to <see cref="ExpeditionRog.LoadGameData"/>).</summary>
+    public static void LoadGameData() => ExpeditionRog.LoadGameData();
+
+    public static void ClearAll()
+    {
+        ActiveShops.Clear();
+        ExpeditionRog.ClearAll();
+    }
 
     public static VendorKind? KindOf(string npcId) => npcId switch
     {
@@ -47,13 +142,28 @@ public static class ExpeditionVendor
         _ => null,
     };
 
-    public static bool HasActiveShop(Player player) =>
-        ActiveShops.TryGetValue(player, out var box) && box.Value is not null;
+    public static bool HasActiveShop(Player player) => GetActiveShop(player) is not null;
+
+    internal static ActiveVendorShop? GetActiveShop(Player player) =>
+        ActiveShops.TryGetValue(player, out var box) ? box.Value : null;
 
     public static void Clear(Player player)
     {
         if (ActiveShops.TryGetValue(player, out var box)) box.Value = null;
     }
+
+    /// <summary>Lifecycle hook for <c>GameEvents.PlayerEntered</c>.</summary>
+    public static Task OnPlayerEnteredAsync(Player player) => ExpeditionLocker.SyncBalancesAsync(player);
+
+    /// <summary>Lifecycle hook for <c>GameEvents.PlayerLeaving</c>.</summary>
+    public static Task OnPlayerLeavingAsync(Player player)
+    {
+        Clear(player);
+        ExpeditionRog.Clear(player);
+        return Task.CompletedTask;
+    }
+
+    static string StockKey(VendorKind kind) => StockKeyPrefix + kind;
 
     static string TabTitle(VendorKind kind) => kind switch
     {
@@ -63,54 +173,110 @@ public static class ExpeditionVendor
         _ => "Dannig's Exchange",
     };
 
-    /// <summary>Opens the Expedition vendor's stock window (S→C 0x00c0 + 0x008c).</summary>
+    /// <summary>Character-appropriate vendor item level (retail cap 86, honoring actual level without an ilvl 68 floor).</summary>
+    public static int VendorItemLevel(Player player) => Math.Clamp(player.Pools.Level, 1, 86);
+
+    internal static Item Priced(ItemCatalog.BaseType?[] artifacts, Item item, int tierIdx, int amount)
+    {
+        tierIdx = Math.Clamp(tierIdx, 0, artifacts.Length - 1);
+        var art = artifacts[tierIdx] ?? artifacts.FirstOrDefault(a => a is not null);
+        return art is null ? item : item with { Price = [(art.Hash, (uint)Math.Max(1, amount))] };
+    }
+
+    /// <summary>Computes Dannig's exact client-verified discounted artifact cost (<c>FUN_14075b340</c>:
+    /// <c>qty - (qty * discountPct) / 100</c>).</summary>
+    public static uint ComputeDannigExchangeCost(uint quantity, byte discountPct)
+    {
+        if (quantity == 0) return 0;
+        byte clampedDiscount = Math.Min(discountPct, (byte)100);
+        long cost = quantity - (quantity * (long)clampedDiscount) / 100L;
+        return (uint)Math.Max(1L, cost);
+    }
+
+    /// <summary>Opens the Expedition vendor's native stock window (S→C <c>0x028a</c>, <c>0x00c0</c>, <c>0x008c</c>, plus
+    /// <c>0x0176</c> mood bitmask for Tujen, <c>0x0173</c> discount map for Dannig, or resumed <c>0x0172</c> for Rog).</summary>
     public static async Task OpenAsync(Player player, uint npcObject, SpawnedNpc npc, VendorKind kind, bool forceRefresh = false)
     {
+        // Retail level 35 gate (ClientStrings[5864] ErrorTooLowLevelForExpeditionShop).
+        if (player.Pools.Level < MinVendorLevel)
+        {
+            await Send(player,
+                InstanceChat.ChatLine($"You must be at least level {MinVendorLevel} to access this shop."),
+                $"0x0017 expedition vendor level gate ({player.Pools.Level} < {MinVendorLevel})");
+            return;
+        }
+
         await ExpeditionLocker.SyncBalancesAsync(player);
         player.Shop = null;
         player.BenchOpen = false;
         player.ModuleWindow = null;
         player.ModuleWindowAnchor = null;
-        var stash = PersonalStashOf(player);
-        var cache = StockCache.GetValue(stash, _ => []);
-        List<Item> stock;
-        lock (cache)
+
+        var offers = LoadOrRollPersistedStock(player, kind, forceRefresh, Random.Shared);
+        var items = ItemsOf(player);
+
+        var arranged = new List<InventoryItem>(offers.Count);
+        var byId = new Dictionary<uint, (InventoryItem InvItem, VendorOffer Offer)>(offers.Count);
+        foreach (var offer in offers)
         {
-            if (forceRefresh || !cache.TryGetValue(kind, out stock!) || stock.Count == 0)
-            {
-                stock = RollStock(player, kind, Random.Shared);
-                cache[kind] = stock;
-            }
-            stock = [.. stock];
+            uint id = items.NewItemId();
+            var invItem = new InventoryItem(id, offer.X, offer.Y, offer.Item);
+            arranged.Add(invItem);
+            byId[id] = (invItem, offer);
         }
 
-        var items = ItemsOf(player);
-        var arranged = ArrangeTab(stock, items.NewItemId, out var gambleFlags, kind == VendorKind.Gwennen);
-        var active = new ActiveVendorShop(kind, npcObject, npc, ShopTabId,
-            arranged.ToDictionary(i => i.Id), gambleFlags);
+        var active = new ActiveVendorShop(kind, npcObject, npc, ShopTabId, byId);
         ActiveShops.GetOrCreateValue(player).Value = active;
 
         await Send(player,
             InstanceInventories.AddInventory(ShopTabId, NpcShops.Tab, NpcShops.Manager, arranged),
             $"0x00c0 Expedition shop tab {ShopTabId} ({TabTitle(kind)}): {arranged.Count} item(s)");
+
+        if (kind == VendorKind.Dannig)
+            await SendDannigDiscountMapAsync(player, active);
+
         player.InNpcTalk = false;
         await Send(player,
             InstanceNpcs.Dialogue(npcObject, 0, false, [ShopTabId], [new InstanceNpcs.Choice(0, TabTitle(kind))]),
             $"0x008c open {TabTitle(kind)} ({npc.Npc.Name})");
+
+        if (kind == VendorKind.Tujen)
+        {
+            await ExpeditionTujen.SendMoodBitmaskAsync(player,
+                byId.Values.Select(v => (v.Offer.SlotIndex, v.Offer.Haggle?.MoodNibble ?? (byte)4)));
+        }
+        else if (kind == VendorKind.Rog)
+        {
+            await ExpeditionRog.OnRogShopOpenedAsync(player);
+        }
     }
 
-    /// <summary>Spends 1 faction refresh currency (Exotic Coinage / Astragali / Scrap Metal / Burial Medallion)
-    /// from Expedition Locker / Inventory / Stash and rolls fresh stock.</summary>
+    static async Task SendDannigDiscountMapAsync(Player player, ActiveVendorShop active)
+    {
+        if (player.Closed || player.LeavingArea) return;
+        var entries = new List<(uint ItemId, byte Value)>();
+        foreach (var (id, (_, offer)) in active.Offers)
+        {
+            if (offer.DiscountPct > 0 && ExpeditionLocker.IsArtifact(offer.Item.TypeHash))
+                entries.Add((id, offer.DiscountPct));
+        }
+        await Send(player,
+            InstanceExpedition.VendorDiscountMap(entries),
+            $"0x0173 Dannig discount map: {entries.Count} discounted artifact offer(s)");
+    }
+
+    /// <summary>Spends 1 faction refresh currency (Astragali / Exotic Coinage / Scrap Metal / Burial Medallion)
+    /// from Expedition Locker / Inventory / Stash and rolls &amp; persists fresh stock.</summary>
     public static async Task<bool> RefreshActiveShopAsync(Player player)
     {
-        if (player.Closed || player.LeavingArea || player.Shop is not null || player.StashOpen || player.GuildStashOpen)
-            return false;
-        if (!ActiveShops.TryGetValue(player, out var box) || box.Value is not { } active)
-            return false;
+        if (!CanTransact(player)) return false;
+        if (GetActiveShop(player) is not { } active) return false;
+        if (player.Pools.Level < MinVendorLevel) return false;
+
         await active.Gate.WaitAsync();
         try
         {
-            if (!ReferenceEquals(box.Value, active)) return false;
+            if (!ReferenceEquals(GetActiveShop(player), active)) return false;
             var pools = ExpeditionTables.RewardsFor(ItemsFor(player));
             var reroll = pools.Rerolls[(int)active.Kind];
             if (reroll is null) return false;
@@ -128,53 +294,106 @@ public static class ExpeditionVendor
         finally { active.Gate.Release(); }
     }
 
-    static bool CanTransact(Player player) =>
+    internal static bool CanTransact(Player player) =>
         HasActiveShop(player) && !player.Closed && !player.LeavingArea && player.Shop is null && !player.StashOpen && !player.GuildStashOpen;
 
-    /// <summary>Handles C→S 0x0088 (Buy) while an Expedition vendor window is open.</summary>
+    /// <summary>Handles C→S <c>0x0171</c> (<see cref="InstanceItems.ExpeditionVendorRefreshId"/>, 2 bytes) while an
+    /// Expedition vendor window is open.</summary>
+    public static async Task<bool> HandleRefreshPacketAsync(Player player, byte[] bytes)
+    {
+        if (bytes is null || bytes.Length != InstanceExpedition.VendorRefreshLength) return false;
+        if (!CanTransact(player)) return false;
+        return await RefreshActiveShopAsync(player);
+    }
+
+    /// <summary>Compatibility alias forwarding to <see cref="HandleRefreshPacketAsync"/>.</summary>
+    public static Task<bool> HandleRerollPacketAsync(Player player, byte[] bytes) =>
+        HandleRefreshPacketAsync(player, bytes);
+
+    /// <summary>Handles C→S <c>0x0088</c> (Buy) while an Expedition vendor window is open.</summary>
     public static async Task<bool> HandleBuyAsync(Player player, byte[] bytes)
     {
         if (!CanTransact(player)) return false;
         if (InstanceNpcs.BuyLength(bytes) is null) return true;
         var buy = InstanceNpcs.ReadBuy(bytes);
+        var active = GetActiveShop(player);
+        if (active is null) return false;
+
+        // Tujen haggles via C->S 0x0177; Rog starts crafting deals via StartDealAsync.
+        if (active.Kind == VendorKind.Tujen) return true;
+        if (active.Kind == VendorKind.Rog)
+        {
+            await ExpeditionRog.StartDealAsync(player, buy.ItemId);
+            return true;
+        }
+
         byte? row = PlayerInventories.Row(buy.InventoryId);
-        await PurchaseAsync(player, buy.ItemId, row, buy.X, buy.Y);
+        await PurchaseAsync(player, buy.ItemId, chosenQty: buy.Extra, targetRow: row, x: buy.X, y: buy.Y);
         return true;
     }
 
-    /// <summary>Handles C→S 0x008a (Ctrl+Buy) while an Expedition vendor window is open.</summary>
+    /// <summary>Handles C→S <c>0x008a</c> (Ctrl+Buy / Rog Deal confirm / Dannig Exchange confirm with <c>Extra = chosenQty</c>)
+    /// while an Expedition vendor window is open.</summary>
     public static async Task<bool> HandleCtrlBuyAsync(Player player, byte[] bytes)
     {
         if (!CanTransact(player)) return false;
         if (InstanceNpcs.CtrlBuyLength(bytes) is null) return true;
         var buy = InstanceNpcs.ReadCtrlBuy(bytes);
-        await PurchaseAsync(player, buy.ItemId);
+        var active = GetActiveShop(player);
+        if (active is null) return false;
+
+        if (active.Kind == VendorKind.Tujen) return true;
+        if (active.Kind == VendorKind.Rog)
+        {
+            await ExpeditionRog.StartDealAsync(player, buy.ItemId);
+            return true;
+        }
+
+        await PurchaseAsync(player, buy.ItemId, chosenQty: buy.Extra);
         return true;
     }
 
-    /// <summary>Handles C→S 0x00da (Expedition vendor refresh button) while an Expedition vendor window is open.</summary>
-    public static async Task<bool> HandleRerollPacketAsync(Player player, byte[] _)
+    static async Task PurchaseAsync(Player player, uint offerId, uint chosenQty = 0, byte? targetRow = null, byte x = 0, byte y = 0)
     {
-        if (!CanTransact(player)) return false;
-        return await RefreshActiveShopAsync(player);
-    }
-
-    static async Task PurchaseAsync(Player player, uint offerId, byte? targetRow = null, byte x = 0, byte y = 0)
-    {
-        if (!ActiveShops.TryGetValue(player, out var box) || box.Value is not { } active) return;
+        if (GetActiveShop(player) is not { } active) return;
         await active.Gate.WaitAsync();
         try
         {
-            if (!ReferenceEquals(box.Value, active) || !active.Offers.TryGetValue(offerId, out var offer)) return;
+            if (!ReferenceEquals(GetActiveShop(player), active) || !active.Offers.TryGetValue(offerId, out var slot))
+                return;
+
+            var invItem = slot.InvItem;
+            var offer = slot.Offer;
+            var bought = invItem.Item;
+
+            // Dannig artifact exchange: honor chosenQty (buy.Extra), apply 0x0173 discount formula, and credit
+            // directly into ExpeditionArtifacts + S->C 0x028a without consuming main inventory space!
+            if (active.Kind == VendorKind.Dannig && ExpeditionLocker.IsArtifact(bought.TypeHash))
+            {
+                await PurchaseDannigArtifactAsync(player, active, offerId, invItem, offer, chosenQty);
+                return;
+            }
 
             var items = ItemsOf(player);
             var catalog = ItemsFor(player);
-            var bought = offer.Item;
+
+            // Support partial quantity purchase if a stackable non-artifact item is ever bought with chosenQty > 0.
+            bool partialStack = chosenQty > 0 && chosenQty < bought.StackSize && bought.StackSize > 1;
+            ushort buyQty = partialStack ? (ushort)chosenQty : bought.StackSize;
+            IReadOnlyList<(uint TypeHash, uint Amount)> requiredPrices = bought.Price;
+            if (partialStack && bought.Price is { Count: > 0 } fullPrices)
+            {
+                requiredPrices = [.. fullPrices.Select(p =>
+                {
+                    long scaled = ((long)p.Amount * buyQty + bought.StackSize - 1) / bought.StackSize;
+                    return (p.TypeHash, (uint)Math.Max(1L, scaled));
+                })];
+            }
 
             // Verify all artifact prices can be paid before rolling or mutating anything.
-            if (bought.Price is { Count: > 0 } prices)
+            if (requiredPrices is { Count: > 0 })
             {
-                foreach (var (currencyHash, cost) in prices)
+                foreach (var (currencyHash, cost) in requiredPrices)
                 {
                     if (ExpeditionLocker.AvailableCurrency(player, currencyHash) < cost)
                     {
@@ -186,17 +405,15 @@ public static class ExpeditionVendor
                 }
             }
 
-            // Gwennen gambles roll the final rarity/unique on purchase!
-            Item delivered = bought with { Price = [] };
-            if (active.GambleFlags.TryGetValue(offerId, out bool isGamble) && isGamble
-                && catalog.ByHash(delivered.TypeHash) is { } baseType)
+            // Gwennen gambles roll final rarity / unique / influence / corruption on purchase!
+            Item delivered = bought with { Price = [], StackSize = buyQty };
+            if (offer.IsGamble && catalog.ByHash(delivered.TypeHash) is { } baseType)
             {
                 delivered = RollGambleOutcome(player, baseType, delivered.ItemLevel, Random.Shared);
             }
 
-            var shape = ShapeOf(delivered) ?? new(1, 1, "");
             var receipt = new ExpeditionLocker.SpendReceipt();
-            if (bought.Price is { Count: > 0 } toMigrate && toMigrate.Any(p => ExpeditionLocker.IsArtifact(p.TypeHash)))
+            if (requiredPrices is { Count: > 0 } && requiredPrices.Any(p => ExpeditionLocker.IsArtifact(p.TypeHash)))
                 ExpeditionLocker.ReconcileLegacyLockerArtifacts(player, out receipt.MigratedIds);
 
             byte destRow = PlayerInventories.MainInventory;
@@ -205,36 +422,15 @@ public static class ExpeditionVendor
 
             Saves.Atomically(() =>
             {
-                destRow = targetRow is byte req && (req == PlayerInventories.MainInventory
-                    || (req == PlayerInventories.ExpandedInventory && ExpandedInventoryGranted(player))
-                    || req == PlayerInventories.Cursor)
-                    ? req : PlayerInventories.MainInventory;
-
-                (byte X, byte Y)? cell = null;
-                if (destRow == PlayerInventories.Cursor)
-                {
-                    if (items.Items(PlayerInventories.Cursor).Count == 0) cell = (0, 0);
-                    else destRow = PlayerInventories.MainInventory;
-                }
-                if (cell is null)
-                {
-                    if (targetRow == destRow && items.PreviewPurchase(destRow, x, y, delivered, ShapeOf, ExpandedInventoryGranted(player), allowDisplace: false) is not null)
-                        cell = (x, y);
-                    else
-                        cell = items.FreeCell(destRow, shape.Width, shape.Height, ShapeOf);
-                    if (cell is null && destRow == PlayerInventories.MainInventory && ExpandedInventoryGranted(player))
-                    {
-                        destRow = PlayerInventories.ExpandedInventory;
-                        cell = items.FreeCell(destRow, shape.Width, shape.Height, ShapeOf);
-                    }
-                }
+                var cell = FindInventoryCell(player, delivered, targetRow, x, y);
                 if (cell is not { } dest)
                 {
                     noRoom = true;
                     return;
                 }
+                destRow = dest.Row;
 
-                if (bought.Price is { Count: > 0 } toPay && !ExpeditionLocker.TrySpendInTransaction(player, toPay, receipt))
+                if (requiredPrices is { Count: > 0 } && !ExpeditionLocker.TrySpendInTransaction(player, requiredPrices, receipt))
                 {
                     insufficient = true;
                     return;
@@ -246,6 +442,7 @@ public static class ExpeditionVendor
 
             if (noRoom)
             {
+                await Send(player, InstanceItems.InventoryFull(), "0x0117 expedition purchase inventory full");
                 await Send(player, InstanceChat.ChatLine("Not enough room in your inventory for this item."),
                     "0x0017 expedition purchase inventory full");
                 return;
@@ -257,33 +454,274 @@ public static class ExpeditionVendor
                 return;
             }
 
-            active.Offers.Remove(offerId);
-            // Keep persistent league stock in sync so bought items stay removed until refreshed.
-            var stash = PersonalStashOf(player);
-            if (StockCache.TryGetValue(stash, out var cache))
-            {
-                lock (cache)
-                {
-                    if (cache.TryGetValue(active.Kind, out var list))
-                    {
-                        int idx = list.FindIndex(i => i.TypeHash == offer.Item.TypeHash && i.StackSize == offer.Item.StackSize);
-                        if (idx >= 0) list.RemoveAt(idx);
-                    }
-                }
-            }
-
             await ExpeditionLocker.SendSpendReceiptAsync(player, receipt);
             await Send(player,
                 InstanceItems.InventoryChange(PlayerInventories.InventoryId(destRow), items.NextRevision(destRow), [], [placed]),
                 $"0x00bf Expedition purchase item {placed.Id} into row {destRow} at ({placed.X}, {placed.Y})");
-            await Send(player,
-                InstanceItems.InventoryChange(active.TabId, ++active.Revision, [offerId], [], NpcShops.Manager),
-                $"0x00bf Expedition shop remove bought offer {offerId}");
+
+            if (partialStack)
+            {
+                ushort remaining = (ushort)(bought.StackSize - buyQty);
+                IReadOnlyList<(uint TypeHash, uint Amount)> remainingPrice = bought.Price is { Count: > 0 } fp
+                    ? [.. fp.Select(p => (p.TypeHash, (uint)Math.Max(1L, (long)p.Amount * remaining / bought.StackSize)))]
+                    : [];
+                Item updatedItem = bought with { StackSize = remaining, Price = remainingPrice };
+                uint updatedId = items.NewItemId();
+                var updatedInv = new InventoryItem(updatedId, invItem.X, invItem.Y, updatedItem);
+                var updatedOffer = offer with { Item = updatedItem };
+
+                active.Offers.Remove(offerId);
+                active.Offers[updatedId] = (updatedInv, updatedOffer);
+                PersistUpdateOffer(player, active.Kind, updatedOffer);
+
+                await Send(player,
+                    InstanceItems.InventoryChange(active.TabId, ++active.Revision, [offerId], [updatedInv], NpcShops.Manager),
+                    $"0x00bf Expedition shop update partial stack {offerId} -> {updatedId} (x{remaining})");
+            }
+            else
+            {
+                active.Offers.Remove(offerId);
+                PersistRemoveOffer(player, active.Kind, offer.Token);
+                await Send(player,
+                    InstanceItems.InventoryChange(active.TabId, ++active.Revision, [offerId], [], NpcShops.Manager),
+                    $"0x00bf Expedition shop remove bought offer {offerId} (token {offer.Token})");
+            }
         }
         finally { active.Gate.Release(); }
     }
 
-    static Item RollGambleOutcome(Player player, ItemCatalog.BaseType baseType, byte level, Random rng)
+    static async Task PurchaseDannigArtifactAsync(Player player, ActiveVendorShop active, uint offerId,
+        InventoryItem invItem, VendorOffer offer, uint chosenQty)
+    {
+        var bought = invItem.Item;
+        if (bought.Price is not { Count: > 0 } prices) return;
+        uint sunCurrencyHash = prices[0].TypeHash;
+        var catalog = ItemsFor(player);
+        var items = ItemsOf(player);
+
+        uint wantQty = chosenQty > 0 ? Math.Min(chosenQty, bought.StackSize) : bought.StackSize;
+        long currentBalance = ExpeditionArtifacts.Balance(player, bought.TypeHash);
+        long maxAdd = Math.Max(0L, MaxArtifactBalanceCap - currentBalance);
+        uint qty = (uint)Math.Min(wantQty, maxAdd);
+        if (qty == 0)
+        {
+            await Send(player,
+                InstanceChat.ChatLine("You cannot hold any more of this Expedition Artifact (50,000 cap)."),
+                "0x0017 Dannig exchange balance cap");
+            return;
+        }
+
+        uint cost = ComputeDannigExchangeCost(qty, offer.DiscountPct);
+        if (ExpeditionLocker.AvailableCurrency(player, sunCurrencyHash) < cost)
+        {
+            string name = catalog.ByHash(sunCurrencyHash)?.Name ?? "Sun Artifacts";
+            await Send(player,
+                InstanceChat.ChatLine($"Not enough {name} (need {cost})."),
+                "0x0017 Dannig exchange insufficient Sun Artifacts");
+            return;
+        }
+
+        var receipt = new ExpeditionLocker.SpendReceipt();
+        ExpeditionLocker.ReconcileLegacyLockerArtifacts(player, out receipt.MigratedIds);
+
+        bool paid = false;
+        Saves.Atomically(() =>
+        {
+            if (!ExpeditionLocker.TrySpendInTransaction(player, [(sunCurrencyHash, cost)], receipt))
+                return;
+            ExpeditionArtifacts.Credit(player, new Dictionary<uint, int> { [bought.TypeHash] = (int)qty });
+            receipt.AccountChanged = true;
+            paid = true;
+        });
+
+        if (!paid)
+        {
+            await Send(player,
+                InstanceChat.ChatLine("Unable to complete exchange: insufficient Sun Artifacts."),
+                "0x0017 Dannig exchange payment failed");
+            return;
+        }
+
+        await ExpeditionLocker.SendSpendReceiptAsync(player, receipt);
+
+        if (qty < bought.StackSize)
+        {
+            ushort remaining = (ushort)(bought.StackSize - qty);
+            uint remainingCost = ComputeDannigExchangeCost(remaining, offer.DiscountPct);
+            Item updatedItem = bought with
+            {
+                StackSize = remaining,
+                Price = [(sunCurrencyHash, remainingCost)],
+            };
+            uint updatedId = items.NewItemId();
+            var updatedInv = new InventoryItem(updatedId, invItem.X, invItem.Y, updatedItem);
+            var updatedOffer = offer with { Item = updatedItem };
+
+            active.Offers.Remove(offerId);
+            active.Offers[updatedId] = (updatedInv, updatedOffer);
+            PersistUpdateOffer(player, VendorKind.Dannig, updatedOffer);
+
+            await Send(player,
+                InstanceItems.InventoryChange(active.TabId, ++active.Revision, [offerId], [updatedInv], NpcShops.Manager),
+                $"0x00bf Dannig shop partial exchange {offerId} -> {updatedId} (remaining x{remaining})");
+        }
+        else
+        {
+            active.Offers.Remove(offerId);
+            PersistRemoveOffer(player, VendorKind.Dannig, offer.Token);
+            await Send(player,
+                InstanceItems.InventoryChange(active.TabId, ++active.Revision, [offerId], [], NpcShops.Manager),
+                $"0x00bf Dannig shop remove exhausted artifact exchange {offerId}");
+        }
+
+        // Refresh client 0x0173 discount map whenever Dannig shop IDs change.
+        await SendDannigDiscountMapAsync(player, active);
+    }
+
+    internal static (byte Row, byte X, byte Y)? FindInventoryCell(Player player, Item item, byte? targetRow = null, byte x = 0, byte y = 0)
+    {
+        var items = ItemsOf(player);
+        var shape = ShapeOf(item) ?? new(1, 1, "");
+        bool expanded = ExpandedInventoryGranted(player);
+
+        byte destRow = targetRow is byte req && (req == PlayerInventories.MainInventory
+            || (req == PlayerInventories.ExpandedInventory && expanded)
+            || req == PlayerInventories.Cursor)
+            ? req : PlayerInventories.MainInventory;
+
+        if (destRow == PlayerInventories.Cursor)
+        {
+            if (items.Items(PlayerInventories.Cursor).Count == 0)
+                return (PlayerInventories.Cursor, 0, 0);
+            destRow = PlayerInventories.MainInventory;
+        }
+
+        if (targetRow == destRow
+            && items.PreviewPurchase(destRow, x, y, item, ShapeOf, expanded, allowDisplace: false) is not null)
+            return (destRow, x, y);
+
+        if (items.FreeCell(destRow, shape.Width, shape.Height, ShapeOf) is { } cell)
+            return (destRow, cell.X, cell.Y);
+
+        if (destRow == PlayerInventories.MainInventory && expanded
+            && items.FreeCell(PlayerInventories.ExpandedInventory, shape.Width, shape.Height, ShapeOf) is { } expCell)
+            return (PlayerInventories.ExpandedInventory, expCell.X, expCell.Y);
+
+        return null;
+    }
+
+    // --- Stock Persistence (AccountStash.ModuleData, survives Gateway restarts & module hot-reload) ---
+
+    static List<VendorOffer> LoadOrRollPersistedStock(Player player, VendorKind kind, bool forceRefresh, Random rng)
+    {
+        var stash = PersonalStashOf(player);
+        var catalog = ItemsFor(player);
+        string key = StockKey(kind);
+
+        if (!forceRefresh && stash.ModuleData(key) is { Length: > 0 } existingJson)
+        {
+            var loaded = DeserializeStock(existingJson, catalog);
+            if (loaded is { Count: > 0 })
+                return loaded;
+        }
+
+        var rolled = RollVendorOffers(player, kind, rng);
+        string serialized = SerializeStock(rolled, catalog.Mods);
+        stash.ChangeModuleData(key, _ => serialized);
+        return rolled;
+    }
+
+    internal static void PersistRemoveOffer(Player player, VendorKind kind, Guid token)
+    {
+        var stash = PersonalStashOf(player);
+        var catalog = ItemsFor(player);
+        string key = StockKey(kind);
+        stash.ChangeModuleData(key, raw =>
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return null;
+            SavedStock? saved;
+            try { saved = JsonSerializer.Deserialize<SavedStock>(raw, JsonOpts); }
+            catch { return null; }
+            if (saved?.Offers is null) return null;
+            int removed = saved.Offers.RemoveAll(e => e.Token == token);
+            if (removed == 0) return null;
+            return JsonSerializer.Serialize(saved, JsonOpts);
+        });
+    }
+
+    internal static void PersistUpdateOffer(Player player, VendorKind kind, VendorOffer updated)
+    {
+        var stash = PersonalStashOf(player);
+        var catalog = ItemsFor(player);
+        string key = StockKey(kind);
+        stash.ChangeModuleData(key, raw =>
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return null;
+            SavedStock? saved;
+            try { saved = JsonSerializer.Deserialize<SavedStock>(raw, JsonOpts); }
+            catch { return null; }
+            if (saved?.Offers is null) return null;
+            int idx = saved.Offers.FindIndex(e => e.Token == updated.Token);
+            if (idx < 0) return null;
+            saved.Offers[idx] = ToSavedOffer(updated, catalog.Mods);
+            return JsonSerializer.Serialize(saved, JsonOpts);
+        });
+    }
+
+    static SavedOffer ToSavedOffer(VendorOffer offer, ModCatalog mods) => new(
+        Token: offer.Token,
+        SlotIndex: offer.SlotIndex,
+        X: offer.X,
+        Y: offer.Y,
+        Item: CharacterSaves.ToSaved(offer.Item, mods),
+        Price: [.. offer.Item.Price.Select(p => new SavedPrice(p.TypeHash, p.Amount))],
+        DiscountPct: offer.DiscountPct,
+        IsGamble: offer.IsGamble,
+        Haggle: offer.Haggle);
+
+    static string SerializeStock(IReadOnlyList<VendorOffer> offers, ModCatalog mods)
+    {
+        var list = new List<SavedOffer>(offers.Count);
+        for (int i = 0; i < offers.Count; i++)
+            list.Add(ToSavedOffer(offers[i], mods));
+        return JsonSerializer.Serialize(new SavedStock(1, list), JsonOpts);
+    }
+
+    static List<VendorOffer>? DeserializeStock(string raw, ItemCatalog catalog)
+    {
+        try
+        {
+            var saved = JsonSerializer.Deserialize<SavedStock>(raw, JsonOpts);
+            if (saved?.Offers is null) return null;
+            var result = new List<VendorOffer>(saved.Offers.Count);
+            foreach (var entry in saved.Offers)
+            {
+                if (catalog.ByHash(entry.Item.Type) is not { Supported: true }) continue;
+                var restored = CharacterSaves.FromSaved(entry.Item, catalog) with
+                {
+                    Price = entry.Price is null ? [] : [.. entry.Price.Select(p => (p.Currency, p.Amount))],
+                };
+                result.Add(new VendorOffer(
+                    Token: entry.Token,
+                    SlotIndex: entry.SlotIndex,
+                    X: entry.X,
+                    Y: entry.Y,
+                    Item: restored,
+                    DiscountPct: entry.DiscountPct,
+                    IsGamble: entry.IsGamble,
+                    Haggle: entry.Haggle));
+            }
+            return result;
+        }
+        catch { return null; }
+    }
+
+    // --- Gwennen Gambling & Vendor Stock Generation ---
+
+    /// <summary>Rolls Gwennen's gamble outcome for <paramref name="baseType"/> at <paramref name="level"/>:
+    /// retail-informed Unique roll (including Expedition Ward uniques on matching Ward bases), weighted Normal / Magic /
+    /// Rare rarity, and small chances for Shaper/Elder/Conqueror influence, quality, or corruption.</summary>
+    public static Item RollGambleOutcome(Player player, ItemCatalog.BaseType baseType, byte level, Random rng)
     {
         var catalog = ItemsFor(player);
         var rolls = RollsFor(player);
@@ -292,162 +730,222 @@ public static class ExpeditionVendor
         var league = LeagueFor(player);
         var context = DropContext.Container(areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
 
-        // ~8% chance to hit a real drop-eligible Unique of this base type (Gwennen gamble feel).
-        if (rng.Next(100) < LootConstants.Get("expedition.gamble.unique_chance_pct", 8))
+        double uniquePct = LootConstants.Get("expedition.gamble.unique_chance_pct", 8);
+        if (league.HardMode) uniquePct *= 0.4;
+        if (rng.NextDouble() * 100.0 < uniquePct)
         {
+            bool isWardBase = baseType.Tags.Contains("ward_armour");
             var matching = uniques.All
                 .Where(u => u.BaseTypeId.Equals(baseType.Id, StringComparison.OrdinalIgnoreCase)
-                    && drops.IsDropEligibleUnique(u, level, context))
+                    && (drops.IsDropEligibleUnique(u, level, context)
+                        || (isWardBase && GwennenExpeditionUniques.Contains(u.Name))))
                 .ToArray();
-            if (matching.Length > 0 && drops.PickUnique(matching, rng, level, context) is { } chosen
-                && uniques.Create(chosen, rng) is { } uniqueItem)
-                return uniqueItem with { ItemLevel = level, Identified = true };
+            if (matching.Length > 0)
+            {
+                var chosen = drops.PickUnique(matching, rng, level, context)
+                    ?? matching[rng.Next(matching.Length)];
+                if (uniques.Create(chosen, rng) is { } uniqueItem)
+                    return uniqueItem with { ItemLevel = level, Identified = true };
+            }
         }
+
         var (sockets, links) = catalog.DropSockets(baseType, level, rng);
-        var rarity = rng.Next(100) < 60 ? ItemRarity.Rare : ItemRarity.Magic;
-        var item = ItemCatalog.Create(baseType, sockets, links, random: rng) with { ItemLevel = level };
-        return rolls.Roll(item, rarity, rng) with { Identified = true };
+        byte quality = baseType.Components.Contains("Quality") && rng.Next(100) < 15
+            ? (byte)rng.Next(1, 21) : (byte)0;
+        ItemInfluence influence = level >= 68 && !baseType.Components.Contains("Flask") && rng.Next(100) < 4
+            ? GambleInfluences[rng.Next(GambleInfluences.Length)] : ItemInfluence.None;
+
+        var item = ItemCatalog.Create(baseType, sockets, links, random: rng) with
+        {
+            ItemLevel = level,
+            Quality = quality,
+            Influences = influence,
+        };
+
+        int rarityRoll = rng.Next(100);
+        ItemRarity rarity = rarityRoll < 20 ? ItemRarity.Normal : rarityRoll < 55 ? ItemRarity.Magic : ItemRarity.Rare;
+        if (rarity != ItemRarity.Normal)
+            item = rolls.Roll(item, rarity, rng);
+        item = item with { Identified = true };
+
+        // Small retail-like Gwennen chance (~5%) for a corrupted gamble outcome.
+        if (baseType.CanBeCorrupted && rng.Next(100) < 5
+            && VaalCorruption.Apply(catalog, rolls, uniques, maps: null, uniqueWeight: null, item, rng) is { } corrupted
+            && !ReferenceEquals(corrupted, VaalCorruption.Destroyed))
+        {
+            item = corrupted with { Identified = true };
+        }
+
+        return item;
     }
 
-    static List<Item> RollStock(Player player, VendorKind kind, Random rng)
+    static List<VendorOffer> RollVendorOffers(Player player, VendorKind kind, Random rng)
     {
-        var catalog = ItemsFor(player);
-        var drops = DropsFor(player);
-        var rolls = RollsFor(player);
-        var league = LeagueFor(player);
-        var pools = ExpeditionTables.RewardsFor(catalog);
-        int level = Math.Clamp(Math.Max(player.Pools.Level, 68), 1, 86);
-        var context = DropContext.Container(areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
-        var artifacts = pools.Artifacts[(int)kind];
-        var result = new List<Item>();
-
-        Item Priced(Item item, int tierIdx, int amount)
-        {
-            tierIdx = Math.Clamp(tierIdx, 0, artifacts.Length - 1);
-            var art = artifacts[tierIdx] ?? artifacts.FirstOrDefault(a => a is not null);
-            return art is null ? item : item with { Price = [(art.Hash, (uint)Math.Max(1, amount))] };
-        }
+        int level = VendorItemLevel(player);
+        bool hardMode = LeagueFor(player).HardMode;
+        var raw = new List<(Item Item, byte DiscountPct, bool IsGamble)>();
 
         switch (kind)
         {
             case VendorKind.Tujen:
-            {
-                // Currency stacks, Stacked Decks, Scarabs, Fossils, Essences, Catalysts, Oils, Gems.
-                for (int i = 0; i < 10; i++)
-                {
-                    if (drops.CurrencyDrop(level, rng, weights: null, context: context) is not { } d) continue;
-                    int stack = d.Type.MaxStack > 1 ? Math.Min(d.Type.MaxStack, rng.Next(1, 6)) : 1;
-                    int tier = rng.Next(100) switch { < 45 => 0, < 80 => 1, < 95 => 2, _ => 3 };
-                    int cost = rng.Next(8, 35) * stack;
-                    result.Add(Priced(d.Item with { StackSize = (ushort)stack, ItemLevel = (byte)level }, tier, cost));
-                }
-                if (pools.StackedDeck is { } sd)
-                {
-                    int stack = rng.Next(2, 6);
-                    result.Add(Priced(ItemCatalog.Create(sd) with { StackSize = (ushort)stack, ItemLevel = (byte)level }, 1, stack * 18));
-                }
-                for (int i = 0; i < 3; i++)
-                {
-                    if (pools.Essences.Length > 0)
-                    {
-                        var ess = pools.Essences[rng.Next(pools.Essences.Length)];
-                        result.Add(Priced(ItemCatalog.Create(ess) with { StackSize = (ushort)rng.Next(1, 4), ItemLevel = (byte)level }, 1, rng.Next(15, 45)));
-                    }
-                    if (pools.Fossils.Length > 0 && i < 2)
-                    {
-                        var fos = pools.Fossils[rng.Next(pools.Fossils.Length)];
-                        result.Add(Priced(ItemCatalog.Create(fos) with { StackSize = (ushort)rng.Next(1, 3), ItemLevel = (byte)level }, 2, rng.Next(12, 30)));
-                    }
-                }
-                if (drops.Scarab(rng, level, null, null, context) is { } scarab)
-                    result.Add(Priced(scarab.Item with { ItemLevel = (byte)level }, 2, rng.Next(20, 50)));
-                if (pools.BlightOils.Length > 0)
-                {
-                    var oil = pools.BlightOils[rng.Next(pools.BlightOils.Length)];
-                    result.Add(Priced(ItemCatalog.Create(oil) with { StackSize = 1, ItemLevel = (byte)level }, 1, rng.Next(15, 40)));
-                }
-                if (pools.Catalysts.Length > 0)
-                {
-                    var cat = pools.Catalysts[rng.Next(pools.Catalysts.Length)];
-                    result.Add(Priced(ItemCatalog.Create(cat) with { StackSize = (ushort)rng.Next(2, 6), ItemLevel = (byte)level }, 1, rng.Next(20, 45)));
-                }
-                if (drops.GemDrop(level, rng, supportsOnly: false, context) is { } gem)
-                    result.Add(Priced(gem.Item with { Quality = (byte)rng.Next(10, 21) }, 2, rng.Next(25, 60)));
+                foreach (var item in ExpeditionTujen.RollStock(player, level, hardMode, rng))
+                    raw.Add((item, 0, false));
                 break;
-            }
-
-            case VendorKind.Gwennen:
-            {
-                var eq = pools.Equipment.Where(t => t.DropLevel <= level).ToArray();
-                if (eq.Length == 0) eq = pools.Equipment;
-                for (int i = 0; i < 16 && eq.Length > 0; i++)
-                {
-                    var type = eq[rng.Next(eq.Length)];
-                    var (sockets, links) = catalog.DropSockets(type, level, rng);
-                    var item = ItemCatalog.Create(type, sockets, links, random: rng) with { ItemLevel = (byte)level, Identified = true };
-                    int tier = type.DropLevel >= 65 ? 2 : type.DropLevel >= 40 ? 1 : 0;
-                    int cost = rng.Next(12, 40);
-                    result.Add(Priced(item, tier, cost));
-                }
-                break;
-            }
 
             case VendorKind.Rog:
-            {
-                var eq = pools.Equipment.Where(t => t.DropLevel <= level).ToArray();
-                if (eq.Length == 0) eq = pools.Equipment;
-                for (int i = 0; i < 12 && eq.Length > 0; i++)
-                {
-                    var type = eq[rng.Next(eq.Length)];
-                    var (sockets, links) = catalog.DropSockets(type, level, rng);
-                    var item = ItemCatalog.Create(type, sockets, links, random: rng) with { ItemLevel = (byte)Math.Min(86, level + 2) };
-                    item = rolls.Roll(item, ItemRarity.Rare, rng) with { Identified = true };
-                    int tier = i < 4 ? 0 : i < 8 ? 1 : 2;
-                    int cost = rng.Next(20, 65);
-                    result.Add(Priced(item, tier, cost));
-                }
+                foreach (var item in ExpeditionRog.RollStock(player, level, hardMode, rng))
+                    raw.Add((item, 0, false));
                 break;
-            }
+
+            case VendorKind.Gwennen:
+                foreach (var item in RollGwennenStock(player, level, hardMode, rng))
+                    raw.Add((item, 0, true));
+                break;
 
             case VendorKind.Dannig:
-            {
-                // Exchange Sun Artifacts for other factions' Artifacts, Refresh Currencies, and Expedition Logbooks!
-                for (int f = 0; f < 3; f++)
-                {
-                    for (int t = 0; t < 4; t++)
-                    {
-                        if (pools.Artifacts[f][t] is not { } otherArt) continue;
-                        int qty = t switch { 0 => rng.Next(25, 60), 1 => rng.Next(15, 40), 2 => rng.Next(8, 25), _ => rng.Next(4, 12) };
-                        int cost = Math.Max(4, (int)Math.Round(qty * 0.75));
-                        result.Add(Priced(ItemCatalog.Create(otherArt) with { StackSize = (ushort)qty }, t, cost));
-                    }
-                    if (pools.Rerolls[f] is { } reroll)
-                    {
-                        int qty = rng.Next(1, 4);
-                        result.Add(Priced(ItemCatalog.Create(reroll) with { StackSize = (ushort)qty }, 2, qty * 30));
-                    }
-                }
-                for (int b = 0; b < 3; b++)
-                {
-                    if (ExpeditionLogbooks.Create(level, rng, false) is { } book)
-                        result.Add(Priced(book, 3, rng.Next(35, 75)));
-                }
+                raw.AddRange(RollDannigStock(player, level, hardMode, rng));
                 break;
-            }
+        }
+
+        return ArrangeOffers(raw, kind, rng);
+    }
+
+    static List<Item> RollGwennenStock(Player player, int level, bool hardMode, Random rng)
+    {
+        var catalog = ItemsFor(player);
+        var pools = ExpeditionTables.RewardsFor(catalog);
+        var vendorPools = PoolsFor(catalog);
+        var artifacts = pools.Artifacts[(int)VendorKind.Gwennen];
+
+        // ExpeditionNPCs row 0 (Gambler): 16 items normal, 10 Ruthless.
+        int count = hardMode ? 10 : 16;
+        var eq = vendorPools.EquipmentWithWard.Where(t => t.DropLevel <= level).ToArray();
+        if (eq.Length == 0) eq = vendorPools.EquipmentWithWard;
+        var ward = vendorPools.WardArmour.Where(t => t.DropLevel <= level).ToArray();
+        var result = new List<Item>(count);
+
+        for (int i = 0; i < count && eq.Length > 0; i++)
+        {
+            var type = ward.Length > 0 && rng.Next(100) < 12
+                ? ward[rng.Next(ward.Length)]
+                : eq[rng.Next(eq.Length)];
+            var (sockets, links) = catalog.DropSockets(type, level, rng);
+            var item = ItemCatalog.Create(type, sockets, links, random: rng) with { ItemLevel = (byte)level, Identified = true };
+            int tier = type.DropLevel >= 72 ? 3 : type.DropLevel >= 58 ? 2 : type.DropLevel >= 35 ? 1 : 0;
+            int cost = tier switch
+            {
+                0 => rng.Next(15, 45),
+                1 => rng.Next(15, 42),
+                2 => rng.Next(12, 36),
+                _ => rng.Next(8, 26),
+            };
+            result.Add(Priced(artifacts, item, tier, cost));
         }
 
         return result;
     }
 
-    static List<InventoryItem> ArrangeTab(IReadOnlyList<Item> stock, Func<uint> nextId,
-        out Dictionary<uint, bool> gambleFlags, bool isGamble)
+    static List<(Item Item, byte DiscountPct, bool IsGamble)> RollDannigStock(Player player, int level, bool hardMode, Random rng)
     {
-        gambleFlags = [];
+        var catalog = ItemsFor(player);
+        var pools = ExpeditionTables.RewardsFor(catalog);
+        var sunArtifacts = pools.Artifacts[(int)VendorKind.Dannig];
+        var result = new List<(Item, byte, bool)>();
+
+        // 1. Weighted random subset of other-faction artifact exchanges (6..10 normal, 3..5 Ruthless — NOT all 12 every time!).
+        var candidates = new List<(int Faction, int Tier, int Weight)>();
+        int[] tierWeights = [35, 30, 22, 13];
+        for (int f = 0; f < 3; f++)
+        {
+            for (int t = 0; t < 4; t++)
+            {
+                if (pools.Artifacts[f][t] is not null && sunArtifacts[t] is not null)
+                    candidates.Add((f, t, tierWeights[t]));
+            }
+        }
+
+        int artifactOffers = Math.Min(candidates.Count, hardMode ? rng.Next(3, 6) : rng.Next(6, 11));
+        for (int i = 0; i < artifactOffers && candidates.Count > 0; i++)
+        {
+            int totalW = candidates.Sum(c => c.Weight);
+            int roll = rng.Next(totalW);
+            int pickIdx = 0;
+            for (int c = 0; c < candidates.Count; c++)
+            {
+                roll -= candidates[c].Weight;
+                if (roll < 0) { pickIdx = c; break; }
+            }
+            var (f, t, _) = candidates[pickIdx];
+            candidates.RemoveAt(pickIdx);
+
+            var otherArt = pools.Artifacts[f][t]!;
+            int qty = t switch
+            {
+                0 => hardMode ? rng.Next(15, 40) : rng.Next(30, 81),
+                1 => hardMode ? rng.Next(10, 30) : rng.Next(20, 56),
+                2 => hardMode ? rng.Next(6, 20) : rng.Next(10, 36),
+                _ => hardMode ? rng.Next(3, 10) : rng.Next(5, 19),
+            };
+            byte discountPct = RollDannigDiscountPct(rng);
+            uint fullCost = ComputeDannigExchangeCost((uint)qty, discountPct);
+            var item = Priced(sunArtifacts, ItemCatalog.Create(otherArt) with { StackSize = (ushort)qty }, t, (int)fullCost);
+            result.Add((item, discountPct, false));
+        }
+
+        // 2. Weighted random subset of other-faction reroll currencies (1..3 normal, 0..2 Ruthless).
+        // Each offer is StackSize = 1 so clicking uses direct Item.Price instead of the 1:1 artifact exchange modal.
+        int rerollCount = hardMode ? rng.Next(0, 3) : rng.Next(1, 4);
+        var rerollFactions = Enumerable.Range(0, 3).Where(f => pools.Rerolls[f] is not null).ToList();
+        for (int i = 0; i < rerollCount && rerollFactions.Count > 0; i++)
+        {
+            int idx = rng.Next(rerollFactions.Count);
+            int f = rerollFactions[idx];
+            rerollFactions.RemoveAt(idx);
+            var reroll = pools.Rerolls[f]!;
+            byte discountPct = RollDannigDiscountPct(rng);
+            int baseCost = rng.Next(24, 46);
+            int discountedCost = Math.Max(8, baseCost - baseCost * discountPct / 100);
+            var item = Priced(sunArtifacts, ItemCatalog.Create(reroll) with { StackSize = 1 }, 2, discountedCost);
+            result.Add((item, 0, false));
+        }
+
+        // 3. Rare discounted Expedition Logbooks (0..2 normal: 35% 0, 45% 1, 20% 2; rarer in Ruthless).
+        int bookRoll = rng.Next(100);
+        int bookCount = hardMode ? (bookRoll < 70 ? 0 : 1) : (bookRoll < 35 ? 0 : bookRoll < 80 ? 1 : 2);
+        int bookLevel = Math.Clamp(level, 1, 83);
+        for (int b = 0; b < bookCount; b++)
+        {
+            if (ExpeditionLogbooks.Create(bookLevel, rng, false) is not { } book) continue;
+            byte discountPct = RollDannigDiscountPct(rng);
+            int tier = rng.Next(100) < 60 ? 3 : 2;
+            int baseCost = tier == 3 ? rng.Next(38, 78) : rng.Next(55, 110);
+            int discountedCost = Math.Max(15, baseCost - baseCost * discountPct / 100);
+            result.Add((Priced(sunArtifacts, book, tier, discountedCost), 0, false));
+        }
+
+        return result;
+    }
+
+    static byte RollDannigDiscountPct(Random rng)
+    {
+        int r = rng.Next(100);
+        if (r < 25) return 0;
+        if (r < 65) return (byte)rng.Next(5, 16);
+        if (r < 90) return (byte)rng.Next(16, 26);
+        return (byte)rng.Next(26, 36);
+    }
+
+    static List<VendorOffer> ArrangeOffers(IReadOnlyList<(Item Item, byte DiscountPct, bool IsGamble)> raw,
+        VendorKind kind, Random rng)
+    {
         int w = NpcShops.Tab.Width, h = NpcShops.Tab.Height;
         bool[,] used = new bool[w, h];
-        var placed = new List<InventoryItem>();
-        foreach (var item in stock)
+        var placed = new List<VendorOffer>(raw.Count);
+        int slotIndex = 0;
+
+        foreach (var (item, discountPct, isGamble) in raw)
         {
+            if (kind == VendorKind.Tujen && slotIndex >= ExpeditionTujen.MaxSlots) break;
             var shape = ShapeOf(item) ?? new(1, 1, "");
             bool fit = false;
             for (int x = 0; x + shape.Width <= w && !fit; x++)
@@ -462,9 +960,23 @@ public static class ExpeditionVendor
                     for (int dx = 0; dx < shape.Width; dx++)
                         for (int dy = 0; dy < shape.Height; dy++)
                             used[x + dx, y + dy] = true;
-                    uint id = nextId();
-                    placed.Add(new(id, (byte)x, (byte)y, item));
-                    if (isGamble) gambleFlags[id] = true;
+
+                    ExpeditionTujen.HaggleState? haggle = null;
+                    if (kind == VendorKind.Tujen)
+                    {
+                        uint ask = item.Price is { Count: > 0 } p ? Math.Max(1u, p[0].Amount) : 10u;
+                        haggle = ExpeditionTujen.CreateHaggleState(ask, rng);
+                    }
+
+                    placed.Add(new VendorOffer(
+                        Token: Guid.NewGuid(),
+                        SlotIndex: slotIndex++,
+                        X: (byte)x,
+                        Y: (byte)y,
+                        Item: item,
+                        DiscountPct: discountPct,
+                        IsGamble: isGamble,
+                        Haggle: haggle));
                     fit = true;
                 }
             }
