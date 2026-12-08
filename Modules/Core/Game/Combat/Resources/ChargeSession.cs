@@ -298,6 +298,8 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
     {
         SettleDegeneration(now);
         observed[Stat.KeystoneQuietMight] = stats(Stat.KeystoneQuietMight);
+        foreach (var type in Charges.Types)
+            observed[ChargeGains.ToMaximumStat(type)] = stats(ChargeGains.ToMaximumStat(type));
         observed[Stat.KeystoneConduit] = stats(Stat.KeystoneConduit);
         observed[Stat.EnduranceOnlyConduit] = stats(Stat.EnduranceOnlyConduit);
         if (e is ChargeEvent.WhenHit) { LastHitAt = now; Degeneration.HitUntil = now + RecentlySeconds; }
