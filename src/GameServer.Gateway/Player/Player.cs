@@ -969,6 +969,9 @@ public sealed class LockstepAttack(int action, uint targetId, SpawnedMonster? ta
     public Func<double>? GroundAttackSeconds { get; init; }
     // Full attack duration delegate used to clamp LockstepBusyUntil when a walk-up reaches its swing.
     public Func<double>? AttackSeconds { get; init; }
+    // Run in the frame the walk-up reaches its goal, with the action's start there: a use that is not a swing (a spell
+    // walked up to its range) sets its own hold.
+    public Action<double>? OnSwing { get; init; }
     // Placed where its 0x1ab went out and not decided yet: the step pass tests its goal every frame.
     public bool Open;
     // When MoveTo's search timer (+0x55c) last started (Game.StepWalkUp).

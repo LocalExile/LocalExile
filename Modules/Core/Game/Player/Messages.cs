@@ -495,6 +495,7 @@ public static partial class Game
                 if (castTask is { IsCompletedSuccessfully: true, Result: false }) continue;
                 Mark("cast");
                 bool acknowledged = false;
+                bool silentUse = cast && player.Connection.LockstepClient && TakeSilentLockstepUse(player, use.Slot);
                 bool predictedLeap = cast && PredictsLeapSlam(player, SkillsFor(player).EffectId(gem.Effect), use.Slot);
                 Func<Task> echo = async () =>
                 {
@@ -503,7 +504,13 @@ public static partial class Game
                         ? SkillAcknowledgementAllowed(player, gem.Effect, use.SkillId,
                             () => cooldownUse?.CommitNativeUse(player, use.SkillId) ?? PlayerActionCurrent(player, action))
                         : (cooldownUse?.CommitNativeUse(player, use.SkillId) ?? PlayerActionCurrent(player, action));
-                    if (predictedLeap)
+                    // A walked-up spell's cast: the client's action has run since its walk-up's 0x1ab (StartLockstepGroundSpell).
+                    if (silentUse)
+                    {
+                        Interlocked.Exchange(ref startCharge, null)?.Invoke();
+                        EchoStill();
+                    }
+                    else if (predictedLeap)
                         await Send(player, [], echoLog, still: EchoStill, atGate: () =>
                         {
                             Interlocked.Exchange(ref startCharge, null)?.Invoke();
