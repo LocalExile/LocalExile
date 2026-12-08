@@ -636,9 +636,10 @@ public static class CurrencyEffects
     public static int MaximumSockets(Item item, ItemCatalog.BaseType type)
     {
         int levelLimit = item.ItemLevel >= 50 ? 6 : item.ItemLevel >= 35 ? 5 : item.ItemLevel >= 25 ? 4 : item.ItemLevel >= 2 ? 3 : 2;
-        int limit = Math.Min(SocketCapacity(item, type), levelLimit);
-        // The item's own local maximum-sockets modifier (a Heist enchant's -3); never below one socket.
-        return limit == 0 ? 0 : Math.Max(1, limit + ItemModStats.LocalValue(item, Program.Items.Mods, Stat.LocalMaximumSocketsPlus));
+        // The item's own local maximum-sockets modifier (a Heist enchant's -3) lowers the base's capacity, not the
+        // item-level limit: a six-socket base at item level 30 with -3 keeps three.
+        int capacity = LocalSocketCapacity(item, type);
+        return capacity == 0 ? 0 : Math.Min(capacity, levelLimit);
     }
 
     /// <summary>The base's socket capacity plus the item's own local maximum-sockets modifier (a Heist enchant's -3), never
