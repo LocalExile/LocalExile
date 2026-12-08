@@ -31,6 +31,9 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
     // What a kill recovers (RecoverOnKill), from the same stat snapshot as this configuration.
     public KillRecovery OnKill { get; set; }
     public int LifeOnIgnite { get; private set; }
+    /// <summary>When running Life leech was last removed because Life became full (Leech Mastery's "Leech was removed
+    /// by Filling Unreserved Life").</summary>
+    public double LifeRemovedByFillingAt { get; private set; } = double.NegativeInfinity;
 
     /// <summary>Leeching of a resource started or stopped (the stats that read it follow).</summary>
     public Action? Changed;
@@ -221,7 +224,11 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
         }
         if (shield) pendingShieldRecovery = 0;
         if (mana) ManaInstantCarry = 0;
-        if (life && !keepLife && !lifeRecoveryRedirected) Life.Clear(now);
+        if (life && !keepLife && !lifeRecoveryRedirected)
+        {
+            if (Life.Active(now)) LifeRemovedByFillingAt = now;
+            Life.Clear(now);
+        }
         if (mana) Mana.Clear(now);
         if (shield && !keepEnergyShield)
         {

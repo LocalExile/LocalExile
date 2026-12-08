@@ -270,6 +270,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Retaliation Mastery's cost efficiency, debilitate on hit and random usable retaliation skill apply.
   Arsenal of Vengeance makes damaging retaliation skills usable on every sixth enemy hit.
   Armour and Energy Shield Mastery recovers 5% of Energy Shield over 1 second on enemy physical hits.
+  Leech Mastery recoups 25% of damage taken as Life after Leech was removed by filling Life recently.
 - Weapon-local Bloodseeker instant Life leech, Elder life gained against blinded enemies and culling against bleeding
   enemies, and Nametaker critical multiplier and instant leech follow the hand that makes the hit.
 - Replica Innsbury Edge supplies its local Withered chance to accepted weapon hits on the server. Live checks pending.

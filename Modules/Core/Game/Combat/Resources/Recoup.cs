@@ -128,7 +128,11 @@ public static partial class Game
         int Get(uint key) => stats.GetValueOrDefault(key);
         int whileFrozen = Get(Stat.DamageTakenWhileFrozenRecoupedAsLifePct);
         if (whileFrozen != 0 && player.ElementalAilments.FreezeStatusUntil(now) <= now) whileFrozen = 0;
-        double lifeAmount = UnscaledLifeRecoup(Get, taken, whileFrozen);
+        // Leech Mastery: "25% of Damage taken Recouped as Life if Leech was removed by Filling Unreserved Life Recently".
+        int afterLeechFilled = Get(Stat.DamageRecoupedAsLifePctIfLeechRemovedByFillingRecently);
+        if (afterLeechFilled != 0 && LeechOf(player).LifeRemovedByFillingAt < now - RecentEvents.WindowSeconds)
+            afterLeechFilled = 0;
+        double lifeAmount = UnscaledLifeRecoup(Get, taken, whileFrozen + afterLeechFilled);
         // Triple-pool recoup already contributes natively to Energy Shield below, so avoid mirroring it a second time.
         double tripleShare = taken.MinTotal * (long)Get(Stat.DamageTakenGoesToLifeManaEsOver4SecondsPct) / 100d;
         AddLifeRecoupLocked(player, Get, now, lifeAmount, Math.Max(0, lifeAmount - tripleShare));
