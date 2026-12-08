@@ -100,7 +100,7 @@ public static partial class Game
                     var emitter = new ProjectileActorKey(actor, Player.ProjectileEpoch);
                     Runtime.Release(use with
                     {
-                        Emitter = emitter, ReturnAnchor = emitter, Seed = ++seed,
+                        Emitter = emitter, ReturnAnchor = emitter, Seed = ++seed, Profile = MirageDrawn(use.Profile),
                         Payload = MirageShot((ProjectileOffense)use.Payload!),
                     });
                 });

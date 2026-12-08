@@ -145,7 +145,8 @@ Nothing yet.
   Mirage Archer fires linked bow skills from a native head attachment with default green art.
   Its autonomous actions keep a separate sequence, and expiry removes it.
   It turns to each target and plays its attack through a granted proxy skill, as a totem does.
-  Its arrows play their skill's hit art on direct hits, and Caustic Arrow's burst where they land.
+  Its arrows play their skill's hit art on direct hits, Tornado Shot's burst at the primary split,
+  and Caustic Arrow's burst where they land.
   The server draws its Tornado Shot and Arrow Nova arrows, which the client draws only for the player's own shot.
   Lightning Arrow's beams to extra targets are not drawn for it.
   Reported client CPU spikes remain unresolved ([25](../docs/protocol/25-gem-supports.md)).
@@ -202,7 +203,7 @@ Nothing yet.
   hit damage into the totem's life.
   Vaal Ice Shot fires Ice Shot's arrow and summons its Mirage Sharpshooters for the skill duration; each of the
   player's Ice Shot uses makes them fire Vaal Ice Shot at the target from where they stand, without projectile-count
-  modifiers. They fire through the Mirage Archer's proxy skill; their animation is not checked in the client.
+  modifiers. They fire through the Mirage Archer's proxy skill, turning and drawing their bows in the client.
   Offline regressions cover Vaal Heavy Strike contact and knockback, Vaal Arctic Armour mitigation, Blazing Salvo
   impacts and the three Spectral Shield Throw variants.
   Unsupported Vaal casts remain refused even with souls; see [27](../docs/protocol/27-vaal-souls.md).

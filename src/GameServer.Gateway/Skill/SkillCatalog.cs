@@ -1021,30 +1021,36 @@ public sealed class SkillCatalog
             rows = rows.Concat(_skillArt.ByActive.GetValueOrDefault(active, []));
         foreach (int row in rows)
             foreach (int art in _skillAnimatedArt.Rows.GetValueOrDefault(row, []))
-                if (_skillAnimatedArt.Art.TryGetValue(art, out var found)) yield return found;
+                if (_skillAnimatedArt.ArtIds.TryGetValue(art, out var id)
+                    && _skillAnimatedArt.DefaultAo.TryGetValue(id, out var ao))
+                    yield return (id, ao);
     }
 
-    sealed record SkillAnimatedArts(Dictionary<int, IReadOnlyList<int>> Rows, Dictionary<int, (string Id, string Ao)> Art);
+    sealed record SkillAnimatedArts(Dictionary<int, IReadOnlyList<int>> Rows, Dictionary<int, string> ArtIds,
+        Dictionary<string, string> DefaultAo);
 
     private readonly SkillAnimatedArts _skillAnimatedArt;
 
     static SkillAnimatedArts LoadSkillAnimatedArt()
     {
         Dictionary<int, IReadOnlyList<int>> rows = [];
-        Dictionary<int, (string, string)> art = [];
+        Dictionary<int, string> artIds = [];
+        Dictionary<string, string> defaultAo = [];
         if (!ClientTables.Has("SkillArtVariations") || !ClientTables.Has("MiscAnimatedArtVariations") || !ClientTables.Has("MiscAnimated"))
-            return new(rows, art);
+            return new(rows, artIds, defaultAo);
         int index = 0;
         foreach (var r in ClientTables.Table("SkillArtVariations")) rows[index++] = [.. r.Ints("AnimatedArt")];
         var aos = ClientTables.Table("MiscAnimated").Select(m => m.Text("AOFile") ?? "").ToList();
         index = 0;
         foreach (var r in ClientTables.Table("MiscAnimatedArtVariations"))
         {
-            int row = index++;
-            if (r.Ints("Animation").FirstOrDefault(a => a >= 0 && a < aos.Count && aos[a].Length > 0, -1) is >= 0 and var first)
-                art[row] = (r.Text("Id") ?? "", aos[first]);
+            string id = r.Text("Id") ?? "";
+            artIds[index++] = id;
+            if ((r.IntOrNull("Variant") ?? 0) == 0
+                && r.Ints("Animation").FirstOrDefault(a => a >= 0 && a < aos.Count && aos[a].Length > 0, -1) is >= 0 and var first)
+                defaultAo.TryAdd(id, aos[first]);
         }
-        return new(rows, art);
+        return new(rows, artIds, defaultAo);
     }
 
     sealed record SkillArt(Dictionary<int, List<int>> ByEffect, Dictionary<int, List<int>> ByActive, List<IReadOnlyList<int>> ProjectileArt,

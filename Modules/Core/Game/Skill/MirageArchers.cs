@@ -56,14 +56,18 @@ public static partial class Game
         {
             var offense = MirageOffense(Player, shot);
             if (offense.Presentation?.EventEffect is not null) return offense;
-            var (hit, burst) = MirageArt(shot.Effect);
-            if (hit is null && burst is null) return offense;
+            var (hit, burst, primaryEnd) = MirageArt(shot.Effect);
+            if (hit is null && burst is null && primaryEnd is null) return offense;
             // A bow shot already carries its launch height (CaptureGemProjectile), so the art is laid over it.
             return offense with { Presentation = (offense.Presentation ?? new()) with
             {
                 EffectLifetime = ProjectileRuntime.Time(1),
-                EventEffect = e => e.Kind == ProjectileEventKind.Hit && e.Stage == "direct" ? hit ?? burst
-                    : e.Kind == ProjectileEventKind.End && burst is not null
+                EventEffect = e => e.Kind == ProjectileEventKind.End && primaryEnd is not null
+                        && e.Projectile.ParentId == 0 && e.Projectile.Profile.DirectDamage
+                        && e.Reason is ProjectileEndReason.Terrain or ProjectileEndReason.Distance or ProjectileEndReason.Lifetime
+                            or ProjectileEndReason.Landing or ProjectileEndReason.Enemy ? primaryEnd
+                    : e.Kind == ProjectileEventKind.Hit && e.Stage == "direct" ? hit ?? burst
+                    : e.Kind == ProjectileEventKind.End && burst is not null && e.Projectile.Profile.DirectDamage
                         && e.Reason is ProjectileEndReason.Terrain or ProjectileEndReason.Distance or ProjectileEndReason.Lifetime
                             or ProjectileEndReason.Landing or ProjectileEndReason.Enemy && e.HitTarget is null ? burst : null,
             } };
@@ -82,17 +86,26 @@ public static partial class Game
 
         /// <summary>The skill's own art from SkillArtVariations AnimatedArt (the lighter <c>*_lite</c> copies aside).
         /// Hit art is named <c>*_hit</c> or <c>*_impact</c>: Lightning Arrow's strike from the sky (lightning_arrow_hit),
-        /// Ice Shot's cone (ice_shot_hit), Tornado Shot's burst (tornado_shot_impact). A burst is named
-        /// <c>*_explosion</c>: Caustic Arrow's caustic_arrow_explosion. Explosive Arrow's explosion is not a landing
-        /// burst: ExplosiveArrow draws it when the fuse ends. Rains draw theirs in ArrowRain.</summary>
-        (string? Hit, string? Burst) MirageArt(int effect)
+        /// Ice Shot's cone (ice_shot_hit). Tornado Shot's burst (tornado_shot_impact) plays once when the primary arrow
+        /// splits at the end of its flight, not on direct hits. A burst is named <c>*_explosion</c>: Caustic Arrow's
+        /// caustic_arrow_explosion. Explosive Arrow's explosion is not a landing burst: ExplosiveArrow draws it when the
+        /// fuse ends. Rains draw theirs in ArrowRain.</summary>
+        (string? Hit, string? Burst, string? PrimaryEnd) MirageArt(int effect)
         {
-            var art = SkillsFor(Player).SkillAnimatedArt(effect).ToList();
-            string? hit = art.FirstOrDefault(a => a.Id.EndsWith("_hit", StringComparison.Ordinal)
-                || a.Id.EndsWith("_impact", StringComparison.Ordinal)).Ao;
-            string? burst = SkillsFor(Player).EffectId(effect)?.StartsWith("ExplosiveArrow", StringComparison.Ordinal) == true ? null
-                : art.FirstOrDefault(a => a.Id.EndsWith("_explosion", StringComparison.Ordinal)).Ao;
-            return (hit, burst);
+            string? effectId = SkillsFor(Player).EffectId(effect);
+            bool tornadoShot = effectId?.StartsWith("TornadoShot", StringComparison.Ordinal) == true;
+            bool skipBurst = effectId?.StartsWith("ExplosiveArrow", StringComparison.Ordinal) == true;
+            string? hit = null, burst = null, primaryEnd = null;
+            foreach (var (id, ao) in SkillsFor(Player).SkillAnimatedArt(effect))
+            {
+                if (tornadoShot && id == "tornado_shot_impact")
+                    primaryEnd ??= ao;
+                else if (hit is null && (id.EndsWith("_hit", StringComparison.Ordinal) || id.EndsWith("_impact", StringComparison.Ordinal)))
+                    hit = ao;
+                if (!skipBurst && burst is null && id.EndsWith("_explosion", StringComparison.Ordinal))
+                    burst = ao;
+            }
+            return (hit, burst, primaryEnd);
         }
 
         void EndAllMirages(bool retire = false)
@@ -123,24 +136,25 @@ public static partial class Game
             string name = Player.Character.ClassRow switch
             { 0 => "Marauder", 1 => "Witch", 2 => "Scion", 3 => "Ranger", 4 => "Duelist", 5 => "Shadow", _ => "Templar" };
             if (Monsters.Find($"Metadata/Monsters/Mirage/{name}Mirage") is not { Supported: true } variety) return false;
+            // The actor's skill is the owner's, carried as a ballista's proxy carries it: with the owner's bow, its type
+            // and the mirage's attack rate (the gem's stats alone played no attack: the archer neither drew nor turned),
+            // no pathing (it shoots from where it stands) and the owner's skill as its parent.
+            var stats = new Dictionary<uint, int>(source.Stats);
+            if (Stat.SkillUsedByMirageArcher is var mirage) stats[mirage] = 1;
+            stats[Stat.SkillIsNonPathing] = 1;
+            if (SkillsFor(Player).IsAttack(source.Effect))
+                AddProxyAttackStats(Player, stats, SupportedAttackSeconds(Player, skillId) / Math.Max(.01, attackSpeedFactor));
+            var skill = SkillsFor(Player).FindByRow(MirageActionSkill, source.Effect, source.Level,
+                [.. stats.Select(p => (p.Key, p.Value))]) is { } granted ? granted with { Parent = (Player.Id, skillId) } : null;
+            var looks = Looks(Player, ItemsOf(Player));
             Enqueue(async () =>
             {
                 if (!current()) return;
                 var position = at();
-                // The actor's skill is the owner's, carried as a ballista's proxy carries it: with the owner's bow, its type
-                // and the mirage's attack rate (the gem's stats alone played no attack: the archer neither drew nor turned),
-                // no pathing (it shoots from where it stands) and the owner's skill as its parent.
-                var stats = new Dictionary<uint, int>(source.Stats);
-                if (Stat.SkillUsedByMirageArcher is var mirage) stats[mirage] = 1;
-                stats[Stat.SkillIsNonPathing] = 1;
-                if (SkillsFor(Player).IsAttack(source.Effect))
-                    AddProxyAttackStats(Player, stats, SupportedAttackSeconds(Player, skillId) / Math.Max(.01, attackSpeedFactor));
-                var skill = SkillsFor(Player).FindByRow(MirageActionSkill, source.Effect, source.Level,
-                    [.. stats.Select(p => (p.Key, p.Value))]) is { } granted ? granted with { Parent = (Player.Id, skillId) } : null;
                 uint actorId = 0;
                 await SpawnMonster(Player, variety, (byte)Math.Clamp(Player.Pools.Level, 1, 100),
                     MonsterRarity.Normal, position.X, position.Y, friendly: true, log: false,
-                    ownedLooks: Looks(Player, ItemsOf(Player)), ownedSkills: skill is null ? [] : [skill],
+                    ownedLooks: looks, ownedSkills: skill is null ? [] : [skill],
                     attachTo: attached ? (Player.Id, "Head_Attachment", 0, 3) : null, ownedCurrent: current,
                     owned: (id, actor) =>
                     {
