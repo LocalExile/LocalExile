@@ -22,8 +22,8 @@ enchants.
   [21](../docs/protocol/21-hideouts.md).
 - **Start:** map the selection request, persist the chosen template, and use it for /hideout, player keys and portals.
 
-The ordinary crafting bench's active recipes, unlocks and inventory/personal-stash payment are implemented (Status and
-protocol/21-hideouts.md).
+The ordinary crafting bench supports active recipes, plaque unlocks and payment from the inventory or personal stash.
+The Catacombs and Ancient Pyramid plaques showed the named unlock banner on 3.29.3c ([bench protocol](../docs/protocol/21-hideouts.md)).
 Disabled legacy recipes, map-device recipes and other specialised crafting stations are separate from the ordinary
 bench.
 

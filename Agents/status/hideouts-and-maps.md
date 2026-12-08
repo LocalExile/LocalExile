@@ -103,7 +103,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   none unlocked, to avoid the `0x142174267` null-vector crash). Guild hideouts require guild membership (`HaveGuild` 2),
   personal hideout unlock, and explicit Leader/Officer creation (`HaveGuildHideout` 1033, `IsGuildLeader` 1034, `0x0185`
   / `/guild`). Crafting Bench recipes unlock per-league via 139 clickable world `RecipeUnlockObjects` plaques covering all
-  130 gated `RecipeIds` (`Transitionable` 1→2 + `0x02bc` + `0x01d6`), with server-side unlock validation in `CraftBench`.
+  130 gated `RecipeIds`. The plaque moves from state 1 to 2. The flag update (`0x02bc`) shows the recipe name once.
+  `CraftBench` validates the unlock server-side.
   Hideout Map Device (`UnlockedMapDevice` 350), Hideout stations (Horticrafting `880`, Heist Locker `734`/`736`, Wombgift
   Locker `533`/`636`), and Hideout NPCs (Nessa removed; Niko `68`, Kirac `353`, Lilly `1163`, Einhar `112`, Faustus `683`,
   Eagon `1492`) appear only once earned. The 5th and 6th Map Device slots (`6`, `7`) unlock from completing a non-Valdo T17
