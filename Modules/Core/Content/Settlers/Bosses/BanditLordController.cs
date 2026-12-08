@@ -893,9 +893,14 @@ public static class BanditLordController
         var owner = SettlersBosses.ResolveArenaOwner(player, arena.OwnerName);
         var dropAt = player.Layout.Near(killAt);
         int goldDropped = await SettlersBosses.DropBossGold(owner, dropAt, minGold: 40000, maxGold: 55000, ownerOnly: true);
-        await SettlersBosses.TryDropBossUnique(owner, dropAt, arena.Level, UniqueDropPool, UniqueDropChance, scatterIndex: 13);
-        if (AreaRng(player).NextDouble() < 0.50)
-            await SettlersBosses.DropRunegrafts(owner, dropAt, arena.Level, 1, 1, scatterBase: 15);
+        await SettlersBosses.TryDropBossUnique(owner, dropAt, arena.Level,
+            SettlersBosses.UniquePool("settlers_bandit_lord_uniques", UniqueDropPool),
+            LootConstants.Get("settlers.boss.bandit_lord.unique_chance", UniqueDropChance), scatterIndex: 13);
+        if (AreaRng(player).NextDouble() < LootConstants.Get("settlers.boss.bandit_lord.runegraft_chance", 0.50))
+        {
+            int grafts = (int)LootConstants.Get("settlers.boss.bandit_lord.runegraft_count", 1);
+            await SettlersBosses.DropRunegrafts(owner, dropAt, arena.Level, grafts, grafts, scatterBase: 15);
+        }
 
         await SettlersBossCallbacks.RaiseRescueMappers(new RescueMappersEvent(owner, AreaId, arena.Level, goldDropped));
         await SettlersBossCallbacks.RaiseBossDefeated(new SettlersBossDefeatedEvent(owner, SettlersBossKind.BanditLord, AreaId, arena.Level));

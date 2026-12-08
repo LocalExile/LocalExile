@@ -11,6 +11,65 @@ namespace GameServer.Modules.Expedition;
 /// </summary>
 public sealed class ExpeditionModule : IModule
 {
+    const string NpcPrefix = "Metadata/NPC/League/Expedition/";
+    static readonly TownNpcs.Town LioneyesAct6 = TownWith(0xb0fb,
+        new(NpcPrefix + "Haggler", 189, 294, 2.55464f),
+        new(NpcPrefix + "Gambler", 184, 301, 2.08847f),
+        new(NpcPrefix + "Dealer", 172, 300, 3.07647f),
+        new(NpcPrefix + "Saga", 163, 296, -2.9516f));
+    static readonly TownNpcs.Town BridgeEncampment = TownWith(0x2a6d,
+        new(NpcPrefix + "Saga", 81, 465, -1.76105f),
+        new(NpcPrefix + "Dealer", 69, 479, 0.375329f),
+        new(NpcPrefix + "Gambler", 56, 477, 0.786636f),
+        new(NpcPrefix + "Haggler", 54, 464, 1.34406f));
+    static readonly TownNpcs.Town SarnAct8 = TownWith(0x0334,
+        new(NpcPrefix + "Saga", 299, 337, -0.538213f),
+        new(NpcPrefix + "Dealer", 278, 301, -2.09553f),
+        new(NpcPrefix + "Haggler", 303, 329, -1.63585f),
+        new(NpcPrefix + "Gambler", 287, 306, -2.32274f));
+    static readonly TownNpcs.Town HighgateAct9 = TownWith(0x23f3,
+        new(NpcPrefix + "Gambler", 151, 289, 1.27707f),
+        new(NpcPrefix + "Haggler", 150, 280, 1.78818f),
+        new(NpcPrefix + "Dealer", 155, 272, 2.77044f),
+        new(NpcPrefix + "Saga", 149, 310, 1.30748f));
+    static readonly TownNpcs.Town OriathDocksAct10 = TownWith(0x95b0,
+        new(NpcPrefix + "Gambler", 595, 248, -3.03754f),
+        new(NpcPrefix + "Haggler", 607, 245, -2.74051f),
+        new(NpcPrefix + "Dealer", 612, 257, -1.33195f),
+        new(NpcPrefix + "Saga", 581, 250, -3.02933f));
+    static readonly TownNpcs.Town Oriath = TownWith(0xf580,
+        new(NpcPrefix + "Gambler", 195, 411, 1.00192f),
+        new(NpcPrefix + "Haggler", 185, 403, 0.877009f),
+        new(NpcPrefix + "Saga", 221, 443, 0.541871f),
+        new(NpcPrefix + "Dealer", 199, 426, 1.12193f));
+    static readonly TownNpcs.Town KaruiShores = TownWith(0xb4e7,
+        new(NpcPrefix + "Dealer", 203, 312, 1.52933f),
+        new(NpcPrefix + "Haggler", 207, 298, 2.59443f),
+        new(NpcPrefix + "Gambler", 219, 293, -2.47691f),
+        new(NpcPrefix + "Saga", 234, 306, -2.20988f));
+
+    static TownNpcs.Town TownWith(ushort area, params TownNpcs.Line[] lines)
+    {
+        var town = TownNpcs.Of(area)!;
+        return new(area, town.AreaId, town.Parts[0].Room, lines);
+    }
+
+    static IReadOnlyList<NpcCatalog.Placement> ExtraTownNpcs(Player player)
+    {
+        var town = player.Layout.Hash switch
+        {
+            0xb0fb => LioneyesAct6,
+            0x2a6d => BridgeEncampment,
+            0x0334 => SarnAct8,
+            0x23f3 => HighgateAct9,
+            0x95b0 => OriathDocksAct10,
+            0xf580 => Oriath,
+            0xb4e7 => KaruiShores,
+            _ => null,
+        };
+        return town is null ? [] : town.Placements(player.Seed, rooms: player.Layout.Level?.Rooms);
+    }
+
     sealed class HideoutState { public uint Locker; }
     sealed class VendorCleanup : IDisposable { public void Dispose() => ExpeditionVendor.ClearAll(); }
     readonly ConditionalWeakTable<GameArea, HideoutState> _hideouts = new();
@@ -60,6 +119,7 @@ public sealed class ExpeditionModule : IModule
         module.Lifetime.Own(GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) =>
             npc.Id.StartsWith("Metadata/NPC/League/Expedition/", StringComparison.Ordinal)
             || npc.Id.StartsWith("Metadata/Monsters/LeagueExpedition/NPC/", StringComparison.Ordinal)));
+        GameEvents.ExtraTownNpcs.Add(id, ExtraTownNpcs);
         GameEvents.MapOpening.Add(id, Opening);
         InstanceEvents.TerrainPluginStates.Add(id, PlanTerrain);
         GameEvents.AreaRuleset.Add(id, encounter.HeaderRuleset);
@@ -171,8 +231,25 @@ public sealed class ExpeditionModule : IModule
             && ExpeditionTables.PluginId is not null && ExpeditionTables.RulesetRow is not null && ExpeditionLogbooks.Ready) request.HandledContent.Add("Expedition");
     }
 
-    public static IReadOnlyList<(ushort Plugin, byte[] State)>? PlanTerrain(AreaStatsRequest request) =>
-        ExpeditionTables.AreaId(request.Area) is { } area
-            && AllowsRandomLeagueEncounters(request.Area, area, request.Map)
-            ? ExpeditionEncounter.PluginStates(area, Random.Shared, request.AreaStats, request.HardMode) : null;
+    static bool NeedsExpeditionIntro(string? character)
+    {
+        if (string.IsNullOrEmpty(character)) return false;
+        try
+        {
+            var save = Saves.LoadCharacter(character);
+            if (save?.QuestFlags is not { } flags) return true;
+            return !flags.Contains("ExpeditionEncounterComplete");
+        }
+        catch { return false; }
+    }
+
+    public static IReadOnlyList<(ushort Plugin, byte[] State)>? PlanTerrain(AreaStatsRequest request)
+    {
+        if (ExpeditionTables.AreaId(request.Area) is not { } area
+            || !AllowsRandomLeagueEncounters(request.Area, area, request.Map))
+            return null;
+        int? introFaction = request.Map is null && area is "2_6_2" or "2_6_4" && NeedsExpeditionIntro(request.Character)
+            ? 0 : null;
+        return ExpeditionEncounter.PluginStates(area, Random.Shared, request.AreaStats, request.HardMode, introFaction);
+    }
 }

@@ -74,6 +74,8 @@ Its citations of `Agents/docs/re/client-*.md` at fixed commits, and 11-skills' `
 | [dev/review-checklist.md](dev/review-checklist.md) | concise pre-PR verification pass: PoE 3.29 parity evidence, 6-exit lifecycle and `RuleTable`, 4-scenario co-op matrix, saves/sibling-opcode sweep, dead-code sweep, `mod-compat`, and `fidelity_audit.py` |
 | [dev/debugging.md](dev/debugging.md) | log timestamps and archives, error stack traces, the packet history and dumps, `Game_TRACE`, client crashes, `bugreport.ps1` |
 | [dev/performance.md](dev/performance.md) | hot paths: the rule and the guard for code that runs per hit or per stat lookup, and how to measure it; measuring a stack's startup, memory, area creation and busy-instance CPU (`scripts/perf/startup.ps1`, `scripts/perf/PerfBench`), results and the remaining costs |
+| [refactor/actor-runtime.md](refactor/actor-runtime.md) | the actor-runtime refactor: one area encounter host/contract for scripted bosses, invariants, exceptions, rollback and validation evidence |
+| [refactor/monster-ai.md](refactor/monster-ai.md) | the monster AI pipeline refactor: `AreaAiScheduler`, `AreaMonsterAiNext`, intents, `IntentExecutor`, invariants and verification |
 | [dev/databases.md](dev/databases.md) | the SQLite databases (`auth`, `characters`, `client`, `world`) built from `sql/`: adding an update, the updater, `client-sql.ps1` and the generated files in `client.db`, the SQL checks and owners |
 | [dev/editable-game-data.md](dev/editable-game-data.md) | what game data can become editable in SQLite, the client-compatibility boundary, the snapshot/cache design and the phased plan |
 | [dev/combat-effect-rules.md](dev/combat-effect-rules.md) | supported combat rules in `world.db`, the shared Frenzy roll and how to verify a rule edit |
@@ -97,6 +99,7 @@ Its citations of `Agents/docs/re/client-*.md` at fixed commits, and 11-skills' `
 | [game/currency-drops.md](game/currency-drops.md) | currency DropLevels, the hardcoded weights, the 3.26-3.29 changes and the drop penalty |
 | [game/boss-drops.md](game/boss-drops.md) | boss unique pools, boss-only currency, known drop chances |
 | [game/drop-research-roadmap.md](game/drop-research-roadmap.md) | the working checklist for currency, card, boss and penalty research |
+| [game/loot-parity-checklist.md](game/loot-parity-checklist.md) | loot systems vs retail: owner code, rule source, status and tests per row |
 | [game/king-in-the-mists.md](game/king-in-the-mists.md) | The King in the Mists: Crux entry, both forms, phase data, skills, loot and implementation boundaries |
 | [game/sirus.md](game/sirus.md) | Sirus: arena, forms, kit, clips and their events, storms, mods; the client code side in [game/sirus-client.md](game/sirus-client.md) |
 | [game/gambler.md](game/gambler.md) | Gambler node checklist, incoming elemental ailments and read-only opt-in |
@@ -127,7 +130,7 @@ Its citations of `Agents/docs/re/client-*.md` at fixed commits, and 11-skills' `
 | [game/tattoos.md](game/tattoos.md) | all 100 tattoos: mechanics, target/limit rules, the C->S 0x77 / 0x33 fifth-list protocol, acquisition, interactions and the full per-item status table |
 | [re/ascendancy-client-3.29.3b.md](re/ascendancy-client-3.29.3b.md) | native identity and point evidence |
 | [re/fracturing-mirror-mechanics.md](re/fracturing-mirror-mechanics.md) | Fracturing Orb and Mirror of Kalandra rules |
-| `re/*-coe.md` | each currency orb compared with Craft of Exile: [alchemy](re/alchemy-coe.md), [alteration](re/alteration-coe.md), [annulment](re/annulment-coe.md), [augmentation](re/augmentation-coe.md), [chance](re/chance-coe.md), [chaos](re/chaos-coe.md), [eldritch ember](re/eldritch-ember-coe.md), [eldritch ichor](re/eldritch-ichor-coe.md), [enkindling](re/enkindling-coe.md), [exalted](re/exalted-coe.md), [instilling](re/instilling-coe.md), [regal](re/regal-coe.md), [transmutation](re/transmutation-coe.md), [vaal](re/vaal-coe.md) |
+| `re/*-coe.md` | each currency orb compared with Craft of Exile: [alchemy](re/alchemy-coe.md), [alteration](re/alteration-coe.md), [annulment](re/annulment-coe.md), [augmentation](re/augmentation-coe.md), [awakener](re/awakener-coe.md), [chance](re/chance-coe.md), [chaos](re/chaos-coe.md), [eldritch ember](re/eldritch-ember-coe.md), [eldritch ichor](re/eldritch-ichor-coe.md), [enkindling](re/enkindling-coe.md), [exalted](re/exalted-coe.md), [instilling](re/instilling-coe.md), [regal](re/regal-coe.md), [transmutation](re/transmutation-coe.md), [vaal](re/vaal-coe.md) |
 | [re/hinekora-lock.md](re/hinekora-lock.md) | Hinekora's Lock state, C→S 0x29d / S→C 0x2a0 preview and the native commit evidence |
 | [game/league-modes.md](game/league-modes.md) | Hardcore deaths, SSF isolation, Ruthless native rules and editable balance |
 | [game/survivors-mode.md](game/survivors-mode.md) | the Survivors league (the mod `survivors`): run, rewards, native window/animations, limits |

@@ -45,56 +45,100 @@ public sealed class BenchCrafting
     public Result? Apply(int row, Item item, Random rng)
     {
         if (Find(row) is not { } recipe || catalog.ByHash(item.TypeHash) is not { } type ||
-            !recipe.Classes.Contains(type.ClassRow) || item.Mirrored || item.Vestigial || !item.Components.Contains("Mods")) return null;
+            !recipe.Classes.Contains(type.ClassRow) || item.Mirrored || item.Vestigial || !item.Components.Contains("Mods") ||
+            // A base the client marks Unmodifiable (BaseItemTypes.Unmodifiable: Valdo Maps, the pinnacle maps, the Sanctum
+            // research items) takes no currency change at all (ItemRolls.TryModifiable).
+            type.Unmodifiable) return null;
         bool socketCraft = recipe.Sockets > 0 || recipe.Links > 0 || recipe.Colours.Length > 0;
-        if (item.Corrupted && !socketCraft) return null;
-        if (!item.Identified && !socketCraft) return null;
+        bool lockedByCorruption = ItemModStats.IsLockedByCorruption(item, catalog.Mods);
+        if (lockedByCorruption && !socketCraft) return null;
+        // Client FUN_141d54f70:193-195 rejects unidentified items unconditionally before socket crafts.
+        if (!item.Identified) return null;
         var costs = recipe.Costs.ToList();
         Item? result = null;
         if (socketCraft)
         {
+            // Client rejects socketed gems on Sockets (FUN_141d51ba0), Links (FUN_141d54f70) and Colours (FUN_141d51d50).
+            if (item.Sockets.Any(s => s.Gem is not null)) return null;
             int capacity = CurrencyEffects.SocketCapacity(item, type);
             var requirements = catalog.Requirements(type);
-            if ((recipe.Sockets > 0 || recipe.Links > 0) && item.Rarity == ItemRarity.Unique
-                && ItemModStats.Local(item, catalog.Mods).GetValueOrDefault(Stat.LocalSixLinkedRandomSockets) > 0) return null;
+            var localStats = ItemModStats.Local(item, catalog.Mods);
+            bool HasLocal(uint stat) => localStats.GetValueOrDefault(stat) > 0;
+            int abyssCount = item.Sockets.Count(s => s.Colour == SocketColour.Abyss);
             if (recipe.Sockets > 0)
             {
+                if (HasLocal(Stat.LocalHasNoSockets) || HasLocal(Stat.LocalOneSocketEachColourOnly)
+                    || HasLocal(Stat.LocalSixLinkedWhiteSockets) || HasLocal(Stat.LocalHasXSockets)
+                    || HasLocal(Stat.LocalSixLinkedSockets) || HasLocal(Stat.LocalSixLinkedRandomSockets)
+                    || HasLocal(Stat.LocalCannotHaveNonAbyssalSockets))
+                    return null;
                 int count = recipe.Sockets;
-                if (count > capacity || count == item.Sockets.Count || item.Sockets.Any(s => s.Gem is not null)) return null;
-                var sockets = item.Sockets.Take(count).ToList();
-                // 3.29: sockets the bench adds are white; the sockets that stay keep their colours.
-                while (sockets.Count < count) sockets.Add(new(CurrencyEffects.NewSocketColour(item, catalog, type, rng)));
-                // Preserve links between retained sockets; added sockets begin unlinked.
+                if (count > capacity || count < abyssCount || count == item.Sockets.Count) return null;
+                int wantedOrdinary = count - abyssCount;
+                var ordinary = item.Sockets.Where(s => s.Colour != SocketColour.Abyss).Take(wantedOrdinary).ToList();
+                // 3.29: sockets the bench adds are white (unless LocalSocketsCannotBeWhite); retained sockets keep their colours.
+                while (ordinary.Count < wantedOrdinary) ordinary.Add(new(CurrencyEffects.NewSocketColour(item, catalog, type, rng)));
+                var sockets = new List<ItemSocket>(count);
+                sockets.AddRange(ordinary);
+                sockets.AddRange(item.Sockets.Where(s => s.Colour == SocketColour.Abyss));
+                // Preserve links between retained ordinary sockets; added and abyssal sockets begin unlinked.
                 var links = new List<byte>();
-                int left = count;
+                int left = wantedOrdinary;
                 foreach (int group in item.Links ?? Enumerable.Repeat((byte)1, item.Sockets.Count).ToArray())
                 { if (left == 0) break; int take = Math.Min(group, left); links.Add((byte)take); left -= take; }
                 while (left-- > 0) links.Add(1);
+                for (int a = 0; a < abyssCount; a++) links.Add(1);
                 result = item with { Sockets = sockets, Links = links };
             }
             else if (recipe.Links > 0)
             {
+                if (HasLocal(Stat.LocalHasNoSockets) || HasLocal(Stat.LocalAllSocketsLinked)
+                    || HasLocal(Stat.LocalSixLinkedWhiteSockets) || HasLocal(Stat.LocalSixLinkedSockets)
+                    || HasLocal(Stat.LocalSixLinkedRandomSockets))
+                    return null;
                 int count = item.Sockets.Count, link = recipe.Links;
-                if (count < link || count > capacity) return null;
+                int linkable = count - abyssCount;
+                if (linkable < link || count > capacity) return null;
                 var links = new byte[] { (byte)link }.Concat(Enumerable.Repeat((byte)1, count - link)).ToArray();
                 if ((item.Links ?? Enumerable.Repeat((byte)1, count).ToArray()).SequenceEqual(links)) return null;
                 result = item with { Links = links };
             }
             else
             {
+                if (HasLocal(Stat.LocalHasNoSockets) || HasLocal(Stat.LocalAllSocketsAreWhite)
+                    || HasLocal(Stat.LocalOneSocketEachColourOnly) || HasLocal(Stat.LocalSixLinkedWhiteSockets)
+                    || HasLocal(Stat.LocalSixLinkedRandomSockets) || HasLocal(Stat.LocalAllSocketsAreRed)
+                    || HasLocal(Stat.LocalAllSocketsAreGreen) || HasLocal(Stat.LocalAllSocketsAreBlue)
+                    || HasLocal(Stat.LocalCannotHaveNonAbyssalSockets))
+                    return null;
+                if ((recipe.Colours.Contains('R') && HasLocal(Stat.LocalCannotHaveRedSockets))
+                    || (recipe.Colours.Contains('G') && HasLocal(Stat.LocalCannotHaveGreenSockets))
+                    || (recipe.Colours.Contains('B') && HasLocal(Stat.LocalCannotHaveBlueSockets))
+                    || (recipe.Colours.Contains('W') && HasLocal(Stat.LocalSocketsCannotBeWhite)))
+                    return null;
                 // 3.29 replaced the single-colour crafts with "At Least N Non-White Sockets" ("NN"/"NNN"/"NNNN" in
                 // CraftingBenchOptions SocketColours): the colours are rerolled and the result keeps at least N coloured.
                 int need = recipe.Colours.Length;
-                var ordinary = Enumerable.Range(0, item.Sockets.Count).Where(i => item.Sockets[i].Colour != SocketColour.Abyss).ToArray();
-                if (need == 0 || ordinary.Length < need || capacity == 0) return null;
+                int fixedWhite = Math.Max(0, localStats.GetValueOrDefault(Stat.LocalHasXWhiteSockets));
+                bool CanRecolour(ItemSocket socket) => socket.Colour == SocketColour.White || SocketColours.IsColoured(socket.Colour);
+                var ordinary = Enumerable.Range(0, item.Sockets.Count).Where(i => CanRecolour(item.Sockets[i])).ToArray();
+                if (need == 0 || ordinary.Length - fixedWhite < need || capacity == 0) return null;
+                int pinnedCount = Math.Min(fixedWhite, ordinary.Length);
+                var pinned = new HashSet<int>();
+                foreach (int i in ordinary)
+                    if (pinned.Count < pinnedCount && item.Sockets[i].Colour == SocketColour.White) pinned.Add(i);
+                foreach (int i in ordinary)
+                    if (pinned.Count < pinnedCount) pinned.Add(i);
+                var rollable = ordinary.Where(i => !pinned.Contains(i)).ToArray();
                 var sockets = item.Sockets.ToArray();
+                foreach (int i in pinned) sockets[i] = sockets[i] with { Colour = SocketColour.White };
                 for (int attempt = 0; attempt < 25 && (attempt == 0 || sockets.Count(s => SocketColours.IsColoured(s.Colour)) < need); attempt++)
-                    foreach (int i in ordinary)
+                    foreach (int i in rollable)
                         sockets[i] = sockets[i] with
                         {
                             Colour = SocketColours.Roll(requirements, item.ItemLevel, item.Quality, rng, chromatic: true),
                         };
-                foreach (int i in ordinary)
+                foreach (int i in rollable)
                 {
                     if (sockets.Count(s => SocketColours.IsColoured(s.Colour)) >= need) break;
                     if (sockets[i].Colour == SocketColour.White)
@@ -102,7 +146,7 @@ public sealed class BenchCrafting
                 }
                 result = item with { Sockets = sockets };
             }
-            if (item.Corrupted)
+            if (lockedByCorruption)
             {
                 if (catalog.Find(CurrencyEffects.VaalOrb) is not { } vaal) return null;
                 costs.Add((vaal.Hash, recipe.Costs.Sum(c => c.Amount)));
@@ -155,10 +199,20 @@ public sealed class BenchCrafting
         }
         else if (recipe.Action == 7)
         {
-            if (item.Rarity == ItemRarity.Unique) return null;
+            // Client FUN_141d50e60:83-140 refuses uniques, socketed gems, synthesised, fractured, Eldritch implicits,
+            // and Runesmithing enchants (Tags "village_runesmithing_enchant").
+            if (item.Rarity == ItemRarity.Unique
+                || item.Sockets.Any(s => s.Gem is not null)
+                || item.Synthesised
+                || item.FracturedCount > 0
+                || rolls.HasEldritchImplicit(item)
+                || HasRunesmithingEnchant(item))
+                return null;
             var rarity = (ItemRarity)rng.Next(3);
+            // Flasks and tinctures are magic-only (ItemRolls.IsMagicOnly): the reroll can never make one rare.
+            if (rarity == ItemRarity.Rare && (item.Components.Contains("Flask") || item.Components.Contains("Tincture")))
+                rarity = ItemRarity.Magic;
             result = rolls.Roll(item, rarity, rng) with { Identified = true };
-            if (result.FracturedCount > 0 && rarity == ItemRarity.Normal) result = result with { Rarity = ItemRarity.Magic };
         }
         else if (recipe.Action is 8 or 9)
         {
@@ -169,6 +223,10 @@ public sealed class BenchCrafting
         if (result is null) return null;
         return new(ItemRolls.ClearForesee(result), costs.GroupBy(c => c.Currency).Select(g => (g.Key, g.Sum(c => c.Amount))).ToList());
     }
+
+    bool HasRunesmithingEnchant(Item item) =>
+        item.Mods.Any(m => m.Section == ModSection.Enchant
+            && catalog.Mods.ByHash(m.Hash)?.Tags.Contains("village_runesmithing_enchant") == true);
 
     Item? RerollAffixes(Item item, ItemCatalog.BaseType type, int count, Random rng)
     {

@@ -29,7 +29,7 @@ public static partial class Game
         var (by, shared) = player.Instance.Ground.Origin(id);
         if (!shared && !ReferenceEquals(by, player)) return null;
         var create = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath),
-            item.Blob(justDropped: justDropped, tasks: GroundItemTasks(item)));
+            GroundBlob(player, id, item, justDropped));
         return includeWake ? [.. create, .. InstanceProtocol.EnterWakeZone(id)] : create;
     }
 
@@ -62,13 +62,14 @@ public static partial class Game
         var ground = player.Instance.Ground;
         ground.Observe(player);
         if (player.Character.Name is not null)
-            ground.Reassign(by => by is Player earlier
-                && string.Equals(earlier.Character.Name, player.Character.Name, StringComparison.OrdinalIgnoreCase), player);
+            ground.Reassign(by => (by is Player earlier
+                && string.Equals(earlier.Character.Name, player.Character.Name, StringComparison.OrdinalIgnoreCase))
+                || (by is string name && string.Equals(name, player.Character.Name, StringComparison.OrdinalIgnoreCase)), player);
         foreach (var (id, item) in ground.All())
         {
             var (by, shared) = ground.Origin(id);
             var create = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath),
-                item.Blob(justDropped: false, tasks: GroundItemTasks(item)), headerU32: uint.MaxValue);
+                GroundBlob(player, id, item, justDropped: false), headerU32: uint.MaxValue);
             if (!shared) { if (ReferenceEquals(by, player)) ShowPrivateItem(player, id, create, null); }
             else if (generated)
             {

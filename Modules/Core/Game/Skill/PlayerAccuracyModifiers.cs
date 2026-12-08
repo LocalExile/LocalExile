@@ -10,7 +10,11 @@ public static class PlayerAccuracyModifiers
         Calculate(basis, increased, morePct, blindLess, areaMorePct, weaponMorePct: 0);
 
     public static int Calculate(long basis, long increased, int morePct, int blindLess,
-        int areaMorePct, int weaponMorePct, int chargeMorePct = 0)
+        int areaMorePct, int weaponMorePct, int chargeMorePct = 0) =>
+        Calculate(basis, increased, morePct, blindLess, areaMorePct, weaponMorePct, chargeMorePct, globalMorePct: 0);
+
+    public static int Calculate(long basis, long increased, int morePct, int blindLess,
+        int areaMorePct, int weaponMorePct, int chargeMorePct, int globalMorePct)
     {
         var scaled = BigInteger.Max(0, basis) * BigInteger.Max(0, (BigInteger)100 + increased)
             * Math.Max(0L, 100L + morePct) * Math.Max(0L, 100L - blindLess);
@@ -30,12 +34,17 @@ public static class PlayerAccuracyModifiers
             scaled *= Math.Max(0L, 100L + chargeMorePct);
             denominator *= 100;
         }
+        if (globalMorePct != 0)
+        {
+            scaled *= Math.Max(0L, 100L + globalMorePct);
+            denominator *= 100;
+        }
         return (int)BigInteger.Min(int.MaxValue, scaled / denominator);
     }
 
     public static int Unselected(CharacterStats.Pools pools, int morePct, int blindLess) => blindLess == 0
         ? pools.Accuracy : Calculate(pools.AccuracyBase, pools.AccuracyPct, morePct, blindLess,
-            pools.AccuracyAreaMorePct, pools.AccuracyWeaponMorePct, pools.AccuracyChargeMorePct);
+            pools.AccuracyAreaMorePct, pools.AccuracyWeaponMorePct, pools.AccuracyChargeMorePct, pools.AccuracyGlobalMorePct);
 
     public static int Selected(CharacterStats.Pools pools, WeaponProfile weapon, Func<uint, long> own,
         int morePct, long localDifference = 0, int blindLess = 0)
@@ -43,7 +52,7 @@ public static class PlayerAccuracyModifiers
         long flat = AccuracyRating.Flat(weapon, own, includeLocal: false), increased = AccuracyRating.Increased(weapon, own);
         return localDifference == 0 && flat == 0 && increased == 0 && blindLess == 0 ? pools.Accuracy
             : Calculate(pools.AccuracyBase + localDifference + flat, pools.AccuracyPct + increased, morePct, blindLess,
-                pools.AccuracyAreaMorePct, pools.AccuracyWeaponMorePct, pools.AccuracyChargeMorePct);
+                pools.AccuracyAreaMorePct, pools.AccuracyWeaponMorePct, pools.AccuracyChargeMorePct, pools.AccuracyGlobalMorePct);
     }
 }
 
@@ -59,7 +68,8 @@ public static partial class Game
         WeaponAccuracyFor(player, weapon, playerStats, own, effect: -1);
 
     static int WeaponAccuracyFor(Player player, SkillCatalog.Unarmed? weapon,
-        IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? own, int effect, long extraIncreased = 0)
+        IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? own, int effect, long extraIncreased = 0,
+        bool blind = true)
     {
         var weapons = WeaponProfileFor(player, activeSet: true);
         int jewel = playerStats.GetValueOrDefault(Stat.DualStrikeAccuracyRatingPlusPctWhileWieldingSword);
@@ -73,6 +83,19 @@ public static partial class Game
             localDifference = (local?.GetValueOrDefault(Stat.LocalAccuracyRating) ?? 0L)
                 - (MainHandLocalSources(player)?.GetValueOrDefault(Stat.LocalAccuracyRating) ?? 0);
         return PlayerAccuracyModifiers.Selected(player.Pools, weapons, Own,
-            GolemStat(playerStats, Stat.BootsImplicitAccuracyRatingPlusPctFinal), localDifference, PlayerBlindPenalty(player, playerStats));
+            GolemStat(playerStats, Stat.BootsImplicitAccuracyRatingPlusPctFinal), localDifference,
+            blind ? PlayerBlindPenalty(player, playerStats) : 0);
+    }
+
+    /// <summary>Undeniable's "{0}% increased Attack Speed per 150 Accuracy Rating" (attack_speed_+%_per_200_accuracy_rating)
+    /// with this hand's weapon and this skill's own accuracy (<paramref name="own"/>): the increase beyond what the pools
+    /// already counted from the character's accuracy (both without Blind). Zero without the stat: the caller's player
+    /// stats are read, so the check costs one lookup.</summary>
+    internal static int AccuracyAttackSpeedDelta(Player player, IReadOnlyDictionary<uint, int> playerStats,
+        SkillCatalog.Unarmed? weapon, IReadOnlyDictionary<uint, int>? own, int effect)
+    {
+        if (playerStats.GetValueOrDefault(Stat.AttackSpeedPlusPctPer200AccuracyRating) is not (not 0 and var per150)) return 0;
+        int rating = WeaponAccuracyFor(player, weapon, playerStats, own, effect, blind: false);
+        return ActorScale.Saturate(((long)rating / 150 - player.Pools.Accuracy / 150) * per150);
     }
 }

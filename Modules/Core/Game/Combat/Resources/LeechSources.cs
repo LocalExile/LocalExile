@@ -12,6 +12,7 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
     public bool WeaponLifeLeechInstant { get; init; }
     public int InstantLeechPerEnemyPower { get; init; }
     public int LifeOnBlindedHit { get; init; }
+    public int ChanceToGain200LifeOnAttackHit { get; init; }
     public int LifeLeechVsBleeding { get; init; }
     public int LifeLeechOnAttackCritical { get; init; }
     public int LifeAndManaLeechAfterKill { get; init; }
@@ -24,6 +25,7 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
     public int EnergyShieldLeechFromSpellPerCurse { get; init; }
     public int LifeOnBleedingHit { get; init; }
     public int LifeOnIgnitedHit { get; init; }
+    public int LifeOnElementalAilmentHit { get; init; }
     public (int Life, int Mana) GainOnCursedAttackHit { get; init; }
     // Life, Mana and Energy Shield gained per enemy hit, instantly: "Gain X Life per Enemy Hit with Attacks" and a
     // weapon's local "Grants X Life per Enemy Hit". The aura-conditioned jewel stats apply to attacks and spells.
@@ -31,19 +33,32 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
     // "X% of Overkill Damage is Leeched as Life" (Slayer's Endless Hunger): the share of a killing hit's damage beyond
     // the target's remaining Life.
     public int OverkillLifePct { get; init; }
-    internal static DamagePacket Coefficients(string pool, Func<uint, int> get, bool attack, Func<uint, int>? local)
+
+    // These stat IDs are shared by attacks, spells and secondary hits, including every corpse in an explosion chain.
+    sealed class PoolStats(string pool)
     {
+        public readonly uint Any = Stat.Of($"{pool}_leech_from_any_damage_permyriad");
+        public readonly uint Elemental = Stat.Of($"base_{pool}_leech_from_elemental_damage_permyriad");
+        public readonly uint[] Typed = [.. DamageTypes.ConversionOrder.Select(type =>
+            Stat.Of($"base_{pool}_leech_from_{type.ToString().ToLowerInvariant()}_damage_permyriad"))];
+    }
+    static readonly PoolStats LifeStats = new("life"), ManaStats = new("mana"), ShieldStats = new("energy_shield");
+    static readonly uint[] FractionalLife = [.. DamageTypes.ConversionOrder.Select(type =>
+        Stat.Of($"horrible_ugly_life_leech_from_{type.ToString().ToLowerInvariant()}_damage_perhundredthousand"))];
+
+    internal static DamagePacket Coefficients(string pool, Func<uint, int> get, bool? attack, Func<uint, int>? local)
+    {
+        var stats = pool switch { "life" => LifeStats, "mana" => ManaStats, "energy_shield" => ShieldStats,
+            _ => throw new ArgumentOutOfRangeException(nameof(pool)) };
+        int any = get(stats.Any), elemental = get(stats.Elemental);
         var result = DamagePacket.Empty;
         foreach (var type in DamageTypes.ConversionOrder)
         {
-            string name = DamageTypes.Name(type).ToLowerInvariant();
-            double coefficient = (double)get(Stat.Of($"{pool}_leech_from_any_damage_permyriad"))
-                + get(Stat.Of($"base_{pool}_leech_from_{name}_damage_permyriad"));
-            if (type is DamageType.Fire or DamageType.Cold or DamageType.Lightning)
-                coefficient += get(Stat.Of($"base_{pool}_leech_from_elemental_damage_permyriad"));
-            if (pool == "life") coefficient += get(Stat.Of($"horrible_ugly_life_leech_from_{name}_damage_perhundredthousand")) / 10.0;
-            if (!attack) coefficient += get(Stat.Of($"base_{pool}_leech_from_spell_damage_permyriad"));
-            else
+            double coefficient = (double)any + get(stats.Typed[(int)type]);
+            if (DamageTypes.IsElemental(type)) coefficient += elemental;
+            if (pool == "life") coefficient += get(FractionalLife[(int)type]) / 10.0;
+            if (attack == false) coefficient += get(Stat.Of($"base_{pool}_leech_from_spell_damage_permyriad"));
+            if (attack == true)
             {
                 coefficient += get(Stat.Of($"base_{pool}_leech_from_attack_damage_permyriad"))
                     + (local?.Invoke(Stat.Of($"local_{pool}_leech_from_any_damage_permyriad")) ?? 0);
@@ -56,7 +71,7 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
                         + (local?.Invoke(Stat.LocalLifeAndManaLeechFromPhysicalDamagePermyriad) ?? 0);
                 }
             }
-            if (coefficient > 0) result = result.Add(DamagePacket.Of(type, coefficient, coefficient));
+            if (coefficient > 0) result = result.Add(type, new(coefficient, coefficient));
         }
         return result;
     }
@@ -78,6 +93,7 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
             Attack = attack, Spell = spell, GainOnHit = gain, OverkillLifePct = Math.Max(0, get(Stat.LifeLeechOnOverkillDamagePct)),
             WeaponLifeLeechInstant = attack && Local(Stat.LocalLifeLeechIsInstant) != 0,
             InstantLeechPerEnemyPower = attack ? Local(Stat.HitsHaveLeechPctIsInstantPerMonsterPower) : 0,
+            ChanceToGain200LifeOnAttackHit = attack ? get(Stat.ChanceToGain200LifeOnHitWithAttacksPct) : 0,
             LifeOnBlindedHit = attack ? Math.Max(0, Local(Stat.LocalLifeGainPerTargetVsBlindedEnemies)) : 0,
             LifeLeechVsBleeding = attack ? Math.Max(0, get(Stat.LifeLeechFromAttackDamagePermyriadVsBleedingEnemies)) : 0,
             LifeLeechOnAttackCritical = attack ? Math.Max(0, get(Stat.AttackCriticalStrikeDamageLifeLeechPermyriad)) : 0,
@@ -91,6 +107,8 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
             EnergyShieldLeechFromSpellPerCurse = spell ? Math.Max(0, get(Stat.EnergyShieldLeechFromSpellDamagePermyriadPerCurseOnEnemy)) : 0,
             LifeOnBleedingHit = Math.Max(0, get(Stat.LifeGainedOnBleedingEnemyHit)),
             LifeOnIgnitedHit = attack ? Math.Max(0, get(Stat.LifeGainOnIgnitedEnemyHit)) : 0,
+            LifeOnElementalAilmentHit = attack ? Positive(get(Stat.LifeGainedOnHitPerEnemyStatusAilment))
+                : spell ? Positive(get(Stat.LifeGainedOnSpellHitPerEnemyStatusAilment)) : 0,
             GainOnCursedAttackHit = attack ? (Positive(get(Stat.LifeGainedOnAttackHitVsCursedEnemies)),
                 Positive(get(Stat.ManaGainedOnAttackHitVsCursedEnemies))) : default,
         };

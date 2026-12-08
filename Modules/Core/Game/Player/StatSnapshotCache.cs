@@ -26,9 +26,10 @@ public static partial class Game
         public required uint PlayerLife, PlayerMaxLife;
         public int ReservedLife;
         public required bool EnergyShieldRecharging;
-        /// <summary>Petrified Blood runs and Life is above Low Life: the client's own recovery step must not raise it
-        /// above the Low Life boundary, so <c>life_recovery_per_minute</c> is published as 0.</summary>
-        public required bool PetrifiedBloodRecoveryCapped;
+        /// <summary>Petrified Blood runs and Life is above Low Life, or Life is at a "cannot recover above X%" ceiling:
+        /// the client's own recovery step must not raise it past the boundary, so <c>life_recovery_per_minute</c> is
+        /// published as 0.</summary>
+        public required bool LifeRecoveryCapped;
         public required double LifeRegenerationToEnergyShield;
         /// <summary>Walking when the head was read: the while-moving regeneration in the Recovery rows (PanelStats.WhileMoving).</summary>
         public required bool Moving;
@@ -91,9 +92,11 @@ public static partial class Game
             recoveryGet, player.Pools.Life, player.Pools.EnergyShield,
             LifeRegenerationKeystoneFactor(name => stats.GetValueOrDefault(name)));
         uint recoveryMargin = PetrifiedBlood.RecoveryMargin(lifeRegenPerMinute / 60);
+        var pools = player.Pools;
+        int evasion = PlayerEvasion(player, stats);
         return new()
         {
-            Stats = stats, Pools = player.Pools with { Evasion = PlayerEvasion(player, stats) },
+            Stats = stats, Pools = evasion == pools.Evasion ? pools : pools with { Evasion = evasion },
             Skills = SkillsFor(player), Items = ItemsFor(player), ClassRow = player.Character.ClassRow,
             MainRow = mainRow, OffRow = offRow,
             MainInactive = [.. mainRow.Select(i => IsInactive(player, i.Id))], OffInactive = [.. offRow.Select(i => IsInactive(player, i.Id))],
@@ -102,9 +105,11 @@ public static partial class Game
             ReservedLife = stats.GetValueOrDefault(Stat.MaximumLifeLeechAmountPerLeechPlusPctPer5PctLifeReserved) == 0
                 ? 0 : LifeReservationFor(player, player.Auras.Values).Reserved,
             EnergyShieldRecharging = player.EnergyShield.Recharging,
-            PetrifiedBloodRecoveryCapped = player.PetrifiedBlood.Active && player.PlayerLife > 0
+            LifeRecoveryCapped = player.PetrifiedBlood.Active && player.PlayerLife > 0
                 && (long)player.PlayerLife + recoveryMargin
-                    >= (uint)((long)player.PlayerMaxLife * LowLifeThresholdPct(stats) / 100),
+                    >= (uint)((long)player.PlayerMaxLife * LowLifeThresholdPct(stats) / 100)
+                || PetrifiedBlood.LifeCeilingReached(player, player.PlayerLife,
+                    PetrifiedBlood.RecoveryCeilingPct(stats), recoveryMargin),
             LifeRegenerationToEnergyShield = lifeRegenerationToEnergyShield, Moving = moving,
             IsPhasing = player.IsPhasing, MapLightRadiusPct = MapModsOf(player)?.Get(Stat.MapPlayerLightRadiusPlusPct) ?? 0,
             BlindLess = PlayerBlindPenalty(player, stats),
@@ -147,7 +152,8 @@ public static partial class Game
                 offArmed: OffhandWeaponFor() is not null, mainProjectileAttack: projectileAttack,
                 offProjectileAttack: projectileAttack && AttackOffHand() is { Type.Class: "Wand" })
                 .Concat(PanelStats.FromPools(Get, pools))
-                .Concat(PanelStats.Defence(Get, pools, Monsters.BaseDamage(pools.Level), Monsters.BaseAccuracy(pools.Level)))
+                .Concat(PanelStats.Defence(Get, pools, pools.ArmourAt(inputs.Moving),
+                    Monsters.BaseDamage(pools.Level), Monsters.BaseAccuracy(pools.Level)))
                 .Concat(PanelStats.Recovery(PanelStats.WhileMoving(Get, inputs.Moving), pools.Life, pools.Mana,
                     LifeRegenerationKeystoneFactor(Get), pools.EnergyShield))
                 // Leech limits and the client display use the full maximum pool. Petrified Blood caps only the
@@ -156,7 +162,7 @@ public static partial class Game
                 .Concat(FlaskCharges.GainStats(Get))
                 .Concat(new[] { (Stat.EnergyShieldRecoveryPerMinute, (int)Math.Round(EnergyShield.PredictionPerMinute(pools.EnergyShield, Get, inputs.EnergyShieldRecharging) + inputs.LifeRegenerationToEnergyShield)),
                     (Stat.TotalEnergyShieldRecoveryPerMinuteFromRegeneration, (int)Math.Round(EnergyShield.RegenPerMinute(pools.EnergyShield, Get) + inputs.LifeRegenerationToEnergyShield)),
-                    (Stat.EnergyShieldRechargeRatePerMinute, (int)Math.Round(EnergyShield.RechargePerMinute(pools.EnergyShield, Get))),
+                    (Stat.EnergyShieldRechargeRatePerMinute, (int)Math.Round(EnergyShield.ShieldRechargePerMinute(pools.EnergyShield, Get))),
                     (Stat.EnergyShieldRechargeActive, 0) })
                 .Concat(ChargeMaxima.Compute(Get)))
                 if (stat is var key) stats[key] = value;
@@ -166,9 +172,9 @@ public static partial class Game
             // Reap's Blood Charges: the count held, the maximum and the rows' gate (BloodChargePanelRows).
             foreach (var (stat, value) in BloodChargePanelRows(inputs.BloodChargesHeld, inputs.BloodChargesShown, Get, inputs.BloodChargeCapacityBonus))
                 if (stat is var key) stats[key] = value;
-            // Petrified Blood: the client's Life step reads life_recovery_per_minute, not the display total, and it
-            // only clamps to the maximum pool. Publish 0 while the buff stops non-flask recovery at Low Life.
-            if (inputs.PetrifiedBloodRecoveryCapped && Stat.LifeRecoveryPerMinute is var lifeRecovery)
+            // Petrified Blood and "cannot recover above X%": the client's Life step reads life_recovery_per_minute, not
+            // the display total, and it only clamps to the maximum pool. Publish 0 while recovery stops at the boundary.
+            if (inputs.LifeRecoveryCapped && Stat.LifeRecoveryPerMinute is var lifeRecovery)
                 stats[lifeRecovery] = 0;
             // Requirement checks read virtual_*_for_requirements (0x3d1b-0x3d1d, 0x1421f3a40); default them to the
             // resolved attributes without clobbering pre-existing overrides.

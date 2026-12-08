@@ -29,6 +29,39 @@ public static partial class Game
         }
     }
 
+    internal const int BoarBanditReaveEffect = 2671;
+    static readonly RuleTable<SpawnedMonster, MonsterReaveCounter> MonsterReaveCounters = new();
+
+    static int BoarReaveRepeats(SkillCatalog catalog, int level)
+    {
+        var stats = NativeMonsterSkillStats(catalog, BoarBanditReaveEffect, (byte)level);
+        return NativeMonsterStat(stats, Stat.DisableAttackRepeats) != 0
+            || NativeMonsterStat(stats, Stat.DisableSkillRepeats) != 0
+            ? 0 : Math.Max(0, NativeMonsterStat(stats, Stat.SkillRepeatCount));
+    }
+
+    sealed class MonsterReaveCounter
+    {
+        public int Stages;
+        public double LastHit;
+    }
+
+    static int MonsterReaveStages(SpawnedMonster monster, double now)
+    {
+        if (!MonsterReaveCounters.TryGetValue(monster, out var counter)) return 0;
+        double decay = now - counter.LastHit - ReaveIdleSeconds;
+        return decay < 0 ? counter.Stages
+            : decay >= counter.Stages * ReaveDecaySeconds ? 0
+            : Math.Max(0, counter.Stages - 1 - (int)(decay / ReaveDecaySeconds));
+    }
+
+    static void GainMonsterReaveStage(SpawnedMonster monster, double now, int stages, int cap)
+    {
+        var counter = MonsterReaveCounters.GetValue(monster, _ => new());
+        counter.LastHit = now;
+        counter.Stages = Math.Min(cap, stages + 1);
+    }
+
     static bool IsReave(string? effect) => effect is "Reave" or "ReaveAltX" or "ReaveAltY" or VaalReaveEffect;
 
     public static int ReaveStages(Player player) => ReaveCounters.TryGetValue(player, out var counter)

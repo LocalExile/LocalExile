@@ -79,6 +79,7 @@ public sealed record MonsterKitSkill(int Effect, MonsterAttack Attack, double Co
     /// <summary>A trigger on damage taken: the damage its user takes before it is cast (0: no trigger, a skill the kit
     /// picks).</summary>
     public int TriggerThreshold { get; init; }
+    public bool TriggerTracksDot { get; init; }
     /// <summary>Whether this kit skill is a boss teleport (<c>BossMoves.IsTeleport</c>).</summary>
     public bool IsTeleport { get; init; }
     /// <summary>Whether one cast of this kit skill fires a barrage of shots (<c>BossMoves.BarrageOf</c>).</summary>
@@ -94,7 +95,12 @@ public sealed record MonsterKitSkill(int Effect, MonsterAttack Attack, double Co
 /// none), how long the impact art stays, and whether the strike also calls down every other marker of the same skill
 /// its owner has out (Storm Call's).</summary>
 public sealed record MonsterDelayedStrike(double Seconds, string? MarkerArt, string? ImpactArt, double ImpactSeconds,
-    bool StrikesTogether);
+    bool StrikesTogether)
+{
+    public double PulseSeconds { get; init; }
+    public double PulseRadius { get; init; }
+    public double TargetRadius { get; init; }
+}
 
 /// <summary>Objects a monster's skill leaves in the area: its thrown traps (Game.MonsterTraps).</summary>
 public sealed class MonsterPlacedObjects
@@ -112,7 +118,10 @@ public sealed class MonsterPlacedObjects
 
     /// <summary>A delayed strike's marker: its object, its owner, the skill (Effect) and the hit it lands, where and when.</summary>
     public sealed record Marker(uint Id, uint Owner, SpawnedMonster Monster, int Effect, MonsterAttack Payload,
-        MonsterDelayedStrike Strike, (int X, int Y) At, double StrikeAt);
+        MonsterDelayedStrike Strike, (int X, int Y) At, double StrikeAt)
+    {
+        public double NextPulseAt { get; set; }
+    }
     /// <summary>A ground a monster's skill left (Game.HostileGrounds): its object, its owner, the BuffDefinitions row it
     /// keeps on the player standing in it with that buff's stats, where it lies, how far it reaches (cells), when it ends
     /// (area time), and whether the skill or a separate object draws it.</summary>
@@ -200,6 +209,8 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public bool AlwaysStuns { get; init; }
     public bool CannotBeStunnedDuringAction { get; init; }
     public bool CannotBeBlockedDodgedOrSuppressed { get; init; }
+    /// <summary>Elemental Hit's chosen element for this action, including after temporary added damage.</summary>
+    public DamageType? OnlyDamageType { get; init; }
     /// <summary>The skill's own poison chance (%) and duration (seconds), applied on an unblocked hit beside the monster's
     /// mods (an essence boulder whose skill carries 100% poison). Zero: the skill adds none.</summary>
     public bool AlwaysBleedsOnHit { get; init; }
@@ -207,6 +218,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public double PoisonSeconds { get; init; }
     public CorruptedBloodOnHit? CorruptedBlood { get; init; }
     public bool Ranged { get; init; }
+    public double StunDurationIncrease { get; init; }
     /// <summary>When and from where a projectile skill releases its shot; null: half the attack time, 1.5 cells ahead at
     /// the default height (no rig data for the variety).</summary>
     public MonsterRelease? Release { get; init; }
@@ -228,6 +240,8 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     /// <summary>A skill whose area lands later than its cast (Storm Call): the action sets a marker at its aim, and the
     /// marker strikes with this attack's area when its time is up (Game.MonsterMarkers). Null for any other skill.</summary>
     public MonsterDelayedStrike? Strike { get; init; }
+    public MonsterDelayedStrike? Aftershock { get; init; }
+    public double AftershockDamageFactor { get; init; } = 1;
     /// <summary>How many times one use hits (Double Strike's 1 + base_skill_number_of_additional_hits, Dual Strike's two
     /// when dual wielding): each after the first lands on the clip's next contact frame, and one whose clip has no such
     /// frame does not land.</summary>
@@ -307,9 +321,12 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     /// with a combo parent.</summary>
     public IReadOnlyList<MonsterComboControl>? ComboControls { get; init; }
 
+    /// <summary>A melee skill whose action begins where the monster stands, such as a forward slam.</summary>
+    public bool StationaryAttack { get; init; }
+
     /// <summary>Plays where the actor stands. A plain melee attack instead walks the monster up (07 §5).</summary>
     public bool Stationary { get; init; }
-    public bool InPlace => Stationary || Ranged || Spell || Scripted || Use is not null || ComboSteps is { Count: > 0 };
+    public bool InPlace => Stationary || StationaryAttack || Ranged || Spell || Scripted || Use is not null || ComboSteps is { Count: > 0 };
 
     /// <summary>The skill's stats. A melee attack keeps the client's pathing step: the action walks the monster up to its
     /// target and waits there until S→C 0x1ac starts the swing (07 §5). Anything else plays where it stands.</summary>
@@ -456,6 +473,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>When a summoned monster's duration runs out (MonsterSummonInfo.Lifetime): it is retired then.</summary>
     public double ExpiresAt = double.PositiveInfinity;
     public bool NoRewards;
+    /// <summary>Hostile but not part of the area's remaining-monsters count (a hidden daemon an encounter spawns).</summary>
+    public bool ExcludedFromRemaining;
     /// <summary>A shrine's ally (the Skeletal shrine's skeletons): it fights the player's enemies as a minion does while
     /// not being one. GGG's shrine summons are the shrine's, not the player's ("You are not considered to be summoning
     /// them": your modifiers do not apply), so it carries no <c>is_player_minion</c> stat, takes no minion modifier, is
@@ -491,9 +510,13 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>Optional non-lethal life floor owned by an encounter controller: when damage would reduce life to 0,
     /// life stops at 1 and this callback runs synchronously in the area's frame instead of killing the monster.</summary>
     public Action<SpawnedMonster>? OnNonLethalZero;
+    /// <summary>One-shot lethal-hit hook: the first hit that would kill this monster leaves it at 1 life, clears this field and
+    /// runs the callback synchronously in the area's frame (the owner decides when the real death comes). Unlike
+    /// <see cref="OnNonLethalZero"/> it is not an encounter marker: other systems still treat the monster as ordinary until it fires.</summary>
+    public Action<SpawnedMonster>? OnFirstLethal;
     // No damage, ailments, impale or hit reaction while a scripted grace runs.
     public bool DamageImmune;
-    public bool Invulnerable => DamageImmune || KingGrace || RitualGrace || FetishGrace || EntranceGrace || LifePhases?.Active == true;
+    public bool Invulnerable => DamageImmune || KingGrace || RitualGrace || FetishGrace || EntranceGrace || LifePhases?.Active == true || StageRunning;
     // What it is, for the experience and items its death gives (null for monsters made without a variety).
     public MonsterCatalog.Variety? Variety { get; init; }
     // Its known TakeHit clip lengths supply HitReaction's recovery duration. Native Actor TakeHit selects the actual
@@ -653,6 +676,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public int? SwingGeneration;
     public double SwingOrderedAt;
     public int? StunImmuneSwing;
+    public DamageType? LastWildStrikeElement;
+    public DamageType? LastElementalHitElement;
     // A known ordinary melee clip's contact and recovery, measured before action speed. The generation prevents
     // a later ailment update from retiming a canceled swing or a different action's busy period.
     public (int Generation, ActionTimeClock Clock, double Contact, double Duration, double Tail)? MeleeClock;
@@ -877,6 +902,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // A Devour-supported killing blow recovered its life/mana: the kill consumes the corpse and removes its object.
     // Set by the hit, read by the kill.
     public bool DevourCorpse;
+    public int DevourSoulChancePerPower;
     // Soul credit alone is idempotent; this does not alter existing XP, loot, quest or charge policy.
     public bool SoulKillProcessed;
     public double NextLifeThresholdSoulAt = double.NegativeInfinity;
@@ -934,6 +960,8 @@ public sealed class LockstepAttack(int action, uint targetId, SpawnedMonster? ta
     public bool InPlace { get; init; }
     // MoveTo's max range (+0x524, the weapon's range less one), the target's size (+0x52d) and the precision (+0x528).
     public int Reach { get; } = reach;
+    // MoveTo's line layer (+0x52c, the action's +0x178): the walk grid when set, else the projectile grid.
+    public bool WalkGrid { get; init; }
     public int Tolerance { get; } = tolerance;
     public int Precision { get; } = precision;
     // How long the swing holds the player from the end of the frame it began in (LockstepAttackCutIn and the tail),
@@ -943,6 +971,9 @@ public sealed class LockstepAttack(int action, uint targetId, SpawnedMonster? ta
     public Func<double>? GroundAttackSeconds { get; init; }
     // Full attack duration delegate used to clamp LockstepBusyUntil when a walk-up reaches its swing.
     public Func<double>? AttackSeconds { get; init; }
+    // Run in the frame the walk-up reaches its goal, with the action's start there: a use that is not a swing (a spell
+    // walked up to its range) sets its own hold.
+    public Action<double>? OnSwing { get; init; }
     // Placed where its 0x1ab went out and not decided yet: the step pass tests its goal every frame.
     public bool Open;
     // When MoveTo's search timer (+0x55c) last started (Game.StepWalkUp).
@@ -1000,6 +1031,8 @@ public sealed record BladefallTrarthusState(ushort CostBuff, ushort BladesBuff, 
 {
     public double NextVolley;
     public int CostPerMinute;
+    public int? ManaCostPctPerMinute;
+    public int ShownManaCostPerMinute;
     public bool PaysLife, OutOfLife;
     public double LifeCostCarry;
     public bool Ended;
@@ -1137,7 +1170,11 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public void InvalidateIncomingHits(bool clear = true)
     {
         if (PlayerLife == 0 || Closed)
-        { PaidChannel = null; NonChaosDotBypassCarry = NonChaosDotTakenCarry = ChaosDotBypassCarry = ChaosDotManaCarry = 0; }
+        {
+            PaidChannel = null;
+            NonChaosDotBypassCarry = NonChaosDotTakenCarry = NonChaosDotManaCarry =
+                ChaosDotBypassCarry = ChaosDotManaCarry = LightningGroundDotCarry = 0;
+        }
         IncomingHitEpoch++;
         // The action state machine replaces the old swing epoch argument. Retired work cannot
         // resume after a failed transfer, even when admission reopens on this same connection.
@@ -1150,6 +1187,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
         {
             RecentEnemyHits.Clear();
             RecentEvents.Clear();
+            LastCritTakenAt = double.NegativeInfinity;
             ElementalAilments.Clear();
             RuleAilments.Clear();
             IncomingAilments.Clear();
@@ -1215,10 +1253,20 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     {
         ResourceEffectsState?.Resume(Clock.Elapsed.TotalSeconds);
         LeavingArea = false;
+        // TryBeginAreaChange took the player out of the instance's presence; the move did not happen, so it is still
+        // playing here and must be in it again, or nobody in the instance can see it any more.
+        Instance?.AddPlayer(this);
     }
 
     // Successful transfers retire all source-area workers independently of any particular carried mechanic.
-    public void Retire() { RageRetired = true; Connection.WorldOutput.Close(); }
+    public void Retire()
+    {
+        RageRetired = true;
+        Connection.WorldOutput.Close();
+        RetirePlayerUpdates();
+        RetireOwnedCombat();
+        RetireResourceEffects();
+    }
 
     /// <summary>The <see cref="Clock"/> time of a Stopwatch timestamp in the past (a socket read); now when 0 or paused.</summary>
     public double ClockAt(long timestamp)
@@ -1421,7 +1469,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
         var l = Layout;
         Func<int, int, bool>? walkable = l.Walkable is { } w ? (cx, cy) => w(cx, cy) && (Barrier is not { Count: > 0 } b || !b.Contains((cx, cy))) : null;
         return new(l.SpawnX, l.SpawnY, Program.WalkSpeed, walkable, l.GridW > 0 ? l.GridW : 4096, l.GridH > 0 ? l.GridH : 4096,
-            () => Blockers, sight: l.Sight) { FrameOf = LockstepFrameOf, TrackDistance = true };
+            () => Blockers, 1, ClientPathfinder.SearchLimit.Player, l.Sight, l.Ground) { FrameOf = LockstepFrameOf, TrackDistance = true };
     }
     /// <summary>True when C→S 0x7d's tile hash differed from the server's generated <see cref="ServerLevels.Level.TileHash"/>.</summary>
     public bool LevelDesynced { get; set; }
@@ -1844,8 +1892,13 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public (uint Id, int X, int Y)? ReturnPortal;
     /// <summary>The portal back to the character's open town portal, in its town or hideout (SpawnBackPortal).</summary>
     public (uint Id, int X, int Y)? BackPortal;
-    /// <summary>Another player's standing town/map portal shown to this client (object id -> opener, position, returnTown).</summary>
+    /// <summary>Another player's standing town/map portal shown to this client (object id -> opener, position, returnTown).
+    /// A portal standing in an area leads to ReturnToTown (the opener's town; 0 for its hideout); a peer portal standing
+    /// in town records its return destination separately in <see cref="PeerBackPortals"/>.</summary>
     public readonly Dictionary<uint, (string Owner, int X, int Y, ushort ReturnToTown)> PeerPortals = [];
+    /// <summary>Return destination (area hash, instance) for a peer portal in <see cref="PeerPortals"/> that stands in town
+    /// and leads back into the opener's area instance. Synchronized under <c>lock (PeerPortals)</c>.</summary>
+    public readonly Dictionary<uint, (ushort BackArea, ulong BackInstance)> PeerBackPortals = [];
     /// <summary>The gem skill being channelled (Cyclone: C→S 0x197 until 0x199), 0 for none, and when it next hits.
     /// Leaving a moving channel (<see cref="ChannelMovement"/>) gives the walk its usual speed back.</summary>
     public ushort ChannelSkill

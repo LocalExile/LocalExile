@@ -63,14 +63,14 @@ public static partial class Game
         equipment ??= ItemsOf(player).EquipmentSnapshot();
         var worn = AllWornGrantedSkillsOf(player, equipment);
         var focus = worn.FirstOrDefault(g => g.EffectId == FocusEffect && !IsInactive(player, g.Host));
-        return [.. worn.Where(g => (g.EffectId != FocusEffect || g == focus) && !g.Support && (g.ManuallyCast
-                || g.EffectId is SpiritBurstEffect or GuardianWeaponEffect or FoulgraspEffect or PrismaticBurstEffect or HextoadEffect
-                    or AvengingFlameEffect or SummonSacredWispEffect or ShockwaveEffect or VoidShockwaveEffect or GoreShockwaveEffect
-                    or HydrosphereTriggeredEffect or TornadoTriggeredEffect or JunBloodRageEffect or JorrhastAnimateWeaponEffect
+        return [.. worn.Where(g => (g.EffectId != FocusEffect || g == focus) && !g.Support
+            && (g.ManuallyCast || HasInbuiltTriggerType(g.Effect)
+                || g.EffectId is JunBloodRageEffect or JorrhastAnimateWeaponEffect
                     or RainOfArrowsTriggeredEffect or ToxicRainTriggeredEffect
                     or VoidShotEffect or TentacleSmashEffect or GlimpseOfEternityEffect or ElementalWardingEffect or FieryImpactEffect
-                    or StalkingPustuleEffect
+                    or StalkingPustuleEffect or TriggeredMoltenStrikeEffect
                     or DarktongueKissEffect or VoidGazeEffect or ShadeFormEffect or TriggeredIntimidatingCryEffect
+                    or "RepeatingShockwave"
                 || IsJudgementPayload(g.EffectId) || IsMoonbenderWarp(g) || IsConsecrateGrant(g) || TriggeredItemMinion(g) is not null
                 || IsGloveEnchantEffect(g.EffectId) || IsItemElementalTriggerEffect(g.EffectId)
                 || g.EffectId == FeastOfFleshEffect || IsItemWalkOrUtilityTriggerEffect(g.EffectId)
@@ -89,14 +89,14 @@ public static partial class Game
                     or GoreShockwaveEffect or HydrosphereTriggeredEffect or TornadoTriggeredEffect or JunBloodRageEffect or JorrhastAnimateWeaponEffect
                     or RainOfArrowsTriggeredEffect or ToxicRainTriggeredEffect
                     or VoidShotEffect or TentacleSmashEffect or GlimpseOfEternityEffect or ElementalWardingEffect or FieryImpactEffect
-                    or StalkingPustuleEffect
-                    or DarktongueKissEffect or VoidGazeEffect or ShadeFormEffect
+                    or StalkingPustuleEffect or TriggeredMoltenStrikeEffect
+                    or DarktongueKissEffect or VoidGazeEffect or ShadeFormEffect or "RepeatingShockwave"
                     or "DoryanisTouch" or ApproachingFlamesEffect or BloodSacramentEffect or DeathWishEffect or ThirstForBloodEffect
                     or "ScorchingRayDivineUnique"
                     or "BearTrap" or "WintertideBrand" or "DecoyTotem" or "Smite" or "Frostblink" or CallOfSteelEffect or PenanceMarkEffect or PacifyEffect
-                    or "SummonStoneGolem" or "Convocation" or BloodOfferingEffect or "EnduringCry" or "IntimidatingCry" or GuardianWeaponEffect
+                    or "SummonStoneGolem" or "Convocation" or BloodOfferingEffect or GuardianWeaponEffect
                 || TriggeredItemMinion(g) is not null
-                || g.EffectId is ShaperMemoryEffect or GluttonyOfElementsEffect or AfflictionEffect or RavenousEffect
+                || g.EffectId is ShaperMemoryEffect or GluttonyOfElementsEffect or AfflictionEffect or RavenousEffect or "SignalPrey"
                     or PetrificationStatueEffect || IsCraftedAspectEffect(g.EffectId) || IsGloveEnchantEffect(g.EffectId)
                     || IsItemElementalTriggerEffect(g.EffectId) || g.EffectId == FeastOfFleshEffect
                     || IsItemWalkOrUtilityTriggerEffect(g.EffectId) || IsDeepwaterItemSkillEffect(g.EffectId)
@@ -132,26 +132,32 @@ public static partial class Game
             return SupportedSkillAt(player, skillId, null);
         // Within one PlayerSkills build each gem is resolved once (its stats are read-only, so it is shared).
         if (!scope.Supported.TryGetValue(skillId, out var gem))
-            scope.Supported[skillId] = gem = SupportedSkillAt(player, skillId, null);
+            scope.Supported[skillId] = gem = ResolveSupportedSkill(player, skillId, null, scope.Building ? scope : null);
         return gem;
     }
 
-    public static SupportedGem SupportedSkillAt(Player player, ushort skillId, GemRequirementSnapshot? requirements)
+    public static SupportedGem SupportedSkillAt(Player player, ushort skillId, GemRequirementSnapshot? requirements) =>
+        ResolveSupportedSkill(player, skillId, requirements, null);
+
+    static SupportedGem ResolveSupportedSkill(Player player, ushort skillId, GemRequirementSnapshot? requirements,
+        SkillBuildScope? build)
     {
+        using var leagueScope = new GameEvents.ItemLeagueScope(player);
         using var rawSources = new GemSourceScope(player);
         rawSources.Enter();
-        string name = CharacterName(player);
-        var equipment = requirements?.Equipment ?? ItemsOf(player).EquipmentSnapshot();
-        var granted = GrantedSkillsOf(player);
-        var worn = WornGrantedSkillsOf(player, equipment);
-        var inactive = requirements?.Inactive ?? InactiveItems.GetValueOrDefault(name);
-        var source = PlayerSkillSourcesAt(name, equipment, inactive, LeagueFor(player), granted, worn)
-            .FirstOrDefault(s => s.Id == skillId);
+        // Mods can change the inputs of the next skill from these callbacks. Resolve them independently.
+        if (build is not null && (GameHooks.SkillTypes.Any || GameHooks.Supports.Any || GameHooks.SkillStats.Any
+            || GameEvents.GemLevelStats.Any)) build = null;
+        rawSources.Build = build;
+        var snapshot = SkillSourcesFor(player, requirements, build);
+        var equipment = snapshot.Equipment;
+        var inactive = snapshot.Inactive;
+        var source = snapshot.Sources.FirstOrDefault(s => s.Id == skillId);
         if (source is null) return new(-1, 1, 0, [], new Dictionary<uint, int>());
         if (source.PassiveGrant is { } passive) return GrantedSupportedSkill(player, passive, source.Id, equipment, inactive);
         if (source.WornGrant is { } itemGrant)
             return WornSupportedSkill(player, itemGrant, equipment, requirements);
-        var places = GemRequirementSnapshot.PlacesIn(equipment);
+        var places = snapshot.Places;
         var selected = (Place: places.Single(p => p.ItemId == source.Identity.Host && p.Socket == source.Identity.Socket),
             Effect: source.Effect);
         // Vaal source/support eligibility must not inherit an earlier equipment notification's cached pools.
@@ -172,9 +178,10 @@ public static partial class Game
         foreach (var p in places.Where(p => p.ItemId == selected.Place.ItemId
             && GemSupports.LinkGroup(host, p.Socket) == group && GemRequirementsUnmetAt(player, p.Gem, requirements) is null))
             if (ItemsFor(player).ByHash(p.Gem.TypeHash) is { } type && ItemsFor(player).Gem(type) is { } gem
+                && IsPlayableGemVariant(type, gem, p.Gem.GemVariant)
                 && LeagueFor(player).Rules.AllowsGemBase(type.Id))
             {
-                var variant = gem.Variant(p.Gem.GemVariant);
+                var variant = gem.Variants[p.Gem.GemVariant];
                 if (gem.IsSupport)
                     foreach (int effect in new[] { variant.Effect, variant.Effect2 }
                         .Where(e => e >= 0 && LeagueFor(player).Rules.AllowsGemEffect(SkillsFor(player).EffectId(e))))
@@ -191,8 +198,10 @@ public static partial class Game
         candidates.AddRange(OffhandSupportsForMainHand(player, skillId, selected.Place.ItemId, equipment, places, requirements));
         if (PearlSlotOf(selected.Place.Row) is int pearlSlot)
             candidates.AddRange(PearlSupports(player, skillId, pearlSlot, equipment, requirements?.Inactive ?? inactive));
+        var extraTypes = GameHooks.ResolveSkillTypes(player, selected.Place.Gem);
         var supports = ResolveEquippedSupports(player, selected.Effect, ItemsFor(player).GemLevel(selected.Place.Gem),
-            candidates, equipment, requirements?.Inactive ?? inactive, sourceIsGem: true);
+            candidates, equipment, requirements?.Inactive ?? inactive, sourceIsGem: true, extraTypes);
+        supports = GameHooks.ResolveSupports(player, host, supports);
         int Value(uint k) => supports.Sum(s => s.Stats.Where(v => v.Key == k).Sum(v => v.Value));
         // "+1 to Supported <type> Skill Gems" (Awakened supports): active skill gem bonuses apply unconditionally,
         // while typed bonuses require the active skill gem to carry the matching GemTags entry (or any element for elemental).
@@ -201,31 +210,9 @@ public static partial class Game
         int selectedVariant = selectedGemInfo is { Variants.Count: > 0 }
             ? selectedGemInfo.Variant(selected.Place.Gem.GemVariant).Index : 0;
         var gemSkills = SkillsFor(player);
-        bool MatchesSupportedLevelStat(uint key)
-        {
-            if (key == Stat.SupportedActiveSkillGemLevelPlus) return true;
-            if (selectedType is null) return false;
-            int gemRow = selectedType.Row;
-            return key switch
-            {
-                Stat.SupportedElementalSkillGemLevelPlus => SkillGemLevel.HasElementalTag(gemSkills, gemRow, selectedVariant),
-                _ => Stats.Name(key) is { } stat
-                    && stat.StartsWith("supported_", StringComparison.Ordinal)
-                    && stat.EndsWith("_skill_gem_level_+", StringComparison.Ordinal)
-                    && gemSkills.GemHasTag(gemRow, selectedVariant, stat["supported_".Length..^"_skill_gem_level_+".Length]),
-            };
-        }
-        int SupportGemLevels()
-        {
-            int total = 0;
-            foreach (var support in supports)
-                foreach (var (key, value) in support.Stats)
-                    if (value != 0 && MatchesSupportedLevelStat(key))
-                        total += value;
-            return total;
-        }
         int level = EffectiveGemLevel(player, selected.Place.Gem,
-            SupportGemLevels() + LocalBonus(selected.Place.Socket, selected.Place.Gem).Level);
+            ResolveSupportedSkillGemLevelBonus(supports, gemSkills, selectedType?.Row ?? -1, selectedVariant)
+            + LocalBonus(selected.Place.Socket, selected.Place.Gem).Level);
         int quality = Quality(selected.Place.Socket, selected.Place.Gem) + Value(Stat.SupportedActiveSkillGemQualityPct)
             + GemQualityBonus(player, selected.Place.Gem);
         var own = SkillsFor(player).EffectStats(selected.Effect, level, quality).ToDictionary(kv => kv.Item1, kv => kv.Item2);
@@ -239,7 +226,10 @@ public static partial class Game
             && !(requirements?.Inactive ?? player.StatSourcesCache?.Inactive
                 ?? CurrentGemRequirements(player, equipment).Inactive).Contains(helmet.Id))
             own[sparkProjectiles] = own.GetValueOrDefault(sparkProjectiles) + bonus;
+        GameHooks.RunSkillStats(player, skillId, selected.Effect, level, quality, selected.Place.Gem, host, own);
         ApplySocketedGolemEquipment(player, selected.Effect, host, local, own);
+        if (local.GetValueOrDefault(Stat.LocalDisplaySocketedSkillsDealDoubleDamage) != 0)
+            own[Stat.AlwaysDealDoubleDamage] = 1;
         AddIntensityBaseStats(player, selected.Effect, own);
         if (MasteryMechanics.GrantsCruelty(own)
             && CrueltyActivePct(player, skillId) is int crueltyPct and > 0
@@ -269,15 +259,81 @@ public static partial class Game
     /// The one ordered source list used by Actor publication, id assignment, support resolution, admission and restore:
     /// socketed gems, worn-item grants, then passive grants.
     /// </summary>
+    // Filter out [DNT]/WIP/hidden placeholder gem variants and out-of-range variant indices restored from saves,
+    // while keeping every creatable variant and valid Awakened/Exceptional gems.
+    internal static bool IsPlayableGemVariant(ItemCatalog.BaseType type, ItemCatalog.GemType gem, int variantIndex)
+    {
+        if (variantIndex < 0 || variantIndex >= gem.Variants.Count) return false;
+        var variant = gem.Variants[variantIndex];
+        if (variant.Creatable) return true;
+        return gem.IsAwakened
+            && !type.Name.StartsWith('[')
+            && !type.Name.StartsWith("WIP", StringComparison.OrdinalIgnoreCase)
+            && !variant.Name.StartsWith("[DNT]", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // The socket positions and assigned IDs used by one PlayerSkills build. A direct resolution uses fresh inputs.
+    internal sealed record SkillSourceSnapshot(IReadOnlyList<(byte Row, InventoryItem Item)> Equipment,
+        IReadOnlySet<uint>? Inactive, LeagueRuntime League, IReadOnlyList<PassiveGrantedSkills.Grant> Granted,
+        IReadOnlyList<WornGrantedSkills.Grant> Worn, IReadOnlyList<(byte Row, uint ItemId, int Socket, Item Gem)> Places,
+        IReadOnlyList<PlayerSkillSource> Sources)
+    {
+        public (ItemCatalog Items, SkillCatalog Skills, long CatalogRevision, long SocketModRevision, long ExtraModRevision) Catalogs;
+        public string[] UnavailableBases = [], UnavailableEffects = [];
+    }
+
+    static SkillSourceSnapshot SkillSourcesFor(Player player, GemRequirementSnapshot? requirements, SkillBuildScope? build)
+    {
+        string name = CharacterName(player);
+        // The inventory returns the same snapshot until its next mutation, so its identity is the reuse key.
+        var equipment = requirements?.Equipment ?? ItemsOf(player).EquipmentSnapshot();
+        var previous = build?.SkillSources is { } kept && ReferenceEquals(kept.Equipment, equipment) ? kept : null;
+        var granted = GrantedSkillsOf(player);
+        var worn = WornGrantedSkillsOf(player, equipment);
+        var inactive = requirements?.Inactive ?? InactiveItems.GetValueOrDefault(name);
+        var league = LeagueFor(player);
+        var catalog = league.HardMode ? HardModeItems : Items;
+        var catalogs = build is null ? default : (catalog, league.HardMode ? HardModeSkills : Skills,
+            catalog.Revision, Items.Mods.Revision, GameEvents.ItemExtraMods.Revision);
+        var rules = build is null ? GameServer.Modding.LeagueRules.Standard : league.Rules;
+        // CharacterStatSources can replace the inactive set with an equal copy while resolving gem levels.
+        if (previous is not null && (previous.Inactive is null ? inactive is null : inactive is not null && previous.Inactive.SetEquals(inactive))
+            && ReferenceEquals(league, previous.League) && previous.Catalogs == catalogs
+            && previous.UnavailableBases.SequenceEqual(rules.UnavailableGemBases)
+            && previous.UnavailableEffects.SequenceEqual(rules.UnavailableGemEffects)
+            && granted.SequenceEqual(previous.Granted) && worn.SequenceEqual(previous.Worn)) return previous;
+        var places = GemRequirementSnapshot.PlacesIn(equipment);
+        var sources = SkillSourcesFromPlaces(name, places, inactive, league, granted, worn);
+        var snapshot = new SkillSourceSnapshot(equipment, build is null || inactive is null ? inactive : new HashSet<uint>(inactive),
+            league, granted, worn, places, sources);
+        if (build is not null)
+        {
+            // Unique items can restrict sockets, and a league can change which gem bases or effects it admits.
+            snapshot.Catalogs = catalogs;
+            snapshot.UnavailableBases = [.. rules.UnavailableGemBases];
+            snapshot.UnavailableEffects = [.. rules.UnavailableGemEffects];
+            build.SkillSources = snapshot;
+        }
+        return snapshot;
+    }
+
     public static IReadOnlyList<PlayerSkillSource> PlayerSkillSourcesAt(string? character,
         IReadOnlyList<(byte Row, InventoryItem Item)> equipment, IReadOnlySet<uint>? inactive, LeagueRuntime league,
+        IReadOnlyList<PassiveGrantedSkills.Grant> granted, IReadOnlyList<WornGrantedSkills.Grant> worn) =>
+        SkillSourcesFromPlaces(character, GemRequirementSnapshot.PlacesIn(equipment), inactive, league, granted, worn);
+
+    static IReadOnlyList<PlayerSkillSource> SkillSourcesFromPlaces(string? character,
+        IReadOnlyList<(byte Row, uint ItemId, int Socket, Item Gem)> places, IReadOnlySet<uint>? inactive, LeagueRuntime league,
         IReadOnlyList<PassiveGrantedSkills.Grant> granted, IReadOnlyList<WornGrantedSkills.Grant> worn)
     {
         string name = string.IsNullOrEmpty(character) ? "Exile" : character;
         var catalog = league.HardMode ? HardModeItems : Items;
         var skills = league.HardMode ? HardModeSkills : Skills;
-        var gems = GemRequirementSnapshot.PlacesIn(equipment)
-            .Where(p => catalog.ByHash(p.Gem.TypeHash) is not { } type ? !league.HardMode : league.Rules.AllowsGemBase(type.Id))
+        var gems = places
+            .Where(p => catalog.ByHash(p.Gem.TypeHash) is not { } type
+                ? !league.HardMode
+                : league.Rules.AllowsGemBase(type.Id)
+                    && (catalog.Gem(type) is not { } gemType || IsPlayableGemVariant(type, gemType, p.Gem.GemVariant)))
             .SelectMany(p => catalog.GemEffects(p.Gem)
                 .Where(effect => league.Rules.AllowsGemEffect(skills.EffectId(effect)))
                 .Select(effect => (Place: p, Effect: effect))).ToList();
@@ -334,9 +390,10 @@ public static partial class Game
         // Supports socketed in the granting host apply without link groups; an item-granted active is not a gem link.
         foreach (var place in GemRequirementSnapshot.PlacesIn(equipment).Where(p => p.ItemId == grant.Host
             && GemRequirementsUnmetAt(player, p.Gem, requirements) is null))
-            if (ItemsFor(player).ByHash(place.Gem.TypeHash) is { } type && ItemsFor(player).Gem(type) is { IsSupport: true } gem)
+            if (ItemsFor(player).ByHash(place.Gem.TypeHash) is { } type && ItemsFor(player).Gem(type) is { IsSupport: true } gem
+                && IsPlayableGemVariant(type, gem, place.Gem.GemVariant))
             {
-                var variant = gem.Variant(place.Gem.GemVariant);
+                var variant = gem.Variants[place.Gem.GemVariant];
                 foreach (int effect in new[] { variant.Effect, variant.Effect2 }.Where(e => e >= 0))
                     candidates.Add(new(effect, EffectiveGemLevel(player, place.Gem, LocalBonus(place.Socket, place.Gem).Level),
                         Quality(place.Socket, place.Gem), place.Socket));
@@ -397,7 +454,7 @@ public static partial class Game
 
     static IReadOnlyList<GemSupports.Applied> ResolveEquippedSupports(Player player, int effect, int level,
         List<GemSupports.Candidate> candidates, IReadOnlyList<(byte Row, InventoryItem Item)> equipment,
-        IReadOnlySet<uint>? inactive, bool sourceIsGem)
+        IReadOnlySet<uint>? inactive, bool sourceIsGem, IReadOnlyList<int>? extraSkillTypes = null)
     {
         // An empty or inactive main hand attacks with the Unarmed class.
         int? weaponClass = UnarmedClassRow;
@@ -413,7 +470,7 @@ public static partial class Game
                 break;
             }
         }
-        return Supports.Resolve(effect, candidates, SkillsFor(player), weaponClass, level, sourceIsGem, allOneHandMelee);
+        return Supports.Resolve(effect, candidates, SkillsFor(player), weaponClass, level, sourceIsGem, allOneHandMelee, extraSkillTypes);
     }
 
     static void ApplySupportStats(Player player, Dictionary<uint, int> own, IReadOnlyList<GemSupports.Applied> supports)
@@ -472,12 +529,13 @@ public static partial class Game
             return result;
         var local = ItemModStats.Local(offhand.Item, ItemsFor(player).Mods);
         foreach (var p in places.Where(p => p.ItemId == offhand.Id && GemRequirementsUnmetAt(player, p.Gem, requirements) is null))
-            if (ItemsFor(player).ByHash(p.Gem.TypeHash) is { } type && ItemsFor(player).Gem(type) is { IsSupport: true } gem)
+            if (ItemsFor(player).ByHash(p.Gem.TypeHash) is { } type && ItemsFor(player).Gem(type) is { IsSupport: true } gem
+                && IsPlayableGemVariant(type, gem, p.Gem.GemVariant))
             {
                 var bonus = SocketedGemBonuses.For(offhand.Item, p.Socket, p.Gem, ItemsFor(player), SkillsFor(player), local, player.Pools.Level);
                 int quality = p.Gem.Quality + bonus.Quality
                     + (gem.Colour is >= 1 and <= 3 && (int)offhand.Item.Sockets[p.Socket].Colour == gem.Colour ? 10 : 0);
-                var variant = gem.Variant(p.Gem.GemVariant);
+                var variant = gem.Variants[p.Gem.GemVariant];
                 foreach (int effect in new[] { variant.Effect, variant.Effect2 }.Where(e => e >= 0))
                     result.Add(new(effect, EffectiveGemLevel(player, p.Gem, bonus.Level), quality, OffhandSocketBase + p.Socket));
             }
@@ -769,8 +827,11 @@ public static partial class Game
             if (gain > 0 && Stat.ManaCost is var manaKey && own.TryGetValue(manaKey, out int baseMana))
                 baseEs += (long)Math.Floor(Math.Max(0, baseMana) * gain / 100.0);
             if (baseEs > 0)
-                write(esKey, ManaRecoveryRules.ResourceCost(decimal.Floor(baseEs * Math.Max(0m, 100m + read(Stat.BaseCostPlusPct)) / 100m),
+            {
+                decimal scaledEs = decimal.Floor(baseEs * Math.Max(0m, 100m + read(Stat.BaseCostPlusPct)) / 100m);
+                write(esKey, ManaRecoveryRules.ResourceCost(ManaRecoveryRules.FanaticismCost(scaledEs, read),
                     read(Stat.BaseSkillCostEfficiencyPlusPct)));
+            }
         }
     }
 
@@ -781,72 +842,226 @@ public static partial class Game
     public static int MeleeAttackRepeats(Player player, ushort skillId)
     {
         var gem = SupportedSkill(player, skillId);
-        var playerStats = CharacterPlayerStats(player);
-        int Stat(uint key) => gem.Stats.GetValueOrDefault(key) + playerStats.GetValueOrDefault(key);
-        if (!SkillsFor(player).IsAttack(gem.Effect) || !SkillsFor(player).IsMelee(gem.Effect)
-            || SkillsFor(player).IsChannelled(gem.Effect)
-            || Stat(global::Stat.DisableAttackRepeats) != 0 || Stat(global::Stat.DisableSkillRepeats) != 0) return 0;
-        if (SkillsFor(player).EffectId(gem.Effect) is "VaalSweep" or VaalReaveEffect)
-            return Math.Clamp(gem.Stats.GetValueOrDefault(global::Stat.BaseAttackRepeatCount), 0, 64);
-        return Math.Clamp(global::Stat.BaseMeleeAttackRepeatCount is var key
-            ? gem.Stats.GetValueOrDefault(key) : 0, 0, 3);
+        var skills = SkillsFor(player);
+        return skills.IsMelee(gem.Effect) ? AttackRepeatCount(skills, gem, CharacterPlayerStats(player)) : 0;
     }
+
+    // Fatal Flourish ("Non-Travel Attack Skills Repeat an additional Time") repeats a ranged attack too: the bow base
+    // (0x141b6eb70) reads attack_repeat_count as the melee one does. Only the attacks ScheduleGemProjectile repeats
+    // count; Barrage's sequential shots and the rain, totem, trap and mine uses keep their own releases.
+    // shortcut: those uses are non-travel attacks too, so retail probably repeats them; they keep one use until their own
+    // release paths repeat (check Barrage and Rain of Arrows live with Fatal Flourish).
+    public static int RangedAttackRepeats(Player player, ushort skillId)
+    {
+        var playerStats = CharacterPlayerStats(player);
+        if (playerStats.GetValueOrDefault(Stat.NonTravelAttackSkillRepeatCount) <= 0) return 0;
+        var gem = SupportedSkill(player, skillId);
+        var skills = SkillsFor(player);
+        return skills.IsMelee(gem.Effect) ? 0 : AttackRepeatCount(skills, gem, playerStats);
+    }
+
+    /// <summary>The repeat count shared by the paid attack and its published skill record.</summary>
+    public static int AttackRepeats(Player player, ushort skillId) =>
+        AttackRepeatCount(SkillsFor(player), SupportedSkill(player, skillId), CharacterPlayerStats(player));
+
+    static int AttackRepeatCount(SkillCatalog skills, SupportedGem gem, IReadOnlyDictionary<uint, int> playerStats)
+    {
+        int Combined(uint key) => gem.Stats.GetValueOrDefault(key) + playerStats.GetValueOrDefault(key);
+        int repeats = Math.Max(0, playerStats.GetValueOrDefault(Stat.NonTravelAttackSkillRepeatCount));
+        bool melee = skills.IsMelee(gem.Effect);
+        if (!melee && repeats == 0) return 0;
+        if (!skills.IsAttack(gem.Effect) || skills.IsChannelled(gem.Effect)
+            || Combined(Stat.DisableAttackRepeats) != 0 || Combined(Stat.DisableSkillRepeats) != 0) return 0;
+        if (skills.IsTravel(gem.Effect)) repeats = 0;
+        string? effect = skills.EffectId(gem.Effect);
+        if (melee)
+        {
+            if (effect is "VaalSweep" or VaalReaveEffect)
+                return Math.Clamp(gem.Stats.GetValueOrDefault(Stat.BaseAttackRepeatCount), 0, 64);
+            return Math.Clamp(gem.Stats.GetValueOrDefault(Stat.BaseMeleeAttackRepeatCount) + repeats, 0, 4);
+        }
+        if (repeats == 0 || !UsesProjectileRuntime(gem.Effect)
+            || IsBarrageGem(effect) || ArrowRain(effect) || effect == VaalVenomGyreEffect || gem.Stats.GetValueOrDefault(Stat.IsTotem) != 0
+            || PlacedKind(gem) is not { Trap: false, Mine: false }) return 0;
+        // shortcut: a release spends a concoction's flask charges and a steel skill's shards (CaptureGemProjectile), so
+        // these keep one release until a repeat's spending is checked live.
+        if (IsConcoction(effect) || gem.Stats.GetValueOrDefault(global::Stat.SteelAmmoConsumedPerUse) > 0) return 0;
+        return Math.Clamp(repeats, 0, 4);
+    }
+
+    // A ranged repeat has no Multistrike stage bonus; only Fatal Flourish's final-repeat more.
+    public static double RangedRepeatDamageMore(Player player, int repeat, int repeats) =>
+        repeat > 0 && repeat == repeats
+            ? Math.Max(0, 1 + CharacterPlayerStats(player).GetValueOrDefault(Stat.DuelistHiddenAscendancyAttackSkillFinalRepeatDamagePlusPctFinal) / 100.0)
+            : 1;
 
     public static double MeleeRepeatDamageMore(Player player, ushort skillId, int repeat)
     {
         if (repeat <= 0) return 1;
         var gem = SupportedSkill(player, skillId);
-        uint stat = repeat switch
+        // Multistrike names its first three repeats only; a fourth (Fatal Flourish's extra repeat) has no Multistrike more.
+        uint? stat = repeat switch
         {
             1 => Stat.MultistrikeDamagePlusPctFinalOnFirstRepeat,
             2 => Stat.MultistrikeDamagePlusPctFinalOnSecondRepeat,
-            _ => Stat.MultistrikeDamagePlusPctFinalOnThirdRepeat,
+            3 => Stat.MultistrikeDamagePlusPctFinalOnThirdRepeat,
+            _ => null,
         };
-        return stat is var key ? Math.Max(0, 1 + gem.Stats.GetValueOrDefault(key) / 100.0) : 1;
+        double more = stat is uint key ? Math.Max(0, 1 + gem.Stats.GetValueOrDefault(key) / 100.0) : 1;
+        var playerStats = CharacterPlayerStats(player);
+        int finalRepeatBonus = playerStats.GetValueOrDefault(Stat.DuelistHiddenAscendancyAttackSkillFinalRepeatDamagePlusPctFinal);
+        var skills = SkillsFor(player);
+        if (finalRepeatBonus != 0 && skills.IsMelee(gem.Effect) && repeat == AttackRepeatCount(skills, gem, playerStats))
+            more *= Math.Max(0, 1 + finalRepeatBonus / 100.0);
+        return more;
     }
 
     const ushort HallowingFlameBuffRow = 2689;
-    sealed record HallowingFlameOwner(Player Owner);
-    static readonly RuleTable<SpawnedMonster, HallowingFlameOwner> HallowingFlameOwners = new();
+    // CountsConsumption: the inflictor has Marshal of Divinity's per-consumed-flame stat when it inflicted the flame.
+    sealed record HallowingFlameEntry(Player Inflictor, double Until, double Pct, bool CountsConsumption);
+    static readonly RuleTable<SpawnedMonster, List<HallowingFlameEntry>> HallowingFlameStacks = new();
 
-    // Hallow Support: a melee hit inflicts Hallowing Flame, and the next attack by another attacker against that enemy
-    // gains its share of the attack's physical damage as extra fire and removes the flame.
+    static void SyncHallowingFlameFieldsLocked(SpawnedMonster m, List<HallowingFlameEntry> list, double now)
+    {
+        list.RemoveAll(e => e.Until <= now);
+        if (list.Count == 0)
+        {
+            m.HallowingFlameUntil = 0;
+            m.HallowingFlamePct = 0;
+            return;
+        }
+        double maxUntil = 0, maxPct = 0;
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (list[i].Until > maxUntil) maxUntil = list[i].Until;
+            if (list[i].Pct > maxPct) maxPct = list[i].Pct;
+        }
+        m.HallowingFlameUntil = maxUntil;
+        m.HallowingFlamePct = maxPct;
+    }
+
+    // Publishes the strongest remaining Hallowing Flame as the monster's debuff, or clears it once none is left.
+    // <paramref name="hitter"/> is the player whose hit (or whose minion's hit) touched the monster, so its area holds it.
+    static void PublishHallowingFlameBuffLocked(Player hitter, SpawnedMonster m, double now)
+    {
+        if (m.ObjectId == 0) return;
+        if (m.HallowingFlameUntil <= now)
+        {
+            hitter.Area.Buffs.Clear(m.ObjectId, HallowingFlameBuffRow, 0);
+            return;
+        }
+        hitter.Area.Buffs.Set(m.ObjectId, BuffRows.Spec(HallowingFlameBuffRow, 0,
+            new Dictionary<uint, int>
+            {
+                [Stat.Of("self_attack_physical_damage_%_to_add_as_fire")] = (int)Math.Round(m.HallowingFlamePct),
+            }, m.HallowingFlameUntil - now));
+    }
+
+    // Hallow Support & Guardian Marshal of Divinity: melee hits inflict Hallowing Flame; an attack by another attacker
+    // (another player or a minion) against that enemy gains its share of physical damage as extra fire and removes it.
+    // The inflictor's own attacks never consume its flames.
     public static void HallowOnMeleeHit(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now) =>
         HallowOnMeleeHit(player, m, skill, now, null);
 
     public static void HallowOnMeleeHit(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now,
         IReadOnlyDictionary<uint, int>? playerStats)
     {
-        if (skill is null || skill.GetValueOrDefault(Stat.SupportHallowInflictHallowingFlameOnMeleeHit) == 0) return;
-        double seconds = Math.Max(0, skill.GetValueOrDefault(Stat.HallowingFlameDurationMs)) / 1000.0;
-        if (seconds <= 0) return;
         playerStats ??= CharacterPlayerStats(player);
-        long magnitude = (long)skill.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct)
+        bool fromSupport = skill is not null && skill.GetValueOrDefault(Stat.SupportHallowInflictHallowingFlameOnMeleeHit) != 0;
+        int ascendancyChance = playerStats.GetValueOrDefault(Stat.InflictHallowingFlameOnMeleeHitChancePct);
+        bool fromAscendancy = ascendancyChance > 0 && RandomRolls.Chance(ascendancyChance, 100, AreaRng(player));
+        if (!fromSupport && !fromAscendancy) return;
+
+        int durationMs = fromSupport ? skill!.GetValueOrDefault(Stat.HallowingFlameDurationMs) : 0;
+        double seconds = durationMs > 0 ? durationMs / 1000.0 : 6.0;
+        long magnitude = (skill?.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct) ?? 0)
             + (!ReferenceEquals(skill, playerStats) ? playerStats.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct) : 0);
-        m.HallowingFlameUntil = Math.Max(m.HallowingFlameUntil, now + seconds);
-        m.HallowingFlamePct = 25 * Math.Max(0, 1 + magnitude / 100.0);
-        HallowingFlameOwners.AddOrUpdate(m, new(player));
-        if (m.ObjectId != 0)
-            player.Area.Buffs.Set(m.ObjectId, BuffRows.Spec(HallowingFlameBuffRow, 0,
-                new Dictionary<uint, int>
-                {
-                    [Stat.Of("self_attack_physical_damage_%_to_add_as_fire")] = (int)Math.Round(m.HallowingFlamePct),
-                }, seconds));
+        double pct = 25 * Math.Max(0, 1 + magnitude / 100.0);
+        double until = now + seconds;
+        int cap = 1 + Math.Max(0, playerStats.GetValueOrDefault(Stat.NumberOfAdditionalHallowingFlameAllowed));
+
+        var list = HallowingFlameStacks.GetOrCreateValue(m);
+        list.RemoveAll(e => e.Until <= now);
+        int owned = 0, earliestIdx = -1;
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (!ReferenceEquals(list[i].Inflictor, player)) continue;
+            owned++;
+            if (earliestIdx < 0 || list[i].Until < list[earliestIdx].Until) earliestIdx = i;
+        }
+        var entry = new HallowingFlameEntry(player, until, pct, CountsConsumption: playerStats.GetValueOrDefault(
+            Stat.PhysicalDamagePctToAddAsLightningDamagePerHallowingFlameConsumedByAllyUpTo80Pct) > 0);
+        if (owned >= cap && earliestIdx >= 0) list[earliestIdx] = entry;
+        else list.Add(entry);
+        SyncHallowingFlameFieldsLocked(m, list, now);
+        PublishHallowingFlameBuffLocked(player, m, now);
     }
 
-    internal static bool TryConsumeHallowingFlameLocked(Player attacker, SpawnedMonster m,
-        ref DamagePacket rolled, double now)
+    /// <summary>Consumes one eligible Hallowing Flame debuff on <paramref name="m"/> for an attack by
+    /// <paramref name="attackingPlayer"/> (or one of its minions when <paramref name="isMinion"/> is true). Returns the
+    /// physical as extra fire percentage, or 0 if none is eligible.</summary>
+    public static double ConsumeHallowingFlamePctLocked(SpawnedMonster m, Player attackingPlayer, bool isMinion, double now)
     {
-        if (m.HallowingFlameUntil <= now || m.Invulnerable) return false;
-        if (HallowingFlameOwners.TryGetValue(m, out var owner) && ReferenceEquals(owner.Owner, attacker)) return false;
-        if (rolled[DamageType.Physical].Min is not (> 0 and var flamePhys)) return false;
-        double flameFire = flamePhys * m.HallowingFlamePct / 100.0;
-        if (flameFire <= 0) return false;
-        rolled = rolled.Add(DamageType.Fire, new(flameFire, flameFire));
-        m.HallowingFlameUntil = 0;
-        HallowingFlameOwners.Remove(m);
-        if (m.ObjectId != 0) attacker.Area.Buffs.Clear(m.ObjectId, HallowingFlameBuffRow, 0);
+        var chosen = SelectHallowingFlameLocked(m, attackingPlayer, isMinion, now);
+        if (chosen is null) return 0;
+        ConsumeHallowingFlameLocked(attackingPlayer, m, chosen, now);
+        return chosen.Pct;
+    }
+
+    static HallowingFlameEntry? SelectHallowingFlameLocked(SpawnedMonster m, Player attackingPlayer, bool isMinion, double now)
+    {
+        if (m.Invulnerable || !HallowingFlameStacks.TryGetValue(m, out var list)) return null;
+        list.RemoveAll(e => e.Until <= now);
+        int bestIdx = -1;
+        for (int i = 0; i < list.Count; i++)
+        {
+            var e = list[i];
+            if (!isMinion && ReferenceEquals(e.Inflictor, attackingPlayer)) continue;
+            if (bestIdx < 0 || e.Pct > list[bestIdx].Pct || (e.Pct == list[bestIdx].Pct && e.Until < list[bestIdx].Until))
+                bestIdx = i;
+        }
+        if (bestIdx < 0)
+        {
+            SyncHallowingFlameFieldsLocked(m, list, now);
+            return null;
+        }
+        return list[bestIdx];
+    }
+
+    static void ConsumeHallowingFlameLocked(Player attackingPlayer, SpawnedMonster m, HallowingFlameEntry chosen, double now)
+    {
+        if (!HallowingFlameStacks.TryGetValue(m, out var list) || !list.Remove(chosen)) return;
+        SyncHallowingFlameFieldsLocked(m, list, now);
+        PublishHallowingFlameBuffLocked(attackingPlayer, m, now);
+        // Marshal of Divinity counts flames allies consume; an inflictor who has since left the area gains nothing, and
+        // one without the stat is not rebuilt per ally hit.
+        if (chosen.CountsConsumption && ReferenceEquals(chosen.Inflictor.Area, attackingPlayer.Area))
+        {
+            chosen.Inflictor.RecentEvents.RecordAmount(HallowingFlameConsumedEvent, now);
+            MarkPlayerStats(chosen.Inflictor, PlayerStatStep.Sources);
+        }
+    }
+
+    /// <summary>Adds and immediately consumes an eligible Hallowing Flame for callers with a confirmed attack.</summary>
+    internal static bool TryConsumeHallowingFlameLocked(Player attacker, SpawnedMonster m,
+        ref DamagePacket rolled, double now, bool isMinion = false)
+    {
+        var chosen = AddHallowingFlameDamageLocked(attacker, m, ref rolled, now, isMinion);
+        if (chosen is null) return false;
+        ConsumeHallowingFlameLocked(attacker, m, chosen, now);
         return true;
+    }
+
+    static HallowingFlameEntry? AddHallowingFlameDamageLocked(Player attacker, SpawnedMonster m,
+        ref DamagePacket rolled, double now, bool isMinion = false)
+    {
+        if (m.HallowingFlameUntil <= now || rolled[DamageType.Physical].Min is not (> 0 and var flamePhys))
+            return null;
+        var chosen = SelectHallowingFlameLocked(m, attacker, isMinion, now);
+        if (chosen is null || chosen.Pct <= 0) return null;
+        double flameFire = flamePhys * chosen.Pct / 100.0;
+        rolled = rolled.Add(DamageType.Fire, new(flameFire, flameFire));
+        return chosen;
     }
 
     // Excommunicate Support: melee hits excommunicate the enemy for its listed duration; an excommunicated monster's
@@ -866,12 +1081,19 @@ public static partial class Game
         int life = Get(Stat.KillingBlowConsumesCorpseRestoreXLife);
         int mana = Get(Stat.KillingBlowConsumesCorpseRestoreXMana);
         if (life > 0 && player.PlayerLife > 0 && !LifeRecovery.NonLeechBlocked(Get))
-            player.PlayerLife = (uint)Math.Min(player.PlayerMaxLife, (long)player.PlayerLife + life);
-        if (mana > 0 && player.PlayerLife > 0)
+        {
+            double carry = 0;
+            player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife, life, ref carry);
+        }
+        if (mana > 0 && player.PlayerLife > 0 && !ManaRecoveryBlocked(player, ProjectileWorldTime(player)))
             player.PlayerMana = (uint)Math.Min(UnreservedMana(player), (long)player.PlayerMana + mana);
         // A shattered or already consumed corpse has nothing left to consume; its life/mana still recovered above, as
         // before, but the kill sends no removal for an object that is already gone.
-        if ((life > 0 || mana > 0) && !corpse.Ailments.Shattered && IsCorpse(corpse)) corpse.DevourCorpse = true;
+        if ((life > 0 || mana > 0) && !corpse.Ailments.Shattered && IsCorpse(corpse))
+        {
+            corpse.DevourCorpse = true;
+            corpse.DevourSoulChancePerPower = Get(Stat.KillingBlowConsumesCorpseChanceToGainSoulPerPowerPermillage);
+        }
     }
 
     // FireBeam's duration slot (0x1419ea070) uses base cast time / cast speed, including fractional milliseconds.
@@ -935,6 +1157,9 @@ public static partial class Game
         {
             double factor = 1 + InherentAttackSpeedMore(profile, Get) / 100d;
             int skillSpeed = gem.Stats.GetValueOrDefault(raw) + TaggedAttackAndCastSpeedPct(skills, gem.Effect, Get);
+            if (offHand is not null && skills.RequiresShield(gem.Effect)
+                && (Get(Stat.TinctureAppliedToMainHand) != 0 || Get(Stat.TinctureAppliedToOffHand) != 0))
+                skillSpeed = ActorScale.Saturate((long)skillSpeed - Get(Stat.AttackSpeedPlusPctWithTincturedWeapons));
             if (offHand is not null)
                 skillSpeed = ActorScale.Saturate((long)skillSpeed + OffHandAttackSpeedBonus(profile, Get));
             if (Get(Stat.AttackSpeedPlusPctWithMovementSkills) is int movementSpeed and not 0
@@ -943,6 +1168,10 @@ public static partial class Game
             if (gem.Stats.GetValueOrDefault(Stat.AttackSpeedPlusPctIfChangedStanceRecently) is int stanceSpeed and not 0
                 && player.RecentEvents.Happened(StatConditions.ChangedStance, AreaTime(player)))
                 skillSpeed += stanceSpeed;
+            // Undeniable counts this skill's accuracy with this hand, not only the character's (the pools).
+            if (Get(Stat.AttackSpeedPlusPctPer200AccuracyRating) != 0)
+                skillSpeed = ActorScale.Saturate((long)skillSpeed
+                    + AccuracyAttackSpeedDelta(player, CharacterPlayerStats(player), offHand, gem.Stats, gem.Effect));
             if (Supports.Of(gem.Effect)?.Types.Contains(120) == true)
                 skillSpeed += Get(Stat.RetaliationSkillSpeedPlusPct);
             int skillSpeedAfterMore = (int)Math.Round(skillSpeed * factor);
@@ -970,7 +1199,8 @@ public static partial class Game
             // Pulverise: "15% less Attack Speed".
             * Math.Max(.01, 1 + Get(Stat.SupportPulveriseAttackSpeedPlusPctFinal) / 100.0)
             // Vicious Projectiles: "10% less Attack Speed".
-            * Math.Max(.01, 1 + Get(Stat.SupportProjectileAttackSpeedPlusPctFinal) / 100.0);
+            * Math.Max(.01, 1 + Get(Stat.SupportProjectileAttackSpeedPlusPctFinal) / 100.0)
+            * (proxy ? Math.Max(.01, 1 + Get(Stat.SupportAncestorSlamTotemAttackSpeedPlusPctFinal) / 100.0) : 1.0);
         if (unarmedMelee)
             more *= UnarmedMeleeAttackSpeedMultiplier(Get);
         if (proxy)
@@ -1013,6 +1243,8 @@ public static partial class Game
         if (!proxy && gem.Stats.GetValueOrDefault(Stat.BladestormAttackSpeedPlusPctFinalWhileInBloodstorm) is > 0 and var stormSpeed
             && BladestormBonuses(player).Blood)
             more *= 1 + stormSpeed / 100d;
+        if (offHand is null && !SkillsFor(player).RequiresShield(gem.Effect))
+            more *= Math.Max(.01, 1 + Get(Stat.MainHandAttackSpeedPlusPctFinal) / 100d);
         // Close Combat's Combat Rush: more Attack Speed for a travel skill it does not support.
         more *= CombatRushMore(player, skillId, gem, AreaTime(player));
         // Supports.AttackSpeedMultiplier reads the skill's own GEPL row too: its inherent -20 on Tornado Shot is
@@ -1163,6 +1395,10 @@ public static partial class Game
             stats[min] = ActorScale.Add(min, stats.GetValueOrDefault(min), added);
             stats[max] = ActorScale.Add(max, stats.GetValueOrDefault(max), added);
         }
+        int shatteredPulse = stats.GetValueOrDefault(Stat.FreezingPulseDamagePlusPctIfEnemyShatteredRecently);
+        if (shatteredPulse != 0 && skills.EffectId(gem.Effect) is ("FreezingPulse" or "FreezingPulseAltX" or "FreezingPulseAltY" or "FreezingPulseRoyale")
+            && player.RecentEvents.Happened(StatConditions.ShatteredEnemy, AreaTime(player)))
+            stats[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct, stats.GetValueOrDefault(Stat.DamagePlusPct), shatteredPulse);
         int corpseDamage = GolemStat(gem.Stats, Stat.DamagePlusPctIfYouHaveConsumedACorpseRecently);
         if (corpseDamage != 0 && player.RecentEvents.Happened(StatConditions.ConsumedCorpse, AreaTime(player)))
             stats[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct, stats.GetValueOrDefault(Stat.DamagePlusPct), corpseDamage);
@@ -1207,7 +1443,8 @@ public static partial class Game
             && skills.IsSpell(gem.Effect)
             && (types.Contains(36) || gem.Supports.Any(support => support.Effect.Added.Contains(36)));
         // Rain attacks have separate projectile-speed/number support tags, but their landing hits are projectiles.
-        if (attack && Get(Stat.BaseIsProjectile) != 0 && ArrowRain(skills.EffectId(gem.Effect)))
+        if (attack && Get(Stat.BaseIsProjectile) != 0
+            && (ArrowRain(skills.EffectId(gem.Effect)) || skills.EffectId(gem.Effect) == VaalRainOfArrowsEffect))
             types.Add(2);
         if (IsStormRain(skills.EffectId(gem.Effect)) && Get(Stat.StormRainDamagePlusPct) is int stormRain and not 0)
             stats[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct, Get(Stat.DamagePlusPct), stormRain);
@@ -1376,6 +1613,10 @@ public static partial class Game
             raw = raw.Add(BladeBlastDaggerDamage(player, daggerGain).Scale(AddedEffectiveness(player, gem.Effect, gem.Level)));
         if (molten && projectile && Get(Stat.ActiveSkillHitAilmentDamageWithProjectilePlusPctFinal) is int projFinal and not 0)
             raw = raw.Scale(Math.Max(0, 1 + projFinal / 100.0));
+        if (totem && Get(Stat.SupportTotemDamagePlusPctFinal) is int supportTotemMore and not 0)
+            raw = raw.Scale(Math.Max(0, 1 + supportTotemMore / 100d));
+        if (totem && Get(Stat.SupportAncestorSlamTotemDamagePlusPctFinal) is int earthbreakerMore and not 0)
+            raw = raw.Scale(Math.Max(0, 1 + earthbreakerMore / 100d));
         if (totem && Get(Stat.StygianSpireTotemDamagePlusPctFinalPerMaximumTotem) is int totemMore and not 0)
             raw = raw.Scale(Math.Max(0, 1 + totemMore * (double)TotemAllowance(player, gem.Effect, own: gem.Stats, stats) / 100));
         // Phase Run's damage buff: more physical damage for the player's own melee attacks (a totem's are not its own).
@@ -1478,7 +1719,8 @@ public static partial class Game
             wieldingBow: inputs.WieldingBow, wieldingWand: inputs.WieldingWand, retaliation: inputs.Attack && inputs.Types.Contains(120),
             secondary: inputs.Secondary, additionalIncreased: additionalIncreased + inputs.WeaponIncreased,
             additional: inputs.WeaponTypedIncreases, trackPhysicalOrigin: inputs.Melee && !inputs.Secondary
-                && inputs.Get(Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies) != 0);
+                && inputs.Get(Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies) != 0,
+            typedMore: inputs.Types.Contains(101) ? types => CombatFocusMore(types, inputs.Get) : null);
         if (inputs.Attack) hit = GameEvents.WithAttackHit(Volatility.Apply(RageStats.ApplyAttack(hit, inputs.Get), inputs.Get), inputs.Get);
         if (inputs.Melee && !inputs.Secondary)
         {
@@ -1526,6 +1768,7 @@ public static partial class Game
         {
             WeaponStats = inputs.WeaponStats,
             Dead = inputs.Dead,
+            Prismatic = inputs.Types.Contains(101),
             AllDamageWithTriggeredSpell = inputs.ApplyTriggeredSpellPoison && inputs.Get(Stat.TriggeredSpellsAllDamageCanPoison) != 0,
         };
     public static AttackAccuracyProfile SupportedAccuracy(Player player, ushort skillId) =>
@@ -1556,7 +1799,8 @@ public static partial class Game
             release, extraIncrease, weaponCritical, extraBaseCrit, null);
 
     static int SupportedCriticalChanceFor(Player player, SupportedGem gem, bool release, long extraIncrease,
-        int? weaponCritical, int extraBaseCrit, IReadOnlyDictionary<uint, int>? caster)
+        int? weaponCritical, int extraBaseCrit, IReadOnlyDictionary<uint, int>? caster,
+        Action<Func<long, int>>? captureAttackChance = null)
     {
         var hitPlan = SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality);
         if (!hitPlan.CanHit && gem.Stats.GetValueOrDefault(Stat.InfernalBoltBaseFireDamagePctMaximumLife) <= 0) return 0;
@@ -1622,11 +1866,24 @@ public static partial class Game
             if (extraBaseCrit != 0)
                 basis = ActorScale.Saturate((long)basis + extraBaseCrit);
             long increased = player.Pools.CriticalStrikeChancePct + extraIncrease
-                + AttackBaseCriticalStrike.IncreasedSum(weapon, name => Own(name));
+                + AttackBaseCriticalStrike.IncreasedSum(weapon, name => Own(name))
+                + (weaponCritical is null && !skills.RequiresShield(gem.Effect)
+                    ? JewelRound5AttackCriticalChanceBonusPct(playerStats, AttackHand.Main) : 0);
             if (skills.IsProjectile(gem.Effect))
                 increased += (long)Player(Stat.ProjectileAttackSkillCriticalStrikeChancePlusPct)
                     + Own(Stat.ProjectileAttackSkillCriticalStrikeChancePlusPct);
+            if (captureAttackChance is not null)
+            {
+                int siphonPerCharge = Own(Stat.CriticalStrikeChancePlusPctFinalPerPowerChargeFromPowerSiphon);
+                double siphonFactor = 1 + (double)siphonPerCharge * Player(Stat.CurrentPowerCharges) / 100;
+                captureAttackChance(additional =>
+                {
+                    int captured = AttackBaseCriticalStrike.ChanceOfBase(basis, increased + additional, Player, Own);
+                    return siphonPerCharge == 0 ? captured : (int)Math.Clamp(captured * siphonFactor, 0, 10_000);
+                });
+            }
             int chance = AttackBaseCriticalStrike.ChanceOfBase(basis, increased, Player, Own);
+            chance = TimelessAndRageMasteryMechanics.ApplySecondSightMeleeCritChance(chance, skills.IsMelee(gem.Effect), Player);
             // Power Siphon's "10% more Critical Strike Chance per Power Charge".
             if (Own(Stat.CriticalStrikeChancePlusPctFinalPerPowerChargeFromPowerSiphon) is int siphon and not 0)
                 chance = (int)Math.Clamp(chance * (1 + (double)siphon * Player(Stat.CurrentPowerCharges) / 100), 0, 10_000);
@@ -1733,11 +1990,11 @@ public static partial class Game
     public static int SupportedCriticalMultiplier(Player player, ushort skillId) =>
         SupportedCriticalMultiplier(player, skillId, hitWeapon: null);
 
-    static int SupportedCriticalMultiplier(Player player, ushort skillId, SkillCatalog.Unarmed? hitWeapon) =>
-        SupportedCriticalMultiplier(player, SupportedSkill(player, skillId), hitWeapon, CharacterPlayerStats(player));
+    static int SupportedCriticalMultiplier(Player player, ushort skillId, SkillCatalog.Unarmed? hitWeapon, AttackHand? hand = null) =>
+        SupportedCriticalMultiplier(player, SupportedSkill(player, skillId), hitWeapon, CharacterPlayerStats(player), hand);
 
     static int SupportedCriticalMultiplier(Player player, SupportedGem gem, SkillCatalog.Unarmed? hitWeapon,
-        IReadOnlyDictionary<uint, int> playerStats)
+        IReadOnlyDictionary<uint, int> playerStats, AttackHand? hand = null)
     {
         long extra = (long)gem.Stats.GetValueOrDefault(Stat.BaseCriticalStrikeMultiplierPlus) + NightbladeCriticalMultiplier(player, gem.Stats);
         long Sum(uint key) => (long)playerStats.GetValueOrDefault(key) + gem.Stats.GetValueOrDefault(key);
@@ -1781,6 +2038,9 @@ public static partial class Game
             extra += shield.EnergyShield / 10 * per10Shield;
         if (attack && Sum(Stat.CriticalStrikeMultiplierPlusPctWithClawsDaggers) != 0)
             extra += ClawDaggerCriticalBonus(hitWeapon ?? WeaponFor(player), playerStats, gem.Stats);
+        var activeHand = hand ?? (hitWeapon?.OffHand == true ? AttackHand.Off : AttackHand.Main);
+        extra += JewelRound5SkillCriticalMultiplierBonus(skills, gem.Effect, WeaponProfileFor(player, activeSet: true), activeHand,
+            k => ActorScale.Saturate(Sum(k)));
         return CriticalHitMultiplier((long)(attack ? AttackCriticalMultiplier(player, playerStats, gem.Effect, gem.Stats)
             : player.Pools.SpellCriticalStrikeMultiplier) + extra, playerStats, gem.Stats);
     }

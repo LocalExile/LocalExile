@@ -159,14 +159,25 @@ sealed class Act5 : Act
             new Quest("a5q6")
             {
                 On.Chest(Ossuary, Act5Objects.PurityBox, Act5Items.SignOfPurity),
-                On.Object(Ossuary, Act5Objects.OssuaryLever, Act5Objects.OssuaryOpen),
+                new ObjectRule(Ossuary, Act5Objects.OssuaryLever, Act5Objects.OssuaryOpen) { TransitionedTo = 2 },
                 On.UsedWith(Ossuary, Act5Objects.OssuaryLever, ["a5q6-SeenItem"], Act5Objects.OssuaryOpen),
                 On.Object(Ossuary, Act5Objects.OssuaryDoor, Act5Objects.OssuaryOpen),
                 On.Blocker(Ossuary, Act5Objects.OssuaryDoor, 3, Act5Objects.OssuaryOpen),
                 On.Blocker(RuinedSquare, Act5Objects.CathedralRoofBlocker, 3, "a5q6-SeenItem"),
+                // The flame wall itself (object_types 9135: Positioned, Animated, size 6, not blocking — the 18 mirrored
+                // blockers are what stops a walker). The engine creates quest objects only from an ObjectRule
+                // (QuestEngine.CreateQuestObject), so with the ExistsRule alone it never stood. On.Door is an ObjectRule
+                // that also removes the object once the flag is set: the type has no Transitionable component, so no 0x2bc
+                // update could take it away for a player who is in the area when the Sign is seen.
+                On.Door(RuinedSquare, Act5Objects.CathedralRoofFlame, "a5q6-SeenItem"),
                 On.Exists(Act5Objects.CathedralRoofFlame, until: "a5q6-SeenItem"),
+                // The way up to the Cathedral Rooftop is the flame wall's gate: until the Sign of Purity is seen the exit
+                // is not shown and the server refuses it (TransitionFlag → TransitionShown), where before only the 18
+                // blockers kept a blink from the rooftop. No softlock: everything on the rooftop is gated on
+                // a5q6-DeliveredItem, which needs the Sign in the socket.
+                On.Exit(RuinedSquare, CathedralRooftop, "a5q6-SeenItem"),
                 On.Npc(Ossuary, Act5Npcs.SinOssuary, null, transitionedBy: "a5q6-SeenItem", shownBy: "a5q6-SeenItem"),
-                On.Object(CathedralRooftop, Act5Objects.ArenaSocket, "a5q6-DeliveredItem"),
+                new ObjectRule(CathedralRooftop, Act5Objects.ArenaSocket, "a5q6-DeliveredItem") { TransitionedTo = 2, ThenFinalState = true },
                 On.UsedWith(CathedralRooftop, Act5Objects.ArenaSocket, ["a5q6-HaveItem"], "a5q6-DeliveredItem"),
                 On.Object(CathedralRooftop, Act5Objects.KitavaDoor, "a5q6-DeliveredItem"),
                 On.Spawns(CathedralRooftop, Act5Objects.ArenaSocket, Act5Monsters.Kitava),

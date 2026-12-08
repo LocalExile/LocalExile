@@ -43,6 +43,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Hailrake's drop is a rule of the engine's table, the chest's flags and hand-in its `.it` Quest component's.
   Code: `MercyMission.cs`, `Act1.cs`, `QuestItems.cs`, `QuestRewardCatalog.cs`.
   Docs: [12](../docs/protocol/12-quests.md) §7.
+- The Dweller's death brings the boat in his arena; it leads to The Submerged Passage's end, by the way to The Ledge.
 ## Partly working
 
 - The quest engine and all of Act 1 on it, checked by the Act 1 oracle and not yet played with the client on the
@@ -214,6 +215,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   AreaTransition), and the arena doors are not created at all.
 - In Act 2, solo and party players talk to a bandit leader to open the native Help or Kill vote (S→C 0xbe / C→S 0xbd),
   tracking in-area voters and out-of-area party members (`WaitingToEnterArea`) until all eligible voters answer.
+  Direct and area hits leave the dialogue leader available until the instance starts a fight.
   An allied leader accepts both rivals' amulets for the reward, then offers the Apex; killing all three leads to Eramir.
   Bandit respec uses the Book of Reform recipe (20 Regrets + amulet) and right-click flag, stat and passive swap.
 - Characters whose activated waypoints carry a quest flag as an access flag (a1q1's Hillock for the Coast) skip that
@@ -224,6 +226,14 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Player character voice lines (`CharacterAudioEvents`): area entry (`Visited-*`, `FirstEntry_NPCTextAudioKey`,
   `WashedUp`, Act 4 mines, Atlas), boss kills (including `ZombieBite`), lore reactions and NPC meets (not checked live).
   Docs: [12](../docs/protocol/12-quests.md).
+
+- Co-op kills: `KilledAll`, `Cleared`, `FreedBy` and the Voidstone are granted to every player in the instance, not
+  only to the one that landed the last hit, so a teammate standing on the Harbour Bridge can enter the Blood
+  Aqueduct; a room NPC a death frees stays freed after a relog (`KilledVarieties` is saved with the character); a
+  quest item's ground drop is private to the character it dropped for and cannot be picked up by another.
+  Code: `SharedKills.cs`, `QuestEngine.cs`, `CharacterSaves`.
+- Act 5's Cathedral Rooftop: the flame wall is created from an `ObjectRule` (it has no `Transitionable`, so it goes
+  when `a5q6-SeenItem` arrives) and the rooftop exit stands only with that flag. Code: `Act5.cs`.
 
 ## Not working yet
 

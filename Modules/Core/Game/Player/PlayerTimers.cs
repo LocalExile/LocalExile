@@ -13,19 +13,25 @@ public static partial class Game
     {
         int interval = Math.Max(1, (int)Math.Round(ms / (double)Program.FrameMs));
         Task pass = Task.CompletedTask;
-        InArea(player, a => a.Timers.Every(a.Frame, interval, timer =>
+        InArea(player, a => a.Timers.Add(new AreaTimer
         {
-            if (player.Closed || !keep())
+            Interval = interval,
+            OnTick = timer =>
             {
-                timer.Cancel();
-                stopped?.Invoke();
-                return;
-            }
-            if (!pass.IsCompleted || !CurrentGameWork || player.LeavingArea || player.Paused
-                || player.PlayerUpdatesState is not PlayerUpdatesState updates || !PlayerUpdatesCurrent(player, updates)
-                || needsWork?.Invoke() == false) return;
-            pass = AsPlayer(player, updates, () => work(player));
-        }, source: CombatLifetime));
+                if (player.Closed || !keep())
+                {
+                    timer.Cancel();
+                    return;
+                }
+                if (!pass.IsCompleted || !CurrentGameWork || player.LeavingArea || player.Paused
+                    || player.PlayerUpdatesState is not PlayerUpdatesState updates || !PlayerUpdatesCurrent(player, updates)
+                    || needsWork?.Invoke() == false) return;
+                pass = AsPlayer(player, updates, () => work(player));
+            },
+            OnCancel = stopped,
+            Owner = new EntityId(player.Id),
+            Source = CombatLifetime,
+        }, a.Frame));
     }
 
     /// <summary>The player's work of every frame of the area (the fixed update): <paramref name="work"/> runs as the player
@@ -44,7 +50,7 @@ public static partial class Game
     static void AfterSeconds(Player player, double seconds, Action work)
     {
         long frames = AreaDelayFrames(seconds);
-        InArea(player, a => a.Timers.After(a.Frame, frames, _ => { if (!player.Closed && CurrentGameWork) work(); }, source: CombatLifetime));
+        InArea(player, a => a.Timers.After(a.Frame, frames, _ => { if (!player.Closed && CurrentGameWork) work(); }, owner: new EntityId(player.Id), source: CombatLifetime));
     }
 
     /// <summary>Runs <paramref name="work"/> once as the player on the area's timers in <paramref name="seconds"/>, while
@@ -60,7 +66,13 @@ public static partial class Game
     /// (a boss fight, a trap, a portal) awaits between its steps; it goes on in the area's frame. A module reload or the
     /// area's end drops the timer and the script with it. Outside running frames (no area yet), real time, as the frames'
     /// own waits (AreaFrames.Wait).</summary>
-    public static Task AreaDelay(Player player, double seconds, CancellationToken stopping = default)
+    public static Task AreaDelay(Player player, double seconds, CancellationToken stopping = default) =>
+        AreaDelayCore(player, seconds, stopping, playerOwned: false);
+
+    static Task PlayerAreaDelay(Player player, double seconds, CancellationToken stopping = default) =>
+        AreaDelayCore(player, seconds, stopping, playerOwned: true);
+
+    static Task AreaDelayCore(Player player, double seconds, CancellationToken stopping, bool playerOwned)
     {
         if (!player.Frames.Running)
             return AreaUpdateContext.Value is { } state
@@ -68,10 +80,31 @@ public static partial class Game
                 : Task.Delay(TimeSpan.FromSeconds(Math.Max(0, seconds)), stopping);
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         long frames = AreaDelayFrames(seconds);
-        InArea(player, a => a.Timers.After(a.Frame, frames, _ => done.TrySetResult(), source: CombatLifetime));
-        if (stopping.CanBeCanceled) stopping.Register(() => done.TrySetCanceled(stopping));
+        EntityId? owner = playerOwned ? new EntityId(player.Id) : null;
+        AreaTimer? scheduled = null;
+        CancellationTokenRegistration reg = default;
+        if (stopping.CanBeCanceled)
+            reg = stopping.Register(() => { Volatile.Read(ref scheduled)?.Cancel(); done.TrySetCanceled(stopping); });
+        InArea(player, a =>
+        {
+            if (stopping.IsCancellationRequested || (playerOwned && player.Closed)) { reg.Dispose(); return; }
+            Volatile.Write(ref scheduled, ScheduleAreaDelay(a, frames, done, reg, owner, CombatLifetime));
+            if (stopping.IsCancellationRequested) Volatile.Read(ref scheduled)?.Cancel();
+        });
         return done.Task;
     }
+
+    // Separate closure scope so the timer's OnEnd/OnCancel delegates never hoist Player from AreaDelayCore's InArea callback.
+    static AreaTimer ScheduleAreaDelay(GameArea area, long frames, TaskCompletionSource done,
+        CancellationTokenRegistration reg, EntityId? owner, object? source) =>
+        area.Timers.Add(new AreaTimer
+        {
+            EndFrame = area.Frame + frames,
+            OnEnd = _ => { reg.Dispose(); done.TrySetResult(); },
+            OnCancel = reg.Dispose,
+            Owner = owner,
+            Source = source,
+        }, area.Frame);
 
     // In the area's frame, once its world exists (a player's updates start before the frames' first member joined): at once
     // when this is the frame (a timer added now counts from this frame, not the next one).

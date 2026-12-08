@@ -498,16 +498,22 @@ public static class PanelStats
     /// against a 0-damage, 0-accuracy attacker.
     /// </summary>
     /// <summary>Armour rating after projectile-only increased/reduced modifiers, which join ordinary armour increases.</summary>
-    public static int ProjectileArmour(CharacterStats.Pools pools, int projectilePct)
+    public static int ProjectileArmour(CharacterStats.Pools pools, int projectilePct) =>
+        ProjectileArmour(pools.Armour, pools.ArmourPct, projectilePct);
+
+    static int ProjectileArmour(int armour, int armourPct, int projectilePct)
     {
-        if (projectilePct == 0 || pools.Armour <= 0) return pools.Armour;
-        long baseline = 100L + pools.ArmourPct;
-        return baseline <= 0 ? pools.Armour
-            : (int)Math.Clamp((long)pools.Armour * Math.Max(0, baseline + projectilePct) / baseline, 0, int.MaxValue);
+        if (projectilePct == 0 || armour <= 0) return armour;
+        long baseline = 100L + armourPct;
+        return baseline <= 0 ? armour
+            : (int)Math.Clamp((long)armour * Math.Max(0, baseline + projectilePct) / baseline, 0, int.MaxValue);
     }
 
     public static List<(uint Stat, int Value)> Defence(Func<uint, int> get, CharacterStats.Pools pools,
-        int? referenceDamage, int? referenceAccuracy)
+        int? referenceDamage, int? referenceAccuracy) => Defence(get, pools, pools.Armour, referenceDamage, referenceAccuracy);
+
+    public static List<(uint Stat, int Value)> Defence(Func<uint, int> get, CharacterStats.Pools pools,
+        int armour, int? referenceDamage, int? referenceAccuracy)
     {
         var result = new List<(uint, int)>();
         int additional = ChargeEffects.Reduction(get).Physical;
@@ -516,19 +522,19 @@ public static class PanelStats
             noPhysicalReduction ? 0 : Math.Clamp(DamageModel.ArmourReduction(armour, damage) + Math.Max(0, extra), 0, DamageModel.DamageReductionCap);
         if (referenceDamage is int damage)
         {
-            result.Add((Stat.DisplayEstimatedPhysicalDamageReducitonPct, Estimate(pools.Armour, damage, additional)));
+            result.Add((Stat.DisplayEstimatedPhysicalDamageReducitonPct, Estimate(armour, damage, additional)));
             if (get(Stat.PhysicalDamageReductionRatingPlusPctAgainstProjectiles) is int projectilePct and not 0)
             {
-                int armour = ProjectileArmour(pools, projectilePct);
-                result.Add((Stat.PhysicalDamageReductionRatingAgainstProjectiles, armour));
+                int projectileArmour = ProjectileArmour(armour, pools.ArmourPct, projectilePct);
+                result.Add((Stat.PhysicalDamageReductionRatingAgainstProjectiles, projectileArmour));
                 result.Add((Stat.ArmourDiffersAgainstProjectiles, 1));
-                result.Add((Stat.DisplayEstimatedPhysicalDamageReducitonAgainstProjectilesPct, Estimate(armour, damage, additional)));
+                result.Add((Stat.DisplayEstimatedPhysicalDamageReducitonAgainstProjectilesPct, Estimate(projectileArmour, damage, additional)));
             }
             if (get(Stat.AdditionalPhysicalDamageReductionPctAgainstHits) is int againstHits and not 0)
             {
                 result.Add((Stat.ArmourDiffersAgainstHits, 1));
                 result.Add((Stat.DisplayEstimatedPhysicalDamageReductionAgainstHitsPct,
-                    Estimate(pools.Armour, damage, additional + againstHits)));
+                    Estimate(armour, damage, additional + againstHits)));
             }
         }
         if (referenceAccuracy is int accuracy)
@@ -582,6 +588,7 @@ public static class PanelStats
     /// according to movement state. Only the recovery finals read them; the raw inputs the player stats carry stay unchanged.</summary>
     public static Func<uint, int> WhileMoving(Func<uint, int> get, bool moving) => name => get(name) + name switch
     {
+        Stat.BaseLifeRegenerationRatePerMinute => moving ? get(Stat.LifeRegenerationPerMinuteWhileMoving) : 0,
         Stat.LifeRegenerationRatePerMinutePct => moving
             ? get(Stat.LifeRegenerationRatePerMinutePctWhileMoving)
             : get(Stat.LifeRegenerationRatePerMinutePctWhileStationary),
@@ -594,6 +601,9 @@ public static class PanelStats
     public static double MapRecoveryMultiplier(Func<uint, int> get) =>
         Math.Max(0, 1 + get(Stat.MapPlayerLifeAndEsRecoverySpeedPlusPctFinal) / 100.0);
 
+    public static double FinalRecoverySpeedMultiplier(Func<uint, int> get, uint stat) =>
+        Math.Max(0, 1 + get(stat) / 100.0);
+
     /// <summary>Whether Life regeneration is disabled by <c>no_life_regeneration</c>, <c>cannot_recover_life</c>, or the
     /// map's no-regeneration modifier. Vaal Pact blocks committing non-leech recovery to Life, not the stats themselves.</summary>
     public static bool LifeRegenerationBlocked(Func<uint, int> get) =>
@@ -605,7 +615,8 @@ public static class PanelStats
     public static double LifeRegenerationMultiplier(Func<uint, int> get) =>
         LifeRegenerationBlocked(get) ? 0 :
         Math.Max(0, 1 + get(Stat.LifeRegenerationRatePlusPct) / 100.0)
-        * Math.Max(0, 1 + get(Stat.LifeRecoveryRatePlusPct) / 100.0) * MapRecoveryMultiplier(get);
+        * Math.Max(0, 1 + get(Stat.LifeRecoveryRatePlusPct) / 100.0) * MapRecoveryMultiplier(get)
+        * FinalRecoverySpeedMultiplier(get, Stat.LifeRecoverySpeedPlusPctFinalFromMap);
 
     /// <summary>Flat plus percentage Life regeneration, scaled by regeneration and recovery increases.
     /// PoB 3.29.x CalcDefence's regeneration calculation; conditional/conversion operators remain separate.
@@ -664,22 +675,26 @@ public static class PanelStats
                 es += (flatLife * share + maxEnergyShield * (pctLife * share) / 100.0) * EnergyShield.RegenerationMultiplier(get);
             }
             if (PiousPathActive(get))
-                es += lifeBeforeRecovery * Math.Max(0, 1 + get(Stat.EnergyShieldRecoveryRatePlusPct) / 100.0) * MapRecoveryMultiplier(get);
+                es += lifeBeforeRecovery * Math.Max(0, 1 + get(Stat.EnergyShieldRecoveryRatePlusPct) / 100.0)
+                    * MapRecoveryMultiplier(get) * FinalRecoverySpeedMultiplier(get, Stat.EnergyShieldRecoverySpeedPlusPctFinalFromMap);
         }
-        return (life, es);
+        return (life * FinalRecoverySpeedMultiplier(get, Stat.LifeRecoverySpeedPlusPctFinalFromMap), es);
     }
 
     /// <summary>
     /// Character.ot's <see cref="BaseManaRegenPctPerMinute"/> plus <c>mana_regeneration_rate_per_minute_%</c> of maximum
     /// mana and flat <c>base_mana_regeneration_rate_per_minute</c> (Clarity), raised by regeneration then recovery increases.
+    /// None under <c>no_mana_recovery</c> (Soul Catcher's effect): the client steps its globe by this rate.
     /// </summary>
     public static double ManaPerMinute(Func<uint, int> get, uint maxMana) =>
         get(Stat.MapPlayersNoRegenerationIncludingEs) != 0 || get(Stat.NoManaRegeneration) != 0
-            || get(Stat.CannotLeechOrRegenerateMana) != 0 ? 0 : GrossManaRegenerationPerMinute(get, maxMana);
+            || get(Stat.CannotLeechOrRegenerateMana) != 0 || get(Stat.NoManaRecovery) != 0
+            ? 0 : GrossManaRegenerationPerMinute(get, maxMana);
 
     public static double GrossManaRegenerationPerMinute(Func<uint, int> get, uint maxMana) =>
         (maxMana * (BaseManaRegenPctPerMinute + (double)get(Stat.ManaRegenerationRatePerMinutePct)) / 100.0
             + get(Stat.BaseManaRegenerationRatePerMinute))
         * Math.Max(0, 1 + get(Stat.ManaRegenerationRatePlusPct) / 100.0)
-        * Math.Max(0, 1 + get(Stat.ManaRecoveryRatePlusPct) / 100.0);
+        * Math.Max(0, 1 + get(Stat.ManaRecoveryRatePlusPct) / 100.0)
+        * FinalRecoverySpeedMultiplier(get, Stat.ManaRecoverySpeedPlusPctFinalFromMap);
 }

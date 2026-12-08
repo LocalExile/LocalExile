@@ -12,14 +12,48 @@ public sealed record FortificationShare(int ChampionFortification, int ChampionR
 public sealed class InstancePresence
 {
     readonly System.Collections.Concurrent.ConcurrentDictionary<uint, Player> _players = new();
-    public void AddPlayer(Player player) => _players[player.Id] = player;
-    public void RemovePlayer(uint id) => _players.TryRemove(id, out _);
+    readonly System.Collections.Concurrent.ConcurrentDictionary<uint, Player> _transferring = new();
+    public void AddPlayer(Player player)
+    {
+        _transferring.TryRemove(player.Id, out _);
+        _players[player.Id] = player;
+    }
+    public void RemovePlayer(uint id)
+    {
+        if (_players.TryRemove(id, out var removed) && !removed.Closed && removed.LeavingArea)
+            _transferring[id] = removed;
+        else if (_transferring.TryGetValue(id, out var existing) && (existing.Closed || !existing.LeavingArea))
+            _transferring.TryRemove(new KeyValuePair<uint, Player>(id, existing));
+    }
     /// <summary>The players in game here now, but <paramref name="id"/>.</summary>
     public Player[] PlayersExcept(uint id) =>
         _players.IsEmpty || (_players.Count == 1 && _players.ContainsKey(id))
             ? []
             : [.. _players.Values.Where(p => p.Id != id && InGame(p))];
     public Player? Player(uint id) => _players.TryGetValue(id, out var p) && InGame(p) ? p : null;
+    /// <summary>Whether another player of this instance is in the middle of an area change: it is leaving, so the players
+    /// in game do not list it, but the instance's shared clock must not be stopped under it (its transfer's timers and
+    /// frame work run on that clock).</summary>
+    public bool TransferInFlight(uint exceptId)
+    {
+        foreach (var (_, p) in _players)
+            if (p.Id != exceptId && !p.Closed && p.LeavingArea) return true;
+        foreach (var kv in _transferring)
+        {
+            if (kv.Value.Closed || !kv.Value.LeavingArea)
+            {
+                _transferring.TryRemove(kv);
+                continue;
+            }
+            if (kv.Key != exceptId) return true;
+        }
+        return false;
+    }
+    /// <summary>The players in game here now, one by one (no array built; for per-drop loops).</summary>
+    public IEnumerable<Player> InGamePlayers()
+    {
+        foreach (var (_, p) in _players) if (InGame(p)) yield return p;
+    }
     static bool InGame(Player p) => !p.Closed && !p.LeavingArea && p.Connection.PlayerSent;
 }
 
@@ -200,7 +234,7 @@ public partial class Program
         player.PartySize = size;
         int more = size - 1;
         string text = more == 0 ? "Party bonus: none"
-            : $"Party bonus ({size} players): monster life +{50 * more}% normal, +{60 * more}% magic, +{80 * more}% rare, +{100 * more}% unique; currency items +{23 * more}%";
+            : $"Party bonus ({size} players): monster life +{50 * more}% normal, +{60 * more}% magic, +{80 * more}% rare, +{100 * more}% unique; currency and gold +{100 * more}%, armour, jewellery and gems +{23 * more}% (+{53 * more}% in Ruthless), unique items +{50 * more}%";
         if (player.Connection.Outbox is { } outbox)
         {
             await outbox(GameServer.Core.Protocol.Instance.InstanceChat.ChatLine(text), $"0x0017 chat line \"{text}\"");
@@ -224,6 +258,7 @@ public sealed partial class InstanceState : IHasComponents
     public void RemovePlayer(uint id) => Presence.RemovePlayer(id);
     public Player[] PlayersExcept(uint id) => Presence.PlayersExcept(id);
     public Player? Player(uint id) => Presence.Player(id);
+    public IEnumerable<Player> InGamePlayers() => Presence.InGamePlayers();
 }
 
 public sealed partial class Player
@@ -253,6 +288,12 @@ public sealed partial class Player
     /// <summary>The party this player is in, counting the player (1: none): Social's parties, and what else sets it (SetPartySize).
     /// Each member beyond the first gives Game.PartyBonus.</summary>
     public int PartySize = 1;
+    /// <summary>The id of the party counted in <see cref="PartySize"/> (0: none, or a size set without a party roster), so
+    /// the party bonus can tell which peers in an area are party members.</summary>
+    public volatile uint PartyId;
+    /// <summary>The party's item allocation mode (0 free for all, 1 short, 2 permanent), as the roster last published it
+    /// to this member (C→S 0x99 sets it); read by the loot rules that allocate drops.</summary>
+    public volatile byte PartyAllocationMode;
     public readonly Dictionary<(uint Peer, ushort Skill), AuraCatalog.Aura> ReceivedAuras = [];
     /// <summary>The open player trade (Program.Social), and the player this one asked to trade with (its PeerId).</summary>
     public PlayerTrade? Trade;

@@ -20,6 +20,13 @@ public static class RadiusJewelCatalogue
 
     // Item mods kept pre-3.16 radii; PSG coordinates and effect circles were enlarged by 20%.
     public static int EffectRadius(int nativeRadius) => checked(nativeRadius * 6 / 5);
+    public static readonly int LargeRadius = EffectRadius(1500);
+    /// <summary>The additive damage increases that "apply to Fire Damage instead" moves to FireDamagePlusPct.</summary>
+    public static readonly uint[] DamageIncreasesMovedToFire =
+    [
+        Stat.PhysicalDamagePlusPct, Stat.ColdDamagePlusPct, Stat.LightningDamagePlusPct, Stat.ChaosDamagePlusPct,
+        Stat.ElementalDamagePlusPct,
+    ];
     public sealed record Variant(string Name, string ModId, int? Value = null);
     public sealed record Entry(string Name, string Base, string[] GlobalMods, string ConversionMod,
         int Limit = 0, byte Level = 1, bool Corrupted = false, int Radius = 0, Variant[]? Variants = null,
@@ -77,6 +84,11 @@ public static class RadiusJewelCatalogue
         bool CopyUnallocatedSmalls = false,
         bool StrengthMeleeBonus = false, int TattooEffectPct = 0, bool KeystonesOnly = false)
     {
+        // Properties, not positional parameters, so the constructor and Deconstruct compiled mods call stay as they
+        // were.
+        public bool SuppressAllocatedNotables { get; init; }
+        public bool CopyUnallocatedNotables { get; init; }
+        public IReadOnlyList<ResistanceAddition>? ExtraResistances { get; init; }
         public uint? From => Moves.Count > 0 ? Moves[0].From : Swap?.From;
         public uint? To => Moves.Count > 0 ? Moves[0].To : Swap?.To;
     }
@@ -95,10 +107,11 @@ public static class RadiusJewelCatalogue
         _ => (0, 0),
     };
 
-    /// <summary>Whether the jewel's allocation rule can reach this ordinary passive. Intuitive Leap accepts every
-    /// passive in its disc; Thread of Hope follows the wiki and does not enable jewel sockets in its ring.</summary>
+    /// <summary>Whether the jewel's allocation rule can reach this ordinary passive. No Passage jewel (Intuitive Leap,
+    /// Thread of Hope, Impossible Escape) enables a jewel socket in its radius (poewiki "Jewel", "Intuitive Leap",
+    /// "Thread of Hope").</summary>
     public static bool BypassIncludes(Conversion conversion, PassiveTree.Node node) =>
-        conversion.AllocateDisconnected && !(conversion.Ring > 0 && node.IsJewelSocket)
+        conversion.AllocateDisconnected && !node.IsJewelSocket
             && (!conversion.KeystonesOnly || node.IsKeystone);
 
     /// <summary>A per-node stat scaling: count <see cref="Count"/> on allocated or unallocated passives in radius,
@@ -188,11 +201,20 @@ public static class RadiusJewelCatalogue
         var notableStats = new List<(uint Key, int Value)>();
         var additionStats = new List<(uint Key, int Value)>();
         var scalingStats = new List<ScalingStat>();
-        ResistanceAddition? resistance = null;
+        var resistances = new List<ResistanceAddition>();
         int radius = 0, effectPct = 0, ring = 0, tattooEffectPct = 0;
         bool physicalToCold = false, coldToPhysical = false, suppressNotables = false;
+        bool suppressAllocatedNotables = false, copyUnallocatedNotables = false;
         bool allocateDisconnected = false, suppressAllocatedSmalls = false, copyUnallocatedSmalls = false;
         bool strengthMeleeBonus = false, keystonesOnly = false;
+        void AddResistance(ResistanceAddition? rule) { if (rule is not null) resistances.Add(rule); }
+        int ModRadiusHint(ItemMod itemMod, ModCatalog.Mod modRow)
+        {
+            for (int k = 0; k < modRow.Stats.Count && k < itemMod.Values.Count; k++)
+                if (modRow.Stats[k].Id == Stat.DummyStatDisplayNothing && itemMod.Values[k] > 0)
+                    return itemMod.Values[k];
+            return 1500;
+        }
         foreach (var mod in item.Mods)
         {
             if (mods.ByHash(mod.Hash) is not { } row) continue;
@@ -249,47 +271,65 @@ public static class RadiusJewelCatalogue
                 }
                 if (id == Stat.LocalUniqueJewelLightningResistanceAlsoGrantsPowerChargeOnKillChance)
                 {
-                    resistance = MakeResistance(Stat.BaseLightningDamageResistancePct, Stat.AddPowerChargeOnKillPctChance, 100);
+                    AddResistance(MakeResistance(Stat.BaseLightningDamageResistancePct, Stat.AddPowerChargeOnKillPctChance, 100));
                     continue;
                 }
                 if (id == Stat.LocalUniqueJewelLightningResistanceAlsoGrantsBlockSpellsChanceScaledPct)
                 {
-                    resistance = MakeResistance(Stat.BaseLightningDamageResistancePct, Stat.AdditionalSpellBlockPct, mod.Values[i]);
+                    AddResistance(MakeResistance(Stat.BaseLightningDamageResistancePct, Stat.AdditionalSpellBlockPct, mod.Values[i]));
                     continue;
                 }
                 if (id == Stat.LocalUniqueJewelLightningResistanceAlsoGrantsMaximumEnergyShieldScaledPct)
                 {
-                    resistance = MakeResistance(Stat.BaseLightningDamageResistancePct, Stat.MaximumEnergyShieldPlusPct, mod.Values[i]);
+                    AddResistance(MakeResistance(Stat.BaseLightningDamageResistancePct, Stat.MaximumEnergyShieldPlusPct, mod.Values[i]));
                     continue;
                 }
                 if (id == Stat.LocalUniqueJewelColdResistanceAlsoGrantsFrenzyChargeOnKillChance)
                 {
-                    resistance = MakeResistance(Stat.BaseColdDamageResistancePct, Stat.AddFrenzyChargeOnKillPctChance, 100);
+                    AddResistance(MakeResistance(Stat.BaseColdDamageResistancePct, Stat.AddFrenzyChargeOnKillPctChance, 100));
                     continue;
                 }
                 if (id == Stat.LocalUniqueJewelColdResistanceAlsoGrantsSpellSuppressionChanceScaledPct)
                 {
-                    resistance = MakeResistance(Stat.BaseColdDamageResistancePct, Stat.BaseSpellSuppressionChancePct, mod.Values[i]);
+                    AddResistance(MakeResistance(Stat.BaseColdDamageResistancePct, Stat.BaseSpellSuppressionChancePct, mod.Values[i]));
                     continue;
                 }
                 if (id == Stat.LocalUniqueJewelColdResistanceAlsoGrantsMaximumManaScaledPct)
                 {
-                    resistance = MakeResistance(Stat.BaseColdDamageResistancePct, Stat.MaximumManaPlusPct, mod.Values[i]);
+                    AddResistance(MakeResistance(Stat.BaseColdDamageResistancePct, Stat.MaximumManaPlusPct, mod.Values[i]));
                     continue;
                 }
                 if (id == Stat.LocalUniqueJewelFireResistanceAlsoGrantsEnduranceChargeOnKillChance)
                 {
-                    resistance = MakeResistance(Stat.BaseFireDamageResistancePct, Stat.EnduranceChargeOnKillPct, 100);
+                    AddResistance(MakeResistance(Stat.BaseFireDamageResistancePct, Stat.EnduranceChargeOnKillPct, 100));
                     continue;
                 }
                 if (id == Stat.LocalUniqueJewelFireResistanceAlsoGrantsBlockChanceScaledPct)
                 {
-                    resistance = MakeResistance(Stat.BaseFireDamageResistancePct, Stat.AdditionalBlockPct, mod.Values[i]);
+                    AddResistance(MakeResistance(Stat.BaseFireDamageResistancePct, Stat.AdditionalBlockPct, mod.Values[i]));
                     continue;
                 }
                 if (id == Stat.LocalUniqueJewelFireResistanceAlsoGrantsMaximumLifeScaledPct)
                 {
-                    resistance = MakeResistance(Stat.BaseFireDamageResistancePct, Stat.MaximumLifePlusPct, mod.Values[i]);
+                    AddResistance(MakeResistance(Stat.BaseFireDamageResistancePct, Stat.MaximumLifePlusPct, mod.Values[i]));
+                    continue;
+                }
+                if (id == Stat.LocalUniqueJewelFireResistanceAlsoGrantsFireDamageToConvertToChaosPct)
+                {
+                    AddResistance(MakeResistance(Stat.BaseFireDamageResistancePct, Stat.FireDamagePctToConvertToChaos, mod.Values[i]));
+                    if (radius == 0) radius = ModRadiusHint(mod, row);
+                    continue;
+                }
+                if (id == Stat.LocalUniqueJewelColdResistanceAlsoGrantsColdDamageToConvertToChaosPct)
+                {
+                    AddResistance(MakeResistance(Stat.BaseColdDamageResistancePct, Stat.ColdDamagePctToConvertToChaos, mod.Values[i]));
+                    if (radius == 0) radius = ModRadiusHint(mod, row);
+                    continue;
+                }
+                if (id == Stat.LocalUniqueJewelLightningResistanceAlsoGrantsLightningDamageToConvertToChaosPct)
+                {
+                    AddResistance(MakeResistance(Stat.BaseLightningDamageResistancePct, Stat.LightningDamagePctToConvertToChaos, mod.Values[i]));
+                    if (radius == 0) radius = ModRadiusHint(mod, row);
                     continue;
                 }
                 if (id == Stat.LocalUniqueJewelNonKeystonePassiveInRadiusEffectPlusPct)
@@ -300,6 +340,21 @@ public static class RadiusJewelCatalogue
                 if (id == Stat.LocalUniqueJewelNotablePassiveInRadiusDoesNothing)
                 {
                     if (mod.Values[i] != 0) suppressNotables = true;
+                    continue;
+                }
+                if (id == Stat.LocalJewelAllocatedNotablePassivesInRadiusGrantNothing)
+                {
+                    if (mod.Values[i] != 0) suppressAllocatedNotables = true;
+                    continue;
+                }
+                if (id == Stat.LocalJewelCopyStatsFromUnallocatedNotablePassivesInRadius)
+                {
+                    if (mod.Values[i] != 0) copyUnallocatedNotables = true;
+                    continue;
+                }
+                if (id == Stat.LocalUniqueJewelEvasionIncreasesAppliesToArmour)
+                {
+                    if (mod.Values[i] != 0) AddMove(moves, Stat.EvasionRatingPlusPct, Stat.PhysicalDamageReductionRatingPlusPct);
                     continue;
                 }
                 if (id == Stat.LocalUniqueJewelNearbyDisconnectedPassivesCanBeAllocated)
@@ -342,11 +397,8 @@ public static class RadiusJewelCatalogue
                         coldToPhysical = true;
                         break;
                     case Stat.LocalUniqueJewelDamageIncreasesAppliesToFireDamage:
-                        AddMove(moves, Stat.PhysicalDamagePlusPct, Stat.FireDamagePlusPct);
-                        AddMove(moves, Stat.ColdDamagePlusPct, Stat.FireDamagePlusPct);
-                        AddMove(moves, Stat.LightningDamagePlusPct, Stat.FireDamagePlusPct);
-                        AddMove(moves, Stat.ChaosDamagePlusPct, Stat.FireDamagePlusPct);
-                        AddMove(moves, Stat.ElementalDamagePlusPct, Stat.FireDamagePlusPct);
+                        foreach (uint damage in DamageIncreasesMovedToFire)
+                            AddMove(moves, damage, Stat.FireDamagePlusPct);
                         break;
                     case Stat.LocalUniqueJewelLifeIncreasesAppliesToEnergyShield:
                         AddMove(moves, Stat.MaximumLifePlusPct, Stat.MaximumEnergyShieldPlusPct);
@@ -375,14 +427,15 @@ public static class RadiusJewelCatalogue
             if (coldToPhysical) AddMove(moves, Stat.ColdDamagePlusPct, Stat.PhysicalDamagePlusPct);
         }
         if (moves.Count == 0 && swap is null && notableStats.Count == 0 && additionStats.Count == 0
-            && resistance is null && scalingStats.Count == 0 && effectPct == 0 && !suppressNotables
+            && resistances.Count == 0 && scalingStats.Count == 0 && effectPct == 0 && !suppressNotables
+            && !suppressAllocatedNotables && !copyUnallocatedNotables
             && !allocateDisconnected && ring == 0 && !suppressAllocatedSmalls && !copyUnallocatedSmalls
             && !strengthMeleeBonus && tattooEffectPct == 0)
             return null;
         return new(moves, swap, EffectRadius(radius),
             notableStats.Count > 0 ? notableStats : null,
             additionStats.Count > 0 ? additionStats : null,
-            resistance,
+            resistances.Count > 0 ? resistances[0] : null,
             scalingStats.Count > 0 ? scalingStats : null,
             effectPct,
             suppressNotables,
@@ -390,7 +443,12 @@ public static class RadiusJewelCatalogue
             ring,
             suppressAllocatedSmalls,
             copyUnallocatedSmalls,
-            strengthMeleeBonus, tattooEffectPct, keystonesOnly);
+            strengthMeleeBonus, tattooEffectPct, keystonesOnly)
+        {
+            SuppressAllocatedNotables = suppressAllocatedNotables,
+            CopyUnallocatedNotables = copyUnallocatedNotables,
+            ExtraResistances = resistances.Count > 1 ? resistances.Skip(1).ToArray() : null,
+        };
     }
 
     /// <summary>Path of Building's <c>ScaleAddList</c> scales integer stats and truncates toward zero; 50% on 5
@@ -451,6 +509,7 @@ public static class RadiusJewelCatalogue
         AddMove(result, Stat.MeleeWeaponCriticalStrikeMultiplierPlus, Stat.BowCriticalStrikeMultiplierPlus);
         AddMove(result, Stat.MeleeAttacksUsableWithoutManaCost, Stat.BowAttacksUsableWithoutManaCost);
         AddMove(result, Stat.StaffBlockPct, Stat.WithBowAdditionalBlockPct);
+        AddMove(result, Stat.AreaOfEffectPlusPctWhileWieldingStaff, Stat.AreaOfEffectPlusPctWhileWieldingBow);
         return result;
     }
 

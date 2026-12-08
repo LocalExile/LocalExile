@@ -28,9 +28,15 @@ public static partial class Game
         if (seconds <= 0) return;
 
         double dps = ColdSpellDamageOverTime(skill, Get);
+        bool canChill = !MonsterElementalAilments.CannotInflict("chill", Get);
+        bool bonechill = Get(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0;
         int radius = SkillArea.Radius(BondBeamRadius, Get, spell: true);
         double time = ProjectileWorldTime(player);
         ulong source = ((ulong)player.Id << 32) | link.Target;
+        dps *= LifetapDamageOverTimeMore(player, time, skill.GetValueOrDefault);
+        if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
+            dps *= PlayerHitDamage.SpellDamageMore(playerStats.GetValueOrDefault, DamageTypeHistory.Cold);
+        dps = new SkillDamageContext(SkillHitKind.Spell, playerStats).OverTime(new(DamageType.Cold, dps, seconds)).DamagePerSecond;
         var center = ((from.X + to.X) / 2d, (from.Y + to.Y) / 2d);
         foreach (var (id, monster) in player.Area.MonstersNear(center, Dist(from, to) / 2 + radius))
         {
@@ -44,10 +50,14 @@ public static partial class Game
                 damage.Renew(time, dps, seconds, source);
                 FrigidBondTargets.GetOrCreateValue(player.Area).Add(id);
             }
-            var chill = monster.Ailments.ApplyAuraEffect(MonsterElementalAilments.Kind.Chill, source, seconds, time,
-                key => PanelStats.Of(key, Get), key => monster.Effects[key], stated: null,
-                coldTakenFromChill: Get(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0, owner: 0);
-            if (chill is not null) player.RecentEvents.Record(StatConditions.ChilledEnemy, time);
+            var chill = canChill ? monster.Ailments.ApplyAuraEffect(MonsterElementalAilments.Kind.Chill, source, seconds, time,
+                key => PanelStats.Of(key, Get), key => monster.Effects[key], stated: null, coldTakenFromChill: bonechill, owner: 0) : null;
+            if (!canChill) monster.Ailments.RemoveAura(MonsterElementalAilments.Kind.Chill, source);
+            if (chill is not null)
+            {
+                RecoverLifeOnNewChillLocked(player, monster, chill, playerStats);
+                player.RecentEvents.Record(StatConditions.ChilledEnemy, time);
+            }
             RecordGlacialCageAuraChill(monster, player.Id, source, time, chill?.Until ?? time,
                 Get(Stat.PermanentDamagePlusPctPerSecondOfChill));
         }

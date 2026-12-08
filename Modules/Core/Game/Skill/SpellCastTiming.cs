@@ -9,6 +9,9 @@ public readonly record struct SpellCastTiming(int BaseMilliseconds, int? Duratio
     double? DurationSeconds)
 {
     static readonly ConditionalWeakTable<SkillCatalog, ConcurrentDictionary<int, bool>> UnmodifiedCastTime = new();
+    static readonly string[] AdjustedInputs = ["base_ms", "cast_speed"],
+        DurationInputs = ["adjusted"],
+        HundredCpsInputs = ["duration_ms"];
 
     /// <summary>Whether <paramref name="effect"/> carries <c>spell_cast_time_cannot_be_modified</c> (Dash, Temporal Rift).</summary>
     public static bool IsCastTimeUnmodified(SkillCatalog skills, int effect) =>
@@ -44,9 +47,16 @@ public readonly record struct SpellCastTiming(int BaseMilliseconds, int? Duratio
         long factor = 100L + increasedCastSpeed;
         if (baseMilliseconds < 0 || factor <= 0) return new(baseMilliseconds, null, 0, null);
         decimal adjusted = baseMilliseconds * 100m / factor;
+        if (Quantities.HasOverrides)
+            adjusted = Quantities.Of("spell_cast_adjusted_ms", adjusted, AdjustedInputs, [baseMilliseconds, increasedCastSpeed]);
         // Numeric bounds for the existing integer-ms server timers, not an official cast-speed cap.
         if (adjusted > int.MaxValue) return new(baseMilliseconds, null, 0, null);
         int duration = Math.Max(1, (int)decimal.Round(adjusted));
-        return new(baseMilliseconds, duration, (int)Math.Round(100_000.0 / duration), (double)adjusted / 1000);
+        if (Quantities.HasOverrides)
+            duration = (int)Math.Clamp(Quantities.Of("spell_cast_duration_ms", duration, DurationInputs, [adjusted]), 1, int.MaxValue);
+        int cps = (int)Math.Round(100_000.0 / duration);
+        if (Quantities.HasOverrides)
+            cps = (int)Math.Clamp(Quantities.OfDouble("spell_cast_hundred_cps", cps, HundredCpsInputs, [duration]), 0, int.MaxValue);
+        return new(baseMilliseconds, duration, cps, (double)adjusted / 1000);
     }
 }

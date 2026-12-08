@@ -17,6 +17,10 @@ public sealed record AreaLayout(ushort Hash, string Id, int GridW, int GridH, in
     public (uint Id, TransitionEffect Effect)[] Effects { get; init; } = [];
     public Func<int, int, int, bool>? Clearance { get; init; }
 
+    /// <summary>The walk grid's values (the client's walk layer 0, 0 outside the map): the line a walk-up on layer 0
+    /// tests (a Shield Charge's, its action's +0x178 = 0). Null without a walk map.</summary>
+    public Func<int, int, int>? Ground { get; init; }
+
     /// <summary>The client's projectile grid (its walk layer 1: 0 stops projectiles, 1 … 5 a distance from what does;
     /// 0 outside the map), from the capture's <c>.projectile.bin</c> or the generated level: what a walk-up's line to
     /// its target is tested on (<see cref="GameServer.Core.World.ClientPathfinder.InReach"/>). Null without one.</summary>
@@ -61,7 +65,7 @@ public sealed record AreaLayout(ushort Hash, string Id, int GridW, int GridH, in
     public (int X, int Y) Arrival(ushort? cameFrom, int? entrance = null)
     {
         if (cameFrom is not { } from) return (SpawnX, SpawnY);
-        if (OneWayArrivals.TryGetValue((Hash, from), out var point)) return point;
+        if (OneWayArrivals.TryGetValue((Hash, from), out var point)) return Validated(point);
         var authored = EntranceFrom?.Invoke(from, entrance);
         if (authored is { NamedPoint: true } named)
         {
@@ -74,6 +78,7 @@ public sealed record AreaLayout(ushort Hash, string Id, int GridW, int GridH, in
             if (Walkable is null || Walkable(near.X, near.Y))
                 return near;
         }
+        // The exit back to where the player came from: the paired entrance's when the transfer named one, else any.
         foreach (var (_, t) in AreaTransitions)
             if (t.DestinationHash16 == from && t.TeleportTo is null
                 && (entrance is null || t.Entrance == entrance))
@@ -82,6 +87,17 @@ public sealed record AreaLayout(ushort Hash, string Id, int GridW, int GridH, in
                 if (Walkable is null || Walkable(near.X, near.Y))
                     return near;
             }
+        // A paired entrance the layout has no exit and no point for (the destination's own connections do not pair one to
+        // one, or its room names no such entrance): any exit back is nearer to where the player came from than the area's
+        // spawn is.
+        if (entrance is not null)
+            foreach (var (_, t) in AreaTransitions)
+                if (t.DestinationHash16 == from && t.TeleportTo is null)
+                {
+                    var near = Near((t.GridX, t.GridY));
+                    if (Walkable is null || Walkable(near.X, near.Y))
+                        return near;
+                }
         if (authored is { } fallback)
         {
             var near = Near((fallback.X, fallback.Y));
@@ -92,9 +108,15 @@ public sealed record AreaLayout(ushort Hash, string Id, int GridW, int GridH, in
     }
 
     /// <summary>Where "Resurrect at Checkpoint" revives: next to the area's waypoint once the character has activated it
-    /// (waypoints are checkpoints), else where the player entered the area (the spawn, set to the arrival on entry).</summary>
-    public (int X, int Y) Checkpoint(bool waypointActivated) =>
-        waypointActivated && Waypoint is { } w ? Near((w.GridX, w.GridY)) : (SpawnX, SpawnY);
+    /// (waypoints are checkpoints), else where the player entered the area (the spawn, set to the arrival on entry).
+    /// The waypoint's cell is only taken when it is walkable: a waypoint with no walkable cell in reach (a room's marker
+    /// farther from the floor than the search reaches) would else revive the player inside geometry.</summary>
+    public (int X, int Y) Checkpoint(bool waypointActivated)
+    {
+        if (!waypointActivated || Waypoint is not { } w) return (SpawnX, SpawnY);
+        var near = Near((w.GridX, w.GridY));
+        return Walkable is null || Walkable(near.X, near.Y) ? near : (SpawnX, SpawnY);
+    }
 
     /// <summary>A walkable cell a few cells from (x, y), nearest first; (x + 8, y) without a walk map.</summary>
     public (int X, int Y) Near((int X, int Y) at)
@@ -105,9 +127,19 @@ public sealed record AreaLayout(ushort Hash, string Id, int GridW, int GridH, in
                 foreach (int dx in new[] { -r, r })
                 {
                     if (walkable(at.X + dx, at.Y + dy)) return (at.X + dx, at.Y + dy);
+                    // The ring's top and bottom edges: the same offsets with the axes swapped.
                     if (walkable(at.X + dy, at.Y + dx)) return (at.X + dy, at.Y + dx);
                 }
         return at;
+    }
+
+    /// <summary>The cell itself when it is walkable, else the nearest walkable one within reach; without a walk map the
+    /// cell itself. A hardcoded or authored point is never handed out unchecked (<see cref="OneWayArrivals"/>).</summary>
+    private (int X, int Y) Validated((int X, int Y) at)
+    {
+        if (Walkable is not { } walkable || walkable(at.X, at.Y)) return at;
+        var near = Near(at);
+        return walkable(near.X, near.Y) ? near : (SpawnX, SpawnY);
     }
 }
 
@@ -157,6 +189,11 @@ public static class AreaLayouts
     public static uint PlayableSeed(ushort hash, uint seed, int areaLevel, IReadOnlyDictionary<uint, int>? stats, int category,
         IReadOnlyList<(ushort Plugin, byte[] State)>? pluginStates) =>
         ServerLevels.PlayableSeed(IdOf(hash), seed, areaLevel, stats, category, pluginStates);
+
+    /// <inheritdoc cref="ServerLevels.PlayableSeed(string, uint, int, IReadOnlyDictionary{uint, int}?, int, IReadOnlyList{ValueTuple{ushort, byte[]}}?, bool)"/>
+    public static uint PlayableSeed(ushort hash, uint seed, int areaLevel, IReadOnlyDictionary<uint, int>? stats, int category,
+        IReadOnlyList<(ushort Plugin, byte[] State)>? pluginStates, bool hardMode) =>
+        ServerLevels.PlayableSeed(IdOf(hash), seed, areaLevel, stats, category, pluginStates, hardMode);
 
     public static AreaLayout For(ushort hash, uint seed)
     {
@@ -209,7 +246,7 @@ public static class AreaLayouts
             if (cells is null && File.Exists($"{Folder}/1_1_town.bin")) { cells = File.ReadAllBytes($"{Folder}/1_1_town.bin"); (w, h) = (690, 414); }
             bool fits = cells is not null && cells.Length == 690 * 414 && (w, h) == (690, 414);
             return new AreaLayout(hash, id, 690, 414, 197, 261, fits ? Walkable(cells!, w, h) : null, transitions)
-            { Clearance = fits ? Clearance(cells!, w, h) : null };
+            { Clearance = fits ? Clearance(cells!, w, h) : null, Ground = fits ? WalkValues(cells!, w, h) : null };
         }
         if (cells is not null)
         {
@@ -227,7 +264,7 @@ public static class AreaLayouts
             }
             else spawn = DeepestCell(cells, w, h, featureAreas);
             return new AreaLayout(hash, id, w, h, spawn.X, spawn.Y, walkable, transitions)
-                { Clearance = Clearance(cells, w, h), SpawnRotation = start?.Angle ?? 0 };
+                { Clearance = Clearance(cells, w, h), Ground = WalkValues(cells, w, h), SpawnRotation = start?.Angle ?? 0 };
         }
         // No walk map yet: a position inside any grid; the client may place the player on unwalkable ground.
         return new AreaLayout(hash, id, 0, 0, 197, 261, null, transitions);
@@ -345,6 +382,9 @@ public static class AreaLayouts
 
     static Func<int, int, int, bool> Clearance(byte[] cells, int w, int h) =>
         (x, y, size) => x >= 0 && y >= 0 && x < w && y < h && cells[y * w + x] >= size + 1;
+
+    static Func<int, int, int> WalkValues(byte[] cells, int w, int h) =>
+        (x, y) => x >= 0 && y >= 0 && x < w && y < h ? cells[y * w + x] : 0;
 
     // 1 byte per cell; the client walks on values >= 2 (Agents/docs/protocol/07 §5).
     static Func<int, int, bool> Walkable(byte[] cells, int w, int h) =>

@@ -17,6 +17,7 @@ public static partial class Game
     // refused (GemDisabled).
     public static IReadOnlyList<GrantedSkill> PlayerSkills(Player player)
     {
+        using var leagueScope = new GameEvents.ItemLeagueScope(player);
         ReconcileBeastCompanionsLocked(player);
         // Headhunter, Rage, Fortification and charge changes call this many times a second. A short cache keeps the
         // client's skill records at most a frame or two stale while preventing a full build inside the send gate per
@@ -73,9 +74,24 @@ public static partial class Game
         public readonly Dictionary<ushort, SupportedGem> Supported = [];
         /// <summary>The PlayerSkills build itself (not a message's scope): it works every skill out anew.</summary>
         public bool Building;
+        internal SkillSourceSnapshot? SkillSources;
+        internal Dictionary<uint, int>? GemSources;
+        internal long GemSourcesAt;
         /// <summary>The build's gem skills (GemSkillEffects), kept with the skills (ActiveSkills).</summary>
         public (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem)[]? Gems;
+        internal PlayerInventories? GemsItems;
+        internal long GemsItemChanges;
+        internal IReadOnlySet<uint>? GemsInactive;
+        internal int GemsPassivesCount;
+        internal int GemsAscendancyCount;
+        internal int GemsDescendancyCount;
+        /// <summary>The build's own-aura restriction (OwnAuraRestrictionValue): every gem's record publishes the same
+        /// value, and each read summed the item-stat sources again (2026-12-05: 7% of a fighting Gateway's CPU).</summary>
+        public int? OwnAuraRestriction;
     }
+
+    static int BuildOwnAuraRestriction(Player player) => BuildScopeOf(player) is { Building: true } build
+        ? build.OwnAuraRestriction ??= OwnAuraRestrictionValue(player) : OwnAuraRestrictionValue(player);
 
     public static readonly AsyncLocal<SkillBuildScope?> StatsScope = new();
 
@@ -128,8 +144,6 @@ public static partial class Game
         player.FlaskGrounds.Configure(FlaskGrounds.StationaryRadius(Sent), Sent(FlaskGrounds.LingerStat),
             Sent(FlaskGrounds.ProfaneLingerStat));
         // So do the player's debuffs on monsters (EnemyDebuffsTick): his passives' enemy auras and his taunt's increase.
-        ushort[] nodes;
-        nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated];
         player.EnemyDebuffs = new(Sent(Stat.TauntedEnemiesDamageTakenPlusPct));
         return [];
     }
@@ -198,8 +212,9 @@ public static partial class Game
         {
             var offConversion = SupportedAttackDamage.WithWeaponGains(DamageStats.Conversion(stats, Stats, attack: true), off, Get);
             var offHit = AttackHitConverted(off, stats, MeleeAttack(player), offConversion, new(WeaponAccuracyFor(player, off, stats)));
+            // Undeniable's off-hand accuracy too, as the default attack's timing (DefaultAttackSeconds) counts it.
             int offSpeed = DefaultOffHandAttackSpeedPct(player.Pools, WeaponProfileFor(player, activeSet: true),
-                stats, weapon.IncreasedAttackSpeed(stats));
+                stats, weapon.IncreasedAttackSpeed(stats), AccuracyAttackSpeedDelta(player, stats, off, null, effect: -1));
             list.AddRange(off.OffStats(stats, offHit, offHandAttackSpeedPct: offSpeed));
             AddHand(offHit, "off_hand");
             // The hands alternate: the panel's per-use, per-second and attacks-per-second rows average both, each hand
@@ -491,6 +506,13 @@ public static partial class Game
                 if (SkillsFor(player).CooldownGroup(effect, level) is 1 or 11 && Stat.SkillCooldownGroupOverride is var group)
                     stats[group] = cooldown.SharedGroup ?? 36;
                 if (Stat.VirtualTotalCooldownCount is var countKey) stats[countKey] = cooldown.Uses;
+                // The client takes a skill's cooldown time from the record's GEPL time or this stat on the skill, and the
+                // network record runs no calculator: the Reliquarian's Al Dhih ("Warcry Skills' Cooldown Time is 4
+                // seconds", a player stat) reaches a warcry only through it. Without it the client kept the gem's 6.67 s
+                // and sent no use before then (live 2026-12-05), though the server allowed one after 4 s.
+                if (skills.IsWarcry(effect) && (GolemStat(playerStats, Stat.WarcrySkillsCooldownIs4Seconds) != 0
+                    || GolemStat(own, Stat.WarcrySkillsCooldownIs4Seconds) != 0))
+                    stats[Stat.SkillCooldownIs4Seconds] = 1;
             }
             int additionalAttackMs = SkillsFor(player).IsAttack(effect) ? SkillAttackTiming.AdditionalMilliseconds(stats) : 0;
             SkillAttackTiming.Apply(SkillsFor(player), effect, level, stats);
@@ -633,11 +655,15 @@ public static partial class Game
             // came with the player's stats.
             int Get(uint k) => stats.GetValueOrDefault(k);
             // The client's spell action repeats the cast this many times (SpellRepeats); the server repeats its hits as many.
-            if (SpellRepeats(player, effect, Get) is > 0 and int repeats && Stat.SpellRepeatCount is var repeatKey)
-                stats[repeatKey] = repeats;
-            // Network stats run no calculators. The native melee action reads this final count (0x141b71600).
+            int repeats = SpellRepeats(player, id, effect, Get);
+            if (repeats > 0)
+                stats[Stat.SpellRepeatCount] = repeats;
+            else if (stats.ContainsKey(Stat.SpellRepeatCount))
+                stats[Stat.SpellRepeatCount] = 0;
+            // Network stats run no calculators. The native melee action (0x141b71600) and the bow base (0x141b6eb70)
+            // read this final count.
             if (SkillsFor(player).IsAttack(effect) && Stat.AttackRepeatCount is var attackRepeatKey)
-                stats[attackRepeatKey] = MeleeAttackRepeats(player, id);
+                stats[attackRepeatKey] = AttackRepeatCount(skills, supported, characterInputs);
             if (IsBladeFlurry(player, effect))
                 stats[Stat.VirtualMaxChargedAttackStages] = BladeFlurryMaxStages(own, characterInputs);
             // Cyclone's client effect reads the final radius, not the increased-area input. Match AreaSkillHit.
@@ -694,13 +720,31 @@ public static partial class Game
                 if (skills.HasType(effect, "Slam") && SeismicSlamArea(player) is var seismicArea and not 0
                         && WarcryCanExert(player, id, effect))
                     areaMore *= Math.Max(0, 1 + seismicArea / 100.0);
+                // Fist of War. The plain slam is drawn from the radius sent below; the ancestor's
+                // blow from the parts: skill_area_of_effect_+% plus the blow's area, added (0x141b10be0, add at
+                // 0x141b10c69), times skill_area_of_effect_+%_final. The final makes that product the plain area times the
+                // blow's (live 2026-12-08: with the radius holding the blow the plain slams were drawn big, the blow small).
+                int increasedArea = SkillArea.Increased(AreaGet, spellArea);
+                int blowArea = Get(Stat.SupportAncestralSlamBigHitMaxCount) > 0 ? Get(Stat.SupportAncestralSlamBigHitAreaPlusPct) : 0;
+                if (blowArea != 0 && Stat.SkillAreaOfEffectPlusPctFinal is var finalKey)
+                {
+                    double partsIncreased = Math.Max(0.01, 1 + (increasedArea + blowArea) / 100.0);
+                    double target = SkillArea.Modifier(AreaGet, spellArea) * areaMore * Math.Max(0, 1 + blowArea / 100.0);
+                    stats[finalKey] = (int)Math.Round((target / partsIncreased - 1) * 100);
+                }
                 if (Stat.ActiveSkillAreaOfEffectRadius is var finalRadius)
                     stats[finalRadius] = SkillArea.Radius(baseRadius, AreaGet, spellArea, areaMore);
                 if (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal is var scaleKey)
                     stats[scaleKey] = SkillArea.RadiusPercent(AreaGet, spellArea, areaMore);
                 if (Stat.SkillAreaOfEffectPlusPct is var areaKey)
-                    stats[areaKey] = SkillArea.Increased(AreaGet, spellArea);
+                    stats[areaKey] = increasedArea;
             }
+            // Fist of War's blow is the client's own: its ancestral_slam_big_hit_counter buff
+            // keeps the charge (Buff+0x40), counts the interval from its list (Buff+0x80: interval ms, max count;
+            // 0x141e0c9f0, null there crashed it) and on a use with a charge draws the ancestor and adds the blow's
+            // area (0x141e0cc20, 0x141b10c32). The server applies the blow's damage and area on the same rhythm (Combat).
+            FistOfWarCounter(player, id, effect, Get(Stat.SupportAncestralSlamBigHitMaxCount),
+                Get(Stat.AncestralSlamIntervalDuration));
             // The final secondary radius too (0x4879): Holy Sweep's hammer art scales to it over its base size
             // (0x1414f44b0, 0x1414f50e0), and at 0 the hammers were drawn at scale 0, never seen (live 2026-11-09).
             if (Get(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius) > 0
@@ -731,8 +775,8 @@ public static partial class Game
                 var shieldWeapon = ShieldWeapon(player, id);
                 double chargeMore = ConditionalSupportMore(own, attack: SkillsFor(player).IsAttack(effect),
                     chilled: false, lowLife: false, fullLife: false, lifetap: false,
-                    powerCharges: ChargesOf(player).Effective(ChargeType.Power),
-                    enduranceCharges: ChargesOf(player).Effective(ChargeType.Endurance));
+                    powerCharges: StandardChargeCount(player, ChargeType.Power),
+                    enduranceCharges: StandardChargeCount(player, ChargeType.Endurance));
                 double hitMore = bloodMore * chargeMore;
                 var inputs = SupportedHitInputsFor(player, id, weapon: shieldWeapon);
                 SupportedHitInputs? offInputs = null;
@@ -858,7 +902,7 @@ public static partial class Game
             if (Stat.SkillShowAverageDamageInsteadOfDps is var showAverage)
                 stats[showAverage] = Get(Stat.BaseSkillShowAverageDamageInsteadOfDps) != 0 ? 1 : 0;
             stats[OwnAuraRestriction.BaseAura] = own.GetValueOrDefault(OwnAuraRestriction.BaseAura);
-            OwnAuraRestriction.PublishSkill(stats, OwnAuraRestrictionValue(player));
+            OwnAuraRestriction.PublishSkill(stats, BuildOwnAuraRestriction(player));
             if (OwnAuraRestriction.IsAura(stats) && SublimeDisables(player, effect, playerStats))
                 stats[OwnAuraRestriction.SkillDisabled] = 1;
             // Published like the own-aura reason (never zero over another); the client also derives it (FUN_1428d6330).
@@ -1129,7 +1173,7 @@ public static partial class Game
             }
             else entry = SkillBarEntry(player, skillId);
             if (entry is null) return null;
-            SkillBarLayout.Bind(CharacterName(player), slot, entry);
+            SkillBarLayout.Bind(CharacterName(player), slot, entry, ItemsOf(player).WeaponSet);
             return entry;
         });
     }
@@ -1206,7 +1250,7 @@ public static partial class Game
                 // A rebuild re-creates every slot's cooldown entry at the skill's own rate, so the held entry follows
                 // it. Only a rebuild: the entry repeats with nothing to replay it, and a repeated entry replays the
                 // bar's animation too (11-skills §9).
-                await Send(player, [], "0x02bc guard cooldown re-held after the skill bar",
+                await SendOwnWorldRecord(player, [], "0x02bc guard cooldown re-held after the skill bar",
                     atGate: () => HeldGuardCooldownRefresh(player));
             }
             return;
@@ -1221,6 +1265,17 @@ public static partial class Game
     // against the same bar (AttackInPlaceDefaults).
     public static ushort[] SkillBarIds(Player player, IReadOnlyDictionary<int, string>? saved)
     {
+        // When a caller (e.g. Messages.cs 0x004f/0x0052) passes the raw Save.SkillBar dictionary while Weapon Set 2
+        // is active, project the Set 2 slot range (WeaponSet2SlotOffset..). Already-sliced 0..12 dictionaries pass through.
+        if (ItemsOf(player).WeaponSet == 1 && saved is { Count: > 0 }
+            && saved.Keys.Any(k => k >= CharacterSaves.WeaponSet2SlotOffset))
+        {
+            var set2 = new Dictionary<int, string>();
+            foreach (var (k, v) in saved)
+                if (k >= CharacterSaves.WeaponSet2SlotOffset)
+                    set2[k - CharacterSaves.WeaponSet2SlotOffset] = v;
+            saved = set2;
+        }
         var ids = new ushort[InstanceProtocol.SkillBarSlots];
         var byEffect = GemSkillEffects(player).Select(g => (g.Id, Effect: SkillsFor(player).EffectId(g.Effect)))
             .Append((Id: SkillCatalog.FirstSkillId, Effect: SkillEffectId(player, SkillCatalog.FirstSkillId)))
@@ -1258,17 +1313,20 @@ public static partial class Game
         return mask;
     }
 
-    static readonly Store<Player, ushort[]> LastSentSkillBar = new();
+    sealed record LastSkillBar(ushort[] Ids, byte WeaponSet);
+    static readonly Store<Player, LastSkillBar> LastSentSkillBar = new();
 
     internal static byte[]? SkillBarRecord(Player player)
     {
         FillSkillBar(player);
+        byte weaponSet = ItemsOf(player).WeaponSet;
         var save = CharacterSaves.Load(CharacterName(player));
-        var saved = save?.SkillBar;
-        if (saved is not { Count: > 0 } && GameEvents.ExtraSkills(player).Count == 0) return null;
+        var saved = CharacterSaves.SkillBarForSet(save, weaponSet);
+        if (saved.Count == 0 && GameEvents.ExtraSkills(player).Count == 0) return null;
         var ids = SkillBarIds(player, saved);
-        LastSentSkillBar.AddOrUpdate(player, ids);
-        ushort attackInPlace = save?.AttackInPlaceSlots ?? AttackInPlaceDefaults(player, ids), mask52 = save?.SkillBarMask52 ?? 0;
+        LastSentSkillBar.AddOrUpdate(player, new LastSkillBar(ids, weaponSet));
+        var (savedAttackInPlace, savedMask52) = CharacterSaves.SkillBarOptions(save, weaponSet);
+        ushort attackInPlace = savedAttackInPlace ?? AttackInPlaceDefaults(player, ids), mask52 = savedMask52 ?? 0;
         return InstanceProtocol.SkillBar(ids, attackInPlace, mask52);
     }
 
@@ -1279,10 +1337,11 @@ public static partial class Game
     {
         if (player.Closed || player.LeavingArea || player.RageRetired || HardcoreProgressBlocked(player)) return false;
         string character = CharacterName(player);
+        byte weaponSet = ItemsOf(player).WeaponSet;
         var save = CharacterSaves.Load(character);
         bool InInventory(Guid gem) => ItemsOf(player).AnyOwnedItem(item => IsBoundGem(item, gem));
-        if (save?.SkillBar?.Values.Any(entry => SkillBarLayout.TryGemBinding(entry, out Guid gem, out _)
-                && !InInventory(gem)) == true)
+        if (CharacterSaves.SkillBarForSet(save, weaponSet).Values.Any(entry => SkillBarLayout.TryGemBinding(entry, out Guid gem, out _)
+                && !InInventory(gem)))
             // Observe cursor, inventory and stash under the same transaction used to transfer between them.
             return Saves.Atomically(() => Fill(CharacterSaves.Load(character), findDiscarded: true));
         return Fill(save, findDiscarded: false);
@@ -1292,10 +1351,36 @@ public static partial class Game
 
         bool Fill(CharacterSaves.Save? current, bool findDiscarded)
         {
-            var bar = current?.SkillBar ?? [];
-            var unassigned = SkillBarLayout.Unassigned(current);
+            var bar = CharacterSaves.SkillBarForSet(current, weaponSet);
+            var unassigned = SkillBarLayout.Unassigned(current, weaponSet);
             string attack = SkillEffectId(player, SkillCatalog.FirstSkillId)!;
             var gems = GemSkillEffects(player).Select(g => SkillsFor(player).EffectId(g.Effect)).OfType<string>().ToList();
+            // Seed Weapon Set 2 once from Set 1's shared actions and still-available skills when Set 2 has never been saved.
+            List<(int Slot, string Entry)> seeded = [];
+            if (weaponSet == 1 && bar.Count == 0)
+            {
+                var set1 = CharacterSaves.SkillBarForSet(current, 0);
+                if (set1.Count > 0)
+                {
+                    HashSet<Guid>? activeGemIds = null;
+                    foreach (var (s, e) in set1)
+                    {
+                        bool keep = e == "" || e == attack || e.StartsWith("Action/", StringComparison.Ordinal) || gems.Contains(e);
+                        if (!keep && SkillBarLayout.TryGemBinding(e, out Guid gId, out _))
+                        {
+                            activeGemIds ??= PlayerSkillSourcesNow(player)
+                                .Where(src => src.Active && src.SourceGem?.SkillBarGemId is not null)
+                                .Select(src => src.SourceGem!.SkillBarGemId!.Value).ToHashSet();
+                            keep = activeGemIds.Contains(gId);
+                        }
+                        if (keep)
+                        {
+                            bar[s] = e;
+                            seeded.Add((s, e));
+                        }
+                    }
+                }
+            }
             List<int> discarded = [];
             if (findDiscarded)
             {
@@ -1314,12 +1399,24 @@ public static partial class Game
                 }
             }
             var explicitlyBound = bar.Values.Select(SkillBarLayout.BoundGemEffect).OfType<string>().ToHashSet();
+            // The inactive weapon set's gem and item-granted skills are preserved rather than reading as empty slots.
+            byte[] otherRows = weaponSet == 1
+                ? [PlayerInventories.Weapon1, PlayerInventories.Offhand1]
+                : [PlayerInventories.Weapon2, PlayerInventories.Offhand2];
+            var otherItems = otherRows.SelectMany(row => ItemsOf(player).Items(row).Select(i => (row, i))).ToList();
+            var otherSet = otherItems
+                .SelectMany(p => p.i.Item.Sockets.Select(s => s.Gem)).OfType<Item>()
+                .SelectMany(gem => ItemsFor(player).GemEffects(gem))
+                .Select(effect => SkillsFor(player).EffectId(effect)).OfType<string>()
+                .Concat(WornGrantedSkillOwner(player).For(otherItems).Where(g => !g.Support).Select(g => g.EffectId))
+                .ToHashSet();
             var added = SkillBarLayout.Fill(bar, attack, gems.Where(g => !unassigned.Contains(g) && !explicitlyBound.Contains(g)),
-                entry => entry == attack || entry.StartsWith("Action/") || SkillBarLayout.BoundGemEffect(entry) is not null || gems.Contains(entry));
-            if (added.Count + discarded.Count > 0) CharacterSaves.UpdateSkillBar(character, discarded, added);
-            if (added.Count > 0)
-                Console.WriteLine($"[gateway] {character} skill bar: {string.Join(", ", added.Select(a => $"{a.Entry} on slot {a.Slot}"))}");
-            return added.Count + discarded.Count > 0;
+                entry => entry == attack || entry.StartsWith("Action/") || SkillBarLayout.BoundGemEffect(entry) is not null || gems.Contains(entry) || otherSet.Contains(entry));
+            List<(int Slot, string Entry)> allAdded = seeded.Count > 0 ? [.. seeded, .. added] : added;
+            if (allAdded.Count + discarded.Count > 0) CharacterSaves.UpdateSkillBar(character, discarded, allAdded, weaponSet);
+            if (allAdded.Count > 0)
+                Console.WriteLine($"[gateway] {character} skill bar (set {weaponSet + 1}): {string.Join(", ", allAdded.Select(a => $"{a.Entry} on slot {a.Slot}"))}");
+            return allAdded.Count + discarded.Count > 0;
         }
     }
 
@@ -1335,7 +1432,7 @@ public static partial class Game
     {
         if (held is null || !(ItemModStats.EquipmentRows.Contains(row) || row is 14 or 15)) return null;
         if (ItemsFor(player).ByHash(held.TypeHash) is not { } t) return null;
-        int needs = ItemModStats.LevelRequirement(held, t.DropLevel, ItemsFor(player).Mods);
+        int needs = SentLevelRequirement(held, t.DropLevel, ItemsFor(player).Mods);
         return player.Pools.Level < needs ? $"{t.Name} requires level {needs} (character is {player.Pools.Level})" : null;
     }
 
@@ -1422,11 +1519,9 @@ public static partial class Game
     }
 
     // The value the client's requirement checks compare (virtual_*_for_requirements, 13-items.md §2d): what /set_stat set,
-    // else the character's attribute.
-    public static int RequirementAttribute(Player player, uint attribute, int value)
-    {
-        return value;
-    }
+    // else the character's attribute, overridable via GameEvents.RequirementAttribute.
+    public static int RequirementAttribute(Player player, uint attribute, int value) =>
+        GameEvents.ResolveRequirementAttribute(player, attribute, value);
 
     // Actor restrictions use the actual caster's current sources, never a skill overlay (which may replace a key).
     // CharacterPlayerStats does not build PlayerSkills or call GemDisabled, so this cannot recurse through admission.
@@ -1654,11 +1749,34 @@ public static partial class Game
     // (EquipmentStatSources), so it grants nothing here; a use that still arrives is refused (GemDisabled).
     public static IEnumerable<(ushort Id, int Effect, string Name, int Level, int Quality, uint Gem)> GemSkillEffects(Player player)
     {
-        if (BuildScopeOf(player) is not { Building: true } && CurrentActiveSkills(player) is { } current) return current.Gems;
+        var scope = BuildScopeOf(player);
+        if (scope is not { Building: true } && CurrentActiveSkills(player) is { } current) return current.Gems;
         string name = CharacterName(player);
-        var equipment = ItemsOf(player).EquipmentSnapshot();
-        return GemSkillEffectsAt(name, equipment, InactiveItems.GetValueOrDefault(name), LeagueFor(player),
+        var items = ItemsOf(player);
+        var inactive = InactiveItems.GetValueOrDefault(name);
+        if (scope is { Building: false, Gems: { } scoped }
+            && ReferenceEquals(scope.GemsItems, items) && scope.GemsItemChanges == items.Changes
+            && ReferenceEquals(scope.GemsInactive, inactive)
+            && scope.GemsPassivesCount == player.Character.Passives.Count
+            && scope.GemsAscendancyCount == player.Character.MainAscendancy.Allocated.Count
+            && scope.GemsDescendancyCount == player.Character.DescendancyNodes.Count)
+            return scoped;
+        var equipment = items.EquipmentSnapshot();
+        var effects = GemSkillEffectsAt(name, equipment, inactive, LeagueFor(player),
             GrantedSkillsOf(player), WornGrantedSkillsOf(player, equipment));
+        if (scope is { Building: false })
+        {
+            var cached = effects.ToArray();
+            scope.GemsItems = items;
+            scope.GemsItemChanges = items.Changes;
+            scope.GemsInactive = inactive;
+            scope.GemsPassivesCount = player.Character.Passives.Count;
+            scope.GemsAscendancyCount = player.Character.MainAscendancy.Allocated.Count;
+            scope.GemsDescendancyCount = player.Character.DescendancyNodes.Count;
+            scope.Gems = cached;
+            return cached;
+        }
+        return effects;
     }
 
     // Worn-item grants follow socketed gems; passive grants (GrantedSkillsOf) follow those. Gem 0 marks both virtual
@@ -1737,7 +1855,7 @@ public static partial class Game
                 AscendancyPolicies.RequireCurrentSelection(player.Character.MainAscendancy.Selection, save.MainAscendancy?.Selection);
                 ValidateSavedProgress(player, save);
                 var ascendancy = save.MainAscendancy ?? new();
-                var nodes = new List<ushort>(save.Passives ?? []);
+                var nodes = new List<ushort>(SavedOrdinaryPassives(player, save.Passives ?? [], ascendancy, log: false));
                 ushort extra = save.ExtraPassivePoints ?? 0, refunds = save.RefundPoints ?? 0;
                 int points = Progression.PassivePoints(level) + extra + QuestStaticRewards.Default.PassivePoints(save.QuestFlags ?? []) + Game.AscendancyRules.OrdinaryPointsGranted(
                     (byte)SkillsFor(player).ClassFor(player.Character.ClassRow).IntegerId, ascendancy);
@@ -1828,10 +1946,15 @@ public static partial class Game
         int mana = UnreservedMana(player);
         // A lethal hit while SendCharacterStats awaited must not turn a Hardcore death into a level-up heal.
         if (player.Character.Hardcore && (player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded)) return;
-        (player.PlayerLife, player.PlayerMana) = (LifeCap(player), (uint)mana);
-        RefillPlayerEnergyShield(player);
-        Note($"0x01b1 player life {player.PlayerLife}");
-        await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana}");
+        // A dead character's life comes back only through Resurrect, which refuses while PlayerLife > 0: a level-up refill
+        // here would leave it alive behind the death screen, with nothing to press. The level's effects still go out.
+        if (player.PlayerLife > 0)
+        {
+            (player.PlayerLife, player.PlayerMana) = (LifeCap(player), (uint)mana);
+            RefillPlayerEnergyShield(player);
+            Note($"0x01b1 player life {player.PlayerLife}");
+            await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana}");
+        }
         await SendPassives(player);
         await CheckLevelAchievements(player, level);
         await BroadcastLevelChange(player, level);
@@ -1844,7 +1967,10 @@ public static partial class Game
     sealed record PlayerSkillsBuild(SkillSnapshotInputs Inputs, IReadOnlyList<GrantedSkill> Skills);
     static readonly Store<Player, PlayerSkillsBuild> PlayerSkillsInputs = new();
 
-    public static async Task SendCharacterStats(Player player, PlayerStatChange why)
+    public static Task SendCharacterStats(Player player, PlayerStatChange why) =>
+        SendCharacterStats(player, why, renewedAura: false);
+
+    static async Task SendCharacterStats(Player player, PlayerStatChange why, bool renewedAura)
     {
         // The skill list is built again when its inputs changed (PlayerSkills), and at once by the full publication.
         if (QuestKillCommitOutput is not null)
@@ -1855,24 +1981,53 @@ public static partial class Game
             return;
         }
         // In an area's frames the next Stats phase builds and publishes them, once for all the changes of a frame.
-        if (PublishByFrame(player, why)) return;
+        if (PublishByFrame(player, why, renewedAura)) return;
         await PublishCharacterStats(player, why);
     }
 
     // The character panel, the skills and the Energy Shield as they are now.
-    internal static async Task PublishCharacterStats(Player player, PlayerStatChange why)
+    internal static async Task PublishCharacterStats(Player player, PlayerStatChange why, bool renewedAura = false)
     {
         player.PlayerSkillsCache = null;
         ActiveSkillSets.Remove(player);
         await SendPlayerStatSnapshot(player,
             () => PublishPlayerStats(player), $"0x01b3 player stats ({why})");
-        await SendSkills(player);
+        await SendSkills(player, renewedAura);
         await SendPlayerEnergyShield(player);
+    }
+
+    /// <summary>BuffDefinitions ancestral_slam_big_hit_counter (invisible): the client's Fist of War charge for one
+    /// skill.</summary>
+    internal const ushort FistOfWarCounterBuffRow = 1553;
+
+    /// <summary>The counter buff of skill <paramref name="skillId"/>, while it carries Fist of War: one charge, its
+    /// interval the gem level's. Re-stated only when it changes (a new area or level), as the client keeps the charge
+    /// and its countdown itself; a new buff starts full on the client, so the server's interval starts over too.</summary>
+    static void FistOfWarCounter(Player player, ushort skillId, int effect, int maxCount, int intervalMs)
+    {
+        var buffs = player.Area.Buffs;
+        if (maxCount <= 0 || intervalMs <= 0)
+        {
+            if (buffs.Has(player.Id, FistOfWarCounterBuffRow, player.Id, tag: skillId))
+                buffs.Clear(player.Id, FistOfWarCounterBuffRow, player.Id, tag: skillId);
+            return;
+        }
+        ushort action = SkillsFor(player).ActionHash(effect) is ushort h ? h : (ushort)0;
+        (ushort, ushort)? activeSkill = action != 0 ? (skillId, action) : null;
+        var old = buffs.Get(player.Id, FistOfWarCounterBuffRow, player.Id, tag: skillId);
+        if (old?.List is [var ms, var max] && ms == (uint)intervalMs && max == (uint)maxCount
+            && old.ActiveSkill == activeSkill) return;
+        player.FistOfWarAt.Remove(skillId);
+        buffs.Set(player.Id, new(FistOfWarCounterBuffRow, player.Id, SourceSkill: skillId,
+            ActiveSkill: activeSkill, Stacks: (ushort)maxCount,
+            List: [(uint)intervalMs, (uint)maxCount], Tag: skillId));
     }
 
     // The player's skills again, and the removal of the ones the client still has whose gems left the equipment, in one
     // Actor 0x20 update (PlayerSkillsChange): the 0x40 list neither removes skills nor tells the character panel.
-    public static async Task SendSkills(Player player)
+    public static Task SendSkills(Player player) => SendSkills(player, renewedAura: false);
+
+    static async Task SendSkills(Player player, bool renewedAura)
     {
         if (!CurrentGameRules) return;
         ReconcileBeastCompanionsLocked(player);
@@ -1884,6 +2039,7 @@ public static partial class Game
         RefreshSingleUseCooldowns(player);
         EnsureWardBreakPools(player);
         EnsureOwnAuraPools(player);
+        var changedAuras = new List<AuraCatalog.Aura>();
         foreach (var id in player.Auras.Keys.ToList())
         {
             var gem = SupportedSkill(player, id);
@@ -1891,7 +2047,7 @@ public static partial class Game
             var before = player.Auras[id];
             var context = ReservationContext(player, id);
             var skillStats = gem.Stats.Select(kv => (kv.Key, kv.Value)).ToArray();
-            player.Auras[id] = before with
+            var updated = before with
             {
                 ManaFlat = reservation.ManaFlat, ManaPercent = reservation.ManaPercent,
                 LifeFlat = reservation.LifeFlat, LifePercent = reservation.LifePercent,
@@ -1901,13 +2057,36 @@ public static partial class Game
                 Level = gem.Level, Quality = gem.Quality, WornGrant = gem.WornGrant,
                 SkillStats = skillStats
             };
-            player.AuraStatsDirty |= before.ManaFlat != reservation.ManaFlat || before.ManaPercent != reservation.ManaPercent
+            player.Auras[id] = updated;
+            bool reservationChanged = before.ManaFlat != reservation.ManaFlat || before.ManaPercent != reservation.ManaPercent
                 || before.LifeFlat != reservation.LifeFlat || before.LifePercent != reservation.LifePercent
                 || before.ReservesLife != context.Life || before.ReservationEfficiencyPct != context.Efficiency
-                || before.FixedManaReservation != reservation.FixedMana || before.FixedLifeReservation != reservation.FixedLife
+                || before.FixedManaReservation != reservation.FixedMana || before.FixedLifeReservation != reservation.FixedLife;
+            if (reservationChanged) changedAuras.Add(updated);
+            player.AuraStatsDirty |= reservationChanged
                 || before.Level != gem.Level || before.Quality != gem.Quality || before.WornGrant != gem.WornGrant
                 || before.SkillStats is null || !before.SkillStats.SequenceEqual(skillStats);
         }
+        // Leveling a flat-reservation aura (Clarity, Precision, Vitality) can push total reservation over 100%;
+        // suspend over-budget auras deterministically (keeping saved intent) rather than letting them stay over-reserved.
+        if (changedAuras.Count > 0)
+            player.Pools = PoolsFor(player, player.Pools.Level);
+        bool trimmedStance = false;
+        while (!ReservationBudgetFits(player) && player.Auras.Count > 0)
+        {
+            var overCapacity = changedAuras.Count > 0
+                ? changedAuras.Where(a => player.Auras.ContainsKey(a.SkillId)).OrderByDescending(a => a.SkillId)
+                : player.Auras.Values.OrderByDescending(a => a.SkillId);
+            if (!overCapacity.Any())
+                overCapacity = player.Auras.Values.OrderByDescending(a => a.SkillId);
+            if (overCapacity.FirstOrDefault() is not { } aura) break;
+            if (!player.Auras.Remove(aura.SkillId)) break;
+            EndReservationRuntimeLocked(player, aura);
+            trimmedStance |= StanceCatalog.IsStance(aura.EffectId);
+            player.AuraStatsDirty = true;
+            player.Pools = PoolsFor(player, player.Pools.Level);
+        }
+        if (trimmedStance) ReconcileStanceSelectionLocked(player, persist: true);
         if (player.PetrifiedBlood.Active)
         {
             var id = player.PetrifiedBlood.SkillId;
@@ -1942,9 +2121,10 @@ public static partial class Game
             added = skills.Select(s => s.Id).Where(id => !player.ClientSkillIds.Contains(id)).ToList();
             player.ClientSkillIds = [.. skills.Select(s => s.Id)];
             // Only stat values changed and nothing else needs the list: the changed skills as 0x1b4 (SkillStatDeltas), the
-            // Vaal soul budgets (not stats) behind them as one small 0x2bc record. Anything else, an unchanged list
-            // included (SendSkills is also how callers resync the client), is the whole list below.
-            if (gone.Count == 0 && SkillStatDeltasAtGate(player, skills, out bool detonate) is { Length: > 0 } deltas)
+            // Vaal soul budgets (not stats) behind them as one small 0x2bc record. An unchanged renewal has
+            // nothing to resend; an explicit refresh still resyncs the whole list.
+            if (gone.Count == 0 && SkillStatDeltasAtGate(player, skills, out bool detonate) is { } deltas
+                && (deltas.Length > 0 || renewedAura))
             {
                 var souls = VaalSoulRecordAtGate(player);
                 RecordSkillDeltas(player, skills, detonate);
@@ -1962,24 +2142,27 @@ public static partial class Game
         // Built at the send gate: a guard that ended while this send waited has its counting entry queued behind, and a
         // held entry built before would go out after it and freeze the bar with no buff.
         if (TriggeredGuards.TryGetValue(player, out _))
-            await Send(player, [], "0x02bc guard cooldown re-held after its skill refresh",
+            await SendOwnWorldRecord(player, [], "0x02bc guard cooldown re-held after its skill refresh",
                 atGate: () => HeldGuardCooldownRefresh(player));
         if (gone.Count > 0) await EndSkillEffects(player, gone);
 
         // The update can take a bound skill off the skill bar (live 2026-10-21: Haste's slot emptied when its aura went on,
         // and came back with the area change's 0x53), and a gem socketed again does not get its slot back by itself, so the
         // saved bar goes out again. Not when a skill the saved bar never had was added: the client binds a new skill to a free
-        // slot itself (Câ†’S 0x4e), and the bar sent now would clear it there. A new gem skill gets an empty slot of the saved
+        // slot itself (C→S 0x4e), and the bar sent now would clear it there. A new gem skill gets an empty slot of the saved
         // bar first (FillSkillBar: the right mouse button, then Q W E R T …), so it goes out with the bar.
         bool filled = FillSkillBar(player);
+        byte activeWeaponSet = ItemsOf(player).WeaponSet;
         var save = CharacterSaves.Load(CharacterName(player));
-        var saved = save?.SkillBar?.Values;
-        bool checkBar = filled || gone.Count > 0 || added.Count > 0
-            || saved?.Any(entry => SkillBarLayout.BoundGemEffect(entry) is not null) == true;
-        ushort[]? resolvedBar = checkBar ? SkillBarIds(player, save?.SkillBar) : null;
-        bool barChanged = resolvedBar is not null
-            && LastSentSkillBar.TryGetValue(player, out var previousBar)
-            && !previousBar.SequenceEqual(resolvedBar);
+        var savedSet = CharacterSaves.SkillBarForSet(save, activeWeaponSet);
+        var saved = savedSet.Values;
+        bool hasPreviousBar = LastSentSkillBar.TryGetValue(player, out var previousBar);
+        bool weaponSetChanged = hasPreviousBar && previousBar!.WeaponSet != activeWeaponSet;
+        bool checkBar = filled || weaponSetChanged || gone.Count > 0 || added.Count > 0
+            || saved.Any(entry => SkillBarLayout.BoundGemEffect(entry) is not null);
+        ushort[]? resolvedBar = checkBar ? SkillBarIds(player, savedSet) : null;
+        bool barChanged = weaponSetChanged
+            || (resolvedBar is not null && hasPreviousBar && !previousBar!.Ids.SequenceEqual(resolvedBar));
         // Only a real skill change rebuilds the bar: a 0x53 re-creates every slot and resets its cooldown entry to the
         // skill's own recovery rate, replaying the bar's cooldown animation (issue #1127: a guard's held entry was reset
         // by the rebuild its own stat-only start sent). A pure stat refresh (a guard or self buff starting/ending, an
@@ -1989,10 +2172,9 @@ public static partial class Game
             || barChanged
             || (gone.Count > 0 || added.Count > 0)
                 && added.All(id => resolvedBar is not null && Array.IndexOf(resolvedBar, id) >= 0
-                    || SkillEffectId(player, id) is { } effect && saved?.Contains(effect) == true))
-            // A skill really joining or leaving can empty a bound slot: that restore goes out even when the bar reads
-            // the same as the last one.
-            await RestoreSkillBarAfterActorUpdate(player, force: gone.Count > 0 || added.Count > 0);
+                    || SkillEffectId(player, id) is { } effect && saved.Contains(effect)))
+            // A skill really joining or leaving (or a weapon set swap) can empty/swap bound slots: force 0x0053.
+            await RestoreSkillBarAfterActorUpdate(player, force: weaponSetChanged || gone.Count > 0 || added.Count > 0);
         // The same recalculation may have changed which worn weapons qualify.
         await SendModelIfHandsChanged(player);
     }
@@ -2080,6 +2262,12 @@ public static partial class Game
         }
         ClearCooldownTriggersLocked(player, gone);
         ClearInstantBuffSkillsLocked(player, gone);
+        foreach (ushort goneId in gone)
+        {
+            player.FistOfWarAt.Remove(goneId);
+            if (player.Area.Buffs.Has(player.Id, FistOfWarCounterBuffRow, player.Id, tag: goneId))
+                player.Area.Buffs.Clear(player.Id, FistOfWarCounterBuffRow, player.Id, tag: goneId);
+        }
         if (CurrentEnergyBlade(player) is { } blade && gone.Contains(blade.Skill) && ClearEnergyBlade(player))
         {
             EnergyBladeChanged(player);
@@ -2090,7 +2278,7 @@ public static partial class Game
             RetireSummonWithDeathEffectsLocked(player, fighter, now);
         foreach (var golem in player.Golems.All.Values.Where(g => gone.Contains(g.Source)).ToArray())
             RetireGolemWithDeathEffectsLocked(player, golem, now);
-        player.Golems.Waiting.RemoveAll(w => gone.Contains(w.Saved.Skill));
+        List<MinionOwnershipChange>? removedPlaced = null;
         foreach (var placed in player.Placed.All.Values.Where(p => gone.Contains(p.Skill)).ToArray())
         {
             player.Placed.All.Remove(placed.Id);
@@ -2100,8 +2288,16 @@ public static partial class Game
             SpectralTrapHands.Remove(placed);
             if (!player.Placed.Grounds.Any(g => g.Object == placed.Id))
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(placed.Id), "placed skill source removed", WorldId: placed.Id, RemovesObject: true));
+            (removedPlaced ??= []).Add(new(placed.Id, 0, PlacedMinionType(placed.Mine)));
             player.Placed.Dirty = true;
             player.Minions.StatRevision++;
+        }
+        if (removedPlaced is not null)
+        {
+            bool detonation = CanDetonateMines(player);
+            player.Minions.OutputQueue.Add(new(InstanceEntities.PlayerMinionsChange(player.Id, removedPlaced, detonation),
+                "placed skill source removed from roster", WorldId: player.Id));
+            player.Placed.DetonationPublished = detonation;
         }
         foreach (var ground in player.Placed.Grounds.Where(g => gone.Contains(g.Source)).ToArray())
         {

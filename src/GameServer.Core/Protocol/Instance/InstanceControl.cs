@@ -44,7 +44,9 @@ public static class InstanceControl
 
 /// <summary>
 /// Ops: "resolve" (Ticket) → the ticket's area, seed, instance, character; "list" (Ticket, Area) → live instances of
-/// Area; "transfer" (Ticket, Area, Instance = 0 for the default choice, New = true for a fresh instance) → Auth moves
+/// Area; "exists" (Ticket, Area, Instance) → whether Instance is live in the caller's league (matching Area when
+/// non-zero, respecting SSF ownership); "transfer" (Ticket, Area, Instance = 0 for the default choice, New = true for a
+/// fresh instance) → Auth moves
 /// the ticket's player and returns the destination's new Ticket (with New, Seed ≠ 0 gives the new instance that seed:
 /// the Gateway's capture tour); "leave" (Ticket) → the player left its instance (expiry starts);
 /// "set_level" (Ticket, Level) → the ticket's character gets that level (1 to 100) in the account store;
@@ -75,12 +77,20 @@ public sealed record ControlRequest
     public bool Ssf { get; init; }
     public string? LeagueForm { get; init; }
     public Dictionary<string, string>? CreationOptions { get; init; }
+    /// <summary>The requester's party (character names), for the instance chooser: an instance is listed only to the
+    /// character that made it, its occupants, and their party.</summary>
+    public List<string>? Party { get; init; }
+    /// <summary>For "transfer" with a specific <see cref="Instance"/>: enforce chooser visibility privacy
+    /// (creator/owner, occupant, or party membership) before entering.</summary>
+    public bool CheckVisibility { get; init; }
 }
 
 public sealed record ControlResponse
 {
     public bool Ok { get; init; }
     public string? Error { get; init; }
+    /// <summary>"exists": whether the queried instance is live and enterable in the caller's league.</summary>
+    public bool? Exists { get; init; }
     public ushort Area { get; init; }
     public uint Seed { get; init; }
     public ulong Instance { get; init; }

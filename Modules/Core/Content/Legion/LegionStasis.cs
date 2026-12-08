@@ -267,7 +267,7 @@ static class LegionStasis
             // A general that starts mounted stands in stasis and breaks out mounted (Aukuna, E45): the plan keeps her form on foot.
             if (FindVariety(LegionData.Current.SpawnRow(row)) is not { Supported: true } variety) { skipped++; skippedBy[faction]++; skipReasons[0]++; if (chest) skipReasons[4]++; return; }
             if (player.Closed || player.LeavingArea) { skipped++; skippedBy[faction]++; skipReasons[1]++; if (chest) skipReasons[4]++; return; }
-            if (formations[faction].Place(from, to, variety.ObjectSize, tier == 3) is not { } at) { skipped++; skippedBy[faction]++; skipReasons[2]++; if (chest) skipReasons[4]++; return; }
+            if (formations[faction].Place(from, to, variety.ObjectSize, tier == 3, guaranteed: tier == 3 || chest) is not { } at) { skipped++; skippedBy[faction]++; skipReasons[2]++; if (chest) skipReasons[4]++; return; }
             // bulk: no wait for the client's birth per monster (a frame each, 5-8 s for 150-250). The action is in its create (hidden from the first frame).
             ushort sequence = NextSequence();
             var action = BreakoutAction(player, variety, row, sequence, Hidden, 100);
@@ -303,14 +303,14 @@ static class LegionStasis
         for (int f = 0; f < plan.Factions.Length; f++)
         {
             var faction = plan.Factions[f];
-            // The chests first, as the general: they are few, and a block packed by the soldiers has no slot left in their band (live 2026-11: every chest skipped).
-            foreach (var chest in faction.Chests)
-                await Add(f, chest.Monster, MonsterRarity.Normal, 0, true, chest.WarHoard, chest.FromPct, chest.ToPct, chest.Rewards);
-            foreach (var squad in faction.Squads.OrderByDescending(q => q.Tier))   // the general first: its rear-centre spot is still free
-            {
-                // The rarity is rolled in the plan from the LegionRanks weights (a GUESS: soldiers mostly Normal, elites some Magic, sergeants Rare, the general Unique); an old save has none: by tier.
+            // Priority order: Generals first (rear-centre), then War Hoards and War Chests (never crowded out by
+            // soldiers on tight or juiced maps), then Sergeants, Elites, and regular soldiers.
+            foreach (var squad in faction.Squads.Where(q => q.Tier == 3))
                 for (int i = 0; i < squad.Count; i++) await Add(f, squad.Monster, (MonsterRarity)(squad.Rarities is { } rs && i < rs.Length ? rs[i] : LegionArmy.TierRarity(squad.Tier)), squad.Tier, false, false, squad.FromPct, squad.ToPct, squad.Rewards is { } r && i < r.Length ? r[i] : null);
-            }
+            foreach (var chest in faction.Chests.OrderByDescending(c => c.WarHoard))
+                await Add(f, chest.Monster, MonsterRarity.Normal, 0, true, chest.WarHoard, chest.FromPct, chest.ToPct, chest.Rewards);
+            foreach (var squad in faction.Squads.Where(q => q.Tier < 3).OrderByDescending(q => q.Tier))
+                for (int i = 0; i < squad.Count; i++) await Add(f, squad.Monster, (MonsterRarity)(squad.Rarities is { } rs && i < rs.Length ? rs[i] : LegionArmy.TierRarity(squad.Tier)), squad.Tier, false, false, squad.FromPct, squad.ToPct, squad.Rewards is { } r && i < r.Length ? r[i] : null);
         }
         string names = string.Join(" + ", plan.Factions.Select((f, i) => $"{f.Id} {counts[i]}"));
         module.Log($"army spawned: {names} ({sergeants} sergeants, {generals} general, {chests} chests), {skipped} skipped (unsupported {skipReasons[0]}, area closing {skipReasons[1]}, no free spot {skipReasons[2]}, spawn failed {skipReasons[3]}; {skipReasons[4]} of them chests), formations {string.Join(", ", formations.Select((f, i) => $"{f.Describe()} skipped {skippedBy[i]}"))}");

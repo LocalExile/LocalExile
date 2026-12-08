@@ -63,6 +63,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   account and league (migrated from legacy saves); S→C 0x1a4 and one chat line mark it the first time only. Area entry
   sends one 0x1a3 carrying saved completed
   maps in the revealed mask and bonus-completed maps in the bonus mask so uncompleted maps stay fogged and uncounted,
+  with each Voidstone corner revealed by an adjacent completion or a socketed stone (Eater and Exarch verified live),
   along with the 0x3d presets and 0x3c tree names before 0x21, so login does not announce every saved map. First map
   completion also grants league quest flag 295 (`CompletedMap`) so the Atlas opens zoomed out to scale 0.5. A completion
   re-sends 0x1a3 right after 0x1a4 so the Atlas and portal labels update without an area change. Map-device rarity and
@@ -102,7 +103,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   none unlocked, to avoid the `0x142174267` null-vector crash). Guild hideouts require guild membership (`HaveGuild` 2),
   personal hideout unlock, and explicit Leader/Officer creation (`HaveGuildHideout` 1033, `IsGuildLeader` 1034, `0x0185`
   / `/guild`). Crafting Bench recipes unlock per-league via 139 clickable world `RecipeUnlockObjects` plaques covering all
-  130 gated `RecipeIds` (`Transitionable` 1→2 + `0x02bc` + `0x01d6`), with server-side unlock validation in `CraftBench`.
+  130 gated `RecipeIds`. The plaque moves from state 1 to 2. The flag update (`0x02bc`) shows the recipe name once.
+  `CraftBench` validates the unlock server-side.
   Hideout Map Device (`UnlockedMapDevice` 350), Hideout stations (Horticrafting `880`, Heist Locker `734`/`736`, Wombgift
   Locker `533`/`636`), and Hideout NPCs (Nessa removed; Niko `68`, Kirac `353`, Lilly `1163`, Einhar `112`, Faustus `683`,
   Eagon `1492`) appear only once earned. The 5th and 6th Map Device slots (`6`, `7`) unlock from completing a non-Valdo T17
@@ -153,6 +155,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Ultimatum: trials, hazards and Inscription; [calibration](../docs/game/league-encounters.md#ultimatum).
 - Map Device scarabs skip the top (map) slot, and go back to the inventory beside a set that opens its area without a
   map (boss fragment sets, invitations); not yet checked in game.
+- The device refuses a map below the node's tier (T16 with a Voidstone), no bonus objective below it; Astrolabes and
+  Memory Threads are refused on Nightmare and unique nodes. With a Voidstone acquired, Standard completions also
+  complete every normal node of the same or lower tier ([maps](../docs/game/maps.md#in-this-server-today)); checked
+  live.
 
 - **Settlers of Kalguur / Kingsmarch (`Modules/Core/Content/Settlers`, verified live in 3.29.3d):** Karui Shores
   Johan/Faustus intro & tutorial quests, native `kingsmarch.arm` `0x02bb` hub (349 objects, zero client patches),
@@ -160,14 +166,25 @@ Part of [Status](../Status.md); what to build next in this area is in
   encounters, Lost Shipments, Kalguuran Scarabs, Refiner's Bargain, Prospecting Astrolabe integration, 3 boss arenas
   (Black Knight, Admiral Valerius, Sasan), SQLite persistence (`settlers_village.sql`), and Waypoint tunables
   (`settings.json`, retail `1.0` defaults); see [30](../docs/protocol/30-settlers-kingsmarch.md).
+  Production finishes input boundaries, preserves unprocessed time across saves, and suppresses unchanged snapshots.
+  Worker, farm and treasury commands settle older production in bounded batches before applying their changes.
+  Ctrl+click moves items into and out of Rog's disenchanting (`0x0109`) and the map devices (`0x010a`).
 - Act 11 Atlas endgame progression (verified live in 3.29.3d): unconditional endgame flag bypass removed (kept as
   `/atlas_unlock`), Karui Shores War Room Map Device works for `a11q1`, and Eagon stands in hideouts once unlocked.
   `0x01a3` carries Tangle/Cleansing 28-map counts and sections `0x04` (Maven witnessed), `0x08` (Memory Lines), and
   `0x10` (Astrolabe Shaped Regions); `0x01a4` bit `0x04` marks incremental witnessing.
   Envoy encounters, Maven witnessing and Crucible (`0x7b` `0x52`, `0x0298`, Ruleset 112), Eldritch influence packs and
   Altars (`0x028e`, Ruleset 99), Zana/Eagon Memory Tears (`0x7b` `0x42`, `0x0297`), Astrolabes (`0x0075`/`0x0076`),
-  Memory Vaults, 3.29 Atlas Anomalies, all nine Atlas Books of Skill (138-point retail budget), and Merciless/Eternal
+  Memory Vaults, all nine Atlas Books of Skill (138-point retail budget), and Merciless/Eternal
   Labyrinth (`labyrinth_a11`) are implemented.
+- Atlas anomalies: a T16+ map (also Nightmare, Guardian, Vaal Temple) on a normal node in a Voidstone quadrant
+  manifests that quadrant's anomalies, 5% each (our policy), open without an item at level 83 with the T16 tier
+  block. Entering removes a normal one for the run owner; River's End, Forgotten Shrine and Gambling District stay
+  until their reward is taken (owner online). Mansion and the Caravan Syndicate Hideout are neither manifested nor
+  opened: the client cannot build their areas. Lockpick, Manor Foyer offers, Court of Chaos troves open;
+  see [maps](../docs/game/maps.md#atlas-anomalies).
+- Vaal Temple Map: 10 extra Vaal Vessels (three normal guard packs each, no side-area boss), corrupted drops. The
+  corruption implicits add one Exquisite Vessel with rolled `ChestSupporterVaal` mods and corrupt unique drops.
   See [21](../docs/protocol/21-hideouts.md).
 - Hideout template export and import (`0x0213`) save and restore doodads and music per account; live check pending.
 - Crafting bench close (`0x02b1`) and Horticrafting quick-move (`0x00f8`) update bench balance and slot state.
@@ -180,16 +197,53 @@ Part of [Status](../Status.md); what to build next in this area is in
   depth/counter growth, Paranoia types, Neuroses bosses/kill types, Delusions found-map enchants, shared reload/reentry
   and single payout ([boundaries](../docs/game/league-encounters.md#delirium-scarabs)).
 - Nightmare maps apply their levelled hexes while the player is in the map.
+- Nightmare-only mods applied: Elder nova from Unstable Tentacle Fiends, player auras that also hit enemies,
+  Grasping Vines, Drowning Orbs, Marked Ground, Final Gasp rares and Bloodstained Sawblades; sizes estimated
+  ([maps](../docs/game/maps.md#nightmare-map-mechanics)).
+- Labyrinth Hazards: pop-up totems with Temporal Chains, +50% damage taken and movement-skill damage auras; they
+  revive after 6 s and give no rewards. The shield twins are not spawned.
+- Not done on Nightmare maps: Runes of the Searing Exarch, Shaper-Touched rares, Maven follower.
+- Nightmare maps take only Chaos, Vaal and Delirium Orbs, chisels and Wisdom scrolls; corrupted ones take none.
+- Unidentified non-unique maps: +30% item quantity, explicit mod lines hidden ([maps](../docs/game/maps.md)).
 - Map and Atlas modifiers govern scarab drops, monster combat and player recovery, skill area, defences, accuracy and aura effect.
   The Tier 17 block, suppression, monster Energy Shield and recipient curse modifiers are checked offline.
+- Red-map modifiers: Thorns can be evaded and blocked; monster buffs, maim and hinder on hit, Enfeeble,
+  no Exposure, curse-immune monsters reflecting hexes, map experience gain and the corrupted mod effect implicit
+  ([maps](../docs/game/maps.md)); checked live.
+  Multifarious maps add three pack kinds to the area.
 - Channel and Waterways use walkable arrival and portal anchors on generated layouts.
 - Nightmare map flask uses schedule meteors in the map instance.
 
-- Legendary maps: a unique map opens its own area (`UniqueMaps.WorldAreasKey`, by its name word) at the level of the
-  `Maps` tier that names it, on the tier-1 key or a MapWorlds base (#1092); checked offline.
-  The client still refuses them: on their own Atlas node it shows "The device requires a map" and sends no 0x00d8, and an
-  ordinary node does not take them (live 2026-11-22; a WorldAreas HASH16 in MapKey flag bit 1 did not change it).
-  Their fixed unique modifiers are not applied.
+- Legendary maps: a unique map opens its own area (`UniqueMaps.WorldAreasKey`, by its name word) (#1092).
+  They are world.db `unique_items` on their 3.29 base (`MapStashUniqueMapInfo`) with poewiki's fixed mods, which act.
+  The client finds the area from the Base visual identity (`UniqueMaps.ItemVisualIdentityKey`, MapKey `0x1424b4d80`).
+  A unique map plays at its key's tier (tier + 67, its tooltip's Monster Level); level override mods set it.
+  Atlas map drops are a unique map 0.67% of the time (our rate), by `unique_weights`, on the dropping map's tier key.
+  Unique areas without packs of their own use their base map's (`Maps.Unique_WorldAreasKey`) and the pool.
+  Pillars of Arun's packs stand on all of its islands (no bridges).
+  Player curses, corrupted drops, chest rarity, boss bonus drops and the monster shock/ailment/curse stats act.
+  "Area contains many Totems" (Whakawairua Tuahu) adds one or two support totems to each ordinary pack (our pick).
+  Every completed run sends 0x1a4, which the client shows as "{0} (Complete)", also for a map done before.
+  Doryani's Machinarium: its three carts roll on their rails while a player stands in their circle.
+  The rails' spawn controllers wake their spawners' monsters, each spawner once.
+  Each cart's arrival enables its arm's fire, cold and lightning buttons.
+  The Apex Assembly rises once all three arms are augmented and drops the matching Doryani's Delusion.
+  Its augments are ours (no arm skills here): laser element damage, the minion element's Shadow Minions, slam ground.
+  The Coward's Trial fights its floors as waves at the rooms' spawners: 6 a floor and one per extra-wave mod.
+  A wave has 5 monsters and one more each wave, and a floor's last wave brings a rare Necromancer (our sizes).
+  Oba's Cursed Trove fights its five rooms under Oba's timer, and its fifth room completes the map.
+  Each floor's way on opens once it is clear (`UniqueMapFloors`).
+  Oba's treasure room has its two rare Ornate and three unique strongboxes.
+  `MapModExtras`: map ground patches, restless dead, boss experience, flask charges every 3 s, random ailment immunity.
+  It also applies random hexes on melee hits and Vaults of Atziri's no monsters.
+  Cortex's Venarius takes no damage until his descent (3 s) ends.
+  The Synthesis maps' extra mods roll from SynthesisGlobalMods and act, but for the ambush chests and veiled drops.
+  The fractured drops' 1% base chance is our estimate.
+  Live 2026-12-07 (3.29.3c, `logs\` checked): The Apex Assembly rose visible and dropped its Delusion.
+  All three Machinarium carts were delivered without stalling, and none of the 37 spawn controllers fired twice.
+  The Coward's Trial's floor 1 ran its 8 waves with the Necromancer last, cleared and opened its way on.
+  Venarius took no damage before or during his descent and died after it.
+  Repeat runs sent 0x1a4 ("completed again") for Machinarium and Cortex; Oba's Cursed Trove was checked live earlier.
 - Valdo's Puzzle Box (Atlas module, `ValdoMaps`): right-click opens a foil, rare Valdo Map (tier 17, level 84) from
   world.db `valdo_box_outcomes` (poewiki's trade-observed outcomes, weighted by the reward's `unique_weights`), with
   4–7 MapSupporter modifiers and a 25% Void modifier (G). The device opens its layout without the Atlas tree; 90% of
@@ -201,7 +255,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Vault (`ForgottenReliquaryCosmic`) drops one foil unique (item level 75) from world.db `voidborn_reliquary_outcomes`
   (poewiki's trade-observed list, weighted by entries x `unique_weights`). Not checked live; the other reliquary keys'
   vaults stay empty.
-- Named scarabs: Adversaries' paired rares, Domination/Cloister, Ambush, Essence and Terrors use retained population.
+- Named scarabs: Multitude adds Atlas packs and Evolution promotes normal packs during map population.
+  Adversaries' paired rares, Domination/Cloister, Ambush, Essence and Terrors use retained population.
   Bestiary's additional red beasts/family lures/Shadowed Crow/capture copies and Sulphite's owner yield/Fumes.
   Delirium, Shaper/Elder influence, Legion, Abyss, Mercenary, Expedition, Incursion, Betrayal and Pandemonium inputs
   use their existing encounter paths
@@ -209,7 +264,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Resplendent Tempests and Wildwood Wisps apply typed effects and rewards; unexported curves use replica balance.
   Terrors' boss kit skills inherit map damage, speed, projectile and area modifiers alongside their default attacks.
   Bestiary captures persist per account and league; mission identities and claims survive module reload.
-  The Bestiary book, itemisation and Blood Altar remain unimplemented; capture storage alone does not expose those UIs.
+  The Menagerie's Blood Altar crafts every 3.29 recipe of the game mode from the stored beasts (4 per recipe; extra
+  results drop beside the altar); the challenges panel's Bestiary book lists, names, releases and itemises them.
   Selection weights, party capture chance, full-store replacement and Fumes placement retain local approximations
   ([encounter boundaries](../docs/game/league-encounters.md#bestiary-and-sulphite-scarab-boundaries)).
   Essence supports Vaal corruption, Adaptation transfers, low-life enrage, Decay, Toughness (damage-taken, not life),
@@ -256,6 +312,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   none yet (ExpeditionEncounter.cs).
 - Incursion (Alva, map master mission): per-instance spots, IncursionPastPlugin sub-area rooms, portal; temple pending.
 - Betrayal (Jun, map master mission): Transportation or Intervention, kneel, MakeChoice; board pending.
+  A completed mission sets LQF 592 (Jun's Invite to Hideout); Jun stands in the Oasis vault, Highgate, Karui Shores.
 
 - Sacred Grove (Harvest): the map rolls it from the composed area stats (Atlas, scarabs, sextants, Idols), on `.dgr`
   and `.tgr` maps; its `link` rooms are a gate each way inside the map instance where the league runs Harvest, and map
@@ -554,6 +611,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Clicking it now walks into interaction range and sends 0x7b kind 0x33, type 0 to open the ordinary crafting window.
   Automated checks cover the wire format; a live window-opening check is pending.
   Recipe unlocks and applying crafts are now implemented; see protocol/21-hideouts.md.
+
+- A hideout claim area clears only after population finishes and all placed and held-back monsters are dead;
+  `HideoutForest_Claim` spawns Nadia and Aidan, and claim areas without own packs inherit parent area packs so none
+  auto-unlock on entry. Code: `Rules.HideoutClaim.cs`, `Monsters.Population.cs`, `MonsterPacks.cs`.
 
 ## Not working yet
 

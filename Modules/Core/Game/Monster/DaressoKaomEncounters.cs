@@ -1,5 +1,6 @@
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
+using GameServer.Data.Terrain.Generation;
 using static CampaignBossHelpers;
 using static Game;
 using static Program;
@@ -24,12 +25,23 @@ public static class DaressoKaomEncounters
     public const string GladiatorSword = "Metadata/Monsters/Gladiator/GladiatorSword";
     public const string GladiatorShield = "Metadata/Monsters/Gladiator/GladiatorSwordShield";
     public const string GladiatorLion = "Metadata/Monsters/Lion/LionColosseum";
+    const string Cassius = "Metadata/Monsters/GladiatorBosses/GladiatorBossElite";
+    const int CassiusSharedEnduranceMod = 10494; // GladiatorBossEliteSharingEnduranceCharges
+
     public static readonly string[] GladiatorTrio =
     [
         "Metadata/Monsters/GladiatorBosses/GladiatorBossSupport",
         "Metadata/Monsters/GladiatorBosses/GladiatorBossLeader",
-        "Metadata/Monsters/GladiatorBosses/GladiatorBossElite",
+        Cassius,
     ];
+
+    internal static IReadOnlyList<int> SelectGladiatorMods(string areaId, MonsterCatalog.Variety variety, IReadOnlyList<int> active)
+    {
+        if (areaId == GrandArena && variety.Id == Cassius && variety.AlternateSpeciesMods.Contains(CassiusSharedEnduranceMod)
+            && !active.Contains(CassiusSharedEnduranceMod))
+            return [.. active, CassiusSharedEnduranceMod];
+        return active;
+    }
 
     const ushort DaressoEnrageBuff = 376; // daresso_enrage
     const string EnrageStatsKey = "daresso_enrage_cycle";
@@ -286,7 +298,7 @@ public static class DaressoKaomEncounters
         await pits.Gate.WaitAsync();
         try
         {
-            SyncGatesForPlayer(player, pits.AllGates);
+            await PresentGatesForPlayer(player, pits.AllGates);
             if (IsMonsterRunner(player))
                 await pits.Step(player, AreaTime(player));
         }
@@ -411,13 +423,20 @@ public static class DaressoKaomEncounters
 
     // ---- The Grand Arena: Gladiator Trio + Daresso (1_4_5_2) ----
 
+    public static bool? GateShown(Player player, AreaTransitionObject transition)
+    {
+        if (player.Layout.Id != GrandArena || !ArenaFights.TryGetValue(player.Instance, out var fight))
+            return null;
+        return fight.TransitionShown(transition);
+    }
+
     static async Task TickGrandArena(Player player)
     {
         var fight = ArenaFights.GetValue(player.Instance, _ => new GrandArenaFight(player.Area, player.Seed));
         await fight.Gate.WaitAsync();
         try
         {
-            SyncGatesForPlayer(player, fight.AllGates);
+            await PresentGatesForPlayer(player, fight.AllGates);
             if (IsMonsterRunner(player))
                 await fight.Step(player, AreaTime(player));
         }
@@ -434,35 +453,121 @@ public static class DaressoKaomEncounters
         readonly List<SwordVortex> vortexes = [];
         readonly List<GlyphQuest.Placement> trioDoorPlacements;
         readonly List<GlyphQuest.Placement> daressoDoorPlacements;
+        readonly List<(int X0, int Y0, int X1, int Y1)> daressoArenaBounds = [];
         readonly List<ArenaGate> trioDoors = [];
         readonly List<ArenaGate> daressoDoors = [];
         readonly HashSet<uint> clones = [];
         static readonly int[] EnrageThresholds = [75, 50, 25];
 
         uint daressoBossId;
+        (int X, int Y)? daressoLastPos;
         bool doorsInitialized, trioLocked, daressoInitialized, daressoCleaned, stopped;
+        volatile bool daressoLocked;
         int enrageCount;
         double enrageEndsAt, nextVortexAt, nextReaveAt;
 
         public IEnumerable<ArenaGate> AllGates => trioDoors.Concat(daressoDoors);
 
+        static bool InAnyBox(List<(int X0, int Y0, int X1, int Y1)> boxes, int x, int y, int margin)
+        {
+            foreach (var (x0, y0, x1, y1) in boxes)
+                if (x >= x0 - margin && x <= x1 + margin && y >= y0 - margin && y <= y1 + margin)
+                    return true;
+            return false;
+        }
+
+        public bool? TransitionShown(AreaTransitionObject transition)
+        {
+            if (!daressoLocked) return null;
+            if (daressoArenaBounds.Count > 0)
+                return InAnyBox(daressoArenaBounds, transition.GridX, transition.GridY, margin: 23) ? false : null;
+            if (daressoLastPos is { } dp && Distance((transition.GridX, transition.GridY), dp) <= 140)
+                return false;
+            return null;
+        }
+
         public GrandArenaFight(GameArea area, uint seed)
         {
             this.area = area;
             var placements = LoadAreaPlacements(GrandArena, seed);
-            trioDoorPlacements = placements.Of(ColosseumDoorsType);
+            var allColosseumDoors = placements.Of(ColosseumDoorsType);
+            List<(int X0, int Y0, int X1, int Y1)> trioBounds = [];
+            List<(int X, int Y)> trioBossPoints = [];
+            if (ServerLevels.For(GrandArena, seed) is { } level)
+            {
+                var seenRooms = new HashSet<(string, int, int, int)>();
+                foreach (var record in level.Records)
+                    foreach (var room in record.Rooms)
+                    {
+                        if (room.Orientation is < 0 or > 7) continue;
+                        string path = room.Room.Path ?? "";
+                        if (!seenRooms.Add((path.ToLowerInvariant(), room.X, room.Y, room.Orientation))) continue;
+                        var (w, h) = Orientation.Size(room.Orientation, room.Room.Width * 23, room.Room.Height * 23);
+                        var box = (room.X * 23, room.Y * 23, room.X * 23 + w, room.Y * 23 + h);
+                        if (path.EndsWith("/gladiators.arm", StringComparison.OrdinalIgnoreCase))
+                        {
+                            trioBounds.Add(box);
+                            foreach (var pt in room.Room.Points)
+                                if (pt.Name is "mapboss2" or "mapboss3" or "mapboss4")
+                                {
+                                    var (px, py, _) = AreaObjects.Place(room, pt.X, pt.Y, pt.Angle);
+                                    trioBossPoints.Add((px, py));
+                                }
+                        }
+                        else if (path.EndsWith("/boss_1.arm", StringComparison.OrdinalIgnoreCase))
+                        {
+                            daressoArenaBounds.Add(box);
+                            foreach (var pt in room.Room.Points)
+                                if (pt.Name == "mapboss1")
+                                {
+                                    var (px, py, _) = AreaObjects.Place(room, pt.X, pt.Y, pt.Angle);
+                                    daressoLastPos ??= (px, py);
+                                }
+                        }
+                    }
+            }
+            if (trioBounds.Count > 0)
+            {
+                var scoped = allColosseumDoors.Where(p => InAnyBox(trioBounds, p.X, p.Y, margin: 23)).ToList();
+                if (scoped.Count == 0 && trioBossPoints.Count > 0)
+                    scoped = allColosseumDoors.Where(p => trioBossPoints.Any(b => Distance((p.X, p.Y), b) <= 260)).ToList();
+                trioDoorPlacements = scoped;
+            }
+            else
+            {
+                trioDoorPlacements = allColosseumDoors;
+            }
             daressoDoorPlacements = placements.Of(ColosseumDaressoDoorType);
         }
 
         public void StopAndClear()
         {
             stopped = true;
+            daressoLocked = false;
             if (daressoBossId != 0 && area.Monsters.TryGetValue(daressoBossId, out var b))
             {
                 b.RemoveTemporaryStats(EnrageStatsKey);
                 b.RebuildStats();
                 area.Buffs.Clear(daressoBossId, DaressoEnrageBuff, daressoBossId);
             }
+        }
+
+        async Task SetTrioLocked(Player runner, bool locked)
+        {
+            if (trioLocked == locked) return;
+            trioLocked = locked;
+            for (int i = 0; i < trioDoors.Count; i++)
+                trioDoors[i] = await SetOneWayGateLocked(runner, trioDoors[i], locked);
+        }
+
+        async Task SetDaressoLocked(Player runner, bool locked)
+        {
+            if (daressoLocked == locked) return;
+            daressoLocked = locked;
+            for (int i = 0; i < daressoDoors.Count; i++)
+                daressoDoors[i] = await SetOneWayGateLocked(runner, daressoDoors[i], locked);
+            foreach (var p in ActivePlayers(runner))
+                await UpdateShownTransitions(p, locked ? "Daresso arena locked" : "Daresso arena unlocked");
         }
 
         public async Task Step(Player runner, double now)
@@ -500,11 +605,7 @@ public static class DaressoKaomEncounters
             var livingTrio = runner.Area.Monsters.Where(p => p.Value.Variety is { } v && GladiatorTrio.Contains(v.Id) && Alive(p.Value)).ToArray();
             if (livingTrio.Length == 0)
             {
-                if (trioLocked)
-                {
-                    trioLocked = false;
-                    foreach (var d in trioDoors) await SetGateLocked(runner, d, false);
-                }
+                await SetTrioLocked(runner, false);
                 return;
             }
             bool engaged = false;
@@ -516,20 +617,17 @@ public static class DaressoKaomEncounters
                     break;
                 }
             }
-            if (engaged != trioLocked)
-            {
-                trioLocked = engaged;
-                foreach (var d in trioDoors) await SetGateLocked(runner, d, engaged);
-            }
+            await SetTrioLocked(runner, engaged);
         }
 
         async Task StepDaresso(Player runner, uint bossId, SpawnedMonster boss, double now)
         {
             var pos = boss.Walk.Position(now);
+            daressoLastPos = pos;
             var target = NearestLivingTarget(runner, pos, now, maxRange: 120, awakeId: bossId);
             if (target is null)
             {
-                foreach (var d in daressoDoors) await SetGateLocked(runner, d, false);
+                await SetDaressoLocked(runner, false);
                 ResetGroundExposures(runner);
                 return;
             }
@@ -541,7 +639,7 @@ public static class DaressoKaomEncounters
                 nextReaveAt = now + 9;
                 Console.WriteLine($"[gateway] Daresso controller active for 0x{bossId:x}");
             }
-            foreach (var d in daressoDoors) await SetGateLocked(runner, d, true);
+            await SetDaressoLocked(runner, true);
 
             if (enrageEndsAt > 0 && now >= enrageEndsAt)
             {
@@ -631,7 +729,7 @@ public static class DaressoKaomEncounters
             boss.RemoveTemporaryStats(EnrageStatsKey);
             boss.RebuildStats();
             runner.Area.Buffs.Clear(bossId, DaressoEnrageBuff, bossId);
-            foreach (var d in daressoDoors) await SetGateLocked(runner, d, false);
+            await SetDaressoLocked(runner, false);
             await RetireMonsters(runner, clones);
             clones.Clear();
             vortexes.Clear();

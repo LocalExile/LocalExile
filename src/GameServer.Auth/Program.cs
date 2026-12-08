@@ -202,6 +202,9 @@ static async Task Serve(LoginServerKeys keys)
         PersonalAreas = hideouts,
     };
     Console.WriteLine($"[auth] towns: {towns.Count} ({string.Join(", ", towns.Select(t => t.Id))})");
+    // The character's own home, and only one of the hideout areas the client data knows: a character that has not
+    // reached a town has no such column (AccountHideout.EnteredWorld requires a waypoint, and AssignStart also refuses
+    // loginHideout before a town), so it keeps its starting area instead of spawning in a hideout with no way out.
     var directory = new InstanceDirectory(registry, accounts, towns, character =>
         CharacterHome.SelectedHideout(progress, character) is { } area && hideoutAreas.TryGetValue(area, out ushort hash) ? hash : null);
     _ = directory.ServeControlAsync(InstanceControl.Port);

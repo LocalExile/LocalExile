@@ -147,7 +147,16 @@ public static partial class Game
         {
             var use = new SacrificeUse(player, id, skill.Effect, skill.Gem, triggered: true);
             var critical = CaptureSkillCriticalRoll(player, id);
-            return () => session.ScheduleFallingStorm(skill, aim, 0, current, use, critical, brandedTarget: brandedTarget, triggered: true, allowDead: allowDead);
+            return () =>
+            {
+                Schedule(aim);
+                var origin = brandOrigin ?? player.Walk.Position(AreaTime(player));
+                foreach (var area in SpellCascadeAreas(player, skill.Effect, gem.Stats, origin, aim))
+                    Schedule(area);
+
+                void Schedule((int X, int Y) at) =>
+                    session.ScheduleFallingStorm(skill, at, 0, current, use, critical, brandedTarget: brandedTarget, triggered: true, allowDead: allowDead);
+            };
         }
         if (UsesProjectileRuntime(gem.Effect))
         {
@@ -239,7 +248,7 @@ public static partial class Game
         }
         else if (!fromPlacement && IsBaneEffect(effect))
             BaneContactLocked(player, id, gem, aim, 1, ProjectileWorldTime(player));
-        else if (ContagionCast(player, id, gem.Effect, gem) is { } contagion)
+        else if (ContagionCast(player, id, gem.Effect, gem, fromPlacement) is { } contagion)
             ApplyContagionLocked(player, aim, contagion with
             {
                 DamagePerSecond = contagion.DamagePerSecond * damageMore,

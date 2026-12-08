@@ -62,6 +62,8 @@ public static class HitReaction
     public static bool TryFlinch(SpawnedMonster m, StunHit hit, double now, Random random)
     {
         if (m.Invulnerable || m.CannotBeStunned || m.Effects.CannotBeStunned || now < m.StunImmuneUntil) return false;
+        // cannot_be_stunned_while_stunned (the Atlas Memory Incarnations): no stun lands, or extends one, during recovery.
+        if (now < m.FlinchUntil && BossMods.NoStunWhileStunned(m.Variety)) return false;
         if (m.StunImmuneSwing == m.ActionGeneration && m.SwingGeneration == m.ActionGeneration
             && now >= m.SwingOrderedAt && now < m.BusyUntil) return false;
         double threshold = m.MaxLife * Math.Max(.01, 1 + m.Effects[Stat.StunThresholdPlusPct] / 100d);
@@ -110,8 +112,11 @@ public static class HitReaction
         if (!m.Walk.OnFrames(now)) m.Walk.Cancel(now);
         m.LastTarget = null;   // after recovery the chase must acquire a fresh path, even to the same target cell
         if (m.SwingGeneration == m.ActionGeneration && !m.StageRunning) m.BusyUntil = now;
-        m.SwingGeneration = null;
         m.ActionGeneration++;
+        // The marker goes even when no area resolves below: an ownerless stun with no target has no area to cancel by.
+        m.SwingGeneration = null;
+        // Minions/explosions pass no owner; the monster's target still names the area whose executor it used.
+        if ((hit.Owner?.Area ?? m.Target?.Area) is { } stunArea) Game.CancelMonsterAction(stunArea, m);
         m.FlinchUntil = nextUntil;
         // An act boss's row states its own repeat immunity (2 s after the stun ends); a unique without one keeps the wiki's 4 s.
         double immunity = BossMods.StunImmunityMilliseconds(m.Variety) is int ms ? ms / 1000d

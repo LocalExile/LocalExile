@@ -14,7 +14,7 @@ static partial class Game
         {
             uint forShield = (uint)Math.Min(caster.PlayerLife - 1, (long)caster.PlayerMaxLife * shieldPercent / 100);
             caster.PlayerLife -= forShield;
-            caster.EnergyShield.Gain(forShield);
+            caster.EnergyShield.Gain(forShield, EnergyShieldGainCeiling(caster, stats));
             sacrificed += forShield;
         }
         return sacrificed;
@@ -41,6 +41,7 @@ static partial class Game
 
         bool OwnerCurrent => CurrentGameWork && ReferenceEquals(owner, CombatLifetime) && caster.ProjectileActive(epoch);
         internal bool Triggered => triggered;
+        internal int CapturedAddedChaos => added.GetValueOrDefault();
         internal bool Current => OwnerCurrent
             && (original.SourceGem is null || sources.Length > 0 && sources.All(source =>
                 ItemsOf(caster).SocketedGemPlaces().Any(p => p.ItemId == source.Host && p.Socket == source.Socket

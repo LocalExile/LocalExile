@@ -41,6 +41,12 @@ public static partial class Game
         int rating = PlayerAccuracyModifiers.Selected(pools, profile, n => Own(n),
             Player(PlayerAccuracyModifiers.BootsMore), localDifference, blindLess);
         var accuracy = AttackAccuracyProfile.From(pools, player, Stats, own, offLocal) with { Rating = rating };
+        // Undeniable (as AccuracyAttackSpeedDelta): the off hand's own accuracy, without Blind like the pools' count. Only
+        // the default attack's row: a skill's main-hand speed already holds its own accuracy, and its off-hand row comes
+        // from SupportedOffHandAttackSeconds.
+        int accuracySpeedDelta = own is not null || Player(Stat.AttackSpeedPlusPctPer200AccuracyRating) is not (not 0 and var per150) ? 0
+            : ActorScale.Saturate(((long)(blindLess == 0 ? rating : PlayerAccuracyModifiers.Selected(pools, profile, n => Own(n),
+                Player(PlayerAccuracyModifiers.BootsMore), localDifference, 0)) / 150 - pools.Accuracy / 150) * per150);
         // Critical chance: the off-hand weapon's base with its local mods, the same override and global increases.
         int weaponBase = OffHandWeaponCriticalBase(catalog.WeaponCritical(offType), offLocal, player);
         int basis = AttackBaseCriticalStrike.OfMainHand(true, weaponBase, Player);
@@ -50,8 +56,10 @@ public static partial class Game
         int chance = AttackBaseCriticalStrike.ChanceOfBase(basis,
             pools.CriticalStrikeChancePct + (own is null ? 0 : AttackBaseCriticalStrike.IncreasedSum(profile, n => Own(n))),
             Player, own is null ? null : Own);
+        chance = TimelessAndRageMasteryMechanics.ApplySecondSightMeleeCritChance(chance, profile.Melee, Player);
         int multiplier = CriticalHitMultiplier((long)attackCriticalMultiplier()
-            + Own(Stat.BaseCriticalStrikeMultiplierPlus) + extraCriticalMultiplier, player, own);
+            + Own(Stat.BaseCriticalStrikeMultiplierPlus) + extraCriticalMultiplier
+            + JewelRound5HandCriticalMultiplierBonus(player, AttackHand.Off), player, own);
         return
         [
             (Stat.SkillUsesOffHand, 1),
@@ -60,7 +68,7 @@ public static partial class Game
             (Stat.OffHandChanceToHitEvasiveMonstersPct, accuracy.Chance(Monsters.BaseEvasiveEvasion(pools.Level) ?? 0, false, false)),
             // The attack's final off-hand speed: the shared bucket plus off-hand-only increased speed (scaled by any
             // inherent dual-wield more multiplier). MainHandAttackSpeedPlusPct does not carry local_attack_speed_+%.
-            (Stat.OffHandAttackSpeedPlusPct, DefaultOffHandAttackSpeedPct(pools, profile, player, mainHandAttackSpeedPct)),
+            (Stat.OffHandAttackSpeedPlusPct, DefaultOffHandAttackSpeedPct(pools, profile, player, mainHandAttackSpeedPct, accuracySpeedDelta)),
             (Stat.OffHandCriticalStrikeChance, chance),
             (Stat.OffHandCriticalStrikeMultiplier, multiplier),
         ];

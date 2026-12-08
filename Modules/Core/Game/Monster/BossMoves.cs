@@ -53,8 +53,21 @@ public static partial class BossMoves
         return catalog.EffectId(effect) is { } id && Barrages.TryGetValue(id, out var barrage) && barrage.Count > 1 ? barrage : null;
     }
 
+    static readonly ConcurrentDictionary<int, bool> SequentialBarrages = new();
+
+    public static bool IsSequentialBarrage(SkillCatalog catalog, int effect) =>
+        effect == HydraBarrageEffect || (effect >= 0 && SequentialBarrages.GetOrAdd(effect, static (row, skills) =>
+            skills.EffectStats(row, 1).Any(s => s.Item1 == Stat.ProjectilesBarrage && s.Item2 != 0), catalog));
+
     public static bool IsBarrage(SkillCatalog catalog, int effect) =>
-        effect == HydraBarrageEffect || BarrageOf(catalog, effect) is not null;
+        IsSequentialBarrage(catalog, effect) || BarrageOf(catalog, effect) is not null;
+
+    public const int GreustSpearBarrageEffect = 5623;
+    public const int ForemanGroundSlamEffect = 6038;
+
+    // The twelve spear-throw events of attack_barrage_01 in the Greust rig, in milliseconds.
+    internal static readonly IReadOnlyList<int> GreustSpearThrowTimes = [997, 1197, 1399, 1598, 1832, 2032,
+        2231, 2431, 2630, 2832, 3031, 3231];
 
     /// <summary>A boss skill that raises a hazard under the player which strikes a moment later: the art, the wait, the
     /// radius it hits within, the stat that says how many come up (0: one) and how far around the first the others

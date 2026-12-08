@@ -130,6 +130,10 @@ public sealed class MapDevice
 
         /// <summary>Whether a map device run for this area uses the owner's Atlas stats.</summary>
         public bool UsesAtlas { get; init; } = true;
+
+        /// <summary>For a run without the Atlas (<see cref="UsesAtlas"/> false): its tier still sets the map tier stat and
+        /// the tier's hidden monster stats, but no Atlas passive tree, envoy or device item applies.</summary>
+        public bool TierStats { get; init; }
         public string? DivinationCardArea { get; init; }
 
         /// <summary>Whether the WorldAreas row has <c>IsMapArea</c> set.</summary>
@@ -143,6 +147,7 @@ public sealed class MapDevice
     private readonly Dictionary<uint, MapArea> _uniqueByWord;
     private readonly AtlasCatalog? _atlas;
     private readonly MapRunCatalog _runs;
+    public MapRunCatalog Runs => _runs;
     private readonly List<MapArea?> _worldAreas;
     private readonly HashSet<ushort> _recipeAreas;
     private readonly HashSet<ushort> _recipeMapAreas;
@@ -315,6 +320,8 @@ public sealed class MapDevice
         /// map_is_corrupted, the scarabs by kind; <see cref="MapMods"/>).</summary>
         public ItemRarity Rarity { get; init; }
         public bool Corrupted { get; init; }
+        /// <summary>Whether the item's mods are revealed (a map key stays unidentified until a Scroll of Wisdom or similar).</summary>
+        public bool Identified { get; init; } = true;
         public string BaseId { get; init; } = "";
 
         /// <summary>The item's name words (Words HASH32): a unique map's name, which picks its legendary area.</summary>
@@ -396,6 +403,10 @@ public sealed class MapDevice
                 && string.Equals(baseArea.Name, uniqueArea.Name, StringComparison.Ordinal)
                 ? baseArea
                 : uniqueArea ?? baseArea;
+            // A unique map on a generic tier key plays at that key's tier, as its tooltip's Monster Level shows (unique
+            // maps drop at varied tiers in 3.29); a dedicated base (The Beachhead's) keeps its own area's level.
+            if (uniqueArea is not null && ReferenceEquals(area, uniqueArea) && _atlas?.TierOf(maps[0].TypeHash) is int keyTier)
+                area = uniqueArea with { Tier = keyTier, Level = MapLevel(keyTier) };
             if (area is null && _atlas?.TierOf(maps[0].TypeHash) is int tier)
             {
                 if (_atlas.Selected(character) is { } layout)
@@ -440,7 +451,17 @@ public sealed class MapDevice
                     return null;
                 }
             }
-            return new Opening(area, mods is null ? MapMods.None : _runs.Of(slots, mods)) { PantheonSoul = pantheonSoul };
+            var runMods = mods is null ? MapMods.None : _runs.Of(slots, mods);
+            // A map's own level stats: map_item_level_override sets the area level (the Synthesis unique maps: 81, Cortex
+            // 83), map_level_+ moves it (Hallowed Ground's -2 to +2).
+            if (runMods.Get(Stat.MapItemLevelOverride) is > 0 and var overrideLevel)
+                area = area with { Level = overrideLevel, Tier = Math.Clamp(overrideLevel - 67, 1, 16) };
+            if (runMods.Get(Stat.MapLevelPlus) is not 0 and var levelPlus)
+            {
+                int adjusted = Math.Clamp(area.Level + levelPlus, 1, 100);
+                area = area with { Level = adjusted, Tier = Math.Clamp(adjusted - 67, 1, 16) };
+            }
+            return new Opening(area, runMods) { PantheonSoul = pantheonSoul };
         }
         if (_runs.Match([.. slots.Select(s => s.BaseRow)]) is { } recipe && AreaOfWorld(recipe) is { } recipeArea)
             return new Opening(recipeArea, mods is null ? MapMods.None : _runs.OfRecipe(recipe, mods),

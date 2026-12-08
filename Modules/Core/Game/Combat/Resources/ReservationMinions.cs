@@ -49,7 +49,8 @@ public static partial class Game
         if (!supported.RequirementsMet) return;
         var playerStats = CharacterPlayerStats(player);
         if (!DarkMonarchAllows(kind, playerStats)) return;
-        int limit = kind == "Purity" ? PurityMinionLimit(supported, playerStats) : 1;
+        int limit = kind == "Purity" ? PurityMinionLimit(supported, playerStats)
+            : kind == "Agony" ? HeraldOfAgonyScorpionLimit(supported.Stats, playerStats) : 1;
         if (limit <= 0) return;
         if (ReservationAura(player, aura.EffectId) is null) return;
         var existing = player.Reservations.Fighters.Values.Where(g => g.Definition.Kind == kind && !g.Monster.Dead).ToArray();
@@ -58,7 +59,11 @@ public static partial class Game
             if (kind == "Purity")
             {
                 var refresh = existing.MinBy(g => player.Reservations.Until.GetValueOrDefault(g.Id))!;
-                player.Reservations.Until[refresh.Id] = AreaTime(player) + ReservationDuration(player, aura, Stat.BaseSkillEffectDuration, 12000);
+                double until = AreaTime(player) + ReservationDuration(player, aura, Stat.BaseSkillEffectDuration, 12000);
+                player.Reservations.Until[refresh.Id] = until;
+                if (player.Minions.All.FirstOrDefault(m => m.Id == refresh.Id && ReferenceEquals(m.Monster, refresh.Monster)) is { } minion)
+                    minion.Until = until;
+                MarkPlayerStats(player, PlayerStatStep.Golems);
                 refresh.Monster.Life = refresh.Monster.MaxLife;
                 player.Minions.OutputQueue.Add(new([], "Sentinel of Purity refreshed", refresh.Id, refresh.Monster, PlayerMinions.OutputKind.Life));
             }
@@ -218,7 +223,8 @@ public static partial class Game
         double bestDist = double.MaxValue;
         foreach (var p in player.Placed.All.Values)
         {
-            if (p.SkitterTriggered || now < p.Armed || Dist(p.At, owner) > 100) continue;
+            if (p.SkitterTriggered || double.IsFinite(p.DetonateAt) || now < p.Armed
+                || (!p.Landed && now < p.LandAt) || Dist(p.At, owner) > 100) continue;
             GolemState.Golem? nearest = null;
             double nearestDist = double.MaxValue;
             foreach (var g in state.Fighters.Values)

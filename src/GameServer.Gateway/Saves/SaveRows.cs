@@ -78,7 +78,7 @@ public static class SaveRows
         "refund_points", "portal_cosmetic", "active_auras", "petrified_blood", "selected_hideout", "life", "mana",
         "vitals_character", "vitals_session", "vitals_retired", "cluster_passives", "sulphite", "atlas_passive_presets",
         "atlas_passive_points", "selected_atlas_layout", "quest_refunds_credited", "pantheon_major", "pantheon_minor",
-        "attack_in_place_slots", "skill_bar_mask52", "stance", "descendancy", "descendancy_nodes", "unknown",
+        "attack_in_place_slots", "skill_bar_mask52", "stance", "descendancy", "descendancy_nodes", "unknown", "killed_varieties",
     ];
 
     static readonly string[] CharacterChildren =
@@ -97,7 +97,7 @@ public static class SaveRows
             s.SelectedHideout, s.Life, s.Mana, s.VitalsOwner?.CharacterId.ToString(), s.VitalsOwner?.SessionId.ToString(),
             s.VitalsOwner?.Retired, JsonOf(s.ClusterPassives), s.Sulphite, JsonOf(s.AtlasPassivePresets), s.AtlasPassivePoints,
             s.SelectedAtlasLayout, JsonOf(s.QuestRefundsCredited), s.PantheonMajor, s.PantheonMinor, s.AttackInPlaceSlots,
-            s.SkillBarMask52, s.Stance, s.Descendancy, JsonOf(s.DescendancyNodes), JsonOf(s.Unknown),
+            s.SkillBarMask52, s.Stance, s.Descendancy, JsonOf(s.DescendancyNodes), JsonOf(s.Unknown), JsonOf(s.KilledVarieties),
         ];
         using (var update = db.Command($"UPDATE character_saves SET {string.Join(", ", CharacterColumns.Select((c, i) => $"{c} = $p{i}"))} WHERE id = $id",
                    [("$id", id), .. values.Select((v, i) => ($"$p{i}", Value(v)))]))
@@ -208,6 +208,7 @@ public static class SaveRows
             row.Json<List<string>>("quest_refunds_credited"), row.Text("pantheon_major"), row.Text("pantheon_minor"),
             (ushort?)row.Long("attack_in_place_slots"), (ushort?)row.Long("skill_bar_mask52"), row.Text("stance"))
         {
+            KilledVarieties = row.Json<List<string>>("killed_varieties"),
             Unknown = row.Json<Dictionary<string, JsonElement>>("unknown"),
         };
     }
@@ -579,7 +580,7 @@ public static class SaveRows
         "heist_blueprint", "deepwater_chart", "ritual_encounter",
         "incursion_temple", "expedition_saga", "brequel_fruit_level", "foulborn", "mercenary_contract", "mercenary_locked",
         "memory_strands", "intangibility", "required_level", "relic_style", "scrying_area_hash", "skill_bar_gem_id", "custom_name",
-        "content_data", "map_key", "ultimatum_trial",
+        "content_data", "map_key", "ultimatum_trial", "note",
     ];
 
     static readonly string[] PlacementParameters = ["$o", "$inv", "$role", "$parent", "$ord", "$placement", "$x", "$y"];
@@ -599,7 +600,7 @@ public static class SaveRows
         i.AlternateQualityType, i.Vestigial, JsonOf(i.HeistBlueprint), JsonOf(i.Chart), JsonOf(i.RitualEncounter),
         JsonOf(i.IncursionTemple), JsonOf(i.ExpeditionSaga), i.BrequelFruitLevel, i.Foulborn, JsonOf(i.MercenaryContract), i.MercenaryLocked,
         i.MemoryStrands, i.Intangibility, i.RequiredLevel, i.RelicStyle, i.ScryingAreaHash, i.SkillBarGemId?.ToString("N"), i.CustomName,
-        JsonOf(i.ContentData), JsonOf(i.MapKey), JsonOf(i.UltimatumTrial),
+        JsonOf(i.ContentData), JsonOf(i.MapKey), JsonOf(i.UltimatumTrial), i.Note,
     ];
 
     static List<ItemRow> ReadItems(SaveDatabase db, Owner owner, long id, long? inventory)
@@ -669,6 +670,7 @@ public static class SaveRows
                     MercenaryContract = v.Json<MercenaryContractData?>("mercenary_contract"),
                     MercenaryLocked = v.Bool("mercenary_locked") == true,
                     CustomName = v.Text("custom_name"),
+                    Note = v.Text("note"),
                     ContentData = v.Json<Dictionary<string, string>>("content_data"),
                     MapKey = v.Json<MapKeyData>("map_key"),
                     SkillBarGemId = v.Text("skill_bar_gem_id") is { } gemId

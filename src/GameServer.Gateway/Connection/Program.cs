@@ -27,8 +27,10 @@ using GameServer.Core;
 // GameServer.Auth. Auth control: 127.0.0.1:Game_AUTH_CONTROL_PORT (20495); without it every ticket gets Lioneye's Watch.
 
 // The client tables (ClientTables) are in data/client.db, built and brought up to date from sql/ before anything reads
-// them (Agents/docs/dev/databases.md). Its lines go to standard error: the commands below print JSON.
-try { GameServer.Storage.SqlUpdater.Update(ClientTables.DefaultPath, "client", log: Console.Error.WriteLine); }
+// them (Agents/docs/dev/databases.md). Its lines go to the server log; for the commands below, which print JSON on
+// standard output, to standard error. A server run's standard error holds only failures (live.ps1 stops on any line).
+Action<string> sqlLog = args.Length == 0 ? Console.WriteLine : Console.Error.WriteLine;
+try { GameServer.Storage.SqlUpdater.Update(ClientTables.DefaultPath, "client", log: sqlLog); }
 catch (Exception e) when (e is GameServer.Storage.SqlUpdateException or IOException or Microsoft.Data.Sqlite.SqliteException)
 {
     Console.Error.WriteLine($"[gateway] {ClientTables.DefaultPath} can't be built: {e.Message}");
@@ -192,8 +194,9 @@ Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
 using var instancePruner = Program.Instances.StartIdlePruning(cancellationToken: cts.Token);
 // Keep a persistent reverse control link to Auth so Auth can notify Gateway mods on character creation.
 _ = GatewayControl.RunAsync(cts.Token);
-// Character and stash saves stay in memory during active gameplay and flush to SQLite on area leave, exit, disconnect,
-// or Gateway shutdown (no periodic background SQLite writes during gameplay).
+// Periodically checkpoint dirty pinned character and stash saves to SQLite in the background so a crash loses at most
+// one checkpoint interval instead of the whole map; clean sessions perform zero SQLite writes.
+_ = Program.RunPeriodicSaveCheckpointsAsync(Program.SaveCheckpointInterval, cts.Token);
 AppDomain.CurrentDomain.ProcessExit += (_, _) => SaveUnsavedProgressNow("the Gateway stops");
 
 while (!cts.IsCancellationRequested)
@@ -276,4 +279,10 @@ public sealed partial class Program
     // The server frame length (ms, S→C 0x2b8): a lockstep client's world advances by these frames. Game_FRAME_MS overrides.
     public static readonly byte FrameMs =
         byte.TryParse(Environment.GetEnvironmentVariable("Game_FRAME_MS"), out var fm) && fm > 0 ? fm : (byte)33;
+
+    // Background dirty-save checkpoint cadence in seconds (0 disables periodic checkpoints; default 45 s).
+    public static readonly TimeSpan SaveCheckpointInterval =
+        int.TryParse(Environment.GetEnvironmentVariable("Game_SAVE_CHECKPOINT_SECONDS"), out int checkpointSeconds) && checkpointSeconds >= 0
+            ? TimeSpan.FromSeconds(checkpointSeconds)
+            : TimeSpan.FromSeconds(45);
 }

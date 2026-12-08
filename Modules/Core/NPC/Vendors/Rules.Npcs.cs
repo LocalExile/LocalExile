@@ -21,6 +21,12 @@ static partial class VendorsRules
         return Npcs.HasAvailableReward(npc, offer, flags, leagueFlags);
     }
 
+    internal static bool IsGoldNpcReward(Player player, uint itemId) =>
+        player.NpcRewardOffer is not null
+        && player.NpcRewardItems.TryGetValue(itemId, out var reward)
+        && ItemsFor(player).ByHash(reward.TypeHash) is { } rewardType
+        && (rewardType.Class == ItemDrops.GoldClass || rewardType.Id == ItemDrops.GoldId);
+
     internal static async Task ClaimNpcReward(Player player, uint itemId,
         byte row = PlayerInventories.MainInventory, byte? x = null, byte? y = null)
     {
@@ -31,9 +37,19 @@ static partial class VendorsRules
         var catalog = QuestRewardCatalog.Load(hardMode: LeagueFor(player).HardMode, supportGems: LeagueFor(player).Rules.SupportGemRewards);
         if (catalog.Find(offer) is not { } data) return;
         var items = ItemsOf(player);
-        var quest = ItemsFor(player).ByHash(reward.TypeHash)?.Quest;
+        var rewardType = ItemsFor(player).ByHash(reward.TypeHash);
+        var quest = rewardType?.Quest;
         bool expandedAllowed = ExpandedInventoryGranted(player);
         var leagueStash = data.TakenLeagueFlag is null ? null : PersonalStashOf(player);
+        if (rewardType is not null && (rewardType.Class == ItemDrops.GoldClass || rewardType.Id == ItemDrops.GoldId))
+        {
+            uint amount = Math.Max(1u, reward.StackSize);
+            if (QuestRewardCatalog.ClaimGold(CharacterName(player), data.TakenFlag, quest,
+                PersonalStashOf(player), amount, data.TakenLeagueFlag, leagueStash) is not uint totalGold) return;
+            await Send(player, InstanceEntities.Gold(totalGold), $"0x02aa gold quest reward: {totalGold} (+{amount})");
+            await FinishClaimedNpcReward(player, offer, data, quest);
+            return;
+        }
         if (x is byte px && y is byte py)
         {
             if (LevelTooLow(player, row, reward) is { } low) { await player.Commands!.Reply(low); return; }
@@ -46,7 +62,7 @@ static partial class VendorsRules
                 return;
             }
             PlayerInventories.Placement? placement;
-            if (PlayerInventories.ShowsOnModel(row))
+            if (ItemModStats.EquipmentRows.Contains(row))
             {
                 using (ProjectileMutation(player, advance: false, phase: "quest reward equipment"))
                 using (new PlayerStatScope(player, fresh: true))
@@ -81,12 +97,13 @@ static partial class VendorsRules
             else if (placement.Rest is { } rest)
                 await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
                     items.NextRevision(PlayerInventories.Cursor), [], [rest]), "0x00bf quest reward overflow to cursor");
-            if (PlayerInventories.ShowsOnModel(placement.Row)) await SendEquipment(player, items);
+            if (ItemModStats.EquipmentRows.Contains(placement.Row)) await SendEquipment(player, items);
             if (placement.Row == PlayerInventories.Flask)
             {
                 await ReconcileTincturesAfterFlaskBarChange(player);
                 await RefreshMagebloodFlasks(player);
             }
+            await GameEvents.RunInventoryChanged(player, placement.Row);
         }
         else
         {
@@ -115,7 +132,9 @@ static partial class VendorsRules
             return;
         }
         var items = ItemsOf(player);
-        var quest = ItemsFor(player).ByHash(reward.TypeHash)?.Quest;
+        var rewardType = ItemsFor(player).ByHash(reward.TypeHash);
+        if (rewardType is not null && (rewardType.Class == ItemDrops.GoldClass || rewardType.Id == ItemDrops.GoldId)) return;
+        var quest = rewardType?.Quest;
         var leagueStash = data.TakenLeagueFlag is null ? null : PersonalStashOf(player);
         bool equipped = ItemModStats.EquipmentRows.Contains(targetRow);
         (InventoryItem Item, InventoryItem? Displaced)? result = null;
@@ -127,7 +146,10 @@ static partial class VendorsRules
             if (equipped && items.Items(targetRow).FirstOrDefault(i => i.Id == buy.TargetItemId) is { } host
                 && buy.Socket < host.Item.Sockets.Count && host.Item.Sockets[(int)buy.Socket].Gem is { } oldGem)
                 displacedSources = GemSourceRowsLocked(player, host.Id, (int)buy.Socket, oldGem);
-            if (GemRequirementsUnmetAt(player, reward, null, targetItemId: buy.TargetItemId) is { } unmet)
+            // The client checks a gem's requirements only for a worn host (0x141d6a850); a backpack or weapon-set-II
+            // target takes any gem.
+            if (Worn(new ItemMoves.Spot(null, targetRow, buy.TargetItemId))
+                && GemRequirementsUnmetAt(player, reward, null, targetItemId: buy.TargetItemId) is { } unmet)
                 missing = unmet;
             else
             {

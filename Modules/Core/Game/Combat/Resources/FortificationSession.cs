@@ -67,8 +67,9 @@ public sealed class FortificationSession
     {
         Read(now); // Settle the previous cap and recovery inputs before adopting new sources.
         int speed = get(FortificationState.AttackSpeedPerStack), regen = get(FortificationState.LifeRegenPerStack);
-        // "+1 to maximum Fortification per 5" (the Crusader helmet suffix) counts whole fives.
-        int added = get(FortificationState.MaximumStat) + get(Stat.MaxFortificationPlus1Per5) / 5;
+        // "+1 to maximum Fortification per 5" (the Crusader helmet suffix) counts whole fives, plus Focused suffix.
+        int added = get(FortificationState.MaximumStat) + get(Stat.MaxFortificationPlus1Per5) / 5
+            + (get(Stat.HasFocus) != 0 ? get(Stat.MaxFortificationWhileFocusedPlus1Per5) / 5 : 0);
         if (speed != SpeedPerStack || regen != RegenPerStack || added != AddedMaximum) Bump();
         (SpeedPerStack, RegenPerStack, AddedMaximum) = (speed, regen, added);
         return Read(now);
@@ -88,6 +89,12 @@ public sealed class FortificationSession
         double result = recovery;
         recovery = 0;
         return result;
+    }
+
+    public int TakeExpiredStacks(double now)
+    {
+        Read(now);
+        return State.TakeExpiredStacks();
     }
 
     public bool Hit(double now, decimal rawDamage, decimal maximumLife,

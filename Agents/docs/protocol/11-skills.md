@@ -573,8 +573,28 @@ is taken to stretch to the attack (the wand's 300 of 600 ms contact played 0.333
 1066 ms clip played at 1.49 throughout a 0.714 s attack). A Move the client holds during the swing runs at the clip's
 `lock_cancelling` keyframe where it has one (`attack1_bow`: 600 ms, after the contact at 399; live 2026-11-03, Moves
 0.37 to 0.40 s into a 0.714 s attack ran at 0.40 to 0.43 s, later ones at once), else at the contact (the wand's and the
-sword's clips carry none): `DefaultAttackClip.CutInSeconds`. Many skill clips carry one too (Cleave's at 633 of
-1133 ms, Puncture's at 600 of 1066); attack gems do not use them yet.
+sword's clips carry none): `DefaultAttackClip.CutInSeconds`.
+An attack gem plays the clip its class ACT gives its action's row in the weapon's stance (`SkillAnimations.Key`,
+`AnimationContacts.ActionClip`): a rig clip or an .ao view, played over its `attack_time` budget.
+The stance is the hands' ItemStances Ids, main hand first (`DaggerOneHandSword`, `BowQuiver`; a two-hand axe is
+`TwoHandMace`, a thrusting sword `OneHandSwordThrusting`), "Town" added in town (`0x141e9da30`): `WeaponProfile.Stance`.
+A pair the .act has no block for (a wand with another weapon) leaves the actor in its previous stance (`0x141e9d330`),
+which the server does not track: it reads the weapon flags then.
+A `then` pool is a combo the client plays in turn, starting over after a pause (a mace's Glacial Hammer:
+`attack_maul_01a`, `attack_maul_01b`, `bash1_mace`).
+Its Move runs at its `lock_cancelling` keyframe, else its contact (Cleave's at 633 of 1133 ms), but not while the clip
+is inside a damage window of the .ao's Melee block (`damage_patterns` key frames, one 1/30 s frame added:
+`0x141ca21a0` → `0x141e093c0`).
+`attack_maul_01a`, contact 499 of 566 ms with a window to 530, runs it only at its end
+(`ActionClip.AttackCutInSeconds`).
+The actor keeps a combo's next step per Animation row and moves it on when the action ends (`0x141e9e8d0`,
+`0x141e952d0`).
+When another animation starts (idle, a walk, another skill) it keeps the combo aside for one second of frame time
+(`0x141e9ee20` sets the countdown to 1.0, the actor's tick `0x141e957f0` runs it down): a use of the same row in that
+second goes on with it, a later one starts over.
+It keeps only one: another combo row starts the earlier one over; an action without a combo leaves it.
+Combos (`then` pools) exist only for attacks: Glacial Hammer, Ground Slam, Heavy Strike, Holy Slam, Coiling Assault,
+Slice and Dice, and `Melee` with swords, claws, daggers, staves, two-hand maces and unarmed (not bows or wands).
 One-hand maces use the sword stance pool too: the Marauder's Driftwood Club plays `attack_sword_01a`,
 the 0..387 ms view of `doublestrike_sword`, with a 0.5 s budget.
 Falling back to `attack1_maul` releases the server's next Move while the client still queues it;
@@ -1234,6 +1254,8 @@ Live 2026-10-18 with the Witch's Fireball. Code: `SkillCatalog.EffectStats`, `Ge
     2026-11-13 it only walked, and the client's swing at the end hit nothing. A monster inside the skill's hit radius adds nothing to the decision: within reach the point is a swing (the
     hit still covers every monster within the skill's radius of it, the client aiming at the cell rather than the
     object: Holy Strike on a monster sends 0x25, live 2026-10-25), beyond reach it is an attack-move.
+    The reach is the action class's, as for a walk-up to a monster ([07](07-latency-visibility-movement.md) §5): a
+    slam's or sweep's area (Ground Slam's wave), 120 for Bladestorm or a sweep at a point, the weapon's for the rest.
     The client's threshold for that choice is not traced: its action's walk-up (`0x141e95400`) gives MoveTo the range
     less one as the max range with no branch on the kind of target, as for a monster ([07](07-latency-visibility-movement.md)
     §5). The predictive melee estimate keeps the whole range for its initial distance test. A projectile attack uses
@@ -1436,7 +1458,9 @@ Live 2026-10-18 with the Witch's Fireball. Code: `SkillCatalog.EffectStats`, `Ge
   With bit 1: a u16 if `flags & 0x400` (`flags >> 10 & 1` in the reader), u8 code, u8 hit angle (0..255 a full turn,
   `atan2(dx, −dy)` from attacker to target), then a u16 for kind bit 2 and one for bit 3. The handler calls the
   attacker's `ProcessDamagePackageInternal` (vtable +0x230), which plays the effects; 0x1b1 stays authoritative on
-  life. The server sends it before 0x1b1 on the default attack and on attack-gem hits (flags 0x4201, kind 3) and on a
+  life. The attacker must have an Actor: the dispatcher (`0x14218e8c8`) passes the message on without checking the
+  component lookup, and an attacker without one (an effect object, such as the flask meteor's warning) crashes the
+  client reading +0x1b0 at `0x141e97829`. The server sends it before 0x1b1 on the default attack and on attack-gem hits (flags 0x4201, kind 3) and on a
   monster's hit on the player (kind 3, sequence 0xffff, flags 0x4201 plus 0x0040 when blocked and 0x0020 when critical,
   code = the largest damage component: 0 Physical, 1 Cold, 2 Fire, 3 Lightning, 4 Chaos; `HitCode`) and on an
   ordinary arrow's or wand bolt's contact (kind 3 with the shot's own action sequence, flags 0x4201 plus 0x0020 on a
@@ -1798,7 +1822,9 @@ action does the same: for a self-targeted skill (target types 4 and 10) it repla
 unless `virtual_self_targeted_skills_target_location_instead` (0x2a6e) or `virtual_nova_spells_cast_at_marked_target`
 (0x5361) is set (`FUN_1419439e0`).
 Totem, mine and trap skills are left out, so Shockwave Totem and Stormblast Mine go off where they are aimed, and so do
-Novas without a self target (Dark Pact, Ice Nova of Frostbolts).
+Novas without a self target (Dark Pact, Ice Nova of Frostbolts). The totem's own shockwave is not this rule: with
+`nova_spells_cast_at_target_location` it goes off on the nearest targetable monster in the totem's range
+(`TotemUseLocked`), else around the totem.
 0x2a6e is `casting_spell` AND `skill_is_nova_skill` (0x2a6c) AND the caster's `nova_spells_cast_at_target_location`
 (0x2a6d) (`FUN_14289d210`, registered by `FUN_1400dc6c0`), and the skill input handler `FUN_140121a30` reads it for the
 skill it builds a use for.
@@ -1828,6 +1854,13 @@ when the skill starts (`Game.LandsAtAim`); keeping the starting cell made later 
 (live 2026-10-23). A resync follows at the end of the action ([07](07-latency-visibility-movement.md) §5).
 Shield Charge instead walks there at its charge speed and hits on the way (§10k).
 
+**Whirling Blades** (ActionTypes `BladeFlurry`, an old name: Blade Flurry itself is `ChargedAttackChannelled`) travels
+the aim's distance clamped to 40 … 55 cells (25 and 55 for its monster variants, `skill_behaviour_variation` 2 and 1),
+then stops before the first cell the player cannot stand on (setup `0x141b5cc70`). Its start check (`0x141b5dfe0`)
+refuses a use whose line meets such a cell within the weapon's reach plus the player's size, or a ground aim beyond
+120 cells; the client discards a refused use. Live 2026-12-08: the client discarded 9 uses into walls and 7 past 120
+cells, and after both changes all 56 landings of a session matched the server's within 2 cells.
+
 **Leap Slam** (ActionTypes `LeapSlam` 0x9779) resolves its range independently of its damage radius.
 `0x1412fafd0` gives range 60, or 30 for `skill_behaviour_variation` 2 (Groundbreaking, from GrantedEffects.SkillID).
 `0x1419fe630` scales the aim delta by `range / max(length - 1, 0)` when beyond range, rounding components with
@@ -1843,8 +1876,11 @@ For total base duration B, final hand speed S and action speed A, the clip durat
 local speed, before final speed (ordinary Leap Slam adds 550, Groundbreaking adds none).
 The native startup skip seeks to `leave_ground - 0.01` animation seconds (`0x141944380`), not immediately to impact.
 It requires behaviour other than 2, the character's skipping flag, and no active `instant_movement_skill_delay`
-buff belonging to another action (`0x1419fda80`, `0x141944d40`). The server does not create that buff yet; its official
-refresh/expiry policy is unknown, so current eligible uses skip startup without claiming the official recovery cadence.
+buff belonging to another action (`0x1419fda80`, `0x141944d40`). Flame Dash skips the same way (`0x141d397d6`).
+The client never creates that buff. The Gateway grants it for the use's own attack or cast time, after GGG's statement
+(Jatin_GGG, forum thread 2537995): movement skills are instant when first used and have their cast time when used
+consecutively, until a delay that attack or cast speed shortens (`MovementSkillDelay.cs`).
+Played live 2026-12-08 (held and repeated Flame Dash, Leap Slam): no end lag or snap back after a repeat.
 
 Landing occupancy is separate from a successful hit: `0x1419fe0f0` pushes overlapping enemy centers apart by
 source size + target size + 2, even without a hit roll. The server uses that geometry with its existing walkability,
@@ -1861,10 +1897,18 @@ the player less its size is within 40 cells × (1 + `flicker_strike_teleport_ran
 `apply_cut_debuff_on_hit`), else the hostile monster in range nearest the aimed point (`0x141a60180`), else none and
 it strikes in place. A predictive client's 0x1ab echo snaps only at 92+ cells, so the Gateway sends S→C 0x1b7 to
 the landing (`FlickerStrike`); the action still keeps the use's sequence for the camera's smoothing (+0x11d0).
-Where GGG lands the player beside the target is not on the client; the Gateway uses the target's cell.
+Where GGG lands the player beside the target is not on the client (nor published); the Gateway's local rule
+(`FlickerDestination`, `PickFlickerLanding`): a random cell in a ring around the target (from just clear of its body to
+`FlickerLandingOuterRadius`) that the player can stand on clear of stationary objects (NPCs, stashes, chests), in sight
+of the target and within the strike's reach, preferring cells at least three cells from where the player stood, so
+repeats on one target land around it; with no fitting ring cell, a cell inside the ring, else the movement landing, the
+target's cell or a detour's end. A target behind a pillar or a corner is reached by a short walkable detour (bounded
+`ClientPathfinder.FindPath`); one sealed behind a wall or a closed door is skipped for the next candidate, and with none
+reachable the use is refused. The client's pick has no line-of-sight test (`0x141a5fa50`): skipping a sealed target is
+the server's own rule. A Multistrike repeat goes to a random reachable monster in range. Not checked live.
 Its buff (BuffDefinitions 1344 `flicker_strike_speed_boost`, `base_movement_velocity_+%`) is the server's too:
-each use gives it for the skill's duration, and its bonus is in the movement speed the Gateway sends; increased buff
-effect does not scale it yet.
+each use gives it for the skill's duration, scaled by `skill_buff_effect_+%` and `buff_effect_on_self_+%` (floored at
+0%), and its bonus is in the movement speed the Gateway sends.
 
 A transfigured gem (`AltX`, `AltY`) swings its base gem's rig clip: Holy Sweep of Hammerfalls shares Sweep's
 Animation row 173 and `sweep_maul` (contact 350 of 1375 ms), so `GemAttackContactDelay` falls back to the base Id
@@ -2942,7 +2986,11 @@ The Spirit chieftains are the first (section 10f).
 
 The timed chieftain controller still uses only its first skill. Golems have a separate controller and saved source
 intent (`GolemState`), rather than persisting their area objects. Minion commands and party buff sharing remain partial.
-Local rule: an activated golem returns two game seconds after its death while its source is usable.
+A golem that dies is gone until its skill is used again, as in the game; only living golems follow the character to the
+next area. Liege of the Primordial (`revive_golems_if_killed_by_enemies_ms`) resummons a golem killed in combat from the
+same source after the delay, in the same area while its owner lives (the owner's death, an area change, logout or a new
+cast of that golem cancels it). The owner's own skills (Death Wish, Bodyswap, a Reaper's meal) are not kills for Liege,
+while a Marionette Spectre still reforms after its native delay; a minion dying of its own pools reforms in neither case.
 Animated equipment admission respects melee/ranged variants, identification, item level and the six-socket weapon
 exclusion. Skitterbots apply scaled chill and shock and trigger placed traps and mines, rearming a mine once.
 Gem skill-id assignments live in the host too: a module-local allocator reset renumbered unchanged gems after reload,
@@ -2969,9 +3017,18 @@ StateMachine only for RemoteMine. Trap metadata comes from `SkillTrapVariations`
 skill list at `0x4000` and subsequent action packets without client-data changes.
 Their payload skill's record flag 1 carries the parent object's u32 and source skill's u16, both blob-endian.
 Use object stats `is_trap_object` / `is_remote_mine`, not the skill's `is_trap` or a nonexistent `is_mine`.
-`BeThrown` (`0x141c11350`) selects the native throw animation; a 0x1ba glide supplies horizontal travel in seconds,
-followed by `Arm` at landing. Actor update flag0 bit7 publishes detonation availability (Actor +0x219 bit3);
-`DetonateMines` admission (`0x141d26730`) reads this bit, not the active-mine stat. Every Actor refresh must retain it.
+`BeThrown` (`0x141c11350`) selects the native throw+arm animation and calls `Positioned::StartMove` directly (a trailing
+0x1ba would overwrite its flight speed); `Arm` is reserved for rearming. Placed-object `0x1ab` actions (`BeThrown`,
+`Arm` and `0x4000` triggers) pair with `0x1ac` in the same frame so predictive clients release the queued non-local
+action immediately (`0x141e9afc0` / `0x14219aa10`) instead of stalling until landing. Actor update flag0 bit7 publishes
+detonation availability (Actor +0x219 bit3); `DetonateMines` admission (`0x141d26730`) reads this bit, not the
+active-mine stat. Every Actor refresh must retain it. Official live captures show `canDetonateMines` flips `0 -> 1` in
+the same packet as `BeThrown`, landing `Teleport` (`0x1b7`) arrives ~0.2 s after `BeThrown` (at `hit_ground`), and mines
+can detonate immediately mid-air at their interpolated flight position. Server-side `DetonateMines` admission gates on
+`CanDetonateMines` so empty presses do not emit a rejected `0x1ce`, and Skitterbots wait for landing and yield to mines
+already scheduled for player detonation. Placed traps and mines also publish incremental `PlayerMinionsChange` roster
+entries (`Actor` flag `0x0100`, `MinionType` rows `6` `TrapMinion` and `12` `RemoteMineMinion`) on spawn and remove them
+on retirement or removal so the top-left HUD counter tracks live undetonated counts.
 A throw takes the trap or mine throwing time (0.6 s and 0.3 s over throwing speed), not the spell's cast time.
 With the button held, the 3.29.3c client sent its next use about 0.39 s after the last (live 2026-11-17, Fireball with
 Trap Support). Under a 0.75 s cast-time wait every held throw but the last was dropped after its cost was paid, so a
@@ -2983,6 +3040,9 @@ An attack thrown as a trap or mine is paced by the throw, not by the weapon's at
 A trap goes off when its duration ends (a Conversion Trap that was never set off only leaves); a mine is removed.
 Stormblast Mine's aura applies from arming to retirement. Its base range is 35 grid cells, and the increased
 damage taken from overlapping mines caps at 150% before combining with other damage-taken modifiers.
+Icicle Mine variants apply `cold_projectile_mine_aura` (`BuffDefinitions` row 1400, stat `0x28d4`) over the same 35-cell
+base aura range while armed; overlapping mines stack additively and cap at 500% increased critical strike chance against
+affected enemies (`0x142895200`).
 [GGG mine aura range](https://www.pathofexile.com/forum/view-thread/3324396/page/2#p24823327) ·
 [GGG Stormblast Mine behaviour](https://www.pathofexile.com/forum/view-thread/2627574).
 A trap or mine removed in the packet that starts its action vanishes without showing it, and one removed in the packet
@@ -3105,6 +3165,16 @@ that cancels the end animation preserves the arrival hit. A queued follow-up pre
 **Maximum distance.** The setup stops a charge aimed further away at 75 cells × (1 + `shield_charge_range_+%` / 100)
 (integer, `(100 + range) * 75 / 100`) along the aim; the Gateway clamps its walk the same way. The setup also adds
 `shield_charge_extra_distance` past the aim, and uses 14 cells instead while its +0x2d0 is below +0x2d4 (not read).
+
+**Walk-up.** Without flag 0x0001 the client walks a charge up first, as an attack's walk-up
+([07](07-latency-visibility-movement.md) §5): max range the maximum distance less one, precision the player's size + 1,
+and the line tested on the walk grid (layer 0) instead of the projectile grid. At a point the tolerance is 1 when the
+aim's cell has a walk value of 1 or more, else −1 (range alone: a charge into a wall goes at once and stops there); at
+a monster it is the monster's size. Live 2026-12-08: the client walked around a bonfire and a corner before charging,
+and the Gateway's goal test agreed with all 130 of the client's that a probe logged.
+A stats message during the charge changes only its speed: the client lays a walk again only for an active MoveTo
+(`0x141ea3840` tests Pathfinding `+0x54c` bit 0), and the charge's own speed message, just after it starts, had laid
+the server's charge again from a cell along it, clipping walls the client went past.
 
 `ShieldCrushAltX` uses a separate fire range. Its level 20 stat set gives 389-583 base off-hand fire damage
 and 16-24 added fire damage per 15 armour on the equipped shield.
@@ -4357,7 +4427,7 @@ buffs), `Modules/Core/Game/Combat/Resources/Charges.cs` (the Gateway glue) and `
 - **Not modelled.** Held state and gain/expiry for the charge types without a reachable player source here: Spirit
   and Siphoning (their maxima come only from abyss-jewel and Elder/Shaper item counts the server does not model),
   Blitz and Challenger (no 3.29 player source: their stats appear only in monster/mercenary skill stat sets), Brine,
-  Divine, Crab, Fanatic and Celestial, beyond the three bounded maxima, the converted charges and the Blood Charges
+  Divine, Crab and Celestial, beyond the three bounded maxima, the converted charges and the Blood Charges
   above; stealing charges (monsters hold none); expiry triggers that use a skill (The Eternal Apple's warcry);
   gains that need an attack's own freeze or ignite, a taunt, a knockback, close range, totems, mines, Vaal souls,
   allies or the Charged Traps/Mines supports; Malachai's Loop's self-shock; conditional maxima and minima (while

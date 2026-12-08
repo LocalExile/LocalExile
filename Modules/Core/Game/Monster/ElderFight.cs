@@ -21,6 +21,7 @@ sealed class ElderFight(uint id, SpawnedMonster boss, Player player) : AtlasBoss
     protected override (int X, int Y) Stage(Player player) => stage ??= ArenaCentre(player, boss);
 
     double nextMelee, nextSiphon, nextTentacles, nextNova, nextVolley, nextDoom, nextChase;
+    bool nextSiphonIsSuper;
     // The siphon's degen: the ground under the player burns for as long as the Elder channels, and a quarter of what it
     // takes the Elder heals (the original's drain; see Ticks).
     double siphonUntil, siphonNext;
@@ -142,7 +143,9 @@ sealed class ElderFight(uint id, SpawnedMonster boss, Player player) : AtlasBoss
         if (now >= nextSiphon && distance < 60)
         {
             nextSiphon = now + 18;
-            await Siphon(target, playerAt, now);
+            int effect = nextSiphonIsSuper ? AtlasBosses.SuperSiphonEffect : AtlasBosses.SiphonEffect;
+            if (Variety.Id == AtlasBosses.Elder) nextSiphonIsSuper = !nextSiphonIsSuper;
+            await Siphon(target, playerAt, now, effect);
             return;
         }
         if (now >= nextNova && distance <= 26)
@@ -188,17 +191,17 @@ sealed class ElderFight(uint id, SpawnedMonster boss, Player player) : AtlasBoss
 
     /// <summary>The siphon (9058): the Elder channels at the player's ground for three seconds; whatever stands there
     /// takes the skill's physical degen on a 0.5 s tick and heals him for a quarter of it.</summary>
-    async Task Siphon(Player player, (int X, int Y) at, double now)
+    async Task Siphon(Player player, (int X, int Y) at, double now, int effect)
     {
-        siphonDamage = AtlasBosses.DamageOverTime(player, AtlasBosses.SiphonEffect, boss.Level);
+        siphonDamage = AtlasBosses.DamageOverTime(player, effect, boss.Level);
         if (siphonDamage.IsZero) return;
         siphonAt = player.Layout.Near((at.X, at.Y));
         siphonExposure.Clear();
         siphonUntil = now + 3;
         siphonNext = now + 0.8;
-        int slow = ArenaHazards.Stat(player, AtlasBosses.SiphonEffect, boss.Level, Stat.ActionSpeedMinusPct);
+        int slow = ArenaHazards.Stat(player, effect, boss.Level, Stat.ActionSpeedMinusPct);
         siphonSlow = slow > 0 ? new Dictionary<uint, int> { [Stat.ActionSpeedMinusPct] = slow } : new Dictionary<uint, int>();
-        SwingWith(player, Attack(player, AtlasBosses.SiphonEffect) with { NoContact = true }, AtlasBosses.SiphonEffect);
+        SwingWith(player, Attack(player, effect) with { NoContact = true }, effect);
         await Effect(player, siphonAt, AtlasBosses.ElderSiphonArt, 3.6, 1.6f);
     }
 

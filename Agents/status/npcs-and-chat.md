@@ -5,7 +5,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
-- Live NPC dialogue refreshes (`S→C 0x0084`) order behind queued `0x02bc` quest/league flag updates inside `AreaDelta`, despawning NPCs send `Talk(0)`, Identify All emits `PlaySoundEffect` (`0x01c9` row 704), and Divination MTX wells pass `NPCDivinationWindowVisuals` plus `0x015c` turn-in reveal ([31](../docs/protocol/31-presentation-audio-and-polish.md) §2–3).
+- Live NPC dialogue refreshes (`S→C 0x0084`) order behind queued `0x02bc` quest/league flag updates inside `AreaDelta`
+  and via `WorldOutput` framing outside owned frames for lockstep clients, despawning NPCs send `Talk(0)`, Identify All
+  emits `PlaySoundEffect` (`0x01c9` row 704), and Divination MTX wells pass `NPCDivinationWindowVisuals` plus `0x015c`
+  turn-in reveal ([31](../docs/protocol/31-presentation-audio-and-polish.md) §2–3).
 - Ordinary vendors/Kirac persist stock with retail-sized inventory and level-up refresh; hideout Lilly serves new
   characters; campaign Lilly saves her account shop unlock after her introduction: [17](../docs/protocol/17-npcs.md).
 - Gold gambling at the gamble NPCs (black-market window, 3.29 prices and rolls): [17](../docs/protocol/17-npcs.md) §5.
@@ -48,8 +51,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Native walking respected the three NPCs and both stashes in Lioneye's Watch; the guild stash receives
   its native HaveGuild access flag when locally available, so its client collision matches the server.
   Act 6 Lilly's post-Tukohama move, Act 8 Tolman, Nessa at Brine King, Yeena at Arakaali and Epilogue Kirac/Helena are
-  placed; league NPCs and remaining quest-stage variants are not placed ([17](../docs/protocol/17-npcs.md) §2).
+  placed; other league NPCs and remaining quest-stage variants are not placed ([17](../docs/protocol/17-npcs.md) §2).
   Niko also stands in Act 4 Highgate at the player's confirmed position and facing.
+  Jun stands in Highgate, Karui Shores and the Act 9 Oasis vault at her room lines; her talk uses league flags.
   Clicking walks to them and opens the dialogue window (S→C 0x84); talk options play (0x82 → 0x84 + index);
   Continue and Goodbye (C→S 0x85) are answered; Purchase Items opens the shop (S→C 0xc0 manager 1 + 0x8c) and buying
   (C→S 0x88) uses item-specific prices; Sell Items: the sell window (S→C 0xb8) takes drops, Ctrl + click (first free
@@ -100,6 +104,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - PvP queue bar (`0x118`/`0x119`, `0x11a`/`0x18d`) and duel triggers (`0x155`/`0x156`) in `Modules/Core/Player/Social`
   (not yet checked live).
 - Direct vendor equipment purchases validate placement, preserve payment on failure and refresh equipped items; 3.29.3c belt purchase/swap protocol controls pass; rendered UI checks remain open.
+- Kirac's maps cost Gold by tier and Orbs of Chance by rarity (client costs); stock is normal, magic, rare or corrupted,
+  with no influenced or special maps yet ([17](../docs/protocol/17-npcs.md)); prices checked live.
 
 - Faustus's Currency Exchange works with built-in baseline chaos ratios when `liveeconomy` rates are absent,
   distinct `0x2f9` refusal codes for gold/currency/slots/market, `0x2ef` query results, and `0x2ed` claim modes.
@@ -117,7 +123,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   See [league modes](../docs/game/league-modes.md).
 - Quest rewards open the native reward inventory for every `QuestRewardOffers` row whose items the server can build,
   and grant the class-filtered choices (level-one gems, normal flasks; unbuildable magic armour rows are skipped).
-  Eligible ordinary quest talks/rewards follow introductions automatically; Nessa, Bestel and Tarkleigh checked live.
+  A click plays the talk the client marks with "!" over the NPC, league NPCs included; Nessa, Bestel, Tarkleigh and
+  Isla (Heist) checked live.
   The item and claimed flag are saved together, with duplicate, prerequisite, full-inventory and save-failure guards.
   Tarkleigh's Freezing Pulse and Nessa's Combustion Support claims were checked live on a disposable character, and
   Tarkleigh's a1q4 Glyph Reward on 2026-10-26.
@@ -127,6 +134,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   take-back/cancel restores the view, disconnect/crash preserves items, and acceptance exchanges items/payment in one
   save.
   Recipe quotes cover rare sets, gem transforms, Books of Reform (20 Regrets + amulet), salvage, upgrades and gear.
+  Maps: three of one tier (any rarity) give a normal one a tier up; five corrupted of one base give an uncorrupted one.
   Acceptance pays the cached outputs atomically, refuses a full inventory and preserves ingredients on save failure.
   Exact affix prices and special league/unique recipes remain partial; real-client recipe verification is pending.
   See [vendor recipes](../docs/protocol/24-vendor-recipes.md) for supported cases and explicit limitations.
@@ -144,9 +152,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   keeps what they use and any tool may: players the server drives (`Program.DriveByServer`, `Player.HasClient`), and
   Social's one six-member roster for human friends and server-driven members (invites, kicks, leader handover).
 
+- Campaign-town league NPCs (Einhar, Niko, Alva, Kurai, Jun, Cassia, Divinia, the four Expedition NPCs, Acts 6–10
+  Faustus) are contributed by their owning content modules via `GameEvents.ExtraTownNpcs` and `TownNpcs.PlacementsFor`.
+  `NpcCatalog.TalkSource` reads `NPCs.__col10` and explicit mappings instead of falling back by name; Faustus visitor
+  async-trade shop (`0x008c` / `BuyAsyncTrade`) and `/clear_ignore_list` are wired.
+  Code: `TownNpcs.cs`, `NpcCatalog.cs`, `VendorsFeature.cs`, `FriendsFeature.cs`.
+
 ## Not working yet
 
-- Remaining NPC dialogue options, special league shops, league NPCs and quest-stage variants
+- Remaining NPC dialogue options, special league shops and quest-stage variants
   ([17](../docs/protocol/17-npcs.md) "Open");
   the 346 monster varieties with NPC, ControlZone, BlightTower … components.
 - `data/room-points.json` gives angle 0 to the server objects (NPCs, stashes …) of version 35 and 36 rooms, every town

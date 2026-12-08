@@ -1,3 +1,4 @@
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 
 /// <summary>
@@ -71,12 +72,17 @@ public static class CurrencyEffects
 
     public const string OrbOfBinding = "Metadata/Items/Currency/CurrencyUpgradeToRareAndSetSockets";
 
+    // The signature compiled mods call, from before mods.
+    public static Item? Binding(Item item, ItemCatalog.BaseType type, ItemRolls rolls,
+        (int Str, int Dex, int Int) requirements, Random random) => Binding(item, type, rolls, requirements, random, null);
+
     /// <summary>Orb of Binding makes a normal map rare, or upgrades eligible equipment with four linked sockets.
     /// Existing socket colours stay. Newly added sockets are white.</summary>
     public static Item? Binding(Item item, ItemCatalog.BaseType type, ItemRolls rolls,
-        (int Str, int Dex, int Int) requirements, Random random)
+        (int Str, int Dex, int Int) requirements, Random random, ModCatalog? mods = null)
     {
-        if (item.Rarity != ItemRarity.Normal || item.Corrupted || item.Mirrored) return null;
+        bool lockedByCorruption = mods is null ? item.Corrupted : ItemModStats.IsLockedByCorruption(item, mods);
+        if (item.Rarity != ItemRarity.Normal || lockedByCorruption || item.Mirrored) return null;
         if (IsMap(item, type)) return rolls.Alchemy(item, random);
         if (!type.Components.Contains("Weapon") && !type.Components.Contains("Armour")) return null;
         if (SocketCapacity(item, type) < 4 || MaximumSockets(item, type) < 4 || item.Sockets.Any(s => s.Gem is not null))
@@ -299,10 +305,14 @@ public static class CurrencyEffects
 
     public const string SacredOrb = "Metadata/Items/Currency/CurrencyRerollDefences";
 
+    // The signature compiled mods call, from before mods.
+    public static Item? Sacred(Item item, ItemCatalog.BaseDefences? defences, Random random) => Sacred(item, defences, random, null);
+
     /// <summary>Reroll only the shared base-defence roll of uncorrupted, unmirrored armour with a variable native range.
     /// A successful roll can repeat the old value; all other item state stays intact.</summary>
-    public static Item? Sacred(Item item, ItemCatalog.BaseDefences? defences, Random random) =>
-        !item.Components.Contains("Armour") || !item.Components.Contains("Mods") || item.Corrupted || item.Mirrored
+    public static Item? Sacred(Item item, ItemCatalog.BaseDefences? defences, Random random, ModCatalog? mods = null) =>
+        !item.Components.Contains("Armour") || !item.Components.Contains("Mods")
+            || (mods is null ? item.Corrupted : ItemModStats.IsLockedByCorruption(item, mods)) || item.Mirrored
             || defences is not { HasVariableRange: true } ? null
             : item with { DefenceBaseRoll = (byte)random.Next(Item.MaximumDefenceBaseRoll + 1) };
 
@@ -347,7 +357,11 @@ public static class CurrencyEffects
                 or "remove_random_mod" or "fracture_random_mod" or "add_flask_seal" or "add_flask_injector"
                 or "conflict_orb" or "reroll_rare_eldritch" or "add_mod_to_rare_eldritch"
                 or "remove_random_mod_eldritch"
+                or "delve_currency_reroll" or "delve_currency_upgrade"
                 or "mutated_add_mod_to_magic" or "mutated_upgrade_magic_to_rare" or "mutated_add_mod_to_rare");
+
+    public static bool IsResonatorAction(string? action) =>
+        action is "delve_currency_reroll" or "delve_currency_upgrade";
 
     public static bool Recognizes(ItemCatalog items, ItemCatalog.BaseType type, bool essence = false) =>
         essence || HandlesAction(items.CurrencyAction(type))
@@ -382,7 +396,7 @@ public static class CurrencyEffects
             "add_map_alt_quality" => targetType is not null && items.AlternateQualityOf(currency) is byte qualityType
                 ? Chisel(target, targetType, qualityType) : null,
             "add_jewellery_quality" => targetType is not null && items.AlternateQualityOf(currency) is byte catalystType
-                ? Catalyst(target, targetType, catalystType) : null,
+                ? Catalyst(target, targetType, catalystType, items.Mods) : null,
             "add_random_jewellery_quality" => targetType is not null && target.Corrupted && !target.Mirrored
                 ? RandomJewelleryQuality(target, targetType, items.JewelleryCatalystTypes, random) : null,
             "add_armour_quality" => ArmourerScrap(target, random),
@@ -410,7 +424,7 @@ public static class CurrencyEffects
             "reroll_mod_values" => rolls.Reforge(target, random, uniqueRolls),
             "reroll_implicit_mod" => rolls.Bless(target, random, uniqueRolls),
             "reroll_variable_defences" => targetType is not null
-                ? Sacred(target, items.Defences(targetType), random) : null,
+                ? Sacred(target, items.Defences(targetType), random, items.Mods) : null,
             "remove_random_mod" => Annulment(target, rolls, random),
             "conflict_orb" => Conflict(target, rolls, random),
             "reroll_rare_eldritch" => EldritchChaos(target, rolls, random),
@@ -441,7 +455,7 @@ public static class CurrencyEffects
     /// AlternateQualityTypes row, up to 20%. A different type replaces the old one. Refused for non-maps, or at 20% of
     /// the same type.</summary>
     public static Item? Chisel(Item item, ItemCatalog.BaseType type, byte qualityType) =>
-        !IsMap(item, type) ? null
+        !IsMap(item, type) || item.Corrupted || item.Mirrored ? null
         : item.Quality >= MaximumQuality && item.AlternateQualityType == qualityType ? null
         : item with
         {
@@ -453,13 +467,17 @@ public static class CurrencyEffects
     public static bool IsJewellery(ItemCatalog.BaseType type) =>
         type.Class is "Ring" or "Amulet" or "Belt";
 
+    // The signature compiled mods call, from before mods.
+    public static Item? Catalyst(Item item, ItemCatalog.BaseType type, byte qualityType) => Catalyst(item, type, qualityType, null);
+
     /// <summary>Any jewellery Catalyst (CurrencyItems Action add_jewellery_quality): adds 5% quality to normal,
     /// 2% to magic, and 1% to rare/unique rings, amulets and belts, up to 20%. Switching to a different catalyst type
     /// replaces the old quality type and starts from the new gain. Refused on corrupted/mirrored/non-jewellery items,
     /// or when already at 20% of the same catalyst type.</summary>
-    public static Item? Catalyst(Item item, ItemCatalog.BaseType type, byte qualityType)
+    public static Item? Catalyst(Item item, ItemCatalog.BaseType type, byte qualityType, ModCatalog? mods = null)
     {
-        if (!IsJewellery(type) || !item.Components.Contains("Mods") || item.Corrupted || item.Mirrored) return null;
+        bool lockedByCorruption = mods is null ? item.Corrupted : ItemModStats.IsLockedByCorruption(item, mods);
+        if (!IsJewellery(type) || !item.Components.Contains("Mods") || lockedByCorruption || item.Mirrored) return null;
         if (item.AlternateQualityType == qualityType && item.Quality >= MaximumQuality) return null;
         int gain = item.Rarity switch
         {
@@ -548,19 +566,25 @@ public static class CurrencyEffects
     /// items and empty pools are refused before the inventory handler spends an orb.</summary>
     public static Item? Alchemy(Item item, ItemRolls rolls, Random random) => rolls.Alchemy(item, random);
 
+    // Kept with its earlier signature for compiled mods.
+    public static Item? Chaos(Item item, ItemRolls rolls, Random random) => rolls.Chaos(item, random, false);
+
     /// <summary>Chaos Orb: a modifiable rare item gets all unprotected explicit affixes rerolled (4-6 new ones, new
     /// tiers and values) and a new rare name; implicits stay. Flasks are magic-only; non-rare items, unknown/
     /// unmodifiable bases and empty pools are refused before the inventory handler spends an orb.</summary>
-    public static Item? Chaos(Item item, ItemRolls rolls, Random random) => rolls.Chaos(item, random);
+    public static Item? Chaos(Item item, ItemRolls rolls, Random random, bool ignoreUnmodifiable) =>
+        rolls.Chaos(item, random, ignoreUnmodifiable);
 
     /// <summary>Change only links; socket colours, gems and all other properties stay intact.</summary>
     public static Item? Fusing(Item item, ItemCatalog.BaseType type, Random random)
     {
         int count = item.Sockets.Count;
         if (count < 2 || count > 6 || count > SocketCapacity(item, type)) return null;
+        if (item.Sockets.Any(s => s.Gem is not null)) return null;
         IReadOnlyList<byte> old = item.Links ?? [.. Enumerable.Repeat((byte)1, count)];
-        // Small fully linked items can be unlinked; protect completed five- and six-socket items.
-        if (count >= 5 && old.Count == 1 && old[0] == count) return null;
+        int abyssCount = item.Sockets.Count(s => s.Colour == SocketColour.Abyss);
+        // Small fully linked items can be unlinked; protect completed five- and six-socket items (accounting for Abyss sockets).
+        if (old.Count - abyssCount < 2 && (count >= 5 || count == 1)) return null;
 
         // At most 32 possible partitions. Weight by the largest linked group, then divide that weight among
         // its layouts. These are initial server weights, not recovered official probabilities.
@@ -621,7 +645,7 @@ public static class CurrencyEffects
     public static Item? Jewellers(Item item, ItemCatalog.BaseType type, Random random)
     {
         int max = MaximumSockets(item, type);
-        if (max == 0 || item.Sockets.Count >= SocketCapacity(item, type) || item.Sockets.Any(s => s.Gem is not null)) return null;
+        if (max == 0 || item.Sockets.Count >= max || item.Sockets.Any(s => s.Gem is not null)) return null;
         double qualityBonus = 1.0 + item.Quality / 100.0;
         int boostedMinSockets = Math.Min(max, 5);
         (int Count, double Weight)[] choices = [(1, 50), (2, 120), (3, 100), (4, 30), (5, 5), (6, 1)];
@@ -671,5 +695,410 @@ public static class CurrencyEffects
                 : SocketColours.Roll(requirements, item.ItemLevel, item.Quality, random, chromatic: true),
         }).ToArray();
         return item with { Sockets = sockets };
+    }
+
+    sealed record DelveFossilModifier(
+        int BaseRow,
+        IReadOnlyList<int> AddedModRows,
+        IReadOnlyList<int> ForcedModRows,
+        IReadOnlyList<int> SellPriceModRows,
+        IReadOnlyList<(string Tag, int Percent)> Weights,
+        IReadOnlySet<string> AllowedTags,
+        IReadOnlySet<string> ForbiddenTags,
+        bool HasLuckyRolls,
+        bool CorruptWithImplicit,
+        bool RandomFossil,
+        bool NoTaglessMods,
+        bool FractureRandomMod,
+        int CorruptedEssenceChance);
+
+    sealed record DelveTableCache(
+        Dictionary<int, DelveFossilModifier> ByBaseRow,
+        IReadOnlyList<DelveFossilModifier> RandomOutcomes,
+        Dictionary<string, List<int>> CorruptedEssenceModsByClass);
+
+    static DelveTableCache _delveTables = new([], [], []);
+
+    /// <summary>Builds the Delve fossil crafting lookup tables once at Gateway startup (<see cref="WorldLoader"/>).</summary>
+    public static void LoadGameData() => _delveTables = LoadDelveTables();
+
+    static readonly IReadOnlyDictionary<string, string> EssenceClassColumns = new Dictionary<string, string>
+    {
+        ["Helmet"] = "Helmet_ModsKey", ["Body Armour"] = "BodyArmour_ModsKey",
+        ["Boots"] = "Boots_ModsKey", ["Gloves"] = "Gloves_ModsKey", ["Bow"] = "Bow_ModsKey",
+        ["Wand"] = "Wand_ModsKey", ["Staff"] = "Staff_ModsKey", ["Warstaff"] = "Staff_ModsKey",
+        ["Two Hand Sword"] = "TwoHandSword_ModsKey", ["Two Hand Axe"] = "TwoHandAxe_ModsKey",
+        ["Two Hand Mace"] = "TwoHandMace_ModsKey", ["Claw"] = "Claw_ModsKey",
+        ["Dagger"] = "Dagger_ModsKey", ["Rune Dagger"] = "Dagger_ModsKey",
+        ["One Hand Sword"] = "OneHandSword_ModsKey", ["Thrusting One Hand Sword"] = "OneHandThrustingSword_ModsKey",
+        ["One Hand Axe"] = "OneHandAxe_ModsKey", ["One Hand Mace"] = "OneHandMace_ModsKey",
+        ["Sceptre"] = "Sceptre_ModsKey", ["Belt"] = "Belt_ModsKey", ["Amulet"] = "Amulet_ModsKey",
+        ["Ring"] = "Ring_ModsKey", ["Shield"] = "Shield_ModsKey", ["Quiver"] = "Display_Quiver_ModsKey",
+    };
+
+    static DelveTableCache LoadDelveTables()
+    {
+        var byBaseRow = new Dictionary<int, DelveFossilModifier>();
+        var randomOutcomes = new List<DelveFossilModifier>();
+        var corruptedByClass = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        if (!ClientTables.Has("DelveCraftingModifiers") || !ClientTables.Has("Tags"))
+            return new(byBaseRow, randomOutcomes, corruptedByClass);
+
+        string[] tags = [.. ClientTables.Table("Tags").Select(r => r.Text("Id") ?? "")];
+        string[] delveTags = ClientTables.Has("DelveCraftingTags")
+            ? [.. ClientTables.Table("DelveCraftingTags").Select(r => r.Int("TagsKey") is int k && k >= 0 && k < tags.Length ? tags[k] : "")]
+            : [];
+        string[] baseIds = ClientTables.Has("BaseItemTypes")
+            ? [.. ClientTables.Table("BaseItemTypes").Select(r => r.Text("Id") ?? "")]
+            : [];
+
+        HashSet<string> ReadDelveTags(ClientRow row, string col)
+        {
+            var set = new HashSet<string>(StringComparer.Ordinal);
+            foreach (int idx in row.Ints(col))
+                if (idx >= 0 && idx < delveTags.Length && delveTags[idx].Length > 0)
+                    set.Add(delveTags[idx]);
+            return set;
+        }
+
+        foreach (var row in ClientTables.Table("DelveCraftingModifiers"))
+        {
+            int baseRow = row.Int("BaseItemTypesKey");
+            var weights = new List<(string Tag, int Percent)>();
+            void AddWeights(string keysCol, string valsCol)
+            {
+                int[] keys = row.Ints(keysCol);
+                int[] vals = row.Ints(valsCol);
+                int n = Math.Min(keys.Length, vals.Length);
+                for (int i = 0; i < n; i++)
+                    if (keys[i] >= 0 && keys[i] < tags.Length && tags[keys[i]].Length > 0)
+                        weights.Add((tags[keys[i]], vals[i]));
+            }
+            AddWeights("Weight_TagsKeys", "Weight_Values");
+            AddWeights("NegativeWeight_TagsKeys", "NegativeWeight_Values");
+
+            var mod = new DelveFossilModifier(
+                baseRow,
+                [.. row.Ints("AddedModsKeys")],
+                [.. row.Ints("ForcedAddModsKeys")],
+                [.. row.Ints("SellPrice_ModsKeys")],
+                weights,
+                ReadDelveTags(row, "AllowedDelveCraftingTagsKeys"),
+                ReadDelveTags(row, "ForbiddenDelveCraftingTagsKeys"),
+                HasLuckyRolls: row.Bool("HasLuckyRolls"),
+                CorruptWithImplicit: row.BoolOrNull("__col17") == true,
+                RandomFossil: row.BoolOrNull("__col18") == true,
+                NoTaglessMods: row.BoolOrNull("__col21") == true,
+                FractureRandomMod: row.BoolOrNull("__col22") == true,
+                CorruptedEssenceChance: row.Int("CorruptedEssenceChance"));
+            byBaseRow.TryAdd(baseRow, mod);
+            if (baseRow >= 0 && baseRow < baseIds.Length
+                && baseIds[baseRow].StartsWith("Metadata/Items/Currency/RandomFossilOutcome", StringComparison.Ordinal))
+                randomOutcomes.Add(mod);
+        }
+
+        if (ClientTables.Has("Essences"))
+        {
+            foreach (var row in ClientTables.Table("Essences"))
+            {
+                if (row.Int("Level") != 8) continue;
+                foreach (var (itemClass, col) in EssenceClassColumns)
+                {
+                    if (row.IntOrNull(col) is not int modRow) continue;
+                    if (!corruptedByClass.TryGetValue(itemClass, out var list))
+                        corruptedByClass[itemClass] = list = [];
+                    list.Add(modRow);
+                }
+            }
+        }
+        return new(byBaseRow, randomOutcomes, corruptedByClass);
+    }
+
+    static ItemMod RollResonatorMod(ModCatalog.Mod mod, ModSection section, Random random, bool lucky)
+    {
+        var first = mod.Roll(section, random);
+        if (!lucky || first.Values.Count == 0) return first;
+        var second = mod.Roll(section, random);
+        var values = new int[first.Values.Count];
+        for (int i = 0; i < values.Length; i++)
+            values[i] = Math.Abs(second.Values[i]) > Math.Abs(first.Values[i]) ? second.Values[i] : first.Values[i];
+        return first with { Values = values };
+    }
+
+    /// <summary>Filled Delve Resonator (<c>delve_currency_upgrade</c> on normal items, <c>delve_currency_reroll</c> on rare items):
+    /// requires every <see cref="SocketColour.Delve"/> socket to hold a distinct Fossil, validates fossil tag restrictions,
+    /// applies DelveCraftingModifiers tag weights/blocks/added/forced/special effects, and rolls a Rare item.</summary>
+    public static Item? Resonator(Item resonator, Item target, ItemCatalog items, ItemRolls rolls, Random random)
+    {
+        if (resonator.StackSize != 1 || resonator.Sockets.Count == 0) return null;
+        if (items.ByHash(resonator.TypeHash) is not { } resType) return null;
+        string? action = items.CurrencyAction(resType);
+        if (!IsResonatorAction(action)) return null;
+        if (!rolls.Modifiable(target) || target.Components.Contains("Flask") || target.Components.Contains("Tincture")) return null;
+        if (action == "delve_currency_upgrade" && target.Rarity != ItemRarity.Normal) return null;
+        if (action == "delve_currency_reroll" && target.Rarity != ItemRarity.Rare) return null;
+        if (items.ByHash(target.TypeHash) is not { } targetType) return null;
+
+        var tables = _delveTables;
+        var seenFossils = new HashSet<uint>();
+        var fossils = new List<DelveFossilModifier>(resonator.Sockets.Count);
+        foreach (var socket in resonator.Sockets)
+        {
+            if (socket.Colour != SocketColour.Delve || socket.Gem is not { } fossil) return null;
+            if (!seenFossils.Add(fossil.TypeHash)) return null;
+            if (items.ByHash(fossil.TypeHash) is not { IsFossil: true } fossilType) return null;
+            if (!tables.ByBaseRow.TryGetValue(fossilType.Row, out var modifier)) return null;
+            fossils.Add(modifier);
+        }
+
+        // Validate item-tag allowances, prohibitions and fracture admission across all socketed fossils.
+        bool lucky = false, corruptImplicit = false, noTagless = false, fracture = false;
+        int corruptedEssenceChance = 0;
+        var extraModifiers = new List<DelveFossilModifier>();
+        foreach (var f in fossils)
+        {
+            if (f.AllowedTags.Count > 0 && !targetType.Tags.Any(f.AllowedTags.Contains)) return null;
+            if (f.ForbiddenTags.Count > 0 && targetType.Tags.Any(f.ForbiddenTags.Contains)) return null;
+            lucky |= f.HasLuckyRolls;
+            corruptImplicit |= f.CorruptWithImplicit;
+            noTagless |= f.NoTaglessMods;
+            fracture |= f.FractureRandomMod;
+            corruptedEssenceChance = Math.Max(corruptedEssenceChance, f.CorruptedEssenceChance);
+            if (f.RandomFossil && tables.RandomOutcomes.Count > 0)
+            {
+                int picks = random.Next(1, 3);
+                for (int p = 0; p < picks; p++)
+                    extraModifiers.Add(tables.RandomOutcomes[random.Next(tables.RandomOutcomes.Count)]);
+            }
+        }
+        if (fracture && (target.FracturedCount > 0 || target.Influences != ItemInfluence.None || target.Synthesised || !targetType.CanBeFractured))
+            return null;
+
+        // Combine tag weight multipliers multiplicatively (0 blocks any mod carrying that tag).
+        var tagMultipliers = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var f in fossils.Concat(extraModifiers))
+            foreach (var (tag, pct) in f.Weights)
+                tagMultipliers[tag] = tagMultipliers.GetValueOrDefault(tag, 1.0) * (pct / 100.0);
+
+        var itemTags = rolls.TagsWith(targetType, target.Influences);
+        var fractured = target.FracturedIndexes();
+        var kept = target.Mods.Where((m, i) => m.Section != ModSection.Explicit || fractured.Contains(i)).ToList();
+        var (maxPrefix, maxSuffix) = rolls.RareMaxAffixes(target);
+        bool jewel = targetType.Class is "Jewel" or "AbyssJewel";
+        int count = targetType.Tags.Contains("map_force_6_mods")
+            ? maxPrefix + maxSuffix
+            : ItemRolls.RareAffixCount(
+                jewel ? (random.Next(20) < 13 ? 3 : 4) : random.Next(12) switch { < 8 => 4, < 11 => 5, _ => 6 },
+                maxPrefix, maxSuffix, jewel ? 4 : 6);
+
+        var chosen = new List<ModCatalog.Mod>(count + 2);
+        var usedHashes = new HashSet<uint>();
+        var usedFamilies = new HashSet<int>();
+        int prefixCount = 0, suffixCount = 0;
+
+        void Track(ModCatalog.Mod mod)
+        {
+            chosen.Add(mod);
+            usedHashes.Add(mod.Hash);
+            if (mod.GenerationType == ItemRolls.Prefix) prefixCount++;
+            else if (mod.GenerationType == ItemRolls.Suffix) suffixCount++;
+            for (int i = 0; i < mod.Families.Count; i++) usedFamilies.Add(mod.Families[i]);
+        }
+
+        bool Fits(ModCatalog.Mod mod)
+        {
+            if (mod.GenerationType is not (ItemRolls.Prefix or ItemRolls.Suffix)) return false;
+            if (mod.GenerationType == ItemRolls.Prefix ? prefixCount >= maxPrefix : suffixCount >= maxSuffix) return false;
+            if (usedHashes.Contains(mod.Hash)) return false;
+            for (int i = 0; i < mod.Families.Count; i++)
+                if (usedFamilies.Contains(mod.Families[i])) return false;
+            return true;
+        }
+
+        for (int i = 0; i < kept.Count; i++)
+            if (kept[i].Section == ModSection.Explicit && items.Mods.ByHash(kept[i].Hash) is { } km)
+                Track(km);
+        int keptCount = chosen.Count;
+
+        // Forced mods (e.g. Hollow Fossil's Abyssal socket mod).
+        foreach (var f in fossils)
+        {
+            if (f.ForcedModRows.Count == 0) continue;
+            var eligibleForced = new List<(ModCatalog.Mod Mod, int Weight)>();
+            foreach (int modRow in f.ForcedModRows)
+            {
+                if (items.Mods.Row(modRow) is not { } m || !Fits(m)) continue;
+                if (m.Level > target.ItemLevel || target.ItemLevel > m.MaxLevel) continue;
+                int w = m.WeightFor(itemTags);
+                if (w > 0) eligibleForced.Add((m, w));
+            }
+            if (eligibleForced.Count == 0) return null;
+            long totalW = eligibleForced.Sum(e => (long)e.Weight);
+            long pick = random.NextInt64(totalW);
+            ModCatalog.Mod picked = eligibleForced[^1].Mod;
+            foreach (var (m, w) in eligibleForced)
+            {
+                if (pick < w) { picked = m; break; }
+                pick -= w;
+            }
+            Track(picked);
+        }
+
+        // Corrupted Essence mod (Glyphic Fossil 100%, Tangled Fossil 10%).
+        if (corruptedEssenceChance > 0 && random.Next(100) < corruptedEssenceChance)
+        {
+            var eligibleEssence = new List<ModCatalog.Mod>();
+            if (tables.CorruptedEssenceModsByClass.TryGetValue(targetType.Class, out var rows))
+            {
+                foreach (int modRow in rows)
+                    if (items.Mods.Row(modRow) is { } m && m.Domain == targetType.ModDomain && Fits(m))
+                        eligibleEssence.Add(m);
+            }
+            if (eligibleEssence.Count == 0)
+            {
+                if (corruptedEssenceChance >= 100) return null;
+            }
+            else
+            {
+                Track(eligibleEssence[random.Next(eligibleEssence.Count)]);
+            }
+        }
+
+        // Build fossil-weighted roll pool (base pool + Delve AddedModsKeys).
+        var basePool = rolls.Pool(targetType, target);
+        var weightedPool = new List<(ModCatalog.Mod Mod, double Weight)>(basePool.Count + 16);
+        var seenInPool = new HashSet<uint>();
+
+        void Consider(ModCatalog.Mod mod, int baseWeight)
+        {
+            if (baseWeight <= 0 || !seenInPool.Add(mod.Hash)) return;
+            if (noTagless && mod.Tags.Count == 0) return;
+            double mult = 1.0;
+            foreach (string tag in mod.Tags)
+                if (tagMultipliers.TryGetValue(tag, out double tm))
+                    mult *= tm;
+            if (mult <= 0) return;
+            double weight = baseWeight * mult;
+            if (lucky) weight *= 1.0 + mod.Level / 20.0;
+            if (weight > 0) weightedPool.Add((mod, weight));
+        }
+
+        foreach (var (mod, w) in basePool) Consider(mod, w);
+        foreach (var f in fossils)
+        {
+            foreach (int modRow in f.AddedModRows)
+            {
+                if (items.Mods.Row(modRow) is not { } m) continue;
+                if (m.GenerationType is not (ItemRolls.Prefix or ItemRolls.Suffix)) continue;
+                if (m.Level > target.ItemLevel || target.ItemLevel > m.MaxLevel) continue;
+                Consider(m, m.WeightFor(itemTags));
+            }
+        }
+
+        while (chosen.Count < count)
+        {
+            double total = 0;
+            for (int i = 0; i < weightedPool.Count; i++)
+                if (Fits(weightedPool[i].Mod)) total += weightedPool[i].Weight;
+            if (total <= 0) break;
+            double roll = random.NextDouble() * total;
+            ModCatalog.Mod? picked = null;
+            for (int i = 0; i < weightedPool.Count; i++)
+            {
+                var (mod, w) = weightedPool[i];
+                if (!Fits(mod)) continue;
+                picked = mod;
+                if (roll < w) break;
+                roll -= w;
+            }
+            if (picked is null) break;
+            Track(picked);
+        }
+
+        if (chosen.Count == 0) return null;
+
+        var newExplicits = chosen.Skip(keptCount).OrderBy(m => m.GenerationType)
+            .Select(m => RollResonatorMod(m, ModSection.Explicit, random, lucky)).ToList();
+        var mods = new List<ItemMod>(kept.Count + newExplicits.Count + 2);
+        mods.AddRange(kept);
+        mods.AddRange(newExplicits);
+
+        // Bloodstained Fossil: corrupt item and roll a corrupted implicit before Gilded Fossil appends its sell-price
+        // implicit, preserving Eldritch / multi-implicit items by replacing one random implicit (matching VaalCorruption).
+        if (corruptImplicit)
+        {
+            if (rolls.RollCorruptedImplicit(targetType, target.ItemLevel, random) is { } corruptedImp)
+            {
+                var implicitIndices = new List<int>();
+                for (int i = 0; i < mods.Count; i++)
+                    if (mods[i].Section == ModSection.Implicit) implicitIndices.Add(i);
+                bool preserveOthers = rolls.HasEldritchImplicit(target) || implicitIndices.Count > 1;
+                if (preserveOthers && implicitIndices.Count > 0)
+                    mods[implicitIndices[random.Next(implicitIndices.Count)]] = corruptedImp;
+                else
+                {
+                    mods.RemoveAll(m => m.Section == ModSection.Implicit);
+                    mods.Insert(0, corruptedImp);
+                }
+            }
+        }
+
+        // Gilded Fossil: adds an implicit "Item sells for much more to vendors" mod if not already present.
+        foreach (var f in fossils)
+        {
+            if (f.SellPriceModRows.Count == 0) continue;
+            var sellMods = f.SellPriceModRows.Select(items.Mods.Row).OfType<ModCatalog.Mod>().ToArray();
+            if (sellMods.Length > 0 && !mods.Any(m => m.Section == ModSection.Implicit && sellMods.Any(s => s.Hash == m.Hash)))
+            {
+                int insertAt = mods.FindLastIndex(m => m.Section == ModSection.Implicit) + 1;
+                mods.Insert(insertAt, sellMods[random.Next(sellMods.Length)].Roll(ModSection.Implicit, random));
+            }
+        }
+
+        var result = target with
+        {
+            Rarity = ItemRarity.Rare,
+            Identified = true,
+            Mods = mods,
+            NameWords = rolls.RareName(targetType, random),
+        };
+
+        // Synchronize Abyss sockets when Hollow Fossil adds (or a reroll removes) LocalHasXAbyssSockets.
+        int abyssBefore = target.Sockets.Count(s => s.Colour == SocketColour.Abyss);
+        int wantedAbyss = ItemModStats.Local(result, items.Mods).GetValueOrDefault(Stat.LocalHasXAbyssSockets);
+        if (wantedAbyss != abyssBefore)
+        {
+            if (target.Sockets.Any(s => s.Gem is not null)) return null;
+            int capacity = SocketCapacity(result, targetType);
+            if (wantedAbyss > capacity) return null;
+            var ordinary = target.Sockets.Where(s => s.Colour != SocketColour.Abyss)
+                .Take(Math.Max(0, capacity - wantedAbyss)).ToList();
+            var oldEdges = LinkEdges(target);
+            var newEdges = new bool[Math.Max(0, ordinary.Count - 1)];
+            for (int e = 0; e < newEdges.Length && e < oldEdges.Length; e++)
+                newEdges[e] = oldEdges[e];
+            var newSockets = new List<ItemSocket>(ordinary.Count + wantedAbyss);
+            newSockets.AddRange(ordinary);
+            for (int i = 0; i < wantedAbyss; i++) newSockets.Add(new(SocketColour.Abyss));
+            var newLinks = new List<byte>(ordinary.Count > 0 ? LinkGroups(newEdges, ordinary.Count) : []);
+            for (int i = 0; i < wantedAbyss; i++) newLinks.Add(1);
+            result = result with { Sockets = newSockets, Links = newLinks };
+        }
+
+        // Fractured Fossil: fracture one random explicit modifier.
+        if (fracture)
+        {
+            var explicits = result.Mods.Select((m, i) => (m, i)).Where(p => p.m.Section == ModSection.Explicit).ToList();
+            if (explicits.Count == 0) return null;
+            var (chosenMod, idx) = explicits[random.Next(explicits.Count)];
+            var reordered = result.Mods.Where((_, i) => i != idx).ToList();
+            reordered.Insert(explicits[0].i, chosenMod);
+            result = result with { Mods = reordered, FracturedCount = 1 };
+        }
+
+        if (corruptImplicit)
+            result = result with { Corrupted = true };
+
+        return result;
     }
 }

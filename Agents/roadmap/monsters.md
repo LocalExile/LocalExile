@@ -14,8 +14,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Twilight Strand has a provisional 45-monster calibration cap; complete official population and placement rules
   remain unresolved because the reference capture misses its opening.
   emerge monsters rise near the player ([10](../docs/protocol/10-chat-and-commands.md) §5).
-  Act 2's Oversoul has its campaign attack set and altar/exit lifecycle; official decision weights/cooldowns still need
-  a reference capture ([status](../status/monsters.md#partly-working)).
+  Act 2's Oversoul uses its native burrow and rise during the campaign encounter. Calibrate its attack weights
+  and cooldowns against an official encounter ([status](../status/monsters.md#partly-working)).
   Act 10 has three heart intervals and the allied finale; calibrate HP thresholds, AI weights and hazard geometry.
   Act 5 Kitava has the body/heart and rescue sequence; calibrate phase thresholds and AI weights against a reference.
   Arakaali has the Silk/stance transition and linked turret rails; corner travel and laser/HP calibration remain.
@@ -24,7 +24,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Normal Sirus has its laboratory and four-phase controller; calibrate official decision weights and reward chances.
   Act 11 pinnacle bosses (Maven, Infinite Hunger, Black Star, Eater of Worlds, Searing Exarch, and Incarnations of
   Neglect, Fear, and Dread) have dedicated multi-phase controllers and boss drop tables; live verification and tuning
-  remain pending ([status](../status/monsters.md#partly-working)).
+  remain pending except Fear's ([status](../status/monsters.md#partly-working)); Fear's Orb Fire values and late
+  joiners' view of its memory remain open.
   Hits can make monsters flee ([11](../docs/protocol/11-skills.md) §6); a live check should settle the flee distance
   and whether the real server walks a fleeing monster with Monster.ot's `Flee` action instead of Move.
   Inherited Life corpse/sinking flags and the source eligibility predicate are implemented for ordinary creation

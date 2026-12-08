@@ -72,11 +72,13 @@ public static partial class Game
             level = (byte)Math.Clamp(Math.Min(levelCap, Packs.For(player.Layout.Id)?.AreaLevel ?? 1), 1, 100);
         }
         if (variety is not { Supported: true }) return;
+        int corpseLifePlusPct = CharacterPlayerStats(player).GetValueOrDefault(Stat.MaximumLifePlusPctForCorpsesYouCreate);
         await SpawnSkillCorpse(player, variety, level, position, WalkingCorpses.GetValue(player, static _ => new()), 10,
             () => CurrentGameWork && ReferenceEquals(lifetime, CombatLifetime) && player.PlayerLife > 0
                 && CorpseWalks.TryGetValue(player, out var active) && ReferenceEquals(active, state)
                 && state.Matches(player, source) && !IsInactive(player, source.Host)
-                && AllWornGrantedSkillsOf(player).Contains(source), MonsterPlacement.Established, spectral);
+                && AllWornGrantedSkillsOf(player).Contains(source), MonsterPlacement.Established, spectral,
+            lifePlusPct: corpseLifePlusPct);
     }
 
     static MonsterCatalog.Variety? WalkingSpectreCorpse(Player player, Random random, bool hideout)

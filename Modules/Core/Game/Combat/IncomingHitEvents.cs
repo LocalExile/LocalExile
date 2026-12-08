@@ -154,7 +154,12 @@ public static partial class Game
             MarkPlayerStats(player, PlayerStatStep.SelfVulnerability);
         ResetFragileRegrowthOnHitLocked(player, now);
         RollMovementOnHitLocked(player);
-        if (critical) player.LastCritTakenAt = now;
+        if (enemy && player.PlayerLife > 0) TriggerMaxLifeAoeFireWhenHitLocked(player, stats, now);
+        if (critical)
+        {
+            player.LastCritTakenAt = now;
+            player.RecentEvents.Record(LabBootEnchantMechanics.TakenCritRecently, now);
+        }
         if (blocked)
         {
             player.RecentEvents.Record(StatConditions.Blocked, now);
@@ -163,9 +168,12 @@ public static partial class Game
             QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Block);
             if (enemy) TryQueueManaStaffWave(player, now);
             if (ItemEffectRules.Enabled) CastSocketedSpellOnBlock(player, now, attacker);
-            ApplyOnBlockEffectsLocked(player, PlayerStatValues(player), attacker, now);
         }
-        if (suppressed) player.RecentEvents.Record(StatConditions.SuppressedSpell, now);
+        if (suppressed)
+        {
+            player.RecentEvents.Record(StatConditions.SuppressedSpell, now);
+            RecoverOnSuppressLocked(player, stats);
+        }
         if (lifeDamage > 0 && lifeDamage * 100 >= (long)player.PlayerMaxLife * 15)
         {
             player.RecentEvents.Record(StatConditions.TakenSavageHit, now);
@@ -173,5 +181,18 @@ public static partial class Game
             QueueFlaskTrigger(player, FlaskEnchantments.Trigger.SavageHit);
         }
         ChargesWhenHit(player, blocked, spell, critical);
+    }
+
+    // The Reliquarian's Elevore: "Recover {0} Life when you Suppress Spell Damage" (recover_X_life_on_suppressing_spell),
+    // after the suppressed hit's damage (GGG's order for suppression is not traced; the "on Suppress" Energy Shield
+    // recharge in Monsters also follows the damage). A dead player recovers nothing.
+    static void RecoverOnSuppressLocked(Player player, IReadOnlyDictionary<uint, int> stats)
+    {
+        if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return;
+        if (stats.GetValueOrDefault(Stat.RecoverXLifeOnSuppressingSpell) is not (> 0 and var life)) return;
+        if (LifeRecovery.NonLeechBlocked(key => stats.GetValueOrDefault(key))) return;
+        var leech = LeechOf(player);
+        player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife, life, ref leech.LifeInstantCarry, minimum: 1);
+        TrimLeechLocked(player);
     }
 }

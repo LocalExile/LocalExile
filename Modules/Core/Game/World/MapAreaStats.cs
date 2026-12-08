@@ -149,12 +149,15 @@ public static partial class Game
         Dictionary<uint, int> stats;
         if (request.Map is { Atlas: true } map)
         {
-            var (atlas, families, preset) = LoadMapAtlas(request.League, map.Owner, map.Mods, request.Seed);
+            var (atlas, families, preset, nodes) = LoadMapAtlas(request.League, map.Owner, map.Mods, request.Seed);
+            GameHooks.RunMapAtlas(request.League, map, nodes, atlas);
             int spawnEnvoy = ResolveMapEnvoyStat(request.League, map);
             stats = ComposeMapAreaStats(map.Mods, map.Area.Tier, atlas, families, preset, deepwater, map.BossOption, spawnEnvoy);
         }
         else
-            stats = ComposeMapAreaStats(request.Map?.Mods, 0, new Dictionary<uint, int>(), new HashSet<string>(), -1, deepwater);
+            stats = ComposeMapAreaStats(request.Map?.Mods, request.Map?.Area is { TierStats: true } tiered ? tiered.Tier : 0, new Dictionary<uint, int>(), new HashSet<string>(), -1, deepwater);
+        // Any map's Synthesis extra mods, as MapAreaDisplayStats shows them, Atlas run or not.
+        if (request.Map is { } anyMap) AddSynthesisExtraMods(stats, anyMap.Area.Level, request.Seed);
         if (NativeAreaRules.TryGetValue(request.Area, out var rules))
             foreach (var (key, value) in rules)
                 stats[key] = Math.Max(value, stats.GetValueOrDefault(key));
@@ -166,11 +169,38 @@ public static partial class Game
     public static IReadOnlyDictionary<uint, int>? MapAreaDisplayStats(AreaStatsRequest request)
     {
         if (request.Map is not { } map) return new Dictionary<uint, int>();
-        var atlas = map.Atlas ? LoadMapAtlas(request.League, map.Owner, map.Mods, request.Seed).Atlas : new Dictionary<uint, int>();
-        return ComposeMapDisplayStats(map.Mods, atlas);
+        Dictionary<uint, int> atlas;
+        if (map.Atlas)
+        {
+            var loaded = LoadMapAtlas(request.League, map.Owner, map.Mods, request.Seed);
+            GameHooks.RunMapAtlas(request.League, map, loaded.Nodes, loaded.Atlas);
+            atlas = loaded.Atlas;
+        }
+        else atlas = new Dictionary<uint, int>();
+        var shown = ComposeMapDisplayStats(map.Mods, atlas);
+        // The Synthesis maps' extra mods show as the instance has them (MapAreaStats adds them the same way).
+        if (map.Mods.Get(Stat.MapIsUnidentified) == 0)
+        {
+            AddSynthesisExtraMods(shown, map.Area.Level, request.Seed);
+            return shown;
+        }
+        // An unidentified map hides its explicit modifiers' lines but keeps the totals (quantity, rarity, pack size).
+        var m = map.Mods;
+        // The fragments always include map_is_unidentified here, so the flat Stats fallback is never used.
+        var hidden = ComposeMapDisplayStats(new MapMods(m.Stats, m.Quality)
+        {
+            Implicit = m.Implicit, Fragments = m.Fragments, FragmentCount = m.FragmentCount, ScarabCount = m.ScarabCount,
+            ScarabKinds = m.ScarabKinds, MapRarity = m.MapRarity, Corrupted = m.Corrupted, AtlasFamilies = m.AtlasFamilies,
+            ContentFlags = m.ContentFlags,
+        }, atlas);
+        hidden.Remove(Stat.MapIsUnidentified);
+        foreach (uint key in EffectiveDisplayStats)
+            if (shown.TryGetValue(key, out int total)) hidden[key] = total; else hidden.Remove(key);
+        AddSynthesisExtraMods(hidden, map.Area.Level, request.Seed);
+        return hidden;
     }
 
-    static (Dictionary<uint, int> Atlas, HashSet<string> Families, int Preset) LoadMapAtlas(string? league, string owner,
+    static (Dictionary<uint, int> Atlas, HashSet<string> Families, int Preset, IReadOnlyList<AtlasPassives.Node> Nodes) LoadMapAtlas(string? league, string owner,
         MapMods mods, uint instanceSeed)
     {
         // The atlas: the active preset's nodes (HardMode vectors in a HardMode league), composed by the tree's rules.
@@ -221,13 +251,56 @@ public static partial class Game
             atlas = global::AtlasStats.Compose(nodes, allocatedNotableCount);
         }
         var families = nodes.Select(global::AtlasStats.Family).Where(f => f.Length > 0).ToHashSet(StringComparer.Ordinal);
-        return (atlas, families, preset);
+        return (atlas, families, preset, nodes);
+    }
+
+    // Stats flagged IsScalable = 0 in client.db Stats (e.g. map_spawn_two_bosses, map_unscaled_*) must never be scaled
+    // by Atlas explicit map modifier effect.
+    static readonly HashSet<uint> UnscalableMapStats = LoadUnscalableMapStats();
+
+    static HashSet<uint> LoadUnscalableMapStats()
+    {
+        var set = new HashSet<uint>();
+        if (!ClientTables.Has("Stats")) return set;
+        foreach (var row in ClientTables.Table("Stats"))
+            if (!row.Bool("IsScalable") && row.TextOrNull("Id") is { Length: > 0 } id && Stats.Key(id) is uint key)
+                set.Add(key);
+        return set;
+    }
+
+    static readonly Dictionary<int, int> UberMonsterLifeByLevel = LoadUberMonsterLife();
+
+    static Dictionary<int, int> LoadUberMonsterLife()
+    {
+        var map = new Dictionary<int, int>();
+        if (!ClientTables.Has("AtlasUberMonsterLifeScalingPerLevel")) return map;
+        foreach (var row in ClientTables.Table("AtlasUberMonsterLifeScalingPerLevel"))
+            if (row.IntOrNull("AreaLevel") is int lvl && row.IntOrNull("MoreLife") is int life)
+                map[lvl] = life;
+        return map;
     }
 
     static void AddMapModStats(MapMods mods, int effect, Action<uint, int> add)
     {
-        foreach (var mod in mods.ExplicitMods)
-            foreach (var (id, value) in mod) if (value != 0) add(id, (int)Math.Clamp((long)value * (100L + effect) / 100, int.MinValue, int.MaxValue));
+        bool noPrefixes = mods.Fragments.GetValueOrDefault(Stat.MapPrefixesDoNotApply) > 0;
+        bool noSuffixes = mods.Fragments.GetValueOrDefault(Stat.MapSuffixesDoNotApply) > 0;
+        int prefixBonus = mods.Fragments.GetValueOrDefault(Stat.MapPrefixModifierEffectPlusPct);
+        int suffixBonus = mods.Fragments.GetValueOrDefault(Stat.MapSuffixModifierEffectPlusPct);
+        for (int i = 0; i < mods.ExplicitMods.Count; i++)
+        {
+            int kind = i < mods.ExplicitModKinds.Count ? mods.ExplicitModKinds[i] : 0;
+            if (kind == 1 && noPrefixes) continue;
+            if (kind == 2 && noSuffixes) continue;
+            int modEffect = effect + (kind == 1 ? prefixBonus : kind == 2 ? suffixBonus : 0);
+            foreach (var (id, value) in mods.ExplicitMods[i])
+            {
+                if (value == 0) continue;
+                int scaled = modEffect != 0 && !UnscalableMapStats.Contains(id)
+                    ? (int)Math.Clamp((long)value * (100L + modEffect) / 100, int.MinValue, int.MaxValue)
+                    : value;
+                add(id, scaled);
+            }
+        }
         foreach (var (id, value) in mods.Implicit) if (value != 0) add(id, value);
         foreach (var (id, value) in mods.Fragments) if (value != 0) add(id, value);
         // Older modules construct a flat MapMods. Preserve their stats when there is no breakdown to compose.
@@ -263,6 +336,11 @@ public static partial class Game
             || atlas is not null && atlas.GetValueOrDefault(Stat.MapItemDropQualityAlsoAppliesToMapItemDropRarity) > 0;
         if (qualityToRarity && mods.Quality > 0)
             Add(Stat.MapItemDropRarityPlusPct, mods.Quality);
+
+        bool quantAlsoRarity = stats.GetValueOrDefault(Stat.ModifiersToMapItemDropQuantityAlsoApplyToMapItemDropRarity) != 0
+            || atlas is not null && atlas.GetValueOrDefault(Stat.ModifiersToMapItemDropQuantityAlsoApplyToMapItemDropRarity) != 0;
+        if (quantAlsoRarity && stats.TryGetValue(Stat.MapItemDropQuantityPlusPct, out int alsoQty) && alsoQty != 0)
+            Add(Stat.MapItemDropRarityPlusPct, alsoQty);
 
         // Meticulous Appraiser: the quantity modifiers apply to rarity instead, at 300%.
         bool appraiser = stats.GetValueOrDefault(Stat.MapItemDropQuantityInsteadAppliesToMapItemDropRarityAt3TimesValue) != 0
@@ -334,13 +412,16 @@ public static partial class Game
             Set(Stat.MapNumScarabs, mods.ScarabCount);
             foreach (var (kind, count) in mods.ScarabKinds) Set(Stat.Of($"map_{kind}_scarab_count"), count);
         }
-        // The tier block and the device.
-        if (tier is >= 1 and <= 16)
+        // The tier block and the device (supports T1-16 + Valdo T17, plus AtlasUberMonsterLifeScalingPerLevel on T17 Nightmare).
+        if (tier is >= 1 and <= 17)
         {
+            int clampedTier = Math.Min(tier, 16);
             Set(Stat.MapTier, tier);
-            Set(Stat.MapAtlasInformation, 6912 + tier);
-            Set(Stat.MapHiddenMonsterLifePlusPctFinal, MapHiddenLife[tier]);
-            if (tier > 1) Set(Stat.MapHiddenMonsterDamagePlusPctFinal, tier - 1);
+            Set(Stat.MapAtlasInformation, 6912 + clampedTier);
+            int hiddenLife = stats.GetValueOrDefault(Stat.MapIsUberMap) > 0 && UberMonsterLifeByLevel.TryGetValue(84, out int uberLife)
+                ? uberLife : MapHiddenLife[clampedTier];
+            Set(Stat.MapHiddenMonsterLifePlusPctFinal, hiddenLife);
+            if (tier > 1) Set(Stat.MapHiddenMonsterDamagePlusPctFinal, clampedTier - 1);
         }
         Set(Stat.MapDeviceType, 1);
         // Stat 0x2a03 (10755, map_atlas_primordial_boss_influence) selects Eldritch Altar UI art (0x140c78279):
@@ -359,5 +440,23 @@ public static partial class Game
         foreach (uint always in new[] { Stat.MapItemDropQuantityPlusPct, Stat.MapItemDropRarityPlusPct, Stat.MapPackSizePlusPct })
             stats.TryAdd(always, 0);
         return stats;
+    }
+
+    /// <summary>poewiki "Map" (Unidentified Maps): a non-unique unidentified map gives +30% item quantity.</summary>
+    const int UnidentifiedMapQuantity = 30;
+
+    /// <summary>Marks a non-unique unidentified map key as unidentified and adds its quantity once, when the map opens
+    /// (the per-kill reads then see it in <see cref="MapMods.Quantity"/>). Not applied to unique maps.</summary>
+    internal static MapDevice.Opening ApplyUnidentifiedMap(MapDevice.Opening opening, IReadOnlyList<MapDevice.Slot> slots)
+    {
+        if (!slots.Any(s => s.IsMap && !s.Identified && s.Rarity != ItemRarity.Unique)
+            || opening.Mods.Get(Stat.MapIsUnidentified) != 0) return opening;
+        var mods = opening.Mods.WithFragmentStats(new Dictionary<uint, int>
+        {
+            [Stat.MapIsUnidentified] = 1,
+            [Stat.MapUnscaledItemDropQuantityPlusPct] =
+                opening.Mods.Fragments.GetValueOrDefault(Stat.MapUnscaledItemDropQuantityPlusPct) + UnidentifiedMapQuantity,
+        });
+        return opening with { Mods = mods };
     }
 }

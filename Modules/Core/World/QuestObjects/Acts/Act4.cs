@@ -83,9 +83,9 @@ sealed class Act4 : Act
             // her (her own DirtyTransition: state 1 → 2; withered for good with RaptureActivated) and 535 opens the wound into
             // the Belly (RaptureTransition; its row flag DiallaOnTransformed keeps it open). Piety, the Abomination dies in
             // the Belly and stays as PietyBelly where she fell (no room places her; NPCTalk 620/621 start a4q5). In The
-            // Harvest the three guardians' deaths set their Killed flags (assumed: no table names the setter). KillGuardians
-            // (log rows 5-12, "kill the guardians") is not set: no data sets or clears it, and the "complete" rows 0 and 2
-            // need it missing (Act4Complete has none; ConsoleAscent keeps it). Malachai retreats without dying at
+            // Harvest the three guardians' deaths set their Killed flags (assumed: no table names the setter). Entering The
+            // Harvest sets KillGuardians (showing the 8 guardian tracker states, QuestStates rows 5-12) until Malachai falls
+            // (a4q1-QuestComplete clears it so "complete" rows 0 and 2 match in Highgate). Malachai retreats without dying at
             // 70% life. His next form starts at 92% at the second arena's boss point and sets QuestComplete on death.
             // The withered Dialla's 521 (its flag
             // DiallaOnMalachaiDead) opens the Ascent.
@@ -104,6 +104,7 @@ sealed class Act4 : Act
                 On.Seen(Belly2, Act4Monsters.PietyBeast, "a4q1-SeenPiety"),
                 On.Killed(Belly2, Act4Monsters.PietyBeast, "a4q1-KilledPiety"),
                 On.Appears(Belly2, Act4Monsters.PietyBeast, Act4Npcs.PietyBelly, "a4q5-QuestReceived"),
+                new EnteredRule(Harvest, ["a4q1-KillGuardians"]) { Until = "a4q1-QuestComplete" },
                 On.Killed(Harvest, Act4Monsters.Doedre, "a4q1-KilledDoedre"),
                 On.Killed(Harvest, Act4Monsters.Maligaro, "a4q1-KilledMaligaro"),
                 On.Killed(Harvest, Act4Monsters.Shavronne, "a4q1-KilledShavronne"),

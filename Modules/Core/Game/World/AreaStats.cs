@@ -48,6 +48,7 @@ public static partial class Game
         {
             if (IsHeraldAura(id)) typed += Get(Stat.AreaOfEffectPlusPctWithHeraldSkills);
             if (id == "InfernalCry") typed += Get(Stat.InfernalCryAreaOfEffectPlusPct);
+            if (IsBlightChannel(id) || id == VaalBlightEffect) typed += Get(Stat.BlightRadiusPlusPct);
             if (IsDischarge(id) && Get(Stat.DischargeAreaOfEffectPlusPctFinal) is int dischargeArea and not 0)
             {
                 const uint more = Stat.SkillAreaOfEffectPlusPctFinalFromSkillSpecificStat;
@@ -89,6 +90,7 @@ public static partial class Game
         }
         if (player.PlayerLife == 0 && Get(Stat.AreaOfEffectPlusPctWhileDead) is int deadArea and not 0)
             typed = ActorScale.Saturate((long)typed + deadArea);
+        typed = ActorScale.Saturate((long)typed + LightRadiusAreaOfEffectBonusPct(player, stats));
         if (typed != 0)
             stats[SkillArea.Increase] = stats.GetValueOrDefault(SkillArea.Increase) + typed;
         if (Get(Stat.StygianSpireTotemAreaOfEffectPlusPctFinalPerMaximumTotem) is int totemMore and not 0)

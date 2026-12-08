@@ -49,6 +49,12 @@ public static partial class Game
         ExpireMinionChargesLocked(player, g, now);
         RefreshGolemLocked(player, g, currentPlayer, now);
         if (m.Dead || m.Life == 0) return;
+        // BuffDefinitions#6 (grace_period): minions_take_no_actions, minions_deal_no_damage, minions_cannot_be_damaged.
+        if (InGracePeriod(player))
+        {
+            g.LastStep = Math.Max(g.LastStep, now);
+            return;
+        }
         if (g.Definition.Kind == VolatileAnomalyFamily)
         {
             if (AfflictedSpecialMinionSurvives(player, g, now)) VolatileAnomalyStepLocked(player, g, now);
@@ -115,6 +121,8 @@ public static partial class Game
             EndMinionRecoveryFlasksLocked(player, g, effect => effect.EndsWhenFull(lifeFull: true, manaFull: true));
         GolemDotsLocked(player, g, oldLastStep, now);
         if (m.Dead || m.Life == 0 || MinionInstabilityLocked(player, g, now)) return;
+        if (g.Definition.Kind == "AnimatedGuardian" && !m.Ailments.Idle)
+            PresentMonsterElementalAilmentsLocked(player, g.Id, m.Ailments, now);
         _ = MinionFortificationAt(player, g, now);
         g.ShieldPool.Advance(oldLastStep, now, name => m.Mods.Effects[name], alive: true);
         if (convertedRegen > 0) g.ShieldPool.Gain(convertedRegen);
@@ -244,13 +252,16 @@ public static partial class Game
         bool clearShot = MinionHasClearShot(player, here, target.At, targetRadius);
         static bool CanHitFromHere(GolemState.Ability a, bool clearShot) =>
             clearShot || a.Attack.Ranged && a.Projectile is not { Lobbed: false } || !a.Attack.Ranged && a.Attack.Damage.MaxTotal == 0;
-        var ability = g.Abilities.Where(a => (g.Definition.IsGolem || a.Attack.Damage.MaxTotal > 0 || spectre && SpectreUtilityAction(a.Effect))
+        var ability = g.Abilities.Where(a => (g.Definition.IsGolem || a.Attack.Damage.MaxTotal > 0
+                || spectre && SpectreUtilityAction(a.Effect) || AscendedSentinelTrigger(a.Effect))
+                && (!AscendedDominanceTeleport(a.Effect)
+                    || distance > GolemStat(a.Stats, Stat.TeleportAdditionalDistanceBetweenSelfAndTarget) + targetRadius)
                 && GolemUsable(g, a) && GolemReady(g, a, now)
                 && (!spectre || SpectreActionAllowed(g, a, defensive, pairedCannibal, distance) && SpectreCanSpendLife(g, a))
                 && distance <= a.Attack.Range + LivingCollision.Size(target.M)
                 && CanHitFromHere(a, clearShot))
             .OrderByDescending(a => a.Effect == NavalCannonFire).ThenByDescending(a => a.Cooldown > 0)
-            .ThenByDescending(a => a.Effect == 10800).FirstOrDefault();
+            .ThenByDescending(a => a.Effect == 10800 || AscendedAbsolutionCascade(a.Effect) && g.Combo == 0).FirstOrDefault();
         if (g.Definition.Kind == "Spectre"
             && g.Abilities.FirstOrDefault(a => CanUseSpectreSummon(player, g, a, distance, now)) is { } summonAbility)
         {
@@ -301,6 +312,8 @@ public static partial class Game
     static bool GolemUsable(GolemState.Golem g, GolemState.Ability a) =>
         g.Definition.Kind == "Phantasm" ? a.Effect is 9427 or 9428
         : g.Definition.Kind == "Absolution" ? a.Effect is 11994 or 11995
+        : g.Definition.Kind == "VaalAbsolution" ? a.Effect != AscendedAbsolutionDelayedBlast
+        : g.Definition.Kind == "VaalDomination" ? a.Effect is not (AscendedDominanceSlam or AscendedDominanceCelestialSlam)
         : g.Definition.Kind == "AnimatedGuardian" ? a.Effect == (g.Definition.Id == "AnimateGuardianAltX" ? 9638 : 406)
         : g.Definition.Kind == "Zombie" ? g.Definition.Id switch
         {
@@ -358,6 +371,7 @@ public static partial class Game
 
     static byte[][]? GolemActionRecords(Player player, PlayerMinions.Output output)
     {
+        if (InGracePeriod(player)) return null;
         if (output.TargetId is not uint id || OwnedFighter(player, id) is not { } g || !GolemCurrent(player, g)
             || g.Monster.Dead || g.Pending is not { Started: false } pending || pending.Generation != output.Action
             || pending.Generation != g.Monster.ActionGeneration) return null;
@@ -435,7 +449,7 @@ public static partial class Game
     {
         timing.LastIcePatch = at;
         if (timing.ChillStats is { } stats)
-            PlaceSkillChillingGroundLocked(player, at, CycloneIceRadius, 2.5, stats);
+            PlaceSkillChillingGroundLocked(player, at, CycloneIceRadius, 2.5, stats, proxy: true);
         else AddChilledGroundLocked(player, at, now + 2.5, CycloneIceRadius,
             "Metadata/Effects/Spells/ground_effects_v3/chilled/chilled_grd.ao");
     }
@@ -671,7 +685,7 @@ public static partial class Game
     public static void GolemAbilityContactLocked(Player player,
         GolemState.Golem g, GolemState.Action action, double now)
     {
-        if (!MinionPowered(player, g, now)) return;
+        if (InGracePeriod(player) || !MinionPowered(player, g, now)) return;
         if (g.Definition.Kind == "Spectre")
         {
             if (ReleaseSpectreRoleLocked(player, g, action, now)) return;
@@ -683,6 +697,7 @@ public static partial class Game
             return;
         }
         var a = action.Ability; var at = g.Monster.Walk.Position(now);
+        if (ReleaseAscendedSentinelAttack(player, g, action, at, now)) return;
         if (g.Definition.Kind == ItemHarbingerFamily)
         {
             ReleaseItemHarbingerSkillLocked(player, g, action, now);
@@ -794,7 +809,8 @@ public static partial class Game
             GolemPulsesLocked(player, g, now); return;
         }
         bool area = GolemStat(a.Stats, Stat.IsAreaDamage) != 0 || a.Effect is 136 or 349 or 2563 or 3347 or 10799 or 10800 or 869 or 4839 or 9927 or 9928;
-        var centre = a.Effect is 3347 or 10799 or 10800 or 869 or 11994 or 11995 or 11996 or 11997 ? action.Aim : at;
+        var centre = a.Effect is 3347 or 10799 or 10800 or 869 or 11994 or 11995
+            or AscendedAbsolutionPrimary or AscendedAbsolutionZanaPrimary ? action.Aim : at;
         if (a.Effect is 9927 or 9928 && GolemStat(g.Own, Stat.HolyRelicTargetsNearestEnemy) != 0)
             centre = action.Victim?.Walk.Position(now) ?? action.Aim;
         if (a.Effect == 869)
@@ -904,7 +920,7 @@ public static partial class Game
     static bool ResolveGolemHitLocked(Player player, GolemState.Golem g,
         GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile, bool fireOnlySplash = false)
     {
-        if (!GolemCurrent(player, g) || !CurrentGameWork || target.Dead || target.Invulnerable || !target.Hostile
+        if (InGracePeriod(player) || !GolemCurrent(player, g) || !CurrentGameWork || target.Dead || target.Invulnerable || !target.Hostile
             || player.Area.Monsters.GetValueOrDefault(id) != target
             || g.Monster.SummonerId is not null && !SpectreChildStillOwned(player, g)
             || g.Definition.Kind == "HolyArmament" && !IsHolyArmamentTarget(player, g, id, target)) return false;
@@ -930,6 +946,7 @@ public static partial class Game
             && baseProfile.AgainstIgnited is { } againstIgnited && target.Ignites.IgnitedAt(now))
             current = againstIgnited;
         a = CurrentMinionHit(a, current);
+        if (target.HasCurses) target.Curses.Expire(now);
         bool weaponAlwaysHits = g.Weapon?.LocalSources?.GetValueOrDefault(Stat.LocalAlwaysHit) > 0;
         if (!a.Attack.Spell && !weaponAlwaysHits && !TauntPreventsAttackEvasion(player, target, now))
         {
@@ -944,8 +961,12 @@ public static partial class Game
         if (MonsterBlocks(target, AreaRng(player), a.Attack.Spell, now, supported.Stats)) return false;
         double shieldLeechDamage = MinionShieldLeechDamageFactor(g, a);
         if (shieldLeechDamage != 1) a = MinionDamageScale(a, shieldLeechDamage, shieldLeechDamage);
-        double ailmentFactor = DoedreSewers.MinionDamageFactor(player) * MinionTacticsDamage(player, g, id, target, now)
+        double doedre = currentPlayer.TryGetValue(Stat.DoedreAuraDamagePlusPctFinal, out int penalty)
+            ? Math.Max(0, 1 + penalty / 100d) : DoedreSewers.MinionDamageFactor(player);
+        double ailmentFactor = doedre * MinionTacticsDamage(player, g, id, target, now)
             * MapMinionDamageFactor(player) * deliveryMore;
+        bool chilled = target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0;
+        bool fullLife = g.Monster.Life >= g.Monster.MaxLife;
         bool controlledBlaze = supported.Stats.ContainsKey(Stat.SupportRecentIgnitesDamagePerRecentIgnitePlusPctFinal)
             && MinionMelee(player, a);
         int recentIgnites = controlledBlaze ? RecentMinionSkillIgnites(g, a.Effect, now) : 0;
@@ -958,11 +979,15 @@ public static partial class Game
             || supported.Stats.ContainsKey(Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal)
             || supported.Stats.ContainsKey(Stat.SupportExecutionerDamageVsEnemiesOnLowLifePlusPctFinal))
             factor *= ConditionalSupportMore(supported.Stats, attack: !a.Attack.Spell,
-                chilled: target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
+                chilled: chilled,
                 lowLife: FlaskRecovery.LowLife(target.Life, target.MaxLife),
-                fullLife: g.Monster.Life >= g.Monster.MaxLife, lifetap: false, poisonStacks: target.Poisons.Stacks(now),
+                fullLife: fullLife, lifetap: false, poisonStacks: target.Poisons.Stacks(now),
                 powerCharges: g.CombatCharges?.Held(ChargeType.Power) ?? 0,
                 enduranceCharges: g.CombatCharges?.Held(ChargeType.Endurance) ?? 0);
+        if (chilled)
+            ailmentFactor *= Math.Max(0, 1 + GolemStat(supported.Stats, Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal) / 100d);
+        if (!a.Attack.Spell && !a.Attack.Secondary && fullLife)
+            ailmentFactor *= Math.Max(0, 1 + GolemStat(supported.Stats, Stat.SupportDamageWhileOnFullLifePlusPctFinal) / 100d);
         if (!a.Attack.Spell && !a.Attack.Secondary && g.Definition.Kind == "Spectre" && g.Monster.Variety?.Id is
             ("Metadata/Monsters/LeagueAzmeri/SpecialCorpses/DualstrikeDemonMid" or
              "Metadata/Monsters/LeagueAzmeri/SpecialCorpses/DualstrikeDemonHigh"))
@@ -971,14 +996,17 @@ public static partial class Game
         {
             var here = g.Monster.Walk.Position(now);
             int nearby = player.Minions.All.Count(m => !player.Golems.All.ContainsKey(m.Id) && !m.Monster.Dead && Dist(here, m.Monster.Walk.Position(now)) <= 60);
-            factor *= 1 + Math.Min(GolemStat(g.Own, Stat.BoneGolemDamagePlusPctFinalPerNonGolemMinionNearby) * nearby,
+            double nearbyMore = 1 + Math.Min(GolemStat(g.Own, Stat.BoneGolemDamagePlusPctFinalPerNonGolemMinionNearby) * nearby,
                 GolemStat(g.Own, Stat.BoneGolemDamagePerNonGolemMinionNearbyMaximumPct)) / 100.0;
+            factor *= nearbyMore;
+            ailmentFactor *= nearbyMore;
             if (a.Effect == 10802 && g.Combo >= 3) factor *= 1 + GolemStat(a.Stats, Stat.BoneGolemDamagePlusPctFinalAfterThirdComboIndex) / 100.0;
         }
         bool prey = IsPrey(player, g.Own, id, target, now);
         int roll = a.RepeatCriticalRoll ?? (effects[Stat.Of("cannot_crit")] == 0 && effects[Stat.AlwaysCrit] == 0 ? AreaRng(player).Next(10_000) : 0);
         bool critical = GolemCriticalStrike(a, g.Monster.Mods, roll,
-            prey ? GolemStat(g.Own, Stat.SupportMinionFocusFireCriticalStrikeChancePlusPctVsFocusedTarget) : 0,
+            (prey ? GolemStat(g.Own, Stat.SupportMinionFocusFireCriticalStrikeChancePlusPctVsFocusedTarget) : 0)
+                + IcicleMineCriticalChance(target, now),
             target.Curses[Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf] + BrittleCriticalChance(target, now));
         if (critical && !target.Effects.NoExtraCriticalDamage)
         {
@@ -991,16 +1019,20 @@ public static partial class Game
                 + target.Curses[Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf] + witherBonus
                 + (prey ? GolemStat(g.Own, Stat.SupportMinionFocusFireCriticalStrikeMultiplierPlusVsFocusedTarget) : 0)) / 100.0;
         }
-        bool fullLife = g.Monster.Life >= g.Monster.MaxLife;
         int extraDoubleDamage = ActorScale.Saturate((long)MinionDoubleDamageChanceLocked(player, g, fullLife, now)
             + HighImpactDoubleDamage(target, now));
         MinionHitProfiles.TryGetValue(a, out var profile);
         var hitPacket = MinionHitAgainst(a, profile, target, now);
         var rolled = GolemRollHit(hitPacket.Scale(factor), effects, a.Attack.Spell, AreaRng(player),
             fullLife, SkeletonWeaponTripleDamage(player, g, a, now), extraDoubleDamage);
+        var random = AreaRng(player);
+        if (projectile && MonsterAvoidsProjectile(target, random)) return false;
+        if (!a.Attack.Spell && !a.Attack.Secondary)
+            TryConsumeHallowingFlameLocked(player, target, ref rolled, now, isMinion: true);
         if (fireOnlySplash) rolled = DamagePacket.Empty.Add(DamageType.Fire, rolled[DamageType.Fire]);
         bool ignoreElemental = g.Shield > 0
-            && g.Monster.Mods.Effects[Stat.HitsIgnoreEnemyElementalResistancesWhileHasEnergyShield] != 0;
+            && (GolemStat(g.Player, Stat.MinionHitsIgnoreEnemyElementalResistancesWhileHasEnergyShield) != 0
+                || g.Monster.Mods.Effects[Stat.HitsIgnoreEnemyElementalResistancesWhileHasEnergyShield] != 0);
         var resistanceMods = new HitResistances.Mods(
             CriticalIgnoreElemental: 0,
             AttackCriticalIgnoreElemental: 0,
@@ -1011,8 +1043,6 @@ public static partial class Game
                 || GolemStat(a.Stats, Stat.CannotPenetrateOrIgnoreElementalResistances) != 0 ? 1 : 0);
         resistanceMods = ImpurityHitMods(target, now, resistanceMods);
         var strike = new HitResistances.Strike(Critical: critical, Attack: !a.Attack.Spell);
-        var random = AreaRng(player);
-        if (projectile && MonsterAvoidsProjectile(target, random)) return false;
         int inversionChance = GolemStat(supported.Stats, Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance)
             + GolemStat(a.Stats, Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance);
         bool invert = inversionChance > 0 && rolled.Components.Any(component =>
@@ -1039,7 +1069,7 @@ public static partial class Game
         cull = cull with
         {
             Threshold = Math.Max(cull.Threshold, MinionCullLocked(player, g, from, now).Threshold),
-            RecoverLifePct = 0,
+            MinionRecipient = g,
             CannotKill = cull.CannotKill || MinionIgniteKillRule(currentPlayer, target, now).CannotKill,
         };
         int chaosDamage = MonsterHitChaosDamage(target, mitigated, a.Attack.Spell, now, damage, projectileTaken, ignorePhysical);
@@ -1049,12 +1079,16 @@ public static partial class Game
             ? new(physicalAttack ? rolled[DamageType.Physical].Min : 0, now, settings, random) : null;
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
             allyAt: from, cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale) is not { } hit) return false;
-        if (!a.Attack.Spell && !a.Attack.Secondary && damage > 0)
-            MinionGainsLifeOnHitLocked(player, g, a);
-        if (damage > 0 && profile is not null)
+        bool attackHit = !a.Attack.Spell && !a.Attack.Secondary;
+        if (attackHit && damage > 0)
+            MinionGainsLifeOnHitLocked(player, g, a, target);
+        if (damage > 0)
         {
-            GrantMinionLifeLeech(g, target, profile.LifeLeech, mitigated, damage, now);
-            GrantMinionShieldLeech(g, target, profile.ShieldLeech, mitigated, damage, now);
+            int markLeech = attackHit && effects[Stat.CannotLeech] == 0 && effects[Stat.BaseCannotLeech] == 0
+                && effects[Stat.CannotLeechLife] == 0 && effects[Stat.BaseCannotLeechLife] == 0
+                ? target.Curses[Stat.LifeLeechOnAnyDamageWhenHitByAttackPermyriad] : 0;
+            GrantMinionLifeLeech(g, target, profile?.LifeLeech ?? DamagePacket.Empty, mitigated, damage, now, markLeech);
+            if (profile is not null) GrantMinionShieldLeech(g, target, profile.ShieldLeech, mitigated, damage, now);
         }
         if (!target.Dead && damage > 0) MinionExposureOnHitLocked(g.Own, target, mitigated, now, AreaRng(player));
         if (hit.StageStarts)
@@ -1080,7 +1114,11 @@ public static partial class Game
             ? 0 : HitReaction.StunningDamage(damage, physicalShare, melee);
         var stun = new StunHit(stunning,
             g.Monster.Mods.Effects[Stat.BaseStunThresholdReductionPlusPct], g.Monster.Mods.Effects[Stat.BaseStunDurationPlusPct],
-            Melee: melee, BaseSeconds: GolemStat(a.Stats, Stat.SupportRuthlessBigHitStunBaseDurationOverrideMs) / 1000d);
+            Melee: melee, BaseSeconds: GolemStat(a.Stats, Stat.SupportRuthlessBigHitStunBaseDurationOverrideMs) / 1000d)
+        {
+            DoubleDurationChance = ActorScale.Saturate((long)effects[Stat.ChanceToDoubleStunDurationPct]
+                + GolemStat(a.Stats, Stat.ChanceToDoubleStunDurationPct)),
+        };
         if (melee)
         {
             int gain = GolemStat(supported.Stats, Stat.GainEnduranceChargeOnMeleeStun) != 0 ? 100
@@ -1112,9 +1150,11 @@ public static partial class Game
                 ExposureOnHitLocked(target, Golem, mitigated, now, random);
             if (damage > 0 && mitigated.MinTotal > 0 && Golem(Stat.ChanceToInflictSappedPct) > 0)
                 AlternateAilmentsOnHitLocked(target, mitigated.Scale(damage / mitigated.MinTotal), critical, now, Golem, random);
-            HitDebuffsOnHitLocked(target, Golem, a.Attack.Spell, critical, now, AreaRng(player));
+            HitDebuffsOnHitLocked(target, Golem, a.Attack.Spell, critical, now, AreaRng(player),
+                targetWasFullLife: false, minionAttack: !a.Attack.Spell && !a.Attack.Secondary);
             TemporalChainsOnSuccessfulHitLocked(player, target, now, effects.Stats,
                 Golem(Stat.CurseOnHitPctTemporalChains), random, g.Id);
+            if (g.Definition.Kind == "AnimatedGuardian") ItemHexesOnHitLocked(player, target, effects.Stats, now, g.Id);
             WitherOnHitLocked(target, Golem, now, random);
             if (g.Definition.Kind == VoidSpawnFamily
                 && RandomRolls.Chance(GolemStat(g.Own, Stat.VoidSpawnWitheredOnHitChancePct), 100, random))
@@ -1169,18 +1209,17 @@ public static partial class Game
         else player.Minions.OutputQueue.Add(new([], null, golem.Id, body, PlayerMinions.OutputKind.Life));
     }
 
-    static void MinionGainsLifeOnHitLocked(Player player, GolemState.Golem minion, GolemState.Ability ability)
+    static void MinionGainsLifeOnHitLocked(Player player, GolemState.Golem minion, GolemState.Ability ability,
+        SpawnedMonster target)
     {
         var monster = minion.Monster;
-        if (monster.Life >= monster.MaxLife || monster.Effects[Stat.CannotRecoverLife] != 0) return;
+        if (monster.Life >= monster.MaxLife) return;
         var local = minion.Weapon?.LocalSources;
         long gain = (long)monster.Effects[Stat.BaseLifeGainPerTarget] + GolemStat(ability.Stats, Stat.BaseLifeGainPerTarget)
             + (local?.GetValueOrDefault(Stat.LocalLifeGainPerTarget) ?? 0)
-            + (local?.GetValueOrDefault(Stat.LocalLifeAndManaGainPerTarget) ?? 0);
-        if (gain <= 0) return;
-        monster.Life = (uint)Math.Min(monster.MaxLife, monster.Life + gain);
-        if (monster.Life == monster.MaxLife) MinionLifeLeeches.Remove(minion);
-        player.Minions.OutputQueue.Add(new([], null, minion.Id, monster, PlayerMinions.OutputKind.Life));
+            + (local?.GetValueOrDefault(Stat.LocalLifeAndManaGainPerTarget) ?? 0)
+            + target.Curses[Stat.LifeGrantedWhenHitByAttacks];
+        RecoverMinionLifeLocked(player, minion, gain);
     }
 
     static bool MinionIgnoresPhysicalReduction(DamagePacket hit, MonsterModEffects effects, SpawnedMonster target, Random random,
@@ -1196,6 +1235,14 @@ public static partial class Game
     internal static void MinionHitChargesLocked(Player owner, GolemState.Golem fighter, SpawnedMonster target,
         IReadOnlyDictionary<uint, int> skillStats, bool critical, bool killed, double now, Random random)
     {
+        if (fighter.Definition.Kind == "AnimatedGuardian" && target.Hostile)
+        {
+            var effects = fighter.Monster.Effects;
+            if (critical && effects[Stat.GainPowerChargePerEnemyYouCrit] != 0)
+                GrantMinionChargeLocked(owner, fighter, ChargeType.Power, 1, now);
+            if (RandomRolls.Chance(effects[Stat.AddPowerChargeOnSkillHitPct], 100, random))
+                GrantMinionChargeLocked(owner, fighter, ChargeType.Power, 1, now);
+        }
         if (!ItemEffectRules.Enabled)
         {
             if (critical && RandomRolls.Chance(GolemStat(skillStats, Stat.AddPowerChargeOnCriticalStrikePct), 100, random))
@@ -1392,6 +1439,7 @@ public static partial class Game
 
     public static void GolemHazardsLocked(Player player, GolemState.Golem g, double now)
     {
+        if (InGracePeriod(player)) return;
         foreach (var hazard in g.Hazards.ToArray())
         {
             double from = hazard.LastAt;

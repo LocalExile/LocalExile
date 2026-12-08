@@ -81,6 +81,18 @@ public static class InstanceWaypoints
     /// 21-hideouts.md §4.</summary>
     public const byte MapDeviceUi = 5;
 
+    /// <summary>S→C 0x7b kind 7: the Labyrinth Divine Font (<c>LabyrinthCraftingWindow</c> in the screen table at
+    /// 0x142fd89f0; instance +0x18f8, the u32s unused). S→C 0x0246 only fills its options (instance +0xd898) and
+    /// does not open it.</summary>
+    public const byte LabyrinthCraftingUi = 7;
+
+    /// <summary>S→C 0x7b kind 0x1a: <c>IncursionCorruptionWindow</c>, the Corruption Altar (handler 0x140dd98d0, setter
+    /// 0x1404e0f00 on the window at UI +0x840). The first u32 picks its text: 0 ClientStrings 3976 "Corrupts an item,
+    /// modifying it unpredictably.", 1 row 3977 (the Temple's, which may destroy the item). The second is an inventory id:
+    /// the window has no slot, only a button that shows while that inventory holds exactly one item and uses it as
+    /// currency (C→S 0x71 from that inventory). The item must be there before the window opens.</summary>
+    public const byte IncursionCorruptionUi = 0x1a;
+
     /// <summary>S→C 0x7b kind 0x2b: HideoutMapDeviceScreen, the Atlas map device with the four starting nodes
     /// (C→S 0x00e7 picks one). 21-hideouts.md §4.</summary>
     public const byte HideoutMapDeviceUi = 0x2b;
@@ -131,7 +143,9 @@ public static class InstanceWaypoints
 
     /// <summary>The Ascendancy Chamber's font: kind 0x0a has no screen-table name; the client passes the player's class byte
     /// (+0x158) to its listeners (instance +0x1a78, <c>0x140dcb330</c>), which open the class selector
-    /// (AscendancyClassSelectorWindow, <c>0x140b6da40</c>) for an unascended character, else the passive tree.</summary>
+    /// (AscendancyClassSelectorWindow, <c>0x140b6da40</c>) for an unascended character or one whose tree (0x33) lists no
+    /// main ascendancy node (descendancy nodes do not count), else the passive tree. The selector marks the current
+    /// class and sends C→S 0x39 for a re-choice as for the first one.</summary>
     public const byte AscendancySelectUi = 0x0a;
 
     /// <summary>C→S 0x39 (3 bytes, writer 0x140e27920, sent by the selector's Ascend, <c>0x140b6f890</c>): u8 the chosen

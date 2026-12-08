@@ -47,6 +47,12 @@ public static class GatewayProjectileModifiers
         bool forksApplyToZigZags = get(Stat.KineticBoltForksApplyToZigZags) != 0;
         int theoreticalForks = Math.Max(get(Stat.TheoreticalNumberOfForks), forkCount);
         int zigZags = Math.Max(0, get(Stat.KineticWandBaseNumberOfZigZags) + (forksApplyToZigZags ? theoreticalForks : 0));
+        bool vaalLightningArrow = get(Stat.VaalLightningArrowNumberOfRedirects) > 0;
+        bool redirectsReplaceContinuations = vaalLightningArrow
+            && get(Stat.VaalLightningArrowForkAndChainModifiersApplyToNumberOfRedirects) != 0;
+        if (vaalLightningArrow)
+            zigZags = Math.Clamp(ActorScale.Saturate((long)get(Stat.VaalLightningArrowNumberOfRedirects)
+                + (redirectsReplaceContinuations ? Math.Max(0L, (long)chains) + Math.Max(0L, (long)theoreticalForks) : 0)), 0, 64);
         bool barbedTips = get(Stat.KeystoneBarbedTips) != 0;
         var modifiers = new ProjectileModifiers
         {
@@ -59,9 +65,9 @@ public static class GatewayProjectileModifiers
                 || get(Stat.ProjectileReturnPctChance) >= 100,
             CannotPierce = barbedTips || get(Stat.CannotPierce) != 0 || get(Stat.VirtualProjectilesCannotPierce) != 0
                 || !attack && get(Stat.ProjectilesFromSpellsCannotPierce) != 0,
-            CannotFork = barbedTips || forksApplyToZigZags || get(Stat.VirtualProjectilesCannotFork) != 0
+            CannotFork = barbedTips || forksApplyToZigZags || redirectsReplaceContinuations || get(Stat.VirtualProjectilesCannotFork) != 0
                 || !attack && get(Stat.ProjectilesFromSpellsCannotFork) != 0,
-            CannotChain = barbedTips || get(Stat.VirtualProjectilesCannotChain) != 0 || !attack && get(Stat.ProjectilesFromSpellsCannotChain) != 0,
+            CannotChain = barbedTips || redirectsReplaceContinuations || get(Stat.VirtualProjectilesCannotChain) != 0 || !attack && get(Stat.ProjectilesFromSpellsCannotChain) != 0,
             CannotSplit = get(Stat.ProjectilesCannotSplit) != 0,
             CannotReturn = get(Stat.SkillProjectilesCannotReturn) != 0
         };
@@ -98,11 +104,13 @@ public static class GatewayProjectileModifiers
         bool splitAtEndOfRange = get(Stat.ProjectilesCanSplitAtEndOfRange) != 0;
         ProjectileProfile ContinuationControls(ProjectileProfile target) => target with
         {
+            GroundChains = barbedTips ? 0 : target.GroundChains,
             SplitRange = target.SplitRange ?? target.ChainRange,
             ChainRange = target.ChainRange * chainRangeFactor,
             ForkAngleRadians = Math.Min(Math.PI, target.ForkAngleRadians * forkAngleFactor),
             StopOnEnemy = target.StopOnEnemy || stopOnEnemy,
             PierceAllAfterFork = target.PierceAllAfterFork || arrows && get(Stat.ArrowsAlwaysPierceAfterForking) != 0,
+            PierceAllNearbyDistance = Math.Max(target.PierceAllNearbyDistance, get(Stat.ProjectilesPierceAllNearbyTargets) != 0 ? 35 : 0),
             SplitOnTerrain = target.SplitOnTerrain || splitOnTerrain,
             SplitAtEndOfRange = target.SplitAtEndOfRange || splitAtEndOfRange,
             ReturnChancePercent = Math.Max(target.ReturnChancePercent, Math.Clamp(get(Stat.ProjectileReturnPctChance), 0, 100)),

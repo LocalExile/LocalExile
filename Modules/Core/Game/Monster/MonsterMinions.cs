@@ -10,10 +10,14 @@ using GameServer.Core.Protocol.Login;
 /// </summary>
 public static partial class Game
 {
+    internal const int CarrionQueenSpawnEffect = 2071;
+    internal const int TriskeriakiTailEffect = 4424;
+
     /// <summary>Fills this type's game data at startup (the world loader, before the Gateway listens).</summary>
     public static void LoadMonsterMinionsData()
     {
         TotemSkins = LoadTotemSkins();
+        AfflictionSplitVarieties = LoadAfflictionSplitDemons();
     }
 
     /// <summary>What a monster's skill summons at a level, or null for a skill that brings none the server can name.
@@ -24,13 +28,41 @@ public static partial class Game
     /// minion), so they bring nothing. A skill that raises a corpse needs one (MonsterSkills.OnCorpse).</para></summary>
     public static SkillCatalog.MonsterSummonInfo? MonsterSummonOf(SkillCatalog catalog, int effect, byte level)
     {
-        switch (catalog.EffectId(effect))
+        if (effect == TriskeriakiTailEffect)
+        {
+            var tailStats = NativeMonsterSkillStats(catalog, effect, level);
+            int count = NativeMonsterStat(tailStats, Stat.NumberOfMonstersToSummon);
+            int duration = NativeMonsterStat(tailStats, Stat.BaseSkillEffectDuration);
+            return count > 0 && duration > 0
+                && Monsters.Find("Metadata/Monsters/TaniwhaTail/TaniwhaTailBoss") is { Supported: true } tail
+                ? new(tail.Row, count, 0, NoRewards: true, catalog.CastTimeMs(effect) / 1000d,
+                    catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)
+                {
+                    Limit = NativeMonsterStat(tailStats, Stat.NumberOfTaniwhaTailsAllowed),
+                    Lifetime = duration / 1000d,
+                    DiesWithParent = NativeMonsterStat(tailStats, Stat.MinionDiesWhenParentDies) != 0,
+                }
+                : null;
+        }
+        if (effect == CarrionQueenSpawnEffect)
+        {
+            int limit = NativeMonsterStat(NativeMonsterSkillStats(catalog, effect, level), Stat.NumberOfInsectsAllowed);
+            return limit > 0 && Monsters.Find("Metadata/Monsters/InsectMinion/InsectMinionSpawned") is { Supported: true } insect
+                ? new(insect.Row, 1, 65, NoRewards: true, catalog.CastTimeMs(effect) / 1000d,
+                    catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d) { Limit = limit }
+                : null;
+        }
+        string? effectId = catalog.EffectId(effect);
+        switch (effectId)
         {
             case "BrutusUniqueMapCloneStrike":
                 return BrutusCloneSummon(catalog, effect, level);
             case "SummonSpawn":
                 return SeaWitchSpawnSummon(catalog, effect, level);
         }
+        if (effectId is not null && (effectId.StartsWith("AfflictionSplit", StringComparison.Ordinal)
+            || effectId.StartsWith("AfflictionUniqueSplit", StringComparison.Ordinal)))
+            return AfflictionSplitSummon(catalog, effect, level);
         if (catalog.MonsterSummon(effect, level) is { } specific) return specific;
         if (MonsterTotemOf(catalog, effect, level) is { } totem) return totem;
         if (SummonData.ForActiveSkill(effect) is not { Corpse: false } definition) return null;
@@ -38,13 +70,43 @@ public static partial class Game
         int Get(uint key) => stats.GetValueOrDefault(key);
         if (Get(Stat.AlternateMinion) != 0 || Monsters.Find(definition.Variety) is not { Supported: true } variety) return null;
         int ms = Get(Stat.BaseSkillEffectDuration);
-        return new(variety.Row, SummonCount(definition, Get), 0, false, catalog.CastTimeMs(effect) / 1000.0,
+        var groups = definition.Family == "VaalSkeleton" ? MonsterSkeletonArmy(Get) : null;
+        int summonCount = groups?.Sum(group => group.Count) ?? SummonCount(definition, Get);
+        if (summonCount == 0) return null;
+        return new(variety.Row, summonCount, 0, false, catalog.CastTimeMs(effect) / 1000.0,
             catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000.0)
         {
+            Groups = groups,
             Limit = definition.LimitStat == 0 ? 0 : Math.Max(0, Get(definition.LimitStat)),
             Lifetime = definition.Persistent || ms <= 0 ? double.PositiveInfinity : ms / 1000.0,
             AtTarget = true,
         };
+    }
+
+    static List<SkillCatalog.SummonGroup> MonsterSkeletonArmy(Func<uint, int> stat)
+    {
+        List<SkillCatalog.SummonGroup> groups = [];
+        foreach (var (countStat, body, variants) in VaalSkeletonGroups)
+        {
+            int count = Math.Clamp(stat(countStat), 0, 200);
+            if (count == 0) continue;
+            List<int> rows = [];
+            for (int variant = 1; variant <= variants; variant++)
+                if (Monsters.Find(VaalSkeletonVariety(body, variant)) is { Supported: true } variety)
+                    rows.Add(variety.Row);
+            if (rows.Count > 0) groups.Add(new(count, [.. rows]));
+        }
+        return groups;
+    }
+
+    static bool IsSummonedVariety(SpawnedMonster monster, SkillCatalog.MonsterSummonInfo summon)
+    {
+        if (monster.Variety?.Row is not int row) return false;
+        if (row == summon.Variety) return true;
+        if (summon.Groups is { } groups)
+            foreach (var group in groups)
+                if (Array.IndexOf(group.Varieties, row) >= 0) return true;
+        return false;
     }
 
     static SkillCatalog.MonsterSummonInfo? BrutusCloneSummon(SkillCatalog catalog, int effect, byte level)
@@ -72,6 +134,36 @@ public static partial class Game
         return new(spawn.Row, Math.Max(1, Get(Stat.NumberOfMonstersToSummon)),
             Get(Stat.SummonSpecificMonstersInFrontOffset), NoRewards: true,
             catalog.CastTimeMs(effect) / 1000.0, catalog.CooldownMs(effect, level) / 1000.0);
+    }
+
+    static Dictionary<int, int> AfflictionSplitVarieties = [];
+
+    static Dictionary<int, int> LoadAfflictionSplitDemons()
+    {
+        var result = new Dictionary<int, int>();
+        foreach (var row in ClientTables.TableOrEmpty("AfflictionSplitDemons"))
+            if (row.IntOrNull("MonsterVarietiesKey") is int variety)
+                result[row.Int("Id")] = variety;
+        return result;
+    }
+
+    static SkillCatalog.MonsterSummonInfo? AfflictionSplitSummon(SkillCatalog catalog, int effect, byte level)
+    {
+        if (AfflictionSplitVarieties.Count == 0) AfflictionSplitVarieties = LoadAfflictionSplitDemons();
+        int effLevel = catalog.MaxLevelAt(effect, level);
+        var stats = catalog.EffectStats(effect, effLevel);
+        int Get(uint key) => stats.FirstOrDefault(stat => stat.Item1 == key).Item2;
+        int alt = Get(Stat.AlternateMinion);
+        if (!AfflictionSplitVarieties.TryGetValue(alt, out int varietyRow)) return null;
+        int durationMs = Get(Stat.BaseSkillEffectDuration);
+        return new(varietyRow, Math.Max(1, Get(Stat.NumberOfMonstersToSummon)), 0,
+            NoRewards: true, catalog.CastTimeMs(effect) / 1000.0, catalog.CooldownMs(effect, effLevel) / 1000.0)
+        {
+            Limit = 1,
+            Lifetime = durationMs > 0 ? durationMs / 1000.0 : 8.0,
+            DiesWithParent = true,
+            AtTarget = true,
+        };
     }
 
     /// <summary>Metadata/Monsters/Monster.ot: base_number_of_totems_allowed 1 (traps 3, remote mines 5), every monster's.</summary>
@@ -142,7 +234,7 @@ public static partial class Game
         for (int i = 0; i < summons.Count; i++)
         {
             var m = summons[i].Monster;
-            if (m.SummonerId == summoner && !m.Dead && m.Life > 0 && m.Variety?.Row == summon.Variety) count++;
+            if (m.SummonerId == summoner && !m.Dead && m.Life > 0 && IsSummonedVariety(m, summon)) count++;
         }
         return count;
     }
@@ -151,7 +243,7 @@ public static partial class Game
     {
         if (summon.Limit <= 0) return [];
         var living = player.Area.Monsters.Where(p => p.Value.SummonerId == summoner && !p.Value.Dead && p.Value.Life > 0
-            && p.Value.Variety?.Row == summon.Variety).Select(p => p.Key).Order().ToList();
+            && IsSummonedVariety(p.Value, summon)).Select(p => p.Key).Order().ToList();
         int surplus = living.Count + Math.Min(incoming, summon.Limit) - summon.Limit;
         return surplus > 0 ? living.GetRange(0, Math.Min(surplus, living.Count)) : [];
     }

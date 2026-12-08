@@ -39,10 +39,31 @@ public static partial class Game
         shares.FirstOrDefault(s => ReferenceEquals(s.Player, player))?.Multiplier ?? 1;
 
     public static void ShareKill(Player host, uint id, SpawnedMonster m, MonsterCatalog.Variety variety,
-        (int X, int Y) at, IReadOnlyList<PartyExperienceShare> shares)
+        (int X, int Y) at, IReadOnlyList<PartyExperienceShare> shares, double now)
     {
         var instance = host.Instance;
         if (!instance.World.MonsterOrigins.ContainsKey(id)) return; // a player's minion or ally
+        if (host.Summons.Fighters.Count != 0)
+            using (ProjectileMutation(host, advance: false))
+                foreach (var fighter in GuardianGravebindRecipients(host, m, at, now))
+                    ApplyMinionOnKillLocked(host, fighter, m, at, now);
+        foreach (var other in instance.Presence.PlayersExcept(host.Id))
+        {
+            if (other is not { Closed: false, LeavingArea: false } || other.Summons.Fighters.Count == 0
+                || !ReferenceEquals(other.Area, host.Area)) continue;
+            var recipients = GuardianGravebindRecipients(other, m, at, now).ToArray();
+            if (recipients.Length == 0) continue;
+            int epoch = other.ProjectileEpoch;
+            other.KillShares.Enqueue(_ =>
+            {
+                using (ProjectileMutation(other, advance: false))
+                    if (other.ProjectileActive(epoch) && ReferenceEquals(other.Instance, instance))
+                        foreach (var fighter in recipients)
+                            if (!fighter.Monster.Dead && fighter.Monster.Life > 0 && GolemCurrent(other, fighter))
+                                ApplyMinionOnKillLocked(other, fighter, m, at, now);
+                return Task.CompletedTask;
+            });
+        }
         var monster = ModMonster(m, at);
         foreach (var share in shares)
         {
@@ -51,42 +72,59 @@ public static partial class Game
             bool inflictedBleed = m.BleedSourcesAtDeath?.Contains(other.Id) == true;
             other.KillShares.Enqueue(async _ =>
             {
-                if (HardcoreProgressBlocked(other)) return;
-                if (ReferenceEquals(instance, other.Instance)) SoulEaterSoul(other, id, at);
-                await SetQuestFlags(other, QuestFlagsOnKill(other, variety.Id));
-                await CharacterVoiceLines.GrantKillFlags(other, other.Layout.Id, variety.Id);
-                // The kill's quest items: each player gets their own (none for one who has it or is past that quest).
-                await DropQuestItemsForKill(other, variety.Id, at, $"{m.Label} (party kill)");
-                if (!MonsterGivesNoRewards(m))
+                if (HardcoreProgressBlocked(other) || other.Closed || other.LeavingArea) return;
+                if (other.PlayerLife > 0)
                 {
-                    var (xp, gemXp) = ComputeKillExperience(other, m, variety, monster, share.Multiplier);
-                    if (gemXp > 0) await GainGemExperience(other, gemXp);
-                    if (xp > 0) await GainExperience(other, xp, $"party kill: {m.Rarity} {m.Label} (by {CharacterName(host)})");
-                }
-                // Retail party parity: every living party member within kill range receives kill flask charges.
-                if (MonsterGrantsKillFlaskCharges(m))
-                    await GainKillCharges(other, m.Rarity, $"party kill: {m.Rarity} {m.Label}",
-                        BleedingKillFlaskChargesPct(other, inflictedBleed), MarkedKillFlaskGain(other, m));
-                if (!other.Closed && !other.LeavingArea && other.PlayerLife > 0 && !m.CorpseConsumed
-                    && HasGravebind(other) && Dist(other.Walk.Position(AreaTime(other)), at) <= GravebindRadius
-                    && ClaimGravebindPartyKill(m))
-                {
-                    RecordPlayerMonsterKill(other, m, AreaTime(other));
-                    ChargesOnKill(other, m, skillStats: null);
-                    var sources = ReadEquippedLocalKillFlags(other);
-                    QueueBloodRageOnKillLocked(other, m, sources.BloodRage);
-                    if (sources.AnimateWeapon is { } animateWeapon) QueueJorrhastOnKillLocked(other, m, animateWeapon, at);
-                    await GameEvents.RunMonsterKilled(new(other, monster));
-                    await ExplodeOnKill(other, id, m, at);
-                }
-                if (QuestsOf(other).LevelAfterKill(other.Layout.Id, variety.Id) is int level and > 1 && level <= CharacterStats.LevelStarts.Count)
-                {
-                    uint needed = CharacterStats.LevelStarts[level - 1], have;
-                    have = other.Character.Experience;
-                    if (have < needed) await GainExperience(other, needed - have, $"quest: {m.Label} killed, level {level}");
+                    if (ReferenceEquals(instance, other.Instance)) SoulEaterSoul(other, id, at);
+                    if (!MonsterGivesNoRewards(m))
+                    {
+                        var (xp, gemXp) = ComputeKillExperience(other, m, variety, monster, share.Multiplier);
+                        if (gemXp > 0) await GainGemExperience(other, gemXp);
+                        if (xp > 0) await GainExperience(other, xp, $"party kill: {m.Rarity} {m.Label} (by {CharacterName(host)})");
+                    }
+                    // Retail party parity: every living party member within kill range receives kill flask charges.
+                    if (MonsterGrantsKillFlaskCharges(m))
+                        await GainKillCharges(other, m.Rarity, $"party kill: {m.Rarity} {m.Label}",
+                            BleedingKillFlaskChargesPct(other, inflictedBleed), MarkedKillFlaskGain(other, m));
+                    if (!other.Closed && !other.LeavingArea && other.PlayerLife > 0 && !m.CorpseConsumed
+                        && HasGravebind(other) && Dist(other.Walk.Position(AreaTime(other)), at) <= GravebindRadius
+                        && ClaimGravebindPartyKill(m))
+                    {
+                        RecordPlayerMonsterKill(other, m, AreaTime(other));
+                        ChargesOnKill(other, m, skillStats: null);
+                        var sources = ReadEquippedLocalKillFlags(other);
+                        QueueBloodRageOnKillLocked(other, m, sources.BloodRage);
+                        if (sources.AnimateWeapon is { } animateWeapon) QueueJorrhastOnKillLocked(other, m, animateWeapon, at);
+                        await GameEvents.RunMonsterKilled(new(other, monster));
+                        await ExplodeOnKill(other, id, m, at);
+                    }
+                    if (!other.Closed && !other.LeavingArea && other.PlayerLife > 0
+                        && QuestsOf(other).LevelAfterKill(other.Layout.Id, variety.Id) is int level and > 1
+                        && level <= CharacterStats.LevelStarts.Count)
+                    {
+                        uint needed = CharacterStats.LevelStarts[level - 1], have;
+                        have = other.Character.Experience;
+                        if (have < needed) await GainExperience(other, needed - have, $"quest: {m.Label} killed, level {level}");
+                    }
                 }
             });
         }
+        // The kill's quest credit, drops, voice flags and effects for every other player in the instance (including one
+        // who died just before the boss fell or stood outside experience range): kill flags, quest item drops, a
+        // multi-boss fight's flags, the room NPC the death frees, an area now cleared and the Voidstone follow from
+        // the instance's monsters being dead, as they do for the killer (QuestEngine.ShareQuestKillEffects).
+        foreach (var peer in instance.Presence.PlayersExcept(host.Id))
+            if (peer is { Closed: false, LeavingArea: false, Connection.PlayerSent: true } other && ReferenceEquals(other.Instance, instance))
+                other.KillShares.Enqueue(async _ =>
+                {
+                    if (other.Closed || other.LeavingArea || !ReferenceEquals(other.Instance, instance) || HardcoreProgressBlocked(other))
+                        return;
+                    await SetQuestFlags(other, QuestFlagsOnKill(other, variety.Id));
+                    await CharacterVoiceLines.GrantKillFlags(other, other.Layout.Id, variety.Id);
+                    // The kill's quest items: each player gets their own (none for one who has it or is past that quest).
+                    await DropQuestItemsForKill(other, variety.Id, at, $"{m.Label} (party kill)");
+                    await ShareQuestKillEffects(other, m, variety, at);
+                });
     }
 
     // A hit has an exact killing skill. On a degeneration death, the oldest active effect supplies the loot modifiers.
@@ -120,13 +158,17 @@ public static partial class Game
     public static async Task DotKilled(Player player, uint id,
         SpawnedMonster m)
     {
-        if (m.LastHitBy is { } by && !ReferenceEquals(by, player) && !by.Closed && !by.LeavingArea && ReferenceEquals(by.Instance, player.Instance))
+        if (OtherDotKillOwner(player, m) is { } by)
         {
             by.KillShares.Enqueue(_ => MonsterKilled(by, id, m, byHit: false));
             return;
         }
         await MonsterKilled(player, id, m, byHit: false);
     }
+
+    static Player? OtherDotKillOwner(Player player, SpawnedMonster monster) =>
+        monster.LastHitBy is { Closed: false, LeavingArea: false } by
+            && !ReferenceEquals(by, player) && ReferenceEquals(by.Instance, player.Instance) ? by : null;
 
     // To every other client in the instance that has the object (and has it awake), through its own send gate. A
     // client without it cannot read a message about it: an object's component update (0x2bc) is read by the object's

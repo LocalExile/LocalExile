@@ -30,6 +30,7 @@ public static partial class Game
         public double PowerUntil = double.NegativeInfinity;
         public double LastEnduranceTickAt = double.NegativeInfinity;
         public double LastDaemonPulseAt = double.NegativeInfinity;
+        public double LastMapChargeTickAt = double.NegativeInfinity;
         public bool HasChargedMod, HasEnragingMod, ModFlagsChecked;
         public int AppliedEndurance, AppliedFrenzy, AppliedPower;
         public readonly Dictionary<uint, int> StatBuffer = new(6);
@@ -155,10 +156,13 @@ public static partial class Game
 
     static void GainMonsterHitChargesLocked(GameArea area, uint id, SpawnedMonster monster, double now, Random random)
     {
+        if (RandomRolls.Chance(monster.Effects[Stat.AddEnduranceChargeOnSkillHitPct], 100, random))
+            GrantEnduranceOnSkillHitLocked(area, id, monster, now);
+
         if (ItemEffectRules.Enabled)
         {
             foreach (var (stat, type) in ItemEffectRules.Current.MonsterHitCharges)
-                if (RandomRolls.Chance(monster.Effects[stat], 100, random))
+                if (stat != Stat.AddEnduranceChargeOnSkillHitPct && RandomRolls.Chance(monster.Effects[stat], 100, random))
                     GrantMonsterChargeLocked(area, id, monster, type, now);
             return;
         }
@@ -168,6 +172,24 @@ public static partial class Game
         if (monster.Effects[Stat.AddPowerChargeOnSkillHitPct] is > 0 and var power
             && RandomRolls.Chance(power, 100, random))
             GrantMonsterChargeLocked(area, id, monster, ChargeType.Power, now);
+    }
+
+    static void GrantEnduranceOnSkillHitLocked(GameArea area, uint id, SpawnedMonster source, double now)
+    {
+        GrantMonsterChargeLocked(area, id, source, ChargeType.Endurance, now);
+        if (source.Effects[Stat.MonsterShareChargesWithPack] == 0) return;
+
+        // The arena trio is placed as distinct boss objects outside ordinary monster packs.
+        bool gladiator = source.Variety is { } variety && DaressoKaomEncounters.GladiatorTrio.Contains(variety.Id);
+        if (!gladiator && source.PackId <= 0) return;
+        foreach (var (allyId, ally) in area.Monsters)
+        {
+            if (allyId == id) continue;
+            bool samePack = gladiator
+                ? ally.Variety is { } member && DaressoKaomEncounters.GladiatorTrio.Contains(member.Id)
+                : ally.PackId == source.PackId;
+            if (samePack) GrantMonsterChargeLocked(area, allyId, ally, ChargeType.Endurance, now);
+        }
     }
 
     static void GainMonsterChargeWhenHitLocked(Player player, SpawnedMonster monster, double now)
@@ -289,6 +311,9 @@ public static partial class Game
             if (!m.Hostile || m.Dead || m.Life == 0) continue;
 
             bool hasEnduranceGen = m.Effects[Stat.GainEnduranceChargePerSecondIfHaveBeenHitRecently] > 0;
+            bool hasMapChargeGen = m.Effects[Stat.MapMonstersGainXFrenzyChargesEvery20Seconds] > 0
+                || m.Effects[Stat.MapMonstersGainXEnduranceChargesEvery20Seconds] > 0
+                || m.Effects[Stat.MapMonstersGainXPowerChargesEvery20Seconds] > 0;
             bool hasState = MonsterCharges.TryGetValue(m, out var state);
             if (!hasState)
             {
@@ -306,7 +331,7 @@ public static partial class Game
                         }
                     }
                 }
-                if (!hasEnduranceGen && !hasDaemonMod) continue;
+                if (!hasEnduranceGen && !hasMapChargeGen && !hasDaemonMod) continue;
                 state = GetOrCreateChargeState(m);
             }
 
@@ -345,6 +370,22 @@ public static partial class Game
                     double dx = at.X - origin.X, dy = at.Y - origin.Y;
                     if (dx * dx + dy * dy <= r2)
                         GrantMonsterChargeLocked(area, allyId, ally, pulseType, now);
+                }
+            }
+
+            if (hasMapChargeGen)
+            {
+                if (double.IsNegativeInfinity(state.LastMapChargeTickAt))
+                    state.LastMapChargeTickAt = now;
+                else if (now - state.LastMapChargeTickAt >= 20.0)
+                {
+                    state.LastMapChargeTickAt = now;
+                    int frenzyGain = m.Effects[Stat.MapMonstersGainXFrenzyChargesEvery20Seconds];
+                    int enduranceGain = m.Effects[Stat.MapMonstersGainXEnduranceChargesEvery20Seconds];
+                    int powerGain = m.Effects[Stat.MapMonstersGainXPowerChargesEvery20Seconds];
+                    if (frenzyGain > 0) GrantMonsterChargeLocked(area, id, m, ChargeType.Frenzy, now, frenzyGain);
+                    if (enduranceGain > 0) GrantMonsterChargeLocked(area, id, m, ChargeType.Endurance, now, enduranceGain);
+                    if (powerGain > 0) GrantMonsterChargeLocked(area, id, m, ChargeType.Power, now, powerGain);
                 }
             }
 

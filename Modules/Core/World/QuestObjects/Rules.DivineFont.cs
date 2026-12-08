@@ -100,6 +100,9 @@ static partial class QuestobjectsRules
         }
     }
 
+    /// <summary>A Divine Font window is open for the player (C→S 0x0245 is also Jun's Unveiling choice).</summary>
+    internal static bool HasDivineFontSession(Player player) => TryGetDivineFontSession(player) is not null;
+
     static DivineFontSession? TryGetDivineFontSession(Player player)
     {
         if (!DivineFontSessions.TryGetValue(player.Instance, out var byChar)) return null;
@@ -123,8 +126,8 @@ static partial class QuestobjectsRules
     }
 
     // The Ascendancy Chamber's Divine Font (Metadata/Terrain/Labyrinth/Objects/LabyrinthBlessingBench):
-    // once Izaro is defeated in this instance, send S→C 0x0246 (LabyrinthCraftOptions) to populate and open
-    // LabyrinthCraftingWindow (0x140bc9a23, bound to PlayerInventories.CraftingBench row 16).
+    // once Izaro is defeated in this instance, send S→C 0x0246 (LabyrinthCraftOptions) to populate
+    // LabyrinthCraftingWindow (0x140bc9a23, bound to PlayerInventories.CraftingBench row 16), then 0x007b kind 7 to open it.
     internal static async Task UseDivineFont(Player player)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
@@ -136,6 +139,7 @@ static partial class QuestobjectsRules
         }
         var session = GetOrCreateDivineFontSession(player, tier);
         await SendDivineFontOptions(player, session);
+        await SendFont(player, InstanceWaypoints.OpenUi(InstanceWaypoints.LabyrinthCraftingUi), "0x007b open the Divine Font");
         List<Item> pending;
         lock (session.Gate)
         {
@@ -316,6 +320,23 @@ static partial class QuestobjectsRules
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
         if (TryGetDivineFontSession(player) is not { } session) return;
+        // The client numbers the offered gems from 1 and sends 0 when the player declines them ("Are you sure you don't
+        // want to transform this gem?"), which still spends the use: read as 0-based, Confirm (1) was ignored and the
+        // decline (0) transformed the gem (live 2026-12-02).
+        if (choiceIndex == 0)
+        {
+            bool declined;
+            lock (session.Gate)
+            {
+                declined = session.RemainingUses > 0 && session.PendingResults.Count > 0;
+                if (declined) session.ConsumeUse();
+            }
+            if (!declined) return;
+            await SendDivineFontOptions(player, session);
+            await SendFont(player, InstanceLabyrinth.CraftResultOptionsList([]), "0x02a2 Divine Font clear results (declined)");
+            return;
+        }
+        choiceIndex--;
         Item chosen;
         uint expectedItemId;
         Item? expectedItem;

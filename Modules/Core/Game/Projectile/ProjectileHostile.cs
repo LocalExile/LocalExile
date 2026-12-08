@@ -1,9 +1,14 @@
 using System.Net.Sockets;
 using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Login;
+using GameServer.Core.World;
 
 public static partial class Game
 {
+    internal const int IgnaVaalFireball = 3368;
+    internal const int AntalieVaalBurningArrow = 3379;
+    internal const int AntalieIceShot = 2275;
+
     // Development fallback for lobbed skills without a radius stat, in cells. The Sand Spitter's native straight
     // projectile uses direct contact and never this fallback.
     public const double MonsterMortarRadiusCells = 10;
@@ -15,6 +20,11 @@ public static partial class Game
     /// <summary>The switch for a monster turning to a shot it aims afresh (MonsterProjectileUse).</summary>
     public static bool TurnToShot = true;
 
+    internal static bool IsToruulSpectralThrow(int effect) => effect is 2915 or 2916;
+
+    // Match the native override's absolute percentage of the shared deceleration.
+    internal static double ToruulDeceleration(int value) => value > 0 ? value / 100d : 1;
+
     /// <summary>The use for a monster's ranged attack released now: native straight mortars retain their ordered aim;
     /// other shots target the player's current cell. A
     /// mortar lands there and damages the area; a straight shot flies on past it. Team 2, so only the player (and friendly
@@ -25,9 +35,24 @@ public static partial class Game
     public static ProjectileUse MonsterProjectileUse(ProjectileSession session, uint id, SpawnedMonster m, MonsterAttack a,
         SkillCatalog.MonsterProjectileInfo projectile, int action, uint? aimedActor = null,
         (int X, int Y)? orderedAim = null, ushort sequence = MonsterActionSequence, (int X, int Y)? releasedFrom = null,
-        bool turn = false)
+        bool turn = false, bool hideVisual = false)
     {
         var player = session.Player;
+        if (a.Effect == 4548)
+        {
+            const int bloodEffect = 5717;
+            var stats = NativeMonsterSkillStats(SkillsFor(player), bloodEffect, m.Level);
+            int Get(uint key) => NativeMonsterStat(stats, key);
+            int variation = Get(Stat.GroundBloodArtVariation);
+            if (GroundKindOf("Blood", variation) is { ArtCells: > 0 } blood
+                && Get(Stat.BaseSkillEffectDuration) is > 0 and var duration
+                && Get(Stat.BasePhysicalDamageToDealPerMinute) is > 0 and var damage)
+            {
+                double radius = SkillArea.Radius((int)Math.Round(blood.ArtCells), Get, spell: true);
+                a = a with { Ground = new("Blood", variation,
+                    new Dictionary<uint, int> { [Stat.BasePhysicalDamageTakenPerMinute] = damage }, radius, duration / 1000d) };
+            }
+        }
         double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
         // A shot released from an object of the monster's (its trap) leaves that object, not the monster's hand.
         var from = ProjectileSession.Vector(releasedFrom ?? m.Walk.Position(now));
@@ -42,17 +67,29 @@ public static partial class Game
                 MathF.Atan2((float)(aim.X - from.X), (float)(from.Y - aim.Y)), locked: false), null);
         var effects = m.Effects;
         int? grantedEffect = a.Effect ?? a.ReleaseEffect;
+        bool toruulThrow = grantedEffect is int throwEffect && IsToruulSpectralThrow(throwEffect);
         var skill = grantedEffect is int sourceEffect ? NativeMonsterSkillStats(SkillsFor(player), sourceEffect, m.Level) : null;
         int SkillStat(uint key) => NativeMonsterStat(skill, key);
         int count = (int)Math.Clamp((long)projectile.Count + effects.AdditionalProjectiles - m.Mods.Effects.AdditionalProjectiles
             + SkillStat(Stat.NumberOfAdditionalArrows), 1, 256);
         projectile = projectile with { Count = count };
         int EffectStat(uint id) => effects[id];
+        int nativeEffect = grantedEffect ?? -1;
+        bool ballLightning = MonsterBallLightningArt(nativeEffect) is not null;
         bool scaleAnimation = SkillStat(Stat.MortarProjectileScaleAnimationSpeedInsteadOfProjectileSpeed) != 0;
         int IncreasedSpeed(uint key) => scaleAnimation ? 0 : EffectStat(key);
         int RawSpeed(uint key) => scaleAnimation ? 0 : ActorScale.Saturate((long)EffectStat(key) + SkillStat(key));
         double speed = Math.Max(0.1, ProjectileSpeed.CellsPerSecond(projectile.Speed, IncreasedSpeed, RawSpeed,
             Environment.GetEnvironmentVariable("Game_PROJECTILE_SPEED")));
+        bool greustBarrage = a.Effect == BossMoves.GreustSpearBarrageEffect;
+        if (greustBarrage)
+        {
+            var random = AreaRng(player);
+            double spread = SkillStat(Stat.GroundSlamConeAngleOverride) * Math.PI / 180;
+            double variation = SkillStat(Stat.ProjectileSpeedVariationPlusPct) / 100d;
+            aim = from + (aim - from).Rotate((random.NextDouble() - .5) * spread);
+            speed = Math.Max(.1, speed * (1 + (random.NextDouble() * 2 - 1) * variation));
+        }
         double distance = Math.Max(1, (aim - from).Length);
         var toward = (aim - from).Unit;
         // The release point: the clip's contact keyframe along the line to the aim (the Spitter's lies 4.2 cells behind a
@@ -86,15 +123,31 @@ public static partial class Game
         var profile = MonsterProjectileProfile(projectile, speed, landing, Math.Max(distance, a.Range) * 1.5 + 5);
         profile = profile with
         {
-            SpeedVariationPercent = Math.Clamp(SkillStat(Stat.ProjectileSpeedVariationPlusPct), 0, 99),
+            // Each Greust spear already rolled its speed at the animation release.
+            SpeedVariationPercent = greustBarrage ? 0 : Math.Clamp(SkillStat(Stat.ProjectileSpeedVariationPlusPct), 0, 99),
+            HideVisual = profile.HideVisual || hideVisual,
         };
+        if (a.Effect == 5572 && a.Summon is not null)
+            profile = profile with { DirectDamage = false, EndArea = null };
         if (!profile.Lobbed)
+        {
+            bool alwaysPierce = nativeEffect == LitaniusCurseNova
+                || EffectStat(Stat.AlwaysPierce) != 0 || EffectStat(Stat.ArrowsAlwaysPierce) != 0
+                || SkillStat(Stat.AlwaysPierce) != 0 || SkillStat(Stat.ArrowsAlwaysPierce) != 0;
+            int pierce = alwaysPierce ? -1 : Math.Clamp(profile.Pierce
+                + EffectStat(Stat.ProjectileNumberOfTargetsToPierce) + EffectStat(Stat.ArrowNumberOfTargetsToPierce)
+                + SkillStat(Stat.ProjectileNumberOfTargetsToPierce) + SkillStat(Stat.ArrowBaseNumberOfTargetsToPierce), 0, 64);
+            int fork = EffectStat(Stat.ProjectilesFork) != 0 || EffectStat(Stat.ArrowsFork) != 0 || SkillStat(Stat.ProjectilesFork) != 0
+                ? Math.Clamp(1 + EffectStat(Stat.NumberOfAdditionalForksBase) + SkillStat(Stat.NumberOfAdditionalForksBase), 1, 4)
+                : profile.Fork;
             profile = profile with
             {
-                Chain = Math.Clamp(EffectStat(Stat.NumberOfChains), 0, 256),
+                Chain = Math.Clamp(EffectStat(Stat.NumberOfChains) + SkillStat(Stat.NumberOfChains), 0, 256),
                 TerrainChainChance = Math.Clamp(EffectStat(Stat.ProjectileChainFromTerrainChancePct), 0, 100),
-                Pierce = EffectStat(Stat.AlwaysPierce) != 0 || SkillStat(Stat.AlwaysPierce) != 0 ? -1 : profile.Pierce,
+                Pierce = pierce,
+                Fork = fork,
             };
+        }
         if (!profile.Lobbed && SkillStat(Stat.FixedProjectileSpread) != 0) profile = NativeVolley(profile, SkillStat);
         if (a.Effect == 6184)
         {
@@ -161,25 +214,76 @@ public static partial class Game
             profile = IceSpearForms("IceSpear", profile, SkillStat);
         if (a.Effect is int effect && SkillsFor(player).EffectId(effect) is { } effectId && effectId.Contains("TornadoShot", StringComparison.Ordinal))
             profile = MonsterTornadoShot(profile, (aim - origin).Length, SkillsFor(player).EffectStats(effect, m.Level));
+        if (nativeEffect == AntalieVaalBurningArrow && NativeMonsterStat(skill, Stat.VaalBurningArrowExplodeOnHit) != 0)
+        {
+            int Own(uint key) => NativeMonsterStat(skill, key);
+            double blastRadius = SkillArea.Radius(SkillArea.BaseRadius("VaalBurningArrow", Own), Own, spell: false)
+                * (effects.AreaScaleFactor > 0 ? effects.AreaScaleFactor : 1);
+            profile = profile with
+            {
+                ContactArea = new("Vaal Burning Arrow explosion", blastRadius)
+                {
+                    CentreOnContactTarget = true,
+                    ExcludeContactTarget = true,
+                    RequiresEnemyHit = true,
+                },
+                ContactAreaReplacesDirectContact = true,
+            };
+        }
+        DamagePacket? coneDamage = null;
+        if (nativeEffect == AntalieIceShot)
+        {
+            int Own(uint key) => NativeMonsterStat(skill, key);
+            var ice = GatewayProjectileSkillProfiles.Resolve("IceShot", projectile.Metadata, Own, speed, attack: true, arrows: true);
+            if (ice.ContactArea is { } cone)
+                profile = profile with { ContactArea = cone with { RequiresEnemyHit = true,
+                    Radius = cone.Radius * (effects.AreaScaleFactor > 0 ? effects.AreaScaleFactor : 1) } };
+            coneDamage = a.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Cold, 100));
+            a = a with { Damage = a.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Cold,
+                    Own(Stat.SkillPhysicalDamagePctToConvertToCold))) };
+        }
+        if (ballLightning)
+        {
+            profile = BallLightningPulses("BallLightning", profile, SkillStat);
+            if (profile.Pulse is { } pulse)
+                profile = profile with
+                {
+                    Pulse = pulse with { Radius = SkillArea.Radius(SkillStat(Stat.ActiveSkillBaseAreaOfEffectRadius), SkillStat, spell: true) },
+                };
+        }
+        if (toruulThrow)
+        {
+            double deceleration = ToruulDeceleration(SkillStat(Stat.SpectralThrowDecelerationOverride));
+            profile = profile with
+            {
+                Legs = _ => new SpectralThrowLegs(speed, deceleration, returnAtWall: true),
+                LegLeash = SpectralThrowLegs.Leash(speed, deceleration),
+                Pierce = -1,
+                Returns = true,
+                ReturnSpeedMultiplier = SpectralThrowLegs.ReturnSpeedMultiplier,
+                HitRule = new(ProjectileHitScope.Projectile),
+            };
+        }
         if (nativeTargets is not null)
             profile = profile with { ContactCells = SkillsFor(player).ProjectileContactCells(projectile.Metadata) };
         var owner = session.ActorKey(id, m);
         double flightCells = projectile.Lobbed ? landing : (aim - origin).Length;
-        var presentation = MonsterProjectilePresentation(SkillsFor(player).Clips(projectile.Metadata), flightCells / speed);
+        var presentation = MonsterProjectilePresentation(SkillsFor(player).Clips(projectile.Metadata), flightCells / profile.Speed);
         if (release?.Point is { } launch) presentation = (presentation ?? new ProjectilePresentation()) with { LaunchHeight = launch.HeightSteps };
         Console.WriteLine($"[gateway] {session.Player.Connection.Remote} monster 0x{id:x} ({m.Label}) releases {projectile.Metadata} from {origin}"
             + $" ({ahead:0.0} cells toward the aim, {(release?.Point is { } up ? up.HeightSteps.ToString() : "default")} steps up"
             + $"{(release is null ? "" : $", clip {release.Clip} at {release.Fraction:0.000} of the attack{(release.FacesAway ? ", facing away" : "")}")})"
             + $" aim={aim}{(projectile.Lobbed ? $" lands at {target} ({landing:0.0} cells)" : "")}");
         return new ProjectileUse(profile, owner, owner, 2, origin, target)
-            { ProjectileTargets = nativeTargets,
+            { ProjectileTargets = nativeTargets, ReturnAnchor = toruulThrow ? owner : null,
                 TargetPierce = target => target.Id == player.Id && PlayerStat(player, Stat.ProjectilesAlwaysPierceYou) != 0,
                 Payload = new HostileProjectileOffense(id, m, a, action, $"{m.Label} {projectile.Metadata}")
-                    { Presentation = presentation, Sequence = sequence,
+                    { Presentation = presentation, Sequence = sequence, AreaDamage = coneDamage,
                         MinionDamageFactor = Math.Max(0, 1 + SkillStat(Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d),
                         CloseRangePenaltyPct = Math.Clamp(SkillStat(Stat.MonsterReversePointBlankDamageMinusPctAtMinimumRange), 0, 100),
                         SecondFormCriticalIncreasePct = secondFormCritical,
-                        OnEnd = a.Ground is null ? null : at => LeaveSkillGround(player, id, a, at) } };
+                        OnEnd = a.Effect == 5572 && a.Summon is { } orb ? at => MonsterSummon(player, id, m, orb, at)
+                            : a.Ground is null ? null : at => LeaveSkillGround(player, id, a, at) } };
     }
 
     /// <summary>The flight the server simulates for a monster's shot. A lobbed shot's range is its landing distance; a
@@ -288,13 +392,48 @@ public static partial class Game
     public static void LaunchMonsterProjectile(Player player,
         uint id, SpawnedMonster m, MonsterAttack a, SkillCatalog.MonsterProjectileInfo projectile, int action,
         (int X, int Y)? orderedAim = null, double? releaseAt = null, ushort sequence = MonsterActionSequence,
-        bool turn = false, (int X, int Y)? releasedFrom = null)
+        bool turn = false, (int X, int Y)? releasedFrom = null, bool hideVisual = false)
     {
         var session = ProjectilesFor(player);
         session.Advance();
         session.Schedule(releaseAt is { } at ? ProjectileRuntime.Time(at) : session.Runtime.Now,
             () => MonsterActionCurrent(player, id, m, action) && !InGracePeriod(player),
-            () => MonsterProjectileUse(session, id, m, a, projectile, action, orderedAim: orderedAim, sequence: sequence, turn: turn, releasedFrom: releasedFrom));
+            () => MonsterProjectileUse(session, id, m, a, projectile, action, orderedAim: orderedAim, sequence: sequence,
+                turn: turn, releasedFrom: releasedFrom, hideVisual: hideVisual));
+    }
+
+    static void LaunchMonsterFireballSpiral(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
+        SkillCatalog.MonsterProjectileInfo fireball, int action, (int X, int Y) aim, ushort sequence)
+    {
+        var stats = NativeMonsterSkillStats(SkillsFor(player), IgnaVaalFireball, monster.Level);
+        int count = NativeMonsterStat(stats, Stat.BaseNumberOfProjectilesInSpiralNova);
+        int span = NativeMonsterStat(stats, Stat.ProjectileSpiralNovaTimeMs);
+        double sweep = NativeMonsterStat(stats, Stat.ProjectileSpiralNovaAngle) * Math.PI / 180;
+        var session = ProjectilesFor(player);
+        if (!session.Active || count <= 0 || span <= 0) return;
+        session.Advance();
+        long start = session.Runtime.Now;
+        ProjectileUse? captured = null;
+        for (int index = 0; index < count; index++)
+        {
+            double fraction = index / (double)count;
+            session.Schedule(start + ProjectileRuntime.Time(fraction * span / 1000d),
+                () => session.Active && MonsterPresent(player, id, monster) && monster.Hostile
+                    && (captured is not null || MonsterActionCurrent(player, id, monster, action)),
+                () =>
+                {
+                    if (captured is null)
+                    {
+                        var use = MonsterProjectileUse(session, id, monster, attack, fireball, action, orderedAim: aim,
+                            sequence: sequence, releasedFrom: monster.Walk.Position(AreaTime(player)));
+                        captured = use with { ProjectileTargets = null,
+                            Profile = use.Profile with { Count = 1, SpreadRadians = 0, HideVisual = false } };
+                    }
+                    var line = captured.Aim - captured.Origin;
+                    var direction = (line.Length > 0 ? line.Unit : new ProjectileVector(1, 0)).Rotate(fraction * sweep);
+                    return captured with { Aim = captured.Origin + direction * captured.Profile.Range };
+                });
+        }
     }
 
     // Called under the XP -> Monsters lock by the runtime. Only the player takes a monster's projectile; a friendly monster in
@@ -305,7 +444,8 @@ public static partial class Game
         var player = session.Player;
         if (OwnedFighter(player, contact.Target.Id) is { } golem)
         {
-            bool landed = GolemTakeHitLocked(player, golem, shot.MonsterId, shot.Monster, shot.Attack with { Damage = shot.Attack.Damage.Scale(shot.ContactMultiplier(contact) * shot.MinionDamageFactor) },
+            bool landed = GolemTakeHitLocked(player, golem, shot.MonsterId, shot.Monster,
+                HostileContactAttack(shot, contact, shot.ContactMultiplier(contact) * shot.MinionDamageFactor),
                 Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond), area: contact.IsArea || shot.Attack.Projectile?.Lobbed == true);
             session.Enqueue(() => PublishMinionOutcomes(player));
             return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
@@ -313,7 +453,7 @@ public static partial class Game
         if (player.Companion is { } comp && comp.EntityId == contact.Target.Id && CompanionAliveInArea(player, comp))
         {
             bool landed = CompanionTakeEnemyHitLocked(player, comp, shot.MonsterId, shot.Monster,
-                shot.Attack with { Damage = shot.Attack.Damage.Scale(shot.ContactMultiplier(contact) * shot.MinionDamageFactor) },
+                HostileContactAttack(shot, contact, shot.ContactMultiplier(contact) * shot.MinionDamageFactor),
                 Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond),
                 area: contact.IsArea || shot.Attack.Projectile?.Lobbed == true);
             session.Enqueue(() => PublishMinionOutcomes(player));
@@ -334,7 +474,8 @@ public static partial class Game
                 if (totems[i].Id == contact.Target.Id)
                 {
                     double now = contact.At / (double)ProjectileRuntime.QuantaPerSecond;
-                    return TotemTakeHitLocked(player, totems[i], shot.MonsterId, shot.Monster, shot.Attack, now, shot.ContactMultiplier(contact))
+                    return TotemTakeHitLocked(player, totems[i], shot.MonsterId, shot.Monster,
+                        HostileContactAttack(shot, contact, 1), now, shot.ContactMultiplier(contact))
                         ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
                 }
             return ProjectileHitResult.Miss;
@@ -362,13 +503,18 @@ public static partial class Game
         double now = Math.Max(contact.At / (double)ProjectileRuntime.QuantaPerSecond, AreaTime(player));
         var here = player.Walk.Position(now);
         var from = ((int)Math.Round(contact.Position.X), (int)Math.Round(contact.Position.Y));
-        var attack = shot.Attack with
+        return CommitMonsterHitLocked(player, shot.MonsterId, shot.Monster, HostileContactAttack(shot, contact, shot.ContactMultiplier(contact)), now, here, from,
+            checkRange: false, sequence: shot.Sequence);
+    }
+
+    static MonsterAttack HostileContactAttack(HostileProjectileOffense shot, ProjectileDamage contact, double multiplier)
+    {
+        var damage = contact.IsArea && shot.AreaDamage is { } area ? area : shot.Attack.Damage;
+        return shot.Attack with
         {
-            Damage = shot.Attack.Damage.Scale(shot.ContactMultiplier(contact)),
+            Damage = damage.Scale(multiplier),
             ProjectileFormCriticalIncreasePct = contact.Projectile.Form == 0 ? 0 : shot.SecondFormCriticalIncreasePct,
         };
-        return CommitMonsterHitLocked(player, shot.MonsterId, shot.Monster, attack, now, here, from,
-            checkRange: false, sequence: shot.Sequence);
     }
 }
 
@@ -377,6 +523,7 @@ public static partial class Game
 /// the flight reaches the player, or, for a mortar, when it lands on them.</summary>
 public sealed record HostileProjectileOffense(uint MonsterId, SpawnedMonster Monster, MonsterAttack Attack, int Action, string Label)
 {
+    public DamagePacket? AreaDamage { get; init; }
     public double MinionDamageFactor { get; init; } = 1;
     public int CloseRangePenaltyPct { get; init; }
     public int SecondFormCriticalIncreasePct { get; init; }

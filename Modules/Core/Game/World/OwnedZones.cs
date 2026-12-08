@@ -7,7 +7,7 @@ using System.Runtime.CompilerServices;
 /// lock, as the movement phase that updates them.
 /// </summary>
 /// <summary>What a kept zone is for; the key tells the zones of one kind apart (a skill, an aura row, an object id).</summary>
-public enum ZoneKind { EnemyAuras, SharedAuras, FlaskGrounds, MinionAura, Sight, MonsterSight, TotemAuras, ShrineCloud, CursedCorpses, RejuvenationTotemAllies, SurveillanceTotems }
+public enum ZoneKind { EnemyAuras, SharedAuras, FlaskGrounds, MinionAura, Sight, MonsterSight, TotemAuras, ShrineCloud, CursedCorpses, RejuvenationTotemAllies, SurveillanceTotems, MinionEnemyAura }
 
 public static partial class Game
 {
@@ -39,7 +39,7 @@ public static partial class Game
                 KeptZone? made = null;
                 var zone = new Zone
                 {
-                    Follows = rules.Follows, At = at, Radius = () => made!.Radius, Reach = rules.Reach,
+                    Owner = new EntityId(owner), Follows = rules.Follows, At = at, Radius = () => made!.Radius, Reach = rules.Reach,
                     Entered = rules.Changed, Left = rules.Changed,
                 };
                 zones[(owner, kind, key)] = kept = made = new(zone);
@@ -60,6 +60,17 @@ public static partial class Game
     /// <summary>Removes every zone of one kind of the owner (an aura's owner left, a minion ended). In the area's frame.</summary>
     public static void DropZones(Player player, uint owner, ZoneKind kind) =>
         SyncZones(player, owner, kind, [], new(_ => null));
+
+    /// <summary>Removes every zone of every kind owned by <paramref name="owner"/> (a player left the area). In the area's frame.</summary>
+    public static void DropAllZones(Player player, uint owner)
+    {
+        if (player.Frames.Area is not { } area || !ZoneTables.TryGetValue(area, out var table)) return;
+        foreach (var entry in table.Zones.Where(z => z.Key.Owner == owner).ToArray())
+        {
+            area.Zones.Remove(entry.Value.Zone);
+            table.Zones.Remove(entry.Key);
+        }
+    }
 
     /// <summary>Whether <paramref name="id"/> is inside the owner's zone of that kind and key. In the area's frame.</summary>
     public static bool InZone(Player player, uint owner, ZoneKind kind, uint key, uint id) =>

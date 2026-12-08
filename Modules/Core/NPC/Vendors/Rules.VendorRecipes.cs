@@ -268,7 +268,7 @@ sealed partial class VendorRecipes
         foreach (var gem in pool.Where(i => i.Type.Components.Contains("SkillGem")))
         {
             if (gem.Left == 0 || gem.Item.Corrupted || gem.Item.Mirrored || _catalog.Gem(gem.Type) is not { } info) continue;
-            if (info.Variant(gem.Item.GemVariant).Effect2 >= 0) continue;
+            if (info.IsVaal) continue;
             int level = info.Level(gem.Item.GemExperience);
             int target = level;
             bool quality = false;
@@ -324,7 +324,7 @@ sealed partial class VendorRecipes
         // Seven Vaal gems and one Sacrifice fragment (never Mortal fragments).
         while (true)
         {
-            var gems = pool.Where(i => i.Left > 0 && _catalog.Gem(i.Type) is { } g && g.Variant(i.Item.GemVariant).Effect2 >= 0).Take(7).ToArray();
+            var gems = pool.Where(i => i.Left > 0 && _catalog.Gem(i.Type) is { IsVaal: true }).Take(7).ToArray();
             var fragment = Find(i => i.Type.Id.Contains("VaalFragment") && !i.Type.Id.Contains("VaalFragment2"));
             if (gems.Length != 7 || fragment is null) break;
             Use("Vaal Orb", [.. gems, fragment]); Money("Vaal Orb");
@@ -341,7 +341,9 @@ sealed partial class VendorRecipes
         RareSets(pool, Money, Use);
 
         // Reroll three identical unique variants; explicit identities, not just the shared base type, must match.
-        foreach (var group in pool.Where(i => i.Left > 0 && i.Item.Rarity == ItemRarity.Unique && !i.Item.Corrupted && !i.Item.Mirrored && Empty(i.Item))
+        // Foulborn uniques are not rerolled (3.27.0c disabled the 3-to-1 recipe for them).
+        foreach (var group in pool.Where(i => i.Left > 0 && i.Item.Rarity == ItemRarity.Unique && !i.Item.Corrupted && !i.Item.Mirrored
+                     && !i.Item.Foulborn && Empty(i.Item))
                      .GroupBy(i => (i.Item.TypeHash, Mods: string.Join(',', i.Item.Mods.Where(m => m.Section == ModSection.Explicit).Select(m => m.Hash).Order()),
                          Name: string.Join(',', i.Item.NameWords))))
         {
@@ -350,11 +352,13 @@ sealed partial class VendorRecipes
             {
                 var used = list.Take(3).ToArray();
                 var source = used.OrderBy(i => i.Item.ItemLevel).First();
-                var mods = source.Item.Mods.Where(m => m.Section == ModSection.Explicit)
-                    .Select(m => _catalog.Mods.ByHash(m.Hash)?.Roll(m.Section, rng) ?? m).ToList();
-                mods.InsertRange(0, ItemCatalog.Create(source.Type).Mods);
+                // Only the explicit mods are rerolled; the unique's own implicit, enchant and hidden mods stay (a unique's
+                // implicit is not the base type's, so the base's must not be put back).
+                var mods = source.Item.Mods
+                    .Select(m => m.Section == ModSection.Explicit && _catalog.Mods.ByHash(m.Hash) is { } definition ? definition.Roll(m.Section, rng) : m)
+                    .ToList();
                 var rerolled = source.Item with { Mods = mods, Quality = 0, Sockets = [], Links = null, Identified = false, Price = [] };
-                rewards.Add(UniqueCatalog.WithUniqueSockets(rerolled, source.Type, _catalog, rng, fixedOnly: true));
+                rewards.Add(UniqueCatalog.WithUniqueSockets(rerolled, source.Type, _catalog, rng, fixedOnly: false));
                 Use("three identical uniques", used); list.RemoveRange(0, 3);
             }
         }
@@ -375,7 +379,9 @@ sealed partial class VendorRecipes
         }
 
         // Same base type in different rarities.
-        foreach (var group in pool.Where(i => i.Left > 0 && i.Type.Components.Contains("Mods")).GroupBy(i => i.Item.TypeHash))
+        // Maps of the generic tiers skip this: three of a tier in any rarity mix are a map upgrade below.
+        foreach (var group in pool.Where(i => i.Left > 0 && i.Type.Components.Contains("Mods")
+                         && !_genericMapUpgrades.Contains(i.Item.TypeHash)).GroupBy(i => i.Item.TypeHash))
             while (true)
             {
                 var set = new[] { ItemRarity.Normal, ItemRarity.Magic, ItemRarity.Rare }
@@ -392,9 +398,11 @@ sealed partial class VendorRecipes
                 }
             }
 
-        // Five matching magic/rare bases; neither socketed contents nor special components may disappear.
+        // Five matching magic/rare bases (maps: only corrupted ones, never Valdo's); neither socketed contents nor special components may disappear.
         foreach (var group in pool.Where(i => i.Left > 0 && i.Type.Components.Contains("Mods") && Empty(i.Item)
-                         && i.Item.Rarity is ItemRarity.Magic or ItemRarity.Rare).GroupBy(i => (i.Item.TypeHash, i.Item.Rarity)))
+                         && i.Item.Rarity is ItemRarity.Magic or ItemRarity.Rare
+                         && (!CurrencyEffects.IsMap(i.Item, i.Type) || (i.Item.Corrupted && i.Type.Id != "Metadata/Items/Maps/MapKeyReliquary")))
+                     .GroupBy(i => (i.Item.TypeHash, i.Item.Rarity)))
         {
             var list = group.ToList();
             while (list.Count >= 5)
@@ -617,13 +625,19 @@ sealed partial class VendorRecipes
             if (uniques.Find(name) is not { } definition || definition.Name != name
                 || uniques.NameWord(definition) is not uint word || Exact(definition.BaseTypeId) is not { } type)
                 return null;
-            return offered.FirstOrDefault(i => i.Left > 0 && i.Type.Hash == type.Hash && i.Item.NameWords.Contains(word));
+            // A Foulborn unique never stands in for its regular version in a recipe (poewiki "Foulborn unique item").
+            return offered.FirstOrDefault(i => i.Left > 0 && !i.Item.Foulborn && i.Type.Hash == type.Hash && i.Item.NameWords.Contains(word));
         }
 
         bool Award(string name, Ingredient[] materials)
         {
             if (uniques.Find(name) is not { } definition || definition.Name != name) return false;
-            byte itemLevel = materials.Min(i => i.Item.ItemLevel);
+            // The reward cannot be below the unique's own minimum level: its base's drop level, the definition's floor and
+            // the drop table's row (UniqueCatalog.Reforge applies the same three against an Ancient Orb).
+            int minimum = Math.Max(Exact(definition.BaseTypeId)?.DropLevel ?? 0, definition.MinDropLevel ?? 0);
+            if (DropDataProvider.Default.Current.UniqueDropLevelsOrEmpty.TryGetValue(definition.Name, out var dropLevel))
+                minimum = Math.Max(minimum, dropLevel.MinDropLevel);
+            byte itemLevel = (byte)Math.Max(materials.Min(i => i.Item.ItemLevel), minimum);
             if (uniques.Create(definition with { ItemLevel = itemLevel }, rng) is not { } reward) return false;
             var influence = materials[0].Item.Influences;
             if (influence is ItemInfluence.Shaper or ItemInfluence.Elder

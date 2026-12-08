@@ -32,7 +32,7 @@ public static partial class Game
             return progress.Completed || MapBossesDefeatedLocked(player, progress);
     }
 
-    static int[] CompletionBosses(string area)
+    internal static int[] CompletionBosses(string area)
     {
         var bosses = (Packs.For(area)?.Bosses ?? []).Select(row => Monsters.Find(row.ToString()))
             .OfType<MonsterCatalog.Variety>().ToArray();
@@ -55,6 +55,24 @@ public static partial class Game
             if (!MapBossesDefeatedLocked(player, progress)) return;
             progress.Completed = true;
         }
+        await MapRunCompleted(player, instance, run);
+    }
+
+    /// <summary>Completes the run of a map without a boss to kill (its rooms cleared: GameEvents.MapObjectiveCompleted).</summary>
+    public static async Task CompleteMapRun(Player player)
+    {
+        if (player.Instance is not { } instance || MapDevice.ForInstance(player) is not { } run) return;
+        var progress = MapRuns.GetValue(instance, _ => new(run.Run, CompletionBosses(run.Area.Id)));
+        lock (progress)
+        {
+            if (progress.Completed) return;
+            progress.Completed = true;
+        }
+        await MapRunCompleted(player, instance, run);
+    }
+
+    static async Task MapRunCompleted(Player player, InstanceState instance, MapDevice.OpenMap run)
+    {
         Console.WriteLine($"[gateway] {run.Owner} map run {run.Run} completed: {run.Area.Id}");
         if (run.PantheonSoul is { } soul)
             await DeliverCapturedSouls(player, run.Owner, soul.VesselItemId);

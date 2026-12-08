@@ -38,11 +38,31 @@ public static partial class Game
             if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0) return false;
             double now = AreaTime(player);
             var activeBuff = player.Area.Buffs.Find(player.Id, buffInstance);
-            // Any live AreaBuffs entry whose BuffDefinitions row is not Removable is rejected immediately.
-            if (activeBuff is null || !IsRemovableBuff(activeBuff.Row)) return false;
+            // Any live AreaBuffs entry whose BuffDefinitions row is not Removable is rejected immediately
+            // (except Crafted Aspect rows 2793..2796 which players may right-click cancel like auras).
+            if (activeBuff is null || (!IsRemovableBuff(activeBuff.Row) && !IsCraftedAspectBuffRow(activeBuff.Row))) return false;
             if (CancelCooldownTriggerLocked(player, activeBuff))
             {
                 if (publish) postPublish = () => SendOwnAuraChanges(player);
+                return true;
+            }
+            if (CancelCraftedAspectLocked(player, activeBuff, out bool aspectReservesLife))
+            {
+                if (publish) postPublish = async () =>
+                {
+                    PresentStats(player);
+                    PresentNearby(player);
+                    await SendOwnAuraChanges(player);
+                    if (aspectReservesLife)
+                    {
+                        int reservedLife = ReservedLife(player);
+                        await SendWorldRecord(player, player.Id,
+                            InstanceProtocol.LifeUpdate(player.Id, player.PlayerLife, (uint)reservedLife),
+                            $"0x01b1 player life {player.PlayerLife}/{player.Pools.Life}, {reservedLife} reserved (crafted aspect cancelled)");
+                    }
+                    await SendPlayerMana(player,
+                        $"0x01b1 player mana {player.PlayerMana}/{player.Pools.Mana}, {ReservedMana(player)} reserved (crafted aspect cancelled)");
+                };
                 return true;
             }
             if (CancelCorruptingFeverLocked(player, activeBuff)) return true;
@@ -193,10 +213,7 @@ public static partial class Game
                 && (player.SupportGems.ArcaneSurgeActiveAt(now) || player.SupportGems.PresentedArcaneSurge != 0))
             {
                 var sg = player.SupportGems;
-                sg.ArcaneSurgeUntil = 0;
-                sg.ArcaneSurgeShownUntil = 0;
-                sg.ArcaneSurgeCastSpeedPct = 0;
-                sg.ArcaneSurgeManaRegenPct = 0;
+                sg.ClearArcaneSurge();
                 sg.ArcaneSurgeBuff = 0;
                 sg.PresentedArcaneSurge = 0;
                 sg.ArcaneSurgeRefresh = false;

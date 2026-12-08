@@ -1,5 +1,6 @@
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 using GameServer.Data.Terrain.Generation;
 using static Game;
 
@@ -26,7 +27,7 @@ public static class CampaignChests
     };
 
     sealed record ChestDef(string Id, string Name, string Model, IReadOnlyList<string> Components, int States,
-        int MinLevel, int MaxLevel, ChestTier Tier);
+        int MinLevel, int MaxLevel, ChestTier Tier, bool WoodenBarrel);
 
     sealed record ClusterDef(string Id, IReadOnlyList<(ChestDef Chest, int Weight)> Entries, int MinCount, int MaxCount, int Radius);
 
@@ -39,7 +40,13 @@ public static class CampaignChests
         public readonly SemaphoreSlim Gate = new(1, 1);
         public List<PlacedChest>? Chests;
         public readonly Dictionary<uint, bool> Shown = [];
+        public int RemainingBreakables;
     }
+
+    internal static bool HasBreakables(Player player) =>
+        (player.Instance is { } instance && Areas.TryGetValue(instance, out var area)
+            && Volatile.Read(ref area.RemainingBreakables) > 0)
+        || CampaignDoors.HasRemainingSmashables(player);
 
     static Dictionary<string, ChestDef> Catalog = new(StringComparer.OrdinalIgnoreCase);
     static Dictionary<string, ClusterDef> Clusters = new(StringComparer.OrdinalIgnoreCase);
@@ -129,8 +136,9 @@ public static class CampaignChests
                 int minLevel = row.IntOrNull("MinLevel") ?? 0;
                 int maxLevel = row.IntOrNull("MaxLevel") ?? 100;
                 string name = row.Text("Name") ?? id.Split('/')[^1];
-                var tier = isSpecial ? ChestTier.Rich : ClassifyTier(id, name);
-                var def = new ChestDef(id, name, model, components, states, minLevel, maxLevel, tier);
+                bool woodenBarrel = isOrdinary && IsWoodenBarrel(id);
+                var tier = isSpecial ? ChestTier.Rich : woodenBarrel ? ChestTier.Breakable : ClassifyTier(id, name);
+                var def = new ChestDef(id, name, model, components, states, minLevel, maxLevel, tier, woodenBarrel);
                 catalog[id] = def;
                 if (isSpecial && inheritsFrom is { Length: > 0 } specialParent && SpecialStaticChests.Contains(specialParent))
                     catalog.TryAdd(specialParent, def with { Id = specialParent });
@@ -213,6 +221,10 @@ public static class CampaignChests
         "StatueMakersTools", "ChestGroundDrop", "TidalIsland", "SouthernForest", "VastiriDesert",
     ];
 
+    static bool IsWoodenBarrel(string id) =>
+        id[(id.LastIndexOf('/') + 1)..] is "Barrel1" or "Barrel2" or "Barrel3" or "Barrel4" or "Barrel5"
+            or "Barrel1old" or "Barrel2old" or "Barrel3old" or "Barrel4old" or "Barrel5old";
+
     static ChestTier ClassifyTier(string id, string name)
     {
         id = id[(id.LastIndexOf('/') + 1)..];
@@ -278,7 +290,16 @@ public static class CampaignChests
         await area.Gate.WaitAsync();
         try
         {
-            area.Chests ??= Plan(player);
+            if (area.Chests is null)
+            {
+                area.Chests = Plan(player);
+                int breakables = 0;
+                foreach (var c in area.Chests)
+                    if (Catalog.TryGetValue(c.Type, out var def) && def.Tier == ChestTier.Breakable
+                        && !player.Instance.ChestOpened(c.X, c.Y))
+                        breakables++;
+                Volatile.Write(ref area.RemainingBreakables, breakables);
+            }
             foreach (var chest in area.Chests)
                 await Present(player, area, chest);
         }
@@ -465,7 +486,10 @@ public static class CampaignChests
             area.Shown[chest.Id] = opened;
         }
         if (opened && def.Tier == ChestTier.Breakable) player.RemoveBlocker(chest.Id);
-        else player.SetBlocker(chest.Id, chest.X, chest.Y, 1);
+        // A chest is passed by what passes actors and chests (a Shield Charge's steps, 0x141a6f9b0 tests the Chest component
+        // with 0x140149cd0): live 2026-12-08, a charge stopped at a cluster of crates the client went through.
+        else player.SetObjectBlocker(chest.Id, chest.X, chest.Y, 1,
+            actorOrChest: def.Components.Contains("Actor") || def.Components.Contains("Chest"));
         shown.Add(chest.Id);
     }
 
@@ -510,12 +534,33 @@ public static class CampaignChests
     /// <summary>GameEvents.ChestsOpened: chest-opening warcries open nearby campaign chests and breakables.</summary>
     public static Task OpenNear(Player player, (int X, int Y) at, int radius) => OpenNear(player, at, radius, false);
 
+    /// <summary>GameEvents.BreakablesHit: a skill hit or projectile landing at a point breaks the breakables (barrels,
+    /// pots, urns) and smashable doors within its radius, as a chest-opening warcry does. Chests themselves are not opened by a hit.</summary>
+    public static async Task BreakablesHit(Player player, (int X, int Y) at, int radius)
+    {
+        await OpenNear(player, at, radius, breakablesOnly: true);
+        await CampaignDoors.BreakSmashablesNear(player, at, radius);
+    }
+
+    static (int X, int Y) ResolveSightOrigin(Player player, (int X, int Y) at)
+    {
+        if (player.Layout.Sight is not { } sight) return at;
+        if (at.X >= 0 && at.Y >= 0 && at.X < player.Layout.GridW && at.Y < player.Layout.GridH && sight(at.X, at.Y) >= 1)
+            return at;
+        return player.Layout.Near(at);
+    }
+
     internal static async Task OpenNear(Player player, (int X, int Y) at, int radius, bool breakablesOnly)
     {
         if (player.Instance is not { } instance || !Areas.TryGetValue(instance, out var area) || area.Chests is null) return;
-        await area.Gate.WaitAsync();
+        if (breakablesOnly && Volatile.Read(ref area.RemainingBreakables) <= 0) return;
+        // A hit is a hot path (every projectile end, every attack): it never waits for the chest gate, as
+        // BreakWoodenBarrels does not; what this hit misses, the next one breaks.
+        if (breakablesOnly) { if (!area.Gate.Wait(0)) return; }
+        else await area.Gate.WaitAsync();
         try
         {
+            var sightFrom = breakablesOnly ? ResolveSightOrigin(player, at) : at;
             for (int i = 0; i < area.Chests.Count; i++)
             {
                 var chest = area.Chests[i];
@@ -523,8 +568,63 @@ public static class CampaignChests
                 if (!instance.ChestOpened(chest.X, chest.Y)
                     && (long)(chest.X - at.X) * (chest.X - at.X) + (long)(chest.Y - at.Y) * (chest.Y - at.Y) <= (long)radius * radius
                     && (!breakablesOnly || Catalog.TryGetValue(chest.Type, out var definition) && definition.Tier == ChestTier.Breakable
-                        && MeleeArcSight(player, at, (chest.X, chest.Y))))
+                        && MeleeArcSight(player, sightFrom, (chest.X, chest.Y))))
                     await Open(player, area, chest);
+            }
+        }
+        finally { area.Gate.Release(); }
+    }
+
+    internal static async Task BreakablesAlongSegment(Player player, (int X, int Y) from, (int X, int Y) to, int radius)
+    {
+        if (!HasBreakables(player)) return;
+        if (player.Instance is { } instance && Areas.TryGetValue(instance, out var area)
+            && Volatile.Read(ref area.RemainingBreakables) > 0 && area.Chests is { Count: > 0 }
+            && area.Gate.Wait(0))
+        {
+            try
+            {
+                double segDx = to.X - from.X, segDy = to.Y - from.Y;
+                double lenSq = segDx * segDx + segDy * segDy;
+                double rSq = (double)radius * radius;
+                for (int i = 0; i < area.Chests.Count; i++)
+                {
+                    var chest = area.Chests[i];
+                    if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance)) return;
+                    if (instance.ChestOpened(chest.X, chest.Y)) continue;
+                    if (!Catalog.TryGetValue(chest.Type, out var definition) || definition.Tier != ChestTier.Breakable) continue;
+                    double t = lenSq > 0 ? Math.Clamp(((chest.X - from.X) * segDx + (chest.Y - from.Y) * segDy) / lenSq, 0.0, 1.0) : 0.0;
+                    double px = from.X + segDx * t, py = from.Y + segDy * t;
+                    double dx = chest.X - px, dy = chest.Y - py;
+                    if (dx * dx + dy * dy > rSq) continue;
+                    var sightFrom = ResolveSightOrigin(player, ((int)Math.Round(px), (int)Math.Round(py)));
+                    if (MeleeArcSight(player, sightFrom, (chest.X, chest.Y)))
+                        await Open(player, area, chest);
+                }
+            }
+            finally { area.Gate.Release(); }
+        }
+        await CampaignDoors.BreakSmashablesAlongSegment(player, from, to, radius);
+    }
+
+    internal static async Task BreakWoodenBarrels(Player player, Func<bool> active, Func<int> radius)
+    {
+        if (player.Instance is not { } instance || !Areas.TryGetValue(instance, out var area)
+            || area.Chests is not { } chests || player.Layout.Sight is not { } sight || !area.Gate.Wait(0)) return;
+        try
+        {
+            for (int index = 0; index < chests.Count; index++)
+            {
+                var candidate = chests[index];
+                if (!Catalog.TryGetValue(candidate.Type, out var def) || !def.WoodenBarrel
+                    || instance.ChestOpened(candidate.X, candidate.Y)) continue;
+                var at = player.Walk.Position(AreaTime(player));
+                var target = (candidate.X, candidate.Y);
+                long dx = (long)target.X - at.X, dy = (long)target.Y - at.Y;
+                int reach = radius();
+                if (dx * dx + dy * dy > (long)reach * reach || ClientPathfinder.LineBelow(at, target, sight, 1)) continue;
+                if (!ReferenceEquals(player.Instance, instance) || !active()) return;
+                await Open(player, area, candidate);
             }
         }
         finally { area.Gate.Release(); }
@@ -534,46 +634,50 @@ public static class CampaignChests
     {
         if (!Catalog.TryGetValue(chest.Type, out var def)) return;
         if (!player.Instance.OpenChest(chest.X, chest.Y)) return;
+        if (def.Tier == ChestTier.Breakable) Interlocked.Decrement(ref area.RemainingBreakables);
 
-        // Chest has no 0x2bc update reader: always recreate under a new 0x04xxxxxx object id with Opened = true
-        // (matching QuestEngine.OpenQuestChest so Chest.Opened and nameplate removal sync reliably).
-        uint oldId = chest.Id;
-        uint openedId = player.Instance.World.TakeObjectId();
-        var opened = chest with { Id = openedId };
-        if (chest.Index < area.Chests!.Count) area.Chests[chest.Index] = opened;
-        area.Shown.Remove(oldId);
-        area.Shown[openedId] = true;
-        await SendWorldRemoval(player, oldId, null);
-        var blob = new QuestObject(opened.X, opened.Y, def.Components, opened.Rotation, opened.Z, def.Model,
-            TransitionState: (byte)def.States, Opened: true).Blob();
-        await SendWorldCreate(player, openedId,
-            () => InstanceEntities.CreateObject(openedId, InstanceEntities.ObjectTypeHash(opened.Type), blob),
-            $"campaign chest 0x{openedId:x} {def.Name} opened at ({opened.X}, {opened.Y})",
-            wake: true, awaitBirth: false);
-        foreach (var member in Members(player))
-        {
-            member.RemoveBlocker(oldId);
-            if (def.Tier != ChestTier.Breakable) member.SetBlocker(openedId, opened.X, opened.Y, 1);
-            var presented = Presented.GetOrCreateValue(member);
-            presented.Remove(oldId);
-            presented.Add(openedId);
-        }
+        // S→C 0x01bd (ChestUpdate) opens the chest in place: no entity removal/recreation flash, plays the client's
+        // native directional open/break animation and SoundEvents from frame 0, and drops the nameplate.
+        area.Shown[chest.Id] = true;
+        if (def.Tier == ChestTier.Breakable)
+            foreach (var member in Members(player)) member.RemoveBlocker(chest.Id);
 
-        await DropLoot(player, chest, def);
-        // The non-breakable campaign models' opening animation is clip 0.
-        if (def.Tier != ChestTier.Breakable && def.Components.Contains("Animated"))
-            await ChestAnimations.PlayOpen(player, openedId, 0);
+        await ChestAnimations.Open(player, chest.Id);
+        var placed = PlaceLoot(player, chest, def);
+        double dropDelay = def.Tier == ChestTier.Breakable
+            ? ChestAnimations.BreakableDropDelaySeconds
+            : ChestAnimations.ChestDropDelaySeconds;
+        if (placed.Count > 0)
+            await ChestAnimations.DropAfterOpen(player, dropDelay, async viewer =>
+            {
+                foreach (var (id, ground, log) in placed)
+                    await SendGroundItem(viewer, id, ground, log, justDropped: true);
+            });
     }
 
-    static async Task DropLoot(Player player, PlacedChest chest, ChestDef def)
+    // loot_constants (campaign_chest.*): per chest tier gold multiplier and chance, and the area level from which maps can drop.
+    static readonly LootConstant MapMinLevel = new("campaign_chest.map_min_level", 58),
+        RichGoldMultiplier = new("campaign_chest.rich.gold_multiplier", 0.8),
+        StandardGoldMultiplier = new("campaign_chest.standard.gold_multiplier", 0.6),
+        StandardGoldChancePct = new("campaign_chest.standard.gold_chance_pct", 60),
+        BreakableGoldMultiplier = new("campaign_chest.breakable.gold_multiplier", 0.4),
+        BreakableGoldChancePct = new("campaign_chest.breakable.gold_chance_pct", 25);
+
+    static List<(uint Id, WorldItemObject Ground, string Log)> PlaceLoot(Player player, PlacedChest chest, ChestDef def)
     {
-        if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return;
+        if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return [];
         int level = Math.Clamp(ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
         int charLevel = player.Pools.Level;
         string areaId = player.Layout.Id;
-        var mapMods = MapModsOf(player);
-        int areaIir = mapMods?.Rarity ?? 0;
-        double areaIiq = mapMods?.QuantityFactor ?? 1;
+        // Area quantity/rarity and the party's bonus; never the player's own (ContainerLoot).
+        var scale = ContainerLoot.Of(player, areaLevel: level, at: (chest.X, chest.Y));
+        int areaIir = scale.IncreasedRarity();
+        double areaIiq = scale.AreaQuantity, goldIiq = scale.GoldQuantity;
+        var rules = LeagueFor(player).Rules;
+        double chestQty = scale.Quantity() * Math.Max(0, rules.ItemDropMultiplier);
+        double chestRar = Math.Max(0, rules.EquipmentRarityMultiplier);
+        // "Chests have X% increased Item Rarity" (Vaults of Atziri: 2500-3500%).
+        int chestIir = areaIir + (MapModsOf(player)?.Get(Stat.MapChestItemRarityPlusPct) ?? 0);
         var rng = AreaRng(player);
         var drops = DropsFor(player);
         var league = LeagueFor(player);
@@ -583,38 +687,47 @@ public static class CampaignChests
         {
             case ChestTier.Rich:
                 // 2–4 Rare-rarity rolls + gold (matching Large/Silver/Golden Chests), plus Tier 1 map chance at L58+.
-                rolled.AddRange(drops.Roll(level, MonsterRarity.Rare, rng, increasedRarity: 0, quantityMultiplier: 1,
-                    rarityMultiplier: 1, mapTier: 0, mods: null, areaId: areaId, characterLevel: charLevel, areaLevel: level, context: chestContext));
+                rolled.AddRange(drops.Roll(level, MonsterRarity.Rare, rng, increasedRarity: chestIir, quantityMultiplier: chestQty,
+                    rarityMultiplier: chestRar, mapTier: 0, mods: null, areaId: areaId, scarabQuantity: 1, characterLevel: charLevel, areaLevel: level, weights: null,
+                    context: chestContext, equipmentLevelBonus: 0, categoryMultipliers: scale.Categories));
                 if (SpecialStaticChests.Contains(def.Id))
-                    rolled.AddRange(drops.Roll(level, MonsterRarity.Magic, rng, increasedRarity: 0, quantityMultiplier: 1,
-                        rarityMultiplier: 1, mapTier: 0, mods: null, areaId: areaId, characterLevel: charLevel, areaLevel: level, context: chestContext));
-                if (level >= 58 && drops.Map(level, MonsterRarity.Rare, mapTier: 0, rng, chanceFactor: areaIiq) is { } richMap)
+                    rolled.AddRange(drops.Roll(level, MonsterRarity.Magic, rng, increasedRarity: chestIir, quantityMultiplier: chestQty,
+                        rarityMultiplier: chestRar, mapTier: 0, mods: null, areaId: areaId, scarabQuantity: 1, characterLevel: charLevel, areaLevel: level, weights: null,
+                    context: chestContext, equipmentLevelBonus: 0, categoryMultipliers: scale.Categories));
+                if (level >= MapMinLevel.Value && drops.Map(level, MonsterRarity.Rare, mapTier: 0, rng, chanceFactor: areaIiq) is { } richMap)
                     rolled.Add(richMap);
-                if (drops.Gold(level, MonsterRarity.Rare, rng, multiplier: 0.8, increasedRarity: areaIir, quantityFactor: areaIiq) is { } richGold) rolled.Add(richGold);
+                if (drops.Gold(level, MonsterRarity.Rare, rng, multiplier: RichGoldMultiplier.Value * rules.GoldMultiplier * SystemSettings.Default.GoldDropMultiplier, increasedRarity: areaIir, quantityFactor: goldIiq) is { } richGold) rolled.Add(richGold);
                 break;
             case ChestTier.Standard:
                 // 1–2 Magic-rarity rolls + moderate gold (Copper/Tribal/Sarcophagus/Boulder), plus Tier 1 map chance at L58+.
-                rolled.AddRange(drops.Roll(level, MonsterRarity.Magic, rng, increasedRarity: 0, quantityMultiplier: 1,
-                    rarityMultiplier: 1, mapTier: 0, mods: null, areaId: areaId, characterLevel: charLevel, areaLevel: level, context: chestContext));
-                if (level >= 58 && drops.Map(level, MonsterRarity.Magic, mapTier: 0, rng, chanceFactor: areaIiq) is { } stdMap)
+                rolled.AddRange(drops.Roll(level, MonsterRarity.Magic, rng, increasedRarity: chestIir, quantityMultiplier: chestQty,
+                    rarityMultiplier: chestRar, mapTier: 0, mods: null, areaId: areaId, scarabQuantity: 1, characterLevel: charLevel, areaLevel: level, weights: null,
+                    context: chestContext, equipmentLevelBonus: 0, categoryMultipliers: scale.Categories));
+                if (level >= MapMinLevel.Value && drops.Map(level, MonsterRarity.Magic, mapTier: 0, rng, chanceFactor: areaIiq) is { } stdMap)
                     rolled.Add(stdMap);
-                if (rng.Next(100) < 60 && drops.Gold(level, MonsterRarity.Magic, rng, multiplier: 0.6, increasedRarity: areaIir, quantityFactor: areaIiq) is { } stdGold) rolled.Add(stdGold);
+                if (rng.Next(100) < StandardGoldChancePct.Value && drops.Gold(level, MonsterRarity.Magic, rng, multiplier: StandardGoldMultiplier.Value * rules.GoldMultiplier * SystemSettings.Default.GoldDropMultiplier, increasedRarity: areaIir, quantityFactor: goldIiq) is { } stdGold) rolled.Add(stdGold);
                 break;
             default:
                 // Breakables (Barrels/Pots/Urns/Baskets/Crates/Cairns/Vases): Normal-rarity roll (~35% for 1 item) + small gold.
-                rolled.AddRange(drops.Roll(level, MonsterRarity.Normal, rng, increasedRarity: 0, quantityMultiplier: 1,
-                    rarityMultiplier: 1, mapTier: 0, mods: null, areaId: areaId, characterLevel: charLevel, areaLevel: level, context: chestContext));
-                if (rng.Next(100) < 25 && drops.Gold(level, MonsterRarity.Normal, rng, multiplier: 0.4, increasedRarity: areaIir, quantityFactor: areaIiq) is { } smallGold) rolled.Add(smallGold);
+                rolled.AddRange(drops.Roll(level, MonsterRarity.Normal, rng, increasedRarity: chestIir, quantityMultiplier: chestQty,
+                    rarityMultiplier: chestRar, mapTier: 0, mods: null, areaId: areaId, scarabQuantity: 1, characterLevel: charLevel, areaLevel: level, weights: null,
+                    context: chestContext, equipmentLevelBonus: 0, categoryMultipliers: scale.Categories));
+                if (rng.Next(100) < BreakableGoldChancePct.Value && drops.Gold(level, MonsterRarity.Normal, rng, multiplier: BreakableGoldMultiplier.Value * rules.GoldMultiplier * SystemSettings.Default.GoldDropMultiplier, increasedRarity: areaIir, quantityFactor: goldIiq) is { } smallGold) rolled.Add(smallGold);
                 break;
         }
-        if (rolled.Count == 0) return;
+        GameEvents.RunChestDrops(player, "chest", def.Id, rolled);
+        if (rolled.Count == 0) return [];
+        // "Found Items have X% chance to drop Corrupted in Area" counts chest finds too.
+        if (MapModsOf(player)?.Get(Stat.MapItemsDropCorruptedPct) is > 0 and var corrupted) CorruptDrops(player, rolled, Math.Min(100, corrupted), rng);
         var stacked = ItemDrops.Stacked(rolled);
+        var placed = new List<(uint Id, WorldItemObject Ground, string Log)>(stacked.Count);
         foreach (var drop in stacked)
         {
             var at = player.Layout.Near((chest.X + rng.Next(-3, 4), chest.Y + rng.Next(-3, 4)));
             var ground = new WorldItemObject(at.X, at.Y, drop.Item);
             uint id = player.Instance.Ground.Add(ground, player);
-            await SendGroundItem(player, id, ground, $"campaign chest {def.Name} drops {drop.Type.Name}", justDropped: true);
+            placed.Add((id, ground, $"campaign chest {def.Name} drops {drop.Type.Name}"));
         }
+        return placed;
     }
 }

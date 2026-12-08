@@ -12,6 +12,7 @@ public static class GameData
         IReadOnlyDictionary<string, int> Limits)
     {
         public IReadOnlyList<GameDataStore.FxRuleRow> FxRules { get; init; } = [];
+        public IReadOnlyDictionary<string, string> FxQuantities { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
     }
 
     public static readonly GameEvent<Action<Snapshot>> Validating = new();
@@ -60,6 +61,7 @@ public static class GameData
         GameDataDrops.Reset();
         GameDataCatalog.Reset();
         SystemSettings.Reset();
+        Quantities.Reset();
         old?.Dispose();
     }
 
@@ -73,17 +75,22 @@ public static class GameData
             .ToDictionary(row => row.Key, row => row.Value, StringComparer.OrdinalIgnoreCase);
         var snapshot = new Snapshot(Interlocked.Increment(ref _revision), ranges, limits)
         {
-            FxRules = store.LoadFxRules()
+            FxRules = store.LoadFxRules(),
+            FxQuantities = store.LoadFxQuantities(),
         };
 
         // Build the catalogues and settings first: a bad payload leaves the previous ranges/limits and catalogues intact.
         foreach (var validate in Validating.All) validate(snapshot);
+        // The drop, weight, and active quantity tables are checked before anything is published, so a bad row changes nothing.
+        DropDataValidation.Validate(store);
+        Quantities.Validate(snapshot.FxQuantities);
         GameDataCatalog.Reload(store);
         SystemSettings.Reload(store);
         GameDataWeights.Reload(store);
         GameDataDrops.Reload(store);
         ModRangeProvider.Default.Replace(ranges);
         LimitSettings.Default.Replace(limits);
+        Quantities.Load(snapshot.FxQuantities);
         Volatile.Write(ref _snapshot, snapshot);
         var (uniqueWeights, uniqueWeightOverrides) = store.UniqueWeightCounts();
         var drop = store.DropCounts();
@@ -92,6 +99,13 @@ public static class GameData
             $"{uniqueWeights} unique weight(s), {uniqueWeightOverrides} unique weight override(s); " +
             $"{drop.CurrencyWeights} currency weight(s), {drop.Bosses} boss(es), {drop.BossItems} boss item(s), " +
             $"{drop.CardAreas} card area(s), {drop.ItemWeights} item weight(s); {GameDataCatalog.Summary}");
+    }
+
+    internal static bool AppliesToOwner(string owner, LeagueRuntime league)
+    {
+        int rank = GameEventOwners.RankOf(owner);
+        return rank == GameEventOwners.LeagueRank ? league.Id.Equals(owner, StringComparison.OrdinalIgnoreCase)
+            : rank == GameEventOwners.ModRank || league.Modules.Contains(owner);
     }
 
     public static int Limit(string key, int baseValue) =>

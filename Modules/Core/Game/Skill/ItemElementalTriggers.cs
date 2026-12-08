@@ -173,7 +173,7 @@ public static partial class Game
                 if (GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null) continue;
                 int chance = gem.Stats.GetValueOrDefault(Stat.AttackTriggerOnMeleeCriticalHitPct, 100);
                 if (chance <= 0 || !RandomRolls.Chance(chance, 100, AreaRng(player))) continue;
-                if (ExecuteItemAttackNovaLocked(player, source.Id, gem, effectId, originTargetId: 0, hitAt, now))
+                if (ExecuteTriggeredStarfallLocked(player, source, gem, hitAt, now))
                     triggered++;
             }
             else if (effectId is ResentmentCindersEffect or AnimosityTearsEffect)
@@ -354,7 +354,7 @@ public static partial class Game
             {
                 var rng = AreaRng(player);
                 var hitRolls = HitRollsFor(playerStats).ForSkill(gem.Stats.GetValueOrDefault, spell: true,
-                    elementalSkill: IsElementalSkill(player, gem.Effect));
+                    elementalSkill: IsElementalSkill(player, gem.Effect), area: true);
                 var mods = HitResistMods(playerStats, gem.Stats);
                 var penetration = Penetration.Of(playerStats, Stats, true, gem.Stats);
                 var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
@@ -370,7 +370,7 @@ public static partial class Game
                     bool critical = critChance > 0
                         && RollCriticalStrike(player, critChance, gem.Stats, attack: false, criticalRoll, playerStats);
                     var (damage, _, resisted, takenRules) = ResolveMonsterHit(monster,
-                        packet.Roll(rng, hitRolls.DamageExtraRolls), critical: critical, attack: false, now, mods,
+                        hitRolls.RollBeforeDamageMultiplier(packet, rng), critical: critical, attack: false, now, mods,
                         PenetrationAgainst(player, id, now, penetration),
                         hitRolls.InvertsResistance(rng), rng, trapOrMine: false, spell: true);
                     if (critical)
@@ -479,7 +479,7 @@ public static partial class Game
                     hitSet.Add(bestId);
                     bool critical = RollCriticalStrike(player, critChance, gem.Stats, attack: true, criticalRoll, playerStats);
                     var (damage, _, resisted, takenRules) = ResolveMonsterHit(bestMonster,
-                        packet.Roll(rng, hitRolls.DamageExtraRolls), critical: critical, attack: true, now, mods,
+                        hitRolls.RollBeforeDamageMultiplier(packet, rng), critical: critical, attack: true, now, mods,
                         PenetrationAgainst(player, bestId, now, penetration),
                         hitRolls.InvertsResistance(rng), rng, trapOrMine: false, spell: false);
                     if (critical)
@@ -501,6 +501,36 @@ public static partial class Game
             sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
             flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
         session.Enqueue(() => SendWorldRecord(player, player.Id, action, $"0x01ce {effectId} triggered"));
+        return true;
+    }
+
+    static bool ExecuteTriggeredStarfallLocked(Player player,
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) source,
+        SupportedGem gem, (int X, int Y) hitAt, double now)
+    {
+        using var mutation = ProjectileMutation(player, advance: false);
+        var session = ProjectilesFor(player);
+        if (!session.Active) return false;
+
+        var cooldown = CooldownForSkill(player, source.Id);
+        if (cooldown is not null)
+        {
+            if (!TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { }, out var ticket,
+                    null, true, null, source.Id, null, reserveAttack: false, triggered: true, advanceProjectiles: false,
+                    cooldownAt: now)
+                || ticket?.TryExecute(player, gem.Effect) != true)
+                return false;
+            ticket.CommitNativeUse(player, source.Id, synchronizeProgress: true);
+            session.Enqueue(() => SendNativeCooldownRefresh(player));
+        }
+
+        var critical = CaptureSkillCriticalRoll(player, source.Id);
+        ReleaseArrowRain(session, source.Id, source, hitAt, critical, 0, capturedSkill: gem);
+
+        var action = InstanceProtocol.InstantAction(player.Id, source.Id, hitAt.X, hitAt.Y,
+            sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
+            flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
+        session.Enqueue(() => SendWorldRecord(player, player.Id, action, $"0x01ce {TriggeredStarfallEffect} triggered"));
         return true;
     }
 

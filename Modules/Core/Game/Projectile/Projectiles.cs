@@ -173,6 +173,7 @@ public static partial class Game
         }
         readonly Dictionary<long, Visual> visuals = [];
         readonly Dictionary<long, ProjectileAimHeight.Ray> flightRays = [];
+        readonly Dictionary<long, (int X, int Y)> breakSegmentOrigin = [];
         readonly Dictionary<SpawnedMonster, int> generations = new(ReferenceEqualityComparer.Instance);
         Func<ProjectileActorKey, long, int>? curseTargetSplit;
         int generation, seed;
@@ -470,9 +471,11 @@ public static partial class Game
             ClearVenomGyre();
             ClearStormRain();
             ClearStormOrbs();
+            ClearVaalLightningStrikeOrbs();
             ClearThunderstorms();
             ClearStormbindRunes();
             ClearFusillades();
+            ClearSuspendedMirages();
             ClearConflagration();
             ClearExplosiveFuses();
             RetireBannerLocked(Player);
@@ -487,7 +490,8 @@ public static partial class Game
             ClearTrarthus();
             ClearKineticAnomalies();
             while (somaticShells is { Count: > 0 }) RemoveSomaticShell(somaticShells[^1]);
-            if (archer is { } currentArcher) EndMirage(currentArcher, retire: true);
+            EndAllMirages(retire: true);
+            EndSharpshooters(retire: true);
             EndSacredWisps(retire: true);
             if (ShaperMemories.TryGetValue(Player, out var memory)) memory.RemoveActor?.Invoke(true);
             lock (flaskBarGate)
@@ -496,8 +500,9 @@ public static partial class Game
                 flaskFlushQueued = false;
             }
             Runtime.Clear();
+            vaalCausticTrailStarts?.Clear();
             foreach (var visual in visuals.Values) Player.UntrackProjectileObject(visual.Id);
-            visuals.Clear(); flightRays.Clear(); later.Clear(); output.Writer.TryComplete();
+            visuals.Clear(); flightRays.Clear(); breakSegmentOrigin.Clear(); later.Clear(); output.Writer.TryComplete();
         }
 
         void RetireSkillEffectObject(uint id)
@@ -514,8 +519,25 @@ public static partial class Game
         // anything else closes the open group, so no record goes out before an intent queued ahead of it.
         void Write(Func<Task> intent, bool keepsWorldGroup)
         {
-            if (!keepsWorldGroup) openWorld = null;
-            if (!Active || output.Writer.TryWrite(intent)) return;
+            if (!Active) return;
+            if (keepsWorldGroup)
+            {
+                if (output.Writer.TryWrite(intent)) return;
+            }
+            else
+            {
+                lock (worldGroupGate)
+                {
+                    openWorld = null;
+                    if (output.Writer.TryWrite(intent)) return;
+                }
+            }
+            OutputBacklogExceeded();
+        }
+
+        void OutputBacklogExceeded()
+        {
+            if (!Active) return; // Area retirement can complete the writer while an intent is being queued.
             // Never stall gameplay or silently lose ordered lifecycle/inventory packets on a slow socket.
             Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile output backlog exceeded 8192 intents; closing connection");
             Player.Closed = true; Invalidate(); Player.Connection.Disconnect();
@@ -586,11 +608,17 @@ public static partial class Game
         // create or removal queued meanwhile (a flight's end, an explosion's effect) bars only that object: its later
         // records start a group behind it, the other objects' records still join (a create closing the group split one
         // explosion's life updates over three frames).
-        sealed class WorldGroup
+        readonly record struct WorldGroupItem(uint Id, Func<byte[][]?> Snapshot, string? Log);
+
+        sealed class WorldGroup(WorldGroupItem first)
         {
-            public readonly List<(uint Id, Func<byte[][]?> Snapshot, string? Log)> Items = [];
-            public readonly HashSet<uint> Barred = [];
+            public readonly WorldGroupItem First = first;
+            public List<WorldGroupItem>? Items;
+            public HashSet<uint>? Barred;
+            public void Add(WorldGroupItem item) => (Items ??= [First]).Add(item);
         }
+        // The producer may still be appending when the output reader takes this group.
+        readonly Lock worldGroupGate = new();
         WorldGroup? openWorld;
 
 
@@ -645,21 +673,30 @@ public static partial class Game
                 Enqueue(() => SendWorldRecordsNow(id, snapshot, log, create, remove, wake));
                 return;
             }
-            if (create || remove)
+            if (!Active) return;
+            lock (worldGroupGate)
             {
-                openWorld?.Barred.Add(id);
-                Write(() => SendWorldRecordsNow(id, snapshot, log, create, remove, wake), keepsWorldGroup: true);
-                return;
+                if (create || remove)
+                {
+                    if (openWorld is { } active) (active.Barred ??= []).Add(id);
+                    if (output.Writer.TryWrite(() => SendWorldRecordsNow(id, snapshot, log, create, remove, wake))) return;
+                }
+                else if (openWorld is { } open && open.Barred?.Contains(id) != true)
+                {
+                    open.Add(new(id, snapshot, log));
+                    return;
+                }
+                else
+                {
+                    var group = new WorldGroup(new(id, snapshot, log));
+                    if (output.Writer.TryWrite(() => SendWorldGroup(group)))
+                    {
+                        openWorld = group;
+                        return;
+                    }
+                }
             }
-            if (openWorld is { } open && !open.Barred.Contains(id))
-            {
-                open.Items.Add((id, snapshot, log));
-                return;
-            }
-            var group = new WorldGroup();
-            group.Items.Add((id, snapshot, log));
-            Write(() => SendWorldGroup(group.Items), keepsWorldGroup: false);
-            openWorld = group;
+            OutputBacklogExceeded();
         }
 
         /// <summary>The life a queued 0x1b1 would give a monster the server has already killed, and so must not be written:
@@ -676,14 +713,17 @@ public static partial class Game
             return life > 0 && monsters.TryGetValue(id, out var m) && m.Dead ? life : null;
         }
 
-        async Task SendWorldGroup(List<(uint Id, Func<byte[][]?> Snapshot, string? Log)> group)
+        Task SendWorldGroup(WorldGroup queued)
         {
-            if (ReferenceEquals(openWorld?.Items, group)) openWorld = null;
-            if (group.Count == 1)
-            {
-                await SendWorldRecordsNow(group[0].Id, group[0].Snapshot, group[0].Log, false, false, false);
-                return;
-            }
+            lock (worldGroupGate)
+                if (ReferenceEquals(openWorld, queued)) openWorld = null;
+            if (queued.Items is { } group) return SendGroupedWorldRecords(group);
+            var first = queued.First;
+            return SendWorldRecordsNow(first.Id, first.Snapshot, first.Log, false, false, false);
+        }
+
+        async Task SendGroupedWorldRecords(List<WorldGroupItem> group)
+        {
             var world = Player.Connection.WorldOutput;
             var targets = new Dictionary<uint, WorldObject>();
             foreach (var (id, _, _) in group)
@@ -1016,6 +1056,8 @@ public static partial class Game
             if (contact.Stage == SoulrendPulseStage && shot.Soulrend is { } soulrend)
                 return ApplySoulrendDamage(Player, contact.Target.Id, target, soulrend,
                     contact.At / (double)ProjectileRuntime.QuantaPerSecond);
+            if (contact.Stage == GatewayProjectileSkillProfiles.EssenceDrainBurstStage)
+                return EssenceDrainBurstLocked(contact.Target.Id, target, shot, contact.At / (double)ProjectileRuntime.QuantaPerSecond);
             if (contact.Stage == FleshrendPulseStage && shot.Fleshrend is { } fleshrend)
                 return ApplyFleshrendDamage(contact, target, fleshrend);
             if (contact.Phase == 0 && shot.ExcludedTarget == contact.Target) return ProjectileHitResult.Miss;
@@ -1078,6 +1120,16 @@ public static partial class Game
                     Enqueue(() => SendRampageStun(Player, stun));
                 return ProjectileHitResult.Hit;
             }
+            var result = HitPlayerProjectile(contact, shot, target, random);
+            if (result == ProjectileHitResult.Blocked
+                && shot is { ActualCaster: null, FromTrapOrMine: false, FromTotem: false, Mirage: false })
+                QueueMonsterTempestShieldLocked(Player, target, AreaTime(Player));
+            return result;
+        }
+
+        ProjectileHitResult HitPlayerProjectile(ProjectileDamage contact, ProjectileOffense shot,
+            SpawnedMonster target, Random random)
+        {
             double at = contact.At / (double)ProjectileRuntime.QuantaPerSecond;
             bool ownHit = shot is { ActualCaster: null, FromTrapOrMine: false, FromTotem: false, Mirage: false }
                 && contact.Projectile.Use.Emitter.Id == Player.Id;
@@ -1245,7 +1297,11 @@ public static partial class Game
             double returnMore = contact.Phase > 0 ? shot.ReturnMultiplier : 1;
             double elementalMore = shot.DamageMorePerElementalAilment == 0 ? 1
                 : ElementalHitDamageMore(shot.DamageMorePerElementalAilment, ElementalHitAilmentsOn(target, at));
-            double ailmentMore = chainsMore * returnMore * elementalMore * (!exertedAttack ? 1
+            // Deadeye Far Shot: "up to X% more Damage with Hits and Ailments" as the projectile travels farther.
+            double deadeyeFarShotMore = player.GetValueOrDefault(Stat.DeadeyeProjectileDamagePlusPctFinalMaxAsDistanceTravelledIncreases)
+                is int deadeyeFarShot and > 0
+                ? 1 + (deadeyeFarShot / 100.0) * Math.Clamp((contact.Projectile.Distance - 35.0) / 35.0, 0.0, 1.0) : 1;
+            double ailmentMore = chainsMore * returnMore * elementalMore * deadeyeFarShotMore * (!exertedAttack ? 1
                 : ExertedAttackMore(shot.SkillStats, shot.IntimidatingCryExerted, shot.OtherWarcryExertions, shot.RallyingDamage,
                     player, ambush: shot.CriticalRoll?.AmbushExerted == true));
             if (ailmentMore != 1)
@@ -1264,39 +1320,63 @@ public static partial class Game
                 more *= Math.Max(0, 1 + GolemStat(shot.SkillStats, Stat.TriggerBrandSupportHitDamagePlusPctFinalVsBrandedEnemy) / 100.0);
             if (!shot.Spell && shot.FarShot) more *= WardBreakEffects.FarShot(contact.Projectile.Distance);
             if (!shot.Spell && shot.PointBlank) more *= WardBreakEffects.PointBlank(contact.Projectile.Distance);
+            more *= deadeyeFarShotMore;
             if (shot.ShatteringSteelAmmoHitBonus > 0)
                 more *= 1 + shot.ShatteringSteelAmmoHitBonus * Math.Clamp((70 - contact.Projectile.Distance) / 60, 0, 1);
             var baseHit = contact.IsArea ? shot.AreaHit ?? shot.Hit : shot.Hit;
+            // The Reliquarian's Gloomfang: "Projectiles that have Chained gain {0}% of Non-Chaos Damage as extra Chaos
+            // Damage": that share of the chaos a 100% gain adds, which PlayerHitDamage.Resolve put on the packet at
+            // release with chaos modifiers and prohibitions applied (DamagePacket.PendingChaosGain).
+            if (contact.Projectile.CompletedChains > 0
+                && player.GetValueOrDefault(Stat.ProjectileNonChaosDamageToAddAsChaosDamagePctIfChained) is > 0 and var chainedChaosPct)
+                baseHit = baseHit.WithPendingChaosShare(chainedChaosPct);
             var packet = new SkillDamageContext(shot.Spell ? SkillHitKind.Spell : SkillHitKind.Attack, player).Hit(baseHit).Scale(more * chainsMore);
             var hitRolls = HitRollsFor(player);
             var damageRoll = WithExertedAttackRollModifiers((hitRolls.WithoutDamageScaling())
                 .ForSkill(name => name is var k ? shot.SkillStats.GetValueOrDefault(k) : 0, shot.Spell,
                     finalRepeat: contact.Projectile.Use.RepeatsLeft == 0,
                     elementalSkill: IsElementalSkill(Player, shot.Effect),
-                    effectId: shotEffectId), shot.IntimidatingCryExerted,
+                    effectId: shotEffectId, area: contact.IsArea), shot.IntimidatingCryExerted,
                 shotExertWarcries, player, shot.SkillStats).ForWeapon(shot.WeaponLocal).Against(target, at);
+            damageRoll = WithAilmentDoubleDamage(damageRoll, Player.Id, target, at, player);
             long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(player, shot.SkillStats);
             var rolled = WithConditionalSupportDamageLocked(Player, shot.SkillStats, !shot.Spell, target,
                 GameEvents.WithOutgoingDamage(Player, player, target,
                     damageRoll.RollBeforeCritical(packet, random, criticalDoubleDamage)), at,
                 immolateResolved: immolateResolved);
+            var hallowingFlame = ownHit && !shot.Spell && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect))
+                ? AddHallowingFlameDamageLocked(Player, target, ref rolled, at) : null;
             if (exertedAttack)
                 rolled = WithExertedAttackDamage(rolled, shot.SkillStats, shot.IntimidatingCryExerted, shot.OtherWarcryExertions,
                     shot.RallyingDamage, player, ambush: shot.CriticalRoll?.AmbushExerted == true);
             bool secondForm = contact.Projectile.Form > 0;
             var formCrit = secondForm ? shot.SecondFormOptions : null;
-            int chance = secondForm && shot.SecondFormCriticalChance is int second
-                ? CriticalChanceOn(Player, contact.Target.Id, second, formCrit?.VsBlinded, formCrit?.VsGround,
-                    applyTargetStateFactors: false)
-                : CriticalChanceOn(Player, contact.Target.Id, shot.CriticalChance, shot.VsBlindedCriticalChance,
+            int chance;
+            if (secondForm && shot.SecondFormCriticalChance is int second)
+                chance = CriticalChanceOn(Player, contact.Target.Id, second, formCrit?.VsBlinded, formCrit?.VsGround, applyTargetStateFactors: false);
+            else if (shot.DistanceCritical is { } distanceCritical && contact.Projectile.Distance > 35
+                && (!contact.IsArea || shot.ProjectileAttack == true))
+                chance = distanceCritical.On(Player, contact.Target.Id, contact.Projectile.Distance);
+            else
+                chance = CriticalChanceOn(Player, contact.Target.Id, shot.CriticalChance, shot.VsBlindedCriticalChance,
                     shot.VsGroundCriticalChance, applyTargetStateFactors: false);
             chance = TargetStateCriticalChance(Player, target, chance, player, shot.SkillStats, shot.Spell, includeFullLifeIncrease: true,
                 at: at, targetId: contact.Target.Id, melee: false,
                 extraIncreased: MasteryMechanics.ArrowDistanceCriticalIncrease(
                     contact.Projectile.Distance, player, shot.SkillStats, shot.Spell, !shot.Spell && shot.WeaponClass == "Bow"));
+            if (player.GetValueOrDefault(Stat.PiercingProjectilesCriticalStrikeChancePlusPct) is int pierceCrit and not 0
+                && !contact.Projectile.Profile.CannotPierce && !contact.Projectile.Profile.StopOnEnemy
+                // Only a target this contact pierces: an earlier pierce does not make the next target a pierced one.
+                && (contact.Projectile.PiercesRemaining != 0
+                    || contact.Projectile.Phase > 0 && contact.Projectile.Profile.PierceAllOnReturn
+                    || contact.Projectile.Use.TargetPierce?.Invoke(contact.Target) == true
+                    || (contact.Projectile.Profile.PierceAllNearbyDistance > 0 && contact.Projectile.Distance <= contact.Projectile.Profile.PierceAllNearbyDistance)))
+                chance = (int)Math.Clamp((long)Math.Round(chance * Math.Max(0, 1 + pierceCrit / 100.0)), 0, 10000);
             // Base chance/multiplier belong to release; conditional owner state is read at this contact.
             var weaponLocal = shot.WeaponAttack ? shot.WeaponLocal : null;
-            bool critical = RollCriticalStrike(Player, WeaponCriticalChanceOverride(chance, weaponLocal), shot.SkillStats, attack: !shot.Spell, skillRoll: shot.CriticalRoll, playerStats: player)
+            bool twiceCritical = false;
+            bool critical = target.Effects[Stat.NeverTakeCriticalStrike] == 0
+                && RollCriticalStrike(Player, WeaponCriticalChanceOverride(chance, weaponLocal), out twiceCritical, shot.SkillStats, attack: !shot.Spell, skillRoll: shot.CriticalRoll, playerStats: player)
                 && (shot.Spell || EvasionEntropy.ConfirmsCritical(hitChance, Player.AttackAccuracyRandom));
             rolled = damageRoll.CompleteCriticalMultiplier(rolled, random, critical, criticalDoubleDamage);
             int criticalMultiplier = formCrit?.MultiplierPlus is int bonus and not 0
@@ -1310,10 +1390,9 @@ public static partial class Game
                 ? WithResonanceHitLocked(Player, shot.SkillStats, rolled, shot.ResistanceMods, shot.Penetration.ResolveTarget(targetBlinded), at)
                 : (Packet: rolled, Mods: shot.ResistanceMods, Penetration: shot.Penetration.ResolveTarget(targetBlinded));
             rolled = resonance.Packet;
-            if (!shot.Spell && !shot.FromTrapOrMine)
-                TryConsumeHallowingFlameLocked(Player, target, ref rolled, at);
             bool projectileAttack = !shot.Spell
                 && (shot.ProjectileAttack ?? (shot.Effect < 0 || SkillsFor(Player).IsProjectile(shot.Effect)));
+            bool kineticism = projectileAttack && player.GetValueOrDefault(Stat.KeystoneBarbedTips) != 0;
             int additionalTaken = projectileAttack ? EnsnaredProjectileAttackTaken(target, at) : 0;
             if (shot.Spell || projectileAttack)
                 additionalTaken = ActorScale.Saturate((long)additionalTaken
@@ -1328,11 +1407,14 @@ public static partial class Game
                 random, trapOrMine: shot.FromTrapOrMine,
                 additionalTakenPct: additionalTaken, additionalElementalTakenPct: witheredElemental,
                 overwhelmPhysicalReduction: overwhelmPhys, cannotSuppress: cannotSuppress);
-            if (critical) damage = DamageModel.CriticalDamage(damage, multiplier);
+            if (critical) damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(multiplier, twiceCritical));
             int directDamage = damage;
             int chaosDamage = MonsterHitChaosDamage(target, mitigated, shot.Spell, at, damage, takenRules);
             bool immune = target.Invulnerable;
             DamagePacket? taken = null;
+            double totemPhysicalLeech = shot.FromTotem && !immune && directDamage > 0
+                && shot.SkillStats.GetValueOrDefault(Stat.DamageCannotBeReflectedOrLeechIfUsedByOtherObject) == 0
+                ? TotemPhysicalAttackLeechRate(target, mitigated, !shot.Spell, at, takenRules, player) : 0;
             if (shot.FromMine)
                 LeechPlacedMineHitLocked(Player, target, mitigated, shot.Spell, damage, at, player, contact.Target.Id, takenRules);
             else if (!shot.FromTrapOrMine)
@@ -1348,26 +1430,25 @@ public static partial class Game
                 long impaleMultiplier = shot.NoExtraCriticalDamage ? sourceMultiplier
                     : sourceMultiplier + shot.TargetCritical.LifeBonus(target)
                         + (target.MaxLife > 0 && target.Life >= target.MaxLife ? shot.TargetCritical.FullLife : 0);
+                if (twiceCritical && impaleMultiplier > 100) impaleMultiplier = 100 + 2 * (impaleMultiplier - 100);
                 double physical = rolled[DamageType.Physical].Min * (critical ? Math.Max(0, impaleMultiplier) / 100d : 1);
                 var impaleResult = ApplyPlayerImpaleContact(Player, target, damage, physical, at, at, rules, random);
                 damage = impaleResult.Damage;
                 if (impaleResult.Applied && ownHit) Player.RecentEvents.Record("impaled", at);
             }
             uint lifeBefore = target.Life;
+            uint shieldBefore = canGainResonance && !immune ? MonsterEnergyShieldOf(target).Current : 0;
             var hit = ApplyMonsterHitCoreLocked(Player, target, damage, rampageSource: null, playerStats: player,
                 allyAt: shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage ? null : ((int)contact.Projectile.Use.Origin.X, (int)contact.Projectile.Use.Origin.Y),
                 cull: Cull.Of(player, shot.SkillStats, critical, shot.Spell).WithWeapon(weaponLocal),
                 cullPlayer: null, chaosDamage: chaosDamage,
-                bypassesShell: shot.BypassesSomaticShell, ownHit: ownHit && !immune, critical: critical);
+                bypassesShell: shot.BypassesSomaticShell, ownHit: ownHit && !immune, critical: critical,
+                onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(Player, target, hallowingFlame, at));
             if (hit is null) return ProjectileHitResult.Miss;
             ApplyFlameWallBurn(contact, target, Player.Area);
-            if (shot.FromTotem && !immune)
-            {
-                LeechFromTotemHitLocked(Player, target, directDamage, at, player);
-                LeechPhysicalAttackFromTotemHitLocked(Player, target, !shot.Spell, mitigated, directDamage, at, player);
-            }
+            if (shot.FromTotem && !immune) LeechFromTotemHitLocked(Player, target, directDamage, at, player, totemPhysicalLeech);
             if (!immune) steel?.Targets.Add(contact.Target);
-            if (canGainResonance && !immune && hit.Value.Life < lifeBefore)
+            if (canGainResonance && !immune && (hit.Value.Life < lifeBefore || MonsterEnergyShieldOf(target).Current < shieldBefore))
                 RecordResonanceHitLocked(Player, target, shot.SkillStats, rolled, at);
             if (!immune && hit.Value.Life > 0 && shot.SomaticApplications is not null)
                 ApplySomaticShell(contact, target, shot, player);
@@ -1387,7 +1468,7 @@ public static partial class Game
                     target.Walk.Position(at), at);
             KillLootSupport.Read(shot.SkillStats).Record(target);
             // Soul Ascension: this player hit on a rare or unique enemy eats a soul (its own cooldown).
-            SoulEaterHit(Player, target);
+            if (ownHit) SoulEaterHit(Player, target);
             if (ownHit && !immune && shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage && target.Hostile)
             {
                 TriggerGloveEnchantsOnHitLocked(Player, target, attack: !shot.Spell, critical, at);
@@ -1395,6 +1476,8 @@ public static partial class Game
             }
             if (shot.WeaponAttack && shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage && target.Hostile)
             {
+                if (ownHit && !immune && WeaponIdentity.CountsAs(shot.WeaponClass, shot.WeaponLocal, "Claw"))
+                    Player.RecentEvents.Record(ClawHitRecently, at);
                 RecordWeaponContactLocked(Player, at, shot.SkeletonWeaponContactSource);
                 if (ownHit && !immune && shot.WeaponHitTriggers is { } weaponTriggers)
                     ReleaseWeaponHitTriggers(Player, weaponTriggers, target, at, critical);
@@ -1411,7 +1494,8 @@ public static partial class Game
                 }
             }
             if (shot.ActualCaster is null && !shot.Spell && Player.TinctureEffects.AnyEffective)
-                TinctureOnWeaponHitLocked(Player, player, target, lifeBefore, at, contact.Projectile.ReactionRandomSource);
+                TinctureOnWeaponHitLocked(Player, player, target, lifeBefore, at, contact.Projectile.ReactionRandomSource,
+                    meleeWeapon: shot.WeaponAttack && (WeaponIdentity.OneHandMelee(shot.WeaponClass) || IsTwoHandMeleeClass(shot.WeaponClass)));
             if (shot.ActualCaster is null && hit.Value.Life == 0) DevourOnKill(Player, target, shot.SkillStats);
             if (shot.MirageSource is not null && target.Hostile && contact.Projectile.Use.Emitter.Id == Player.Id)
                 MirageOnArrowHit(shot);
@@ -1438,9 +1522,14 @@ public static partial class Game
                 var emitterTotem = shot.FromTotem
                     ? Player.Totems.All.FirstOrDefault(t => t.Id == contact.Projectile.Use.Emitter.Id)
                     : null;
+                var poison = shot.FromTrapOrMine ? shot.Poison with
+                {
+                    PlacedChance = ActorScale.Saturate((long)player.GetValueOrDefault(Stat.TrapsAndMinesPctChanceToPoison)
+                        + (shot.SkillStats?.GetValueOrDefault(Stat.TrapsAndMinesPctChanceToPoison) ?? 0)),
+                } : shot.Poison;
                 froze = AilmentsOnHitLocked(Player, contact.Target.Id, target, mitigated, shot.Spell, critical, multiplier, player,
                     WithWeaponHandDebuffStats(shot.SkillStats, player, weaponLocal, offHand: shot.OffHandWeapon),
-                    at, contact.Projectile.ReactionRandomSource, poison: shot.Poison,
+                    at, contact.Projectile.ReactionRandomSource, poison: poison,
                     sourceSkill: shot.SourceSkill, poisonSkill: shot.PoisonSkill,
                     blind: WithWeaponHandBlind(shot.Blind, player, shot.SkillStats, shot.OffHandWeapon),
                     playerHit: !shot.FromTotem,
@@ -1449,6 +1538,7 @@ public static partial class Game
                     attackerSize: emitterTotem?.BodySize ?? LivingCollision.PlayerSize,
                     attackerHasReversedStat: emitterTotem is null, projectileDamage: true, projectileFreezeChance: projectileFreezeChance,
                     areaHit: contact.IsArea, sourceEffect: shot.Effect, ownHit: ownHit, playerAilmentOwned: playerAilmentOwned,
+                    kineticismKnockback: kineticism,
                     decay: shot.FromTotem ? new(DecayActor.Totem, contact.Projectile.Use.Emitter.Id)
                         : shot.FromTrapOrMine ? new(shot.FromMine ? DecayActor.Mine : DecayActor.Trap) : default,
                     weaponWitherChance: weaponLocal?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
@@ -1466,7 +1556,7 @@ public static partial class Game
                     TryDeathmarkedLocked(Player, target, at, player);
             }
             if (!immune && hit.Value.Life > 0 && shot.EssenceDrain is { } drain)
-                EssenceDrainOnHitLocked(contact.Target.Id, target, drain, at);
+                EssenceDrainOnHitLocked(contact.Target.Id, target, ShotEssenceDrain(shot, drain), at);
             if (!immune && hit.Value.Life > 0)
             {
                 if (shot.TrarthusBurn is { } burn)
@@ -1474,8 +1564,17 @@ public static partial class Game
                 if (shot.ConflagrationBurn is { } conflagration)
                     ApplyConflagrationBurn(Player, contact.Target.Id, target, conflagration, at);
             }
-            if (!immune && hit.Value.Life > 0 && !shot.Spell && shot.MaimChance > 0)
-                TryMaimOnHitLocked(target, shot.MaimChance, 0, at, contact.Projectile.ReactionRandomSource,
+            bool strongMaim = !immune && hit.Value.Life > 0 && !shot.Spell && shot.MaimMovementSlowPct > 30;
+            if (strongMaim && TryMaimOnHitLocked(target, kineticism ? 100 : shot.MaimChance, 0, at,
+                contact.Projectile.ReactionRandomSource, player.GetValueOrDefault(Stat.EnemiesYouMaimHaveDamageTakenOverTimePlusPct)))
+            {
+                var maims = StrongMaims.GetOrCreateValue(target);
+                maims.ForgetEnded(at);
+                maims.Add(at, at + MaimSeconds, shot.MaimMovementSlowPct);
+            }
+            int maimChance = strongMaim ? 0 : kineticism ? 100 : shot.MaimChance;
+            if (!immune && hit.Value.Life > 0 && !shot.Spell && maimChance > 0)
+                TryMaimOnHitLocked(target, maimChance, 0, at, contact.Projectile.ReactionRandomSource,
                     player.GetValueOrDefault(Stat.EnemiesYouMaimHaveDamageTakenOverTimePlusPct));
             if (!immune && hit.Value.Life > 0 && shot.Ignite.CanIgnite(rolled))
                 IgniteOnHitLocked(this, contact.Target.Id, target, shot.Ignite, critical, at,
@@ -1483,17 +1582,20 @@ public static partial class Game
                     attackGains: AttackAilmentGains.Capture(player, shot.ActualCaster is null && !shot.Spell),
                     ownIgnite: ownHit, playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed);
             bool physicalBleedHit = rolled[DamageType.Physical].Max > 0;
-            if (!immune && hit.Value.Life > 0 && (physicalBleedHit || !shot.Spell && CanAggravateBleed(shot.Bleed)))
+            if (!immune && hit.Value.Life > 0 && (physicalBleedHit
+                    || !shot.Spell && CanAggravateBleed(shot.Bleed, target, at, attackHit: shot.DirectAttackContact)))
                 BleedOnHitLocked(this, contact.Target.Id, target, shot.Bleed, critical, at,
                     BleedReflected(shot.ActualCaster is null ? player : CharacterPlayerStats(Player)), playerAilmentOwned,
-                    playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed, physicalHit: physicalBleedHit);
+                    playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed, physicalHit: physicalBleedHit,
+                    attackHit: shot.DirectAttackContact, ownHit: ownHit);
             if (shot.ActualCaster is null)
                 RageOnHitWithWeaponLocked(Player, attack: !shot.Spell, melee: false, critical,
                     shot.FromTrapOrMine || shot.FromTotem ? null : shot.WeaponClass, shot.SkillStats,
                     contact.Projectile.ReactionRandomSource, player,
                     target: !shot.FromTrapOrMine && !shot.FromTotem ? target : null);
-            if (shot.ActualCaster is null) ChargesOnHit(Player, target, critical, shot.Spell, shot.Effect, shot.Level, shot.Quality, melee: false,
-                primary: shot.FirstHit?.Claim() ?? true, skillStats: shot.SkillStats);
+            if (ownHit)
+                ChargesOnHit(Player, target, critical, shot.Spell, shot.Effect, shot.Level, shot.Quality, melee: false,
+                    primary: shot.FirstHit?.Claim() ?? true, skillStats: shot.SkillStats);
             if (shot.ActualCaster is null && !shot.FromTotem && !shot.FromTrapOrMine
                 && shot.Trauma is { Gained: false } trauma && shot.TraumaSource is { } traumaSource)
                 TryGainTraumaLocked(Player, this, traumaSource, trauma, at, "Trauma");
@@ -1516,7 +1618,7 @@ public static partial class Game
             CommitProjectileHit(this, contact, target, hit.Value, damage, shot, critical, projStun);
             if (froze && ownHit && target.Hostile && shot.FreezingBowTrigger is { } freezingBow)
                 ReleaseFreezingBowTriggerLocked(Player, this, freezingBow, target.Walk.Position(at), at);
-            if (critical) Enqueue(() => MaybeCreateProfaneGround(Player, target.Walk.Position(at)));
+            if (ownHit && critical) Enqueue(() => MaybeCreateProfaneGround(Player, target.Walk.Position(at)));
             return ProjectileHitResult.Hit;
         }
 
@@ -1531,10 +1633,30 @@ public static partial class Game
             var p = value.Projectile;
             bool valid = p.Use.Payload is not ProjectileOffense owned || owned.Valid?.Invoke() != false;
             if (!valid && value.Kind != ProjectileEventKind.End) return;
+            if (value.Kind == ProjectileEventKind.End && !valid) breakSegmentOrigin.Remove(p.Id);
+            if (p.Use.Payload is ProjectileOffense { CausticTrail: not null } trail)
+                VaalCausticTrailEvent(value, trail, valid);
             if (value.Kind == ProjectileEventKind.Spawn && p.ParentId == 0
                 && p.Use.Payload is ProjectileOffense { ScourgePods: > 0 } scourge)
                 ScheduleScourgePods(p, scourge);
             int x = (int)Math.Round(value.Position.X), y = (int)Math.Round(value.Position.Y);
+            if (valid && p.Use.Payload is ProjectileOffense && CampaignChests.HasBreakables(Player))
+            {
+                if (value.Kind == ProjectileEventKind.Spawn)
+                    breakSegmentOrigin[p.Id] = (x, y);
+                else if (value.Kind == ProjectileEventKind.Area)
+                {
+                    int areaRadius = Math.Max(3, (int)Math.Ceiling(value.Radius));
+                    Enqueue(() => GameEvents.RunBreakablesHit(Player, (x, y), areaRadius));
+                }
+                else if (value.Kind == ProjectileEventKind.Redirect)
+                {
+                    var segFrom = breakSegmentOrigin.TryGetValue(p.Id, out var prev)
+                        ? prev : ((int)Math.Round(p.Use.Origin.X), (int)Math.Round(p.Use.Origin.Y));
+                    breakSegmentOrigin[p.Id] = (x, y);
+                    Enqueue(() => CampaignChests.BreakablesAlongSegment(Player, segFrom, (x, y), 3));
+                }
+            }
             var presentation = PresentationFor(p);
             // A gem skill's server-drawn projectile plays its rig's impact clip where it stops (Projectiles.dat
             // ImpactAnimationIds: Fireball's fireball_explode), as a monster's does. Without one the object was only
@@ -1548,14 +1670,45 @@ public static partial class Game
                     ImpactClip = rigImpact.Index,
                     ImpactLifetime = ProjectileRuntime.Time(Math.Max(0.1, rigImpact.Ms / 1000.0)),
                 };
+            if (valid) CausticGroundOnImpact(value);
             if (valid && value.Kind == ProjectileEventKind.End)
             {
-                CausticGroundAtEnd(value);
                 CreepingFrostAtEnd(value);
                 LeaveKnifeBlade(value);
                 ExplosiveArrowAtEnd(value);
                 EnsnaringArrowAtEnd(value);
                 ElectrocutionAtEnd(value);
+                // A player projectile that flies and lands breaks breakables and smashables along its flight segment
+                // and around its impact (stepping back from terrain wall stops so adjacent containers pass LOS).
+                bool hadSegment = breakSegmentOrigin.Remove(p.Id, out var prevSegment);
+                if (p.Use.Payload is ProjectileOffense && CampaignChests.HasBreakables(Player))
+                {
+                    var segFrom = hadSegment ? prevSegment : ((int)Math.Round(p.Use.Origin.X), (int)Math.Round(p.Use.Origin.Y));
+                    int bx = x, by = y;
+                    if (value.Reason == ProjectileEndReason.Terrain)
+                    {
+                        var dir = p.Direction.Unit;
+                        int sx = (int)Math.Round(value.Position.X - dir.X * 1.5);
+                        int sy = (int)Math.Round(value.Position.Y - dir.Y * 1.5);
+                        if (Player.Layout.Sight is not { } sight
+                            || (sx >= 0 && sy >= 0 && sx < Player.Layout.GridW && sy < Player.Layout.GridH && sight(sx, sy) >= 1))
+                        {
+                            bx = sx;
+                            by = sy;
+                        }
+                        else
+                        {
+                            var near = Player.Layout.Near((sx, sy));
+                            bx = near.X;
+                            by = near.Y;
+                        }
+                    }
+                    Enqueue(async () =>
+                    {
+                        await CampaignChests.BreakablesAlongSegment(Player, segFrom, (bx, by), 3);
+                        await GameEvents.RunBreakablesHit(Player, (bx, by), 3);
+                    });
+                }
                 if (value.Reason == ProjectileEndReason.Returned && p.Use.Payload is ProjectileOffense { VenomGyre: { } caught })
                     CatchVenomGyre(p.Use, caught);
                 if (value.Reason == ProjectileEndReason.Landing && p.Use.Payload is ProjectileOffense { Unearth: { } corpse })
@@ -1572,7 +1725,7 @@ public static partial class Game
                 && value.Reason is ProjectileEndReason.Enemy or ProjectileEndReason.Terrain or ProjectileEndReason.Distance
                     or ProjectileEndReason.Lifetime or ProjectileEndReason.Landing)
                 Enqueue(() => onEnd((x, y)));
-            // Caustic Arrow's caustic ground is placed once on End by CausticGroundAtEnd (CausticGround.cs) using the
+            // Caustic Arrow's caustic ground is placed by CausticGroundOnImpact (CausticGround.cs) using the
             // real multi-piece GroundArt and rig clips; only non-CausticArrow callers use CausticClouds directly.
             if (valid && value.Kind == ProjectileEventKind.Area && p.Use.Payload is ProjectileOffense { CausticCloud: { } cloud } cloudShot
                 && SkillsFor(Player).EffectId(p.Use.Payload is ProjectileOffense o ? o.Effect : -1)?.StartsWith("CausticArrow", StringComparison.Ordinal) != true)
@@ -1594,7 +1747,10 @@ public static partial class Game
                     value.Kind == ProjectileEventKind.Area ? value.Radius : null, presentation.AttachEffect,
                     presentation.AttachParent, presentation.EffectAnimatedFlags,
                     spawn ? presentation.SpawnFlags0 : (byte)0, spawn ? presentation.SpawnAnimationWord : 0,
-                    spawn ? presentation.SpawnAnimationValue : 0, spawn ? presentation.SpawnAnimatedId : 0);
+                    spawn ? presentation.SpawnAnimationValue : 0, spawn ? presentation.SpawnAnimatedId : 0,
+                    // A hit's art faces along the flight. Its .ao points the other way from an object's atan2(x, -y): Ice
+                    // Shot's cone opened towards the archer (live 2026-12-08).
+                    rotation: value.Kind == ProjectileEventKind.Hit ? (float)Math.Atan2(-p.Direction.X, p.Direction.Y) : 0);
             }
             // Maintain the 3.29.3c 3D flight height ray for both client-drawn and server-drawn projectiles before any
             // visual-hiding return so simulation terrain-height checks and return slopes match the client 1:1.
@@ -1610,8 +1766,12 @@ public static partial class Game
                 else
                     flightRays[p.Id] = new ProjectileAimHeight.Ray(p.Position, p.Direction.Unit, currentSteps, 0);
             }
-            else if (value.Kind == ProjectileEventKind.End && flightRays.Remove(p.Id, out var removedRay))
-                endRay = removedRay;
+            else if (value.Kind == ProjectileEventKind.End)
+            {
+                if (flightRays.Remove(p.Id, out var removedRay))
+                    endRay = removedRay;
+                OnRound4ProjectileEndLocked(Player, value);
+            }
             // The client draws its own primary projectiles of a skill use; the server still simulates them (contacts,
             // areas and continuation children, which do get objects). Client-predicted zig-zag secondaries stay hidden too.
             if (value.Kind == ProjectileEventKind.Spawn && p.Profile.HideVisual) return;

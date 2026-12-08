@@ -714,7 +714,17 @@ if (-not $NoBuild) {
     # (Agents/docs/dev/modules.md, modding.md). One that does
     # not build is left out; the Gateway runs without it.
     if ($servers -contains 'Gateway') {
-        $mods = @(Get-ChildItem (Join-Path $repo 'Modules'), (Join-Path $repo 'Mods\Source') -Filter *.csproj -Recurse -ErrorAction SilentlyContinue)
+        $sourceModsDir = Join-Path $repo 'Mods\Source'
+        $sourceMods = @(if (Test-Path $sourceModsDir) {
+            foreach ($modDir in Get-ChildItem $sourceModsDir -Directory -ErrorAction SilentlyContinue) {
+                Get-ChildItem $modDir.FullName -Filter *.csproj -File -ErrorAction SilentlyContinue
+                $serverDir = Join-Path $modDir.FullName 'Server'
+                if (Test-Path $serverDir -PathType Container) {
+                    Get-ChildItem $serverDir -Filter *.csproj -File -ErrorAction SilentlyContinue
+                }
+            }
+        })
+        $mods = @(Get-ChildItem (Join-Path $repo 'Modules') -Filter *.csproj -Recurse -ErrorAction SilentlyContinue) + $sourceMods
         Step "building $($mods.Count) modules and mods ..."
         # One build of a generated solution, not one per project: MSBuild shares the projects they reference, and builds in
         # parallel. It goes on past a project that fails; those that depend on it fail too.
@@ -787,7 +797,9 @@ if ($servers -contains 'Gateway') {
     while (-not ((Test-Path $gatewayLog) -and (Select-String -Path $gatewayLog -Pattern '\[gateway\] listening on' -Quiet))) {
         if ((Get-Date) -gt $deadline) { throw 'the Gateway did not start (logs\live-gateway.log, logs\live-gateway.err)' }
         $err = Join-Path $out 'live-gateway.err'
-        if ((Test-Path $err) -and (Get-Item $err).Length -gt 0) { throw "the Gateway failed to start (logs\live-gateway.err):`n$(Get-Content $err -Raw)" }
+        # The client.db updater writes its own lines there ("[sql] client: 1 file(s) applied"): not a failure.
+        $errors = if (Test-Path $err) { @(Get-Content $err | Where-Object { $_ -and $_ -notmatch '^\[sql\] ' }) } else { @() }
+        if ($errors.Count -gt 0) { throw "the Gateway failed to start (logs\live-gateway.err):`n$(Get-Content $err -Raw)" }
         Report-Wait 'the Gateway' $waitStart $gatewayLog
         Start-Sleep -Milliseconds 500
     }

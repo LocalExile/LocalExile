@@ -4,26 +4,18 @@ using static Program;
 
 // Solo and multi-player Bandit choices (S→C 0xbe / C→S 0xbd, 3.29.3c VoteDisplay 0x14026e170).
 // Allegiance belongs to each character, while a vote session and fight challenge belong to the instance.
-public static class BanditChoices
+// The bandit table (the record, the three lords, All and AmuletId) is in BanditChoices.Table.cs.
+public static partial class BanditChoices
 {
-    public sealed record Bandit(string Area, string Variety, string Name, string Amulet, string Kind, int Quest, byte VoteType, int HandInIndex)
-    {
-        public string Killed { get; } = $"a2b-Killed{Kind}Bandit";
-        public string Ally { get; } = $"a2b-{Kind}Ally";
-        public string Started { get; } = $"a2q{Quest}-ReceivedQuest";
-        public string Reward { get; } = $"a2q{Quest}-QuestRewardTaken";
-    }
-
-    public static readonly Bandit Kraityn = new("1_2_4", "Metadata/Monsters/BanditLeaderDexInt/BanditLeaderKraityn", "Kraityn", "DexAmulet", "Dex", 1, 2, 0);
-    public static readonly Bandit Alira = new("1_2_9", "Metadata/Monsters/BanditLeaderInt/BanditLeaderAlira", "Alira", "IntAmulet", "Int", 2, 0, 2);
-    public static readonly Bandit Oak = new("1_2_12", "Metadata/Monsters/BanditLeaderStrDex/BanditLeaderOak", "Oak", "StrAmulet", "Str", 3, 1, 2);
-
-    const string AmuletPath = "Metadata/Items/QuestItems/BanditAmulets/";
     const string EramirReward = "a2q7-QuestRewardTaken";
     const string Delivered = "a2b-DeliveredAmulets";
     const string Fight = "QuestObjects.BanditFight";
     const int ChoiceRange = 16;
     const string AfterFight = "AfterBanditFight";
+    /// <summary>Radius around a held bandit leader's camp anchor within which camp bandits stay non-hostile
+    /// until the player chooses to fight (covers <c>broken_bridge.arm</c>, <c>intbanditfight.arm</c>, and
+    /// <c>bandit_boss_dune_1a.arm</c>).</summary>
+    public const int CampHoldRadius = 115;
 
     sealed class VoteParticipant(string characterName, Player? player, byte state, bool eligible)
     {
@@ -45,28 +37,14 @@ public static class BanditChoices
 
     sealed record VoteBroadcast(Bandit Bandit, bool IsSolo, VoteParticipant[] Participants, Player[] Recipients);
 
-    sealed class PartyMembersRegistration(Func<Player, IReadOnlyList<Player>> provider) : IDisposable
-    {
-        public void Dispose() => Interlocked.CompareExchange(ref partyMembersProvider, null, provider);
-    }
-
     // VoteGate guards ActiveVotes and every PartyVote's fields; never nest it with QuestGate.
     static readonly object VoteGate = new();
     static readonly RuleTable<InstanceState, PartyVote> ActiveVotes = new();
-    static volatile Func<Player, IReadOnlyList<Player>>? partyMembersProvider;
-
-    public static readonly IReadOnlyList<Bandit> All = [Kraityn, Alira, Oak];
 
     /// <summary>Registers a provider returning human party members for a player (including members outside the bandit
     /// area, who appear as <see cref="InstanceNpcs.VoteStateWaitingToEnterArea"/> until they enter). Dispose the
     /// returned handle when the registering module unloads.</summary>
-    public static IDisposable RegisterPartyMembers(Func<Player, IReadOnlyList<Player>> provider)
-    {
-        partyMembersProvider = provider;
-        return new PartyMembersRegistration(provider);
-    }
-
-    public static string AmuletId(Bandit bandit) => AmuletPath + bandit.Amulet;
+    public static IDisposable RegisterPartyMembers(Func<Player, IReadOnlyList<Player>> provider) => Game.RegisterPartyMembers(provider);
 
     public static Bandit? In(Player player) => player.Layout.Id switch
     {
@@ -80,15 +58,19 @@ public static class BanditChoices
 
     public static bool HasCompleted(Player player) => Finished(player.Character.HasQuestFlag);
 
-    static readonly Dictionary<string, (string Flag, string Name)> BookOfReformTargets = new(StringComparer.Ordinal)
-    {
-        ["Metadata/Items/QuestItems/SkillBooks/BanditRespecKraityn"] = (Kraityn.Reward, Kraityn.Name),
-        ["Metadata/Items/QuestItems/SkillBooks/BanditRespecAlira"] = (Alira.Reward, Alira.Name),
-        ["Metadata/Items/QuestItems/SkillBooks/BanditRespecOak"] = (Oak.Reward, Oak.Name),
-        ["Metadata/Items/QuestItems/SkillBooks/BanditRespecEramir"] = (EramirReward, "Eramir"),
-    };
+    // Built in the static constructor, not in field initialisers: the bandit table (BanditChoices.Table.cs) is another file
+    // of this partial class, and a field initialiser that reads it can run before it is assigned.
+    static readonly Dictionary<string, (string Flag, string Name)> BookOfReformTargets = new(StringComparer.Ordinal);
+    static readonly string[] AllRewardFlags;
 
-    static readonly string[] AllRewardFlags = [Kraityn.Reward, Alira.Reward, Oak.Reward, EramirReward];
+    static BanditChoices()
+    {
+        BookOfReformTargets["Metadata/Items/QuestItems/SkillBooks/BanditRespecKraityn"] = (Kraityn.Reward, Kraityn.Name);
+        BookOfReformTargets["Metadata/Items/QuestItems/SkillBooks/BanditRespecAlira"] = (Alira.Reward, Alira.Name);
+        BookOfReformTargets["Metadata/Items/QuestItems/SkillBooks/BanditRespecOak"] = (Oak.Reward, Oak.Name);
+        BookOfReformTargets["Metadata/Items/QuestItems/SkillBooks/BanditRespecEramir"] = (EramirReward, "Eramir");
+        AllRewardFlags = [Kraityn.Reward, Alira.Reward, Oak.Reward, EramirReward];
+    }
 
     public static bool IsBookOfReform(string itemId) => BookOfReformTargets.ContainsKey(itemId);
 
@@ -139,6 +121,8 @@ public static class BanditChoices
             uint inventoryId = PlayerInventories.InventoryId(row);
             await Send(player, InstanceItems.InventoryChange(inventoryId, items.NextRevision(row), [item.Id], taken.Left is { } left ? [left] : []),
                 $"0x00bf inventory {inventoryId}: {type.Name} used ({target.Name})");
+            await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
+            await SendSkillBookUseEffect(player);
             // Flags are already persisted atomically above; apply in-memory state and publish once (0x02bc, stats, passives).
             foreach (string flag in cleared) player.Character.QuestFlags.Remove(flag);
             player.Character.QuestFlags.Add(target.Flag);
@@ -171,6 +155,9 @@ public static class BanditChoices
 
     static bool HasActiveVote(InstanceState? instance) =>
         instance is not null && ActiveVotes.TryGetValue(instance, out var session) && !session.Resolved;
+
+    internal static bool IsProtectedLeader(Player player, SpawnedMonster monster) =>
+        monster.EntranceGrace && In(player) is { } bandit && monster.Variety?.Id == bandit.Variety;
 
     public static bool Held(Player player, Bandit bandit)
     {
@@ -661,6 +648,12 @@ public static class BanditChoices
                     {
                         instance.SetState(Fight);
                         leader!.EntranceGrace = false;
+                        // Release any camp bandits held around the leader so the hideout engages together.
+                        var campCenter = leader.SpawnAnchor;
+                        foreach (var campMob in instance.World.Area.Monsters.Values)
+                            if (!ReferenceEquals(campMob, leader) && campMob.Hostile && !campMob.Dead && campMob.Life > 0
+                                && campMob.EntranceGrace && Dist(campMob.SpawnAnchor, campCenter) <= CampHoldRadius)
+                                campMob.EntranceGrace = false;
                         foreach (var recipient in recipients)
                             recipient.Npcs.Remove(leaderId);
                         if (instance.World.MonsterOrigins.TryGetValue(leaderId, out var origin))
@@ -783,9 +776,8 @@ public static class BanditChoices
     {
         if (!session.Participants.Any(p => p.State == InstanceNpcs.VoteStateWaitingToEnterArea)) return;
         var anchor = CollectRecipientsLocked(session, instance, exclude: exclude).FirstOrDefault();
-        if (partyMembersProvider is { } provider && anchor is not null)
+        if (anchor is not null && HumanPartyMembers(anchor) is { } members)
         {
-            var members = provider(anchor);
             var liveParty = new HashSet<string>(
                 members.Where(m => m.HasClient && !m.Closed && !ReferenceEquals(m, exclude)).Select(CharacterName),
                 StringComparer.OrdinalIgnoreCase);
@@ -838,9 +830,9 @@ public static class BanditChoices
 
     static List<Player> WaitingPartyMembers(Player player, InstanceState instance, HashSet<string> inAreaNames, Bandit bandit)
     {
-        if (partyMembersProvider is not { } provider) return [];
+        if (HumanPartyMembers(player) is not { } members) return [];
         List<Player> waiting = [];
-        foreach (var member in provider(player)
+        foreach (var member in members
             .Where(m => m.HasClient && !m.Closed && !ReferenceEquals(m.Instance, instance))
             .OrderBy(CharacterName, StringComparer.OrdinalIgnoreCase))
         {

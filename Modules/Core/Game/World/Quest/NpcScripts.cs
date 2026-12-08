@@ -20,6 +20,9 @@ public static partial class Game
         ["CharacterPassiveTreeScreen"] = InstanceNpcs.PassiveTreeUi,
         ["HideoutSelectionWindow"] = InstanceNpcs.HideoutSelectionUi,
         ["DelveMapScreen"] = 0x1c,
+        // Einhar's "View Bestiary" (NPCTalk 1561, 1573, 1594, 1608, 1862): the Bestiary book; it asks for the beasts itself
+        // (C→S 0x21e, answered by the Bestiary module).
+        ["BestiaryScreen"] = 0x15,
         ["KalguurRecombinatorWindow"] = InstanceVillage.RecombinatorWindowUi,
         ["KalguurRecruitmentWindow"] = InstanceVillage.RecruitmentWindowUi,
         ["KalguurTownMapWindow"] = InstanceVillage.TownMapWindowUi,
@@ -118,8 +121,8 @@ public static partial class Game
         byte last = NpcTransitionStates(npc.Npc);
         if (npc.State >= last) return;
         npc.State++;
-        await SendWorldRecord(player, npcId, InstanceEntities.TransitionableUpdate(npcId, (byte)component, npc.State),
-            $"0x02bc npc 0x{npcId:x} {npc.Npc.Name} transitions to state {npc.State} ({why})");
+        await Private(player, () => SendWorldRecord(player, npcId, InstanceEntities.TransitionableUpdate(npcId, (byte)component, npc.State),
+            $"0x02bc npc 0x{npcId:x} {npc.Npc.Name} transitions to state {npc.State} ({why})"));
     }
 
     // The NPC type's Transitionable num_states (object-types.json; 2 when the type does not say).
@@ -282,6 +285,14 @@ public static partial class Game
                     $"0x007b open {screen} (arg {screenArg}, NPCTalk {talk.Row})");
             else Console.WriteLine($"[gateway] {player.Connection.Remote} NPCTalk {talk.Row}: SendOpenScreen({screen}) is not mapped");
         }
+        if (talk.Script.Contains("GoToSanctumEntrance(", StringComparison.OrdinalIgnoreCase)
+            && AreaTransitionCatalog.HashOf(WaypointCatalog.SanctumHub) is { } sanctumHash
+            && player.Layout.Hash != sanctumHash)
+        {
+            await ChangeArea(player, new PendingTransfer(sanctumHash, 0, false, AtSpawn: true) { TransitionType = InstanceTransfer.TransitionWaypoint },
+                $"{npc.Npc.Name}: {talk.Option} (GoToSanctumEntrance)");
+            return true;
+        }
         if (talk.AreaTransition is var (area, index, delay))
         {
             if (AreaTransitionCatalog.HashOf(area) is not { } hash)
@@ -351,7 +362,7 @@ public static partial class Game
         lock (player.QuestObjects) objects = [.. player.QuestObjects.Where(o => o.Value.Rule.ObjectType == type).Select(o => (o.Key, o.Value.Info))];
         foreach (var (id, info) in objects)
             if (GameServer.Core.Protocol.Instance.QuestObject.TransitionableIndex(info.Components) is int index and >= 0)
-                await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)index, (byte)info.States),
-                    $"0x02bc quest object 0x{id:x} {type.Split('/')[^1]} Transitionable → {info.States} ({why})");
+                await Private(player, () => SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)index, (byte)info.States),
+                    $"0x02bc quest object 0x{id:x} {type.Split('/')[^1]} Transitionable → {info.States} ({why})"));
     }
 }

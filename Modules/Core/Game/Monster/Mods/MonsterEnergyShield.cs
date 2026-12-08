@@ -144,8 +144,13 @@ public static partial class Game
     /// <summary>Routes a damage-over-time tick through Energy Shield absorption: non-chaos DoTs deplete ES before Life
     /// and interrupt recharge; chaos DoTs interrupt recharge and bypass ES unless CI or Shavronne's-style non-bypass
     /// applies.</summary>
-    public static int ApplyMonsterDotEnergyShieldLocked(GameArea area, SpawnedMonster m, int damage, bool chaos, double now) =>
-        AbsorbMonsterEnergyShieldLocked(area, m, damage, chaos ? damage : 0, now);
+    public static int ApplyMonsterDotEnergyShieldLocked(GameArea area, SpawnedMonster m, int damage, bool chaos, double now)
+    {
+        int lifeDamage = AbsorbMonsterEnergyShieldLocked(area, m, damage, chaos ? damage : 0, now);
+        if (lifeDamage > 0 && m.Kit.Count > 0 && !m.Invulnerable && !m.EntranceGrace)
+            BossKits.TakeDamage(m, Math.Min(m.Life, (long)lifeDamage), dot: true);
+        return lifeDamage;
+    }
 
     /// <summary>Advances a living monster's Energy Shield recharge and converted life regeneration.
     /// Recharge starts after its post-hit delay. Converted regeneration runs during that delay.</summary>
@@ -214,6 +219,8 @@ public static partial class Game
     public static void CleanupDeadMonsterLocked(GameArea area, uint id, SpawnedMonster m, Player? reapHitOwner = null,
         double? reapDamageEnd = null)
     {
+        // A dead body owns no action: release the executor entry so a later body with the same identity is free.
+        ForgetMonsterAction(area, m);
         SettleReapMarksOnDeathLocked(area, m, reapHitOwner, reapDamageEnd);
         MaimDotTaken.Remove(m);
         ClearMonsterEnergyShieldLocked(area, m);
@@ -221,6 +228,7 @@ public static partial class Game
         ClearMonsterAuraCarrier(area, m);
         ClearMonsterChargesLocked(area, id, m);
         ClearSomaticShellLocked(m);
+        ClearExtinguishedLocked(area, id, m);
         if (id == 0 || m.CorpseConsumed || m.Effects[Stat.BaseMonsterWillBeDeletedOnDeath] == 0) return;
         // Exclude the body immediately from corpse selection, then remove its object after the lethal frame.
         m.CorpseConsumed = true;

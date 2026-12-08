@@ -22,8 +22,8 @@ enchants.
   [21](../docs/protocol/21-hideouts.md).
 - **Start:** map the selection request, persist the chosen template, and use it for /hideout, player keys and portals.
 
-The ordinary crafting bench's active recipes, unlocks and inventory/personal-stash payment are implemented (Status and
-protocol/21-hideouts.md).
+The ordinary crafting bench supports active recipes, plaque unlocks and payment from the inventory or personal stash.
+The Catacombs and Ancient Pyramid plaques showed the named unlock banner on 3.29.3c ([bench protocol](../docs/protocol/21-hideouts.md)).
 Disabled legacy recipes, map-device recipes and other specialised crafting stations are separate from the ordinary
 bench.
 
@@ -36,8 +36,13 @@ bench.
   Generic `MapKeyTierN` items, `MapKeys.dat` tiers, Atlas saved progress (`0x01a3`/`0x01a4`), 4-slot Voidstones, Maven
   witnessing/Crucible, Eldritch influence/Altars/28-map trackers, Zana/Eagon Memory Tears, Astrolabes/Shaped Regions,
   Memory Vaults, 3.29 Atlas Anomalies, and all nine Atlas Books of Skill are implemented (offline verified); see Status.
-- **Start:** live client verification of Act 11 Atlas endgame storylines;
-  the map stash tab's layout (18 A5); unique map client acceptance; official drop pools.
+- **Open (anomalies):** Manor Foyer offers, Court of Chaos troves, Gambling District's Lockpick, rewards for the
+  content anomalies; Mansion (HeistMansion9) and the Caravan Syndicate Hideout need server-generated areas. The rest of
+  the Atlas anomalies are done (see Status).
+- **Start:** live client verification of the remaining Act 11 Atlas endgame storylines, including Maven's corner;
+  the map stash tab's layout (18 A5); unique maps' own mechanics (Hall of Grandmasters' Grandmasters table,
+  The Apex Assembly's own arm skills, the Synthesis mods' ambush chests and veiled drops); official drop pools.
+- **Open:** Nightmare Runes of the Searing Exarch, Shaper-Touched rares and Labyrinth Hazards' shield twins.
 - **Done when:** maps drop, are stored and run the 3.29 way, and the Atlas shows and saves progress live.
 
 ### Idols: what the side panel leaves out
@@ -64,6 +69,7 @@ bench.
   Its decoration (`data/hideouts.json`) lists every doodad with its type and model.
   Moving/rotating installed furniture and NPCs now saves per character/template through C→S 0x5b.
   The map device, Nessa and stash were checked live, including restored positions after reconnect.
+  Kingsmarch boundaries, queued configuration changes and unchanged-state publication have regression coverage (#1754).
   Other installed objects use the same handler; their individual editor interactions need manual verification.
   Device edits rebuild native walkability through 0x161 and replace the server footprint at the saved position.
   Small-device underfoot escape and walking across its former position are verified in the real client.
@@ -79,7 +85,7 @@ bench.
   retail calibration for Ultimatum density, hazard placement, boss contacts and reward weights;
   retail temple door-bit mapping and the existing temple/board engines,
   and retail calibration of Essence enhancement scaling (#505);
-  Bestiary follow-up: native captured-beast book/itemisation and Blood Altar, exact red-beast weights and
+  Bestiary follow-up: the recipes' two unlock groups (BestiaryRecipes `Achievements`), exact red-beast weights and
   party capture rules;
   Torment spirits' and Grips' skills (#1129);
   Harbinger follow-up: The Beachhead unique map (`HarbingerPortal` boss encounter, Harbinger unique piece drops,

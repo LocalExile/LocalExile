@@ -116,10 +116,7 @@ public static partial class Game
                 || !SameTriggerSource(channel.Source, SupportedSkill(player, channel.Skill))) return;
 
             var stats = channel.Source.Stats;
-            int baseRadius = stats.GetValueOrDefault(Stat.FlameblastBaseRadiusOverride, 2);
-            baseRadius = Math.Max(0, baseRadius + (stages - 1) * stats.GetValueOrDefault(Stat.VaalFlameblastRadiusPlusPerStage));
-            double hitMore = Math.Max(0, 1 + stages * stats.GetValueOrDefault(Stat.ChargedBlastSpellDamagePlusPctFinalPerStack) / 100d);
-            double ailmentMore = Math.Max(0, 1 + stages * stats.GetValueOrDefault(Stat.FlameblastAilmentDamagePlusPctFinalPerStack) / 100d);
+            var (baseRadius, hitMore, ailmentMore) = FlameblastRelease(stats, stages);
             if (channel.Blood is { } blood)
                 (baseRadius, hitMore, ailmentMore) = BloodSacramentRelease(stats, blood.Reserved, blood.MaximumLife);
             var area = SkillAreaStats(player, stats, gem.Effect);
@@ -132,5 +129,13 @@ public static partial class Game
                 hitAndAilmentMore: pact * focus, spellMore: hitMore, ailmentMore: ailmentMore);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
+    }
+
+    static (int BaseRadius, double HitMore, double AilmentMore) FlameblastRelease(IReadOnlyDictionary<uint, int> stats, int stages)
+    {
+        int baseRadius = stats.GetValueOrDefault(Stat.FlameblastBaseRadiusOverride, 2);
+        return (Math.Max(0, baseRadius + (stages - 1) * stats.GetValueOrDefault(Stat.VaalFlameblastRadiusPlusPerStage)),
+            Math.Max(0, 1 + stages * stats.GetValueOrDefault(Stat.ChargedBlastSpellDamagePlusPctFinalPerStack) / 100d),
+            Math.Max(0, 1 + stages * stats.GetValueOrDefault(Stat.FlameblastAilmentDamagePlusPctFinalPerStack) / 100d));
     }
 }

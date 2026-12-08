@@ -12,6 +12,7 @@ public sealed record ProjectileOffenseAlternate(DamagePacket Hit, DamagePacket? 
 public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accuracy, int CriticalChance,
     int CriticalMultiplier, string Label)
 {
+    internal Game.ArrowDistanceCritical? DistanceCritical { get; init; }
     public bool WeaponAttack { get; init; }
     internal bool FiresWandProjectiles { get; init; }
     internal bool DirectAttackContact { get; init; }
@@ -46,6 +47,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     public MonsterIgnites.Settings Bleed { get; init; }
     /// <summary>The maim chance an attack's hits can inflict, captured at release; the default maims nothing.</summary>
     public int MaimChance { get; init; }
+    internal int MaimMovementSlowPct { get; init; }
     /// <summary>The poison damage and duration its hits deal, captured at release (MonsterPoisons); the default poisons
     /// nothing.</summary>
     public MonsterPoisons.Settings Poison { get; init; }
@@ -62,6 +64,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     /// <summary>Caustic Arrow's non-stacking caustic ground cloud, spawned at every arrow impact and end (CausticClouds.cs).</summary>
     public sealed record CausticCloudSpec(int Radius, double Duration, double Dps, int ArtVariation);
     public CausticCloudSpec? CausticCloud { get; init; }
+    public CausticCloudSpec? CausticTrail { get; init; }
     public sealed record GroundBladeSpec(int EveryProjectile, int Maximum, long Lifetime);
     public GroundBladeSpec? GroundBlade { get; init; }
     internal Game.UnearthCorpse? Unearth { get; init; }

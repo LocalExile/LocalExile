@@ -25,6 +25,19 @@ public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo
     public ushort TerrainPlugin { get; init; }
     public string? TerrainPluginId { get; init; }
 
+    /// <summary>World +0xd7, the HardMode (Ruthless) flag 0x1d sets (flag 0x22.6): the league rolls read
+    /// <see cref="HardModeLeagueChance"/> (WorldAreas +0x23e) instead of <see cref="LeagueChance"/> (+0x22a), the Vaal side
+    /// area is not rolled and <c>map_hard_mode_leagues</c> forces its CoreLeagues rows (<see cref="ExtraTerrainFeatures"/>).</summary>
+    public bool HardMode { get; init; }
+
+    /// <summary>The area's HardMode WorldAreaLeagueChances row (WorldAreas +0x23e, <c>LeagueChance2</c>), read by byte
+    /// offset as <see cref="LeagueChance"/>.</summary>
+    public Func<int, int>? HardModeLeagueChance { get; init; }
+
+    /// <summary>The league-chances row the rolls read: <see cref="HardModeLeagueChance"/> in <see cref="HardMode"/>, else
+    /// <see cref="LeagueChance"/> (<c>0x142051018</c>, <c>0x141ea8820</c>).</summary>
+    public Func<int, int>? RolledLeagueChance => HardMode ? HardModeLeagueChance : LeagueChance;
+
     /// <summary>The TerrainPlugins Id of a u16 plugin id (<c>__col1</c>), null for none: how a plugin state 0x1d lists is
     /// told apart (<see cref="LevelGenerator.LeaguePluginFeature"/>). <see cref="Load"/> reads it from the game's
     /// TerrainPlugins when the pack has it.</summary>
@@ -54,13 +67,16 @@ public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo
         List<TopologyInfo> Tops(int r) => areas.RefList(r, 0x68)
             .Select(t => new TopologyInfo(topologies.String(t, 8), topologies.I32List(t, 0x1c), topologies.I32(t, 0x2c))).ToList();
         var tops = Tops(row);
-        int chancesRow = areas.Ref(row, 0x22a);
-        Func<int, int>? chance = null;
-        if (chancesRow >= 0)
+        RawDat? chances = null;
+        Func<int, int>? ChancesAt(int column)
         {
-            var chances = Dat("WorldAreaLeagueChances");
-            chance = at => chances.I32(chancesRow, at);
+            int chancesRow = areas.Ref(row, column);
+            if (chancesRow < 0) return null;
+            var table = chances ??= Dat("WorldAreaLeagueChances");
+            return at => table.I32(chancesRow, at);
         }
+        var chance = ChancesAt(0x22a);
+        var hardModeChance = ChancesAt(0x23e);
         var leagues = Dat("CoreLeagues");
         var hideouts = Dat("Hideouts");
         int hideout = hideouts.Find(h => hideouts.RefList(h, 0x1a).Contains(row));
@@ -80,6 +96,7 @@ public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo
         {
             TerrainPlugin = plugins is null ? (ushort)0 : (ushort)plugins.I32(plugin, 8),
             TerrainPluginId = plugins?.String(plugin, 0),
+            HardModeLeagueChance = hardModeChance,
             PluginName = allPlugins is null ? null
                 : id => allPlugins.Find(r => (ushort)allPlugins.I32(r, 8) == id) is var found and >= 0 ? allPlugins.String(found, 0) : null,
             SubAreaWorldAreaRow = id => areas.Find(r => areas.String(r, 0) == id),
@@ -219,10 +236,13 @@ public static class LevelGenerator
         var pool = ExtraRoomPool.Create(files.Raw, features);
         bool hideout = features.Any(f => f.Name == ExtraTerrainFeatures.DiscoverableHideout);
         // 0x141eca930 → 0x141ecb130: the area's own plugin, with the sent state or none; +0x20 adds its sub-area.
-        byte[]? ownState = pluginStates?.GetValueOrDefault(area.TerrainPlugin);
-        if (ownState is null && pluginStateList is not null)
-            for (int k = pluginStateList.Count - 1; k >= 0; k--)
-                if (pluginStateList[k].Plugin == area.TerrainPlugin) { ownState = pluginStateList[k].State; break; }
+        byte[]? ownState = null;
+        for (int k = listedPlugins.Count - 1; k >= 0; k--)
+            if (listedPlugins[k].Plugin == area.TerrainPlugin)
+            {
+                ownState = listedPlugins[k].State;
+                break;
+            }
         var deepwater = area.TerrainPluginId == DeepwaterGeneration.PluginId
             ? new DeepwaterGeneration(files, topology.Graph, ownState, r => area.SubAreaRow?.Invoke(r)) : null;
         if (deepwater is not null) notes.Add($"Deepwater grid {deepwater.Size}x{deepwater.Size}: " + string.Join(", ", deepwater.Cells.Select(c => $"{c.Room}/{c.Orientation}")));
@@ -235,7 +255,7 @@ public static class LevelGenerator
         bool dgr = topology.Graph.EndsWith(".dgr", StringComparison.OrdinalIgnoreCase) || secondaries.Count != 0;
         TileGrid grid;
         IReadOnlyList<DoodadRecord> records;
-        var sanctumState = area.TerrainPluginId == "SanctumPlugin" ? pluginStates?.GetValueOrDefault(area.TerrainPlugin) : null;
+        var sanctumState = area.TerrainPluginId == "SanctumPlugin" ? ownState : null;
         if (dgr)
         {
             var tiler = new DungeonTiler(files, rng, notes, pool)
@@ -560,8 +580,8 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
                 if (gen.SideAreaKept) VaalSideArea = false;
                 // After the layout: a VaalSideArea row this graph added (no entrance kept, +0xa set) leaves the pool
                 // uncounted (0x141d8e950), and +0xa is cleared once that row is among the pool's placed rooms (+0x60).
-                else if (vaal) pool.Remove(ExtraTerrainFeatures.VaalSideArea, false);
-                if (pool.PlacedRows.Any(p => p.Name == ExtraTerrainFeatures.VaalSideArea)) VaalSideArea = false;
+                else if (vaal) pool.Remove(ExtraRoomPool.VaalSideAreaRow, false);
+                if (pool.PlacedRows.Any(p => p.Name == ExtraRoomPool.VaalSideAreaRow)) VaalSideArea = false;
                 var tgStore = store = gen.Store;
                 roomsOf.Add(gen.Rooms);
                 outers.Add(() => OuterTileGraph(r, grid, tgStore, tgFills));

@@ -483,11 +483,26 @@ public sealed partial class InstanceState
             if (_startWeapons.TryGetValue(key, out var placed) && Ground.Get(placed.Id) is not null) return null;
             // The initial recipient gets its create from the tutorial transaction. Shared-ground sync must not
             // create the same awake object again (the native object table reports that replacement at 0x141ec6010).
-            uint id = Ground.Add(item, recipient);
+            uint id = Ground.Add(item, recipient, shared: false); // private: party allocation never holds it for another member
             _startWeapons[key] = (id, item.Item);
             return id;
         }
     }
+}
+
+/// <summary>A ground item held for one player for a while (party loot allocation): nobody else can pick it up until
+/// <see cref="ExpiresAt"/> (<see cref="Environment.TickCount64"/> milliseconds) or until a module's rule releases it. <see cref="Group"/>
+/// is an opaque id the module that allocated it can compare later (0: none). A released item keeps a record with
+/// <see cref="ExpiresAt"/> 0, so late joiners are still sent a create that carries no owner.</summary>
+public sealed record GroundAllocation(Player Owner, long ExpiresAt, uint Group = 0)
+{
+    public static GroundAllocation For(Player owner, long durationMs, uint group = 0) =>
+        new(owner, Environment.TickCount64 + Math.Max(0, durationMs), group);
+
+    public bool Released => ExpiresAt == 0;
+
+    /// <summary>Milliseconds left at <paramref name="now"/> (0 when over).</summary>
+    public long Remaining(long now) => Math.Max(0, ExpiresAt - now);
 }
 
 /// <summary>An instance's items on the ground. Their object ids come from their own range, so they stay the same for every
@@ -518,7 +533,7 @@ public sealed class InstanceGround
 
     public void Restore(uint id, WorldItemObject item) => Restore(id, item, null, true);
 
-    public void Restore(uint id, WorldItemObject item, object? by, bool shared)
+    public void Restore(uint id, WorldItemObject item, object? by, bool shared, GroundAllocation? allocation = null)
     {
         lock (_items)
         {
@@ -526,6 +541,7 @@ public sealed class InstanceGround
             _cells.Set(new(id), (item.GridX, item.GridY));
             if (by is not null) _by[id] = by;
             if (!shared) _private.Add(id);
+            if (allocation is not null) SetAllocation(id, allocation);
             births.Remove(id);
         }
     }
@@ -534,13 +550,76 @@ public sealed class InstanceGround
     // weapon): every other client in the instance is shown the rest (SharedGround.cs).
     readonly Dictionary<uint, object> _by = [];
     readonly HashSet<uint> _private = [];
+    // Items held for one player (GroundAllocation); empty for nearly every area, so the checks below cost nothing there.
+    readonly Dictionary<uint, GroundAllocation> _allocations = [];
+
+    /// <summary>The allocation of an item, expired or not (null: free for all).</summary>
+    public GroundAllocation? AllocationOf(uint id)
+    {
+        lock (_items) return _allocations.Count == 0 ? null : _allocations.GetValueOrDefault(id);
+    }
+
+    /// <summary>Whether the item is held for another player right now: the pickup is refused, silently.</summary>
+    public bool AllocatedToOther(uint id, Player player)
+    {
+        lock (_items)
+            return _allocations.Count != 0 && _allocations.TryGetValue(id, out var held)
+                && !ReferenceEquals(held.Owner, player) && held.ExpiresAt > Environment.TickCount64;
+    }
+
+    public void Allocate(uint id, GroundAllocation? allocation)
+    {
+        lock (_items)
+        {
+            if (allocation is null) ClearAllocation(id);
+            else if (_items.ContainsKey(id)) SetAllocation(id, allocation);
+        }
+    }
+
+    // Under the _items lock: _liveHolds counts the records not yet released, so the per-frame check can return at once.
+    int _liveHolds;
+
+    void SetAllocation(uint id, GroundAllocation allocation)
+    {
+        if (_allocations.TryGetValue(id, out var old) && !old.Released) _liveHolds--;
+        _allocations[id] = allocation;
+        if (!allocation.Released) _liveHolds++;
+    }
+
+    void ClearAllocation(uint id)
+    {
+        if (_allocations.Remove(id, out var old) && !old.Released) _liveHolds--;
+    }
+
+    /// <summary>Frees the items whose allocation is over (time up, or <paramref name="shouldRelease"/> says the module's rule
+    /// no longer holds) and returns them; each is returned once.</summary>
+    public List<uint>? ReleaseEnded(long now, Func<InstanceGround, GroundAllocation, bool> shouldRelease)
+    {
+        if (Volatile.Read(ref _liveHolds) == 0) return null; // every frame of every player gets here: no lock for the common case
+        lock (_items)
+        {
+            if (_liveHolds == 0) return null;
+            List<uint>? ended = null;
+            foreach (var (id, held) in _allocations)
+            {
+                if (held.Released || (held.ExpiresAt > now && !shouldRelease(this, held))) continue;
+                (ended ??= []).Add(id);
+            }
+            if (ended is not null) foreach (uint id in ended) SetAllocation(id, _allocations[id] with { ExpiresAt = 0 });
+            return ended;
+        }
+    }
 
     public uint Add(WorldItemObject item, object? by = null, bool shared = true) => Add(item, by, shared, justDropped: true);
 
     public uint Add(WorldItemObject item, object? by, bool shared, bool justDropped)
     {
+        GroundAllocation? allocation = null;
         if (justDropped && !item.PlayerDropped && by is Player player)
+        {
             item.Prepare(contents => preparedItems.GetValue(contents, original => GameEvents.PrepareGroundItem(player, original)));
+            if (shared) allocation = GameEvents.AllocateGroundItem(player, item); // an owner-only drop is never held for another
+        }
         lock (_items)
         {
             uint id = _nextId++;
@@ -549,6 +628,23 @@ public sealed class InstanceGround
             if (justDropped) births[id] = ++birthVersion;
             if (by is not null) _by[id] = by;
             if (!shared) _private.Add(id);
+            if (allocation is not null) SetAllocation(id, allocation);
+            return id;
+        }
+    }
+
+    /// <summary>Puts an item that was just taken off this ground down again with the allocation it had (null: free): no new roll.</summary>
+    public uint Redrop(WorldItemObject item, object? by, bool shared, GroundAllocation? allocation)
+    {
+        lock (_items)
+        {
+            uint id = _nextId++;
+            _items[id] = item;
+            _cells.Set(new(id), (item.GridX, item.GridY));
+            births[id] = ++birthVersion;
+            if (by is not null) _by[id] = by;
+            if (!shared) _private.Add(id);
+            if (allocation is not null) SetAllocation(id, allocation);
             return id;
         }
     }
@@ -561,6 +657,20 @@ public sealed class InstanceGround
         lock (_items)
             foreach (var (id, by) in _by.ToList())
                 if (!ReferenceEquals(by, owner) && earlier(by)) _by[id] = owner;
+    }
+
+    /// <summary>Replaces direct references to a departing player in <see cref="_by"/> with their character name so an
+    /// empty kept instance does not retain the departed session while still allowing <see cref="Reassign"/> on return.</summary>
+    public void ReleaseOwner(Player left)
+    {
+        string? name = left.Character.Name;
+        lock (_items)
+            foreach (var (id, by) in _by.ToList())
+                if (ReferenceEquals(by, left))
+                {
+                    if (name is not null) _by[id] = name;
+                    else _by.Remove(id);
+                }
     }
 
     public (object? By, bool Shared) Origin(uint id)
@@ -593,6 +703,7 @@ public sealed class InstanceGround
             _cells.Remove(new(id));
             _by.Remove(id);
             _private.Remove(id);
+            ClearAllocation(id);
             births.Remove(id);
             return item;
         }

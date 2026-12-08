@@ -58,11 +58,14 @@ public sealed class LockstepSkillHold
     }
 
     /// <summary>C→S 0x193: retarget the held skill onto an object (or clear a stale target) at its live cell.</summary>
-    public void Retarget(uint? target, (int X, int Y) aim)
+    public void Retarget(uint? target, (int X, int Y) aim) => Retarget(target, aim, keepObjectTarget: false);
+
+    public void Retarget(uint? target, (int X, int Y) aim, bool keepObjectTarget)
     {
         if (!_held) return;
         Aim = aim;
         Target = target;
+        KeepObjectTarget = keepObjectTarget;
     }
 
     /// <summary>C→S 0x195, or 0x196 for this skill. A request not yet started still starts.</summary>

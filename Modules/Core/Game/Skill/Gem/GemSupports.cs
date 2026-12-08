@@ -14,8 +14,8 @@ public sealed class GemSupports
         _effects = Load(folder);
         _grantedLevels = LoadGrantedLevels();
         _levels = LoadLevels();
-        _indexable = LoadIndexable("IndexableSupportGems");
-        _nonActiveIndexable = LoadIndexable("IndexableNonActiveSupportGems");
+        _indexable = new("IndexableSupportGems");
+        _nonActiveIndexable = new("IndexableNonActiveSupportGems");
     }
 
     public sealed record Effect(int Row, string Id, bool Support, int[] Allowed, int[] Excluded, int[] Added,
@@ -63,6 +63,7 @@ public sealed class GemSupports
             // the level in their stat name and keep the native granted-effect level, as do non-level pseudo-supports.
             var levelStats = mod.Stats.Select((stat, index) => (Stat: stat, Index: index))
                 .Where(s => s.Index < itemMod.Values.Count && IsVariableSupportLevel(Stats.Name(s.Stat.Id))).ToArray();
+            int grantSocket = grants.Length > 0 ? source++ : -1;
             foreach (var grant in grants)
             {
                 int level = grant.Level;
@@ -72,22 +73,13 @@ public sealed class GemSupports
                     int value = itemMod.Values[index];
                     if (!(stat.Min == 1 && stat.Max == 1 && value == 1 && grant.Level > 1)) level = value;
                 }
-                if (level > 0) yield return new(grant.Effect, level, 0, source++);
+                if (level > 0) yield return new(grant.Effect, level, 0, grantSocket);
             }
-            // Forbidden Shako: the mod rolls which support it grants ("Socketed Gems are Supported by Level {0} {1}",
-            // display_indexable_support): local_random_support_gem_index[_1] is an IndexableSupportGems Index, and the
-            // local_random_support_gem_level stat with the same suffix its level.
-            for (int i = 0; i < mod.Stats.Count && i < itemMod.Values.Count; i++)
+            foreach (var (effects, level) in _indexable.Rolls(mod, itemMod.Values))
             {
-                string statName = Stats.Name(mod.Stats[i].Id);
-                if (!statName.StartsWith(RandomSupportIndex, StringComparison.Ordinal)) continue;
-                string levelStat = RandomSupportLevel + statName[RandomSupportIndex.Length..];
-                uint? levelKey = Stats.Key(levelStat);
-                if (levelKey is null) continue;
-                int at = Enumerable.Range(0, Math.Min(mod.Stats.Count, itemMod.Values.Count))
-                    .FirstOrDefault(j => mod.Stats[j].Id == levelKey.Value, -1);
-                if (at >= 0 && itemMod.Values[at] > 0 && RandomSupportEffect(itemMod.Values[i]) is int effect)
-                    yield return new(effect, itemMod.Values[at], 0, source++);
+                int socket = source++;
+                foreach (int effect in effects)
+                    if (Of(effect) is { Support: true }) yield return new(effect, level, 0, socket);
             }
         }
     }
@@ -104,39 +96,24 @@ public sealed class GemSupports
             && char.IsAsciiDigit(name[marker + fixedMarker.Length]));
     }
 
-    const string RandomSupportIndex = "local_random_support_gem_index", RandomSupportLevel = "local_random_support_gem_level";
-
-    /// <summary>The support an IndexableSupportGems Index names: its SkillGems row's first GemVariants entry's
-    /// GrantedEffect (the normal gem's support effect), or null for an index the table does not have.</summary>
-    public int? RandomSupportEffect(int index) => _indexable.TryGetValue(index, out var effects) ? effects[0] : null;
-
-    /// <summary>The same for an IndexableNonActiveSupportGems Index (Pearl of Tsoatha's
-    /// display_indexable_non_active_support).</summary>
-    public int? NonActiveSupportEffect(int index) => _nonActiveIndexable.TryGetValue(index, out var effects) ? effects[0] : null;
-
-    /// <summary>All support effects (including GrantedEffect2 for dual-effect supports such as Hextouch, Cast On
-    /// Critical Strike, Cast while Channelling, Cast on Melee Kill and Guardian's Blessing) for an
-    /// IndexableNonActiveSupportGems Index.</summary>
-    public IReadOnlyList<int> NonActiveSupportEffects(int index) =>
-        _nonActiveIndexable.TryGetValue(index, out var effects) ? effects : [];
-
-    readonly Dictionary<int, int[]> _indexable, _nonActiveIndexable;
-
-    Dictionary<int, int[]> LoadIndexable(string table)
+    /// <summary>The primary effect for an IndexableSupportGems index, or null for a missing index.</summary>
+    public int? RandomSupportEffect(int index)
     {
-        var gems = Read("SkillGems");
-        var effects = Read("GemEffects");
-        var result = new Dictionary<int, int[]>();
-        foreach (var row in Read(table))
-            if (row.IntOrNull("Index") is int index && row.IntOrNull("SupportGem") is int gem and >= 0 && gem < gems.Count
-                && gems[gem].Ints("GemVariants").FirstOrDefault(-1) is int variant and >= 0 && variant < effects.Count
-                && effects[variant].IntOrNull("GrantedEffect") is int effect and >= 0)
-            {
-                int effect2 = effects[variant].IntOrNull("GrantedEffect2") ?? -1;
-                result.TryAdd(index, effect2 >= 0 ? [effect, effect2] : [effect]);
-            }
-        return result;
+        var effects = _indexable.Effects(index);
+        return effects.Count > 0 ? effects[0] : null;
     }
+
+    /// <summary>The primary effect for an IndexableNonActiveSupportGems index, or null for a missing index.</summary>
+    public int? NonActiveSupportEffect(int index)
+    {
+        var effects = _nonActiveIndexable.Effects(index);
+        return effects.Count > 0 ? effects[0] : null;
+    }
+
+    /// <summary>All support effects named by an IndexableNonActiveSupportGems index.</summary>
+    public IReadOnlyList<int> NonActiveSupportEffects(int index) => _nonActiveIndexable.Effects(index);
+
+    readonly IndexedSupportGems _indexable, _nonActiveIndexable;
 
     // ActiveSkillType expressions are postfix; remaining terms are implicitly ORed (legacy table format).
     public static bool Matches(IReadOnlyList<int> expression, IReadOnlySet<int> types, bool empty)
@@ -162,16 +139,21 @@ public sealed class GemSupports
         Resolve(active, candidates, skills, weaponClass, activeLevel, sourceIsGem, allOneHandMelee: false);
 
     internal IReadOnlyList<Applied> Resolve(int active, IEnumerable<Candidate> candidates, SkillCatalog skills,
-        int? weaponClass, int activeLevel, bool sourceIsGem, bool allOneHandMelee)
+        int? weaponClass, int activeLevel, bool sourceIsGem, bool allOneHandMelee,
+        IReadOnlyList<int>? extraSkillTypes = null)
     {
         if (Of(active) is not { Support: false, CannotBeSupported: false } target) return [];
         var types = target.Types.ToHashSet();
+        if (extraSkillTypes is { Count: > 0 }) types.UnionWith(extraSkillTypes);
         var minionTypes = target.MinionTypes.ToHashSet();
+        var activeWeapons = allOneHandMelee ? skills.WeaponRestrictions(active) : null;
         var all = candidates.Where(c => Of(c.Effect) is { Support: true } support
                 && (sourceIsGem || !support.SupportsGemsOnly))
             .Where(c => Of(c.Effect)?.Id != "SupportCastWhenDamageTaken"
                 || skills.PlayerLevelReq(active, activeLevel) <= skills.PlayerLevelReq(c.Effect, c.Level))
             .Select(c => (Gem: c, Effect: Of(c.Effect)!))
+            .Where(c => activeWeapons is not { Count: > 0 } || c.Effect.Weapons.Length == 0
+                || activeWeapons.Overlaps(c.Effect.Weapons))
             .GroupBy(c => Family(c.Effect))
             .Select(g => g.OrderByDescending(c => c.Effect.Regular is not null).ThenByDescending(c => c.Gem.Level)
                 .ThenByDescending(c => c.Gem.Quality).ThenBy(c => c.Gem.Socket).First()).ToList();

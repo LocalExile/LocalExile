@@ -8,6 +8,15 @@ public static partial class Game
     public const uint TinctureDamageVsLowLife = Stat.TincturedWeaponDamagePlusPctVsEnemiesThatAreOnLowLife;
     public static bool EnemyOnLowLife(SpawnedMonster target) => target.Hostile && MonsterOnLowLife(target);
 
+    static HitRollModifiers WithAilmentDoubleDamage(HitRollModifiers rolls, uint source, SpawnedMonster target,
+        double at, IReadOnlyDictionary<uint, int> stats)
+    {
+        int perAilment = stats.GetValueOrDefault(Stat.AilmentTypesApplyEnemyChanceToDealDoubleDamagePctAgainstSelf);
+        if (perAilment == 0 || rolls.DoubleDamageChance >= 100) return rolls;
+        return rolls with { DoubleDamageChance = ActorScale.Saturate((long)rolls.DoubleDamageChance
+            + (long)perAilment * AilmentTypesInflicted(target, source, at)) };
+    }
+
     // Use the target's life before this contact for both damage and the shared critical roll.
     readonly record struct DualStrikeBonuses(int DamagePct, int CriticalPct)
     {
@@ -63,7 +72,8 @@ public static partial class Game
         || get(Stat.GladiatorDamagePlusPctFinalAgainstEnemiesOnLowLifeWhileWieldingAxe) != 0;
 
     static bool HasConditionalHitDamage(SupportedHitInputs inputs) => HasLowLifeDamage(inputs.Get)
-        || inputs.Melee && inputs.Get(Stat.MeleeDamagePlusPctAtCloseRange) != 0
+        || inputs.Melee && (inputs.Get(Stat.MeleeDamagePlusPctAtCloseRange) != 0
+            || inputs.Get(Stat.CloseCombatDamageToCloseRangePlusPct) != 0)
         || inputs.Attack && !inputs.Secondary && inputs.Get(Stat.AttackDamagePlusPctVsMaimedEnemies) != 0
         || HasContactDamage(inputs.Get)
         || TargetStateModifiers.HasAnyHitModifier(inputs.Get, inputs.WeaponStats);
@@ -252,7 +262,7 @@ public static partial class Game
 
     static bool HasDamageAilment(SpawnedMonster target, double at)
     {
-        for (var type = AilmentType.Ignite; type <= AilmentType.Poison; type++)
+        for (var type = AilmentType.Ignite; type <= AilmentType.Sap; type++)
             if (AilmentOn(target, type, at)) return true;
         return false;
     }
@@ -275,7 +285,8 @@ public static partial class Game
     static TargetDamageModifiers TargetModifiers(Func<uint, int> get, bool lowLife, bool maimed = false,
         bool close = false, bool claw = false, TargetContact contact = default)
     {
-        long hitIncrease = contact.HitIncrease + (close ? (long)get(Stat.MeleeDamagePlusPctAtCloseRange) : 0)
+        long hitIncrease = contact.HitIncrease
+            + (close ? (long)get(Stat.MeleeDamagePlusPctAtCloseRange) + get(Stat.CloseCombatDamageToCloseRangePlusPct) : 0)
             + (maimed ? get(Stat.AttackDamagePlusPctVsMaimedEnemies) : 0);
         if (!lowLife) return new(hitIncrease, contact.AilmentIncrease, contact.HitMore, contact.AilmentMore);
         int clawIncrease = claw ? get(Stat.ClawDamageAgainstEnemiesOnLowLifePlusPct) : 0;

@@ -12,17 +12,42 @@ public static class PlayerHitDamage
     // Each damage type's increased stat ({type}_damage_+%), by DamageType.
     static readonly uint[] TypedIncreased = [.. Enum.GetValues<DamageType>().Select(t => Stat.Of($"{t.ToString().ToLowerInvariant()}_damage_+%"))];
 
+    /// <summary>The modified hit. With a chance to gain non-chaos damage as extra chaos, or a gain once a projectile has
+    /// chained, the packet also carries the chaos a 100% gain adds through this same pipeline
+    /// (<see cref="DamagePacket.PendingChaosGain"/>), so the gained chaos takes chaos modifiers and those of its source
+    /// types and obeys damage-type prohibitions; the hit roll adds the share it rolls, a chained projectile's contact its
+    /// own share.</summary>
     public static DamagePacket Resolve(DamagePacket raw, Func<uint, int> get, DamageConversion conversion,
         bool spell, bool melee = false, bool area = false, bool projectile = false,
         IEnumerable<(uint Id, int Value)>? supportModifiers = null, IReadOnlySet<int>? skillTypes = null,
         bool secondary = false, bool wieldingWand = false, bool retaliation = false, long additionalIncreased = 0, bool wieldingBow = false,
-        HitIncreases additional = default, bool trackPhysicalOrigin = false)
+        HitIncreases additional = default, bool trackPhysicalOrigin = false, Func<DamageTypeHistory, double>? typedMore = null)
+    {
+        var modifiers = supportModifiers?.ToArray() ?? [];
+        var hit = ResolveOnce(raw, get, conversion, spell, melee, area, projectile, modifiers, skillTypes, secondary,
+            wieldingWand, retaliation, additionalIncreased, wieldingBow, additional, trackPhysicalOrigin, typedMore);
+        if (get(Stat.PctChanceToGain25PctNonChaosDamageToAddAsChaosDamage) <= 0
+            && get(Stat.PctChanceToGain50PctNonChaosDamageToAddAsChaosDamage) <= 0
+            && get(Stat.PctChanceToGain100PctNonChaosDamageToAddAsChaosDamage) <= 0
+            && get(Stat.ProjectileNonChaosDamageToAddAsChaosDamagePctIfChained) <= 0) return hit;
+        // Gains are linear in their percentage, so the 100% difference scales to any rolled sum of the three.
+        var fullGain = conversion.Clone();
+        foreach (var type in DamageTypes.ConversionOrder)
+            if (type != DamageType.Chaos) fullGain.AddGain(type, DamageType.Chaos, 100);
+        var gained = ResolveOnce(raw, get, fullGain, spell, melee, area, projectile, modifiers, skillTypes, secondary,
+            wieldingWand, retaliation, additionalIncreased, wieldingBow, additional, trackPhysicalOrigin, typedMore);
+        return hit.WithPendingChaosGainFrom(gained);
+    }
+
+    static DamagePacket ResolveOnce(DamagePacket raw, Func<uint, int> get, DamageConversion conversion,
+        bool spell, bool melee, bool area, bool projectile, (uint Id, int Value)[] modifiers, IReadOnlySet<int>? skillTypes,
+        bool secondary, bool wieldingWand, bool retaliation, long additionalIncreased, bool wieldingBow,
+        HitIncreases additional, bool trackPhysicalOrigin, Func<DamageTypeHistory, double>? typedMore)
     {
         // Secondary damage (Bear Trap, Herald of Ice's shatter) is neither an attack nor a spell: only the generic,
         // area and projectile buckets apply, and no attack/spell support classification.
         spell = spell && !secondary;
         melee = !spell && !secondary && melee;
-        var modifiers = supportModifiers?.ToArray() ?? [];
         // Preserve native area/projectile support classification, but do not let contradictory supplied flags turn
         // an attack into a spell or admit melee-only modifiers on a spell. The explicit hit context owns that family.
         var supportTypes = new HashSet<int>(skillTypes ?? ContextTypes(spell, melee, area, projectile));
@@ -62,6 +87,13 @@ public static class PlayerHitDamage
         int attackFire = attack ? get(Stat.FireDamageWithAttackSkillsPlusPct) : 0,
             attackCold = attack ? get(Stat.ColdDamageWithAttackSkillsPlusPct) : 0,
             attackLightning = attack ? get(Stat.LightningDamageWithAttackSkillsPlusPct) : 0;
+        int spellPhysical = !secondary && spell ? get(Stat.PhysicalDamageWithSpellSkillsPlusPct) : 0,
+            spellFire = !secondary && spell ? get(Stat.FireDamageWithSpellSkillsPlusPct) : 0,
+            spellCold = !secondary && spell ? get(Stat.ColdDamageWithSpellSkillsPlusPct) : 0,
+            spellLightning = !secondary && spell ? get(Stat.LightningDamageWithSpellSkillsPlusPct) : 0,
+            spellChaos = !secondary && spell ? get(Stat.ChaosDamageWithSpellSkillsPlusPct) : 0,
+            attackSkillPhysical = !secondary && !spell ? get(Stat.PhysicalDamageWithAttackSkillsPlusPct) : 0,
+            attackSkillChaos = !secondary && !spell ? get(Stat.ChaosDamageWithAttackSkillsPlusPct) : 0;
         double charges = ChargeEffects.DamageMore(get, spell);
         double elementalMore = DamageStats.ElementalMore(get(Stat.CombinedElementalDamagePlusPctFinal));
         var result = DamagePacket.Empty;
@@ -87,6 +119,22 @@ public static class PlayerHitDamage
             if (additional.Cold != 0 && (path.History & DamageTypeHistory.Cold) != 0) increased += additional.Cold;
             if (additional.Lightning != 0 && (path.History & DamageTypeHistory.Lightning) != 0) increased += additional.Lightning;
             if (additional.Chaos != 0 && (path.History & DamageTypeHistory.Chaos) != 0) increased += additional.Chaos;
+            if (!secondary)
+            {
+                if (spell)
+                {
+                    if (spellPhysical != 0 && physicalHistory) increased += spellPhysical;
+                    if (spellFire != 0 && (path.History & DamageTypeHistory.Fire) != 0) increased += spellFire;
+                    if (spellCold != 0 && (path.History & DamageTypeHistory.Cold) != 0) increased += spellCold;
+                    if (spellLightning != 0 && (path.History & DamageTypeHistory.Lightning) != 0) increased += spellLightning;
+                    if (spellChaos != 0 && (path.History & DamageTypeHistory.Chaos) != 0) increased += spellChaos;
+                }
+                else
+                {
+                    if (attackSkillPhysical != 0 && physicalHistory) increased += attackSkillPhysical;
+                    if (attackSkillChaos != 0 && (path.History & DamageTypeHistory.Chaos) != 0) increased += attackSkillChaos;
+                }
+            }
             if (!spell && !secondary)
                 increased += DamageStats.AttackStrengthBonus(get, melee, projectile, physicalHistory, wieldingWand, retaliation);
             if (additional.Typed is { } extra)
@@ -100,6 +148,7 @@ public static class PlayerHitDamage
                 : DamageStats.IncreaseAttackRange(path.Range, increased);
             var support = GemSupportDamage.Multipliers(path.History, modifiers, supportTypes, fullShield, shieldLeech);
             range = range.Scale(support.GeneralOrPhysical).Scale(support.ElementalOrChaos);
+            if (typedMore is not null) range = range.Scale(typedMore(path.History));
             if ((path.History & DamageTypeHistory.Physical) != 0)
             {
                 range = range.Scale(Math.Max(0, 1 + get(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal) / 100.0));
@@ -119,6 +168,8 @@ public static class PlayerHitDamage
                     range = range.Scale(Math.Max(0, 1 + additional.AdditionalMeleePhysicalMorePct / 100d));
                 if (melee && additional.MeleePhysicalMorePct != 0)
                     range = range.Scale(Math.Max(0, 1 + additional.MeleePhysicalMorePct / 100d));
+                if (attack && melee && additional.UnarmedMeleePhysicalMorePct != 0)
+                    range = range.Scale(Math.Max(0, 1 + additional.UnarmedMeleePhysicalMorePct / 100d));
             }
             if (melee && area)
                 range = range.Scale(Math.Max(0, 1 + get(get(Stat.InSandStance) != 0
@@ -165,6 +216,7 @@ public static class PlayerHitDamage
         if (spell && supportTypes.Contains(36) && get(Stat.TriggeredSkillsTriggerFromTriggerbots) != 0
             && get(Stat.TriggerbotsDamagePlusPctFinalWithTriggeredSpells) is var triggerbotMore and not 0)
             result = result.Scale(Math.Max(0, 1 + triggerbotMore / 100.0));
+        if (spell) result = GameEvents.WithSpellHit(result, get, supportTypes);
         double essenceLowLife = DamageStats.EssenceLowLifeMore(get);
         if (essenceLowLife != 1) result = result.Scale(essenceLowLife);
         if (attack && additional.AttackMorePct is int attackMore and not 0)
@@ -181,6 +233,7 @@ public static class PlayerHitDamage
         Math.Max(0, 1 + get(Stat.SpellDamageAuraSpellDamagePlusPctFinal) / 100.0)
         * Math.Max(0, 1 + get(Stat.RighteousFireSpellDamagePlusPctFinal) / 100.0)
         * Math.Max(0, 1 + get(Stat.VaalRighteousFireSpellDamagePlusPctFinal) / 100.0)
+        * (get(Stat.RageGrantsSpellDamageInstead) != 0 ? 1 + get(Stat.EffectiveRageForPerRageEffects) / 100d : 1)
         // Arcane Surge's own more Spell Damage (Arcane Blessing), a stat of the buff on the player.
         * Math.Max(0, 1 + get(Stat.SpellDamagePlusPctFinalFromArcaneSurge) / 100.0)
         // Pain Attunement: "30% more Spell Damage when on Low Life".
@@ -206,6 +259,7 @@ public readonly record struct HitIncreases(int Physical = 0, int Elemental = 0,
     public int MeleePhysicalMorePct { get; init; }
     /// <summary>A second, independently multiplied more/less melee physical modifier supplied by the caller.</summary>
     public int AdditionalMeleePhysicalMorePct { get; init; }
+    public int UnarmedMeleePhysicalMorePct { get; init; }
     public (DamageTypeHistory History, int Percent) MaximumMore { get; init; }
     public int AttackMorePct { get; init; }
     public int Fire { get; init; }

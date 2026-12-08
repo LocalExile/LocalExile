@@ -4,6 +4,9 @@ using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
+    static readonly LootConstant RareAffixIiqPct = new("drop_engine.rare_monster.extra_affix_iiq_pct", 15.0);
+    static readonly LootConstant RareAffixIirPct = new("drop_engine.rare_monster.extra_affix_iir_pct", 30.0);
+
     static int SpendCharacterChargesOnFlaskUse(Player player, ChargeType type, int count, double now)
     {
         var charges = ChargesOf(player);
@@ -45,6 +48,11 @@ public static partial class Game
         if (MagebloodBlocksFlaskUse(player, flask.Item, Get))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): refused, magic utility flasks cannot be used");
+            return false;
+        }
+        if (IsFlaskSlotBlockedByAffix((uint)slot, Get))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): refused, fifth flask slot cannot be used");
             return false;
         }
         var local = ItemModStats.Local(flask.Item, ItemsFor(player).Mods);
@@ -142,9 +150,7 @@ public static partial class Game
     static UtilityFlaskUse UtilityFlaskUseFor(Player player, byte slot, Item flask, UtilityFlasks.Utility utility,
         IReadOnlyDictionary<uint, int> local, Func<uint, int> get, int playerLevel)
     {
-        int adjacentEffect = AdjacentTinctureFlaskEffect(player, slot, get, AreaTime(player));
-        Func<uint, int> flaskCharacter = adjacentEffect == 0 ? get
-            : stat => stat == Stat.FlaskEffectPlusPct ? get(stat) + adjacentEffect : get(stat);
+        var flaskCharacter = WithFlaskSlotEffect(player, slot, flask, get);
         double finalMultiplier = MapFlaskEffectMultiplier(player);
         var (stats, seconds) = ItemUtilityFlaskFor(utility, flask, local, flaskCharacter, playerLevel, finalMultiplier);
         int heal = local.GetValueOrDefault(Stat.LocalUniqueFlaskInstantlyRecoversPctMaximumLife);
@@ -155,6 +161,19 @@ public static partial class Game
         int selfChaosRate = selfChaos > 0 ? UtilityFlasks.Scale(selfChaos, effectPower) : 0;
         int flatSelfChaosRate = flatSelfChaos > 0 ? UtilityFlasks.Scale(flatSelfChaos, effectPower) : 0;
         return new(stats, seconds, effectPower, selfChaosRate, flatSelfChaosRate);
+    }
+
+    static Func<uint, int> WithFlaskSlotEffect(Player player, byte slot, Item flask, Func<uint, int> get)
+    {
+        int adjacent = AdjacentTinctureFlaskEffect(player, slot, get, AreaTime(player));
+        int isolated = flask.Rarity == ItemRarity.Magic ? get(Stat.MagicFlaskEffectPlusPctIfNoFlasksAdjacent) : 0;
+        if (isolated != 0 && ItemsOf(player).Items(PlayerInventories.Flask)
+            .Any(entry => Math.Abs((int)entry.X - slot) == 1
+                && ItemsFor(player).ByHash(entry.Item.TypeHash)?.Class.EndsWith("Flask", StringComparison.Ordinal) == true))
+            isolated = 0;
+        int bonus = ActorScale.Saturate((long)adjacent + isolated);
+        return bonus == 0 ? get : stat => stat == Stat.FlaskEffectPlusPct
+            ? ActorScale.Saturate((long)get(stat) + bonus) : get(stat);
     }
 
     readonly record struct UtilityFlaskUse(IReadOnlyList<UtilityFlasks.Source> Stats, double Seconds, double EffectPower,
@@ -194,7 +213,9 @@ public static partial class Game
         _ => 0,
     };
 
-    static int BaselineMonsterIir(MonsterRarity rarity) => rarity switch
+    /// <summary>A monster's own increased item rarity by rarity: the rarity mods' +200% (magic) and +1000% (rare, unique)
+    /// (Mods MonsterMagic4, MonsterRare4, MonsterUnique4, 3.29.3 client).</summary>
+    public static int BaselineMonsterIir(MonsterRarity rarity) => rarity switch
     {
         MonsterRarity.Magic => 200,
         MonsterRarity.Rare => 1000,
@@ -217,76 +238,104 @@ public static partial class Game
             : [];
     }
 
-    public static int IncreasedItemRarity(Player player, SpawnedMonster? monster = null)
+    /// <summary>The one area quantity and rarity (percent) rule: map mods, Eldritch altars, Meticulous Appraiser (altar
+    /// quantity becomes 3 times as much rarity for maps) and the Zana final quantity multiplier. Loot modifiers, map drops
+    /// and strongboxes all use this.</summary>
+    public static (int Iiq, int Iir) AreaQuantityRarityPct(MapMods? mods, InstanceState? instance)
     {
-        var stats = PlayerStatValues(player);
-        int Get(uint key) => stats.GetValueOrDefault(key);
-        int rawPlayerIir = ActorScale.Saturate((long)Get(Stat.BaseItemFoundRarityPlusPct) + Get(Stat.ItemFoundRarityPlusPct)
-            + (monster?.Rarity == MonsterRarity.Magic ? Get(Stat.MagicMonsterDroppedItemRarityPlusPct) : 0)
-            + (monster?.Rarity == MonsterRarity.Unique ? Get(Stat.UniqueMonsterDroppedItemRarityPlusPct) : 0));
-        if (monster is not null)
-        {
-            double at = ProjectileWorldTime(player);
-            bool shocked = monster.ShockedAtDeath ?? monster.Ailments.ShockedAtDeath(at);
-            bool frozen = monster.Ailments.Shattered || (monster.FrozenAtDeath ?? monster.Ailments.FrozenAtDeath(at));
-            rawPlayerIir = ActorScale.Saturate((long)rawPlayerIir
-                + (shocked ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenShocked) : 0)
-                + (frozen ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenFrozen) : 0)
-                + (shocked || frozen ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenFrozenOrShocked) : 0));
-        }
-        double effectivePlayerIir = ItemDrops.EffectivePlayerIir(rawPlayerIir)
-            + Math.Max(0, monster?.KilledWithItemRarityPct ?? 0);
-        double monsterIirFactor = 1.0;
-        if (monster is not null)
-        {
-            int rawMonsterIir = monster.Effects[Stat.MonsterDroppedItemRarityPlusPct];
-            int baseline = BaselineMonsterIir(monster.Rarity);
-            if (rawMonsterIir > baseline)
-            {
-                double extraPct = ((100.0 + rawMonsterIir) / (100.0 + baseline) - 1.0) * 100.0;
-                double effectiveBossPct = extraPct / (1.0 + extraPct / 450.0);
-                monsterIirFactor = 1.0 + effectiveBossPct / 100.0;
-            }
-            else if (rawMonsterIir < 0)
-                monsterIirFactor = Math.Max(0, 100.0 + rawMonsterIir) / 100.0;
-        }
-        int areaAndExtraIir = (MapModsOf(player)?.Rarity ?? 0)
-            + (monster?.Effects[Stat.BaseItemFoundRarityPlusPct] ?? 0)
-            + (monster?.Effects[Stat.FromLeagueItemRarityPlusPctPermyriad] ?? 0) / 100;
-        double totalFactor = Math.Max(0, 100.0 + effectivePlayerIir) / 100.0
-            * Math.Max(0, 100.0 + areaAndExtraIir) / 100.0
-            * monsterIirFactor;
-        return (int)Math.Round((totalFactor - 1.0) * 100.0);
+        var instanceLoot = LootStateIfAny(instance);
+        int altarIiq = instanceLoot?.AltarIiqPct ?? 0;
+        int altarIir = instanceLoot?.AltarIirPct ?? 0;
+        bool appraiser = (mods?.Get(Stat.MapItemDropQuantityInsteadAppliesToMapItemDropRarityAt3TimesValue) ?? 0) != 0;
+        int areaIiq = (mods?.Quantity ?? 0) + (appraiser ? 0 : altarIiq);
+        int areaIir = (mods?.Rarity ?? 0) + altarIir + (appraiser ? 3 * altarIiq : 0);
+        int zanaFinalIiq = mods?.Get(Stat.MapItemDropQuantityPlusPctFinalFromZanaInfluence) ?? 0;
+        if (zanaFinalIiq != 0)
+            areaIiq = (int)Math.Round(((100.0 + areaIiq) * Math.Max(0, 100 + zanaFinalIiq) / 100.0) - 100.0);
+        return (areaIiq, areaIir);
     }
 
-    // The player's increased quantity of items found (gear, passives) as a multiplier of the kill's item rolls
-    // (ItemDrops.Roll). Player IIQ uses PoE diminishing returns; innate monster/boss quantity above the
-    // baseline rarity tier (MonsterDroppedItemQuantityPlusPct) scales relative to the baseline without double-counting.
-    public static double ItemQuantityFactor(Player player, SpawnedMonster? monster = null)
+    /// <summary>Builds the separated 4-bucket <see cref="LootModifiers"/> snapshot (Player, Area, Party, Monster,
+    /// Over-level Penalty) for <paramref name="player"/> and optional <paramref name="monster"/>.</summary>
+    public static LootModifiers LootModifiersOf(Player player, SpawnedMonster? monster = null, int? areaLevel = null,
+        (int X, int Y)? killAt = null)
     {
         var stats = PlayerStatValues(player);
         int Get(uint key) => stats.GetValueOrDefault(key);
         bool frozen = monster is not null
             && (monster.Ailments.Shattered || (monster.FrozenAtDeath ?? monster.Ailments.FrozenAtDeath(ProjectileWorldTime(player))));
+        bool shocked = monster is not null
+            && (monster.ShockedAtDeath ?? monster.Ailments.ShockedAtDeath(ProjectileWorldTime(player)));
         int rawPlayerIiq = ActorScale.Saturate((long)Get(Stat.BaseItemFoundQuantityPlusPct) + Get(Stat.ItemFoundQuantityPlusPct)
             + (monster?.Rarity == MonsterRarity.Normal ? Get(Stat.NormalMonsterDroppedItemQuantityPlusPct) : 0)
             + (frozen ? Get(Stat.KilledMonsterDroppedItemQuantityPlusPctWhenFrozen) : 0));
-        double playerValue = Math.Max(0, 1.0 + ItemDrops.EffectivePlayerIiq(rawPlayerIiq));
-        double monsterIiqFactor = 1.0;
+        int rawPlayerIir = ActorScale.Saturate((long)Get(Stat.BaseItemFoundRarityPlusPct) + Get(Stat.ItemFoundRarityPlusPct)
+            + (monster?.Rarity == MonsterRarity.Magic ? Get(Stat.MagicMonsterDroppedItemRarityPlusPct) : 0)
+            + (monster?.Rarity == MonsterRarity.Unique ? Get(Stat.UniqueMonsterDroppedItemRarityPlusPct) : 0)
+            + (monster?.Rarity is MonsterRarity.Rare or MonsterRarity.Unique ? Get(Stat.RareOrUniqueMonsterDroppedItemRarityPlusPct) : 0)
+            + (shocked ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenShocked) : 0)
+            + (frozen ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenFrozen) : 0)
+            + (monster?.Ailments.Shattered == true ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenShattered) : 0)
+            + (shocked || frozen ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenFrozenOrShocked) : 0));
+        int skillIiq = Math.Max(0, monster?.KilledWithItemQuantityPct ?? 0);
+        int skillIir = Math.Max(0, monster?.KilledWithItemRarityPct ?? 0);
+
+        var mapMods = MapModsOf(player);
+        var (areaIiq, areaIir) = AreaQuantityRarityPct(mapMods, player.Instance);
+        int mapDroppedMapsRarity = mapMods?.Get(Stat.MapDroppedMapsRarityPlusPct) ?? 0;
+
+        double monsterIiq = 1.0;
+        double monsterIir = 1.0;
         if (monster is not null)
         {
             int rawMonsterIiq = monster.Effects[Stat.MonsterDroppedItemQuantityPlusPct];
-            int baseline = BaselineMonsterIiq(monster.Rarity);
-            if (rawMonsterIiq > baseline)
-                monsterIiqFactor = (100.0 + rawMonsterIiq) / (100.0 + baseline);
-            else if (rawMonsterIiq < 0)
-                monsterIiqFactor = Math.Max(0, 100.0 + rawMonsterIiq) / 100.0;
+            int baseIiq = BaselineMonsterIiq(monster.Rarity);
+            double innateIiq = rawMonsterIiq > baseIiq ? (100.0 + rawMonsterIiq) / (100.0 + baseIiq)
+                : rawMonsterIiq < 0 ? Math.Max(0.0, 100.0 + rawMonsterIiq) / 100.0 : 1.0;
+            // Retail 3.20+ rare monster per-affix reward scaling beyond baseline 2 affixes (+15% IIQ / +30% IIR per extra mod).
+            int extraRareMods = monster.Rarity == MonsterRarity.Rare ? Math.Max(0, monster.Mods.AffixCount - 2) : 0;
+            double extraMonsterIiq = monster.Effects[Stat.BaseItemFoundQuantityPlusPct]
+                + monster.Effects[MapSulphite.EnragedQuantity] / 100.0
+                + extraRareMods * RareAffixIiqPct.Value;
+            monsterIiq = innateIiq * Math.Max(0.0, 1.0 + extraMonsterIiq / 100.0);
+
+            int rawMonsterIir = monster.Effects[Stat.MonsterDroppedItemRarityPlusPct];
+            int baseIir = BaselineMonsterIir(monster.Rarity);
+            double innateIir = 1.0;
+            if (rawMonsterIir > baseIir)
+            {
+                double extraPct = ((100.0 + rawMonsterIir) / (100.0 + baseIir) - 1.0) * 100.0;
+                double effectiveBossPct = extraPct / (1.0 + extraPct / 450.0);
+                innateIir = 1.0 + effectiveBossPct / 100.0;
+            }
+            else if (rawMonsterIir < 0)
+            {
+                innateIir = Math.Max(0.0, 100.0 + rawMonsterIir) / 100.0;
+            }
+            double extraMonsterIir = monster.Effects[Stat.BaseItemFoundRarityPlusPct]
+                + monster.Effects[Stat.FromLeagueItemRarityPlusPctPermyriad] / 100.0
+                + extraRareMods * RareAffixIirPct.Value;
+            monsterIir = innateIir * Math.Max(0.0, 100.0 + extraMonsterIir) / 100.0;
         }
-        return playerValue * (1 + Math.Max(0, monster?.KilledWithItemQuantityPct ?? 0) / 100.0)
-            * Math.Max(0, 1 + (monster?.Effects[Stat.BaseItemFoundQuantityPlusPct] ?? 0) / 100.0)
-            * Math.Max(0, 1 + (monster?.Effects[MapSulphite.EnragedQuantity] ?? 0) / 10000.0)
-            * monsterIiqFactor
-            * (MapModsOf(player)?.QuantityFactor ?? 1);
+
+        int resolvedAreaLevel = areaLevel ?? (ServerLevels.AreaLevel(player.Layout.Id) is > 0 and var al ? al : monster?.Level ?? 0);
+        double penalty = resolvedAreaLevel > 0 ? ItemDrops.DropPenaltyMultiplier(player.Pools.Level, resolvedAreaLevel) : 1.0;
+        var party = PartyFactorsOf(player, killAt);
+
+        return new LootModifiers(
+            RawPlayerIiqPct: rawPlayerIiq,
+            RawPlayerIirPct: rawPlayerIir,
+            SkillKillIiqPct: skillIiq,
+            SkillKillIirPct: skillIir,
+            AreaIiqPct: areaIiq,
+            AreaIirPct: areaIir,
+            MapDroppedMapsRarityPct: mapDroppedMapsRarity,
+            PartyQuantityFactor: party.Quantity,
+            MonsterIiqFactor: monsterIiq,
+            MonsterIirFactor: monsterIir,
+            OverlevelPenalty: penalty,
+            PartyCurrencyFactor: party.Currency,
+            PartyUniqueFactor: party.Unique);
     }
 
     // The pools and the walk speed again (in the area's frame): after a utility flask effect started or ended, or the

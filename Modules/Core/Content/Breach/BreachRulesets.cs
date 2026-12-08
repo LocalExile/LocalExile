@@ -29,7 +29,8 @@ public static class BreachRulesets
     /// <summary>f32[2] at the full radius and in the enraged line: 4.0.</summary>
     public const float FullValue = 4.0f;
 
-    const float Rate = 0.033f;
+    /// <summary>The elapsed (f32[3]) the lines carry; the client takes it off the ease.</summary>
+    public const float Rate = 0.033f;
 
     /// <summary>Wire states for <c>EstablishedBrequelEncounterRules</c> (#165) subOp 0.</summary>
     public const uint EstablishedInactive = 0;
@@ -59,6 +60,10 @@ public static class BreachRulesets
     /// <summary>Kill-driven 44-byte ExpandingBrequelEncounterRules body (reader 0x141686ef0):
     /// u8 0, u8 breachIndex, i32 LE x, i32 LE y, u8 state, ExpandingRadius (29B), f32 LE maxRadius.</summary>
     public static byte[] Body(byte index, int x, int y, int state, float progress, float radius, float timerValue, float maxRadius = FullRadius)
+        => Body(index, x, y, state, progress, radius, timerValue, maxRadius, -Rate, 0);
+
+    internal static byte[] Body(byte index, int x, int y, int state, float progress, float radius, float timerValue,
+        float maxRadius, float holdRemaining, float holdDuration)
     {
         if (state is < BreachTables.Inactive or > BreachTables.Closing)
             throw new ArgumentOutOfRangeException(nameof(state), state, "an encounter_state 0 .. 4");
@@ -74,24 +79,16 @@ public static class BreachRulesets
             float r = state is BreachTables.ClosingEnraged or BreachTables.Closing ? 0f : Math.Clamp(radius, 0f, maxRadius);
             float v = state is BreachTables.ClosingEnraged or BreachTables.Closing ? 5f : Math.Max(0f, timerValue);
             float second = state is BreachTables.Enraged or BreachTables.Closing ? v : Rate;
-            ReadOnlySpan<float> numbers = [p, r, v, second, 0f, -Rate, 0f];
-            for (int i = 0; i < numbers.Length; i++)
-                BinaryPrimitives.WriteSingleLittleEndian(body.AsSpan(11 + 4 * i), numbers[i]);
+            WriteExpandingRadius(body.AsSpan(11, 29), p, r, v, second, holdTimer: holdRemaining, param14: holdDuration);
         }
         BinaryPrimitives.WriteSingleLittleEndian(body.AsSpan(40), maxRadius);
         return body;
     }
 
-    public static (float Progress, float Radius, float Value) KillDrivenMetrics(double growth, double killCount, float maxRadius = FullRadius)
-    {
-        double g = Math.Clamp(growth, 0.0, 1.0);
-        float radius = (float)(StartRadius + (maxRadius - StartRadius) * g);
-        float progress = (float)Math.Clamp(Progress(killCount), 0.0, 100.0);
-        float value = g >= 0.999 || progress >= 99.9f
-            ? FullValue
-            : (float)Math.Max(1.0, 8.0 + 43.0 * g - Rate * killCount);
-        return (progress, radius, value);
-    }
+    /// <summary>The kill bar's fill (of 1) for a progress 0 .. 100. The HUD (getter 0x141686d90, drawn by 0x1403bc790)
+    /// draws the target radius over the max radius as the blue bar (the time) and the eased radius as the pink one (the
+    /// kills), as a 3.27 recording shows them.</summary>
+    public static float KillBar(float progress) => Math.Clamp(progress, 0f, 100f) / 100f;
 
     static (float Progress, float Radius, float Value) Ramp(int step)
     {

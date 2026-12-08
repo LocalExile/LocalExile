@@ -11,6 +11,29 @@ namespace GameServer.Modules.Incursion;
 /// </summary>
 public sealed class IncursionModule : IModule
 {
+    const string AlvaNpc = "Metadata/NPC/League/Incursion/TreasureHunter";
+    static readonly TownNpcs.Town BridgeEncampment = TownWith(0x2a6d, new TownNpcs.Line(AlvaNpc, 55, 399, 0.694289f));
+    static readonly TownNpcs.Town Oriath = TownWith(0xf580, new TownNpcs.Line(AlvaNpc, 395, 404, -1.37492f));
+    static readonly TownNpcs.Town KaruiShores = TownWith(0xb4e7, new TownNpcs.Line(AlvaNpc, 751, 646, -2.13623f));
+
+    static TownNpcs.Town TownWith(ushort area, params TownNpcs.Line[] lines)
+    {
+        var town = TownNpcs.Of(area)!;
+        return new(area, town.AreaId, town.Parts[0].Room, lines);
+    }
+
+    static IReadOnlyList<NpcCatalog.Placement> ExtraTownNpcs(Player player)
+    {
+        var town = player.Layout.Hash switch
+        {
+            0x2a6d => BridgeEncampment,
+            0xf580 => Oriath,
+            0xb4e7 => KaruiShores,
+            _ => null,
+        };
+        return town is null ? [] : town.Placements(player.Seed, rooms: player.Layout.Level?.Rooms);
+    }
+
     readonly IncursionEncounter encounter = new();
 
     /// <summary>This module's game data, built once when it loads.</summary>
@@ -23,6 +46,7 @@ public sealed class IncursionModule : IModule
         string id = module.Manifest.Id;
         module.Lifetime.Own(GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) =>
             npc.Id.StartsWith("Metadata/NPC/League/Incursion/", StringComparison.Ordinal)));
+        GameEvents.ExtraTownNpcs.Add(id, ExtraTownNpcs);
         GameEvents.MapOpening.Add(id, Opening);
         InstanceEvents.TerrainPluginStates.Add(id, PlanTerrain);
         GameEvents.GroundItemPreparing.Add(id, Prepare);

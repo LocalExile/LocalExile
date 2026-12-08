@@ -82,7 +82,7 @@ public static class EarlyActBossPolish
         await enc.Gate.WaitAsync();
         try
         {
-            SyncGatesForPlayer(player, enc.Gates);
+            await PresentGatesForPlayer(player, enc.Gates);
             if (IsMonsterRunner(player))
                 await enc.Step(player, AreaTime(player));
         }
@@ -109,7 +109,7 @@ public static class EarlyActBossPolish
             var ground = new WorldItemObject(spot.X, spot.Y, oni);
             uint gid = player.Instance.Ground.Add(ground, player, shared: true);
             await SendWorldCreate(player, gid, () => InstanceEntities.CreateObject(gid,
-                InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath), ground.Blob(justDropped: true)),
+                InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath), GroundBlob(player, gid, ground, justDropped: true)),
                 $"0x02bb Uber Hillock drops 6W-6L Oni-Goroshi 0x{gid:x} at ({spot.X}, {spot.Y})", wake: true, awaitBirth: false);
         }
 
@@ -628,22 +628,25 @@ public static class EarlyActBossPolish
             {
                 banditWaves++;
                 nextBanditWaveAt = now + 12;
+                // Use each camp's living guard varieties from its .arm room (broken_bridge.arm, intbanditfight.arm,
+                // bandit_boss_dune_1a.arm) — never post-death/martyr types like BanditMeleeAlira ("Alira's Martyr")
+                // or rival-camp varieties.
                 string[] mobTypes = area switch
                 {
                     BrokenBridge =>
                     [
-                        "Metadata/Monsters/Bandits/BanditBowKraitynSpecific",
-                        "Metadata/Monsters/Bandits/BanditMeleePunctureKraitynSpecific",
+                        "Metadata/Monsters/Bandits/BanditGuardMeleePuncture",
+                        "Metadata/Monsters/Bandits/BanditGuardBowBurningArrow",
                     ],
                     WesternForest =>
                     [
-                        "Metadata/Monsters/Bandits/BanditMeleeAlira",
-                        "Metadata/Monsters/Bandits/BanditBowPoisonArrow",
+                        "Metadata/Monsters/Bandits/BanditGuardMeleeChaos",
+                        "Metadata/Monsters/Bandits/BanditGuardBowPoison",
                     ],
                     _ =>
                     [
-                        "Metadata/Monsters/Bandits/BanditBowBlastRain",
-                        "Metadata/Monsters/Bandits/BanditMeleePunctureKraitynSpecific",
+                        "Metadata/Monsters/Bandits/BanditGuardMeleeWarlordsMark",
+                        "Metadata/Monsters/Bandits/BanditGuardBow",
                     ],
                 };
 

@@ -1,10 +1,14 @@
 using System.Net.Sockets;
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
 
 static partial class Game
 {
+    /// <summary>BuffDefinitions row 503 <c>siphon_damage</c>.</summary>
+    internal const ushort EssenceDrainBuffRow = 503;
+
     // The "more" support stats that scale Essence Drain's debuff: a projectile spell's chaos damage over time.
     static readonly uint[] EssenceDrainSupportMore =
     [
@@ -22,12 +26,16 @@ static partial class Game
     /// apply to its damage over time), essence_drain_damage_+%, the supports' more multipliers and the damage over time
     /// multipliers. Duration: base_skill_effect_duration with skill effect duration and siphon_duration_+%. Leech:
     /// siphon_life_leech_from_damage_permyriad. Of Desperation also loses Life and Energy Shield as its debuff deals damage.</summary>
-    internal static MonsterEssenceDrain.Cast? EssenceDrainCast(Player player, ushort skillId, int effect)
+    internal static MonsterEssenceDrain.Cast? EssenceDrainCast(Player player, ushort skillId, int effect,
+        SupportedGem? capturedSkill = null, IReadOnlyDictionary<uint, int>? actualCaster = null, bool? placedMine = null,
+        bool fromTotem = false)
     {
         string? id = SkillsFor(player).EffectId(effect);
         if (id is not ("EssenceDrain" or "EssenceDrainAltX" or "EssenceDrainAltY" or "EssenceDrainRoyale")) return null;
-        var own = SupportedSkill(player, skillId).Stats;
-        var playerStats = CharacterPlayerStats(player);
+        var playerStats = actualCaster ?? CharacterPlayerStats(player);
+        var damageContext = new SkillDamageContext(SkillHitKind.Spell, playerStats);
+        if (damageContext.Suppressed) return null;
+        var own = (capturedSkill ?? SupportedSkill(player, skillId)).Stats;
         var merged = MergeSkillStats(playerStats, own);
         int Get(uint k) => merged.GetValueOrDefault(k);
         int Own(uint k) => own.GetValueOrDefault(k);
@@ -39,13 +47,23 @@ static partial class Game
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells)
             + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.EssenceDrainDamagePlusPct);
         double more = EssenceDrainSupportMore.Aggregate(1.0, (m, name) => m * Math.Max(0, 1 + Own(name) / 100.0));
+        if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
+            more *= PlayerHitDamage.SpellDamageMore(Player, DamageTypeHistory.Chaos);
+        if (placedMine is { } mine)
+        {
+            increased += Get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct)
+                + (double)Get(Stat.TrapOrMineDamagePlusPct);
+            more *= Math.Max(0, 1 + Own(Stat.SupportTrapAndMineDamagePlusPctFinal) / 100.0);
+        }
+        if (fromTotem) increased += Get(Stat.TotemDamagePlusPct);
         double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)
             + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100.0;
         double dps = perSecond * Math.Max(0, 1 + increased / 100.0) * more * Math.Max(0, multiplier)
             * GhorrDotMore(player, skillId) * DamageStats.SkillDotMore(DamageType.Chaos, Get);
         double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own)
             * Math.Max(0, 1 + Get(Stat.SiphonDurationPlusPct) / 100.0);
-        return new(dps, seconds, Math.Max(0, Get(Stat.SiphonLifeLeechFromDamagePermyriad)), skillId, player)
+        var damage = damageContext.OverTime(new(DamageType.Chaos, dps, seconds));
+        return new(damage.DamagePerSecond, seconds, Math.Max(0, Get(Stat.SiphonLifeLeechFromDamagePermyriad)), skillId, player)
         {
             Loot = KillLootSupport.Read(own),
             CanSpread = id != "EssenceDrainAltY",
@@ -59,6 +77,20 @@ static partial class Game
         m.EssenceDrain.Apply(now, cast);
         Console.WriteLine($"[gateway] essence drain: hit 0x{id:x} ({m.Label}), {cast.DamagePerSecond:0.#}/s for " +
             $"{cast.Seconds:0.##} s, leech {cast.LeechPermyriad / 100.0:0.##}%");
+    }
+
+    // A totem's, trap's or mine's shot scales the debuff by its own damage over time factor.
+    static MonsterEssenceDrain.Cast ShotEssenceDrain(ProjectileOffense shot, MonsterEssenceDrain.Cast drain) =>
+        shot.FromTotem || shot.FromTrapOrMine
+            ? drain with { DamagePerSecond = drain.DamagePerSecond * shot.DotProfileMore } : drain;
+
+    /// <summary>An enemy caught in the projectile's burst takes the debuff without being hit.</summary>
+    static ProjectileHitResult EssenceDrainBurstLocked(uint id, SpawnedMonster m, ProjectileOffense shot, double now)
+    {
+        if (shot.EssenceDrain is not { } drain || !m.Hostile || m.OwnerId is not null || m.Invulnerable
+            || m.Effects[Stat.BaseCannotBeDamaged] != 0) return ProjectileHitResult.Miss;
+        EssenceDrainOnHitLocked(id, m, ShotEssenceDrain(shot, drain), now);
+        return ProjectileHitResult.Hit;
     }
 
     // The debuff's leech goes to its caster only, if alive and still in this instance: on this connection directly, on
@@ -86,9 +118,23 @@ static partial class Game
             player.PlayerMana >= UnreservedMana(player), player.EnergyShield.Current >= player.EnergyShield.Maximum);
         uint before = player.PlayerLife;
         player.PlayerLife = PetrifiedBlood.RecoverLife(player, before, instant.Life, ref session.LifeInstantCarry, minimum: 1);
-        player.EnergyShield.Gain(instant.EnergyShield);
+        if (instant.EnergyShield > 0) player.EnergyShield.Gain(instant.EnergyShield, EnergyShieldGainCeiling(player));
         session.InstantLifeChanged |= before != player.PlayerLife;
         TrimLeechLocked(player);
+    }
+
+    // Shows the debuff while the monster has it, with the time left of its last instance, and ends it after.
+    static void ShowEssenceDrain(Player player, uint id, SpawnedMonster m)
+    {
+        var drain = m.EssenceDrain;
+        if (m.Dead || m.Life == 0 || drain.Idle || drain.Active is not { } active)
+            EndDot(player, id, ref drain.Buff, drain.BuffSource);
+        else if (drain.Buff is null || drain.Until > drain.BuffUntil)
+        {
+            drain.BuffUntil = drain.Until;
+            ShowDot(player, id, ref drain.Buff, ref drain.BuffSource, new(EssenceDrainBuffRow, active.Caster?.Id ?? player.Id,
+                active.SkillId, U68: Buff.Seconds(drain.Until - ProjectileWorldTime(player))));
+        }
     }
 
     sealed class EssenceDrainLoss { public double Fraction; }
@@ -151,10 +197,15 @@ static partial class Game
             double now = ProjectileWorldTime(player);
             foreach (var (id, m) in player.Area.Monsters)
             {
-                if (m.EssenceDrain.Idle) continue;
+                if (m.EssenceDrain.Idle)
+                {
+                    ShowEssenceDrain(player, id, m);
+                    continue;
+                }
                 if (m.Dead || m.Life == 0)
                 {
                     m.EssenceDrain.Clear();
+                    ShowEssenceDrain(player, id, m);
                     continue;
                 }
                 // The kill belongs to the instance whose damage crossed the monster's remaining life.
@@ -177,6 +228,7 @@ static partial class Game
                     }, MaimDotTaken.TryGetValue(m, out _)
                         ? (from, until) => MonsterDotTakenOver(m, DamageType.Chaos, from, until, now)
                         : null, damageToKill);
+                ShowEssenceDrain(player, id, m);
                 if (damage <= 0)
                 {
                     ApplyLosses(1);
@@ -204,6 +256,7 @@ static partial class Game
                     m.LastHitBy = owner;
                     if (owner is not null) CollectVaalSoulAtDeathLocked(owner, m);
                     m.EssenceDrain.Clear();
+                    ShowEssenceDrain(player, id, m);
                 }
                 hits.Add((id, m, m.Life, damage, owner));
                 if (stageStarts) CommitBossStage(player, id, m, now);

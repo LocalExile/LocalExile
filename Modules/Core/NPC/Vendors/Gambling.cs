@@ -210,7 +210,9 @@ static class Gambling
         var ids = bases.Select(b => b.Id).ToHashSet(StringComparer.Ordinal);
         var drops = DropsFor(player);
         var uniques = UniquesFor(player);
-        var eligible = uniques.All.Where(u => !u.EncounterOnly && ids.Contains(u.BaseTypeId)).ToList();
+        // The effective drop level (ItemDrops): a unique cannot be gambled below it, so a level-10 character cannot roll a
+        // Mageblood or a Headhunter off their Belt3/Belt4 bases (unique_items item_level 86, unique_drop_levels 75).
+        var eligible = uniques.All.Where(u => ids.Contains(u.BaseTypeId) && drops.IsDropEligibleUnique(u, itemLevel)).ToList();
         if (PickWeighted(eligible, u => drops.UniqueWeight(u.Name), random) is not { } chosen) return null;
         return uniques.Create(chosen with { ItemLevel = (byte)itemLevel }, random) is { } item ? item with { Identified = true } : null;
     }

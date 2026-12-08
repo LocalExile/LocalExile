@@ -9,12 +9,26 @@ public sealed class EnergyShield
 
     public readonly record struct Snapshot(uint Current, double Fraction, double? InterruptedSecondsAgo);
 
-    public uint Current { get => current; private set { bool was = Full; if (current != value) { current = value; Changed?.Invoke(); } if (Full != was) ConditionsChanged?.Invoke(); } }
+    public uint Current
+    {
+        get => current;
+        private set
+        {
+            if (current == value) return;
+            bool wasFull = Full;
+            bool wasEmpty = current == 0;
+            current = value;
+            Changed?.Invoke();
+            if (Full != wasFull || (current == 0) != wasEmpty) ConditionsChanged?.Invoke();
+        }
+    }
     public uint Maximum { get => maximum; private set { bool was = Full; maximum = value; if (Full != was) ConditionsChanged?.Invoke(); } }
     public bool Full => Maximum > 0 && Current >= Maximum;
     public bool Recharging { get => recharging; private set { if (recharging == value) return; recharging = value; ConditionsChanged?.Invoke(); } }
     uint current, maximum;
     bool recharging;
+    /// <summary>The last recovery rate sent was 0 for a recovery ceiling below the maximum (Ghost Dance, Divine Shield).</summary>
+    public bool SentRecoveryCapped { get; set; }
     /// <summary>Full or Recharging changed (what stat conditions read).</summary>
     public Action? ConditionsChanged;
     /// <summary>Energy Shield recharge transitioned from inactive to active at the supplied game time.</summary>
@@ -23,6 +37,7 @@ public sealed class EnergyShield
     public Action? Changed;
     double interruptedAt = double.NegativeInfinity, fraction;
     double rechargeStartedAt = double.NegativeInfinity, rechargeProtection;
+    public double LastRechargeStartedAt { get; private set; } = double.NegativeInfinity;
 
     public void SetRechargeProtection(double seconds) => rechargeProtection = Math.Max(0, seconds);
 
@@ -52,10 +67,11 @@ public sealed class EnergyShield
     /// <summary>Start the recharge timer at an accepted use or block.</summary>
     public void StartRecharge(double now, Func<uint, int> get)
     {
-        if (!double.IsFinite(now) || Current >= Maximum || Recharging || RechargePerMinute(Maximum, get) <= 0
-            || get(Stat.CannotRecoverEnergyShield) != 0 || get(Stat.NoEnergyShieldRecovery) != 0) return;
+        if (!double.IsFinite(now) || Current >= Maximum || Recharging || ShieldRechargePerMinute(Maximum, get) <= 0) return;
+        // Already at a "cannot recover above X%" ceiling: nothing to recharge (Advance would stop it at once).
+        if (PetrifiedBlood.RecoveryCeilingPct(get) is int pct and < 100 && Current >= (uint)((long)Maximum * pct / 100)) return;
         interruptedAt = double.NegativeInfinity;
-        rechargeStartedAt = now;
+        LastRechargeStartedAt = rechargeStartedAt = now;
         Recharging = true;
         RechargeStarted?.Invoke(now);
     }
@@ -69,7 +85,13 @@ public sealed class EnergyShield
         Current -= absorbed;
         return amount - (int)absorbed;
     }
-    public void Empty() { Current = 0; fraction = 0; StopRecharge(); }
+    public void Empty()
+    {
+        Current = 0;
+        fraction = 0;
+        LastRechargeStartedAt = double.NegativeInfinity;
+        StopRecharge();
+    }
     /// <summary>A cost paid from Energy Shield (a skill's cost): unlike damage, it does not restart the recharge delay.
     /// False, and nothing spent, when there is not that much.</summary>
     public bool Spend(uint amount)
@@ -79,10 +101,15 @@ public sealed class EnergyShield
         return true;
     }
     /// <summary>Instant recovery (Kiloava's Leadership on block), up to the maximum.</summary>
-    public void Recover(uint amount)
+    public void Recover(uint amount) => Recover(amount, Maximum);
+
+    /// <summary>Instant recovery up to a ceiling below the maximum (Ghost Dance, Divine Shield); never lowers Current.</summary>
+    public void Recover(uint amount, uint ceiling)
     {
-        Current = (uint)Math.Min(Maximum, (long)Current + amount);
-        if (Current == Maximum) { fraction = 0; StopRecharge(); }
+        uint cap = Math.Min(Maximum, Math.Max(Current, ceiling));
+        Current = (uint)Math.Min(cap, (long)Current + amount);
+        if (Current == Maximum) fraction = 0;
+        if (Current >= cap) StopRecharge();
     }
     // Leech/gain does not start recharge or reset its interruption timer.
     public void Gain(double amount) => Gain(amount, Maximum);
@@ -128,7 +155,7 @@ public sealed class EnergyShield
     }
     /// <summary>Whether recharge would run now, full or not: no damage within the delay and a positive rate.</summary>
     public bool RechargeReady(double now, Func<uint, int> get) =>
-        Maximum > 0 && (NotDelayed(get) || now >= interruptedAt + Delay(get)) && RechargePerMinute(Maximum, get) > 0;
+        Maximum > 0 && (NotDelayed(get) || now >= interruptedAt + Delay(get)) && ShieldRechargePerMinute(Maximum, get) > 0;
     /// <summary>"Energy Shield Recharge is not delayed by Damage" (Vaal Discipline): while it holds, damage taken does not
     /// hold back recharge, and a delay already running is dropped.</summary>
     public static bool NotDelayed(Func<uint, int> get) => get(Stat.EnergyShieldRechargeNotDelayedByDamage) != 0;
@@ -139,7 +166,8 @@ public sealed class EnergyShield
         get(Stat.CannotRechargeEnergyShield) != 0 || get(Stat.NoEnergyShieldRechargeOrRegeneration) != 0
             || get(Stat.KeystoneGhostReaver) != 0 ? 0 :
         BaseRechargePerMinute(max, get) * Math.Max(0, 1 + get(Stat.EnergyShieldRecoveryRatePlusPct) / 100.0)
-        * PanelStats.MapRecoveryMultiplier(get);
+        * PanelStats.MapRecoveryMultiplier(get)
+        * PanelStats.FinalRecoverySpeedMultiplier(get, Stat.EnergyShieldRecoverySpeedPlusPctFinalFromMap);
 
     public static double BaseRechargePerMinute(uint max, Func<uint, int> get) =>
         max * 20.0 * Math.Max(0, 1 + get(Stat.EnergyShieldRechargeRatePlusPct) / 100.0)
@@ -160,7 +188,8 @@ public sealed class EnergyShield
     public static double RegenerationMultiplier(Func<uint, int> get) =>
         RegenerationBlocked(get) ? 0 :
         Math.Max(0, 1 + get(Stat.EnergyShieldRegenerationRatePlusPct) / 100.0)
-        * Math.Max(0, 1 + get(Stat.EnergyShieldRecoveryRatePlusPct) / 100.0) * PanelStats.MapRecoveryMultiplier(get);
+        * Math.Max(0, 1 + get(Stat.EnergyShieldRecoveryRatePlusPct) / 100.0) * PanelStats.MapRecoveryMultiplier(get)
+        * PanelStats.FinalRecoverySpeedMultiplier(get, Stat.EnergyShieldRecoverySpeedPlusPctFinalFromMap);
 
     public static double RegenPerMinute(uint max, Func<uint, int> get) =>
         Math.Max(0, get(Stat.BaseEnergyShieldRegenerationRatePerMinute)
@@ -173,21 +202,32 @@ public sealed class EnergyShield
     // The ordinary 0x1b3 virtual recharge-active stat does not start the client's recharge predictor. Feed its
     // verified native recovery input during the recharge phase instead; keep the recharge-rate stat for the panel.
     public static double PredictionPerMinute(uint max, Func<uint, int> get, bool recharging) =>
-        RegenPerMinute(max,get) + (recharging ? RechargePerMinute(max,get) : 0);
-    public void Advance(double from, double to, Func<uint, int> get, bool alive)
+        RegenPerMinute(max,get) + (recharging ? ShieldRechargePerMinute(max,get) : 0);
+
+    /// <summary>Energy Shield's own recharge: <see cref="RechargePerMinute"/> (shared with Mana recharge), or 0 while Energy
+    /// Shield cannot be recovered ("Cannot Recover Energy Shield", "Cannot gain Energy Shield") or the area stops recharge.</summary>
+    public static double ShieldRechargePerMinute(uint max, Func<uint, int> get) =>
+        get(Stat.CannotRecoverEnergyShield) != 0 || get(Stat.NoEnergyShieldRecovery) != 0
+            || get(Stat.MapPlayerCannotRechargeEnergyShield) != 0 ? 0 : RechargePerMinute(max, get);
+    /// <summary>Recharge and regeneration from <paramref name="from"/> to <paramref name="to"/>. They stop at the maximum,
+    /// Petrified Blood's ceiling and <paramref name="recoveryCeiling"/> (Ghost Dance / Divine Shield): recharge ends there
+    /// as it does at the maximum, so the client is not told a recharge runs.</summary>
+    public void Advance(double from, double to, Func<uint, int> get, bool alive) => Advance(from, to, get, alive, uint.MaxValue);
+
+    public void Advance(double from, double to, Func<uint, int> get, bool alive, uint recoveryCeiling)
     {
         if (!alive) { Empty(); return; }
         if (NotDelayed(get)) interruptedAt = double.NegativeInfinity;
         if (to <= from) return;
         int ceilingPct = PetrifiedBlood.RecoveryCeilingPct(get);
-        uint ceiling = ceilingPct < 100 ? (uint)((long)Maximum * ceilingPct / 100) : Maximum;
+        uint ceiling = Math.Min(recoveryCeiling, ceilingPct < 100 ? (uint)((long)Maximum * ceilingPct / 100) : Maximum);
         if (Current >= Maximum || Current >= ceiling) { StopRecharge(); return; }
         double start = Recharging ? rechargeStartedAt : interruptedAt + Delay(get);
-        double recharge = RechargePerMinute(Maximum, get);
+        double recharge = ShieldRechargePerMinute(Maximum, get);
         if (to >= start && recharge > 0)
         {
             bool started = !Recharging;
-            if (started) rechargeStartedAt = Math.Max(from, start);
+            if (started) LastRechargeStartedAt = rechargeStartedAt = Math.Max(from, start);
             Recharging = true;
             if (started) RechargeStarted?.Invoke(rechargeStartedAt);
         }

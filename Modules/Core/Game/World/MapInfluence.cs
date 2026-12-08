@@ -7,13 +7,21 @@ using GameServer.Modding;
 public static class MapInfluence
 {
     public const string Shaper = "Influence.Shaper", Elder = "Influence.Elder";
-    internal const string ElevatedVoidstoneQuadrant = "Atlas.VoidstoneQuadrant";
+    public const string ElevatedVoidstoneQuadrant = "Atlas.VoidstoneQuadrant";
     public const string CeremonialVoidstoneRewards = "Atlas.CeremonialVoidstone";
     public const string OriginatorVoidstoneRewards = "Atlas.OriginatorVoidstone";
     // Density is server calibration; the client describes packs and sizes, but does not publish a total.
     const int BasePacks = 10;
     static IReadOnlyDictionary<int, string[]> FragmentFlags = FrozenDictionary<int, string[]>.Empty;
     static IReadOnlyDictionary<uint, IReadOnlyList<PackCatalog.Pack>> Pools = FrozenDictionary<uint, IReadOnlyList<PackCatalog.Pack>>.Empty;
+    static IReadOnlyDictionary<int, IReadOnlyList<PackCatalog.Pack>> ConquerorPools = FrozenDictionary<int, IReadOnlyList<PackCatalog.Pack>>.Empty;
+    static readonly (int Citadel, string[] PackIds)[] ConquerorPackDefs =
+    [
+        (1, ["atlasexileinfluence-crusader1", "atlasexileinfluence-crusader2", "atlasexileinfluence-crusader3", "atlasexileinfluence-crusader4"]),
+        (2, ["atlasexileinfluence-eyrie1", "atlasexileinfluence-eyrie2", "atlasexileinfluence-eyrie3", "atlasexileinfluence-eyrie4", "atlasexileinfluence-eyrie5"]),
+        (3, ["atlasexileinfluence-basilisk1", "atlasexileinfluence-basilisk2", "atlasexileinfluence-basilisk3", "atlasexileinfluence-basilisk4", "atlasexileinfluence-basilisk5"]),
+        (4, ["atlasexileinfluence-adjudicator1", "atlasexileinfluence-adjudicator2", "atlasexileinfluence-adjudicator3"]),
+    ];
     static IReadOnlyDictionary<string, (ItemInfluence Influence, int Quantity)> Loot = FrozenDictionary<string, (ItemInfluence, int)>.Empty;
     static IReadOnlyDictionary<string, HashSet<int>> AreaBosses = FrozenDictionary<string, HashSet<int>>.Empty;
     static IReadOnlyDictionary<int, int> PackInfluences = FrozenDictionary<int, int>.Empty;
@@ -30,6 +38,9 @@ public static class MapInfluence
                 .Where(r => r.IntOrNull("StatsKey") == (int)s - 1 && r.IntOrNull("AdditionalMonsterPacksStatMode") == 0)
                 .SelectMany(r => r.Ints("MonsterPacksKeys")).Distinct().Select(k => Game.Packs.Find(packs[k].Text("Id") ?? ""))
                 .OfType<PackCatalog.Pack>()]);
+        ConquerorPools = ConquerorPackDefs.ToFrozenDictionary(
+            d => d.Citadel,
+            d => (IReadOnlyList<PackCatalog.Pack>)[.. d.PackIds.Select(id => Game.Packs.Find(id)).OfType<PackCatalog.Pack>().Where(p => p.Entries.Count > 0)]);
         PackInfluences = Pools.SelectMany(p => p.Value.SelectMany(pack => pack.Entries.Select(e => e.Variety).Concat(pack.BossVarieties))
             .Select(row => (Row: row, Influence: p.Key == Stat.MapShaperInfluenceAdditionalPacksOfSpaceMonsters ? 1 : 2)))
             .DistinctBy(p => p.Row).ToFrozenDictionary(p => p.Row, p => p.Influence);
@@ -89,6 +100,13 @@ public static class MapInfluence
         }
         Add(Shaper, Stat.MapShaperInfluenceAdditionalPacksOfSpaceMonsters, Stat.MapShaperInfluencePackSizePlusPct);
         Add(Elder, Stat.MapElderInfluenceAdditionalPacksOfElderMonsters, Stat.MapElderInfluencePackSizePlusPct);
+        if (mods.Get(Stat.MapContainsCitadel) is int citadel and >= 1 and <= 4
+            && ConquerorPools.TryGetValue(citadel, out var conqPool) && conqPool.Count > 0)
+        {
+            int size = mods.Get(Stat.MapConquerorInfluencePackSizePlusPct);
+            if (size == 0) size = mods.Get(Stat.MapInfluencePackSizePlusPct);
+            result.Add(new($"Influence.Conqueror{citadel}", conqPool, BasePacks, mods.PackSizeFactor * Math.Max(0, 1 + size / 100d)));
+        }
         return result;
     }
 
@@ -135,12 +153,14 @@ public static class MapInfluence
             Item Roll(ItemInfluence influence)
             {
                 var (sockets, links) = Program.Items.DropSockets(drop.Type, drop.Item.ItemLevel, rng);
-                return Program.Rolls.Roll(ItemCatalog.Create(drop.Type, sockets, links, random: rng) with
-                {
-                    ItemLevel = drop.Item.ItemLevel, Influences = influence, Identified = drop.Item.Identified,
-                }, drop.Item.Rarity, rng);
+                return InfluencedItems.WithInfluencedAffix(Program.Rolls, drop.Type, Program.Rolls.Roll(
+                    ItemCatalog.Create(drop.Type, sockets, links, random: rng) with
+                    {
+                        ItemLevel = drop.Item.ItemLevel, Influences = influence, Identified = drop.Item.Identified,
+                    }, drop.Item.Rarity, rng), rng);
             }
-            var item = species ? Program.Rolls.Roll(drop.Item with { Influences = source.Influence }, drop.Item.Rarity, rng) : drop.Item;
+            var item = species ? InfluencedItems.WithInfluencedAffix(Program.Rolls, drop.Type,
+                Program.Rolls.Roll(drop.Item with { Influences = source.Influence }, drop.Item.Rarity, rng), rng) : drop.Item;
             var result = new List<ItemDrops.Drop> { drop with { Item = item } };
             int more = item.Rarity != ItemRarity.Rare ? 0 : item.Influences.HasFlag(ItemInfluence.Shaper) ? shaper : item.Influences.HasFlag(ItemInfluence.Elder) ? elder : 0;
             int extra = more / 100 + (rng.Next(100) < more % 100 ? 1 : 0);

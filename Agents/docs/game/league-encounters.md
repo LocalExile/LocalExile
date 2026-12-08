@@ -7,7 +7,9 @@ How many of a league mechanic an area gets, and where the server places it. Code
 ## The roll (client `0x141ea8800` → `0x141ea8cb0`)
 
 The area's WorldAreas row points to two WorldAreaLeagueChances rows: `LeagueChance1` (+0x22a) and `LeagueChance2` (+0x23e,
-used when world +0xd7 is set; the second rows are the `*HardMode` ones, so presumably Ruthless: not checked).
+the `*HardMode` rows, used when world +0xd7 is set: 0x1d's HardMode flag, which the server sends in Ruthless leagues,
+[03](../protocol/03-area-and-world.md) §1). The server's own rolls take the same row (`alternate`,
+`AreaInfo.HardMode`).
 `0x141ea8800` reads each CoreLeagues row's chance from that row by byte offset (a 30-entry jump table at `0x141ea8ac4`):
 
 | CoreLeagues | Chance | Repeat | | CoreLeagues | Chance | Repeat |
@@ -25,8 +27,9 @@ used when world +0xd7 is set; the second rows are the `*HardMode` ones, so presu
 
 The chance is then `chance × (100 + stat 0x3fd5) / 100 + stat 0x3fe5` (two area stats, 0 without map mods). One roll at
 the chance, then rolls at the repeat chance while they succeed, up to CoreLeagues +0x8a (most per area, `__col11`).
-+0x8e (`__col12`) needs a chance; +0xa0 (`__col15`) is never rolled here. Each roll is `0x14205b2a0`: at least 1, and 100
-or `Next(100)` below it.
++0x8e (`__col12`) needs a chance; +0xa0 (`__col15`) is never rolled here: rows 4, 21, 24 and 28 compute their chance in
+their modules (Beyond's row reads stats only: `map_league_content_additional_chance_%` + `map_beyond_rules_chance_%`).
+Each roll is `0x14205b2a0`: at least 1, and 100 or `Next(100)` below it.
 
 The level generator rolls only the mechanics that change the terrain (shrines, Legion, Blight, Breach, Harvest, Settlers:
 [re/011](../re/011-level-generation.md) §3b). The others are the official server's, which is taken to use the same
@@ -63,8 +66,11 @@ of 10 to twice the skill's radius from the geyser; it does not aim at anyone. It
 
 ## Ultimatum
 
-The module places one instance-owned trial for `map_area_contains_ultimatum` in a map, selecting the Vaal kill,
-survival, altar defence or stone-circle row using the four objective chance stats.
+The module places one instance-owned trial for `map_area_contains_ultimatum` in a map, or rolls one where random league
+content may spawn. Row 24 is "not rolled", so the chance is Expedition's: WorldAreaLeagueChances +0x74 (8 in a map
+area; the Ruthless row in a HardMode league), the map's league stats, then `map_ultimatum_encounter_additional_chance_%`,
+`map_ultimatum_encounter_chance_+%` and `map_disable_ultimatum_from_chance`. The trial uses the Vaal kill, survival, altar
+defence or stone-circle row, picked by the four objective chance stats.
 The Trialmaster, altar and runes have scoped connection views; trial progress, spawned actors and banked rewards belong to the instance.
 The NPC's native `in_area` state shows choices, hides him during combat and restores him at the result.
 Confirmed `0x016b` choices start a wave; `0x016a` takes rewards from completed rounds once.
@@ -161,8 +167,13 @@ existing master encounter; they do not independently guarantee one. The base sca
 
 The account/league capture store retains the capturable row, variety, level, rarity, modifiers and separate copy IDs.
 Its source identity prevents repeated kills or reload from crediting the same capture twice. The mission snapshot
-keeps each red beast's separate wave and random progression. Native book, itemisation and Blood Altar protocols are
-not implemented by this store. The base mission's level/count mapping, equal red selection weights and map fallback
+keeps each red beast's separate wave and random progression. The Menagerie sends it to the client (S→C 0x21b, ids
+from `BestiaryCaptures.WireId`, with each beast's mods that the client data knows) with every recipe of the game mode
+unlocked (0x220); the Blood Altar
+(0x7b kind 0x17, craft C→S 0x21d) takes the four beasts the panel shows: the named ones, then the others' matches,
+then the lowest-level non-red fillers [ESTIMATE: filler order].
+Itemising is the book's Ctrl + click (C→S 0x221) with a Bestiary Orb; the client offers it only with QuestFlags
+`ThisIsMyHideout`. The base mission's level/count mapping, equal red selection weights and map fallback
 pool remain estimates. The full store retains 1,000 entries and replaces the oldest; the replacement order and the
 50% nearby-party capture roll are local approximations. The official
 [3.20 party change](https://www.pathofexile.com/forum/view-thread/3323944#bestiaryparty-play) establishes per-player

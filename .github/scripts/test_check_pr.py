@@ -198,6 +198,7 @@ class GitDiffChecksTests(unittest.TestCase):
                 VALID_BODY,
                 repo / ".github" / "CODEOWNERS",
                 cwd=repo,
+                labels=["extra-tests"],
             )
             self.assertTrue(result["ok"])
             self.assertTrue(any("CONTRIBUTING.md" in w for w in result["warnings"]))
@@ -211,8 +212,8 @@ class GitDiffChecksTests(unittest.TestCase):
                 + "}\n",
                 encoding="utf-8",
             )
-            (repo / "tests" / "CodeTests.cs").write_text(
-                "class CodeTests {\n" + "".join(f"  void T{i}() {{}}\n" for i in range(25)) + "}\n",
+            (repo / "README.md").write_text(
+                "# Repo\n" + "".join(f"Doc line {i}\n" for i in range(25)),
                 encoding="utf-8",
             )
             run_git(repo, "commit", "-am", "feat: substantive change")
@@ -353,7 +354,7 @@ class GitDiffChecksTests(unittest.TestCase):
             self.assertTrue(any("inside `Modules/`" in e for e in result["errors"]))
             self.assertTrue(any("Net added test cases is +4" in e for e in result["errors"]))
 
-            # Remove Modules/Custom; 3 gateway tests still fail without label, pass with extra-tests label.
+            # Remove Modules/Custom; committing tests still fails without label, passes with extra-tests label.
             run_git(repo, "rm", "-rf", "Modules")
             run_git(repo, "commit", "-m", "fix: drop invalid module")
             res_no_label, _ = check_pr.evaluate_pr(
@@ -361,6 +362,7 @@ class GitDiffChecksTests(unittest.TestCase):
                 repo / ".github" / "CODEOWNERS", cwd=repo,
             )
             self.assertFalse(res_no_label["ok"])
+            self.assertTrue(any("must not commit tests" in e for e in res_no_label["errors"]))
             self.assertTrue(any("Net added test cases is +3" in e for e in res_no_label["errors"]))
 
             res_labeled, _ = check_pr.evaluate_pr(
@@ -369,6 +371,16 @@ class GitDiffChecksTests(unittest.TestCase):
             )
             self.assertTrue(res_labeled["ok"], res_labeled["errors"])
             self.assertTrue(any("extra-tests" in w for w in res_labeled["warnings"]))
+
+            # Even a single non-attribute edit under tests/ fails without the maintainer label.
+            (repo / "tests" / "CodeTests.cs").write_text("class CodeTests { void Helper() {} }\n", encoding="utf-8")
+            run_git(repo, "commit", "-am", "chore: edit test helper")
+            res_edit, _ = check_pr.evaluate_pr(
+                "main", "feature", "chore: edit test helper", VALID_BODY,
+                repo / ".github" / "CODEOWNERS", cwd=repo,
+            )
+            self.assertFalse(res_edit["ok"])
+            self.assertTrue(any("must not commit tests" in e for e in res_edit["errors"]))
 
     def test_unused_methods_are_advisory_and_recognize_tests_and_tools(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
@@ -402,7 +414,7 @@ class GitDiffChecksTests(unittest.TestCase):
 
             result, _ = check_pr.evaluate_pr(
                 "main", "feature", "feat: add helpers", VALID_BODY,
-                repo / ".github" / "CODEOWNERS", cwd=repo,
+                repo / ".github" / "CODEOWNERS", cwd=repo, labels=["extra-tests"],
             )
             self.assertTrue(result["ok"], result["errors"])
             advisories = [w for w in result["warnings"] if "Unused-method advisory" in w]

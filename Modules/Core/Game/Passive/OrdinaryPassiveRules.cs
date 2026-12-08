@@ -68,9 +68,21 @@ public sealed class OrdinaryPassiveRules
         IEnumerable<ushort>? ascendancyNodes = null, IReadOnlySet<ushort>? bypassNodes = null,
         IReadOnlyDictionary<ushort, HashSet<ushort>>? bypassProviders = null)
     {
+        ushort[] detached = Detached(baseClass, family, nodes, ascendancyNodes, bypassNodes, bypassProviders);
+        if (detached.Length > 0)
+            throw new AscendancyRuleException("Ordinary passive nodes must remain connected to an available class start: "
+                + string.Join(", ", detached));
+    }
+
+    /// <summary>The allocated nodes <see cref="Validate"/> rejects as not connected to a class start (in order); any other
+    /// fault still throws.</summary>
+    public ushort[] Detached(byte baseClass, AscendancyFamily family, IEnumerable<ushort> nodes,
+        IEnumerable<ushort>? ascendancyNodes = null, IReadOnlySet<ushort>? bypassNodes = null,
+        IReadOnlyDictionary<ushort, HashSet<ushort>>? bypassProviders = null)
+    {
         ushort[] requested = nodes.ToArray();
         // An empty/reset ordinary tree needs no graph and cannot contain an orphaned branch.
-        if (requested.Length == 0) return;
+        if (requested.Length == 0) return [];
         var data = _data ?? throw new AscendancyRuleException(
             "Passive graph data is missing; run scripts/dev/extract-data.ps1");
         if (!data.TryGraph(family, out var graph) || !data.Starts.TryGetValue(baseClass, out ushort start) ||
@@ -133,10 +145,7 @@ public sealed class OrdinaryPassiveRules
             ? allocatedBypass
             : allocatedBypass.Where(id => bypassProviders.TryGetValue(id, out var providers) &&
                 providers.Any(reached.Contains)).ToHashSet();
-        ushort[] detached = [.. allocated.Where(id => !reached.Contains(id) && !honoredBypass.Contains(id)).Order()];
-        if (detached.Length > 0)
-            throw new AscendancyRuleException("Ordinary passive nodes must remain connected to an available class start: "
-                + string.Join(", ", detached));
+        return [.. allocated.Where(id => !reached.Contains(id) && !honoredBypass.Contains(id)).Order()];
     }
 
     static Data? Load(string folder)
