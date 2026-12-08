@@ -56,7 +56,7 @@ public static partial class Game
         int chance = AttackBaseCriticalStrike.ChanceOfBase(basis,
             pools.CriticalStrikeChancePct + (own is null ? 0 : AttackBaseCriticalStrike.IncreasedSum(profile, n => Own(n))),
             Player, own is null ? null : Own);
-        chance = TimelessAndRageMasteryMechanics.ApplySecondSightMeleeCritChance(chance, profile.Melee, Player, own is null ? null : Own);
+        chance = TimelessAndRageMasteryMechanics.ApplySecondSightMeleeCritChance(chance, profile.Melee, Player);
         int multiplier = CriticalHitMultiplier((long)attackCriticalMultiplier()
             + Own(Stat.BaseCriticalStrikeMultiplierPlus) + extraCriticalMultiplier, player, own);
         return
