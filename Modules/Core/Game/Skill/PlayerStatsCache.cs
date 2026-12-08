@@ -81,6 +81,7 @@ public static partial class Game
         public PlayerStatChange? Publish;
         // The graph's values changed: the stats (and the skills that follow them) go to the client.
         public bool PublishValues;
+        public bool RenewedAura;
         // The values or a condition changed: PlayerStatsUpdated runs after the step.
         public volatile bool Updated;
         public Task Publishing = Task.CompletedTask;
@@ -211,18 +212,21 @@ public static partial class Game
 
     // In an area's frames: marks the steps that read the change and asks the Stats phase to publish the panel
     // (SendCharacterStats); false off the frames, which publish at once.
-    static bool PublishByFrame(Player player, PlayerStatChange change)
+    static bool PublishByFrame(Player player, PlayerStatChange change, bool renewedAura = false)
     {
         if (!FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame || frame.Graph is not { } graph) return false;
         foreach (var step in PlayerStatChangeReaders[(int)change]) graph.MarkRule((int)step);
         if (change == PlayerStatChange.Build)
             foreach (var input in BuildInputs) graph.MarkInput((int)input);
-        // Only a build or an aura can change the skill set, the reservations or the bar: they take the full publication
-        // (PublishCharacterStats). Any other change is new values (PublishStatValues, which takes the full one itself when
-        // the skill set changed after all).
+        // A build or an aura may change skills, reservations or the bar. A renewal can omit an unchanged
+        // skill list only when no other change has requested the full resync.
         lock (frame)
-            if (change is PlayerStatChange.Build or PlayerStatChange.Auras) frame.Publish ??= change;
-            else frame.PublishValues = true;
+            if (change == PlayerStatChange.Build || change == PlayerStatChange.Auras && !renewedAura) frame.Publish ??= change;
+            else
+            {
+                frame.PublishValues = true;
+                frame.RenewedAura |= renewedAura;
+            }
         return true;
     }
 
@@ -425,15 +429,19 @@ public static partial class Game
         }
         RunStatPresentations(player);
         PlayerStatChange? why;
+        bool renewedAura;
         lock (frame)
         {
             if (built || skillHooksChanged || quantitiesChanged) frame.PublishValues = true;
             if (!frame.Publishing.IsCompleted || frame.Publish is null && !frame.PublishValues) return;
-            (why, frame.Publish, frame.PublishValues) = (frame.Publish, null, false);
+            renewedAura = frame.RenewedAura && frame.Publish is null;
+            why = renewedAura ? PlayerStatChange.Auras : frame.Publish;
+            frame.Publish = null;
+            frame.RenewedAura = frame.PublishValues = false;
             frame.Published++;
         }
         frame.Publishing = AsPlayer(player, updates, () => why is { } asked
-            ? PublishCharacterStats(player, asked)
+            ? PublishCharacterStats(player, asked, renewedAura)
             : PublishStatValues(player));
     }
 
