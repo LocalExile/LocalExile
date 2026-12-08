@@ -603,7 +603,24 @@ public static partial class Game
         if (state.VaalCast)
         {
             state.RecoveryGeneration = state.VaalUse!.RecoveryGeneration;
-            if (state.Current()) state.RecordSpellWindup();
+            if (state.Current())
+            {
+                state.RecordSpellWindup();
+                if (SkillsFor(player).EffectId(gem.Effect) == VaalBladeFlurryEffect)
+                    lock (LevelUpdatesFor(player).Gate)
+                    {
+                        var source = SupportedSkill(player, skillId);
+                        state.ChannelGeneration = BeginPaidChannel(player, skillId, gem.Effect, state.Action, state.Sequence);
+                        BeginBladeFlurry(player, source, skillId, state.Action, state.ChannelGeneration.Value,
+                            state.Sequence, state.To, state.VaalUse);
+                        if (player.PaidChannel is { } paidChannel)
+                            CaptureChannelHitSupport(player, paidChannel, source, ItemsOf(player));
+                        if (SupportedChannelSeconds(player, skillId) is double duration)
+                            RecordActiveSkillImmunity(player, state.Action, source.Stats, AreaTime(player), duration);
+                        player.LockstepChannelAimPending = false;
+                        player.LastLockstepChannelAim = null;
+                    }
+            }
             await PublishVaalUse(player, state.VaalUse);
             if (state.Current() && OnslaughtOnVaalUse(player)) await SendKillOnslaught(player);
         }
@@ -733,6 +750,7 @@ public static partial class Game
             if (IsDivineIre(player, gem.Effect) || IsStormbind(player, gem.Effect)
                 || IsFlameblast(SkillsFor(player).EffectId(gem.Effect))
                 || IsDeathWish(SkillsFor(player).EffectId(gem.Effect))
+                || SkillsFor(player).EffectId(gem.Effect) == VaalBladeFlurryEffect
                 || IsAimedPulseEffect(SkillsFor(player).EffectId(gem.Effect))) return CompleteSupportedUse(true);
             if (SkillsFor(player).EffectId(gem.Effect) == WitherEffect)
             {

@@ -3013,6 +3013,8 @@ public static partial class Game
         bool blight = aimedPulse is not null && IsBlightChannel(SkillsFor(player).EffectId(gem.Effect));
         bool scorchingRay = aimedPulse is not null && IsScorchingRay(SkillsFor(player).EffectId(gem.Effect));
         int rayInterruption = player.ActionInterruptionGeneration;
+        bool vaalFlurry = SkillsFor(player).EffectId(gem.Effect) == VaalBladeFlurryEffect;
+        int flurryInterruption = player.ActionInterruptionGeneration;
         var incinerate = aimedPulse?.Incinerate;
         bool stormBurst = aimedPulse is not null && IsStormBurst(SkillsFor(player).EffectId(gem.Effect));
         bool firstStagePaid = snipe || initialCostPaid && (flameblast is not null || deathWish is not null || scorchingRay || incinerate is not null);
@@ -3114,6 +3116,7 @@ public static partial class Game
                 if (divine is not null && (blocked || divine.Interruption != player.ActionInterruptionGeneration)
                     || storm is not null && (blocked || !StormbindChannelCurrent(player, storm))
                     || flameblast is not null && (blocked || flameblast.Interruption != player.ActionInterruptionGeneration)
+                    || vaalFlurry && (blocked || flurryInterruption != player.ActionInterruptionGeneration)
                     || scorchingRay && (blocked || rayInterruption != player.ActionInterruptionGeneration)
                     || incinerate is not null && (blocked || incinerate.Interruption != player.ActionInterruptionGeneration)
                     || aimedPulse?.StormBurst is { } burst && (blocked || burst.Interruption != player.ActionInterruptionGeneration))
@@ -3131,6 +3134,15 @@ public static partial class Game
                 if (SupportedChannelSeconds(player, skillId) is not double interval)
                 { SetChannelSkill(player, 0, now); player.ChannelGeneration++; player.PaidChannel = null; return; }
                 player.NextChannelHitAt = Math.Max(player.NextChannelHitAt, now - 0.05) + interval;
+                if (vaalFlurry)
+                {
+                    if (TickVaalBladeFlurry(player, generation, now))
+                    {
+                        await EndPaidChannel(now);
+                        return;
+                    }
+                    continue;
+                }
                 if (flameblast is not null)
                 {
                     await TickFlameblast(player, flameblast, now, firstStagePaid, overheatPerThree, lycia);

@@ -302,7 +302,7 @@ public static partial class Game
             ? GroundSlamWave.Direction(state.From, state.To) : default;
 
         state.Centre = shieldWaves is { } shieldArea ? shieldArea.Origin
-            : state.KatabasisStrike || state.FlickerStrike || overlay.ContactTargets is not null || overlay.InfernalBlast is not null
+            : state.KatabasisStrike || state.FlickerStrike || state.EffectId == VaalBladeFlurryEffect || overlay.ContactTargets is not null || overlay.InfernalBlast is not null
                 || state.Swordstorm && overlay.RetainedAttack is not null || IsSmite(gem.Effect) && overlay.SingleStrikeTarget is null ? state.To
             : state.Wave || state.VaalSlam || state.Bladestorm || state.VaalSweep ? state.From
             : state.Spell ? SpellCentre(player, gem.Effect, state.From, state.To)
