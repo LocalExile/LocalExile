@@ -15,6 +15,9 @@ public static partial class Game
         const string tetheringArrow = "Metadata/Projectiles/TetheringArrow";
         foreach (string effect in new[] { "EnsnaringArrow", "EnsnaringArrowAltX", "EnsnaringArrowAltY", "EnsnaringArrowRoyale" })
             definitions[effect] = SkillProjectileDefinition(effect, tetheringArrow, SkillProjectileParameters(effect, tetheringArrow));
+        const string lightningSlash = "Metadata/Projectiles/LightningSlash";
+        definitions[VaalLightningStrikeEffect] = SkillProjectileDefinition(VaalLightningStrikeEffect, lightningSlash,
+            SkillProjectileParameters(VaalLightningStrikeEffect, lightningSlash));
         const string holyFlameProjectile = "Metadata/Projectiles/TotemHolyFireSpray";
         foreach (string effect in new[] { "HolyFlameTotem", "HolyFlameTotemAltX", "HolyFlameTotemRoyale" })
             definitions[effect] = SkillProjectileDefinition(effect, holyFlameProjectile,

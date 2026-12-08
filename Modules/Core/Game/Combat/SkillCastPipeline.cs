@@ -918,6 +918,14 @@ public static partial class Game
         if (state.VaalUse is not null && SkillsFor(player).EffectId(gem.Effect) == VaalFlickerStrikeEffect)
             return CompleteSupportedUse(StartVaalFlickerStrike(player, gem, state.To, state.TargetId, state.Sequence,
                 context.SwingAt ?? AreaTime(player), state.VaalUse, context.MovedByCast, state.Current));
+        if (state.VaalUse is not null && SkillsFor(player).EffectId(gem.Effect) == VaalLightningStrikeEffect)
+        {
+            double attack = SupportedAttackSeconds(player, skillId, state.Sequence);
+            double contact = GemAttackContactDelay(player, gem.Effect, attack, out _, out _);
+            return CompleteSupportedUse(ProjectilesFor(player).ScheduleVaalLightningStrike(gem, state.To, state.TargetId, state.Sequence,
+                (context.SwingAt ?? AreaTime(player)) + contact,
+                () => state.Current() && player.ActionInterruptionGeneration == state.RecoveryGeneration, state.VaalUse));
+        }
         if (gem.Name is not null && state.VaalUse is not null && VaalImmortalCallSpell(player, gem.Effect))
         {
             var session = ProjectilesFor(player);
