@@ -69,6 +69,17 @@ public static partial class Game
             } };
         }
 
+        /// <summary>A mirage's arrows as server objects. A profile hides the arrows the client draws for the player's own
+        /// shot: Tornado Shot's arrow and its secondary arrows (GatewayProjectileSkillProfiles.TornadoShotChildren), Arrow
+        /// Nova's volley. The client draws nothing for the mirage, so those arrows were invisible while they dealt damage.
+        /// An arrow that deals no hit stays hidden (Arrow Nova's payload: the rain rig carries its art).</summary>
+        static ProjectileProfile MirageDrawn(ProjectileProfile profile) => profile with
+        {
+            HideVisual = profile.HideVisual && !profile.DirectDamage,
+            EndEmission = profile.EndEmission is { } end ? end with { Child = MirageDrawn(end.Child) } : null,
+            TravelEmission = profile.TravelEmission is { } travel ? travel with { Child = MirageDrawn(travel.Child) } : null,
+        };
+
         /// <summary>The skill's own art from SkillArtVariations AnimatedArt (the lighter <c>*_lite</c> copies aside).
         /// Hit art is named <c>*_hit</c> or <c>*_impact</c>: Lightning Arrow's strike from the sky (lightning_arrow_hit),
         /// Ice Shot's cone (ice_shot_hit), Tornado Shot's burst (tornado_shot_impact). A burst is named
@@ -265,7 +276,8 @@ public static partial class Game
                             {
                                 var use = CaptureGemProjectile(this.Player, this, current.Skill, gem, aim, crit,
                                     from: detachedFrom, fromMirage: true);
-                                Runtime.Release(use with { Seed = ++seed, Payload = MirageShot((ProjectileOffense)use.Payload!) });
+                                Runtime.Release(use with { Seed = ++seed, Profile = MirageDrawn(use.Profile),
+                                    Payload = MirageShot((ProjectileOffense)use.Payload!) });
                             }
                         }
                     }
