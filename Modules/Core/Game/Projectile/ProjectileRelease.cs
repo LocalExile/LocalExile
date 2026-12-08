@@ -605,10 +605,11 @@ public static partial class Game
         };
         int Player(uint k) => playerStats.GetValueOrDefault(k);
         int Own(uint k) => own.GetValueOrDefault(k);
-        var definition = ResolveProjectileDefinition(gem.Effect) ?? (ArrowRain(SkillsFor(player).EffectId(gem.Effect)) ? GroundArrow : null)
+        string? effect = SkillsFor(player).EffectId(gem.Effect);
+        var definition = ResolveProjectileDefinition(gem.Effect)
+            ?? (ArrowRain(effect) || effect == VaalRainOfArrowsEffect ? GroundArrow : null)
             ?? throw new InvalidOperationException("No projectile definition at release.");
         string metadata = definition.Metadata;
-        string? effect = SkillsFor(player).EffectId(gem.Effect);
         int baseSpeed = IsSpectralHelix(effect) ? 1500 : SkillsFor(player).Projectile(metadata)?.Speed ?? 1000;
         string? speedOverride = Environment.GetEnvironmentVariable("Game_PROJECTILE_SPEED");
         int frostBladesSpeed = IsFrostBlades(gem.Effect) ? Get(Stat.FrostBladesProjectileSpeedPlusPct) : 0;

@@ -180,6 +180,7 @@ public static partial class Game
 
     static readonly RuleTable<SpawnedMonster, TimedEnemyModifier> IntimidateStunDurations = new();
     static readonly RuleTable<SpawnedMonster, TimedEnemyModifier> MaimDotTaken = new();
+    static readonly RuleTable<SpawnedMonster, TimedEnemyModifier> StrongMaims = new();
     static readonly RuleTable<SpawnedMonster, TimedEnemyModifier> HinderRegeneration = new();
     static readonly RuleTable<SpawnedMonster, TimedEnemyModifier> HinderChaosTaken = new();
 

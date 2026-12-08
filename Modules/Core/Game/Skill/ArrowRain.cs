@@ -29,7 +29,7 @@ public static partial class Game
     public static IReadOnlyList<ProjectileVector> RainLandings(string effect, ProjectileVector aim, int count,
         double spread, IReadOnlyList<ProjectileVector> enemies, Random random)
     {
-        bool rainOfArrows = IsRainOfArrows(effect);
+        bool rainOfArrows = IsRainOfArrows(effect) || effect == VaalRainOfArrowsEffect;
         var points = new List<ProjectileVector>();
         var available = enemies.Where(p => (p - aim).Length <= spread).OrderBy(p => (p - aim).Length).ToArray();
         for (int i = 0; i < count; i++)
