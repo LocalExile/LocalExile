@@ -257,9 +257,13 @@ public sealed class BreachHive
 
     /// <summary>Whether the campaign area (not a map) holds a rolled ground Hive: Act 6 and later from the Mud Flats on
     /// (the Twilight Strand, Coast and Tidal Island keep to Unstable Breaches and the Coast's introduction).</summary>
-    internal static bool HoldsCampaignHive(AreaLayout layout) =>
+    internal static bool HoldsCampaignHive(AreaLayout layout) => CampaignStabiliser(layout) is not null;
+
+    /// <summary>The stabiliser of a campaign Hive. An act area places brequel_established.arm as an area unique room in
+    /// its primary tile graph, so no record carries the row: the room's stabiliser object marks it.</summary>
+    static PlacedTileObject? CampaignStabiliser(AreaLayout layout) =>
         layout.Id.StartsWith("2_", StringComparison.Ordinal) && layout.Id is not ("2_6_1" or "2_6_2" or "2_6_3")
-        && layout.Level?.Records.Any(r => r.FeatureRow == HiveFeatureRow) == true;
+            ? layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == StabiliserType) : null;
 
     public async Task Populate(AreaPopulated area)
     {
@@ -286,6 +290,13 @@ public sealed class BreachHive
                 (o.Type == ChayulaFarmerWildMonsterId || o.Type == ChayulaFarmerNpcType)
                 && o.X >= x0 && o.X < x1 && o.Y >= y0 && o.Y < y1);
             centre = stabObj is not null ? (stabObj.X, stabObj.Y) : layout.Near(((x0 + x1) / 2, (y0 + y1) / 2));
+            ailithCell = npcObj is not null ? (npcObj.X, npcObj.Y) : layout.Near((centre.X, centre.Y + 12));
+        }
+        else if (CampaignStabiliser(layout) is { } stab && level is not null)
+        {
+            var npcObj = level.RoomObjects.FirstOrDefault(o =>
+                (o.Type == ChayulaFarmerWildMonsterId || o.Type == ChayulaFarmerNpcType) && Math.Abs(o.X - stab.X) <= 40 && Math.Abs(o.Y - stab.Y) <= 40);
+            centre = (stab.X, stab.Y);
             ailithCell = npcObj is not null ? (npcObj.X, npcObj.Y) : layout.Near((centre.X, centre.Y + 12));
         }
         else
