@@ -215,6 +215,19 @@ public static partial class Game
             if (skills.IsSpell(effect) && !skills.IsAttack(effect)) player.RecentEvents.Record(StatConditions.CastSpell, now);
         }
         var raw = StatSourceValues(player);
+        // Caster Mastery: "25% chance to open nearby Chests when you Cast a Spell".
+        if (activated && effect >= 0
+            && raw.GetValueOrDefault(Stat.OpenNearbyChestsOnCastChancePct) is > 0 and var chestChance
+            && SkillsFor(player).IsSpell(effect) && !SkillsFor(player).IsAttack(effect)
+            && GameServer.Core.World.RandomRolls.Chance(chestChance, 100, AreaRng(player)))
+        {
+            var chestAt = player.Walk.Position(now);
+            ProjectilesFor(player).Enqueue(async () =>
+            {
+                if (!player.Closed && !player.LeavingArea && player.PlayerLife > 0)
+                    await GameEvents.RunChestsOpened(player, chestAt, Slayer.NearbyRadius);
+            });
+        }
         if (activated && effect >= 0) BlindOnElementalSkillUseLocked(player, effect, now, raw);
         ApplySiphoningSkillUseLocked(player, now, raw);
         if (activated && effect >= 0

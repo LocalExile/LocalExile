@@ -258,6 +258,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Armour and Evasion Mastery regenerates 1% of Armour and Evasion as Life over 1 second every 4 seconds.
   Elemental Mastery stops critical strikes against you from always inflicting elemental ailments.
   Curse Mastery reduces the extra damage you take from critical strikes by cursed enemies.
+  Caster Mastery opens nearby chests on spell cast and grants Power Charges while channelling a spell.
 - Weapon-local Bloodseeker instant Life leech, Elder life gained against blinded enemies and culling against bleeding
   enemies, and Nametaker critical multiplier and instant leech follow the hand that makes the hit.
 - Replica Innsbury Edge supplies its local Withered chance to accepted weapon hits on the server. Live checks pending.
