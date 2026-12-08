@@ -343,7 +343,12 @@ public static partial class Game
         var track = CrabWalkTracks.GetValue(totem, static _ => new());
         if (now < track.NextMove) return false;
         var goal = CrabFollowCellLocked(player, totem, ownerAt);
-        if (repathWhileMoving && Dist(track.LastGoal, goal) < CrabFollowRepathDrift) return false;
+        if (repathWhileMoving && Dist(track.LastGoal, goal) < CrabFollowRepathDrift)
+        {
+            // Goal unchanged: wait a full repath interval before rebuilding the blocker frame again.
+            track.NextMove = now + CrabFollowRepathSeconds;
+            return false;
+        }
         if (TryOrderCrabMoveLocked(player, totem, movement, goal, now, bytes, following: true, fallbackToOwner: ownerAt))
             return true;
         track.NextMove = now + 0.5;
