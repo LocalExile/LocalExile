@@ -15,9 +15,9 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
     /// x, y).</summary>
     public Action<TileDef, int, int, int>? TilePlaced { get; init; }
 
-    /// <summary>Whether the extra room pool's tile store (the second store of a fill room's slot) holds tiles; null when
-    /// this fill has no pool.</summary>
-    public Func<bool>? PoolHasTiles { get; init; }
+    /// <summary>The extra room pool's tile store (+0x90, the second store a fill room's slot falls back to in
+    /// <c>0x141fef200</c>); null when this fill has no pool.</summary>
+    public TileStore? PoolStore { get; init; }
 
     TileEntry? Entry(int x, int y) => grid[x + offsetX, y + offsetY];
 
@@ -315,15 +315,32 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
                         continue;
                     }
                 }
-                var list = store.Candidates(slot.Tag, key.Rotate(o));
-                // 0x141fef200: no tile in the tile set; a "missiontile" slot takes a mission tile (not ported), any
-                // other the second store (param_1[2] + 0x90: the extra room pool's tiles, not ported), and a tagged
-                // slot with neither fails (BetrayalMastermindFight seed 1's churchruin_4 'round west').
-                if (list.Count == 0 && slot.Tag is { Length: > 0 } and not "missiontile" && PoolHasTiles?.Invoke() == false)
-                    throw new InvalidOperationException($"Could not find matching feature tile at ({bx + offsetX}, {by + offsetY}) with feature name '{slot.Tag}', " +
-                        $"While placing fill room {room.Path} @ ({x + offsetX}, {y + offsetY})");
+                var rotatedKey = key.Rotate(o);
+                var list = store.Candidates(slot.Tag, rotatedKey);
                 if (list.Count == 0)
-                    throw new NotSupportedException($"{room.Path}: slot ({col}, {row}) tag '{slot.Tag}' has no tile in the tile set (mission tiles and the second store are not ported)");
+                {
+                    // 0x141fef200: no tile in the tile set; "missiontile" takes a mission tile (not ported); any other
+                    // falls back to the extra room pool's tile store (param_1[2] + 0x90), placing directly on hit and
+                    // failing otherwise (BetrayalMastermindFight seed 1's churchruin_4 'round west').
+                    if (slot.Tag == "missiontile")
+                        throw new NotSupportedException($"{room.Path}: slot ({col}, {row}) tag '{slot.Tag}' has no tile in the tile set (mission tiles are not ported)");
+                    var fallback = PoolStore?.Candidates(slot.Tag, rotatedKey);
+                    if (fallback is null || fallback.Count == 0)
+                        throw new InvalidOperationException(slot.Tag.Length > 0
+                            ? $"Could not find matching feature tile at ({bx + offsetX}, {by + offsetY}) with feature name '{slot.Tag}', " +
+                              $"While placing fill room {room.Path} @ ({x + offsetX}, {y + offsetY})"
+                            : $"Could not find matching tile at ({bx + offsetX}, {by + offsetY}) while placing fill room {room.Path} @ ({x + offsetX}, {y + offsetY})");
+                    int fr = (int)rng.Next((uint)fallback.Sum(c => c.Weight));
+                    var fp = fallback[^1];
+                    foreach (var e in fallback)
+                    {
+                        if (fr < e.Weight) { fp = e; break; }
+                        fr -= e.Weight;
+                    }
+                    grid.Place(fp.Tile, fp.Orientation, bx + offsetX, by + offsetY, h);
+                    TilePlaced?.Invoke(fp.Tile, fp.Orientation, bx, by);
+                    continue;
+                }
                 if (Entry(bx, by) is not null) continue;
                 (TileDef Tile, int Orientation, int Weight)? pick = null;
                 for (int tries = 0; tries <= 4 && pick is null; tries++)

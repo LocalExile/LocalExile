@@ -46,6 +46,9 @@ public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo
     /// <summary>Resolves a WorldAreas Id (used by graph <c>subarea=...</c> tags) to its WorldAreas row index, or -1.</summary>
     public Func<string, int>? SubAreaWorldAreaRow { get; init; }
 
+    /// <summary>This area's row index in <c>WorldAreas</c>, or -1 when unknown.</summary>
+    public int WorldAreaRow { get; init; } = -1;
+
     /// <summary>An area stat the server sends in 0x1d (1-based Stats ids), 0 when absent: what the generator reads through
     /// world +0x120's lookup (<c>0x142050dc0</c> and the league rolls). Without <see cref="Stats"/> every one is 0.</summary>
     public int Stat(int id) => Stats is { } s && s.TryGetValue(id, out int v) ? v : 0;
@@ -94,6 +97,7 @@ public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo
             PluginName = allPlugins is null ? null
                 : id => allPlugins.Find(r => (ushort)allPlugins.I32(r, 8) == id) is var found and >= 0 ? allPlugins.String(found, 0) : null,
             SubAreaWorldAreaRow = id => areas.Find(r => areas.String(r, 0) == id),
+            WorldAreaRow = row,
         };
     }
 }
@@ -144,9 +148,10 @@ public static class LevelGenerator
     /// before it rolls anything, with no draw (<see cref="ExtraTerrainFeatures.Roll"/>).
     /// <para>
     /// Ported: ExpeditionPlugin (<c>0x141f36940</c>), whose two-byte state carries the ExpeditionFactions row in byte 0
-    /// above bit 1; with bits 0 and 1 clear it pushes <c>ExpeditionEncounter</c>, the encounter room
-    /// (<c>Metadata/Terrain/Leagues/Expedition/encounter.arm</c>). The official 0x1d of an Expedition map sends
-    /// <c>04 00</c> (Faction2, the encounter row).
+    /// above bit 1; with bit 0 clear and bit 1 clear it pushes <c>ExpeditionEncounter</c>, the encounter room
+    /// (<c>Metadata/Terrain/Leagues/Expedition/encounter.arm</c>); with bit 0 clear and bit 1 set (Logbook mode) it
+    /// rolls boss and subterranean features dynamically during <see cref="ExtraTerrainFeatures.Roll"/> (<c>0x141f3cbb0</c>)
+    /// and returns null here. The official 0x1d of an Expedition map sends <c>04 00</c> (Faction2, the encounter row).
     /// </para>
     /// <para>
     /// Ported: MercenaryPlugin (3.29.3d factory <c>0x141d93140</c> → <c>0x141f51610</c>), whose state is exactly one byte,
@@ -158,7 +163,7 @@ public static class LevelGenerator
     public static string? LeaguePluginFeature(string? pluginId, ReadOnlySpan<byte> state, Func<string, RawDat>? table = null)
     {
         if (!PortsLeaguePlugin(pluginId, state)) return null;
-        if (pluginId == "ExpeditionPlugin") return "ExpeditionEncounter";
+        if (pluginId == "ExpeditionPlugin") return (state[0] & 0x02) == 0 ? "ExpeditionEncounter" : null;
         if (table is null) return null;
         var classes = table("MercenaryClasses");
         if (state[0] >= classes.Count || classes.Ref(state[0], 0x1c) is not (var feature and >= 0)) return null;
@@ -170,7 +175,7 @@ public static class LevelGenerator
     /// (<see cref="LeaguePluginFeature"/>): the client and the server then build the same level from it.</summary>
     public static bool PortsLeaguePlugin(string? pluginId, ReadOnlySpan<byte> state) => pluginId switch
     {
-        "ExpeditionPlugin" => state.Length >= 2 && (state[0] & 0x03) == 0 && state[0] >> 2 < 4,
+        "ExpeditionPlugin" => state.Length >= 2 && (state[0] & 0x01) == 0 && state[0] >> 2 < 4,
         "MercenaryPlugin" => state.Length == 1,
         _ => false,
     };
@@ -191,20 +196,24 @@ public static class LevelGenerator
         List<string>? notes = null, Action<string, TileGraph>? onStage = null, LabyrinthNodeKey? labyrinthNode = null,
         byte[]? delveTerrain = null, IReadOnlyDictionary<ushort, byte[]>? pluginStates = null)
     {
-        var pluginRows = new List<string>();
+        var pluginRolls = new List<ExtraTerrainFeatures.PluginRoll>();
         foreach (var (id, state) in pluginStates ?? new Dictionary<ushort, byte[]>())
         {
             if (SupportsPluginState(id, state, area.TerrainPlugin, area.TerrainPluginId)) continue;
             if (id != area.TerrainPlugin && area.PluginName?.Invoke(id) is var name && PortsLeaguePlugin(name, state))
             {
-                if (LeaguePluginFeature(name, state, area.Table) is { } row) pluginRows.Add(row);
+                if (name == "ExpeditionPlugin" && (state[0] & 0x02) != 0)
+                    pluginRolls.Add(new(null, state[0] >> 2));
+                else if (LeaguePluginFeature(name, state, area.Table) is { } row)
+                    pluginRolls.Add(new(row));
                 continue;
             }
             throw new NotSupportedException($"{area.Id}: terrain plugin {id}'s state is not ported (the area's plugin is {area.TerrainPluginId ?? "none"})");
         }
         rng ??= new LevelRandom(seed, area.RandomnessDisabled) { Log = [] };
         notes ??= [];
-        var features = ExtraTerrainFeatures.Roll(area, rng, pluginRows);
+        var pluginSubAreas = new List<ExtraTerrainFeatures.PluginSubArea>();
+        var features = ExtraTerrainFeatures.Roll(area, rng, pluginRolls, pluginSubAreas);
         if (features.Count > 0) notes.Add("extra terrain features: " + string.Join(", ", features.Select(f => $"{f.Name} x{f.Count}")));
 
         // 0x14204d4b0 → 0x14202e270: the area's topologies of this variant, else those of 60, else of 1.
@@ -215,13 +224,13 @@ public static class LevelGenerator
         notes.Add($"topology {topology.Graph} (#{index} of {choices.Count}), orientation {orientation}");
 
         // 0x142050dc0's adds: the rolled features' rows wait in the extra room pool (generator +0x40).
-        var pool = ExtraRoomPool.Create(files.Raw, features);
+        var pool = ExtraRoomPool.Create(files, features);
         bool hideout = features.Any(f => f.Name == ExtraTerrainFeatures.DiscoverableHideout);
         // 0x141eca930 → 0x141ecb130: the area's own plugin, with the sent state or none; +0x20 adds its sub-area.
         var deepwater = area.TerrainPluginId == DeepwaterGeneration.PluginId
             ? new DeepwaterGeneration(files, topology.Graph, pluginStates?.GetValueOrDefault(area.TerrainPlugin), r => area.SubAreaRow?.Invoke(r)) : null;
         if (deepwater is not null) notes.Add($"Deepwater grid {deepwater.Size}x{deepwater.Size}: " + string.Join(", ", deepwater.Cells.Select(c => $"{c.Room}/{c.Orientation}")));
-        var secondaries = SubAreas(files, area, topology.Graph, hideout, topologyVariant, pool, rng, notes, delveTerrain is not null, deepwater is not null);
+        var secondaries = SubAreas(files, area, topology.Graph, hideout, topologyVariant, pool, rng, notes, delveTerrain is not null, deepwater is not null, pluginSubAreas);
         var delve = delveTerrain is null ? null : new DelveGeneration(files, delveTerrain);
         var labyrinth = area.IsLabyrinth ? new LabyrinthPass(files.Raw, area.Id, area.IsLabyrinthBoss, labyrinthNode) : null;
         // A tile graph with sub-areas goes through the subgraph records too (0x142050560), as their primary.
@@ -272,7 +281,8 @@ public static class LevelGenerator
     /// mask. The node filter <c>0x14203cce0</c> (league= nodes) is left to <see cref="TileGraphGenerator.Prepare"/>,
     /// which stops on them.</summary>
     static List<SubArea> SubAreas(TerrainCache files, AreaInfo area, string graphPath, bool hideout, int variant,
-        ExtraRoomPool pool, LevelRandom rng, List<string> notes, bool delve = false, bool deepwater = false)
+        ExtraRoomPool pool, LevelRandom rng, List<string> notes, bool delve = false, bool deepwater = false,
+        IReadOnlyList<ExtraTerrainFeatures.PluginSubArea>? pluginSubAreas = null)
     {
         var graph = TileGraph.Parse(files.Text(graphPath) ?? throw new FileNotFoundException(graphPath));
         var ids = new List<(string Id, string? Tag)>();
@@ -292,14 +302,19 @@ public static class LevelGenerator
                 else ids.Add((id, id));
             }
         var result = new List<SubArea>();
-        void Add(string id, IReadOnlyList<TopologyInfo>? topologies, ExtraFeatureRow? row = null, string? subAreaTag = null, int subAreaWorldArea = -1)
+        void Add(string id, IReadOnlyList<TopologyInfo>? topologies, string? feature = null, int featureWorldArea = -1,
+            string? subAreaTag = null, int subAreaWorldArea = -1)
         {
             var choices = Choices(topologies ?? throw new InvalidOperationException($"Unknown sub world area: {id}"), variant, id);
             var topology = choices[(int)rng.Next((uint)choices.Count)];
             int orientation = LevelRandom.OrientationFromMask(LevelRandom.OrientationMask(topology.Orientations), rng.Next(840u));
             notes.Add($"sub-area {id}: {topology.Graph}, orientation {orientation}");
-            result.Add(new SubArea(topology.Graph, orientation, row?.Name, row?.WorldArea ?? -1, subAreaTag, subAreaWorldArea));
+            result.Add(new SubArea(topology.Graph, orientation, feature, featureWorldArea, subAreaTag, subAreaWorldArea));
         }
+        // 0x14204dd90 → world +0xe0 plugins' slot[4] (ExpeditionPlugin 0x141f3d4d0): queued before graph "subarea=" and pool rows.
+        foreach (var sub in pluginSubAreas ?? [])
+            Add($"{sub.FeatureName}'s world area #{sub.WorldArea}", area.SubAreaRow?.Invoke(sub.WorldArea),
+                feature: sub.FeatureName, featureWorldArea: sub.WorldArea);
         foreach (var (id, tag) in ids)
             Add(id, area.SubArea?.Invoke(id), subAreaTag: tag, subAreaWorldArea: tag is null ? -1 : area.SubAreaWorldAreaRow?.Invoke(id) ?? -1);
         // 0x14204dd90, then: each row in the extra room pool that names a world area (+0x51) adds it the same way
@@ -310,7 +325,8 @@ public static class LevelGenerator
         {
             if (row.WorldArea < 0) continue;
             if (row.Rooms.Count > 1) throw new NotSupportedException($"{row.Name}: a sub-area feature row with several rooms (0x14204da40) is not ported");
-            Add($"{row.Name}'s world area #{row.WorldArea}", area.SubAreaRow?.Invoke(row.WorldArea), row);
+            Add($"{row.Name}'s world area #{row.WorldArea}", area.SubAreaRow?.Invoke(row.WorldArea),
+                feature: row.Name, featureWorldArea: row.WorldArea);
         }
         return result;
     }
@@ -889,7 +905,8 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
                         Border(x, y, bx, by, height, key.Rotate(code), slot.Tag, accessible, descriptions);
                     continue;
                 }
-                var list = _store.Candidates(slot.Tag, key.Rotate(code));
+                var rotatedKey = key.Rotate(code);
+                var list = _store.Candidates(slot.Tag, rotatedKey);
                 if (list.Count == 0 && slot.Tag == "missiontile")
                 {
                     // 0x1420f5c10: a mission tile without a tile takes an injected room of its size (0x141d8eae0).
@@ -897,7 +914,18 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
                     TiliseInjected(injected.Room.Def!, injected.Orientation, x, y, height, injected.Row);
                     continue;
                 }
-                if (list.Count == 0) throw new InvalidOperationException($"{room.Path}: no tile for slot ({col}, {row}) at ({x}, {y}) {key.Rotate(code)} tag '{slot.Tag}'");
+                if (list.Count == 0)
+                {
+                    // 0x1420f5c10: fall back to the extra room pool's tile store (+0x90).
+                    var fallback = pool.TileStore.Candidates(slot.Tag, rotatedKey);
+                    if (fallback.Count == 0)
+                        throw new InvalidOperationException($"{room.Path}: no tile for slot ({col}, {row}) at ({x}, {y}) {rotatedKey} tag '{slot.Tag}'");
+                    var (ftile, forientation) = Weighted(fallback, (int)rng.Next((uint)fallback.Sum(c => c.Weight)));
+                    _grid.Place(ftile, forientation, x, y, height);
+                    _grid.MarkHeights(height != 0);
+                    _grid.SetHeight(x, y, height);
+                    continue;
+                }
                 var (tile, orientation) = Weighted(list, (int)rng.Next((uint)list.Sum(c => c.Weight)));
                 // 0x1420f5c10 places the tile (0x1420020c0), then sets its height (0x141d86390): its vertices take the
                 // slot height plus the tile's own, whatever grounds they have.
@@ -944,7 +972,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         string? ground = _grid.Corner(x, y).Ground;
         bool check = _grid.CheckGrounds;
         _grid.CheckGrounds = false;
-        var fill = new Fill(files, rng, _grid, 0, 0, _grid.Width, _grid.Height, _store, _fills, [], notes);
+        var fill = new Fill(files, rng, _grid, 0, 0, _grid.Width, _grid.Height, _store, _fills, [], notes) { PoolStore = pool.TileStore };
         for (int col = 0; col < room.Width; col++)
             for (int row = 0; row < room.Height; row++)
             {
@@ -965,7 +993,20 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
                     }
                 }
                 var list = _store.Candidates(slot.Tag, key);
-                if (list.Count == 0) throw new NotSupportedException($"{room.Path}: slot ({col}, {row}) {key} tag '{slot.Tag}' has no tile (mission tiles and the pool's tiles are not ported here)");
+                if (list.Count == 0)
+                {
+                    if (slot.Tag == "missiontile")
+                        throw new NotSupportedException($"{room.Path}: slot ({col}, {row}) {key} tag '{slot.Tag}' has no tile (nested mission tiles are not ported here)");
+                    // 0x141fef200: fall back to the extra room pool's tile store (+0x90).
+                    var fallback = pool.TileStore.Candidates(slot.Tag, key);
+                    if (fallback.Count == 0)
+                        throw new InvalidOperationException(slot.Tag.Length > 0
+                            ? $"Could not find matching feature tile at ({tx}, {ty}) with feature name '{slot.Tag}', While placing fill room {room.Path} @ ({x}, {y})"
+                            : $"Could not find matching tile at ({tx}, {ty}) while placing fill room {room.Path} @ ({x}, {y})");
+                    var (ftile, fto) = Weighted(fallback, (int)rng.Next((uint)fallback.Sum(c => c.Weight)));
+                    _grid.Place(ftile, fto, tx, ty, (short)(slot.Height + height));
+                    continue;
+                }
                 if (_grid[tx, ty] is not null) continue;
                 for (int tries = 0; ; tries++)
                 {
@@ -1766,7 +1807,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         if (!master.TryGetValue("FillTiles", out var gft)) return [];
         var (vx, vy, vx1, vy1) = _view;
         var fill = new Fill(files, rng, _grid, vx, vy, vx1 - vx, vy1 - vy, _store,
-            files.FillTiles(TerrainText.Resolve(masterPath, gft)), _fillRooms, notes) { TilePlaced = Listen, PoolHasTiles = () => pool.HasTiles };
+            files.FillTiles(TerrainText.Resolve(masterPath, gft)), _fillRooms, notes) { TilePlaced = Listen, PoolStore = pool.TileStore };
         UniqueRooms(master, masterPath, fill, primary);
         Shrines(master, masterPath, fill);
         if (_edgeRecords.Count != 0)
@@ -1776,7 +1817,11 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         bool check = _grid.CheckGrounds;
         _grid.CheckGrounds = false;
         var passes = master.TryGetValue("Overlays", out var toy) ? Overlays.Parse(files, TerrainText.Resolve(masterPath, toy)) : [];
-        var tiler = new RoomTiler(rng, _grid, _record.X0, _record.Y0, _store) { TilePlaced = (tile, o, x, y) => Listen(tile, o, x + _record.X0 - vx, y + _record.Y0 - vy) };
+        var tiler = new RoomTiler(rng, _grid, _record.X0, _record.Y0, _store)
+        {
+            TilePlaced = (tile, o, x, y) => Listen(tile, o, x + _record.X0 - vx, y + _record.Y0 - vy),
+            PoolStore = pool.TileStore,
+        };
         // The overlays' view is the whole record, its margins included (0x1420f9d80 +8 → 0x142004a90; ExpeditionCemetery's
         // GraveWater overlay reaches into the outer buffer's margin).
         var overlays = passes.Count == 0 ? null : new Overlays(files, rng, notes, _grid, _record.X0, _record.Y0, _record.X1 - _record.X0, _record.Y1 - _record.Y0, tiler,
@@ -2221,39 +2266,50 @@ sealed class TileStore
     /// with their orientation mask.</summary>
     public readonly List<(TileDef Tile, int Mask)> PostUnique = [];
 
+    public TileStore(TerrainCache files) => _files = files;
+
     public TileStore(TerrainCache files, IEnumerable<(int Weight, string Path, int Mask)> tiles)
     {
         _files = files;
-        foreach (var (weight, path, lineMask) in tiles)
+        Add(tiles);
+    }
+
+    public void Add(IEnumerable<(int Weight, string Path, int Mask)> tiles)
+    {
+        foreach (var (weight, path, lineMask) in tiles) Add(weight, path, lineMask);
+    }
+
+    /// <summary><c>0x141d84c20</c>: adds one tile with its weight and line orientation mask (kept to the tile's own
+    /// restriction mask, tile data +0x171), appended without deduplication.</summary>
+    public void Add(int weight, string path, int lineMask)
+    {
+        if (_files.Tile(path) is not { } tile) return;
+        // 0x141d84c20: the line's orientations, kept to the tile's own restriction mask (tile data +0x171).
+        int mask = tile.AllowedOrientations(lineMask);
+        if (tile.Tag == "postunique")
         {
-            if (files.Tile(path) is not { } tile) continue;
-            // 0x141d84c20: the line's orientations, kept to the tile's own restriction mask (tile data +0x171).
-            int mask = tile.AllowedOrientations(lineMask);
-            if (tile.Tag == "postunique")
+            PostUnique.Add((tile, mask));
+            return;
+        }
+        for (int o = 0; o < 8; o++)
+        {
+            if ((mask & 1 << o) == 0) continue;
+            var key = (tile.Tag, tile.Key.Rotate(o));
+            if (!_byKey.TryGetValue(key, out var list)) _byKey[key] = list = [];
+            list.Add((tile, o, weight));
+            var k = key.Item2.Edges;
+            _edges.Add((tile.Tag, k[0], k[1], k[2], k[3]));
+            var sizes = _sizes.TryGetValue((tile.Tag, k[0], k[1], k[2], k[3]), out var sl) ? sl : _sizes[(tile.Tag, k[0], k[1], k[2], k[3])] = [];
+            var size = ((int)key.Item2.Width, (int)key.Item2.Height);
+            // 0x141d8fcb0: a set kept sorted by (w, h).
+            if (!sizes.Contains(size))
             {
-                PostUnique.Add((tile, mask));
-                continue;
+                int at = sizes.FindIndex(z => z.Item1 > size.Item1 || (z.Item1 == size.Item1 && z.Item2 > size.Item2));
+                sizes.Insert(at < 0 ? sizes.Count : at, size);
             }
-            for (int o = 0; o < 8; o++)
-            {
-                if ((mask & 1 << o) == 0) continue;
-                var key = (tile.Tag, tile.Key.Rotate(o));
-                if (!_byKey.TryGetValue(key, out var list)) _byKey[key] = list = [];
-                list.Add((tile, o, weight));
-                var k = key.Item2.Edges;
-                _edges.Add((tile.Tag, k[0], k[1], k[2], k[3]));
-                var sizes = _sizes.TryGetValue((tile.Tag, k[0], k[1], k[2], k[3]), out var sl) ? sl : _sizes[(tile.Tag, k[0], k[1], k[2], k[3])] = [];
-                var size = ((int)key.Item2.Width, (int)key.Item2.Height);
-                // 0x141d8fcb0: a set kept sorted by (w, h).
-                if (!sizes.Contains(size))
-                {
-                    int at = sizes.FindIndex(z => z.Item1 > size.Item1 || (z.Item1 == size.Item1 && z.Item2 > size.Item2));
-                    sizes.Insert(at < 0 ? sizes.Count : at, size);
-                }
-                var bySize = (k[0], k[1], k[2], k[3], size.Item1, size.Item2);
-                if (!_bySize.TryGetValue(bySize, out var bl)) _bySize[bySize] = bl = [];
-                bl.Add((tile, o, weight));
-            }
+            var bySize = (k[0], k[1], k[2], k[3], size.Item1, size.Item2);
+            if (!_bySize.TryGetValue(bySize, out var bl)) _bySize[bySize] = bl = [];
+            bl.Add((tile, o, weight));
         }
     }
 
