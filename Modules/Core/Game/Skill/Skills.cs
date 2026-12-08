@@ -1947,7 +1947,10 @@ public static partial class Game
     sealed record PlayerSkillsBuild(SkillSnapshotInputs Inputs, IReadOnlyList<GrantedSkill> Skills);
     static readonly Store<Player, PlayerSkillsBuild> PlayerSkillsInputs = new();
 
-    public static async Task SendCharacterStats(Player player, PlayerStatChange why)
+    public static Task SendCharacterStats(Player player, PlayerStatChange why) =>
+        SendCharacterStats(player, why, renewedAura: false);
+
+    static async Task SendCharacterStats(Player player, PlayerStatChange why, bool renewedAura)
     {
         // The skill list is built again when its inputs changed (PlayerSkills), and at once by the full publication.
         if (QuestKillCommitOutput is not null)
@@ -1958,24 +1961,26 @@ public static partial class Game
             return;
         }
         // In an area's frames the next Stats phase builds and publishes them, once for all the changes of a frame.
-        if (PublishByFrame(player, why)) return;
+        if (PublishByFrame(player, why, renewedAura)) return;
         await PublishCharacterStats(player, why);
     }
 
     // The character panel, the skills and the Energy Shield as they are now.
-    internal static async Task PublishCharacterStats(Player player, PlayerStatChange why)
+    internal static async Task PublishCharacterStats(Player player, PlayerStatChange why, bool renewedAura = false)
     {
         player.PlayerSkillsCache = null;
         ActiveSkillSets.Remove(player);
         await SendPlayerStatSnapshot(player,
             () => PublishPlayerStats(player), $"0x01b3 player stats ({why})");
-        await SendSkills(player);
+        await SendSkills(player, renewedAura);
         await SendPlayerEnergyShield(player);
     }
 
     // The player's skills again, and the removal of the ones the client still has whose gems left the equipment, in one
     // Actor 0x20 update (PlayerSkillsChange): the 0x40 list neither removes skills nor tells the character panel.
-    public static async Task SendSkills(Player player)
+    public static Task SendSkills(Player player) => SendSkills(player, renewedAura: false);
+
+    static async Task SendSkills(Player player, bool renewedAura)
     {
         if (!CurrentGameRules) return;
         ReconcileBeastCompanionsLocked(player);
@@ -2069,9 +2074,10 @@ public static partial class Game
             added = skills.Select(s => s.Id).Where(id => !player.ClientSkillIds.Contains(id)).ToList();
             player.ClientSkillIds = [.. skills.Select(s => s.Id)];
             // Only stat values changed and nothing else needs the list: the changed skills as 0x1b4 (SkillStatDeltas), the
-            // Vaal soul budgets (not stats) behind them as one small 0x2bc record. Anything else, an unchanged list
-            // included (SendSkills is also how callers resync the client), is the whole list below.
-            if (gone.Count == 0 && SkillStatDeltasAtGate(player, skills, out bool detonate) is { Length: > 0 } deltas)
+            // Vaal soul budgets (not stats) behind them as one small 0x2bc record. An unchanged renewal has
+            // nothing to resend; an explicit refresh still resyncs the whole list.
+            if (gone.Count == 0 && SkillStatDeltasAtGate(player, skills, out bool detonate) is { } deltas
+                && (deltas.Length > 0 || renewedAura))
             {
                 var souls = VaalSoulRecordAtGate(player);
                 RecordSkillDeltas(player, skills, detonate);
