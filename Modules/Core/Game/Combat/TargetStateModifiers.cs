@@ -80,7 +80,8 @@ public readonly record struct TargetStateSnapshot(
             && (playerId != 0 ? target.Curses.HasMark(playerId, now) : HasAnyMark(target.Curses, now)));
         bool hindered = target.HinderedUntil > now || target.TotemHinderedUntil > now
             || target.Effects[Stat.IsHindered] != 0
-            || (target.WitherHinders is { Count: > 0 } wh && HasActiveWitherHinder(wh, now));
+            || (target.WitherHinders is { Count: > 0 } wh && HasActiveWitherHinder(wh, now))
+            || Game.CurseHinder(target, now).Pct > 0;
         bool intimidated = target.IntimidatedUntil > now || HasPlayerAura(target, Game.IntimidatedBuffRow);
         bool taunted = target.TauntedUntil > now || (target.DecoyTaunt is { } dt && dt.Until > now);
         bool coveredInAsh = target.CoveredInAshUntil > now || Game.HasNearbyAsh(target);

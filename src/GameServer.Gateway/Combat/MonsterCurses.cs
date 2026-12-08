@@ -20,6 +20,8 @@ public sealed class MonsterCurses(Action? changed = null)
     {
         public bool RemainsOnDeath { get; init; }
         public int CursedDamageTaken { get; init; }
+        /// <summary>The movement speed this curse reduces while it lasts (a hinder); 0: none.</summary>
+        public int HinderPct { get; init; }
         public int TransferChance { get; init; }
         public HexTransfer? Transfer { get; init; }
         public bool PreventsCriticalStrikes { get; init; }
@@ -48,7 +50,7 @@ public sealed class MonsterCurses(Action? changed = null)
     public bool HexTransferResolved { get; set; }
     public int ReceivedCurseEffect { get; private set; }
     Dictionary<uint, int> stats = [];
-    bool hasCursedDamageTaken, hasCriticalPrevention, hasExpandedCurse, hasDelayedBuff, hasMalediction;
+    bool hasHinder, hasCursedDamageTaken, hasCriticalPrevention, hasExpandedCurse, hasDelayedBuff, hasMalediction;
     List<Curse>? endedTriggers;
 
     public bool HasActive(double now)
@@ -98,6 +100,21 @@ public sealed class MonsterCurses(Action? changed = null)
         foreach (var curse in All.Values)
             if (curse.MaledictionAt <= now && curse.Until > now) return true;
         return false;
+    }
+
+    /// <summary>The strongest hinder the running curses apply and the latest end of those curses.</summary>
+    public (double Until, int Pct) Hinder(double now)
+    {
+        if (!hasHinder) return (double.NegativeInfinity, 0);
+        double until = double.NegativeInfinity;
+        int pct = 0;
+        foreach (var curse in All.Values)
+            if (curse.HinderPct > 0 && curse.Until > now)
+            {
+                pct = Math.Max(pct, curse.HinderPct);
+                until = Math.Max(until, curse.Until);
+            }
+        return (until, pct);
     }
 
     public int DamageTaken(double now)
@@ -236,9 +253,10 @@ public sealed class MonsterCurses(Action? changed = null)
     void Rebuild()
     {
         stats = [];
-        hasCursedDamageTaken = hasCriticalPrevention = hasExpandedCurse = hasDelayedBuff = hasMalediction = false;
+        hasHinder = hasCursedDamageTaken = hasCriticalPrevention = hasExpandedCurse = hasDelayedBuff = hasMalediction = false;
         foreach (var curse in All.Values)
         {
+            hasHinder |= curse.HinderPct > 0;
             hasCursedDamageTaken |= curse.CursedDamageTaken > 0;
             hasCriticalPrevention |= curse.PreventsCriticalStrikes;
             hasExpandedCurse |= curse.ExpandedCapacity > 0;

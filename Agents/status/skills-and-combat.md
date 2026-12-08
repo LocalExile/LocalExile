@@ -276,6 +276,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Retaliation Mastery raises Armour for each different retaliation skill used in the past 10 seconds.
   Physical Mastery's increased Physical Damage applies to skills that cost Life.
   Cold Mastery makes enemies permanently take more damage for each second you froze them, up to 50%.
+  Curse Mastery hinders enemies you curse with 15% reduced Movement Speed.
 - Weapon-local Bloodseeker instant Life leech, Elder life gained against blinded enemies and culling against bleeding
   enemies, and Nametaker critical multiplier and instant leech follow the hand that makes the hit.
 - Replica Innsbury Edge supplies its local Withered chance to accepted weapon hits on the server. Live checks pending.
