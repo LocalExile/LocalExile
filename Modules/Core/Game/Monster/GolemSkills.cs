@@ -728,8 +728,11 @@ public static partial class Game
             bool zombieSlam = golem.Definition.Kind == "Zombie" && IsMonsterSlamEffect(effect);
             int areaIncrease = mods[Stat.BaseSkillAreaOfEffectPlusPct] + Raw(Stat.BaseSkillAreaOfEffectPlusPct);
             if (zombieSlam) areaIncrease += Own(Stat.ZombieSlamAreaOfEffectPlusPct);
-            radius *= (1 + Raw(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100.0)
-                * Math.Sqrt(Math.Max(0, 1 + areaIncrease / 100.0));
+            radius *= Math.Max(0, 1 + Raw(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100d)
+                * Math.Sqrt(Math.Max(0, 1 + areaIncrease / 100d))
+                * SkillArea.RadiusMultiplier(Raw(Stat.ActiveSkillAreaOfEffectPlusPctFinal));
+            if (Raw(Stat.IsAreaDamage) != 0)
+                radius *= SkillArea.RadiusMultiplier(mods[Stat.SupportConcentratedEffectSkillAreaOfEffectPlusPctFinal]);
             ushort skill = (ushort)(0x4000 + index);
             var contact = projectile is null ? null : MonsterReleaseFor(player, variety, effect, level, projectile);
             var attack = new MonsterAttack(skill, seconds, range, damage)

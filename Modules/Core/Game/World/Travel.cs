@@ -123,9 +123,9 @@ public static partial class Game
                 actionToken: cooldownUse?.ActionToken, cooldownUse: cooldownUse);
             return;
         }
+        if (SkillsFor(player).IsGemSkill(use.SkillId) && await AnimateObject(player, use, requestedAt)) return;
         if (player.Instance.Ground.Get(use.TargetId) is { } ground)
         {
-            if (await AnimateGroundItem(player, ground, use, requestedAt)) return;
             if (await GameEvents.AnyGroundItemUse(player, use.TargetId, ground, use, requestedAt)) return;
             await PickUpGroundItem(player, use.TargetId, ground, use, requestedAt);
             return;
