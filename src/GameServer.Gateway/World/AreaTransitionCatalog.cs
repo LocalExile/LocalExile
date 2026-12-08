@@ -417,7 +417,7 @@ public static class AreaTransitionCatalog
             {
                 // A disabled entrance a quest gates is the game's scripted exit: created, and shown by the quest's flag.
                 case ExitKind.Entrance when !e.Enabled && !openDisabled && !(connections.FirstOrDefault(c => c.Index == e.Number) is { } gated
-                        && Gated(areaId, gated.Id)):
+                        && Gated(areaId, gated.Id, e.Number)):
                     notes.Add($"{what}: entrance{e.Number}disabled ({e.Why}), an arrival point only, not created");
                     break;
                 case ExitKind.Entrance:
@@ -435,7 +435,7 @@ public static class AreaTransitionCatalog
                     placed.Add(new AreaTransitionObject(o.X, o.Y, to.Hash16, o.Model, Rotation: o.Rotation, Height: height,
                         Type: entranceType)
                     {
-                        SourceType = o.Type, QuestSource = e.Enabled || openDisabled ? null : GateSourceOf(areaId, to.Id),
+                        SourceType = o.Type, QuestSource = e.Enabled || openDisabled ? null : GateSourceOf(areaId, to.Id, e.Number),
                         LayoutDisabled = !e.Enabled && openDisabled, Entrance = e.Number, StateMachine = entranceSm,
                     });
                     notes.Add($"{what} → {to.Id} (entrance{e.Number}{(e.Enabled ? "" : openDisabled ? "disabled, shown once Izaro's trial is won" : "disabled, gated by a quest")}, {e.Why})");
@@ -619,13 +619,18 @@ public static class AreaTransitionCatalog
     /// <summary>Whether a quest gates the exit from one area to the other (<see cref="Quests.FlagToEnter"/>): such an exit is
     /// created even where the layout disables it, and shown only once the character has the flag (an exit the game
     /// enables by script when a quest's boss dies).</summary>
-    static bool Gated(string fromArea, string toArea) => Quests.FlagToEnter(fromArea, toArea) is not null;
+    static bool Gated(string fromArea, string toArea) => Quests.ExitOf(fromArea, toArea) is not null;
+
+    static bool Gated(string fromArea, string toArea, int entrance) => Quests.ExitOf(fromArea, toArea, entrance) is not null;
 
     // The module whose quest gate created a disabled exit (it stands only where those tables run), or null for an enabled one.
     static string? GateSource(string id, AtlasTransition x) => x.Enabled == false && x.Destination is { } to ? GateSourceOf(id, to) : null;
 
     static string? GateSourceOf(string fromArea, string toArea) =>
         Quests.ExitOf(fromArea, toArea) is { } rule ? Quests.Everything.SourceOf(rule) : null;
+
+    static string? GateSourceOf(string fromArea, string toArea, int entrance) =>
+        Quests.ExitOf(fromArea, toArea, entrance) is { } rule ? Quests.Everything.SourceOf(rule) : null;
 
     /// <summary>Whether a scripts/walkmaps capture is read for an area the Gateway does not generate (on). A generated
     /// layout never reads one (<see cref="For"/>); scripts/re/exits turns captures off so that its comparison with the

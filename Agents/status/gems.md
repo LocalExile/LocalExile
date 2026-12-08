@@ -160,6 +160,7 @@ Nothing yet.
   Infused Channelling reduces damage from hits by 12% (14% at 20% quality) while its supported skill is channelled,
   including self-hits and Labyrinth traps.
   Meat Shield reduces damage taken by supported minions and lets targetable minions taunt on hit.
+  Signal Prey keeps its current mark when an explicit target ceases to be eligible.
   Elemental Army scales supported minions' elemental damage and applies Exposure on hit.
   Spell Cascade places its extra areas one effective radius apart in a line, and across the aim with Greater and
   Awakened `support_spell_cascade_sideways`, so the aimed centre still lands the main hit; captured from the 3.29.3b
