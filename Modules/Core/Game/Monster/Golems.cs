@@ -488,12 +488,10 @@ public static partial class Game
             at = landing.Value;
             placement = MonsterPlacement.Established;
         }
-        float scale = Math.Max(.01f, 1 + playerStats.GetValueOrDefault(Stat.GolemScalePlusPct) / 100f);
         uint id = await SpawnPackMonster(0, player, variety, level, MonsterRarity.Normal, at.X, at.Y,
             friendly: true, mods: mods, unrisen: false, extraStats: MinionStats, placement: placement,
             ownedSkills: probe.Skills, ownedMaximumLife: transportMaximum, ownedMaximumEnergyShield: maximumEnergyShield,
             ownedEnergyShield: energyShield,
-            visualScale: scale,
             damagedLife: wireLife,
             ownedInitialDeath: pools.Fatal,
             ownedCurrent: () => player.PlayerLife > 0 && (current?.Invoke() ?? true)

@@ -57,26 +57,14 @@ public static class MinionAndThresholdMechanics
 
         if (string.Equals(minionKind, "Spectre", StringComparison.OrdinalIgnoreCase))
         {
-            AddInto(readTarget, writeTarget, Stat.AdditionalBaseCriticalStrikeChance,
-                playerGet(Stat.SpectresAdditionalBaseCriticalStrikeChance));
+            // SpectresAdditionalBaseCriticalStrikeChance and SpectresNumberOfAdditionalProjectiles are already applied
+            // in GolemSkills.GolemModifiers; only the missing max-resistance and AoE stats are projected here.
             AddInto(readTarget, writeTarget, Stat.AdditionalMaximumAllResistancesPct,
                 playerGet(Stat.SpectresBaseMaximumAllResistancesPct));
             AddInto(readTarget, writeTarget, Stat.BaseSkillAreaOfEffectPlusPct,
                 playerGet(Stat.SpectresBaseSkillAreaOfEffectPlusPct));
-            AddInto(readTarget, writeTarget, Stat.NumberOfAdditionalProjectiles,
-                playerGet(Stat.SpectresNumberOfAdditionalProjectiles));
         }
     }
-
-    /// <summary>Whether chaos damage bypasses a minion's Energy Shield.</summary>
-    public static bool MinionChaosDamageBypassesEnergyShield(Func<uint, int> playerGet, Func<uint, int> minionGet) =>
-        playerGet(Stat.MinionChaosDamageDoesNotBypassEnergyShield) == 0
-        && minionGet(Stat.ChaosDamageDoesNotBypassEnergyShield) == 0;
-
-    /// <summary>Whether minion hits ignore enemy elemental resistances while the minion has Energy Shield.</summary>
-    public static bool MinionHitsIgnoreEnemyElementalResistances(Func<uint, int> playerGet, int minionCurrentEnergyShield) =>
-        minionCurrentEnergyShield > 0
-        && playerGet(Stat.MinionHitsIgnoreEnemyElementalResistancesWhileHasEnergyShield) != 0;
 
     /// <summary>Projects unconsumed skill-scoped Threshold Jewel stats into matching active skills (base/Vaal/transfigured).</summary>
     public static void ApplyThresholdJewelSkillStatsInto(string? effectId, Func<uint, int> read, Action<uint, int> write)
@@ -103,7 +91,5 @@ public static class MinionAndThresholdMechanics
             AddInto(read, write, Stat.PhysicalDamagePctToConvertToCold, read(Stat.GlacialHammerPhysicalDamagePctToConvertToCold));
             return;
         }
-        if (effectId.Contains("ZombieSlam", StringComparison.OrdinalIgnoreCase))
-            AddInto(read, write, Stat.DamagePlusPct, read(Stat.ZombieSlamDamagePlusPct));
     }
 }

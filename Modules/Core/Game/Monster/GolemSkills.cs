@@ -962,6 +962,8 @@ public static partial class Game
         {
             hash.Add(GolemStat(playerStats, Stat.SpectresCriticalStrikeChancePlusPct));
             hash.Add(GolemStat(playerStats, Stat.SpectresAdditionalBaseCriticalStrikeChance));
+            hash.Add(GolemStat(playerStats, Stat.SpectresBaseMaximumAllResistancesPct));
+            hash.Add(GolemStat(playerStats, Stat.SpectresBaseSkillAreaOfEffectPlusPct));
             hash.Add(GolemStat(playerStats, Stat.SpectresNumberOfAdditionalProjectiles));
         }
         hash.Add(LivingZombieCorpse(golem, playerStats));
