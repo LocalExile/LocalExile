@@ -934,15 +934,16 @@ public sealed class DeliriumMirrorEncounter
     static string[] ClusterBases(Player player) => ClusterJewelBases.GetValue(ItemsFor(player),
         catalog => [.. catalog.All.Where(t => t.Supported && t.Cluster is not null).Select(t => t.Id)]);
 
-    // No Delirium Orbs drop inside a delirious map (project tracker rule). No client.db mod carries
-    // map_delirium_no_delirium_orbs, so this gates on the delirious-map check instead of that stat.
+    // No Delirium Orbs drop inside a delirious map (ESTIMATED: project tracker rule, no patch-note source). No client.db
+    // mod carries map_delirium_no_delirium_orbs, so this gates on the delirious-map check instead of that stat.
     static string[] OrbBases(Player player) => IsDeliriousMap(player) ? [] : DeliriumOrbBases.GetValue(ItemsFor(player),
         catalog => [.. catalog.All
             .Where(t => t.Supported && t.Id.Contains("/CurrencyAfflictionOrb", StringComparison.Ordinal)
                 && !t.Id.Contains("Harbinger", StringComparison.Ordinal)
                 && !t.Id.Contains("Prophecies", StringComparison.Ordinal)
                 && !t.Id.Contains("HardMode", StringComparison.Ordinal)
-                // Not obtainable in 3.29: Obscured, Fossilised (3.28.0 notes); Abyssal, Timeless, Primal (3.29.0 notes).
+                // Not obtainable in 3.29 (Obscured, Fossilised: 3.28.0 notes; Abyssal, Timeless, Primal: 3.29.0 notes):
+                // OrbAbyss, OrbBreach, OrbFossils, OrbTalismans, OrbIncubators.
                 && !t.Id.EndsWith("OrbAbyss", StringComparison.Ordinal)
                 && !t.Id.EndsWith("OrbBreach", StringComparison.Ordinal)
                 && !t.Id.EndsWith("OrbFossils", StringComparison.Ordinal)

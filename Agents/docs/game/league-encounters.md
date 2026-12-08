@@ -168,7 +168,9 @@ Ulaman and Amanamu get +25% life (3.29.1 notes) through `GameEvents.MonsterSpawn
 Zorath: four different Zorath's Eyes in the Map Device open The Lightless Hollow through a module-side `MapOpening` recipe, because
 the client's head-socket window has no server path and `MapDeviceRecipes` row 73 lists a dummy item. Eyes drop from Ulaman and
 Amanamu (20%) and Kurgal (50%, preliminary); Zorath's immunity (15 s at half life), unique pool and Crystalfall 10% are
-estimated from poewiki/poedb. The four Historic Abyss jewels have no mods in `unique_item_mods` yet.
+estimated from poewiki/poedb. No area spawns Kurgal yet (`AbyssLich` builds Ulaman's and Amanamu's arenas only), so
+the Eye of the Inevitable, and with it Zorath, is reachable only through a GM command for now. The four Historic Abyss
+jewels have no mods in `unique_item_mods` yet.
 
 **Testing:** `Game_LEAGUE_CHANCES=Anarchy=100` (CoreLeagues ids, comma-separated) gives that chance in every area the
 Gateway populates. `Game_ENCOUNTERS_AT_ARRIVAL=1` places each encounter about 12 cells from where the player arrives.

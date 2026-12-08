@@ -227,10 +227,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   the Abyssal Depths unaided (10% ESTIMATED).
   3.29 parity (not checked in the client): minimap icons for open and closed pits and cracks (row names, ESTIMATE).
   Abyssal Lich fights: Ulaman and Amanamu have +25% life and three Lightless Abyssal chests appear after the kill
-  (kinds ESTIMATED; checked in the client).
+  (the life and the three chests checked in the client; which chest kinds is ESTIMATED).
   No Spire immunity phase.
   Zorath: four different Zorath's Eyes in the Map Device open The Lightless Hollow (checked in the client).
   The Eyes drop from Ulaman and Amanamu (20%) and Kurgal (50%, preliminary).
+  Known gap: no area spawns Kurgal yet, so the Eye of the Inevitable (and Zorath) needs a GM command.
   Zorath is immune for 15 s at half life (ESTIMATED; checked in the client)
   and drops one guaranteed unique plus Crystalfall Support (10%).
   Known gap: the four Historic Abyss jewels have no mods in `unique_item_mods`.
