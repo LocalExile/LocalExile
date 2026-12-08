@@ -2096,7 +2096,7 @@ public static partial class Game
     static bool IsStackedOpen(ItemCatalog.BaseType type) => type.Id is StackedDeck or VeiledScarab;
 
     static Item? DrawStackedCard(Player player, ItemCatalog.BaseType type) =>
-        DrawStacked(type.Id == VeiledScarab ? DropsFor(player) : Drops, AreaRng(player), ItemsFor(player), type.Id);
+        DrawStacked(DropsFor(player), AreaRng(player), ItemsFor(player), type.Id);
 
     internal static Item? DrawStacked(ItemDrops drops, Random rng, ItemCatalog items, string typeId)
     {
