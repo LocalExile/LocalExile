@@ -134,7 +134,8 @@ public static partial class Game
                         (int X, int Y) at = (aim.X + (int)Math.Round(Math.Cos(angle) * distance), aim.Y + (int)Math.Round(Math.Sin(angle) * distance));
                         Effect(at.X, at.Y, IcestormImpactArt, ProjectileRuntime.Time(.4), radius);
                         if (chillStats is not null)
-                            PlaceSkillChillingGroundLocked(Player, at, radius, chilledGround, chillStats);
+                            PlaceSkillChillingGroundLocked(Player, at, radius, chilledGround, chillStats,
+                                proxy: placedHit is not null || totem is not null);
                         if (placedHit is { } proxy)
                             proxy.Apply(Player, at, radius, ProjectileWorldTime(Player), damageMore);
                         else if (totem is not null)

@@ -750,7 +750,7 @@ public sealed class MonsterElementalAilments
             Source = effect.Source != 0 ? effect.Source : Program.ActingPlayer.Value?.Id ?? 0 };
         // Keep independent stacks and source-specific chills when removing weaker effects.
         ExpireEffects(now);
-        if (kind == Kind.Chill && attacker(Stat.RecoverPctLifeWhenYouChillANonChilledEnemy) > 0)
+        if (kind == Kind.Chill)
             effect = effect with { StartsChill = Magnitude(Kind.Chill, now) <= 0 };
         effects.RemoveAll(e => e.ShockStackLimit == 0 && effect.ShockStackLimit == 0
             && e.Kind == kind && e.Magnitude <= effect.Magnitude && e.Until <= effect.Until

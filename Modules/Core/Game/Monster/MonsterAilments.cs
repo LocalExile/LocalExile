@@ -55,7 +55,7 @@ public static partial class Game
             + GlacialCageTakenPct(m, now) + MistyReflectionDamageTaken(m, now) + (mineAuraTaken ?? StormblastDamageTaken(m, now))
             + (overTime ? maimTaken ?? (MaimDotTaken.TryGetValue(m, out var maim) ? maim.Strongest(now) : 0) : 0)
             + m.SpiderWebs.Taken(now)
-            + (chaos ? WitheredTaken(m, now) + VaalBlightChaosTaken(m, now) + HinderChaosDamageTakenPct(m, now) : 0)
+            + (chaos ? WitheredTaken(m, now) + Math.Max(VaalBlightChaosTaken(m, now), HinderChaosDamageTakenPct(m, now)) : 0)
             + m.Ignites.DamageTaken(now)
             + PerAilmentTypeTakenPct(m, now)
             + (m.HasCurses ? m.Curses.DamageTaken(now)
@@ -177,7 +177,7 @@ public static partial class Game
         InflictedLocked(player, m, effect, countAsInflicted: true, playerStats: null);
 
     internal static void InflictedLocked(Player player, SpawnedMonster m, MonsterElementalAilments.Effect? effect, bool countAsInflicted,
-        IReadOnlyDictionary<uint, int>? playerStats = null)
+        IReadOnlyDictionary<uint, int>? playerStats = null, bool recoverOnNewChill = true)
     {
         if (effect is null) return;
         InflictedLocked(player, m, TypeOf(effect.Kind), effect.Until, countAsInflicted, playerStats);
@@ -185,14 +185,20 @@ public static partial class Game
         {
             player.RecentEvents.Record(StatConditions.ChilledEnemy, effect.From);
             RecordGlacialCageChill(player, m, effect.From, effect.Until, playerStats);
-            if (countAsInflicted) RecoverLifeOnNewChillLocked(player, m, effect, playerStats);
+            if (countAsInflicted && recoverOnNewChill) RecoverLifeOnNewChillLocked(player, m, effect, playerStats);
         }
     }
 
     static void RecoverLifeOnNewChillLocked(Player player, SpawnedMonster monster, MonsterElementalAilments.Effect effect,
         IReadOnlyDictionary<uint, int>? playerStats = null)
     {
-        if (!effect.StartsChill || !monster.Hostile || player.PlayerLife == 0) return;
+        if (!effect.StartsChill) return;
+        RecoverLifeOnNewChillLocked(player, monster, playerStats);
+    }
+
+    static void RecoverLifeOnNewChillLocked(Player player, SpawnedMonster monster, IReadOnlyDictionary<uint, int>? playerStats = null)
+    {
+        if (!monster.Hostile || player.PlayerLife == 0) return;
         var stats = playerStats ?? PlayerStatValues(player);
         int percent = stats.GetValueOrDefault(Stat.RecoverPctLifeWhenYouChillANonChilledEnemy);
         if (percent <= 0 || LifeRecovery.NonLeechBlocked(stats.GetValueOrDefault)) return;
@@ -200,7 +206,9 @@ public static partial class Game
         uint before = player.PlayerLife;
         player.PlayerLife = PetrifiedBlood.RecoverLife(player, before,
             player.PlayerMaxLife * (double)percent / 100, ref leech.LifeInstantCarry, minimum: 1);
-        leech.InstantLifeChanged |= player.PlayerLife != before;
+        if (player.PlayerLife == before) return;
+        leech.InstantLifeChanged = true;
+        TrimLeechLocked(player);
     }
 
     sealed class GlacialCageChill(double from, int perSecond)
@@ -883,7 +891,8 @@ public static partial class Game
         foreach (var effect in added)
         {
             froze |= effect.Kind == Kind.Freeze;
-            if (playerAilmentOwned) InflictedLocked(player, m, effect, countAsInflicted: true, playerStats: playerStats);
+            if (playerAilmentOwned) InflictedLocked(player, m, effect, countAsInflicted: true, playerStats: playerStats,
+                recoverOnNewChill: owned);
             if ((ownHit ?? playerHit) && effect.Kind == Kind.Chill && Player(Stat.ChillsFromYourHitsCauseShattering) != 0)
                 m.MarkSource(player.Id, "shatter_from_hit_chill", effect.Until);
             if (playerHit && effect.Kind == Kind.Freeze)

@@ -99,7 +99,7 @@ public static partial class Game
         var source = SupportedSkill(player, gem.Id);
         double contact = startedAt + castMs / 1000d
             * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
-        ProjectilesFor(player).ScheduleVaalBlight(gem.Id, source, contact,
+        ProjectilesFor(player).ScheduleVaalBlight(gem.Id, source, aim, contact,
             () => current() && player.ActionInterruptionGeneration == vaalUse.RecoveryGeneration, vaalUse.PactDamageMore);
     }
 
