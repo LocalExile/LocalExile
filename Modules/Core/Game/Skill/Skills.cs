@@ -1163,6 +1163,9 @@ public static partial class Game
             {
                 var selected = PlayerSkillSourcesNow(player).FirstOrDefault(source => source.Id == skillId && source.Active);
                 if (selected is null || SkillsFor(player).EffectId(selected.Effect) is not { } effect) return null;
+                // The built-in Detonate Mines has its own D button and never takes a bar slot (live 3.30): nothing
+                // is saved, and the bar sent back takes it off the slot the client put it in.
+                if (effect == BuiltInDetonateMinesEffect) return "";
                 entry = effect;
                 if (selected.SourceGem is { } gem)
                 {
@@ -1354,7 +1357,8 @@ public static partial class Game
             var bar = CharacterSaves.SkillBarForSet(current, weaponSet);
             var unassigned = SkillBarLayout.Unassigned(current, weaponSet);
             string attack = SkillEffectId(player, SkillCatalog.FirstSkillId)!;
-            var gems = GemSkillEffects(player).Select(g => SkillsFor(player).EffectId(g.Effect)).OfType<string>().ToList();
+            var gems = GemSkillEffects(player).Select(g => SkillsFor(player).EffectId(g.Effect)).OfType<string>()
+                .Where(effect => effect != BuiltInDetonateMinesEffect).ToList();
             // Seed Weapon Set 2 once from Set 1's shared actions and still-available skills when Set 2 has never been saved.
             List<(int Slot, string Entry)> seeded = [];
             if (weaponSet == 1 && bar.Count == 0)
@@ -1382,6 +1386,14 @@ public static partial class Game
                 }
             }
             List<int> discarded = [];
+            // The built-in Detonate Mines (the D button) was put on the bar by earlier fills: take it off.
+            foreach (var (slot, entry) in bar)
+                if (entry == BuiltInDetonateMinesEffect) discarded.Add(slot);
+            if (discarded.Count > 0)
+            {
+                bar = new(bar);
+                foreach (int slot in discarded) bar.Remove(slot);
+            }
             if (findDiscarded)
             {
                 foreach (var (slot, entry) in bar)
