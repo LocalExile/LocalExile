@@ -1529,7 +1529,8 @@ public static partial class Game
                         + (shot.SkillStats?.GetValueOrDefault(Stat.TrapsAndMinesPctChanceToPoison) ?? 0)),
                 } : shot.Poison;
                 froze = AilmentsOnHitLocked(Player, contact.Target.Id, target, mitigated, shot.Spell, critical, multiplier, player,
-                    WithWeaponHandDebuffStats(shot.SkillStats, player, weaponLocal, offHand: shot.OffHandWeapon),
+                    WithWeaponHandDebuffStats(shot.SkillStats, player, weaponLocal, offHand: shot.OffHandWeapon,
+                        weaponClass: shot.WeaponClass),
                     at, contact.Projectile.ReactionRandomSource, poison: poison,
                     sourceSkill: shot.SourceSkill, poisonSkill: shot.PoisonSkill,
                     blind: WithWeaponHandBlind(shot.Blind, player, shot.SkillStats, shot.OffHandWeapon),

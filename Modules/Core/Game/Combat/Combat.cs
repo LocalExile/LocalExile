@@ -1006,7 +1006,8 @@ public static partial class Game
                     breakdown: defaultTaken);
                 bool preCursed = m.HasCurses && m.Curses.HasActive(at);
                 AilmentsOnHitLocked(player, targetId, m, mitigated, spell: false, critical, criticalMultiplier, playerStats,
-                    WithWeaponHandDebuffStats(ownPenetration, playerStats, weapon.LocalSources, offHand: hand == AttackHand.Off),
+                    WithWeaponHandDebuffStats(ownPenetration, playerStats, weapon.LocalSources, offHand: hand == AttackHand.Off,
+                        weaponClass: weapon.ItemClass),
                     at, AreaRng(player), poison: prehit.Poison,
                     blind: WithWeaponHandBlind(BlindHitInput.Capture(playerStats, weaponLocal: weapon.LocalSources), playerStats, ownPenetration, hand == AttackHand.Off),
                     attackGains: AttackAilmentGains.Capture(playerStats, attack: true),

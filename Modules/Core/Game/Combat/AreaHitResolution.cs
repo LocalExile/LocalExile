@@ -269,7 +269,8 @@ public static partial class Game
         }
         if (weaponAttack)
             ailmentSkillStats = WithWeaponHandDebuffStats(ailmentSkillStats, playerStats, local,
-                offHand: state.Hand == AttackHand.Off, otherWeapon: offInputs is not null ? bothOff?.LocalSources : null)
+                offHand: state.Hand == AttackHand.Off, otherWeapon: offInputs is not null ? bothOff?.LocalSources : null,
+                weaponClass: sourceWeapon.ItemClass)
                 ?? ailmentSkillStats;
 
         var hitRolls = HitRollsFor(playerStats);
