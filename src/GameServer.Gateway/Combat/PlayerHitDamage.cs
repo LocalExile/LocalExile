@@ -7,6 +7,7 @@ using GameServer.Core.World;
 /// </summary>
 public static class PlayerHitDamage
 {
+    const int VaalSkillType = 37; // ActiveSkillType.dat: Vaal
     public const uint VsBlindedDamageStat = Stat.HitAndAilmentDamagePlusPctVsBlindedEnemies;
 
     // Each damage type's increased stat ({type}_damage_+%), by DamageType.
@@ -24,19 +25,31 @@ public static class PlayerHitDamage
         HitIncreases additional = default, bool trackPhysicalOrigin = false, Func<DamageTypeHistory, double>? typedMore = null)
     {
         var modifiers = supportModifiers?.ToArray() ?? [];
-        var hit = ResolveOnce(raw, get, conversion, spell, melee, area, projectile, modifiers, skillTypes, secondary,
-            wieldingWand, retaliation, additionalIncreased, wieldingBow, additional, trackPhysicalOrigin, typedMore);
-        if (get(Stat.PctChanceToGain25PctNonChaosDamageToAddAsChaosDamage) <= 0
-            && get(Stat.PctChanceToGain50PctNonChaosDamageToAddAsChaosDamage) <= 0
-            && get(Stat.PctChanceToGain100PctNonChaosDamageToAddAsChaosDamage) <= 0
-            && get(Stat.ProjectileNonChaosDamageToAddAsChaosDamagePctIfChained) <= 0) return hit;
-        // Gains are linear in their percentage, so the 100% difference scales to any rolled sum of the three.
-        var fullGain = conversion.Clone();
-        foreach (var type in DamageTypes.ConversionOrder)
-            if (type != DamageType.Chaos) fullGain.AddGain(type, DamageType.Chaos, 100);
-        var gained = ResolveOnce(raw, get, fullGain, spell, melee, area, projectile, modifiers, skillTypes, secondary,
-            wieldingWand, retaliation, additionalIncreased, wieldingBow, additional, trackPhysicalOrigin, typedMore);
-        return hit.WithPendingChaosGainFrom(gained);
+        bool canGainChaos = get(Stat.PctChanceToGain25PctNonChaosDamageToAddAsChaosDamage) > 0
+            || get(Stat.PctChanceToGain50PctNonChaosDamageToAddAsChaosDamage) > 0
+            || get(Stat.PctChanceToGain100PctNonChaosDamageToAddAsChaosDamage) > 0
+            || get(Stat.ProjectileNonChaosDamageToAddAsChaosDamagePctIfChained) > 0;
+        var hit = ResolveWithChaosChance(conversion);
+        int chance = get(Stat.Deal300PctOfPhysicalDamageAsRandomAilmentPctChance);
+        return chance <= 0 || raw[DamageType.Physical].IsZero ? hit
+            : hit.WithRandomElementGain(chance, WithElement(DamageType.Fire), WithElement(DamageType.Cold), WithElement(DamageType.Lightning));
+
+        DamagePacket WithElement(DamageType element) =>
+            ResolveWithChaosChance(conversion.Clone().AddGain(DamageType.Physical, element, 300));
+
+        DamagePacket ResolveWithChaosChance(DamageConversion source)
+        {
+            var baseline = ResolveOnce(raw, get, source, spell, melee, area, projectile, modifiers, skillTypes, secondary,
+                wieldingWand, retaliation, additionalIncreased, wieldingBow, additional, trackPhysicalOrigin, typedMore);
+            if (!canGainChaos) return baseline;
+            // The 100% difference scales to any rolled sum of the three chaos gains.
+            var fullGain = source.Clone();
+            foreach (var type in DamageTypes.ConversionOrder)
+                if (type != DamageType.Chaos) fullGain.AddGain(type, DamageType.Chaos, 100);
+            var gained = ResolveOnce(raw, get, fullGain, spell, melee, area, projectile, modifiers, skillTypes, secondary,
+                wieldingWand, retaliation, additionalIncreased, wieldingBow, additional, trackPhysicalOrigin, typedMore);
+            return baseline.WithPendingChaosGainFrom(gained);
+        }
     }
 
     static DamagePacket ResolveOnce(DamagePacket raw, Func<uint, int> get, DamageConversion conversion,
@@ -57,6 +70,7 @@ public static class PlayerHitDamage
         if (!secondary) supportTypes.Add(spell ? 1 : 0);
         if (melee) supportTypes.Add(19);
         double common = DamageStats.GlobalDamageIncrease(get)
+            + DamageStats.NonVaalDamageDuringSoulGainPrevention(get, supportTypes.Contains(VaalSkillType))
             + (secondary ? 0 : spell ? DamageStats.SpellIncrease(get)
                 : get(Stat.AttackDamagePlusPct) + DamageStats.SpellAttackIncrease(get, wieldingWand, retaliation, includeIronWill: false))
             + (melee ? get(Stat.MeleeDamagePlusPct) : 0) + (area ? get(Stat.AreaDamagePlusPct) : 0)
@@ -213,6 +227,7 @@ public static class PlayerHitDamage
         * (get(Stat.RageGrantsSpellDamageInstead) != 0 ? 1 + get(Stat.EffectiveRageForPerRageEffects) / 100d : 1)
         // Arcane Surge's own more Spell Damage (Arcane Blessing), a stat of the buff on the player.
         * Math.Max(0, 1 + get(Stat.SpellDamagePlusPctFinalFromArcaneSurge) / 100.0)
+        * Math.Max(0, 1 + get(Stat.SpellDamagePlusPctFinalFromBeingStunnedWhileCastingRecently) / 100.0)
         // Pain Attunement: "30% more Spell Damage when on Low Life".
         * (get(Stat.KeystonePainAttunement) != 0 && get(Stat.OnLowLife) != 0 ? 1.3 : 1)
         * ((history & DamageTypeHistory.Lightning) != 0

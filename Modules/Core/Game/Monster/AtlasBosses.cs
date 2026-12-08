@@ -19,6 +19,7 @@ static class AtlasBosses
     internal const string ShaperUberElder = "Metadata/Monsters/AtlasBosses/TheShaperBossUberElder";
     internal const string Elder = "Metadata/Monsters/AtlasBosses/TheElder/TheElder";
     internal const string ElderUber = "Metadata/Monsters/AtlasBosses/TheElder/TheElderUber";
+    internal const string UberElderArena = "MapWorldsElderArenaUber";
     internal const string Sirus = "Metadata/Monsters/AtlasExiles/AtlasExile5";
     internal const string SirusThrone = "Metadata/Monsters/AtlasExiles/AtlasExile5Throne";
     internal const string SirusGauntlet = "Metadata/Monsters/AtlasExiles/AtlasExile5Gauntlet";
@@ -69,6 +70,8 @@ static class AtlasBosses
 
     // GrantedEffects rows (verified against MonsterVarieties.GrantedEffectsKeys in data/client.db).
     internal const int ShaperMeleeEffect = 481;
+    internal const int ShaperPortalWarpEffect = 6090;
+    internal const int ShaperTeleportPlayerEffect = 6092;
     internal const int CelestialBeamEffect = 6093;
     internal const int AcceleratingProjectilesEffect = 6106;
     internal const int FlickerSlamEffect = 6091;
@@ -158,6 +161,8 @@ static class AtlasBosses
     internal const int BrainLargeBarrageEffect = 11731;
     internal const int BrainSmallBarrageEffect = 11732;
     internal const int BrainDecelProjEffect = 11752;
+    internal const int BrainBeamVolatileEffect = 11762;
+    internal const int BrainIonCannonVolatileEffect = 11763;
 
     // Originator / Memory Pinnacles & Minibosses GrantedEffects.
     internal const int NeglectSpawnLasersEffect = 8349;
@@ -167,11 +172,21 @@ static class AtlasBosses
     internal const int NeglectBeamDamageEffect = 7634;
     internal const int NeglectLaserBeamEffect = 7636;
     internal const int NeglectLaserBeam2Effect = 7637;
+    internal const int NeglectSkyFallEffect = 10366;
+    internal const int NeglectSkyFallHitEffect = 7646;
+    internal const int NeglectSkyFallUberEffect = 10367;
+    internal const int NeglectSkyFallUberHitEffect = 7647;
+    internal const int NeglectDodgeForward = 4417;
+    internal const int NeglectDodgeBackward = 4418;
+    internal const int NeglectDodgeLeft = 4419;
+    internal const int NeglectDodgeRight = 4420;
 
     internal const int FearGroundSlamEffect = 7628;
     internal const int FearBurningSlamEffect = 7629;
     internal const int FearStompEffect = 7630;
     internal const int FearSolarNovaEffect = 7631;
+    internal const int FearSummonOrbEffect = 9904;
+    internal const int FearFissureTrailEffect = 7642;
     internal const int FearFissureProjEffect = 12647;
     internal const int FearFissureSlamEffect = 12648;
     internal const int FearLeapEffect = 10577;
@@ -209,6 +224,11 @@ static class AtlasBosses
     internal const int DreadShrinkingNovaEffect = 7649;
     internal const int DreadEyebeamIceEffect = 7650;
     internal const int DreadTeleSlamEffect = 7661;
+    internal const int DreadEmberTendrilsEffect = 9905;
+    internal const int DreadBeamArray = 10369;
+    internal const int DreadBeamSingle = 10370;
+    internal const int DreadBeamPayload = 9543;
+
     // The casts that own the clips (GrantedEffects.Animation through SpectacularDemonBoss.act); the effects above with no
     // Animation are the sub-skills they land.
     internal const int DreadAltMeleeEffect = 12695;        // BenevolenceAltMelee: OffMelee attack_01, cascadeslam at 1.91 s
@@ -273,6 +293,7 @@ static class AtlasBosses
     internal const ushort ZanaBubbleBuffRow = 1219; // zana_player_bubble ("Zana's Protection")
     internal const ushort MavenStasisBuffRow = 1696; // maven_boss_stasis
     internal const ushort MavenMemoryGameDegenRow = 1784; // maven_memory_game_degen
+    internal const ushort NucleusChargeBeamDebuffRow = 1786; // maven_cutter_beam_debuff
     internal const ushort MavenPunishmentRow = 1785; // maven_rotating_beam_debuff ("Maven's Punishment")
     internal const ushort BlackStarSunlightRow = 1989; // blackstar_sunlight ("Annihilating Light")
     internal const ushort BlackStarMoonlightRow = 1990; // blackstar_moonlight ("Crushing Darkness")
@@ -441,7 +462,7 @@ static class AtlasBosses
 
     // Disjoint 0x4000+ skill ID ranges per boss family.
     internal static readonly int[] ShaperEffects = [ShaperMeleeEffect, CelestialBeamEffect, AcceleratingProjectilesEffect,
-        FlickerSlamEffect, RetreatEffect, BulletHellEffect];
+        FlickerSlamEffect, RetreatEffect, BulletHellEffect, ShaperPortalWarpEffect, ShaperTeleportPlayerEffect];
     internal static readonly int[] ElderEffects = [ElderMeleeEffect, SiphonEffect, SlammingTentaclesEffect,
         ExpandingNovaEffect, DoomProjectileEffect, ProjectileSpellcastEffect];
     internal static readonly int[] SirusEffects = [SirusBeamBlastEffect, SirusCorridorBlastEffect, SirusCircleMazeEffect,
@@ -465,9 +486,19 @@ static class AtlasBosses
         BrainProjBlastCastEffect, BrainLargeBarrageCastEffect, BrainProjBlastEffect, BrainLargeBarrageEffect,
         BrainSmallBarrageEffect, BrainDecelProjEffect];
     internal static readonly int[] NeglectEffects = [BossMeleeEffect, NeglectSpawnLasersEffect, NeglectAccelProjEffect,
-        NeglectIceNovaSlamEffect, NeglectBigBlastEffect, NeglectBeamDamageEffect, NeglectLaserBeamEffect, NeglectLaserBeam2Effect];
+        NeglectIceNovaSlamEffect, NeglectBigBlastEffect, NeglectBeamDamageEffect, NeglectLaserBeamEffect, NeglectLaserBeam2Effect,
+        NeglectSkyFallEffect, NeglectSkyFallHitEffect, NeglectDodgeForward, NeglectDodgeBackward,
+        NeglectDodgeLeft, NeglectDodgeRight];
+    internal static readonly int[] NeglectUberEffects = [.. NeglectEffects.Select(e => e switch
+    {
+        NeglectSkyFallEffect => NeglectSkyFallUberEffect,
+        NeglectSkyFallHitEffect => NeglectSkyFallUberHitEffect,
+        _ => e,
+    })];
+    internal static bool IsNeglectUber(MonsterCatalog.Variety? variety) => variety?.Id is NeglectBossUber or NeglectBossUberGauntlet;
+
     internal static readonly int[] FearEffects = [UniqueMeleeEffect, FearGroundSlamEffect, FearBurningSlamEffect,
-        FearStompEffect, FearSolarNovaEffect, FearFissureProjEffect, FearFissureSlamEffect, FearLeapEffect,
+        FearStompEffect, FearSolarNovaEffect, FearSummonOrbEffect, FearFissureProjEffect, FearFissureSlamEffect, FearLeapEffect,
         FearLeapAttackEffect, FearGigaBeamEffect, FearBeamBarrageEffect, FearOrbShatterEffect, FearBigStompEffect,
         FearSpearThrowEffect, FearSpearThrowLowLifeEffect, FearFissureCastEffect, FearBigStompCastEffect, FearSolarOrbsEffect,
         FearSolarOrbsFewEffect, FearSolarOrbsManyEffect, FearBurningGroundEffect, FearStompWaveEffect];
@@ -496,7 +527,7 @@ static class AtlasBosses
     /// <summary>Kit effects the boss's actor plays that its own GrantedEffects do not list: they belong to what it makes
     /// (the volatile orb's BenevolenceBossChaosBallSpawnSuicideExplosion; GSBenevolenceBossEmberTendrilTrigger, which its
     /// SOBenevolenceBossEmberTendrils 9905 triggers) and the server draws them from the boss.</summary>
-    internal static readonly int[] DreadTriggeredEffects = [DreadChaosOrbExplosionEffect, DreadEmberTendrilEffect];
+    internal static readonly int[] DreadTriggeredEffects = [DreadChaosOrbExplosionEffect, DreadEmberTendrilEffect, DreadBeamArray, DreadBeamSingle, DreadBeamPayload];
     internal static bool TriggeredEffect(MonsterCatalog.Variety variety, int effect) =>
         IsDread(variety) && DreadTriggeredEffects.Contains(effect);
     internal static readonly int[] FragNeglectEffects = [BossMeleeEffect, FragNeglectBeamBlastEffect, FragNeglectCorridorEffect,
@@ -519,6 +550,7 @@ static class AtlasBosses
         : IsSearingExarch(variety) ? ExarchEffects
         : IsMaven(variety) ? MavenEffects
         : IsMavenBrain(variety) ? MavenBrainEffects
+        : IsNeglectUber(variety) ? NeglectUberEffects
         : IsNeglect(variety) ? NeglectEffects
         : IsFearUber(variety) ? FearUberEffects
         : IsFear(variety) ? FearEffects
@@ -730,6 +762,7 @@ static class AtlasBosses
         public int AstralAvalancheStacks;
         public bool MavenNoRegenActive;
         public double MavenNoRegenUntil;
+        public double NucleusChargeBeamUntil;
         public int SearingRuneStacks;
         public double SearingRuneUntil;
         public bool EaterDrowning;
@@ -761,6 +794,13 @@ static class AtlasBosses
         {
             sources[Stat.LifeRegenerationRatePlusPct] = sources.GetValueOrDefault(Stat.LifeRegenerationRatePlusPct) - 100;
             sources[Stat.EnergyShieldRegenerationRatePlusPct] = sources.GetValueOrDefault(Stat.EnergyShieldRegenerationRatePlusPct) - 100;
+        }
+        if (state.NucleusChargeBeamUntil > now)
+        {
+            sources[Stat.AdditionalMaximumAllElementalResistancesPct] =
+                sources.GetValueOrDefault(Stat.AdditionalMaximumAllElementalResistancesPct) - 10;
+            sources[Stat.CannotRecoverLife] = 1;
+            sources[Stat.NoEnergyShieldRecovery] = 1;
         }
         if (state.SearingRuneStacks > 0 && state.SearingRuneUntil > now)
             sources[Stat.BaseFireDamageResistancePct] = sources.GetValueOrDefault(Stat.BaseFireDamageResistancePct) - Math.Min(state.SearingRuneStacks, 10) * 2;
@@ -863,15 +903,52 @@ static class AtlasBosses
         state.AstralAvalancheStacks = 0;
         state.MavenNoRegenActive = false;
         state.MavenNoRegenUntil = 0;
+        state.NucleusChargeBeamUntil = 0;
         state.SearingRuneStacks = 0;
         state.SearingRuneUntil = 0;
         state.EaterDrowning = false;
         state.FearOrbFire = false;
         if (player.Closed) return;
+        player.Area.Buffs.ClearRow(player.Id, NucleusChargeBeamDebuffRow);
         foreach (ushort row in new[] { ZanaBubbleBuffRow, HungerDrowningRow, BlackStarSunlightRow, BlackStarMoonlightRow,
             MavenPunishmentRow, MavenMemoryGameDegenRow, ExarchSearingRuneRow, ExarchCauterisedRow, EaterDrowningRow,
             EaterLivewireRow, EaterLaserRow, DreadTraumaRow, NeglectBeamDebuffRow, FearBeamDebuffRow, FearOrbFireRow })
             player.Area.Buffs.Clear(player.Id, row);
+    }
+
+    internal static bool IsUberElderPair(Player player, SpawnedMonster monster) =>
+        player.Layout.Id == UberElderArena && monster.Variety?.Id is ShaperUberElder or ElderUber;
+
+    internal static void AdvanceUberElderLifeGates(SpawnedMonster shaper, SpawnedMonster elder)
+    {
+        if (shaper.LifePhases is not { } shaperGate || elder.LifePhases is not { } elderGate) return;
+        var active = elder.DamageImmune ? shaper : elder;
+        var gate = elder.DamageImmune ? shaperGate : elderGate;
+        if (gate.Begin(active.Life, active.MaxLife)) gate.Finish();
+
+        int completed = shaperGate.Completed + elderGate.Completed;
+        shaper.DamageImmune = completed < 6 && completed % 2 == 1;
+        elder.DamageImmune = completed < 6 && !shaper.DamageImmune;
+    }
+
+    internal static void UpdateUberElderPair(Player player, IReadOnlyList<(uint Id, SpawnedMonster Monster)> found)
+    {
+        var shaper = found.FirstOrDefault(entry => entry.Monster.Variety?.Id == ShaperUberElder);
+        var elder = found.FirstOrDefault(entry => entry.Monster.Variety?.Id == ElderUber);
+        if (shaper.Monster is null || elder.Monster is null) return;
+        using (ProjectileMutation(player, advance: false))
+        {
+            if (!ReferenceEquals(player.Area.Monsters.GetValueOrDefault(shaper.Id), shaper.Monster)
+                || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(elder.Id), elder.Monster)) return;
+            AdvanceUberElderLifeGates(shaper.Monster, elder.Monster);
+            Sync(shaper.Id, shaper.Monster, ShaperImmunityRow);
+            Sync(elder.Id, elder.Monster, ElderImmunityRow);
+        }
+        void Sync(uint id, SpawnedMonster monster, ushort row)
+        {
+            if (monster.DamageImmune) player.Area.Buffs.Keep(id, new(row, id));
+            else if (player.Area.Buffs.Has(id, row, id)) player.Area.Buffs.Clear(id, row, id);
+        }
     }
 
     /// <summary>Clears Atlas effect state only for players currently in <paramref name="area"/>, so stopping one area's
@@ -991,8 +1068,12 @@ internal sealed class AtlasEncounters : IEncounter
         if (found is null && fights.Count == 0) return;
         var viewers = found is null ? null : CampaignBossHelpers.ActivePlayers(runner);
         if (found is not null)
+        {
+            if (found.Any(entry => AtlasBosses.IsUberElderPair(runner, entry.Monster)) && Game.IsMonsterRunner(runner))
+                AtlasBosses.UpdateUberElderPair(runner, found);
             foreach (var (id, monster) in found)
                 await TickFight(runner, id, monster, now, viewers);
+        }
     }
 
     public Task Leaving(Player player)

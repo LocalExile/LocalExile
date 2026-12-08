@@ -16,6 +16,8 @@ public sealed record PendingTransfer(ushort Area, ulong Instance, bool New, bool
     public uint Seed { get; init; }
 
     public int? ArrivalEntrance { get; init; }
+    /// <summary>The parent area's level, for a side area that inherits it without inheriting the parent's map run.</summary>
+    public byte AreaLevelOverride { get; init; }
 
     /// <summary>Through a map portal: the map the instance is opened with, also when it was the last portal.</summary>
     public MapDevice.Run? Map { get; init; }
@@ -55,7 +57,10 @@ public sealed record MonsterComboStep(
     int ChildEffect,
     MonsterAttack ChildAttack,
     MonsterComboDispatch Dispatch,
-    ContactPoint? Point = null);
+    ContactPoint? Point = null)
+{
+    public IReadOnlyDictionary<int, MonsterAttack>? PhaseProjectiles { get; init; }
+}
 
 /// <summary>Engine facing/motion control event parsed from a parent combo clip (<c>StartFaceEventType</c>,
 /// <c>EndFaceEventType</c>, <c>MoveEventType</c>, or <c>face</c>).</summary>
@@ -79,7 +84,9 @@ public sealed record MonsterKitSkill(int Effect, MonsterAttack Attack, double Co
     /// <summary>A trigger on damage taken: the damage its user takes before it is cast (0: no trigger, a skill the kit
     /// picks).</summary>
     public int TriggerThreshold { get; init; }
+    public int CounterattackChance { get; init; }
     public bool TriggerTracksDot { get; init; }
+    public bool ContinuationOnly { get; init; }
     /// <summary>Whether this kit skill is a boss teleport (<c>BossMoves.IsTeleport</c>).</summary>
     public bool IsTeleport { get; init; }
     /// <summary>Whether one cast of this kit skill fires a barrage of shots (<c>BossMoves.BarrageOf</c>).</summary>
@@ -110,6 +117,7 @@ public sealed class MonsterPlacedObjects
         double LandAt, double Armed, double Until, double TriggerRadius)
     {
         public bool Landed;
+        public double InvulnerableUntil { get; init; }
         /// <summary>Set off, it stays until <see cref="Until"/> only because its action draws the ground it left
         /// (Fire Trap's burning ground); it is set off no more.</summary>
         public bool Spent;
@@ -126,7 +134,7 @@ public sealed class MonsterPlacedObjects
     /// keeps on the player standing in it with that buff's stats, where it lies, how far it reaches (cells), when it ends
     /// (area time), and whether the skill or a separate object draws it.</summary>
     public sealed record Ground(uint Id, uint Owner, ushort BuffRow, IReadOnlyDictionary<uint, int> Stats, (int X, int Y) At,
-        double Radius, double Until, bool Drawn, bool UsesEffectObject = false);
+        double Radius, double Until, bool Drawn, bool UsesEffectObject = false, int TriggerId = 0);
 }
 
 /// <summary>What a kit skill does beyond a hit (BossKits, MonsterSkills.cs).</summary>
@@ -143,6 +151,8 @@ public enum MonsterSkillShape
     Corpse,
     /// <summary>A non-curse debuff delivered to the action's player target at contact.</summary>
     TargetDebuff,
+    /// <summary>A mine cast at a ground point, whose detonation is separate from the cast.</summary>
+    Mine,
 }
 
 /// <summary>A kit skill's use: its shape, the BuffDefinitions row that draws it (0: none), how long it lasts, the stats
@@ -183,6 +193,15 @@ public sealed record CorruptedBloodOnHit(int Stacks, double Seconds, int Physica
     }
 }
 
+public sealed record MonsterAreaCone(double DirectionX, double DirectionY, double MinimumCosine, bool Knockback)
+{
+    public bool Covers((int X, int Y) origin, (int X, int Y) target)
+    {
+        double x = target.X - origin.X, y = target.Y - origin.Y;
+        return DirectionX * x + DirectionY * y >= MinimumCosine * Math.Sqrt(x * x + y * y);
+    }
+}
+
 public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range, DamagePacket Damage)
 {
     /// <summary>The ground the skill leaves where its area lands or its projectile ends (Game.HostileGrounds); null for
@@ -196,9 +215,11 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     /// <summary>A body summoned for the skill uses it (a monster's totem): its action is sent without the totem flags,
     /// as the player's totem proxy is, so it plays the skill rather than another summon.</summary>
     public bool Proxy { get; init; }
+    public bool FromTrapOrMine { get; init; }
     /// <summary>Native source ailment chances and modifiers, consumed once by the ordinary incoming-hit path.</summary>
     public PlayerElementalAilments.HitSettings Ailments { get; init; }
     public int SkillPhysicalToCold { get; init; }
+    public int HinderChance { get; init; }
     public int DamageMoreVsBurning { get; init; }
     public int DamageMoreAtAreaCentre { get; init; }
     public int ProjectileFormCriticalIncreasePct { get; init; }
@@ -209,6 +230,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public bool AlwaysStuns { get; init; }
     public bool CannotBeStunnedDuringAction { get; init; }
     public bool CannotBeBlockedDodgedOrSuppressed { get; init; }
+    public bool CannotBeEvaded { get; init; }
     /// <summary>Elemental Hit's chosen element for this action, including after temporary added damage.</summary>
     public DamageType? OnlyDamageType { get; init; }
     /// <summary>The skill's own poison chance (%) and duration (seconds), applied on an unblocked hit beside the monster's
@@ -231,6 +253,9 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     /// this radius (cells, its own stats) of the point its action aims at, rather than on the player wherever they went.
     /// 0: a plain hit.</summary>
     public double AreaRadius { get; init; }
+    public double AreaInnerRadius { get; init; }
+    public MonsterAreaCone? AreaCone { get; init; }
+    public (int InnerRadius, int OuterRadius, double DamageFactor)? ShockNovaRing { get; init; }
     /// <summary>The area is around the user (a nova: ActiveSkillTypes Nova), not where the action aims.</summary>
     public bool AreaAtSelf { get; init; }
     public bool AreaHitsAllPlayers { get; init; }
@@ -411,9 +436,11 @@ public sealed record MonsterMovement
 public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange, int stopRange, uint maxLife)
 {
     public uint ObjectId { get; set; }
+    public GameArea? World { get; internal set; }
     /// <summary>What the players are shown of it changed: a timed debuff, a quest threshold reached. Set by whoever spawns
     /// it.</summary>
     public Action? PresentationChanged;
+    public bool FormPhasesThroughBodies;
     public MadnessExplosion? MadnessExplosion;
     public readonly SpiderWebState SpiderWebs = new();
 
@@ -480,6 +507,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// them": your modifiers do not apply), so it carries no <c>is_player_minion</c> stat, takes no minion modifier, is
     /// not in <see cref="PlayerMinions"/> and counts towards no minion limit.</summary>
     public bool AlliedFighter;
+    /// <summary>Instance-owned ally driven by one nearby player, whom it follows outside combat.</summary>
+    public bool FollowsAreaPlayer;
     /// <summary>An allied companion bound to a player (distinct from summoned minions and shrine allies).</summary>
     public bool IsAlliedCompanion;
     /// <summary>True when this allied companion is a permanent follower (eligible for permanent-companion passives and links).</summary>
@@ -670,6 +699,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // A script holds this monster with an infinite BusyUntil (a boss waiting for its fight, a phase controller, a kneeling
     // member): minions do not pick it. A lurking or winding-up monster is also busy forever but is not held; see Game.MinionMayTarget.
     public bool ScriptHeld;
+    public bool TulShieldInFlight;
     // Every AI order owns a generation. A flinch invalidates queued echoes and contact work from that order.
     // SwingGeneration identifies ordinary attack recovery so canceling it does not clear an emerge or boss stage.
     public int ActionGeneration;
@@ -1003,6 +1033,8 @@ public sealed record RighteousFireState(ushort Buff, ushort SelfAura, ushort Ski
     /// <summary>The current gem's neutral righteous_fire_spell_damage_+%_final value, refreshed from its own stats.</summary>
     public int SpellDamageMore { get; set; }
     public int CastSpeedMore { get; set; }
+    public bool IsOrdinaryGem { get; init; }
+    public bool SelfBurnOnly { get; set; }
     public int ManaBurnPctPerMinute { get; init; }
     public int ManaDamagePctPerMinute { get; init; }
     /// <summary>The retained skill's two conditional support values and its pending changes in added damage factor.</summary>
@@ -1049,6 +1081,7 @@ public sealed class ActiveCompanion(uint entityId, SpawnedMonster monster, bool 
     public uint EntityId { get; } = entityId;
     public SpawnedMonster Monster { get; } = monster;
     public bool IsPermanent { get; } = isPermanent;
+    public Flasks.Effects? ReceivedLifeFlasks { get; set; }
 
     /// <summary>Number of unique items currently equipped on this companion (for per-unique scaling stats).</summary>
     public int EquippedUniqueCount { get; set; }

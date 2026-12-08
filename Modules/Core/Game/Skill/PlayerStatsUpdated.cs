@@ -26,6 +26,7 @@ public static partial class Game
         EnsureWardBreakPools(player);
         EnsureOwnAuraPools(player);
         ReconcileDeathAura(player);
+        ReconcileCinders(player);
         EnsureFortificationPools(player);
         ConfigureFortificationRecovery(player, player.Pools.Life, Get);
         ConfigureLeech(player, Get, CriticalOnLowLife(player, stats));
@@ -33,10 +34,14 @@ public static partial class Game
         ConfigureSoulEater(player, stats);
         ObserveWardBreak(player, stats);
         ReconcileRampageSource(player, stats);
+        ReconcileDivineChargeLimit(player, Get(Stat.MaximumDivineCharges));
         if (player.RageRetired || player.PlayerLife == 0) player.Rage.Clear();
         if (player.ResourceEffectsState is ResourceEffectsState state && ResourceEffectsCurrent(player, state))
+        {
             state.Mana.Observe(RageStat(stats, ManaRecoveryRules.RagePer200),
                 Get(Stat.GainXFrenzyChargesAfterSpending200Mana), Get(Stat.LocalDisplayGainPowerChargeOnSpendingMana) > 0 ? 1 : 0);
+            state.Mana.ObserveCriticalSource(Get(Stat.GainCriticalStrikeChancePctFor2SecondsWhenYouSpend800Mana));
+        }
         // A new immunity removes the ailments it rejects; the stats that read them follow.
         var ailments = player.ElementalAilments.Snapshot(now);
         player.ElementalAilments.Reconcile(PlayerElementalDefencesAt(player, now, Get));

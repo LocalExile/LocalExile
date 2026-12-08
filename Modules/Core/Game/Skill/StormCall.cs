@@ -96,14 +96,14 @@ public static partial class Game
 
     static async Task TriggerStormCall(Player player, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) aim,
-        (int X, int Y)? origin, SkillCriticalRoll critical, SacrificeUse sacrifice, Func<bool> current, bool allowDead = false)
+        (int X, int Y)? origin, SkillCriticalRoll critical, SacrificeUse sacrifice, Func<bool> current, bool allowDead = false, double damageMore = 1)
     {
         if (!current()) return;
         var from = origin ?? player.Walk.Position(AreaTime(player));
         var areas = SpellCascadeAreas(player, gem.Effect, SupportedSkill(player, skillId).Stats, from, aim);
-        await PlaceStormCallMarker(player, skillId, gem, aim, 0, critical, sacrifice, 1, current, allowDead);
+        await PlaceStormCallMarker(player, skillId, gem, aim, 0, critical, sacrifice, damageMore, current, allowDead);
         foreach (var area in areas)
-            await PlaceStormCallMarker(player, skillId, gem, area, 0, critical, sacrifice, 1, current, allowDead);
+            await PlaceStormCallMarker(player, skillId, gem, area, 0, critical, sacrifice, damageMore, current, allowDead);
     }
 
     static async Task PlaceStormCallMarker(Player player, ushort skillId,

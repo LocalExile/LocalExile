@@ -41,7 +41,11 @@ public static class HarbingerCatalog
 
     /// <summary>One playable granted skill on a Harbinger, King helper or Empowered Obelisk.</summary>
     public sealed record ActorSkill(int EffectRow, string EffectId, ushort SkillId, SkillRole Role,
-        double CastSeconds, double CooldownSeconds);
+        double CastSeconds, double CooldownSeconds)
+    {
+        public int? CascadeEffectRow { get; init; }
+        public ushort CascadeSkillId => (ushort)(SkillId + 0x80);
+    }
 
     /// <summary>One species-mod ally aura on an Empowered Obelisk (<c>HarbingerTotemScarab3</c>).</summary>
     public sealed record ObeliskAura(string ModId, ushort BuffRow, double Radius, IReadOnlyDictionary<uint, int> Stats);
@@ -297,11 +301,18 @@ public static class HarbingerCatalog
                 if (effectRow < 0 || !seenEffects.Add(effectRow)) continue;
                 string? effectId = Program.Skills.EffectId(effectRow);
                 if (effectId is null || ClassifyEffect(effectId) is not { } role) continue;
-                double castSec = Program.Skills.CastTimeMs(effectRow) is int cm and > 0 ? cm / 1000.0 : 0.8;
-                int cdMs = Program.Skills.CooldownMs(effectRow, 1);
+                int? cascade = effectRow switch
+                {
+                    6707 when effects.Contains(8549) => 8549, // TriggerCascadeMinionFive
+                    8699 when effects.Contains(8554) => 8554, // TriggerCascadeMinionVaalFlameblast2
+                    _ => null,
+                };
+                if ((role is SkillRole.SkyBeam or SkillRole.ChargedBlast) && cascade is null) continue;
+                double castSec = Program.Skills.CastTimeMs(cascade ?? effectRow) is int cm and > 0 ? cm / 1000.0 : 0.8;
+                int cdMs = Program.Skills.CooldownMs(cascade ?? effectRow, 1);
                 double cdSec = cdMs > 0 ? cdMs / 1000.0 : DefaultCooldown(role, effectId);
                 ushort skillId = (ushort)(SkillIdBase + skills.Count);
-                skills.Add(new(effectRow, effectId, skillId, role, Math.Max(0.25, castSec), cdSec));
+                skills.Add(new(effectRow, effectId, skillId, role, Math.Max(0.25, castSec), cdSec) { CascadeEffectRow = cascade });
             }
         }
 

@@ -370,6 +370,7 @@ public static partial class Game
         AddOnHitMovementStats(player, sources);
         AddCorpsewalkerStats(player, sources);
         AddFragileRegrowthStats(player, sources);
+        AddDivinationFlaskStats(player, sources);
         sources = WithLinks(player, GameEvents.WithPlayerStatSources(player, WithQuestStats(player, WithWardBreak(player, WithFortification(player, WithCharges(player, WithSupportGemBuffs(player, sources))), equipment, inactive))));
         bool hasStatTailwind = sources.GetValueOrDefault(Stat.ShouldHaveTailwindFromStat) != 0;
         SetStatTailwindActive(player, hasStatTailwind);
@@ -1148,8 +1149,7 @@ public static partial class Game
             return raw;
         }
         int god = player.God ? 1000 : 0;
-        int requirementsPct = AttributeRequirementsStat is var reqKey ? passives.GetValueOrDefault(reqKey) : 0;
-        int Req(int value) => ScaledRequirement(value, requirementsPct);
+        int requirementsPct = passives.GetValueOrDefault(AttributeRequirementsStat);
         // A worn item needs the most any of its socketed gems needs too, as the client shows it: a gem the character is too
         // low for makes the whole item inactive, so its mods and every gem in it do nothing and its skills leave the skill
         // list and the skill bar (GemSkillEffectsAt). The gems' requirements are catalog data compared with the totals this
@@ -1163,7 +1163,7 @@ public static partial class Game
             foreach (var socket in item.Item.Sockets)
                 if (socket is { Colour: SocketColour.Abyss, Gem: { } jewel } && catalog.ByHash(jewel.TypeHash) is { Class: "AbyssJewel" } eye)
                     item = item with { Level = Math.Max(item.Level, SentLevelRequirement(jewel, eye.DropLevel, catalog.Mods)) };
-                else if (socket.Gem is { } gem && SocketedGemRequirements(player, gem, requirementsPct, ignoreGemAttributes) is var g)
+                else if (socket.Gem is { } gem && SocketedGemRequirements(player, gem, 0, ignoreGemAttributes) is var g)
                     item = item with { Level = Math.Max(item.Level, g.Level), Strength = Math.Max(item.Strength, g.Str),
                         Dexterity = Math.Max(item.Dexterity, g.Dex), Intelligence = Math.Max(item.Intelligence, g.Int) };
             return item;
@@ -1176,7 +1176,7 @@ public static partial class Game
                 if (catalog.ByHash(basis.TypeHash) is not { } type)
                     return new ItemModStats.Worn(i.Id, i.Item, 0, 0, 0, 0);
                 var (str, dex, intel) = ItemModStats.AttributeRequirements(catalog, basis, type);
-                var requirements = new ItemModStats.Worn(i.Id, basis, Req(str), Req(dex), Req(intel),
+                var requirements = new ItemModStats.Worn(i.Id, basis, str, dex, intel,
                     SentLevelRequirement(basis, type.DropLevel, catalog.Mods));
                 return WithGems(ItemModStats.ApplyBaseRequirementOverrides(requirements, catalog.Mods))
                     with { Item = i.Item };
@@ -1200,7 +1200,7 @@ public static partial class Game
         {
             // Keep forbiddenGranted out of the method-level display class allocated before the cache-hit fast return.
             ushort? resolveForbidden = forbiddenGranted;
-            (inactive, active) = ItemModStats.ResolveEquipment(qualifying, level ?? player.Pools.Level, active =>
+            (int Str, int Dex, int Int) Totals(IReadOnlyList<ItemModStats.Worn> active)
             {
                 var ids = active.Select(w => w.Id).ToHashSet();
                 var candidateItems = WithQuiverModifierEffect(AbyssJewels.Sources(active.Select(w => w.Item)
@@ -1210,7 +1210,32 @@ public static partial class Game
                 return (RequirementAttribute(player, Stat.Strength, str),
                     RequirementAttribute(player, Stat.Dexterity, dex),
                     RequirementAttribute(player, Stat.Intelligence, intel));
-            }, before, ItemsFor(player).Mods);
+            }
+            var itemRequirementModifiers = qualifying.Select(w =>
+                    (w.Id, Value: PlainItemSum(w.Item, catalog.Mods).GetValueOrDefault(AttributeRequirementsStat)))
+                .Where(entry => entry.Value != 0).ToArray();
+            (int Str, int Dex, int Int) AttributeRequirements(ItemModStats.Worn target, IReadOnlyList<ItemModStats.Worn> items)
+            {
+                int pct = requirementsPct;
+                foreach (var (id, value) in itemRequirementModifiers)
+                    if (id != target.Id && items.Any(item => item.Id == id)) pct += value;
+                return (ScaledRequirement(target.Strength, pct), ScaledRequirement(target.Dexterity, pct),
+                    ScaledRequirement(target.Intelligence, pct));
+            }
+
+            (inactive, active) = ItemModStats.ResolveEquipment(qualifying, level ?? player.Pools.Level,
+                Totals, before, catalog.Mods,
+                itemRequirementModifiers.Length > 0 || requirementsPct != 0 ? AttributeRequirements : null);
+            if (itemRequirementModifiers.Length > 0 || requirementsPct != 0)
+            {
+                var activeWorn = qualifying.Where(w => !inactive.Contains(w.Id)).ToArray();
+                for (int i = 0; i < wornItems.Count; i++)
+                {
+                    var w = wornItems[i];
+                    var (str, dex, intel) = AttributeRequirements(w, activeWorn);
+                    wornItems[i] = w with { Strength = str, Dexterity = dex, Intelligence = intel };
+                }
+            }
         }
         // Exempt items must join the active list as well as leave the inactive set, so their mods reach the stats.
         if (exemptions.Count > 0)
@@ -1389,7 +1414,7 @@ public static partial class Game
         // Per-empty-socket modifiers (The Untouched Soul: Red -> Life, Green -> Accuracy, Blue -> Mana,
         // White -> All Elemental Resistances) multiply by empty sockets on genuine active equipped items.
         EmptySocketPools.Apply(equippedActive, sources);
-        EmptySocketPools.ApplyItemSocketScaling(equippedActive, catalog.Mods, sources);
+        EmptySocketPools.ApplyItemSocketScaling(equippedActive, catalog, sources);
         ApplySocketedGhastlyEyeBonuses(active, catalog, sources);
         ItemStatAliases.Apply(sources);
         // The Cloak of Tawm'r Isley's identification flag is local in the item data.
@@ -1586,32 +1611,12 @@ public static partial class Game
         player.QualifiedItemLifeReservationPercent = percent;
     }
 
-    // "Items and Gems have X% increased/reduced Attribute Requirements", rounded down (PoB CalcPerform m_floor).
-    // shortcut: only passives (and /set_stat) count, not an item's own global mod, which would decide its own activation.
+    // Item and gem attribute requirements round down after adding the active global modifiers.
     public const uint AttributeRequirementsStat = Stat.GlobalItemAttributeRequirementsPlusPct;
     public static int ScaledRequirement(int requirement, int increasedPct) =>
-        requirement <= 0 ? requirement : (int)Math.Max(0, (long)requirement * (100 + increasedPct) / 100);
+        requirement <= 0 ? requirement : (int)Math.Clamp((long)requirement * (100L + increasedPct) / 100, 0, int.MaxValue);
 
-    public static int AttributeRequirementsPct(Player player)
-    {
-        if (!(AttributeRequirementsStat is var key)) return 0;
-                    var tree = PassivesFor(player);
-        if (AttributeRequirementSources.TryGetValue(player, out var last)
-            && ReferenceEquals(tree, last.Tree)
-            && player.Character.Passives.SequenceEqual(last.Ordinary) && player.Character.MainAscendancy.Allocated.SequenceEqual(last.Ascendancy)
-            && player.Character.MasteryEffects.Count == last.Masteries.Count
-            && player.Character.MasteryEffects.All(kv => last.Masteries.TryGetValue(kv.Key, out ushort value) && value == kv.Value))
-            return last.Value;
-        ushort[] ordinary = [.. player.Character.Passives], ascendancy = [.. player.Character.MainAscendancy.Allocated];
-        var masteries = new Dictionary<ushort, ushort>(player.Character.MasteryEffects);
-        int value = tree.Stats([.. ordinary, .. ascendancy], masteries).GetValueOrDefault(key);
-        AttributeRequirementSources.AddOrUpdate(player, new(tree, ordinary, ascendancy, masteries, value));
-        return value;
-    }
-
-    sealed record AttributeRequirementSource(PassiveTree Tree, ushort[] Ordinary, ushort[] Ascendancy,
-        Dictionary<ushort, ushort> Masteries, int Value);
-    static readonly Store<Player, AttributeRequirementSource> AttributeRequirementSources = new();
+    public static int AttributeRequirementsPct(Player player) => CurrentGemRequirements(player).AttributeRequirementsPct ?? 0;
 
     /// <summary>The inputs of CharacterStatSources' passive and equipment sum, compared by value (items by reference).</summary>
     /// PoisonStacks stays in the shape so existing callers keep compiling, but it is not compared: no part of

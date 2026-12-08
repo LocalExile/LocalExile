@@ -10,6 +10,10 @@ public static partial class Game
     const int GhostCannonsCooldownMs = 150;
     const int GhostCannonsBaseCount = 6;
     const double GhostCannonsParallelSpan = 60.0;
+    const double GhostCannonContact = 1.777;
+    const double GhostCannonVisualSeconds = 2.5;
+    const string GhostCannonArt = "Metadata/Effects/Spells/ghost_cannons/ghostcannon_triggered.ao";
+    const string GhostCannonProjectile = "Metadata/Projectiles/GhostCannonball";
     const int BarnacleSnapBaseRadius = 18;
     const int BarnacleSnapBaseRateMs = 800;
     const int BarnacleSnapBaseDurationMs = 5_000;
@@ -115,15 +119,18 @@ public static partial class Game
 
         double range = 90.0;
         var emitter = new ProjectileActorKey(player.Id, 0);
-        var meta = skills.Projectile("Metadata/Projectiles/GhostProjectile");
-        var profile = new ProjectileProfile(meta?.Id ?? "Metadata/Projectiles/GhostProjectile")
+        var meta = skills.Projectile(GhostCannonProjectile);
+        var profile = new ProjectileProfile(meta?.Id ?? GhostCannonProjectile)
         {
             Count = 1,
-            Speed = ProjectileSpeed.CellsPerSecond(meta?.Speed ?? 2200, _ => 0, _ => 0),
+            Speed = ProjectileSpeed.CellsPerSecond(meta?.Speed ?? 1500, _ => 0, _ => 0),
             Range = range,
         };
 
-        int fired = 0;
+        int epoch = player.ProjectileEpoch;
+        bool Current() => CurrentGameWork && session.Active && player.ProjectileActive(epoch) && player.PlayerLife > 0;
+        long startsAt = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now));
+        float rotation = (float)Math.Atan2(fx, -fy);
         for (int i = 0; i < count; i++)
         {
             double frac = count == 1 ? 0.0 : (double)i / (count - 1) - 0.5;
@@ -132,10 +139,26 @@ public static partial class Game
             int sy = (int)Math.Round(origin.Y + py * offset);
             int tx = (int)Math.Round(sx + fx * range);
             int ty = (int)Math.Round(sy + fy * range);
-            double delay = i * 0.03;
+            uint visual = player.TakeObjectId();
+            bool created = false;
+            var cannon = new EffectObject(sx, sy, GhostCannonArt) { Flags0 = EffectObject.FixedRotation, Rotation = rotation };
+            player.TrackProjectileObject(visual);
+            session.Create(visual, () =>
+            {
+                if (!Current()) return null;
+                created = true;
+                return InstanceEntities.CreateObject(visual, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), cannon.Blob());
+            }, wake: true, log: "Ghostly Artillery cannon");
+            session.Runtime.Schedule(startsAt + ProjectileRuntime.Time(GhostCannonVisualSeconds), () =>
+            {
+                if (player.UntrackProjectileObject(visual) && created)
+                    session.WorldRecords(visual, () => [InstanceProtocol.RemoveObject(visual)],
+                        log: "Ghostly Artillery cannon expires", remove: true);
+            });
 
-            session.Schedule(ProjectileRuntime.Time(now + delay), () => CurrentGameWork && session.Active, () =>
-                new ProjectileUse(profile, new(player.Id, player.ProjectileEpoch), emitter, 1, new(sx, sy), new(tx, ty))
+            // The three native buildfire clips contact between 1.764 and 1.789 seconds.
+            session.Schedule(startsAt + ProjectileRuntime.Time(GhostCannonContact), Current, () =>
+                new ProjectileUse(profile, new(player.Id, epoch), emitter, 1, new(sx, sy), new(tx, ty))
                 {
                     Payload = new ProjectileOffense(packet, false, 10000, 500, 150, GhostCannonsEffect)
                     {
@@ -145,10 +168,9 @@ public static partial class Game
                         WeaponAttack = false,
                     },
                 });
-            fired++;
         }
 
-        return fired;
+        return count;
 
         void CheckHand(byte row, SkillCatalog.Unarmed swinging)
         {

@@ -440,6 +440,12 @@ public sealed class ItemRolls
             .Select(m => (m, m.WeightFor(type.Tags))).Where(p => p.Item2 > 0)];
     }
 
+    internal ItemMod? RollEldritchImplicit(ItemCatalog.BaseType type, int influence, int tier, Random random)
+    {
+        var pool = EldritchPool(type, influence, tier);
+        return pool.Count == 0 ? null : Pick(pool, random).Roll(ModSection.Implicit, random);
+    }
+
     static bool IsEldritchTier(string id, int tier) =>
         id.EndsWith($"EldritchImplicit{tier}") || id.EndsWith($"UniquePresence{tier}") ||
         id.EndsWith($"PinnaclePresence{tier}");
@@ -462,7 +468,7 @@ public sealed class ItemRolls
 
     /// <summary>The tier (1-6) of an Eldritch implicit mod, from its Mods.dat Id suffix (EldritchImplicit,
     /// UniquePresence or PinnaclePresence followed by the tier); null for any other mod.</summary>
-    static int? EldritchTier(string id)
+    public static int? EldritchTier(string id)
     {
         if (id.Length == 0 || id[^1] is < '1' or > '6') return null;
         string tier = id[^1..];

@@ -60,6 +60,8 @@ public static class MonsterKits
         bool comboParent = false)
     {
         if (effect < 0 || string.IsNullOrEmpty(id)) return true;
+        if (variety.Row == PurunaVariety && effect == PurunaNova) return true;
+        if (effect == SpectralSawblade) return false;
         if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, id))
             return true;
         if (effect == BossKits.GlaceIceNovaEffect || catalog.CastsOnDeath(effect) || effect != EyeSpawnerFleshCall && BossKits.IsDamageTakenTrigger(catalog, effect)
@@ -71,6 +73,7 @@ public static class MonsterKits
         // Skip skills flagged skill_unusable (they are script/death-only), combo parents included.
         if (catalog.EffectStats(effect, 1).Any(s => s.Item1 == Stat.SkillUnusable && s.Item2 != 0))
             return true;
+        if (variety.Row == 6146 && effect == MonsterSkills.PredatoryScorpionBurrow) return false;
         if (id == "DelayedBlastSpectre" || MonsterDirectedAttacks.Handles(effect))
             return false;
         // A bound EmptyAction* combo parent is a castable combo opener; one without a combo plays as it did before.
@@ -264,6 +267,80 @@ public static class MonsterKits
             if (!seen.Add(effect)) continue;
             string? id = catalog.EffectId(effect);
             bool comboParent = SkillCatalog.IsEmptyAction(effect) && MonsterCombos.HasCombo(catalog, variety, effect);
+            if (IsCarnagePillarBlight(variety, effect))
+            {
+                primaries.Add((0, new(effect, CarnagePillarBlightAttack(player, variety, level), 3)));
+                continue;
+            }
+            if (DefiledExtractorSawblade.Handles(variety, effect))
+            {
+                if (DefiledExtractorSawblade.Build(player, variety, level) is { } saw)
+                    primaries.Add((0, new(effect, saw, 5)));
+                continue;
+            }
+            if (ExperimenterEnrage.Handles(variety, effect))
+            {
+                primaries.Add((2, new(effect, ExperimenterEnrage.Build(player, variety, level), 4)));
+                continue;
+            }
+            if (variety.Row == 5219 && effect == 2241)
+            {
+                var cast = BossKits.AttackFor(player, variety, level, effect, 0x4000);
+                var stats = GolemData.Skill(catalog, effect, level).Stats;
+                if (catalog.Projectile("Metadata/Projectiles/EtherealKnivesProjectile") is { } knife
+                    && stats.GetValueOrDefault(Stat.CreateTrapAtTargetLocation) != 0)
+                {
+                    var volley = new SkillCatalog.MonsterProjectileInfo(knife.Id, knife.Speed, false,
+                        catalog.ProjectileContactCells(knife.Id) ?? 1)
+                    {
+                        Count = 1 + Math.Max(0, stats.GetValueOrDefault(Stat.NumberOfAdditionalProjectiles)),
+                    };
+                    var payload = cast with { Effect = effect, Projectile = volley };
+                    var trap = cast with { Effect = effect, Projectile = null, Release = null, AreaRadius = 0,
+                        Range = 38, Ranged = true, Trap = payload };
+                    double cooldown = catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d;
+                    primaries.Add((0, new(effect, trap, Math.Max(3, cooldown))));
+                }
+                continue;
+            }
+            if (IsIncineratorExplosion(variety, effect))
+            {
+                primaries.Add((1, new(effect, IncineratorExplosionAttack(player, variety, level), 5)));
+                continue;
+            }
+            if (BloodChieftainThrow.Handles(variety, effect))
+            {
+                if (BloodChieftainThrow.Build(player, variety, level) is { } throwAttack)
+                    primaries.Add((1, new(effect, throwAttack, 5)));
+                continue;
+            }
+            if (SentinelCascade.Handles(variety, effect))
+            {
+                if (SentinelCascade.Build(player, variety, level, effect, 0x4000) is { } cascade)
+                    primaries.Add((1, new(effect, cascade, 4.5) { CooldownGroup = 8476 }));
+                continue;
+            }
+            if (SentinelCascade.IsChild(variety, effect)) continue;
+            if (variety.Row == 5716 && effect == ScaldingArachnidDelay)
+            {
+                var cast = BossKits.AttackFor(player, variety, level, effect, 0x4000);
+                var stats = GolemData.Skill(catalog, effect, level).Stats;
+                double reach = Math.Max(4, 45 * (1 + stats.GetValueOrDefault(Stat.SpellMaximumActionDistancePlusPct) / 100d));
+                primaries.Add((0, new(effect, cast with
+                {
+                    Effect = effect, Spell = true, Ranged = true, Range = reach, NoContact = true,
+                }, Math.Max(4, catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d))));
+                continue;
+            }
+            if (variety.Row == 4158 && effect == PikerivetMinerBeacon)
+            {
+                var cast = BossKits.AttackFor(player, variety, level, effect, 0x4000);
+                primaries.Add((0, new(effect, cast with
+                {
+                    Effect = effect, Spell = true, Ranged = true, Range = Math.Min(variety.AggroRange, 40),
+                }, Math.Max(5, catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d))));
+                continue;
+            }
             if (IsExcludedOrdinaryEffect(catalog, variety, effect, id, comboParent)) continue;
 
             // 0. S3 EmptyAction* combo parent (fires bound children on clip events via 0x1ce / 0x2bb); one whose combo
@@ -804,6 +881,7 @@ public static class MonsterKits
         if (dead.Variety is null && frenzyRadius <= 0) return;
         dead.KinDeathChargesGranted = true;
         var origin = dead.Walk.Position(now);
+        WitchSoulEater.OnDeath(area, deadId, dead, origin, now);
         double r2 = KinDeathChargeRadiusCells * KinDeathChargeRadiusCells;
         double frenzyR2 = (double)frenzyRadius * frenzyRadius;
         int deadPack = dead.PackId;

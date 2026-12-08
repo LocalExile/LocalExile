@@ -86,7 +86,7 @@ public static partial class Game
         }
         // One player at a time: the instance's monster acts for whoever it targets, on that one's connection.
         if (m.Hostile && !MonsterTargetsLocked(player, id, m, (mx, my), distance, now, playerNoticeFactor)) return new(true, null);
-        if (m.TemporarilyAllied && !TemporaryAllyDriverLocked(player, id, m, (mx, my), now)) return new(true, null);
+        if ((m.TemporarilyAllied || m.FollowsAreaPlayer) && !TemporaryAllyDriverLocked(player, id, m, (mx, my), now)) return new(true, null);
         if (!MonsterSummonMayAct(player, m, now)) return new(true, null);
         var decoy = DecoyTarget(m, now);
         if (m.Hostile && decoy is null && !(m.TauntedUntil > now && m.TauntingPlayerId == player.Id)
@@ -157,7 +157,7 @@ public static partial class Game
         // Retail leash: break pursuit when the player (and any targetable ordinary totem) pulls beyond
         // MonsterLeashRange OR when an ordinary monster is dragged beyond 2 × AggroRange from its SpawnAnchor,
         // then walk back to SpawnAnchor.
-        if (!(decoy is null && m.Aggro && !m.Fleeing && !player.Minions.Owns(id) && !m.TemporarilyAllied
+        if (!(decoy is null && m.Aggro && !m.Fleeing && !player.Minions.Owns(id) && !m.TemporarilyAllied && !m.FollowsAreaPlayer
             && ((MonsterCanTargetOrdinaryTotem(m)
                     ? Math.Min(distance, ClosestLivingTotemDistanceLocked(player, (mx, my), now))
                     : distance) > MonsterLeashRange(m)
@@ -282,7 +282,7 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
         // walk) and gets no order until it is back. A lockstep client's monster takes no order before the frame after the
         // one its hit recovery ends in (TakeHitPacket).
         if (m.Dead || m.Life == 0 || (m.OwnerId is uint ownerId && (ownerId != player.Id || !player.Minions.Owns(id, m)))
-            || m.StageRunning || m.LifePhases?.Active == true || m.WorldHidden || SolarisLunaris.Held(player, m) || m.Scripted || m.Asleep || OwnedFighter(player, id) is not null
+            || m.StageRunning || m.LifePhases?.Active == true || m.WorldHidden || SolarisLunaris.Held(player, m) || CaerBlaidd.Held(player, m) || m.Scripted || m.Asleep || OwnedFighter(player, id) is not null
             || !MonsterAiCadence.Due(double.IsNaN(plan.FrameStart) ? now : plan.FrameStart, m.FlinchUntil)) return false;
         // Asleep for this client (its own wake zone, KeepWakeZone): no order and no boss bar about an object the client
         // has put to sleep; the boss life bar for one crashed the client (live 2026-11-05).
@@ -425,6 +425,21 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
         if (!(player.Minions.Fights(id) || m.FightsForPlayers) || m.Attack is not { } ma
             || MinionTargetLocked(player, id, m, (mx, my), (px, py), now) is not { } target)
             return false;
+        if (ChooseBeastSpecial(player, id, m, target, (mx, my), now) is { } special)
+        {
+            if (m.Walk.Moving(now) && special.Effect != BeastRhoaCharge) return true;
+            var aim = special.Effect == BeastRhoaCharge ? target.Approach : target.At;
+            double delay = special.Attack.Seconds * (special.Attack.Release?.Fraction ?? .5);
+            if (special.Effect == BeastRhoaCharge)
+                delay += Dist((mx, my), aim) / Math.Max(1, m.Walk.Speed * 2);
+            m.BusyUntil = now + Math.Max(special.Attack.Seconds, delay);
+            m.LastTarget = null;
+            var use = new PlayerMinions.Attack(id, m, (mx, my), target.Id, target.Monster, aim, now + delay)
+                { Special = special.Attack };
+            player.Minions.Attacks[id] = use;
+            plan.MinionSwings.Add(use);
+            return true;
+        }
         // A lockstep client takes no Move within 2 cells (07 §6), so a minion that near its approach cell gets its
         // attack aimed at the target instead. A melee (pathing) attack walks up on the client (0x141e9afc0), as a melee
         // leg that short does (PlaceLockstepLeg), and swings in the frame it gets there (07 §6): the estimate walks the

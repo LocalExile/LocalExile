@@ -34,11 +34,17 @@ public static partial class Game
     static double VaalResourceTime(Player player) => player.LeavingArea && player.RampageTransferAt is double frozen
         ? frozen : ProjectileWorldTime(player);
 
+    internal static bool SoulGainPreventionActive(Player player) =>
+        player.PlayerLife > 0 && player.VaalPreventionUntil > VaalResourceTime(player);
+
+    static bool SoulGainPreventionPoolFlagCurrent(Player player, IReadOnlyDictionary<string, bool>? cached) =>
+        cached is not ReadFlags flags || !flags.WasRead(SoulGainPreventionItemFlag)
+        || flags.TryGetValueUnrecorded(SoulGainPreventionItemFlag, out bool previous) && previous == SoulGainPreventionActive(player);
+
     static void WithVaalPrevention(Player player, StatMap stats)
     {
         if (player.PlayerLife == 0) { player.VaalPreventionUntil = 0; player.VaalUse = null; }
-        double now = VaalResourceTime(player);
-        if (player.VaalPreventionUntil > now && Stat.HasSoulGainPrevention is var key)
+        if (SoulGainPreventionActive(player) && Stat.HasSoulGainPrevention is var key)
         {
             stats[key] = 1;
             StatsChangeAt(player.VaalPreventionUntil, () => VaalResourceTime(player));
@@ -151,6 +157,7 @@ public static partial class Game
             player.PlayerLife -= fireSacrifice.Life;
         }
         ManaSpentLocked(player, plan.Mana, stats);
+        _ = ApplySacrificialZealLocked(player, plan.Mana, stats);
         ManaCostSelfHitLocked(player, plan.Mana, stats);
         uint adrenaline = Stat.AdrenalineOnVaalSkillUseDurationMs;
         int adrenalineMs = stats.GetValueOrDefault(adrenaline);
@@ -183,7 +190,7 @@ public static partial class Game
         Console.WriteLine($"[gateway] Vaal use paid: skill 0x{plan.Skill:x4} {SkillsFor(player).EffectId(plan.Effect)}, " +
             $"-{plan.Souls} souls, -{plan.Rage} Rage, soul gain prevention {prevention:0.##} s (until t={player.VaalPreventionUntil:0.000})");
         player.VaalUse = plan with { Action = player.ActionCount, Epoch = player.ProjectileEpoch, Life = plan.Life + sacrificed,
-            CriticalRoll = CaptureSkillCriticalRoll(player, plan.Skill), RecoveryGeneration = player.ActionInterruptionGeneration };
+            CriticalRoll = CaptureSkillCriticalRoll(player, plan.Skill, now), RecoveryGeneration = player.ActionInterruptionGeneration };
     }
 
     static double StartVaalPrevention(Player player, ushort skill, double now, double seconds, int temptationPerMinute)
@@ -194,7 +201,9 @@ public static partial class Game
             StartVaalTemptation(player, skill, now, seconds, temptationPerMinute);
             return 0;
         }
-        player.VaalPreventionUntil = Math.Max(player.VaalPreventionUntil, now + seconds);
+        double previousPrevention = player.VaalPreventionUntil;
+        player.VaalPreventionUntil = Math.Max(previousPrevention, now + seconds);
+        if (player.VaalPreventionUntil != previousPrevention) MarkPlayerStats(player, PlayerStatStep.VaalPrevention);
         return seconds;
     }
 

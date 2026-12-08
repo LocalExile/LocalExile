@@ -10,6 +10,10 @@ public readonly record struct StunHit(double Damage, int ThresholdReductionPct =
     Player? Owner = null, decimal FortificationDamage = 0m, bool Fortified = false, bool Guaranteed = false,
     double BaseSeconds = 0, IReadOnlyDictionary<uint, int>? Skill = null)
 {
+    internal bool? ContactRoll { get; init; }
+    internal bool Culls { get; init; }
+    internal int StunningMeleeIgniteMorePct { get; init; }
+    public bool StunsWithoutDamage { get; init; }
     public int DoubleDurationChance { get; init; }
     public string? SkillEffect { get; init; }
     public int FinalDurationPct { get; init; }
@@ -44,6 +48,7 @@ public static class HitReaction
 
     public static double Chance(StunHit hit, double maxLife)
     {
+        if (hit.StunsWithoutDamage) return 100;
         if (hit.Damage <= 0) return 0;
         if (hit.Guaranteed) return 100;
         double reduction = hit.ThresholdReductionPct;
@@ -58,8 +63,7 @@ public static class HitReaction
         * Math.Max(0, 1 + hit.FinalDurationPct / 100.0)
         * (hit.Melee ? 1.5 : 1) / Math.Max(.01, 1 + m.Mods.Effects[Stat.BaseStunRecoveryPlusPct] / 100.0);
 
-    /// <summary>Rolls the stun; true when a new recovery started (<c>FlinchUntil</c>), to present. Call in the area's frame.</summary>
-    public static bool TryFlinch(SpawnedMonster m, StunHit hit, double now, Random random)
+    internal static bool RollStun(SpawnedMonster m, StunHit hit, double now, Random random)
     {
         if (m.Invulnerable || m.CannotBeStunned || m.Effects.CannotBeStunned || now < m.StunImmuneUntil) return false;
         // cannot_be_stunned_while_stunned (the Atlas Memory Incarnations): no stun lands, or extends one, during recovery.
@@ -67,7 +71,20 @@ public static class HitReaction
         if (m.StunImmuneSwing == m.ActionGeneration && m.SwingGeneration == m.ActionGeneration
             && now >= m.SwingOrderedAt && now < m.BusyUntil) return false;
         double threshold = m.MaxLife * Math.Max(.01, 1 + m.Effects[Stat.StunThresholdPlusPct] / 100d);
-        if (random.NextDouble() * 100 >= Chance(hit, threshold)) return false;
+        return random.NextDouble() * 100 < Chance(hit, threshold);
+    }
+
+    internal static bool ResolveContactStun(SpawnedMonster target, ref StunHit hit, double now, Random random)
+    {
+        bool accepted = hit.ContactRoll ?? RollStun(target, hit, now, random);
+        hit = hit with { ContactRoll = accepted };
+        return accepted;
+    }
+
+    /// <summary>Applies the stun; true when a new recovery started (<c>FlinchUntil</c>), to present.</summary>
+    public static bool TryFlinch(SpawnedMonster m, StunHit hit, double now, Random random)
+    {
+        if (!(hit.ContactRoll ?? RollStun(m, hit, now, random))) return false;
         hit.OnStun?.Invoke();
         hit.OnStunAt?.Invoke(now);
         if (hit.Owner is { } owner)
@@ -128,6 +145,29 @@ public static class HitReaction
 
 public static partial class Game
 {
+    static void TriggerStunMasteryLocked(Player player, double now, Func<uint, int> stat)
+    {
+        if (stat(Stat.CannotStun) > 0 || !RandomRolls.Chance(stat(Stat.StunNearbyEnemiesWhenStunnedChancePct), 100, AreaRng(player)))
+            return;
+
+        const int radius = 60;
+        var origin = player.Walk.Position(now);
+        var stun = new StunHit(0, DurationPct: stat(Stat.BaseStunDurationPlusPct), Owner: player)
+        {
+            StunsWithoutDamage = true,
+            DoubleDurationChance = stat(Stat.ChanceToDoubleStunDurationPct),
+            LifeGainedOnStun = stat(Stat.GainXLifeOnStun),
+        };
+        foreach (var (id, monster) in player.Area.MonstersNear(origin, radius).ToArray())
+        {
+            if (monster is not { Hostile: true, Dead: false, Life: > 0, WorldHidden: false }
+                || Dist(origin, monster.Walk.Position(now)) > radius
+                || ApplyMonsterHitLocked(player, monster, 0) is null)
+                continue;
+            ProjectilesFor(player).Enqueue(() => SendMonsterFlinch(player, id, monster, stun, log: false));
+        }
+    }
+
     internal static void GainLifeOnStunLocked(Player player, int amount)
     {
         uint before = player.PlayerLife;
@@ -158,6 +198,12 @@ public static partial class Game
             && m.Effects[Stat.CannotBeFrozen] == 0 && m.Effects[Stat.BaseCannotBeFrozen] == 0;
         double stunning = total <= 0 || coldCritical || Get(Stat.CannotStun) > 0 ? 0
             : HitReaction.StunningDamage(damage, taken[DamageType.Physical].Max / total, melee);
+        if (melee && stunning > 0)
+        {
+            double fireShare = taken[DamageType.Fire].Max / total;
+            stunning += HitReaction.StunningDamage(damage * fireShare, 0, melee: true)
+                * Math.Max(-1, Get(Stat.PassiveSkillHitsStunAsIfDealingMeleeFireDamagePlusPctFinal) / 100d);
+        }
         int local = spell ? 0 : localStunReduction ?? MainHandLocalSources(player)?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0;
         // Sample before the caller applies this hit: a damaging hit can leave its previously full-life target injured.
         uint preLife = lifeBefore ?? m.Life;
@@ -223,6 +269,8 @@ public static partial class Game
         return new(stunning, ActorScale.Saturate(thresholdReduction), ActorScale.Saturate(duration), melee, player,
             Guaranteed: guaranteed, Skill: own)
         {
+            Culls = Get(Stat.StunsHaveCullingStrike) > 0,
+            StunningMeleeIgniteMorePct = melee ? Get(Stat.PassiveSkillIgnitesFromStunningMeleeHitsDealDamagePlusPctFinal) : 0,
             DoubleDurationChance = Get(Stat.ChanceToDoubleStunDurationPct),
             SkillEffect = effect >= 0 ? SkillsFor(player).EffectId(effect) : null,
             FinalDurationPct = finalDuration,

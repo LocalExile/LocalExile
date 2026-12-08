@@ -101,6 +101,10 @@ public sealed class TotemState
         public SingleUseCooldownState? Cooldown;
         public ushort Sequence;
         public uint Life = maxLife;
+        public double? SpectralSince;
+        public bool Spectral => SpectralSince.HasValue;
+        public int SpectralDamagePct;
+        public bool CanBeHit(double now) => !Spectral && Alive(now);
         /// <summary>When it died; null while it lives.</summary>
         public double? DiedAt
         {
@@ -148,7 +152,7 @@ public sealed class TotemState
     public List<Totem> Replacements(int limit, double now, int? ordinaryLimit, bool ballista, int group, int bonusSlots,
         (int Effect, int Limit)? effectCap)
     {
-        var living = Living(now).ToList();
+        var living = Living(now).Where(t => !t.Spectral).ToList();
         var replaced = new List<Totem>();
         if (effectCap is { Effect: >= 0, Limit: > 0 } cap)
         {
@@ -196,7 +200,7 @@ public sealed class TotemState
 
     /// <summary>The living totem nearest to a point (the earliest placed of equally near ones).</summary>
     public Totem? Nearest((int X, int Y) at, double now) => Living(now)
-        .OrderBy(t => (long)(t.At.X - at.X) * (t.At.X - at.X) + (long)(t.At.Y - at.Y) * (t.At.Y - at.Y)).FirstOrDefault();
+        .Where(t => !t.Spectral).OrderBy(t => (long)(t.At.X - at.X) * (t.At.X - at.X) + (long)(t.At.Y - at.Y) * (t.At.Y - at.Y)).FirstOrDefault();
 
     /// <summary>The strongest living totem aura covering a point.</summary>
     public Totem? AuraAt((int X, int Y) at, double now) => Living(now)

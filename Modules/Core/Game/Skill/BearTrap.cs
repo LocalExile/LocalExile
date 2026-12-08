@@ -14,6 +14,86 @@ public static partial class Game
     }
     static readonly RuleTable<SpawnedMonster, BearSnares> BearTraps = new();
 
+    internal const int MapBossBearTrap = 2106;
+    const int BaseBearTrap = 2101;
+    const ushort BearTrapRootBuff = 162, BearTrapSlowBuff = 163, BearTrapTakenBuff = 164;
+    static readonly IReadOnlyDictionary<uint, int> BearTrapRootStats = new Dictionary<uint, int>
+        { [Stat.NoMovementSpeed] = 1 };
+
+    sealed class PlayerBearSnare(object area, uint caster, BearSnare effect)
+    {
+        public readonly object Area = area;
+        public readonly uint Caster = caster;
+        public readonly BearSnare Effect = effect;
+        public bool Applied;
+        public int ShownSlow;
+    }
+
+    static readonly RuleTable<Player, PlayerBearSnare> PlayerBearTraps = new();
+
+    internal static (int Slow, int Taken, double Tail) MonsterBearTrapProfile(SkillCatalog catalog, byte level)
+    {
+        var trap = GolemData.Skill(catalog, MapBossBearTrap, level).Stats;
+        // MonsterBearTrapMapBoss shares the active skill but omits these entries from its stat set.
+        var common = GolemData.Skill(catalog, BaseBearTrap, 1).Stats;
+        int Get(uint stat) => trap.TryGetValue(stat, out int value) ? value : common.GetValueOrDefault(stat);
+        return (Math.Clamp(-Get(Stat.BearTrapMovementSpeedPlusPctFinal), 0, 100),
+            Math.Max(0, Get(Stat.BearTrapDamageTakenPlusPctFromTrapsAndMines)),
+            Math.Max(0, Get(Stat.BaseSkillEffectDuration)) / 1000d);
+    }
+
+    static void BearTrapPlayerHitLocked(Player player, uint caster, byte level, int damage, double now)
+    {
+        double root = BearTrapRootSeconds(damage, player.PlayerMaxLife);
+        var (slow, taken, tail) = MonsterBearTrapProfile(SkillsFor(player), level);
+        double rate = RecipientEffectTime.Rate(2, PlayerStatValues(player).GetValueOrDefault);
+        double rootUntil = now + root / rate;
+        if (PlayerBearTraps.TryGetValue(player, out var previous) && ReferenceEquals(previous.Area, player.Area))
+            rootUntil = Math.Max(rootUntil, previous.Effect.RootUntil);
+        PlayerBearTraps.AddOrUpdate(player, new(player.Area, caster, new(rootUntil, rootUntil + tail / rate, slow, taken)));
+    }
+
+    static async Task UpdatePlayerBearTrap(Player player)
+    {
+        if (!PlayerBearTraps.TryGetValue(player, out var state)) return;
+        double now = AreaTime(player);
+        if (!ReferenceEquals(state.Area, player.Area) || player.PlayerLife == 0 || state.Effect.Until <= now)
+        {
+            PlayerBearTraps.Remove(player);
+            return;
+        }
+        if (!state.Applied)
+        {
+            state.Applied = true;
+            await RemoveTimedPlayerDebuff(player, BearTrapSlowBuff);
+            if (!Current()) return;
+            await AddPlayerDebuff(player, BearTrapRootBuff, state.Caster, BearTrapRootStats,
+                state.Effect.RootUntil - AreaTime(player), endsOnDeath: true);
+            if (!Current()) return;
+            await AddPlayerDebuff(player, BearTrapTakenBuff, state.Caster,
+                new Dictionary<uint, int> { [Stat.DamageTakenFromTrapsAndMinesPlusPct] = state.Effect.Taken },
+                state.Effect.Until - AreaTime(player), endsOnDeath: true);
+        }
+
+        if (!Current()) return;
+        now = AreaTime(player);
+        if (now < state.Effect.RootUntil || now >= state.Effect.Until) return;
+        int slow = BearTrapSlowStep(SlowRemaining(state.Effect, now));
+        if (slow == state.ShownSlow) return;
+        state.ShownSlow = slow;
+        await AddPlayerDebuff(player, BearTrapSlowBuff, state.Caster,
+            new Dictionary<uint, int> { [Stat.BearTrapMovementSpeedPlusPctFinal] = -slow },
+            state.Effect.Until - now, endsOnDeath: true);
+
+        bool Current() => ReferenceEquals(state.Area, player.Area)
+            && PlayerBearTraps.TryGetValue(player, out var current) && ReferenceEquals(current, state);
+    }
+
+    static double SlowRemaining(BearSnare effect, double now) => now < effect.RootUntil
+        ? effect.Slow : effect.Slow * (effect.Until - now) / Math.Max(.001, effect.Until - effect.RootUntil);
+
+    internal static int BearTrapSlowStep(double slow) => Math.Max(0, (int)Math.Ceiling(slow / 20 - 1e-9) * 20);
+
     public static double BearTrapRootSeconds(int damage, uint maximumLife) => maximumLife == 0 ? 0
         : 15 * Math.Min(1d / 3, Math.Max(0, damage) / (double)maximumLife);
 
@@ -54,11 +134,11 @@ public static partial class Game
         if (monster.Effects[Stat.MovementSpeedCannotBeReducedBelowBase] > 0
             || !BearTraps.TryGetValue(monster, out var state)) return 1;
         double slow = state.Effects.Where(e => e.Until > now)
-            .Select(e => now < e.RootUntil ? e.Slow : e.Slow * (e.Until - now) / Math.Max(.001, e.Until - e.RootUntil))
+            .Select(e => SlowRemaining(e, now))
             .DefaultIfEmpty().Max();
         // In 20% steps: each step is a stats message that re-lays the client's walk from its cell (07, the lockstep tick),
         // and 5% steps (16 in 3 s) made a predictive client's monster visibly jitter (live 2026-11-19).
-        return Math.Max(.01, 1 - Math.Ceiling(slow / 20 - 1e-9) * 20 / 100);
+        return Math.Max(.01, 1 - BearTrapSlowStep(slow) / 100d);
     }
 
     public static int BearTrapDamageTaken(SpawnedMonster monster, double now) =>

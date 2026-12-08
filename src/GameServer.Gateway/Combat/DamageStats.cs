@@ -33,6 +33,10 @@ public static class DamageStats
             ? ElementalMore(get(Stat.EssenceSupportElementalDamagePlusPctFinal)) : 1)
         * EssenceLowLifeMore(get);
 
+    public static int NonVaalDamageDuringSoulGainPrevention(Func<uint, int> get, bool vaalSkill = false) =>
+        vaalSkill || get(Stat.SkillIsVaalSkill) != 0 || get(Stat.HasSoulGainPrevention) == 0
+            ? 0 : get(Stat.DamagePlusPctWithNonVaalSkillsDuringSoulGainPrevention);
+
     /// <summary>Additive global increased damage, including weapon-slot global damage (<c>on_weapon_global_damage_+%</c>).</summary>
     public static double GlobalDamageIncrease(Func<uint, int> get) =>
         (double)get(Stat.DamagePlusPct) + get(Stat.OnWeaponGlobalDamagePlusPct);

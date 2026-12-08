@@ -431,18 +431,15 @@ public static partial class Game
                 var contactHit = WithMeleeProximityLocked(player, playerStats, skillStats, m,
                     !hasRandomElement && addedPhysical.IsZero && addedFire.IsZero ? meleeHit : MeleeHit(addedPhysical, resolvedMain, resolvedOff, addedFire), now);
                 var hitRolls = HitRollsFor(playerStats);
+                if (playerStats.GetValueOrDefault(global::Stat.ChanceToDealDoubleAttackDamagePctIfAttackTimeLongerThan1Second) is > 0 and var slowAttackChance
+                    && SupportedAttackSeconds(player, skillId, hand) > 1)
+                    hitRolls = hitRolls.WithExtraDoubleDamage(slowAttackChance);
                 var damageRoll = WithExertedAttackRollModifiers(
                     hitRolls.WithoutDamageScaling().ForSkill(Stat, spell: false, finalRepeat: repeat == totalRepeats,
                         intelligence: player.Pools.Intelligence, elementalSkill: IsElementalSkill(player, gem.Effect)),
                     cryExerted, totalExertWarcries, playerStats, skillStats).ForWeapon(local).Against(m, now);
                 damageRoll = WithAilmentDoubleDamage(damageRoll, player.Id, m, now, playerStats);
                 long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, skillStats);
-                var rolled = WithConditionalSupportDamageLocked(player, skillStats, attack: true, m,
-                    GameEvents.WithOutgoingDamage(player, playerStats, m,
-                        damageRoll.RollBeforeCritical(contactHit, AreaRng(player), criticalDoubleDamage)), now, immolateResolved: true);
-                var hallowingFlame = AddHallowingFlameDamageLocked(player, m, ref rolled, now);
-                rolled = WithExertedAttackDamage(rolled, skillStats, cryExerted, otherWarcries, rallyingDamage,
-                    playerStats, ambush: criticalRoll.AmbushExerted);
                 int exertedBaseCrit = ActorScale.Saturate((long)ExertedAttackBonusCritPermyriad(totalExertWarcries, playerStats, skillStats)
                     + criticalRoll.AmbushBaseCrit);
                 int? moltenOffCrit = hand != AttackHand.Main && OffhandWeaponFor(player) is not null
@@ -453,7 +450,13 @@ public static partial class Game
                     SupportedCriticalChanceVsBlinded(player, skillId, release: false, moltenSwingCrit, extraIncrease: 0, extraBaseCrit: exertedBaseCrit),
                     SupportedCriticalChanceVsGround(player, skillId, release: false, moltenSwingCrit, extraIncrease: 0, extraBaseCrit: exertedBaseCrit));
                 bool critical = RollCriticalStrike(player, criticalChance, skillStats, attack: true, skillRoll: criticalRoll, playerStats: playerStats)
-                    && EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom);
+                    && (criticalRoll.GuaranteedAttackCritical || EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom));
+                var rolled = WithConditionalSupportDamageLocked(player, skillStats, attack: true, m,
+                    GameEvents.WithOutgoingDamage(player, playerStats, m,
+                        damageRoll.RollBeforeCriticalMultiplier(contactHit, AreaRng(player), criticalDoubleDamage, critical)), now, immolateResolved: true);
+                var hallowingFlame = AddHallowingFlameDamageLocked(player, m, ref rolled, now);
+                rolled = WithExertedAttackDamage(rolled, skillStats, cryExerted, otherWarcries, rallyingDamage,
+                    playerStats, ambush: criticalRoll.AmbushExerted);
                 rolled = damageRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage);
                 int sourceMultiplier = CriticalMultiplierWithWeapon(
                     ActorScale.Saturate((long)criticalMultiplierBase + criticalRoll.AmbushCritMultiplier), m, local);
@@ -469,11 +472,13 @@ public static partial class Game
                 double more = repeatMore * splashMore.GetValueOrDefault(id, 1);
                 if (more != 1) damage = (int)Math.Floor(damage * Math.Max(0, more));
                 int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: false, now, damage, takenRules);
-                LeechOnHitTargetLocked(player, m, taken, damage, leech, id, critical);
+                LeechOnHitTargetLocked(player, m, taken, damage, leech, id, critical,
+                    exerted: totalExertWarcries > 0 || criticalRoll.AmbushExerted);
                 int directDamage = damage;
-                damage = WithImpaleHitLocked(player, m, damage, rolled, critical,
+                var impaleResult = WithImpaleHitLocked(player, m, damage, rolled, critical,
                     sourceMultiplier + LifeCriticalMultiplier(m, playerStats, skillStats),
-                    critical ? criticalImpale : impale, more).Damage;
+                    critical ? criticalImpale : impale, more);
+                damage = impaleResult.Damage;
                 var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: true, spell: false, critical, playerStats, skillStats,
                     weaponClass: (swingWeapon ?? WeaponFor(player)).ItemClass ?? "");
                 {
@@ -497,7 +502,9 @@ public static partial class Game
                 uint shieldBefore = MonsterEnergyShieldOf(m).Current;
                 var applied = ApplyMonsterHitCoreLocked(player, m, damage, rampageSource, playerStats, allyAt: null,
                     cull: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local), cullPlayer: null,
-                    chaosDamage: chaosDamage, critical: critical, onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(player, m, hallowingFlame, now));
+                    chaosDamage: chaosDamage, critical: critical,
+                    stunCull: stun.Culls ? (rule, lifeDamage) => WithStunCull(player, m, lifeDamage, rule, now, ref stun) : null,
+                    onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(player, m, hallowingFlame, now));
                 if (applied is not { } hit) continue;
                 IntimidateOnRuthlessHitLocked(m, ruthless.HitMore, playerStats, now);
                 if (hit.Life < lifeBefore || MonsterEnergyShieldOf(m).Current < shieldBefore)
@@ -536,11 +543,12 @@ public static partial class Game
                     CaptureAttackKillExplosionLocked(m, playerStats);
                 }
                 AilmentsOnHitLocked(player, id, m, mitigated, spell: false, critical, multiplier, playerStats, ailmentStats, now,
-                    AreaRng(player), sourceEffect: gem.Effect, reflected: reflected, poison: poison, sourceSkill: skillId,
+                    AreaRng(player), lifeBeforeHit: lifeBefore, sourceEffect: gem.Effect, reflected: reflected, poison: poison, sourceSkill: skillId,
                     blind: blind,
                     attackGains: attackAilmentGains,
                     projectileDamage: false, projectileFreezeChance: 0, meleeStrike: true,
                     weaponWitherChance: local?.GetValueOrDefault(global::Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
+                    clawHit: WeaponIdentity.CountsAs(weapon.ItemClass, weapon.LocalSources, "Claw"),
                     weaponAllDamageChills: allDamageChills);
                 MasteryMechanics.OnHitChargeBuffsLocked(player, playerStats, skillStats, m, spell: false, attack: true, now, AreaRng(player));
                 if (critical) TryDeathmarkedLocked(player, m, now, playerStats);
@@ -550,14 +558,16 @@ public static partial class Game
                     ? RepeatAilment(SupportedIgnite(player, skillId, spell: false, playerStats, swingWeapon, exertedIncreased,
                         capturedInputs: resolvedMain), ailmentMore)
                     : ignite;
-                if (m.Life > 0 && hitIgnite.CanIgnite(rolled) && IgniteOnHitLocked(player, id, m, hitIgnite, critical, now, attackGains: attackAilmentGains) is { } ignitePackets)
+                if (m.Life > 0 && (hitIgnite.CanIgnite(rolled) || CanIgniteWithSharedSuffering(player, hitIgnite, rolled, now))
+                    && IgniteOnHitLocked(player, id, m, IgniteFromStunningMeleeHit(player, m, hitIgnite, now, ref stun),
+                        critical, now, attackGains: attackAilmentGains) is { } ignitePackets)
                     (ignited, igniteLog) = (ignitePackets, IgnitedLog(id, m, critical, now));
                 bool physicalHit = rolled[DamageType.Physical].Max > 0;
                 if (m.Life > 0 && (physicalHit || CanAggravateBleed(bleed, m, now)
                         || totalExertWarcries > 0 && MasteryMechanics.ExertedAggravateChance(playerStats, skillStats) > 0)
                     && BleedOnHitLocked(player, id, m, bleed, critical, now, BleedReflected(playerStats), playerOwned: true,
-                        playerStats: playerStats, skillStats: skillStats, physicalHit: physicalHit, attackHit: true,
-                        exerted: totalExertWarcries > 0) is { } cut)
+                        playerStats: playerStats, skillStats: skillStats, physicalHit: physicalHit, attackHit: true, exerted: totalExertWarcries > 0,
+                        impaleContact: impaleResult.Bleeding) is { } cut)
                     (bled, bleedLog) = (cut, BleedingLog(id, m, critical, now));
                 if (hit.StageStarts)
                 {

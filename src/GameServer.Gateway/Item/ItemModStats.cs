@@ -150,6 +150,15 @@ public static class ItemModStats
                 // and takes no subject.
                 if (!local && BlockedByPresenceRequirement(row, mod, subject)) continue;
                 for (int s = 0; s < row.Stats.Count && s < mod.Values.Count; s++)
+                {
+                    long percent = row.Stats[s].Scalable ? basePercent + taggedBonus : basePercent;
+                    if (!local && row.Stats[s].Local && rule is not null
+                        && game?.ActivatedItemStat(row.Stats[s].Id) is uint global
+                        && rule(mod, row, s, percent) is int activeValue)
+                    {
+                        if (activeValue != 0) yield return (global, activeValue);
+                        continue;
+                    }
                     if (row.Stats[s].Local == local
                         || !local && sourceBound && StatConditions.SourceLocalCondition(row.Stats[s].Name))
                     {
@@ -161,13 +170,13 @@ public static class ItemModStats
                         if (!StatConditions.Counts(state)) continue;
                         // The condition holds: a conditional stat with no consumer of its own moves onto its plain
                         // name, which is what the pools read (issue #504).
-                        long percent = row.Stats[s].Scalable ? basePercent + taggedBonus : basePercent;
                         int value = IsEffectStat(row.Stats[s].Id) ? mod.Values[s]
                             : rule?.Invoke(mod, row, s, percent) ?? Scale(mod.Values[s], percent);
                         value = StatConditions.Counted(name, value, state, subject, statExists, out var targets);
                         if (targets is null) yield return (id, value);
                         else foreach (string target in targets) yield return (Stat.Of(target), value);
                     }
+                }
             }
         if (game?.ItemDerivedValues(item, mods) is { } derived)
             for (int i = 0; i < derived.Length; i++)
@@ -455,10 +464,16 @@ public static class ItemModStats
     /// <summary>Resolve the same staged policy with final attributes recalculated from the active raw sources.</summary>
     public static (HashSet<uint> Inactive, IReadOnlyList<Item> Active) ResolveEquipment(
         IReadOnlyList<Worn> worn, int level, Func<IReadOnlyList<Worn>, (int Str, int Dex, int Int)> finalAttributes,
-        IReadOnlySet<uint>? previous = null, ModCatalog? mods = null)
+        IReadOnlySet<uint>? previous = null, ModCatalog? mods = null) =>
+        ResolveEquipment(worn, level, finalAttributes, previous, mods, null);
+
+    public static (HashSet<uint> Inactive, IReadOnlyList<Item> Active) ResolveEquipment(
+        IReadOnlyList<Worn> worn, int level, Func<IReadOnlyList<Worn>, (int Str, int Dex, int Int)> finalAttributes,
+        IReadOnlySet<uint>? previous, ModCatalog? mods,
+        Func<Worn, IReadOnlyList<Worn>, (int Str, int Dex, int Int)>? attributeRequirements)
     {
         if (mods is not null) worn = worn.Select(w => ApplyBaseRequirementOverrides(w, mods)).ToArray();
-        var inactive = Inactive(worn, level, finalAttributes, previous);
+        var inactive = Inactive(worn, level, finalAttributes, previous, attributeRequirements);
         return (inactive, worn.Where(w => !inactive.Contains(w.Id)).Select(w => w.Item).ToArray());
     }
 
@@ -474,23 +489,37 @@ public static class ItemModStats
     }
 
     public static HashSet<uint> Inactive(IReadOnlyList<Worn> worn, int level,
-        Func<IReadOnlyList<Worn>, (int Str, int Dex, int Int)> finalAttributes, IReadOnlySet<uint>? previous = null)
+        Func<IReadOnlyList<Worn>, (int Str, int Dex, int Int)> finalAttributes, IReadOnlySet<uint>? previous = null) =>
+        Inactive(worn, level, finalAttributes, previous, null);
+
+    static HashSet<uint> Inactive(IReadOnlyList<Worn> worn, int level,
+        Func<IReadOnlyList<Worn>, (int Str, int Dex, int Int)> finalAttributes, IReadOnlySet<uint>? previous,
+        Func<Worn, IReadOnlyList<Worn>, (int Str, int Dex, int Int)>? attributeRequirements)
     {
         var inactive = worn.Where(w => previous?.Contains(w.Id) == true).Select(w => w.Id).ToHashSet();
-        (int, int, int) Totals() => finalAttributes(worn.Where(w => !inactive.Contains(w.Id)).ToArray());
-        bool Meets(Worn w, (int Str, int Dex, int Int) t) => level >= w.Level && t.Str >= w.Strength && t.Dex >= w.Dexterity && t.Int >= w.Intelligence;
-        // 1. Back on: met by the others (an inactive item is not in the totals).
-        for (bool changed = true; changed;)
+        Worn[] Active() => worn.Where(w => !inactive.Contains(w.Id)).ToArray();
+        bool Meets(Worn w, Worn[] active, (int Str, int Dex, int Int) totals)
         {
-            changed = false;
-            if (worn.FirstOrDefault(w => inactive.Contains(w.Id) && Meets(w, Totals())) is { } back) { inactive.Remove(back.Id); changed = true; }
+            if (level < w.Level) return false;
+            var (str, dex, intel) = attributeRequirements?.Invoke(w, active) ?? (w.Strength, w.Dexterity, w.Intelligence);
+            return totals.Str >= str && totals.Dex >= dex && totals.Int >= intel;
         }
-        // 2. Off, one at a time, in equipment order, recounting after each.
-        for (bool changed = true; changed;)
+
+        // Restore one item at a time so its bonuses can qualify the next inactive item.
+        while (inactive.Count > 0)
         {
-            changed = false;
-            var totals = Totals();
-            if (worn.FirstOrDefault(w => !inactive.Contains(w.Id) && !Meets(w, totals)) is { } off) { inactive.Add(off.Id); changed = true; }
+            var active = Active();
+            var totals = finalAttributes(active);
+            if (worn.FirstOrDefault(w => inactive.Contains(w.Id) && Meets(w, active, totals)) is not { } back) break;
+            inactive.Remove(back.Id);
+        }
+        // Turn off one item at a time in equipment order, recounting after each.
+        while (true)
+        {
+            var active = Active();
+            var totals = finalAttributes(active);
+            if (active.FirstOrDefault(w => !Meets(w, active, totals)) is not { } off) break;
+            inactive.Add(off.Id);
         }
         return inactive;
     }

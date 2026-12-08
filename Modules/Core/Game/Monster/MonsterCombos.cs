@@ -275,7 +275,13 @@ public static class MonsterCombos
         foreach (int effect in effects)
             if (HasCombo(catalog, variety, effect)
                 && BuildParentAttack(player, variety, level, effect, 0, new()) is { ComboSteps: { } steps })
-                foreach (var step in steps) (children ??= []).Add(step.ChildEffect);
+                foreach (var step in steps)
+                {
+                    (children ??= []).Add(step.ChildEffect);
+                    if (step.PhaseProjectiles is { } projectiles)
+                        foreach (var shot in projectiles.Values)
+                            if (shot.Effect is int payload) children.Add(payload);
+                }
         return children;
     }
 
@@ -313,6 +319,28 @@ public static class MonsterCombos
         List<SkillCatalog.ClipNamedEvent> CombatEvents,
         List<MonsterComboControl> Controls,
         bool IsUtility);
+
+    const string OshabiBoss = "Metadata/Monsters/LeagueHarvest/Oshabi/OshabiBoss";
+    const int OshabiSacredPhase = 1;
+    static readonly IReadOnlyDictionary<int, int> OshabiProjectileEffects = new Dictionary<int, int>
+    {
+        [OshabiSacredPhase] = 11336,
+        [4] = 11337, // Wild
+        [2] = 11338, // Primal
+        [3] = 11339, // Vivid
+    };
+
+    static bool OshabiProjectileParent(MonsterCatalog.Variety variety, int effect) =>
+        variety.Id == OshabiBoss && effect is 11309 or 11315;
+
+    const string PoorjoyHyseria = "Metadata/Monsters/DemonModular/DemonFemaleRangedMapBoss";
+
+    internal static bool HyseriaProjectilePayload(MonsterCatalog.Variety variety, int effect) =>
+        variety.Id == PoorjoyHyseria && effect is >= 1840 and <= 1843;
+
+    // Both Snipe starters use the same hand events, but each starter owns a different pair of geometry effects.
+    static int HyseriaLeftProjectile(MonsterCatalog.Variety variety, int parentEffect) =>
+        variety.Id == PoorjoyHyseria ? parentEffect switch { 8069 => 1840, 8070 => 1842, _ => -1 } : -1;
 
     static VarietyCombos ResolveVariety(SkillCatalog catalog, MonsterCatalog.Variety variety)
     {
@@ -352,7 +380,8 @@ public static class MonsterCombos
             allCandidates.Add(new(effect, id, at, isNullAnim, StemTokens(id, varTokens), new HashSet<string>(SplitTokens(id), StringComparer.OrdinalIgnoreCase)));
         }
 
-        if (parentEffects.Count == 0 || (allCandidates.Count == 0 && !MonsterKitHooks.HasComboProviders))
+        if (parentEffects.Count == 0 || (allCandidates.Count == 0 && !MonsterKitHooks.HasComboProviders
+            && !parentEffects.Any(p => OshabiProjectileParent(variety, p.Effect))))
             return VarietyCombos.Empty;
 
         // Prefer Animation=NULL candidates (matching client ExecuteTriggered +0x1e8=1 design); fall back to strict payload ActionTypes.
@@ -406,6 +435,36 @@ public static class MonsterCombos
                 string en = NormalizeEventName(ev.Name);
                 if (!groups.TryGetValue(en, out var list)) groups[en] = list = [];
                 list.Add(ev);
+            }
+
+            if (OshabiProjectileParent(variety, pi.Effect)
+                && OshabiProjectileEffects.Values.All(effects.Contains)
+                && groups.TryGetValue("contact", out var contacts))
+            {
+                var releases = contacts.OrderBy(e => e.Ms)
+                    .Select(e => new ResolvedComboEvent(e.Name, e.Ms, (double)e.Ms / pi.ClipLengthMs,
+                        OshabiProjectileEffects[OshabiSacredPhase], MonsterComboDispatch.Projectile, e.Point))
+                    .ToArray();
+                resolvedParents[pi.Effect] = new(pi.Effect, pi.ClipAnimation, pi.ClipLengthMs, releases, pi.Controls);
+                boundChildren.UnionWith(OshabiProjectileEffects.Values);
+                continue;
+            }
+
+            int leftEffect = HyseriaLeftProjectile(variety, pi.Effect);
+            if (leftEffect >= 0 && effects.Contains(leftEffect) && effects.Contains(leftEffect + 1)
+                && groups.ContainsKey("proj_left") && groups.ContainsKey("proj_right"))
+            {
+                var handEvents = pi.CombatEvents
+                    .Where(e => NormalizeEventName(e.Name) is "proj_left" or "proj_right")
+                    .OrderBy(e => e.Ms)
+                    .Select(e => new ResolvedComboEvent(e.Name, e.Ms, (double)e.Ms / pi.ClipLengthMs,
+                        NormalizeEventName(e.Name) == "proj_left" ? leftEffect : leftEffect + 1,
+                        MonsterComboDispatch.Projectile, e.Point))
+                    .ToArray();
+                resolvedParents[pi.Effect] = new(pi.Effect, pi.ClipAnimation, pi.ClipLengthMs, handEvents, pi.Controls);
+                boundChildren.Add(leftEffect);
+                boundChildren.Add(leftEffect + 1);
+                continue;
             }
 
             // Tier-1 module overrides via MonsterKitHooks.AddComboBindings (zero-cost when empty).
@@ -627,29 +686,51 @@ public static class MonsterCombos
         var childCache = new Dictionary<int, MonsterAttack?>();
         var steps = new List<MonsterComboStep>(parent.Events.Count);
         double maxReach = 0;
+        bool hyseria = HyseriaLeftProjectile(variety, parentEffect) >= 0;
+
+        MonsterAttack? BuildChild(int effect, MonsterComboDispatch dispatch)
+        {
+            if (childCache.TryGetValue(effect, out var cached)) return cached;
+            if (!childSkillIds.TryGetValue(effect, out ushort skillId))
+            {
+                skillId = (ushort)(ChildSkillIdBase + childSkillIds.Count);
+                childSkillIds[effect] = skillId;
+            }
+            return childCache[effect] = BuildChildAttack(player, variety, level, effect, skillId, dispatch);
+        }
+
+        bool oshabi = OshabiProjectileParent(variety, parentEffect);
+        Dictionary<int, MonsterAttack>? phaseProjectiles = null;
+        if (oshabi)
+        {
+            phaseProjectiles = new(OshabiProjectileEffects.Count);
+            foreach (var (phase, effect) in OshabiProjectileEffects)
+            {
+                if (BuildChild(effect, MonsterComboDispatch.Projectile) is not { Projectile: not null } shot)
+                    return null;
+                phaseProjectiles.Add(phase, shot);
+            }
+        }
 
         foreach (var ev in parent.Events)
         {
-            if (!childCache.TryGetValue(ev.ChildEffect, out var childAttack))
-            {
-                ushort childSkillId;
-                if (!childSkillIds.TryGetValue(ev.ChildEffect, out childSkillId))
-                {
-                    childSkillId = (ushort)(ChildSkillIdBase + childSkillIds.Count);
-                    childSkillIds[ev.ChildEffect] = childSkillId;
-                }
-                childAttack = BuildChildAttack(player, variety, level, ev.ChildEffect, childSkillId, ev.Dispatch);
-                childCache[ev.ChildEffect] = childAttack;
-            }
+            var childAttack = BuildChild(ev.ChildEffect, ev.Dispatch);
             if (childAttack is null) continue;
             if (childAttack.Range > maxReach) maxReach = childAttack.Range;
-            steps.Add(new(ev.EventName, ev.Ms, ev.Fraction, ev.ChildEffect, childAttack, ev.Dispatch, ev.Point));
+            var attack = hyseria
+                ? childAttack with { Release = new(parent.ClipAnimation, ev.Fraction, ev.Point, FacesAway: false) }
+                : childAttack;
+            steps.Add(new(ev.EventName, ev.Ms, ev.Fraction, ev.ChildEffect, attack, ev.Dispatch, ev.Point)
+            {
+                PhaseProjectiles = phaseProjectiles,
+            });
         }
 
         if (steps.Count == 0) return null;
 
         bool isSpell = SkillCatalog.ActionTypeId(parentEffect)?.StartsWith("EmptyActionSpell", StringComparison.Ordinal) == true;
-        double seconds = Math.Clamp(parent.ClipLengthMs / 1000.0, 0.35, 12.0);
+        int durationMs = hyseria || oshabi ? catalog.CastTimeMs(parentEffect) : parent.ClipLengthMs;
+        double seconds = Math.Clamp(durationMs / 1000.0, 0.35, 12.0);
         double reach = maxReach > 0 ? Math.Min(maxReach, Math.Max(variety.AggroRange, 45)) : Math.Min(variety.AggroRange, 32);
         if (reach < 12) reach = Math.Min(Math.Max(variety.AttackRange, 18), Math.Max(variety.AggroRange, 22));
 
@@ -707,6 +788,22 @@ public static class MonsterCombos
 
         if (dispatch == MonsterComboDispatch.Projectile)
         {
+            if (variety.Id == OshabiBoss && childEffect is >= 11336 and <= 11339)
+                return BuildOshabiProjectile(catalog, variety, level, childEffect, raw);
+
+            if (HyseriaProjectilePayload(variety, childEffect)
+                && ClientTables.TableOrNull("GeometryProjectiles")?.Row(childEffect - 1840 + 17) is { } geometry
+                && ClientTables.Table("Projectiles").Row(geometry.Int("Projectile")) is { } projectile
+                && projectile.Text("Id") is { } metadata)
+            {
+                var geometryShot = new SkillCatalog.MonsterProjectileInfo(metadata, projectile.Int("ProjectileSpeed"), false,
+                    projectile.Int("CollisionRadius"))
+                {
+                    AimOffsetRadians = geometry.Int("__col12") * Math.PI / 180,
+                };
+                return raw with { Projectile = geometryShot, ReleaseEffect = childEffect };
+            }
+
             // No 0x1ce goes out for a projectile step, so the client draws nothing of its own: a variation shot (a mortar
             // the client would draw from the action) must be the server's object (Variation 0), as in MonsterKits.
             var shaped = BossKits.Shaped(player, variety, level, childEffect, raw);
@@ -717,6 +814,9 @@ public static class MonsterCombos
             // Fallback: if a projectile child has damage but no resolved Projectile row, still fire as area/ranged hit.
             return !raw.Damage.IsZero ? raw with { AreaRadius = Math.Max(raw.AreaRadius, 14) } : null;
         }
+
+        if (childEffect is >= 5077 and <= 5080 && DaressoReaveGeometry(childEffect) is { } reave)
+            return raw with { Range = reave.Radius, AreaRadius = reave.Radius };
 
         // TriggeredAction (GeometryAttack, GeometrySpell, GeometryTrigger, EffectDriven*, TriggerBeam, ExecuteGEAL, Melee)
         if (raw.Damage.IsZero && raw.Projectile is null && raw.Summon is null && raw.Ground is null
@@ -748,6 +848,44 @@ public static class MonsterCombos
         return raw;
     }
 
+    static (int Radius, int Angle)? DaressoReaveGeometry(int effect)
+    {
+        // Effects 5077–5080 bind GeometryAttack 401–404 in the same order.
+        var row = ClientTables.TableOrNull("GeometryAttack")?.Row(401 + effect - 5077);
+        return row is { } shape ? (shape.Int("__col6"), shape.Int("__col23")) : null;
+    }
+
+    static MonsterAttack? BuildOshabiProjectile(SkillCatalog catalog, MonsterCatalog.Variety variety,
+        byte level, int effect, MonsterAttack raw)
+    {
+        string colour = effect switch { 11336 => "Orange", 11337 => "Red", 11338 => "Blue", _ => "Green" };
+        if (catalog.Projectile("Metadata/Projectiles/HarvestOshabiBasicProjectile" + colour) is not { } art)
+            return null;
+        var projectile = new SkillCatalog.MonsterProjectileInfo(art.Id, art.Speed, false,
+            catalog.ProjectileContactCells(art.Id) ?? 2);
+        var native = GolemData.Skill(catalog, effect, level);
+        int Get(uint stat) => native.Stats.GetValueOrDefault(stat);
+        var damage = raw.Damage;
+        if (damage.IsZero && Monsters.BaseDamage(variety, level) is { } baseDamage)
+            damage = DamagePacket.Of(DamageType.Physical, baseDamage.Min, baseDamage.Max).Scale(native.Multiplier);
+        var conversion = new DamageConversion()
+            .AddSkill(DamageType.Physical, DamageType.Fire, Get(Stat.SkillPhysicalDamagePctToConvertToFire))
+            .AddSkill(DamageType.Physical, DamageType.Cold, raw.SkillPhysicalToCold)
+            .AddSkill(DamageType.Physical, DamageType.Lightning, Get(Stat.SkillPhysicalDamagePctToConvertToLightning))
+            .AddSkill(DamageType.Physical, DamageType.Chaos, Get(Stat.SkillPhysicalDamagePctToConvertToChaos));
+        return raw with
+        {
+            Damage = damage.Convert(conversion).Round(),
+            SkillPhysicalToCold = 0,
+            Projectile = projectile with { Variation = 0 },
+            ReleaseEffect = effect,
+            HinderChance = Get(Stat.SpellsChanceToHinderOnHitPct),
+        };
+    }
+
+    internal static MonsterAttack ProjectileForPhase(MonsterComboStep step, int phase) =>
+        step.PhaseProjectiles?.GetValueOrDefault(phase) ?? step.ChildAttack;
+
     /// <summary>Scales a combo parent's duration and every child step's <see cref="MonsterComboStep.ChildAttack"/>
     /// using <paramref name="scaleChild"/> (for <see cref="MonsterModEffects"/> in <c>BossKits</c> / <c>MonsterKits</c>).</summary>
     public static MonsterAttack ScaleComboAttack(
@@ -757,8 +895,13 @@ public static class MonsterCombos
     {
         if (parent.ComboSteps is not { Count: > 0 } steps) return parent;
         var scaled = new MonsterComboStep[steps.Count];
+        var phaseProjectiles = steps[0].PhaseProjectiles?.ToDictionary(p => p.Key, p => scaleChild(p.Value));
         for (int i = 0; i < steps.Count; i++)
-            scaled[i] = steps[i] with { ChildAttack = scaleChild(steps[i].ChildAttack) };
+            scaled[i] = steps[i] with
+            {
+                ChildAttack = phaseProjectiles?.GetValueOrDefault(OshabiSacredPhase) ?? scaleChild(steps[i].ChildAttack),
+                PhaseProjectiles = phaseProjectiles,
+            };
         var repDamage = scaled.FirstOrDefault(static s => !s.ChildAttack.Damage.IsZero)?.ChildAttack.Damage ?? DamagePacket.Empty;
         return parent with
         {
@@ -994,7 +1137,8 @@ public static class MonsterCombos
         if (MonsterKitHooks.HasClipObservers)
             MonsterKitHooks.NotifyClipEvent(player, id, m, parentEffect, step.EventName, AreaTime(player));
 
-        var child = step.ChildAttack;
+        var child = step.PhaseProjectiles is not null && m.States?.TryGet("current_colour", out int phase) == true
+            ? ProjectileForPhase(step, phase) : step.ChildAttack;
         (int X, int Y)? customOrigin = eventOrigin != monsterPos ? eventOrigin : null;
 
         switch (step.Dispatch)
@@ -1011,7 +1155,26 @@ public static class MonsterCombos
                         : null)) return;
 
                 var hitCenter = child.AreaAtSelf ? eventOrigin : (customOrigin ?? stepAim);
-                if (child.AreaRadius > 0)
+                if (parentEffect == 5076 && step.ChildEffect is >= 5077 and <= 5080)
+                {
+                    if (DaressoReaveGeometry(step.ChildEffect) is not { } geometry) return;
+                    var direction = GroundSlamWave.Direction(monsterPos, stepAim);
+                    double radius = geometry.Radius * m.Effects.AreaScaleFactor;
+                    double edge = Math.Cos(geometry.Angle * Math.PI / 360);
+                    bool InReaveArc((int X, int Y) point)
+                    {
+                        double x = point.X - monsterPos.X, y = point.Y - monsterPos.Y;
+                        double square = x * x + y * y;
+                        return square <= radius * radius
+                            && x * direction.X + y * direction.Y >= Math.Sqrt(square) * edge;
+                    }
+                    var instance = player.Instance;
+                    await Task.WhenAll(instance.Presence.PlayersExcept(player.Id).Prepend(player)
+                        .Where(target => !target.Closed && !target.LeavingArea && ReferenceEquals(target.Instance, instance))
+                        .Select(target => ArenaHazards.Hit(target, id, m, child, InReaveArc,
+                            () => MonsterActionCurrent(player, id, m, action))));
+                }
+                else if (child.AreaRadius > 0)
                     await MonsterAreaHit(player, id, m, child, action, hitCenter, child.AreaRadius * m.Effects.AreaScaleFactor, seq);
                 else if (child.Projectile is { } trigProj)
                     LaunchMonsterProjectile(player, id, m, child, trigProj, action, orderedAim: stepAim, sequence: seq, releasedFrom: customOrigin);

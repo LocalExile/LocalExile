@@ -19,6 +19,7 @@ public static class ChargeBuffs
         (ChargeType.Frenzy, false) => 27,
         (ChargeType.Endurance, false) => 28,
         (ChargeType.Power, false) => 29,
+        (ChargeType.Brine, false) => 30,
         (ChargeType.Endurance, true) => 1757,
         (ChargeType.Frenzy, true) => 1758,
         (ChargeType.Power, true) => 1759,
@@ -35,10 +36,11 @@ public static class ChargeBuffs
     public static string Apply(ChargeSession.BuffChange change, Player player, Func<ChargeType, ushort?>? art = null)
     {
         var buffs = player.Area.Buffs;
-        ushort row = Row(change.Type, change.Converted), other = Row(change.Type, !change.Converted);
-        buffs.Clear(player.Id, other, player.Id);
+        ushort row = Row(change.Type, change.Converted);
+        if (change.Type != ChargeType.Brine)
+            buffs.Clear(player.Id, Row(change.Type, !change.Converted), player.Id);
         if (change.Count <= 0) { buffs.Clear(player.Id, row, player.Id); return $"{Id(change.Type)} off"; }
-        buffs.Set(player.Id, new(row, player.Id, Visual: change.Converted ? null : art?.Invoke(change.Type),
+        buffs.Set(player.Id, new(row, player.Id, Visual: change.Converted || change.Type == ChargeType.Brine ? null : art?.Invoke(change.Type),
             U68: change.Remaining is double s ? Buff.Seconds(s) : null, Stacks: (ushort)Math.Clamp(change.Count, 0, ushort.MaxValue)));
         return $"{Id(change.Type, change.Converted)} (BuffDefinitions row {row}) × {change.Count}"
             + (change.Remaining is double left ? $", {left:0.###} s" : ", no duration");

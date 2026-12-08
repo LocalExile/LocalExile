@@ -926,6 +926,9 @@ public static partial class Game
                 stats[Stat.ProjectileSpeedPlusPct] = OrbitingBallLightningSpeedPercent(playerStats.GetValueOrDefault, OwnPanel);
             else if (GatewayProjectileSkillProfiles.IsSelfThrownSpectralWeapon(skills.EffectId(effect)))
                 stats[Stat.ProjectileSpeedPlusPct] = SpectralThrowSpeedPercent(playerStats.GetValueOrDefault, OwnPanel);
+            if (projectileAttack && ArrowsFor(player, effect) && ChargesOf(player).PreparedFrenzyArrows is > 0 and var preparedArrows)
+                stats[Stat.NumberOfAdditionalArrows] = ActorScale.Add(Stat.NumberOfAdditionalArrows,
+                    stats.GetValueOrDefault(Stat.NumberOfAdditionalArrows), preparedArrows);
             ApplyProjectilePanelStats(effect, stats);
             // These native actions read the derived fall speed directly from the network skill record.
             var summon = SummonData.Find(effectId);
@@ -1455,7 +1458,8 @@ public static partial class Game
         // A gem's attributes come from its percentage shares and the level requirement, at the gem's level clamped to its cap
         // (a corrupted level 21 gem keeps level 20's requirement; 0x142476710). The client checks them against
         // virtual_*_for_requirements, which are the attributes unless something overrides them (/set_stat).
-        var (str, dex, intel) = GemAttributeRequirements(player, gem, type, effect);
+        var (str, dex, intel) = GemAttributeRequirements(player, gem, type, effect,
+            snapshot?.AttributeRequirementsPct ?? AttributeRequirementsPct(player));
         foreach (var (need, attr, has) in new[] { (str, Stat.Strength, snapshot?.Strength ?? RequirementAttribute(player, Stat.Strength, player.Pools.Strength)),
             (dex, Stat.Dexterity, snapshot?.Dexterity ?? RequirementAttribute(player, Stat.Dexterity, player.Pools.Dexterity)),
             (intel, Stat.Intelligence, snapshot?.Intelligence ?? RequirementAttribute(player, Stat.Intelligence, player.Pools.Intelligence)) })
@@ -2154,13 +2158,13 @@ public static partial class Game
             ending = EndNonRighteousFireSkillEffectsLocked(player, ended);
             // Non-Righteous-Fire cleanup can change the stats that qualify RF, so evaluate its exact lease after that
             // dependency. The check still uses the original gone id, independently of the current-row filter.
-            if (player.RighteousFire is { } rf && gone.Contains(rf.Skill) && !RighteousFireCurrentLocked(player, rf))
+            if (player.RighteousFire is { SelfBurnOnly: false } rf && gone.Contains(rf.Skill) && !RighteousFireCurrentLocked(player, rf))
                 expectedRf = rf;
         }
         else
         {
             // RF-only stale cleanup must not call the shared helper: it also reconciles unrelated owners.
-            if (player.RighteousFire is { } rf && gone.Contains(rf.Skill) && !RighteousFireCurrentLocked(player, rf))
+            if (player.RighteousFire is { SelfBurnOnly: false } rf && gone.Contains(rf.Skill) && !RighteousFireCurrentLocked(player, rf))
                 expectedRf = rf;
             if (expectedRf is null) return;
             ending = (new List<AuraCatalog.Aura>(), false);

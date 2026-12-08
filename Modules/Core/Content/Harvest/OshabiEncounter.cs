@@ -14,7 +14,7 @@ namespace GameServer.Modules.Harvest;
 /// she cannot be damaged. Her death sets HarvestOshabiDefeated for the players present and opens the Groveseed Altar.
 /// The encounter is the instance's, saved in its content state.
 /// </summary>
-public static class OshabiEncounter
+public static partial class OshabiEncounter
 {
     public const string AreaId = "HarvestLeagueBoss";
     public const string TreeType = "Metadata/Terrain/Leagues/Harvest/Objects/SoulTree";
@@ -30,6 +30,14 @@ public static class OshabiEncounter
     static readonly HashSet<int> AddRows = [HammerVine, Groveguard, PrimalGroveguard, VolatileOrchard, RootWall];
     // [G] Her Emerge: oshabiboss.ot hands the camera back 5.5 s after emerge 1. A colour change: soultree.ot's SwapTo*
     // functions end 3 s after the change.
+    // The buff rows identify the affected damage sources; the local magnitude is encounter tuning.
+    const int ColourMaladyIncreasedDamage = 25;
+    static readonly IReadOnlyDictionary<uint, int> PrimalMalady =
+        new Dictionary<uint, int> { [Stat.DamageTakenPlusPctFromOshabiPrimalSkills] = ColourMaladyIncreasedDamage };
+    static readonly IReadOnlyDictionary<uint, int> VividMalady =
+        new Dictionary<uint, int> { [Stat.DamageTakenPlusPctFromOshabiVividSkills] = ColourMaladyIncreasedDamage };
+    static readonly IReadOnlyDictionary<uint, int> WildMalady =
+        new Dictionary<uint, int> { [Stat.DamageTakenPlusPctFromOshabiWildSkills] = ColourMaladyIncreasedDamage };
     const double EmergeSeconds = 5.5, TransitionSeconds = 3;
     // [G] The colour changes at 75, 50 and 25% life.
     static readonly int[] Thresholds = [75, 50, 25];
@@ -47,6 +55,7 @@ public static class OshabiEncounter
         public SacredGrove.GroveObject Tree { get; set; } = new();
         public SacredGrove.GroveObject? Altar { get; set; }
         public List<(int X, int Y)> VineEnds { get; set; } = [];
+        public List<(int X, int Y)> BloomRoots { get; set; } = [];
         public int Level { get; set; }
         public bool AltarOn { get; set; }
         public string Log { get; set; } = "Oshabi";
@@ -69,6 +78,8 @@ public static class OshabiEncounter
         public volatile bool Running;
         /// <summary>When the current colour's adds come (Clock seconds), NaN when none are due.</summary>
         public double AddsAt = double.NaN;
+        public double NextCrown = double.NaN;
+        public CrownCast? Crown;
     }
 
     static readonly RuleTable<InstanceState, Encounter> Encounters = new();
@@ -83,7 +94,15 @@ public static class OshabiEncounter
     {
         public void Dispose()
         {
-            foreach (var (_, e) in Encounters) e.Running = false;
+            foreach (var (instance, e) in Encounters)
+            {
+                e.Running = false;
+                var members = instance.Presence.InGamePlayers().Where(player => ReferenceEquals(player.Instance, instance)).ToArray();
+                foreach (var player in members)
+                    _ = ReleasePlayerDebuff(player, e);
+                if (members.FirstOrDefault() is { } runner && e.State is { } state)
+                    _ = ClearCrown(runner, e, state.Boss);
+            }
             Encounters.Clear();
             Presented.Clear();
         }
@@ -166,6 +185,7 @@ public static class OshabiEncounter
                 States = { ["progression"] = 9, ["interactable"] = 1, ["unlocked"] = 1 },
             },
             VineEnds = [.. roomObjects.Where(o => o.Type == VineEndType).Select(o => (o.X, o.Y))],
+            BloomRoots = [.. roomObjects.Where(o => IsBloomRoot(o.Type)).Select(o => (o.X, o.Y)).Distinct()],
             Level = Math.Clamp(level, 1, 100), AltarOn = options.Altar, Log = options.Log, Colours = colours,
         };
         if (options.Altar && objects.ContainsKey(AltarType))
@@ -381,6 +401,10 @@ public static class OshabiEncounter
             if (double.IsNaN(e.AddsAt) && boss.LifePhases is { Active: false } phases) begun = phases.Begin(boss.Life, boss.MaxLife);
         }
         if (dead) { await Death(player, e, state); return; }
+        if (begun)
+            await ClearCrown(player, e, state.Boss);
+        else if (state.Emerged && double.IsNaN(e.AddsAt))
+            await StepCrown(player, e, state, boss!, now);
         var tree = state.Tree;
         if (!double.IsNaN(e.AddsAt))
         {
@@ -393,7 +417,9 @@ public static class OshabiEncounter
                 await SetStates(player, state, (tree, "oshabi_emerge", 2));
                 await BossStates(player, state.Boss, ("emerge", 2));
             }
-            await Adds(player, e, state, state.Colours[state.Stage]);
+            int colour = state.Colours[state.Stage];
+            await ApplyColourMalady(player, e, state.Boss, colour);
+            await Adds(player, e, state, colour);
             if (player.Area.Monsters.TryGetValue(state.Boss, out var liveBoss)) liveBoss.LifePhases?.Finish();
             Keep(player, state);
             return;
@@ -409,8 +435,10 @@ public static class OshabiEncounter
             Console.WriteLine($"[harvest] {state.Log} at {lifePercent}%: colour {ended} -> {colour}");
             await SetStates(player, state, (tree, Energy[colour], 12), (tree, "current_colour", colour), (tree, "next_colour", next));
             await BossStates(player, state.Boss, ("current_colour", colour));
+            await ApplyColourMalady(player, e, state.Boss, colour);
             return;
         }
+        await ApplyColourMalady(player, e, state.Boss, state.Colours[state.Stage]);
         // The next colour's energy fills (12 stages, one per tick) as her life falls to the next threshold.
         if (state.Stage + 1 >= state.Colours.Count || state.Stage >= Thresholds.Length) return;
         int from = state.Stage == 0 ? 100 : Thresholds[state.Stage - 1], to = Thresholds[state.Stage];
@@ -418,6 +446,30 @@ public static class OshabiEncounter
         string energy = Energy[state.Colours[state.Stage + 1]];
         int current = tree.States.GetValueOrDefault(energy);
         if (target > current) await SetStates(player, state, (tree, energy, current + 1));
+    }
+
+    internal static (ushort Row, IReadOnlyDictionary<uint, int> Stats)? ColourMalady(int colour) => colour switch
+    {
+        Blue => ((ushort)1604, PrimalMalady),
+        Green => ((ushort)1605, VividMalady),
+        Red => ((ushort)1606, WildMalady),
+        _ => null,
+    };
+
+    static async Task ApplyColourMalady(Player player, Encounter encounter, uint boss, int colour)
+    {
+        var malady = ColourMalady(colour);
+        foreach (var member in SacredGrove.Members(player))
+        {
+            if (malady is { } active && member.PlayerLife > 0)
+            {
+                if (HasPlayerDebuff(member, active.Row)) continue;
+                await ReleasePlayerDebuff(member, encounter);
+                await HoldPlayerDebuff(member, encounter, active.Row, boss, active.Stats);
+            }
+            else
+                await ReleasePlayerDebuff(member, encounter);
+        }
     }
 
     // The seed colour (HarvestTables: 1 Wild red, 2 Vivid green, 3 Primal blue) of a phase's Harvest monsters; the Sacred
@@ -491,6 +543,7 @@ public static class OshabiEncounter
     static async Task Death(Player player, Encounter e, Saved state)
     {
         e.Running = false;
+        await ClearCrown(player, e, state.Boss);
         e.AddsAt = double.NaN;
         state.Done = true;
         Keep(player, state);
@@ -498,7 +551,10 @@ public static class OshabiEncounter
         Console.WriteLine($"[harvest] {state.Log} defeated; {DefeatedFlag} for {string.Join(", ", members.Select(CharacterName))}");
         await SetStates(player, state, (state.Tree, "oshabi_death", 1), (state.Tree, "reset_colour", 1));
         foreach (var member in members)
+        {
+            await ReleasePlayerDebuff(member, e);
             await SetQuestFlags(member, [DefeatedFlag]);
+        }
         if (state.AltarOn && state.Altar is { } altar)
             await SetStates(player, state, (altar, "visible", 1), (altar, "enabled", 1));
         uint[] adds;

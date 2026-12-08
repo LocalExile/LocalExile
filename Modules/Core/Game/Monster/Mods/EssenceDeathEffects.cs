@@ -88,13 +88,19 @@ public static partial class Game
         foreach (var (stat, accept) in EssenceDeathSources)
             if (source.Effects[stat] is > 0 and var v && EssenceDeathDefinitionFor(v, accept) is { } d)
                 (definitions ??= []).Add(d);
-        var map = source.Rarity == MonsterRarity.Rare && !MonsterGivesNoRewards(source) ? MapModsOf(player) : null;
+        bool eligibleRare = source.Rarity == MonsterRarity.Rare && !MonsterGivesNoRewards(source);
+        var map = eligibleRare ? MapModsOf(player) : null;
         int volatileChance = map?.Get(Stat.MapRareMonsterVolatileOnDeathPct) ?? 0;
         if (volatileChance > 0 && EssenceDeathDefinitionFor(21, UberMapVolatileCore) is { } core
             && RandomRolls.Chance(volatileChance, 100, AreaRng(player)))
             (definitions ??= []).Add(core);
-        int fractureChance = source is { Variety.Supported: true } && source.Effects[Stat.MonsterDoNotFracture] == 0
-            ? map?.Get(Stat.MapRareMonsterFractureOnDeathChancePct) ?? 0 : 0;
+        int fractureChance = 0;
+        if (eligibleRare && source is { Variety.Supported: true } && source.Effects[Stat.MonsterDoNotFracture] == 0)
+        {
+            // Voyage cells project their own map modifiers to their monsters at spawn.
+            fractureChance = source.Effects[Stat.MapRareMonsterFractureOnDeathChancePct];
+            if (fractureChance == 0) fractureChance = map?.Get(Stat.MapRareMonsterFractureOnDeathChancePct) ?? 0;
+        }
         // The map modifier gives the probability. The local implementation uses four ordinary copies.
         if (fractureChance > 0 && source.Variety is { } variety && RandomRolls.Chance(fractureChance, 100, AreaRng(player)))
             (definitions ??= []).Add(new(variety.Row, 4) { Fractured = true });

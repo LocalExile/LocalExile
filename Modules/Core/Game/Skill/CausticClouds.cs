@@ -201,7 +201,8 @@ public static partial class Game
             if (!DamageGroundsByArea.TryGetValue(owner.Area, out var state)) return false;
             long at = ProjectileRuntime.Time(now);
             var point = Vector(position);
-            return state.Grounds.Any(ground => ground.ChillStats is not null && ground.Start <= at && at < ground.End
+            return state.Grounds.Any(ground => ground.ChillStats is not null && ground.Siphoning is null
+                && ground.Start <= at && at < ground.End
                 && ground.Source.Active && ReferenceEquals(ground.Source.Player, owner)
                 && GroundCoversPoint(ground, point, GroundRadiusAt(ground, at)));
         }
@@ -213,7 +214,8 @@ public static partial class Game
             var atCell = Vector(target.Walk.Position(now));
             foreach (var ground in state.Grounds)
             {
-                if (ground.ChillStats is null || !ActiveDamageGround(ground) || ground.Start > at || at >= ground.End) continue;
+                if (ground.ChillStats is null || ground.Siphoning is not null || !ActiveDamageGround(ground)
+                    || ground.Start > at || at >= ground.End) continue;
                 if (GroundCoversPoint(ground, atCell, GroundRadiusAt(ground, at))) return true;
             }
             return false;
@@ -586,7 +588,7 @@ public static partial class Game
                 int siphoning = Accrue(exposure.Siphoning, ref carry.Siphoning);
                 int damage = ActorScale.Saturate((long)fire + cold + chaos + physical + desecrated + wallPrimary + wallSecondary + siphoning);
                 if (damage == 0) continue;
-                int lifeDamage = AbsorbMonsterEnergyShieldLocked(area, monster, damage, ActorScale.Saturate((long)chaos + desecrated), at);
+                int lifeDamage = ApplyMonsterDotEnergyShieldLocked(area, monster, damage, ActorScale.Saturate((long)chaos + desecrated), at);
                 if (lifeDamage <= 0) continue;
                 int groundDamage = Math.Max(Math.Max(physical, desecrated), Math.Max(fire, Math.Max(cold, chaos)));
                 var source = (siphoning > Math.Max(groundDamage, Math.Max(wallPrimary, wallSecondary)) ? exposure.Siphoning

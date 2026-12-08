@@ -31,6 +31,50 @@ public static partial class Game
         bool critical, bool blocked, double now, IReadOnlyDictionary<uint, int> stats, uint? source = null) =>
         ApplyPlayerAilmentsLocked(player, baseHit, taken, critical, blocked, now, stats, default, source);
 
+    // Sign of the Sin Eater's BuffTemplates row 287. Use the current aura source on contact so a swap or
+    // departure takes effect without waiting for another aura tick.
+    internal static Player ElementalAilmentRecipient(Player target, double now, bool enemy)
+    {
+        if (!enemy || target.Instance is not { } instance || target.Pools.ImmuneToAllyBuffAuras) return target;
+        var at = target.Walk.Position(now);
+        const int radius = 60;
+        Player? nearest = null;
+        double nearestDistance = radius;
+        foreach (var peer in instance.PlayersExcept(target.Id))
+        {
+            if (!ReferenceEquals(peer.Area, target.Area) || peer.PlayerLife == 0 || peer.Pools.BuffAurasDoNotReachAllies)
+                continue;
+            double distance = Dist(at, peer.Walk.Position(now));
+            if (distance > nearestDistance || distance == nearestDistance && nearest is not null && peer.Id > nearest.Id
+                || SourceStat(peer, Stat.RedirectElementalAilmentsToAuraOwner) == 0) continue;
+            (nearest, nearestDistance) = (peer, distance);
+        }
+        return nearest ?? target;
+    }
+
+    static DamagePacket RedirectedElementalAilmentDamage(Player recipient, SpawnedMonster enemy, DamagePacket rolled, double now,
+        IReadOnlyDictionary<uint, int> stats, bool attack, bool spell, bool ranged, bool projectile)
+    {
+        int Get(uint key) => stats.GetValueOrDefault(key);
+        var shifted = PlayerDamageTaken.Shift(rolled, Get);
+        var resisted = HitRollsFor(stats).MitigateIncomingHit(shifted, type =>
+            new DamageModel.ResistanceValue(Resistance(recipient, type), MaxResistance(recipient, type),
+                Penetration: Math.Max(0, MonsterPenetration(enemy.Effects, type))), recipient.IncomingHitRandom);
+        var immune = PlayerImmunities(recipient, stats);
+        bool armourRelevant = resisted.Components.Any(c => !immune.Contains(c.Type)
+            && c.Range.Min > 0 && PlayerHitMitigation.ArmourPercent(recipient.Pools, c.Type, Get) > 0);
+        int armour = IncomingArmourLocked(recipient, armourRelevant, recipient.RecentEnemyHits.Count(now), stats, projectile)
+            .EffectiveArmour;
+        return resisted.Select((type, range) =>
+        {
+            if (immune.Contains(type) || DamageTypes.IsElemental(type) && Get(Stat.BaseElementalDamageHeals) != 0)
+                return default;
+            int taken = TakenAfterResistance(recipient, type, (int)Math.Round(range.Min), armour, stats, attack, ranged, spell);
+            taken = FortificationDamageTakenLocked(recipient, taken, now, stats);
+            return new(taken, taken);
+        });
+    }
+
     internal static bool BlockedByCursedEnemyAilmentImmunity(SpawnedMonster attacker,
         IReadOnlyDictionary<uint, int> playerStats, double now) =>
         playerStats.GetValueOrDefault(Stat.CannotReceiveElementalAilmentsFromCursedEnemies) != 0
@@ -244,7 +288,7 @@ public static partial class Game
                 double rawIgnite = player.ElementalAilments.AdvanceRaw(from, until, Get,
                     source => DamageTakenFromBlindedPct(player, source, stats)
                         + DamageTakenFromMonster(player.Area.Monsters.GetValueOrDefault(source), stats),
-                    letheFactor, PaidChannelSuppressesShock(player));
+                    letheFactor, PaidChannelSuppressesShock(player), FireDamageTime(player, Get));
                 if (cannotBeDamaged) rawIgnite = 0;
                 int shiftedLife = ApplyShiftedOverTimeDamageLocked(player, DamageType.Fire, rawIgnite, from, until,
                     stats, immunities, out damage, out _);
@@ -253,13 +297,14 @@ public static partial class Game
             else
             {
                 damage = player.ElementalAilments.Advance(from, until, Get, Resistance(player, DamageType.Fire),
-                    MaxResistance(player, DamageType.Fire), immunities.Contains(DamageType.Fire), GuardDamageOverTime(player, DamageType.Fire),
+                    MaxResistance(player, DamageType.Fire), immunities.Contains(DamageType.Fire),
+                    FireDamageTime(player, Get, GuardDamageOverTime(player, DamageType.Fire)),
                     source => DamageTakenFromBlindedPct(player, source, stats)
                         + DamageTakenFromMonster(player.Area.Monsters.GetValueOrDefault(source), stats), letheFactor,
                     PaidChannelSuppressesShock(player));
                 if (Get(Stat.BaseCannotBeDamaged) > 0) damage = 0;
                 damage = PlayerTakenOverTime(player, damage, Get, ref player.NonChaosDotTakenCarry,
-                    IncomingResourceDefences.LessTakenPct(player.Pools, Get));
+                    IncomingResourceDefences.LessTakenPct(player.Pools, Get), finalTakenPct: Get(Stat.DivinityElementalDamageTakenPlusPctFinal));
                 lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + (player.Immune ? 0
                     : DamagePlayerNonChaosOverTime(player, DamageType.Fire, damage, until, Get)));
             }
@@ -631,7 +676,7 @@ public static partial class Game
             factor *= Math.Max(0, 1 - Math.Clamp(ChargeEffects.Reduction(get).Physical, 0, 100) / 100.0);
         if (type is DamageType.Physical or DamageType.Chaos)
             factor *= Math.Max(0, 1 + get(IncomingResourceDefences.UnhingedSaneDamageFinal) / 100.0);
-        return factor;
+        return factor * DivinityTakenFactor(type, get);
     }
 
     enum DotShares { Ground, ShiftedPhysical, ShiftedChaos, ShiftedPoisonNonChaos }
@@ -764,7 +809,8 @@ public static partial class Game
             int whole = PlayerTakenOverTime(player, part, Get, ref player.NonChaosDotTakenCarry, less,
                 typedIncreasedPct: TypedDotIncreasedPct(type, Get, type == DamageType.Chaos && player.InCausticCloud),
                 reductionPct: type == DamageType.Physical ? ChargeEffects.Reduction(Get).Physical : 0,
-                finalTakenPct: type is DamageType.Physical or DamageType.Chaos ? Get(IncomingResourceDefences.UnhingedSaneDamageFinal) : 0);
+                finalTakenPct: DamageTypes.IsElemental(type) ? Get(Stat.DivinityElementalDamageTakenPlusPctFinal)
+                    : Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
             if (whole <= 0) continue;
             totalMitigated += whole;
             if (type == DamageType.Chaos && deferChaosHealing)

@@ -188,6 +188,7 @@ public static partial class Game
                 state.Owner = CombatLifetime;
                 state.Skill = skill;
                 state.NextTouch = now + MadnessSkillValue(player, Stat.GloriousMadnessTimerMs) / 1000d;
+                state.NextMania = now + 1;
                 state.Revision++; MarkPlayerStats(player, PlayerStatStep.Sources);
             }
             state.ReadyAt = now + delay;

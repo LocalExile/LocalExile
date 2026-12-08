@@ -254,18 +254,25 @@ internal sealed class Act6To8SideBossPolish : IEncounter
             {
                 nextSpecialAt = now + 7.5;
                 int tier = (chargeTier++ % 3) + 1;
+                var native = Game.GolemData.Skill(Game.SkillsFor(runner), TituciusCharge.FirstEffect + tier - 1, boss.Level).Stats;
+                if (TituciusCharge.Plan(runner, boss, pos, aim, native) is not { } route) return;
                 tituciusShielded = true;
                 tituciusShieldEndsAt = now + 2.2;
                 Combat.SetEncounterProximityShield(runner.Area, boss, 16);
                 runner.Area.Buffs.Set(tituciusId, new(FrontalShieldBuffRow, tituciusId, U68: Buff.Seconds(2.2)));
 
-                var dest = WalkableNear(runner, aim);
-                boss.BusyUntil = now + 1.4;
-                Combat.SetChargeProjectileBlock(boss, boss.BusyUntil);
-                await SpawnTimedEffect(runner, effects, pos, TituciusChargeAoeArt, now + 1.5, scale: 1.15f);
-                boss.Walk.Teleport(dest.X, dest.Y, now);
-                await Output.SendWorldRecord(runner, tituciusId, InstanceProtocol.Teleport(tituciusId, dest.X, dest.Y), "[Titucius] Shield Charge");
-                hits.Add(new(now + 0.65, tituciusId, boss, dest, 13, PhysicalAttack(boss, 1.0 + tier * 0.15, 13), null, TituciusImpactArt, 1.15f));
+                var dest = route.At;
+                double arrival = now + route.Seconds;
+                boss.BusyUntil = arrival + .35;
+                Combat.SetChargeProjectileBlock(boss, arrival);
+                boss.Walk.Slide(dest.X, dest.Y, route.Seconds, now);
+                await Output.SendWorldRecord(runner, tituciusId,
+                    InstanceProtocol.MoveTo(tituciusId, dest.X, dest.Y, (float)route.Speed, InstanceProtocol.FollowTerrain),
+                    "[Titucius] Shield Charge");
+                await SpawnTimedEffect(runner, effects, pos, TituciusChargeAoeArt, arrival, scale: 1.15f);
+                double radius = TituciusCharge.ImpactRadius;
+                hits.Add(new(arrival, tituciusId, boss, dest, radius,
+                    PhysicalAttack(boss, 1.0 + tier * 0.15, radius), null, TituciusImpactArt, 1.15f));
 
                 // TriggeredFireOrbs[7848] radial burst at end of charge
                 int orbCount = 2 + tier;
@@ -273,7 +280,7 @@ internal sealed class Act6To8SideBossPolish : IEncounter
                 for (int i = 0; i < orbCount; i++)
                 {
                     var drop = RingSpot(runner, dest, i * (Math.Tau / orbCount), 12);
-                    hits.Add(new(now + 1.0 + i * 0.12, tituciusId, boss, drop, 9.5, orbAtk, null, FireOrbArt, 0.95f));
+                    hits.Add(new(arrival + .35 + i * .12, tituciusId, boss, drop, 9.5, orbAtk, null, FireOrbArt, .95f));
                 }
             }
             else if (now >= nextSecondaryAt && Distance(pos, aim) <= 28)

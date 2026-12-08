@@ -743,11 +743,14 @@ public static class ItemMoves
     /// (null when it is gone), the changed target and the held item, or null (nothing changes) when either item is gone or
     /// something is held while <paramref name="held"/> is set.</summary>
     public static (InventoryItem? Left, InventoryItem? Changed, InventoryItem? Held)? Use(PlayerInventories items, AccountStash stash,
-        Spot used, Spot target, Item? change, Item? held) =>
+        Spot used, Spot target, Item? change, Item? held) => Use(items, stash, used, target, change, held, null);
+
+    public static (InventoryItem? Left, InventoryItem? Changed, InventoryItem? Held)? Use(PlayerInventories items, AccountStash stash,
+        Spot used, Spot target, Item? change, Item? held, Item? expectedTarget) =>
         Saves.Atomically<(InventoryItem?, InventoryItem?, InventoryItem?)?>(() =>
         {
             if (used == target) return null;
-            if (change is null && held is null || !Present(items, stash, used) || !Present(items, stash, target)) return null;
+            if (change is null && held is null || !Present(items, stash, used) || !Present(items, stash, target, expectedTarget)) return null;
             if (target.Tab is null && items.IsOffered(target.Id)) return null;
             if (held is not null && items.Items(Cursor).Count > 0) return null;
             if (!TakeOne(items, stash, used, out var left)) return null;
@@ -797,9 +800,12 @@ public static class ItemMoves
             return (left, gone);
         });
 
-    static bool Present(PlayerInventories items, AccountStash stash, Spot spot) =>
-        spot.Tab is int t ? t >= 0 && t < stash.Count && stash.Inventory(t).Items.Any(i => i.Id == spot.Id)
-            : items.Items(spot.Row).Any(i => i.Id == spot.Id);
+    static bool Present(PlayerInventories items, AccountStash stash, Spot spot, Item? expected = null)
+    {
+        bool Matches(InventoryItem item) => item.Id == spot.Id && (expected is null || ReferenceEquals(item.Item, expected));
+        return spot.Tab is int t ? t >= 0 && t < stash.Count && stash.Inventory(t).Items.Any(Matches)
+            : items.Items(spot.Row).Any(Matches);
+    }
 
     // One currency item leaves its stack, in a stash tab or a character inventory row (the last one removes the stack).
     // False when the stack is gone or offered in a trade; nothing changes then.

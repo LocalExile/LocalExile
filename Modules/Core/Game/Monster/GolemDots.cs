@@ -22,7 +22,7 @@ public static partial class Game
 
     /// <summary>Undamageable owned actors reject enemy hits and damaging ailments.</summary>
     public static bool GolemIgnoresDots(GolemState.Golem golem) =>
-        golem.Monster.Invulnerable || !golem.Definition.IsGolem && golem.Definition.Kind is "Agony" or "SkitterCold" or "SkitterLightning";
+        golem.Monster.Invulnerable || !golem.Definition.IsGolem && golem.Definition.Kind is "Agony" or "SkitterCold" or "SkitterLightning" or "SkitterFire";
 
     static bool GolemHasDots(GolemState.Golem golem) =>
         !golem.Monster.Ignites.Idle || !golem.Monster.Bleeds.Idle || !golem.Monster.Poisons.Idle;

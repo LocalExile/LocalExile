@@ -12,6 +12,7 @@ public static partial class Game
     {
         public bool AgainstBleedingWithWeapon { get; init; }
         internal bool ShatterFrozen { get; init; }
+        internal int MalignantMadnessChance { get; init; }
         internal GolemState.Golem? MinionRecipient { get; init; }
 
         public Cull WithWeapon(IReadOnlyDictionary<uint, int>? local) => local is null ? this
@@ -33,9 +34,30 @@ public static partial class Game
             // "Kill Normal or Magic Enemies that have X% Life or lower when Hit by Supported Skills" (Cull the Weak).
             int normalMagic = Math.Clamp(Get(Stat.KillNormalOrMagicEnemyOnHitIfUnderXPctLife), 0, 100);
             bool cannotKill = Get(Stat.HitsCannotKillEnemies) != 0;
-            return threshold == 0 && normalMagic == 0 && !cannotKill ? default
-                : new(threshold, Get(Stat.RecoverPctMaximumLifeOnCull), normalMagic, cannotKill);
+            int madness = critical ? player?.GetValueOrDefault(Stat.InflictMalignantMadnessOnCriticalStrikePct) ?? 0 : 0;
+            return threshold == 0 && normalMagic == 0 && !cannotKill && madness == 0 ? default
+                : new(threshold, Get(Stat.RecoverPctMaximumLifeOnCull), normalMagic, cannotKill)
+                {
+                    MalignantMadnessChance = madness,
+                };
         }
+    }
+
+    internal static Cull WithStunCull(Player player, SpawnedMonster target, int lifeDamage, Cull cull, double at,
+        ref StunHit stun, Random? random = null)
+    {
+        long remaining = (long)target.Life - lifeDamage;
+        if (!stun.Culls || stun.Damage <= 0 || !ReferenceEquals(stun.Owner, player) || !target.Hostile || cull.CannotKill
+            || cull.Threshold >= 10 || target.StageRunning || remaining <= 0 || remaining * 100 > target.MaxLife * 10L
+            || target.Mods.Effects[Stat.ImmuneToCullingStrike] != 0) return cull;
+
+        // Preserve the contact's roll for its eventual stun events and recovery.
+        bool accepted = HitReaction.ResolveContactStun(target, ref stun, at, random ?? AreaRng(player));
+        return accepted ? cull with
+        {
+            Threshold = 10,
+            RecoverLifePct = Math.Max(cull.RecoverLifePct, stun.Skill?.GetValueOrDefault(Stat.RecoverPctMaximumLifeOnCull) ?? 0),
+        } : cull;
     }
 
     static Cull MinionIgniteKillRule(IReadOnlyDictionary<uint, int> owner, SpawnedMonster target, double now) =>

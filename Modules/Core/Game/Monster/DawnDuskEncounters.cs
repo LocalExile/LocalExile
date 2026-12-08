@@ -112,6 +112,13 @@ internal sealed class DawnDuskEncounters : IEncounter
         public double NextPulse = started;
     }
 
+    sealed class DivineBeamBurn
+    {
+        public readonly ArenaHazards.Exposure Exposure = new();
+        public double Until, DamagePerSecond, ExtraStage;
+        public int Stages;
+    }
+
     sealed class DawnFight
     {
         readonly DawnDuskEncounters encounter;
@@ -119,6 +126,9 @@ internal sealed class DawnDuskEncounters : IEncounter
         EncounterMath Formulas => encounter.Formulas;
         EncounterRng Rng => encounter.Rng;
         public DawnFight(DawnDuskEncounters encounter) => this.encounter = encounter;
+        const ushort BeamBurnRow = 762, BeamMaximumRow = 829, BeamResistanceRow = 831;
+        readonly Dictionary<Player, DivineBeamBurn> burns = [];
+        public readonly SemaphoreSlim Gate = new(1, 1);
         readonly List<TimedEffect> effects = [];
         readonly List<ScheduledHit> hits = [];
         readonly List<IonBeam> ionBeams = [];
@@ -147,6 +157,7 @@ internal sealed class DawnDuskEncounters : IEncounter
                 return;
             }
 
+            await StepDivineBeam(runner, boss, now);
             var pos = boss.Walk.Position(now);
             var target = NearestLivingTarget(runner, pos, now, maxRange: 130, awakeId: bossId);
             if (target is null) return;
@@ -170,7 +181,6 @@ internal sealed class DawnDuskEncounters : IEncounter
             }
 
             await StepIonBeams(runner, boss, now);
-            await StepDivineBeam(runner, boss, now);
 
             if (!CanAct(boss, now)) return;
 
@@ -291,20 +301,74 @@ internal sealed class DawnDuskEncounters : IEncounter
 
         async Task StepDivineBeam(Player runner, SpawnedMonster boss, double now)
         {
+            foreach (var (target, burn) in burns.ToArray())
+            {
+                if (target.Closed || target.LeavingArea || target.Instance != runner.Instance)
+                {
+                    burns.Remove(target);
+                    continue;
+                }
+                double dps = burn.DamagePerSecond * (1 + (burn.Stages - 1) * burn.ExtraStage);
+                await ArenaHazards.Ground(target, burn.Exposure, Math.Min(now, burn.Until),
+                    (_, _) => DamagePacket.Of(DamageType.Fire, dps, dps),
+                    () => !stopped && Alive(boss) && target.Instance == runner.Instance, affectsMinions: false);
+                if (now >= burn.Until || target.PlayerLife == 0)
+                    await ClearDivineBeamBurn(target);
+            }
+
             if (divineBeam is not { } beam) return;
             if (now >= beam.Ends) { divineBeam = null; return; }
             if (now < beam.NextPulse) return;
             beam.NextPulse = now + 0.35;
             double t = Math.Clamp((now - beam.Started) / Math.Max(0.1, beam.Ends - beam.Started), 0, 1);
             double angle = beam.StartAngle + beam.SweepRad * t;
-            await HitBeamLine(runner, bossId, boss, beam.Origin, angle, 64, 6.0,
-                ElementalSpellAttack(boss, DamageType.Fire, 0.85, 64), () => !stopped && Alive(boss));
+            var native = GolemData.Skill(SkillsFor(runner), 6064, boss.Level).Stats;
+            double duration = native.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
+            double baseDps = native.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute) / 60d;
+            double extraStage = Math.Max(0, 1 + native.GetValueOrDefault(Stat.FireBeamAdditionalStackDamagePlusPctFinal) / 100d);
+            int fireResistance = native.GetValueOrDefault(Stat.BaseFireDamageResistancePct);
+            int maximum = native.GetValueOrDefault(Stat.DisplayMaxFireBeamStacks, 8);
+            if (baseDps <= 0 || duration <= 0 || maximum <= 0) return;
+
+            double cos = Math.Cos(angle), sin = Math.Sin(angle);
+            foreach (var target in ActivePlayers(runner))
+            {
+                if (target.PlayerLife == 0 || target.Paused || target.Immune || InGracePeriod(target)) continue;
+                var at = target.Walk.Position(now);
+                double dx = at.X - beam.Origin.X, dy = at.Y - beam.Origin.Y;
+                double along = dx * cos + dy * sin;
+                if (along < 2 || along > 64 || Math.Abs(-dx * sin + dy * cos) > 6) continue;
+                if (!burns.TryGetValue(target, out var burn))
+                    burns[target] = burn = new DivineBeamBurn { Exposure = { Last = now } };
+                burn.Stages = Math.Min(maximum, burn.Stages + 1);
+                burn.Until = now + duration;
+                burn.DamagePerSecond = baseDps;
+                burn.ExtraStage = extraStage;
+                target.Area.Buffs.Set(target.Id, new(BeamBurnRow, bossId, Stacks: (ushort)burn.Stages, KeepInstance: true));
+                if (burn.Stages == maximum)
+                    target.Area.Buffs.Set(target.Id, new(BeamMaximumRow, bossId, KeepInstance: true));
+                if (fireResistance < 0)
+                    await AddPlayerDebuff(target, BeamResistanceRow, bossId,
+                        new Dictionary<uint, int> { [Stat.BaseFireDamageResistancePct] = fireResistance }, duration);
+            }
+        }
+
+        async Task ClearDivineBeamBurn(Player target)
+        {
+            burns.Remove(target);
+            target.Area.Buffs.Clear(target.Id, BeamBurnRow, bossId);
+            target.Area.Buffs.Clear(target.Id, BeamMaximumRow, bossId);
+            await RemoveTimedPlayerDebuff(target, BeamResistanceRow);
         }
 
         async Task Cleanup(Player runner)
         {
             cleaned = true;
             divineBeam = null;
+            foreach (var target in burns.Keys.ToArray())
+                if (ReferenceEquals(target.Instance, runner.Instance))
+                    await ClearDivineBeamBurn(target);
+            burns.Clear();
             ionBeams.Clear();
             hits.Clear();
             await ClearAllEffects(runner, effects);
@@ -314,17 +378,32 @@ internal sealed class DawnDuskEncounters : IEncounter
 
     // ---- Dusk, Harbinger of Lunaris (2_8_7_2) ----
 
-    sealed class CurvedGlaive(uint fxId, (int X, int Y) origin, double radius, double startAngle, double sweepRad, double started, double ends)
+    sealed class CurvedGlaive(uint fxId, (int X, int Y) origin, double facing, double launchAngle, double speed,
+        double accelerationX, double accelerationY, double started)
     {
         public readonly uint FxId = fxId;
-        public readonly (int X, int Y) Origin = origin;
-        public readonly double Radius = radius, StartAngle = startAngle, SweepRad = sweepRad, Started = started, Ends = ends;
+        public readonly double Ends = started + 2;
         public readonly HashSet<Player> Hit = [];
+        public (int X, int Y) Previous = origin;
+        readonly (int X, int Y) start = origin;
+
         public (int X, int Y) Position(double now)
         {
-            double t = Math.Clamp((now - Started) / Math.Max(0.1, Ends - Started), 0, 1);
-            double a = StartAngle + SweepRad * t;
-            return ((int)Math.Round(Origin.X + Math.Cos(a) * Radius), (int)Math.Round(Origin.Y + Math.Sin(a) * Radius));
+            double t = Math.Clamp(now - started, 0, Ends - started);
+            double forward = speed * Math.Cos(launchAngle) * t + .5 * accelerationX * t * t;
+            double sideways = speed * Math.Sin(launchAngle) * t + .5 * accelerationY * t * t;
+            return (start.X + (int)Math.Round(forward * Math.Cos(facing) - sideways * Math.Sin(facing)),
+                start.Y + (int)Math.Round(forward * Math.Sin(facing) + sideways * Math.Cos(facing)));
+        }
+
+        public static bool Reaches((int X, int Y) start, (int X, int Y) end, (int X, int Y) target, double radius)
+        {
+            double dx = end.X - start.X, dy = end.Y - start.Y;
+            double lengthSquared = dx * dx + dy * dy;
+            if (lengthSquared == 0) return Distance(start, target) <= radius;
+            double x = target.X - start.X, y = target.Y - start.Y;
+            double segment = Math.Clamp((x * dx + y * dy) / lengthSquared, 0, 1);
+            return Math.Pow(x - dx * segment, 2) + Math.Pow(y - dy * segment, 2) <= radius * radius;
         }
     }
 
@@ -452,16 +531,17 @@ internal sealed class DawnDuskEncounters : IEncounter
                 if (await CastAction(runner, bossId, boss, eff, aim, 1.1, now, $"[Dusk] Curved Glaives {eff}") is not null)
                 {
                     double aimAngle = Math.Atan2(aim.Y - pos.Y, aim.X - pos.X);
-                    double arcRadius = Math.Clamp(dist, 16, 44);
+                    var catalog = SkillsFor(runner);
+                    var stats = GolemData.Skill(catalog, eff, boss.Level).Stats;
+                    double angle = stats.GetValueOrDefault(Stat.LunarisGlaiveAngle) * Math.PI / 180d;
+                    double speed = (catalog.MonsterProjectile(eff, includeWeaponAttacks: true)?.Speed ?? 1000)
+                        / WorldUnits.PerCell;
+                    double accelerationX = stats.GetValueOrDefault(Stat.LunarisGlaiveAccelerationX) / WorldUnits.PerCell;
+                    double accelerationY = stats.GetValueOrDefault(Stat.LunarisGlaiveAccelerationY) / WorldUnits.PerCell;
                     for (int side = -1; side <= 1; side += 2)
                     {
-                        double startA = aimAngle + side * 1.1;
-                        double sweep = -side * 2.2;
-                        var startPt = RingSpot(runner, pos, startA, arcRadius);
-                        var endPt = RingSpot(runner, pos, startA + sweep, arcRadius);
-                        uint fx = await SpawnTimedEffect(runner, effects, startPt, GlaiveProjArt, now + 2.0, scale: 1.1f);
-                        await Output.SendWorldRecord(runner, fx, InstanceProtocol.MoveTo(fx, endPt.X, endPt.Y, 2.0f, InstanceProtocol.FollowTerrain), null);
-                        glaives.Add(new(fx, pos, arcRadius, startA, sweep, now, now + 2.0));
+                        uint fx = await SpawnTimedEffect(runner, effects, pos, GlaiveProjArt, now + 2.0, scale: 1.1f);
+                        glaives.Add(new(fx, pos, aimAngle, side * angle, speed, accelerationX, side * accelerationY, now));
                     }
                     return;
                 }
@@ -522,14 +602,20 @@ internal sealed class DawnDuskEncounters : IEncounter
             for (int i = glaives.Count - 1; i >= 0; i--)
             {
                 var g = glaives[i];
-                if (now >= g.Ends) { glaives.RemoveAt(i); continue; }
                 var cur = g.Position(now);
+                var previous = g.Previous;
+                if (now >= g.Ends) glaives.RemoveAt(i);
+                else if (previous != cur)
+                    await SendWorldRecord(runner, g.FxId,
+                        InstanceProtocol.MoveTo(g.FxId, cur.X, cur.Y, 2.0f, InstanceProtocol.FollowTerrain), null);
+                g.Previous = cur;
                 foreach (var p in players)
                 {
-                    if (g.Hit.Contains(p) || Distance(p.Walk.Position(now), cur) > 8.0) continue;
+                    if (g.Hit.Contains(p) || !CurvedGlaive.Reaches(previous, cur, p.Walk.Position(now), 8)) continue;
                     g.Hit.Add(p);
                     await SpawnTimedEffect(runner, effects, cur, GlaiveImpactArt, now + 0.8, scale: 1.0f);
-                    await ArenaHazards.Hit(p, bossId, boss, atk, at => Distance(at, cur) <= 9.0, () => !stopped && Alive(boss));
+                    await ArenaHazards.Hit(p, bossId, boss, atk, at => CurvedGlaive.Reaches(previous, cur, at, 8),
+                        () => !stopped && Alive(boss));
                 }
             }
         }

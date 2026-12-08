@@ -1916,14 +1916,13 @@ public static partial class Game
             addedPhysical: PoachersAddedPhysical(m, now));
         if (hitMore != 1.0) hit = hit.Scale(hitMore);
 
-        var rolled = WithConditionalSupportDamageLocked(player, gem.Stats, attack: false, m,
-            GameEvents.WithOutgoingDamage(player, playerStats, m, multipliers.Ordinary.RollBeforeDamageMultiplier(hit, AreaRng(player))), now);
-
         int Chance(long extra) => SupportedCriticalChanceFor(player, gem, release: false, extra, null, 0, caster);
         int blindedCrit = player.Pools.VsBlindedCriticalPct;
         int critChance = CriticalChanceOn(player, monsterId, Chance(0), blindedCrit != 0 ? Chance(blindedCrit) : null,
             SpellCriticalChanceVsGround(player, Chance, blindedCrit));
         bool critical = RollCriticalStrike(player, critChance, out bool twiceCritical, gem.Stats, attack: false, playerStats: playerStats);
+        var rolled = WithConditionalSupportDamageLocked(player, gem.Stats, attack: false, m,
+            GameEvents.WithOutgoingDamage(player, playerStats, m, multipliers.Ordinary.RollBeforeDamageMultiplier(hit, AreaRng(player), critical)), now);
         var hitRolls = (critical ? multipliers.Critical : multipliers.Ordinary).Against(m, now);
         rolled = hitRolls.ApplyDamageMultiplier(rolled, AreaRng(player));
         int critMult = CriticalMultiplierOn(m, SupportedCriticalMultiplier(player, gem, hitWeapon: null, playerStats),
@@ -1960,6 +1959,7 @@ public static partial class Game
 
         var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: false, spell: true, critical, playerStats, gem.Stats);
         int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: true, now, damage, takenRules);
+        uint lifeBefore = m.Life;
         if (ApplyMonsterHitCoreLocked(player, m, damage, null, null, allyAt: placement?.Device.At,
                 cull: placement is null ? Cull.Of(playerStats, gem.Stats, critical, spell: true) : default, cullPlayer: playerStats,
                 chaosDamage: chaosDamage, critical: critical)
@@ -1986,7 +1986,7 @@ public static partial class Game
                 poison = poison with { Min = poison.Min * ailmentMore, Max = poison.Max * ailmentMore,
                     CriticalMin = poison.CriticalMin * ailmentMore, CriticalMax = poison.CriticalMax * ailmentMore };
             AilmentsOnHitLocked(player, monsterId, m, mitigated, spell: true, critical, critMult, playerStats, gem.Stats, now,
-                AreaRng(player), sourceEffect: gem.Effect, poison: poison, sourceSkill: skillId,
+                AreaRng(player), lifeBeforeHit: lifeBefore, sourceEffect: gem.Effect, poison: poison, sourceSkill: skillId,
                 blind: BlindHitInput.Capture(playerStats, gem.Stats), playerHit: placement is null,
                 decay: placement is null ? default : new(placement.Device.Mine ? DecayActor.Mine : DecayActor.Trap));
             var ignite = SupportedIgnite(player, skillId, spell: true, playerStats, additionalIncreased: vsBlinded, capturedInputs: inputs);

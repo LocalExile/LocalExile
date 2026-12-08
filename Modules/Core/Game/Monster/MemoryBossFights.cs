@@ -1,3 +1,5 @@
+using GameServer.Core;
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Game;
@@ -14,10 +16,11 @@ sealed class NeglectFight(uint id, SpawnedMonster boss, Player player) : AtlasBo
     const string IceWaveArt = Art + "ice_wave_primary.ao";
     const string LargeMarkerArt = Art + "large_marker.ao";
     const string LargeAoeArt = Art + "large_aoe.ao";
-    const string ColdBeamArt = Art + "cold_beam.ao";
-    const string LightningBeamArt = Art + "lightning_beam.ao";
-    const string MeteorDropArt = Art + "meteor_drop.ao";
-    const string EyeLaserArt = Art + "eyelaser.ao";
+    const string SkyFallArt = Art + "meteor_drop.ao";
+    internal const double SkyFallFlight = 1.95;
+    sealed record SkyFall(double ShowAt, (int X, int Y) At, bool Shown = false);
+    const double BeamWidth = 4;
+    const double BeamTrackingDelay = .35, BeamLockDelay = .95, BeamFireDelay = 1.4;
 
     protected override string Name => "[IncarnationOfNeglect]";
     protected override ushort ImmunityRow => AtlasBosses.ShaperImmunityRow;
@@ -27,14 +30,108 @@ sealed class NeglectFight(uint id, SpawnedMonster boss, Player player) : AtlasBo
     (int X, int Y)? stage;
     protected override (int X, int Y) Stage(Player player) => stage ??= ArenaCentre(player, boss);
 
-    double nextMelee, nextProj, nextNova, nextBigBlast, nextBeam, nextChase;
+    double nextMelee, nextProj, nextNova, nextBigBlast, nextBeam, nextChase, nextSkyFall;
+    readonly List<SkyFall> skyFalls = [];
+    double nextDodge;
+    int dodgeChoice;
+    (double Ends, (int X, int Y) Facing)? dodge;
+    static readonly int[] DodgeCycle = [AtlasBosses.NeglectDodgeBackward, AtlasBosses.NeglectDodgeLeft,
+        AtlasBosses.NeglectDodgeForward, AtlasBosses.NeglectDodgeRight];
     readonly List<(double At, (int X, int Y) Where, double Radius, MonsterAttack Attack, string ImpactArt)> pending = [];
     bool intermission;
     int waves;
     double waveAt;
+    readonly List<ArenaBeam> beams = [];
+
+    internal sealed class BeamAim((int X, int Y) initial, double start)
+    {
+        public (int X, int Y) At { get; private set; } = initial;
+        public double TrackAt => start + BeamTrackingDelay;
+        public double LockAt => start + BeamLockDelay;
+        public bool Locked { get; private set; }
+
+        public void Update(double now, Func<double, (int X, int Y)>? target)
+        {
+            if (Locked || now < TrackAt) return;
+            if (target is not null) At = target(Math.Min(now, LockAt));
+            Locked = now >= LockAt;
+        }
+    }
+
+    sealed record ArenaBeam(Player Target, BeamAim Aim, (int X, int Y) Source, uint SourceObject,
+        uint Visual, bool Cold, double FireAt, MonsterAttack Attack)
+    {
+        public bool LinkedToTarget { get; set; }
+        public bool LockShown { get; set; }
+
+        public BeamEffectObject VisualAt(ushort row, uint target = 0) =>
+            new(Source.X, Source.Y, SourceObject, Aim.At.X * BeamEffectObject.WorldPerCell,
+                Aim.At.Y * BeamEffectObject.WorldPerCell, target, row);
+    }
 
     protected override async Task Ticks(Player player, double now)
     {
+        if (dodge is { } slide && now >= slide.Ends)
+        {
+            dodge = null;
+            var end = boss.Walk.Position(now);
+            boss.Walk.Teleport(end.X, end.Y, now);
+            boss.Walk.Face((0, 0), slide.Facing);
+        }
+
+        for (int i = skyFalls.Count - 1; i >= 0; i--)
+        {
+            var fall = skyFalls[i];
+            if (now < fall.ShowAt) continue;
+            if (!fall.Shown)
+            {
+                await Effect(player, fall.At, SkyFallArt, SkyFallFlight + .65);
+                skyFalls[i] = fall with { ShowAt = now + SkyFallFlight, Shown = true };
+                continue;
+            }
+            skyFalls.RemoveAt(i);
+            int skill = AtlasBosses.IsNeglectUber(Variety) ? AtlasBosses.NeglectSkyFallUberHitEffect : AtlasBosses.NeglectSkyFallHitEffect;
+            var native = GolemData.Skill(SkillsFor(player), skill, boss.Level);
+            var (min, max) = Monsters.BaseDamage(Variety, boss.Level) ?? (1, 1);
+            var impact = Attack(player, skill) with
+            {
+                Effect = skill,
+                Spell = true,
+                Damage = DamagePacket.Of(DamageType.Cold, min, max).Scale(native.Multiplier),
+                Ailments = IncomingAilmentSettings(stat => native.Stats.GetValueOrDefault(stat)),
+            };
+            double radius = (ClientTables.TableOrNull("GeometryAttack")?.Row(1178)?.Int("__col6") ?? 15)
+                * boss.Effects.AreaScaleFactor;
+            foreach (var peer in Watchers())
+                if (Distance(peer.Walk.Position(now), fall.At) <= radius)
+                    await Hit(peer, impact, fall.At);
+        }
+
+        foreach (var beam in beams.ToArray())
+        {
+            var target = beam.Target;
+            bool targetPresent = !target.Closed && !target.LeavingArea && target.PlayerLife > 0
+                && ReferenceEquals(target.Area, player.Area);
+            beam.Aim.Update(now, targetPresent ? target.Walk.Position : null);
+            ushort preview = beam.Cold ? (ushort)597 : (ushort)596;
+            if (beam.Aim.Locked && !beam.LockShown)
+            {
+                beam.LockShown = true;
+                await All(InstanceEntities.BeamUpdate(beam.Visual, beam.VisualAt(preview)));
+            }
+            else if (!beam.Aim.Locked && now >= beam.Aim.TrackAt
+                && targetPresent != beam.LinkedToTarget)
+            {
+                beam.LinkedToTarget = targetPresent;
+                await All(InstanceEntities.BeamUpdate(beam.Visual, beam.VisualAt(preview, targetPresent ? target.Id : 0)));
+            }
+            if (now < beam.FireAt) continue;
+            beams.Remove(beam);
+            await All(InstanceEntities.BeamUpdate(beam.Visual, beam.VisualAt(beam.Cold ? (ushort)613 : (ushort)612)));
+            foreach (var peer in Watchers())
+                if (BeamCovers(peer.Walk.Position(now), beam.Source, beam.Aim.At))
+                    await Hit(peer, beam.Attack, beam.Source);
+        }
         foreach (var hit in pending.Where(p => p.At <= now).ToArray())
         {
             pending.Remove(hit);
@@ -54,6 +151,12 @@ sealed class NeglectFight(uint id, SpawnedMonster boss, Player player) : AtlasBo
         var playerAt = target.Walk.Position(now);
         double distance = Distance(pos, playerAt);
 
+        if (Variety.Row == 10401 && now >= nextDodge && distance <= 42)
+        {
+            nextDodge = now + 9;
+            if (await TryDodge(player, now, pos)) return;
+        }
+
         if (distance <= Variety.AttackRange + 1 && now >= nextMelee)
         {
             nextMelee = now + Variety.AttackMs / 1000.0 + 0.35;
@@ -64,10 +167,9 @@ sealed class NeglectFight(uint id, SpawnedMonster boss, Player player) : AtlasBo
         {
             nextBeam = now + 11;
             bool cold = AreaRng(player).Next(2) == 0;
-            var beam = Attack(player, cold ? AtlasBosses.NeglectLaserBeamEffect : AtlasBosses.NeglectLaserBeam2Effect);
-            Swing(player, cold ? AtlasBosses.NeglectLaserBeamEffect : AtlasBosses.NeglectLaserBeam2Effect);
-            await Effect(player, playerAt, cold ? ColdBeamArt : LightningBeamArt, 2.0, 1.5f);
-            pending.Add((now + 1.0, playerAt, 10, beam with { Damage = beam.Damage.Scale(1.3) }, EyeLaserArt));
+            int cast = cold ? AtlasBosses.NeglectLaserBeam2Effect : AtlasBosses.NeglectLaserBeamEffect;
+            SwingWith(player, Attack(player, cast) with { Damage = DamagePacket.Empty }, cast);
+            await StartBeam(player, target, now, cold, pos);
             return;
         }
         if (now >= nextNova && distance <= 26)
@@ -77,6 +179,25 @@ sealed class NeglectFight(uint id, SpawnedMonster boss, Player player) : AtlasBo
             Swing(player, AtlasBosses.NeglectIceNovaSlamEffect);
             await Effect(player, pos, IceWaveArt, 2.0, 1.6f);
             pending.Add((now + 1.1, pos, 18, nova with { Damage = nova.Damage.Scale(1.35) }, IceWaveArt));
+            return;
+        }
+        if (now >= nextSkyFall && distance <= 72)
+        {
+            nextSkyFall = now + 17;
+            int cast = AtlasBosses.IsNeglectUber(Variety) ? AtlasBosses.NeglectSkyFallUberEffect : AtlasBosses.NeglectSkyFallEffect;
+            SwingWith(player, Attack(player, cast) with { Damage = DamagePacket.Empty, NoContact = true }, cast);
+            var pattern = ClientTables.TableOrNull("GeometryTrigger")?.Row(449);
+            double span = (pattern?.Int("__col4") ?? 7000) / 1000d;
+            int count = Math.Clamp(pattern?.Int("__col3") ?? 14, 2, 32);
+            double outer = pattern?.Int("__col7") ?? 72;
+            double inner = pattern?.Int("__col6") ?? 4;
+            double rotation = AreaRng(player).NextDouble() * Math.Tau;
+            var cells = new HashSet<(int X, int Y)>();
+            for (int i = 0; i < count; i++)
+            {
+                var at = player.Layout.Near(SkyFallCell(playerAt, i, count, inner, outer, rotation));
+                if (cells.Add(at)) skyFalls.Add(new(now + .45 + span * i / count, at));
+            }
             return;
         }
         if (now >= nextBigBlast)
@@ -128,23 +249,99 @@ sealed class NeglectFight(uint id, SpawnedMonster boss, Player player) : AtlasBo
             return;
         }
         waves++;
-        var beam = Attack(player, AtlasBosses.NeglectBeamDamageEffect);
         foreach (var peer in Watchers())
-        {
-            var at = peer.Walk.Position(now);
-            await Effect(player, at, LargeMarkerArt, 1.3, 1.2f);
-            pending.Add((now + 1.1, at, 9, beam with { Damage = beam.Damage.Scale(1.3) }, MeteorDropArt));
-        }
+            await StartBeam(player, peer, now, (waves & 1) != 0, Stage(player));
         waveAt = now + 2.0;
         busyUntil = now + 1.6;
     }
 
-    protected override Task OnIntermissionAborted(Player player)
+    async Task<bool> TryDodge(Player player, double now, (int X, int Y) from)
+    {
+        const double seconds = .65;
+        int effect = DodgeCycle[dodgeChoice++ % DodgeCycle.Length];
+        var stats = GolemData.Skill(SkillsFor(player), effect, boss.Level).Stats;
+        int direction = stats.GetValueOrDefault(Stat.MonsterDodgeDirection);
+        int distance = Math.Max(0, stats.GetValueOrDefault(Stat.MonsterDodgeDistance));
+        var facing = boss.Walk.Facing(now);
+        if (facing == (0, 0)) facing = (0, -1);
+        var end = from;
+        for (int step = 1; step <= distance; step++)
+        {
+            var cell = DodgeCell(from, facing, direction, step);
+            if (!player.Layout.WalkableFor(cell.X, cell.Y, 0)) break;
+            end = cell;
+        }
+        if (end == from) return false;
+
+        ++boss.ActionGeneration;
+        boss.Walk.Slide(end.X, end.Y, seconds, now);
+        dodge = (now + seconds, facing);
+        busyUntil = now + seconds;
+        await All(InstanceProtocol.Orientation(id, MathF.Atan2(facing.X, -facing.Y), locked: false));
+        await All(InstanceProtocol.ActionStarted(id, from.X, from.Y, end.X, end.Y,
+            AtlasBosses.Skill(Variety, effect), player.NextActionSequence(), player.MonsterOrderFlags));
+        return true;
+    }
+
+    internal static (int X, int Y) DodgeCell((int X, int Y) from, (int X, int Y) facing, int direction, double distance)
+    {
+        var delta = direction switch
+        {
+            0 => (facing.Y, -facing.X),
+            1 => (-facing.Y, facing.X),
+            2 => facing,
+            3 => (-facing.X, -facing.Y),
+            _ => (0, 0),
+        };
+        double magnitude = Math.Sqrt((double)delta.Item1 * delta.Item1 + (double)delta.Item2 * delta.Item2);
+        return magnitude == 0 ? from : (from.X + (int)Math.Round(delta.Item1 * distance / magnitude),
+            from.Y + (int)Math.Round(delta.Item2 * distance / magnitude));
+    }
+
+    internal static (int X, int Y) SkyFallCell((int X, int Y) around, int index, int count,
+        double inner, double outer, double rotation)
+    {
+        if (index == 0) return around;
+        double radius = inner + (outer - inner) * Math.Sqrt((double)index / count);
+        double angle = rotation + index * Math.PI * (3 - Math.Sqrt(5));
+        return (around.X + (int)Math.Round(radius * Math.Cos(angle)),
+            around.Y + (int)Math.Round(radius * Math.Sin(angle)));
+    }
+
+    internal static bool BeamCovers((int X, int Y) player, (int X, int Y) source, (int X, int Y) aim) =>
+        LineDistance(player, source, aim) <= BeamWidth;
+
+    async Task StartBeam(Player player, Player target, double now, bool cold, (int X, int Y) centre)
+    {
+        var initial = target.Walk.Position(now);
+        var source = player.Layout.Near((centre.X + (cold ? -12 : 12), centre.Y));
+        double life = BeamFireDelay + .45;
+        uint cube = await Effect(player, source, Art + (cold ? "cold_cube_conjure.ao" : "lightning_cube_conjure.ao"), life);
+        uint visual = player.Instance.World.TakeObjectId();
+        var attack = Attack(player, AtlasBosses.NeglectBeamDamageEffect);
+        var damage = DamagePacket.Of(cold ? DamageType.Cold : DamageType.Lightning, attack.Damage.MinTotal, attack.Damage.MaxTotal);
+        var beam = new ArenaBeam(target, new(initial, now), source, cube, visual, cold, now + BeamFireDelay,
+            attack with { Damage = damage, Spell = true });
+        beams.Add(beam);
+        var link = beam.VisualAt(cold ? (ushort)597 : (ushort)596);
+        effects.Add((visual, now + life));
+        await All(InstanceEntities.CreateObject(visual, InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath), link.Blob()));
+        await All(InstanceProtocol.EnterWakeZone(visual));
+    }
+
+    protected override async Task OnIntermissionAborted(Player player)
     {
         intermission = false;
         waves = 0;
-        return Task.CompletedTask;
+        foreach (var beam in beams.ToArray())
+        {
+            await RemoveEffect(beam.Visual);
+            await RemoveEffect(beam.SourceObject);
+        }
+        beams.Clear();
     }
+
+    protected override void OnStop() => beams.Clear();
 }
 
 /// <summary>
@@ -218,6 +415,20 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
     static readonly ushort[] SpearLines = [21193, 21194];
     const double VoiceGap = 7;
 
+    const string BarrageImpact = "Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/CleansingFire/ao/bug_impact.ao";
+    const string BarrageProjectile = "Metadata/Projectiles/AngerBossBeamBarrage";
+    internal const string SolarOrbVariety = "Metadata/Monsters/AtlasMemory/AngerBossOrbDaemon";
+    const string FissureDaemon = "Metadata/Monsters/InvisibleFire/InvisibleFireMoveDaemonAngerSlam";
+
+    sealed record FissureTravel(uint Id, SpawnedMonster Body, (int X, int Y) End, double Arrives,
+        MonsterAttack Trail, double Interval)
+    {
+        public double Next { get; set; }
+    }
+
+    FissureTravel? fissure;
+    ((int X, int Y) From, (int X, int Y) To, double At)? fissureStart;
+
     protected override string Name => "[IncarnationOfFear]";
     protected override ushort ImmunityRow => AtlasBosses.ShaperImmunityRow;
     protected override string ShieldArt => SolarOrbArt;
@@ -249,8 +460,51 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
     MonsterAttack? beamTick;
     readonly Dictionary<Player, ArenaHazards.Exposure> exposures = [];
 
+    bool barrageLeft = true;
+    readonly List<SolarOrb> solarOrbs = [];
+
+    internal enum SolarOrbPhase { Dormant, Aimed, Primed, Detonated }
+
+    internal sealed class SolarOrbTiming
+    {
+        public double AimedAt { get; private set; } = double.PositiveInfinity;
+        public void Aim(double now) => AimedAt = Math.Min(AimedAt, now);
+        public SolarOrbPhase At(double now) => now < AimedAt ? SolarOrbPhase.Dormant
+            : now >= AimedAt + 1.2 ? SolarOrbPhase.Detonated
+            : now >= AimedAt + .45 ? SolarOrbPhase.Primed
+            : SolarOrbPhase.Aimed;
+    }
+
+    sealed record SolarOrb(uint Id, SpawnedMonster Body, (int X, int Y) At, SolarOrbTiming Timing)
+    {
+        public SolarOrbPhase Phase { get; set; }
+        public double RemoveAt { get; set; } = double.PositiveInfinity;
+    }
+
     protected override async Task Ticks(Player player, double now)
     {
+        await TickFissure(player, now);
+        foreach (var orb in solarOrbs.ToArray())
+        {
+            if (now >= orb.RemoveAt || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(orb.Id), orb.Body))
+            {
+                await RemoveSolarOrb(player, orb);
+                continue;
+            }
+            var phase = orb.Timing.At(now);
+            if (phase == orb.Phase) continue;
+            orb.Phase = phase;
+            await SetMonsterStateAsync(player, orb.Id, orb.Body,
+                [("anger_dormant", 0), ("aimed", phase == SolarOrbPhase.Aimed ? 1 : 0),
+                    ("primed", phase == SolarOrbPhase.Primed ? 1 : 0), ("detonate", phase == SolarOrbPhase.Detonated ? 1 : 0)]);
+            if (phase != SolarOrbPhase.Detonated) continue;
+            orb.RemoveAt = now + .35;
+            var shatter = Attack(player, AtlasBosses.FearOrbShatterEffect);
+            await Effect(player, orb.At, SolarPulseArt, 1.2);
+            foreach (var peer in Watchers())
+                if (Distance(peer.Walk.Position(now), orb.At) <= OrbRadius)
+                    await Hit(peer, shatter, orb.At);
+        }
         foreach (var hit in pending.Where(p => p.At <= now).ToArray())
         {
             pending.Remove(hit);
@@ -377,7 +631,7 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
                 AtlasBosses.FearFissureCastEffect);
             await Say(ComboLines, now);
             var strike = Attack(player, AtlasBosses.FearFissureSlamEffect);
-            foreach (double t in ComboStrikes) homing.Add((now + t + HomingFlight, strike));
+            foreach (double t in ComboStrikes) homing.Add((now + t, strike));
             return;
         }
         // Staff Slam ("Lingering pain!"/"Blinding agony!"): the spear into the ground, leaving Burning Ground.
@@ -542,17 +796,8 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
         beamUntil = beamFrom + BeamSeconds;
         beamTickAt = beamFrom;
         beamAngle = Math.Atan2(playerAt.Y - pos.Y, playerAt.X - pos.X);
-        var mortar = Attack(player, AtlasBosses.FearBeamBarrageEffect);
-        var rng = AreaRng(player);
-        for (int i = 0; i < barrages * 2; i++)
-        {
-            double angle = beamAngle + (i % 2 == 0 ? -1 : 1) * (0.25 + 0.15 * (i / 2));
-            double reach = 12 + rng.Next(22);
-            var at = player.Layout.Near(((int)(pos.X + Math.Cos(angle) * reach), (int)(pos.Y + Math.Sin(angle) * reach)));
-            double lands = beamFrom + 0.4 + 0.5 * (i / 2);
-            await Effect(player, at, AimBeamArt, lands - now, 0.8f);
-            pending.Add((lands, at, 7, mortar, SolarPulseArt));
-        }
+        for (int i = 0; i < barrages; i++)
+            StartBarrage(player, pos, playerAt, BeamCharge + 0.4 + 0.5 * i);
     }
 
     const double BeamCharge = 1.0, BeamSeconds = 3.0, BeamTurn = 0.6, BeamLength = 70, BeamWidth = 5;
@@ -586,7 +831,6 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
     }
 
     /// <summary>How long a combo fissure travels before it lands under its target.</summary>
-    const double HomingFlight = 0.5;
 
     async Task HomingStrikes(Player player, double now)
     {
@@ -595,11 +839,8 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
             homing.Remove(strike);
             var from = boss.Walk.Position(now);
             if (Watchers().MinBy(p => Distance(from, p.Walk.Position(now))) is not { } prey) continue;
-            var at = prey.Walk.Position(now);
-            await Effect(player, at, FissureArt, 1.4, 1.2f);
-            foreach (var peer in Watchers())
-                if (Distance(peer.Walk.Position(now), at) <= 7)
-                    await Hit(peer, strike.Attack, at);
+            fissureStart = (from, prey.Walk.Position(now), now);
+            await TickFissure(player, now);
         }
     }
 
@@ -647,23 +888,169 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
                 at = player.Layout.Near(((int)(centre.X + Math.Cos(a) * r), (int)(centre.Y + Math.Sin(a) * r)));
                 if (orbs.Any(o => Distance(o.At, at) < OrbRadius * 1.6)) continue;
             }
-            uint orb = await SpawnMonster(player, orbVariety, boss.Level, MonsterRarity.Normal, at.X, at.Y, friendly: true,
-                scripted: true, extraStats: [(Stat.BaseCannotBeDamaged, 1)], owned: (_, m) => m.NoRewards = true);
-            if (orb == 0) continue;
-            orbs.Add((orb, at));
-            await PlayBasic(player, orb, at, "Emerge");
+            if (await SpawnSolarOrb(player, at) is not { } orb) continue;
+            orbs.Add((orb.Id, orb.At));
+            await PlayBasic(player, orb.Id, at, "Emerge");
         }
     }
 
+    internal static (int X, int Y) BarrageCell((int X, int Y) from, (int X, int Y) aim,
+        bool left, int index, int count, double widthDegrees, double near, double far)
+    {
+        double fraction = count > 1 ? (double)index / (count - 1) : .5;
+        double facing = Math.Atan2(aim.Y - from.Y, aim.X - from.X);
+        double turn = (left ? -1 : 1) * (fraction + .25) / 1.25 * widthDegrees * Math.PI / 180;
+        double radius = near + (far - near) * fraction;
+        return (from.X + (int)Math.Round(Math.Cos(facing + turn) * radius),
+            from.Y + (int)Math.Round(Math.Sin(facing + turn) * radius));
+    }
+
+    void StartBarrage(Player player, (int X, int Y) from, (int X, int Y) aim, double delay)
+    {
+        bool left = barrageLeft;
+        barrageLeft = !barrageLeft;
+        var pattern = ClientTables.TableOrNull("GeometryTrigger")?.Row(left ? 453 : 454);
+        int count = Math.Clamp(pattern?.Int("__col11") ?? 4, 1, 16);
+        double width = pattern?.Int("__col9") ?? 60;
+        double near = pattern?.Int("__col6") ?? 12;
+        double far = pattern?.Int("__col7") ?? 25;
+        int speed = SkillsFor(player).Projectile(BarrageProjectile) is (_, int nativeSpeed) ? nativeSpeed : 750;
+        int radius = ClientTables.TableOrNull("MonsterMortar")?.Row(221)?.Int("__col10") ?? 10;
+        var missile = new SkillCatalog.MonsterProjectileInfo(BarrageProjectile, speed, Lobbed: true, 2)
+            { Count = 1, AreaRadius = radius };
+        const int effect = AtlasBosses.FearBeamBarrageEffect;
+        var hit = NativeFireAttack(player, effect) with { Spell = true };
+        int action = boss.ActionGeneration;
+        var session = ProjectilesFor(player);
+        session.Advance();
+        long start = session.Runtime.Now;
+        var instance = player.Instance;
+        for (int shot = 0; shot < count; shot++)
+        {
+            var aimCell = player.Layout.Near(BarrageCell(from, aim, left, shot, count, width, near, far));
+            ushort sequence = player.NextActionSequence();
+            session.Schedule(start + ProjectileRuntime.Time(delay + shot * .14),
+                () => MonsterActionCurrent(player, id, boss, action),
+                () =>
+                {
+                    var use = MonsterProjectileUse(session, id, boss, hit, missile, action,
+                        orderedAim: aimCell, sequence: sequence, releasedFrom: from);
+                    return use.Payload is HostileProjectileOffense offense
+                        ? use with { Payload = offense with { OnEnd = at =>
+                            LiveAreaPlayer(player, instance) is { } runner && !boss.Dead
+                                ? Effect(runner, at, BarrageImpact, .8) : Task.CompletedTask } }
+                        : use;
+                });
+        }
+    }
+
+    internal static (int X, int Y) FissureEnd((int X, int Y) from, (int X, int Y) aim, double range)
+    {
+        double distance = Distance(from, aim);
+        if (distance <= 0) return from;
+        return (from.X + (int)Math.Round((aim.X - from.X) * range / distance),
+            from.Y + (int)Math.Round((aim.Y - from.Y) * range / distance));
+    }
+
+    async Task TickFissure(Player player, double now)
+    {
+        if (fissureStart is { } start && now >= start.At)
+        {
+            fissureStart = null;
+            if (fissure is { } previous) await RemoveFissure(player, previous);
+            var move = ClientTables.TableOrNull("MoveDaemon")?.Row(100);
+            double duration = Math.Max(.1, (move?.Int("__col33") ?? 150) / 100d);
+            var end = player.Layout.Near(FissureEnd(start.From, start.To, move?.Int("__col2") ?? 60));
+            var initial = NativeFireAttack(player, AtlasBosses.FearFissureSlamEffect);
+            int radius = ClientTables.TableOrNull("GeometryAttack")?.Row(1172)?.Int("__col6") ?? 18;
+            await Effect(player, start.From, FissureArt, 1.1);
+            foreach (var peer in Watchers())
+                if (Distance(peer.Walk.Position(now), start.From) <= radius)
+                    await Hit(peer, initial, start.From);
+
+            if (Monsters.Find(FissureDaemon) is { Supported: true } shape)
+            {
+                uint daemon = await SpawnMonster(player, shape, boss.Level, MonsterRarity.Normal,
+                    start.From.X, start.From.Y, friendly: true, scripted: true, nonBlocking: true, instanceOwned: true,
+                    extraStats: [(Stat.HideMiniLifeBar, 1), (Stat.BaseCannotBeDamaged, 1), (Stat.IsHiddenMonster, 1)]);
+                if (daemon != 0 && player.Area.Monsters.GetValueOrDefault(daemon) is { } body)
+                {
+                    var from = body.Walk.Position(now);
+                    body.Walk.Slide(end.X, end.Y, duration, now);
+                    await SendWorldRecord(player, daemon, InstanceProtocol.ActionStarted(daemon,
+                        from.X, from.Y, end.X, end.Y, AtlasBosses.MoveSkill, player.NextActionSequence(),
+                        player.MonsterOrderFlags), null);
+                    var trail = NativeFireAttack(player, AtlasBosses.FearFissureTrailEffect);
+                    double interval = Math.Max(.05, (ClientTables.TableOrNull("GeometryAttack")?.Row(1173)?.Int("__col3") ?? 150) / 1000d);
+                    fissure = new(daemon, body, end, now + duration, trail, interval) { Next = now + interval };
+                }
+            }
+        }
+
+        if (fissure is not { } active || now < active.Next) return;
+        var at = now >= active.Arrives ? active.End : active.Body.Walk.Position(now);
+        active.Next = Math.Min(active.Arrives, now + active.Interval);
+        double reach = ClientTables.TableOrNull("GeometryAttack")?.Row(1173)?.Int("__col6") ?? 5;
+        await Effect(player, at, BurningGroundArt, .4, .6f);
+        foreach (var peer in Watchers())
+            if (Distance(peer.Walk.Position(now), at) <= reach)
+                await Hit(peer, active.Trail, at);
+        if (now >= active.Arrives) await RemoveFissure(player, active);
+    }
+
+    MonsterAttack NativeFireAttack(Player player, int effect)
+    {
+        var data = GolemData.Skill(SkillsFor(player), effect, boss.Level);
+        var (min, max) = Monsters.BaseDamage(Variety, boss.Level) ?? (1, 1);
+        return Attack(player, effect) with
+        {
+            Effect = effect,
+            Damage = DamagePacket.Of(DamageType.Fire, min, max).Scale(data.Multiplier),
+            Ailments = IncomingAilmentSettings(stat => data.Stats.GetValueOrDefault(stat)),
+        };
+    }
+
+    async Task RemoveFissure(Player player, FissureTravel active)
+    {
+        fissure = null;
+        using (ProjectileMutation(player, advance: false))
+        {
+            if (!ReferenceEquals(player.Area.Monsters.GetValueOrDefault(active.Id), active.Body)) return;
+            player.Area.Monsters.Remove(active.Id);
+            player.Instance.World.MonsterOrigins.TryRemove(active.Id, out _);
+        }
+        await SendWorldRemoval(player, active.Id, "[IncarnationOfFear] fissure ends");
+    }
+
+    async Task<SolarOrb?> SpawnSolarOrb(Player player, (int X, int Y) at)
+    {
+        if (Monsters.Find(SolarOrbVariety) is not { Supported: true } variety) return null;
+        uint orbId = await SpawnMonster(player, variety, boss.Level, MonsterRarity.Normal, at.X, at.Y,
+            friendly: true, scripted: true, instanceOwned: true);
+        if (orbId == 0 || player.Area.Monsters.GetValueOrDefault(orbId) is not { } body) return null;
+        var orb = new SolarOrb(orbId, body, body.Walk.Position(AreaTime(player)), new());
+        solarOrbs.Add(orb);
+        return orb;
+    }
+
+    async Task RemoveSolarOrb(Player player, SolarOrb orb)
+    {
+        solarOrbs.Remove(orb);
+        using (ProjectileMutation(player, advance: false))
+        {
+            if (!ReferenceEquals(player.Area.Monsters.GetValueOrDefault(orb.Id), orb.Body)) return;
+            player.Area.Monsters.Remove(orb.Id);
+            player.Instance.World.MonsterOrigins.TryRemove(orb.Id, out _);
+        }
+        await SendWorldRemoval(player, orb.Id, "[IncarnationOfFear] solar orb ends");
+    }
+
     /// <summary>GSAngerBossOrbShatter at the orb, after the hit that broke it lands; the orb plays its detonation and goes.</summary>
-    async Task Detonate(Player player, (uint Id, (int X, int Y) At) orb, double at)
+    Task Detonate(Player player, (uint Id, (int X, int Y) At) orb, double at)
     {
         orbs.Remove(orb);
-        if (player.Area.Monsters.TryGetValue(orb.Id, out var monster))
-            await SetMonsterStateAsync(player, orb.Id, monster, "detonate", 1);
-        await PlayBasic(player, orb.Id, orb.At, "ChangeToStance2");
-        orbRemovals.Add((at, orb.Id, false));
-        pending.Add((at, orb.At, 11, Attack(player, AtlasBosses.FearOrbShatterEffect), SolarPulseArt));
+        solarOrbs.Find(o => o.Id == orb.Id)?.Timing.Aim(at);
+        return Task.CompletedTask;
     }
 
     static async Task RemoveOrb(Player player, uint id)
@@ -683,6 +1070,9 @@ sealed class FearFight(uint id, SpawnedMonster boss, Player player) : MemoryBoss
     {
         if (boss.Dead || boss.Life == 0) await Speak(id, FearDeath, FearSpeaker);
         await arena.Clear(player, all: true);
+        fissureStart = null;
+        if (fissure is { } active) await RemoveFissure(player, active);
+        foreach (var orb in solarOrbs.ToArray()) await RemoveSolarOrb(player, orb);
         await ClearArena(player);
     }
 
@@ -791,6 +1181,25 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
     (int X, int Y)? stage;
     protected override (int X, int Y) Stage(Player player) => stage ??= ArenaCentre(player, boss);
 
+    const string TendrilObject = "Metadata/Monsters/AtlasMemories/BenevolenceBoss/Projectiles/EmberTendrils";
+    internal const double TendrilLifetime = 6;
+    internal const double TendrilRetractTime = 1;
+    readonly List<EmberTendril> tendrils = [];
+    bool singleCentipede = true;
+    readonly List<CentipedeLane> centipede = [];
+    readonly HashSet<uint> centipedeHit = [];
+    sealed record CentipedeLane((int X, int Y) From, (int X, int Y) End, double At, ushort Row, double Width)
+    {
+        public uint Visual { get; set; }
+        public double RemoveAt { get; set; }
+    }
+    ((int X, int Y) From, (int X, int Y) Aim, double At)? tendrilStart;
+    sealed record EmberTendril(uint Id, double RetractAt, byte StateComponent)
+    {
+        public double RemoveAt { get; set; } = double.PositiveInfinity;
+    }
+
+    double nextTendrils;
     const double IntroRange = 55;
     /// <summary>boss_cine_03's length in the boss's, Valdo's and young Zana's rig.amd (13000 ms each).</summary>
     const double CineSeconds = 13;
@@ -980,6 +1389,8 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
 
     protected override async Task Ticks(Player player, double now)
     {
+        await TickTendrils(player, now);
+        await TickCentipede(player, now);
         // A player who came in after the music began hears it too.
         if (musicOn)
             foreach (var peer in Present())
@@ -1341,6 +1752,11 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
             nextBarrage = now + BarrageCooldown;
             Swing(player, AtlasBosses.DreadCentipedeEffect);
             var clip = Clip(player, AtlasBosses.DreadCentipedeEffect, now);
+            clip.At(1.7, (runner, at) =>
+            {
+                StartCentipede(runner, boss.Walk.Position(at), playerAt, at);
+                return Task.CompletedTask;
+            });
             await Say(BarrageLines, now);
             var tendrils = Attack(player, AtlasBosses.DreadCentipedeTendrilEffect);
             var lashed = new HashSet<Player>();
@@ -1401,6 +1817,14 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
             if (await ResyncFirst(player, now)) return;
             nextMelee = now + 3;
             Swing(player, AtlasBosses.UniqueMeleeEffect);
+            return;
+        }
+        if (Variety.Row == 10383 && now >= nextTendrils && distance <= 65)
+        {
+            nextTendrils = now + 14;
+            const int cast = AtlasBosses.DreadEmberTendrilsEffect;
+            SwingWith(player, Attack(player, cast) with { NoContact = true, Damage = DamagePacket.Empty }, cast);
+            tendrilStart = (pos, playerAt, now + .6);
             return;
         }
         if (distance > MeleeRange && now >= nextChase)
@@ -1976,6 +2400,123 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         slam.At(TeleSlamClip + ResyncSettle, (player, t) => phaseOpening && !boss.Dead ? StartPortalPhase(player, t) : Task.CompletedTask);
     }
 
+    internal static ((int X, int Y) From, (int X, int Y) End) CentipedeRay((int X, int Y) from,
+        (int X, int Y) aim, double spacing, double length)
+    {
+        double direction = Math.Atan2(aim.Y - from.Y, aim.X - from.X);
+        double x = from.X - Math.Sin(direction) * spacing, y = from.Y + Math.Cos(direction) * spacing;
+        return (((int)Math.Round(x), (int)Math.Round(y)),
+            ((int)Math.Round(x + Math.Cos(direction) * length), (int)Math.Round(y + Math.Sin(direction) * length)));
+    }
+
+    void StartCentipede(Player player, (int X, int Y) from, (int X, int Y) aim, double now)
+    {
+        bool single = singleCentipede;
+        singleCentipede = !singleCentipede;
+        int cast = single ? AtlasBosses.DreadBeamSingle : AtlasBosses.DreadBeamArray;
+        SwingWith(player, Attack(player, cast) with { NoContact = true, Damage = DamagePacket.Empty }, cast);
+        var trigger = ClientTables.TableOrNull("GeometryTrigger")?.Row(single ? 452 : 451);
+        var beam = ClientTables.TableOrNull("TriggerBeam")?.Row(32);
+        int count = single ? 1 : Math.Clamp(trigger?.Int("__col11") ?? 6, 2, 16);
+        double span = (trigger?.Int("__col4") ?? 1000) / 1000d;
+        double width = beam?.Int("__col12") ?? 10;
+        double length = beam?.Int("__col8") ?? 120;
+        double sourceWidth = trigger?.Int("__col7") ?? 70;
+        ushort row = (ushort)(beam?.Ints("__col2").FirstOrDefault() ?? 625);
+        centipedeHit.Clear();
+        for (int i = 0; i < count; i++)
+        {
+            double offset = single ? 0 : sourceWidth * ((double)i / (count - 1) - .5);
+            var line = CentipedeRay(from, aim, offset, length);
+            centipede.Add(new(line.From, line.End, now + .6 + span * i / count, row, width / 2));
+        }
+    }
+
+    async Task TickCentipede(Player player, double now)
+    {
+        foreach (var lane in centipede.ToArray())
+        {
+            if (lane.Visual != 0)
+            {
+                if (now < lane.RemoveAt) continue;
+                centipede.Remove(lane);
+                await SendWorldRemoval(player, lane.Visual, null);
+                continue;
+            }
+            if (now < lane.At) continue;
+
+            lane.Visual = player.TakeObjectId();
+            lane.RemoveAt = now + .65;
+            var beam = new BeamEffectObject(lane.From.X, lane.From.Y, 0, lane.End.X * BeamEffectObject.WorldPerCell,
+                lane.End.Y * BeamEffectObject.WorldPerCell, 0, lane.Row);
+            await SendWorldCreate(player, lane.Visual,
+                () => InstanceEntities.CreateObject(lane.Visual, InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath), beam.Blob()),
+                null, wake: true, awaitBirth: false);
+            const int effect = AtlasBosses.DreadBeamPayload;
+            var data = GolemData.Skill(SkillsFor(player), effect, boss.Level);
+            var (min, max) = Monsters.BaseDamage(Variety, boss.Level) ?? (1, 1);
+            var hit = Attack(player, effect) with
+            {
+                Effect = effect,
+                Spell = true,
+                Damage = DamagePacket.Of(DamageType.Lightning, min, max).Scale(data.Multiplier),
+                Ailments = IncomingAilmentSettings(stat => data.Stats.GetValueOrDefault(stat)),
+            };
+            foreach (var peer in Watchers())
+                if (LineDistance(peer.Walk.Position(now), lane.From, lane.End) <= lane.Width && centipedeHit.Add(peer.Id))
+                    await Hit(peer, hit, lane.From);
+        }
+    }
+
+    internal static StateMachineData TendrilState(bool retracted)
+    {
+        var initial = new StateMachineData([0], 0, ["retracted"]);
+        return retracted ? initial.Set("retracted", 1) : initial;
+    }
+
+    async Task TickTendrils(Player player, double now)
+    {
+        if (tendrilStart is { } start && now >= start.At)
+        {
+            tendrilStart = null;
+            if (QuestObjectTypes.Find(TendrilObject) is { } type
+                && QuestObject.CanSerialize(type.Components, haveStateMachine: true))
+            {
+                int state = type.Components.ToList().IndexOf("StateMachine");
+                int count = Math.Clamp(ClientTables.TableOrNull("SpawnObject")?.Row(128)?.Int("__col3") ?? 12, 1, 24);
+                double facing = Math.Atan2(start.Aim.Y - start.From.Y, start.Aim.X - start.From.X);
+                for (int i = 0; state >= 0 && i < count; i++)
+                {
+                    double angle = facing + (i - (count - 1) / 2d) * Math.PI / count;
+                    var at = player.Layout.Near((start.From.X + (int)Math.Round(Math.Cos(angle) * 6),
+                        start.From.Y + (int)Math.Round(Math.Sin(angle) * 6)));
+                    uint tendril = player.TakeObjectId();
+                    var obj = new QuestObject(at.X, at.Y, type.Components, (float)(angle + Math.PI / 2))
+                        { StateMachine = TendrilState(false) };
+                    if (await SendWorldCreate(player, tendril,
+                        () => InstanceEntities.CreateObject(tendril, InstanceEntities.ObjectTypeHash(TendrilObject), obj.Blob()),
+                        null, wake: true, awaitBirth: false))
+                        tendrils.Add(new(tendril, now + TendrilLifetime, (byte)state));
+                }
+            }
+        }
+
+        foreach (var tendril in tendrils.ToArray())
+        {
+            if (now >= tendril.RemoveAt)
+            {
+                tendrils.Remove(tendril);
+                await SendWorldRemoval(player, tendril.Id, null);
+            }
+            else if (double.IsPositiveInfinity(tendril.RemoveAt) && now >= tendril.RetractAt)
+            {
+                tendril.RemoveAt = now + TendrilRetractTime;
+                await SendWorldRecord(player, tendril.Id,
+                    InstanceEntities.StateMachineUpdate(tendril.Id, tendril.StateComponent, TendrilState(true)), null);
+            }
+        }
+    }
+
     protected override Task OnIntermissionAborted(Player player)
     {
         // Nobody left: the phase that was opening is dropped with its gate (AtlasBossFight.Step).
@@ -1997,6 +2538,15 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
 
     protected override async Task OnCleanup(Player player)
     {
+        tendrilStart = null;
+        foreach (var tendril in tendrils)
+            await SendWorldRemoval(player, tendril.Id);
+        tendrils.Clear();
+        foreach (var lane in centipede)
+            if (lane.Visual != 0) await SendWorldRemoval(player, lane.Visual);
+        centipede.Clear();
+        centipedeHit.Clear();
+
         if (boss.Dead || boss.Life == 0)
         {
             await Speak(id, DeathLine, DreadSpeaker);

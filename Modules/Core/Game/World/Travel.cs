@@ -188,6 +188,7 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} area transition 0x{use.TargetId:x} out of reach from ({stop.X}, {stop.Y})");
             return;
         }
+        if (await UseLinkedAreaGate(player, transition, action)) return;
         // A gate within the area (a map's boss arena): next to its pair, in the same instance.
         if (transition.TeleportTo is { } pair)
         {
@@ -223,6 +224,101 @@ public static partial class Game
         transfer ??= new PendingTransfer(dest, 0, false)
         { ArrivalEntrance = AreaTransitionCatalog.PairedEntrance(player.Layout.Hash, dest, transition.Entrance) };
         await ChangeArea(player, transfer, use.ToString());
+    }
+
+    public const string MapTrialComplete = "map_labyrinth_trial_complete";
+
+    static bool IsMapTrial(string area) => LabyrinthTrials.For(area) is { } trial && LabyrinthTrials.Tier(trial) == 4;
+
+    static bool IsMapTrialReturn(Player player, AreaTransitionObject gate) =>
+        gate.SourceType == LabyrinthTrials.MapTrialReturnGate
+        || gate.SourceType == LabyrinthTrials.MapTrialGate && IsMapTrial(player.Layout.Id);
+
+    static CustomReturnOrigin? MapTrialOrigin(Player player) =>
+        CustomReturnOrigins.GetValueOrDefault((player.Layout.Hash, player.InstanceNumber)) is { PlaceEntrancePortal: false } origin
+            ? origin : null;
+
+    internal static void PrepareMapTrialReturn(Player player)
+    {
+        if (MapTrialOrigin(player) is not { } origin) return;
+        CustomReturnInstanceKeys.GetValue(player.Instance, _ => new CustomReturnKey(player.Layout.Hash, player.InstanceNumber));
+        foreach (var (id, gate) in player.Layout.AreaTransitions.Where(g => IsMapTrialReturn(player, g.Transition)).ToArray())
+            player.ReplaceAreaTransition(id, gate with { DestinationHash16 = origin.Area });
+    }
+
+    sealed class LinkedAreaVisit
+    {
+        public ulong TrialInstance;
+        public bool Opening;
+    }
+
+    static readonly Store<InstanceState, System.Collections.Concurrent.ConcurrentDictionary<ushort, LinkedAreaVisit>> LinkedAreaVisits = new();
+
+    static async Task<bool> UseLinkedAreaGate(Player player, AreaTransitionObject gate, int action)
+    {
+        if (IsMapTrialReturn(player, gate))
+        {
+            if (MapTrialOrigin(player) is not { } origin) return true;
+            if (await AreaInstances.Gone(player, origin.Area, origin.Instance))
+            {
+                await Send(player, InstanceChat.ChatLine("The map instance has expired."), "map trial return unavailable");
+                return true;
+            }
+            if (PlayerActionCurrent(player, action))
+                await ChangeArea(player, new PendingTransfer(origin.Area, origin.Instance, false, ArriveAt: (origin.X, origin.Y)),
+                    "return from the map Labyrinth trial");
+            return true;
+        }
+
+        bool vaalSideArea = gate.Feature == AreaTransitionCatalog.VaalSideAreaFeature;
+        if ((!vaalSideArea && gate.SourceType != LabyrinthTrials.MapTrialGate) || player.InstanceNumber == 0) return false;
+        ushort destination = gate.DestinationHash16;
+        var visit = LinkedAreaVisits.GetValue(player.Instance, _ => new()).GetOrAdd(destination, _ => new());
+        ushort parentArea = player.Layout.Hash;
+        ulong parentInstance = player.InstanceNumber;
+        ulong target;
+        lock (visit)
+        {
+            if (visit.Opening) return true;
+            visit.Opening = true;
+            target = visit.TrialInstance;
+        }
+        bool handedOff = false;
+        try
+        {
+            if (target != 0 && await AreaInstances.Gone(player, destination, target))
+            {
+                await Send(player, InstanceChat.ChatLine("The instance has expired."), "linked area entry unavailable");
+                return true;
+            }
+            if (!PlayerActionCurrent(player, action)) return true;
+            var transfer = new PendingTransfer(destination, target, New: target == 0)
+            {
+                AreaLevelOverride = vaalSideArea
+                    ? (byte)Math.Clamp(ServerLevels.PlayedLevel(player.Layout.Id, player.Seed), 1, 100) : (byte)0,
+                Done = response =>
+                {
+                    lock (visit)
+                    {
+                        if (response.Ok && response.Instance != 0)
+                        {
+                            RecordCustomReturnOrigin(destination, response.Instance, parentArea, parentInstance,
+                                gate.GridX, gate.GridY, placeEntrancePortal: vaalSideArea);
+                            visit.TrialInstance = response.Instance;
+                        }
+                        visit.Opening = false;
+                    }
+                },
+            };
+            await ChangeArea(player, transfer, vaalSideArea ? "enter the Vaal side area" : "enter the map Labyrinth trial");
+            handedOff = true;
+        }
+        finally
+        {
+            if (!handedOff)
+                lock (visit) visit.Opening = false;
+        }
+        return true;
     }
 
     static bool GroundPlaceableGemSkill(Player player, ushort skillId)
@@ -1457,7 +1553,7 @@ public static partial class Game
         {
             prepared = await Task.Run(() => PrepareTransferArea(
                 r.Instance, r.Created, soloOwner, r.Ticket, r.Area, r.Seed,
-                characterName, league, leagueForm)).ConfigureAwait(false);
+                characterName, league, leagueForm, t.AreaLevelOverride)).ConfigureAwait(false);
         }
         catch (Exception ex)
         {

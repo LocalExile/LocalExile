@@ -72,13 +72,13 @@ public static partial class Game
                         now + duration));
                 double contact = SpellCastMs.Value / 1000d
                     * Animations.SpellAreaRelease(SkillsFor(Player).ClassFor(Player.Character.ClassRow).AnimatedObject);
-                RecordActiveSkillImmunity(Player, Action, supportedStats, now, duration, contact);
+                RecordActiveSkillImmunity(Player, Action, Gem.Effect, supportedStats, now, duration, contact);
             }
             else if (SkillsFor(Player).IsAttack(Gem.Effect))
             {
                 double attackSeconds = SupportedAttackSeconds(Player, SkillId, Sequence);
                 double contact = GemAttackContactDelay(Player, Gem.Effect, attackSeconds, out _, out _);
-                RecordActiveSkillImmunity(Player, Action, supportedStats, now, attackSeconds, contact);
+                RecordActiveSkillImmunity(Player, Action, Gem.Effect, supportedStats, now, attackSeconds, contact);
             }
         }
     }
@@ -561,7 +561,7 @@ public static partial class Game
                     if (paymentGem.Stats.GetValueOrDefault(Stat.SupportMomentumMaxStacks) > 0
                         && !IsTotemSkill(player, skillId)) state.PaidMomentum = paymentGem;
                 }
-                state.CriticalRoll = CaptureSkillCriticalRoll(player, skillId);
+                state.CriticalRoll = CaptureSkillCriticalRoll(player, skillId, state.CooldownUse?.Attack?.At ?? context.SwingAt ?? AreaTime(player));
                 // Reserve the whole paid use before cost publication can yield to another held input.
                 if (state.PlacedAdmission is null && !IsTotemSkill(player, skillId) && SkillsFor(player).IsAttack(gem.Effect)
                     && !SkillsFor(player).IsChannelled(gem.Effect) && !state.ShieldCharge)
@@ -774,6 +774,9 @@ public static partial class Game
         }
         // The Portal skill: a town portal, as the Portal Scroll's, once its cast (2.5 s) is over.
         if (state.ActionToken is not null && !PlayerActionCurrent(player, state.Action)) return false;
+        if (gem.Name is not null && state.SpellCastMs is > 0 and int mirageCast && state.CooldownUse?.Instant != true && !state.VaalCast)
+            ScheduleSuspendedMirage(player, skillId, gem.Effect, state.To, state.TargetId, mirageCast, context.SwingAt ?? AreaTime(player),
+                () => state.Current() && (state.ActionToken is null || PlayerActionCurrent(player, state.Action)));
         if (gem.Name is not null)
             foreach (var handler in GameEvents.SkillCastAt.For(player))
                 if (handler(player, SkillsFor(player).EffectId(gem.Effect), skillId, state.To,

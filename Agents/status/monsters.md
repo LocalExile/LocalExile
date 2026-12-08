@@ -200,6 +200,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   woken when the player comes near. Code: `MavenNucleus.CombatEffect`, `SpawnMonster`.
   Docs: [11](../docs/protocol/11-skills.md) §6.
 
+- Palace Dominus creates slowing Chilling Bond beams between his totems and removes them when a totem dies.
+
 ## Partly working
 
 - League encounters: each area rolls every CoreLeagues mechanic at its WorldAreaLeagueChances chance as the client does

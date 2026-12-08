@@ -110,6 +110,12 @@ public static partial class Game
         var limits = Charges.LimitsOf(type, name => fighter.Monster.Effects[name], charges.Held(type), maximum);
         var (before, count) = charges.Gain(type, amount, now, limits, toMaximum);
         if (count == 0) return;
+        if (amount > 0 && count > limits.Minimum)
+        {
+            int gained = Math.Max(1, count - before);
+            ShareLinkedChargeLocked(owner, fighter.Id, type, gained, now);
+            ShareSupremeGrandstandingChargesLocked(owner.Area, fighter.Monster.Walk.Position(now), type, gained, now);
+        }
         if (fighter.Definition.Kind == "AnimatedGuardian" && type == ChargeType.Power
             && before < limits.Maximum && count == limits.Maximum)
         {

@@ -436,7 +436,12 @@ public static class MercenaryEquipment
         var stats = ItemModStats.Sum(equipment.Select(e => e.Item), Program.Items.Mods);
         stats[Stat.MaximumLifePlusPct] = stats.GetValueOrDefault(Stat.MaximumLifePlusPct) + difficulty;
         stats[Stat.DamagePlusPct] = stats.GetValueOrDefault(Stat.DamagePlusPct) + difficulty;
-        if (area is not null) AddMapMercenaryStats(stats, area, foundInMap: true, allied: false);
+        if (area is not null)
+        {
+            AddMapMercenaryStats(stats, area, foundInMap: true, allied: false);
+            if (area.GetValueOrDefault(Stat.MapMercenaryHasRandomShrineEffect) > 0)
+                stats[Stat.MapMercenaryHasRandomShrineEffect] = 1;
+        }
         return new([], [], new MonsterModEffects(stats));
     }
 

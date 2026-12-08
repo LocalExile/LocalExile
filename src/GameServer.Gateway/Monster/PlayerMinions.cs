@@ -58,6 +58,7 @@ public sealed class PlayerMinions
         SpawnedMonster Target, (int X, int Y) To, double ContactAt)
     {
         public bool Started;
+        public MonsterAttack? Special { get; init; }
         public MeleeSequence? Repeats { get; init; }
         public double? TemporaryAllyUntil { get; init; }
     }

@@ -12,6 +12,8 @@ public static partial class Game
     {
         public readonly GameArea Area = area;
         public readonly Dictionary<(Player Caster, ushort Skill), double> ReadyAt = [];
+        public AreaTimer? HitExpiry;
+        public double HitUntil;
         public bool Applied;
 
         public void Present(SpawnedMonster monster, bool active)
@@ -34,6 +36,23 @@ public static partial class Game
     }
 
     static readonly RuleTable<SpawnedMonster, MalignantMadnessState> MalignantMadness = new();
+
+    static void InflictMalignantMadnessLocked(Player player, SpawnedMonster monster, double now)
+    {
+        var state = MalignantMadness.GetValue(monster, _ => new(player.Area));
+        var area = state.Area;
+        state.HitUntil = now + 8;
+        long frames = AreaDelayFrames(8);
+        if (state.HitExpiry is { } expiry)
+            expiry.EndFrame = area.Frame + frames;
+        else
+            state.HitExpiry = area.Timers.After(area.Frame, frames, _ =>
+            {
+                state.HitExpiry = null;
+                RefreshMalignantMadness(monster, state, state.HitUntil);
+            }, source: CombatLifetime);
+        RefreshMalignantMadness(monster, state, now);
+    }
 
     static double StepMalignantMadnessLocked(Player player, SpawnedMonster monster, CurseAura[] auras, double now, bool living)
     {
@@ -64,8 +83,8 @@ public static partial class Game
     static void RefreshMalignantMadness(SpawnedMonster monster, MalignantMadnessState state, double now)
     {
         state.Present(monster, monster.Hostile && !monster.Dead && monster.Life > 0
-            && state.ReadyAt.Values.Any(ready => ready <= now));
-        if (state.ReadyAt.Count == 0) MalignantMadness.Remove(monster);
+            && (state.HitExpiry is not null || state.ReadyAt.Values.Any(ready => ready <= now)));
+        if (state.ReadyAt.Count == 0 && state.HitExpiry is null) MalignantMadness.Remove(monster);
     }
 
     static void ForgetMalignantMadnessSource(Player player, SpawnedMonster monster, double now)

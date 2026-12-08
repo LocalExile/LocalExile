@@ -98,6 +98,7 @@ public sealed class DamagePacket
     private readonly DamageRange[] _ranges;
     // Five physical-origin shares, followed when present by the pending chaos gain and its physical-origin share.
     private readonly DamageRange[]? _physicalOrigin;
+    private readonly (int Chance, DamagePacket[]? Outcomes) _randomElementGain;
     const int PendingChaosSlot = 5;
     const int PendingPhysicalSlot = 6;
 
@@ -105,6 +106,25 @@ public sealed class DamagePacket
 
     internal DamagePacket(DamageRange[] ranges, DamageRange[]? physicalOrigin = null) =>
         (_ranges, _physicalOrigin) = (ranges, physicalOrigin);
+
+    DamagePacket(DamagePacket packet, int chance, DamagePacket[] outcomes)
+        : this(packet._ranges, packet._physicalOrigin) => _randomElementGain = (chance, outcomes);
+
+    /// <summary>Carry the three fully resolved outcomes of a chance to gain physical damage as a random element.</summary>
+    public DamagePacket WithRandomElementGain(int chance, DamagePacket fire, DamagePacket cold, DamagePacket lightning) =>
+        new(this, chance, [fire, cold, lightning]);
+
+    public DamagePacket RollRandomElementGain(Random random)
+    {
+        if (_randomElementGain.Outcomes is not { } outcomes) return this;
+        return RandomRolls.Chance(_randomElementGain.Chance, 100, random)
+            ? outcomes[random.Next(outcomes.Length)] : WithoutRandomElementGain();
+    }
+
+    DamagePacket WithoutRandomElementGain() => new(_ranges, _physicalOrigin);
+
+    DamagePacket MapRandomElementGain(DamagePacket baseline, Func<DamagePacket, DamagePacket> map) =>
+        new(baseline, _randomElementGain.Chance, Array.ConvertAll(_randomElementGain.Outcomes!, map.Invoke));
 
     static DamagePacket With(DamageRange[] ranges, DamageRange[]? physicalOrigin, DamageRange pendingChaosGain,
         DamageRange pendingPhysical = default)
@@ -226,7 +246,8 @@ public sealed class DamagePacket
         {
             for (int i = 0; i < _ranges.Length; i++)
                 if (!_ranges[i].IsZero) return false;
-            return PendingChaosGain.IsZero;
+            return PendingChaosGain.IsZero
+                && (_randomElementGain.Outcomes is not { } outcomes || Array.TrueForAll(outcomes, outcome => outcome.IsZero));
         }
     }
 
@@ -242,6 +263,16 @@ public sealed class DamagePacket
 
     public DamagePacket Add(DamagePacket other)
     {
+        if (_randomElementGain.Outcomes is { } leftOutcomes && other._randomElementGain.Outcomes is { } rightOutcomes)
+        {
+            return new(WithoutRandomElementGain().Add(other.WithoutRandomElementGain()),
+                Math.Max(_randomElementGain.Chance, other._randomElementGain.Chance),
+                [leftOutcomes[0].Add(rightOutcomes[0]), leftOutcomes[1].Add(rightOutcomes[1]), leftOutcomes[2].Add(rightOutcomes[2])]);
+        }
+        if (_randomElementGain.Outcomes is not null)
+            return MapRandomElementGain(WithoutRandomElementGain().Add(other), outcome => outcome.Add(other));
+        if (other._randomElementGain.Outcomes is not null) return other.Add(this);
+
         var ranges = new DamageRange[5];
         for (int i = 0; i < ranges.Length; i++)
             ranges[i] = _ranges[i].Add(other._ranges[i]);
@@ -258,6 +289,10 @@ public sealed class DamagePacket
     /// <summary>Keeps a physical-origin portion identifiable after conversion, until a target-dependent modifier is applied.</summary>
     public DamagePacket Add(DamageType type, DamageRange range, bool physicalOrigin)
     {
+        if (_randomElementGain.Outcomes is not null)
+            return MapRandomElementGain(WithoutRandomElementGain().Add(type, range, physicalOrigin),
+                outcome => outcome.Add(type, range, physicalOrigin));
+
         range = range.Normalized.NonNegative;
         var ranges = (DamageRange[])_ranges.Clone();
         int i = Index(type);
@@ -271,6 +306,8 @@ public sealed class DamagePacket
     public DamagePacket Scale(double factor)
     {
         if (factor <= 0) return Empty;
+        if (_randomElementGain.Outcomes is not null)
+            return MapRandomElementGain(WithoutRandomElementGain().Scale(factor), outcome => outcome.Scale(factor));
         var ranges = new DamageRange[5];
         for (int i = 0; i < ranges.Length; i++) ranges[i] = _ranges[i].Scale(factor);
         if (_physicalOrigin is not { } physical) return new DamagePacket(ranges);
@@ -283,7 +320,10 @@ public sealed class DamagePacket
 
     public DamagePacket ScalePhysicalOrigin(DamageRange factors)
     {
-        if (_physicalOrigin is not { } physical || factors == new DamageRange(1, 1)) return this;
+        if (factors == new DamageRange(1, 1)) return this;
+        if (_randomElementGain.Outcomes is not null)
+            return MapRandomElementGain(WithoutRandomElementGain().ScalePhysicalOrigin(factors), outcome => outcome.ScalePhysicalOrigin(factors));
+        if (_physicalOrigin is not { } physical) return this;
         var ranges = new DamageRange[5];
         double minChange = Math.Max(0, factors.Min) - 1, maxChange = Math.Max(0, factors.Max) - 1;
         DamageRange ScaleShare(DamageRange total, DamageRange share) => new DamageRange(
@@ -302,6 +342,8 @@ public sealed class DamagePacket
 
     public DamagePacket Select(Func<DamageType, DamageRange, DamageRange> change)
     {
+        if (_randomElementGain.Outcomes is not null)
+            return MapRandomElementGain(WithoutRandomElementGain().Select(change), outcome => outcome.Select(change));
         var ranges = new DamageRange[5];
         for (int i = 0; i < ranges.Length; i++)
             ranges[i] = change((DamageType)i, _ranges[i]).Normalized.NonNegative;
@@ -342,6 +384,9 @@ public sealed class DamagePacket
     public DamagePacket RollElemental(Random random, int extraRolls, int elementalExtraRolls) =>
         RollCore(random, extraRolls, elementalExtraRolls, elementalExtraRolls, elementalExtraRolls, extraRolls);
 
+    public DamagePacket RollElemental(Random random, int extraRolls, int elementalExtraRolls, int lightningExtraRolls) =>
+        RollCore(random, extraRolls, lightningExtraRolls, elementalExtraRolls, elementalExtraRolls, extraRolls);
+
     DamagePacket Roll(Random random, int extraRolls, DamageType? extraRollType, int typeExtraRolls,
         DamageType? secondType, int secondTypeRolls)
     {
@@ -355,6 +400,8 @@ public sealed class DamagePacket
     // Per-type counts as plain arguments: this runs for every hit, so no delegate or closure.
     DamagePacket RollCore(Random random, int physicalRolls, int lightningRolls, int coldRolls, int fireRolls, int chaosRolls)
     {
+        if (_randomElementGain.Outcomes is not null)
+            return RollRandomElementGain(random).RollCore(random, physicalRolls, lightningRolls, coldRolls, fireRolls, chaosRolls);
         var ranges = new DamageRange[5];
         var physicalOrigin = _physicalOrigin is null ? null : new DamageRange[5];
         for (int i = 0; i < ranges.Length; i++)
@@ -382,13 +429,14 @@ public sealed class DamagePacket
     public int RollTotal(Random random)
     {
         int total = 0;
-        foreach (var (_, range) in Components) total += range.Roll(random);
+        foreach (var (_, range) in RollRandomElementGain(random).Components) total += range.Roll(random);
         return total;
     }
 
     public DamagePacket Critical(int multiplier) => Scale(Math.Max(0, multiplier) / 100.0);
 
-    public DamagePacket Convert(DamageConversion conversion) => conversion.Apply(this);
+    public DamagePacket Convert(DamageConversion conversion) => _randomElementGain.Outcomes is null
+        ? conversion.Apply(this) : MapRandomElementGain(conversion.Apply(WithoutRandomElementGain()), conversion.Apply);
 
     public override string ToString() =>
         string.Join(", ", Components.Select(c => $"{DamageTypes.Name(c.Type)} {c.Range}"));

@@ -131,6 +131,9 @@ public static class MapSulphite
         return (int)Math.Clamp(decimal.Floor(Resources.GetValueOrDefault(level) * quantity * party * bonus * mined), 0, int.MaxValue);
     }
 
+    // Use the native level curve at pack scale. Mining and map-owner modifiers apply to deposits only.
+    internal static int GuardYield(int level, int packSize) => Resources.GetValueOrDefault(level) / packSize;
+
     public static ushort Credit(int current, int gain, int capacity) =>
         (ushort)Math.Clamp((long)current + Math.Min(Math.Max(0L, gain), Math.Max(0L, capacity - (long)current)), 0, ushort.MaxValue);
 

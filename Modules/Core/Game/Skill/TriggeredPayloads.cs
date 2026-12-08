@@ -45,7 +45,7 @@ public static partial class Game
     // Prepare without payment or a player action. The caller commits the primary cast's cost before release.
     internal static Action? PrepareTriggeredPayload(Player player, ProjectileSession session, ushort id,
         (int X, int Y) aim, Func<bool> current, (int X, int Y)? brandOrigin = null, SpawnedMonster? brandedTarget = null,
-        uint triggerTarget = 0, bool allowDead = false)
+        uint triggerTarget = 0, bool allowDead = false, double payloadDamageMore = 1)
     {
         var gem = SupportedSkill(player, id);
         var skill = GemSkillEffects(player).FirstOrDefault(g => g.Id == id);
@@ -130,18 +130,18 @@ public static partial class Game
             return () =>
             {
                 var origin = brandOrigin ?? player.Walk.Position(AreaTime(player));
-                session.ScheduleTimedAreaSpell(skill, aim, 0, 0, 0xffff, current, critical, sacrifice, 1, 0, origin, allowDead);
+                session.ScheduleTimedAreaSpell(skill, aim, 0, 0, 0xffff, current, critical, sacrifice, payloadDamageMore, 0, origin, allowDead);
                 foreach (var area in SpellCascadeAreas(player, skill.Effect, gem.Stats, origin, aim))
-                    session.ScheduleTimedAreaSpell(skill, area, 0, 0, 0xffff, current, critical, sacrifice, 1, 0, origin, allowDead);
+                    session.ScheduleTimedAreaSpell(skill, area, 0, 0, 0xffff, current, critical, sacrifice, payloadDamageMore, 0, origin, allowDead);
             };
         }
         if (PlacedArcPayload(SkillsFor(player).EffectId(gem.Effect)))
-            return () => ScheduleTriggeredArc(player, session, skill, aim, brandOrigin, current, preferredTarget);
+            return () => ScheduleTriggeredArc(player, session, skill, aim, brandOrigin, current, preferredTarget, payloadDamageMore);
         if (IsStormCall(SkillsFor(player).EffectId(gem.Effect)))
         {
             var sacrifice = new SacrificeUse(player, id, skill.Effect, skill.Gem, triggered: true);
             var critical = CaptureSkillCriticalRoll(player, id);
-            return () => session.Enqueue(() => TriggerStormCall(player, id, skill, aim, brandOrigin, critical, sacrifice, current, allowDead));
+            return () => session.Enqueue(() => TriggerStormCall(player, id, skill, aim, brandOrigin, critical, sacrifice, current, allowDead, payloadDamageMore));
         }
         if (IsFallingStorm(player, gem.Effect))
         {
@@ -155,7 +155,7 @@ public static partial class Game
                     Schedule(area);
 
                 void Schedule((int X, int Y) at) =>
-                    session.ScheduleFallingStorm(skill, at, 0, current, use, critical, brandedTarget: brandedTarget, triggered: true, allowDead: allowDead);
+                    session.ScheduleFallingStorm(skill, at, 0, current, use, critical, damageMore: payloadDamageMore, brandedTarget: brandedTarget, triggered: true, allowDead: allowDead);
             };
         }
         if (UsesProjectileRuntime(gem.Effect))
@@ -164,7 +164,7 @@ public static partial class Game
             var critical = CaptureSkillCriticalRoll(player, id);
             return () => session.Schedule(session.Runtime.Now, () => current() && sacrifice.Current, () =>
             {
-                var use = CaptureGemProjectile(player, session, id, skill, aim, critical, from: brandOrigin, sacrifice: sacrifice);
+                var use = CaptureGemProjectile(player, session, id, skill, aim, critical, from: brandOrigin, sacrifice: sacrifice, reoccurrenceMore: payloadDamageMore);
                 use = ClientDrawnVolley(player, session, id, skill, use, 0, 0);
                 if (allowDead && use.CanEmit is not null)
                     use = use with { CanEmit = () => current() && sacrifice.Current };
@@ -176,12 +176,12 @@ public static partial class Game
             var sacrifice = new SacrificeUse(player, id, skill.Effect, skill.Gem, triggered: true);
             var critical = CaptureSkillCriticalRoll(player, id);
             return () => session.ScheduleSpatialSpell(skill, brandOrigin ?? player.Walk.Position(AreaTime(player)), aim, 0,
-                current, sacrifice, critical, brandedTarget: brandedTarget, targetId: preferredTarget, allowDead: allowDead);
+                current, sacrifice, critical, damageMore: payloadDamageMore, brandedTarget: brandedTarget, targetId: preferredTarget, allowDead: allowDead);
         }
         if (brandOrigin is { } origin && TriggerAreaSpell(player, gem))
             return () => session.Enqueue(() => AreaSkillHitForUse(null, player,
                 id, skill, origin, aim, immediate: true, targetId: IsBloodTendrils(SkillsFor(player).EffectId(gem.Effect)) ? preferredTarget : 0,
-                triggeredCurrent: current, brandedTarget: brandedTarget));
+                triggeredCurrent: current, brandedTarget: brandedTarget, damageMore: payloadDamageMore));
         return () => session.Enqueue(() => ReleaseTriggeredNonProjectile(player, session, id, aim, current, preferredTarget, allowDead));
     }
 

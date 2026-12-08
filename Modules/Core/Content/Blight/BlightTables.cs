@@ -160,6 +160,28 @@ public static class BlightTables
         return Math.Max(0, mapBoss + raw);
     }
 
+    internal sealed record WaveSpawner(int MinAreaLevel, string[] MonsterRows);
+    internal static IReadOnlyDictionary<(int Encounter, int Wave), WaveSpawner[][]> NormalWaveSpawners { get; private set; }
+        = new Dictionary<(int, int), WaveSpawner[][]>();
+
+    static void LoadWaveSpawners()
+    {
+        var spawners = ClientTables.TableOrEmpty("TableMonsterSpawners")
+            .Where(row => !row.IsNull("Metadata"))
+            .GroupBy(row => row.Text("Metadata")!, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group
+                .OrderByDescending(row => row.Int("AreaLevel"))
+                .Select(row => new WaveSpawner(row.Int("AreaLevel"),
+                    [.. row.Ints("SpawnsMonsters").Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture))]))
+                .ToArray(), StringComparer.Ordinal);
+        NormalWaveSpawners = ClientTables.TableOrEmpty("BlightEncounterWaves")
+            .Where(row => row.Int("__col4") > 0 && !row.IsNull("MonsterSpawnerId"))
+            .GroupBy(row => (row.Int("EncounterType"), row.Int("Wave")))
+            .ToDictionary(group => group.Key, group => group
+                .Select(row => spawners.GetValueOrDefault(row.Text("MonsterSpawnerId")!))
+                .OfType<WaveSpawner[]>().ToArray());
+    }
+
     public static void Load()
     {
         var perLevel = new Dictionary<int, (int Cost, int Variety, int MinLevel)>();
@@ -171,6 +193,7 @@ public static class BlightTables
             return new Tower(r.Index, r.Text("Id") ?? "", r.Text("Name") ?? "", r.Text("Tier") ?? "",
                 r.Int("Radius"), r.Ints("NextUpgradeOptions"), cost, variety, Math.Max(1, minLevel), r.Int("__col8"));
         })];
+        LoadWaveSpawners();
 
         BalanceRows = [.. ClientTables.TableOrEmpty("BlightBalancePerLevel")
             .Select(r => new BalanceRow(r.Int("Level"), r.Int("__col1"), r.Ints("__col2"), r.Int("__col3"),

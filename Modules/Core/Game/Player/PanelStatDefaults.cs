@@ -10,6 +10,8 @@ public static class PanelStatDefaults
         (Stat.BaseTotalNumberOfSigilsAllowed, 3),
         (Stat.ChanceToDealTripleDamagePctPerBrutalCharge, 3),
         (Stat.StunThresholdPlusPctPerBrutalCharge, 10),
+        (Stat.PhysicalDamagePctToAddAsColdPerBrineCharge, 4),
+        (Stat.PhysicalDamagePctToAddAsLightningPerBrineCharge, 4),
         (Stat.AilmentDamagePlusPctFinalPerAfflictionCharge, 8),
         (Stat.NonDamagingAilmentEffectPlusPctFinalPerAfflictionCharge, 8),
         (Stat.ElementalDamageTakenGoesToEnergyShieldOver4SecondsPctPerAbsorptionCharge, 12),

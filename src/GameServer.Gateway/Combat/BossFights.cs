@@ -17,10 +17,16 @@ public static class BossFights
             CastSeconds * (clip?.ContactFraction ?? 1);
     }
 
+    const string DunesBlacksmith = "Metadata/Monsters/ZombieBoss/MapZombieBossHillock";
+
+    public static bool RequiresDrawnSword(string? varietyId, int? effect) =>
+        varietyId == DunesBlacksmith && effect is 1334 or 2613;
+
     static readonly Dictionary<string, Stage> Stages = new()
     {
         // GrantedEffects 2612 ZombieBossExtract (ActiveSkills zombie_boss_extract, action ZombieBossExtract): CastTime 3000.
         ["Metadata/Monsters/ZombieBoss/ZombieBossHillockNormal"] = new(50, 2612, 3.0, 2),
+        [DunesBlacksmith] = new(50, 2612, 3.0, 2),
     };
 
     /// <summary>The variety's next stage, or null.</summary>
