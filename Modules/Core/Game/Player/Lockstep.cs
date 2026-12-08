@@ -313,8 +313,15 @@ public static partial class Game
                 bool canStartSkill = player.LockstepSkill.Active && LockstepSkillCanStart(player, player.LockstepSkill.Skill, out effect);
                 // Due consumes a released tap. Leave it queued until the frame containing the next leap.
                 double leapRepeatAt = LockstepLeapRepeatAt(player, effect, frameStart);
+                // A use queued behind a running clip starts where the clip ends, mid-frame (0x141dbf670 carries the
+                // leftover time), so it may go out a frame early. While the player walks, a Move has replaced that clip:
+                // the queued use waits for the client's attack timer, which its runner tests once per frame, so it
+                // starts at the first frame the timer has run out by. Live 2026-12-08: Kinetic Bolt cast between walks
+                // went out up to a frame early each time; the client's gate (0x141e941a0) held each one until its timer
+                // ran out, falling 100 to 140 ms behind over a few casts and snapping the player back 4 to 5 cells.
+                double attackDue = player.Walk.Moving(frameStart) ? frameStart + 1e-9 : queueHorizon;
                 bool attackReadyForSkill = leapRepeatAt <= queueHorizon && (earlySkillCancel
-                    || player.NextAttackAt <= queueHorizon && player.LockstepActionBackswingUntil <= queueHorizon);
+                    || player.NextAttackAt <= attackDue && player.LockstepActionBackswingUntil <= queueHorizon);
                 if (skillFree && !canStartSkill && player.LockstepSkill.Pending) player.LockstepSkill.ClearPending();
                 // Pinned (a spike trap's risen spikes: Pins.cs): no walk starts, and a use waits, as it walks up.
                 bool pinned = Pinned(player, at);
