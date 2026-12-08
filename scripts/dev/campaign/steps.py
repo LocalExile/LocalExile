@@ -596,11 +596,18 @@ def choose_option(ctx, npc, option=None, timeout=5.0, index=None, row=None):
     wanted = option_wanted(option, index, row)
     what = describe_option(option, index, row)
 
+    needle = None if option is None else str(option).lower()
+
     def find(s):
-        # Of several rows with the text, the one not heard yet (NPCTalk QuestFlag3) is the quest's next: Yeena's second
-        # "The Fellshrine Hand" hands the Golden Hand in, the first only gave the quest.
+        # Of several rows with the text, prefer exact case-insensitive matches over longer substrings (e.g.
+        # "Medicine Chest Reward" over "Medicine Chest Reward 2" when the first was already seen), then prefer the
+        # row not heard yet (NPCTalk QuestFlag3: Yeena's second "The Fellshrine Hand" hands the Golden Hand in).
         current = next((n for n in s.get("npcs") or [] if n.get("id") == npc["id"]), None) or {}
         found = [o for o in current.get("options") or [] if wanted(o)]
+        if needle is not None:
+            exact = [o for o in found if str(o.get("text", "")).lower() == needle]
+            if exact:
+                found = exact
         return next((o for o in found if not o.get("heard")), found[0] if found else None)
     try:
         state = ctx.bridge.wait_until(find, timeout=timeout, brief=False, what=f"option {what}")
