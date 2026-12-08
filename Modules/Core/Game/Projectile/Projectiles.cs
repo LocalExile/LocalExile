@@ -1373,7 +1373,9 @@ public static partial class Game
                 chance = (int)Math.Clamp((long)Math.Round(chance * Math.Max(0, 1 + pierceCrit / 100.0)), 0, 10000);
             // Base chance/multiplier belong to release; conditional owner state is read at this contact.
             var weaponLocal = shot.WeaponAttack ? shot.WeaponLocal : null;
-            bool critical = RollCriticalStrike(Player, WeaponCriticalChanceOverride(chance, weaponLocal), out bool twiceCritical, shot.SkillStats, attack: !shot.Spell, skillRoll: shot.CriticalRoll, playerStats: player)
+            bool twiceCritical = false;
+            bool critical = target.Effects[Stat.NeverTakeCriticalStrike] == 0
+                && RollCriticalStrike(Player, WeaponCriticalChanceOverride(chance, weaponLocal), out twiceCritical, shot.SkillStats, attack: !shot.Spell, skillRoll: shot.CriticalRoll, playerStats: player)
                 && (shot.Spell || EvasionEntropy.ConfirmsCritical(hitChance, Player.AttackAccuracyRandom));
             rolled = damageRoll.CompleteCriticalMultiplier(rolled, random, critical, criticalDoubleDamage);
             int criticalMultiplier = formCrit?.MultiplierPlus is int bonus and not 0
