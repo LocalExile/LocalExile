@@ -137,6 +137,13 @@ public static class LevelGenerator
     /// <summary>The terrain plugins (TerrainPlugins Id) whose generation is ported, so a state for them can be sent.</summary>
     public static bool PortsPlugin(string? pluginId) => pluginId is DeepwaterGeneration.PluginId or "SanctumPlugin";
 
+    /// <summary>Whether the generation of the terrain generator a TerrainPlugins row names is ported, so a state for it
+    /// can be sent. The client's data calls these terrain generators "plugins" (the <c>TerrainPlugins</c> table and
+    /// <c>Data/TerrainPlugins.datc64</c>); LE's own vocabulary is modules and mods, so new code should say "terrain
+    /// generator" and use this name. Same check as <see cref="PortsPlugin"/>, kept under both names while the older
+    /// callers migrate.</summary>
+    public static bool PortsTerrainGenerator(string? generatorId) => PortsPlugin(generatorId);
+
     /// <summary>
     /// The <c>ExtraTerrainFeatures</c> row a listed terrain plugin that is not the area's own pushes for its state, or
     /// null when that plugin's or that state's generation is not ported. The client creates every plugin 0x1d's extra

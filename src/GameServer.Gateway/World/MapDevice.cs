@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core;
+using GameServer.Data.Terrain.Generation;
 
 /// <summary>
 /// The hideout's map device (Agents/docs/protocol/21-hideouts.md §5): what its slots (Inventories row 13 <c>Map1</c>)
@@ -148,6 +149,17 @@ public sealed class MapDevice
     private readonly HashSet<ushort> _recipeAreas;
     private readonly HashSet<ushort> _recipeMapAreas;
     private readonly HashSet<ushort> _uniqueMapAreas;
+    private readonly HashSet<ushort> _heistAreas;
+
+    // The Heist biome areas (HeistAreas.WorldAreasKeys) are built by the client's Heist terrain generator (the
+    // TerrainPlugins row "HeistPlugin"): their .dgr graphs hold no nodes, so without that generator's state the client
+    // generates nothing ("No walkable area in the level") and exits on the loading screen. The Gateway has not ported that
+    // generator, so a map opening one of these areas is refused instead of opened (2026-12-06: the Atlas RandomContent
+    // "Blueprint Wing" node opened HeistMansion9 and the client crashed on entering). This extends the same rule the
+    // Heist contracts already follow (HeistPlanning keeps the contract and refuses its portal while the generator is
+    // unported); the guard is a stopgap until the generator itself is ported, and it says so in the log and the chat.
+    const string HeistTerrainGenerator = "HeistPlugin";
+    static readonly bool HeistTerrainGeneratorPorted = LevelGenerator.PortsTerrainGenerator(HeistTerrainGenerator);
 
     /// <param name="uniqueByWord">The legendary maps (UniqueMaps) by their name's Words HASH32: the area a unique map
     /// opens. 3.29 builds most of them on the generic tier-1 base, so the base alone names no area of its own.</param>
@@ -178,6 +190,35 @@ public sealed class MapDevice
             if (area.IsUniqueMapArea) _uniqueMapAreas.Add(area.Hash16);
         foreach (var area in _worldAreas)
             if (area is { IsUniqueMapArea: true }) _uniqueMapAreas.Add(area.Hash16);
+        _heistAreas = [];
+        if (ClientTables.Has("HeistAreas"))
+            foreach (var row in ClientTables.Table("HeistAreas"))
+                foreach (int index in row.Ints("WorldAreasKeys"))
+                    if (index >= 0 && index < _worldAreas.Count && _worldAreas[index] is { } heist)
+                        _heistAreas.Add(heist.Hash16);
+    }
+
+    /// <summary>Whether the area a map opens is built by a client terrain generator this Gateway has not ported: such a
+    /// map is refused rather than opened (see the class comment). The client calls these generators "plugins"; the
+    /// Gateway's own vocabulary is "terrain generator", after the TerrainPlugins row that names one.</summary>
+    public bool NeedsUnportedTerrainGenerator(ushort hash16) => !HeistTerrainGeneratorPorted && _heistAreas.Contains(hash16);
+
+    /// <summary>The reason an area cannot be opened at all, or null when it can: a Heist biome area needs the Heist
+    /// terrain generator the client runs to build its wing, and the Gateway has not ported it, so the client would
+    /// generate nothing and exit on entering (<see cref="NeedsUnportedTerrainGenerator"/>).</summary>
+    string? UnportedTerrainGeneratorRefusal(MapArea area) =>
+        NeedsUnportedTerrainGenerator(area.Hash16) ? UnportedTerrainGeneratorMessage(area) : null;
+
+    /// <summary>What a player is told when a map is refused because its area needs an unported client terrain generator:
+    /// a chat line, so a module that sets an opening of its own (the Atlas's RandomContent nodes) can refuse it the same
+    /// way. The refusal is also logged with the area and generator ids, so the missing generator stays diagnosable
+    /// instead of a map that silently does nothing.</summary>
+    public string UnportedTerrainGeneratorMessage(MapArea area)
+    {
+        Console.WriteLine($"[gateway] map refused: {area.Name} (0x{area.Hash16:x4}) is built by the client terrain generator " +
+            $"'{HeistTerrainGenerator}', which this Gateway has not ported");
+        return $"{area.Name} cannot be opened: its area is a Heist wing the client only generates with the " +
+            $"'{HeistTerrainGenerator}' terrain generator, which this server does not implement yet.";
     }
 
     /// <summary>The portal variation (0x8f Index) of the recipe that opens the WorldAreas row; 0 when it has none.</summary>
@@ -378,8 +419,11 @@ public sealed class MapDevice
         if (maps.Count == 0 && _runs.Match([.. slots.Select(s => s.BaseRow)]) is { } earlyRecipe
             && !string.Equals(earlyRecipe.Id, "MaligaroMap", StringComparison.Ordinal)
             && AreaOfWorld(earlyRecipe) is { } earlyArea)
+        {
+            if (UnportedTerrainGeneratorRefusal(earlyArea) is { } refused) { why = refused; return null; }
             return new Opening(earlyArea, mods is null ? MapMods.None : _runs.OfRecipe(earlyRecipe, mods),
                 slots.Count > 0 ? slots[0].BaseRow : 0) { PortalVariation = earlyRecipe.PortalVariation };
+        }
         if (slots.FirstOrDefault(s => !AcceptsClass(s.Class) && !s.IsMap && s.Class.Length > 0 && !AcceptsItem(s.TypeHash, s.Class, player)) is { Class: not null } wrong)
         {
             why = $"{wrong.Name} cannot be used in the Map Device: only maps and map fragments can.";
@@ -429,6 +473,7 @@ public sealed class MapDevice
                 }
             }
             if (area is null) { why = $"{maps[0].Name} opens no known area."; return null; }
+            if (UnportedTerrainGeneratorRefusal(area) is { } refusedArea) { why = refusedArea; return null; }
             var extras = slots.Where(s => !s.IsMap).ToList();
             if (!_runs.FragmentsAllowed(extras, area.Level, out why)) return null;
             PantheonCatalog.Soul? pantheonSoul = null;
@@ -444,8 +489,11 @@ public sealed class MapDevice
             return new Opening(area, mods is null ? MapMods.None : _runs.Of(slots, mods)) { PantheonSoul = pantheonSoul };
         }
         if (_runs.Match([.. slots.Select(s => s.BaseRow)]) is { } recipe && AreaOfWorld(recipe) is { } recipeArea)
+        {
+            if (UnportedTerrainGeneratorRefusal(recipeArea) is { } refusedRecipe) { why = refusedRecipe; return null; }
             return new Opening(recipeArea, mods is null ? MapMods.None : _runs.OfRecipe(recipe, mods),
                 slots.Count > 0 ? slots[0].BaseRow : 0) { PortalVariation = recipe.PortalVariation };
+        }
         why = maps.Count == 0 && slots.Count > 0
             ? "These items do not open an area."
             : "Put a map into the Map Device first.";

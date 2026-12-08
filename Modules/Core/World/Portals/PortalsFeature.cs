@@ -89,6 +89,15 @@ static class PortalsFeature
     {
         var run = player.MapPortalRun;
         if (run is null) return;
+        // A run into a Heist biome area cannot be entered — the client builds those with the
+        // Heist terrain generator (the TerrainPlugins row "HeistPlugin"), which this server has not ported, and exits on
+        // the loading screen ("No walkable area in the level"). End the run (its portals go) instead of sending the
+        // player into a crash — the run may predate this check.
+        if (MapDevices.NeedsUnportedTerrainGenerator(run.Area.Hash16))
+        {
+            await EndMapRun(player, run, "This map's area needs the Heist terrain generator, which this server has not ported yet; its portals were closed.");
+            return;
+        }
         if (!TryBeginObjectWalk(player, requestedAt, at.X, at.Y, AreaTransitionObjectSize, out var objectWalk)) return;
         var (action, now, here, stop, arrive) = objectWalk;
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 map portal 0x{use.TargetId:x} from ({here.X}, {here.Y}): reached at ({stop.X}, {stop.Y}) in {arrive - now:0.00} s");
@@ -302,6 +311,13 @@ static class PortalsFeature
         GameEvents.ResolveMapOpening(request);
         opening = request.Opening;
         why = request.Reason;
+        // A module may set an opening the check refused (an Atlas RandomContent node, a Memory
+        // Vault); an area the client builds only with the unported Heist terrain generator still cannot be entered.
+        if (opening is { } heistOpening && MapDevices.NeedsUnportedTerrainGenerator(heistOpening.Area.Hash16))
+        {
+            why = MapDevices.UnportedTerrainGeneratorMessage(heistOpening.Area);
+            opening = null;
+        }
         int[] consumedIndices = request.ConsumeSlots?.ToArray() ?? Enumerable.Range(0, slots.Count).ToArray();
         bool explicitZeroConsume = request.ConsumeSlots is { Count: 0 };
         // Only an opening the check and the handlers allowed can have bad inputs; a refusal keeps its own reason.
