@@ -758,7 +758,7 @@ public static partial class Game
         if (spell)
         {
             player.LockstepTotemHoldUntil = 0;
-            if (LockstepSkippedCast(player, requested, gem.Effect, actualStart, hold) is { } skipped)
+            if (LockstepSkippedCast(player, requested, gem.Effect, sequence, actualStart, hold) is { } skipped)
             {
                 player.LockstepBusyUntil = actualStart + skipped.Hold;
                 player.LockstepCastWindow = skipped.Window;
@@ -848,7 +848,11 @@ public static partial class Game
             // (~36% of attack time), not the unskipped clip fraction (~67-74%) which locked the player after landing.
             if (IsLeapSlam(player, gem.Effect))
             {
-                try { return LeapSlamTiming(player, skill, gem.Effect, SupportedAttackSeconds(player, skill, sequence)).Land; }
+                try
+                {
+                    return LeapSlamTiming(player, skill, gem.Effect, SupportedAttackSeconds(player, skill, sequence),
+                        MovementSkillDelayed(player, AreaTime(player), sequence)).Land;
+                }
                 catch (InvalidOperationException) { }
             }
             // ShieldCharge::CanCancel (0x141a6fd50) blocks cancellation while traveling (+0x3e5 != 0), which LockstepPlayerFree
@@ -863,14 +867,14 @@ public static partial class Game
     // Flame Dash skips its wind-up (FlameDash's start, 0x141d397d6): with enable_movement_skill_animation_skipping, which
     // every character has (Metadata/Characters/Character.ot), and no spell repeat to come, its clip starts at the
     // contact, so the client's action is the clip's rest and a Move cuts it at the lock_cancelling (Leap Slam's skip is
-    // LeapSlamTiming). The client also keeps the wind-up while another animation still plays on the character
-    // (0x141944d40); that is not modelled. Null when it plays the whole clip.
+    // LeapSlamTiming). A use while instant_movement_skill_delay from another use runs plays the whole clip
+    // (0x141944d40, MovementSkillDelay.cs). Null when it plays the whole clip.
     static (double Hold, GameServer.Core.World.LockstepCastWindow Window)? LockstepSkippedCast(Player player, ushort skill,
-        int effect, double start, double duration)
+        int effect, ushort sequence, double start, double duration)
     {
         var skills = SkillsFor(player);
-        if (duration <= 0 || SkillCatalog.ActionTypeId(effect) != "FlameDash" || SpellRepeats(player, skill, effect) > 0)
-            return null;
+        if (duration <= 0 || SkillCatalog.ActionTypeId(effect) != "FlameDash" || SpellRepeats(player, skill, effect) > 0
+            || MovementSkillDelayed(player, start, sequence)) return null;
         string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? skills.ClassFor(player.Character.ClassRow).AnimatedObject;
         return Animations.SkippedCastWindow(ao, AnimationWeaponProfileFor(player), CastAnimationKind.Projectile, start, duration);
     }

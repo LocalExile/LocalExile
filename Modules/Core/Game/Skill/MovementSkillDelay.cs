@@ -1,0 +1,65 @@
+using GameServer.Core.Protocol.Instance;
+
+public static partial class Game
+{
+    // BuffDefinitions instant_movement_skill_delay (row 1301): while the player has it from another action, Flame Dash and
+    // Leap Slam play their start-up instead of skipping it (0x141944d40 finds it in the Buffs component and compares its
+    // list entry 0, buff +0x80, with the new action's hash, 0x14193fe70). The client never creates it.
+    const ushort InstantMovementSkillDelayBuff = 1301;
+
+    sealed class MovementSkillDelay
+    {
+        public AreaLayout? Area;
+        public double Until;
+        public ushort Sequence, Buff;
+    }
+
+    static readonly Store<Player, MovementSkillDelay> MovementSkillDelays = new();
+
+    // Whether a Flame Dash or Leap Slam with this sequence, started at `at`, plays its start-up: a delay from another use
+    // still runs.
+    static bool MovementSkillDelayed(Player player, double at, ushort sequence) =>
+        MovementSkillDelays.TryGetValue(player, out var delay) && ReferenceEquals(delay.Area, player.Layout)
+            && at < delay.Until && delay.Sequence != sequence;
+
+    // The delay a use starts. GGG's server grants the buff, by a policy the client does not show; GGG staff (Jatin_GGG,
+    // pathofexile.com forum thread 2537995, 2019): "Most movement skills are now instant when you first use them, but have
+    // an attack/cast time when used consecutively. There's a delay before it's instant again, this delay is reduced by
+    // increasing your attack/cast speed based on the skill you're using." So it lasts the use's own attack or cast time,
+    // from its start. The buff goes out a frame later, after the use's 0x1ab, so that use keeps its own skip.
+    static void StartMovementSkillDelay(Player player, ushort sequence, double at, double seconds)
+    {
+        if (seconds <= 0) return;
+        var delay = MovementSkillDelays.GetValue(player, static _ => new());
+        ushort previous, buff;
+        lock (delay)
+        {
+            previous = delay.Area == player.Layout ? delay.Buff : (ushort)0;
+            buff = player.NextBuff++;
+            if (buff == 0) buff = player.NextBuff++;
+            (delay.Area, delay.Until, delay.Sequence, delay.Buff) = (player.Layout, at + seconds, sequence, buff);
+        }
+        AfterSeconds(player, FrameSeconds, () =>
+        {
+            double left = delay.Until - AreaTime(player);
+            if (delay.Buff != buff || left <= 0) return;
+            byte[] add = InstanceEntities.AddBuff(player.Id, buff, InstantMovementSkillDelayBuff, player.Id,
+                u68: BitConverter.SingleToUInt32Bits((float)left), list: [0]);
+            _ = SendWorldRecords(player, player.Id,
+                () => previous != 0 ? [InstanceEntities.RemoveBuff(player.Id, previous), add] : [add],
+                $"0x01c1 instant_movement_skill_delay for {left:0.000} s");
+        });
+        AfterSeconds(player, seconds, () =>
+        {
+            if (delay.Buff != buff) return;
+            delay.Buff = 0;
+            _ = SendWorldRecords(player, player.Id, () => [InstanceEntities.RemoveBuff(player.Id, buff)]);
+        });
+    }
+
+    // A Flame Dash's single cast time (as LockstepActionHold's, without repeats) or a Leap Slam's attack time.
+    static double MovementSkillUseSeconds(Player player, ushort skill, int effect, ushort sequence, bool leap) => leap
+        ? SupportedAttackSeconds(player, skill, sequence)
+        : (SpellTimingFor(player, effect, skill)?.DurationSeconds ?? SkillsFor(player).CastTimeMs(effect) / 1000d)
+            / PlayerActionFactor(player);
+}

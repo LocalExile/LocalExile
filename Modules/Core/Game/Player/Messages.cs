@@ -387,6 +387,9 @@ public static partial class Game
                         moveLanding = landing;
                         movedByCast = landing != (px, py);
                     }
+                    if (leap is not null || flameDash && travelTo is not null)
+                        StartMovementSkillDelay(player, use.Slot, actionAt,
+                            MovementSkillUseSeconds(player, use.SkillId, gem.Effect, use.Slot, leap is not null));
                     SetChannelSkill(player, cast ? use.SkillId : (ushort)0, actionAt);
                     player.ChannelSkillSequence = use.Slot;
                 }
@@ -415,7 +418,7 @@ public static partial class Game
                 {
                     if (!TryBeginAttackUse(player, use.SkillId, gem.Effect, at,
                         acceptedAt => { at = acceptedAt; StartAction(); }, out cooldownUse,
-                        acceptedAt => (leap = PlanLeapSlam(player, use.SkillId, gem.Effect, (use.X, use.Y), acceptedAt)) is not null))
+                        acceptedAt => (leap = PlanLeapSlam(player, use.SkillId, gem.Effect, (use.X, use.Y), acceptedAt, use.Slot)) is not null))
                         continue;
                 }
                 else if (resolvedTravel)

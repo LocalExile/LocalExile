@@ -1469,13 +1469,16 @@ public static partial class Game
                 landing = MovementLanding(player, gem.Effect, stand, aim, use.SkillId, use.Flags);
                 player.Walk.Teleport(landing.X, landing.Y, castAt);
             }
+            if (leap is not null || flameDash && travelTo is not null)
+                StartMovementSkillDelay(player, use.Sequence, actionAt,
+                    MovementSkillUseSeconds(player, use.SkillId, gem.Effect, use.Sequence, leap is not null));
         }
         CooldownUseTicket? spellUse;
         bool admitted;
         if (leapSkill)
             admitted = TryBeginAttackUse(player, use.SkillId, gem.Effect, requestedAt,
                 _ => StartCast(), out spellUse,
-                at => (leap = PlanLeapSlam(player, use.SkillId, gem.Effect, m.Walk.Position(at), at)) is not null);
+                at => (leap = PlanLeapSlam(player, use.SkillId, gem.Effect, m.Walk.Position(at), at, use.Sequence)) is not null);
         else if (resolvedTravel)
             admitted = TryBeginResolvedTravelUse(player, use.SkillId, gem.Effect, use.Flags, requestedAt,
                 t => m.Walk.Position(t),
