@@ -36,6 +36,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [15](../docs/protocol/15-progression.md) §3, [drop data](../docs/dev/drop-data-schema.md).
 - Stacked Decks: right-click draws one card to the cursor; Ctrl + right-click draws one into the inventory and names it
   in chat, Shift + right-click drops one on the ground (C→S 0x57 flag 1 / 2, from inventory or stash).
+- Volatile Vaal Orb: unique equipment is destroyed or corrupted with its explicits rolled past their ranges.
+  Docs: [13](../docs/protocol/13-items.md), "Vaal Orb and corruption".
 
 ## Partly working
 
@@ -154,10 +156,6 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Djinn-Touched Vaal Orb** (not checked live; Leo's research bench is not implemented, so only `/item` gives one):
   uniques, corrupted ones too, by poewiki's outcomes; the brick chance and the base implicit's are estimates.
   Docs: [13](../docs/protocol/13-items.md), "Vaal Orb and corruption".
-- **Volatile Vaal Orb** (live 2026-12-08, Gateway log; the client's hover preview not checked): unique equipment is
-  destroyed half the time, else corrupted with its explicits rerolled and each scaled 0.78–1.22 past its range
-  (`Stats.IsScalable`); corrupted, mirrored, unidentified, worn and non-unique targets are refused. Jewels, flasks and
-  half rounding are estimates.
 - **Eldritch Ichors.** Docs: [13](../docs/protocol/13-items.md), "Eldritch Ichors and Embers",
   [evidence](../docs/re/eldritch-ichor-coe.md).
 - **Eldritch Embers.** Docs: [13](../docs/protocol/13-items.md), "Eldritch Ichors and Embers",

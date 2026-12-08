@@ -1287,6 +1287,22 @@ not 3.29's. The Temple area that holds them is not implemented, so they are reac
 destroyed target leaves with the currency in one save (`ItemMoves.UseAndDestroy`); Hinekora's Lock refuses to foresee a
 destruction.
 
+The Volatile Vaal Orb (`CurrencyHellscapeModValues`, `reroll_mod_values_outside_ranges_hellscape`) is
+`VaalCorruption.VolatileCorrupt`, after poewiki and the 3.28.0 to 3.29.0 patch notes.
+An uncorrupted unique weapon, armour, jewellery or quiver is destroyed 50% of the time.
+Otherwise its explicit values are rerolled as a Divine Orb rerolls them, and each explicit mod is then multiplied by its
+own 0.78-1.22 (0.01 steps), rounded to the nearest integer.
+Only stats with `Stats.IsScalable` on mods without `Mods.IsUnscalable` change, so flags and counts such as Loreweave's
+maximum resistance stay in range.
+Since 3.29 an item with no such mod is still taken.
+Its `CurrencyUseEffects` burst (the Temple's `CurrencyEffect_IncursionSuperCorruption.bk2`) plays only on a destruction
+(a player's retail observation); a kept item changes without it.
+A non-unique target gets ItemErrorTargetNotUnique; the other refusals are the Vaal Orb's.
+[ESTIMATE: halves round away from zero, and unique jewels and flasks are refused; no source names either.]
+Live (2026-12-08): 29 uses gave 14 destructions, and every refusal spent nothing.
+A server-side sweep of all 1,386 uniques, 40 uses each, accepted every equipment class and found no value outside the
+scaled ranges.
+
 ### Eldritch Ichors and Embers (2026-10-30)
 
 `CurrencyEldritchIchor1..4` (Lesser, Greater, Grand, Exceptional), same 0x71/0x72 handler.
