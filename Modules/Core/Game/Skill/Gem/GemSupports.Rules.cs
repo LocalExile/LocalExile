@@ -1366,13 +1366,16 @@ public static partial class Game
             stats.GetValueOrDefault(Stat.AdditiveMinionDamageModifiersApplyToYouAt150PctValue) != 0 ? 150
             : stats.GetValueOrDefault(Stat.MinionDamageIncreasesAndReductionsAlsoAffectsYou) != 0 ? 100 : 0);
 
-    // Whether the skill's cost includes Life: a Life cost, or a Mana cost paid as Life (Blood Magic, Lifetap, a Life share).
-    static bool SkillCostsLife(SupportedGem gem, IReadOnlyDictionary<uint, int> stats, bool attack)
+    // Whether the skill's cost includes Life: a Life cost, or a Mana cost paid as Life (Blood Magic, Lifetap, a Life share,
+    // Petrified Blood). A cost paid with Energy Shield instead costs no Life.
+    static bool SkillCostsLife(Player player, SupportedGem gem, IReadOnlyDictionary<uint, int> stats, bool attack)
     {
+        if (stats.GetValueOrDefault(Stat.BaseSkillsCostEsInsteadOfManaLife) != 0) return false;
         if (stats.GetValueOrDefault(Stat.LifeCost) > 0) return true;
-        if (stats.GetValueOrDefault(Stat.ManaCost) <= 0) return false;
+        if (stats.GetValueOrDefault(Stat.ManaCost) is var manaCost && manaCost <= 0) return false;
         return Lifetap.ConvertsCostToLife(gem.Stats, stats)
-            || ManaRecoveryRules.LifeCostSplitPct(stats.GetValueOrDefault, attack) > 0;
+            || ManaRecoveryRules.LifeCostSplitPct(stats.GetValueOrDefault, attack) > 0
+            || PetrifiedBlood.LifeCost(player, manaCost) > 0;
     }
 
     public static SupportedHitInputs? SupportedHitInputsFor(Player player, ushort skillId, bool? area = null,
@@ -1472,7 +1475,7 @@ public static partial class Game
             ApplyRetaliationAilmentDuration(stats);
         }
         // Physical Mastery: increased Physical Damage with skills whose cost includes Life (native, converted or split).
-        if (Get(Stat.PhysicalDamagePlusPctIfSkillCostsLife) is int lifeCostPhysical and not 0 && SkillCostsLife(gem, stats, attack: skills.IsAttack(gem.Effect)))
+        if (Get(Stat.PhysicalDamagePlusPctIfSkillCostsLife) is int lifeCostPhysical and not 0 && SkillCostsLife(player, gem, stats, attack: skills.IsAttack(gem.Effect)))
             stats[Stat.PhysicalDamagePlusPct] = ActorScale.Add(Stat.PhysicalDamagePlusPct, Get(Stat.PhysicalDamagePlusPct), lifeCostPhysical);
         // A strike and the projectiles it releases each use their own damage modifiers.
         bool projectileStrike = IsLightningStrike(gem.Effect) || IsFrostBlades(gem.Effect);

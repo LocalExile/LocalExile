@@ -274,7 +274,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Spell Suppression Mastery changes suppression chance and prevented damage per hit suppressed recently.
   Evasion and Energy Shield Mastery grants its Evasion Rating for 2 seconds after Energy Shield recharge starts.
   Retaliation Mastery raises Armour for each different retaliation skill used in the past 10 seconds.
-  Physical Mastery's increased Physical Damage applies to skills that cost Life.
+  Physical Mastery's increased Physical Damage applies to hits of skills that cost Life, not their damage over time.
   Cold Mastery makes enemies permanently take more damage for each second you froze them, up to 50%.
   Curse Mastery hinders enemies you curse with 15% reduced Movement Speed.
   Mine Mastery makes each armed mine raise damage taken and lower damage dealt by enemies near it, up to 10%.
