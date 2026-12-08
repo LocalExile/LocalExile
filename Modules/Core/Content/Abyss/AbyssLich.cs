@@ -16,6 +16,7 @@ namespace GameServer.Modules.Abyss;
 static class AbyssLich
 {
     const string Ulaman = "Metadata/Monsters/ReligiousTemplar/AbyssLichBoss1", Amanamu = "Metadata/Monsters/ReligiousTemplar/AbyssLichBoss2";
+    const string Consort = "Metadata/Monsters/AbyssTwoLeague/MonolithicSlugDepths";
     const string ChestsKey = "Abyss.LichChests";
     const string ChestPath = "Metadata/Chests/LeagueAbyss/DepthsLargeChest";
     /// <summary>The rows' .ot files are not in the client's object types: the family's base type (as AbyssEncounter.ChestInfo does).</summary>
@@ -55,6 +56,11 @@ static class AbyssLich
     public static void Killed(KillContext kill)
     {
         var player = kill.Player;
+        if (kill.VarietyId == Consort && player.Layout.Id == "AbyssLeagueBoss" && kill.Monster.Rarity == MonsterRarity.Unique)
+        {
+            ConsortKilled(kill);
+            return;
+        }
         if (!InArena(player) || kill.Monster.Rarity != MonsterRarity.Unique || kill.VarietyId is not (Ulaman or Amanamu)) return;
         var rng = AreaRng(player);
         var kinds = Kinds.OrderBy(_ => rng.Next()).Take(Math.Clamp((int)ChestCount.Value, 1, Kinds.Length)).ToArray();
@@ -75,6 +81,34 @@ static class AbyssLich
         kill.Later(async () =>
         {
             foreach (var viewer in player.Frames.Players().Append(player).Distinct()) await Entered(viewer);
+        });
+    }
+
+    /// <summary>The Consort of the Depths guarding Ulaman's pit chamber (Monsters.Population places it) drops 2-3 Abyss
+    /// jewels (poewiki), unidentified at the area's level; rare is ESTIMATED.</summary>
+    static void ConsortKilled(KillContext kill)
+    {
+        var player = kill.Player;
+        if (!GameEvents.AllowsLoot(player) || Environment.GetEnvironmentVariable("Game_DROPS") == "0") return;
+        int level = Math.Clamp(MapRunOf(player)?.Area.Level ?? ServerLevels.PlayedLevel(player.Layout.Id, player.Seed), 1, 100);
+        var rng = AreaRng(player);
+        var jewels = ItemsFor(player).All.Where(t => t.Supported && t.Class == "AbyssJewel" && t.DropLevel <= level).ToArray();
+        if (jewels.Length == 0) return;
+        var rolls = RollsFor(player);
+        var placed = new List<(uint, WorldItemObject, string)>();
+        for (int i = 0, n = rng.Next(2, 4); i < n; i++)
+        {
+            var type = jewels[rng.Next(jewels.Length)];
+            var item = rolls.Roll(ItemCatalog.Create(type, random: rng) with { ItemLevel = (byte)level }, ItemRarity.Rare, rng) with { Identified = false };
+            double angle = i * 2.399963229728653, radius = 3 + Math.Sqrt(i) * 2;
+            var at = player.Layout.Near(((int)Math.Round(kill.At.X + Math.Cos(angle) * radius), (int)Math.Round(kill.At.Y + Math.Sin(angle) * radius)));
+            var ground = new WorldItemObject(at.X, at.Y, item);
+            placed.Add((player.Instance.Ground.Add(ground, player), ground, $"Consort of the Depths drops {type.Name}"));
+        }
+        kill.Later(async () =>
+        {
+            foreach (var viewer in player.Frames.Players().Append(player).Distinct())
+                foreach (var (id, ground, log) in placed) await SendGroundItem(viewer, id, ground, log, justDropped: true);
         });
     }
 

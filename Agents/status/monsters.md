@@ -229,6 +229,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Abyssal Lich fights: Ulaman and Amanamu have +25% life and three Lightless Abyssal chests appear after the kill
   (the life and the three chests checked in the client; which chest kinds is ESTIMATED). The chests stand on boss.arm's
   chest spawners in the room behind the arena (checked in the client: lightless_room_1949).
+  Ulaman's Depths: the pit chamber's Consort of the Depths (unique, room-placed) drops 2-3 Abyss jewels (poewiki;
+  rare is ESTIMATED; checked in the client: consort_1949).
   No Spire immunity phase.
   Amanamu's area spawns its three Crystal Spires; every 6 s one beams the next (checked in the client;
   the interval, order and width are ESTIMATED).
