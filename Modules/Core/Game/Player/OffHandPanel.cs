@@ -58,7 +58,8 @@ public static partial class Game
             Player, own is null ? null : Own);
         chance = TimelessAndRageMasteryMechanics.ApplySecondSightMeleeCritChance(chance, profile.Melee, Player);
         int multiplier = CriticalHitMultiplier((long)attackCriticalMultiplier()
-            + Own(Stat.BaseCriticalStrikeMultiplierPlus) + extraCriticalMultiplier, player, own);
+            + Own(Stat.BaseCriticalStrikeMultiplierPlus) + extraCriticalMultiplier
+            + JewelRound5HandCriticalMultiplierBonus(player, AttackHand.Off), player, own);
         return
         [
             (Stat.SkillUsesOffHand, 1),

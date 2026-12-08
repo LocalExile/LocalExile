@@ -53,7 +53,11 @@ public static partial class Game
             var chill = canChill ? monster.Ailments.ApplyAuraEffect(MonsterElementalAilments.Kind.Chill, source, seconds, time,
                 key => PanelStats.Of(key, Get), key => monster.Effects[key], stated: null, coldTakenFromChill: bonechill, owner: 0) : null;
             if (!canChill) monster.Ailments.RemoveAura(MonsterElementalAilments.Kind.Chill, source);
-            if (chill is not null) player.RecentEvents.Record(StatConditions.ChilledEnemy, time);
+            if (chill is not null)
+            {
+                RecoverLifeOnNewChillLocked(player, monster, chill, playerStats);
+                player.RecentEvents.Record(StatConditions.ChilledEnemy, time);
+            }
             RecordGlacialCageAuraChill(monster, player.Id, source, time, chill?.Until ?? time,
                 Get(Stat.PermanentDamagePlusPctPerSecondOfChill));
         }

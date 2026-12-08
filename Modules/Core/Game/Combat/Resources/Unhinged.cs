@@ -153,6 +153,7 @@ public static partial class Game
     {
         if (m.CorpseConsumed) return false;
         m.CorpseConsumed = true;
+        ApplyJewelRound5CorpseConsumedRecoveryLocked(player, PlayerStatValues(player));
         var area = player.Area;
         area.Monsters.Remove(id);
         player.ReleaseCorpseBody(id, m);

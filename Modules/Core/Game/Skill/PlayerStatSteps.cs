@@ -520,6 +520,7 @@ public static partial class Game
             {
                 AddTo(stats, Stat.PhysicalDamagePctToConvertToChaos, 100);
                 AddTo(stats, Stat.WitheredOnHitFor2SecondsPctChance, 25);
+                ApplyJewelRound5UnholyMightStats(stats);
                 // Abyssal Bloodline gaze (Ghastly): needs enough minion Abyss Jewels.
                 int gazeWithered = GetIn(stats, Stat.AbyssalGazeUnholyMightOnYouWitheredEffectPlusPctIfEnoughMinionAbyssJewels);
                 int gazePenetration = GetIn(stats, Stat.AbyssalGazeUnholyMightOnYouPenetrateEnemyChaosResistancePctIfEnoughMinionAbyssJewels);

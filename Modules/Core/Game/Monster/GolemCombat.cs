@@ -449,7 +449,7 @@ public static partial class Game
     {
         timing.LastIcePatch = at;
         if (timing.ChillStats is { } stats)
-            PlaceSkillChillingGroundLocked(player, at, CycloneIceRadius, 2.5, stats);
+            PlaceSkillChillingGroundLocked(player, at, CycloneIceRadius, 2.5, stats, proxy: true);
         else AddChilledGroundLocked(player, at, now + 2.5, CycloneIceRadius,
             "Metadata/Effects/Spells/ground_effects_v3/chilled/chilled_grd.ao");
     }

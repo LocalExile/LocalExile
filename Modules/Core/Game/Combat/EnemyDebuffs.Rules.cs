@@ -781,12 +781,17 @@ public static partial class Game
             if (covered && scope.ChillStats is { } chill)
             {
                 bool alreadyChilled = steps.NearbyChills.ContainsKey(id);
+                bool wasChilled = !alreadyChilled && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0;
                 bool applied = m.Ailments.KeepPermanentAura(MonsterElementalAilments.Kind.Chill, steps.ChillSource,
                     now, chill.GetValueOrDefault, name => m.Effects[name]);
                 if (applied)
                 {
                     steps.NearbyChills[id] = m;
-                    if (!alreadyChilled) player.RecentEvents.Record(StatConditions.ChilledEnemy, now);
+                    if (!alreadyChilled)
+                    {
+                        player.RecentEvents.Record(StatConditions.ChilledEnemy, now);
+                        if (!wasChilled) RecoverLifeOnNewChillLocked(player, m, chill);
+                    }
                 }
                 else steps.NearbyChills.Remove(id);
                 RecordGlacialCageAuraChill(m, player.Id, steps.ChillSource, now, applied ? double.PositiveInfinity : now,
