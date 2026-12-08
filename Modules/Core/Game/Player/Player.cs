@@ -1975,7 +1975,7 @@ public static partial class Game
                     // active ceiling: cancel the whole-point loss instead of wasting the recovery and then subtracting
                     // the damage, which made the client's predicted Life flicker by 1 (an S→C 0x1b1 every frame). The
                     // DoT still ran (Energy Shield, mana, GameEvents.PlayerDamageOverTime and the recharge delay).
-                    double oneShotLife = fortificationExpiryLife + wholeHealing + wholeChaosHealing + agnosticLife;
+                    double oneShotLife = fortificationExpiryLife + corpseRecovery + wholeHealing + wholeChaosHealing + agnosticLife;
                     bool netDotLoss = ShouldNetRecoveryDotLoss(player, recoveryCeilingPct, lifeCap, lifeBefore,
                         afterBurn, lifeAfter, lifeBurn, tinctureLifeDrain, bladefallPayment, nonFlaskLife, oneShotLife,
                         life, stepDotDamage, trapLoss, dissolutionActive, HardcoreProgressBlocked(player),
