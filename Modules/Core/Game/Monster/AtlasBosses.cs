@@ -177,6 +177,7 @@ static class AtlasBosses
     internal const int FearFissureSlamEffect = 12648;
     internal const int FearLeapEffect = 10577;
     internal const int FearLeapAttackEffect = 7644;
+    internal const int FearAimBeamEffect = 8354;
     internal const int FearGigaBeamEffect = 12663;
     internal const int FearBeamBarrageEffect = 4587;
     internal const int FearOrbShatterEffect = 7662;
@@ -471,7 +472,7 @@ static class AtlasBosses
         FearStompEffect, FearSolarNovaEffect, FearFissureProjEffect, FearFissureSlamEffect, FearLeapEffect,
         FearLeapAttackEffect, FearGigaBeamEffect, FearBeamBarrageEffect, FearOrbShatterEffect, FearBigStompEffect,
         FearSpearThrowEffect, FearSpearThrowLowLifeEffect, FearFissureCastEffect, FearBigStompCastEffect, FearSolarOrbsEffect,
-        FearSolarOrbsFewEffect, FearSolarOrbsManyEffect, FearBurningGroundEffect, FearStompWaveEffect];
+        FearSolarOrbsFewEffect, FearSolarOrbsManyEffect, FearBurningGroundEffect, FearStompWaveEffect, FearAimBeamEffect];
     /// <summary>The uber's kit: its spear throws are the UBER rows (AngerBossUBER grants no 3908/3915), in the same
     /// slots so every other skill keeps its id.</summary>
     internal static readonly int[] FearUberEffects = [.. FearEffects.Select(e => e switch
