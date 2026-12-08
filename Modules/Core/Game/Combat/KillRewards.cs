@@ -42,6 +42,19 @@ public static partial class Game
         return true;
     }
 
+    /// <summary>Stun Mastery (<c>gain_adrenaline_for_x_ms_per_100_ms_stun_duration_on_you</c>): "Gain Adrenaline when
+    /// Stunned, for 2 seconds per 100ms of Stun Duration". <paramref name="msPer100"/> is the stat's value, already
+    /// read by the caller; the stun's <paramref name="stunSeconds"/> sets the length. Adrenaline already active is kept.</summary>
+    static void AdrenalineOnStunnedLocked(Player player, double now, float stunSeconds, int msPer100)
+    {
+        if (msPer100 <= 0 || player.PlayerLife == 0 || player.RageRetired) return;
+        int ms = (int)Math.Min(int.MaxValue, (long)msPer100 * Math.Round(stunSeconds * 10.0));
+        if (!player.WardBreak.GrantAdrenaline(now, ms, Stat.GainAdrenalineForXMsPer100MsStunDurationOnYou)) return;
+        ApplyOnGainAdrenalineEffectsLocked(player, now, PlayerStatValues(player));
+        EnsureWardBreakPools(player);
+        MarkPlayerStats(player, PlayerStatStep.Sources);
+    }
+
     /// <summary>Grants Arcane Surge on kill when <c>gain_arcane_surge_on_kill_chance_%</c> succeeds.</summary>
     public static bool ArcaneSurgeOnKillLocked(Player player, double now, Random random,
         IReadOnlyDictionary<uint, int>? stats = null)
