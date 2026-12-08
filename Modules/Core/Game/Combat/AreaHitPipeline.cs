@@ -304,7 +304,7 @@ public static partial class Game
         state.Centre = shieldWaves is { } shieldArea ? shieldArea.Origin
             : state.KatabasisStrike || state.FlickerStrike || state.EffectId == VaalBladeFlurryEffect || overlay.ContactTargets is not null || overlay.InfernalBlast is not null
                 || state.Swordstorm && overlay.RetainedAttack is not null || IsSmite(gem.Effect) && overlay.SingleStrikeTarget is null ? state.To
-            : state.Wave || state.VaalSlam || state.Bladestorm || state.VaalSweep ? state.From
+            : state.Wave || state.VaalSlam || state.Bladestorm || state.VaalSweep || state.EffectId == VaalCycloneEffect ? state.From
             : state.Spell ? SpellCentre(player, gem.Effect, state.From, state.To)
             : MeleeAreaCentre.Of(SkillsFor(player).ActionHash(gem.Effect), state.From, state.To,
                 state.Radius + MeleeSkillReach(player, state.Weapon, gem.Effect, state.SkillStats));

@@ -913,6 +913,8 @@ public static partial class Game
             ScheduleVaalBlight(player, gem, state.To, vaalBlightCast, context.SwingAt ?? AreaTime(player), state.VaalUse, state.Current);
             return CompleteSupportedUse(true);
         }
+        if (state.VaalUse is not null && SkillsFor(player).EffectId(gem.Effect) == VaalCycloneEffect)
+            return CompleteSupportedUse(StartVaalCyclone(player, gem, state.Action, state.Sequence, state.VaalUse, state.Current));
         if (gem.Name is not null && state.VaalUse is not null && VaalImmortalCallSpell(player, gem.Effect))
         {
             var session = ProjectilesFor(player);
