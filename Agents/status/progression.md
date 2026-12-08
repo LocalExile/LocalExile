@@ -38,8 +38,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   or its gold, and a socket holding a jewel is refused (not checked live).
   Small-passive stats and notable IDs with punctuation are recognized.
   Docs: [cluster jewels](../docs/game/cluster-jewels.md).
-- Timeless jewels: the alternate tree in radius, Militant Faith's Devotion mods, and 15 of 18 conqueror keystones
-  (1 partial; Chainbreaker and Second Sight remain open). Docs: [timeless jewels](../docs/game/timeless-jewels.md).
+- Timeless jewels: the alternate tree in radius, Militant Faith's Devotion mods, and 17 of 18 conqueror keystones
+  (1 partial). Docs: [timeless jewels](../docs/game/timeless-jewels.md).
 - Radius unique jewels: 42 implemented (including Thread of Hope donut mod, Variable/Massive variants, and legacy save
   migration) and the 33 threshold jewels; skill-specific consumers are partial.
   Docs: [radius jewels](../docs/game/radius-jewels.md), [list](../docs/game/radius-jewel-list.md).

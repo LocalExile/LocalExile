@@ -224,8 +224,10 @@ public static partial class Game
         int weaponBase = hand == AttackHand.Off && OffhandWeaponFor(player) is not null
             ? HandWeaponCritical(player, hand, playerStats) : weapon.Critical;
         int basis = ActorScale.Saturate((long)AttackBaseCriticalStrike.OfMainHand(!weapon.Unarmed, weaponBase, RawCritical) + extraBaseCrit);
-        return DisplayedCriticalChance(player, AttackBaseCriticalStrike.ChanceOfBase(basis,
-            player.Pools.CriticalStrikeChancePct + extraIncreasedCrit, RawCritical), RawCritical);
+        int chance = AttackBaseCriticalStrike.ChanceOfBase(basis,
+            player.Pools.CriticalStrikeChancePct + extraIncreasedCrit, RawCritical);
+        chance = TimelessAndRageMasteryMechanics.ApplySecondSightMeleeCritChance(chance, weapon.Melee, RawCritical);
+        return DisplayedCriticalChance(player, chance, RawCritical);
     }
 
     /// <summary>Increased attack speed exclusive to the off hand, before inherent dual-wield multipliers.</summary>

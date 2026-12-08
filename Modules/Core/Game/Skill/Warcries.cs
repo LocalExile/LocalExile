@@ -396,6 +396,7 @@ public static partial class Game
             TriggerEarthshatterSpikesLocked(player, at, radius, now);
             stats = AreaPlayerStats(player);
             GainValourLocked(player, stats, stats.GetValueOrDefault(Stat.BannerGainXResourcesOnWarcry));
+            GrantWarcryMasteryRageLocked(player, at, radius, now, effectId, stats);
             // Warcry2 Mastery: "Recover 15% of Life when you use a Warcry".
             if (stats.GetValueOrDefault(Stat.RestoreLifeOnWarcryPct) is int restoreLifePct and > 0
                 && !LifeRecovery.NonLeechBlocked(key => stats.GetValueOrDefault(key)))
