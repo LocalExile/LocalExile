@@ -13,6 +13,14 @@ public static class LabBootEnchantMechanics
     public static bool HasTakenCriticalStrikeRecently(Player player, double now) =>
         player.RecentEvents.Happened(TakenCritRecently, now);
 
+    /// <summary>Conditional on-kill attack speed from boots, folded into <c>MainHandAttackSpeedPlusPct</c> in the Rage
+    /// step (matching <c>CorpsePactSpeed</c>) so both main-hand and off-hand speeds reflect it without pool rebuilds.</summary>
+    public static int AttackSpeedOnKill(Player player, IReadOnlyDictionary<uint, int> stats, double now)
+    {
+        int speedOnKill = stats.GetValueOrDefault(Stat.EnchantmentBootsAttackAndCastSpeedPlusPctFor4SecondsOnKill);
+        return speedOnKill != 0 && player.RecentEvents.Happened(StatConditions.KilledEnemy, now) ? speedOnKill : 0;
+    }
+
     public static void Apply(Player player, StatMap stats, double now)
     {
         // 1. Killed Recently (4s) & 2. Haven't Killed Recently (4s)
