@@ -210,13 +210,14 @@ public static partial class Game
         "2_11_atlas", "2_11_lab", "2_11_lab_trailer", "CharacterSelect",
     };
 
-    static HashSet<string> CampaignCombatAreas = new(StringComparer.OrdinalIgnoreCase);
+    // Each genuine campaign combat area and its act (WorldAreas Act).
+    static Dictionary<string, int> CampaignCombatAreas = new(StringComparer.OrdinalIgnoreCase);
     static HashSet<string> VaalSideAreas = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Loads genuine Acts 1–10 campaign combat area IDs and Vaal side areas from <c>client.db</c> <c>WorldAreas</c> at startup.</summary>
     public static void LoadCampaignCombatAreas()
     {
-        var areas = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var areas = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var vaal = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (ClientTables.Has("WorldAreas"))
         {
@@ -237,7 +238,7 @@ public static partial class Game
                 // Standard campaign combat zones are named 1_<act>_... (Acts 1-5) or 2_<act>_... (Acts 6-10).
                 if (id.Length >= 4 && (id[0] == '1' || id[0] == '2') && id[1] == '_' && char.IsAsciiDigit(id[2])
                     && id != TutorialObjects.Strand && !NonCombatHubIds.Contains(id))
-                    areas.Add(id);
+                    areas.TryAdd(id, act);
             }
         }
         CampaignCombatAreas = areas;
@@ -254,7 +255,7 @@ public static partial class Game
 
     /// <summary>True only for genuine Acts 1–10 campaign combat areas (excluding towns, hideouts, hubs, Strand, maps, Vaal side areas, Labyrinth, and league encounters).</summary>
     public static bool IsCampaignCombatArea(string areaId) =>
-        !string.IsNullOrEmpty(areaId) && CampaignCombatAreas.Contains(areaId);
+        !string.IsNullOrEmpty(areaId) && CampaignCombatAreas.ContainsKey(areaId);
 
     /// <summary>Whether random league mechanics may roll or spawn in an area identified by <paramref name="areaHash"/>
     /// and <paramref name="areaId"/> (standard/Atlas maps with Atlas enabled, or genuine Acts 1–10 campaign combat zones).</summary>
@@ -2295,19 +2296,22 @@ public static partial class Game
         PvpAreaIds = ids;
     }
 
-    /// <summary>Retail Standard death experience penalty percentage: 0% in Hardcore, town, hideouts, PvP areas, or
-    /// before Act 5 Kitava; 5% after Act 5 Kitava; 10% after Act 10 Kitava (same quest flags as <see cref="ResistancePenalty"/>).</summary>
+    /// <summary>Retail Standard death experience penalty percentage, by the area of death (the wiki's Experience page,
+    /// Death): 0% in Acts 1–5 and the Normal Labyrinth, 5% in Acts 6–10 and the Cruel and Merciless Labyrinths, 10% in
+    /// any area opened from the map device and the Eternal Labyrinth. Any other area (the Azurite Mine, a campaign Vaal
+    /// side area) goes by its level against the same ranges: Act 5 ends at area level 45, Act 10 at 67. Never in
+    /// Hardcore, towns, hideouts, PvP areas or an area that prevents the loss.</summary>
     public static int DeathExperiencePenaltyPercent(Player player)
     {
         if (ForceHardcore || player.Character.Hardcore || InTown(player)
             || HideoutCatalog.ByArea(player.Layout.Hash) is not null
             || PvpAreaIds.Contains(player.Layout.Id) || AreaPreventsExperienceLoss(player)
             || WaivesLinkTargetDeathXpPenalty(player)) return 0;
-        bool act5 = ResistancePenaltyAct5.Any(player.Character.QuestFlags.Contains);
-        bool act10 = ResistancePenaltyAct10.Any(f => player.Character.QuestFlags.Contains(f) && !player.Character.UnearnedQuestFlags.Contains(f));
-        if (act10) return 10;
-        if (act5) return 5;
-        return 0;
+        if (player.Instance?.Map is not null || MapDevices.IsMapArea(player.Layout.Hash)) return 10;
+        if (LabyrinthDay.DifficultyOf(player.Layout.Id) is int labyrinth) return labyrinth switch { 1 => 0, 4 => 10, _ => 5 };
+        if (CampaignCombatAreas.TryGetValue(player.Layout.Id, out int act)) return act <= 5 ? 0 : 5;
+        int level = ServerLevels.PlayedLevel(player.Layout.Id, player.Seed);
+        return level >= 68 ? 10 : level > 45 ? 5 : 0;
     }
 
     /// <summary>Applies the Standard death XP penalty, clamped to the current level's starting XP so a character never
