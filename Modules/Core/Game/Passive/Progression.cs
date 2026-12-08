@@ -512,13 +512,13 @@ public static partial class Game
         if (exemptions.Count > 0)
             before = new HashSet<uint>((before ?? []).Where(id => !exemptions.Contains(id)));
         // Conditional item stats (issue #504) depend on state the connection keeps: the auras running now, the events of
-        // the last four seconds, the attributes an "if you have at least N X" id compares, and current named amounts such
+        // the last four seconds, the maximum pools a resource condition compares, and current named amounts such
         // as the player's active non-Vaal minion count. Capture one snapshot for both the cache key and the resolver.
         IReadOnlySet<string> auraEffects;
         double conditionNow;
         IReadOnlySet<string> recentEvents;
         double? recentExpiry;
-        int strength, dexterity, intelligence, life, mana, energyShield, poisonStacks;
+        int poisonStacks;
         IReadOnlyDictionary<string, bool> conditionFlags;
         LifeReservationConditionSnapshot lifeReservationConditions;
         ReadAmounts recentAmounts;
@@ -526,12 +526,12 @@ public static partial class Game
         conditionNow = AreaTime(player);
         recentEvents = player.RecentEvents.Snapshot(conditionNow);
         recentExpiry = player.RecentEvents.NextExpiry(conditionNow);
-        strength = (int)player.Pools.Strength;
-        dexterity = (int)player.Pools.Dexterity;
-        intelligence = player.Pools.Intelligence;
-        life = (int)player.Pools.Life;
-        mana = (int)player.Pools.Mana;
-        energyShield = (int)Math.Min(int.MaxValue, player.Pools.EnergyShield);
+        // The maximum pools, read only by stat conditions on them (ResourceDifference, "at least N life"): a buff applied
+        // after the cache (charges, fortification, tinctures) or the previous rebuild itself changes them, and that alone
+        // must not discard a sum that never read them (#1959). The attributes are not captured: the build derives them
+        // from its own raw sum.
+        var maximumPools = new ReadPools((int)player.Pools.Life, (int)player.Pools.Mana,
+            (int)Math.Min(int.MaxValue, player.Pools.EnergyShield));
         poisonStacks = player.IncomingAilments.PoisonStacks(conditionNow);
         conditionFlags = ItemConditionFlags(player, conditionNow, null, out lifeReservationConditions,
             wardNow: ResourceEffectsTime(player));
@@ -555,7 +555,7 @@ public static partial class Game
         long reqAttrRev = GameEvents.RequirementAttribute.Revision;
         var sourcesKey = new StatSourcesKey([.. nodes], masteries, worn, player.Character.ClassRow, player.God, level ?? player.Pools.Level,
             before, [.. player.Character.ClusterPassives.Order()], player.Character.TattooRevision, [.. exemptions.Order()],
-            auraEffects, recentEvents, recentExpiry, strength, dexterity, intelligence, life, mana, energyShield,
+            auraEffects, recentEvents, recentExpiry, maximumPools,
             conditionFlags, recentAmounts, poisonStacks, ItemsFor(player));
         if (player.StatSourcesCache is { } cached && cached.ItemExtraModsRevision == extraModsRev
             && cached.GrantedPassivesRevision == grantedPassivesRev && cached.RequirementAttributeRevision == reqAttrRev
@@ -1085,7 +1085,7 @@ public static partial class Game
                 Value: name => name switch
                 {
                     "strength" => attributes.Strength, "dexterity" => attributes.Dexterity, "intelligence" => attributes.Intelligence,
-                    "life" => life, "mana" => mana, "energy_shield" => energyShield,
+                    "life" or "mana" or "energy_shield" => maximumPools[name],
                     _ => equipmentValues.TryGetValue(name, out int count) ? count : null,
                 }, KnownRecent: TrackedItemRecentEvents, Flags: itemFlags, Amounts: recentAmounts,
                 ItemValue: (item, key) => rings.Value(item, key) ?? hands.Value(item, key), NamedConditions: NamedItemConditionSuffixes,
@@ -1652,7 +1652,7 @@ public static partial class Game
         GameServer.Core.Protocol.Instance.InventoryItem[] Worn, int ClassRow, bool God, int Level,
         IReadOnlySet<uint>? Before, ushort[] ClusterPassives, int TattooRevision, uint[] RunItems,
         IReadOnlySet<string> Auras, IReadOnlySet<string> Recent, double? RecentExpiry,
-        int Strength, int Dexterity, int Intelligence, int Life, int Mana, int EnergyShield = 0,
+        ReadPools MaximumPools,
         IReadOnlyDictionary<string, bool>? Flags = null, ReadAmounts? Amounts = null,
         int PoisonStacks = 0, ItemCatalog? Catalog = null, int QualifiedItemLifeReservationPercent = 0)
     {
@@ -1669,8 +1669,7 @@ public static partial class Game
             // A refreshed deadline does not change the resolver's boolean "recently" inputs. Snapshot(now) above
             // drops an expired event, which invalidates this cache at the actual boundary.
             && Auras.SetEquals(o.Auras) && Recent.SetEquals(o.Recent)
-            && Strength == o.Strength && Dexterity == o.Dexterity && Intelligence == o.Intelligence
-            && Life == o.Life && Mana == o.Mana && EnergyShield == o.EnergyShield
+            && MaximumPools.ReadSame(o.MaximumPools)
             // The poison count is not compared: nothing in the sources sum reads it, and the poison
             // regeneration is applied after the cache, so a poison gained or lost alone keeps the hit.
             && FlagsMatch(Flags, o.Flags)
@@ -1692,8 +1691,7 @@ public static partial class Game
             : !RunItems.AsSpan().SequenceEqual(o.RunItems) ? "exempt items"
             : !Auras.SetEquals(o.Auras) ? "auras"
             : !Recent.SetEquals(o.Recent) ? "recent event " + (o.Recent.Except(Recent).FirstOrDefault() is { } began ? "+" + began : "-" + Recent.Except(o.Recent).FirstOrDefault())
-            : Strength != o.Strength || Dexterity != o.Dexterity || Intelligence != o.Intelligence ? "attributes"
-            : Life != o.Life || Mana != o.Mana || EnergyShield != o.EnergyShield ? "pools"
+            : !MaximumPools.ReadSame(o.MaximumPools) ? "pools"
             : FlagDifference(Flags, o.Flags) is { } flagDiff ? flagDiff
             : Amounts is not null && o.Amounts is not null && !Amounts.ReadSame(o.Amounts) ? "recent amounts"
             : "other";
@@ -1718,6 +1716,30 @@ public static partial class Game
             mine is null || other is null ? null
             : (mine as ReadFlags) is { } read ? read.ReadDifference(other) is { } flag ? "flag " + flag : null
             : other.FirstOrDefault(p => !mine.TryGetValue(p.Key, out bool was) || was != p.Value) is { Key: { } key } ? "flag " + key : null;
+
+    /// <summary>The maximum life, mana and energy shield one stat-sources build saw, remembering which of them it read
+    /// (#1959): one small object per lookup, where a <see cref="ReadAmounts"/> would allocate two dictionaries.</summary>
+    public sealed class ReadPools(int life, int mana, int energyShield)
+    {
+        readonly int life = life, mana = mana, energyShield = energyShield;
+        int read; // bits: 1 life, 2 mana, 4 energy shield
+        public int this[string name]
+        {
+            get
+            {
+                int bit = name switch { "life" => 1, "mana" => 2, "energy_shield" => 4, _ => throw new ArgumentOutOfRangeException(nameof(name)) };
+                Interlocked.Or(ref read, bit);
+                return bit == 1 ? life : bit == 2 ? mana : energyShield;
+            }
+        }
+        /// <summary>Whether every pool this build read has the same value in <paramref name="other"/>.</summary>
+        public bool ReadSame(ReadPools other)
+        {
+            int r = Volatile.Read(ref read);
+            return ((r & 1) == 0 || life == other.life) && ((r & 2) == 0 || mana == other.mana)
+                && ((r & 4) == 0 || energyShield == other.energyShield);
+        }
+    }
 
     /// <summary>The named amounts of one stat-sources build (kills and mana spent recently, living minions and totems),
     /// remembering which of them the build read. Its result depends on those alone, so a kill or a paid cost does not
