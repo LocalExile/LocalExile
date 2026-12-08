@@ -85,6 +85,8 @@ all original items. Socketed equipment cannot enter the sale until its gems have
   Gateway checks with the inventory's own placement (the same worst-case check as accepting) on every offer change
   and sends 0x01 / 0x11. Maps and uniques get no placeholder: no recipe here
   draws a random map or unique (map upgrades and three identical uniques have a fixed output).
+- Both scarab recipes draw from the seller's league scarab drop pool (`DropsFor`), as monster drops and the Veiled
+  Scarab right-click do, at the quote and again when the sale is accepted.
 - Ordinary single-item fallback prices: unidentified magic/rare Transmutation shards, identified affix prices,
   six-explicit rare Augmentation and two-explicit rare Scouring, then Scroll Fragment.
 

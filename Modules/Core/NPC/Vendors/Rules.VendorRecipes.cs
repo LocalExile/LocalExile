@@ -129,7 +129,7 @@ sealed partial class VendorRecipes
             ClientTables.TableOrNull("ClientStrings")?.First("Id", id) is { } text ? (ushort)(text.Index + 1) : (ushort)0;
     }
 
-    void ScarabRecipes(List<Ingredient> pool, List<Item> rewards, List<string> recipes, Random rng)
+    void ScarabRecipes(List<Ingredient> pool, List<Item> rewards, List<string> recipes, Random rng, ItemDrops scarabDrops)
     {
         var entries = pool.Where(i => i.Left > 0 && _scarabRows.Contains(i.Type.Row)).ToArray();
         int count = entries.Sum(i => i.Left) / 3;
@@ -152,7 +152,7 @@ sealed partial class VendorRecipes
                 remaining -= used;
                 if (entry.Left == used) probe++;
             }
-            if (_scarabDrops.Scarab(rng, level: 0, mods: null, factors: excluded) is not { } scarab)
+            if (scarabDrops.Scarab(rng, level: 0, mods: null, factors: excluded) is not { } scarab)
                 break;
             foreach (var (entry, used) in taken) entry.Left -= used;
             cursor = probe;
@@ -184,19 +184,26 @@ sealed partial class VendorRecipes
         };
 
     /// <summary>The rewards paid at acceptance: each random placeholder (scarab, catalyst, tattoo) becomes an item drawn
-    /// now from its recipe's pool, stacked by type. Throws when the pool gives none (it gave one for the quote).</summary>
-    public IReadOnlyList<Item> Reveal(IReadOnlyList<Item> rewards, Random rng)
+    /// now from its recipe's pool (scarabs from the seller's league drops, as the quote), stacked by type. Throws when
+    /// the pool gives none (it gave one for the quote).</summary>
+    public IReadOnlyList<Item> Reveal(IReadOnlyList<Item> rewards, Random rng, Player? player = null)
     {
+        var scarabDrops = player is null ? _scarabDrops : Game.DropsFor(player);
+        var scarabCatalog = player is null ? _catalog : Game.ItemsFor(player); // the catalog those drops are built over
         var paid = new List<Item>(rewards.Count);
-        var drawn = new Dictionary<uint, int>();
+        var drawn = new Dictionary<(uint Hash, bool Scarab), int>();
         foreach (var reward in rewards)
         {
-            if (Draw(reward, rng) is not uint hash) { paid.Add(reward); continue; }
-            drawn[hash] = drawn.GetValueOrDefault(hash) + 1;
+            if (Draw(reward, rng, scarabDrops) is not uint hash) { paid.Add(reward); continue; }
+            var key = (hash, reward.ContentData?.ContainsKey(RandomScarabKey) == true);
+            drawn[key] = drawn.GetValueOrDefault(key) + 1;
         }
-        foreach (var (hash, count) in drawn.OrderBy(p => p.Key))
+        foreach (var ((hash, scarab), count) in drawn.OrderBy(p => p.Key))
         {
-            var type = _catalog.ByHash(hash)!;
+            // Each type from the catalog it was drawn from: a scarab from the league's (one it lacks is no league item,
+            // the sale is refused), catalysts and tattoos from the vendor's own, as their pools and the quote.
+            var type = (scarab ? scarabCatalog : _catalog).ByHash(hash)
+                ?? throw new InvalidOperationException(string.Format(Gone, "such item"));
             for (int left = count; left > 0;)
             {
                 int n = Math.Min(left, Math.Max(1, (int)type.MaxStack)); left -= n;
@@ -206,16 +213,17 @@ sealed partial class VendorRecipes
         return paid;
     }
 
+    const string Gone = "The vendor has no {0} to give. Review the vendor's offer again.";
+
     /// <summary>The type a placeholder becomes, drawn now as its recipe draws it; null for an item that is no placeholder.</summary>
-    uint? Draw(Item reward, Random rng)
+    uint? Draw(Item reward, Random rng, ItemDrops scarabDrops)
     {
-        const string Gone = "The vendor has no {0} to give. Review the vendor's offer again.";
         if (reward.ContentData is not { } data) return null;
         if (data.GetValueOrDefault(RandomScarabKey) is { } ids)
         {
             var excluded = new DropWeights();
             foreach (string id in ids.Split('|', StringSplitOptions.RemoveEmptyEntries)) excluded.Items[id] = 0;
-            return (_scarabDrops.Scarab(rng, level: 0, mods: null, factors: excluded)
+            return (scarabDrops.Scarab(rng, level: 0, mods: null, factors: excluded)
                 ?? throw new InvalidOperationException(string.Format(Gone, "scarab"))).Item.TypeHash;
         }
         if (data.GetValueOrDefault(RandomCatalystKey) is { } sold)
@@ -580,14 +588,16 @@ sealed partial class VendorRecipes
         }
 
         // Veiled Scarab (poewiki: "became a random scarab when right-clicked or vendored"): each one sold is one random
-        // scarab of the drop pool, as its right-click reveal (Game.DrawStacked), drawn when the sale is accepted.
+        // scarab of the seller's league drop pool, as its right-click reveal (Game.DrawStacked with Game.DropsFor),
+        // drawn when the sale is accepted.
+        var scarabDrops = player is null ? _scarabDrops : Game.DropsFor(player);
         bool veiledSold = false;
         foreach (var veiled in pool.Where(i => i.Left > 0 && i.Type.Id == Game.VeiledScarab))
-            for (; veiled.Left > 0 && _scarabDrops.Scarab(rng) is { } scarab; veiled.Left--, veiledSold = true)
+            for (; veiled.Left > 0 && scarabDrops.Scarab(rng) is { } scarab; veiled.Left--, veiledSold = true)
                 rewards.Add(RandomScarab(scarab.Item, []));
         if (veiledSold) recipes.Add("Veiled Scarabs for random scarabs"); // none drawn: the generic price applies
 
-        ScarabRecipes(pool, rewards, recipes, rng);
+        ScarabRecipes(pool, rewards, recipes, rng, scarabDrops);
         FlaskRecipes(pool, rewards, recipes, rng, Has, Spend);
 
         // 40 quality must be covered by disjoint item subsets, not floor(total / 40).
