@@ -740,7 +740,9 @@ public static class ExpeditionBosses
             {
                 if (obj.StateMachine is { } sm)
                 {
-                    sm = sm.Set("emerge", 1).Set("active", 1).Set("boss_life_bar", 1);
+                    // ExpeditionMonsterEmergeNoMonster sets DisableRendering() on emerge=1 and EnableRendering() on
+                    // effect=1: spawn with emerge=0, effect=1, glowboost=0 so Medved & Vorana render cleanly.
+                    sm = sm.Set("emerge", 0).Set("effect", 1).Set("glowboost", 0).Set("active", 1).Set("boss_life_bar", 1);
                     if (isMedved) sm = sm.Set("point_light", 1);
                     else sm = sm.Set("appear", 1);
                     return obj with { StateMachine = sm };
@@ -868,27 +870,25 @@ public static class ExpeditionBosses
         }
 
         byte[]? blockagePacket = unblock ? InstanceEntities.BlockageUpdate(prop.Id, false) : null;
-        foreach (var member in ActivePlayers(runner))
+        if (unblock) ClearBlockerForAll(runner, prop.Id);
+        await Shared(runner, async member =>
         {
-            if (member.Closed || member.LeavingArea) continue;
-            if (unblock) member.RemoveBlocker(prop.Id);
+            if (member.Closed || member.LeavingArea) return;
             if (statePacket is not null)
                 await SendWorldRecord(member, prop.Id, statePacket, null);
             if (blockagePacket is not null)
                 await SendWorldRecord(member, prop.Id, blockagePacket, null);
-        }
+        });
     }
 
     static async Task BroadcastPropRemovalLocked(Player runner, PropRecord prop)
     {
         if (prop.Removed) return;
         prop.Removed = true;
-        foreach (var member in ActivePlayers(runner))
-        {
-            if (member.Closed || member.LeavingArea) continue;
-            if (ShownObjects.TryGetValue(member, out var shown)) shown.Remove(prop.Id);
-            await SendWorldRemoval(member, prop.Id, null);
-        }
+        ClearShownForAll(runner, prop.Id);
+        await Shared(runner, member => member.Closed || member.LeavingArea
+            ? Task.CompletedTask
+            : SendWorldRemoval(member, prop.Id, null));
     }
 
     static async Task<bool> OnObjectUseAsync(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
@@ -1184,7 +1184,22 @@ public static class ExpeditionBosses
         if (now >= s.NextSupportAt)
         {
             s.NextSupportAt = now + 4.0;
-            bool hasHealer = s.Adds.Any(id => runner.Area.Monsters.TryGetValue(id, out var m) && !m.Dead && m.Variety?.Id == MedvedCultistHealId);
+            bool hasHealer = false, hasEnrage = false;
+            foreach (uint addId in s.Adds)
+            {
+                if (!runner.Area.Monsters.TryGetValue(addId, out var m) || m.Dead) continue;
+                if (m.Variety?.Id == MedvedCultistHealId)
+                {
+                    hasHealer = true;
+                    await SetBossStatesAsync(runner, addId, ("epk1", 2), ("epk2", 2), ("epk3", 2));
+                }
+                else if (m.Variety?.Id == MedvedCultistEnrageId)
+                {
+                    hasEnrage = true;
+                    await SetBossStatesAsync(runner, addId, ("epk1", 2), ("epk2", 2), ("epk3", 2));
+                }
+            }
+            await SetBossStatesAsync(runner, s.BossId, ("glowboost", hasEnrage ? 1 : 0));
             if (hasHealer && boss.Life < boss.MaxLife)
             {
                 uint heal = Math.Max(1u, boss.MaxLife / 25);
@@ -1284,8 +1299,15 @@ public static class ExpeditionBosses
         if (Monsters.Find(cultistId) is { Supported: true } cultistVar)
         {
             uint cid = await SpawnMonster(runner, cultistVar, state.Level, MonsterRarity.Rare, spot.X, spot.Y, alone: false,
+                shape: obj => obj.StateMachine is { } sm
+                    ? obj with { StateMachine = sm.Set("emerge", 0).Set("effect", 1).Set("glowboost", 0).Set("epk1", 1).Set("epk2", 1).Set("epk3", 1) }
+                    : obj,
                 owned: (_, m) => m.Aggro = true);
-            if (cid != 0) s.Adds.Add(cid);
+            if (cid != 0)
+            {
+                s.Adds.Add(cid);
+                await SetBossStatesAsync(runner, cid, ("effect", 1), ("epk1", 1));
+            }
         }
         await BroadcastTellAsync(runner, announce);
     }
@@ -1638,11 +1660,9 @@ public static class ExpeditionBosses
                 o.DannigIsNpcProp = true;
                 var obj = new QuestObject(spot.X, spot.Y, dannigDef.Components, Rotation: 0f) { Awake = true };
                 byte[] blob = InstanceEntities.CreateObject(o.DannigId, InstanceEntities.ObjectTypeHash(OlrothDannigFallbackNpcType), obj.Blob());
-                foreach (var member in ActivePlayers(runner))
-                {
-                    if (ShownObjects.GetOrCreateValue(member).Add(o.DannigId))
-                        await SendWorldCreate(member, o.DannigId, () => blob, $"Olroth arena Dannig 0x{o.DannigId:x}", wake: true, awaitBirth: false);
-                }
+                if (MarkShownForAll(runner, o.DannigId))
+                    await Shared(runner, member => SendWorldCreate(member, o.DannigId, () => blob,
+                        $"Olroth arena Dannig 0x{o.DannigId:x}", wake: true, awaitBirth: false));
             }
         }
     }
@@ -2194,15 +2214,6 @@ public static class ExpeditionBosses
         await Shared(player, member => SendWorldRemoval(PlayerOf(member), id, null));
     }
 
-    static async Task EnsureBossBarAsync(Player runner, uint bossId, SpawnedMonster boss)
-    {
-        if (boss.Variety is not { BossHealthBar: true }) return;
-        boss.BossBarShown = true;
-        foreach (var p in ActivePlayers(runner))
-            if (MonsterShown(p, bossId) && !MonsterAsleep(p, bossId))
-                await ShowBossLifeBar(bossId, boss, p);
-    }
-
     static async Task SetBossStatesAsync(Player player, uint bossId, params (string Name, int Value)[] changes)
     {
         if (!player.Area.Monsters.TryGetValue(bossId, out var boss) || boss.States is not { } current || boss.Variety is not { } variety)
@@ -2230,9 +2241,18 @@ public static class ExpeditionBosses
     static async Task BroadcastLifeUpdateAsync(Player runner, uint monsterId, uint life)
     {
         byte[] packet = InstanceProtocol.LifeUpdate(monsterId, life);
-        foreach (var member in ActivePlayers(runner))
-            if (!member.Closed && !member.LeavingArea)
-                await SendWorldRecord(member, monsterId, packet, null);
+        await Shared(runner, member => member.Closed || member.LeavingArea
+            ? Task.CompletedTask
+            : SendWorldRecord(member, monsterId, packet, null));
+    }
+
+    static async Task EnsureBossBarAsync(Player runner, uint bossId, SpawnedMonster boss)
+    {
+        if (boss.Variety is not { BossHealthBar: true }) return;
+        boss.BossBarShown = true;
+        foreach (var p in ActivePlayers(runner))
+            if (MonsterShown(p, bossId) && !MonsterAsleep(p, bossId))
+                await ShowBossLifeBar(bossId, boss, p);
     }
 
     static async Task MoveBossAsync(Player runner, uint bossId, SpawnedMonster boss, (int X, int Y) goal, double now)
@@ -2289,27 +2309,31 @@ public static class ExpeditionBosses
         catch (Exception ex) { Console.WriteLine($"[expedition] boss swing 0x{bossId:x} failed: {ex.Message}"); }
     }
 
+    static async Task HitPlayerAsync(Player target, uint sourceId, SpawnedMonster source, MonsterAttack attack,
+        Func<(int X, int Y), bool> inside, Func<bool> stillValid)
+    {
+        MonsterHitOutcome? outcome = null;
+        await SendWorldRecord(target, sourceId, [], null, atGate: () =>
+        {
+            if (!CurrentGameWork || !stillValid() || target.Closed || target.LeavingArea || target.Paused || InGracePeriod(target)) return null;
+            double now = Math.Max(AreaTime(target), ProjectileWorldTime(target));
+            foreach (var g in target.Golems.All.Values.Concat(target.Reservations.Fighters.Values).Concat(target.Summons.Fighters.Values).ToArray())
+                if (!g.Monster.Dead && inside(g.Monster.Walk.Position(now)))
+                    GolemTakeHitLocked(target, g, sourceId, source, attack, now, area: true);
+            if (target.PlayerLife == 0 || !inside(target.Walk.Position(now))) return null;
+            outcome = CommitMonsterHitLocked(target, sourceId, source, attack, now, target.Walk.Position(now),
+                source.Walk.Position(now), false, target.NextActionSequence());
+            return outcome?.HitPacket;
+        });
+        if (outcome is not null)
+            await PresentMonsterHit(target, sourceId, outcome);
+    }
+
     static async Task HitPlayersAsync(Player runner, uint sourceId, SpawnedMonster source, MonsterAttack attack,
         Func<(int X, int Y), bool> inside, Func<bool> stillValid)
     {
         foreach (var target in ActivePlayers(runner))
-        {
-            MonsterHitOutcome? outcome = null;
-            await SendWorldRecord(target, sourceId, [], null, atGate: () =>
-            {
-                if (!CurrentGameWork || !stillValid() || target.Closed || target.LeavingArea || target.Paused || InGracePeriod(target)) return null;
-                double now = Math.Max(AreaTime(target), ProjectileWorldTime(target));
-                foreach (var g in target.Golems.All.Values.Concat(target.Reservations.Fighters.Values).Concat(target.Summons.Fighters.Values).ToArray())
-                    if (!g.Monster.Dead && inside(g.Monster.Walk.Position(now)))
-                        GolemTakeHitLocked(target, g, sourceId, source, attack, now, area: true);
-                if (target.PlayerLife == 0 || !inside(target.Walk.Position(now))) return null;
-                outcome = CommitMonsterHitLocked(target, sourceId, source, attack, now, target.Walk.Position(now),
-                    source.Walk.Position(now), false, target.NextActionSequence());
-                return outcome?.HitPacket;
-            });
-            if (outcome is not null)
-                await PresentMonsterHit(target, sourceId, outcome);
-        }
+            await HitPlayerAsync(target, sourceId, source, attack, inside, stillValid);
     }
 
     static Task HitCircleAsync(Player runner, uint sourceId, SpawnedMonster source, MonsterAttack attack,
@@ -2396,9 +2420,37 @@ public static class ExpeditionBosses
     static Player[] ActivePlayers(Player player) =>
         [.. InGame.Keys.Where(c => ReferenceEquals(c.Instance, player.Instance) && !c.Closed && !c.LeavingArea && c.Connection.PlayerSent)];
 
-    static async Task Shared(Player player, Func<Player, Task> send)
+    static void ClearBlockerForAll(Player runner, uint objectId)
     {
-        foreach (var member in ActivePlayers(player))
+        foreach (var member in ActivePlayers(runner))
+            member.RemoveBlocker(objectId);
+    }
+
+    static void ClearShownForAll(Player runner, uint objectId)
+    {
+        foreach (var member in ActivePlayers(runner))
+            if (ShownObjects.TryGetValue(member, out var shown)) shown.Remove(objectId);
+    }
+
+    static bool MarkShownForAll(Player runner, uint objectId)
+    {
+        bool any = false;
+        foreach (var member in ActivePlayers(runner))
+            if (ShownObjects.GetOrCreateValue(member).Add(objectId)) any = true;
+        return any;
+    }
+
+    static bool Framed(Player player) =>
+        player.Area.Owned && player.Connection.WorldOutput.Started;
+
+    static async Task Shared(Player runner, Func<Player, Task> send)
+    {
+        if (Framed(runner))
+        {
+            await send(runner);
+            return;
+        }
+        foreach (var member in ActivePlayers(runner))
             await send(member);
     }
 

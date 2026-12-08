@@ -408,11 +408,7 @@ public static class ExpeditionLore
         if (_journalTransitionIndex >= 0)
         {
             byte[] update = InstanceEntities.TransitionableUpdate(spot.Id, (byte)_journalTransitionIndex, 2);
-            foreach (var member in members)
-            {
-                if (member.Closed || member.LeavingArea) continue;
-                await SendWorldRecord(member, spot.Id, update, $"Ancient Kalguuran Text 0x{spot.Id:x} collected");
-            }
+            await BroadcastWorldRecordAsync(clicker, members, spot.Id, update, $"Ancient Kalguuran Text 0x{spot.Id:x} collected");
         }
 
         foreach (var member in members)
@@ -456,5 +452,20 @@ public static class ExpeditionLore
             await SetQuestFlags(player, [PickedUpLoreFlag], on: false);
         await WorldOf(player).NpcSay(option.Npc, option.Option, option.Index, option.Row);
         return true;
+    }
+
+    static bool Framed(Player player) =>
+        player.Area.Owned && player.Connection.WorldOutput.Started;
+
+    static async Task BroadcastWorldRecordAsync(Player runner, Player[] members, uint objectId, byte[] packet, string note)
+    {
+        if (Framed(runner))
+        {
+            await SendWorldRecord(runner, objectId, packet, note);
+            return;
+        }
+        foreach (var member in members)
+            if (!member.Closed && !member.LeavingArea)
+                await SendWorldRecord(member, objectId, packet, note);
     }
 }

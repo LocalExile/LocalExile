@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Data.Terrain.Generation;
 using GameServer.Modding;
 using PlayerWalk = GameServer.Core.World.PlayerWalk;
 
@@ -61,6 +62,9 @@ public sealed class ExpeditionEncounter : IDisposable
 
     /// <summary>Invoked whenever an explosive blast first overlaps an <c>expedition_obstructed</c> room box.</summary>
     public event Func<ObstructedBlastContext, Task>? ObstructedAreaBlasted;
+
+    /// <summary>Invoked for every exploded Expedition charge (<c>player, x, y, radius</c>) after broken remnants update.</summary>
+    public event Func<Player, int, int, int, Task>? ExplosiveDetonated;
 
     /// <summary>Invoked when an Expedition encounter transitions to <see cref="Stage.Over"/> (<c>Player, FactionId, IsLogbook</c>).</summary>
     public event Func<Player, string, bool, Task>? EncounterCompleted;
@@ -375,10 +379,11 @@ public sealed class ExpeditionEncounter : IDisposable
         ExpeditionTables.PluginId is { } plugin && ServerLevels.PluginStatesOf(player.Layout.Id, player.Seed) is { } states
             && states.TryGetValue(plugin, out var state) ? ExpeditionTables.FactionOf(state) : -1;
 
-    /// <summary>Whether the current area is a Logbook encounter (one of <c>ExpeditionAreas</c> WA 1810..1824 or
-    /// <c>ExpeditionPlugin</c> state bit 1 set).</summary>
+    /// <summary>Whether the current area is a Logbook encounter (one of <c>ExpeditionAreas</c> WA 1810..1824,
+    /// Dannig / <c>RandomContentLogbook</c> run, or <c>ExpeditionPlugin</c> state bit 1 set).</summary>
     static bool IsLogbook(Player player) =>
-        ExpeditionTables.IsLogbookArea(player.Layout.Id)
+        ExpeditionLogbookRun.IsLogbookInstance(player)
+        || ExpeditionTables.IsLogbookArea(player.Layout.Id)
         || (ExpeditionTables.PluginId is { } plugin && ServerLevels.PluginStatesOf(player.Layout.Id, player.Seed) is { } states
             && states.TryGetValue(plugin, out var state) && ExpeditionTables.IsLogbookState(state));
 
@@ -431,10 +436,12 @@ public sealed class ExpeditionEncounter : IDisposable
     static bool IsOwner(Player player, State state) =>
         string.Equals(state.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>ExpeditionRules for the area header (0x1d) where the encounter is placed, as the official lists it; no 0x001f.
+    /// <summary>ExpeditionRules for the area header (0x1d) where a regular map/campaign encounter is placed; Logbook
+    /// runs attach Ruleset 116 once via <see cref="ExpeditionLogbookRun.HeaderRuleset"/> or <c>AtlasAnomalies</c>.
     /// The ruleset needs the plugin: without ExpeditionPlugin the client stops with "ExpeditionPlugin not found!".</summary>
     public (byte Row, byte? PreloadGroup)? HeaderRuleset(Player player) =>
-        StateOf(player) is { } state && Placed(player, state) && ExpeditionTables.RulesetRow is { } row ? (row, null) : null;
+        !IsLogbook(player) && StateOf(player) is { } state && Placed(player, state) && ExpeditionTables.RulesetRow is { } row
+            ? (row, null) : null;
 
     /// <summary>Makes the encounter's plan synchronously when the entry messages need it before 0x21. Only the plan and the
     /// explosives left are set: the detonator's object id is taken by <see cref="Ensure"/>, which fills it in when the plan
@@ -1109,6 +1116,17 @@ public sealed class ExpeditionEncounter : IDisposable
         }
     }
 
+    async Task NotifyExplosiveDetonatedAsync(Player player, int x, int y, int radius)
+    {
+        var handler = ExplosiveDetonated;
+        if (handler is null) return;
+        foreach (var fn in handler.GetInvocationList().Cast<Func<Player, int, int, int, Task>>())
+        {
+            try { await fn(player, x, y, radius); }
+            catch (Exception ex) { Console.WriteLine($"[gateway] Expedition: ExplosiveDetonated subscriber error: {ex.Message}"); }
+        }
+    }
+
     // An additional fractured item (excavated chests, runic monsters): a rare equipment base the area level drops, with
     // one random explicit fractured (ItemRolls.FractureDropped), unidentified.
     static ItemDrops.Drop? FracturedEquipment(ItemCatalog catalog, ItemRolls rolls, ExpeditionTables.RewardPools pools, int level,
@@ -1420,13 +1438,15 @@ public sealed class ExpeditionEncounter : IDisposable
         var broken = state.Broken.Select(i => plan.Remnants[i].Mods).SelectMany(m => m).ToList();
         var active = ExpeditionTables.SumStats(broken);
         byte level = AreaLevel(player);
-        // Notify Logbook/subterranean/surface-boss hooks whenever a blast first uncovers an expedition_obstructed box.
+        // Notify Logbook/subterranean/surface-boss hooks whenever a blast first uncovers an expedition_obstructed box,
+        // and unconditionally report every exploded charge so buried entrances and surface bosses reliably unearth.
         for (int i = 0; i < plan.ObstructedBoxes.Count; i++)
         {
             var box = plan.ObstructedBoxes[i];
             if (box.OverlapsCircle(cell, plan.Radius) && state.UnearthedBoxes.Add(i))
                 await NotifyObstructedBlastedAsync(new ObstructedBlastContext(player, plan.FactionId, level, box, cell, plan.Radius, active, broken));
         }
+        await NotifyExplosiveDetonatedAsync(player, cell.X, cell.Y, plan.Radius);
         // The removals go out together: each one waits for its frame, and one after the other held the encounter's gate (and
         // its clock) for a frame per object.
         var gone = new List<Task>();
@@ -2369,6 +2389,13 @@ public sealed class ExpeditionEncounter : IDisposable
             return true;
         }
 
+        var featureRects = layout.Level?.Records is { Count: > 0 } records
+            ? AreaExits.FeatureRooms(records)
+                .Where(fr => fr.Feature.StartsWith("Expedition", StringComparison.Ordinal))
+                .Select(fr => fr.CellRect)
+                .ToArray()
+            : [];
+
         TryVisit(start.X, start.Y);
         ReadOnlySpan<(int Dx, int Dy)> dirs = [(step, 0), (-step, 0), (0, step), (0, -step)];
         while (queue.Count > 0)
@@ -2382,6 +2409,11 @@ public sealed class ExpeditionEncounter : IDisposable
                     if (noSpawning[i].Contains(cx, cy)) blocked = true;
                 for (int i = 0; i < obstructed.Count && !blocked; i++)
                     if (obstructed[i].Contains(cx, cy)) blocked = true;
+                for (int i = 0; i < featureRects.Length && !blocked; i++)
+                {
+                    var r = featureRects[i];
+                    if (cx >= r.X0 && cx < r.X1 && cy >= r.Y0 && cy < r.Y1) blocked = true;
+                }
                 if (!blocked) strict.Add((cx, cy));
             }
             foreach (var (dx, dy) in dirs)

@@ -99,18 +99,10 @@ public static class ExpeditionVendor
 
         public VendorItemPools(ItemCatalog catalog)
         {
-            var baseEq = ExpeditionTables.RewardsFor(catalog).Equipment;
-            var ward = new List<ItemCatalog.BaseType>();
-            var jewels = new List<ItemCatalog.BaseType>();
-            foreach (var t in catalog.All)
-            {
-                if (!t.Supported) continue;
-                if (t.Tags.Contains("ward_armour")) ward.Add(t);
-                else if (t.Class == "Jewel") jewels.Add(t);
-            }
-            WardArmour = [.. ward];
-            EquipmentWithWard = [.. baseEq.Concat(ward).DistinctBy(t => t.Row)];
-            StandardJewels = [.. jewels];
+            var rewards = ExpeditionTables.RewardsFor(catalog);
+            WardArmour = rewards.WardBases;
+            EquipmentWithWard = rewards.Equipment;
+            StandardJewels = [.. catalog.All.Where(t => t.Supported && t.Class == "Jewel")];
         }
     }
 

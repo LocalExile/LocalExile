@@ -104,7 +104,8 @@ public static class ExpeditionLogbookRun
         GameEvents.Packet(InstanceExpedition.ActivateLogbookId).Add(id, HandleActivateLogbookAsync);
         InstanceEvents.TerrainPluginStates.Add(id, PlanTerrain);
         GameEvents.AreaRuleset.Add(id, HeaderRuleset);
-        GameEvents.PlayerEntered.Add(id, OnPlayerEnteredAsync);
+        // Re-anchor Hideout Logbook portals on ClientReady (after QuestObjects, HideoutReady, and PortalsModule).
+        GameEvents.ClientReady.Add(id, OnClientReadyAsync);
         GameEvents.InventoryChanged.Add(id, OnInventoryChangedAsync);
         GameEvents.ResurrectDestination.Add(id, ResolveResurrectDestination);
     }
@@ -592,9 +593,10 @@ public static class ExpeditionLogbookRun
         return Task.CompletedTask;
     }
 
-    /// <summary>On Hideout entry (return from Logbook or party join), re-anchors standing Logbook portals around Dannig
-    /// (superseding <c>PortalsModule</c>'s Map Device ring spawn cleanly via <see cref="Player.MapPortalGeneration"/>).</summary>
-    static async Task OnPlayerEnteredAsync(Player player)
+    /// <summary>On Hideout ClientReady (return from Logbook or party join, after QuestObjects and PortalsModule have
+    /// placed Hideout NPCs and device portals), re-anchors standing Logbook portals around Dannig cleanly via
+    /// <see cref="Player.MapPortalGeneration"/>.</summary>
+    static async Task OnClientReadyAsync(Player player)
     {
         if (HideoutCatalog.ByArea(player.Layout.Hash) is null) return;
         var open = MapDevice.AtEntrance(player.Layout.Hash, player.InstanceNumber);

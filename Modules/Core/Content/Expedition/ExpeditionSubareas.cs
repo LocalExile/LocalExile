@@ -82,7 +82,6 @@ public static class ExpeditionSubareas
         new(StringComparer.OrdinalIgnoreCase);
     static volatile bool DataLoaded;
 
-    static readonly ConditionalWeakTable<ItemCatalog, ItemCatalog.BaseType[]> WardBaseCache = new();
     static readonly ConditionalWeakTable<InstanceState, InstanceSubareas> Instances = new();
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
 
@@ -977,11 +976,22 @@ public static class ExpeditionSubareas
 
         if (ObjectDefs.TryGetValue(barrier.Type, out var def)
             && def.Components.Contains("TriggerableBlockage"))
+            await BroadcastBlockageUnblockAsync(player, peers, barrier.Id);
+    }
+
+    static bool Framed(Player player) =>
+        player.Area.Owned && player.Connection.WorldOutput.Started;
+
+    static async Task BroadcastBlockageUnblockAsync(Player runner, Player[] peers, uint objectId)
+    {
+        byte[] unblock = InstanceEntities.BlockageUpdate(objectId, false);
+        if (Framed(runner))
         {
-            byte[] unblock = InstanceEntities.BlockageUpdate(barrier.Id, false);
-            foreach (var peer in peers)
-                await SendWorldRecord(peer, barrier.Id, unblock, null);
+            await SendWorldRecord(runner, objectId, unblock, null);
+            return;
         }
+        foreach (var peer in peers)
+            await SendWorldRecord(peer, objectId, unblock, null);
     }
 
     static async Task UnlockRoomRewardsAsync(Player player, SubareaEntry room)
@@ -1083,13 +1093,11 @@ public static class ExpeditionSubareas
 
     // ---- Subterranean Chest Loot (Artifacts, Rerolls, Ward Bases, Logbooks) -------------------------------------------
 
-    /// <summary>Cached 9 Ward armour base types (<c>ward_armour</c> tag: Runic Helm/Crest/Crown, Gauntlets/Gloves,
-    /// Sabatons/Greaves/Sollerets) so subterranean Expedition chests and bosses can drop Ward gear despite
-    /// <c>ItemDrops.Droppable</c> excluding <c>not_for_sale</c> bases.</summary>
+    /// <summary>Shared 9 Ward armour base types (<c>ward_armour</c> tag: Runic Helm/Crest/Crown, Gauntlets/Gloves,
+    /// Sabatons/Greaves/Sollerets) from <see cref="ExpeditionTables.RewardsFor"/> so subterranean Expedition chests
+    /// and bosses drop Ward gear without duplicating base-type caches.</summary>
     public static ItemCatalog.BaseType[] WardBasesFor(ItemCatalog catalog) =>
-        WardBaseCache.GetValue(catalog, static c =>
-            [.. c.All.Where(t => t.Supported && (t.Tags.Contains("ward_armour")
-                || (t.Id.Contains("Expedition", StringComparison.Ordinal) && t.Class is "Helmet" or "Gloves" or "Boots")))]);
+        ExpeditionTables.RewardsFor(catalog).WardBases;
 
     static async Task DropSubareaChestLootAsync(Player player, SubareaEntry room, SubObject chest,
         ExpeditionTables.ChestTier tier, int level, bool fishermanBonus = false)
