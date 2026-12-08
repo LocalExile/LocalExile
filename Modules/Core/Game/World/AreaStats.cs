@@ -48,6 +48,7 @@ public static partial class Game
         {
             if (IsHeraldAura(id)) typed += Get(Stat.AreaOfEffectPlusPctWithHeraldSkills);
             if (id == "InfernalCry") typed += Get(Stat.InfernalCryAreaOfEffectPlusPct);
+            if (IsBlightChannel(id) || id == VaalBlightEffect) typed += Get(Stat.BlightRadiusPlusPct);
             if (IsDischarge(id) && Get(Stat.DischargeAreaOfEffectPlusPctFinal) is int dischargeArea and not 0)
             {
                 const uint more = Stat.SkillAreaOfEffectPlusPctFinalFromSkillSpecificStat;

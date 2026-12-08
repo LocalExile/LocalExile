@@ -274,7 +274,8 @@ public static partial class Game
                 AilmentStat, n => m.Effects[n], stated: null, coldTakenFromChill: coldTaken, owner: player.Id);
             if (chill is not null)
             {
-                InflictedLocked(player, m, AilmentType.Chill, chill.Until);
+                InflictedLocked(player, m, AilmentType.Chill, chill.Until, countAsInflicted: true, playerStats: playerStats);
+                if (!state.Covered.Contains(m)) RecoverLifeOnNewChillLocked(player, m, chill, playerStats);
                 player.RecentEvents.Record(StatConditions.ChilledEnemy, now);
             }
             RecordGlacialCageAuraChill(m, player.Id, source, now, chill?.Until ?? now, glacialCage);

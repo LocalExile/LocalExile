@@ -34,11 +34,11 @@ public static partial class Game
     const string SkillChilledGroundArt = "Metadata/Effects/Spells/ground_effects_v3/chilled/chilled_grd.ao";
 
     static void PlaceSkillChillingGroundLocked(Player player, (int X, int Y) at, int radius, double duration,
-        IReadOnlyDictionary<uint, int> stats, string art = SkillChilledGroundArt)
+        IReadOnlyDictionary<uint, int> stats, string art = SkillChilledGroundArt, bool proxy = false)
     {
         if (duration <= 0 || radius <= 0) return;
         ShowReservationArtLocked(player, at, art, radius / 23f, duration);
-        ProjectilesFor(player).AddChillingGround(at, radius, duration, stats);
+        ProjectilesFor(player).AddChillingGround(at, radius, duration, stats, proxy: proxy);
     }
 
     static double ColdGroundDps(Func<uint, int> get, Func<uint, int> own, bool spell, bool mine, bool trap, bool totem = false)
@@ -139,7 +139,8 @@ public static partial class Game
                     dps *= Math.Max(0, 1 + Own(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge) / 100d);
             }
             dps *= LifetapDamageOverTimeMore(Player, now, Own);
-            PlaceCreepingGround(value.Position, radius, duration, dps, stats, new(shot.Effect, pace, limit), KillLootSupport.Read(own));
+            PlaceCreepingGround(value.Position, radius, duration, dps, stats, new(shot.Effect, pace, limit), KillLootSupport.Read(own),
+                proxy: shot.FromTotem || shot.FromTrapOrMine || shot.Mirage || shot.ActualCaster is not null);
         }
 
         internal void PlaceVortexGround((int X, int Y) at, int effect, IReadOnlyDictionary<uint, int> own,
@@ -155,7 +156,7 @@ public static partial class Game
             dps = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Cold, dps, duration)).DamagePerSecond;
             int radius = SkillArea.Radius(Math.Max(1, Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius)), Get, spell: true);
             PlaceDamageGround(Vector(at), radius, duration, DamageType.Cold, dps * damageMore, Runtime.Now,
-                chillStats: area, loot: KillLootSupport.Read(own));
+                chillStats: area, loot: KillLootSupport.Read(own), proxy: placed is not null);
         }
 
         internal void PlaceKatabasisGround((int X, int Y) at, int effect, IReadOnlyDictionary<uint, int> own,
@@ -187,7 +188,7 @@ public static partial class Game
                 * damageMore;
             int radius = SkillArea.Radius(Math.Max(1, Own(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius)), Get, spell: true);
             PlaceDamageGround(Vector(centre), radius, duration, DamageType.Cold, dps, Runtime.Now,
-                chillStats: area, loot: KillLootSupport.Read(own));
+                chillStats: area, loot: KillLootSupport.Read(own), proxy: true);
         }
 
         internal void ReleaseVortexProjection((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
@@ -286,7 +287,7 @@ public static partial class Game
             }, wake: true);
             AddDamageGround(Vector(at), end, duration, DamageType.Cold, dps, Runtime.Now, visual, area,
                 vaal ? new GroundMovement(effectRow, 0, 0, FollowsOwner: true) : null, loot: KillLootSupport.Read(own),
-                startRadius: start);
+                startRadius: start, proxy: mine || trap || totem);
             coldSnapGrounds.RemoveAll(snap => !LiveColdSnap(snap));
             if (DamageGroundsByArea.TryGetValue(Player.Area, out var grounds)
                 && grounds.Grounds.LastOrDefault(g => ReferenceEquals(g.Visual, visual)) is { } placed)
@@ -298,7 +299,7 @@ public static partial class Game
         }
 
         void PlaceCreepingGround(ProjectileVector centre, int radius, double duration, double dps,
-            IReadOnlyDictionary<uint, int> chill, GroundMovement movement, KillLootSupport loot)
+            IReadOnlyDictionary<uint, int> chill, GroundMovement movement, KillLootSupport loot, bool proxy = false)
         {
             if (duration <= 0 || radius <= 0) return;
             uint id = Player.TakeObjectId();
@@ -313,7 +314,7 @@ public static partial class Game
                 visual.Created = true;
                 return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob());
             }, wake: true);
-            AddDamageGround(centre, radius, duration, DamageType.Cold, dps, Runtime.Now, visual, chill, movement, loot: loot);
+            AddDamageGround(centre, radius, duration, DamageType.Cold, dps, Runtime.Now, visual, chill, movement, loot: loot, proxy: proxy);
         }
 
         static void MoveColdGround(GameArea area, DamageGround ground, double at, double seconds)
