@@ -284,7 +284,15 @@ public static partial class Game
             if (ScriptScreens.TryGetValue(screen, out byte kind))
             {
                 if (kind == InstanceWaypoints.DescendancySelectUi)
-                    await OpenDescendancySelector(player, checked((byte)screenArg));
+                {
+                    // The argument is a Descendancy.dat row: a Bloodline one opens only through its altar's unlock.
+                    if (screenArg is > 0 and <= byte.MaxValue && Descendancies.Rows.Any(r => r.Index == screenArg))
+                    {
+                        if (DescendancyCatalog.IsBloodline((byte)screenArg)) await TryOpenBloodlineAltar(player, (byte)screenArg);
+                        else await OpenDescendancySelector(player, (byte)screenArg);
+                    }
+                    else Console.WriteLine($"[gateway] {player.Connection.Remote} NPCTalk {talk.Row}: SendOpenScreen({screen}, {screenArg}) is not a Descendancy.dat row");
+                }
                 else
                     await Send(player, InstanceWaypoints.OpenUi(kind, screenArg),
                         $"0x007b open {screen} (arg {screenArg}, NPCTalk {talk.Row})");
