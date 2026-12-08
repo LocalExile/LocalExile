@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
@@ -25,7 +26,7 @@ public static partial class Game
     const ushort MonsterSnipersMarkBuffRow = 78;
     const ushort MonsterPoachersMarkBuffRow = 80;
 
-    enum MonsterGroundEffectKind { None = 0, Burning = 1, Chilled = 2, Shocked = 3 }
+    enum MonsterGroundEffectKind { None = 0, Burning = 1, Chilled = 2, Shocked = 3, BurningSanctum = 4 }
 
     readonly record struct MonsterMarkDefinition(ushort BuffRow, string Id, IReadOnlyDictionary<uint, int> Stats);
 
@@ -41,15 +42,11 @@ public static partial class Game
 
     static readonly MonsterMarkDefinition[] RandomMarkPool =
     [
-        new(MonsterWarlordsMarkBuffRow, "curse_warlords_mark", new Dictionary<uint, int>
-        {
-            [Stat.BaseDamageTakenPlusPct] = 10,
-        }),
+        new(MonsterWarlordsMarkBuffRow, "curse_warlords_mark", new Dictionary<uint, int>()),
         new(MonsterAssassinsMarkBuffRow, "curse_assassins_mark", new Dictionary<uint, int>
         {
             [Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf] = 150,
             [Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf] = 25,
-            [Stat.BaseDamageTakenPlusPct] = 10,
         }),
         new(MonsterSnipersMarkBuffRow, "curse_snipers_mark", new Dictionary<uint, int>
         {
@@ -58,7 +55,6 @@ public static partial class Game
         new(MonsterPoachersMarkBuffRow, "curse_poachers_mark", new Dictionary<uint, int>
         {
             [Stat.BaseAdditionalPhysicalDamageReductionPct] = -15,
-            [Stat.BaseDamageTakenPlusPct] = 10,
         }),
     ];
 
@@ -105,7 +101,7 @@ public static partial class Game
     sealed record PendingMonsterGround(uint OwnerId, MonsterGroundEffectKind Kind, (int X, int Y) At,
         double Radius, double Duration, IReadOnlyDictionary<uint, int> Stats);
 
-    sealed class PendingMonsterGroundQueue { public readonly List<PendingMonsterGround> Pending = []; }
+    sealed class PendingMonsterGroundQueue { public readonly ConcurrentQueue<PendingMonsterGround> Pending = new(); }
 
     sealed class MonsterGroundTrailState
     {
@@ -123,8 +119,8 @@ public static partial class Game
     static MonsterGroundEffectKind DeathGroundKindOf(SpawnedMonster monster)
     {
         EnsureGroundMarkHashes();
-        if (HasGroundMarkModHash(monster, _burningGroundDeathHash) || HasGroundMarkModHash(monster, _burningGroundDeathSanctumHash))
-            return MonsterGroundEffectKind.Burning;
+        if (HasGroundMarkModHash(monster, _burningGroundDeathSanctumHash)) return MonsterGroundEffectKind.BurningSanctum;
+        if (HasGroundMarkModHash(monster, _burningGroundDeathHash)) return MonsterGroundEffectKind.Burning;
         if (HasGroundMarkModHash(monster, _chilledGroundDeathHash)) return MonsterGroundEffectKind.Chilled;
         if (HasGroundMarkModHash(monster, _shockedGroundDeathHash)) return MonsterGroundEffectKind.Shocked;
         return MonsterGroundEffectKind.None;
@@ -141,7 +137,7 @@ public static partial class Game
 
     static IReadOnlyDictionary<uint, int> BuildMonsterGroundStats(MonsterGroundEffectKind kind, byte level) => kind switch
     {
-        MonsterGroundEffectKind.Burning => new Dictionary<uint, int>
+        MonsterGroundEffectKind.Burning or MonsterGroundEffectKind.BurningSanctum => new Dictionary<uint, int>
         {
             [Stat.BaseFireDamageTakenPerMinute] = Math.Max(60, (int)Math.Round((Monsters.BaseDamage(level) ?? 10) * 60.0 * 1.2)),
             [Stat.IsOnGroundFireBurn] = 1,
@@ -158,7 +154,7 @@ public static partial class Game
         if (kind == MonsterGroundEffectKind.None) return false;
 
         DeathGroundReceipts.Add(dead, new object());
-        PendingMonsterGrounds.GetOrCreateValue(area).Pending.Add(new(
+        PendingMonsterGrounds.GetOrCreateValue(area).Pending.Enqueue(new(
             id, kind, at, MonsterDeathGroundRadius, MonsterDeathGroundDuration, BuildMonsterGroundStats(kind, dead.Level)));
         return true;
     }
@@ -189,17 +185,20 @@ public static partial class Game
 
             if (now < state.NextAt) continue;
             var at = m.Walk.Position(now);
-            if (state.HasLast)
+            if (!state.HasLast)
             {
-                int dx = at.X - state.LastX, dy = at.Y - state.LastY;
-                if (dx * dx + dy * dy < MonsterTrailStepDistance * MonsterTrailStepDistance) continue;
+                state.HasLast = true;
+                state.LastX = at.X;
+                state.LastY = at.Y;
+                continue;
             }
-            state.HasLast = true;
+            int dx = at.X - state.LastX, dy = at.Y - state.LastY;
+            if (dx * dx + dy * dy < MonsterTrailStepDistance * MonsterTrailStepDistance) continue;
             state.LastX = at.X;
             state.LastY = at.Y;
             state.NextAt = now + MonsterTrailCooldownSeconds;
 
-            PendingMonsterGrounds.GetOrCreateValue(area).Pending.Add(new(
+            PendingMonsterGrounds.GetOrCreateValue(area).Pending.Enqueue(new(
                 id, state.Kind, at, MonsterTrailGroundRadius, MonsterTrailGroundDuration, BuildMonsterGroundStats(state.Kind, m.Level)));
             queued++;
         }
@@ -211,8 +210,8 @@ public static partial class Game
     // -------------------------------------------------------------------------
 
     sealed class MonsterMarkCooldown { public double NextAt; }
-    sealed record PendingMonsterMark(uint CasterId, MonsterMarkDefinition Mark);
-    sealed class PendingMonsterMarkQueue { public readonly List<PendingMonsterMark> Pending = []; }
+    sealed record PendingMonsterMark(GameArea Area, uint CasterId, MonsterMarkDefinition Mark);
+    sealed class PendingMonsterMarkQueue { public readonly ConcurrentQueue<PendingMonsterMark> Pending = new(); }
 
     static readonly RuleTable<SpawnedMonster, MonsterMarkCooldown> MonsterMarkCooldowns = new();
     static readonly RuleTable<Player, PendingMonsterMarkQueue> PendingMonsterMarks = new();
@@ -235,7 +234,7 @@ public static partial class Game
 
         cd.NextAt = now + MonsterRandomMarkCooldownSeconds;
         var chosen = PickRandomMark(random);
-        PendingMonsterMarks.GetOrCreateValue(player).Pending.Add(new(monsterId, chosen));
+        PendingMonsterMarks.GetOrCreateValue(player).Pending.Enqueue(new(player.Area, monsterId, chosen));
         return true;
     }
 
@@ -244,13 +243,12 @@ public static partial class Game
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return;
         var area = player.Area;
 
-        if (PendingMonsterMarks.TryGetValue(player, out var markQueue) && markQueue.Pending.Count > 0)
+        if (PendingMonsterMarks.TryGetValue(player, out var markQueue))
         {
-            PendingMonsterMark[] marks = [.. markQueue.Pending];
-            markQueue.Pending.Clear();
-            foreach (var m in marks)
+            while (markQueue.Pending.TryDequeue(out var m))
             {
                 if (!CurrentGameWork || player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, area)) break;
+                if (!ReferenceEquals(m.Area, area) || player.PlayerLife == 0) continue;
                 await AddPlayerDebuff(player, m.Mark.BuffRow, m.CasterId, m.Mark.Stats, MonsterRandomMarkDurationSeconds,
                     endsOnDeath: true);
             }
@@ -258,21 +256,21 @@ public static partial class Game
 
         if (!CurrentGameWork || player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, area)
             || !IsMonsterRunner(player)) return;
-        if (PendingMonsterGrounds.TryGetValue(area, out var groundQueue) && groundQueue.Pending.Count > 0)
+        if (PendingMonsterGrounds.TryGetValue(area, out var groundQueue))
         {
-            PendingMonsterGround[] grounds = [.. groundQueue.Pending];
-            groundQueue.Pending.Clear();
-            foreach (var g in grounds)
+            while (CurrentGameWork && !player.Closed && !player.LeavingArea && ReferenceEquals(player.Area, area)
+                && groundQueue.Pending.TryDequeue(out var g))
             {
-                if (!CurrentGameWork || player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, area)) break;
                 string typeName = g.Kind switch
                 {
                     MonsterGroundEffectKind.Burning => "Fire",
+                    MonsterGroundEffectKind.BurningSanctum => "SanctumFire",
                     MonsterGroundEffectKind.Chilled => "Ice",
                     MonsterGroundEffectKind.Shocked => "Lightning",
                     _ => "",
                 };
-                if (typeName.Length > 0 && GroundKindOf(typeName) is { } kind)
+                var kind = typeName.Length > 0 ? (GroundKindOf(typeName) ?? (g.Kind == MonsterGroundEffectKind.BurningSanctum ? GroundKindOf("Fire") : null)) : null;
+                if (kind is not null)
                     await PlaceHostileGround(player, g.OwnerId, kind, g.Stats, g.At, g.Radius, g.Duration);
             }
         }
