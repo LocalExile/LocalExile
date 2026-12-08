@@ -75,7 +75,10 @@ public static partial class Game
         if (critical && shot.ActualCaster is null) CommitProjectileCritFlasks(session, now, random);
         if (hit.Life == 0 && shot.FromTotem) TotemKillLocked(target, 0);
         else if (hit.Life == 1 && shot.ActualCaster is not null) { if (shot.FromTotem) TotemKillLocked(target, 1); else OwnedKillLocked(target, 1); }   // marks a Final Gasp ghost's lethal source only
-        if (hit.Life == 0) CommitProjectileKill(session, id, target, contact.At, contact.Projectile.RewardRandomSource, playerKill: shot.ActualCaster is null, skillStats: shot.SkillStats);
+        // A Mirage Archer's kill is the player's: his on-kill effects run for it (live 2026-12-08: the Evasion and Phasing
+        // notable's phasing on kill never came from the mirage's kills). A totem's, trap's or mine's is not.
+        if (hit.Life == 0) CommitProjectileKill(session, id, target, contact.At, contact.Projectile.RewardRandomSource,
+            playerKill: shot.ActualCaster is null || shot.Mirage, skillStats: shot.SkillStats);
         if (hit.StageStarts) CommitProjectileBossStage(session, id, target, contact.At);
         // Charges affect the next chronological hit/use, rather than waiting for the presentation ticker.
         var charges = ChargesOf(player);
