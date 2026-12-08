@@ -302,12 +302,16 @@ Part of [Status](../Status.md); what to build next in this area is in
   hits once instead of zapping as it flies, The Beachhead unique map portal encounter and Harbinger unique piece
   assembly.
 
-- Expedition in maps and Acts 6-10 supports placing explosives, detonating markers and opening excavated chests.
-  Chests and unearthed monsters credit artifacts to the account in the current league. Vendor refresh currency and
-  logbooks drop on the ground. Expedition vendor purchases and the locker's artifact display are still pending.
-  The installed client produced chest loot in Forbidden Woods in Lockstep and on the Act 6 Coast in Predictive.
-- Expedition's faction leader (Tujen, Dannig) stands at an encounter and can be talked to; the other factions place
-  none yet (ExpeditionEncounter.cs).
+- Expedition in maps, Acts 6-10 and Logbooks supports explosive placement/undo (`0x02ca` `0x02`), detonation,
+  biome remnants, all four wild faction leaders, co-op artifact sharing, Astrolabe/Ruthless scaling, and Locker sync
+  ([league encounters](../docs/game/league-encounters.md#expedition-incursion-betrayal-and-pandemonium-scarabs)).
+  Logbooks (`WA 1810..1824`) activate via Dannig (`0x00d9`, `PortalVariation = 169`, `0x086a` Logbook mode) or the
+  `RandomContentLogbook` Atlas anomaly, with 10 subterranean areas, 35 lore entries, Medved/Vorana/Uhtred/Olroth
+  bosses, and the Olroth Bloodline Verisium Altar.
+  Gwennen (Ward gambles), Tujen (haggling `0x0176`/`0x0177`/`0x0178`), Rog (82-deal crafting `0x0172`/`0x00da`),
+  and Dannig (discounted exchanges `0x0173`) persist stock across restarts and refresh via `0x0171`
+  ([protocol](../docs/protocol/21-hideouts.md#expedition-logbooks-explosives-and-vendors-3293cd)).
+  Map and Act 6 Coast encounters are client-verified; Logbook, subarea, boss and vendor flows need live checks.
 - Incursion (Alva, map master mission): per-instance spots, portal, timed room run; temple area pending.
 - Betrayal (Jun, map master mission): Transportation or Intervention, kneel, MakeChoice; board pending.
   A completed mission sets LQF 592 (Jun's Invite to Hideout); Jun stands in the Oasis vault, Highgate, Karui Shores.
