@@ -217,6 +217,11 @@ public static partial class Game
         var raw = StatSourceValues(player);
         if (activated && effect >= 0) BlindOnElementalSkillUseLocked(player, effect, now, raw);
         ApplySiphoningSkillUseLocked(player, now, raw);
+        if (activated && effect >= 0
+            && raw.GetValueOrDefault(Stat.RecoverPctOfMaximumManaOver1SecondOnGuardSkillUse) is > 0 and var manaPercent
+            && SkillsFor(player).IsGuard(effect))
+            ResourceEffectsOf(player).Mana.RecoverOver(ResourceEffectsTime(player),
+                player.Pools.Mana * (decimal)manaPercent / 100m, 1, ManaRecoupRate(raw.GetValueOrDefault));
         long loss = activated ? Math.Max(0, raw.GetValueOrDefault(Stat.LoseXManaWhenYouUseSkill)) : 0;
         if (activated && raw.GetValueOrDefault(Stat.LosePctOfManaWhenYouUseAnAttackSkill) is > 0 and var percent
             && (effect < 0 || SkillsFor(player).IsAttack(effect)))
