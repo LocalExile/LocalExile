@@ -205,6 +205,11 @@ public static partial class Game
             gain.Life = ActorScale.Saturate((long)gain.Life + sources.LifeOnBleedingHit);
         if (sources.LifeOnIgnitedHit > 0 && target.Ignites.IgnitedAt(now))
             gain.Life = ActorScale.Saturate((long)gain.Life + sources.LifeOnIgnitedHit);
+        if (sources.LifeOnElementalAilmentHit > 0)
+        {
+            int ailmentLifeGain = JewelRound5LifeGainOnHitFromAilments(sources.LifeOnElementalAilmentHit, target, now);
+            if (ailmentLifeGain > 0) gain.Life = ActorScale.Saturate((long)gain.Life + ailmentLifeGain);
+        }
         if (sources.LifeOnBlindedHit > 0)
         {
             if (targetId == 0) targetId = player.Area.Monsters.FirstOrDefault(entry => ReferenceEquals(entry.Value, target)).Key;

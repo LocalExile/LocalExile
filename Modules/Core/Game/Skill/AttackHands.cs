@@ -225,7 +225,8 @@ public static partial class Game
             ? HandWeaponCritical(player, hand, playerStats) : weapon.Critical;
         int basis = ActorScale.Saturate((long)AttackBaseCriticalStrike.OfMainHand(!weapon.Unarmed, weaponBase, RawCritical) + extraBaseCrit);
         int chance = AttackBaseCriticalStrike.ChanceOfBase(basis,
-            player.Pools.CriticalStrikeChancePct + extraIncreasedCrit, RawCritical);
+            player.Pools.CriticalStrikeChancePct + extraIncreasedCrit
+                + JewelRound5AttackCriticalChanceBonusPct(playerStats, hand), RawCritical);
         chance = TimelessAndRageMasteryMechanics.ApplySecondSightMeleeCritChance(chance, weapon.Melee, RawCritical);
         return DisplayedCriticalChance(player, chance, RawCritical);
     }
