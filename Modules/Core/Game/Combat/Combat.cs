@@ -1255,6 +1255,12 @@ public static partial class Game
             return;
         }
         if (gem.Name is not null && GemSkillInstanceDisabled(player, gem.Effect, use.SkillId) is not null) return;
+        if (gem.Name is not null && LockstepChargeWalksUp(player, use, gem.Effect, m) is { } chargeWalk)
+        {
+            await StartLockstepChargeAtMonster(player, use, m, chargeWalk, requestedAt);
+            return;
+        }
+        bool silentCharge = player.Connection.LockstepClient && TakeSilentLockstepUse(player, use.Sequence);
         if (gem.Name is not null && !ProjectilePathAvailable(player, use.SkillId, gem.Effect)) return;
         if (gem.Name is not null && !VaalMinionTargetAvailable(player, use.SkillId, use.TargetId)) return;
         // A movement attack (Flicker Strike, Leap Slam) closes the distance itself, and an attack used with "always attack
@@ -1572,6 +1578,12 @@ public static partial class Game
         if (predictedLeap)
             await Send(player, [], acknowledgement, still: Acknowledge,
                 atGate: () => LeapSlamAcknowledgement(player, [.. ActionRecords().SelectMany(p => p)]));
+        // A charge walked up to its monster: the client's action has run since the walk-up's 0x1ab.
+        else if (silentCharge && shieldCharge)
+        {
+            Interlocked.Exchange(ref startCharge, null)?.Invoke();
+            Acknowledge();
+        }
         else
             await SendWorldRecords(player, player.Id, ActionRecords, acknowledgement, still: Acknowledge);
         if (shieldCharge && !spellAcknowledged) return;

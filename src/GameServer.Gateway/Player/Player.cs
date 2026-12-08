@@ -960,6 +960,8 @@ public sealed class LockstepAttack(int action, uint targetId, SpawnedMonster? ta
     public bool InPlace { get; init; }
     // MoveTo's max range (+0x524, the weapon's range less one), the target's size (+0x52d) and the precision (+0x528).
     public int Reach { get; } = reach;
+    // MoveTo's line layer (+0x52c, the action's +0x178): the walk grid when set, else the projectile grid.
+    public bool WalkGrid { get; init; }
     public int Tolerance { get; } = tolerance;
     public int Precision { get; } = precision;
     // How long the swing holds the player from the end of the frame it began in (LockstepAttackCutIn and the tail),
@@ -1466,7 +1468,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
         var l = Layout;
         Func<int, int, bool>? walkable = l.Walkable is { } w ? (cx, cy) => w(cx, cy) && (Barrier is not { Count: > 0 } b || !b.Contains((cx, cy))) : null;
         return new(l.SpawnX, l.SpawnY, Program.WalkSpeed, walkable, l.GridW > 0 ? l.GridW : 4096, l.GridH > 0 ? l.GridH : 4096,
-            () => Blockers, sight: l.Sight) { FrameOf = LockstepFrameOf, TrackDistance = true };
+            () => Blockers, sight: l.Sight, ground: l.Ground) { FrameOf = LockstepFrameOf, TrackDistance = true };
     }
     /// <summary>True when C→S 0x7d's tile hash differed from the server's generated <see cref="ServerLevels.Level.TileHash"/>.</summary>
     public bool LevelDesynced { get; set; }

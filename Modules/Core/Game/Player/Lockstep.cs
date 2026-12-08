@@ -580,7 +580,7 @@ public static partial class Game
             LockstepAttackSwings(player, attack, at, player.Connection.LockstepFrame?.End ?? at);
             return (stand, aim);
         }
-        var here = player.Walk.Approach(aim.X, aim.Y, attack.Reach, at, attack.Tolerance, attack.Precision).Here;
+        var here = player.Walk.Approach(aim.X, aim.Y, attack.Reach, at, attack.Tolerance, attack.Precision, attack.WalkGrid).Here;
         attack.TimerFrom = at;
         if (player.Walk.InReachOf(here, aim, attack.Reach, attack.Tolerance))
             LockstepAttackSwings(player, attack, at, player.Connection.LockstepFrame?.End ?? at);
@@ -613,13 +613,29 @@ public static partial class Game
     // server dashed at once, 100 cells apart. The walk-up's max range, or null when the spell is cast where the player
     // stands. A projectile spell's precision is its projectile's collision radius + 2 (0x141ba6fd0), clamped to 1..5 by
     // the reach test (0x141e819df), as ProjectileApproach's. Channels, instants, totems, traps and mines are not walked.
-    static (int Reach, int Precision)? LockstepSpellWalksUp(Player player, ushort skill, ushort flags, (int X, int Y) aim,
+    // Shield Charge walks up too (its class, NewNewShieldCharge: +0x168 0x1413c9030 = the charge's maximum distance, 14
+    // while its +0x2d0 is below +0x2d4; +0x170 0x141248740 = the player's size + 1; +0x178 0x1400ed720 = 0, its line on
+    // the walk grid; +0x180 0x1419429e0 at a point = 1 when its +0x188, 0x1419ffd70, finds the aim's walk value at least
+    // 1, else -1): in range with a line the player can stand on to within two cells of an aim on the ground, in range
+    // alone for one in a wall (the charge then stops at the wall), else it walks to such a cell first. Live 2026-12-08: a charge 92 cells off walked 20 cells and charged
+    // 74; one at 65 cells with a bonfire on its line walked 18 cells aside and charged past it, while the server charged
+    // at once into the bonfire and stopped there. Live, the same day: charges aimed into a wall went at once (tolerance -1).
+    public readonly record struct LockstepWalkUp(int Reach, int Precision, int Tolerance, bool WalkGrid, bool Charge);
+
+    static LockstepWalkUp? LockstepSpellWalksUp(Player player, ushort skill, ushort flags, (int X, int Y) aim,
         double at)
     {
         if (!player.Connection.LockstepClient || (flags & 1) != 0) return null;
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skill);
         if (gem.Name is null) return null;
         var skills = SkillsFor(player);
+        if (ShieldChargeBonusPct(player, skill, gem.Effect) != 0)
+        {
+            int distance = Math.Max(ShieldChargeMaxDistance(player, skill), 1) - 1, size = LivingCollision.PlayerSize + 1;
+            int tolerance = player.Layout.Ground is { } ground && ground(aim.X, aim.Y) >= 1 ? 1 : -1;
+            return GameServer.Core.World.ClientPathfinder.InReach(player.Walk.Position(at), aim, 0, distance, tolerance,
+                player.Layout.Ground, size) ? null : new(distance, size, tolerance, WalkGrid: true, Charge: true);
+        }
         if (!skills.IsSpell(gem.Effect) || skills.IsAttack(gem.Effect) || skills.IsChannelled(gem.Effect)
             || skills.IsInstant(gem.Effect) || IsTotemSkill(player, skill)
             || PlacedKind(SupportedSkill(player, skill)) is not { Trap: false, Mine: false }) return null;
@@ -633,7 +649,7 @@ public static partial class Game
                 is { } art ? Math.Clamp(art.CollisionRadius + 2, 1, 5) : 3;
         }
         return GameServer.Core.World.ClientPathfinder.InReach(player.Walk.Position(at), aim, 0, reach, -1, player.Layout.Sight,
-            precision) ? null : (reach, precision);
+            precision) ? null : new(reach, precision, -1, WalkGrid: false, Charge: false);
     }
 
     public static bool LockstepGroundAttack(Player player, ushort skill, ushort flags)
@@ -769,8 +785,9 @@ public static partial class Game
     // met the spell holds from that frame (HoldLockstepSpell) and is cast from where the walk stopped, as the ground
     // handler casts a use in place, with no second 0x1ab (SilentLockstepUse).
     public static async Task StartLockstepGroundSpell(Player player, (int X, int Y) aim, ushort skill, ushort sequence,
-        ushort flags, int reach, int precision)
+        ushort flags, LockstepWalkUp up)
     {
+        int reach = up.Reach;
         if (InTown(player)) return;
         double now = ProjectileWorldTime(player);
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || PlayerActionBlocked(player, now, now)) return;
@@ -781,11 +798,15 @@ public static partial class Game
         SetChannelSkill(player, 0, now);
         LockstepAttack attack;
         player.LockstepAttack?.Fails();
-        player.LockstepAttack = attack = new(action, 0, null, reach, -1, precision, () => 0)
+        player.LockstepAttack = attack = new(action, 0, null, reach, up.Tolerance, up.Precision, () => 0)
         {
             GroundTarget = aim,
-            OnSwing = start => HoldLockstepSpell(player, skill, gem.Effect, sequence, start,
-                LockstepActionHold(player, skill, sequence, startingInFrame: true)),
+            WalkGrid = up.WalkGrid,
+            // A charge holds the player while it travels (ShieldChargeTraveling), from its use below.
+            OnSwing = up.Charge
+                ? start => player.LockstepBusyUntil = Math.Max(player.LockstepBusyUntil, start + TickSeconds)
+                : start => HoldLockstepSpell(player, skill, gem.Effect, sequence, start,
+                    LockstepActionHold(player, skill, sequence, startingInFrame: true)),
         };
         try
         {
@@ -816,6 +837,58 @@ public static partial class Game
             byte[] use = new LoginWriter().U16(InstanceProtocol.UseSkillAtLocationId).U32((uint)aim.X).U32((uint)aim.Y)
                 .U16(skill).U16(sequence).U16((ushort)(flags | 1)).ToArray();
             await OnClientMessages([(InstanceProtocol.UseSkillAtLocationId, use)], [], player);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+        finally { LockstepAttackOver(player, attack.Action); }
+    }
+
+    // A Shield Charge on a monster walks up as at a point (LockstepSpellWalksUp), its tolerance the monster's size
+    // (+0x180 0x1419429e0 reads the target's Positioned +0x1e3; live 2026-12-08: 2 for a Shore Crab, which the client
+    // walked 15 cells around a corner to before it charged, while the server charged from where the player stood).
+    static LockstepWalkUp? LockstepChargeWalksUp(Player player, InstanceTransfer.UseSkillOnObject use, int effect,
+        SpawnedMonster m)
+    {
+        if (!player.Connection.LockstepClient || (use.Flags & 1) != 0 || ShieldChargeBonusPct(player, use.SkillId, effect) == 0)
+            return null;
+        double at = player.Connection.LockstepFrame?.Start ?? ProjectileWorldTime(player);
+        int distance = Math.Max(ShieldChargeMaxDistance(player, use.SkillId), 1) - 1, size = LivingCollision.PlayerSize + 1;
+        int tolerance = LivingCollision.Size(m);
+        return GameServer.Core.World.ClientPathfinder.InReach(player.Walk.Position(at), m.Walk.Position(at), 0, distance,
+            tolerance, player.Layout.Ground, size) ? null : new(distance, size, tolerance, WalkGrid: true, Charge: true);
+    }
+
+    // The walk-up of LockstepChargeWalksUp: its 0x1ab (at the monster) goes out now and the client's action walks; where
+    // its goal test passes, the charge runs as a use in place from there, without a second 0x1ab (CastOn's silentCharge).
+    public static async Task StartLockstepChargeAtMonster(Player player, InstanceTransfer.UseSkillOnObject use,
+        SpawnedMonster m, LockstepWalkUp up, double requestedAt)
+    {
+        if (InTown(player)) return;
+        double now = ProjectileWorldTime(player);
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || PlayerActionBlocked(player, now, now)) return;
+        CancelMeleeRepeats(player, now);
+        int action = Interlocked.Increment(ref player.ActionCount);
+        SetChannelSkill(player, 0, now);
+        LockstepAttack attack;
+        player.LockstepAttack?.Fails();
+        player.LockstepAttack = attack = new(action, use.TargetId, m, up.Reach, up.Tolerance, up.Precision, () => 0)
+        {
+            WalkGrid = true,
+            OnSwing = start => player.LockstepBusyUntil = Math.Max(player.LockstepBusyUntil, start + TickSeconds),
+        };
+        try
+        {
+            await EndGracePeriod(player, action: true);
+            await SendWorldRecord(player, player.Id, [],
+                $"0x01ab lockstep Shield Charge 0x{use.SkillId:x4} on 0x{use.TargetId:x}, walks up to range {up.Reach} + {up.Tolerance}",
+                atGate: () =>
+                {
+                    using (ProjectileMutation(player, phase: "send")) return LockstepAttackAtGate(player, attack, use);
+                });
+            if (!attack.Open) attack.Fails();
+            if (await attack.Decided is null) return;
+            if (player.Closed || player.LeavingArea || !PlayerActionCurrent(player, action) || m.Dead) return;
+            SilentLockstepUses.GetValue(player, static _ => new()).Sequence = use.Sequence;
+            await CastOn(player, use with { Flags = (ushort)(use.Flags | 1) }, m, requestedAt);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
         finally { LockstepAttackOver(player, attack.Action); }

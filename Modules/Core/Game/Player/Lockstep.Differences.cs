@@ -81,14 +81,14 @@ public static partial class Game
                 finally { ReleaseIfRejected(); }
             }
         }
-        if (LockstepSpellWalksUp(player, skill, flags, aim, at) is var (reach, precision))
+        if (LockstepSpellWalksUp(player, skill, flags, aim, at) is { } up)
         {
             _ = RunGroundSpell();
             return;
             async Task RunGroundSpell()
             {
                 using var skillStats = new PlayerStatScope(player);
-                try { await StartLockstepGroundSpell(player, aim, skill, sequence, flags, reach, precision); }
+                try { await StartLockstepGroundSpell(player, aim, skill, sequence, flags, up); }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
                 finally { ReleaseIfRejected(); }
             }
