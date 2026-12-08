@@ -30,10 +30,12 @@ static partial class Game
             var pointDelta = point - origin;
             return Math.IEEERemainder(Math.Atan2(pointDelta.Y, pointDelta.X) - heading, Math.Tau);
         }
-        var angles = player.Area.MonstersNear(contact.At, use.Profile.Range)
+        double reachable = Math.Min(use.Profile.Range,
+            use.Profile.Speed * use.Profile.Lifetime / ProjectileRuntime.QuantaPerSecond);
+        var angles = player.Area.MonstersNear(contact.At, reachable)
             .Where(pair => pair.Key != contact.Target && pair.Value is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false })
             .Select(pair => ProjectileSession.Vector(pair.Value.Walk.Position(now)))
-            .Where(point => (point - origin).Length <= use.Profile.Range && Math.Abs(Offset(point)) <= half)
+            .Where(point => (point - origin).Length <= reachable && Math.Abs(Offset(point)) <= half)
             .OrderBy(point => (point - origin).Length)
             .Select(Offset).Take(use.Profile.Count).ToList();
         int free = use.Profile.Count - angles.Count;

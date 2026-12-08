@@ -19,7 +19,7 @@ public static class GatewayProjectileSkillProfiles
     static readonly HashSet<string> CannotReturn = new(StringComparer.Ordinal)
     {
         "Spark", "SparkAltX", "SparkAltY", "Twister", "RainOfArrows", "BlastRain", "SplittingSteel",
-        "WinterOrb", "ForbiddenRite", "Cremation", "RollingMagma", "ToxicRain", "PoisonousConcoction"
+        "WinterOrb", "ForbiddenRite", "Cremation", "ToxicRain", "PoisonousConcoction"
     };
     static readonly IReadOnlySet<ProjectileEndReason> TerminalStops = new HashSet<ProjectileEndReason>
         { ProjectileEndReason.Enemy, ProjectileEndReason.Terrain, ProjectileEndReason.Distance, ProjectileEndReason.Returned };
@@ -75,6 +75,16 @@ public static class GatewayProjectileSkillProfiles
         var p = GatewayProjectileDefaults.Create(metadata, get, speed, arrows) with
         {
             CannotReturn = CannotReturn.Contains(effect), ReturnOnDistance = effect != "FreezingPulse"
+        };
+        // These flights fade independently of the generic range cap. Freezing Pulse uses Mark_GGG's ~375 ms
+        // (p13504526). The 2800-unit/s Ethereal Knives projectile's 45-cell native action reach gives ~175 ms.
+        // For Frost Blades, the 3.29.3c ice shard's contact and trail finish at 227 and 251 ms, respectively.
+        p = effect switch
+        {
+            "FreezingPulse" => p with { Lifetime = ProjectileRuntime.Time(.375) },
+            "EtherealKnives" => p with { Lifetime = ProjectileRuntime.Time(.175) },
+            "FrostBlades" => p with { Lifetime = ProjectileRuntime.Time(.25) },
+            _ => p,
         };
         if (effect == Game.SpectrumHitEffect) p = p with { ContactArea = Game.ElementalHitBurst(0) };
         if (Game.VenomGyreEffect(effect)) p = p with { ReturnOvershoot = 0 };
@@ -165,7 +175,9 @@ public static class GatewayProjectileSkillProfiles
             p = p with
             {
                 Lobbed = true, DirectDamage = false, GroundBounceDistance = RollingMagmaBounceCells,
-                EndArea = new("rolling-magma", 0), EndAreaReasons = new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing }
+                ReturnOnDistance = false,
+                EndArea = new("rolling-magma", 0, Scope: ProjectileHitScope.Emission),
+                EndAreaReasons = new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing }
             };
         else if (IsLightningArrow(effect) && get(Stat.LightningArrowMaximumNumberOfExtraTargets) is > 0 and var extra)
             p = p with

@@ -25,7 +25,11 @@ public static class ProjectileSpeed
         return speed * Math.Max(0, 1 + increased / 100.0)
             * Math.Max(0, 1 + playerFinal(Stat.UltimatumProjectileSpeedPlusPctFinal) / 100d)
             * Math.Max(0, 1 + skillRaw(Stat.ActiveSkillProjectileSpeedPlusPctFinal) / 100d)
-            * Math.Max(0, 1 + skillRaw(Stat.SupportSlowerProjectilesProjectileSpeedPlusPctFinal) / 100d);
+            * Math.Max(0, 1 + skillRaw(Stat.SupportSlowerProjectilesProjectileSpeedPlusPctFinal) / 100d)
+            * Math.Max(0, 1 + ((long)playerFinal(Stat.PassiveMasteryMoreProjectileSpeedPlusPctFinal)
+                + skillRaw(Stat.PassiveMasteryMoreProjectileSpeedPlusPctFinal)) / 100d)
+            * Math.Max(0, 1 + ((long)playerFinal(Stat.PassiveMasteryLessProjectileSpeedPlusPctFinal)
+                + skillRaw(Stat.PassiveMasteryLessProjectileSpeedPlusPctFinal)) / 100d);
     }
 
     internal static float? SpeedOverride(string? testOverride) =>
