@@ -1,5 +1,9 @@
+using System.Collections.Concurrent;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Data.Ggpk;
+using GameServer.Data.Terrain;
+using GameServer.Data.Terrain.Generation;
 
 namespace GameServer.Modules.Expedition;
 
@@ -14,41 +18,94 @@ public static class ExpeditionTables
     /// Mercenaries, Order of the Chalice, Knights of the Sun.</summary>
     public static readonly string[] FactionIds = ["Faction1", "Faction2", "Faction3", "Faction4"];
 
-    public enum MarkerKind { Regular, Elite, Chest }
+    public enum MarkerKind { Regular, Elite, Chest, FaridunRegular, FaridunElite }
     public enum ChestTier { Low, Mid, High }
 
     // [capture] 99 markers in each encounter, of them 9 / 15 / 12 elite (runic) markers.
     public const int Markers = 99;
+    public const int LogbookMarkers = 135;
     public const int ElitesMin = 9;
     public const int ElitesMax = 15;
+    public const int LogbookElitesMin = 20;
+    public const int LogbookElitesMax = 30;
     // [capture] 9 chests, 5 explosives, 6 / 7 remnants: what the level's own row says, and what is used without it.
     public const int Chests = 9;
     public const int Explosives = 5;
     public const int Remnants = 6;
+    public const int LogbookChests = 35;
+    public const int LogbookExplosives = 18;
+    public const int LogbookRemnants = 21;
+
+    /// <summary>One row of <c>ExpeditionBalancePerLevel</c> (<c>__col1 == 0</c> for map/campaign encounters, <c>__col1 == 1</c>
+    /// for Logbook areas).</summary>
+    public sealed record BalanceRow(int Chests, int Explosives, int Remnants, int Markers, int BossChance,
+        int MinSubAreas, int MaxSubAreas, int ArtifactScale);
+
+    static readonly BalanceRow DefaultMapBalance = new(Chests, Explosives, Remnants, Markers, 0, 0, 0, 18000);
+    static readonly BalanceRow DefaultLogbookBalance = new(LogbookChests, LogbookExplosives, LogbookRemnants, LogbookMarkers, 2000, 0, 2, 18000);
 
     /// <summary>
-    /// How many chest markers, explosives and remnants this level's encounter has [data: <c>ExpeditionBalancePerLevel</c>,
-    /// the level's row with <c>__col1</c> 0; a logbook's own row is <c>__col1</c> 1]. The columns are read off the
-    /// captures: at level 69 the row is <c>0, 9, 10, 5, 6, 6, 72, …</c> and the capture has 9 chest markers, 5 explosives
-    /// (its first <c>0x74 00</c> state 1 carries 5 left) and 6 remnants (its <c>0x74 03</c> total); at level 73 the row is
-    /// <c>0, 9, 10, 5, 7, 7, 72, …</c> and the capture has 9, 5 and 7. So <c>__col2</c> = chests, <c>__col4</c> =
-    /// explosives, <c>__col5</c> = remnants.
+    /// How many chest markers, explosives and remnants this level's map/campaign encounter has [data:
+    /// <c>ExpeditionBalancePerLevel</c>, the level's row with <c>__col1 == 0</c>]. Levels above the table's max row
+    /// (83, e.g. T17 lvl 84+) clamp to the highest available row instead of falling back to defaults.
     /// </summary>
-    public static (int Chests, int Explosives, int Remnants) Balance(int level) =>
-        BalanceRows.TryGetValue(Math.Clamp(level, 1, 100), out var row) ? row : (Chests, Explosives, Remnants);
-
-    /// <summary>
-    /// Area-level artifact stack multiplier derived from <c>ExpeditionBalancePerLevel.__col11</c> (maps/campaign row,
-    /// <c>__col1 == 0</c>), normalized to T1 white maps (level 68 = 18000 → 1.0×; Act 6 lvl 50 ≈ 0.68×, T6 lvl 73 ≈ 1.31×,
-    /// T11 lvl 78 ≈ 1.75×, T16 lvl 83 ≈ 2.03×). Matches PoE's 3.15.0f–3.29 level scaling of artifact stack sizes.
-    /// </summary>
-    public static double ArtifactLevelScale(int level)
+    public static (int Chests, int Explosives, int Remnants) Balance(int level)
     {
+        var row = BalanceFor(level, isLogbook: false);
+        return (row.Chests, row.Explosives, row.Remnants);
+    }
+
+    /// <summary>Full <c>ExpeditionBalancePerLevel</c> row for map/campaign (<paramref name="isLogbook"/> false,
+    /// <c>__col1 == 0</c>) or Logbooks (<paramref name="isLogbook"/> true, <c>__col1 == 1</c>), matching the client's
+    /// exact-or-highest-below lookup (<c>FUN_141fc6790</c>) so T17/level 84+ clamps cleanly to row 83.</summary>
+    public static BalanceRow BalanceFor(int level, bool isLogbook = false) =>
+        LookupBalance(isLogbook ? LogbookBalanceRows : MapBalanceRows, level, isLogbook ? DefaultLogbookBalance : DefaultMapBalance);
+
+    static BalanceRow LookupBalance(SortedDictionary<int, BalanceRow> rows, int level, BalanceRow fallback)
+    {
+        if (rows.Count == 0) return fallback;
+        int target = Math.Max(1, level);
+        if (rows.TryGetValue(target, out var exact)) return exact;
+        BalanceRow? best = null;
+        foreach (var (rowLevel, row) in rows)
+        {
+            if (rowLevel <= target) best = row;
+            else break;
+        }
+        return best ?? rows.Values.First();
+    }
+
+    /// <summary>
+    /// Area-level artifact stack multiplier derived from <c>ExpeditionBalancePerLevel.__col11</c>, normalized to T1
+    /// white maps (level 68 = 18000 → 1.0×; Act 6 lvl 50 ≈ 0.68×, T6 lvl 73 ≈ 1.31×, T11 lvl 78 ≈ 1.75×, T16+ lvl 83+
+    /// ≈ 2.03×). Matches PoE's 3.15.0f–3.29 level scaling of artifact stack sizes.
+    /// </summary>
+    public static double ArtifactLevelScale(int level) => ArtifactLevelScale(level, isLogbook: false);
+
+    public static double ArtifactLevelScale(int level, bool isLogbook)
+    {
+        int value = BalanceFor(level, isLogbook).ArtifactScale;
+        if (value <= 0 && isLogbook) value = BalanceFor(level, isLogbook: false).ArtifactScale;
+        if (value > 0) return Math.Max(0.35, value / 18000.0);
         int clamped = Math.Clamp(level, 1, 83);
-        if (ArtifactScaleRows.TryGetValue(clamped, out int value) && value > 0)
-            return Math.Max(0.35, value / 18000.0);
-        // Fallback linear curve if ExpeditionBalancePerLevel is absent in a synthetic test.
         return Math.Max(0.35, (clamped <= 68 ? 0.35 + 0.65 * clamped / 68.0 : 1.0 + 1.03 * (clamped - 68) / 15.0));
+    }
+
+    /// <summary><c>ExpeditionStandaloneLifeScalingPerLevel.Scale</c> (100 rows, 140%..763% more life at levels 1..100),
+    /// clamped to the table's bounds (0 if table is unavailable).</summary>
+    public static int StandaloneLifeScale(int level)
+    {
+        var rows = StandaloneLifeRows;
+        if (rows.Count == 0) return 0;
+        int target = Math.Max(1, level);
+        if (rows.TryGetValue(target, out int exact)) return exact;
+        int best = rows.Values.First();
+        foreach (var (rowLevel, scale) in rows)
+        {
+            if (rowLevel <= target) best = scale;
+            else break;
+        }
+        return best;
     }
 
     // [capture] 27 chests, 6 of them Mid and none High; High chests remain rare (~8%) so LeagueFaction<N>High can appear.
@@ -90,6 +147,10 @@ public static class ExpeditionTables
     {
         MarkerKind.Elite => MarkerAoDir + EliteMarkerAo[rng.Next(EliteMarkerAo.Length)],
         MarkerKind.Chest => MarkerAoDir + ChestMarkerAo[rng.Next(ChestMarkerAo.Length)],
+        MarkerKind.FaridunRegular => MarkersCommonById.TryGetValue("FaridunMonster", out var fm) && fm.Length > 0
+            ? fm : MarkerAoDir + MonsterMarkerAo[rng.Next(MonsterMarkerAo.Length)],
+        MarkerKind.FaridunElite => MarkersCommonById.TryGetValue("FaridunElite", out var fe) && fe.Length > 0
+            ? fe : MarkerAoDir + EliteMarkerAo[rng.Next(EliteMarkerAo.Length)],
         _ => MarkerAoDir + MonsterMarkerAo[rng.Next(MonsterMarkerAo.Length)],
     };
 
@@ -104,9 +165,124 @@ public static class ExpeditionTables
     /// creates, and in no other Expedition create].</summary>
     public const float EliteMarkerScale = 1.5f;
 
-    /// <summary>The remnant's model [data: <c>ExpeditionRelics</c> <c>CommonRemnant</c>'s <c>AOFile</c>; capture: all 13
-    /// remnant creates name it in their Animated component].</summary>
+    /// <summary>One row of <c>ExpeditionRelics</c> (rows 0..13), with any <c>AOSet</c> resolved to concrete <c>.ao</c> files.</summary>
+    public sealed record RelicVisual(int Row, string Id, string TagId, string AoFile, string[] ResolvedAos, int MinLevel, int MaxLevel);
+
+    /// <summary>One row of <c>ExpeditionTerrainFeatures</c> (all 14 rows: 4 bosses + 10 subterranean side areas).</summary>
+    public sealed record TerrainFeature(int Row, string Id, int ExtraFeatureRow, string ExtraFeatureId,
+        int? Faction, int MinLevel, int MaxLevel, int MaxCount, int? AreaRow, string? AreaId,
+        IReadOnlySet<int> ExpeditionAreaRows, int Weight, bool IsBoss);
+
+    /// <summary>A typed Logbook chest definition pairing an <c>ExpeditionMarkersCommon</c> marker AO (rows 2..21) with its
+    /// <c>Metadata/Chests/LeaguesExpedition/*</c> chest type.</summary>
+    public sealed record TypedChestDef(string MarkerId, string MarkerAo, string ChestId, string? HardModeChestId, int Weight);
+
+    /// <summary>Named <c>expedition_*</c> cell boxes parsed from one <c>.arm</c> room file (room-local cell coordinates).</summary>
+    public sealed record ArmRegions(IReadOnlyList<(int X0, int Y0, int X1, int Y1)> Obstructed,
+        IReadOnlyList<(int X0, int Y0, int X1, int Y1)> NoSpawning,
+        IReadOnlyList<(int X0, int Y0, int X1, int Y1)> NoPlacement);
+
+    /// <summary>A room's <c>expedition_*</c> region transformed into world grid cell coordinates.</summary>
+    public sealed record WorldBox(int MinX, int MinY, int MaxX, int MaxY, string RoomPath, string? Feature, int RoomIndex)
+    {
+        public (int X, int Y) Center => ((MinX + MaxX) / 2, (MinY + MaxY) / 2);
+        public bool Contains(int x, int y) => x >= MinX && x <= MaxX && y >= MinY && y <= MaxY;
+
+        public bool OverlapsCircle((int X, int Y) center, double radius)
+        {
+            int cx = Math.Clamp(center.X, MinX, MaxX);
+            int cy = Math.Clamp(center.Y, MinY, MaxY);
+            double dx = center.X - cx, dy = center.Y - cy;
+            return dx * dx + dy * dy < radius * radius;
+        }
+    }
+
+    /// <summary>The remnant's default model [data: <c>ExpeditionRelics</c> <c>CommonRemnant</c>'s <c>AOFile</c>].</summary>
     public static string RelicAo { get; private set; } = "";
+
+    /// <summary>The Logbook common remnant fallback model [data: <c>ExpeditionRelics</c> <c>CommonRemnantLogbook</c>].</summary>
+    public static string RelicLogbookAo { get; private set; } = "";
+
+    /// <summary>All 14 <c>ExpeditionRelics</c> rows (CommonRemnant, CommonRemnantLogbook, and 12 cultural biome remnants).</summary>
+    public static IReadOnlyList<RelicVisual> RelicVisuals { get; private set; } = [];
+
+    /// <summary>All 14 <c>ExpeditionTerrainFeatures</c> rows (4 bosses + 10 subterranean side areas).</summary>
+    public static IReadOnlyList<TerrainFeature> TerrainFeatures { get; private set; } = [];
+
+    /// <summary>All <c>ExpeditionMarkersCommon</c> AO paths keyed by row <c>Id</c> (including typed chests and Faridun markers).</summary>
+    public static IReadOnlyDictionary<string, string> MarkersCommon => MarkersCommonById;
+
+    /// <summary>Active typed chest markers for Logbook encounters (3.29 parity: excludes retired Legion chests).</summary>
+    public static IReadOnlyList<TypedChestDef> TypedChests { get; private set; } = [];
+
+    /// <summary>Selects a biome-appropriate remnant <c>.ao</c> for <paramref name="areaId"/> and <paramref name="level"/>
+    /// from <c>ExpeditionRelics</c> rows 2..13 keyed by <see cref="RelicTags"/>, falling back to <see cref="RelicLogbookAo"/>
+    /// in Logbooks and <see cref="RelicAo"/> in regular maps/campaign.</summary>
+    public static string RelicAoFor(string areaId, int level, Random rng, IReadOnlySet<string>? tags = null)
+    {
+        tags ??= RelicTags(areaId);
+        List<RelicVisual>? matched = null;
+        foreach (var v in RelicVisuals)
+        {
+            if (v.Row < 2 || v.ResolvedAos.Length == 0) continue;
+            if (level < v.MinLevel || level > v.MaxLevel) continue;
+            if (v.TagId.Length > 0 && tags.Contains(v.TagId))
+            {
+                matched ??= [];
+                matched.Add(v);
+            }
+        }
+        if (matched is { Count: > 0 })
+        {
+            var chosen = matched[rng.Next(matched.Count)];
+            return chosen.ResolvedAos[rng.Next(chosen.ResolvedAos.Length)];
+        }
+        if (tags.Contains("expedition_common_remnant_logbook") && RelicLogbookAo.Length > 0)
+            return RelicLogbookAo;
+        return RelicAo;
+    }
+
+    public static TerrainFeature? TerrainFeatureById(string id) =>
+        TerrainFeatures.FirstOrDefault(f => f.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+
+    public static TerrainFeature? TerrainFeatureByAreaId(string areaId) =>
+        TerrainFeatures.FirstOrDefault(f => string.Equals(f.AreaId, areaId, StringComparison.OrdinalIgnoreCase));
+
+    public static IReadOnlyList<TerrainFeature> TerrainFeaturesForExtraFeature(string extraFeatureId) =>
+        [.. TerrainFeatures.Where(f => f.ExtraFeatureId.Equals(extraFeatureId, StringComparison.OrdinalIgnoreCase))];
+
+    /// <summary>Picks a Logbook chest marker AO and <c>Chests</c> path for <paramref name="factionId"/> and
+    /// <paramref name="tier"/>, mixing faction Saga/artifact chests with typed <c>ExpeditionMarkersCommon</c> chests.</summary>
+    public static (string MarkerAo, string ChestId) PickLogbookChest(string factionId, ChestTier tier, bool hardMode, Random rng)
+    {
+        int factionNum = Math.Max(1, Array.IndexOf(FactionIds, factionId) + 1);
+        string sagaChest = $"Metadata/Chests/LeaguesExpedition/LeagueFaction{factionNum}Saga";
+        string fallbackChest = ChestPath(factionId, tier);
+        // High tier or ~35% of Logbook chests are faction Saga/Artifact chests (ChestLeague.ao / LeagueFaction<N>Saga).
+        if (tier == ChestTier.High || rng.Next(100) < 35)
+        {
+            string leagueAo = MarkersCommonById.TryGetValue("LeagueChest", out var lao) && lao.Length > 0
+                ? lao : MarkerAo(MarkerKind.Chest, rng);
+            string chest = ChestPathRows.Contains(sagaChest) ? sagaChest : fallbackChest;
+            return (leagueAo, chest);
+        }
+        if (TypedChests.Count > 0)
+        {
+            int total = 0;
+            foreach (var c in TypedChests) total += c.Weight;
+            int roll = rng.Next(total);
+            foreach (var c in TypedChests)
+            {
+                if ((roll -= c.Weight) >= 0) continue;
+                string preferred = hardMode && c.HardModeChestId is { Length: > 0 } hm && ChestPathRows.Contains(hm)
+                    ? hm : c.ChestId;
+                string chest = ChestPathRows.Contains(preferred) ? preferred : fallbackChest;
+                string ao = c.MarkerAo.Length > 0 ? c.MarkerAo : MarkerAo(MarkerKind.Chest, rng);
+                return (ao, chest);
+            }
+        }
+        return (MarkerAo(MarkerKind.Chest, rng), fallbackChest);
+    }
 
     /// <summary>The TerrainPlugins id of ExpeditionPlugin [data: <c>__col1</c>, 0x086a], null without the table.</summary>
     public static ushort? PluginId { get; private set; }
@@ -115,9 +291,19 @@ public static class ExpeditionTables
     public static byte? RulesetRow { get; private set; }
 
     /// <summary>The ExpeditionPlugin state of an encounter of this faction: byte 0 is the ExpeditionFactions row shifted
-    /// left by two, with bits 0 and 1 clear for the plain encounter row [capture: the Faction2 maps' 0x1d sends
-    /// <c>04 00</c>]; see LevelGenerator.LeaguePluginFeature.</summary>
-    public static byte[] PluginState(int faction) => [(byte)(faction << 2), 0x00];
+    /// left by two, with bit 1 clear for regular map/campaign encounters and bit 1 set (<c>0x02</c>) for Logbook areas.</summary>
+    public static byte[] PluginState(int faction) => PluginState(faction, isLogbook: false);
+
+    public static byte[] PluginState(int faction, bool isLogbook) => [(byte)((faction << 2) | (isLogbook ? 0x02 : 0x00)), 0x00];
+
+    /// <summary>Whether an ExpeditionPlugin state has Logbook mode bit 1 (<c>0x02</c>) set.</summary>
+    public static bool IsLogbookState(byte[] state) => state.Length >= 1 && (state[0] & 0x02) != 0;
+
+    /// <summary>Whether <paramref name="areaId"/> is one of the 15 playable Logbook <c>ExpeditionAreas</c> (WA 1810..1824).</summary>
+    public static bool IsLogbookArea(string areaId) => LogbookAreaIds.Contains(areaId);
+
+    /// <summary>Whether <paramref name="areaHash"/> is one of the 15 playable Logbook <c>ExpeditionAreas</c>.</summary>
+    public static bool IsLogbookAreaHash(ushort areaHash) => LogbookAreaHashes.Contains(areaHash);
 
     /// <summary>The faction an ExpeditionPlugin state names, or −1.</summary>
     public static int FactionOf(byte[] state) =>
@@ -311,9 +497,18 @@ public static class ExpeditionTables
     public static IReadOnlyList<Pack> ElitePacks(string factionId) =>
         ElitePackRows.GetValueOrDefault(factionId) ?? [];
 
+    /// <summary>The packs a Faridun Logbook marker raises (<c>expedition-faridun-*</c> with non-empty entries).</summary>
+    public static IReadOnlyList<Pack> FaridunPacks { get; private set; } = [];
+
     /// <summary>Every MonsterVarieties row an encounter of this faction can raise, for the 0x20 monster types.</summary>
-    public static IReadOnlyList<int> VarietiesOf(string factionId) =>
-        [.. RegularPacks.Concat(ElitePacks(factionId)).SelectMany(p => p.Members).Select(m => m.Variety).Distinct()];
+    public static IReadOnlyList<int> VarietiesOf(string factionId) => VarietiesOf(factionId, includeFaridun: false);
+
+    public static IReadOnlyList<int> VarietiesOf(string factionId, bool includeFaridun)
+    {
+        IEnumerable<Pack> packs = RegularPacks.Concat(ElitePacks(factionId));
+        if (includeFaridun && FaridunPacks.Count > 0) packs = packs.Concat(FaridunPacks);
+        return [.. packs.SelectMany(p => p.Members).Select(m => m.Variety).Distinct()];
+    }
 
     static Dictionary<string, IReadOnlyList<Pack>> ElitePackRows = [];
 
@@ -328,15 +523,22 @@ public static class ExpeditionTables
     public static string? AreaId(ushort hash) => AreaIds.GetValueOrDefault(hash);
 
     static Dictionary<ushort, string> AreaIds = [];
-    static Dictionary<int, (int, int, int)> BalanceRows = [];
-    static Dictionary<int, int> ArtifactScaleRows = [];
+    static HashSet<string> LogbookAreaIds = new(StringComparer.OrdinalIgnoreCase);
+    static HashSet<ushort> LogbookAreaHashes = [];
+    static SortedDictionary<int, BalanceRow> MapBalanceRows = [];
+    static SortedDictionary<int, BalanceRow> LogbookBalanceRows = [];
+    static SortedDictionary<int, int> StandaloneLifeRows = [];
+    static Dictionary<string, string> MarkersCommonById = new(StringComparer.OrdinalIgnoreCase);
     static Dictionary<string, (IReadOnlyList<string>, StateMachineData?)> ObjectTypeRows = [];
     static HashSet<string> ChestPathRows = [];
+    static readonly ConcurrentDictionary<string, ArmRegions> ArmRegionCache = new(StringComparer.OrdinalIgnoreCase);
 
     static readonly HashSet<string> ArmourClasses = new(StringComparer.Ordinal) { "Body Armour", "Helmet", "Gloves", "Boots", "Shield" };
     static readonly HashSet<string> JewelleryClasses = new(StringComparer.Ordinal) { "Ring", "Amulet", "Belt" };
 
-    /// <summary>Cached per-catalog reward base-type pools so chest drop rolling performs only O(1) array indexing.</summary>
+    /// <summary>Cached per-catalog reward base-type pools so chest and Runic monster drop rolling performs O(1) array indexing.
+    /// Aligns with 3.29 source parity (PR #1949): Incubators, Timeless Splinters, and Abyss Jewels are excluded from Expedition,
+    /// while all 9 Expedition Ward armour bases (<c>ward_armour</c>) are explicitly included.</summary>
     public sealed class RewardPools
     {
         public ItemCatalog.BaseType?[][] Artifacts { get; }
@@ -344,21 +546,40 @@ public static class ExpeditionTables
         public ItemCatalog.BaseType? StackedDeck { get; }
         public ItemCatalog.BaseType? DeliriumSplinter { get; }
         public ItemCatalog.BaseType? RitualSplinter { get; }
-        public ItemCatalog.BaseType[] Incubators { get; }
         public ItemCatalog.BaseType[] Essences { get; }
         public ItemCatalog.BaseType[] Fossils { get; }
         public ItemCatalog.BaseType[] BlightOils { get; }
         public ItemCatalog.BaseType[] BreachSplinters { get; }
-        public ItemCatalog.BaseType[] LegionSplinters { get; }
         public ItemCatalog.BaseType[] AtziriFragments { get; }
         public ItemCatalog.BaseType[] Catalysts { get; }
         public ItemCatalog.BaseType[] HeistContracts { get; }
-        public ItemCatalog.BaseType[] AbyssJewels { get; }
         public ItemCatalog.BaseType[] Talismans { get; }
+        public ItemCatalog.BaseType[] HarbingerCurrency { get; }
+        public ItemCatalog.BaseType[] VaalGems { get; }
+        public ItemCatalog.BaseType[] WardBases { get; }
         public ItemCatalog.BaseType[] Armour { get; }
         public ItemCatalog.BaseType[] Jewellery { get; }
         public ItemCatalog.BaseType[] Weapons { get; }
         public ItemCatalog.BaseType[] Equipment { get; }
+
+        static readonly HashSet<string> HarbingerItemIds = new(StringComparer.Ordinal)
+        {
+            "Metadata/Items/Currency/CurrencyRemoveModShard",
+            "Metadata/Items/Currency/CurrencyUpgradeToRareAndSetSocketsShard",
+            "Metadata/Items/Currency/CurrencyRerollMapTypeShard",
+            "Metadata/Items/Currency/CurrencyUpgradeMapTierShard",
+            "Metadata/Items/Currency/CurrencyStrongboxQualityShard",
+            "Metadata/Items/Currency/CurrencyRerollUniqueShard",
+            "Metadata/Items/Currency/CurrencyRerollRareShard",
+            "Metadata/Items/Currency/CurrencyAddModToRareShard",
+            "Metadata/Items/Currency/CurrencyUpgradeMagicToRareShard",
+            "Metadata/Items/Currency/CurrencyUpgradeMapTier",
+            "Metadata/Items/Currency/CurrencyRerollUnique",
+            "Metadata/Items/Currency/CurrencyRerollMapType",
+            "Metadata/Items/Currency/CurrencyStrongboxQuality",
+            "Metadata/Items/Currency/CurrencyUpgradeToRareAndSetSockets",
+            "Metadata/Items/Currency/CurrencyRemoveMod",
+        };
 
         public RewardPools(ItemCatalog catalog)
         {
@@ -381,17 +602,17 @@ public static class ExpeditionTables
             DeliriumSplinter = catalog.Find("Metadata/Items/Currency/CurrencyAfflictionShard") is { Supported: true } ds ? ds : null;
             RitualSplinter = catalog.Find("Metadata/Items/Currency/CurrencyRitualSplinter") is { Supported: true } rs ? rs : null;
 
-            var incubators = new List<ItemCatalog.BaseType>();
             var essences = new List<ItemCatalog.BaseType>();
             var fossils = new List<ItemCatalog.BaseType>();
             var oils = new List<ItemCatalog.BaseType>();
             var breach = new List<ItemCatalog.BaseType>();
-            var legion = new List<ItemCatalog.BaseType>();
             var atziri = new List<ItemCatalog.BaseType>();
             var catalysts = new List<ItemCatalog.BaseType>();
             var heist = new List<ItemCatalog.BaseType>();
-            var abyss = new List<ItemCatalog.BaseType>();
             var talismans = new List<ItemCatalog.BaseType>();
+            var harbinger = new List<ItemCatalog.BaseType>();
+            var vaalGems = new List<ItemCatalog.BaseType>();
+            var wardBases = new List<ItemCatalog.BaseType>();
             var armour = new List<ItemCatalog.BaseType>();
             var jewellery = new List<ItemCatalog.BaseType>();
             var weapons = new List<ItemCatalog.BaseType>();
@@ -400,22 +621,23 @@ public static class ExpeditionTables
             foreach (var t in catalog.All)
             {
                 if (!t.Supported) continue;
-                if (t.Class == "IncubatorStackable") incubators.Add(t);
-                else if (t.Id.StartsWith("Metadata/Items/Currency/CurrencyEssence", StringComparison.Ordinal)
+                if (t.Id.StartsWith("Metadata/Items/Currency/CurrencyEssence", StringComparison.Ordinal)
                     && !t.Name.StartsWith("Deafening ", StringComparison.Ordinal)) essences.Add(t);
                 else if (t.Id.StartsWith("Metadata/Items/Currency/CurrencyDelveCrafting", StringComparison.Ordinal)) fossils.Add(t);
                 else if (t.Id.StartsWith("Metadata/Items/Currency/Mushrune", StringComparison.Ordinal)) oils.Add(t);
                 else if (t.Id.StartsWith("Metadata/Items/Currency/CurrencyBreach", StringComparison.Ordinal)
                     && t.Id.EndsWith("Shard", StringComparison.Ordinal)) breach.Add(t);
-                else if (t.Id.StartsWith("Metadata/Items/Currency/CurrencyLegion", StringComparison.Ordinal)
-                    && t.Id.EndsWith("Shard", StringComparison.Ordinal)) legion.Add(t);
                 else if (t.Id.StartsWith("Metadata/Items/MapFragments/CurrencyVaalFragment1_", StringComparison.Ordinal)) atziri.Add(t);
                 else if (t.Id.StartsWith("Metadata/Items/Currency/CurrencyJewelleryQuality", StringComparison.Ordinal)) catalysts.Add(t);
                 else if (t.Class == "HeistContract" && !t.Id.Contains("QuestContracts", StringComparison.Ordinal)) heist.Add(t);
-                else if (t.Class == "AbyssJewel") abyss.Add(t);
                 else if (t.Id.StartsWith("Metadata/Items/Amulets/Talismans/Talisman", StringComparison.Ordinal)) talismans.Add(t);
+                else if (HarbingerItemIds.Contains(t.Id)) harbinger.Add(t);
+                else if (t.Class == "Active Skill Gem" && t.Name.StartsWith("Vaal ", StringComparison.Ordinal)) vaalGems.Add(t);
 
-                if (ItemDrops.Droppable(t) && ItemDrops.EquipmentClasses.Contains(t.Class))
+                bool isWardArmour = t.Tags.Contains("ward_armour") && ItemDrops.EquipmentClasses.Contains(t.Class);
+                if (isWardArmour) wardBases.Add(t);
+
+                if ((isWardArmour || ItemDrops.Droppable(t)) && ItemDrops.EquipmentClasses.Contains(t.Class))
                 {
                     equipment.Add(t);
                     if (ArmourClasses.Contains(t.Class)) armour.Add(t);
@@ -424,17 +646,17 @@ public static class ExpeditionTables
                 }
             }
 
-            Incubators = [.. incubators];
             Essences = [.. essences];
             Fossils = [.. fossils];
             BlightOils = [.. oils];
             BreachSplinters = [.. breach];
-            LegionSplinters = [.. legion];
             AtziriFragments = [.. atziri];
             Catalysts = [.. catalysts];
             HeistContracts = [.. heist];
-            AbyssJewels = [.. abyss];
             Talismans = [.. talismans];
+            HarbingerCurrency = [.. harbinger];
+            VaalGems = [.. vaalGems];
+            WardBases = [.. wardBases];
             Armour = [.. armour];
             Jewellery = [.. jewellery];
             Weapons = [.. weapons];
@@ -448,17 +670,35 @@ public static class ExpeditionTables
     /// <summary>Builds this module's game data (its module's LoadData).</summary>
     public static void LoadGameData()
     {
-        RelicAo = ClientTables.TableOrEmpty("ExpeditionRelics").FirstOrDefault(r => r.TextOrNull("Id") == "CommonRemnant")
-            is { Table: not null } relic ? relic.TextOrNull("AOFile") ?? "" : "";
+        ArmRegionCache.Clear();
+        RelicVisuals = BuildRelicVisuals();
+        RelicAo = RelicVisuals.FirstOrDefault(r => r.Id == "CommonRemnant")?.AoFile ?? "";
+        RelicLogbookAo = RelicVisuals.FirstOrDefault(r => r.Id == "CommonRemnantLogbook")?.AoFile ?? RelicAo;
         PluginId = ClientTables.TableOrEmpty("TerrainPlugins").FirstOrDefault(r => r.TextOrNull("Id") == "ExpeditionPlugin")
             is { Table: not null } plugin && plugin.IntOrNull("__col1") is int id ? (ushort)id : null;
         RulesetRow = ClientTables.TableOrEmpty("Rulesets").FirstOrDefault(r => r.TextOrNull("Id") == "ExpeditionRules")
             is { Table: not null } ruleset && ruleset.Index <= byte.MaxValue ? (byte)ruleset.Index : null;
         var areaIds = new Dictionary<ushort, string>();
-        foreach (var area in ClientTables.TableOrEmpty("WorldAreas"))
+        var worldAreas = ClientTables.TableOrEmpty("WorldAreas");
+        foreach (var area in worldAreas)
             if (area.IntOrNull("HASH16") is int hash && area.TextOrNull("Id") is { Length: > 0 } areaId) areaIds.TryAdd((ushort)hash, areaId);
         AreaIds = areaIds;
-        (BalanceRows, ArtifactScaleRows) = BuildBalanceRows();
+        var logbookIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var logbookHashes = new HashSet<ushort>();
+        foreach (var row in ClientTables.TableOrEmpty("ExpeditionAreas"))
+        {
+            if (row.Index <= 0 || row.IntOrNull("Area") is not int waIndex || waIndex <= 0 || waIndex >= worldAreas.Count) continue;
+            var wa = worldAreas[waIndex];
+            if (wa.TextOrNull("Id") is { Length: > 0 } waId) logbookIds.Add(waId);
+            if (wa.IntOrNull("HASH16") is int h) logbookHashes.Add((ushort)h);
+        }
+        LogbookAreaIds = logbookIds;
+        LogbookAreaHashes = logbookHashes;
+        (MapBalanceRows, LogbookBalanceRows) = BuildBalanceRows();
+        StandaloneLifeRows = BuildStandaloneLifeRows();
+        TerrainFeatures = BuildTerrainFeatures(worldAreas);
+        MarkersCommonById = BuildMarkersCommon();
+        TypedChests = BuildTypedChests(MarkersCommonById);
         ObjectTypeRows = BuildObjectTypeRows();
         ChestPathRows = BuildChestPathRows();
         RelicModPool = BuildRelicModPool();
@@ -466,6 +706,8 @@ public static class ExpeditionTables
         RegularPacks = [.. packs.Where(p => System.Text.RegularExpressions.Regex.IsMatch(p.Id, "^expedition-fodder[1-5]$"))];
         ElitePackRows = FactionIds.ToDictionary(f => f, f => (IReadOnlyList<Pack>)[.. packs.Where(p =>
             p.Id.StartsWith($"expedition-{f.ToLowerInvariant()}-elite", StringComparison.Ordinal))]);
+        FaridunPacks = [.. packs.Where(p =>
+            p.Id.StartsWith("expedition-faridun-", StringComparison.Ordinal) && p.Members.Count > 0 && p.MaxCount > 0)];
         FactionVoices = BuildFactionVoices();
     }
 
@@ -511,17 +753,240 @@ public static class ExpeditionTables
         return result;
     }
 
-    static (Dictionary<int, (int, int, int)>, Dictionary<int, int>) BuildBalanceRows()
+    static (SortedDictionary<int, BalanceRow>, SortedDictionary<int, BalanceRow>) BuildBalanceRows()
     {
-        var rows = new Dictionary<int, (int, int, int)>();
-        var scales = new Dictionary<int, int>();
+        var mapRows = new SortedDictionary<int, BalanceRow>();
+        var logbookRows = new SortedDictionary<int, BalanceRow>();
         foreach (var r in ClientTables.TableOrEmpty("ExpeditionBalancePerLevel"))
-            if (r.IntOrNull("Level") is int level && (r.IntOrNull("__col1") ?? 1) == 0)
+        {
+            if (r.IntOrNull("Level") is not int level) continue;
+            int mode = r.IntOrNull("__col1") ?? -1;
+            if (mode is not (0 or 1)) continue;
+            bool logbook = mode == 1;
+            var row = new BalanceRow(
+                Chests: r.IntOrNull("__col2") ?? (logbook ? LogbookChests : Chests),
+                Explosives: r.IntOrNull("__col4") ?? (logbook ? LogbookExplosives : Explosives),
+                Remnants: r.IntOrNull("__col5") ?? (logbook ? LogbookRemnants : Remnants),
+                Markers: r.IntOrNull("__col7") ?? (logbook ? LogbookMarkers : Markers),
+                BossChance: r.IntOrNull("__col8") ?? 0,
+                MinSubAreas: r.IntOrNull("__col9") ?? 0,
+                MaxSubAreas: r.IntOrNull("__col10") ?? 0,
+                ArtifactScale: r.IntOrNull("__col11") ?? 0);
+            (logbook ? logbookRows : mapRows).TryAdd(level, row);
+        }
+        return (mapRows, logbookRows);
+    }
+
+    static SortedDictionary<int, int> BuildStandaloneLifeRows()
+    {
+        var rows = new SortedDictionary<int, int>();
+        foreach (var r in ClientTables.TableOrEmpty("ExpeditionStandaloneLifeScalingPerLevel"))
+            if (r.IntOrNull("MonsterLevel") is int level && r.IntOrNull("Scale") is int scale)
+                rows[level] = scale;
+        return rows;
+    }
+
+    static List<TerrainFeature> BuildTerrainFeatures(ClientTable worldAreas)
+    {
+        var extraFeatures = ClientTables.TableOrEmpty("ExtraTerrainFeatures");
+        var list = new List<TerrainFeature>();
+        foreach (var r in ClientTables.TableOrEmpty("ExpeditionTerrainFeatures"))
+        {
+            if (r.TextOrNull("Id") is not { Length: > 0 } id) continue;
+            int efRow = r.IntOrNull("ExtraFeature") ?? -1;
+            string efId = efRow >= 0 && efRow < extraFeatures.Count ? extraFeatures[efRow].TextOrNull("Id") ?? "" : "";
+            int? areaRow = r.IntOrNull("Area");
+            string? areaId = areaRow is int ar && ar >= 0 && ar < worldAreas.Count ? worldAreas[ar].TextOrNull("Id") : null;
+            var expAreas = r.Ints("ExpeditionAreas").ToHashSet();
+            list.Add(new TerrainFeature(
+                Row: r.Index,
+                Id: id,
+                ExtraFeatureRow: efRow,
+                ExtraFeatureId: efId,
+                Faction: r.IntOrNull("ExpeditionFaction"),
+                MinLevel: r.IntOrNull("MinLevel") ?? 1,
+                MaxLevel: r.IntOrNull("MaxLevel") ?? 100,
+                MaxCount: Math.Max(1, r.IntOrNull("__col5") ?? 1),
+                AreaRow: areaRow,
+                AreaId: areaId,
+                ExpeditionAreaRows: expAreas,
+                Weight: Math.Max(0, r.IntOrNull("__col8") ?? 0),
+                IsBoss: (r.IntOrNull("__col9") ?? 0) != 0));
+        }
+        return list;
+    }
+
+    static List<RelicVisual> BuildRelicVisuals()
+    {
+        var tags = ClientTables.TableOrEmpty("Tags");
+        var list = new List<RelicVisual>();
+        foreach (var r in ClientTables.TableOrEmpty("ExpeditionRelics"))
+        {
+            if (r.TextOrNull("Id") is not { Length: > 0 } id) continue;
+            int tagRow = r.IntOrNull("ItemTag") ?? -1;
+            string tagId = tagRow >= 0 && tagRow < tags.Count ? tags[tagRow].TextOrNull("Id") ?? "" : "";
+            string aoFile = r.TextOrNull("AOFile") ?? "";
+            string[] resolved = ResolveAoSet(aoFile);
+            list.Add(new RelicVisual(
+                Row: r.Index,
+                Id: id,
+                TagId: tagId,
+                AoFile: aoFile,
+                ResolvedAos: resolved,
+                MinLevel: r.IntOrNull("MinLevel") ?? 1,
+                MaxLevel: r.IntOrNull("MaxLevel") ?? 100));
+        }
+        return list;
+    }
+
+    /// <summary>If <paramref name="aoPath"/> is an <c>AOSetParent</c> wrapper (e.g. <c>vaalrelic_set.ao</c>), expands its
+    /// member <c>.ao</c> paths from <see cref="GamePack"/> so the client receives concrete animated object models.</summary>
+    static string[] ResolveAoSet(string aoPath)
+    {
+        if (string.IsNullOrWhiteSpace(aoPath)) return [];
+        if (!aoPath.EndsWith("_set.ao", StringComparison.OrdinalIgnoreCase)) return [aoPath];
+        try
+        {
+            if (File.Exists(GamePack.DefaultFile) && GamePack.Default.TryRead(aoPath.ToLowerInvariant()) is { } bytes)
             {
-                rows.TryAdd(level, (r.IntOrNull("__col2") ?? Chests, r.IntOrNull("__col4") ?? Explosives, r.IntOrNull("__col5") ?? Remnants));
-                if (r.IntOrNull("__col11") is int col11) scales.TryAdd(level, col11);
+                string text = TerrainText.Decode(bytes);
+                if (text.Contains("AOSet", StringComparison.Ordinal))
+                {
+                    var members = new List<string>();
+                    foreach (string rawLine in text.Split('\n'))
+                    {
+                        string line = rawLine.Trim();
+                        if (!line.StartsWith("ao", StringComparison.OrdinalIgnoreCase)) continue;
+                        int q1 = line.IndexOf('"');
+                        int q2 = q1 >= 0 ? line.IndexOf('"', q1 + 1) : -1;
+                        if (q1 < 0 || q2 <= q1) continue;
+                        string inner = line[(q1 + 1)..q2].Trim();
+                        int sp = inner.IndexOf(' ');
+                        string candidate = sp >= 0 ? inner[(sp + 1)..].Trim() : inner;
+                        if (candidate.EndsWith(".ao", StringComparison.OrdinalIgnoreCase))
+                            members.Add(candidate);
+                    }
+                    if (members.Count > 0) return [.. members];
+                }
             }
-        return (rows, scales);
+        }
+        catch { /* Fall back to raw path when game-files.zip is unavailable in unit tests. */ }
+        return [aoPath];
+    }
+
+    static Dictionary<string, string> BuildMarkersCommon()
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in ClientTables.TableOrEmpty("ExpeditionMarkersCommon"))
+            if (r.TextOrNull("Id") is { Length: > 0 } id && r.TextOrNull("AOFile") is { Length: > 0 } ao)
+                map[id] = ao;
+        return map;
+    }
+
+    static List<TypedChestDef> BuildTypedChests(Dictionary<string, string> markers)
+    {
+        // Pairs ExpeditionMarkersCommon rows 2..21 (excluding retired LegionChest for 3.29 parity) with Chests rows.
+        (string MarkerId, string Chest, string? HardModeChest, int Weight)[] defs =
+        [
+            ("CurrencyChest", "Metadata/Chests/LeaguesExpedition/Currency", "Metadata/Chests/LeaguesExpedition/HardModeCurrency", 18),
+            ("ArmourChest", "Metadata/Chests/LeaguesExpedition/Armour", "Metadata/Chests/LeaguesExpedition/HardModeArmour", 12),
+            ("WeaponChest", "Metadata/Chests/LeaguesExpedition/Weapons", "Metadata/Chests/LeaguesExpedition/HardModeWeapons", 10),
+            ("TrinketChest", "Metadata/Chests/LeaguesExpedition/Trinkets", "Metadata/Chests/LeaguesExpedition/HardModeTrinkets", 12),
+            ("DivCardChest", "Metadata/Chests/LeaguesExpedition/DivinationCards", null, 10),
+            ("MapChest", "Metadata/Chests/LeaguesExpedition/Maps", "Metadata/Chests/LeaguesExpedition/HardModeMaps", 10),
+            ("FragmentChest", "Metadata/Chests/LeaguesExpedition/Fragments", null, 9),
+            ("EssenceChest", "Metadata/Chests/LeaguesExpedition/Essence", null, 9),
+            ("FossilChest", "Metadata/Chests/LeaguesExpedition/Fossils", null, 8),
+            ("BlightChest", "Metadata/Chests/LeaguesExpedition/Blight", null, 7),
+            ("BreachChest", "Metadata/Chests/LeaguesExpedition/Breach", null, 7),
+            ("DeliriumChest", "Metadata/Chests/LeaguesExpedition/Delirium", null, 7),
+            ("RitualChest", "Metadata/Chests/LeaguesExpedition/Ritual", null, 6),
+            ("HarbingerChest", "Metadata/Chests/LeaguesExpedition/Harbinger", null, 7),
+            ("HeistChest", "Metadata/Chests/LeaguesExpedition/Heist", null, 6),
+            ("MetamorphChest", "Metadata/Chests/LeaguesExpedition/Metamorph", null, 6),
+            ("GemChest", "Metadata/Chests/LeaguesExpedition/Gems", "Metadata/Chests/LeaguesExpedition/HardModeGems", 7),
+            ("UniqueChest", "Metadata/Chests/LeaguesExpedition/Uniques", null, 5),
+        ];
+        var list = new List<TypedChestDef>(defs.Length);
+        foreach (var (markerId, chest, hmChest, weight) in defs)
+            if (markers.TryGetValue(markerId, out var ao) && ao.Length > 0)
+                list.Add(new TypedChestDef(markerId, ao, chest, hmChest, weight));
+        return list;
+    }
+
+    static readonly ArmRegions EmptyArmRegions = new([], [], []);
+
+    /// <summary>Parses <c>expedition_obstructed</c>, <c>expedition_no_spawning</c>, and <c>expedition_no_placement</c>
+    /// boxes from an <c>.arm</c> room file in <see cref="GamePack"/> (cached per path).</summary>
+    public static ArmRegions ReadArmRegions(string armPath)
+    {
+        if (string.IsNullOrWhiteSpace(armPath)) return EmptyArmRegions;
+        return ArmRegionCache.GetOrAdd(armPath, static path =>
+        {
+            try
+            {
+                if (!File.Exists(GamePack.DefaultFile) || GamePack.Default.TryRead(path.ToLowerInvariant()) is not { } bytes)
+                    return EmptyArmRegions;
+                string text = TerrainText.Decode(bytes);
+                List<(int, int, int, int)>? obstructed = null, noSpawning = null, noPlacement = null;
+                foreach (string rawLine in text.Split('\n'))
+                {
+                    string line = rawLine.Trim();
+                    if (!line.StartsWith("expedition_", StringComparison.Ordinal)) continue;
+                    string[] parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    if (parts.Length < 5
+                        || !int.TryParse(parts[1], out int x0) || !int.TryParse(parts[2], out int y0)
+                        || !int.TryParse(parts[3], out int x1) || !int.TryParse(parts[4], out int y1))
+                        continue;
+                    switch (parts[0])
+                    {
+                        case "expedition_obstructed":
+                            (obstructed ??= []).Add((x0, y0, x1, y1));
+                            break;
+                        case "expedition_no_spawning":
+                            (noSpawning ??= []).Add((x0, y0, x1, y1));
+                            break;
+                        case "expedition_no_placement":
+                            (noPlacement ??= []).Add((x0, y0, x1, y1));
+                            break;
+                    }
+                }
+                if (obstructed is null && noSpawning is null && noPlacement is null) return EmptyArmRegions;
+                return new ArmRegions(obstructed ?? [], noSpawning ?? [], noPlacement ?? []);
+            }
+            catch { return EmptyArmRegions; }
+        });
+    }
+
+    /// <summary>Collects all transformed <c>expedition_*</c> room boxes from the primary surface records of
+    /// <paramref name="layout"/> (skipping secondary subterranean subarea records).</summary>
+    public static (List<WorldBox> Obstructed, List<WorldBox> NoSpawning, List<WorldBox> NoPlacement) CollectLayoutRegions(AreaLayout layout)
+    {
+        var obstructed = new List<WorldBox>();
+        var noSpawning = new List<WorldBox>();
+        var noPlacement = new List<WorldBox>();
+        if (layout.Level?.Records is not { Count: > 0 } records) return (obstructed, noSpawning, noPlacement);
+        int roomIndex = 0;
+        foreach (var record in records)
+        {
+            if (record.FeatureWorldArea >= 0) continue;
+            foreach (var room in record.Rooms)
+            {
+                int idx = roomIndex++;
+                var regions = ReadArmRegions(room.Room.Path);
+                static WorldBox Transform(PlacedRoom placed, (int X0, int Y0, int X1, int Y1) box, int idx)
+                {
+                    var p0 = AreaObjects.Place(placed, box.X0, box.Y0, 0);
+                    var p1 = AreaObjects.Place(placed, box.X1, box.Y1, 0);
+                    return new WorldBox(Math.Min(p0.X, p1.X), Math.Min(p0.Y, p1.Y),
+                        Math.Max(p0.X, p1.X), Math.Max(p0.Y, p1.Y), placed.Room.Path, placed.Feature, idx);
+                }
+                foreach (var b in regions.Obstructed) obstructed.Add(Transform(room, b, idx));
+                foreach (var b in regions.NoSpawning) noSpawning.Add(Transform(room, b, idx));
+                foreach (var b in regions.NoPlacement) noPlacement.Add(Transform(room, b, idx));
+            }
+        }
+        return (obstructed, noSpawning, noPlacement);
     }
 
     static Dictionary<string, (IReadOnlyList<string>, StateMachineData?)> BuildObjectTypeRows()
@@ -547,7 +1012,7 @@ public static class ExpeditionTables
         var paths = new HashSet<string>(StringComparer.Ordinal);
         foreach (var r in ClientTables.TableOrEmpty("Chests"))
             if (r.TextOrNull("Id") is { Length: > 0 } id
-                && id.StartsWith("Metadata/Chests/LeaguesExpedition/LeagueFaction", StringComparison.Ordinal))
+                && id.StartsWith("Metadata/Chests/LeaguesExpedition/", StringComparison.Ordinal))
                 paths.Add(id);
         return paths;
     }
