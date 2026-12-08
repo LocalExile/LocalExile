@@ -555,6 +555,7 @@ public static partial class Game
                     StopTotemChannel(old, bytes);
                     StopSearingBond(old, bytes);
                     TotemChannels.Remove(old);
+                    CrabWalkTracks.Remove(old);
                     TotemRegen.Remove(old);
                     player.Area.Buffs.Clear(old.Id, TrarthanRuin, old.Id);
                 }
@@ -601,7 +602,7 @@ public static partial class Game
             var objectStats = new List<(uint, int)>();
             if (life != baseLife) objectStats.Add((Stat.MaximumLife, (int)life));
             if (spellTotem && Stat.UsesNoMana is var noMana) objectStats.Add((noMana, 1));
-            if (movementPct != 0) objectStats.Add((Stat.BaseMovementVelocityPlusPct, movementPct));
+            if (movementPct != 0) objectStats.Add((Stat.MovementVelocityPlusPct, movementPct));
             if (TotemElementalResistanceBonus(stats) is int eleRes and not 0)
                 objectStats.Add((Stat.BaseResistAllElementsPct, eleRes));
             if (GolemStat(stats, Stat.TotemsActionSpeedCannotBeModifiedBelowBase) != 0)
@@ -858,6 +859,7 @@ public static partial class Game
                 StopTotemChannel(t, bytes);
                 StopSearingBond(t, bytes);
                 TotemChannels.Remove(t);
+                CrabWalkTracks.Remove(t);
                 RetireWinterOrbTotem(player, t);
                 TotemRegen.Remove(t);
                 player.Area.Buffs.Clear(t.Id, TrarthanRuin, t.Id);
@@ -906,6 +908,7 @@ public static partial class Game
             {
                 player.RemoveBlocker(totem.Id);
                 TotemChannels.Remove(totem);
+                CrabWalkTracks.Remove(totem);
                 RetireWinterOrbTotem(player, totem);
                 TotemRegen.Remove(totem);
                 player.Area.Buffs.Clear(totem.Id, TrarthanRuin, totem.Id);

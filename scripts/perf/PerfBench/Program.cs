@@ -3,17 +3,21 @@ using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Text.Json;
+using GameServer.Core;
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
+using GameServer.Core.World;
 using GameServer.Modding;
+using League = GameServer.Core.Accounts.League;
 
 
 // The Gateway's repeatable in-process measurements (Agents/docs/dev/performance.md), run from the repository root:
-//   dotnet run -c Release --project scripts/perf/PerfBench -- <catalogue|area|busy|boss|planner|single|idle|sweep|statflips>
+//   dotnet run -c Release --project scripts/perf/PerfBench -- <catalogue|area|busy|boss|planner|single|idle|sweep|statflips|fight>
 // The first-player catalogue loads, an area instance's creation (server level generation, layout, monster population),
 // a busy instance's monster AI with its swings and projectiles, a pinnacle boss's area host pass and controller, the AI
 // planner alone, one player's memory through the town, a combat area and a boss area, and one idle player's per-connection
-// loops, and one player's stat builds while poison and movement flip. One scenario per process
+// loops, one player's stat builds while poison and movement flip, and a many-skill character's Smite fight. One scenario per process
 // (catalogues load once per process). Results go to stdout and as JSON lines to artifacts/perf/bench.jsonl
 // (Game_PERF_LABEL names the run). The level generation needs the client in Client/ (either layout) and Node (Tools/ooz), as the
 // Gateway's own. Not a test: it waits on real time and measures this machine.
@@ -52,10 +56,11 @@ static class PerfBenchMain
                 case "stats": PerfBench.Player_stat_builds(); break;
                 case "statflips": PerfBench.Statflips_stat_builds(); break;
                 case "skills": PerfBench.Player_skill_builds(); break;
+                case "fight": await PerfBench.Many_skill_fight(); break;
                 case "pause": await PerfBench.Pause_and_resume(); break;
                 case "rf": await PerfBench.Righteous_fire_toggles(); break;
                 case "charges": ChargeRollsBench.Run(PerfBench.Record); break;
-                default: Console.Error.WriteLine("usage: PerfBench catalogue|area|busy|boss|planner|kits|single|idle|sweep|stats|statflips|pause|rf|charges"); return 2;
+                default: Console.Error.WriteLine("usage: PerfBench catalogue|area|busy|boss|planner|kits|single|idle|sweep|stats|statflips|skills|fight|pause|rf|charges"); return 2;
             }
         }
         // The run's save database (EnsureSaves), deleted here: a ProcessExit handler ran too late to let go of it.
@@ -1111,6 +1116,175 @@ static class PerfBench
         }
         player.PlayerLife = top;
         player.Closed = true;
+    }
+
+    // The area's clock for Many_skill_fight: the scenario sets each frame's time, so every run is the same fight.
+    sealed class FixedClock : IPlayerUpdateSchedule
+    {
+        public double Time = 1;
+        public double Now(Player player) => Time;
+        public Task Wait(int milliseconds, CancellationToken stopping) => Task.Delay(Timeout.Infinite, stopping);
+    }
+
+    // A character with over 20 skills (a six-linked Smite with Unholy Trinity, auras, Vaal and movement gems, all level 20) in
+    // 400 frames of a fight on a fixed clock: Smite hits twice every 100 frames, physical then lightning, so the support's
+    // resonance stats change in most frames, and a stat source flips every 37. Each frame's Stats phase (StepPlayerStats)
+    // is timed and its publish awaited, so the counts repeat exactly: how often the skill list was built again, and the
+    // skill messages sent (0x1b4 a skill's changed stats, 0x2bc a whole list). Then the list alone, built 200 times.
+    public static async Task Many_skill_fight()
+    {
+        _ = ConsoleLog.Value;
+        const int Frames = 400, Warm = 10;
+        var clock = new FixedClock();
+        using var wire = new Wire();
+        var p = Player(new(1, "PerfFight", 1000, 1000, 100, 100, null, []), 4981, wire);
+        p.Character.Experience = CharacterStats.ExperienceFor(94);
+        p.LeagueModule = new(new League("perffight", "Standard", false, false), new HashSet<string>(["Game"]));
+        p.PlayerLife = p.PlayerMana = 10000;
+        p.Pools = new(94, 10000, 10000, 2, 0, Strength: 1000, Intelligence: 1000, Dexterity: 1000);
+        p.Clock.Start();
+        p.Walk.Teleport(100, 100, clock.Time);
+        var inventories = Game.ItemsOf(p);
+        bool flipped = false;
+        // The gems' requirements waived, every hit lands for the same damage, and one source that flips.
+        using var exemptions = GameEvents.RequirementExemptions.Add("Game", player =>
+            ReferenceEquals(player, p) ? [.. inventories.EquipmentSnapshot().Select(e => e.Item.Id)] : []);
+        using var sources = GameEvents.PlayerStatSources.Add("Game", (player, before) =>
+        {
+            if (!ReferenceEquals(p, player)) return before;
+            var result = new Dictionary<uint, int>(before) { [Stat.GlobalAlwaysHit] = 1, [Stat.GlobalCannotCrit] = 1 };
+            if (flipped) result[Stat.GainAFrenzyChargeEveryXSecondsWhileMoving] = 3;
+            return result;
+        });
+        var element = DamageType.Physical;
+        using var damage = GameEvents.OutgoingDamage.Add("Game", (owner, _, _, rolled) =>
+            ReferenceEquals(owner, p) ? DamagePacket.Of(element, 100, 100) : rolled);
+        ItemSocket Socket(string name)
+        {
+            var gem = Program.Items.FindGem(name) ?? throw new InvalidOperationException("no gem " + name);
+            return new(SocketColour.White, ItemCatalog.Create(gem.Type, random: new Random(478)) with
+                { GemVariant = gem.Variant.Index, GemExperience = Program.Items.Gem(gem.Type)!.ExperienceFor(20) });
+        }
+        foreach (var (slot, item, linked, gems) in new (byte, string, bool, string[])[]
+        {
+            (PlayerInventories.Weapon1, "Rusted Sword", true, ["Leap Slam", "Faster Attacks Support", "Lifetap Support"]),
+            (PlayerInventories.Offhand1, "Rusted Sword", false, ["Vaal Grace", "Determination", "Anger"]),
+            (PlayerInventories.BodyArmour, "Plate Vest", true, ["Smite", "Unholy Trinity Support", "Multistrike Support",
+                "Elemental Damage with Attacks Support", "Added Lightning Damage Support", "Fortify Support"]),
+            (PlayerInventories.Helmet, "Iron Hat", false, ["Vaal Haste", "Vaal Arc", "Vaal Fireball", "Vitality"]),
+            (PlayerInventories.Gloves, "Iron Gauntlets", false, ["Vaal Molten Shell", "Flame Dash", "Frostblink", "Dash"]),
+            (PlayerInventories.Boots, "Iron Greaves", false, ["Vaal Cold Snap", "Clarity", "Herald of Thunder", "Purity of Elements"]),
+        })
+            inventories.Add(slot, 0, 0, ItemCatalog.Create(Program.Items.Find(item) ?? throw new InvalidOperationException("no " + item),
+                random: new Random(340 + slot)) with
+            {
+                Sockets = [.. gems.Select(Socket)],
+                Links = linked ? [(byte)gems.Length] : [.. Enumerable.Repeat((byte)1, gems.Length)],
+            });
+        var updates = new PlayerUpdatesState(Game.CombatLifetime!, clock);
+        p.PlayerUpdatesState = updates;
+        if (!p.PlayerUpdatesWorker.TryStart(p, updates.Rules, null, updates, out updates.Generation))
+            throw new InvalidOperationException("the player's updates did not start");
+        Game.AreaUpdateContext.Value = updates;
+        var session = new Game.ProjectileSession(p);
+        p.ProjectileRuntimeState = session;
+        session.AdvanceTo(ProjectileRuntime.Time(clock.Time));
+        for (uint i = 0; i < 28; i++)
+            p.Area.Monsters.Add(0x8000100 + i, new SpawnedMonster("fight" + i, new(104 + (int)i % 4, 100 + (int)i / 4, 0), 0, 0, 10_000_000));
+        var smite = Game.GemSkillEffects(p).Single(g => Program.Skills.EffectId(g.Effect) == "Smite");
+        var first = Game.PlayerSkills(p);
+        if (first.Count < 20 || Game.SupportedSkill(p, smite.Id).Stats.GetValueOrDefault(Stat.GainUnholyResonanceOfMajorityDamageOnHitFor2Seconds) <= 0)
+            throw new InvalidOperationException($"the fight's character has {first.Count} skills, or Smite without Unholy Trinity");
+        Game.RecordPlayerSkills(p, first);
+        p.ClientSkillIds = [.. first.Select(s => s.Id)];
+        Out.WriteLine($"fight: {first.Count} skills, pid {Environment.ProcessId}");
+
+        // The frame's publish runs as the player's and the next frame skips its own while one is in flight: awaited, so
+        // every frame publishes. No accessor exists for it outside the module.
+        var flags = BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        object table = typeof(Game).GetField("FrameStatsOf", flags)!.GetValue(null)!;
+        object?[] found = [p, null];
+        FieldInfo? publishing = null;
+        int lists = 0, deltas = 0, resonant = 0, builds = 0;
+        long sent = 0;
+        Program.Outgoing = (player, packet) =>
+        {
+            if (!ReferenceEquals(p, player) || packet.Length < 2) return;
+            int op = packet[0] * 256 + packet[1];
+            if (op == 0x2bc) Interlocked.Increment(ref lists);
+            else if (op == 0x1b4) Interlocked.Increment(ref deltas);
+            else return;
+            Interlocked.Add(ref sent, packet.Length);
+        };
+        try
+        {
+            double ms = 0;
+            long allocated = 0;
+            for (int frame = 0; frame < Frames; frame++)
+            {
+                clock.Time = 1 + (frame + 1) * .033;
+                using (Game.ProjectileMutation(p, advance: false)) session.AdvanceTo(ProjectileRuntime.Time(clock.Time));
+                if (frame % 100 is 3 or 19)
+                {
+                    element = frame % 100 == 3 ? DamageType.Physical : DamageType.Lightning;
+                    using (Game.ProjectileMutation(p, advance: false))
+                        Game.ReleaseSmite(p, session, smite.Id, smite, (100, 100), (104, 100), 0x8000100, new SkillCriticalRoll(0), 0, 0, default);
+                    // The hit's sends (its aura asks for the stats' publication) reach this frame's Stats phase, not a later one.
+                    var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    session.Enqueue(() => { drained.SetResult(); return Task.CompletedTask; });
+                    await drained.Task;
+                }
+                if (frame % 37 == 30)
+                {
+                    flipped = !flipped;
+                    Game.MarkPlayerStats(p, PlayerStatStep.Sources);
+                }
+                p.Area.Step(frame + 1, clock.Time);
+                var before = p.PlayerSkillsCache;
+                long a0 = GC.GetAllocatedBytesForCurrentThread(), started = Stopwatch.GetTimestamp();
+                Game.StepPlayerStats(p);
+                double took = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                long bytes = GC.GetAllocatedBytesForCurrentThread() - a0;
+                if (publishing is null)
+                {
+                    if (!(bool)table.GetType().GetMethod("TryGetValue")!.Invoke(table, found)!) throw new InvalidOperationException("no frame stats");
+                    publishing = found[1]!.GetType().GetField("Publishing", flags)!;
+                }
+                await (Task)publishing.GetValue(found[1])!;
+                var values = Game.PlayerStatValues(p);
+                if (values.GetValueOrDefault(Stat.PhysicalUnholyResonance) + values.GetValueOrDefault(Stat.LightningUnholyResonance) != 0) resonant++;
+                if (frame < Warm) continue;
+                if (!ReferenceEquals(before, p.PlayerSkillsCache)) builds++;
+                ms += took;
+                allocated += bytes;
+            }
+            if (resonant == 0) throw new InvalidOperationException("Smite's hits built no resonance");
+            int measured = Frames - Warm;
+            Record("fight", "Stats phase us per frame", ms * 1000 / measured, "us");
+            Record("fight", "Stats phase KB per frame", allocated / 1024.0 / measured, "KB");
+            Record("fight", $"skill list builds in {measured} frames", builds, "");
+            Record("fight", $"whole skill lists sent in {Frames} frames", lists, "");
+            Record("fight", $"skill stat updates sent in {Frames} frames", deltas, "");
+            Record("fight", $"skill messages KB in {Frames} frames", sent / 1024.0, "KB");
+
+            const int Calls = 200;
+            for (int i = 0; i < 20; i++) { p.PlayerSkillsCache = null; Game.PlayerSkills(p); }
+            long b0 = GC.GetAllocatedBytesForCurrentThread();
+            var listClock = Stopwatch.StartNew();
+            for (int i = 0; i < Calls; i++) { p.PlayerSkillsCache = null; Game.PlayerSkills(p); }
+            Record("fight", "its skill list: PlayerSkills us per call", listClock.Elapsed.TotalMilliseconds * 1000 / Calls, "us");
+            Record("fight", "its skill list: PlayerSkills KB per call", (GC.GetAllocatedBytesForCurrentThread() - b0) / 1024.0 / Calls, "KB");
+        }
+        finally
+        {
+            Program.Outgoing = null;
+            p.Closed = true;
+            session.Invalidate();
+            await session.OutputCompleted;
+            p.PlayerUpdatesWorker.Complete(updates.Rules, null, updates, updates.Generation);
+            p.RetirePlayerUpdates();
+            Game.AreaUpdateContext.Value = null;
+        }
     }
 
     // One player's stat builds while one input flips at a time: poison stacks on and off in the

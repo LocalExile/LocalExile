@@ -509,6 +509,8 @@ public static partial class Game
                         RecordWeaponHitEventsLocked(player, now, hand, weapon.ItemClass, weapon.LocalSources, critical);
                 }
                 if (weaponTriggers is not null) ReleaseWeaponHitTriggers(player, weaponTriggers, m, now, critical);
+                TriggerGloveEnchantsOnHitLocked(player, m, attack: true, critical, now);
+                TriggerItemElementalOnHitLocked(player, m, attack: true, critical, now, melee: true);
                 if (critical) ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, now);
                 if (hit.Life == 0)
                 {
