@@ -376,9 +376,9 @@ public sealed class MonsterElementalAilments
         {
             int avoidance = effect.Kind switch
             {
-                Kind.Chill => target(Stat.BaseAvoidChillPct) + target(Stat.AvoidChillPct) + target(Stat.AvoidAllElementalStatusPct),
-                Kind.Freeze => target(Stat.BaseAvoidFreezePct) + target(Stat.AvoidFreezePct) + target(Stat.AvoidAllElementalStatusPct),
-                Kind.Shock => target(Stat.BaseAvoidShockPct) + target(Stat.AvoidShockPct) + target(Stat.AvoidAllElementalStatusPct),
+                Kind.Chill => ActorScale.Saturate((long)target(Stat.BaseAvoidChillPct) + target(Stat.AvoidChillPct) + target(Stat.AvoidAllElementalStatusPct)),
+                Kind.Freeze => ActorScale.Saturate((long)target(Stat.BaseAvoidFreezePct) + target(Stat.AvoidFreezePct) + target(Stat.AvoidAllElementalStatusPct)),
+                Kind.Shock => ActorScale.Saturate((long)target(Stat.BaseAvoidShockPct) + target(Stat.AvoidShockPct) + target(Stat.AvoidAllElementalStatusPct)),
                 _ => 0,
             };
             if (effect.Magnitude <= 0 || RandomRolls.Chance(avoidance, 100, random)) return;
