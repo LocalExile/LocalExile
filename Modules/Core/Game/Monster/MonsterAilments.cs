@@ -62,7 +62,7 @@ public static partial class Game
                 + m.Curses.DelayedStat(Stat.EnemiesPacifiedByYouTakePlusPctDamage, now) : 0)
             + MaledictionPct(m, now)
             + BrandMonsterTakenPctLocked(m)
-            + SurveillanceTakenPct(m) + BannerDamageTaken(m)
+            + SurveillanceTakenPct(m) + BannerDamageTaken(m) + FreezeDamageTakenPct(m)
             + (m.Life * 2L <= m.MaxLife ? m.Curses[Stat.DamageTakenPlusPctOnLowLife] : 0))
         * MonsterToughnessFactor(m.Effects) * (hit ? EnemyFortificationHitFactor(m, now) : 1);
 
@@ -85,6 +85,35 @@ public static partial class Game
         double total = 0;
         foreach (var (_, value) in monster.SourceValues(SurveillanceDamageTaken)) total += value;
         return total;
+    }
+
+    // Cold Mastery: permanent increased damage taken for each second the player froze it, up to 50%. Kept per player in
+    // hundredths of a percent, adding each freeze's duration when it lands; a refreeze adds only the time past what the
+    // player's earlier freezes already counted.
+    const string FreezeDamageTaken = "permanent_freeze_damage_taken_x100";
+    const string FreezeCountedUntil = "permanent_freeze_damage_taken_until";
+    const int FreezeDamageTakenCap = 50 * 100;
+
+    static void AccrueFreezeDamageTaken(SpawnedMonster m, uint source, int pctPerSecond, double from, double until)
+    {
+        foreach (var (owner, counted) in m.SourceMarks(FreezeCountedUntil))
+            if (owner == source) from = Math.Max(from, counted);
+        double seconds = until - from;
+        if (seconds <= 0) return;
+        m.MarkSource(source, FreezeCountedUntil, until);
+        long current = 0;
+        foreach (var (owner, value) in m.SourceValues(FreezeDamageTaken))
+            if (owner == source) current = value;
+        m.SetSourceValue(source, FreezeDamageTaken,
+            (int)Math.Min(FreezeDamageTakenCap, current + Math.Round(seconds * pctPerSecond * 100)));
+    }
+
+    static double FreezeDamageTakenPct(SpawnedMonster monster)
+    {
+        if (!monster.HasSourceValues) return 0;
+        double total = 0;
+        foreach (var (_, value) in monster.SourceValues(FreezeDamageTaken)) total += value;
+        return total / 100;
     }
 
     /// <summary>Yoke of Suffering: "Enemies take X% increased Damage for each type of Ailment you have inflicted on them".
@@ -900,6 +929,8 @@ public static partial class Game
                 player.RecentEvents.Record(StatConditions.FrozeEnemy, now);
                 if (m.Hostile)
                 {
+                    if (Player(Stat.PermanentDamagePlusPctPerSecondOfFreeze) is > 0 and var perSecond)
+                        AccrueFreezeDamageTaken(m, player.Id, perSecond, Math.Max(effect.From, now), effect.Until);
                     ApplyPolaricFrostOnFreezeLocked(player, m, now);
                     GainFromAttackAilmentLocked(player, attackGains.FreezeEndurance,
                         ChargeType.Endurance, EnduranceOnAttackFreeze);
