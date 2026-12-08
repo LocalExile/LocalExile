@@ -330,6 +330,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             best = split;
             to = split.TerrainPoint!.Value;
         }
+        else if (best is { End: ProjectileEndReason.Landing } && p.Phase > 0)
+            best = best.Value with { End = ProjectileEndReason.Returned };
         if (!(p.Phase > 0 && p.Profile.IgnoreTerrainOnReturn) && TraceFlightCached(p, p.Position, to) is { } wall)
         {
             double fraction = Math.Clamp(wall.Fraction, 0, 1);
