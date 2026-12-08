@@ -226,6 +226,27 @@ public static partial class Game
     const string LegacyOfferingToTheGoddessId = "Metadata/Items/Labyrinth/OfferingToTheGoddess";
 
     static int[]? _labyrinthMinLevels;
+    static (string Id, string Name)[]? _labyrinthBonusItems;
+
+    // The select window's option for a LabyrinthBonusItems row (Tribute, Gift, Dedication to the Goddess): its 1-based row in
+    // C→S 0x212's high nibble, over the Eternal tier in the low one (0x140bd2390 numbers the rows from 1; 0 is the Offering).
+    static (string Id, string Name)? LabyrinthBonusItem(int bonus)
+    {
+        if (_labyrinthBonusItems is null)
+        {
+            var list = new List<(string, string)>();
+            if (GameServer.Core.ClientTables.Has("LabyrinthBonusItems") && GameServer.Core.ClientTables.Has("BaseItemTypes"))
+            {
+                var baseItems = GameServer.Core.ClientTables.Table("BaseItemTypes");
+                foreach (var row in GameServer.Core.ClientTables.Table("LabyrinthBonusItems"))
+                    list.Add(row.IntOrNull("BaseItemType") is int b && b >= 0 && b < baseItems.Count
+                        ? (baseItems[b].Text("Id") ?? "", baseItems[b].Text("Name") ?? "") : ("", ""));
+            }
+            _labyrinthBonusItems = [.. list];
+        }
+        return bonus >= 1 && bonus <= _labyrinthBonusItems.Length && _labyrinthBonusItems[bonus - 1].Id.Length > 0
+            ? _labyrinthBonusItems[bonus - 1] : null;
+    }
 
     static int LabyrinthMinLevel(int tier)
     {
@@ -241,10 +262,12 @@ public static partial class Game
         return tier is >= 1 and <= 4 ? _labyrinthMinLevels[tier] : 0;
     }
 
-    static bool IsOfferingToTheGoddess(ItemCatalog catalog, Item item) =>
-        catalog.ByHash(item.TypeHash)?.Id is OfferingToTheGoddessId or LegacyOfferingToTheGoddessId;
+    // The Eternal Labyrinth's key: an Offering to the Goddess (bonusId null) or the chosen bonus item.
+    static bool IsLabyrinthKey(ItemCatalog catalog, Item item, string? bonusId) =>
+        catalog.ByHash(item.TypeHash)?.Id is { } id
+        && (bonusId is null ? id is OfferingToTheGoddessId or LegacyOfferingToTheGoddessId : id == bonusId);
 
-    static (byte Row, InventoryItem Item)? FindLabyrinthOffering(Player player)
+    static (byte Row, InventoryItem Item)? FindLabyrinthOffering(Player player, string? bonusId)
     {
         var items = ItemsOf(player);
         var catalog = ItemsFor(player);
@@ -253,12 +276,12 @@ public static partial class Game
             : [PlayerInventories.MapDevice, PlayerInventories.MainInventory];
         foreach (byte row in rows)
             foreach (var entry in items.Items(row))
-                if (IsOfferingToTheGoddess(catalog, entry.Item))
+                if (IsLabyrinthKey(catalog, entry.Item, bonusId))
                     return (row, entry);
         return null;
     }
 
-    static (AccountStash Stash, int Tab, InventoryItem Item)? FindLabyrinthOfferingInStash(Player player)
+    static (AccountStash Stash, int Tab, InventoryItem Item)? FindLabyrinthOfferingInStash(Player player, string? bonusId)
     {
         var catalog = ItemsFor(player);
         var stash = PersonalStashOf(player);
@@ -267,36 +290,40 @@ public static partial class Game
             if (!stash.IsShownTab(tab) || stash.IsPublic(tab)
                 || stash.TabType(tab) is StashRules.Trade or StashRules.Folder) continue;
             foreach (var entry in stash.Inventory(tab).Items)
-                if (IsOfferingToTheGoddess(catalog, entry.Item))
+                if (IsLabyrinthKey(catalog, entry.Item, bonusId))
                     return (stash, tab, entry);
         }
         return null;
     }
 
-    /// <summary>Atomically consumes one Offering to the Goddess from the Labyrinth altar (MapDevice row 13) or inventory.</summary>
-    public static (byte Row, uint ItemId, InventoryItem? Left)? ConsumeLabyrinthOffering(Player player)
+    /// <summary>Atomically consumes one Offering to the Goddess (or the bonus item <paramref name="bonusId"/>) from the
+    /// Labyrinth altar (MapDevice row 13) or inventory.</summary>
+    public static (byte Row, uint ItemId, InventoryItem? Left)? ConsumeLabyrinthOffering(Player player, string? bonusId = null)
     {
         var items = ItemsOf(player);
         return Saves.Atomically<(byte Row, uint ItemId, InventoryItem? Left)?>(() =>
         {
-            if (FindLabyrinthOffering(player) is not var (row, entry)) return null;
+            if (FindLabyrinthOffering(player, bonusId) is not var (row, entry)) return null;
             if (items.ConsumeOne(row, entry.Id) is not { } taken) return null;
             return (row, entry.Id, taken.Left);
         });
     }
 
-    /// <summary>Atomically consumes one Offering to the Goddess from a non-public personal stash tab.</summary>
-    public static (AccountStash Stash, AccountStash.Payment Payment)? ConsumeLabyrinthOfferingFromStash(Player player) =>
+    /// <summary>Atomically consumes one Offering to the Goddess (or the bonus item <paramref name="bonusId"/>) from a
+    /// non-public personal stash tab.</summary>
+    public static (AccountStash Stash, AccountStash.Payment Payment)? ConsumeLabyrinthOfferingFromStash(Player player, string? bonusId = null) =>
         Saves.Atomically<(AccountStash Stash, AccountStash.Payment Payment)?>(() =>
         {
-            if (FindLabyrinthOfferingInStash(player) is not var (stash, tab, entry)) return null;
+            if (FindLabyrinthOfferingInStash(player, bonusId) is not var (stash, tab, entry)) return null;
             if (stash.PayOne(tab, entry, allowPublic: false) is not { } payment) return null;
             return (stash, payment);
         });
 
-    public static string? LabyrinthAdmissionFailure(Player player, int tier)
+    public static string? LabyrinthAdmissionFailure(Player player, int tier, int bonus = 0)
     {
         if (tier is < 1 or > 4) return "this difficulty is not supported";
+        (string Id, string Name)? bonusItem = null;
+        if (bonus != 0 && (tier != 4 || (bonusItem = LabyrinthBonusItem(bonus)) is null)) return "this Labyrinth is not supported";
         int minLevel = LabyrinthMinLevel(tier);
         if (minLevel > 0 && player.Pools.Level < minLevel) return $"requires level {minLevel}";
         if (tier >= 2)
@@ -307,10 +334,11 @@ public static partial class Game
                 && !player.Character.MainAscendancy.EarnedAwards.Contains(global::AscendancyRules.AwardKeys[tier - 2]))
                 return $"requires completing the {prevName} Labyrinth";
         }
-        // Eternal Labyrinth (tier 4) requires an Offering to the Goddess (since 3.16, map trials are not required).
+        // Eternal Labyrinth (tier 4) requires an Offering to the Goddess, or the bonus item the option names (since 3.16,
+        // map trials are not required).
         if (tier == 4)
-            return FindLabyrinthOffering(player) is not null || FindLabyrinthOfferingInStash(player) is not null
-                ? null : "requires an Offering to the Goddess";
+            return FindLabyrinthOffering(player, bonusItem?.Id) is not null || FindLabyrinthOfferingInStash(player, bonusItem?.Id) is not null
+                ? null : $"requires {(bonusItem is { } b ? b.Name : "an Offering to the Goddess")}";
         return LabyrinthTrialsDone(player, tier, out int done, out int count)
             ? null : $"requires all {count} trials ({done} completed)";
     }
@@ -328,16 +356,20 @@ public static partial class Game
         return null;
     }
 
-    // C→S 0x212: the plaza's choice opens a door and shows the selected day's first room for this player.
-    public static async Task ChooseLabyrinth(Player player, byte tier)
+    // C→S 0x212: the plaza's choice opens a door and shows the selected day's first room for this player. The byte is the
+    // tier (low nibble) and the LabyrinthBonusItems option (high nibble, 1-based; 0 for an Offering to the Goddess).
+    public static async Task ChooseLabyrinth(Player player, byte choice)
     {
         if (player.Layout.Id != LabyrinthDay.Plaza) return;
+        int tier = choice & 0x0f, bonus = choice >> 4;
+        string? bonusId = bonus != 0 ? LabyrinthBonusItem(bonus)?.Id : null;
+        string keyName = bonus != 0 ? LabyrinthBonusItem(bonus)?.Name ?? "a Labyrinth offering" : "an Offering to the Goddess";
         string? failure;
         (byte Row, uint ItemId, InventoryItem? Left)? spentOffering = null;
         (AccountStash Stash, AccountStash.Payment Payment)? spentStashOffering = null;
         try
         {
-            failure = LabyrinthAdmissionFailure(player, tier);
+            failure = LabyrinthAdmissionFailure(player, tier, bonus);
             if (failure is null)
             {
                 if (tier == 4)
@@ -350,11 +382,11 @@ public static partial class Game
                         failure = "the plaza entrance cannot be changed";
                     else
                     {
-                        spentOffering = ConsumeLabyrinthOffering(player);
+                        spentOffering = ConsumeLabyrinthOffering(player, bonusId);
                         if (spentOffering is null)
-                            spentStashOffering = ConsumeLabyrinthOfferingFromStash(player);
+                            spentStashOffering = ConsumeLabyrinthOfferingFromStash(player, bonusId);
                         if (spentOffering is null && spentStashOffering is null)
-                            failure = "requires an Offering to the Goddess";
+                            failure = $"requires {keyName}";
                         else
                         {
                             var (id, p) = player.Layout.AreaTransitions.FirstOrDefault(t => t.Transition.SourceType == LabyrinthDay.Entrance);
@@ -374,7 +406,7 @@ public static partial class Game
         { failure = ex.Message; }
         if (failure is not null)
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0212 Labyrinth {tier} refused: {failure}");
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0212 Labyrinth {tier} (option 0x{choice:x2}) refused: {failure}");
             await Send(player, InstanceChat.ChatLine($"Cannot open the Labyrinth: {failure}."),
                 $"0x0017 Labyrinth {tier} refused: {failure}");
             return;
@@ -384,13 +416,13 @@ public static partial class Game
             var items = ItemsOf(player);
             uint invId = PlayerInventories.InventoryId(row);
             await Send(player, InstanceItems.InventoryChange(invId, items.NextRevision(row), [itemId], left is not null ? [left] : []),
-                $"0x00bf inventory {invId}: Offering to the Goddess consumed for Eternal Labyrinth");
+                $"0x00bf inventory {invId}: {keyName} consumed for Eternal Labyrinth");
         }
         else if (spentStashOffering is var (stash, paid))
         {
             await SendStashPayment(player, stash, paid);
         }
-        Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0212 Labyrinth {tier} chosen");
+        Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0212 Labyrinth {tier} (option 0x{choice:x2}) chosen");
         await UpdateQuestObjectStates(player, [LabyrinthDay.PlazaDoorOpen]);
         await UpdateShownTransitions(player, "the Labyrinth's door opens");
     }
