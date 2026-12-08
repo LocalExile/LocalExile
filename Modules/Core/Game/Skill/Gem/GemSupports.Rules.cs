@@ -148,6 +148,7 @@ public static partial class Game
         // Mods can change the inputs of the next skill from these callbacks. Resolve them independently.
         if (build is not null && (GameHooks.SkillTypes.Any || GameHooks.Supports.Any || GameHooks.SkillStats.Any
             || GameEvents.GemLevelStats.Any)) build = null;
+        rawSources.Build = build;
         var snapshot = SkillSourcesFor(player, requirements, build);
         var equipment = snapshot.Equipment;
         var inactive = snapshot.Inactive;
