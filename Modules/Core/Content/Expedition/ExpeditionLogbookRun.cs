@@ -696,6 +696,6 @@ public static class ExpeditionLogbookRun
                 TransitionType = InstanceTransfer.TransitionMapPortal,
             };
         }
-        return null;
+        return ExpiredMapFallbackTransfer(player) with { TransitionType = InstanceTransfer.TransitionMapPortal };
     }
 }

@@ -2363,9 +2363,16 @@ public static partial class Game
             a = MonsterAttackForSequence(player, m, a, seq);
             if (walkUp) meleeClock = BeginMonsterMeleeClockLocked(player, m, action, seq, startedAt, now);
             // A summoning skill's action (ActionTypes SummonSpecificMonstersInFront) plays nothing on the client (live
-            // 2026-11-01: the Immolator stayed shut): its actor's clip is played instead (0x1d1, SummonAnimation).
-            if (a.Summon is { KeepsAttack: false }) return InstanceProtocol.ActorAnimation(id, (float)seconds,
-                    a.Effect == BossSummons.DwellerSummonEffect ? DwellerSummonAnimation : SummonAnimation);
+            // 2026-11-01: the Immolator stayed shut): its actor's clip is played instead (0x1d1). Prefer the skill's
+            // own GrantedEffects.Animation row (e.g. 23 SpellBuff on SSMExpeditionVolatileZombie) over SummonAnimation (22).
+            if (a.Summon is { KeepsAttack: false })
+            {
+                byte anim = a.Effect == BossSummons.DwellerSummonEffect ? DwellerSummonAnimation
+                    : a.Effect is int summonEffect && SkillCatalog.EffectAnimationRow(summonEffect) is >= 0 and <= byte.MaxValue and int animRow
+                        ? (byte)animRow
+                        : SummonAnimation;
+                return InstanceProtocol.ActorAnimation(id, (float)seconds, anim);
+            }
             var aim = a.AreaAtSelf ? from : playerAt;
             uint aimedObject = a.AreaAtSelf ? id : player.Id;
             return walkUp ? InstanceProtocol.ActionStartedNow(id, from.X, from.Y, aim.X, aim.Y, a.SkillId, seq, 0, aimedObject)

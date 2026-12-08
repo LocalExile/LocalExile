@@ -654,7 +654,7 @@ public static class ExpeditionSubareas
             await SendWorldCreate(player, obj.Id,
                 () => InstanceEntities.CreateObject(obj.Id, InstanceEntities.ObjectTypeHash(obj.Type), blob),
                 $"0x02bb Expedition subarea {room.AreaId} {obj.Kind} 0x{obj.Id:x} at ({obj.X}, {obj.Y})",
-                wake: true, awaitBirth: false);
+                wake: false, awaitBirth: false);
             obj.Created = true;
         }
     }
@@ -936,7 +936,7 @@ public static class ExpeditionSubareas
                 if (BuildSubObjectBlob(obj, level) is { } openedBlob)
                     await SendWorldCreate(player, openedId,
                         () => InstanceEntities.CreateObject(openedId, InstanceEntities.ObjectTypeHash(obj.Type), openedBlob),
-                        $"0x02bb Expedition subarea chest opened 0x{openedId:x}", wake: true, awaitBirth: false);
+                        $"0x02bb Expedition subarea chest opened 0x{openedId:x}", wake: false, awaitBirth: false);
                 var tier = obj.Kind == SubObjKind.EpicChest ? ExpeditionTables.ChestTier.High : ExpeditionTables.ChestTier.Mid;
                 await DropSubareaChestLootAsync(player, room, obj, tier, level);
                 break;

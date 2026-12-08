@@ -428,11 +428,16 @@ public sealed class SkillCatalog
     public static bool IsEmptyAction(int effectRow) =>
         ActionTypeId(effectRow)?.StartsWith("EmptyAction", StringComparison.Ordinal) == true;
 
+    /// <summary>The <c>Animation.dat</c> row index assigned directly on <c>GrantedEffects.Animation</c>, or null when
+    /// <c>Animation</c> is NULL.</summary>
+    public static int? EffectAnimationRow(int effectRow) =>
+        ClientTables.TableOrNull("GrantedEffects")?.Row(effectRow)?.IntOrNull("Animation");
+
     /// <summary>The <c>Animation.dat</c> key assigned directly on <c>GrantedEffects.Animation</c>, or null when
     /// <c>Animation</c> is NULL.</summary>
     public static string? EffectAnimationName(int effectRow)
     {
-        if (ClientTables.TableOrNull("GrantedEffects")?.Row(effectRow)?.IntOrNull("Animation") is not int animRow)
+        if (EffectAnimationRow(effectRow) is not int animRow)
             return null;
         return ClientTables.TableOrNull("Animation")?.Row(animRow)?.Text("Id");
     }

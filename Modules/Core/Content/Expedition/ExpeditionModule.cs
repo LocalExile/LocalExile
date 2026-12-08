@@ -123,6 +123,9 @@ public sealed class ExpeditionModule : IModule
         var encounter = new ExpeditionEncounter();
         module.Lifetime.Own(encounter);
         module.Lifetime.Own(RegisterDeliriumPauseSource(encounter.IsActivePause));
+        // Keep death-only Expedition zombie skills (CGEExpeditionZombie 5722, GSExpeditionZombieOnDeath 12055) out of
+        // live monster/summon attack kits; their rigs lack SpellAreaOfEffect and death triggers handle them.
+        module.Lifetime.Own(MonsterKitHooks.AddEffectFilter((_, effect, _) => effect is not (5722 or 12055)));
         encounter.ObstructedAreaBlasted += async ctx =>
         {
             await ExpeditionSubareas.OnDetonationBlast(ctx.Player, ctx.BlastCell.X, ctx.BlastCell.Y, ctx.BlastRadius);

@@ -319,7 +319,7 @@ public static class ExpeditionLore
             };
             byte[] blob = InstanceEntities.CreateObject(spot.Id, JournalTypeHash, obj.Blob());
             await SendWorldCreate(player, spot.Id, () => blob,
-                $"Ancient Kalguuran Text 0x{spot.Id:x} at ({spot.X}, {spot.Y})", wake: true, awaitBirth: false);
+                $"Ancient Kalguuran Text 0x{spot.Id:x} at ({spot.X}, {spot.Y})", wake: false, awaitBirth: false);
         }
     }
 
