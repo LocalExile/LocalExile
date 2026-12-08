@@ -166,6 +166,8 @@ public static partial class Game
         int count = Math.Clamp(gem.Stats.GetValueOrDefault(Stat.Of("desecrate_number_of_corpses_to_create"), 5), 1, 10);
         int maximum = Math.Clamp(gem.Stats.GetValueOrDefault(Stat.DesecrateMaximumNumberOfCorpses, 10), 1, 20);
         byte level = (byte)Math.Clamp(gem.Stats.GetValueOrDefault(Stat.UnearthBaseCorpseLevel, 80), 1, 100);
+        int corpseLifePlusPct = ActorScale.Saturate((long)gem.Stats.GetValueOrDefault(Stat.MaximumLifePlusPctForCorpsesYouCreate)
+            + CharacterPlayerStats(player).GetValueOrDefault(Stat.MaximumLifePlusPctForCorpsesYouCreate));
         return () => session.Enqueue(async () =>
         {
             if (!current()) return;
@@ -182,7 +184,8 @@ public static partial class Game
                 if (!player.Layout.WalkableFor(pos.X, pos.Y, 0)) pos = centre;
                 if (!player.Layout.WalkableFor(pos.X, pos.Y, 0)) continue;
                 await SpawnSkillCorpse(player, variety, level, pos, queue, maximum,
-                    () => session.Active && player.PlayerLife > 0, MonsterPlacement.Established);
+                    () => session.Active && player.PlayerLife > 0, MonsterPlacement.Established,
+                    lifePlusPct: corpseLifePlusPct);
             }
         });
     }

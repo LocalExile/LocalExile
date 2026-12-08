@@ -436,7 +436,8 @@ public static partial class Game
                 int webs = m.SpiderWebs.Count(hitAt);
                 bool maimed = EnemyMaimed(m, hitAt), lowLife = EnemyOnLowLife(m);
                 bool targetIgnited = m.Ignites.IgnitedAt(hitAt), bleeding = m.Bleeds.IgnitedAt(hitAt);
-                bool close = spider.Melee && spider.Stats.GetValueOrDefault(global::Stat.MeleeDamagePlusPctAtCloseRange) != 0
+                bool close = spider.Melee && (spider.Stats.GetValueOrDefault(global::Stat.MeleeDamagePlusPctAtCloseRange) != 0
+                        || spider.Stats.GetValueOrDefault(global::Stat.CloseCombatDamageToCloseRangePlusPct) != 0)
                     && InCloseRange(player, m, hitAt);
                 bool nearbyTarget = spider.Projectile && Dist(state.From, m.Walk.Position(hitAt)) <= TargetStateModifiers.NearbyProjectileCells;
                 var tsSnapshot = TargetStateSnapshotLocked(player, id, m, hitAt, blinded: blindedAtContact, nearby: nearbyTarget);

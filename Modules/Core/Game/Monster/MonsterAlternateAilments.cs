@@ -201,7 +201,10 @@ public static partial class Game
             if (sure || chance > 0)
             {
                 double ordinary = AlternateInflicting(a, damage, attacker, critical);
-                if (ordinary > 0 && (sure || RandomRolls.Chance(chance, 100, random))) inflicting = ordinary;
+                if (ordinary > 0 && (sure || RandomRolls.Chance(chance, 100, random))
+                    && !RandomRolls.Chance(ActorScale.Saturate((long)target(a.Avoid)
+                        + target(a.BaseAvoid) + target(Stat.AvoidAllElementalStatusPct)), 100, random))
+                    inflicting = ordinary;
             }
             if (replacing)
             {

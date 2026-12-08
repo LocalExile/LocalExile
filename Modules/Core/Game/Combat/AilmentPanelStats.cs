@@ -273,6 +273,7 @@ public static class AilmentPanelStats
             // Burning Arrow's quality: 1% more ignite damage per quality (GrantedEffectQualityStats).
             * (ailmentType == DamageType.Fire ? Math.Max(0, 1 + get(Stat.ActiveSkillIgniteDamagePlusPctFinal) / 100.0)
                 * Game.RingBurningDamageFactor(get(Game.RingBurningDamageFactorDelta)) : 1)
+            * (ailment == "poison" ? Math.Max(0, 1 + get(Stat.ActiveSkillPoisonDamagePlusPctFinal) / 100.0) : 1)
             // Puncture's "49% more Damage with Bleeding".
             * (ailment == "bleeding" ? Math.Max(0, 1 + get(Stat.ActiveSkillBleedingDamagePlusPctFinal) / 100.0)
                 * Math.Max(0, 1 + get(Stat.PunctureBleedingDamagePlusPctFinal) / 100.0)
