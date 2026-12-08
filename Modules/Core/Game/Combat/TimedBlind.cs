@@ -1,6 +1,7 @@
 /// <summary>ReminderTextBlind: 20% less Accuracy/Evasion for four seconds; strongest active effect wins.</summary>
 public sealed class TimedBlind
 {
+    static readonly string[] BlindLessInputs = ["effect_percent"], BlindRatingInputs = ["rating", "less"];
     readonly List<(double Until, int Less)> effects = [];
     public ushort Buff;
     public (int Less, double Until) Sent, SentOwn;
@@ -8,6 +9,8 @@ public sealed class TimedBlind
     {
         if (immune || seconds <= 0) return false;
         int less = (int)Math.Clamp(20L * Math.Max(0L, 100L + effectPercent) / 100, 0, 100);
+        if (Quantities.HasOverrides)
+            less = (int)Math.Clamp(Quantities.Of("blind_less_pct", less, BlindLessInputs, [effectPercent]), 0, 100);
         if (less == 0) return false;
         effects.Add((now + Math.Min(seconds, 86400), less));
         return true;
@@ -21,7 +24,12 @@ public sealed class TimedBlind
         return (less, effects.Where(e => e.Less == less).Select(e => e.Until).DefaultIfEmpty().Max());
     }
     public int Apply(int rating, double now, bool immune = false) => Apply(rating, Read(now, immune).Less);
-    public static int Apply(int rating, int less) => (int)((long)Math.Max(0, rating) * (100 - less) / 100);
+    public static int Apply(int rating, int less)
+    {
+        int code = (int)((long)Math.Max(0, rating) * (100 - less) / 100);
+        return !Quantities.HasOverrides ? code
+            : (int)Quantities.Of("blind_applied_rating", code, BlindRatingInputs, [rating, less]);
+    }
     public void Clear() => effects.Clear();
     public (double Seconds, int Less)[] Capture(double now)
     { Read(now); return effects.Select(e => (e.Until - now, e.Less)).ToArray(); }

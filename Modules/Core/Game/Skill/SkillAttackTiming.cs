@@ -3,6 +3,10 @@
 /// <summary>Weapon-based attack timing with additional base time and the gem's inherent GEPL attack-speed multiplier.</summary>
 public static class SkillAttackTiming
 {
+    static readonly string[] BaseMsInputs = ["weapon_local_ms", "additional_ms"],
+        FinalSpeedInputs = ["increased", "more"],
+        TimingInputs = ["min_seconds", "base_ms", "final_speed_pct", "action_speed"];
+
     public const uint AdditionalBaseAttackTime = Stat.AdditionalWeaponBaseAttackTimeMs;
 
     public static int AdditionalMilliseconds(IReadOnlyDictionary<uint, int> stats) =>
@@ -33,12 +37,18 @@ public static class SkillAttackTiming
 
     // Native 0x14270a02b..0x14270a0a3: float multiply, round halves away from zero, then floor at -99 percent.
     // Both the action's final speed and its attack-rate row must use this quantized value.
-    public static int FinalSpeedPercent(int increased, double more) =>
-        Math.Max(-99, (int)MathF.Round((increased + 100) * (float)more - 100, MidpointRounding.AwayFromZero));
+    public static int FinalSpeedPercent(int increased, double more)
+    {
+        int code = Math.Max(-99, (int)MathF.Round((increased + 100) * (float)more - 100, MidpointRounding.AwayFromZero));
+        return !Quantities.HasOverrides ? code : (int)Quantities.OfDouble("attack_final_speed_pct", code, FinalSpeedInputs, [increased, more]);
+    }
 
     /// <summary>The item duration already includes local attack speed; additional time joins it afterwards.</summary>
-    public static int BaseMilliseconds(int weaponLocalMs, int additionalMilliseconds = 0) =>
-        (int)Math.Clamp((long)Math.Max(1, weaponLocalMs) + additionalMilliseconds, 1, int.MaxValue);
+    public static int BaseMilliseconds(int weaponLocalMs, int additionalMilliseconds = 0)
+    {
+        int code = (int)Math.Clamp((long)Math.Max(1, weaponLocalMs) + additionalMilliseconds, 1, int.MaxValue);
+        return !Quantities.HasOverrides ? code : (int)Quantities.Of("attack_base_milliseconds", code, BaseMsInputs, [weaponLocalMs, additionalMilliseconds]);
+    }
 
     public static double Seconds(int weaponBaseMs, int playerSpeedPercent, int inherentPercent,
         int additionalMilliseconds = 0, double actionSpeed = 1, bool clampToTick = true, int localSpeedInPercent = 0) =>
@@ -53,9 +63,12 @@ public static class SkillAttackTiming
     {
         int speed = additionalMilliseconds != 0 && localSpeedInPercent != 0
             ? SkillCatalog.Unarmed.OffHandAttackSpeedPct(playerSpeedPercent, localSpeedInPercent) : playerSpeedPercent;
-        double seconds = BaseMilliseconds(weaponLocalMs, additionalMilliseconds) / 1000.0
-            / (1 + FinalSpeedPercent(speed, more) / 100.0) / actionSpeed;
-        return Math.Max(clampToTick ? Program.TickSeconds : .001, seconds);
+        int baseMs = BaseMilliseconds(weaponLocalMs, additionalMilliseconds);
+        int finalSpeed = FinalSpeedPercent(speed, more);
+        double minSeconds = clampToTick ? Program.TickSeconds : .001;
+        double code = Math.Max(minSeconds, baseMs / 1000.0 / (1 + finalSpeed / 100.0) / actionSpeed);
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("attack_timing_seconds", code, TimingInputs, [minSeconds, baseMs, finalSpeed, actionSpeed]);
     }
 
     // The weapon's base duration stays local-speed-adjusted. Native 0x14270bce0 adds the extra milliseconds to its

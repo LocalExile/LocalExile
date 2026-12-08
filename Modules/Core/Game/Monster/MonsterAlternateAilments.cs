@@ -9,6 +9,8 @@ using GameServer.Core.World;
 // on the critical strike chance of every hit against the target, Sap on the damage the sapped monster's hits deal.
 public static partial class Game
 {
+    static readonly string[] AltEffectInputs = ["damage", "threshold", "cap", "base_value", "modifiers"],
+        AltNonHitInputs = ["cap", "without_hit", "modifiers"];
     public enum AlternateKind { Scorch, Brittle, Sap }
 
     /// <summary>One alternate ailment's rules. <paramref name="Base"/>: its effect at a hit equal to the ailment
@@ -79,9 +81,13 @@ public static partial class Game
 
     /// <summary>The effect a hit's <paramref name="damage"/> of the ailment gives against <paramref name="threshold"/>,
     /// through the effect <paramref name="modifiers"/>, floored and capped; 0 when it gives none.</summary>
-    public static int AlternateMagnitude(AlternateAilment a, double damage, double threshold, double modifiers) =>
-        damage <= 0 || threshold <= 0 ? 0
+    public static int AlternateMagnitude(AlternateAilment a, double damage, double threshold, double modifiers)
+    {
+        int code = damage <= 0 || threshold <= 0 ? 0
             : (int)Math.Min(a.Cap, Math.Floor(a.Base * Math.Pow(damage / threshold, .4) * Math.Max(0, modifiers)));
+        return !Quantities.HasOverrides ? code
+            : (int)Quantities.OfDouble("alternate_ailment_effect", code, AltEffectInputs, [damage, threshold, a.Cap, a.Base, modifiers]);
+    }
 
     // The attacker's increased effect (the panel's virtual_X_effect_+%: the ailment's own, its element's and "Non-Damaging
     // Ailments") and the target's on itself.
@@ -343,8 +349,13 @@ public static partial class Game
     {
         if (player.PlayerLife == 0) return;
         foreach (var (a, instance) in added)
-            AlternateOnPlayerLocked(player, a, Math.Min(a.Cap, Math.Floor(instance.Magnitude * AlternateEffectOnSelf(a, playerStats))),
-                now, playerStats, random);
+        {
+            double mods = AlternateEffectOnSelf(a, playerStats);
+            double mag = Math.Min(a.Cap, Math.Floor(instance.Magnitude * mods));
+            if (Quantities.HasOverrides)
+                mag = Quantities.OfDouble("alternate_ailment_non_hit_effect", mag, AltNonHitInputs, [a.Cap, instance.Magnitude, mods]);
+            AlternateOnPlayerLocked(player, a, mag, now, playerStats, random);
+        }
     }
 
     static void AddPlayerSapStats(Player player, Dictionary<uint, int> sources)
