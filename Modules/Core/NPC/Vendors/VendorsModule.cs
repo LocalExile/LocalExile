@@ -30,6 +30,7 @@ public sealed class VendorsModule : IModule
         LoadData();
         VendorStock.Provide(module.Manifest.Id, KiracStock.Kind, new KiracStock());
         DivinationFeature.Load(module);
+        GameEvents.NpcUsesLeagueFlags.Add(module.Manifest.Id, (_, npc) => CampaignLilly(npc.Id));
         GameEvents.NpcTalk.Add(module.Manifest.Id, async (player, id, npc) =>
         {
             player.Shop = null;
@@ -43,7 +44,8 @@ public sealed class VendorsModule : IModule
             SpawnedNpc? npc;
             lock (player.Npcs) npc = player.Npcs.GetValueOrDefault(player.TalkingTo);
             if (npc is null) return false;
-            if (talk.Category == "BuyItems" && Gambling.Gambles(npc.Npc.Id)) await OpenGamble(player, player.TalkingTo, npc);
+            if (talk.Category == "BuyAsyncTrade") await OpenAsyncTradeShop(player, player.TalkingTo, npc);
+            else if (talk.Category == "BuyItems" && Gambling.Gambles(npc.Npc.Id)) await OpenGamble(player, player.TalkingTo, npc);
             else if (talk.Category == "BuyItems") await OpenNpcShop(player, player.TalkingTo, npc);
             else if (talk.Category == "SellItems") await OpenNpcSale(player, npc);
             else return false;

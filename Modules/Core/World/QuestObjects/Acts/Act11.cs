@@ -10,6 +10,7 @@ static class Act11Areas
 /// <summary>NPCs.dat / .ot Ids of the Epilogue's quest NPCs.</summary>
 static class Act11Objects
 {
+    public const string Helena = "Metadata/NPC/Epilogue/Helena";
     public const string HelenaIntro = "Metadata/NPC/Epilogue/HelenaIntro";
     public const string Kirac = "Metadata/NPC/Epilogue/Kirac";
 }
@@ -29,8 +30,10 @@ sealed class Act11 : Act
         [
             new Quest("a11q1")
             {
-                // HelenaIntro hides once Kirac's introduction has been seen (LQF 1035) or the Map Device is activated.
+                // HelenaIntro hides once Kirac's introduction has been seen (LQF 1035) or the Map Device is activated;
+                // Epilogue/Helena stands by Kirac only after the intro completes so the two Helenas never coexist.
                 On.Npc(KaruiShores, Act11Objects.HelenaIntro, "MapDeviceActive", goneWithLeagueFlag: 1035),
+                On.Npc(KaruiShores, Act11Objects.Helena, null, shownByLeagueFlag: 1035),
             },
         ];
 }

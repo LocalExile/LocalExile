@@ -585,6 +585,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Automated checks cover the wire format; a live window-opening check is pending.
   Recipe unlocks and applying crafts are now implemented; see protocol/21-hideouts.md.
 
+- A hideout claim area clears only after population finishes and all placed and held-back monsters are dead;
+  `HideoutForest_Claim` spawns Nadia and Aidan, and claim areas without own packs inherit parent area packs so none
+  auto-unlock on entry. Code: `Rules.HideoutClaim.cs`, `Monsters.Population.cs`, `MonsterPacks.cs`.
+
 ## Not working yet
 
 - Hideouts: changing a placed decoration's appearance and the Puzzle Cube map device are not implemented

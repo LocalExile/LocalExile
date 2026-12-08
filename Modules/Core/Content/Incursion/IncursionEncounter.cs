@@ -186,7 +186,11 @@ public sealed class IncursionEncounter
     /// MapExtraContentHasNoBaseChanceToSpawn loses nothing else. <c>Game_LEAGUE_CHANCES=Incursion=N</c> is a test's chance
     /// for every populated area. An Incursion area itself never has one.
     /// </summary>
-    public static bool Rolled(IReadOnlyDictionary<uint, int> stats, bool isMap, bool incursionArea, Random rng, int? forced = null)
+    public static bool Rolled(IReadOnlyDictionary<uint, int> stats, bool isMap, bool incursionArea, Random rng, int? forced = null) =>
+        Rolled(stats, isMap, incursionArea, rng, forced, areaId: null, hardMode: false, introGuaranteed: false);
+
+    public static bool Rolled(IReadOnlyDictionary<uint, int> stats, bool isMap, bool incursionArea, Random rng, int? forced,
+        string? areaId, bool hardMode = false, bool introGuaranteed = false)
     {
         if (incursionArea) return false;
         int S(uint stat) => stats.GetValueOrDefault(stat);
@@ -194,11 +198,16 @@ public sealed class IncursionEncounter
             || S(Stat.AtlasKeystoneNoExtraContent) > 0 || S(Stat.MapNukeEverything) > 0 || S(Stat.MapAreaUnderlevelled) > 0) return false;
         int chance;
         if (forced is int test) chance = test;
-        else
+        else if (isMap)
         {
-            if (!isMap) return false;
             if (S(Stat.MapIncursionLeague) > 0) return true;
             chance = S(Stat.MapMasterMissionAlvaPctChance) * (100 + S(Stat.MapMasterMissionAlvaChancePlusPct)) / 100;
+        }
+        else
+        {
+            if (introGuaranteed) return true;
+            if (string.IsNullOrEmpty(areaId) || IncursionTables.LeagueRow < 0) return false;
+            chance = LeagueChances.Current.ChanceOf(areaId, IncursionTables.LeagueRow, hardMode).Chance;
         }
         chance = Math.Clamp(chance, 0, 100);
         return chance >= 1 && (chance >= 100 || rng.Next(100) < chance);
@@ -221,8 +230,13 @@ public sealed class IncursionEncounter
     {
         rng = new Random(populationSeed ^ 0x496e6375);
         var layout = player.Layout;
-        return Rolled(AreaLeagueStats(player) ?? new Dictionary<uint, int>(), MapDevices.IsMapArea(layout.Hash),
-            layout.Id.StartsWith("Incursion_", StringComparison.Ordinal), rng, ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES")));
+        if (!AllowsRandomLeagueEncounters(player)) return false;
+        bool isMap = MapDevices.IsMapArea(layout.Hash);
+        bool intro = !isMap && layout.Id == "2_7_10" && !player.Character.HasQuestFlag(FirstCompleteFlag);
+        return Rolled(AreaLeagueStats(player) ?? new Dictionary<uint, int>(), isMap,
+            layout.Id.StartsWith("Incursion_", StringComparison.Ordinal), rng,
+            ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES")),
+            layout.Id, LeagueFor(player).HardMode, intro);
     }
 
     // ---- the area ------------------------------------------------------------------------------------------------

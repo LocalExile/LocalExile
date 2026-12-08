@@ -200,7 +200,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
      damage (no values in the data), the circles' and their skills' radii, the Spirit Mortars' landing radius, and
      her Guardians' mortars, which the server throws (her `SummonSpecificMonstersFromMortars` action would pick its
      own landing spots, where the server places the guardians).
-  2. Izaro's chests in the last arena (LabyrinthIzaroChests at the IzaroChestMarkers).
+  2. Done: Izaro's chests in the last arena (LabyrinthIzaroChests at the IzaroChestMarkers), opened by Treasure Keys.
+     Left: their themed contents (a chest drops a rich chest's roll).
   3. The Merciless Labyrinth (its select-window choice) and trials, then the secret rooms' objects (hidden doors, the Gauntlet, and the Payload room's cart `LabyrinthTrapKeyDelivery`, `pushed_by_player`, whose rail leads to the door: live, the user, it goes on while the player stands in its radius, goes back a little slower when they leave, and monsters seem to spawn round it) and darkshrines, the Divine Font (LabyrinthCraftOptions),
      enchantments and the Eternal Labyrinth with its map trials (a dev command opens them while maps are missing).
      Those two have Sentinel traps (wiki, 2.3.0): monsters (`Metadata/Monsters/Totems/LabyrinthPopUpTotem*`, type
@@ -208,7 +209,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
      some with Proximity Shield) that rise from the floor and debuff by an aura, sink when damaged and rise again
      (`ReviveAfterDuration`). The map trials' end rooms place them as points (`TrialsEndgame/*/end*.arm`), and
      MonsterGroupEntries' group 35 lists them; no Normal, Cruel or Merciless room has one. The Merciless and Eternal
-     Labyrinths also have Argus (wiki), a boss in one room of the day's layout who drops a Treasure Key.
+     Labyrinths also have Argus (wiki), a boss in one room of the day's layout who drops a Treasure Key (done:
+     `Rules.Argus.cs`).
 - **Done when:** a character completes the six Normal trials, enters the day's Normal Labyrinth from the plaza,
   walks its rooms, defeats Izaro three times and chooses an ascendancy at the Altar, keeping it and its two points
   after a relog.

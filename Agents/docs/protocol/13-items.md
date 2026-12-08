@@ -1183,7 +1183,8 @@ reads the flag at item `+0x2c0` and shows the purple glow and the Lock tooltip t
 (`ItemErrorAlreadyHasHinekorasLock`, 6984); gem, corrupted, mirrored, unmodifiable and
 already-foreseeing items are refused before spending. `Item.Foreseeing`/`ForeseeSeed` are saved with the item.
 
-When a currency is used on a foreseeing item the client sends an **unframed C→S 0x029d** (20 bytes):
+When a currency is used on a foreseeing item the client sends **C→S 0x029d** (20 bytes, framed in
+`ClientPackets` as `InstanceItems.CurrencyApplicationForesightRequestId`):
 
 ```
 u16 0x029d, u16 key (BE, the client's +0xe1fa counter), u32 currency inventory, u32 currency item,

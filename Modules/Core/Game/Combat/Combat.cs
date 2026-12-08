@@ -365,6 +365,23 @@ public static partial class Game
     // The swing's hit still tests the whole range (+ 2).
     static int WalkUpRange(SkillCatalog.Unarmed weapon) => Math.Max(weapon.Range, 1) - 1;
 
+    // How far an attack used on a monster (targeted) or at a point acts, as its client class gives the walk-up its range
+    // (ActionClasses.AttackDistance: Ground Slam's wave, a sweep's area, 120 for a sweep at a point); null for a class
+    // without its own, which keeps the weapon's (MeleeSkillReach).
+    static int? ClassAttackReach(Player player, int effect, IReadOnlyDictionary<uint, int> skillStats, AttackHand hand,
+        bool targeted)
+    {
+        if (ActionClasses.OfEffect(effect)?.AttackDistance is not { } distance) return null;
+        var area = SkillAreaStats(player, skillStats, effect);
+        int Get(uint key) => area.GetValueOrDefault(key);
+        double now = AreaTime(player);
+        int radius = CleaveAttack(SkillsFor(player).EffectId(effect))
+            ? CleaveRadius(player, effect, skillStats, player.Walk.Position(now), now)
+            : SkillRadius(player, skillStats, spell: false, effect);
+        return Math.Max(1, distance(new(Get, targeted, radius, hand == AttackHand.Off,
+            extra => SkillArea.RadiusPercent(key => key == SkillArea.BaseIncreased ? Get(key) + extra : Get(key), spell: false))));
+    }
+
     // Effective melee swing reach in cells: weapon/unarmed base range plus character and skill melee strike range bonuses.
     public static int MeleeSkillReach(Player player, SkillCatalog.Unarmed weapon, int effect,
         IReadOnlyDictionary<uint, int>? skillStats = null)
@@ -509,8 +526,9 @@ public static partial class Game
                 var hand = AttackHandFor(player, use.SkillId, use.Slot);
                 var weapon = HandWeapon(player, hand);
                 var stats = SupportedSkill(player, use.SkillId).Stats;
-                double reach = MeleeAreaSwingReach(player, weapon, gem.Effect, stats,
-                    MeleeSkillReach(player, weapon, gem.Effect, stats), hand);
+                double reach = Math.Max(MeleeAreaSwingReach(player, weapon, gem.Effect, stats,
+                    MeleeSkillReach(player, weapon, gem.Effect, stats), hand),
+                    ClassAttackReach(player, gem.Effect, stats, hand, targeted: false) ?? 0);
                 return !GroundAttackWalks(stop, aim, reach);
             }
             // A blocked or cancelled approach can end short of the aim. Only pay and release from an admissible cell.
@@ -702,6 +720,8 @@ public static partial class Game
         double contact = DefaultAttackContactDelay(player, duration, here, stop, departedAt, arrive, use.Sequence);
         await AreaDelay(player, started ? Math.Max(0, begun + contact - AreaTime(player)) : contact);
         await WhilePaused(player);
+        // A swing breaks the breakables it reaches, as a click or a chest-opening warcry does (GameEvents.BreakablesHit).
+        await GameEvents.RunBreakablesHit(player, target, 2);
         // One use, one Fortification, one Rage gain and one once-per-use charge roll, whichever of its hits lands first.
         bool fortified = false, raged = false, primaryCharged = false;
         var splashOrigins = weapon.Melee ? new List<(uint SourceId, (int X, int Y) At)>(1) : null;
@@ -1222,8 +1242,13 @@ public static partial class Game
     public static async Task CastOn(Player player,
         InstanceTransfer.UseSkillOnObject use, SpawnedMonster m, double requestedAt)
     {
-        if (m.OwnerId is not null) return;
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == use.SkillId);
+        string? effectId = SkillsFor(player).EffectId(gem.Effect);
+        bool vaalAscension = effectId is "VaalAbsolution" or "VaalDomination";
+        if (m.OwnerId is not null && (m.OwnerId != player.Id
+            || !vaalAscension && (!IsOfferingEffect(effectId)
+                || LivingOfferingZombie(player, m, PlayerStat(player, Stat.RaisedZombiesAreUsableAsCorpsesWhenAlive) > 0) is null)))
+            return;
         if (gem.Name is null)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{use.SkillId:x4}: unknown dynamic skill id (action not started)");
@@ -1236,7 +1261,7 @@ public static partial class Game
         // without moving" (Flags bit 0) swings from where the player stands: both keep the immediate cast.
         // A trapped or mined attack is thrown from where the player stands, at the throwing time (Messages.cs).
         bool thrown = gem.Name is not null && PlacedKind(SupportedSkill(player, use.SkillId)) is not { Trap: false, Mine: false };
-        if (gem.Name is not null && !thrown && !IsTotemSkill(player, use.SkillId)
+        if (gem.Name is not null && !vaalAscension && !thrown && !IsTotemSkill(player, use.SkillId)
             && SkillsFor(player).IsAttack(gem.Effect) && AttackUsesWalkUp(player, gem.Effect) && (use.Flags & 0x1) == 0)
         {
             if (!AttackReady(player, use.SkillId, gem.Effect, gem.Level, out double attackSeconds, use.Sequence))
@@ -1254,8 +1279,11 @@ public static partial class Game
             else
             {
                 var stats = SupportedSkill(player, use.SkillId).Stats;
-                range = MeleeSkillReach(player, weapon, gem.Effect, stats);
-                admitReach = MeleeAreaSwingReach(player, weapon, gem.Effect, stats, range, swingHand);
+                int weaponReach = MeleeSkillReach(player, weapon, gem.Effect, stats);
+                int? classReach = ClassAttackReach(player, gem.Effect, stats, swingHand, targeted: true);
+                range = classReach ?? weaponReach;
+                admitReach = Math.Max(MeleeAreaSwingReach(player, weapon, gem.Effect, stats, weaponReach, swingHand),
+                    (classReach ?? 0) + 2);
             }
             weapon = weapon with { Range = range };
             int precision = projectile?.Precision ?? AttackPrecision(player);
@@ -1336,7 +1364,7 @@ public static partial class Game
         bool leapSkill = gem.Name is not null && !IsTotemSkill(player, use.SkillId) && IsLeapSlam(player, gem.Effect);
         int chargeBonus = gem.Name is null ? 0 : ShieldChargeBonusPct(player, use.SkillId, gem.Effect);
         bool shieldCharge = chargeBonus != 0;
-        bool immediateAttack = gem.Name is not null && !thrown && !IsTotemSkill(player, use.SkillId)
+        bool immediateAttack = !vaalAscension && !thrown && !IsTotemSkill(player, use.SkillId)
             && SkillsFor(player).IsAttack(gem.Effect) && (!SkillsFor(player).IsMovement(gem.Effect)
                 || shieldCharge || IsConsecratedPath(SkillsFor(player).EffectId(gem.Effect))
                 || SkillsFor(player).ActionHash(gem.Effect) == FlickerStrike.Action);
@@ -1884,6 +1912,7 @@ public static partial class Game
         }
         if (gem.Name is null || !ObjectInstantSupported(player, gem.Effect, skillId)) return;
         var cooldownPlan = CooldownForSkill(player, skillId);
+        bool signalPrey = SkillsFor(player).EffectId(gem.Effect) == "SignalPrey";
         int epoch;
         epoch = player.ProjectileEpoch;
         if (!player.ProjectileActive(epoch) || player.Paused || !player.Connection.PlayerSent || player.PendingTransfer is not null) return;
@@ -1894,7 +1923,8 @@ public static partial class Game
         }
         if (!TryBeginSkillCooldownUse(player, skillId, gem.Effect,
             cooldownPlan,
-            true, () => { }, out var cooldownUse))
+            true, () => { }, out var cooldownUse,
+            admit: signalPrey && targetId is > 0 ? () => SignalPreyTargetAvailable(player, targetId.Value) : null))
         {
             // A press the running guard refuses still made the client predict a sweep of its own; a zero-rate entry
             // that follows it freezes it, as the accepted path's does behind the instant action (issue #1127).
@@ -3311,6 +3341,11 @@ public static partial class Game
 
             (int X, int Y) aim;
             bool isMonster = false;
+            int heldEffect = player.LockstepSkill.Held
+                ? GemSkillEffects(player).FirstOrDefault(g => g.Id == player.LockstepSkill.Skill).Effect : -1;
+            var animated = AnimatedCastDefinition(player, heldEffect);
+            if (animated is not null && AnimatedGroundTargetHidden(player, targetId)) return;
+            bool keepTarget = animated is null && player.LockstepSkill.KeepObjectTarget;
             if (player.Area.Monsters.TryGetValue(targetId, out var monster))
             {
                 if (monster.Dead || monster.Life == 0) return;
@@ -3319,6 +3354,11 @@ public static partial class Game
             }
             else if (targetId == player.Id)
                 aim = player.Walk.Position(at);
+            else if (animated is not null && AnimatedObjectAim(player, animated, targetId) is { } animatedAim)
+            {
+                keepTarget = true;
+                aim = animatedAim;
+            }
             else if (fallbackPos is { } pos)
                 aim = pos;
             else
@@ -3330,7 +3370,7 @@ public static partial class Game
                 player.LockstepHold.Update(aim);
                 if (player.LockstepSkill.Held)
                 {
-                    player.LockstepSkill.Retarget(isMonster ? targetId : null, aim);
+                    player.LockstepSkill.Retarget(isMonster || animated is not null && keepTarget ? targetId : null, aim, keepTarget);
                     if (player.ChannelSkill != 0 && player.LockstepSkill.Channel == player.ChannelSkillSequence)
                     {
                         ChannelAimedAt(player, aim.X, aim.Y, at);

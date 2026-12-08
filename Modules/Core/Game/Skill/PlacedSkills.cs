@@ -461,8 +461,34 @@ public static partial class Game
         };
     }
 
+    static int AdditionalPlacedCopies(Func<uint, int> get, bool mine, Random random)
+    {
+        int extra = SwiftAssemblyExtra(get, random);
+        if (!mine && RandomRolls.Chance(get(Stat.ChanceToThrow4AdditionalTrapsPct), 100, random)) extra += 4;
+        return extra;
+    }
+
+    static VaalUseReservation? PlanVaalSkeletonPlacement(Player player, VaalUseReservation use, bool mine)
+    {
+        var gem = SupportedSkill(player, use.Skill);
+        var playerStats = CharacterPlayerStats(player);
+        int Get(uint n) => GolemStat(gem.Stats, n) + GolemStat(playerStats, n);
+        int limit = PlacedSkillLimit(player, gem, mine);
+        int count = Math.Min(limit, PlacedSkillCount(player, gem, mine) + AdditionalPlacedCopies(Get, mine, AreaRng(player)));
+        if (mine) count = ReservableMineCount(player, use.Skill, gem, count, limit);
+        for (; count > 0; count--)
+        {
+            long total = (long)use.Souls * count;
+            if (total > uint.MaxValue) continue;
+            var plan = use with { Souls = (uint)total, PlacedCopies = count };
+            if (CanPayVaalUse(player, plan)) return plan;
+        }
+        return null;
+    }
+
     static async Task<bool> PlaceSkill(Player player,
-        (int X, int Y) from, (int X, int Y) aim, PlacedCastAdmission admission, int recovery, Func<bool> current)
+        (int X, int Y) from, (int X, int Y) aim, PlacedCastAdmission admission, int recovery, Func<bool> current,
+        VaalUseReservation? vaalUse)
     {
         double seconds;
         int randomExtra;
@@ -474,11 +500,7 @@ public static partial class Game
             if (!PlacedCastAdmissionCurrentLocked(player, admission, gem, recovery)) return false;
             var playerStats = CharacterPlayerStats(player);
             int Get(uint n) => GolemStat(gem.Stats, n) + GolemStat(playerStats, n);
-            // Keep the same random count for both capacity removal and release.
-            var random = AreaRng(player);
-            randomExtra = SwiftAssemblyExtra(Get, random);
-            if (!admission.Mine && RandomRolls.Chance(Get(Stat.ChanceToThrow4AdditionalTrapsPct), 100, random))
-                randomExtra += 4;
+            randomExtra = vaalUse?.PlacedCopies is null ? AdditionalPlacedCopies(Get, admission.Mine, AreaRng(player)) : 0;
             seconds = PlacedThrowActionSeconds(player, gem.Effect, Get, admission.Mine);
         }
         // The oldest traps or mines over the limit go when the throw starts, in a packet of their own. Removed in the
@@ -490,7 +512,7 @@ public static partial class Game
             var gem = SupportedSkill(player, admission.Skill);
             if (!PlacedCastAdmissionCurrentLocked(player, admission, gem, recovery)) return null;
             var bytes = new WorldRecordBuilder(player, worldAdmission);
-            int count = PlacedSkillCount(player, gem, admission.Mine) + randomExtra;
+            int count = vaalUse?.PlacedCopies ?? (PlacedSkillCount(player, gem, admission.Mine) + randomExtra);
             int limit = PlacedSkillLimit(player, gem, admission.Mine);
             if (admission.Mine && (count = admittedMines = ReservableMineCount(player, admission.Skill, gem, count, limit)) == 0)
                 return null;
@@ -541,7 +563,7 @@ public static partial class Game
                 if (!PlacedCastAdmissionCurrentLocked(player, admission, gem, action)) return null;
                 var playerStats = CharacterPlayerStats(player);
                 int Get(uint n) => GolemStat(gem.Stats, n) + GolemStat(playerStats, n);
-                int count = PlacedSkillCount(player, gem, admission.Mine) + randomExtra;
+                int count = vaalUse?.PlacedCopies ?? (PlacedSkillCount(player, gem, admission.Mine) + randomExtra);
                 if (admission.Mine) count = Math.Min(count, admittedMines);
                 int circle = Get(Stat.ThrowTrapsInCircleRadius);
                 int limit = PlacedSkillLimit(player, gem, admission.Mine);
@@ -629,6 +651,8 @@ public static partial class Game
                     {
                         LandAt = land, Landed = false, Offense = offense, TriggerRadius = TrapTriggerRadius(Get),
                         Source = admission.Source,
+                        VaalPreventionSeconds = vaalUse?.PlacedCopies is not null ? vaalUse.PreventionSeconds : 0,
+                        VaalTemptationPerMinute = vaalUse?.PlacedCopies is not null ? vaalUse.TemptationPerMinute : 0,
                         TrapRepeatChance = admission.Mine ? 0 : Get(Stat.TrapPctChanceToTriggerTwice),
                         EffectDurationSeconds = GolemStat(payload, Stat.SkillEffectDuration) / 1000d,
                     };
@@ -1064,6 +1088,9 @@ public static partial class Game
     static void PlacedDamageLocked(Player player, PlacedSkills.Placed original, double now,
         KeyValuePair<uint, SpawnedMonster> triggeringEnemy, WorldRecordBuilder bytes)
     {
+        bool vaalSkeletons = SkillsFor(player).EffectId(original.Effect) == "VaalSummonSkeletons";
+        if (vaalSkeletons && original.VaalPayloadUsed) return;
+        if (vaalSkeletons) original.VaalPayloadUsed = true;
         var placed = PrepareInventionRelease(original, now, bytes, out int inventionArea, out double releaseMore);
         SupportedGem? AreaGem(SupportedGem gem) => inventionArea != 0
             ? gem with { Stats = WithInventionArea(gem.Stats, inventionArea) } : null;
@@ -1281,7 +1308,15 @@ public static partial class Game
                 var kind = PlacedKind(supported);
                 return kind.Mine == placed.Mine && (kind.Mine || kind.Trap) && SameLinkedSkillSource(gem, supported);
             }
-            if (TriggerSummonSpell(player, gem))
+            if (vaalSkeletons)
+            {
+                if (!Current()) return;
+                // The throw paid for a copy of the skill. Prevention starts when the device spends that copy.
+                StartVaalPrevention(player, placed.Skill, VaalResourceTime(player),
+                    placed.VaalPreventionSeconds, placed.VaalTemptationPerMinute);
+                session.Enqueue(() => ReleaseVaalMinions(player, placed.Skill, placed.At, Current));
+            }
+            else if (TriggerSummonSpell(player, gem))
                 session.Enqueue(() => ReleaseTriggeredSummon(player, session, placed.Skill, placed.At, Current,
                     useProxyOrigin: true));
             else if (forceWall)

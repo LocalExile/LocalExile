@@ -126,6 +126,7 @@ public sealed partial class HeistModule : IModule
     {
         LoadData();
         string id = module.Manifest.Id;
+        VendorStock.Provide(id, WhakanoStock.NpcId, WhakanoStock.Open);
         module.Lifetime.Own(new Cleanup(() =>
         {
             _states.Clear();
@@ -133,6 +134,10 @@ public sealed partial class HeistModule : IModule
         }));
 
         GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) => npc.Id.StartsWith(NpcPrefix, StringComparison.Ordinal));
+        // Kurai in Act 6 Lioneye's Watch (part2_beach_town.arm L157).
+        GameEvents.ExtraTownNpcs.Add(id, player => player.Layout.Hash == StashCatalog.LioneyesWatchAct6
+            ? TownNpcs.PlacementsFor(player, new TownNpcs.Line("Metadata/NPC/League/Heist/TheBossLioneyes", 240, 378, -0.853181f, Z: -310.462f))
+            : []);
 
         GameEvents.Packet(InstanceWaypoints.VisitHeistHubId).Add(id, async (player, _) =>
         {
@@ -259,7 +264,8 @@ public sealed partial class HeistModule : IModule
 
     static async Task VisitRogueHarbour(Player player, string why)
     {
-        if (player.Closed || player.LeavingArea || player.PendingTransfer is not null) return;
+        if (player.Closed || player.LeavingArea || player.PendingTransfer is not null
+            || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded) return;
         if (!player.Character.LeagueQuestFlags.Contains(Quests.League.HeistVisitedHub))
         {
             await PlayerOf(player).Tell("Use a Rogue's Marker in a town or hideout (Act 6+) to unlock the Rogue Harbour.");
@@ -278,7 +284,7 @@ public sealed partial class HeistModule : IModule
         if (player.Closed || player.LeavingArea || player.PendingTransfer is not null || player.PlayerLife == 0) return true;
         if (row is not (PlayerInventories.MainInventory or PlayerInventories.ExpandedInventory)) return true;
 
-        bool inTownOrHideout = WaypointCatalog.Areas.Find(player.Layout.Hash) is { IsTown: true }
+        bool inTownOrHideout = WaypointCatalog.Areas.IsTown(player.Layout.Hash)
             || HideoutCatalog.ByArea(player.Layout.Hash) is not null;
         if (!inTownOrHideout)
         {

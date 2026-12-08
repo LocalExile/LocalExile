@@ -11,7 +11,24 @@ public static class ManaRecoveryRules
     internal static int Cost(int supportedBase, Func<uint, int> player, bool? channelled, double more, bool applyManaEfficiency,
         int focusedPercent)
     {
-        decimal scaled = ScaledCost(supportedBase, player, channelled, more, focusedPercent);
+        decimal scaled = ModifiedCost(ScaledCost(supportedBase, player, channelled, more, focusedPercent), player, applyManaEfficiency);
+        // Flat total-cost modifiers apply after support multipliers and percentage modifiers. The skill's type,
+        // rather than whether the actor is presently channelling, selects the channel-specific term.
+        return (int)Math.Clamp(scaled + FlatManaCost(player, channelled), 0m, int.MaxValue);
+    }
+
+    /// <summary>A cost per minute (Bladefall of Trarthus's share of maximum mana): the same increases, reductions,
+    /// final multipliers and efficiency as a cost per use, without the flat per-use additions.</summary>
+    public static int CostPerMinute(int basePerMinute, Func<uint, int> player)
+    {
+        if (basePerMinute <= 0) return 0;
+        decimal scaled = ModifiedCost(ScaledCost(basePerMinute, player, channelled: null, more: 1, focusedPercent: 100), player,
+            applyManaEfficiency: true);
+        return (int)Math.Clamp(scaled, 0m, int.MaxValue);
+    }
+
+    static decimal ModifiedCost(decimal scaled, Func<uint, int> player, bool applyManaEfficiency)
+    {
         // Resource conversion precedes resource-specific efficiency. Mana efficiency cannot reduce a Life cost,
         // while generic/skill Cost Efficiency reduces both Mana and Life costs.
         if (!ConvertsManaToLife(player))
@@ -29,9 +46,7 @@ public static class ManaRecoveryRules
             if (efficiency != 0)
                 scaled = ApplyCostEfficiency(scaled, efficiency);
         }
-        // Flat total-cost modifiers apply after support multipliers and percentage modifiers. The skill's type,
-        // rather than whether the actor is presently channelling, selects the channel-specific term.
-        return (int)Math.Clamp(scaled + FlatManaCost(player, channelled), 0m, int.MaxValue);
+        return scaled;
     }
 
     static decimal ScaledCost(int supportedBase, Func<uint, int> player, bool? channelled, double more, int focusedPercent)

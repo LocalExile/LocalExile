@@ -57,12 +57,11 @@ internal sealed class AbberathEncounter : IEncounter
 
     /// <summary>Per-viewer state only: the arena gates are genuinely per-player blockers. The bar and scene markers
     /// are area broadcasts and stay in <see cref="Fight.Step"/>.</summary>
-    public Task Bind(Player viewer)
+    public async Task Bind(Player viewer)
     {
-        if (viewer.Paused) return Task.CompletedTask;
+        if (viewer.Paused) return;
         if (fight is not null)
-            SyncGatesForPlayer(viewer, fight.AllGates);
-        return Task.CompletedTask;
+            await PresentGatesForPlayer(viewer, fight.AllGates);
     }
 
     public async Task Step(Player runner, double now)

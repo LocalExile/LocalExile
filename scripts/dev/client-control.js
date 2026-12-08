@@ -18,12 +18,17 @@ function globalAt(name, va, pattern) {
 }
 // The version the executable names itself (" tags/3.29.3d", lea rax at the crash uploader's command line).
 const BUILD = globalAt('version tag', '0x140df56c3', '488d05????????488944246048c7442468').readCString().trim().replace(/^tags\//, '');
+// LECE 1.6.0 puts inline hooks on the entries of write and instanceSend, so on 3.29.3d these two are checked past the
+// prologue (+0x10), like createCharacter. 3.29.3c (the release and the 3.29.3.5 hotfix, which reports the same tag)
+// keeps the entry check: no 3.29.3c executable was read, and its signatures are only checked against bytes read.
+const pastPrologue = BUILD === '3.29.3d';
 const specs = {
   frame: ['0x141528fbf', '488b5d284883eb10483b5d200f848800'],
   connect: ['0x142144340', '48895c2408488974241055574156488d'],
   login: ['0x142145360', '48895c24084889742410555741544156'],
   play: ['0x142147040', '48895c240848896c2410488974241857'],
-  write: ['0x140dfa000', '48895c240848896c2410488974241857'],
+  write: pastPrologue ? ['0x140dfa000', '4883ec40488db980020000498bf0488b', 0x10]
+    : ['0x140dfa000', '48895c240848896c2410488974241857'],
   flush: ['0x140dfa160', '48895c24104889742418555741544156'],
   logout: ['0x140d0f770', '48895c24104889742418555741554156'],
   push: ['0x1415284c0', '48895c240848896c2410488974241857'],
@@ -39,7 +44,8 @@ const specs = {
   // C->S 0x0c class 0x1435ca710 vtable slot 1 (message, socket): u16 id (+8), wstr (+0x10), u8 (+0x30); no flush.
   deleteWriter: ['0x141f9baf0', '48895c2410574883ec20488bf9488bda'],
   // The client's own instance send: guards the socket offsets lockedWrite copies from it (+0x240, +0x242, +0x248).
-  instanceSend: ['0x1421752b0', '48895c241048896c2418488974242057'],
+  instanceSend: pastPrologue ? ['0x1421752b0', '4883ec30488bf2488be9488bb988c200', 0x10]
+    : ['0x1421752b0', '48895c241048896c2418488974242057'],
 };
 const addresses = {};
 for (const [name, [va, expected, offset = 0]] of Object.entries(specs)) {

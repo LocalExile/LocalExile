@@ -19,21 +19,25 @@ public static partial class Game
         return (aggressive && !defensive, defensive && !aggressive);
     }
 
+    static bool ValidPreyTarget(Player player, uint id, SpawnedMonster monster) =>
+        MinionMayTarget(monster) && !monster.WorldHidden && !MonsterAsleep(player, id)
+        && !ArenaHazards.Untargetable(player, monster);
+
+    static bool SignalPreyTargetAvailable(Player player, uint id) =>
+        player.Area.Monsters.GetValueOrDefault(id) is { } monster && ValidPreyTarget(player, id, monster);
+
     internal static bool SignalPreyLocked(Player player, ushort source, SupportedGem gem,
         (int X, int Y) aim, uint target, double now)
     {
-        bool Valid(SpawnedMonster m) => m.Hostile && !m.Dead && m.Life > 0 && !m.Invulnerable;
-        if (!player.Area.Monsters.TryGetValue(target, out var monster) || !Valid(monster))
-        {
-            var closest = player.Area.MonstersNear(aim, 15).Where(p => Valid(p.Value) && Dist(p.Value.Walk.Position(now), aim) <= 15)
-                .OrderBy(p => Dist(p.Value.Walk.Position(now), aim)).FirstOrDefault();
-            if (closest.Value is null) return false;
-            target = closest.Key; monster = closest.Value;
-        }
+        if (target == 0)
+            target = player.Area.MonstersNear(aim, 15).Where(p => ValidPreyTarget(player, p.Key, p.Value)
+                    && Dist(p.Value.Walk.Position(now), aim) <= 15)
+                .MinBy(p => Dist(p.Value.Walk.Position(now), aim)).Key;
+        if (player.Area.Monsters.GetValueOrDefault(target) is not { } monster || !ValidPreyTarget(player, target, monster))
+            return false;
         ClearPreyLocked(player);
         double duration = SkillDurationModifiers.Seconds(GolemStat(gem.Stats, Stat.BaseSkillEffectDuration),
             n => GolemStat(CharacterPlayerStats(player), n), n => GolemStat(gem.Stats, n));
-        if (player.Summons.SignalledPrey is { } old && old.Id != target) player.Area.Buffs.Clear(old.Id, 1376, player.Id);
         player.Summons.SignalledPrey = new(target, monster, source, now + duration, 1);
         player.Area.Buffs.Set(target, new(1376, player.Id, source, U68: Buff.Seconds(duration)));
         return true;

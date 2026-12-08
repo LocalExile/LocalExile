@@ -103,7 +103,18 @@ public sealed class SanctumModule : IModule
         });
         GameEvents.NpcOption.Add(id, _hub.OnNpcOption);
         GameEvents.NpcTalk.Add(id, _encounter.OnNpcTalk);
-        GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) => npc.Id == "Metadata/NPC/League/Sanctum/SanctumNPCAirlock");
+        // Every Sanctum NPC, not just the airlock Divinia: the town Divinias (SanctumNPCTown in Oriath Docks and
+        // SanctumNPCTownAct7 in the Bridge Encampment) and the merchant's rows read and write league quest flags
+        // (NPCTalk 2885 "Introduction" sets 410, 2886–2892 require 410/414/417), which the server drops without this.
+        GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) => npc.Id.StartsWith("Metadata/NPC/League/Sanctum/", StringComparison.Ordinal));
+        // Town Divinias from broken_bridge_town.arm L224 (Act 7) and dock_town.arm L272 (Act 10).
+        const string diviniaModel = "Metadata/NPC/League/Sanctum/Valencienne/Valencienne.ao";
+        GameEvents.ExtraTownNpcs.Add(id, player => player.Layout.Hash switch
+        {
+            0x2a6d => TownNpcs.PlacementsFor(player, new TownNpcs.Line("Metadata/NPC/League/Sanctum/SanctumNPCTownAct7", 76, 413, 0.386481f, Model: diviniaModel)),
+            StashCatalog.OriathDocks => TownNpcs.PlacementsFor(player, new TownNpcs.Line("Metadata/NPC/League/Sanctum/SanctumNPCTown", 520, 275, -3.14159f, Model: diviniaModel)),
+            _ => [],
+        });
         GameEvents.PlayerStatSources.Add(id, (player, sources) =>
         {
             // Hot path (every stat build): the run is read only inside the Sanctum.

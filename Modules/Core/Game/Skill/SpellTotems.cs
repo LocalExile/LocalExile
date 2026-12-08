@@ -380,16 +380,24 @@ public static partial class Game
             {
                 var spell = SupportedSkill(player, totem.SkillId);
                 if (SummonCorpse(player, totem.At, 0, range,
-                    GolemStat(spell.Stats, Stat.CannotUseSpectreCorpses) != 0) is not { } corpse) continue;
+                    GolemStat(spell.Stats, Stat.CannotUseSpectreCorpses) != 0, family: summon.Family) is not { } corpse) continue;
                 summonTarget = player.Area.Monsters.First(p => ReferenceEquals(p.Value, corpse)).Key;
                 aim = corpse.Walk.Position(now);
             }
             else if (summon?.Family is "AnimatedWeapon" or "AnimatedGuardian")
             {
                 if (AnimatedItems(player, summon, SupportedSkill(player, totem.SkillId), totem.At, 0, null, range) is not { } source
-                    || source.Ground is null && player.Summons.Fighters.Values.Any(g => g.Definition.Kind == summon.Family && !g.Monster.Dead)) continue;
+                    || summon.Family == "AnimatedGuardian" && source.Ground is null
+                        && player.Summons.Fighters.Values.Any(g => g.Definition.Kind == summon.Family && !g.Monster.Dead)) continue;
                 summonTarget = source.Id;
-                aim = source.Ground is { } item ? (item.GridX, item.GridY) : totem.At;
+                aim = source.Ground is { } item ? (item.GridX, item.GridY) : source.BladeAt ?? totem.At;
+            }
+            else if (effect == "VaalAnimateWeapon")
+            {
+                var spell = SupportedSkill(player, totem.SkillId);
+                if (VaalWeaponSources(player, spell, totem.At, range)
+                    .MinBy(source => Dist(totem.At, source.At)) is not { } candidate) continue;
+                aim = candidate.At;
             }
             if (CooldownForSkill(player, totem.SkillId) is { } cooldown)
             {
@@ -433,6 +441,15 @@ public static partial class Game
                     if (session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem))
                         ReleaseEarthbreakerSlam(player, session, totem, aim, sequence);
                 });
+                continue;
+            }
+            if (VaalMinionTotem(effect))
+            {
+                long due = ProjectileRuntime.Time(totem.NextCast);
+                totem.NextCast = double.PositiveInfinity;
+                bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
+                session.ScheduleContact(due, Current, () =>
+                    session.Enqueue(() => ReleaseVaalMinions(player, totem.SkillId, aim, Current)));
                 continue;
             }
             if (summon is not null || golem is not null)

@@ -5,13 +5,9 @@ using static CampaignBossHelpers;
 using static Program;
 
 /// <summary>Drives Ryslatha after the three nests die and the quest spawns her at the arena marker.</summary>
-internal sealed class RyslathaEncounter : IEncounter
+// The area, the nest, the boss and the egg are in RyslathaEncounter.Table.cs.
+public sealed partial class RyslathaEncounter : IEncounter
 {
-    public const string Area = "2_6_11";
-    public const string Nest = "Metadata/Monsters/ParasiteNest/ParasiteNestRyslatha";         // MV 4939
-    public const string Boss = "Metadata/Monsters/InsectSpawner/InsectSpawnerParasiteBoss";   // MV 1610
-    public const string Egg = "Metadata/Monsters/SpiderlingEgg/RyslathaEgg";                  // MV 6083
-
     static readonly int[] BossEffects = [2069, 6266, 3432, 8449, 3434];
 
     const string SlideArt = "Metadata/Effects/Spells/monsters_effects/act7/ryslatha/powerslide/rig.ao";
@@ -25,7 +21,7 @@ internal sealed class RyslathaEncounter : IEncounter
     readonly Dictionary<Player, ArenaHazards.Exposure> chaosExposures = [];
     Fight? fight;
 
-    public RyslathaEncounter(EncounterContext context) => this.context = context;
+    internal RyslathaEncounter(EncounterContext context) => this.context = context;
 
     EncounterOutput Output => context.Output;
     EncounterMath Formulas => context.Formulas;

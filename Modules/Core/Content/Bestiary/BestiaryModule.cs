@@ -12,6 +12,29 @@ namespace GameServer.Modules.Bestiary;
 public sealed class BestiaryModule : IModule
 {
     const string NpcPrefix = "Metadata/NPC/League/Bestiary/";
+    const string EinharNpc = NpcPrefix + "Einhar";
+    static readonly TownNpcs.Town ForestEncampment = TownWith(0x2233, new TownNpcs.Line(EinharNpc, 236, 153, -2.04067f, Z: -15.625f));
+    static readonly TownNpcs.Town Oriath = TownWith(0xf580, new TownNpcs.Line(EinharNpc, 389, 349, 0.0594198f));
+    static readonly TownNpcs.Town KaruiShores = TownWith(0xb4e7, new TownNpcs.Line(EinharNpc, 618, 715, 0.380878f));
+
+    static TownNpcs.Town TownWith(ushort area, params TownNpcs.Line[] lines)
+    {
+        var town = TownNpcs.Of(area)!;
+        return new(area, town.AreaId, town.Parts[0].Room, lines);
+    }
+
+    static IReadOnlyList<NpcCatalog.Placement> ExtraTownNpcs(Player player)
+    {
+        var town = player.Layout.Hash switch
+        {
+            0x2233 => ForestEncampment,
+            0xf580 => Oriath,
+            0xb4e7 => KaruiShores,
+            _ => null,
+        };
+        return town is null ? [] : town.Placements(player.Seed, rooms: player.Layout.Level?.Rooms);
+    }
+
     readonly BestiaryEncounter encounter = new();
 
     /// <summary>This module's game data, built once when it loads.</summary>
@@ -28,7 +51,8 @@ public sealed class BestiaryModule : IModule
     /// Menagerie).</param>
     static async Task VisitMenagerie(Player player, string why, bool choose = false)
     {
-        if (player.Closed || player.LeavingArea || player.PendingTransfer is not null) return;
+        if (player.Closed || player.LeavingArea || player.PendingTransfer is not null
+            || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded) return;
         if (!Unlocked(player))
         {
             await PlayerOf(player).Tell("You must complete Einhar's quests to unlock the Menagerie.");
@@ -57,6 +81,7 @@ public sealed class BestiaryModule : IModule
         module.Lifetime.Own(new Cleanup(BestiaryAltar.Clear));
         module.Lifetime.Own(GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) =>
             npc.Id.StartsWith(NpcPrefix, StringComparison.Ordinal) || npc.Id == BestiaryEncounter.EinharType));
+        GameEvents.ExtraTownNpcs.Add(id, ExtraTownNpcs);
         GameEvents.Packet(InstanceWaypoints.VisitMenagerieId).Add(id, async (player, bytes) =>
         {
             var visit = InstanceWaypoints.ReadVisitHideout(bytes);

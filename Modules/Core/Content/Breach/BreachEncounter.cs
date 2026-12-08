@@ -663,6 +663,16 @@ public sealed class BreachEncounter
         return true;
     }
 
+    // Hide the Initiator's minimap icon (0x02bc MinimapIcon 0x06) before its removal so a sticky icon is erased cleanly
+    // instead of detached and pinned on the minimap.
+    static Task HideInitiatorIcon(Player player, uint id)
+    {
+        if (Initiator is not { } spec) return Task.CompletedTask;
+        int miIdx = spec.Components.ToList().IndexOf("MinimapIcon");
+        return miIdx < 0 ? Task.CompletedTask
+            : SendWorldRecord(player, id, InstanceEntities.HideMinimapIcon(id, (byte)miIdx), $"0x02bc hide Breach Initiator 0x{id:x} minimap icon");
+    }
+
     async Task<bool> Advance(Player runner, Encounter encounter)
     {
         double now = AreaTime(runner);
@@ -745,6 +755,7 @@ public sealed class BreachEncounter
                     await ReleaseHeldLoot(runner, breach, now);
                     breach.InitiatorRemoved = true;
                     await RemoveStabilisers(runner, breach);
+                    await HideInitiatorIcon(runner, breach.Initiator);
                     await SendWorldRemoval(runner, breach.Initiator, $"0x02bd Breach {breach.Index} Initiator 0x{breach.Initiator:x} removed");
                     breach.Gone = true;
                     changed = true;
@@ -755,6 +766,7 @@ public sealed class BreachEncounter
                     await RemoveWave(runner, encounter, breach);
                     await ReleaseHeldLoot(runner, breach, now);
                     await RemoveStabilisers(runner, breach);
+                    await HideInitiatorIcon(runner, breach.Initiator);
                     await SendWorldRemoval(runner, breach.Initiator, $"0x02bd Breach {breach.Index} Initiator 0x{breach.Initiator:x} removed");
                     breach.Gone = true;
                     changed = true;

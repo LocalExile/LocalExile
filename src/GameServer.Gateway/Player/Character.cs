@@ -81,6 +81,8 @@ public sealed partial class Character
     // Refund points (0x33's first u16; Orbs of Regret), saved with the character; /add_refund_points grants them for now.
     public ushort RefundPoints;
     // The monster varieties that died in this instance, for NPCs a death frees (Quests.NpcRule.FreedBy); under QuestNpcs' lock.
+    // The varieties whose death freed one are saved with the character (CharacterSaves.AddKilledVarieties) and read back at
+    // login, so a freed NPC stays freed after a relog.
     public readonly HashSet<string> KilledVarieties = new(StringComparer.Ordinal);
     /// <summary>The character's quest flags (QuestFlags.dat Ids), saved in data/saves/.</summary>
     public HashSet<string> QuestFlags = [];

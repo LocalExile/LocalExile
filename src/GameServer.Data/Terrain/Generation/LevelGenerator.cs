@@ -538,8 +538,8 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
                 if (gen.SideAreaKept) VaalSideArea = false;
                 // After the layout: a VaalSideArea row this graph added (no entrance kept, +0xa set) leaves the pool
                 // uncounted (0x141d8e950), and +0xa is cleared once that row is among the pool's placed rooms (+0x60).
-                else if (vaal) pool.Remove(ExtraTerrainFeatures.VaalSideArea, false);
-                if (pool.PlacedRows.Any(p => p.Name == ExtraTerrainFeatures.VaalSideArea)) VaalSideArea = false;
+                else if (vaal) pool.Remove(ExtraRoomPool.VaalSideAreaRow, false);
+                if (pool.PlacedRows.Any(p => p.Name == ExtraRoomPool.VaalSideAreaRow)) VaalSideArea = false;
                 var tgStore = store = gen.Store;
                 roomsOf.Add(gen.Rooms);
                 outers.Add(() => OuterTileGraph(r, grid, tgStore, tgFills));

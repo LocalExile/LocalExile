@@ -87,6 +87,12 @@ public static partial class Game
             player.LockstepSkill.Clear(finishChannel: true);
             if (SkillsFor(player).IsGemSkill(skill) || skill == SkillCatalog.FirstSkillId)
             {
+                int effect = SkillsFor(player).IsGemSkill(skill)
+                    ? GemSkillEffects(player).FirstOrDefault(g => g.Id == skill).Effect : -1;
+                var animated = AnimatedCastDefinition(player, effect);
+                // An inaccessible equipment click must not become an untargeted cast or proxy placement.
+                if (animated is not null && AnimatedGroundTargetHidden(player, target)) return;
+
                 var m = player.Area.Monsters.GetValueOrDefault(target);
                 if (m is not { Hostile: true, Dead: false, OwnerId: null } && GroundPlaceableGemSkill(player, skill))
                 {
@@ -94,14 +100,15 @@ public static partial class Game
                         player.LockstepSkill.Press(cell, null, skill, flags, target != player.Id && LockstepRepeats(player, skill));
                     return;
                 }
-                var aim = m?.Walk.Position(AreaTime(player)) ?? here;
-                bool keepCorpse = target != player.Id && m is (null or { Dead: true })
-                    && GemSkillEffects(player).FirstOrDefault(g => g.Id == skill) is { Name: not null } gem
-                    && (SkillsFor(player).EffectId(gem.Effect) is RavenousEffect
-                        || DetonateDeadEffect(SkillsFor(player).EffectId(gem.Effect)));
+                var animatedAim = animated is not null
+                    ? AnimatedObjectAim(player, animated, target) : null;
+                var aim = m?.Walk.Position(AreaTime(player)) ?? animatedAim ?? here;
+                bool keepTarget = animatedAim.HasValue || target != player.Id && m is (null or { Dead: true })
+                    && (SkillsFor(player).EffectId(effect) is RavenousEffect
+                        || DetonateDeadEffect(SkillsFor(player).EffectId(effect)));
                 player.LockstepSkill.Press(aim, target, skill, flags,
                     (target != player.Id || SelfCastRepeats(player, skill)) && LockstepRepeats(player, skill),
-                    keepObjectTarget: keepCorpse);
+                    keepObjectTarget: keepTarget);
             }
             else
             {
@@ -286,9 +293,14 @@ public static partial class Game
                     && !(player.Area.Monsters.TryGetValue(aimedAt, out var m) && !m.Dead && m.Life > 0)
                     && LivePlayerLinkTarget(player, aimedAt, request.Skill) is null)
                 {
-                    // A skill aimed at an explicit corpse keeps that target until the corpse is gone.
                     if (!request.KeepObjectTarget) request.LoseTarget();
-                    else if (m is null) request.Clear(finishChannel: true);
+                    else if (m is null || m.CorpseConsumed)
+                    {
+                        int heldEffect = GemSkillEffects(player).FirstOrDefault(g => g.Id == request.Skill).Effect;
+                        if (AnimatedCastDefinition(player, heldEffect) is not { } animated
+                            || AnimatedObjectAim(player, animated, aimedAt) is null)
+                            request.Clear(finishChannel: true);
+                    }
                 }
                 // Actor's gate (0x141e941a0 -> 0x141e9479e / 0x141e947aa) lets only Move (0x2909 / 0xc266) cut in after
                 // an attack's contact or while its cancelled backswing lockout (+0x2a0) runs; non-Move uses (object
@@ -540,7 +552,7 @@ public static partial class Game
             : attack.Decided.Result is null ? "no path" : "swings at once";
         player.Connection.Performance.Count(attack.Open ? "lockstep use walks up" : attack.Decided.Result is null ? "lockstep use no path" : "lockstep use swings at once");
         Console.WriteLine($"[gateway] {player.Connection.Remote} lockstep skill 0x{use.SkillId:x4} seq 0x{use.Sequence:x4} on 0x{use.TargetId:x} at {at:0.000}: " +
-            $"player ({here.X}, {here.Y}), monster ({aim.X}, {aim.Y}), distance {Dist(here, aim):0.0}; {walkUp}");
+            $"player ({here.X}, {here.Y}), monster ({aim.X}, {aim.Y}), distance {Dist(here, aim):0.0}, reach {attack.Reach} + {attack.Tolerance}; {walkUp}");
         return InstanceProtocol.ActionStarted(player.Id, here.X, here.Y, aim.X, aim.Y, use.SkillId, use.Sequence, use.Flags,
             targetObjectId: use.TargetId);
     }
@@ -618,13 +630,16 @@ public static partial class Game
             action = Interlocked.Increment(ref player.ActionCount);
             SetChannelSkill(player, 0, now);
         }
-        var weapon = HandWeapon(player, AttackHandFor(player, skill, sequence));
+        var hand = AttackHandFor(player, skill, sequence);
+        var weapon = HandWeapon(player, hand);
         string? ordinaryProjectile = gem.Name is null ? OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) : null;
         int epoch = player.ProjectileEpoch;
         var projectile = gem.Name is null ? null : ProjectileApproach(player, skill, gem.Effect, weapon, sequence);
+        var skillStats = gem.Name is null ? null : SupportedSkill(player, skill).Stats;
+        // A slam or sweep at a point walks up to its class's reach, as the predictive path does (Messages.cs).
         int range = ordinaryProjectile is not null ? OrdinaryRangedApproachRange(player, weapon)
-            : projectile?.Range ?? MeleeSkillReach(player, weapon, gem.Name is null ? -1 : gem.Effect,
-                gem.Name is null ? null : SupportedSkill(player, skill).Stats);
+            : projectile?.Range ?? (skillStats is null ? null : ClassAttackReach(player, gem.Effect, skillStats, hand, targeted: false))
+                ?? MeleeSkillReach(player, weapon, gem.Name is null ? -1 : gem.Effect, skillStats);
         int precision = projectile?.Precision ?? (ordinaryProjectile is null ? 1 : RangedPrecision);
         int tolerance = projectile.HasValue ? ProjectileGroundTolerance(player, gem.Effect, aim) : -1;
         LockstepAttack attack;
@@ -639,7 +654,7 @@ public static partial class Game
         try
         {
             await EndGracePeriod(player, action: true);
-            await SendWorldRecord(player, player.Id, [], $"0x01ab lockstep ground {(gem.Name ?? "attack")} 0x{skill:x4}", atGate: () =>
+            await SendWorldRecord(player, player.Id, [], $"0x01ab lockstep ground {(gem.Name ?? "attack")} 0x{skill:x4} at ({aim.X}, {aim.Y}), reach {attack.Reach}", atGate: () =>
             {
                 using (ProjectileMutation(player, phase: "send"))
                 {

@@ -69,9 +69,12 @@ public readonly record struct DamageRange(double Min, double Max)
     /// <summary>Roll one whole-number hit from this range. Each damage type rolls separately, as in the game.</summary>
     public int Roll(Random random, int extraRolls = 0)
     {
-        if (Max <= 0) return 0;
-        int min = (int)Math.Floor(Math.Max(0, Min) + 1e-9);
-        int max = (int)Math.Floor(Math.Max(0, Max) + 1e-9);
+        if (!(Max > 0)) return 0;
+        // A range past int.MaxValue (a hit of billions) is capped one below it: the exclusive bound max + 1 would wrap
+        // to int.MinValue and make the roll throw, failing the frame that rolled it.
+        const double Highest = int.MaxValue - 1;
+        int min = Min > 0 ? (int)Math.Min(Highest, Math.Floor(Min + 1e-9)) : 0;
+        int max = (int)Math.Min(Highest, Math.Floor(Max + 1e-9));
         if (max < min) max = min;
         return RandomRolls.Next(random, min, max + 1, extraRolls);
     }

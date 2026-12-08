@@ -188,10 +188,17 @@ Part of [Status](../Status.md); what to build next in this area is in
   SSF wilderness instances and Gateway ground-item state additionally belong to the stable character ID.
   Another character, including one reusing a deleted name, cannot inherit or join that state.
   Automated league/SSF instance checks pass.
-  Shared peer presence preserves SSF town visibility while mutable world state remains private.
+  Shared peer presence shows a second arrival in an SSF town to the players already there (its create and its
+  removal cross the solo-world boundary; a peer's later movement stays in its own world) while mutable world state
+  remains private.
   Other players walk with the Move action the client animates.
   Multi-client world joining and pickup boundaries remain covered by automated checks.
   See [league modes](../docs/game/league-modes.md).
+- Portals and instance choice: town portals stay open from area to town and are consumed when taken back from town
+  (shared in town only with party members, non-SSF); map guests return to the run owner's hideout; guild hideouts share
+  the leader's instance with the `GuildHideout` wire flag; the instance chooser lists and admits only your own and your
+  party's instances; Labyrinth and Delve refuse Portal Scrolls and "Resurrect at Checkpoint".
+  Code: `PortalsFeature.cs`, `GuildFeature.cs`, `InstanceRegistry.cs`, `Player.cs`, `DelveModule.cs`.
 - **Predictive actor collision.** Player paths include living monsters and published players in the same instance.
   Monster paths use their `MonsterVarieties.ObjectSize` clearance and avoid other living bodies, including friendlies.
   A 50 ms pass steps the player's and the monsters' estimates in time order as the client does (no packets): a step
@@ -411,6 +418,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Map Hives: burnable wall rings and rifts within reach of the arrival, a burning aura and zone sound, hunting waves,
   loot held to the end; the defence HUD (Ailith, waves) and dissolving corpses in Hives and the Fortress.
   Unstable Breaches: the HUD's time and kill bars as a 3.27 recording shows them, loot held to the close in stacks.
+
+- Vaal side areas: rolled side areas get a real entrance from the parent's kept `sidearea` node at `parentLevel + 1`,
+  Domain-5 corrupted area mods, a Vaal Vessel chest, co-op shared instance entry, and a return gate to the origin
+  instance; the generator removes the matching `VaalSideArea` pool row.
+  Code: `AreaExits.cs`, `AreaTransitionCatalog.cs`, `VaalSideAreas.cs`.
 
 ## Not working yet
 
