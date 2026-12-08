@@ -276,23 +276,6 @@ public sealed class ExpeditionEncounter : IDisposable
     public bool IsLogbookInstance(Player player) =>
         StateOf(player) is { Plan.IsLogbook: true } || IsLogbook(player);
 
-    /// <summary>Returns every <c>expedition_obstructed</c> box already unearthed by an explosive blast in this instance.</summary>
-    public IReadOnlyList<ExpeditionTables.WorldBox> UnearthedObstructedBoxes(Player player)
-    {
-        if (StateOf(player) is not { Plan: { } plan } state) return [];
-        lock (state)
-            return [.. state.UnearthedBoxes.Where(i => i >= 0 && i < plan.ObstructedBoxes.Count).Select(i => plan.ObstructedBoxes[i])];
-    }
-
-    /// <summary>True when an explosive blast has already uncovered an <c>expedition_obstructed</c> box containing or near (<paramref name="x"/>, <paramref name="y"/>).</summary>
-    public bool IsPointUnearthed(Player player, int x, int y, int margin = 0)
-    {
-        foreach (var box in UnearthedObstructedBoxes(player))
-            if (x >= box.MinX - margin && x <= box.MaxX + margin && y >= box.MinY - margin && y <= box.MaxY + margin)
-                return true;
-        return false;
-    }
-
     /// <summary>Returns the currently summed stats of all Remnants destroyed so far in this instance.</summary>
     public IReadOnlyList<(uint Stat, int Value)> ActiveRemnantStats(Player player)
     {

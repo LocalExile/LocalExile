@@ -298,10 +298,6 @@ public static class ExpeditionVendor
         return await RefreshActiveShopAsync(player);
     }
 
-    /// <summary>Compatibility alias forwarding to <see cref="HandleRefreshPacketAsync"/>.</summary>
-    public static Task<bool> HandleRerollPacketAsync(Player player, byte[] bytes) =>
-        HandleRefreshPacketAsync(player, bytes);
-
     /// <summary>Handles C→S <c>0x0088</c> (Buy) while an Expedition vendor window is open.</summary>
     public static async Task<bool> HandleBuyAsync(Player player, byte[] bytes)
     {

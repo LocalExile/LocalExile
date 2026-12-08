@@ -107,23 +107,6 @@ public static class ExpeditionTables
         return best;
     }
 
-    /// <summary><c>ExpeditionStandaloneLifeScalingPerLevel.Scale</c> (100 rows, 140%..763% more life at levels 1..100),
-    /// clamped to the table's bounds (0 if table is unavailable).</summary>
-    public static int StandaloneLifeScale(int level)
-    {
-        var rows = StandaloneLifeRows;
-        if (rows.Count == 0) return 0;
-        int target = Math.Max(1, level);
-        if (rows.TryGetValue(target, out int exact)) return exact;
-        int best = rows.Values.First();
-        foreach (var (rowLevel, scale) in rows)
-        {
-            if (rowLevel <= target) best = scale;
-            else break;
-        }
-        return best;
-    }
-
     // [capture] 27 chests, 6 of them Mid and none High; High chests remain rare (~8%) so LeagueFaction<N>High can appear.
     // The chances below are loot_constants rows (expedition.*); the literals are the fallbacks.
     static readonly LootConstant ChestMid = new("expedition.chest.mid_chance", 0.22);
@@ -257,15 +240,6 @@ public static class ExpeditionTables
             return RelicLogbookAo;
         return RelicAo;
     }
-
-    public static TerrainFeature? TerrainFeatureById(string id) =>
-        TerrainFeatures.FirstOrDefault(f => f.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
-
-    public static TerrainFeature? TerrainFeatureByAreaId(string areaId) =>
-        TerrainFeatures.FirstOrDefault(f => string.Equals(f.AreaId, areaId, StringComparison.OrdinalIgnoreCase));
-
-    public static IReadOnlyList<TerrainFeature> TerrainFeaturesForExtraFeature(string extraFeatureId) =>
-        [.. TerrainFeatures.Where(f => f.ExtraFeatureId.Equals(extraFeatureId, StringComparison.OrdinalIgnoreCase))];
 
     /// <summary>Picks a Logbook chest marker AO and <c>Chests</c> path for <paramref name="factionId"/> and
     /// <paramref name="tier"/>, mixing faction Saga/artifact chests with typed <c>ExpeditionMarkersCommon</c> chests.</summary>
@@ -543,7 +517,6 @@ public static class ExpeditionTables
     static HashSet<ushort> LogbookAreaHashes = [];
     static SortedDictionary<int, BalanceRow> MapBalanceRows = [];
     static SortedDictionary<int, BalanceRow> LogbookBalanceRows = [];
-    static SortedDictionary<int, int> StandaloneLifeRows = [];
     static SortedDictionary<int, (int LifePct, int DamagePct)> MapDifficultyRows = [];
     static Dictionary<string, string> MarkersCommonById = new(StringComparer.OrdinalIgnoreCase);
     static Dictionary<string, (IReadOnlyList<string>, StateMachineData?)> ObjectTypeRows = [];
@@ -712,7 +685,6 @@ public static class ExpeditionTables
         LogbookAreaIds = logbookIds;
         LogbookAreaHashes = logbookHashes;
         (MapBalanceRows, LogbookBalanceRows) = BuildBalanceRows();
-        StandaloneLifeRows = BuildStandaloneLifeRows();
         MapDifficultyRows = BuildMapDifficultyRows();
         TerrainFeatures = BuildTerrainFeatures(worldAreas);
         MarkersCommonById = BuildMarkersCommon();
@@ -793,15 +765,6 @@ public static class ExpeditionTables
             (logbook ? logbookRows : mapRows).TryAdd(level, row);
         }
         return (mapRows, logbookRows);
-    }
-
-    static SortedDictionary<int, int> BuildStandaloneLifeRows()
-    {
-        var rows = new SortedDictionary<int, int>();
-        foreach (var r in ClientTables.TableOrEmpty("ExpeditionStandaloneLifeScalingPerLevel"))
-            if (r.IntOrNull("MonsterLevel") is int level && r.IntOrNull("Scale") is int scale)
-                rows[level] = scale;
-        return rows;
     }
 
     static SortedDictionary<int, (int LifePct, int DamagePct)> BuildMapDifficultyRows()

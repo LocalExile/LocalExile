@@ -45,20 +45,6 @@ public static class ExpeditionLogbooks
         (uint)faction < (uint)bossImplicits.Length && bossImplicits[faction] is { } mod
         && level >= mod.Level && level <= mod.MaxLevel ? mod : null;
 
-    /// <summary>Returns the boss id (<c>1..4</c>: Medved, Vorana, Uhtred, Olroth) carried by <paramref name="area"/>'s
-    /// implicits, or null when the area has no guaranteed boss implicit.</summary>
-    public static int? BossIdOf(ExpeditionSagaArea area)
-    {
-        foreach (var mod in area.Implicits)
-        {
-            if (Items.Mods.ByHash(mod.Hash) is not { } def) continue;
-            for (int i = 0; i < def.Stats.Count && i < mod.Values.Count; i++)
-                if (def.Stats[i].Id == Stat.MapExpeditionSagaContainsBoss && mod.Values[i] is >= 1 and <= 4)
-                    return mod.Values[i];
-        }
-        return null;
-    }
-
     public static Item? Create(int level, Random rng, bool fourImplicits) =>
         Create(level, rng, fourImplicits, rolls: null);
 

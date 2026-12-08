@@ -137,19 +137,7 @@ public static class ExpeditionWire
             ? (BinaryPrimitives.ReadInt32LittleEndian(payload[1..]), BinaryPrimitives.ReadInt32LittleEndian(payload[5..]))
             : null;
 
-    /// <summary>An action's undo-last-explosive request: type 02 and the explosives remaining before undo
-    /// [binary: <c>ClientExpedition::UndoPlacement</c>, <c>FUN_14169b0f0</c>].</summary>
-    public static bool TryReadUndo(ReadOnlySpan<byte> payload, out byte remainingBeforeUndo)
-    {
-        if (payload.Length >= 1 && payload[0] == 2)
-        {
-            remainingBeforeUndo = payload.Length >= 2 ? payload[1] : (byte)0;
-            return true;
-        }
-        remainingBeforeUndo = 0;
-        return false;
-    }
-
+    /// <summary>An action's undo-last-explosive request: type 02 [binary: <c>ClientExpedition::UndoPlacement</c>, <c>FUN_14169b0f0</c>].</summary>
     public static bool IsUndo(ReadOnlySpan<byte> payload) => payload.Length >= 1 && payload[0] == 2;
 
     /// <summary>
