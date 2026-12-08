@@ -91,6 +91,22 @@ public static class ExpeditionTables
         return Math.Max(0.35, (clamped <= 68 ? 0.35 + 0.65 * clamped / 68.0 : 1.0 + 1.03 * (clamped - 68) / 15.0));
     }
 
+    /// <summary>Map-tier hidden life/damage scaling from <c>MonsterMapDifficulty</c> for Logbook regular monsters
+    /// (since Logbook <see cref="MapDevice.MapArea"/> runs with <c>TierStats = false</c>).</summary>
+    public static (int LifePct, int DamagePct) MapDifficulty(int level)
+    {
+        var rows = MapDifficultyRows;
+        if (rows.Count == 0 || level < MonsterModCatalog.MapLevel) return (0, 0);
+        if (rows.TryGetValue(level, out var exact)) return exact;
+        var best = (0, 0);
+        foreach (var (rowLevel, diff) in rows)
+        {
+            if (rowLevel <= level) best = diff;
+            else break;
+        }
+        return best;
+    }
+
     /// <summary><c>ExpeditionStandaloneLifeScalingPerLevel.Scale</c> (100 rows, 140%..763% more life at levels 1..100),
     /// clamped to the table's bounds (0 if table is unavailable).</summary>
     public static int StandaloneLifeScale(int level)
@@ -528,6 +544,7 @@ public static class ExpeditionTables
     static SortedDictionary<int, BalanceRow> MapBalanceRows = [];
     static SortedDictionary<int, BalanceRow> LogbookBalanceRows = [];
     static SortedDictionary<int, int> StandaloneLifeRows = [];
+    static SortedDictionary<int, (int LifePct, int DamagePct)> MapDifficultyRows = [];
     static Dictionary<string, string> MarkersCommonById = new(StringComparer.OrdinalIgnoreCase);
     static Dictionary<string, (IReadOnlyList<string>, StateMachineData?)> ObjectTypeRows = [];
     static HashSet<string> ChestPathRows = [];
@@ -696,6 +713,7 @@ public static class ExpeditionTables
         LogbookAreaHashes = logbookHashes;
         (MapBalanceRows, LogbookBalanceRows) = BuildBalanceRows();
         StandaloneLifeRows = BuildStandaloneLifeRows();
+        MapDifficultyRows = BuildMapDifficultyRows();
         TerrainFeatures = BuildTerrainFeatures(worldAreas);
         MarkersCommonById = BuildMarkersCommon();
         TypedChests = BuildTypedChests(MarkersCommonById);
@@ -783,6 +801,19 @@ public static class ExpeditionTables
         foreach (var r in ClientTables.TableOrEmpty("ExpeditionStandaloneLifeScalingPerLevel"))
             if (r.IntOrNull("MonsterLevel") is int level && r.IntOrNull("Scale") is int scale)
                 rows[level] = scale;
+        return rows;
+    }
+
+    static SortedDictionary<int, (int LifePct, int DamagePct)> BuildMapDifficultyRows()
+    {
+        var rows = new SortedDictionary<int, (int, int)>();
+        foreach (var r in ClientTables.TableOrEmpty("MonsterMapDifficulty"))
+        {
+            if (r.IntOrNull("MapLevel") is not int level) continue;
+            int life = (int)Math.Round(r.RealOrNull("LifePercentIncrease") ?? 0);
+            int damage = (int)Math.Round(r.RealOrNull("DamagePercentIncrease") ?? 0);
+            rows[level] = (life, damage);
+        }
         return rows;
     }
 

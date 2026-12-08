@@ -256,9 +256,19 @@ public static class ExpeditionSubareas
     static void EnsureBuilt(Player player, InstanceSubareas state)
     {
         if (state.Built) return;
+        lock (state.Rooms)
+        {
+            if (state.Built) return;
+            EnsureBuiltLocked(player, state);
+            state.Built = true;
+        }
+    }
+
+    static void EnsureBuiltLocked(Player player, InstanceSubareas state)
+    {
         if (!DataLoaded) LoadData();
         var level = player.Layout.Level;
-        if (level is null) { state.Built = true; return; }
+        if (level is null) return;
 
         var featureRooms = AreaExits.FeatureRooms(level.Records);
         var transitions = player.Layout.AreaTransitions;
@@ -333,8 +343,6 @@ public static class ExpeditionSubareas
             CollectSubareaObjects(player, entry);
             state.Rooms.Add(entry);
         }
-
-        state.Built = true;
     }
 
     static void CollectSubareaObjects(Player player, SubareaEntry entry)
@@ -637,6 +645,9 @@ public static class ExpeditionSubareas
         byte level = ExpeditionLogbookRun.LogbookAreaLevel(player);
         foreach (var obj in room.Objects)
         {
+            if (obj.Kind is SubObjKind.IronGate or SubObjKind.RockDoor or SubObjKind.VaultDoor or SubObjKind.BossBubble && !obj.Opened)
+                player.SetObjectBlocker(obj.Id, obj.X, obj.Y, 4, true);
+
             if (player.Area.Objects.Has(obj.Id)) continue;
             byte[]? blob = BuildSubObjectBlob(obj, level);
             if (blob is null) continue;
@@ -645,9 +656,6 @@ public static class ExpeditionSubareas
                 $"0x02bb Expedition subarea {room.AreaId} {obj.Kind} 0x{obj.Id:x} at ({obj.X}, {obj.Y})",
                 wake: true, awaitBirth: false);
             obj.Created = true;
-
-            if (obj.Kind is SubObjKind.IronGate or SubObjKind.RockDoor or SubObjKind.VaultDoor or SubObjKind.BossBubble && !obj.Opened)
-                player.SetObjectBlocker(obj.Id, obj.X, obj.Y, 4, true);
         }
     }
 
@@ -661,10 +669,10 @@ public static class ExpeditionSubareas
         {
             case SubObjKind.Chest:
             case SubObjKind.EpicChest:
-                // ExpeditionChestSubarea: hidden=1 hides minimap icon & targetable; hidden=0 shows both.
+                // ExpeditionChestSubarea: hidden=1 hides minimap icon & targetable; hidden=0 shows both via on_state_hidden_0.
                 if (sm is not null) sm = sm.Set("hidden", obj.Unlocked && !obj.Opened ? 0 : 1);
                 return BuildQuestOrChestBlob(obj, components, sm, level,
-                    transitionState: 1, blocked: false, opened: obj.Opened, hideMinimap: !obj.Unlocked || obj.Opened);
+                    transitionState: 1, blocked: false, opened: obj.Opened, hideMinimap: obj.Opened);
 
             case SubObjKind.TrappedSarcophagus:
                 if (sm is not null) sm = sm.Set("encounter", obj.Opened ? 2 : 0);
@@ -1134,7 +1142,7 @@ public static class ExpeditionSubareas
                 items.Add(book);
         }
 
-        await ExpeditionLocker.AwardArtifactsAsync(player, artifacts, (chest.X, chest.Y));
+        await ExpeditionEncounter.AwardArtifactsToPartyAsync(player, artifacts, (chest.X, chest.Y));
         for (int i = 0; i < items.Count; i++)
         {
             double angle = i * 2.399963229728653, radius = 3 + Math.Sqrt(i) * 1.5;

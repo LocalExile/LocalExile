@@ -1074,7 +1074,7 @@ public sealed class ExpeditionEncounter : IDisposable
     /// <summary>Credits auto-collected Expedition artifacts across all distinct present party accounts in the instance
     /// (grouping by <see cref="PersonalStashOf"/> so same-account characters never double-credit, and scaling by PoE's
     /// +50%-per-extra-member party currency bonus split fairly across present members).</summary>
-    static async Task AwardArtifactsToPartyAsync(Player actor, IReadOnlyDictionary<uint, int> amounts, (int X, int Y) popupCell)
+    internal static async Task AwardArtifactsToPartyAsync(Player actor, IReadOnlyDictionary<uint, int> amounts, (int X, int Y) popupCell)
     {
         if (amounts.Count == 0) return;
         var recipients = Clients(actor).Where(p => p.PlayerLife > 0).ToList();
@@ -1519,9 +1519,16 @@ public sealed class ExpeditionEncounter : IDisposable
         var mapMods = MapModsOf(player);
         int enhanced = mapMods?.Get(Stat.MapExpeditionRemenantsEnhanceMonsters) > 0 ? state.Broken.Count : 0;
         foreach (var (stat, value) in Enhancement(enhanced)) effects[stat] = effects.GetValueOrDefault(stat) + value;
-        int standaloneLife = ExpeditionTables.StandaloneLifeScale(level);
-        if (standaloneLife > 0)
-            effects[MonsterModCatalog.EncounterLifeStat] = effects.GetValueOrDefault(MonsterModCatalog.EncounterLifeStat) + standaloneLife;
+        // Logbooks set TierStats = false so MonsterMapDifficulty is not already folded into mapMods; apply normal
+        // map-tier life/damage scaling when absent rather than stacking ExpeditionStandaloneLifeScalingPerLevel (+763%).
+        if (state.Plan!.IsLogbook && (mapMods?.Get(MonsterModCatalog.MapHiddenLifeStat) ?? 0) == 0)
+        {
+            var (tierLife, tierDamage) = ExpeditionTables.MapDifficulty(level);
+            if (tierLife > 0)
+                effects[MonsterModCatalog.MapHiddenLifeStat] = effects.GetValueOrDefault(MonsterModCatalog.MapHiddenLifeStat) + tierLife;
+            if (tierDamage > 0)
+                effects[MonsterModCatalog.MapHiddenDamageStat] = effects.GetValueOrDefault(MonsterModCatalog.MapHiddenDamageStat) + tierDamage;
+        }
         int astrolabe = RunicAstrolabeTier(mapMods);
         if (astrolabe > 0)
         {

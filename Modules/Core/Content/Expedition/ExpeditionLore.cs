@@ -161,6 +161,7 @@ public static class ExpeditionLore
         module.Lifetime.Own(new UnloadCleanup());
         GameEvents.AreaGenerated.Add(id, OnAreaGeneratedAsync);
         GameEvents.PlayerEntered.Add(id, OnPlayerEnteredAsync);
+        GameEvents.PlayerLeaving.Add(id, OnPlayerLeavingAsync);
         GameEvents.AreaQuestFlags.Add(id, AreaQuestFlags);
         GameEvents.AreaTick.Add(id, TickFor);
         GameEvents.ObjectUse.Add(id, OnObjectUseAsync);
@@ -243,6 +244,18 @@ public static class ExpeditionLore
         await EnsureBuiltAndPresentAsync(player);
     }
 
+    static async Task OnPlayerLeavingAsync(Player player, string _)
+    {
+        if (Views.TryGetValue(player, out var view))
+        {
+            view.Shown.Clear();
+            view.NearLore = false;
+            view.NextCheckAt = 0;
+        }
+        if (!player.Closed && ClientHasQuestFlag(player, NearLoreFlag))
+            await SetQuestFlags(player, NearFlagArray, on: false);
+    }
+
     static async Task EnsureBuiltAndPresentAsync(Player player)
     {
         if (!_dataLoaded) LoadData();
@@ -296,7 +309,7 @@ public static class ExpeditionLore
         var view = Views.GetOrCreateValue(player);
         foreach (var spot in spots)
         {
-            if (spot.Id == 0 || !view.Shown.Add(spot.Id)) continue;
+            if (spot.Id == 0 || !view.Shown.Add(spot.Id) || player.Area.Objects.Has(spot.Id)) continue;
             var obj = new QuestObject(spot.X, spot.Y, _journalComponents, spot.Rotation,
                 Model: JournalModelPath,
                 TransitionState: spot.Collected ? (byte)2 : (byte)1)
@@ -312,7 +325,7 @@ public static class ExpeditionLore
 
     /// <summary><c>GameEvents.AreaQuestFlags</c>: zero-allocation hot-path return of <c>ExpeditionNearAncientLore</c> while near an uncollected journal.</summary>
     static IReadOnlyList<string> AreaQuestFlags(Player player) =>
-        Views.TryGetValue(player, out var view) && view.NearLore ? NearFlagArray : [];
+        IsLoreArea(player) && Views.TryGetValue(player, out var view) && view.NearLore ? NearFlagArray : [];
 
     static Func<Player, double, Task>? TickFor(Player player) =>
         IsLoreArea(player) ? StepProximityAsync : null;

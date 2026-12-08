@@ -404,7 +404,8 @@ public static class ExpeditionBosses
                 else if (olroth.DannigIsNpcProp && olroth.DannigId != 0
                     && ObjectDefs.TryGetValue(OlrothDannigFallbackNpcType, out var dannigDef)
                     && QuestObject.CanSerialize(dannigDef.Components)
-                    && ShownObjects.GetOrCreateValue(player).Add(olroth.DannigId))
+                    && ShownObjects.GetOrCreateValue(player).Add(olroth.DannigId)
+                    && !player.Area.Objects.Has(olroth.DannigId))
                 {
                     var spot = WalkableNear(player, (olroth.DannigX, olroth.DannigY));
                     var obj = new QuestObject(spot.X, spot.Y, dannigDef.Components, Rotation: 0f) { Awake = true };
@@ -760,13 +761,13 @@ public static class ExpeditionBosses
         await EnsureBossBarAsync(player, bossId, boss);
         if (isMedved)
         {
-            await SetBossStatesAsync(player, bossId, ("emerge", 1), ("active", 1), ("point_light", 1), ("boss_life_bar", 1));
+            await SetBossStatesAsync(player, bossId, ("effect", 1), ("active", 1), ("point_light", 1), ("boss_life_bar", 1));
             await SpeakLineAsync(player, bossId, 0, AudioMedvedIntro);
             await BroadcastTellAsync(player, "Medved, Feller of Heroes breaks free from the unearthed chamber!");
         }
         else
         {
-            await SetBossStatesAsync(player, bossId, ("emerge", 1), ("active", 1), ("appear", 1), ("boss_life_bar", 1));
+            await SetBossStatesAsync(player, bossId, ("effect", 1), ("active", 1), ("appear", 1), ("boss_life_bar", 1));
             await SpeakLineAsync(player, bossId, 0, AudioVoranaEmerge);
             await BroadcastTellAsync(player, "Vorana, Last to Fall erupts from the shattered tomb!");
         }
@@ -803,13 +804,14 @@ public static class ExpeditionBosses
         var shown = ShownObjects.GetOrCreateValue(player);
         foreach (var prop in AllProps(state))
         {
-            if (prop.Id == 0 || prop.Removed || !shown.Add(prop.Id)) continue;
+            if (prop.Id == 0 || prop.Removed) continue;
+            if (prop.Blocked)
+                player.SetObjectBlocker(prop.Id, prop.X, prop.Y, 12, false);
+            if (!shown.Add(prop.Id) || player.Area.Objects.Has(prop.Id)) continue;
             if (BuildPropCreatePacket(prop) is not { } blob) continue;
             await SendWorldCreate(player, prop.Id, () => blob,
                 $"Expedition boss prop {prop.Type[(prop.Type.LastIndexOf('/') + 1)..]} 0x{prop.Id:x}",
                 wake: true, awaitBirth: false);
-            if (prop.Blocked)
-                player.SetObjectBlocker(prop.Id, prop.X, prop.Y, 12, false);
         }
     }
 
@@ -1050,8 +1052,27 @@ public static class ExpeditionBosses
         }
         foreach (var f in fuses)
         {
-            f.States["placed"] = 2;
-            await BroadcastPropUpdateLocked(player, f);
+            if (f.BeamFromId != chosen.Id)
+            {
+                // Re-anchor fuse beam onto the chosen detonator (clicking the 2nd selectable removes dets[0]).
+                await BroadcastPropRemovalLocked(player, f);
+                f.Id = player.Instance.World.TakeObjectId();
+                f.Removed = false;
+                f.X = chosen.X;
+                f.Y = chosen.Y;
+                f.BeamFromId = chosen.Id;
+                f.BeamFromX = chosen.X;
+                f.BeamFromY = chosen.Y;
+                f.States["placed"] = 2;
+                if (BuildPropCreatePacket(f) is { } fuseBlob && MarkShownForAll(player, f.Id))
+                    await Shared(player, member => SendWorldCreate(member, f.Id, () => fuseBlob,
+                        $"Olroth re-anchored fuse 0x{f.Id:x}", wake: true, awaitBirth: false));
+            }
+            else
+            {
+                f.States["placed"] = 2;
+                await BroadcastPropUpdateLocked(player, f);
+            }
         }
 
         Save(player, state);
@@ -1096,6 +1117,7 @@ public static class ExpeditionBosses
         {
             SetBossInvulnerable(player, olroth.BossId, boss, false);
             boss.LifePhases?.Finish();
+            if (phase >= 2) boss.LifePhases = null;
             await SetBossStatesAsync(player, olroth.BossId, ("invulnerable", 0));
         }
 
@@ -1466,11 +1488,12 @@ public static class ExpeditionBosses
         if (u.BossId == 0 || !runner.Area.Monsters.TryGetValue(u.BossId, out var boss) || boss.Dead || boss.Life == 0)
             return false;
 
-        boss.LifePhases ??= new LifePhaseGate([65, 30]);
+        if (u.MirrorStage >= 2 && !u.InMirrorPhase) boss.LifePhases = null;
+        else boss.LifePhases ??= RestoreUhtredLifePhases(u);
         TrimDeadAdds(runner, u.Adds);
 
         // Mirror intermission at 65% and 30% HP.
-        if (!u.InMirrorPhase && boss.LifePhases.Begin(boss.Life, boss.MaxLife))
+        if (!u.InMirrorPhase && boss.LifePhases is { } uhtredPhases && uhtredPhases.Begin(boss.Life, boss.MaxLife))
         {
             u.InMirrorPhase = true;
             u.MirrorStage++;
@@ -1498,7 +1521,8 @@ public static class ExpeditionBosses
                 await ActivateUhtredBeamsLocked(runner, u, 0);
                 await TeleportBossAsync(runner, u.BossId, boss, (u.CenterX, u.CenterY), now);
                 SetBossInvulnerable(runner, u.BossId, boss, false);
-                boss.LifePhases.Finish();
+                boss.LifePhases?.Finish();
+                if (u.MirrorStage >= 2) boss.LifePhases = null;
                 await SetBossStatesAsync(runner, u.BossId, ("visible", 1));
                 await PlayBossSkillAsync(runner, u.BossId, boss, UhtredEffects, GeUhtredEmerge, (u.CenterX, u.CenterY), now, 1.0);
                 u.NextSkillAt = now + 1.5;
@@ -1612,7 +1636,7 @@ public static class ExpeditionBosses
             if (spawned is var (bid, boss))
             {
                 o.BossId = bid;
-                boss.LifePhases = new LifePhaseGate([1, 1]);
+                boss.LifePhases = RestoreOlrothLifePhases(o);
                 if (o.FightState == 0) SetBossInvulnerable(runner, bid, boss, true);
             }
         }
@@ -1660,7 +1684,7 @@ public static class ExpeditionBosses
                 o.DannigIsNpcProp = true;
                 var obj = new QuestObject(spot.X, spot.Y, dannigDef.Components, Rotation: 0f) { Awake = true };
                 byte[] blob = InstanceEntities.CreateObject(o.DannigId, InstanceEntities.ObjectTypeHash(OlrothDannigFallbackNpcType), obj.Blob());
-                if (MarkShownForAll(runner, o.DannigId))
+                if (MarkShownForAll(runner, o.DannigId) && !runner.Area.Objects.Has(o.DannigId))
                     await Shared(runner, member => SendWorldCreate(member, o.DannigId, () => blob,
                         $"Olroth arena Dannig 0x{o.DannigId:x}", wake: true, awaitBirth: false));
             }
@@ -1693,7 +1717,8 @@ public static class ExpeditionBosses
         if (o.BossId == 0 || !runner.Area.Monsters.TryGetValue(o.BossId, out var boss))
             return false;
 
-        boss.LifePhases ??= new LifePhaseGate([1, 1]);
+        if (o.FightState >= 7) boss.LifePhases = null;
+        else boss.LifePhases ??= RestoreOlrothLifePhases(o);
         TrimDeadAdds(runner, o.Adds);
 
         switch (o.FightState)
@@ -1725,7 +1750,7 @@ public static class ExpeditionBosses
             case 1:
             case 4:
             {
-                if (boss.LifePhases.Begin(boss.Life, boss.MaxLife))
+                if (boss.LifePhases is { } olrothPhases && olrothPhases.Begin(boss.Life, boss.MaxLife))
                 {
                     int next = o.FightState == 1 ? 2 : 5;
                     SetBossInvulnerable(runner, o.BossId, boss, true);
@@ -2044,8 +2069,8 @@ public static class ExpeditionBosses
             if (member.Closed || member.LeavingArea) continue;
             if (!ClientHasQuestFlag(member, defeatFlag))
                 await SetQuestFlags(member, [defeatFlag]);
-            await AwardBossBonusRewardsAsync(member, state.Level, at, factionId!, rerollId!, bossTitle);
         }
+        await AwardBossBonusRewardsAsync(player, state.Level, at, factionId!, rerollId!, bossTitle);
 
         if (varietyId == OlrothId)
             await BroadcastTellAsync(player, "Olroth, Origin of the Fall has been defeated! Approach the Verisium Altar to claim the Olroth Bloodline.");
@@ -2053,33 +2078,54 @@ public static class ExpeditionBosses
             await BroadcastTellAsync(player, $"{bossTitle} has been defeated!");
     }
 
+    static LifePhaseGate? RestoreUhtredLifePhases(UhtredState u) =>
+        u.MirrorStage >= 2 ? null
+        : u.MirrorStage == 1 ? new LifePhaseGate([30])
+        : new LifePhaseGate([65, 30]);
+
+    static LifePhaseGate? RestoreOlrothLifePhases(OlrothState o) =>
+        o.FightState >= 7 ? null
+        : o.FightState >= 4 ? new LifePhaseGate([1])
+        : new LifePhaseGate([1, 1]);
+
     static async Task AwardBossBonusRewardsAsync(Player player, byte level, (int X, int Y) at,
         string factionId, string rerollId, string bossTitle)
     {
+        if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return;
+        double leagueDropMult = Math.Max(0.0, LeagueFor(player).Rules.ItemDropMultiplier);
+        if (leagueDropMult <= 0) return;
+
         var rng = AreaRng(player);
         var catalog = ItemsFor(player);
 
-        // 1) Generous faction artifacts (lesser, greater, grand, exceptional) directly into Expedition Locker.
+        // 1) Generous faction artifacts (lesser, greater, grand, exceptional) shared once per distinct party account.
         var pools = ExpeditionTables.RewardsFor(catalog);
         int fIdx = Math.Clamp(Array.IndexOf(ExpeditionTables.FactionIds, factionId), 0, ExpeditionTables.FactionIds.Length - 1);
         var artifacts = new Dictionary<uint, int>();
-        double scale = ExpeditionTables.ArtifactLevelScale(level);
+        double scale = ExpeditionTables.ArtifactLevelScale(level, isLogbook: true) * leagueDropMult;
         if (pools.Artifacts[fIdx] is { } factionArts)
             foreach (var art in factionArts)
                 if (art is not null)
-                    artifacts[art.Hash] = Math.Max(4, (int)Math.Round((14 + rng.Next(12)) * scale));
+                {
+                    int amount = (int)Math.Round((14 + rng.Next(12)) * scale);
+                    if (amount > 0) artifacts[art.Hash] = amount;
+                }
         if (artifacts.Count > 0)
-            await ExpeditionLocker.AwardArtifactsAsync(player, artifacts, at);
+            await ExpeditionEncounter.AwardArtifactsToPartyAsync(player, artifacts, at);
 
         var drops = new List<Item>();
 
-        // 2) Guaranteed reroll currency stack (2..4).
+        // 2) Guaranteed reroll currency stack (2..4, scaled for Ruthless).
         if (catalog.Find(rerollId) is { Supported: true } rerollType)
-            drops.Add(ItemCatalog.Create(rerollType) with { StackSize = (ushort)Math.Clamp(2 + rng.Next(3), 1, rerollType.MaxStack), ItemLevel = level });
+        {
+            int stack = Math.Clamp((int)Math.Round((2 + rng.Next(3)) * leagueDropMult), 0, rerollType.MaxStack);
+            if (stack > 0)
+                drops.Add(ItemCatalog.Create(rerollType) with { StackSize = (ushort)stack, ItemLevel = level });
+        }
 
-        // 3) Guaranteed Ward base item (Rare) at boss level.
+        // 3) Guaranteed Ward base item (Rare) at boss level (scaled for Ruthless).
         var wardBases = ExpeditionSubareas.WardBasesFor(catalog);
-        if (wardBases.Length > 0)
+        if (wardBases.Length > 0 && (leagueDropMult >= 1.0 || rng.NextDouble() < leagueDropMult))
         {
             var eligible = wardBases.Where(t => t.DropLevel <= level).ToArray();
             if (eligible.Length == 0) eligible = wardBases;
@@ -2090,8 +2136,8 @@ public static class ExpeditionBosses
             drops.Add(rolled);
         }
 
-        // 4) High chance (35%) to drop an Expedition Logbook at area level.
-        if (ExpeditionLogbooks.Ready && rng.NextDouble() < 0.35
+        // 4) High chance (35%, scaled for Ruthless) to drop an Expedition Logbook at area level.
+        if (ExpeditionLogbooks.Ready && rng.NextDouble() < 0.35 * leagueDropMult
             && ExpeditionLogbooks.Create(level, rng, fourImplicits: rng.NextDouble() < 0.25) is { } logbook)
             drops.Add(logbook);
 
