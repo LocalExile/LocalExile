@@ -255,7 +255,8 @@ public static partial class Game
             rolled = rolled.Convert(DamageStats.Conversion(
                 new Dictionary<uint, int> { [Stat.BasePhysicalDamagePctToConvertToFire] = conversion }, Stats, attack: true));
         bool elementalImmune = GolemElementalImmune(g);
-        bool chaosNoBypass = effects[Stat.ChaosDamageDoesNotBypassEnergyShield] != 0;
+        bool chaosNoBypass = Player(Stat.MinionChaosDamageDoesNotBypassEnergyShield) != 0
+            || effects[Stat.ChaosDamageDoesNotBypassEnergyShield] != 0;
         bool spellHit = attack.Spell && !attack.Secondary;
         if (reflectedPhysical && (effects[Stat.CannotTakeReflectedPhysicalDamage] != 0
             || effects[Stat.VirtualCannotTakeReflectedPhysicalDamage] != 0))

@@ -108,11 +108,15 @@ public static partial class Game
             }
             // The skill's own stats and costs over the player's (Merged): written into the graph's values.
             costScope = SkillCostScopeFor(SkillsFor(owner), supported);
+            string? effectId = SkillsFor(owner).EffectId(supported.Effect);
             Dictionary<uint, int> Merge(IReadOnlyDictionary<uint, int> over, double cost, bool? shocked = null)
             {
                 var written = new Dictionary<uint, int>();
                 MergeSkillStatsInto(key => written.TryGetValue(key, out int own) ? own : Tracked(over, key),
                     (key, value) => written[key] = value, costStats, Channelled, cost, costScope, shocked);
+                MinionAndThresholdMechanics.ApplyThresholdJewelSkillStatsInto(effectId,
+                    key => written.TryGetValue(key, out int own) ? own : Tracked(over, key),
+                    (key, value) => written[key] = value);
                 return written;
             }
             merge = graph.AddRule(view =>
