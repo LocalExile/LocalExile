@@ -120,6 +120,11 @@ public static partial class Game
         MonsterModEffects? effects = null)
     {
         var stats = ActionSkillStats(player, effect, level, attack, effects);
+        // A storm's action (the monster FireStorm action, vtable 0x1433bfc50, slot 0x538 0x141d34510) runs its falls for
+        // skill_effect_duration, not base_skill_effect_duration: without it the client dropped one fireball and ended
+        // the storm (Frida, Fire Fury 2026-12-03), so the storm was invisible while the server's 30 falls hit.
+        if (attack.Storm is { DurationMs: > 0 } storm && stats.All(s => s.Item1 != Stat.SkillEffectDuration))
+            stats = [.. stats, (Stat.SkillEffectDuration, storm.DurationMs)];
         if (!attack.Proxy) return stats;
         var totem = TotemFlags.ToHashSet();
         return [.. stats.Where(s => !totem.Contains(s.Item1))];
