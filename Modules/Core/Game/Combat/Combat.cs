@@ -1517,6 +1517,12 @@ public static partial class Game
                 {
                     double t = ProjectileWorldTime(player);
                     return IllusoryWarpLanding(player, player.Walk.Position(t), m.Walk.Position(t)) is not null;
+                }
+                : IsWhirlingBlades(moveEffect) ? () =>
+                {
+                    double t = ProjectileWorldTime(player);
+                    return WhirlingBladesStarts(player, use.SkillId, use.Sequence, gem.Effect, player.Walk.Position(t),
+                        m.Walk.Position(t), atObject: true);
                 } : null);
         if (!admitted)
         {

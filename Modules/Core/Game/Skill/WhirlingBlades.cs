@@ -6,6 +6,31 @@ public static partial class Game
     static bool IsWhirlingBlades(string? effect) =>
         effect?.StartsWith("WhirlingBlades", StringComparison.Ordinal) == true;
 
+    // Whether the client starts a Whirling Blades use; it discards one it refuses (keep +0x240 is false). Its start check
+    // (0x141b5dfe0) walks the line from the player to the aim (0x141b63610): a cell the player cannot stand on refuses
+    // the use, until a cell lies beyond the weapon's reach (0x141b58670) plus the player's size (Positioned +0x1e3); that
+    // cell is checked first. The attack check that follows (0x141b59920, 0x141942130) refuses a ground aim more than 120
+    // cells away. Live 2026-12-08: the client discarded 9 uses into walls and 7 at 120 to 133 cells; the server had
+    // dashed on all of them.
+    static bool WhirlingBladesStarts(Player player, ushort skill, ushort sequence, int effect, (int X, int Y) from,
+        (int X, int Y) aim, bool atObject)
+    {
+        long dx = aim.X - from.X, dy = aim.Y - from.Y;
+        if (!atObject && dx * dx + dy * dy > 120 * 120) return false;
+        var weapon = HandWeapon(player, AttackHandFor(player, skill, sequence));
+        long reach = MeleeSkillReach(player, weapon, effect, SupportedSkill(player, skill).Stats) + LivingCollision.PlayerSize;
+        var layout = player.Layout;
+        foreach (var cell in ClientPathfinder.Line(from, aim))
+        {
+            if (cell.X < 0 || cell.Y < 0 || cell.X >= layout.GridW || cell.Y >= layout.GridH
+                || !layout.WalkableFor(cell.X, cell.Y, LivingCollision.PlayerSize) || player.Barrier.Contains(cell))
+                return false;
+            long cx = cell.X - from.X, cy = cell.Y - from.Y;
+            if (cx * cx + cy * cy > reach * reach) return true;
+        }
+        return true;
+    }
+
     static bool WhirlingBladesTarget(SpawnedMonster? monster) =>
         monster is { Hostile: true, Dead: false, Life: > 0, Asleep: false, OwnerId: null, WorldHidden: false };
 
