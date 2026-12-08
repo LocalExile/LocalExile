@@ -132,7 +132,7 @@ public static partial class Game
             if (!totem.Alive(now) || !TotemSources.TryGetValue(totem, out var source)) continue;
             int grant = GolemStat(source.Skill.Stats, Stat.SlashAncestorTotemGrantOwnerPhysicalDamageAddedAsFirePlusPct);
             if (grant <= 0) continue;
-            int range = GolemStat(source.Skill.Stats, Stat.AncestorTotemParentActiviationRange);
+            int range = ResolveAncestorTotemActivationRange(source.Skill.Stats);
             if (range > 0 && Dist(totem.At, ownerAt) > range
                 && !InZone(player, player.Id, TotemAuraZones, totem.Id, player.Id))
                 continue;

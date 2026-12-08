@@ -1550,15 +1550,16 @@ public static partial class Game
                 var origin = use.Origin;
                 // Its random spread and wander are seeded by the use's sequence: the object's id, so two do not match.
                 use = ClientDrawnVolley(player, session, placed.Skill, payload, use, (ushort)placed.Id, 0) with { Origin = origin };
-                if (!placed.Mine) use = MaybeAttachTrapShockedGround(player, use, placed.Own, placed.Offense?.Caster ?? CharacterPlayerStats(player));
                 if (pyroclast) use = PyroclastMortars(player, placed, use);
                 // The rig's flight clip is what shows art that has no default animation (Spark's sparks).
                 var offense = ((ProjectileOffense)use.Payload!).ScaleDamage(releaseMore);
-                return use with { Payload = offense with { ClientPredicted = false, FromTrapOrMine = true, FromMine = placed.Mine,
+                use = use with { Payload = offense with { ClientPredicted = false, FromTrapOrMine = true, FromMine = placed.Mine,
                     Penetration = WithPlacedPenetration(offense.Penetration,
                         offense.ActualCaster ?? CharacterPlayerStats(player), offense.SkillStats, placed.Mine),
                     Presentation = WithProjectileClips(offense.Presentation, SkillsFor(player).Clips(use.Profile.Id),
                         use.Profile.Range / Math.Max(1, use.Profile.Speed)) } };
+                if (!placed.Mine) use = MaybeAttachTrapShockedGround(player, use, placed.Own, placed.Offense?.Caster ?? CharacterPlayerStats(player));
+                return use;
             });
             if (!pyroclast) return;
         }

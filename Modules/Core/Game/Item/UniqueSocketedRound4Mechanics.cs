@@ -160,6 +160,7 @@ public static partial class Game
 
     const int DefaultShockedGroundBaseMagnitude = 15;
     const double DefaultShockedGroundRadius = 14.0;
+    const int MaxPlayerShockedGroundsPerArea = 48;
 
     sealed class PlayerShockedGround(uint objectId, uint ownerId, (int X, int Y) at, double radius, double until,
         int baseMagnitude, IReadOnlyDictionary<uint, int> attackerStats)
@@ -199,22 +200,31 @@ public static partial class Game
         double durationSeconds, int baseShockMagnitude, IReadOnlyDictionary<uint, int> attackerStats, double now)
     {
         if (!double.IsFinite(now) || !double.IsFinite(durationSeconds) || durationSeconds <= 0
-            || !double.IsFinite(radius) || radius <= 0 || player.Closed || player.LeavingArea)
+            || !double.IsFinite(radius) || radius <= 0 || player.Closed || player.LeavingArea
+            || GroundKindOf("Lightning") is not { ArtCells: > 0 } art)
             return;
 
         int magnitude = baseShockMagnitude > 0 ? baseShockMagnitude : DefaultShockedGroundBaseMagnitude;
+        var grounds = PlayerShockedGrounds.GetValue(player.Area, _ => []);
+        double minSpacing = radius * 0.5;
+        foreach (var existing in grounds)
+        {
+            if (existing.OwnerId == player.Id && existing.Until > now
+                && existing.BaseMagnitude >= magnitude
+                && Dist(existing.At, at) <= minSpacing)
+                return;
+        }
+        if (grounds.Count >= MaxPlayerShockedGroundsPerArea) return;
+
         uint id = player.TakeObjectId();
         var ground = new PlayerShockedGround(id, player.Id, at, radius, now + durationSeconds, magnitude, attackerStats);
-        PlayerShockedGrounds.GetValue(player.Area, _ => []).Add(ground);
+        grounds.Add(ground);
 
-        if (GroundKindOf("Lightning") is { ArtCells: > 0 } art)
-        {
-            var effect = new GroundEffectObject(at.X, at.Y, art.ArtRow, art.Art, (float)durationSeconds) { Team = 0 };
-            player.Minions.OutputQueue.Add(new(InstanceEntities.CreateObject(id,
-                InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath), effect.Blob()),
-                null, WorldId: id, CreatesObject: true));
-            player.Minions.OutputQueue.Add(new(InstanceProtocol.EnterWakeZone(id), null, WorldId: id));
-        }
+        var effect = new GroundEffectObject(at.X, at.Y, art.ArtRow, art.Art, (float)durationSeconds) { Team = 0 };
+        player.Minions.OutputQueue.Add(new(InstanceEntities.CreateObject(id,
+            InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath), effect.Blob()),
+            null, WorldId: id, CreatesObject: true));
+        player.Minions.OutputQueue.Add(new(InstanceProtocol.EnterWakeZone(id), null, WorldId: id));
 
         ApplyPlayerShockedGroundContactsLocked(player, ground, now);
     }
