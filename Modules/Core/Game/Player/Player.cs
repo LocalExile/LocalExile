@@ -1545,7 +1545,9 @@ public static partial class Game
         bool recoverySampleMoving = false;
         bool cleanseCurses = false, cleanseAilments = false;
         double? periodicRegenStart = null, periodicShieldRegenStart = null, periodicCleanseStart = null;
+        double? regenPayoffStart = null, defenceRegenStart = null;
         double periodicLifePerSecond = 0, periodicEsPerSecond = 0, periodicShieldRegenPerEvasion = 0, piousScaledFactor = 0, piousWardBreakFactor = 0;
+        double regenPayoffLife = 0, defenceRegenLifeFactor = 0, defenceRegenEsFactor = 0;
         Dictionary<uint, int> recoveryStats = [];
         Func<uint, int> RecoveryStat = key => recoveryStats.GetValueOrDefault(key);
         var cachedRf = player.RighteousFire;
@@ -1591,6 +1593,7 @@ public static partial class Game
                     DiscardLoadingRecovery(player, now);
                     player.UtilityFlaskEffects.ForgetManaRestrictionsThrough(now);
                     periodicRegenStart = periodicShieldRegenStart = periodicCleanseStart = null;
+                    regenPayoffStart = defenceRegenStart = null;
                     corpseRecoveryDue = null;
                     last = now;
                     rates.Stale = true;
@@ -1669,6 +1672,20 @@ public static partial class Game
                     periodicShieldRegenPerEvasion = esAllowed
                         ? Math.Max(0, shieldFromEvasion) / 100d * EnergyShield.RegenerationMultiplier(RecoveryStat)
                         : 0;
+                    // Recovery Mastery: "Every 4 seconds, Recover 1 Life for every 0.1 Life Recovery per second from
+                    // Regeneration" (the stat is the regeneration per minute, 6). The same node stops the regeneration
+                    // itself (life_recovery_from_regeneration_is_not_applied), so this pays out the rate the panel shows.
+                    int regenPayoffPerMinute = RecoveryStat(Stat.Recover1LifePerXLifeRegenerationPerMinuteEvery4Seconds);
+                    regenPayoffLife = regenPayoffPerMinute > 0 ? Math.Max(0, lifeRate) * 60 / regenPayoffPerMinute : 0;
+                    regenPayoffStart = regenPayoffLife > 0 && player.PlayerLife > 0 ? regenPayoffStart ?? now : null;
+                    // Armour and Evasion Mastery: "Every 4 seconds, Regenerate Life equal to 1% of Armour and Evasion
+                    // Rating over 1 second". Regeneration, so the Life regeneration modifiers and Zealot's Oath apply.
+                    int defenceRegenPct = RecoveryStat(Stat.Every4SecondsRegeneratePctOfArmourAndEvasionAsLifeOver1Second);
+                    defenceRegenStart = defenceRegenPct > 0 && player.PlayerLife > 0 ? defenceRegenStart ?? now : null;
+                    defenceRegenLifeFactor = defenceRegenPct > 0 && !zealotsOath
+                        ? defenceRegenPct / 100d * PanelStats.LifeRegenerationMultiplier(RecoveryStat) * lifeRegenFactor : 0;
+                    defenceRegenEsFactor = defenceRegenPct > 0 && convertLifeRegen
+                        ? defenceRegenPct / 100d * EnergyShield.RegenerationMultiplier(RecoveryStat) : 0;
                     if (!zealotsOath && PanelStats.PiousPathActive(RecoveryStat) && !lifeBlocked && esAllowed)
                     {
                         double esRec = Math.Max(0, 1 + RecoveryStat(Stat.EnergyShieldRecoveryRatePlusPct) / 100.0);
@@ -1736,6 +1753,7 @@ public static partial class Game
                     player.LastCritTakenAt = double.NegativeInfinity;
                     player.StationarySince = double.NegativeInfinity;
                     periodicRegenStart = periodicShieldRegenStart = periodicCleanseStart = null;
+                    regenPayoffStart = defenceRegenStart = null;
                     corpseRecoveryDue = null;
                     lifeAfter = lifeBefore;
                     manaAfter = manaBefore;
@@ -1866,6 +1884,17 @@ public static partial class Game
                         ? PeriodicRegenSeconds(now - shieldStart) - PeriodicRegenSeconds(recoveryFrom - shieldStart) : 0;
                     double periodicShield = periodicShieldSeconds > 0 && periodicShieldRegenPerEvasion > 0
                         ? PlayerEvasion(player, recoveryStats) * periodicShieldRegenPerEvasion * periodicShieldSeconds : 0;
+                    double regenPayoff = regenPayoffStart is double payoffStart
+                        ? (Math.Floor(Math.Max(0, now - payoffStart) / 4) - Math.Floor(Math.Max(0, recoveryFrom - payoffStart) / 4))
+                            * regenPayoffLife
+                        : 0;
+                    double defenceRegenSeconds = defenceRegenStart is double defenceStart
+                        ? PeriodicRegenSeconds(now - defenceStart) - PeriodicRegenSeconds(recoveryFrom - defenceStart) : 0;
+                    double defenceRegenBase = defenceRegenSeconds > 0
+                        ? ((double)player.Pools.ArmourAt(movingNow) + PlayerEvasion(player, recoveryStats)) * defenceRegenSeconds : 0;
+                    double defenceRegenLife = defenceRegenBase * defenceRegenLifeFactor;
+                    if (defenceRegenBase > 0 && defenceRegenEsFactor > 0)
+                        player.EnergyShield.Gain(defenceRegenBase * defenceRegenEsFactor, esCeiling);
                     double itemEsRegen = convertLifeRegen
                         ? player.Pools.EnergyShield * (double)itemAuras.LifePerMinutePct / 6000
                             * EnergyShield.RegenerationMultiplier(RecoveryStat) * seconds
@@ -1901,9 +1930,9 @@ public static partial class Game
                         && !LifeRecovery.NonLeechBlocked(RecoveryStat)
                         && RecoveryStat(Stat.RecoverXLifeWhenFortificationExpiresPerFortificationLost) is int perLost and > 0
                         ? (double)perLost * expiredFortification : 0;
-                    double nonFlaskLife = (suppressLifeRegen ? 0 : lifeRecovery + periodicLife + itemLifeRegen
+                    double nonFlaskLife = (suppressLifeRegen ? 0 : lifeRecovery + periodicLife + itemLifeRegen + defenceRegenLife
                         + (fortificationLife + wardBreakLife + preventedLife + unhingedHitLife) * lifeRegenFactor)
-                        + leeched.Life + recoupLife + lifeRecharge + fortificationExpiryLife + corpseRecovery;
+                        + leeched.Life + recoupLife + lifeRecharge + fortificationExpiryLife + corpseRecovery + regenPayoff;
                     // Vaal Pact: "Cannot Recover Life other than from Leech" — only leech recovers life here; the
                     // regeneration, flask, recoup and other non-leech shares are blocked. Their Energy Shield
                     // conversions under Zealot's Oath above still apply (the stats are not removed).
@@ -1925,7 +1954,8 @@ public static partial class Game
                     nonFlaskLife += wholeChaosHealing;
                     // Only the base regeneration rate is known to the client; every other source reaches it by the update.
                     lifeUnpredicted |= instantLifeChanged || wholeHealing > 0 || wholeChaosHealing > 0 || life > 0 || leeched.Life > 0 || recoupLife > 0 || lifeRecharge > 0 || fortificationExpiryLife > 0 || corpseRecovery > 0
-                        || (!suppressLifeRegen && (periodicLife > 0 || itemLifeRegen > 0 || fortificationLife > 0 || wardBreakLife > 0
+                        || regenPayoff > 0
+                        || (!suppressLifeRegen && (periodicLife > 0 || itemLifeRegen > 0 || defenceRegenLife > 0 || fortificationLife > 0 || wardBreakLife > 0
                             || unhingedHitLife > 0 || preventedLife > 0));
                     if (manaRestrictions.TracksManaRecoveryRestrictions)
                     {
@@ -1976,7 +2006,7 @@ public static partial class Game
                     // active ceiling: cancel the whole-point loss instead of wasting the recovery and then subtracting
                     // the damage, which made the client's predicted Life flicker by 1 (an S→C 0x1b1 every frame). The
                     // DoT still ran (Energy Shield, mana, GameEvents.PlayerDamageOverTime and the recharge delay).
-                    double oneShotLife = fortificationExpiryLife + corpseRecovery + wholeHealing + wholeChaosHealing + agnosticLife;
+                    double oneShotLife = fortificationExpiryLife + corpseRecovery + regenPayoff + wholeHealing + wholeChaosHealing + agnosticLife;
                     bool netDotLoss = ShouldNetRecoveryDotLoss(player, recoveryCeilingPct, lifeCap, lifeBefore,
                         afterBurn, lifeAfter, lifeBurn, tinctureLifeDrain, bladefallPayment, nonFlaskLife, oneShotLife,
                         life, stepDotDamage, trapLoss, dissolutionActive, HardcoreProgressBlocked(player),

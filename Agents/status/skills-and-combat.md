@@ -24,8 +24,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   caster's level and diverts enemy hits between both Life pools while tethered.
 - Black Mass and The Selfish Shepherd grant Affliction. Eligible owned minions take increasing physical damage
   over time, feed the owner's Life regeneration, and burst at one fifth Life. Foul Pact grants them Onslaught.
-- Recovery Mastery corpse pulses, guard-skill Mana recovery and Excess Sustenance use live recovery handlers. The
-  Recovery Mastery's chance to recover all Life on kill rolls on each kill.
+- Recovery Mastery corpse pulses, guard-skill Mana recovery and Excess Sustenance use live recovery handlers.
 - Bloodthirst uses the shared Low Life condition for added physical weapon damage and its quality bonus.
 - Replica Stampede's socketed travel damage modifier applies to hits, ailments and Flame Dash burning ground.
 - Item Rarity and Item Quantity on degeneration deaths follow the oldest active effect among ignite, bleed, poison,
@@ -253,6 +252,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   other effects such as Maloney's Mechanism and Snipe. Its own triggers cannot charge another Manaforged link.
   Supported arrow-rain skills release through their normal landing and damage rules when triggered.
 - Mark Mastery blinds around the live marked enemy in offline tests, using the server's 35-cell nearby blind reach.
+- Passive tree effects that run on the server but are not checked in game yet:
+  Recovery Mastery's chance to recover all Life rolls on each kill.
+  Recovery Mastery pays out its Life regeneration rate every 4 seconds instead of regenerating it.
+  Armour and Evasion Mastery regenerates 1% of Armour and Evasion as Life over 1 second every 4 seconds.
 - Weapon-local Bloodseeker instant Life leech, Elder life gained against blinded enemies and culling against bleeding
   enemies, and Nametaker critical multiplier and instant leech follow the hand that makes the hit.
 - Replica Innsbury Edge supplies its local Withered chance to accepted weapon hits on the server. Live checks pending.
