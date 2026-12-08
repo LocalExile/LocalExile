@@ -67,6 +67,7 @@ public static partial class Game
         // Skill-specific payload overlays
         public HolySweepHammers.Settings? Hammer { get; init; }
         public RetainedAreaAttack? RetainedAttack { get; init; }
+        public VaalUseReservation? SavedVaalPayment { get; init; }
         public ShieldCrushUse? ShieldUse { get; init; }
         public BoneshatterContact? Boneshatter { get; init; }
         public InfernalBlowUse? InfernalBlast { get; init; }
@@ -395,7 +396,9 @@ public static partial class Game
             && (Lacerate?.Current(Player) ?? true)
             && (Context.Repeat == 0 || Spell || Player.ActionInterruptionGeneration == InterruptionGeneration)
             && (SkillsFor(Player).VaalBudget(Gem.Effect, Gem.Level) is null
-                || PaidVaal is not null && VaalAdmissionCurrent(Player, PaidVaal))
+                || PaidVaal is { } payment && (Overlay.SavedVaalPayment is not null
+                    ? Context.TriggeredCurrent is not null && RetainedVaalPaymentCurrent(Player, payment, SkillId, Gem.Effect)
+                    : VaalAdmissionCurrent(Player, payment)))
             && (Context.ChannelGeneration is not int generation
                 || ChannelCurrent(Player, SkillId, Context.ActionToken ?? Player.ActionCount, generation));
 

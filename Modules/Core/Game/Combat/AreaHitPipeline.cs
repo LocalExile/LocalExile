@@ -52,7 +52,8 @@ public static partial class Game
         ushort skillId = state.SkillId;
         var gem = state.Gem;
 
-        state.PaidVaal = SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is null ? null : player.VaalUse;
+        state.PaidVaal = SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is null ? null
+            : overlay.SavedVaalPayment ?? player.VaalUse;
         state.HitPlan = SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality);
         if (overlay.TriggeredSpellSource?.CapturedSpellBase is { } capturedBase && state.HitPlan.Kind == SkillHitKind.Spell)
             state.HitPlan = state.HitPlan with { SpellBase = capturedBase };

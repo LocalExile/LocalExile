@@ -254,8 +254,14 @@ public static partial class Game
         return activeUntil;
     }
 
-    static bool VaalAdmissionCurrent(Player player, VaalUseReservation paid) => CurrentGameRules
-        && ReferenceEquals(player.VaalUse, paid) && player.OwnedCombatState is RampageWorld world
+    static bool VaalAdmissionCurrent(Player player, VaalUseReservation paid) =>
+        ReferenceEquals(player.VaalUse, paid) && VaalPaymentOwnerCurrent(player, paid);
+
+    static bool RetainedVaalPaymentCurrent(Player player, VaalUseReservation paid, ushort skill, int effect) =>
+        paid.Executed && paid.Skill == skill && paid.Effect == effect && VaalPaymentOwnerCurrent(player, paid);
+
+    static bool VaalPaymentOwnerCurrent(Player player, VaalUseReservation paid) => CurrentGameRules
+        && paid.Epoch == player.ProjectileEpoch && player.OwnedCombatState is RampageWorld world
         && ReferenceEquals(world.SourceOwner, AscendancyPolicies.SourceOwner(player))
         && player.OwnedCombatWorker.Current(CombatLifetime!, world.SourceOwner, world, paid.WorkGeneration)
         && (!paid.RageConverted || Stat.VaalAttackRageCostInsteadOfSoulsPerUse is var conversion
