@@ -236,12 +236,12 @@ public static partial class Game
             && CrueltyDotStat is var crueltyKey)
             own[crueltyKey] = own.GetValueOrDefault(crueltyKey) + crueltyPct;
         MasteryMechanics.ApplyChaosSkillDuration(player, selected.Effect, own);
-        MasteryMechanics.ApplyNonCurseAuraDuration(player, selected.Effect, own);
         ApplyBloodAndSandMeleeStats(player, selected.Effect, own);
         ApplyStanceMeleeBleed(player, selected.Effect, own);
         if (SkillsFor(player).IsAura(selected.Effect, supports.Select(s => s.Effect.Row)))
             own[OwnAuraRestriction.BaseAura] = 1;
         own[OwnAuraRestriction.Aura] = OwnAuraRestriction.IsAura(own) ? 1 : 0;
+        MasteryMechanics.ApplyNonCurseAuraDuration(player, selected.Effect, own);
         if (SkillsFor(player).IsAura(selected.Effect) && ItemsFor(player).ByHash(host.TypeHash)?.Class == "Ring"
             && PlainItemSum(host, ItemsFor(player).Mods).GetValueOrDefault(
                 Stat.DisableBlessingSkillsAndDisplaySocketedAuraGemsReserveNoMana) != 0)
@@ -429,10 +429,10 @@ public static partial class Game
             && CrueltyDotStat is var crueltyKey)
             own[crueltyKey] = own.GetValueOrDefault(crueltyKey) + crueltyPct;
         MasteryMechanics.ApplyChaosSkillDuration(player, grant.Effect, own);
-        MasteryMechanics.ApplyNonCurseAuraDuration(player, grant.Effect, own);
         if (SkillsFor(player).IsAura(grant.Effect, supports.Select(s => s.Effect.Row)))
             own[OwnAuraRestriction.BaseAura] = 1;
         own[OwnAuraRestriction.Aura] = OwnAuraRestriction.IsAura(own) ? 1 : 0;
+        MasteryMechanics.ApplyNonCurseAuraDuration(player, grant.Effect, own);
         return new(grant.Effect, grant.Level, 0, supports, own,
             RequirementsMet: !requirements.Inactive.Contains(grant.Host), WornGrant: grant)
         {
