@@ -17,7 +17,15 @@ public static partial class Game
         return shot with
         {
             MirageSource = null, Mirage = true, CriticalTrigger = null, ClientPredicted = false,
-            ActualCaster = caster, Leech = new(DamagePacket.Empty, DamagePacket.Empty, DamagePacket.Empty),
+            ActualCaster = caster,
+            // The mirage does not leech, but life and mana gained per enemy hit are not leech: they stay.
+            Leech = new(DamagePacket.Empty, DamagePacket.Empty, DamagePacket.Empty)
+            {
+                Attack = shot.Leech.Attack, Spell = shot.Leech.Spell, Melee = shot.Leech.Melee,
+                GainOnHit = shot.Leech.GainOnHit, GainOnCursedAttackHit = shot.Leech.GainOnCursedAttackHit,
+                LifeOnBlindedHit = shot.Leech.LifeOnBlindedHit, LifeOnBleedingHit = shot.Leech.LifeOnBleedingHit,
+                LifeOnIgnitedHit = shot.Leech.LifeOnIgnitedHit,
+            },
             Hit = shot.Hit.Scale(factor), AreaHit = shot.AreaHit?.Scale(factor),
             Ignite = shot.Ignite.ScaleDamage(factor),
             Poison = shot.Poison with { Min = shot.Poison.Min * factor, Max = shot.Poison.Max * factor,

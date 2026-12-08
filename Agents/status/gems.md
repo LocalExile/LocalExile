@@ -148,6 +148,7 @@ Nothing yet.
   Its arrows play their skill's hit art on direct hits, Tornado Shot's burst at the primary split,
   and Caustic Arrow's burst where they land.
   The server draws its Tornado Shot and Arrow Nova arrows, which the client draws only for the player's own shot.
+  Its kills are the player's (on-kill effects run), and its hits give life and mana on hit but do not leech.
   Lightning Arrow's beams to extra targets are not drawn for it.
   Reported client CPU spikes remain unresolved ([25](../docs/protocol/25-gem-supports.md)).
   Owner-only damage restriction overrides still await a client check.
