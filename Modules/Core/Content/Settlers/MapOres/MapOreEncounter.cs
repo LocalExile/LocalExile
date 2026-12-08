@@ -283,7 +283,7 @@ public sealed class MapOreEncounter
                 node.TransitionId = instance.World.TakeObjectId();
             }
 
-            if (kind is not (MapOreSlotKind.LostShipment or MapOreSlotKind.StarfallCrater))
+            if (ClaimMarkersSerializable() && kind is not (MapOreSlotKind.LostShipment or MapOreSlotKind.StarfallCrater))
             {
                 foreach (var (mx, my, mrot) in markerCells)
                     node.Markers.Add(new MarkerObj { Id = instance.World.TakeObjectId(), X = mx, Y = my, Rotation = mrot });
@@ -568,6 +568,7 @@ public sealed class MapOreEncounter
         }
 
         // Spawn the 8 MineralClaimedMarkers at their current claimed state (1 hidden, 2 rising, 3 lit beacon).
+        if (!ClaimMarkersSerializable()) return;   // the client has no object type for them
         foreach (var marker in node.Markers)
         {
             var msm = MapOreTables.MakeStates(MapOreTables.ClaimedMarkerStates,
@@ -580,6 +581,12 @@ public sealed class MapOreEncounter
             await CreateSharedObject(player, marker.Id, MapOreTables.ClaimedMarker, mq.Blob(), null);
         }
     }
+
+    /// <summary>3.29.3d client data has no MineralClaimedMarker .ot (object_types ships the ore node types but not the
+    /// claim beacons): serializing one crashes the client with "Unknown object type serialized by server" (live
+    /// 2026-12-01, petrified wood). No type in the client, no markers: the ore body, its interaction and its rewards do
+    /// not depend on them.</summary>
+    static bool ClaimMarkersSerializable() => QuestObjectTypes.Find(MapOreTables.ClaimedMarker) is not null;
 
     static AreaTransitionObject MakeStarfallTransition(OreNodeState node) =>
         new(node.X, node.Y, MapOreTables.StarfallAreaHash16, MapOreTables.StarfallTransitionModel, Rotation: node.Rotation) { Kind = 2 };
