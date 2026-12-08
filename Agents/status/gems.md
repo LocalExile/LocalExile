@@ -141,6 +141,7 @@ Nothing yet.
   Excommunicate apply too. Devour recovers life/mana and consumes the killing blow's corpse. Sacrifice adds chaos
   damage at a valid spell release, including projectile hits and poison
   ([25](../docs/protocol/25-gem-supports.md)).
+  Fist of War's counter buff keeps the blow's charge, ancestor and cooldown border on the gem level's interval.
   Mirage Archer fires linked bow skills with a native head attachment and default green art; autonomous actions
   keep a separate sequence and expiry removes it. Independent model facing and reported client CPU spikes remain unresolved
   ([25](../docs/protocol/25-gem-supports.md)).

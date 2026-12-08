@@ -720,6 +720,19 @@ public static partial class Game
                 if (skills.HasType(effect, "Slam") && SeismicSlamArea(player) is var seismicArea and not 0
                         && WarcryCanExert(player, id, effect))
                     areaMore *= Math.Max(0, 1 + seismicArea / 100.0);
+                // Fist of War. The plain slam is drawn from the radius sent below; the ancestor's
+                // blow from the parts: skill_area_of_effect_+% plus the blow's area, added (0x141b10be0, add at
+                // 0x141b10c69), times skill_area_of_effect_+%_final. The final makes that product the plain area times the
+                // blow's (live 2026-12-08: with the radius holding the blow the plain slams were drawn big, the blow small).
+                int blowArea = Get(Stat.SupportAncestralSlamBigHitMaxCount) > 0 ? Get(Stat.SupportAncestralSlamBigHitAreaPlusPct) : 0;
+                if (blowArea != 0 && Stat.SkillAreaOfEffectPlusPctFinal is var finalKey)
+                {
+                    double partsIncreased = Math.Max(0.01,
+                        1 + (playerStats.GetValueOrDefault(Stat.SkillAreaOfEffectPlusPct) + blowArea) / 100.0);
+                    double radiusPart = Math.Max(0, 1 + SkillArea.RadiusPercent(AreaGet, spellArea, areaMore) / 100.0);
+                    double target = radiusPart * radiusPart * Math.Max(0, 1 + blowArea / 100.0);
+                    stats[finalKey] = (int)Math.Round((target / partsIncreased - 1) * 100);
+                }
                 if (Stat.ActiveSkillAreaOfEffectRadius is var finalRadius)
                     stats[finalRadius] = SkillArea.Radius(baseRadius, AreaGet, spellArea, areaMore);
                 if (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal is var scaleKey)
@@ -727,6 +740,12 @@ public static partial class Game
                 if (Stat.SkillAreaOfEffectPlusPct is var areaKey)
                     stats[areaKey] = SkillArea.Increased(AreaGet, spellArea);
             }
+            // Fist of War's blow is the client's own: its ancestral_slam_big_hit_counter buff
+            // keeps the charge (Buff+0x40), counts the interval from its list (Buff+0x80: interval ms, max count;
+            // 0x141e0c9f0, null there crashed it) and on a use with a charge draws the ancestor and adds the blow's
+            // area (0x141e0cc20, 0x141b10c32). The server applies the blow's damage and area on the same rhythm (Combat).
+            FistOfWarCounter(player, id, effect, Get(Stat.SupportAncestralSlamBigHitMaxCount),
+                Get(Stat.AncestralSlamIntervalDuration));
             // The final secondary radius too (0x4879): Holy Sweep's hammer art scales to it over its base size
             // (0x1414f44b0, 0x1414f50e0), and at 0 the hammers were drawn at scale 0, never seen (live 2026-11-09).
             if (Get(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius) > 0
@@ -1976,6 +1995,31 @@ public static partial class Game
             () => PublishPlayerStats(player), $"0x01b3 player stats ({why})");
         await SendSkills(player, renewedAura);
         await SendPlayerEnergyShield(player);
+    }
+
+    /// <summary>BuffDefinitions ancestral_slam_big_hit_counter (invisible): the client's Fist of War charge for one
+    /// skill.</summary>
+    internal const ushort FistOfWarCounterBuffRow = 1553;
+
+    /// <summary>The counter buff of skill <paramref name="skillId"/>, while it carries Fist of War: one charge, its
+    /// interval the gem level's. Re-stated only when it changes (a new area or level), as the client keeps the charge
+    /// and its countdown itself; a new buff starts full on the client, so the server's interval starts over too.</summary>
+    static void FistOfWarCounter(Player player, ushort skillId, int effect, int maxCount, int intervalMs)
+    {
+        var buffs = player.Area.Buffs;
+        if (maxCount <= 0 || intervalMs <= 0)
+        {
+            if (buffs.Has(player.Id, FistOfWarCounterBuffRow, player.Id, tag: skillId))
+                buffs.Clear(player.Id, FistOfWarCounterBuffRow, player.Id, tag: skillId);
+            return;
+        }
+        ushort action = SkillsFor(player).ActionHash(effect) is ushort h ? h : (ushort)0;
+        var old = buffs.Get(player.Id, FistOfWarCounterBuffRow, player.Id, tag: skillId);
+        if (old?.List is [var ms, var max] && ms == (uint)intervalMs && max == (uint)maxCount) return;
+        player.FistOfWarAt.Remove(skillId);
+        buffs.Set(player.Id, new(FistOfWarCounterBuffRow, player.Id, SourceSkill: skillId,
+            ActiveSkill: action != 0 ? (skillId, action) : null, Stacks: (ushort)maxCount,
+            List: [(uint)intervalMs, (uint)maxCount], Tag: skillId));
     }
 
     // The player's skills again, and the removal of the ones the client still has whose gems left the equipment, in one
