@@ -279,7 +279,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Curse Mastery hinders enemies you curse with 15% reduced Movement Speed.
   Mine Mastery makes each armed mine raise damage taken and lower damage dealt by enemies near it, up to 10%.
   Elemental Mastery's chance to deal 300% of Physical Damage as a random element rolls per hit.
-  Mace Mastery gives Culling Strike to hits that stun.
+  Mace Mastery gives Culling Strike to melee and area hits that stun, not yet to projectile hits.
   Stun Mastery has a 25% chance to stun nearby enemies when you are stunned.
 - Life recovery that outpaces Righteous Fire, damaging ailments, ground degeneration or Blood Rage keeps Full Life.
   Righteous Fire and the damaging ailments are not checked in game yet.

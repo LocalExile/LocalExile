@@ -164,8 +164,9 @@ public static partial class Game
         if (playerStats.GetValueOrDefault(Stat.StunsHaveCullingStrike) + (own?.GetValueOrDefault(Stat.StunsHaveCullingStrike) ?? 0) <= 0
             || stun.Damage <= 0 || stun.Failed || cull.CannotKill)
             return cull;
-        if (!HitReaction.CanStun(m, now)) return cull;
-        if (random.NextDouble() * 100 >= HitReaction.Chance(stun, HitReaction.Threshold(m)))
+        // A monster that cannot be stunned now is not stunned by this hit later either, so the pre-roll and the stun agree.
+        if (!HitReaction.CanStun(m, now)
+            || random.NextDouble() * 100 >= HitReaction.Chance(stun, HitReaction.Threshold(m)))
         {
             stun = stun with { Failed = true };
             return cull;
