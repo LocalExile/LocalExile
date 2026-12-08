@@ -239,6 +239,17 @@ public static partial class Game
                 state.Mana.RecoverOver(ResourceEffectsTime(player),
                     player.Pools.Mana * (decimal)manaPercent / 100m, 1, ManaRecoupRate(PlayerStatValues(player).GetValueOrDefault));
         }
+        // Chaos Mastery: "Lose 10% of Life and Energy Shield when you use a Chaos Skill" (of maximum; Life stays at 1 or more).
+        if (activated && effect >= 0
+            && raw.GetValueOrDefault(Stat.LosePctOfLifeAndEnergyShieldWhenYouUseAChaosSkill) is > 0 and var lifeShieldPct
+            && player.PlayerLife > 0 && SkillsFor(player).HasType(effect, "Chaos"))
+        {
+            long lifeLoss = (long)player.PlayerMaxLife * Math.Min(lifeShieldPct, 100) / 100;
+            player.PlayerLife -= (uint)Math.Min(player.PlayerLife - 1L, lifeLoss);
+            double shieldCarry = 0;
+            player.EnergyShield.Lose(player.EnergyShield.Maximum * (long)Math.Min(lifeShieldPct, 100) / 100, ref shieldCarry);
+            player.Frames.Area?.Life.Resend(player);
+        }
         long loss = activated ? Math.Max(0, raw.GetValueOrDefault(Stat.LoseXManaWhenYouUseSkill)) : 0;
         if (activated && raw.GetValueOrDefault(Stat.LosePctOfManaWhenYouUseAnAttackSkill) is > 0 and var percent
             && (effect < 0 || SkillsFor(player).IsAttack(effect)))
