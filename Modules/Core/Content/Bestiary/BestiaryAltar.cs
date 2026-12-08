@@ -614,13 +614,18 @@ public static class BestiaryAltar
 
     static async Task CompleteAfterDelay(Player near, Altar altar, Ritual ritual)
     {
+        var instance = near.Instance;
         try
         {
-            await AreaDelay(Carrier(near, ritual) ?? near, 1.5);
-            if (Carrier(near, ritual) is not { } carrier) return;
+            await AreaDelay(Carrier(near, ritual, instance) ?? near, 1.5);
+            if (!CurrentGameWork || Carrier(near, ritual, instance) is not { } carrier) return;
             await CompleteRitual(carrier, altar, ritual);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException)
+        {
+            if (ReferenceEquals(altar.Active, ritual)) altar.Active = null;
+        }
+        finally
         {
             if (ReferenceEquals(altar.Active, ritual)) altar.Active = null;
         }
@@ -656,24 +661,49 @@ public static class BestiaryAltar
         // The last kill keeps the altar held (Ending) until it has resolved, only once all beasts finished spawning.
         bool last = !ritual.Spawning && !ritual.Ending && ritual.Alive.Count == 0;
         if (last) ritual.Ending = true;
+        var instance = kill.Player.Instance;
         kill.Later(async () =>
         {
-            if (Carrier(kill.Player, ritual) is { } now)
+            if (Carrier(kill.Player, ritual, instance) is { } now)
                 await SendEffect(now, kill.At, BestiaryEffects.SoulBurstAo, "released beast's soul");
-            // The body dissolves into the altar's blood, with whatever it summoned (Saqawal's whirlwinds …).
-            await AreaDelay(Carrier(kill.Player, ritual) ?? kill.Player, 1.5);
-            // Whoever is still here carries the updates: the killer may have left meanwhile.
-            if (Carrier(kill.Player, ritual) is not { } carrier) return;
-            await RemoveMonster(carrier, kill.Monster.ObjectId, "released beast's body dissolves");
-            await RemoveSummons(carrier, kill.Monster.ObjectId);
-            if (!last) return;
-            await CompleteRitual(carrier, altar, ritual);
+            // Never await the 1.5 s dissolve delay inside kill.Later (GameEvents.RunKill awaits Afterwards sequentially
+            // inside the combat/packet handler loop, which would stall lockstep ticks for 1.5 s per beast).
+            _ = FinishKillAfterDelay(kill.Player, instance, kill.Monster.ObjectId, altar, ritual, last);
         });
     }
 
+    static async Task FinishKillAfterDelay(Player near, InstanceState? instance, uint monsterId, Altar altar, Ritual ritual, bool last)
+    {
+        try
+        {
+            // The body dissolves into the altar's blood, with whatever it summoned (Saqawal's whirlwinds …).
+            await AreaDelay(Carrier(near, ritual, instance) ?? near, 1.5);
+            if (!CurrentGameWork) return;
+            // Whoever is still here carries the updates: the killer may have left meanwhile.
+            if (Carrier(near, ritual, instance) is not { } carrier) return;
+            await RemoveMonster(carrier, monsterId, "released beast's body dissolves");
+            await RemoveSummons(carrier, monsterId);
+            if (!last) return;
+            await CompleteRitual(carrier, altar, ritual);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException)
+        {
+            if (last && ReferenceEquals(altar.Active, ritual)) altar.Active = null;
+        }
+        finally
+        {
+            if (last && ReferenceEquals(altar.Active, ritual)) altar.Active = null;
+        }
+    }
+
     /// <summary>The client that carries a ritual's updates: the crafter while here, else anyone left in the instance.</summary>
-    static Player? Carrier(Player near, Ritual ritual) =>
-        Current(ritual.Owner) ? ritual.Owner : Clients(near).FirstOrDefault();
+    static Player? Carrier(Player near, Ritual ritual, InstanceState? instance = null)
+    {
+        instance ??= ritual.Owner.Instance ?? near.Instance;
+        if (Current(ritual.Owner) && (instance is null || ReferenceEquals(ritual.Owner.Instance, instance)))
+            return ritual.Owner;
+        return instance is not null ? LiveAreaPlayer(near, instance) : Clients(near).FirstOrDefault();
+    }
 
     /// <summary>GameEvents.PlayerLeaving: a ritual whose crafter leaves ends without spending the beasts, and the altar opens.
     /// The leaving client can no longer be sent to, so whoever remains carries the opening; with nobody left, the next
