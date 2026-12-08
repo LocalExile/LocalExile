@@ -80,6 +80,8 @@ internal static class CowardsTrial
         return -1;
     }
 
+    internal static bool UsesNativeLayout(Player player) => State(player) is not null;
+
     static Encounter? State(Player player)
     {
         if (player.Layout.Id != Area || player.Instance is not { } instance) return null;

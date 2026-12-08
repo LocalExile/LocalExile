@@ -54,21 +54,23 @@ public static class NessaMapStock
         var uniques = ClientTables.Table("UniqueMaps");
         var words = ClientTables.Table("Words");
         var visuals = ClientTables.Table("ItemVisualIdentity");
+        // MapStashUniqueMapInfo names each legendary map's 3.29 base: the tier-1 map key for all but The Beachhead's
+        // (MapWorldsHarbinger*) and The Tower of Ordeals (MapWorldsTrialmaster). The legacy MapWorlds bases named by
+        // Maps.Unique_WorldAreasKey are the ordinary area-named maps ("Maze Map"), which the 3.29 device refuses. The
+        // client finds the unique's area itself from the Base visual identity (UniqueMaps.ItemVisualIdentityKey).
+        var baseOf = new Dictionary<int, int>();
+        if (ClientTables.Has("MapStashUniqueMapInfo"))
+            foreach (var info in ClientTables.Table("MapStashUniqueMapInfo"))
+                if (info.IntOrNull("UniqueMap") is int um && info.IntOrNull("BaseItem") is int bi) baseOf.TryAdd(um, bi);
         foreach (var unique in uniques.GroupBy(r => r.Text("Name"))
             .Select(g => g.First()).OrderBy(r => r.Text("Name")))
         {
             int area = unique.Int("WorldAreasKey");
-            var match = byUniqueArea[area]
-                .Select(r => (Row: r, Type: items.Row(r.Int("BaseItemTypesKey"))))
-                .FirstOrDefault(p => p.Type is { Supported: true, Class: "Map" }
-                    && p.Type.Id.StartsWith("Metadata/Items/Maps/MapWorlds", StringComparison.Ordinal));
             string name = unique.Text("Name")!;
-            // 3.29's maps are the generic MapKeyTierN bases (MapStashUniqueMapInfo's BaseItem is the tier-1 one), so a
-            // unique map with no MapWorlds base of its own still gets one and can be created (`/item Mao Kun`).
-            var type = match.Type ?? (name == "Infused Beachhead" ? items.Find("MapWorldsHarbingerUber")
-                : name == "The Tower of Ordeals" ? items.Find("MapWorldsTrialmaster")
-                : items.Find("Metadata/Items/Maps/MapKeyTier1"));
+            var type = baseOf.TryGetValue(unique.Index, out int baseRow) ? items.Row(baseRow)
+                : items.Find("Metadata/Items/Maps/MapKeyTier1");
             if (type is not { Supported: true }) continue;
+            int tier = byUniqueArea[area].Select(r => r.Int("Tier")).DefaultIfEmpty(16).Max();
             uint word = words[unique.Int("WordsKey")].UInt("HASH32");
             var item = ItemCatalog.Create(type) with
             {
@@ -77,7 +79,7 @@ public static class NessaMapStock
             };
             if (FixedMod(word, items.Mods) is { } fixedMod)
                 item = item with { Mods = [.. item.Mods, fixedMod.Roll(ModSection.Explicit, Random.Shared)] };
-            result.Add(new(type, item, name, match.Type is null ? 16 : match.Row.Int("Tier"))
+            result.Add(new(type, item, name, tier)
                 { UniqueDropEnabled = !unique.Bool("IsDropDisabled") });
         }
         return result;

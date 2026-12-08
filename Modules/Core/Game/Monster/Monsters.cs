@@ -580,6 +580,16 @@ public static partial class Game
         byte level, MonsterRarity rarity, int x, int y, Action<uint> register) =>
         SpawnPackMonster(0, player, variety, level, rarity, x, y, log: false, alone: false, bulk: true, register: register);
 
+    static readonly Dictionary<uint, int>[] RandomImmunityEffects =
+    [
+        new() { [Stat.BaseCannotBeIgnited] = 1 },
+        new() { [Stat.BaseCannotBeChilled] = 1 },
+        new() { [Stat.BaseCannotBeFrozen] = 1 },
+        new() { [Stat.BaseCannotBeShocked] = 1 },
+        new() { [Stat.CannotBePoisoned] = 1 },
+        new() { [Stat.BaseCannotBeStunned] = 1 },
+    ];
+
     static async Task<uint> SpawnPackMonster(int packId, Player player, MonsterCatalog.Variety variety,
         byte level, MonsterRarity rarity, int x, int y, string? name = null, bool friendly = false, bool log = true, uint? damagedLife = null,
         MonsterModSet? mods = null, bool alone = true, bool? unrisen = null, float rotation = 0,
@@ -688,6 +698,9 @@ public static partial class Game
         {
             if (MapMonsterEffects(mapMods) is { Count: > 0 } mapStats)
                 mods = mods with { Effects = mods.Effects.Combine(mapStats) };
+            // "Monsters are Immune to a random Status Ailment or Stun" (Maelstrom of Chaos): one each, picked at its spawn.
+            if (mapMods.Get(Stat.MapMonstersImmuneToARandomStatusAilmentOrStun) > 0)
+                mods = mods with { Effects = mods.Effects.Combine(RandomImmunityEffects[Random.Shared.Next(RandomImmunityEffects.Length)]) };
             if (rarity == MonsterRarity.Unique)
             {
                 mods = ApplyTitanicCombatModifiers(mods, mapMods);

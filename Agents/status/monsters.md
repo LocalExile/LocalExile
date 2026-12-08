@@ -36,6 +36,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   scattered set on top of them (#668). The scattered packs stand only on cells the arrival can walk to, so the pockets
   a generated map's walk map walls off from the entrance get none: a pack standing in one was a monster the area
   counted and nobody could reach or kill.
+  A section-zero room point that names one of the area's packs by its Id stands that pack on top of the scattered set
+  (it does not count against the budget; #1169): Kaom's Stronghold's 32 `kaomwarriorpack` points, four Kaom warriors
+  each, in the boss room, whares, carvings and lavafall room.
   A map area adds a draw from the shared `chaos-*` pool to its Maps.dat signature packs, cut to the packs whose `Tags`
   suit the area's `AreaTypeTags`: before that Forbidden Woods had only `chaos-vendigo1` and every monster of the map was
   a Vendigo. The draw is the instance's one set of packs (`AreaPopulation.ForInstance`, asked for through

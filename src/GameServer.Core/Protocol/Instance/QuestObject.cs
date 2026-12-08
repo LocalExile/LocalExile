@@ -71,7 +71,7 @@ public sealed record QuestObject(int GridX, int GridY, IReadOnlyList<string> Com
 
     static readonly HashSet<string> Supported = ["Positioned", "BaseEvents", "Animated", "Transitionable", "InteractionAction", "MinimapIcon",
         "TriggerableBlockage", "Chest", "Stats", "ObjectMagicProperties", "NPC", "Movement", "StateMachine", "HarvestWorldObject",
-        "HeistRewardDisplay", "Pointer", "Buffs", "Functions", "ControlZone"];
+        "HeistRewardDisplay", "Pointer", "Buffs", "Functions", "ControlZone", "Preload"];
 
     /// <summary>Whether <see cref="Blob"/> can write a type with these deserialized components.</summary>
     public static bool CanSerialize(IReadOnlyList<string> components) =>
@@ -139,7 +139,7 @@ public sealed record QuestObject(int GridX, int GridY, IReadOnlyList<string> Com
                 case "HeistRewardDisplay": (RewardDisplay ?? RewardDisplayData.Empty).Write(w); break;
                 case "Pointer": (Pointer ?? PointerData.Empty).Write(w); break;
                 case "Buffs": w.U16(0); break;
-                // BaseEvents, Functions, ControlZone: no data.
+                // BaseEvents, Functions, ControlZone, Preload (slot 17 ret, Agents/docs/re/components.json): no data.
             }
         }
         if (Tasks.Count > byte.MaxValue) throw new ArgumentException("too many tasks");

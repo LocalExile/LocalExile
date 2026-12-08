@@ -403,6 +403,10 @@ public sealed class MapDevice
                 && string.Equals(baseArea.Name, uniqueArea.Name, StringComparison.Ordinal)
                 ? baseArea
                 : uniqueArea ?? baseArea;
+            // A unique map on a generic tier key plays at that key's tier, as its tooltip's Monster Level shows (unique
+            // maps drop at varied tiers in 3.29); a dedicated base (The Beachhead's) keeps its own area's level.
+            if (uniqueArea is not null && ReferenceEquals(area, uniqueArea) && _atlas?.TierOf(maps[0].TypeHash) is int keyTier)
+                area = uniqueArea with { Tier = keyTier, Level = MapLevel(keyTier) };
             if (area is null && _atlas?.TierOf(maps[0].TypeHash) is int tier)
             {
                 if (_atlas.Selected(character) is { } layout)
@@ -447,7 +451,17 @@ public sealed class MapDevice
                     return null;
                 }
             }
-            return new Opening(area, mods is null ? MapMods.None : _runs.Of(slots, mods)) { PantheonSoul = pantheonSoul };
+            var runMods = mods is null ? MapMods.None : _runs.Of(slots, mods);
+            // A map's own level stats: map_item_level_override sets the area level (the Synthesis unique maps: 81, Cortex
+            // 83), map_level_+ moves it (Hallowed Ground's -2 to +2).
+            if (runMods.Get(Stat.MapItemLevelOverride) is > 0 and var overrideLevel)
+                area = area with { Level = overrideLevel, Tier = Math.Clamp(overrideLevel - 67, 1, 16) };
+            if (runMods.Get(Stat.MapLevelPlus) is not 0 and var levelPlus)
+            {
+                int adjusted = Math.Clamp(area.Level + levelPlus, 1, 100);
+                area = area with { Level = adjusted, Tier = Math.Clamp(adjusted - 67, 1, 16) };
+            }
+            return new Opening(area, runMods) { PantheonSoul = pantheonSoul };
         }
         if (_runs.Match([.. slots.Select(s => s.BaseRow)]) is { } recipe && AreaOfWorld(recipe) is { } recipeArea)
             return new Opening(recipeArea, mods is null ? MapMods.None : _runs.OfRecipe(recipe, mods),

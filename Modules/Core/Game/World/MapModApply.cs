@@ -197,6 +197,14 @@ public static partial class Game
         Gain(Stat.MapMonstersAvoidPoisonBleedImpalePct, Stat.AvoidImpalePct);
         Gain(Stat.MapMonstersMaimOnHitPctChance, Stat.MaimOnHitPct);
         Gain(Stat.MapMonstersSpellsChanceToHinderOnHitPctChance, Stat.SpellsChanceToHinderOnHitPct);
+        // Unique map modifiers: The Vinktar Square's "Monsters are Unaffected by Shock", Pillars of Arun's "Monsters have
+        // 50% chance to avoid Ailments" and Whakawairua Tuahu's "50% reduced Effect of Curses on Monsters".
+        if (mods.Get(Stat.MapMonsterUnaffectedByShock) != 0)
+            extra[Stat.BaseCannotBeShocked] = 1;
+        foreach (uint avoid in (ReadOnlySpan<uint>)[Stat.AvoidIgnitePct, Stat.BaseAvoidChillPct, Stat.BaseAvoidFreezePct,
+            Stat.BaseAvoidShockPct, Stat.AvoidPoisonPct, Stat.AvoidBleedPct])
+            Gain(Stat.MapMonstersAvoidAilmentsPct, avoid);
+        Gain(Stat.MapMonstersCurseEffectPlusPct, Stat.CurseEffectOnSelfPlusPct);
         return extra;
     }
 
@@ -445,6 +453,55 @@ public static partial class Game
                     && drops.ScarabByFilter(rng, monsterLevel, t => t.Id.StartsWith(prefix, StringComparison.Ordinal), mods) is { } scarab)
                     yield return scarab;
             }
+        }
+    }
+
+    /// <summary>Whether <paramref name="m"/> is the map's own boss: a unique monster its run must kill (the area's
+    /// WorldAreas bosses), which the unique maps' "Unique Boss drops ..." modifiers name.</summary>
+    static bool IsMapBoss(Player player, SpawnedMonster m) =>
+        m.Rarity == MonsterRarity.Unique && m.Variety is { } variety && MapModsOf(player) is not null
+        && CompletionBosses(player.Layout.Id).Contains(variety.Row);
+
+    /// <summary>The 24 equipment classes <c>unique_map_boss_class_of_rare_items_to_drop</c> (0..23) names, in ItemClasses
+    /// row order: checked against Poorjoy's Asylum tooltips (0 Amulets, 11 Two Hand Swords, 13 Two Hand Maces, 14 Quivers,
+    /// 15 Belts, 19 Helmets), live 2026-12-03; poewiki lists the same 24.</summary>
+    static readonly string[] UniqueBossRareClasses =
+    [
+        "Amulet", "Ring", "Claw", "Dagger", "Wand", "One Hand Sword", "Thrusting One Hand Sword", "One Hand Axe",
+        "One Hand Mace", "Bow", "Staff", "Two Hand Sword", "Two Hand Axe", "Two Hand Mace", "Quiver", "Belt", "Gloves",
+        "Boots", "Body Armour", "Helmet", "Shield", "Sceptre", "Rune Dagger", "Warstaff",
+    ];
+
+    /// <summary>A unique map's boss rewards: "Unique Boss drops X additional Maps" (Caer Blaidd, Hallowed Ground), Death
+    /// and Taxes' additional Currency, The Putrid Cloister's divination cards (one per kill: poewiki gives no count) and
+    /// Poorjoy's Asylum's X additional Rare items of one class.</summary>
+    static IEnumerable<ItemDrops.Drop> UniqueMapBossDrops(Player player, SpawnedMonster m, Random rng, DropWeights? weights,
+        DropContext context)
+    {
+        if (MapModsOf(player) is not { } mods || !IsMapBoss(player, m)) yield break;
+        var drops = DropsFor(player);
+        int tier = MapRunOf(player)?.Area.Tier ?? 0;
+        for (int i = mods.Get(Stat.MapDisplayUniqueBossDropsXMaps); i > 0; i--)
+            if (drops.Map(m.Level, MonsterRarity.Unique, Math.Max(1, tier), rng, chanceFactor: 1_000_000) is { } map) yield return map;
+        for (int i = mods.Get(Stat.MapDeathAndTaxesBossDropsAdditionalCurrency); i > 0; i--)
+            if (drops.CurrencyDrop(m.Level, rng, weights, context) is { } currency) yield return currency;
+        if (mods.Get(Stat.MapUniqueBossDropsDivinationCards) > 0 && drops.Card(rng, m.Level, weights, context) is { } card)
+            yield return card;
+        int rares = mods.Get(Stat.UniqueMapBossNumberOfRareItemsToDrop);
+        int classIndex = mods.Get(Stat.UniqueMapBossClassOfRareItemsToDrop);
+        if (rares <= 0 || (uint)classIndex >= (uint)UniqueBossRareClasses.Length) yield break;
+        var catalog = ItemsFor(player);
+        var bases = catalog.All.Where(t => t is { Supported: true } && t.Class == UniqueBossRareClasses[classIndex]
+            && t.DropLevel <= m.Level && !t.Id.Contains("Talisman", StringComparison.Ordinal)).ToList();
+        if (bases.Count == 0) yield break;
+        var rolls = RollsFor(player);
+        int itemLevel = Math.Clamp(m.Level + ItemDrops.ItemLevelBonus(m.Rarity), 1, 100);
+        for (int i = 0; i < rares; i++)
+        {
+            var type = bases[rng.Next(bases.Count)];
+            var item = ItemCatalog.Create(type) with { ItemLevel = (byte)itemLevel };
+            if (rolls.Pool(type, item).Count == 0) continue;
+            yield return new(rolls.Roll(item, ItemRarity.Rare, rng) with { Identified = false }, type);
         }
     }
 

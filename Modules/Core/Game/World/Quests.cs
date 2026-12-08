@@ -437,6 +437,7 @@ public static partial class Game
         if (OlmecsSanctum.GateShown(player, transition) is bool olmecsShown) return olmecsShown;
         if (CowardsTrial.GateShown(player, transition) is bool cowardsShown) return cowardsShown;
         if (Sirus.GateShown(player, transition) is bool sirusShown) return sirusShown;
+        if (UniqueMapFloors.GateShown(player, id) is bool floorShown) return floorShown;
         if (DepravedTrinity.GateShown(player, id, transition) is bool shown) return shown;
         if (KitavaActFive.GateShown(player, transition) is bool kitavaShown) return kitavaShown;
         if (KitavaActTen.GateShown(player, transition) is bool finalKitavaShown) return finalKitavaShown;
