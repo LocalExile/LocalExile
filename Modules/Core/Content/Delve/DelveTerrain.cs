@@ -23,12 +23,14 @@ static class DelveTerrain
         byte destination = (byte)random.Next(10, 21);
         while (destination == previousFeature) destination = (byte)random.Next(10, 21);
         bool breach = false;
+        // Its own stream (from the trip's id), so the Breach roll leaves the shared draws, and the mines they made, as they were.
+        var breachRandom = new Random(plan.Id.GetHashCode());
         for (int i = 0; i < path.Count; i++)
         {
             int at = 10 + (path[i].Y * w + path[i].X) * 5;
             byte feature = i == 0 ? previousFeature : i == path.Count - 1 ? destination : (byte)random.Next(10, 21);
             // 3.28.0: a Breach room (DelveFeatures 8) sits on the way, one per trip, never on the start or the destination.
-            if (i > 0 && i < path.Count - 1 && !breach && BreachRoom(plan.Route[i].Depth, random)) { feature = BreachFeature; breach = true; }
+            if (i > 0 && i < path.Count - 1 && !breach && BreachRoom(plan.Route[i].Depth, breachRandom)) { feature = BreachFeature; breach = true; }
             terrain[at] = feature;
             if (i == 0) terrain[at + 4] = 1;
             if (i == 0) continue;
