@@ -30,7 +30,7 @@ public static partial class Game
             or VaalBladeFlurryEffect
             or VaalAncestralWarchiefEffect or "VaalDetonateDead" or VaalArcEffect or VaalBladeVortexEffect or VaalVenomGyreEffect or VaalReapEffect
             or VaalFlameblastEffect or VaalBlightEffect or VaalIceShotEffect
-            or VaalFirestormEffect or VaalIceNovaEffect
+            or VaalFirestormEffect or VaalIceNovaEffect or VaalStormCallEffect
             || IsVaalMinion(id) || TimedVaalAuraBuffRows.ContainsKey(id);
     }
     static double VaalResourceTime(Player player) => player.LeavingArea && player.RampageTransferAt is double frozen
