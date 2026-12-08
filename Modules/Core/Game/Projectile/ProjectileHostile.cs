@@ -35,7 +35,7 @@ public static partial class Game
     public static ProjectileUse MonsterProjectileUse(ProjectileSession session, uint id, SpawnedMonster m, MonsterAttack a,
         SkillCatalog.MonsterProjectileInfo projectile, int action, uint? aimedActor = null,
         (int X, int Y)? orderedAim = null, ushort sequence = MonsterActionSequence, (int X, int Y)? releasedFrom = null,
-        bool turn = false)
+        bool turn = false, bool hideVisual = false)
     {
         var player = session.Player;
         if (a.Effect == 4548)
@@ -125,16 +125,29 @@ public static partial class Game
         {
             // Each Greust spear already rolled its speed at the animation release.
             SpeedVariationPercent = greustBarrage ? 0 : Math.Clamp(SkillStat(Stat.ProjectileSpeedVariationPlusPct), 0, 99),
+            HideVisual = profile.HideVisual || hideVisual,
         };
         if (a.Effect == 5572 && a.Summon is not null)
             profile = profile with { DirectDamage = false, EndArea = null };
         if (!profile.Lobbed)
+        {
+            bool alwaysPierce = nativeEffect == LitaniusCurseNova
+                || EffectStat(Stat.AlwaysPierce) != 0 || EffectStat(Stat.ArrowsAlwaysPierce) != 0
+                || SkillStat(Stat.AlwaysPierce) != 0 || SkillStat(Stat.ArrowsAlwaysPierce) != 0;
+            int pierce = alwaysPierce ? -1 : Math.Clamp(profile.Pierce
+                + EffectStat(Stat.ProjectileNumberOfTargetsToPierce) + EffectStat(Stat.ArrowNumberOfTargetsToPierce)
+                + SkillStat(Stat.ProjectileNumberOfTargetsToPierce) + SkillStat(Stat.ArrowBaseNumberOfTargetsToPierce), 0, 64);
+            int fork = EffectStat(Stat.ProjectilesFork) != 0 || EffectStat(Stat.ArrowsFork) != 0 || SkillStat(Stat.ProjectilesFork) != 0
+                ? Math.Clamp(1 + EffectStat(Stat.NumberOfAdditionalForksBase) + SkillStat(Stat.NumberOfAdditionalForksBase), 1, 4)
+                : profile.Fork;
             profile = profile with
             {
-                Chain = Math.Clamp(EffectStat(Stat.NumberOfChains), 0, 256),
+                Chain = Math.Clamp(EffectStat(Stat.NumberOfChains) + SkillStat(Stat.NumberOfChains), 0, 256),
                 TerrainChainChance = Math.Clamp(EffectStat(Stat.ProjectileChainFromTerrainChancePct), 0, 100),
-                Pierce = nativeEffect == LitaniusCurseNova || EffectStat(Stat.AlwaysPierce) != 0 || SkillStat(Stat.AlwaysPierce) != 0 ? -1 : profile.Pierce,
+                Pierce = pierce,
+                Fork = fork,
             };
+        }
         if (!profile.Lobbed && SkillStat(Stat.FixedProjectileSpread) != 0) profile = NativeVolley(profile, SkillStat);
         if (a.Effect == 6184)
         {
@@ -379,13 +392,14 @@ public static partial class Game
     public static void LaunchMonsterProjectile(Player player,
         uint id, SpawnedMonster m, MonsterAttack a, SkillCatalog.MonsterProjectileInfo projectile, int action,
         (int X, int Y)? orderedAim = null, double? releaseAt = null, ushort sequence = MonsterActionSequence,
-        bool turn = false, (int X, int Y)? releasedFrom = null)
+        bool turn = false, (int X, int Y)? releasedFrom = null, bool hideVisual = false)
     {
         var session = ProjectilesFor(player);
         session.Advance();
         session.Schedule(releaseAt is { } at ? ProjectileRuntime.Time(at) : session.Runtime.Now,
             () => MonsterActionCurrent(player, id, m, action) && !InGracePeriod(player),
-            () => MonsterProjectileUse(session, id, m, a, projectile, action, orderedAim: orderedAim, sequence: sequence, turn: turn, releasedFrom: releasedFrom));
+            () => MonsterProjectileUse(session, id, m, a, projectile, action, orderedAim: orderedAim, sequence: sequence,
+                turn: turn, releasedFrom: releasedFrom, hideVisual: hideVisual));
     }
 
     static void LaunchMonsterFireballSpiral(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
