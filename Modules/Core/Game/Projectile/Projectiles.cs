@@ -1127,6 +1127,11 @@ public static partial class Game
             return result;
         }
 
+        // Whose stats decide a monster's block: a totem's or a trap's own, the player's for his own shot and for his Mirage
+        // Archer's (live 2026-12-08: the Attack mastery's your_attacks_cannot_be_blocked did not reach the mirage's arrows).
+        IReadOnlyDictionary<uint, int> BlockAttacker(ProjectileOffense shot) =>
+            shot.Mirage ? StatSourceValues(Player) : shot.ActualCaster ?? StatSourceValues(Player);
+
         ProjectileHitResult HitPlayerProjectile(ProjectileDamage contact, ProjectileOffense shot,
             SpawnedMonster target, Random random)
         {
@@ -1151,8 +1156,8 @@ public static partial class Game
             var attacker = !shot.Spell && (target.Effects.BlockChance > 0
                 || projectileContact && target.Effects[Stat.TriggerChargeAdditionalBlockChanceAgainstProjectilesPct] > 0)
                 && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect))
-                ? shot.ActualCaster ?? StatSourceValues(Player) : null;
-            if (MonsterBlocks(target, random, shot.Spell, at, shot.SkillStats, attacker ?? shot.ActualCaster ?? StatSourceValues(Player),
+                ? BlockAttacker(shot) : null;
+            if (MonsterBlocks(target, random, shot.Spell, at, shot.SkillStats, attacker ?? BlockAttacker(shot),
                     projectile: projectileContact, playerId: Player.Id, weaponClass: shot.WeaponClass, weaponLocal: shot.WeaponLocal))
                 return ProjectileHitResult.Blocked;
             // Select the profile only for an accepted contact, before this hit can apply Blind or other ailments.
