@@ -80,6 +80,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Far Shot, Endless Munitions and Occupying Force; Inquisitor Instruments of Zeal; Chieftain Ngamahu, Flame's Advance;
   Occultist Vile Bastion and Unhallowed Rite; Elementalist Liege of the Primordial; Gladiator More Than Skill; Guardian
   Marshal of Divinity; Saboteur Pyromaniac, Demolitions Specialist and Bomb Specialist.
+- Ascendancy notables read through the generic stat handlers (not checked in game): Trickster Soul Drinker,
+  Necromancer Bone Barrier, Reliquarian The Sacred Chalice and Fidelitas' Spike, and the Ascendant's Pathfinder,
+  Slayer and Trickster options.
 - A descendancy node's gold refund (1x a node's gold; statically traced in the client, not checked live).
 - Scion's Reliquarian options: Elevore's Life on suppressing spell damage, Ahn's Might's accuracy, Polaric
   Devastation's Ash and Frost, Al Dhih's 4-second warcry cooldown (the client's too) and Vaal Caress's Onslaught on
