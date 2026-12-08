@@ -200,6 +200,7 @@ public static partial class Game
             [EnergyBladeItem(player, row, item)]),
             $"0x00bf inventory {s.InventoryId}: item {item.Id} with a gem in socket {s.Socket}");
         if (ItemModStats.EquipmentRows.Contains(row)) await SendEquipment(player, items);
+        await GameEvents.RunInventoryChanged(player, row);
     }
 
     // The gem one level up, or null with the reason it cannot level: the "+" (0x31) answers with the reason and Level Up All
@@ -461,6 +462,7 @@ public static partial class Game
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
             items.NextRevision(PlayerInventories.Cursor), [], [held]), $"0x00bf cursor: hold gem {held.Id}");
         if (ItemModStats.EquipmentRows.Contains(row)) await SendEquipment(player, items);
+        await GameEvents.RunInventoryChanged(player, row);
     }
 
     // Removing a physical source is an explicit deactivation, unlike town travel or a temporary actor restriction.

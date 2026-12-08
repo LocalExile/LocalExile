@@ -481,9 +481,7 @@ public static class MercenaryEquipment
         var modStats = ItemModStats.Sum(equipped, Program.Items.Mods);
         foreach (var (k, v) in modStats)
             stats[k] = ActorScale.Saturate((long)stats.GetValueOrDefault(k) + v);
-        // Local patch (2026-12-08), carried from 0.7.2: The Untouched Soul's "for each Empty <colour> Socket on any
-        // Equipped Item" stats count the sockets of the mercenary's own equipment; the player's stat assembly does the
-        // same for the player (Progression.cs), but this path never called it — the mercenary wore the necklace for nothing.
+        // Apply empty-socket pool bonuses (e.g. The Untouched Soul) from the mercenary's equipped items.
         EmptySocketPools.Apply(equipped, stats);
         // The players' auras reaching it (Game.AllyAuraStats): part of its stats, so its combat and its Defence panel agree.
         if (receivedAuras is not null)
