@@ -280,13 +280,25 @@ static class AbyssLich
             case "Weapon": items.AddRange(Gear(WeaponClasses)); break;
             default: items.AddRange(Gear(JewelleryClasses)); break;
         }
+        // poewiki (Abyssal Depths): each chest adds "an additional valuable reward depending on the chest type": a unique of
+        // its category for Arms, Armour and Trinkets, valuable currency (Divine Orb, Orb of Annulment) for the Coffer. The
+        // page also lists 3.30's Weaving chest, so which version it describes is not confirmed: ESTIMATED. Skitterlock: none listed.
+        var bonus = chest.Kind switch
+        {
+            "Armour" => drops.UniqueDrop(level, rng, t => ArmourClasses.Contains(t.Class)),
+            "Weapon" => drops.UniqueDrop(level, rng, t => WeaponClasses.Contains(t.Class)),
+            "Jewellery" => drops.UniqueDrop(level, rng, t => JewelleryClasses.Contains(t.Class)),
+            "Currency" => drops.CurrencyDrop(level, rng, excludeScrolls: true, accepts: t => t.Id is CurrencyEffects.DivineOrb or CurrencyEffects.OrbOfAnnulment),
+            _ => null,
+        };
+        if (bonus is not null) items.Add(bonus);
         for (int i = 0; i < items.Count; i++)
         {
             double angle = i * 2.399963229728653, radius = 7 + Math.Sqrt(i) * 2;
             var at = player.Layout.Near(((int)Math.Round(chest.X + Math.Cos(angle) * radius), (int)Math.Round(chest.Y + Math.Sin(angle) * radius)));
             var ground = new WorldItemObject(at.X, at.Y, items[i].Item);
             uint id = player.Instance.Ground.Add(ground, player);
-            placed.Add((id, ground, $"Abyssal Lich {chest.Kind} chest drops {items[i].Type.Name}"));
+            placed.Add((id, ground, $"Abyssal Lich {chest.Kind} chest drops {items[i].Type.Name} ({items[i].Item.Rarity})"));
         }
         return placed;
     }
