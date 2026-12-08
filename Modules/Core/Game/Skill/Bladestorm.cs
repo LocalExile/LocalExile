@@ -65,6 +65,19 @@ public static partial class Game
     static int SandstormBlindLess(SpawnedMonster monster) =>
         SandstormBlinds.TryGetValue(monster, out var blind) ? blind.Less : 0;
 
+    static void SetMonsterAreaBlind(GameArea area, uint owner, SpawnedMonster enemy, object source, int less, ushort tag,
+        ushort row = FlaskGrounds.BlindedBuffRow)
+    {
+        if (less > 0) SandstormBlinds.GetOrCreateValue(enemy).Set(source, less);
+        else if (SandstormBlinds.TryGetValue(enemy, out var blind)) blind.Set(source, 0);
+
+        uint id = enemy.ObjectId;
+        if (!area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, enemy)) return;
+        if (less > 0) area.Buffs.Set(id, new(row, owner, Tag: tag));
+        else area.Buffs.Clear(id, row, owner, tag: tag);
+        enemy.PresentationChanged?.Invoke();
+    }
+
     public sealed partial class ProjectileSession
     {
         sealed record Bladestorm(Visual Visual, ProjectileVector Origin, ProjectileVector Destination, long Start,
@@ -219,17 +232,7 @@ public static partial class Game
 
         void SetStormBlind(GameArea area, SpawnedMonster enemy, int less, object? source = null,
             ushort row = FlaskGrounds.BlindedBuffRow, ushort tag = (ushort)BuffTag.BladestormBlind)
-        {
-            source ??= this;
-            if (less > 0) SandstormBlinds.GetOrCreateValue(enemy).Set(source, less);
-            else if (SandstormBlinds.TryGetValue(enemy, out var blind)) blind.Set(source, 0);
-
-            uint target = enemy.ObjectId;
-            if (!area.Monsters.TryGetValue(target, out var current) || !ReferenceEquals(current, enemy)) return;
-            if (less > 0) area.Buffs.Set(target, new(row, Player.Id, Tag: tag));
-            else area.Buffs.Clear(target, row, Player.Id, tag: tag);
-            enemy.PresentationChanged?.Invoke();
-        }
+            => SetMonsterAreaBlind(area, Player.Id, enemy, source ?? this, less, tag, row);
 
         void ClearBladestormBlind()
         {

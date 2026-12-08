@@ -169,7 +169,7 @@ public static partial class Game
     // does not take the frame the Move claims.
     public static bool LockstepPlayerFree(Player player, double at, bool forMove = false)
     {
-        if (ShieldChargeTraveling(player, at)) return false;
+        if (ShieldChargeTraveling(player, at) || VaalCycloneHolds(player, at)) return false;
         if (!MeleeRepeatAllowsMove(player, at)) return false;
         if (at >= player.LockstepBusyUntil) return true;
         if (!player.Connection.LockstepClient) return false;

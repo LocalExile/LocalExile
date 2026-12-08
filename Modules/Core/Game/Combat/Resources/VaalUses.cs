@@ -27,10 +27,12 @@ public static partial class Game
         return id is "VaalGroundSlam" or "VaalColdSnap" or "VaalFireball" or "VaalSpark" or "VaalMoltenStrike" or "VaalFireTrap" or "VaalSweep" or VaalReaveEffect
             or VaalImmortalCallEffect or VaalArcticArmourEffect or VaalRejuvenationTotemEffect or VaalRighteousFireEffect
             or "VaalHaste" or "VaalSmite" or "VaalHeavyStrike" or VaalMoltenShellEffect or VaalLightningWarpEffect
+            or VaalBladeFlurryEffect or VaalCycloneEffect or VaalFlickerStrikeEffect or VaalLightningStrikeEffect
             or VaalAncestralWarchiefEffect or "VaalDetonateDead" or VaalArcEffect or VaalBladeVortexEffect or VaalVenomGyreEffect or VaalReapEffect
             or VaalBurningArrowEffect or VaalCausticArrowEffect or VaalLightningArrowEffect or VaalPowerSiphonEffect
             or VaalSpectralThrowEffect or VaalSplitArrowEffect or VaalRainOfArrowsEffect
             or VaalFlameblastEffect or VaalBlightEffect or VaalIceShotEffect
+            or VaalFirestormEffect or VaalIceNovaEffect or VaalStormCallEffect
             || IsVaalMinion(id) || TimedVaalAuraBuffRows.ContainsKey(id);
     }
     static double VaalResourceTime(Player player) => player.LeavingArea && player.RampageTransferAt is double frozen
@@ -256,8 +258,14 @@ public static partial class Game
         return activeUntil;
     }
 
-    static bool VaalAdmissionCurrent(Player player, VaalUseReservation paid) => CurrentGameRules
-        && ReferenceEquals(player.VaalUse, paid) && player.OwnedCombatState is RampageWorld world
+    static bool VaalAdmissionCurrent(Player player, VaalUseReservation paid) =>
+        ReferenceEquals(player.VaalUse, paid) && VaalPaymentOwnerCurrent(player, paid);
+
+    static bool RetainedVaalPaymentCurrent(Player player, VaalUseReservation paid, ushort skill, int effect) =>
+        paid.Executed && paid.Skill == skill && paid.Effect == effect && VaalPaymentOwnerCurrent(player, paid);
+
+    static bool VaalPaymentOwnerCurrent(Player player, VaalUseReservation paid) => CurrentGameRules
+        && paid.Epoch == player.ProjectileEpoch && player.OwnedCombatState is RampageWorld world
         && ReferenceEquals(world.SourceOwner, AscendancyPolicies.SourceOwner(player))
         && player.OwnedCombatWorker.Current(CombatLifetime!, world.SourceOwner, world, paid.WorkGeneration)
         && (!paid.RageConverted || Stat.VaalAttackRageCostInsteadOfSoulsPerUse is var conversion

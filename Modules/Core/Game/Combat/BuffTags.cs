@@ -21,4 +21,5 @@ public enum BuffTag : ushort
     BloodAndSand,
     BladestormBlind,
     VoidstormBlind,
+    VaalBladeFlurryBlind,
 }

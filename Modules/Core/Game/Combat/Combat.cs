@@ -3013,6 +3013,8 @@ public static partial class Game
         bool blight = aimedPulse is not null && IsBlightChannel(SkillsFor(player).EffectId(gem.Effect));
         bool scorchingRay = aimedPulse is not null && IsScorchingRay(SkillsFor(player).EffectId(gem.Effect));
         int rayInterruption = player.ActionInterruptionGeneration;
+        bool vaalFlurry = SkillsFor(player).EffectId(gem.Effect) == VaalBladeFlurryEffect;
+        int flurryInterruption = player.ActionInterruptionGeneration;
         var incinerate = aimedPulse?.Incinerate;
         bool stormBurst = aimedPulse is not null && IsStormBurst(SkillsFor(player).EffectId(gem.Effect));
         bool firstStagePaid = snipe || initialCostPaid && (flameblast is not null || deathWish is not null || scorchingRay || incinerate is not null);
@@ -3114,6 +3116,7 @@ public static partial class Game
                 if (divine is not null && (blocked || divine.Interruption != player.ActionInterruptionGeneration)
                     || storm is not null && (blocked || !StormbindChannelCurrent(player, storm))
                     || flameblast is not null && (blocked || flameblast.Interruption != player.ActionInterruptionGeneration)
+                    || vaalFlurry && (blocked || flurryInterruption != player.ActionInterruptionGeneration)
                     || scorchingRay && (blocked || rayInterruption != player.ActionInterruptionGeneration)
                     || incinerate is not null && (blocked || incinerate.Interruption != player.ActionInterruptionGeneration)
                     || aimedPulse?.StormBurst is { } burst && (blocked || burst.Interruption != player.ActionInterruptionGeneration))
@@ -3131,6 +3134,15 @@ public static partial class Game
                 if (SupportedChannelSeconds(player, skillId) is not double interval)
                 { SetChannelSkill(player, 0, now); player.ChannelGeneration++; player.PaidChannel = null; return; }
                 player.NextChannelHitAt = Math.Max(player.NextChannelHitAt, now - 0.05) + interval;
+                if (vaalFlurry)
+                {
+                    if (TickVaalBladeFlurry(player, generation, now))
+                    {
+                        await EndPaidChannel(now);
+                        return;
+                    }
+                    continue;
+                }
                 if (flameblast is not null)
                 {
                     await TickFlameblast(player, flameblast, now, firstStagePaid, overheatPerThree, lycia);
@@ -3607,6 +3619,7 @@ public static partial class Game
         Func<uint, (int X, int Y), bool>? targetFilter = null, int extraStunThresholdReduction = 0, int extraStunDurationPct = 0,
         int extraKnockbackDistancePct = 0, bool removeStunAndKnockback = false, bool offHandWeapon = false,
         int extraCriticalIncrease = 0, IReadOnlyList<uint>? additionalStrikeTargets = null,
+        VaalUseReservation? savedVaalPayment = null, VaalFlickerCuts? flickerCuts = null,
         double hitAndAilmentMore = 1, Action<uint>? onDirectHit = null, bool allowMeleeSplash = true,
         BoneshatterContact? boneshatter = null, InfernalBlowUse? infernalBlast = null,
         double? strikeSeconds = null, int extraShockChance = 0, CascadeBurst cascadeBurst = CascadeBurst.None,
@@ -3622,6 +3635,7 @@ public static partial class Game
             singleStrikeTarget, onHit, scheduledSession, cryExerted, addedChaos, baseChaos, hammer, brandedTarget,
             extraCriticalIncrease, targetFilter, extraStunThresholdReduction, extraStunDurationPct, extraKnockbackDistancePct,
             removeStunAndKnockback, offHandWeapon, retainedAttack: retainedAttack, additionalStrikeTargets: additionalStrikeTargets,
+            savedVaalPayment: savedVaalPayment, flickerCuts: flickerCuts,
             hitAndAilmentMore: hitAndAilmentMore, onDirectHit: onDirectHit, allowMeleeSplash: allowMeleeSplash,
             boneshatter: boneshatter, infernalBlast: infernalBlast, strikeSeconds: strikeSeconds,
             extraShockChance: extraShockChance, cascadeBurst: cascadeBurst,
@@ -3644,6 +3658,7 @@ public static partial class Game
         int extraKnockbackDistancePct = 0, bool removeStunAndKnockback = false, bool offHandWeapon = false,
         RetainedAreaAttack? retainedAttack = null, ShieldCrushUse? shieldUse = null,
         IReadOnlyList<uint>? additionalStrikeTargets = null,
+        VaalUseReservation? savedVaalPayment = null, VaalFlickerCuts? flickerCuts = null,
         double hitAndAilmentMore = 1, Action<uint>? onDirectHit = null, bool allowMeleeSplash = true,
         BoneshatterContact? boneshatter = null, InfernalBlowUse? infernalBlast = null,
         double? strikeSeconds = null, int extraShockChance = 0, CascadeBurst cascadeBurst = CascadeBurst.None,
@@ -3683,6 +3698,7 @@ public static partial class Game
                 Hammer = hammer, RetainedAttack = retainedAttack, ShieldUse = shieldUse,
                 Boneshatter = boneshatter, InfernalBlast = infernalBlast, FlurryRelease = flurryRelease,
                 Lacerate = lacerate, TriggeredSpellSource = triggeredSpellSource, IncinerateWave = incinerateWave,
+                SavedVaalPayment = savedVaalPayment, FlickerCuts = flickerCuts,
 
                 SuspendExtraAreas = suspendExtraAreas, SuspendedSpell = suspendedSpell,
                 OnHit = onHit, OnDirectHit = onDirectHit, ScheduledSession = scheduledSession, ProjectileImpact = projectileImpact,
@@ -3987,7 +4003,7 @@ public static partial class Game
 
     static MonsterHit? ApplyMonsterHitCoreLocked(Player player, SpawnedMonster m, int damage,
         bool? rampageSource, IReadOnlyDictionary<uint, int>? playerStats, (int X, int Y)? allyAt,
-        Cull cull, IReadOnlyDictionary<uint, int>? cullPlayer, int chaosDamage, ImpaleContact? impale = null,
+        Cull cull, IReadOnlyDictionary<uint, int>? cullPlayer, int chaosDamage, ImpaleContact? impale = null, bool hitAvoidanceResolved = false,
         bool bypassesShell = false, bool ignoresProximityShield = false, bool? ownHit = null, bool hitContact = true,
         Player? reapHitOwner = null, bool critical = false, Action? onAccepted = null)
     {
@@ -3999,7 +4015,7 @@ public static partial class Game
         // A proximity shield rejects hits outside the ring. Whole-hit avoidance is separate from type avoidance.
         if (!ignoresProximityShield && (MapEssences.ProximityShieldBlocksLocked(player, m, allyAt)
             || MonsterProximityShieldBlocksLocked(player, m, allyAt, hitContact))) return null;
-        if (damage > 0 && AvoidsMonsterHit(m)) return null;
+        if (!hitAvoidanceResolved && damage > 0 && AvoidsMonsterHit(m)) return null;
         onAccepted?.Invoke();
         double hitNow = ProjectileWorldTime(player);
         if (hitContact && damage >= 0 && m.Hostile && !m.Invulnerable && (ownHit ?? (allyAt is null)))
@@ -4186,6 +4202,7 @@ public static partial class Game
 
     static int ActiveSkillStunAvoidance(Player player, double now)
     {
+        if (VaalCycloneHolds(player, now)) return 100;
         var active = CurrentActiveSkillImmunity(player, now, includeStunAvoidanceRepeats: true);
         if (active is not null && now < active.StunUntil) return 100;
         if (player.PaidChannel is { } channel && PaidChannelCurrent(player, channel))
@@ -4209,7 +4226,7 @@ public static partial class Game
     /// <summary>Whether the player is actively executing a skill that cannot be knocked back
     /// (<c>skill_cannot_be_knocked_back</c>).</summary>
     public static bool ActiveSkillCannotBeKnockedBack(Player player, double now) =>
-        (CurrentActiveSkillImmunity(player, now) is { CannotBeKnockedBack: true })
+        VaalCycloneHolds(player, now) || CurrentActiveSkillImmunity(player, now) is { CannotBeKnockedBack: true }
         || PaidChannelHasSkillStat(player, Stat.SkillCannotBeKnockedBack);
 
     static bool InSpellCast(Player player, double now) =>

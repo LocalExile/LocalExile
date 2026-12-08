@@ -52,7 +52,8 @@ public static partial class Game
         ushort skillId = state.SkillId;
         var gem = state.Gem;
 
-        state.PaidVaal = SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is null ? null : player.VaalUse;
+        state.PaidVaal = SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is null ? null
+            : overlay.SavedVaalPayment ?? player.VaalUse;
         state.HitPlan = SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality);
         if (overlay.TriggeredSpellSource?.CapturedSpellBase is { } capturedBase && state.HitPlan.Kind == SkillHitKind.Spell)
             state.HitPlan = state.HitPlan with { SpellBase = capturedBase };
@@ -301,9 +302,9 @@ public static partial class Game
             ? GroundSlamWave.Direction(state.From, state.To) : default;
 
         state.Centre = shieldWaves is { } shieldArea ? shieldArea.Origin
-            : state.KatabasisStrike || state.FlickerStrike || overlay.ContactTargets is not null || overlay.InfernalBlast is not null
+            : state.KatabasisStrike || state.FlickerStrike || state.EffectId == VaalBladeFlurryEffect || overlay.ContactTargets is not null || overlay.InfernalBlast is not null
                 || state.Swordstorm && overlay.RetainedAttack is not null || IsSmite(gem.Effect) && overlay.SingleStrikeTarget is null ? state.To
-            : state.Wave || state.VaalSlam || state.Bladestorm || state.VaalSweep ? state.From
+            : state.Wave || state.VaalSlam || state.Bladestorm || state.VaalSweep || state.EffectId == VaalCycloneEffect ? state.From
             : state.Spell ? SpellCentre(player, gem.Effect, state.From, state.To)
             : MeleeAreaCentre.Of(SkillsFor(player).ActionHash(gem.Effect), state.From, state.To,
                 state.Radius + MeleeSkillReach(player, state.Weapon, gem.Effect, state.SkillStats));
