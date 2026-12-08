@@ -3321,6 +3321,7 @@ public static partial class Game
             int heldEffect = player.LockstepSkill.Held
                 ? GemSkillEffects(player).FirstOrDefault(g => g.Id == player.LockstepSkill.Skill).Effect : -1;
             var animated = AnimatedCastDefinition(player, heldEffect);
+            if (animated is not null && AnimatedGroundTargetHidden(player, targetId)) return;
             bool keepTarget = animated is null && player.LockstepSkill.KeepObjectTarget;
             if (player.Area.Monsters.TryGetValue(targetId, out var monster))
             {

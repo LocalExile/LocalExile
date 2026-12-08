@@ -87,6 +87,12 @@ public static partial class Game
             player.LockstepSkill.Clear(finishChannel: true);
             if (SkillsFor(player).IsGemSkill(skill) || skill == SkillCatalog.FirstSkillId)
             {
+                int effect = SkillsFor(player).IsGemSkill(skill)
+                    ? GemSkillEffects(player).FirstOrDefault(g => g.Id == skill).Effect : -1;
+                var animated = AnimatedCastDefinition(player, effect);
+                // An inaccessible equipment click must not become an untargeted cast or proxy placement.
+                if (animated is not null && AnimatedGroundTargetHidden(player, target)) return;
+
                 var m = player.Area.Monsters.GetValueOrDefault(target);
                 if (m is not { Hostile: true, Dead: false, OwnerId: null } && GroundPlaceableGemSkill(player, skill))
                 {
@@ -94,9 +100,7 @@ public static partial class Game
                         player.LockstepSkill.Press(cell, null, skill, flags, target != player.Id && LockstepRepeats(player, skill));
                     return;
                 }
-                int effect = SkillsFor(player).IsGemSkill(skill)
-                    ? GemSkillEffects(player).FirstOrDefault(g => g.Id == skill).Effect : -1;
-                var animatedAim = AnimatedCastDefinition(player, effect) is { } animated
+                var animatedAim = animated is not null
                     ? AnimatedObjectAim(player, animated, target) : null;
                 var aim = m?.Walk.Position(AreaTime(player)) ?? animatedAim ?? here;
                 bool keepTarget = animatedAim.HasValue || target != player.Id && m is (null or { Dead: true })

@@ -54,25 +54,20 @@ public static partial class Game
             return new(0, null, equipment);
         }
         byte Slot(Item item) => AnimatedItemSlot(player, definition, gem, item);
-        bool Visible(uint id)
-        {
-            var origin = player.Instance.Ground.Origin(id);
-            return (origin.Shared || ReferenceEquals(origin.By, player)) && !player.Instance.Ground.AllocatedToOther(id, player);
-        }
         bool supportsBlades = definition.Id is "AnimateWeapon" or "AnimateWeaponAltY" or JorrhastAnimateWeaponEffect;
         bool rangedBlade = definition.Id == "AnimateWeaponAltY";
         bool explicitTarget = target != 0 && target != player.Id;
         if (explicitTarget && supportsBlades
             && LingeringBladeForAnimate(player, aim, double.PositiveInfinity, rangedBlade, target) is { } targetedBlade)
             return targetedBlade;
-        if (explicitTarget && !Visible(target)) return null;
+        if (explicitTarget && !GroundItemVisibleTo(player, target)) return null;
         var ground = explicitTarget ? player.Instance.Ground.Get(target) : null;
         if (explicitTarget && ground is null) return null;
         uint id = explicitTarget ? target : 0;
         if (ground is null)
         {
             var found = player.Instance.Ground.Within(aim.X, aim.Y, radius, p => Slot(p.Item) != 0)
-                .Where(p => Visible(p.Id)).OrderBy(p => Dist((p.Item.GridX, p.Item.GridY), aim)).FirstOrDefault();
+                .Where(p => GroundItemVisibleTo(player, p.Id)).OrderBy(p => Dist((p.Item.GridX, p.Item.GridY), aim)).FirstOrDefault();
             id = found.Id; ground = found.Item;
             if (supportsBlades
                 && LingeringBladeForAnimate(player, aim,
@@ -145,6 +140,9 @@ public static partial class Game
         return (origin.Shared || ReferenceEquals(origin.By, player))
             && !player.Instance.Ground.AllocatedToOther(target, player);
     }
+
+    static bool AnimatedGroundTargetHidden(Player player, uint target) =>
+        player.Instance.Ground.Get(target) is not null && !GroundItemVisibleTo(player, target);
 
     static (int X, int Y)? AnimatedObjectAim(Player player, SummonCatalog.Definition definition, uint target)
     {
