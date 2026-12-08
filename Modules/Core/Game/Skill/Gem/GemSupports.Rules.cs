@@ -1723,9 +1723,13 @@ public static partial class Game
     public static GameServer.Core.World.DamagePacket SupportedHitFrom(SupportedHitInputs inputs, bool suppress,
         long additionalIncreased = 0) => SupportedHitFrom(inputs, suppress, default(DamageRange), additionalIncreased);
 
+    // A failed chance-only roll resolves to the same conversion; returning the same inputs keeps the callers'
+    // ReferenceEquals shortcut, so the hit is not rebuilt for that target.
     internal static SupportedHitInputs ResolveRandomElementInputs(SupportedHitInputs inputs, Random random) =>
         inputs.Conversion.HasRandomElementGain
-            ? inputs with { Conversion = inputs.Conversion.ResolveRandomElement(random) }
+        && inputs.Conversion.ResolveRandomElement(random) is var resolved
+        && !ReferenceEquals(resolved, inputs.Conversion)
+            ? inputs with { Conversion = resolved }
             : inputs;
 
     static DamagePacket SupportedHitFrom(SupportedHitInputs inputs, bool suppress,
