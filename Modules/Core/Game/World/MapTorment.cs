@@ -658,6 +658,8 @@ public static partial class MapTorment
         if (id == 0 || kill.Player.Instance is null) return;
         Game.QueueMartyrExplosionLocked(kill.Player, id, kill.Monster, kill.At);
         Game.QueueMonsterDeathGroundLocked(kill.Player.Area, id, kill.Monster, kill.At);
+        Game.ApplyUnionOfSoulsOnDeathLocked(kill.Player.Area, id, kill.Monster);
+        Game.QueueMonsterBeaconBlastOnDeathLocked(kill.Player, id, kill.Monster, kill.At, Game.AreaTime(kill.Player));
         if (!Areas.TryGetValue(kill.Player.Instance, out var area)) return;
         Mark? mark;
         bool spirit;

@@ -269,7 +269,8 @@ public sealed class PlayerElementalAilments
                 double fire = settings.AllDamageCanIgnite ? baseHit.MinTotal : baseHit[DamageType.Fire].Min;
                 Add(Kind.Ignite, fire * .9 * (critical ? MonsterCriticalAilmentMultiplier : 1)
                     * Math.Max(0, 1 + settings.IgniteDamageFinalPct / 100.0) * Math.Max(0, 1 + ((settings.SourceStats?.Invoke(Stat.BurnDamagePlusPct) ?? 0)
-                        + (long)settings.IgniteDamageIncreasedPct) / 100d),
+                        + (long)(settings.SourceStats?.Invoke(Stat.IgniteDamagePlusPct) ?? 0)
+                        + settings.IgniteDamageIncreasedPct) / 100d),
                     4 * SourceFactor(Stat.ActiveSkillIgniteDurationPlusPctFinal));
             }
             if (maxLife == 0) return;

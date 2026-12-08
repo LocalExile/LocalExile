@@ -492,6 +492,8 @@ public sealed class MonsterModCatalog
         Stat.ProjectileDamagePlusPctMaxAsDistanceTravelledIncreases,
         Stat.CyclingDamageResistancePct, Stat.BaseActorScalePlusPct,
         Stat.SelfWitherDurationPlusPct, Stat.Hexproof, Stat.ReflectHexesChancePct,
+        Stat.LifeLeechSpeedPlusPct, Stat.IgniteDamagePlusPct,
+        Stat.ActorScalePlusPctGrantedToPackMembersOnDeath, Stat.MaximumLifePlusPctGrantedToPackMembersOnDeath,
         MapHiddenLifeStat, MapHiddenDamageStat,
     };
 
@@ -526,6 +528,8 @@ public sealed class MonsterModCatalog
         "MonsterModBurningGroundOnDeath", "MonsterModBurningGroundOnDeathSanctum", "MonsterModBurningGroundTrail",
         "MonsterModChilledGroundOnDeath", "MonsterModShockedGroundOnDeath", "MonsterModShockedGroundTrail",
         "MonsterModApplyRandomMark",
+        "MonsterModStrongerMinions",
+        "MonsterModFlameBeacon", "MonsterModFrostBeacon", "MonsterModLightningBeacon",
     ];
 
     /// <summary>Whether a monster mod can be honoured (the pool's filter, and the PR's table). A mod with a buff, a
