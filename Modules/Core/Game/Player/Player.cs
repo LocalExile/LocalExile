@@ -1486,6 +1486,19 @@ public static partial class Game
         return (dissolutionActive, burnLoss, trapLoss);
     }
 
+    // The Life a positive non-flask recovery is clamped to this step, mirrored from PetrifiedBlood.RecoverLife:
+    // Petrified Blood's Low Life, a "cannot recover above X%" ceiling, or the unreserved maximum.
+    static uint NonFlaskRecoveryCeiling(Player player, int ceilingPct)
+    {
+        uint maximum = player.PlayerUnreservedLife;
+        int pct = ceilingPct > 0 ? ceilingPct : PetrifiedBlood.CeilingPctOf?.Invoke(player) ?? 100;
+        if (player.PetrifiedBlood.Active)
+            maximum = Math.Min(maximum, PetrifiedBlood.LowLifeMaximum(player));
+        if (PetrifiedBlood.LifeCeiling(player, pct) is uint ceiling)
+            maximum = Math.Min(maximum, ceiling);
+        return maximum;
+    }
+
     static void StartResourceRecovery(Player player, PlayerUpdatesState updates)
     {
         ResetDotRounding(player);
@@ -1898,8 +1911,27 @@ public static partial class Game
                         player.PlayerLife = lifeAfter -= payment;
                         if (payment > 0) player.RecentEvents.Record(StatConditions.SpentLife, now);
                     }
+                    // Blood Rage and other life degeneration that the recovery above already covers: at the cap, or at
+                    // Petrified Blood's Low Life / a "cannot recover above X%" ceiling, cancel the whole-point loss
+                    // instead of wasting the recovery and then subtracting the damage, which made the client's predicted
+                    // Life flicker between the ceiling and one below (an S→C 0x1b1 every frame). The DoT still ran (Energy
+                    // Shield, mana, GameEvents.PlayerDamageOverTime and the recharge delay); only its life share is netted
+                    // against the recovery. Below the ceiling the old step stays, so the client's regeneration prediction
+                    // is still corrected by the usual update. The comparison uses the unmitigated rate, so a step is netted
+                    // only when the recovery covers even the worst case of that rate.
+                    double rawDotLoss = (player.Degens.Physical + player.Degens.Elemental + player.Degens.Other)
+                        * seconds * trapTakenFactor;
+                    uint recoveryCeiling = NonFlaskRecoveryCeiling(player, recoveryCeilingPct);
+                    bool atCap = lifeAfter >= lifeCap;
+                    bool atCeiling = lifeAfter == recoveryCeiling && lifeBefore <= recoveryCeiling;
+                    // Petrified Blood blocks non-flask recovery entirely at or above Low Life, so only a flask can hold
+                    // the full pool there. At its Low Life boundary the regeneration is what fills the last point.
+                    double coveringRecovery = (atCap && player.PetrifiedBlood.Active ? 0 : nonFlaskLife) + life;
+                    bool netDotLoss = !dissolutionActive && !HardcoreProgressBlocked(player)
+                        && player.Degens.RawChaos == 0 && trapLoss > 0
+                        && (atCap || atCeiling) && rawDotLoss <= coveringRecovery;
                     // Trap degeneration can kill; keep the same current-owner recovery and death publication gates.
-                    if (lifeTrap > 0 && !HardcoreProgressBlocked(player))
+                    if (!netDotLoss && lifeTrap > 0 && !HardcoreProgressBlocked(player))
                     {
                         uint targetAfterTrap = dissolutionActive
                             ? Math.Min(lifeAfter, lifeCap)
@@ -1912,7 +1944,7 @@ public static partial class Game
                     // same death gates as trap degeneration.
                     double pbLoss = player.PetrifiedBlood.Take(now);
                     if (InGracePeriod(player)) pbLoss = 0;
-                    lifeLost = lifeBurn > 0 || lifeTrap > 0 || tinctureLifeDrain > 0 || pbLoss > 0
+                    lifeLost = lifeBurn > 0 || (!netDotLoss && lifeTrap > 0) || tinctureLifeDrain > 0 || pbLoss > 0
                         || player.BladefallTrarthus is { PaysLife: true, Ended: false };
                     if (pbLoss > 0 && lifeAfter > 0 && !HardcoreProgressBlocked(player))
                     {
