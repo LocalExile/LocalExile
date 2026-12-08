@@ -139,18 +139,24 @@ public static partial class Game
         if (remaining <= 0) return;
         var recipientStats = CharacterPlayerStats(recipient);
         if (ChargeTriggers.CannotGain(type, recipientStats.GetValueOrDefault)) return;
-        var session = ChargesOf(recipient);
-        var limits = session.Limits(type);
-        int targetCount = Math.Min(limits.Maximum, donorHeld);
-        if (session.Effective(type) >= targetCount) return;
-        double syncedRemaining = Math.Max(session.State.Remaining(type, recipientNow),
-            Math.Min(remaining, limits.DurationMs / 1000.0));
-        session.State.Restore([new(type, targetCount, syncedRemaining * session.State.ExpiryRate)], recipientNow);
-        if (session.Refresh(recipientNow).CountsChanged)
+        bool wake = false;
+        using (ProjectileMutation(recipient))
         {
-            ChargePoolRefreshes.GetOrCreateValue(recipient).Pending = true;
-            WakeCharges(recipient);
+            var session = ChargesOf(recipient);
+            if (session.Converted(type)) return;
+            var limits = session.Limits(type);
+            int targetCount = Math.Min(limits.Maximum, donorHeld);
+            if (session.Effective(type) >= targetCount) return;
+            double syncedRemaining = Math.Max(session.State.Remaining(type, recipientNow),
+                Math.Min(remaining, limits.DurationMs / 1000.0));
+            session.State.Restore([new(type, targetCount, syncedRemaining * session.State.ExpiryRate)], recipientNow);
+            if (session.Refresh(recipientNow).CountsChanged)
+            {
+                ChargePoolRefreshes.GetOrCreateValue(recipient).Pending = true;
+                wake = true;
+            }
         }
+        if (wake) WakeCharges(recipient);
     }
 
     static void SyncPlayerChargeStateLocked(Player donor, Player recipient, ChargeType type, double donorNow)
