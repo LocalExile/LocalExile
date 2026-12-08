@@ -887,6 +887,13 @@ public static partial class Game
             ScheduleVaalFlameblast(player, gem, state.To, state.Sequence, vaalFlameCast, context.SwingAt ?? AreaTime(player), state.VaalUse, state.Current);
             return CompleteSupportedUse(true);
         }
+        if (state.VaalUse is not null && state.SpellCastMs is int firestormCast && SkillsFor(player).EffectId(gem.Effect) == VaalFirestormEffect)
+        {
+            double releaseAt = (context.SwingAt ?? AreaTime(player)) + firestormCast / 1000d
+                * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+            return CompleteSupportedUse(ProjectilesFor(player).ScheduleVaalFirestorm(gem, state.From, state.To, state.Sequence, releaseAt,
+                () => state.Current() && player.ActionInterruptionGeneration == state.RecoveryGeneration, state.VaalUse));
+        }
         if (state.VaalUse is not null && state.SpellCastMs is int vaalBlightCast && SkillsFor(player).EffectId(gem.Effect) == VaalBlightEffect)
         {
             ScheduleVaalBlight(player, gem, state.To, vaalBlightCast, context.SwingAt ?? AreaTime(player), state.VaalUse, state.Current);
