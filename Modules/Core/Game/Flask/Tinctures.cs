@@ -426,9 +426,19 @@ public static partial class Game
             double drainFrom = now - seconds, drain = 0;
             double Rate() => Tinctures.BurnPerSecond(effects.BurnStacks, maximum, ignored);
             PriorityQueue<(Tinctures.Active Active, int Steps), (double At, byte Slot)>? due = null;
-            foreach (var active in effects.ActiveSnapshot())
-                if (active.NextBurnAt <= now)
-                    (due ??= new()).Enqueue((active, 0), (active.NextBurnAt, active.Slot));
+            if (deactivateAt > 0 && stacksBefore >= deactivateAt)
+            {
+                deactivatedIds ??= [];
+                DeactivateAllTincturesLocked(player, now, recoveryStats,
+                    $"reached {deactivateAt} Mana Burn", allowLinger: true, deactivatedIds);
+                statsChanged = true;
+            }
+            else
+            {
+                foreach (var active in effects.ActiveSnapshot())
+                    if (active.NextBurnAt <= now)
+                        (due ??= new()).Enqueue((active, 0), (active.NextBurnAt, active.Slot));
+            }
             while (due is not null && due.TryDequeue(out var entry, out var time))
             {
                 var active = entry.Active;

@@ -242,9 +242,25 @@ public static partial class Game
     static int BleedingKillFlaskChargesPct(Player player, bool inflictedBleed) => inflictedBleed
         ? PlayerStatValues(player).GetValueOrDefault(Stat.EnemiesYouBleedGrantFlaskChargesPlusPct) : 0;
 
-    static int MarkedKillFlaskGain(Player player, SpawnedMonster monster) =>
-        monster.MarkCastersAtDeath?.Contains(player.Id) == true
-            ? PlayerStatValues(player).GetValueOrDefault(Stat.FlaskChargesGainedFromMarkedEnemyPlusPct) : 0;
+    static bool MonsterHasElementalAilmentAtDeath(SpawnedMonster monster, double now) =>
+        monster.Ignites.Burning || monster.Ignites.DiedBurning
+        || monster.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0
+        || monster.Ailments.Shattered || (monster.FrozenAtDeath ?? monster.Ailments.FrozenAtDeath(now))
+        || (monster.ShockedAtDeath ?? monster.Ailments.ShockedAtDeath(now))
+        || monster.RuleAilments.Magnitude((int)AlternateKind.Scorch, now) > 0
+        || monster.RuleAilments.Magnitude((int)AlternateKind.Brittle, now) > 0
+        || monster.RuleAilments.Magnitude((int)AlternateKind.Sap, now) > 0;
+
+    static int MarkedKillFlaskGain(Player player, SpawnedMonster monster)
+    {
+        bool marked = monster.MarkCastersAtDeath?.Contains(player.Id) == true;
+        bool elementalAilment = MonsterHasElementalAilmentAtDeath(monster, ProjectileWorldTime(player));
+        if (!marked && !elementalAilment) return 0;
+        var stats = PlayerStatValues(player);
+        long total = (marked ? stats.GetValueOrDefault(Stat.FlaskChargesGainedFromMarkedEnemyPlusPct) : 0L)
+            + (elementalAilment ? stats.GetValueOrDefault(Stat.FlaskChargesPlusPctFromEnemiesWithStatusAilments) : 0L);
+        return ActorScale.Saturate(total);
+    }
 
     static Task GainKillCharges(Player player, MonsterRarity rarity, string why, int grantedPct, int killIncrease = 0)
     {

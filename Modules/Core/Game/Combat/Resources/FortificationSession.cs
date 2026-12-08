@@ -91,6 +91,12 @@ public sealed class FortificationSession
         return result;
     }
 
+    public int TakeExpiredStacks(double now)
+    {
+        Read(now);
+        return State.TakeExpiredStacks();
+    }
+
     public bool Hit(double now, decimal rawDamage, decimal maximumLife,
         GameServer.Core.Protocol.Instance.MonsterRarity rarity, Func<uint, int> get, Random random)
     {
