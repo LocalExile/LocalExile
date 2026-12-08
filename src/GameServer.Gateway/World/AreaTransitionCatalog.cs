@@ -449,6 +449,7 @@ public static class AreaTransitionCatalog
                         Type: teleportType)
                         { TeleportTo = target, Kind = 1, Label = LabelHash(e.Label), SourceType = o.Type, LayoutDisabled = !e.Enabled, Feature = e.Feature, StateMachine = teleportSm });
                     notes.Add($"{what}: teleport{e.Number}{(e.Enabled ? "" : "disabled")}{(e.Label is null ? "" : "-" + e.Label)} to ({target.X}, {target.Y}) within the area ({e.Why})");
+                    placed[^1] = placed[^1] with { TeleportNumber = e.Number };
                     break;
                 case ExitKind.Teleport:
                     notes.Add($"{what}: teleport{e.Number} ({e.Why}), not created");
