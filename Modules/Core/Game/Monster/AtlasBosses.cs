@@ -76,6 +76,7 @@ static class AtlasBosses
     internal const int BulletHellEffect = 6111;
     internal const int ElderMeleeEffect = 406;
     internal const int SiphonEffect = 9058;
+    internal const int SuperSiphonEffect = 9061;
     internal const int SlammingTentaclesEffect = 9062;
     internal const int ExpandingNovaEffect = 9066;
     internal const int DoomProjectileEffect = 9351;
@@ -121,6 +122,11 @@ static class AtlasBosses
     internal const int EaterDashSlamCastEffect = 10555;
     internal const int EaterDisintegrateBeamEffect = 7381;
     internal const int EaterOmegaTentaclesEffect = 8269;
+    internal const int EaterTentacleCrossEffect = 10259;
+    internal const int EaterTentacleCrossAlternateEffect = 10260;
+    internal const int EaterTentacleArcEffect = 10262;
+    internal const int EaterTentacleArcAlternateEffect = 10263;
+    internal const int EaterTentacleUberEffect = 10264;
     internal const int EaterBonkedEffect = 8257;
     internal const int EaterDashSlamEffect = 7383;
     internal const int EaterSlamEffect = 7392;
@@ -136,6 +142,7 @@ static class AtlasBosses
     internal const int ExarchPushFlameWallEffect = 12183;
     internal const int ExarchBugMortarEffect = 4563;
     internal const int ExarchLanternExplosionEffect = 7396;
+    internal const int ExarchLanternExplosionUberEffect = 7397;
     internal const int ExarchDashSlashEffect = 7372;
 
     // Maven & Nucleus GrantedEffects (MavenMemoryGame 11736 intentionally omitted: client ActionTypes 1100 dereferences null ArenaMiddle).
@@ -176,6 +183,7 @@ static class AtlasBosses
     internal const int FearFissureSlamEffect = 12648;
     internal const int FearLeapEffect = 10577;
     internal const int FearLeapAttackEffect = 7644;
+    internal const int FearAimBeamEffect = 8354;
     internal const int FearGigaBeamEffect = 12663;
     internal const int FearBeamBarrageEffect = 4587;
     internal const int FearOrbShatterEffect = 7662;
@@ -442,7 +450,7 @@ static class AtlasBosses
     // Disjoint 0x4000+ skill ID ranges per boss family.
     internal static readonly int[] ShaperEffects = [ShaperMeleeEffect, CelestialBeamEffect, AcceleratingProjectilesEffect,
         FlickerSlamEffect, RetreatEffect, BulletHellEffect];
-    internal static readonly int[] ElderEffects = [ElderMeleeEffect, SiphonEffect, SlammingTentaclesEffect,
+    internal static readonly int[] ElderEffects = [ElderMeleeEffect, SiphonEffect, SuperSiphonEffect, SlammingTentaclesEffect,
         ExpandingNovaEffect, DoomProjectileEffect, ProjectileSpellcastEffect];
     internal static readonly int[] SirusEffects = [SirusBeamBlastEffect, SirusCorridorBlastEffect, SirusCircleMazeEffect,
         SirusCircleMaze2Effect, SirusCircleMaze3Effect, SirusCircleMaze4Effect, SirusCircleMaze5Effect, SirusMultiBeamEffect,
@@ -453,11 +461,12 @@ static class AtlasBosses
         BlackStarFireLeapEffect, BlackStarFireLeapImpactEffect, BlackStarColdCascadeEffect, BlackStarCometBarrageEffect,
         BlackStarCometImpactEffect, BlackStarLaserSpearsEffect];
     internal static readonly int[] EaterEffects = [UniqueMeleeEffect, EaterDashEffect, EaterDashSlamCastEffect,
-        EaterDisintegrateBeamEffect, EaterOmegaTentaclesEffect, EaterBonkedEffect, EaterDashSlamEffect, EaterSlamEffect,
-        EaterDoomLaserEffect, EaterTentacleSlamEffect, EaterUltimateNukeEffect];
+        EaterDisintegrateBeamEffect, EaterOmegaTentaclesEffect, EaterTentacleCrossEffect, EaterTentacleArcEffect, EaterBonkedEffect, EaterDashSlamEffect, EaterSlamEffect,
+        EaterDoomLaserEffect, EaterTentacleSlamEffect, EaterUltimateNukeEffect,
+        EaterTentacleCrossAlternateEffect, EaterTentacleArcAlternateEffect, EaterTentacleUberEffect];
     internal static readonly int[] ExarchEffects = [FireUniqueMeleeEffect, ExarchBugBarrageCastEffect, ExarchMurderLanternCastEffect,
         ExarchDashSlashCastEffect, ExarchFireWallEffect, ExarchSummonFlameWallEffect, ExarchPushFlameWallEffect,
-        ExarchBugMortarEffect, ExarchLanternExplosionEffect, ExarchDashSlashEffect];
+        ExarchBugMortarEffect, ExarchLanternExplosionEffect, ExarchDashSlashEffect, ExarchLanternExplosionUberEffect];
     internal static readonly int[] MavenEffects = [MavenProjectileEffect, MavenLaserBarrageEffect,
         MavenCannonCastEffect, MavenCircleSlamCastEffect, MavenCircleSlamEffect, MavenColdCannonEffect,
         MavenSuperFireEffect, MavenSuperFireImpactEffect, MavenCollapseVolatilesEffect];
@@ -470,7 +479,7 @@ static class AtlasBosses
         FearStompEffect, FearSolarNovaEffect, FearFissureProjEffect, FearFissureSlamEffect, FearLeapEffect,
         FearLeapAttackEffect, FearGigaBeamEffect, FearBeamBarrageEffect, FearOrbShatterEffect, FearBigStompEffect,
         FearSpearThrowEffect, FearSpearThrowLowLifeEffect, FearFissureCastEffect, FearBigStompCastEffect, FearSolarOrbsEffect,
-        FearSolarOrbsFewEffect, FearSolarOrbsManyEffect, FearBurningGroundEffect, FearStompWaveEffect];
+        FearSolarOrbsFewEffect, FearSolarOrbsManyEffect, FearBurningGroundEffect, FearStompWaveEffect, FearAimBeamEffect];
     /// <summary>The uber's kit: its spear throws are the UBER rows (AngerBossUBER grants no 3908/3915), in the same
     /// slots so every other skill keeps its id.</summary>
     internal static readonly int[] FearUberEffects = [.. FearEffects.Select(e => e switch
@@ -602,7 +611,7 @@ static class AtlasBosses
         bool melee = effect == BasicEffect(variety) && MeleeLike(variety);
         var damage = catalog.HitDamage(effect, level);
         if (IsSirus(variety)) damage = SirusDamage(effect, min, max);
-        else if (damage.MaxTotal <= 0 && effect is not (CelestialBeamEffect or SiphonEffect or FearGigaBeamEffect))
+        else if (damage.MaxTotal <= 0 && effect is not (CelestialBeamEffect or SiphonEffect or SuperSiphonEffect or FearGigaBeamEffect))
             damage = DamagePacket.Of(DamageType.Physical, min, max);
         double seconds = melee ? Math.Max(0.3, variety.AttackMs / 1000.0) : Math.Max(0.3, catalog.CastTimeMs(effect) / 1000.0);
         double reach = melee ? variety.AttackRange : 45;
@@ -730,11 +739,12 @@ static class AtlasBosses
         public int AstralAvalancheStacks;
         public bool MavenNoRegenActive;
         public double MavenNoRegenUntil;
-        public int SearingRuneStacks;
+        public bool OnSearingRune;
         public double SearingRuneUntil;
         public bool EaterDrowning;
         /// <summary>In an Incarnation of Fear's orb: zangerboss_orb_degen's cannot_recover_life and no_energy_shield_recovery.</summary>
         public bool FearOrbFire;
+        public int InescapableDoomStacks;
     }
 
     static readonly Store<Player, PlayerEffectState> PlayerEffects = new();
@@ -762,8 +772,19 @@ static class AtlasBosses
             sources[Stat.LifeRegenerationRatePlusPct] = sources.GetValueOrDefault(Stat.LifeRegenerationRatePlusPct) - 100;
             sources[Stat.EnergyShieldRegenerationRatePlusPct] = sources.GetValueOrDefault(Stat.EnergyShieldRegenerationRatePlusPct) - 100;
         }
-        if (state.SearingRuneStacks > 0 && state.SearingRuneUntil > now)
-            sources[Stat.BaseFireDamageResistancePct] = sources.GetValueOrDefault(Stat.BaseFireDamageResistancePct) - Math.Min(state.SearingRuneStacks, 10) * 2;
+        if (state.OnSearingRune)
+        {
+            sources[Stat.CannotRecoverLife] = sources.GetValueOrDefault(Stat.CannotRecoverLife) + 1;
+            sources[Stat.NoEnergyShieldRecovery] = sources.GetValueOrDefault(Stat.NoEnergyShieldRecovery) + 1;
+        }
+        if (state.SearingRuneUntil > now)
+        {
+            sources[Stat.BaseMaximumFireDamageResistancePct] = sources.GetValueOrDefault(Stat.BaseMaximumFireDamageResistancePct) - 5;
+            sources[Stat.TravelSkillCooldownSpeedPlusPctFinalFromFireRune] = -50;
+        }
+        if (state.InescapableDoomStacks > 0)
+            sources[Stat.BaseDamageTakenPlusPct] = sources.GetValueOrDefault(Stat.BaseDamageTakenPlusPct)
+                + 5 * state.InescapableDoomStacks;
         if (state.EaterDrowning)
             sources[Stat.MovementVelocityPlusPct] = sources.GetValueOrDefault(Stat.MovementVelocityPlusPct) - 35;
         if (state.FearOrbFire)
@@ -863,15 +884,16 @@ static class AtlasBosses
         state.AstralAvalancheStacks = 0;
         state.MavenNoRegenActive = false;
         state.MavenNoRegenUntil = 0;
-        state.SearingRuneStacks = 0;
+        state.OnSearingRune = false;
         state.SearingRuneUntil = 0;
         state.EaterDrowning = false;
         state.FearOrbFire = false;
+        state.InescapableDoomStacks = 0;
         if (player.Closed) return;
         foreach (ushort row in new[] { ZanaBubbleBuffRow, HungerDrowningRow, BlackStarSunlightRow, BlackStarMoonlightRow,
             MavenPunishmentRow, MavenMemoryGameDegenRow, ExarchSearingRuneRow, ExarchCauterisedRow, EaterDrowningRow,
             EaterLivewireRow, EaterLaserRow, DreadTraumaRow, NeglectBeamDebuffRow, FearBeamDebuffRow, FearOrbFireRow })
-            player.Area.Buffs.Clear(player.Id, row);
+            player.Area.Buffs.ClearRow(player.Id, row);
     }
 
     /// <summary>Clears Atlas effect state only for players currently in <paramref name="area"/>, so stopping one area's
