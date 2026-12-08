@@ -57,21 +57,24 @@ public static partial class Game
 
     /// <summary>Stun Mastery (<c>stun_nearby_enemies_when_stunned_chance_%</c>): rolled once per stun, a success stuns every
     /// living hostile monster within <see cref="Slayer.NearbyRadius"/> with a plain stun (base duration, always lands).
-    /// Call under the Monsters lock.</summary>
-    static void StunNearbyEnemiesWhenStunnedLocked(Player player, double now, int chancePct)
+    /// Call under the Monsters lock. Returns whether it queued any monster's 0x1d1 on the minion outbox.</summary>
+    static bool StunNearbyEnemiesWhenStunnedLocked(Player player, double now, int chancePct)
     {
-        if (chancePct <= 0 || player.PlayerLife == 0 || player.RageRetired) return;
+        if (chancePct <= 0 || player.PlayerLife == 0 || player.RageRetired) return false;
         var rng = AreaRng(player);
-        if (!RandomRolls.Chance(Math.Min(chancePct, 100), 100, rng)) return;
+        if (!RandomRolls.Chance(Math.Min(chancePct, 100), 100, rng)) return false;
         var at = player.Walk.Position(now);
         var stun = new StunHit(1, Guaranteed: true);
+        bool queued = false;
         foreach (var (id, m) in player.Area.MonstersNear(at, Slayer.NearbyRadius))
         {
             if (!m.Hostile || m.Dead || m.Life == 0 || Dist(at, m.Walk.Position(now)) > Slayer.NearbyRadius) continue;
-            if (HitReaction.TryFlinch(m, stun, now, rng))
-                player.Minions.OutputQueue.Add(new([], $"0x01d1 monster 0x{id:x} TakeHit recovery", id, m,
-                    PlayerMinions.OutputKind.Flinch, m.FlinchUntil, m.ActionGeneration));
+            if (!HitReaction.TryFlinch(m, stun, now, rng)) continue;
+            player.Minions.OutputQueue.Add(new([], $"0x01d1 monster 0x{id:x} TakeHit recovery", id, m,
+                PlayerMinions.OutputKind.Flinch, m.FlinchUntil, m.ActionGeneration));
+            queued = true;
         }
+        return queued;
     }
 
     /// <summary>Grants Arcane Surge on kill when <c>gain_arcane_surge_on_kill_chance_%</c> succeeds.</summary>

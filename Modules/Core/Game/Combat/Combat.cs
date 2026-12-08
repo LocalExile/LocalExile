@@ -4281,7 +4281,8 @@ public static partial class Game
     public static Task SendFlinch(Player player, uint id,
         SpawnedMonster m, StunHit stun, bool log) => SendMonsterFlinch(player, id, m, stun, log);
 
-    public sealed record PlayerRecoveryIntent(int Epoch, int Action, double Until, float Seconds);
+    // StunnedNearby: Stun Mastery queued 0x1d1s of nearby monsters on the minion outbox, sent after the player's own.
+    public sealed record PlayerRecoveryIntent(int Epoch, int Action, double Until, float Seconds, bool StunnedNearby = false);
 
     sealed record SpellWindup(int Action, int Recovery, int Epoch, double Until);
     static readonly RuleTable<Player, SpellWindup> SpellWindups = new();
@@ -4415,7 +4416,7 @@ public static partial class Game
             Get(WardBreakEffects.StunRecoverySource));
         if (Get(Stat.GainAdrenalineForXMsPer100MsStunDurationOnYou) is > 0 and var adrenalinePer100)
             AdrenalineOnStunnedLocked(player, now, seconds, adrenalinePer100);
-        StunNearbyEnemiesWhenStunnedLocked(player, now, Get(Stat.StunNearbyEnemiesWhenStunnedChancePct));
+        bool stunnedNearby = StunNearbyEnemiesWhenStunnedLocked(player, now, Get(Stat.StunNearbyEnemiesWhenStunnedChancePct));
         bool uninterruptible = ActiveSkillCannotBeInterrupted(player, now);
         int action = uninterruptible ? player.ActionCount : Interlocked.Increment(ref player.ActionCount);
         bool wasCharging = IsShieldChargeActive(player);
@@ -4435,7 +4436,7 @@ public static partial class Game
             }
         }
         RecordIncomingHitTriggers(player, 0, now, stunned: true, attacker: attacker);
-        return new(player.ProjectileEpoch, action, player.HitRecovery.Until, seconds);
+        return new(player.ProjectileEpoch, action, player.HitRecovery.Until, seconds, stunnedNearby);
     }
 
     public static async Task SendPlayerHitRecovery(Player player, PlayerRecoveryIntent recovery)
@@ -4444,8 +4445,8 @@ public static partial class Game
         {
             return PlayerHitRecoveryRecordLocked(player, recovery, AreaTime(player));
         });
-        // Stun Mastery's stuns of nearby enemies queue their 0x1d1s on the minion outbox.
-        if (CurrentGameWork && player.Minions.OutputQueue.Count > 0) await PublishMinionOutcomes(player);
+        // Stun Mastery's stuns of nearby enemies queued their 0x1d1s on the minion outbox.
+        if (recovery.StunnedNearby && CurrentGameWork) await PublishMinionOutcomes(player);
     }
 
     // The recovery's 0x1d1, written in its send gate (under conn.Monsters). The client's TakeHit handler (0x141e9c700) ends
