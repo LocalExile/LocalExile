@@ -1103,7 +1103,10 @@ public static partial class Game
         int life = Get(Stat.KillingBlowConsumesCorpseRestoreXLife);
         int mana = Get(Stat.KillingBlowConsumesCorpseRestoreXMana);
         if (life > 0 && player.PlayerLife > 0 && !LifeRecovery.NonLeechBlocked(Get))
-            player.PlayerLife = (uint)Math.Min(player.PlayerMaxLife, (long)player.PlayerLife + life);
+        {
+            double carry = 0;
+            player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife, life, ref carry);
+        }
         if (mana > 0 && player.PlayerLife > 0 && !ManaRecoveryBlocked(player, ProjectileWorldTime(player)))
             player.PlayerMana = (uint)Math.Min(UnreservedMana(player), (long)player.PlayerMana + mana);
         // A shattered or already consumed corpse has nothing left to consume; its life/mana still recovered above, as

@@ -22,7 +22,8 @@ public static partial class Game
         (uint)((long)player.EnergyShield.Maximum * percent / 100);
 
     static bool CanRecoverFlaskEnergyShield(Player player, Func<uint, int> get) =>
-        RecoveryFlasksRestoreEnergyShield(get) && player.EnergyShield.Current < EnergyShieldRecoveryCeiling(player, get);
+        RecoveryFlasksRestoreEnergyShield(get)
+        && player.EnergyShield.Current < Math.Min(EnergyShieldRecoveryCeiling(player, get), EnergyShieldGainCeiling(player));
 
     // Called only inside SpendFlask's accepted charge transaction, in the area's frame and FlaskBarGate.
     // No continuation after the inventory send is allowed to install or acknowledge this paid use again.
@@ -71,6 +72,10 @@ public static partial class Game
         var (life, mana) = FlaskRecovery.Instant(recovery, lifeBefore, manaBefore, player.PlayerMaxLife,
             lifeCap, unreservedMana)!.Value;
         if (ManaRecoveryBlocked(player, now)) mana = Math.Min(manaBefore, mana);
+        // "Cannot recover Life above X%" (Valdo's Ritual, Executioner's Presence) holds instant Life as it holds Life over
+        // time: the flask raises Life to the ceiling at most, and never lowers Life already above it.
+        if (life > lifeBefore && PetrifiedBlood.LifeCeiling(player, PetrifiedBlood.RecoveryCeilingPct(character)) is uint lifeCeiling)
+            life = Math.Min(life, Math.Max(lifeBefore, lifeCeiling));
         if (local.GetValueOrDefault(Stat.LocalUniqueFlaskInstantlyRemovesPctMaximumLife) is > 0 and var removeLife)
         {
             uint removed = (uint)Math.Min(life, ((long)player.PlayerMaxLife * removeLife + 99) / 100);
@@ -85,7 +90,8 @@ public static partial class Game
             RecordHardcoreDeath(player);
         }
         else if (recovery.InstantLife > 0 && RecoveryFlasksRestoreEnergyShield(character))
-            player.EnergyShield.Gain(recovery.InstantLife, EnergyShieldRecoveryCeiling(player, character));
+            player.EnergyShield.Gain(recovery.InstantLife, Math.Min(EnergyShieldRecoveryCeiling(player, character),
+                EnergyShieldGainCeiling(player)));
         // Paid recovery flask modifiers can remove a pool, deal a separate hit, or grant charges.
         if (local.GetValueOrDefault(Stat.LocalFlaskRemovesPctMaximumEnergyShieldOnUse) is > 0 and var shieldPct)
         {
