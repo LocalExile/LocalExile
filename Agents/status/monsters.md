@@ -229,6 +229,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Abyssal Lich fights: Ulaman and Amanamu have +25% life and three Lightless Abyssal chests appear after the kill
   (the life and the three chests checked in the client; which chest kinds is ESTIMATED).
   No Spire immunity phase.
+  Amanamu's area spawns its three Crystal Spires; every 6 s one beams the next (checked in the client;
+  the interval, order and width are ESTIMATED).
   Zorath: four different Zorath's Eyes in the Map Device open The Lightless Hollow (checked in the client).
   The Eyes drop from Ulaman and Amanamu (20%) and Kurgal (50%, preliminary).
   Known gap: no area spawns Kurgal yet, so the Eye of the Inevitable (and Zorath) needs a GM command.

@@ -30,6 +30,7 @@ public sealed class AbyssModule : IModule
             else if (_encounter.Place(area) is { } why) module.Log(why);
             return Task.CompletedTask;
         });
+        GameEvents.AreaPopulated.Add(id, AbyssCrystalSpires.Populated);
         GameEvents.PlayerEntered.Add(id, _encounter.Entered);
         GameEvents.PlayerEntered.Add(id, AbyssBloodline.Entered);
         GameEvents.PlayerEntered.Add(id, AbyssLich.Entered);
@@ -37,6 +38,7 @@ public sealed class AbyssModule : IModule
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, seconds) =>
             _encounter.Of(player) is null ? Task.CompletedTask : _encounter.Advance(player, seconds)));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(AbyssZorath.Arena, AbyssZorath.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(AbyssCrystalSpires.Arena, AbyssCrystalSpires.Tick));
         GameEvents.Kill.Add(id, _encounter.Killed);
         GameEvents.Kill.Add(id, AbyssBloodline.Killed);
         GameEvents.Kill.Add(id, AbyssLich.Killed);

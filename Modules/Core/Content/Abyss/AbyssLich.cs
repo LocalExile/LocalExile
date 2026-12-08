@@ -10,7 +10,8 @@ namespace GameServer.Modules.Abyss;
 /// The Abyssal Lich fights of the Depths (Ulaman in AbyssLeagueBoss, Amanamu in AbyssLeagueBoss2), as 3.29.1 changed them
 /// (patch notes): the Lich has 25% more life, the Stygian Spire immunity phases are gone, and after the kill three
 /// "Lightless Abyssal" chests grant the rewards. The server adds no immunity phase of its own (nothing in code or data here
-/// creates one; the bosses play their client skills), so there is nothing to remove. The spires' beams are not built.
+/// creates one; the bosses play their client skills), so there is nothing to remove. The Stygian Spires' channel
+/// (<c>fight_timer</c>) belonged to the removed phases; the 3.29.1 spire beams are <see cref="AbyssCrystalSpires"/>.
 /// </summary>
 static class AbyssLich
 {
