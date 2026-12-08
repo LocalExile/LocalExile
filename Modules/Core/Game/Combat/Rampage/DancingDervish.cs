@@ -33,10 +33,61 @@ public static partial class Game
         stats[Stat.DisableWeapons] = 1;
     }
 
+    const string DancingDervishFallbackBaseId = "Metadata/Items/Weapons/TwoHandWeapons/TwoHandSwords/TwoHandSword15";
+    const string DancingDervishFallbackVisualId = "UniqueTwoHandSword9";
+    const double DancingDervishFollowDistance = 25.0;
+    static readonly byte[] DancingDervishWeaponRows =
+    [
+        PlayerInventories.Weapon1, PlayerInventories.Offhand1,
+        PlayerInventories.Weapon2, PlayerInventories.Offhand2,
+    ];
+
     static PlayerSkillSource? FindDancingDervishSourceLocked(Player player) =>
         PlayerSkillSourcesLocked(player).FirstOrDefault(s => s.Active
             && s.WornGrant is { } grant && grant.EffectId == ManifestDancingDervishesEffect
             && !IsInactive(player, grant.Host));
+
+    // UniqueAnimatedWeapon uses AnimatedItemDedicated.ao (no base drawcalls) with empty MonsterVarieties weapons:
+    // the client renders the sword solely from its Inventories slot 0 and picks its TwoHandSword stance from 0x02bc.
+    internal static IReadOnlyList<VisibleItem>? DancingDervishLooks(Player player, PlayerSkillSource source)
+    {
+        var items = ItemsOf(player);
+        var catalog = ItemsFor(player);
+        Item? weapon = null;
+        if (source.WornGrant is { Host: > 0 } grant)
+        {
+            foreach (byte row in DancingDervishWeaponRows)
+            {
+                foreach (var entry in items.Items(row))
+                    if (entry.Id == grant.Host) { weapon = entry.Item; break; }
+                if (weapon is not null) break;
+            }
+        }
+        weapon ??= items.Items(PlayerInventories.Weapon1).FirstOrDefault()?.Item;
+
+        var type = weapon is not null ? catalog.ByHash(weapon.TypeHash) : null;
+        ushort visual = weapon is not null && catalog.IsVisual(weapon.VisualIdentity)
+            ? weapon.VisualIdentity
+            : type is not null ? type.VisualIdentity : (ushort)0;
+
+        if (type is null || type.Stance == 0xff || visual == 0)
+        {
+            type = catalog.Find(DancingDervishFallbackBaseId);
+            visual = catalog.Visual(DancingDervishFallbackVisualId) ?? type?.VisualIdentity ?? 0;
+        }
+        if (type is null || visual == 0) return null;
+
+        byte itemType = type.ClassRow is >= 0 and < 255 ? (byte)(type.ClassRow + 1) : (byte)1;
+        var look = new VisibleItem(0, visual, type.Stance, itemType);
+        if (weapon?.SkinTransferSource is { } skin && catalog.ByHash(skin.TypeHash) is { } skinType)
+        {
+            ushort skinVisual = catalog.IsVisual(skin.VisualIdentity)
+                ? skin.VisualIdentity
+                : skinType.VisualIdentity;
+            if (skinVisual != 0) look = look with { SkinVisual = skinVisual };
+        }
+        return [look];
+    }
 
     // S-415 (ManifestDancingDervishes): manifests 2 Dancing Dervishes on Rampage, disables weapons,
     // and grants 25% Rampage kill on Rare/Unique hits to sustain Rampage.
@@ -63,7 +114,12 @@ public static partial class Game
 
         // Clean any dead/missing dervish IDs
         if (state is not null)
-            state.ActorIds.RemoveAll(id => !player.Area.Monsters.TryGetValue(id, out var m) || m.Dead);
+            state.ActorIds.RemoveAll(id =>
+            {
+                if (player.Area.Monsters.TryGetValue(id, out var m) && !m.Dead) return false;
+                player.MinionOrigins.TryRemove(id, out _);
+                return true;
+            });
 
         if (state is null || state.ActorIds.Count == 0)
         {
@@ -73,6 +129,7 @@ public static partial class Game
             var origin = player.Walk.Position(now);
             byte level = (byte)Math.Clamp(player.Pools.Level, 1, 100);
             uint life = (uint)Math.Max(1, Monsters.BaseLife(variety, level) ?? 100);
+            var looks = DancingDervishLooks(player, source);
             var created = new List<uint>(count);
 
             for (int i = 0; i < count; i++)
@@ -84,6 +141,8 @@ public static partial class Game
                     ox, oy, friendly: true, log: false, scripted: true, nonBlocking: true,
                     placement: MonsterPlacement.Established,
                     movement: new MonsterMovement { SpeedFactor = 1.3, ThroughBodies = true },
+                    ownedLooks: looks,
+                    shape: m => m with { IsMinion = true },
                     ownedCurrent: () => CurrentRampageWork && !player.Closed && !player.LeavingArea && player.PlayerLife > 0,
                     owned: (_, actor) =>
                     {
@@ -130,7 +189,17 @@ public static partial class Game
                     .Where(p => p.Value.Hostile && !p.Value.Dead && p.Value.Life > 0 && !p.Value.Invulnerable && p.Value.OwnerId is null)
                     .OrderBy(p => Dist(from, p.Value.Walk.Position(now)))
                     .FirstOrDefault();
-                if (target.Value is null) continue;
+                if (target.Value is null)
+                {
+                    var ownerAt = player.Walk.Position(now);
+                    if (Dist(from, ownerAt) > DancingDervishFollowDistance)
+                    {
+                        actor.Walk.Order(ownerAt.X, ownerAt.Y, now);
+                        (moves ??= []).Add((actorId, InstanceProtocol.ActionStarted(actorId, from.X, from.Y,
+                            ownerAt.X, ownerAt.Y, 0x2909, 0xffff, player.MonsterOrderFlags)));
+                    }
+                    continue;
+                }
                 var to = target.Value.Walk.Position(now);
                 if (Dist(from, to) > DancingDervishAttackRange)
                 {
@@ -139,6 +208,10 @@ public static partial class Game
                         to.X, to.Y, 0x2909, 0xffff, player.MonsterOrderFlags)));
                     continue;
                 }
+
+                actor.Walk.Order(from.X, from.Y, now);
+                (moves ??= []).Add((actorId, InstanceProtocol.ActionStartedNow(actorId, from.X, from.Y,
+                    to.X, to.Y, actor.Attack?.SkillId ?? SkillCatalog.FirstSkillId, 0xffff, player.MonsterOrderFlags, target.Key)));
 
                 var baseDmg = actor.Variety is { } v ? Monsters.BaseDamage(v, actor.Level) ?? (20, 35) : (20, 35);
                 var packet = DamagePacket.Of(DamageType.Physical, baseDmg.Item1, baseDmg.Item2).Scale(minionMult);
@@ -169,7 +242,10 @@ public static partial class Game
         DancingDervishStates.Remove(player);
         bool had = state.ActorIds.Count > 0;
         foreach (uint id in state.ActorIds)
+        {
             if (state.Area.Monsters.Remove(id, out var actor)) actor.Dead = true;
+            player.MinionOrigins.TryRemove(id, out _);
+        }
         state.ActorIds.Clear();
         if (had)
         {
@@ -193,6 +269,7 @@ public static partial class Game
         foreach (uint id in ids)
         {
             if (state.Area.Monsters.Remove(id, out var actor)) actor.Dead = true;
+            player.MinionOrigins.TryRemove(id, out _);
             if (sameArea)
                 await SendWorldRemoval(player, id, $"0x02bd dancing dervish 0x{id:x} despawned");
         }
