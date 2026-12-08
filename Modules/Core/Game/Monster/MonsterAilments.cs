@@ -62,7 +62,7 @@ public static partial class Game
                 + m.Curses.DelayedStat(Stat.EnemiesPacifiedByYouTakePlusPctDamage, now) : 0)
             + MaledictionPct(m, now)
             + BrandMonsterTakenPctLocked(m)
-            + SurveillanceTakenPct(m) + BannerDamageTaken(m) + FreezeDamageTakenPct(m)
+            + SurveillanceTakenPct(m) + BannerDamageTaken(m) + FreezeDamageTakenPct(m) + SabotageMineTakenPct(m)
             + (m.Life * 2L <= m.MaxLife ? m.Curses[Stat.DamageTakenPlusPctOnLowLife] : 0))
         * MonsterToughnessFactor(m.Effects) * (hit ? EnemyFortificationHitFactor(m, now) : 1);
 
@@ -106,6 +106,14 @@ public static partial class Game
             if (owner == source) current = value;
         m.SetSourceValue(source, FreezeDamageTaken,
             (int)Math.Min(FreezeDamageTakenCap, current + Math.Round(seconds * pctPerSecond * 100)));
+    }
+
+    static double SabotageMineTakenPct(SpawnedMonster monster)
+    {
+        if (!monster.HasSourceValues) return 0;
+        double total = 0;
+        foreach (var (_, value) in monster.SourceValues(SabotageMineDamageTaken)) total += value;
+        return total;
     }
 
     static double FreezeDamageTakenPct(SpawnedMonster monster)

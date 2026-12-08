@@ -171,7 +171,7 @@ public static partial class Game
     {
         public readonly Lock Gate = new();
         public int Scope;
-        public bool Stepped, HadCursedCorpses, HadSurveillanceTotems;
+        public bool Stepped, HadCursedCorpses, HadSurveillanceTotems, HadSabotageMines;
         public readonly HashSet<uint> Changed = [];
         public readonly Dictionary<uint, SpawnedMonster> NearbyChills = [];
         // Nearby chill writes to monsters that survive reload. The previous generation can clear its own aura even
@@ -258,6 +258,9 @@ public static partial class Game
     const string OriginalSinZeroChaosResistance = "original_sin_zero_chaos_resistance";
     const string FortifyPhysicalTaken = "nearby_enemies_physical_damage_taken_+%_per_2fortification_on_you";
     const string SurveillanceDamageTaken = "near_live_totem_damage_taken";
+    // Mine Mastery: "near" a mine is the usual 60 cells (Slayer.NearbyRadius); the effect adds up to 10%.
+    public const string SabotageMineDamageTaken = "near_armed_mine_damage_taken";
+    const int SabotageMineRadius = 60, SabotageMineCap = 10;
 
     sealed class NearbyElementExposures
     {
@@ -519,7 +522,7 @@ public static partial class Game
         IReadOnlyDictionary<ushort, double>? Impurities, IReadOnlyDictionary<uint, int>? ChillStats, int ChillRadius,
         (int Fire, int Cold, int Lightning) NearbyExposures,
         int TotemDamageTaken, TotemState.Totem[] SurveillanceTotems, int FortifyDamageTaken, bool TrackPresence,
-        int TyrantResistance, int Hash);
+        int TyrantResistance, int MineTaken, int MineDealt, uint[] SabotageMines, int Hash);
 
     static EnemyDebuffScope PrepareEnemyDebuffs(Player player, double now, IReadOnlyList<PassiveBuffAuras.Aura> current,
         ushort[] currentNodes, bool hardMode, DebuffSteps steps)
@@ -651,6 +654,17 @@ public static partial class Game
             SyncZones(player, player.Id, ZoneKind.SurveillanceTotems, surveillance.Select(t => (t.Id, 30, t.At)),
                 new(ReachesHostileMonsters(player, body: false), Changed: id => MonsterDebuffsChanged(player, id.Value)));
         steps.HadSurveillanceTotems = surveillance.Length > 0;
+        // Mine Mastery: each armed mine of the player's marks the enemies near it (a per-mine zone, like the totems').
+        int mineTaken = cursing ? Math.Max(0, playerStats.GetValueOrDefault(Stat.SabotuerMinesApplyDamageTakenPlusPctToNearbyEnemiesUpTo10Pct)) : 0;
+        int mineDealt = cursing ? Math.Max(0, -playerStats.GetValueOrDefault(Stat.SabotuerMinesApplyDamagePlusPctToNearbyEnemiesUpToMinus10Pct)) : 0;
+        uint[] mines = mineTaken == 0 && mineDealt == 0 ? []
+            : [.. player.Placed.All.Values
+                .Where(p => p.Mine && (p.Landed || now >= p.LandAt) && p.Armed <= now && p.Until > now).Select(p => p.Id)];
+        if (mines.Length > 0 || steps.HadSabotageMines)
+            SyncZones(player, player.Id, ZoneKind.SabotageMines,
+                mines.Select(id => (id, SabotageMineRadius, player.Placed.All[id].At)),
+                new(ReachesHostileMonsters(player, body: false), Changed: id => MonsterDebuffsChanged(player, id.Value)));
+        steps.HadSabotageMines = mines.Length > 0;
         bool zeroChaosResistance = cursing && playerStats.GetValueOrDefault(Stat.LocalDisplayNearbyEnemyNoChaosDamageResistance) != 0;
         // Who each aura reaches follows the walkers' moves; entering or leaving one steps that monster.
         SyncZones(player, player.Id, EnemyAuraZones, !alive ? []
@@ -689,6 +703,8 @@ public static partial class Game
         hash.Add(totemDamageTaken);
         hash.Add(fortifyDamageTaken);
         foreach (var totem in surveillance) hash.Add(totem.Id);
+        hash.Add(mineTaken); hash.Add(mineDealt);
+        foreach (uint mine in mines) hash.Add(mine);
         if (nearbyChill)
         {
             hash.Add(playerStats.GetValueOrDefault(Stat.VirtualChillEffectPlusPct));
@@ -705,7 +721,8 @@ public static partial class Game
             ramakoFireDotResist, settlingAsh, championTauntRadius, perAilmentType, curses, curseStats,
             [.. cursedCorpses.Select(c => c.Id)], alive && StatOf(playerStats, Stat.EnemiesNearMarkedEnemyAreBlinded) > 0,
             impurities, nearbyChill ? playerStats : null, chillRadius, nearbyExposures,
-            totemDamageTaken, surveillance, fortifyDamageTaken, trackPresence, tyrantResistance, hash.ToHashCode());
+            totemDamageTaken, surveillance, fortifyDamageTaken, trackPresence, tyrantResistance, mineTaken, mineDealt, mines,
+            hash.ToHashCode());
     }
 
     public static async Task EnemyDebuffsTick(Player player, double now)
@@ -947,6 +964,18 @@ public static partial class Game
                 passiveStats ??= new Dictionary<uint, int>();
                 passiveStats[Stat.ActionSpeedIsAtMost90Pct] = 1;
             }
+        }
+        int nearbyMines = 0;
+        if (living && scope.SabotageMines.Length != 0)
+            foreach (uint mine in scope.SabotageMines)
+                if (InZone(player, player.Id, ZoneKind.SabotageMines, mine, id)) nearbyMines++;
+        int mineTaken = Math.Min(SabotageMineCap, nearbyMines * scope.MineTaken);
+        int mineDealt = Math.Min(SabotageMineCap, nearbyMines * scope.MineDealt);
+        m.SetSourceValue(player.Id, SabotageMineDamageTaken, mineTaken);
+        if (mineDealt > 0)
+        {
+            passiveStats ??= new Dictionary<uint, int>();
+            passiveStats[Stat.DamagePlusPct] = Math.Min(passiveStats.GetValueOrDefault(Stat.DamagePlusPct), -mineDealt);
         }
         SetPassiveEnemyAuraStats(m, player.Id, passiveStats);
         ushort? prideBuff = living && scope.PrideBuff.HasValue && In(AuraCatalog.PrideBuffRow) ? scope.PrideBuff : null;
