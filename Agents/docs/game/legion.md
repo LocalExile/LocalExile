@@ -205,4 +205,8 @@ The ruleset `LegionRules` (Rulesets 94) is added via `0x1f` (and via `GameEvents
 - Generals, Sergeants and soldiers (`LegionSkillHooks.cs`): the clip events of their `EmptyAction*` parents are bound to child effects by
   name (the clips give the event names, the data the effects). GUESS: Viper's 10-hit sweep alternates physical and poison projectiles
   (the order is not in the data); the Faridun Commander's fling binds only variety 10492 (the parent is shared with Ridan 10489 and 10490).
-- Not yet built: the `LegionCocoonCrystal` item-insertion UI window for Enshrouding Crystals (requires client protocol RE).
+- An Enshrouding Crystal (CurrencyItems action `legion_cocoon_unique`) used on an uncorrupted, non-Foulborn, non-Vestigial
+  unique of its class makes the Enshrouded item of that class (`Metadata/Items/Legion/Cocooned*`); its CocoonedItem
+  component names the original unique (`LegionEnshroud`). The Variants Tested needed (100) is ESTIMATED.
+- Not yet built: the Domain's Crystal of Permutation (`LegionCocoonCrystal`: the insert window, the Variants Tested
+  progress and the Vestigial unique it gives).

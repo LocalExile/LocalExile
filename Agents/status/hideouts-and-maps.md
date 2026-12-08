@@ -354,6 +354,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   the rest is not checked in the client, and retail reward weights and difficulty need calibration.
   3.29 sources (not checked in the client): Timeless Splinters only from Legion, no Incubators, each General's
   Exceptional gem (3% ESTIMATED), Enshrouding Crystals only from Generals in maps, no Abyss reward icon.
+  An Enshrouding Crystal turns a unique of its class into an Enshrouded item (checked in the client); the
+  Crystal of Permutation that transforms it is not built.
   Docs: [Legion](../docs/game/legion.md).
 
 - Blight: pump, lanes, Fast-Forward (`0x0264`), Blight HUD (`0x0266`–`0x0269`, decoded from 3.29.3d readers), all 30
