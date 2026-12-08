@@ -124,10 +124,12 @@ public static class StrongboxLoot
             Contents.Weapon => Bases(t => t.Components.Contains("Weapon")),
             Contents.Jewellery => Bases(t => JewelleryClasses.Contains(t.Class)),
             Contents.Jewel => [.. catalog.All.Where(t => ItemDrops.Droppable(t) && t.DropLevel <= level && t.Class is "Jewel" or "AbyssJewel")],
-            Contents.Flask => [.. catalog.All.Where(t => ItemDrops.Droppable(t) && t.DropLevel <= level
-                && (boxStat("chest_drops_only_hybrid_flasks") != 0
-                    ? t.Class == "HybridFlask"
-                    : t.Class.EndsWith("Flask", StringComparison.Ordinal)))],
+            Contents.Flask => boxStat("chest_drops_only_hybrid_flasks") != 0
+                ? catalog.All.Where(t => ItemDrops.Droppable(t) && t.DropLevel <= level && t.Class == "HybridFlask").ToArray() is { Length: > 0 } hybrids
+                    ? hybrids
+                    : [.. catalog.All.Where(t => ItemDrops.Droppable(t) && t.Class == "HybridFlask")]
+                : [.. catalog.All.Where(t => ItemDrops.Droppable(t) && t.DropLevel <= level
+                    && t.Class.EndsWith("Flask", StringComparison.Ordinal))],
             _ => [],
         };
         // "All contained Scarabs are the same type" (Operative's): one scarab type for the box.

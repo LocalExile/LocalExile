@@ -376,9 +376,9 @@ public sealed class MonsterElementalAilments
         {
             int avoidance = effect.Kind switch
             {
-                Kind.Chill => target(Stat.BaseAvoidChillPct),
-                Kind.Freeze => target(Stat.BaseAvoidFreezePct),
-                Kind.Shock => target(Stat.BaseAvoidShockPct),
+                Kind.Chill => target(Stat.BaseAvoidChillPct) + target(Stat.AvoidAllElementalStatusPct),
+                Kind.Freeze => target(Stat.BaseAvoidFreezePct) + target(Stat.AvoidAllElementalStatusPct),
+                Kind.Shock => target(Stat.BaseAvoidShockPct) + target(Stat.AvoidAllElementalStatusPct),
                 _ => 0,
             };
             if (effect.Magnitude <= 0 || RandomRolls.Chance(avoidance, 100, random)) return;
@@ -392,7 +392,7 @@ public sealed class MonsterElementalAilments
         // the one this hit is about to add.
         bool wasChilled = Magnitude(Kind.Chill, now) > 0;
         // The chill of the hit itself is not rolled in Add, so its avoidance rolls here, before the chill is applied.
-        if (!RandomRolls.Chance(target(Stat.BaseAvoidChillPct), 100, random)
+        if (!RandomRolls.Chance(target(Stat.BaseAvoidChillPct) + target(Stat.AvoidAllElementalStatusPct), 100, random)
             && ChillFromHit(damage, critical, threshold, now, attacker, target, area, chillIncreasesColdTaken) is { } chilled)
             added.Add(chilled);
         // The chance rolls first, so a prohibition leaves the random sequence of the hits after it unchanged.

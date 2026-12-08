@@ -328,7 +328,8 @@ public static partial class Game
         bool maledictionIgnite = playerIgnite
             && (UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectMaledictionStat) != 0
                 || ((playerStats?.GetValueOrDefault(Stat.IgnitedEnemiesHaveMalediction) ?? 0) != 0));
-        if (!target.Ignites.TryApply(settings, critical, now, e[Stat.AvoidIgnitePct],
+        if (!target.Ignites.TryApply(settings, critical, now,
+                e[Stat.AvoidIgnitePct] + e[Stat.AvoidAllElementalStatusPct],
                 e[Stat.ImmuneToIgnite] != 0 || e[Stat.CannotBeIgnited] != 0, player.IgniteRandom,
                 flaskIgnitedTaken, out igniteDps,
                 player, malediction: maledictionIgnite)) return null;
