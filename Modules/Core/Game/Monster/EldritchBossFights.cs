@@ -849,6 +849,7 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
     double nextMelee, nextIncinerate, nextAnnihilation, nextRunes, nextDashSlash, nextChase;
     readonly List<(double At, (int X, int Y) Where, double Radius, MonsterAttack Attack, string ImpactArt)> pending = [];
     readonly List<((int X, int Y) Where, uint Fx, double Until)> runes = [];
+    ((int X, int Y) Where, MonsterAttack Attack, double At)? lantern;
     double nextRuneTick;
     readonly Dictionary<Player, ArenaHazards.Exposure> runeExposure = [];
     MovingFlameWall? flameWall;
@@ -885,6 +886,22 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
             foreach (var peer in Watchers())
                 if (Distance(peer.Walk.Position(now), hit.Where) <= hit.Radius)
                     await Hit(peer, hit.Attack, hit.Where);
+        }
+
+        if (lantern is { } explosion && now >= explosion.At)
+        {
+            lantern = null;
+            const double radius = 13;
+            await Effect(player, explosion.Where, LanternExplodeArt, 1.8, 1.4f);
+            foreach (var peer in Watchers())
+            {
+                double distance = Distance(peer.Walk.Position(now), explosion.Where);
+                if (distance > radius) continue;
+                var attack = explosion.Attack;
+                if (distance <= radius / 3)
+                    attack = attack with { Damage = attack.Damage.Scale(1 + attack.DamageMoreAtAreaCentre / 100.0) };
+                await Hit(peer, attack, explosion.Where);
+            }
         }
 
         foreach (var rune in runes.Where(r => r.Until <= now).ToArray())
@@ -997,10 +1014,20 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
         if (now >= nextAnnihilation && distance <= 40)
         {
             nextAnnihilation = now + 15;
-            var slam = Attack(player, AtlasBosses.ExarchLanternExplosionEffect);
-            Swing(player, AtlasBosses.ExarchMurderLanternCastEffect);
+            int explosion = MapRunOf(player) is { Area.Level: >= 85 } or { ItemRow: 4185 }
+                ? AtlasBosses.ExarchLanternExplosionUberEffect : AtlasBosses.ExarchLanternExplosionEffect;
+            var slam = Attack(player, explosion);
+            var windup = Attack(player, AtlasBosses.ExarchMurderLanternCastEffect);
+            SwingWith(target, windup with { NoContact = true }, AtlasBosses.ExarchMurderLanternCastEffect);
             await Effect(player, playerAt, ArenaGlowArt, 1.8, 1.6f);
-            pending.Add((now + 1.6, playerAt, 14, slam with { Damage = slam.Damage.Scale(1.75) }, LanternExplodeArt));
+            int centreMore = ArenaHazards.Stat(player, explosion, boss.Level,
+                Stat.VollSlamDamagePlusPctFinalAtCentre);
+            lantern = (playerAt, slam with
+            {
+                DamageMoreAtAreaCentre = centreMore,
+                CannotBeBlockedDodgedOrSuppressed = ArenaHazards.Stat(player, explosion, boss.Level,
+                    Stat.CannotBeBlockedOrDodgedOrSuppressed) != 0,
+            }, now + 1.6);
             return;
         }
         if (now >= nextRunes && runes.Count < 8)

@@ -142,6 +142,7 @@ static class AtlasBosses
     internal const int ExarchPushFlameWallEffect = 12183;
     internal const int ExarchBugMortarEffect = 4563;
     internal const int ExarchLanternExplosionEffect = 7396;
+    internal const int ExarchLanternExplosionUberEffect = 7397;
     internal const int ExarchDashSlashEffect = 7372;
 
     // Maven & Nucleus GrantedEffects (MavenMemoryGame 11736 intentionally omitted: client ActionTypes 1100 dereferences null ArenaMiddle).
@@ -465,7 +466,7 @@ static class AtlasBosses
         EaterTentacleCrossAlternateEffect, EaterTentacleArcAlternateEffect, EaterTentacleUberEffect];
     internal static readonly int[] ExarchEffects = [FireUniqueMeleeEffect, ExarchBugBarrageCastEffect, ExarchMurderLanternCastEffect,
         ExarchDashSlashCastEffect, ExarchFireWallEffect, ExarchSummonFlameWallEffect, ExarchPushFlameWallEffect,
-        ExarchBugMortarEffect, ExarchLanternExplosionEffect, ExarchDashSlashEffect];
+        ExarchBugMortarEffect, ExarchLanternExplosionEffect, ExarchDashSlashEffect, ExarchLanternExplosionUberEffect];
     internal static readonly int[] MavenEffects = [MavenProjectileEffect, MavenLaserBarrageEffect,
         MavenCannonCastEffect, MavenCircleSlamCastEffect, MavenCircleSlamEffect, MavenColdCannonEffect,
         MavenSuperFireEffect, MavenSuperFireImpactEffect, MavenCollapseVolatilesEffect];
