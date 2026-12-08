@@ -467,6 +467,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) => global::Game.VaalArcticArmourTick(player)));
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) => global::Game.TickWildSavagery(player)));
         GameEvents.TransientClosing.Add(id, global::Game.EndTimedSkillBuffs);
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::OlmecsSanctum.Area, global::OlmecsSanctum.Tick));
         GameEvents.MonsterKilled.Add(id, global::OlmecsSanctum.OnMonsterKilled);
         GameEvents.PlayerLeaving.Add(id, (player, _) => { global::Game.EndTimedSkillBuffs(player); return Task.CompletedTask; });
         module.Lifetime.Own(new global::Game.TimedSkillBuffCleanup());
