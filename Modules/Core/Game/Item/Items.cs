@@ -2629,7 +2629,8 @@ public static partial class Game
         // The currency and the changed item are saved together, with the quest flags the use sets (GameEvents.CurrencyQuestFlags).
         var useFlags = GameEvents.QuestFlagsOfCurrencyUse(player, used.Item);
         bool uniqueReveal = target.Item.Rarity != ItemRarity.Unique && result.Rarity == ItemRarity.Unique;
-        if (await CommitUse(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name, result, null, useFlags, uniqueReveal)
+        if (await CommitUse(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name, result, null, useFlags, uniqueReveal,
+            useEffect: type.Id != VaalCorruption.VolatileOrb)
             is not { Changed: { } identified }) return;
         if (targetTab is null && targetRow == PlayerInventories.Flask)
         {
@@ -2763,7 +2764,8 @@ public static partial class Game
             await SendItemPlace(player, items, stash, target, [target.Id], [], $"item {target.Id} destroyed");
             if (target.Tab is null && PlayerInventories.ShowsOnModel(target.Row)) await SendEquipment(player, items);
         }
-        // The currency's use effect (CurrencyUseEffects) plays where the destroyed item was, as on a kept one.
+        // The currency's use effect (CurrencyUseEffects) plays where the destroyed item was. The Volatile Vaal Orb plays
+        // it only here, not on an item it keeps (UseItemOn).
         await SendCurrencyUsed(player, stash, used, target, destroyed, currencyTypeHash, name);
         return true;
     }
@@ -2775,7 +2777,7 @@ public static partial class Game
     // items. Null when nothing changed.
     static async Task<(InventoryItem? Changed, InventoryItem? Held)?> CommitUse(Player player, PlayerInventories items, AccountStash stash,
         ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name, Item? change, Item? held,
-        IReadOnlyCollection<string>? questFlags = null, bool revealFlash = false)
+        IReadOnlyCollection<string>? questFlags = null, bool revealFlash = false, bool useEffect = true)
     {
         bool flagged = questFlags is { Count: > 0 };
         if (Saves.Atomically(() =>
@@ -2805,7 +2807,7 @@ public static partial class Game
         if (heldItem is not null)
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor), items.NextRevision(PlayerInventories.Cursor), [], [heldItem]),
                 $"0x00bf cursor: {name} made item {heldItem.Id}");
-        await SendCurrencyUsed(player, stash, used, target, changed, currencyTypeHash, name, revealFlash);
+        await SendCurrencyUsed(player, stash, used, target, changed, currencyTypeHash, name, revealFlash, useEffect);
         if (flagged) await SetQuestFlags(player, questFlags!);
         return (changed, heldItem);
     }
@@ -2823,7 +2825,7 @@ public static partial class Game
     // After a currency use's places: 0x263 the currency used and, when an item changed, 0x225 the currency's effect on it
     // and, for a reveal (revealFlash), 0x174 its slot flash.
     static async Task SendCurrencyUsed(Player player, AccountStash stash, ItemMoves.Spot used, ItemMoves.Spot target,
-        InventoryItem? changed, uint currencyTypeHash, string name, bool revealFlash = false)
+        InventoryItem? changed, uint currencyTypeHash, string name, bool revealFlash = false, bool useEffect = true)
     {
         uint srcInvId = used.Tab is int st ? stash.InventoryOf(st) : PlayerInventories.InventoryId(used.Row);
         await Send(player, InstanceItems.ItemUsed(currencyTypeHash, srcInvId, used.Id), $"0x0263 {name} used");
@@ -2832,8 +2834,9 @@ public static partial class Game
         var shape = ShapeOf(changed.Item);
         uint w = (uint)Math.Max(1, (int)(shape?.Width ?? 1));
         uint h = (uint)Math.Max(1, (int)(shape?.Height ?? 1));
-        await Send(player, InstanceItems.CurrencyUseEffect(changed.X, changed.Y, changed.X + w, changed.Y + h,
-            currencyTypeHash, targetInvId), $"0x0225 {name} effect on item {changed.Id}");
+        if (useEffect)
+            await Send(player, InstanceItems.CurrencyUseEffect(changed.X, changed.Y, changed.X + w, changed.Y + h,
+                currencyTypeHash, targetInvId), $"0x0225 {name} effect on item {changed.Id}");
         // S→C 0x0174 (0x1402dfad0 -> 0x1416d92e0) plays the ItemRevealFlash* slot shimmer; retail only triggers
         // it for reveal/upgrade moments (e.g. chancing a Unique), not on every ordinary currency craft.
         if (revealFlash)
