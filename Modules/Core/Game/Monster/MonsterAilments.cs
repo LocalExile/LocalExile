@@ -205,7 +205,7 @@ public static partial class Game
             RecordGlacialCageChill(player, m, effect.From, effect.Until, playerStats);
         }
         else if (effect.Kind == Kind.Freeze && countAsInflicted)
-            RecordPermanentFreezeTaken(player, m, effect.From, effect.Until);
+            RecordPermanentFreezeTaken(player, m, effect.From, effect.Until, playerStats);
     }
 
     sealed class AccumulatedAilmentTime(double from, int perSecond, int maximumTaken)
@@ -238,9 +238,11 @@ public static partial class Game
     static readonly RuleTable<SpawnedMonster, Dictionary<uint, AccumulatedAilmentTime>> GlacialCageChills = new();
     static readonly RuleTable<SpawnedMonster, Dictionary<uint, AccumulatedAilmentTime>> PermanentFreezes = new();
 
-    static void RecordPermanentFreezeTaken(Player player, SpawnedMonster monster, double from, double until)
+    static void RecordPermanentFreezeTaken(Player player, SpawnedMonster monster, double from, double until,
+        IReadOnlyDictionary<uint, int>? playerStats)
     {
-        int perSecond = PlayerStat(player, Stat.PermanentDamagePlusPctPerSecondOfFreeze);
+        int perSecond = playerStats?.GetValueOrDefault(Stat.PermanentDamagePlusPctPerSecondOfFreeze)
+            ?? PlayerStat(player, Stat.PermanentDamagePlusPctPerSecondOfFreeze);
         if (perSecond <= 0 || until <= from) return;
         var state = AccumulatedAilmentTimeFor(PermanentFreezes, monster, player.Id, from, perSecond, 50);
         state.DirectUntil = Math.Max(state.DirectUntil, until);

@@ -16,11 +16,12 @@ public static partial class Game
         public double DivinityUntil;
     }
 
-    static void GainDivineChargeOnHitLocked(Player player, SpawnedMonster target, double now)
+    static void GainDivineChargeOnHitLocked(Player player, SpawnedMonster target, double now,
+        IReadOnlyDictionary<uint, int>? stats)
     {
         if (!target.Hostile || target.Invulnerable || target.EntranceGrace || player.PlayerLife == 0
             || player.Closed || player.LeavingArea || player.Reservations.Secondary) return;
-        var stats = StatSourceValues(player);
+        stats ??= StatSourceValues(player);
         int cap = Math.Clamp(stats.GetValueOrDefault(Stat.MaximumDivineCharges), 0, ushort.MaxValue);
         int chance = stats.GetValueOrDefault(Stat.GainDivineChargeOnHitPct);
         if (cap == 0 || chance <= 0 || stats.GetValueOrDefault(Stat.CannotGainDivineCharges) != 0) return;

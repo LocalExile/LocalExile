@@ -921,7 +921,7 @@ public static partial class Game
                 ApplyPunishmentOnHitLocked(player, m, contactAt);
                 AlchemistChargeOnHitLocked(player, m, contactAt);
                 NonUniqueFlaskChargeOnHitLocked(player, m, playerStats, contactAt);
-                GainDivineChargeOnHitLocked(player, m, contactAt);
+                GainDivineChargeOnHitLocked(player, m, contactAt, playerStats);
                 PenanceMarkOnHitLocked(player, m, contactAt);
                 TryRestoreWardOnHitLocked(player, contactAt, playerStats);
                 if (m.Life == 0)
@@ -4026,7 +4026,7 @@ public static partial class Game
                 AlchemistChargeOnHitLocked(player, m, hitNow);
                 NonUniqueFlaskChargeOnHitLocked(player, m, hitStats, hitNow);
                 TryRestoreWardOnHitLocked(player, hitNow, hitStats);
-                GainDivineChargeOnHitLocked(player, m, hitNow);
+                GainDivineChargeOnHitLocked(player, m, hitNow, hitStats);
                 if (critical) TriggerConsecrateOnCriticalHitLocked(player, m);
             }
             QueueRaiharaShellLocked(player, m, AreaTime(player));
