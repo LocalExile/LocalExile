@@ -320,9 +320,28 @@ public sealed class PlayerWalk
         var left = _segments[i];
         var end = _segments[last].Cells[^1];
         if (end == here) return;
-        float step = StepTime(here, end);
+        // A charge is the mover's direct move, not a MoveTo: the client lays its piece again only for an active MoveTo
+        // (0x141ea3840 tests the Pathfinding's +0x54c bit 0 before 0x141e81de0), so a charge keeps its line and only its
+        // speed changes. Live 2026-12-08: the charge's own speed message laid a charge again from a cell along it, and the
+        // new line clipped a wall the client's went past.
+        (int X, int Y)[] cells;
+        float step;
+        if (ChargesThrough)
+        {
+            var rest = new List<(int X, int Y)>();
+            for (int j = i; j <= last; j++) rest.AddRange(_segments[j].Cells);
+            int at = rest.IndexOf(here);
+            cells = rest.Skip(at + 1).ToArray();
+            if (cells.Length == 0) return;
+            step = StepTime(_segments[i].From, end);
+        }
+        else
+        {
+            cells = ClientPathfinder.LineRest(here, end);
+            step = StepTime(here, end);
+        }
         double start = now < left.T0 ? left.T0 : left.Joined ? now : now - fraction * step;
-        var walk = new List<Segment>(_segments.Count - last) { new(here, ClientPathfinder.LineRest(here, end), start, step) };
+        var walk = new List<Segment>(_segments.Count - last) { new(here, cells, start, step) };
         for (int j = last + 1; j < _segments.Count; j++)
         {
             var next = _segments[j];
