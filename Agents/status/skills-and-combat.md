@@ -608,6 +608,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   its item-local Assassin's Mark level for qualifying hits by the wearer, and
   Mask of the Stitched Demon uses full maximum Energy Shield for Life regeneration.
   Deathmarked triggers level 30 Assassin's Mark from the player's qualifying attack critical strikes.
+- Unique weapon and totem skills: Crab Totems follow their owner with published movement speed and Lockstep guards,
+  The Dancing Dervish populates its sword model/stance/attack actions, and Starcaller triggers Starfall rain on melee
+  critical hits (live client checks partial).
 - Minion stat inheritance covers Cold/Lightning-to-Chaos conversion, elemental-as-extra-chaos, blind immunity,
   tri-elemental ailment chance, Golem scale, Spectre stats, ES chaos-bypass/ignore-resistance flags, and skill-scoped
   Threshold Jewel projections (Spark, Ethereal Knives, Glacial Cascade, Glacial Hammer, Zombie Slam).
