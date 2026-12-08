@@ -45,6 +45,7 @@ public static partial class Game
             bool armourRelevant = mitigated.Components.Any(c => !immune.Contains(c.Type)
                 && Math.Round(c.Range.Min) > 0 && PlayerHitMitigation.ArmourPercent(player.Pools, c.Type, stats.GetValueOrDefault) > 0);
             var armour = IncomingArmourLocked(player, !blocked && armourRelevant, priorContacts, stats);
+            armour = armour with { EffectiveArmour = EffectiveArmourForIncomingHit(armour.EffectiveArmour, stats, ranged && !spell) };
             string mitigation = MitigationLabels(player, shifted, avoided, immune, ninety, armour.EffectiveArmour, stats);
             var suppression = suppress ? Suppression(player) : default;
             bool suppressed = suppress && DamageModel.Suppresses(suppression.Chance,

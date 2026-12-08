@@ -115,6 +115,7 @@ public static partial class Game
         ApplyFlaskHinderNearbyEnemiesLocked(player, local, character,
             !CountsAsFullLife(lifeBefore, player.PlayerMaxLife, character),
             manaBefore < player.Pools.Mana, now);
+        ApplyFlaskMasteryAilmentCleanseLocked(player, use, character, now);
         bool hadRecoveryFlask = player.FlaskEffects.Any;
         bool hadLifeFlask = player.FlaskEffects.AnyLife;
         if (recovery.ExtraLife > 0)
@@ -250,6 +251,57 @@ public static partial class Game
         if (stats.GetValueOrDefault(Stat.RemoveChillAndFreezeOnFlaskUse) != 0)
             RemoveFlaskChillFreezeLocked(player, now, 0);
         ApplyCombatFlaskUseCleansesLocked(player, stats.GetValueOrDefault, now);
+    }
+
+    static void ApplyFlaskMasteryAilmentCleanseLocked(Player player, Flasks.Flask use,
+        Func<uint, int> character, double now)
+    {
+        if (use.ManaPerUse > 0 && character(Stat.RemoveRandomElementalAilmentOnManaFlaskUse) != 0)
+        {
+            Span<int> candidates = stackalloc int[7];
+            int count = 0;
+            for (int k = 0; k <= (int)PlayerElementalAilments.Kind.Shock; k++)
+                if (player.ElementalAilments.Magnitude((PlayerElementalAilments.Kind)k, now) > 0)
+                    candidates[count++] = k;
+            for (int a = 0; a < AlternateAilments.Length; a++)
+                if (player.RuleAilments.Magnitude((int)AlternateAilments[a].Kind, now) > 0)
+                    candidates[count++] = 100 + (int)AlternateAilments[a].Kind;
+            if (count > 0)
+            {
+                int picked = candidates[count == 1 ? 0 : AreaRng(player).Next(count)];
+                if (picked < 100)
+                {
+                    var kind = (PlayerElementalAilments.Kind)picked;
+                    var before = player.ElementalAilments.Snapshot(now);
+                    if (player.ElementalAilments.Remove(now, kind))
+                    {
+                        if (kind == PlayerElementalAilments.Kind.Freeze && player.FreezeHeldUntil > now)
+                            player.FreezeHeldUntil = now;
+                        if (kind is PlayerElementalAilments.Kind.Chill or PlayerElementalAilments.Kind.Freeze)
+                            player.ApplyMovementSpeedAt(now);
+                        PlayerAilmentBuffs(player, before, player.ElementalAilments.Snapshot(now));
+                    }
+                }
+                else
+                {
+                    var altKind = (AlternateKind)(picked - 100);
+                    if (player.RuleAilments.RemoveActive((int)altKind, now))
+                        MarkPlayerAlternateAilmentStats(player, altKind);
+                }
+            }
+        }
+        if (use.LifePerUse > 0 && character(Stat.RemoveRandomNonElementalAilmentOnLifeFlaskUse) != 0)
+        {
+            bool bleeding = player.IncomingAilments.Bleeding(now);
+            bool poisoned = player.IncomingAilments.PoisonStacks(now) > 0;
+            if (bleeding && poisoned)
+            {
+                if (AreaRng(player).Next(2) == 0) player.IncomingAilments.RemoveOrProtectBleeding(now, 0);
+                else player.IncomingAilments.RemoveOrProtectPoison(now, 0);
+            }
+            else if (bleeding) player.IncomingAilments.RemoveOrProtectBleeding(now, 0);
+            else if (poisoned) player.IncomingAilments.RemoveOrProtectPoison(now, 0);
+        }
     }
 
     static bool RemoveFlaskChillFreezeLocked(Player player, double now, int protectSeconds)

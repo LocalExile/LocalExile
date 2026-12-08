@@ -32,7 +32,14 @@ public sealed class FortificationState
     }
     double lastTime = double.NegativeInfinity, nextHitGain = double.NegativeInfinity;
     int activeMaximum = BaseMaximum;
+    int expiredStacks;
     public double StackSeconds { get; private set; }
+    public int TakeExpiredStacks()
+    {
+        int lost = expiredStacks;
+        expiredStacks = 0;
+        return lost;
+    }
     readonly record struct Grant(int Count, double ExpiresAt);
     public readonly record struct Carried(int Count, double Remaining);
     public sealed record Transfer(IReadOnlyList<Carried> Grants, double HitDelay);
@@ -133,6 +140,7 @@ public sealed class FortificationState
         grants.Clear();
         lastTime = nextHitGain = double.NegativeInfinity;
         StackSeconds = 0;
+        expiredStacks = 0;
         activeMaximum = BaseMaximum;
     }
 
@@ -169,6 +177,21 @@ public sealed class FortificationState
             }
         }
         lastTime = now;
-        grants.RemoveAll(g => g.ExpiresAt <= now);
+        bool anyExpired = false;
+        for (int i = 0; i < grants.Count; i++)
+            if (grants[i].ExpiresAt <= now) { anyExpired = true; break; }
+        if (anyExpired)
+        {
+            long beforeCount = 0, afterCount = 0;
+            for (int i = 0; i < grants.Count; i++)
+            {
+                var g = grants[i];
+                beforeCount += g.Count;
+                if (g.ExpiresAt > now) afterCount += g.Count;
+            }
+            long lost = Math.Min(beforeCount, activeMaximum) - Math.Min(afterCount, activeMaximum);
+            if (lost > 0) expiredStacks = (int)Math.Clamp((long)expiredStacks + lost, 0, int.MaxValue);
+            grants.RemoveAll(g => g.ExpiresAt <= now);
+        }
     }
 }
