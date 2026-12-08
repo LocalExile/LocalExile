@@ -303,6 +303,7 @@ public static class HideoutCatalog
     }
 
     /// <summary>An object type's deserialized components and shared-state count (the object_types table), or null.</summary>
+    /// <remarks>A HideoutObject built from this also needs the type's <see cref="SharedTimers"/> (#2031).</remarks>
     public static (IReadOnlyList<string> Components, IReadOnlyList<string> SharedStates)? TypeOf(string type) =>
         ObjectTypes.TryGetValue(type, out var t) ? (t.Components, t.SharedStates) : null;
 

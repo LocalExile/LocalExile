@@ -409,6 +409,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Entry, placement, removal, layout import (`0x0213`), and reset emit `S→C 0x0214` in-use decoration record updates.
   A placed map device variant replaces the working device, with its button from MapDevices.dat, a blocker that stops
   short of the button, and its model's own portal places or ring radius; the Puzzle Cube is refused.
+  Hideout objects whose type has shared timers (the Djinn map devices, the Arcane and Kalguuran crafting benches) are
+  sent with them, so placing one no longer ends the client with "Buffer Underflow" (#2031, live 2026-12-08).
   `/save_hideout` (command 50), music box persistence (`0x255`, saved and reported in `/save_hideout`; no re-entry replay packet),
   league-scoped Item Display Case (`0x7b` `0x49`, `0x67`, `0x68`), Horticrafting Ctrl + click (`0xf9`),
   and `RecipeUnlockDisplay` area unlock flags are implemented (offline verified; live client checks pending).
