@@ -46,6 +46,7 @@ static partial class Game
 
     static double RecoveryMasteryConsumeNearbyCorpseLocked(Player player, double now, Func<uint, int> get)
     {
+        if (!player.Area.HasDeadMonsters) return 0;
         var session = ProjectilesFor(player);
         if (!session.Active) return 0;
         const int radius = 50;
@@ -55,7 +56,8 @@ static partial class Game
         SpawnedMonster? best = null;
         foreach (var (id, corpse) in player.Area.SyncDeadMonsters())
         {
-            if (!IsCorpse(corpse) || corpse.Ailments.Shattered || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), corpse))
+            if (!IsCorpse(corpse) || IsSpectreCorpse(corpse) || corpse.Ailments.Shattered
+                || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), corpse))
                 continue;
             double distance = Dist(corpse.Walk.Position(now), at);
             if (distance > bestDistance || distance == bestDistance && id >= bestId) continue;

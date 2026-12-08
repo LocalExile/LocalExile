@@ -1706,6 +1706,16 @@ public static partial class Game
                             double elapsedIntervals = 1 + Math.Floor((now - corpseRecoveryDue.Value) / 3);
                             corpseRecoveryDue += elapsedIntervals * 3;
                             corpseRecovery = RecoveryMasteryConsumeNearbyCorpseLocked(player, now, RecoveryStat);
+                            if (player.PlayerLife != lifeBefore)
+                            {
+                                lifeBefore = player.PlayerLife;
+                                lifeUnpredicted = true;
+                            }
+                            if (leech.InstantLifeChanged)
+                            {
+                                instantLifeChanged = true;
+                                leech.InstantLifeChanged = false;
+                            }
                         }
                     }
                     else corpseRecoveryDue = null;
