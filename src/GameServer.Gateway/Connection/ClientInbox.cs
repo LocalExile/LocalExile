@@ -40,6 +40,12 @@ public sealed class ClientInbox(ConnectionPerformance? performance = null)
     /// </summary>
     public const ushort ServerDelayMs = 0;
 
+    /// <summary>Maximum queued non-tick client batches before overflow protection drops excess writes.</summary>
+    public const int MaxPendingBatches = 4096;
+
+    /// <summary>Maximum deferred tick answers held in memory for one connection.</summary>
+    public const int MaxPendingTicks = 1024;
+
     long _posted, _handled;
     readonly Queue<(long Target, Func<Task> Answer)> _ticks = new();
     readonly Queue<Func<Task>> _ready = new();
@@ -52,6 +58,11 @@ public sealed class ClientInbox(ConnectionPerformance? performance = null)
         bool start;
         lock (_ticks)
         {
+            if (_ticks.Count >= MaxPendingTicks)
+            {
+                _ticks.Dequeue();
+                Interlocked.Exchange(ref _resync, 1);
+            }
             _ticks.Enqueue((Interlocked.Read(ref _posted), answer));
             start = MoveDueLocked();
         }
@@ -104,10 +115,18 @@ public sealed class ClientInbox(ConnectionPerformance? performance = null)
         }
     }
 
-    readonly Channel<Batch> _queue = Channel.CreateUnbounded<Batch>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = true });
-    bool _resync = true;
+    readonly Channel<Batch> _queue = Channel.CreateBounded<Batch>(new BoundedChannelOptions(MaxPendingBatches)
+    {
+        SingleReader = true,
+        SingleWriter = true,
+        FullMode = BoundedChannelFullMode.Wait,
+    });
+    int _resync = 1;
+    int _completed;
+    int _overflowed;
     int pending;
     public int PendingBatches => Volatile.Read(ref pending);
+    public bool Overflowed => Volatile.Read(ref _overflowed) != 0;
 
     /// <summary>
     /// The ack index for the next 0x1c. The client keeps the send time of every 0x1b in a queue and index i drops entries
@@ -116,17 +135,12 @@ public sealed class ClientInbox(ConnectionPerformance? performance = null)
     /// 2026-10-19). So the first 0x1c of a connection, and the first after an unframed read, clears the queue; the
     /// client then measures from its latest tick (+0xc470). The rest answer one tick each.
     /// </summary>
-    public ushort NextAckIndex()
-    {
-        if (!_resync) return 0;
-        _resync = false;
-        return ClearQueue;
-    }
+    public ushort NextAckIndex() => Interlocked.Exchange(ref _resync, 0) != 0 ? ClearQueue : (ushort)0;
 
     /// <summary>Queues one read's messages for the handler task and returns its ticks, for the read loop to answer.</summary>
     public List<byte[]> Post(IReadOnlyList<(ushort Id, byte[] Bytes)> messages, byte[] unknown, long readAt = 0)
     {
-        if (unknown.Length > 0) _resync = true;   // a tick may be in the bytes that could not be framed
+        if (unknown.Length > 0) Interlocked.Exchange(ref _resync, 1);   // a tick may be in the bytes that could not be framed
         var ticks = new List<byte[]>();
         var rest = new List<(ushort, byte[])>();
         foreach (var m in messages)
@@ -140,6 +154,11 @@ public sealed class ClientInbox(ConnectionPerformance? performance = null)
             {
                 Interlocked.Decrement(ref pending);
                 performance?.QueueDelta(-1);
+                if (Volatile.Read(ref _completed) == 0)
+                {
+                    Interlocked.Exchange(ref _overflowed, 1);
+                    Interlocked.Exchange(ref _resync, 1);
+                }
             }
             else Interlocked.Increment(ref _posted);
         }
@@ -147,7 +166,11 @@ public sealed class ClientInbox(ConnectionPerformance? performance = null)
     }
 
     /// <summary>No more reads: the handler task ends after the queued batches.</summary>
-    public void Complete() => _queue.Writer.TryComplete();
+    public void Complete()
+    {
+        Interlocked.Exchange(ref _completed, 1);
+        _queue.Writer.TryComplete();
+    }
 
     // Called after completing the writer and stopping enumeration, when a closed connection abandons its backlog.
     public void DiscardPending()

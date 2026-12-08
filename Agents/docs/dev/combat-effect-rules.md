@@ -124,3 +124,10 @@ existing combat handlers. The draft's wider stat catalog, always-on modifiers, a
 | #1624 added combined conditions and explicit kill-roll order. #1625 used both for Maligaro's Cruelty. | [Composition](https://github.com/LocalExile/LocalExile/commit/77812c5a1) · [Maligaro's](https://github.com/LocalExile/LocalExile/commit/7c9a9aa4f) · [Lethal poison count](https://github.com/LocalExile/LocalExile/commit/94768c80f) |
 | #1626 shared Ice Bite with supported minions. #1629 shared on-hit charge rolls with hostile monsters. | [Minion kills](https://github.com/LocalExile/LocalExile/commit/994d9e3ac) · [Monster hits](https://github.com/LocalExile/LocalExile/commit/a21e82a28) |
 | #1668, step 1 of [the design](effect-rules-design.md), gave every rule one position and moved every charge rule rolled on an event to rows. | [Step 1](https://github.com/LocalExile/LocalExile/pull/1668) |
+
+## Opt-in quantity formulas (`Formula` and `fx_quantities`)
+
+Pending world update `03_fx_quantities_table.sql` adds `fx_quantities` with 28 live-wired formula definitions, all shipped with `formula = 'code'` so retail combat hot paths pay only the lock-free `Quantities.HasOverrides` branch unless overridden:
+
+- `Formula` enforces a parser nesting depth cap (`64`), rejects malformed or overflowing literals with `FormatException`, saturates non-finite or out-of-range `double`-to-`decimal` conversions via `SafeFromDouble`, keeps IEEE-754 division in double-mode formulas (`safe_div` for guarded division), and supports `float32` quantization for native attack-speed parity.
+- `Quantities` compiles formulas once per snapshot, raises `Changed` outside its internal lock, resets cleanly on `GameData.Close()`, and supports league-scoped mod overlays (`Quantities.SetScoped(owner, overrides)` registered with `GameEventOwners.Own`).

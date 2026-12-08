@@ -74,6 +74,7 @@ public static partial class Game
                 + $" target=0x{id:x} damage={damage} life={hit.Life}/{target.MaxLife}");
         if (critical && shot.ActualCaster is null) CommitProjectileCritFlasks(session, now, random);
         if (hit.Life == 0 && shot.FromTotem) TotemKillLocked(target, 0);
+        else if (hit.Life == 1 && shot.ActualCaster is not null) { if (shot.FromTotem) TotemKillLocked(target, 1); else OwnedKillLocked(target, 1); }   // marks a Final Gasp ghost's lethal source only
         if (hit.Life == 0) CommitProjectileKill(session, id, target, contact.At, contact.Projectile.RewardRandomSource, playerKill: shot.ActualCaster is null, skillStats: shot.SkillStats);
         if (hit.StageStarts) CommitProjectileBossStage(session, id, target, contact.At);
         // Charges affect the next chronological hit/use, rather than waiting for the presentation ticker.
@@ -109,6 +110,7 @@ public static partial class Game
         monster.BusyUntil = recoveryAt / (double)ProjectileRuntime.QuantaPerSecond;
         monster.StageEffectAt = effectAt / (double)ProjectileRuntime.QuantaPerSecond;
         monster.StageActionStarted = true;
+        CampaignBossHelpers.SetInvulnerable(session.Player, id, monster, true, BossForms.CannotBeDamagedBuff);
         if (!session.Player.Connection.LockstepClient) monster.Walk.Order(pos.X, pos.Y, now);
         ushort stageSeq = monster.NextSequence();
         session.World(id, () =>
@@ -258,6 +260,8 @@ public static partial class Game
                 session.Packet(PassivesMessage(player).Bytes);
                 session.Enqueue(() => BroadcastLevelChange(player, level));
                 session.Enqueue(() => GameEvents.RunLevelUp(player, before, level));
+                session.Enqueue(() => CheckLevelAchievements(player, level));
+                session.Enqueue(() => GameEvents.RunPlayerLevelUp(player, level));
                 // Account-level persistence is a projection of the committed XP ledger.
                 session.Enqueue(async () => { await SynchronizeAccountLevel(player); });
             }
@@ -266,8 +270,8 @@ public static partial class Game
         {
             int flaskChargesPct = ActorScale.Saturate((long)(tinctureKill?.FlaskChargesPct ?? 0)
                 + BleedingKillFlaskChargesPct(player, monster.BleedSourcesAtDeath?.Contains(player.Id) == true));
-            CommitProjectileFlaskGain(session, (_, _) => FlaskCharges.FullShortcut ? int.MaxValue
-                : FlaskCharges.KillCharges(monster.Rarity, ItemsFor(player).Mods, flaskChargesPct),
+            double? killGain = null;
+            CommitProjectileFlaskGain(session, (_, _) => killGain ??= ScaledKillFlaskCharges(player, monster.Rarity, flaskChargesPct),
                 MarkedKillFlaskGain(player, monster));
         }
         // The map overlay's "X monsters remain" (S→C 0x1a0): coalesced once per batch instead of once per kill.

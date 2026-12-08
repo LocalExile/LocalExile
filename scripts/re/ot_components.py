@@ -254,6 +254,49 @@ def ao_animation_events(ao, fetch_missing=True):
     return exclude, events
 
 
+def ao_melee_windows(ao, fetch_missing=True):
+    """{animation: [(begin, end), ...]}: the .ao chain's Melee damage windows, as fractions of the animation's length.
+
+    An .ao's Melee block carries `animations = '[json]'`: per animation its `melee_data.damage_patterns`, each with
+    `key_frames` [[time fraction, progress], ...]. A window runs from a pattern's first key frame to its last. While an
+    attack's animation is inside one (plus one 1/30 s frame), the attack action refuses a cancel (0x141ca21a0 ->
+    0x1413ce130 finds the entity's Melee component -> 0x141e093c0 tests progress against [first, last] x the clip's
+    length): doublestrike_maul_01's 481-530 ms window holds attack_maul_01a, its view up to 566 ms, to 563 ms although
+    its contact is at 499. The chain is walked child first; the first entry of an animation wins.
+    """
+    windows, seen, todo = {}, set(), [ao]
+    while todo:
+        path = todo.pop(0)
+        if not path or path in seen:
+            continue
+        seen.add(path)
+        if fetch_missing:
+            fetch([path])
+        text = read_text(path)
+        if text is None:
+            continue
+        m = re.search(r"\banimations\s*=\s*'(.*?)'", _block(text, "Melee") or "", re.S)
+        if m:
+            try:
+                listed = json.loads(m.group(1))
+            except ValueError:
+                print(f"warning: {path}: unreadable Melee animations list; ignored", file=sys.stderr, flush=True)
+                listed = []
+            for a in listed if isinstance(listed, list) else []:
+                name = a.get("name") if isinstance(a, dict) else None
+                if not name or name in windows:
+                    continue
+                spans = []
+                for pattern in (a.get("melee_data") or {}).get("damage_patterns") or []:
+                    times = [k[0] for k in pattern.get("key_frames") or []
+                             if isinstance(k, list) and k and isinstance(k[0], (int, float))]
+                    if times:
+                        spans.append((min(times), max(times)))
+                windows[name] = spans
+        todo.extend(p if p.endswith(".ao") else p + ".ao" for p in extends_of(text))
+    return windows
+
+
 def rig_clips(amd, ao, fetch_missing=True):
     """The rig's animations (amd_animations) with the events the client ends up with for this .ao: the .amd's,
     unless the .ao chain excludes them, plus the .ao chain's own, in time order. Each event is (name, ms, position

@@ -473,6 +473,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>When a summoned monster's duration runs out (MonsterSummonInfo.Lifetime): it is retired then.</summary>
     public double ExpiresAt = double.PositiveInfinity;
     public bool NoRewards;
+    /// <summary>Hostile but not part of the area's remaining-monsters count (a hidden daemon an encounter spawns).</summary>
+    public bool ExcludedFromRemaining;
     /// <summary>A shrine's ally (the Skeletal shrine's skeletons): it fights the player's enemies as a minion does while
     /// not being one. GGG's shrine summons are the shrine's, not the player's ("You are not considered to be summoning
     /// them": your modifiers do not apply), so it carries no <c>is_player_minion</c> stat, takes no minion modifier, is
@@ -508,9 +510,13 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>Optional non-lethal life floor owned by an encounter controller: when damage would reduce life to 0,
     /// life stops at 1 and this callback runs synchronously in the area's frame instead of killing the monster.</summary>
     public Action<SpawnedMonster>? OnNonLethalZero;
+    /// <summary>One-shot lethal-hit hook: the first hit that would kill this monster leaves it at 1 life, clears this field and
+    /// runs the callback synchronously in the area's frame (the owner decides when the real death comes). Unlike
+    /// <see cref="OnNonLethalZero"/> it is not an encounter marker: other systems still treat the monster as ordinary until it fires.</summary>
+    public Action<SpawnedMonster>? OnFirstLethal;
     // No damage, ailments, impale or hit reaction while a scripted grace runs.
     public bool DamageImmune;
-    public bool Invulnerable => DamageImmune || KingGrace || RitualGrace || FetishGrace || EntranceGrace || LifePhases?.Active == true;
+    public bool Invulnerable => DamageImmune || KingGrace || RitualGrace || FetishGrace || EntranceGrace || LifePhases?.Active == true || StageRunning;
     // What it is, for the experience and items its death gives (null for monsters made without a variety).
     public MonsterCatalog.Variety? Variety { get; init; }
     // Its known TakeHit clip lengths supply HitReaction's recovery duration. Native Actor TakeHit selects the actual
@@ -1159,7 +1165,11 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public void InvalidateIncomingHits(bool clear = true)
     {
         if (PlayerLife == 0 || Closed)
-        { PaidChannel = null; NonChaosDotBypassCarry = NonChaosDotTakenCarry = ChaosDotBypassCarry = ChaosDotManaCarry = 0; }
+        {
+            PaidChannel = null;
+            NonChaosDotBypassCarry = NonChaosDotTakenCarry = NonChaosDotManaCarry =
+                ChaosDotBypassCarry = ChaosDotManaCarry = LightningGroundDotCarry = 0;
+        }
         IncomingHitEpoch++;
         // The action state machine replaces the old swing epoch argument. Retired work cannot
         // resume after a failed transfer, even when admission reopens on this same connection.
@@ -1172,6 +1182,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
         {
             RecentEnemyHits.Clear();
             RecentEvents.Clear();
+            LastCritTakenAt = double.NegativeInfinity;
             ElementalAilments.Clear();
             RuleAilments.Clear();
             IncomingAilments.Clear();
@@ -1237,10 +1248,20 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     {
         ResourceEffectsState?.Resume(Clock.Elapsed.TotalSeconds);
         LeavingArea = false;
+        // TryBeginAreaChange took the player out of the instance's presence; the move did not happen, so it is still
+        // playing here and must be in it again, or nobody in the instance can see it any more.
+        Instance?.AddPlayer(this);
     }
 
     // Successful transfers retire all source-area workers independently of any particular carried mechanic.
-    public void Retire() { RageRetired = true; Connection.WorldOutput.Close(); }
+    public void Retire()
+    {
+        RageRetired = true;
+        Connection.WorldOutput.Close();
+        RetirePlayerUpdates();
+        RetireOwnedCombat();
+        RetireResourceEffects();
+    }
 
     /// <summary>The <see cref="Clock"/> time of a Stopwatch timestamp in the past (a socket read); now when 0 or paused.</summary>
     public double ClockAt(long timestamp)
@@ -1866,8 +1887,13 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public (uint Id, int X, int Y)? ReturnPortal;
     /// <summary>The portal back to the character's open town portal, in its town or hideout (SpawnBackPortal).</summary>
     public (uint Id, int X, int Y)? BackPortal;
-    /// <summary>Another player's standing town/map portal shown to this client (object id -> opener, position, returnTown).</summary>
+    /// <summary>Another player's standing town/map portal shown to this client (object id -> opener, position, returnTown).
+    /// A portal standing in an area leads to ReturnToTown (the opener's town; 0 for its hideout); a peer portal standing
+    /// in town records its return destination separately in <see cref="PeerBackPortals"/>.</summary>
     public readonly Dictionary<uint, (string Owner, int X, int Y, ushort ReturnToTown)> PeerPortals = [];
+    /// <summary>Return destination (area hash, instance) for a peer portal in <see cref="PeerPortals"/> that stands in town
+    /// and leads back into the opener's area instance. Synchronized under <c>lock (PeerPortals)</c>.</summary>
+    public readonly Dictionary<uint, (ushort BackArea, ulong BackInstance)> PeerBackPortals = [];
     /// <summary>The gem skill being channelled (Cyclone: C→S 0x197 until 0x199), 0 for none, and when it next hits.
     /// Leaving a moving channel (<see cref="ChannelMovement"/>) gives the walk its usual speed back.</summary>
     public ushort ChannelSkill

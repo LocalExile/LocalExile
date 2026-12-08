@@ -131,6 +131,45 @@ public static partial class BreachGenesisTree
     /// on Foulborn Uniques so the client displays the Breach icon and <c>"Foulborn {0}"</c> prefix.</summary>
     public static Func<Item, Item>? MarkFoulbornItem { get; set; }
 
+    /// <summary>The chance a unique from an Ancient Wombgift is Foulborn when it has a Foulborn version (poewiki: about
+    /// 20%, scaled by the Genesis Tree's mutation chance). The Grasping Coffers' own chance is not published; their
+    /// uniques use this base chance too (our rule).</summary>
+    internal const double FoulbornBaseChance = 0.20;
+
+    /// <summary>A Foulborn copy of a dropped unique with <paramref name="count"/> of its originals replaced
+    /// (<see cref="MutatedUniqueCatalog.Mutate"/>), or null when it has no Foulborn version.</summary>
+    internal static Item? FoulbornCopy(Player player, Item item, int count, Random rng) =>
+        UniquesFor(player).DefinitionOf(item) is { } definition ? Foulborn(item, definition.Name, ItemsFor(player).Mods, count, rng) : null;
+
+    /// <summary><paramref name="count"/> of the unique's paired originals replaced by their Foulborn mods, marked Foulborn;
+    /// null when none of its world.db <c>unique_item_foulborn_mods</c> originals is on the item.</summary>
+    static Item? Foulborn(Item item, string uniqueName, ModCatalog mods, int count, Random rng) =>
+        MutatedUniqueCatalog.Mutate(item, uniqueName, count, mods, rng) is { } mutated
+            ? MarkFoulbornItem is { } mark ? mark(mutated) : mutated
+            : null;
+
+    /// <summary>A Foulborn Breach unique: one of the Breach uniques that has a Foulborn version, by its drop weight (any
+    /// weight when none has one), with one original replaced; null when none can be made.</summary>
+    internal static Item? FoulbornBreachUnique(Player player, int level, Random rng)
+    {
+        var uniques = UniquesFor(player);
+        var pool = BreachSpecialUniqueNames
+            .Where(name => GameDataCatalog.FoulbornMods.ContainsKey(UniqueCatalog.NameKey(name)) && uniques.Find(name) is not null)
+            .Select(name => (Name: name, Weight: DropsFor(player).UniqueWeight(name))).ToList();
+        if (pool.Count == 0) return null;
+        if (pool.All(p => p.Weight <= 0)) pool = [.. pool.Select(p => (p.Name, Weight: 1.0))];
+        double pick = rng.NextDouble() * pool.Sum(p => Math.Max(0, p.Weight));
+        string chosen = pool[^1].Name;
+        foreach (var (name, weight) in pool)
+        {
+            if (pick < Math.Max(0, weight)) { chosen = name; break; }
+            pick -= Math.Max(0, weight);
+        }
+        return uniques.Create(chosen, rng) is { } item
+            ? Foulborn(item with { ItemLevel = (byte)Math.Clamp(level, 1, 100) }, chosen, ItemsFor(player).Mods, 1, rng)
+            : null;
+    }
+
     // Loaded static tables.
     static Dictionary<ushort, TreeNode> NodesByGraphId = [];
     static Dictionary<int, TreeNode> NodesByRow = [];
@@ -890,7 +929,7 @@ public static partial class BreachGenesisTree
                 item = ApplyLuckyDivineRolls(item, catalog.Mods, rolls, divineRolls, rng);
 
             // Solid Cysts: chance to fracture one explicit mod.
-            if (fracturedPct > 0 && rng.Next(100) < fracturedPct && rolls.Fracture(item, rng) is { } fractured)
+            if (fracturedPct > 0 && rng.Next(100) < fracturedPct && ItemRolls.FractureDropped(item, baseType, rng) is { } fractured)
                 item = fractured;
 
             results.Add(item);
@@ -1279,7 +1318,7 @@ public static partial class BreachGenesisTree
             }
 
             // Foulborn Unique mutation (base 20% chance scaled by mutation_chance_+%; -100% disables mutations).
-            double mutateChance = Math.Clamp(0.20 * (100 + mutationPct) / 100.0, 0.0, 0.95);
+            double mutateChance = Math.Clamp(FoulbornBaseChance * (100 + mutationPct) / 100.0, 0.0, 0.95);
             bool mutated = false;
             if (mutateChance > 0 && rng.NextDouble() < mutateChance)
             {
@@ -1388,13 +1427,10 @@ public static partial class BreachGenesisTree
         return pool[^1].Def;
     }
 
-    /// <summary>Mutates 1 or 2 explicit modifiers on <paramref name="item"/> into its own Foulborn modifiers
-    /// (<see cref="MutatedUniqueCatalog"/>). A unique with no <c>MutatedUnique*</c> mods of its own is not mutated:
-    /// retail has no Foulborn version of it.</summary>
+    /// <summary>Mutates 1 or 2 explicit modifiers on <paramref name="item"/> into their own Foulborn counterparts. A unique
+    /// with no <c>unique_item_foulborn_mods</c> original on the item is not mutated: retail has no Foulborn version of it.</summary>
     static Item? TryMutateUniqueFoulborn(Item item, UniqueCatalog.Definition def, ItemCatalog catalog, int count, Random rng) =>
-        MutatedUniqueCatalog.Mutate(item, def.Name, count, catalog.Mods, rng) is { } mutated
-            ? MarkFoulbornItem is { } mark ? mark(mutated) : mutated
-            : null;
+        Foulborn(item, def.Name, catalog.Mods, count, rng);
 
     // ---- 4. Misc Wombgift (Mysterious) ----
 

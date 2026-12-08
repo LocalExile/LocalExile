@@ -343,7 +343,16 @@ public static partial class Game
             if (settings.PreventsWitherExpiry) ExtendWitherThroughIgniteLocked(target, now, now + settings.Seconds);
             AlchemistGroundOnAilmentLocked(player, target, DamageType.Fire, now);
             player.RecentEvents.Record(StatConditions.IgnitedEnemy, now);
-            if (ownIgnite) ApplyPolaricAshOnIgniteLocked(player, target, now);
+            if (ownIgnite)
+            {
+                ApplyPolaricAshOnIgniteLocked(player, target, now);
+                int leech = UtilityFlaskStat(player, Stat.LifeLeechExpectedIgniteDamagePermyriad);
+                if (leech > 0 && player.PlayerLife > 0 && target.Effects[Stat.CannotHaveLifeLeechedFrom] == 0
+                    && target.Effects[Stat.MapMonstersCannotBeLeechedFrom] == 0)
+                    LeechFromOwnedDamageLocked(player, target,
+                        igniteDps * settings.Seconds * leech / (target.Ignites.ExpiryRate * 10_000d), now);
+            }
+            if (maledictionIgnite) PresentMaledictionLocked(player, id, target, now);
             RecoverLifeOnIgniteLocked(player, freshRecovery, includeExisting: true);
             HerEmbraceOnIgniteLocked(player, now);
             if (ownIgnite) RecordUnboundFuryIgniteLocked(player, now);
@@ -487,7 +496,7 @@ public static partial class Game
                 if (lifeDamage > 0)
                     (m.Life, stageStarts) = owner is null ? TakeAreaDamageLocked(player.Area, m, lifeDamage, now)
                         : TakeOwnerDamageLocked(owner, m, lifeDamage);
-                m.Aggro = m.Life > 0;
+                if (!m.EntranceGrace) m.Aggro = m.Life > 0;
                 if (m.Life == 0)
                 {
                     if (owner is null) CaptureLootAilmentsAtDeath(m, now);

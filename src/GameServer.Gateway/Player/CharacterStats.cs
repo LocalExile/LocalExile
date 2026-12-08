@@ -61,6 +61,7 @@ public static class CharacterStats
         // Identifies the transient source snapshot used by this immutable pool calculation, including with-clones.
         public long FortificationRevision { get; init; }
         public int? ArmourWhileMoving { get; init; }
+        public int FireOvercapArmourPct { get; init; }
         public int SpellBlockEnergyShieldIncrease { get; init; }
         public int ArmourAt(bool moving) => moving ? ArmourWhileMoving ?? Armour : Armour;
         // Calculated zero attributes are valid; legacy partial pool records may still need class defaults.
@@ -98,12 +99,17 @@ public static class CharacterStats
         public int BaseSpellDodgeChance { get; init; }
         // Real pool builds retain the signed base before the one final floor; legacy partial pools use their rating.
         public long AccuracyBase { get; init; } = Accuracy;
+        public uint? LifeBeforeChaosInoculation { get; init; }
+        public uint LifeBasedHitThreshold => LifeBeforeChaosInoculation ?? Life;
         public int AccuracyAreaMorePct { get; init; }
         public int AccuracyWeaponMorePct { get; init; }
         // Deadeye's Avidity: "5% more Accuracy Rating per Frenzy Charge" (Stats row 20753, PassiveSkills
         // AscendancyDeadeye10) -- the per-charge value times the charges held, multiplied once per pool build by
         // PlayerAccuracyModifiers, so it reaches every attack. Kept out of AccuracyPct, which is the increased bucket.
         public int AccuracyChargeMorePct { get; init; }
+        /// <summary>Global Accuracy more multiplier from <see cref="Stat.AccuracyRatingIsDoubled"/>
+        /// (PoE 3.29: 50% more Global Accuracy Rating), carried into <see cref="PlayerAccuracyModifiers"/>.</summary>
+        public int AccuracyGlobalMorePct { get; init; }
     }
 
     /// <summary>What allocated passives and equipped base items add to the pools: attributes, flat and increased life,
@@ -193,6 +199,7 @@ public static class CharacterStats
         public decimal GlovesBootsWard { get; init; }
         public int EquipmentWardPct { get; init; }
         public decimal WardMorePct { get; init; }
+        public int FireOvercapArmourPct { get; init; }
         public static readonly Bonus None = new();
     }
 
@@ -276,8 +283,9 @@ public static class CharacterStats
             + LifeManaPoolSources.AdditionalMana(level, intel, b);
         int lifeConversion = Math.Clamp(b.LifeToEnergyShieldPct, 0, 100);
         decimal lifeMore = Math.Max(0m, 100m + b.LifeMorePct) / 100m;
-        uint life = b.ChaosInoculation ? 1 : (uint)Math.Clamp(decimal.Floor(flatLife
+        uint ordinaryLife = (uint)Math.Clamp(decimal.Floor(flatLife
             * (100m + b.LifePct) / 100m * lifeMore * (100 - lifeConversion) / 100m), 1m, int.MaxValue);
+        uint life = b.ChaosInoculation ? 1u : ordinaryLife;
         int manaPct = ActorScale.Saturate((long)b.ManaPct + (b.ManaStrengthDivisor > 0 ? str / b.ManaStrengthDivisor : 0));
         uint mana = b.ManaPerFourStrength == 0
             ? (uint)Math.Clamp(decimal.Floor(flatMana * (100m + manaPct) / 100m), 0m, int.MaxValue)
@@ -293,7 +301,9 @@ public static class CharacterStats
         // character's 15 base and gains 1% per 5 dexterity; armour has no base outside items and passives. The
         // overcapped cold resistance's increase is one of the evasion increases (it applies before the conversion, so
         // Iron Reflexes' converted evasion keeps it, as PoB's converted branch reads the same Evasion INC bucket).
-        int armourPct = ActorScale.Saturate((long)b.ArmourPct + (b.ArmourStrengthDivisor > 0 ? str / b.ArmourStrengthDivisor : 0));
+        // The overcapped fire resistance's increase is one of the armour increases, as cold's is for evasion.
+        int armourPct = ActorScale.Saturate((long)b.ArmourPct + b.FireOvercapArmourPct
+            + (b.ArmourStrengthDivisor > 0 ? str / b.ArmourStrengthDivisor : 0));
         // Native slot calculations add slot-specific increases to the applicable global bucket. Sum fractional
         // contributions before rounding the final rating (AR 0x142739a97, EV 0x14273114b, ES 0x142533297).
         // A further slot (the helmet, or the gloves and boots) has its own increase in the same way.
@@ -425,8 +435,8 @@ public static class CharacterStats
         // PoB CalcOffence: rate = base rate * (1 + increased / 100) * more. The client takes one integer
         // main_hand_attack_speed_+%, so send the equivalent increased value (93 for 75% increased and 10% more).
         // attack_speed_+%_per_200_accuracy_rating is per 150 in its own text and in the client: floor(accuracy / 150) x value
-        // joins increased (0x1427088d0). shortcut: the off hand uses this accuracy and a gem's own accuracy does not count,
-        // until a weapon's local accuracy feeds the pools per hand.
+        // joins increased (0x1427088d0). This is the character's accuracy; a skill's own accuracy and the off hand's local
+        // accuracy add their extra complete 150s where the skill and the hand are known (the Game module).
         int attackSpeedIncreased = b.AttackSpeedPct + accuracy / 150 * b.AttackSpeedPer150Accuracy;
         int attackSpeedPct = ResolveAttackSpeed(attackSpeedIncreased, b.AttackSpeedMorePct);
         return new(level, life, mana, accuracy, ExperienceFor(level),
@@ -475,7 +485,9 @@ public static class CharacterStats
             EvasionWhileMoving: evasionWhileMoving)
             {
                 ArmourWhileMoving = armourWhileMoving,
+                FireOvercapArmourPct = b.FireOvercapArmourPct,
                 AttributesResolved = true, AccuracyBase = accuracyBase,
+                LifeBeforeChaosInoculation = b.ChaosInoculation ? ordinaryLife : null,
                 AttackSpeedIncreasedPct = attackSpeedIncreased, AttackSpeedMorePct = b.AttackSpeedMorePct,
                 ConvertSuppressionToSpellDodge = b.ConvertSuppressionToSpellDodge, BaseSpellDodgeChance = b.BaseSpellDodgeChance,
             };

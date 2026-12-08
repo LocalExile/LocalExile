@@ -144,6 +144,20 @@ public sealed class GameDataStore : IDisposable
         }
     }
 
+    /// <summary>The active table-driven formulas from <c>fx_quantities</c> (<c>formula = 'table'</c>), by id.</summary>
+    public IReadOnlyDictionary<string, string> LoadFxQuantities()
+    {
+        lock (_gate)
+        {
+            if (!TableExists("fx_quantities")) return new Dictionary<string, string>(StringComparer.Ordinal);
+            using var command = Command("SELECT id, expression FROM fx_quantities WHERE formula = 'table' AND expression IS NOT NULL ORDER BY id");
+            using var reader = command.ExecuteReader();
+            var result = new Dictionary<string, string>(StringComparer.Ordinal);
+            while (reader.Read()) result[reader.GetString(0)] = reader.GetString(1);
+            return result;
+        }
+    }
+
     public IReadOnlyList<LimitOverride> LoadLimits()
     {
         lock (_gate)

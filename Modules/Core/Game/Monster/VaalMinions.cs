@@ -4,7 +4,21 @@ using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
+    static readonly (uint CountStat, string Body, int Variants)[] VaalSkeletonGroups =
+    [
+        (Stat.NumberOfMeleeSkeletonsToSummon, "Melee", 2),
+        (Stat.NumberOfArcherSkeletonsToSummon, "Ranged", 2),
+        (Stat.NumberOfMageSkeletonsToSummon, "Spellcaster", 3),
+        (Stat.NumberOfLeaderSkeletonsToSummon, "General", 4),
+    ];
+
+    static string VaalSkeletonVariety(string body, int variant) =>
+        $"Metadata/Monsters/RaisedSkeletons/RaisedSkeleton{body}{variant}Army";
+
     static bool IsVaalMinion(string? effect) => effect is "VaalSummonSkeletons" or "VaalAbsolution" or "VaalDomination" or "VaalAnimateWeapon";
+
+    static bool VaalMinionTotem(string? effect) => effect is "VaalSummonSkeletons" or "VaalAnimateWeapon";
+
     static Dictionary<uint, int> MergeSummonStats(IReadOnlyDictionary<uint,int> source, IReadOnlyDictionary<uint,int> retained)
     {
         var result = new Dictionary<uint,int>(source);
@@ -16,8 +30,13 @@ public static partial class Game
     {
         if (!IsVaalMinion(SkillsFor(player).EffectId(effect)) || source is not ushort skill) return null;
         var gem = SupportedSkill(player, skill);
-        return gem.Effect == effect && (GolemStat(gem.Stats, Stat.IsTotem) != 0 || PlacedKind(gem) is not (false, false))
-            ? "Vaal minion skills through totems, traps or mines are not implemented" : null;
+        if (gem.Effect != effect) return null;
+        string? id = SkillsFor(player).EffectId(effect);
+        bool placed = PlacedKind(gem) is not (false, false);
+        bool totem = GolemStat(gem.Stats, Stat.IsTotem) != 0;
+        if (placed && (id != "VaalSummonSkeletons" || totem) || totem && !VaalMinionTotem(id))
+            return "This Vaal minion skill has no executor for the linked proxy";
+        return null;
     }
 
     static bool SameSummonGem(Player player, GolemState.Golem minion, SupportedGem vaal)
@@ -43,29 +62,37 @@ public static partial class Game
         var ascended = living.Where(g => g.Definition.Kind == family).ToArray();
         // The ascended limit belongs to the character; an unascended body still comes from this gem.
         if (ascended.Length >= limit)
-            return (null, ascended.MinBy(g => player.Summons.Until.GetValueOrDefault(g.Id, double.PositiveInfinity)), family, limit);
+        {
+            var refresh = ascended.FirstOrDefault(g => g.Id == target && SameSummonGem(player, g, gem))
+                ?? ascended.MinBy(g => player.Summons.Until.GetValueOrDefault(g.Id, double.PositiveInfinity));
+            return (null, refresh, family, limit);
+        }
         var body = living.Where(g => absolution ? g.Definition.Kind == regular
                 : g.Definition.Kind.StartsWith(regular, StringComparison.Ordinal))
-            .OrderByDescending(g => g.Id == target).FirstOrDefault(g => SameSummonGem(player, g, gem));
+            .OrderByDescending(g => g.Id == target)
+            .ThenByDescending(g => absolution ? MonsterRarity.Normal : g.Monster.Rarity)
+            .FirstOrDefault(g => SameSummonGem(player, g, gem));
         return (body, null, family, limit);
     }
 
-    static bool VaalMinionAvailable(Player player, ushort source)
-    {
-        var gem=SupportedSkill(player,source);
-        if (SkillsFor(player).EffectId(gem.Effect) is not ("VaalAbsolution" or "VaalDomination")) return true;
-        var plan=VaalAscension(player,gem);
-        return plan.Limit > 0 && (plan.Body is not null || plan.Refresh is not null);
-    }
+    static bool VaalMinionAvailable(Player player, ushort source) =>
+        VaalMinionTargetAvailable(player, source, 0);
 
     static bool VaalMinionTargetAvailable(Player player, ushort source, uint target)
     {
         var gem = SupportedSkill(player, source);
-        if (SkillsFor(player).EffectId(gem.Effect) is not ("VaalAbsolution" or "VaalDomination")) return true;
-        if (target == 0 || target == player.Id) return VaalMinionAvailable(player, source);
+        string? effect = SkillsFor(player).EffectId(gem.Effect);
+        if (effect is not ("VaalAbsolution" or "VaalDomination")) return true;
+        if (!VaalMinionTargetMatches(player, gem, effect == "VaalAbsolution", target)) return false;
+        var plan = VaalAscension(player, gem, target);
+        return plan.Limit > 0 && (plan.Body is not null || plan.Refresh is not null);
+    }
+
+    static bool VaalMinionTargetMatches(Player player, SupportedGem gem, bool absolution, uint target)
+    {
+        if (target == 0 || target == player.Id) return true;
         if (!player.Summons.Fighters.TryGetValue(target, out var minion) || minion.Monster.Dead || minion.Monster.Life == 0
             || !SameSummonGem(player, minion, gem)) return false;
-        bool absolution = SkillsFor(player).EffectId(gem.Effect) == "VaalAbsolution";
         return absolution ? minion.Definition.Kind is "Absolution" or "VaalAbsolution"
             : minion.Definition.Kind.StartsWith("Dominating", StringComparison.Ordinal) || minion.Definition.Kind == "VaalDomination";
     }
@@ -86,17 +113,18 @@ public static partial class Game
         {
             var definition=SummonData.Find("VaalSummonSkeletons")!;
             duration = SummonDuration(player, definition, gem);
-            foreach (var (stat,body,variants) in new[] { ("melee","Melee",2), ("archer","Ranged",2), ("mage","Spellcaster",3), ("leader","General",4) })
-                for (int i=0;i<Math.Clamp(GolemStat(gem.Stats,Stat.Of("number_of_"+stat+"_skeletons_to_summon")),0,200)&&Live();i++)
+            foreach (var (stat,body,variants) in VaalSkeletonGroups)
+                for (int i=0;i<Math.Clamp(GolemStat(gem.Stats,stat),0,200)&&Live();i++)
                 {
                     int variant = AreaRng(player).Next(1, variants + 1);
                     string path = ResolveVaalSkeletonArmyCosmeticVariety(player, source, body, variant)
-                        ?? $"Metadata/Monsters/RaisedSkeletons/RaisedSkeleton{body}{variant}Army";
+                        ?? VaalSkeletonVariety(body, variant);
                     if (await SummonFighter(player,source,definition,aim,restoredVariety:path,
                         current:Live,remaining:duration,triggered:true)==0) return false;
                 }
             return true;
         }
+        if (!VaalMinionTargetMatches(player, gem, effect == "VaalAbsolution", target)) return false;
         var plan = VaalAscension(player, gem, target);
         if (plan.Limit<=0) return false;
         if (plan.Refresh is { } refreshed)

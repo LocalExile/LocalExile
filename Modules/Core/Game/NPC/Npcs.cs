@@ -41,8 +41,11 @@ public static partial class Game
         var notes = new List<string>();
         var furniture = HideoutFurniture(player);
         var placements = furniture?.Npcs ?? NpcCatalog.In(player.Layout.Hash, player.Seed, notes, player.Layout.Level?.Rooms);
-        if (player.Layout.Id == "1_4_town")
-            placements = [.. placements, new("Metadata/NPC/League/Delve/DelveMiner", 352, 618, 280 * MathF.PI / 180)];
+        if (furniture is null)
+        {
+            var extra = GameEvents.CollectExtraTownNpcs(player);
+            if (extra.Count > 0) placements = [.. placements, .. extra];
+        }
         foreach (var note in notes) Console.WriteLine($"[gateway] {player.Connection.Remote} npcs: {note}");
         if (placements.Count == 0 || Environment.GetEnvironmentVariable("Game_NPCS") == "0") return;
         if (Npcs.Error is { } error) { Console.WriteLine($"[gateway] {player.Connection.Remote} npcs: {error}"); return; }
@@ -76,6 +79,10 @@ public static partial class Game
             await SpawnNpc(player, npc, at.Item1, at.Item2, p.Rotation);
         }
     }
+
+    /// <summary>The account that owns the hideout instance <paramref name="player"/> is currently standing in, or null
+    /// when not in a personal hideout.</summary>
+    public static string? HideoutOwnerAccount(Player player) => HideoutAccount(player, instanceOwner: true);
 
     // Keep the client's room placements, which can intentionally stand on an unwalkable platform.
     public static (int X, int Y) TownNpcCell(AreaLayout layout, NpcCatalog.Placement placement)
@@ -144,7 +151,7 @@ public static partial class Game
         player.NpcRewardOffer = null;
         await CharacterVoiceLines.OnNpcTalked(player, npc.Npc.Id);
         if (await GameEvents.AnyNpcTalk(player, id, npc)) return;
-        if (await ContinueQuestConversation(player, id)) return;
+        if (await ContinueQuestConversation(player, id, onClick: true)) return;
         // Ctrl, Alt or both held on the click (0x24 flags 0x0004, 0x0200): the NPC's option with that shortcut, as if it
         // was picked from the list: Nessa's Sell Items, Purchase Items and Identify Items, Faustus' Currency Exchange.
         // A talk the NPC still has for the player came first, above. An NPC without that shortcut, or an option nothing
@@ -223,21 +230,33 @@ public static partial class Game
         }
     }
 
-    public static async Task<bool> ContinueQuestConversation(Player player, uint id)
+    // The NPC's pending talk (the "!" over it) after a talk.
+    public static Task<bool> ContinueQuestConversation(Player player, uint id) => ContinueQuestConversation(player, id, false);
+
+    // The NPC's pending talk (the "!" over it), on the click itself (onClick: no talk is open yet) or after a talk.
+    public static async Task<bool> ContinueQuestConversation(Player player, uint id, bool onClick)
     {
         SpawnedNpc? npc;
         lock (player.Npcs) npc = player.Npcs.GetValueOrDefault(id);
         if (npc is null || player.TalkingTo != id) return false;
         if (await GameEvents.ResolveNpcQuestConversation(player, id, npc) is bool handled) return handled;
         var flags = Quests.Names(PlayerQuestFlags(player));
-        NpcCatalog.Talk? next;
-        if (GameEvents.UsesNpcLeagueFlags(player, npc.Npc))
-            next = Npcs.NextConversationOf(npc.Npc, flags, player.AutomaticNpcTalkRows, new HashSet<int>(player.Character.LeagueQuestFlags));
-        else next = Npcs.NextConversationOf(npc.Npc, flags, player.AutomaticNpcTalkRows);
+        var leagueFlags = GameEvents.UsesNpcLeagueFlags(player, npc.Npc) ? new HashSet<int>(player.Character.LeagueQuestFlags) : null;
+        var next = Npcs.NextConversationOf(npc.Npc, flags, player.AutomaticNpcTalkRows, leagueFlags, player.Pools.Level,
+            item => Carries(player, item));
         if (next is null) return false;
         player.AutomaticNpcTalkRows.Add(next.Row);
-        await ExecuteQuestConversation(player, id, npc, next);
+        await ExecuteQuestConversation(player, id, npc, next, onClick);
         return player.InNpcTalk || player.NpcRewardOffer is not null || player.TalkingTo != id;
+    }
+
+    // An NPCTalk row's BaseItemTypes: the client looks for it in the main and the expanded inventory (0x141e7cf60).
+    static bool Carries(Player player, int itemRow)
+    {
+        if (ItemsFor(player).Row(itemRow) is not { } type) return false;
+        var items = ItemsOf(player);
+        return items.Items(PlayerInventories.MainInventory).Any(i => i.Item.TypeHash == type.Hash)
+            || items.Items(PlayerInventories.ExpandedInventory).Any(i => i.Item.TypeHash == type.Hash);
     }
 
     // C→S 0x82: an option picked in the NPC dialogue window (an NPCTalk row of the NPC talked to).
@@ -255,13 +274,17 @@ public static partial class Game
         await ExecuteQuestConversation(player, id, npc, talk);
     }
 
-    public static async Task ExecuteQuestConversation(Player player, uint id, SpawnedNpc npc, NpcCatalog.Talk talk)
+    public static Task ExecuteQuestConversation(Player player, uint id, SpawnedNpc npc, NpcCatalog.Talk talk) =>
+        ExecuteQuestConversation(player, id, npc, talk, false);
+
+    public static async Task ExecuteQuestConversation(Player player, uint id, SpawnedNpc npc, NpcCatalog.Talk talk,
+        bool onClick)
     {
         if (await BanditChoices.ChooseDialogue(player, id, npc, talk)) return;
         var flags = Quests.Names(PlayerQuestFlags(player));
         bool usesLeagueFlags = GameEvents.UsesNpcLeagueFlags(player, npc.Npc);
         if (usesLeagueFlags ? talk.Available(flags, new HashSet<int>(player.Character.LeagueQuestFlags)) : talk.Available(flags))
-            await RunNpcOption(player, id, npc, talk, usesLeagueFlags);
+            await RunNpcOption(player, id, npc, talk, usesLeagueFlags, onClick);
     }
 
     // An available NPCTalk row takes effect: picked from the list (0x82), next in a quest's talk, or the click's
@@ -388,14 +411,22 @@ public static partial class Game
         return true;
     }
 
-    // An NPC's Identify Items: the main inventory's unidentified items become identified (their explicit mods and rare names
-    // are sent from now on). Removing and adding the same ids in one 0xbf replaces them on the client (see UseItemOn).
+    // An NPC's Identify Items: every unidentified item in the main inventory (and expanded inventory when granted)
+    // becomes identified in one transaction. Removing and adding the same ids in one 0xbf per inventory replaces them
+    // on the client (see UseItemOn).
     public static async Task IdentifyInventory(Player player, SpawnedNpc npc)
     {
-        const byte row = PlayerInventories.MainInventory;
+        bool expanded = ExpandedInventoryGranted(player);
         var items = ItemsOf(player);
-        var identified = items.IdentifyAll(row);
-        if (identified.Count == 0)
+        IReadOnlyList<InventoryItem> mainIdentified = [];
+        IReadOnlyList<InventoryItem> expandedIdentified = [];
+        Saves.Atomically(() =>
+        {
+            mainIdentified = items.IdentifyAll(PlayerInventories.MainInventory);
+            if (expanded) expandedIdentified = items.IdentifyAll(PlayerInventories.ExpandedInventory);
+        });
+        int total = mainIdentified.Count + expandedIdentified.Count;
+        if (total == 0)
         {
             // The list grays the option itself, so this is the click's shortcut (Ctrl + Alt): list the options, where the
             // client says why ("No items in your inventory can be identified").
@@ -403,15 +434,26 @@ public static partial class Game
             await Send(player, InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options (nothing to identify)");
             return;
         }
-        uint inventory = PlayerInventories.InventoryId(row);
-        await Send(player, InstanceItems.InventoryChange(inventory, items.NextRevision(row), [.. identified.Select(i => i.Id)], identified),
-            $"0x00bf inventory {inventory}: {npc.Npc.Name} identified {identified.Count} item(s)");
+        if (mainIdentified.Count > 0)
+        {
+            uint inventory = PlayerInventories.InventoryId(PlayerInventories.MainInventory);
+            await Send(player, InstanceItems.InventoryChange(inventory, items.NextRevision(PlayerInventories.MainInventory),
+                [.. mainIdentified.Select(i => i.Id)], mainIdentified),
+                $"0x00bf inventory {inventory}: {npc.Npc.Name} identified {mainIdentified.Count} item(s)");
+        }
+        if (expandedIdentified.Count > 0)
+        {
+            uint inventory = PlayerInventories.InventoryId(PlayerInventories.ExpandedInventory);
+            await Send(player, InstanceItems.InventoryChange(inventory, items.NextRevision(PlayerInventories.ExpandedInventory),
+                [.. expandedIdentified.Select(i => i.Id)], expandedIdentified),
+                $"0x00bf inventory {inventory}: {npc.Npc.Name} identified {expandedIdentified.Count} expanded item(s)");
+        }
         // NPCTalk IdentifyItems scripts emit SendSoundEffect(IdentifyAll) (SoundEffects row 704) & IdentifyAllClick (705).
         await Send(player, InstanceProtocol.PlaySoundEffect(0, 704), "0x01c9 sound IdentifyAll");
-        foreach (var i in identified)
+        foreach (var i in mainIdentified.Concat(expandedIdentified))
             Console.WriteLine($"[gateway] {player.Connection.Remote} npc {npc.Npc.Name} identified item {i.Id}: {string.Join("; ", i.Item.Mods.Select(Items.Mods.Describe))}");
         // ClientStrings IdentifyItemsChatMessage / IdentifyItemsChatMessageSingle, as a chat line (S→C 0x17).
-        string text = identified.Count == 1 ? "1 Item identified" : $"{identified.Count} Items identified";
+        string text = total == 1 ? "1 Item identified" : $"{total} Items identified";
         await Send(player, InstanceChat.ChatLine(text), $"0x0017 chat line \"{text}\"");
         // The client decides itself whether the option is usable (NPCTalkCategory IdentifyItems, 0x141e7bb90: gray with
         // "No items in your inventory can be identified" when nothing is unidentified), but only when the options are
@@ -424,7 +466,7 @@ public static partial class Game
     public static async Task SendStashPayment(Player player, AccountStash stash, AccountStash.Payment? paid)
     {
         foreach (var (tab, (removed, changed)) in paid?.Tabs ?? new Dictionary<int, (List<uint>, List<InventoryItem>)>())
-            if (TabsSentOf(player, stash).Contains(tab))
+            if (HasTabSent(player, stash, tab))
                 await Send(player, InstanceItems.InventoryChange(stash.InventoryOf(tab), stash.NextRevision(tab), [.. removed, .. changed.Select(c => c.Id)], changed, stash.IsGuild ? InstanceStash.GuildManager : (byte)0),
                     $"0x00bf stash tab {tab}: paid (stacks emptied [{string.Join(", ", removed)}], changed [{string.Join(", ", changed.Select(c => $"{c.Id}={c.Item.StackSize}"))}])");
     }

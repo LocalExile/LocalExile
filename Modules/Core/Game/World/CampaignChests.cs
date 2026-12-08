@@ -40,7 +40,13 @@ public static class CampaignChests
         public readonly SemaphoreSlim Gate = new(1, 1);
         public List<PlacedChest>? Chests;
         public readonly Dictionary<uint, bool> Shown = [];
+        public int RemainingBreakables;
     }
+
+    internal static bool HasBreakables(Player player) =>
+        (player.Instance is { } instance && Areas.TryGetValue(instance, out var area)
+            && Volatile.Read(ref area.RemainingBreakables) > 0)
+        || CampaignDoors.HasRemainingSmashables(player);
 
     static Dictionary<string, ChestDef> Catalog = new(StringComparer.OrdinalIgnoreCase);
     static Dictionary<string, ClusterDef> Clusters = new(StringComparer.OrdinalIgnoreCase);
@@ -284,7 +290,16 @@ public static class CampaignChests
         await area.Gate.WaitAsync();
         try
         {
-            area.Chests ??= Plan(player);
+            if (area.Chests is null)
+            {
+                area.Chests = Plan(player);
+                int breakables = 0;
+                foreach (var c in area.Chests)
+                    if (Catalog.TryGetValue(c.Type, out var def) && def.Tier == ChestTier.Breakable
+                        && !player.Instance.ChestOpened(c.X, c.Y))
+                        breakables++;
+                Volatile.Write(ref area.RemainingBreakables, breakables);
+            }
             foreach (var chest in area.Chests)
                 await Present(player, area, chest);
         }
@@ -516,12 +531,33 @@ public static class CampaignChests
     /// <summary>GameEvents.ChestsOpened: chest-opening warcries open nearby campaign chests and breakables.</summary>
     public static Task OpenNear(Player player, (int X, int Y) at, int radius) => OpenNear(player, at, radius, false);
 
+    /// <summary>GameEvents.BreakablesHit: a skill hit or projectile landing at a point breaks the breakables (barrels,
+    /// pots, urns) and smashable doors within its radius, as a chest-opening warcry does. Chests themselves are not opened by a hit.</summary>
+    public static async Task BreakablesHit(Player player, (int X, int Y) at, int radius)
+    {
+        await OpenNear(player, at, radius, breakablesOnly: true);
+        await CampaignDoors.BreakSmashablesNear(player, at, radius);
+    }
+
+    static (int X, int Y) ResolveSightOrigin(Player player, (int X, int Y) at)
+    {
+        if (player.Layout.Sight is not { } sight) return at;
+        if (at.X >= 0 && at.Y >= 0 && at.X < player.Layout.GridW && at.Y < player.Layout.GridH && sight(at.X, at.Y) >= 1)
+            return at;
+        return player.Layout.Near(at);
+    }
+
     internal static async Task OpenNear(Player player, (int X, int Y) at, int radius, bool breakablesOnly)
     {
         if (player.Instance is not { } instance || !Areas.TryGetValue(instance, out var area) || area.Chests is null) return;
-        await area.Gate.WaitAsync();
+        if (breakablesOnly && Volatile.Read(ref area.RemainingBreakables) <= 0) return;
+        // A hit is a hot path (every projectile end, every attack): it never waits for the chest gate, as
+        // BreakWoodenBarrels does not; what this hit misses, the next one breaks.
+        if (breakablesOnly) { if (!area.Gate.Wait(0)) return; }
+        else await area.Gate.WaitAsync();
         try
         {
+            var sightFrom = breakablesOnly ? ResolveSightOrigin(player, at) : at;
             for (int i = 0; i < area.Chests.Count; i++)
             {
                 var chest = area.Chests[i];
@@ -529,11 +565,43 @@ public static class CampaignChests
                 if (!instance.ChestOpened(chest.X, chest.Y)
                     && (long)(chest.X - at.X) * (chest.X - at.X) + (long)(chest.Y - at.Y) * (chest.Y - at.Y) <= (long)radius * radius
                     && (!breakablesOnly || Catalog.TryGetValue(chest.Type, out var definition) && definition.Tier == ChestTier.Breakable
-                        && MeleeArcSight(player, at, (chest.X, chest.Y))))
+                        && MeleeArcSight(player, sightFrom, (chest.X, chest.Y))))
                     await Open(player, area, chest);
             }
         }
         finally { area.Gate.Release(); }
+    }
+
+    internal static async Task BreakablesAlongSegment(Player player, (int X, int Y) from, (int X, int Y) to, int radius)
+    {
+        if (!HasBreakables(player)) return;
+        if (player.Instance is { } instance && Areas.TryGetValue(instance, out var area)
+            && Volatile.Read(ref area.RemainingBreakables) > 0 && area.Chests is { Count: > 0 }
+            && area.Gate.Wait(0))
+        {
+            try
+            {
+                double segDx = to.X - from.X, segDy = to.Y - from.Y;
+                double lenSq = segDx * segDx + segDy * segDy;
+                double rSq = (double)radius * radius;
+                for (int i = 0; i < area.Chests.Count; i++)
+                {
+                    var chest = area.Chests[i];
+                    if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance)) return;
+                    if (instance.ChestOpened(chest.X, chest.Y)) continue;
+                    if (!Catalog.TryGetValue(chest.Type, out var definition) || definition.Tier != ChestTier.Breakable) continue;
+                    double t = lenSq > 0 ? Math.Clamp(((chest.X - from.X) * segDx + (chest.Y - from.Y) * segDy) / lenSq, 0.0, 1.0) : 0.0;
+                    double px = from.X + segDx * t, py = from.Y + segDy * t;
+                    double dx = chest.X - px, dy = chest.Y - py;
+                    if (dx * dx + dy * dy > rSq) continue;
+                    var sightFrom = ResolveSightOrigin(player, ((int)Math.Round(px), (int)Math.Round(py)));
+                    if (MeleeArcSight(player, sightFrom, (chest.X, chest.Y)))
+                        await Open(player, area, chest);
+                }
+            }
+            finally { area.Gate.Release(); }
+        }
+        await CampaignDoors.BreakSmashablesAlongSegment(player, from, to, radius);
     }
 
     internal static async Task BreakWoodenBarrels(Player player, Func<bool> active, Func<int> radius)
@@ -563,35 +631,25 @@ public static class CampaignChests
     {
         if (!Catalog.TryGetValue(chest.Type, out var def)) return;
         if (!player.Instance.OpenChest(chest.X, chest.Y)) return;
+        if (def.Tier == ChestTier.Breakable) Interlocked.Decrement(ref area.RemainingBreakables);
 
-        // Chest has no 0x2bc update reader: always recreate under a new 0x04xxxxxx object id with Opened = true
-        // (matching QuestEngine.OpenQuestChest so Chest.Opened and nameplate removal sync reliably).
-        uint oldId = chest.Id;
-        uint openedId = player.Instance.World.TakeObjectId();
-        var opened = chest with { Id = openedId };
-        if (chest.Index < area.Chests!.Count) area.Chests[chest.Index] = opened;
-        area.Shown.Remove(oldId);
-        area.Shown[openedId] = true;
-        await SendWorldRemoval(player, oldId, null);
-        var blob = new QuestObject(opened.X, opened.Y, def.Components, opened.Rotation, opened.Z, def.Model,
-            TransitionState: (byte)def.States, Opened: true).Blob();
-        await SendWorldCreate(player, openedId,
-            () => InstanceEntities.CreateObject(openedId, InstanceEntities.ObjectTypeHash(opened.Type), blob),
-            $"campaign chest 0x{openedId:x} {def.Name} opened at ({opened.X}, {opened.Y})",
-            wake: true, awaitBirth: false);
-        foreach (var member in Members(player))
-        {
-            member.RemoveBlocker(oldId);
-            if (def.Tier != ChestTier.Breakable) member.SetBlocker(openedId, opened.X, opened.Y, 1);
-            var presented = Presented.GetOrCreateValue(member);
-            presented.Remove(oldId);
-            presented.Add(openedId);
-        }
+        // S→C 0x01bd (ChestUpdate) opens the chest in place: no entity removal/recreation flash, plays the client's
+        // native directional open/break animation and SoundEvents from frame 0, and drops the nameplate.
+        area.Shown[chest.Id] = true;
+        if (def.Tier == ChestTier.Breakable)
+            foreach (var member in Members(player)) member.RemoveBlocker(chest.Id);
 
-        await DropLoot(player, chest, def);
-        // The non-breakable campaign models' opening animation is clip 0.
-        if (def.Tier != ChestTier.Breakable && def.Components.Contains("Animated"))
-            await ChestAnimations.PlayOpen(player, openedId, 0);
+        await ChestAnimations.Open(player, chest.Id);
+        var placed = PlaceLoot(player, chest, def);
+        double dropDelay = def.Tier == ChestTier.Breakable
+            ? ChestAnimations.BreakableDropDelaySeconds
+            : ChestAnimations.ChestDropDelaySeconds;
+        if (placed.Count > 0)
+            await ChestAnimations.DropAfterOpen(player, dropDelay, async viewer =>
+            {
+                foreach (var (id, ground, log) in placed)
+                    await SendGroundItem(viewer, id, ground, log, justDropped: true);
+            });
     }
 
     // loot_constants (campaign_chest.*): per chest tier gold multiplier and chance, and the area level from which maps can drop.
@@ -602,9 +660,9 @@ public static class CampaignChests
         BreakableGoldMultiplier = new("campaign_chest.breakable.gold_multiplier", 0.4),
         BreakableGoldChancePct = new("campaign_chest.breakable.gold_chance_pct", 25);
 
-    static async Task DropLoot(Player player, PlacedChest chest, ChestDef def)
+    static List<(uint Id, WorldItemObject Ground, string Log)> PlaceLoot(Player player, PlacedChest chest, ChestDef def)
     {
-        if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return;
+        if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return [];
         int level = Math.Clamp(ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
         int charLevel = player.Pools.Level;
         string areaId = player.Layout.Id;
@@ -653,14 +711,16 @@ public static class CampaignChests
                 break;
         }
         GameEvents.RunChestDrops(player, "chest", def.Id, rolled);
-        if (rolled.Count == 0) return;
+        if (rolled.Count == 0) return [];
         var stacked = ItemDrops.Stacked(rolled);
+        var placed = new List<(uint Id, WorldItemObject Ground, string Log)>(stacked.Count);
         foreach (var drop in stacked)
         {
             var at = player.Layout.Near((chest.X + rng.Next(-3, 4), chest.Y + rng.Next(-3, 4)));
             var ground = new WorldItemObject(at.X, at.Y, drop.Item);
             uint id = player.Instance.Ground.Add(ground, player);
-            await SendGroundItem(player, id, ground, $"campaign chest {def.Name} drops {drop.Type.Name}", justDropped: true);
+            placed.Add((id, ground, $"campaign chest {def.Name} drops {drop.Type.Name}"));
         }
+        return placed;
     }
 }

@@ -100,6 +100,7 @@ public sealed class QuestObjectsModule : IModule
     public void Load(IModuleContext module)
     {
         QuestobjectsRules.LoadDivineFontData();
+        QuestobjectsRules.RegisterCorruptionAltar(module.Manifest.Id);
         GameEvents.NpcUsesLeagueFlags.Add(module.Manifest.Id, (_, npc) => npc.Id is
             "Metadata/NPC/Act2/HelenaTown" or "Metadata/NPC/Act7/Helena" or "Metadata/NPC/Missions/HelenaClaim"
             or "Metadata/NPC/Missions/Hideout/Helena" or "Metadata/NPC/Epilogue/Helena" or "Metadata/NPC/Epilogue/HelenaIntro"
@@ -140,7 +141,15 @@ public sealed class QuestObjectsModule : IModule
             await QuestobjectsRules.PickDivineFontResult(player, InstanceLabyrinth.ReadCraftResultSelect(bytes));
             return true;
         });
-        GameEvents.PlayerLeaving.Add(module.Manifest.Id, (conn, why) => BanditChoices.OnPlayerLeaving(conn, why));
+        GameEvents.PlayerLeaving.Add(module.Manifest.Id, (conn, why) =>
+        {
+            ClearTrickChests(conn);
+            return BanditChoices.OnPlayerLeaving(conn, why);
+        });
+        // Izaro's Treasure chests and Argus belong to the instance, not to one player's quest view: placed once as the
+        // area is generated, so every party member sees (and is replayed) the same objects.
+        GameEvents.AreaGenerated.Add(module.Manifest.Id, QuestobjectsRules.SpawnIzaroChests);
+        GameEvents.AreaGenerated.Add(module.Manifest.Id, QuestobjectsRules.SpawnArgus);
         Console.WriteLine($"[gateway] quest engine: {string.Join(", ", acts)}");
         // The player's quest view: what their quest state shows them (the walls and blockers they have not opened, quest
         // objects and chests as they left them, NPCs, the opening tutorial) is theirs alone to see and to bump into.
@@ -174,6 +183,7 @@ public sealed class QuestObjectsModule : IModule
                     await AreaEnvironments.Sync(player, "0x00df sync Act 2 Ancient Seal darkness");
             }
             finally { Program.ViewOf.Value = null; }
+            QuestobjectsRules.RestoreIzaroChests(player);
             await BanditChoices.OnAreaGenerated(player);
         });
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => QuestobjectsRules.TickHideoutClaim(player)));
@@ -184,6 +194,7 @@ public sealed class QuestObjectsModule : IModule
         GameEvents.Kill.Add(module.Manifest.Id, kill =>
         {
             QuestobjectsRules.OnHideoutClaimKill(kill);
+            QuestobjectsRules.ArgusKilled(kill);
             if (kill.Monster.Variety is not { } variety) return;
             var player = kill.Player;
             if (kill.Player.Layout.Id == Act5Areas.ChamberOfInnocence && variety.Id == Act5Monsters.Innocence
@@ -258,10 +269,11 @@ public sealed class QuestObjectsModule : IModule
         {
             if (use.TargetId == WaypointCatalog.ObjectId && InstanceEvents.RunAreaWaypoint(player, player.Layout.Waypoint) is not null)
             {
-                bool nonTown = WaypointCatalog.Areas.Find(player.Layout.Hash) is not { IsTown: true };
+                bool nonTown = !WaypointCatalog.Areas.IsTown(player.Layout.Hash);
                 await SyncWaypointTutorial(player, usedWaypoint: nonTown);
                 return false;
             }
+            if (await QuestobjectsRules.OpenIzaroChest(player, use, requestedAt)) return true;
             if (player.TutorialChestId == use.TargetId && player.TutorialChest is { } tutorialChest)
             {
                 await OpenTutorialChest(player, use, tutorialChest, requestedAt);
@@ -288,6 +300,7 @@ public sealed class QuestObjectsModule : IModule
                         Act3Objects.ReturnPortal or Act3Objects.ChamberPortal => () => QuestobjectsRules.UsePlazaReturnPortal(player),
                         Act3Objects.AscendancyFont => () => QuestobjectsRules.UseAscendancyFont(player),
                         Act3Objects.DivineFont => () => QuestobjectsRules.UseDivineFont(player),
+                        Act2Objects.CorruptionAltar => () => QuestobjectsRules.UseCorruptionAltar(player),
                         Act7Objects.Orrery => () => Send(player,
                             InstanceWaypoints.OpenUi(InstanceWaypoints.MapDeviceUi, use.TargetId), "0x007b open the Reverie Device"),
                         _ => null,

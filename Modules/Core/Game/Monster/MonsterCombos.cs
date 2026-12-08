@@ -246,7 +246,7 @@ public static class MonsterCombos
     public static VarietyCombos For(SkillCatalog catalog, MonsterCatalog.Variety? variety)
     {
         if (variety is null || variety.GrantedEffects is not { Count: > 0 }) return VarietyCombos.Empty;
-        if (IsBossControllerVariety(variety)) return VarietyCombos.Empty;
+        if (MonsterControllers.For(variety) is not null) return VarietyCombos.Empty;
         var map = Cache.GetValue(catalog, static _ => new ConcurrentDictionary<(int, int), VarietyCombos>());
         return map.GetOrAdd((variety.Row, MonsterKitHooks.ComboProviderVersion), _ => ResolveVariety(catalog, variety));
     }
@@ -667,6 +667,25 @@ public static class MonsterCombos
         };
     }
 
+    static Dictionary<int, int> geometryTriggerChildren = [];
+
+    public static void LoadMonsterCombosData()
+    {
+        var map = new Dictionary<int, int>();
+        foreach (var row in ClientTables.TableOrEmpty("GeometryTrigger"))
+            if (row.IntOrNull("GrantedEffect") is int child && child >= 0)
+                map.TryAdd(row.Int("Id"), child);
+        geometryTriggerChildren = map;
+    }
+
+    /// <summary>Resolves the child <c>GrantedEffects</c> row referenced by <c>GeometryTrigger.Id == SkillID</c>.</summary>
+    public static int? GeometryTriggerChildEffect(SkillCatalog catalog, int effect)
+    {
+        if (SkillCatalog.ActionTypeId(effect) != "GeometryTrigger") return null;
+        int id = catalog.BehaviourVariation(effect);
+        return id > 0 && geometryTriggerChildren.TryGetValue(id, out int child) && child != effect ? child : null;
+    }
+
     static MonsterAttack? BuildChildAttack(
         Player player,
         MonsterCatalog.Variety variety,
@@ -700,6 +719,15 @@ public static class MonsterCombos
         }
 
         // TriggeredAction (GeometryAttack, GeometrySpell, GeometryTrigger, EffectDriven*, TriggerBeam, ExecuteGEAL, Melee)
+        if (raw.Damage.IsZero && raw.Projectile is null && raw.Summon is null && raw.Ground is null
+            && GeometryTriggerChildEffect(catalog, childEffect) is int geoChild)
+        {
+            var subRaw = BossKits.AttackFor(player, variety, level, geoChild, childSkillId) with { Effect = geoChild };
+            var subShaped = BossKits.Shaped(player, variety, level, geoChild, subRaw);
+            if (subShaped is not null) return subShaped;
+            if (!subRaw.Damage.IsZero || subRaw.Projectile is not null || subRaw.Summon is not null || subRaw.Ground is not null)
+                return subRaw with { AreaRadius = subRaw.AreaRadius > 0 ? subRaw.AreaRadius : BossKits.AreaRadius(catalog, geoChild, level) ?? 16.0 };
+        }
         var shapedTrig = BossKits.Shaped(player, variety, level, childEffect, raw);
         if (shapedTrig is not null)
         {

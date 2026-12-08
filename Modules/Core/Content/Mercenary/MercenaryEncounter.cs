@@ -90,7 +90,12 @@ public sealed partial class MercenaryModule
         }
 
         // Allow Phase 2 mods (e.g. 3.26 Mercenaries mod) to enable encounters from Mud Flats onward and scale level
-        var spawnRequest = new EncounterSpawnRequest(player, "mercenary", areaLevel, chance, allowed) { Force = force };
+        var spawnRequest = new EncounterSpawnRequest(player, "mercenary", areaLevel, chance, allowed)
+        {
+            Force = force,
+            AreaId = areaId,
+            AreaHash = areaHash,
+        };
         GameEvents.ResolveEncounterSpawn(spawnRequest);
 
         var none = new Plan(false, -1, -1, spawnRequest.Level, guaranteed, null);

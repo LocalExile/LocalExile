@@ -220,7 +220,7 @@ public static class BlightAnointing
                 error = "Reflective Oil can only be used on a Mirrored item.";
                 return false;
             }
-            if (taintedCount != 1)
+            if (!ItemModStats.AllowsModificationWhileCorrupted(target, items.Mods) && taintedCount != 1)
             {
                 error = "This Corrupted item requires a Tainted Oil to anoint.";
                 return false;

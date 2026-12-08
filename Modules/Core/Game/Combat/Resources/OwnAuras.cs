@@ -457,6 +457,7 @@ public static partial class Game
             if (gone.Length > 0) player.AuraStatsDirty = true;
         }
         if (InTown(player)) ClearCooldownTriggersLocked(player);
+        ReconcileCraftedAspectsLocked(player);
         if (player.AuraStatsDirty)
         {
             player.Pools = PoolsFor(player, player.Pools.Level);
@@ -508,6 +509,7 @@ public static partial class Game
         PresentFragileRegrowth(player);
         PresentMadnessLocked(player);
         PresentCooldownTriggersLocked(player);
+        PresentCraftedAspectsLocked(player);
         // Reconciliation changes Cat phase and earned charges after the caller's validation/pricing scope was built.
         // Publish every following 1b3/Actor payload from a fresh post-change snapshot, then restore that outer scope.
         using var publicationStats = new PlayerStatScope(player, fresh: true);

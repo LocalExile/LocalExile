@@ -94,6 +94,15 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// <summary>Transformed component's original item; null when an imported snapshot omits it.</summary>
     public Item? OriginalItem { get; init; }
 
+    /// <summary>The CapturedMonster component of an Imprinted Bestiary Orb (reader 0x142506ca0): u16 MonsterVarieties HASH16
+    /// (little-endian), the itemised beast's variety. Kept in <see cref="ContentData"/> under <see cref="CapturedMonsterKey"/>
+    /// (decimal), which the saves keep.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ushort CapturedVariety => ContentData?.GetValueOrDefault(CapturedMonsterKey) is { } text && ushort.TryParse(text, out ushort v) ? v : (ushort)0;
+
+    /// <summary>The <see cref="ContentData"/> key of <see cref="CapturedVariety"/>.</summary>
+    public const string CapturedMonsterKey = "CapturedMonster";
+
     /// <summary>Link groups: the number of sockets in each, in socket order (null: every socket alone).</summary>
     public IReadOnlyList<byte>? Links { get; init => field = Owned.List(value); }
     public int GemExperience { get; init; }
@@ -233,7 +242,7 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     public static readonly HashSet<string> NoData = ["LocalStats", "AttributeRequirements", "Weapon", "Usable", "Flask", "Quest", "Shield", "RenderItem"];
 
     /// <summary>Components <see cref="Payload"/> can write.</summary>
-    public static readonly HashSet<string> Supported = [.. NoData, "Base", "Mods", "Armour", "Quality", "Sockets", "Charges", "Tincture", "Stack", "SkillGem", "StoredExperience", "Map", "MapKey", "Transformed", "Imprint", "HeistBlueprint", "DeepwaterChart", "ScryingOrb", "RitualEncounter", "IncursionTemple", "UltimatumTrial", "ExpeditionSaga", "MercenaryContract", "BrequelFruit", "SanctumKey"];
+    public static readonly HashSet<string> Supported = [.. NoData, "Base", "Mods", "Armour", "Quality", "Sockets", "Charges", "Tincture", "Stack", "SkillGem", "StoredExperience", "Map", "MapKey", "Transformed", "Imprint", "CapturedMonster", "HeistBlueprint", "DeepwaterChart", "ScryingOrb", "RitualEncounter", "IncursionTemple", "UltimatumTrial", "ExpeditionSaga", "MercenaryContract", "BrequelFruit", "SanctumKey"];
 
     /// <summary>The character level the item requires, sent in the Mods component (+0x2bc). The client keeps the byte
     /// it receives (it only recomputes it, 0x1421e6d40, when an item's mods change on its side) and shows it in the
@@ -344,6 +353,7 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                     if (OriginalItem is { } original) w.Bytes(original.Payload());
                     else w.U32(0);
                     break;
+                case "CapturedMonster": w.U16(CapturedVariety); break;
                 case "Charges": w.CompactI(Charges); break;           // 0x1424a3f80: signed compact (0x141e4c7e0)
                 // Tincture slot 5 (0x1424a38f0) consumes one boolean at +0x20 (1 active in belt, 0 inactive/stored).
                 case "Tincture": w.U8((byte)(TinctureActive ? 1 : 0)); break;
@@ -1052,6 +1062,24 @@ public static class InstanceItems
     {
         var r = new LoginReader(m[2..]);
         return new(r.U32(), r.U32(), r.U32(), r.U32());
+    }
+
+    public const ushort UseItemOnTwoId = 0x73;
+    public const int UseItemOnTwoLength = 26;
+
+    /// <summary>
+    /// C→S 0x73 (26 bytes, live 2026-12-05): use an item on two others, sent once, after the third click: an Awakener's
+    /// Orb (CurrencyUseType 4) right-clicked, then the item to take the influence from, then the one to apply it to; the
+    /// first two clicks send nothing. u32 inventory id and u32 item id of the used item, of the first item clicked, then
+    /// of the second, all big-endian.
+    /// </summary>
+    public sealed record UseItemOnTwo(uint InventoryId, uint ItemId, uint FirstInventoryId, uint FirstId,
+        uint SecondInventoryId, uint SecondId);
+
+    public static UseItemOnTwo ReadUseItemOnTwo(ReadOnlySpan<byte> m)
+    {
+        var r = new LoginReader(m[2..]);
+        return new(r.U32(), r.U32(), r.U32(), r.U32(), r.U32(), r.U32());
     }
 
     public const ushort UseItemOnObjectId = 0x74;

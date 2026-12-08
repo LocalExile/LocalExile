@@ -313,8 +313,13 @@ public static partial class Game
                 fallback = end;
         }
 
+        // Clear of the stationary objects the player collides with (NPCs, stashes, chests), as the client keeps a mover out
+        // of them (ClientPathfinder.ObjectBlocks): the terrain's clearance alone lets a landing sit inside one.
+        var blockers = player.PlayerStationaryBlockers;
+        const int threshold = LivingCollision.PlayerSize + 1;
         bool CanStand(int x, int y, int clearance) =>
             WalkableCell(x, y) && layout.WalkableFor(x, y, clearance)
+            && !ClientPathfinder.ObjectBlocks(blockers, x, y, threshold, threshold + 3)
             && FlickerHasSight(targetAt, (x, y), sightCell) && InStrikeReach((x, y));
 
         (int X, int Y) none = (int.MinValue, int.MinValue);
@@ -353,11 +358,13 @@ public static partial class Game
         ushort skillId)
     {
         var own = SupportedSkill(player, skillId).Stats;
-        int percent = GolemStat(own, Stat.FlickerStrikeBuffMovementSpeedPlusPct);
-        if (percent == 0) return;
+        int basePercent = GolemStat(own, Stat.FlickerStrikeBuffMovementSpeedPlusPct);
+        if (basePercent == 0) return;
         var playerStats = CharacterPlayerStats(player);
         int Player(uint key) => playerStats.GetValueOrDefault(key);
-        percent = ActorScale.Saturate(percent * Math.Max(0L, 100L + Player(Stat.BuffEffectOnSelfPlusPct)) / 100);
+        long totalEffectPct = Math.Max(0L, 100L + GolemStat(own, Stat.SkillBuffEffectPlusPct)
+            + Player(Stat.SkillBuffEffectPlusPct) + Player(Stat.BuffEffectOnSelfPlusPct));
+        int percent = ActorScale.Saturate((long)basePercent * totalEffectPct / 100L);
         double seconds = SkillDurationModifiers.Seconds(GolemStat(own, Stat.BaseSkillEffectDuration), Player,
             name => GolemStat(own, name));
         if (seconds <= 0) return;

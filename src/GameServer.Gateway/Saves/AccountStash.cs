@@ -143,6 +143,16 @@ public sealed partial class AccountStash
     public static AccountStash ForLeague(string? league, ItemCatalog catalog) =>
         Create(LeagueKey(league), catalog, FirstInventoryId, FirstItemId, []);
 
+    /// <summary>Shared module-data container for a guild hideout, persisted in <c>characters.db</c> under a canonical
+    /// key without double-prefixing <c>guild:</c> or allocating unused guild stash starter tabs.</summary>
+    public static AccountStash ForGuildData(string guildOwner, ItemCatalog catalog)
+    {
+        string normalized = guildOwner.StartsWith("guild:", StringComparison.OrdinalIgnoreCase)
+            ? guildOwner[6..]
+            : guildOwner;
+        return Create("guild-hideout:" + normalized, catalog, GuildFirstInventoryId, GuildFirstItemId, []);
+    }
+
     /// <summary>The guild stash of the account (no guilds yet: each account is its own guild), scoped to the full league.
     /// Standard retains the legacy "guild:&lt;account&gt;" key. SSF never opens or creates a guild stash.</summary>
     public static AccountStash ForGuild(string account, ItemCatalog catalog, string? league = null, bool solo = false) =>
@@ -939,6 +949,29 @@ public sealed partial class AccountStash
         return it;
     }
 
+    /// <summary>Atomically validates and takes <paramref name="itemId"/> from <paramref name="tab"/> under one lock,
+    /// returning null without mutation if the tab is hidden/missing, not public when <paramref name="requirePublic"/>
+    /// is set, or <paramref name="match"/> rejects the current tab name and item.</summary>
+    public InventoryItem? TakeMatching(int tab, uint itemId, Func<string, InventoryItem, bool> match, bool requirePublic = false)
+    {
+        InventoryItem it;
+        lock (_lock)
+        {
+            if (tab < 0 || tab >= _tabs.Count) return null;
+            var t = _tabs[tab];
+            if (t.Saved.Hidden || t.Saved.UniqueCategory != 0) return null;
+            if (requirePublic && !t.Saved.Public) return null;
+            int at = t.Items.FindIndex(i => i.Id == itemId);
+            if (at < 0) return null;
+            it = t.Items[at];
+            if (!match(t.Saved.Name, it)) return null;
+            t.Items.RemoveAt(at);
+            if (it.Item.Note is { Length: > 0 }) _itemNotesDirty = true;
+        }
+        Persist(tab);
+        return it;
+    }
+
     /// <summary>The free input cell beside the blight tab's anoint cell that Ctrl + click on <paramref name="oilId"/>
     /// fills while the anoint cell holds an item (retail, 2026-11-24): the first empty one of
     /// <see cref="StashRules.AnointInputs"/>, as (slot, 0). Null when the anoint cell is empty, the oil already sits in an
@@ -1423,6 +1456,24 @@ public sealed partial class AccountStash
                 if (!t.Items.Any(i => shapeOf(i.Item) is { } s && i.X < x + width && x < i.X + s.Width && i.Y < y + height && y < i.Y + s.Height))
                     return ((byte)x, (byte)y);
         return null;
+    }
+
+    /// <summary>First empty crafting/any-item slot (e.g. Currency/Essence <c>CraftingSlot</c>, Blight <c>CraftingItem</c>,
+    /// Delve/Ultimatum <c>GenericSlot*</c>) in <paramref name="tab"/> for a direct Ctrl-click of a non-quest item that the
+    /// tab does not otherwise hold, or null when the tab has no empty crafting slot.</summary>
+    public (byte X, byte Y)? FreeAnySlot(int tab, Item item)
+    {
+        lock (_lock)
+        {
+            if (tab < 0 || tab >= _tabs.Count) return null;
+            if (item.Components.Contains("Quest") || _rules.IsQuestItem(item.TypeHash)) return null;
+            var t = _tabs[tab];
+            if (t.Saved.UniqueCategory != 0) return null;
+            foreach (int slot in _rules.AnySlots(t.Saved.Type))
+                if (!t.Items.Any(i => i.X == slot && i.Y == 0))
+                    return ((byte)slot, (byte)0);
+            return null;
+        }
     }
 
     /// <summary>Where Ctrl + click puts an item that doesn't stack: its slot in a slotted tab when the slot is empty, else

@@ -174,7 +174,9 @@ public sealed partial class BestiaryEncounter
         bool isMap = MapDevices.IsMapArea(layout.Hash);
         bool hardMode = LeagueFor(player).HardMode;
         int? forced = ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES"));
-        bool guaranteedIntro = !isMap && layout.Id == "1_2_2"
+        // Retail Act 2 Einhar intro is in The Riverways (1_2_7; QuestStates 1074/1076/1079); also cover The Old Fields
+        // (1_2_2) so players taking either exit from The Forest Encampment trigger the intro until EinharMissionComplete.
+        bool guaranteedIntro = !isMap && layout.Id is "1_2_7" or "1_2_2"
             && !player.Character.LeagueQuestFlags.Contains(Quests.League.EinharMissionComplete);
         bool campaignRoll = !isMap && !IsNonCombatHub(player) && BestiaryTables.LeagueRow >= 0
             && LeagueChances.Current.ChanceOf(layout.Id, BestiaryTables.LeagueRow, alternate: hardMode).Chance is > 0 and var campChance
@@ -228,6 +230,7 @@ public sealed partial class BestiaryEncounter
             if (Spot() is { } at)
                 await Spawn(BestiaryTables.Draw(plan.YellowPool, rng), MonsterRarity.Rare, at, red: false);
         if (run.Total == 0) return;
+        if (guaranteedIntro) run.TryArrive();
         if (stopped) return;
         lives.AddOrUpdate(instance, live);
         Keep(instance, live);
@@ -283,7 +286,15 @@ public sealed partial class BestiaryEncounter
         }
         double now = AreaTime(player);
         if (run.Received && live.Einhar == 0 && !live.EinharArriving)
-            await ArriveEinhar(player, live, player.Walk.Position(now));
+        {
+            var playerPos = player.Walk.Position(now);
+            var toward = run.Beasts
+                .Where(b => !b.Captured && player.Area.Monsters.TryGetValue(b.Id, out var bm) && !bm.Dead && bm.Life > 0)
+                .Select(b => player.Area.Monsters[b.Id].Walk.Position(now))
+                .DefaultIfEmpty(playerPos)
+                .MinBy(p => Distance(playerPos, p));
+            await ArriveEinhar(player, live, toward);
+        }
         // A real death whose kill output has not run yet can still be captured; despawns never award beasts.
         bool lostBeast = false;
         foreach (var beast in run.Beasts)
@@ -481,6 +492,7 @@ public sealed partial class BestiaryEncounter
         var random = AreaRng(player);
         var recipients = Clients(player).Where(peer => CharacterName(peer).Equals(owner, StringComparison.OrdinalIgnoreCase)
             || Distance(peer.Walk.Position(AreaTime(peer)), cell) <= 250).ToArray();
+        var updates = new List<(Player Peer, IReadOnlyList<BestiaryCaptures.Beast> Added, IReadOnlyList<BestiaryCaptures.Beast> Evicted)>();
         Saves.Atomically(() =>
         {
             foreach (var peer in recipients)
@@ -489,12 +501,25 @@ public sealed partial class BestiaryEncounter
                 if (!own && random.Next(100) >= 50) continue;
                 int copies = random.Next(100) < duplication ? 2 : 1;
                 var account = WorldOf(PlayerOf(peer)).AccountData;
-                var credited = BestiaryCaptures.Credit(account, key, definition, monster, capture.Beast.Red, copies);
+                var credited = BestiaryCaptures.Credit(account, key, definition, monster, capture.Beast.Red, copies, out var evicted);
                 if (credited.Count > 0)
+                {
+                    updates.Add((peer, credited, evicted));
                     Console.WriteLine($"[bestiary] captured {variety.Id} for {CharacterName(peer)}: {credited.Count} copy/copies, source={key}");
+                }
             }
             return true;
         });
+        if (updates.Count > 0) _ = PushCapturedAsync(updates);
+    }
+
+    static async Task PushCapturedAsync(List<(Player Peer, IReadOnlyList<BestiaryCaptures.Beast> Added, IReadOnlyList<BestiaryCaptures.Beast> Evicted)> updates)
+    {
+        foreach (var (peer, added, evicted) in updates)
+        {
+            try { await BestiaryAltar.Captured(peer, added, evicted); }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
+        }
     }
 
     static async Task SendCompleteDialogue(Player player, Live live)

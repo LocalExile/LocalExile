@@ -69,7 +69,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Client control distinguishes explicit password login from a remembered native form submission.
   Password replacement clears the outgoing saved-credential flag and retains the Remember Password preference.
   A remembered-form regression reaches character selection through normal Auth; saved-login preservation is mocked.
-  Code: `scripts/dev/client-control.js`, `scripts/dev/test-client-login-writer.cjs`.
+  On 3.29.3d the bridge accepts LECE 1.6.0's inline hooks on the socket writer and the instance send;
+  3.29.3c (release and 3.29.3.5 hotfix) does not.
+  Code: `scripts/dev/client-control.js`, `scripts/dev/test-client-login-writer.cjs`,
+  `scripts/dev/test-client-control-specs.cjs`.
   Docs: [client control](../docs/dev/client-control.md).
 
 ## Partly working
@@ -231,13 +234,13 @@ Nothing yet.
 ## Tests
 
 The three suites are `tests/GameServer.Core.Tests`, `tests/GameServer.Data.Tests` and `tests/GameServer.Gateway.Tests`.
-Gateway tests cover the Gateway and its module interactions; rules for new tests: AGENTS.md.
-The Gateway suite checks that an idle summon tick allocates under 512 bytes after Corpse Pact cleanup.
+Gateway tests cover core Gateway invariants (saves, hot reload, module/mod hosts, client builds, lockstep); `tests/` is
+maintainer-only (`AGENTS.md`, contributors run local tests without committing them).
 
 ## Tooling
 
-PR hygiene checks the template, status entries and test budget, and flags possible unused methods for review.
-The Gateway suite checks save round-trips and module cache fields. Separate checks cover docs, SQL and protected files.
+PR hygiene checks the template, status entries and maintainer-only `tests/` policy, and flags possible unused methods.
+The Gateway suite checks save round-trips and framework invariants. Separate checks cover docs, SQL and protected files.
 See the [PR checks](../docs/dev/pr-checks.md) and [review checklist](../docs/dev/review-checklist.md).
 
 Everything used to work out the protocol is in the repository: the Ghidra, Frida and Python scripts in `scripts/re/`,

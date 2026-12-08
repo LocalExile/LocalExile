@@ -29,7 +29,7 @@ public sealed class BetrayalModule : IModule
         module.Lifetime.Own(GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) =>
             npc.Id.StartsWith("Metadata/NPC/League/Betrayal/", StringComparison.Ordinal)));
         module.Lifetime.Own(Quests.Register(id, [new BetrayalQuests()]));
-        GameEvents.PlayerEntered.Add(id, BetrayalQuests.PlaceTownJun);
+        GameEvents.ExtraTownNpcs.Add(id, BetrayalQuests.ExtraTownNpcs);
         GameEvents.AreaPopulated.Add(id, encounter.Place);
         GameEvents.EnterMessages.Add(id, encounter.EnterMessages);
         GameEvents.PlayerEntered.Add(id, encounter.Entered);
@@ -39,6 +39,17 @@ public sealed class BetrayalModule : IModule
         module.Lifetime.Own(new Cleanup(Unveiling.Clear));
         GameEvents.ItemCurrencyEffect.Add(id, VeiledOrbs.Effect);
         GameEvents.NpcOption.Add(id, Unveiling.OnNpcOption);
+        // LeagueQuestFlags 592 (BetrayalEncounter.JunTutorialCompleteLeagueFlag) gates town Jun's "Invite to Hideout"
+        // (NPCTalk 1891), "Veiled Items" (1895), "Syndicate Members" (1900) and "Why Jun Fights" (1901). Retail sets it
+        // through the Syndicate board's Investigation (NPCTalk 1916/1918, DispatchRulesetEvent( jun_tutorial_complete )),
+        // which needs the board; no NPCTalk row of the campaign sets it. Until the board exists her own campaign content
+        // stands in for it: the Act 9 town Introduction (1893) and the Forbidden Vault's "Jun's Secret" (1946).
+        GameEvents.NpcOptionPicked.Add(id, async (player, talk) =>
+        {
+            if (talk.Row is 1893 or 1946 && !player.Character.LeagueQuestFlags.Contains(BetrayalEncounter.JunTutorialCompleteLeagueFlag))
+                await SetLeagueQuestFlags(player, [BetrayalEncounter.JunTutorialCompleteLeagueFlag]);
+            return true;
+        });
         GameEvents.Packet(InstanceUnveiling.RequestId).Add(id, (player, _) => Unveiling.Request(player));
         GameEvents.Packet(InstanceUnveiling.ChooseId).Add(id, (player, bytes) =>
             bytes.Length >= 3 ? Unveiling.Choose(player, bytes[2]) : Task.FromResult(false));

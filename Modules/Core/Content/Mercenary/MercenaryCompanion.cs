@@ -140,6 +140,15 @@ public sealed partial class MercenaryModule
 
     // ---- Spawning & Despawning ------------------------------------------------------------------------------------------------
 
+    Task OnPlayerResurrected(Player player)
+    {
+        // A resurrection that changes areas will spawn the follower on entry to the new area.
+        if (player.Closed || player.LeavingArea || player.Companion is not null || IsTownOrHideout(player))
+            return Task.CompletedTask;
+
+        return SpawnActiveCompanionIfEligible(player, LoadRoster(player));
+    }
+
     async Task SpawnActiveCompanionIfEligible(Player player, RosterState roster, (int X, int Y)? spawnAt = null)
     {
         if (IsTownOrHideout(player)) return;
@@ -262,7 +271,7 @@ public sealed partial class MercenaryModule
     const ushort MercenaryMinionType = 0x49;
 
     Task SendCompanionMinion(Player player, uint entityId, bool listed) =>
-        Send(player, InstanceEntities.PlayerMinionsChange(player.Id,
+        SendOwnWorldRecord(player, InstanceEntities.PlayerMinionsChange(player.Id,
             [new(entityId, listed ? SkillCatalog.FirstSkillId : (ushort)0, MercenaryMinionType)], CanDetonateMines(player)),
             $"0x02bc player minion {(listed ? "add" : "remove")} mercenary 0x{entityId:x}");
 
@@ -1001,14 +1010,16 @@ public sealed partial class MercenaryModule
                 comp.LastAuraSync = now;
                 if (SyncReceivedAurasLocked(player, comp)) auraRefreshKey = comp.Mercenary.Key;
             }
-            if (comp.BlasphemyAuras.Count > 0 && now - comp.LastBlasphemySync >= 0.4)
+            bool grace = InGracePeriod(player);
+            if (!grace && comp.BlasphemyAuras.Count > 0 && now - comp.LastBlasphemySync >= 0.4)
             {
                 comp.LastBlasphemySync = now;
                 SyncCompanionBlasphemyAurasLocked(player, comp, now);
             }
 
             // 4. Tick companion-owned delayed strikes, traps, grounds, and totems/summons
-            launchedProjectile |= StepCompanionHazardsLocked(player, comp, now, ref trapDetonations, ref removals);
+            if (!grace)
+                launchedProjectile |= StepCompanionHazardsLocked(player, comp, now, ref trapDetonations, ref removals);
 
             // Keep NPC click coordinates synchronized with current walk position
             var here = m.Walk.Position(now);
@@ -1016,7 +1027,7 @@ public sealed partial class MercenaryModule
                 if (player.Npcs.TryGetValue(comp.EntityId, out var npc) && (npc.X != here.X || npc.Y != here.Y))
                     player.Npcs[comp.EntityId] = npc with { X = here.X, Y = here.Y };
 
-            if (player.PlayerLife == 0) goto FlushAsync;
+            if (player.PlayerLife == 0 || grace) goto FlushAsync;
 
             // 5. Resolve pending skill contact
             if (comp.PendingAttack is { } pending)
@@ -1782,6 +1793,14 @@ public sealed partial class MercenaryModule
             return false;
         }
 
+        // 3b. Blink Arrow / Mirror Arrow clones (Mercenary bow builds: Manyshot, Sniper, Toxicologist, etc.)
+        if (SkillsFor(player).EffectId(effect) is var arrowCloneId
+            && arrowCloneId is "BlinkArrowMercenary" or "MirrorArrowMercenary")
+        {
+            ExecuteCompanionArrowCloneLocked(player, comp, pending, arrowCloneId == "BlinkArrowMercenary", now);
+            return false;
+        }
+
         // 4. Totems & Summons
         if (attack.Summon is { } summon)
         {
@@ -2071,6 +2090,40 @@ public sealed partial class MercenaryModule
             if (durMs > 0) lifetime = Math.Clamp(durMs / 1000.0, 3.0, 20.0);
         }
         comp.ActiveSummons.Add(new CompanionSummon(effect, bodyAttack, placeAt, now + lifetime, now + 0.3));
+    }
+
+    static void ExecuteCompanionArrowCloneLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending,
+        bool isBlink, double now)
+    {
+        int effect = pending.Skill.Effect;
+        var m = comp.Monster;
+        var here = m.Walk.Position(now);
+        var aim = !pending.Target.Dead && MinionMayTarget(pending.Target)
+            ? pending.Target.Walk.Position(now) : pending.Aim;
+        var cloneAt = isBlink ? pending.From : aim;
+        if (isBlink && pending.TravelLanding is null
+            && CompanionTravelLanding(player, m, here, aim) is { } landing)
+        {
+            m.Walk.Teleport(landing.X, landing.Y, now);
+            player.Minions.OutputQueue.Add(new(
+                InstanceProtocol.Teleport(comp.EntityId, landing.X, landing.Y),
+                null, comp.EntityId, m, WorldId: comp.EntityId));
+        }
+        var bowBase = comp.BaseKit.FirstOrDefault(k => k.Effect != effect && k.Attack.Ranged && !k.Attack.Damage.IsZero)?.Attack
+            ?? UnscaledBaseAttack(comp, effect, pending.Skill.Attack) with { Summon = null, Use = null, Ranged = true, Range = 60 };
+        var cloneAttack = bowBase with { Summon = null, Use = null, Trap = null, Strike = null, ComboSteps = null };
+        const int cloneLimit = 3;
+        while (comp.ActiveSummons.Count(s => s.SourceEffect == effect) >= cloneLimit)
+        {
+            int idx = comp.ActiveSummons.FindIndex(s => s.SourceEffect == effect);
+            if (idx >= 0) comp.ActiveSummons.RemoveAt(idx);
+            else break;
+        }
+        double lifetime = 3.0;
+        var native = GolemData.TrySkill(SkillsFor(player), effect, comp.Mercenary.Level, out var ns) ? ns.Item2 : null;
+        if (native is not null && native.GetValueOrDefault(Stat.BaseSkillEffectDuration) is > 0 and var durMs)
+            lifetime = Math.Clamp(durMs / 1000.0, 2.0, 20.0);
+        comp.ActiveSummons.Add(new CompanionSummon(effect, cloneAttack, cloneAt, now + lifetime, now + 0.35));
     }
 
     static void ExecuteCompanionTrapThrowLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending,
@@ -2420,7 +2473,7 @@ public sealed partial class MercenaryModule
     {
         cleanupIds = null;
         var m = comp.Monster;
-        if (comp.Closed || m.Dead || m.Life == 0 || damage <= 0) return 0;
+        if (comp.Closed || m.Dead || m.Life == 0 || damage <= 0 || InGracePeriod(player)) return 0;
         if (m.Mods.Effects[Stat.BaseCannotBeDamaged] != 0) return 0;
 
         comp.LastDamagedAt = now;
@@ -2526,7 +2579,7 @@ public sealed partial class MercenaryModule
             player.Minions.OutputQueue.Add(new(
                 InstanceEntities.PlayerMinionsChange(player.Id,
                     [new(comp.EntityId, 0, MercenaryMinionType)], CanDetonateMines(player)),
-                $"0x02bc player minion remove mercenary 0x{comp.EntityId:x}"));
+                $"0x02bc player minion remove mercenary 0x{comp.EntityId:x}", WorldId: player.Id) { Private = true });
             player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(comp.EntityId),
                 $"0x02bd remove dead mercenary 0x{comp.EntityId:x}", comp.EntityId, m, RemovesObject: true));
         }
