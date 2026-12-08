@@ -185,6 +185,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   A lockstep player stays in its swing for the whole attack time, as the client does (no walk-order snap after it).
 - A lockstep attack or spell holds the player as long as the clip its class plays, including combos and Melee damage
   windows. Docs: [11](../docs/protocol/11-skills.md) §4.
+  A skill held while walking starts on the first frame its attack time has run out, as the client's does.
 - Chain Hook pulls and hits at beam contact at range, and uses the weapon stance's swing at close range.
 - Chain Hook of Trarthus attaches, grants Rage on attack hits and deals area damage when a chain breaks.
 - Bladefall of Trarthus volleys at its mana frequency; blades strike with their burst; mana cost modifiers apply.
