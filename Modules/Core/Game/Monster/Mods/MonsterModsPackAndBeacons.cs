@@ -261,25 +261,28 @@ public static partial class Game
         int radius = SkillArea.Radius(BeaconBlastRadius, k => dead.Effects[k], spell: true);
         var attack = new MonsterAttack(SkillCatalog.FirstSkillId, 1.0, radius, damage) { Spell = true, Secondary = true };
 
-        PendingBeaconBlasts.GetOrCreateValue(instance).Pending
-            .Add(new(instance, id, dead, at, radius, attack, now + BeaconBlastDelaySeconds));
+        var blastQueue = PendingBeaconBlasts.GetOrCreateValue(instance);
+        lock (blastQueue)
+            blastQueue.Pending.Add(new(instance, id, dead, at, radius, attack, now + BeaconBlastDelaySeconds));
         return true;
     }
 
     public static async Task TickMonsterModBeaconBlasts(Player player)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || !IsMonsterRunner(player)) return;
-        if (player.Instance is not { } instance || !PendingBeaconBlasts.TryGetValue(instance, out var blastQueue)
-            || blastQueue.Pending.Count == 0)
+        if (player.Instance is not { } instance || !PendingBeaconBlasts.TryGetValue(instance, out var blastQueue))
             return;
 
         double now = AreaTime(player);
         List<PendingBeaconBlast>? due = null;
-        for (int i = blastQueue.Pending.Count - 1; i >= 0; i--)
+        lock (blastQueue)
         {
-            if (blastQueue.Pending[i].DetonateAt > now) continue;
-            (due ??= []).Add(blastQueue.Pending[i]);
-            blastQueue.Pending.RemoveAt(i);
+            for (int i = blastQueue.Pending.Count - 1; i >= 0; i--)
+            {
+                if (blastQueue.Pending[i].DetonateAt > now) continue;
+                (due ??= []).Add(blastQueue.Pending[i]);
+                blastQueue.Pending.RemoveAt(i);
+            }
         }
         if (due is null) return;
 
