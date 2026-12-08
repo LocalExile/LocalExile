@@ -57,7 +57,7 @@ The counts below are the rows of a world.db built from `sql/` (base, then the up
 | `drop_reward_pools` | 501 rows across 31 pools: `ruthless_currency_weights` (29), `legion_reward_icons` (16), `legion_incubators` (33), `ritual_unique_tier_price` (6), `ritual_omens` (16), `ritual_bases` (27), `ritual_favour_currency` (19), `blight_oils` (17), `blight_chest_categories` (18), `blight_chest_categories_hardmode` (8), `delve_resonators` (8), `beyond_tainted_currency` (10), `incursion_vials` (9), `betrayal_allflames` (8), `maven_chisels` (5), `uber_reliquary_keys` (10), `karui_tattoos` (100), `delirium_cluster_jewels` (3), `heist_contracts` (9), `heist_blueprints` (9), `heist_rogue_gear` (57), `sanctum_relics` (10), `expedition_artifacts` (17), `atlas_memories_and_idols` (10), `mirage_astrolabes` (11), `abyss_pinnacle_keys` (4), `maven_and_eldritch_invitations` (7), `mercenary_rucksack` (21), `settlers_admiral_uniques` (1), `settlers_bandit_lord_uniques` (2), and `settlers_black_knight_uniques` (1) |
 | `drop_card_areas` | 788 area/card pairs (campaign and Atlas maps, with `Maelström of Chaos` UTF-8 fixed) |
 | `drop_card_sources` | 88 area-restricted (`House of Mirrors` in `MapAtziri2` / `The Alluring Abyss`, Hall of Grandmasters, Cortex, Crimson Temple/Township), league-exclusive, and boss-only divination card source rows |
-| `drop_item_weights` | 844 rows (817 enabled; retired cards, 15 retired Charged/Enriched/Pure Breachstones, and 4 duplicate/retired Delirium Orbs marked `enabled = 0`) across all 9 categories |
+| `drop_item_weights` | 844 rows (802 enabled; retired cards, 15 retired Charged/Enriched/Pure Breachstones, 4 duplicate/retired Delirium Orbs, and 15 scarabs no longer obtainable in 3.29 (poewiki; Harbinger, Hunted Traitors, ...) marked `enabled = 0`) across all 9 categories |
 | `unique_drop_levels` | 1,379 per-unique minimum drop levels derived from `VillageUniqueDisenchantValues` (`Value = TierCoeff * 1.03^(eff_dl - 1)`), alongside 636 locked `encounter_only` exclusives (`corrupted = 1` uniques excluded from global drops in `ItemDrops.BuildUniqueIndex` so Vaal Orb corrupted jewels remain craftable) and 0 Ruthless inversions across all `unique_weight_overrides` |
 
 `chance` is `NULL` when GGG does not publish per-item probabilities. For
@@ -108,8 +108,8 @@ provenance. A change to the rows is a world update file (`sql/updates/pending_wo
 - `ItemDrops.Card` excludes disabled cards (`enabled = 0`) and boss-only cards
   (`source_kind = 'boss'`) from both map and unscoped rolls, and filters map and
   campaign pools by area, map tier and `DropLevel`. `ItemDrops.Scarab` and
-  `ItemDrops.ScarabByFilter` pick by active MLE `ItemWeights` (all 130 active
-  3.29 scarabs, never retired tiers), and `ItemDrops.RewardPoolDrop` rolls
+  `ItemDrops.ScarabByFilter` pick by active MLE `ItemWeights` (115 of the 130
+  3.29 scarabs, never retired tiers or retired scarabs), and `ItemDrops.RewardPoolDrop` rolls
   weighted league pools (`ritual_omens`, `beyond_tainted_currency`, `blight_oils`,
   `delve_resonators`) directly from `drop_reward_pools`.
   A map kill also rolls `drop_card_chance_pct` (0.5) and `drop_scarab_chance_pct`
@@ -182,8 +182,12 @@ when the drop data revision changes). A missing key returns the fallback and log
   BaseItemTypes Id for currency/gems/cards; the loader must resolve both.
 - Two of the 111 poedata scarab weights name scarabs the 3.29 client no longer
   has (Abyss Scarab of Edifice, Abyss Scarab of Profound Depth); they are skipped,
-  leaving 109 poedata scarabs plus 21 remaining active 3.29 scarabs calibrated onto
-  the same normalized scale (130 active total).
+  leaving 109 poedata scarabs plus 21 remaining 3.29 scarabs calibrated onto
+  the same normalized scale. Fifteen of those 21 are disabled as not in the 3.29
+  pool (`scarab_drop_pool.sql`): the eight poewiki "Version 3.25.0" lists as no
+  longer obtainable, the four Harbinger scarabs (poewiki: "can no longer drop" in
+  3.28.0), Scarab of Hunted Traitors, and Scarab of the Commander and Scarab of
+  Evolution (no fragment-tab slot, no poewiki page), leaving 115 active.
 - The 430 map bosses and 140 unique-map bosses still need their own unique pools;
   the 108 rows here are the major bosses and the known extras.
 - Exact per-item unique weights inside guaranteed boss pools need community
