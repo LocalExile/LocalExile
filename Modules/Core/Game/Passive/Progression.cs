@@ -1524,6 +1524,19 @@ public static partial class Game
                 sources[Stat.LifeRegenerationRatePerMinutePct] = ActorScale.Saturate(
                     sources.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePct) + recovery);
         }
+        // Spell Suppression Mastery: per spell hit suppressed in the last four seconds. The pools floor the chance at 0.
+        if (sources.GetValueOrDefault(Stat.SpellSuppressionChancePctPerHitSuppressedRecently) is var suppressChancePerHit
+            && sources.GetValueOrDefault(Stat.SpellDamagePctSuppressedPerHitSuppressedRecently) is var suppressEffectPerHit
+            && (suppressChancePerHit != 0 || suppressEffectPerHit != 0)
+            && recentAmounts.GetValueOrDefault(StatConditions.SuppressedSpell) is long suppressedHits and > 0)
+        {
+            if (suppressChancePerHit != 0)
+                sources[Stat.BaseSpellSuppressionChancePct] = ActorScale.Saturate(
+                    sources.GetValueOrDefault(Stat.BaseSpellSuppressionChancePct) + suppressedHits * suppressChancePerHit);
+            if (suppressEffectPerHit != 0)
+                sources[Stat.BaseSpellDamagePctSuppressed] = ActorScale.Saturate(
+                    sources.GetValueOrDefault(Stat.BaseSpellDamagePctSuppressed) + suppressedHits * suppressEffectPerHit);
+        }
         player.StatSourcesCache = new(sourcesKey with { Before = inactive }, new(sources), attributes, inactive, wornItems,
             extraModsRev, grantedPassivesRev, reqAttrRev)
         {

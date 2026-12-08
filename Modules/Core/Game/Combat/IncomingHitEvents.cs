@@ -172,7 +172,7 @@ public static partial class Game
         }
         if (suppressed)
         {
-            player.RecentEvents.Record(StatConditions.SuppressedSpell, now);
+            player.RecentEvents.RecordAmount(StatConditions.SuppressedSpell, now);
             RecoverOnSuppressLocked(player, stats);
         }
         if (lifeDamage > 0 && lifeDamage * 100 >= (long)player.PlayerMaxLife * 15)
