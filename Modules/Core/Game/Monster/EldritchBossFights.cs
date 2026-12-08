@@ -830,7 +830,6 @@ internal sealed class EaterOfWorldsFight(uint id, SpawnedMonster boss, Player pl
 sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : AtlasBossFight(id, boss, player)
 {
     const string Art = "Metadata/Effects/Spells/monsters_effects/atlasofworldsbosses/cleansingfire/ao/";
-    const string WaveArt = Art + "cleansing_wave_boss.ao";
     const string FlameWallArt = Art + "flame_wall.ao";
     const string LanternExplodeArt = Art + "lantern_explode.ao";
     const string SnakeRuneArt = Art + "snake_rune.ao";
@@ -852,6 +851,19 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
     readonly List<((int X, int Y) Where, uint Fx, double Until)> runes = [];
     double nextRuneTick;
     readonly Dictionary<Player, ArenaHazards.Exposure> runeExposure = [];
+    MovingFlameWall? flameWall;
+    double nextWallStep;
+
+    sealed class MovingFlameWall((int X, int Y) origin, (int X, int Y) direction, double createAt)
+    {
+        public (int X, int Y) Origin { get; } = origin;
+        public (int X, int Y) Direction { get; } = direction;
+        public double CreateAt { get; } = createAt;
+        public double PushAt { get; set; }
+        public uint EffectId { get; set; }
+        public bool Created { get; set; }
+        public HashSet<Player> Contacts { get; } = [];
+    }
 
     // Rolling Meteor (ball) phase with navigable lanes.
     bool meteorPhase;
@@ -920,6 +932,9 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
             }
         }
 
+        if (flameWall is { } wall && now >= wall.CreateAt)
+            await StepFlameWall(player, wall, now);
+
         // Step active Rolling Meteors across the arena.
         if (balls.Count > 0 && now >= nextBallStep)
         {
@@ -969,13 +984,14 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
             Swing(player, AtlasBosses.FireUniqueMeleeEffect);
             return;
         }
-        if (now >= nextIncinerate && distance <= 50)
+        if (now >= nextIncinerate && distance <= 50 && flameWall is null)
         {
             nextIncinerate = now + 10;
-            var wave = Attack(player, AtlasBosses.ExarchFireWallEffect);
-            Swing(player, AtlasBosses.ExarchFireWallEffect);
-            await Effect(player, pos, WaveArt, 2.0, 1.5f);
-            pending.Add((now + 1.0, playerAt, 10, wave with { Damage = wave.Damage.Scale(1.3) }, FlameWallArt));
+            var summon = Attack(player, AtlasBosses.ExarchSummonFlameWallEffect);
+            SwingWith(target, summon with { NoContact = true }, AtlasBosses.ExarchSummonFlameWallEffect);
+            var origin = player.Layout.Near(ArenaHazards.Toward(pos, playerAt, 25));
+            var direction = (playerAt.X - pos.X, playerAt.Y - pos.Y);
+            flameWall = new(origin, direction == (0, 0) ? (0, -1) : direction, now + summon.Seconds);
             return;
         }
         if (now >= nextAnnihilation && distance <= 40)
@@ -990,7 +1006,6 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
         if (now >= nextRunes && runes.Count < 8)
         {
             nextRunes = now + 12;
-            Swing(player, AtlasBosses.ExarchSummonFlameWallEffect);
             for (int i = 0; i < 3; i++)
             {
                 double a = AreaRng(player).NextDouble() * Math.Tau;
@@ -1021,6 +1036,53 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
     }
 
     bool InsideRune((int X, int Y) at) => runes.Any(rune => Distance(at, rune.Where) <= 6);
+
+    async Task StepFlameWall(Player player, MovingFlameWall wall, double now)
+    {
+        if (now < nextWallStep) return;
+        nextWallStep = now + 0.2;
+        if (!wall.Created)
+        {
+            wall.Created = true;
+            wall.EffectId = await Effect(player, wall.Origin, FlameWallArt, 6);
+        }
+        if (wall.PushAt == 0 && (IsShielding || now < wall.CreateAt + 0.8))
+            return;
+        if (wall.PushAt == 0)
+        {
+            var push = Attack(player, AtlasBosses.ExarchPushFlameWallEffect);
+            var target = Watchers().MinBy(peer => Distance(wall.Origin, peer.Walk.Position(now)));
+            if (target is null)
+            {
+                await RemoveEffect(wall.EffectId);
+                flameWall = null;
+                return;
+            }
+            SwingWith(target, push with { NoContact = true }, AtlasBosses.ExarchPushFlameWallEffect);
+            wall.PushAt = now + push.Seconds;
+        }
+        if (now < wall.PushAt) return;
+        double elapsed = now - wall.PushAt;
+        await RemoveEffect(wall.EffectId);
+        if (elapsed >= 3)
+        {
+            flameWall = null;
+            return;
+        }
+        double length = Distance((0, 0), wall.Direction);
+        double ux = wall.Direction.X / length, uy = wall.Direction.Y / length;
+        var centre = ((int)Math.Round(wall.Origin.X + ux * elapsed * 12),
+            (int)Math.Round(wall.Origin.Y + uy * elapsed * 12));
+        wall.EffectId = await Effect(player, centre, FlameWallArt, 0.5);
+        var attack = Attack(player, AtlasBosses.ExarchFireWallEffect);
+        foreach (var peer in Watchers())
+        {
+            var at = peer.Walk.Position(now);
+            int x = at.X - centre.Item1, y = at.Y - centre.Item2;
+            if (Math.Abs(x * ux + y * uy) <= 3 && Math.Abs(x * uy - y * ux) <= 14 && wall.Contacts.Add(peer))
+                await Hit(peer, attack, centre);
+        }
+    }
 
     protected override async Task Intermission(Player player, double now)
     {
@@ -1088,6 +1150,11 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
 
     protected override async Task OnCleanup(Player player)
     {
+        if (flameWall is { } wall)
+        {
+            if (wall.EffectId != 0) await RemoveEffect(wall.EffectId);
+            flameWall = null;
+        }
         foreach (var rune in runes.ToArray()) await RemoveEffect(rune.Fx);
         runes.Clear();
         runeExposure.Clear();
