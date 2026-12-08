@@ -237,7 +237,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Resplendent Tempests and Wildwood Wisps apply typed effects and rewards; unexported curves use replica balance.
   Terrors' boss kit skills inherit map damage, speed, projectile and area modifiers alongside their default attacks.
   Bestiary captures persist per account and league; mission identities and claims survive module reload.
-  The Bestiary book, itemisation and Blood Altar remain unimplemented; capture storage alone does not expose those UIs.
+  The Menagerie's Blood Altar crafts every 3.29 recipe of the game mode from the stored beasts (4 per recipe; extra
+  results drop beside the altar); the challenges panel's Bestiary book lists, names, releases and itemises them.
   Selection weights, party capture chance, full-store replacement and Fumes placement retain local approximations
   ([encounter boundaries](../docs/game/league-encounters.md#bestiary-and-sulphite-scarab-boundaries)).
   Essence supports Vaal corruption, Adaptation transfers, low-life enrage, Decay, Toughness (damage-taken, not life),
