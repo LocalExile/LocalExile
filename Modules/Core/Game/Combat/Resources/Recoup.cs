@@ -85,6 +85,16 @@ public static partial class Game
             AddShieldRecoupLocked(player, get, now, mirrorAmount >= 0 ? mirrorAmount : amount);
     }
 
+    // Armour and Energy Shield Mastery: "Recover 5% of Energy Shield over 1 second when you take Physical Damage from
+    // an Enemy Hit". Each such hit runs its own second next to the recoups, at the Energy Shield recovery rate.
+    static void RecoverShieldOnPhysicalHitLocked(Player player, Func<uint, int> get, double now)
+    {
+        int pct = get(Stat.RecoverPctEnergyShieldOver1SecondWhenYouTakePhysicalDamageFromEnemyHits);
+        if (pct <= 0 || player.EnergyShield.Maximum == 0 || ShieldRecoupBlocked(get)) return;
+        ShieldRecoup.GetValue(player, static _ => new())
+            .Add(now, player.EnergyShield.Maximum * (pct / 100d) * RecoupRate(get, shield: true), 1);
+    }
+
     static void AdvanceShieldRecoupLocked(Player player, double now, Func<uint, int> get, double mapRecovery, uint esCeiling)
     {
         if (!ShieldRecoup.TryGetValue(player, out var recovery)) return;
