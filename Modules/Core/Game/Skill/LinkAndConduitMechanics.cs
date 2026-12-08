@@ -494,6 +494,44 @@ public static partial class Game
         }
     }
 
+    static bool PlayerLinkBeamSuppressesAtLocked(Player caster, IReadOnlyDictionary<uint, int> casterStats,
+        (int X, int Y) at, double now)
+    {
+        if (caster.PlayerLife == 0 || caster.Links.Count == 0
+            || casterStats.GetValueOrDefault(Stat.LinkSkillsEnemiesInBeamAoeCannotInflictElementalAilments) == 0)
+            return false;
+        var from = caster.Walk.Position(now);
+        foreach (var link in caster.Links.All)
+        {
+            if (now >= LinkEndAt(link) || !LinkTargetAliveLocked(caster, link)) continue;
+            if (LinkTargetPosition(caster, link, now) is not { } to) continue;
+            int radius = SkillArea.Radius(BondBeamRadius,
+                key => casterStats.GetValueOrDefault(key) + link.SkillStats.GetValueOrDefault(key), spell: true);
+            if (InsideBondBeam(at, from, to, radius)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Returns true if <paramref name="attacker"/> intersects any active link beam whose caster has
+    /// <c>link_skills_enemies_in_beam_aoe_cannot_inflict_elemental_ailments</c>, suppressing elemental ailments.</summary>
+    public static bool MonsterSuppressedByLinkBeamLocked(Player victim, SpawnedMonster attacker,
+        IReadOnlyDictionary<uint, int> victimStats, double now)
+    {
+        if (!attacker.Hostile || attacker.Dead || attacker.Life == 0) return false;
+        var attackerAt = attacker.Walk.Position(now);
+        if (PlayerLinkBeamSuppressesAtLocked(victim, victimStats, attackerAt, now)) return true;
+
+        if (victim.Frames.MemberCount <= 1) return false;
+        var peers = victim.Frames.Players();
+        for (int i = 0; i < peers.Length; i++)
+        {
+            var peer = peers[i];
+            if (!IsAlliedAreaPeer(victim, peer) || peer.PlayerLife == 0 || peer.Links.Count == 0) continue;
+            if (PlayerLinkBeamSuppressesAtLocked(peer, CharacterPlayerStats(peer), attackerAt, now)) return true;
+        }
+        return false;
+    }
+
     /// <summary>Marks that <paramref name="player"/> died due to a linked target's death so
     /// <c>link_skill_lose_no_experience_on_link_target_death</c> can waive the death XP penalty.</summary>
     public static void MarkLinkTargetDeathForXpWaiver(Player player) =>
