@@ -122,6 +122,11 @@ static class AtlasBosses
     internal const int EaterDashSlamCastEffect = 10555;
     internal const int EaterDisintegrateBeamEffect = 7381;
     internal const int EaterOmegaTentaclesEffect = 8269;
+    internal const int EaterTentacleCrossEffect = 10259;
+    internal const int EaterTentacleCrossAlternateEffect = 10260;
+    internal const int EaterTentacleArcEffect = 10262;
+    internal const int EaterTentacleArcAlternateEffect = 10263;
+    internal const int EaterTentacleUberEffect = 10264;
     internal const int EaterBonkedEffect = 8257;
     internal const int EaterDashSlamEffect = 7383;
     internal const int EaterSlamEffect = 7392;
@@ -455,8 +460,9 @@ static class AtlasBosses
         BlackStarFireLeapEffect, BlackStarFireLeapImpactEffect, BlackStarColdCascadeEffect, BlackStarCometBarrageEffect,
         BlackStarCometImpactEffect, BlackStarLaserSpearsEffect];
     internal static readonly int[] EaterEffects = [UniqueMeleeEffect, EaterDashEffect, EaterDashSlamCastEffect,
-        EaterDisintegrateBeamEffect, EaterOmegaTentaclesEffect, EaterBonkedEffect, EaterDashSlamEffect, EaterSlamEffect,
-        EaterDoomLaserEffect, EaterTentacleSlamEffect, EaterUltimateNukeEffect];
+        EaterDisintegrateBeamEffect, EaterOmegaTentaclesEffect, EaterTentacleCrossEffect, EaterTentacleArcEffect, EaterBonkedEffect, EaterDashSlamEffect, EaterSlamEffect,
+        EaterDoomLaserEffect, EaterTentacleSlamEffect, EaterUltimateNukeEffect,
+        EaterTentacleCrossAlternateEffect, EaterTentacleArcAlternateEffect, EaterTentacleUberEffect];
     internal static readonly int[] ExarchEffects = [FireUniqueMeleeEffect, ExarchBugBarrageCastEffect, ExarchMurderLanternCastEffect,
         ExarchDashSlashCastEffect, ExarchFireWallEffect, ExarchSummonFlameWallEffect, ExarchPushFlameWallEffect,
         ExarchBugMortarEffect, ExarchLanternExplosionEffect, ExarchDashSlashEffect];

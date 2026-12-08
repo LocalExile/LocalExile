@@ -479,6 +479,8 @@ internal sealed class EaterOfWorldsFight(uint id, SpawnedMonster boss, Player pl
 
     double nextMelee, nextBeam, nextTentacles, nextDashSlam, nextDrownOrb, nextChase;
     double nextDrownTick;
+    readonly List<(double At, (int X, int Y) Where, MonsterAttack Attack)> tentacleEmerges = [];
+    int tentaclePattern;
     readonly List<(double At, (int X, int Y) Where, double Radius, MonsterAttack Attack, string ImpactArt)> pending = [];
     // Chasing drown orbs.
     readonly List<DrownOrb> drownOrbs = [];
@@ -504,6 +506,13 @@ internal sealed class EaterOfWorldsFight(uint id, SpawnedMonster boss, Player pl
             foreach (var peer in Watchers())
                 if (Distance(peer.Walk.Position(now), hit.Where) <= hit.Radius)
                     await Hit(peer, hit.Attack, hit.Where);
+        }
+
+        foreach (var tentacle in tentacleEmerges.Where(tentacle => tentacle.At <= now).ToArray())
+        {
+            tentacleEmerges.Remove(tentacle);
+            await Effect(player, tentacle.Where, TentacleHoleArt, 1.6);
+            pending.Add((now + 0.85, tentacle.Where, 6, tentacle.Attack, SlamArt));
         }
 
         // Advance chasing drown orbs and track Drowning debuff independently per player.
@@ -575,15 +584,7 @@ internal sealed class EaterOfWorldsFight(uint id, SpawnedMonster boss, Player pl
         if (now >= nextTentacles)
         {
             nextTentacles = now + 13;
-            var slam = Attack(player, AtlasBosses.EaterTentacleSlamEffect);
-            Swing(player, AtlasBosses.EaterOmegaTentaclesEffect);
-            for (int i = 0; i < 5; i++)
-            {
-                double a = Math.Tau * i / 5 + AreaRng(player).NextDouble() * 0.4;
-                var where = player.Layout.Near((playerAt.X + (int)(Math.Cos(a) * 10), playerAt.Y + (int)(Math.Sin(a) * 10)));
-                await Effect(player, where, TentacleHoleArt, 2.0);
-                pending.Add((now + 1.15, where, 6, slam, SlamArt));
-            }
+            QueueTentacleWaves(player, target, pos, playerAt, now);
             return;
         }
         if (now >= nextDashSlam && distance is > 16 and < 65)
@@ -613,6 +614,53 @@ internal sealed class EaterOfWorldsFight(uint id, SpawnedMonster boss, Player pl
             var chase = ((int)Math.Round(pos.X + (playerAt.X - pos.X) * fraction),
                 (int)Math.Round(pos.Y + (playerAt.Y - pos.Y) * fraction));
             await Move(player, player.Layout.Near(chase), now);
+        }
+    }
+
+    void QueueTentacleWaves(Player player, Player target, (int X, int Y) from, (int X, int Y) at, double now)
+    {
+        bool uber = MapRunOf(player) is { Area.Level: >= 85 } or { ItemRow: 4184 };
+        int effect = uber ? AtlasBosses.EaterTentacleUberEffect : (tentaclePattern++ % 4) switch
+        {
+            0 => AtlasBosses.EaterTentacleCrossEffect,
+            1 => AtlasBosses.EaterTentacleArcEffect,
+            2 => AtlasBosses.EaterTentacleCrossAlternateEffect,
+            _ => AtlasBosses.EaterTentacleArcAlternateEffect,
+        };
+        var windup = Attack(player, effect);
+        var slam = Attack(player, AtlasBosses.EaterTentacleSlamEffect);
+        SwingWith(target, windup with { NoContact = true }, effect);
+        double heading = Math.Atan2(at.Y - from.Y, at.X - from.X);
+        foreach (var (delay, x, y) in TentacleWaves(effect, heading))
+        {
+            var cell = (X: at.X + x, Y: at.Y + y);
+            var where = player.Layout.Walkable?.Invoke(cell.X, cell.Y) == false ? player.Layout.Near(cell) : cell;
+            tentacleEmerges.Add((now + windup.Seconds + delay, where, slam));
+        }
+    }
+
+    // GeometryTrigger 300/301 have two groups at 100 ms, 303/304 sweep opposite arcs in four groups
+    // at 300 ms, and 309 uses six separated pairs. The arena projects those patterns onto walkable cells.
+    internal static IEnumerable<(double Delay, int X, int Y)> TentacleWaves(int effect, double heading)
+    {
+        bool arcs = effect is AtlasBosses.EaterTentacleArcEffect or AtlasBosses.EaterTentacleArcAlternateEffect;
+        bool uber = effect == AtlasBosses.EaterTentacleUberEffect;
+        bool reverse = effect is AtlasBosses.EaterTentacleCrossAlternateEffect or AtlasBosses.EaterTentacleArcAlternateEffect;
+        int waves = uber ? 6 : arcs ? 4 : 2;
+        int count = uber ? 2 : arcs ? 6 : 4;
+        double interval = uber ? 1 : arcs ? 0.3 : 0.1;
+        for (int wave = 0; wave < waves; wave++)
+        for (int index = 0; index < count; index++)
+        {
+            double angle = heading + (arcs
+                ? (reverse ? -1 : 1) * (Math.PI / 2 + wave * Math.Tau / 15) + index * Math.PI / count
+                : (reverse ? 1 - wave : wave) * Math.PI / 4 + index * Math.Tau / count);
+            double distance = arcs ? 16 + wave * 4 : 19;
+            double x = uber ? Math.Cos(heading) * (wave * 12 - 30) - Math.Sin(heading) * (index * 14 - 7)
+                : Math.Cos(angle) * distance;
+            double y = uber ? Math.Sin(heading) * (wave * 12 - 30) + Math.Cos(heading) * (index * 14 - 7)
+                : Math.Sin(angle) * distance;
+            yield return (wave * interval, (int)Math.Round(x), (int)Math.Round(y));
         }
     }
 
