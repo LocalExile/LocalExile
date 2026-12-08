@@ -338,7 +338,7 @@ public static partial class Game
             monsterIir = innateIir * Math.Max(0.0, 100.0 + extraMonsterIir) / 100.0;
         }
 
-        int resolvedAreaLevel = areaLevel ?? (ServerLevels.AreaLevel(player.Layout.Id) is > 0 and var al ? al : monster?.Level ?? 0);
+        int resolvedAreaLevel = areaLevel ?? (LabyrinthDay.AreaLevel(player.Layout.Id, player.Seed) is > 0 and var al ? al : monster?.Level ?? 0);
         double penalty = resolvedAreaLevel > 0 ? ItemDrops.DropPenaltyMultiplier(player.Pools.Level, resolvedAreaLevel) : 1.0;
         var party = PartyFactorsOf(player, killAt);
 

@@ -226,21 +226,21 @@ public static partial class Game
     const string LegacyOfferingToTheGoddessId = "Metadata/Items/Labyrinth/OfferingToTheGoddess";
 
     static int[]? _labyrinthMinLevels;
-    static (string Id, string Name)[]? _labyrinthBonusItems;
+    static (string Id, string Name, int Level)[]? _labyrinthBonusItems;
 
     // The select window's option for a LabyrinthBonusItems row (Tribute, Gift, Dedication to the Goddess): its 1-based row in
     // C→S 0x212's high nibble, over the Eternal tier in the low one (0x140bd2390 numbers the rows from 1; 0 is the Offering).
-    static (string Id, string Name)? LabyrinthBonusItem(int bonus)
+    static (string Id, string Name, int Level)? LabyrinthBonusItem(int bonus)
     {
         if (_labyrinthBonusItems is null)
         {
-            var list = new List<(string, string)>();
+            var list = new List<(string, string, int)>();
             if (GameServer.Core.ClientTables.Has("LabyrinthBonusItems") && GameServer.Core.ClientTables.Has("BaseItemTypes"))
             {
                 var baseItems = GameServer.Core.ClientTables.Table("BaseItemTypes");
                 foreach (var row in GameServer.Core.ClientTables.Table("LabyrinthBonusItems"))
                     list.Add(row.IntOrNull("BaseItemType") is int b && b >= 0 && b < baseItems.Count
-                        ? (baseItems[b].Text("Id") ?? "", baseItems[b].Text("Name") ?? "") : ("", ""));
+                        ? (baseItems[b].Text("Id") ?? "", baseItems[b].Text("Name") ?? "", row.IntOrNull("AreaLevel") ?? 0) : ("", "", 0));
             }
             _labyrinthBonusItems = [.. list];
         }
@@ -322,7 +322,7 @@ public static partial class Game
     public static string? LabyrinthAdmissionFailure(Player player, int tier, int bonus = 0)
     {
         if (tier is < 1 or > 4) return "this difficulty is not supported";
-        (string Id, string Name)? bonusItem = null;
+        (string Id, string Name, int Level)? bonusItem = null;
         if (bonus != 0 && (tier != 4 || (bonusItem = LabyrinthBonusItem(bonus)) is null)) return "this Labyrinth is not supported";
         int minLevel = LabyrinthMinLevel(tier);
         if (minLevel > 0 && player.Pools.Level < minLevel) return $"requires level {minLevel}";
@@ -390,7 +390,13 @@ public static partial class Game
                         else
                         {
                             var (id, p) = player.Layout.AreaTransitions.FirstOrDefault(t => t.Transition.SourceType == LabyrinthDay.Entrance);
-                            var entry = LabyrinthDay.EntryFor(LabyrinthDay.Seed, tier)!;
+                            // A bonus option's run is played at its LabyrinthBonusItems AreaLevel (83) and keeps the option
+                            // for the font and Izaro's Treasure (QuestObjects).
+                            var entry = LabyrinthDay.EntryFor(LabyrinthDay.Seed, tier)! with
+                            {
+                                Option = bonusId is not null ? bonus : 0,
+                                Level = bonusId is not null ? LabyrinthBonusItem(bonus)?.Level ?? 0 : 0,
+                            };
                             player.ReplaceAreaTransition(id, p with { DestinationHash16 = entry.Destination });
                             player.LabyrinthEntry = entry;
                         }

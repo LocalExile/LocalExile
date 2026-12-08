@@ -91,14 +91,15 @@ static partial class QuestobjectsRules
         {
             if (IzaroChests.TryGetValue(instance, out _) || instance.ContentState.ContainsKey(IzaroChestsStateKey)) return;
             var markers = player.Layout.Level?.RoomObjects.Where(o => o.Type == IzaroChestMarker).ToList() ?? [];
-            var types = RollIzaroChestTypes(tier, LeagueFor(player).HardMode, markers.Count, AreaRng(player));
+            int chestTier = IzaroChestTier(player, tier);
+            var types = RollIzaroChestTypes(chestTier, LeagueFor(player).HardMode, markers.Count, AreaRng(player));
             placed = [.. markers.Zip(types, (m, type) => new IzaroChest
             {
                 Id = player.TakeObjectId(), Type = type, X = m.X, Y = m.Y, Rotation = m.Rotation,
             })];
             IzaroChests.AddOrUpdate(instance, placed);
             SaveIzaroChestsLocked(instance, placed);
-            Console.WriteLine($"[gateway] {player.Connection.Remote} Izaro's Treasure: {placed.Count} chest(s) of tier {tier} "
+            Console.WriteLine($"[gateway] {player.Connection.Remote} Izaro's Treasure: {placed.Count} chest(s) of tier {chestTier} "
                 + $"on {markers.Count} marker(s): {string.Join(", ", placed.Select(c => c.Type[(c.Type.LastIndexOf('/') + 1)..]))}");
         }
         foreach (var chest in placed) await SendIzaroChest(player, chest, "placed");
@@ -207,7 +208,7 @@ static partial class QuestobjectsRules
     static async Task DropIzaroChestLoot(Player player, IzaroChest chest)
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return;
-        int level = Math.Clamp(ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
+        int level = Math.Clamp(LabyrinthDay.AreaLevel(player.Layout.Id, player.Seed), 1, 100);
         var rng = AreaRng(player);
         var drops = DropsFor(player);
         var league = LeagueFor(player);
