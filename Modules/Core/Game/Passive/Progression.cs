@@ -2157,6 +2157,18 @@ public static partial class Game
         int fixedMovement = EquipmentInput(Stat.MovementSpeedIsPctOfBase);
         if (fixedMovement > 0)
             bonus = bonus with { MovementVelocityPct = fixedMovement - 100 };
+        if (player.Links.Count > 0 || player.Links.Incoming is not null)
+        {
+            RecordPreLinkMovementVelocityPct(player, bonus.MovementVelocityPct);
+            if (player.Links.Count > 0)
+            {
+                int linkedMove = LinkedPartyMovementVelocityPct(player, sources, bonus.MovementVelocityPct);
+                if (linkedMove != bonus.MovementVelocityPct)
+                    bonus = bonus with { MovementVelocityPct = linkedMove };
+            }
+        }
+        else
+            ClearPreLinkMovementVelocityPct(player);
         if (Stat.NoMovementSpeed is var stopKey && sources.GetValueOrDefault(stopKey) > 0)
             bonus = bonus with { MovementVelocityPct = -100 };
         // "Movement Speed cannot be modified to below Base Value" (PoB CalcDefence: max(mod, 1)). The client bounds
