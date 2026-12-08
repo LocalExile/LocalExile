@@ -610,6 +610,19 @@ public static partial class Game
     sealed class SentSkillList { public byte[]? Bytes; public IReadOnlyList<GrantedSkill>? Skills; public bool Detonate; }
     static readonly Store<Player, SentSkillList> SentSkillLists = new();
 
+    /// <summary>Records a mine-detonation flag (Actor flag0 bit7) published apart from the skill list: on the minion roster
+    /// change of a throw or a removal, or on an empty skill update. The client applies the flag on its own (#1963), so the
+    /// skill list it holds now carries it too; left unrecorded, the next stat refresh saw the flag differ and resent every
+    /// skill (0x2bc), which replaces the client's skill instances and drops a held Detonate Mines (D) until it is pressed
+    /// again. The last whole-list bytes carry the old flag, so they are dropped.</summary>
+    internal static void RecordDetonationPublished(Player player, bool detonate)
+    {
+        player.Placed.DetonationPublished = detonate;
+        if (!SentSkillLists.TryGetValue(player, out var sent)) return;
+        lock (sent)
+            if (sent.Detonate != detonate) (sent.Detonate, sent.Bytes) = (detonate, null);
+    }
+
     public static byte[] PlayerSkillsIfChanged(Player player, IReadOnlyList<GrantedSkill> skills) =>
         [.. PlayerSkillsBatchesIfChanged(player, skills).SelectMany(p => p)];
 

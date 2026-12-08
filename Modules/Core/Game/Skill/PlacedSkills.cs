@@ -752,7 +752,7 @@ public static partial class Game
                 for (int i = 0; i < born.Count; i++)
                     rosterAdded[i] = new(born[i].Id, admission.Skill, minionType);
                 bytes.World(player.Id, InstanceEntities.PlayerMinionsChange(player.Id, rosterAdded, detonation));
-                player.Placed.DetonationPublished = detonation;
+                RecordDetonationPublished(player, detonation);
                 accepted = true;
                 return bytes.Build();
             }
@@ -777,7 +777,7 @@ public static partial class Game
         bool detonation = CanDetonateMines(player);
         bytes.World(player.Id, InstanceEntities.PlayerMinionsChange(player.Id,
             [new(placed.Id, 0, PlacedMinionType(placed.Mine))], detonation));
-        player.Placed.DetonationPublished = detonation;
+        RecordDetonationPublished(player, detonation);
         player.Placed.Dirty = true;
         player.Minions.StatRevision++;
     }
@@ -802,7 +802,7 @@ public static partial class Game
         bool detonation = CanDetonateMines(player);
         bytes.World(player.Id, InstanceEntities.PlayerMinionsChange(player.Id,
             [new(placed.Id, 0, PlacedMinionType(placed.Mine))], detonation));
-        player.Placed.DetonationPublished = detonation;
+        RecordDetonationPublished(player, detonation);
         player.Placed.Dirty = true;
         player.Minions.StatRevision++;
     }
@@ -2137,7 +2137,7 @@ public static partial class Game
                 if (detonation != player.Placed.DetonationPublished)
                 {
                     bytes.World(player.Id, InstanceEntities.PlayerSkillsChange(player.Id, [], [], canDetonateMines: detonation));
-                    player.Placed.DetonationPublished = detonation;
+                    RecordDetonationPublished(player, detonation);
                 }
                 PlacedGroundRecordsLocked(player, now, bytes);
                 return bytes.Count > 0 ? bytes.Build() : null;

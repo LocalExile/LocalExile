@@ -2297,7 +2297,7 @@ public static partial class Game
             bool detonation = CanDetonateMines(player);
             player.Minions.OutputQueue.Add(new(InstanceEntities.PlayerMinionsChange(player.Id, removedPlaced, detonation),
                 "placed skill source removed from roster", WorldId: player.Id));
-            player.Placed.DetonationPublished = detonation;
+            RecordDetonationPublished(player, detonation);
         }
         foreach (var ground in player.Placed.Grounds.Where(g => gone.Contains(g.Source)).ToArray())
         {
