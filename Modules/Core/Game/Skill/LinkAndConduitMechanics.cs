@@ -521,6 +521,7 @@ public static partial class Game
         var attackerAt = attacker.Walk.Position(now);
         if (PlayerLinkBeamSuppressesAtLocked(victim, victimStats, attackerAt, now)) return true;
 
+        if (victim.Frames.MemberCount <= 1) return false;
         var peers = victim.Frames.Players();
         for (int i = 0; i < peers.Length; i++)
         {
