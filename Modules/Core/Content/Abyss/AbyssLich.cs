@@ -24,7 +24,10 @@ static class AbyssLich
     static readonly string[] Kinds = ["Scarabs", "Currency", "Armour", "Weapon", "Jewellery"];
     /// <summary>3.29.1: "boss life +25%". A more multiplier (MonsterModCatalog.EncounterLifeStat).</summary>
     static readonly LootConstant MoreLife = new("abyss.lich.more_life_pct", 25);
-    /// <summary>ESTIMATE: which three of the five chests the Lich leaves is not published; three different ones at random.</summary>
+    const string SpawnerLarge = "Metadata/MiscellaneousObjects/Abyss/Chests/AbyssSpawnerDepthsChestLarge",
+        SpawnerSmall = "Metadata/MiscellaneousObjects/Abyss/Chests/AbyssSpawnerDepthsChestSmall";
+    /// <summary>Three, as boss.arm's chest spawners. ESTIMATE: which three of the five chests the Lich leaves, and which
+    /// one stands on the large spawner, is not in the data; three different ones at random.</summary>
     static readonly LootConstant ChestCount = new("abyss.lich.chest_count", 3);
 
     static readonly string[] ArmourClasses = ["Body Armour", "Helmet", "Gloves", "Boots", "Shield"];
@@ -55,11 +58,16 @@ static class AbyssLich
         if (!InArena(player) || kill.Monster.Rarity != MonsterRarity.Unique || kill.VarietyId is not (Ulaman or Amanamu)) return;
         var rng = AreaRng(player);
         var kinds = Kinds.OrderBy(_ => rng.Next()).Take(Math.Clamp((int)ChestCount.Value, 1, Kinds.Length)).ToArray();
+        // boss.arm (both arenas) places one large and two small chest spawners in the room behind the arena; the
+        // kill spot is the fallback for a level without them.
+        var spawners = player.Layout.Level?.RoomObjects.Where(o => o.Type is SpawnerLarge or SpawnerSmall)
+            .OrderBy(o => o.Type == SpawnerLarge ? 0 : 1).ThenBy(o => o.X).ThenBy(o => o.Y).ToList() ?? [];
         var chests = new List<Chest>();
         for (int i = 0; i < kinds.Length; i++)
         {
             double angle = i * 2 * Math.PI / kinds.Length + 0.5;
-            var at = player.Layout.Near(((int)Math.Round(kill.At.X + Math.Cos(angle) * 9), (int)Math.Round(kill.At.Y + Math.Sin(angle) * 9)));
+            var at = i < spawners.Count ? (spawners[i].X, spawners[i].Y)
+                : player.Layout.Near(((int)Math.Round(kill.At.X + Math.Cos(angle) * 9), (int)Math.Round(kill.At.Y + Math.Sin(angle) * 9)));
             chests.Add(new Chest(kinds[i], at.X, at.Y, false, player.TakeObjectId()));
         }
         if (!player.Instance.ContentState.TryAdd(ChestsKey, JsonSerializer.Serialize(chests))) return;
@@ -128,7 +136,7 @@ static class AbyssLich
                 // The ready (and opened) records travel with the create, so a player leaving during the birth wait cannot leave
                 // the chest created but unusable; a failed create returns and a later entry retries.
                 if (!await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(type), blob),
-                    $"0x02bb create Abyssal Lich chest {chest.Kind} 0x{id:x}", afterCreation: () => ReadyRecords(id, type, chest.Opened))) return;
+                    $"0x02bb create Abyssal Lich chest {chest.Kind} 0x{id:x} at ({chest.X}, {chest.Y})", afterCreation: () => ReadyRecords(id, type, chest.Opened))) return;
             }
         }
         finally { arena.Gate.Release(); }
