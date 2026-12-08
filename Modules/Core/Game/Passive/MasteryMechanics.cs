@@ -293,5 +293,19 @@ public static partial class Game
             own[SkillDurationModifiers.IncreasedDuration] = ActorScale.Saturate(
                 (long)own.GetValueOrDefault(SkillDurationModifiers.IncreasedDuration) + chaosDuration);
         }
+
+        /// <summary>Reservation Mastery: "Non-Curse Aura Skills have 50% increased Duration" folds
+        /// <c>skill_effect_duration_+%_with_non_curse_aura_skills</c> onto Aura skills that are not Curses (Hex, Mark).</summary>
+        public static void ApplyNonCurseAuraDuration(Player player, int effect, Dictionary<uint, int> own)
+        {
+            long auraDuration = (long)own.GetValueOrDefault(Stat.SkillEffectDurationPlusPctWithNonCurseAuraSkills)
+                + RawGemStat(player, Stat.SkillEffectDurationPlusPctWithNonCurseAuraSkills);
+            if (auraDuration == 0) return;
+            var skills = SkillsFor(player);
+            if (!skills.IsAura(effect) || skills.HasType(effect, "Hex") || skills.HasType(effect, "Mark")
+                || skills.HasType(effect, "Curse") || own.GetValueOrDefault(OwnAuraRestriction.Curse) != 0) return;
+            own[SkillDurationModifiers.IncreasedDuration] = ActorScale.Saturate(
+                (long)own.GetValueOrDefault(SkillDurationModifiers.IncreasedDuration) + auraDuration);
+        }
     }
 }
