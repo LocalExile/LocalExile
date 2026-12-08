@@ -166,8 +166,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Arcanist's holds no quality currency (3.29, not checked in the client).
   Magic, rare and unique boxes spawn unidentified until a Scroll of Wisdom (poewiki rule; checked in the client):
   Alteration, Chaos and Regal identify, a Vaal Orb refuses an unidentified box, and activating a box identifies it.
-  Not done: the Chemist's Strongbox in The Upper Prison (behind a hidden wall with switches the server cannot open)
-  and quick-use currency buttons. Strongbox
+  The Upper Prison's pillar switches open its secret wall to a rare Chemist's Strongbox (flasks; robot-checked; its
+  mods roll as a rare box's, ESTIMATED). Not done: quick-use currency buttons. Strongbox
   Rogue Exiles spawn on ambush; Vaalsmithed daemons remain open (roadmap, "Vaal Vessels"). Currency changes a closed
   box (C→S 0x74, live: Transmutation, Alteration, Regal, Chaos), Annulment, Divine and Chance (which may make it
   unique, at our 5%) included; a Vaal Orb corrupts it and its contents; unique boxes take none (our choice). The orb is

@@ -400,7 +400,8 @@ public static partial class MapStrongboxes
         // so are the unique maps' fixed objective chests and the Vaal vessels.
         bool rolls = AllowsRandomLeagueEncounters(player) || AreaMods(player).Get(CountStat) > 0;
         bool kept = player.Instance.ContentState.ContainsKey(SaveKey);
-        if (!rolls && !kept && !StrongboxCatalog.HasFixedUniqueMapChests(player.Layout.Id) && !HasVessels(player)) return;
+        if (!rolls && !kept && !StrongboxCatalog.HasFixedUniqueMapChests(player.Layout.Id) && !HasVessels(player)
+            && player.Layout.Id != ChemistArea) return;
         var area = Areas.GetOrCreateValue(player.Instance);
         await area.Gate.WaitAsync();
         try
@@ -520,9 +521,29 @@ public static partial class MapStrongboxes
         Console.WriteLine($"[map-content] vaal vessels area={player.Layout.Id} {chestId}: stat {stat} = {count} → placed {spots.Count}");
     }
 
+    /// <summary>The Upper Prison (WorldAreas 1_1_7_2) and its Chemist's Strongbox (Chests 2360, Strongboxes row 47,
+    /// SpawnWeight 0): its strongbox_surgery room's line places it behind the secret wall the pillar's switches open
+    /// (QuestObjects SpawnHiddenWalls). Rare (poewiki: "a rare Chemist's Strongbox, which drops flasks"); its mods roll as
+    /// a rare strongbox's at the area's level (ESTIMATED: the data gives no fixed mods).</summary>
+    const string ChemistArea = "1_1_7_2", ChemistBox = "Metadata/Chests/StrongBoxes/ChemistMedicalWard";
+
+    static bool PlanChemistBox(Player player, List<Box> boxes)
+    {
+        if (boxes.Any(b => b.Type == ChemistBox) || StrongboxCatalog.Find(ChemistBox) is not { } type
+            || (player.Layout.Level?.RoomObjects ?? []).FirstOrDefault(o => o.Type == ChemistBox) is not { } at) return false;
+        var random = new Random(unchecked((int)(player.Seed ^ 0x4348454D)));
+        boxes.Add(new(player.Instance.World.TakeObjectId(), boxes.Count, at.X, at.Y, ChemistBox)
+        {
+            Rarity = 2, Mods = Kept(StrongboxMods.Roll(ItemsFor(player).Mods, type, 2, AreaLevel(player), AreaMods(player), random)),
+        });
+        Console.WriteLine($"[map-content] Chemist's Strongbox area={player.Layout.Id} 0x{boxes[^1].Id:x} at ({at.X}, {at.Y})");
+        return true;
+    }
+
     static bool EnsureUniqueMapChests(Player player, List<Box> boxes)
     {
         string areaId = player.Layout.Id;
+        if (areaId == ChemistArea) return PlanChemistBox(player, boxes);
         if (areaId == "MapWorldsVaalPyramidUnique")
         {
             if (boxes.Any(b => b.Unique == StrongboxCatalog.AtziriVessel)

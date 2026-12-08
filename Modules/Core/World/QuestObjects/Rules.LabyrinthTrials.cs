@@ -78,7 +78,11 @@ static partial class QuestobjectsRules
     {
         var trial = LabyrinthTrials.For(player.Layout.Id);
         bool labyrinth = LabyrinthTrials.InLabyrinth(player.Layout.Id);
-        if (trial is null && !labyrinth) return;
+        if (trial is null && !labyrinth)
+        {
+            await SpawnHiddenWalls(player);
+            return;
+        }
         string what = trial is null ? $"Labyrinth room {player.Layout.Id}" : $"trial {trial.Flag}";
         var notes = new List<string>();
         var links = new List<PlacedLink>();
@@ -197,6 +201,33 @@ static partial class QuestobjectsRules
             Console.WriteLine($"[gateway] {player.Connection.Remote} trial hot plates: {plates.Count} placed " +
                 $"({plates.Count(p => LabyrinthTrials.IsInertPlate(p.Value.Type))} in the walls), {burning.Count} burning areas");
             _ = RunHotPlates(player, plates, burning);
+        }
+    }
+
+    // A campaign area's secret wall and the hidden switches that open it (the Upper Prison's strongbox_surgery room:
+    // two HiddenDoor_Switch levers on a pillar, the HiddenDoor_Short wall before the Chemist's Strongbox). They work as
+    // in the Labyrinth (UseTrialObject's HiddenSwitch); the closed wall bars its Hull on the server's walk map.
+    static async Task SpawnHiddenWalls(Player player)
+    {
+        var all = LabyrinthRoomObjects(player, [], [])
+            .Where(o => o.Type == LabyrinthTrials.HiddenSwitch || LabyrinthTrials.IsHiddenWall(o.Type)).ToList();
+        if (!all.Any(o => o.Type == LabyrinthTrials.HiddenSwitch) || !all.Any(o => LabyrinthTrials.IsHiddenWall(o.Type))) return;
+        foreach (var o in all)
+        {
+            bool open = player.Instance.Transitioned(o.Type, o.X, o.Y);
+            uint id = player.TakeObjectId();
+            player.TrialObjects[id] = o;
+            byte state = open ? LabyrinthTrials.Open : LabyrinthTrials.Closed;
+            await global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(o.Type),
+                    LabyrinthTrials.Blob(o.Type, o.Model, o.X, o.Y, o.Angle, o.Scale, state, LabyrinthTrials.AtTileHeight(o.Type) ? o.Height : null)),
+                $"0x02bb hidden wall object 0x{id:x} {o.Type} at ({o.X}, {o.Y}), angle {o.Angle:0.###}, state {state}", wake: true, awaitBirth: false);
+            if (LabyrinthTrials.SentStatic(o.Type))
+                BarStaticHull(player, id, o.Type, o.Model.EndsWith(".ao", StringComparison.OrdinalIgnoreCase) ? o.Model : null, o.X, o.Y, o.Angle, o.Scale);
+            if (open || !LabyrinthTrials.IsHiddenWall(o.Type) || player.Layout.Walkable is not { } walk) continue;
+            var (halfX, halfY) = LabyrinthTrials.DoorHull(o.Model);
+            player.DoorBarriers[id] = LabyrinthTrials.HullCells(o.X, o.Y, o.Angle, halfX, halfY).Where(c => walk(c.X, c.Y)).ToHashSet();
+            player.UpdateBarrier();
+            Console.WriteLine($"[gateway] {player.Connection.Remote} secret wall 0x{id:x} in {player.Layout.Id}: {player.DoorBarriers[id].Count} walkable cell(s) closed");
         }
     }
 
@@ -537,10 +568,11 @@ static partial class QuestobjectsRules
                 break;
             case LabyrinthTrials.HiddenSwitch:
                 if (!await OpenTrialObject(player, use.TargetId, o)) break;
-                if (NearestTrialObject(player, LabyrinthTrials.HiddenWall, (o.X, o.Y), closed: true) is not { } wall) break;
+                if ((NearestTrialObject(player, LabyrinthTrials.HiddenWall, (o.X, o.Y), closed: true)
+                     ?? NearestTrialObject(player, LabyrinthTrials.HiddenWallShort, (o.X, o.Y), closed: true)) is not { } wall) break;
                 List<AreaPopulation.RoomObject> switches, walls;
                 switches = [.. player.TrialObjects.Values.Where(t => t.Type == LabyrinthTrials.HiddenSwitch)];
-                walls = [.. player.TrialObjects.Values.Where(t => t.Type == LabyrinthTrials.HiddenWall)];
+                walls = [.. player.TrialObjects.Values.Where(t => LabyrinthTrials.IsHiddenWall(t.Type))];
                 static long Distance(AreaPopulation.RoomObject a, AreaPopulation.RoomObject b) => (long)(a.X - b.X) * (a.X - b.X) + (long)(a.Y - b.Y) * (a.Y - b.Y);
                 // Its side of the wall: across the wall's line (its angle's width, as a door's), the way through it.
                 var w0 = wall.Object;
