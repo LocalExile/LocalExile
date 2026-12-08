@@ -1366,6 +1366,15 @@ public static partial class Game
             stats.GetValueOrDefault(Stat.AdditiveMinionDamageModifiersApplyToYouAt150PctValue) != 0 ? 150
             : stats.GetValueOrDefault(Stat.MinionDamageIncreasesAndReductionsAlsoAffectsYou) != 0 ? 100 : 0);
 
+    // Whether the skill's cost includes Life: a Life cost, or a Mana cost paid as Life (Blood Magic, Lifetap, a Life share).
+    static bool SkillCostsLife(SupportedGem gem, IReadOnlyDictionary<uint, int> stats, bool attack)
+    {
+        if (stats.GetValueOrDefault(Stat.LifeCost) > 0) return true;
+        if (stats.GetValueOrDefault(Stat.ManaCost) <= 0) return false;
+        return Lifetap.ConvertsCostToLife(gem.Stats, stats)
+            || ManaRecoveryRules.LifeCostSplitPct(stats.GetValueOrDefault, attack) > 0;
+    }
+
     public static SupportedHitInputs? SupportedHitInputsFor(Player player, ushort skillId, bool? area = null,
         SkillCatalog.Unarmed? weapon = null, IReadOnlyDictionary<ChargeType, int>? charges = null, SupportedGem? capturedGem = null,
         bool projectile = false, int addedChaos = 0, bool totem = false, uint? projectileTotemLife = null)
@@ -1462,6 +1471,9 @@ public static partial class Game
                 stats[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct, Get(Stat.DamagePlusPct), retaliation);
             ApplyRetaliationAilmentDuration(stats);
         }
+        // Physical Mastery: increased Physical Damage with skills whose cost includes Life (native, converted or split).
+        if (Get(Stat.PhysicalDamagePlusPctIfSkillCostsLife) is int lifeCostPhysical and not 0 && SkillCostsLife(gem, stats, attack: skills.IsAttack(gem.Effect)))
+            stats[Stat.PhysicalDamagePlusPct] = ActorScale.Add(Stat.PhysicalDamagePlusPct, Get(Stat.PhysicalDamagePlusPct), lifeCostPhysical);
         // A strike and the projectiles it releases each use their own damage modifiers.
         bool projectileStrike = IsLightningStrike(gem.Effect) || IsFrostBlades(gem.Effect);
         if (projectileStrike) types.Remove(projectile ? 19 : 2);

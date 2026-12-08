@@ -274,6 +274,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Spell Suppression Mastery changes suppression chance and prevented damage per hit suppressed recently.
   Evasion and Energy Shield Mastery grants its Evasion Rating for 2 seconds after Energy Shield recharge starts.
   Retaliation Mastery raises Armour for each different retaliation skill used in the past 10 seconds.
+  Physical Mastery's increased Physical Damage applies to skills that cost Life.
 - Weapon-local Bloodseeker instant Life leech, Elder life gained against blinded enemies and culling against bleeding
   enemies, and Nametaker critical multiplier and instant leech follow the hand that makes the hit.
 - Replica Innsbury Edge supplies its local Withered chance to accepted weapon hits on the server. Live checks pending.
