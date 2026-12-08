@@ -452,7 +452,9 @@ public sealed class ItemDrops
         Report("drop_boss_items", data.BossItems.Values
             .Where(r => r.ItemKind == "unique" ? !KnownUnique(r.ItemId) : !Known(r.ItemId)).Select(r => r.BossId + "/" + r.ItemId));
         Report("drop_boss_pools", data.BossPoolsOrEmpty.Values.SelectMany(rows => rows)
-            .Where(r => r.Enabled && (r.ItemKind == "unique" ? !KnownUnique(r.ItemId) : !Known(r.ItemId))).Select(r => r.BossId + "/" + r.ItemId));
+            .Where(r => r.Enabled && (r.ItemKind == "unique"
+                ? !KnownUnique(r.ItemId) && uniques?.Find(r.ItemId)?.CreationVariant is null
+                : !Known(r.ItemId))).Select(r => r.BossId + "/" + r.ItemId));
         Report("drop_reward_pools", data.RewardPoolsOrEmpty.Values.SelectMany(rows => rows)
             .Where(r => r.Enabled && r.EntryKind switch
             {
