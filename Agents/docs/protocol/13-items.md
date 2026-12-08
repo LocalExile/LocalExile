@@ -1295,6 +1295,9 @@ own 0.78-1.22 (0.01 steps), rounded to the nearest integer.
 Only stats with `Stats.IsScalable` on mods without `Mods.IsUnscalable` change, so flags and counts such as Loreweave's
 maximum resistance stay in range.
 Since 3.29 an item with no such mod is still taken.
+A corrupted unique that can be modified while corrupted (Hands of the High Templar) takes it like other currency
+(poewiki "Corrupted"); afterwards a Divine Orb on it rerolls the values back into their normal ranges.
+Catalyst quality and Heist enchantments scale the stored values afterwards, rounded down, as poewiki describes.
 Its `CurrencyUseEffects` burst (the Temple's `CurrencyEffect_IncursionSuperCorruption.bk2`) plays only on a destruction
 (a player's retail observation); a kept item changes without it.
 A non-unique target gets ItemErrorTargetNotUnique; the other refusals are the Vaal Orb's.

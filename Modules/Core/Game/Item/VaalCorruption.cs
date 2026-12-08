@@ -188,11 +188,15 @@ public static class VaalCorruption
     /// destroyed (<see cref="Destroyed"/>) half the time; otherwise it is corrupted, its explicit mods' values rerolled as a
     /// Divine Orb rerolls them (the unique's own ranges), and each explicit mod then multiplied by one random 0.78-1.22 for
     /// all its scalable stats (Stats.IsScalable, not Mods.IsUnscalable), rounded to the nearest integer. An item without
-    /// such a mod is still taken (3.29). Null when refused: not unique, corrupted, mirrored, unidentified, an unmodifiable
+    /// such a mod is still taken (3.29). Null when refused: not unique, corrupted (unless it can be modified while
+    /// corrupted), mirrored, unidentified, an unmodifiable
     /// or uncorruptible base, or no equipment (flasks, jewels, gems, maps).</summary>
     public static Item? VolatileCorrupt(ItemCatalog catalog, ItemRolls rolls, UniqueCatalog.StatRoll? uniqueRolls, Item item, Random random)
     {
-        if (item.Rarity != ItemRarity.Unique || item.Corrupted || item.Mirrored || item.Vestigial || !item.Identified
+        // A corrupted item that can be modified while corrupted (Hands of the High Templar) takes it, as it takes other
+        // currency (poewiki "Corrupted", "Modifying corrupted items").
+        if (item.Rarity != ItemRarity.Unique || ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored
+            || item.Vestigial || !item.Identified
             || item.Components.Contains("SkillGem") || item.Components.Contains("Flask") || item.Components.Contains("Tincture")
             || !item.Components.Contains("Mods")
             || catalog.ByHash(item.TypeHash) is not { Supported: true } type || type.Unmodifiable || !type.CanBeCorrupted
