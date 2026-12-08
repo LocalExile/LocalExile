@@ -137,7 +137,8 @@ Nothing yet.
   ([25](../docs/protocol/25-gem-supports.md)).
   Intensify and Pinpoint gain Intensity on supported casts, lose it while moving or teleporting, and project their area
   and projectile modifiers from the cast's starting stack count ([25](../docs/protocol/25-gem-supports.md)).
-  Momentum uses paid attacks or channel time, loses stacks on movement, and spends the cap on timed Swiftness.
+  Momentum uses paid attacks or channel time, loses stacks on movement, and spends the cap on timed Swiftness. The
+  stacks show as the "momentum" buff (BuffDefinitions 2220).
   Immolate, Bloodthirst, Bonechill, Coursing Current, Fist of War, Sacrifice, Spellblade, Hallow and
   Excommunicate apply too. Devour recovers life/mana and consumes the killing blow's corpse. Sacrifice adds chaos
   damage at a valid spell release, including projectile hits and poison
