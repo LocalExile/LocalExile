@@ -199,7 +199,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Multi-client world joining and pickup boundaries remain covered by automated checks.
   See [league modes](../docs/game/league-modes.md).
 - Portals and instance choice: town portals stay open from area to town and are consumed when taken back from town
-  (shared in town only with party members, non-SSF); map guests return to the run owner's hideout; guild hideouts share
+  (shared in town only with party members, non-SSF) and stand on the town's portal spots (its rooms' `TownPortal`
+  lines, the first one no party member holds; retail capture: the first one in ten towns, parties and Oriath
+  ESTIMATED), and the player arrives on that cell; map guests return to the run owner's hideout; guild hideouts share
   the leader's instance with the `GuildHideout` wire flag; the instance chooser lists and admits only your own and your
   party's instances; Labyrinth and Delve refuse Portal Scrolls and "Resurrect at Checkpoint".
   Code: `PortalsFeature.cs`, `GuildFeature.cs`, `InstanceRegistry.cs`, `Player.cs`, `DelveModule.cs`.

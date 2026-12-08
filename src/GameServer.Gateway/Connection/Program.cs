@@ -229,6 +229,8 @@ public sealed partial class Program
 
     /// <summary>Tickets whose connection arrives at a given cell (back through a town portal).</summary>
     public static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, (int X, int Y)> SpotArrivals = new();
+    /// <summary>Tickets whose connection arrives at the cell a function picks once the player is in the destination.</summary>
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, Func<Player, (int X, int Y)?>> SpotChoices = new();
     // The game data the rules read, built at startup by WorldLoader before the Gateway listens.
     // The skills granted to players (the default attack).
     public static SkillCatalog Skills = null!;

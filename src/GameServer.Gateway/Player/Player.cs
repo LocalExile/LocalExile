@@ -12,6 +12,10 @@ public sealed record PendingTransfer(ushort Area, ulong Instance, bool New, bool
     /// <summary>Called with Auth's answer to the transfer (a map portal records the map's new instance).</summary>
     public Action<ControlResponse>? Done { get; init; }
 
+    /// <summary>Picks the arrival cell once the player enters the destination (its layout and instance known); null =
+    /// the arrival <see cref="AtSpawn"/> etc. would give.</summary>
+    public Func<Player, (int X, int Y)?>? ArriveBy { get; init; }
+
     /// <summary>With <see cref="New"/>: the new instance's seed (0 = Auth's choice; the capture tour sets it).</summary>
     public uint Seed { get; init; }
 

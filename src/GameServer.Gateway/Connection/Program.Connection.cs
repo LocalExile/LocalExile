@@ -260,7 +260,8 @@ public partial class Program
                 HotReload.Register(player);
                 InGame[player] = 0;
                 player.ArriveAtWaypoint = WaypointArrivals.TryRemove(ticket, out _) || HideoutCatalog.ByArea(layout.Hash) is not null;
-                player.ArriveAt = SpotArrivals.TryRemove(ticket, out var spot) ? spot : null;
+                player.ArriveAt = SpotArrivals.TryRemove(ticket, out var spot) ? spot
+                    : SpotChoices.TryRemove(ticket, out var pick) ? pick(player) : null;
                 string pinnedName = CharacterName(player);
                 Saves.PinSession(pinnedName, player.Character.Account, player.Character.League);
                 pinnedSession = (pinnedName, player.Character.Account, player.Character.League);

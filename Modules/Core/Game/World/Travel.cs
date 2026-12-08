@@ -1667,6 +1667,7 @@ public static partial class Game
             player.InvalidateIncomingHits(); // Recent enemy contacts never cross an area connection.
             if (t.AtWaypoint) WaypointArrivals[r.Ticket] = 0;
             else if (t.ArriveAt is { } spot) SpotArrivals[r.Ticket] = spot;
+            else if (t.ArriveBy is { } pick) SpotChoices[r.Ticket] = pick;
             else if (!t.AtSpawn)
             {
                 AreaLayouts.CameFrom[r.Ticket] = KitavaActTen.ArrivalSource(player.Layout.Id, t.Area) ?? player.Layout.Hash;
