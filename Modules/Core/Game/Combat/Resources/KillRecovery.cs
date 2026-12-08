@@ -19,6 +19,8 @@ public readonly record struct KillRecovery(int Life, int LifePct, int Mana, int 
     public Ailing When { get; init; }
     public int LifeLossPct { get; init; }
     public int EnergyShieldLossPct { get; init; }
+    // The Recovery Mastery's "X% chance to Recover all Life when you Kill an Enemy".
+    public int FullLifeChance { get; init; }
 
     public static KillRecovery From(Func<uint, int> get, int level) => From(get, level, null);
 
@@ -52,6 +54,7 @@ public readonly record struct KillRecovery(int Life, int LifePct, int Mana, int 
             When = when,
             LifeLossPct = lifeLoss,
             EnergyShieldLossPct = esLoss,
+            FullLifeChance = life ? get(Stat.RecoverMaximumLifeOnEnemyKilledChancePct) : 0,
         };
     }
 
@@ -98,6 +101,8 @@ public static partial class Game
             k = k with { LifePct = ActorScale.Saturate((long)k.LifePct + (long)m.WitherStacksAtDeath * conditions.LifePctPerWither) };
         k = k with { Life = k.Life + (session.RecoversLife ? m.Curses[Stat.LifeGrantedWhenKilled] + (tincture?.Life ?? 0) : 0),
             Mana = k.Mana + m.Curses[Stat.ManaGrantedWhenKilled] + (tincture?.Mana ?? 0) };
+        if (k.FullLifeChance > 0 && GameServer.Core.World.RandomRolls.Chance(k.FullLifeChance, 100, AreaRng(player)))
+            k = k with { LifePct = Math.Max(k.LifePct, 100) };
         static double Amount(int flat, int pct, uint maximum) => Math.Floor(flat + maximum * (double)pct / 100);
         uint life = player.PlayerLife, mana = player.PlayerMana;
         int medallionPct = session.RecoversLife && !session.LifeGainOnHitBlocked ? BloodsoakedRecoveryPct(player, attackHit: false) : 0;
