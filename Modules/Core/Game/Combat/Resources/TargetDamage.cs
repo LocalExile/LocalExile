@@ -72,7 +72,8 @@ public static partial class Game
         || get(Stat.GladiatorDamagePlusPctFinalAgainstEnemiesOnLowLifeWhileWieldingAxe) != 0;
 
     static bool HasConditionalHitDamage(SupportedHitInputs inputs) => HasLowLifeDamage(inputs.Get)
-        || inputs.Melee && inputs.Get(Stat.MeleeDamagePlusPctAtCloseRange) != 0
+        || inputs.Melee && (inputs.Get(Stat.MeleeDamagePlusPctAtCloseRange) != 0
+            || inputs.Get(Stat.CloseCombatDamageToCloseRangePlusPct) != 0)
         || inputs.Attack && !inputs.Secondary && inputs.Get(Stat.AttackDamagePlusPctVsMaimedEnemies) != 0
         || HasContactDamage(inputs.Get)
         || TargetStateModifiers.HasAnyHitModifier(inputs.Get, inputs.WeaponStats);
@@ -284,7 +285,8 @@ public static partial class Game
     static TargetDamageModifiers TargetModifiers(Func<uint, int> get, bool lowLife, bool maimed = false,
         bool close = false, bool claw = false, TargetContact contact = default)
     {
-        long hitIncrease = contact.HitIncrease + (close ? (long)get(Stat.MeleeDamagePlusPctAtCloseRange) : 0)
+        long hitIncrease = contact.HitIncrease
+            + (close ? (long)get(Stat.MeleeDamagePlusPctAtCloseRange) + get(Stat.CloseCombatDamageToCloseRangePlusPct) : 0)
             + (maimed ? get(Stat.AttackDamagePlusPctVsMaimedEnemies) : 0);
         if (!lowLife) return new(hitIncrease, contact.AilmentIncrease, contact.HitMore, contact.AilmentMore);
         int clawIncrease = claw ? get(Stat.ClawDamageAgainstEnemiesOnLowLifePlusPct) : 0;

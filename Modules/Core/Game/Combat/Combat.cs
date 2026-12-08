@@ -1201,7 +1201,8 @@ public static partial class Game
         var contact = ContactDamage(player, target, at, playerStats, weapon.LocalSources);
         conversion = conversion.WithAdditionalGain(DamageType.Cold, DamageType.Fire, contact.ColdAsFire);
         var modifiers = TargetModifiers(Get, lowLife, EnemyMaimed(target, at),
-            weapon.Melee && Get(Stat.MeleeDamagePlusPctAtCloseRange) != 0 && InCloseRange(player, target, at),
+            weapon.Melee && (Get(Stat.MeleeDamagePlusPctAtCloseRange) != 0
+                || Get(Stat.CloseCombatDamageToCloseRangePlusPct) != 0) && InCloseRange(player, target, at),
             claw: lowLife && WeaponIdentity.CountsAs(weapon.ItemClass, weapon.LocalSources, "Claw"), contact: contact);
         var tsSnapshot = TargetStateSnapshotLocked(player, targetId, target, at, blinded: blinded);
         var tsContext = new TargetStateContext(Spell: false, Melee: weapon.Melee, Bow: weapon.Bow, HasWeapon: weapon.LocalSources is not null);
