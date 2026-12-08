@@ -64,6 +64,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Labyrinth boot enchants (conditional 4 s kill/hit/crit windows) and belt taunt area-damage reduction enchant
+  (live client verification pending).
 - Achievements and League Challenges (S→C 0x124–0x127, C→S 0x123): tracks permanent set 2 and active league sets 79/80.
   Progress persists account-wide, syncs packed bitsets on entry, and emits completion and milestone notices (offline).
 - Dual Wielding Mastery's different-weapon-types damage. Docs: [20](../docs/protocol/20-damage.md) §2b.

@@ -51,7 +51,16 @@ public static partial class Game
         {
             if (Busy) { Skipped++; return false; }
             Passes++;
-            current = Observed(run, Stopwatch.GetTimestamp());
+            var started = Observed(run, Stopwatch.GetTimestamp());
+            if (!started.IsCompleted)
+            {
+                Volatile.Write(ref current, started);
+                _ = started.ContinueWith(static (done, state) =>
+                {
+                    var self = (EncounterPass)state!;
+                    Interlocked.CompareExchange(ref self.current, Task.CompletedTask, done);
+                }, this, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            }
             return true;
         }
 

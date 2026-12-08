@@ -23,6 +23,21 @@ public static partial class Game
         public readonly AiTickBudget Budget;
         public Task Pass = Task.CompletedTask;
 
+        public void StartPass(Task pass)
+        {
+            if (pass.IsCompleted)
+            {
+                Volatile.Write(ref Pass, Task.CompletedTask);
+                return;
+            }
+            Volatile.Write(ref Pass, pass);
+            _ = pass.ContinueWith(static (done, state) =>
+            {
+                var rt = (AreaAiRuntime)state!;
+                Interlocked.CompareExchange(ref rt.Pass, Task.CompletedTask, done);
+            }, this, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+
         public AreaAiRuntime()
         {
             Timing = AiTiming;
@@ -154,7 +169,7 @@ public static partial class Game
             runtime.Cadence.Paths.End();
             runtime.Budget.End();
         }
-        if (plans is not null) runtime.Pass = SendMonsterAiArea(runtime, plans);
+        if (plans is not null) runtime.StartPass(SendMonsterAiArea(runtime, plans));
     }
 
     /// <summary>Keeps the frame's due brains for the next frame when the area's previous pass still runs. Returns true
@@ -236,13 +251,20 @@ public static partial class Game
     static async Task SendMonsterAiArea(AreaAiRuntime runtime,
         List<(Player Player, PlayerUpdatesState Updates, MonsterAiPlan Plan)> plans)
     {
-        foreach (var (peer, updates, plan) in plans)
-            await AsPlayer(peer, updates, async () =>
-            {
-                await SendMonsterAiPlan(peer, runtime.Cadence, plan);
-                // The next pass's upkeep, before its plan as in the AI loop.
-                await MonsterAiUpkeep(peer);
-            });
+        try
+        {
+            foreach (var (peer, updates, plan) in plans)
+                await AsPlayer(peer, updates, async () =>
+                {
+                    await SendMonsterAiPlan(peer, runtime.Cadence, plan);
+                    // The next pass's upkeep, before its plan as in the AI loop.
+                    await MonsterAiUpkeep(peer);
+                });
+        }
+        finally
+        {
+            plans.Clear();
+        }
     }
 
     /// <summary>Projects <see cref="AreaStatBuffs"/> changes onto a monster's temporary stat layer.

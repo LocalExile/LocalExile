@@ -41,7 +41,7 @@ def summary(values):
 
 
 def read_server(path, start, end):
-    samples = {}   # peer: [(qpc, {id: (x, y)}, moving)]
+    samples = {}   # peer_id: [(qpc, {id: (x, y)}, moving)]
     with open(path, encoding="utf-8", errors="replace") as lines:
         for line in lines:
             match = SYNC.search(line)
@@ -50,15 +50,19 @@ def read_server(path, start, end):
             q = int(match[1])
             if start and q < start or end and q > end:
                 continue
+            peer_id = int(match[2], 16)
             cells = {PLAYER: (int(match[5]), int(match[6]))}
             for item in match[7].split(";"):
                 if item:
                     key, pair = item.split(":")
                     x, y = pair.split(",")
                     cells[int(key, 16)] = (int(x), int(y))
-            samples.setdefault(match[2], []).append((q, cells, int(match[4])))
+            samples.setdefault(peer_id, []).append((q, cells, int(match[4])))
     # An area change is a new connection: the one with the most samples in the window is the run's.
-    return max(samples.values(), key=len, default=[])
+    if not samples:
+        return PLAYER, []
+    peer_id = max(samples, key=lambda k: len(samples[k]))
+    return peer_id, samples[peer_id]
 
 
 def read_client(path, start, end):
@@ -102,9 +106,9 @@ def main():
 
     frequency, client, events = read_client(options.client, options.start, options.end)
     if client:
-        server = read_server(options.gateway, client[0][0], client[-1][0])
+        peer_id, server = read_server(options.gateway, client[0][0], client[-1][0])
     else:
-        server = []
+        peer_id, server = PLAYER, []
     if not server or not client or not frequency:
         sys.exit(f"nothing to compare: {len(server)} server samples, {len(client)} client samples, qpf {frequency}")
 
@@ -118,17 +122,24 @@ def main():
         if abs(at - q) > limit:
             continue
         here = None
+        player_sampled = False
         for object_id, x, y, moving in record["s"]:
-            if object_id == PLAYER:
+            is_player = object_id == PLAYER or object_id == peer_id
+            if is_player:
+                if player_sampled:
+                    continue
                 here = (x, y)
-            if object_id not in cells:
+                sx, sy = cells[PLAYER]
+            elif object_id not in cells:
                 continue
-            sx, sy = cells[object_id]
+            else:
+                sx, sy = cells[object_id]
             error = math.hypot(x - sx, y - sy)
             if error > 500:   # a stale pointer in the client's samples, not a position
                 continue
-            if object_id == PLAYER:
+            if is_player:
                 player.append(error)
+                player_sampled = True
             else:
                 monsters.append(error)
                 (moving_monsters if moving else standing_monsters).append(error)
