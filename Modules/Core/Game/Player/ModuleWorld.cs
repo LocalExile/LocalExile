@@ -45,7 +45,8 @@ public static partial class Game
             var (x, y, rotation) = scene.Station(slot, editorKey);
             uint id = player.TakeObjectId();
             // One value per shared state: the client refuses a StateMachine whose count differs from its type's.
-            var obj = new HideoutObject(x, y, rotation, components, new HideoutDoodad(0, 0), [.. states.Select(_ => 0)]);
+            var obj = new HideoutObject(x, y, rotation, components, new HideoutDoodad(0, 0), [.. states.Select(_ => 0)])
+                { SharedTimers = HideoutCatalog.SharedTimers(metadataPath) };
             await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(metadataPath), obj.Blob()),
                 $"0x02bb create {name} 0x{id:x} at ({x}, {y})");
             await SendWorldRecord(player, id, () => InstanceProtocol.EnterWakeZone(id));
