@@ -8,13 +8,14 @@ namespace GameServer.Modules.Bestiary;
 /// </summary>
 public static partial class BestiaryTables
 {
-    /// <summary>One EinharMissions row. The table names none of its columns, so the meaning of each is read from its values
-    /// over all 12 rows: <c>__col1</c>/<c>__col2</c> are the area levels the row holds (the rows tile 10 to 100 with no gap or
-    /// overlap), <c>__col3</c>/<c>__col4</c> the yellow beast count's lowest and highest (3 to 4, 3 to 5, 3 to 6, never
-    /// reversed), <c>__col7</c> the red beast count (0 for the rows below level 68, 1 for the three map rows). <c>__col5</c>
-    /// (always 100) and <c>__col6</c> (0, then 4, 6, 8 over the map rows) are not read [ESTIMATE for the whole mapping: no
-    /// official capture or schema names these fields].</summary>
-    public sealed record Mission(string Id, int Lo, int Hi, int YellowMin, int YellowMax, int Red);
+    /// <summary>One EinharMissions row: <c>__col1</c>/<c>__col2</c> are the area level bounds (tiling 10..100),
+    /// <c>__col3</c>/<c>__col4</c> the yellow beast count bounds (3..4 / 3..5 / 3..6), <c>__col5</c> the base red beast
+    /// chance (100% on all 12 rows, so campaign Acts 2–10 and maps alike roll 1 baseline red beast), and <c>__col7</c>
+    /// the map guaranteed red beast count (0 in campaign, 1 in maps).</summary>
+    public sealed record Mission(string Id, int Lo, int Hi, int YellowMin, int YellowMax, int Red)
+    {
+        public int BaseRedChance { get; init; }
+    }
 
     /// <summary>A red beast kind: its variety and the minions of its pack (BestiaryEncounters.MonsterPacksKey →
     /// MonsterPackEntries rows whose Flag is 1; the Flag 0 row is the beast itself).</summary>
@@ -23,6 +24,7 @@ public static partial class BestiaryTables
         public string Family { get; init; } = "";
         public int CapturableRow { get; init; } = -1;
         public bool Unique { get; init; }
+        public int MinLevel { get; init; }
     }
 
     /// <summary>What an area's mission holds: the EinharMissions row, the red beast kinds drawn, and the yellow beasts' count
@@ -56,7 +58,13 @@ public static partial class BestiaryTables
         leagueRow = ClientTables.TableOrEmpty("CoreLeagues").FirstOrDefault(r => r.TextOrNull("Id") == "Bestiary").Index;
         missions = [.. ClientTables.TableOrEmpty("EinharMissions").Select(r => new Mission(
             r.TextOrNull("Id") ?? "", r.IntOrNull("__col1") ?? 0, r.IntOrNull("__col2") ?? 0,
-            r.IntOrNull("__col3") ?? 0, r.IntOrNull("__col4") ?? 0, r.IntOrNull("__col7") ?? 0))];
+            r.IntOrNull("__col3") ?? 0, r.IntOrNull("__col4") ?? 0, r.IntOrNull("__col7") ?? 0)
+        {
+            BaseRedChance = r.IntOrNull("__col5") ?? 0,
+        })];
+        var packMinLevel = new Dictionary<int, int>();
+        foreach (var p in ClientTables.TableOrEmpty("MonsterPacks"))
+            packMinLevel[p.Index] = p.IntOrNull("MinLevel") ?? 0;
         var all = Monsters.All;
         bool Writable(int? key) => key is >= 0 && key < all.Count && all[key.Value] is { Supported: true };
         var entries = new Dictionary<int, List<(int Flag, ushort Row, int Weight)>>();
@@ -79,7 +87,10 @@ public static partial class BestiaryTables
                 && capturable.Contains((ushort)r.Int("MonsterVarietiesKey")))
             .Select(r => new RedKind(all[r.Int("MonsterVarietiesKey")].Id, (ushort)r.Int("MonsterVarietiesKey"),
                 r.IntOrNull("MonsterPacksKey") is int pack && entries.TryGetValue(pack, out var members)
-                    ? [.. members.Where(m => m.Flag == 1 && m.Weight > 0).Select(m => (m.Row, m.Weight))] : []))
+                    ? [.. members.Where(m => m.Flag == 1 && m.Weight > 0).Select(m => (m.Row, m.Weight))] : [])
+            {
+                MinLevel = r.IntOrNull("MonsterPacksKey") is int pk ? packMinLevel.GetValueOrDefault(pk) : 0,
+            })
             .DistinctBy(k => k.Row)];
         // EinharPackFallback: per Tags row the MonsterPacks Einhar uses when an area's own packs hold no beast. Which tag an
         // area takes is not in the tables; every map area takes the maps' own row [ESTIMATE].
@@ -150,13 +161,18 @@ public static partial class BestiaryTables
         return pool[^1].Row;
     }
 
-    /// <summary>The mission of an area at a level: the row, the red beast kinds drawn (as many as the row's red count) and the
-    /// yellow count with its pool. Null when the level has no row or nothing can be placed.</summary>
+    /// <summary>The mission of an area at a level: the row, the red beast kinds drawn (filtered by
+    /// <see cref="RedKind.MinLevel"/>) and the yellow count with its pool. Null when the level has no row or nothing
+    /// can be placed.</summary>
     public static Plan? PlanFor(string areaId, int level, Random rng)
     {
         if (MissionFor(level) is not { } mission) return null;
+        int baseRed = mission.BaseRedChance >= 100 || (mission.BaseRedChance > 0 && rng.Next(100) < mission.BaseRedChance) ? 1 : 0;
+        int redCount = Math.Max(mission.Red, baseRed);
+        var eligible = redPool.Where(k => k.MinLevel <= level).ToList();
+        if (eligible.Count == 0) eligible = [.. redPool];
         var reds = new List<RedKind>();
-        for (int i = 0; i < mission.Red && redPool.Count > 0; i++) reds.Add(redPool[rng.Next(redPool.Count)]);
+        for (int i = 0; i < redCount && eligible.Count > 0; i++) reds.Add(eligible[rng.Next(eligible.Count)]);
         var pool = YellowPool(areaId);
         int yellow = pool.Count == 0 ? 0 : rng.Next(mission.YellowMin, Math.Max(mission.YellowMin, mission.YellowMax) + 1);
         return reds.Count + yellow == 0 ? null : new(mission, reds, yellow, pool);

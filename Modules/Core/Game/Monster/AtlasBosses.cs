@@ -854,12 +854,6 @@ static class AtlasBosses
         });
     }
 
-    internal static Task Leaving(Player player)
-    {
-        ClearPlayerEffects(player);
-        return Task.CompletedTask;
-    }
-
     internal static void ClearPlayerEffects(Player player)
     {
         if (!PlayerEffects.TryGetValue(player, out var state)) return;
@@ -880,57 +874,29 @@ static class AtlasBosses
             player.Area.Buffs.Clear(player.Id, row);
     }
 
-    /// <summary>Runs the fight of every pinnacle and memory boss in this connection's instance.</summary>
-    internal static async Task Tick(Player player)
+    /// <summary>Clears Atlas effect state only for players currently in <paramref name="area"/>, so stopping one area's
+    /// encounter never strips debuffs or shields from unrelated active areas.</summary>
+    internal static void ClearAreaPlayerEffects(GameArea area)
     {
-        if (!player.Connection.PlayerSent || player.Closed || player.LeavingArea) return;
-        List<(uint Id, SpawnedMonster Monster)> found = [];
-        foreach (var (id, monster) in player.Area.Monsters)
-            if (IsBoss(monster.Variety)
-                && !(player.Layout.Id == global::Sirus.Area && monster.Variety?.Id is global::Sirus.Body or global::Sirus.Throne))
-                found.Add((id, monster));
-        if (found.Count == 0 && !Fights.TryGetValue(player.Instance, out _)) return;
-        foreach (var (id, monster) in found)
-        {
-            if (!Fights.TryGetValue(player.Instance, out var byMonster))
-                Fights.Add(player.Instance, byMonster = new Dictionary<uint, AtlasBossFight>());
-            if (!byMonster.TryGetValue(id, out var fight))
-            {
-                var variety = monster.Variety!;
-                fight = CreateFight(id, monster, player, variety);
-                byMonster[id] = fight;
-                Console.WriteLine($"[gateway] {player.Connection.Remote} 0x{id:x} {variety.Name ?? variety.Id} "
-                    + $"({variety.Id}, level {monster.Level}, life {monster.MaxLife}): fight started, "
-                    + $"{(IsMonsterRunner(player) ? "its steps run here" : "another connection runs its steps")}");
-            }
-            // A step that never finishes holds the gate, and the fight stands still from then on (the Incarnation of
-            // Dread stuck in its memory, live 2026-12-05): say so instead of waiting behind it unseen.
-            if (!fight.Gate.Wait(0))
-            {
-                long since = Volatile.Read(ref fight.StepSince);
-                long held = Environment.TickCount64 - since;
-                if (since > 0 && held > 3000 && Environment.TickCount64 - fight.StuckReported > 5000)
-                {
-                    fight.StuckReported = Environment.TickCount64;
-                    Console.WriteLine($"[gateway] {player.Connection.Remote} {monster.Variety!.Id} 0x{id:x} step still running after {held / 1000.0:0.#} s");
-                }
-                continue;
-            }
-            Volatile.Write(ref fight.StepSince, Environment.TickCount64);
-            try
-            {
-                await fight.Bind(player);
-                if (IsMonsterRunner(player)) await fight.Step(player, AreaTime(player));
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"[gateway] {player.Connection.Remote} {monster.Variety!.Id} 0x{id:x} step failed: {ServerLog.Describe(ex)}");
-            }
-            finally { fight.Gate.Release(); }
-        }
+        foreach (var pair in PlayerEffects)
+            if (ReferenceEquals(pair.Key.Area, area)) ClearPlayerEffects(pair.Key);
     }
 
-    static AtlasBossFight CreateFight(uint id, SpawnedMonster monster, Player player, MonsterCatalog.Variety variety) =>
+    /// <summary>Clears every player's Atlas effect state on module unload; the per-player store itself is emptied by
+    /// <see cref="RuleTables.Empty"/> afterwards.</summary>
+    internal static void ClearAllPlayerEffects()
+    {
+        foreach (var pair in PlayerEffects) ClearPlayerEffects(pair.Key);
+    }
+
+    internal static IDisposable CleanupOnUnload() => new UnloadCleanup();
+
+    sealed class UnloadCleanup : IDisposable
+    {
+        public void Dispose() => ClearAllPlayerEffects();
+    }
+
+    internal static AtlasBossFight CreateFight(uint id, SpawnedMonster monster, Player player, MonsterCatalog.Variety variety) =>
         IsSirus(variety) ? new SirusFight(id, monster, player)
         : IsShaper(variety) ? new ShaperFight(id, monster, player)
         : IsElder(variety) ? new ElderFight(id, monster, player)
@@ -946,8 +912,6 @@ static class AtlasBosses
         : IsFragmentOfNeglect(variety) ? new FragmentOfNeglectFight(id, monster, player)
         : IsFragmentOfFear(variety) ? new FragmentOfFearFight(id, monster, player)
         : new FragmentOfDreadFight(id, monster, player);
-
-    static readonly Store<InstanceState, Dictionary<uint, AtlasBossFight>> Fights = new();
 
     internal static string? EffectName(int effect)
     {
@@ -993,18 +957,79 @@ static class AtlasBosses
             Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({monster.Label}) plays {action} (skill 0x{skillId:x4})");
         return played;
     }
+}
 
-    internal static IDisposable CleanupOnUnload() => new Cleanup();
+/// <summary>The area's Atlas fights as the host's encounter object: the scan, one bind pass over the viewers and one
+/// step per fight. The authored <see cref="AtlasBossFight"/> subclasses are unchanged; the fight dictionary lives here
+/// instead of a per-instance static store.</summary>
+internal sealed class AtlasEncounters : IEncounter
+{
+    readonly EncounterContext context;
+    readonly Dictionary<uint, AtlasBossFight> fights = [];
 
-    sealed class Cleanup : IDisposable
+    public AtlasEncounters(EncounterContext context) => this.context = context;
+
+    public bool NeedsBind => false;
+
+    public Task Bind(Player viewer) => Task.CompletedTask;
+
+    public async Task Step(Player runner, double now)
     {
-        public void Dispose()
+        if (!runner.Connection.PlayerSent || runner.Closed || runner.LeavingArea) return;
+        // AtlasBossController is exactly IsBoss && !Sirus.IsActor; the old second branch added every other
+        // IsBoss except the seated Sirus in his home arena. One IsBoss check is equivalent and skips the
+        // per-monster RuleTable lookup. The list and viewers are allocated only when a boss is found.
+        List<(uint Id, SpawnedMonster Monster)>? found = null;
+        foreach (var (id, monster) in runner.Area.Monsters)
         {
-            _fearDrops = _uberFearDrops = _dreadDrops = _uberDreadDrops = null;
-            foreach (var pair in Fights)
-                foreach (var fight in pair.Value.Values) fight.Stop();
-            foreach (var pair in PlayerEffects)
-                ClearPlayerEffects(pair.Key);
+            var variety = monster.Variety;
+            if (!AtlasBosses.IsBoss(variety)) continue;
+            if (global::Sirus.IsActor(variety) && runner.Layout.Id == global::Sirus.Area
+                && variety?.Id is global::Sirus.Body or global::Sirus.Throne) continue;
+            (found ??= []).Add((id, monster));
+        }
+        if (found is null && fights.Count == 0) return;
+        var viewers = found is null ? null : CampaignBossHelpers.ActivePlayers(runner);
+        if (found is not null)
+            foreach (var (id, monster) in found)
+                await TickFight(runner, id, monster, now, viewers);
+    }
+
+    public Task Leaving(Player player)
+    {
+        AtlasBosses.ClearPlayerEffects(player);
+        // A later re-entry is a new stay: Bind must send its own bar again.
+        foreach (var fight in fights.Values.ToArray()) fight.Unbind(player);
+        return Task.CompletedTask;
+    }
+
+    public void Stop()
+    {
+        foreach (var fight in fights.Values) fight.Stop();
+        fights.Clear();
+        AtlasBosses.ClearAreaPlayerEffects(context.Area);
+    }
+
+    async Task TickFight(Player player, uint id, SpawnedMonster monster, double now, Player[]? viewers = null)
+    {
+        if (!fights.TryGetValue(id, out var fight))
+        {
+            var variety = monster.Variety!;
+            fight = AtlasBosses.CreateFight(id, monster, player, variety);
+            fights[id] = fight;
+            Console.WriteLine($"[gateway] {player.Connection.Remote} 0x{id:x} {variety.Name ?? variety.Id} "
+                + $"({variety.Id}, level {monster.Level}, life {monster.MaxLife}): fight started, "
+                + $"{(Game.IsMonsterRunner(player) ? "its steps run here" : "another connection runs its steps")}");
+        }
+        try
+        {
+            foreach (var viewer in viewers ?? CampaignBossHelpers.ActivePlayers(player))
+                await fight.Bind(viewer);
+            if (Game.IsMonsterRunner(player)) await fight.Step(player, now);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} {monster.Variety!.Id} 0x{id:x} step failed: {ServerLog.Describe(ex)}");
         }
     }
 }

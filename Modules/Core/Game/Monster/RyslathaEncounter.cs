@@ -2,17 +2,12 @@ using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Act6To8Driver;
 using static CampaignBossHelpers;
-using static Game;
 using static Program;
 
 /// <summary>Drives Ryslatha after the three nests die and the quest spawns her at the arena marker.</summary>
-public static class RyslathaEncounter
+// The area, the nest, the boss and the egg are in RyslathaEncounter.Table.cs.
+public sealed partial class RyslathaEncounter : IEncounter
 {
-    public const string Area = "2_6_11";
-    public const string Nest = "Metadata/Monsters/ParasiteNest/ParasiteNestRyslatha";         // MV 4939
-    public const string Boss = "Metadata/Monsters/InsectSpawner/InsectSpawnerParasiteBoss";   // MV 1610
-    public const string Egg = "Metadata/Monsters/SpiderlingEgg/RyslathaEgg";                  // MV 6083
-
     static readonly int[] BossEffects = [2069, 6266, 3432, 8449, 3434];
 
     const string SlideArt = "Metadata/Effects/Spells/monsters_effects/act7/ryslatha/powerslide/rig.ao";
@@ -21,15 +16,23 @@ public static class RyslathaEncounter
     const string SpitArt = "Metadata/Effects/Spells/monsters_effects/act7/ryslatha/spit_parasite/rig.ao";
     const string FlameImpactArt = "Metadata/Effects/Spells/monsters_effects/act7/ryslatha/poison_flamethrower/impact/rig.ao";
 
-    static readonly RuleTable<InstanceState, Fight> Fights = new();
-    static readonly RuleTable<Player, ArenaHazards.Exposure> ChaosExposures = new();
+    // Per-instance fight and per-player hazard state: the host owns one encounter object for the area instance.
+    readonly EncounterContext context;
+    readonly Dictionary<Player, ArenaHazards.Exposure> chaosExposures = [];
+    Fight? fight;
+
+    internal RyslathaEncounter(EncounterContext context) => this.context = context;
+
+    EncounterOutput Output => context.Output;
+    EncounterMath Formulas => context.Formulas;
+    EncounterRng Rng => context.Rng;
 
     // The quest engine forms the boss at this point after all three nests die.
     internal static (int X, int Y)? Place(IReadOnlyList<AreaPopulation.RoomPoint> points, Func<int, int, bool> walkable,
         List<AreaPopulation.Spawn> spawns)
     {
-        if (Monsters.Find(Nest) is not { Supported: true, Id: Nest } nest
-            || Monsters.Find(Boss) is not { Supported: true, Id: Boss }
+        if (Game.Monsters.Find(Nest) is not { Supported: true, Id: Nest } nest
+            || Game.Monsters.Find(Boss) is not { Supported: true, Id: Boss }
             || points.FirstOrDefault(p => p.Name == "mapboss") is not { } bossPt
             || AreaPopulation.BossCell(bossPt, walkable) is not { } arena)
             return null;
@@ -40,59 +43,71 @@ public static class RyslathaEncounter
         return arena;
     }
 
-    public static async Task Tick(Player player)
+    public Task Bind(Player viewer) => Task.CompletedTask;
+
+    public async Task Step(Player runner, double now)
     {
-        if (player.Layout.Id != Area || !CurrentGameWork || !player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Paused)
-            return;
-        if (!Fights.TryGetValue(player.Instance, out var fight))
-        {
-            if (!player.Area.Monsters.Values.Any(m => m.Hostile && m.Variety?.Id == Boss))
-                return;
-            fight = Fights.GetValue(player.Instance, _ => new Fight());
-        }
-        await fight.Gate.WaitAsync();
-        try
-        {
-            if (IsMonsterRunner(player))
-                await fight.Step(player, AreaTime(player));
-        }
-        finally { fight.Gate.Release(); }
+        if (!Current(runner)) return;
+        fight ??= HasBoss(runner) ? new Fight(this) : null;
+        if (fight is null) return;
+        await fight.Step(runner, now);
     }
 
-    public static Task Leaving(Player player)
+    public Task Leaving(Player player)
     {
-        if (ChaosExposures.TryGetValue(player, out var exp)) exp.Last = double.NaN;
+        if (chaosExposures.TryGetValue(player, out var exposure)) exposure.Last = double.NaN;
+        chaosExposures.Remove(player);
         return Task.CompletedTask;
     }
 
-    public static IDisposable CleanupOnUnload() => new Cleanup();
-    sealed class Cleanup : IDisposable
+    public void Stop()
     {
-        public void Dispose()
-        {
-            foreach (var pair in Fights) pair.Value.Stopped = true;
-            foreach (var pair in ChaosExposures) pair.Value.Last = double.NaN;
-        }
+        fight?.StopAndClear();
+        fight = null;
+        foreach (var exposure in chaosExposures.Values) exposure.Last = double.NaN;
+        chaosExposures.Clear();
+    }
+
+    static bool Current(Player player) =>
+        player.Layout.Id == Area && Game.CurrentGameWork && player.Connection.PlayerSent
+        && !player.Closed && !player.LeavingArea && !player.Paused;
+
+    static bool HasBoss(Player player) =>
+        player.Area.Monsters.Values.Any(m => m.Hostile && m.Variety?.Id == Boss);
+
+    ArenaHazards.Exposure ExposureFor(Player player) =>
+        chaosExposures.TryGetValue(player, out var exposure) ? exposure : chaosExposures[player] = new();
+
+    bool TryExposure(Player player, out ArenaHazards.Exposure exposure) =>
+        chaosExposures.TryGetValue(player, out exposure!);
+
+    void ResetExposures()
+    {
+        foreach (var exposure in chaosExposures.Values) exposure.Last = double.NaN;
     }
 
     sealed record ChaosPool((int X, int Y) At, double Ends, double Radius);
     sealed record VolatileEgg(uint Id, (int X, int Y) At, double DetonateAt);
 
-    sealed class Fight
+    sealed class Fight(RyslathaEncounter encounter)
     {
-        public readonly SemaphoreSlim Gate = new(1, 1);
         readonly List<TimedEffect> effects = [];
         readonly List<ScheduledHit> hits = [];
         readonly List<ChaosPool> pools = [];
         readonly List<VolatileEgg> eggs = [];
+        EncounterOutput Output => encounter.Output;
+        EncounterMath Formulas => encounter.Formulas;
+        EncounterRng Rng => encounter.Rng;
         uint bossId;
         bool initialized, cleaned;
-        public bool Stopped;
+        bool Stopped;
         double nextChaseAt, nextSlideAt, nextEggAt, nextBreathAt;
+
+        public void StopAndClear() => Stopped = true;
 
         public async Task Step(Player runner, double now)
         {
-            if (Stopped || !CurrentGameWork || runner.Paused) return;
+            if (Stopped || !Game.CurrentGameWork || runner.Paused) return;
             await ExpireEffects(runner, effects, now);
             await ResolveHits(runner, hits, effects, now, () => !Stopped);
             pools.RemoveAll(p => now >= p.Ends);
@@ -112,7 +127,7 @@ public static class RyslathaEncounter
             var target = NearestLivingTarget(runner, pos, now, maxRange: 135, awakeId: bossId);
             if (target is null)
             {
-                ResetChaosExposures(runner);
+                encounter.ResetExposures();
                 return;
             }
 
@@ -159,7 +174,7 @@ public static class RyslathaEncounter
                         pools.Add(new(pt, now + 7.5, 8.5));
                     }
                     boss.Walk.Teleport(dest.X, dest.Y, now);
-                    await SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, dest.X, dest.Y), null);
+                    await Output.SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, dest.X, dest.Y), null);
                     hits.Add(new(now + 0.6, bossId, boss, dest, 12,
                         HybridAttack(boss, DamageType.Chaos, 0.7, 0.7, 12), gen));
                     return;
@@ -172,7 +187,7 @@ public static class RyslathaEncounter
                 nextEggAt = now + 8.5;
                 if (eggs.Count < 6 && await CastAction(runner, bossId, boss, 3432, aim, 1.0, now, "[Ryslatha] Spawn Eggs") is not null)
                 {
-                    var rng = AreaRng(runner);
+                    var rng = Rng;
                     for (int i = 0; i < 3 && eggs.Count < 6; i++)
                     {
                         var eSpot = RingSpot(runner, aim, rng.NextDouble() * Math.Tau, 6 + i * 5);
@@ -218,7 +233,7 @@ public static class RyslathaEncounter
         async Task StepEggs(Player runner, SpawnedMonster boss, double now)
         {
             if (eggs.Count == 0) return;
-            var players = ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)).ToArray();
+            var players = ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p)).ToArray();
             for (int i = eggs.Count - 1; i >= 0; i--)
             {
                 var egg = eggs[i];
@@ -243,14 +258,14 @@ public static class RyslathaEncounter
         {
             if (pools.Count == 0)
             {
-                ResetChaosExposures(runner);
+                encounter.ResetExposures();
                 return;
             }
-            var (min, max) = Monsters.BaseDamage(boss.Variety!, boss.Level) ?? (22, 32);
+            var (min, max) = Game.Monsters.BaseDamage(boss.Variety!, boss.Level) ?? (22, 32);
             double chaosDps = (min + max) * 0.42;
-            foreach (var p in ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)))
+            foreach (var p in ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p)))
             {
-                var exp = ChaosExposures.GetValue(p, _ => new());
+                var exp = encounter.ExposureFor(p);
                 await ArenaHazards.Ground(p, exp, now, (at, _) =>
                     pools.Any(z => Distance(at, z.At) <= z.Radius)
                         ? DamagePacket.Of(DamageType.Chaos, chaosDps, chaosDps)
@@ -259,18 +274,12 @@ public static class RyslathaEncounter
             }
         }
 
-        static void ResetChaosExposures(Player runner)
-        {
-            foreach (var p in ActivePlayers(runner))
-                if (ChaosExposures.TryGetValue(p, out var exp)) exp.Last = double.NaN;
-        }
-
         async Task Cleanup(Player runner)
         {
             cleaned = true;
             hits.Clear();
             pools.Clear();
-            ResetChaosExposures(runner);
+            encounter.ResetExposures();
             await RetireMonsters(runner, eggs.Select(e => e.Id));
             eggs.Clear();
             await ClearAllEffects(runner, effects);

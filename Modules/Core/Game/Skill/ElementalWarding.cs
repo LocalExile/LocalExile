@@ -49,23 +49,7 @@ public static partial class Game
         return false;
     }
 
-    static void ClearPlayerCursesForWardingLocked(Player player)
-    {
-        if (!DebuffsOf.TryGetValue(player, out var set) || !ReferenceEquals(set.Area, player.Layout)) return;
-        List<PlayerDebuff>? removed = null;
-        for (int i = set.Active.Count - 1; i >= 0; i--)
-        {
-            var debuff = set.Active[i];
-            if (!IsPlayerCurseRow(debuff.Row)) continue;
-            (removed ??= []).Add(debuff);
-            set.Active.RemoveAt(i);
-            set.ActiveCurses.Remove(debuff.Row);
-        }
-        if (removed is null) return;
-        foreach (var debuff in removed)
-            player.Area.Buffs.Clear(player.Id, debuff.Row, debuff.Caster);
-        MarkPlayerStats(player, PlayerStatStep.Sources);
-    }
+    static void ClearPlayerCursesForWardingLocked(Player player) => RemovePlayerCurses(player);
 
     // Geofri's Devotion: "Trigger Level 20 Elemental Warding when you Hit an Enemy while Cursed" (melee hit only,
     // 1000 ms cooldown, removes curses, grants 3s curse immunity, and fires a 17-projectile elemental nova).

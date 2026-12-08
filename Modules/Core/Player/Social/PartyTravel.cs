@@ -32,8 +32,9 @@ static class PartyTravel
         var map = MapDevice.ForInstance(member);
         if (map is not null || MapDevices.IsMapArea(member.Layout.Hash))
         {
-            if ((map?.Entrance ?? map?.ReturnTo) is not { Instance: not 0 } origin) return null;
-            destination = new(origin.Area, origin.Instance, false, ArriveAt: (origin.X, origin.Y));
+            if ((map?.ReturnTo ?? map?.Entrance) is not { Instance: not 0 } origin) return null;
+            string? owner = HideoutCatalog.ByArea(origin.Area) is not null && !player.Character.Ssf ? map!.Owner : null;
+            destination = new(origin.Area, origin.Instance, false, ArriveAt: (origin.X, origin.Y)) { InstanceOwner = owner };
         }
         else
         {
@@ -61,7 +62,15 @@ static class PartyTravel
             if (player.Commands is { } commands) await commands.Reply("You cannot travel to that party member's area.");
             return true;
         }
-        if (destination.Area == player.Layout.Hash && destination.Instance == player.InstanceNumber) return true;
+        bool isMapOrigin = MapDevice.ForInstance(member) is not null || MapDevices.IsMapArea(member.Layout.Hash);
+        if (isMapOrigin && destination.Instance != 0 && await AreaInstances.Gone(player, destination.Area, destination.Instance))
+        {
+            if (player.Closed || player.LeavingArea || player.PendingTransfer is not null) return true;
+            destination = AreaInstances.RecreatedOnEntry(destination.Area)
+                ? destination with { Instance = 0 }
+                : destination with { Instance = 0, ArriveAt = null };
+        }
+        if (destination.Area == player.Layout.Hash && destination.Instance != 0 && destination.Instance == player.InstanceNumber) return true;
         // Pin the selected member's instance: another party member may be in a different copy of the same area.
         await ChangeArea(player, destination with { TransitionType = InstanceTransfer.TransitionMapPortal }, $"party panel: travel to {name}");
         return true;

@@ -96,7 +96,12 @@ for scripts in the same process. Closing stdin or leaving the context detaches; 
 
 ## Client implementation and verification
 
-The bridge refuses a different executable path or code signatures. Addresses below are image VAs, rebased at attach:
+The bridge refuses a different executable path or code signatures. Addresses below are image VAs, rebased at attach.
+Where a client mod puts an inline hook on a function's entry, the signature is the 16 bytes after its prologue
+(`+0x10`): `0x142146de0` on every build (NativeMods), and `0x140dfa000` and `0x1421752b0` on 3.29.3d (LECE 1.6.0).
+3.29.3c (the release and the 3.29.3.5 hotfix: both report `3.29.3c`) keeps the entry check for those two because no
+3.29.3c executable was read, so LECE 1.6.0 on 3.29.3c is refused. The build comparison (`Agents/docs/re/tooling.md`
+section 11) implies its bytes past the prologue are the same; moving 3.29.3c to `+0x10` needs them read once. `node scripts/dev/test-client-control-specs.cjs` checks both builds offline.
 
 | Address | Purpose |
 |---|---|

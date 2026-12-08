@@ -935,6 +935,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   Void Sphere skips knockback-immune/untargetable targets, Hydrosphere syncs ailment visuals on hit, and Tornado skips
   untargetable chase targets.
 
+- Grace Period starts before area population and suppresses minion, mercenary and Automation actions until the player
+  acts or it expires; Automation/Autoexertion and Crafted Aspects persist across town, zone changes, death and relog;
+  Leap Slam checks both walk and sight barriers.
+  Code: `Messages.cs`, `GolemCombat.cs`, `MercenaryCompanion.cs`, `CooldownTriggers.cs`, `CraftedAspects.cs`,
+  `LeapSlam.cs`.
+
 ## Not working yet
 
 - Projectile spawn height on platforms and doodads: the server has no surface-height model (#182).

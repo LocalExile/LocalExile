@@ -49,6 +49,12 @@ public static partial class Game
         ExpireMinionChargesLocked(player, g, now);
         RefreshGolemLocked(player, g, currentPlayer, now);
         if (m.Dead || m.Life == 0) return;
+        // BuffDefinitions#6 (grace_period): minions_take_no_actions, minions_deal_no_damage, minions_cannot_be_damaged.
+        if (InGracePeriod(player))
+        {
+            g.LastStep = Math.Max(g.LastStep, now);
+            return;
+        }
         if (g.Definition.Kind == VolatileAnomalyFamily)
         {
             if (AfflictedSpecialMinionSurvives(player, g, now)) VolatileAnomalyStepLocked(player, g, now);
@@ -360,6 +366,7 @@ public static partial class Game
 
     static byte[][]? GolemActionRecords(Player player, PlayerMinions.Output output)
     {
+        if (InGracePeriod(player)) return null;
         if (output.TargetId is not uint id || OwnedFighter(player, id) is not { } g || !GolemCurrent(player, g)
             || g.Monster.Dead || g.Pending is not { Started: false } pending || pending.Generation != output.Action
             || pending.Generation != g.Monster.ActionGeneration) return null;
@@ -673,7 +680,7 @@ public static partial class Game
     public static void GolemAbilityContactLocked(Player player,
         GolemState.Golem g, GolemState.Action action, double now)
     {
-        if (!MinionPowered(player, g, now)) return;
+        if (InGracePeriod(player) || !MinionPowered(player, g, now)) return;
         if (g.Definition.Kind == "Spectre")
         {
             if (ReleaseSpectreRoleLocked(player, g, action, now)) return;
@@ -906,7 +913,7 @@ public static partial class Game
     static bool ResolveGolemHitLocked(Player player, GolemState.Golem g,
         GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile, bool fireOnlySplash = false)
     {
-        if (!GolemCurrent(player, g) || !CurrentGameWork || target.Dead || target.Invulnerable || !target.Hostile
+        if (InGracePeriod(player) || !GolemCurrent(player, g) || !CurrentGameWork || target.Dead || target.Invulnerable || !target.Hostile
             || player.Area.Monsters.GetValueOrDefault(id) != target
             || g.Monster.SummonerId is not null && !SpectreChildStillOwned(player, g)
             || g.Definition.Kind == "HolyArmament" && !IsHolyArmamentTarget(player, g, id, target)) return false;
@@ -1425,6 +1432,7 @@ public static partial class Game
 
     public static void GolemHazardsLocked(Player player, GolemState.Golem g, double now)
     {
+        if (InGracePeriod(player)) return;
         foreach (var hazard in g.Hazards.ToArray())
         {
             double from = hazard.LastAt;

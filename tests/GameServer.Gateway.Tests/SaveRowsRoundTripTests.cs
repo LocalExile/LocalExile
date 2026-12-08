@@ -149,6 +149,7 @@ public sealed class SaveRowsRoundTripTests : IDisposable
             SkillBarMask52: 0x0A,
             Stance: "Blood")
         {
+            KilledVarieties = ["ZombieBossExtract"],
             Unknown = unknownMap,
         };
 

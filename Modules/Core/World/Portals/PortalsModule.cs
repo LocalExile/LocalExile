@@ -45,6 +45,8 @@ public sealed class PortalsModule : IModule
     {
         LoadData();
         GameEvents.AreaQuestFlags.Add(module.Manifest.Id, TransientMapAreaFlags);
+        // A portal does not outlive its owner (ForgetPortals).
+        GameEvents.CharacterAtRest.Add(module.Manifest.Id, ForgetPortals);
         GameEvents.InventoryPlace.Add(module.Manifest.Id, (player, place) =>
         {
             if (PlayerInventories.Row(place.InventoryId) != PlayerInventories.MapDevice)
@@ -88,9 +90,14 @@ public sealed class PortalsModule : IModule
             if (player.BackPortal is { } home && use.TargetId == home.Id && OpenPortals.TryGetValue(CharacterName(player), out var origin))
             {
                 if (!TryBeginObjectWalk(player, requestedAt, home.X, home.Y, AreaTransitionObjectSize, out var homeWalk)) return true;
-                var (homeAction, homeNow, _, _, homeArrive) = homeWalk;
+                var (homeAction, homeNow, _, homeStop, homeArrive) = homeWalk;
                 if (homeArrive > homeNow) await AreaDelay(player, homeArrive - homeNow);
                 if (!PlayerActionCurrent(player, homeAction)) return true;
+                if (!PlayerWalk.InWalkUpRange(homeStop, (home.X, home.Y), AreaTransitionObjectSize))
+                {
+                    Console.WriteLine($"[gateway] {player.Connection.Remote} town portal 0x{home.Id:x} out of reach from ({homeStop.X}, {homeStop.Y})");
+                    return true;
+                }
                 if (await ExpireTownPortal(player, origin))
                 {
                     if (!player.Closed && !player.LeavingArea && player.BackPortal?.Id == home.Id)
@@ -102,7 +109,11 @@ public sealed class PortalsModule : IModule
                 }
                 if (PlayerActionCurrent(player, homeAction) && OpenPortals.TryGetValue(CharacterName(player), out var current) && current == origin)
                     await ChangeArea(player, new PendingTransfer(origin.Area, origin.Instance, false, ArriveAt: (origin.X, origin.Y))
-                        { TransitionType = InstanceTransfer.TransitionTownPortal }, "back through the town portal");
+                    {
+                        TransitionType = InstanceTransfer.TransitionTownPortal,
+                        // A campaign town portal is consumed only when its owner returns from town back into the area.
+                        Done = r => { if (r.Ok) ConsumeTownPortal(CharacterName(player), origin); },
+                    }, "back through the town portal");
                 return true;
             }
             if (player.ReturnPortal is { } back && use.TargetId == back.Id)
@@ -111,11 +122,21 @@ public sealed class PortalsModule : IModule
                     portalStillOpen: () => player.ReturnPortal?.Id == use.TargetId);
                 return true;
             }
-            (string Owner, int X, int Y, ushort ReturnToTown)? peerPortal = null;
+            (string Owner, int X, int Y, ushort ReturnToTown, ushort BackArea, ulong BackInstance)? peerPortal = null;
             lock (player.PeerPortals)
-                if (player.PeerPortals.TryGetValue(use.TargetId, out var pp)) peerPortal = pp;
+                if (player.PeerPortals.TryGetValue(use.TargetId, out var pp))
+                {
+                    var backInfo = player.PeerBackPortals.GetValueOrDefault(use.TargetId);
+                    peerPortal = (pp.Owner, pp.X, pp.Y, pp.ReturnToTown, backInfo.BackArea, backInfo.BackInstance);
+                }
             if (peerPortal is { } clickedPeer)
             {
+                // In the town the owner's portal leads to: it leads back into the area instance it was opened in.
+                if (clickedPeer.BackArea != 0)
+                {
+                    await UsePeerBackPortal(player, use, clickedPeer, requestedAt);
+                    return true;
+                }
                 await UseMapReturnPortal(player, use, (clickedPeer.X, clickedPeer.Y), requestedAt, clickedPeer.ReturnToTown,
                     portalStillOpen: () =>
                     {

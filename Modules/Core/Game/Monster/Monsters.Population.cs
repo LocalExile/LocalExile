@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
@@ -120,6 +121,14 @@ public static partial class Game
         // The Ashen Fields' boss depends on the character's Act 2 bandit choice (MapBossOverride).
         area = MapBossOverride.Apply(area, Quests.Names(PlayerQuestFlags(player)), row => Monsters.Find(row.ToString())?.Id);
         var notes = new List<string>();
+        // When entering a Vaal side area from a parent area (campaign act or map), prefer that parent's act/map pack
+        // pool over the static VaalArea fallback so Act 6 and map side areas match their parent's monster families.
+        if (AreaTransitionCatalog.IsVaalSideArea(layout.Hash)
+            && MapRunOf(player)?.ReturnTo is { } vaalOrigin
+            && AreaTransitionCatalog.IdOf(vaalOrigin.Area) is { Length: > 0 } vaalOriginId
+            && Packs.For(vaalOriginId) is { } originPacks
+            && (originPacks.Scattered.Count > 0 || originPacks.Pool.Count > 0))
+            area = area with { Scattered = originPacks.Scattered, Pool = originPacks.Pool };
         // This instance's draw from the shared map pool, before anything reads the area's packs (a no-op where the
         // area has no pool, or where the override above emptied it).
         area = AreaPopulation.ForInstance(area, AreaPopulation.PopulationSeed(layout.Hash, player.Seed), PoolSpawnable, notes,
@@ -232,14 +241,34 @@ public static partial class Game
         Func<int, int, bool>? scatterable = trapClear.Count == 0 && featureAreas.Count == 0 ? null
             : (x, y) => !trapClear.Contains((x, y)) && !InFeatureArea(x, y);
         var localTransitions = layout.AreaTransitions
-            .Where(t => t.Transition.DestinationHash16 == layout.Hash
-                && t.Transition.TeleportTo is { } target
+            .Where(t => t.Transition.TeleportTo is { } target
                 && t.Transition.Feature is null
                 && !InFeatureArea(target.X, target.Y))
             .Select(t => (From: layout.Near((t.Transition.GridX, t.Transition.GridY)),
                 To: layout.Near(t.Transition.TeleportTo!.Value)))
             .Where(t => !InFeatureArea(t.To.X, t.To.Y))
             .ToList();
+        // Sub-area records embedded inside a parent zone (e.g. HideoutForest_Claim inside 1_2_13): reserve any
+        // mapboss* points inside their bounds for the sub-area's own WorldAreas.Bosses (Nadia & Aidan) rather than
+        // letting the parent zone's boss planner claim them.
+        var subAreaRecords = (layout.Level?.Records ?? [])
+            .Where(r => r.FeatureWorldArea < 0 && r.SubAreaWorldArea >= 0)
+            .ToList();
+        var subAreaBossPoints = new List<AreaPopulation.RoomPoint>();
+        if (subAreaRecords.Count > 0)
+        {
+            bool InSubArea(int x, int y) => subAreaRecords.Any(rec =>
+                x >= rec.X * 23 && y >= rec.Y * 23 && x < (rec.X + rec.W) * 23 && y < (rec.Y + rec.H) * 23);
+            for (int i = points.Count - 1; i >= 0; i--)
+            {
+                var pt = points[i];
+                if (InSubArea(pt.X, pt.Y) && pt.Name.StartsWith("mapboss", StringComparison.OrdinalIgnoreCase))
+                {
+                    subAreaBossPoints.Add(pt);
+                    points.RemoveAt(i);
+                }
+            }
+        }
         bool isSingleRoomRecipeArena = MapDevices.IsRecipeArea(layout.Hash)
             && !MultiRoomRecipeAreas.Contains(layout.Id)
             && localTransitions.Count == 0;
@@ -254,6 +283,63 @@ public static partial class Game
             additionalPacks: [.. MapScarabPacks.Requests(mapMods, area), .. MapInfluence.Requests(mapMods), .. MapStatMonsters.Requests(mapMods)],
             ordinaryPacks: mapMods?.Get(Stat.MapMonstrousTreasureNoMonsters) is not > 0,
             grounds: layout.Level?.Grounds);
+        if (subAreaRecords.Count > 0 && ClientTables.Has("WorldAreas"))
+        {
+            var worldAreas = ClientTables.Table("WorldAreas");
+            int subBossPackId = spawns.Count == 0 ? 1 : spawns.Max(s => s.PackId) + 1;
+            var usedSubBossCells = new HashSet<(int X, int Y)>(spawns.Select(s => (s.X, s.Y)));
+            foreach (var rec in subAreaRecords)
+            {
+                if ((uint)rec.SubAreaWorldArea >= (uint)worldAreas.Count) continue;
+                string subId = worldAreas[rec.SubAreaWorldArea].Text("Id") ?? "";
+                if (string.IsNullOrEmpty(subId) || Packs.For(subId) is not { Bosses.Count: > 0 } subPacks) continue;
+                int x0 = rec.X * 23, y0 = rec.Y * 23, x1 = (rec.X + rec.W) * 23, y1 = (rec.Y + rec.H) * 23;
+                var recPoints = subAreaBossPoints
+                    .Where(p => p.X >= x0 && p.Y >= y0 && p.X < x1 && p.Y < y1)
+                    .ToList();
+                var fallbackCentre = ((x0 + x1) / 2, (y0 + y1) / 2);
+                for (int bi = 0; bi < subPacks.Bosses.Count; bi++)
+                {
+                    int bossRow = subPacks.Bosses[bi];
+                    if (!Spawnable(bossRow)) continue;
+                    string specific = $"mapboss{bi + 1}";
+                    var pt = recPoints.FirstOrDefault(p => p.Name.Equals(specific, StringComparison.OrdinalIgnoreCase))
+                        ?? recPoints.FirstOrDefault(p => p.Name.Equals("mapboss", StringComparison.OrdinalIgnoreCase))
+                        ?? recPoints.FirstOrDefault();
+                    (int X, int Y) anchor = pt is not null
+                        ? (AreaPopulation.BossCell(pt, walkable) ?? layout.Near((pt.X, pt.Y)))
+                        : layout.Near(fallbackCentre);
+                    var cell = anchor;
+                    if (!walkable(cell.X, cell.Y) || usedSubBossCells.Contains(cell))
+                    {
+                        for (int r = 1; r <= 12; r++)
+                        {
+                            bool found = false;
+                            for (int dy = -r; dy <= r && !found; dy++)
+                                for (int dx = -r; dx <= r && !found; dx++)
+                                {
+                                    if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != r) continue;
+                                    int cx = anchor.X + dx, cy = anchor.Y + dy;
+                                    if (cx >= x0 && cy >= y0 && cx < x1 && cy < y1
+                                        && cx >= 0 && cy >= 0 && cx < layout.GridW && cy < layout.GridH
+                                        && walkable(cx, cy) && !usedSubBossCells.Contains((cx, cy)))
+                                    {
+                                        cell = (cx, cy);
+                                        found = true;
+                                    }
+                                }
+                            if (found) break;
+                        }
+                    }
+                    if (!walkable(cell.X, cell.Y)) continue;
+                    usedSubBossCells.Add(cell);
+                    spawns.Add(new AreaPopulation.Spawn(bossRow, cell.X, cell.Y, MonsterRarity.Unique, subId + "-boss")
+                    {
+                        PackId = subBossPackId++,
+                    });
+                }
+            }
+        }
         if (isMapArea) spawns = MapAllflame.ReplacePacks(spawns, mapMods, player.Seed,
             (x, y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 0), notes);
         // "Area is inhabited by …" and "Area contains …" map stats (MapInhabitants, AdditionalMonstersFromMapStats).

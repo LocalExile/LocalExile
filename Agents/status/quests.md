@@ -226,6 +226,14 @@ Part of [Status](../Status.md); what to build next in this area is in
   `WashedUp`, Act 4 mines, Atlas), boss kills (including `ZombieBite`), lore reactions and NPC meets (not checked live).
   Docs: [12](../docs/protocol/12-quests.md).
 
+- Co-op kills: `KilledAll`, `Cleared`, `FreedBy` and the Voidstone are granted to every player in the instance, not
+  only to the one that landed the last hit, so a teammate standing on the Harbour Bridge can enter the Blood
+  Aqueduct; a room NPC a death frees stays freed after a relog (`KilledVarieties` is saved with the character); a
+  quest item's ground drop is private to the character it dropped for and cannot be picked up by another.
+  Code: `SharedKills.cs`, `QuestEngine.cs`, `CharacterSaves`.
+- Act 5's Cathedral Rooftop: the flame wall is created from an `ObjectRule` (it has no `Transitionable`, so it goes
+  when `a5q6-SeenItem` arrives) and the rooftop exit stands only with that flag. Code: `Act5.cs`.
+
 ## Not working yet
 
 Nothing yet.

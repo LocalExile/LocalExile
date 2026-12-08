@@ -657,8 +657,12 @@ static partial class QuestobjectsRules
                     if (gone) continue;
                     if (player.Area.Monsters.TryGetValue(w.Mob, out var woken)) (woken.BusyUntil, woken.Aggro, woken.ScriptHeld) = (now + Emerges.Seconds(w.Monster) + 0.3, true, false);
                     if (Emerges.SkillId is ushort emerge)
-                        await Send(player, [.. InstanceProtocol.ActionStarted(w.Mob, w.Statue.X, w.Statue.Y, w.Statue.X, w.Statue.Y, emerge, 0xffff, player.MonsterOrderFlags),
-                            .. InstanceProtocol.ActionEnded(w.Mob)], $"0x01ab statue monster 0x{w.Mob:x} {w.Monster.Name} at ({w.Statue.X}, {w.Statue.Y}) steps down");
+                    {
+                        await global::Game.SendWorldRecord(player, w.Mob,
+                            InstanceProtocol.ActionStarted(w.Mob, w.Statue.X, w.Statue.Y, w.Statue.X, w.Statue.Y, emerge, 0xffff, player.MonsterOrderFlags),
+                            $"0x01ab statue monster 0x{w.Mob:x} {w.Monster.Name} at ({w.Statue.X}, {w.Statue.Y}) steps down");
+                        await global::Game.SendWorldRecord(player, w.Mob, InstanceProtocol.ActionEnded(w.Mob), null);
+                    }
                 }
                 await AreaDelay(player, 0.2);
             }
@@ -1759,9 +1763,11 @@ static partial class QuestobjectsRules
                         if (r.Halted)
                         {
                             (r.From, r.Stopped) = (at, true);
-                            await Send(player, [.. InstanceEntities.TransitionableUpdate(r.Id, LabyrinthTrials.RoombaTransitionableIndex, LabyrinthTrials.Open),
-                                .. InstanceProtocol.MoveTo(r.Id, cell.X, cell.Y, 0.05f, InstanceProtocol.FollowTerrain)],
+                            await global::Game.SendWorldRecord(player, r.Id,
+                                InstanceEntities.TransitionableUpdate(r.Id, LabyrinthTrials.RoombaTransitionableIndex, LabyrinthTrials.Open),
                                 $"0x02bc trial sawblade 0x{r.Id:x} stops at ({cell.X}, {cell.Y})");
+                            await global::Game.SendWorldRecord(player, r.Id,
+                                InstanceProtocol.MoveTo(r.Id, cell.X, cell.Y, 0.05f, InstanceProtocol.FollowTerrain), null);
                             continue;
                         }
                         uint previous = r.Id;
@@ -1790,8 +1796,9 @@ static partial class QuestobjectsRules
                     // A roomba turns to where it goes (rotate_to_movement_direction); a sawblade keeps its room line's
                     // angle, along its track, and only goes back at an end (live 2026-11-01, the original), as a
                     // spinner does.
-                    await Send(player, !LabyrinthTrials.TurnsToMovement(r.Roomba.Type) ? move
-                        : [.. InstanceProtocol.Orientation(r.Id, (float)Math.Atan2(dx, -dy)), .. move], null);
+                    if (LabyrinthTrials.TurnsToMovement(r.Roomba.Type))
+                        await global::Game.SendWorldRecord(player, r.Id, InstanceProtocol.Orientation(r.Id, (float)Math.Atan2(dx, -dy)), null);
+                    await global::Game.SendWorldRecord(player, r.Id, move, null);
                 }
                 // In a roomba: its degeneration on the player and its buff, whose visual plays the roomba's cut on them.
                 (int X, int Y) here;

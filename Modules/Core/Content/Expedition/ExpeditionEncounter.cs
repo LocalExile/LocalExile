@@ -250,7 +250,10 @@ public sealed class ExpeditionEncounter : IDisposable
     /// switches off (MapDisableLeagues, AtlasKeystoneNoExtraContent, MapExtraContentHasNoBaseChanceToSpawn): the request names the
     /// area's stats.
     /// </summary>
-    public static IReadOnlyList<(ushort Plugin, byte[] State)>? PluginStates(string areaId, Random rng, IReadOnlyDictionary<uint, int>? areaStats = null, bool hardMode = false)
+    public static IReadOnlyList<(ushort Plugin, byte[] State)>? PluginStates(string areaId, Random rng, IReadOnlyDictionary<uint, int>? areaStats = null, bool hardMode = false) =>
+        PluginStates(areaId, rng, areaStats, hardMode, guaranteedFaction: null);
+
+    public static IReadOnlyList<(ushort Plugin, byte[] State)>? PluginStates(string areaId, Random rng, IReadOnlyDictionary<uint, int>? areaStats, bool hardMode, int? guaranteedFaction)
     {
         if (ExpeditionTables.PluginId is not { } plugin || ExpeditionTables.RulesetRow is null) return null;
         int S(uint stat) => areaStats?.GetValueOrDefault(stat) ?? 0;
@@ -259,6 +262,8 @@ public sealed class ExpeditionEncounter : IDisposable
         // own disable stat, which only a stat that forces or adds to the league's chance outweighs.
         if ((S(Stat.MapDisableLeagues) & (1 << LeagueChances.Expedition)) != 0 || S(Stat.MapNukeEverything) != 0
             || S(Stat.AtlasKeystoneNoExtraContent) != 0 || S(Stat.IsBlightedMap) != 0) return null;
+        if (guaranteedFaction is int forcedFaction && forcedFaction >= 0 && forcedFaction < ExpeditionTables.FactionIds.Length)
+            return [(plugin, ExpeditionTables.PluginState(forcedFaction))];
         bool guaranteed = S(Stat.MapExpeditionLeague) > 0;
         if (!guaranteed && S(Stat.MapDisableExpeditionFromChance) != 0
             && S(Stat.MapExpeditionEncounterChancePlusPct) <= 0) return null;

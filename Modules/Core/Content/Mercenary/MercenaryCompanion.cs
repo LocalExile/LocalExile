@@ -271,7 +271,7 @@ public sealed partial class MercenaryModule
     const ushort MercenaryMinionType = 0x49;
 
     Task SendCompanionMinion(Player player, uint entityId, bool listed) =>
-        Send(player, InstanceEntities.PlayerMinionsChange(player.Id,
+        SendOwnWorldRecord(player, InstanceEntities.PlayerMinionsChange(player.Id,
             [new(entityId, listed ? SkillCatalog.FirstSkillId : (ushort)0, MercenaryMinionType)], CanDetonateMines(player)),
             $"0x02bc player minion {(listed ? "add" : "remove")} mercenary 0x{entityId:x}");
 
@@ -1010,14 +1010,16 @@ public sealed partial class MercenaryModule
                 comp.LastAuraSync = now;
                 if (SyncReceivedAurasLocked(player, comp)) auraRefreshKey = comp.Mercenary.Key;
             }
-            if (comp.BlasphemyAuras.Count > 0 && now - comp.LastBlasphemySync >= 0.4)
+            bool grace = InGracePeriod(player);
+            if (!grace && comp.BlasphemyAuras.Count > 0 && now - comp.LastBlasphemySync >= 0.4)
             {
                 comp.LastBlasphemySync = now;
                 SyncCompanionBlasphemyAurasLocked(player, comp, now);
             }
 
             // 4. Tick companion-owned delayed strikes, traps, grounds, and totems/summons
-            launchedProjectile |= StepCompanionHazardsLocked(player, comp, now, ref trapDetonations, ref removals);
+            if (!grace)
+                launchedProjectile |= StepCompanionHazardsLocked(player, comp, now, ref trapDetonations, ref removals);
 
             // Keep NPC click coordinates synchronized with current walk position
             var here = m.Walk.Position(now);
@@ -1025,7 +1027,7 @@ public sealed partial class MercenaryModule
                 if (player.Npcs.TryGetValue(comp.EntityId, out var npc) && (npc.X != here.X || npc.Y != here.Y))
                     player.Npcs[comp.EntityId] = npc with { X = here.X, Y = here.Y };
 
-            if (player.PlayerLife == 0) goto FlushAsync;
+            if (player.PlayerLife == 0 || grace) goto FlushAsync;
 
             // 5. Resolve pending skill contact
             if (comp.PendingAttack is { } pending)
@@ -2471,7 +2473,7 @@ public sealed partial class MercenaryModule
     {
         cleanupIds = null;
         var m = comp.Monster;
-        if (comp.Closed || m.Dead || m.Life == 0 || damage <= 0) return 0;
+        if (comp.Closed || m.Dead || m.Life == 0 || damage <= 0 || InGracePeriod(player)) return 0;
         if (m.Mods.Effects[Stat.BaseCannotBeDamaged] != 0) return 0;
 
         comp.LastDamagedAt = now;
@@ -2577,7 +2579,7 @@ public sealed partial class MercenaryModule
             player.Minions.OutputQueue.Add(new(
                 InstanceEntities.PlayerMinionsChange(player.Id,
                     [new(comp.EntityId, 0, MercenaryMinionType)], CanDetonateMines(player)),
-                $"0x02bc player minion remove mercenary 0x{comp.EntityId:x}"));
+                $"0x02bc player minion remove mercenary 0x{comp.EntityId:x}", WorldId: player.Id) { Private = true });
             player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(comp.EntityId),
                 $"0x02bd remove dead mercenary 0x{comp.EntityId:x}", comp.EntityId, m, RemovesObject: true));
         }

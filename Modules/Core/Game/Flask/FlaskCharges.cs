@@ -362,10 +362,31 @@ public static partial class Game
             "consumed ignited corpse");
     }
 
-    // A flask put on the flask bar in a hostile area has no charges (FlaskCharges.WhenEquipped).
+    // A flask put on the flask bar in a hostile area has no charges; in town or hideout it refills when league rules allow.
+    internal static Item FlaskWhenEquipped(Player player, Item flask)
+    {
+        bool safeArea = InTown(player) || HideoutCatalog.ByArea(player.Layout.Hash) is not null;
+        int maxCharges = 0;
+        bool refill = false;
+        if (safeArea && LeagueFor(player).Rules.TownRefillsFlasks
+            && ItemsFor(player).ByHash(flask.TypeHash) is { } type
+            && ItemsFor(player).FlaskChargesOf(type) is { } baseUse)
+        {
+            var local = ItemModStats.Local(flask, ItemsFor(player).Mods);
+            if (local.GetValueOrDefault(Stat.LocalFlaskLoseAllChargesOnEnteringNewArea) == 0)
+            {
+                maxCharges = FlaskCharges.Of(baseUse, local).MaxCharges;
+                refill = true;
+            }
+        }
+        return FlaskCharges.WhenEquipped(flask, safeArea, maxCharges, refill);
+    }
+
+    // A flask put on the flask bar in a hostile area has no charges (FlaskCharges.WhenEquipped); in a town or hideout
+    // it refills up to maximum charges when league rules allow and the flask does not empty on area entry.
     public static InventoryItem EmptyIfEquippedInHostileArea(Player player, PlayerInventories items, InventoryItem placed)
     {
-        var equipped = FlaskCharges.WhenEquipped(placed.Item, safeArea: InTown(player) || HideoutCatalog.ByArea(player.Layout.Hash) is not null);
+        var equipped = FlaskWhenEquipped(player, placed.Item);
         return equipped == placed.Item ? placed : items.Change(PlayerInventories.Flask, placed.Id, _ => equipped) ?? placed;
     }
 }

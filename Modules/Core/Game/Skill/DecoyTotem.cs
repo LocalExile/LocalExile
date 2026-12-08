@@ -111,7 +111,7 @@ public static partial class Game
                 var to = slots.TryGetValue(asker.Id, out var slot) ? slot : totem.At;
                 if ((asker.X, asker.Y) == to) { monster.LastTarget = to; continue; }
                 if (!LockstepReorderDue(player, plan, monster, cadence, now)
-                    || !cadence.TryChase(monster, to, now, retryAfterArrival: now >= monster.Walk.ArrivesAt)) continue;
+                    || !cadence.TryChase(monster, to, now, player, retryAfterArrival: now >= monster.Walk.ArrivesAt)) continue;
                 // Standing where the last order to this cell found it: the search found no way in (live: a cell between
                 // the player, the totem and two swinging monsters). The next pass gives it another.
                 if (totem.DecoyOrders.TryGetValue(asker.Id, out var last) && last == (to, (asker.X, asker.Y))
