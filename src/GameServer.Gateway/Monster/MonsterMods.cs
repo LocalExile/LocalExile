@@ -54,9 +54,27 @@ public sealed class MonsterModEffects
     public static readonly MonsterModEffects None = new(new Dictionary<uint, int>());
 
     readonly IReadOnlyDictionary<uint, int> ids;
+    readonly byte _immunityMask;
+    readonly bool _cannotBeCrit;
+    readonly int _resistAll;
 
     /// <summary>By stat id (StatCatalog.Id): a monster's stat graph's values, held as they are.</summary>
-    public MonsterModEffects(IReadOnlyDictionary<uint, int> ids) => this.ids = ids;
+    public MonsterModEffects(IReadOnlyDictionary<uint, int> ids)
+    {
+        this.ids = ids;
+        if (ids.Count > 0)
+        {
+            byte mask = 0;
+            if (ids.GetValueOrDefault(Stat.PhysicalImmunity) != 0) mask |= 1 << (int)DamageType.Physical;
+            if (ids.GetValueOrDefault(Stat.BaseFireImmunity) != 0) mask |= 1 << (int)DamageType.Fire;
+            if (ids.GetValueOrDefault(Stat.BaseColdImmunity) != 0) mask |= 1 << (int)DamageType.Cold;
+            if (ids.GetValueOrDefault(Stat.BaseLightningImmunity) != 0) mask |= 1 << (int)DamageType.Lightning;
+            if (ids.GetValueOrDefault(Stat.ChaosImmunity) != 0) mask |= 1 << (int)DamageType.Chaos;
+            _immunityMask = mask;
+            _cannotBeCrit = ids.GetValueOrDefault(Stat.NeverTakeCriticalStrike) != 0;
+            _resistAll = ids.GetValueOrDefault(Stat.ResistAllPct);
+        }
+    }
 
     /// <summary>Monster.ot's <c>base_critical_strike_multiplier</c> (130), the critical multiplier of every monster.
     /// Game.exe (0x141e77eef) gives every monster weapon a 500 permyriad (5.00%) base critical strike chance.</summary>
@@ -298,23 +316,16 @@ public sealed class MonsterModEffects
     /// <summary>The resistance to one damage type the mods give (before the cap; physical has none here).</summary>
     public int Resistance(DamageType type) => type switch
     {
-        DamageType.Fire => this[Stat.BaseFireDamageResistancePct] + this[Stat.BaseResistAllElementsPct] + this[Stat.ResistAllPct],
-        DamageType.Cold => this[Stat.BaseColdDamageResistancePct] + this[Stat.BaseResistAllElementsPct] + this[Stat.ResistAllPct],
-        DamageType.Lightning => this[Stat.BaseLightningDamageResistancePct] + this[Stat.BaseResistAllElementsPct] + this[Stat.ResistAllPct],
-        DamageType.Chaos => this[Stat.BaseChaosDamageResistancePct] + this[Stat.ResistAllPct],
+        DamageType.Fire => this[Stat.BaseFireDamageResistancePct] + this[Stat.BaseResistAllElementsPct] + _resistAll,
+        DamageType.Cold => this[Stat.BaseColdDamageResistancePct] + this[Stat.BaseResistAllElementsPct] + _resistAll,
+        DamageType.Lightning => this[Stat.BaseLightningDamageResistancePct] + this[Stat.BaseResistAllElementsPct] + _resistAll,
+        DamageType.Chaos => this[Stat.BaseChaosDamageResistancePct] + _resistAll,
         _ => 0,
     };
 
-    /// <summary>Whether the monster is immune to this damage type (physical, fire, cold, lightning or chaos immunity).</summary>
-    public bool IsImmuneTo(DamageType type) => type switch
-    {
-        DamageType.Physical => this[Stat.PhysicalImmunity] != 0,
-        DamageType.Fire => this[Stat.BaseFireImmunity] != 0,
-        DamageType.Cold => this[Stat.BaseColdImmunity] != 0,
-        DamageType.Lightning => this[Stat.BaseLightningImmunity] != 0,
-        DamageType.Chaos => this[Stat.ChaosImmunity] != 0,
-        _ => false,
-    };
+    /// <summary>Whether the monster is immune to this damage type (O(1) 5-bit mask cached at construction).</summary>
+    public bool IsImmuneTo(DamageType type) =>
+        _immunityMask != 0 && (uint)type < 5 && (_immunityMask & (1 << (int)type)) != 0;
 
     public int MaximumResistance(DamageType type) => Math.Clamp(MaxResistance
         + this[Stat.AdditionalMaximumAllResistancesPct]
@@ -406,7 +417,7 @@ public sealed class MonsterModEffects
     public bool NoExtraCriticalDamage => this[Stat.SelfTakeNoExtraDamageFromCriticalStrikes] > 0;
 
     /// <summary><c>never_take_critical_strike</c>: hits against this monster can never be critical strikes.</summary>
-    public bool CannotBeCrit => this[Stat.NeverTakeCriticalStrike] != 0;
+    public bool CannotBeCrit => _cannotBeCrit;
 
     /// <summary>The increased damage a hit gets for the target's missing life: hit_damage_+%_per_10%_missing_enemy_life
     /// per whole 10% of the target's life it misses.</summary>

@@ -315,6 +315,7 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
                         continue;
                     }
                 }
+                if (Entry(bx, by) is not null) continue;
                 var rotatedKey = key.Rotate(o);
                 var list = store.Candidates(slot.Tag, rotatedKey);
                 if (list.Count == 0)
@@ -341,7 +342,6 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
                     TilePlaced?.Invoke(fp.Tile, fp.Orientation, bx, by);
                     continue;
                 }
-                if (Entry(bx, by) is not null) continue;
                 (TileDef Tile, int Orientation, int Weight)? pick = null;
                 for (int tries = 0; tries <= 4 && pick is null; tries++)
                 {

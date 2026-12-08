@@ -924,6 +924,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
                     _grid.Place(ftile, forientation, x, y, height);
                     _grid.MarkHeights(height != 0);
                     _grid.SetHeight(x, y, height);
+                    RecordEdgeTypes(key, x, y);
                     continue;
                 }
                 var (tile, orientation) = Weighted(list, (int)rng.Next((uint)list.Sum(c => c.Weight)));
@@ -992,6 +993,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
                         continue;
                     }
                 }
+                if (_grid[tx, ty] is not null) continue;
                 var list = _store.Candidates(slot.Tag, key);
                 if (list.Count == 0)
                 {
@@ -1007,7 +1009,6 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
                     _grid.Place(ftile, fto, tx, ty, (short)(slot.Height + height));
                     continue;
                 }
-                if (_grid[tx, ty] is not null) continue;
                 for (int tries = 0; ; tries++)
                 {
                     if (tries > 4) throw new InvalidOperationException($"No tile could fit at ({tx}, {ty}) for the fill room here");
