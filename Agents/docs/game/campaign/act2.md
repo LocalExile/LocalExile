@@ -764,9 +764,11 @@ STEPS = [
 The spray contacts are in the actor's `.ao`, not only the rig's `.amd`. Ice projectile animation 1 is flight,
 0 is impact; the summon projectile uses 0 for flight and 1 for impact.
 
-Live, the travel action left Positioned x/y stretches at zero: the actor executed attacks but its body was invisible.
-S→C `0x2bc` to component 0, LE mask `0x20` plus three f32 values `(1,1,1)`, restores the ordinary model.
-The scale needs restoration on resurfacing as well as the clip; an initial update alone does not survive the burrow.
+At its burrow contact, `IncaBossTravel` reads the final `skill_effect_duration` in milliseconds and sets its x/y
+scale to zero. With that stat missing, the lockstep client stayed at 0.366 s in the travel action while the
+server continued attacking. The campaign skill supplies 7000 ms at monster level 23. When the timer expires,
+the native action plays its rise and accepts the next attack. Forcing rig clip 20 at resurfacing retriggers
+the burrow contact and starts a second countdown. The server still updates position and visible scale.
 The actions also need their `0x1ac` acknowledgement; without it, a pending action could remain behind an idle clip.
 Campaign level 23 uses effect level 1, not 23 (`MaxLevelAt(effect, monsterLevel)`).
 The `.ais` is absent from the archive; exact official decision weights and cooldowns are not recoverable from these assets.

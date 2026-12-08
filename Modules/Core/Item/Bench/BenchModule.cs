@@ -87,7 +87,7 @@ static class BenchFeature
     {
         if (!LeagueFor(player).Rules.CraftingBench || player.CurrentHideoutScene is not null) return;
         if (HideoutCatalog.ByArea(player.Layout.Hash) is not null) return;
-        if (TownBench.In(player.Layout.Hash) is not { } bench) return;
+        if (TownBench.In(player.Layout.Hash, player.Layout.Level?.Rooms) is not { } bench) return;
         if (HideoutCatalog.TypeOf(bench.Type) is not var (components, states) || !HideoutObject.CanSerialize(components))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} crafting bench: {bench.Type} has no serialisable components (data/object-types.json)");
@@ -282,7 +282,7 @@ static class BenchFeature
         bool[]? reachable = layout.Walkable is { } walk
             ? AreaPopulation.Reachable(layout.GridW, layout.GridH, walk, (layout.SpawnX, layout.SpawnY))
             : null;
-        bool isTown = WaypointCatalog.Areas.Find(layout.Hash) is { IsTown: true };
+        bool isTown = WaypointCatalog.Areas.IsTown(layout.Hash);
 
         var prevView = Program.ViewOf.Value;
         Program.ViewOf.Value = player;
@@ -389,7 +389,7 @@ static class BenchFeature
             if (plaque.Unlocked) return true;
             plaque.Unlocked = true;
             if (plaque.TransitionableIndex >= 0)
-                await Send(player, InstanceEntities.TransitionableUpdate(plaque.Id, (byte)plaque.TransitionableIndex, 2),
+                await SendWorldRecord(player, plaque.Id, InstanceEntities.TransitionableUpdate(plaque.Id, (byte)plaque.TransitionableIndex, 2),
                     $"0x02bc crafting recipe plaque 0x{plaque.Id:x} -> state 2");
             await UnlockRecipes(player, [plaque.RecipeId]);
             if (plaque.Description.Length > 0)

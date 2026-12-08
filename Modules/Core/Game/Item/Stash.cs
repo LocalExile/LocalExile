@@ -34,20 +34,61 @@ public static partial class Game
         _ => null,
     };
 
-    // Whether the player may manage tab metadata (reorder/rename/colour/public/folder) for this stash kind.
-    public static bool CanManageStashKind(Player player, byte kind) => kind switch
+    // The currently open stash panel, or null when no stash panel is open (SSF refuses guild and trade stashes).
+    internal static AccountStash? OpenStashOrNull(Player player) =>
+        player.TradeStashOpen && !player.Character.Ssf ? TradeStashOf(player)
+            : player.GuildStashOpen && !player.Character.Ssf ? GuildStashOf(player)
+            : player.StashOpen ? PersonalStashOf(player)
+            : null;
+
+    // The stash matching wire kind (0 personal, 1 guild, 2 trade) only when that panel is open (and non-SSF for guild/trade).
+    internal static AccountStash? OpenStashByKind(Player player, byte kind) => kind switch
     {
-        InstanceStash.Personal => true,
-        InstanceStash.Guild => !player.Character.Ssf && player.GuildStashOpen && GameEvents.CanManageGuildStash(player),
-        InstanceStash.Trade => !player.Character.Ssf && player.TradeStashOpen,
-        _ => false,
+        InstanceStash.Personal when player.StashOpen => PersonalStashOf(player),
+        InstanceStash.Guild when !player.Character.Ssf && player.GuildStashOpen => GuildStashOf(player),
+        InstanceStash.Trade when !player.Character.Ssf && player.TradeStashOpen => TradeStashOf(player),
+        _ => null,
     };
+
+    // Whether the player may manage tab metadata (reorder/rename/colour/public/folder/affinities) for this stash kind.
+    public static bool CanManageStashKind(Player player, byte kind) =>
+        !player.Closed && !player.LeavingArea && player.PlayerLife > 0 && kind switch
+        {
+            InstanceStash.Personal => player.StashOpen,
+            InstanceStash.Guild => !player.Character.Ssf && player.GuildStashOpen && GameEvents.CanManageGuildStash(player),
+            InstanceStash.Trade => !player.Character.Ssf && player.TradeStashOpen,
+            _ => false,
+        };
 
     // The tabs of that stash whose contents this connection has (0x00c0 AddInventory sent).
     public static HashSet<int> TabsSentOf(Player player, AccountStash stash) =>
         stash.IsGuild ? player.Connection.GuildStashTabsSent
             : stash.IsTrade ? player.Connection.TradeStashTabsSent
             : player.Connection.StashTabsSent;
+
+    public static bool HasTabSent(Player player, AccountStash stash, int tab)
+    {
+        var sent = TabsSentOf(player, stash);
+        lock (sent) return sent.Contains(tab);
+    }
+
+    public static bool MarkTabSent(Player player, AccountStash stash, int tab)
+    {
+        var sent = TabsSentOf(player, stash);
+        lock (sent) return sent.Add(tab);
+    }
+
+    public static bool UnmarkTabSent(Player player, AccountStash stash, int tab)
+    {
+        var sent = TabsSentOf(player, stash);
+        lock (sent) return sent.Remove(tab);
+    }
+
+    public static HashSet<int> SnapshotTabsSent(Player player, AccountStash stash)
+    {
+        var sent = TabsSentOf(player, stash);
+        lock (sent) return [.. sent];
+    }
 
     static (StashCatalog.Placement Personal, StashCatalog.Placement Guild)? AdditionalTownStashes(Player player) => player.Layout.Id switch
     {
@@ -82,7 +123,8 @@ public static partial class Game
         // The supplied towns and hideouts also get a guild stash, except in SSF.
         if (additional is null && HideoutCatalog.ByArea(player.Layout.Hash) is null
             && player.Layout.Hash is not (StashCatalog.DelveHub or StashCatalog.MenagerieHub or StashCatalog.SanctumHub or StashCatalog.Kingsmarch or StashCatalog.HeistHub or StashCatalog.ChayulaHub or StashCatalog.DeepwaterHub or AreaLayouts.LioneyesWatch
-                or StashCatalog.SarnEncampment or StashCatalog.LioneyesWatchAct6 or StashCatalog.OriathDocks)) return;
+                or StashCatalog.SarnEncampment or StashCatalog.LioneyesWatchAct6 or StashCatalog.OriathDocks
+                or StashCatalog.Oriath or StashCatalog.KaruiShores)) return;
         var townGuild = scene is null ? additional?.Guild ?? StashCatalog.GuildIn(player.Layout.Hash) : null;
         if (townGuild is { } offset && StashCatalog.FromArrival(player.Layout.Hash))
             townGuild = offset with { X = player.Layout.SpawnX + offset.X, Y = player.Layout.SpawnY + offset.Y };
@@ -110,6 +152,7 @@ public static partial class Game
     public static async Task OpenStash(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
         await RefreshBenchBalance(player, clear: true);
+        player.Shop = null;
         player.BenchOpen = false;
         player.ModuleWindow = null;
         player.ModuleWindowAnchor = null;
@@ -120,6 +163,7 @@ public static partial class Game
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 stash ({use}) from ({here.X}, {here.Y}): reached at ({stop.X}, {stop.Y}) in {arrive - now:0.00} s");
         if (arrive > now) await AreaDelay(player, arrive - now);
         if (!PlayerActionCurrent(player, action)) return;
+        player.Shop = null;
         player.StashOpen = true;
         player.GuildStashOpen = false;
         player.TradeStashOpen = false;
@@ -137,10 +181,11 @@ public static partial class Game
         }
         else
         {
-            if (player.Connection.StashTabsSent.Count > 0)
+            var sentSnapshot = SnapshotTabsSent(player, stash);
+            if (sentSnapshot.Count > 0)
             {
-                var tabs = stash.Records(null, player.Connection.StashTabsSent, ItemsFor(player));
-                if (tabs.Any(t => !t.Loaded && player.Connection.StashTabsSent.Contains(t.Index)))
+                var tabs = stash.Records(null, sentSnapshot, ItemsFor(player));
+                if (tabs.Any(t => !t.Loaded && sentSnapshot.Contains(t.Index)))
                     await Send(player, InstanceStash.TabList(tabs), "0x0136 stash pages before reopen");
             }
             await Send(player, InstanceWaypoints.OpenUi(InstanceStash.OpenStashUi, player.StashObject, InstanceStash.NoAffinity),
@@ -167,6 +212,7 @@ public static partial class Game
             return;
         }
         await RefreshBenchBalance(player, clear: true);
+        player.Shop = null;
         player.StashOpen = false;
         player.GuildStashOpen = false;
         player.BenchOpen = false;
@@ -175,7 +221,7 @@ public static partial class Game
         player.TradeStashOpen = true;
         player.TradeStashAt = player.Walk.Position(AreaTime(player));
         var trade = TradeStashOf(player);
-        var tabs = trade.Records(null, player.Connection.TradeStashTabsSent, ItemsFor(player));
+        var tabs = trade.Records(null, SnapshotTabsSent(player, trade), ItemsFor(player));
         await Send(player, InstanceStash.TabList(tabs, InstanceStash.Trade),
             $"0x0136 async-trade stash tab list: {tabs.Count} tab(s)");
         await Send(player, InstanceAsyncTrade.EncodeEarnings(trade.TradeEarnings()),
@@ -261,9 +307,10 @@ public static partial class Game
     // builds its page. The tab asked for is the one on screen: the stash opens on it next time.
     public static async Task SendStashTab(Player player, ushort tab, byte kind)
     {
-        if (StashByKind(player, kind) is not { } stash || tab >= stash.Count)
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0
+            || OpenStashByKind(player, kind) is not { } stash || tab >= stash.Count)
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00c7 stash {kind} tab {tab}: no such tab");
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00c7 stash {kind} tab {tab}: refused (closed or no such tab)");
             return;
         }
         if (stash.UniqueParent(tab) != tab)
@@ -281,8 +328,7 @@ public static partial class Game
         if (chosen) stash.SetLastTab(tab);
         uint inventory = stash.InventoryOf(tab);
         byte manager = stash.IsGuild ? InstanceStash.GuildManager : (byte)0;
-        var sent = TabsSentOf(player, stash);
-        if (sent.Add(tab))
+        if (MarkTabSent(player, stash, tab))
         {
             var (slot, items) = stash.Inventory(tab);
             await Send(player, InstanceInventories.AddInventory(inventory, slot, manager, items),
@@ -298,9 +344,8 @@ public static partial class Game
 
     static async Task SendUniqueChild(Player player, AccountStash stash, int tab)
     {
-        var sent = TabsSentOf(player, stash);
         byte manager = stash.IsGuild ? InstanceStash.GuildManager : (byte)0;
-        if (sent.Add(tab))
+        if (MarkTabSent(player, stash, tab))
         {
             var (slot, items) = stash.Inventory(tab);
             await Send(player, InstanceInventories.AddInventory(stash.InventoryOf(tab), slot, manager, items),
@@ -312,13 +357,12 @@ public static partial class Game
 
     public static async Task RefreshUniqueCollection(Player player, AccountStash stash, int parent)
     {
-        var sent = TabsSentOf(player, stash);
         byte kind = stash.StashKind;
         // Advertise hidden category records before the loaded notifications that bind the native collection pages.
-        await Send(player, InstanceStash.TabList(stash.Records(null, sent), kind), "Unique collection category list");
+        await Send(player, InstanceStash.TabList(stash.Records(null, SnapshotTabsSent(player, stash)), kind), "Unique collection category list");
         foreach (int child in stash.UniqueChildren(parent))
         {
-            if (sent.Remove(child))
+            if (UnmarkTabSent(player, stash, child))
             {
                 if (!stash.IsGuild && !stash.IsTrade) player.Connection.StashTabsPreloadedOnly.Remove(child);
                 await Send(player, InstanceInventories.RemoveInventory(stash.InventoryOf(child),
@@ -337,8 +381,7 @@ public static partial class Game
     static async Task EnsureTabLoaded(Player player, AccountStash stash, int tab,
         IReadOnlyList<uint>? gone = null, IReadOnlyList<InventoryItem>? now = null)
     {
-        var sent = TabsSentOf(player, stash);
-        if (sent.Add(tab))
+        if (MarkTabSent(player, stash, tab))
         {
             var (slot, items) = stash.Inventory(tab);
             if (now is { Count: > 0 })
@@ -368,7 +411,8 @@ public static partial class Game
 
     /// <summary>A change to a stash tab's items (S→C 0xbf). Every one goes out through here: an unopened tab is registered
     /// first (EnsureTabLoaded), and the message names the server's inventory id for the tab, not one the client sent.
-    /// Guild stash changes also broadcast to guildmates in the same area who currently have the guild stash open.</summary>
+    /// Guild stash changes also broadcast to the guildmates who currently have that tab (in the player's area or in
+    /// another instance: <see cref="GuildStashPeers"/>).</summary>
     public static async Task SendTabChange(Player player, AccountStash stash, int tab,
         IReadOnlyList<uint> gone, IReadOnlyList<InventoryItem> now, string? label)
     {
@@ -377,29 +421,55 @@ public static partial class Game
         byte[] packet = InstanceItems.InventoryChange(stash.InventoryOf(tab), revision, gone, now,
             stash.IsGuild ? InstanceStash.GuildManager : (byte)0);
         await Send(player, packet, label);
-        if (stash.IsGuild && player.Instance is { } instance)
+        if (stash.IsGuild)
         {
             string? guildKey = GameEvents.ResolveGuildStorageKey(player);
             if (guildKey is not null)
             {
-                foreach (var other in instance.Presence.PlayersExcept(player.Id))
+                foreach (var other in GuildStashPeers(player))
                 {
                     if (other.Closed || other.LeavingArea || other.Character.Ssf) continue;
                     if (!string.Equals(GameEvents.ResolveGuildStorageKey(other), guildKey, StringComparison.Ordinal)) continue;
-                    if (!TabsSentOf(other, stash).Contains(tab)) continue;
+                    if (!HasTabSent(other, stash, tab)) continue;
                     await SendGuildStashPeer(other, packet, label is null ? null : $"{label} (guild peer)");
                 }
             }
         }
     }
 
+    // The guildmates a guild stash change goes to: everyone else in the player's area, plus the online guild peers in
+    // other instances (GameEvents.GuildPeers, as the guild tab order broadcast in Messages.cs uses), each once. The guild
+    // stash is shared across instances, so an area-only list left a guildmate elsewhere looking at stale tabs.
+    static IEnumerable<Player> GuildStashPeers(Player player)
+    {
+        var seen = new HashSet<uint>();
+        Player[] here = player.Instance is { } instance ? instance.Presence.PlayersExcept(player.Id) : [];
+        foreach (var other in here)
+            if (seen.Add(other.Id)) yield return other;
+        foreach (var other in GameEvents.ResolveGuildPeers(player))
+            if (other.Id != player.Id && seen.Add(other.Id)) yield return other;
+    }
+
     // C→S 0x28 on a stash tab: the item leaves the tab for the (empty) cursor, keeping its id; both saves in one transaction
     // (ItemMoves).
-    public static Task PickUpFromStash(Player player, int tab, InstanceItems.PickUpItem pick) =>
-        PickUpFromStashFor(player, StashOf(player), tab, pick.ItemId, $"0x0028 pick up {pick}");
+    public static Task PickUpFromStash(Player player, int tab, InstanceItems.PickUpItem pick)
+    {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0
+            || OpenStashOrNull(player) is not { } stash)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0028 pick up {pick} from stash tab {tab}: refused (stash closed)");
+            return Task.CompletedTask;
+        }
+        return PickUpFromStashFor(player, stash, tab, pick.ItemId, $"0x0028 pick up {pick}");
+    }
 
     static async Task PickUpFromStashFor(Player player, AccountStash stash, int tab, uint itemId, string label)
     {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= {label} from stash tab {tab}: refused (closed or dead)");
+            return;
+        }
         var items = ItemsOf(player);
         if (stash.Inventory(tab).Items.FirstOrDefault(i => i.Id == itemId) is { } source
             && ShapeOf(source.Item) is { } shape && source.Item.StackSize > Math.Max(1, (int)shape.MaxStack))
@@ -421,11 +491,24 @@ public static partial class Game
 
     // C→S 0x2a on a stash tab: the held item goes into the tab (with a stash id, AccountStash.Place) or onto a stack of its
     // type there; the one item it was dropped on comes onto the cursor. One transaction (ItemMoves.HeldToStash).
-    public static Task PlaceInStash(Player player, int tab, InstanceItems.PlaceItem place) =>
-        PlaceInStashFor(player, StashOf(player), tab, (int)place.X, (int)place.Y, place.A != 0, $"0x002a place {place}");
+    public static Task PlaceInStash(Player player, int tab, InstanceItems.PlaceItem place)
+    {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0
+            || OpenStashOrNull(player) is not { } stash)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x002a place {place} in stash tab {tab}: refused (stash closed)");
+            return Task.CompletedTask;
+        }
+        return PlaceInStashFor(player, stash, tab, (int)place.X, (int)place.Y, place.A != 0, $"0x002a place {place}");
+    }
 
     static async Task PlaceInStashFor(Player player, AccountStash stash, int tab, int x, int y, bool one, string label)
     {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= {label} in stash tab {tab}: refused (closed or dead)");
+            return;
+        }
         var items = ItemsOf(player);
         if (ItemMoves.HeldToStash(stash, items, tab, x, y, one, ShapeOf, out string why) is not { } done)
         {
@@ -528,9 +611,7 @@ public static partial class Game
     public static async Task MoveToStash(Player player, InstanceStash.MoveToTab move)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
-        var stash = move.Kind == InstanceStash.Trade && !player.Character.Ssf && player.TradeStashOpen
-            ? TradeStashOf(player)
-            : OpenStashForKind(player, move.Kind);
+        var stash = OpenStashByKind(player, move.Kind);
         if (stash is null)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e0 move item {move.ItemId} to stash tab {move.Tab} ({move}): refused (stash closed)");
@@ -568,13 +649,13 @@ public static partial class Game
     // the client picked for it (StashTabAffinities) with room, emitting S→C 0x00d5 on both success and refusal.
     public static async Task MoveToAffinityTab(Player player, InstanceStash.MoveToAffinityTab move, string hex)
     {
-        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || (!player.StashOpen && !player.GuildStashOpen)) return;
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0
+            || OpenStashOrNull(player) is not { IsTrade: false } stash) return;
         if (move.Tabs is not [var (firstTab, firstAffinity), ..])
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e1 move item {move.ItemId} to its affinity tab: refused (no tab named): {hex}");
             return;
         }
-        var stash = StashOf(player);
         byte kind = stash.IsGuild ? InstanceStash.Guild : InstanceStash.Personal;
         var items = ItemsOf(player);
         uint[] ids = (move.Flags & InstanceStash.MoveAllOfType) != 0 && items.RowOf(move.ItemId) is byte row
@@ -674,8 +755,13 @@ public static partial class Game
     // (ItemMoves.StashToInventory), one transaction.
     public static async Task TakeFromStash(Player player, int tab, uint itemId, bool all, byte? kind = null)
     {
-        var stash = kind is byte k ? StashByKind(player, k) : StashOf(player);
-        if (stash is null) return;
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        var stash = kind is byte k ? OpenStashByKind(player, k) : OpenStashOrNull(player);
+        if (stash is null)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} stash tab {tab} item {itemId}: refused (stash closed)");
+            return;
+        }
         var items = ItemsOf(player);
         if (ItemMoves.StashToInventory(stash, items, tab, itemId, ShapeOf, all) is not { } moved)
         {
@@ -690,13 +776,8 @@ public static partial class Game
     // (retail, 2026-11-24).
     public static async Task TakeBlightOil(Player player, int tab, uint itemId, byte kind)
     {
-        var stash = kind switch
-        {
-            InstanceStash.Guild when !player.Character.Ssf => GuildStashOf(player),
-            InstanceStash.Guild => null,
-            InstanceStash.Personal => PersonalStashOf(player),
-            _ => StashOf(player),
-        };
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        var stash = OpenStashByKind(player, kind);
         if (stash is null) return;
         if (ItemMoves.StashToAnointInput(stash, tab, itemId, ShapeOf, out bool full) is { } moved)
         {
@@ -737,7 +818,7 @@ public static partial class Game
         }
         if (tabFirst) { await Tab(); await Inventory(); }
         else { await Inventory(); await Tab(); }
-        if (t.InventoryItemId != 0 && PlayerInventories.ShowsOnModel(t.Row)) await SendEquipment(player, items);
+        if (t.InventoryItemId != 0 && ItemModStats.EquipmentRows.Contains(t.Row)) await SendEquipment(player, items);
     }
 
     // After the tab settings change a tab (0xcd, 0xce, 0xcf, 0xd1, 0xd2, 0xd3): the tab list again (S→C 0x136); after
@@ -745,19 +826,19 @@ public static partial class Game
     public static async Task SendTabListAgain(Player player, byte kind)
     {
         if (StashByKind(player, kind) is not { } stash) return;
-        var tabs = stash.Records(null, TabsSentOf(player, stash));
+        var tabs = stash.Records(null, SnapshotTabsSent(player, stash));
         await Send(player, InstanceStash.TabList(tabs, stash.StashKind),
             $"0x0136 stash {kind} tab list again ({tabs.Count} tabs, after the tab settings)");
-        if (stash.IsGuild && player.Instance is { } instance)
+        if (stash.IsGuild)
         {
             string? guildKey = GameEvents.ResolveGuildStorageKey(player);
             if (guildKey is not null)
             {
-                foreach (var other in instance.Presence.PlayersExcept(player.Id))
+                foreach (var other in GuildStashPeers(player))
                 {
                     if (other.Closed || other.LeavingArea || other.Character.Ssf || !other.GuildStashOpen) continue;
                     if (!string.Equals(GameEvents.ResolveGuildStorageKey(other), guildKey, StringComparison.Ordinal)) continue;
-                    var peerTabs = stash.Records(null, TabsSentOf(other, stash));
+                    var peerTabs = stash.Records(null, SnapshotTabsSent(other, stash));
                     await SendGuildStashPeer(other, InstanceStash.TabList(peerTabs, stash.StashKind),
                         "0x0136 guild stash tab list again (guild peer)");
                 }
@@ -781,7 +862,7 @@ public static partial class Game
     // refused and the guild tabs went out as the personal list.
     public static async Task SetTabAffinities(Player player, InstanceStash.SetAffinities set)
     {
-        if (set.Kind > InstanceStash.Guild || (set.Kind == InstanceStash.Guild && player.Character.Ssf)) return;
+        if (set.Kind > InstanceStash.Guild || !CanManageStashKind(player, set.Kind)) return;
         var stash = set.Kind == InstanceStash.Guild ? GuildStashOf(player) : PersonalStashOf(player);
         if (set.Tab == InstanceStash.LockerTabIndex && set.Kind == InstanceStash.Personal)
         {

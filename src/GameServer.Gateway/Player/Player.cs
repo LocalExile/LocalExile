@@ -1247,6 +1247,9 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     {
         ResourceEffectsState?.Resume(Clock.Elapsed.TotalSeconds);
         LeavingArea = false;
+        // TryBeginAreaChange took the player out of the instance's presence; the move did not happen, so it is still
+        // playing here and must be in it again, or nobody in the instance can see it any more.
+        Instance?.AddPlayer(this);
     }
 
     // Successful transfers retire all source-area workers independently of any particular carried mechanic.
@@ -1883,8 +1886,13 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public (uint Id, int X, int Y)? ReturnPortal;
     /// <summary>The portal back to the character's open town portal, in its town or hideout (SpawnBackPortal).</summary>
     public (uint Id, int X, int Y)? BackPortal;
-    /// <summary>Another player's standing town/map portal shown to this client (object id -> opener, position, returnTown).</summary>
+    /// <summary>Another player's standing town/map portal shown to this client (object id -> opener, position, returnTown).
+    /// A portal standing in an area leads to ReturnToTown (the opener's town; 0 for its hideout); a peer portal standing
+    /// in town records its return destination separately in <see cref="PeerBackPortals"/>.</summary>
     public readonly Dictionary<uint, (string Owner, int X, int Y, ushort ReturnToTown)> PeerPortals = [];
+    /// <summary>Return destination (area hash, instance) for a peer portal in <see cref="PeerPortals"/> that stands in town
+    /// and leads back into the opener's area instance. Synchronized under <c>lock (PeerPortals)</c>.</summary>
+    public readonly Dictionary<uint, (ushort BackArea, ulong BackInstance)> PeerBackPortals = [];
     /// <summary>The gem skill being channelled (Cyclone: C→S 0x197 until 0x199), 0 for none, and when it next hits.
     /// Leaving a moving channel (<see cref="ChannelMovement"/>) gives the walk its usual speed back.</summary>
     public ushort ChannelSkill

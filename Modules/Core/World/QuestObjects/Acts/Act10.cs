@@ -22,7 +22,8 @@ static class Act10Monsters
 static class Act10Items
 {
     public const string AvariusStaff = "Metadata/Items/QuestItems/Act10/AvariusStaff", Elixir = "Metadata/Items/QuestItems/Act10/Potion",
-        Teardrop = "Metadata/Items/QuestItems/Act10/Teardrop";
+        Teardrop = "Metadata/Items/QuestItems/Act10/Teardrop",
+        Mortinomicon = "Metadata/Items/QuestItems/Sanctum/SanctumKeyQuest";
 }
 
 /// <summary>Act 10's quest objects, chests and NPCs (Oriath Docks' two stages of Bannon included).</summary>
@@ -35,7 +36,10 @@ static class Act10Objects
         BannonRooftop = "Metadata/NPC/Act10/BannonRooftop", BannonTown = "Metadata/NPC/Act10/BannonTown",
         InnocenceTown = "Metadata/NPC/Act10/InnocenceTown", InnocenceSquare = "Metadata/NPC/Act10/InnocenceSquare",
         SinTrough = "Metadata/NPC/Act10/SinTrough", InnocenceTrough = "Metadata/NPC/Act10/InnocenceTrough",
-        EpiloguePortal = "Metadata/QuestObjects/Act10/EpiloguePortal";
+        EpiloguePortal = "Metadata/QuestObjects/Act10/EpiloguePortal",
+        SanctumTextsChest = "Metadata/Chests/QuestChests/SanctumTexts",
+        DiviniaTown = "Metadata/NPC/League/Sanctum/SanctumNPCTown",
+        DiviniaTownAct7 = "Metadata/NPC/League/Sanctum/SanctumNPCTownAct7";
 }
 
 /// <summary>
@@ -125,6 +129,15 @@ sealed class Act10 : Act
             {
                 On.Seen(ControlBlocks, Act10Monsters.Vilenta, "a10q6-SeenBoss"),
                 On.Killed(ControlBlocks, Act10Monsters.Vilenta, "a10q6-KilledBoss"),
+            },
+            // sanctum_intro_new "Aiding an Archivist": the SanctumTexts book stand in Act 10's Ossuary (sanctum_library.arm,
+            // Chests 225) holds The Mortinomicon Exitio Immortalis (SanctumKeyQuest, grants SanctumIntroNewHaveQuestTexts).
+            // Delivering it to Divinia ("The Forbidden Sanctum", NPCTalk 2887/2889) sets League.SanctumIntroNewGivenTexts.
+            new Quest("sanctum_intro_new")
+            {
+                new ChestRule(Ossuary, Act10Objects.SanctumTextsChest, Act10Items.Mortinomicon) { UntilLeagueFlag = League.SanctumIntroNewGivenTexts },
+                On.HandIn(Act10Objects.DiviniaTown, "The Forbidden Sanctum", Act10Items.Mortinomicon),
+                On.HandIn(Act10Objects.DiviniaTownAct7, "The Forbidden Sanctum", Act10Items.Mortinomicon),
             },
         ];
 }

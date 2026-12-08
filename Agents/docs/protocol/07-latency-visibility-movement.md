@@ -750,6 +750,9 @@ A new request for a different spell action may also use the early window (`0x141
 The comparison is the action hash, not the granted skill ID. The same action cannot restart early, and the late
 window only allows movement; another spell requested there waits for the full cast.
 The Witch's wand projectile clip is 1066 ms, contact 599 ms, cancellation 754 ms; these come from the rig data.
+A spell whose class ACT gives its action's row a clip of its own uses that clip's events (Firestorm with a mace:
+`spell_aoe_maul`, cancellation 766 of 1133 ms; `AnimationContacts.ActionClip`); the projectile or area cast clip is
+the fallback.
 The repeat counter at `+0x2d0/+0x2d4` restarts the same action (`0x1419e6370`); a held use spans all its casts.
 For ordinary repeats, `0x1419e6460` permits the early window only before the first cast's contact and the late
 window only after the final repeat's contact. Intermediate casts cannot be cancelled.

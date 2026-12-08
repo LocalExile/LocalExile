@@ -603,6 +603,13 @@ Bounded static research for 3.29.3b; detailed fields, concrete vtables, evidence
 | `0x141fe51f0` | Fn | 0x1d1/0x1d2 reader: duration float, Animation.dat type byte, boolean |
 | `0x141e9c700` | Fn | 0x1d1 Actor animation: cancel prediction, select stance ACT, lock input during recovery |
 | `0x141e9c200` | Fn | Actor death handler: cancel the action, pick the death clip, clear Positioned blocking when the clip has no remove_collidability event |
+| `0x141e9da30` | Fn | Actor stance from the hands: the main hand's ItemStances Id, then the off hand's, "Town" added in town; "default" with empty hands |
+| `0x141e9d330` | Fn | Actor: set the stance by .act name; a name the .act lacks changes nothing (`0x141e9d3f0` ignores the stance count) |
+| `0x141e9e8d0` | Fn | Actor ACT pool selection: a `then` pool's next combo step, kept per Animation row |
+| `0x141e952d0` | Fn | Actor action end: move the combo step on |
+| `0x141e9ee20` | Fn | Actor: another animation starts; a chained combo is kept aside with a 1.0 s countdown |
+| `0x141ca21a0` | Fn | Attack action cancel override: no cancel while the clip is inside a Melee damage window |
+| `0x141e093c0` | Fn | Melee component: is the clip inside a `damage_patterns` window (one 1/30 s frame added) |
 | `0x141e9a160` | Fn | Actor animation event handler: event 0xbbd2 (remove_collidability) clears Positioned blocking (+0x1e5 & 8) |
 | `0x14219b333` | Code | Actor 0x1d1 dispatch to virtual `+0xe0` recovery handler |
 | `0x141e941a0` | Fn | Action-start gate: Actor `+0x219` bit 2 blocks input during recovery |

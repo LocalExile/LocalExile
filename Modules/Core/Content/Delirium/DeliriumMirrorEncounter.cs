@@ -240,7 +240,7 @@ public sealed class DeliriumMirrorEncounter
             || request.AreaStats is not { } stats || !MapDevices.IsMapArea(request.Area)
             || MapDevices.IsUniqueMapArea(request.Area) || request.Map?.Mods.MapRarity == ItemRarity.Unique
             || AreaTransitionCatalog.IdOf(request.Area) is not { } id || SimulacrumRules.IsArena(id)
-            || WaypointCatalog.Areas.Find(request.Area) is { IsTown: true } || HideoutCatalog.ByArea(request.Area) is not null
+            || WaypointCatalog.Areas.IsTown(request.Area) || HideoutCatalog.ByArea(request.Area) is not null
             || LabyrinthTrials.InLabyrinth(id)) return null;
 
         int S(uint stat) => stats.GetValueOrDefault(stat);

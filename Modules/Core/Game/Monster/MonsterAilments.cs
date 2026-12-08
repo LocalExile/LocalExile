@@ -658,6 +658,7 @@ public static partial class Game
             ItemMarksOnHitLocked(player, m, now);
             StealMonsterChargesOnHitLocked(player, m, now, Player(Stat.BaseStealPowerFrenzyEnduranceChargesOnHitPct), random);
             RemoveMonsterChargesOnHitLocked(player, m, now, Player(Stat.RemoveChargesOnHitPct), random);
+            TryApplyExtinguishOnHitLocked(player, m, playerStats, now, random);
             GameEvents.RunPlayerHitMonster(player, targetId, m, now);
         }
         if (!mitigated.IsZero && m.Hostile && !m.Dead && !m.Invulnerable)
@@ -1142,7 +1143,8 @@ public static partial class Game
             if ((m.Dead || m.Life <= 0)
                 && (m.CorpseConsumed || m.Ailments.Shattered
                     || (m.Ailments.Idle && m.RuleAilments.Idle && m.TemporaryAllyUntil <= 0
-                        && m.KnockbackPending is null && !BearTraps.TryGetValue(m, out _))))
+                        && m.KnockbackPending is null && !BearTraps.TryGetValue(m, out _)
+                        && !ExtinguishedMonsters.TryGetValue(m, out _))))
                 continue;
             ProcessMonsterAilmentLocked(player, id, m, now, ref changes);
         }
@@ -1180,6 +1182,7 @@ public static partial class Game
             var alternateBuffs = AlternateAilmentBuffs(id, $"monster 0x{id:x} ({m.Label})", m.RuleAilments, now);
             if (alternateBuffs.Count > 0) (packets ??= []).AddRange(alternateBuffs);
         }
+        StepExtinguishedBuffLocked(player.Area, id, m, now);
         int groundHinder = MonsterGroundHinder(player.Area, m, now);
         bool elementalIdle = a.Idle && now >= m.ReceivedActionUntil;
         bool lowLifeMove = MonsterOnLowLife(m) && m.Effects[Stat.MovementVelocityPlusPctWhenOnLowLife] != 0;

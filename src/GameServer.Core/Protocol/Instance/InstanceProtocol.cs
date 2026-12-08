@@ -980,6 +980,22 @@ public static class InstanceProtocol
             // u16 id, u32 BE, u16 BE n, n * u32 BE (salvage box open, writer 0x141fa3bf0 → 0x141faa4a0).
             case InstanceShop.OpenSalvageBoxId:
                 return MeasureSalvageBox(data, out length);
+            // u16 id, u8 count, count * u16 (writer 0x141fa6890 → 0x141fab0b0, a vector of u16 whose byte length it
+            // writes whole; it throws instead of sending when the count does not fit in one byte).
+            case 0x021f:
+                return Measure021f(data, out length);
+            // u16 id, u32, u16, then a u16 BE length + bytes (writer 0x141fa8cb0 → 0x141faaf20).
+            case 0x02c4:
+                return MeasureBlob16(data, out length, lengthAt: 8);
+            // u16 id, 32 raw bytes, u8, u8, then two compact wstr (writer 0x141fa0c50).
+            case 0x0121:
+                return MeasureWStrList(data, prefixBytes: 36, count: 2, suffixBytes: 0, out length);
+            // u16 id, then three compact wstr (writer 0x141fa1410).
+            case 0x012f:
+                return MeasureWStrList(data, prefixBytes: 2, count: 3, suffixBytes: 0, out length);
+            // u16 id, u32, u32, u32, then a compact wstr with a u8 element count (writer 0x141fa2ea0 → 0x141fac5f0).
+            case 0x0208:
+                return Measure0208(data, out length);
             // u16 id, u8 count, count * u8 (Heist sign contract, writer 0x141fa3d30 → 0x141fab790).
             case 0x0279:
                 return MeasureU8ListMessage(data, prefixBytes: 2, out length);
@@ -1074,18 +1090,82 @@ public static class InstanceProtocol
         return WireMeasure.Ok;
     }
 
-    static WireMeasure MeasureTwoWStrMessage(ReadOnlySpan<byte> data, int suffixBytes, out int length)
+    static WireMeasure MeasureTwoWStrMessage(ReadOnlySpan<byte> data, int suffixBytes, out int length) =>
+        MeasureWStrList(data, prefixBytes: 2, count: 2, suffixBytes, out length);
+
+    /// <summary>Measures <paramref name="count"/> compact wide strings (client writer 0x140e0b250) that follow
+    /// <paramref name="prefixBytes"/> bytes, then <paramref name="suffixBytes"/> more.</summary>
+    static WireMeasure MeasureWStrList(ReadOnlySpan<byte> data, int prefixBytes, int count, int suffixBytes, out int length)
     {
         length = 0;
-        if (data.Length < 2) return WireMeasure.Incomplete;
-        var s1 = LoginReader.TryMeasureWStr(data[2..], out int len1);
-        if (s1 != WireMeasure.Ok) return s1;
-        int secondAt = 2 + len1;
-        var s2 = LoginReader.TryMeasureWStr(data[secondAt..], out int len2);
-        if (s2 != WireMeasure.Ok) return s2;
-        int total = secondAt + len2 + suffixBytes;
+        if (data.Length < prefixBytes) return WireMeasure.Incomplete;
+        int pos = prefixBytes;
+        for (int i = 0; i < count; i++)
+        {
+            var status = LoginReader.TryMeasureWStr(data[pos..], out int textLength);
+            if (status != WireMeasure.Ok) return status;
+            pos += textLength;
+        }
+        int total = pos + suffixBytes;
         if (data.Length < total) return WireMeasure.Incomplete;
         length = total;
+        return WireMeasure.Ok;
+    }
+
+    /// <summary>Measures C→S 0x021f: u16 id, u8 count, then the vector's <c>count * 2</c> bytes.</summary>
+    static WireMeasure Measure021f(ReadOnlySpan<byte> data, out int length)
+    {
+        length = 0;
+        if (data.Length < 3) return WireMeasure.Incomplete;
+        int total = 3 + data[2] * 2;
+        if (data.Length < total) return WireMeasure.Incomplete;
+        length = total;
+        return WireMeasure.Ok;
+    }
+
+    /// <summary>Measures C→S 0x0208: 14 fixed bytes, then a compact wide string whose element count is one byte.</summary>
+    static WireMeasure Measure0208(ReadOnlySpan<byte> data, out int length)
+    {
+        length = 0;
+        if (data.Length < 14) return WireMeasure.Incomplete;
+        var status = MeasureWStr8(data[14..], out int textLength);
+        if (status != WireMeasure.Ok) return status;
+        length = 14 + textLength;
+        return WireMeasure.Ok;
+    }
+
+    /// <summary>Measures a compact wide string with a one-byte element count (client writer 0x141fac5f0, the u8 sibling
+    /// of 0x140e0b250): the count, then per element one byte (tag &lt; 0x80), three bytes (0x80 + UTF-16 unit LE) or five
+    /// bytes (0xC0 + code point u32 LE). A surrogate pair is one element and one 0xC0 code point, and a lone surrogate is
+    /// 0x80 + 0xFFFD, so 0xC0 never carries a BMP or surrogate code point.</summary>
+    static WireMeasure MeasureWStr8(ReadOnlySpan<byte> data, out int length)
+    {
+        length = 0;
+        if (data.Length < 1) return WireMeasure.Incomplete;
+        int count = data[0];
+        int pos = 1;
+        for (int i = 0; i < count; i++)
+        {
+            if (pos >= data.Length) return WireMeasure.Incomplete;
+            byte tag = data[pos++];
+            if (tag < 0x80) continue;
+            if (tag == 0x80)
+            {
+                if (data.Length - pos < 2) return WireMeasure.Incomplete;
+                ushort unit = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(pos, 2));
+                if (unit is >= 0xD800 and < 0xE000) return WireMeasure.Invalid;
+                pos += 2;
+            }
+            else if (tag == 0xC0)
+            {
+                if (data.Length - pos < 4) return WireMeasure.Incomplete;
+                uint cp = BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(pos, 4));
+                if (cp < 0x10000 || cp > 0x10FFFF) return WireMeasure.Invalid;
+                pos += 4;
+            }
+            else return WireMeasure.Invalid;
+        }
+        length = pos;
         return WireMeasure.Ok;
     }
 
@@ -1099,11 +1179,11 @@ public static class InstanceProtocol
         return WireMeasure.Ok;
     }
 
-    static WireMeasure MeasureBlob16(ReadOnlySpan<byte> data, out int length)
+    static WireMeasure MeasureBlob16(ReadOnlySpan<byte> data, out int length, int lengthAt = 2)
     {
         length = 0;
-        if (data.Length < 4) return WireMeasure.Incomplete;
-        int total = 4 + BinaryPrimitives.ReadUInt16BigEndian(data[2..]);
+        if (data.Length < lengthAt + 2) return WireMeasure.Incomplete;
+        int total = lengthAt + 2 + BinaryPrimitives.ReadUInt16BigEndian(data[lengthAt..]);
         if (data.Length < total) return WireMeasure.Incomplete;
         length = total;
         return WireMeasure.Ok;

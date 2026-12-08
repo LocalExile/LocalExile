@@ -13,10 +13,14 @@ public static partial class Game
         if (!player.Character.Hardcore || player.PlayerLife != 0 || player.Character.HardcoreDeathRecorded) return;
         string name = CharacterName(player);
         player.Character.HardcoreDeathRecorded = true;
-        player.PendingTransfer = null;
+        // A death while an area change is in flight cancels the move through the transfer's own failure path; nulling the
+        // ticket alone left LeavingArea set, so the death screen and Resurrect did nothing.
+        _ = CancelAreaChange(player);
         Saves.Atomically(() =>
         {
             ItemsOf(player).SaveUnsaved();
+            // If an area transfer had already retired vitals, resume with life 0 atomically alongside the HC death mark.
+            ResumeVitalsAfterFailedTransfer(player);
             // Loading the save includes the pending XP total, so this saves it without consuming its retry buffer.
             CharacterSaves.ClearActiveAuras(name);
             CharacterSaves.SetPetrifiedBlood(name, false);

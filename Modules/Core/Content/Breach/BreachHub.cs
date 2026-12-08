@@ -173,7 +173,8 @@ public static class BreachHub
 
     public static async Task VisitMonasteryAsync(Player player, string why)
     {
-        if (player.Closed || player.LeavingArea || player.PendingTransfer is not null) return;
+        if (player.Closed || player.LeavingArea || player.PendingTransfer is not null
+            || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded) return;
         if (!player.Character.LeagueQuestFlags.Contains(LqfLeagueAreaUnlocked))
         {
             await PlayerOf(player).Tell("Complete a Breach encounter in Act 6 or Maps to unlock the Monastery of the Keepers.");
@@ -346,7 +347,12 @@ public static class BreachHub
             hs.LockerReach = 10;
             hs.LockerOpen = true;
             hs.IsHideoutLocker = true;
+            player.BenchOpen = false;
+            player.StashOpen = false;
+            player.GuildStashOpen = false;
+            player.TradeStashOpen = false;
             player.ModuleWindow = BreachLocker.LockerWindow;
+            player.ModuleWindowAnchor = (BreachLocker.LockerWindow, hs.LockerAt.X, hs.LockerAt.Y);
             await SetStateAsync(player, hideoutLocker, BreachLocker.HideoutLockerType, HideoutLockerStates, "open", 1);
             await OpenLockerUiAsync(module, player, hideoutLocker);
             return true;
@@ -360,7 +366,12 @@ public static class BreachHub
             if (!await world.WalkUpTo(state.LockerAt.X, state.LockerAt.Y, state.LockerReach, at)) return true;
             state.LockerOpen = true;
             state.IsHideoutLocker = false;
+            player.BenchOpen = false;
+            player.StashOpen = false;
+            player.GuildStashOpen = false;
+            player.TradeStashOpen = false;
             player.ModuleWindow = BreachLocker.LockerWindow;
+            player.ModuleWindowAnchor = (BreachLocker.LockerWindow, state.LockerAt.X, state.LockerAt.Y);
             await SetStateAsync(player, state.LockerId, BreachLocker.GraftLockerType, LockerStates, "open", 1);
             await OpenLockerUiAsync(module, player, state.LockerId);
             return true;
@@ -374,7 +385,12 @@ public static class BreachHub
                 await SetLeagueQuestFlags(player, [LqfMonasteryFirstTreeOpen]);
             await BreachHiveblood.SyncAsync(player, "open Genesis Tree");
             await BreachGenesisTree.SyncStateAsync(player, "open Genesis Tree");
+            player.BenchOpen = false;
+            player.StashOpen = false;
+            player.GuildStashOpen = false;
+            player.TradeStashOpen = false;
             player.ModuleWindow = TreeWindow;
+            player.ModuleWindowAnchor = (TreeWindow, state.TreeAt.X, state.TreeAt.Y);
             await modPlayer.Send(InstanceWaypoints.OpenUi(TreeUiKind),
                 $"0x007b open Genesis Tree (kind 0x{TreeUiKind:x2}) at TreeTree 0x{state.TreeId:x}");
             return true;
@@ -440,7 +456,11 @@ public static class BreachHub
         if (player.ModuleWindow == BreachLocker.LockerWindow && dx * dx + dy * dy <= far * far) return;
 
         state.LockerOpen = false;
-        if (player.ModuleWindow == BreachLocker.LockerWindow) player.ModuleWindow = null;
+        if (player.ModuleWindow == BreachLocker.LockerWindow)
+        {
+            player.ModuleWindow = null;
+            player.ModuleWindowAnchor = null;
+        }
         string type = state.IsHideoutLocker ? BreachLocker.HideoutLockerType : BreachLocker.GraftLockerType;
         var sm = state.IsHideoutLocker ? HideoutLockerStates : LockerStates;
         await SetStateAsync(player, state.LockerId, type, sm, "open", 0);

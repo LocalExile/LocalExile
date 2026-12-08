@@ -19,6 +19,14 @@ public static class FlaskCharges
     public static Item WhenEquipped(Item flask, bool safeArea) =>
         FullShortcut || safeArea || flask.Charges == 0 ? flask : flask with { Charges = 0 };
 
+    /// <summary>A flask put on the flask bar: in a hostile area it starts at zero charges (unless
+    /// <see cref="FullShortcut"/> is set); in a town or hideout with <paramref name="refillInSafeArea"/> enabled
+    /// it refills up to <paramref name="maxCharges"/>.</summary>
+    public static Item WhenEquipped(Item flask, bool safeArea, int maxCharges, bool refillInSafeArea) =>
+        safeArea
+            ? (refillInSafeArea && maxCharges > flask.Charges ? flask with { Charges = maxCharges } : flask)
+            : WhenEquipped(flask, safeArea: false);
+
     /// <summary>What a normal monster's kill gives (poewiki: "a normal monster grants 1 charge").</summary>
     public const double KillBase = 1;
 

@@ -128,7 +128,7 @@ static class ChatPresence
 
     public static void Clear(Player player, string why)
     {
-        if (why != "disconnected") return;
+        if (why is not ("disconnected" or "left the area")) return;
         string name = CharacterName(player);
         if (!player.LeavingArea && player.PendingTransfer is null)
         {
@@ -141,7 +141,7 @@ static class ChatPresence
     static async Task ClearIfNotReturned(Player leaving, string name)
     {
         await Task.Delay(TransferGrace);
-        if (InGame.Keys.Any(p => !ReferenceEquals(p, leaving) && !p.Closed
+        if (!leaving.Closed || InGame.Keys.Any(p => !ReferenceEquals(p, leaving) && !p.Closed
             && string.Equals(CharacterName(p), name, StringComparison.OrdinalIgnoreCase)))
             return;
         Table.TryRemove(name, out _);

@@ -72,9 +72,8 @@ public static class BetrayalPlan
         if (normalChance <= 0) return false;
         long chance;
         if (forced is int test) chance = test;
-        else
+        else if (isMap)
         {
-            if (!isMap) return false;
             if (S(Stat.MapBetrayalLeague) > 0) return true;
             int baseChance = S(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0
                 ? 0
@@ -83,6 +82,15 @@ public static class BetrayalPlan
                 + S(Stat.MapLeagueContentAdditionalChancePct)
                 + S(Stat.MapMasterMissionJunPctChance);
             chance = Math.Max(0L, chance) * Math.Max(0L, 100L + S(Stat.MapMasterMissionJunChancePlusPct)) / 100;
+        }
+        else
+        {
+            if (areaId is "2_9_3" or "2_9_5"
+                && Program.ActingPlayer.Value is { } actor
+                && !actor.Character.HasQuestFlag(BetrayalEncounter.CompleteFlag)
+                && !actor.Character.LeagueQuestFlags.Contains(BetrayalEncounter.JunTutorialCompleteLeagueFlag))
+                return true;
+            chance = hardMode ? LeagueChances.Current.ChanceOf(areaId, LeagueRow, alternate: true).Chance : normalChance;
         }
         chance = Math.Clamp(chance, 0L, 100L);
         return chance >= 1 && (chance >= 100 || rng.Next(100) < chance);

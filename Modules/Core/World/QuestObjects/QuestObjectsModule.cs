@@ -263,7 +263,7 @@ public sealed class QuestObjectsModule : IModule
         {
             if (use.TargetId == WaypointCatalog.ObjectId && InstanceEvents.RunAreaWaypoint(player, player.Layout.Waypoint) is not null)
             {
-                bool nonTown = WaypointCatalog.Areas.Find(player.Layout.Hash) is not { IsTown: true };
+                bool nonTown = !WaypointCatalog.Areas.IsTown(player.Layout.Hash);
                 await SyncWaypointTutorial(player, usedWaypoint: nonTown);
                 return false;
             }

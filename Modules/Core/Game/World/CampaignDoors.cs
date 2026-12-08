@@ -29,7 +29,12 @@ public static class CampaignDoors
         public readonly SemaphoreSlim Gate = new(1, 1);
         public List<Door>? Doors;
         public readonly Dictionary<uint, bool> Shown = [];
+        public int RemainingSmashables;
     }
+
+    internal static bool HasRemainingSmashables(Player player) =>
+        player.Instance is { } instance && Areas.TryGetValue(instance, out var area)
+        && Volatile.Read(ref area.RemainingSmashables) > 0;
 
     static Dictionary<string, DoorDef> Supported = new(StringComparer.OrdinalIgnoreCase);
     static readonly RuleTable<InstanceState, Area> Areas = new();
@@ -97,7 +102,16 @@ public static class CampaignDoors
         await area.Gate.WaitAsync();
         try
         {
-            area.Doors ??= Plan(player, level);
+            if (area.Doors is null)
+            {
+                area.Doors = Plan(player, level);
+                int smashables = 0;
+                foreach (var d in area.Doors)
+                    if (Supported.TryGetValue(d.Type, out var ddef) && ddef.IsSmashable
+                        && !player.Instance.Transitioned(d.Type, d.X, d.Y))
+                        smashables++;
+                Volatile.Write(ref area.RemainingSmashables, smashables);
+            }
             foreach (var door in area.Doors)
                 await Present(player, area, door);
         }
@@ -289,6 +303,7 @@ public static class CampaignDoors
     static async Task OpenDoorLocked(Player player, Area area, Door door, DoorDef def)
     {
         if (!player.Instance.Transition(door.Type, door.X, door.Y)) return;
+        if (def.IsSmashable) Interlocked.Decrement(ref area.RemainingSmashables);
         if (def.StateMachine is { } sm)
         {
             await SendWorldRecord(player, door.Id,
@@ -313,18 +328,57 @@ public static class CampaignDoors
     }
 
     /// <summary>GameEvents.SkillCast: attacks/casts within reach break nearby Smashable and SmashableNoHighlight doors (transition_on_damage_taken).</summary>
-    public static async Task BreakSmashablesNear(Player player, (int X, int Y) from)
+    public static Task BreakSmashablesNear(Player player, (int X, int Y) from) =>
+        BreakSmashablesNear(player, from, SmashReach);
+
+    /// <summary>Breaks nearby Smashable and SmashableNoHighlight doors within <paramref name="radius"/> (expanded to cover each door's own footprint).</summary>
+    public static async Task BreakSmashablesNear(Player player, (int X, int Y) from, int radius)
     {
         if (player.Instance is null || player.Closed || player.LeavingArea || player.PlayerLife == 0
-            || !Areas.TryGetValue(player.Instance, out var area) || area.Doors is not { Count: > 0 } doors)
+            || !Areas.TryGetValue(player.Instance, out var area)
+            || Volatile.Read(ref area.RemainingSmashables) <= 0
+            || area.Doors is not { Count: > 0 } doors)
             return;
         List<(Door Door, DoorDef Def)>? candidates = null;
         foreach (var d in doors)
         {
             if (!Supported.TryGetValue(d.Type, out var ddef) || !ddef.IsSmashable) continue;
             if (player.Instance.Transitioned(d.Type, d.X, d.Y)) continue;
+            int reach = Math.Max(radius, ddef.Size + 2);
             long dx = d.X - from.X, dy = d.Y - from.Y;
-            if (dx * dx + dy * dy <= (long)SmashReach * SmashReach)
+            if (dx * dx + dy * dy <= (long)reach * reach)
+                (candidates ??= []).Add((d, ddef));
+        }
+        if (candidates is null) return;
+        await area.Gate.WaitAsync();
+        try
+        {
+            if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+            foreach (var (door, def) in candidates)
+                await OpenDoorLocked(player, area, door, def);
+        }
+        finally { area.Gate.Release(); }
+    }
+
+    internal static async Task BreakSmashablesAlongSegment(Player player, (int X, int Y) from, (int X, int Y) to, int radius)
+    {
+        if (player.Instance is null || player.Closed || player.LeavingArea || player.PlayerLife == 0
+            || !Areas.TryGetValue(player.Instance, out var area)
+            || Volatile.Read(ref area.RemainingSmashables) <= 0
+            || area.Doors is not { Count: > 0 } doors)
+            return;
+        double segDx = to.X - from.X, segDy = to.Y - from.Y;
+        double lenSq = segDx * segDx + segDy * segDy;
+        List<(Door Door, DoorDef Def)>? candidates = null;
+        foreach (var d in doors)
+        {
+            if (!Supported.TryGetValue(d.Type, out var ddef) || !ddef.IsSmashable) continue;
+            if (player.Instance.Transitioned(d.Type, d.X, d.Y)) continue;
+            double t = lenSq > 0 ? Math.Clamp(((d.X - from.X) * segDx + (d.Y - from.Y) * segDy) / lenSq, 0.0, 1.0) : 0.0;
+            double px = from.X + segDx * t, py = from.Y + segDy * t;
+            double dx = d.X - px, dy = d.Y - py;
+            int reach = Math.Max(radius, ddef.Size + 2);
+            if (dx * dx + dy * dy <= (double)reach * reach)
                 (candidates ??= []).Add((d, ddef));
         }
         if (candidates is null) return;

@@ -3,7 +3,8 @@ using GameServer.Core.Protocol.Instance;
 
 /// <summary>
 /// Which Animation.dat row a skill's action asks its actor's .act for, and the clip a weapon-stanced monster (a Rogue
-/// Exile, whose .act has stances as the character classes' do) plays for it, with its contact.
+/// Exile, whose .act has stances as the character classes' do) plays for it, with its contact. A lockstep player's action
+/// is timed from the clip its class ACT gives the row (<see cref="AnimationContacts.ActionClip"/>).
 /// <para>The row is the action class's, read from the client's code by <c>scripts/re/action_animations.py</c>
 /// (ActiveSkills.ActionType names the class): the start of each passes a row to the projectile (0x141ba58f0), attack
 /// (0x141b58830, 0x141c9af80), melee (0x141c9b060) or bow and thrown (0x141b720e0: GrantedEffects.Animation, else the
@@ -31,6 +32,14 @@ public static class SkillAnimations
         ["Flamethrower"] = "CastFast", ["FrostBolt"] = "SpellProjectileCold", ["IceSpear"] = "SpellProjectileCold",
         ["LightningProjectileTrap"] = "SpellProjectile", ["ShadowProjectiles"] = "ShadowProjectiles",
         ["Siphon"] = "SpellProjectileChaos", ["Spark"] = "SpellProjectileLightning",
+        ["ArcticBreath"] = "SpellProjectileCold", ["ColdProjectileMine"] = "SpellProjectile",
+        ["ElementalProjectiles"] = "ShadowProjectiles", ["Ember"] = "SpellProjectileUpwardFire",
+        ["FireMortar"] = "SpellProjectileUpwardFire", ["FreezingPulse"] = "SpellProjectileCold",
+        ["FrozenSphere"] = "SpellProjectile", ["GraftSkillTulIceMortar"] = "SpellProjectile",
+        ["GraftTulTornadoProjectile"] = "SpellProjectile", ["Icefire"] = "SpellProjectile",
+        ["MortarBarrageMine"] = "SpellProjectile", ["Riptide"] = "SpellProjectile", ["ShadowBlades"] = "Throw",
+        ["Soulfeast"] = "SpellProjectileUpwardChaos", ["Soulrend"] = "SpellProjectileChaos",
+        ["StaticTether"] = "SpellProjectileLightning",
         // The spell base's virtual +0x4e0.
         ["Arc"] = "SpellProjectileLightning", ["BloodRage"] = "SpellBuffFast", ["ChargedBlast"] = "CastFast",
         ["ColdSnap"] = "SpellAreaOfEffectCold", ["Contagion"] = "SpellAreaOfEffectChaos", ["CorpseErruption"] = "SpellAreaOfEffect",
@@ -54,17 +63,124 @@ public static class SkillAnimations
         ["ColdWeakness"] = "SpellAreaOfEffect", ["ElementalWeakness"] = "SpellAreaOfEffect", ["Enfeeble"] = "SpellAreaOfEffect",
         ["FireWeakness"] = "SpellAreaOfEffect", ["LightningWeakness"] = "SpellAreaOfEffect",
         ["ProjectileWeakness"] = "SpellAreaOfEffect", ["TemporalChains"] = "SpellAreaOfEffect", ["Vulnerability"] = "SpellAreaOfEffect",
+        ["AbsolutionBlast"] = "SpellAreaOfEffect", ["AlchemistsMark"] = "SpellAreaOfEffect",
+        ["AnimateArmour"] = "SpellAreaOfEffect", ["AnimateWeapon"] = "SpellAreaOfEffect",
+        ["ArcaneCloak"] = "SpellBuffFast", ["ArmourEvasionBanner"] = "SpellAreaOfEffect",
+        ["Automation"] = "SpellAreaOfEffect", ["Berserk"] = "SpellBuffFast", ["BlackHole"] = "SpellAreaOfEffect",
+        ["BladeBurst"] = "SpellAreaOfEffect", ["BlightChannel"] = "SpellAreaOfEffect",
+        ["BloodSandArmour"] = "SpellAreaOfEffect", ["BloodSandStance"] = "SpellAreaOfEffect",
+        ["BloodScythe"] = "SpellAreaOfEffect", ["BloodSurge"] = "SpellBuffFast",
+        ["BloodTendrils"] = "SpellProjectileLightning", ["BloodstainedBanner"] = "SpellAreaOfEffect",
+        ["BoneArmour"] = "SpellBuffFast", ["BulwarkLink"] = "SpellBuffFast", ["CallMercenary"] = "SpellAreaOfEffect",
+        ["CallToArms"] = "SpellAreaOfEffect", ["CastAuraAccuracyAndCrit"] = "SpellAreaOfEffect",
+        ["CastAuraBlinding"] = "SpellAreaOfEffect", ["CastAuraChaosDegenUnique"] = "SpellBuffChaos",
+        ["CastAuraDamageOverTime"] = "SpellAreaOfEffect", ["CastAuraElementalResistances"] = "SpellAreaOfEffect",
+        ["CastAuraManaRegen"] = "SpellAreaOfEffect", ["CastAuraSpellDamage"] = "SpellAreaOfEffect",
+        ["CataclysmSigil"] = "SpellAreaOfEffect", ["ChaosWeakness"] = "SpellAreaOfEffect",
+        ["Chronomancer"] = "SpellAreaOfEffect", ["CircleOfPower"] = "SpellAreaOfEffect",
+        ["ConduitSigil"] = "SpellAreaOfEffect", ["Convocation"] = "SpellBuff",
+        ["CorrosiveShroud"] = "SpellAreaOfEffect", ["CriticalLink"] = "SpellBuffFast",
+        ["CriticalWeakness"] = "SpellAreaOfEffect", ["DamageInfusion"] = "SpellAreaOfEffect",
+        ["DarkRitual"] = "SpellAreaOfEffectChaos", ["DetonateDeadNew"] = "SpellAreaOfEffect",
+        ["DetonateMines"] = "SpellAreaOfEffect", ["Discharge"] = "SpellAreaOfEffect",
+        ["Disintegrate"] = "SpellProjectileLightning", ["DivineTempest"] = "SpellAreaOfEffect",
+        ["DoomBlast"] = "SpellAreaOfEffectChaos", ["Envy"] = "SpellAreaOfEffect",
+        ["ExpandingFireCone"] = "SpellAreaOfEffect", ["ExplodingPoisonToad"] = "SpellAreaOfEffect",
+        ["FireBeam"] = "SpellAreaOfEffect", ["FireWeapon"] = "SpellBuffFire", ["Firewall"] = "SpellAreaOfEffect",
+        ["FlameLink"] = "SpellBuffFast", ["FlameWhip"] = "SpellProjectileFire",
+        ["FlameblastChannelled"] = "SpellAreaOfEffect", ["FlamethrowerTrap"] = "SpellAreaOfEffectFire",
+        ["FrostBomb"] = "SpellAreaOfEffectCold", ["FrostGlobe"] = "SpellAreaOfEffect",
+        ["GlacialCascadeNew"] = "SpellProjectileCold", ["GraftSkillApplyBuffToOwner"] = "SpellAreaOfEffect",
+        ["GraftSkillEshLightningHands"] = "SpellAreaOfEffect", ["GraftSkillEshLightningRing"] = "SpellAreaOfEffect",
+        ["GraftSkillTulSummonSpiderHands"] = "SpellAreaOfEffect", ["HardQuickDodge"] = "SpellAreaOfEffect",
+        ["HeavensScourge"] = "SpellAreaOfEffect", ["HeraldOfAgony"] = "SpellBuffChaos",
+        ["HeraldOfAsh"] = "SpellBuffFire", ["HeraldOfIce"] = "SpellBuffCold", ["HeraldOfLight"] = "SpellBuff",
+        ["HeraldOfThunder"] = "SpellBuffLightning", ["IceDash"] = "SpellProjectileCold",
+        ["IceNova"] = "SpellAreaOfEffectCold", ["IceSiphonTrap"] = "SpellAreaOfEffect", ["Ignite"] = "SpellBuffFire",
+        ["ImmolationSigil"] = "SpellAreaOfEffect", ["ImpurityAura"] = "SpellBuff",
+        ["InfernalBolt"] = "SpellAreaOfEffect", ["InfernalCryOnHitExplosion"] = "SpellAreaOfEffect",
+        ["InfernalSwarm"] = "SpellProjectileFire", ["KineticBarrier"] = "SpellAreaOfEffect",
+        ["LightningCircle"] = "SpellAreaOfEffectLightning", ["LightningCloneRetaliation"] = "SpellAreaOfEffect",
+        ["LightningShield"] = "SpellBuffFast", ["LightningTendrilsChannelled"] = "SpellAreaOfEffect",
+        ["LightningTowerTrap"] = "SpellAreaOfEffectLightning", ["MagmaSigil"] = "SpellAreaOfEffect",
+        ["ManaInfusedStaff"] = "SpellBuffFast", ["ManaVoid"] = "SpellAreaOfEffect",
+        ["MineLightningExplosion"] = "SpellAreaOfEffectLightning", ["MinionFocusFire"] = "SpellAreaOfEffect",
+        ["NewBladeVortex"] = "SpellAreaOfEffect", ["NewColdSnap"] = "SpellAreaOfEffectCold",
+        ["NewPhaseRun"] = "SpellBuffFast", ["NewPunishment"] = "SpellAreaOfEffect",
+        ["NewShockNova"] = "SpellAreaOfEffectLightning", ["OfferingBlood"] = "SpellAreaOfEffect",
+        ["OfferingDefensive"] = "SpellAreaOfEffect", ["OfferingSpirit"] = "SpellAreaOfEffect",
+        ["PactOfBeidat"] = "SpellAreaOfEffect", ["PactOfGhorr"] = "SpellAreaOfEffect",
+        ["PactOfKtash"] = "SpellAreaOfEffect", ["PactOfLycia"] = "SpellAreaOfEffect",
+        ["PhysCascadeTrap"] = "SpellAreaOfEffect", ["PoachersMark"] = "SpellAreaOfEffect",
+        ["PrismaticBurst"] = "SpellAreaOfEffect", ["ProjectilePortal"] = "SpellAreaOfEffect",
+        ["PuresteelBanner"] = "SpellAreaOfEffect", ["Purge"] = "SpellAreaOfEffect", ["QuickGuard"] = "SpellBuffFast",
+        ["RainOfBlades"] = "SpellAreaOfEffect", ["RaiseSkeletonChannelled"] = "SpellAreaOfEffect",
+        ["RaiseSpectre"] = "SpellAreaOfEffect", ["RemoraLink"] = "SpellBuffFast",
+        ["RepeatingVaalChargedBlast"] = "SpellAreaOfEffectFire", ["RepeatingVaalDetonateDead"] = "SpellAreaOfEffect",
+        ["Replicate"] = "SpellAreaOfEffect", ["RetaliationHolySpell"] = "SpellAreaOfEffect",
+        ["RighteousBlades"] = "SpellAreaOfEffect", ["RighteousLightning"] = "SpellBuffLightning",
+        ["RingOfIce"] = "RingOfIce", ["RuneDetonate"] = "SpellAreaOfEffect", ["Sanctify"] = "SpellAreaOfEffect",
+        ["ShockEnergyRelease"] = "SpellAreaOfEffectLightning", ["ShrapnelTrap"] = "SpellAreaOfEffect",
+        ["SigilRecall"] = "SpellBuff", ["Skitterbots"] = "SpellAreaOfEffect", ["SmokeMine"] = "SpellAreaOfEffect",
+        ["SoulLink"] = "SpellBuffFast", ["Spellslinger"] = "SpellAreaOfEffect", ["StormBlade"] = "SpellBuff",
+        ["StormBurstNew"] = "SpellAreaOfEffect", ["StormCloud"] = "SpellAreaOfEffect",
+        ["SummonBoneGolem"] = "SpellAreaOfEffect", ["SummonChaosElemental"] = "SpellAreaOfEffect",
+        ["SummonFireElemental"] = "SpellAreaOfEffect", ["SummonLightningElemental"] = "SpellAreaOfEffect",
+        ["SummonReaper"] = "SpellAreaOfEffect", ["SummonRelic"] = "SpellAreaOfEffect",
+        ["SummonRockGolem"] = "SpellAreaOfEffect", ["SummonSacredWisp"] = "SpellAreaOfEffect",
+        ["SummonStupidBeast"] = "SpellAreaOfEffect", ["SummonVoodooDoll"] = "SpellAreaOfEffect",
+        ["SupportBluntShockwave"] = "SpellAreaOfEffect", ["TeslaSphere"] = "SpellBuffLightning",
+        ["ToggleBuff"] = "SpellBuff", ["Tornado"] = "SpellAreaOfEffect", ["TotemAuraLifeRegen"] = "SpellAreaOfEffect",
+        ["TotemConsumeCorpse"] = "SpellAreaOfEffect", ["TotemTaunt"] = "SpellBuff",
+        ["TownPortal"] = "SpellAreaOfEffect", ["TrapConvert"] = "SpellAreaOfEffect",
+        ["TrapIceRune"] = "SpellAreaOfEffectCold", ["TriggerLink"] = "SpellBuffFast",
+        ["TriggerSigil"] = "SpellAreaOfEffect", ["TriggeredLivingLightning"] = "SpellAreaOfEffect",
+        ["UpgradeMinion"] = "SpellAreaOfEffectLightning", ["VaalArcticArmour"] = "SpellAreaOfEffect",
+        ["VaalAuraElementalDamageHealing"] = "SpellBuff", ["VaalAuraEnergyShield"] = "SpellBuff",
+        ["VaalAuraNoManaCost"] = "SpellBuff", ["VaalBladeVortex"] = "SpellAreaOfEffect",
+        ["VaalBlight"] = "SpellAreaOfEffectChaos", ["VaalBloodScythe"] = "SpellAreaOfEffect",
+        ["VaalBreach"] = "SpellAreaOfEffect", ["VaalLightningWarp"] = "SpellAreaOfEffectLightning",
+        ["VaalOfferingOffensive"] = "SpellAreaOfEffect", ["VaalRighteousFireDuration"] = "SpellAreaOfEffect",
+        ["VanishingAmbush"] = "Throw", ["ViciousHexExplosion"] = "SpellAreaOfEffect",
+        ["Voidburst"] = "SpellAreaOfEffect", ["Vortex"] = "SpellAreaOfEffect", ["WaterSphere"] = "SpellAreaOfEffect",
+        ["WitherChannelled"] = "SpellAreaOfEffect", ["ZanaInfluenceNova"] = "SpellAreaOfEffect",
         // Attacks (0x141b58830; Dual Strike through 0x141c9af80).
         ["BlastRain"] = "BlastRain", ["BloodSpears"] = "GroundSlam", ["Cleave"] = "Cleave", ["CloneShot"] = "CloneShot",
         ["DualStrike"] = "DualStrike", ["GeometryAttack"] = "GroundSlam", ["GroundSlam"] = "GroundSlam", ["IceCrash_"] = "GroundSlam",
         ["LeapSlam"] = "LeapSlam", ["QuakeSlam"] = "GroundSlam", ["RainOfArrows"] = "RainOfArrows", ["RainOfSpores"] = "RainOfSpores",
         ["Reave"] = "Melee", ["ShockwaveSlam"] = "GroundSlam", ["UtulaRemoteSlam"] = "GroundSlam", ["VaalGroundSlam"] = "GroundSlam",
+        ["AncestorTotemSlam"] = "GroundSlam", ["AncestorTotemSlash"] = "GroundSlam", ["Bladestorm"] = "Sweep",
+        ["ChainGrab"] = "ChainStrikeThrow", ["CrystalFallSlam"] = "GroundSlam", ["DecoyShot"] = "CloneShot",
+        ["DiscorectangleSlam"] = "GroundSlam", ["DiscusSlam"] = "ThrowOff",
+        ["DistanceScaledGroundSlam"] = "GroundSlam", ["DoomArrow"] = "RainOfArrows",
+        ["EnduranceChargeSlam"] = "GroundSlam", ["ExpandingRainOfArrows"] = "RainOfArrows",
+        ["GraftSkillUulNetolGraftHandSlam"] = "Melee", ["GraftSkillXophFlamePillars"] = "SpellProjectile",
+        ["GraftUulNetolBoneSpires"] = "Melee", ["GraftXophFireGeysers"] = "Melee", ["HolyHammers"] = "GroundSlam",
+        ["HolyPath"] = "GroundSlam", ["InfernalSweep"] = "Sweep", ["KineticInstability_"] = "BlastRain",
+        ["KineticRain"] = "BlastRain", ["LightningSlam"] = "GroundSlam", ["NapalmArrows"] = "BlastRain",
+        ["NewSunder"] = "GroundSlam", ["PrismaticRain"] = "RainOfArrows", ["RageSlash"] = "Sweep",
+        ["RendingSteel"] = "Cleave", ["RetaliationHandOfJustice"] = "GroundSlamOffhand",
+        ["RetaliationIceWave"] = "ShieldBash", ["RetaliationLightningWave"] = "ShieldBash",
+        ["RetaliationShieldEvisceration"] = "GroundSlam", ["RetaliationWeaponStorm"] = "DualStrike",
+        ["ShieldWaves"] = "ShieldBash", ["SpikeSlam"] = "GroundSlam", ["Sweep"] = "Sweep", ["SweepAltX"] = "HolySweep",
+        ["TotemMortar"] = "RainOfSpores", ["VaalAncestralWarchief"] = "GroundSlam",
+        ["VaalDistanceScaledGroundSlam"] = "GroundSlam", ["VaalEarthquakeFootstep"] = "GroundSlam",
+        ["VolcanicSlam"] = "GroundSlam", ["WeaponTrap"] = "SpellAreaOfEffect", ["Windstorm"] = "RainOfArrows",
         // The melee family (0x141c9b060).
         ["DoubleStrike"] = "DoubleStrike", ["ElementalHit"] = "Melee", ["Frenzy"] = "Frenzy", ["GlacialHammer"] = "GlacialHammer",
         ["HeavyStrike"] = "HeavyStrike", ["LightningStrike"] = "Melee", ["Melee"] = "Melee", ["Puncture"] = "Puncture",
         ["StaticStrike"] = "Melee", ["VaalGlacialHammer"] = "HeavyStrike",
+        ["Backstab"] = "Melee", ["ComboStrike"] = "Melee", ["ConversionStrike"] = "Melee",
+        ["ElementalStrike"] = "Melee", ["Fortify"] = "Melee", ["HolyStrike"] = "GlacialHammer",
+        ["InfernalBlowNew"] = "Melee", ["MambaStrike"] = "Melee", ["SerpentStrike"] = "Melee",
+        ["SliceAndDice"] = "SliceAndDice", ["Smite"] = "GroundSlam", ["StaticStrikeNew"] = "Melee",
+        ["TotemAncestorMelee"] = "Melee", ["TraumaStrike"] = "HeavyStrike", ["VaalDoubleStrikeTwo"] = "DoubleStrike",
+        ["VaalHeavyStrike"] = "HeavyStrike", ["VaalNewLightningStrike"] = "Melee",
         // War cries (+0x4d8).
         ["EnduringCry"] = "Warcry", ["AbyssalCry"] = "SpellBuffFast",
+        ["AncestralCry"] = "Warcry", ["DivineCry"] = "Warcry", ["DoubleCry"] = "Warcry", ["InfernalCry"] = "Warcry",
+        ["IntimidatingCry"] = "Warcry", ["RallyingCryNew"] = "Warcry", ["RetaliationRageWarcry"] = "Warcry",
+        ["SeismicCry"] = "Warcry",
     };
 
     /// <summary>Bow and thrown attacks (0x141b720e0): the skill's GrantedEffects.Animation, else this row.</summary>
@@ -73,6 +189,15 @@ public static class SkillAnimations
         ["Barrage"] = "Melee", ["BurningArrow"] = "Melee", ["CausticArrow"] = "Melee", ["ClusterBurst"] = "Melee",
         ["IceShot"] = "Melee", ["LightningArrow"] = "Melee", ["TetheringArrow"] = "Melee", ["ThrownWeaponProjectile"] = "Melee",
         ["TornadoShot"] = "Melee", ["TotemSnipe"] = "Snipe",
+        ["CobraLash"] = "Throw", ["CoilingAssault"] = "CoilingAssault", ["ExplosiveArrow"] = "Melee",
+        ["ImpactingSteel"] = "Throw", ["KineticFusillade"] = "Melee", ["KineticShell"] = "Melee",
+        ["LancingSteelNew_"] = "Puncture", ["MiniTornadoes"] = "Melee", ["OilArrow"] = "Melee",
+        ["PowerShot"] = "SpellAreaOfEffect", ["ShatteringSteel"] = "Puncture", ["ShrapnelShot"] = "Melee",
+        ["SnappingAdder"] = "Throw", ["SplitArrow"] = "Melee", ["ThrowFlask"] = "ThrowOff",
+        ["ThrowFlaskPoison"] = "ThrowOff", ["ThrownShieldProjectile"] = "ThrowOff", ["TotemShotgun"] = "Melee",
+        ["VaalCausticArrow"] = "Melee", ["VaalIceShot"] = "Melee", ["VaalLightningArrow"] = "Melee",
+        ["VaalThrownWeapon"] = "Melee", ["VirulentArrow"] = "Puncture", ["WandTeleport"] = "SpellProjectile",
+        ["ZigZagProjectile"] = "Melee",
     };
 
     /// <summary>The Animation.dat Id the skill's action asks the actor for; null for an action not read (a channel, a walk,
@@ -99,9 +224,16 @@ public static class SkillAnimations
     /// <summary>The .act stance the hands' items select (VisibleItem.Stance is ItemClasses.ItemStance); "" for empty hands.</summary>
     public static string StanceName(IReadOnlyList<VisibleItem> held)
     {
+        byte Of(byte slot) => held.FirstOrDefault(h => h.Slot == slot) is { Stance: var s } ? s : (byte)0xff;
+        return StanceName(Of(0), Of(1));
+    }
+
+    /// <summary>The .act stance two hands' ItemStances rows select (0xff for an empty hand): main hand first.</summary>
+    public static string StanceName(byte mainHand, byte offHand)
+    {
         var names = StanceNames;
-        string Name(byte slot) => held.FirstOrDefault(h => h.Slot == slot) is { Stance: var s and not 0xff } && s < names.Count ? names[s] : "";
-        return Name(0) + Name(1);
+        string Name(byte s) => s < names.Count ? names[s] : "";
+        return Name(mainHand) + Name(offHand);
     }
 
     /// <summary>The clip a stanced monster plays for the action, chosen as the client chooses one (the native selector seeded
@@ -118,7 +250,7 @@ public static class SkillAnimations
     /// <summary>Whether the variety's .act has stances (monster_stances lists it).</summary>
     public static bool IsStanced(string varietyId) => Stanced.ContainsKey(varietyId);
 
-    static List<string> StanceNames = default!;
+    static List<string> StanceNames = [];
 
     static string? ActionType(int effect) => SkillCatalog.ActionTypeId(effect);
 

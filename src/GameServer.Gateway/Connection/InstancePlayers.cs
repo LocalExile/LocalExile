@@ -12,14 +12,43 @@ public sealed record FortificationShare(int ChampionFortification, int ChampionR
 public sealed class InstancePresence
 {
     readonly System.Collections.Concurrent.ConcurrentDictionary<uint, Player> _players = new();
-    public void AddPlayer(Player player) => _players[player.Id] = player;
-    public void RemovePlayer(uint id) => _players.TryRemove(id, out _);
+    readonly System.Collections.Concurrent.ConcurrentDictionary<uint, Player> _transferring = new();
+    public void AddPlayer(Player player)
+    {
+        _transferring.TryRemove(player.Id, out _);
+        _players[player.Id] = player;
+    }
+    public void RemovePlayer(uint id)
+    {
+        if (_players.TryRemove(id, out var removed) && !removed.Closed && removed.LeavingArea)
+            _transferring[id] = removed;
+        else if (_transferring.TryGetValue(id, out var existing) && (existing.Closed || !existing.LeavingArea))
+            _transferring.TryRemove(new KeyValuePair<uint, Player>(id, existing));
+    }
     /// <summary>The players in game here now, but <paramref name="id"/>.</summary>
     public Player[] PlayersExcept(uint id) =>
         _players.IsEmpty || (_players.Count == 1 && _players.ContainsKey(id))
             ? []
             : [.. _players.Values.Where(p => p.Id != id && InGame(p))];
     public Player? Player(uint id) => _players.TryGetValue(id, out var p) && InGame(p) ? p : null;
+    /// <summary>Whether another player of this instance is in the middle of an area change: it is leaving, so the players
+    /// in game do not list it, but the instance's shared clock must not be stopped under it (its transfer's timers and
+    /// frame work run on that clock).</summary>
+    public bool TransferInFlight(uint exceptId)
+    {
+        foreach (var (_, p) in _players)
+            if (p.Id != exceptId && !p.Closed && p.LeavingArea) return true;
+        foreach (var kv in _transferring)
+        {
+            if (kv.Value.Closed || !kv.Value.LeavingArea)
+            {
+                _transferring.TryRemove(kv);
+                continue;
+            }
+            if (kv.Key != exceptId) return true;
+        }
+        return false;
+    }
     /// <summary>The players in game here now, one by one (no array built; for per-drop loops).</summary>
     public IEnumerable<Player> InGamePlayers()
     {
