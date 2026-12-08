@@ -28,7 +28,7 @@ public sealed class TimedBlind
     {
         int code = (int)((long)Math.Max(0, rating) * (100 - less) / 100);
         return !Quantities.HasOverrides ? code
-            : (int)Quantities.Of("blind_applied_rating", code, BlindRatingInputs, [rating, less]);
+            : (int)Math.Clamp(Quantities.Of("blind_applied_rating", code, BlindRatingInputs, [rating, less]), 0, int.MaxValue);
     }
     public void Clear() => effects.Clear();
     public (double Seconds, int Less)[] Capture(double now)

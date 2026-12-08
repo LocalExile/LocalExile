@@ -40,14 +40,14 @@ public static class SkillAttackTiming
     public static int FinalSpeedPercent(int increased, double more)
     {
         int code = Math.Max(-99, (int)MathF.Round((increased + 100) * (float)more - 100, MidpointRounding.AwayFromZero));
-        return !Quantities.HasOverrides ? code : (int)Quantities.OfDouble("attack_final_speed_pct", code, FinalSpeedInputs, [increased, more]);
+        return !Quantities.HasOverrides ? code : (int)Math.Clamp(Quantities.OfDouble("attack_final_speed_pct", code, FinalSpeedInputs, [increased, more]), -99, int.MaxValue);
     }
 
     /// <summary>The item duration already includes local attack speed; additional time joins it afterwards.</summary>
     public static int BaseMilliseconds(int weaponLocalMs, int additionalMilliseconds = 0)
     {
         int code = (int)Math.Clamp((long)Math.Max(1, weaponLocalMs) + additionalMilliseconds, 1, int.MaxValue);
-        return !Quantities.HasOverrides ? code : (int)Quantities.Of("attack_base_milliseconds", code, BaseMsInputs, [weaponLocalMs, additionalMilliseconds]);
+        return !Quantities.HasOverrides ? code : (int)Math.Clamp(Quantities.Of("attack_base_milliseconds", code, BaseMsInputs, [weaponLocalMs, additionalMilliseconds]), 1, int.MaxValue);
     }
 
     public static double Seconds(int weaponBaseMs, int playerSpeedPercent, int inherentPercent,

@@ -86,7 +86,7 @@ public static partial class Game
         int code = damage <= 0 || threshold <= 0 ? 0
             : (int)Math.Min(a.Cap, Math.Floor(a.Base * Math.Pow(damage / threshold, .4) * Math.Max(0, modifiers)));
         return !Quantities.HasOverrides ? code
-            : (int)Quantities.OfDouble("alternate_ailment_effect", code, AltEffectInputs, [damage, threshold, a.Cap, a.Base, modifiers]);
+            : (int)Math.Clamp(Quantities.OfDouble("alternate_ailment_effect", code, AltEffectInputs, [damage, threshold, a.Cap, a.Base, modifiers]), 0, int.MaxValue);
     }
 
     // The attacker's increased effect (the panel's virtual_X_effect_+%: the ailment's own, its element's and "Non-Damaging
@@ -353,7 +353,7 @@ public static partial class Game
             double mods = AlternateEffectOnSelf(a, playerStats);
             double mag = Math.Min(a.Cap, Math.Floor(instance.Magnitude * mods));
             if (Quantities.HasOverrides)
-                mag = Quantities.OfDouble("alternate_ailment_non_hit_effect", mag, AltNonHitInputs, [a.Cap, instance.Magnitude, mods]);
+                mag = Math.Clamp(Quantities.OfDouble("alternate_ailment_non_hit_effect", mag, AltNonHitInputs, [a.Cap, instance.Magnitude, mods]), 0, a.Cap);
             AlternateOnPlayerLocked(player, a, mag, now, playerStats, random);
         }
     }

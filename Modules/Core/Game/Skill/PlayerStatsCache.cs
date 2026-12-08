@@ -106,6 +106,7 @@ public static partial class Game
         public AreaBuffs.RowChanges? BuffRows;
         public long BuffRowVersion;
         public int WorldRevision;
+        public int QuantitiesVersion;
         public long StatsEventRevision = -1;
         public long PlayerStatSourcesEventRevision = -1;
         public long RequirementAttributeRevision = -1;
@@ -334,14 +335,19 @@ public static partial class Game
                 if (times.Any(t => (t.Now?.Invoke() ?? clock) >= t.At)) { frame.Timed.Remove(step); graph.MarkRule((int)step); }
         if (clock >= frame.MovingCheckAt) PlayerStatInputChanged(player, StatInput.Walk);
         var items = ItemsOfUnread(player);
-        // A world reload can change granted skills and kill rolls on otherwise identical equipment.
+        // A world reload or quantity formula change can affect granted skills, panel derivations, and kill rolls on identical equipment.
         int worldRevision = GameData.Current.Revision;
-        if (!ReferenceEquals(items, frame.Items) || items.Changes != frame.ItemChanges || frame.WorldRevision != worldRevision)
+        int quantitiesVersion = Quantities.Version;
+        bool quantitiesChanged = frame.Items is not null && frame.QuantitiesVersion != quantitiesVersion;
+        if (!ReferenceEquals(items, frame.Items) || items.Changes != frame.ItemChanges
+            || frame.WorldRevision != worldRevision || quantitiesChanged)
         {
             if (frame.Items is not null) graph.MarkInput((int)StatInput.Items);
-            // Reconfigure cached effects even when a world rule changed but its source stat still has the same value.
-            if (frame.WorldRevision != worldRevision) frame.Updated = true;
-            (frame.Items, frame.ItemChanges, frame.WorldRevision) = (items, items.Changes, worldRevision);
+            if (quantitiesChanged)
+                for (int i = 0; i < PlayerSteps.Length; i++) graph.MarkRule(i);
+            // Reconfigure cached effects even when a world rule or quantity override changed while source stats stayed the same.
+            if (frame.WorldRevision != worldRevision || quantitiesChanged) frame.Updated = true;
+            (frame.Items, frame.ItemChanges, frame.WorldRevision, frame.QuantitiesVersion) = (items, items.Changes, worldRevision, quantitiesVersion);
         }
         long statsRev = GameEvents.Stats.Revision;
         if (frame.StatsEventRevision != statsRev)
@@ -395,7 +401,7 @@ public static partial class Game
             PlayerStatsUpdated(player, graph.Values);
         }
         // The skills follow the stats in the same phase (ActiveSkills): a use in the next frame reads them.
-        if (built || skillHooksChanged)
+        if (built || skillHooksChanged || quantitiesChanged)
         {
             // Maxima and reservations follow the stats: the Life component compares the pools at the frame's end.
             if (built) player.Frames.Area?.Life.Changed(player);
@@ -421,7 +427,7 @@ public static partial class Game
         PlayerStatChange? why;
         lock (frame)
         {
-            if (built || skillHooksChanged) frame.PublishValues = true;
+            if (built || skillHooksChanged || quantitiesChanged) frame.PublishValues = true;
             if (!frame.Publishing.IsCompleted || frame.Publish is null && !frame.PublishValues) return;
             (why, frame.Publish, frame.PublishValues) = (frame.Publish, null, false);
             frame.Published++;

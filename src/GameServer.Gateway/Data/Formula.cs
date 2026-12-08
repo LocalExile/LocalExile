@@ -12,6 +12,8 @@ using System.Runtime.CompilerServices;
 public sealed class Formula
 {
     const int MaxParseDepth = 64;
+    const int MaxTextLength = 4096;
+    const int MaxNodes = 512;
 
     readonly Func<decimal[], decimal>? run;
     readonly Func<double[], double>? runDouble;
@@ -36,19 +38,40 @@ public sealed class Formula
         runDouble is not null ? runDouble(values) : (double)run!([.. values.Select(SafeFromDouble)]);
 
     /// <summary>Compiles <paramref name="text"/> for <paramref name="names"/> to an expression-tree delegate;
-    /// throws <see cref="FormatException"/> on invalid syntax, unknown names/functions, literal overflow, or excessive nesting.</summary>
+    /// throws <see cref="FormatException"/> on invalid syntax, unknown names/functions, literal overflow, or excessive length/nesting/complexity.</summary>
     public static Formula Compile(string text, IReadOnlyList<string> names, bool inDoubles = false)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(names);
+        if (text.Length > MaxTextLength)
+            throw new FormatException($"formula exceeds maximum length ({MaxTextLength})");
         var num = inDoubles ? typeof(double) : typeof(decimal);
         var input = Expression.Parameter(num.MakeArrayType(), "v");
-        var parser = new Parser(text, names, input, num);
+        var parser = new Parser(text, names, input, num, allowAnyName: false);
         var body = parser.ParseExpression();
         parser.End();
         return inDoubles
             ? new(text, names, null, Expression.Lambda<Func<double[], double>>(body, input).Compile())
             : new(text, names, Expression.Lambda<Func<decimal[], decimal>>(body, input).Compile(), null);
+    }
+
+    /// <summary>Validates formula syntax, length, nesting, node count, literals, and function signatures without compiling.</summary>
+    public static void ValidateSyntax(string text, string? id = null)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        try
+        {
+            if (text.Length > MaxTextLength)
+                throw new FormatException($"formula exceeds maximum length ({MaxTextLength})");
+            var input = Expression.Parameter(typeof(decimal[]), "v");
+            var parser = new Parser(text, [], input, typeof(decimal), allowAnyName: true);
+            _ = parser.ParseExpression();
+            parser.End();
+        }
+        catch (FormatException ex) when (id is not null)
+        {
+            throw new FormatException($"fx_quantities.{id}: {ex.Message}", ex);
+        }
     }
 
     static decimal SafeFromDouble(double value) =>
@@ -86,16 +109,23 @@ public sealed class Formula
     static double Truncate(double x) => Math.Truncate(x);
     static double Float32(double x) => (double)(float)x;
 
-    sealed class Parser(string text, IReadOnlyList<string> names, ParameterExpression input, Type num)
+    sealed class Parser(string text, IReadOnlyList<string> names, ParameterExpression input, Type num, bool allowAnyName)
     {
         int at;
         int depth;
+        int nodes;
+
+        Expression Node(Expression expr)
+        {
+            if (++nodes > MaxNodes) throw Wrong($"formula exceeds maximum complexity ({MaxNodes} nodes)");
+            return expr;
+        }
 
         Expression Zero => Constant(0);
         Expression One => Constant(1);
 
         Expression Constant(decimal value) =>
-            Expression.Constant(num == typeof(double) ? (double)value : value, num);
+            Node(Expression.Constant(num == typeof(double) ? (double)value : value, num));
 
         void Skip()
         {
@@ -127,15 +157,15 @@ public sealed class Formula
         }
 
         Expression Truth(Expression x) => Expression.NotEqual(x, Zero);
-        Expression Number(Expression test) => Expression.Condition(test, One, Zero);
+        Expression Number(Expression test) => Node(Expression.Condition(test, One, Zero));
 
         Expression Call(string method, params Expression[] args) =>
-            Expression.Call(typeof(Formula).GetMethod(method,
+            Node(Expression.Call(typeof(Formula).GetMethod(method,
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static,
-                [.. args.Select(_ => num)])!, args);
+                [.. args.Select(_ => num)])!, args));
 
         Expression Library(Type type, string method, params Expression[] args) =>
-            Expression.Call(type.GetMethod(method, [.. args.Select(_ => num)])!, args);
+            Node(Expression.Call(type.GetMethod(method, [.. args.Select(_ => num)])!, args));
 
         public Expression ParseExpression()
         {
@@ -147,7 +177,7 @@ public sealed class Formula
                 var yes = ParseExpression();
                 if (!Take(":")) throw Wrong("\":\" expected");
                 var no = ParseExpression();
-                return Expression.Condition(Truth(condition), yes, no);
+                return Node(Expression.Condition(Truth(condition), yes, no));
             }
             finally { depth--; }
         }
@@ -186,8 +216,8 @@ public sealed class Formula
             var left = Product();
             while (true)
             {
-                if (Take("+")) left = Expression.Add(left, Product());
-                else if (Take("-")) left = Expression.Subtract(left, Product());
+                if (Take("+")) left = Node(Expression.Add(left, Product()));
+                else if (Take("-")) left = Node(Expression.Subtract(left, Product()));
                 else return left;
             }
         }
@@ -197,14 +227,14 @@ public sealed class Formula
             var left = Unary();
             while (true)
             {
-                if (Take("*")) left = Expression.Multiply(left, Unary());
+                if (Take("*")) left = Node(Expression.Multiply(left, Unary()));
                 else if (Take("/"))
                     left = num == typeof(double)
-                        ? Expression.Divide(left, Unary())
+                        ? Node(Expression.Divide(left, Unary()))
                         : Call(nameof(Divide), left, Unary());
                 else if (Take("%"))
                     left = num == typeof(double)
-                        ? Expression.Modulo(left, Unary())
+                        ? Node(Expression.Modulo(left, Unary()))
                         : Call(nameof(Remainder), left, Unary());
                 else return left;
             }
@@ -215,7 +245,7 @@ public sealed class Formula
             Enter();
             try
             {
-                if (Take("-")) return Expression.Negate(Unary());
+                if (Take("-")) return Node(Expression.Negate(Unary()));
                 if (Take("!")) return Number(Expression.Equal(Unary(), Zero));
                 return Atom();
             }
@@ -250,10 +280,11 @@ public sealed class Formula
                 while (at < text.Length && (char.IsLetterOrDigit(text[at]) || text[at] is '_' or '.')) at++;
                 string name = text[start..at];
                 if (Take("(")) return Function(name);
+                if (allowAnyName) return Zero;
                 int index = -1;
                 for (int i = 0; i < names.Count; i++) if (names[i] == name) { index = i; break; }
                 if (index < 0) throw Wrong($"unknown name \"{name}\" (this quantity has: {string.Join(", ", names)})");
-                return Expression.ArrayIndex(input, Expression.Constant(index));
+                return Node(Expression.ArrayIndex(input, Expression.Constant(index)));
             }
             throw Wrong("a number, a name or \"(\" expected");
         }
@@ -336,8 +367,18 @@ public static class Quantities
     [ThreadStatic] static decimal[][]? _buffers;
     [ThreadStatic] static double[][]? _doubleBuffers;
 
-    /// <summary>Raised outside the internal lock whenever active formulas change.</summary>
-    public static event Action? Changed;
+    /// <summary>Raised outside the internal lock whenever active formulas change; automatically detaches on module/mod unload.</summary>
+    public static readonly GameEvent<Action> Changed = new();
+
+    static void NotifyChanged()
+    {
+        var subscribers = Changed.Snapshot;
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            GameEventOwners.Guard(subscriber.Owner, nameof(Quantities) + "." + nameof(Changed), subscriber.Run);
+        }
+    }
 
     /// <summary>True when at least one <c>fx_quantities</c> row uses <c>'table'</c> or a scoped override is registered.</summary>
     public static bool HasOverrides => Volatile.Read(ref _hasAny) != 0;
@@ -353,12 +394,20 @@ public static class Quantities
             if (string.IsNullOrWhiteSpace(v) || v == "code") effective.Remove(k);
             else effective[k] = v;
         }
-        _baseTable = effective.Count == 0 ? CompiledTable.Empty : new CompiledTable(effective);
-        Volatile.Write(ref _hasScoped, _scoped.Count > 0 ? 1 : 0);
-        Volatile.Write(ref _hasAny, effective.Count > 0 || _scoped.Count > 0 ? 1 : 0);
+        Volatile.Write(ref _baseTable, effective.Count == 0 ? CompiledTable.Empty : new CompiledTable(effective));
         Volatile.Write(ref _globalCache, null);
         Interlocked.Increment(ref _revision);
         Interlocked.Increment(ref _version);
+        Volatile.Write(ref _hasScoped, _scoped.Count > 0 ? 1 : 0);
+        Volatile.Write(ref _hasAny, effective.Count > 0 || _scoped.Count > 0 ? 1 : 0);
+    }
+
+    /// <summary>Validates all active <c>'table'</c> expressions before publishing a reload snapshot.</summary>
+    public static void Validate(IReadOnlyDictionary<string, string> rows)
+    {
+        foreach (var (id, expression) in rows)
+            if (!string.IsNullOrWhiteSpace(expression) && expression != "code")
+                Formula.ValidateSyntax(expression, id);
     }
 
     /// <summary>Loads active <c>fx_quantities</c> rows from <c>world.db</c>.</summary>
@@ -371,7 +420,7 @@ public static class Quantities
                 if (!string.IsNullOrWhiteSpace(v) && v != "code") _rows[k] = v;
             PublishLocked();
         }
-        Changed?.Invoke();
+        NotifyChanged();
     }
 
     /// <summary>Clears all loaded table rows, global sets, and scoped overlays.</summary>
@@ -384,7 +433,7 @@ public static class Quantities
             _scoped.Clear();
             PublishLocked();
         }
-        Changed?.Invoke();
+        NotifyChanged();
     }
 
     /// <summary>Sets or clears a process-wide quantity formula override (null or <c>"code"</c> restores the default).</summary>
@@ -396,7 +445,7 @@ public static class Quantities
             else _set[id] = expression;
             PublishLocked();
         }
-        Changed?.Invoke();
+        NotifyChanged();
     }
 
     /// <summary>Registers global formula overrides until the returned handle is disposed.</summary>
@@ -413,9 +462,9 @@ public static class Quantities
             _scoped.Add(entry);
             PublishLocked();
         }
-        Changed?.Invoke();
         var handle = new ScopedHandle(entry);
         if (!string.IsNullOrWhiteSpace(owner)) GameEventOwners.Own(owner, handle);
+        NotifyChanged();
         return handle;
     }
 
@@ -437,7 +486,7 @@ public static class Quantities
                 removed = _scoped.Remove(entry);
                 if (removed) PublishLocked();
             }
-            if (removed) Changed?.Invoke();
+            if (removed) NotifyChanged();
         }
     }
 
@@ -471,7 +520,10 @@ public static class Quantities
             var merged = new Dictionary<string, string>(_baseTable.Effective, StringComparer.Ordinal);
             foreach (var entry in _scoped)
             {
-                if (!string.IsNullOrEmpty(entry.Owner) && league is not null && !GameData.AppliesToOwner(entry.Owner, league))
+                if (!string.IsNullOrEmpty(entry.Owner)
+                    && (league is not null
+                        ? !GameData.AppliesToOwner(entry.Owner, league)
+                        : GameEventOwners.RankOf(entry.Owner) is GameEventOwners.LeagueRank or GameEventOwners.LeagueModRank))
                     continue;
                 foreach (var (k, v) in entry.Overrides)
                     if (string.IsNullOrWhiteSpace(v) || v == "code") merged.Remove(k);
@@ -515,8 +567,12 @@ public static class Quantities
     }
 
     /// <summary>Evaluates a zero-input numeric constant in doubles.</summary>
-    public static double Constant(string id, double code, LeagueRuntime? league = null) =>
-        For(id, NoInputs, inDoubles: true, league) is { } formula ? RunDouble(formula, code, []) : code;
+    public static double Constant(string id, double code, LeagueRuntime? league = null)
+    {
+        if (For(id, NoInputs, inDoubles: true, league) is not { } formula) return code;
+        double result = RunDouble(formula, code, []);
+        return double.IsFinite(result) ? result : code;
+    }
 
     /// <summary>Evaluates an already compiled double formula without allocating input arrays.</summary>
     public static double RunDouble(Formula formula, double code, ReadOnlySpan<double> values)
@@ -542,11 +598,19 @@ public static class Quantities
 
     /// <summary>Evaluates <paramref name="id"/> in decimals if overridden, or returns <paramref name="code"/> immediately.</summary>
     public static decimal Of(string id, decimal code, IReadOnlyList<string> names, ReadOnlySpan<decimal> values,
-        LeagueRuntime? league = null) =>
-        For(id, names, inDoubles: false, league) is { } formula ? Run(formula, code, values) : code;
+        LeagueRuntime? league = null)
+    {
+        if (For(id, names, inDoubles: false, league) is not { } formula) return code;
+        try { return Run(formula, code, values); }
+        catch (OverflowException) { return code; }
+    }
 
     /// <summary>Evaluates <paramref name="id"/> in doubles if overridden, or returns <paramref name="code"/> immediately.</summary>
     public static double OfDouble(string id, double code, IReadOnlyList<string> names, ReadOnlySpan<double> values,
-        LeagueRuntime? league = null) =>
-        For(id, names, inDoubles: true, league) is { } formula ? RunDouble(formula, code, values) : code;
+        LeagueRuntime? league = null)
+    {
+        if (For(id, names, inDoubles: true, league) is not { } formula) return code;
+        double result = RunDouble(formula, code, values);
+        return double.IsFinite(result) ? result : code;
+    }
 }

@@ -19,7 +19,7 @@ public static partial class Game
     {
         double factor = ElusiveFactor(player);
         int code = (int)Math.Floor(15 * factor + 1e-9);
-        return !Quantities.HasOverrides ? code : (int)Quantities.OfDouble("elusive_avoid_pct", code, ElusiveFactorInputs, [factor]);
+        return !Quantities.HasOverrides ? code : (int)Math.Clamp(Quantities.OfDouble("elusive_avoid_pct", code, ElusiveFactorInputs, [factor]), 0, int.MaxValue);
     }
 
     /// <summary>The effect's movement speed, 30% at 100% effect: the pools add it while the buff runs.</summary>
@@ -27,7 +27,7 @@ public static partial class Game
     {
         double factor = ElusiveFactor(player);
         int code = (int)Math.Floor(30 * factor + 1e-9);
-        return !Quantities.HasOverrides ? code : (int)Quantities.OfDouble("elusive_movement_pct", code, ElusiveFactorInputs, [factor]);
+        return !Quantities.HasOverrides ? code : (int)Math.Clamp(Quantities.OfDouble("elusive_movement_pct", code, ElusiveFactorInputs, [factor]), 0, int.MaxValue);
     }
 
     /// <summary>The percentage the buff icon shows: the opening effect less one 5-point step every quarter
