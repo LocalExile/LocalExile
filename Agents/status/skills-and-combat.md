@@ -261,6 +261,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Caster Mastery opens nearby chests on spell cast and grants Power Charges while channelling a spell.
   Chaos Mastery takes its share of maximum Life and Energy Shield on Chaos skill use, keeping 1 Life.
   Reservation Mastery's increased duration applies to non-curse aura skills.
+  Mace Mastery's double damage chance applies to attacks that take longer than 1 second.
 - Weapon-local Bloodseeker instant Life leech, Elder life gained against blinded enemies and culling against bleeding
   enemies, and Nametaker critical multiplier and instant leech follow the hand that makes the hit.
 - Replica Innsbury Edge supplies its local Withered chance to accepted weapon hits on the server. Live checks pending.

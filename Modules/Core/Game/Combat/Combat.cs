@@ -847,6 +847,13 @@ public static partial class Game
                 var damageRoll = WithExertedAttackRollModifiers(hitRolls.WithoutDamageScaling(), cryExerted,
                     defaultTotalWarcries, playerStats, ownPenetration).ForWeapon(weapon.LocalSources).Against(m, contactAt);
                 damageRoll = WithAilmentDoubleDamage(damageRoll, player.Id, m, contactAt, playerStats);
+                // Mace Mastery: "chance to deal Double Damage with Attacks if Attack Time is longer than 1 second".
+                int longAttackDouble = playerStats.GetValueOrDefault(Stat.ChanceToDealDoubleAttackDamagePctIfAttackTimeLongerThan1Second);
+                if (longAttackDouble > 0 && DefaultAttackSeconds(player, hand, playerStats) > 1.0)
+                    damageRoll = damageRoll with
+                    {
+                        DoubleDamageChance = ActorScale.Saturate((long)damageRoll.DoubleDamageChance + longAttackDouble),
+                    };
                 long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, ownPenetration);
                 var ownRolled = GameEvents.WithOutgoingDamage(player, playerStats, m,
                     damageRoll.RollBeforeCritical(hit, AreaRng(player), criticalDoubleDamage));
