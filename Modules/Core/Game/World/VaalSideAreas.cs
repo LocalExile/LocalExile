@@ -210,7 +210,8 @@ public static class VaalSideAreas
         {
             await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id,
                     InstanceEntities.ObjectTypeHash(gate.Type), gate.Blob()),
-                $"0x02bb Vaal side area return 0x{id:x} at ({at.X}, {at.Y}) → {AreaTransitionCatalog.IdOf(origin.Area)}");
+                $"0x02bb Vaal side area return 0x{id:x} at ({at.X}, {at.Y}) → {AreaTransitionCatalog.IdOf(origin.Area)}",
+                wake: true, awaitBirth: false);
         }
         finally { Program.ViewOf.Value = previousView; }
     }
