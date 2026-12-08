@@ -76,7 +76,8 @@ public static partial class Game
     public static bool MinionCannotTauntEnemies(GolemState.Golem fighter, IReadOnlyDictionary<uint, int> ownStats) =>
         ownStats.GetValueOrDefault(Stat.MinionsCannotTauntEnemies) != 0
         || fighter.Own.GetValueOrDefault(Stat.MinionsCannotTauntEnemies) != 0
-        || fighter.Monster.Effects[Stat.MinionsCannotTauntEnemies] != 0;
+        || fighter.Monster.Effects[Stat.MinionsCannotTauntEnemies] != 0
+        || GolemStat(fighter.Player, Stat.MinionsCannotTauntEnemies) != 0;
 
     /// <summary>Computes the Herald of Agony crawler cap from <c>base_number_of_herald_scorpions_allowed</c>.</summary>
     public static int HeraldOfAgonyScorpionLimit(IReadOnlyDictionary<uint, int> gemStats,
@@ -95,7 +96,7 @@ public static partial class Game
         bool baseCanGain = playerStats.GetValueOrDefault(Stat.BaseCanGainBannerResource) > 0;
         if (!hasBannerSource && !baseCanGain) return false;
         if (hasActiveBanner)
-            return playerStats.GetValueOrDefault(Stat.CanGainBannerResourceWhileBannerIsPlaced) != 0 || baseCanGain;
+            return playerStats.GetValueOrDefault(Stat.CanGainBannerResourceWhileBannerIsPlaced) != 0;
         return true;
     }
 
@@ -159,14 +160,14 @@ public static partial class Game
         }
         if (ActiveCompanionTaunter(targetPlayer, attacker, now) is { } companion)
         {
-            int pct = ActorScale.Saturate((long)PlayerStat(targetPlayer, Stat.TauntedEnemiesDamagePlusPctFinalVsNonTauntTarget)
-                + companion.Monster.Effects[Stat.TauntedEnemiesDamagePlusPctFinalVsNonTauntTarget] + monsterStat);
+            int pct = ActorScale.Saturate((long)companion.Monster.Effects[Stat.TauntedEnemiesDamagePlusPctFinalVsNonTauntTarget]
+                + monsterStat);
             return TauntedNonTargetDamageFactor(pct);
         }
         if (ActiveMinionTaunter(targetPlayer, attacker.ObjectId, attacker, now) is { } minion)
         {
-            int pct = ActorScale.Saturate((long)PlayerStat(targetPlayer, Stat.TauntedEnemiesDamagePlusPctFinalVsNonTauntTarget)
-                + minion.Monster.Effects[Stat.TauntedEnemiesDamagePlusPctFinalVsNonTauntTarget] + monsterStat);
+            int pct = ActorScale.Saturate((long)minion.Monster.Effects[Stat.TauntedEnemiesDamagePlusPctFinalVsNonTauntTarget]
+                + monsterStat);
             return TauntedNonTargetDamageFactor(pct);
         }
         if (DecoyTarget(attacker, now) is not null)
@@ -193,8 +194,8 @@ public static partial class Game
         }
         if (ActiveCompanionTaunter(owner, attacker, now) is { } companion)
         {
-            int pct = ActorScale.Saturate((long)PlayerStat(owner, Stat.TauntedEnemiesDamagePlusPctFinalVsNonTauntTarget)
-                + companion.Monster.Effects[Stat.TauntedEnemiesDamagePlusPctFinalVsNonTauntTarget] + monsterStat);
+            int pct = ActorScale.Saturate((long)companion.Monster.Effects[Stat.TauntedEnemiesDamagePlusPctFinalVsNonTauntTarget]
+                + monsterStat);
             return TauntedNonTargetDamageFactor(pct);
         }
         if (DecoyTarget(attacker, now) is not null)
@@ -206,8 +207,8 @@ public static partial class Game
         var minionTaunter = ActiveMinionTaunter(owner, attackerId, attacker, now);
         if (minionTaunter is not null && !ReferenceEquals(minionTaunter, targetMinion))
         {
-            int pct = ActorScale.Saturate((long)PlayerStat(owner, Stat.TauntedEnemiesDamagePlusPctFinalVsNonTauntTarget)
-                + minionTaunter.Monster.Effects[Stat.TauntedEnemiesDamagePlusPctFinalVsNonTauntTarget] + monsterStat);
+            int pct = ActorScale.Saturate((long)minionTaunter.Monster.Effects[Stat.TauntedEnemiesDamagePlusPctFinalVsNonTauntTarget]
+                + monsterStat);
             return TauntedNonTargetDamageFactor(pct);
         }
         return 1.0;
