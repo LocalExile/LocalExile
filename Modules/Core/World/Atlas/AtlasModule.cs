@@ -86,11 +86,14 @@ public sealed class AtlasModule : IModule
         await CompleteMapObjective(player, node, monster.Name, monster);
     }
 
+    // A bossless unique map completes once per instance: by its objective chest or by its own objective (Oba's fifth room).
+    const string ObjectiveCompletedFlag = "Atlas/containerCompleted";
+
     internal static Task CompleteMapOnContainerOpened(Player player, string container) =>
         !ValdoMaps.InValdoMap(player)
         && StrongboxCatalog.IsUniqueMapObjectiveChest(player.Layout.Id, container)
         && AtlasProgress.OfArea(player.Layout.Id) is { IsUniqueMap: true } node
-        && (player.Instance is null || player.Instance.SetState("Atlas/containerCompleted"))
+        && (player.Instance is null || player.Instance.SetState(ObjectiveCompletedFlag))
             ? CompleteMapObjective(player, node, StrongboxCatalog.FindUnique(container)?.Name ?? container)
             : Task.CompletedTask;
 
@@ -106,6 +109,7 @@ public sealed class AtlasModule : IModule
                 var modPeer = PlayerOf(peer);
                 var data = WorldOf(modPeer).AccountData;
                 var mapRun = global::Game.MapRunOf(peer);
+                bool again = AtlasProgress.Completed(data).Contains(node.Id);
                 bool completed = AtlasProgress.Complete(data, [node]);
                 bool caughtUp = StandardCatchUp.Apply(peer, data, node);
                 EldritchInfluence.SyncKiracProgress(peer, data, mapRun?.Area.Tier);
@@ -124,8 +128,18 @@ public sealed class AtlasModule : IModule
                     await AtlasFeature.Refresh(peer);
                     if (completed) await modPeer.Tell($"Atlas: {node.Name} completed.");
                 }
-                else if (bonus || caughtUp)
-                    await AtlasFeature.Refresh(peer);
+                // A map completed before: the client announces any 0x1a4 after the area entry as "{0} (Complete)"
+                // (ClientStrings AtlasMapCompleteNotification, Agents/docs/re/013-atlas-progress.md section 3), so the
+                // corner shows every run's completion; the node is already in both sets.
+                else
+                {
+                    if (again)
+                        await Send(peer, AtlasProgress.NodeMessage(node, bonus: alreadyBonus, witnessed: false,
+                            tangleCount: tangle, cleansingCount: cleansing),
+                            $"0x01a4 Atlas map completed again: {node.Name} ({node.Id}) by {description}");
+                    // A bonus objective done on a later run still refreshes the Atlas, repeat completion or not.
+                    if (bonus || caughtUp) await AtlasFeature.Refresh(peer);
+                }
                 if (bonus) await PublishBonusPoints(peer, modPeer, earned, "Atlas bonus objective completed");
                 else if (completed) await AtlasFeature.SyncTreeFlags(peer);
                 await MemoryTears.OnMapCompleted(peer, node);
@@ -256,6 +270,12 @@ public sealed class AtlasModule : IModule
             await MavenWitnessing.OnMonsterKilled(kill.Player, kill.Monster);
         });
         GameEvents.ContainerOpened.Add(module.Manifest.Id, CompleteMapOnContainerOpened);
+        // A map's own objective (Oba's fifth room) completes it once per instance, as its objective chest would.
+        GameEvents.MapObjectiveCompleted.Add(module.Manifest.Id, (player, objective) =>
+            !ValdoMaps.InValdoMap(player)
+            && AtlasProgress.OfArea(player.Layout.Id) is { } node && global::Game.MapRunOf(player) is not null
+            && (player.Instance is null || player.Instance.SetState(ObjectiveCompletedFlag))
+                ? CompleteMapObjective(player, node, objective) : Task.CompletedTask);
         // Minion, party, and non-playerKill deaths emit GameEvents.Kill without MonsterKilled.
         GameEvents.Kill.Add(module.Manifest.Id, kill =>
         {
