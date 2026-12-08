@@ -416,6 +416,28 @@ public sealed partial class UniqueCatalog
             mods.AddRange(Rolled(definition, hidden, ModSection.Hidden, random));
         if (!RollEncounterModifiers(definition, random, mods)) return null;
         if (ForbiddenJewels.Is(definition.Name)) ForbiddenJewels.Apply(mods, items.Mods, definition.CreationVariant, random);
+        // A radius jewel's tree circle and Radius line are client-drawn from local_jewel_effect_base_radius, which some
+        // conversion jewels (The Light of Meaning, The Perandus Pact, The Red/Blue/Green Nightmare) omit from their
+        // unique_item_mods rows. Gate on an active conversion effect and an exact fixed mod range so retired threshold
+        // jewels receive no spurious circle and Divine Orbs cannot drift the radius.
+        if (type.Class == "Jewel")
+        {
+            var candidate = item with { Mods = mods };
+            if (RadiusJewelCatalogue.EntryOf(candidate, items.Mods) is { Radius: > 0 } radiusEntry
+                && items.Mods.ById("JewelEffectBaseRadiusUnique__1") is { Stats.Count: > 0 } radiusRow
+                && mods.All(m => items.Mods.ByHash(m.Hash)?.Stats.Any(stat =>
+                    stat.Id is Stat.LocalJewelEffectBaseRadius or Stat.LocalJewelVariableRingRadiusValue) != true)
+                && radiusRow.Stats.ToList().FindIndex(stat => stat.Id == Stat.LocalJewelEffectBaseRadius) is int radiusAt and >= 0
+                && radiusRow.Stats[radiusAt].Min == radiusEntry.Radius
+                && radiusRow.Stats[radiusAt].Max == radiusEntry.Radius
+                && RadiusJewelCatalogue.ReadConversion(candidate, items.Mods) is not null)
+            {
+                var rolled = radiusRow.Roll(ModSection.Explicit, random);
+                var values = rolled.Values.ToArray();
+                if (radiusAt < values.Length) values[radiusAt] = radiusEntry.Radius;
+                mods.Add(rolled with { Values = values });
+            }
+        }
         item = item with { Mods = mods };
         return WithUniqueSockets(item, type, items, random);
     }
