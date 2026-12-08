@@ -591,6 +591,7 @@ public static class MercenaryEquipment
         stats[Stat.MeleePhysicalDamagePlusPct] = stats.GetValueOrDefault(Stat.MeleePhysicalDamagePlusPct) + str / 5;
         stats[Stat.AccuracyRating] = stats.GetValueOrDefault(Stat.AccuracyRating) + dex * 2;
         stats[Stat.EvasionRatingPlusPct] = stats.GetValueOrDefault(Stat.EvasionRatingPlusPct) + dex / 5;
+        stats[Stat.BaseMaximumMana] = stats.GetValueOrDefault(Stat.BaseMaximumMana) + intel / 2;
         stats[Stat.MaximumEnergyShieldPlusPct] = stats.GetValueOrDefault(Stat.MaximumEnergyShieldPlusPct) + intel / 5;
 
         int uniqueCount = equipped.Count(i => i.Rarity == ItemRarity.Unique);
@@ -638,11 +639,34 @@ public static class MercenaryEquipment
 
         AddMapMercenaryStats(stats, MapStatsOf(player), foundInMap: !isPermanent, allied: true);
 
-        // Compute effective Life, ES, Armour, Evasion, and Resistances for client Defence tab (0x1405a8620)
+        // Compute effective Life, Mana, ES, Armour, Evasion, and Resistances for client Defence tab (0x1405a8620)
         var variety = Monsters.Find(kind.AlliedPath) ?? Monsters.Find(kind.Path);
-        int baseLife = (variety is not null ? Monsters.BaseLife(variety, mercLevel) : null) ?? Math.Max(100, mercLevel * 45);
+        int varietyBaseLife = (variety is not null ? Monsters.BaseLife(variety, mercLevel) : null) ?? Math.Max(100, mercLevel * 45);
+        int baseLife = Math.Max(1, ActorScale.Saturate((long)varietyBaseLife + stats.GetValueOrDefault(Stat.BaseMaximumLife)));
         var modEffects = new MonsterModEffects(stats);
-        uint maxLife = (uint)Math.Max(1, modEffects.MaxLife(baseLife, mercLevel));
+        uint maxLife;
+        if (stats.GetValueOrDefault(Stat.KeystoneChaosInoculation) != 0)
+        {
+            maxLife = 1u;
+        }
+        else
+        {
+            double computedLife = modEffects.MaxLife(baseLife, mercLevel);
+            if (stats.GetValueOrDefault(Stat.KeystoneBloodMagic) != 0)
+                computedLife *= 1.0 + BloodMagic.LifeMorePct / 100.0;
+            maxLife = (uint)Math.Clamp((long)Math.Floor(computedLife), 1L, int.MaxValue);
+        }
+
+        const int DefaultMonsterBaseMana = 200; // Metadata/Monsters/Monster.ot: base_maximum_mana = 200
+        bool noMana = stats.GetValueOrDefault(Stat.KeystoneBloodMagic) != 0
+            || stats.GetValueOrDefault(Stat.NoMana) != 0
+            || stats.GetValueOrDefault(Stat.BaseNoMana) != 0;
+        int maxMana = noMana
+            ? 0
+            : (int)Math.Clamp(
+                (long)Math.Floor(Math.Max(0, ActorScale.Saturate((long)DefaultMonsterBaseMana + stats.GetValueOrDefault(Stat.BaseMaximumMana)))
+                    * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.MaximumManaPlusPct) / 100.0)),
+                0L, int.MaxValue);
 
         int baseEs = stats.GetValueOrDefault(Stat.BaseMaximumEnergyShield);
         int incEs = stats.GetValueOrDefault(Stat.MaximumEnergyShieldPlusPct);
@@ -684,6 +708,7 @@ public static class MercenaryEquipment
 
         clientStats.Add((Stat.IsHiredMercenary, 1));
         clientStats.Add((Stat.MaximumLife, (int)Math.Min(int.MaxValue, maxLife)));
+        clientStats.Add((Stat.MaximumMana, maxMana));
         clientStats.Add((Stat.MaximumEnergyShield, (int)Math.Min(int.MaxValue, maxEs)));
         clientStats.Add((Stat.PhysicalDamageReductionRating, finalArmour));
         clientStats.Add((Stat.EvasionRating, finalEvasion));
