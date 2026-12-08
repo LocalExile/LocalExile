@@ -359,17 +359,19 @@ The theme is the stat every small passive of a cluster jewel grants. The client 
 
 ## Cluster keystones (7)
 
-The item can carry these keystones; the cluster keystone nodes and their effects are not modelled by the server.
+A small cluster jewel with one of these mods adds a single keystone node; allocating it grants the keystone's
+`keystone_*` stat, and the server reads each one. Checked against the 3.29.3d client's
+`passive_skill_stat_descriptions.txt` on 2026-12-04.
 
 | Keystone | Mod | Server |
 |---|---|---|
-| **Disciple Of Kitava** | `JewelExpansionKeystoneDiscipleOfKitava_` | not modelled (keystone node and effect) |
-| **Lone Messenger** | `JewelExpansionLoneMessenger_` | not modelled (keystone node and effect) |
-| **Natures Patience** | `JewelExpansionNaturesPatience` | not modelled (keystone node and effect) |
-| **Secrets Of Suffering** | `JewelExpansionSecretsOfSuffering` | not modelled (keystone node and effect) |
-| **Kineticism** | `JewelExpansionKineticism` | not modelled (keystone node and effect) |
-| **Veterans Awareness** | `JewelExpansionVeteransAwareness_` | not modelled (keystone node and effect) |
-| **Hollow Palm Technique** | `JewelExpansionHollowPalmTechnique` | not modelled (keystone node and effect) |
+| **Disciple Of Kitava** | `JewelExpansionKeystoneDiscipleOfKitava_` | works: a corpse each second for 5% Life and Mana, 10% more damage taken without one recently (`KeystoneMechanics`) |
+| **Lone Messenger** | `JewelExpansionLoneMessenger_` | works: one Herald, 50% more Herald buff effect, 100% more Herald hit damage, 50% more Herald damage over time, 25% more Herald minion damage, aura skills disabled |
+| **Natures Patience** | `JewelExpansionNaturesPatience` | works: 2 Grasping Vines a second while stationary (up to 10), 2% double damage and 1% less damage taken per vine, 8% less movement speed per vine (`KeystoneMechanics`) |
+| **Secrets Of Suffering** | `JewelExpansionSecretsOfSuffering` | works: no Ignite, Chill, Freeze or Shock; critical strikes inflict Scorch, Brittle and Sapped (`MonsterAlternateAilments`) |
+| **Kineticism** | `JewelExpansionKineticism` | works: attack projectiles always Bleed, Maim and Knock Back; projectiles cannot Pierce, Fork or Chain |
+| **Veterans Awareness** | `JewelExpansionVeteransAwareness_` | works: +10% elemental resistances and maximum, 20% physical damage reduction with a non-Vaal Guard; 20% more damage taken after losing one recently (`KeystoneMechanics`) |
+| **Hollow Palm Technique** | `JewelExpansionHollowPalmTechnique` | works: while Unencumbered, dual wielding, 40% more melee attack speed, 14-20 added physical per 10 Dexterity (`KeystoneMechanics`) |
 
 ## Small-passive effect
 

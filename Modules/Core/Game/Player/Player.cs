@@ -147,7 +147,7 @@ public static partial class Game
         ReconcileDeathAura(player);
         if (player.Layout.Hash == StashCatalog.MenagerieHub && !player.Character.LeagueQuestFlags.Contains(Quests.League.VisitedMenagerie))
             await SetLeagueQuestFlags(player, [Quests.League.VisitedMenagerie]);
-        await Send(player, [], "0x01c1 passive buffs (entering the area)", atGate: () => PassiveBuffAuras.Presentation(player));
+        await Send(player, [], "0x01c1 passive buffs (entering the area)", atGate: () => ForbiddenPassives.PassiveBuffPresentation(player));
     }
 
     public static async Task StartGracePeriod(Player player)
@@ -195,7 +195,9 @@ public static partial class Game
         await Task.CompletedTask;
     }
 
-    public static bool InTown(Player player) => WaypointCatalog.Areas.Find(player.Layout.Hash) is { IsTown: true };
+    // WorldAreas IsTown, not the waypoint list: a town without a waypoint (Oriath, 2_11_town) is not a waypoint entry,
+    // and reading the waypoint list made every such town a combat area.
+    public static bool InTown(Player player) => WaypointCatalog.Areas.IsTown(player.Layout.Hash);
 
     // Non-town hubs and safe foyers that have IsTown=0, IsHideout=0, IsMapArea=0 in client.db WorldAreas
     // (The Sovereign, Kingsmarch, Azurite Mine Encampment, Rogue Harbour, Menagerie, Aspirants' Plaza, etc.).
@@ -209,20 +211,27 @@ public static partial class Game
     };
 
     static HashSet<string> CampaignCombatAreas = new(StringComparer.OrdinalIgnoreCase);
+    static HashSet<string> VaalSideAreas = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Loads genuine Acts 1–10 campaign combat area IDs from <c>client.db</c> <c>WorldAreas</c> at startup.</summary>
+    /// <summary>Loads genuine Acts 1–10 campaign combat area IDs and Vaal side areas from <c>client.db</c> <c>WorldAreas</c> at startup.</summary>
     public static void LoadCampaignCombatAreas()
     {
         var areas = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var vaal = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (ClientTables.Has("WorldAreas"))
         {
             foreach (var row in ClientTables.Table("WorldAreas"))
             {
                 if (row.Text("Id") is not { Length: > 0 } id) continue;
+                if (row.Bool("IsVaalArea"))
+                {
+                    vaal.Add(id);
+                    continue;
+                }
                 int act = row.IntOrNull("Act") ?? 0;
                 if (act is < 1 or > 10) continue;
                 if (row.Bool("IsTown") || row.Bool("IsHideout") || row.Bool("IsMapArea")
-                    || row.Bool("IsVaalArea") || row.Bool("IsLabyrinthAirlock")
+                    || row.Bool("IsLabyrinthAirlock")
                     || row.Bool("IsLabyrinthArea") || row.Bool("IsLabyrinthBossArea"))
                     continue;
                 // Standard campaign combat zones are named 1_<act>_... (Acts 1-5) or 2_<act>_... (Acts 6-10).
@@ -232,6 +241,7 @@ public static partial class Game
             }
         }
         CampaignCombatAreas = areas;
+        VaalSideAreas = vaal;
     }
 
     /// <summary>True for towns, hideouts, and non-town league hubs/foyers where combat encounters and chests never spawn.</summary>
@@ -258,7 +268,7 @@ public static partial class Game
             return map is not { Atlas: false } && MapDevices.IsRandomLeagueMapArea(areaHash);
         if (map is { Atlas: true })
             return !MapDevices.IsRecipeArea(map.Area.Hash16) && !MapDevices.IsUniqueMapArea(map.Area.Hash16);
-        return IsCampaignCombatArea(areaId);
+        return IsCampaignCombatArea(areaId) || VaalSideAreas.Contains(areaId);
     }
 
     /// <summary>Whether random league mechanics may roll or spawn for <paramref name="player"/> (also checking
@@ -393,6 +403,7 @@ public static partial class Game
         PersistVitals(player, bestEffort: true);
         await SendVaalSouls(player);
         await SendRage(player);
+        await ClearDeathDebuffs(player);
         await EndAurasOnDeath(player);
         decimal xpPenalty = await GameEvents.ResolveDeathPenaltyPct(player, DeathExperiencePenaltyPercent(player));
         var (xpPenaltyPct, xpBefore, xpAfter) = ApplyDeathExperiencePenalty(player, xpPenalty);
@@ -955,8 +966,9 @@ public static partial class Game
         }
         if (righteousFire)
         {
-            Add(Stat.RighteousFireSpellDamagePlusPctFinal, rf!.SpellDamageMore);
-            Add(Stat.RighteousFireCastSpeedPlusPctFinal, rf.CastSpeedMore);
+            int effect = sources.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct);
+            Add(Stat.RighteousFireSpellDamagePlusPctFinal, ScaleReceivedBuff(rf!.SpellDamageMore, effect));
+            Add(Stat.RighteousFireCastSpeedPlusPctFinal, ScaleReceivedBuff(rf.CastSpeedMore, effect));
         }
         if (alwaysIgnite) projected[Stat.AlwaysIgnite] = 1;
         return projected;
@@ -1347,43 +1359,91 @@ public static partial class Game
 
     // One writer for continuous recovery: regeneration, flask recovery and the player's RF burn.
     // The game clock excludes pause; scheduling/network delays change the step size, never the per-second rate.
-    internal static int ApplyGroundDegenOverTime(Player player, double recoveryFrom, double now, double seconds,
-        double trapTakenFactor, DamageTakenWindow elementalWindow, bool healsElemental, Func<uint, int> incomingStat,
-        ref double trapCarry, ref double physicalTrapCarry, out double elementalGroundDamage,
-        IReadOnlyDictionary<uint, int>? stats = null) =>
-        ApplyGroundDegenOverTime(player, recoveryFrom, now, seconds, trapTakenFactor, elementalWindow, healsElemental,
-            incomingStat, ref trapCarry, ref physicalTrapCarry, out elementalGroundDamage, out _, stats);
+    static double DegenSeconds(DamageTakenWindow guard, DamageTakenWindow lethe, double from, double until) =>
+        guard.Seconds(from, until) + (lethe.Multiplier - 1)
+            * guard.Seconds(Math.Max(from, lethe.Start), Math.Min(until, lethe.End));
 
     internal static int ApplyGroundDegenOverTime(Player player, double recoveryFrom, double now, double seconds,
         double trapTakenFactor, DamageTakenWindow elementalWindow, bool healsElemental, Func<uint, int> incomingStat,
-        ref double trapCarry, ref double physicalTrapCarry, out double elementalGroundDamage, out double chaosGroundDamage,
-        IReadOnlyDictionary<uint, int>? stats = null)
+        ref double trapCarry, ref double physicalTrapCarry, out double elementalGroundDamage,
+        IReadOnlyDictionary<uint, int>? stats = null, DamageTakenWindow lethe = default)
+    {
+        double legacyChaosCarry = 0;
+        return ApplyGroundDegenOverTime(player, recoveryFrom, now, seconds, trapTakenFactor, elementalWindow, healsElemental,
+            incomingStat, ref trapCarry, ref physicalTrapCarry, ref legacyChaosCarry, out elementalGroundDamage, out _, stats, lethe);
+    }
+
+    internal static int ApplyGroundDegenOverTime(Player player, double recoveryFrom, double now, double seconds,
+        double trapTakenFactor, DamageTakenWindow elementalWindow, bool healsElemental, Func<uint, int> incomingStat,
+        ref double trapCarry, ref double physicalTrapCarry, ref double legacyChaosCarry,
+        out double elementalGroundDamage, out double chaosGroundDamage,
+        IReadOnlyDictionary<uint, int>? stats = null, DamageTakenWindow lethe = default)
     {
         bool healsChaos = PlayerDamageTaken.IsHealingChaosOverTime(player, now, incomingStat);
-        chaosGroundDamage = player.Degens.Other * seconds;
-        double groundDamage = healsChaos ? 0 : chaosGroundDamage;
-        elementalGroundDamage = player.Degens.Elemental * elementalWindow.Seconds(recoveryFrom, now);
-        if (!healsElemental) groundDamage += elementalGroundDamage;
-        trapCarry += groundDamage * trapTakenFactor;
+        double effectSeconds = lethe.Seconds(recoveryFrom, now);
+        double groundSeconds = lethe.Seconds(now - seconds, now);
+        double elementalEffectSeconds = DegenSeconds(elementalWindow, lethe, recoveryFrom, now);
+        bool observe = GameEvents.PlayerDamageOverTime.Any && !player.Immune && trapTakenFactor > 0
+            && (player.Degens.Elemental > 0 || player.Degens.Other > 0);
+        bool typedLightning = player.Degens.Elemental > 0
+            && incomingStat(Stat.LightningDamagePctTakenFromManaBeforeLife) != 0;
+        Span<double> amounts = stackalloc double[6]; // five types and the legacy unattributed share
+        if (observe || typedLightning) player.Degens.GetTypedRates(amounts);
+        double legacyChaos = player.Degens.Other * groundSeconds * trapTakenFactor;
+        chaosGroundDamage = healsChaos ? legacyChaos : 0;
+        elementalGroundDamage = player.Degens.Elemental * elementalEffectSeconds;
+        double elementalDamage = healsElemental ? 0 : elementalGroundDamage * trapTakenFactor;
+        double legacyChaosDamage = healsChaos ? 0 : legacyChaos;
+        // Only Lightning has a distinct elemental Mana-before-Life stat. Keep the normal shared carry otherwise.
+        double lightningDamage = typedLightning && !healsElemental
+            ? amounts[(int)DamageType.Lightning] * elementalEffectSeconds * trapTakenFactor : 0;
+        if (!typedLightning)
+        {
+            trapCarry += player.LightningGroundDotCarry;
+            player.LightningGroundDotCarry = 0;
+        }
+        player.LightningGroundDotCarry += lightningDamage;
+        trapCarry += Math.Max(0, elementalDamage - lightningDamage);
+        legacyChaosCarry += legacyChaosDamage;
         double priorPhysicalTrapCarry = physicalTrapCarry;
         int trapWhole = (int)Math.Truncate(trapCarry); trapCarry -= trapWhole;
-        if (groundDamage > 0 && trapTakenFactor > 0 && GameEvents.PlayerDamageOverTime.Any)
+        int lightningWhole = (int)Math.Truncate(player.LightningGroundDotCarry);
+        player.LightningGroundDotCarry -= lightningWhole;
+        int legacyChaosWhole = (int)Math.Truncate(legacyChaosCarry); legacyChaosCarry -= legacyChaosWhole;
+        int groundWhole = ActorScale.Saturate((long)trapWhole + lightningWhole + legacyChaosWhole);
+        if (observe && (elementalDamage > 0 || legacyChaosDamage > 0))
         {
-            Span<double> amounts = stackalloc double[6]; // five types and the legacy unattributed share
-            player.Degens.GetTypedRates(amounts);
             amounts[(int)DamageType.Physical] = 0; // paid separately below
-            double elementalSeconds = healsElemental ? 0 : elementalWindow.Seconds(recoveryFrom, now);
+            double elementalSeconds = healsElemental ? 0 : elementalEffectSeconds;
             double known = 0;
             for (int i = 0; i < 5; i++)
             {
-                amounts[i] *= (i == (int)DamageType.Chaos ? seconds : elementalSeconds) * trapTakenFactor;
+                amounts[i] *= (i == (int)DamageType.Chaos ? (healsChaos ? 0 : groundSeconds) : elementalSeconds) * trapTakenFactor;
                 known += amounts[i];
             }
-            amounts[5] = Math.Max(0, groundDamage * trapTakenFactor - known);
-            ReportDotShares(player, DotShares.Ground, amounts, trapWhole, now);
+            amounts[5] = Math.Max(0, elementalDamage + legacyChaosDamage - known);
+            ReportDotShares(player, DotShares.Ground, amounts, groundWhole, now);
         }
-        int lifeTrap = IncomingResourceDefences.DamageOverTime(player.EnergyShield, trapWhole,
-            incomingStat(IncomingResourceDefences.BypassStat), now, ref player.NonChaosDotBypassCarry);
+        int lifeTrap = DamagePlayerNonChaosOverTime(player, DamageType.Fire, trapWhole, now, incomingStat,
+            ref player.NonChaosDotBypassCarry, reportDamage: false);
+        if (lightningWhole > 0)
+            lifeTrap = ActorScale.Saturate((long)lifeTrap + DamagePlayerNonChaosOverTime(player, DamageType.Lightning,
+                lightningWhole, now, incomingStat, ref player.NonChaosDotBypassCarry, reportDamage: false));
+        if (legacyChaosWhole > 0 && !player.Immune)
+        {
+            stats ??= CharacterPlayerStats(player);
+            lifeTrap = ActorScale.Saturate((long)lifeTrap
+                + DamagePlayerChaosOverTime(player, legacyChaosWhole, now, stats, null, reportDamage: false, allowHealing: false));
+        }
+        if (player.Degens.RawChaos > 0 && !player.Immune && incomingStat(Stat.BaseCannotBeDamaged) == 0)
+        {
+            stats ??= CharacterPlayerStats(player);
+            int chaosLife = ApplyShiftedOverTimeDamageLocked(player, DamageType.Chaos, player.Degens.RawChaos * effectSeconds,
+                recoveryFrom, now, stats, PlayerImmunities(player, stats), out _, out int rawChaosHealing,
+                deferChaosHealing: healsChaos);
+            chaosGroundDamage += rawChaosHealing;
+            lifeTrap = ActorScale.Saturate((long)lifeTrap + chaosLife);
+        }
         if (player.Degens.Physical > 0)
         {
             double bloodRage = BloodRageDegen(player);
@@ -1391,7 +1451,8 @@ public static partial class Game
             if (bloodRage > 0)
                 physicalRate -= bloodRage * Math.Clamp(PlayerDamageReduction(player, stats).Physical,
                     0, DamageModel.DamageReductionCap) / 100d;
-            physicalTrapCarry += physicalRate * GuardDamageOverTime(player, DamageType.Physical).Seconds(recoveryFrom, now) * trapTakenFactor;
+            physicalTrapCarry += physicalRate * DegenSeconds(GuardDamageOverTime(player, DamageType.Physical), lethe, recoveryFrom, now)
+                * trapTakenFactor;
         }
         if (physicalTrapCarry != priorPhysicalTrapCarry)
             physicalTrapCarry = priorPhysicalTrapCarry + (physicalTrapCarry - priorPhysicalTrapCarry)
@@ -1424,9 +1485,10 @@ public static partial class Game
     static void StartResourceRecovery(Player player, PlayerUpdatesState updates)
     {
         ResetDotRounding(player);
-        double lifeCarry = 0, manaCarry = 0, burnCarry = 0, trapCarry = 0, physicalTrapCarry = 0, elementalHealingCarry = 0, chaosHealingCarry = 0, flaskCarry = 0, last = updates.Schedule.Now(player);
+        double lifeCarry = 0, manaCarry = 0, burnCarry = 0, trapCarry = 0, physicalTrapCarry = 0, legacyChaosCarry = 0, elementalHealingCarry = 0, chaosHealingCarry = 0, flaskCarry = 0, last = updates.Schedule.Now(player);
         player.FlaskEffects.ResumeAt(last);
         double lifeRate = 0, esFromLifeRate = 0, manaRate = 0, burnPerSecond = 0, preventedPerSecond = 0, lifeRegenFactor = 1;
+        double dotOnset = double.NegativeInfinity;
         bool zealotsOath = false, convertLifeRegen = false, vaalPact = false, piousEsActive = false;
         bool recoverySampleMoving = false;
         bool cleanseCurses = false, cleanseAilments = false;
@@ -1569,7 +1631,8 @@ public static partial class Game
                         piousScaledFactor = 0;
                     }
                     vaalPact = RecoveryStat(Stat.KeystoneVaalPact) != 0;
-                    burnPerSecond = rf is null ? 0 : DamageModel.Mitigate(RighteousFireBaseDps(player, rf, self: true),
+                    burnPerSecond = rf is null ? 0 : DamageModel.Mitigate(RighteousFireBaseDps(player, rf, self: true)
+                        * Math.Max(0, 1 + RecoveryStat(Stat.BuffEffectOnSelfPlusPct) / 100d),
                         Resistance(player, DamageType.Fire), MaxResistance(player, DamageType.Fire));
                     cachedRf = rf;
                 }
@@ -1597,9 +1660,10 @@ public static partial class Game
                     ClearCorruptedBlood(player);
                     ClearEssenceAuraExposure(player);
                     ResetDotRounding(player);
-                    lifeCarry = manaCarry = burnCarry = trapCarry = physicalTrapCarry = elementalHealingCarry = chaosHealingCarry = flaskCarry = 0;
-                    player.NonChaosDotBypassCarry = player.NonChaosDotTakenCarry =
-                        player.ChaosDotBypassCarry = 0;
+                    lifeCarry = manaCarry = burnCarry = trapCarry = physicalTrapCarry = legacyChaosCarry =
+                            elementalHealingCarry = chaosHealingCarry = flaskCarry = 0;
+                    player.NonChaosDotBypassCarry = player.NonChaosDotTakenCarry = player.NonChaosDotManaCarry =
+                        player.ChaosDotBypassCarry = player.ChaosDotManaCarry = 0;
                     FortificationOf(player).Clear();
                     leech.Clear(now);
                     player.LifeRecoup.Clear();
@@ -1615,6 +1679,7 @@ public static partial class Game
                     player.LastStunnedOrBlockedStunAt = double.NegativeInfinity;
                     player.LastStoppedTakingDotAt = double.NegativeInfinity;
                     player.TakingDotLastTick = false;
+                    dotOnset = double.NegativeInfinity;
                     player.LastCritTakenAt = double.NegativeInfinity;
                     player.StationarySince = double.NegativeInfinity;
                     periodicRegenStart = periodicShieldRegenStart = periodicCleanseStart = null;
@@ -1652,6 +1717,21 @@ public static partial class Game
                         : PlayerFinalOverTimeTakenFactor(player, RecoveryStat, lifeFlaskActive)
                             * Math.Max(0, 1 + RecoveryStat(Stat.DegenEffectPlusPct) / 100.0);
                     bool movingNow = player.Walk.Moving(now);
+                    double lifeRecovery = lifeRate * seconds, shieldRecovery = esFromLifeRate * seconds;
+                    bool lifeDependsOnMoving = RecoveryStat(Stat.LifeRegenerationPerMinuteWhileMoving) != 0
+                        || RecoveryStat(Stat.LifeRegenerationRatePerMinutePctWhileMoving) != 0
+                        || RecoveryStat(Stat.LifeRegenerationRatePerMinutePctWhileStationary) != 0;
+                    double extraMoving = lifeDependsOnMoving
+                        ? player.Walk.MovingSeconds(recoveryFrom, now) - (recoverySampleMoving ? seconds : 0) : 0;
+                    if (extraMoving != 0)
+                    {
+                        var moved = PanelStats.LifeRegeneration(PanelStats.WhileMoving(RecoveryStat, true),
+                            player.Pools.Life, player.Pools.EnergyShield, lifeRegenFactor);
+                        var still = PanelStats.LifeRegeneration(PanelStats.WhileMoving(RecoveryStat, false),
+                            player.Pools.Life, player.Pools.EnergyShield, lifeRegenFactor);
+                        lifeRecovery += (moved.Life - still.Life) * extraMoving / 60;
+                        shieldRecovery += (moved.EnergyShield - still.EnergyShield) * extraMoving / 60;
+                    }
                     if (movingNow) player.StationarySince = double.NegativeInfinity;
                     else if (!double.IsFinite(player.StationarySince)) player.StationarySince = now;
                     bool takingDotNow = player.TrapDegenPerSecond > 0 || burnPerSecond > 0
@@ -1669,22 +1749,23 @@ public static partial class Game
                             MarkPlayerStats(player, PlayerStatStep.Recovery);
                         }
                     }
+                    if (takingDotNow && !player.TakingDotLastTick) dotOnset = recoveryFrom;
                     player.TakingDotLastTick = takingDotNow;
+                    var lethe = takingDotNow && now < dotOnset + 1 + seconds && RecoveryStat(Stat.KeystoneLetheShade) != 0
+                        ? new DamageTakenWindow(dotOnset, dotOnset + 1, .5) : default;
                     double trapTakenFactor = takenFactor
                         * Math.Max(0, 1 + RecoveryStat(IncomingResourceDefences.UnhingedSaneDamageFinal) / 100.0);
                     var elementalWindow = burnPerSecond > 0 || player.Degens.Elemental > 0
                         ? GuardDamageOverTime(player, DamageType.Fire) : default;
                     burnCarry += (InGracePeriod(player) ? 0 : burnPerSecond * PlayerAilmentDamageTakenFactor(player, now))
-                        * elementalWindow.Seconds(recoveryFrom, now) * takenFactor;
+                        * DegenSeconds(elementalWindow, lethe, recoveryFrom, now) * takenFactor;
                     int burnWhole = (int)Math.Truncate(burnCarry); burnCarry -= burnWhole;
                     bool healsElemental = ConvertsElementalDamageToHealing(DamageType.Fire, RecoveryStat);
-                    if (!healsElemental && burnWhole > 0) GameEvents.RunPlayerDamageOverTime(player, DamageType.Fire, burnWhole, now);
-                    int lifeBurn = healsElemental ? 0 : IncomingResourceDefences.DamageOverTime(player.EnergyShield, burnWhole,
-                        RecoveryStat(IncomingResourceDefences.BypassStat), now, ref player.NonChaosDotBypassCarry);
+                    int lifeBurn = healsElemental ? 0 : DamagePlayerNonChaosOverTime(player, DamageType.Fire, burnWhole, now, RecoveryStat);
                     int lifeTrap = ApplyGroundDegenOverTime(player, recoveryFrom, now, seconds, trapTakenFactor,
-                        elementalWindow, healsElemental, RecoveryStat, ref trapCarry, ref physicalTrapCarry,
-                        out double elementalGroundDamage, out double chaosGroundDamage, recoveryStats);
-                    var (dissolutionActive, burnLoss, trapLoss) = ResolveRecoveryOverTimeLoss(
+                        elementalWindow, healsElemental, RecoveryStat, ref trapCarry, ref physicalTrapCarry, ref legacyChaosCarry,
+                        out double elementalGroundDamage, out double chaosGroundDamage, recoveryStats, lethe);
+                    var (dissolutionActive, _, trapLoss) = ResolveRecoveryOverTimeLoss(
                         player, lifeBurn, lifeTrap, now, recoveryStats, RecoveryStat, ref lifeCap);
                     double lifeRecharge = AdvanceKeystoneRecovery(player, recoveryFrom, now, lifeBefore < lifeCap, RecoveryStat);
                     int recoveryCeilingPct = PetrifiedBlood.RecoveryCeilingPct(RecoveryStat);
@@ -1716,7 +1797,7 @@ public static partial class Game
                         ? player.Pools.EnergyShield * (double)itemAuras.LifePerMinutePct / 6000
                             * EnergyShield.RegenerationMultiplier(RecoveryStat) * seconds
                         : piousEsActive ? itemLifeRegen * piousScaledFactor : 0;
-                    player.EnergyShield.Gain(leeched.EnergyShield + esFromLifeRate * seconds + periodicEs + periodicShield
+                    player.EnergyShield.Gain(leeched.EnergyShield + shieldRecovery + periodicEs + periodicShield
                         + divineShieldEs + itemEsRegen, esCeiling);
                     double fortificationLife = FortificationOf(player).TakeRecovery(AreaTime(player));
                     if (convertLifeRegen) player.EnergyShield.Gain(fortificationLife, esCeiling);
@@ -1740,7 +1821,7 @@ public static partial class Game
                     // Flask recovery alone may pass Low Life under Petrified Blood. Every other source, leech included,
                     // stops at the boundary; leech instances stay alive, but their recovery above Low Life is ignored.
                     bool suppressLifeRegen = IsLifeRegenRecoverySuppressed(RecoveryStat);
-                    double nonFlaskLife = (suppressLifeRegen ? 0 : lifeRate * seconds + periodicLife + itemLifeRegen
+                    double nonFlaskLife = (suppressLifeRegen ? 0 : lifeRecovery + periodicLife + itemLifeRegen
                         + (fortificationLife + wardBreakLife + preventedLife + unhingedHitLife) * lifeRegenFactor)
                         + leeched.Life + recoupLife + lifeRecharge;
                     // Vaal Pact: "Cannot Recover Life other than from Leech" — only leech recovers life here; the
@@ -1757,7 +1838,7 @@ public static partial class Game
                     double chaosHealing = PlayerDamageTaken.IsHealingChaosOverTime(player, now, RecoveryStat)
                         && chaosGroundDamage > 0 && !player.Immune && RecoveryStat(Stat.BaseCannotBeDamaged) == 0
                         && !LifeRecovery.NonLeechBlocked(RecoveryStat)
-                        ? chaosGroundDamage * trapTakenFactor : 0;
+                        ? chaosGroundDamage : 0;
                     chaosHealingCarry = chaosHealing > 0 ? chaosHealingCarry + chaosHealing : 0;
                     double wholeChaosHealing = Math.Truncate(chaosHealingCarry);
                     chaosHealingCarry -= wholeChaosHealing;
@@ -1790,6 +1871,9 @@ public static partial class Game
                     var (agnosticSacrifice, agnosticLife) = AgnosticStep(lifeBefore, player.PlayerMaxLife, lifeCap,
                         manaBefore, player.Pools.Mana, seconds, recoveryStats, availableManaRecovery);
                     if (agnosticLife > 0) { nonFlaskLife += agnosticLife; lifeUnpredicted = true; }
+                    // Share fractional carry between instant leech and periodic recovery so sub-integer remainders are never stranded.
+                    if (leech.LifeInstantCarry != 0) { lifeCarry += leech.LifeInstantCarry; leech.LifeInstantCarry = 0; }
+                    if (leech.ManaInstantCarry != 0) { manaCarry += leech.ManaInstantCarry; leech.ManaInstantCarry = 0; }
                     uint afterNonFlask = PetrifiedBlood.RecoverLife(player, lifeBefore, nonFlaskLife, ref lifeCarry, minimum: 1, ceilingPct: recoveryCeilingPct);
                     uint afterBurn = dissolutionActive
                         ? (lifeBurn > 0 ? (uint)Math.Max(1, Math.Min(afterNonFlask, player.PlayerLifeCap)) : afterNonFlask)
@@ -1844,7 +1928,9 @@ public static partial class Game
                         DeactivateAllTincturesOnDeathLocked(player, now, recoveryStats, ref deactivatedTinctures);
                         ailmentDeathEpoch = player.IncomingHitEpoch; dead = true;
                         ResetDotRounding(player);
-                        lifeCarry = manaCarry = burnCarry = trapCarry = physicalTrapCarry = elementalHealingCarry = chaosHealingCarry = flaskCarry = 0; manaAfter = manaBefore;
+                        lifeCarry = manaCarry = burnCarry = trapCarry = physicalTrapCarry = legacyChaosCarry =
+                            elementalHealingCarry = chaosHealingCarry = flaskCarry = 0;
+                        manaAfter = manaBefore;
                     }
                     else
                     {
@@ -1982,7 +2068,8 @@ public static partial class Game
         bool arcaneSurgeEnded = ended.Any(e => e.RestoresMana) && !player.FlaskEffects.AnyMana
             && StatSourceValues(player).GetValueOrDefault(Stat.ArcaneSurgeDuringManaFlaskEffect) != 0;
         if (changed || arcaneSurgeEnded) RecomputePoolsAndSpeed(player);
-        bool conditionalChanged = !changed && !player.FlaskEffects.Any && ended.Count > 0 && EnsureConditionalItemPools(player);
+        bool endedLifeFlask = ended.Any(e => e.LifePerSecond > 0 && e.BuffRow != 0) && !player.FlaskEffects.AnyLife;
+        bool conditionalChanged = !changed && (!player.FlaskEffects.Any || endedLifeFlask) && ended.Count > 0 && EnsureConditionalItemPools(player);
         if (changed) Console.WriteLine($"[gateway] {player.Connection.Remote} recovery flask during effect ends ({why})");
         return changed || conditionalChanged || arcaneSurgeEnded;
     }
@@ -2272,7 +2359,8 @@ public static partial class Game
     // character with a while-moving stat. The client steps its pools from life/mana_recovery_per_minute and does not
     // derive them from the raw stats (re/recovery-timing.md), so the panel and that prediction follow the walk.
     static readonly uint[] WhileMovingInputs = [Stat.EvasionRatingPlusPctWhileMoving, Stat.ArmourPlusPctWhileStationary,
-        Stat.LifeRegenerationRatePerMinutePctWhileMoving, Stat.ManaRegenerationRatePlusPctWhileMoving];
+        Stat.LifeRegenerationPerMinuteWhileMoving, Stat.LifeRegenerationRatePerMinutePctWhileMoving,
+        Stat.LifeRegenerationRatePerMinutePctWhileStationary, Stat.ManaRegenerationRatePlusPctWhileMoving];
     static readonly uint[] WhileMovingFinals = [Stat.PhysicalDamageReductionRating, Stat.PhysicalDamageReductionRatingPlusPct,
         Stat.EvasionRating, Stat.LifeRecoveryPerMinute,
         Stat.TotalLifeRecoveryPerMinuteFromRegeneration, Stat.ManaRecoveryPerMinute, Stat.TotalManaRecoveryPerMinuteFromRegeneration,
@@ -2306,23 +2394,78 @@ public static partial class Game
         // The native button is hidden for HC, but a forged 0x54 must not revive the old character in its source league.
         if (player.Character.Hardcore || player.Character.HardcoreDeathRecorded) return;
         if (player.PlayerLife > 0) return;
+        // A Labyrinth room has no checkpoint to revive at: a death there ends the run (LabyrinthDay), and "Resurrect in
+        // Town" is the way out. A forged 0x54 must not revive the character inside the room either.
+        if (!inTown && LabyrinthDay.DifficultyOf(player.Layout.Id) is not null)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0054 resurrect at checkpoint refused: {player.Layout.Id} is a Labyrinth room");
+            return;
+        }
+        bool checkpointBlocked = GameEvents.IsCheckpointResurrectBlocked(player);
+        if (checkpointBlocked && !inTown) inTown = true;
+        var moduleDestination = GameEvents.ResolveResurrectDestination(player, inTown);
         if (Interlocked.CompareExchange(ref player.Resurrecting, 1, 0) != 0) return;
         try
         {
             player.InvalidateIncomingHits();
             LeechOf(player).Clear(AreaTime(player));
             await ClearDeathDebuffs(player);
-            foreach (var m in player.Area.Monsters.Values) m.Aggro = false;
+            // Clear aggro/target on monsters pursuing this player (and any unowned aggro when solo so nothing stays
+            // stuck chasing the corpse after respawn).
+            bool solo = player.Instance is null || player.Instance.Presence.PlayersExcept(player.Id).Length == 0;
+            foreach (var m in player.Area.Monsters.Values)
+            {
+                if (ReferenceEquals(m.Target, player))
+                {
+                    m.Target = null;
+                    m.Aggro = false;
+                }
+                else if (solo && m.Target is null)
+                {
+                    m.Aggro = false;
+                }
+            }
+            PendingTransfer WithDeathRollback(PendingTransfer transfer)
+            {
+                var priorDone = transfer.Done;
+                return transfer with
+                {
+                    Done = r =>
+                    {
+                        priorDone?.Invoke(r);
+                        if (r.Ok || player.Closed) return;
+                        player.PlayerLife = 0;
+                        player.Frames.Area?.Life.Changed(player);
+                        _ = Send(player, InstanceProtocol.DeathScreen(DeathScreenFlags(player),
+                            (ushort)Math.Clamp(player.PlayerDeaths, 0, ushort.MaxValue)),
+                            "0x0055 re-show death screen after failed resurrect transfer");
+                    },
+                };
+            }
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0054 resurrect {(inTown ? "in town" : "at checkpoint")}");
-            if (inTown && player.Character.LastTown != 0 && player.Layout.Hash != player.Character.LastTown)
+            if (moduleDestination is { } customDest)
+            {
+                await Send(player, InstanceProtocol.DeathScreen(0x02), "0x0055 hide the death screen");
+                RestorePlayerOnResurrect(player);
+                ClearOwnerAttacks(player);
+                await GainFlaskCharges(player, int.MaxValue, "resurrected");
+                await ChangeArea(player, WithDeathRollback(customDest), "resurrect to module destination", allowWhileDead: true);
+                if (player.PlayerLife > 0) await GameEvents.RunResurrected(player);
+                return;
+            }
+            ushort townDest = player.Character.LastTown != 0
+                ? WaypointCatalog.Areas.ParentTown(player.Layout.Hash) ?? player.Character.LastTown
+                : (ushort)0;
+            if (inTown && townDest != 0 && player.Layout.Hash != townDest)
             {
                 await Send(player, InstanceProtocol.DeathScreen(0x02), "0x0055 hide the death screen");
                 RestorePlayerOnResurrect(player);
                 ClearOwnerAttacks(player);
                 await GainFlaskCharges(player, int.MaxValue, "resurrected");
                 // The new area's player object is created with full life.
-                await ChangeArea(player, new PendingTransfer(player.Character.LastTown, 0, false, AtSpawn: true), "resurrect in town");
-                await GameEvents.RunResurrected(player);
+                await ChangeArea(player, WithDeathRollback(new PendingTransfer(townDest, 0, false, AtSpawn: true)),
+                    "resurrect in town", allowWhileDead: true);
+                if (player.PlayerLife > 0) await GameEvents.RunResurrected(player);
                 return;
             }
             if (!inTown && MapCheckpointExit(player) is { } exit)
@@ -2330,16 +2473,20 @@ public static partial class Game
                 await Send(player, InstanceProtocol.DeathScreen(0x02), "0x0055 hide the death screen");
                 RestorePlayerOnResurrect(player);
                 await GainFlaskCharges(player, int.MaxValue, "resurrected");
-                // The area the map was entered from is remade on the next entry (a town or a hideout) and an empty instance is
-                // gone six minutes after its last player leaves, so the instance the device recorded may be gone: Auth refuses
-                // that transfer ("instance N unavailable in this league") and leaves the dead player in the map (live
-                // 2026-11-18, the Simulacrum). Then enter a new instance of that area by its device, as the portal back does
-                // (PortalsFeature.ReturnTransfer): it is seed 1, so the cell is the same, and the run's portals follow there.
-                if (exit.Instance != 0 && AreaInstances.RecreatedOnEntry(exit.Area)
-                    && await AreaInstances.Gone(player, exit.Area, exit.Instance))
-                    exit = exit with { Instance = 0 };
-                await ChangeArea(player, exit, "resurrect at checkpoint: out of the map, where it was entered from");
-                await GameEvents.RunResurrected(player);
+                // The instance the device recorded may be gone: an empty instance is gone six minutes after its last player
+                // leaves, and Auth refuses that transfer ("instance N unavailable in this league"), which left the revived
+                // player in the map with the death screen already hidden (live 2026-11-18, the Simulacrum). A town or a
+                // hideout is remade at the same cells, so enter a new instance of it by its device, as the portal back does
+                // (PortalsFeature.ReturnTransfer), and the run's portals follow there; any other area (the campaign map's
+                // Crypt, a map's own device area) is generated anew, so the recorded device cell is not where anything stands
+                // now and the player arrives at that area's own arrival point.
+                if (exit.Instance != 0 && await AreaInstances.Gone(player, exit.Area, exit.Instance))
+                    exit = MapDevices.IsMapArea(exit.Area)
+                        ? ExpiredMapFallbackTransfer(player)
+                        : AreaInstances.RecreatedOnEntry(exit.Area) ? exit with { Instance = 0 } : new PendingTransfer(exit.Area, 0, false);
+                await ChangeArea(player, WithDeathRollback(exit),
+                    "resurrect at checkpoint: out of the map, where it was entered from", allowWhileDead: true);
+                if (player.PlayerLife > 0) await GameEvents.RunResurrected(player);
                 return;
             }
             var (x, y, checkpointReason) = ResolveCheckpoint(player, inTown);
@@ -2383,17 +2530,30 @@ public static partial class Game
         player.PlayerMana = (uint)UnreservedMana(player);
     }
 
+    /// <summary>Safe fallback destination when an Atlas map parent instance has expired (never creates a free map).</summary>
+    public static PendingTransfer ExpiredMapFallbackTransfer(Player player) =>
+        HasPersonalHideout(player) && HomeHideout(player) is { } hideout
+            ? new PendingTransfer(hideout.AreaHash16, 0, false, AtWaypoint: true)
+            : new PendingTransfer(player.Character.LastTown != 0 ? player.Character.LastTown : AreaLayouts.LioneyesWatch, 0, false, AtSpawn: true);
+
     // "Resurrect at Checkpoint" in a map leaves it for where it was entered from, the map device's area (the hideout),
     // where its portals stand; "Resurrect in Town" still goes to the last town (the official servers, 3.30.0b; issue #1002). Null outside
-    // maps: there the checkpoint is in the area.
-    public static PendingTransfer? MapCheckpointExit(Player player) =>
-        MapDevice.ForInstance(player) is { } map && (map.ReturnTo ?? map.Entrance) is { } origin
-            ? new PendingTransfer(origin.Area, origin.Instance, false, ArriveAt: (origin.X, origin.Y))
-            : MapDevices.IsMapArea(player.Layout.Hash)
-                ? HomeHideout(player) is { } hideout
-                    ? new PendingTransfer(hideout.AreaHash16, 0, false, AtWaypoint: true)
-                    : new PendingTransfer(player.Character.LastTown != 0 ? player.Character.LastTown : AreaLayouts.LioneyesWatch, 0, false, AtSpawn: true)
-                : null;
+    // maps (including campaign Vaal side areas): there the checkpoint is in the area.
+    public static PendingTransfer? MapCheckpointExit(Player player)
+    {
+        if (MapDevice.ForInstance(player) is { } map && (map.ReturnTo ?? map.Entrance) is { } origin)
+        {
+            if (AreaTransitionCatalog.IsVaalSideArea(player.Layout.Hash) && !MapDevices.IsMapArea(origin.Area))
+                return null;
+            return new PendingTransfer(origin.Area, origin.Instance, false, ArriveAt: (origin.X, origin.Y))
+            {
+                // A guest goes back to the run owner's hideout, not to one of its own: when that instance is gone Auth
+                // keys a personal area on InstanceOwner (EnterPersonal), and without it the guest got a hideout of its own.
+                InstanceOwner = HideoutCatalog.ByArea(origin.Area) is not null && !player.Character.Ssf ? map.Owner : null,
+            };
+        }
+        return MapDevices.IsMapArea(player.Layout.Hash) ? ExpiredMapFallbackTransfer(player) : null;
+    }
 
     // The player in its class: the Characters.dat row's object type (Metadata/Characters/StrInt/StrInt for the Templar), model
     // (AOFile), class byte (IntegerId), attributes and unarmed attack; the name is the character's.

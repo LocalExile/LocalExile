@@ -108,7 +108,12 @@ public sealed partial class DeepwaterModule
     async Task UseHubChest(Player player, State state, double at)
     {
         if (!await WorldOf(player).WalkUpTo(state.ChestAt.X, state.ChestAt.Y, state.ChestReach, at)) return;
+        player.StashOpen = false;
+        player.GuildStashOpen = false;
+        player.TradeStashOpen = false;
+        player.BenchOpen = false;
         player.ModuleWindow = DeepwaterExtraction.CollectionWindow;
+        player.ModuleWindowAnchor = (DeepwaterExtraction.CollectionWindow, state.ChestAt.X, state.ChestAt.Y);
         await PlayerOf(player).Send(InstanceWaypoints.OpenUi(CollectionUi, state.Chest),
             $"0x007b open CollectionInventory (kind 0x{CollectionUi:x2}, inventory {DeepwaterExtraction.CollectionRow}) at The Sovereign's CollectionChest 0x{state.Chest:x}");
     }

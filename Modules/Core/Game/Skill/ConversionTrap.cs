@@ -70,8 +70,7 @@ public static partial class Game
         KeyValuePair<uint, SpawnedMonster> target, double now, WorldRecordBuilder records)
     {
         var at = target.Value?.Walk.Position(now) ?? placed.At;
-        records.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y,
-            at.X, at.Y, 0x4000, 0xffff, 0x0408));
+        PlacedActionRecords(records, placed.Id, placed.At, at, 0x4000, 0xffff, 0x0408);
         if (placed.EffectDurationSeconds <= 0
             || target.Value is not { Rarity: not MonsterRarity.Unique, Invulnerable: false } monster
             || monster.Effects[Stat.CannotBeConvertedOrDominated] > 0) return;
@@ -121,9 +120,9 @@ public static partial class Game
     static void ResetConversionTarget(Player player, uint id, SpawnedMonster monster, double now)
     {
         monster.ActionGeneration++;
+        Game.CancelMonsterAction(player.Area, monster);
         monster.Target = null;
         monster.LastTarget = null;
-        monster.SwingGeneration = null;
         monster.ClientChase = null;
         monster.ClientSwingAt = null;
         monster.ClientActionWalkStop = null;

@@ -47,17 +47,21 @@ public static partial class Game
                 ? (1u, .833, 2u, 0u, 2.083)
             : null;
 
-        /// <summary>Caustic Arrow leaves caustic ground where its arrow stops: on an enemy, on terrain or at the end of its
-        /// flight (base_skill_effect_duration, 2 s; base_chaos_damage_to_deal_per_minute). The radius is 20 cells (PoE
-        /// Wiki "Caustic Arrow") plus the gem's active_skill_base_radius_+. A skill without that damage (Caustic Arrow of
-        /// Poison) leaves none. The art is the GroundEffects row's pieces laid over the radius (<see cref="GroundPieces"/>):
-        /// the client's own ground effect is not sent.</summary>
-        void CausticGroundAtEnd(ProjectileEvent value)
+        /// <summary>Caustic Arrow leaves caustic ground on each enemy its arrow hits (a piercing, forking or chaining arrow
+        /// leaves several: PoE Wiki "Pierce/Chain/Fork") and where it stops on terrain or at the end of its flight
+        /// (base_skill_effect_duration, 2 s; base_chaos_damage_to_deal_per_minute). The radius is 20 cells (PoE Wiki
+        /// "Caustic Arrow") plus the gem's active_skill_base_radius_+. A skill without that damage (Caustic Arrow of Poison)
+        /// leaves none. The art is the GroundEffects row's pieces laid over the radius (<see cref="GroundPieces"/>): the
+        /// client's own ground effect is not sent.</summary>
+        void CausticGroundOnImpact(ProjectileEvent value)
         {
             var p = value.Projectile;
-            if (value.Kind != ProjectileEventKind.End || p.Use.Payload is not ProjectileOffense shot
-                || value.Reason is not (ProjectileEndReason.Enemy or ProjectileEndReason.Terrain
-                    or ProjectileEndReason.Distance or ProjectileEndReason.Lifetime or ProjectileEndReason.Landing)
+            bool contact = value.Kind == ProjectileEventKind.Hit && value.Stage == "direct";
+            // A stop on an enemy the arrow hit already has that hit's ground.
+            bool stop = value.Kind == ProjectileEventKind.End && value.Reason is ProjectileEndReason.Enemy
+                or ProjectileEndReason.Terrain or ProjectileEndReason.Distance or ProjectileEndReason.Lifetime
+                or ProjectileEndReason.Landing && !(value.Reason == ProjectileEndReason.Enemy && value.HitTarget is not null);
+            if (!(contact || stop) || p.Use.Payload is not ProjectileOffense shot
                 || SkillsFor(Player).EffectId(shot.Effect)?.StartsWith("CausticArrow", StringComparison.Ordinal) != true) return;
             var own = shot.SkillStats;
             var player = CharacterPlayerStats(Player);
@@ -80,10 +84,16 @@ public static partial class Game
                 ? SkillArea.Radius(20, SkillAreaStats(Player, own, shot.Effect, shot.ActualCaster ?? player).GetValueOrDefault, false)
                 : SkillArea.Radius(20, Get, false);
             dps *= LifetapDamageOverTimeMore(Player, ProjectileWorldTime(Player), Own);
+            // Grounds do not stack, so one almost on top of another of the same attack adds nothing but client objects.
+            var placed = CausticImpacts.GetOrCreateValue(p.Use);
+            if (placed.Any(at => (at - value.Position).Length < radius / 3.0)) return;
+            placed.Add(value.Position);
             PlaceCausticGround(value.Position, radius, duration, dps,
                 (worn > 0 ? GroundArt.Of("CausticCloud", worn) : null) ?? GroundArt.Of("CausticCloud", CausticArrowGroundVariation),
                 KillLootSupport.Read(own));
         }
+
+        static readonly RuleTable<ProjectileUse, List<ProjectileVector>> CausticImpacts = new();
 
         /// <summary>Where a ground's pieces go: one in the middle and one ring of at most six around it out to the radius,
         /// each piece at its own size (±10%), a little off its place and turned its own way. A ground no larger than a

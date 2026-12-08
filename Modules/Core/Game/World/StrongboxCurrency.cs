@@ -36,7 +36,7 @@ public static partial class MapStrongboxes
             return Task.FromResult(false);
         var items = ItemsOf(player);
         foreach (byte row in CurrencyRows)
-            if (items.Items(row).LastOrDefault(i => i.Item.TypeHash == req.TypeHash && items.RowOf(i.Id) == row) is { } stack)
+            if (items.Items(row).LastOrDefault(i => i.Item.TypeHash == req.TypeHash && items.RowOf(i.Id) == row && !items.IsOffered(i.Id)) is { } stack)
                 return UseItemOnCore(player, new(PlayerInventories.InventoryId(row), stack.Id, req.TargetObjectId), "0x0079", allowPublicStash: false);
         if (OpenStash(player) is { } stash)
             for (int tab = 0; tab < stash.Count; tab++)
@@ -48,7 +48,7 @@ public static partial class MapStrongboxes
     }
 
     static AccountStash? OpenStash(Player player) =>
-        player.StashOpen || (player.GuildStashOpen && !player.Character.Ssf) ? StashOf(player) : null;
+        StashItemsUsable(player) ? StashOf(player) : null;
 
     static async Task<bool> UseItemOnCore(Player player, InstanceItems.UseItemOnObject use, string opcode, bool allowPublicStash)
     {
@@ -60,17 +60,19 @@ public static partial class MapStrongboxes
         // inventory's id either way (live: a currency-tab orb clicked on a box). Resolve the source before the gate.
         byte row = 0; bool fromChar = false; InventoryItem? used = null;
         if (items.RowOf(use.ItemId) is byte r && PlayerInventories.InventoryId(r) == use.InventoryId
+            && !items.IsOffered(use.ItemId)
             && items.Items(r).FirstOrDefault(i => i.Id == use.ItemId) is { } ci) { row = r; fromChar = true; used = ci; }
         else if (PlayerInventories.InventoryId(PlayerInventories.Cursor) == use.InventoryId
+            && !items.IsOffered(use.ItemId)
             && items.Items(PlayerInventories.Cursor).FirstOrDefault(i => i.Id == use.ItemId) is { } hi)
         { row = PlayerInventories.Cursor; fromChar = true; used = hi; }
         AccountStash? stash = null; int stashTab = -1;
-        // The explicit click names the tab and the item, so any shown tab of the account stash answers it — public or not,
-        // and whether or not the panel is open: a currency tab is usually listed for trade, and this is the player's own
-        // click on their own orb (live 2026-11-27: every orb clicked from a public currency tab was refused). The
-        // open-private rule belongs to the repeat path (0x79), which spends without naming an item.
-        var candidateStash = allowPublicStash ? StashOf(player) : OpenStash(player);
-        if (used is null && candidateStash is { IsTrade: false } s && s.TabOf(use.InventoryId) is int t && s.IsShownTab(t)
+        // Stash currency is reachable only while the stash panel is open (StashItemsUsable); an explicit click (0x74)
+        // naming a tab and item still permits an open public currency tab, while repeat use (0x79) skips public tabs.
+        var candidateStash = OpenStash(player);
+        if (used is null && candidateStash is { IsTrade: false } s
+            && (!s.IsGuild || GameEvents.CanManageGuildStash(player))
+            && s.TabOf(use.InventoryId) is int t && s.IsShownTab(t)
             && (allowPublicStash || !s.IsPublic(t))
             && s.Inventory(t).Items.FirstOrDefault(i => i.Id == use.ItemId) is { } si) { stash = s; stashTab = t; used = si; }
         if (used is null)
@@ -86,6 +88,7 @@ public static partial class MapStrongboxes
             // A box is used from nearby: an open, living player within the object's interaction reach of it (the client
             // enforces its own; this refuses a use that cannot be a click on the box).
             if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
+            if (fromChar ? items.IsOffered(used.Id) : !StashItemsUsable(player) || !ReferenceEquals(OpenStash(player), stash)) return true;
             if (!PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (box.X, box.Y), 20))
             {
                 Console.WriteLine(Log("too far from the strongbox"));
@@ -132,7 +135,7 @@ public static partial class MapStrongboxes
             // nameplate and selection stay put (a new object dropped the label). A unique roll and a change of the Chest
             // flag byte (the trap mods' warning bit, which has no 0x2bc reader) are create-only: words and model come
             // with the object. Both go out once for the area, not once per member.
-            bool recreate = changed.Unique != box.Unique || ChestFlags(player, type, box) != ChestFlags(player, type, changed);
+            bool recreate = changed.Unique != box.Unique || ChestFlags(box) != ChestFlags(changed);
             if (recreate)
                 foreach (var member in Members(player)) await Present(member, changed, true);
             else

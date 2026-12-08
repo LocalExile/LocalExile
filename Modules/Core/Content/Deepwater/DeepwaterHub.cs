@@ -239,7 +239,13 @@ public sealed partial class DeepwaterModule
         {
             if (!await WorldOf(player).WalkUpTo(state.LockerAt.X, state.LockerAt.Y, state.LockerReach, at)) return true;
             state.LockerOpen = true;
+            player.StashOpen = false;
+            player.GuildStashOpen = false;
+            player.TradeStashOpen = false;
+            player.BenchOpen = false;
             player.ModuleWindow = DeepwaterLocker.LockerWindow;
+            var here = player.Walk.Position(AreaTime(player));
+            player.ModuleWindowAnchor = (DeepwaterLocker.LockerWindow, here.X, here.Y);
             await SetState(player, state.Locker, DeepwaterLocker.ChartLocker, "open", 1);
             await modPlayer.Send(InstanceWaypoints.OpenUi(DeepwaterLocker.LockerUi, state.Locker),
                 $"0x007b open DeepwaterLockerWindow (kind 0x{DeepwaterLocker.LockerUi:x2}, inventory {DeepwaterLocker.LockerRow}) at the ChartLocker 0x{state.Locker:x} (M: the u32)");
@@ -276,7 +282,11 @@ public sealed partial class DeepwaterModule
         long dx = here.X - state.LockerAt.X, dy = here.Y - state.LockerAt.Y, far = state.LockerReach + 30;
         if (player.ModuleWindow == DeepwaterLocker.LockerWindow && dx * dx + dy * dy <= far * far) return;
         state.LockerOpen = false;
-        if (player.ModuleWindow == DeepwaterLocker.LockerWindow) player.ModuleWindow = null;
+        if (player.ModuleWindow == DeepwaterLocker.LockerWindow)
+        {
+            player.ModuleWindow = null;
+            player.ModuleWindowAnchor = null;
+        }
         await SetState(player, state.Locker, DeepwaterLocker.ChartLocker, "open", 0);
     }
 

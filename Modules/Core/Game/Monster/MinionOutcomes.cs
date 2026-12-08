@@ -214,11 +214,17 @@ public static partial class Game
         if (!MonsterGivesNoRewards(monster) && player.PlayerLife > 0 && Dist(at, player.Walk.Position(now)) <= ExperienceRange)
             (xp, gemXp) = ComputeKillExperience(player, monster, variety, modMonster, PartyExperienceShareOf(partyShares, player));
         var gemRows = new List<(byte Row, uint[] Items)>();
-        var (_, leveled) = CommitGemExperience(player, gemXp, gemRows);
-        foreach (var (row, ids) in gemRows)
-            state.OutputQueue.Add(new([], "gem experience (current)", Kind: PlayerMinions.OutputKind.GemInventory, InventoryRow: row, ItemIds: ids));
+        // Stamped before the commit: a resend or socket change that can already see this kill's experience moves it.
+        long gemLayout = ItemsOf(player).GemLayout;
+        var (gemPackets, leveled) = CommitGemExperience(player, gemXp, gemRows);
+        if (gemRows.Count > 0)
+            state.OutputQueue.Add(new(gemPackets.SingleOrDefault() ?? [], "gem experience", Kind: PlayerMinions.OutputKind.GemInventory,
+                GemRows: gemRows, GemLayout: gemLayout));
         if (leveled) state.StatRevision++;
-        if (QuestsOf(player).LevelAfterKill(player.Layout.Id, variety.Id) is int required and > 1 && required <= CharacterStats.LevelStarts.Count)
+        // The level rule's experience is a kill reward like the one above, under the same liveness guard: a dead character
+        // that levelled here would be refilled below and Resurrect (which refuses while PlayerLife > 0) would never run.
+        if (player.PlayerLife > 0 && QuestsOf(player).LevelAfterKill(player.Layout.Id, variety.Id) is int required and > 1
+            && required <= CharacterStats.LevelStarts.Count)
             xp = (uint)Math.Max(xp, Math.Max(0L, (long)CharacterStats.LevelStarts[required - 1] - player.Character.Experience));
         if (xp > 0 && RecordExperienceGain(player, xp) is { } change)
         {
@@ -350,9 +356,13 @@ public static partial class Game
                 if (output.Kind == PlayerMinions.OutputKind.Passives) return PassivesMessage(player).Bytes;
                 if (output.Kind == PlayerMinions.OutputKind.GemInventory)
                 {
-                    var items = ItemsOf(player); byte row = output.InventoryRow!.Value;
-                    return InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), output.ItemIds!,
-                        [.. items.Items(row).Where(item => output.ItemIds!.Contains(item.Id)).Select(item => EnergyBladeItem(player, row, item))]);
+                    // The kill's S→C 0x00c3, the same as a direct kill's; or the earning hosts as they are now (0x00bf).
+                    if (output.Packet.Length > 0 && CommittedGemExperienceStillLands(player, output.GemLayout)) return output.Packet;
+                    var items = ItemsOf(player);
+                    items.GemRowsResent();
+                    return [.. output.GemRows!.SelectMany(gems => InstanceItems.InventoryChange(PlayerInventories.InventoryId(gems.Row),
+                        items.NextRevision(gems.Row), gems.Items,
+                        [.. items.Items(gems.Row).Where(item => gems.Items.Contains(item.Id)).Select(item => EnergyBladeItem(player, gems.Row, item))]))];
                 }
                 if (output.Kind == PlayerMinions.OutputKind.Charges) return AcceptedChargePresentationLocked(player, player.Connection.Remote);
                 if (output.Kind == PlayerMinions.OutputKind.RighteousFireRing)
@@ -392,25 +402,35 @@ public static partial class Game
                 _ => null,
             });
             if (output.Kind == PlayerMinions.OutputKind.QuestTransition)
-                await SendWorldBatch(player, [], admission => Project() is null ? null
-                    : QuestTransitionRecords(player, admission, output.TargetId!.Value, output.Transition!));
+                await Private(player, () => SendWorldBatch(player, [], admission => Project() is null ? null
+                    : QuestTransitionRecords(player, admission, output.TargetId!.Value, output.Transition!)));
             else if (output.CreatesObject)
-                await SendWorldCreate(player, output.WorldId!.Value, Project, output.Log);
+            {
+                // A quest item's ground object is this player's own view (CommitQuestItem, Output.Private): it must not
+                // enter the area's shared record, or a later entrant is written another character's quest drop.
+                if (output.Private) await Private(player, () => SendWorldCreate(player, output.WorldId!.Value, Project, output.Log));
+                else await SendWorldCreate(player, output.WorldId!.Value, Project, output.Log);
+            }
             else if (output.RemovesObject || output.Kind is PlayerMinions.OutputKind.Remove or PlayerMinions.OutputKind.QuestRoomRemove)
             {
                 uint id = output.WorldId ?? output.TargetId!.Value;
-                await SendWorldRemoval(player, id, output.Log, atGate: () =>
+                Task Remove() => SendWorldRemoval(player, id, output.Log, atGate: () =>
                 {
                     var records = Project();
                     if (records is not null) player.UntrackProjectileObject(id);
                     return records;
                 });
+                if (output.Private || output.Kind == PlayerMinions.OutputKind.QuestRoomRemove) await Private(player, Remove);
+                else await Remove();
             }
             else if (output.Kind is PlayerMinions.OutputKind.GolemAction or PlayerMinions.OutputKind.EnergyShield)
                 await SendWorldRecords(player, output.TargetId!.Value,
                     () => Project() is null ? null : actionRecords, output.Log);
             else if (worldId is uint targetId)
-                await SendWorldRecord(player, targetId, [], output.Log, atGate: Project);
+            {
+                if (output.Private) await Private(player, () => SendWorldRecord(player, targetId, [], output.Log, atGate: Project));
+                else await SendWorldRecord(player, targetId, [], output.Log, atGate: Project);
+            }
             else await Send(player, [], output.Log, atGate: Project);
 
         }
@@ -439,7 +459,8 @@ public static partial class Game
                     var local = FlaskLocalStats(player, flask.Item);
                     var charges = FlaskCharges.Of(basis, local);
                     if (flask.Item.Charges >= charges.MaxCharges || !CanGainFlaskCharges(player, flask, local, playerStats)) continue;
-                    double gain = reward.CritGains is { } gains ? gains.GetValueOrDefault(flask.Id) : FlaskCharges.FullShortcut ? int.MaxValue : FlaskCharges.KillCharges(reward.Rarity, ItemsFor(player).Mods, reward.KillChargesPct);
+                    double gain = reward.CritGains is { } gains ? gains.GetValueOrDefault(flask.Id)
+                        : ScaledKillFlaskCharges(player, reward.Rarity, reward.KillChargesPct, playerStats);
                     int whole = player.FlaskChargeCarry.Take(flask.Id,
                         gain * FlaskGainMultiplier(player, flask.Id, local, Get, areaIncrease));
                     if (whole > 0 && items.ChangeUnsaved(PlayerInventories.Flask, flask.Id, item => Flasks.Gain(item, charges, whole)) is { } done) changed.Add(done);
@@ -462,11 +483,14 @@ public static partial class Game
         if (!Current() || account == state.PresentedAccountRevision) return;
         if (!HardcoreProgressBlocked(player))
         {
-            await BroadcastLevelChange(player, player.Pools.Level);
+            int level = player.Pools.Level;
+            await CheckLevelAchievements(player, level);
+            await BroadcastLevelChange(player, level);
+            await GameEvents.RunPlayerLevelUp(player, level);
             if (state.PendingLevelBefore is int prev)
             {
                 state.PendingLevelBefore = null;
-                await GameEvents.RunLevelUp(player, prev, player.Pools.Level);
+                await GameEvents.RunLevelUp(player, prev, level);
             }
         }
         if (!Current()) return;

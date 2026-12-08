@@ -7,6 +7,11 @@
 /// </summary>
 public sealed class FortificationState
 {
+    static readonly string[] MaxInputs = ["added_maximum"],
+        BonusInputs = ["stacks", "per_stack"],
+        HitFactorInputs = ["stacks"],
+        DurationInputs = ["base_seconds", "increased"];
+
     public const int BaseMaximum = 20;
     public const double BaseDurationSeconds = 6;
     public const double HitGainIntervalSeconds = .1;
@@ -37,12 +42,26 @@ public sealed class FortificationState
         public double? LatestExpiry { get; init; }
         public int LifeRegenerationPerMinutePercent(int perStack) => Product(Current, perStack);
         public int IncreasedAttackSpeedPercent(int perStack) => Product(Current, perStack);
-        public double HitDamageFactor => Math.Max(0d, 1d - Current / 100d);
-        static int Product(int count, int perStack) => (int)Math.Clamp((long)count * perStack, int.MinValue, int.MaxValue);
+        public double HitDamageFactor
+        {
+            get
+            {
+                double code = Math.Max(0d, 1d - Current / 100d);
+                return !Quantities.HasOverrides ? code : Quantities.OfDouble("fortification_hit_damage_factor", code, HitFactorInputs, [Current]);
+            }
+        }
+        static int Product(int count, int perStack)
+        {
+            int code = (int)Math.Clamp((long)count * perStack, int.MinValue, int.MaxValue);
+            return !Quantities.HasOverrides ? code : (int)Math.Clamp(Quantities.Of("fortification_stack_bonus", code, BonusInputs, [count, perStack]), int.MinValue, int.MaxValue);
+        }
     }
 
-    public static int Maximum(int addedMaximum) =>
-        (int)Math.Clamp((long)BaseMaximum + addedMaximum, 0, int.MaxValue);
+    public static int Maximum(int addedMaximum)
+    {
+        int code = (int)Math.Clamp((long)BaseMaximum + addedMaximum, 0, int.MaxValue);
+        return !Quantities.HasOverrides ? code : (int)Math.Clamp(Quantities.Of("fortification_maximum", code, MaxInputs, [addedMaximum]), 0, int.MaxValue);
+    }
 
     public Value Read(double now, int addedMaximum = 0, int additiveFloor = 0, int minimumOverride = 0)
     {
@@ -84,6 +103,8 @@ public sealed class FortificationState
         Advance(now);
         if (!double.IsFinite(baseDurationSeconds) || baseDurationSeconds <= 0) return false;
         double duration = baseDurationSeconds * Math.Max(0d, 1d + durationIncreasePercent / 100d);
+        if (Quantities.HasOverrides)
+            duration = Quantities.OfDouble("fortification_duration_seconds", duration, DurationInputs, [baseDurationSeconds, durationIncreasePercent]);
         if (count <= 0 || duration <= 0) return false;
         grants.Add(new(count, now + duration / ExpiryRate));
         return true;

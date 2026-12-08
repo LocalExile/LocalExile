@@ -239,13 +239,11 @@ public static partial class Game
                 var caster = TotemCasterStats(CharacterPlayerStats(Player));
                 var centre = VoltaxicBurstTargetsCursor(caster) ? aim : totem.At;
                 int radius = VoltaxicBurstRadius(Player, gem.Effect, spell.Stats, caster);
-                double totemMore = Math.Max(0, 1 + spell.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d);
                 double stackMore = VoltaxicBurstStackMore(remainingStacks, spell.Stats);
-                double totalMore = totemMore * stackMore;
                 Effect(centre.X, centre.Y, VoltaxicBurstAo, ProjectileRuntime.Time(VoltaxicBurstArtSeconds), radius);
                 double now = ProjectileWorldTime(Player);
-                TotemNovaLocked(Player, this, totem, centre, radius, sequence, damageMore: totalMore,
-                    ailmentDamageMore: totalMore,
+                TotemNovaLocked(Player, this, totem, centre, radius, sequence, damageMore: stackMore,
+                    ailmentDamageMore: stackMore,
                     onHit: id => MarkVoltaxicBurstHit(Player, id, gem.Effect, spell.Stats, spell.Supports, now, radius));
             });
         }

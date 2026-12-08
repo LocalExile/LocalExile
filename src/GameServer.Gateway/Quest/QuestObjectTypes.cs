@@ -61,7 +61,8 @@ public static class QuestObjectTypes
         or "Metadata/QuestObjects/Library/HiddenDoor"
         or "Metadata/QuestObjects/Act5/InnocenceShortcutDoor"
         or "Metadata/Terrain/Act5/Area6/Objects/Ossuary_HiddenDoor"
-        or "Metadata/Terrain/Act7/Area12Level2/Objects/Arakaali_Bridge";
+        or "Metadata/Terrain/Act7/Area12Level2/Objects/Arakaali_Bridge"
+        or "Metadata/Monsters/IncaShadowBoss/IncaBossSpawner";
 
     static Dictionary<string, Info> Catalog = default!;
 
@@ -81,14 +82,17 @@ public static class QuestObjectTypes
                 Static = ObjectTypes.Flag(t, "positioned_static") == true,
             };
         }
-        // Chests.dat rows without an .ot: their InheritsFrom's components, the row's model.
+        // Chests.dat rows without an .ot: their InheritsFrom's components, the row's model. Izaro's Treasure hard-mode
+        // chests (IzaroChestHardMode1..37) have no .ot either: they take IzaroChestBase's.
         if (ClientTables.Has("Chests"))
         {
             foreach (var r in ClientTables.Table("Chests"))
             {
-                if (r.Text("Id") is not { Length: > 0 } id || !id.StartsWith("Metadata/Chests/QuestChests/", StringComparison.Ordinal)) continue;
+                if (r.Text("Id") is not { Length: > 0 } id) continue;
+                bool quest = id.StartsWith("Metadata/Chests/QuestChests/", StringComparison.Ordinal);
+                if (!quest && !id.StartsWith("Metadata/Chests/Labyrinth/Izaro/", StringComparison.Ordinal)) continue;
                 string? model = r.Texts("AOFiles").FirstOrDefault();
-                if (types.TryGetValue(id, out var own)) { types[id] = own with { Model = model }; continue; }
+                if (types.TryGetValue(id, out var own)) { if (quest) types[id] = own with { Model = model }; continue; }
                 if (r.Text("InheritsFrom") is { } parent && types.TryGetValue(parent, out var basis))
                     types[id] = basis with { Type = id, Model = model };
             }

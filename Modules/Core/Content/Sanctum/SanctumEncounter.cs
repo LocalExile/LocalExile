@@ -2798,7 +2798,9 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         if (id == 0 || !ObjectStatesOf(player).TryGetValue(id, out var entry)) return;
         int index = Array.IndexOf(entry.Spec.Components, "StateMachine");
         if (index < 0) return;
-        await Send(player, InstanceEntities.StateMachineUpdate(id, (byte)index, entry.States.Set(state, value)),
+        // 0x02bc is not an EntityMessage: as this player's own world record it stays ordered behind the frame's queued
+        // records instead of overtaking them on the socket.
+        await SendOwnWorldRecord(player, InstanceEntities.StateMachineUpdate(id, (byte)index, entry.States.Set(state, value)),
             $"0x02bc Sanctum object 0x{id:x} {state}={value} (this player)");
     }
 
@@ -2830,11 +2832,8 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         await SendWorldRemoval(player, id, null);
     }
 
-    static async Task ShowChestOpened(Player player, uint oldId, (int X, int Y, float Angle, string Type) chest)
-    {
-        await SendWorldRemoval(player, oldId, null);
-        await SpawnSanctumObject(player, chest.Type, chest.X, chest.Y, chest.Angle, "Aureus Chest (opened)", opened: true);
-    }
+    static Task ShowChestOpened(Player player, uint oldId, (int X, int Y, float Angle, string Type) chest) =>
+        ChestAnimations.Open(player, oldId);
 
     /// <summary>
     /// Turns on an object's InteractionAction (flags byte 1, reader <c>0x141e218a0</c>), which the create blob writes as 0.

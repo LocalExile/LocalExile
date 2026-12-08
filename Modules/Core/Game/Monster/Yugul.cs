@@ -173,6 +173,7 @@ public static class Yugul
                         && (phase.Active || phase.Begin(boss.Life, boss.MaxLife)))
                     {
                         boss.ActionGeneration++; boss.SwingGeneration = null;
+                        CancelMonsterAction(c.Area, boss);
                         boss.FlinchUntil = 0; boss.StunSerial++;
                         leapHits.Clear();
                         var at = boss.Walk.Position(now); boss.Walk.Teleport(at.X, at.Y, now);

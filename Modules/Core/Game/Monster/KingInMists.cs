@@ -65,6 +65,11 @@ public static class KingInMists
     static readonly Store<InstanceState, Altar> Altars = new();
     sealed record Altar(uint Id, int X, int Y, int Reach);
 
+    // One host per instance: the long authored fight loop is owned and observed, not a fire-and-forget start. The host
+    // keeps at most one running fight per actor id (a form swap is a new id), observes its faults, and cancels it on
+    // unload.
+    static readonly RuleTable<InstanceState, FightHost> Hosts = new();
+
     // The official fetish create blobs at the arena's mapboss point (162, 174): (232, 490), (368, 491) and (298, 606),
     // i.e. the offsets below, with their Positioned rotations 5.23599, 1.0472 and 3.14159 rad. The cells are blocked
     // on the walk map (the fetishes stand on the platforms), so they must not be snapped with Layout.Near. The central
@@ -258,10 +263,92 @@ public static class KingInMists
         SpawnedMonster? m;
         player.Area.Monsters.TryGetValue(id, out m);
         if (m is null || !IsBoss(m.Variety)) return;
+        var host = Hosts.GetValue(player.Instance, static _ => new FightHost());
+        // A repeated Bind (spawn, re-entry, hot reload) is a no-op while the same actor's fight still runs: starting a
+        // second loop for one actor would give the King two writers. A form swap uses a new id and starts a new fight;
+        // the old one exits by itself because Present() no longer finds its actor.
+        if (host.TryStart(id, stopping => new Fight(player, id, m).Run(stopping)) is null) return;
         // A new form starts with no fetish stacks; the previous buff's own duration removes its icon.
         player.KingPortentStacks = 0;
         player.KingPortentUntil = double.NegativeInfinity;
-        _ = new Fight(player, id, m).Run();
+    }
+
+    internal static IDisposable CleanupOnUnload() => new Cleanup();
+    sealed class Cleanup : IDisposable
+    {
+        public void Dispose()
+        {
+            // The lifetime stops before RuleTables.Empty, so the module still owns every host here.
+            foreach (var pair in Hosts) pair.Value.Stop();
+        }
+    }
+
+    /// <summary>
+    /// The per-instance owner of the King's long fight loops. Each actor id has one active fight; a running fight
+    /// rejects a duplicate start, and a completed one is replaced. <see cref="Stop"/> is the module unload:
+    /// it cancels every fight through one token and clears the store so the assembly can unload. The task is observed
+    /// in <see cref="Run"/>, so a cancelled or failed fight never surfaces as an unobserved task exception.
+    /// </summary>
+    internal sealed class FightHost
+    {
+        readonly Dictionary<uint, Entry> fights = [];
+        readonly CancellationTokenSource stop = new();
+
+        /// <summary>The running task for <paramref name="id"/>, or null when that actor already has a live fight.</summary>
+        public Task? TryStart(uint id, Func<CancellationToken, Task> run)
+        {
+            Entry entry;
+            lock (fights)
+            {
+                // Admission is the entry's Active flag, set under this lock: a completed sentinel cannot admit a
+                // second fight while Run is still on its way back from the lock.
+                if (fights.TryGetValue(id, out var current) && current.Active) return null;
+                entry = new Entry();
+                fights[id] = entry;
+            }
+
+            // The fight takes area timers and sends, so it must not start under the host's lock.
+            return Run(id, entry, run);
+        }
+
+        /// <summary>Cancels every fight and drops the store. The module's lifetime owns this call.</summary>
+        public void Stop()
+        {
+            stop.Cancel();
+            lock (fights) fights.Clear();
+        }
+
+        async Task Run(uint id, Entry entry, Func<CancellationToken, Task> run)
+        {
+            try
+            {
+                await run(stop.Token);
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested)
+            {
+                // The module unloaded mid-fight: the area timers are gone and the fight leaves no continuation behind.
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[gateway] King in the Mists 0x{id:x} fight failed: {ServerLog.Describe(ex)}");
+            }
+            finally
+            {
+                lock (fights)
+                {
+                    entry.Active = false;
+                    if (fights.TryGetValue(id, out var current) && ReferenceEquals(current, entry))
+                        fights.Remove(id);
+                }
+            }
+        }
+
+        sealed class Entry
+        {
+            // Kept as a distinct object instead of comparing tasks: the entry exists from admission, before the
+            // fight's task is available outside the lock.
+            public bool Active = true;
+        }
     }
 
     public static void CommitKill(KillContext kill)
@@ -407,12 +494,16 @@ public static class KingInMists
         int _slamBark, _effigyBark;
         ushort? _ritualBuff;
         bool _barShown, _mazeStarted;
+        CancellationToken _stopping;
         Kit K => _phase == 3 ? Kit.Treant : Kit.Humanoid;
         int LifePercent => (int)((long)boss.Life * 100 / Math.Max(1u, boss.MaxLife));
         ushort NextSeq() => SequenceForAction(player, boss, swing: false)!.Value;
+        // The fight's own waits carry the host's stop token: a module unload (and only that) ends the loop promptly.
+        Task Wait(double seconds) => AreaDelay(player, seconds, _stopping);
 
-        public async Task Run()
+        public async Task Run(CancellationToken stopping)
         {
+            _stopping = stopping;
             double now = AreaTime(player);
             _origin = player.KingOrigin ?? boss.Walk.Position(now);
             // A kept instance restores the monsters where the player left them, so a re-entered phase-1 fight would
@@ -474,17 +565,17 @@ public static class KingInMists
                     await Program.Send(player,
                         InstanceChat.ChatLine("Mharu an koriak!", "The King in the Mists"),
                         "0x0017 King in the Mists: Mharu an koriak!");
-                    await AreaDelay(player, 2);
+                    await Wait(2);
                     if (!Present()) return;
                     // The official 0x4000 uses flags 0x0800, header u16 0xD000 and no target object (its +0x20 target is
                     // the previous message's stale actor id). It is the only action in the capture with those fields.
                     var intro = Cast(BossStartSkill, "starts the fight", seconds: 2.5, flags: 0x0800, header: 0xD000);
-                    await AreaDelay(player, 0.05);
+                    await Wait(0.05);
                     await Game.SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, 2, 0.4f),
                         $"0x01b2 King in the Mists 0x{id:x} ends the channel (call_end_01)");
                     // Wait the whole clip even when a hit cancels the client-side action: the intro owns the next 2.5 s
                     // and the life bar stays closed until it ends.
-                    await Task.WhenAll(intro, AreaDelay(player, 2.5));
+                    await Task.WhenAll(intro, Wait(2.5));
                     if (!Present()) return;
                     await Say("Protect the ritual!");
                     player.Area.Buffs.Clear(id, CannotBeDamagedRow, id);
@@ -495,7 +586,8 @@ public static class KingInMists
                 }
                 while (true)
                 {
-                    await AreaDelay(player, 0.05);
+                    if (stopping.IsCancellationRequested) return;
+                    await Wait(0.05);
                     if (!Present()) return;
                     if (player.Paused) continue;
                     now = AreaTime(player);
@@ -541,6 +633,7 @@ public static class KingInMists
                     }
                     if (!BasicOnly && !_mazeStarted && LifePercent <= PhaseTwoLifePercent)
                     {
+                        if (stopping.IsCancellationRequested) return;
                         // The humanoid cannot be killed in phase 1: TakeDamageLocked floors it at 50%, and this check
                         // hands the fight to the maze as soon as that floor is reached, regardless of how many
                         // fetish thresholds a single hit crossed.
@@ -552,6 +645,10 @@ public static class KingInMists
                     await PhaseOne(now, distance, px, py);
                 }
             }
+            catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+            {
+                // The module unloaded: no final packet and no further action; ResetOnStop below keeps the actor clean.
+            }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
             {
                 // The connection or area went away.
@@ -560,6 +657,25 @@ public static class KingInMists
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} King in the Mists 0x{id:x} failed: {ServerLog.Describe(ex)}");
             }
+            finally
+            {
+                if (stopping.IsCancellationRequested) ResetOnStop();
+            }
+        }
+
+        // A fight cancelled by a module unload must not leave the actor held, immune or bar-hidden for the next load:
+        // the loop owns these flags/buffs, and the instance (and its monsters) outlive an unload.
+        void ResetOnStop()
+        {
+            player.KingPortentStacks = 0;
+            player.KingPortentUntil = double.NegativeInfinity;
+            boss.KingGrace = false;
+            boss.RitualGrace = false;
+            boss.ScriptHeld = false;
+            boss.BusyUntil = 0;
+            if (player.Closed) return;
+            player.Area.Buffs.Clear(id, CannotBeDamagedRow, id);
+            player.Area.Buffs.Clear(id, RitualImmunityRow, id);
         }
 
         enum MoveSync { None, Glide }
@@ -592,7 +708,7 @@ public static class KingInMists
                 MovementAction(id, (fromX, fromY), playerFirst ? (playerX, playerY) : (toX, toY),
                     skill, NextSeq(), target, header),
                 $"0x01ab King in the Mists {label}")) return;
-            await AreaDelay(player, actionSeconds);
+            await Wait(actionSeconds);
             if (!Present()) return;
             if (sync == MoveSync.None)
             {
@@ -605,13 +721,13 @@ public static class KingInMists
                 if (!settleFlinching)
                     await Game.SendWorldRecord(player, id, InstanceProtocol.ActionEnded(id),
                         $"0x01ac King in the Mists {label} ends before settle");
-                await AreaDelay(player, 0.08);
+                await Wait(0.08);
                 if (!Present()) return;
                 double nativeAt = AreaTime(player);
                 boss.Walk.Teleport(toX, toY, nativeAt);
                 await Game.SendWorldRecord(player, id, InstanceProtocol.MoveTo(id, toX, toY, 0.1f, InstanceProtocol.FollowTerrain),
                     $"0x01ba King in the Mists {label} settle at ({toX}, {toY})");
-                await AreaDelay(player, 0.12);
+                await Wait(0.12);
                 Console.WriteLine($"[gateway] {player.Connection.Remote} King in the Mists {label}: native move to ({toX}, {toY})");
                 return;
             }
@@ -639,7 +755,7 @@ public static class KingInMists
             await Game.SendWorldRecord(player, id, InstanceProtocol.ActionEnded(id), label);
             // The client's clip can still be finishing when the action ends; a longer gap keeps the next native move from
             // starting late and being cut by the settle.
-            await AreaDelay(player, 0.22);
+            await Wait(0.22);
         }
 
         async Task BlinkAway(double now, int px, int py)
@@ -700,13 +816,13 @@ public static class KingInMists
             // teleport_01 is two-stage: it burrows at the origin, then the flee_target/contact event at ~0.70 s is the
             // split point, and the dig-out plays at the destination. Move the object there between the stages; moving
             // at the end made the client play both stages at the old cell and only then jump.
-            await AreaDelay(player, 0.70);
+            await Wait(0.70);
             if (!Present()) return;
             double blinkAt = AreaTime(player);
             boss.Walk.Teleport(tx, ty, blinkAt);
             await Game.SendWorldRecord(player, id, InstanceProtocol.Teleport(id, tx, ty),
                 $"0x01b7 King in the Mists blink to ({tx}, {ty})");
-            await AreaDelay(player, 0.63);
+            await Wait(0.63);
             if (!Present()) return;
             // Lock the cell a second time after the clip. The first 0x1b7 can move the rendered model while the
             // client's actor/path position still points at the old cell; a following strafe then starts from there
@@ -805,13 +921,13 @@ public static class KingInMists
             boss.Walk.Order(mx, my, startedAt);
             await Game.SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, 35, 1f),
                 "0x01b2 King in the Mists approach blink (teleport_01)");
-            await AreaDelay(player, 0.70);
+            await Wait(0.70);
             if (!Present()) return;
             double blinkAt = AreaTime(player);
             boss.Walk.Teleport(tx, ty, blinkAt);
             await Game.SendWorldRecord(player, id, InstanceProtocol.Teleport(id, tx, ty),
                 $"0x01b7 King in the Mists approach blink to ({tx}, {ty})");
-            await AreaDelay(player, 0.63);
+            await Wait(0.63);
             if (!Present()) return;
             double settleAt = AreaTime(player);
             boss.Walk.Teleport(tx, ty, settleAt);
@@ -860,7 +976,7 @@ public static class KingInMists
             boss.BusyUntil = Math.Max(boss.BusyUntil, startedAt + seconds + 0.3);
             await Game.SendWorldRecord(player, id, InstanceProtocol.MoveTo(id, tx, ty, (float)seconds, InstanceProtocol.FollowTerrain),
                 $"0x01ba King in the Mists steps toward ({tx}, {ty}) in {seconds:0.00} s");
-            await AreaDelay(player, seconds);
+            await Wait(seconds);
             if (!Present()) return;
             double at = AreaTime(player);
             boss.Walk.Teleport(tx, ty, at);
@@ -953,7 +1069,7 @@ public static class KingInMists
                 "0x01b2 King in the Mists hex_01");
             // Official hex barks: 0x4007 (no standing allowed) is "Keep running!", 0x4006 "You are seen!".
             await Say(move ? "You are seen!" : "Keep running!");
-            await AreaDelay(player, 0.7);
+            await Wait(0.7);
             if (!Present()) return;
             ushort row = move ? HexNoMovementRow : HexNoStandingRow;
             player.Area.Buffs.Set(player.Id, new(row, id, U68: Buff.Seconds(8)));
@@ -1215,7 +1331,7 @@ public static class KingInMists
                 // TeleportFlee's clip is one second (GrantedEffects CastTime 1000). End the action before moving the object:
                 // the client ignores a 0x1b7 that arrives while the actor is still in that action, which left its model at
                 // the arena centre while the server fought from the fetish (live 2026-10-31).
-                await AreaDelay(player, 0.75);
+                await Wait(0.75);
                 if (!Present()) return;
                 bool teleportFlinching;
                 teleportFlinching = AreaTime(player) < boss.FlinchUntil;
@@ -1225,19 +1341,19 @@ public static class KingInMists
                 // The client can still be one frame behind the action end and ignore a 0x1b7 that arrives in the same
                 // tick (the model then stays on the central shrine while the server casts from the fetish). Give it a
                 // short settle, then repeat the cell with a 0x1ba glide so the model is definitely at the fetish.
-                await AreaDelay(player, 0.15);
+                await Wait(0.15);
                 if (!Present()) return;
                 double movedAt = AreaTime(player);
                 boss.Walk.Teleport(x, y, movedAt);
                 await Game.SendWorldRecord(player, id, InstanceProtocol.Teleport(id, x, y),
                     $"0x01b7 King in the Mists teleports to ({x}, {y})");
-                await AreaDelay(player, 0.12);
+                await Wait(0.12);
                 if (!Present()) return;
                 await Game.SendWorldRecord(player, id, InstanceProtocol.MoveTo(id, x, y, 0.1f, InstanceProtocol.FollowTerrain),
                     $"0x01ba King in the Mists teleport settle at ({x}, {y})");
                 // The official TeleportFlee -> first ritual gap is ~1.7 s. Starting the channel 150 ms after the position
                 // update still had the client's teleport action settling.
-                await AreaDelay(player, 1.2);
+                await Wait(1.2);
                 if (!Present()) return;
 
                 if (_fetishes[which] is not { } fetishId) return;
@@ -1271,7 +1387,7 @@ public static class KingInMists
                 double until = startedAt + 3.4;
                 while (AreaTime(player) < until)
                 {
-                    await AreaDelay(player, 0.05);
+                    await Wait(0.05);
                     if (!Present()) return;
                     if (player.Paused) continue;
                     // Keep the visual channel running for its full window even if the player destroys the fetish; the
@@ -1288,14 +1404,14 @@ public static class KingInMists
                         [.. InstanceProtocol.ChannelFinished(id, ritualSeq), .. InstanceProtocol.ActionEnded(id)],
                         "0x01ae+0x01ac King in the Mists ends the ritual channel (call_end_01)");
                 // The official client holds call_end_01 for ~1 s before the return teleport.
-                await AreaDelay(player, 1);
+                await Wait(1);
                 if (!Present()) return;
                 // The fetish's activation belongs to the ritual animation: it only becomes hostile and attackable
                 // once call_end_01 has finished, not while the King is still channelling.
                 await MakeFetishVulnerable(which);
                 // A hit reaction owns the actor until its recovery ends; starting the return action before that would
                 // replace the flinch and leave the model at the fetish.
-                while (Present() && AreaTime(player) < boss.FlinchUntil) await AreaDelay(player, 0.05);
+                while (Present() && AreaTime(player) < boss.FlinchUntil) await Wait(0.05);
                 if (!Present()) return;
                 await ReturnToCentre();
             }
@@ -1326,7 +1442,7 @@ public static class KingInMists
             if (_ritualIndex >= RitualLifePercents.Length)
             {
                 await Say("The darkness, exultant!");
-                await AreaDelay(player, 0.5);
+                await Wait(0.5);
                 await Say("Nothingness approaches!");
             }
             _nextRitualAt = AreaTime(player) + 2.0;
@@ -1360,7 +1476,7 @@ public static class KingInMists
             if (!Present()) return;
             await Game.SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, 35, 1f),
                 "0x01b2 King in the Mists return teleport (teleport_01)");
-            await AreaDelay(player, 0.7);
+            await Wait(0.7);
             if (!Present()) return;
             double movedAt = AreaTime(player);
             boss.ActionGeneration++;
@@ -1370,7 +1486,7 @@ public static class KingInMists
             var (px, py) = player.Walk.Position(AreaTime(player));
             await Game.SendWorldRecord(player, id, InstanceProtocol.Orientation(id, Facing(cx, cy, px, py), locked: false),
                 "0x01b9 King in the Mists unlocks its facing after the ritual");
-            await AreaDelay(player, 0.5);
+            await Wait(0.5);
             if (!Present()) return;
         }
 
@@ -1804,13 +1920,13 @@ public static class KingInMists
             (boss.BusyUntil, boss.ScriptHeld) = (double.PositiveInfinity, true);   // the phase controller owns the King until phase 3
             await Say("Embrace nothingness!");
             await Cast(K.Slam, "slams his staff", seconds: 2.5);
-            await AreaDelay(player, 1);
+            await Wait(1);
             if (!Present()) return;
             // The second captured maze bark ("Embrace nothingness!" in the 2026-10-31 fight, "The border of my realm
             // grows closer..." in the 2026-11-01 one) lands on the maze skill.
             await Say("The border of my realm grows closer...");
             await Cast(K.Maze, "opens the maze", seconds: 2.5);
-            await AreaDelay(player, 1);
+            await Wait(1);
             if (!Present()) return;
             var plan = MazePlanFor(player);
             var entrance = plan?.Entrance ?? MazePoint(player, exit: false) ?? player.Layout.Near((_origin.X, _origin.Y + 80));
@@ -1828,7 +1944,7 @@ public static class KingInMists
             double deadline = AreaTime(player) + 120, nextMove = 0;
             while (Present() && player.PlayerLife > 0 && !player.Closed && AreaTime(player) < deadline)
             {
-                await AreaDelay(player, 0.15);
+                await Wait(0.15);
                 double at = AreaTime(player);
                 // The captured maze taunts: the wisps line ~8 s after the entry, the Draiocht line later on.
                 if (!saidWisps && at - mazeAt >= 8)
@@ -1861,9 +1977,17 @@ public static class KingInMists
                 $"0x01b7 King in the Mists returns to the arena centre at ({bx}, {by})");
             foreach (var (wisp, _) in wisps)
             {
+                int wispIcon = player.Area.Monsters.TryGetValue(wisp, out var wispMonster) && wispMonster.Variety is { } wispVariety
+                    ? wispVariety.ComponentsOrBase.ToList().IndexOf("MinimapIcon") : -1;
                 player.Area.Monsters.Remove(wisp);
+                // Hide the minimap icon (0x02bc MinimapIcon 0x06) before the removal so a sticky icon is erased cleanly
+                // instead of detached and pinned on the minimap.
+                if (wispIcon >= 0)
+                    await Game.SendWorldRecord(player, wisp, InstanceEntities.HideMinimapIcon(wisp, (byte)wispIcon), null);
                 await Game.SendWorldRemoval(player, wisp, null);
             }
+            if (QuestObjectTypes.Find(EffectObject.TypePath)?.Components.ToList().IndexOf("MinimapIcon") is int portalIcon and >= 0)
+                await Game.SendWorldRecord(player, portal, InstanceEntities.HideMinimapIcon(portal, (byte)portalIcon), null);
             await Game.SendWorldRemoval(player, portal, null);
             // The official create blob after the maze has the humanoid at 25% of its maximum life before 0x4013. The
             // treant itself then appears with a fresh, full 25.2M life bar (VoodooKingBoss3), so this value belongs to
@@ -1886,19 +2010,23 @@ public static class KingInMists
             await SendMonsterAction(player, id, boss, action,
                 () => InstanceProtocol.ActionStarted(id, at.X, at.Y, at.X, at.Y, K.Slam, NextSeq(), player.MonsterOrderFlags),
                 "0x01ab King in the Mists slams his staff");
-            await AreaDelay(player, 1);
+            await Wait(1);
             if (!Present()) return;
             action = ++boss.ActionGeneration;
             await SendMonsterAction(player, id, boss, action,
                 () => InstanceProtocol.ActionStarted(id, at.X, at.Y, at.X, at.Y, K.BecomeTreant, NextSeq(), player.MonsterOrderFlags),
                 "0x01ab King in the Mists becomes a treant");
-            await AreaDelay(player, 5.5);
+            await Wait(5.5);
             if (!Present()) return;
             if (!Present()) return;
             at = boss.Walk.Position(AreaTime(player));
             boss.Dead = true;
             boss.Life = 0;
+            int bossIcon = boss.Variety?.ComponentsOrBase.ToList().IndexOf("MinimapIcon") ?? -1;
             player.Area.Monsters.Remove(id);
+            // Hide the minimap icon before the removal so a sticky icon is erased cleanly instead of pinned on the minimap.
+            if (bossIcon >= 0)
+                await Game.SendWorldRecord(player, id, InstanceEntities.HideMinimapIcon(id, (byte)bossIcon), null);
             await Game.SendWorldRemoval(player, id,
                 $"0x02bd remove the King's humanoid form 0x{id:x}");
             if (_portentBuff is not null)

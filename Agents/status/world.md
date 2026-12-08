@@ -38,6 +38,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [07](../docs/protocol/07-latency-visibility-movement.md) §5.
 - Server frames (S→C 0x2b8 frame length, 0x2b7 frame end every 33 ms): what a lockstep client's world runs on;
   ignored by a predictive client.
+  Lockstep projectile hits can share a frame. The output reader takes ownership of the batch before sending it.
   Code: Gateway `RunWorldFrames` and `WindowsTimerResolution`; the rules at each frame end, `Game.LockstepFrameEnded`.
   Docs: [07](../docs/protocol/07-latency-visibility-movement.md) §6.
 - Area transitions in every area, with their destinations, models (the arch highlighted on hover), rotation and
@@ -94,7 +95,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Pause: the Escape menu outside towns and hideouts pauses the area (C→S 0x1d4 → S→C 0x1d3): the Gateway's clock
   stops, monsters neither move nor swing, regeneration and flasks wait, and the client pauses its world;
   closing the menu resumes, and so does the pausing player leaving or another player arriving (#991).
-  Code: `InstancePause.cs`, Gateway (`SetPaused`, `EndEscapePause`).
+  Multi-player areas freeze only when every active framed member is paused, preventing a single paused peer from
+  stalling co-op.
+  Code: `InstancePause.cs`, Gateway (`SetPaused`, `EndEscapePause`, `AreaFrames`).
   Docs: [22](../docs/protocol/22-pause.md).
 
 - Instance framing retains split 0x020a and 0x0059 messages at their primary-writer lengths of 3 and 16 bytes.
@@ -108,6 +111,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 ## Partly working
 
 - The area driver stops when its last member leaves during frame catch-up.
+  Late-joining peers replay active object life, direct buff and direct stat snapshots, and `ServerLevels` bounds
+  inactive area metadata by LRU.
 
 - Variable-length C→S 0x0130, 0x0138, 0x0279, 0x027f, 0x02a5 and the length-prefixed 0xF7E0 mod envelope are framed
   without dropping trailing messages; C→S 0x0E verifies its SipHash-2-4 digest against per-ticket `Data8`, and C→S 0x7d
@@ -164,7 +169,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   consumed from the character inventory or the open stash / currency tab (live: an orb right-clicked in the currency tab
   and clicked on the box), the source's stack updated. Our own:
   `__col2` as the item count, Jumbled Abundance's one-in-four, the freeze's one second, stand-ins for the summons the
-  tables leave empty. Source: `Modules/Core/Game/World/MapStrongboxes.cs` and the `Strongbox*.cs` beside it;
+  tables leave empty. Fixed unique-map objective chests also spawn in Oba's Cursed Trove (`ObaChest1`–`ObaChest3`) and
+  Hall of Grandmasters (two Grandmaster caches, placed across intra-area transitions) alongside Vaults of Atziri;
+  opening one completes the unique map's Atlas objective once per instance.
+  Source: `Modules/Core/Game/World/MapStrongboxes.cs` and the `Strongbox*.cs` beside it;
   [03](../docs/protocol/03-area-and-world.md#strongbox-objects-metadatachestsstrongboxes).
 
 - Lockstep is served whenever the client picks it (no server setting; the log notes Predictive is preferred). The
@@ -181,10 +189,17 @@ Part of [Status](../Status.md); what to build next in this area is in
   SSF wilderness instances and Gateway ground-item state additionally belong to the stable character ID.
   Another character, including one reusing a deleted name, cannot inherit or join that state.
   Automated league/SSF instance checks pass.
-  Shared peer presence preserves SSF town visibility while mutable world state remains private.
+  Shared peer presence shows a second arrival in an SSF town to the players already there (its create and its
+  removal cross the solo-world boundary; a peer's later movement stays in its own world) while mutable world state
+  remains private.
   Other players walk with the Move action the client animates.
   Multi-client world joining and pickup boundaries remain covered by automated checks.
   See [league modes](../docs/game/league-modes.md).
+- Portals and instance choice: town portals stay open from area to town and are consumed when taken back from town
+  (shared in town only with party members, non-SSF); map guests return to the run owner's hideout; guild hideouts share
+  the leader's instance with the `GuildHideout` wire flag; the instance chooser lists and admits only your own and your
+  party's instances; Labyrinth and Delve refuse Portal Scrolls and "Resurrect at Checkpoint".
+  Code: `PortalsFeature.cs`, `GuildFeature.cs`, `InstanceRegistry.cs`, `Player.cs`, `DelveModule.cs`.
 - **Predictive actor collision.** Player paths include living monsters and published players in the same instance.
   Monster paths use their `MonsterVarieties.ObjectSize` clearance and avoid other living bodies, including friendlies.
   A 50 ms pass steps the player's and the monsters' estimates in time order as the client does (no packets): a step
@@ -404,6 +419,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Map Hives: burnable wall rings and rifts within reach of the arrival, a burning aura and zone sound, hunting waves,
   loot held to the end; the defence HUD (Ailith, waves) and dissolving corpses in Hives and the Fortress.
   Unstable Breaches: the HUD's time and kill bars as a 3.27 recording shows them, loot held to the close in stacks.
+
+- Vaal side areas: rolled side areas get a real entrance from the parent's kept `sidearea` node at `parentLevel + 1`,
+  Domain-5 corrupted area mods, a Vaal Vessel chest, co-op shared instance entry, and a return gate to the origin
+  instance; the generator removes the matching `VaalSideArea` pool row.
+  Code: `AreaExits.cs`, `AreaTransitionCatalog.cs`, `VaalSideAreas.cs`.
 
 ## Not working yet
 

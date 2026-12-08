@@ -28,6 +28,17 @@ public static partial class Game
                     (long)stats.GetValueOrDefault(Stat.WardDelayRecoveryPlusPct) + (long)recentCount.Value * wardDelayPerHit);
         }
         int perHit = stats.GetValueOrDefault(RecentEnemyHits.PerHit);
+        int armourSuppressPct = stats.GetValueOrDefault(Stat.SpellSuppressionChanceModifiersApplyToChanceToDoubleArmourEffectOnHitAtPctValue);
+        if (armourSuppressPct > 0)
+        {
+            long suppression = CharacterStats.UncappedSuppressionChance(player.Pools,
+                CountsAsFullLife(player.PlayerLife, player.PlayerMaxLife, stats), player.Walk.Moving(now),
+                now - player.LastEnemyHitAt <= RecentlySeconds, player.PlayerLife > 0 && player.EnergyShield.Full);
+            long bonus = Math.Clamp(suppression, 0, int.MaxValue) * armourSuppressPct / 100;
+            if (bonus > 0)
+                stats[RecentEnemyHits.GenericChance] = ActorScale.Saturate(
+                    (long)stats.GetValueOrDefault(RecentEnemyHits.GenericChance) + bonus);
+        }
         int generic = stats.GetValueOrDefault(RecentEnemyHits.GenericChance);
         if (perHit == 0 && generic == 0)
         {

@@ -28,6 +28,11 @@ public static class GatewayProjectileSkillProfiles
     static readonly IReadOnlySet<ProjectileEndReason> NonContactStops = new HashSet<ProjectileEndReason>
         { ProjectileEndReason.Distance, ProjectileEndReason.Returned };
 
+    internal const string EssenceDrainBurstStage = "essence-drain-burst";
+    static readonly IReadOnlySet<ProjectileEndReason> ImpactStops = new HashSet<ProjectileEndReason>
+        { ProjectileEndReason.Enemy, ProjectileEndReason.Terrain };
+    internal static bool IsEssenceDrain(string? effect) => effect is "EssenceDrain" or "EssenceDrainAltX" or "EssenceDrainAltY";
+
     const string SplittingSteelShard = "Metadata/Projectiles/ImpactingSteelProjectileSecondary";
     static readonly IReadOnlySet<ProjectileEndReason> SplittingSteelStops = new HashSet<ProjectileEndReason>
         { ProjectileEndReason.Split, ProjectileEndReason.Enemy, ProjectileEndReason.Terrain, ProjectileEndReason.Distance };
@@ -55,7 +60,7 @@ public static class GatewayProjectileSkillProfiles
         effect is "HolyFlameTotem" or "HolyFlameTotemAltX" or "HolyFlameTotemRoyale";
     internal static bool IsForbiddenRite(string? effect) => effect is "ForbiddenRite" or "ForbiddenRiteAltX";
     public static bool IsMoltenStrike(string? effect, Func<string, bool>? isVariantOf = null) =>
-        effect is "MoltenStrike" or "MoltenStrikeAltX" or "MoltenStrikeAltY" or "VaalMoltenStrike"
+        effect is "MoltenStrike" or "MoltenStrikeAltX" or "MoltenStrikeAltY" or "VaalMoltenStrike" or Game.TriggeredMoltenStrikeEffect
         || isVariantOf?.Invoke("molten_strike") == true;
     public static bool IsCausticArrow(string? effect) =>
         effect is "CausticArrow" or "CausticArrowAltX" or "CausticArrowAltY" or "VaalCausticArrow";
@@ -96,6 +101,11 @@ public static class GatewayProjectileSkillProfiles
         }
         else if (IsFireball(metadata))
             p = p with { EndArea = new("fireball-explosion", 0), EndAreaReasons = TerminalStops };
+        // The projectile bursts where it stops on an enemy or terrain: no hit damage, only the debuff (the wiki's "AoE";
+        // the gem's area spell type). Piercing, forking or chaining on does not burst.
+        else if (IsEssenceDrain(effect))
+            p = p with { EndArea = new(EssenceDrainBurstStage, 0) { ExcludeContactTarget = true, ReplacesDirectContact = false },
+                EndAreaReasons = ImpactStops };
         else if (Game.IsCreepingFrost(effect))
             p = p with { EndArea = new("creeping-frost-burst", 0), EndAreaReasons = TerminalStops };
         else if (IsBlazingSalvo(effect))
@@ -540,6 +550,10 @@ public static class GatewayProjectileSkillProfiles
             int baseRadius = Value(Stat.ActiveSkillBaseAreaOfEffectRadius, 9);
             return p with { EndArea = moltenArea with { Radius = SkillArea.Radius(baseRadius, AreaStat, spell, areaMore) } };
         }
+        // The gem has no radius stat; Path of Building gives Essence Drain a base radius of 8.
+        if (IsEssenceDrain(effect) && p.EndArea is { } drainArea)
+            return p with { EndArea = drainArea with
+                { Radius = SkillArea.Radius(Value(Stat.ActiveSkillBaseAreaOfEffectRadius, 8), get, spell, areaMore) } };
         if (IsForbiddenRite(effect) && p.EndArea is { } riteArea)
             return p with { EndArea = riteArea with
                 { Radius = SkillArea.Radius(Value(Stat.ActiveSkillBaseAreaOfEffectRadius, 8), get, spell, areaMore) } };

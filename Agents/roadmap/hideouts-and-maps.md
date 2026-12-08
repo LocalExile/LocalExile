@@ -35,9 +35,12 @@ bench.
   [game/maps.md](../docs/game/maps.md).
   Generic `MapKeyTierN` items, `MapKeys.dat` tiers, Atlas saved progress (`0x01a3`/`0x01a4`), 4-slot Voidstones, Maven
   witnessing/Crucible, Eldritch influence/Altars/28-map trackers, Zana/Eagon Memory Tears, Astrolabes/Shaped Regions,
-  Memory Vaults, 3.29 Atlas Anomalies, and all nine Atlas Books of Skill are implemented (offline verified); see Status.
-- **Start:** live client verification of Act 11 Atlas endgame storylines;
+  Memory Vaults, and all nine Atlas Books of Skill are implemented (offline verified); see Status.
+- **Open (anomalies):** Manor Foyer offers, Court of Chaos troves, Gambling District's Lockpick, rewards for the
+  content anomalies; Mansion (HeistMansion9) and the Caravan Syndicate Hideout need server-generated areas. The rest of the Atlas anomalies are done (see Status).
+- **Start:** live client verification of the remaining Act 11 Atlas endgame storylines, including Maven's corner;
   the map stash tab's layout (18 A5); unique map client acceptance; official drop pools.
+- **Open:** Nightmare Runes of the Searing Exarch, Shaper-Touched rares and Labyrinth Hazards' shield twins.
 - **Done when:** maps drop, are stored and run the 3.29 way, and the Atlas shows and saves progress live.
 
 ### Idols: what the side panel leaves out
@@ -80,7 +83,7 @@ bench.
   retail calibration for Ultimatum density, hazard placement, boss contacts and reward weights;
   retail temple door-bit mapping and the existing temple/board engines,
   and retail calibration of Essence enhancement scaling (#505);
-  Bestiary follow-up: native captured-beast book/itemisation and Blood Altar, exact red-beast weights and
+  Bestiary follow-up: the recipes' two unlock groups (BestiaryRecipes `Achievements`), exact red-beast weights and
   party capture rules;
   Torment spirits' and Grips' skills (#1129);
   Harbinger follow-up: The Beachhead unique map (`HarbingerPortal` boss encounter, Harbinger unique piece drops,

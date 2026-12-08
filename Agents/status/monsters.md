@@ -20,6 +20,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Monster packs in areas: on entry the area fills with its MonsterPacks at the area level (The Coast: crab and Drowned
   packs, some magic, at least 2 with a rare; cannibal packs at the bonfires) and the unique boss at the camp's
   `mapboss` point with its boss pack (Fire Fury beside the campfire, verified live 2026-10-18);
+  Fire Fury closes in for Flame Surge (13 cells) and her Firestorm draws its 30 falls, one storm at a time.
   Seeded pack plans repeat across server restarts.
   room points are found by fitting rooms to the doodads `-Walkmaps` captures.
   The Tidal Island's boat rooms are too sparse to fit and use their captured placement: Hailrake stands on the wreck.
@@ -141,6 +142,19 @@ Part of [Status](../Status.md); what to build next in this area is in
   Evidence: `artifacts/wand-ai-validation/ai-native-response-*.json`, `ai-native-turns.json`,
   `ai-native-attack-pacing.json` and `ai-native-menu-{paused,resumed}.json`.
   Docs: [11](../docs/protocol/11-skills.md) §6.
+- Monster AI: area-owned scheduler, one executor action per body and idle LOD
+  ([refactor](../docs/refactor/monster-ai.md)).
+  The planner, phase order and S23 co-op handoff match base; Budgeted keeps the area-wide chase clock.
+  The runtime suite pins the planner handoff (kept on `refactor/actor-runtime-tests`).
+  In-process traces cover the area host path.
+  Chance-on-hit knockback, an isolated Rampage cancel and the 135-cell leash held live.
+  Two-client map co-op shares one instance and gets one fight start plus one viewer-scoped bar per connection.
+- Scripted encounters (Gruthkul, Atlas, Act 6-10) are per-instance `IEncounter` objects on one area host:
+  one step per area frame, every viewer bound, no per-player `AreaTick`, no per-fight `Gate`, no static store.
+  King keeps its stored `FightHost`; Sirus keeps its home fight and `SirusFight` for the Atlas variants.
+  Authored casts, phases and bars are unchanged.
+  Code: `Modules/Core/Game/Monster/AreaEncounterHost.cs`, `EncounterContract.cs`.
+  Docs: [actor-runtime](../docs/refactor/actor-runtime.md), [performance](../docs/dev/performance.md).
 - Monsters fight back: their first granted effect as a non-pathing skill with MonsterVarieties attack time, reach and
   level damage. Leap goats use their melee swing when their first attack is the leap damage payload.
   Monsters swing when in reach and the player's life goes down after evasion, armour and block;
@@ -227,6 +241,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   party markers, without map icons. Rucksack items fill from cell (0,0), the cell the client's Take Item checks.
   A duel won in the campaign recruits for that area and the next two (the map only in maps). A hired Mercenary is the
   owner's minion of kind `0x49` under the default attack, which shows its portrait and life bar top-left.
+  A surviving follower returns when its owner resurrects at a checkpoint in the same instance.
   In combat areas, the owner opens the follower's loadout from its portrait.
   Only permanent Mercenaries wait in town or a hideout (`hired_state` 2, with nameplates): a Luminary's at the town's
   three `MercenaryMarker` standards with the banner art behind them, and the owner's at the hideout's MercenaryBanner
@@ -257,6 +272,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Weapon projectile attacks with a `monster_projectile_variation` fly their `MonsterProjectileAttack` projectile through
   kit shaping (`BossKits.ArtShot`, including `ScavengerThrow` variation 0, sibling `ActionType`s, `SkillArtProjectile`
   variant-0 fallback, ahead of the shared-skill borrow); the default attack (`MavenNucleus.Shot`) still has none.
+- `SlaveCatcherNetThrow` (the Slavers' net) leaves Tar ground (-80% movement, 2 s) where each of its three shots ends.
+- `mortar_with_ground_effects` and `decelerating_projectile` skills take their projectile from the tables in the
+  client's code (by `monster_projectile_variation` and `skill_art_variation`). Only the Slavers' were seen live.
 - Monster skill data, combos, kits & `.ot` state flags (PR #1618 S0–S6; automated coverage only, not yet verified live
   with the real client): `monster-contacts` v9 extracts profile-normalized `Animation.dat` pools, ACT modifiers, `.ao`
   views, named clip events, and `GE.Animation` priority (missing projectile clips 811 → 185/2,342; `EmptyAction*` parent
@@ -324,6 +342,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   the tables and in `BossKitsTests`; **not yet played against the real client**: which of the remaining list a client
   animates, and how the bosses' official AI weights compare, are unverified.
   Boss kits also cover teleports, movement moves, family summons, barrages, geyser hazards and second-form transitions.
+  Grand Arena Gladiator Trio skills and monster ChargedBlast charging and explosion visuals are verified live.
   Code: `BossKits`, `BossMoves`, `BossSummons`, `BossForms`, `MonsterKitSkill`, `Monsters.PlanMonsterAi`.
 - The campaign Trinity has native attacks and two scorpion phases; organ portals use their native domain labels,
   room entrance pads and return pairs; Doedre's soul starts visible on creation and instance restore.
@@ -340,7 +359,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Erythrophagia (Phantasmagoria map boss) lays out her Vulnerability, Temporal Chains and Enfeeble curse zones
   around the arena middle and curses players inside; the zones' layout follows a live-game screenshot.
 
-- Vaal Oversoul: campaign encounter; AI timing uncalibrated ([Act 2](../docs/game/campaign/act2.md)).
+- Vaal Oversoul's burrow uses the encounter duration. Its native rise completes and it can animate subsequent attacks.
+  Its AI timing is uncalibrated ([Act 2](../docs/game/campaign/act2.md)).
 - Act bosses' own row mods (not yet played against the real client): `ImmuneToKnockback` stops knockback;
   `MonsterNoDropsOrExperience` and `MonsterNoDrops` take a stage's rewards on the player's own melee and area kills,
   not yet on projectile or party-share kills; `StunRepeatImmunity*` sets the repeat-stun immunity (2 s for act
@@ -415,7 +435,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Monster hits on the player: an attack that is neither evaded nor blocked records the time on the monster
   (`HitPlayerAt`), and the player's death clears it.
   For 4 s after it, the player's `enemies_that_hit_you_with_attack_recently_attack_speed_+%` (Devout of Gruthkul)
-  lengthens the monster's swings, and its attack stats are sent again on its Stats component.
+  lengthens the monster's swings, and its attack or cast speed stats are sent again on its Stats component without
+  marking caster entities non-pathing (verified live on spell-attack bosses).
   Gateway coverage only; whether the client's swing animation follows those stats is not checked with the real client.
   Code: `Modules/Core/Game/Monster/Monsters.cs` (`MonsterSwingSeconds`, `SendAttackerSlows`), `MonsterMods.cs`.
   Docs: [11](../docs/protocol/11-skills.md) §6, [Polytheist](../docs/game/polytheist.md).
@@ -448,6 +469,14 @@ Part of [Status](../Status.md); what to build next in this area is in
   Code: `MonsterFlee.cs`, `MonsterAilments.cs`, `Modules/Core/Game/Monster/Monsters.cs`.
   Docs: [11](../docs/protocol/11-skills.md) §6, [Surfcaster](../docs/game/surfcaster.md).
 
+
+- Boss and encounter presentation: the Brine King's and Doedre's/Trinity's player-stat debuffs publish at once; a
+  player who joins a Grand Arena (or an Abberath, Garukhan/Kira, Vilenta, Adus/Basilisk or early-act arena) is sent
+  the doors and their state instead of being stopped by a barrier they never received; a strongbox whose guard spawn
+  fails still drops; a released Essence monolith leaves no origin record; league encounters are placed only in cells
+  reachable from the arrival; barrels, pots and urns break when a projectile lands or a swing reaches them.
+  Code: `BrineKing.cs`, `CampaignBossHelpers.cs`, `MapStrongboxes.cs`, `EssenceEncased.cs`, `MonsterPacks.cs`,
+  `CampaignChests.cs`.
 
 ## Not working yet
 

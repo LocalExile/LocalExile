@@ -66,11 +66,17 @@ public sealed partial class Connection(Player player)
     }
     internal bool TakeTalk(byte[] bytes)
     {
-        var pages = pendingTalks!;
+        var pages = pendingTalks;
+        if (pages is null) return false;
         lock (pages)
         {
             int index = pages.IndexOf(bytes);
-            if (index < 0) return false;
+            if (index < 0)
+            {
+                for (int i = 0; i < pages.Count; i++)
+                    if (pages[i].AsSpan().SequenceEqual(bytes)) { index = i; break; }
+                if (index < 0) return false;
+            }
             pages.RemoveAt(index);
             if (index >= supersededTalks) return true;
             supersededTalks--;

@@ -27,15 +27,27 @@ public static class LeapSlam
     }
 
     public static (int X, int Y) Landing(AreaLayout layout, IReadOnlySet<(int X, int Y)> barriers,
-        (int X, int Y) from, (int X, int Y) aim, int behaviour)
+        (int X, int Y) from, (int X, int Y) aim, int behaviour) =>
+        Landing(layout, barriers, barriers, from, aim, behaviour);
+
+    public static (int X, int Y) Landing(AreaLayout layout, IReadOnlySet<(int X, int Y)> walkBarriers,
+        IReadOnlySet<(int X, int Y)> sightBarriers, (int X, int Y) from, (int X, int Y) aim, int behaviour)
     {
         var target = Target(from, aim, behaviour);
         foreach (var cell in ClientPathfinder.Line(target, from))
         {
             if (cell.X < 0 || cell.Y < 0 || cell.X >= layout.GridW || cell.Y >= layout.GridH
-                || !layout.WalkableFor(cell.X, cell.Y, LivingCollision.PlayerSize) || barriers.Contains(cell)) continue;
-            if (layout.Sight is { } sight
-                && ClientPathfinder.LineBelow(from, cell, sight, LivingCollision.PlayerSize + 1)) continue;
+                || !layout.WalkableFor(cell.X, cell.Y, LivingCollision.PlayerSize)
+                || walkBarriers.Contains(cell) || sightBarriers.Contains(cell)) continue;
+            if (layout.Sight is { } sight)
+            {
+                if (ClientPathfinder.LineBelow(from, cell, sight, LivingCollision.PlayerSize + 1)) continue;
+            }
+            else if (ClientPathfinder.Line(from, cell).Any(c => !layout.WalkableFor(c.X, c.Y, LivingCollision.PlayerSize)))
+            {
+                continue;
+            }
+            if (sightBarriers.Count > 0 && ClientPathfinder.Line(from, cell).Any(sightBarriers.Contains)) continue;
             return cell;
         }
         return from;
@@ -95,7 +107,8 @@ public static partial class Game
         double planAt = player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame ? frame.Start : at;
         if (player.Connection.LockstepClient) StepWalkers(player, planAt);
         var from = player.Walk.Position(planAt);
-        var landing = LeapSlam.Landing(player.Layout, player.Barrier, from, aim, SkillsFor(player).BehaviourVariation(effect));
+        // Reject landing on any walk barrier and reject leaping through any sight barrier (closed doors, walls).
+        var landing = LeapSlam.Landing(player.Layout, player.Barrier, player.SightBarrier, from, aim, SkillsFor(player).BehaviourVariation(effect));
         LeapSlam.Phases timing;
         try { timing = LeapSlamTiming(player, skillId, effect, seconds); }
         catch (InvalidOperationException ex)

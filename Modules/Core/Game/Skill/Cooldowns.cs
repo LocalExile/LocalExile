@@ -351,7 +351,13 @@ public static partial class Game
                 if (reserve && !TryVaalAttackDeadline(player, vaal, out vaalAttackDeadline)) return false;
                 if (reserve)
                 {
-                    if (effectId is VaalBladeVortexEffect or VaalReapEffect && IsTotemSkill(player, requested))
+                    if (effectId == "VaalSummonSkeletons" && PlacedKind(SupportedSkill(player, requested)) is var kind
+                        && (kind.Trap || kind.Mine))
+                    {
+                        vaal = PlanVaalSkeletonPlacement(player, vaal, kind.Mine);
+                        if (vaal is null) return false;
+                    }
+                    else if ((effectId is VaalBladeVortexEffect or VaalReapEffect || VaalMinionTotem(effectId)) && IsTotemSkill(player, requested))
                     {
                         vaal.TotemPlacements = 1;
                         if (TotemLimit(player, requested) >= 2 && WantsTwoTotems(player, requested)
@@ -446,6 +452,11 @@ public static partial class Game
                 paid = (mana, life);
             }
             else if (reserve && bypass is { } unpaidBypass && !ChargesOf(player).Spend(unpaidBypass)) return false;
+            // Defer charge buff/stat presentation until the action's 0x01ab reaches the wire (SendNativeCooldownRefresh
+            // or cancellation releases it; the 0.15 s deadline is a safety cap). Otherwise 0x01c2/0x01c1 can arrive before
+            // 0x01ab, causing the client's 0x141ea4290 to decrement the charge buff a second time or fail on the last charge.
+            if (reserve && bypass is { } spentBypass)
+                ChargesOf(player).HoldPresentation(spentBypass, AreaTime(player) + 0.15);
             if (reserve && opportunity is { } spent)
             {
                 if (!retainRetaliationUse) SpendRetaliationWindow(player, spent);
@@ -584,8 +595,21 @@ public static partial class Game
         return bytes;
     }
 
+    // A predictive client's cooldown-bypass action (0x141ea4290) decrements its local charge buff before the server
+    // receives the request. When the server ignores or refuses that use without spending a charge, re-publish the
+    // charge buff so the client does not drain to 0 and lock out chaining until the cooldown expires.
+    internal static void ResyncPredictiveBypassCharge(Player player, ushort skillId, int effect)
+    {
+        if (player.Connection.LockstepClient) return;
+        if (SingleUseState(player, effect, skillId) is not { Ready: false }) return;
+        if (CooldownBypassCharge(player, effect, skillId) is not { } charge) return;
+        var charges = ChargesOf(player);
+        if (charges.CanSpend(charge)) charges.ResyncPresentation(charge);
+    }
+
     public static Task SendNativeCooldownRefresh(Player player)
     {
+        if (ChargeSessions.TryGetValue(player, out var charges)) charges.ReleasePresentation();
         if (player.SingleUseCooldowns.Count == 0) return Task.CompletedTask;
         bool dirty = false;
         foreach (var s in player.SingleUseCooldowns.Values)
@@ -604,6 +628,6 @@ public static partial class Game
                 Program.ToArea(player, bytes, "0x02bc player active cooldown progress/rate refresh", only: player);
             return Task.CompletedTask;
         }
-        return Send(player, [], "0x02bc player active cooldown progress/rate refresh", atGate: build);
+        return SendOwnWorldRecord(player, [], "0x02bc player active cooldown progress/rate refresh", atGate: build);
     }
 }

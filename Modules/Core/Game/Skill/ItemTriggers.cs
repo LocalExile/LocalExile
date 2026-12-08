@@ -194,12 +194,20 @@ public static partial class Game
         string? DirectEffect = null, AttackHand Hand = AttackHand.Main, bool IsIntimidatingCry = false);
 
     static WeaponHitTrigger[]? CaptureWeaponHitTriggers(Player player, ushort skill, AttackHand hand,
-        SkillCatalog.Unarmed weapon, SkillCatalog.Unarmed? secondWeapon = null, bool allowUnarmedCritical = true)
+        SkillCatalog.Unarmed weapon, SkillCatalog.Unarmed? secondWeapon = null, bool allowUnarmedCritical = true,
+        bool meleeHit = true)
     {
         WeaponHitTrigger? first = null;
         List<WeaponHitTrigger>? multiple = null;
         Capture(hand == AttackHand.Off ? PlayerInventories.Offhand1 : PlayerInventories.Weapon1, weapon);
         if (secondWeapon is not null) Capture(PlayerInventories.Offhand1, secondWeapon);
+        if (meleeHit && PassiveMoltenBurstSource(player) is { PassiveGrant: { } pgrant } source)
+        {
+            var gem = SupportedSkill(player, source.Id);
+            int chance = gem.Stats.GetValueOrDefault(Stat.AttackTriggerOnMeleeHitPct, 100);
+            Add(new(Source([new(source.Id, gem)]), chance, pgrant.Host, "Molten Burst",
+                0, CaptureGemSourceLifetimeLocked(player, source), DirectEffect: TriggeredMoltenStrikeEffect, Hand: hand));
+        }
         return first is null ? null : multiple?.ToArray() ?? [first];
 
         void Add(WeaponHitTrigger trigger)
@@ -246,9 +254,10 @@ public static partial class Game
             int saviour = local?.GetValueOrDefault(Stat.SummonMirageWarriorOnCrit) ?? 0;
             int warding = swinging.Melee ? local?.GetValueOrDefault(Stat.LocalDisplayTriggerLevelXCurseNovaOnHitWhileCursed) ?? 0 : 0;
             int fieryImpact = swinging.Melee ? local?.GetValueOrDefault(Stat.LocalDisplayTriggerLevelXFieryImpactOnMeleeHitWithThisWeapon) ?? 0 : 0;
+            int moltenBurst = meleeHit ? local?.GetValueOrDefault(Stat.LocalDisplayMoltenBurstOnMeleeHitPct) ?? 0 : 0;
             int hitCry = local?.GetValueOrDefault(Stat.LocalUseSkillOnHitPct) ?? 0;
             if (mjolner <= 0 && moonbender <= 0 && runesmith <= 0 && lightningBolt <= 0 && saviour <= 0
-                && warding <= 0 && fieryImpact <= 0 && hitCry <= 0
+                && warding <= 0 && fieryImpact <= 0 && moltenBurst <= 0 && hitCry <= 0
                 || ItemsOf(player).Items(row).FirstOrDefault() is not { } host || IsInactive(player, host.Id))
                 return;
 
@@ -273,6 +282,17 @@ public static partial class Game
                         0, CaptureGemSourceLifetimeLocked(player, fierySrc), DirectEffect: FieryImpactEffect,
                         Hand: row is PlayerInventories.Offhand1 or PlayerInventories.Offhand2 ? AttackHand.Off : AttackHand.Main));
                 }
+            }
+            if (moltenBurst > 0 && PlayerSkillSourcesLocked(player).FirstOrDefault(source => source.Active
+                    && source.WornGrant is { EffectId: TriggeredMoltenStrikeEffect } grant && grant.Host == host.Id) is { } moltenSrc)
+            {
+                var gem = SupportedSkill(player, moltenSrc.Id);
+                int chance = gem.Stats.GetValueOrDefault(Stat.AttackTriggerOnMeleeHitPct);
+                if (chance <= 0) chance = moltenBurst;
+                if (chance > 0)
+                    Add(new(Source([new(moltenSrc.Id, gem)]), chance, host.Id, "Molten Burst",
+                        0, CaptureGemSourceLifetimeLocked(player, moltenSrc), DirectEffect: TriggeredMoltenStrikeEffect,
+                        Hand: row is PlayerInventories.Offhand1 or PlayerInventories.Offhand2 ? AttackHand.Off : AttackHand.Main));
             }
             if (hitCry > 0 && PlayerSkillSourcesLocked(player).FirstOrDefault(source => source.Active
                     && source.WornGrant is { EffectId: TriggeredIntimidatingCryEffect } grant && grant.Host == host.Id) is { } cry)
@@ -341,6 +361,12 @@ public static partial class Game
             {
                 if (RandomRolls.Chance(trigger.Chance, 100, AreaRng(player)))
                     ReleaseFieryImpactLocked(player, session, source.Spells[0].Skill, trigger.Host, trigger.Hand, target.Walk.Position(at), at);
+                continue;
+            }
+            if (trigger.DirectEffect == TriggeredMoltenStrikeEffect)
+            {
+                if (RandomRolls.Chance(trigger.Chance, 100, AreaRng(player)))
+                    ReleaseMoltenBurstLocked(player, session, source.Spells[0].Skill, trigger.Host, trigger.Hand, target.Walk.Position(at), at);
                 continue;
             }
             if (!RandomRolls.Chance(trigger.Chance, 100, AreaRng(player))) continue;

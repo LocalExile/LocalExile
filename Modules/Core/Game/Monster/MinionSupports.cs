@@ -37,7 +37,8 @@ public static partial class Game
     {
         // Monster GrantedEffects (e.g. monster_projectile_spell) omit player-gem ActiveSkillType.Multicastable (21),
         // while Raise Spectre already passes SupportSpellEcho stats when linked; still honour Excluded skill types.
-        if (!MinionSupportRules.TryGetValue("SupportSpellEcho", out var rule) || Supports.Of(effect) is not { } info) return 0;
+        if (AscendedSentinelTrigger(effect) || !MinionSupportRules.TryGetValue("SupportSpellEcho", out var rule)
+            || Supports.Of(effect) is not { } info) return 0;
         if (GemSupports.Matches(rule.Excluded, info.Types.ToHashSet(), false)) return 0;
         return SpellRepeats(player, effect, own);
     }

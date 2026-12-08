@@ -449,7 +449,7 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
         bool? sideArea = SideAreas(graph, rng, vaalSideArea);
         // Without side area nodes the rolled Vaal side area becomes the VaalSideArea extra terrain feature (its room
         // `vaal_side_area.arm`) and +0xa stays set, so every later graph without nodes adds it again.
-        if (sideArea is null && vaalSideArea) (pool ?? throw new InvalidOperationException("no extra room pool")).Add("VaalSideArea", 1);
+        if (sideArea is null && vaalSideArea) (pool ?? throw new InvalidOperationException("no extra room pool")).Add(ExtraRoomPool.VaalSideAreaRow, 1);
         // 0x142038fb0 / 0x14203a680: the Labyrinth's pass (secret nodes, the gold door, boss overrides).
         labyrinth?.Run(graph, rng);
         // 0x14203bba0 / 0x14203b6b0, for the first record only: a node with "subarea=hideout…" or

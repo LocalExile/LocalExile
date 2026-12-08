@@ -6,10 +6,9 @@ using static Game;
 using static Program;
 
 /// <summary>The Act 2 encounter; the Atziri, map and Machinarium actors have different skills.</summary>
-public static class VaalOversoul
+// The boss, its area and its two instance flags are in VaalOversoul.Table.cs.
+public static partial class VaalOversoul
 {
-    public const string Boss = "Metadata/Monsters/IncaShadowBoss/BossIncaShadow", Area = "1_2_14_3";
-    public static readonly string AltarUsed = Quests.InstanceFlag("VaalAltarUsed"), Defeated = Quests.InstanceFlag("VaalOversoulDefeated");
     public const int Slam = 1118, Summon = 1122, Laser = 1125, Travel = 1130, Ice = 1132, Cold = 1135, Rocks = 1137, RockHit = 1139;
     static readonly int[] Effects = [Rocks, Ice, Travel, Slam, Summon, Laser, RockHit, Cold];
     const string Art = "Metadata/Effects/Spells/monsters_effects/act2/inca_boss/";
@@ -20,6 +19,8 @@ public static class VaalOversoul
     public static bool IsBoss(MonsterCatalog.Variety? v) => v?.Id == Boss;
     static ushort Skill(int effect) => (ushort)(0x4000 + Array.IndexOf(Effects, effect));
     public static int Level(SkillCatalog catalog, int effect, int monsterLevel) => catalog.MaxLevelAt(effect, monsterLevel);
+    static int TravelDurationMs(Player player, int monsterLevel) =>
+        Math.Max(1000, Stat(player, Travel, monsterLevel, global::Stat.BaseSkillEffectDuration));
     public static int Stat(Player player, int effect, int level, uint name)
     {
         var catalog = Game.SkillsFor(player);
@@ -58,6 +59,8 @@ public static class VaalOversoul
             var stats = Attack(player, v, level, effect).SkillStats().ToList();
             // The controller aims each of the three shots separately; the geometry must not repeat each shot again.
             if (effect == Laser) stats.Add((global::Stat.SkillRepeatCount, 0));
+            // IncaBossTravel reads the final skill duration when it hides the model underground.
+            if (effect == Travel) stats.Add((global::Stat.SkillEffectDuration, TravelDurationMs(player, level)));
             return catalog.FindByRow(Skill(effect), effect, Level(catalog, effect, level), Game.WithBehaviourVariation(player, effect, stats));
         }).OfType<GrantedSkill>()];
     }
@@ -124,11 +127,19 @@ public static class VaalOversoul
             bound.RemoveWhere(p => p.Closed || p.LeavingArea);
             if (!players.Contains(player)) players.Add(player);
             if (boss.Dead || !Awake(player) || !bound.Add(player)) return;
-            await Send(player, InstanceEntities.PlayerSkillsChange(id, SkillsFor(player, boss.Variety!, boss.Level)!,
-                boss.Attack is { } attack && !Effects.Any(e => Skill(e) == attack.SkillId) ? [attack.SkillId] : []), "[Vaal Oversoul] native skill list");
-            if (!rising) await Send(player,
-                InstanceEntities.TransitionableUpdate(id, TransitionIndex(), 2), "[Vaal Oversoul] targetable actor");
-            if (!burrowing) await Send(player, ModelScale(), "[Vaal Oversoul] model scale");
+            // What this player's own view of the fight needs is written to that player alone, as a world record of the
+            // boss (0x02bc is not an EntityMessage, so a raw send would overtake the frame's queued records).
+            var previousView = Program.ViewOf.Value;
+            Program.ViewOf.Value = player;
+            try
+            {
+                await SendWorldRecord(player, id, InstanceEntities.PlayerSkillsChange(id, SkillsFor(player, boss.Variety!, boss.Level)!,
+                    boss.Attack is { } attack && !Effects.Any(e => Skill(e) == attack.SkillId) ? [attack.SkillId] : []), "[Vaal Oversoul] native skill list");
+                if (!rising) await SendWorldRecord(player, id,
+                    InstanceEntities.TransitionableUpdate(id, TransitionIndex(), 2), "[Vaal Oversoul] targetable actor");
+                if (!burrowing) await SendWorldRecord(player, id, ModelScale(), "[Vaal Oversoul] model scale");
+            }
+            finally { Program.ViewOf.Value = previousView; }
         }
         public async Task Step(Player runner, double now)
         {
@@ -192,7 +203,6 @@ public static class VaalOversoul
                 burrowing = false;
                 boss.Walk.Teleport(destination.X, destination.Y, now);
                 await All(InstanceProtocol.Teleport(id, destination.X, destination.Y), true);
-                await All(InstanceProtocol.AnimationUpdate(id, 0, 20, 1), true);
                 await All(ModelScale(), true);
                 readyAt = now + .8;
                 Console.WriteLine($"[gateway] Vaal Oversoul: re-emerged at {destination}");
@@ -327,7 +337,7 @@ public static class VaalOversoul
                     boss.EntranceGrace = true; burrowing = true;
                     double angle = AreaRng(c).NextDouble() * Math.Tau;
                     destination = Floor(c, ((int)Math.Round(centre.X + Math.Cos(angle) * 18), (int)Math.Round(centre.Y + Math.Sin(angle) * 18)));
-                    surfaceAt = now + Math.Max(1, Stat(c, Travel, boss.Level, global::Stat.BaseSkillEffectDuration) / 1000d);
+                    surfaceAt = now + TravelDurationMs(c, boss.Level) / 1000d;
                     await Cast(c, Travel, now, destination);
                     boss.BusyUntil = surfaceAt; readyAt = surfaceAt;
                     Console.WriteLine($"[gateway] Vaal Oversoul: submerged until {surfaceAt:0.000}, destination {destination}");
@@ -401,13 +411,26 @@ public static class VaalOversoul
         {
             foreach (var fx in effects.Where(f => f.Ends <= now).ToArray()) { effects.Remove(fx); await All(InstanceProtocol.RemoveObject(fx.Id)); }
         }
+        // One record per client: a record every player in the fight sees (an effect) goes into the area's frame once,
+        // while a record about the boss goes to each player whose client has it awake, to that player alone. Sending it
+        // once per player without a viewer made every client receive N creates for the same object.
         async Task All(byte[] message, bool monster = false)
         {
-            foreach (var p in players.Where(p => !p.Closed && !p.LeavingArea && (!monster || Awake(p))).ToArray())
-            { await Send(p, [.. message], null, still: () => !stopped && !p.Closed && !p.LeavingArea && (!monster || Awake(p))); }
+            var targets = players.Where(p => !p.Closed && !p.LeavingArea && (!monster || Awake(p))).ToArray();
+            if (!monster)
+            {
+                await SendToAreaMembers(targets, p => Send(p, [.. message], null,
+                    still: () => !stopped && !p.Closed && !p.LeavingArea));
+                return;
+            }
+            foreach (var p in targets)
+            {
+                await Private(p, () => SendWorldRecord(p, id, [.. message], null,
+                    still: () => !stopped && !p.Closed && !p.LeavingArea && Awake(p)));
+            }
         }
         byte TransitionIndex() => (byte)boss.Variety!.ComponentsOrBase.ToList().IndexOf("Transitionable");
-        // The travel action squashes x/y to zero underground; restoring only its clip leaves an invisible actor.
+        // The travel action sets x/y scale to zero underground. Viewers above ground need ordinary scale.
         byte[] ModelScale() => InstanceEntities.ComponentUpdate(id, 0,
             new BlobWriter().U16(0x20).F32(1).F32(1).F32(1).ToArray());
         void UpdateOriginTransition(Player c, byte state)
@@ -419,9 +442,9 @@ public static class VaalOversoul
         {
             stopped = true; boss.EntranceGrace = false;
             foreach (var p in players) ClearExposure(p);
+            // The effects go once, for every client (the area's records), not once per player.
             foreach (var fx in effects)
-                foreach (var p in players.Where(p => !p.Closed && !p.LeavingArea))
-                { _ = Send(p, InstanceProtocol.RemoveObject(fx.Id), null); }
+                _ = SendToAreaMembers(players, p => Send(p, InstanceProtocol.RemoveObject(fx.Id), null));
         }
         static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt(Math.Pow(a.X-b.X,2)+Math.Pow(a.Y-b.Y,2));
         static double LineDistance((int X, int Y) p, (int X, int Y) a, (int X, int Y) b)

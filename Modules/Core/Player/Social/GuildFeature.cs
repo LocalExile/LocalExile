@@ -278,6 +278,30 @@ public static class GuildFeature
             await SendSafely(peer, InstanceSocial.OfflinePlayer(account, status), $"0x00a7 guild member offline {account}");
     }
 
+    public static Task OnTransferFailed(Player player)
+    {
+        Register(player);
+        return Task.CompletedTask;
+    }
+
+    public static async Task CharacterAtRest(Player player)
+    {
+        string account = AccountOf(player);
+        Online.TryRemove(new KeyValuePair<string, Player>(account, player));
+        if (!player.LeavingArea || !Saves.IsOpen || FindOnlineByAccount(account) is not null) return;
+        List<Player> peers;
+        var cache = Cache;
+        lock (cache.Gate)
+        {
+            EnsureLoadedLocked(cache);
+            if (!cache.AccountGuild.TryGetValue(account, out ulong gid) || !cache.Guilds.TryGetValue(gid, out var guild)) return;
+            peers = OnlineMembersLocked(guild, exclude: player);
+        }
+        string status = FriendsFeature.StatusOf(account);
+        foreach (var peer in peers)
+            await SendSafely(peer, InstanceSocial.OfflinePlayer(account, status), $"0x00a7 guild member offline {account}");
+    }
+
     /// <summary>C→S 0x0140: create a new guild with the sender as Leader.</summary>
     public static async Task Create(Player player, string rawName)
     {
@@ -908,12 +932,22 @@ public static class GuildFeature
         await global::Game.UpdateQuestNpcs(player, "guild league quest flags");
     }
 
+    /// <summary>Canonical Auth instance owner key for a guild's shared hideout instance.</summary>
+    public static string GuildHideoutOwner(ulong guildId) => $"guild:{guildId}";
+
     /// <summary>C→S 0x0185 / <c>/guild</c>: travel to the guild's hideout when the account is in a guild that has created one.</summary>
     public static async Task VisitGuildHideout(Player player, string why)
     {
         if (!CanAct(player) || player.PendingTransfer is not null || !Saves.IsOpen) return;
+        if (player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded) return;
+        if (player.Character.Ssf)
+        {
+            await Reply(player, "Guild Hideouts are unavailable in Solo Self-Found.");
+            return;
+        }
         string account = AccountOf(player);
         string? areaId = null;
+        ulong guildId = 0;
         bool inGuild = false, isLeaderOrOfficer = false;
         var cache = Cache;
         lock (cache.Gate)
@@ -924,6 +958,7 @@ public static class GuildFeature
                 && guild.Members.TryGetValue(account, out var member))
             {
                 inGuild = true;
+                guildId = guild.Id;
                 areaId = guild.HideoutArea;
                 isLeaderOrOfficer = member.Rank is InstanceGuilds.RankLeader or InstanceGuilds.RankOfficer;
             }
@@ -942,8 +977,16 @@ public static class GuildFeature
                 : "The Guild Leader has not yet created a Guild Hideout.");
             return;
         }
+        string guildOwner = GuildHideoutOwner(guildId);
+        if (player.Layout.Hash == hideout.AreaHash16 && string.Equals(player.InstanceOwner, guildOwner, StringComparison.OrdinalIgnoreCase))
+            return;
         await global::Game.ChangeArea(player, new PendingTransfer(hideout.AreaHash16, 0, false, AtWaypoint: true)
-            { TransitionType = InstanceTransfer.TransitionWaypoint },
+            {
+                TransitionType = InstanceTransfer.TransitionWaypoint,
+                // Key the shared guild hideout instance on the canonical guild owner token so every guild member
+                // joins one shared instance distinct from any member's personal hideout.
+                InstanceOwner = guildOwner,
+            },
             $"{why}: Guild Hideout ({hideout.Name})");
     }
 
@@ -951,6 +994,12 @@ public static class GuildFeature
     public static async Task<bool> SelectGuildHideout(Player player, int row)
     {
         if (!CanAct(player) || player.PendingTransfer is not null || !Saves.IsOpen) return false;
+        if (player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded) return false;
+        if (player.Character.Ssf)
+        {
+            await Reply(player, "Guild Hideouts are unavailable in Solo Self-Found.");
+            return true;
+        }
         Register(player);
         var hideout = HideoutCatalog.Hideouts.FirstOrDefault(h => h.Row == row);
         if (hideout is null) return false;
@@ -964,6 +1013,7 @@ public static class GuildFeature
 
         string account = AccountOf(player);
         string? error = null;
+        ulong guildId = 0;
         List<Player> onlinePeers = [];
         var cache = Cache;
         lock (cache.Gate)
@@ -976,6 +1026,7 @@ public static class GuildFeature
                 error = "You do not have permission to modify the Guild Hideout.";
             else
             {
+                guildId = guild.Id;
                 guild.HideoutArea = hideout.AreaId;
                 PersistLocked(cache);
                 onlinePeers = OnlineMembersLocked(guild, exclude: player);
@@ -999,7 +1050,10 @@ public static class GuildFeature
         }
         Console.WriteLine($"[gateway] {CharacterName(player)} selected guild hideout row {hideout.Row}: {hideout.AreaId}");
         await global::Game.ChangeArea(player, new PendingTransfer(hideout.AreaHash16, 0, false, AtWaypoint: true)
-            { TransitionType = InstanceTransfer.TransitionWaypoint },
+            {
+                TransitionType = InstanceTransfer.TransitionWaypoint,
+                InstanceOwner = GuildHideoutOwner(guildId),
+            },
             $"Helena: Select Guild Hideout ({hideout.Name})");
         return true;
     }
