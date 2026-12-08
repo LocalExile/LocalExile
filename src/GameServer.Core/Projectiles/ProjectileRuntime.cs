@@ -128,6 +128,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
     {
         if (p.Count is < 0 or > 256 || p.Count == 0 && p.LaunchArea is null || !double.IsFinite(p.Speed) || p.Speed <= 0
             || !double.IsFinite(p.Range) || p.Range <= 0 || !double.IsFinite(p.Radius) || p.Radius < 0
+            || !double.IsFinite(p.ForkAfterDistance) || p.ForkAfterDistance < 0
             || p.Lifetime <= 0 || p.SequentialDelay < 0 || p.ReturnChancePercent is < 0 or > 100
             || p.SpeedVariationPercent is < 0 or > 99
             || p.ReturnRolls is { } rolls && rolls.Count < p.Count
@@ -174,7 +175,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         {
             // Fork and split start a new movement instance: the client caps each instance separately (150 units =
             // 15 m), so the child gets a fresh range budget while the total travelled distance keeps accumulating.
-            p.Remaining = p.Profile.Range; p.Distance = previous.Distance; p.ExpiresAt = previous.ExpiresAt;
+            p.Remaining = p.Profile.Range; p.Distance = p.DistanceAtSpawn = previous.Distance;
+            p.ExpiresAt = previous.ExpiresAt;
             p.Speed = previous.Speed; p.Form = previous.Form; p.DamageMultiplier = previous.DamageMultiplier;
             p.CompletedChains = previous.CompletedChains; p.EnemiesPierced = previous.EnemiesPierced;
             p.SuccessfulHits = previous.SuccessfulHits;
@@ -310,19 +312,28 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
 
     Contact? NextContact(ProjectileEntity p, long horizon, ContactSearch search)
     {
+        long actorHorizon = horizon;
+        var fork = p.WaitUntil > Now ? null : ForkContact(p, horizon);
+        if (fork is { } timedFork) horizon = timedFork.At;
         if (p.WaitUntil > Now)
             return p.ExpiresAt <= horizon ? new(p.ExpiresAt, p, null, ProjectileEndReason.Lifetime, default) : null;
         long end = Math.Min(horizon, p.ExpiresAt);
         long rangeEnd = Now + (long)Math.Ceiling(Math.Max(0, p.Remaining) / p.Speed * QuantaPerSecond);
         end = Math.Min(end, rangeEnd);
         ProjectileVector to = p.Position + p.Direction * Math.Min(p.Remaining, p.Speed * (end - Now) / QuantaPerSecond);
+        long TimeAtDistanceFraction(double fraction) => Now + (long)Math.Ceiling((end - Now) * fraction);
         Contact? best = end == p.ExpiresAt ? new(end, p, null, ProjectileEndReason.Lifetime, default)
             : end == rangeEnd ? new(end, p, null, p.Profile.Lobbed ? ProjectileEndReason.Landing
                 : p.Phase == 0 ? ProjectileEndReason.Distance : ProjectileEndReason.Returned, default) : null;
+        if (fork is { } split && best is null)
+        {
+            best = split;
+            to = split.TerrainPoint!.Value;
+        }
         if (!(p.Phase > 0 && p.Profile.IgnoreTerrainOnReturn) && TraceFlightCached(p, p.Position, to) is { } wall)
         {
             double fraction = Math.Clamp(wall.Fraction, 0, 1);
-            best = new(Now + (long)Math.Ceiling((end - Now) * fraction), p, null,
+            best = new(TimeAtDistanceFraction(fraction), p, null,
                 ProjectileEndReason.Terrain, wall.Normal, TerrainPoint: wall.StopPosition ?? p.Position + (to - p.Position) * fraction);
         }
         int? contactLimit = p.Phase == 0 ? p.Profile.OutboundHitLimit : p.Profile.ReturnHitLimit;
@@ -342,7 +353,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                     || (surface.Kind == ProjectileInteractionKind.ForceWall
                         && (!contactsEnemies || p.ContactedForceWall || p.Use.IgnoreForceWall))) continue;
                 if (Crossing(p.Position, to, surface) is not double fraction) continue;
-                long at = Now + (long)Math.Ceiling((end - Now) * fraction);
+                long at = TimeAtDistanceFraction(fraction);
                 if (at < surface.StartsAt || at >= surface.EndsAt) continue;
                 if (best is null || at < best.Value.At || (at == best.Value.At && best.Value.Interaction is { } other
                     && surface.Id < other.Id))
@@ -365,7 +376,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         // With the actor where it is at the horizon (or still at its start), a contact needs the actor near the path:
         // only those are looked at, in the same order (ContactSearch). A flight that ends between the two asks each
         // actor where it is then, which can be off the straight line: it scans them all, every step.
-        bool straight = end == horizon || end == Now;
+        bool straight = end == actorHorizon || end == Now;
         if (straight && KeepContacts && p.ContactEpoch == contactEpoch && p.ContactEnd == end && p.ContactFrom == p.Position && p.ContactTo == to)
         {
             // Worked out in an earlier step of this instant, and nothing it came from has changed (contactEpoch).
@@ -404,10 +415,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             if (p.Contacts.Contains(actor.Key)) return;
             // Near expiry/range ends can precede horizon; use that exact walk position, not an
             // interpolation across a bend in the actor's path.
-            var endPosition = end == horizon ? sweep.To : end == Now ? sweep.From : actor.Position(end);
+            var endPosition = end == actorHorizon ? sweep.To : end == Now ? sweep.From : actor.Position(end);
             var endGap = to - endPosition;
-            // A separating axis rejects distant sweeps for both round and square footprints.
-            // Keep contact-history reset above this check and leave precise/tie rules unchanged.
             if (Math.Min(gap.X, endGap.X) > reach || Math.Max(gap.X, endGap.X) < -reach
                 || Math.Min(gap.Y, endGap.Y) > reach || Math.Max(gap.Y, endGap.Y) < -reach) return;
             double? t = cells is null ? ProjectileGeometry.Contact(gap, endGap, reach)
@@ -493,6 +502,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             }
             End(p, ProjectileEndReason.Enemy, victim: target.Key, hitTarget: result == ProjectileHitResult.Hit ? target.Key : null);
         }
+        else if (c.End == ProjectileEndReason.Fork)
+            ForkProjectiles(p);
         else if (c.End == ProjectileEndReason.Terrain && p.Legs is { } blockedLegs && p.Phase == 0
             && blockedLegs.NextTurn(p.Position + c.Normal * .001, blocked: true) is { } blockedTurn)
         {
@@ -646,13 +657,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         }
         if (!profile.CannotFork && p.Fork > 0)
         {
-            p.Fork--;
-            // Greater Fork's "chance for an additional Projectile when Forking": a third child straight ahead.
-            if (profile.ForkExtraProjectileChancePercent > 0 && p.Random.Next(100) < profile.ForkExtraProjectileChancePercent)
-                ContinueChild(p, p.Direction);
-            ContinueChild(p, p.Direction.Rotate(profile.ForkAngleRadians));
-            ContinueChild(p, p.Direction.Rotate(-profile.ForkAngleRadians));
-            End(p, ProjectileEndReason.Fork, allowReturn: false);
+            ForkProjectiles(p);
             return true;
         }
         if (!profile.CannotChain && p.Chain > 0
@@ -696,6 +701,18 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             Area(p, area, victim);
         End(p, ProjectileEndReason.Split, allowReturn: false);
         return true;
+    }
+
+    void ForkProjectiles(ProjectileEntity p)
+    {
+        var profile = p.Profile;
+        p.Fork--;
+        // Greater Fork's "chance for an additional Projectile when Forking": a third child straight ahead.
+        if (profile.ForkExtraProjectileChancePercent > 0 && p.Random.Next(100) < profile.ForkExtraProjectileChancePercent)
+            ContinueChild(p, p.Direction);
+        ContinueChild(p, p.Direction.Rotate(profile.ForkAngleRadians));
+        ContinueChild(p, p.Direction.Rotate(-profile.ForkAngleRadians));
+        End(p, ProjectileEndReason.Fork, allowReturn: false);
     }
 
     void ContinueChild(ProjectileEntity p, ProjectileVector direction)
@@ -810,5 +827,16 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         terrainEpoch++;
         foreach (var p in projectiles.Values.ToArray()) End(p, ProjectileEndReason.Teardown, allowReturn: false);
         scheduled.Clear(); pendingEmissions.Clear(); pendingAreas.Clear(); ledger.Clear(); prunedAt = removals; Interactions.Clear();
+    }
+
+    Contact? ForkContact(ProjectileEntity p, long horizon)
+    {
+        if (p.Profile.ForkAfterDistance <= 0 || p.Profile.CannotFork || p.Fork <= 0 || p.Phase != 0) return null;
+        double distance = Math.Max(0, p.Profile.ForkAfterDistance - (p.Distance - p.DistanceAtSpawn));
+        if (distance >= p.Remaining) return null;
+        double duration = Math.Ceiling(distance / p.Speed * QuantaPerSecond);
+        if (duration > horizon - Now || duration >= p.ExpiresAt - Now) return null;
+        return new(Now + (long)duration, p, null, ProjectileEndReason.Fork, default,
+            TerrainPoint: p.Position + p.Direction * distance);
     }
 }
