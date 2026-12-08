@@ -430,6 +430,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Unstable Breach never both in one area).
   Unstable Breaches in Delve's Breach rooms (DelveFeatures row 8, depth 10+),
   at the room's Breach spot, at the depth's level.
+  A stabilising Breach that releases its boss plays the hand's draw-in effect (robot-checked).
   Ailith's Freeze Pulse applies a real Freeze (3 s ESTIMATED; Hinder is not modelled; the pulse is checked in the
   client, the Freeze on Hiveborn is not).
   Flesh of Xesht turns a Breach unique into its alternate form (pairs from the client's UniqueUpgradesClient).

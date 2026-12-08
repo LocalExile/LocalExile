@@ -769,8 +769,12 @@ public sealed class BreachEncounter
                         await SetState(runner, breach, Enraged, now);
                         await SendLine(members, row, breach, Enraged, atlas, now, "enraged (stabilised)");
                         // Only a Breach that rolls its boss keeps a final fight (its rares and Vruun); without one it
-                        // closes at once and takes its monsters with it (live 3.27).
-                        if (RollsBoss(runner, breach, atlas)) await SpawnEnrageReinforcements(runner, encounter, breach, atlas);
+                        // closes at once and takes its monsters with it (live 3.27). The draw-in is the boss's.
+                        if (RollsBoss(runner, breach, atlas))
+                        {
+                            await DrawIn(runner, members, breach, atlas);
+                            await SpawnEnrageReinforcements(runner, encounter, breach, atlas);
+                        }
                         changed = true;
                     }
                     else if (age >= atlas.EffectiveCollapseSeconds)
@@ -976,6 +980,22 @@ public sealed class BreachEncounter
         if (player.PlayerLife == 0 || InGracePeriod(player)) return false;
         var (x, y) = player.Walk.Position(AreaTime(player));
         return double.Hypot(breach.X - x, breach.Y - y) <= TouchRadius;
+    }
+
+    /// <summary>The draw-in of a stabilised Breach that releases its boss, on each living player inside its ring: the
+    /// Initiator's client function
+    /// <c>PlayerDrawInEPK</c> (BrequelInitiator.ot -&gt; BreachHandPortal.ao: the 3 s effect pack
+    /// <c>player_boss_drawin.epk</c> on arg1, the player). Its moment, the stabilisation, is ESTIMATED: the client data
+    /// names no trigger, and it is the moment the hand releases its boss group.</summary>
+    static async Task DrawIn(Player runner, List<Player> members, Breach breach, BreachAtlas atlas)
+    {
+        foreach (var member in members)
+        {
+            if (member.PlayerLife == 0 || member.Area != runner.Area) continue;
+            var (x, y) = member.Walk.Position(AreaTime(member));
+            if (double.Hypot(breach.X - x, breach.Y - y) > atlas.EffectiveMaxRadius) continue;
+            await CallObjectFunction(runner, breach.Initiator, InitiatorType, "PlayerDrawInEPK", FunctionArg.Objects(member.Id));
+        }
     }
 
     static async Task SetState(Player runner, Breach breach, int state, double now)
