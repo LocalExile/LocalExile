@@ -129,6 +129,12 @@ public sealed class AnimationContacts
         return (hold, new(start, hold, null, late));
     }
 
+    /// <summary>The cast clip's contact as a fraction of the clip (a Flame Dash that plays its start-up moves there);
+    /// null without the clip.</summary>
+    public double? CastContactFraction(string animatedObject, WeaponProfile weapon, CastAnimationKind kind) =>
+        CastClip(animatedObject, weapon, kind) is { } selected && _byAo.TryGetValue(animatedObject, out var actor)
+            && actor.Clips.TryGetValue(selected.Name, out var clip) && clip.Length > 0 ? (double)clip.Contact / clip.Length : null;
+
     double? SpellContact(string animatedObject, string[] names, string[] prefixes)
     {
         if (!_byAo.TryGetValue(animatedObject, out var actor)) return null;

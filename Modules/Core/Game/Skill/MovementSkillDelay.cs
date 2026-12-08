@@ -57,6 +57,18 @@ public static partial class Game
         });
     }
 
+    // How long after its start a Flame Dash moves the player: at once when it skips its start-up, else at its clip's
+    // contact (live 2026-12-08: a dash 0.28 s after another played from 0.024 of its clip and teleported 430 ms into a
+    // 729 ms action, the clip's contact 533 of 900 ms). 0 when it moves at once.
+    static double FlameDashMoveDelay(Player player, ushort skill, int effect, ushort sequence, double at)
+    {
+        if (!MovementSkillDelayed(player, at, sequence) || SpellRepeats(player, skill, effect) > 0) return 0;
+        var skills = SkillsFor(player);
+        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? skills.ClassFor(player.Character.ClassRow).AnimatedObject;
+        return Animations.CastContactFraction(ao, AnimationWeaponProfileFor(player), CastAnimationKind.Projectile) is double contact
+            ? MovementSkillUseSeconds(player, skill, effect, sequence, leap: false) * contact : 0;
+    }
+
     // A Flame Dash's single cast time (as LockstepActionHold's, without repeats) or a Leap Slam's attack time.
     static double MovementSkillUseSeconds(Player player, ushort skill, int effect, ushort sequence, bool leap) => leap
         ? SupportedAttackSeconds(player, skill, sequence)

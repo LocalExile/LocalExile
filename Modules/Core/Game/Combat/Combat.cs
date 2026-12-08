@@ -1432,6 +1432,7 @@ public static partial class Game
             return !noFlickerTarget;
         }
         LeapSlam.Use? leap = null;
+        double dashMoveDelay = 0;
         void StartCast()
         {
             bool lockstep = player.Connection.LockstepClient;
@@ -1461,7 +1462,17 @@ public static partial class Game
             else if (resolvedTravel && travelTo is { } fd)
             {
                 (aim, landing) = fd;
-                player.Walk.Teleport(landing.X, landing.Y, castAt);
+                // A Flame Dash that plays its start-up moves at its contact (FlameDashMoveDelay).
+                dashMoveDelay = flameDash ? FlameDashMoveDelay(player, use.SkillId, gem.Effect, use.Sequence, actionAt) : 0;
+                if (dashMoveDelay > 0)
+                {
+                    var (dashTo, moving) = (landing, castAction);
+                    AfterSeconds(player, dashMoveDelay, () =>
+                    {
+                        if (PlayerActionCurrent(player, moving)) player.Walk.Teleport(dashTo.X, dashTo.Y, AreaTime(player));
+                    });
+                }
+                else player.Walk.Teleport(landing.X, landing.Y, castAt);
                 player.Walk.Face(stand, aim);
             }
             else if (moves && chargeBonus == 0)
@@ -1563,10 +1574,17 @@ public static partial class Game
         if (flicker && spellAcknowledged) await GrantFlickerSpeed(player, use.SkillId);
         if (spellAcknowledged && movedByCast && flameDash)
         {
-            await SendWorldRecord(player, player.Id,
-                FlameDashGroundSegment(player, use.SkillId, gem.Effect, use.Sequence, stand, landing),
-                $"0x02c8 Flame Dash burning ground ({stand.X}, {stand.Y}) -> ({landing.X}, {landing.Y})");
-            PlaceFlameDashGround(player, stand, landing, use.SkillId, gem.Effect, castAt);
+            var (from, to, dashAction) = (stand, landing, castAction);
+            async Task Burn()
+            {
+                await SendWorldRecord(player, player.Id,
+                    FlameDashGroundSegment(player, use.SkillId, gem.Effect, use.Sequence, from, to),
+                    $"0x02c8 Flame Dash burning ground ({from.X}, {from.Y}) -> ({to.X}, {to.Y})");
+                PlaceFlameDashGround(player, from, to, use.SkillId, gem.Effect, AreaTime(player));
+            }
+            if (dashMoveDelay > 0)
+                AfterSeconds(player, dashMoveDelay, () => { if (PlayerActionCurrent(player, dashAction)) _ = Burn(); });
+            else await Burn();
         }
         if (spellAcknowledged) await SendNativeCooldownRefresh(player);
         else if (ChargeSessions.TryGetValue(player, out var charges)) charges.ReleasePresentation();
