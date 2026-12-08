@@ -540,11 +540,17 @@ public static class AreaPopulation
     }
 
     /// <summary>Monster points (mapboss*, %area%-*) and pre-placed Metadata/Monsters/* points directly from a generated
+    /// level's placed .arm rooms, catching rooms not indexed in room_point_areas (e.g. Imperial Gardens open_*_boss.arm).</summary>
+    public static (List<RoomPoint> MonsterPoints, List<(string Room, RoomPoint Point)> DirectMonsters) LayoutRoomPoints(
+        IEnumerable<GameServer.Data.Terrain.Generation.DoodadRecord> records) =>
+        LayoutRoomPoints(records, null);
+
+    /// <summary>Monster points (mapboss*, %area%-*) and pre-placed Metadata/Monsters/* points directly from a generated
     /// level's placed .arm rooms, catching rooms not indexed in room_point_areas (e.g. Imperial Gardens open_*_boss.arm).
     /// A section-zero point named by <paramref name="directPack"/> (the area's <see cref="PackCatalog.AreaPacks.Direct"/>)
     /// is a monster point too.</summary>
     public static (List<RoomPoint> MonsterPoints, List<(string Room, RoomPoint Point)> DirectMonsters) LayoutRoomPoints(
-        IEnumerable<GameServer.Data.Terrain.Generation.DoodadRecord> records, Func<string, bool>? directPack = null)
+        IEnumerable<GameServer.Data.Terrain.Generation.DoodadRecord> records, Func<string, bool>? directPack)
     {
         var monsterPoints = new List<RoomPoint>();
         var direct = new List<(string Room, RoomPoint Point)>();
