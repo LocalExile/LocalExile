@@ -2581,7 +2581,7 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {type!.Name} on item {target.Id}: refused, a foreseen destruction{where}");
                 return;
             }
-            if (await CommitDestroy(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name))
+            if (await CommitDestroy(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name, target))
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {type.Name} ({used.Id}) on item {target.Id}: the item was destroyed{where}");
             return;
         }
@@ -2746,7 +2746,7 @@ public static partial class Game
     // A currency that destroys its target: one leaves its stack and the target is gone, saved together; the client gets
     // both places' changes and the currency's use. False when either item is gone (nothing changes).
     static async Task<bool> CommitDestroy(Player player, PlayerInventories items, AccountStash stash,
-        ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name)
+        ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name, InventoryItem? destroyed = null)
     {
         if (ItemMoves.UseAndDestroy(items, stash, used, target) is not var (left, _))
         {
@@ -2763,7 +2763,8 @@ public static partial class Game
             await SendItemPlace(player, items, stash, target, [target.Id], [], $"item {target.Id} destroyed");
             if (target.Tab is null && PlayerInventories.ShowsOnModel(target.Row)) await SendEquipment(player, items);
         }
-        await SendCurrencyUsed(player, stash, used, target, null, currencyTypeHash, name);
+        // The currency's use effect (CurrencyUseEffects) plays where the destroyed item was, as on a kept one.
+        await SendCurrencyUsed(player, stash, used, target, destroyed, currencyTypeHash, name);
         return true;
     }
 
