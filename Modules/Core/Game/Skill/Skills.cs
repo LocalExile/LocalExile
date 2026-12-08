@@ -74,6 +74,7 @@ public static partial class Game
         public readonly Dictionary<ushort, SupportedGem> Supported = [];
         /// <summary>The PlayerSkills build itself (not a message's scope): it works every skill out anew.</summary>
         public bool Building;
+        internal SkillSourceSnapshot? SkillSources;
         /// <summary>The build's gem skills (GemSkillEffects), kept with the skills (ActiveSkills).</summary>
         public (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem)[]? Gems;
         internal PlayerInventories? GemsItems;
