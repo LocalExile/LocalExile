@@ -2005,7 +2005,10 @@ public sealed class ItemDrops
         // Atlas "unique map conversion" (map_dropped_map_as_random_unique_map_permilliage).
         if (uniqueMapPermillage > 0 && rng.Next(1000) < uniqueMapPermillage
             && UniqueMapDrop(monsterLevel, rng, itemLevel: monsterLevel + ItemLevelBonus(monster)) is { } uMap)
-            return uMap;
+            return uMap.Type.Class == "MapKey" && maps?.KeyOfTier(tier) is uint keyHash
+                && catalog.ByHash(keyHash) is { Supported: true } keyType
+                ? uMap with { Item = uMap.Item with { TypeHash = keyType.Hash }, Type = keyType }
+                : uMap;
         return MapAtTier(tier, monsterLevel, monster, rng, increasedRarity, corruptEightMods, fromCampaign: mapTier <= 0);
     }
 
@@ -2025,6 +2028,12 @@ public sealed class ItemDrops
                 }
                 : item with { Corrupted = true };
         }
+        else if (!fromCampaign && rng.NextDouble() < Math.Min(0.05, UniqueMapChance * Math.Max(0, 100 + increasedRarity) / 100.0)
+            && UniqueMapDrop(monsterLevel, rng, item.ItemLevel) is { } uniqueMap)
+            // On the tier the map drop rolled: unique maps drop at varied tiers and play at their key's.
+            return uniqueMap.Type.Class == "MapKey"
+                ? uniqueMap with { Item = uniqueMap.Item with { TypeHash = type.Hash }, Type = type }
+                : uniqueMap;
         else if (rolls is not null)
         {
             double iirFactor = Math.Max(0, 100 + increasedRarity) / 100.0;
@@ -2038,6 +2047,10 @@ public sealed class ItemDrops
         }
         return new(item, type);
     }
+
+    /// <summary>Chance that an Atlas map drop is a unique map instead (before increased rarity): our own rate, about one
+    /// in 150 map drops, until the game's is known.</summary>
+    const double UniqueMapChance = 0.0067;
 
     // Exceptional support gems (Empower, Enhance, Enlighten) drop in a separate rare sub-roll (0.15% of gem drops at L38+);
     // ultra-rare drop-only active gems (Portal) roll in their own 0.05% tier rather than uniformly.
@@ -2719,7 +2732,13 @@ public sealed class ItemDrops
                     pick -= e.Weight;
                 }
                 if (chosen is not null)
-                    return new Drop(chosen.Stock.Item with { ItemLevel = (byte)ilvl, Identified = false }, chosen.Stock.Type);
+                {
+                    // The catalogue's unique map carries its fixed mods (world.db unique_items); the stock entry is the
+                    // bare identity, for a map the catalogue does not list.
+                    var made = uniques?.NamedMap(chosen.Stock.Name, rng) ?? chosen.Stock.Item;
+                    var madeType = catalog.ByHash(made.TypeHash) ?? chosen.Stock.Type;
+                    return new Drop(made with { ItemLevel = (byte)ilvl, Identified = false }, madeType);
+                }
             }
         }
         if (index.MapPool.Length == 0) return null;

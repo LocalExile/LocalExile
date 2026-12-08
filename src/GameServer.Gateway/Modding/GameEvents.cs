@@ -19,7 +19,18 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
     }
 
     ImmutableArray<Subscriber> _subscribers = [];
-    internal ImmutableArray<Subscriber> Snapshot => _subscribers;
+    // Every reader that runs subscribers takes them here. They are in rank order, so the ends tell whether a league's
+    // code or a mod is among them; taking those counts as running them (GameEventOwners.OutsideRuns).
+    internal ImmutableArray<Subscriber> Snapshot
+    {
+        get
+        {
+            var subscribers = _subscribers;
+            if (!subscribers.IsEmpty && (subscribers[0].Rank != GameEventOwners.ModuleRank || subscribers[^1].Rank != GameEventOwners.ModuleRank))
+                GameEventOwners.Handed++;
+            return subscribers;
+        }
+    }
     long _nextSubscriberId, _revision;
     /// <summary>Changes when a provider is added or removed, for consumers that retain derived state.</summary>
     public long Revision => Volatile.Read(ref _revision);
@@ -44,7 +55,7 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
         });
     }
 
-    public IEnumerable<T> All => _subscribers.Select(s => s.Run);
+    public IEnumerable<T> All => Snapshot.Select(s => s.Run);
 
     /// <summary>Whether anything subscribes at all.</summary>
     public bool Any => !_subscribers.IsEmpty;
@@ -67,7 +78,7 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
     /// <summary>The subscribers for a league, with their owners, before a connection exists.</summary>
     public IEnumerable<(string Owner, T Run)> Subscribers(LeagueRuntime league)
     {
-        var subscribers = _subscribers;
+        var subscribers = Snapshot;
         if (subscribers.IsEmpty) yield break;
         foreach (var subscriber in subscribers)
             if (subscriber.AppliesTo(league)) yield return (subscriber.Owner, subscriber.Run);
@@ -103,6 +114,11 @@ public static class GameEventOwners
     /// <summary>The ranks: a league's code, a module, a mod of the leagues that list it, a mod of every league. A host releases
     /// only its own rank, so a league and a module of the same name (Ruthless) do not release each other's.</summary>
     public const int LeagueRank = 0, ModuleRank = 1, LeagueModRank = 2, ModRank = 3;
+
+    [ThreadStatic] internal static long Handed;
+    /// <summary>Changes on this thread whenever an event hands out a league's code or a mod (not a module): what a
+    /// synchronous computation compares to reuse a value only while none of that code can have run since.</summary>
+    public static long OutsideRuns => Handed;
 
     public static void Register(IOwned gameEvent) => ImmutableInterlocked.Update(ref _events, e => e.Add(gameEvent));
 
@@ -1067,6 +1083,9 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, bool>> CheckpointResurrectBlocked = new();
     /// <summary>A named container has opened and advanced its instance state.</summary>
     public static readonly GameEvent<Func<Player, string, Task>> ContainerOpened = new();
+    /// <summary>The map's own objective is done in this player's instance where no boss kill marks it (a map whose rooms
+    /// must be cleared): the string says what was done.</summary>
+    public static readonly GameEvent<Func<Player, string, Task>> MapObjectiveCompleted = new();
     /// <summary>A party line ("%…"), cleaned: the party is a module's to know, the text is the Chat module's; true when
     /// the module delivered it to the party.</summary>
     public static readonly GameEvent<Func<Player, string, IReadOnlyList<ChatLineItem>?, Task<bool>>> PartyChat = new();
@@ -1498,6 +1517,11 @@ public static class GameEvents
         foreach (var run in ContainerOpened.For(player)) await run(player, id);
     }
 
+    public static async Task RunMapObjectiveCompleted(Player player, string objective)
+    {
+        foreach (var run in MapObjectiveCompleted.For(player)) await run(player, objective);
+    }
+
     public static async Task RunNpcDialogueClosing(Player player)
     {
         foreach (var run in NpcDialogueClosing.For(player)) await run(player);
@@ -1614,7 +1638,7 @@ public static class GameEvents
 
         public ItemLeagueScope(Player player)
         {
-            if (ItemExtraMods.Any || ItemModsWire.Any || GemLevelStats.Any)
+            if (ItemExtraMods.Any || ItemModsWire.Any || GemLevelStats.Any || Quantities.HasOverrides)
             {
                 var current = CurrentLeague();
                 if (current is null || !ReferenceEquals(current, Program.LeagueFor(player)))

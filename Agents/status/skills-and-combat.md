@@ -150,6 +150,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md) Â§4â€“5, [20](../docs/protocol/20-damage.md) Â§2h.
 - Armour, Evasion and Energy Shield from passives and equipment, Iron Reflexes and Chaos Inoculation. A change of
   maximum Energy Shield keeps the current percentage.
+  "+X to Armour and Evasion Rating" adds X to both ratings.
   Docs: [11](../docs/protocol/11-skills.md) Â§4, [13](../docs/protocol/13-items.md) Â§2.
 - Gem skills, their projectiles and triggered releases, including linked summons and Desecrate's corpses and chaos
   ground.
@@ -190,6 +191,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Opt-in compiled quantity formulas (`Formula`, `Quantities`, `fx_quantities`) preserve retail C# defaults under
+  `formula = 'code'` and allow league-scoped runtime overrides with `float32`, IEEE-754 double division, and bounded
+  parser depth (28 live-wired formulas verified against C# parity and Gateway tests).
 - Warden shocks, failed freezes and ignite replacement now use their own ailment rules. See the combat roadmap.
 - Surveillance increases damage taken around each living totem. Replacing or moving a totem updates its own affected area.
 
@@ -282,6 +286,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Incoming bleed/poison and qualified Elusive (#504). Docs: [20](../docs/protocol/20-damage.md).
 - Divine Blessing (including March of the Legion) pays a one-time cost and grants one temporary Blessing;
   Vaal Haste has a soul-paid temporary aura. Smite has separate melee/lightning hits and a timed on-hit aura.
+  Renewing the same Smite aura resets its countdown and sends any changed skill records and Vaal soul budgets.
   Smite impacts and Vaal Haste's speed buff are verified live; complete build and party parity remain partial.
 - Elemental Hit (melee): chooses one element per swing and filters damage after conversion, then hits the area around
   a successful strike. A pre-existing ailment of the chosen element increases the radius. The selected element agrees
@@ -608,6 +613,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   its item-local Assassin's Mark level for qualifying hits by the wearer, and
   Mask of the Stitched Demon uses full maximum Energy Shield for Life regeneration.
   Deathmarked triggers level 30 Assassin's Mark from the player's qualifying attack critical strikes.
+- Unique weapon and totem skills: Crab Totems follow their owner with published movement speed and Lockstep guards,
+  The Dancing Dervish populates its sword model/stance/attack actions, and Starcaller triggers Starfall rain on melee
+  critical hits (live client checks partial).
+- Minion stat inheritance covers Cold/Lightning-to-Chaos conversion, elemental-as-extra-chaos, blind immunity,
+  tri-elemental ailment chance, Golem scale, Spectre stats, ES chaos-bypass/ignore-resistance flags, and skill-scoped
+  Threshold Jewel projections (Spark, Ethereal Knives, Glacial Cascade, Glacial Hammer, Zombie Slam).
 - Eldritch combat implicits: Extinguish on hit (`extinguished` row 2055, blocks all Elemental Ailments for 4 s),
   glove Rage on attack hit (shared 0.5 s on-hit cadence), Unholy Might 3 s on kill, retaliation AoE Fire on hit,
   Tempest Shield buff effect, 50% more Global Accuracy Rating, and attribute/Fortify/during-flask stat implicits.

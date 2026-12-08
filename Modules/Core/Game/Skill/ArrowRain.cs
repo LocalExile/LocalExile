@@ -13,7 +13,8 @@ public static partial class Game
     static bool ArrowRain(string? id) => IsRainOfArrows(id) || IsBlastRain(id) || id is TrarthusBlastRain or ConflagrationEffect
         || id == ThunderstormEffect || IsRainOfArrowsVariant(id) || IsToxicRain(id) || IsKineticRain(id) || IsStormRain(id);
 
-    static bool IsRainOfArrows(string? id) => id is "RainOfArrows" or "RainOfArrowsRoyale" or RainOfArrowsTriggeredEffect;
+    static bool IsRainOfArrows(string? id) => id is "RainOfArrows" or "RainOfArrowsRoyale"
+        or RainOfArrowsTriggeredEffect or TriggeredStarfallEffect;
     static bool IsBlastRain(string? id) => id is "BlastRain" or "BlastRainRoyale";
     static bool IsToxicRain(string? id) => id is "ToxicRain" or "ToxicRainAltX" or "ToxicRainAltY" or "ToxicRainRoyale" or ToxicRainTriggeredEffect;
 
@@ -230,14 +231,15 @@ public static partial class Game
         int Player(uint stat) => playerStats.GetValueOrDefault(stat);
         int Get(uint key) => Own(key) + Player(key);
         int variation = SkillArtVariation(player, gem.Gem);
+        if (variation == 0) variation = Own(Stat.SkillArtVariation);
         string? ArtOf(string key) => Art.Animated(key, variation) ?? Art.Animated(key, 0);
         bool toxic = IsToxicRain(id), blast = IsBlastRain(id), artillery = IsArtilleryBallista(id);
         int extraRain = Get(Stat.ModifiersToProjectileCountDoNotApply) != 0 ? 0
             : (toxic ? Get(Stat.ToxicRainNumOfAdditionalProjectiles) : 0)
             + (artillery ? Get(Stat.ArtilleryBallistaNumAdditionalArrows) : 0)
             + (mirage ? Get(Stat.MirageArcherNumberOfAdditionalProjectiles) : 0);
-        int count = Math.Clamp(GatewayProjectileDefaults.Resolve(GroundArrow.Metadata, Get, 1000, true, true).Count
-            + extraRain, 1, 256);
+        int count = Math.Clamp(GatewayProjectileDefaults.Resolve(GroundArrow.Metadata, Get, 1000, true,
+            id != TriggeredStarfallEffect).Count + extraRain, 1, 256);
         bool variant = IsRainOfArrowsVariant(id);
         long now = session.Runtime.Now;
         double releasedAt = now / (double)ProjectileRuntime.QuantaPerSecond;

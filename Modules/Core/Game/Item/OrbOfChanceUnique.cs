@@ -121,7 +121,8 @@ public static class OrbOfChanceUnique
         if (catalog.Find(definition.BaseTypeId) is not { Supported: true, Unmodifiable: false } baseType
             || !baseType.Components.Contains("Mods")
             || baseType.Components.Contains("Flask")
-            || baseType.Components.Contains("Tincture"))
+            || baseType.Components.Contains("Tincture")
+            || baseType.Class == "MapKey")
             return false;
 
         if (uniques.NameWord(definition) is null)

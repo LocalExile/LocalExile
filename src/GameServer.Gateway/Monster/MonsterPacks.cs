@@ -79,7 +79,17 @@ public sealed class PackCatalog
         /// <summary>All MonsterVarieties rows listed as WorldAreas.Bosses across any WorldArea (so a cross-area __col8
         /// pack whose Id prefix is a sibling area never spawns that sibling's boss as a roaming mini-boss).</summary>
         public IReadOnlySet<int> AllWorldBosses { get; init; } = new HashSet<int>();
+
+        /// <summary>The instance's scattered packs with a positive range, by their full Id: a room point may name one
+        /// directly, without "%area%-" (Kaom's Stronghold: "kaomwarriorpack"; Wraeclast Pantheon: "pantheon-piety1").
+        /// Only this list counts, so a pack name in another area's room (a hideout's PvP markers) places nothing.</summary>
+        public Dictionary<string, Pack> Direct() =>
+            Scattered.Select(s => s.Pack).Where(p => p.MaxCount > 0).DistinctBy(p => p.Id).ToDictionary(p => p.Id, StringComparer.Ordinal);
     }
+
+    /// <summary>Hall of Grandmasters holds only its Grandmasters (the Grandmasters table's recorded characters, not yet
+    /// spawned), never its base map's War Heroes (poewiki).</summary>
+    const string HallOfGrandmasters = "MapWorldsPromenadeUnique";
 
     /// <summary>The weight of a map's own packs (Maps.dat MonsterPacksKeys), which have none for the area.</summary>
     public const int MapPackWeight = 100;
@@ -309,6 +319,23 @@ public sealed class PackCatalog
                     if (!mapPacks.TryGetValue(area, out var list)) mapPacks[area] = list = [];
                     list.AddRange([.. m.Ints("MonsterPacksKeys").Where(k => !list.Contains(k)).Distinct()]);
                 }
+        // A unique map area with no ordinary packs of its own (The Vinktar Square, Hallowed Ground, Maelström of Chaos,
+        // Hall of Grandmasters, Acton's Nightmare beside its boss guards) plays with the packs of the Maps row that names it
+        // as Unique_WorldAreasKey, and the shared pool, as that ordinary map does. Areas with their own packs
+        // (Poorjoy's Asylum's asylum2-*) keep only those.
+        if (ClientTables.Has("Maps"))
+            foreach (var m in ClientTables.Table("Maps"))
+            {
+                if (m.IntOrNull("Unique_WorldAreasKey") is not int area || area < 0 || area >= areaRows.Count || !areaRows[area].Item6
+                    || areaRows[area].Item1 == HallOfGrandmasters)
+                    continue;
+                bool ownPacks = result.Any(p => p.Entries.Count > 0 && p.AreaWeights.GetValueOrDefault(area) > 0
+                    && !p.Id.Contains("bosspack", StringComparison.Ordinal));
+                if (ownPacks) continue;
+                if (!mapPacks.TryGetValue(area, out var list)) mapPacks[area] = list = [];
+                list.AddRange([.. m.Ints("MonsterPacksKeys").Where(k => !list.Contains(k)).Distinct()]);
+                areaRows[area] = areaRows[area] with { Item6 = false };
+            }
         // The shared map pool's area: the WorldAreas row the maps' own signature packs name most often in their
         // WorldAreasKeys (row 168 in this copy: 873 of the 1316 signature references, and the 338 packs with a weight
         // for it are every chaos-* pack there is). Derived rather than written down so a table that moves rows keeps
@@ -536,7 +563,15 @@ public static class AreaPopulation
     /// <summary>Monster points (mapboss*, %area%-*) and pre-placed Metadata/Monsters/* points directly from a generated
     /// level's placed .arm rooms, catching rooms not indexed in room_point_areas (e.g. Imperial Gardens open_*_boss.arm).</summary>
     public static (List<RoomPoint> MonsterPoints, List<(string Room, RoomPoint Point)> DirectMonsters) LayoutRoomPoints(
-        IEnumerable<GameServer.Data.Terrain.Generation.DoodadRecord> records)
+        IEnumerable<GameServer.Data.Terrain.Generation.DoodadRecord> records) =>
+        LayoutRoomPoints(records, null);
+
+    /// <summary>Monster points (mapboss*, %area%-*) and pre-placed Metadata/Monsters/* points directly from a generated
+    /// level's placed .arm rooms, catching rooms not indexed in room_point_areas (e.g. Imperial Gardens open_*_boss.arm).
+    /// A section-zero point named by <paramref name="directPack"/> (the area's <see cref="PackCatalog.AreaPacks.Direct"/>)
+    /// is a monster point too.</summary>
+    public static (List<RoomPoint> MonsterPoints, List<(string Room, RoomPoint Point)> DirectMonsters) LayoutRoomPoints(
+        IEnumerable<GameServer.Data.Terrain.Generation.DoodadRecord> records, Func<string, bool>? directPack)
     {
         var monsterPoints = new List<RoomPoint>();
         var direct = new List<(string Room, RoomPoint Point)>();
@@ -550,7 +585,7 @@ public static class AreaPopulation
                 foreach (var p in room.Room.Points)
                 {
                     if (string.IsNullOrEmpty(p.Name)) continue;
-                    bool isBossOrNamed = IsMonsterPoint(p.Name);
+                    bool isBossOrNamed = IsMonsterPoint(p.Name) || p.Section == 0 && directPack?.Invoke(p.Name) == true;
                     bool isDirect = !isBossOrNamed && p.Name.StartsWith("Metadata/Monsters/", StringComparison.Ordinal);
                     if (!isBossOrNamed && !isDirect) continue;
                     var (px, py, angle) = GameServer.Data.Terrain.Generation.AreaObjects.Place(room, p.X, p.Y, p.Angle);
@@ -592,6 +627,10 @@ public static class AreaPopulation
         public Func<PackCatalog.Pack, double>? AdditionalSize { get; init; }
         /// <summary>Additional pack-size factor for Magic packs (e.g. Scarab of Monstrous Lineage, 1.4 = +40%).</summary>
         public double MagicPackSize { get; init; } = 1;
+
+        /// <summary>The area's gaps have no bridges (Pillars of Arun): packs stand on all of its floor, not only where the
+        /// arrival can walk.</summary>
+        public bool UnbridgedGaps { get; init; }
 
         public double SizeOf(PackCatalog.Pack pack, double basis) =>
             Math.Max(.01, (basis > 0 ? basis : 1) + (AdditionalSize?.Invoke(pack) ?? 0));
@@ -713,10 +752,16 @@ public static class AreaPopulation
             }
             Bosses((p.X, p.Y), p.Name, mine);
         }
-        foreach (var p in points.Where(p => p.Name.StartsWith("%area%-", StringComparison.Ordinal)))
+        // "%area%-<name>" points take the area's "<area>-<name>" pack; a point naming one of the instance's scattered packs
+        // directly takes that pack (#1169). LayoutRoomPoints keeps only section-zero ones; the captured room_point_* index
+        // carries no such names. Like named points they do not count against the scattered budget (roomPlaced).
+        var directPacks = area.Direct();
+        foreach (var p in points.Where(p => p.Name.StartsWith("%area%-", StringComparison.Ordinal) || directPacks.ContainsKey(p.Name)))
         {
-            string name = p.Name["%area%-".Length..];
-            if (!area.Named.TryGetValue(name, out var pack)) { notes.Add($"room point {p.Name} at ({p.X}, {p.Y}): no pack {area.AreaId}-{name}"); continue; }
+            bool isDirect = !p.Name.StartsWith("%area%-", StringComparison.Ordinal);
+            string name = isDirect ? p.Name : p.Name["%area%-".Length..];
+            var pack = isDirect ? directPacks[name] : area.Named.GetValueOrDefault(name);
+            if (pack is null) { notes.Add($"room point {p.Name} at ({p.X}, {p.Y}): no pack {area.AreaId}-{name}"); continue; }
             bool bossNamed = name == "bosspack" || pack.UniqueBossPack || pack.BossVarieties.Any(area.Bosses.Contains);
             if (!ordinaryPacks && !bossNamed) continue;
             if (!bossNamed && InSafeZone((p.X, p.Y), spawnClearance, transitionClearance)) continue;
@@ -730,7 +775,7 @@ public static class AreaPopulation
                 b => !IsBoss(b) ? pack.UniqueBossPack : Row(b) >= 0 ? true : (bool?)null,
                 packSize: bossNamed ? 1 : scale.SizeOf(pack, scale.Size > 0 ? scale.Size : 1, MonsterRarity.Normal), packId: nextPackId++))
                 if (Row(b) is int r and >= 0) placedRows.Add(r);
-            placedNamedPacks.Add(name);
+            if (!isDirect) placedNamedPacks.Add(name); // keyed by Named suffix (the roaming mini-boss pass reads it)
             centres.Add((p.X, p.Y));
         }
         var rest = Enumerable.Range(0, area.Bosses.Count).Where(i => !placedRows.Contains(i)).ToList();
@@ -855,7 +900,10 @@ public static class AreaPopulation
         // A pack in a pocket the arrival cannot walk to is a monster the area's count keeps and nobody can kill: the
         // map reads "more than 50 monsters remaining" long after it was cleared. The walk map of a generated map has
         // such pockets (cells walled off from the entrance), so the packs stand only where the player can reach them.
-        var reach = Reachable(w, h, cells, arrival, localTransitions);
+        // An area whose gaps have no bridges (Pillars of Arun) is crossed with movement skills: its floor is islands
+        // the walk map never joins (about 96 on a generated Pillars, 5% of it walkable from the arrival), so packs
+        // stand on every island.
+        var reach = scale.UnbridgedGaps ? null : Reachable(w, h, cells, arrival, localTransitions);
         var candidates = new List<(int X, int Y)>();
         int pocket = 0;
         for (int y = 0; y < h; y += 3)

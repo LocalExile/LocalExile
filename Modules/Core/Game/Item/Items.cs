@@ -145,34 +145,39 @@ public static partial class Game
             if (PlayerInventories.Row(s.InventoryId) is byte currentRow)
             {
                 row = currentRow;
-                if (items.Items(row).FirstOrDefault(i => i.Id == s.ItemId) is { } host
-                    && s.Socket < host.Item.Sockets.Count)
-                {
-                    displacedBefore = host.Item.Sockets[(int)s.Socket].Gem;
-                    if (displacedBefore is not null)
-                        displacedSources = GemSourceRowsLocked(player, host.Id, (int)s.Socket, displacedBefore);
-                }
-                // The client checks the gem's own requirements only when the host is worn: a target inventory without the
-                // character's equipment flag (+0x149) takes any gem, so a gem going into an item in the backpack or in
-                // the other weapon set is never refused (0x141d6a850). Worn(…) is that flag's rows.
-                if (items.Items(PlayerInventories.Cursor) is [var held, ..]
-                    && Worn(new ItemMoves.Spot(null, row, s.ItemId))
-                    && GemRequirementsUnmetAt(player, held.Item, null, targetItemId: s.ItemId) is { } unmet)
-                    missing = unmet;
+                if (GameEvents.HoldsItems(player, row))
+                    why = $"row {row} keeps its items";
                 else
                 {
-                    var sourcesBefore = ItemModStats.EquipmentRows.Contains(row) ? PlayerSkillSourcesLocked(player) : [];
-                    done = items.Socket(row, s.ItemId, (int)s.Socket, ShapeOf, items.NewItemId, out why);
-                    if (done is not null && ItemModStats.EquipmentRows.Contains(row))
+                    if (items.Items(row).FirstOrDefault(i => i.Id == s.ItemId) is { } host
+                        && s.Socket < host.Item.Sockets.Count)
                     {
-                        if (done.Value.HeldNow is { } displaced)
+                        displacedBefore = host.Item.Sockets[(int)s.Socket].Gem;
+                        if (displacedBefore is not null)
+                            displacedSources = GemSourceRowsLocked(player, host.Id, (int)s.Socket, displacedBefore);
+                    }
+                    // The client checks the gem's own requirements only when the host is worn: a target inventory without the
+                    // character's equipment flag (+0x149) takes any gem, so a gem going into an item in the backpack or in
+                    // the other weapon set is never refused (0x141d6a850). Worn(…) is that flag's rows.
+                    if (items.Items(PlayerInventories.Cursor) is [var held, ..]
+                        && Worn(new ItemMoves.Spot(null, row, s.ItemId))
+                        && GemRequirementsUnmetAt(player, held.Item, null, targetItemId: s.ItemId) is { } unmet)
+                        missing = unmet;
+                    else
+                    {
+                        var sourcesBefore = ItemModStats.EquipmentRows.Contains(row) ? PlayerSkillSourcesLocked(player) : [];
+                        done = items.Socket(row, s.ItemId, (int)s.Socket, ShapeOf, items.NewItemId, out why);
+                        if (done is not null && ItemModStats.EquipmentRows.Contains(row))
                         {
-                            RetireDirectMinionSourcesLocked(player, displacedSources);
-                            ForgetGemActivation(player, displaced.Item);
+                            if (done.Value.HeldNow is { } displaced)
+                            {
+                                RetireDirectMinionSourcesLocked(player, displacedSources);
+                                ForgetGemActivation(player, displaced.Item);
+                            }
+                            RecomputePoolsAndSpeed(player);
+                            ReconcileBeastCompanionsLocked(player);
+                            ReconcileEquipmentSourceLifetimesLocked(player, sourcesBefore);
                         }
-                        RecomputePoolsAndSpeed(player);
-                        ReconcileBeastCompanionsLocked(player);
-                        ReconcileEquipmentSourceLifetimesLocked(player, sourcesBefore);
                     }
                 }
             }
@@ -195,6 +200,7 @@ public static partial class Game
             [EnergyBladeItem(player, row, item)]),
             $"0x00bf inventory {s.InventoryId}: item {item.Id} with a gem in socket {s.Socket}");
         if (ItemModStats.EquipmentRows.Contains(row)) await SendEquipment(player, items);
+        await GameEvents.RunInventoryChanged(player, row);
     }
 
     // The gem one level up, or null with the reason it cannot level: the "+" (0x31) answers with the reason and Level Up All
@@ -253,7 +259,7 @@ public static partial class Game
     public static async Task LevelUpGem(Player player, InstanceItems.SocketGem s)
     {
         var items = ItemsOf(player);
-        if (PlayerInventories.Row(s.InventoryId) is not byte row) return;
+        if (PlayerInventories.Row(s.InventoryId) is not byte row || GameEvents.HoldsItems(player, row)) return;
         InventoryItem? after = null;
         Item? next = null;
         string? why = null;
@@ -391,7 +397,7 @@ public static partial class Game
     public static async Task LockGem(Player player, InstanceItems.LockGem s)
     {
         var items = ItemsOf(player);
-        if (PlayerInventories.Row(s.InventoryId) is not byte row) return;
+        if (PlayerInventories.Row(s.InventoryId) is not byte row || GameEvents.HoldsItems(player, row)) return;
         if (items.Items(row).FirstOrDefault(i => i.Id == s.ItemId) is not { Item: { } worn } ||
             s.Socket >= worn.Sockets.Count || worn.Sockets[(int)s.Socket].Gem is not { } gem) return;
         byte flags = (byte)((gem.GemFlags & ~4) | (s.Locked ? 4 : 0));
@@ -422,20 +428,25 @@ public static partial class Game
             if (PlayerInventories.Row(s.InventoryId) is byte currentRow)
             {
                 row = currentRow;
-                if (items.Items(row).FirstOrDefault(i => i.Id == s.ItemId) is { } host
-                    && s.Socket < host.Item.Sockets.Count)
+                if (GameEvents.HoldsItems(player, row))
+                    why = $"row {row} keeps its items";
+                else
                 {
-                    removedBefore = host.Item.Sockets[(int)s.Socket].Gem;
-                    if (removedBefore is not null)
-                        removedSources = GemSourceRowsLocked(player, host.Id, (int)s.Socket, removedBefore);
-                }
-                done = items.Unsocket(row, s.ItemId, (int)s.Socket, items.NewItemId, out why);
-                if (done is not null && ItemModStats.EquipmentRows.Contains(row))
-                {
-                    RetireDirectMinionSourcesLocked(player, removedSources);
-                    ForgetGemActivation(player, done.Value.Held.Item);
-                    RecomputePoolsAndSpeed(player);
-                    ReconcileBeastCompanionsLocked(player);
+                    if (items.Items(row).FirstOrDefault(i => i.Id == s.ItemId) is { } host
+                        && s.Socket < host.Item.Sockets.Count)
+                    {
+                        removedBefore = host.Item.Sockets[(int)s.Socket].Gem;
+                        if (removedBefore is not null)
+                            removedSources = GemSourceRowsLocked(player, host.Id, (int)s.Socket, removedBefore);
+                    }
+                    done = items.Unsocket(row, s.ItemId, (int)s.Socket, items.NewItemId, out why);
+                    if (done is not null && ItemModStats.EquipmentRows.Contains(row))
+                    {
+                        RetireDirectMinionSourcesLocked(player, removedSources);
+                        ForgetGemActivation(player, done.Value.Held.Item);
+                        RecomputePoolsAndSpeed(player);
+                        ReconcileBeastCompanionsLocked(player);
+                    }
                 }
             }
         }
@@ -451,6 +462,7 @@ public static partial class Game
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
             items.NextRevision(PlayerInventories.Cursor), [], [held]), $"0x00bf cursor: hold gem {held.Id}");
         if (ItemModStats.EquipmentRows.Contains(row)) await SendEquipment(player, items);
+        await GameEvents.RunInventoryChanged(player, row);
     }
 
     // Removing a physical source is an explicit deactivation, unlike town travel or a temporary actor restriction.
@@ -1841,6 +1853,11 @@ public static partial class Game
             return;
         }
         string why = "unknown inventory";
+        if (PlayerInventories.Row(split.InventoryId) is byte heldRow && GameEvents.HoldsItems(player, heldRow))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x007c split {split}: refused (row {heldRow} keeps its items): {hex}");
+            return;
+        }
         var done = PlayerInventories.Row(split.InventoryId) is byte row ? items.Split(row, split.ItemId, amount, out why) : null;
         if (done is not var (stack, held) || PlayerInventories.Row(split.InventoryId) is not byte r)
         {
@@ -1914,6 +1931,11 @@ public static partial class Game
         if (item.Item.MercenaryLocked || r == PlayerInventories.MercenaryTemporary)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use item {use}: refused, locked mercenary gear");
+            return false;
+        }
+        if (GameEvents.HoldsItems(player, r))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use item {use}: refused, row {r} keeps its items");
             return false;
         }
         if (ItemsFor(player).ByHash(item.Item.TypeHash) is not { } type)
@@ -2453,6 +2475,17 @@ public static partial class Game
             return;
         }
         var type = ItemsFor(player).ByHash(used.Item.TypeHash);
+        // Held/sealed crafting slots cannot be modified or spent from (except the Corruption Altar's own button currency).
+        if (targetTab is null && GameEvents.HoldsItems(player, targetRow))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, target row {targetRow} keeps its items{where}");
+            return;
+        }
+        if (usedSpot.Tab is null && GameEvents.HoldsItems(player, usedSpot.Row) && type?.Id != VaalCorruption.AltarCorrupt)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, currency row {usedSpot.Row} keeps its items{where}");
+            return;
+        }
         // A worn item (equipment, the flask bar, jewels in the passive tree) takes only quality and flask enchant
         // currency: the others' client validators refuse it with ItemErrorItemEquipped, and the client still sends 0x71
         // for one, so the server refuses it too, before anything is spent.

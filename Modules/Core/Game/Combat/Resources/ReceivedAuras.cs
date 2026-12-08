@@ -86,6 +86,12 @@ public static partial class Game
     public static List<AuraCatalog.Aura> AffectingAuras(Player player) => player.Auras.Values.Where(a => a.AffectsSelf)
         .Concat(player.ReceivedAuras.Values).ToList();
 
+    // Buff instance IDs change on renewal. The record's other fields and every skill stat determine its effect.
+    static bool SameAuraEffect(AuraCatalog.Aura old, AuraCatalog.Aura next) =>
+        next with { Buff = old.Buff, SourceBuff = old.SourceBuff, SkillStats = old.SkillStats } == old
+        && (ReferenceEquals(next.SkillStats, old.SkillStats)
+            || next.SkillStats is { } stats && old.SkillStats is { } oldStats && stats.SequenceEqual(oldStats));
+
     static byte[][] ReconcileReceivedAuraRecordsLocked(Player player)
     {
         var desired = player.PlayerLife == 0 || InTown(player) ? [] : player.Instance.PlayersExcept(player.Id)
@@ -98,10 +104,7 @@ public static partial class Game
         foreach (var (key, old) in player.ReceivedAuras.ToArray())
         {
             // Peer snapshots can recreate the stat array without changing the received effect.
-            if (desired.TryGetValue(key, out var next)
-                && next with { Buff = old.Buff, SkillStats = old.SkillStats } == old
-                && (ReferenceEquals(next.SkillStats, old.SkillStats)
-                    || next.SkillStats is { } stats && old.SkillStats is { } oldStats && stats.SequenceEqual(oldStats)))
+            if (desired.TryGetValue(key, out var next) && next.SourceBuff == old.SourceBuff && SameAuraEffect(old, next))
                 continue;
             if (old.BuffRow != 0) player.Area.Buffs.Clear(player.Id, old.BuffRow, key.Item1);
             player.ReceivedAuras.Remove(key); changed = true;

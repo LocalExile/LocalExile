@@ -78,6 +78,16 @@ public sealed class MonsterModEffects
 
     public int this[uint stat] => ids.GetValueOrDefault(stat);
 
+    /// <summary>Moves "+X to Armour and Evasion Rating" (<c>base_physical_damage_reduction_and_evasion_rating</c>) into
+    /// both base ratings, which the defence and hit code read. Removes the combined stat, so folding twice adds nothing.</summary>
+    public static void FoldArmourAndEvasion(Dictionary<uint, int> stats)
+    {
+        if (!stats.Remove(Stat.BasePhysicalDamageReductionAndEvasionRating, out int both) || both == 0) return;
+        stats[Stat.BasePhysicalDamageReductionRating] =
+            ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BasePhysicalDamageReductionRating) + both);
+        stats[Stat.BaseEvasionRating] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseEvasionRating) + both);
+    }
+
     /// <summary>These effects with another set's stats added on top; absent stats stay absent.</summary>
     public MonsterModEffects Plus(MonsterModEffects other)
     {
