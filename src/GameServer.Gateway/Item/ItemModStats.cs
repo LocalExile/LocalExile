@@ -139,7 +139,8 @@ public static class ItemModStats
                 // Resistances") carries that aura's stats in the same row; they belong to the nearby enemies or allies,
                 // never to the wearer (Eye of Malice, The Admiral). No seeded unique mixes one with self stats.
                 if (row.Stats.Any(IsOthersAura)) continue;
-                long percent = EffectPercent(mod, row, effect, in taggedEffect);
+                long basePercent = EffectPercent(mod, row, effect);
+                long taggedBonus = mod.Section == ModSection.Explicit ? ExplicitModTagScaling.BonusPercentFor(row, in taggedEffect) : 0;
                 // Eldritch "while a Pinnacle Boss is in your Presence": a mod carrying the condition stat only
                 // reaches the character while a Pinnacle Boss is in presence. The condition stat itself is local,
                 // so it never reaches this global sum; the gate is on the mod, decided here — the one place every
@@ -160,6 +161,7 @@ public static class ItemModStats
                         if (!StatConditions.Counts(state)) continue;
                         // The condition holds: a conditional stat with no consumer of its own moves onto its plain
                         // name, which is what the pools read (issue #504).
+                        long percent = row.Stats[s].Scalable ? basePercent + taggedBonus : basePercent;
                         int value = IsEffectStat(row.Stats[s].Id) ? mod.Values[s]
                             : rule?.Invoke(mod, row, s, percent) ?? Scale(mod.Values[s], percent);
                         value = StatConditions.Counted(name, value, state, subject, statExists, out var targets);
@@ -202,16 +204,15 @@ public static class ItemModStats
         || row.Tags.Contains("unveiled_mod")
         || row.Id.StartsWith("JunMasterVeiled", StringComparison.Ordinal);
 
-    /// <summary>How much the item's effect stats raise this modifier: only explicit affixes are affected, by the
-    /// all-explicit stat, the stat for their own side, unveiled modifier effect, and tagged explicit-mod scalers.</summary>
-    static long EffectPercent(ItemMod mod, ModCatalog.Mod row, (long Explicit, long Prefix, long Suffix, long Unveiled) effect,
-        in ExplicitModTagScaling.TaggedExplicitModEffects tagged) =>
+    /// <summary>How much the item's untagged effect stats raise this modifier: only explicit affixes are affected, by
+    /// the all-explicit stat, the stat for their own side, and unveiled modifier effect. Tagged explicit-mod scalers
+    /// are added per stat only when <c>ModCatalog.ModStat.Scalable</c> holds.</summary>
+    static long EffectPercent(ItemMod mod, ModCatalog.Mod row, (long Explicit, long Prefix, long Suffix, long Unveiled) effect) =>
         mod.Section != ModSection.Explicit ? 0
         : effect.Explicit
             + (row.GenerationType == ItemRolls.Prefix ? effect.Prefix
                 : row.GenerationType == ItemRolls.Suffix ? effect.Suffix : 0)
-            + (effect.Unveiled != 0 && IsVeiledMod(row) ? effect.Unveiled : 0)
-            + ExplicitModTagScaling.BonusPercentFor(row, in tagged);
+            + (effect.Unveiled != 0 && IsVeiledMod(row) ? effect.Unveiled : 0);
 
     /// <summary>The rolled value of a native item modifier, including the item's explicit affix scaling.</summary>
     public static int ModifierStatValue(Item item, ModCatalog mods, uint stat)
@@ -220,9 +221,16 @@ public static class ItemModStats
         long value = 0;
         foreach (var mod in item.Mods)
             if (mods.ByHash(mod.Hash) is { } row)
+            {
+                long basePercent = EffectPercent(mod, row, effect);
+                long taggedBonus = mod.Section == ModSection.Explicit ? ExplicitModTagScaling.BonusPercentFor(row, in tagged) : 0;
                 for (int i = 0; i < row.Stats.Count && i < mod.Values.Count; i++)
                     if (row.Stats[i].Id == stat)
-                        value += Scale(mod.Values[i], EffectPercent(mod, row, effect, in tagged));
+                    {
+                        long percent = row.Stats[i].Scalable ? basePercent + taggedBonus : basePercent;
+                        value += IsEffectStat(row.Stats[i].Id) ? mod.Values[i] : Scale(mod.Values[i], percent);
+                    }
+            }
         return AttributeModifiers.Signed(value);
     }
 
