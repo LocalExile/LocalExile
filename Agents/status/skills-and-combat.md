@@ -278,6 +278,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Cold Mastery makes enemies permanently take more damage for each second you froze them, up to 50%.
   Curse Mastery hinders enemies you curse with 15% reduced Movement Speed.
   Mine Mastery makes each armed mine raise damage taken and lower damage dealt by enemies near it, up to 10%.
+  Elemental Mastery's chance to deal 300% of Physical Damage as a random element rolls per hit.
 - Weapon-local Bloodseeker instant Life leech, Elder life gained against blinded enemies and culling against bleeding
   enemies, and Nametaker critical multiplier and instant leech follow the hand that makes the hit.
 - Replica Innsbury Edge supplies its local Withered chance to accepted weapon hits on the server. Live checks pending.
