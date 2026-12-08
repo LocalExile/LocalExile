@@ -1256,7 +1256,7 @@ public static class AtlasFeature
             if (used is null || used.Item.StackSize == 0 || (requiredType.HasValue && used.Item.TypeHash != requiredType)) return null;
             if (spot.Tab is int stashTab)
             {
-                if (!(player.StashOpen || player.GuildStashOpen) || stash.IsPublic(stashTab)) return null;
+                if (!global::Game.StashItemsUsable(player) || stash.IsPublic(stashTab)) return null;
             }
             else if (req.InventoryId != PlayerInventories.InventoryId(spot.Row)
                 || (spot.Row != PlayerInventories.MainInventory

@@ -38,7 +38,10 @@ public static partial class Game
     }
 
     public sealed record QuestFlagCommit(List<string> Changed, List<int> All,
-        List<string> Effective, List<uint> Removed);
+        List<string> Effective, List<uint> Removed)
+    {
+        public IReadOnlyDictionary<uint, string>? RemovedFlags { get; init; }
+    }
 
     // Gameplay and persistence commit before any notification. Caller holds the combat lock when used by simulation.
     public static QuestFlagCommit? CommitQuestFlags(Player player, IEnumerable<string> flags, bool on = true)
@@ -74,6 +77,15 @@ public static partial class Game
         }
         if (changed.Count == 0 && instanceChanges is null) return null;
         if (changed.Count > 0) CharacterSaves.ChangeQuestFlags(CharacterName(player), changed, on);
+        List<string>? autoCleared = null;
+        if (on && changed.Count > 0)
+        {
+            foreach (string retired in QuestsOf(player).ClearedWhenSet(changed))
+                if (player.Character.QuestFlags.Remove(retired))
+                    (autoCleared ??= []).Add(retired);
+            if (autoCleared is not null)
+                CharacterSaves.ChangeQuestFlags(CharacterName(player), autoCleared, on: false);
+        }
         // A flag with refund points (QuestStaticRewards) was credited by the save: the balance follows it.
         if (on && changed.Any(f => QuestStaticRewards.Default.Find(f) is { RefundPoints: > 0 }))
         {
@@ -90,11 +102,17 @@ public static partial class Game
         bool Has(string flag) => Quests.IsInstanceFlag(flag) ? InstanceHas(flag) : Quests.ClientHas(flag, own, all);
         if (instanceChanges is not null) changed.AddRange(instanceChanges);
         var effective = Quests.EffectiveChanges(changed, f => had[f], Has);
-        List<uint> gone = [.. player.QuestRoomObjects.Where(o => effective.Contains(o.Value.Flag) && Has(o.Value.Flag)).Select(o => o.Key)];
+        if (autoCleared is not null)
+            foreach (string retired in autoCleared)
+                if (!effective.Contains(retired)) effective.Add(retired);
+        var goneEntries = player.QuestRoomObjects.Where(o => effective.Contains(o.Value.Flag) && Has(o.Value.Flag))
+            .Select(o => (o.Key, o.Value.Flag)).ToList();
+        List<uint> gone = [.. goneEntries.Select(g => g.Key)];
+        Dictionary<uint, string>? goneFlags = goneEntries.Count > 0 ? goneEntries.ToDictionary(g => g.Key, g => g.Flag) : null;
         foreach (uint id in gone) player.QuestRoomObjects.Remove(id);
         player.UpdateBarrier();
         if (player.QuestBlockers.Any(b => effective.Contains(b.Rule.UnblockedBy))) UpdateQuestBlockers(player);
-        return new(changed, all, effective, gone);
+        return new(changed, all, effective, gone) { RemovedFlags = goneFlags };
     }
 
     public static async Task SetQuestFlagsHeld(Player player, IEnumerable<string> flags, bool on = true)
@@ -133,8 +151,15 @@ public static partial class Game
         // The quest engine's objects and chests whose state follows a flag (World/Quest/QuestEngine.cs).
         await UpdateQuestObjectStates(player, change.Effective);
         foreach (uint id in change.Removed)
-            await SendWorldRemoval(player, id, $"0x02bd remove room object 0x{id:x} (quest flag set)", atGate: () =>
-            { return player.Closed || player.LeavingArea || player.QuestRoomObjects.ContainsKey(id) ? null : InstanceProtocol.RemoveObject(id); });
+            await Private(player, async () =>
+            {
+                if (change.RemovedFlags?.TryGetValue(id, out var flag) == true
+                    && QuestsOf(player).RoomObjectTypeForFlag(player.Layout.Id, flag) is { } objType
+                    && QuestObjectTypes.Find(objType)?.Components.ToList().IndexOf("MinimapIcon") is int miIdx and >= 0)
+                    await SendWorldRecord(player, id, InstanceEntities.HideMinimapIcon(id, (byte)miIdx), null);
+                await SendWorldRemoval(player, id, $"0x02bd remove room object 0x{id:x} (quest flag set)", atGate: () =>
+                    player.Closed || player.LeavingArea || player.QuestRoomObjects.ContainsKey(id) ? null : InstanceProtocol.RemoveObject(id));
+            });
         if (on)
         {
             await CharacterVoiceLines.OnQuestFlagsPublishedHeld(player, change.Effective);
@@ -165,7 +190,12 @@ public static partial class Game
             records.Create(id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(transition.Type), transition.Blob()));
             records.Presentation(id, InstanceProtocol.EnterWakeZone(id));
         }
-        else records.Remove(id);
+        else
+        {
+            if (QuestObjectTypes.Find(transition.Type)?.Components.ToList().IndexOf("MinimapIcon") is int mi and >= 0)
+                records.World(id, InstanceEntities.HideMinimapIcon(id, (byte)mi));
+            records.Remove(id);
+        }
         return records.Build();
     }
 
@@ -179,7 +209,8 @@ public static partial class Game
         : transition.LayoutDisabled && LabyrinthDay.IzaroRoom(player.Layout.Id, player.Seed) is not null ? IzaroFights.Beaten
         : transition.SourceType == IzaroFights.ArenaTransition && LabyrinthDay.IzaroRoom(player.Layout.Id, player.Seed) is not null ? IzaroFights.GateOpen
         : transition.LayoutDisabled && transition.TeleportTo.HasValue && QuestsOf(player).DisabledTeleportFlag(player.Layout.Id) is { } locked ? locked
-        : AreaTransitionCatalog.IdOf(transition.DestinationHash16) is { } dest ? QuestsOf(player).FlagToEnter(player.Layout.Id, dest) : null;
+        : AreaTransitionCatalog.IdOf(transition.DestinationHash16) is { } dest
+            && QuestsOf(player).ExitOf(player.Layout.Id, dest, transition.Entrance) is { } gate ? gate.Flag : null;
 
     // Whether a Labyrinth tier's trials are done (Labyrinths RequiredTrials: Normal's six, …; the character's flag or the
     // league's, LabyrinthTrials).
@@ -227,6 +258,21 @@ public static partial class Game
         return null;
     }
 
+    static (AccountStash Stash, int Tab, InventoryItem Item)? FindLabyrinthOfferingInStash(Player player)
+    {
+        var catalog = ItemsFor(player);
+        var stash = PersonalStashOf(player);
+        for (int tab = 0; tab < stash.Count; tab++)
+        {
+            if (!stash.IsShownTab(tab) || stash.IsPublic(tab)
+                || stash.TabType(tab) is StashRules.Trade or StashRules.Folder) continue;
+            foreach (var entry in stash.Inventory(tab).Items)
+                if (IsOfferingToTheGoddess(catalog, entry.Item))
+                    return (stash, tab, entry);
+        }
+        return null;
+    }
+
     /// <summary>Atomically consumes one Offering to the Goddess from the Labyrinth altar (MapDevice row 13) or inventory.</summary>
     public static (byte Row, uint ItemId, InventoryItem? Left)? ConsumeLabyrinthOffering(Player player)
     {
@@ -238,6 +284,15 @@ public static partial class Game
             return (row, entry.Id, taken.Left);
         });
     }
+
+    /// <summary>Atomically consumes one Offering to the Goddess from a non-public personal stash tab.</summary>
+    public static (AccountStash Stash, AccountStash.Payment Payment)? ConsumeLabyrinthOfferingFromStash(Player player) =>
+        Saves.Atomically<(AccountStash Stash, AccountStash.Payment Payment)?>(() =>
+        {
+            if (FindLabyrinthOfferingInStash(player) is not var (stash, tab, entry)) return null;
+            if (stash.PayOne(tab, entry, allowPublic: false) is not { } payment) return null;
+            return (stash, payment);
+        });
 
     public static string? LabyrinthAdmissionFailure(Player player, int tier)
     {
@@ -254,7 +309,8 @@ public static partial class Game
         }
         // Eternal Labyrinth (tier 4) requires an Offering to the Goddess (since 3.16, map trials are not required).
         if (tier == 4)
-            return FindLabyrinthOffering(player) is not null ? null : "requires an Offering to the Goddess";
+            return FindLabyrinthOffering(player) is not null || FindLabyrinthOfferingInStash(player) is not null
+                ? null : "requires an Offering to the Goddess";
         return LabyrinthTrialsDone(player, tier, out int done, out int count)
             ? null : $"requires all {count} trials ({done} completed)";
     }
@@ -278,6 +334,7 @@ public static partial class Game
         if (player.Layout.Id != LabyrinthDay.Plaza) return;
         string? failure;
         (byte Row, uint ItemId, InventoryItem? Left)? spentOffering = null;
+        (AccountStash Stash, AccountStash.Payment Payment)? spentStashOffering = null;
         try
         {
             failure = LabyrinthAdmissionFailure(player, tier);
@@ -295,6 +352,8 @@ public static partial class Game
                     {
                         spentOffering = ConsumeLabyrinthOffering(player);
                         if (spentOffering is null)
+                            spentStashOffering = ConsumeLabyrinthOfferingFromStash(player);
+                        if (spentOffering is null && spentStashOffering is null)
                             failure = "requires an Offering to the Goddess";
                         else
                         {
@@ -316,6 +375,8 @@ public static partial class Game
         if (failure is not null)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0212 Labyrinth {tier} refused: {failure}");
+            await Send(player, InstanceChat.ChatLine($"Cannot open the Labyrinth: {failure}."),
+                $"0x0017 Labyrinth {tier} refused: {failure}");
             return;
         }
         if (spentOffering is var (row, itemId, left))
@@ -324,6 +385,10 @@ public static partial class Game
             uint invId = PlayerInventories.InventoryId(row);
             await Send(player, InstanceItems.InventoryChange(invId, items.NextRevision(row), [itemId], left is not null ? [left] : []),
                 $"0x00bf inventory {invId}: Offering to the Goddess consumed for Eternal Labyrinth");
+        }
+        else if (spentStashOffering is var (stash, paid))
+        {
+            await SendStashPayment(player, stash, paid);
         }
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0212 Labyrinth {tier} chosen");
         await UpdateQuestObjectStates(player, [LabyrinthDay.PlazaDoorOpen]);
@@ -366,6 +431,7 @@ public static partial class Game
         if (KitavaActFive.GateShown(player, transition) is bool kitavaShown) return kitavaShown;
         if (KitavaActTen.GateShown(player, transition) is bool finalKitavaShown) return finalKitavaShown;
         if (MalachaiEncounter.GateShown(player, transition) is bool coreShown) return coreShown;
+        if (DaressoKaomEncounters.GateShown(player, transition) is bool daressoShown) return daressoShown;
         if (DreadFight.GateShown(player, transition) is false) return false;
         // The Reverie Device's six consumable portals replace the old permanent quest exit.
         if (QuestsOf(player).Includes("QuestObjects") && player.Layout.Id == MapDevice.CampaignDeviceArea
@@ -397,12 +463,19 @@ public static partial class Game
                     Kind: PlayerMinions.OutputKind.QuestTransition, Transition: transition));
                 continue;
             }
+            // Whether an exit stands is decided here, per player (TransitionShown), so its create and removal are that
+            // player's alone (Private): a shared record would be replayed to every later entrant as a second 0x02bb.
             if (shown)
-            {
-                await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(transition.Type), transition.Blob()),
-                    $"0x02bb create area transition 0x{id:x} {transition} ({why})", wake: true, awaitBirth: false);
-            }
-            else await Game.SendWorldRemoval(player, id, $"0x02bd remove area transition 0x{id:x} ({why})");
+                await Private(player, () => SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(transition.Type), transition.Blob()),
+                    $"0x02bb create area transition 0x{id:x} {transition} ({why})", wake: true, awaitBirth: false));
+            else
+                await Private(player, async () =>
+                {
+                    // A sticky MinimapIcon (__col3 == 0) is detached and pinned when its object is only removed: hide it first.
+                    if (QuestObjectTypes.Find(transition.Type)?.Components.ToList().IndexOf("MinimapIcon") is int mi and >= 0)
+                        await SendWorldRecord(player, id, InstanceEntities.HideMinimapIcon(id, (byte)mi), null);
+                    await Game.SendWorldRemoval(player, id, $"0x02bd remove area transition 0x{id:x} ({why})");
+                });
         }
     }
 
@@ -544,7 +617,7 @@ public static partial class Game
         byte state = open ? GlyphQuest.Transitioned : GlyphQuest.Untransitioned;
         foreach (var (id, what) in new[] { (player.GlyphWallId, "Glyph Wall"), (player.GlyphWaterId, "waterfall") })
             if (id != 0)
-                await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, GlyphQuest.TransitionableIndex, state),
-                    $"0x02bc {what} 0x{id:x} Transitionable → {state}");
+                await Private(player, () => SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, GlyphQuest.TransitionableIndex, state),
+                    $"0x02bc {what} 0x{id:x} Transitionable → {state}"));
     }
 }

@@ -276,6 +276,13 @@ public static class ClientPackets
         P(InstanceBrequel.AllocateNodeId, InstanceBrequel.NodeActionLength),
         P(InstanceBrequel.RefundNodeId, InstanceBrequel.NodeActionLength),
         P(InstanceBrequel.FertiliseWombgiftId, InstanceBrequel.FertiliseWombgiftLength),
+        // Fixed lengths read from the client writers themselves (c2s.json lists these three as minima, exact:false):
+        // 0x00e6 (0x141f9f1f0): u16 id, u16 (+0x7b of the open map device, 0 without one), u8 row index, u8.
+        // 0x020d (0x141fa3350): u16 id, u32, u8 row index.
+        // 0x0290 (0x141fa4ce0): u16 id, u8, u32, u32, u32, u8 row index.
+        P(0x00e6, 6),
+        P(0x020d, 7),
+        P(0x0290, 16),
         // Remaining exact fixed-length C→S instance opcodes from 3.29.3c (Agents/docs/protocol/c2s.json), excluding
         // plaintext opening 0x000e/0x000f and 0x001a (ExitToLoginId above).
         .. new ushort[] { 0x013c, 0x013e, 0x0159, 0x0168, 0x0169, 0x016a, 0x016c, 0x0171,

@@ -18,6 +18,7 @@ public static class AreaTransitionCatalog
         AreaActs = LoadAreaActs();
         ClientStrings = LoadClientStrings();
         ObjectTypes = LoadObjectTypes();
+        VaalAreas = LoadVaalAreas();
     }
 
     const string Folder = "data/walkability";
@@ -86,7 +87,7 @@ public static class AreaTransitionCatalog
                 // Delve's entrance and unused elevator are not a boss-arena gate pair.
                 if (id is "Delve_Hub" or "Delve_Main") continue;
                 var candidates = (best?.Transitions ?? []).Where(x => x.Model == o.Model).ToList();
-                var usable = candidates.Where(x => Usable(id, x) && x.DestinationHash16 is not null).ToList();
+                var usable = candidates.Where(x => Usable(id, x) && x.DestinationHash16 is not null && !IsDeadEnd(x.DestinationHash16.Value)).ToList();
                 var destinations = usable.Select(x => x.DestinationHash16!.Value).Distinct().ToList();
                 string what = $"{o.Model?.Split('/')[^1]} at ({o.X}, {o.Y})";
                 if (destinations.Count != 1)
@@ -126,7 +127,7 @@ public static class AreaTransitionCatalog
             {
                 if (x.Grid is not { } g) continue;
                 string what = $"{x.Model?.Split('/')[^1]} at ({g.X}, {g.Y})";
-                if (!Usable(id, x) || x.DestinationHash16 is null)
+                if (!Usable(id, x) || x.DestinationHash16 is null || IsDeadEnd(x.DestinationHash16.Value))
                 {
                     notes.Add($"{what}: {(x.Enabled == false ? "disabled" : x.Status)}, not created");
                     continue;
@@ -274,12 +275,53 @@ public static class AreaTransitionCatalog
         return placed;
     }
 
-    /// <summary>Whether two areas are of one act (WorldAreas Act; true when either is unknown or the table is missing).</summary>
+    /// <summary>Whether two areas are of one act (WorldAreas Act). Unknown areas are not: a quest's exit retarget must never
+    /// apply to an area whose act the table does not give (without the table, or for a row without an act, Act 10's burnt
+    /// Oriath would take Act 5's retargets and lead to Act 5's areas).</summary>
     public static bool SameAct(string a, string b) =>
-        !AreaActs.TryGetValue(a, out int x) || !AreaActs.TryGetValue(b, out int y) || x == y;
+        AreaActs.TryGetValue(a, out int x) && AreaActs.TryGetValue(b, out int y) && x == y;
 
     // WorldAreas Id → Act.
     static Dictionary<string, int> AreaActs = default!;
+
+    // WorldAreas HASH16 → the HASH16s of the Vaal side areas its VaalArea column names, and the HASH16s of the rows
+    // flagged IsVaalArea (the side areas themselves). A side area has no connection of its own: the way in is the
+    // parent's "sideareaN" node (AreaExits.ExitKind.SideArea), the way out is the player's own origin, which the game
+    // rules add per player (Modules/Core/Game/World/VaalSideAreas.cs).
+    static (Dictionary<ushort, ushort[]> Areas, HashSet<ushort> SideAreas) VaalAreas = default!;
+
+    /// <summary>The Vaal side areas an area's WorldAreas VaalArea column names (their HASH16s), or an empty list.</summary>
+    public static IReadOnlyList<ushort> VaalSideAreasOf(ushort area) => VaalAreas.Areas?.GetValueOrDefault(area) ?? [];
+
+    /// <summary>Whether an area is a Vaal side area (WorldAreas IsVaalArea): it has no WorldAreas connections of its own.</summary>
+    public static bool IsVaalSideArea(ushort area) => VaalAreas.SideAreas?.Contains(area) == true;
+
+    static (Dictionary<ushort, ushort[]> Areas, HashSet<ushort> SideAreas) LoadVaalAreas()
+    {
+        var areas = new Dictionary<ushort, ushort[]>();
+        var sideAreas = new HashSet<ushort>();
+        try
+        {
+            if (!ClientTables.Has("WorldAreas")) return (areas, sideAreas);
+            var rows = ClientTables.Table("WorldAreas").ToArray();
+            var hashOf = new Dictionary<int, ushort>();
+            foreach (var r in rows)
+                if (r.IntOrNull("HASH16") is int h && h > 0) hashOf[r.Index] = (ushort)h;
+            foreach (var r in rows)
+            {
+                if (r.IntOrNull("HASH16") is not int h || h <= 0) continue;
+                if (r.BoolOrNull("IsVaalArea") == true) sideAreas.Add((ushort)h);
+                // VaalArea holds WorldAreas row keys (_row), like every other reference column.
+                ushort[] side = [.. r.Ints("VaalArea").Where(hashOf.ContainsKey).Select(k => hashOf[k]).Distinct()];
+                if (side.Length > 0) areas[(ushort)h] = side;
+            }
+        }
+        catch (Exception ex) when (ex is InvalidCastException or InvalidOperationException or KeyNotFoundException or FormatException)
+        {
+            Console.WriteLine($"[gateway] WorldAreas VaalArea: {ex.Message}");
+        }
+        return (areas, sideAreas);
+    }
 
     static Dictionary<string, int> LoadAreaActs()
     {
@@ -309,7 +351,7 @@ public static class AreaTransitionCatalog
         // Izaro's arena's ways out (boss_portals.arm "entranceNdisabled", "teleportNdisabled") open when he falls: in a room
         // of today's Labyrinth they are created, marked LayoutDisabled, and shown by the fight (IzaroFights.Beaten).
         var placed = FromExits(area.Id, area.Hash16, labyrinth ?? area.Connections ?? [], level.Exits, notes, level.Entrances,
-            openDisabled: labyrinth is not null);
+            openDisabled: labyrinth is not null, seed: seed);
         if (area.Id == LabyrinthDay.Plaza) placed.AddRange(LabyrinthEntrances(area.Hash16, level, notes));
         return placed;
     }
@@ -352,7 +394,11 @@ public static class AreaTransitionCatalog
     /// Reef), or a town's exit no tile marks (Karui Shores' camp.arm "entrance1" to Oriath, as the atlas's point-only
     /// exits); a quest gate on the destination still applies (Quests.FlagToEnter).</summary>
     public static List<AreaTransitionObject> FromExits(string areaId, ushort areaHash, IReadOnlyList<AtlasConnection> connections,
-        IReadOnlyList<PlacedExit> exits, List<string> notes, IReadOnlyList<EntrancePoint>? entrances = null, bool openDisabled = false)
+        IReadOnlyList<PlacedExit> exits, List<string> notes, IReadOnlyList<EntrancePoint>? entrances = null, bool openDisabled = false) =>
+        FromExits(areaId, areaHash, connections, exits, notes, entrances, openDisabled, seed: 0);
+
+    public static List<AreaTransitionObject> FromExits(string areaId, ushort areaHash, IReadOnlyList<AtlasConnection> connections,
+        IReadOnlyList<PlacedExit> exits, List<string> notes, IReadOnlyList<EntrancePoint>? entrances, bool openDisabled, uint seed)
     {
         var placed = new List<AreaTransitionObject>();
         foreach (var e in exits)
@@ -371,7 +417,7 @@ public static class AreaTransitionCatalog
             {
                 // A disabled entrance a quest gates is the game's scripted exit: created, and shown by the quest's flag.
                 case ExitKind.Entrance when !e.Enabled && !openDisabled && !(connections.FirstOrDefault(c => c.Index == e.Number) is { } gated
-                        && Gated(areaId, gated.Id)):
+                        && Gated(areaId, gated.Id, e.Number)):
                     notes.Add($"{what}: entrance{e.Number}disabled ({e.Why}), an arrival point only, not created");
                     break;
                 case ExitKind.Entrance:
@@ -380,11 +426,16 @@ public static class AreaTransitionCatalog
                         notes.Add($"{what}: entrance{e.Number} ({e.Why}), but the area has {connections.Count} connection(s), not created");
                         break;
                     }
+                    if (IsDeadEnd(to.Hash16))
+                    {
+                        notes.Add($"{what}: entrance{e.Number} leads to {to.Id}, which has no exit of its own, not created");
+                        break;
+                    }
                     var entranceType = Resolve(o.Type, what, notes, out var entranceSm);
                     placed.Add(new AreaTransitionObject(o.X, o.Y, to.Hash16, o.Model, Rotation: o.Rotation, Height: height,
                         Type: entranceType)
                     {
-                        SourceType = o.Type, QuestSource = e.Enabled || openDisabled ? null : GateSourceOf(areaId, to.Id),
+                        SourceType = o.Type, QuestSource = e.Enabled || openDisabled ? null : GateSourceOf(areaId, to.Id, e.Number),
                         LayoutDisabled = !e.Enabled && openDisabled, Entrance = e.Number, StateMachine = entranceSm,
                     });
                     notes.Add($"{what} → {to.Id} (entrance{e.Number}{(e.Enabled ? "" : openDisabled ? "disabled, shown once Izaro's trial is won" : "disabled, gated by a quest")}, {e.Why})");
@@ -402,6 +453,27 @@ public static class AreaTransitionCatalog
                 case ExitKind.Teleport:
                     notes.Add($"{what}: teleport{e.Number} ({e.Why}), not created");
                     break;
+                // The entrance of the Vaal side area the layout rolled: it leads to one of the area's WorldAreas VaalArea
+                // rows, which no connection names. The pick is the layout's (by its seed), so everyone in the instance sees
+                // the same side area; the way back is each player's own origin (Modules/Core/Game/World/VaalSideAreas.cs).
+                case ExitKind.SideArea:
+                    var sideAreas = VaalSideAreasOf(areaHash);
+                    if (sideAreas.Count == 0)
+                    {
+                        notes.Add($"{what}: sidearea{e.Number} ({e.Why}), but the area names no VaalArea row, not created");
+                        break;
+                    }
+                    ushort sideArea = sideAreas[(int)(seed % (uint)sideAreas.Count)];
+                    var sideType = Resolve(o.Type, what, notes, out var sideSm);
+                    placed.Add(new AreaTransitionObject(o.X, o.Y, sideArea, o.Model, Rotation: o.Rotation, Height: height,
+                        Type: sideType) { SourceType = o.Type, Kind = 2, StateMachine = sideSm });
+                    notes.Add($"{what} → {IdOf(sideArea)} (sidearea{e.Number}, {e.Why})");
+                    break;
+                // A side area's own way out: where it leads is the instance the player came from, so it is created for
+                // each player who enters, not in the shared layout.
+                case ExitKind.SideAreaReturn:
+                    notes.Add($"{what}: the side area's way out ({e.Why}), created for each player who enters");
+                    break;
                 default:
                     notes.Add($"{what}: {e.Why}, not created");
                     break;
@@ -409,7 +481,7 @@ public static class AreaTransitionCatalog
         }
         foreach (var p in entrances ?? [])
         {
-            if (!p.Enabled || connections.FirstOrDefault(c => c.Index == p.Number) is not { } to) continue;
+            if (!p.Enabled || connections.FirstOrDefault(c => c.Index == p.Number) is not { } to || IsDeadEnd(to.Hash16)) continue;
             if (exits.Any(e => e.Kind == ExitKind.Entrance && e.Enabled && e.Number == p.Number)) continue;
             if (placed.Any(t => t.DestinationHash16 == to.Hash16 && t.TeleportTo is null)) continue;
             placed.Add(new AreaTransitionObject(p.X, p.Y, to.Hash16) { Entrance = p.Number });
@@ -529,16 +601,36 @@ public static class AreaTransitionCatalog
     /// enables it by script) only when a quest gates that very exit (<see cref="Gated"/>).</summary>
     static bool Usable(string id, AtlasTransition x) => x.Enabled != false || x.Destination is { } to && Gated(id, to);
 
+    /// <summary>Whether an area is a dead end the server does not play: no connection of its own leads anywhere. Both Sarn
+    /// Encampments' gates lead into the Sarn Arena (ffa1_1 from The Sarn Encampment of Act 3, ffa3_1 from Act 8's), which
+    /// nothing leads out of and which the game opens for its PvP modes: an exit into it would strand the player in an area
+    /// with no exit and no waypoint (a town portal or a relog is the only way out). A Labyrinth room has no WorldAreas
+    /// connections of its own either (the day's layout gives them, <see cref="LabyrinthConnections"/>), so it is not one.</summary>
+    public static bool IsDeadEnd(ushort destination)
+    {
+        if (Atlas?.GetValueOrDefault(destination) is not { } area || area.IsTown) return false;
+        if (area.Connections is { Count: > 0 }) return false;
+        // A Vaal side area has no connection of its own either, and its way out leads to the instance the player came
+        // from, which the game rules create for each player who enters (Modules/Core/Game/World/VaalSideAreas.cs).
+        if (IsVaalSideArea(destination)) return false;
+        return LabyrinthDay.DifficultyOf(area.Id) is null;
+    }
+
     /// <summary>Whether a quest gates the exit from one area to the other (<see cref="Quests.FlagToEnter"/>): such an exit is
     /// created even where the layout disables it, and shown only once the character has the flag (an exit the game
     /// enables by script when a quest's boss dies).</summary>
-    static bool Gated(string fromArea, string toArea) => Quests.FlagToEnter(fromArea, toArea) is not null;
+    static bool Gated(string fromArea, string toArea) => Quests.ExitOf(fromArea, toArea) is not null;
+
+    static bool Gated(string fromArea, string toArea, int entrance) => Quests.ExitOf(fromArea, toArea, entrance) is not null;
 
     // The module whose quest gate created a disabled exit (it stands only where those tables run), or null for an enabled one.
     static string? GateSource(string id, AtlasTransition x) => x.Enabled == false && x.Destination is { } to ? GateSourceOf(id, to) : null;
 
     static string? GateSourceOf(string fromArea, string toArea) =>
         Quests.ExitOf(fromArea, toArea) is { } rule ? Quests.Everything.SourceOf(rule) : null;
+
+    static string? GateSourceOf(string fromArea, string toArea, int entrance) =>
+        Quests.ExitOf(fromArea, toArea, entrance) is { } rule ? Quests.Everything.SourceOf(rule) : null;
 
     /// <summary>Whether a scripts/walkmaps capture is read for an area the Gateway does not generate (on). A generated
     /// layout never reads one (<see cref="For"/>); scripts/re/exits turns captures off so that its comparison with the

@@ -355,7 +355,13 @@ public static partial class Game
                 if (reserve && !TryVaalAttackDeadline(player, vaal, out vaalAttackDeadline)) return false;
                 if (reserve)
                 {
-                    if (effectId is VaalBladeVortexEffect or VaalReapEffect && IsTotemSkill(player, requested))
+                    if (effectId == "VaalSummonSkeletons" && PlacedKind(SupportedSkill(player, requested)) is var kind
+                        && (kind.Trap || kind.Mine))
+                    {
+                        vaal = PlanVaalSkeletonPlacement(player, vaal, kind.Mine);
+                        if (vaal is null) return false;
+                    }
+                    else if ((effectId is VaalBladeVortexEffect or VaalReapEffect || VaalMinionTotem(effectId)) && IsTotemSkill(player, requested))
                     {
                         vaal.TotemPlacements = 1;
                         if (TotemLimit(player, requested) >= 2 && WantsTwoTotems(player, requested)
@@ -626,6 +632,6 @@ public static partial class Game
                 Program.ToArea(player, bytes, "0x02bc player active cooldown progress/rate refresh", only: player);
             return Task.CompletedTask;
         }
-        return Send(player, [], "0x02bc player active cooldown progress/rate refresh", atGate: build);
+        return SendOwnWorldRecord(player, [], "0x02bc player active cooldown progress/rate refresh", atGate: build);
     }
 }

@@ -42,6 +42,8 @@ public static partial class MapStrongboxes
         public string? Unique { get; init; }
         /// <summary>Optional pack-pool area id for guard spawns in biome-populated instances where <c>Packs.For(Layout.Id)</c> is empty.</summary>
         public string? PackArea { get; init; }
+        /// <summary>True once guard/wave spawning has been initiated for this open cycle, so Tick will not deadlock if all guards fail to spawn.</summary>
+        public bool SpawningStarted { get; init; }
 
         [System.Text.Json.Serialization.JsonIgnore]
         public IReadOnlyList<ItemMod> Explicits => [.. Mods.Select(m => new ItemMod(ModSection.Explicit, m.Hash, m.Values))];
@@ -914,7 +916,7 @@ public static partial class MapStrongboxes
             dropAt = Math.Max(now.AddSeconds(DropFrames(Daemons(player, dropType, box).Select(d => d.Daemon)) / FramesPerSecond).Ticks,
                 waves.Select(w => w.AtTicks).DefaultIfEmpty(0).Max());
         }
-        box = ReleaseWaves(box with { Phase = 1, Pending = [], DropAtTicks = dropAt, Waves = [.. arrivals.Concat(waves).OrderBy(w => w.AtTicks)] }, now);
+        box = ReleaseWaves(box with { Phase = 1, SpawningStarted = true, Pending = [], DropAtTicks = dropAt, Waves = [.. arrivals.Concat(waves).OrderBy(w => w.AtTicks)] }, now);
         area.Boxes![box.Index] = box;
         Keep(player, area);
         await AdvanceAchievementCounter(player, "DeepwaterAdditionalLeagues1_2");
@@ -1079,7 +1081,16 @@ public static partial class MapStrongboxes
         while (box.Pending.Count > 0 && !player.Closed && !player.LeavingArea)
         {
             var spawn = box.Pending[0];
-            if (Monsters.Find(spawn.Variety.ToString()) is not { } variety) return;
+            if (Monsters.Find(spawn.Variety.ToString()) is not { } variety)
+            {
+                // A guard the catalog does not have can never be spawned: the box must not wait for it for ever
+                // (Tick holds the drop while anything is pending).
+                box.Pending.RemoveAt(0);
+                Keep(player, area);
+                Console.WriteLine($"[map-content] strongbox 0x{box.Id:x}: guard variety {spawn.Variety} is not in the catalog, skipped");
+                continue;
+            }
+            if (player.Closed || player.LeavingArea) break;
             uint id = await SpawnMonster(player, variety, level, spawn.Rarity, spawn.X, spawn.Y,
                 unrisen: false, alone: false, extraMods: extraMods, owned: (_, monster) =>
                 {
@@ -1087,7 +1098,16 @@ public static partial class MapStrongboxes
                     // Item quantity of the guards' own drops, as the Sulphite enrage's (UtilityFlasks.ItemQuantityFactor).
                     if (quantity != 0) monster.EncounterStats = new Dictionary<uint, int> { [MapSulphite.EnragedQuantity] = quantity * 100 };
                 });
-            if (id == 0) return;
+            if (id == 0)
+            {
+                // Transient disconnect/area-leave: preserve Pending[0] for the next live tick/member instead of discarding it.
+                if (player.Closed || player.LeavingArea) break;
+                // Permanent spawn refusal while the player is still active: skip so the box does not wait forever.
+                box.Pending.RemoveAt(0);
+                Keep(player, area);
+                Console.WriteLine($"[map-content] strongbox 0x{box.Id:x}: guard {variety.Id} was not spawned, skipped");
+                continue;
+            }
             await SummonEffect(player, spawn.X, spawn.Y);
             box.Guards.Add(id);
             box.Pending.RemoveAt(0);
@@ -1161,7 +1181,7 @@ public static partial class MapStrongboxes
                 // The drop waits for every guard to die (chest_delay_drops_until_daemons_finish): no branch drops
                 // while a wave is still unspawned, a spawn still pending, or a guard still standing. DropAtTicks is
                 // only an extra minimum floor on top of that gate.
-                if (prior.Pending.Count > 0 || prior.Waves.Count > 0 || prior.Guards.Count == 0) continue;
+                if (prior.Pending.Count > 0 || prior.Waves.Count > 0 || (!prior.SpawningStarted && prior.Guards.Count == 0)) continue;
                 if (prior.Guards.Any(id => player.Area.Monsters.TryGetValue(id, out var m) && !m.Dead && m.Life > 0)) continue;
                 if (prior.DropAtTicks > 0 && DateTime.UtcNow.Ticks < prior.DropAtTicks) continue;
                 if (!player.Instance.SetState($"Ambush/rewards/{prior.Index}/{prior.Cycle}")) continue;
@@ -1182,7 +1202,7 @@ public static partial class MapStrongboxes
                         ? StrongboxMods.Stat(ItemsFor(player).Mods, type, opened.Explicits, "strongbox_close_after_opening_chance") : 0);
                 if (ClosesAgain(close, AreaRng(player)))
                 {
-                    var closed = opened with { Phase = 0, Cycle = opened.Cycle + 1, Guards = [], Waves = [] };
+                    var closed = opened with { Phase = 0, Cycle = opened.Cycle + 1, Guards = [], Waves = [], SpawningStarted = false };
                     if (!player.HasClient || !player.Frames.Running)
                     {
                         area.Boxes[prior.Index] = closed;

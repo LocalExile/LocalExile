@@ -198,7 +198,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [13](../docs/protocol/13-items.md), "Hinekora's Lock", [evidence](../docs/re/hinekora-lock.md).
 - Labyrinth Divine Font crafting (0x246/0x2a2/0x245/0x247/0x2a3) and bench craft award toasts (0x1d6) are wired.
   The font opens its window with S→C 0x7b kind 7 after Izaro (verified live 2026-12-04: window shown,
-  +3% quality applied). Docs: [21](../docs/protocol/21-hideouts.md).
+  +3% quality applied). Its result pick is 1-based and 0 declines, keeping the gem (verified live 2026-12-02).
+  Izaro drops Treasure Keys that open Izaro's Treasure chests after the fight (verified live).
+  Argus spawns in his secret room and drops one key (verified live). Docs: [21](../docs/protocol/21-hideouts.md).
 - **Orb of Fusing** (verified live). Docs: [13](../docs/protocol/13-items.md), "Orb of Fusing".
 - Currency metamods: prefix/suffix locks and attack/caster restrictions.
   Docs: [13](../docs/protocol/13-items.md), "Currency metamod protection".
@@ -212,6 +214,17 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Foulborn uniques (not checked live): each Foulborn mod replaces its own original (363 pairs), Ancient Orbs give an
   ordinary unique, recipes skip them, and Grasping Coffers and the Hive Colony twins (a Breach unique) drop them.
   Docs: [13](../docs/protocol/13-items.md) §2e.
+
+- Vendor recipes, bench, crafting and item lifecycle: Resistance Ring colours, `+1 spell gem weapon`, flat-damage
+  upgrade, unique-recipe ilvl/implicits and gambling unique drop levels match retail; bench `Action 7` and link/colour
+  crafts guard flasks, tinctures, `Unmodifiable` bases, unidentified items and socketed gems; weapon swap preserves
+  per-set skill bars; currency refuses unidentified targets, respects Jeweller's ilvl cap and Fusing guards, and
+  supports Delve Resonators; "of Warding" removes curses, "of Interference/Obstruction/Occlusion" applies Hinder, and
+  town/hideout equip refills flasks; stash operations require an open panel; cluster socket placement/connectivity,
+  3.29 Gold Respec (5× Ascendancy / 1× Descendancy) and Pantheon soul league flags are wired.
+  Code: `Rules.VendorEquipmentRecipes.cs`, `Rules.VendorRecipes.cs`, `Gambling.cs`, `BenchCrafting.cs`,
+  `CurrencyEffects.cs`, `SkillBarLayout.cs`, `Items.cs`, `Stash.cs`, `RecoveryAdmission.cs`, `PassiveTree.cs`,
+  `PantheonModule.cs`.
 
 ## Not working yet
 

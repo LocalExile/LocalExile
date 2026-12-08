@@ -54,23 +54,20 @@ public static partial class Game
             return new(0, null, equipment);
         }
         byte Slot(Item item) => AnimatedItemSlot(player, definition, gem, item);
-        bool Visible(uint id)
-        {
-            var origin = player.Instance.Ground.Origin(id);
-            return (origin.Shared || ReferenceEquals(origin.By, player)) && !player.Instance.Ground.AllocatedToOther(id, player);
-        }
         bool supportsBlades = definition.Id is "AnimateWeapon" or "AnimateWeaponAltY" or JorrhastAnimateWeaponEffect;
         bool rangedBlade = definition.Id == "AnimateWeaponAltY";
-        if (target != 0 && supportsBlades
+        bool explicitTarget = target != 0 && target != player.Id;
+        if (explicitTarget && supportsBlades
             && LingeringBladeForAnimate(player, aim, double.PositiveInfinity, rangedBlade, target) is { } targetedBlade)
             return targetedBlade;
-        if (target != 0 && !Visible(target)) return null;
-        var ground = target != 0 ? player.Instance.Ground.Get(target) : null;
-        uint id = target;
+        if (explicitTarget && !GroundItemVisibleTo(player, target)) return null;
+        var ground = explicitTarget ? player.Instance.Ground.Get(target) : null;
+        if (explicitTarget && ground is null) return null;
+        uint id = explicitTarget ? target : 0;
         if (ground is null)
         {
             var found = player.Instance.Ground.Within(aim.X, aim.Y, radius, p => Slot(p.Item) != 0)
-                .Where(p => Visible(p.Id)).OrderBy(p => Dist((p.Item.GridX, p.Item.GridY), aim)).FirstOrDefault();
+                .Where(p => GroundItemVisibleTo(player, p.Id)).OrderBy(p => Dist((p.Item.GridX, p.Item.GridY), aim)).FirstOrDefault();
             id = found.Id; ground = found.Item;
             if (supportsBlades
                 && LingeringBladeForAnimate(player, aim,
@@ -133,17 +130,45 @@ public static partial class Game
                 GolemHitLocked(player, guardian, ability, enemy.Id, enemy.Monster, now);
     }
 
-    static async Task<bool> AnimateGroundItem(Player player,
-        WorldItemObject ground, InstanceTransfer.UseSkillOnObject use, double requestedAt)
+    static SummonCatalog.Definition? AnimatedCastDefinition(Player player, int effect) =>
+        SummonData.Find(SkillsFor(player).EffectId(effect)) is
+            { Family: "AnimatedWeapon" or "VaalAnimatedWeapon" or "AnimatedGuardian" } definition ? definition : null;
+
+    static bool GroundItemVisibleTo(Player player, uint target)
+    {
+        var origin = player.Instance.Ground.Origin(target);
+        return (origin.Shared || ReferenceEquals(origin.By, player))
+            && !player.Instance.Ground.AllocatedToOther(target, player);
+    }
+
+    static bool AnimatedGroundTargetHidden(Player player, uint target) =>
+        player.Instance.Ground.Get(target) is not null && !GroundItemVisibleTo(player, target);
+
+    static (int X, int Y)? AnimatedObjectAim(Player player, SummonCatalog.Definition definition, uint target)
+    {
+        if (player.Instance.Ground.Get(target) is { } item)
+            return GroundItemVisibleTo(player, target) ? (item.GridX, item.GridY) : null;
+        return definition.Id is "AnimateWeapon" or "AnimateWeaponAltY" or "VaalAnimateWeapon"
+            ? LingeringBladeForAnimate(player, default, 0, definition.Id == "AnimateWeaponAltY", target)?.BladeAt : null;
+    }
+
+    static async Task<bool> AnimateObject(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
         var skill = GemSkillEffects(player).FirstOrDefault(g => g.Id == use.SkillId);
-        if (skill.Name is null || SummonData.Find(SkillsFor(player).EffectId(skill.Effect)) is not { Family: "AnimatedWeapon" or "VaalAnimatedWeapon" or "AnimatedGuardian" }) return false;
-        var here = player.Walk.Position(AreaTime(player)); var aim = (ground.GridX, ground.GridY);
+        if (skill.Name is null || AnimatedCastDefinition(player, skill.Effect) is not { } definition) return false;
+        if (AnimatedObjectAim(player, definition, use.TargetId) is not { } aim)
+            return player.Instance.Ground.Get(use.TargetId) is not null;
+        var here = player.Walk.Position(AreaTime(player));
+        bool Available() => definition.Family == "VaalAnimatedWeapon"
+            ? AnimatedObjectAim(player, definition, use.TargetId) is { } currentAim
+                && VaalWeaponSources(player, SupportedSkill(player, use.SkillId), currentAim, 15).Any()
+            : AnimatedItems(player, definition, SupportedSkill(player, use.SkillId), aim, use.TargetId, null) is not null;
         if (!TryBeginSkillCooldownUse(player, use.SkillId, skill.Effect, CooldownForSkill(player, use.SkillId), false,
-            () => { Interlocked.Increment(ref player.ActionCount); player.Walk.Order(here.X, here.Y, AreaTime(player)); }, out var accepted, requestedAt: requestedAt)) return true;
+            () => { Interlocked.Increment(ref player.ActionCount); player.Walk.Order(here.X, here.Y, AreaTime(player)); },
+            out var accepted, requestedAt: requestedAt, admit: Available)) return true;
         bool acknowledged = false;
         await SendWorldRecords(player, player.Id, () =>
-            [InstanceProtocol.ActionStarted(player.Id, here.X, here.Y, aim.GridX, aim.GridY, use.SkillId, use.Sequence, use.Flags, targetObjectId: use.TargetId),
+            [InstanceProtocol.ActionStarted(player.Id, here.X, here.Y, aim.X, aim.Y, use.SkillId, use.Sequence, use.Flags, targetObjectId: use.TargetId),
                 InstanceProtocol.ActionEnded(player.Id)], "animate ground equipment",
             still: () => acknowledged = SkillAcknowledgementAllowed(player, skill.Effect, use.SkillId, () => accepted?.CommitNativeUse(player, use.SkillId) ?? true));
         if (acknowledged)

@@ -91,20 +91,30 @@ static partial class Game
             var to = (X: (int)Math.Round(landing.X + dx / directionLength * separation),
                 Y: (int)Math.Round(landing.Y + dy / directionLength * separation));
             if (to == at || !player.Layout.WalkableFor(to.X, to.Y, size) || player.Barrier.Contains(to)) continue;
-            KnockbackCommitLocked(m, to, now);
+            KnockbackCommitLocked(m, to, now, player.Area);
         }
     }
 
     /// <summary>Commits a validated knockback destination and invalidates the interrupted action. Call under the
-    /// Monsters lock; the next AI tick presents <see cref="SpawnedMonster.KnockbackPending"/>.</summary>
-    public static void KnockbackCommitLocked(SpawnedMonster m, (int X, int Y) to, double now)
+    /// Monsters lock; the next AI tick presents <see cref="SpawnedMonster.KnockbackPending"/>. This public overload keeps
+    /// the pre-runtime contract for a caller that has no area (a mod): it clears the planned swing marker directly.</summary>
+    public static void KnockbackCommitLocked(SpawnedMonster m, (int X, int Y) to, double now) =>
+        CommitKnockback(m, to, now, area: null);
+
+    /// <summary>The ordinary path: a known area also releases the executor and cadence the interrupted action owns.</summary>
+    internal static void KnockbackCommitLocked(SpawnedMonster m, (int X, int Y) to, double now, GameArea area) =>
+        CommitKnockback(m, to, now, area);
+
+    static void CommitKnockback(SpawnedMonster m, (int X, int Y) to, double now, GameArea? area)
     {
         m.Walk.Teleport(to.X, to.Y, now);
         m.KnockbackPending = (to.X, to.Y);
         m.NativeKnockbackPending = null;
         m.LastTarget = null;
-        m.SwingGeneration = null;
         m.ActionGeneration++;
+        // The executor/cadence release also clears SwingGeneration; a caller without an area keeps the old direct clear.
+        if (area is not null) CancelMonsterAction(area, m);
+        else m.SwingGeneration = null;
         m.BusyUntil = Math.Max(m.BusyUntil, now + KnockbackDelaySeconds);
     }
 
@@ -200,7 +210,7 @@ static partial class Game
         if (KnockbackDestination(from, at, cells,
                 (x, y) => player.Layout.WalkableFor(x, y, size) && !player.Barrier.Contains((x, y)),
                 reversed: reversed, minSeparation: minSeparation) is not { } to) return false;
-        KnockbackCommitLocked(m, to, now);
+        KnockbackCommitLocked(m, to, now, player.Area);
         if (presentNativeHit)
             m.NativeKnockbackPending = NativeKnockbackFor(at, to, size,
                 reversed: reversed && attackerHasReversedStat, attackerSize: effAttackerSize);

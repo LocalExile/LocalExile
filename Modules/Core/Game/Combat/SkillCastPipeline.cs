@@ -235,6 +235,19 @@ public static partial class Game
             await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} (no corpse, nothing paid)");
             return false;
         }
+        if (state.PlacedAdmission is null && state.CooldownUse?.Paid is null && !IsTotemSkill(player, skillId)
+            && IsOfferingEffect(SkillsFor(player).EffectId(gem.Effect)))
+        {
+            bool available;
+            using (ProjectileMutation(player, advance: false))
+                available = CanTriggerOfferingLocked(player, SupportedSkill(player, skillId), state.To, state.TargetId,
+                    ProjectileWorldTime(player));
+            if (!available)
+            {
+                await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} (no offering corpse, nothing paid)");
+                return false;
+            }
+        }
         if (gem.Name is not null && state.PlacedAdmission is null && state.CooldownUse?.Paid is null
             && SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is null
             && !IsTotemSkill(player, skillId)
@@ -753,7 +766,7 @@ public static partial class Game
         }
         if (state.PlacedAdmission is { } placed)
             return await PlaceSkill(player, TryTriggerSocketedFlameDash(player, skillId, gem.Effect, state.To) ?? state.From,
-                state.To, placed, state.RecoveryGeneration, state.Current);
+                state.To, placed, state.RecoveryGeneration, state.Current, state.VaalUse);
         if (gem.Name is not null)
         {
             if (SkillsFor(player).IsTravel(gem.Effect)) { QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Travel); LoyaltyTravelSkillTriggered(player); }
@@ -772,7 +785,7 @@ public static partial class Game
         if (gem.Name is not null && CurseCatalog.All.ContainsKey(SkillsFor(player).EffectId(gem.Effect) ?? "")
             && !IsTotemSkill(player, skillId))
             return CompleteSupportedUse(await CastCurse(player, skillId, state.To, state.TargetId, state.RecoveryGeneration, state.Current));
-        if (gem.Name is not null && IsVaalMinion(SkillsFor(player).EffectId(gem.Effect)))
+        if (gem.Name is not null && !IsTotemSkill(player, skillId) && IsVaalMinion(SkillsFor(player).EffectId(gem.Effect)))
             return await RepeatSummonCast(player, skillId, state.RecoveryGeneration, state.Current, false,
                 () => ReleaseVaalMinions(player, skillId, state.To, state.Current, state.TargetId));
         if (gem.Name is not null && MinionUtility(SkillsFor(player).EffectId(gem.Effect)) && !IsTotemSkill(player, skillId))

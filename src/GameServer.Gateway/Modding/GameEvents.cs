@@ -1051,6 +1051,20 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, byte, InventoryItem, ItemCatalog.BaseType, Task<bool>>> ItemUse = new();
     /// <summary>A warcry with open_nearby_chests_on_warcry went off: a module opens its chests within the radius (cells).</summary>
     public static readonly GameEvent<Func<Player, (int X, int Y), int, Task>> ChestsOpened = new();
+    /// <summary>A player's skill hit or projectile landed at a point: the breakables (barrels, pots, urns) within the
+    /// radius (cells) break, as a chest-opening warcry breaks them. Chests themselves are not opened by a hit.</summary>
+    public static readonly GameEvent<Func<Player, (int X, int Y), int, Task>> BreakablesHit = new();
+    /// <summary>Extra town NPC placements contributed by a league's active modules for the player's current town.</summary>
+    public static readonly GameEvent<Func<Player, IReadOnlyList<NpcCatalog.Placement>>> ExtraTownNpcs = new();
+    /// <summary>An area transfer failed or was abandoned and the player resumed in their current area.</summary>
+    public static readonly GameEvent<Func<Player, Task>> TransferFailed = new();
+    /// <summary>Allows a module to override the destination transfer for a player's resurrection (for example back to an
+    /// instance-owned hub); the first non-null transfer wins.</summary>
+    public static readonly GameEvent<Func<Player, bool, PendingTransfer?>> ResurrectDestination = new();
+    /// <summary>Returns true when a module forbids opening a town portal (Portal Scroll / Portal skill) in the player's current area.</summary>
+    public static readonly GameEvent<Func<Player, bool>> PortalBlocked = new();
+    /// <summary>Returns true when a module forbids "Resurrect at Checkpoint" in the player's current area (shows Town-only).</summary>
+    public static readonly GameEvent<Func<Player, bool>> CheckpointResurrectBlocked = new();
     /// <summary>A named container has opened and advanced its instance state.</summary>
     public static readonly GameEvent<Func<Player, string, Task>> ContainerOpened = new();
     /// <summary>The map's own objective is done in this player's instance where no boss kill marks it (a map whose rooms
@@ -1065,6 +1079,8 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, string?>> GuildStorageKey = new();
     /// <summary>Online peers in the player's guild (excluding the player or including them as decided by the provider).</summary>
     public static readonly GameEvent<Func<Player, IReadOnlyList<Player>>> GuildPeers = new();
+    /// <summary>The player's party members (the Social module's roster), for a caller that must not know the module.</summary>
+    public static readonly GameEvent<Func<Player, IReadOnlyList<Player>>> PartyMembers = new();
     /// <summary>The player selected a guild hideout template row via C→S 0x254 (bit 15 set); true when handled.</summary>
     public static readonly GameEvent<Func<Player, int, Task<bool>>> GuildHideoutSelected = new();
     /// <summary>The Hideouts.dat HASH16 of the player's guild hideout, or null when none is selected.</summary>
@@ -1475,6 +1491,11 @@ public static class GameEvents
         foreach (var run in ChestsOpened.For(player)) await run(player, at, radius);
     }
 
+    public static async Task RunBreakablesHit(Player player, (int X, int Y) at, int radius)
+    {
+        foreach (var run in BreakablesHit.For(player)) await run(player, at, radius);
+    }
+
     public static async Task RunContainerOpened(Player player, string id)
     {
         foreach (var run in ContainerOpened.For(player)) await run(player, id);
@@ -1765,6 +1786,17 @@ public static class GameEvents
         return [];
     }
 
+    public static IReadOnlyList<Player> ResolvePartyMembers(Player player)
+    {
+        foreach (var (owner, run) in PartyMembers.Subscribers(player))
+        {
+            IReadOnlyList<Player>? answer = null;
+            if (GameEventOwners.Guard(owner, nameof(PartyMembers), () => answer = run(player)) && answer is { Count: > 0 })
+                return answer;
+        }
+        return [];
+    }
+
     public static async Task<bool> RunGuildHideoutSelected(Player player, int row)
     {
         foreach (var (owner, run) in GuildHideoutSelected.Subscribers(player))
@@ -1960,6 +1992,62 @@ public static class GameEvents
         {
             bool handled = false;
             if (await GameEventOwners.Guard(owner, nameof(NpcTalkScript), async () => handled = await run(player, npcId, npc, talk)) && handled)
+                return true;
+        }
+        return false;
+    }
+
+    public static List<NpcCatalog.Placement> CollectExtraTownNpcs(Player player)
+    {
+        var list = new List<NpcCatalog.Placement>();
+        if (!ExtraTownNpcs.Any) return list;
+        foreach (var (owner, run) in ExtraTownNpcs.Subscribers(player))
+        {
+            IReadOnlyList<NpcCatalog.Placement>? placements = null;
+            if (GameEventOwners.Guard(owner, nameof(ExtraTownNpcs), () => placements = run(player)) && placements is { Count: > 0 })
+                list.AddRange(placements);
+        }
+        return list;
+    }
+
+    public static async Task RunTransferFailed(Player player)
+    {
+        if (!TransferFailed.Any) return;
+        foreach (var (owner, run) in TransferFailed.Subscribers(player))
+            await GameEventOwners.Guard(owner, nameof(TransferFailed), () => run(player));
+    }
+
+    public static PendingTransfer? ResolveResurrectDestination(Player player, bool inTown)
+    {
+        if (!ResurrectDestination.Any) return null;
+        foreach (var (owner, run) in ResurrectDestination.Subscribers(player))
+        {
+            PendingTransfer? transfer = null;
+            if (GameEventOwners.Guard(owner, nameof(ResurrectDestination), () => transfer = run(player, inTown)) && transfer is not null)
+                return transfer;
+        }
+        return null;
+    }
+
+    public static bool IsPortalBlocked(Player player)
+    {
+        if (!PortalBlocked.Any) return false;
+        foreach (var (owner, run) in PortalBlocked.Subscribers(player))
+        {
+            bool blocked = false;
+            if (GameEventOwners.Guard(owner, nameof(PortalBlocked), () => blocked = run(player)) && blocked)
+                return true;
+        }
+        return false;
+    }
+
+    public static bool IsCheckpointResurrectBlocked(Player player)
+    {
+        if (!CheckpointResurrectBlocked.Any) return false;
+        foreach (var (owner, run) in CheckpointResurrectBlocked.Subscribers(player))
+        {
+            bool blocked = false;
+            if (GameEventOwners.Guard(owner, nameof(CheckpointResurrectBlocked), () => blocked = run(player)) && blocked)
                 return true;
         }
         return false;
