@@ -52,7 +52,7 @@ public static partial class BestiaryTables
 
     public static Plan? PlanFor(string areaId, int level, Random random, IReadOnlyDictionary<uint, int> stats)
     {
-        if (PlanFor(areaId, level, random) is not { } ordinary) return null;
+        if (PlanForOrdinary(areaId, level, random, stats) is not { } ordinary) return null;
         var reds = ordinary.Reds.ToList();
         Add(Math.Max(0, stats.GetValueOrDefault(Stat.MapAdditionalRedBeasts)), redPool);
         foreach (var lure in Lures) Add(Math.Max(0, stats.GetValueOrDefault(lure.Stat)), LurePool(lure.Family));
@@ -66,7 +66,7 @@ public static partial class BestiaryTables
             // Bound invalid/custom area stats; all catalog scarab combinations are far below this placement budget.
             int bounded = Math.Min(count, Math.Max(0, 256 - reds.Count));
             if (bounded < count) Console.WriteLine($"[bestiary] additional red-beast placement budget exceeded: requested {count}, placed {bounded}");
-            for (int i = 0; i < bounded; i++) reds.Add(pool[random.Next(pool.Count)]);
+            for (int i = 0; i < bounded; i++) reds.Add(DrawRed(pool, random, stats));
         }
     }
 
