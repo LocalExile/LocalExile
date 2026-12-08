@@ -317,7 +317,12 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
                 var turned = key.Rotate(o);
                 var list = store.Candidates(slot.Tag, turned);
                 if (list.Count == 0 && slot.Tag is { Length: > 0 } and not "missiontile")
+                {
                     list = FeatureTiles?.Candidates(slot.Tag, turned) ?? [];
+                    if (list.Count == 0)
+                        throw new InvalidOperationException($"Could not find matching feature tile at ({bx + offsetX}, {by + offsetY}) with feature name '{slot.Tag}', " +
+                            $"While placing fill room {room.Path} @ ({x + offsetX}, {y + offsetY})");
+                }
                 if (list.Count == 0)
                     throw new NotSupportedException($"{room.Path}: slot ({col}, {row}) tag '{slot.Tag}' has no matching tile");
                 if (Entry(bx, by) is not null) continue;
