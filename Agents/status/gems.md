@@ -142,9 +142,12 @@ Nothing yet.
   damage at a valid spell release, including projectile hits and poison
   ([25](../docs/protocol/25-gem-supports.md)).
   Fist of War's counter buff keeps the blow's charge, ancestor and cooldown border on the gem level's interval.
-  Mirage Archer fires linked bow skills with a native head attachment and default green art; autonomous actions
-  keep a separate sequence and expiry removes it. Independent model facing and reported client CPU spikes remain unresolved
-  ([25](../docs/protocol/25-gem-supports.md)).
+  Mirage Archer fires linked bow skills from a native head attachment with default green art.
+  Its autonomous actions keep a separate sequence, and expiry removes it.
+  It turns to each target and plays its attack through a granted proxy skill, as a totem does.
+  Its arrows play their skill's hit art on direct hits, and Caustic Arrow's burst where they land.
+  Lightning Arrow's beams to extra targets are not drawn for it.
+  Reported client CPU spikes remain unresolved ([25](../docs/protocol/25-gem-supports.md)).
   Owner-only damage restriction overrides still await a client check.
   Arcane Surge tracks each spell's mana spent and grants its buff; Inspiration gains charges on mana spent; Controlled
   Blaze scales ignite damage and hit damage by enemies ignited recently
@@ -198,7 +201,7 @@ Nothing yet.
   hit damage into the totem's life.
   Vaal Ice Shot fires Ice Shot's arrow and summons its Mirage Sharpshooters for the skill duration; each of the
   player's Ice Shot uses makes them fire Vaal Ice Shot at the target from where they stand, without projectile-count
-  modifiers. Their shooting animation is not played (as with Mirage Archer).
+  modifiers. They fire through the Mirage Archer's proxy skill; their animation is not checked in the client.
   Offline regressions cover Vaal Heavy Strike contact and knockback, Vaal Arctic Armour mitigation, Blazing Salvo
   impacts and the three Spectral Shield Throw variants.
   Unsupported Vaal casts remain refused even with souls; see [27](../docs/protocol/27-vaal-souls.md).

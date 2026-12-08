@@ -137,17 +137,20 @@ public static partial class Game
             payload[Stat.VirtualSelfTargetedSkillsTargetLocationInstead] = 1;
         if (!SkillsFor(player).IsAttack(gem.Effect) && TotemCastSeconds(player, skill) is double seconds && Stat.CastSpeedPlusPct is var speed)
             payload[speed] = (int)Math.Round(100 * (SkillsFor(player).CastTimeMs(gem.Effect) / (seconds * 1000) - 1));
-        if (SkillsFor(player).IsAttack(gem.Effect))
-        {
-            foreach (var (key, value) in WeaponStats(player, WeaponFor(player), CharacterPlayerStats(player))) payload[key] = value;
-            double attackSeconds = TotemAttackSeconds(player, skill);
-            payload[Stat.MainHandAttackSpeedPlusPct] = (int)Math.Round(100 * (WeaponFor(player).AttackMs / (attackSeconds * 1000) - 1));
-            payload[Stat.HundredTimesAttacksPerSecond] = (int)Math.Round(100 / attackSeconds);
-            if (Stat.MainHandWeaponType is var weaponType)
-                payload[weaponType] = WeaponTypeStats.Of(ActiveMainHand(player)?.Type?.Class);
-        }
+        if (SkillsFor(player).IsAttack(gem.Effect)) AddProxyAttackStats(player, payload, TotemAttackSeconds(player, skill));
         var proxy = SkillsFor(player).FindByRow(0x4000, gem.Effect, gem.Level, [.. payload.Select(p => (p.Key, p.Value))]);
         return proxy is null ? null : proxy with { Parent = (player.Id, skill) };
+    }
+
+    /// <summary>The owner's weapon on an attack another actor plays for him (a ballista totem, a Mirage Archer): its
+    /// weapon stats, type and attack rate, so the client finds the weapon's attack animation at that speed.</summary>
+    static void AddProxyAttackStats(Player player, Dictionary<uint, int> payload, double attackSeconds)
+    {
+        foreach (var (key, value) in WeaponStats(player, WeaponFor(player), CharacterPlayerStats(player))) payload[key] = value;
+        payload[Stat.MainHandAttackSpeedPlusPct] = (int)Math.Round(100 * (WeaponFor(player).AttackMs / (attackSeconds * 1000) - 1));
+        payload[Stat.HundredTimesAttacksPerSecond] = (int)Math.Round(100 / attackSeconds);
+        if (Stat.MainHandWeaponType is var weaponType)
+            payload[weaponType] = WeaponTypeStats.Of(ActiveMainHand(player)?.Type?.Class);
     }
 
     public static bool SpellTotemCurrent(Player player, TotemState.Totem totem)

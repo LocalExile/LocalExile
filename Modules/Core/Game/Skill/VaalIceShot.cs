@@ -92,7 +92,7 @@ public static partial class Game
                     if (actor == 0 || !Player.Area.Monsters.TryGetValue(actor, out var mirage)) return;
                     var from = mirage.Walk.Position(Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond);
                     WorldRecords(actor, () => sharpshooters == squad
-                        ? [InstanceProtocol.ActionStarted(actor, from.X, from.Y, aim.X, aim.Y, squad.Skill, 0xffff, 0x0408),
+                        ? [InstanceProtocol.ActionStarted(actor, from.X, from.Y, aim.X, aim.Y, MirageActionSkill, 0xffff, Player.MonsterOrderFlags),
                             InstanceProtocol.ActionEnded(actor)] : null);
                     var crit = CaptureSkillCriticalRoll(Player, squad.Skill);
                     var use = CaptureGemProjectile(Player, this, squad.Skill, gem, aim, crit, from: from,
@@ -101,7 +101,7 @@ public static partial class Game
                     Runtime.Release(use with
                     {
                         Emitter = emitter, ReturnAnchor = emitter, Seed = ++seed,
-                        Payload = MirageOffense(Player, (ProjectileOffense)use.Payload!),
+                        Payload = MirageShot((ProjectileOffense)use.Payload!),
                     });
                 });
             }

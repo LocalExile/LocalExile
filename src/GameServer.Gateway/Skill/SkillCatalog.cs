@@ -34,6 +34,7 @@ public sealed class SkillCatalog
         _weaponRestrictions = LoadWeaponRestrictions();
         _weaponTypes = LoadWeaponTypes();
         _skillArt = LoadSkillArt();
+        _skillAnimatedArt = LoadSkillAnimatedArt();
         _activeSkillOfEffect = LoadActiveSkillOfEffect();
         _projectileContacts = LoadProjectileContacts();
         _projectiles = LoadProjectiles();
@@ -1007,6 +1008,43 @@ public sealed class SkillCatalog
         if (_activeSkillOfEffect.GetValueOrDefault(effectRow, -1) is not (>= 0 and var active)) yield break;
         foreach (var (row, skill) in _activeSkillOfEffect.OrderBy(p => p.Key))
             if (skill == active && row != effectRow) yield return row;
+    }
+
+    /// <summary>The animated art an effect's skill names for its default look: the AnimatedArt of the SkillArtVariations
+    /// rows associated with the GrantedEffects row, then with its ActiveSkills row (as <see cref="SkillArtProjectile"/>
+    /// picks them), each a MiscAnimatedArtVariations row (its Id, e.g. <c>lightning_arrow_hit</c>) and the first
+    /// MiscAnimated AOFile it plays (<c>lightning_arrows/explode.ao</c>). The client plays these itself for its own uses.</summary>
+    public IEnumerable<(string Id, string Ao)> SkillAnimatedArt(int effectRow)
+    {
+        IEnumerable<int> rows = _skillArt.ByEffect.GetValueOrDefault(effectRow, []);
+        if (_activeSkillOfEffect.GetValueOrDefault(effectRow, -1) is >= 0 and var active)
+            rows = rows.Concat(_skillArt.ByActive.GetValueOrDefault(active, []));
+        foreach (int row in rows)
+            foreach (int art in _skillAnimatedArt.Rows.GetValueOrDefault(row, []))
+                if (_skillAnimatedArt.Art.TryGetValue(art, out var found)) yield return found;
+    }
+
+    sealed record SkillAnimatedArts(Dictionary<int, IReadOnlyList<int>> Rows, Dictionary<int, (string Id, string Ao)> Art);
+
+    private readonly SkillAnimatedArts _skillAnimatedArt;
+
+    static SkillAnimatedArts LoadSkillAnimatedArt()
+    {
+        Dictionary<int, IReadOnlyList<int>> rows = [];
+        Dictionary<int, (string, string)> art = [];
+        if (!ClientTables.Has("SkillArtVariations") || !ClientTables.Has("MiscAnimatedArtVariations") || !ClientTables.Has("MiscAnimated"))
+            return new(rows, art);
+        int index = 0;
+        foreach (var r in ClientTables.Table("SkillArtVariations")) rows[index++] = [.. r.Ints("AnimatedArt")];
+        var aos = ClientTables.Table("MiscAnimated").Select(m => m.Text("AOFile") ?? "").ToList();
+        index = 0;
+        foreach (var r in ClientTables.Table("MiscAnimatedArtVariations"))
+        {
+            int row = index++;
+            if (r.Ints("Animation").FirstOrDefault(a => a >= 0 && a < aos.Count && aos[a].Length > 0, -1) is >= 0 and var first)
+                art[row] = (r.Text("Id") ?? "", aos[first]);
+        }
+        return new(rows, art);
     }
 
     sealed record SkillArt(Dictionary<int, List<int>> ByEffect, Dictionary<int, List<int>> ByActive, List<IReadOnlyList<int>> ProjectileArt,
