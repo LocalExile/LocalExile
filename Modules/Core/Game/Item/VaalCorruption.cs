@@ -26,6 +26,14 @@ public static class VaalCorruption
     // [ESTIMATE] In percent, how often its corrupted implicit added to an item that has only its base's implicit keeps it
     // (poewiki: "a chance to not replace the base type's regular implicit modifier", no number).
     const int DjinnKeepBaseImplicitPct = 50;
+    /// <summary>The Volatile Vaal Orb (BaseItemTypes 4247, Action <c>reroll_mod_values_outside_ranges_hellscape</c>; a
+    /// Sanctum reward since 3.29): <see cref="VolatileCorrupt"/>.</summary>
+    public const string VolatileOrb = "Metadata/Items/Currency/CurrencyHellscapeModValues";
+    // poewiki "Volatile Vaal Orb" (3.29): a 50% chance to destroy, otherwise every explicit is rerolled as a Divine Orb
+    // would, then each mod gets its own multiplier of 0.78 to 1.22 in 0.01 steps, rounded to the nearest integer.
+    // [ESTIMATE] Halves round away from zero (the wiki says only "nearest"); unique jewels and flasks are refused (the
+    // description says "unique equipment" and no source names either).
+    const int VolatileDestroyPct = 50, VolatileMinPct = 78, VolatileMaxPct = 122;
     /// <summary>What a corruption returns when it destroys its target: the use removes the item (Items.CommitDestroy).</summary>
     public static readonly Item Destroyed = new(0, [], 0);
     const string SacrificialGarb = "Metadata/Items/Armours/BodyArmours/BodyStrDexInt1";
@@ -174,6 +182,39 @@ public static class VaalCorruption
         foreach (int outcome in new[] { first, second }.Order())
             result = GemOutcome(catalog, catalog.ByHash(result.TypeHash) ?? type, result, outcome, random);
         return result with { Corrupted = true };
+    }
+
+    /// <summary>The Volatile Vaal Orb (poewiki, 3.29): an uncorrupted unique weapon, armour, jewellery or quiver is
+    /// destroyed (<see cref="Destroyed"/>) half the time; otherwise it is corrupted, its explicit mods' values rerolled as a
+    /// Divine Orb rerolls them (the unique's own ranges), and each explicit mod then multiplied by one random 0.78-1.22 for
+    /// all its scalable stats (Stats.IsScalable, not Mods.IsUnscalable), rounded to the nearest integer. An item without
+    /// such a mod is still taken (3.29). Null when refused: not unique, corrupted, mirrored, unidentified, an unmodifiable
+    /// or uncorruptible base, or no equipment (flasks, jewels, gems, maps).</summary>
+    public static Item? VolatileCorrupt(ItemCatalog catalog, ItemRolls rolls, UniqueCatalog.StatRoll? uniqueRolls, Item item, Random random)
+    {
+        if (item.Rarity != ItemRarity.Unique || item.Corrupted || item.Mirrored || item.Vestigial || !item.Identified
+            || item.Components.Contains("SkillGem") || item.Components.Contains("Flask") || item.Components.Contains("Tincture")
+            || !item.Components.Contains("Mods")
+            || catalog.ByHash(item.TypeHash) is not { Supported: true } type || type.Unmodifiable || !type.CanBeCorrupted
+            || CurrencyEffects.IsMap(item, type) || type.Class is "Jewel" or "AbyssJewel"
+            || !(type.Class == "FishingRod" || type.CanBeMirrored)) return null;
+        if (random.Next(100) < VolatileDestroyPct) return Destroyed;
+        var rerolled = rolls.Reforge(item, random, uniqueRolls) ?? item;
+        var mods = rerolled.Mods.ToArray();
+        for (int i = 0; i < mods.Length; i++)
+        {
+            if (mods[i].Section != ModSection.Explicit || catalog.Mods.ByHash(mods[i].Hash) is not { } row) continue;
+            int percent = random.Next(VolatileMinPct, VolatileMaxPct + 1);
+            if (row.Unscalable) continue;
+            var values = mods[i].Values.ToArray();
+            for (int s = 0; s < values.Length && s < row.Stats.Count; s++)
+                if (row.Stats[s].Scalable)
+                    // Clamped: 3.28.0 fixed values that overflowed (Burden of Shadows).
+                    values[s] = (int)Math.Clamp(Math.Round((decimal)values[s] * percent / 100, MidpointRounding.AwayFromZero),
+                        int.MinValue, int.MaxValue);
+            mods[i] = mods[i] with { Values = values };
+        }
+        return rerolled with { Mods = mods, Corrupted = true };
     }
 
     /// <summary>The Djinn-Touched Vaal Orb (poewiki, 3.29 behaviour; its Twice Corrupted state is 3.30's): a unique
