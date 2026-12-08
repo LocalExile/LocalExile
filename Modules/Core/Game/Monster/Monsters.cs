@@ -3535,6 +3535,7 @@ public static partial class Game
             * SigilEnemyDamageFactor(player, m, now)
             * PlaguebringerEnemyDamageFactorLocked(player, m, now)
             * (ActiveMinionTaunter(player, id, m, now) is not null ? .9 : CompanionTauntedHitAgainstOtherFactor(player, m, now))
+            * TauntedEnemyNonTauntTargetFactor(player, m, now)
             * EnemyAuraHitDamageFactorLocked(player, m, here, now);
         if (lessened < 1) (rolled, baseHit) = (rolled.Scale(lessened), baseHit.Scale(lessened));
         double tauntedAreaFactor = LabBootEnchantMechanics.TauntedEnemyAreaDamageFactor(player, m, a, now, stats);

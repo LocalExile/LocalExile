@@ -63,7 +63,7 @@ public static partial class Game
         var id = SkillsFor(player).EffectId(skill.Effect);
         StormbindChannels.AddOrUpdate(player, new(new(skill, supported, lifetime, sequence), generation, action,
             player.ActionInterruptionGeneration, player.ProjectileEpoch, aim, id is "RuneBlast" or "RuneBlastAltX",
-            id == "RuneBlastAltX", mana, AreaTime(player)));
+            StormbindRuneBlastTeleports(supported.Stats, id), mana, AreaTime(player)));
     }
 
     static StormbindChannel? CurrentStormbind(Player player) =>
@@ -307,7 +307,7 @@ public static partial class Game
                 }
             }
 
-            bool canTeleport = now - lastStormbindDetonation >= StormbindTeleportDelay;
+            bool canTeleport = CanStormbindRuneBlastTeleport(now, lastStormbindDetonation, teleports);
             lastStormbindDetonation = now;
             var landing = StormbindPoint(first.Cell);
             if (!teleports || !canTeleport || !StormbindWalkable(landing)

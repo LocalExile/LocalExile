@@ -1943,7 +1943,7 @@ public static partial class Game
                     // Conversion Trap and the original Bear Trap expire without triggering.
                     bool expired = now >= placed.Until;
                     if (player.PlayerLife == 0 || expired && (placed.Mine
-                        || SkillsFor(player).EffectId(placed.Effect) is "ConversionTrap" or "BearTrap" or "BearTrapAltX" or "BearTrapRoyale"))
+                        || TrapSkipsTimeoutExplosion(placed.Own, SkillsFor(player).EffectId(placed.Effect))))
                     { RemovePlacedLocked(player, placed, bytes); continue; }
                     LandPlacedRecordsLocked(player, placed, now, bytes);
                     if (now < placed.Armed || now < placed.TrapRearmAt) continue;

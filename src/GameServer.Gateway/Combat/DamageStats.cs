@@ -26,7 +26,8 @@ public static class DamageStats
             ? Math.Max(0, 1 + quillRainMore / 100d) : 1;
 
     public static double SkillDotMore(DamageType type, Func<uint, int> get) =>
-        EssenceSkillDotMore(type, get) * HeraldOfTheHiveMore(get) * QuillRainMore(get);
+        EssenceSkillDotMore(type, get) * HeraldOfTheHiveMore(get) * QuillRainMore(get)
+        * (get(Stat.TricksterDamageOverTimePlusPctFinal) is int tricksterDot and not 0 ? Math.Max(0d, 1 + tricksterDot / 100d) : 1d);
     public static double EssenceSkillDotMore(DamageType type, Func<uint, int> get) =>
         Math.Max(0, 1 + get(Stat.EssenceSupportDamageOverTimePlusPctFinal) / 100d)
         * ((DamageTypes.HistoryOf(type) & DamageTypeHistory.Elemental) != 0

@@ -210,31 +210,9 @@ public static partial class Game
         int selectedVariant = selectedGemInfo is { Variants.Count: > 0 }
             ? selectedGemInfo.Variant(selected.Place.Gem.GemVariant).Index : 0;
         var gemSkills = SkillsFor(player);
-        bool MatchesSupportedLevelStat(uint key)
-        {
-            if (key == Stat.SupportedActiveSkillGemLevelPlus) return true;
-            if (selectedType is null) return false;
-            int gemRow = selectedType.Row;
-            return key switch
-            {
-                Stat.SupportedElementalSkillGemLevelPlus => SkillGemLevel.HasElementalTag(gemSkills, gemRow, selectedVariant),
-                _ => Stats.Name(key) is { } stat
-                    && stat.StartsWith("supported_", StringComparison.Ordinal)
-                    && stat.EndsWith("_skill_gem_level_+", StringComparison.Ordinal)
-                    && gemSkills.GemHasTag(gemRow, selectedVariant, stat["supported_".Length..^"_skill_gem_level_+".Length]),
-            };
-        }
-        int SupportGemLevels()
-        {
-            int total = 0;
-            foreach (var support in supports)
-                foreach (var (key, value) in support.Stats)
-                    if (value != 0 && MatchesSupportedLevelStat(key))
-                        total += value;
-            return total;
-        }
         int level = EffectiveGemLevel(player, selected.Place.Gem,
-            SupportGemLevels() + LocalBonus(selected.Place.Socket, selected.Place.Gem).Level);
+            ResolveSupportedSkillGemLevelBonus(supports, gemSkills, selectedType?.Row ?? -1, selectedVariant)
+            + LocalBonus(selected.Place.Socket, selected.Place.Gem).Level);
         int quality = Quality(selected.Place.Socket, selected.Place.Gem) + Value(Stat.SupportedActiveSkillGemQualityPct)
             + GemQualityBonus(player, selected.Place.Gem);
         var own = SkillsFor(player).EffectStats(selected.Effect, level, quality).ToDictionary(kv => kv.Item1, kv => kv.Item2);

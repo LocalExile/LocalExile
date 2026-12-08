@@ -49,7 +49,8 @@ public static partial class Game
         if (!supported.RequirementsMet) return;
         var playerStats = CharacterPlayerStats(player);
         if (!DarkMonarchAllows(kind, playerStats)) return;
-        int limit = kind == "Purity" ? PurityMinionLimit(supported, playerStats) : 1;
+        int limit = kind == "Purity" ? PurityMinionLimit(supported, playerStats)
+            : kind == "Agony" ? HeraldOfAgonyScorpionLimit(supported.Stats, playerStats) : 1;
         if (limit <= 0) return;
         if (ReservationAura(player, aura.EffectId) is null) return;
         var existing = player.Reservations.Fighters.Values.Where(g => g.Definition.Kind == kind && !g.Monster.Dead).ToArray();

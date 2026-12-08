@@ -825,6 +825,8 @@ public static partial class Game
         if (next is double changes) StatsChangeIn(changes - now);
         if (VaalWarchiefMeleeBonus(player, now) is > 0 and var melee)
             stats[Stat.SlamAncestorTotemGrantedMeleeDamagePlusPctFinal] = melee;
+        if (SlashAncestorTotemPhysicalAddedAsFirePct(player, stats, now) is > 0 and var addedFire)
+            stats[Stat.PhysicalDamagePctToAddAsFire] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.PhysicalDamagePctToAddAsFire) + addedFire);
         if (player.PlayerLife == 0 || covering is not { Totem.Aura: { } aura } source) return;
         if (source.Owner != player) StatsChangeIn(Math.Max(0, source.Totem.Until - AreaTime(source.Owner)));
         foreach (var (key, value) in aura.Stats)
