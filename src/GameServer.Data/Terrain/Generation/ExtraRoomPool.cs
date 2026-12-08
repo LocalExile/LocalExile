@@ -151,6 +151,11 @@ sealed class ExtraRoomPool
 
     const string Shrine = "Shrine";
 
+    /// <summary>The ExtraTerrainFeatures row the Vaal side area adds to the pool when a graph has no side area nodes.
+    /// <see cref="ExtraTerrainFeatures.VaalSideArea"/> is the roll's flag name ("(vaal side area)"), which is no row:
+    /// the pool's <see cref="Add(string, int)"/> and <see cref="Remove(string, bool)"/> take a row's name.</summary>
+    public const string VaalSideAreaRow = "VaalSideArea";
+
     /// <summary><c>0x141d8eae0</c>: an injected room whose turned size is w × h, <c>Next(count)</c> among them (in list
     /// order); it leaves the list. Null when none fits.</summary>
     public (DungeonRoom Room, int Orientation, ExtraFeatureRow Row)? Take(int w, int h, LevelRandom rng)

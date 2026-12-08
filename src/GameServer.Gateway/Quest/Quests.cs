@@ -72,7 +72,12 @@ public static partial class Quests
     public sealed record NearExitRule(string Area, string To, string[] Flags) : Rule;
     /// <summary>Flags set when the player enters the area. (WorldAreas StartQuestFlags, the Visited- flags, come with the
     /// World panel's visits already, 16-waypoints.md §4.)</summary>
-    public sealed record EnteredRule(string Area, string[] Flags) : Rule;
+    public sealed record EnteredRule(string Area, string[] Flags) : Rule
+    {
+        /// <summary>Optional completion flag that retires <see cref="Flags"/> once set (never re-set on re-entry, and
+        /// cleared when <see cref="Until"/> is set).</summary>
+        public string? Until { get; init; }
+    }
     /// <summary>Flags set when the player uses (C→S 0x24) a quest object of this type the engine created, when the
     /// character has every flag of <see cref="Needs"/> (null: always). Carried quest items whose remove_flag is among the
     /// flags are taken in the same save (the Thaumetic Emblem in its seal, the spike and the gem in the tree).</summary>
@@ -102,6 +107,8 @@ public static partial class Quests
         public bool Scattered { get; init; }
         // An encounter chest unlocks for the instance but holds a separate quest item for each character.
         public string[]? Guards { get; init; }
+        /// <summary>Optional league quest flag whose presence marks this chest's quest item as already handed in.</summary>
+        public int? UntilLeagueFlag { get; init; }
     }
     /// <summary>The monster appears at the room or tile object when the player first comes within <see cref="SightRange"/> of
     /// it in the instance, unless <see cref="Until"/> is set (a10q1: Plaguewing from KitavaDemonSpawnerPlaguewing as the
@@ -186,6 +193,13 @@ public static partial class Quests
         /// <summary>Optional flag that returns a transitioned object back to state 1 once set (Prisoner's Gate's
         /// SpikeBlockage closes on <c>a1q9-RoadBlocked</c> and reopens on <c>a1q9-RoadOpened</c>).</summary>
         public string? UntransitionedBy { get; init; }
+        /// <summary>Optional live transition target state for 3-state objects whose <c>on_transition_to_2</c> animates,
+        /// disables targeting, and hides the minimap icon (while fresh-entry creation still spawns completed objects in
+        /// <c>info.States</c>).</summary>
+        public byte? TransitionedTo { get; init; }
+        /// <summary>When <see cref="TransitionedTo"/> is below the asset's last state and the asset also defines an
+        /// <c>on_transition_to_3</c> animation (ArenaSocket), follow <see cref="TransitionedTo"/> with the last state.</summary>
+        public bool ThenFinalState { get; init; }
         /// <summary>Removed once transitioned instead of shown open: the client's step check (0x141e65ae0) stops at
         /// every Positioned body with a size, open or not (the Apex door, object_size 6, live 2026-11-04).</summary>
         public bool GoneWhenTransitioned { get; init; }
@@ -453,6 +467,15 @@ public static partial class Quests
         public IReadOnlyList<string> OnEntered(string areaId) =>
             [.. In<EnteredRule>(areaId).SelectMany(r => r.Flags).Distinct()];
 
+        public IReadOnlyList<string> OnEntered(string areaId, Func<string, bool> has) =>
+            [.. In<EnteredRule>(areaId).Where(r => r.Until is null || !has(r.Until)).SelectMany(r => r.Flags).Distinct()];
+
+        public IReadOnlyList<string> ClearedWhenSet(IEnumerable<string> setFlags)
+        {
+            var set = setFlags as IReadOnlySet<string> ?? setFlags.ToHashSet(StringComparer.Ordinal);
+            return [.. Of<EnteredRule>().Where(r => r.Until is { } until && set.Contains(until)).SelectMany(r => r.Flags).Distinct()];
+        }
+
         /// <summary>The flags using the object sets: its rules without needs, and those whose needs the character has
         /// (<paramref name="has"/>; null: none of them).</summary>
         public IReadOnlyList<string> OnUsed(string areaId, string objectType, Func<string, bool>? has = null) =>
@@ -511,6 +534,9 @@ public static partial class Quests
         /// manages it as a wall (only managed room objects are created).</summary>
         public string? RoomObjectRemovedBy(string areaId, string objectType) =>
             In<WallRule>(areaId).FirstOrDefault(r => r.ObjectType == objectType)?.RemovedBy;
+
+        public string? RoomObjectTypeForFlag(string areaId, string flag) =>
+            In<WallRule>(areaId).FirstOrDefault(r => r.RemovedBy == flag)?.ObjectType;
 
         public IReadOnlyList<ChestRule> Chests(string areaId) => In<ChestRule>(areaId);
         public IReadOnlyList<string> DropsOnKill(string areaId, string varietyId) =>
@@ -627,6 +653,7 @@ public static partial class Quests
     public static IReadOnlyList<ObjectRule> Objects(string areaId) => Everything.Objects(areaId);
     public static IReadOnlyList<string> HandsIn(string npcId, string option, int row = -1) => Everything.HandsIn(npcId, option, row);
     public static IReadOnlyList<string> SpawnsOnUse(string areaId, string objectType) => Everything.SpawnsOnUse(areaId, objectType);
+    public static bool SpawnEncounterFinished(string areaId, string varietyId, Func<string, bool> has) => Everything.SpawnEncounterFinished(areaId, varietyId, has);
     public static IReadOnlyList<string> OnCleared(string areaId, Func<string, bool> has) => Everything.OnCleared(areaId, has);
     public static bool WatchesClear(string areaId) => Everything.WatchesClear(areaId);
     public static ThresholdRule? ThresholdOf(string areaId, string varietyId) => Everything.ThresholdOf(areaId, varietyId);

@@ -20,6 +20,9 @@ public sealed class NpcCatalog
         /// <summary>A fixed world z (a town room's line, <see cref="Placement.Height"/>).</summary>
         public float? Height { get; init; }
         public int HardModeShopRow { get; init; } = -1;
+        /// <summary>The parent NPCs.dat row whose NPCTalk rows this NPC inherits (<c>NPCs.__col10</c>, read by the
+        /// client's talk picker <c>0x141e7d430</c> at <c>*(row + 0x66)</c>), or null when none.</summary>
+        public int? TalkSourceRow { get; init; }
         /// <summary>The type's Transitionable num_states (object-types.json; 1 when it has none): the last state.</summary>
         public byte TransitionStates { get; init; } = 1;
         public bool Supported => Components is { } c && NpcObject.CanSerialize(c, StateMachine is not null);
@@ -575,12 +578,32 @@ public sealed class NpcCatalog
         CurrentSnapshot().Talk.Values.Where(t => t.RewardOffer is { } offer && t.Category != "BanditRespec" && t.Available(flags))
             .Select(t => t.RewardOffer!.Value).ToHashSet();
 
-    /// <summary>The NPC whose NPCTalk rows (and shop) this one uses: itself, or for a copy without rows of its own (the
-    /// hideout Kirac, NPCs.dat row 412) the first row of the same name that has them (Kirac, 410).</summary>
+    /// <summary>The NPC whose NPCTalk rows (and shop) this one uses: itself, else its client-table parent
+    /// (<see cref="Npc.TalkSourceRow"/>, <c>NPCs.__col10</c>, read by <c>0x141e7d430</c>), else an explicit fallback for
+    /// rows whose <c>__col10</c> is null. A row the catalog does not hold (a mod's overlay NPC) still borrows the first
+    /// row of its name.</summary>
     public Npc TalkSource(Npc npc) => TalkSource(npc, CurrentSnapshot());
 
-    static Npc TalkSource(Npc npc, CatalogSnapshot snap) => snap.Talk.Keys.Any(k => k.Npc == npc.Row) ? npc
-        : snap.Rows.FirstOrDefault(r => r.Name == npc.Name && snap.Talk.Keys.Any(k => k.Npc == r.Row)) ?? npc;
+    // NPCs.dat rows with neither NPCTalk rows nor NPCs.__col10 and the row whose talks they use.
+    static readonly Dictionary<int, int> TalkSources = new()
+    {
+        // Divinia in the Act 7 town (563): the Act 10 town Divinia's (562).
+        [563] = 562,
+        // Epilogue/Zana in Oriath (306): retired from 3.29 NPCTalk; route to Epilogue/ZanaShaper (180) so she still speaks.
+        [306] = 180,
+    };
+
+    static Npc TalkSource(Npc npc, CatalogSnapshot snap)
+    {
+        if (snap.Talk.Keys.Any(k => k.Npc == npc.Row)) return npc;
+        if (npc.TalkSourceRow is int parent && snap.ByRow.TryGetValue(parent, out var linked)
+            && snap.Talk.Keys.Any(k => k.Npc == linked.Row)) return linked;
+        if (TalkSources.TryGetValue(npc.Row, out int source) && snap.ByRow.TryGetValue(source, out var filed)
+            && snap.Talk.Keys.Any(k => k.Npc == filed.Row)) return filed;
+        if (!snap.ByRow.ContainsKey(npc.Row))
+            return snap.Rows.FirstOrDefault(r => r.Name == npc.Name && snap.Talk.Keys.Any(k => k.Npc == r.Row)) ?? npc;
+        return npc;
+    }
 
     /// <summary>The town's NPCs, or none.</summary>
     // Hideout masters and utility NPCs: each appears once unlocked via its retail league quest flag.
@@ -606,6 +629,10 @@ public sealed class NpcCatalog
         new("Metadata/NPC/League/Metamorphosis/MetamorphosisNPCHideout", 263, 358, 4.0f) { RequiresInvite = true },
         new("Metadata/NPC/League/Necropolis/GraveyardKeeperHideout", 256, 365, 4.0f) { RequiresInvite = true },
         new("Metadata/NPC/League/Kalguur/VillageMayorHideout", 291, 330, 4.0f) { RequiresInvite = true },
+        // Ailith (NPCs.dat row 775): HideoutInviteTarget already maps the Monastery's ChayulaFarmerHub to her, so without
+        // this placement inviting her resolved a hideout NPC that was never created. The cell (256, 351) is the free one
+        // between Kirac (249, 358) and Niko (263, 344) on the hideout's own row.
+        new("Metadata/NPC/League/Chayula/ChayulaFarmerHideout", 256, 351, 4.0f) { RequiresInvite = true },
     ];
 
     /// <summary>Maps any invitable town/wild/hub NPC id to its hideout NPC id and optional native league unlock flag.</summary>
@@ -713,6 +740,7 @@ public sealed class NpcCatalog
                 Model = TownNpcs.ModelOf(id),
                 TransitionStates = transitionStates.GetValueOrDefault(type, (byte)1),
                 HardModeShopRow = set >= 0 && set < hardModeShopOfSet.Count ? hardModeShopOfSet[set] : -1,
+                TalkSourceRow = r.IntOrNull("__col10") is int talkSrc and >= 0 ? talkSrc : null,
             });
         }
         return new(rows, null, ReadTalk(folder));

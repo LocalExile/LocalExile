@@ -70,6 +70,7 @@ public static class ExpeditionVendor
         player.Shop = null;
         player.BenchOpen = false;
         player.ModuleWindow = null;
+        player.ModuleWindowAnchor = null;
         var stash = PersonalStashOf(player);
         var cache = StockCache.GetValue(stash, _ => []);
         List<Item> stock;

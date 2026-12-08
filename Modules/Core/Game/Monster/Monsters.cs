@@ -1122,6 +1122,17 @@ public static partial class Game
         }
         // Another player already runs this instance's monsters: this client shows theirs (SharedMonsters.cs).
         if (!ClaimMonsterHost(player)) return;
+        // The instance counts as populated only once this pass settles it: a connection that dies or throws while it
+        // places the packs must leave them to the next one, which would otherwise keep what was placed so far and never
+        // get the area's league encounters.
+        void Settled()
+        {
+            player.Instance.World.Populated = true;
+            player.Instance.World.Populating = null;
+        }
+        // Nothing was placed and nothing may be kept: the next connection places the packs (it has the walk map the
+        // catalogue or the level needed, or the error is gone).
+        void Abandon() => player.Instance.World.Populating = null;
         // The packs go in one monster at a time, and the overlay's count waits for the last of them (the entry's 0x1a0,
         // Messages.cs): a recount per spawn would be a count of the area per monster.
         using var recount = HoldMonstersRemaining(player);
@@ -1133,7 +1144,7 @@ public static partial class Game
             && AreaPopulation.FitRooms(layout.Id, player.Seed, [], "data").Points.FirstOrDefault(p => p.Name == "mapboss") is { } mapboss)
             player.KingOrigin = (mapboss.X, mapboss.Y);
         // A capture tour only waits for the recorder: no monsters to attack the character meanwhile.
-        if (CaptureTour.Active(CharacterName(player))) return;
+        if (CaptureTour.Active(CharacterName(player))) { Settled(); return; }
         // An instance entered before keeps its monsters as the last connection left them: where they were, with their
         // damage; the dead stay dead (#12).
         if (player.Instance.Monsters is { } saved)
@@ -1146,18 +1157,19 @@ public static partial class Game
                     player.Instance.World.HeldBackMonsters.Add(s);
                 else await RestoreMonster(player, kept, s);
             Console.WriteLine($"[gateway] {player.Connection.Remote} area {layout.Id} monsters: {saved.Count} kept from the instance");
+            Settled();
             return;
         }
-        if (layout.Id == Sirus.Area) { player.MonstersPlaced = true; await Sirus.Populate(player); return; }
+        if (layout.Id == Sirus.Area) { player.MonstersPlaced = true; await Sirus.Populate(player); Settled(); return; }
         // The packs need the walk map; until it exists nothing is placed, so nothing is kept either.
-        if (layout.Walkable is not { } walkable) return;
+        if (layout.Walkable is not { } walkable) { Abandon(); return; }
         player.MonstersPlaced = true;
-        if (MapModsOf(player)?.Get(Stat.MapNukeEverything) > 0) { player.Instance.Monsters = []; return; }
-        if (Packs.For(layout.Id) is not { } area || (area.Scattered.Count == 0 && area.Pool.Count == 0 && area.Bosses.Count == 0)) return;
+        if (MapModsOf(player)?.Get(Stat.MapNukeEverything) > 0) { player.Instance.Monsters = []; Settled(); return; }
+        if (Packs.For(layout.Id) is not { } area || (area.Scattered.Count == 0 && area.Pool.Count == 0 && area.Bosses.Count == 0)) { Settled(); return; }
         // Crux of Nothingness is the boss arena, not the maze: the area's `voodoo-king-maze1` pack belongs to the
         // separate maze layout the fight does not build yet.
         if (layout.Id == "AzmeriLeagueBoss") area = area with { Scattered = [], Pool = [] };
-        if (Monsters.Error is { } error) { Console.WriteLine($"[gateway] {player.Connection.Remote} area monsters: {error}"); return; }
+        if (Monsters.Error is { } error) { Console.WriteLine($"[gateway] {player.Connection.Remote} area monsters: {error}"); Abandon(); return; }
         var ahead = await PlannedPopulation(player, layout);
         var plan = ahead ?? PlanPopulation(player, layout, area);
         string planned = $"planned {(ahead is null ? "on arrival" : "while the client generated the area")} in {plan.Milliseconds:0} ms";
@@ -1237,6 +1249,7 @@ public static partial class Game
             (extra > 0 ? $", invitation × {extra}" : "") +
             $"; waiting to rise: {MonsterEmerge.Unrisen(player).Count} ({MonsterEmerge.Buried(player).Count} buried)" +
             $"; unique: {string.Join(", ", spawns.Where(s => s.Rarity == MonsterRarity.Unique).Select(s => $"{Monsters.Find(s.Variety.ToString())!.Name} at ({s.X}, {s.Y})").DefaultIfEmpty("none"))}");
+        Settled();
     }
 
     public static async Task<int> SpawnMavenRing(Player player, IReadOnlyList<string> ids, (int X, int Y) centre, int radius, byte level)

@@ -1977,9 +1977,17 @@ public static class KingInMists
                 $"0x01b7 King in the Mists returns to the arena centre at ({bx}, {by})");
             foreach (var (wisp, _) in wisps)
             {
+                int wispIcon = player.Area.Monsters.TryGetValue(wisp, out var wispMonster) && wispMonster.Variety is { } wispVariety
+                    ? wispVariety.ComponentsOrBase.ToList().IndexOf("MinimapIcon") : -1;
                 player.Area.Monsters.Remove(wisp);
+                // Hide the minimap icon (0x02bc MinimapIcon 0x06) before the removal so a sticky icon is erased cleanly
+                // instead of detached and pinned on the minimap.
+                if (wispIcon >= 0)
+                    await Game.SendWorldRecord(player, wisp, InstanceEntities.HideMinimapIcon(wisp, (byte)wispIcon), null);
                 await Game.SendWorldRemoval(player, wisp, null);
             }
+            if (QuestObjectTypes.Find(EffectObject.TypePath)?.Components.ToList().IndexOf("MinimapIcon") is int portalIcon and >= 0)
+                await Game.SendWorldRecord(player, portal, InstanceEntities.HideMinimapIcon(portal, (byte)portalIcon), null);
             await Game.SendWorldRemoval(player, portal, null);
             // The official create blob after the maze has the humanoid at 25% of its maximum life before 0x4013. The
             // treant itself then appears with a fresh, full 25.2M life bar (VoodooKingBoss3), so this value belongs to
@@ -2014,7 +2022,11 @@ public static class KingInMists
             at = boss.Walk.Position(AreaTime(player));
             boss.Dead = true;
             boss.Life = 0;
+            int bossIcon = boss.Variety?.ComponentsOrBase.ToList().IndexOf("MinimapIcon") ?? -1;
             player.Area.Monsters.Remove(id);
+            // Hide the minimap icon before the removal so a sticky icon is erased cleanly instead of pinned on the minimap.
+            if (bossIcon >= 0)
+                await Game.SendWorldRecord(player, id, InstanceEntities.HideMinimapIcon(id, (byte)bossIcon), null);
             await Game.SendWorldRemoval(player, id,
                 $"0x02bd remove the King's humanoid form 0x{id:x}");
             if (_portentBuff is not null)

@@ -195,7 +195,9 @@ public static partial class Game
         await Task.CompletedTask;
     }
 
-    public static bool InTown(Player player) => WaypointCatalog.Areas.Find(player.Layout.Hash) is { IsTown: true };
+    // WorldAreas IsTown, not the waypoint list: a town without a waypoint (Oriath, 2_11_town) is not a waypoint entry,
+    // and reading the waypoint list made every such town a combat area.
+    public static bool InTown(Player player) => WaypointCatalog.Areas.IsTown(player.Layout.Hash);
 
     // Non-town hubs and safe foyers that have IsTown=0, IsHideout=0, IsMapArea=0 in client.db WorldAreas
     // (The Sovereign, Kingsmarch, Azurite Mine Encampment, Rogue Harbour, Menagerie, Aspirants' Plaza, etc.).
@@ -209,20 +211,27 @@ public static partial class Game
     };
 
     static HashSet<string> CampaignCombatAreas = new(StringComparer.OrdinalIgnoreCase);
+    static HashSet<string> VaalSideAreas = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Loads genuine Acts 1–10 campaign combat area IDs from <c>client.db</c> <c>WorldAreas</c> at startup.</summary>
+    /// <summary>Loads genuine Acts 1–10 campaign combat area IDs and Vaal side areas from <c>client.db</c> <c>WorldAreas</c> at startup.</summary>
     public static void LoadCampaignCombatAreas()
     {
         var areas = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var vaal = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (ClientTables.Has("WorldAreas"))
         {
             foreach (var row in ClientTables.Table("WorldAreas"))
             {
                 if (row.Text("Id") is not { Length: > 0 } id) continue;
+                if (row.Bool("IsVaalArea"))
+                {
+                    vaal.Add(id);
+                    continue;
+                }
                 int act = row.IntOrNull("Act") ?? 0;
                 if (act is < 1 or > 10) continue;
                 if (row.Bool("IsTown") || row.Bool("IsHideout") || row.Bool("IsMapArea")
-                    || row.Bool("IsVaalArea") || row.Bool("IsLabyrinthAirlock")
+                    || row.Bool("IsLabyrinthAirlock")
                     || row.Bool("IsLabyrinthArea") || row.Bool("IsLabyrinthBossArea"))
                     continue;
                 // Standard campaign combat zones are named 1_<act>_... (Acts 1-5) or 2_<act>_... (Acts 6-10).
@@ -232,6 +241,7 @@ public static partial class Game
             }
         }
         CampaignCombatAreas = areas;
+        VaalSideAreas = vaal;
     }
 
     /// <summary>True for towns, hideouts, and non-town league hubs/foyers where combat encounters and chests never spawn.</summary>
@@ -258,7 +268,7 @@ public static partial class Game
             return map is not { Atlas: false } && MapDevices.IsRandomLeagueMapArea(areaHash);
         if (map is { Atlas: true })
             return !MapDevices.IsRecipeArea(map.Area.Hash16) && !MapDevices.IsUniqueMapArea(map.Area.Hash16);
-        return IsCampaignCombatArea(areaId);
+        return IsCampaignCombatArea(areaId) || VaalSideAreas.Contains(areaId);
     }
 
     /// <summary>Whether random league mechanics may roll or spawn for <paramref name="player"/> (also checking
@@ -393,6 +403,7 @@ public static partial class Game
         PersistVitals(player, bestEffort: true);
         await SendVaalSouls(player);
         await SendRage(player);
+        await ClearDeathDebuffs(player);
         await EndAurasOnDeath(player);
         decimal xpPenalty = await GameEvents.ResolveDeathPenaltyPct(player, DeathExperiencePenaltyPercent(player));
         var (xpPenaltyPct, xpBefore, xpAfter) = ApplyDeathExperiencePenalty(player, xpPenalty);
@@ -2383,23 +2394,78 @@ public static partial class Game
         // The native button is hidden for HC, but a forged 0x54 must not revive the old character in its source league.
         if (player.Character.Hardcore || player.Character.HardcoreDeathRecorded) return;
         if (player.PlayerLife > 0) return;
+        // A Labyrinth room has no checkpoint to revive at: a death there ends the run (LabyrinthDay), and "Resurrect in
+        // Town" is the way out. A forged 0x54 must not revive the character inside the room either.
+        if (!inTown && LabyrinthDay.DifficultyOf(player.Layout.Id) is not null)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0054 resurrect at checkpoint refused: {player.Layout.Id} is a Labyrinth room");
+            return;
+        }
+        bool checkpointBlocked = GameEvents.IsCheckpointResurrectBlocked(player);
+        if (checkpointBlocked && !inTown) inTown = true;
+        var moduleDestination = GameEvents.ResolveResurrectDestination(player, inTown);
         if (Interlocked.CompareExchange(ref player.Resurrecting, 1, 0) != 0) return;
         try
         {
             player.InvalidateIncomingHits();
             LeechOf(player).Clear(AreaTime(player));
             await ClearDeathDebuffs(player);
-            foreach (var m in player.Area.Monsters.Values) m.Aggro = false;
+            // Clear aggro/target on monsters pursuing this player (and any unowned aggro when solo so nothing stays
+            // stuck chasing the corpse after respawn).
+            bool solo = player.Instance is null || player.Instance.Presence.PlayersExcept(player.Id).Length == 0;
+            foreach (var m in player.Area.Monsters.Values)
+            {
+                if (ReferenceEquals(m.Target, player))
+                {
+                    m.Target = null;
+                    m.Aggro = false;
+                }
+                else if (solo && m.Target is null)
+                {
+                    m.Aggro = false;
+                }
+            }
+            PendingTransfer WithDeathRollback(PendingTransfer transfer)
+            {
+                var priorDone = transfer.Done;
+                return transfer with
+                {
+                    Done = r =>
+                    {
+                        priorDone?.Invoke(r);
+                        if (r.Ok || player.Closed) return;
+                        player.PlayerLife = 0;
+                        player.Frames.Area?.Life.Changed(player);
+                        _ = Send(player, InstanceProtocol.DeathScreen(DeathScreenFlags(player),
+                            (ushort)Math.Clamp(player.PlayerDeaths, 0, ushort.MaxValue)),
+                            "0x0055 re-show death screen after failed resurrect transfer");
+                    },
+                };
+            }
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0054 resurrect {(inTown ? "in town" : "at checkpoint")}");
-            if (inTown && player.Character.LastTown != 0 && player.Layout.Hash != player.Character.LastTown)
+            if (moduleDestination is { } customDest)
+            {
+                await Send(player, InstanceProtocol.DeathScreen(0x02), "0x0055 hide the death screen");
+                RestorePlayerOnResurrect(player);
+                ClearOwnerAttacks(player);
+                await GainFlaskCharges(player, int.MaxValue, "resurrected");
+                await ChangeArea(player, WithDeathRollback(customDest), "resurrect to module destination", allowWhileDead: true);
+                if (player.PlayerLife > 0) await GameEvents.RunResurrected(player);
+                return;
+            }
+            ushort townDest = player.Character.LastTown != 0
+                ? WaypointCatalog.Areas.ParentTown(player.Layout.Hash) ?? player.Character.LastTown
+                : (ushort)0;
+            if (inTown && townDest != 0 && player.Layout.Hash != townDest)
             {
                 await Send(player, InstanceProtocol.DeathScreen(0x02), "0x0055 hide the death screen");
                 RestorePlayerOnResurrect(player);
                 ClearOwnerAttacks(player);
                 await GainFlaskCharges(player, int.MaxValue, "resurrected");
                 // The new area's player object is created with full life.
-                await ChangeArea(player, new PendingTransfer(player.Character.LastTown, 0, false, AtSpawn: true), "resurrect in town");
-                await GameEvents.RunResurrected(player);
+                await ChangeArea(player, WithDeathRollback(new PendingTransfer(townDest, 0, false, AtSpawn: true)),
+                    "resurrect in town", allowWhileDead: true);
+                if (player.PlayerLife > 0) await GameEvents.RunResurrected(player);
                 return;
             }
             if (!inTown && MapCheckpointExit(player) is { } exit)
@@ -2407,16 +2473,20 @@ public static partial class Game
                 await Send(player, InstanceProtocol.DeathScreen(0x02), "0x0055 hide the death screen");
                 RestorePlayerOnResurrect(player);
                 await GainFlaskCharges(player, int.MaxValue, "resurrected");
-                // The area the map was entered from is remade on the next entry (a town or a hideout) and an empty instance is
-                // gone six minutes after its last player leaves, so the instance the device recorded may be gone: Auth refuses
-                // that transfer ("instance N unavailable in this league") and leaves the dead player in the map (live
-                // 2026-11-18, the Simulacrum). Then enter a new instance of that area by its device, as the portal back does
-                // (PortalsFeature.ReturnTransfer): it is seed 1, so the cell is the same, and the run's portals follow there.
-                if (exit.Instance != 0 && AreaInstances.RecreatedOnEntry(exit.Area)
-                    && await AreaInstances.Gone(player, exit.Area, exit.Instance))
-                    exit = exit with { Instance = 0 };
-                await ChangeArea(player, exit, "resurrect at checkpoint: out of the map, where it was entered from");
-                await GameEvents.RunResurrected(player);
+                // The instance the device recorded may be gone: an empty instance is gone six minutes after its last player
+                // leaves, and Auth refuses that transfer ("instance N unavailable in this league"), which left the revived
+                // player in the map with the death screen already hidden (live 2026-11-18, the Simulacrum). A town or a
+                // hideout is remade at the same cells, so enter a new instance of it by its device, as the portal back does
+                // (PortalsFeature.ReturnTransfer), and the run's portals follow there; any other area (the campaign map's
+                // Crypt, a map's own device area) is generated anew, so the recorded device cell is not where anything stands
+                // now and the player arrives at that area's own arrival point.
+                if (exit.Instance != 0 && await AreaInstances.Gone(player, exit.Area, exit.Instance))
+                    exit = MapDevices.IsMapArea(exit.Area)
+                        ? ExpiredMapFallbackTransfer(player)
+                        : AreaInstances.RecreatedOnEntry(exit.Area) ? exit with { Instance = 0 } : new PendingTransfer(exit.Area, 0, false);
+                await ChangeArea(player, WithDeathRollback(exit),
+                    "resurrect at checkpoint: out of the map, where it was entered from", allowWhileDead: true);
+                if (player.PlayerLife > 0) await GameEvents.RunResurrected(player);
                 return;
             }
             var (x, y, checkpointReason) = ResolveCheckpoint(player, inTown);
@@ -2460,17 +2530,30 @@ public static partial class Game
         player.PlayerMana = (uint)UnreservedMana(player);
     }
 
+    /// <summary>Safe fallback destination when an Atlas map parent instance has expired (never creates a free map).</summary>
+    public static PendingTransfer ExpiredMapFallbackTransfer(Player player) =>
+        HasPersonalHideout(player) && HomeHideout(player) is { } hideout
+            ? new PendingTransfer(hideout.AreaHash16, 0, false, AtWaypoint: true)
+            : new PendingTransfer(player.Character.LastTown != 0 ? player.Character.LastTown : AreaLayouts.LioneyesWatch, 0, false, AtSpawn: true);
+
     // "Resurrect at Checkpoint" in a map leaves it for where it was entered from, the map device's area (the hideout),
     // where its portals stand; "Resurrect in Town" still goes to the last town (the official servers, 3.30.0b; issue #1002). Null outside
-    // maps: there the checkpoint is in the area.
-    public static PendingTransfer? MapCheckpointExit(Player player) =>
-        MapDevice.ForInstance(player) is { } map && (map.ReturnTo ?? map.Entrance) is { } origin
-            ? new PendingTransfer(origin.Area, origin.Instance, false, ArriveAt: (origin.X, origin.Y))
-            : MapDevices.IsMapArea(player.Layout.Hash)
-                ? HomeHideout(player) is { } hideout
-                    ? new PendingTransfer(hideout.AreaHash16, 0, false, AtWaypoint: true)
-                    : new PendingTransfer(player.Character.LastTown != 0 ? player.Character.LastTown : AreaLayouts.LioneyesWatch, 0, false, AtSpawn: true)
-                : null;
+    // maps (including campaign Vaal side areas): there the checkpoint is in the area.
+    public static PendingTransfer? MapCheckpointExit(Player player)
+    {
+        if (MapDevice.ForInstance(player) is { } map && (map.ReturnTo ?? map.Entrance) is { } origin)
+        {
+            if (AreaTransitionCatalog.IsVaalSideArea(player.Layout.Hash) && !MapDevices.IsMapArea(origin.Area))
+                return null;
+            return new PendingTransfer(origin.Area, origin.Instance, false, ArriveAt: (origin.X, origin.Y))
+            {
+                // A guest goes back to the run owner's hideout, not to one of its own: when that instance is gone Auth
+                // keys a personal area on InstanceOwner (EnterPersonal), and without it the guest got a hideout of its own.
+                InstanceOwner = HideoutCatalog.ByArea(origin.Area) is not null && !player.Character.Ssf ? map.Owner : null,
+            };
+        }
+        return MapDevices.IsMapArea(player.Layout.Hash) ? ExpiredMapFallbackTransfer(player) : null;
+    }
 
     // The player in its class: the Characters.dat row's object type (Metadata/Characters/StrInt/StrInt for the Templar), model
     // (AOFile), class byte (IntegerId), attributes and unarmed attack; the name is the character's.

@@ -20,6 +20,13 @@
 //   unreachable  an exit (or teleport) the player cannot get to by walking and the layout's in-area exits, starting
 //                next to the exit back to Connections[0] (else the largest walkable region); "next to" is the
 //                Gateway's walk-up range (PlayerWalk.InWalkUpRange), a gate's arrival AreaLayout.Near's 20 cells
+//   arrival-unwalkable / arrival-unreachable  a position the Gateway hands a player who enters (AreaLayout.Arrival: the
+//                spawn, the room's authored entrance point, next to the exit back) is not a walkable cell, or is in a
+//                region from which no exit or gate of the area can be used
+//   gate-landing an intra-area gate would land the player on a cell that is not walkable (Travel.GateArrival)
+//   labyrinth    (info) a Labyrinth area is a room of the day's layout and is audited against its connections there
+//                (LabyrinthDay.Exits, every entrance created, the model matching not compared), or is not one of the
+//                day's rooms and is generated without a node, so without exits
 //   no-object    (info) an enabled "entranceN" with no exit there or elsewhere and no object left in its room
 //   point-only   (info) the same, while another exit leads there (The Ship Graveyard's intact ship)
 //   unnamed      (info) a WorldAreas connection no node of the layout names, enabled or disabled
@@ -58,6 +65,9 @@ for (int i = 0; i < args.Length; i++)
     }
 
 if (!File.Exists("AGENTS.md") || !GameServer.Core.ClientTables.Has("WorldAreas")) { Console.Error.WriteLine("run from the repository root (needs data/client.db)"); return 2; }
+// The world catalogs the Gateway builds before it listens (WorldLoader.Load), in its order: each is null until its loader
+// ran (a catalog read before its loader is a null, not a slow first use), so without these the audit reads no atlas and
+// no area levels — every exit empty and every area level 1 — and ServerLevels.AreaLevel throws on the null table.
 GameServer.Core.ClientTables.LoadAll();
 LabyrinthTrials.LoadGameData();
 AreaTerrainPlugins.LoadGameData();
@@ -66,6 +76,7 @@ QuestObjectTypes.LoadGameData();
 AreaTransitionCatalog.LoadGameData();
 WaypointCatalog.LoadGameData();
 HideoutCatalog.LoadGameData();
+AreaPopulation.LoadGameData();
 Quests.LoadGameData();
 AreaTransitionCatalog.UseCaptures = false;
 // The act tables (Modules/Core/World/QuestObjects/Acts/, compiled into this tool: Exits.csproj), found as the module finds
@@ -132,7 +143,7 @@ foreach (var area in areas)
         AreaTransitionCatalog.UseLayout = false;
         var matched = AreaTransitionCatalog.For(area.Hash, area.Id, seed, []).Select(e => e.Transition).ToList();
         AreaTransitionCatalog.UseLayout = true;
-        Audit(area, level, exits, matched, notes, result);
+        Audit(area, level, seed, exits, matched, notes, result);
         Print(result);
         if (showNotes) foreach (var n in notes) Console.WriteLine($"      - {n}");
         if (showObjects)
@@ -165,11 +176,22 @@ void Print(AreaResult r)
     if (!quiet) foreach (var p in r.Info) Console.WriteLine($"    ({p})");
 }
 
-void Audit((string Id, string Name, int Act, ushort Hash) area, ServerLevels.Level level, List<AreaTransitionObject> exits,
+void Audit((string Id, string Name, int Act, ushort Hash) area, ServerLevels.Level level, uint seed, List<AreaTransitionObject> exits,
     List<AreaTransitionObject> matched, List<string> notes, AreaResult result)
 {
     result.Exits = exits.Count;
-    var conns = connections.GetValueOrDefault(area.Id) ?? [];
+    // A room of the day's Labyrinth has no WorldAreas connections of its own: the exits the catalog creates lead to the
+    // room's neighbours in the day's layout (LabyrinthDay.Exits, the room's N-th connection being its N-th link), and
+    // every entrance, disabled ones included, is created (Izaro's arena's ways out open when he falls). So the day's
+    // connections are the ones to audit against, whatever seed the room is generated at.
+    bool labyrinth = LabyrinthDay.DifficultyOf(area.Id) is not null;
+    List<(int Index, string Id, ushort Hash)>? dayConnections = null;
+    if (labyrinth && LabyrinthDay.Exits(area.Id, seed) is { } dayExits)
+        dayConnections = [.. dayExits.Where(x => AreaTransitionCatalog.HashOf(x.Area) is not null)
+            .Select(x => (x.Index, x.Area, AreaTransitionCatalog.HashOf(x.Area)!.Value))];
+    List<(int Index, string Id, ushort Hash)> conns = dayConnections ?? connections.GetValueOrDefault(area.Id) ?? [];
+    // A room of the day's layout: its entrances are all created (openDisabled), and the atlas's model matching has no say.
+    bool dayLayout = dayConnections is not null;
     var rooms = level.Records.SelectMany(r => r.Rooms).ToList();
     // The layout's descriptions, per room: entranceN[disabled], teleportN[disabled][-label], telepadN.
     var entrances = new List<(int N, bool Enabled, PlacedRoom Room)>();
@@ -191,19 +213,26 @@ void Audit((string Id, string Name, int Act, ushort Hash) area, ServerLevels.Lev
     void Problem(string kind, string text) { result.Problems.Add($"{kind}: {text}"); Count(kind); }
     void Info(string kind, string text) { result.Info.Add($"{kind}: {text}"); Count(kind); }
 
+    if (dayLayout)
+        Info("labyrinth", $"a room of day {LabyrinthDay.Seed}'s layout: audited against its connections there ({string.Join(", ", conns.Select(c => $"{c.Index} → {c.Id}"))}), not the atlas's, which it has none of");
+    else if (labyrinth)
+        Info("labyrinth", $"not a room of day {LabyrinthDay.Seed}'s layout: generated without a labyrinth node, so with the atlas's connections ({conns.Count})");
+
     // Connections the layout names.
     var expected = new Dictionary<ushort, int>();
     foreach (var (n, enabled, room) in entrances)
     {
         var c = conns.FirstOrDefault(c => c.Index == n);
         if (c.Id is null) { Info("no-connection", $"entrance{n} in {Path.GetFileName(room.Room.Path)}, the area has {conns.Count} connection(s)"); continue; }
-        if (!enabled) continue;
+        // A room of the day's Labyrinth creates its disabled entrances too (the fight shows them when Izaro falls).
+        if (!enabled && !dayLayout) continue;
         expected[c.Hash] = expected.GetValueOrDefault(c.Hash) + 1;
         var to = exits.Where(e => e.DestinationHash16 == c.Hash && e.TeleportTo is null).ToList();
         // A transition object placed in the room where no exit was created could have been this one (by position only).
         bool holdsObject = level.Exits.Any(x => Near(room, x.Object.X, x.Object.Y, 0)
             && !exits.Any(e => e.GridX == x.Object.X && e.GridY == x.Object.Y));
         if (to.Count == 0 && !holdsObject) Info("no-object", $"entrance{n} → {c.Id}: {Path.GetFileName(room.Room.Path)} holds no transition object (a quest portal or a one-way arrival)");
+        else if (to.Count == 0 && AreaTransitionCatalog.IsDeadEnd(c.Hash)) Info("dead-end", $"entrance{n} → {c.Id}: {c.Id} has no exit of its own (a PvP arena the server does not play), not created");
         else if (to.Count == 0) Problem("missing", $"entrance{n} → {c.Id} ({Path.GetFileName(room.Room.Path)}) has no exit");
         else if (!to.Any(e => Near(room, e.GridX, e.GridY)) && !level.Exits.Any(x => Near(room, x.Object.X, x.Object.Y, 0)))
             Info("point-only", $"entrance{n} → {c.Id}: {Path.GetFileName(room.Room.Path)} holds no transition object; exit(s) there elsewhere");
@@ -230,7 +259,11 @@ void Audit((string Id, string Name, int Act, ushort Hash) area, ServerLevels.Lev
         // twin the layout left out is created (AreaTransitionCatalog.QuestExitDestinations).
         else if (!expected.ContainsKey(g.Key) && g.All(e => Quests.ExitTo(e.SourceType) == Name(g.Key)))
             Info("quest-exit", $"{g.Count()} exit(s) to {Name(g.Key)} ({string.Join(", ", g.Select(e => e.SourceType!.Split('/')[^1]).Distinct())}), led there by a quest rule");
-        else if (!expected.TryGetValue(g.Key, out int want) && matched.Any(m => m.DestinationHash16 == g.Key && m.TeleportTo is null))
+        // A rolled Vaal side area (WorldAreas.VaalArea): the catalog creates its entrance from the kept sidearea node,
+        // which no entranceN names, and the way back is made per player on entry (VaalSideAreas).
+        else if (AreaTransitionCatalog.IsVaalSideArea(g.Key))
+            Info("side-area", $"{g.Count()} exit(s) to the Vaal side area {Name(g.Key)} at {string.Join(", ", g.Select(e => $"({e.GridX}, {e.GridY})"))}");
+        else if (!dayLayout && !expected.TryGetValue(g.Key, out int want) && matched.Any(m => m.DestinationHash16 == g.Key && m.TeleportTo is null))
             Info("unnamed-exit", $"{g.Count()} exit(s) to {Name(g.Key)}, which no node names; the model matching leads there too");
         else if (!expected.TryGetValue(g.Key, out want)) Problem("unexpected", $"{g.Count()} exit(s) to {Name(g.Key)} at {string.Join(", ", g.Select(e => $"({e.GridX}, {e.GridY})"))}, which no enabled entrance names");
         else if (g.Count() > want) Problem("duplicate", $"{g.Count()} exits to {Name(g.Key)} for {want} entrance(s): {string.Join(", ", g.Select(e => $"({e.GridX}, {e.GridY})"))}");
@@ -255,25 +288,29 @@ void Audit((string Id, string Name, int Act, ushort Hash) area, ServerLevels.Lev
         Info("dropped", n);
 
     // Against the model matching over the same objects: a destination it reaches that no exit reaches now, and a gate of
-    // its with no exit near it now.
-    foreach (var g in matched.Where(e => e.TeleportTo is null && e.DestinationHash16 != area.Hash).GroupBy(e => e.DestinationHash16))
-        if (exits.Any(e => e.DestinationHash16 == g.Key && e.TeleportTo is null)) continue;
-        // The layout names that connection only as a disabled entrance: an arrival point, no way back (The Sarn Ramparts'
-        // "entrance1-disabled" from The Temple of Decay).
-        else if (conns.Where(c => c.Hash == g.Key).All(c => entrances.Any(e => e.N == c.Index && !e.Enabled)))
-            Info("lost-one-way", $"the model matching led to {Name(g.Key)}; the layout names it only as a disabled entrance");
-        else
-            Problem("lost", $"the model matching led to {Name(g.Key)} from {string.Join(", ", g.Select(e => $"({e.GridX}, {e.GridY})"))}, no exit does now");
-    // Its gates pair two objects no topology names; one the layout names as an entrance or as no exit was no gate.
-    foreach (var m in matched.Where(e => e.TeleportTo is not null || e.DestinationHash16 == area.Hash))
-        if (!exits.Any(e => Math.Abs(e.GridX - m.GridX) <= 10 && Math.Abs(e.GridY - m.GridY) <= 10))
-        {
-            var role = level.Exits.FirstOrDefault(x => x.Object.X == m.GridX && x.Object.Y == m.GridY);
-            if (role is { Kind: ExitKind.Teleport })
-                Problem("lost-gate", $"the model matching had a gate at ({m.GridX}, {m.GridY}), no exit is there now");
+    // its with no exit near it now. A room of the day's Labyrinth is not compared: the day's layout, not the atlas's
+    // topologies, decides where its exits lead.
+    if (!dayLayout)
+    {
+        foreach (var g in matched.Where(e => e.TeleportTo is null && e.DestinationHash16 != area.Hash).GroupBy(e => e.DestinationHash16))
+            if (exits.Any(e => e.DestinationHash16 == g.Key && e.TeleportTo is null)) continue;
+            // The layout names that connection only as a disabled entrance: an arrival point, no way back (The Sarn Ramparts'
+            // "entrance1-disabled" from The Temple of Decay).
+            else if (conns.Where(c => c.Hash == g.Key).All(c => entrances.Any(e => e.N == c.Index && !e.Enabled)))
+                Info("lost-one-way", $"the model matching led to {Name(g.Key)}; the layout names it only as a disabled entrance");
             else
-                Info("not-a-gate", $"the model matching paired ({m.GridX}, {m.GridY}) as a gate; the layout: {role?.Why ?? "no such object"}");
-        }
+                Problem("lost", $"the model matching led to {Name(g.Key)} from {string.Join(", ", g.Select(e => $"({e.GridX}, {e.GridY})"))}, no exit does now");
+        // Its gates pair two objects no topology names; one the layout names as an entrance or as no exit was no gate.
+        foreach (var m in matched.Where(e => e.TeleportTo is not null || e.DestinationHash16 == area.Hash))
+            if (!exits.Any(e => Math.Abs(e.GridX - m.GridX) <= 10 && Math.Abs(e.GridY - m.GridY) <= 10))
+            {
+                var role = level.Exits.FirstOrDefault(x => x.Object.X == m.GridX && x.Object.Y == m.GridY);
+                if (role is { Kind: ExitKind.Teleport })
+                    Problem("lost-gate", $"the model matching had a gate at ({m.GridX}, {m.GridY}), no exit is there now");
+                else
+                    Info("not-a-gate", $"the model matching paired ({m.GridX}, {m.GridY}) as a gate; the layout: {role?.Why ?? "no such object"}");
+            }
+    }
 
     // Reachability over the walk grid (cells >= 2, 8 neighbours) and the in-area gates.
     var comp = Components(level.Walk, level.Width, level.Height, out int[] sizes);
@@ -332,8 +369,95 @@ void Audit((string Id, string Name, int Act, ushort Hash) area, ServerLevels.Lev
     foreach (var e in exits)
         if (Around(e.GridX, e.GridY).Count == 0 && e.TeleportTo is { } to && Around(to.X, to.Y, arrival: true).Overlaps(reach))
             Info("unusable", $"gate at ({e.GridX}, {e.GridY}) has no walkable cell in reach; where it leads is reached anyway");
+        else if (!Around(e.GridX, e.GridY).Overlaps(reach) && e.TeleportTo is null && e.Model is null && e.SourceType is null
+            && Quests.FlagToEnter(area.Id, Name(e.DestinationHash16)) is { } standInFlag)
+            // A point-only exit a quest gates, in a room nothing leads to: it stands in for a transport the game opens by
+            // script (The Rotting Core's weylam.arm, whose way out of Act 9 is Lilly's voyage), so no player can walk to
+            // it. An exit with an object of its own that cannot be reached is still a problem.
+            Info("gated-stand-in", $"exit to {Name(e.DestinationHash16)} at ({e.GridX}, {e.GridY}) is a gated stand-in for a transport ({standInFlag}) and cannot be walked to");
         else if (!Around(e.GridX, e.GridY).Overlaps(reach))
             Problem("unreachable", $"{(e.TeleportTo is null ? "exit to " + Name(e.DestinationHash16) : "gate")} at ({e.GridX}, {e.GridY})");
+
+    var sideReturns = AreaTransitionCatalog.IsVaalSideArea(area.Hash)
+        ? level.Exits.Where(e => e.Kind == ExitKind.SideAreaReturn).Select(e => e.Object).ToList()
+        : [];
+    foreach (var sr in sideReturns)
+        if (!Around(sr.X, sr.Y).Overlaps(reach))
+            Problem("unreachable", $"side-area return at ({sr.X}, {sr.Y})");
+    // Arrival and gate landing: every position the Gateway hands a player (AreaLayout.Arrival, Travel.GateArrival) must
+    // be a walkable cell, and from an arrival at least one exit or gate of the area must be usable — one who lands where
+    // nothing can be used is bricked. (Not "in the region the audit starts from": that start is a heuristic, and an area
+    // whose exits are behind gates or whose hub is sealed would be misread.) The Gateway's own layout for this (area,
+    // seed) decides, not a model of it here.
+    var stdout = Console.Out;
+    var layoutLog = new StringWriter();
+    AreaLayout layout;
+    try { Console.SetOut(layoutLog); layout = AreaLayouts.For(area.Hash, seed); }
+    finally { Console.SetOut(stdout); }
+    if (showNotes) foreach (var line in layoutLog.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        Console.WriteLine($"      - {line.TrimEnd()}");
+    if (layout.Walkable is not { } walkable) return;
+    // What a player standing in a region can walk to and use: its exits and gates, and what those gates lead to.
+    bool CanUseAnything((int X, int Y) at)
+    {
+        if (exits.Count == 0 && sideReturns.Count == 0) return true; // an area with no exit has none to be stranded from
+        int region = comp[at.Y * level.Width + at.X];
+        if (region < 0) return false;
+        var from = new HashSet<int> { region };
+        for (bool grew = true; grew;)
+        {
+            grew = false;
+            foreach (var e in exits.Where(e => e.TeleportTo is not null))
+                if (Around(e.GridX, e.GridY).Overlaps(from))
+                    foreach (int c in Around(e.TeleportTo!.Value.X, e.TeleportTo!.Value.Y, arrival: true))
+                        grew |= from.Add(c);
+        }
+        return exits.Any(e => Around(e.GridX, e.GridY).Overlaps(from))
+            || sideReturns.Any(sr => Around(sr.X, sr.Y).Overlaps(from));
+    }
+    // The spawn (a login, a town portal, "Resurrect at Checkpoint" without a waypoint) and, for every area a player can
+    // come from, the arrival for each entrance the transfer can name (AreaTransitionCatalog.PairedEntrance names one of
+    // this area's connections to that area).
+    var arrivals = new List<(string What, (int X, int Y) At)> { ("the spawn", layout.Arrival(null)) };
+    foreach (ushort from in conns.Select(c => c.Hash).Concat(exits.Where(e => e.TeleportTo is null).Select(e => e.DestinationHash16))
+        .Where(h => h != area.Hash).Distinct())
+        foreach (int? entrance in new int?[] { null }.Concat(conns.Where(c => c.Hash == from).Select(c => (int?)c.Index)).Distinct())
+            arrivals.Add(($"arrival from {Name(from)}{(entrance is int n ? $" by entrance{n}" : "")}", layout.Arrival(from, entrance)));
+    foreach (var (what, at) in arrivals.DistinctBy(a => a.At))
+        if (!walkable(at.X, at.Y))
+            Problem("arrival-unwalkable", $"{what} is at ({at.X}, {at.Y}), which is not a walkable cell");
+        else if (!CanUseAnything(at))
+            Problem("arrival-unreachable", $"{what} is at ({at.X}, {at.Y}), in a region from which no exit or gate of the area can be used");
+    foreach (var e in exits.Where(e => e.TeleportTo is { } pair))
+    {
+        var pair = e.TeleportTo!.Value;
+        var landing = GateLanding(layout, level, e, pair);
+        if (!layout.WalkableFor(landing.X, landing.Y, 1))
+            Problem("gate-landing", $"gate at ({e.GridX}, {e.GridY}) → ({pair.X}, {pair.Y}) lands on ({landing.X}, {landing.Y}), which is not walkable");
+    }
+
+    // Where a player crossing an intra-area gate lands (Travel.GateArrival, Modules/Core/Game/World/Travel.cs, which this
+    // tool does not reference): the boss room's centre for 2_7_12_2's arena door, else next to the gate's pair, else the
+    // gate's own side.
+    static (int X, int Y) GateLanding(AreaLayout layout, ServerLevels.Level level, AreaTransitionObject gate, (int X, int Y) pair)
+    {
+        if (layout.Id == "2_7_12_2" && gate.SourceType == "Metadata/QuestObjects/BossArenaEntranceTransition"
+            && level.Records.SelectMany(r => r.Rooms).LastOrDefault(r =>
+                r.Room.Path.EndsWith("/boss.arm", StringComparison.OrdinalIgnoreCase)
+                && pair.X >= r.X * 23 && pair.X < (r.X + r.Width) * 23
+                && pair.Y >= r.Y * 23 && pair.Y < (r.Y + r.Height) * 23) is { } room)
+        {
+            var centre = (X: room.X * 23 + room.Width * 23 / 2, Y: room.Y * 23 + room.Height * 23 / 2);
+            if (layout.WalkableFor(centre.X, centre.Y, 1)) return centre;
+            var near = layout.Near(centre);
+            if (near.X >= room.X * 23 && near.X < (room.X + room.Width) * 23
+                && near.Y >= room.Y * 23 && near.Y < (room.Y + room.Height) * 23 && layout.WalkableFor(near.X, near.Y, 1)) return near;
+        }
+        var arrival = layout.Near(pair);
+        if (layout.WalkableFor(arrival.X, arrival.Y, 1)) return arrival;
+        var own = layout.Near((gate.GridX, gate.GridY));
+        return layout.WalkableFor(own.X, own.Y, 1) ? own : (gate.GridX, gate.GridY);
+    }
 }
 
 static int[] Components(byte[] walk, int w, int h, out int[] sizes)

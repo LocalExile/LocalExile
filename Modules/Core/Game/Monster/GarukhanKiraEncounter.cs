@@ -80,11 +80,10 @@ internal sealed class GarukhanKiraEncounter : IEncounter
     EncounterRng Rng => context.Rng;
 
     /// <summary>Per-viewer arena gates, synced before the one host step.</summary>
-    public Task Bind(Player player)
+    public async Task Bind(Player player)
     {
         if (player.Layout.Id == Area && fight is not null)
-            SyncGatesForPlayer(player, fight.Gates);
-        return Task.CompletedTask;
+            await PresentGatesForPlayer(player, fight.Gates);
     }
 
     public async Task Step(Player runner, double now)

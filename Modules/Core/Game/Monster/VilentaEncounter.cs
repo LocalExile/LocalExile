@@ -89,11 +89,10 @@ internal sealed class VilentaEncounter : IEncounter
 
     /// <summary>Per-viewer arena doors, synced before the one host step. The step that creates them also syncs
     /// every current viewer before the step body, covering the frame where <see cref="Bind"/> ran too early.</summary>
-    public Task Bind(Player player)
+    public async Task Bind(Player player)
     {
         if (player.Layout.Id == Area && fight is not null)
-            SyncGatesForPlayer(player, fight.Gates);
-        return Task.CompletedTask;
+            await PresentGatesForPlayer(player, fight.Gates);
     }
 
     public async Task Step(Player runner, double now)
@@ -108,7 +107,7 @@ internal sealed class VilentaEncounter : IEncounter
         if (!fight.GatesReady && await fight.EnsureGates(runner, now))
         {
             foreach (var viewer in ActivePlayers(runner))
-                SyncGatesForPlayer(viewer, fight.Gates);
+                await PresentGatesForPlayer(viewer, fight.Gates);
         }
         await fight.Step(runner, now);
     }

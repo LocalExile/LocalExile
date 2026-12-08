@@ -111,11 +111,10 @@ internal sealed class GeneralAdusBasiliskEncounters : IEncounter
     EncounterRng Rng => context.Rng;
 
     /// <summary>Per-viewer Refinery gates, synced before the one host step.</summary>
-    public Task Bind(Player player)
+    public async Task Bind(Player player)
     {
         if (player.Layout.Id == Refinery && state is not null)
-            SyncGatesForPlayer(player, state.Gates);
-        return Task.CompletedTask;
+            await PresentGatesForPlayer(player, state.Gates);
     }
 
     public async Task Step(Player runner, double now)

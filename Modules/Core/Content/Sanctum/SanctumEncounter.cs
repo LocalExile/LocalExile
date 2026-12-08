@@ -2798,7 +2798,9 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         if (id == 0 || !ObjectStatesOf(player).TryGetValue(id, out var entry)) return;
         int index = Array.IndexOf(entry.Spec.Components, "StateMachine");
         if (index < 0) return;
-        await Send(player, InstanceEntities.StateMachineUpdate(id, (byte)index, entry.States.Set(state, value)),
+        // 0x02bc is not an EntityMessage: as this player's own world record it stays ordered behind the frame's queued
+        // records instead of overtaking them on the socket.
+        await SendOwnWorldRecord(player, InstanceEntities.StateMachineUpdate(id, (byte)index, entry.States.Set(state, value)),
             $"0x02bc Sanctum object 0x{id:x} {state}={value} (this player)");
     }
 
