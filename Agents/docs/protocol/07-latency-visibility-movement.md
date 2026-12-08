@@ -411,7 +411,20 @@ order (1 446 of 1 447 traced setups of the player's actions came in the frame of
 walk-up's own goal: the distance less the target's size within the weapon's range less one (WeaponTypes RangeMax: a bow
 or wand 120, the Rusted Sword 11;
 `0x141e95400` gives MoveTo `+0x168` − 1 as the max range and `+0x158` − 1 as the min (a 0 counts as 1), so the client's
-search runs with max range 119 for the bow and 10 for the sword, live 2026-11-03), with the line to the target. MoveTo
+search runs with max range 119 for the bow and 10 for the sword, live 2026-11-03), with the line to the target.
+`+0x168` is `0x14123fa00` for every attack class, which returns the class's own `+0x160`: the attack base
+(`0x141b58670`) and the strikes (`0x141c9d280`) give the weapon's reach, slams and sweeps their area's
+(`ActionClasses.AttackDistance`, with each class's function).
+Spells walk up the same way, to their class's distance (`ActionClasses.SpellActionDistance`, a projectile spell with
+its projectile's precision), and so does Shield Charge ([11](11-skills.md) §10k). MoveTo's last three arguments are the
+action's `+0x170` (precision), `+0x180` (the target's size: −1 at a point, or 1 where the class's `+0x188` says so) and
+`+0x178` (the line's layer: 1, the projectile grid, for every class seen but Shield Charge's 0, the walk grid).
+Live 2026-12-08: a held Ethereal Knives off screen with "Always Attack Without Moving" off walked up on the client
+while the server cast at once.
+Live 2026-12-07 (a probe on that MoveTo call): Ground Slam on a monster searched with max range 34, Bladestorm with 16
+and 17 (Blood and Sand stances) and 119 at a point, Sunder with 18 and 19, Cleave with 12 and 13. The Gateway walked up
+or swung at once as the client did on all 58 uses on a monster (9 Ground Slam, 24 Bladestorm, 15 Cleave, 10 Sunder),
+and swung where the client did on all 45 Bladestorm and 21 Cleave uses at a point. MoveTo
 (`0x141e81c20`) first tests where the player stands (`0x141e81950`): in range, and the line to the target on layer 1
 (the projectile grid) holding the action's precision (`0x141e95400` → MoveTo `+0x528`: 3 for the bow's attack, 1 for
 the sword's and for a Move) up to the target's body: the last cell at or above the precision within size + 1 of the
@@ -750,6 +763,9 @@ A new request for a different spell action may also use the early window (`0x141
 The comparison is the action hash, not the granted skill ID. The same action cannot restart early, and the late
 window only allows movement; another spell requested there waits for the full cast.
 The Witch's wand projectile clip is 1066 ms, contact 599 ms, cancellation 754 ms; these come from the rig data.
+A spell whose class ACT gives its action's row a clip of its own uses that clip's events (Firestorm with a mace:
+`spell_aoe_maul`, cancellation 766 of 1133 ms; `AnimationContacts.ActionClip`); the projectile or area cast clip is
+the fallback.
 The repeat counter at `+0x2d0/+0x2d4` restarts the same action (`0x1419e6370`); a held use spans all its casts.
 For ordinary repeats, `0x1419e6460` permits the early window only before the first cast's contact and the late
 window only after the final repeat's contact. Intermediate casts cannot be cancelled.

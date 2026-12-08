@@ -436,7 +436,8 @@ public static partial class Game
                 int webs = m.SpiderWebs.Count(hitAt);
                 bool maimed = EnemyMaimed(m, hitAt), lowLife = EnemyOnLowLife(m);
                 bool targetIgnited = m.Ignites.IgnitedAt(hitAt), bleeding = m.Bleeds.IgnitedAt(hitAt);
-                bool close = spider.Melee && spider.Stats.GetValueOrDefault(global::Stat.MeleeDamagePlusPctAtCloseRange) != 0
+                bool close = spider.Melee && (spider.Stats.GetValueOrDefault(global::Stat.MeleeDamagePlusPctAtCloseRange) != 0
+                        || spider.Stats.GetValueOrDefault(global::Stat.CloseCombatDamageToCloseRangePlusPct) != 0)
                     && InCloseRange(player, m, hitAt);
                 bool nearbyTarget = spider.Projectile && Dist(state.From, m.Walk.Position(hitAt)) <= TargetStateModifiers.NearbyProjectileCells;
                 var tsSnapshot = TargetStateSnapshotLocked(player, id, m, hitAt, blinded: blindedAtContact, nearby: nearbyTarget);
@@ -654,6 +655,41 @@ public static partial class Game
             if (state.CleaveAttack) more *= VaalCleaveExecutionerLowLifeMore(player, m, at);
             if (more != 1) damage = (int)Math.Floor(damage * Math.Max(0, more));
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, state.Spell, at, damage, takenRules);
+            if (overlay.FlickerCuts is { } flickerCuts)
+            {
+                if (m is { Invulnerable: false, EntranceGrace: false }
+                    && m.Effects[global::Stat.BaseCannotBeDamaged] == 0 && (damage <= 0 || !AvoidsMonsterHit(m)))
+                {
+                    var captured = profile;
+                    var ailmentStats = snap.AilmentSkillStats;
+                    var attackGains = snap.SweepAttackGains;
+                    var capturedLeech = snap.Leech!;
+                    int capturedDamage = damage;
+                    flickerCuts.Add(id, m, damage, chaosDamage, critical, hitCode, critical ? snap.CullCritical : snap.CullNormal,
+                        (when, alive) =>
+                        {
+                            LeechOnHitTargetLocked(player, m, taken, capturedDamage, capturedLeech, id, critical);
+                            if (!alive) return;
+                            bool cursed = m.HasCurses && m.Curses.HasActive(when);
+                            AilmentsOnHitLocked(player, id, m, mitigated, false, critical, multiplier, playerStats,
+                                ailmentStats, when, AreaRng(player), sourceEffect: gem.Effect, poison: captured.Poison,
+                                sourceSkill: skillId, attackGains: attackGains, projectileDamage: false, projectileFreezeChance: 0,
+                                meleeStrike: true);
+                            if (IgniteOnHitLocked(player, id, m, captured.Ignite, critical, when, attackGains, out _,
+                                playerIgnite: true, ownIgnite: true, playerStats: playerStats,
+                                skillStats: skillStats, cursedBeforeHit: cursed) is { } flames)
+                                foreach (var packet in flames) ProjectilesFor(player).Packet(packet, null);
+                            bool physical = rolled[DamageType.Physical].Max > 0;
+                            if ((physical || CanAggravateBleed(captured.Bleed))
+                                && BleedOnHitLocked(player, id, m, captured.Bleed, critical, when, BleedReflected(playerStats),
+                                    playerOwned: true, playerStats: playerStats, skillStats: skillStats,
+                                    cursedBeforeHit: cursed, physicalHit: physical) is { } bleeding)
+                                foreach (var packet in bleeding) ProjectilesFor(player).Packet(packet, null);
+                        });
+                    ChargesOnHit(player, m, critical, false, gem.Effect, gem.Level, gem.Quality, melee: true, skillStats: skillStats);
+                }
+                return default;
+            }
             if (state.OwnerContact) LeechOnHitTargetLocked(player, m, taken, damage, snap.Leech!, id, critical);
             int directDamage = damage;
             var impaleResult = WithImpaleHitLocked(player, m, damage, rolled, critical,

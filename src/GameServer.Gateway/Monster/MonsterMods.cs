@@ -78,6 +78,16 @@ public sealed class MonsterModEffects
 
     public int this[uint stat] => ids.GetValueOrDefault(stat);
 
+    /// <summary>Moves "+X to Armour and Evasion Rating" (<c>base_physical_damage_reduction_and_evasion_rating</c>) into
+    /// both base ratings, which the defence and hit code read. Removes the combined stat, so folding twice adds nothing.</summary>
+    public static void FoldArmourAndEvasion(Dictionary<uint, int> stats)
+    {
+        if (!stats.Remove(Stat.BasePhysicalDamageReductionAndEvasionRating, out int both) || both == 0) return;
+        stats[Stat.BasePhysicalDamageReductionRating] =
+            ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BasePhysicalDamageReductionRating) + both);
+        stats[Stat.BaseEvasionRating] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseEvasionRating) + both);
+    }
+
     /// <summary>These effects with another set's stats added on top; absent stats stay absent.</summary>
     public MonsterModEffects Plus(MonsterModEffects other)
     {
@@ -451,7 +461,8 @@ public sealed class MonsterModCatalog
         Stat.EvasionRatingPlusPct, Stat.AccuracyRatingPlusPct, Stat.AlwaysCrit,
         Stat.LifeRegenerationRatePerMinutePct, Stat.RareMonsterModSpellDamageTakenPlusPctFinal, Stat.BaseDamageTakenPlusPct,
         Stat.MonsterBaseBlockPct, Stat.BaseCannotBeStunned, Stat.HitDamagePlusPctPer10PctMissingEnemyLife,
-        Stat.SelfTakeNoExtraDamageFromCriticalStrikes, Stat.AvoidImpalePct, Stat.CannotHaveLifeLeechedFrom,
+        Stat.SelfTakeNoExtraDamageFromCriticalStrikes, Stat.AvoidImpalePct, Stat.AvoidPoisonPct, Stat.AvoidBleedPct,
+        Stat.AvoidAllElementalStatusPct, Stat.CannotBeTaunted, Stat.CannotHaveLifeLeechedFrom,
         Stat.CannotHaveManaLeechedFrom, Stat.GlobalAlwaysHit, Stat.MonsterGrantsNoFlaskCharges,
         Stat.GlobalBleedOnHit, Stat.BleedingDamagePlusPct, Stat.BaseBleedDurationPlusPct, Stat.MonsterBleedingDamagePlusPctFinal,
         Stat.GlobalPoisonOnHit, Stat.BasePoisonDamagePlusPct, Stat.BasePoisonDurationPlusPct, Stat.MonsterPoisonDamagePlusPctFinal,
@@ -481,16 +492,16 @@ public sealed class MonsterModCatalog
         Stat.NumberOfChains, Stat.ProjectileChainFromTerrainChancePct,
         Stat.ProjectileDamagePlusPctMaxAsDistanceTravelledIncreases,
         Stat.CyclingDamageResistancePct, Stat.BaseActorScalePlusPct,
+        Stat.SelfWitherDurationPlusPct, Stat.Hexproof, Stat.ReflectHexesChancePct,
+        Stat.LifeLeechSpeedPlusPct, Stat.IgniteDamagePlusPct,
+        Stat.ActorScalePlusPctGrantedToPackMembersOnDeath, Stat.MaximumLifePlusPctGrantedToPackMembersOnDeath,
         MapHiddenLifeStat, MapHiddenDamageStat,
     };
 
-    /// <summary>Stats that only stop something the server does not do to monsters yet (curses, wither): true as they
-    /// stand. Each needs its effect when that system arrives. The chill, freeze and shock ones (of the Ice, of the
-    /// Tempest, Unstoppable, Mirrored) act through MonsterElementalAilments, the ignite one through MonsterIgnites.</summary>
-    public static readonly IReadOnlySet<uint> Vacuous = new HashSet<uint>
-    {
-        Stat.SelfWitherDurationPlusPct, Stat.Hexproof, Stat.ReflectHexesChancePct,
-    };
+    /// <summary>Stats that only stop something the server does not do to monsters yet: currently empty because
+    /// curses (<see cref="Stat.Hexproof"/>, <see cref="Stat.ReflectHexesChancePct"/>) and wither
+    /// (<see cref="Stat.SelfWitherDurationPlusPct"/>) are now modelled in Curses and HitDebuffs.</summary>
+    public static readonly IReadOnlySet<uint> Vacuous = new HashSet<uint>();
 
     /// <summary>Monster-buff aura mods whose buffs apply to the carrier and nearby allies/players (MonsterAuras.cs).</summary>
     static readonly HashSet<string> SupportedAuraMods =
@@ -515,6 +526,11 @@ public sealed class MonsterModCatalog
         "MonsterModLunarisTouched", "MonsterModSolarisTouched", "MonsterModArakaaliTouched",
         "MonsterModBrineKingTouched", "MonsterModTukohamaTouched", "MonsterModAbberathTouched",
         "MonsterModShakariTouched", "MonsterModInnocenceTouched", "MonsterModKitavaTouched",
+        "MonsterModBurningGroundOnDeath", "MonsterModBurningGroundOnDeathSanctum", "MonsterModBurningGroundTrail",
+        "MonsterModChilledGroundOnDeath", "MonsterModShockedGroundOnDeath", "MonsterModShockedGroundTrail",
+        "MonsterModApplyRandomMark",
+        "MonsterModStrongerMinions",
+        "MonsterModFlameBeacon", "MonsterModFrostBeacon", "MonsterModLightningBeacon",
     ];
 
     /// <summary>Whether a monster mod can be honoured (the pool's filter, and the PR's table). A mod with a buff, a
@@ -529,7 +545,6 @@ public sealed class MonsterModCatalog
         bool aura = m.BuffTemplate is not null;
         if (aura && !SupportedAuraMods.Contains(m.Id)) return Support.None;
         int modelled = m.Stats.Count(s => Modelled.Contains(s.Id)), vacuous = m.Stats.Count(s => Vacuous.Contains(s.Id));
-        // Hexproof and the like: every stat stops what the server never does, so the mod holds as it stands.
         if (modelled + vacuous == m.Stats.Count) return Support.Full;
         return modelled > 0 ? Support.Partial : Support.None;
     }

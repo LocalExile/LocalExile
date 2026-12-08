@@ -126,11 +126,15 @@ public static partial class Game
             {
                 AddTo(stats, Stat.MapPlayersNoRegenerationIncludingEs, map.Get(Stat.MapPlayersNoRegenerationIncludingEs));
                 AddTo(stats, Stat.CannotInflictExposure, map.Get(Stat.MapPlayerCannotExpose));
+                AddTo(stats, Stat.MapPlayerCannotRechargeEnergyShield, map.Get(Stat.MapPlayerCannotRechargeEnergyShield));
                 AddTo(stats, Stat.MapPlayerLifeAndEsRecoverySpeedPlusPctFinal,
                     map.Get(Stat.MapPlayerLifeAndEsRecoverySpeedPlusPctFinal));
                 AddTo(stats, Stat.MapPlayersSkillAreaOfEffectPlusPctFinal, map.Get(Stat.MapPlayersSkillAreaOfEffectPlusPctFinal));
                 AddTo(stats, Stat.MapPlayerMaximumLeechRatePlusPct, map.Get(Stat.MapPlayerMaximumLeechRatePlusPct));
                 AddTo(stats, Stat.BuffTimePassedPlusPctOnlyBuffCategory, map.Get(Stat.MapPlayerBuffTimePassedPlusPctOnlyBuffCategory));
+                // Valdo's Ritual map mod: read with is_in_ritual by PetrifiedBlood.RecoveryCeilingPct.
+                AddTo(stats, Stat.MapRitualCannotRecoverLifeOrEnergyShieldAboveXPct,
+                    map.Get(Stat.MapRitualCannotRecoverLifeOrEnergyShieldAboveXPct));
                 if (map.Get(Stat.MapPlayerActionSpeedPlusPctPerRecentSkillUse) != 0)
                     MarkLaterStep(player, PlayerStatStep.TailCritical);
             }
@@ -213,6 +217,9 @@ public static partial class Game
             if (GetIn(stats, Stat.LifeRegenerationPctPerMinuteIfPlayerMinionDiedRecently) is int minionDiedRegen and not 0
                 && player.RecentEvents.Happened(StatConditions.OwnedMinionDied, now))
                 AddTo(stats, Stat.LifeRegenerationRatePerMinutePct, minionDiedRegen);
+            LabBootEnchantMechanics.Apply(player, stats, now);
+            if (GetIn(stats, Stat.EnchantmentBootsAttackAndCastSpeedPlusPctFor4SecondsOnKill) != 0)
+                MarkLaterStep(player, PlayerStatStep.Rage);
             if (GetIn(stats, Stat.AttackAndCastSpeedPlusPctPerCorpseConsumedRecently) > 0)
             {
                 AddTo(stats, Stat.CastSpeedPlusPct, CorpsePactSpeed(player, stats, now));
@@ -338,12 +345,15 @@ public static partial class Game
                     return more == a.MoreEffectPct && secondary == a.SecondaryMoreEffectPct ? a
                         : a with { MoreEffectPct = more, SecondaryMoreEffectPct = secondary };
                 });
+            int tempestShieldEffect = GetIn(stats, Stat.TempestShieldBuffEffectPlusPct);
             bool hasSpecificHerald = GetIn(stats, Stat.HeraldOfAshBuffEffectPlusPct) != 0
                 || GetIn(stats, Stat.HeraldOfIceBuffEffectPlusPct) != 0
                 || GetIn(stats, Stat.HeraldOfThunderBuffEffectPlusPct) != 0
                 || GetIn(stats, Stat.HeraldOfLightBuffEffectPlusPct) != 0
                 || GetIn(stats, Stat.HeraldOfAgonyBuffEffectPlusPct) != 0;
-            Func<AuraCatalog.Aura, int>? effectForAura = !hasSpecificHerald ? null : aura => HeraldBuffEffectPct(aura, stats);
+            Func<AuraCatalog.Aura, int>? effectForAura = !hasSpecificHerald && tempestShieldEffect == 0
+                ? null
+                : aura => aura.EffectId == "TempestShield" ? tempestShieldEffect : HeraldBuffEffectPct(aura, stats);
             foreach (var (k, v) in AuraCatalog.RawStats(personalAuras, player.Pools.AuraEffectPct, SkillsFor(player), Stats,
                          heraldEffectPct, effectForAura).Concat(minionAuras.SelectMany(a => a.Stats)).ToList())
                 AddTo(stats, k, v);

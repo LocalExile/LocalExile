@@ -20,6 +20,12 @@
 # per class rig, so the Gateway reads the frame it needs instead of a constant. "animations" keeps its [length, earliest
 # contact] pairs, which projectiles and default attacks rely on. "clips" retains every clip's natural length, including
 # clips without a contact, and all named events as ordered millisecond lists; no skill-specific event names are selected.
+# For timing any action as the client plays it (11-skills.md §4): "views" lists every view the .ao chain defines (name ->
+# source clip, begin and end ms; the client plays many of them: the mace's Glacial Hammer combo starts with
+# attack_maul_01a, doublestrike_maul_01's first 566 ms), "melee" the Melee block's damage windows of each rig clip in ms
+# (ot_components.ao_melee_windows: an attack is not cancelled inside one), and "actStances" / "actActions" the ACT's own
+# entries per stance (stance -> parent, and each action's clips in `then` order, an @alias or a delete), which the
+# Gateway resolves through the stance's parents as the client does.
 # --cached-only never fetches missing assets from the client.
 #
 # .amd text (UTF-16 without a BOM): a version line, a count line, then per animation:
@@ -29,7 +35,8 @@
 import json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from ot_components import REPO, all_contacts, amd_of, extends_of, fetch, first_contact, read_text, rig_clips  # noqa: E402
+from ot_components import (REPO, all_contacts, amd_of, ao_melee_windows, extends_of, fetch, first_contact,  # noqa: E402
+                           read_text, rig_clips)
 import clientdb  # noqa: E402  (on the path through ot_components)
 
 
@@ -272,6 +279,67 @@ def single_skill_clips(text, animations):
     return result
 
 
+def act_actions(text):
+    """(stances, actions): every ACT stance with its parent stance (the root block is "Unarmed", parent None), and each
+    stance's own action entries: {"stance", "action", "ord", "animation"} per clip of the action's `then` sequence (a
+    combo: Glacial Hammer with a mace plays attack_maul_01a, attack_maul_01b and bash1_mace in turn), or one entry with
+    "alias" (the value "@Melee": the stance's own resolution of that action) or with neither (the value "delete"). A
+    value's first comma-separated name is the clip (the others are microtransaction alternatives); its attack_time
+    option is kept as "budget" (seconds: the client plays the clip over it and stretches only the rest, as for the
+    default attack). Entries a stance does not list come from its parent."""
+    tokens = act_tokens(text)
+    start = tokens.index("{")
+    stance_parent, actions = {"Unarmed": None}, []
+
+    def visit(body, name):
+        i = 0
+        while i < len(body):
+            if body[i:i + 1] == ["stance"] and body[i + 2:i + 3] == ["{"]:
+                child, end = body[i + 1], closing_brace(body, i + 2)
+                stance_parent.setdefault(child, name)
+                visit(body[i + 3:end], child)
+                i = end + 1
+            elif body[i] == "{":
+                i = closing_brace(body, i) + 1
+            elif re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", body[i]) and body[i + 1:i + 2] == ["="] \
+                    and body[i + 2:i + 3] and body[i + 2].startswith('"'):
+                action, values, j = body[i], [body[i + 2][1:-1]], i + 2
+                while True:
+                    while j < len(body) and body[j] != ";":
+                        j += 1
+                    if body[j + 1:j + 2] == ["then"] and body[j + 2:j + 3] and body[j + 2].startswith('"'):
+                        values.append(body[j + 2][1:-1])
+                        j += 2
+                        continue
+                    break
+                first = values[0].strip()
+                if first == "delete":
+                    actions.append({"stance": name, "action": action, "ord": 0, "animation": None, "alias": None,
+                                    "budget": None})
+                elif first.startswith("@"):
+                    actions.append({"stance": name, "action": action, "ord": 0, "animation": None, "alias": first[1:],
+                                    "budget": None})
+                else:
+                    for k, v in enumerate(values):
+                        clip, *options = [o.strip() for o in v.split(",")[0].split(":")]
+                        budget = next((float(o.partition("=")[2]) for o in options if o.startswith("attack_time=")), None)
+                        actions.append({"stance": name, "action": action, "ord": k, "animation": clip, "alias": None,
+                                        "budget": budget})
+                i = j + 1
+            else:
+                i += 1
+
+    visit(tokens[start + 1:closing_brace(tokens, start)], "Unarmed")
+    return [{"stance": s, "parent": p} for s, p in stance_parent.items()], actions
+
+
+def melee_windows(ao, animations, fetch_missing=True):
+    """{clip: [[begin ms, end ms], ...]}: each rig clip's Melee damage windows (ot_components.ao_melee_windows)."""
+    lengths = {a["name"]: a["length"] for a in animations}
+    return {name: [[round(b * lengths[name], 3), round(e * lengths[name], 3)] for b, e in spans]
+            for name, spans in ao_melee_windows(ao, fetch_missing=fetch_missing).items() if spans and name in lengths}
+
+
 def main():
     dest = sys.argv[sys.argv.index("--json") + 1] if "--json" in sys.argv else os.path.join(REPO, "data", "animation-contacts.json")
     fetch_missing = "--cached-only" not in sys.argv
@@ -291,13 +359,18 @@ def main():
         text = read_text(act)
         if text is None:
             raise ValueError(f"Missing character ACT asset: {act}")
+        views = ao_views(ao, fetch_missing=fetch_missing)
+        stance_rows, action_rows = act_actions(text)
         result[ao] = {"amd": amd, "act": act, "animations": contacts(animations), "positions": positions(animations),
                       "cancels": {a["name"]: next((t for e, t, _ in a["events"] if e == "lock_cancelling"), None)
                                   for a in animations if first_contact(a["events"]) is not None},
                       "contacts": every_contact(animations),
                       "indices": {a["name"]: i for i, a in enumerate(animations)},
                       "clips": named_clips(animations), "singleSkillClips": single_skill_clips(text, animations),
-                      "defaultAttack": default_attack_pools(text, animations, ao_views(ao, fetch_missing=fetch_missing))}
+                      "defaultAttack": default_attack_pools(text, animations, views),
+                      "views": {name: list(v) for name, v in views.items()},
+                      "melee": melee_windows(ao, animations, fetch_missing=fetch_missing),
+                      "actStances": stance_rows, "actActions": action_rows}
         print(f"{c['Name']}: {ao} -> {amd}, {len(result[ao]['animations'])} animations with a contact, "
               f"{len(result[ao]['defaultAttack'])} default attack stances", file=sys.stderr)
     with open(dest + ".tmp", "w", encoding="utf-8") as f:

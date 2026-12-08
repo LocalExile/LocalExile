@@ -156,6 +156,8 @@ public static partial class Game
         }
         else
             stats = ComposeMapAreaStats(request.Map?.Mods, request.Map?.Area is { TierStats: true } tiered ? tiered.Tier : 0, new Dictionary<uint, int>(), new HashSet<string>(), -1, deepwater);
+        // Any map's Synthesis extra mods, as MapAreaDisplayStats shows them, Atlas run or not.
+        if (request.Map is { } anyMap) AddSynthesisExtraMods(stats, anyMap.Area.Level, request.Seed);
         if (NativeAreaRules.TryGetValue(request.Area, out var rules))
             foreach (var (key, value) in rules)
                 stats[key] = Math.Max(value, stats.GetValueOrDefault(key));
@@ -176,7 +178,12 @@ public static partial class Game
         }
         else atlas = new Dictionary<uint, int>();
         var shown = ComposeMapDisplayStats(map.Mods, atlas);
-        if (map.Mods.Get(Stat.MapIsUnidentified) == 0) return shown;
+        // The Synthesis maps' extra mods show as the instance has them (MapAreaStats adds them the same way).
+        if (map.Mods.Get(Stat.MapIsUnidentified) == 0)
+        {
+            AddSynthesisExtraMods(shown, map.Area.Level, request.Seed);
+            return shown;
+        }
         // An unidentified map hides its explicit modifiers' lines but keeps the totals (quantity, rarity, pack size).
         var m = map.Mods;
         // The fragments always include map_is_unidentified here, so the flat Stats fallback is never used.
@@ -189,6 +196,7 @@ public static partial class Game
         hidden.Remove(Stat.MapIsUnidentified);
         foreach (uint key in EffectiveDisplayStats)
             if (shown.TryGetValue(key, out int total)) hidden[key] = total; else hidden.Remove(key);
+        AddSynthesisExtraMods(hidden, map.Area.Level, request.Seed);
         return hidden;
     }
 

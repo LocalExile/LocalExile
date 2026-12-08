@@ -1,6 +1,6 @@
 public static partial class Game
 {
-    internal sealed record UnearthCorpse(byte Level, int Maximum);
+    internal sealed record UnearthCorpse(byte Level, int Maximum, int LifePlusPct = 0);
 
     public sealed partial class ProjectileSession
     {
@@ -12,7 +12,8 @@ public static partial class Game
             if (corpse.Maximum <= 0 || Monsters.Find(BoneArcher) is not { Supported: true } variety
                 || !Player.Layout.WalkableFor(at.X, at.Y, 0)) return;
             Enqueue(() => SpawnSkillCorpse(Player, variety, corpse.Level, at, unearthCorpses,
-                corpse.Maximum, () => Active && Player.PlayerLife > 0, MonsterPlacement.Established));
+                corpse.Maximum, () => Active && Player.PlayerLife > 0, MonsterPlacement.Established,
+                lifePlusPct: corpse.LifePlusPct));
         }
     }
 }

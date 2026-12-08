@@ -12,7 +12,7 @@ public static partial class Game
     static int VaalWarchiefActivationRange(Player player, TotemState.Totem totem) =>
         TotemSources.TryGetValue(totem, out var source)
             && SkillsFor(player).EffectId(totem.Effect) == VaalAncestralWarchiefEffect
-            ? GolemStat(source.Skill.Stats, Stat.AncestorTotemParentActiviationRange) : 0;
+            ? ResolveAncestorTotemActivationRange(source.Skill.Stats) : 0;
 
     static bool VaalWarchiefInRange(Player player, TotemState.Totem totem, double now) =>
         VaalWarchiefActivationRange(player, totem) is > 0 and var range
@@ -93,7 +93,7 @@ public static partial class Game
     static bool EarthbreakerInRange(Player player, TotemState.Totem totem, double now)
     {
         var skill = SupportedSkill(player, totem.SkillId);
-        int range = GolemStat(skill.Stats, Stat.AncestorTotemParentActiviationRange);
+        int range = ResolveAncestorTotemActivationRange(skill.Stats);
         return range <= 0 || Dist(totem.At, player.Walk.Position(now)) <= range;
     }
 

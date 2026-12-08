@@ -328,7 +328,8 @@ public static partial class Game
         bool maledictionIgnite = playerIgnite
             && (UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectMaledictionStat) != 0
                 || ((playerStats?.GetValueOrDefault(Stat.IgnitedEnemiesHaveMalediction) ?? 0) != 0));
-        if (!target.Ignites.TryApply(settings, critical, now, e[Stat.AvoidIgnitePct],
+        if (!target.Ignites.TryApply(settings, critical, now,
+                ActorScale.Saturate((long)e[Stat.AvoidIgnitePct] + e[Stat.BaseAvoidIgnitePct] + e[Stat.AvoidAllElementalStatusPct]),
                 e[Stat.ImmuneToIgnite] != 0 || e[Stat.CannotBeIgnited] != 0, player.IgniteRandom,
                 flaskIgnitedTaken, out igniteDps,
                 player, malediction: maledictionIgnite)) return null;
@@ -496,7 +497,7 @@ public static partial class Game
                 if (lifeDamage > 0)
                     (m.Life, stageStarts) = owner is null ? TakeAreaDamageLocked(player.Area, m, lifeDamage, now)
                         : TakeOwnerDamageLocked(owner, m, lifeDamage);
-                m.Aggro = m.Life > 0;
+                if (!m.EntranceGrace) m.Aggro = m.Life > 0;
                 if (m.Life == 0)
                 {
                     if (owner is null) CaptureLootAilmentsAtDeath(m, now);

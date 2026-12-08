@@ -154,8 +154,8 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
 ### Elemental ailment extensions
 
 - Check the sent `virtual_action_speed_+%` and the frozen pose with the real client.
-  Open: the shatter visual (the packet that removes the corpse is not known), unique/boss thresholds, the monster
-  variety's own immunities and a native check of the proliferation radius's area scaling
+  Check the native shatter visual when corpse destruction coincides with the kill. Open items include unique/boss
+  thresholds, each monster variety's immunities and the proliferation radius's area scaling
   ([20](../docs/protocol/20-damage.md#outgoing-chill-freeze-and-shock-on-monsters)).
 - Compare Warden shock stacking, freeze buildup and ignite replacement with native buff timing and immunity.
 - Dedicated native buff icons and source/threshold/conditional-immunity parity before a general ailment engine;
@@ -175,9 +175,8 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   costs, death/resurrection and slow destination loading ([27](../docs/protocol/27-vaal-souls.md)).
   Validate the [modular Behemoth candidate](../docs/game/behemoth.md) natively; other Vaal executors and official
   distribution/capacity parity remain open.
-  Vaal minion casts linked to a totem, trap or mine support still need a proxy executor.
   Check Vaal Sweep push reach, Vaal Lightning Warp timing and Warchief's slam coverage with the client.
-  Vaal Animate Weapon, full ascended special attacks and minion stance targeting remain open.
+  Verify the ascended Dominance Sunder stages, Absolution's emergence and the official sentinel AI cadence.
 
 ### Death screen variants
 

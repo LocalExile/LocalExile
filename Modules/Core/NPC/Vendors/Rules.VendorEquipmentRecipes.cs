@@ -1,8 +1,41 @@
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core;
 
 
 sealed partial class VendorRecipes
 {
+    // A gem's element: SkillGems.GemVariants → GemEffects.GemTags → GemTags.Id (fire, cold, lightning, chaos, physical).
+    // Every skill gem's base type carries only ["default", "gem"] (item_types.tags), so the element cannot come from the type.
+    static object? gemTagRevision;
+    static Dictionary<int, string[][]> gemVariantTags = [];
+    static readonly object gemTagGate = new();
+
+    /// <summary>Whether this gem item's variant carries a GemTags tag (its element, "fire" …), by the gem's own variant.</summary>
+    static bool GemHasTag(ItemCatalog.BaseType type, int variant, string tag)
+    {
+        lock (gemTagGate)
+        {
+            if (!Equals(gemTagRevision, ClientTables.CacheKey))
+            {
+                var next = new Dictionary<int, string[][]>();
+                if (ClientTables.Has("SkillGems") && ClientTables.Has("GemEffects") && ClientTables.Has("GemTags"))
+                {
+                    string[] ids = [.. ClientTables.Table("GemTags").Select(r => r.Text("Id") ?? "")];
+                    var effects = ClientTables.Table("GemEffects");
+                    foreach (var gem in ClientTables.Table("SkillGems"))
+                        if (gem.IntOrNull("BaseItemTypesKey") is int baseRow && baseRow >= 0)
+                            next.TryAdd(baseRow, [.. gem.Ints("GemVariants").Select(v => v >= 0 && v < effects.Count
+                                ? effects[v].Ints("GemTags").Where(t => t >= 0 && t < ids.Length).Select(t => ids[t]).ToArray()
+                                : Array.Empty<string>())]);
+                }
+                gemVariantTags = next; gemTagRevision = ClientTables.CacheKey;
+            }
+        }
+        // The variant the client uses: an index outside the list is the normal gem (ItemCatalog.GemType.Variant).
+        return gemVariantTags.TryGetValue(type.Row, out var variants) && variants.Length > 0
+            && variants[variant > 0 && variant < variants.Length ? variant : 0].Contains(tag, StringComparer.Ordinal);
+    }
+
     void CraftEquipment(List<Ingredient> pool, List<Item> rewards, List<string> recipes, Random rng,
         Func<string, int, bool> has, Func<string, int, bool> spend)
     {
@@ -34,7 +67,9 @@ sealed partial class VendorRecipes
         }
         foreach (var (a, b, output) in new[] { ("Amber Amulet", "Lapis Amulet", "Agate Amulet"),
                      ("Jade Amulet", "Lapis Amulet", "Turquoise Amulet"), ("Amber Amulet", "Jade Amulet", "Citrine Amulet") })
-            while (Find(i => i.Type.Name == a) is { } first && Find(i => i.Type.Name == b) is { } second && has("Orb of Transmutation", 1))
+            while (Find(i => i.Type.Name == a && i.Item.Rarity != ItemRarity.Unique) is { } first
+                && Find(i => i.Type.Name == b && i.Item.Rarity != ItemRarity.Unique) is { } second
+                && has("Orb of Transmutation", 1))
             {
                 spend("Orb of Transmutation", 1);
                 var source = first.Item.ItemLevel <= second.Item.ItemLevel ? first : second;
@@ -69,16 +104,17 @@ sealed partial class VendorRecipes
         {
             if (weapon.Left == 0) continue;
             bool caster = weapon.Type.Class is "Wand" or "Sceptre" or "Staff" or "Rune Dagger";
-            if (weapon.Item.Rarity == ItemRarity.Normal && caster)
+            bool oneHandCaster = weapon.Type.Class is "Wand" or "Sceptre" or "Rune Dagger";
+            if (weapon.Item.Rarity == ItemRarity.Normal && oneHandCaster)
                 foreach (var (tag, name) in new[] { ("physical", "Lithomancer's"), ("fire", "Flame Shaper's"), ("cold", "Frost Singer's"),
                              ("lightning", "Thunderhand's"), ("chaos", "Mad Lord's") })
                 {
-                    var gems = QualitySubset(pool.Where(i => i.Left > 0 && i.Item.Quality > 0 && i.Type.Components.Contains("SkillGem") && i.Type.Tags.Contains(tag)).ToList());
-                    var mod = _catalog.Mods.All.FirstOrDefault(m => m.Name == name && m.Domain == 1 && m.WeightFor(weapon.Type.Tags) > 0);
-                    if (gems is not { Count: >= 2 } || mod is null) continue;
-                    var rolled = WithMod(weapon, mod);
-                    rolled = rolled with { Mods = rolled.Mods.Select(m => m.Hash == mod.Hash ? m with { Values = m.Values.Select(_ => 1).ToArray() } : m).ToArray() };
-                    rewards.Add(rolled); Consume("+1 spell gem weapon", [weapon, .. gems]); break;
+                    // The gems' element comes from their own GemTags (see GemHasTag); one gem of 40% quality is enough.
+                    var gems = QualitySubset(pool.Where(i => i.Left > 0 && i.Item.Quality > 0 && GemHasTag(i.Type, i.Item.GemVariant, tag)).ToList());
+                    var mod = _catalog.Mods.All.FirstOrDefault(m => m.Name == name && m.Domain == 1 && m.WeightFor(weapon.Type.Tags) > 0
+                        && m.Stats.Count > 0 && m.RangeAt(0).Min == 1 && m.RangeAt(0).Max == 1);
+                    if (gems is not { Count: >= 1 } || mod is null) continue;
+                    rewards.Add(WithMod(weapon, mod)); Consume("+1 spell gem weapon", [weapon, .. gems]); break;
                 }
             if (weapon.Left == 0) continue;
             if (has("Blacksmith's Whetstone", 1))
@@ -110,8 +146,9 @@ sealed partial class VendorRecipes
                     .FirstOrDefault(m => m is not null && tiers.Contains(m));
                 if (current is null && weapon.Item.Rarity != ItemRarity.Normal) continue;
                 int index = current is null ? -1 : tiers.IndexOf(current);
-                if (index == tiers.Count - 2) continue; // next-to-top tier cannot be upgraded by the recipe
-                var next = tiers[index == tiers.Count - 1 ? 0 : index + 1];
+                int maxIndex = stat == Stat.LocalMinimumAddedPhysicalDamage ? tiers.Count - 2 : tiers.Count - 3;
+                if (index >= maxIndex) continue; // physical caps at T2 (Flaring excluded); elemental caps at T3 (T1–T2 excluded)
+                var next = tiers[index + 1];
                 if (next.Level > weapon.Item.ItemLevel) continue;
                 rewards.Add(WithMod(weapon, next)); spend("Orb of Augmentation", 1); Consume("flat attack damage weapon", weapon, flask); break;
             }
@@ -135,7 +172,7 @@ sealed partial class VendorRecipes
     void FlaskRecipes(List<Ingredient> pool, List<Item> rewards, List<string> recipes, Random rng,
         Func<string, int, bool> has, Func<string, int, bool> spend)
     {
-        foreach (var group in pool.Where(i => i.Left > 0 && i.Type.Class is "LifeFlask" or "ManaFlask" or "HybridFlask")
+        foreach (var group in pool.Where(i => i.Left > 0 && i.Item.Rarity != ItemRarity.Unique && i.Type.Class is "LifeFlask" or "ManaFlask" or "HybridFlask")
                      .GroupBy(i => i.Item.TypeHash))
         {
             var list = group.ToList();

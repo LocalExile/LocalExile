@@ -5,7 +5,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
-- Eldritch pinnacle-presence implicits on player equipment apply within 80 cells of a living hostile pinnacle boss.
+- Eldritch pinnacle-presence implicits on player equipment apply within 80 cells of a living hostile pinnacle boss,
+  and fifth-slot flask lockout blocks using a flask in slot 5 (verified live).
 - Ground items belong to the area instance and stay across logouts, disconnects and crashes; drops play native audio.
   Docs: [13](../docs/protocol/13-items.md) §5.
 - Life and mana flasks: recovery over time, flask mods, queueing, full-pool refusal and the drinking sound.
@@ -35,6 +36,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [15](../docs/protocol/15-progression.md) §3, [drop data](../docs/dev/drop-data-schema.md).
 - Stacked Decks: right-click draws one card to the cursor; Ctrl + right-click draws one into the inventory and names it
   in chat, Shift + right-click drops one on the ground (C→S 0x57 flag 1 / 2, from inventory or stash).
+- Volatile Vaal Orb: unique equipment is destroyed or corrupted with its explicits rolled past their ranges.
+  Docs: [13](../docs/protocol/13-items.md), "Vaal Orb and corruption".
 
 ## Partly working
 
@@ -83,7 +86,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Not checked live: ground immunities, bleeding removal on warcry, Assassin's Mark after this change.
   Not read yet: nearby-enemy auras, reflect, Unholy Might, Conflux, damage against ailing enemies,
   damage over time with attacks and the weapon-local ailment stats.
-- Item modifier effect and affix-cap implicits. Docs: [13](../docs/protocol/13-items.md), "Item modifier effect".
+- Item modifier effect and affix-cap implicits, plus tagged explicit-modifier magnitude scaling (live client check
+  pending for tagged scalers). Docs: [13](../docs/protocol/13-items.md), "Item modifier effect".
+- Eldritch unique-enemy-presence implicits on player equipment gate on a living hostile unique enemy within 80 cells;
+  combat flask affixes cover shock/burning cleanse, low-life/low-mana instant recovery, life recovery on mana flask
+  use, kill-charge multipliers, and Life Flask Onslaught (live client verification pending).
 - Utility-flask orbs replace enchantments. Instilling supports automatic use on Bleed, Poison or full charges.
   Docs: [13](../docs/protocol/13-items.md), "Enkindling Orb and Instilling Orb".
 - Tinctures (#564): flask-belt placement, drops, toggle activation/deactivation, Mana Burn / Weeping Wounds drain,
@@ -132,8 +139,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Gemcutter's Prism** (not checked live). Docs: [13](../docs/protocol/13-items.md), "Gemcutter's Prism".
 - **Ancient Orb** (not checked live). Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch
   rerolls".
-- **Orb of Chance** (local rule). Docs: [13](../docs/protocol/13-items.md), "Orb of Chance",
-  [admission](../docs/re/chance-coe.md).
+- **Orb of Chance** (local rule): upgrades Normal bases into chanceable Uniques weighted by `ItemDrops.UniqueWeight`
+  (excludes Synthesised/Fractured/encounter-only/Replica/Foulborn/corrupted/mirrored; refuses Eldritch implicits).
+  Docs: [13](../docs/protocol/13-items.md), "Orb of Chance", [admission](../docs/re/chance-coe.md).
 - **Vaal Orb and corruption** (fresh client check pending): full 3.29 retail outcomes across gems, equipment (normal
   through unique, 3.29 white-to-coloured socket corruption, `GenerationType = 5` implicits, one of several implicits
   replaced, metamod-respecting 6-affix rare bricks with 1/36 max-link), maps/MapKeys (map implicit, 8-mod, reroll with
@@ -206,7 +214,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Anointing clears the foresight.
 - Labyrinth Divine Font crafting (0x246/0x2a2/0x245/0x247/0x2a3) and bench craft award toasts (0x1d6) are wired.
   The font opens its window with S→C 0x7b kind 7 after Izaro (verified live 2026-12-04: window shown,
-  +3% quality applied). Docs: [21](../docs/protocol/21-hideouts.md).
+  +3% quality applied). Its result pick is 1-based and 0 declines, keeping the gem (verified live 2026-12-02).
+  Izaro drops Treasure Keys that open Izaro's Treasure chests after the fight (verified live).
+  Argus spawns in his secret room and drops one key (verified live). Docs: [21](../docs/protocol/21-hideouts.md).
 - **Orb of Fusing** (verified live). Docs: [13](../docs/protocol/13-items.md), "Orb of Fusing".
 - Currency metamods: prefix/suffix locks and attack/caster restrictions.
   Docs: [13](../docs/protocol/13-items.md), "Currency metamod protection".
@@ -221,7 +231,18 @@ Part of [Status](../Status.md); what to build next in this area is in
   ordinary unique, recipes skip them, and Grasping Coffers and the Hive Colony twins (a Breach unique) drop them.
   Docs: [13](../docs/protocol/13-items.md) §2e.
 
+- Vendor recipes, bench, crafting and item lifecycle: Resistance Ring colours, `+1 spell gem weapon`, flat-damage
+  upgrade, unique-recipe ilvl/implicits and gambling unique drop levels match retail; bench `Action 7` and link/colour
+  crafts guard flasks, tinctures, `Unmodifiable` bases, unidentified items and socketed gems; weapon swap preserves
+  per-set skill bars; currency refuses unidentified targets, respects Jeweller's ilvl cap and Fusing guards, and
+  supports Delve Resonators; "of Warding" removes curses, "of Interference/Obstruction/Occlusion" applies Hinder, and
+  town/hideout equip refills flasks; stash operations require an open panel; cluster socket placement/connectivity,
+  3.29 Gold Respec (5× Ascendancy / 1× Descendancy) and Pantheon soul league flags are wired.
+  Code: `Rules.VendorEquipmentRecipes.cs`, `Rules.VendorRecipes.cs`, `Gambling.cs`, `BenchCrafting.cs`,
+  `CurrencyEffects.cs`, `SkillBarLayout.cs`, `Items.cs`, `Stash.cs`, `RecoveryAdmission.cs`, `PassiveTree.cs`,
+  `PantheonModule.cs`.
+
 ## Not working yet
 
-- Most uniques and special mods (#60) and chancing to a unique; currency beyond the orbs above; support gems and links.
+- Most uniques and special mods (#60); currency beyond the orbs above; support gems and links.
   Docs: [13](../docs/protocol/13-items.md), "Open".

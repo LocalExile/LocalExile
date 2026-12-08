@@ -42,6 +42,8 @@ public static partial class MapStrongboxes
         public string? Unique { get; init; }
         /// <summary>Optional pack-pool area id for guard spawns in biome-populated instances where <c>Packs.For(Layout.Id)</c> is empty.</summary>
         public string? PackArea { get; init; }
+        /// <summary>True once guard/wave spawning has been initiated for this open cycle, so Tick will not deadlock if all guards fail to spawn.</summary>
+        public bool SpawningStarted { get; init; }
 
         [System.Text.Json.Serialization.JsonIgnore]
         public IReadOnlyList<ItemMod> Explicits => [.. Mods.Select(m => new ItemMod(ModSection.Explicit, m.Hash, m.Values))];
@@ -65,7 +67,7 @@ public static partial class MapStrongboxes
     sealed class Area
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
-        public List<Box>? Boxes;
+        public volatile List<Box>? Boxes;
         // Each box as the area's clients were last shown it (its object is the area's, created once per change).
         public readonly Dictionary<uint, Box> Shown = [];
         /// <summary>The closed glow each box wears (box id → effect id and art): the object is the area's, created once
@@ -76,6 +78,44 @@ public static partial class MapStrongboxes
     }
     static readonly Store<InstanceState, Area> Areas = new();
     static readonly Store<Player, HashSet<uint>> Presented = new();
+
+    // Must be called while holding area.Gate: deserializes saved boxes and seeds Shown from live area objects so
+    // already-created strongboxes stay clickable and open in place after an in-area module hot-reload.
+    static List<Box> LoadSavedLocked(Player player, Area area, string saved)
+    {
+        var boxes = JsonSerializer.Deserialize<List<Box>>(saved) ?? [];
+        foreach (var box in boxes)
+            if (player.Area.Objects.Has(box.Id)) area.Shown[box.Id] = box;
+        area.Boxes = boxes;
+        return boxes;
+    }
+
+    // Lock-free fast path when already populated; on an in-area hot-reload, loads saved boxes exclusively under
+    // area.Gate so area.Boxes and area.Shown are never mutated outside area.Gate.
+    static ValueTask<Area?> EnsureAreaAsync(Player player)
+    {
+        if (player.Instance is not { } instance) return ValueTask.FromResult<Area?>(null);
+        if (Areas.TryGetValue(instance, out var existing) && existing.Boxes is not null)
+            return ValueTask.FromResult<Area?>(existing);
+        if (!instance.ContentState.ContainsKey(SaveKey)) return ValueTask.FromResult<Area?>(null);
+        return LoadAreaAsync(player, instance);
+    }
+
+    static async ValueTask<Area?> LoadAreaAsync(Player player, InstanceState instance)
+    {
+        var area = Areas.GetOrCreateValue(instance);
+        await area.Gate.WaitAsync();
+        try
+        {
+            if (area.Boxes is null)
+            {
+                if (!instance.ContentState.TryGetValue(SaveKey, out string? saved)) return null;
+                LoadSavedLocked(player, area, saved);
+            }
+            return area;
+        }
+        finally { area.Gate.Release(); }
+    }
 
     public static void Opening(MapOpening request)
     {
@@ -243,7 +283,14 @@ public static partial class MapStrongboxes
         instance.PlayersExcept(preferred.Id).Prepend(preferred)
             .FirstOrDefault(p => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance) && p.Connection.PlayerSent);
 
-    public readonly record struct SpawnRequest(int X, int Y, StrongboxCatalog.Contents? Kind, int Level, MapMods Mods, string? PackArea = null);
+    public readonly record struct SpawnRequest(int X, int Y, StrongboxCatalog.Contents? Kind, int Level, MapMods Mods, string? PackArea = null)
+    {
+        /// <summary>A unique box placed by its map (UniqueChests Id: Oba's ObaChest1-3), not rolled.</summary>
+        public string? Unique { get; init; }
+        /// <summary>A strongbox type by its Chests Id, and the rarity it has (a map's own fixed boxes).</summary>
+        public string? TypeId { get; init; }
+        public byte? Rarity { get; init; }
+    }
 
     static StrongboxCatalog.Definition? PickKind(StrongboxCatalog.Contents kind, int level, bool hardMode, MapMods mods, Random random)
     {
@@ -271,11 +318,11 @@ public static partial class MapStrongboxes
         {
             if (area.Boxes is null)
             {
-                if (player.Instance.ContentState.TryGetValue(SaveKey, out string? saved))
-                    area.Boxes = JsonSerializer.Deserialize<List<Box>>(saved) ?? [];
-                else
-                    area.Boxes = [];
+                area.Boxes = player.Instance.ContentState.TryGetValue(SaveKey, out string? saved)
+                    ? LoadSavedLocked(player, area, saved)
+                    : [];
             }
+            var boxes = area.Boxes;
             bool hardMode = LeagueFor(player).HardMode;
             var modCatalog = ItemsFor(player).Mods;
             int added = 0;
@@ -286,11 +333,29 @@ public static partial class MapStrongboxes
                 var mods = req.Mods;
                 bool corrupted = mods.Get(Stat.MapStrongboxesAreCorrupted) != 0;
                 Box box;
-                if (req.Kind is null
+                if (req.Unique is { } uniqueId && StrongboxCatalog.FindUnique(uniqueId) is { } fixedUnique
+                    && StrongboxCatalog.All.FirstOrDefault(t => t.Row == fixedUnique.ChestRow) is { } fixedType)
+                {
+                    box = new(player.Instance.World.TakeObjectId(), boxes.Count, req.X, req.Y, fixedType.Id)
+                    {
+                        Unique = fixedUnique.Id, Rarity = 3, Corrupted = corrupted, PackArea = req.PackArea,
+                        Mods = Kept(fixedUnique.ModRows.Select(r => modCatalog.Row(r)?.Roll(ModSection.Explicit, random)).OfType<ItemMod>()),
+                    };
+                }
+                else if (req.TypeId is { } typeId && StrongboxCatalog.All.FirstOrDefault(t => t.Id == typeId) is { } fixedKind)
+                {
+                    byte rarity = req.Rarity ?? (fixedKind.Rollable ? StrongboxMods.RollRarity(mods, random) : (byte)0);
+                    box = new(player.Instance.World.TakeObjectId(), boxes.Count, req.X, req.Y, fixedKind.Id)
+                    {
+                        Rarity = rarity, Mods = Kept(StrongboxMods.Roll(modCatalog, fixedKind, rarity, level, mods, random)),
+                        Corrupted = corrupted, PackArea = req.PackArea,
+                    };
+                }
+                else if (req.Kind is null
                     && random.NextDouble() * 100 < UniqueChance * Math.Max(0, 100 + mods.Get(Stat.MapStrongboxesChanceToBeUniquePlusPct)) / 100.0
                     && StrongboxCatalog.RollUnique(level, random) is { } special)
                 {
-                    box = new(player.Instance.World.TakeObjectId(), area.Boxes.Count, req.X, req.Y, special.Type.Id)
+                    box = new(player.Instance.World.TakeObjectId(), boxes.Count, req.X, req.Y, special.Type.Id)
                     {
                         Unique = special.Unique.Id, Rarity = 3, Corrupted = corrupted, PackArea = req.PackArea,
                         Mods = Kept(special.Unique.ModRows.Select(r => modCatalog.Row(r)?.Roll(ModSection.Explicit, random)).OfType<ItemMod>()),
@@ -302,12 +367,12 @@ public static partial class MapStrongboxes
                     if (type is null) continue;
                     byte rarity = type.Rollable ? StrongboxMods.RollRarity(mods, random) : (byte)0;
                     var rolled = StrongboxMods.Roll(modCatalog, type, rarity, level, mods, random);
-                    box = new(player.Instance.World.TakeObjectId(), area.Boxes.Count, req.X, req.Y, type.Id)
+                    box = new(player.Instance.World.TakeObjectId(), boxes.Count, req.X, req.Y, type.Id)
                     {
                         Rarity = rarity, Mods = Kept(rolled), Corrupted = corrupted, PackArea = req.PackArea,
                     };
                 }
-                area.Boxes.Add(box);
+                boxes.Add(box);
                 created.Add(box);
                 added++;
             }
@@ -325,26 +390,32 @@ public static partial class MapStrongboxes
 
     public static async Task Enter(Player player)
     {
-        bool fixedUniqueMap = StrongboxCatalog.HasFixedUniqueMapChests(player.Layout.Id);
-        if (player.Instance is null || IsNonCombatHub(player) || player.Layout.Walkable is null
-            || (!fixedUniqueMap && !AllowsRandomLeagueEncounters(player) && AreaMods(player).Get(CountStat) <= 0 && !HasVessels(player))) return;
+        if (player.Instance is null || IsNonCombatHub(player) || player.Layout.Walkable is null) return;
+        // Boxes the area already keeps (a map's own, placed by SpawnAt: Oba's treasure room) are shown to every
+        // newcomer, re-entrant and, after a module reload, again from the instance's save, even where nothing rolls;
+        // so are the unique maps' fixed objective chests and the Vaal vessels.
+        bool rolls = AllowsRandomLeagueEncounters(player) || AreaMods(player).Get(CountStat) > 0;
+        bool kept = player.Instance.ContentState.ContainsKey(SaveKey);
+        if (!rolls && !kept && !StrongboxCatalog.HasFixedUniqueMapChests(player.Layout.Id) && !HasVessels(player)) return;
         var area = Areas.GetOrCreateValue(player.Instance);
         await area.Gate.WaitAsync();
         try
         {
-            if (area.Boxes is null)
+            var boxes = area.Boxes;
+            if (boxes is null)
             {
                 if (player.Instance.ContentState.TryGetValue(SaveKey, out string? saved))
-                    area.Boxes = JsonSerializer.Deserialize<List<Box>>(saved) ?? [];
+                    boxes = LoadSavedLocked(player, area, saved);
                 else
                 {
-                    area.Boxes = Plan(player);
+                    boxes = Plan(player);
+                    area.Boxes = boxes;
                     Keep(player, area);
                 }
             }
-            if (EnsureUniqueMapChests(player, area.Boxes))
+            if (EnsureUniqueMapChests(player, boxes))
                 Keep(player, area);
-            foreach (var box in area.Boxes) await Present(player, box);
+            foreach (var box in boxes) await Present(player, box);
         }
         finally { area.Gate.Release(); }
     }
@@ -457,7 +528,7 @@ public static partial class MapStrongboxes
         }
         IReadOnlyList<string> desiredIds = areaId switch
         {
-            "MapWorldsTortureChamberUnique" => StrongboxCatalog.ObaChests,
+            // Oba's Cursed Trove: UniqueMapFloors places his three boxes and the two rare Ornate ones in the treasure room.
             "MapWorldsPromenadeUnique" => PickGrandmasterCaches(player.Seed),
             _ => [],
         };
@@ -653,6 +724,8 @@ public static partial class MapStrongboxes
         if (!replace && shown.Contains(box.Id)) return;
         if (StrongboxCatalog.Find(box.Type) is not { } type) return;
         var area = Areas.GetOrCreateValue(player.Instance);
+        // After a module reload Shown is empty, but the area still holds the box it created: keep that one.
+        if (!area.Shown.ContainsKey(box.Id) && player.Area.Objects.Has(box.Id)) area.Shown[box.Id] = box;
         if (!area.Shown.TryGetValue(box.Id, out var was) || !ReferenceEquals(was, box))
         {
             if (was is not null)
@@ -775,7 +848,7 @@ public static partial class MapStrongboxes
 
     public static async Task<bool> Use(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
-        if (!Areas.TryGetValue(player.Instance, out var area) || area.Boxes?.FirstOrDefault(b => b.Id == use.TargetId) is not { } box) return false;
+        if (await EnsureAreaAsync(player) is not { } area || area.Boxes?.FirstOrDefault(b => b.Id == use.TargetId) is not { } box) return false;
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return true;
         if (box.Phase != 0)
         {
@@ -811,7 +884,7 @@ public static partial class MapStrongboxes
     /// <summary>GameEvents.ChestsOpened: a warcry that opens nearby chests opens the closed boxes in its radius.</summary>
     public static async Task OpenNear(Player player, (int X, int Y) at, int radius)
     {
-        if (player.Instance is null || !Areas.TryGetValue(player.Instance, out var area) || area.Boxes is null) return;
+        if (await EnsureAreaAsync(player) is not { Boxes: not null } area) return;
         await area.Gate.WaitAsync();
         try
         {
@@ -883,7 +956,7 @@ public static partial class MapStrongboxes
             dropAt = Math.Max(now.AddSeconds(DropFrames(Daemons(player, dropType, box).Select(d => d.Daemon)) / FramesPerSecond).Ticks,
                 waves.Select(w => w.AtTicks).DefaultIfEmpty(0).Max());
         }
-        box = ReleaseWaves(box with { Phase = 1, Pending = [], DropAtTicks = dropAt, Waves = [.. arrivals.Concat(waves).OrderBy(w => w.AtTicks)] }, now);
+        box = ReleaseWaves(box with { Phase = 1, SpawningStarted = true, Pending = [], DropAtTicks = dropAt, Waves = [.. arrivals.Concat(waves).OrderBy(w => w.AtTicks)] }, now);
         area.Boxes![box.Index] = box;
         Keep(player, area);
         await AdvanceAchievementCounter(player, "DeepwaterAdditionalLeagues1_2");
@@ -1048,7 +1121,16 @@ public static partial class MapStrongboxes
         while (box.Pending.Count > 0 && !player.Closed && !player.LeavingArea)
         {
             var spawn = box.Pending[0];
-            if (Monsters.Find(spawn.Variety.ToString()) is not { } variety) return;
+            if (Monsters.Find(spawn.Variety.ToString()) is not { } variety)
+            {
+                // A guard the catalog does not have can never be spawned: the box must not wait for it for ever
+                // (Tick holds the drop while anything is pending).
+                box.Pending.RemoveAt(0);
+                Keep(player, area);
+                Console.WriteLine($"[map-content] strongbox 0x{box.Id:x}: guard variety {spawn.Variety} is not in the catalog, skipped");
+                continue;
+            }
+            if (player.Closed || player.LeavingArea) break;
             uint id = await SpawnMonster(player, variety, level, spawn.Rarity, spawn.X, spawn.Y,
                 unrisen: false, alone: false, extraMods: extraMods, owned: (_, monster) =>
                 {
@@ -1056,7 +1138,16 @@ public static partial class MapStrongboxes
                     // Item quantity of the guards' own drops, as the Sulphite enrage's (UtilityFlasks.ItemQuantityFactor).
                     if (quantity != 0) monster.EncounterStats = new Dictionary<uint, int> { [MapSulphite.EnragedQuantity] = quantity * 100 };
                 });
-            if (id == 0) return;
+            if (id == 0)
+            {
+                // Transient disconnect/area-leave: preserve Pending[0] for the next live tick/member instead of discarding it.
+                if (player.Closed || player.LeavingArea) break;
+                // Permanent spawn refusal while the player is still active: skip so the box does not wait forever.
+                box.Pending.RemoveAt(0);
+                Keep(player, area);
+                Console.WriteLine($"[map-content] strongbox 0x{box.Id:x}: guard {variety.Id} was not spawned, skipped");
+                continue;
+            }
             await SummonEffect(player, spawn.X, spawn.Y);
             box.Guards.Add(id);
             box.Pending.RemoveAt(0);
@@ -1068,7 +1159,7 @@ public static partial class MapStrongboxes
     /// waiting wave of the opened boxes and spawn it now.</summary>
     internal static async Task SpawnWavesNow(Player player)
     {
-        if (player.Instance is null || !Areas.TryGetValue(player.Instance, out var area) || area.Boxes is null) return;
+        if (await EnsureAreaAsync(player) is not { Boxes: not null } area) return;
         await area.Gate.WaitAsync();
         try
         {
@@ -1093,7 +1184,7 @@ public static partial class MapStrongboxes
     /// still applies: a box drops only once its guards are dead.</summary>
     internal static async Task DropNow(Player player)
     {
-        if (player.Instance is null || !Areas.TryGetValue(player.Instance, out var area) || area.Boxes is null) return;
+        if (await EnsureAreaAsync(player) is not { Boxes: not null } area) return;
         await area.Gate.WaitAsync();
         try
         {
@@ -1110,7 +1201,7 @@ public static partial class MapStrongboxes
 
     public static async Task Tick(Player player)
     {
-        if (!Areas.TryGetValue(player.Instance, out var area) || area.Boxes is not { } boxes || player.Closed || player.LeavingArea) return;
+        if (player.Closed || player.LeavingArea || await EnsureAreaAsync(player) is not { Boxes: { } boxes } area) return;
         if (area.Zones.Count > 0 || ZoneShare.TryGetValue(player, out var share) && share.Dps > 0
             || Game.HasGroundContact(player, Game.GroundContactSource.Strongbox)) TickZones(player, area);
         if (!boxes.Any(b => b.Phase == 1)) return;
@@ -1130,7 +1221,7 @@ public static partial class MapStrongboxes
                 // The drop waits for every guard to die (chest_delay_drops_until_daemons_finish): no branch drops
                 // while a wave is still unspawned, a spawn still pending, or a guard still standing. DropAtTicks is
                 // only an extra minimum floor on top of that gate.
-                if (prior.Pending.Count > 0 || prior.Waves.Count > 0 || prior.Guards.Count == 0) continue;
+                if (prior.Pending.Count > 0 || prior.Waves.Count > 0 || (!prior.SpawningStarted && prior.Guards.Count == 0)) continue;
                 if (prior.Guards.Any(id => player.Area.Monsters.TryGetValue(id, out var m) && !m.Dead && m.Life > 0)) continue;
                 if (prior.DropAtTicks > 0 && DateTime.UtcNow.Ticks < prior.DropAtTicks) continue;
                 if (!player.Instance.SetState($"Ambush/rewards/{prior.Index}/{prior.Cycle}")) continue;
@@ -1151,7 +1242,7 @@ public static partial class MapStrongboxes
                         ? StrongboxMods.Stat(ItemsFor(player).Mods, type, opened.Explicits, "strongbox_close_after_opening_chance") : 0);
                 if (ClosesAgain(close, AreaRng(player)))
                 {
-                    var closed = opened with { Phase = 0, Cycle = opened.Cycle + 1, Guards = [], Waves = [] };
+                    var closed = opened with { Phase = 0, Cycle = opened.Cycle + 1, Guards = [], Waves = [], SpawningStarted = false };
                     if (!player.HasClient || !player.Frames.Running)
                     {
                         area.Boxes[prior.Index] = closed;
@@ -1216,8 +1307,11 @@ public static partial class MapStrongboxes
 
     public static void Describe(Player player, JsonObject state)
     {
-        if (!Areas.TryGetValue(player.Instance, out var area) || area.Boxes is null) return;
-        state["strongboxes"] = JsonSerializer.SerializeToNode(area.Boxes);
+        if (player.Instance is not { } instance) return;
+        if (Areas.TryGetValue(instance, out var area) && area.Boxes is { } boxes)
+            state["strongboxes"] = JsonSerializer.SerializeToNode(boxes);
+        else if (instance.ContentState.TryGetValue(SaveKey, out string? saved))
+            state["strongboxes"] = JsonNode.Parse(saved);
     }
 
     public static void Leave(Player player)

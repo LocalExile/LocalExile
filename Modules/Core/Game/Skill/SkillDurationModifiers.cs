@@ -4,6 +4,7 @@
 /// inputs; this does not give a minion's own skills or buffs the owner's skill duration.</summary>
 public static class SkillDurationModifiers
 {
+    static readonly string[] DurationInputs = ["base_ms", "increased", "more_product"];
     public const uint IncreasedDuration = Stat.SkillEffectDurationPlusPct;
 
     /// <summary>What a duration belongs to, for the increases scoped to it (<see cref="Seconds(int, Func{string, int},
@@ -50,13 +51,18 @@ public static class SkillDurationModifiers
         foreach (var (kind, stat) in TypedIncreases)
             if (kinds.HasFlag(kind)) increased += (long)player(stat) + own(stat);
         double value = Math.Max(0, baseMilliseconds) / 1000d * Math.Max(0, 1 + increased / 100d);
-        foreach (uint name in SupportMore) value *= Math.Max(0, 1 + own(name) / 100d);
-        foreach (uint name in PlayerMore) value *= Math.Max(0, 1 + player(name) / 100d);
+        double moreProduct = 1;
+        foreach (uint name in SupportMore) { double f = Math.Max(0, 1 + own(name) / 100d); value *= f; moreProduct *= f; }
+        foreach (uint name in PlayerMore) { double f = Math.Max(0, 1 + player(name) / 100d); value *= f; moreProduct *= f; }
         // Swiftbrand: less duration of a brand's primary or secondary duration, each its own stat.
-        value *= Math.Max(0, 1 + own(kinds.HasFlag(Kinds.Secondary)
+        double brand = Math.Max(0, 1 + own(kinds.HasFlag(Kinds.Secondary)
             ? Stat.SupportRapidActivationBrandSkillOnlySecondaryDurationPlusPctFinal
             : Stat.SupportRapidActivationBrandSkillOnlyPrimaryDurationPlusPctFinal) / 100d);
-        return Math.Min(86400, value);
+        value *= brand;
+        moreProduct *= brand;
+        double code = Math.Min(86400, value);
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("skill_effect_duration_seconds", code, DurationInputs, [baseMilliseconds, increased, moreProduct]);
     }
 }
 

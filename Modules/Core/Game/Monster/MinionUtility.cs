@@ -100,14 +100,20 @@ static partial class Game
             var m = minion.Monster;
             if (m.Dead || m.Life == 0 || player.Summons.Definitions.GetValueOrDefault(minion.Id) is { Follows: false }
                 || OwnedFighter(player, minion.Id) is { } whispering && HearsWhispers(whispering, now)) continue;
-            var at = NextToPlayer(player);
-            m.Walk = player.NewMonsterWalk(minion.Id, at.X, at.Y, Math.Max(m.Walk.Speed, 1), LivingCollision.Size(m), false);
+            var fighter = OwnedFighter(player, minion.Id);
+            if (fighter is not null)
+            {
+                fighter.RecallUntil = now + duration;
+                fighter.RecallRate = rate;
+            }
+            int bodySize = LivingCollision.Size(m);
+            if (FindNextToPlayer(player, bodySize, minion.Id, requireClear: true) is not { } at) continue;
+            m.Walk = player.NewMonsterWalk(minion.Id, at.X, at.Y, Math.Max(m.Walk.Speed, 1), bodySize, false);
             m.ActionGeneration++; m.LastTarget = null; m.BusyUntil = now;
-            if (OwnedFighter(player, minion.Id) is { } fighter)
+            if (fighter is not null)
             {
                 fighter.Pending = null; fighter.Target = 0; fighter.LastStep = now;
                 fighter.Pulses.RemoveAll(p => p.Follows);
-                fighter.RecallUntil = now + duration; fighter.RecallRate = rate;
             }
             player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(minion.Id, at.X, at.Y), "Convocation recall", minion.Id, m, WorldId: minion.Id));
         }

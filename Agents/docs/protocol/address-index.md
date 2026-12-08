@@ -198,6 +198,7 @@ G addresses are the 3.29.3c release's: data moves between builds whose code does
 | `0x14346cd80` (read `0x140e27980`) | Cls | S→C 0x1a0 monsters remaining, one byte: handler case 0x7e at `0x14215718b` stores it at `instance+0xd7cd` ([14](14-monster-packs.md) §2) |
 | `0x1406b25f0` | Fn | map overlay builder: area name from the WorldAreas row, the count at `instance+0xd7cd` → `0x1406b24e0`, the level at `+0xd7cc` → `0x1406b2400` |
 | `0x1406b24e0` | Fn | map overlay "X monsters remain": 1 → ClientStrings `0x1ab6`, 0..50 → `0x1ab7`, 51..255 → `0x1ab8` ([14](14-monster-packs.md) §2) |
+| `0x1433bfc50` / `0x141d34510` | Vt / Fn | monster FireStorm action / its slot 0x538: runs the falls for `skill_effect_duration` |
 
 ## Patching
 | Address | Kind | What |
@@ -428,6 +429,9 @@ that does not exist with hash: ", "Area reported by instance does not exist", "U
 | `0x141f98850` / `0x141f988f0` | Fn | world object header write / read |
 | `0x1416b21d0` | Fn | perf overlay ("network: {} ms") |
 | `0x141e81c20` | Fn | Pathfinding component MoveTo (target, min/max range, precision, tolerance) |
+| `0x14123fa00` | Fn | Attack action vtable +0x168 (max walk-up range): returns the class's +0x160 |
+| `0x141b58670` | Fn | Attack base +0x160: the weapon's reach |
+| `0x141c9d280` | Fn | Strike +0x160: the attack base's reach |
 | `0x141e82010` / `0x141e81de0` | Fn | Pathfinding: compute the path (waypoints `+0xd4`, count `+0x518`) / start the next segment |
 | `0x141e52690` / `0x141e50f90` | Fn | the pathfinder (A*, player ellipse, waypoint pruning; `ClientPathfinder`) |
 | `0x141e50ed0` | Fn | pathfinder heuristic (distance outside the range + 0.001 × cross product) |
@@ -603,6 +607,13 @@ Bounded static research for 3.29.3b; detailed fields, concrete vtables, evidence
 | `0x141fe51f0` | Fn | 0x1d1/0x1d2 reader: duration float, Animation.dat type byte, boolean |
 | `0x141e9c700` | Fn | 0x1d1 Actor animation: cancel prediction, select stance ACT, lock input during recovery |
 | `0x141e9c200` | Fn | Actor death handler: cancel the action, pick the death clip, clear Positioned blocking when the clip has no remove_collidability event |
+| `0x141e9da30` | Fn | Actor stance from the hands: the main hand's ItemStances Id, then the off hand's, "Town" added in town; "default" with empty hands |
+| `0x141e9d330` | Fn | Actor: set the stance by .act name; a name the .act lacks changes nothing (`0x141e9d3f0` ignores the stance count) |
+| `0x141e9e8d0` | Fn | Actor ACT pool selection: a `then` pool's next combo step, kept per Animation row |
+| `0x141e952d0` | Fn | Actor action end: move the combo step on |
+| `0x141e9ee20` | Fn | Actor: another animation starts; a chained combo is kept aside with a 1.0 s countdown |
+| `0x141ca21a0` | Fn | Attack action cancel override: no cancel while the clip is inside a Melee damage window |
+| `0x141e093c0` | Fn | Melee component: is the clip inside a `damage_patterns` window (one 1/30 s frame added) |
 | `0x141e9a160` | Fn | Actor animation event handler: event 0xbbd2 (remove_collidability) clears Positioned blocking (+0x1e5 & 8) |
 | `0x14219b333` | Code | Actor 0x1d1 dispatch to virtual `+0xe0` recovery handler |
 | `0x141e941a0` | Fn | Action-start gate: Actor `+0x219` bit 2 blocks input during recovery |

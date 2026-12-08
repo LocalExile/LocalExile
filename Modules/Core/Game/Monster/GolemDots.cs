@@ -244,7 +244,8 @@ public static partial class Game
             if (fire > 0 && victim[Stat.ImmuneToIgnite] == 0 && victim[Stat.CannotBeIgnited] == 0
                 && victim[Stat.BaseCannotBeIgnited] == 0
                 && IgniteFromHit(fire, critical, IgniteStat, igniteFactor, target, random) is { } ignite
-                && !RandomRolls.Chance(victim[Stat.AvoidIgnitePct] + victim[Stat.BaseAvoidIgnitePct], 100, random)
+                && !RandomRolls.Chance(victim[Stat.AvoidIgnitePct] + victim[Stat.BaseAvoidIgnitePct]
+                    + victim[Stat.AvoidAllElementalStatusPct], 100, random)
                 && target.Ignites.Add(now, ignite.DamagePerSecond, ignite.RemainingSeconds))
             {
                 target.Ignites.BuffSource = attacker;

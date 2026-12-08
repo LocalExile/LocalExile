@@ -24,6 +24,17 @@ public static partial class Game
     // never created on the client (it spawns those objects itself from the room).
     public const uint QuestBlockerFirstId = 0xfe000000;
 
+    // A quest object, chest or ground item is the player's own view (their flags chose it), so its create, records and
+    // removal are theirs alone: what a player's view makes never enters the area's shared record (Program.ViewOf, as
+    // SpawnNpc does), or a later entrant would be written another character's quest objects.
+    public static async Task Private(Player player, Func<Task> send)
+    {
+        var previous = Program.ViewOf.Value;
+        Program.ViewOf.Value = player;
+        try { await send(); }
+        finally { Program.ViewOf.Value = previous; }
+    }
+
     // ---- quest items (QuestItems: the .it Quest component) ----
 
     public static QuestItemFlags? QuestFlagsOf(Player player, Item item) => ItemsFor(player).ByHash(item.TypeHash)?.Quest;
@@ -70,7 +81,7 @@ public static partial class Game
             .Select(e => e.Id).ToList();
         foreach (uint id in done)
             if (player.Instance.Ground.Take(id) is not null)
-                await Game.SendWorldRemoval(player, id, $"0x02bd remove quest item 0x{id:x}: its remove_flag is set");
+                await Private(player, () => Game.SendWorldRemoval(player, id, $"0x02bd remove quest item 0x{id:x}: its remove_flag is set"));
     }
 
     // A quest item dropped by a monster or a chest where it stands (on the nearest walkable cell), unless the character no
@@ -78,7 +89,7 @@ public static partial class Game
     public static async Task DropQuestItem(Player player, string itemId, (int X, int Y) at, string source)
     {
         foreach (var output in CommitQuestItem(player, itemId, at, source))
-            await SendWorldReceipt(player, output);
+            await Private(player, () => SendWorldReceipt(player, output));
     }
 
     public static List<PlayerMinions.Output> CommitQuestItem(Player player, string itemId, (int X, int Y) at, string source)
@@ -102,7 +113,8 @@ public static partial class Game
         var ground = new WorldItemObject(x, y, ItemCatalog.Create(type));
         uint id = player.Instance.Ground.Add(ground, player, shared: false);
         return [new(InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath), ground.Blob(justDropped: true)),
-            $"0x02bb quest item {type.Name} 0x{id:x} from {source} at ({x}, {y})", WorldId: id, CreatesObject: true), new(InstanceProtocol.EnterWakeZone(id), null, WorldId: id)];
+            $"0x02bb quest item {type.Name} 0x{id:x} from {source} at ({x}, {y})", WorldId: id, CreatesObject: true) { Private = true },
+            new(InstanceProtocol.EnterWakeZone(id), null, WorldId: id) { Private = true }];
     }
 
     internal static bool QuestDropVisibleTo(Player player, uint id)
@@ -117,7 +129,7 @@ public static partial class Game
     {
         foreach (string item in QuestDropsOnKill(player, varietyId))
             foreach (var output in CommitQuestItem(player, item, at, source))
-                await SendWorldReceipt(player, output);
+                await Private(player, () => SendWorldReceipt(player, output));
     }
 
     public static void CommitAcceptedQuestKill(KillContext kill)
@@ -138,8 +150,8 @@ public static partial class Game
         var (x, y) = player.Layout.Walkable is { } walks && !walks(at.X, at.Y) ? player.Layout.Near(at) : at;
         var ground = new WorldItemObject(x, y, ItemCatalog.Create(type));
         uint id = player.Instance.Ground.Add(ground, player, shared: false);
-        await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath), ground.Blob(justDropped: true)),
-            $"0x02bb {type.Name} 0x{id:x} from {source} at ({x}, {y})", wake: true, awaitBirth: false);
+        await Private(player, () => SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath), ground.Blob(justDropped: true)),
+            $"0x02bb {type.Name} 0x{id:x} from {source} at ({x}, {y})", wake: true, awaitBirth: false));
     }
 
     // C→S 0x82 on a dialogue row that sets a quest item's remove_flag (QuestItems.HandedIn: Nessa's "The Medicine Chest",
@@ -152,8 +164,13 @@ public static partial class Game
         // SetQuestFlag(…, "a2b-DeliveredAmulets")) takes them with that flag, in one save; so does a row a hand-in rule
         // names (Quests.HandInRule: Hargan's busts), for each of its items carried.
         var carried = QuestItems.Carried(ItemsOf(player)).Select(c => ItemsFor(player).ByHash(c.Item.Item.TypeHash)?.Id).OfType<string>().ToHashSet();
-        var ruled = QuestsOf(player).HandsIn(npcId, talk.Option, talk.Row).Where(carried.Contains)
-            .Select(i => ItemsFor(player).Find(i)?.Quest?.Remove).OfType<string>();
+        var ruledItems = QuestsOf(player).HandsIn(npcId, talk.Option, talk.Row).Where(carried.Contains).ToList();
+        var ruled = ruledItems.Select(i => ItemsFor(player).Find(i)?.Quest?.Remove).OfType<string>();
+        var directHandIns = ruledItems
+            .Select(i => ItemsFor(player).Find(i))
+            .Where(t => t is not null && t.Quest?.Remove is null)
+            .OfType<ItemCatalog.BaseType>()
+            .ToList();
         bool Has(string f) => ClientHasQuestFlag(player, f);
         var carriedTypes = carried.Select(i => ItemsFor(player).Find(i)?.Quest).OfType<QuestItemFlags>().ToList();
         // Every item the row takes goes in this one click and one save, as the official servers do: the items whose
@@ -181,6 +198,34 @@ public static partial class Game
         }
         flags = [.. flags.Where(f => !Has(f)).Distinct()];
         if (flags.Count > 0) await ConsumeQuestItemsAndSet(player, flags, $"{talk.Option} (NPCTalk {talk.Row})");
+        if (directHandIns.Count > 0)
+        {
+            var hashes = directHandIns.Select(t => t.Hash).ToHashSet();
+            var grantsToClear = directHandIns.Select(t => t.Quest?.Grant).OfType<string>().Distinct().ToList();
+            await player.Character.QuestGate.WaitAsync();
+            try
+            {
+                if (!HardcoreProgressBlocked(player))
+                {
+                    var items = ItemsOf(player);
+                    var removed = Saves.Atomically(() =>
+                        QuestItems.Carried(items)
+                            .Where(c => hashes.Contains(c.Item.Item.TypeHash))
+                            .ToList()
+                            .Select(c => (c.Row, Removed: items.Remove(c.Row, c.Item.Id)))
+                            .Where(c => c.Removed is not null)
+                            .Select(c => (c.Row, Item: c.Removed!))
+                            .ToList());
+                    foreach (var row in removed.GroupBy(r => r.Row))
+                        await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row.Key), items.NextRevision(row.Key),
+                            [.. row.Select(r => r.Item.Id)], []),
+                            $"0x00bf inventory {PlayerInventories.InventoryId(row.Key)}: quest items {string.Join(", ", row.Select(r => r.Item.Id))} handed in ({talk.Option})");
+                    if (grantsToClear.Count > 0)
+                        await SetQuestFlagsHeld(player, grantsToClear, on: false);
+                }
+            }
+            finally { player.Character.QuestGate.Release(); }
+        }
         return true;
     }
 
@@ -365,7 +410,58 @@ public static partial class Game
         // A room NPC this death frees (Quests.NpcRule.FreedBy): its last Transitionable state (UpdateQuestNpcs, QuestNpcs.cs).
         bool frees;
         lock (player.QuestNpcs) frees = player.Character.KilledVarieties.Add(variety.Id) && QuestsOf(player).Frees(area, variety.Id);
-        if (frees) await UpdateQuestNpcs(player, $"{m.Label} died");
+        if (frees)
+        {
+            // The freed NPC stays freed after a relog: KilledVarieties is saved with the character.
+            CharacterSaves.AddKilledVarieties(CharacterName(player), [variety.Id]);
+            await UpdateQuestNpcs(player, $"{m.Label} died");
+        }
+        if (QuestsOf(player).WatchesClear(area))
+        {
+            bool alive;
+            alive = HeldBackLocked(player).Count > 0 || player.Area.Monsters.Values.Any(MonsterLiving);
+            if (!alive) await SetQuestFlags(player, QuestsOf(player).OnCleared(area, f => ClientHasQuestFlag(player, f)));
+        }
+    }
+
+    // A party kill's quest state for a player who did not land the last hit (SharedKills.ShareKill): what follows from
+    // the instance's monsters being dead, evaluated for this player as it is for the killer (QuestKillEffects) — a
+    // multi-boss fight's flags, the room NPC the death frees, an area now cleared and the Voidstone. Nothing here spawns
+    // and nothing is granted twice: the fight's bodies, its second form and the kill's drops belong to the killer's
+    // commit, and every flag, freed NPC and stone slot is idempotent.
+    public static async Task ShareQuestKillEffects(Player player, SpawnedMonster m,
+        MonsterCatalog.Variety variety, (int X, int Y) at)
+    {
+        if (HardcoreProgressBlocked(player)) return;
+        string area = player.Layout.Id;
+        // A fight of several bosses (Quests.KilledAllRule): its flags once none of them is left alive in the instance.
+        foreach (var rule in QuestsOf(player).KilledAllOf(area, variety.Id))
+        {
+            bool left;
+            left = player.Area.Monsters.Values.Any(o => o.Variety is { } v && rule.Varieties.Contains(v.Id) && !o.Dead && o.Life > 0);
+            if (!left) await SetQuestFlags(player, rule.Flags);
+        }
+        if (MapBossFights.Current.Unlock(PersonalStashOf(player), variety.Id, CharacterName(player)) is { } stone)
+        {
+            if (stone.Flag.Length > 0) await SetQuestFlags(player, [stone.Flag]);
+            var stoneType = ItemsFor(player).Find(stone.ItemId);
+            if (stoneType is not null
+                && QuestRewardCatalog.Load().Find(111)?.Choices.FirstOrDefault(c => c.ItemRow == stoneType.Row)?.RequiredLeagueFlag is int voidstoneLqf)
+                await SetLeagueQuestFlags(player, [voidstoneLqf]);
+            await DropGroundItem(player, stone.ItemId, at, m.Label);
+            string name = stoneType?.Name ?? stone.ItemId.Split('/')[^1];
+            await Send(player, InstanceChat.ChatLine($"Atlas: {name} unlocked."),
+                $"0x0017 Voidstone slot {stone.Slot} from {m.Label} (party kill)");
+        }
+        // A room NPC this death frees (Quests.NpcRule.FreedBy): its last Transitionable state (UpdateQuestNpcs, QuestNpcs.cs).
+        bool frees;
+        lock (player.QuestNpcs) frees = player.Character.KilledVarieties.Add(variety.Id) && QuestsOf(player).Frees(area, variety.Id);
+        if (frees)
+        {
+            // The freed NPC stays freed after a relog: KilledVarieties is saved with the character.
+            CharacterSaves.AddKilledVarieties(CharacterName(player), [variety.Id]);
+            await UpdateQuestNpcs(player, $"{m.Label} died (party kill)");
+        }
         if (QuestsOf(player).WatchesClear(area))
         {
             bool alive;
@@ -390,7 +486,8 @@ public static partial class Game
             await Send(player, InstanceNpcs.TextAudio(0, 8, merveilLine),
                 $"0x01c7 Merveil area entry dialogue {merveilLine}");
         }
-        if (QuestsOf(player).OnEntered(area) is { Count: > 0 } entered) await SetQuestFlags(player, entered);
+        if (QuestsOf(player).OnEntered(area, f => ClientHasQuestFlag(player, f)) is { Count: > 0 } entered)
+            await SetQuestFlags(player, entered);
         var chests = QuestsOf(player).Chests(area);
         var near = QuestsOf(player).NearObjects(area);
         var blockers = QuestsOf(player).Blockers(area);
@@ -532,9 +629,9 @@ public static partial class Game
         bool done = QuestObjectTransitioned(player, rule);
         if (info.Blocking && !done) player.SetObjectBlocker(id, at.X, at.Y, info.Size, info.ActorOrChest);
         if (!done) ApplyQuestObjectBarrier(player, id, at, info, blocked: true);
-        await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(rule.ObjectType), QuestObjectBlob(player, rule, at, info)),
+        await Private(player, () => SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(rule.ObjectType), QuestObjectBlob(player, rule, at, info)),
             $"0x02bb quest object 0x{id:x} {rule.ObjectType} at ({at.X}, {at.Y}), {(done ? "transitioned" : "untransitioned")}" +
-            (rule.TransitionedBy is { } f ? $" (flag {f})" : ""), wake: true, awaitBirth: false);
+            (rule.TransitionedBy is { } f ? $" (flag {f})" : ""), wake: true, awaitBirth: false));
     }
 
     // C→S 0x24 on a quest object: walk up; with the needs of its use rule the flags are set and the carried quest items
@@ -649,51 +746,64 @@ public static partial class Game
             objects = [.. player.QuestObjects.Where(o => o.Value.Rule.TransitionedBy is { } f && effective.Contains(f)
                 || o.Value.Rule.UntransitionedBy is { } u && effective.Contains(u)).Select(o => (o.Key, o.Value.Rule, o.Value.At, o.Value.Info))];
         foreach (var (id, rule, at, info) in objects)
-        {
-            bool done = QuestObjectTransitioned(player, rule);
-            if (info.Blocking)
+            // The objects are the player's own view: what is written about them is theirs alone (Private).
+            await Private(player, async () =>
             {
-                if (done) player.RemoveBlocker(id);
-                else player.SetObjectBlocker(id, at.X, at.Y, info.Size, info.ActorOrChest);
-            }
-            if (done && QuestObjectTypes.OpensInPlace(rule.ObjectType) && QuestObject.TransitionableIndex(info.Components) is int opening and >= 0)
-            {
-                ApplyQuestObjectBarrier(player, id, at, info, blocked: false);
-                await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)opening, (byte)info.States),
-                    $"0x02bc quest object 0x{id:x} {rule.ObjectType.Split('/')[^1]} opens: Transitionable → {info.States}");
-                await Send(player, InstanceEntities.BlockageUpdate(id, false), $"0x01c6 quest object 0x{id:x} unblocked");
-                continue;
-            }
-            if (done && rule.GoneWhenTransitioned)
-            {
-                ApplyQuestObjectBarrier(player, id, at, info, blocked: false);
-                lock (player.QuestObjects) player.QuestObjects.Remove(id);
-                await Game.SendWorldRemoval(player, id,
-                    $"0x02bd quest object 0x{id:x} {rule.ObjectType.Split('/')[^1]} removed (transitioned)");
-                continue;
-            }
-            if (info.Components.Contains("TriggerableBlockage"))
-            {
-                ApplyQuestObjectBarrier(player, id, at, info, blocked: false);
-                uint next = player.TakeObjectId();
-                lock (player.QuestObjects) { player.QuestObjects.Remove(id); player.QuestObjects[next] = (rule, at, info); }
-                if (!done) ApplyQuestObjectBarrier(player, next, at, info, blocked: true);
-                await Game.SendWorldRemoval(player, id, null);
-                await SendWorldCreate(player, next, () => InstanceEntities.CreateObject(next, InstanceEntities.ObjectTypeHash(rule.ObjectType), QuestObjectBlob(player, rule, at, info)),
-                    $"0x02bb quest object 0x{next:x} {rule.ObjectType.Split('/')[^1]} again (was 0x{id:x}), {(done ? "transitioned, unblocked" : "blocked")}",
-                    wake: true, awaitBirth: false);
-                continue;
-            }
-            if (QuestObject.TransitionableIndex(info.Components) is int index and >= 0)
-                await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)index, (byte)(done ? info.States : 1)),
-                    $"0x02bc quest object 0x{id:x} {rule.ObjectType.Split('/')[^1]} Transitionable → {(done ? info.States : 1)}");
-        }
+                bool done = QuestObjectTransitioned(player, rule);
+                if (info.Blocking)
+                {
+                    if (done) player.RemoveBlocker(id);
+                    else player.SetObjectBlocker(id, at.X, at.Y, info.Size, info.ActorOrChest);
+                }
+                if (done && QuestObjectTypes.OpensInPlace(rule.ObjectType) && QuestObject.TransitionableIndex(info.Components) is int opening and >= 0)
+                {
+                    ApplyQuestObjectBarrier(player, id, at, info, blocked: false);
+                    byte target = rule.TransitionedTo ?? (byte)info.States;
+                    await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)opening, target),
+                        $"0x02bc quest object 0x{id:x} {rule.ObjectType.Split('/')[^1]} opens: Transitionable → {target}");
+                    if (rule.ThenFinalState && target < info.States)
+                        await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)opening, (byte)info.States),
+                            $"0x02bc quest object 0x{id:x} {rule.ObjectType.Split('/')[^1]} completes: Transitionable → {info.States}");
+                    // 0x01c6 is not an EntityMessage: as a world record of the object it stays ordered behind the frame's
+                    // queued 0x02bc instead of overtaking it on the socket.
+                    await SendWorldRecord(player, id, InstanceEntities.BlockageUpdate(id, false), $"0x01c6 quest object 0x{id:x} unblocked");
+                }
+                else if (done && rule.GoneWhenTransitioned)
+                {
+                    ApplyQuestObjectBarrier(player, id, at, info, blocked: false);
+                    lock (player.QuestObjects) player.QuestObjects.Remove(id);
+                    await HideQuestObjectMinimapIcon(player, id, rule.ObjectType);
+                    await Game.SendWorldRemoval(player, id,
+                        $"0x02bd quest object 0x{id:x} {rule.ObjectType.Split('/')[^1]} removed (transitioned)");
+                }
+                else if (info.Components.Contains("TriggerableBlockage"))
+                {
+                    ApplyQuestObjectBarrier(player, id, at, info, blocked: false);
+                    uint next = player.TakeObjectId();
+                    lock (player.QuestObjects) { player.QuestObjects.Remove(id); player.QuestObjects[next] = (rule, at, info); }
+                    if (!done) ApplyQuestObjectBarrier(player, next, at, info, blocked: true);
+                    await HideQuestObjectMinimapIcon(player, id, rule.ObjectType);
+                    await Game.SendWorldRemoval(player, id, null);
+                    await SendWorldCreate(player, next, () => InstanceEntities.CreateObject(next, InstanceEntities.ObjectTypeHash(rule.ObjectType), QuestObjectBlob(player, rule, at, info)),
+                        $"0x02bb quest object 0x{next:x} {rule.ObjectType.Split('/')[^1]} again (was 0x{id:x}), {(done ? "transitioned, unblocked" : "blocked")}",
+                        wake: true, awaitBirth: false);
+                }
+                else if (QuestObject.TransitionableIndex(info.Components) is int index and >= 0)
+                {
+                    byte target = done ? (rule.TransitionedTo ?? (byte)info.States) : (byte)1;
+                    await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)index, target),
+                        $"0x02bc quest object 0x{id:x} {rule.ObjectType.Split('/')[^1]} Transitionable → {target}");
+                    if (done && rule.ThenFinalState && target < info.States)
+                        await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)index, (byte)info.States),
+                            $"0x02bc quest object 0x{id:x} {rule.ObjectType.Split('/')[^1]} Transitionable → {info.States}");
+                }
+            });
         List<(uint Id, Quests.ChestRule Rule, GlyphQuest.Placement At)> chests;
         lock (player.QuestChests) chests = [.. player.QuestChests.Where(c => c.Value.Rule.OpensWith is { } f && effective.Contains(f)).Select(c => (c.Key, c.Value.Rule, c.Value.At))];
         foreach (var (id, rule, at) in chests)
             if (QuestObjectTypes.Find(rule.ChestType) is { } info && QuestObject.TransitionableIndex(info.Components) is int index and >= 0 && !player.Instance.ChestOpened(at.X, at.Y, QuestChestOwner(player, rule)))
-                await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)index, QuestChestState(player, rule, info, false)),
-                    $"0x02bc quest chest 0x{id:x} {rule.ChestType.Split('/')[^1]} Transitionable → {QuestChestState(player, rule, info, false)}");
+                await Private(player, () => SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)index, QuestChestState(player, rule, info, false)),
+                    $"0x02bc quest chest 0x{id:x} {rule.ChestType.Split('/')[^1]} Transitionable → {QuestChestState(player, rule, info, false)}"));
     }
 
     // The mirrored blockers (Quests.BlockerRule) as the client has their flags: on the server's walk map until then.
@@ -731,8 +841,13 @@ public static partial class Game
 
     static string? QuestChestOwner(Player player, Quests.ChestRule rule) => rule.Guards is null ? null : CharacterName(player);
 
-    static bool PersonalChestComplete(Player player, Quests.ChestRule rule) => rule.Guards is not null &&
-        QuestMarkerCollected(player, rule.Item, QuestItems.Carried(ItemsOf(player)).Select(i => i.Item.Item.TypeHash).ToHashSet());
+    static bool ChestDoneByLeagueFlag(Player player, Quests.ChestRule rule) =>
+        rule.UntilLeagueFlag is int lqf && player.Character.LeagueQuestFlags.Contains(lqf);
+
+    static bool PersonalChestComplete(Player player, Quests.ChestRule rule) =>
+        ChestDoneByLeagueFlag(player, rule)
+        || (rule.Guards is not null
+            && QuestMarkerCollected(player, rule.Item, QuestItems.Carried(ItemsOf(player)).Select(i => i.Item.Item.TypeHash).ToHashSet()));
 
     public static bool QuestChestReady(Player player, Quests.ChestRule rule)
     {
@@ -789,16 +904,19 @@ public static partial class Game
         carried = [.. QuestItems.Carried(ItemsOf(player)).Select(c => c.Item.Item.TypeHash)];
         foreach (var (id, rule, at) in chests)
         {
-            if (hidden.Contains(id) || !QuestMarkerCollected(player, rule.Item, carried)) continue;
+            if (hidden.Contains(id) || (!QuestMarkerCollected(player, rule.Item, carried) && !ChestDoneByLeagueFlag(player, rule))) continue;
             uint next = player.TakeObjectId();
             lock (player.QuestChests) { player.QuestChests.Remove(id); player.QuestChests[next] = (rule, at); }
             player.RemoveBlocker(id);
             player.SetObjectBlocker(next, at.X, at.Y, QuestChestSize, QuestObjectTypes.Find(rule.ChestType)?.ActorOrChest ?? true);
-            await HideQuestObjectMinimapIcon(player, id, rule.ChestType);
-            await SendWorldRemoval(player, id, null);
-            await SendWorldCreate(player, next, () => InstanceEntities.CreateObject(next, InstanceEntities.ObjectTypeHash(rule.ChestType),
-                QuestChestBlob(player, rule, at, rule.Guards is not null || player.Instance.ChestOpened(at.X, at.Y), hideMinimapIcon: true)),
-                    $"0x02bb quest chest 0x{next:x}: hide collected item marker ({rule.Item})", wake: true, awaitBirth: false);
+            await Private(player, async () =>
+            {
+                await HideQuestObjectMinimapIcon(player, id, rule.ChestType);
+                await SendWorldRemoval(player, id, null);
+                await SendWorldCreate(player, next, () => InstanceEntities.CreateObject(next, InstanceEntities.ObjectTypeHash(rule.ChestType),
+                    QuestChestBlob(player, rule, at, rule.Guards is not null || player.Instance.ChestOpened(at.X, at.Y), hideMinimapIcon: true)),
+                        $"0x02bb quest chest 0x{next:x}: hide collected item marker ({rule.Item})", wake: true, awaitBirth: false);
+            });
             hidden.Add(next);
         }
         foreach (var (id, nest) in nests)
@@ -808,11 +926,14 @@ public static partial class Game
             lock (player.GlyphNests) { player.GlyphNests.Remove(id); player.GlyphNests[next] = nest; }
             player.RemoveBlocker(id);
             player.SetObjectBlocker(next, nest.At.X, nest.At.Y, GlyphQuest.NestSize, QuestObjectTypes.Find(nest.Type)?.ActorOrChest ?? true);
-            await HideQuestObjectMinimapIcon(player, id, nest.Type);
-            await SendWorldRemoval(player, id, null);
-            await SendWorldCreate(player, next, () => InstanceEntities.CreateObject(next, InstanceEntities.ObjectTypeHash(nest.Type),
-                GlyphQuest.NestBlob(nest.At, player.Instance.ChestOpened(nest.At.X, nest.At.Y), hideMinimapIcon: true)),
-                    $"0x02bb Rhoa Nest 0x{next:x}: hide collected glyph marker", wake: true, awaitBirth: false);
+            await Private(player, async () =>
+            {
+                await HideQuestObjectMinimapIcon(player, id, nest.Type);
+                await SendWorldRemoval(player, id, null);
+                await SendWorldCreate(player, next, () => InstanceEntities.CreateObject(next, InstanceEntities.ObjectTypeHash(nest.Type),
+                    GlyphQuest.NestBlob(nest.At, player.Instance.ChestOpened(nest.At.X, nest.At.Y), hideMinimapIcon: true)),
+                        $"0x02bb Rhoa Nest 0x{next:x}: hide collected glyph marker", wake: true, awaitBirth: false);
+            });
             hidden.Add(next);
         }
     }
@@ -825,8 +946,8 @@ public static partial class Game
         lock (player.QuestChests) player.QuestChests[id] = (rule, at);
         player.SetObjectBlocker(id, at.X, at.Y, QuestChestSize, QuestObjectTypes.Find(rule.ChestType)?.ActorOrChest ?? true);
         bool pending = !opened && rule.Guards is not null && !QuestChestReady(player, rule);
-        await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(rule.ChestType), QuestChestBlob(player, rule, at, opened, hideMinimapIcon: collected)),
-            $"0x02bb quest chest 0x{id:x} {rule.ChestType} at ({at.X}, {at.Y}), opened={opened}" + (rule.OpensWith is { } f ? $", opens with {f}" : ""), wake: true, awaitBirth: false);
+        await Private(player, () => SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(rule.ChestType), QuestChestBlob(player, rule, at, opened, hideMinimapIcon: collected)),
+            $"0x02bb quest chest 0x{id:x} {rule.ChestType} at ({at.X}, {at.Y}), opened={opened}" + (rule.OpensWith is { } f ? $", opens with {f}" : ""), wake: true, awaitBirth: false));
         if (pending) PendingEncounterChests.GetOrCreateValue(player)[id] = rule;
     }
 
@@ -855,19 +976,25 @@ public static partial class Game
             await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null);
             return;
         }
-        if (QuestObjectTypes.Find(rule.ChestType) is { } info && QuestObject.TransitionableIndex(info.Components) is int tSlot and >= 0)
-            await SendWorldRecord(player, use.TargetId, InstanceEntities.TransitionableUpdate(use.TargetId, (byte)tSlot, (byte)info.States), null);
-        await HideQuestObjectMinimapIcon(player, use.TargetId, rule.ChestType);
-        await ChestAnimations.Open(player, use.TargetId);
+        await Private(player, async () =>
+        {
+            if (QuestObjectTypes.Find(rule.ChestType) is { } info && QuestObject.TransitionableIndex(info.Components) is int tSlot and >= 0)
+                await SendWorldRecord(player, use.TargetId, InstanceEntities.TransitionableUpdate(use.TargetId, (byte)tSlot, (byte)info.States), null);
+            await HideQuestObjectMinimapIcon(player, use.TargetId, rule.ChestType);
+            await ChestAnimations.Open(player, use.TargetId);
+        });
         if (QuestsOf(player).OnUsed(player.Layout.Id, rule.ChestType, f => ClientHasQuestFlag(player, f)) is { Count: > 0 } used) await SetQuestFlags(player, used);
         if (rule.ChestType == "Metadata/Chests/QuestChests/Ossuary/PurityBox")
             await SpawnOssuaryTombAmbush(player, (at.X, at.Y));
-        var outputs = CommitQuestItem(player, rule.Item, (at.X, at.Y), rule.ChestType.Split('/')[^1]);
-        if (outputs.Count > 0)
-            await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds, async viewer =>
-            {
-                foreach (var output in outputs) await SendWorldReceipt(viewer, output);
-            }, personal: true);
+        if (!ChestDoneByLeagueFlag(player, rule))
+        {
+            var outputs = CommitQuestItem(player, rule.Item, (at.X, at.Y), rule.ChestType.Split('/')[^1]);
+            if (outputs.Count > 0)
+                await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds, async viewer =>
+                {
+                    foreach (var output in outputs) await SendWorldReceipt(viewer, output);
+                }, personal: true);
+        }
         await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null);
     }
 
@@ -913,7 +1040,7 @@ public static partial class Game
             // The NPC's Transitionable steps to 2: its on_transition disables targeting, fades it out and hides its marker.
             int component = npc.Npc.Components!.ToList().IndexOf("Transitionable");
             if (component >= 0)
-                await SendWorldRecord(player, npcId, InstanceEntities.TransitionableUpdate(npcId, (byte)component, 2), $"0x02bc npc 0x{npcId:x} {npc.Npc.Name} transitions");
+                await Private(player, () => SendWorldRecord(player, npcId, InstanceEntities.TransitionableUpdate(npcId, (byte)component, 2), $"0x02bc npc 0x{npcId:x} {npc.Npc.Name} transitions"));
             lock (player.Npcs) player.Npcs.Remove(npcId);
             byte level = (byte)Math.Clamp(Packs.For(player.Layout.Id)?.AreaLevel ?? 1, 1, 100);
             Console.WriteLine($"[gateway] {player.Connection.Remote} {npc.Npc.Name} turns into {variety.Name} ({talk.Option})");
@@ -936,8 +1063,8 @@ public static partial class Game
                     if (!player.QuestChests.ContainsKey(id)) { pending.TryRemove(id, out _); continue; }
                 if (QuestChestReady(player, chest) && pending.TryRemove(id, out _) &&
                     QuestObjectTypes.Find(chest.ChestType) is { } info && QuestObject.TransitionableIndex(info.Components) is int slot and >= 0)
-                    await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)slot, 2),
-                        $"quest chest 0x{id:x} {chest.ChestType} unlocked");
+                    await Private(player, () => SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)slot, 2),
+                        $"quest chest 0x{id:x} {chest.ChestType} unlocked"));
             }
         foreach (var (rule, x, y) in player.QuestNear)
         {
@@ -1050,8 +1177,8 @@ public static partial class Game
         Quests.ThresholdRule? rule;
         if (!m.ThresholdReached || m.Dead || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), m)) return;
         rule = m.Threshold;
-        if (rule is not null)
-            foreach (string state in rule.Flags.Where(Quests.IsInstanceFlag)) player.Instance.SetState(state);
+        var instance = player.Instance;
+        string[] instanceFlags = rule is null ? [] : [.. rule.Flags.Where(Quests.IsInstanceFlag).Where(instance.SetState)];
         m.Dead = true;
         m.Aggro = false;
         player.Area.Monsters.Remove(id);
@@ -1060,9 +1187,47 @@ public static partial class Game
         var at = m.Walk.Position(ProjectileWorldTime(player));
         if (m.Variety?.Id == "Metadata/Monsters/Axis/PietyEscape")
             await SpawnPietyRetreatPortal(player, at);
+        if (m.Variety?.ComponentsOrBase.ToList().IndexOf("MinimapIcon") is int miIdx and >= 0)
+            await SendWorldRecord(player, id, InstanceEntities.HideMinimapIcon(id, (byte)miIdx), null);
         await Game.SendWorldRemoval(player, id, $"0x02bd monster 0x{id:x} {m.Label} leaves (quest threshold)");
         var own = rule.Flags.Where(f => !Quests.IsInstanceFlag(f)).ToArray();
         if (own.Length > 0) await SetQuestFlags(player, own);
+        if (instanceFlags.Length > 0)
+        {
+            UpdateQuestBlockers(player);
+            await UpdateQuestObjectStates(player, instanceFlags);
+            await UpdateQuestNpcs(player, $"quest threshold {string.Join(", ", instanceFlags)}");
+            await UpdateShownTransitions(player, $"quest threshold {string.Join(", ", instanceFlags)}");
+        }
+        // The Harvest: Malachai's first form leaves at its 70% threshold and the gate into the Black Core opens with it
+        // (MalachaiEncounter.GateShown); before that the arena behind it is empty and his second form forms there later.
+        bool malachaiP1Done = m.Variety?.Id == MalachaiEncounter.MalachaiP1 && player.Layout.Id == MalachaiEncounter.Area
+            && instance.SetState(MalachaiEncounter.Act4P1DoneFlag);
+        if (malachaiP1Done)
+            await UpdateShownTransitions(player, "Malachai's first form left the fight");
+        if (own.Length > 0 || instanceFlags.Length > 0 || malachaiP1Done)
+        {
+            foreach (var peer in instance.Presence.PlayersExcept(player.Id))
+            {
+                if (peer is not { Closed: false, LeavingArea: false, Connection.PlayerSent: true } other
+                    || !ReferenceEquals(other.Instance, instance)) continue;
+                other.KillShares.Enqueue(async _ =>
+                {
+                    if (other.Closed || other.LeavingArea || !ReferenceEquals(other.Instance, instance)) return;
+                    if (own.Length > 0 && !HardcoreProgressBlocked(other))
+                        await SetQuestFlags(other, own);
+                    if (instanceFlags.Length > 0)
+                    {
+                        UpdateQuestBlockers(other);
+                        await UpdateQuestObjectStates(other, instanceFlags);
+                        await UpdateQuestNpcs(other, $"quest threshold {string.Join(", ", instanceFlags)}");
+                        await UpdateShownTransitions(other, $"quest threshold {string.Join(", ", instanceFlags)}");
+                    }
+                    if (malachaiP1Done)
+                        await UpdateShownTransitions(other, "Malachai's first form left the fight");
+                });
+            }
+        }
         if (m.Variety is { } variety)
             await FormQuestBosses(player, m, variety.Id, at);
     }
@@ -1086,7 +1251,7 @@ public static partial class Game
         if (!await SendWorldCreate(player, portalId, () => PietyRetreatPortalCreate(portalId, at),
             $"0x02bb Piety retreat portal 0x{portalId:x} at ({at.X}, {at.Y})", wake: true, awaitBirth: false))
             return;
-        _ = Task.Run(async () =>
+        _ = AreaFrames.Start(async () =>
         {
             try
             {
@@ -1094,7 +1259,7 @@ public static partial class Game
                 if (LiveAreaPlayer(player, instance) is not { } live) return;
                 await SendWorldRemoval(live, portalId, $"0x02bd Piety retreat portal 0x{portalId:x} closed");
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { }
         });
     }
 

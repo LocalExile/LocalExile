@@ -94,7 +94,7 @@ public static partial class Game
         if (life > 0) player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife, life, ref leech.LifeInstantCarry, minimum: 1);
         if (mana > 0 && !ManaRecoveryBlocked(player, now))
             player.PlayerMana = RecoveryPool.Advance(player.PlayerMana, (uint)UnreservedMana(player), mana, ref leech.ManaInstantCarry);
-        if (shield > 0) player.EnergyShield.Gain(shield, EnergyShieldCapForKeystones(player, player.EnergyShield.Maximum, stats));
+        if (shield > 0) player.EnergyShield.Gain(shield, EnergyShieldRecoveryCeiling(player, stats));
 
         if (ItemEffectRules.Enabled && ItemEffectRules.Current is { HasBlockRecoveryRules: true } activeRules)
         {

@@ -62,7 +62,7 @@ static partial class VendorsRules
                 return;
             }
             PlayerInventories.Placement? placement;
-            if (PlayerInventories.ShowsOnModel(row))
+            if (ItemModStats.EquipmentRows.Contains(row))
             {
                 using (ProjectileMutation(player, advance: false, phase: "quest reward equipment"))
                 using (new PlayerStatScope(player, fresh: true))
@@ -97,12 +97,13 @@ static partial class VendorsRules
             else if (placement.Rest is { } rest)
                 await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
                     items.NextRevision(PlayerInventories.Cursor), [], [rest]), "0x00bf quest reward overflow to cursor");
-            if (PlayerInventories.ShowsOnModel(placement.Row)) await SendEquipment(player, items);
+            if (ItemModStats.EquipmentRows.Contains(placement.Row)) await SendEquipment(player, items);
             if (placement.Row == PlayerInventories.Flask)
             {
                 await ReconcileTincturesAfterFlaskBarChange(player);
                 await RefreshMagebloodFlasks(player);
             }
+            await GameEvents.RunInventoryChanged(player, placement.Row);
         }
         else
         {
@@ -145,7 +146,10 @@ static partial class VendorsRules
             if (equipped && items.Items(targetRow).FirstOrDefault(i => i.Id == buy.TargetItemId) is { } host
                 && buy.Socket < host.Item.Sockets.Count && host.Item.Sockets[(int)buy.Socket].Gem is { } oldGem)
                 displacedSources = GemSourceRowsLocked(player, host.Id, (int)buy.Socket, oldGem);
-            if (GemRequirementsUnmetAt(player, reward, null, targetItemId: buy.TargetItemId) is { } unmet)
+            // The client checks a gem's requirements only for a worn host (0x141d6a850); a backpack or weapon-set-II
+            // target takes any gem.
+            if (Worn(new ItemMoves.Spot(null, targetRow, buy.TargetItemId))
+                && GemRequirementsUnmetAt(player, reward, null, targetItemId: buy.TargetItemId) is { } unmet)
                 missing = unmet;
             else
             {

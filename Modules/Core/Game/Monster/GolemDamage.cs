@@ -89,6 +89,7 @@ public static partial class Game
 
     static byte[]? GolemIncomingPresentation(Player player, PlayerMinions.Output output)
     {
+        if (InGracePeriod(player)) return null;
         var hit = player.Golems.IncomingHits.FirstOrDefault(h => h.Enemy == output.TargetId && h.Generation == output.Action);
         if (hit is null) return CompanionIncomingPresentation(player, output);
         if (hit.Started || hit.Monster.Dead || hit.Monster.ActionGeneration != hit.Generation || hit.Target.Monster.Dead) return null;
@@ -108,7 +109,8 @@ public static partial class Game
     {
         foreach (var hit in player.Golems.IncomingHits.ToArray())
         {
-            if (player.Area.Monsters.GetValueOrDefault(hit.Enemy) != hit.Monster || hit.Monster.Dead || hit.Monster.ActionGeneration != hit.Generation
+            if (InGracePeriod(player)
+                || player.Area.Monsters.GetValueOrDefault(hit.Enemy) != hit.Monster || hit.Monster.Dead || hit.Monster.ActionGeneration != hit.Generation
                 || !GolemCurrent(player, hit.Target) || hit.Target.Monster.Dead
                 || !MonsterSummonMayAct(player, hit.Monster, now))
             {
@@ -178,7 +180,7 @@ public static partial class Game
     static bool GolemTakeHitLocked(Player player, GolemState.Golem g, uint attacker, SpawnedMonster source,
         MonsterAttack attack, double now, bool area, bool reflectedPhysical, bool actorSource = true)
     {
-        if (!GolemCurrent(player, g) || g.Monster.Dead || g.Monster.Life == 0) return false;
+        if (InGracePeriod(player) || !GolemCurrent(player, g) || g.Monster.Dead || g.Monster.Life == 0) return false;
         if (GolemIgnoresDots(g) || MinionRecentlySummonedImmune(g, now)) return false;
         using var scope = new PlayerStatScope(player, fresh: true);
         var currentPlayer = CharacterPlayerStats(player);
@@ -247,13 +249,16 @@ public static partial class Game
             now: now, cannotCrit: MonsterAttackCannotCrit(player, source, attack),
             additionalCritical: BrittleCriticalChance(m, now), baseCritPermyriad: baseCrit)
             .Scale(source.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(source, now)
-                * TauntedHitAgainstMinion(player, attacker, source, g, now) * SigilEnemyDamageFactor(player, source, now)
+                * TauntedHitAgainstMinion(player, attacker, source, g, now)
+                * LabBootEnchantMechanics.TauntedEnemyAreaDamageFactor(player, source, attack, now, currentPlayer)
+                * SigilEnemyDamageFactor(player, source, now)
                 * PlaguebringerEnemyDamageFactorLocked(player, source, now));
         if (!reflectedPhysical && source.Ignites.ActivePhysicalConversion(now) is > 0 and var conversion)
             rolled = rolled.Convert(DamageStats.Conversion(
                 new Dictionary<uint, int> { [Stat.BasePhysicalDamagePctToConvertToFire] = conversion }, Stats, attack: true));
         bool elementalImmune = GolemElementalImmune(g);
-        bool chaosNoBypass = effects[Stat.ChaosDamageDoesNotBypassEnergyShield] != 0;
+        bool chaosNoBypass = Player(Stat.MinionChaosDamageDoesNotBypassEnergyShield) != 0
+            || effects[Stat.ChaosDamageDoesNotBypassEnergyShield] != 0;
         bool spellHit = attack.Spell && !attack.Secondary;
         if (reflectedPhysical && (effects[Stat.CannotTakeReflectedPhysicalDamage] != 0
             || effects[Stat.VirtualCannotTakeReflectedPhysicalDamage] != 0))

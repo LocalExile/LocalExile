@@ -124,6 +124,10 @@ public static partial class Game
         if (skills.EffectId(effect) == AmbushEffect)
             scoped += Bonus(Stat.AmbushCooldownSpeedPlusPct);
         if (focus) scoped += Bonus(Stat.FocusCooldownSpeedPlusPct);
+        // The map's movement-skill recovery (Pillars of Arun: "Players' Movement Skills have 200% increased Cooldown Recovery
+        // Rate"); the player's own movement_skills_cooldown_speed_+% is SingleUseCooldown's.
+        if (skills.IsMovement(effect))
+            scoped += MapModsOf(player)?.Get(Stat.MapPlayersMovementSkillsCooldownSpeedPlusPct) ?? 0;
         if (Bonus(Stat.PactCooldownSpeedPlusPct) is long pact and not 0 && skills.HasType(effect, "Pact"))
             scoped += pact;
         scoped += WardCooldownRecoveryPct(player, playerStats, own);
@@ -161,6 +165,8 @@ public static partial class Game
             addedMilliseconds = Math.Max(addedMilliseconds, triggerCooldown - skills.CooldownMs(effect, supported.Level));
             minimumUses = skills.CooldownUses(wornTrigger.Gem.Effect, wornTrigger.Gem.Level);
         }
+        addedMilliseconds = ActorScale.Saturate((long)addedMilliseconds
+            + SkillCooldownMinusPctDeltaMs(skills.CooldownMs(effect, supported.Level) + addedMilliseconds, playerStats, own));
         if (SingleUseCooldown.ForSkill(skills, Stats, effect, supported.Level, playerStats, own, addedMilliseconds,
                 minimumUses, managesActivePause: focus) is not { } plan)
             return null;
@@ -351,7 +357,13 @@ public static partial class Game
                 if (reserve && !TryVaalAttackDeadline(player, vaal, out vaalAttackDeadline)) return false;
                 if (reserve)
                 {
-                    if (effectId is VaalBladeVortexEffect or VaalReapEffect && IsTotemSkill(player, requested))
+                    if (effectId == "VaalSummonSkeletons" && PlacedKind(SupportedSkill(player, requested)) is var kind
+                        && (kind.Trap || kind.Mine))
+                    {
+                        vaal = PlanVaalSkeletonPlacement(player, vaal, kind.Mine);
+                        if (vaal is null) return false;
+                    }
+                    else if ((effectId is VaalBladeVortexEffect or VaalReapEffect || VaalMinionTotem(effectId)) && IsTotemSkill(player, requested))
                     {
                         vaal.TotemPlacements = 1;
                         if (TotemLimit(player, requested) >= 2 && WantsTwoTotems(player, requested)
@@ -622,6 +634,6 @@ public static partial class Game
                 Program.ToArea(player, bytes, "0x02bc player active cooldown progress/rate refresh", only: player);
             return Task.CompletedTask;
         }
-        return Send(player, [], "0x02bc player active cooldown progress/rate refresh", atGate: build);
+        return SendOwnWorldRecord(player, [], "0x02bc player active cooldown progress/rate refresh", atGate: build);
     }
 }

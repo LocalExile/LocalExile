@@ -510,6 +510,7 @@ public static partial class Game
         int onslaught = m.TemporaryStats.ContainsKey(EnemyOnslaughtKey) ? EnemyOnslaughtSpeed : 0;
         int basePct = m.Effects.MovementPct - onslaught;
         int maimPct = EnemyMaimed(m, now) ? -30 : 0;
+        if (StrongMaims.TryGetValue(m, out var maims)) maimPct = Math.Min(maimPct, -maims.Strongest(now));
         // The totem notable's local stat specifies 25%. The common 30% Hinder can expire independently.
         int timedHinder = Math.Max(m.HinderedUntil > now ? 30 : 0, m.TotemHinderedUntil > now ? 25 : 0);
         int hinderPct = Math.Max(Math.Max(groundHinder, Math.Max(SpiderHinder(m, now), timedHinder)),
@@ -661,6 +662,7 @@ public static partial class Game
             ItemMarksOnHitLocked(player, m, now);
             StealMonsterChargesOnHitLocked(player, m, now, Player(Stat.BaseStealPowerFrenzyEnduranceChargesOnHitPct), random);
             RemoveMonsterChargesOnHitLocked(player, m, now, Player(Stat.RemoveChargesOnHitPct), random);
+            TryApplyExtinguishOnHitLocked(player, m, playerStats, now, random);
             GameEvents.RunPlayerHitMonster(player, targetId, m, now);
         }
         if (!mitigated.IsZero && m.Hostile && !m.Dead && !m.Invulnerable)
@@ -769,9 +771,10 @@ public static partial class Game
             ? (long)Player(Stat.NonDamagingAilmentEffectPlusPctWithCriticalStrikes)
                 + Skill(Stat.NonDamagingAilmentEffectPlusPctWithCriticalStrikes) : 0;
         var galvanic = playerHit ? player.ProjectileRuntime?.GalvanicShockBonus() ?? default : default;
+        Func<uint, int> skillStat = Skill;
         int Attacker(uint name)
         {
-            int value = Player(name) + PanelStats.Of(name, Skill);
+            int value = Player(name) + PanelStats.Of(name, skillStat);
             if (name == Stat.ChillMinimumSlowPct)
                 value = Math.Max(value, Player(Stat.ChillMinimumSlowPctFromMastery) + Skill(Stat.ChillMinimumSlowPctFromMastery));
             long effect = name switch
@@ -1145,7 +1148,8 @@ public static partial class Game
             if ((m.Dead || m.Life <= 0)
                 && (m.CorpseConsumed || m.Ailments.Shattered
                     || (m.Ailments.Idle && m.RuleAilments.Idle && m.TemporaryAllyUntil <= 0
-                        && m.KnockbackPending is null && !BearTraps.TryGetValue(m, out _))))
+                        && m.KnockbackPending is null && !BearTraps.TryGetValue(m, out _)
+                        && !ExtinguishedMonsters.TryGetValue(m, out _))))
                 continue;
             ProcessMonsterAilmentLocked(player, id, m, now, ref changes);
         }
@@ -1183,6 +1187,7 @@ public static partial class Game
             var alternateBuffs = AlternateAilmentBuffs(id, $"monster 0x{id:x} ({m.Label})", m.RuleAilments, now);
             if (alternateBuffs.Count > 0) (packets ??= []).AddRange(alternateBuffs);
         }
+        StepExtinguishedBuffLocked(player.Area, id, m, now);
         int groundHinder = MonsterGroundHinder(player.Area, m, now);
         bool elementalIdle = a.Idle && now >= m.ReceivedActionUntil;
         bool lowLifeMove = MonsterOnLowLife(m) && m.Effects[Stat.MovementVelocityPlusPctWhenOnLowLife] != 0;

@@ -85,6 +85,23 @@ public static partial class Game
         records.World(target.Key, InstanceProtocol.ActionEnded(target.Key), "Conversion Trap changes allegiance");
     }
 
+    /// <summary>Turns a monster to the players' side for a time, as Conversion Trap does (a map's "resurrect as an ally").</summary>
+    internal static Task MakeMonsterAlly(Player player, uint id, double seconds) =>
+        SendWorldBatch(player, [], admission =>
+        {
+            if (player.Closed || player.LeavingArea || !player.Area.Monsters.TryGetValue(id, out var monster)
+                || monster.Dead || monster.Life == 0) return null;
+            double now = AreaTime(player);
+            monster.TemporaryAllyUntil = now + seconds;
+            ConvertedMonsters.GetOrCreateValue(player.Area).Add(id);
+            ResetConversionTarget(player, id, monster, now);
+            player.Area.Buffs.Set(id, new(ConversionTrapBuffRow, Values: [0, 0, 1], U68: Buff.Seconds(seconds)));
+            var records = new WorldRecordBuilder(player, admission);
+            records.World(id, InstanceProtocol.SetTeam(id, 0), "monster turns ally");
+            records.World(id, InstanceProtocol.ActionEnded(id), "monster turns ally");
+            return records.Build();
+        });
+
     static void ExpireConversionTrapsLocked(Player player, double now, List<(byte[] Packet, string Log)> records)
     {
         if (!ConvertedMonsters.TryGetValue(player.Area, out var active) || active.Count == 0) return;
@@ -120,9 +137,9 @@ public static partial class Game
     static void ResetConversionTarget(Player player, uint id, SpawnedMonster monster, double now)
     {
         monster.ActionGeneration++;
+        Game.CancelMonsterAction(player.Area, monster);
         monster.Target = null;
         monster.LastTarget = null;
-        monster.SwingGeneration = null;
         monster.ClientChase = null;
         monster.ClientSwingAt = null;
         monster.ClientActionWalkStop = null;

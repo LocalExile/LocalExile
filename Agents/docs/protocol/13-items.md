@@ -1183,7 +1183,8 @@ reads the flag at item `+0x2c0` and shows the purple glow and the Lock tooltip t
 (`ItemErrorAlreadyHasHinekorasLock`, 6984); gem, corrupted, mirrored, unmodifiable and
 already-foreseeing items are refused before spending. `Item.Foreseeing`/`ForeseeSeed` are saved with the item.
 
-When a currency is used on a foreseeing item the client sends an **unframed C→S 0x029d** (20 bytes):
+When a currency is used on a foreseeing item the client sends **C→S 0x029d** (20 bytes, framed in
+`ClientPackets` as `InstanceItems.CurrencyApplicationForesightRequestId`):
 
 ```
 u16 0x029d, u16 key (BE, the client's +0xe1fa counter), u32 currency inventory, u32 currency item,
@@ -1285,6 +1286,25 @@ uncorrupted items only; the fourth, all sockets white, became all white sockets 
 not 3.29's. The Temple area that holds them is not implemented, so they are reached only by the items themselves. A
 destroyed target leaves with the currency in one save (`ItemMoves.UseAndDestroy`); Hinekora's Lock refuses to foresee a
 destruction.
+
+The Volatile Vaal Orb (`CurrencyHellscapeModValues`, `reroll_mod_values_outside_ranges_hellscape`) is
+`VaalCorruption.VolatileCorrupt`, after poewiki and the 3.28.0 to 3.29.0 patch notes.
+An uncorrupted unique weapon, armour, jewellery or quiver is destroyed 50% of the time.
+Otherwise its explicit values are rerolled as a Divine Orb rerolls them, and each explicit mod is then multiplied by its
+own 0.78-1.22 (0.01 steps), rounded to the nearest integer.
+Only stats with `Stats.IsScalable` on mods without `Mods.IsUnscalable` change, so flags and counts such as Loreweave's
+maximum resistance stay in range.
+Since 3.29 an item with no such mod is still taken.
+A corrupted unique that can be modified while corrupted (Hands of the High Templar) takes it like other currency
+(poewiki "Corrupted"); afterwards a Divine Orb on it rerolls the values back into their normal ranges.
+Catalyst quality and Heist enchantments scale the stored values afterwards, rounded down, as poewiki describes.
+Its `CurrencyUseEffects` burst (the Temple's `CurrencyEffect_IncursionSuperCorruption.bk2`) plays only on a destruction
+(a player's retail observation); a kept item changes without it.
+A non-unique target gets ItemErrorTargetNotUnique; the other refusals are the Vaal Orb's.
+[ESTIMATE: halves round away from zero, and unique jewels and flasks are refused; no source names either.]
+Live (2026-12-08): 29 uses gave 14 destructions, and every refusal spent nothing.
+A server-side sweep of all 1,386 uniques, 40 uses each, accepted every equipment class and found no value outside the
+scaled ranges.
 
 ### Eldritch Ichors and Embers (2026-10-30)
 

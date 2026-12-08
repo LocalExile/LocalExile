@@ -82,6 +82,10 @@ public static partial class Game
         if (!Current()) return;
         await TickMonsterModSkillTriggers(player);
         if (!Current()) return;
+        await TickMonsterGroundsAndMarks(player);
+        if (!Current()) return;
+        await TickMonsterModBeaconBlasts(player);
+        if (!Current()) return;
         MinionUtilityTick(player, now);
         InfernalLegionTickLocked(player, now);
         TickEssenceAurasLocked(player, now);
@@ -360,7 +364,10 @@ public static partial class Game
     public static (int X, int Y) NextToPlayer(Player player) => NextToPlayer(player, bodySize: 1);
 
     // A walkable, collision-clear cell just outside the player's footprint for a mover of size bodySize.
-    public static (int X, int Y) NextToPlayer(Player player, int bodySize = 1, uint excludeId = 0)
+    public static (int X, int Y) NextToPlayer(Player player, int bodySize = 1, uint excludeId = 0) =>
+        FindNextToPlayer(player, bodySize, excludeId, requireClear: false) ?? player.Walk.Position(AreaTime(player));
+
+    static (int X, int Y)? FindNextToPlayer(Player player, int bodySize, uint excludeId, bool requireClear)
     {
         int size = Math.Max(0, bodySize);
         var (px, py) = player.Walk.Position(AreaTime(player));
@@ -381,10 +388,11 @@ public static partial class Game
         if (player.Layout.GridW > 0 && player.Layout.GridH > 0
             && CollisionEscape.Find((px, py), player.Layout.GridW, player.Layout.GridH, Floor, blockers, maxRadius: 24, moverSize: size) is { } escaped)
             return escaped;
+        if (requireClear) return null;
         ReadOnlySpan<(int Dx, int Dy)> fallback =
             [(r, 0), (-r, 0), (0, r), (0, -r), (r, r), (-r, -r), (r, -r), (-r, r)];
         foreach (var (dx, dy) in fallback)
             if (Floor(px + dx, py + dy)) return (px + dx, py + dy);
-        return (px, py);
+        return null;
     }
 }

@@ -473,11 +473,12 @@ public static partial class Game
         return exact.Name is not null ? exact.Id : candidates.FirstOrDefault().Id;
     }
 
-    /// <summary>How many minions one use brings: Summon Skeletons its melee, archer and mage counts together (at least
-    /// one), every other summon one.</summary>
+    /// <summary>How many minions one use brings: Summon Skeletons / Vaal Summon Skeletons its leader, melee, archer and
+    /// mage counts together (at least one), every other summon one.</summary>
     public static int SummonCount(SummonCatalog.Definition definition, Func<uint, int> stat) =>
-        definition.Family == "Skeleton" ? Math.Max(1, new[] { Stat.NumberOfMeleeSkeletonsToSummon,
-            Stat.NumberOfArcherSkeletonsToSummon, Stat.NumberOfMageSkeletonsToSummon }.Sum(stat)) : 1;
+        definition.Family is "Skeleton" or "VaalSkeleton" ? Math.Max(1, new[] { Stat.NumberOfLeaderSkeletonsToSummon,
+            Stat.NumberOfMeleeSkeletonsToSummon, Stat.NumberOfArcherSkeletonsToSummon,
+            Stat.NumberOfMageSkeletonsToSummon }.Sum(stat)) : 1;
 
     internal static string? DarkMonarchMinionFamily(int value) => value switch
     {
@@ -666,6 +667,11 @@ public static partial class Game
     static bool SummonNeedsCorpse(SummonCatalog.Definition definition, IReadOnlyDictionary<uint, int> playerStats) =>
         definition.Corpse && (definition.Family != "Zombie" || GolemStat(playerStats, Stat.RaiseZombieDoesNotUseCorpses) == 0);
 
+    static bool SummonCorpsePresent(Player player, SpawnedMonster corpse) =>
+        corpse.ObjectId != 0
+            ? ReferenceEquals(player.Area.Monsters.GetValueOrDefault(corpse.ObjectId), corpse)
+            : player.Area.Monsters.Values.Any(m => ReferenceEquals(m, corpse));
+
     static SpawnedMonster? SummonCorpse(Player player, (int X, int Y) aim, uint target, double radius = 15,
         bool cannotUseSpectreCorpses = false, SpawnedMonster? preferred = null, string? family = null, bool raisingSpectre = false)
     {
@@ -675,13 +681,14 @@ public static partial class Game
             && ((hooked ? GameEvents.RunCorpseRaisable(player, m, family!) : null)
                 ?? ((!isSpectre || m.Effects[Stat.CannotBeUsedAsMinion] == 0)
                     && CorpseTypeAllowsUse(m, minionSkill: true, cannotUseSpectreCorpses) && m.Rarity != MonsterRarity.Unique));
-        // The corpse the cast was planned on, while it is still present and usable; otherwise the lookup runs as it always did.
-        if (preferred is not null && Allowed(preferred)
-            && (preferred.ObjectId != 0
-                ? player.Area.Monsters.TryGetValue(preferred.ObjectId, out var live) && ReferenceEquals(live, preferred)
-                : player.Area.Monsters.Values.Any(m => ReferenceEquals(m, preferred))))
-            return preferred;
-        if (target != 0 && player.Area.Monsters.GetValueOrDefault(target) is { } selected && Allowed(selected)) return selected;
+        bool explicitTarget = target != 0 && target != player.Id;
+        if (preferred is not null)
+        {
+            if (Allowed(preferred) && SummonCorpsePresent(player, preferred)) return preferred;
+            if (explicitTarget) return null;
+        }
+        if (explicitTarget)
+            return player.Area.Monsters.GetValueOrDefault(target) is { } selected && Allowed(selected) ? selected : null;
         return player.Area.Monsters.Values.Where(Allowed).Where(m => Dist(m.Walk.Position(AreaTime(player)), aim) <= radius)
             .MinBy(m => Dist(m.Walk.Position(AreaTime(player)), aim));
     }
@@ -725,8 +732,10 @@ public static partial class Game
     internal static Task<bool> CastSummon(Player player,
         ushort source, SummonCatalog.Definition definition, (int X, int Y) aim, uint target, int recovery, Func<bool> current,
         bool triggered = false, bool playerConsumesCorpse = true, SpawnedMonster? plannedCorpse = null,
-        Func<bool>? payForAnimatedSource = null) =>
-        RepeatSummonCast(player, source, recovery, current, triggered, async () =>
+        Func<bool>? payForAnimatedSource = null)
+    {
+        bool repeated = false;
+        return RepeatSummonCast(player, source, recovery, current, triggered, async () =>
         {
             var gem = SupportedSkill(player, source);
             int count = SummonCount(definition, gem, AreaRng(player));
@@ -770,8 +779,10 @@ public static partial class Game
                 }
                 else
                 {
-                    uint summoned = await SummonFighterCore(player, source, definition, aim, target,
-                        current: current, triggered: triggered, playerConsumesCorpse: playerConsumesCorpse, plannedCorpse: plannedCorpse,
+                    uint selected = repeated && (definition.Corpse || AnimatedCastDefinition(player, gem.Effect) is not null) ? 0 : target;
+                    uint summoned = await SummonFighterCore(player, source, definition, aim, selected,
+                        current: current, triggered: triggered, playerConsumesCorpse: playerConsumesCorpse,
+                        plannedCorpse: selected == target && !repeated ? plannedCorpse : null,
                         payForAnimatedSource: payForAnimatedSource);
                     if (summoned == 0) continue;
                     released = true;
@@ -790,8 +801,10 @@ public static partial class Game
                 }
             }
             if (released) SaveSummons(player);
+            repeated = true;
             return released;
         }, firstReleaseDelay: !triggered && definition.Family == "Clone" ? CloneArrowLandingDelay(player, source) : null);
+    }
 
     public static Task<uint> SummonFighter(Player player,
         ushort source, SummonCatalog.Definition definition, (int X, int Y) aim, uint target = 0,
@@ -1037,7 +1050,9 @@ public static partial class Game
             ownedAdmission: () => (replacement is null || SummonReplacementCurrentLocked(player, replacement))
                 && (animated?.GuardianGear is not { } guardian || AnimatedGuardianGearCurrentLocked(player, guardian))
                 && AdmitAnimatedSource(),
-            ownedCurrent: () => player.PlayerLife > 0 && (current?.Invoke() ?? true) && (consumed is null || !consumed.CorpseConsumed)
+            ownedCurrent: () => player.PlayerLife > 0 && (current?.Invoke() ?? true)
+                && (consumed is null || !consumed.CorpseConsumed
+                    && (!definition.Corpse || SummonCorpsePresent(player, consumed) && !consumed.Ailments.Shattered))
                 && (reformingSpectre is null || CanReformSpectreLocked(player, reformingSpectre, AreaTime(player)))
                 && (replacement is { } admission
                     ? SummonReplacementCurrentLocked(player, admission)

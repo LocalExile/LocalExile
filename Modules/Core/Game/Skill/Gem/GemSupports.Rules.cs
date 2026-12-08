@@ -132,27 +132,32 @@ public static partial class Game
             return SupportedSkillAt(player, skillId, null);
         // Within one PlayerSkills build each gem is resolved once (its stats are read-only, so it is shared).
         if (!scope.Supported.TryGetValue(skillId, out var gem))
-            scope.Supported[skillId] = gem = SupportedSkillAt(player, skillId, null);
+            scope.Supported[skillId] = gem = ResolveSupportedSkill(player, skillId, null, scope.Building ? scope : null);
         return gem;
     }
 
-    public static SupportedGem SupportedSkillAt(Player player, ushort skillId, GemRequirementSnapshot? requirements)
+    public static SupportedGem SupportedSkillAt(Player player, ushort skillId, GemRequirementSnapshot? requirements) =>
+        ResolveSupportedSkill(player, skillId, requirements, null);
+
+    static SupportedGem ResolveSupportedSkill(Player player, ushort skillId, GemRequirementSnapshot? requirements,
+        SkillBuildScope? build)
     {
         using var leagueScope = new GameEvents.ItemLeagueScope(player);
         using var rawSources = new GemSourceScope(player);
         rawSources.Enter();
-        string name = CharacterName(player);
-        var equipment = requirements?.Equipment ?? ItemsOf(player).EquipmentSnapshot();
-        var granted = GrantedSkillsOf(player);
-        var worn = WornGrantedSkillsOf(player, equipment);
-        var inactive = requirements?.Inactive ?? InactiveItems.GetValueOrDefault(name);
-        var source = PlayerSkillSourcesAt(name, equipment, inactive, LeagueFor(player), granted, worn)
-            .FirstOrDefault(s => s.Id == skillId);
+        // Mods can change the inputs of the next skill from these callbacks. Resolve them independently.
+        if (build is not null && (GameHooks.SkillTypes.Any || GameHooks.Supports.Any || GameHooks.SkillStats.Any
+            || GameEvents.GemLevelStats.Any)) build = null;
+        rawSources.Build = build;
+        var snapshot = SkillSourcesFor(player, requirements, build);
+        var equipment = snapshot.Equipment;
+        var inactive = snapshot.Inactive;
+        var source = snapshot.Sources.FirstOrDefault(s => s.Id == skillId);
         if (source is null) return new(-1, 1, 0, [], new Dictionary<uint, int>());
         if (source.PassiveGrant is { } passive) return GrantedSupportedSkill(player, passive, source.Id, equipment, inactive);
         if (source.WornGrant is { } itemGrant)
             return WornSupportedSkill(player, itemGrant, equipment, requirements);
-        var places = GemRequirementSnapshot.PlacesIn(equipment);
+        var places = snapshot.Places;
         var selected = (Place: places.Single(p => p.ItemId == source.Identity.Host && p.Socket == source.Identity.Socket),
             Effect: source.Effect);
         // Vaal source/support eligibility must not inherit an earlier equipment notification's cached pools.
@@ -205,31 +210,9 @@ public static partial class Game
         int selectedVariant = selectedGemInfo is { Variants.Count: > 0 }
             ? selectedGemInfo.Variant(selected.Place.Gem.GemVariant).Index : 0;
         var gemSkills = SkillsFor(player);
-        bool MatchesSupportedLevelStat(uint key)
-        {
-            if (key == Stat.SupportedActiveSkillGemLevelPlus) return true;
-            if (selectedType is null) return false;
-            int gemRow = selectedType.Row;
-            return key switch
-            {
-                Stat.SupportedElementalSkillGemLevelPlus => SkillGemLevel.HasElementalTag(gemSkills, gemRow, selectedVariant),
-                _ => Stats.Name(key) is { } stat
-                    && stat.StartsWith("supported_", StringComparison.Ordinal)
-                    && stat.EndsWith("_skill_gem_level_+", StringComparison.Ordinal)
-                    && gemSkills.GemHasTag(gemRow, selectedVariant, stat["supported_".Length..^"_skill_gem_level_+".Length]),
-            };
-        }
-        int SupportGemLevels()
-        {
-            int total = 0;
-            foreach (var support in supports)
-                foreach (var (key, value) in support.Stats)
-                    if (value != 0 && MatchesSupportedLevelStat(key))
-                        total += value;
-            return total;
-        }
         int level = EffectiveGemLevel(player, selected.Place.Gem,
-            SupportGemLevels() + LocalBonus(selected.Place.Socket, selected.Place.Gem).Level);
+            ResolveSupportedSkillGemLevelBonus(supports, gemSkills, selectedType?.Row ?? -1, selectedVariant)
+            + LocalBonus(selected.Place.Socket, selected.Place.Gem).Level);
         int quality = Quality(selected.Place.Socket, selected.Place.Gem) + Value(Stat.SupportedActiveSkillGemQualityPct)
             + GemQualityBonus(player, selected.Place.Gem);
         var own = SkillsFor(player).EffectStats(selected.Effect, level, quality).ToDictionary(kv => kv.Item1, kv => kv.Item2);
@@ -289,14 +272,64 @@ public static partial class Game
             && !variant.Name.StartsWith("[DNT]", StringComparison.OrdinalIgnoreCase);
     }
 
+    // The socket positions and assigned IDs used by one PlayerSkills build. A direct resolution uses fresh inputs.
+    internal sealed record SkillSourceSnapshot(IReadOnlyList<(byte Row, InventoryItem Item)> Equipment,
+        IReadOnlySet<uint>? Inactive, LeagueRuntime League, IReadOnlyList<PassiveGrantedSkills.Grant> Granted,
+        IReadOnlyList<WornGrantedSkills.Grant> Worn, IReadOnlyList<(byte Row, uint ItemId, int Socket, Item Gem)> Places,
+        IReadOnlyList<PlayerSkillSource> Sources)
+    {
+        public (ItemCatalog Items, SkillCatalog Skills, long CatalogRevision, long SocketModRevision, long ExtraModRevision) Catalogs;
+        public string[] UnavailableBases = [], UnavailableEffects = [];
+    }
+
+    static SkillSourceSnapshot SkillSourcesFor(Player player, GemRequirementSnapshot? requirements, SkillBuildScope? build)
+    {
+        string name = CharacterName(player);
+        // The inventory returns the same snapshot until its next mutation, so its identity is the reuse key.
+        var equipment = requirements?.Equipment ?? ItemsOf(player).EquipmentSnapshot();
+        var previous = build?.SkillSources is { } kept && ReferenceEquals(kept.Equipment, equipment) ? kept : null;
+        var granted = GrantedSkillsOf(player);
+        var worn = WornGrantedSkillsOf(player, equipment);
+        var inactive = requirements?.Inactive ?? InactiveItems.GetValueOrDefault(name);
+        var league = LeagueFor(player);
+        var catalog = league.HardMode ? HardModeItems : Items;
+        var catalogs = build is null ? default : (catalog, league.HardMode ? HardModeSkills : Skills,
+            catalog.Revision, Items.Mods.Revision, GameEvents.ItemExtraMods.Revision);
+        var rules = build is null ? GameServer.Modding.LeagueRules.Standard : league.Rules;
+        // CharacterStatSources can replace the inactive set with an equal copy while resolving gem levels.
+        if (previous is not null && (previous.Inactive is null ? inactive is null : inactive is not null && previous.Inactive.SetEquals(inactive))
+            && ReferenceEquals(league, previous.League) && previous.Catalogs == catalogs
+            && previous.UnavailableBases.SequenceEqual(rules.UnavailableGemBases)
+            && previous.UnavailableEffects.SequenceEqual(rules.UnavailableGemEffects)
+            && granted.SequenceEqual(previous.Granted) && worn.SequenceEqual(previous.Worn)) return previous;
+        var places = GemRequirementSnapshot.PlacesIn(equipment);
+        var sources = SkillSourcesFromPlaces(name, places, inactive, league, granted, worn);
+        var snapshot = new SkillSourceSnapshot(equipment, build is null || inactive is null ? inactive : new HashSet<uint>(inactive),
+            league, granted, worn, places, sources);
+        if (build is not null)
+        {
+            // Unique items can restrict sockets, and a league can change which gem bases or effects it admits.
+            snapshot.Catalogs = catalogs;
+            snapshot.UnavailableBases = [.. rules.UnavailableGemBases];
+            snapshot.UnavailableEffects = [.. rules.UnavailableGemEffects];
+            build.SkillSources = snapshot;
+        }
+        return snapshot;
+    }
+
     public static IReadOnlyList<PlayerSkillSource> PlayerSkillSourcesAt(string? character,
         IReadOnlyList<(byte Row, InventoryItem Item)> equipment, IReadOnlySet<uint>? inactive, LeagueRuntime league,
+        IReadOnlyList<PassiveGrantedSkills.Grant> granted, IReadOnlyList<WornGrantedSkills.Grant> worn) =>
+        SkillSourcesFromPlaces(character, GemRequirementSnapshot.PlacesIn(equipment), inactive, league, granted, worn);
+
+    static IReadOnlyList<PlayerSkillSource> SkillSourcesFromPlaces(string? character,
+        IReadOnlyList<(byte Row, uint ItemId, int Socket, Item Gem)> places, IReadOnlySet<uint>? inactive, LeagueRuntime league,
         IReadOnlyList<PassiveGrantedSkills.Grant> granted, IReadOnlyList<WornGrantedSkills.Grant> worn)
     {
         string name = string.IsNullOrEmpty(character) ? "Exile" : character;
         var catalog = league.HardMode ? HardModeItems : Items;
         var skills = league.HardMode ? HardModeSkills : Skills;
-        var gems = GemRequirementSnapshot.PlacesIn(equipment)
+        var gems = places
             .Where(p => catalog.ByHash(p.Gem.TypeHash) is not { } type
                 ? !league.HardMode
                 : league.Rules.AllowsGemBase(type.Id)
@@ -1048,7 +1081,10 @@ public static partial class Game
         int life = Get(Stat.KillingBlowConsumesCorpseRestoreXLife);
         int mana = Get(Stat.KillingBlowConsumesCorpseRestoreXMana);
         if (life > 0 && player.PlayerLife > 0 && !LifeRecovery.NonLeechBlocked(Get))
-            player.PlayerLife = (uint)Math.Min(player.PlayerMaxLife, (long)player.PlayerLife + life);
+        {
+            double carry = 0;
+            player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife, life, ref carry);
+        }
         if (mana > 0 && player.PlayerLife > 0 && !ManaRecoveryBlocked(player, ProjectileWorldTime(player)))
             player.PlayerMana = (uint)Math.Min(UnreservedMana(player), (long)player.PlayerMana + mana);
         // A shattered or already consumed corpse has nothing left to consume; its life/mana still recovered above, as
@@ -1428,7 +1464,8 @@ public static partial class Game
             && skills.IsSpell(gem.Effect)
             && (types.Contains(36) || gem.Supports.Any(support => support.Effect.Added.Contains(36)));
         // Rain attacks have separate projectile-speed/number support tags, but their landing hits are projectiles.
-        if (attack && Get(Stat.BaseIsProjectile) != 0 && ArrowRain(skills.EffectId(gem.Effect)))
+        if (attack && Get(Stat.BaseIsProjectile) != 0
+            && (ArrowRain(skills.EffectId(gem.Effect)) || skills.EffectId(gem.Effect) == VaalRainOfArrowsEffect))
             types.Add(2);
         if (IsStormRain(skills.EffectId(gem.Effect)) && Get(Stat.StormRainDamagePlusPct) is int stormRain and not 0)
             stats[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct, Get(Stat.DamagePlusPct), stormRain);
@@ -1865,6 +1902,7 @@ public static partial class Game
                 });
             }
             int chance = AttackBaseCriticalStrike.ChanceOfBase(basis, increased, Player, Own);
+            chance = TimelessAndRageMasteryMechanics.ApplySecondSightMeleeCritChance(chance, skills.IsMelee(gem.Effect), Player);
             // Power Siphon's "10% more Critical Strike Chance per Power Charge".
             if (Own(Stat.CriticalStrikeChancePlusPctFinalPerPowerChargeFromPowerSiphon) is int siphon and not 0)
                 chance = (int)Math.Clamp(chance * (1 + (double)siphon * Player(Stat.CurrentPowerCharges) / 100), 0, 10_000);

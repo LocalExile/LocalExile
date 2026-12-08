@@ -41,8 +41,11 @@ public static partial class Game
         var notes = new List<string>();
         var furniture = HideoutFurniture(player);
         var placements = furniture?.Npcs ?? NpcCatalog.In(player.Layout.Hash, player.Seed, notes, player.Layout.Level?.Rooms);
-        if (player.Layout.Id == "1_4_town")
-            placements = [.. placements, new("Metadata/NPC/League/Delve/DelveMiner", 352, 618, 280 * MathF.PI / 180)];
+        if (furniture is null)
+        {
+            var extra = GameEvents.CollectExtraTownNpcs(player);
+            if (extra.Count > 0) placements = [.. placements, .. extra];
+        }
         foreach (var note in notes) Console.WriteLine($"[gateway] {player.Connection.Remote} npcs: {note}");
         if (placements.Count == 0 || Environment.GetEnvironmentVariable("Game_NPCS") == "0") return;
         if (Npcs.Error is { } error) { Console.WriteLine($"[gateway] {player.Connection.Remote} npcs: {error}"); return; }
@@ -76,6 +79,10 @@ public static partial class Game
             await SpawnNpc(player, npc, at.Item1, at.Item2, p.Rotation);
         }
     }
+
+    /// <summary>The account that owns the hideout instance <paramref name="player"/> is currently standing in, or null
+    /// when not in a personal hideout.</summary>
+    public static string? HideoutOwnerAccount(Player player) => HideoutAccount(player, instanceOwner: true);
 
     // Keep the client's room placements, which can intentionally stand on an unwalkable platform.
     public static (int X, int Y) TownNpcCell(AreaLayout layout, NpcCatalog.Placement placement)
@@ -406,14 +413,22 @@ public static partial class Game
         return true;
     }
 
-    // An NPC's Identify Items: the main inventory's unidentified items become identified (their explicit mods and rare names
-    // are sent from now on). Removing and adding the same ids in one 0xbf replaces them on the client (see UseItemOn).
+    // An NPC's Identify Items: every unidentified item in the main inventory (and expanded inventory when granted)
+    // becomes identified in one transaction. Removing and adding the same ids in one 0xbf per inventory replaces them
+    // on the client (see UseItemOn).
     public static async Task IdentifyInventory(Player player, SpawnedNpc npc)
     {
-        const byte row = PlayerInventories.MainInventory;
+        bool expanded = ExpandedInventoryGranted(player);
         var items = ItemsOf(player);
-        var identified = items.IdentifyAll(row);
-        if (identified.Count == 0)
+        IReadOnlyList<InventoryItem> mainIdentified = [];
+        IReadOnlyList<InventoryItem> expandedIdentified = [];
+        Saves.Atomically(() =>
+        {
+            mainIdentified = items.IdentifyAll(PlayerInventories.MainInventory);
+            if (expanded) expandedIdentified = items.IdentifyAll(PlayerInventories.ExpandedInventory);
+        });
+        int total = mainIdentified.Count + expandedIdentified.Count;
+        if (total == 0)
         {
             // The list grays the option itself, so this is the click's shortcut (Ctrl + Alt): list the options, where the
             // client says why ("No items in your inventory can be identified").
@@ -421,15 +436,26 @@ public static partial class Game
             await Send(player, InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options (nothing to identify)");
             return;
         }
-        uint inventory = PlayerInventories.InventoryId(row);
-        await Send(player, InstanceItems.InventoryChange(inventory, items.NextRevision(row), [.. identified.Select(i => i.Id)], identified),
-            $"0x00bf inventory {inventory}: {npc.Npc.Name} identified {identified.Count} item(s)");
+        if (mainIdentified.Count > 0)
+        {
+            uint inventory = PlayerInventories.InventoryId(PlayerInventories.MainInventory);
+            await Send(player, InstanceItems.InventoryChange(inventory, items.NextRevision(PlayerInventories.MainInventory),
+                [.. mainIdentified.Select(i => i.Id)], mainIdentified),
+                $"0x00bf inventory {inventory}: {npc.Npc.Name} identified {mainIdentified.Count} item(s)");
+        }
+        if (expandedIdentified.Count > 0)
+        {
+            uint inventory = PlayerInventories.InventoryId(PlayerInventories.ExpandedInventory);
+            await Send(player, InstanceItems.InventoryChange(inventory, items.NextRevision(PlayerInventories.ExpandedInventory),
+                [.. expandedIdentified.Select(i => i.Id)], expandedIdentified),
+                $"0x00bf inventory {inventory}: {npc.Npc.Name} identified {expandedIdentified.Count} expanded item(s)");
+        }
         // NPCTalk IdentifyItems scripts emit SendSoundEffect(IdentifyAll) (SoundEffects row 704) & IdentifyAllClick (705).
         await Send(player, InstanceProtocol.PlaySoundEffect(0, 704), "0x01c9 sound IdentifyAll");
-        foreach (var i in identified)
+        foreach (var i in mainIdentified.Concat(expandedIdentified))
             Console.WriteLine($"[gateway] {player.Connection.Remote} npc {npc.Npc.Name} identified item {i.Id}: {string.Join("; ", i.Item.Mods.Select(Items.Mods.Describe))}");
         // ClientStrings IdentifyItemsChatMessage / IdentifyItemsChatMessageSingle, as a chat line (S→C 0x17).
-        string text = identified.Count == 1 ? "1 Item identified" : $"{identified.Count} Items identified";
+        string text = total == 1 ? "1 Item identified" : $"{total} Items identified";
         await Send(player, InstanceChat.ChatLine(text), $"0x0017 chat line \"{text}\"");
         // The client decides itself whether the option is usable (NPCTalkCategory IdentifyItems, 0x141e7bb90: gray with
         // "No items in your inventory can be identified" when nothing is unidentified), but only when the options are
@@ -442,7 +468,7 @@ public static partial class Game
     public static async Task SendStashPayment(Player player, AccountStash stash, AccountStash.Payment? paid)
     {
         foreach (var (tab, (removed, changed)) in paid?.Tabs ?? new Dictionary<int, (List<uint>, List<InventoryItem>)>())
-            if (TabsSentOf(player, stash).Contains(tab))
+            if (HasTabSent(player, stash, tab))
                 await Send(player, InstanceItems.InventoryChange(stash.InventoryOf(tab), stash.NextRevision(tab), [.. removed, .. changed.Select(c => c.Id)], changed, stash.IsGuild ? InstanceStash.GuildManager : (byte)0),
                     $"0x00bf stash tab {tab}: paid (stacks emptied [{string.Join(", ", removed)}], changed [{string.Join(", ", changed.Select(c => $"{c.Id}={c.Item.StackSize}"))}])");
     }

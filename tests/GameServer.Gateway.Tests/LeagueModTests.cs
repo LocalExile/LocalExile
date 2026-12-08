@@ -136,6 +136,28 @@ public sealed class LeagueModTests
             Assert.Equal(GameEventOwners.LeagueRank, ModHost.RankOf("Shared"));
             Assert.Equal(["Rival", "every"], hook.For(Runtime("Core/Rival", "shared")).Select(run => run()));
             Assert.Equal(["Shared", "every"], hook.For(new LeagueRuntime(new League("Shared", "Shared", false, false), new HashSet<string>())).Select(run => run()));
+            // Handing out a league's code or a mod moves the thread's mark (what a skill build reuses its sources by); modules alone do not.
+            var quiet = new GameEvent<Func<string>>();
+            using var own = quiet.Add("Rival", () => "Rival");
+            long runs = GameEventOwners.OutsideRuns;
+            Assert.Equal(2, quiet.For(Runtime("Core/Rival")).Count() + quiet.All.Count() + quiet.Snapshot.Length - 1);
+            Assert.Equal(runs, GameEventOwners.OutsideRuns);
+            using var late = quiet.Add("every", () => "every");
+            foreach (Action read in new Action[] { () => quiet.For(Runtime("Core/Rival")).Count(), () => quiet.All.Count(), () => _ = quiet.Snapshot })
+            {
+                read();
+                Assert.NotEqual(runs, runs = GameEventOwners.OutsideRuns);
+            }
+            var led = new GameEvent<Func<string>>();
+            using var first = led.Add("Shared", () => "Shared");
+            using var after = led.Add("Rival", () => "Rival");
+            Assert.Equal(2, led.All.Count());
+            Assert.NotEqual(runs, runs = GameEventOwners.OutsideRuns);
+            // A listed mod's rules are its code too; a module's are not.
+            _ = Runtime("Core/Rival", "Listed").Rules;
+            Assert.NotEqual(runs, runs = GameEventOwners.OutsideRuns);
+            _ = Runtime("Core/Rival").Rules;
+            Assert.Equal(runs, GameEventOwners.OutsideRuns);
 
             host.Dispose();
             Assert.Null(ServerLeagues.Live("listed"));

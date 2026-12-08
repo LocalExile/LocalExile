@@ -27,15 +27,27 @@ public static class LeapSlam
     }
 
     public static (int X, int Y) Landing(AreaLayout layout, IReadOnlySet<(int X, int Y)> barriers,
-        (int X, int Y) from, (int X, int Y) aim, int behaviour)
+        (int X, int Y) from, (int X, int Y) aim, int behaviour) =>
+        Landing(layout, barriers, barriers, from, aim, behaviour);
+
+    public static (int X, int Y) Landing(AreaLayout layout, IReadOnlySet<(int X, int Y)> walkBarriers,
+        IReadOnlySet<(int X, int Y)> sightBarriers, (int X, int Y) from, (int X, int Y) aim, int behaviour)
     {
         var target = Target(from, aim, behaviour);
         foreach (var cell in ClientPathfinder.Line(target, from))
         {
             if (cell.X < 0 || cell.Y < 0 || cell.X >= layout.GridW || cell.Y >= layout.GridH
-                || !layout.WalkableFor(cell.X, cell.Y, LivingCollision.PlayerSize) || barriers.Contains(cell)) continue;
-            if (layout.Sight is { } sight
-                && ClientPathfinder.LineBelow(from, cell, sight, LivingCollision.PlayerSize + 1)) continue;
+                || !layout.WalkableFor(cell.X, cell.Y, LivingCollision.PlayerSize)
+                || walkBarriers.Contains(cell) || sightBarriers.Contains(cell)) continue;
+            if (layout.Sight is { } sight)
+            {
+                if (ClientPathfinder.LineBelow(from, cell, sight, LivingCollision.PlayerSize + 1)) continue;
+            }
+            else if (ClientPathfinder.Line(from, cell).Any(c => !layout.WalkableFor(c.X, c.Y, LivingCollision.PlayerSize)))
+            {
+                continue;
+            }
+            if (sightBarriers.Count > 0 && ClientPathfinder.Line(from, cell).Any(sightBarriers.Contains)) continue;
             return cell;
         }
         return from;
@@ -73,7 +85,7 @@ public static partial class Game
         effect is int row && LeapRecoveries.TryGetValue(player, out var recovery) && recovery.NextLeapAt > frameStart
             && IsLeapSlam(player, row) && !IsTotemSkill(player, player.LockstepSkill.Skill) ? recovery.NextLeapAt : 0;
 
-    public static LeapSlam.Phases LeapSlamTiming(Player player, ushort skillId, int effect, double seconds)
+    public static LeapSlam.Phases LeapSlamTiming(Player player, ushort skillId, int effect, double seconds, bool delayed = false)
     {
         string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
         var weapon = AnimationWeaponProfileFor(player);
@@ -81,13 +93,14 @@ public static partial class Game
         var hit = Animations.SkillAnimationEventBounds(ao, weapon, "leapslam", "hit_ground");
         if (leave is null || hit is null || leave.Value.Name != hit.Value.Name)
             throw new InvalidOperationException($"LeapSlam animation events are missing for {ao}.");
-        // Character.ot enables animation skipping. This server does not grant instant_movement_skill_delay;
-        // without that buff the native action skips startup on every eligible use, not on a guessed cooldown.
+        // Character.ot enables animation skipping; instant_movement_skill_delay from another use turns it off
+        // (MovementSkillDelay.cs).
         return LeapSlam.Timing(leave.Value.Name, leave.Value.LengthMs, leave.Value.EarliestMs,
-            hit.Value.EarliestMs, seconds, skipStartup: SkillsFor(player).BehaviourVariation(effect) != 2);
+            hit.Value.EarliestMs, seconds, skipStartup: SkillsFor(player).BehaviourVariation(effect) != 2 && !delayed);
     }
 
-    public static LeapSlam.Use? PlanLeapSlam(Player player, ushort skillId, int effect, (int X, int Y) aim, double at)
+    public static LeapSlam.Use? PlanLeapSlam(Player player, ushort skillId, int effect, (int X, int Y) aim, double at,
+        ushort sequence = 0)
     {
         double seconds = SupportedAttackSeconds(player, skillId);
         double previous = LeapRecoveries.TryGetValue(player, out var recovery) ? recovery.NextLeapAt : 0;
@@ -95,9 +108,10 @@ public static partial class Game
         double planAt = player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame ? frame.Start : at;
         if (player.Connection.LockstepClient) StepWalkers(player, planAt);
         var from = player.Walk.Position(planAt);
-        var landing = LeapSlam.Landing(player.Layout, player.Barrier, from, aim, SkillsFor(player).BehaviourVariation(effect));
+        // Reject landing on any walk barrier and reject leaping through any sight barrier (closed doors, walls).
+        var landing = LeapSlam.Landing(player.Layout, player.Barrier, player.SightBarrier, from, aim, SkillsFor(player).BehaviourVariation(effect));
         LeapSlam.Phases timing;
-        try { timing = LeapSlamTiming(player, skillId, effect, seconds); }
+        try { timing = LeapSlamTiming(player, skillId, effect, seconds, MovementSkillDelayed(player, at, sequence)); }
         catch (InvalidOperationException ex)
         {
             Console.WriteLine($"[gateway] Leap Slam unavailable: {ex.Message}");

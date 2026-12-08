@@ -20,6 +20,9 @@ public sealed class PlacedSkills
         public double EffectDurationSeconds { get; init; }
         public double DetonateAt = double.PositiveInfinity;
         public bool SkitterTriggered;
+        public bool VaalPayloadUsed;
+        public double VaalPreventionSeconds { get; init; }
+        public int VaalTemptationPerMinute { get; init; }
         public int TrapRepeatChance { get; init; }
         // Nonzero from the first successful repeat roll until this trap is retired.
         public double TrapRearmAt;

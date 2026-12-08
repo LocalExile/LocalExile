@@ -40,13 +40,20 @@ public static partial class Game
     {
         var world = player.Instance.World;
         FirstViewLocked(player, world);
-        if (!world.Populated)
+        if (world.Populated)
         {
-            world.Populated = true;
-            return true;
+            Console.WriteLine($"[gateway] {player.Connection.Remote} monsters: the instance's own ({world.MonsterOrigins.Count}), run by {CharacterName(world.Runner!)}");
+            return false;
         }
-        Console.WriteLine($"[gateway] {player.Connection.Remote} monsters: the instance's own ({world.MonsterOrigins.Count}), run by {CharacterName(world.Runner!)}");
-        return false;
+        // Another connection is placing the packs now; one that died, was refused or left while it did left them to
+        // whoever comes next (PopulateArea settles the claim, and the instance is not populated until then).
+        if (world.Populating is { } other && !other.Closed && !other.LeavingArea && InGame.ContainsKey(other))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} monsters: {CharacterName(other)} is placing the instance's");
+            return false;
+        }
+        world.Populating = player;
+        return true;
     }
 
     // Under the instance's lock: the area's view changed, and this connection's loops step the monsters from now on (their
@@ -56,7 +63,8 @@ public static partial class Game
         string remote = player.Connection.Remote;
         var old = world.Runner;
         world.Runner = player;
-        if (old is null || ReferenceEquals(old, player)) return;
+        if (ReferenceEquals(old, player)) return;
+        if (old is null && !world.Populated) return;
         double now = AreaTime(player);
         int count = 0;
         foreach (var (id, m) in world.Area.Monsters.Concat(world.Area.DormantMonsters).OrderBy(e => e.Key))
@@ -66,91 +74,59 @@ public static partial class Game
             m.Walk = player.NewMonsterWalk(id, at.X, at.Y, m.Walk.Speed, Math.Clamp((m.Variety?.ObjectSize ?? 1) - 1, -1, 127),
                 m.Rarity == MonsterRarity.Unique);
             (m.Aggro, m.Leg, m.LastTarget) = (m.TemporarilyAllied, null, null);
+            if (MonsterBrains.Find(m) is { } brain) brain.Aggro = m.TemporarilyAllied;
             count++;
         }
-        Console.WriteLine($"[gateway] {remote} monsters: the area steps its {count} through {CharacterName(player)} now ({CharacterName(old)} left)");
+        string from = old is not null ? $"{CharacterName(old)} left" : "instance resumed";
+        Console.WriteLine($"[gateway] {remote} monsters: the area steps its {count} through {CharacterName(player)} now ({from})");
+    }
+
+    // At disconnect: release references from the kept instance's world and monsters to the departing player so the
+    // session and its collision grid can be collected while the empty instance awaits reuse or expiry.
+    internal static void ReleaseMonsterRunnerLocked(Player left)
+    {
+        if (left.Instance is not { } instance) return;
+        var world = instance.World;
+        if (ReferenceEquals(world.PausedBy, left)) world.PausedBy = null;
+        if (ReferenceEquals(world.Populating, left)) world.Populating = null;
+        var area = left.Frames.Area ?? world.Area;
+        if (area is not null)
+            foreach (var (_, m) in area.Monsters.Concat(area.DormantMonsters))
+            {
+                if (ReferenceEquals(m.Target, left)) m.Target = null;
+                if (MonsterBrains.Find(m) is { } brain && ReferenceEquals(brain.Target, left)) brain.Target = null;
+            }
+        var next = left.Frames.Players().FirstOrDefault(p => !ReferenceEquals(p, left) && !p.Closed && !p.LeavingArea);
+        if (next is not null)
+        {
+            if (ReferenceEquals(world.Runner, left))
+                StepForViewLocked(next, world);
+            return;
+        }
+        world.Runner = null;
+        if (area is null) return;
+        double now = AreaTime(left);
+        foreach (var (_, m) in area.Monsters.Concat(area.DormantMonsters))
+        {
+            var at = m.Walk.Position(now);
+            m.Walk = new(at.X, at.Y, Math.Max(1, m.Walk.Speed), static (_, _) => false, 1, 1);
+            (m.Aggro, m.Leg, m.LastTarget, m.Target) = (m.TemporarilyAllied, null, null, null);
+            if (MonsterBrains.Find(m) is { } brain) { brain.Aggro = m.TemporarilyAllied; brain.Target = null; }
+        }
     }
 
     // Under the instance's lock, in this connection's AI pass: whether it acts for the monster now. A monster with no
     // live target takes this player when in its reach; another player's takes this one only when nearer by
     // TargetMargin and in its reach, so it does not flip between two standing side by side. A dead, gone or other-area
     // target leaves it to whoever is near.
-    public static bool MonsterTargetsLocked(Player player, uint id, SpawnedMonster m, (int X, int Y) at, double d, double now)
-        => MonsterTargetsLocked(player, id, m, at, d, now, m.Aggro ? 1 : PlayerNoticeRangeFactor(player, now));
+    public static bool MonsterTargetsLocked(Player player, uint id, SpawnedMonster m, (int X, int Y) at, double d, double now) =>
+        MonsterTargetsLocked(player, id, m, at, d, now, m.Aggro ? 1 : PlayerNoticeRangeFactor(player, now));
 
     static bool MonsterTargetsLocked(Player player, uint id, SpawnedMonster m, (int X, int Y) at, double d,
-        double now, double playerNoticeFactor)
-    {
-        double noticeRange = Math.Max(1, MonsterNoticeRange(m));
-        (double Distance, bool Taunted) TargetPriority(Player owner, double distance, double noticeFactor)
-        {
-            double best = m.Aggro || noticeFactor == 1 || distance <= noticeRange * noticeFactor
-                ? distance : double.PositiveInfinity;
-            if (m.Attack is null || InTown(owner) || InGracePeriod(owner)) return (best, false);
-            var minion = GolemTargetLocked(owner, id, m, at, now, distance);
-            if (minion.G is not null) best = Math.Min(best, minion.Distance);
-            bool taunted = minion.G is not null && minion.G.Taunts.GetValueOrDefault(id) > now;
-            if (owner.Companion is { } comp && CompanionAliveInArea(owner, comp)
-                && !comp.Monster.Invulnerable && comp.Monster.Effects[Stat.BaseCannotBeDamaged] == 0)
-            {
-                double compDist = Dist(at, comp.Monster.Walk.Position(now));
-                if (compDist <= m.AggroRange)
-                {
-                    if (compDist < best) best = compDist;
-                    if (IsTauntedByPlayerCompanion(owner, m, now)) taunted = true;
-                }
-            }
-            return (best, taunted);
-        }
-        var forcedOwner = DecoyTarget(m, now)?.Owner;
-        if (forcedOwner is null && m.TauntedUntil > now && m.TauntingPlayerId is uint source)
-        {
-            var taunter = source == player.Id ? player : player.Instance.Player(source);
-            if (taunter is not null && TargetLive(taunter, player) && ReferenceEquals(taunter.Area, player.Area)
-                && !InGracePeriod(taunter)) forcedOwner = taunter;
-        }
-        if (forcedOwner is not null)
-        {
-            if (!ReferenceEquals(player, forcedOwner)) return false;
-            if (!ReferenceEquals(m.Target, player))
-            {
-                (m.LastTarget, m.SwingGeneration) = (null, null);
-                m.ActionGeneration++;
-                if (double.IsPositiveInfinity(m.BusyUntil) && !(m.ScriptHeld && m.EntranceGrace)) (m.BusyUntil, m.ScriptHeld) = (now, false);
-                m.Target = player;
-            }
-            return true;
-        }
-        var candidate = TargetPriority(player, d, playerNoticeFactor);
-        var t = m.Target;
-        bool live = TargetLive(t, player);
-        if (live && ReferenceEquals(t, player))
-        {
-            if (!m.Aggro && candidate.Distance > MonsterNoticeRange(m)) m.Target = null; // gave up: free for whoever comes
-            return true;
-        }
-        // In its reach, or still chasing (the AI gives up beyond its leash range).
-        double reach = !m.Aggro ? noticeRange : Math.Max(1, live ? m.AggroRange : MonsterLeashRange(m));
-        if (player.PlayerLife == 0 || candidate.Distance > reach) return false;
-        if (live)
-        {
-            var there = t!.Walk.Position(now);
-            double dt = Math.Sqrt((double)(at.X - there.X) * (at.X - there.X) + (double)(at.Y - there.Y) * (at.Y - there.Y));
-            var incumbent = TargetPriority(t, dt, m.Aggro || dt > noticeRange ? 1 : PlayerNoticeRangeFactor(t, now));
-            if (incumbent.Taunted || (!candidate.Taunted && candidate.Distance + TargetMargin >= incumbent.Distance)) return false;
-        }
-        // From another player: what it did for that one ends (its next pass orders after this one).
-        if (t is not null)
-        {
-            (m.LastTarget, m.SwingGeneration) = (null, null);
-            m.ActionGeneration++;
-            if (double.IsPositiveInfinity(m.BusyUntil) && !(m.ScriptHeld && m.EntranceGrace)) (m.BusyUntil, m.ScriptHeld) = (now, false);
-        }
-        m.Target = player;
-        return true;
-    }
+        double now, double playerNoticeFactor) =>
+        DefaultTargetSelector.Evaluate(new(player, id, m, at, d, now, playerNoticeFactor)) == TargetDecision.Accept;
 
-    const double TargetMargin = 15;
+    internal const double TargetMargin = 15;
 
     // Whether a monster's target still counts: a live player of this connection's instance, in the area.
     static bool TargetLive(Player? t, Player player) =>
@@ -245,14 +221,15 @@ public static partial class Game
                 m.Leg = null;
                 m.ClientChase = null;
                 m.LastTarget = null;
-                m.SwingGeneration = null;
                 m.ActionGeneration++;
+                CancelMonsterAction(area, m);
             }
             area.Delta.Add(id, InstanceProtocol.LeaveWakeZone(id), $"0x01aa monster 0x{id:x} leaves the area's wake zone");
         }
         else if (m.Asleep && nearest <= WakeZoneHalfSide)
         {
             m.Asleep = false;
+            MonsterBrains.Wake(m, now);
             area.Delta.Add(id, InstanceProtocol.EnterWakeZone(id), $"0x01a9 monster 0x{id:x} enters the area's wake zone");
             if (!corpse)
             {
@@ -299,24 +276,32 @@ public static partial class Game
     /// <summary>The scene objects the area's clients were given.</summary>
     public static HashSet<uint> Scenes(Player player) => Shown.GetOrCreateValue(player.Area).Scenes;
 
-    // The Gateway's join hand-over is the loaded rules': set when they load and taken back when they unload.
+    // The Gateway's join hand-over is the loaded rules': set when they load and taken back when they unload. So is the
+    // failed-transfer hand-over (GameEvents.TransferResolved: a refused move leaves the player in the area it left).
     static readonly Action<Player> Join = JoinArea;
+    static readonly Func<Player, PendingTransfer, ControlResponse, Task> Returning =
+        (player, _, answer) => { if (!answer.Ok) ReturnToArea(player); return Task.CompletedTask; };
     public static IDisposable InstallJoining()
     {
         Volatile.Write(ref Program.Joining, Join);
         Volatile.Write(ref AreaLife.ReservedMana, ReservedManaOf);
+        Volatile.Write(ref PetrifiedBlood.CeilingPctOf, RecoveryCeilingPctOf);
         Volatile.Write(ref AreaStats.Written, RelayWalk);
-        return new JoiningRelease();
+        // The module's own id (Modules/Core/Game/module.json), so the host's release of the module takes this too.
+        return new JoiningRelease(GameEvents.TransferResolved.Add("Game", Returning));
     }
     static readonly Func<Player, uint> ReservedManaOf = p => (uint)ReservedMana(p);
+    static readonly Func<Player, int> RecoveryCeilingPctOf = p => PetrifiedBlood.RecoveryCeilingPct(CharacterPlayerStats(p));
     static readonly Action<GameArea, uint, IReadOnlyList<(uint Key, int Value)>> RelayWalk = RelayWalkForStats;
-    sealed class JoiningRelease : IDisposable
+    sealed class JoiningRelease(IDisposable returning) : IDisposable
     {
         public void Dispose()
         {
             Interlocked.CompareExchange(ref Program.Joining, null, Join);
             Interlocked.CompareExchange(ref AreaLife.ReservedMana, null, ReservedManaOf);
+            Interlocked.CompareExchange(ref PetrifiedBlood.CeilingPctOf, null, RecoveryCeilingPctOf);
             Interlocked.CompareExchange(ref AreaStats.Written, null, RelayWalk);
+            returning.Dispose();
         }
     }
 
@@ -348,14 +333,9 @@ public static partial class Game
                         kind == AreaDelta.Kind.Create ? $"0x02bb create peer player 0x{other.Id:x} ({CharacterName(other)}) at ({otherAt.X}, {otherAt.Y})" : null,
                         kind, only: player);
             }
-        if (player.PeerTemplate is not null)
-        {
-            var selfAt = player.Walk.Position(now);
-            foreach (var (bytes, kind) in PlayerCreate(player, player, now))
-                area.Delta.Add(player.Id, bytes,
-                    kind == AreaDelta.Kind.Create ? $"0x02bb create peer player 0x{player.Id:x} ({CharacterName(player)}) at ({selfAt.X}, {selfAt.Y})" : null,
-                    kind, except: player);
-        }
+        var selfAt = player.Walk.Position(now);
+        ShowPlayer(player, now,
+            $"0x02bb create peer player 0x{player.Id:x} ({CharacterName(player)}) at ({selfAt.X}, {selfAt.Y})");
         // The area's objects as the others have them, then what the area's entities have now: their buffs and the stats
         // written since their creates.
         area.Objects.Join(player);
@@ -363,9 +343,33 @@ public static partial class Game
         area.Stats.Join(player);
     }
 
+    // The instance's players whose area is not this one: an SSF town's solo worlds share the instance's presence (chat,
+    // party, friends) while their world state stays apart (InstanceStore.Enter), so their clients are in another area's
+    // frames and are written there.
+    static Player[] OtherWorlds(Player player) => player.Instance is null ? []
+        : [.. player.Instance.PlayersExcept(player.Id).Where(o => !ReferenceEquals(o.Area, player.Area))];
+
+    // A player's object as every other client of the instance is shown it: this area's clients in its frame (all but
+    // its own), and an SSF town's other solo worlds in theirs.
+    static void ShowPlayer(Player player, double now, string log)
+    {
+        if (player.PeerTemplate is null) return;
+        var records = PlayerCreate(player, player, now).ToArray();
+        foreach (var (bytes, kind) in records)
+            player.Area.Delta.Add(player.Id, bytes, kind == AreaDelta.Kind.Create ? log : null, kind, except: player);
+        foreach (var other in OtherWorlds(player))
+            _ = other.Frames.Run(() =>
+            {
+                if (other.Closed || other.LeavingArea || !other.Area.Owned) return;
+                foreach (var (bytes, kind) in records)
+                    other.Area.Delta.Add(player.Id, bytes, kind == AreaDelta.Kind.Create ? log : null, kind, only: other);
+            });
+    }
+
     // A monster's create and what goes with it (awake, its stance, its walk; its buffs: AreaBuffs.Join), as the area
-    // has it now: for a joining client (only), or for every client when a hidden monster shows itself again.
-    static void AddMonsterCreate(Player player, uint id, SpawnedMonster m, double now, Player? only = null)
+    // has it now: for a joining client (only), for every client when a hidden monster shows itself again, or for all
+    // but one (a player whose minions came back with it after a failed area change).
+    static void AddMonsterCreate(Player player, uint id, SpawnedMonster m, double now, Player? only = null, Player? except = null)
     {
         var area = player.Area;
         var o = player.Instance.World.MonsterOrigins.GetValueOrDefault(id)
@@ -390,18 +394,18 @@ public static partial class Game
             shown = shown with { TransitionState = MonsterEmerge.RisenState(v) };
         var create = InstanceEntities.CreateObject(id, o.Type, shown.Blob());
         System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(create.AsSpan(6), uint.MaxValue);
-        area.Delta.Add(id, create, $"0x02bb monster 0x{id:x} where the area has it", AreaDelta.Kind.Create, only: only);
+        area.Delta.Add(id, create, $"0x02bb monster 0x{id:x} where the area has it", AreaDelta.Kind.Create, only: only, except: except);
         // Flag 0x02 (an owned object) wakes it in its create: a second wake would be a duplicate on an awake object.
-        if (!m.Asleep && (shown.ObjectFlags & 0x02) == 0) area.Delta.Add(id, InstanceProtocol.EnterWakeZone(id), null, only: only);
-        if (corpse) area.Delta.Add(id, InstanceProtocol.LifeUpdate(id, 0), null, only: only);
-        if (InstanceEntities.MonsterEquipmentUpdate(id, shown) is { } stance) area.Delta.Add(id, stance, null, only: only);
+        if (!m.Asleep && (shown.ObjectFlags & 0x02) == 0) area.Delta.Add(id, InstanceProtocol.EnterWakeZone(id), null, only: only, except: except);
+        if (corpse) area.Delta.Add(id, InstanceProtocol.LifeUpdate(id, 0), null, only: only, except: except);
+        if (InstanceEntities.MonsterEquipmentUpdate(id, shown) is { } stance) area.Delta.Add(id, stance, null, only: only, except: except);
         if (m.OwnerId is uint ownerId && player.Frames.Players().FirstOrDefault(p => p.Id == ownerId) is { } ownerPlayer
             && MirageWarriorPeerDisplay(ownerPlayer, id, id) is { } warriorDisplay)
-            area.Delta.Add(id, warriorDisplay, null, only: only);
+            area.Delta.Add(id, warriorDisplay, null, only: only, except: except);
         SettleBleeding(m, now);
         var to = m.Walk.Destination;
         if (!dormant && to != at)
-            area.Delta.Add(id, InstanceProtocol.ActionStarted(id, at.X, at.Y, to.X, to.Y, 0x2909, 0xffff, 0x0408), null, only: only);
+            area.Delta.Add(id, InstanceProtocol.ActionStarted(id, at.X, at.Y, to.X, to.Y, 0x2909, 0xffff, 0x0408), null, only: only, except: except);
     }
 
     /// <summary>A monster hidden from the world (SpawnedMonster.WorldHidden) leaves every client, and comes back to all of
@@ -442,6 +446,14 @@ public static partial class Game
         var remove = InstanceProtocol.RemoveObject(player.Id);
         System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(remove.AsSpan(6), uint.MaxValue);
         player.Area.Delta.Add(player.Id, remove, $"0x02bd player 0x{player.Id:x} {CharacterName(player)} leaves the area", AreaDelta.Kind.Remove, except: player);
+        // An SSF town's other solo worlds, in their own frames: they were shown the player when it came, so they take it away.
+        foreach (var other in OtherWorlds(player))
+            _ = other.Frames.Run(() =>
+            {
+                if (other.Closed || other.LeavingArea || !other.Area.Owned) return;
+                other.Area.Delta.Add(player.Id, remove,
+                    $"0x02bd player 0x{player.Id:x} {CharacterName(player)} leaves the area", AreaDelta.Kind.Remove, only: other);
+            });
         foreach (uint id in player.MinionOrigins.Keys)
         {
             var gone = InstanceProtocol.RemoveObject(id);
@@ -454,6 +466,24 @@ public static partial class Game
                     player.Area.Monsters.Remove(id);
                     player.MinionOrigins.TryRemove(id, out _);
                 }
+        }
+    }
+
+    /// <summary>A failed area change: the player is still here, so the others' clients are given its object and its
+    /// minions again. LeaveArea took them away when the change began and TryBeginAreaChange took the player out of the
+    /// instance's presence; the client cancelled the change (0x02b5) and plays on in this area. Called from the area's
+    /// frame, after the player is no longer leaving.</summary>
+    public static void ReturnToArea(Player player)
+    {
+        if (player.Instance is null || player.Closed || player.LeavingArea || !player.Area.Owned) return;
+        player.Instance.AddPlayer(player);
+        double now = AreaTime(player);
+        ShowPlayer(player, now, $"0x02bb create peer player 0x{player.Id:x} ({CharacterName(player)}) again after a failed area change");
+        foreach (uint id in player.MinionOrigins.Keys)
+        {
+            if (!player.Area.Monsters.TryGetValue(id, out var m) || m.WorldHidden) continue;
+            bool corpse = (m.Dead || m.Life == 0) && m.CreatedAsCorpse && !m.CorpseConsumed;
+            if ((!m.Dead && m.Life > 0) || corpse) AddMonsterCreate(player, id, m, now, except: player);
         }
     }
 

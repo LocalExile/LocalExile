@@ -133,6 +133,26 @@ public static partial class Game
 
     static bool IsPlayerCurseRow(ushort row) => PlayerCurseRows.ContainsKey(row) || row == SilencePlayerBuffRow;
 
+    /// <summary>Removes every curse on the player (Elemental Warding; the flask mod "of Warding",
+    /// <c>local_flask_remove_curses_on_use</c>).</summary>
+    public static void RemovePlayerCurses(Player player)
+    {
+        if (!DebuffsOf.TryGetValue(player, out var set) || !ReferenceEquals(set.Area, player.Layout)) return;
+        List<PlayerDebuff>? removed = null;
+        for (int i = set.Active.Count - 1; i >= 0; i--)
+        {
+            var debuff = set.Active[i];
+            if (!IsPlayerCurseRow(debuff.Row)) continue;
+            (removed ??= []).Add(debuff);
+            set.Active.RemoveAt(i);
+            set.ActiveCurses.Remove(debuff.Row);
+        }
+        if (removed is null) return;
+        foreach (var debuff in removed)
+            player.Area.Buffs.Clear(player.Id, debuff.Row, debuff.Caster);
+        MarkPlayerStats(player, PlayerStatStep.Sources);
+    }
+
     static bool IsCurseFlagStat(uint key) =>
         Stats.Name(key) is { } name
         && (name.StartsWith("you_are_cursed_", StringComparison.Ordinal) || name.StartsWith("cursed_by_", StringComparison.Ordinal));
@@ -160,7 +180,9 @@ public static partial class Game
             "Flammability" => get(Stat.VirtualUnaffectedByFlammability) != 0,
             "Frostbite" => get(Stat.VirtualUnaffectedByFrostbite) != 0,
             "Conductivity" => get(Stat.VirtualUnaffectedByConductivity) != 0,
-            "Enfeeble" => get(Stat.VirtualUnaffectedByEnfeeble) != 0,
+            "Enfeeble" => get(Stat.VirtualUnaffectedByEnfeeble) != 0
+                || get(Stat.UnaffectedByEnfeebleWhileAffectedByGrace) != 0
+                    && AffectingAuras(player).Any(a => AuraCatalog.Family(a.EffectId) == "Grace"),
             _ => false,
         })
             return true;
@@ -373,7 +395,7 @@ public static partial class Game
         instance = player.NextBuff++;
         set.Active.Add(new(instance, row, caster, stats, holder is null ? now + seconds : double.PositiveInfinity, holder)
         {
-            EndsOnDeath = endsOnDeath,
+            EndsOnDeath = endsOnDeath || info?.CancelOnDeath == true,
             RawCurseStats = rawCurseStats,
             RawHinderStats = row == HinderedBuffRow ? stats : null,
             CurseCasterIncreased = casterIncreased,

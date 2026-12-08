@@ -79,7 +79,17 @@ public sealed class PackCatalog
         /// <summary>All MonsterVarieties rows listed as WorldAreas.Bosses across any WorldArea (so a cross-area __col8
         /// pack whose Id prefix is a sibling area never spawns that sibling's boss as a roaming mini-boss).</summary>
         public IReadOnlySet<int> AllWorldBosses { get; init; } = new HashSet<int>();
+
+        /// <summary>The instance's scattered packs with a positive range, by their full Id: a room point may name one
+        /// directly, without "%area%-" (Kaom's Stronghold: "kaomwarriorpack"; Wraeclast Pantheon: "pantheon-piety1").
+        /// Only this list counts, so a pack name in another area's room (a hideout's PvP markers) places nothing.</summary>
+        public Dictionary<string, Pack> Direct() =>
+            Scattered.Select(s => s.Pack).Where(p => p.MaxCount > 0).DistinctBy(p => p.Id).ToDictionary(p => p.Id, StringComparer.Ordinal);
     }
+
+    /// <summary>Hall of Grandmasters holds only its Grandmasters (the Grandmasters table's recorded characters, not yet
+    /// spawned), never its base map's War Heroes (poewiki).</summary>
+    const string HallOfGrandmasters = "MapWorldsPromenadeUnique";
 
     /// <summary>The weight of a map's own packs (Maps.dat MonsterPacksKeys), which have none for the area.</summary>
     public const int MapPackWeight = 100;
@@ -94,7 +104,7 @@ public sealed class PackCatalog
         ["forestdark"] = "forest",
     };
 
-    private readonly (List<Pack> Packs, List<(string Id, int Level, int Act, int[] Bosses, int[] TypeTags, bool Unique)> Areas, Dictionary<int, List<int>> MapPacks, HashSet<int> AllWorldBosses, int PoolArea)? _data;
+    private readonly (List<Pack> Packs, List<(string Id, int Level, int Act, int[] Bosses, int[] TypeTags, bool Unique, bool IsVaalArea)> Areas, Dictionary<int, List<int>> MapPacks, HashSet<int> AllWorldBosses, int PoolArea, Dictionary<int, int> VaalParents)? _data;
 
     /// <summary>A map area's pool by WorldAreas row. It depends on the tables only, so the pack scan and the terrain
     /// cut behind it run once per area rather than on every <see cref="For"/> call.</summary>
@@ -132,6 +142,25 @@ public sealed class PackCatalog
                         new Dictionary<int, int>()), MapPackWeight));
             }
         }
+        IReadOnlyList<(Pack, int)> inheritedPool = [];
+        if (scattered.Count == 0 && HideoutCatalog.ClaimForClaimArea(areaId) is { SpawnAreaIds.Count: > 0 } claim
+            && !string.Equals(claim.SpawnAreaIds[0], areaId, StringComparison.Ordinal)
+            && For(claim.SpawnAreaIds[0]) is { } claimParent)
+        {
+            scattered.AddRange(claimParent.Scattered);
+            if (scattered.Count == 0 && claimParent.Pool.Count > 0) inheritedPool = claimParent.Pool;
+        }
+        if (scattered.Count == 0 && d.Areas[row].IsVaalArea)
+        {
+            if (d.VaalParents.TryGetValue(row, out int parentRow) && parentRow != row
+                && For(d.Areas[parentRow].Id) is { } vaalParent)
+            {
+                scattered.AddRange(vaalParent.Scattered);
+                if (scattered.Count == 0 && vaalParent.Pool.Count > 0) inheritedPool = vaalParent.Pool;
+            }
+            if (scattered.Count == 0 && inheritedPool.Count == 0)
+                inheritedPool = _pools.GetOrAdd(row, r => PoolFor(d, r, []));
+        }
         return new AreaPacks(areaId, d.Areas[row].Level, scattered, named, d.Areas[row].Bosses)
         {
             Density = density,
@@ -139,8 +168,9 @@ public sealed class PackCatalog
             AllWorldBosses = d.AllWorldBosses,
             // Only an ordinary map area draws from the shared pool: one with a Maps.dat row that WorldAreas does not
             // mark IsUniqueMapArea (The Shaper's Realm, Tower of Ordeals and The Beachhead have an empty signature list
-            // and stay as they were).
-            Pool = d.MapPacks.ContainsKey(row) && !d.Areas[row].Unique ? _pools.GetOrAdd(row, r => PoolFor(d, r, [.. scattered.Select(s => s.Item1.Row)])) : [],
+            // and stay as they were). Vaal side areas and standalone hideout claim zones without native packs inherit
+            // their parent's pool or the terrain-matched shared pool.
+            Pool = d.MapPacks.ContainsKey(row) && !d.Areas[row].Unique ? _pools.GetOrAdd(row, r => PoolFor(d, r, [.. scattered.Select(s => s.Item1.Row)])) : inheritedPool,
         };
     }
 
@@ -150,8 +180,8 @@ public sealed class PackCatalog
     /// <see cref="TagAliases"/>). The cut is dropped when the area's own tags name nothing the pool uses, so an area
     /// whose terrain tag is not in the pool's vocabulary gets the whole pool rather than only the untagged packs.
     /// The capture figures behind the rule are in 14-monster-packs.md.</summary>
-    List<(Pack, int)> PoolFor((List<Pack> Packs, List<(string Id, int Level, int Act, int[] Bosses, int[] TypeTags, bool Unique)> Areas,
-        Dictionary<int, List<int>> MapPacks, HashSet<int> AllWorldBosses, int PoolArea) d, int row, HashSet<int> already)
+    List<(Pack, int)> PoolFor((List<Pack> Packs, List<(string Id, int Level, int Act, int[] Bosses, int[] TypeTags, bool Unique, bool IsVaalArea)> Areas,
+        Dictionary<int, List<int>> MapPacks, HashSet<int> AllWorldBosses, int PoolArea, Dictionary<int, int> VaalParents) d, int row, HashSet<int> already)
     {
         var pool = new List<(Pack, int)>();
         if (d.PoolArea < 0) return pool;
@@ -206,7 +236,7 @@ public sealed class PackCatalog
         return rows;
     }
 
-    private static (List<Pack>, List<(string, int, int, int[], int[], bool)>, Dictionary<int, List<int>>, HashSet<int>, int)? Load(string folder)
+    private static (List<Pack>, List<(string, int, int, int[], int[], bool, bool)>, Dictionary<int, List<int>>, HashSet<int>, int, Dictionary<int, int>)? Load(string folder)
     {
         if (!ClientTables.Has("MonsterPacks") || !ClientTables.Has("MonsterPackEntries") || !ClientTables.Has("WorldAreas")) return null;
         var byPack = new Dictionary<int, List<(int, int)>>();
@@ -257,14 +287,29 @@ public sealed class PackCatalog
                 Tags = [.. p.Ints("Tags")],
             });
         }
-        var areaRows = new List<(string, int, int, int[], int[], bool)>();
+        var areaRows = new List<(string, int, int, int[], int[], bool, bool)>();
         var allWorldBosses = new HashSet<int>();
+        var areasWithPacks = new HashSet<int>();
+        foreach (var p in result)
+            if (p.Entries.Count > 0)
+                foreach (var (areaKey, weight) in p.AreaWeights)
+                    if (weight > 0) areasWithPacks.Add(areaKey);
+        var vaalParents = new Dictionary<int, int>();
+        var vaalFallbackParents = new Dictionary<int, int>();
         foreach (var a in ClientTables.Table("WorldAreas"))
         {
+            int areaIndex = areaRows.Count;
             int[] bosses = [.. a.Ints("Bosses_MonsterVarietiesKeys")];
             foreach (int b in bosses) allWorldBosses.Add(b);
-            areaRows.Add((a.Text("Id") ?? "", a.Int("AreaLevel"), a.IntOrNull("Act") ?? 0, bosses, [.. a.Ints("AreaTypeTags")], a.BoolOrNull("IsUniqueMapArea") == true));
+            areaRows.Add((a.Text("Id") ?? "", a.Int("AreaLevel"), a.IntOrNull("Act") ?? 0, bosses, [.. a.Ints("AreaTypeTags")],
+                a.BoolOrNull("IsUniqueMapArea") == true, a.BoolOrNull("IsVaalArea") == true));
+            foreach (int vaalRow in a.Ints("VaalArea"))
+            {
+                if (areasWithPacks.Contains(areaIndex)) vaalParents.TryAdd(vaalRow, areaIndex);
+                else vaalFallbackParents.TryAdd(vaalRow, areaIndex);
+            }
         }
+        foreach (var (vaalRow, parentRow) in vaalFallbackParents) vaalParents.TryAdd(vaalRow, parentRow);
         // Maps.dat: a map's area → its packs (optional table: without it maps have no packs of their own).
         var mapPacks = new Dictionary<int, List<int>>();
         if (ClientTables.Has("Maps"))
@@ -274,6 +319,23 @@ public sealed class PackCatalog
                     if (!mapPacks.TryGetValue(area, out var list)) mapPacks[area] = list = [];
                     list.AddRange([.. m.Ints("MonsterPacksKeys").Where(k => !list.Contains(k)).Distinct()]);
                 }
+        // A unique map area with no ordinary packs of its own (The Vinktar Square, Hallowed Ground, Maelström of Chaos,
+        // Hall of Grandmasters, Acton's Nightmare beside its boss guards) plays with the packs of the Maps row that names it
+        // as Unique_WorldAreasKey, and the shared pool, as that ordinary map does. Areas with their own packs
+        // (Poorjoy's Asylum's asylum2-*) keep only those.
+        if (ClientTables.Has("Maps"))
+            foreach (var m in ClientTables.Table("Maps"))
+            {
+                if (m.IntOrNull("Unique_WorldAreasKey") is not int area || area < 0 || area >= areaRows.Count || !areaRows[area].Item6
+                    || areaRows[area].Item1 == HallOfGrandmasters)
+                    continue;
+                bool ownPacks = result.Any(p => p.Entries.Count > 0 && p.AreaWeights.GetValueOrDefault(area) > 0
+                    && !p.Id.Contains("bosspack", StringComparison.Ordinal));
+                if (ownPacks) continue;
+                if (!mapPacks.TryGetValue(area, out var list)) mapPacks[area] = list = [];
+                list.AddRange([.. m.Ints("MonsterPacksKeys").Where(k => !list.Contains(k)).Distinct()]);
+                areaRows[area] = areaRows[area] with { Item6 = false };
+            }
         // The shared map pool's area: the WorldAreas row the maps' own signature packs name most often in their
         // WorldAreasKeys (row 168 in this copy: 873 of the 1316 signature references, and the 338 packs with a weight
         // for it are every chaos-* pack there is). Derived rather than written down so a table that moves rows keeps
@@ -284,7 +346,7 @@ public sealed class PackCatalog
                 foreach (var (area, weight) in result[pack].AreaWeights)
                     if (weight > 0) poolVotes[area] = poolVotes.GetValueOrDefault(area) + 1;
         int poolArea = poolVotes.Count == 0 ? -1 : poolVotes.MaxBy(v => v.Value).Key;
-        return (result, areaRows, mapPacks, allWorldBosses, poolArea);
+        return (result, areaRows, mapPacks, allWorldBosses, poolArea, vaalParents);
     }
 }
 
@@ -501,7 +563,15 @@ public static class AreaPopulation
     /// <summary>Monster points (mapboss*, %area%-*) and pre-placed Metadata/Monsters/* points directly from a generated
     /// level's placed .arm rooms, catching rooms not indexed in room_point_areas (e.g. Imperial Gardens open_*_boss.arm).</summary>
     public static (List<RoomPoint> MonsterPoints, List<(string Room, RoomPoint Point)> DirectMonsters) LayoutRoomPoints(
-        IEnumerable<GameServer.Data.Terrain.Generation.DoodadRecord> records)
+        IEnumerable<GameServer.Data.Terrain.Generation.DoodadRecord> records) =>
+        LayoutRoomPoints(records, null);
+
+    /// <summary>Monster points (mapboss*, %area%-*) and pre-placed Metadata/Monsters/* points directly from a generated
+    /// level's placed .arm rooms, catching rooms not indexed in room_point_areas (e.g. Imperial Gardens open_*_boss.arm).
+    /// A section-zero point named by <paramref name="directPack"/> (the area's <see cref="PackCatalog.AreaPacks.Direct"/>)
+    /// is a monster point too.</summary>
+    public static (List<RoomPoint> MonsterPoints, List<(string Room, RoomPoint Point)> DirectMonsters) LayoutRoomPoints(
+        IEnumerable<GameServer.Data.Terrain.Generation.DoodadRecord> records, Func<string, bool>? directPack)
     {
         var monsterPoints = new List<RoomPoint>();
         var direct = new List<(string Room, RoomPoint Point)>();
@@ -515,7 +585,7 @@ public static class AreaPopulation
                 foreach (var p in room.Room.Points)
                 {
                     if (string.IsNullOrEmpty(p.Name)) continue;
-                    bool isBossOrNamed = IsMonsterPoint(p.Name);
+                    bool isBossOrNamed = IsMonsterPoint(p.Name) || p.Section == 0 && directPack?.Invoke(p.Name) == true;
                     bool isDirect = !isBossOrNamed && p.Name.StartsWith("Metadata/Monsters/", StringComparison.Ordinal);
                     if (!isBossOrNamed && !isDirect) continue;
                     var (px, py, angle) = GameServer.Data.Terrain.Generation.AreaObjects.Place(room, p.X, p.Y, p.Angle);
@@ -557,6 +627,10 @@ public static class AreaPopulation
         public Func<PackCatalog.Pack, double>? AdditionalSize { get; init; }
         /// <summary>Additional pack-size factor for Magic packs (e.g. Scarab of Monstrous Lineage, 1.4 = +40%).</summary>
         public double MagicPackSize { get; init; } = 1;
+
+        /// <summary>The area's gaps have no bridges (Pillars of Arun): packs stand on all of its floor, not only where the
+        /// arrival can walk.</summary>
+        public bool UnbridgedGaps { get; init; }
 
         public double SizeOf(PackCatalog.Pack pack, double basis) =>
             Math.Max(.01, (basis > 0 ? basis : 1) + (AdditionalSize?.Invoke(pack) ?? 0));
@@ -678,10 +752,16 @@ public static class AreaPopulation
             }
             Bosses((p.X, p.Y), p.Name, mine);
         }
-        foreach (var p in points.Where(p => p.Name.StartsWith("%area%-", StringComparison.Ordinal)))
+        // "%area%-<name>" points take the area's "<area>-<name>" pack; a point naming one of the instance's scattered packs
+        // directly takes that pack (#1169). LayoutRoomPoints keeps only section-zero ones; the captured room_point_* index
+        // carries no such names. Like named points they do not count against the scattered budget (roomPlaced).
+        var directPacks = area.Direct();
+        foreach (var p in points.Where(p => p.Name.StartsWith("%area%-", StringComparison.Ordinal) || directPacks.ContainsKey(p.Name)))
         {
-            string name = p.Name["%area%-".Length..];
-            if (!area.Named.TryGetValue(name, out var pack)) { notes.Add($"room point {p.Name} at ({p.X}, {p.Y}): no pack {area.AreaId}-{name}"); continue; }
+            bool isDirect = !p.Name.StartsWith("%area%-", StringComparison.Ordinal);
+            string name = isDirect ? p.Name : p.Name["%area%-".Length..];
+            var pack = isDirect ? directPacks[name] : area.Named.GetValueOrDefault(name);
+            if (pack is null) { notes.Add($"room point {p.Name} at ({p.X}, {p.Y}): no pack {area.AreaId}-{name}"); continue; }
             bool bossNamed = name == "bosspack" || pack.UniqueBossPack || pack.BossVarieties.Any(area.Bosses.Contains);
             if (!ordinaryPacks && !bossNamed) continue;
             if (!bossNamed && InSafeZone((p.X, p.Y), spawnClearance, transitionClearance)) continue;
@@ -695,7 +775,7 @@ public static class AreaPopulation
                 b => !IsBoss(b) ? pack.UniqueBossPack : Row(b) >= 0 ? true : (bool?)null,
                 packSize: bossNamed ? 1 : scale.SizeOf(pack, scale.Size > 0 ? scale.Size : 1, MonsterRarity.Normal), packId: nextPackId++))
                 if (Row(b) is int r and >= 0) placedRows.Add(r);
-            placedNamedPacks.Add(name);
+            if (!isDirect) placedNamedPacks.Add(name); // keyed by Named suffix (the roaming mini-boss pass reads it)
             centres.Add((p.X, p.Y));
         }
         var rest = Enumerable.Range(0, area.Bosses.Count).Where(i => !placedRows.Contains(i)).ToList();
@@ -820,7 +900,10 @@ public static class AreaPopulation
         // A pack in a pocket the arrival cannot walk to is a monster the area's count keeps and nobody can kill: the
         // map reads "more than 50 monsters remaining" long after it was cleared. The walk map of a generated map has
         // such pockets (cells walled off from the entrance), so the packs stand only where the player can reach them.
-        var reach = Reachable(w, h, cells, arrival, localTransitions);
+        // An area whose gaps have no bridges (Pillars of Arun) is crossed with movement skills: its floor is islands
+        // the walk map never joins (about 96 on a generated Pillars, 5% of it walkable from the arrival), so packs
+        // stand on every island.
+        var reach = scale.UnbridgedGaps ? null : Reachable(w, h, cells, arrival, localTransitions);
         var candidates = new List<(int X, int Y)>();
         int pocket = 0;
         for (int y = 0; y < h; y += 3)
@@ -1289,7 +1372,9 @@ public static class AreaPopulation
     /// arrival and the area transitions as the packs keep, and <paramref name="spacing"/> from every taken cell (the
     /// placed monsters, other encounters), and never inside a sub-area an ExtraTerrainFeatures row adds (the Sacred
     /// Grove beside a map, a Harvest grove's room): that room holds its own mechanic, not another league's content.
-    /// With no such cell the taken cells are ignored; null when the area has no cell at all.</summary>
+    /// Only cells the arrival walks to count (the walk map of a generated map has walled-off pockets); falls back to
+    /// the reachable candidate farthest from the nearest taken cell when every candidate is within <paramref name="spacing"/>,
+    /// and returns null only when no reachable candidate exists.</summary>
     public static (int X, int Y)? EncounterSpot(int w, int h, Func<int, int, bool> walkable, (int X, int Y) arrival,
         IReadOnlyList<(int X, int Y)> transitions, IReadOnlyList<(int X, int Y)> taken, Random rng, int spacing = 20,
         IReadOnlyList<(int X0, int Y0, int X1, int Y1)>? featureAreas = null)
@@ -1315,23 +1400,30 @@ public static class AreaPopulation
             for (int x = 0; x < w; x++)
                 cells[y * w + x] = walkable(x, y);
         var depth = Depth(w, h, cells);
+        // A site the arrival cannot walk to is an encounter nobody can reach (the walk map of a generated map has
+        // walled-off pockets): only the reachable cells count, as the pack planner's own reach flood does. Null when
+        // the arrival is not itself a walkable cell, where the walk map cannot say which way the player comes in.
+        var reach = Reachable(w, h, cells, arrival, null);
+        bool Reached(int x, int y) => reach is null || reach[y * w + x];
         var nearArrival = new List<(int X, int Y)>();
         if (Environment.GetEnvironmentVariable("Game_ENCOUNTERS_AT_ARRIVAL") == "1")
         {
             for (int y = Math.Max(0, arrival.Y - 40); y < Math.Min(h, arrival.Y + 40); y++)
                 for (int x = Math.Max(0, arrival.X - 40); x < Math.Min(w, arrival.X + 40); x++)
-                    if (depth[y * w + x] >= 2 && !InFeatureArea(x, y)) nearArrival.Add((x, y));
+                    if (depth[y * w + x] >= 2 && Reached(x, y) && !InFeatureArea(x, y)) nearArrival.Add((x, y));
             nearArrival = [.. nearArrival.OrderBy(cell =>
             {
                 long dx = cell.X - (arrival.X + 12), dy = cell.Y - arrival.Y;
                 return dx * dx + dy * dy;
             })];
         }
+        int spawnClear = Math.Min(SpawnClearance, Math.Max(25, Math.Min(w, h) / 4));
+        int transitionClear = Math.Min(TransitionClearance, Math.Max(25, Math.Min(w, h) / 4));
         var candidates = new List<(int X, int Y)>();
         for (int y = 0; y < h; y += 3)
             for (int x = 0; x < w; x += 3)
-                if (depth[y * w + x] >= CentreDepth && !Near((x, y), arrival, SpawnClearance)
-                    && !transitions.Any(t => Near((x, y), t, TransitionClearance))
+                if (depth[y * w + x] >= CentreDepth && Reached(x, y) && !Near((x, y), arrival, spawnClear)
+                    && !transitions.Any(t => Near((x, y), t, transitionClear))
                     && !InFeatureArea(x, y))
                     candidates.Add((x, y));
         return new(candidates, nearArrival);
@@ -1348,7 +1440,20 @@ public static class AreaPopulation
         foreach (var t in taken) takenGrid.Add(t);
         foreach (var c in candidates)
             if (!takenGrid.AnyNear(c)) return c;
-        return candidates[0];
+        // Dense maps can leave every reachable candidate within full spacing of some pack or encounter; fall back to
+        // the reachable candidate that maximizes its distance to the nearest taken cell rather than dropping the site.
+        (int X, int Y) best = candidates[0];
+        long bestDistSq = -1;
+        foreach (var c in candidates)
+        {
+            long d = takenGrid.MinDistanceSqNear(c);
+            if (d > bestDistSq)
+            {
+                bestDistSq = d;
+                best = c;
+            }
+        }
+        return best;
     }
 
     static bool Near((int X, int Y) a, (int X, int Y) b, int d) => (long)(a.X - b.X) * (a.X - b.X) + (long)(a.Y - b.Y) * (a.Y - b.Y) < (long)d * d;
@@ -1379,6 +1484,22 @@ public static class AreaPopulation
                         foreach (var o in list)
                             if (Near(p, o, spacing)) return true;
             return false;
+        }
+
+        public long MinDistanceSqNear((int X, int Y) p)
+        {
+            if (spacing <= 0) return long.MaxValue;
+            long best = long.MaxValue;
+            var (bx, by) = Bucket(p);
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++)
+                    if (_buckets.TryGetValue((bx + dx, by + dy), out var list))
+                        foreach (var o in list)
+                        {
+                            long d = (long)(p.X - o.X) * (p.X - o.X) + (long)(p.Y - o.Y) * (p.Y - o.Y);
+                            if (d < best) best = d;
+                        }
+            return best;
         }
     }
 

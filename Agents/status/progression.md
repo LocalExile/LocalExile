@@ -38,8 +38,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   or its gold, and a socket holding a jewel is refused (not checked live).
   Small-passive stats and notable IDs with punctuation are recognized.
   Docs: [cluster jewels](../docs/game/cluster-jewels.md).
-- Timeless jewels: the alternate tree in radius, Militant Faith's Devotion mods, and 15 of 18 conqueror keystones
-  (1 partial; Chainbreaker and Second Sight remain open). Docs: [timeless jewels](../docs/game/timeless-jewels.md).
+- Timeless jewels: the alternate tree in radius, Militant Faith's Devotion mods, and 17 of 18 conqueror keystones
+  (1 partial). Docs: [timeless jewels](../docs/game/timeless-jewels.md).
 - Radius unique jewels: 42 implemented (including Thread of Hope donut mod, Variable/Massive variants, and legacy save
   migration) and the 33 threshold jewels; skill-specific consumers are partial.
   Docs: [radius jewels](../docs/game/radius-jewels.md), [list](../docs/game/radius-jewel-list.md).
@@ -64,6 +64,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Labyrinth boot enchants (conditional 4 s kill/hit/crit windows) and belt taunt area-damage reduction enchant
+  (live client verification pending).
 - Achievements and League Challenges (S→C 0x124–0x127, C→S 0x123): tracks permanent set 2 and active league sets 79/80.
   Progress persists account-wide, syncs packed bitsets on entry, and emits completion and milestone notices (offline).
 - Dual Wielding Mastery's different-weapon-types damage. Docs: [20](../docs/protocol/20-damage.md) §2b.

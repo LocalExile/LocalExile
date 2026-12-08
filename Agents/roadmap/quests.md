@@ -12,7 +12,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   ([12](../docs/protocol/12-quests.md) §5–19), the oracle (`QuestSimulator`, with no test running it yet); adding an act is a
   file of tables ([campaign quests](../docs/game/campaign-quests.md) "Adding an act").
   Eligible ordinary NPC introductions, quest continuations and rewards share that engine and its saved flags;
-  native checks cover Nessa, Bestel and Tarkleigh, while contextual later-act dialogue still needs coverage.
+  native checks cover Nessa, Bestel and Tarkleigh. The Act 2 bandit run should also cover a party vote
+  while a nearby player is attacking. Contextual later-act dialogue still needs coverage.
 - **Start:** a run of the whole campaign on the modules with the client: Acts 2 to 10, the Epilogue, Act 11 endgame
   storylines (Envoy/Maven, Eater/Exarch, Zana/Eagon Memory Tears and Colourful Roses, Merciless/Eternal Labyrinth), and
   the Pantheon have not had one yet (check the Pantheon panel highlight, Divine Vessel soul capture and Sin's "Unlock

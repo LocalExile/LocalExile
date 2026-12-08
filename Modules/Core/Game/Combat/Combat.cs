@@ -365,6 +365,23 @@ public static partial class Game
     // The swing's hit still tests the whole range (+ 2).
     static int WalkUpRange(SkillCatalog.Unarmed weapon) => Math.Max(weapon.Range, 1) - 1;
 
+    // How far an attack used on a monster (targeted) or at a point acts, as its client class gives the walk-up its range
+    // (ActionClasses.AttackDistance: Ground Slam's wave, a sweep's area, 120 for a sweep at a point); null for a class
+    // without its own, which keeps the weapon's (MeleeSkillReach).
+    static int? ClassAttackReach(Player player, int effect, IReadOnlyDictionary<uint, int> skillStats, AttackHand hand,
+        bool targeted)
+    {
+        if (ActionClasses.OfEffect(effect)?.AttackDistance is not { } distance) return null;
+        var area = SkillAreaStats(player, skillStats, effect);
+        int Get(uint key) => area.GetValueOrDefault(key);
+        double now = AreaTime(player);
+        int radius = CleaveAttack(SkillsFor(player).EffectId(effect))
+            ? CleaveRadius(player, effect, skillStats, player.Walk.Position(now), now)
+            : SkillRadius(player, skillStats, spell: false, effect);
+        return Math.Max(1, distance(new(Get, targeted, radius, hand == AttackHand.Off,
+            extra => SkillArea.RadiusPercent(key => key == SkillArea.BaseIncreased ? Get(key) + extra : Get(key), spell: false))));
+    }
+
     // Effective melee swing reach in cells: weapon/unarmed base range plus character and skill melee strike range bonuses.
     public static int MeleeSkillReach(Player player, SkillCatalog.Unarmed weapon, int effect,
         IReadOnlyDictionary<uint, int>? skillStats = null)
@@ -509,8 +526,9 @@ public static partial class Game
                 var hand = AttackHandFor(player, use.SkillId, use.Slot);
                 var weapon = HandWeapon(player, hand);
                 var stats = SupportedSkill(player, use.SkillId).Stats;
-                double reach = MeleeAreaSwingReach(player, weapon, gem.Effect, stats,
-                    MeleeSkillReach(player, weapon, gem.Effect, stats), hand);
+                double reach = Math.Max(MeleeAreaSwingReach(player, weapon, gem.Effect, stats,
+                    MeleeSkillReach(player, weapon, gem.Effect, stats), hand),
+                    ClassAttackReach(player, gem.Effect, stats, hand, targeted: false) ?? 0);
                 return !GroundAttackWalks(stop, aim, reach);
             }
             // A blocked or cancelled approach can end short of the aim. Only pay and release from an admissible cell.
@@ -702,6 +720,8 @@ public static partial class Game
         double contact = DefaultAttackContactDelay(player, duration, here, stop, departedAt, arrive, use.Sequence);
         await AreaDelay(player, started ? Math.Max(0, begun + contact - AreaTime(player)) : contact);
         await WhilePaused(player);
+        // A swing breaks the breakables it reaches, as a click or a chest-opening warcry does (GameEvents.BreakablesHit).
+        await GameEvents.RunBreakablesHit(player, target, 2);
         // One use, one Fortification, one Rage gain and one once-per-use charge roll, whichever of its hits lands first.
         bool fortified = false, raged = false, primaryCharged = false;
         var splashOrigins = weapon.Melee ? new List<(uint SourceId, (int X, int Y) At)>(1) : null;
@@ -757,7 +777,7 @@ public static partial class Game
             SpawnedMonster.NativeKnockback? nativeKnockback = null;
             using (ProjectileMutation(player))
             {
-                if (m.Life == 0) return true;
+                if (m.Life == 0 || BanditChoices.IsProtectedLeader(player, m)) return true;
                 if (!PlayerActionCurrent(player, action) || player.Paused)
                 {
                     Console.WriteLine($"[gateway] {player.Connection.Remote} attack on 0x{targetId:x} cancelled by a later action");
@@ -1181,7 +1201,8 @@ public static partial class Game
         var contact = ContactDamage(player, target, at, playerStats, weapon.LocalSources);
         conversion = conversion.WithAdditionalGain(DamageType.Cold, DamageType.Fire, contact.ColdAsFire);
         var modifiers = TargetModifiers(Get, lowLife, EnemyMaimed(target, at),
-            weapon.Melee && Get(Stat.MeleeDamagePlusPctAtCloseRange) != 0 && InCloseRange(player, target, at),
+            weapon.Melee && (Get(Stat.MeleeDamagePlusPctAtCloseRange) != 0
+                || Get(Stat.CloseCombatDamageToCloseRangePlusPct) != 0) && InCloseRange(player, target, at),
             claw: lowLife && WeaponIdentity.CountsAs(weapon.ItemClass, weapon.LocalSources, "Claw"), contact: contact);
         var tsSnapshot = TargetStateSnapshotLocked(player, targetId, target, at, blinded: blinded);
         var tsContext = new TargetStateContext(Spell: false, Melee: weapon.Melee, Bow: weapon.Bow, HasWeapon: weapon.LocalSources is not null);
@@ -1222,21 +1243,32 @@ public static partial class Game
     public static async Task CastOn(Player player,
         InstanceTransfer.UseSkillOnObject use, SpawnedMonster m, double requestedAt)
     {
-        if (m.OwnerId is not null) return;
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == use.SkillId);
+        string? effectId = SkillsFor(player).EffectId(gem.Effect);
+        bool vaalAscension = effectId is "VaalAbsolution" or "VaalDomination";
+        if (m.OwnerId is not null && (m.OwnerId != player.Id
+            || !vaalAscension && (!IsOfferingEffect(effectId)
+                || LivingOfferingZombie(player, m, PlayerStat(player, Stat.RaisedZombiesAreUsableAsCorpsesWhenAlive) > 0) is null)))
+            return;
         if (gem.Name is null)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{use.SkillId:x4}: unknown dynamic skill id (action not started)");
             return;
         }
         if (gem.Name is not null && GemSkillInstanceDisabled(player, gem.Effect, use.SkillId) is not null) return;
+        if (gem.Name is not null && LockstepChargeWalksUp(player, use, gem.Effect, m) is { } chargeWalk)
+        {
+            await StartLockstepChargeAtMonster(player, use, m, chargeWalk, requestedAt);
+            return;
+        }
+        bool silentCharge = player.Connection.LockstepClient && TakeSilentLockstepUse(player, use.Sequence);
         if (gem.Name is not null && !ProjectilePathAvailable(player, use.SkillId, gem.Effect)) return;
         if (gem.Name is not null && !VaalMinionTargetAvailable(player, use.SkillId, use.TargetId)) return;
         // A movement attack (Flicker Strike, Leap Slam) closes the distance itself, and an attack used with "always attack
         // without moving" (Flags bit 0) swings from where the player stands: both keep the immediate cast.
         // A trapped or mined attack is thrown from where the player stands, at the throwing time (Messages.cs).
         bool thrown = gem.Name is not null && PlacedKind(SupportedSkill(player, use.SkillId)) is not { Trap: false, Mine: false };
-        if (gem.Name is not null && !thrown && !IsTotemSkill(player, use.SkillId)
+        if (gem.Name is not null && !vaalAscension && !thrown && !IsTotemSkill(player, use.SkillId)
             && SkillsFor(player).IsAttack(gem.Effect) && AttackUsesWalkUp(player, gem.Effect) && (use.Flags & 0x1) == 0)
         {
             if (!AttackReady(player, use.SkillId, gem.Effect, gem.Level, out double attackSeconds, use.Sequence))
@@ -1254,8 +1286,11 @@ public static partial class Game
             else
             {
                 var stats = SupportedSkill(player, use.SkillId).Stats;
-                range = MeleeSkillReach(player, weapon, gem.Effect, stats);
-                admitReach = MeleeAreaSwingReach(player, weapon, gem.Effect, stats, range, swingHand);
+                int weaponReach = MeleeSkillReach(player, weapon, gem.Effect, stats);
+                int? classReach = ClassAttackReach(player, gem.Effect, stats, swingHand, targeted: true);
+                range = classReach ?? weaponReach;
+                admitReach = Math.Max(MeleeAreaSwingReach(player, weapon, gem.Effect, stats, weaponReach, swingHand),
+                    (classReach ?? 0) + 2);
             }
             weapon = weapon with { Range = range };
             int precision = projectile?.Precision ?? AttackPrecision(player);
@@ -1336,7 +1371,7 @@ public static partial class Game
         bool leapSkill = gem.Name is not null && !IsTotemSkill(player, use.SkillId) && IsLeapSlam(player, gem.Effect);
         int chargeBonus = gem.Name is null ? 0 : ShieldChargeBonusPct(player, use.SkillId, gem.Effect);
         bool shieldCharge = chargeBonus != 0;
-        bool immediateAttack = gem.Name is not null && !thrown && !IsTotemSkill(player, use.SkillId)
+        bool immediateAttack = !vaalAscension && !thrown && !IsTotemSkill(player, use.SkillId)
             && SkillsFor(player).IsAttack(gem.Effect) && (!SkillsFor(player).IsMovement(gem.Effect)
                 || shieldCharge || IsConsecratedPath(SkillsFor(player).EffectId(gem.Effect))
                 || SkillsFor(player).ActionHash(gem.Effect) == FlickerStrike.Action);
@@ -1404,11 +1439,14 @@ public static partial class Game
             return !noFlickerTarget;
         }
         LeapSlam.Use? leap = null;
+        double dashMoveDelay = 0;
+        double delayActionAt = 0;
         void StartCast()
         {
             bool lockstep = player.Connection.LockstepClient;
             castAt = travelAt ?? leap?.At ?? ProjectileWorldTime(player);
             double actionAt = lockstep && player.Connection.LockstepFrame is { } frame ? frame.Start : castAt;
+            delayActionAt = actionAt;
             if (lockstep) StepWalkers(player, actionAt);
             AdvanceShieldChargeForUse(player, actionAt, immediateAttack);
             if (chargeBonus == 0) EndShieldChargeIfInterrupted(player);
@@ -1433,7 +1471,17 @@ public static partial class Game
             else if (resolvedTravel && travelTo is { } fd)
             {
                 (aim, landing) = fd;
-                player.Walk.Teleport(landing.X, landing.Y, castAt);
+                // A Flame Dash that plays its start-up moves at its contact (FlameDashMoveDelay).
+                dashMoveDelay = flameDash ? FlameDashMoveDelay(player, use.SkillId, gem.Effect, use.Sequence, actionAt) : 0;
+                if (dashMoveDelay > 0)
+                {
+                    var (dashTo, moving) = (landing, castAction);
+                    AfterSeconds(player, dashMoveDelay, () =>
+                    {
+                        if (PlayerActionCurrent(player, moving)) player.Walk.Teleport(dashTo.X, dashTo.Y, AreaTime(player));
+                    });
+                }
+                else player.Walk.Teleport(landing.X, landing.Y, castAt);
                 player.Walk.Face(stand, aim);
             }
             else if (moves && chargeBonus == 0)
@@ -1447,7 +1495,7 @@ public static partial class Game
         if (leapSkill)
             admitted = TryBeginAttackUse(player, use.SkillId, gem.Effect, requestedAt,
                 _ => StartCast(), out spellUse,
-                at => (leap = PlanLeapSlam(player, use.SkillId, gem.Effect, m.Walk.Position(at), at)) is not null);
+                at => (leap = PlanLeapSlam(player, use.SkillId, gem.Effect, m.Walk.Position(at), at, use.Sequence)) is not null);
         else if (resolvedTravel)
             admitted = TryBeginResolvedTravelUse(player, use.SkillId, gem.Effect, use.Flags, requestedAt,
                 t => m.Walk.Position(t),
@@ -1475,6 +1523,12 @@ public static partial class Game
                 {
                     double t = ProjectileWorldTime(player);
                     return IllusoryWarpLanding(player, player.Walk.Position(t), m.Walk.Position(t)) is not null;
+                }
+                : IsWhirlingBlades(moveEffect) ? () =>
+                {
+                    double t = ProjectileWorldTime(player);
+                    return WhirlingBladesStarts(player, use.SkillId, use.Sequence, gem.Effect, player.Walk.Position(t),
+                        m.Walk.Position(t), atObject: true);
                 } : null);
         if (!admitted)
         {
@@ -1524,18 +1578,34 @@ public static partial class Game
         if (predictedLeap)
             await Send(player, [], acknowledgement, still: Acknowledge,
                 atGate: () => LeapSlamAcknowledgement(player, [.. ActionRecords().SelectMany(p => p)]));
+        // A charge walked up to its monster: the client's action has run since the walk-up's 0x1ab.
+        else if (silentCharge && shieldCharge)
+        {
+            Interlocked.Exchange(ref startCharge, null)?.Invoke();
+            Acknowledge();
+        }
         else
             await SendWorldRecords(player, player.Id, ActionRecords, acknowledgement, still: Acknowledge);
         if (shieldCharge && !spellAcknowledged) return;
+        if (spellAcknowledged && (leap is not null || flameDash && travelTo is not null))
+            StartMovementSkillDelay(player, use.Sequence, delayActionAt,
+                MovementSkillUseSeconds(player, use.SkillId, gem.Effect, use.Sequence, leap is not null));
         if (flickers && spellAcknowledged)
             await FlickerArt(player, gem.Gem, stand, landing);
         if (flicker && spellAcknowledged) await GrantFlickerSpeed(player, use.SkillId);
         if (spellAcknowledged && movedByCast && flameDash)
         {
-            await SendWorldRecord(player, player.Id,
-                FlameDashGroundSegment(player, use.SkillId, gem.Effect, use.Sequence, stand, landing),
-                $"0x02c8 Flame Dash burning ground ({stand.X}, {stand.Y}) -> ({landing.X}, {landing.Y})");
-            PlaceFlameDashGround(player, stand, landing, use.SkillId, gem.Effect, castAt);
+            var (from, to, dashAction) = (stand, landing, castAction);
+            async Task Burn()
+            {
+                await SendWorldRecord(player, player.Id,
+                    FlameDashGroundSegment(player, use.SkillId, gem.Effect, use.Sequence, from, to),
+                    $"0x02c8 Flame Dash burning ground ({from.X}, {from.Y}) -> ({to.X}, {to.Y})");
+                PlaceFlameDashGround(player, from, to, use.SkillId, gem.Effect, AreaTime(player));
+            }
+            if (dashMoveDelay > 0)
+                AfterAsPlayer(player, dashMoveDelay, async p => { if (PlayerActionCurrent(p, dashAction)) await Burn(); });
+            else await Burn();
         }
         if (spellAcknowledged) await SendNativeCooldownRefresh(player);
         else if (ChargeSessions.TryGetValue(player, out var charges)) charges.ReleasePresentation();
@@ -1884,6 +1954,7 @@ public static partial class Game
         }
         if (gem.Name is null || !ObjectInstantSupported(player, gem.Effect, skillId)) return;
         var cooldownPlan = CooldownForSkill(player, skillId);
+        bool signalPrey = SkillsFor(player).EffectId(gem.Effect) == "SignalPrey";
         int epoch;
         epoch = player.ProjectileEpoch;
         if (!player.ProjectileActive(epoch) || player.Paused || !player.Connection.PlayerSent || player.PendingTransfer is not null) return;
@@ -1894,7 +1965,8 @@ public static partial class Game
         }
         if (!TryBeginSkillCooldownUse(player, skillId, gem.Effect,
             cooldownPlan,
-            true, () => { }, out var cooldownUse))
+            true, () => { }, out var cooldownUse,
+            admit: signalPrey && targetId is > 0 ? () => SignalPreyTargetAvailable(player, targetId.Value) : null))
         {
             // A press the running guard refuses still made the client predict a sweep of its own; a zero-rate entry
             // that follows it freezes it, as the accepted path's does behind the instant action (issue #1127).
@@ -2943,6 +3015,8 @@ public static partial class Game
         bool blight = aimedPulse is not null && IsBlightChannel(SkillsFor(player).EffectId(gem.Effect));
         bool scorchingRay = aimedPulse is not null && IsScorchingRay(SkillsFor(player).EffectId(gem.Effect));
         int rayInterruption = player.ActionInterruptionGeneration;
+        bool vaalFlurry = SkillsFor(player).EffectId(gem.Effect) == VaalBladeFlurryEffect;
+        int flurryInterruption = player.ActionInterruptionGeneration;
         var incinerate = aimedPulse?.Incinerate;
         bool stormBurst = aimedPulse is not null && IsStormBurst(SkillsFor(player).EffectId(gem.Effect));
         bool firstStagePaid = snipe || initialCostPaid && (flameblast is not null || deathWish is not null || scorchingRay || incinerate is not null);
@@ -3044,6 +3118,7 @@ public static partial class Game
                 if (divine is not null && (blocked || divine.Interruption != player.ActionInterruptionGeneration)
                     || storm is not null && (blocked || !StormbindChannelCurrent(player, storm))
                     || flameblast is not null && (blocked || flameblast.Interruption != player.ActionInterruptionGeneration)
+                    || vaalFlurry && (blocked || flurryInterruption != player.ActionInterruptionGeneration)
                     || scorchingRay && (blocked || rayInterruption != player.ActionInterruptionGeneration)
                     || incinerate is not null && (blocked || incinerate.Interruption != player.ActionInterruptionGeneration)
                     || aimedPulse?.StormBurst is { } burst && (blocked || burst.Interruption != player.ActionInterruptionGeneration))
@@ -3061,6 +3136,15 @@ public static partial class Game
                 if (SupportedChannelSeconds(player, skillId) is not double interval)
                 { SetChannelSkill(player, 0, now); player.ChannelGeneration++; player.PaidChannel = null; return; }
                 player.NextChannelHitAt = Math.Max(player.NextChannelHitAt, now - 0.05) + interval;
+                if (vaalFlurry)
+                {
+                    if (TickVaalBladeFlurry(player, generation, now))
+                    {
+                        await EndPaidChannel(now);
+                        return;
+                    }
+                    continue;
+                }
                 if (flameblast is not null)
                 {
                     await TickFlameblast(player, flameblast, now, firstStagePaid, overheatPerThree, lycia);
@@ -3313,6 +3397,11 @@ public static partial class Game
 
             (int X, int Y) aim;
             bool isMonster = false;
+            int heldEffect = player.LockstepSkill.Held
+                ? GemSkillEffects(player).FirstOrDefault(g => g.Id == player.LockstepSkill.Skill).Effect : -1;
+            var animated = AnimatedCastDefinition(player, heldEffect);
+            if (animated is not null && AnimatedGroundTargetHidden(player, targetId)) return;
+            bool keepTarget = animated is null && player.LockstepSkill.KeepObjectTarget;
             if (player.Area.Monsters.TryGetValue(targetId, out var monster))
             {
                 if (monster.Dead || monster.Life == 0) return;
@@ -3321,6 +3410,11 @@ public static partial class Game
             }
             else if (targetId == player.Id)
                 aim = player.Walk.Position(at);
+            else if (animated is not null && AnimatedObjectAim(player, animated, targetId) is { } animatedAim)
+            {
+                keepTarget = true;
+                aim = animatedAim;
+            }
             else if (fallbackPos is { } pos)
                 aim = pos;
             else
@@ -3332,7 +3426,7 @@ public static partial class Game
                 player.LockstepHold.Update(aim);
                 if (player.LockstepSkill.Held)
                 {
-                    player.LockstepSkill.Retarget(isMonster ? targetId : null, aim);
+                    player.LockstepSkill.Retarget(isMonster || animated is not null && keepTarget ? targetId : null, aim, keepTarget);
                     if (player.ChannelSkill != 0 && player.LockstepSkill.Channel == player.ChannelSkillSequence)
                     {
                         ChannelAimedAt(player, aim.X, aim.Y, at);
@@ -3527,6 +3621,7 @@ public static partial class Game
         Func<uint, (int X, int Y), bool>? targetFilter = null, int extraStunThresholdReduction = 0, int extraStunDurationPct = 0,
         int extraKnockbackDistancePct = 0, bool removeStunAndKnockback = false, bool offHandWeapon = false,
         int extraCriticalIncrease = 0, IReadOnlyList<uint>? additionalStrikeTargets = null,
+        VaalUseReservation? savedVaalPayment = null, VaalFlickerCuts? flickerCuts = null,
         double hitAndAilmentMore = 1, Action<uint>? onDirectHit = null, bool allowMeleeSplash = true,
         BoneshatterContact? boneshatter = null, InfernalBlowUse? infernalBlast = null,
         double? strikeSeconds = null, int extraShockChance = 0, CascadeBurst cascadeBurst = CascadeBurst.None,
@@ -3542,6 +3637,7 @@ public static partial class Game
             singleStrikeTarget, onHit, scheduledSession, cryExerted, addedChaos, baseChaos, hammer, brandedTarget,
             extraCriticalIncrease, targetFilter, extraStunThresholdReduction, extraStunDurationPct, extraKnockbackDistancePct,
             removeStunAndKnockback, offHandWeapon, retainedAttack: retainedAttack, additionalStrikeTargets: additionalStrikeTargets,
+            savedVaalPayment: savedVaalPayment, flickerCuts: flickerCuts,
             hitAndAilmentMore: hitAndAilmentMore, onDirectHit: onDirectHit, allowMeleeSplash: allowMeleeSplash,
             boneshatter: boneshatter, infernalBlast: infernalBlast, strikeSeconds: strikeSeconds,
             extraShockChance: extraShockChance, cascadeBurst: cascadeBurst,
@@ -3564,6 +3660,7 @@ public static partial class Game
         int extraKnockbackDistancePct = 0, bool removeStunAndKnockback = false, bool offHandWeapon = false,
         RetainedAreaAttack? retainedAttack = null, ShieldCrushUse? shieldUse = null,
         IReadOnlyList<uint>? additionalStrikeTargets = null,
+        VaalUseReservation? savedVaalPayment = null, VaalFlickerCuts? flickerCuts = null,
         double hitAndAilmentMore = 1, Action<uint>? onDirectHit = null, bool allowMeleeSplash = true,
         BoneshatterContact? boneshatter = null, InfernalBlowUse? infernalBlast = null,
         double? strikeSeconds = null, int extraShockChance = 0, CascadeBurst cascadeBurst = CascadeBurst.None,
@@ -3603,6 +3700,7 @@ public static partial class Game
                 Hammer = hammer, RetainedAttack = retainedAttack, ShieldUse = shieldUse,
                 Boneshatter = boneshatter, InfernalBlast = infernalBlast, FlurryRelease = flurryRelease,
                 Lacerate = lacerate, TriggeredSpellSource = triggeredSpellSource, IncinerateWave = incinerateWave,
+                SavedVaalPayment = savedVaalPayment, FlickerCuts = flickerCuts,
 
                 SuspendExtraAreas = suspendExtraAreas, SuspendedSpell = suspendedSpell,
                 OnHit = onHit, OnDirectHit = onDirectHit, ScheduledSession = scheduledSession, ProjectileImpact = projectileImpact,
@@ -3907,11 +4005,11 @@ public static partial class Game
 
     static MonsterHit? ApplyMonsterHitCoreLocked(Player player, SpawnedMonster m, int damage,
         bool? rampageSource, IReadOnlyDictionary<uint, int>? playerStats, (int X, int Y)? allyAt,
-        Cull cull, IReadOnlyDictionary<uint, int>? cullPlayer, int chaosDamage, ImpaleContact? impale = null,
+        Cull cull, IReadOnlyDictionary<uint, int>? cullPlayer, int chaosDamage, ImpaleContact? impale = null, bool hitAvoidanceResolved = false,
         bool bypassesShell = false, bool ignoresProximityShield = false, bool? ownHit = null, bool hitContact = true,
         Player? reapHitOwner = null, bool critical = false, Action? onAccepted = null)
     {
-        if (m.Dead || m.Life == 0) return null;
+        if (m.Dead || m.Life == 0 || BanditChoices.IsProtectedLeader(player, m)) return null;
         // The Divine shrine's aura: a monster wearing base_cannot_be_damaged (MonsterAuraEffect puts it in the monster's
         // EncounterStats, whether it was there when the shrine spawned or walked in later) takes no hit at all, so every
         // path through this funnel leaves its life alone.
@@ -3919,7 +4017,7 @@ public static partial class Game
         // A proximity shield rejects hits outside the ring. Whole-hit avoidance is separate from type avoidance.
         if (!ignoresProximityShield && (MapEssences.ProximityShieldBlocksLocked(player, m, allyAt)
             || MonsterProximityShieldBlocksLocked(player, m, allyAt, hitContact))) return null;
-        if (damage > 0 && AvoidsMonsterHit(m)) return null;
+        if (!hitAvoidanceResolved && damage > 0 && AvoidsMonsterHit(m)) return null;
         onAccepted?.Invoke();
         double hitNow = ProjectileWorldTime(player);
         if (hitContact && damage >= 0 && m.Hostile && !m.Invulnerable && (ownHit ?? (allyAt is null)))
@@ -4106,6 +4204,7 @@ public static partial class Game
 
     static int ActiveSkillStunAvoidance(Player player, double now)
     {
+        if (VaalCycloneHolds(player, now)) return 100;
         var active = CurrentActiveSkillImmunity(player, now, includeStunAvoidanceRepeats: true);
         if (active is not null && now < active.StunUntil) return 100;
         if (player.PaidChannel is { } channel && PaidChannelCurrent(player, channel))
@@ -4129,7 +4228,7 @@ public static partial class Game
     /// <summary>Whether the player is actively executing a skill that cannot be knocked back
     /// (<c>skill_cannot_be_knocked_back</c>).</summary>
     public static bool ActiveSkillCannotBeKnockedBack(Player player, double now) =>
-        (CurrentActiveSkillImmunity(player, now) is { CannotBeKnockedBack: true })
+        VaalCycloneHolds(player, now) || CurrentActiveSkillImmunity(player, now) is { CannotBeKnockedBack: true }
         || PaidChannelHasSkillStat(player, Stat.SkillCannotBeKnockedBack);
 
     static bool InSpellCast(Player player, double now) =>
@@ -4301,6 +4400,7 @@ public static partial class Game
             m.StageTaken = m.StageRunning = true;
             m.SwingGeneration = null;
             m.ActionGeneration++;   // no queued ordinary order may revive after this stage finishes
+            if ((area ?? m.Target?.Area) is { } stageArea) CancelMonsterAction(stageArea, m);
         }
         return (life, starts);
     }
@@ -4454,7 +4554,11 @@ public static partial class Game
         {
             try
             {
-                if (await Task.WhenAny(death, AreaDelay(player, CorpseDeathWaitSeconds)) != death)
+                using var delayCts = new CancellationTokenSource();
+                var waitTask = PlayerAreaDelay(player, CorpseDeathWaitSeconds, delayCts.Token);
+                var winner = await Task.WhenAny(death, waitTask);
+                delayCts.Cancel();
+                if (winner != death)
                     if (player.Connection.LockstepFrame is { } frame && player.CorpseAwaitsDeathOf(id))
                     {
                         StepWalkers(player, frame.Start);
@@ -4466,7 +4570,7 @@ public static partial class Game
                     await AreaWait(PlayerUpdateRole.MonsterAction, FrameMs);
                 await CorpseCleared(player, id, m);
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { }
         });
         return true;
     }

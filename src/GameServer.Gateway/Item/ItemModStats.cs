@@ -130,7 +130,7 @@ public static class ItemModStats
             var characterValue = subject.Value;
             subject = subject with { Value = key => itemValue(item, key) ?? characterValue?.Invoke(key), ItemValue = null };
         }
-        var effect = Effect(item, mods);
+        var effect = Effect(item, mods, out var taggedEffect);
         var rule = game?.ItemModifierValues(item, mods);
         foreach (var mod in AllMods(item))
             if (mods.ByHash(mod.Hash) is { } row)
@@ -139,7 +139,8 @@ public static class ItemModStats
                 // Resistances") carries that aura's stats in the same row; they belong to the nearby enemies or allies,
                 // never to the wearer (Eye of Malice, The Admiral). No seeded unique mixes one with self stats.
                 if (row.Stats.Any(IsOthersAura)) continue;
-                long percent = EffectPercent(mod, row, effect);
+                long basePercent = EffectPercent(mod, row, effect);
+                long taggedBonus = mod.Section == ModSection.Explicit ? ExplicitModTagScaling.BonusPercentFor(row, in taggedEffect) : 0;
                 // Eldritch "while a Pinnacle Boss is in your Presence": a mod carrying the condition stat only
                 // reaches the character while a Pinnacle Boss is in presence. The condition stat itself is local,
                 // so it never reaches this global sum; the gate is on the mod, decided here — the one place every
@@ -147,7 +148,7 @@ public static class ItemModStats
                 // marker mod on the monster's variety (Game.CelestialBossInPresenceLocked). A subject that does
                 // not answer presence leaves the mod as before. Local sums are not gated: Local() caches per item
                 // and takes no subject.
-                if (!local && RequiresCelestialPresence(row, mod) && !CelestialBossInPresence(subject)) continue;
+                if (!local && BlockedByPresenceRequirement(row, mod, subject)) continue;
                 for (int s = 0; s < row.Stats.Count && s < mod.Values.Count; s++)
                     if (row.Stats[s].Local == local
                         || !local && sourceBound && StatConditions.SourceLocalCondition(row.Stats[s].Name))
@@ -160,6 +161,7 @@ public static class ItemModStats
                         if (!StatConditions.Counts(state)) continue;
                         // The condition holds: a conditional stat with no consumer of its own moves onto its plain
                         // name, which is what the pools read (issue #504).
+                        long percent = row.Stats[s].Scalable ? basePercent + taggedBonus : basePercent;
                         int value = IsEffectStat(row.Stats[s].Id) ? mod.Values[s]
                             : rule?.Invoke(mod, row, s, percent) ?? Scale(mod.Values[s], percent);
                         value = StatConditions.Counted(name, value, state, subject, statExists, out var targets);
@@ -172,22 +174,28 @@ public static class ItemModStats
                 if (derived[i].Local == local) yield return (derived[i].Id, derived[i].Value);
     }
 
-    /// <summary>The item's own increased-effect stats, summed raw: explicit (every explicit modifier), prefix,
-    /// suffix, and unveiled explicit modifiers (Cane of Kulemak). The stats are local, so they are read here rather
-    /// than from the character's list.</summary>
-    static (long Explicit, long Prefix, long Suffix, long Unveiled) Effect(Item item, ModCatalog mods)
+    /// <summary>The item's own increased-effect stats, summed raw in one pass: explicit (every explicit modifier),
+    /// prefix, suffix, unveiled explicit modifiers (Cane of Kulemak), and tagged explicit-mod scalers.</summary>
+    static (long Explicit, long Prefix, long Suffix, long Unveiled) Effect(Item item, ModCatalog mods,
+        out ExplicitModTagScaling.TaggedExplicitModEffects tagged)
     {
         long explicitAll = 0, prefix = 0, suffix = 0, unveiled = 0;
+        tagged = default;
         foreach (var mod in AllMods(item))
             if (mods.ByHash(mod.Hash) is { } row)
                 for (int s = 0; s < row.Stats.Count && s < mod.Values.Count; s++)
-                    switch (row.Stats[s].Id)
+                {
+                    uint id = row.Stats[s].Id;
+                    int value = mod.Values[s];
+                    switch (id)
                     {
-                        case ExplicitEffect: explicitAll += mod.Values[s]; break;
-                        case PrefixEffect: prefix += mod.Values[s]; break;
-                        case SuffixEffect: suffix += mod.Values[s]; break;
-                        case UnveiledEffect: unveiled += mod.Values[s]; break;
+                        case ExplicitEffect: explicitAll += value; break;
+                        case PrefixEffect: prefix += value; break;
+                        case SuffixEffect: suffix += value; break;
+                        case UnveiledEffect: unveiled += value; break;
+                        default: ExplicitModTagScaling.Accumulate(ref tagged, mod.Section, id, value); break;
                     }
+                }
         return (explicitAll, prefix, suffix, unveiled);
     }
 
@@ -196,8 +204,9 @@ public static class ItemModStats
         || row.Tags.Contains("unveiled_mod")
         || row.Id.StartsWith("JunMasterVeiled", StringComparison.Ordinal);
 
-    /// <summary>How much the item's effect stats raise this modifier: only explicit affixes are affected, by the
-    /// all-explicit stat, the stat for their own side, plus unveiled modifier effect when unveiled.</summary>
+    /// <summary>How much the item's untagged effect stats raise this modifier: only explicit affixes are affected, by
+    /// the all-explicit stat, the stat for their own side, and unveiled modifier effect. Tagged explicit-mod scalers
+    /// are added per stat only when <c>ModCatalog.ModStat.Scalable</c> holds.</summary>
     static long EffectPercent(ItemMod mod, ModCatalog.Mod row, (long Explicit, long Prefix, long Suffix, long Unveiled) effect) =>
         mod.Section != ModSection.Explicit ? 0
         : effect.Explicit
@@ -208,13 +217,20 @@ public static class ItemModStats
     /// <summary>The rolled value of a native item modifier, including the item's explicit affix scaling.</summary>
     public static int ModifierStatValue(Item item, ModCatalog mods, uint stat)
     {
-        var effect = Effect(item, mods);
+        var effect = Effect(item, mods, out var tagged);
         long value = 0;
         foreach (var mod in item.Mods)
             if (mods.ByHash(mod.Hash) is { } row)
+            {
+                long basePercent = EffectPercent(mod, row, effect);
+                long taggedBonus = mod.Section == ModSection.Explicit ? ExplicitModTagScaling.BonusPercentFor(row, in tagged) : 0;
                 for (int i = 0; i < row.Stats.Count && i < mod.Values.Count; i++)
                     if (row.Stats[i].Id == stat)
-                        value += Scale(mod.Values[i], EffectPercent(mod, row, effect));
+                    {
+                        long percent = row.Stats[i].Scalable ? basePercent + taggedBonus : basePercent;
+                        value += IsEffectStat(row.Stats[i].Id) ? mod.Values[i] : Scale(mod.Values[i], percent);
+                    }
+            }
         return AttributeModifiers.Signed(value);
     }
 
@@ -226,22 +242,31 @@ public static class ItemModStats
         && (id.Contains("nearby", StringComparison.OrdinalIgnoreCase)
             || id.EndsWith("_debuff", StringComparison.OrdinalIgnoreCase));
 
-    static bool IsEffectStat(uint id) => id is ExplicitEffect or PrefixEffect or SuffixEffect or UnveiledEffect;
+    static bool IsEffectStat(uint id) => id is ExplicitEffect or PrefixEffect or SuffixEffect or UnveiledEffect
+        || ExplicitModTagScaling.IsTaggedExplicitEffectStat(id);
 
     /// <summary>The Eldritch condition stat (Stats 15802, IsLocal): a mod carrying it with a nonzero value only
     /// applies while a Pinnacle Boss is in the wearer's presence (1,362 Mods rows, value 1).</summary>
     const uint RequiresCelestialBossPresence = Stat.LocalInfluenceModRequiresCelestialBossPresence;
 
-    static bool RequiresCelestialPresence(ModCatalog.Mod row, ItemMod mod)
+    static bool BlockedByPresenceRequirement(ModCatalog.Mod row, ItemMod mod, StatConditions.Subject subject)
     {
         for (int s = 0; s < row.Stats.Count && s < mod.Values.Count; s++)
-            if (row.Stats[s].Id == RequiresCelestialBossPresence && mod.Values[s] != 0) return true;
+        {
+            if (mod.Values[s] == 0) continue;
+            uint id = row.Stats[s].Id;
+            if (id == RequiresCelestialBossPresence && !CelestialBossInPresence(subject)) return true;
+            if (id == Stat.LocalInfluenceModRequiresUniqueMonsterPresence && !UniqueMonsterInPresence(subject)) return true;
+        }
         return false;
     }
 
     /// <summary>Whether the subject says a Pinnacle Boss is in presence; true when the subject does not answer it.</summary>
     static bool CelestialBossInPresence(StatConditions.Subject subject) =>
         subject.Flags is null || !subject.Flags.TryGetValue(StatConditions.CelestialBossInPresence, out bool present) || present;
+
+    static bool UniqueMonsterInPresence(StatConditions.Subject subject) =>
+        subject.Flags is null || !subject.Flags.TryGetValue(StatConditions.UniqueEnemyInPresence, out bool present) || present;
 
     /// <summary>The game's increased-effect multiplication on one integer value, rounded down like the Adorned's
     /// jewel effect (Items.AdornedJewel).</summary>
@@ -298,6 +323,13 @@ public static class ItemModStats
 
     /// <summary>One local stat without Local's copy, for read-only checks on hot paths.</summary>
     public static int LocalValue(Item item, ModCatalog mods, uint stat) => LocalCached(item, mods).GetValueOrDefault(stat);
+
+    /// <summary>Two local stats from one cached lookup without copying, for hot-path presence checks.</summary>
+    public static (int First, int Second) LocalValuePair(Item item, ModCatalog mods, uint first, uint second)
+    {
+        var stats = LocalCached(item, mods);
+        return (stats.GetValueOrDefault(first), stats.GetValueOrDefault(second));
+    }
 
     static Dictionary<uint, int> LocalCached(Item item, ModCatalog mods)
     {

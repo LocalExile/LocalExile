@@ -19,21 +19,25 @@ public static partial class Game
         return (aggressive && !defensive, defensive && !aggressive);
     }
 
+    static bool ValidPreyTarget(Player player, uint id, SpawnedMonster monster) =>
+        MinionMayTarget(monster) && !monster.WorldHidden && !MonsterAsleep(player, id)
+        && !ArenaHazards.Untargetable(player, monster);
+
+    static bool SignalPreyTargetAvailable(Player player, uint id) =>
+        player.Area.Monsters.GetValueOrDefault(id) is { } monster && ValidPreyTarget(player, id, monster);
+
     internal static bool SignalPreyLocked(Player player, ushort source, SupportedGem gem,
         (int X, int Y) aim, uint target, double now)
     {
-        bool Valid(SpawnedMonster m) => m.Hostile && !m.Dead && m.Life > 0 && !m.Invulnerable;
-        if (!player.Area.Monsters.TryGetValue(target, out var monster) || !Valid(monster))
-        {
-            var closest = player.Area.MonstersNear(aim, 15).Where(p => Valid(p.Value) && Dist(p.Value.Walk.Position(now), aim) <= 15)
-                .OrderBy(p => Dist(p.Value.Walk.Position(now), aim)).FirstOrDefault();
-            if (closest.Value is null) return false;
-            target = closest.Key; monster = closest.Value;
-        }
+        if (target == 0)
+            target = player.Area.MonstersNear(aim, 15).Where(p => ValidPreyTarget(player, p.Key, p.Value)
+                    && Dist(p.Value.Walk.Position(now), aim) <= 15)
+                .MinBy(p => Dist(p.Value.Walk.Position(now), aim)).Key;
+        if (player.Area.Monsters.GetValueOrDefault(target) is not { } monster || !ValidPreyTarget(player, target, monster))
+            return false;
         ClearPreyLocked(player);
         double duration = SkillDurationModifiers.Seconds(GolemStat(gem.Stats, Stat.BaseSkillEffectDuration),
             n => GolemStat(CharacterPlayerStats(player), n), n => GolemStat(gem.Stats, n));
-        if (player.Summons.SignalledPrey is { } old && old.Id != target) player.Area.Buffs.Clear(old.Id, 1376, player.Id);
         player.Summons.SignalledPrey = new(target, monster, source, now + duration, 1);
         player.Area.Buffs.Set(target, new(1376, player.Id, source, U68: Buff.Seconds(duration)));
         return true;
@@ -97,6 +101,7 @@ public static partial class Game
         if (!ability.Attack.Spell && !ability.Attack.Secondary) chance += Current(Stat.AttacksChanceToTauntOnHitPct, Stat.MinionAttacksChanceToTauntOnHitPct);
         if (fighter.Definition.Kind == "Zombie") chance += GolemStat(fighter.Player, Stat.RaisedZombiePctChanceToTaunt);
         if (chance <= 0 || target.Effects[Stat.CannotBeTaunted] != 0
+            || MinionCannotTauntEnemies(fighter, own)
             || player.Summons.Definitions.GetValueOrDefault(fighter.Id) is { Targetable: false }
             || player.Minions.Random.Next(100) >= chance) return;
 
@@ -113,9 +118,11 @@ public static partial class Game
     static double TauntedHitAgainstMinion(Player player, uint attacker, SpawnedMonster source, GolemState.Golem target, double now)
     {
         if (source.TauntedUntil > now || DecoyTarget(source, now) is not null
-            || ActiveCompanionTaunter(player, source, now) is not null) return .9;
+            || ActiveCompanionTaunter(player, source, now) is not null)
+            return .9 * TauntedEnemyNonTauntTargetFactorForMinion(player, attacker, source, target, now);
         var taunter = ActiveMinionTaunter(player, attacker, source, now);
-        return taunter is not null && !ReferenceEquals(target, taunter) ? .9 : 1;
+        return taunter is not null && !ReferenceEquals(target, taunter)
+            ? .9 * TauntedEnemyNonTauntTargetFactorForMinion(player, attacker, source, target, now) : 1;
     }
 
     static GolemState.Golem? ActiveMinionTaunter(Player player, uint id, SpawnedMonster monster, double now) =>

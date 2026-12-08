@@ -90,11 +90,14 @@ sealed class Act1 : Act
                 On.Cleared(FetidPool, "a1q8-KilledNecromancer", "a1q8-Cleared"),
             },
             // a1q7 "The Dweller of the Deep" (§8): the crab in The Flooded Depths. Tarkleigh's "Dweller Reward" (offer 6) is a
-            // Book of Skill: a1q7-UsedRewardBook, one passive point.
+            // Book of Skill: a1q7-UsedRewardBook, one passive point. His death brings the boat in his arena (cavetest*.dgr
+            // "waterboss" node, entrance2disabled, DepthsExitTransition): it leads to The Submerged Passage's Depths return
+            // (entrance4disabled) by the way to The Ledge; the way back in (entrance1) stays open.
             new Quest("a1q7")
             {
                 On.Seen(FloodedDepths, Act1Monsters.Dweller, "a1q7-SeenDweller"),
                 On.Killed(FloodedDepths, Act1Monsters.Dweller, "a1q7-KilledDweller"),
+                On.Exit(FloodedDepths, SubmergedPassage, "a1q7-KilledDweller", entrance: 2),
             },
             // a1q2 "The Caged Brute" (§9): Brutus in the Warden's section of The Upper Prison (mapboss2); his death opens the
             // way to Prisoner's Gate (its EndQuestFlags too). Piety reads in her room on the way (PietyPrison, SeenPietyPrison,

@@ -150,6 +150,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md) Â§4â€“5, [20](../docs/protocol/20-damage.md) Â§2h.
 - Armour, Evasion and Energy Shield from passives and equipment, Iron Reflexes and Chaos Inoculation. A change of
   maximum Energy Shield keeps the current percentage.
+  "+X to Armour and Evasion Rating" adds X to both ratings.
   Docs: [11](../docs/protocol/11-skills.md) Â§4, [13](../docs/protocol/13-items.md) Â§2.
 - Gem skills, their projectiles and triggered releases, including linked summons and Desecrate's corpses and chaos
   ground.
@@ -182,11 +183,17 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Bladestorm swings around the player and creates timed Blood or Sand storms with their respective buffs.
   A lockstep player stays in its swing for the whole attack time, as the client does (no walk-order snap after it).
+- A lockstep attack or spell holds the player as long as the clip its class plays, including combos and Melee damage
+  windows. Docs: [11](../docs/protocol/11-skills.md) §4.
 - Chain Hook pulls and hits at beam contact at range, and uses the weapon stance's swing at close range.
 - Chain Hook of Trarthus attaches, grants Rage on attack hits and deals area damage when a chain breaks.
+- Bladefall of Trarthus volleys at its mana frequency; blades strike with their burst; mana cost modifiers apply.
 
 ## Partly working
 
+- Opt-in compiled quantity formulas (`Formula`, `Quantities`, `fx_quantities`) preserve retail C# defaults under
+  `formula = 'code'` and allow league-scoped runtime overrides with `float32`, IEEE-754 double division, and bounded
+  parser depth (28 live-wired formulas verified against C# parity and Gateway tests).
 - Warden shocks, failed freezes and ignite replacement now use their own ailment rules. See the combat roadmap.
 - Surveillance increases damage taken around each living totem. Replacing or moving a totem updates its own affected area.
 
@@ -214,7 +221,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Witchbane grants its timed immunity on player kills, and minion curse explosions use the killing minion's damage.
 - Hit-kill corpse destruction (`enemies_explode_on_kill` from Axe Mastery / Kitava's Feast, Unhinged, and ignited corpse
   destruction from Pyre / Cremator) removes corpses on lethal hits before death skills or corpse consumers run.
-  The destroyed corpse shows a gore burst (Deathrattle's corpse explosion art) for two seconds.
+  The destroyed corpse shows a gore burst (Deathrattle's corpse explosion art) for two seconds. A shattered kill
+  also sends zero life to viewers when the corpse leaves the monster table before the end of the frame.
 - Hex Master and Defiled Forces govern curse duration and ailment refresh.
   A completed manual curse can remove the player's active alternative elemental ailments as well.
   Firestorm schedules timed hits.
@@ -251,9 +259,18 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Acrobatics, The Agnostic, Solipsism, Runebinder, Ghost Dance, Divine Shield, Imbalanced Guard, Wicked Ward,
   Corrupted Soul and Transcendence resolve their defences and drawbacks (not checked live).
   Two-handed melee and mace stun modifiers, and doubled stun duration, apply on qualifying hits.
+- Ghost Dance and Divine Shield stop Energy Shield recharge, regeneration, leech and instant gains at Evasion or Armour
+  (moving Armour while walking), and send the client a 0 recovery rate there so its globe stops at the ceiling.
+  Shrine, daemon, essence and Breach hits feed Divine Shield and use a Ghost Shroud.
+  "Cannot Recover Energy Shield", "Cannot gain Energy Shield" and the no-recharge map mod stop recharge.
+  Feast of Flesh recovers through the shared Life and mana rules (Petrified Blood, Vaal Pact, no mana recovery).
+- "Cannot Recover Life or Energy Shield above 50%" from Valdo's Ritual map mod (inside a Ritual) and Executioner's
+  Presence (radius 30 debuff) caps every Life and Energy Shield recovery, instant flasks included (not checked live).
+  The client's Life rate goes out as 0 at the cap.
 
 - Summoned followers stop pathless walk orders and retry when a route becomes available.
 - Spell-totem summons keep their minion identity instead of inheriting their summoning skill's totem flags.
+- Summon totems select eligible corpses and blades, and offerings can target an eligible living zombie.
 - Spell Totem Support applies its final damage penalty canonically across area spell totems, Earthbreaker Support
   places slam ancestral totems, channelled spell totems run Flameblast/Blight/Scorching Ray/Incinerate/Storm Burst/
   Divine Ire, Vaal Flameblast and Vaal Blight execute their staged bursts/waves, Ngamahu's Flame and Reliquarian
@@ -261,6 +278,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - The Crustacean's Call applies Crab Totem Support's damage penalty to hits, damaging ailments, and skill damage over time. Crab totems
   path toward enemies before casting when the spell needs a closer or clear position.
 - Held summon casts each raise their minion: the next cast or a walk does not cancel a cast whose mana was paid.
+- Animated summons keep object targets, and Vaal sentinel skills accept valid owned targets.
 - Righteous Fire's enemy burn with linked supports, plus spell damage scaling for Arcane Devotion.
   Docs: [11](../docs/protocol/11-skills.md) §12.
 - Vaal Righteous Fire spends souls and sacrifices Energy Shield before Life, with an independent timed burn and
@@ -277,6 +295,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Incoming bleed/poison and qualified Elusive (#504). Docs: [20](../docs/protocol/20-damage.md).
 - Divine Blessing (including March of the Legion) pays a one-time cost and grants one temporary Blessing;
   Vaal Haste has a soul-paid temporary aura. Smite has separate melee/lightning hits and a timed on-hit aura.
+  Renewing the same Smite aura resets its countdown and sends any changed skill records and Vaal soul budgets.
   Smite impacts and Vaal Haste's speed buff are verified live; complete build and party parity remain partial.
 - Elemental Hit (melee): chooses one element per swing and filters damage after conversion, then hits the area around
   a successful strike. A pre-existing ailment of the chosen element increases the radius. The selected element agrees
@@ -296,13 +315,14 @@ Part of [Status](../Status.md); what to build next in this area is in
   Another attack may start at a Leap Slam's landing; a held Leap Slam still repeats at its attack time.
 
 - Contagion and Contagion of Subsiding spread on death. Contagion of Transference spreads on hit even while another
-  application deals more damage. Each spread keeps its remaining duration. The debuff icon and some kill paths remain
-  open.
+  application deals more damage. Each spread keeps its remaining duration. Affected monsters show the debuff.
+  Some kill paths remain open.
 - Bane and Bane of Condemnation: independent chaos damage over time and linked Hex application. Damage and duration
   use the Hexes applied to each target. The Bane-specific buff presentation remains open.
-- Essence Drain: a surviving hit leaves a chaos damage over time that recovers life for its caster, and
+- Essence Drain: a surviving hit leaves a chaos damage over time that recovers life for its caster. The projectile
+  bursts where it stops and puts the debuff on nearby enemies without hitting them. Affected monsters show it, and
   Contagion's spread carries it (except Essence Drain of Wickedness). Desperation drains the caster's Life and
-  Energy Shield while its debuff deals damage. The debuff icon and Survivors support remain open.
+  Energy Shield while its debuff deals damage. Survivors support remains open.
 - Mines, traps, channels, and proliferated ignites: mine detonation enforces arming and chain radius, Multiple Traps
   and Locus Mine use line/arc formations, Cold Snap ground expands over time, moving channels stop walking on silence
   retirement, Spectral Wolf/Tiger inherit claw crit mods, Energy Blade reconciles
@@ -328,6 +348,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [performance](../docs/dev/performance.md).
 - Survivors league, the mod `survivors` in LocalExile-Mods. Docs: [Survivors league](../docs/game/survivors-mode.md).
 - Attack-speed admission and projectile speed for gem attacks. Docs: [11](../docs/protocol/11-skills.md) Â§10.
+- An attack walks up as far as the client's action does, slams and sweeps by their area.
+  Docs: [07](../docs/protocol/07-latency-visibility-movement.md) §5.
+- Lockstep travel skills: Flame Dash and Leap Slam skip their start-up only when first used, spells and Shield Charge
+  walk up as the client does, and Whirling Blades lands and refuses uses as the client does.
+  Docs: [11](../docs/protocol/11-skills.md) §9a and §10k, [07](../docs/protocol/07-latency-visibility-movement.md) §5.
 - Skill area and duration scaling: the player's increased area counted once at every area site, type-scoped area,
   supports' more or less area, Duration masteries and warcry and Vaal duration (not checked live).
   Docs: [11](../docs/protocol/11-skills.md) Â§12.
@@ -570,7 +595,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   a pod per arrow. See [projectile skills](../docs/game/projectile-skills.md).
 - Somatic Shell absorbs other hits and transfers on depletion. Its own skill damage bypasses existing shells.
   See [projectile skills](../docs/game/projectile-skills.md).
-- Caustic Arrow stops at the aimed point and leaves caustic ground: chaos damage over time that does not stack.
+- Caustic Arrow stops at the aimed point and leaves caustic ground there and on each enemy it hits: chaos damage over
+  time that does not stack and takes the projectile supports' damage modifiers.
   The ground is the art's pieces laid over the radius, for the worn skill effect; the layout is the server's own.
   Only the default, Celestial and Tentacles grounds fade in and out.
 - Projectile modifiers and named projectile skills. Docs: [framework](../docs/game/projectile-framework.md),
@@ -596,6 +622,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   its item-local Assassin's Mark level for qualifying hits by the wearer, and
   Mask of the Stitched Demon uses full maximum Energy Shield for Life regeneration.
   Deathmarked triggers level 30 Assassin's Mark from the player's qualifying attack critical strikes.
+- Unique weapon and totem skills: Crab Totems follow their owner with published movement speed and Lockstep guards,
+  The Dancing Dervish populates its sword model/stance/attack actions, and Starcaller triggers Starfall rain on melee
+  critical hits (live client checks partial).
+- Minion stat inheritance covers Cold/Lightning-to-Chaos conversion, elemental-as-extra-chaos, blind immunity,
+  tri-elemental ailment chance, Golem scale, Spectre stats, ES chaos-bypass/ignore-resistance flags, and skill-scoped
+  Threshold Jewel projections (Spark, Ethereal Knives, Glacial Cascade, Glacial Hammer, Zombie Slam).
+- Eldritch combat implicits: Extinguish on hit (`extinguished` row 2055, blocks all Elemental Ailments for 4 s),
+  glove Rage on attack hit (shared 0.5 s on-hit cadence), Unholy Might 3 s on kill, retaliation AoE Fire on hit,
+  Tempest Shield buff effect, 50% more Global Accuracy Rating, and attribute/Fortify/during-flask stat implicits.
 - Blink Arrow and Mirror Arrow create their clones at arrow contact, with the native attack and projectile timing.
   Blink Arrow, including the Royale gem in an existing save, moves the player in the same update and leaves its clone
   at departure.
@@ -839,7 +874,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Native boss ailment chances and modifiers feed the ordinary hit application, with one avoidance roll per kind.
   Docs: [20](../docs/protocol/20-damage.md),
   [Gambler](../docs/game/gambler.md), [Polytheist](../docs/game/polytheist.md).
-- Continuous life and mana recovery. Docs: [20](../docs/protocol/20-damage.md), "Continuous resource updates".
+- Continuous life and mana recovery.
+  The mana globe holds while Soul Catcher or a Mana Siphoner blocks mana recovery (not checked live).
+  Docs: [20](../docs/protocol/20-damage.md), "Continuous resource updates".
 - Consecrated ground while stationary. Docs: [13](../docs/protocol/13-items.md) Â§8a,
   [Paladin](../docs/game/paladin.md).
 - The player's debuffs on monsters: taunt, enemy auras, Intimidate, Unnerve and Wither.
@@ -931,6 +968,12 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Bloodline minion and damage notables (not checked live): Catarina's Umbral Army, Death Offering and Prolonged
   Servitude, Farrul's one-spectre cap, Saresh's Afarud Ritual and Breachlord's Cryogenesis.
   Docs: [ascendancies](../docs/game/ascendancies.md) "Bloodlines".
+
+- Grace Period starts before area population and suppresses minion, mercenary and Automation actions until the player
+  acts or it expires; Automation/Autoexertion and Crafted Aspects persist across town, zone changes, death and relog;
+  Leap Slam checks both walk and sight barriers.
+  Code: `Messages.cs`, `GolemCombat.cs`, `MercenaryCompanion.cs`, `CooldownTriggers.cs`, `CraftedAspects.cs`,
+  `LeapSlam.cs`.
 
 ## Not working yet
 

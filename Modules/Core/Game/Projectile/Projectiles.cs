@@ -173,6 +173,7 @@ public static partial class Game
         }
         readonly Dictionary<long, Visual> visuals = [];
         readonly Dictionary<long, ProjectileAimHeight.Ray> flightRays = [];
+        readonly Dictionary<long, (int X, int Y)> breakSegmentOrigin = [];
         readonly Dictionary<SpawnedMonster, int> generations = new(ReferenceEqualityComparer.Instance);
         Func<ProjectileActorKey, long, int>? curseTargetSplit;
         int generation, seed;
@@ -470,6 +471,7 @@ public static partial class Game
             ClearVenomGyre();
             ClearStormRain();
             ClearStormOrbs();
+            ClearVaalLightningStrikeOrbs();
             ClearThunderstorms();
             ClearStormbindRunes();
             ClearFusillades();
@@ -498,8 +500,9 @@ public static partial class Game
                 flaskFlushQueued = false;
             }
             Runtime.Clear();
+            vaalCausticTrailStarts?.Clear();
             foreach (var visual in visuals.Values) Player.UntrackProjectileObject(visual.Id);
-            visuals.Clear(); flightRays.Clear(); later.Clear(); output.Writer.TryComplete();
+            visuals.Clear(); flightRays.Clear(); breakSegmentOrigin.Clear(); later.Clear(); output.Writer.TryComplete();
         }
 
         void RetireSkillEffectObject(uint id)
@@ -516,8 +519,25 @@ public static partial class Game
         // anything else closes the open group, so no record goes out before an intent queued ahead of it.
         void Write(Func<Task> intent, bool keepsWorldGroup)
         {
-            if (!keepsWorldGroup) openWorld = null;
-            if (!Active || output.Writer.TryWrite(intent)) return;
+            if (!Active) return;
+            if (keepsWorldGroup)
+            {
+                if (output.Writer.TryWrite(intent)) return;
+            }
+            else
+            {
+                lock (worldGroupGate)
+                {
+                    openWorld = null;
+                    if (output.Writer.TryWrite(intent)) return;
+                }
+            }
+            OutputBacklogExceeded();
+        }
+
+        void OutputBacklogExceeded()
+        {
+            if (!Active) return; // Area retirement can complete the writer while an intent is being queued.
             // Never stall gameplay or silently lose ordered lifecycle/inventory packets on a slow socket.
             Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile output backlog exceeded 8192 intents; closing connection");
             Player.Closed = true; Invalidate(); Player.Connection.Disconnect();
@@ -588,11 +608,17 @@ public static partial class Game
         // create or removal queued meanwhile (a flight's end, an explosion's effect) bars only that object: its later
         // records start a group behind it, the other objects' records still join (a create closing the group split one
         // explosion's life updates over three frames).
-        sealed class WorldGroup
+        readonly record struct WorldGroupItem(uint Id, Func<byte[][]?> Snapshot, string? Log);
+
+        sealed class WorldGroup(WorldGroupItem first)
         {
-            public readonly List<(uint Id, Func<byte[][]?> Snapshot, string? Log)> Items = [];
-            public readonly HashSet<uint> Barred = [];
+            public readonly WorldGroupItem First = first;
+            public List<WorldGroupItem>? Items;
+            public HashSet<uint>? Barred;
+            public void Add(WorldGroupItem item) => (Items ??= [First]).Add(item);
         }
+        // The producer may still be appending when the output reader takes this group.
+        readonly Lock worldGroupGate = new();
         WorldGroup? openWorld;
 
 
@@ -647,21 +673,30 @@ public static partial class Game
                 Enqueue(() => SendWorldRecordsNow(id, snapshot, log, create, remove, wake));
                 return;
             }
-            if (create || remove)
+            if (!Active) return;
+            lock (worldGroupGate)
             {
-                openWorld?.Barred.Add(id);
-                Write(() => SendWorldRecordsNow(id, snapshot, log, create, remove, wake), keepsWorldGroup: true);
-                return;
+                if (create || remove)
+                {
+                    if (openWorld is { } active) (active.Barred ??= []).Add(id);
+                    if (output.Writer.TryWrite(() => SendWorldRecordsNow(id, snapshot, log, create, remove, wake))) return;
+                }
+                else if (openWorld is { } open && open.Barred?.Contains(id) != true)
+                {
+                    open.Add(new(id, snapshot, log));
+                    return;
+                }
+                else
+                {
+                    var group = new WorldGroup(new(id, snapshot, log));
+                    if (output.Writer.TryWrite(() => SendWorldGroup(group)))
+                    {
+                        openWorld = group;
+                        return;
+                    }
+                }
             }
-            if (openWorld is { } open && !open.Barred.Contains(id))
-            {
-                open.Items.Add((id, snapshot, log));
-                return;
-            }
-            var group = new WorldGroup();
-            group.Items.Add((id, snapshot, log));
-            Write(() => SendWorldGroup(group.Items), keepsWorldGroup: false);
-            openWorld = group;
+            OutputBacklogExceeded();
         }
 
         /// <summary>The life a queued 0x1b1 would give a monster the server has already killed, and so must not be written:
@@ -678,14 +713,17 @@ public static partial class Game
             return life > 0 && monsters.TryGetValue(id, out var m) && m.Dead ? life : null;
         }
 
-        async Task SendWorldGroup(List<(uint Id, Func<byte[][]?> Snapshot, string? Log)> group)
+        Task SendWorldGroup(WorldGroup queued)
         {
-            if (ReferenceEquals(openWorld?.Items, group)) openWorld = null;
-            if (group.Count == 1)
-            {
-                await SendWorldRecordsNow(group[0].Id, group[0].Snapshot, group[0].Log, false, false, false);
-                return;
-            }
+            lock (worldGroupGate)
+                if (ReferenceEquals(openWorld, queued)) openWorld = null;
+            if (queued.Items is { } group) return SendGroupedWorldRecords(group);
+            var first = queued.First;
+            return SendWorldRecordsNow(first.Id, first.Snapshot, first.Log, false, false, false);
+        }
+
+        async Task SendGroupedWorldRecords(List<WorldGroupItem> group)
+        {
             var world = Player.Connection.WorldOutput;
             var targets = new Dictionary<uint, WorldObject>();
             foreach (var (id, _, _) in group)
@@ -1018,6 +1056,8 @@ public static partial class Game
             if (contact.Stage == SoulrendPulseStage && shot.Soulrend is { } soulrend)
                 return ApplySoulrendDamage(Player, contact.Target.Id, target, soulrend,
                     contact.At / (double)ProjectileRuntime.QuantaPerSecond);
+            if (contact.Stage == GatewayProjectileSkillProfiles.EssenceDrainBurstStage)
+                return EssenceDrainBurstLocked(contact.Target.Id, target, shot, contact.At / (double)ProjectileRuntime.QuantaPerSecond);
             if (contact.Stage == FleshrendPulseStage && shot.Fleshrend is { } fleshrend)
                 return ApplyFleshrendDamage(contact, target, fleshrend);
             if (contact.Phase == 0 && shot.ExcludedTarget == contact.Target) return ProjectileHitResult.Miss;
@@ -1334,7 +1374,9 @@ public static partial class Game
                 chance = (int)Math.Clamp((long)Math.Round(chance * Math.Max(0, 1 + pierceCrit / 100.0)), 0, 10000);
             // Base chance/multiplier belong to release; conditional owner state is read at this contact.
             var weaponLocal = shot.WeaponAttack ? shot.WeaponLocal : null;
-            bool critical = RollCriticalStrike(Player, WeaponCriticalChanceOverride(chance, weaponLocal), out bool twiceCritical, shot.SkillStats, attack: !shot.Spell, skillRoll: shot.CriticalRoll, playerStats: player)
+            bool twiceCritical = false;
+            bool critical = target.Effects[Stat.NeverTakeCriticalStrike] == 0
+                && RollCriticalStrike(Player, WeaponCriticalChanceOverride(chance, weaponLocal), out twiceCritical, shot.SkillStats, attack: !shot.Spell, skillRoll: shot.CriticalRoll, playerStats: player)
                 && (shot.Spell || EvasionEntropy.ConfirmsCritical(hitChance, Player.AttackAccuracyRandom));
             rolled = damageRoll.CompleteCriticalMultiplier(rolled, random, critical, criticalDoubleDamage);
             int criticalMultiplier = formCrit?.MultiplierPlus is int bonus and not 0
@@ -1514,8 +1556,7 @@ public static partial class Game
                     TryDeathmarkedLocked(Player, target, at, player);
             }
             if (!immune && hit.Value.Life > 0 && shot.EssenceDrain is { } drain)
-                EssenceDrainOnHitLocked(contact.Target.Id, target, shot.FromTotem || shot.FromTrapOrMine
-                    ? drain with { DamagePerSecond = drain.DamagePerSecond * shot.DotProfileMore } : drain, at);
+                EssenceDrainOnHitLocked(contact.Target.Id, target, ShotEssenceDrain(shot, drain), at);
             if (!immune && hit.Value.Life > 0)
             {
                 if (shot.TrarthusBurn is { } burn)
@@ -1523,7 +1564,15 @@ public static partial class Game
                 if (shot.ConflagrationBurn is { } conflagration)
                     ApplyConflagrationBurn(Player, contact.Target.Id, target, conflagration, at);
             }
-            int maimChance = kineticism ? 100 : shot.MaimChance;
+            bool strongMaim = !immune && hit.Value.Life > 0 && !shot.Spell && shot.MaimMovementSlowPct > 30;
+            if (strongMaim && TryMaimOnHitLocked(target, kineticism ? 100 : shot.MaimChance, 0, at,
+                contact.Projectile.ReactionRandomSource, player.GetValueOrDefault(Stat.EnemiesYouMaimHaveDamageTakenOverTimePlusPct)))
+            {
+                var maims = StrongMaims.GetOrCreateValue(target);
+                maims.ForgetEnded(at);
+                maims.Add(at, at + MaimSeconds, shot.MaimMovementSlowPct);
+            }
+            int maimChance = strongMaim ? 0 : kineticism ? 100 : shot.MaimChance;
             if (!immune && hit.Value.Life > 0 && !shot.Spell && maimChance > 0)
                 TryMaimOnHitLocked(target, maimChance, 0, at, contact.Projectile.ReactionRandomSource,
                     player.GetValueOrDefault(Stat.EnemiesYouMaimHaveDamageTakenOverTimePlusPct));
@@ -1584,10 +1633,30 @@ public static partial class Game
             var p = value.Projectile;
             bool valid = p.Use.Payload is not ProjectileOffense owned || owned.Valid?.Invoke() != false;
             if (!valid && value.Kind != ProjectileEventKind.End) return;
+            if (value.Kind == ProjectileEventKind.End && !valid) breakSegmentOrigin.Remove(p.Id);
+            if (p.Use.Payload is ProjectileOffense { CausticTrail: not null } trail)
+                VaalCausticTrailEvent(value, trail, valid);
             if (value.Kind == ProjectileEventKind.Spawn && p.ParentId == 0
                 && p.Use.Payload is ProjectileOffense { ScourgePods: > 0 } scourge)
                 ScheduleScourgePods(p, scourge);
             int x = (int)Math.Round(value.Position.X), y = (int)Math.Round(value.Position.Y);
+            if (valid && p.Use.Payload is ProjectileOffense && CampaignChests.HasBreakables(Player))
+            {
+                if (value.Kind == ProjectileEventKind.Spawn)
+                    breakSegmentOrigin[p.Id] = (x, y);
+                else if (value.Kind == ProjectileEventKind.Area)
+                {
+                    int areaRadius = Math.Max(3, (int)Math.Ceiling(value.Radius));
+                    Enqueue(() => GameEvents.RunBreakablesHit(Player, (x, y), areaRadius));
+                }
+                else if (value.Kind == ProjectileEventKind.Redirect)
+                {
+                    var segFrom = breakSegmentOrigin.TryGetValue(p.Id, out var prev)
+                        ? prev : ((int)Math.Round(p.Use.Origin.X), (int)Math.Round(p.Use.Origin.Y));
+                    breakSegmentOrigin[p.Id] = (x, y);
+                    Enqueue(() => CampaignChests.BreakablesAlongSegment(Player, segFrom, (x, y), 3));
+                }
+            }
             var presentation = PresentationFor(p);
             // A gem skill's server-drawn projectile plays its rig's impact clip where it stops (Projectiles.dat
             // ImpactAnimationIds: Fireball's fireball_explode), as a monster's does. Without one the object was only
@@ -1601,14 +1670,45 @@ public static partial class Game
                     ImpactClip = rigImpact.Index,
                     ImpactLifetime = ProjectileRuntime.Time(Math.Max(0.1, rigImpact.Ms / 1000.0)),
                 };
+            if (valid) CausticGroundOnImpact(value);
             if (valid && value.Kind == ProjectileEventKind.End)
             {
-                CausticGroundAtEnd(value);
                 CreepingFrostAtEnd(value);
                 LeaveKnifeBlade(value);
                 ExplosiveArrowAtEnd(value);
                 EnsnaringArrowAtEnd(value);
                 ElectrocutionAtEnd(value);
+                // A player projectile that flies and lands breaks breakables and smashables along its flight segment
+                // and around its impact (stepping back from terrain wall stops so adjacent containers pass LOS).
+                bool hadSegment = breakSegmentOrigin.Remove(p.Id, out var prevSegment);
+                if (p.Use.Payload is ProjectileOffense && CampaignChests.HasBreakables(Player))
+                {
+                    var segFrom = hadSegment ? prevSegment : ((int)Math.Round(p.Use.Origin.X), (int)Math.Round(p.Use.Origin.Y));
+                    int bx = x, by = y;
+                    if (value.Reason == ProjectileEndReason.Terrain)
+                    {
+                        var dir = p.Direction.Unit;
+                        int sx = (int)Math.Round(value.Position.X - dir.X * 1.5);
+                        int sy = (int)Math.Round(value.Position.Y - dir.Y * 1.5);
+                        if (Player.Layout.Sight is not { } sight
+                            || (sx >= 0 && sy >= 0 && sx < Player.Layout.GridW && sy < Player.Layout.GridH && sight(sx, sy) >= 1))
+                        {
+                            bx = sx;
+                            by = sy;
+                        }
+                        else
+                        {
+                            var near = Player.Layout.Near((sx, sy));
+                            bx = near.X;
+                            by = near.Y;
+                        }
+                    }
+                    Enqueue(async () =>
+                    {
+                        await CampaignChests.BreakablesAlongSegment(Player, segFrom, (bx, by), 3);
+                        await GameEvents.RunBreakablesHit(Player, (bx, by), 3);
+                    });
+                }
                 if (value.Reason == ProjectileEndReason.Returned && p.Use.Payload is ProjectileOffense { VenomGyre: { } caught })
                     CatchVenomGyre(p.Use, caught);
                 if (value.Reason == ProjectileEndReason.Landing && p.Use.Payload is ProjectileOffense { Unearth: { } corpse })
@@ -1625,7 +1725,7 @@ public static partial class Game
                 && value.Reason is ProjectileEndReason.Enemy or ProjectileEndReason.Terrain or ProjectileEndReason.Distance
                     or ProjectileEndReason.Lifetime or ProjectileEndReason.Landing)
                 Enqueue(() => onEnd((x, y)));
-            // Caustic Arrow's caustic ground is placed once on End by CausticGroundAtEnd (CausticGround.cs) using the
+            // Caustic Arrow's caustic ground is placed by CausticGroundOnImpact (CausticGround.cs) using the
             // real multi-piece GroundArt and rig clips; only non-CausticArrow callers use CausticClouds directly.
             if (valid && value.Kind == ProjectileEventKind.Area && p.Use.Payload is ProjectileOffense { CausticCloud: { } cloud } cloudShot
                 && SkillsFor(Player).EffectId(p.Use.Payload is ProjectileOffense o ? o.Effect : -1)?.StartsWith("CausticArrow", StringComparison.Ordinal) != true)
@@ -1663,8 +1763,12 @@ public static partial class Game
                 else
                     flightRays[p.Id] = new ProjectileAimHeight.Ray(p.Position, p.Direction.Unit, currentSteps, 0);
             }
-            else if (value.Kind == ProjectileEventKind.End && flightRays.Remove(p.Id, out var removedRay))
-                endRay = removedRay;
+            else if (value.Kind == ProjectileEventKind.End)
+            {
+                if (flightRays.Remove(p.Id, out var removedRay))
+                    endRay = removedRay;
+                OnRound4ProjectileEndLocked(Player, value);
+            }
             // The client draws its own primary projectiles of a skill use; the server still simulates them (contacts,
             // areas and continuation children, which do get objects). Client-predicted zig-zag secondaries stay hidden too.
             if (value.Kind == ProjectileEventKind.Spawn && p.Profile.HideVisual) return;

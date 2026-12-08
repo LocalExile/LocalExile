@@ -352,11 +352,13 @@ sealed partial class VendorRecipes
             {
                 var used = list.Take(3).ToArray();
                 var source = used.OrderBy(i => i.Item.ItemLevel).First();
-                var mods = source.Item.Mods.Where(m => m.Section == ModSection.Explicit)
-                    .Select(m => _catalog.Mods.ByHash(m.Hash)?.Roll(m.Section, rng) ?? m).ToList();
-                mods.InsertRange(0, ItemCatalog.Create(source.Type).Mods);
+                // Only the explicit mods are rerolled; the unique's own implicit, enchant and hidden mods stay (a unique's
+                // implicit is not the base type's, so the base's must not be put back).
+                var mods = source.Item.Mods
+                    .Select(m => m.Section == ModSection.Explicit && _catalog.Mods.ByHash(m.Hash) is { } definition ? definition.Roll(m.Section, rng) : m)
+                    .ToList();
                 var rerolled = source.Item with { Mods = mods, Quality = 0, Sockets = [], Links = null, Identified = false, Price = [] };
-                rewards.Add(UniqueCatalog.WithUniqueSockets(rerolled, source.Type, _catalog, rng, fixedOnly: true));
+                rewards.Add(UniqueCatalog.WithUniqueSockets(rerolled, source.Type, _catalog, rng, fixedOnly: false));
                 Use("three identical uniques", used); list.RemoveRange(0, 3);
             }
         }
@@ -631,7 +633,12 @@ sealed partial class VendorRecipes
         bool Award(string name, Ingredient[] materials)
         {
             if (uniques.Find(name) is not { } definition || definition.Name != name) return false;
-            byte itemLevel = materials.Min(i => i.Item.ItemLevel);
+            // The reward cannot be below the unique's own minimum level: its base's drop level, the definition's floor and
+            // the drop table's row (UniqueCatalog.Reforge applies the same three against an Ancient Orb).
+            int minimum = Math.Max(Exact(definition.BaseTypeId)?.DropLevel ?? 0, definition.MinDropLevel ?? 0);
+            if (DropDataProvider.Default.Current.UniqueDropLevelsOrEmpty.TryGetValue(definition.Name, out var dropLevel))
+                minimum = Math.Max(minimum, dropLevel.MinDropLevel);
+            byte itemLevel = (byte)Math.Max(materials.Min(i => i.Item.ItemLevel), minimum);
             if (uniques.Create(definition with { ItemLevel = itemLevel }, rng) is not { } reward) return false;
             var influence = materials[0].Item.Influences;
             if (influence is ItemInfluence.Shaper or ItemInfluence.Elder

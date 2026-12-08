@@ -598,7 +598,7 @@ public static class AuraCatalog
         int value = EffectStats(aura, skills).FirstOrDefault(kv => kv.Item1 == key).Item2;
         // PoB ModStore.ScaleAddList truncates these integer defence-aura stats before character-wide scaling.
         // Decimal preserves the exact hundredths from the integer aura-effect percentage.
-        if (Family(aura.EffectId) is "Discipline" or "Determination" or "Grace")
+        if (Family(aura.EffectId) is "Discipline" or "Determination" or "Grace" or "TempestShield")
             return (int)Math.Clamp(decimal.Truncate(value * Math.Max(0m, 100m + auraEffectPct)
                 * (100 + aura.MoreEffectPct) * (100m + aura.SecondaryMoreEffectPct) / 1_000_000m), int.MinValue, int.MaxValue);
         double moreFactor = aura.SecondaryMoreEffectPct == 0

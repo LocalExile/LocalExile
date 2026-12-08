@@ -244,9 +244,13 @@ public sealed class QuestSimulator
         Log.Add($"talk {npc}: {talk.Option} (row {talk.Row})");
         if (QuestItems.HandedIn(talk.StartFlag, items.QuestItemTypes.Select(t => t.Quest!), Has) is { } type)
         {
-            string item = items.QuestItemTypes.First(t => t.Quest == type).Id;
-            if (!Carried.Remove(item)) throw new StepFailed($"{talk.Option}: {item} is not carried");
-            if (type.Grant is { } grant) Set([grant], false);
+            var matching = Carried.Where(id => items.Find(id)?.Quest?.Remove == type.Remove).ToList();
+            if (matching.Count == 0) throw new StepFailed($"{talk.Option}: no carried quest item for {type.Remove}");
+            foreach (string item in matching)
+            {
+                Carried.Remove(item);
+                if (items.Find(item)?.Quest?.Grant is { } grant) Set([grant], false);
+            }
         }
         if (Quests.TalkStartFlag(talk) is { } start) Set([start]);
         // The other items the row takes in the same click (QuestFlag3 of required items: Sin's "_take_ingredients_").
@@ -292,7 +296,7 @@ public sealed class QuestSimulator
         var appears = Quests.Appearing(area).Where(r => r.NpcType == npc).ToList();
         if (appears.Count > 0)
             return Appeared.Contains(npc) && Quests.Exists(npc, Has) && appears.All(r => r.GoneWith is null || !Has(r.GoneWith))
-                || appears.Any(r => r.GoneWith is { } gone && !Has(gone) && Quests.OnMonsterKilled(area, r.Variety).Any(Has));
+                || appears.Any(r => r.GoneWith is { } gone && !Has(gone) && Quests.SpawnEncounterFinished(area, r.Variety, Has));
         return !Quests.ManagesNpc(area, npc) || Quests.NpcPresent(area, npc, Has);
     }
 

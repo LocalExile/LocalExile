@@ -69,7 +69,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Client control distinguishes explicit password login from a remembered native form submission.
   Password replacement clears the outgoing saved-credential flag and retains the Remember Password preference.
   A remembered-form regression reaches character selection through normal Auth; saved-login preservation is mocked.
-  Code: `scripts/dev/client-control.js`, `scripts/dev/test-client-login-writer.cjs`.
+  On 3.29.3d the bridge accepts LECE 1.6.0's inline hooks on the socket writer and the instance send;
+  3.29.3c (release and 3.29.3.5 hotfix) does not.
+  Code: `scripts/dev/client-control.js`, `scripts/dev/test-client-login-writer.cjs`,
+  `scripts/dev/test-client-control-specs.cjs`.
   Docs: [client control](../docs/dev/client-control.md).
 
 ## Partly working

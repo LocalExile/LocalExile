@@ -111,8 +111,15 @@ public sealed class GemVendorStock
         var act1To3Offers = act1To3OffersByBase;
         if (act1To3Offers is null)
             act1To3OffersByBase = act1To3Offers = BuildAct1To3Offers(catalog);
-        var selected = vendor.Length > 0 ? catalog.Gems(vendor)
-            : new[] { "Nessa", "Yeena", "Clarissa", "Petarus and Vanja" }.SelectMany(catalog.Gems);
+        var selected = siosa
+            // Siosa's reviewed snapshot omits 6 Act 1-3 vendor gems (Alchemist's Mark, Galvanic Field, Holy Hammers,
+            // Lightning Conduit, Volcanic Fissure, Overcharge Support); union Act 1-3 vendors so quest-gated Act 1-3 gems
+            // are complete across all classes.
+            ? catalog.Gems("Siosa")
+                .Concat(new[] { "Nessa", "Yeena", "Clarissa" }.SelectMany(catalog.Gems))
+                .DistinctBy(r => r.Base, StringComparer.Ordinal)
+            : vendor.Length > 0 ? catalog.Gems(vendor)
+                : new[] { "Nessa", "Yeena", "Clarissa", "Petarus and Vanja" }.SelectMany(catalog.Gems);
         var rows = new SortedSet<int>();
         foreach (var rule in selected)
         {

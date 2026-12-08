@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Text.Json;
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 
 /// <summary>Persistent generated offers; local generation assumptions are documented in protocol/17-npcs.md.</summary>
@@ -28,7 +29,14 @@ public static class VendorStock
         int Order(Item item, ItemCatalog items);
     }
     public sealed record GenerateContext(ItemCatalog Items, ItemRolls Rolls, VendorPrices Price, Random Random);
+    /// <summary>Context passed to a module's custom per-NPC window provider (<see cref="Provide(string, string, Func{NpcWindowContext, Window})"/>).</summary>
+    public sealed record NpcWindowContext(string Character, string League, string Npc, int Level, ItemCatalog Items,
+        ItemRolls Rolls, SkillCatalog Skills, LeagueRules Rules, bool HardMode, List<string> Notes,
+        Func<uint> NextId, Random Random, AccountStash? Account);
+
     static ImmutableDictionary<string, IProvider> _providers = ImmutableDictionary<string, IProvider>.Empty.WithComparers(StringComparer.Ordinal);
+    static ImmutableDictionary<string, Func<NpcWindowContext, Window>> _npcProviders =
+        ImmutableDictionary<string, Func<NpcWindowContext, Window>>.Empty.WithComparers(StringComparer.OrdinalIgnoreCase);
     /// <summary>The providers by <see cref="VendorProfile"/> kind.</summary>
     public static IReadOnlyDictionary<string, IProvider> Providers => _providers;
 
@@ -42,6 +50,18 @@ public static class VendorStock
         ImmutableInterlocked.Update(ref _providers, d => d.SetItem(kind, provider));
         return GameEventOwners.Own(owner, new Undo(() =>
             ImmutableInterlocked.Update(ref _providers, d => d.TryGetValue(kind, out var p) && ReferenceEquals(p, provider) ? d.Remove(kind) : d)));
+    }
+
+    /// <summary>Registers a module window provider for one NPC metadata id, removed when disposed or when
+    /// <paramref name="owner"/> unloads via <see cref="GameEventOwners"/>.</summary>
+    public static IDisposable Provide(string owner, string npcId, Func<NpcWindowContext, Window> provider)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(owner);
+        ArgumentException.ThrowIfNullOrWhiteSpace(npcId);
+        ArgumentNullException.ThrowIfNull(provider);
+        ImmutableInterlocked.Update(ref _npcProviders, d => d.SetItem(npcId, provider));
+        return GameEventOwners.Own(owner, new Undo(() =>
+            ImmutableInterlocked.Update(ref _npcProviders, d => d.TryGetValue(npcId, out var p) && ReferenceEquals(p, provider) ? d.Remove(npcId) : d)));
     }
     sealed class Undo(Action undo) : IDisposable { public void Dispose() => undo(); }
 
@@ -102,8 +122,10 @@ public static class VendorStock
         bool hardMode, List<string> notes, bool refreshKirac = false, Random? random = null, AccountStash? account = null)
     {
         random ??= Random.Shared;
+        if (_npcProviders.TryGetValue(npc, out var npcProvider))
+            return npcProvider(new(character, league, npc, level, items, rolls, skills, rules, hardMode, notes, nextId, random, account));
         var profile = VendorCatalog.Default.Find(npc);
-        if (profile is null) return new([], "", []);
+        if (profile is null) return new(NpcShops.Tabs(npc, items, nextId, notes, hardMode: hardMode, rules: rules), "", []);
         var price = VendorPrices.For(items, hardMode);
         string key = Key(npc, league);
         Providers.TryGetValue(profile.Kind, out var provider);

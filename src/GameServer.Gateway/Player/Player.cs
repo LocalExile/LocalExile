@@ -969,6 +969,8 @@ public sealed class LockstepAttack(int action, uint targetId, SpawnedMonster? ta
     public bool InPlace { get; init; }
     // MoveTo's max range (+0x524, the weapon's range less one), the target's size (+0x52d) and the precision (+0x528).
     public int Reach { get; } = reach;
+    // MoveTo's line layer (+0x52c, the action's +0x178): the walk grid when set, else the projectile grid.
+    public bool WalkGrid { get; init; }
     public int Tolerance { get; } = tolerance;
     public int Precision { get; } = precision;
     // How long the swing holds the player from the end of the frame it began in (LockstepAttackCutIn and the tail),
@@ -978,6 +980,9 @@ public sealed class LockstepAttack(int action, uint targetId, SpawnedMonster? ta
     public Func<double>? GroundAttackSeconds { get; init; }
     // Full attack duration delegate used to clamp LockstepBusyUntil when a walk-up reaches its swing.
     public Func<double>? AttackSeconds { get; init; }
+    // Run in the frame the walk-up reaches its goal, with the action's start there: a use that is not a swing (a spell
+    // walked up to its range) sets its own hold.
+    public Action<double>? OnSwing { get; init; }
     // Placed where its 0x1ab went out and not decided yet: the step pass tests its goal every frame.
     public bool Open;
     // When MoveTo's search timer (+0x55c) last started (Game.StepWalkUp).
@@ -1191,6 +1196,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
         {
             RecentEnemyHits.Clear();
             RecentEvents.Clear();
+            LastCritTakenAt = double.NegativeInfinity;
             ElementalAilments.Clear();
             RuleAilments.Clear();
             IncomingAilments.Clear();
@@ -1256,10 +1262,20 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     {
         ResourceEffectsState?.Resume(Clock.Elapsed.TotalSeconds);
         LeavingArea = false;
+        // TryBeginAreaChange took the player out of the instance's presence; the move did not happen, so it is still
+        // playing here and must be in it again, or nobody in the instance can see it any more.
+        Instance?.AddPlayer(this);
     }
 
     // Successful transfers retire all source-area workers independently of any particular carried mechanic.
-    public void Retire() { RageRetired = true; Connection.WorldOutput.Close(); }
+    public void Retire()
+    {
+        RageRetired = true;
+        Connection.WorldOutput.Close();
+        RetirePlayerUpdates();
+        RetireOwnedCombat();
+        RetireResourceEffects();
+    }
 
     /// <summary>The <see cref="Clock"/> time of a Stopwatch timestamp in the past (a socket read); now when 0 or paused.</summary>
     public double ClockAt(long timestamp)
@@ -1462,7 +1478,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
         var l = Layout;
         Func<int, int, bool>? walkable = l.Walkable is { } w ? (cx, cy) => w(cx, cy) && (Barrier is not { Count: > 0 } b || !b.Contains((cx, cy))) : null;
         return new(l.SpawnX, l.SpawnY, Program.WalkSpeed, walkable, l.GridW > 0 ? l.GridW : 4096, l.GridH > 0 ? l.GridH : 4096,
-            () => Blockers, sight: l.Sight) { FrameOf = LockstepFrameOf, TrackDistance = true };
+            () => Blockers, 1, ClientPathfinder.SearchLimit.Player, l.Sight, l.Ground) { FrameOf = LockstepFrameOf, TrackDistance = true };
     }
     /// <summary>True when C→S 0x7d's tile hash differed from the server's generated <see cref="ServerLevels.Level.TileHash"/>.</summary>
     public bool LevelDesynced { get; set; }
@@ -1885,8 +1901,13 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public (uint Id, int X, int Y)? ReturnPortal;
     /// <summary>The portal back to the character's open town portal, in its town or hideout (SpawnBackPortal).</summary>
     public (uint Id, int X, int Y)? BackPortal;
-    /// <summary>Another player's standing town/map portal shown to this client (object id -> opener, position, returnTown).</summary>
+    /// <summary>Another player's standing town/map portal shown to this client (object id -> opener, position, returnTown).
+    /// A portal standing in an area leads to ReturnToTown (the opener's town; 0 for its hideout); a peer portal standing
+    /// in town records its return destination separately in <see cref="PeerBackPortals"/>.</summary>
     public readonly Dictionary<uint, (string Owner, int X, int Y, ushort ReturnToTown)> PeerPortals = [];
+    /// <summary>Return destination (area hash, instance) for a peer portal in <see cref="PeerPortals"/> that stands in town
+    /// and leads back into the opener's area instance. Synchronized under <c>lock (PeerPortals)</c>.</summary>
+    public readonly Dictionary<uint, (ushort BackArea, ulong BackInstance)> PeerBackPortals = [];
     /// <summary>The gem skill being channelled (Cyclone: C→S 0x197 until 0x199), 0 for none, and when it next hits.
     /// Leaving a moving channel (<see cref="ChannelMovement"/>) gives the walk its usual speed back.</summary>
     public ushort ChannelSkill

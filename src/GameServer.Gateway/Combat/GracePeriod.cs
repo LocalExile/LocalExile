@@ -53,6 +53,17 @@ public sealed class GracePeriod
         }
     }
 
+    /// <summary>The entry moved the player to another cell after the protection started (the collision push-out, which
+    /// needs the area's stationary objects and so runs after the monsters are spawned): the protection follows the player
+    /// to where it stands, keeping the deadline it was given. A protection that already ended is not revived.</summary>
+    public void Reanchor((int X, int Y) position)
+    {
+        lock (_lock)
+        {
+            if (_protecting) _origin = position;
+        }
+    }
+
     // Expired/moved buffs still need one remove packet, even though protection already stopped.
     public ushort? End(double now, (int X, int Y) position, bool action = false)
     {

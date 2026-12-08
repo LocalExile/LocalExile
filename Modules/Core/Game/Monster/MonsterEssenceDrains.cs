@@ -1,10 +1,14 @@
 using System.Net.Sockets;
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
 
 static partial class Game
 {
+    /// <summary>BuffDefinitions row 503 <c>siphon_damage</c>.</summary>
+    internal const ushort EssenceDrainBuffRow = 503;
+
     // The "more" support stats that scale Essence Drain's debuff: a projectile spell's chaos damage over time.
     static readonly uint[] EssenceDrainSupportMore =
     [
@@ -75,6 +79,20 @@ static partial class Game
             $"{cast.Seconds:0.##} s, leech {cast.LeechPermyriad / 100.0:0.##}%");
     }
 
+    // A totem's, trap's or mine's shot scales the debuff by its own damage over time factor.
+    static MonsterEssenceDrain.Cast ShotEssenceDrain(ProjectileOffense shot, MonsterEssenceDrain.Cast drain) =>
+        shot.FromTotem || shot.FromTrapOrMine
+            ? drain with { DamagePerSecond = drain.DamagePerSecond * shot.DotProfileMore } : drain;
+
+    /// <summary>An enemy caught in the projectile's burst takes the debuff without being hit.</summary>
+    static ProjectileHitResult EssenceDrainBurstLocked(uint id, SpawnedMonster m, ProjectileOffense shot, double now)
+    {
+        if (shot.EssenceDrain is not { } drain || !m.Hostile || m.OwnerId is not null || m.Invulnerable
+            || m.Effects[Stat.BaseCannotBeDamaged] != 0) return ProjectileHitResult.Miss;
+        EssenceDrainOnHitLocked(id, m, ShotEssenceDrain(shot, drain), now);
+        return ProjectileHitResult.Hit;
+    }
+
     // The debuff's leech goes to its caster only, if alive and still in this instance: on this connection directly, on
     // another player's own frame (KillShares) so its pools are changed under its own lock.
     static void CreditSiphonLeechLocked(Player runner, Player? caster, SpawnedMonster m, double life)
@@ -100,9 +118,23 @@ static partial class Game
             player.PlayerMana >= UnreservedMana(player), player.EnergyShield.Current >= player.EnergyShield.Maximum);
         uint before = player.PlayerLife;
         player.PlayerLife = PetrifiedBlood.RecoverLife(player, before, instant.Life, ref session.LifeInstantCarry, minimum: 1);
-        player.EnergyShield.Gain(instant.EnergyShield);
+        if (instant.EnergyShield > 0) player.EnergyShield.Gain(instant.EnergyShield, EnergyShieldGainCeiling(player));
         session.InstantLifeChanged |= before != player.PlayerLife;
         TrimLeechLocked(player);
+    }
+
+    // Shows the debuff while the monster has it, with the time left of its last instance, and ends it after.
+    static void ShowEssenceDrain(Player player, uint id, SpawnedMonster m)
+    {
+        var drain = m.EssenceDrain;
+        if (m.Dead || m.Life == 0 || drain.Idle || drain.Active is not { } active)
+            EndDot(player, id, ref drain.Buff, drain.BuffSource);
+        else if (drain.Buff is null || drain.Until > drain.BuffUntil)
+        {
+            drain.BuffUntil = drain.Until;
+            ShowDot(player, id, ref drain.Buff, ref drain.BuffSource, new(EssenceDrainBuffRow, active.Caster?.Id ?? player.Id,
+                active.SkillId, U68: Buff.Seconds(drain.Until - ProjectileWorldTime(player))));
+        }
     }
 
     sealed class EssenceDrainLoss { public double Fraction; }
@@ -165,10 +197,15 @@ static partial class Game
             double now = ProjectileWorldTime(player);
             foreach (var (id, m) in player.Area.Monsters)
             {
-                if (m.EssenceDrain.Idle) continue;
+                if (m.EssenceDrain.Idle)
+                {
+                    ShowEssenceDrain(player, id, m);
+                    continue;
+                }
                 if (m.Dead || m.Life == 0)
                 {
                     m.EssenceDrain.Clear();
+                    ShowEssenceDrain(player, id, m);
                     continue;
                 }
                 // The kill belongs to the instance whose damage crossed the monster's remaining life.
@@ -191,6 +228,7 @@ static partial class Game
                     }, MaimDotTaken.TryGetValue(m, out _)
                         ? (from, until) => MonsterDotTakenOver(m, DamageType.Chaos, from, until, now)
                         : null, damageToKill);
+                ShowEssenceDrain(player, id, m);
                 if (damage <= 0)
                 {
                     ApplyLosses(1);
@@ -218,6 +256,7 @@ static partial class Game
                     m.LastHitBy = owner;
                     if (owner is not null) CollectVaalSoulAtDeathLocked(owner, m);
                     m.EssenceDrain.Clear();
+                    ShowEssenceDrain(player, id, m);
                 }
                 hits.Add((id, m, m.Life, damage, owner));
                 if (stageStarts) CommitBossStage(player, id, m, now);

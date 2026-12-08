@@ -8,6 +8,7 @@ public static partial class Game
     // one; the orb, the donor and the target are spent and saved together (ItemMoves.UseConsuming).
     public static async Task UseItemOnTwo(Player player, InstanceItems.UseItemOnTwo use, string hex)
     {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
         var items = ItemsOf(player);
         var stash = StashOf(player);
         var (usedSpot, used) = Locate(items, stash, use.InventoryId, use.ItemId);
@@ -21,6 +22,11 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0073 {what}: no such item: {hex}");
             return;
         }
+        if ((usedSpot.Tab is not null || donorSpot.Tab is not null || targetSpot.Tab is not null) && !StashItemsUsable(player))
+        {
+            Refused("the stash is closed or the guild stash may not be used");
+            return;
+        }
         if (type is not { Id: InfluencedItems.AwakenersOrb })
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0073 {what}: not handled: {hex}");
@@ -31,6 +37,12 @@ public static partial class Game
             Refused($"the currency is in public stash tab {publicTab}");
             return;
         }
+        foreach (var (spot, item) in new[] { (usedSpot, used), (donorSpot, donor), (targetSpot, target) })
+            if (spot.Tab is null && GameEvents.HoldsItems(player, spot.Row))
+            {
+                Refused($"row {spot.Row} keeps item {item.Id}");
+                return;
+            }
         foreach (var (spot, item) in new[] { (donorSpot, donor), (targetSpot, target) })
         {
             if (item.Item.MercenaryLocked || spot.Tab is null && spot.Row == PlayerInventories.MercenaryTemporary)

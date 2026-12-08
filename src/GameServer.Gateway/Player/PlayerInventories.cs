@@ -670,7 +670,7 @@ public sealed partial class PlayerInventories
         }
     }
 
-    /// <summary>The gems socketed in the items of the visible equipment rows, in row and socket order.</summary>
+    /// <summary>The gems socketed in the items of <see cref="SocketedGemRows"/>, in row and socket order.</summary>
     public IReadOnlyList<Item> SocketedGems() => [.. SocketedGemsByItem().Select(g => g.Gem)];
 
     /// <summary><see cref="SocketedGems"/> with the id of the item each gem is in.</summary>
@@ -698,13 +698,18 @@ public sealed partial class PlayerInventories
         }
     }
 
+    /// <summary>The rows a skill-bar bind finds its gem's host in: the equipment rows (which are the skill sources) and
+    /// the second weapon set, where a weapon swap moves the gems of the set that is no longer in the hands (a bind for a
+    /// gem of the other set must still find its host and keep the binding, which travels with the gem).</summary>
+    static readonly byte[] SkillBarHostRows = [.. ItemModStats.EquipmentRows, Weapon2, Offhand2];
+
     /// <summary>Persists an id for the same physical gem selected by the bind request.</summary>
     public Guid? EnsureSkillBarGemId(uint hostId, int socket, Item selected)
     {
         Guid id;
         lock (_lock)
         {
-            var hostRow = ItemModStats.EquipmentRows.FirstOrDefault(row =>
+            var hostRow = SkillBarHostRows.FirstOrDefault(row =>
                 _items.TryGetValue(row, out var list) && list.Any(item => item.Id == hostId));
             if (hostRow == MainInventory) return null;
             var items = _items[hostRow];
@@ -732,7 +737,7 @@ public sealed partial class PlayerInventories
     public IReadOnlyList<(byte Row, uint ItemId, int Socket, Item Gem)> SocketedGemPlaces()
     {
         lock (_lock)
-            return [.. VisibleSlots.Keys.Order().SelectMany(r => (_items.TryGetValue(r, out var l) ? l : []).Select(i => (Row: r, Item: i)))
+            return [.. SocketedGemRows.SelectMany(r => (_items.TryGetValue(r, out var l) ? l : []).Select(i => (Row: r, Item: i)))
                 .SelectMany(x => x.Item.Item.Sockets.Select((s, socket) => (x.Row, x.Item.Id, socket, s.Gem, s.Colour)).Where(g => g.Colour is not (SocketColour.Abyss or SocketColour.Delve) && g.Gem is not null)
                     .Select(g => (g.Row, g.Id, g.socket, g.Gem!)))];
     }
@@ -1135,8 +1140,13 @@ public sealed partial class PlayerInventories
         [1] = 2, [2] = 0, [3] = 1, [4] = 4, [5] = 11, [6] = 8, [7] = 9, [8] = 5, [9] = 6, [10] = 10,
     };
 
-    /// <summary>The rows whose socketed gems gain experience: the visible equipment rows and the second weapon set.</summary>
-    static readonly byte[] GemExperienceRows = [.. VisibleSlots.Keys.Order(), Weapon2, Offhand2];
+    /// <summary>The rows whose socketed gems are the character's socketed gems: the visible equipment rows and the third
+    /// ring slot (row 102, Ring3), which <see cref="ItemModStats.EquipmentRows"/> counts as equipment (its gems are skill
+    /// sources) although the model does not show the ring.</summary>
+    static readonly byte[] SocketedGemRows = [.. VisibleSlots.Keys.Append(Ring3).Order()];
+
+    /// <summary>The rows whose socketed gems gain experience: <see cref="SocketedGemRows"/> and the second weapon set.</summary>
+    static readonly byte[] GemExperienceRows = [.. SocketedGemRows, Weapon2, Offhand2];
 
     public static bool ShowsOnModel(byte row) => VisibleSlots.ContainsKey(row);
 
@@ -1182,6 +1192,9 @@ public sealed partial class PlayerInventories
                     _items[other] = inHand;
                 }
                 WeaponSet = desiredSet;
+                // The rows changed here, before Persist counts the mutation: a snapshot taken in between must not be
+                // kept under the old count (it would serve the other weapon set's items until the next mutation).
+                Interlocked.Increment(ref _mutations);
             }
             Persist(saveWeaponSet: true);
         }

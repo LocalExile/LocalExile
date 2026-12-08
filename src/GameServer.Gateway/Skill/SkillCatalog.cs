@@ -1522,6 +1522,14 @@ public sealed class SkillCatalog
     /// <c>number_of_additional_projectiles</c> (the side-area Spitter's 3, the Elder Guardian's strafe 5).</summary>
     public MonsterProjectileInfo? MonsterProjectile(int effectRow) => MonsterProjectile(effectRow, includeWeaponAttacks: false);
 
+    /// <summary>The projectile of <c>mortar_with_ground_effects</c> by its <c>monster_projectile_variation</c> (0 without),
+    /// as the client's own table lists them (3.29.3c 0x1419ed840, jump table 0x1419ed8d8: 11 entries).</summary>
+    static readonly string[] GroundMortarProjectiles = [.. new[]
+    {
+        "MalachaiMortar", "MalachaiMortar", "TarMortar", "MalachaiMortar", "MalachaiMortar", "NetMortar", "WebMortar",
+        "CausticMortar", "BloodMortar", "ElderGuardianCausticMortar", "WebMortar",
+    }.Select(name => "Metadata/Projectiles/" + name)];
+
     /// <summary>Also reads weapon projectile metadata when the caller explicitly enables those attacks.</summary>
     public MonsterProjectileInfo? MonsterProjectile(int effectRow, bool includeWeaponAttacks)
     {
@@ -1554,6 +1562,8 @@ public sealed class SkillCatalog
     /// for a build that provides none. Consulted before the tables, so no boss or skill class has to name an essence.</summary>
     public static readonly Dictionary<int, MonsterProjectileInfo> MonsterProjectileOverrides = [];
 
+    public sealed record SummonGroup(int Count, int[] Varieties);
+
     /// <summary>What a monster's summoning skill brings: its stat set's <c>alternate_minion</c> (a SummonedSpecificMonsters
     /// Id, whose MonsterVarietiesKey is the monster), <c>number_of_monsters_to_summon</c>, <c>summon_specific_monsters_in_front_offset</c>
     /// (world units ahead of the summoner) and <c>summoned_monsters_no_drops_or_experience</c>, with the effect's cast time
@@ -1561,6 +1571,9 @@ public sealed class SkillCatalog
     /// units ahead, a 2.17 s cast, 3 s cooldown. Null for any other skill.</summary>
     public sealed record MonsterSummonInfo(int Variety, int Count, double Offset, bool NoRewards, double CastSeconds, double CooldownSeconds)
     {
+        /// <summary>Member counts and alternative bodies for a mixed summon. An ordinary summon uses Variety alone.</summary>
+        public IReadOnlyList<SummonGroup>? Groups { get; init; }
+
         /// <summary>How many of them the summoner keeps (the skill's limit stat); using it past that retires the oldest.
         /// 0 for a skill that names none.</summary>
         public int Limit { get; init; }
@@ -1589,13 +1602,13 @@ public sealed class SkillCatalog
         // Monster Raging Spirit uses alternate_minion as an art variant (1 = ghostflame for Fairgraves), NOT a
         // SummonedSpecificMonsters Id (where 1 is Adolescent Rhoa). Merveil's statue/daughter/spawn skills likewise
         // omit alternate_minion and name their summons by skill type.
-        if (effectId is "SummonRagingSpiritFairgraves" or "MonsterSummonRagingSpirit"
+        if (effectId is "SummonRagingSpiritFairgraves" or "MonsterSummonRagingSpirit" or "GladiatorBossSummonRagingSpirit"
             or "MerveilSummonStatue" or "MerveilSummonDaughters" or "MerveilSummonSpawn")
         {
             string targetId = effectId switch
             {
                 "SummonRagingSpiritFairgraves" => "Metadata/Monsters/MonsterSummonedSkull/MonsterSummonedSkullGhostly",
-                "MonsterSummonRagingSpirit" => "Metadata/Monsters/MonsterSummonedSkull/MonsterSummonedSkull",
+                "MonsterSummonRagingSpirit" or "GladiatorBossSummonRagingSpirit" => "Metadata/Monsters/MonsterSummonedSkull/MonsterSummonedSkull",
                 "MerveilSummonStatue" => "Metadata/Monsters/Statue/GoldStatueFemaleSwordMerveil",
                 "MerveilSummonDaughters" => "Metadata/Monsters/Seawitch/SeaWitchMerveilSummonFire",
                 _ => "Metadata/Monsters/Seawitch/SeaWitchSpawnExploding",
@@ -1604,8 +1617,13 @@ public sealed class SkillCatalog
             int rawCount = Get(Stat.NumberOfMonstersToSummon);
             int count = effectId == "MerveilSummonSpawn" ? Math.Clamp(rawCount > 0 ? rawCount : 3, 1, 4)
                 : Math.Max(1, rawCount > 0 ? rawCount : 2);
+            int durationMs = Get(Stat.BaseSkillEffectDuration);
             return new(specialVariety, count, Get(Stat.SummonSpecificMonstersInFrontOffset),
-                NoRewards: true, CastMs(effectRow) / 1000.0, CooldownMs(effectRow, level) / 1000.0);
+                NoRewards: true, CastMs(effectRow) / 1000.0, CooldownMs(effectRow, level) / 1000.0)
+            {
+                Limit = Math.Max(0, Get(Stat.BaseNumberOfRagingSpiritsAllowed)),
+                Lifetime = durationMs > 0 ? durationMs / 1000.0 : double.PositiveInfinity,
+            };
         }
         // Only the SummonSpecificMonsters action classes (SummonSpecificMonsters, ...CannotDie, ...FromMortars, ...InFront)
         // read alternate_minion as a SummonedSpecificMonsters Id: Sawbones' 400 is SkeletonMeleeSawbones, Ryslatha's 227
@@ -1798,6 +1816,8 @@ public sealed class SkillCatalog
             .Where(a => a.r.TextOrNull("Id") is { } name
                 && (name.StartsWith("monster_mortar", StringComparison.Ordinal) || name == "mortar_with_ground_effects"))
             .ToDictionary(a => a.i, a => a.r.Text("Id") == "monster_mortar_attack");
+        int groundMortarSkill = active.Select((r, i) => (r, i))
+            .Where(a => a.r.TextOrNull("Id") == "mortar_with_ground_effects").Select(a => (int?)a.i).FirstOrDefault() ?? -1;
         var spellProjectileSkills = active.Select((r, i) => (r, i))
             .Where(a => a.r.TextOrNull("Id") is "monster_projectile_spell" or "monster_projectile_spell_self"
                 or "monster_projectile_spell_lightning" or "monster_projectile_spell_ally")
@@ -1836,6 +1856,16 @@ public sealed class SkillCatalog
                     || !mortarRows.TryGetValue(skill, out var mortar)) continue;
                 (projectileRow, classAnimationKey, lobbed) = (mortar.Projectile, mortar.AnimationKey ?? (attackForm ? "Melee" : "SpellProjectile"), true);
                 variation = attackForm ? skill : 0;
+                // The ground-effect mortars name their projectile in the client's code, not in MonsterMortar.
+                if (activeRow == groundMortarSkill && variationKey is uint groundKey)
+                {
+                    int ground = EffectStats(row, 1).Where(s => s.Item1 == groundKey).Select(s => s.Item2).FirstOrDefault();
+                    if (ground >= 0 && ground < GroundMortarProjectiles.Length)
+                    {
+                        int own = rows.FindIndex(p => p.Id == GroundMortarProjectiles[ground]);
+                        if (own >= 0) projectileRow = own;
+                    }
+                }
             }
             else if (spellProjectileSkills.Contains(activeRow))
             {

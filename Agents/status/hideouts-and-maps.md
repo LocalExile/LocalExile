@@ -214,11 +214,36 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Channel and Waterways use walkable arrival and portal anchors on generated layouts.
 - Nightmare map flask uses schedule meteors in the map instance.
 
-- Legendary maps: a unique map opens its own area (`UniqueMaps.WorldAreasKey`, by its name word) at the level of the
-  `Maps` tier that names it, on the tier-1 key or a MapWorlds base (#1092); checked offline.
-  The client still refuses them: on their own Atlas node it shows "The device requires a map" and sends no 0x00d8, and an
-  ordinary node does not take them (live 2026-11-22; a WorldAreas HASH16 in MapKey flag bit 1 did not change it).
-  Their fixed unique modifiers are not applied.
+- Legendary maps: a unique map opens its own area (`UniqueMaps.WorldAreasKey`, by its name word) (#1092).
+  They are world.db `unique_items` on their 3.29 base (`MapStashUniqueMapInfo`) with poewiki's fixed mods, which act.
+  The client finds the area from the Base visual identity (`UniqueMaps.ItemVisualIdentityKey`, MapKey `0x1424b4d80`).
+  A unique map plays at its key's tier (tier + 67, its tooltip's Monster Level); level override mods set it.
+  Atlas map drops are a unique map 0.67% of the time (our rate), by `unique_weights`, on the dropping map's tier key.
+  Unique areas without packs of their own use their base map's (`Maps.Unique_WorldAreasKey`) and the pool.
+  Pillars of Arun's packs stand on all of its islands (no bridges).
+  Player curses, corrupted drops, chest rarity, boss bonus drops and the monster shock/ailment/curse stats act.
+  "Area contains many Totems" (Whakawairua Tuahu) adds one or two support totems to each ordinary pack (our pick).
+  Every completed run sends 0x1a4, which the client shows as "{0} (Complete)", also for a map done before.
+  Doryani's Machinarium: its three carts roll on their rails while a player stands in their circle.
+  The rails' spawn controllers wake their spawners' monsters, each spawner once.
+  Each cart's arrival enables its arm's fire, cold and lightning buttons.
+  The Apex Assembly rises once all three arms are augmented and drops the matching Doryani's Delusion.
+  Its augments are ours (no arm skills here): laser element damage, the minion element's Shadow Minions, slam ground.
+  The Coward's Trial fights its floors as waves at the rooms' spawners: 6 a floor and one per extra-wave mod.
+  A wave has 5 monsters and one more each wave, and a floor's last wave brings a rare Necromancer (our sizes).
+  Oba's Cursed Trove fights its five rooms under Oba's timer, and its fifth room completes the map.
+  Each floor's way on opens once it is clear (`UniqueMapFloors`).
+  Oba's treasure room has its two rare Ornate and three unique strongboxes.
+  `MapModExtras`: map ground patches, restless dead, boss experience, flask charges every 3 s, random ailment immunity.
+  It also applies random hexes on melee hits and Vaults of Atziri's no monsters.
+  Cortex's Venarius takes no damage until his descent (3 s) ends.
+  The Synthesis maps' extra mods roll from SynthesisGlobalMods and act, but for the ambush chests and veiled drops.
+  The fractured drops' 1% base chance is our estimate.
+  Live 2026-12-07 (3.29.3c, `logs\` checked): The Apex Assembly rose visible and dropped its Delusion.
+  All three Machinarium carts were delivered without stalling, and none of the 37 spawn controllers fired twice.
+  The Coward's Trial's floor 1 ran its 8 waves with the Necromancer last, cleared and opened its way on.
+  Venarius took no damage before or during his descent and died after it.
+  Repeat runs sent 0x1a4 ("completed again") for Machinarium and Cortex; Oba's Cursed Trove was checked live earlier.
 - Valdo's Puzzle Box (Atlas module, `ValdoMaps`): right-click opens a foil, rare Valdo Map (tier 17, level 84) from
   world.db `valdo_box_outcomes` (poewiki's trade-observed outcomes, weighted by the reward's `unique_weights`), with
   4–7 MapSupporter modifiers and a 25% Void modifier (G). The device opens its layout without the Atlas tree; 90% of
@@ -238,7 +263,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Resplendent Tempests and Wildwood Wisps apply typed effects and rewards; unexported curves use replica balance.
   Terrors' boss kit skills inherit map damage, speed, projectile and area modifiers alongside their default attacks.
   Bestiary captures persist per account and league; mission identities and claims survive module reload.
-  The Bestiary book, itemisation and Blood Altar remain unimplemented; capture storage alone does not expose those UIs.
+  The Menagerie's Blood Altar crafts every 3.29 recipe of the game mode from the stored beasts (4 per recipe; extra
+  results drop beside the altar); the challenges panel's Bestiary book lists, names, releases and itemises them.
   Selection weights, party capture chance, full-store replacement and Fumes placement retain local approximations
   ([encounter boundaries](../docs/game/league-encounters.md#bestiary-and-sulphite-scarab-boundaries)).
   Essence supports Vaal corruption, Adaptation transfers, low-life enrage, Decay, Toughness (damage-taken, not life),
@@ -584,6 +610,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Clicking it now walks into interaction range and sends 0x7b kind 0x33, type 0 to open the ordinary crafting window.
   Automated checks cover the wire format; a live window-opening check is pending.
   Recipe unlocks and applying crafts are now implemented; see protocol/21-hideouts.md.
+
+- A hideout claim area clears only after population finishes and all placed and held-back monsters are dead;
+  `HideoutForest_Claim` spawns Nadia and Aidan, and claim areas without own packs inherit parent area packs so none
+  auto-unlock on entry. Code: `Rules.HideoutClaim.cs`, `Monsters.Population.cs`, `MonsterPacks.cs`.
 
 ## Not working yet
 

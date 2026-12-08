@@ -4,21 +4,9 @@ using static Program;
 
 // Solo and multi-player Bandit choices (S→C 0xbe / C→S 0xbd, 3.29.3c VoteDisplay 0x14026e170).
 // Allegiance belongs to each character, while a vote session and fight challenge belong to the instance.
-public static class BanditChoices
+// The bandit table (the record, the three lords, All and AmuletId) is in BanditChoices.Table.cs.
+public static partial class BanditChoices
 {
-    public sealed record Bandit(string Area, string Variety, string Name, string Amulet, string Kind, int Quest, byte VoteType, int HandInIndex)
-    {
-        public string Killed { get; } = $"a2b-Killed{Kind}Bandit";
-        public string Ally { get; } = $"a2b-{Kind}Ally";
-        public string Started { get; } = $"a2q{Quest}-ReceivedQuest";
-        public string Reward { get; } = $"a2q{Quest}-QuestRewardTaken";
-    }
-
-    public static readonly Bandit Kraityn = new("1_2_4", "Metadata/Monsters/BanditLeaderDexInt/BanditLeaderKraityn", "Kraityn", "DexAmulet", "Dex", 1, 2, 0);
-    public static readonly Bandit Alira = new("1_2_9", "Metadata/Monsters/BanditLeaderInt/BanditLeaderAlira", "Alira", "IntAmulet", "Int", 2, 0, 2);
-    public static readonly Bandit Oak = new("1_2_12", "Metadata/Monsters/BanditLeaderStrDex/BanditLeaderOak", "Oak", "StrAmulet", "Str", 3, 1, 2);
-
-    const string AmuletPath = "Metadata/Items/QuestItems/BanditAmulets/";
     const string EramirReward = "a2q7-QuestRewardTaken";
     const string Delivered = "a2b-DeliveredAmulets";
     const string Fight = "QuestObjects.BanditFight";
@@ -53,14 +41,10 @@ public static class BanditChoices
     static readonly object VoteGate = new();
     static readonly RuleTable<InstanceState, PartyVote> ActiveVotes = new();
 
-    public static readonly IReadOnlyList<Bandit> All = [Kraityn, Alira, Oak];
-
     /// <summary>Registers a provider returning human party members for a player (including members outside the bandit
     /// area, who appear as <see cref="InstanceNpcs.VoteStateWaitingToEnterArea"/> until they enter). Dispose the
     /// returned handle when the registering module unloads.</summary>
     public static IDisposable RegisterPartyMembers(Func<Player, IReadOnlyList<Player>> provider) => Game.RegisterPartyMembers(provider);
-
-    public static string AmuletId(Bandit bandit) => AmuletPath + bandit.Amulet;
 
     public static Bandit? In(Player player) => player.Layout.Id switch
     {
@@ -74,15 +58,19 @@ public static class BanditChoices
 
     public static bool HasCompleted(Player player) => Finished(player.Character.HasQuestFlag);
 
-    static readonly Dictionary<string, (string Flag, string Name)> BookOfReformTargets = new(StringComparer.Ordinal)
-    {
-        ["Metadata/Items/QuestItems/SkillBooks/BanditRespecKraityn"] = (Kraityn.Reward, Kraityn.Name),
-        ["Metadata/Items/QuestItems/SkillBooks/BanditRespecAlira"] = (Alira.Reward, Alira.Name),
-        ["Metadata/Items/QuestItems/SkillBooks/BanditRespecOak"] = (Oak.Reward, Oak.Name),
-        ["Metadata/Items/QuestItems/SkillBooks/BanditRespecEramir"] = (EramirReward, "Eramir"),
-    };
+    // Built in the static constructor, not in field initialisers: the bandit table (BanditChoices.Table.cs) is another file
+    // of this partial class, and a field initialiser that reads it can run before it is assigned.
+    static readonly Dictionary<string, (string Flag, string Name)> BookOfReformTargets = new(StringComparer.Ordinal);
+    static readonly string[] AllRewardFlags;
 
-    static readonly string[] AllRewardFlags = [Kraityn.Reward, Alira.Reward, Oak.Reward, EramirReward];
+    static BanditChoices()
+    {
+        BookOfReformTargets["Metadata/Items/QuestItems/SkillBooks/BanditRespecKraityn"] = (Kraityn.Reward, Kraityn.Name);
+        BookOfReformTargets["Metadata/Items/QuestItems/SkillBooks/BanditRespecAlira"] = (Alira.Reward, Alira.Name);
+        BookOfReformTargets["Metadata/Items/QuestItems/SkillBooks/BanditRespecOak"] = (Oak.Reward, Oak.Name);
+        BookOfReformTargets["Metadata/Items/QuestItems/SkillBooks/BanditRespecEramir"] = (EramirReward, "Eramir");
+        AllRewardFlags = [Kraityn.Reward, Alira.Reward, Oak.Reward, EramirReward];
+    }
 
     public static bool IsBookOfReform(string itemId) => BookOfReformTargets.ContainsKey(itemId);
 
@@ -167,6 +155,9 @@ public static class BanditChoices
 
     static bool HasActiveVote(InstanceState? instance) =>
         instance is not null && ActiveVotes.TryGetValue(instance, out var session) && !session.Resolved;
+
+    internal static bool IsProtectedLeader(Player player, SpawnedMonster monster) =>
+        monster.EntranceGrace && In(player) is { } bandit && monster.Variety?.Id == bandit.Variety;
 
     public static bool Held(Player player, Bandit bandit)
     {

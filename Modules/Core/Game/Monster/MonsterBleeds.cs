@@ -4,6 +4,8 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    static readonly string[] BleedDurationInputs = ["base_seconds", "increased"],
+        BleedFasterInputs = ["faster"];
     static bool Has(IReadOnlyDictionary<uint, int> player, uint stat) =>
         stat is var key && player.GetValueOrDefault(key) != 0;
     public static bool BleedReflected(IReadOnlyDictionary<uint, int> player) => Has(player, Stat.BleedingReflectedToSelf)
@@ -39,7 +41,8 @@ public static partial class Game
         bool projectileAttack = false, Player? player = null)
     {
         bool dance = get(Stat.KeystoneCrimsonDance) != 0;
-        int rawAggravate = dance ? 0 : get(Stat.BaseAggravateBleedingOnAttackHitChancePct);
+        int rawAggravate = dance ? 0 : ActorScale.Saturate((long)get(Stat.BaseAggravateBleedingOnAttackHitChancePct)
+            + get(Stat.AggravateBleedingOnAttackHitChancePct));
         int aggravate = Math.Clamp(rawAggravate, 0, 100);
         int criticalAggravate = dance ? 0 : (int)Math.Clamp((long)rawAggravate + get(Stat.AggravateBleedingOnAttackCritChancePct), 0, 100);
         int aggravateOlderMs = get(Stat.AggravateBleedingOlderThanMsOnHit);
@@ -50,7 +53,10 @@ public static partial class Game
                 NeverFromCrit: neverFromCrit) { AggravateOlderThanMs = aggravateOlderMs }
             : MonsterIgnites.Settings.None;
         if (get(Stat.CannotCauseBleeding) != 0 || get(Stat.NeverDamagingAilments) != 0) return AggravateOnlyOrNone();
-        double faster = Math.Max(0, 1 + ((double)get(Stat.FasterBleedPct) + get(Stat.DamagingAilmentsDealDamagePlusPctFaster)) / 100.0);
+        double fasterInc = (double)get(Stat.FasterBleedPct) + get(Stat.DamagingAilmentsDealDamagePlusPctFaster);
+        double faster = Math.Max(0, 1 + fasterInc / 100.0);
+        if (Quantities.HasOverrides)
+            faster = Quantities.OfDouble("bleed_faster_multiplier", faster, BleedFasterInputs, [fasterInc]);
         if (faster <= 0) return AggravateOnlyOrNone();
         var r = rows.ToDictionary(x => x.Stat, x => x.Value);
         double Row(string bound, string kind) =>
@@ -75,11 +81,14 @@ public static partial class Game
             ? SkillDurationModifiers.Seconds(get(Stat.BaseSkillEffectDuration), _ => 0, get,
                 bow ? SkillDurationModifiers.Kinds.Bow : SkillDurationModifiers.Kinds.None)
             : Ailments.BleedDurationSeconds;
-        double seconds = baseSeconds * Math.Max(0, 1 + ((double)get(Stat.BleedDurationPlusPct)
+        double durInc = (double)get(Stat.BleedDurationPlusPct)
             + get(Stat.BaseBleedDurationPlusPct) + get(Stat.BaseAllAilmentDurationPlusPct)
             + UnappliedAilmentDurationPct(player, StatConditions.BledEnemy, get)
-            + (bow ? get(Stat.StatusAilmentsYouInflictDurationPlusPctWithBows) : 0)) / 100) / faster
-            * MonsterIgnites.DurationMultiplier(get);
+            + (bow ? get(Stat.StatusAilmentsYouInflictDurationPlusPctWithBows) : 0);
+        double scaledBase = baseSeconds * Math.Max(0, 1 + durInc / 100);
+        if (Quantities.HasOverrides)
+            scaledBase = Quantities.OfDouble("bleed_base_duration_seconds", scaledBase, BleedDurationInputs, [baseSeconds, durInc]);
+        double seconds = scaledBase / faster * MonsterIgnites.DurationMultiplier(get);
         // Rupture Support: a critical strike of the supported skill that inflicts bleeding also ruptures the target.
         int rupture = get(Stat.CriticalStrikesThatInflictBleedingAlsoRupture) != 0
             ? Math.Max(0, get(Stat.SupportRuptureBleedingDamageTakenPlusPctFinal)) : 0;

@@ -435,6 +435,37 @@ def tp(ctx, step):
         log.info("  tp: %s", line)
 
 
+def release_essences(ctx, state, ids, timeout=15.0):
+    """If any target monster id is an encased Essence monolith preview (e.g. Flooded Depths' Dweller of the Deep or
+    The Docks' boss under MapBossTrappedInEssence), click its monolith until Stage >= 4 so the real monster releases.
+    Returns True if any monolith was released."""
+    trapped = [
+        e for e in state.get("essences") or []
+        if int(e.get("Stage", 4)) < 4
+        and (e.get("Preview") in ids or any(m.get("Preview") in ids for m in e.get("Minis") or []))
+    ]
+    if not trapped:
+        return False
+    for monolith in trapped:
+        mid = int(monolith["Id"])
+        pos = [int(monolith["X"]), int(monolith["Y"])]
+        tp_next_to(ctx, mid, pos)
+        for _ in range(4):
+            stage = int(monolith.get("Stage", 4))
+            if stage >= 4:
+                break
+            log.info("  releasing essence monolith 0x%x (stage %d)", mid, stage)
+            ctx.bridge.execute({"command": "object:interact", "id": mid})
+            state = ctx.bridge.wait_until(
+                lambda s, mid=mid, stage=stage: next(
+                    (int(e.get("Stage", 4)) for e in s.get("essences") or [] if int(e.get("Id", 0)) == mid), 4
+                ) > stage,
+                timeout=timeout, brief=True, what=f"essence monolith 0x{mid:x} stage > {stage}",
+            )
+            monolith = next((e for e in state.get("essences") or [] if int(e.get("Id", 0)) == mid), {"Stage": 4})
+    return True
+
+
 def kill(ctx, step):
     """tp next to the (first living) target, `/kill <target>`, wait until no matched monster is alive. Targets as
     /kill: id, name/variety substring, `boss`, `near [radius]`, `all`. Done at once when the targets are dead.
@@ -451,6 +482,16 @@ def kill(ctx, step):
         log.info("  kill %s: already dead", target)
         return
     ids = {m["id"] for m in alive}
+    if release_essences(ctx, state, ids, timeout=timeout):
+        state = ctx.bridge.wait_until(
+            lambda s: [m for m in find_monsters(s, target) if m["id"] not in ids] or find_monsters(s, target),
+            timeout=timeout, brief=False, what=f"released {target!r}",
+        )
+        alive = find_monsters(state, target)
+        if not alive:
+            log.info("  kill %s: already dead after release", target)
+            return
+        ids = {m["id"] for m in alive}
     text = str(target).strip()
     if not (text.lower() == "all" or text.lower().startswith("near")):
         first = nearest(alive, state.get("pos"))[0]
@@ -459,10 +500,11 @@ def kill(ctx, step):
     replies = ctx.bridge.cmd(f"/kill 0x{ident:x}" if ident is not None else f"/kill {text}", wait=1.0)
     for line in replies:
         log.info("  kill: %s", line)
+    retry_kill = bool(step.get("repeat")) or any(str(r).strip() == "Nothing killed." for r in replies)
 
     def dead(s):
         living = {m["id"] for m in s.get("monsters") or [] if m.get("alive", True)}
-        if step.get("repeat"):
+        if retry_kill:
             for ident in sorted(ids & living):
                 ctx.bridge.cmd(f"/kill 0x{ident:x}", wait=0.1)
         return not (ids & living)
@@ -558,18 +600,33 @@ def open_dialogue(ctx, step):
         npc = find_npc(state, name)
         if npc is None:
             raise StepFailed(f"NPC {name!r} is not in {town}")
+    expect = step.get("expect_flag")
+
+    def opened_or_done(s):
+        if s.get("talking") == npc["id"] or s.get("inTalk"):
+            return True
+        if expect and has_flag(s, expect):
+            return True
+        # An NPC whose greeting transforms or despawns it (e.g. Fairgraves turning hostile on Allflame delivery)
+        # closes dialogue immediately on interact.
+        return not any(n.get("id") == npc["id"] for n in s.get("npcs") or [])
+
     for attempt in range(2):
         if state.get("talking") != npc["id"]:
             if state.get("talking"):
                 close_dialogue(ctx)
             tp_next_to(ctx, npc["id"], npc.get("pos"))
             ctx.bridge.execute({"command": "object:interact", "id": npc["id"]})
-            ctx.bridge.wait_until(lambda s: s.get("talking") == npc["id"] or s.get("inTalk"), timeout=timeout,
-                                  what=f"dialogue with {npc.get('name')}")
+            state = ctx.bridge.wait_until(opened_or_done, timeout=timeout, brief=False,
+                                          what=f"dialogue with {npc.get('name')}")
+            if (expect and has_flag(state, expect)) or not any(n.get("id") == npc["id"] for n in state.get("npcs") or []):
+                return state, npc
         state = close_talk_text(ctx)
         if state.get("talking") == npc["id"]:
             break
         state = ctx.bridge.state()  # a greeting text ended the dialogue: open it again
+        if (expect and has_flag(state, expect)) or not any(n.get("id") == npc["id"] for n in state.get("npcs") or []):
+            return state, npc
     else:
         raise StepFailed(f"dialogue with {npc.get('name')} did not stay open")
     return ctx.bridge.state(), npc
@@ -596,11 +653,18 @@ def choose_option(ctx, npc, option=None, timeout=5.0, index=None, row=None):
     wanted = option_wanted(option, index, row)
     what = describe_option(option, index, row)
 
+    needle = None if option is None else str(option).lower()
+
     def find(s):
-        # Of several rows with the text, the one not heard yet (NPCTalk QuestFlag3) is the quest's next: Yeena's second
-        # "The Fellshrine Hand" hands the Golden Hand in, the first only gave the quest.
+        # Of several rows with the text, prefer exact case-insensitive matches over longer substrings (e.g.
+        # "Medicine Chest Reward" over "Medicine Chest Reward 2" when the first was already seen), then prefer the
+        # row not heard yet (NPCTalk QuestFlag3: Yeena's second "The Fellshrine Hand" hands the Golden Hand in).
         current = next((n for n in s.get("npcs") or [] if n.get("id") == npc["id"]), None) or {}
         found = [o for o in current.get("options") or [] if wanted(o)]
+        if needle is not None:
+            exact = [o for o in found if str(o.get("text", "")).lower() == needle]
+            if exact:
+                found = exact
         return next((o for o in found if not o.get("heard")), found[0] if found else None)
     try:
         state = ctx.bridge.wait_until(find, timeout=timeout, brief=False, what=f"option {what}")
@@ -617,7 +681,14 @@ def choose_option(ctx, npc, option=None, timeout=5.0, index=None, row=None):
 def talk(ctx, step):
     """Talk to `npc` (name or NPCs Id substring) and pick `option` (text substring; optional). Finishes the talk
     text with npc:close (sets its finish flag) and closes the dialogue."""
-    _, npc = open_dialogue(ctx, step)
+    state, npc = open_dialogue(ctx, step)
+    expect = step.get("expect_flag")
+    if (state.get("talking") != npc["id"]
+            or (expect and has_flag(state, expect))
+            or not any(n.get("id") == npc["id"] for n in state.get("npcs") or [])):
+        # Greeting already completed the interaction (e.g. expect_flag set or NPC transformed into a boss).
+        close_dialogue(ctx)
+        return
     if step.get("option") or "index" in step or "row" in step:
         choose_option(ctx, npc, step.get("option"), index=step.get("index"), row=step.get("row"))
         try:  # the option starts a talk text, opens a reward panel or a sub-menu, or ends the dialogue

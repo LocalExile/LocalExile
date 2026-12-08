@@ -83,7 +83,9 @@ public static class CharacterSaves
     /// layout ids, not PassiveSkillGraphIds). QuestRefundsCredited: the quest flags whose QuestStaticRewards refund
     /// points the save has had (<see cref="CreditQuestRefunds(Save)"/>). PantheonMajor / PantheonMinor: the chosen
     /// Pantheon gods, by PantheonPanelLayout Id (<see cref="SetPantheon"/>). AttackInPlaceSlots / SkillBarMask52: the skill
-    /// bar's per-slot bitmasks sent back with S→C 0x53 (<see cref="SetSkillBarOption"/>).</summary>
+    /// bar's per-slot bitmasks sent back with S→C 0x53 (<see cref="SetSkillBarOption"/>). KilledVarieties: the
+    /// MonsterVarieties Ids whose death freed a room NPC (Quests.NpcRule.FreedBy), so the freed NPC stays freed after a
+    /// relog (<see cref="AddKilledVarieties"/>).</summary>
     public sealed record Save(Dictionary<byte, List<SavedPlacement>> Inventories, Dictionary<int, string>? SkillBar = null,
         uint? Experience = null, List<ushort>? Passives = null, List<string>? Waypoints = null, List<string>? Visited = null,
         List<string>? QuestFlags = null, ushort? ExtraPassivePoints = null,
@@ -101,6 +103,8 @@ public static class CharacterSaves
         List<string>? QuestRefundsCredited = null, string? PantheonMajor = null, string? PantheonMinor = null,
         ushort? AttackInPlaceSlots = null, ushort? SkillBarMask52 = null, string? Stance = null)
     {
+        /// <summary>MonsterVarieties Ids whose death freed a room NPC (<see cref="AddKilledVarieties"/>).</summary>
+        public List<string>? KilledVarieties { get; init; }
         /// <summary>Fields this build doesn't know (a newer build wrote them): kept as they are by the next write.</summary>
         [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; init; }
     }
@@ -253,19 +257,25 @@ public static class CharacterSaves
 
     /// <summary>Only the currently admitted UUID/session may save pools, including its ordinary logout save.</summary>
     public static bool SaveVitals(string character, Guid characterId, Guid sessionId, string? league,
-        uint life, uint mana, bool retire = false) => ChangeVitalsSession(character, characterId, sessionId, league,
-            life, mana, wasRetired: false, retired: retire);
+        uint life, uint mana, bool retire = false) =>
+        SaveVitals(character, characterId, sessionId, league, life, mana, retire, allowRetired: false);
+
+    public static bool SaveVitals(string character, Guid characterId, Guid sessionId, string? league,
+        uint life, uint mana, bool retire, bool allowRetired) =>
+        ChangeVitalsSession(character, characterId, sessionId, league, life, mana, wasRetired: false, retired: retire, allowRetired: allowRetired);
 
     public static bool ResumeVitalsSession(string character, Guid characterId, Guid sessionId, string? league,
         uint life, uint mana) => ChangeVitalsSession(character, characterId, sessionId, league,
             life, mana, wasRetired: true, retired: false);
 
     static bool ChangeVitalsSession(string character, Guid characterId, Guid sessionId, string? league,
-        uint life, uint mana, bool wasRetired, bool retired) => Saves.Atomically(() =>
+        uint life, uint mana, bool wasRetired, bool retired, bool allowRetired = false) => Saves.Atomically(() =>
     {
-        if (!VitalsCharacterMatches(character, characterId, league) || Load(character) is not { } save
-            || save.VitalsOwner != new VitalsSession(characterId, sessionId, wasRetired)) return false;
-        Write(character, save with { Life = life, Mana = mana, VitalsOwner = new(characterId, sessionId, retired) });
+        if (!VitalsCharacterMatches(character, characterId, league) || Load(character) is not { } save) return false;
+        bool matchedActive = save.VitalsOwner == new VitalsSession(characterId, sessionId, wasRetired);
+        bool matchedRetired = allowRetired && !wasRetired && save.VitalsOwner == new VitalsSession(characterId, sessionId, true);
+        if (!matchedActive && !matchedRetired) return false;
+        Write(character, save with { Life = life, Mana = mana, VitalsOwner = new(characterId, sessionId, matchedRetired || retired) });
         return true;
     });
 
@@ -273,8 +283,71 @@ public static class CharacterSaves
         new SqliteAccountStore(Saves.Db).FindCharacter(character) is { } current
         && HardcoreDeathRules.TicketMatches(current, characterId, league);
 
-    public static void ClearActiveAuras(string character) => Update(character, save => save with { ActiveAuras = [] });
+    public const string CraftedAspectsModuleDataKey = "Game.CraftedAspects";
+    public const string CooldownTriggersModuleDataKey = "Game.CooldownTriggers";
+    public const int WeaponSet2SlotOffset = 100;
+    const string SkillBarAttackInPlaceSet2Key = "Game.SkillBar.AttackInPlace.Set2";
+    const string SkillBarMask52Set2Key = "Game.SkillBar.Mask52.Set2";
+
+    public static void ClearActiveAuras(string character) => Update(character, save =>
+    {
+        if (save.ModuleData is null
+            || (!save.ModuleData.ContainsKey(CraftedAspectsModuleDataKey)
+                && !save.ModuleData.ContainsKey(CooldownTriggersModuleDataKey)))
+            return save with { ActiveAuras = [] };
+        var data = new Dictionary<string, string>(save.ModuleData, StringComparer.Ordinal);
+        data.Remove(CraftedAspectsModuleDataKey);
+        data.Remove(CooldownTriggersModuleDataKey);
+        return save with { ActiveAuras = [], ModuleData = data.Count == 0 ? null : data };
+    });
     public static void SetStance(string character, string stance) => Update(character, save => save with { Stance = stance });
+
+    static List<string> ReadModuleDataList(Save? save, string key) =>
+        save?.ModuleData is { } data && data.TryGetValue(key, out string? raw) && !string.IsNullOrEmpty(raw)
+            ? [.. raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)]
+            : [];
+
+    static Save WriteModuleDataKey(Save save, string key, string? value)
+    {
+        var data = save.ModuleData is null
+            ? new Dictionary<string, string>(StringComparer.Ordinal)
+            : new Dictionary<string, string>(save.ModuleData, StringComparer.Ordinal);
+        if (string.IsNullOrEmpty(value)) data.Remove(key);
+        else data[key] = value;
+        return save with { ModuleData = data.Count == 0 ? null : data };
+    }
+
+    public static IReadOnlyList<string> RememberedCraftedAspects(string character) =>
+        ReadModuleDataList(Look(character), CraftedAspectsModuleDataKey);
+
+    public static void SetCraftedAspectActive(string character, string effectId, bool active)
+    {
+        if (!active && !RememberedCraftedAspects(character).Any(e => string.Equals(e, effectId, StringComparison.OrdinalIgnoreCase)))
+            return;
+        Update(character, save =>
+        {
+            var list = ReadModuleDataList(save, CraftedAspectsModuleDataKey);
+            list.RemoveAll(e => string.Equals(e, effectId, StringComparison.OrdinalIgnoreCase));
+            if (active && !string.IsNullOrWhiteSpace(effectId)) list.Add(effectId);
+            return WriteModuleDataKey(save, CraftedAspectsModuleDataKey, list.Count == 0 ? null : string.Join(',', list));
+        });
+    }
+
+    public static IReadOnlyList<string> RememberedCooldownTriggers(string character) =>
+        ReadModuleDataList(Look(character), CooldownTriggersModuleDataKey);
+
+    public static void SetCooldownTriggerActive(string character, string key, bool active)
+    {
+        if (!active && !RememberedCooldownTriggers(character).Any(e => string.Equals(e, key, StringComparison.OrdinalIgnoreCase)))
+            return;
+        Update(character, save =>
+        {
+            var list = ReadModuleDataList(save, CooldownTriggersModuleDataKey);
+            list.RemoveAll(e => string.Equals(e, key, StringComparison.OrdinalIgnoreCase));
+            if (active && !string.IsNullOrWhiteSpace(key)) list.Add(key);
+            return WriteModuleDataKey(save, CooldownTriggersModuleDataKey, list.Count == 0 ? null : string.Join(',', list));
+        });
+    }
 
     /// <summary>Persist aura intent by stable GrantedEffects Id, replacing any alias of the same aura family.</summary>
     public static void SetAuraActive(string character, string effect, bool active)
@@ -318,20 +391,55 @@ public static class CharacterSaves
     public static (IReadOnlyList<string> Auras, string? Stance, bool PetrifiedBlood) Remembered(string character) =>
         Look(character) is { } save ? (save.ActiveAuras ?? (IReadOnlyList<string>)[], save.Stance, save.PetrifiedBlood == true) : ([], null, false);
 
+    public static int SkillBarSlotKey(int slot, byte weaponSet) =>
+        weaponSet == 1 ? slot + WeaponSet2SlotOffset : slot;
+
+    public static Dictionary<int, string> SkillBarForSet(Save? save, byte weaponSet)
+    {
+        var result = new Dictionary<int, string>();
+        if (save?.SkillBar is not { Count: > 0 } bar) return result;
+        foreach (var (k, v) in bar)
+        {
+            if (weaponSet == 1)
+            {
+                if (k >= WeaponSet2SlotOffset) result[k - WeaponSet2SlotOffset] = v;
+            }
+            else
+            {
+                if (k is >= 0 and < WeaponSet2SlotOffset) result[k] = v;
+            }
+        }
+        return result;
+    }
+
+    public static (ushort? AttackInPlace, ushort? Mask52) SkillBarOptions(Save? save, byte weaponSet)
+    {
+        if (weaponSet != 1) return (save?.AttackInPlaceSlots, save?.SkillBarMask52);
+        ushort? aip = save?.ModuleData is { } d1 && d1.TryGetValue(SkillBarAttackInPlaceSet2Key, out string? s1) && ushort.TryParse(s1, out ushort v1) ? v1 : null;
+        ushort? m52 = save?.ModuleData is { } d2 && d2.TryGetValue(SkillBarMask52Set2Key, out string? s2) && ushort.TryParse(s2, out ushort v2) ? v2 : null;
+        return (aip, m52);
+    }
+
     /// <summary>Records what a skill bar slot holds (see <see cref="Save.SkillBar"/>), keeping the saved items.</summary>
-    public static void SetSkillBar(string character, byte slot, string entry) => Update(character, save =>
+    public static void SetSkillBar(string character, byte slot, string entry) =>
+        SetSkillBar(character, slot, entry, weaponSet: 0);
+
+    public static void SetSkillBar(string character, byte slot, string entry, byte weaponSet) => Update(character, save =>
     {
         var bar = save.SkillBar is null ? new Dictionary<int, string>() : new Dictionary<int, string>(save.SkillBar);
-        bar[slot] = entry;
+        bar[SkillBarSlotKey(slot, weaponSet)] = entry;
         return save with { SkillBar = bar };
     });
 
     public static void UpdateSkillBar(string character, IReadOnlyList<int> removed, IReadOnlyList<(int Slot, string Entry)> added) =>
+        UpdateSkillBar(character, removed, added, weaponSet: 0);
+
+    public static void UpdateSkillBar(string character, IReadOnlyList<int> removed, IReadOnlyList<(int Slot, string Entry)> added, byte weaponSet) =>
         Update(character, save =>
         {
             var bar = save.SkillBar is null ? new Dictionary<int, string>() : new Dictionary<int, string>(save.SkillBar);
-            foreach (int slot in removed) bar.Remove(slot);
-            foreach (var (slot, entry) in added) bar[slot] = entry;
+            foreach (int slot in removed) bar.Remove(SkillBarSlotKey(slot, weaponSet));
+            foreach (var (slot, entry) in added) bar[SkillBarSlotKey(slot, weaponSet)] = entry;
             return save with { SkillBar = bar };
         });
 
@@ -344,10 +452,26 @@ public static class CharacterSaves
     /// them. What those defaults are belongs to the caller (Game.AttackInPlaceDefaults).</summary>
     public static void SetSkillBarOption(string character, bool attackInPlace, byte slot, bool on, ushort? seed) => Update(character, save =>
     {
-        ushort mask = (attackInPlace ? save.AttackInPlaceSlots : save.SkillBarMask52) ?? seed ?? 0;
-        mask = on ? (ushort)(mask | 1 << slot) : (ushort)(mask & ~(1 << slot));
-        return attackInPlace ? save with { AttackInPlaceSlots = mask } : save with { SkillBarMask52 = mask };
+        byte activeSet = save.ModuleData is { } md && md.TryGetValue("inventory.weaponSet", out string? ws) && ws == "1" ? (byte)1 : (byte)0;
+        return ApplySkillBarOption(save, attackInPlace, slot, on, seed, activeSet);
     });
+
+    public static void SetSkillBarOption(string character, bool attackInPlace, byte slot, bool on, ushort? seed, byte weaponSet) =>
+        Update(character, save => ApplySkillBarOption(save, attackInPlace, slot, on, seed, weaponSet));
+
+    static Save ApplySkillBarOption(Save save, bool attackInPlace, byte slot, bool on, ushort? seed, byte weaponSet)
+    {
+        if (weaponSet == 1)
+        {
+            var (curAip, curM52) = SkillBarOptions(save, 1);
+            ushort mask = (attackInPlace ? curAip : curM52) ?? seed ?? 0;
+            mask = on ? (ushort)(mask | 1 << slot) : (ushort)(mask & ~(1 << slot));
+            return WriteModuleDataKey(save, attackInPlace ? SkillBarAttackInPlaceSet2Key : SkillBarMask52Set2Key, mask.ToString());
+        }
+        ushort set1Mask = (attackInPlace ? save.AttackInPlaceSlots : save.SkillBarMask52) ?? seed ?? 0;
+        set1Mask = on ? (ushort)(set1Mask | 1 << slot) : (ushort)(set1Mask & ~(1 << slot));
+        return attackInPlace ? save with { AttackInPlaceSlots = set1Mask } : save with { SkillBarMask52 = set1Mask };
+    }
 
     /// <summary>Records the character's inventories and its start weapon still on the ground, keeping the rest of the save.</summary>
     public static void SetInventories(string character, Dictionary<byte, List<SavedPlacement>> inventories, SavedItem? startWeapon = null) =>
@@ -863,6 +987,11 @@ public static class CharacterSaves
     /// <summary>Adds entered areas to the saved ones (another connection's additions meanwhile stay).</summary>
     public static void AddVisited(string character, IEnumerable<string> areaIds) =>
         Update(character, s => s with { Visited = [.. (s.Visited ?? []).Union(areaIds)] });
+
+    /// <summary>Adds the monster varieties whose death freed a room NPC (Quests.NpcRule.FreedBy) to the saved ones, so
+    /// the freed NPC stays freed after a relog.</summary>
+    public static void AddKilledVarieties(string character, IEnumerable<string> varietyIds) =>
+        Update(character, s => s with { KilledVarieties = [.. (s.KilledVarieties ?? []).Union(varietyIds)] });
 
     static void Update(string character, Func<Save, Save> change) =>
         Saves.Atomically(() => Write(character, change(Load(character) ?? new Save([]))));

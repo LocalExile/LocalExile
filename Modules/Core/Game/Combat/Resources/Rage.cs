@@ -45,7 +45,8 @@ public static partial class Game
             stats[Stat.CastSpeedPlusPct] = ActorScale.Saturate(
                 (long)RageStat(stats, Stat.CastSpeedPlusPct) + rageAttackSpeed);
         long increased = (grantsCastSpeed ? 0L : rageAttackSpeed)
-            + CorpsePactSpeed(player, stats, AreaTime(player));
+            + CorpsePactSpeed(player, stats, AreaTime(player))
+            + LabBootEnchantMechanics.AttackSpeedOnKill(player, stats, AreaTime(player));
         if (RageStat(stats, Stat.AttackSpeedPlusPctPerMinionUpTo80Pct) is int perMinion and > 0)
             increased += Math.Min(80L, (long)perMinion * stats.GetValueOrDefault(Stat.NumberOfActiveMinions));
         if (increased != 0)
@@ -89,7 +90,10 @@ public static partial class Game
         }
         if (attack && target is not null && TrarthusAttachmentRage(player, target) is > 0 and var trarthusRage)
             inputs = inputs with { GainOnAttackHit = ActorScale.Saturate((long)inputs.GainOnAttackHit + trarthusRage) };
-        return player.Rage.Hit(ProjectileWorldTime(player), inputs, attack, melee, critical, (random ?? AreaRng(player)).Next(100),
+        if (attack && Get(Stat.GloveImplicitGainRageOnAttackHitCooldownMs) > 0)
+            inputs = inputs with { GainOnAttackHit = ActorScale.Saturate((long)inputs.GainOnAttackHit + 1) };
+        double now = ProjectileWorldTime(player);
+        return player.Rage.Hit(now, inputs, attack, melee, critical, (random ?? AreaRng(player)).Next(100),
             soulGainPrevention: Get(Stat.HasSoulGainPrevention) != 0);
     }
 

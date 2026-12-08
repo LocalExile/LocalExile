@@ -16,6 +16,23 @@ public static partial class Game
             // Stage 2: Contact geometry, delegated skill schedules & target selection
             if (!SelectAreaHitTargetsLocked(state)) return;
 
+            if (CampaignChests.HasBreakables(state.Player))
+            {
+                int breakRadius = state.Cleave is { } cleaveArea ? Math.Max(2, cleaveArea.Radius)
+                    : state.ReaveArc is { } reaveArea ? Math.Max(2, reaveArea.Radius)
+                    : state.Wave ? Math.Max(2, state.Radius)
+                    : state.Radius > 0 ? Math.Max(2, state.Radius)
+                    : Math.Max(2, MeleeSkillReach(state.Player, state.Weapon, state.Gem.Effect, state.SkillStats));
+                await GameEvents.RunBreakablesHit(state.Player, state.Centre, breakRadius);
+                if (state.Fissure && state.FissureEnd != default)
+                    await CampaignChests.BreakablesAlongSegment(state.Player, state.From, state.FissureEnd, Math.Max(3, state.Radius));
+                else if (state.Wave && state.WaveLength > 0)
+                    await CampaignChests.BreakablesAlongSegment(state.Player, state.From,
+                        ((int)Math.Round(state.From.X + state.WaveDir.X * state.WaveLength),
+                         (int)Math.Round(state.From.Y + state.WaveDir.Y * state.WaveLength)),
+                        Math.Max(4, state.Radius));
+            }
+
             // Stage 3-5: Sweep loop (Snapshot -> Hit -> Delivery), settlement & multi-strike chaining
             await ExecuteSweepLoopAsync(state);
             await SettleSweepAsync(state);
@@ -35,7 +52,8 @@ public static partial class Game
         ushort skillId = state.SkillId;
         var gem = state.Gem;
 
-        state.PaidVaal = SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is null ? null : player.VaalUse;
+        state.PaidVaal = SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is null ? null
+            : overlay.SavedVaalPayment ?? player.VaalUse;
         state.HitPlan = SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality);
         if (overlay.TriggeredSpellSource?.CapturedSpellBase is { } capturedBase && state.HitPlan.Kind == SkillHitKind.Spell)
             state.HitPlan = state.HitPlan with { SpellBase = capturedBase };
@@ -284,9 +302,9 @@ public static partial class Game
             ? GroundSlamWave.Direction(state.From, state.To) : default;
 
         state.Centre = shieldWaves is { } shieldArea ? shieldArea.Origin
-            : state.KatabasisStrike || state.FlickerStrike || overlay.ContactTargets is not null || overlay.InfernalBlast is not null
+            : state.KatabasisStrike || state.FlickerStrike || state.EffectId == VaalBladeFlurryEffect || overlay.ContactTargets is not null || overlay.InfernalBlast is not null
                 || state.Swordstorm && overlay.RetainedAttack is not null || IsSmite(gem.Effect) && overlay.SingleStrikeTarget is null ? state.To
-            : state.Wave || state.VaalSlam || state.Bladestorm || state.VaalSweep ? state.From
+            : state.Wave || state.VaalSlam || state.Bladestorm || state.VaalSweep || state.EffectId == VaalCycloneEffect ? state.From
             : state.Spell ? SpellCentre(player, gem.Effect, state.From, state.To)
             : MeleeAreaCentre.Of(SkillsFor(player).ActionHash(gem.Effect), state.From, state.To,
                 state.Radius + MeleeSkillReach(player, state.Weapon, gem.Effect, state.SkillStats));

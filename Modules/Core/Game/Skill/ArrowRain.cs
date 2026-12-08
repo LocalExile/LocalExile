@@ -13,7 +13,8 @@ public static partial class Game
     static bool ArrowRain(string? id) => IsRainOfArrows(id) || IsBlastRain(id) || id is TrarthusBlastRain or ConflagrationEffect
         || id == ThunderstormEffect || IsRainOfArrowsVariant(id) || IsToxicRain(id) || IsKineticRain(id) || IsStormRain(id);
 
-    static bool IsRainOfArrows(string? id) => id is "RainOfArrows" or "RainOfArrowsRoyale" or RainOfArrowsTriggeredEffect;
+    static bool IsRainOfArrows(string? id) => id is "RainOfArrows" or "RainOfArrowsRoyale"
+        or RainOfArrowsTriggeredEffect or TriggeredStarfallEffect;
     static bool IsBlastRain(string? id) => id is "BlastRain" or "BlastRainRoyale";
     static bool IsToxicRain(string? id) => id is "ToxicRain" or "ToxicRainAltX" or "ToxicRainAltY" or "ToxicRainRoyale" or ToxicRainTriggeredEffect;
 
@@ -28,7 +29,7 @@ public static partial class Game
     public static IReadOnlyList<ProjectileVector> RainLandings(string effect, ProjectileVector aim, int count,
         double spread, IReadOnlyList<ProjectileVector> enemies, Random random)
     {
-        bool rainOfArrows = IsRainOfArrows(effect);
+        bool rainOfArrows = IsRainOfArrows(effect) || effect == VaalRainOfArrowsEffect;
         var points = new List<ProjectileVector>();
         var available = enemies.Where(p => (p - aim).Length <= spread).OrderBy(p => (p - aim).Length).ToArray();
         for (int i = 0; i < count; i++)
@@ -230,14 +231,15 @@ public static partial class Game
         int Player(uint stat) => playerStats.GetValueOrDefault(stat);
         int Get(uint key) => Own(key) + Player(key);
         int variation = SkillArtVariation(player, gem.Gem);
+        if (variation == 0) variation = Own(Stat.SkillArtVariation);
         string? ArtOf(string key) => Art.Animated(key, variation) ?? Art.Animated(key, 0);
         bool toxic = IsToxicRain(id), blast = IsBlastRain(id), artillery = IsArtilleryBallista(id);
         int extraRain = Get(Stat.ModifiersToProjectileCountDoNotApply) != 0 ? 0
             : (toxic ? Get(Stat.ToxicRainNumOfAdditionalProjectiles) : 0)
             + (artillery ? Get(Stat.ArtilleryBallistaNumAdditionalArrows) : 0)
             + (mirage ? Get(Stat.MirageArcherNumberOfAdditionalProjectiles) : 0);
-        int count = Math.Clamp(GatewayProjectileDefaults.Resolve(GroundArrow.Metadata, Get, 1000, true, true).Count
-            + extraRain, 1, 256);
+        int count = Math.Clamp(GatewayProjectileDefaults.Resolve(GroundArrow.Metadata, Get, 1000, true,
+            id != TriggeredStarfallEffect).Count + extraRain, 1, 256);
         bool variant = IsRainOfArrowsVariant(id);
         long now = session.Runtime.Now;
         double releasedAt = now / (double)ProjectileRuntime.QuantaPerSecond;
@@ -401,6 +403,25 @@ public static partial class Game
         Stat.SupportLocusMineDamagePlusPctFinal,
     ];
 
+    // The projectile supports' more and less damage, for a skill whose damage over time takes projectile damage modifiers
+    // (projectile_damage_modifiers_apply_to_skill_dot).
+    static readonly uint[] ProjectileDotMoreStats =
+    [
+        Stat.SupportMultipleProjectileDamagePlusPctFinal, Stat.SupportLesserMultipleProjectileDamagePlusPctFinal,
+        Stat.SupportGreaterVolleyProjectileDamagePlusPctFinal, Stat.SupportParallelProjectilesDamagePlusPctFinal,
+        Stat.SupportSlowerProjectilesDamagePlusPctFinal, Stat.SupportPierceProjectileDamagePlusPctFinal,
+        Stat.SupportForkProjectileDamagePlusPctFinal, Stat.SupportRainProjectileDamagePlusPctFinal,
+        Stat.SupportSplitProjectileDamagePlusPctFinal, Stat.ActiveSkillProjectileDamagePlusPctFinal,
+    ];
+
+    static double ProjectileDotMore(Func<uint, int> own)
+    {
+        if (own(Stat.ProjectileDamageModifiersApplyToSkillDot) == 0) return 1;
+        double more = 1;
+        foreach (uint stat in ProjectileDotMoreStats) more *= Math.Max(0, 1 + own(stat) / 100d);
+        return more;
+    }
+
     static double ToxicPodDps(Func<uint, int> get, Func<uint, int> own, bool totem = false,
         bool trap = false, bool mine = false, bool recentMine = false) =>
         ChaosGroundDps(get, own, Stat.ToxicRainDamagePlusPct, totem, trap, mine, recentMine);
@@ -417,7 +438,7 @@ public static partial class Game
             + (trap || mine ? (double)get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct)
                 + get(Stat.TrapOrMineDamagePlusPct) + (recentMine ? get(Stat.MineAreaDamagePlusPctIfDetonatedMineRecently) : 0) : 0)
             + get(Stat.DamageOverTimePlusPctWithBowSkills) + (skillIncrease is uint key ? get(key) : 0);
-        double more = Math.Max(0, 1 + own(Stat.SupportReducedDurationDamagePlusPctFinal) / 100d);
+        double more = Math.Max(0, 1 + own(Stat.SupportReducedDurationDamagePlusPctFinal) / 100d) * ProjectileDotMore(own);
         foreach (var stat in ChaosGroundMoreStats) more *= Math.Max(0, 1 + own(stat) / 100d);
         if (trap || mine)
         {

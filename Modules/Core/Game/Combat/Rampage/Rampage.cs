@@ -136,8 +136,11 @@ public static partial class Game
         int Get(uint key) => PlayerStat(player, key);
         int heal = Get(Stat.RecoverPctMaximumLifeOnRampageThreshold);
         if (heal > 0 && player.PlayerLife > 0 && !LifeRecovery.NonLeechBlocked(Get))
-            player.PlayerLife = (uint)Math.Min(player.PlayerMaxLife,
-                (long)player.PlayerLife + (long)player.PlayerMaxLife * heal / 100);
+        {
+            double carry = 0;
+            player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife,
+                (long)player.PlayerMaxLife * heal / 100, ref carry);
+        }
         if (Get(Stat.GroundSmokeOnRampageThresholdMs) is int smokeMs and > 0)
         {
             const int radius = 16;

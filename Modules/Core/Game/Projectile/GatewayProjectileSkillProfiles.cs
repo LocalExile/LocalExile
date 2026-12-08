@@ -19,7 +19,7 @@ public static class GatewayProjectileSkillProfiles
     static readonly HashSet<string> CannotReturn = new(StringComparer.Ordinal)
     {
         "Spark", "SparkAltX", "SparkAltY", "Twister", "RainOfArrows", "BlastRain", "SplittingSteel",
-        "WinterOrb", "ForbiddenRite", "Cremation", "RollingMagma", "ToxicRain", "PoisonousConcoction"
+        "WinterOrb", "ForbiddenRite", "Cremation", "ToxicRain", "PoisonousConcoction"
     };
     static readonly IReadOnlySet<ProjectileEndReason> TerminalStops = new HashSet<ProjectileEndReason>
         { ProjectileEndReason.Enemy, ProjectileEndReason.Terrain, ProjectileEndReason.Distance, ProjectileEndReason.Returned };
@@ -27,6 +27,11 @@ public static class GatewayProjectileSkillProfiles
         new HashSet<ProjectileEndReason>(TerminalStops) { ProjectileEndReason.Lifetime };
     static readonly IReadOnlySet<ProjectileEndReason> NonContactStops = new HashSet<ProjectileEndReason>
         { ProjectileEndReason.Distance, ProjectileEndReason.Returned };
+
+    internal const string EssenceDrainBurstStage = "essence-drain-burst";
+    static readonly IReadOnlySet<ProjectileEndReason> ImpactStops = new HashSet<ProjectileEndReason>
+        { ProjectileEndReason.Enemy, ProjectileEndReason.Terrain };
+    internal static bool IsEssenceDrain(string? effect) => effect is "EssenceDrain" or "EssenceDrainAltX" or "EssenceDrainAltY";
 
     const string SplittingSteelShard = "Metadata/Projectiles/ImpactingSteelProjectileSecondary";
     static readonly IReadOnlySet<ProjectileEndReason> SplittingSteelStops = new HashSet<ProjectileEndReason>
@@ -41,7 +46,7 @@ public static class GatewayProjectileSkillProfiles
     internal static bool IsBlazingSalvo(string? effect) => effect is "BlazingSalvo" or "BlazingSalvoRoyale";
     internal static bool IsSpark(string? effect) => effect is "Spark" or "SparkAltX" or "SparkAltY" or "VaalSpark";
     internal static bool IsSelfThrownSpectralWeapon(string? effect) =>
-        effect is "SpectralThrow" or "SpectralThrowAltX" or "SpectralThrowRoyale";
+        effect is "SpectralThrow" or "SpectralThrowAltX" or "SpectralThrowRoyale" or Game.VaalSpectralThrowEffect;
     internal static bool IsSpectralThrowTrap(string? effect) => effect == "SpectralThrowAltY";
     // Only the versions that have the extra-targets area: the base skill, its AltY variant, the
     // Royale effect and the Vaal skill all carry the Area type and grant the extra-targets stat.
@@ -71,6 +76,16 @@ public static class GatewayProjectileSkillProfiles
         {
             CannotReturn = CannotReturn.Contains(effect), ReturnOnDistance = effect != "FreezingPulse"
         };
+        // These flights fade independently of the generic range cap. Freezing Pulse uses Mark_GGG's ~375 ms
+        // (p13504526). The 2800-unit/s Ethereal Knives projectile's 45-cell native action reach gives ~175 ms.
+        // For Frost Blades, the 3.29.3c ice shard's contact and trail finish at 227 and 251 ms, respectively.
+        p = effect switch
+        {
+            "FreezingPulse" => p with { Lifetime = ProjectileRuntime.Time(.375) },
+            "EtherealKnives" => p with { Lifetime = ProjectileRuntime.Time(.175) },
+            "FrostBlades" => p with { Lifetime = ProjectileRuntime.Time(.25) },
+            _ => p,
+        };
         if (effect == Game.SpectrumHitEffect) p = p with { ContactArea = Game.ElementalHitBurst(0) };
         if (Game.VenomGyreEffect(effect)) p = p with { ReturnOvershoot = 0 };
         if (IsKineticBlast(effect))
@@ -96,6 +111,22 @@ public static class GatewayProjectileSkillProfiles
         }
         else if (IsFireball(metadata))
             p = p with { EndArea = new("fireball-explosion", 0), EndAreaReasons = TerminalStops };
+        // The projectile bursts where it stops on an enemy or terrain: no hit damage, only the debuff (the wiki's "AoE";
+        // the gem's area spell type). Piercing, forking or chaining on does not burst.
+        else if (IsEssenceDrain(effect))
+            p = p with { EndArea = new(EssenceDrainBurstStage, 0) { ExcludeContactTarget = true, ReplacesDirectContact = false },
+                EndAreaReasons = ImpactStops };
+        else if (effect == Game.VaalBurningArrowEffect && get(Stat.VaalBurningArrowExplodeOnHit) != 0)
+            p = p with
+            {
+                ContactArea = new("vaal-burning-arrow-explosion", 0)
+                {
+                    CentreOnContactTarget = true,
+                    ExcludeContactTarget = true,
+                    RequiresEnemyHit = true,
+                },
+                ContactAreaReplacesDirectContact = true,
+            };
         else if (Game.IsCreepingFrost(effect))
             p = p with { EndArea = new("creeping-frost-burst", 0), EndAreaReasons = TerminalStops };
         else if (IsBlazingSalvo(effect))
@@ -144,7 +175,9 @@ public static class GatewayProjectileSkillProfiles
             p = p with
             {
                 Lobbed = true, DirectDamage = false, GroundBounceDistance = RollingMagmaBounceCells,
-                EndArea = new("rolling-magma", 0), EndAreaReasons = new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing }
+                ReturnOnDistance = false,
+                EndArea = new("rolling-magma", 0, Scope: ProjectileHitScope.Emission),
+                EndAreaReasons = new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing }
             };
         else if (IsLightningArrow(effect) && get(Stat.LightningArrowMaximumNumberOfExtraTargets) is > 0 and var extra)
             p = p with
@@ -204,7 +237,7 @@ public static class GatewayProjectileSkillProfiles
             p = p with { Lobbed = true, LobbedEnemyContacts = true, CannotReturn = true };
         else if (IsHolyFlameTotem(effect))
             p = p with { Count = Math.Max(1, get(Stat.BaseNumberOfProjectiles)), Pierce = -1, CannotReturn = true };
-        else if (IsCausticArrow(effect))
+        else if (IsCausticArrow(effect) && effect != Game.VaalCausticArrowEffect)
             p = p with
             {
                 ContactArea = new("caustic-arrow-explosion", 0) { ExcludeContactTarget = true },
@@ -280,6 +313,8 @@ public static class GatewayProjectileSkillProfiles
         if (nova && get(Stat.SupportParallelProjectileNumberOfPointsPerSide) == 0)
             p = p with { NativeVolley = new() { Nova = true } };
         p = GatewayProjectileModifiers.Resolve(p, get, attack, arrows, skillExtraProjectiles: extraProjectiles, skillPierce: pierce);
+        if (effect == Game.VaalSplitArrowEffect)
+            p = p with { ForkAfterDistance = Math.Max(0, get(Stat.ProjectilesForkAfterTravelingXUnitsDistance)) };
         if (Game.IsSpectralHelix(effect)) p = Game.SpectralHelixProfile(p, get);
         if (effect == "SoulrendAltY") p = SoulrendSpiral(p, get);
         if (Game.MovingBallLightning(effect)) p = Game.BallLightningPulses(effect, p, get);
@@ -316,12 +351,13 @@ public static class GatewayProjectileSkillProfiles
         if (effect == "HolyFlameTotemAltX" && get(Stat.ModifiersToProjectileCountDoNotApply) != 0)
             p = p with { Count = Math.Max(1, get(Stat.BaseNumberOfProjectiles)) };
         // Spectral Throw pierces every enemy and flies back to the thrower, hitting again on the way back.
-        if (effect is "SpectralThrow" or "SpectralThrowRoyale" || IsSpectralThrowTrap(effect))
+        if (effect is "SpectralThrow" or "SpectralThrowRoyale" or Game.VaalSpectralThrowEffect || IsSpectralThrowTrap(effect))
         {
             int repeatMs = get(Stat.SpectralThrowForgetHitListTimeOverride);
             p = p with { Pierce = -1, Returns = true,
                 HitRule = repeatMs > 0
-                    ? new(ProjectileHitScope.Emission, ProjectileRepeat.Window, ProjectileRuntime.Time(repeatMs / 1000d))
+                    ? new(effect == Game.VaalSpectralThrowEffect ? ProjectileHitScope.Projectile : ProjectileHitScope.Emission,
+                        ProjectileRepeat.Window, ProjectileRuntime.Time(repeatMs / 1000d))
                     : p.HitRule };
         }
         if (effect == "SpectralThrowAltX")
@@ -338,7 +374,10 @@ public static class GatewayProjectileSkillProfiles
         }
         if (effect == "Twister") p = p with { Pierce = -1 };
         if (IsKineticBolt(effect)) p = WithKineticBoltLegs(p);
-        if (IsTornadoShot(effect)) p = TornadoShotChildren(p, get);
+        if (IsTornadoShot(effect))
+            p = p is { CountConsumer: ProjectileCountConsumer.Children, EndEmission: { } novaEmission }
+                ? p with { EndEmission = novaEmission with { Child = TornadoShotChildren(novaEmission.Child, get) } }
+                : TornadoShotChildren(p, get);
         // The endpoint cluster uses the same already-resolved quantity as each contact cluster.
         if (p.ContactArea is { RequiresEnemyHit: false } contact && !IsIceShot(effect)) p = p with { EndArea = contact };
         return ScaleAreas(p, effect, get, spell: !attack, isVariantOf);
@@ -474,7 +513,7 @@ public static class GatewayProjectileSkillProfiles
     {
         var child = parent with
         {
-            // Keep the base count and the skill's own contact/terminal areas: these are its normal arrows.
+            // Keep the base count, contact/terminal areas and return behavior of the skill's normal arrows.
             NativeVolley = null, SpreadRadians = 0, AimSpreadDistance = 0,
             // The client draws these itself (Frida 2026-11-04: the 18 SplitArrowDefault children were client objects),
             // so a server object would be a second, later volley at the landing cell.
@@ -483,7 +522,6 @@ public static class GatewayProjectileSkillProfiles
             DirectDamage = true, Lobbed = false,
             EndEmission = null, TravelEmission = null, Pulse = null,
             EndAreaOnReturnTurnaround = false, Legs = null, LegLeash = 0, GroundChains = 0,
-            Returns = false, ReturnChancePercent = 0, ReturnRolls = null, CannotReturn = true,
             FormChange = null, SplitForm = null, SplitOnTerrain = false
         };
         return parent with
@@ -493,6 +531,7 @@ public static class GatewayProjectileSkillProfiles
             Count = 1, CountConsumer = ProjectileCountConsumer.Children,
             DirectDamage = false, HideVisual = true, Lobbed = true, ArcHeight = 200,
             Pierce = 0, CannotPierce = true, Fork = 0, Chain = 0, Split = 0, CannotSplit = true,
+            Returns = false, ReturnChancePercent = 0, ReturnRolls = null, CannotReturn = true,
             EndArea = null, EndAreaReasons = null, EndAreaOnReturnTurnaround = false,
             ContactArea = null, ContactTargets = null,
             EndEmission = new(child, Radial: true) { Delay = ProjectileRuntime.Time(0.221) }
@@ -524,6 +563,9 @@ public static class GatewayProjectileSkillProfiles
         if (IsLightningArrow(effect) && p.ContactTargets is { } targets)
             return p with { ContactTargets = targets with
                 { Radius = SkillArea.Radius(Value(Stat.ActiveSkillBaseAreaOfEffectRadius, 18), get, spell, areaMore) } };
+        if (effect == Game.VaalBurningArrowEffect && p.ContactArea is { } burningArrow)
+            return p with { ContactArea = burningArrow with
+                { Radius = SkillArea.Radius(SkillArea.BaseRadius(effect, get), get, spell, areaMore) } };
         if (effect == Game.SpectrumHitEffect && p.ContactArea is { } spectrum)
             return p with { ContactArea = spectrum with { Radius = SkillArea.Radius(SkillArea.BaseRadius(effect, get), get, spell, areaMore) } };
         if (IsIceShot(effect) && p.ContactArea is { } iceCone)
@@ -540,6 +582,10 @@ public static class GatewayProjectileSkillProfiles
             int baseRadius = Value(Stat.ActiveSkillBaseAreaOfEffectRadius, 9);
             return p with { EndArea = moltenArea with { Radius = SkillArea.Radius(baseRadius, AreaStat, spell, areaMore) } };
         }
+        // The gem has no radius stat; Path of Building gives Essence Drain a base radius of 8.
+        if (IsEssenceDrain(effect) && p.EndArea is { } drainArea)
+            return p with { EndArea = drainArea with
+                { Radius = SkillArea.Radius(Value(Stat.ActiveSkillBaseAreaOfEffectRadius, 8), get, spell, areaMore) } };
         if (IsForbiddenRite(effect) && p.EndArea is { } riteArea)
             return p with { EndArea = riteArea with
                 { Radius = SkillArea.Radius(Value(Stat.ActiveSkillBaseAreaOfEffectRadius, 8), get, spell, areaMore) } };
