@@ -36,6 +36,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [15](../docs/protocol/15-progression.md) §3, [drop data](../docs/dev/drop-data-schema.md).
 - Stacked Decks: right-click draws one card to the cursor; Ctrl + right-click draws one into the inventory and names it
   in chat, Shift + right-click drops one on the ground (C→S 0x57 flag 1 / 2, from inventory or stash).
+- Volatile Vaal Orb: unique equipment is destroyed or corrupted with its explicits rolled past their ranges.
+  Docs: [13](../docs/protocol/13-items.md), "Vaal Orb and corruption".
 
 ## Partly working
 
