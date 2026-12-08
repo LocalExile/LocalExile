@@ -113,7 +113,7 @@ public static partial class Game
                 if (!CanRepeat()) break;
                 await AreaSkillHitForUse(RuthlessUse.None, player, gem.Id, gem, landing, victimAt,
                     immediate: true, sequence: sequence, targetId: victimId, triggeredCurrent: CanRepeat,
-                    damageMore: paid.PactDamageMore, criticalRoll: paid.CriticalRoll, savedVaalPayment: paid,
+                    hitAndAilmentMore: paid.PactDamageMore, criticalRoll: paid.CriticalRoll, savedVaalPayment: paid,
                     flickerCuts: cuts);
                 start += seconds;
             }
