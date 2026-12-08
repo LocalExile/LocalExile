@@ -11,9 +11,7 @@ public static class LabBootEnchantMechanics
     public const string TakenCritRecently = "taken_critical_strike";
 
     public static bool HasTakenCriticalStrikeRecently(Player player, double now) =>
-        player.RecentEvents.Happened(TakenCritRecently, now)
-        || (now < player.LastCritTakenAt + RecentEvents.WindowSeconds
-            && now - player.LastCritTakenAt < RecentEvents.WindowSeconds);
+        player.RecentEvents.Happened(TakenCritRecently, now);
 
     public static void Apply(Player player, StatMap stats, double now)
     {
