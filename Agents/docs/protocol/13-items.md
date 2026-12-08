@@ -1386,7 +1386,8 @@ item overrides remain open. No extracted-data changes are required.
   and the socket orbs and the crafting bench honour them; the Ritual omens (Jeweller, Trichromatism) and the Vaal
   reroll do not yet.
 - **Refracting Fog** (Delirium module) turns a cluster jewel's small-passive theme into another of its size; the
-  passive count, sockets and every affix stay.
+  passive count, sockets and every affix stay. A later Exalted Orb, Orb of Augmentation or Regal Orb rolls notables of
+  the new theme, so a Fogged jewel can carry notables of two themes.
 - **Tainted currency** (Chaos, Exalted, Chromatic, Fusing, Jeweller's, Armourer's Scrap, Blacksmith's Whetstone)
   applies only to a corrupted item, which stays corrupted (the client's `CurrencyItems` descriptions): Chaos rerolls
   or strips every non-fractured explicit (rarity drops as far as the fractured mods allow), Exalted adds or removes
