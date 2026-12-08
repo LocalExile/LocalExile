@@ -194,7 +194,7 @@ static class AbyssLich
         {
             if (NoPartyScaling.TryGetValue(kind, out bool known)) return known;
             bool found = false;
-            var row = ClientTables.TableOrEmpty("Chests").FirstOrDefault(r => r.TextOrNull("Id") == "DepthsLargeChest" + kind);
+            var row = ClientTables.TableOrEmpty("Chests").FirstOrDefault(r => r.TextOrNull("Id") == ChestPath + kind);
             if (row.Table is not null && row.Has("ModsKeys") && !row.IsNull("ModsKeys"))
             {
                 var mods = ClientTables.TableOrEmpty("Mods");
