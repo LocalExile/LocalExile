@@ -56,12 +56,14 @@ public static partial class Game
         HasTreeOrEventStat(player, Stat.DisableBeltSlot)
         || StatSourceValues(player).GetValueOrDefault(Stat.DisableBeltSlot) != 0;
 
-    /// <summary>Whether Toad's Price (<c>disable_utility_flasks</c>) disables Utility Flasks.</summary>
+    /// <summary>Whether Toad's Price (<c>disable_utility_flasks</c>) disables Utility Flasks. Read per frame and per hit:
+    /// the stats being built when given, else the player's last stats; only a stat rule without them sums the sources.
+    /// A caller inside a stat build must pass <paramref name="stats"/>: outside a frame the last stats are built anew.</summary>
     public static bool UtilityFlasksDisabled(Player player, IReadOnlyDictionary<uint, int>? stats = null) =>
-        stats is not null
-            ? stats.GetValueOrDefault(Stat.DisableUtilityFlasks) != 0
-            : StatSourceValues(player).GetValueOrDefault(Stat.DisableUtilityFlasks) != 0
-                || HasTreeOrEventStat(player, Stat.DisableUtilityFlasks);
+        stats is not null ? stats.GetValueOrDefault(Stat.DisableUtilityFlasks) != 0
+        : !StatGraph.InRule ? PlayerStat(player, Stat.DisableUtilityFlasks) != 0
+        : StatSourceValues(player).GetValueOrDefault(Stat.DisableUtilityFlasks) != 0
+            || HasTreeOrEventStat(player, Stat.DisableUtilityFlasks);
 
     public static string? EquipmentPlacementRefusal(Player player, byte row, Item item)
     {
