@@ -164,7 +164,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   daemon spells" issue). Gems with experience drop at a random level up to 20; Deshret's weapons drop identified; the
   party's currency bonus applies (not to Diviner's or Cartographer's).
   Arcanist's holds no quality currency (3.29, not checked in the client).
-  Magic, rare and unique boxes spawn unidentified until a Scroll of Wisdom (poewiki rule; not checked in the client):
+  Magic, rare and unique boxes spawn unidentified until a Scroll of Wisdom (poewiki rule; checked in the client):
   Alteration, Chaos and Regal identify, a Vaal Orb refuses an unidentified box, and activating a box identifies it.
   Not done: the Chemist's Strongbox in The Upper Prison (behind a hidden wall with switches the server cannot open)
   and quick-use currency buttons. Strongbox
@@ -424,13 +424,14 @@ Part of [Status](../Status.md); what to build next in this area is in
   Map Hives: burnable wall rings and rifts within reach of the arrival, a burning aura and zone sound, hunting waves,
   loot held to the end; the defence HUD (Ailith, waves) and dissolving corpses in Hives and the Fortress.
   Unstable Breaches: the HUD's time and kill bars as a 3.27 recording shows them, loot held to the close in stacks.
-  3.29 (not checked in the client): kill progress x1.25, held loot released in a spiral, a physical blockable
-  Hive Fortress pulse (15% ESTIMATED), and no Abyss in a Hive.
-  3.29 parity (not checked in the client): campaign Hives from the Act 6 Mud Flats (Hive and Unstable Breach never
-  both in one area).
+  3.29: kill progress x1.25 and held loot released in a spiral (not checked in the client), a physical blockable
+  Hive Fortress pulse (15% ESTIMATED) and no Abyss in a Hive (both checked in the client).
+  3.29 parity: campaign Hives from the Act 6 Mud Flats, found by their stabiliser (checked in the client; Hive and
+  Unstable Breach never both in one area).
   Unstable Breaches in Delve's Breach rooms (DelveFeatures row 8, depth 10+),
   at the room's Breach spot, at the depth's level.
-  Ailith's Freeze Pulse applies a real Freeze (3 s ESTIMATED; Hinder is not modelled).
+  Ailith's Freeze Pulse applies a real Freeze (3 s ESTIMATED; Hinder is not modelled; the pulse is checked in the
+  client, the Freeze on Hiveborn is not).
   Flesh of Xesht turns a Breach unique into its alternate form (pairs from the client's UniqueUpgradesClient).
 
 - Vaal side areas: rolled side areas get a real entrance from the parent's kept `sidearea` node at `parentLevel + 1`,
