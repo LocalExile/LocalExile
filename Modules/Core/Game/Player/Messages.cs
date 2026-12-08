@@ -350,12 +350,14 @@ public static partial class Game
                 LeapSlam.Use? leap = null;
                 bool movedByCast = false;
                 double dashMoveDelay = 0;
+                double delayActionAt = 0;
                 (int X, int Y) moveLanding = default;
                 void StartAction()
                 {
                     bool lockstep = player.Connection.LockstepClient;
                     double actionAt = lockstep && player.Connection.LockstepFrame is { } frame ? frame.Start
                         : Math.Max(at, player.ProjectileRuntime?.Runtime.Now / 120000d ?? 0);
+                    delayActionAt = actionAt;
                     at = Math.Max(at, player.ProjectileRuntime?.Runtime.Now / 120000d ?? 0);
                     if (lockstep) StepWalkers(player, actionAt);
                     AdvanceShieldChargeForUse(player, actionAt, attack);
@@ -398,9 +400,6 @@ public static partial class Game
                         moveLanding = landing;
                         movedByCast = landing != (px, py);
                     }
-                    if (leap is not null || flameDash && travelTo is not null)
-                        StartMovementSkillDelay(player, use.Slot, actionAt,
-                            MovementSkillUseSeconds(player, use.SkillId, gem.Effect, use.Slot, leap is not null));
                     SetChannelSkill(player, cast ? use.SkillId : (ushort)0, actionAt);
                     player.ChannelSkillSequence = use.Slot;
                 }
@@ -559,6 +558,9 @@ public static partial class Game
                 // and the client never ran the action (live 2026-11-17: 51 of 59 Kinetic Blast casts, no casting animation).
                 await echo();
                 Mark("echo");
+                if (acknowledged && (leap is not null || flameDash && travelTo is not null))
+                    StartMovementSkillDelay(player, use.Slot, delayActionAt,
+                        MovementSkillUseSeconds(player, use.SkillId, gem.Effect, use.Slot, leap is not null));
                 if (chargeBonus != 0 && !acknowledged) continue;
                 if (!projectileRuntime && !acknowledged) continue;
                 if (!cast && inPlace && use.SkillId == SkillCatalog.FirstSkillId)
@@ -581,7 +583,7 @@ public static partial class Game
                         PlaceFlameDashGround(player, (fromX, fromY), to, dashSkill, dashEffect, AreaTime(player));
                     }
                     if (dashMoveDelay > 0)
-                        AfterSeconds(player, dashMoveDelay, () => { if (PlayerActionCurrent(player, dashAction)) _ = Burn(); });
+                        AfterAsPlayer(player, dashMoveDelay, async p => { if (PlayerActionCurrent(p, dashAction)) await Burn(); });
                     else await Burn();
                 }
                 // Use the server-approved endpoint for movement contacts and ground effects.

@@ -390,7 +390,7 @@ public static partial class Game
                 if (searched == target || timer < 2.0 && (timer < 0.7 || dx * dx + dy * dy < 4096))
                     return (WalkUpResult.Walking, timerFrom);
                 var before = walk.Save();
-                walk.Approach(target.X, target.Y, up.Reach, end, up.Tolerance, walk.Precision);
+                walk.Approach(target.X, target.Y, up.Reach, end, up.Tolerance, walk.Precision, walk.WalkGrid);
                 // Searched after this tick's add: the timer counts again from the frame's end.
                 if (walk.ArrivesAt > end) return (WalkUpResult.Walking, end);
                 // No step to take (no path, or the goal at precision 1 where he stands): 0x141e82010 → 0x141e82310, a stop
@@ -401,7 +401,7 @@ public static partial class Game
                 walk.StopAfter(end + length, end);
                 return (met ? WalkUpResult.Swings : WalkUpResult.Fails, end);
             }
-            walk.Approach(target.X, target.Y, up.Reach, Math.Max(walk.ArrivesAt, start), up.Tolerance, walk.Precision);
+            walk.Approach(target.X, target.Y, up.Reach, Math.Max(walk.ArrivesAt, start), up.Tolerance, walk.Precision, walk.WalkGrid);
             // Searched inside the Positioned tick, before this frame's add.
             timerFrom = start;
             if (walk.Reached && !walk.ReachedGoal) return (WalkUpResult.Fails, timerFrom);

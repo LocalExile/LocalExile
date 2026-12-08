@@ -34,26 +34,28 @@ public static partial class Game
         ushort previous, buff;
         lock (delay)
         {
-            previous = delay.Area == player.Layout ? delay.Buff : (ushort)0;
+            previous = ReferenceEquals(delay.Area, player.Layout) ? delay.Buff : (ushort)0;
             buff = player.NextBuff++;
             if (buff == 0) buff = player.NextBuff++;
             (delay.Area, delay.Until, delay.Sequence, delay.Buff) = (player.Layout, at + seconds, sequence, buff);
         }
-        AfterSeconds(player, FrameSeconds, () =>
+        AfterAsPlayer(player, FrameSeconds, async p =>
         {
-            double left = delay.Until - AreaTime(player);
+            if (p.PlayerLife <= 0 || !ReferenceEquals(delay.Area, p.Layout)) return;
+            double left = delay.Until - AreaTime(p);
             if (delay.Buff != buff || left <= 0) return;
-            byte[] add = InstanceEntities.AddBuff(player.Id, buff, InstantMovementSkillDelayBuff, player.Id,
+            byte[] add = InstanceEntities.AddBuff(p.Id, buff, InstantMovementSkillDelayBuff, p.Id,
                 u68: BitConverter.SingleToUInt32Bits((float)left), list: [0]);
-            _ = SendWorldRecords(player, player.Id,
-                () => previous != 0 ? [InstanceEntities.RemoveBuff(player.Id, previous), add] : [add],
+            await SendWorldRecords(p, p.Id,
+                () => previous != 0 ? [InstanceEntities.RemoveBuff(p.Id, previous), add] : [add],
                 $"0x01c1 instant_movement_skill_delay for {left:0.000} s");
         });
-        AfterSeconds(player, seconds, () =>
+        AfterAsPlayer(player, seconds, async p =>
         {
             if (delay.Buff != buff) return;
             delay.Buff = 0;
-            _ = SendWorldRecords(player, player.Id, () => [InstanceEntities.RemoveBuff(player.Id, buff)]);
+            if (p.PlayerLife <= 0 || !ReferenceEquals(delay.Area, p.Layout)) return;
+            await SendWorldRecords(p, p.Id, () => [InstanceEntities.RemoveBuff(p.Id, buff)]);
         });
     }
 

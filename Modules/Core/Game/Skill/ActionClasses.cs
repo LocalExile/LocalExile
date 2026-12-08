@@ -277,6 +277,9 @@ public static class ActionClasses
     public static int SpellActionDistance(int effect, Func<uint, int> get) =>
         OfEffect(effect)?.ActionDistance?.Invoke(get) ?? SpellDistance(120, get);
 
+    /// <summary>The default spell action distance (120 cells scaled by spell maximum action distance).</summary>
+    public static int DefaultSpellActionDistance(Func<uint, int> get) => SpellDistance(120, get);
+
     /// <summary>The class by its ActionTypes Id; null for one that adds nothing.</summary>
     public static ActionClass? Of(string? actionType) => actionType is not null ? Table.GetValueOrDefault(actionType) : null;
 

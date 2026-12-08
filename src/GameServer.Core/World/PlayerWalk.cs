@@ -77,8 +77,13 @@ public sealed class PlayerWalk
     /// tested on (<see cref="ClientPathfinder.InReach"/>). Null: no line test, any cell in range is a goal.</param>
     public PlayerWalk(int x, int y, double speed, Func<int, int, bool>? walkable = null, int width = 4096, int height = 4096,
         Func<IReadOnlyList<ClientPathfinder.Blocker>>? blockers = null, int size = 1,
-        ClientPathfinder.SearchLimit limit = ClientPathfinder.SearchLimit.Player, Func<int, int, int>? sight = null,
-        Func<int, int, int>? ground = null)
+        ClientPathfinder.SearchLimit limit = ClientPathfinder.SearchLimit.Player, Func<int, int, int>? sight = null)
+        : this(x, y, speed, walkable, width, height, blockers, size, limit, sight, ground: null) { }
+
+    public PlayerWalk(int x, int y, double speed, Func<int, int, bool>? walkable, int width, int height,
+        Func<IReadOnlyList<ClientPathfinder.Blocker>>? blockers, int size,
+        ClientPathfinder.SearchLimit limit, Func<int, int, int>? sight,
+        Func<int, int, int>? ground)
     {
         _walkable = walkable ?? ((_, _) => true);
         _sight = sight;
@@ -297,6 +302,9 @@ public sealed class PlayerWalk
 
     /// <summary>The current order's precision (MoveTo +0x528): 1 again once a search above 1 found nothing.</summary>
     public int Precision => _precision;
+
+    /// <summary>Whether the current order tests its line on the walk grid (layer 0) rather than the projectile grid (layer 1).</summary>
+    public bool WalkGrid => _onGround;
 
     /// <summary>The target's cell the current order last searched toward (MoveTo +0x550, which 0x141e82010 stores).</summary>
     public (int X, int Y) SearchedFor => _target;
@@ -586,7 +594,11 @@ public sealed class PlayerWalk
     /// stop to the target must hold (1 for a melee attack, 3 for a bow's), when the walk has the grid.
     /// </summary>
     public ((int X, int Y) Here, (int X, int Y) Stop, double At) Approach(int targetX, int targetY, double reach, double now,
-        int tolerance = -1, int precision = 1, bool walkGrid = false)
+        int tolerance = -1, int precision = 1) =>
+        Approach(targetX, targetY, reach, now, tolerance, precision, walkGrid: false);
+
+    public ((int X, int Y) Here, (int X, int Y) Stop, double At) Approach(int targetX, int targetY, double reach, double now,
+        int tolerance, int precision, bool walkGrid)
     {
         var here = Walk((targetX, targetY), (int)reach, tolerance, now, precision, walkGrid);
         return (here, Destination, ArrivesAt);

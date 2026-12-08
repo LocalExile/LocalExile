@@ -1439,11 +1439,13 @@ public static partial class Game
         }
         LeapSlam.Use? leap = null;
         double dashMoveDelay = 0;
+        double delayActionAt = 0;
         void StartCast()
         {
             bool lockstep = player.Connection.LockstepClient;
             castAt = travelAt ?? leap?.At ?? ProjectileWorldTime(player);
             double actionAt = lockstep && player.Connection.LockstepFrame is { } frame ? frame.Start : castAt;
+            delayActionAt = actionAt;
             if (lockstep) StepWalkers(player, actionAt);
             AdvanceShieldChargeForUse(player, actionAt, immediateAttack);
             if (chargeBonus == 0) EndShieldChargeIfInterrupted(player);
@@ -1486,9 +1488,6 @@ public static partial class Game
                 landing = MovementLanding(player, gem.Effect, stand, aim, use.SkillId, use.Flags);
                 player.Walk.Teleport(landing.X, landing.Y, castAt);
             }
-            if (leap is not null || flameDash && travelTo is not null)
-                StartMovementSkillDelay(player, use.Sequence, actionAt,
-                    MovementSkillUseSeconds(player, use.SkillId, gem.Effect, use.Sequence, leap is not null));
         }
         CooldownUseTicket? spellUse;
         bool admitted;
@@ -1587,6 +1586,9 @@ public static partial class Game
         else
             await SendWorldRecords(player, player.Id, ActionRecords, acknowledgement, still: Acknowledge);
         if (shieldCharge && !spellAcknowledged) return;
+        if (spellAcknowledged && (leap is not null || flameDash && travelTo is not null))
+            StartMovementSkillDelay(player, use.Sequence, delayActionAt,
+                MovementSkillUseSeconds(player, use.SkillId, gem.Effect, use.Sequence, leap is not null));
         if (flickers && spellAcknowledged)
             await FlickerArt(player, gem.Gem, stand, landing);
         if (flicker && spellAcknowledged) await GrantFlickerSpeed(player, use.SkillId);
@@ -1601,7 +1603,7 @@ public static partial class Game
                 PlaceFlameDashGround(player, from, to, use.SkillId, gem.Effect, AreaTime(player));
             }
             if (dashMoveDelay > 0)
-                AfterSeconds(player, dashMoveDelay, () => { if (PlayerActionCurrent(player, dashAction)) _ = Burn(); });
+                AfterAsPlayer(player, dashMoveDelay, async p => { if (PlayerActionCurrent(p, dashAction)) await Burn(); });
             else await Burn();
         }
         if (spellAcknowledged) await SendNativeCooldownRefresh(player);

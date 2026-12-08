@@ -157,10 +157,11 @@ public static partial class Game
             float f = d2 < least * least ? least / length : d2 > most * most ? most / length : 1f;
             var end = (from.X + (int)MathF.Floor(dx * f + 0.5f), from.Y + (int)MathF.Floor(dy * f + 0.5f));
             var last = from;
+            bool hasGrid = player.Layout.GridW > 0 && player.Layout.GridH > 0;
             foreach (var cell in ClientPathfinder.Line(from, end).Skip(1))
             {
-                if (cell.X < 0 || cell.Y < 0 || cell.X >= player.Layout.GridW || cell.Y >= player.Layout.GridH
-                    || !player.Layout.WalkableFor(cell.X, cell.Y, LivingCollision.PlayerSize)
+                if (hasGrid && (cell.X < 0 || cell.Y < 0 || cell.X >= player.Layout.GridW || cell.Y >= player.Layout.GridH
+                    || !player.Layout.WalkableFor(cell.X, cell.Y, LivingCollision.PlayerSize))
                     || player.Barrier.Contains(cell)) break;
                 last = cell;
             }

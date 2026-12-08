@@ -20,10 +20,11 @@ public static partial class Game
         var weapon = HandWeapon(player, AttackHandFor(player, skill, sequence));
         long reach = MeleeSkillReach(player, weapon, effect, SupportedSkill(player, skill).Stats) + LivingCollision.PlayerSize;
         var layout = player.Layout;
+        bool hasGrid = layout.GridW > 0 && layout.GridH > 0;
         foreach (var cell in ClientPathfinder.Line(from, aim))
         {
-            if (cell.X < 0 || cell.Y < 0 || cell.X >= layout.GridW || cell.Y >= layout.GridH
-                || !layout.WalkableFor(cell.X, cell.Y, LivingCollision.PlayerSize) || player.Barrier.Contains(cell))
+            if (hasGrid && (cell.X < 0 || cell.Y < 0 || cell.X >= layout.GridW || cell.Y >= layout.GridH
+                || !layout.WalkableFor(cell.X, cell.Y, LivingCollision.PlayerSize)) || player.Barrier.Contains(cell))
                 return false;
             long cx = cell.X - from.X, cy = cell.Y - from.Y;
             if (cx * cx + cy * cy > reach * reach) return true;

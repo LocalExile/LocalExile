@@ -640,7 +640,9 @@ public static partial class Game
             || skills.IsInstant(gem.Effect) || IsTotemSkill(player, skill)
             || PlacedKind(SupportedSkill(player, skill)) is not { Trap: false, Mine: false }) return null;
         var stats = SupportedStats(player, skill);
-        int reach = Math.Max(ActionClasses.SpellActionDistance(gem.Effect, key => stats.GetValueOrDefault(key)), 1) - 1;
+        int spellDistance = ActionClasses.SpellActionDistance(gem.Effect, key => stats.GetValueOrDefault(key));
+        if (spellDistance <= 0) spellDistance = ActionClasses.DefaultSpellActionDistance(key => stats.GetValueOrDefault(key));
+        int reach = Math.Max(spellDistance, 1) - 1;
         int precision = 1;
         if (skills.IsProjectile(gem.Effect))
         {
