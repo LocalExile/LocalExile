@@ -371,7 +371,12 @@ public static class ExpeditionLogbookRun
             return true;
         }
 
-        // Sync empty inv 41 to the client.
+        // Sync empty inv 41 to the client and clear the Map window state (client hides ExpeditionMapWindow on 0x00d9).
+        if (player.ModuleWindow == ExpeditionLocker.MapWindow)
+        {
+            player.ModuleWindow = null;
+            player.ModuleWindowAnchor = null;
+        }
         uint invId = PlayerInventories.InventoryId(ExpeditionLocker.MapMissionRow);
         await Send(player,
             InstanceItems.InventoryChange(invId, items.NextRevision(ExpeditionLocker.MapMissionRow), [consumed.Id], []),

@@ -287,7 +287,7 @@ public static class ExpeditionVendor
     }
 
     internal static bool CanTransact(Player player) =>
-        HasActiveShop(player) && !player.Closed && !player.LeavingArea && player.Shop is null && !player.StashOpen && !player.GuildStashOpen;
+        HasActiveShop(player) && player.PlayerLife > 0 && !player.Closed && !player.LeavingArea && player.Shop is null && !player.StashOpen && !player.GuildStashOpen;
 
     /// <summary>Handles C→S <c>0x0171</c> (<see cref="InstanceItems.ExpeditionVendorRefreshId"/>, 2 bytes) while an
     /// Expedition vendor window is open.</summary>
@@ -613,7 +613,7 @@ public static class ExpeditionVendor
         if (!forceRefresh && stash.ModuleData(key) is { Length: > 0 } existingJson)
         {
             var loaded = DeserializeStock(existingJson, catalog);
-            if (loaded is { Count: > 0 })
+            if (loaded is not null)
                 return loaded;
         }
 

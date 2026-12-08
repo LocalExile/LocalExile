@@ -314,7 +314,8 @@ public static class ExpeditionRog
     public static async Task<bool> HandleDealDecisionAsync(Player player, byte[] bytes)
     {
         EnsureLoaded();
-        if (player.Closed || player.LeavingArea) return false;
+        if (!ExpeditionVendor.CanTransact(player) || ExpeditionVendor.GetActiveShop(player)?.Kind != ExpeditionVendor.VendorKind.Rog)
+            return false;
         if (!InstanceExpedition.TryReadRogDealDecision(bytes, out byte action, out _)) return false;
 
         var gate = GateOf(player);
