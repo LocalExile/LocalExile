@@ -55,7 +55,7 @@ public static partial class Game
             + GlacialCageTakenPct(m, now) + MistyReflectionDamageTaken(m, now) + (mineAuraTaken ?? StormblastDamageTaken(m, now))
             + (overTime ? maimTaken ?? (MaimDotTaken.TryGetValue(m, out var maim) ? maim.Strongest(now) : 0) : 0)
             + m.SpiderWebs.Taken(now)
-            + (chaos ? WitheredTaken(m, now) + HinderChaosDamageTakenPct(m, now) : 0)
+            + (chaos ? WitheredTaken(m, now) + VaalBlightChaosTaken(m, now) + HinderChaosDamageTakenPct(m, now) : 0)
             + m.Ignites.DamageTaken(now)
             + PerAilmentTypeTakenPct(m, now)
             + (m.HasCurses ? m.Curses.DamageTaken(now)
