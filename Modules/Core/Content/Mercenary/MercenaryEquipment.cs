@@ -437,6 +437,7 @@ public static class MercenaryEquipment
         stats[Stat.MaximumLifePlusPct] = stats.GetValueOrDefault(Stat.MaximumLifePlusPct) + difficulty;
         stats[Stat.DamagePlusPct] = stats.GetValueOrDefault(Stat.DamagePlusPct) + difficulty;
         if (area is not null) AddMapMercenaryStats(stats, area, foundInMap: true, allied: false);
+        MonsterModEffects.FoldArmourAndEvasion(stats);
         return new([], [], new MonsterModEffects(stats));
     }
 
@@ -643,6 +644,8 @@ public static class MercenaryEquipment
         var variety = Monsters.Find(kind.AlliedPath) ?? Monsters.Find(kind.Path);
         int varietyBaseLife = (variety is not null ? Monsters.BaseLife(variety, mercLevel) : null) ?? Math.Max(100, mercLevel * 45);
         int baseLife = Math.Max(1, ActorScale.Saturate((long)varietyBaseLife + stats.GetValueOrDefault(Stat.BaseMaximumLife)));
+        // "+X to Armour and Evasion Rating" adds X to each rating, for the panel and for combat alike.
+        MonsterModEffects.FoldArmourAndEvasion(stats);
         var modEffects = new MonsterModEffects(stats);
         uint maxLife;
         if (stats.GetValueOrDefault(Stat.KeystoneChaosInoculation) != 0)

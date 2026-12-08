@@ -2660,6 +2660,9 @@ public static partial class Game
             + Get(Stat.CombinedArmourAndEvasionRatingPlusPct);
         int armourPct = Get(Stat.PhysicalDamageReductionRatingPlusPct) + defencesPct;
         int evasionPct = Get(Stat.EvasionRatingPlusPct) + defencesPct;
+        // "+X to Armour and Evasion Rating" (the Vanguard Belt implicit, the bench and Jun belt crafts) is one stat that
+        // adds X to each rating.
+        long armourAndEvasion = Get(Stat.BasePhysicalDamageReductionAndEvasionRating);
         int luckyIfBlocked = Get(Stat.SpellAndAttackBlockChanceIsLuckyIfBlockedRecently) != 0 ? 1 : 0;
         long attackBlockLuck = (long)Get(Stat.BaseBlockLuck) + Get(Stat.AttackBlockLuck) + Get(Stat.BaseAttackBlockLuck) + luckyIfBlocked;
         long spellBlockLuck = (long)Get(Stat.BaseBlockLuck) + Get(Stat.SpellBlockLuck) + Get(Stat.BaseSpellBlockLuck) + luckyIfBlocked;
@@ -2696,8 +2699,8 @@ public static partial class Game
             NoDexterityEvasion: Get(Stat.KeystoneMagebane) != 0
                 || Get(Stat.GainNoInherentEvasionRatingPlusPctFromDexterity) != 0,
             SpellSuppressionPerFifteenDexterity: Get(Stat.KeystoneMagebane) != 0 ? 1 : 0,
-            Armour: Get(Stat.BasePhysicalDamageReductionRating), ArmourPct: armourPct,
-            Evasion: Get(Stat.BaseEvasionRating), EvasionPct: evasionPct,
+            Armour: Get(Stat.BasePhysicalDamageReductionRating) + armourAndEvasion, ArmourPct: armourPct,
+            Evasion: Get(Stat.BaseEvasionRating) + armourAndEvasion, EvasionPct: evasionPct,
             EvasionWhileMovingPct: Get(Stat.EvasionRatingPlusPctWhileMoving),
             EvasionPctPerTenIntelligence: Get(AttributeDefenceSources.EvasionPerTenIntelligence)
                 + Get(AttributeDefenceSources.MasteryEvasionPerTenIntelligence),
