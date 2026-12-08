@@ -255,9 +255,17 @@ public static partial class Game
                     stats[NonInstantAttackMore] = (int)Math.Clamp((long)attackMorePerCast * casts.Total, -100, 30);
                 if (casts.Expiry is double pastCast) StatsChangeIn(pastCast - now);
             }
-            if (GetIn(stats, Stat.ArmourPlusPctPerRetaliationUsedInPast10Seconds) != 0
-                && player.RecentEvents.CountIndexed(RetaliationUseHistory, now, RetaliationUseSeconds, 0).Expiry is double pastRetaliation)
-                StatsChangeIn(pastRetaliation - now);
+            // Written to the graph as well as the pools (like the stationary armour above), so a window opening or
+            // closing presents the panel and rebuilds the pools.
+            if (RechargeEvasion(player, sources, now) is var rechargeEvasion and not 0)
+                AddTo(stats, Stat.EvasionRatingPlusPct, rechargeEvasion);
+            if (GetIn(stats, Stat.ArmourPlusPctPerRetaliationUsedInPast10Seconds) != 0)
+            {
+                if (RetaliationArmour(player, sources, now) is var retaliationArmour and not 0)
+                    AddTo(stats, Stat.PhysicalDamageReductionRatingPlusPct, retaliationArmour);
+                if (player.RecentEvents.CountIndexed(RetaliationUseHistory, now, RetaliationUseSeconds, 0).Expiry is double pastRetaliation)
+                    StatsChangeIn(pastRetaliation - now);
+            }
             if (player.RecentEvents.NextExpiry(now) is double expiry) StatsChangeIn(expiry - now);
             if (player.ElementalAilments.NextChangeAt(now) is double ailment) StatsChangeIn(ailment - now);
             if (player.IncomingAilments.NextChangeAt(now) is double incoming) StatsChangeIn(incoming - now);
