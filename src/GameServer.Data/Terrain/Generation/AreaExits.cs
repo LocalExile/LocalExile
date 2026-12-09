@@ -78,7 +78,12 @@ public static class AreaExits
     public static List<PlacedTileObject> Objects(TerrainCache files, GenerationResult result)
     {
         var objects = AreaObjects.Transitions(files, result).Where(o => o.Type != WaypointType && !AreaObjects.IsEffect(o.Type)).ToList();
-        objects.AddRange(AreaObjects.RoomObjects(result, t => t != WaypointType && files.IsTransitionType(t)));
+        HashSet<PlacedRoom>? incursionRooms = null;
+        foreach (var record in result.Records)
+            if (record.FeatureRow == IncursionPastGeneration.FeatureRow)
+                foreach (var room in record.Rooms) (incursionRooms ??= new(ReferenceEqualityComparer.Instance)).Add(room);
+        objects.AddRange(AreaObjects.RoomObjects(result, t => t != WaypointType && files.IsTransitionType(t))
+            .Where(o => incursionRooms is null || o.SourceRoom is null || !incursionRooms.Contains(o.SourceRoom)));
         return objects;
     }
 
@@ -92,8 +97,10 @@ public static class AreaExits
     public static (List<PlacedExit> Exits, List<EntrancePoint> Entrances) Resolve(TerrainCache files, IReadOnlyList<DoodadRecord> records,
         IReadOnlyList<PlacedTileObject> objects, Func<int, int, bool>? usable = null)
     {
-        var links = Links(records);
-        var rooms = Rooms(files, records.SelectMany(r => r.Rooms), links);
+        var exitRecords = records.Any(r => r.FeatureRow == IncursionPastGeneration.FeatureRow)
+            ? records.Where(r => r.FeatureRow != IncursionPastGeneration.FeatureRow).ToList() : records;
+        var links = Links(exitRecords);
+        var rooms = Rooms(files, exitRecords.SelectMany(r => r.Rooms), links);
         return (Resolve(rooms, objects, usable), Entrances(rooms, objects, usable));
     }
 
