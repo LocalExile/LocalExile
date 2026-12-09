@@ -74,10 +74,18 @@ public static partial class Game
     static async Task MapRunCompleted(Player player, InstanceState instance, MapDevice.OpenMap run)
     {
         Console.WriteLine($"[gateway] {run.Owner} map run {run.Run} completed: {run.Area.Id}");
+        var present = Program.InGame.Keys.Where(c => ReferenceEquals(c.Instance, instance) && !c.Closed && !c.LeavingArea)
+            .ToList();
+        // The Divine Vessel captures the soul only for an owner who is in the map when its boss dies (the wiki's The
+        // Pantheon, Upgrading). Otherwise the vessel, used up when the map opened, stays empty.
         if (run.PantheonSoul is { } soul)
-            await DeliverCapturedSouls(player, run.Owner, soul.VesselItemId);
-        foreach (var member in Program.InGame.Keys.Where(c => ReferenceEquals(c.Instance, instance)
-            && !c.Closed && !c.LeavingArea && !c.Character.LeagueQuestFlags.Contains(1037)))
+        {
+            if (present.Any(c => string.Equals(CharacterName(c), run.Owner, StringComparison.OrdinalIgnoreCase)))
+                await DeliverCapturedSouls(player, run.Owner, soul.VesselItemId);
+            else
+                Console.WriteLine($"[gateway] {run.Owner} was not in {run.Area.Id}: the Divine Vessel captured no soul");
+        }
+        foreach (var member in present.Where(c => !c.Character.LeagueQuestFlags.Contains(1037)))
         {
             try { await SetLeagueQuestFlags(member, [1037]); }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
@@ -113,7 +121,7 @@ public static partial class Game
 
     const string PendingSoulsKey = "pantheon.pendingSouls";
 
-    // A guest can finish the owner's map while the owner is offline or has both inventories full.
+    // The owner can have both inventories full when the soul is captured.
     // Keep undelivered vessels in the character save until the owner makes space and opens the device.
     public static async Task DeliverCapturedSouls(Player context, string ownerName, string? captured = null)
     {

@@ -174,7 +174,7 @@ public static partial class Game
         MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
         bool? cursedBeforeHit = null, bool physicalHit = true, bool attackHit = false, bool exerted = false,
-        bool? ownHit = null)
+        bool? ownHit = null, ulong impaleToken = 0)
     {
         if (target.Invulnerable || LabyrinthTrials.BleedingBuffRow is not ushort row) return null;
         // Elemental Overload: the ailment is not from a critical strike, so it rolls the hit's chance and aggravate.
@@ -212,7 +212,8 @@ public static partial class Game
         if (playerOwned)
         {
             InflictedLocked(player, target, AilmentType.Bleed, now + settings.Seconds / target.Bleeds.ExpiryRate);
-            if (target.Hostile) player.RecentEvents.Record(StatConditions.BledEnemy, now);
+            if (target.Hostile)
+                player.RecentEvents.Record(StatConditions.BledEnemy, now);
             if (player.Pools.ChillsUnchilledEnemiesOnBleed
                 && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) == 0)
             {
@@ -223,6 +224,8 @@ public static partial class Game
                         countAsInflicted: true, playerStats: stats, recoverOnNewChill: ownHit ?? playerOwned);
             }
         }
+        if (impaleToken != 0 && target.Hostile)
+            ApplyViciousSkeweringOnBleed(target, playerStats ?? StatSourceValues(player), impaleToken);
         // Rupture Support: the critical strike that inflicted this bleeding also ruptures the target.
         if (critical && settings.RupturePercent > 0)
         {
@@ -269,9 +272,10 @@ public static partial class Game
     static void BleedOnHitLocked(ProjectileSession session, uint id, SpawnedMonster target,
         MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
-        bool? cursedBeforeHit = null, bool physicalHit = true, bool attackHit = false, bool? ownHit = null) =>
+        bool? cursedBeforeHit = null, bool physicalHit = true, bool attackHit = false, bool? ownHit = null,
+        ulong impaleToken = 0) =>
         QueueDotBuff(session, BleedOnHitLocked(session.Player, id, target, settings, critical, now, reflect, playerOwned,
-            playerStats, skillStats, cursedBeforeHit, physicalHit, attackHit, ownHit: ownHit),
+            playerStats, skillStats, cursedBeforeHit, physicalHit, attackHit, ownHit: ownHit, impaleToken: impaleToken),
             BleedingLog(id, target, critical, now));
 
     /// <summary>A bleeding monster's mitigation: its physical damage over time taken (resistance, damage taken, Pride;

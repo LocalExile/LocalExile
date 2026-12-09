@@ -199,8 +199,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   The client's side of Sirus (his action classes and the rows that pick his art) is in
   [game/sirus-client](../docs/game/sirus-client.md).
 - Dominus (Upper Sceptre of God): both forms fight to the end without a client crash (live 2026-11-05).
-  He swings `DominusLightningSlam` (bond, mark and souls effects are skipped); a far boss is created asleep and
-  woken when the player comes near. Code: `MavenNucleus.CombatEffect`, `SpawnMonster`.
+  He swings `DominusLightningSlam` (bond, mark and souls effects are skipped, and his Chilling Bond raises no
+  generic totem: #1952); a far boss is created asleep and woken when the player comes near. Code:
+  `MavenNucleus.CombatEffect`, `MonsterTotemOf`, `SpawnMonster`.
   Docs: [11](../docs/protocol/11-skills.md) §6.
 
 ## Partly working
@@ -274,7 +275,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   its strongest no-cooldown attack (Smite included) and uses cooldown set-up skills when ready. Cyclone is not in its kit.
   Its strikes release their follow-ups (Frost Blades, Lightning Strike, Molten Strike, Wild Strike, Elemental Hit),
   its projectiles fly at their row's speed, Frost Bomb is a pulsing crystal and spells are cast in place; its other
-  spells use the generic area and projectile shapes. Verified live on 3.29.3d.
+  spells use the generic area and projectile shapes. Companion auras apply gear aura area, per-aura effect, pool
+  bonuses (defences, resistances, speed, crit), and clear Blasphemy hexes when enemies leave range. Verified live on
+  3.29.3d.
   Docs: [league encounters](../docs/game/league-encounters.md).
 - Ritual: maps and Act 2 campaign altars, waves, Tribute, Favour window, Vessels, Scarabs, Atlas, and Omens.
   Docs: [league encounters](../docs/game/league-encounters.md).

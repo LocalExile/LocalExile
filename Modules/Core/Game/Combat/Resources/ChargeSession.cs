@@ -215,7 +215,8 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         StepWithActiveRules(now, stats, weapon, alive, moving, inTown, rng, mineDetonatedRecently, channelling, null);
 
     internal StepResult StepWithActiveRules(double now, Func<uint, int>? stats, Func<WeaponProfile> weapon, bool alive, bool moving,
-        bool inTown, Random rng, bool mineDetonatedRecently, bool channelling, ItemEffectRules.ActorActiveRules? activeRules)
+        bool inTown, Random rng, bool mineDetonatedRecently, bool channelling, ItemEffectRules.ActorActiveRules? activeRules,
+        bool channellingSpell = false)
     {
         var log = new List<string>();
         double elapsed = double.IsNaN(lastStep) ? 0 : Math.Max(0, now - lastStep);
@@ -231,7 +232,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
             if (!inTown)
                 foreach (var gain in timers.Advance(elapsed, Observed, now - LastHitAt <= RecentlySeconds, moving, rng,
                              mineDetonatedRecently, type => now - lastLost[(int)type] <= RecentlySeconds, channelling,
-                             ChargeGains.PeriodicsFor(Owner)))
+                             ChargeGains.PeriodicsFor(Owner), channellingSpell))
                     Apply(gain, now, rng, log);
         }
         return Finish(now, log, rng);

@@ -62,7 +62,7 @@ public static partial class Game
                 + m.Curses.DelayedStat(Stat.EnemiesPacifiedByYouTakePlusPctDamage, now) : 0)
             + MaledictionPct(m, now)
             + BrandMonsterTakenPctLocked(m)
-            + SurveillanceTakenPct(m) + BannerDamageTaken(m)
+            + SurveillanceTakenPct(m) + BannerDamageTaken(m) + FreezeDamageTakenPct(m, now) + SabotageMineTakenPct(m)
             + (m.Life * 2L <= m.MaxLife ? m.Curses[Stat.DamageTakenPlusPctOnLowLife] : 0))
         * MonsterToughnessFactor(m.Effects) * (hit ? EnemyFortificationHitFactor(m, now) : 1);
 
@@ -88,6 +88,68 @@ public static partial class Game
         double total = 0;
         foreach (var (_, value) in monster.SourceValues(SurveillanceDamageTaken)) total += value;
         return total;
+    }
+
+    // Cold Mastery: permanent increased damage taken for each second the player has frozen it, up to 50%. Per player: the
+    // percent banked by earlier freezes and the freeze that runs now, which counts only its elapsed time. It is kept on
+    // the monster for its life, so it outlasts the player leaving the instance. A freeze removed early still counts to
+    // the end of its duration.
+    readonly record struct FrozenBy(uint Source, double Banked, double From, double Until, int PctPerSecond)
+    {
+        public double Pct(double now) => Math.Min(FreezeDamageTakenCap,
+            Banked + Math.Max(0, Math.Min(now, Until) - From) * PctPerSecond);
+    }
+    sealed class FreezeHistory
+    {
+        public readonly Lock Gate = new();
+        public volatile FrozenBy[] Entries = [];
+    }
+    const double FreezeDamageTakenCap = 50;
+    static readonly RuleTable<SpawnedMonster, FreezeHistory> FrozenByPlayers = new();
+    // Set by the first Cold Mastery freeze, so every hit and damage over time tick skips the table until one exists.
+    static volatile bool AnyFrozenByPlayers;
+
+    static void AccrueFreezeDamageTaken(SpawnedMonster m, uint source, int pctPerSecond, double from, double until)
+    {
+        if (until <= from) return;
+        AnyFrozenByPlayers = true;
+        var history = FrozenByPlayers.GetOrCreateValue(m);
+        lock (history.Gate)
+        {
+            var current = history.Entries;
+            for (int i = 0; i < current.Length; i++)
+            {
+                if (current[i].Source != source) continue;
+                var earlier = current[i];
+                var updated = new FrozenBy[current.Length];
+                Array.Copy(current, updated, current.Length);
+                // An overlapping refreeze continues the running one, so the overlap counts once.
+                updated[i] = new(source, earlier.Pct(from), from,
+                    from <= earlier.Until ? Math.Max(until, earlier.Until) : until, pctPerSecond);
+                history.Entries = updated;
+                return;
+            }
+            var added = new FrozenBy[current.Length + 1];
+            Array.Copy(current, added, current.Length);
+            added[current.Length] = new(source, 0, from, until, pctPerSecond);
+            history.Entries = added;
+        }
+    }
+
+    static double SabotageMineTakenPct(SpawnedMonster monster)
+    {
+        if (!monster.HasSourceValues) return 0;
+        double total = 0;
+        foreach (var (_, value) in monster.SourceValues(SabotageMineDamageTaken)) total += value;
+        return total;
+    }
+
+    static double FreezeDamageTakenPct(SpawnedMonster monster, double now)
+    {
+        if (!AnyFrozenByPlayers || !FrozenByPlayers.TryGetValue(monster, out var history)) return 0;
+        double total = 0;
+        foreach (var by in history.Entries) total += by.Pct(now);
+        return Math.Min(FreezeDamageTakenCap, total);
     }
 
     /// <summary>Yoke of Suffering: "Enemies take X% increased Damage for each type of Ailment you have inflicted on them".
@@ -451,7 +513,7 @@ public static partial class Game
     /// <summary>The area of effect modifier a hit's shock spreads by (SkillArea.Modifier): the player's panel total
     /// skill_area_of_effect_+% (which holds the player's base form, so that is left out, as AreaPlayerStats does) and the
     /// skill's own stats.</summary>
-    static uint AilmentThresholdOf(SpawnedMonster monster)
+    internal static uint AilmentThresholdOf(SpawnedMonster monster)
     {
         uint baseLife = monster.MaxLifeWithoutParty ?? monster.MaxLife;
         double scale = MonsterAilmentThresholdScaling;
@@ -964,6 +1026,8 @@ public static partial class Game
                 player.RecentEvents.Record(StatConditions.FrozeEnemy, now);
                 if (m.Hostile)
                 {
+                    if (Player(Stat.PermanentDamagePlusPctPerSecondOfFreeze) is > 0 and var perSecond)
+                        AccrueFreezeDamageTaken(m, player.Id, perSecond, Math.Max(effect.From, now), effect.Until);
                     ApplyPolaricFrostOnFreezeLocked(player, m, now);
                     GainFromAttackAilmentLocked(player, attackGains.FreezeEndurance,
                         ChargeType.Endurance, EnduranceOnAttackFreeze);
@@ -1022,6 +1086,11 @@ public static partial class Game
             && RandomRolls.Chance(ActorScale.Saturate(chanceToTaunt), 100, random))
             ApplyPlayerTauntLocked(player, m, now, TauntSeconds(Attacker));
         HitDebuffsOnHitLocked(m, name => Player(name) + Skill(name), spell, critical, now, random);
+        // Retaliation Mastery: "Retaliation Skills Debilitate Enemies for 3 seconds on Hit".
+        if (Player(Stat.RetaliationSkillsDebilitateOnHitMs) is > 0 and int debilitateMs && (ownHit ?? playerHit)
+            && m is { Hostile: true, Invulnerable: false } && (sourceEffect >= 0 || sourceSkill != 0)
+            && SkillsFor(player).IsRetaliation(sourceEffect >= 0 ? sourceEffect : SupportedSkill(player, sourceSkill).Effect))
+            ApplyDebilitateLocked(player, targetId, m, now, debilitateMs / 1000d);
         if ((ownHit ?? playerHit) && m.Hostile && !m.Invulnerable && m.Rarity is (MonsterRarity.Rare or MonsterRarity.Unique)
             && RandomRolls.Chance(Player(Stat.ApplyCoveredInAshToAttackerOnHitPctVsRareOrUniqueEnemy), 100, random))
         {

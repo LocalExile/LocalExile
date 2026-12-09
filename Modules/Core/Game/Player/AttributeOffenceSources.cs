@@ -29,9 +29,42 @@ public static class AttributeOffenceSources
         (Stat.ProjectileDamagePlusPctPer16Dexterity, Stat.ProjectileDamagePlusPct, 1, 16),
     ];
 
+    sealed record Table(object Rows, (uint Input, uint Output, int Attribute, int Group, double Scale)[] Rules);
+    static Table _table = new(new object(), []);
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<LeagueRuntime, Table> _leagueTables = new();
+
+    static (uint Input, uint Output, int Attribute, int Group, double Scale)[] FromTable(LeagueRuntime? league)
+    {
+        var rows = GameData.FxPerAttributeFor(league);
+        if (rows.Count == 0) return [];
+        bool perLeague = GameData.HasFxOverlays && league is not null;
+        var cached = perLeague && _leagueTables.TryGetValue(league!, out var lCached) ? lCached : Volatile.Read(ref _table);
+        if (ReferenceEquals(cached.Rows, rows)) return cached.Rules;
+        var rules = new List<(uint, uint, int, int, double)>();
+        int unknown = 0;
+        foreach (var row in rows)
+        {
+            int attribute = row.Attribute switch { "strength" => 0, "dexterity" => 1, "intelligence" => 2, _ => -1 };
+            if (attribute >= 0 && row.Every > 0 && double.IsFinite(row.Scale) && Program.Stats.Key(row.Stat) is uint input && Program.Stats.Key(row.CountsAs) is uint output)
+                rules.Add((input, output, attribute, row.Every, row.Scale));
+            else unknown++;
+        }
+        if (!perLeague && rows.Count > 0)
+            Console.WriteLine($"[rules] {rules.Count} per-attribute stat(s) from the fx tables" +
+                (unknown > 0 ? $"; {unknown} left out" : ""));
+        var built = new Table(rows, [.. rules]);
+        if (perLeague) _leagueTables.AddOrUpdate(league!, built);
+        else Volatile.Write(ref _table, built);
+        return built.Rules;
+    }
+
     // Apply once to a fresh qualified source sum, before pools, skill snapshots and panels consume it.
     public static void Apply(Dictionary<uint, int> sources, StatCatalog stats,
-        int strength, int dexterity, int intelligence)
+        int strength, int dexterity, int intelligence) =>
+        Apply(sources, stats, strength, dexterity, intelligence, GameData.CurrentLeague());
+
+    internal static void Apply(Dictionary<uint, int> sources, StatCatalog stats,
+        int strength, int dexterity, int intelligence, LeagueRuntime? league)
     {
         int[] attributes = [Math.Max(0, strength), Math.Max(0, dexterity), Math.Max(0, intelligence)];
         Dictionary<uint, long> added = [];
@@ -39,6 +72,15 @@ public static class AttributeOffenceSources
             if (input is var coefficient && sources.TryGetValue(coefficient, out int value)
                 && value != 0 && output is var target)
                 added[target] = added.GetValueOrDefault(target) + (long)value * (attributes[attribute] / group);
+        foreach (var (input, output, attribute, group, scale) in FromTable(league))
+            if (sources.TryGetValue(input, out int value) && value != 0)
+            {
+                int groups = attributes[attribute] / group;
+                if (groups == 0) continue;
+                added[output] = added.GetValueOrDefault(output) + (scale == 1
+                    ? (long)value * groups
+                    : (long)Math.Round(value * scale * groups, MidpointRounding.AwayFromZero));
+            }
         foreach (var (key, value) in added)
             sources[key] = (int)Math.Clamp((long)sources.GetValueOrDefault(key) + value, int.MinValue, int.MaxValue);
     }

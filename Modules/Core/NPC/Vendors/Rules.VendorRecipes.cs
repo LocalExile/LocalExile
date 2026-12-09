@@ -25,6 +25,14 @@ sealed partial class VendorRecipes
     readonly Dictionary<string, ItemCatalog.BaseType> _byId;
     readonly Dictionary<string, ItemCatalog.BaseType> _byName;
     readonly Dictionary<int, (ItemCatalog.BaseType Type, int Variant, ItemCatalog.GemType Gem)> _hungryLoopGems = [];
+    readonly ItemCatalog.BaseType? _hiddenItem;
+    readonly ushort _randomScarabText;
+
+    /// <summary>ContentData key of a "A random Scarab" offer placeholder: the scarab ids it cannot become ('|'-joined, the
+    /// three-scarab recipe's inputs). The scarab is drawn when the sale is accepted (<see cref="Reveal"/>).</summary>
+    internal const string RandomScarabKey = "Vendors/RandomScarab";
+
+    internal static bool IsRandomScarab(Item item) => item.ContentData?.ContainsKey(RandomScarabKey) == true;
 
     public VendorRecipes(ItemCatalog catalog, string folder = "data") : this(catalog, folder, null, null) { }
 
@@ -98,6 +106,12 @@ sealed partial class VendorRecipes
             if (Exact($"Metadata/Items/Currency/KalguuranRune{i}") is { } from && Exact($"Metadata/Items/Currency/KalguuranRune{i + 1}") is { } to)
             { _upgrades[from.Hash] = to.Hash; _upgradeCosts[from.Hash] = 5; }
 
+        // The vendor window shows a random scarab as the client's "Hidden Item" with the text "A random Scarab".
+        _hiddenItem = Exact("Metadata/Items/MicrotransactionCurrency/HiddenItem1x1");
+        // The Imprint sends the row + 1 (0 = no text): the row itself showed the one before it, "A random Map" (live).
+        _randomScarabText = ClientTables.TableOrNull("ClientStrings")?.First("Id", "HiddenItemScarab") is { } text
+            ? (ushort)(text.Index + 1) : (ushort)0;
+
         IReadOnlyList<ClientRow> Read(string name) => ClientTables.TableOrNull(name) ?? (IReadOnlyList<ClientRow>)[];
     }
 
@@ -129,7 +143,7 @@ sealed partial class VendorRecipes
             foreach (var (entry, used) in taken) entry.Left -= used;
             cursor = probe;
             anyConverted = true;
-            rewards.Add(scarab.Item);
+            rewards.Add(RandomScarab(scarab.Item, excluded.Items.Keys));
             recipes.Add("three scarabs for a different scarab");
         }
         if (!anyConverted) return;
@@ -139,6 +153,42 @@ sealed partial class VendorRecipes
             rewards.Add(entry.Item with { StackSize = (ushort)entry.Left });
             entry.Left = 0;
         }
+    }
+
+    /// <summary>The offer shows a random scarab, not the one drawn for the quote (poewiki, 3.13.0: recipe outputs stay hidden
+    /// until the trade is complete); <paramref name="drawn"/> only when the client data has no placeholder.</summary>
+    Item RandomScarab(Item drawn, IEnumerable<string> excluded) =>
+        _hiddenItem is null || _randomScarabText == 0 ? drawn : ItemCatalog.Create(_hiddenItem) with
+        {
+            ImprintText = _randomScarabText,
+            ContentData = new Dictionary<string, string> { [RandomScarabKey] = string.Join('|', excluded) },
+        };
+
+    /// <summary>The rewards paid at acceptance: each random scarab placeholder becomes a scarab drawn now, other than the
+    /// ids it records, stacked by type. Throws when the pool gives none (it gave one for the quote).</summary>
+    public IReadOnlyList<Item> Reveal(IReadOnlyList<Item> rewards, Random rng)
+    {
+        var paid = new List<Item>(rewards.Count);
+        var drawn = new Dictionary<uint, int>();
+        foreach (var reward in rewards)
+        {
+            if (reward.ContentData?.GetValueOrDefault(RandomScarabKey) is not { } ids) { paid.Add(reward); continue; }
+            var excluded = new DropWeights();
+            foreach (string id in ids.Split('|', StringSplitOptions.RemoveEmptyEntries)) excluded.Items[id] = 0;
+            var scarab = _scarabDrops.Scarab(rng, level: 0, mods: null, factors: excluded)
+                ?? throw new InvalidOperationException("The vendor has no scarab to give. Review the vendor's offer again.");
+            drawn[scarab.Item.TypeHash] = drawn.GetValueOrDefault(scarab.Item.TypeHash) + 1;
+        }
+        foreach (var (hash, count) in drawn.OrderBy(p => p.Key))
+        {
+            var type = _catalog.ByHash(hash)!;
+            for (int left = count; left > 0;)
+            {
+                int n = Math.Min(left, type.MaxStack); left -= n;
+                paid.Add(ItemCatalog.Create(type) with { StackSize = (ushort)n });
+            }
+        }
+        return paid;
     }
 
     ItemCatalog.BaseType? Exact(string idOrName) =>
@@ -476,6 +526,14 @@ sealed partial class VendorRecipes
                 entry.Left = 0;
             }
         }
+
+        // Veiled Scarab (poewiki: "became a random scarab when right-clicked or vendored"): each one sold is one random
+        // scarab of the drop pool, as its right-click reveal (Game.DrawStacked), drawn when the sale is accepted.
+        bool veiledSold = false;
+        foreach (var veiled in pool.Where(i => i.Left > 0 && i.Type.Id == Game.VeiledScarab))
+            for (; veiled.Left > 0 && _scarabDrops.Scarab(rng) is { } scarab; veiled.Left--, veiledSold = true)
+                rewards.Add(RandomScarab(scarab.Item, []));
+        if (veiledSold) recipes.Add("Veiled Scarabs for random scarabs"); // none drawn: the generic price applies
 
         ScarabRecipes(pool, rewards, recipes, rng);
         FlaskRecipes(pool, rewards, recipes, rng, Has, Spend);

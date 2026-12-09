@@ -667,7 +667,9 @@ public static partial class Game
                     inTown: InTown(player), AreaRng(player),
                     mineDetonatedRecently: player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player)),
                     channelling: player.PaidChannel is { } payment && ChannelPaymentActionCurrent(player, payment, now),
-                    activeRules: PlayerActiveEffectRulesOf(player));
+                    activeRules: PlayerActiveEffectRulesOf(player),
+                    channellingSpell: player.PaidChannel is { } spellPayment && CastingSpell(player, spellPayment.Effect)
+                        && ChannelPaymentActionCurrent(player, spellPayment, now));
                 bool held = session.AnyPresentationHeld(now);
                 presentationPending = ChargePresentationPending(session, now);
                 ChargeSideEffectsLocked(player, session, now);

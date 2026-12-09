@@ -24,14 +24,7 @@ public static partial class Game
                 Automation(player).Packets.Add(new([], $"player life {life} (flask)", FlaskOutputPool.Life));
             }
         }
-        if (local.GetValueOrDefault(Stat.LocalFlaskGainChargesConsumedAsVaalSoulsOnUse) == 0
-            || player.VaalSoulsRetired || player.VaalPreventionUntil > VaalResourceTime(player)
-            || VaalImmortalCallActive(player, now)
-            || SoulGainPreventedByStats(CharacterPlayerStats(player))) return false;
-        RefreshVaalSouls(player);
-        int gained = 0;
-        while (gained < spent && player.VaalSouls.Gain()) gained++;
-        return gained > 0;
+        return ApplyVaalSoulsOnFlaskUseLocked(player, local, spent, now);
     }
 
     static void AccrueUtilityFlaskDamage(Player player, double now)

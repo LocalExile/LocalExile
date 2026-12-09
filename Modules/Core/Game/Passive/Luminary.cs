@@ -123,18 +123,21 @@ public static partial class Game
         return list;
     }
 
-    /// <summary>Scales a mercenary's non-curse aura stat values by <paramref name="nonCurseAuraEffectPct"/> (e.g. +50%
-    /// from Bestowed Knighthood).</summary>
+    /// <summary>Scales a mercenary's non-curse aura stat values and pool bonus by <paramref name="nonCurseAuraEffectPct"/>
+    /// (e.g. +50% from Bestowed Knighthood), preserving boolean immunity flags and matching <see cref="AuraCatalog"/> rounding.</summary>
     public static PlayerMinions.Aura ScaleCompanionNonCurseAura(PlayerMinions.Aura aura, int nonCurseAuraEffectPct)
     {
         if (nonCurseAuraEffectPct == 0) return aura;
-        double factor = Math.Max(0, 1 + nonCurseAuraEffectPct / 100.0);
         var scaled = aura.Stats
-            .Select(s => (s.Key, (int)Math.Round(s.Value * factor, MidpointRounding.AwayFromZero)))
+            .Select(s => (s.Key, AuraCatalog.ScaleAuraStat(aura.EffectId, s.Key, s.Value, nonCurseAuraEffectPct)))
             .ToArray();
+        var scaledPool = aura.PoolBonus is { } pool
+            ? AuraCatalog.ScaleAuraPoolBonus(aura.EffectId, pool, nonCurseAuraEffectPct)
+            : null;
         return aura with
         {
             Stats = scaled,
+            PoolBonus = scaledPool,
             BuffValues = aura.BuffValues is null ? null : [.. scaled.Select(s => unchecked((uint)s.Item2))],
         };
     }

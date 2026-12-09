@@ -219,7 +219,7 @@ public static partial class Game
         void Include(PlayerMinions.Aura candidate)
         {
             string family = AuraCatalog.Family(candidate.EffectId);
-            long strength = candidate.Stats.Sum(stat => (long)stat.Value);
+            long strength = SharedAuraStrength(family, candidate.Stats, candidate.PoolBonus);
             strongest ??= new(StringComparer.Ordinal);
             if (!strongest.TryGetValue(family, out var current) || strength > current.Strength)
                 strongest[family] = (candidate, strength);

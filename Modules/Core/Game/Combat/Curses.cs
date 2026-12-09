@@ -174,6 +174,7 @@ public static partial class Game
             ?? (skillSource is { Active: true } ? CaptureGemSourceLifetimeLocked(player, skillSource) : null);
         int sourceEffect = transferred?.SkillEffect ?? (skillSource is { Active: true } ? skillSource.Effect : 0);
         int damageTaken = GolemStat(playerStats, Stat.EnemiesDamageTakenPlusPctWhileCursed);
+        int hinder = Get(Stat.EnemiesYouCurseHave15PctHinder) != 0 ? 15 : 0;
         bool preventsCritical = Get(definition.Mark ? Stat.MarkedEnemiesCannotDealCriticalStrikes : Stat.HexedEnemiesCannotDealCriticalStrikes) != 0;
         int limit = curseLimit ?? CurseLimit(player, playerStats);
         int expandedCapacity = additionalCapacity > 0 ? ActorScale.Saturate((long)limit + additionalCapacity) : 0;
@@ -201,6 +202,7 @@ public static partial class Game
         bool preventsRegeneration = definition.Mark && Get(Stat.MarkedEnemiesCannotRegenerateLife) != 0;
         if (aura && monster.Curses.All.GetValueOrDefault((caster, effect)) is { Aura: true } existing
             && existing.Skill == skill && existing.ExpandedCapacity == expandedCapacity && existing.CursedDamageTaken == damageTaken
+            && existing.HinderPct == hinder
             && existing.PreventsCriticalStrikes == preventsCritical && existing.IgnoresLimit == ignoresLimit
             && existing.PreventsLifeRegeneration == preventsRegeneration
             && existing.EffectMagnitude is { } old && old.Increased == increased && old.More == more
@@ -232,6 +234,7 @@ public static partial class Game
             ExpandedCapacity = expandedCapacity,
             IgnoresLimit = ignoresLimit,
             CursedDamageTaken = damageTaken,
+            HinderPct = hinder,
             PreventsCriticalStrikes = preventsCritical,
             PreventsLifeRegeneration = preventsRegeneration,
             TransferChance = definition.Mark ? Get(Stat.YourMarksTransferToNearbyEnemiesOnDeathPctChance) : 0,

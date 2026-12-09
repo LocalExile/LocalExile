@@ -176,6 +176,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Buffs. Docs: [11](../docs/protocol/11-skills.md) Â§12.
 - Warcry admission restriction (#297). Docs: [11](../docs/protocol/11-skills.md) Â§10b.
 - A lockstep player is held for a warcry's cast time over warcry speed, as long as the cry takes.
+- A lockstep player's held channel starts again once a stun, freeze or position correction that ended it is over.
 - Own-aura restriction (#304). Docs: [11](../docs/protocol/11-skills.md) Â§10c.
 - Spell skills deal no damage (#293). Docs: [20](../docs/protocol/20-damage.md) Â§2g.
 - Spells are released at the cast animation's contact keyframe. Docs: [11](../docs/protocol/11-skills.md) Â§9.
@@ -199,6 +200,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Opt-in compiled quantity formulas (`Formula`, `Quantities`, `fx_quantities`) preserve retail C# defaults under
   `formula = 'code'` and allow league-scoped runtime overrides with `float32`, IEEE-754 double division, and bounded
   parser depth (28 live-wired formulas verified against C# parity and Gateway tests).
+- Audited modifier tables (`fx_modifiers`, `fx_aliases`, `fx_per_attribute`, `fx_item_local`, `fx_aura_effects`) and
+  league-scoped overlays drive conditional stats, charge scaling, aura effects, aliases, per-attribute stats,
+  slot-gated item local stats and area modifiers (verified against world.db and Gateway tests).
 - Warden shocks, failed freezes and ignite replacement now use their own ailment rules. See the combat roadmap.
 - Surveillance increases damage taken around each living totem. Replacing or moving a totem updates its own affected area.
 
@@ -256,6 +260,40 @@ Part of [Status](../Status.md); what to build next in this area is in
   other effects such as Maloney's Mechanism and Snipe. Its own triggers cannot charge another Manaforged link.
   Supported arrow-rain skills release through their normal landing and damage rules when triggered.
 - Mark Mastery blinds around the live marked enemy in offline tests, using the server's 35-cell nearby blind reach.
+- Passive tree effects that run on the server but are not checked in game yet:
+  Recovery Mastery's chance to recover all Life rolls on each kill.
+  Recovery Mastery pays out its Life regeneration rate every 4 seconds instead of regenerating it.
+  Armour and Evasion Mastery regenerates 1% of Armour and Evasion as Life over 1 second every 4 seconds.
+  Elemental Mastery stops critical strikes against you from always inflicting elemental ailments.
+  Curse Mastery reduces the extra damage you take from critical strikes by cursed enemies.
+  Caster Mastery opens nearby chests on spell cast and grants Power Charges while channelling a spell.
+  Chaos Mastery takes its share of maximum Life and Energy Shield on Chaos skill use, keeping 1 Life.
+  Reservation Mastery's increased duration applies to non-curse aura skills.
+  Mace Mastery's double damage chance applies to the default attack and area attack skills that take longer than
+  1 second; Molten Strike's melee hit, totem, mirage warrior and projectile attacks do not roll it yet.
+  Mace Mastery crushes enemies on hit with maces and sceptres.
+  Stun Mastery grants Adrenaline when you are stunned, for a time scaled by the stun duration.
+  Stun Mastery stops hits against you from being critical strikes if you were stunned recently.
+  Sword Mastery makes off hand accuracy equal to main hand accuracy while wielding a sword.
+  Attack Mastery removes damaging ailments on stance change and adds its stance skill cooldown.
+  Retaliation Mastery's cost efficiency, debilitate on hit and random usable retaliation skill apply.
+  Arsenal of Vengeance makes damaging retaliation skills usable on every sixth enemy hit.
+  Armour and Energy Shield Mastery recovers 5% of Energy Shield over 1 second on enemy physical hits.
+  Leech Mastery recoups 25% of damage taken as Life after Leech was removed by filling Life recently.
+  Spell Suppression Mastery changes suppression chance and prevented damage per hit suppressed recently.
+  Evasion and Energy Shield Mastery grants its Evasion Rating for 2 seconds after Energy Shield recharge starts.
+  Retaliation Mastery raises Armour for each different retaliation skill used in the past 10 seconds.
+  Physical Mastery's increased Physical Damage applies to hits of skills that cost Life, not their damage over time.
+  Cold Mastery makes enemies permanently take increased damage for each second you froze them, up to 50% per player.
+  Curse Mastery hinders enemies you curse with 15% reduced Movement Speed.
+  Mine Mastery makes each armed mine raise damage taken and lower damage dealt by enemies near it, up to 10%.
+  Elemental Mastery's chance to deal 300% of Physical Damage as a random element rolls on each hit that picks a random
+  element (attacks, skill, totem and mirage hits), not on kill explosions or warcries.
+  Mace Mastery gives Culling Strike to stunning hits of the default attack and area skills (spells too), not yet
+  to Molten Strike's melee hit, totem, mirage warrior or projectile hits.
+  Stun Mastery has a 25% chance to stun nearby enemies when you are stunned.
+- Life recovery that outpaces Righteous Fire, damaging ailments, ground degeneration or Blood Rage keeps Full Life.
+  Righteous Fire and the damaging ailments are not checked in game yet.
 - Weapon-local Bloodseeker instant Life leech, Elder life gained against blinded enemies and culling against bleeding
   enemies, and Nametaker critical multiplier and instant leech follow the hand that makes the hit.
 - Replica Innsbury Edge supplies its local Withered chance to accepted weapon hits on the server. Live checks pending.
@@ -339,6 +377,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md) Â§10.
 - Split Arrow and Spark gain extra projectiles from their helmet enchants. Split Arrow of Splitting gains split
   targets, including with Arrow Nova. Verified with +2 helmets in Predictive and Lockstep (3.29.3d).
+- Toxic Rain gains an extra pod from its helmet enchant while the helmet is worn (5 to 6 pods, checked live with the
+  Toxic Rain gem and with the Toxic Rain triggered by Replica Lioneye's Paws). Not checked: the transfigured Toxic Rain
+  gems and Royale Toxic Rain (which cannot be obtained), which share the rule.
 - Dual Strike applies its full-life damage and critical chance to each target at contact.
 - Multi-strike skills (Double Strike): each strike is its own hit, sharing one critical roll. Either Impaling strike
   can reflect stored physical damage to nearby enemies on a kill.
@@ -410,6 +451,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   further skill-specific inputs and native checks remain open (#368).
 - Projectile framework: one 30 Hz runtime for gem and bow projectiles. Fork sends its two children at the client's
   -/+ 45 degrees.
+  Frostbolt's acceleration affects its flight distance and contact timing.
   Docs: [framework](../docs/game/projectile-framework.md), [client research](../docs/re/012-projectile-execution.md).
 - Wall of Force intercepts allied projectiles until expiry or depletion, supplies a same-side chain, and keeps the
   wall's damage penalty on the flight.

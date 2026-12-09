@@ -666,6 +666,7 @@ public static partial class Game
                 double now = AreaTime(player);
                 double flight = PlacedFlightSeconds(admission.Mine, Get);
                 var stats = PlacedObjectStats(admission.Mine, flight);
+                AddPlacedInvulnerableStats(playerStats, admission.Mine, stats);
                 var bytes = new WorldRecordBuilder(player, worldAdmission);
                 bool committed = false;
                 bool spectralTrap = !admission.Mine

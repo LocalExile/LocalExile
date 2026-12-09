@@ -182,8 +182,62 @@ public static class AuraCatalog
         PerAuraEffectPctFor(aura.EffectId, sources);
 
     /// <summary>One aura's own named effect term from the caster's raw sources, by effect id.</summary>
-    public static int PerAuraEffectPctFor(string effectId, IReadOnlyDictionary<uint, int> sources) =>
-        PerAuraEffectStats.TryGetValue(Family(effectId), out uint key) ? sources.GetValueOrDefault(key) : 0;
+    public static int PerAuraEffectPctFor(string effectId, IReadOnlyDictionary<uint, int> sources)
+    {
+        string family = Family(effectId);
+        long effect = PerAuraEffectStats.TryGetValue(family, out uint key) ? sources.GetValueOrDefault(key) : 0;
+        var table = GameData.HasFxOverlays ? AuraEffectTableFor(GameEvents.CurrentLeague()) : Volatile.Read(ref _tableEffectStats);
+        if (table.TryGetValue(family, out var more))
+            foreach (uint stat in more) effect += sources.GetValueOrDefault(stat);
+        return ActorScale.Saturate(effect);
+    }
+
+    static IReadOnlyDictionary<string, uint[]> _tableEffectStats = new Dictionary<string, uint[]>(StringComparer.Ordinal);
+    static IReadOnlyList<(string Family, string Stat)>? _loadedEffectRows;
+    sealed record AuraOverlayCache(IReadOnlyList<(string Family, string Stat)> Rows, IReadOnlyDictionary<string, uint[]> Table);
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<LeagueRuntime, AuraOverlayCache> _leagueAuraCache = new();
+    static AuraOverlayCache? _globalAuraCache;
+
+    static IReadOnlyDictionary<string, uint[]> BuildEffectTable(IReadOnlyList<(string Family, string Stat)> rows)
+    {
+        if (rows.Count == 0 || Program.Stats is null || Program.Stats.Names.Count == 0)
+            return new Dictionary<string, uint[]>(StringComparer.Ordinal);
+        return rows.Where(r => Program.Stats.Key(r.Stat) is not null)
+            .GroupBy(r => r.Family, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Select(r => Program.Stats.Key(r.Stat)!.Value).ToArray(), StringComparer.Ordinal);
+    }
+
+    static IReadOnlyDictionary<string, uint[]> AuraEffectTableFor(LeagueRuntime? league)
+    {
+        var rows = GameData.FxAuraEffectsFor(league);
+        if (league is null)
+        {
+            var cached = Volatile.Read(ref _globalAuraCache);
+            if (cached is not null && ReferenceEquals(cached.Rows, rows)) return cached.Table;
+            var built = BuildEffectTable(rows);
+            Volatile.Write(ref _globalAuraCache, new(rows, built));
+            return built;
+        }
+        if (_leagueAuraCache.TryGetValue(league, out var lCached) && ReferenceEquals(lCached.Rows, rows))
+            return lCached.Table;
+        var lBuilt = BuildEffectTable(rows);
+        _leagueAuraCache.AddOrUpdate(league, new(rows, lBuilt));
+        return lBuilt;
+    }
+
+    /// <summary>Loads <c>fx_aura_effects</c> when game data opens or reloads: per aura/buff family, the character's
+    /// stats that serve as its dedicated increased effect.</summary>
+    public static void LoadEffectTable(IReadOnlyList<(string Family, string Stat)> rows)
+    {
+        if (rows.Count > 0 && ReferenceEquals(Volatile.Read(ref _loadedEffectRows), rows))
+            return;
+        var table = BuildEffectTable(rows);
+        Volatile.Write(ref _tableEffectStats, table);
+        Volatile.Write(ref _loadedEffectRows, rows.Count > 0 && Program.Stats is { Names.Count: > 0 } ? rows : null);
+        Volatile.Write(ref _globalAuraCache, null);
+        _leagueAuraCache.Clear();
+        if (table.Count > 0) Console.WriteLine($"[rules] {table.Count} aura(s) with an effect stat of their own from the fx tables");
+    }
 
     /// <summary>The reservation exemption input by effect name. Preserve the derived key for mod-defined families.</summary>
     public static uint NoManaReservationStat(string effectId)
@@ -587,14 +641,10 @@ public static class AuraCatalog
         int extraEffectPct = 0)
     {
         if (!(name is var key)) return 0;
-        auraEffectPct = aura.ExternalEffectPct ?? auraEffectPct;
-        // The aura's own named effect, stamped at reconcile: it joins the generic effect here, the one place
-        // every aura stat scales through, so Bonus, RawStats, ResistanceStats, Pride and Flesh and Stone all
-        // read it without a second lookup. ExternalEffectPct never carries it (the stamps add only the generic
-        // effect plus support), so it is added once, never twice.
-        auraEffectPct += aura.PerAuraEffectPct;
-        if (!skills.IsAura(aura.Effect)) auraEffectPct = 0;
-        auraEffectPct += extraEffectPct;
+        // Generic aura effect (ExternalEffectPct / player auraEffectPct) scales Aura skills only; dedicated
+        // per-skill buff effect stats (PerAuraEffectPct from fx_aura_effects and caller extraEffectPct) always apply.
+        auraEffectPct = skills.IsAura(aura.Effect) ? (aura.ExternalEffectPct ?? auraEffectPct) : 0;
+        auraEffectPct += aura.PerAuraEffectPct + extraEffectPct;
         int value = EffectStats(aura, skills).FirstOrDefault(kv => kv.Item1 == key).Item2;
         // PoB ModStore.ScaleAddList truncates these integer defence-aura stats before character-wide scaling.
         // Decimal preserves the exact hundredths from the integer aura-effect percentage.
@@ -607,6 +657,87 @@ public static class AuraCatalog
         return (int)Math.Clamp(Math.Round(value * (double)Math.Max(0, 100 + auraEffectPct)
             * moreFactor, MidpointRounding.AwayFromZero), int.MinValue, int.MaxValue);
     }
+
+    /// <summary>Boolean/flag buff stats granted by auras (e.g. Purity of Elements ailment immunities) that must not
+    /// be multiplied by aura effect.</summary>
+    public static bool IsNonScalingBuffStat(uint stat) => stat is
+        Stat.BaseImmuneToIgnite or Stat.BaseImmuneToFreeze or Stat.BaseImmuneToChill or Stat.BaseImmuneToShock
+        or Stat.ImmuneToScorch or Stat.ImmuneToSap or Stat.UnaffectedByTemporalChains
+        or Stat.InSandStance or Stat.InBloodStance;
+
+    /// <summary>Scales an aura stat value by <paramref name="auraEffectPct"/>, matching <see cref="Value"/> rounding
+    /// (truncate for defence auras, away-from-zero rounding otherwise).</summary>
+    public static int ScaleAuraStat(string effectId, uint stat, int value, int auraEffectPct)
+    {
+        if (auraEffectPct == 0 || value == 0 || IsNonScalingBuffStat(stat)) return value;
+        if (Family(effectId) is "Discipline" or "Determination" or "Grace" or "TempestShield")
+            return (int)Math.Clamp(decimal.Truncate(value * Math.Max(0m, 100m + auraEffectPct) / 100m), int.MinValue, int.MaxValue);
+        return (int)Math.Clamp(Math.Round(value * Math.Max(0, 100 + auraEffectPct) / 100.0, MidpointRounding.AwayFromZero),
+            int.MinValue, int.MaxValue);
+    }
+
+    /// <summary>Scales a shared aura's <see cref="CharacterStats.Bonus"/> pool fields by <paramref name="auraEffectPct"/>.</summary>
+    public static CharacterStats.Bonus ScaleAuraPoolBonus(string effectId, CharacterStats.Bonus bonus, int auraEffectPct)
+    {
+        if (auraEffectPct == 0) return bonus;
+        bool truncate = Family(effectId) is "Discipline" or "Determination" or "Grace" or "TempestShield";
+        int S(int v) => v == 0 ? 0 : truncate
+            ? (int)Math.Clamp(decimal.Truncate(v * Math.Max(0m, 100m + auraEffectPct) / 100m), int.MinValue, int.MaxValue)
+            : (int)Math.Clamp(Math.Round(v * Math.Max(0, 100 + auraEffectPct) / 100.0, MidpointRounding.AwayFromZero), int.MinValue, int.MaxValue);
+        long SL(long v) => v == 0 ? 0 : truncate
+            ? (long)decimal.Truncate(v * Math.Max(0m, 100m + auraEffectPct) / 100m)
+            : (long)Math.Round(v * Math.Max(0, 100 + auraEffectPct) / 100.0, MidpointRounding.AwayFromZero);
+        decimal SD(decimal v) => v == 0 ? 0 : truncate
+            ? decimal.Truncate(v * Math.Max(0m, 100m + auraEffectPct) / 100m)
+            : Math.Round(v * Math.Max(0m, 100m + auraEffectPct) / 100m, MidpointRounding.AwayFromZero);
+
+        long crit = SL(bonus.CriticalStrikeChancePct);
+        long spellOnlyCrit = SL(bonus.SpellCriticalStrikeChancePct - bonus.CriticalStrikeChancePct);
+        return bonus with
+        {
+            FireResistance = S(bonus.FireResistance),
+            ColdResistance = S(bonus.ColdResistance),
+            LightningResistance = S(bonus.LightningResistance),
+            ChaosResistance = S(bonus.ChaosResistance),
+            FireMaxResistance = S(bonus.FireMaxResistance),
+            ColdMaxResistance = S(bonus.ColdMaxResistance),
+            LightningMaxResistance = S(bonus.LightningMaxResistance),
+            ChaosMaxResistance = S(bonus.ChaosMaxResistance),
+            Accuracy = SL(bonus.Accuracy),
+            CriticalStrikeChancePct = crit,
+            SpellCriticalStrikeChancePct = crit + spellOnlyCrit,
+            AttackSpeedPct = S(bonus.AttackSpeedPct),
+            MovementVelocityPct = S(bonus.MovementVelocityPct),
+            Armour = SD(bonus.Armour),
+            Evasion = SD(bonus.Evasion),
+            ArmourMorePct = SD(bonus.ArmourMorePct),
+            EvasionMorePct = SD(bonus.EvasionMorePct),
+            EnergyShield = S(bonus.EnergyShield),
+        };
+    }
+
+    /// <summary>Adds the aura-contributed fields of <paramref name="b"/> onto <paramref name="a"/>.</summary>
+    public static CharacterStats.Bonus CombineAuraPoolBonuses(CharacterStats.Bonus a, CharacterStats.Bonus b) => a with
+    {
+        FireResistance = a.FireResistance + b.FireResistance,
+        ColdResistance = a.ColdResistance + b.ColdResistance,
+        LightningResistance = a.LightningResistance + b.LightningResistance,
+        ChaosResistance = a.ChaosResistance + b.ChaosResistance,
+        FireMaxResistance = a.FireMaxResistance + b.FireMaxResistance,
+        ColdMaxResistance = a.ColdMaxResistance + b.ColdMaxResistance,
+        LightningMaxResistance = a.LightningMaxResistance + b.LightningMaxResistance,
+        ChaosMaxResistance = a.ChaosMaxResistance + b.ChaosMaxResistance,
+        Accuracy = a.Accuracy + b.Accuracy,
+        CriticalStrikeChancePct = a.CriticalStrikeChancePct + b.CriticalStrikeChancePct,
+        SpellCriticalStrikeChancePct = a.SpellCriticalStrikeChancePct + b.SpellCriticalStrikeChancePct,
+        AttackSpeedPct = a.AttackSpeedPct + b.AttackSpeedPct,
+        MovementVelocityPct = a.MovementVelocityPct + b.MovementVelocityPct,
+        Armour = a.Armour + b.Armour,
+        Evasion = a.Evasion + b.Evasion,
+        ArmourMorePct = a.ArmourMorePct + b.ArmourMorePct,
+        EvasionMorePct = a.EvasionMorePct + b.EvasionMorePct,
+        EnergyShield = (int)Math.Clamp((long)a.EnergyShield + b.EnergyShield, int.MinValue, int.MaxValue),
+    };
 
     static IReadOnlyList<(uint Key, int Value)> EffectStats(Aura aura, SkillCatalog skills) =>
         aura.SkillStats ?? skills.EffectStats(aura.Effect, aura.Level, aura.Quality);

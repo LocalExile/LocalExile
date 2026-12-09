@@ -33,9 +33,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [04](../docs/protocol/04-player-entity.md) §6.
 - Loot: retail currency weights (34 enabled core orbs), gems, flasks, equipment, uniques, campaign and map divination
   cards by area tag, scarabs, stacked drops, and class/ilvl-bounded socket counts and one-socket implicits.
+  The 15 scarabs no longer obtainable in 3.29 (poewiki; e.g. the Harbinger scarabs, Scarab of Hunted Traitors) are out
+  of the 3.29 scarab pool, and Cameria's Cut, More is Never Enough and The Deal no longer give them.
   Docs: [15](../docs/protocol/15-progression.md) §3, [drop data](../docs/dev/drop-data-schema.md).
 - Stacked Decks: right-click draws one card to the cursor; Ctrl + right-click draws one into the inventory and names it
-  in chat, Shift + right-click drops one on the ground (C→S 0x57 flag 1 / 2, from inventory or stash).
+  in chat, Shift + right-click drops one on the ground (C→S 0x57 flag 1 / 2, from inventory or stash). The card is
+  drawn from the character's league drops (`DropsFor`), as monster drops are.
 - Volatile Vaal Orb: unique equipment is destroyed or corrupted with its explicits rolled past their ranges.
   Docs: [13](../docs/protocol/13-items.md), "Vaal Orb and corruption".
 
@@ -43,7 +46,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Retail 3.29 loot parity, checked live (maps, strongboxes, chests, party, Valdo, T17): separate player, area, party
   and monster quantity/rarity buckets, over-level penalty, tiered unique pools, boss pools and future league reward
-  pools; party allocation modes (0x99, 0x2bb owner).
+  pools; party allocation modes (0x99, 0x2bb owner). Non-unique map drops are reserved for the map opener while
+  they are in the instance, including in Free for All.
   Docs: [drop data](../docs/dev/drop-data-schema.md).
 - Voidbringer loses mana after a successful skill use, independently of the skill cost.
 - Equipped jewel, weapon and flask modifiers affect qualifying hits, projectiles and recovery.
@@ -62,7 +66,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   sources exclude socket/skill hosts; 3.29.3c picker binding and protocol reclaim pass, with the shift-click gesture
   and 3.29.3d picker untested. Docs: [23](../docs/protocol/23-microtransactions.md).
 
-- Unique-flask mechanics; Oriath explosion parity and Replica Rumi's Petrified remain open.
+- Unique-flask mechanics (including Coruscating Elixir, Zerphi's Last Breath, Lion's Roar, Soul Catcher/Ripper,
+  Vessel of Vinktar self-shock, Wine of the Prophet divination buffs, degrading-speed flasks, and crit-taken /
+  unusable-flask charge rules); Oriath explosion parity and Replica Rumi's Petrified remain open.
   Docs: [13](../docs/protocol/13-items.md) §8a.
 
 - NPC divination card exchange supports all 456 active 3.29.3d card definitions and keeps the 14 client-disabled
@@ -142,6 +148,14 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Blacksmith's Whetstone** (level-scaled quality not checked live).
   Docs: [13](../docs/protocol/13-items.md), "Blacksmith's Whetstone".
 - **Gemcutter's Prism** (not checked live). Docs: [13](../docs/protocol/13-items.md), "Gemcutter's Prism".
+- **Gemcutters Lens** (input rule from the client's target check; output pool local).
+  Docs: [13](../docs/protocol/13-items.md), "Gemcutters Lens".
+- **Veiled Scarab** (live 2026-12-08: right-click from the inventory and a stash tab, cursor busy, last of a stack;
+  Ctrl / Shift + right-click act as a plain right-click, the client sends no flag for a Veiled Scarab; kept here
+  because the reveal weights are unknown). A vendor gives one random scarab for each Veiled Scarab sold (live
+  2026-12-08: 5 sold to Nessa); the offer shows one "A random Scarab" per scarab and the scarab is drawn on accept
+  (live 2026-12-09).
+  Docs: [13](../docs/protocol/13-items.md), "Veiled Scarab".
 - **Ancient Orb** (not checked live). Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch
   rerolls".
 - **Orb of Chance** (local rule): upgrades Normal bases into chanceable Uniques weighted by `ItemDrops.UniqueWeight`
@@ -215,7 +229,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   explicit; not checked live). Docs: [13](../docs/protocol/13-items.md), "Fracturing Orb",
   [the game rules](../docs/re/fracturing-mirror-mechanics.md).
 - Mirror of Kalandra copies non-unique equipment, flasks and T1–16 maps, from non-public stash tabs and onto stash
-  tabs too. Docs: [13](../docs/protocol/13-items.md).
+  tabs too. The copy keeps socket colours and links; gems stay in the original. Docs: [13](../docs/protocol/13-items.md).
 - **Hinekora's Lock** (server rules verified live; dual-item 0x29e and type 0x29f foresight wired, live check pending).
   Docs: [13](../docs/protocol/13-items.md), "Hinekora's Lock", [evidence](../docs/re/hinekora-lock.md).
   Anointing clears the foresight.

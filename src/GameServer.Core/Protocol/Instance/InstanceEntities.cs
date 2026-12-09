@@ -963,6 +963,8 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
     /// <summary>Set for a transition that leads within its own area (a map's boss arena gate): where it takes the player.
     /// Server side only; the blob names the area itself as the destination.</summary>
     public (int X, int Y)? TeleportTo { get; init; }
+    /// <summary>The server-side N of the generated layout's teleportN exit.</summary>
+    public int? TeleportNumber { get; init; }
 
     /// <summary>The tile object's own type when it was created as a plain AreaTransition (a quest exit such as
     /// Metadata/QuestObjects/Act4/AscentTransition, see AreaTransitionCatalog.Resolve): quest rules and NPC scripts name it.

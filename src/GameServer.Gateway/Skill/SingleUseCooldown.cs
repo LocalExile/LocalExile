@@ -60,12 +60,19 @@ public readonly record struct SingleUseCooldown(int BaseMilliseconds, int Recove
                 : native;
         int ms = ActorScale.Saturate((long)baseMs + additionalMilliseconds
             + Get(player, Stat.VirtualCooldownModifierMs) + Get(own, Stat.VirtualCooldownModifierMs));
+        // Attack Mastery: "Stance Skills have +6 seconds to Cooldown".
+        // Only that stat makes a stance skill castable here, so a stance without it keeps the old path.
+        int stanceMs = skills.HasType(effect, "Stance")
+            ? Get(player, Stat.StanceSwapCooldownModifierMs) + Get(own, Stat.StanceSwapCooldownModifierMs)
+            : 0;
+        if (stanceMs != 0) ms = ActorScale.Saturate((long)ms + stanceMs);
         long uses = Math.Max(skills.CooldownUses(effect, level), minimumUses);
         if (uses <= 0 && ms > 0) uses = 1;
         // The hidden "Trigger level X Summon Spirit of ..." skills (the Ancestral Spirit options and the Loyalty
         // tattoos) are neither spells, attacks nor warcries, but their shared cooldown is still a plain stored use.
         string? effectId = skills.EffectId(effect);
         bool castable = effectId == "Unhinge" || skills.IsSpell(effect) || skills.IsAttack(effect) || warcry
+            || ms > 0 && stanceMs > 0
             || effectId?.StartsWith("TriggerSummonedAncestor", StringComparison.Ordinal) == true;
         if (ms <= 0 || uses <= 0 || !castable || skills.CooldownPausesWhileActive(effect) && !managesActivePause)
             return null;

@@ -606,9 +606,10 @@ static class VendorsFeature
         await OfferForSale(player, sale, inventory, itemId, c.X, c.Y, sendReward);
     }
 
-    // Ends the sale. Accepted: the offered items are gone and the NPC's offer goes into the inventory, in one save; when the
-    // offer doesn't fit (the offered items' cells free up first, so it nearly always does), nothing changes and the window
-    // stays open. Cancelled: every offered item is in its cell again (it kept it). Then S→C 0xb9 closes the window.
+    // Ends the sale. Accepted: the offered items are gone and the NPC's offer goes into the inventory, in one save; random
+    // outputs shown as placeholders verify worst-case room before drawing so a full inventory cannot probe or re-roll the
+    // draw, then stack normally onto existing inventory stacks when paid. When it doesn't fit nothing changes and the
+    // window stays open. Cancelled: every offered item is in its cell again (it kept it). Then S→C 0xb9 closes the window.
     internal static async Task CloseSale(Player player, bool accepted)
     {
         NpcSale? sale;
@@ -625,7 +626,19 @@ static class VendorsFeature
             string? refused = sale.QuoteError
                 ?? (offered.Any(o => IsQuestItem(player, o.Item)) ? "Quest items cannot be sold to vendors." : null)
                 ?? (!sameQuote ? "The offer has changed. Review the vendor's new offer before accepting." : null);
-            if (refused is null && (added = items.Sell(sale.QuotedRewards, ShapeOf)) is null)
+            // Random outputs shown as placeholders ("A random Scarab") require worst-case 1x1 room before revealing so
+            // repeated Accept or cancel/re-offer attempts on a full inventory cannot fish for a matching partial stack.
+            IReadOnlyList<Item> paid = sale.QuotedRewards;
+            if (refused is null && paid.Any(VendorRecipes.IsRandomScarab))
+            {
+                Item[] worstCase = [.. paid.Where(i => !VendorRecipes.IsRandomScarab(i)), .. paid.Where(VendorRecipes.IsRandomScarab)];
+                if (!items.CanExchange(worstCase, ShapeOf))
+                    refused = "Not enough room in your inventory for the complete vendor reward.";
+            }
+            if (refused is null)
+                try { paid = VendorSales.Reveal(sale.QuotedRewards, Game.AreaRng(player)); }
+                catch (InvalidOperationException ex) { refused = ex.Message; }
+            if (refused is null && (added = items.Sell(paid, ShapeOf)) is null)
                 refused = "Not enough room in your inventory for the complete vendor reward.";
             if (refused is not null)
             {
@@ -633,8 +646,9 @@ static class VendorsFeature
                 await player.Commands!.Reply(refused);
                 return;
             }
-            Console.WriteLine($"[gateway] {player.Connection.Remote} sale accepted: {offered.Count} item(s), {sale.QuotedRewards.Count} reward stack(s)");
-            await CheckVendorRecipeAchievements(player, sale.QuotedRewards);
+            Console.WriteLine($"[gateway] {player.Connection.Remote} sale accepted: {offered.Count} item(s), {paid.Count} reward stack(s): "
+                + string.Join(", ", paid.Select(i => $"{ItemsFor(player).ByHash(i.TypeHash)?.Name ?? $"0x{i.TypeHash:x8}"} x{i.StackSize}")));
+            await CheckVendorRecipeAchievements(player, paid);
             // Offered items were already removed from the client's inventory view.
             if (added is { Any: true })
                 await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.MainInventory),

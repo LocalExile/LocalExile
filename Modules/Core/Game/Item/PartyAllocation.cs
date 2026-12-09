@@ -41,14 +41,28 @@ public static partial class Game
         return Items.ByHash(item.TypeHash)?.Class is { } cls && AllocatedClasses().Contains(cls);
     }
 
-    /// <summary>GameEvents.GroundItemAllocating: decided once per drop. Free for all unless the dropper's party is in Short or
-    /// Permanent mode (never in Ruthless), the item is worth allocating, and a living member is near it.</summary>
+    /// <summary>Non-unique map drops are held for the opener while they are in the map. Other drops use the party setting.
+    /// Ruthless uses free-for-all.</summary>
     internal static GroundAllocation? AllocateDrop(Player player, WorldItemObject ground)
     {
+        if (player.Instance is not { } instance || LeagueFor(player).HardMode) return null;
+
+        var item = ground.Item;
+        if (item.Rarity != ItemRarity.Unique && Items.ByHash(item.TypeHash) is { } type && CurrencyEffects.IsMap(item, type)
+            && MapDevice.ForInstance(player) is { } run)
+        {
+            var opener = !player.Closed && !player.LeavingArea && player.Connection.PlayerSent
+                && string.Equals(player.Character.Name, run.Owner, StringComparison.OrdinalIgnoreCase)
+                ? player
+                : instance.InGamePlayers().FirstOrDefault(peer =>
+                    ReferenceEquals(peer.Instance, instance)
+                    && string.Equals(peer.Character.Name, run.Owner, StringComparison.OrdinalIgnoreCase));
+            if (opener is not null) return new GroundAllocation(opener, long.MaxValue);
+        }
+
         byte mode = player.PartyAllocationMode;
         uint party = player.PartyId;
-        if (mode == AllocationFreeForAll || party == 0 || player.Instance is not { } instance) return null;
-        if (LeagueFor(player).HardMode || !IsAllocatedKind(ground)) return null;
+        if (mode == AllocationFreeForAll || party == 0 || !IsAllocatedKind(ground)) return null;
         double now = AreaTime(player);
         double range2 = AllocationRangeCells.Value * AllocationRangeCells.Value;
         int count = 0;

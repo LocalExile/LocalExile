@@ -149,7 +149,8 @@ public static partial class Game
         bool utilityDisabled = character(Stat.DisableUtilityFlasks) != 0;
         var running = (utilityDisabled
                 ? Enumerable.Empty<UtilityFlasks.Source>()
-                : player.UtilityFlaskEffects.Sources(null, CharacterUtilitySource))
+                : player.UtilityFlaskEffects.Sources(null, CharacterUtilitySource)
+                    .Concat(DynamicUniqueFlaskSources(player, AreaTime(player))))
             .Concat(KillOnslaughtSources(player, character))
             .Concat(CatOnslaughtSources(player, character))
             .Concat(DancingDervishOnslaughtSources(player, character))
@@ -174,6 +175,7 @@ public static partial class Game
     {
         return player.UtilityFlaskEffects.ShowsOnslaught
             || HasMagebloodExtraBuff(player)
+            || player.UtilityFlaskEffects.HasActiveLocalStat(Stat.GainOnslaughtDuringFlaskEffect, AreaTime(player))
             || KillOnslaughtActiveLocked(player)
             || CatOnslaughtActiveLocked(player)
             || DancingDervishManifested(player)

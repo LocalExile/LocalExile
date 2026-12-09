@@ -3588,6 +3588,9 @@ public static partial class Game
             enemyCritAgainstSelf += blindEnemyCrit;
         var rolledBeforeModHit = rolled;
         bool cannotCrit = MonsterAttackCannotCrit(player, m, a)
+            // Stun Mastery: "Hits against you Cannot be Critical Strikes if you've been Stunned Recently" folds
+            // onto this stat. Only hits on the player: minions, totems and effigies use MonsterAttackCannotCrit too.
+            || StatOf(Stat.NeverTakeCriticalStrike) != 0
             || (StatOf(Stat.EnemiesPoisonedByYouCannotDealCriticalStrikes) != 0 && m.Poisons.Stacks(now) > 0);
         int additionalCritical = ActorScale.Saturate((long)PlayerBrittleCriticalChance(player, now)
             + (a.Secondary ? 0 : StatOf(Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf)));
@@ -3806,7 +3809,9 @@ public static partial class Game
         ConsumeGhostShroudOnHitLocked(player, now, stats);
         // Retail PoE: having > 0 Energy Shield at the time of the hit grants 50% chance to avoid stun,
         // even if the hit depletes Energy Shield to 0.
-        bool hadEnergyShield = player.EnergyShield.Current > 0 && StatOf(Stat.KeystoneEldritchBattery) == 0;
+        bool hadEnergyShield = player.EnergyShield.Current > 0
+            && StatOf(Stat.KeystoneEldritchBattery) == 0
+            && StatOf(Stat.VirtualEnergyShieldProtectsMana) == 0;
         long lifeBefore = player.PlayerLife;
         int lifeDamage = DamagePlayerHitFrom(player, physicalDamage, Math.Max(0, damage - physicalDamage - chaosDamage), chaosDamage,
             now, stats, ailmentTaken, attacker: id, enemyHit: m.Hostile, reportHit: GameEvents.MonsterHitTaken.Any,
@@ -3917,13 +3922,7 @@ public static partial class Game
             double physShare = stunDamage > 0 ? Math.Clamp((double)stunPhysical / stunDamage, 0.0, 1.0) : 0.0;
             bool onlyPhysical = stunDamage > 0 && stunPhysical >= stunDamage;
             int extraAvoidStun = 0;
-            if (StatOf(Stat.AvoidStunPctWhileChannelling) is > 0 and var channelAvoid
-                && player.PaidChannel is { } paid && !player.Paused
-                && ReferenceEquals(paid.Rules, CombatLifetime) && paid.Rules.IsActive
-                && ChannelCurrent(player, paid.Skill, paid.Action, paid.Generation))
-                extraAvoidStun += channelAvoid;
-            if (StatOf(Stat.AvoidStunPctWhileHoldingShield) is > 0 and var shieldAvoid && WeaponProfileFor(player, activeSet: true).Shield)
-                extraAvoidStun += shieldAvoid;
+            // AvoidStunPctWhileChannelling and AvoidStunPctWhileHoldingShield are folded into avoid_stun_% by fx_modifiers.
             if (StatOf(Stat.AvoidStunPctFor4SecondsOnKill) is > 0 and var killAvoid
                 && player.RecentEvents.Happened(StatConditions.KilledEnemy, now))
                 extraAvoidStun += killAvoid;
@@ -4031,6 +4030,7 @@ public static partial class Game
         }
         Trace($"accepted ({(hit.Blocked ? "block recovery, " : "")}{seconds:0.###} s)");
         player.LastStunnedOrBlockedStunAt = now;
+        bool stunnedNearby = false;
         if (hit.Blocked)
         {
             player.RecentEvents.Record(StatConditions.BlockedStun, now);
@@ -4040,6 +4040,9 @@ public static partial class Game
             player.RecentEvents.Record(StatConditions.BeenStunned, now);
             player.WardBreak.Stunned(now, PanelStats.ZealotsOath(Get) ? player.Pools.EnergyShield : player.PlayerMaxLife,
                 Get(WardBreakEffects.StunRecoverySource));
+            if (Get(Stat.GainAdrenalineForXMsPer100MsStunDurationOnYou) is > 0 and var adrenalinePer100)
+                AdrenalineOnStunnedLocked(player, now, seconds, adrenalinePer100);
+            stunnedNearby = StunNearbyEnemiesWhenStunnedLocked(player, now, Get(Stat.StunNearbyEnemiesWhenStunnedChancePct));
         }
         bool uninterruptible = ActiveSkillCannotBeInterrupted(player, now);
         int action = uninterruptible ? player.ActionCount : Interlocked.Increment(ref player.ActionCount);
@@ -4049,6 +4052,8 @@ public static partial class Game
             CancelMeleeRepeats(player, now);
             EndShieldChargeIfInterrupted(player);
             SetChannelSkill(player, 0, now); player.NextAttackAt = now;
+            // A lockstep client's held channel starts again after the recovery: the server repeats a held key.
+            if (player.Connection.LockstepClient) player.LockstepSkill.Interrupt();
             player.LockstepActionBackswingUntil = 0;
             player.LockstepActionScheduledAt = 0;
             if (!player.Connection.LockstepClient)
@@ -4059,7 +4064,7 @@ public static partial class Game
         }
         // Retail PoE 3.29: Cast when Stunned Support triggers "when Stunned or when you Block a Stunning Hit".
         RecordIncomingHitTriggers(player, 0, now, stunned: true, attacker: attacker);
-        return new(player.ProjectileEpoch, action, player.HitRecovery.Until, seconds);
+        return new(player.ProjectileEpoch, action, player.HitRecovery.Until, seconds, stunnedNearby);
     }
 
     static PlayerElementalAilments.HitSettings MergeMonsterModAilments(PlayerElementalAilments.HitSettings skill, SpawnedMonster m) =>
@@ -4229,7 +4234,7 @@ public static partial class Game
             if (player.PlayerLife > 0 && IncomingHitTriggersPending(player))
                 ReleaseDamageTakenTriggers(player, ProjectilesFor(player));
             if (!hit.Blocked) await SendAttackerSlows(player, id);
-            await GainFlaskChargesWhenHit(player);
+            await GainFlaskChargesWhenHit(player, hit.Critical);
             if (hit.Debuffs is { } debuffs)
                 foreach (var spec in debuffs.Specs) await AddPlayerDebuff(player, spec.Row, debuffs.Caster, spec.Stats, spec.Seconds);
         }

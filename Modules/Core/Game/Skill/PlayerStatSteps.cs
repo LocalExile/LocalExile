@@ -116,12 +116,16 @@ public static partial class Game
                 AddTo(stats, Stat.PhysicalDamagePctToAddAsChaos, ChaoticMightPhysicalAsChaos);
                 if (might > 0) StatsChangeIn(might);
             }
+            AddDivinationBuffStats(player, stats, now);
             if (GetIn(stats, Stat.MinionDamagePlusPctIfEnemyHitRecently) is int minionHitDamage and not 0
                 && player.RecentEvents.Happened(OwnedEnemyHitRecently, now))
                 AddTo(stats, Stat.MinionDamagePlusPct, minionHitDamage);
             int minionDamageShare = PlayerMinionDamageShare(sources);
             if (minionDamageShare > 0)
                 AddTo(stats, Stat.DamagePlusPct, (long)GetIn(stats, Stat.MinionDamagePlusPct) * minionDamageShare / 100);
+            if (GetIn(stats, Stat.TwoHandedMeleeAreaDamagePlusPct) is int twoHandArea and not 0
+                && WeaponProfileFor(player, activeSet: true).TwoHandMelee)
+                AddTo(stats, Stat.AreaDamagePlusPct, twoHandArea);
             if (MapModsOf(player) is { } map)
             {
                 AddTo(stats, Stat.MapPlayersNoRegenerationIncludingEs, map.Get(Stat.MapPlayersNoRegenerationIncludingEs));
@@ -255,6 +259,15 @@ public static partial class Game
                     stats[NonInstantAttackMore] = (int)Math.Clamp((long)attackMorePerCast * casts.Total, -100, 30);
                 if (casts.Expiry is double pastCast) StatsChangeIn(pastCast - now);
             }
+            // The pools carry these two bonuses (BuildPoolsFor), and ClassAttributes overwrites both increases with the
+            // pools' own. When a window opens or closes, ClassAttributes rebuilds the pools (PlayerEvasion reaches
+            // EnsureConditionalItemPools); the new pools mark the Pools input, so the panel follows on the next stat step.
+            var (rechargeEvasion, rechargeExpiry) = RechargeEvasionWindow(player, sources, now);
+            if (rechargeExpiry is double pastRecharge) StatsChangeIn(pastRecharge - now);
+            var (retaliationArmour, retaliationExpiry) = RetaliationArmourWindow(player, sources, now);
+            if (retaliationExpiry is double pastRetaliation) StatsChangeIn(pastRetaliation - now);
+            if (MasteryWindowPoolsStale(player, rechargeEvasion, retaliationArmour))
+                MarkLaterStep(player, PlayerStatStep.ClassAttributes);
             if (player.RecentEvents.NextExpiry(now) is double expiry) StatsChangeIn(expiry - now);
             if (player.ElementalAilments.NextChangeAt(now) is double ailment) StatsChangeIn(ailment - now);
             if (player.IncomingAilments.NextChangeAt(now) is double incoming) StatsChangeIn(incoming - now);

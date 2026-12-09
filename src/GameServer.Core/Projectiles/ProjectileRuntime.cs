@@ -136,6 +136,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             || !double.IsFinite(p.Range) || p.Range <= 0 || !double.IsFinite(p.Radius) || p.Radius < 0
             || !double.IsFinite(p.ForkAfterDistance) || p.ForkAfterDistance < 0
             || p.Lifetime <= 0 || p.SequentialDelay < 0 || p.ReturnChancePercent is < 0 or > 100
+            || !double.IsFinite(p.Acceleration) || p.Acceleration < 0
             || p.SpeedVariationPercent is < 0 or > 99
             || p.ReturnRolls is { } rolls && rolls.Count < p.Count
             || !double.IsFinite(p.ReturnSpeedMultiplier) || p.ReturnSpeedMultiplier <= 0
@@ -264,7 +265,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 foreach (var p in projectiles.Values)
                 {
                     if (p.WaitUntil > Now) continue;
-                    double distance = Math.Min(p.Remaining, seconds * p.Speed);
+                    double distance = Math.Min(p.Remaining, TravelDistance(p, seconds));
+                    p.Speed += seconds * p.Profile.Acceleration;
                     p.Position += p.Direction * distance;
                     p.Remaining -= distance;
                     p.Distance += distance;
@@ -316,6 +318,13 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
 
     readonly record struct ActorMotion(ProjectileActor Actor, ProjectileVector From, ProjectileVector To);
 
+    static double TravelDistance(ProjectileEntity p, double seconds) =>
+        seconds * (p.Speed + .5 * p.Profile.Acceleration * seconds);
+
+    static double TravelSeconds(ProjectileEntity p, double distance) =>
+        p.Profile.Acceleration == 0 ? distance / p.Speed
+            : 2 * distance / (p.Speed + Math.Sqrt(p.Speed * p.Speed + 2 * p.Profile.Acceleration * distance));
+
     Contact? NextContact(ProjectileEntity p, long horizon, ContactSearch search)
     {
         long actorHorizon = horizon;
@@ -324,20 +333,28 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         if (p.WaitUntil > Now)
             return p.ExpiresAt <= horizon ? new(p.ExpiresAt, p, null, ProjectileEndReason.Lifetime, default) : null;
         long end = Math.Min(horizon, p.ExpiresAt);
-        long rangeEnd = Now + (long)Math.Ceiling(Math.Max(0, p.Remaining) / p.Speed * QuantaPerSecond);
+        long rangeEnd = Now + (long)Math.Ceiling(TravelSeconds(p, Math.Max(0, p.Remaining)) * QuantaPerSecond);
         end = Math.Min(end, rangeEnd);
-        ProjectileVector to = p.Position + p.Direction * Math.Min(p.Remaining, p.Speed * (end - Now) / QuantaPerSecond);
-        long TimeAtDistanceFraction(double fraction) => Now + (long)Math.Ceiling((end - Now) * fraction);
         Contact? best = end == p.ExpiresAt ? new(end, p, null, ProjectileEndReason.Lifetime, default)
             : end == rangeEnd ? new(end, p, null, p.Profile.Lobbed ? ProjectileEndReason.Landing
                 : p.Phase == 0 ? ProjectileEndReason.Distance : ProjectileEndReason.Returned, default) : null;
         if (fork is { } split && best is null)
-        {
             best = split;
-            to = split.TerrainPoint!.Value;
-        }
         else if (best is { End: ProjectileEndReason.Landing } && p.Phase > 0)
             best = best.Value with { End = ProjectileEndReason.Returned };
+        double stepSeconds = (end - Now) / (double)QuantaPerSecond;
+        double distance = Math.Min(p.Remaining, p.Profile.Acceleration == 0 ? p.Speed * (end - Now) / QuantaPerSecond
+            : TravelDistance(p, stepSeconds));
+        var to = p.Position + p.Direction * distance;
+        if (best is { End: ProjectileEndReason.Fork, TerrainPoint: { } forkAt })
+        {
+            to = forkAt;
+            distance = (to - p.Position).Length;
+        }
+        double travelSeconds = p.Profile.Acceleration == 0 ? stepSeconds : Math.Min(stepSeconds, TravelSeconds(p, distance));
+        var curve = p.Direction * (.5 * p.Profile.Acceleration * travelSeconds * travelSeconds);
+        long TimeAtDistanceFraction(double fraction) => Now + (long)Math.Ceiling(p.Profile.Acceleration == 0
+            ? (end - Now) * fraction : TravelSeconds(p, distance * fraction) * QuantaPerSecond);
         if (!(p.Phase > 0 && p.Profile.IgnoreTerrainOnReturn) && TraceFlightCached(p, p.Position, to) is { } wall)
         {
             double fraction = Math.Clamp(wall.Fraction, 0, 1);
@@ -425,12 +442,24 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             // interpolation across a bend in the actor's path.
             var endPosition = end == actorHorizon ? sweep.To : end == Now ? sweep.From : actor.Position(end);
             var endGap = to - endPosition;
-            if (Math.Min(gap.X, endGap.X) > reach || Math.Max(gap.X, endGap.X) < -reach
-                || Math.Min(gap.Y, endGap.Y) > reach || Math.Max(gap.Y, endGap.Y) < -reach) return;
-            double? t = cells is null ? ProjectileGeometry.Contact(gap, endGap, reach)
-                : ProjectileGeometry.SquareContact(gap, endGap, reach);
-            if (t is not double f) return;
-            long at = Now + (long)Math.Ceiling((end - Now) * f);
+            long at;
+            if (p.Profile.Acceleration > 0 && stepSeconds > 0 && endPosition != sweep.From)
+            {
+                var actorTravel = (endPosition - sweep.From) * (travelSeconds / stepSeconds);
+                var linear = to - p.Position - curve - actorTravel;
+                if (ProjectileGeometry.AcceleratedContact(gap, linear, curve, reach, cells is not null) is not double t) return;
+                at = Now + (long)Math.Ceiling(t * travelSeconds * QuantaPerSecond);
+            }
+            else
+            {
+                if (Math.Min(gap.X, endGap.X) > reach || Math.Max(gap.X, endGap.X) < -reach
+                    || Math.Min(gap.Y, endGap.Y) > reach || Math.Max(gap.Y, endGap.Y) < -reach) return;
+                double? t = cells is null ? ProjectileGeometry.Contact(gap, endGap, reach)
+                    : ProjectileGeometry.SquareContact(gap, endGap, reach);
+                if (t is not double f) return;
+                at = endPosition == sweep.From ? TimeAtDistanceFraction(f)
+                    : Now + (long)Math.Ceiling((end - Now) * f);
+            }
             if (skipDenied && !ledger.CanHit(directRule.Scope == ProjectileHitScope.Projectile ? p.Id : p.EmissionId,
                 p.Phase, "direct", actor.Key, at, p.CreatedAt, directRule)) return;
             if (hit is null || at < hit.Value.At) { hit = new(at, p, actor, null, default); met = index; }
@@ -842,7 +871,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         if (p.Profile.ForkAfterDistance <= 0 || p.Profile.CannotFork || p.Fork <= 0 || p.Phase != 0) return null;
         double distance = Math.Max(0, p.Profile.ForkAfterDistance - (p.Distance - p.DistanceAtSpawn));
         if (distance >= p.Remaining) return null;
-        double duration = Math.Ceiling(distance / p.Speed * QuantaPerSecond);
+        double duration = Math.Ceiling(TravelSeconds(p, distance) * QuantaPerSecond);
         if (duration > horizon - Now || duration >= p.ExpiresAt - Now) return null;
         return new(Now + (long)duration, p, null, ProjectileEndReason.Fork, default,
             TerrainPoint: p.Position + p.Direction * distance);

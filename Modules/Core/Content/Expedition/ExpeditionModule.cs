@@ -290,6 +290,9 @@ public sealed class ExpeditionModule : IModule
             return null;
         int? introFaction = request.Map is null && area is "2_6_2" or "2_6_4" && NeedsExpeditionIntro(request.Character)
             ? 0 : null;
-        return ExpeditionEncounter.PluginStates(area, Random.Shared, request.AreaStats, request.HardMode, introFaction);
+        // The plugin state is part of the level cache key, so the roll must repeat for one area seed: derive it from the
+        // area's population seed (as Delirium and Incursion do) instead of Random.Shared.
+        var rollRng = new Random(AreaPopulation.PopulationSeed(request.Area, request.Seed) ^ 0x45787065);
+        return ExpeditionEncounter.PluginStates(area, rollRng, request.AreaStats, request.HardMode, introFaction);
     }
 }

@@ -105,7 +105,9 @@ public static partial class Game
             ClearSharedMinionAuras(owner, source.Id);
             return;
         }
-        double radiusScale = Math.Sqrt(Math.Max(0, 1 + source.Monster.Effects[Stat.BaseSkillAreaOfEffectPlusPct] / 100d));
+        int aoePct = source.Monster.Effects[Stat.BaseSkillAreaOfEffectPlusPct]
+            + source.Monster.Effects[Stat.BaseAuraAreaOfEffectPlusPct];
+        double radiusScale = Math.Sqrt(Math.Max(0, 1 + aoePct / 100d));
         if (emitter.RadiusScale == radiusScale && SameSharedAuras(emitter.Auras, auras)) return;
         HashSet<EntityId>? changedRecipients = null;
         foreach (var old in emitter.Auras)
@@ -119,7 +121,8 @@ public static partial class Game
         emitter.RadiusScale = radiusScale;
         var at = source.Monster.Walk.Position(now);
         SyncZones(owner, source.Id, MinionAuraZones,
-            auras.Select(aura => ((uint)aura.BuffRow, (int)Math.Round(aura.Radius * radiusScale), at)),
+            auras.Select(aura => ((uint)aura.BuffRow,
+                aura.RadiusIncludesSourceArea ? aura.Radius : (int)Math.Round(aura.Radius * radiusScale), at)),
             new(ReachesAlliesBut(owner, 0), new(source.Id), recipient => RefreshMinionAuraRecipient(emitter, recipient.Value)));
         if (changedRecipients is not null)
             foreach (var id in changedRecipients) RefreshMinionAuraRecipient(emitter, id.Value);
@@ -136,7 +139,9 @@ public static partial class Game
     static bool SameSharedAura(PlayerMinions.Aura a, PlayerMinions.Aura b) =>
         a.EffectId == b.EffectId && a.BuffRow == b.BuffRow && a.Radius == b.Radius
         && a.SharesWithAllies == b.SharesWithAllies && a.AffectsSource == b.AffectsSource
+        && a.RadiusIncludesSourceArea == b.RadiusIncludesSourceArea
         && a.Stats.SequenceEqual(b.Stats)
+        && Equals(a.PoolBonus, b.PoolBonus)
         && (a.BuffValues is null ? b.BuffValues is null : b.BuffValues is not null && a.BuffValues.SequenceEqual(b.BuffValues));
 
     static void RefreshMinionAuraRecipient(MinionAuraEmitter emitter, uint recipient)
@@ -198,8 +203,50 @@ public static partial class Game
 
     static bool PlayerAuraAtLeastAsStrong(Player player, PlayerMinions.Aura minion, IEnumerable<AuraCatalog.Aura> auras, int effect)
     {
-        var same = auras.Where(a => AuraCatalog.Family(a.EffectId) == AuraCatalog.Family(minion.EffectId)).ToArray();
-        return same.Length > 0 && AuraCatalog.RawStats(same, effect, SkillsFor(player), Stats).Sum(s => (long)s.Value)
-            >= minion.Stats.Sum(s => (long)s.Value);
+        string family = AuraCatalog.Family(minion.EffectId);
+        var same = auras.Where(a => AuraCatalog.Family(a.EffectId) == family)
+            .Select(a => a.CommanderAttackCastSpeedPct == 0 && a.CommanderElementalResistancePct == 0 && a.CommanderDamagePct == 0
+                ? a
+                : a with { CommanderAttackCastSpeedPct = 0, CommanderElementalResistancePct = 0, CommanderDamagePct = 0 })
+            .ToArray();
+        if (same.Length == 0) return false;
+        var playerRaw = AuraCatalog.RawStats(same, effect, SkillsFor(player), Stats).ToArray();
+        var playerPool = AuraCatalog.Bonus(same, effect, SkillsFor(player), Stats);
+        return SharedAuraStrength(family, playerRaw, playerPool) >= SharedAuraStrength(family, minion.Stats, minion.PoolBonus);
+    }
+
+    /// <summary>Compares two instances of the same aura family using the family's primary stat (covering both
+    /// <see cref="AuraCatalog.Bonus"/> pool stats and <see cref="AuraCatalog.RawStats"/>), falling back to total
+    /// stat sum for unfamiliar/custom auras so empty RawStats defence/resistance auras never tie at 0.</summary>
+    static long SharedAuraStrength(string family, IReadOnlyList<(uint Key, int Value)> stats, CharacterStats.Bonus? pool)
+    {
+        long Raw(uint key)
+        {
+            long sum = 0;
+            for (int i = 0; i < stats.Count; i++)
+                if (stats[i].Key == key) sum += stats[i].Value;
+            return sum;
+        }
+        return family switch
+        {
+            "Determination" => pool is not null ? (long)pool.ArmourMorePct * 10000 + (long)pool.Armour : Raw(Stat.BasePhysicalDamageReductionRating),
+            "Grace" => pool is not null ? (long)pool.EvasionMorePct * 10000 + (long)pool.Evasion : Raw(Stat.BaseEvasionRating),
+            "Discipline" => pool is not null && pool.EnergyShield > 0 ? pool.EnergyShield : Raw(Stat.BaseMaximumEnergyShield),
+            "PurityOfElements" => pool is not null ? pool.FireResistance : Raw(Stat.BaseResistAllElementsPct),
+            "PurityOfFire" => pool is not null ? pool.FireMaxResistance * 1000L + pool.FireResistance : Raw(Stat.BaseFireDamageResistancePct),
+            "PurityOfIce" => pool is not null ? pool.ColdMaxResistance * 1000L + pool.ColdResistance : Raw(Stat.BaseColdDamageResistancePct),
+            "PurityOfLightning" => pool is not null ? pool.LightningMaxResistance * 1000L + pool.LightningResistance : Raw(Stat.BaseLightningDamageResistancePct),
+            "Precision" => pool is not null ? pool.CriticalStrikeChancePct * 10000 + pool.Accuracy : Raw(Stat.CriticalStrikeChancePlusPct),
+            "Haste" => pool is not null ? pool.AttackSpeedPct * 1000L + pool.MovementVelocityPct + Raw(Stat.CastSpeedPlusPct) : Raw(Stat.CastSpeedPlusPct),
+            "Zealotry" => Raw(Stat.SpellDamageAuraSpellDamagePlusPctFinal) * 10000 + Raw(Stat.SpellCriticalStrikeChancePlusPct),
+            "Hatred" => Raw(Stat.PhysicalDamagePctToAddAsCold),
+            "Wrath" => Raw(Stat.WrathAuraSpellLightningDamagePlusPctFinal) * 10000 + Raw(Stat.AttackMaximumAddedLightningDamage),
+            "Anger" => Raw(Stat.AttackMaximumAddedFireDamage) + Raw(Stat.SpellMaximumAddedFireDamage),
+            "Envy" => Raw(Stat.AttackMaximumAddedChaosDamage) + Raw(Stat.SpellMaximumAddedChaosDamage),
+            "Malevolence" => Raw(Stat.DeliriumAuraDamageOverTimePlusPctFinal) * 10000 + Raw(Stat.SkillEffectDurationPlusPct),
+            "Clarity" => Raw(Stat.BaseManaRegenerationRatePerMinute),
+            "Vitality" => Raw(Stat.BaseLifeRegenerationRatePerMinute),
+            _ => stats.Sum(s => (long)s.Value),
+        };
     }
 }

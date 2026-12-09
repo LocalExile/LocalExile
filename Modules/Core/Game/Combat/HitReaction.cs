@@ -22,6 +22,11 @@ public readonly record struct StunHit(double Damage, int ThresholdReductionPct =
     public bool Blocked { get; init; }
     public bool MonsterAttacker { get; init; }
     public bool? HasEnergyShield { get; init; }
+    /// <summary>The stun was already rolled for this hit and succeeded (see <see cref="Game.StunCullsLocked"/>),
+    /// bypassing Energy Shield 50% avoidance a second time.</summary>
+    public bool PreRolledWon { get; init; }
+    /// <summary>The stun was already rolled for this hit and failed (see <see cref="Game.StunCullsLocked"/>).</summary>
+    public bool Failed { get; init; }
 }
 
 /// <summary>
@@ -47,7 +52,7 @@ public static class HitReaction
 
     public static double Chance(StunHit hit, double maxLife)
     {
-        if (hit.Damage <= 0) return 0;
+        if (hit.Damage <= 0 || hit.Failed) return 0;
         if (hit.Guaranteed) return 100;
         double reduction = hit.ThresholdReductionPct;
         if (reduction > 75) reduction = 75 + 25 * (reduction - 75) / (reduction - 50);
@@ -82,21 +87,35 @@ public static class HitReaction
         return BaseSeconds / Math.Max(.01, 1 + total / 100.0);
     }
 
-    /// <summary>Rolls the stun; true when a new recovery started (<c>FlinchUntil</c>), to present. Call in the area's frame.</summary>
-    public static bool TryFlinch(SpawnedMonster m, StunHit hit, double now, Random random)
+    /// <summary>True when <paramref name="m"/> can currently be stunned (or block-recovered).</summary>
+    public static bool CanStun(SpawnedMonster m, double now) => CanStun(m, now, blocked: false);
+
+    public static bool CanStun(SpawnedMonster m, double now, bool blocked)
     {
         if (m.Invulnerable || m.CannotBeStunned || m.Effects.CannotBeStunned || now < m.StunImmuneUntil) return false;
-        if (hit.Blocked && m.Effects[Stat.CannotBeStunnedByBlockedHits] != 0) return false;
+        if (blocked && m.Effects[Stat.CannotBeStunnedByBlockedHits] != 0) return false;
         // cannot_be_stunned_while_stunned (the Atlas Memory Incarnations): no stun lands, or extends one, during recovery.
         if (now < m.FlinchUntil && BossMods.NoStunWhileStunned(m.Variety)) return false;
         if (m.StunImmuneSwing == m.ActionGeneration && m.SwingGeneration == m.ActionGeneration
             && now >= m.SwingOrderedAt && now < m.BusyUntil) return false;
-        uint baseMaxLife = m.MaxLifeWithoutParty ?? m.MaxLife;
-        double threshold = baseMaxLife * Math.Max(.01, 1 + m.Effects[Stat.StunThresholdPlusPct] / 100d);
-        bool hasEnergyShield = (hit.HasEnergyShield ?? Game.MonsterHasEnergyShieldForStunLocked(m, consumeDepleted: true))
-            && m.Effects[Stat.KeystoneEldritchBattery] == 0;
-        double chance = EffectiveChance(hit, threshold, hasEnergyShield);
-        if (chance <= 0 || random.NextDouble() * 100 >= chance) return false;
+        return true;
+    }
+
+    public static double Threshold(SpawnedMonster m) =>
+        (m.MaxLifeWithoutParty ?? m.MaxLife) * Math.Max(.01, 1 + m.Effects[Stat.StunThresholdPlusPct] / 100d);
+
+    /// <summary>Rolls the stun; true when a new recovery started (<c>FlinchUntil</c>), to present. Call in the area's frame.</summary>
+    public static bool TryFlinch(SpawnedMonster m, StunHit hit, double now, Random random)
+    {
+        bool depletedEs = !hit.Blocked && Game.MonsterHasEnergyShieldForStunLocked(m, consumeDepleted: true, at: now);
+        if (hit.Failed || !CanStun(m, now, hit.Blocked)) return false;
+        if (!hit.PreRolledWon)
+        {
+            bool hasEnergyShield = (hit.HasEnergyShield ?? (hit.Blocked ? Game.MonsterEnergyShieldOf(m).Current > 0 : depletedEs))
+                && m.Effects[Stat.KeystoneEldritchBattery] == 0;
+            double chance = EffectiveChance(hit, Threshold(m), hasEnergyShield);
+            if (chance <= 0 || random.NextDouble() * 100 >= chance) return false;
+        }
         double seconds;
         if (hit.Blocked)
         {
@@ -129,7 +148,7 @@ public static class HitReaction
             if (hit.Melee && !hit.Fortified && hit.FortificationDamage > 0 && hit.Owner is { } fortifier)
             {
                 long revBefore = Game.FortificationOf(fortifier).Revision;
-                Game.FortificationFromMeleeStun(fortifier, hit.FortificationDamage, baseMaxLife, m.Rarity, random);
+                Game.FortificationFromMeleeStun(fortifier, hit.FortificationDamage, Game.AilmentThresholdOf(m), m.Rarity, random);
                 if (Game.FortificationOf(fortifier).Revision != revBefore)
                     Game.AfterFortificationGainLocked(fortifier);
             }
@@ -182,6 +201,28 @@ public static partial class Game
         int? localStunReduction = null, string? weaponClass = null) =>
         OwnerStun(player, -1, m, damage, mitigated, melee, spell, critical, playerStats, own, lifeBefore,
             localStunReduction, weaponClass);
+
+    /// <summary>"Hits that Stun Enemies have Culling Strike": the stun is rolled here, ahead of the hit's damage, so the
+    /// same hit can cull. A success makes the stun certain and lifts the cull threshold to 10%; a failure cancels it.
+    /// Returns the cull to apply. Call under the Monsters lock.</summary>
+    public static Cull StunCullsLocked(ref StunHit stun, Cull cull, SpawnedMonster m, IReadOnlyDictionary<uint, int> playerStats,
+        IReadOnlyDictionary<uint, int>? own, double now, Random random)
+    {
+        if (playerStats.GetValueOrDefault(Stat.StunsHaveCullingStrike) + (own?.GetValueOrDefault(Stat.StunsHaveCullingStrike) ?? 0) <= 0
+            || stun.Damage <= 0 || stun.Failed || stun.Blocked || cull.CannotKill)
+            return cull;
+        bool hasEnergyShield = (stun.HasEnergyShield ?? MonsterHasEnergyShieldForStunLocked(m, consumeDepleted: false, at: now))
+            && m.Effects[Stat.KeystoneEldritchBattery] == 0;
+        // A monster that cannot be stunned now is not stunned by this hit later either, so the pre-roll and the stun agree.
+        if (!HitReaction.CanStun(m, now, stun.Blocked)
+            || (!stun.PreRolledWon && random.NextDouble() * 100 >= HitReaction.EffectiveChance(stun, HitReaction.Threshold(m), hasEnergyShield)))
+        {
+            stun = stun with { Failed = true };
+            return cull;
+        }
+        stun = stun with { PreRolledWon = true };
+        return cull with { Threshold = Math.Max(cull.Threshold, 10) };
+    }
 
     static StunHit OwnerStun(Player player, int effect, SpawnedMonster m, int damage, DamagePacket mitigated, bool melee,
         bool spell, bool critical, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? own,
@@ -278,24 +319,35 @@ public static partial class Game
     sealed class PreHitEnergyShieldState
     {
         public bool DepletedByLastHit;
+        public double DepletedAt;
     }
 
     static readonly RuleTable<SpawnedMonster, PreHitEnergyShieldState> MonsterPreHitEsStates = new();
 
-    internal static void RecordMonsterPreHitEsLocked(SpawnedMonster m, uint shieldBefore)
+    internal static void RecordMonsterPreHitEsLocked(SpawnedMonster m, uint shieldBefore, double now = double.NaN)
     {
         if (shieldBefore > 0 && MonsterEnergyShieldOf(m).Current == 0)
-            MonsterPreHitEsStates.GetValue(m, static _ => new()).DepletedByLastHit = true;
+        {
+            var state = MonsterPreHitEsStates.GetValue(m, static _ => new());
+            state.DepletedByLastHit = true;
+            state.DepletedAt = now;
+        }
         else if (MonsterPreHitEsStates.TryGetValue(m, out var state))
             state.DepletedByLastHit = false;
     }
 
-    internal static bool MonsterHasEnergyShieldForStunLocked(SpawnedMonster m, bool consumeDepleted)
+    internal static bool MonsterHasEnergyShieldForStunLocked(SpawnedMonster m, bool consumeDepleted, double? at = null)
     {
-        if (MonsterEnergyShieldOf(m).Current > 0) return true;
+        if (MonsterEnergyShieldOf(m).Current > 0)
+        {
+            if (consumeDepleted && MonsterPreHitEsStates.TryGetValue(m, out var existing))
+                existing.DepletedByLastHit = false;
+            return true;
+        }
         if (!MonsterPreHitEsStates.TryGetValue(m, out var state) || !state.DepletedByLastHit) return false;
-        if (consumeDepleted) state.DepletedByLastHit = false;
-        return true;
+        bool fresh = at is null || double.IsNaN(state.DepletedAt) || Math.Abs(at.Value - state.DepletedAt) <= 0.05;
+        if (consumeDepleted || !fresh) state.DepletedByLastHit = false;
+        return fresh;
     }
 
     internal static bool TryBlockedMonsterFlinchLocked(Player player, uint id, SpawnedMonster monster, StunHit stun,

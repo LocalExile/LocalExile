@@ -395,6 +395,7 @@ public static partial class Game
             player.RecentEvents.RecordAmount(StatConditions.UsedWarcry, now);
             TriggerEarthshatterSpikesLocked(player, at, radius, now);
             stats = AreaPlayerStats(player);
+            OnWarcryReleasedLocked(player, at, radius, now, effectId, stats);
             GainValourLocked(player, stats, stats.GetValueOrDefault(Stat.BannerGainXResourcesOnWarcry));
             GrantWarcryMasteryRageLocked(player, at, radius, now, effectId, stats);
             // Warcry2 Mastery: "Recover 15% of Life when you use a Warcry".

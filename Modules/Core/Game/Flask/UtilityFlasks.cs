@@ -70,7 +70,7 @@ public static partial class Game
         }
         var (stats, seconds, effectPower, selfChaosRate, flatSelfChaosRate) =
             UtilityFlaskUseFor(player, (byte)slot, flask.Item, utility, local, Get, playerLevel);
-        bool gainedSouls = false, gainedOnslaught = false;
+        bool gainedSouls = false, gainedOnslaught = false, clearHarbingerCurses = false;
         if (FlaskGrounds.OnUse(local).Any(g => g.Kind != FlaskGrounds.Kind.Taunt)) _ = FlaskGroundArt;
         // Payment and installation are one admitted transaction. A reload after the inventory send cannot
         // strand paid charges without their accepted snapshot, deadline, Adjacent edge and presentation.
@@ -106,13 +106,15 @@ public static partial class Game
                 utility.Extra is null ? null : player.NextBuff++, stats, now, now + seconds)
                 {
                     SelfChaosDamageLifePctPerMinute = selfChaosRate, SelfChaosDamageFlatPerMinute = flatSelfChaosRate,
-                    LocalStats = local, SuffixBuffs = suffixBuffs,
+                    LocalStats = local, SuffixBuffs = suffixBuffs, EffectPower = effectPower,
                 };
             AccrueUtilityFlaskDamage(player, now);
             if (player.UtilityFlaskEffects.Of(flask.Id) is { } previous)
                 QueueUtilityFlaskEnd(player, state, previous, "refreshed");
             UtilityFlasks.Start(player, effect, () => RecomputePoolsAndSpeed(player));
             gainedSouls = ApplyUtilityResourceEffectsLocked(player, local, spentCharges, now, effectPower, Get);
+            if (local.GetValueOrDefault(Stat.LocalUniqueFlaskVaalSkillSoulCostPlusPctDuringFlaskEffect) != 0)
+                RefreshVaalSouls(player);
             if (local.GetValueOrDefault(Stat.LocalFlaskConsumesXFrenzyChargesOnUse) is > 0 and var frenzyCost)
             {
                 int spentFrenzy = SpendCharacterChargesOnFlaskUse(player, ChargeType.Frenzy, frenzyCost, now);
@@ -121,6 +123,12 @@ public static partial class Game
                 gainedOnslaught = KillOnslaughtOf(player).Gain(now, onslaughtSeconds) && Marked(player, PlayerStatStep.Onslaught);
             }
             ApplyConditionalFlaskAilmentProtectionLocked(player, local, now);
+            if (local.GetValueOrDefault(Stat.LocalFlaskRemoveCursesOnUse) != 0) clearHarbingerCurses = true;
+            if (ApplyFlaskOnUseEffectsLocked(player, local, Get, now))
+            {
+                MarkPlayerStats(player, PlayerStatStep.Sources);
+                RecomputePoolsAndSpeed(player);
+            }
             if (UtilityFlasks.RestoreWardAfterPaidUse(player.Ward, name => local.GetValueOrDefault(name), now))
             {
                 WardRestoredLocked(player, now);
@@ -150,6 +158,7 @@ public static partial class Game
         {
             if (gainedSouls) await SendVaalSouls(player);
             if (gainedOnslaught) await SendKillOnslaught(player);
+            if (clearHarbingerCurses) await MapHarbinger.ClearHarbingerPlayerCursesAsync(player);
             await EnemyDebuffsTick(player, AreaTime(player));
         }
         return true;
@@ -165,11 +174,10 @@ public static partial class Game
         var flaskCharacter = WithFlaskSlotEffect(player, slot, flask, get);
         double finalMultiplier = MapFlaskEffectMultiplier(player);
         var (stats, seconds) = ItemUtilityFlaskFor(utility, flask, local, flaskCharacter, playerLevel, finalMultiplier);
-        int heal = local.GetValueOrDefault(Stat.LocalUniqueFlaskInstantlyRecoversPctMaximumLife);
         int selfChaos = local.GetValueOrDefault(Stat.LocalUniqueFlaskChaosDamagePctOfMaximumLifeToDealPerMinuteWhileHealing);
         int flatSelfChaos = local.GetValueOrDefault(Stat.LocalChaosDamageTakenPerMinuteDuringFlaskEffect);
-        double effectPower = heal > 0 || selfChaos > 0 || flatSelfChaos > 0 ? FlaskEffectScaling.Multiplier(flaskCharacter, playerLevel,
-            local.GetValueOrDefault(Stat.LocalFlaskEffectPlusPct), finalMultiplier: finalMultiplier) : 1;
+        double effectPower = FlaskEffectScaling.Multiplier(flaskCharacter, playerLevel,
+            local.GetValueOrDefault(Stat.LocalFlaskEffectPlusPct), finalMultiplier: finalMultiplier);
         int selfChaosRate = selfChaos > 0 ? UtilityFlasks.Scale(selfChaos, effectPower) : 0;
         int flatSelfChaosRate = flatSelfChaos > 0 ? UtilityFlasks.Scale(flatSelfChaos, effectPower) : 0;
         return new(stats, seconds, effectPower, selfChaosRate, flatSelfChaosRate);
@@ -363,6 +371,7 @@ public static partial class Game
             var stats = CharacterPlayerStats(player);
             int Get(uint key) => stats.GetValueOrDefault(key);
             player.Phasing = UtilityFlasks.Phasing(UtilityStats(player, Get));
+            SyncFlaskSelfShockLocked(player, AreaTime(player), Get);
             player.ElementalAilments.Reconcile(PlayerElementalDefencesAt(player, AreaTime(player), Get));
             player.ApplyMovementSpeedAt(AreaTime(player));
             EffectRules.Configure(player, Get, RuleSources(player), SkillHasChanceStatFor(player));
@@ -374,7 +383,7 @@ public static partial class Game
     public static void AdvanceUtilityFlasks(Player player, PlayerUpdatesState updates)
     {
         if (!PlayerUpdatesCurrent(player, updates) || player.LeavingArea
-            || !player.UtilityFlaskEffects.Any && !player.AlchemistsGenius.Active) return;
+            || !player.UtilityFlaskEffects.Any && !player.AlchemistsGenius.Active && !HasPendingUniqueFlaskEffects(player)) return;
         bool dead = player.PlayerLife == 0;
         bool disabled = UtilityFlasksDisabled(player);
         double now = updates.Schedule.Now(player);
@@ -382,11 +391,17 @@ public static partial class Game
         else AccrueUtilityFlaskDamage(player, now);
         var bar = ItemsOf(player).Items(PlayerInventories.Flask);
         bool Gone(UtilityFlasks.Active effect) => disabled || UtilityFlasks.LeftItsCell(effect, bar);
+        bool vaalResetRecompute = false;
         if (!dead && !disabled) AdvanceUtilityFlaskChargesLocked(player, now, Gone);
+        if (!dead) AdvanceUtilityFlaskVaalSoulsLocked(player, now, Gone, out vaalResetRecompute);
         var ended = UtilityFlasks.EndDue(player, now, dead, Gone,
             () => RecomputePoolsAndSpeed(player), out _);
         bool geniusEnded = EndAlchemistsGeniusIfDue(player, now, dead);
-        if (ended.Count == 0 && !geniusEnded) return;
+        AdvanceUniqueUtilityFlaskEffectsLocked(player, now, dead, out bool uniqueRecompute);
+        uniqueRecompute |= vaalResetRecompute;
+        if (ended.Count == 0 && !geniusEnded && !uniqueRecompute) return;
+        if (ended.Count == 0 && !geniusEnded && uniqueRecompute)
+            RecomputePoolsAndSpeed(player);
         var state = Automation(player);
         foreach (var effect in ended)
         {
@@ -474,6 +489,8 @@ public static partial class Game
         double now, string why, bool triggered)
     {
         QueueUtilityFlaskEnd(player, state, effect, why);
+        if (effect.LocalStats?.GetValueOrDefault(Stat.LocalUniqueFlaskVaalSkillSoulCostPlusPctDuringFlaskEffect) != 0)
+            RefreshVaalSouls(player);
         if (!triggered) return;
         state.Enqueue(new(FlaskEnchantments.Trigger.End, effect.ItemId, effect.Slot, effect.Activation));
         int seconds = effect.LocalStats?.GetValueOrDefault(Stat.LocalFlaskDebilitateNearbyEnemiesForXSecondsWhenFlaskEffectEnds) ?? 0;

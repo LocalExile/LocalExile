@@ -18,6 +18,9 @@ public static partial class Game
         if (key is VaalSoulCost.AuraMultiplier or VaalSoulCost.NonAuraMultiplier)
             value += (long)playerStats.GetValueOrDefault(Stat.VaalSkillSoulRequirementPlusPct)
                 + own.GetValueOrDefault(Stat.VaalSkillSoulRequirementPlusPct);
+        if (key == VaalSoulCost.NonAuraMultiplier)
+            value += (long)playerStats.GetValueOrDefault(Stat.NonAuraVaalSkillsSoulRequirementPlusPct)
+                + own.GetValueOrDefault(Stat.NonAuraVaalSkillsSoulRequirementPlusPct);
         return (int)Math.Clamp(value, int.MinValue, int.MaxValue);
     }
 

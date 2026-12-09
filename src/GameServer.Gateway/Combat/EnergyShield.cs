@@ -60,6 +60,9 @@ public sealed class EnergyShield
                 ? (uint)Math.Min(maximum, Math.Round((double)Current * maximum / previous))
                 : Math.Min(Current, maximum);
         if (Current == Maximum) { fraction = 0; StopRecharge(); }
+        // Gaining energy shield from a maximum of 0 starts its recharge at once, without waiting out a delay from a
+        // recent hit (the wiki's Energy shield page, Mechanics).
+        else if (previous == 0 && maximum > 0) interruptedAt = double.NegativeInfinity;
     }
     public void Interrupt(double now)
     {

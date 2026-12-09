@@ -21,6 +21,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     public int ExtraChaos50Chance { get; init; }
     public int ExtraChaos100Chance { get; init; }
     public int ElementalExtraRolls { get; init; }
+    public bool NonCritLightningLucky { get; init; }
 
     public static HitRollModifiers From(Func<uint, int> get) => From(null, get);
 
@@ -57,6 +58,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
             ColdExtraRolls = Read(Stat.ExtraDamageRollsWithColdDamageIfHaveSuppressedSpellDamageRecently),
             LightningExtraRolls = Read(Stat.ExtraDamageRollsWithLightningDamageIfHaveBlockedSpellRecently),
             ElementalExtraRolls = Read(Stat.ElementalDamageAdditionalRollsLuckyShocked) != 0 && Read(Stat.IsShocked) != 0 ? 1 : 0,
+            NonCritLightningLucky = Read(Stat.ExtraDamageRollsWithLightningDamageOnNonCriticalHits) != 0,
         };
     }
 
@@ -87,6 +89,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
                     + skill(Stat.DoubleStrikeChanceToDealDoubleDamagePctVsBleedingEnemies)
                 : 0)),
         TripleDamageChance = ElementalTripleDamage && elementalSkill ? 100 : TripleDamageChance,
+        NonCritLightningLucky = NonCritLightningLucky || skill(Stat.ExtraDamageRollsWithLightningDamageOnNonCriticalHits) != 0,
     };
 
     internal HitRollModifiers WithSkillLuck(int extraRolls) => extraRolls <= 0 ? this : this with
@@ -173,19 +176,59 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
             nonElemental);
     }
 
-    // Ordinary hits keep their existing draw order. A critical-only chance defers the one multiplier roll
-    // until the hit has confirmed its critical strike.
-    internal DamagePacket RollBeforeCritical(DamagePacket hit, Random random, long criticalDoubleDamage)
+    internal readonly record struct PreCriticalLightningRoll(double Multiplier = 1, int ZeroReplacement = 0);
+
+    bool NeedsNonCritLightningLuck =>
+        NonCritLightningLucky && DamageExtraRolls == 0 && ElementalExtraRolls == 0 && LightningExtraRolls == 0;
+
+    // Ordinary hits keep their existing draw order. A critical-only chance or non-crit lightning luck defers the
+    // multiplier roll until the hit has confirmed whether it was a critical strike.
+    internal DamagePacket RollBeforeCritical(DamagePacket hit, Random random, long criticalDoubleDamage) =>
+        RollBeforeCritical(hit, random, criticalDoubleDamage, out _);
+
+    internal DamagePacket RollBeforeCritical(DamagePacket hit, Random random, long criticalDoubleDamage,
+        out PreCriticalLightningRoll lightningLuck)
     {
-        if (criticalDoubleDamage == 0) return RollOutgoingHit(hit, random);
+        lightningLuck = default;
+        bool nonCritLucky = NeedsNonCritLightningLuck;
+        if (criticalDoubleDamage == 0 && !nonCritLucky) return RollOutgoingHit(hit, random);
         double factor = DamageFactor * RollAreaMoreFactor(random);
         hit = WithRolledChaosGain(hit, random);
-        return RollHitPacket(factor == 1 ? hit : hit.Scale(factor), random);
+        var scaled = factor == 1 ? hit : hit.Scale(factor);
+        var rolled = RollHitPacket(scaled, random);
+        if (nonCritLucky)
+        {
+            var range = scaled[DamageType.Lightning];
+            if (!range.IsZero && range.Max > range.Min)
+            {
+                int extra = range.Roll(random);
+                double first = rolled[DamageType.Lightning].Min;
+                if (extra > first)
+                    lightningLuck = first > 0 ? new(extra / first, 0) : new(1, extra);
+            }
+        }
+        return rolled;
     }
 
-    internal DamagePacket CompleteCriticalMultiplier(DamagePacket rolled, Random random, bool critical, long criticalDoubleDamage) =>
-        criticalDoubleDamage == 0 ? rolled
-            : (critical ? WithExtraDoubleDamage(criticalDoubleDamage) : this).ApplyDamageMultiplier(rolled, random);
+    internal DamagePacket CompleteCriticalMultiplier(DamagePacket rolled, Random random, bool critical, long criticalDoubleDamage,
+        PreCriticalLightningRoll lightningLuck = default)
+    {
+        if (!critical)
+        {
+            if (lightningLuck.Multiplier > 1)
+                rolled = rolled.Select((type, range) =>
+                {
+                    if (type != DamageType.Lightning || range.IsZero) return range;
+                    int scaled = (int)Math.Clamp(Math.Round(range.Min * lightningLuck.Multiplier), 0, int.MaxValue);
+                    return new DamageRange(scaled, scaled);
+                });
+            else if (lightningLuck.ZeroReplacement > 0 && rolled[DamageType.Lightning].IsZero)
+                rolled = rolled.Select((type, range) =>
+                    type == DamageType.Lightning ? new DamageRange(lightningLuck.ZeroReplacement, lightningLuck.ZeroReplacement) : range);
+        }
+        if (criticalDoubleDamage == 0 && !NeedsNonCritLightningLuck) return rolled;
+        return (critical ? WithExtraDoubleDamage(criticalDoubleDamage) : this).ApplyDamageMultiplier(rolled, random);
+    }
 
     internal DamagePacket ApplyDamageMultiplier(DamagePacket rolled, Random random)
     {
