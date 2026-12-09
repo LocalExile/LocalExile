@@ -13,6 +13,10 @@ public sealed class ImpaleState
 
     readonly List<(double Stored, int HitsLeft, double ExpiresAt, int IgnorePhysicalReductionChance, int OverwhelmPhysicalReductionPct)> _stacks = [];
     double _cannotBeImpaledUntil = double.NegativeInfinity;
+    int _lastStoredCount, _lastStoredEffect;
+    ulong _nextStoredToken, _lastStoredToken;
+
+    public ulong LastStoredToken => _lastStoredToken;
 
     public int Stacks => _stacks.Count;
 
@@ -41,6 +45,28 @@ public sealed class ImpaleState
         if (!double.IsFinite(stored) || stored <= 0 || hits <= 0 || !double.IsFinite(duration) || duration <= 0) return false;
         for (int i = 0; i < count; i++)
             _stacks.Add((stored, hits, now + duration, ignorePhysicalReductionChance, overwhelmPhysicalReductionPct));
+        _lastStoredCount = count;
+        _lastStoredEffect = effectPercent;
+        _lastStoredToken = ++_nextStoredToken;
+        return true;
+    }
+
+    /// <summary>Adjusts the exact impale stacks recorded under <paramref name="token"/> when that same hit also
+    /// satisfied an ailment condition (e.g. Vicious Skewering when bleeding is inflicted).</summary>
+    public bool ScaleStoredByToken(ulong token, int extraEffectPercent)
+    {
+        if (extraEffectPercent == 0 || token == 0 || _lastStoredToken != token || _lastStoredCount <= 0) return false;
+        int count = Math.Min(_lastStoredCount, _stacks.Count);
+        _lastStoredCount = 0;
+        _lastStoredToken = 0;
+        double oldFactor = Math.Max(0, 1 + _lastStoredEffect / 100.0);
+        if (count <= 0 || oldFactor <= 0) return false;
+        double ratio = Math.Max(0, 1 + ((long)_lastStoredEffect + extraEffectPercent) / 100.0) / oldFactor;
+        for (int i = _stacks.Count - count; i < _stacks.Count; i++)
+        {
+            var s = _stacks[i];
+            _stacks[i] = (s.Stored * ratio, s.HitsLeft, s.ExpiresAt, s.IgnorePhysicalReductionChance, s.OverwhelmPhysicalReductionPct);
+        }
         return true;
     }
 
