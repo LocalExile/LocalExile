@@ -595,11 +595,11 @@ public sealed class ItemRolls
     }
 
     /// <summary>Mirror of Kalandra: a mirrored copy of non-unique equipment, a flask, a tier 1-16 map or an Expedition
-    /// Logbook, not corrupted, mirrored, split or unmodifiable, with every property kept (mods and their values,
+    /// Logbook, not corrupted, mirrored or unmodifiable, with every property kept (mods and their values,
     /// fractured mods, quality, sockets, links, socketed gems, name, ExpeditionSaga). The original stays as it was;
     /// the caller puts the copy on the cursor.</summary>
     public Item? Mirror(Item item) =>
-        item.SkinTransferSource is null && item.Rarity != ItemRarity.Unique && !item.Corrupted && !item.Split
+        item.SkinTransferSource is null && item.Rarity != ItemRarity.Unique && !item.Corrupted
         && TryModifiable(item, out var type) && MirrorTarget(type)
             ? item with { Mirrored = true, Sockets = ClearMirroredGemBindings(item.Sockets) } : null;
 
@@ -634,21 +634,9 @@ public sealed class ItemRolls
         }
         if (CurrencyEffects.IsExpeditionLogbook(item, type))
         {
-            if (item.Corrupted || item.Mirrored || item.Vestigial || !type.CanBeCorrupted || !TryModifiable(item, out _))
+            if (item.Corrupted || item.Mirrored || item.Vestigial || !item.Identified || !type.CanBeCorrupted || !TryModifiable(item, out _))
                 return null;
-            return random.Next(4) switch
-            {
-                0 => item with { Corrupted = true },
-                1 => item.Rarity == ItemRarity.Normal
-                    ? item with { Corrupted = true }
-                    : item with { Corrupted = true, Identified = false },
-                2 => Pool(type, item).Count > 0
-                    ? Roll(item, ItemRarity.Rare, random, respectMetamods: false) with { Corrupted = true, Identified = true }
-                    : item with { Corrupted = true, Identified = true },
-                _ => Pool(type, item).Count > 0
-                    ? Roll(item, ItemRarity.Rare, random, shape: (8, 4), respectMetamods: false) with { Corrupted = true, Identified = true }
-                    : item with { Corrupted = true, Identified = true },
-            };
+            return CorruptExpeditionLogbook(type, item, random);
         }
         bool target = item.Components.Contains("Weapon") || item.Components.Contains("Armour") ||
             type.Class is "Ring" or "Amulet" or "Belt";
@@ -855,6 +843,23 @@ public sealed class ItemRolls
         int removed = candidates[rng.Next(candidates.Length)];
         return item with { Mods = [.. item.Mods.Where((_, i) => i != removed)] };
     }
+
+    /// <summary>Corrupts an identified Expedition Logbook with 4 equal outcomes while preserving <c>ExpeditionSaga</c>
+    /// areas and implicits: no change, unidentified (non-normal), 4-6 mod rare, or 8-mod (4P/4S) rare.</summary>
+    public Item CorruptExpeditionLogbook(ItemCatalog.BaseType type, Item item, Random random) =>
+        random.Next(4) switch
+        {
+            0 => item with { Corrupted = true },
+            1 => item.Rarity == ItemRarity.Normal
+                ? item with { Corrupted = true }
+                : item with { Corrupted = true, Identified = false },
+            2 => Pool(type, item).Count > 0
+                ? Roll(item, ItemRarity.Rare, random, respectMetamods: false) with { Corrupted = true, Identified = true }
+                : item with { Corrupted = true },
+            _ => Pool(type, item).Count > 0
+                ? Roll(item, ItemRarity.Rare, random, shape: (8, 4), respectMetamods: false) with { Corrupted = true, Identified = true }
+                : item with { Corrupted = true },
+        };
 
     /// <summary>Blessed Orb: every implicit mod keeps its place and tier and rerolls only its values within the tier, as
     /// <see cref="Reforge"/> does for explicits; explicit, enchant and other mods stay. Also rerolls the numeric values
