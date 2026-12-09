@@ -57,14 +57,14 @@ public static class FxRules
         return bundle;
     }
 
-    static bool IsAreaGrantRow(GameDataStore.FxRuleRow row) =>
+    internal static bool IsAreaGrantRow(GameDataStore.FxRuleRow row) =>
         row.Sources.Count > 0 && row.Sources.All(s => s.Kind == "area")
         && row.When.Count == 1 && row.When[0].Trigger == "active"
         && row.If.Count == 0
         && row.Do.Count == 1 && IsGrantAction(row.Do[0].Action)
         && row.Do[0].Target is "enemies_area" or "players_area";
 
-    static bool IsMonsterRuleRow(GameDataStore.FxRuleRow row)
+    internal static bool IsMonsterRuleRow(GameDataStore.FxRuleRow row)
     {
         if (row.Sources.Any(s => s.Kind == "monster")) return true;
         if (row.When.Count == 1 && Object(row.When[0].Args)["who"]?.GetValue<string>() == "monster") return true;
@@ -157,7 +157,7 @@ public static class FxRules
                 }
                 if (row.Sources.Count == 0) throw new FormatException("no source");
             }
-            catch (Exception e) when (e is FormatException or JsonException or InvalidOperationException or KeyNotFoundException)
+            catch (Exception e) when (e is FormatException or JsonException or InvalidOperationException or KeyNotFoundException or ArgumentException)
             {
                 refused?.Invoke(row.Id, e.Message);
             }
@@ -197,7 +197,7 @@ public static class FxRules
                 if (row.If.Count > 0) throw new FormatException("a counted charge's timer takes no condition so far");
                 result.Add(new(name, every, scale, Math.Max(1, count), maximum));
             }
-            catch (Exception e) when (e is FormatException or JsonException or InvalidOperationException)
+            catch (Exception e) when (e is FormatException or JsonException or InvalidOperationException or ArgumentException)
             {
                 refused?.Invoke(row.Id, e.Message);
             }
@@ -268,7 +268,7 @@ public static class FxRules
                 var condition = conditions.Count > 0 ? conditions[0] : ChargeGains.PeriodicCondition.Always;
                 result.Add(new(stat, type, condition, value => (seconds(value), (int)Math.Round(count(value)))) { Also = [.. conditions.Skip(1)] });
             }
-            catch (Exception e) when (e is FormatException or JsonException or InvalidOperationException or KeyNotFoundException)
+            catch (Exception e) when (e is FormatException or JsonException or InvalidOperationException or KeyNotFoundException or ArgumentException)
             {
                 refused?.Invoke(row.Id, e.Message);
             }
@@ -289,12 +289,16 @@ public static class FxRules
     /// The rules whose source is the area (kind "area", key: a stat the area has, a map modifier's): active, with one
     /// "grant" to enemies_area (the area's monsters) or players_area (its players).
     /// </summary>
-    public static List<AreaGrant> AreaGrants(IReadOnlyList<GameDataStore.FxRuleRow> rows, Action<string, string>? refused = null)
+    public static List<AreaGrant> AreaGrants(IReadOnlyList<GameDataStore.FxRuleRow> rows, Action<string, string>? refused = null) =>
+        AreaGrants(rows, null, refused);
+
+    public static List<AreaGrant> AreaGrants(IReadOnlyList<GameDataStore.FxRuleRow> rows, IReadOnlySet<string>? skipIds,
+        Action<string, string>? refused = null)
     {
         var result = new List<AreaGrant>();
         foreach (var row in rows)
         {
-            if (row.Status == "not built" || !IsAreaGrantRow(row)) continue;
+            if (row.Status == "not built" || (skipIds is not null && skipIds.Contains(row.Id)) || !IsAreaGrantRow(row)) continue;
             try
             {
                 if (row.Sources.Any(s => s.Kind != "area")) throw new FormatException("an area's rule has only \"area\" sources");
@@ -323,7 +327,7 @@ public static class FxRules
                     result.Add(new(row.Id, Program.Stats.Key(key) ?? throw new FormatException($"unknown stat \"{key}\""), bundle,
                         target, roll, rollPer, effect, effectPer));
             }
-            catch (Exception e) when (e is FormatException or JsonException or InvalidOperationException or KeyNotFoundException)
+            catch (Exception e) when (e is FormatException or JsonException or InvalidOperationException or KeyNotFoundException or ArgumentException)
             {
                 refused?.Invoke(row.Id, e.Message);
             }
@@ -349,7 +353,7 @@ public static class FxRules
         public static readonly MonsterNumber One = new(1, false, 0, 1, 0, null, null);
     }
 
-    public sealed record MonsterCheck(string Fact, bool Negate);
+    public sealed record MonsterCheck(string Fact, bool Negate, int Group = 0);
 
     public sealed record MonsterAction(
         string Action,
@@ -381,7 +385,11 @@ public static class FxRules
     /// <summary>Compiles all enabled monster rules (sources with kind <c>monster</c>, or <c>stat</c> rules whose trigger
     /// specifies <c>who: "monster"</c>). Supports triggers <c>active</c>, <c>hit</c>, <c>when_hit</c>, and
     /// <c>death</c>.</summary>
-    public static List<MonsterRule> MonsterRules(IReadOnlyList<GameDataStore.FxRuleRow> rows, Action<string, string>? refused = null)
+    public static List<MonsterRule> MonsterRules(IReadOnlyList<GameDataStore.FxRuleRow> rows, Action<string, string>? refused = null) =>
+        MonsterRules(rows, null, refused);
+
+    public static List<MonsterRule> MonsterRules(IReadOnlyList<GameDataStore.FxRuleRow> rows, IReadOnlySet<string>? skipIds,
+        Action<string, string>? refused = null)
     {
         var result = new List<MonsterRule>();
         static MonsterNumber ParseNum(JsonNode? node, MonsterNumber byDefault)
@@ -405,7 +413,7 @@ public static class FxRules
         }
         foreach (var row in rows)
         {
-            if (row.Status == "not built" || !IsMonsterRuleRow(row)) continue;
+            if (row.Status == "not built" || (skipIds is not null && skipIds.Contains(row.Id)) || !IsMonsterRuleRow(row)) continue;
             try
             {
                 if (row.When.Count != 1) throw new FormatException("a monster rule needs exactly one trigger");
@@ -415,20 +423,21 @@ public static class FxRules
                 var checks = new List<MonsterCheck>();
                 var chance = MonsterNumber.Always;
                 var cooldown = MonsterNumber.Zero;
-                foreach (var (_, cond, neg, text) in row.If)
+                foreach (var (grp, cond, neg, text) in row.If)
                 {
                     var with = Object(text);
                     switch (cond)
                     {
                         case "chance": chance = ParseNum(with["percent"], MonsterNumber.Always); break;
                         case "cooldown": cooldown = ParseNum(with["seconds"], MonsterNumber.Zero); break;
-                        case "critical": checks.Add(new("critical", neg)); break;
-                        case "skill_type": checks.Add(new(with["is"]?.GetValue<string>() ?? throw new FormatException("\"skill_type\" needs \"is\""), neg)); break;
-                        case "enemy_rarity": checks.Add(new(with["is"]?.GetValue<string>() ?? throw new FormatException("\"enemy_rarity\" needs \"is\""), neg)); break;
-                        case "self_state": checks.Add(new("self_" + (with["is"]?.GetValue<string>() ?? throw new FormatException("\"self_state\" needs \"is\"")), neg)); break;
+                        case "critical": checks.Add(new("critical", neg, grp)); break;
+                        case "skill_type": checks.Add(new(with["is"]?.GetValue<string>() ?? throw new FormatException("\"skill_type\" needs \"is\""), neg, grp)); break;
+                        case "enemy_rarity": checks.Add(new(with["is"]?.GetValue<string>() ?? throw new FormatException("\"enemy_rarity\" needs \"is\""), neg, grp)); break;
+                        case "self_state": checks.Add(new("self_" + (with["is"]?.GetValue<string>() ?? throw new FormatException("\"self_state\" needs \"is\"")), neg, grp)); break;
                         default: throw new FormatException($"monster rule condition \"{cond}\" is not supported yet");
                     }
                 }
+                checks.Sort((a, b) => a.Group.CompareTo(b.Group));
                 var actions = new List<MonsterAction>();
                 foreach (var (action, text, target, targetArgs, value, timers) in row.Do)
                 {
@@ -508,7 +517,7 @@ public static class FxRules
                     else throw new FormatException($"monster rule cannot use source kind \"{kind}\"");
                 }
             }
-            catch (Exception e) when (e is FormatException or JsonException or InvalidOperationException or KeyNotFoundException)
+            catch (Exception e) when (e is FormatException or JsonException or InvalidOperationException or KeyNotFoundException or ArgumentException)
             {
                 refused?.Invoke(row.Id, e.Message);
             }
@@ -517,8 +526,25 @@ public static class FxRules
     }
 
     static HashSet<string>? _localStats;
-    static bool LocalStat(string stat) =>
-        (_localStats ??= [.. ClientTables.Table("Stats").Where(r => r.Bool("IsLocal")).Select(r => r.Text("Id") ?? "")]).Contains(stat);
+
+    /// <summary>Populates the set of local stat IDs from <c>Stats</c> inside <c>LoadData</c>.</summary>
+    internal static void LoadLocalStats()
+    {
+        if (!ClientTables.Has("Stats")) return;
+        Volatile.Write(ref _localStats,
+            [.. ClientTables.Table("Stats").Where(r => r.Bool("IsLocal")).Select(r => r.Text("Id") ?? "")]);
+    }
+
+    static bool LocalStat(string stat)
+    {
+        var local = Volatile.Read(ref _localStats);
+        if (local is null && ClientTables.Has("Stats"))
+        {
+            local = [.. ClientTables.Table("Stats").Where(r => r.Bool("IsLocal")).Select(r => r.Text("Id") ?? "")];
+            Volatile.Write(ref _localStats, local);
+        }
+        return local is not null && local.Contains(stat);
+    }
 
     // The rule without its source, in the engine's own form (EffectRules.Parse reads it).
     static JsonObject Engine(GameDataStore.FxRuleRow row, EffectRules.Vocabulary vocabulary)
@@ -576,12 +602,25 @@ public static class FxRules
                 // The carrier must stand: a flask's event rule ("During Effect, ... when you Block") only while it runs.
                 case "carrier_active": Whole(condition); rule["standing"] = true; break;
                 case "stat_at_least":
+                {
+                    string statName = Word("stat") ?? throw new FormatException("\"stat_at_least\" needs \"stat\"");
+                    bool multiGroup = row.If.Select(c => c.Group).Distinct().Count() > 1;
+                    if (negate || multiGroup)
+                    {
+                        var check = new JsonObject { ["fact"] = $"stat:{statName}" };
+                        if (negate) check["not"] = true;
+                        if (with.ContainsKey("min")) check["at_least"] = Value(with["min"]);
+                        if (with.ContainsKey("max")) check["at_most"] = Value(with["max"]);
+                        Add(facts, group, check);
+                        break;
+                    }
                     Whole(condition);
-                    var need = new JsonObject { ["stat"] = Word("stat") ?? throw new FormatException("\"stat_at_least\" needs \"stat\"") };
+                    var need = new JsonObject { ["stat"] = statName };
                     if (with.ContainsKey("min")) need["min"] = Value(with["min"]);
                     if (with.ContainsKey("max")) need["max"] = Value(with["max"]);
                     needs.Add(need);
                     break;
+                }
                 case "critical" or "has_mark" or "suppressed" or "low_life" or "full_life" or "was_not_chilled_before":
                     Add(facts, group, Fact(condition));
                     break;
@@ -613,14 +652,16 @@ public static class FxRules
                 case "item_is":
                 {
                     if (with.Count == 0) throw new FormatException("\"item_is\" needs at least one property (rarity, class, corrupted, mirrored, influenced)");
+                    var parts = new List<string>(with.Count);
                     foreach (var (prop, node) in with)
                     {
                         if (prop is not ("rarity" or "class" or "corrupted" or "mirrored" or "influenced"))
                             throw new FormatException($"\"item_is\" takes no \"{prop}\"");
                         string val = node is JsonValue jv && jv.TryGetValue<bool>(out bool b) ? (b ? "true" : "false")
                             : node?.GetValue<string>() ?? throw new FormatException($"\"item_is\" property \"{prop}\" needs a value");
-                        Add(facts, group, Fact($"item_is:{prop}={val}"));
+                        parts.Add($"{prop}={val}");
                     }
+                    Add(facts, group, Fact($"item_is:{string.Join(';', parts)}"));
                     break;
                 }
                 case "recently":
@@ -1051,13 +1092,6 @@ public static class FxRules
 
     static JsonObject Object(string text) => JsonNode.Parse(string.IsNullOrWhiteSpace(text) ? "{}" : text) as JsonObject
         ?? throw new FormatException("inputs must be a JSON object");
-
-    static JsonArray Array(IEnumerable<string> words)
-    {
-        var array = new JsonArray();
-        foreach (string word in words) array.Add(word);
-        return array;
-    }
 
     static JsonArray Nodes(IEnumerable<JsonNode> nodes)
     {

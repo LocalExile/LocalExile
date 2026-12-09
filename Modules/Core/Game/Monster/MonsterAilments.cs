@@ -159,17 +159,27 @@ public static partial class Game
             m.SetSourceValue(player.Id, PoisonedChaosResistance,
                 playerStats?.GetValueOrDefault(Stat.EnemiesPoisonedByYouChaosResistancePlusPct)
                     ?? PlayerStat(player, Stat.EnemiesPoisonedByYouChaosResistancePlusPct));
-        if (!m.Hostile) return;
-        var last = InflictRaised.GetValue(m, static _ => [double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity,
-            double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity]);
+        if (!countAsInflicted || !m.Hostile) return;
+        bool rules = EffectRules.Enabled && EffectRules.Listens(player, EffectRules.What.Inflict);
+        if (!rules && !GameEvents.Combat.Any) return;
+        var lastByPlayer = InflictRaised.GetOrCreateValue(m);
+        if (!lastByPlayer.TryGetValue(player.Id, out var last))
+            lastByPlayer[player.Id] = last = [double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity,
+                double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity];
         double at = ProjectileWorldTime(player);
         if (at - last[(int)type] < 0.25) return;
         last[(int)type] = at;
-        RaiseCombatEvent(player, new ChargeEvent.Inflict(InflictNames[(int)type]) { Monster = m, MonsterId = m.ObjectId, WasNotChilledBefore = wasNotChilledBefore });
+        var inflict = new ChargeEvent.Inflict(InflictNames[(int)type])
+        {
+            Monster = m, MonsterId = m.ObjectId, WasNotChilledBefore = wasNotChilledBefore,
+            Depth = TriggerDepth,
+        };
+        if (rules) EffectRules.Run(player, inflict);
+        GameEvents.RaiseCombat(player, inflict);
     }
 
     static readonly string[] InflictNames = ["ignite", "chill", "freeze", "shock", "bleed", "poison"];
-    static readonly RuleTable<SpawnedMonster, double[]> InflictRaised = new();
+    static readonly RuleTable<SpawnedMonster, Dictionary<uint, double[]>> InflictRaised = new();
 
     static int PoisonedChaosResistancePct(SpawnedMonster target, double now)
     {
@@ -190,7 +200,8 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? playerStats = null, bool recoverOnNewChill = true, bool wasNotChilledBefore = false)
     {
         if (effect is null) return;
-        InflictedLocked(player, m, TypeOf(effect.Kind), effect.Until, countAsInflicted, playerStats, wasNotChilledBefore);
+        bool startsChill = wasNotChilledBefore || (effect.Kind == Kind.Chill && effect.StartsChill);
+        InflictedLocked(player, m, TypeOf(effect.Kind), effect.Until, countAsInflicted, playerStats, startsChill);
         if (effect.Kind == Kind.Chill)
         {
             player.RecentEvents.Record(StatConditions.ChilledEnemy, effect.From);
@@ -412,7 +423,8 @@ public static partial class Game
     public static void AilmentOnAttackerLocked(Player player, SpawnedMonster m, string ailment, double seconds, double stated,
         Func<uint, int> playerStats, double now)
     {
-        if (m.Dead || m.Life == 0) return;
+        if (m.Dead || m.Life == 0 || !m.Hostile || m.Invulnerable
+            || m.EntranceGrace || BanditChoices.IsProtectedLeader(player, m)) return;
         int Target(uint name) => m.Effects[name];
         double area = AilmentArea(playerStats, _ => 0, spell: false);
         switch (ailment)
@@ -624,11 +636,11 @@ public static partial class Game
         ushort sourceSkill = 0, BlindHitInput blind = default, (int X, int Y)? hitOrigin = null,
         bool playerHit = true, int attackerSize = LivingCollision.PlayerSize, bool attackerHasReversedStat = true,
         SkillPoisonStats poisonSkill = default, bool? ownHit = null, bool playerAilmentOwned = true, DecayContact decay = default,
-        bool fleeFromHitOrigin = false) =>
+        bool fleeFromHitOrigin = false, string? who = null) =>
         AilmentsOnHitLocked(player, targetId, m, mitigated, spell, critical, criticalMultiplier, playerStats, skill,
             now, random, attackGains, false, 0, reflected, poison, sourceSkill, blind, hitOrigin, playerHit,
             attackerSize, attackerHasReversedStat, sourceEffect: sourceEffect, ownHit: ownHit, poisonSkill: poisonSkill,
-            playerAilmentOwned: playerAilmentOwned, decay: decay, fleeFromHitOrigin: fleeFromHitOrigin);
+            playerAilmentOwned: playerAilmentOwned, decay: decay, fleeFromHitOrigin: fleeFromHitOrigin, who: who);
 
     static bool AilmentsOnHitLocked(Player player, uint targetId, SpawnedMonster m, DamagePacket mitigated, bool spell,
         bool critical, int criticalMultiplier, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
@@ -784,8 +796,17 @@ public static partial class Game
                 area: areaHit, spell: spell);
         if (knockedBack && limitCascadeKnockback)
             CascadeKnockbacks.GetValue(m, static _ => new()).ReadyAt = now + 1;
-        if (knockedBack && playerHit)
-            RaiseCombatEvent(player, new ChargeEvent.Inflict("knockback", Melee: !spell && !projectileDamage, Spell: spell) { Monster = m, MonsterId = targetId });
+        if (knockedBack && playerHit && m.Hostile)
+        {
+            bool inflictRules = EffectRules.Enabled && EffectRules.Listens(player, EffectRules.What.Inflict);
+            if (inflictRules || GameEvents.Combat.Any)
+            {
+                var knockbackEvent = new ChargeEvent.Inflict("knockback", Melee: !spell && !projectileDamage, Spell: spell)
+                { Monster = m, MonsterId = targetId, Depth = TriggerDepth };
+                if (inflictRules) EffectRules.Run(player, knockbackEvent);
+                GameEvents.RaiseCombat(player, knockbackEvent);
+            }
+        }
         // "You gain Onslaught for 4 seconds on Hit" and "Gain Arcane Surge on Hit with Spells" (Honoured Berserker
         // and Flood tattoos): every player hit, the spells-only one gated by the hit's own spell flag.
         if (playerHit)

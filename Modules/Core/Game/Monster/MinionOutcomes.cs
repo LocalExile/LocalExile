@@ -166,9 +166,19 @@ public static partial class Game
             SpiritChargeOnKill(player, now);
             state.OutputQueue.Add(new([], null, Kind: PlayerMinions.OutputKind.PlayerKill, Kill: modMonster));
             var charge = new PlayerMinions.AcceptedCharges(true, false, monster.Rarity, null, null, false, now,
-                Frozen: monster.Ailments.FrozenAtDeath(now), Poisons: monster.Poisons.StacksAtDeath(now));
+                Frozen: monster.Ailments.FrozenAtDeath(now), Poisons: monster.Poisons.StacksAtDeath(now))
+            {
+                Monster = monster,
+                Ignited = monster.Ignites.Burning || monster.Ignites.DiedBurning,
+                Chilled = monster.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
+                Shocked = monster.Ailments.ShockedAtDeath(now),
+                Cursed = monster.CursedAtDeath,
+                WitherStacks = monster.WitherStacksAtDeath,
+                Taunted = monster.TauntedAtDeath || monster.TauntedUntil > now,
+            };
+            ChargeEvent.Kill? killEvent = null;
             if (chargeBatch is not null) chargeBatch.Add(charge);
-            else CommitAcceptedChargeBatchLocked(player, [charge], CharacterPlayerStats(player));
+            else killEvent = CommitAcceptedChargeBatchLocked(player, [charge], CharacterPlayerStats(player), afterKillRecovery: false);
             if (OnslaughtOnKill(player, now, monster.TauntedAtDeath))
                 ProjectilesFor(player).EnqueueLater(() => SendKillOnslaught(player));
             GainChaoticMightOnKill(player, now);
@@ -178,6 +188,8 @@ public static partial class Game
                 ProjectilesFor(player).EnqueueLater(() => AddPlayerDebuff(player, punishment.Buff, player.Id, punishment.Stats, punishment.BaseSeconds, endsOnDeath: true));
             if (RecoverOnKill(player, monster, tincture: null) is int deathEpoch)
                 ProjectilesFor(player).EnqueueLater(() => PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch));
+            else if (killEvent is not null && player.PlayerLife > 0)
+                GainAfterKillRecovery(player, killEvent);
             SelfBuffsOnKill(player);
             QueueEquipmentKillTriggersLocked(player, monster, at);
             var explosionEquipment = CaptureKillEquipment(player, monster, at, now);

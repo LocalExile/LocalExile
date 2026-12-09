@@ -157,13 +157,14 @@ public static partial class Game
             // active (both utility flasks and recovering life/mana/hybrid flasks), scaled by flask effect.
             var playerStats = CurrentFrameStatSources(player);
             int playerLevel = Math.Max(1, player.Pools.Level);
+            double now = AreaTime(player);
             foreach (var flask in ItemsOf(player).Items(PlayerInventories.Flask))
             {
                 var item = flask.Item;
                 var lines = OwnLines.GetValue(item, i => OwnLinesOf(i, mods));
                 if (lines.Count == 0) continue;
-                bool isUtilityActive = player.UtilityFlaskEffects.Of(flask.Id) is not null;
-                bool active = isUtilityActive || player.FlaskEffects.ActiveInSlot((byte)flask.X);
+                bool isUtilityActive = player.UtilityFlaskEffects.Of(flask.Id) is not null || player.MagebloodBuffs.ContainsKey(flask.Id);
+                bool active = isUtilityActive || player.FlaskEffects.IsActive(flask.Id, now);
                 double scale = 1;
                 if (active && playerStats is not null)
                     scale = FlaskEffectScaling.Multiplier(k => playerStats.GetValueOrDefault(k), playerLevel,
@@ -272,34 +273,56 @@ public static partial class Game
                 // MiscAnimated Id or an .ao path), so the player sees where it ends. The buff's own aura effect is only a
                 // small swirl on the character (seen 2026-11-23).
                 string? ringAo = buffs.Length > 2 && buffs[2].Length > 0 ? EffectArtAo(buffs[2]) : null;
-                uint ring = 0;
-                bool shown = false;
                 int radius = row.Radius ?? 30;
                 ushort skill = ActorSkillOf(player, grant)?.Id ?? 0;
+                var auraArea = player.Area;
+                var tracked = new TrackedDamageAura(player, auraArea, ownRow, grant.EffectId);
+                void RemoveRingAndBuff()
+                {
+                    if (tracked.Shown && auraArea is not null)
+                    {
+                        auraArea.Buffs.Clear(player.Id, ownRow, player.Id, auraSource: true);
+                        tracked.Shown = false;
+                    }
+                    if (tracked.RingId != 0 && auraArea is not null)
+                    {
+                        uint gone = tracked.RingId;
+                        tracked.RingId = 0;
+                        PurgeAuraRing(player, auraArea, gone, grant.EffectId);
+                    }
+                }
+                lock (TrackedDamageAuraGate)
+                {
+                    PruneTrackedAurasLocked();
+                    TrackedDamageAuras.Add((tracked, RemoveRingAndBuff));
+                }
                 Console.WriteLine($"[gateway] {player.Connection.Remote} {grant.EffectId} is on while worn: {perMinute.PerSecond:0.#} {perMinute.Type} damage a second within {radius} cells");
                 StartDamageAura(player, new DamageAura
                 {
                     Name = grant.EffectId, Radius = () => radius, BuffRow = buffRow, Skill = skill, Marks = [],
                     Running = () =>
                     {
-                        if (standing.On()) return true;
-                        if (shown) { player.Area.Buffs.Clear(player.Id, ownRow, player.Id, auraSource: true); shown = false; }
-                        if (ring != 0)
-                        {
-                            uint gone = ring;
-                            ring = 0;
-                            if (!player.Closed && !player.LeavingArea)
-                                _ = SendWorldRemoval(player, gone, $"0x02bd {grant.EffectId}'s circle 0x{gone:x} leaves: the skill is no longer worn");
-                        }
+                        if (standing.On() && !player.Closed && !player.LeavingArea) return true;
+                        RemoveRingAndBuff();
+                        UntrackDamageAura(tracked);
                         return false;
                     },
                     // In the area's frame: the wearer's own buff is stated once the aura runs.
                     Valid = () =>
                     {
-                        if (!shown && ownRow != 0) { player.Area.Buffs.Set(player.Id, new(ownRow, player.Id, skill, AuraSource: true, DisplayState: 0)); shown = true; }
-                        if (ring == 0 && ringAo is not null)
+                        if (player.PlayerLife <= 0 || InTown(player) || player.Closed || player.LeavingArea)
                         {
-                            uint id = ring = player.TakeObjectId();
+                            RemoveRingAndBuff();
+                            return true;
+                        }
+                        if (!tracked.Shown && ownRow != 0)
+                        {
+                            auraArea.Buffs.Set(player.Id, new(ownRow, player.Id, skill, AuraSource: true, DisplayState: 0));
+                            tracked.Shown = true;
+                        }
+                        if (tracked.RingId == 0 && ringAo is not null)
+                        {
+                            uint id = tracked.RingId = player.TakeObjectId();
                             var at = player.Walk.Position(AreaTime(player));
                             float scale = AreaArtScale(radius, ringAo);
                             // Its parent is the wearer: the circle goes where the character goes.
@@ -314,7 +337,6 @@ public static partial class Game
                     SourceCurrent = () => standing.On() && !player.Closed && !player.LeavingArea && player.PlayerLife > 0,
                     Damage = seconds =>
                     {
-                        using var scope = new PlayerStatScope(player, fresh: true);
                         var stats = new Dictionary<uint, int>(CharacterPlayerStats(player));
                         return (new SkillDamageContext(SkillHitKind.Spell, stats).OverTime(new DamageOverTime(perMinute.Type, perMinute.PerSecond, seconds)), stats, default(KillLootSupport));
                     },
@@ -332,8 +354,10 @@ public static partial class Game
                 {
                     if (monster.Dead || monster.Life == 0 || !monster.Hostile || player.PlayerLife == 0
                         || ActorSkillOf(player, grant) is not var (id, gem) || !gem.RequirementsMet
-                        || !PayMana(player, id, out _, out _)) return;
+                        || !PayMana(player, id, out uint mana, out uint life, 100, triggered: true)) return;
                     ApplyCurseLocked(player, monster, id, AreaTime(player), false, gem, CharacterPlayerStats(player));
+                    if (mana > 0 || life > 0)
+                        ProjectilesFor(player).Enqueue(() => SendSkillCost(player, life, $"{grant.EffectId} cost"));
                 }
             }));
 
@@ -355,7 +379,7 @@ public static partial class Game
                         : fire.Word("at") == "self" ? player.Walk.Position(now)
                         : fire.Event.Monster is { } monster ? monster.Walk.Position(now)
                         : fire.Event is ChargeEvent.SkillUse { At: { } spot } ? spot : player.Walk.Position(now);
-                    if (!PayMana(player, actor, out mana, out life)) return;
+                    if (!PayMana(player, actor, out mana, out life, 100, triggered: true)) return;
                     id = actor;
                 }
                 int depth = fire.Event.Depth + 1;
@@ -376,11 +400,11 @@ public static partial class Game
         // A skill that makes a ground effect (effect_skills how "ground", art: the ground's kind): consecrated ground
         // where a critical strike landed (Gifts from Above), shocked ground under the character when hit (Ylfeban's
         // Trickery). The ground is one of the flask grounds, so it acts and is drawn as those are.
-        RegisterTriggeredSkillExecutor(new("ground", (_, grant) => TriggeredGroundOf(grant.EffectId) is not null,
+        RegisterTriggeredSkillExecutor(new("ground", (p, grant) => TriggeredGroundOf(grant.EffectId, LeagueFor(p)) is not null,
             (fire, grant) =>
             {
                 var player = fire.Conn;
-                if (TriggeredGroundOf(grant.EffectId) is not var (kind, row)) return;
+                if (TriggeredGroundOf(grant.EffectId, LeagueFor(player)) is not var (kind, row)) return;
                 if (player.PlayerLife == 0 || player.Paused || player.Closed || player.LeavingArea || InTown(player)
                     || ActorSkillOf(player, grant) is not var (actor, gem) || !gem.RequirementsMet
                     || GemSkillInstanceDisabled(player, gem.Effect, actor, triggered: true) is not null) return;
@@ -396,7 +420,7 @@ public static partial class Game
                         single = monster.Walk.Position(now);
                     points = [single];
                 }
-                if (!PayMana(player, actor, out _, out _)) return;
+                if (!PayMana(player, actor, out uint mana, out uint life, 100, triggered: true)) return;
                 var own = SupportedSkill(player, actor).Stats;
                 var playerStats = CharacterPlayerStats(player);
                 double seconds = SkillDurationModifiers.Seconds(GolemStat(own, Stat.BaseSkillEffectDuration), key => GolemStat(playerStats, key), key => GolemStat(own, key));
@@ -408,6 +432,8 @@ public static partial class Game
                         ? CreateOwnConsecratedGroundLocked(player, at, radius, now + seconds, playerStats)
                         : new(kind, at.X, at.Y, radius, now + seconds, QueueGroundArtLocked(player, kind, at, radius), 0));
                 PresentNearby(player);
+                if (mana > 0 || life > 0)
+                    ProjectilesFor(player).Enqueue(() => SendSkillCost(player, life, $"{grant.EffectId} cost"));
                 Console.WriteLine($"[gateway] {grant.EffectId}: {kind} at ({points[0].X}, {points[0].Y}){(points.Length > 1 ? $" x{points.Length}" : "")} radius {radius} for {seconds:0.##} s");
             }));
         // A skill that gives its user a buff (effect_buffs): the skill's own routine (Blood Rage's, with its degeneration
@@ -420,7 +446,7 @@ public static partial class Game
                 if (player.PlayerLife == 0 || player.Paused || player.Closed || player.LeavingArea || InTown(player)
                     || ActorSkillOf(player, grant) is not var (actor, gem) || !gem.RequirementsMet
                     || GemSkillInstanceDisabled(player, gem.Effect, actor, triggered: true) is not null) return;
-                if (!PayMana(player, actor, out uint mana, out uint life)) return;
+                if (!PayMana(player, actor, out uint mana, out uint life, 100, triggered: true)) return;
                 var own = SupportedSkill(player, actor).Stats;
                 int Own(uint key) => GolemStat(own, key);
                 Func<Player, ushort, Task>? routine = null;
@@ -490,7 +516,7 @@ public static partial class Game
                     // A row's radius is a base radius: the character's area stats grow it as they do the skill's own.
                     if (area.Radius is int baseRadius)
                         radius = SkillRadius(player, baseRadius, gem.Stats, SkillsFor(player).IsSpell(gem.Effect), gem.Effect);
-                    if (!PayMana(player, actor, out mana, out life)) return;
+                    if (!PayMana(player, actor, out mana, out life, 100, triggered: true)) return;
                     id = actor;
                 }
                 var skill = GemSkillEffects(player).FirstOrDefault(s => s.Id == id);
@@ -647,6 +673,91 @@ public static partial class Game
     }
 
     sealed record TriggeredAreaTable(IReadOnlyList<GameServer.Storage.GameDataStore.EffectSkillRow> Rows, int AddedVersion, Dictionary<string, TriggeredArea> Skills);
+    static readonly object TrackedDamageAuraGate = new();
+    static readonly List<(TrackedDamageAura Entry, Action Cleanup)> TrackedDamageAuras = [];
+
+    sealed class TrackedDamageAura(Player owner, GameArea area, ushort ownRow, string effectId)
+    {
+        public readonly WeakReference<Player> Owner = new(owner);
+        public readonly GameArea Area = area;
+        public readonly ushort OwnRow = ownRow;
+        public readonly string EffectId = effectId;
+        public uint RingId;
+        public bool Shown;
+    }
+
+    static void PruneTrackedAurasLocked()
+    {
+        for (int i = TrackedDamageAuras.Count - 1; i >= 0; i--)
+            if (!TrackedDamageAuras[i].Entry.Owner.TryGetTarget(out _))
+                TrackedDamageAuras.RemoveAt(i);
+    }
+
+    static void UntrackDamageAura(TrackedDamageAura entry)
+    {
+        lock (TrackedDamageAuraGate)
+            for (int i = TrackedDamageAuras.Count - 1; i >= 0; i--)
+                if (ReferenceEquals(TrackedDamageAuras[i].Entry, entry)) TrackedDamageAuras.RemoveAt(i);
+    }
+
+    static void PurgeAuraRing(Player player, GameArea area, uint ringId, string effectId)
+    {
+        string log = $"0x02bd {effectId}'s circle 0x{ringId:x} leaves";
+        if (!player.Closed && !player.LeavingArea && ReferenceEquals(player.Area, area))
+        {
+            _ = SendWorldRemoval(player, ringId, log);
+            return;
+        }
+        var bytes = InstanceProtocol.RemoveObject(ringId);
+        if (area.Owned)
+        {
+            area.Delta.RemoveSharedObject(ringId, bytes, log);
+            return;
+        }
+        area.Objects.RecordDirect(ringId, bytes, AreaDelta.Kind.Remove, player);
+        if (area.Driven) area.Defer(a => a.Delta.RemoveSharedObject(ringId, bytes, log));
+    }
+
+    internal static void ClearGrantedSkillAuras(Player player)
+    {
+        List<Action>? cleanups = null;
+        lock (TrackedDamageAuraGate)
+        {
+            for (int i = TrackedDamageAuras.Count - 1; i >= 0; i--)
+            {
+                var (entry, cleanup) = TrackedDamageAuras[i];
+                if (!entry.Owner.TryGetTarget(out var target) || ReferenceEquals(target, player))
+                {
+                    if (target is not null) (cleanups ??= []).Add(cleanup);
+                    TrackedDamageAuras.RemoveAt(i);
+                }
+            }
+        }
+        if (cleanups is null) return;
+        foreach (var cleanup in cleanups) cleanup();
+    }
+
+    internal static IDisposable CleanupGrantedSkillAurasOnUnload() => new GrantedSkillAuraCleanup();
+
+    sealed class GrantedSkillAuraCleanup : IDisposable
+    {
+        public void Dispose()
+        {
+            (TrackedDamageAura Entry, Action Cleanup)[] items;
+            lock (TrackedDamageAuraGate)
+            {
+                items = [.. TrackedDamageAuras];
+                TrackedDamageAuras.Clear();
+            }
+            foreach (var (entry, cleanup) in items)
+            {
+                if (!entry.Owner.TryGetTarget(out _)) continue;
+                if (entry.Area.Owned || !entry.Area.Driven) cleanup();
+                else entry.Area.Defer(_ => cleanup());
+            }
+        }
+    }
+
     static readonly RuleTable<IReadOnlyList<GameServer.Storage.GameDataStore.EffectSkillRow>, TriggeredAreaTable> TriggeredAreaCache = new();
     static Dictionary<string, TriggeredArea> addedTriggeredAreas = [];
     static int _addedTriggeredAreaVersion;
@@ -718,7 +829,10 @@ public static partial class Game
     /// <summary>A skill the "ground" executor carries out: its effect_skills row with how "ground", whose art names
     /// the ground's kind (ConsecratedGround, ShockedGround, ChilledGround, SmokeCloud).</summary>
     public static (FlaskGrounds.Kind Kind, GameServer.Storage.GameDataStore.EffectSkillRow Row)? TriggeredGroundOf(string effectId) =>
-        EffectSkillRowOf(effectId) is { How: "ground", Art: { } art } row && Enum.TryParse<FlaskGrounds.Kind>(art, out var kind)
+        TriggeredGroundOf(effectId, null);
+
+    internal static (FlaskGrounds.Kind Kind, GameServer.Storage.GameDataStore.EffectSkillRow Row)? TriggeredGroundOf(string effectId, LeagueRuntime? league) =>
+        EffectSkillRowOf(effectId, league) is { How: "ground", Art: { } art } row && Enum.TryParse<FlaskGrounds.Kind>(art, out var kind)
             && kind != FlaskGrounds.Kind.Taunt ? (kind, row) : null;
 
     /// <summary>The skills the "area" executor releases: world.db's <c>effect_skills</c> rows with how "area" (the
@@ -784,14 +898,22 @@ public static partial class Game
         });
     }
 
+    static readonly RuleTable<IReadOnlyList<ClientRow>, Dictionary<string, string>> MiscAnimatedAoCache = new();
+
     /// <summary>The .ao file of one of the client's MiscAnimated effects by its Id, or the text itself when it already
     /// is a path; null when the client has no such effect.</summary>
     public static string? EffectArtAo(string art)
     {
         if (art.EndsWith(".ao", StringComparison.OrdinalIgnoreCase)) return art;
-        foreach (var row in ClientTables.Table("MiscAnimated"))
-            if (string.Equals(row.Text("Id"), art, StringComparison.OrdinalIgnoreCase)) return row.Text("AOFile");
-        return null;
+        var map = MiscAnimatedAoCache.GetValue(ClientTables.Table("MiscAnimated"), static rows =>
+        {
+            var dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var row in rows)
+                if (row.Text("Id") is { Length: > 0 } id && row.Text("AOFile") is { Length: > 0 } ao)
+                    dict.TryAdd(id, ao);
+            return dict;
+        });
+        return map.GetValueOrDefault(art);
     }
 
     /// <summary>The Ids of the client's MiscAnimated effects that contain this text: for a tool that lets a person pick one.</summary>

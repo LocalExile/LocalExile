@@ -797,9 +797,20 @@ public static class MonsterKits
     /// <summary>When a hostile monster dies, nearby living kin carrying <c>monster_gain_frenzy_charge_on_kin_death</c>
     /// (Dread Primates / Chieftain apes / Maternal Rhex) or <c>monster_gain_power_charge_on_kin_death</c> (Undying
     /// Grapplers) gain their respective charges. A death-side Frenzy grant can reach any nearby hostile ally.</summary>
-    public static void GrantKinDeathChargesLocked(GameArea area, uint deadId, SpawnedMonster dead, double now, Player? killer = null)
+    public static void GrantKinDeathChargesLocked(GameArea area, uint deadId, SpawnedMonster dead, double now) =>
+        GrantKinDeathChargesLocked(area, deadId, dead, now, null);
+
+    public static void GrantKinDeathChargesLocked(GameArea area, uint deadId, SpawnedMonster dead, double now, Player? killer)
     {
         Game.MonsterDeathRulesLocked(area, deadId, dead, killer, now);
+        if (dead.Hostile && killer is not null)
+        {
+            var deathAt = dead.Walk.Position(now);
+            foreach (var p in Game.RuleAreaPlayers(killer))
+                if (EffectRules.Listens(p, EffectRules.What.Death)
+                    && Game.Dist(p.Walk.Position(Game.AreaTime(p)), deathAt) <= 60)
+                    Game.RaiseDeathRuleEvent(p, "enemy_nearby", dead);
+        }
         if (dead.KinDeathChargesGranted || !dead.Hostile) return;
         int frenzyRadius = dead.Effects[Stat.MonsterGrantsFrenzyChargesToAlliesWithinDistanceOnDeath];
         if (dead.Variety is null && frenzyRadius <= 0) return;

@@ -1,7 +1,7 @@
 /// <summary>The limits an effect rule's action can be told to ignore, by name, in its "ignore" word (several with
 /// commas): "Curse Enemies with a random Hex, ignoring Curse Limit" is the curse action with "ignore":"curse_limit".
-/// The names are listed in the fx_limits table; an action honours the ones it knows and each new limit is a name
-/// here, a row there and one test in the action that owns the limit.</summary>
+/// The known limit names (such as <see cref="CurseLimit"/>); an action honours the ones it knows and each new limit is
+/// a name here and one test in the action that owns the limit.</summary>
 public static class EffectLimits
 {
     public const string CurseLimit = "curse_limit";

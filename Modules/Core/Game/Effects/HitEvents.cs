@@ -22,6 +22,8 @@ public sealed record HitLanded(bool Critical, bool Spell, bool Killed, IReadOnly
     /// <summary>The monster's id in its area, where the site has it (what the character's own state about a monster,
     /// like its Blind, is kept under); 0 for a site that has none.</summary>
     public uint MonsterId { get; init; }
+    /// <summary>Whether the target monster was at full life when this hit was evaluated (before hit damage applied).</summary>
+    public bool EnemyWasFullLife { get; init; }
 }
 
 public static partial class Game
@@ -77,12 +79,14 @@ public static partial class Game
     // Per hit, inside the Monsters lock: nothing is built unless a rule or a subscriber listens.
     public static void HitLandedLocked(Player player, SpawnedMonster m, bool critical, bool spell,
         IReadOnlyDictionary<uint, int>? skill, string who, ushort sourceSkill = 0, double? at = null,
-        GameServer.Core.World.DamagePacket? damage = null, IReadOnlyDictionary<uint, int>? playerStats = null, uint monsterId = 0)
+        GameServer.Core.World.DamagePacket? damage = null, IReadOnlyDictionary<uint, int>? playerStats = null, uint monsterId = 0,
+        bool? enemyWasFullLife = null)
     {
-        bool rules = EffectRules.Listens(player, EffectRules.What.Hit);
+        bool rules = EffectRules.Enabled && EffectRules.Listens(player, EffectRules.What.Hit);
         if (!rules && !GameEvents.Combat.Any) return;
+        bool wasFullLife = enemyWasFullLife ?? WasFullLifeAtHitLocked(m, at ?? ProjectileWorldTime(player));
         var hit = new HitLanded(critical, spell, m.Dead || m.Life == 0, skill)
-        { Monster = m, Who = who, Depth = TriggerDepth, Skill = sourceSkill, At = at, Damage = damage, PlayerStats = playerStats, MonsterId = monsterId };
+        { Monster = m, Who = who, Depth = TriggerDepth, Skill = sourceSkill, At = at, Damage = damage, PlayerStats = playerStats, MonsterId = monsterId, EnemyWasFullLife = wasFullLife };
         if (rules) EffectRules.Run(player, hit);
         GameEvents.RaiseCombat(player, hit);
     }

@@ -51,7 +51,7 @@ public static partial class Game
     {
         ChargesOf(player).Enqueue(e);
         if (TriggerDepth != 0 && e.Depth == 0) e = e with { Depth = TriggerDepth };
-        EffectRules.Run(player, e);
+        if (EffectRules.Enabled) EffectRules.Run(player, e);
         if (e is ChargeEvent.Hit) return;
         GameEvents.RaiseCombat(player, e);
     }
@@ -85,10 +85,7 @@ public static partial class Game
             });
         }
         if (skill is not null && (m.Dead || m.Life == 0))
-        {
-            var killStats = skillStats is { Count: > 0 } ? new Dictionary<uint, int>(skillStats) : null;
-            KillingSkills.GetOrCreateValue(m).Stats = killStats is null ? skill : killStats.GetValueOrDefault;
-        }
+            KillingSkills.GetOrCreateValue(m).Stats = skill;
         double now = ProjectileWorldTime(player);
         var facts = ChargeHitFacts(player, m, now);
         RaiseCombatEvent(player, new ChargeEvent.Hit(critical, spell, melee, m.Rarity, effect >= 0 ? SkillsFor(player).EffectId(effect) : null,

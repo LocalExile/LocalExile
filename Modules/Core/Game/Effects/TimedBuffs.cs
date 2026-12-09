@@ -56,7 +56,7 @@ public static partial class Game
 
     static BuffSpec BuffWithValues(ClientRow definition, int[] values)
     {
-        int[] statRows = definition.Ints("StatsKeys");
+        int[] statRows = definition.Ints("GrantedStats");
         if (values.Length != statRows.Length)
             throw new FormatException($"the buff \"{definition.Text("Id")}\" has {statRows.Length} stat(s), and {values.Length} value(s) were given");
         var names = ClientTables.Table("Stats");
@@ -78,7 +78,7 @@ public static partial class Game
         {
             string id = named.GetString() ?? "";
             var definition = BuffDefinitionById(id) ?? throw new FormatException($"unknown buff \"{id}\"");
-            BuffWithValues(definition, new int[definition.Ints("StatsKeys").Length]);   // the buff must exist: refused at load, not when it is given
+            BuffWithValues(definition, new int[definition.Ints("GrantedStats").Length]);   // the buff must exist: refused at load, not when it is given
             return new BuffByValues(id);
         }
         throw new FormatException("the effect \"buff\" needs \"template\", or \"buff\" with \"values\" or \"value_1\"");
@@ -108,16 +108,23 @@ public static partial class Game
     {
         if (seconds <= 0 || player.PlayerLife == 0) return false;
         var set = TimedBuffs.GetOrCreateValue(player);
-        if (!set.ById.TryGetValue(spec.Id, out var buff)) set.ById[spec.Id] = buff = new();
-        if (now + seconds <= buff.Until) return false;
-        bool running = now < buff.Until;
+        bool statsDirty;
+        bool present;
+        lock (set)
+        {
+            if (!set.ById.TryGetValue(spec.Id, out var buff)) set.ById[spec.Id] = buff = new();
+            if (now + seconds <= buff.Until) return false;
+            bool running = now < buff.Until;
+            statsDirty = !running || !ReferenceEquals(buff.Spec, spec) || buff.Effect != effect;
+            buff.Spec = spec;
+            buff.Effect = effect;
+            buff.Until = now + seconds;
+            present = !running || buff.Until - buff.SentUntil >= TimedBuffRepresentSeconds;
+        }
         // Its stats start to count, or change, with this gain: the sources step reads them again.
-        if (!running || !ReferenceEquals(buff.Spec, spec) || buff.Effect != effect) MarkPlayerStats(player, PlayerStatStep.Sources);
-        buff.Spec = spec;
-        buff.Effect = effect;
-        buff.Until = now + seconds;
+        if (statsDirty) MarkPlayerStats(player, PlayerStatStep.Sources);
         // The client is told when the buff starts or its end moved enough; a gain on every hit otherwise costs nothing.
-        if (running && buff.Until - buff.SentUntil < TimedBuffRepresentSeconds) return false;
+        if (!present) return false;
         PresentStats(player);
         return true;
     }
@@ -126,46 +133,66 @@ public static partial class Game
     /// drops the ones that ran out or that death ended.</summary>
     public static Task SendTimedBuffs(Player player)
     {
-        if (!TimedBuffs.TryGetValue(player, out var set) || set.ById.Count == 0) return Task.CompletedTask;
+        if (!TimedBuffs.TryGetValue(player, out var set)) return Task.CompletedTask;
         if (player.Closed || player.LeavingArea) return Task.CompletedTask;
         double now = AreaTime(player);
         bool alive = player.PlayerLife > 0;
-        List<string>? ended = null;
-        foreach (var (id, buff) in set.ById)
+        List<(string Id, ushort Row, bool Started, double Remaining)>? updates = null;
+        List<(string Id, ushort Row)>? ended = null;
+        lock (set)
         {
-            if (!alive || now >= buff.Until)
+            if (set.ById.Count == 0) return Task.CompletedTask;
+            foreach (var (id, buff) in set.ById)
             {
-                if (buff.Spec.Row != NoBuffRow) player.Area.Buffs.Clear(player.Id, buff.Spec.Row, player.Id);
-                (ended ??= []).Add(id);
-                Console.WriteLine($"[gateway] buff {id} ended (timed buff)");
-                continue;
+                if (!alive || now >= buff.Until)
+                {
+                    (ended ??= []).Add((id, buff.Spec.Row));
+                    continue;
+                }
+                if (buff.Applied && buff.Until - buff.SentUntil < TimedBuffRepresentSeconds) continue;
+                bool started = !buff.Applied;
+                buff.SentUntil = buff.Until;
+                (updates ??= []).Add((id, buff.Spec.Row, started, buff.Until - now));
             }
-            if (buff.Applied && buff.Until - buff.SentUntil < TimedBuffRepresentSeconds) continue;
-            if (!buff.Applied) Console.WriteLine($"[gateway] buff {id} started (timed buff)");
-            if (buff.Spec.Row != NoBuffRow) player.Area.Buffs.Set(player.Id, new(buff.Spec.Row, player.Id, U68: Buff.Seconds(buff.Until - now)));
-            buff.SentUntil = buff.Until;
-            // Its end is a change of state nothing else announces: the presentations run again then.
-            PresentIn(player, buff.Until - now);
+            if (ended is not null)
+                foreach (var (id, _) in ended)
+                    set.ById.Remove(id);
         }
         if (ended is not null)
         {
-            foreach (string id in ended) set.ById.Remove(id);
+            foreach (var (id, row) in ended)
+            {
+                if (row != NoBuffRow) player.Area.Buffs.Clear(player.Id, row, player.Id);
+                Console.WriteLine($"[gateway] buff {id} ended (timed buff)");
+            }
             MarkPlayerStats(player, PlayerStatStep.Sources);
+        }
+        if (updates is not null)
+        {
+            foreach (var (id, row, started, remaining) in updates)
+            {
+                if (started) Console.WriteLine($"[gateway] buff {id} started (timed buff)");
+                if (row != NoBuffRow) player.Area.Buffs.Set(player.Id, new(row, player.Id, U68: Buff.Seconds(remaining)));
+                // Its end is a change of state nothing else announces: the presentations run again then.
+                PresentIn(player, remaining);
+            }
         }
         return Task.CompletedTask;
     }
 
     // The stats of the running timed buffs (CharacterStatSources). The step runs again when the first of them ends.
-    // Stats an actor has while a "worn" rule stands (the "stats" effect kind): each with the rule's own On.
-    sealed class StandingStatSet { public List<((uint Key, int Value)[] Stats, Func<bool> On)> All = []; }
+    // Stats an actor has while a rule/grant remains alive and active (the "stats" effect kind or StandingGrant).
+    sealed class StandingStatSet { public ((uint Key, int Value)[] Stats, Func<bool> On, Func<bool> Alive)[] All = []; }
     static readonly RuleTable<Player, StandingStatSet> StandingStats = new();
 
-    /// <summary>The player has these stats while <paramref name="on"/> holds (a "worn" rule's "stats" effect). They join
-    /// the character's stat sources at the next Sources step, which this asks for.</summary>
-    public static void GainStandingStats(Player player, (uint Key, int Value)[] stats, Func<bool> on)
+    /// <summary>The player has these stats while <paramref name="on"/> holds; the entry stays tracked while
+    /// <paramref name="alive"/> remains true (defaulting to <paramref name="on"/>) so temporary range-exit does not
+    /// discard stats before re-entry.</summary>
+    public static void GainStandingStats(Player player, (uint Key, int Value)[] stats, Func<bool> on, Func<bool>? alive = null)
     {
+        var isAlive = alive ?? on;
         var set = StandingStats.GetOrCreateValue(player);
-        lock (set) set.All = [.. set.All.Where(s => s.On()), (stats, on)];
+        lock (set) set.All = [.. set.All.Where(s => s.Alive()), (stats, on, isAlive)];
         MarkPlayerStats(player, PlayerStatStep.Sources);
     }
 
@@ -173,9 +200,12 @@ public static partial class Game
     {
         var result = new List<(string, (uint, int)[], double, double)>();
         if (!TimedBuffs.TryGetValue(player, out var set) || player.PlayerLife == 0) return result;
-        foreach (var (id, buff) in set.ById)
-            if (now < buff.Until)
-                result.Add((id, buff.Spec.Stats, buff.Effect, buff.Until - now));
+        lock (set)
+        {
+            foreach (var (id, buff) in set.ById)
+                if (now < buff.Until)
+                    result.Add((id, buff.Spec.Stats, buff.Effect, buff.Until - now));
+        }
         return result;
     }
 
@@ -183,28 +213,90 @@ public static partial class Game
     public static bool RemoveTimedBuffLocked(Player player, string buffId)
     {
         if (!TimedBuffs.TryGetValue(player, out var set)) return false;
-        if (!set.ById.Remove(buffId, out var removed)) return false;
+        TimedBuff? removed;
+        lock (set)
+        {
+            if (!set.ById.Remove(buffId, out removed)) return false;
+        }
         if (removed.Spec.Row != NoBuffRow) player.Area.Buffs.Clear(player.Id, removed.Spec.Row, player.Id);
         MarkPlayerStats(player, PlayerStatStep.Sources);
         return true;
+    }
+
+    /// <summary>Clears all active timed buffs when a player dies or leaves an area.</summary>
+    internal static void ClearTimedBuffsOnDeath(Player player)
+    {
+        if (!TimedBuffs.TryGetValue(player, out var set)) return;
+        ushort[] rows;
+        lock (set)
+        {
+            if (set.ById.Count == 0) return;
+            rows = [.. set.ById.Values.Select(b => b.Spec.Row).Where(r => r != NoBuffRow)];
+            set.ById.Clear();
+        }
+        foreach (ushort row in rows) player.Area.Buffs.Clear(player.Id, row, player.Id);
+        MarkPlayerStats(player, PlayerStatStep.Sources);
+    }
+
+    internal static IDisposable CleanupTimedBuffsOnUnload() => new TimedBuffCleanup();
+
+    sealed class TimedBuffCleanup : IDisposable
+    {
+        public void Dispose()
+        {
+            foreach (var (player, set) in TimedBuffs)
+            {
+                ushort[] rows;
+                lock (set)
+                {
+                    if (set.ById.Count == 0) continue;
+                    rows = [.. set.ById.Values.Select(b => b.Spec.Row).Where(r => r != NoBuffRow)];
+                    set.ById.Clear();
+                }
+                if (!player.Closed && !player.LeavingArea)
+                {
+                    foreach (ushort row in rows) player.Area.Buffs.Clear(player.Id, row, player.Id);
+                    MarkPlayerStats(player, PlayerStatStep.Sources);
+                }
+            }
+            foreach (var (player, standing) in StandingStats)
+            {
+                lock (standing) standing.All = [];
+                if (!player.Closed && !player.LeavingArea)
+                    MarkPlayerStats(player, PlayerStatStep.Sources);
+            }
+        }
     }
 
     static Dictionary<uint, int> WithTimedBuffs(Player player, Dictionary<uint, int> sources)
     {
         AddAreaStatsForPlayer(player, sources);
         if (StandingStats.TryGetValue(player, out var standing))
-            foreach (var (stats, on) in Volatile.Read(ref standing.All))
-                if (on())
-                    foreach (var (key, value) in stats)
-                        sources[key] = ActorScale.Saturate((long)sources.GetValueOrDefault(key) + value);
+        {
+            var entries = Volatile.Read(ref standing.All);
+            bool anyDead = false;
+            foreach (var (stats, on, alive) in entries)
+            {
+                if (!alive()) { anyDead = true; continue; }
+                if (!on()) continue;
+                foreach (var (key, value) in stats)
+                    sources[key] = ActorScale.Saturate((long)sources.GetValueOrDefault(key) + value);
+            }
+            if (anyDead)
+                lock (standing)
+                    standing.All = [.. standing.All.Where(s => s.Alive())];
+        }
         if (!TimedBuffs.TryGetValue(player, out var set) || player.PlayerLife == 0) return sources;
         double now = AreaTime(player);
-        foreach (var buff in set.ById.Values)
+        lock (set)
         {
-            if (now >= buff.Until) continue;
-            StatsChangeIn(buff.Until - now);
-            foreach (var (key, value) in buff.Spec.Stats)
-                sources[key] = ActorScale.Saturate((long)sources.GetValueOrDefault(key) + (long)Math.Round(value * buff.Effect));
+            foreach (var buff in set.ById.Values)
+            {
+                if (now >= buff.Until) continue;
+                StatsChangeIn(buff.Until - now);
+                foreach (var (key, value) in buff.Spec.Stats)
+                    sources[key] = ActorScale.Saturate((long)sources.GetValueOrDefault(key) + (long)Math.Round(value * buff.Effect));
+            }
         }
         return sources;
     }

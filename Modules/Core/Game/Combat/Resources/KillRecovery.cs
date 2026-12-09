@@ -161,19 +161,38 @@ public static partial class Game
     {
         if (player.PlayerLife == 0) return;
         var session = LeechOf(player);
+        var stats = StatSourceValues(player);
+        double now = ProjectileWorldTime(player);
         double Amount(uint maximum) => Math.Max(0, Math.Floor(flat + maximum * percent / 100));
         switch (pool)
         {
             case "life":
                 uint life = player.PlayerLife;
-                if (lose) player.PlayerLife = (uint)Math.Max(1, life - Math.Min(life - 1, Amount(player.PlayerMaxLife)));
-                else player.PlayerLife = PetrifiedBlood.RecoverLife(player, life, Amount(player.PlayerMaxLife), ref session.LifeInstantCarry, minimum: 1);
+                if (lose)
+                {
+                    player.PlayerLife = (uint)Math.Max(1, life - Math.Min(life - 1, Amount(player.PlayerMaxLife)));
+                    if (player.PlayerLife != life)
+                    {
+                        uint maximum = player.PlayerMaxLife;
+                        if (maximum > 0 && (life >= maximum && player.PlayerLife < maximum
+                            || (long)life * 2 > maximum && (long)player.PlayerLife * 2 <= maximum))
+                        {
+                            EnsureConditionalItemPools(player);
+                            player.AuraStatsDirty = true;
+                        }
+                        player.Frames.Area?.Life.Resend(player);
+                    }
+                }
+                else if (!LifeRecovery.NonLeechBlocked(key => stats.GetValueOrDefault(key)))
+                    player.PlayerLife = PetrifiedBlood.RecoverLife(player, life, Amount(player.PlayerMaxLife), ref session.LifeInstantCarry, minimum: 1);
+                TrimLeechLocked(player);
                 session.InstantLifeChanged |= life != player.PlayerLife;
                 break;
             case "mana":
                 uint mana = player.PlayerMana;
                 if (lose) player.PlayerMana = (uint)Math.Max(0, mana - Math.Min(mana, Amount(player.Pools.Mana)));
-                else player.PlayerMana = RecoveryPool.Advance(mana, (uint)UnreservedMana(player), Amount(player.Pools.Mana), ref session.ManaInstantCarry);
+                else if (!ManaRecoveryBlocked(player, now))
+                    player.PlayerMana = RecoveryPool.Advance(mana, (uint)UnreservedMana(player), Amount(player.Pools.Mana), ref session.ManaInstantCarry);
                 if (lose && mana != player.PlayerMana)
                 {
                     uint maximum = player.Pools.Mana;
@@ -185,12 +204,14 @@ public static partial class Game
                     }
                     player.Frames.Area?.Life.Resend(player);
                 }
+                TrimLeechLocked(player);
                 session.InstantManaChanged |= mana != player.PlayerMana;
                 break;
             case "energy_shield":
                 double carry = 0;
                 if (lose) player.EnergyShield.Lose(Amount(player.EnergyShield.Maximum), ref carry);
-                else player.EnergyShield.Gain(Amount(player.EnergyShield.Maximum));
+                else if (stats.GetValueOrDefault(Stat.CannotRecoverEnergyShield) == 0)
+                    player.EnergyShield.Gain(Amount(player.EnergyShield.Maximum), EnergyShieldGainCeiling(player));
                 break;
         }
     }

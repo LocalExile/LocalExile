@@ -24,25 +24,28 @@ public static partial class Game
 
     static FrozenSet<string>? _leagueAreaIds;
 
-    static FrozenSet<string> LeagueAreaIds()
+    static readonly string[] LeagueAreaPrefixes =
+        ["Delve_", "Synthesis_", "Incursion_", "Heist", "Sanctum"];
+
+    /// <summary>Populates the set of league-area IDs from <c>WorldAreas</c> inside <c>LoadData</c>.</summary>
+    internal static void LoadLeagueAreaIds()
     {
-        if (Volatile.Read(ref _leagueAreaIds) is { } cached) return cached;
+        if (!ClientTables.Has("WorldAreas")) return;
         var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (ClientTables.Has("WorldAreas"))
+        foreach (var row in ClientTables.Table("WorldAreas"))
         {
-            foreach (var row in ClientTables.Table("WorldAreas"))
-            {
-                if (row.Text("Id") is not { Length: > 0 } id) continue;
-                bool league = row.Bool("IsVaalArea") || row.Bool("IsLabyrinthArea") || row.Bool("IsLabyrinthBossArea")
-                    || row.Bool("IsAbyssArea") || row.Bool("IsSynthesisArea") || row.Bool("IsIncursionArea")
-                    || row.Bool("IsDelveArea") || row.Bool("IsHeistArea") || row.Bool("IsSanctumArea");
-                if (league) set.Add(id);
-            }
+            if (row.Text("Id") is not { Length: > 0 } id) continue;
+            if (row.Bool("IsTown") || row.Bool("IsHideout")) continue;
+            bool league = row.Bool("IsVaalArea") || row.Bool("IsLabyrinthArea") || row.Bool("IsLabyrinthBossArea")
+                || LeagueAreaPrefixes.Any(prefix => id.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                || id.Contains("Abyss", StringComparison.OrdinalIgnoreCase);
+            if (league) set.Add(id);
         }
-        var frozen = set.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
-        Volatile.Write(ref _leagueAreaIds, frozen);
-        return frozen;
+        Volatile.Write(ref _leagueAreaIds, set.ToFrozenSet(StringComparer.OrdinalIgnoreCase));
     }
+
+    static FrozenSet<string> LeagueAreaIds() =>
+        Volatile.Read(ref _leagueAreaIds) ?? FrozenSet<string>.Empty;
 
     /// <summary>Classifies the player's current area for <c>area_is</c>, <c>area_enter</c>, and <c>area_made</c>.</summary>
     public static (bool IsTown, bool IsHideout, bool IsMap, bool IsLeagueArea) RuleAreaInfo(Player player)
@@ -87,10 +90,16 @@ public static partial class Game
     /// <summary><c>low_life</c>: the player's life is at or below their Low Life threshold (or counts as Low Life).</summary>
     public static bool PlayerIsLowLife(Player player)
     {
+        if (player.PlayerLife == 0) return false;
+        var stats = CharacterPlayerStats(player);
+        int Get(uint k) => stats.GetValueOrDefault(k);
         int threshold = LowLife.Threshold(
-            PlayerStat(player, Stat.LowLifeThresholdPctOverride),
-            PlayerStat(player, Stat.LowLifeThresholdPct));
-        bool counts = PlayerStat(player, Stat.OnLowLife) != 0;
+            Get(Stat.LowLifeThresholdPctOverride),
+            Get(Stat.LowLifeThresholdPct));
+        bool counts = Get(Stat.OnLowLife) != 0
+            || (Get(Stat.YouCountAsLowLifeWhileNotOnFullLife) != 0 && !CountsAsFullLife(player.PlayerLife, player.Pools.Life, Get))
+            || (Get(Stat.YouCountAsLowLifeWhileAffectedByVulnerability) != 0
+                && (Get(Stat.CursedByVulnerability) != 0 || Get(Stat.YouAreCursedWithVulnerability) != 0));
         return LowLife.Is(player.PlayerLife, player.Pools.Life, threshold, counts);
     }
 
@@ -120,19 +129,19 @@ public static partial class Game
     /// <summary><c>during_flask</c>: <c>this_one</c>, <c>any</c>, <c>utility</c>, <c>life</c>, <c>mana</c>, or <c>hybrid</c>.</summary>
     public static bool PlayerDuringFlask(Player player, string which, EffectRules.Source? source)
     {
+        double now = AreaTime(player);
         if (which == "this_one")
         {
             if (source is not { ItemId: not 0 }) return false;
-            if (player.UtilityFlaskEffects.Of(source.ItemId) is not null) return true;
-            foreach (var flask in ItemsOf(player).Items(PlayerInventories.Flask))
-                if (flask.Id == source.ItemId) return player.FlaskEffects.ActiveInSlot((byte)flask.X);
-            return false;
+            return player.UtilityFlaskEffects.Of(source.ItemId) is not null
+                || player.MagebloodBuffs.ContainsKey(source.ItemId)
+                || player.FlaskEffects.IsActive(source.ItemId, now);
         }
         var catalog = ItemsFor(player);
         foreach (var flask in ItemsOf(player).Items(PlayerInventories.Flask))
         {
-            bool utilityActive = player.UtilityFlaskEffects.Of(flask.Id) is not null;
-            bool recoveryActive = player.FlaskEffects.ActiveInSlot((byte)flask.X);
+            bool utilityActive = player.UtilityFlaskEffects.Of(flask.Id) is not null || player.MagebloodBuffs.ContainsKey(flask.Id);
+            bool recoveryActive = player.FlaskEffects.IsActive(flask.Id, now);
             if (!utilityActive && !recoveryActive) continue;
             if (which == "any") return true;
             if (which == "utility" && utilityActive) return true;
@@ -180,23 +189,33 @@ public static partial class Game
         }
         foreach (var (id, _, _, _) in ActiveTimedBuffs(player, now))
             if (id.Equals(key, StringComparison.OrdinalIgnoreCase)) return true;
-        var (_, byRow) = BuffMaps();
-        foreach (ushort row in player.Area.Buffs.ActiveRows(player.Id))
-            if (byRow.TryGetValue(row, out string? id) && id.Equals(key, StringComparison.OrdinalIgnoreCase))
-                return true;
-        return false;
+        return BuffMaps().ById.TryGetValue(key, out ushort row) && player.Area.Buffs.HasActiveRow(player.Id, row);
     }
 
-    /// <summary><c>item_is</c>: checks a single property predicate (<c>rarity=...</c>, <c>corrupted=true|false</c>,
-    /// <c>mirrored=true|false</c>, <c>class=...</c>, <c>influenced=any|shaper|elder|crusader|redeemer|hunter|warlord</c>)
-    /// on the event's target item (or the carrier item).</summary>
+    /// <summary><c>item_is</c>: checks one or more semicolon-separated property predicates (<c>rarity=...</c>,
+    /// <c>corrupted=true|false</c>, <c>mirrored=true|false</c>, <c>class=...</c>,
+    /// <c>influenced=any|shaper|elder|crusader|redeemer|hunter|warlord</c>) on the event's target item (or carrier item).</summary>
     public static bool ItemMatchesCheck(Player player, EffectRules.Source? source, CombatEvent e, string spec)
     {
-        if ((e.TargetItem ?? (source?.Thing as Item)) is not { } item) return false;
-        int eq = spec.IndexOf('=');
-        if (eq <= 0 || eq >= spec.Length - 1) return false;
-        string prop = spec[..eq];
-        string val = spec[(eq + 1)..];
+        if ((e.TargetItem ?? (source?.Thing as Item)) is not { } item || string.IsNullOrEmpty(spec)) return false;
+        int start = 0;
+        while (start < spec.Length)
+        {
+            int next = spec.IndexOf(';', start);
+            string part = next < 0 ? spec[start..] : spec[start..next];
+            if (!ItemMatchesSingleProperty(player, item, part)) return false;
+            if (next < 0) break;
+            start = next + 1;
+        }
+        return true;
+    }
+
+    static bool ItemMatchesSingleProperty(Player player, Item item, string part)
+    {
+        int eq = part.IndexOf('=');
+        if (eq <= 0 || eq >= part.Length - 1) return false;
+        string prop = part[..eq];
+        string val = part[(eq + 1)..];
         switch (prop)
         {
             case "rarity":
@@ -277,13 +296,18 @@ public static partial class Game
             "blind" => fx[Stat.CannotBeBlinded] != 0,
             "exposure" => fx[Stat.ImmuneToExposure] != 0,
             "wither" => fx[Stat.ImmuneToWither] != 0,
-            "chill" => fx[Stat.ImmuneToChill] != 0 || fx[Stat.BaseImmuneToChill] != 0,
-            "freeze" => fx[Stat.ImmuneToFreeze] != 0 || fx[Stat.BaseImmuneToFreeze] != 0,
-            "shock" => fx[Stat.ImmuneToShock] != 0 || fx[Stat.BaseImmuneToShock] != 0 || fx[Stat.CannotBeShocked] != 0,
-            "ignite" => fx[Stat.ImmuneToIgnite] != 0 || fx[Stat.BaseImmuneToIgnite] != 0,
+            "chill" => fx[Stat.ImmuneToChill] != 0 || fx[Stat.BaseImmuneToChill] != 0
+                || fx[Stat.CannotBeChilled] != 0 || fx[Stat.BaseCannotBeChilled] != 0,
+            "freeze" => fx[Stat.ImmuneToFreeze] != 0 || fx[Stat.BaseImmuneToFreeze] != 0
+                || fx[Stat.CannotBeFrozen] != 0 || fx[Stat.BaseCannotBeFrozen] != 0,
+            "shock" => fx[Stat.ImmuneToShock] != 0 || fx[Stat.BaseImmuneToShock] != 0
+                || fx[Stat.CannotBeShocked] != 0 || fx[Stat.BaseCannotBeShocked] != 0,
+            "ignite" => fx[Stat.ImmuneToIgnite] != 0 || fx[Stat.BaseImmuneToIgnite] != 0
+                || fx[Stat.CannotBeIgnited] != 0 || fx[Stat.BaseCannotBeIgnited] != 0,
             "bleed" or "bleeding" => fx[Stat.ImmuneToBleeding] != 0 || fx[Stat.VirtualImmuneToBleeding] != 0,
             "poison" => fx[Stat.ImmuneToPoison] != 0 || fx[Stat.CannotBePoisoned] != 0,
-            "curse" or "hex" => fx[Stat.ImmuneToCurses] != 0 || fx[Stat.Hexproof] != 0,
+            "curse" => fx[Stat.ImmuneToCurses] != 0,
+            "hex" => fx[Stat.ImmuneToCurses] != 0 || fx[Stat.Hexproof] != 0,
             _ => false,
         };
     }
@@ -312,7 +336,7 @@ public static partial class Game
                 + fx[Stat.MapMonstersAvoidIgnitePct] + fx[Stat.MapMonstersAvoidElementalAilmentsPct],
             "bleed" or "bleeding" => fx[Stat.AvoidBleedPct] + fx[Stat.BaseAvoidBleedPct]
                 + fx[Stat.MapMonstersAvoidPoisonBleedImpalePct],
-            "poison" => fx[Stat.BaseAvoidPoisonPct] + fx[Stat.MapMonstersAvoidPoisonBleedImpalePct],
+            "poison" => fx[Stat.AvoidPoisonPct] + fx[Stat.BaseAvoidPoisonPct] + fx[Stat.MapMonstersAvoidPoisonBleedImpalePct],
             _ => 0,
         };
         return pct > 0 && RandomRolls.Chance(pct, 100, AreaRng(player));
@@ -340,15 +364,17 @@ public static partial class Game
         public readonly double RepeatSeconds;
         /// <summary>Remaining executions (&gt;0: finite count; -1: unlimited while <see cref="StandingOn"/> holds).</summary>
         public int Remaining;
+        public readonly bool IsStanding;
         public readonly Func<bool>? StandingOn;
         public readonly Func<double, EffectRules.Fire> BuildFire;
 
-        public ScheduledRuleEffect(double nextAt, double repeatSeconds, int remaining, Func<bool>? standingOn,
+        public ScheduledRuleEffect(double nextAt, double repeatSeconds, int remaining, bool isStanding, Func<bool>? standingOn,
             Func<double, EffectRules.Fire> buildFire)
         {
             NextAt = nextAt;
             RepeatSeconds = repeatSeconds;
             Remaining = remaining;
+            IsStanding = isStanding;
             StandingOn = standingOn;
             BuildFire = buildFire;
         }
@@ -373,12 +399,13 @@ public static partial class Game
         Func<bool>? standingOn, Func<double, EffectRules.Fire> buildFire, double now, Func<bool>? current = null)
     {
         double firstAt = now + Math.Max(0, delaySeconds);
+        bool isStanding = standingOn is not null;
         int remaining = repeatSeconds > 0
-            ? (repeatCount > 0 ? repeatCount : (standingOn is not null ? -1 : 1))
+            ? (repeatCount > 0 ? repeatCount : (isStanding ? -1 : 1))
             : 1;
         var timers = RuleTimers.GetOrCreateValue(player);
         lock (timers)
-            timers.Entries.Add(new(firstAt, Math.Max(0, repeatSeconds), remaining, standingOn ?? current, buildFire));
+            timers.Entries.Add(new(firstAt, Math.Max(0, repeatSeconds), remaining, isStanding, standingOn ?? current, buildFire));
         StartGrantSteps(player, GrantSets.GetOrCreateValue(player));
     }
 
@@ -398,7 +425,13 @@ public static partial class Game
                     timers.Entries.RemoveAt(i);
                     continue;
                 }
-                if (player.PlayerLife == 0 || InTown(player))
+                if (player.PlayerLife == 0)
+                {
+                    if (!entry.IsStanding) { timers.Entries.RemoveAt(i); continue; }
+                    if (entry.RepeatSeconds > 0 && now >= entry.NextAt) entry.NextAt = now + entry.RepeatSeconds;
+                    continue;
+                }
+                if (InTown(player))
                 {
                     if (entry.RepeatSeconds > 0 && now >= entry.NextAt) entry.NextAt = now + entry.RepeatSeconds;
                     continue;
@@ -418,7 +451,13 @@ public static partial class Game
                     entry.Remaining = 0;
                     break;
                 }
-                if (player.PlayerLife == 0 || InTown(player))
+                if (player.PlayerLife == 0)
+                {
+                    if (!entry.IsStanding) { entry.Remaining = 0; break; }
+                    if (entry.RepeatSeconds > 0) entry.NextAt = now + entry.RepeatSeconds;
+                    break;
+                }
+                if (InTown(player))
                 {
                     if (entry.RepeatSeconds > 0) entry.NextAt = now + entry.RepeatSeconds;
                     break;

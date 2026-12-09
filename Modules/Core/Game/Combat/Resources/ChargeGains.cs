@@ -266,9 +266,12 @@ public static class ChargeGains
     /// the used skill's own stats to its "on hit" chances. Each rule rolls once; a random type is drawn with
     /// <c>rng.Next(3)</c> in the order Endurance, Frenzy, Power.
     /// </summary>
-    public static List<Gain> Roll(ChargeEvent e, Func<uint, int> get, WeaponProfile weapon, Random rng)
+    public static List<Gain> Roll(ChargeEvent e, Func<uint, int> get, WeaponProfile weapon, Random rng) =>
+        Roll(null, e, get, weapon, rng);
+
+    internal static List<Gain> Roll(Player? player, ChargeEvent e, Func<uint, int> get, WeaponProfile weapon, Random rng)
     {
-        var rules = ItemEffectRules.Enabled ? ItemEffectRules.Current.PlayerCharges(e) : LegacyRules(e);
+        var rules = ItemEffectRules.Enabled ? ItemEffectRules.For(player).PlayerCharges(e) : LegacyRules(e);
         return Roll(e, get, weapon, rng, rules);
     }
 
@@ -412,9 +415,7 @@ public static class ChargeGains
 
     internal static IReadOnlyList<Periodic> MergePeriodics(IReadOnlyList<Periodic> fromTables)
     {
-        var enabled = fromTables.Select(p => p.Stat).ToHashSet();
-        var merged = Periodics.Where(p => p.Stat == Stat.PctChanceToGainEnduranceChargeEachSecondWhileChannelling
-            || enabled.Contains(p.Stat)).ToList();
+        var merged = Periodics.ToList();
         foreach (var periodic in fromTables)
         {
             int at = merged.FindIndex(p => p.Stat == periodic.Stat);

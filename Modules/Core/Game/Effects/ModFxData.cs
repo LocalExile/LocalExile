@@ -13,19 +13,54 @@ public static class ModFxData
 
     static readonly object Gate = new();
     static readonly Dictionary<(string ModId, int Rank), IDisposable> LoadedHandles = [];
+    static readonly Dictionary<(string ModId, int Rank), long> Epochs = [];
+    static bool _installed;
+    static long _installEpoch;
 
     internal static IDisposable Install(string owner)
     {
-        GameEvents.ModLoaded.Add(owner, OnModLoaded);
-        GameEvents.ModUnloaded.Add(owner, OnModUnloaded);
-        foreach (var mod in ModHost.LoadedModContent())
-            OnModLoaded(mod.Id, mod.Directory, mod.Rank);
-        return new InstallHandle();
+        long installEpoch;
+        lock (Gate)
+        {
+            _installed = true;
+            installEpoch = ++_installEpoch;
+        }
+        IDisposable? probe = null, onLoaded = null, onUnloaded = null;
+        try
+        {
+            probe = ModHost.RegisterDataModProbe(HasFxDataFiles);
+            onLoaded = GameEvents.ModLoaded.Add(owner, OnModLoaded);
+            onUnloaded = GameEvents.ModUnloaded.Add(owner, OnModUnloaded);
+            foreach (var mod in ModHost.LoadedModContent())
+                OnModLoaded(mod.Id, mod.Directory, mod.Rank);
+            return new InstallHandle(installEpoch, probe, onLoaded, onUnloaded);
+        }
+        catch
+        {
+            onUnloaded?.Dispose();
+            onLoaded?.Dispose();
+            probe?.Dispose();
+            throw;
+        }
     }
+
+    static bool HasFxDataFiles(string dir) =>
+        File.Exists(Path.Combine(dir, DefaultFileName))
+        || (Directory.Exists(Path.Combine(dir, DefaultFolderName))
+            && Directory.EnumerateFiles(Path.Combine(dir, DefaultFolderName), "*.json").Any());
 
     static void OnModLoaded(string modId, string modFolder, int rank)
     {
         if (string.IsNullOrWhiteSpace(modFolder) || !Directory.Exists(modFolder)) return;
+        long myEpoch;
+        long myInstall;
+        lock (Gate)
+        {
+            if (!_installed) return;
+            myInstall = _installEpoch;
+            myEpoch = Epochs.GetValueOrDefault((modId, rank)) + 1;
+            Epochs[(modId, rank)] = myEpoch;
+        }
         var files = new List<string>();
         string rootFile = Path.Combine(modFolder, DefaultFileName);
         if (File.Exists(rootFile)) files.Add(rootFile);
@@ -35,26 +70,42 @@ public static class ModFxData
         if (files.Count == 0) return;
 
         var handles = new List<IDisposable>(files.Count);
-        foreach (string file in files)
+        try
         {
-            try
+            foreach (string file in files)
             {
-                handles.Add(LoadJson(modId, rank, File.ReadAllText(file), ownHandle: false));
+                try
+                {
+                    handles.Add(LoadJson(modId, rank, File.ReadAllText(file), ownHandle: false));
+                }
+                catch (Exception ex) when (ex is IOException or JsonException or FormatException or InvalidOperationException or ArgumentException)
+                {
+                    Console.WriteLine($"[rules] mod '{modId}' failed to load {Path.GetFileName(file)}: {ex.Message}");
+                }
             }
-            catch (Exception ex) when (ex is IOException or JsonException or FormatException or InvalidOperationException)
-            {
-                Console.WriteLine($"[rules] mod '{modId}' failed to load {Path.GetFileName(file)}: {ex.Message}");
-            }
+        }
+        catch
+        {
+            foreach (var handle in handles) handle.Dispose();
+            throw;
         }
         if (handles.Count == 0) return;
 
         IDisposable? previous;
         var composite = new CompositeDisposable(handles);
+        bool keep;
         lock (Gate)
         {
-            LoadedHandles.TryGetValue((modId, rank), out previous);
-            LoadedHandles[(modId, rank)] = composite;
+            keep = _installed && _installEpoch == myInstall
+                && Epochs.TryGetValue((modId, rank), out long currentEpoch) && currentEpoch == myEpoch;
+            if (keep)
+            {
+                LoadedHandles.TryGetValue((modId, rank), out previous);
+                LoadedHandles[(modId, rank)] = composite;
+            }
+            else previous = null;
         }
+        if (!keep) { composite.Dispose(); return; }
         previous?.Dispose();
     }
 
@@ -63,6 +114,7 @@ public static class ModFxData
         IDisposable? handle;
         lock (Gate)
         {
+            Epochs[(modId, rank)] = Epochs.GetValueOrDefault((modId, rank)) + 1;
             if (!LoadedHandles.Remove((modId, rank), out handle)) return;
         }
         handle.Dispose();
@@ -91,7 +143,15 @@ public static class ModFxData
         var effectBuffs = new List<GameDataStore.EffectBuffRow>();
 
         if (root.TryGetProperty("rules", out var rulesEl) && rulesEl.ValueKind == JsonValueKind.Array)
-            foreach (var r in rulesEl.EnumerateArray()) rules.Add(ParseRule(owner, r));
+            foreach (var r in rulesEl.EnumerateArray())
+            {
+                try { rules.Add(ParseRule(owner, r)); }
+                catch (Exception ex) when (ex is FormatException or JsonException or InvalidOperationException or KeyNotFoundException or ArgumentException)
+                { Console.WriteLine($"[rules] mod '{owner}' skipped invalid rule: {ex.Message}"); }
+            }
+
+        if (GameData.Current.Revision != 0 && rules.Count > 0)
+            rules = EffectRules.FilterValidRules(owner, rules);
 
         if (root.TryGetProperty("disable_rules", out var drEl) && drEl.ValueKind == JsonValueKind.Array)
             foreach (var d in drEl.EnumerateArray())
@@ -100,35 +160,76 @@ public static class ModFxData
 
         if (root.TryGetProperty("reads_as", out var raEl) && raEl.ValueKind == JsonValueKind.Array)
             foreach (var ra in raEl.EnumerateArray())
-                readsAs.Add(new(
-                    RequiredString(ra, "actor"),
-                    RequiredString(ra, "stat"),
-                    RequiredString(ra, "reads"),
-                    ra.TryGetProperty("scale", out var sc) ? sc.GetDouble() : 1.0));
+            {
+                try
+                {
+                    string actor = RequiredString(ra, "actor");
+                    if (actor is not ("monster" or "player"))
+                        throw new FormatException($"invalid reads_as actor '{actor}'");
+                    double scale = ra.TryGetProperty("scale", out var sc) ? sc.GetDouble() : 1.0;
+                    if (!double.IsFinite(scale))
+                        throw new FormatException("reads_as scale must be finite");
+                    readsAs.Add(new(
+                        actor,
+                        RequiredString(ra, "stat"),
+                        RequiredString(ra, "reads"),
+                        scale));
+                }
+                catch (Exception ex) when (ex is FormatException or JsonException or InvalidOperationException or ArgumentException)
+                { Console.WriteLine($"[rules] mod '{owner}' skipped invalid reads_as entry: {ex.Message}"); }
+            }
 
         if (root.TryGetProperty("effect_skills", out var esEl) && esEl.ValueKind == JsonValueKind.Array)
             foreach (var s in esEl.EnumerateArray())
-                effectSkills.Add(new(
-                    RequiredString(s, "effect"),
-                    RequiredString(s, "how"),
-                    s.TryGetProperty("art", out var art) && art.ValueKind == JsonValueKind.String ? art.GetString() : null,
-                    s.TryGetProperty("scale", out var sc) ? sc.GetDouble() : 1.0,
-                    s.TryGetProperty("seconds", out var sec) ? sec.GetDouble() : 2.0,
-                    s.TryGetProperty("radius", out var rad) && rad.ValueKind == JsonValueKind.Number ? rad.GetInt32() : null,
-                    s.TryGetProperty("hits", out var hits) ? hits.GetInt32() : 1,
-                    s.TryGetProperty("every", out var ev) ? ev.GetDouble() : 0.0,
-                    s.TryGetProperty("spread", out var spr) ? spr.GetInt32() : 0,
-                    Checked: true));
+            {
+                try
+                {
+                    double scale = s.TryGetProperty("scale", out var sc) ? sc.GetDouble() : 1.0;
+                    double seconds = s.TryGetProperty("seconds", out var sec) ? sec.GetDouble() : 2.0;
+                    int hits = s.TryGetProperty("hits", out var h) ? h.GetInt32() : 1;
+                    double every = s.TryGetProperty("every", out var ev) ? ev.GetDouble() : 0.0;
+                    int spread = s.TryGetProperty("spread", out var spr) ? spr.GetInt32() : 0;
+                    if (!double.IsFinite(scale) || !double.IsFinite(seconds) || hits < 1 || !double.IsFinite(every) || every < 0 || spread < 0)
+                        throw new FormatException("effect_skills bounds invalid");
+                    effectSkills.Add(new(
+                        RequiredString(s, "effect"),
+                        RequiredString(s, "how"),
+                        s.TryGetProperty("art", out var art) && art.ValueKind == JsonValueKind.String ? art.GetString() : null,
+                        scale,
+                        seconds,
+                        s.TryGetProperty("radius", out var rad) && rad.ValueKind == JsonValueKind.Number ? rad.GetInt32() : null,
+                        hits,
+                        every,
+                        spread,
+                        Checked: true));
+                }
+                catch (Exception ex) when (ex is FormatException or JsonException or InvalidOperationException or ArgumentException)
+                { Console.WriteLine($"[rules] mod '{owner}' skipped invalid effect_skill entry: {ex.Message}"); }
+            }
 
         if (root.TryGetProperty("effect_buffs", out var ebEl) && ebEl.ValueKind == JsonValueKind.Array)
             foreach (var b in ebEl.EnumerateArray())
-                effectBuffs.Add(new(
-                    RequiredString(b, "effect"),
-                    b.TryGetProperty("buff", out var bf) && bf.ValueKind == JsonValueKind.String ? bf.GetString() : null,
-                    b.TryGetProperty("routine", out var rt) && rt.ValueKind == JsonValueKind.String ? rt.GetString() : null,
-                    b.TryGetProperty("seconds", out var sec) && sec.ValueKind == JsonValueKind.Number ? sec.GetDouble() : null,
-                    b.TryGetProperty("stats", out var st) ? AsRawJson(st, "{}") : "{}",
-                    Checked: true));
+            {
+                try
+                {
+                    string? buff = b.TryGetProperty("buff", out var bf) && bf.ValueKind == JsonValueKind.String ? bf.GetString() : null;
+                    string? routine = b.TryGetProperty("routine", out var rt) && rt.ValueKind == JsonValueKind.String ? rt.GetString() : null;
+                    double? seconds = b.TryGetProperty("seconds", out var sec) && sec.ValueKind == JsonValueKind.Number ? sec.GetDouble() : null;
+                    if (buff is null && routine is null)
+                        throw new FormatException("effect_buffs requires buff or routine");
+                    if (seconds is double s && (!double.IsFinite(s) || s <= 0))
+                        throw new FormatException("effect_buffs seconds must be > 0");
+                    effectBuffs.Add(new(
+                        RequiredString(b, "effect"),
+                        buff,
+                        routine,
+                        seconds,
+                        b.TryGetProperty("stats", out var st) ? AsRawJson(st, "{}") : "{}",
+                        Checked: true));
+                }
+                catch (Exception ex) when (ex is FormatException or JsonException or InvalidOperationException or ArgumentException)
+                { Console.WriteLine($"[rules] mod '{owner}' skipped invalid effect_buff entry: {ex.Message}"); }
+            }
 
         IDisposable? overlay = null;
         if (rules.Count > 0 || disableRules.Count > 0 || readsAs.Count > 0 || effectSkills.Count > 0 || effectBuffs.Count > 0)
@@ -196,16 +297,24 @@ public static class ModFxData
         _ => el.GetRawText(),
     };
 
-    sealed class InstallHandle : IDisposable
+    sealed class InstallHandle(long installEpoch, IDisposable probe, IDisposable onLoaded, IDisposable onUnloaded) : IDisposable
     {
+        int _disposed;
         public void Dispose()
         {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
             IDisposable[] handles;
             lock (Gate)
             {
+                if (_installEpoch == installEpoch) _installed = false;
+                _installEpoch++;
                 handles = [.. LoadedHandles.Values];
                 LoadedHandles.Clear();
+                Epochs.Clear();
             }
+            onUnloaded.Dispose();
+            onLoaded.Dispose();
+            probe.Dispose();
             foreach (var handle in handles) handle.Dispose();
         }
     }

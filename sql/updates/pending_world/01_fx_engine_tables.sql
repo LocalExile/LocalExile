@@ -28,7 +28,7 @@ WHERE r.enabled = 1 AND s.kind = 'stat'
 GROUP BY s.key
 UNION ALL
 SELECT n.stat, n.handled, n.ref, n.note FROM fx_stat_notes n
-WHERE n.stat NOT IN (SELECT s.key FROM fx_rule_sources s JOIN fx_rules r ON r.id = s.rule WHERE r.enabled = 1);
+WHERE n.stat NOT IN (SELECT s.key FROM fx_rule_sources s JOIN fx_rules r ON r.id = s.rule WHERE r.enabled = 1 AND s.kind = 'stat');
 
 CREATE TABLE fx_reads_as (
     actor TEXT NOT NULL CHECK (actor IN ('monster', 'player')),

@@ -172,10 +172,12 @@ public static partial class Game
         bool feedingFrenzy = supported is not null && beast is not null && damage > 0 && !t.Invulnerable
             && GolemStat(beast.Own, Stat.MinionGrantPuppetMasterBuffToParentOnHitPct) > 0;
         uint lifeBefore = t.Life;
+        bool targetWasFullLife = t.MaxLife > 0 && lifeBefore >= t.MaxLife;
         uint shieldBefore = feedingFrenzy ? MonsterEnergyShieldOf(t).Current : 0;
         if (ApplyMonsterHitCoreLocked(player, t, damage, rampageSource: null, playerStats: null, allyAt: at,
             cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale) is not { } hit) return null;
-        HitLandedLocked(player, t, critical, a.Spell, supported?.Stats, CombatActors.Minion, at: now, damage: mitigated, monsterId: targetId);
+        HitLandedLocked(player, t, critical, a.Spell, supported?.Stats, CombatActors.Minion, at: now, damage: mitigated,
+            monsterId: targetId, enemyWasFullLife: targetWasFullLife);
         bool knockedBack = false;
         if (supported is not null && beast is not null)
         {

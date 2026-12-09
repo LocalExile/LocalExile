@@ -307,7 +307,14 @@ public sealed class PlayerElementalAilments
         lock (effects)
         {
             Reconcile(get);
-            AddLocked(kind, magnitude, seconds, now, get, random);
+            double scaled = kind switch
+            {
+                Kind.Chill => Math.Min(30, Math.Floor(magnitude * Math.Max(0, 1 + EffectOnSelfPct(kind, get) / 100.0))),
+                Kind.Shock => Math.Min(50, Math.Floor(magnitude * Math.Max(0, 1 + EffectOnSelfPct(kind, get) / 100.0))),
+                _ => magnitude,
+            };
+            if (kind is Kind.Chill or Kind.Shock && scaled < 5) return;
+            AddLocked(kind, scaled, seconds, now, get, random);
         }
     }
 

@@ -2050,7 +2050,7 @@ public static class GameEvents
     }
 
     /// <summary>Fired right after a mod finishes loading (manifest id, folder, host rank) so modules can load
-    /// data-only assets such as <c>fx_rules.json</c> scoped to that mod's leagues.</summary>
+    /// data-only mod assets scoped to that mod's leagues.</summary>
     public static readonly GameEvent<Action<string, string, int>> ModLoaded = new();
 
     public static void RunModLoaded(string modId, string modFolder, int rank)

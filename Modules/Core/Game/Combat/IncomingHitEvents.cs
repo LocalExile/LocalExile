@@ -132,7 +132,7 @@ public static partial class Game
     // Call in the area's frame after applying damage. Presentation must not create gameplay events a second time.
     static void RecordIncomingHitLocked(Player player, IReadOnlyDictionary<uint, int> stats, double now, bool spell, bool blocked, bool suppressed,
         long lifeDamage, bool damaged, bool critical = false, bool enemy = true, bool projectile = false, bool attack = false,
-        SpawnedMonster? attacker = null, int fireDamage = 0)
+        SpawnedMonster? attacker = null, int fireDamage = 0, int physicalDamage = 0)
     {
         if (enemy)
         {
@@ -181,7 +181,7 @@ public static partial class Game
             QueueFlaskTrigger(player, FlaskEnchantments.Trigger.SavageHit);
         }
         ChargesWhenHit(player, blocked, spell, critical, attacker, stats, now, attacker?.ObjectId ?? 0,
-            attack && !projectile, (int)Math.Clamp(lifeDamage, 0, int.MaxValue), suppressed);
+            attack && !projectile, Math.Max(0, physicalDamage), suppressed);
     }
 
     // The Reliquarian's Elevore: "Recover {0} Life when you Suppress Spell Damage" (recover_X_life_on_suppressing_spell),

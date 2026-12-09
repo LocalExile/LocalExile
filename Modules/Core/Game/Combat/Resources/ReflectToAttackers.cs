@@ -10,6 +10,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? stats = null)
     {
         if (!m.Hostile || m.Dead || m.Life == 0 || m.Invulnerable
+            || m.EntranceGrace || BanditChoices.IsProtectedLeader(player, m)
             || m.Effects[Stat.BaseCannotBeDamaged] > 0 || m.Effects[Stat.ImmuneToReflectedDamage] != 0
             || packet.MinTotal <= 0) return;
         ApplyMeleeThornsDamageLocked(player, id, m, packet, now);

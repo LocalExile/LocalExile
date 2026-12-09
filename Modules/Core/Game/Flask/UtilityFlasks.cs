@@ -128,7 +128,12 @@ public static partial class Game
             state.Packets.Add(new([], $"0x01c1 player buff: {type.Name} (flask {slot}), {seconds:0.##} s",
                 UtilityStart: effect));
             QueueFlaskUseCharges(player, type.Name, local);
-            RaiseCombatEvent(player, new ChargeEvent.FlaskUse(flask.Id, "utility"));
+            if (EffectRules.Enabled && EffectRules.Listens(player, EffectRules.What.FlaskUse) || GameEvents.Combat.Any)
+            {
+                var used = new ChargeEvent.FlaskUse(flask.Id, "utility");
+                EffectRules.Run(player, used);
+                GameEvents.RaiseCombat(player, used);
+            }
             if (EffectRules.HasCarrierRules(player, ItemCarrier)) MarkPlayerStats(player, PlayerStatStep.Sources);
             MakeFlaskGroundsLocked(player, local, seconds, now, character);
             TryGrantAlchemistsGenius(player);

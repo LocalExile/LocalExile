@@ -54,7 +54,7 @@ public static partial class Game
 
     // ---- BuffDefinitions lookup (for kind = 'buff') ------------------------------------------------------------------
 
-    sealed record BuffMapCache(HashSet<string> KnownIds, Dictionary<ushort, string> ByRow);
+    sealed record BuffMapCache(HashSet<string> KnownIds, Dictionary<ushort, string> ByRow, Dictionary<string, ushort> ById);
     static BuffMapCache? _buffMaps;
 
     static BuffMapCache BuffMaps()
@@ -65,6 +65,7 @@ public static partial class Game
             "onslaught", "phasing", "arcane_surge", "fortify",
         };
         var byRow = new Dictionary<ushort, string>();
+        var byId = new Dictionary<string, ushort>(StringComparer.OrdinalIgnoreCase);
         if (ClientTables.Has("BuffDefinitions"))
         {
             foreach (var row in ClientTables.Table("BuffDefinitions"))
@@ -72,10 +73,14 @@ public static partial class Game
                 string? id = row.Text("Id");
                 if (string.IsNullOrEmpty(id)) continue;
                 known.Add(id);
-                if (row.Index is >= 0 and <= ushort.MaxValue) byRow[(ushort)row.Index] = id;
+                if (row.Index is >= 0 and <= ushort.MaxValue)
+                {
+                    byRow[(ushort)row.Index] = id;
+                    byId.TryAdd(id, (ushort)row.Index);
+                }
             }
         }
-        var built = new BuffMapCache(known, byRow);
+        var built = new BuffMapCache(known, byRow, byId);
         Volatile.Write(ref _buffMaps, built);
         return built;
     }
@@ -137,6 +142,7 @@ public static partial class Game
             foreach (ushort id in c.MainAscendancy.Allocated) AddNode(id);
             foreach (ushort id in c.DescendancyNodes) AddNode(id);
             foreach (ushort id in AnointPassives.GrantedFor(player)) AddNode(id);
+            foreach (ushort id in ForbiddenPassives.GrantedArrayFor(player)) AddNode(id);
             foreach (ushort id in AllocatedClusterNotableGraphIds(player)) AddNode(id);
         }
 
@@ -153,7 +159,13 @@ public static partial class Game
 
             foreach (var (id, stats, effect, remaining) in ActiveTimedBuffs(player, now))
             {
-                var map = stats.ToDictionary(s => s.Key, s => s.Value);
+                var map = new Dictionary<uint, int>(stats.Length);
+                foreach (var (key, value) in stats)
+                {
+                    int scaled = effect == 1 ? value
+                        : (int)Math.Round(value * (ModScaling.Unscalable(key) ? (effect == 0 ? 0 : 1) : effect), MidpointRounding.AwayFromZero);
+                    if (scaled != 0) map[key] = ActorScale.Saturate((long)map.GetValueOrDefault(key) + scaled);
+                }
                 AddBuff(id, k => map.GetValueOrDefault(k), new Dictionary<string, double> { ["effect"] = effect * 100, ["remaining"] = remaining });
             }
             if (KillOnslaughtOf(player).Until > now || player.UtilityFlaskEffects.ShowsOnslaught)
@@ -167,8 +179,10 @@ public static partial class Game
             if (fort.Value.Uncapped is long stacks and > 0)
                 AddBuff("fortify", _ => 0, new Dictionary<string, double> { ["stacks"] = stacks });
 
-            var (_, byRow) = BuffMaps();
-            foreach (ushort row in player.Area.Buffs.ActiveRows(player.Id))
+            var byRow = BuffMaps().ByRow;
+            var activeRows = new HashSet<ushort>();
+            player.Area.Buffs.CopyActiveRows(player.Id, activeRows);
+            foreach (ushort row in activeRows)
                 if (byRow.TryGetValue(row, out string? id)) AddBuff(id, _ => 0, NoSourceData);
         }
         return all;

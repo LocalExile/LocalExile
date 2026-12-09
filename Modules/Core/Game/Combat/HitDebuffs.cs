@@ -327,24 +327,22 @@ public static partial class Game
     public static bool ApplyNamedDebuffLocked(Player player, SpawnedMonster m, uint id, string debuff, double seconds, double amount,
         double now, Func<uint, int> get)
     {
-        if (!m.Hostile || m.Dead || m.Life == 0 || m.Invulnerable) return true;
+        if (!m.Hostile || m.Dead || m.Life == 0 || m.Invulnerable
+            || m.EntranceGrace || BanditChoices.IsProtectedLeader(player, m)) return true;
         switch (debuff)
         {
-            case "intimidated": m.IntimidatedUntil = Math.Max(m.IntimidatedUntil, now + seconds); break;
+            case "intimidated": ApplyIntimidateLocked(m, now, now + seconds, get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct)); break;
             case "unnerved": m.UnnervedUntil = Math.Max(m.UnnervedUntil, now + seconds); break;
             case "crushed": m.CrushedUntil = Math.Max(m.CrushedUntil, now + seconds); break;
             case "hindered":
-                if (m.Effects[Stat.YouCannotBeHindered] == 0 && m.Effects[Stat.ImmuneToHinder] == 0)
-                {
-                    m.HinderedUntil = Math.Max(m.HinderedUntil, now + seconds);
-                    if (get(Stat.HinderEnemyChaosDamageTakenPlusPct) is > 0 and int hinderChaos)
-                        HinderChaosTaken.GetOrCreateValue(m).Add(now, now + seconds, hinderChaos);
-                }
+                ApplyHinderLocked(m, now, regeneration: get(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct),
+                    seconds: seconds, chaosTaken: get(Stat.HinderEnemyChaosDamageTakenPlusPct));
                 break;
             case "covered_in_ash": m.CoveredInAshUntil = Math.Max(m.CoveredInAshUntil, now + seconds); break;
             case "covered_in_frost": m.CoveredInFrostUntil = Math.Max(m.CoveredInFrostUntil, now + seconds / m.RecipientDebuffRate); break;
             case "maimed":
-                TryApplyMaimLocked(m, 100, Math.Max(0, get(Stat.SupportMaimedEnemiesPhysicalDamageTakenPlusPct)), now, AreaRng(player), seconds: seconds);
+                TryApplyMaimLocked(m, 100, Math.Max(0, get(Stat.SupportMaimedEnemiesPhysicalDamageTakenPlusPct)), now, AreaRng(player),
+                    dotTaken: get(Stat.EnemiesYouMaimHaveDamageTakenOverTimePlusPct), seconds: seconds);
                 return true;
             case "blinded":
                 if (id != 0) InflictMonsterBlind(player, id, m, now,

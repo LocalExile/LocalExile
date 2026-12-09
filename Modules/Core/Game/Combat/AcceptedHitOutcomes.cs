@@ -7,31 +7,75 @@ public static partial class Game
 
     // Resolve the batch once, before any output await. Only current-state presentation remains queued, so a delayed
     // hook/send cannot replay historical events through the live ticker or resurrect their expired deadlines.
-    static void CommitAcceptedChargeBatchLocked(Player player, IReadOnlyList<PlayerMinions.AcceptedCharges> accepted,
-        IReadOnlyDictionary<uint, int> playerStats)
+    static ChargeEvent.Kill? CommitAcceptedChargeBatchLocked(Player player, IReadOnlyList<PlayerMinions.AcceptedCharges> accepted,
+        IReadOnlyDictionary<uint, int> playerStats, bool afterKillRecovery = true)
     {
-        if (player.PlayerLife == 0) return;
-        foreach (var e in accepted) TryGainElusiveLocked(player, e.Critical && !e.KillEvent, e.KillEvent, e.At);
+        if (player.PlayerLife == 0 || accepted.Count == 0) return null;
+        for (int i = 0; i < accepted.Count; i++)
+            TryGainElusiveLocked(player, accepted[i].Critical && !accepted[i].KillEvent, accepted[i].KillEvent, accepted[i].At);
         var session = ChargesOf(player);
         int Get(uint key) => playerStats.GetValueOrDefault(key);
         session.Observe(Get);
-        var killSkill = accepted.Any(e => e.KillEvent && e.Skill is null) ? TakeAcceptedKillSkill(player) : null;
-        Func<uint, int>? SkillLookup(PlayerMinions.AcceptedCharges e)
+        int count = accepted.Count;
+        var events = new ChargeEvent[count];
+        Func<uint, int>? killSkill = null;
+        bool checkedKillSkill = false;
+        double at = double.NegativeInfinity;
+        for (int i = 0; i < count; i++)
         {
-            var skill = e.Skill ?? (e.KillEvent ? killSkill : null);
-            return skill is null ? null : name => name is var key ? skill.GetValueOrDefault(key) : 0;
+            var e = accepted[i];
+            if (e.At > at) at = e.At;
+            Func<uint, int>? lookup = null;
+            var skill = e.Skill;
+            if (skill is null && e.KillEvent)
+            {
+                if (!checkedKillSkill)
+                {
+                    var taken = TakeAcceptedKillSkill(player);
+                    killSkill = taken is null ? null : taken.GetValueOrDefault;
+                    checkedKillSkill = true;
+                }
+                lookup = killSkill;
+            }
+            else if (skill is not null)
+                lookup = skill.GetValueOrDefault;
+            events[i] = e.KillEvent
+                ? new ChargeEvent.Kill(e.Rarity, e.Frozen, e.Poisons, lookup)
+                {
+                    Monster = e.Monster,
+                    Ignited = e.Ignited,
+                    Chilled = e.Chilled,
+                    Shocked = e.Shocked,
+                    Cursed = e.Cursed,
+                    WitherStacks = e.WitherStacks,
+                    Taunted = e.Taunted,
+                }
+                : new ChargeEvent.Hit(e.Critical, true, null, e.Rarity, e.Effect, lookup, e.Killed, e.Primary, e.Frozen,
+                    e.Bleeding, e.Marked, e.SelfBleeding, e.SelfPoisoned)
+                {
+                    Monster = e.Monster,
+                    NoArmour = e.NoArmour,
+                    NoEvasion = e.NoEvasion,
+                    Ignited = e.Ignited,
+                    Chilled = e.Chilled,
+                    Shocked = e.Shocked,
+                    Cursed = e.Cursed,
+                    Taunted = e.Taunted,
+                };
         }
-        var events = accepted.Select(e => e.KillEvent
-            ? (ChargeEvent)new ChargeEvent.Kill(e.Rarity, e.Frozen, e.Poisons, SkillLookup(e))
-            : new ChargeEvent.Hit(e.Critical, true, null, e.Rarity, e.Effect, SkillLookup(e), e.Killed, e.Primary, e.Frozen,
-                e.Bleeding, e.Marked, e.SelfBleeding, e.SelfPoisoned) { NoArmour = e.NoArmour, NoEvasion = e.NoEvasion });
-        var at = accepted.Max(e => e.At);
         var step = session.Admit(at, events, Get, () => WeaponProfileFor(player), player.PlayerLife > 0, AreaRng(player));
-        foreach (var e in events)
+        ChargeEvent.Kill? lastKill = null;
+        for (int i = 0; i < events.Length; i++)
         {
+            var e = events[i];
             var raised = TriggerDepth != 0 ? e with { Depth = TriggerDepth } : e;
             EffectRules.Run(player, raised);
             if (e is not ChargeEvent.Hit) GameEvents.RaiseCombat(player, raised);
+            if (raised is ChargeEvent.Kill killEvent)
+            {
+                lastKill = killEvent;
+                if (afterKillRecovery && player.PlayerLife > 0) GainAfterKillRecovery(player, killEvent);
+            }
         }
         foreach (string line in step.Log) Console.WriteLine($"[gateway] {player.Connection.Remote} {line} (accepted contact)");
         ChargeSideEffectsLocked(player, session, at);
@@ -40,6 +84,7 @@ public static partial class Game
         // send gate, and 0x0025 handlers at 50-200 ms).
         if (step.CountsChanged) { ChargePoolRefreshes.GetOrCreateValue(player).Pending = true; WakeCharges(player); }
         player.Minions.OutputQueue.Add(new([], null, Kind: PlayerMinions.OutputKind.Charges, Charges: accepted));
+        return lastKill;
     }
 
     static byte[]? AcceptedChargePresentationLocked(Player player, string remote)

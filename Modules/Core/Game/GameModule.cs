@@ -65,6 +65,8 @@ public sealed class GameModule : IModule, IDisposable
         // The catalogs the others read first. The HardMode data set waits for its first player (Rules.LoadHardModeData).
         Rules.LoadSettingsData();
         ModScaling.LoadClientTable();
+        global::Game.LoadLeagueAreaIds();
+        FxRules.LoadLocalStats();
         EffectRules.Validate(GameData.Current);
         // The catalogs the rules share (Settings.cs and the systems' own files), each after the ones it reads.
         Rules.Monsters = new();
@@ -177,6 +179,13 @@ public sealed class GameModule : IModule, IDisposable
         GameData.Validating.Add(module.Manifest.Id, EffectRules.Validate);
         LoadData();
         module.Lifetime.Own(ModFxData.Install(module.Manifest.Id));
+        module.Lifetime.Own(Rules.CleanupGrantsOnUnload());
+        module.Lifetime.Own(Rules.CleanupMonsterRulesOnUnload());
+        module.Lifetime.Own(Rules.CleanupGrantedSkillAurasOnUnload());
+        module.Lifetime.Own(Rules.CleanupTimedBuffsOnUnload());
+        module.Lifetime.Own(Rules.RegisterBuffRoutine("BloodRage", Rules.StartBloodRage));
+        GameEvents.PlayerEntered.Add(module.Manifest.Id, global::Game.RaiseAreaEnterRules);
+        GameEvents.AreaGenerated.Add(module.Manifest.Id, global::Game.RaiseAreaMadeRules);
         Rules.CombatLifetime = module.Lifetime;
         // Read once, before any area system starts: areas created from now on take this mode, and running areas keep
         // the snapshot they started with (AiTimingOptions).
@@ -658,11 +667,14 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
         Rules.ReleaseCharacter(player);
         Rules.ForgetVitalsAdmission(player);
         Rules.ClearEnemyMineAuras(player);
+        Rules.ClearCountedCharges(player);
         Rules.EndAreaPlacedSkills(player);
         DissolutionOfTheFlesh.Reset(player);
         Rules.ForgetSourceValues(player);
         Rules.EndAreaSporeguard(player);
         Rules.EndAreaVoltaxicBurst(player);
+        Rules.ClearGrantedSkillAuras(player);
+        Rules.ClearTimedBuffsOnDeath(player);
         Rules.ForgetGrants(player);
         // The instance keeps its monsters as they are now, for the next connection (#12); the player's minions go with him.
         Rules.KeepInstanceMonsters(player);

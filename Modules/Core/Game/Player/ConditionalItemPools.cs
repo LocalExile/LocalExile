@@ -281,7 +281,7 @@ public static partial class Game
     {
         static IReadOnlySet<string> Current => Volatile.Read(ref _trackedRecentEvents);
         public int Count => Current.Count;
-        public bool Contains(string item) => Current.Contains(item);
+        public bool Contains(string item) => Current.Contains(item) || EffectRules.HasRememberedEvent(item);
         public bool IsProperSubsetOf(IEnumerable<string> other) => Current.IsProperSubsetOf(other);
         public bool IsProperSupersetOf(IEnumerable<string> other) => Current.IsProperSupersetOf(other);
         public bool IsSubsetOf(IEnumerable<string> other) => Current.IsSubsetOf(other);

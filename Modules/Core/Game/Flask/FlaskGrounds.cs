@@ -245,7 +245,7 @@ public static partial class Game
         foreach (uint gone in state.ProfaneMonsters().Except(player.Area.Monsters.Keys))
             state.SetProfane(gone, false, false, now, () => 0);
         SyncFlaskGroundZones(player);
-        bool chilledAny = false;
+        bool groundAilmentAny = false;
         foreach (var (id, monster) in player.Area.Monsters)
         {
             bool inside = monster.Hostile && !monster.Dead && monster.Life > 0 && monster.Mods.Effects[Stat.CannotBeBlinded] == 0
@@ -256,15 +256,22 @@ public static partial class Game
                 else player.Area.Buffs.Clear(id, FlaskGrounds.BlindedBuffRow, player.Id, tag: (ushort)BuffTag.FlaskBlind);
             }
             bool aliveMonster = monster.Hostile && !monster.Dead && monster.Life > 0;
-            bool inProfane = aliveMonster && InFlaskGround(player, FlaskGrounds.Kind.ProfaneGround, id);
+            bool targetable = aliveMonster && !monster.EntranceGrace && !BanditChoices.IsProtectedLeader(player, monster);
+            bool inProfane = targetable && InFlaskGround(player, FlaskGrounds.Kind.ProfaneGround, id);
             // Aquamarine Flask's chilled ground: the same chill Arctic Armour's trail applies
             // (ReservationSkills): 0.3 s at the stated 10% action-speed slow, refreshed every 0.2 s while
             // a monster remains in the ground.
-            if (aliveMonster && InFlaskGround(player, FlaskGrounds.Kind.ChilledGround, id))
+            if (targetable && InFlaskGround(player, FlaskGrounds.Kind.ChilledGround, id))
             {
-                chilledAny = true;
+                groundAilmentAny = true;
                 InflictedLocked(player, monster, monster.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill,
                     .3, now, _ => 0, n => monster.Mods.Effects[n], stated: 10), countAsInflicted: false);
+            }
+            if (targetable && InFlaskGround(player, FlaskGrounds.Kind.ShockedGround, id))
+            {
+                groundAilmentAny = true;
+                InflictedLocked(player, monster, monster.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Shock,
+                    .3, now, _ => 0, n => monster.Mods.Effects[n], stated: FlaskGrounds.ShockedGroundPct), countAsInflicted: false);
             }
             if (state.SetProfane(id, inProfane, aliveMonster, now, () => 1) is { } profane)
             {
@@ -272,7 +279,7 @@ public static partial class Game
                 else player.Area.Buffs.Clear(id, FlaskGrounds.ProfaneBuffRow, player.Id);
             }
         }
-        if (chilledAny) PresentIn(player, .2);
+        if (groundAilmentAny) PresentIn(player, .2);
         bool alive = player.PlayerLife > 0;
         var here = player.Walk.Position(now);
         var (stale, make) = state.Stationary(alive && !player.Walk.Moving(now) && !InTown(player), here);

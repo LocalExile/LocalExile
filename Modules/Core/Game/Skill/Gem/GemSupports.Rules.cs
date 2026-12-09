@@ -64,7 +64,7 @@ public static partial class Game
         var worn = AllWornGrantedSkillsOf(player, equipment);
         var focus = worn.FirstOrDefault(g => g.EffectId == FocusEffect && !IsInactive(player, g.Host));
         return [.. worn.Where(g => (g.EffectId != FocusEffect || g == focus) && !g.Support
-            && (g.ManuallyCast || HasInbuiltTriggerType(g.Effect) || RuleTriggeredGrant(player, g)
+            && (g.ManuallyCast || HasInbuiltTriggerType(g.Effect) || EffectRules.Enabled && RuleTriggeredGrant(player, g)
                 || g.EffectId is JunBloodRageEffect or JorrhastAnimateWeaponEffect
                     or RainOfArrowsTriggeredEffect or ToxicRainTriggeredEffect
                     or VoidShotEffect or TentacleSmashEffect or GlimpseOfEternityEffect or ElementalWardingEffect or FieryImpactEffect
@@ -78,7 +78,7 @@ public static partial class Game
                 || IsCrucibleWeaponTriggerEffect(g.EffectId)
                 || g.EffectId is UniqueMirageWarriorsEffect or ManifestDancingDervishesEffect)
             && LeagueFor(player).Rules.AllowsGemEffect(g.EffectId)
-            && (RuleTriggeredGrant(player, g) || ItemEffectRules.Enabled && ItemEffectRules.For(player).Marks(SkillsFor(player), g).Length != 0
+            && (EffectRules.Enabled && RuleTriggeredGrant(player, g) || ItemEffectRules.Enabled && ItemEffectRules.For(player).Marks(SkillsFor(player), g).Length != 0
                 || IsQueensHungerOffering(g) || IsMoonbenderGrant(g) || IsStormCascadeGrant(g) || IsConsecrateGrant(g)
                 || g.EffectId is UnhingeEffect or MadnessEffect or FocusEffect or IllusoryWarpEffect or IcestormEffect || IsDashEffect(g.EffectId)
                 || SkillsFor(player).IsWarcry(g.Effect)

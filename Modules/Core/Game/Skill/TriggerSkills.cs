@@ -71,7 +71,9 @@ public static partial class Game
             && skill.Types.Contains(ActiveSkillTypeTriggerable)
             && !skill.Types.Contains(ActiveSkillTypeDisallowTriggerSupports);
 
-    public static string? TriggerOnlyReason(SupportedGem gem)
+    public static string? TriggerOnlyReason(SupportedGem gem) => TriggerOnlyReason(null, gem);
+
+    public static string? TriggerOnlyReason(Player? player, SupportedGem gem)
     {
         // Specific reasons for active trigger supports and item rules whose wording is surfaced to players and tests.
         if ((gem.Granted && gem.Stats.GetValueOrDefault(Stat.TriggerOnWardBreakPctChance) > 0)
@@ -92,10 +94,11 @@ public static partial class Game
                 ? "this warcry can only be triggered by Autoexertion" : "this spell can only be triggered by Automation";
         if (ItemEffectRules.Enabled && gem.WornGrant is { } grant && ItemEffectRules.MarkFamily(grant.EffectId) is not null)
             return "this mark is triggered by the granting item";
-        if (gem.WornGrant is { } worn && EffectRules.CarrierRuleFor(SkillCarrier, key => GolemStat(gem.Stats, key), worn.EffectId))
+        if (EffectRules.Enabled && gem.WornGrant is { } worn && EffectRules.CarrierRuleFor(player, SkillCarrier, key => GolemStat(gem.Stats, key), worn.EffectId))
             return "this skill is triggered by its item";
-        if (ItemEffectRules.Enabled && gem.Supports.Any(s => s.Effect.Added.Contains(ActiveSkillTypeTriggered)
-            && ItemEffectRules.Current.TriggersOnBlock(s.Stats)))
+        var itemRules = ItemEffectRules.Enabled ? (player is not null ? ItemEffectRules.For(player) : ItemEffectRules.Current) : null;
+        if (itemRules is not null && gem.Supports.Any(s => s.Effect.Added.Contains(ActiveSkillTypeTriggered)
+            && itemRules.TriggersOnBlock(s.Stats)))
             return "this socketed spell triggers when you block";
 
         // Data-driven trigger eligibility from client.db (ActiveSkillTypes Triggered=36 / InbuiltTrigger=49,

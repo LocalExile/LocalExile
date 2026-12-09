@@ -27,6 +27,7 @@ public static partial class Game
     sealed record StandingGrant(string Key, string Name, string To, IReadOnlyDictionary<uint, int> Stats, double Radius, Func<bool> On)
     {
         public bool Told;
+        public volatile bool Ended;
         /// <summary>The buff its carriers are shown with; null for none.</summary>
         public ushort? Shows { get; init; }
         /// <summary>Stats formatted for players (for <c>players_area</c> and <c>allies_near</c>).</summary>
@@ -282,19 +283,22 @@ public static partial class Game
         using (ProjectileMutation(player))
         {
             if (!CurrentGameWork || player.Closed || player.LeavingArea) return Task.CompletedTask;
-            StepGrantsLocked(player, set, ProjectileWorldTime(player));
+            StepGrantsLocked(player, set, ProjectileWorldTime(player), AreaTime(player));
         }
         return Task.CompletedTask;
     }
 
     /// <summary>One step now, for a caller that is already inside the area's work (and for tests).</summary>
-    public static void StepGrantsLocked(Player player, double now)
+    public static void StepGrantsLocked(Player player, double now) =>
+        StepGrantsLocked(player, now, now);
+
+    static void StepGrantsLocked(Player player, double now, double timerNow)
     {
-        if (GrantSets.TryGetValue(player, out var set)) StepGrantsLocked(player, set, now);
-        else StepRuleTimersLocked(player, now);
+        if (GrantSets.TryGetValue(player, out var set)) StepGrantsLocked(player, set, now, timerNow);
+        else StepRuleTimersLocked(player, timerNow);
     }
 
-    static void StepGrantsLocked(Player player, GrantSet set, double now)
+    static void StepGrantsLocked(Player player, GrantSet set, double now, double? timerNow = null)
     {
         StandingGrant[] all;
         lock (set) all = set.Standing;
@@ -334,10 +338,11 @@ public static partial class Game
                         box = new StrongBox<bool>(true);
                         grant.PlayerStates[other] = box;
                         var capturedBox = box;
-                        GainStandingStats(other, forPlayers, () => capturedBox.Value && grant.On()
-                            && player.PlayerLife > 0 && !InTown(player)
-                            && other.PlayerLife > 0 && !InTown(other)
-                            && !player.Closed && !player.LeavingArea && !other.LeavingArea);
+                        GainStandingStats(other, forPlayers,
+                            () => capturedBox.Value && player.PlayerLife > 0 && !InTown(player)
+                                && other.PlayerLife > 0 && !InTown(other),
+                            alive: () => !grant.Ended && grant.On()
+                                && !player.Closed && !player.LeavingArea && !other.Closed && !other.LeavingArea);
                         if (grant.Shows is ushort row) player.Area.Buffs.Set(other.Id, new(row, player.Id));
                         gained[i]++;
                     }
@@ -349,13 +354,16 @@ public static partial class Game
                         gained[i]++;
                     }
                 }
-                foreach (var (other, box) in grant.PlayerStates)
+                foreach (var (other, box) in grant.PlayerStates.ToArray())
                 {
-                    if (!box.Value || wanted.Contains(other)) continue;
+                    bool departed = other.Closed || other.LeavingArea;
+                    if (!departed && (!box.Value || wanted.Contains(other))) continue;
+                    if (departed) grant.PlayerStates.Remove(other);
+                    if (!box.Value) continue;
                     box.Value = false;
-                    if (grant.Shows is ushort row && !other.Closed && !other.LeavingArea)
+                    if (grant.Shows is ushort row && !departed)
                         player.Area.Buffs.Clear(other.Id, row, player.Id);
-                    if (!other.Closed && !other.LeavingArea) MarkPlayerStats(other, PlayerStatStep.Sources);
+                    if (!departed) MarkPlayerStats(other, PlayerStatStep.Sources);
                 }
             }
 
@@ -411,7 +419,7 @@ public static partial class Game
                 foreach (var (id, m) in player.Area.Monsters)
                 {
                     if (m.Dead) continue;   // a corpse keeps what it had
-                    bool enemy = m.Hostile && m.Life > 0;
+                    bool enemy = m.Hostile && m.Life > 0 && !m.EntranceGrace && !BanditChoices.IsProtectedLeader(player, m);
                     double away = -1;   // worked out once, for the first grant that has a radius
                     for (int i = 0; i < all.Length; i++)
                     {
@@ -442,7 +450,22 @@ public static partial class Game
                 }
             // A grant whose rule is gone has been taken off above: it leaves the list (paused rules remain).
             if (ended)
-                lock (set) set.Standing = [.. set.Standing.Where(g => Array.IndexOf(all, g) is var i && (i < 0 || ruleOn[i]))];
+            {
+                List<StandingGrant>? stopped = null;
+                lock (set)
+                {
+                    for (int i = 0; i < all.Length; i++)
+                        if (!ruleOn[i]) (stopped ??= []).Add(all[i]);
+                    set.Standing = [.. set.Standing.Where(g => Array.IndexOf(all, g) is var i && (i < 0 || ruleOn[i]))];
+                }
+                if (stopped is not null)
+                    foreach (var grant in stopped)
+                    {
+                        grant.Ended = true;
+                        grant.PlayerStates.Clear();
+                        grant.MinionGiven.Clear();
+                    }
+            }
         }
         lock (set)
         {
@@ -456,7 +479,7 @@ public static partial class Game
                 }
             }
         }
-        StepRuleTimersLocked(player, now);
+        StepRuleTimersLocked(player, timerNow ?? now);
     }
 
     sealed record AreaStepEvent : CombatEvent;
@@ -466,7 +489,7 @@ public static partial class Game
     /// life follows from the frame its stats are built in, as a shrine's aura does it (MonsterAuraEffect), and flat life
     /// ("+# to maximum Life") counts here: it is added before the monster's own percent modifiers.</summary>
     static void ChangeGrantLocked(Player player, uint id, SpawnedMonster m, string key, IReadOnlyDictionary<uint, int>? stats,
-        ushort? shows = null, bool tell = true)
+        ushort? shows = null, bool tell = true, bool followLife = true)
     {
         // The buff the bundle shows as, on the monster while it carries it: stated as an aura's is (EnemyDebuffs).
         if (shows is ushort row && tell && !m.Dead && (stats is null ? m.TemporaryStats.ContainsKey(key) : !m.TemporaryStats.ContainsKey(key)))
@@ -476,12 +499,14 @@ public static partial class Game
         }
         // One follow-up per build, from the stats as they were before the first change of the frame: two layers
         // changed in one frame are one step from before to after.
-        var follows = GrantLifeFollows.GetOrCreateValue(m);
-        var was = follows.Value || m.Dead ? null : m.Effects;
+        var follows = followLife ? GrantLifeFollows.GetOrCreateValue(m) : null;
+        var was = follows is null || follows.Value || m.Dead ? null : m.Effects;
         if (stats is null) { if (!m.RemoveTemporaryStats(key)) return; }
         else m.SetTemporaryStats(key, stats);
         if (was is null) return;
-        follows.Value = true;
+        follows!.Value = true;
+        // Avoid capturing a departing/leaving Player inside monster callbacks so closed sessions and Game ALCs collect.
+        Player? viewer = tell && !player.Closed && !player.LeavingArea ? player : null;
         m.AfterStatsRebuild((_, effects) =>
         {
             follows.Value = false;
@@ -494,7 +519,7 @@ public static partial class Game
             if (maximum == oldLife) return;
             m.MaxLife = maximum;
             if (m.Life > 0) m.Life = (uint)Math.Clamp(Math.Ceiling(m.Life * (double)maximum / Math.Max(1, oldLife)), 1, maximum);
-            if (tell && !player.Closed && !player.LeavingArea) SetStats(player, id, [(Stat.MaximumLife, (int)Math.Min(int.MaxValue, maximum))]);
+            if (viewer is { Closed: false, LeavingArea: false }) SetStats(viewer, id, [(Stat.MaximumLife, (int)Math.Min(int.MaxValue, maximum))]);
         });
     }
 
@@ -502,46 +527,73 @@ public static partial class Game
     public static void ForgetGrants(Player player)
     {
         ForgetRuleTimers(player);
-        if (!GrantSets.TryGetValue(player, out var set)) return;
-        StandingGrant[] standing;
         var showsByKey = new Dictionary<string, ushort>(StringComparer.Ordinal);
-        lock (set)
+        if (GrantSets.TryGetValue(player, out var set))
         {
-            standing = set.Standing;
-            foreach (var grant in standing)
-                if (grant.Shows is ushort row) showsByKey[grant.Key] = row;
-            foreach (var (key, entry) in set.Timed)
-                if (entry.Shows is ushort row) showsByKey[key.Key] = row;
-            set.Standing = [];
-            set.Timed.Clear();
-        }
-        foreach (var grant in standing)
-            foreach (var (other, box) in grant.PlayerStates)
+            StandingGrant[] standing;
+            lock (set)
             {
-                if (!box.Value) continue;
-                box.Value = false;
-                if (grant.Shows is ushort row && !other.Closed && !other.LeavingArea)
-                    player.Area.Buffs.Clear(other.Id, row, player.Id);
-                if (!other.Closed && !other.LeavingArea) MarkPlayerStats(other, PlayerStatStep.Sources);
+                standing = set.Standing;
+                foreach (var grant in standing)
+                    if (grant.Shows is ushort row) showsByKey[grant.Key] = row;
+                foreach (var (key, entry) in set.Timed)
+                    if (entry.Shows is ushort row) showsByKey[key.Key] = row;
+                set.Standing = [];
+                set.Timed.Clear();
             }
+            foreach (var grant in standing)
+            {
+                grant.Ended = true;
+                foreach (var (other, box) in grant.PlayerStates)
+                {
+                    if (!box.Value) continue;
+                    box.Value = false;
+                    if (grant.Shows is ushort row && !other.Closed && !other.LeavingArea)
+                        player.Area.Buffs.Clear(other.Id, row, player.Id);
+                    if (!other.Closed && !other.LeavingArea) MarkPlayerStats(other, PlayerStatStep.Sources);
+                }
+                grant.PlayerStates.Clear();
+                grant.MinionGiven.Clear();
+            }
+            GrantSets.Remove(player);
+        }
         string prefix = $"fx:{player.Id}:";
         ushort? ShowsOf(string key) => showsByKey.TryGetValue(key, out var row) ? row : null;
-        void Forget(IEnumerable<KeyValuePair<uint, SpawnedMonster>> monsters)
+        void Forget(IEnumerable<KeyValuePair<uint, SpawnedMonster>> monsters, bool followLife)
         {
             foreach (var (id, m) in monsters)
             {
                 if (m.TemporaryStats.Count == 0) continue;
                 foreach (string key in m.TemporaryStats.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToArray())
-                    ChangeGrantLocked(player, id, m, key, null, ShowsOf(key), tell: true);
+                    ChangeGrantLocked(player, id, m, key, null, ShowsOf(key), tell: !player.Closed && !player.LeavingArea, followLife: followLife);
             }
         }
-        Forget(player.Area.Monsters);
-        Forget(player.Area.DormantMonsters);
+        if (player.Area is { } area)
+        {
+            Forget(area.Monsters, followLife: true);
+            Forget(area.DormantMonsters, followLife: false);
+        }
         foreach (var minion in LivingMinions(player))
         {
             if (minion.Monster.TemporaryStats.Count == 0) continue;
             foreach (string key in minion.Monster.TemporaryStats.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToArray())
-                ChangeGrantLocked(player, minion.Id, minion.Monster, key, null, ShowsOf(key), tell: true);
+                ChangeGrantLocked(player, minion.Id, minion.Monster, key, null, ShowsOf(key), tell: !player.Closed && !player.LeavingArea, followLife: false);
+        }
+    }
+
+    internal static IDisposable CleanupGrantsOnUnload() => new GrantsCleanup();
+
+    sealed class GrantsCleanup : IDisposable
+    {
+        public void Dispose()
+        {
+            foreach (var (player, _) in GrantSets.ToArray())
+            {
+                var area = player.Area;
+                void RunCleanup() => ForgetGrants(player);
+                if (area is null || area.Owned || !area.Driven) RunCleanup();
+                else area.Defer(_ => RunCleanup());
+            }
         }
     }
 }

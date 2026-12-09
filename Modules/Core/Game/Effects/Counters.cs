@@ -14,6 +14,15 @@ public static partial class EffectRules
     {
         public What[]? Events { get; init; }
         public bool IsLive => Live is not null;
+        internal Func<Player, CombatEvent?, Source?, double>? LiveWithSource { get; init; }
+        internal bool CanBuild => Build is not null || LiveWithSource is not null;
+        internal bool TryBuild(Player? player, Func<uint, int> get, out double value)
+        {
+            if (player is not null && Build is not null) { value = Build(player, get); return true; }
+            if (player is not null && LiveWithSource is not null) { value = LiveWithSource(player, null, null); return true; }
+            value = 0;
+            return false;
+        }
     }
 
     static readonly ConcurrentDictionary<string, Counter> Counters = new(StringComparer.Ordinal);

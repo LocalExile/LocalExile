@@ -80,12 +80,14 @@ public static partial class Game
         var baseType = catalog.Find(what) ?? catalog.ById(what);
         if (baseType is null) return ids;
         var rng = AreaRng(player);
+        byte itemLevel = baseType.MaxStack > 1 ? (byte)0 : (byte)Math.Clamp(ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
+        ushort stack = (ushort)Math.Clamp(stackSize, 1, Math.Max(1, (int)baseType.MaxStack));
         for (int i = 0; i < count; i++)
         {
             var anchor = points[i % points.Length];
             var (x, y) = count > 1 ? ScatterDropPosition(player, anchor, rng) : anchor;
-            var item = ItemCatalog.Create(baseType);
-            if (stackSize > 1) item = item with { StackSize = (ushort)Math.Clamp(stackSize, 1, ushort.MaxValue) };
+            if (!WalkableCell(player, x, y)) (x, y) = NearestWalkableDrop(player, x, y);
+            var item = ItemCatalog.Create(baseType) with { StackSize = stack, ItemLevel = itemLevel };
             var ground = new WorldItemObject(x, y, item);
             if (player.Instance is { } instance)
             {
@@ -95,6 +97,19 @@ public static partial class Game
             }
         }
         return ids;
+
+        static bool WalkableCell(Player p, int x, int y) =>
+            (p.Layout.Walkable is not { } floor || floor(x, y)) && !p.Barrier.Contains((x, y));
+
+        static (int X, int Y) NearestWalkableDrop(Player p, int x, int y)
+        {
+            for (int r = 1; r <= 6; r++)
+                for (int dy = -r; dy <= r; dy++)
+                    for (int dx = -r; dx <= r; dx++)
+                        if (Math.Max(Math.Abs(dx), Math.Abs(dy)) == r && WalkableCell(p, x + dx, y + dy))
+                            return (x + dx, y + dy);
+            return (x, y);
+        }
     }
 
     // ---- 3. Expanded remove (ailments, curses, charges, buffs) -------------------------------------------------------
@@ -117,13 +132,24 @@ public static partial class Game
                 {
                     foreach (var recipient in ResolvePlayersLocked(player, to, radius, excludeSelf, now))
                     {
-                        if (DebuffsOf.TryGetValue(recipient, out var dset))
+                        if (what == "curses")
                         {
-                            var curses = dset.Active.Where(d => d.Holder is null && IsPlayerCurseRow(d.Row)).ToArray();
-                            if (curses.Length > 0)
+                            RemovePlayerCurses(recipient);
+                            Automation(recipient).StatRevision++;
+                        }
+                        else if (DebuffsOf.TryGetValue(recipient, out var dset))
+                        {
+                            var hexes = dset.Active.Where(d => d.Holder is null && IsPlayerCurseRow(d.Row)).ToArray();
+                            if (hexes.Length > 0)
                             {
-                                foreach (var c in curses) { dset.Active.Remove(c); ClearPlayerDebuff(recipient, c); }
+                                foreach (var c in hexes)
+                                {
+                                    dset.Active.Remove(c);
+                                    dset.ActiveCurses.Remove(c.Row);
+                                    if (c.Row != 0) recipient.Area.Buffs.Clear(recipient.Id, c.Row, c.Caster);
+                                }
                                 MarkPlayerStats(recipient, PlayerStatStep.Sources);
+                                Automation(recipient).StatRevision++;
                             }
                         }
                     }
@@ -140,7 +166,8 @@ public static partial class Game
                 if (to is "enemy" or "enemies_near" or "enemies_area")
                 {
                     foreach (var enemy in ResolveEnemiesLocked(player, e, to, of, radius, count, now))
-                        ClearMonsterChargesLocked(player.Area, enemy.Id, enemy.Monster);
+                        foreach (var type in types)
+                            LoseMonsterChargeLocked(player.Area, enemy.Id, enemy.Monster, type, now, count: 0);
                 }
                 else
                 {
@@ -164,15 +191,32 @@ public static partial class Game
                         case "onslaught":
                             KillOnslaughtOf(recipient).Until = rNow - 1;
                             MarkPlayerStats(recipient, PlayerStatStep.Onslaught);
+                            if (ItemsFor(recipient).Onslaught is { } onslaught && !recipient.UtilityFlaskEffects.ShowsOnslaught
+                                && !recipient.MagebloodBuffs.Values.Any(b => b.Extra is not null))
+                                recipient.Area.Buffs.Clear(recipient.Id, onslaught.BuffRow, recipient.Id);
+                            PresentStats(recipient);
                             break;
                         case "phasing":
                             recipient.PhasingUntil = 0;
+                            if (!recipient.IsPhasing) recipient.Area.Buffs.Clear(recipient.Id, PhasingBuffRow, recipient.Id);
+                            MarkPlayerStats(recipient, PlayerStatStep.Sources);
+                            PresentStats(recipient);
                             break;
                         case "arcane_surge":
                             recipient.SupportGems.ClearArcaneSurge();
+                            if (recipient.SupportGems.PresentedArcaneSurge != 0 && !ManaFlaskArcaneSurge(recipient))
+                            {
+                                recipient.Area.Buffs.Clear(recipient.Id, ArcaneSurgeBuffRow, recipient.Id);
+                                recipient.SupportGems.PresentedArcaneSurge = 0;
+                            }
+                            MarkPlayerStats(recipient, PlayerStatStep.Sources);
+                            PresentStats(recipient);
                             break;
                         case "fortify":
                             FortificationOf(recipient).Clear();
+                            recipient.Area.Buffs.Clear(recipient.Id, FortificationBuffRow, recipient.Id);
+                            MarkPlayerStats(recipient, PlayerStatStep.Sources);
+                            PresentStats(recipient);
                             break;
                         default:
                             if (!string.IsNullOrEmpty(id)) RemoveTimedBuffLocked(recipient, id);
@@ -182,8 +226,31 @@ public static partial class Game
                 break;
             }
             default:
-                foreach (var recipient in ResolvePlayersLocked(player, to, radius, excludeSelf, now))
-                    RemoveByRuleLocked(recipient, what, seconds, ReferenceEquals(recipient, player) ? now : AreaTime(recipient));
+                if (to is "enemy" or "enemies_near" or "enemies_area")
+                {
+                    bool all = what == "ailments", elemental = all || what == "elemental";
+                    foreach (var enemy in ResolveEnemiesLocked(player, e, to, of, radius, count, now))
+                    {
+                        var m = enemy.Monster;
+                        bool changed = false;
+                        if (all || what == "bleeding") { m.Bleeds.Clear(); changed = true; }
+                        if (all || what == "poison") { m.Poisons.Clear(); changed = true; }
+                        if (elemental || what == "ignite") { m.Ignites.Clear(); changed = true; }
+                        if (elemental || what == "chill_freeze")
+                        {
+                            changed |= m.Ailments.RemoveActive(MonsterElementalAilments.Kind.Chill, now);
+                            changed |= m.Ailments.RemoveActive(MonsterElementalAilments.Kind.Freeze, now);
+                        }
+                        if (elemental || what == "shock")
+                            changed |= m.Ailments.RemoveActive(MonsterElementalAilments.Kind.Shock, now);
+                        if (changed) m.PresentationChanged?.Invoke();
+                    }
+                }
+                else
+                {
+                    foreach (var recipient in ResolvePlayersLocked(player, to, radius, excludeSelf, now))
+                        RemoveByRuleLocked(recipient, what, seconds, ReferenceEquals(recipient, player) ? now : AreaTime(recipient));
+                }
                 break;
         }
     }

@@ -333,7 +333,6 @@ public static partial class Game
             {
                 string name = effect.TryGetProperty("event", out var given) ? given.GetString() ?? "" : "";
                 if (name.Length == 0) throw new FormatException("the effect \"remember\" needs \"event\"");
-                TrackRecentEvents([name]);
                 return name;
             },
         });
@@ -400,6 +399,8 @@ public static partial class Game
                 "lose_one" => new(type, -1, "effect rule"),
                 _ => count > 0 ? new(type, count, "effect rule") : null,
             };
+            if (does == "lose_one" && to == "self" && ChargesOf(fire.Conn).Effective(type) <= 0)
+                return false;
             double radius = fire.Number("radius");
             string? flags = fire.Word("flags");
             bool excludeSelf = TargetFlag(flags, "exclude_self");

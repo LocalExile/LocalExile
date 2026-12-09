@@ -40,7 +40,7 @@ public static partial class Game
         if (EffectRules.Enabled)
         {
             EffectRules.RunAfterKillRecovery(player, kill);
-            if (EffectRules.GetRule("phasing_for_4_seconds_on_kill_%", Program.LeagueFor(player)) is null)
+            if (!EffectRules.HasPhasingOnKillRuleFor(player))
                 GainPhasingOnKill(player);
         }
         else GainPhasingOnKill(player);

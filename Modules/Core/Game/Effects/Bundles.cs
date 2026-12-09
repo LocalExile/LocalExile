@@ -36,8 +36,6 @@ public static partial class Game
         public int Radius { get; init; }
         /// <summary>"template": "line": read from the giving line when the rule starts (<see cref="LineBundle"/>).</summary>
         public bool OfLine { get; init; }
-        /// <summary>When true, stat-bound <c>fx_rules</c> matching stats in this bundle remain active on recipients carrying the bundle.</summary>
-        public bool IncludeRules { get; init; } = true;
         /// <summary>The unique item name this bundle was projected from, if any.</summary>
         public string? SourceUnique { get; init; }
         /// <summary>The mod IDs this bundle was projected from, if any.</summary>
@@ -76,7 +74,6 @@ public static partial class Game
         int leftOut = 0, radius = 0;
         ushort? shows = null;
         bool ofLine = false;
-        bool includeRules = true;
         HashSet<uint>? excluded = null;
         if (written.TryGetProperty("exclude_stats", out var exProp) && exProp.ValueKind == JsonValueKind.Array)
         {
@@ -85,8 +82,6 @@ public static partial class Game
                 if (item.GetString() is { Length: > 0 } exName && Program.Stats.Key(exName) is uint exKey)
                     excluded.Add(exKey);
         }
-        if (written.TryGetProperty("include_rules", out var irProp) && irProp.ValueKind is JsonValueKind.True or JsonValueKind.False)
-            includeRules = irProp.GetBoolean();
         void Mod(string id, UniqueCatalog.Definition? of, bool isImplicit)
         {
             var mod = Program.Items.Mods.ById(id) ?? throw new FormatException($"a bundle names the mod \"{id}\", which Mods does not have");
@@ -126,7 +121,6 @@ public static partial class Game
                 case "variant": break;
                 case "values": break;
                 case "exclude_stats": break;
-                case "include_rules": break;
                 case "buff":
                 {
                     string wanted = part.Value.GetString() ?? "";
@@ -135,7 +129,7 @@ public static partial class Game
                     {
                         var def = ClientRowById("BuffDefinitions", wanted)
                             ?? throw new FormatException($"a bundle names the buff \"{wanted}\", which BuffDefinitions does not have");
-                        int[] statRows = def.Ints("StatsKeys");
+                        int[] statRows = def.Ints("GrantedStats");
                         if (vals.GetArrayLength() != statRows.Length)
                             throw new FormatException($"the buff \"{wanted}\" has {statRows.Length} stat(s), and {vals.GetArrayLength()} value(s) were given");
                         var statTable = ClientTables.Table("Stats");
@@ -225,7 +219,6 @@ public static partial class Game
             Shows = shows,
             Radius = radius,
             OfLine = ofLine,
-            IncludeRules = includeRules,
             SourceUnique = sourceUnique,
             SourceMods = sourceMods.Count > 0 ? [.. sourceMods] : null,
         };
@@ -233,12 +226,11 @@ public static partial class Game
 
     /// <summary>Builds a <see cref="StatBundle"/> directly from a unique item's name (e.g. "Kaom's Roots") with optional variant, exclusions, and buff icon.</summary>
     public static StatBundle UniqueBundleOf(string uniqueName, string? variant = null,
-        IReadOnlyCollection<string>? excludeStats = null, string? shows = null, bool includeRules = true)
+        IReadOnlyCollection<string>? excludeStats = null, string? shows = null)
     {
         var obj = new System.Text.Json.Nodes.JsonObject
         {
             ["unique"] = uniqueName,
-            ["include_rules"] = includeRules,
         };
         if (!string.IsNullOrWhiteSpace(variant)) obj["variant"] = variant;
         if (!string.IsNullOrWhiteSpace(shows)) obj["shows"] = shows;
@@ -254,12 +246,9 @@ public static partial class Game
 
     /// <summary>Builds a <see cref="StatBundle"/> from one or more <c>Mods</c> IDs and optional explicit stats.</summary>
     public static StatBundle ModBundleOf(IEnumerable<string> modIds, IReadOnlyDictionary<string, int>? extraStats = null,
-        IReadOnlyCollection<string>? excludeStats = null, string? shows = null, string? name = null, bool includeRules = true)
+        IReadOnlyCollection<string>? excludeStats = null, string? shows = null, string? name = null)
     {
-        var obj = new System.Text.Json.Nodes.JsonObject
-        {
-            ["include_rules"] = includeRules,
-        };
+        var obj = new System.Text.Json.Nodes.JsonObject();
         var modArr = new System.Text.Json.Nodes.JsonArray();
         foreach (var id in modIds) modArr.Add(id);
         if (modArr.Count > 0) obj["mod"] = modArr;
@@ -294,9 +283,9 @@ public static partial class Game
         return buff.ToLowerInvariant() switch
         {
             "onslaught" => ([(Stat.AttackSpeedPlusPct, 20), (Stat.BaseCastSpeedPlusPct, 20), (Stat.BaseMovementVelocityPlusPct, 20)], RowOf("onslaught")),
-            "unholy_might" => ([(Stat.PhysicalDamagePctToAddAsChaos, 30), (Stat.HasUnholyMight, 1)], RowOf("unholy_might")),
-            "adrenaline" => ([(Stat.DamagePlusPct, 100), (Stat.AttackSpeedPlusPct, 25), (Stat.BaseCastSpeedPlusPct, 25), (Stat.BaseMovementVelocityPlusPct, 25), (Stat.BaseAdditionalPhysicalDamageReductionPct, 10)], RowOf("adrenaline")),
-            "tailwind" => ([(Stat.VirtualActionSpeedPlusPct, 8)], RowOf("tailwind")),
+            "unholy_might" => ([(Stat.PhysicalDamagePctToConvertToChaos, 100), (Stat.WitheredOnHitFor2SecondsPctChance, 25), (Stat.HasUnholyMight, 1)], RowOf("unholy_might")),
+            "adrenaline" => ([(Stat.DamagePlusPct, 100), (Stat.AttackSpeedPlusPct, 25), (Stat.BaseCastSpeedPlusPct, 25), (Stat.BaseMovementVelocityPlusPct, 25), (Stat.BaseAdditionalPhysicalDamageReductionPct, 10), (Stat.HasAdrenaline, 1)], RowOf("adrenaline")),
+            "tailwind" => ([(Stat.ActionSpeedMinusPct, -8), (Stat.HasTailwind, 1)], RowOf("tailwind")),
             _ => null,
         };
     }

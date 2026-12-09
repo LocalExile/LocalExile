@@ -209,15 +209,17 @@ public static partial class Game
         Gain(Stat.MapMonstersGainXFrenzyChargesEvery20Seconds, Stat.MapMonstersGainXFrenzyChargesEvery20Seconds);
         Gain(Stat.MapMonstersGainXEnduranceChargesEvery20Seconds, Stat.MapMonstersGainXEnduranceChargesEvery20Seconds);
         Gain(Stat.MapMonstersGainXPowerChargesEvery20Seconds, Stat.MapMonstersGainXPowerChargesEvery20Seconds);
-        foreach (var grant in EffectRules.AreaGrantsFor(league))
-            if (grant.Target == "enemies_area" && mods.Get(grant.Stat) is int has and not 0)
-                foreach (var (stat, value) in ForMonsters(BundleAt(grant.Bundle, grant.Roll + grant.RollPerPoint * has, grant.Effect + grant.EffectPerPoint * has, has), league))
-                    extra[stat] = ActorScale.Saturate((long)extra.GetValueOrDefault(stat) + value);
+        if (EffectRules.Enabled)
+            foreach (var grant in EffectRules.AreaGrantsFor(league))
+                if (grant.Target == "enemies_area" && mods.Get(grant.Stat) is int has and not 0)
+                    foreach (var (stat, value) in ForMonsters(BundleAt(grant.Bundle, grant.Roll + grant.RollPerPoint * has, grant.Effect + grant.EffectPerPoint * has, has), league))
+                        extra[stat] = ActorScale.Saturate((long)extra.GetValueOrDefault(stat) + value);
         return extra;
     }
 
     static void AddAreaStatsForPlayer(Player player, Dictionary<uint, int> sources)
     {
+        if (!EffectRules.Enabled) return;
         var grants = EffectRules.AreaGrantsFor(LeagueFor(player));
         if (grants.Count == 0 || MapModsOf(player) is not { } mods) return;
         foreach (var grant in grants)

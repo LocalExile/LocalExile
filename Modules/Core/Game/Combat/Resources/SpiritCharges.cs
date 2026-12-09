@@ -44,6 +44,7 @@ public static partial class Game
 
     static void SpiritChargeOnKill(Player player, double at)
     {
+        if (EffectRules.Enabled && EffectRules.GetRule("gain_spirit_charge_on_kill_%_chance", LeagueFor(player)) is not null) return;
         var stats = StatSourceValues(player);
         if (!RandomRolls.Chance(stats.GetValueOrDefault(Stat.GainSpiritChargeOnKillPctChance), 100, AreaRng(player))) return;
         GainSpiritChargeLocked(player, at);

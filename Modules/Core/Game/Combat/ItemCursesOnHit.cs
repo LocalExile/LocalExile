@@ -18,13 +18,13 @@ public static partial class Game
 
     /// <summary>Whether a curse (a hex, not a mark) is running on the monster: "against Cursed Enemies".</summary>
     public static bool CursedNow(SpawnedMonster m, double now) =>
-        m.Curses.All.Count != 0 && m.Curses.All.Values.Any(c => !c.Mark && c.Until > now);
+        m.HasCurses && m.Curses.All.Count != 0 && m.Curses.All.Values.Any(c => !c.Mark && c.Until > now);
 
-    static readonly string[] RandomHexes = [.. CurseCatalog.All.Where(p => !p.Value.Mark).Select(p => p.Key).Order(StringComparer.Ordinal)];
+    static readonly string[] RandomCurseHexes = [.. CurseCatalog.All.Where(p => !p.Value.Mark).Select(p => p.Key).Order(StringComparer.Ordinal)];
 
     /// <summary>The hex an action names, or one of all hexes for "random".</summary>
     internal static string HexNamed(string? curse, Random random) =>
-        curse == "random" ? RandomHexes[random.Next(RandomHexes.Length)] : curse ?? "";
+        curse == "random" ? RandomCurseHexes[random.Next(RandomCurseHexes.Length)] : curse ?? "";
 
     /// <summary>A hit curses its monster with a hex at a gem level, as a cast of it would (curse limit, hexproof): what
     /// "Curse Enemies with X on Hit" does, and the effect rules' "curse". <paramref name="resend"/>: a hit within this
@@ -39,7 +39,7 @@ public static partial class Game
                 ? catalog.EffectStats(row, key.Level).ToDictionary(p => p.Item1, p => p.Item2) : new Dictionary<uint, int>(),
             SkillsFor(player));
         if (curse.Count != 0) ApplyCurseDataLocked(player, target, 0, effect, curse, now, false, hitStats,
-            additionalCapacity: ignoreCurseLimit ? EffectLimits.Unlimited : 0);
+            ignoresLimit: ignoreCurseLimit);
     }
 
     // In the area's frame, with the other on-hit curses. Each hit reapplies a hex for its full duration, at most once a

@@ -115,6 +115,30 @@ public static partial class Game
         SyncMonsterChargeStatsLocked(area, id, m, state, now, refreshType: type);
     }
 
+    /// <summary>Removes <paramref name="count"/> (or all when <paramref name="count"/> is at most 0) charges of
+    /// <paramref name="type"/> from monster <paramref name="m"/>.</summary>
+    public static void LoseMonsterChargeLocked(GameArea? area, uint id, SpawnedMonster m, ChargeType type, double now, int count = 1)
+    {
+        if (!MonsterCharges.TryGetValue(m, out var state)) return;
+        int next;
+        switch (type)
+        {
+            case ChargeType.Endurance:
+                if (state.Endurance <= 0) return;
+                next = state.Endurance = count <= 0 ? 0 : Math.Max(0, state.Endurance - count);
+                break;
+            case ChargeType.Frenzy:
+                if (state.Frenzy <= 0) return;
+                next = state.Frenzy = count <= 0 ? 0 : Math.Max(0, state.Frenzy - count);
+                break;
+            default:
+                if (state.Power <= 0) return;
+                next = state.Power = count <= 0 ? 0 : Math.Max(0, state.Power - count);
+                break;
+        }
+        SyncMonsterChargeStatsLocked(area, id, m, state, now, refreshType: next > 0 ? type : null);
+    }
+
     /// <summary>Called when a monster deals a hit (or casts a spell) on the player: triggers <c>of Frenzy</c>,
     /// <c>of Power</c>, <c>MonsterImplicitGainsPowerChargeOnHit1</c>, and <c>of Enervation</c> charge removal.</summary>
     public static void MonsterChargesOnHitDealtLocked(Player player, uint id, SpawnedMonster m, bool spell, bool blocked, double now, Random random)

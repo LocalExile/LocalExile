@@ -190,10 +190,10 @@ public sealed class AreaBuffs(GameArea area)
         }
     }
 
-    /// <summary>All active BuffDefinitions row indices currently on <paramref name="entity"/>.</summary>
-    public HashSet<ushort> ActiveRows(uint entity)
+    /// <summary>Copies all active BuffDefinitions row indices on <paramref name="entity"/> into <paramref name="destination"/>.</summary>
+    public void CopyActiveRows(uint entity, HashSet<ushort> destination)
     {
-        var rows = new HashSet<ushort>();
+        destination.Clear();
         lock (gate)
         {
             if (writtenByEntity.TryGetValue(entity, out var wKeys))
@@ -201,13 +201,40 @@ public sealed class AreaBuffs(GameArea area)
                 double now = area.Time;
                 foreach (var key in wKeys)
                     if (written[key].Ends > now && !pending.ContainsKey(key))
-                        rows.Add(key.Row);
+                        destination.Add(key.Row);
             }
             if (pendingByEntity.TryGetValue(entity, out var pKeys))
                 foreach (var key in pKeys)
                     if (pending[key] is not null)
-                        rows.Add(key.Row);
+                        destination.Add(key.Row);
         }
+    }
+
+    /// <summary>Whether any active buff on <paramref name="entity"/> has BuffDefinitions row <paramref name="row"/>.</summary>
+    public bool HasActiveRow(uint entity, ushort row)
+    {
+        lock (gate)
+        {
+            if (writtenByEntity.TryGetValue(entity, out var wKeys))
+            {
+                double now = area.Time;
+                foreach (var key in wKeys)
+                    if (key.Row == row && written[key].Ends > now && !pending.ContainsKey(key))
+                        return true;
+            }
+            if (pendingByEntity.TryGetValue(entity, out var pKeys))
+                foreach (var key in pKeys)
+                    if (key.Row == row && pending[key] is not null)
+                        return true;
+            return false;
+        }
+    }
+
+    /// <summary>All active BuffDefinitions row indices currently on <paramref name="entity"/>.</summary>
+    public HashSet<ushort> ActiveRows(uint entity)
+    {
+        var rows = new HashSet<ushort>();
+        CopyActiveRows(entity, rows);
         return rows;
     }
 

@@ -8,7 +8,12 @@ public static partial class Game
     /// "lose_one", which stops the rest of its rule when none is held.</summary>
     public sealed record CountedCharge(string Name, uint EveryStat, double SecondsPerUnit, int Count, uint MaximumStat);
 
-    public static bool IsCountedCharge(string? name) => name is not null && EffectRules.CountedFor(null).ContainsKey(name);
+    public static bool IsCountedCharge(string? name) => IsCountedCharge(name, null);
+
+    public static bool IsCountedCharge(string? name, Player? player) =>
+        name is not null && EffectRules.CountedFor(player).ContainsKey(name);
+
+    internal static void ClearCountedCharges(Player player) => CountedOf.Remove(player);
 
     sealed class CountedState { public int Count; public double Last = double.NaN; }
     static readonly RuleTable<Player, Dictionary<string, CountedState>> CountedOf = new();
