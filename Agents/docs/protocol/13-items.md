@@ -561,6 +561,17 @@ from another Kalandra's Touch, an empty or inactive slot, sockets or socketed ge
 102, no opposite slot). The item and its tooltip are unchanged on the wire; whether the client draws the reflected
 lines itself is not checked.
 
+**Left and right ring slot stats** (`ItemStatAliases.RingSlotStats`, Progression's equipment sum): a
+`local_left_ring_slot_*` stat counts only on a ring in Ring1 and a `local_right_ring_slot_*` stat only in Ring2, as
+the stat its description names ("Left ring slot: +{0} to maximum Energy Shield" adds `base_maximum_energy_shield`).
+Shavronne's Revelation: left no Energy Shield recharge or regeneration, flat and increased mana regeneration,
+maximum mana, Energy Shield and (mutated) Evasion; right no mana regeneration, Energy Shield regeneration per
+minute %, maximum mana, Energy Shield and (mutated) Armour. Anticipation's rapid fire count and Shockwave's added
+cooldown use the same table. The third ring slot gets neither side. A Kalandra's Touch in Ring1 or Ring2 gives its own
+slot's stats of the ring it reflects, as the Polaric Devastation and reflect readers do (retail not checked). Not
+mapped yet: the Kalandra `Reflected*ImplicitK1`-`K5` ring implicits and the spell projectile fork/chain ring-slot
+stats. The stat sources cache keys which item is in each ring slot, so moving a ring between the slots rebuilds the sum.
+
 Skin of the Loyal gets six linked random-colour sockets, and the 3.29 hidden no-white-socket property is on it and on
 Dialla's Malefaction. Fixed "Has X Sockets" counts (Loreweave, Voidfletcher, The Squire, crests and hats) and Malachai's
 all-white Unset Ring socket are generated from the unique rows too; their link groups use the Jeweller's approximation.

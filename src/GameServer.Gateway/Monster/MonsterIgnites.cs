@@ -98,7 +98,7 @@ public sealed class MonsterIgnites
                 Row("minimum", "critical"), Row("maximum", "critical"), seconds,
                 Stacks: (int)Math.Clamp(1L + get(Stat.NumberOfAdditionalIgnitesAllowed), 1, int.MaxValue),
                 FireExposure: get(Stat.IgnitesApplyFireResistancePlus),
-                AllDamage: get(Stat.AllDamageCanIgnite) != 0 || tinctureWeapon && get(Stat.AllDamageWithTincturedWeaponsCanIgnite) != 0,
+                AllDamage: MonsterElementalAilments.AllDamageCan("ignite", get) || tinctureWeapon && get(Stat.AllDamageWithTincturedWeaponsCanIgnite) != 0,
                 NeverFromCrit: get(Stat.KeystoneElementalOverload) != 0,
                 OnlyFromCrit: get(Stat.KeystoneAilmentCrit) != 0)
             {

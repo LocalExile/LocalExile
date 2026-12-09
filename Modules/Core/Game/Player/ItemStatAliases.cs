@@ -3,6 +3,30 @@ public static class ItemStatAliases
 {
     internal static readonly uint[] RingFinalStats =
         [Stat.LocalRingNovaSpellsAreaOfEffectPlusPctFinal, Stat.LocalRingImpaledDebuffDurationPlusPctFinal];
+    /// <summary>"Left/Right ring slot: ..." stats: only a ring worn in that slot (Ring1 = left, Ring2 = right) applies
+    /// them, as the stat their description names (stat_descriptions.txt, e.g. "Left ring slot: +{0} to maximum Energy
+    /// Shield").</summary>
+    internal static readonly (byte Row, uint Scoped, uint Output)[] RingSlotStats =
+    [
+        (PlayerInventories.Ring1, Stat.LocalLeftRingSlotSupportAnticipationRapidFireCount, Stat.SupportAnticipationRapidFireCount),
+        // Cooldowns reads the scoped id itself.
+        (PlayerInventories.Ring2, Stat.LocalRightRingSlotShockwaveSupportAddedCooldownCount,
+            Stat.LocalRightRingSlotShockwaveSupportAddedCooldownCount),
+        // Shavronne's Revelation (and its mutated armour/evasion variants).
+        (PlayerInventories.Ring1, Stat.LocalLeftRingSlotNoEnergyShieldRechargeOrRegeneration,
+            Stat.NoEnergyShieldRechargeOrRegeneration),
+        (PlayerInventories.Ring1, Stat.LocalLeftRingSlotManaRegenerationRatePlusPct, Stat.ManaRegenerationRatePlusPct),
+        (PlayerInventories.Ring1, Stat.LocalLeftRingSlotManaRegenerationRatePerMinute, Stat.BaseManaRegenerationRatePerMinute),
+        (PlayerInventories.Ring1, Stat.LocalLeftRingSlotMaximumMana, Stat.BaseMaximumMana),
+        (PlayerInventories.Ring1, Stat.LocalLeftRingSlotEnergyShield, Stat.BaseMaximumEnergyShield),
+        (PlayerInventories.Ring1, Stat.LocalLeftRingSlotEvasionRating, Stat.BaseEvasionRating),
+        (PlayerInventories.Ring2, Stat.LocalRightRingSlotNoManaRegeneration, Stat.NoManaRegeneration),
+        (PlayerInventories.Ring2, Stat.LocalRightRingSlotBaseEnergyShieldRegenerationRatePerMinutePct,
+            Stat.BaseEnergyShieldRegenerationRatePerMinutePct),
+        (PlayerInventories.Ring2, Stat.LocalRightRingSlotMaximumMana, Stat.BaseMaximumMana),
+        (PlayerInventories.Ring2, Stat.LocalRightRingSlotEnergyShield, Stat.BaseMaximumEnergyShield),
+        (PlayerInventories.Ring2, Stat.LocalRightRingSlotPhysicalDamageReductionRating, Stat.BasePhysicalDamageReductionRating),
+    ];
     static readonly (uint Input, uint[] Outputs)[] Rules =
     [
         // "Adds # to # Cold Damage to Spells and Attacks": the attack and the spell added damage, not the global one,

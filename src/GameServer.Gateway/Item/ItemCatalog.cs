@@ -520,7 +520,10 @@ public sealed class ItemCatalog
         /// legacy unstackable fragment base, or null.</summary>
         public int? FragmentBaseItemTypesRow { get; init; }
 
-        public bool Supported => Components.Count > 0 && Item.CanSerialize(Components);
+        /// <remarks>A Transformed type (the Energy Blade swords) is not: it is only an item with its original item, which
+        /// EnergyBlade.cs builds itself; standing alone (/item, a drop) the client derefs the missing original at
+        /// 0x1401297ca when the inventory opens (0x1424ac220 → 0x1421f2980 → items_entity_get_object_type).</remarks>
+        public bool Supported => Components.Count > 0 && Item.CanSerialize(Components) && !Components.Contains("Transformed");
         /// <summary>Several of the type share one cell (a Stack component and a CurrencyItems StackSize above 1).</summary>
         public bool Stackable => MaxStack > 1;
         /// <summary>A full stack becomes one of this BaseItemTypes row (CurrencyItems FullStack_BaseItemTypesKey: 5 Scroll
@@ -632,6 +635,14 @@ public sealed class ItemCatalog
         ResonatorSockets(type) > 0 && !type.Components.Contains("Stack")
             ? CurrentSnapshot().Rows.FirstOrDefault(t => t.Id == type.Id.Replace("/DelveSocketable", "/DelveStackableSocketable")) ?? type
             : type;
+
+    /// <summary>The ordinary base an orphan Transformed type (an Energy Blade saved without its original item) loads as:
+    /// the lowest-level droppable base of its item class that fits in its cells, or null when the type isn't Transformed
+    /// or there is none. The client crashes on a Transformed item without an original, so it can't be kept as is.</summary>
+    public BaseType? TransformedStandIn(BaseType type) =>
+        !type.Components.Contains("Transformed") ? null
+            : CurrentSnapshot().Rows.Where(t => ItemDrops.Droppable(t) && t.Class == type.Class && t.Width <= type.Width && t.Height <= type.Height)
+                .OrderBy(t => t.DropLevel).ThenBy(t => t.Row).FirstOrDefault();
 
     /// <summary>Modern stackable Fragment Stash base type for legacy unstackable fragments (<c>FragmentBaseItemTypesKey</c>)
     /// that do not themselves occupy a Fragment Stash slot.</summary>

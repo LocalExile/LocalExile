@@ -1024,9 +1024,18 @@ public static class CharacterSaves
         ItemCatalog.BaseType? fragmentUpgrade = !s.Corrupted && !s.Mirrored && s.Mods is not { Count: > 0 } && s.Sockets is not { Count: > 0 }
             ? catalog.NormalizedFragment(t) : null;
         if (fragmentUpgrade is not null) t = fragmentUpgrade;
+        // An Energy Blade saved without its original item (main's /item or Kingsmarch rewards could make one) loads as an
+        // ordinary sword of its class, keeping everything else: dropping it would lose it, and sent as is it crashes the client.
+        var standIn = s.OriginalItem is null ? catalog.TransformedStandIn(t) : null;
+        var orphanBlade = standIn is null ? null : t;
+        if (standIn is not null)
+        {
+            Console.WriteLine($"[saves] {t.Name} 0x{t.Hash:x8} without its original item loads as {standIn.Name} 0x{standIn.Hash:x8}");
+            t = standIn;
+        }
         var item = ItemCatalog.Create(t, defenceBaseRoll: s.DefenceBaseRoll) with
         {
-            VisualIdentity = (fragmentUpgrade is not null ? null : s.Visual) ?? t.VisualIdentity,
+            VisualIdentity = (fragmentUpgrade is not null || standIn is not null ? null : s.Visual) ?? t.VisualIdentity,
             DefenceBaseRoll = s.DefenceBaseRoll,
             ItemLevel = s.ItemLevel, Quality = s.Quality, Charges = s.Charges,
             StackSize = fragmentUpgrade is not null ? Math.Clamp(s.StackSize, (ushort)1, Math.Max((ushort)1, t.MaxStack)) : s.StackSize,
@@ -1047,7 +1056,21 @@ public static class CharacterSaves
             ContentData = s.ContentData is { Count: > 0 } data ? new Dictionary<string, string>(data, StringComparer.Ordinal) : null,
             MapKey = s.MapKey,
         };
-        if (s.Mods is not null) item = item with { Mods = [.. s.Mods.Select(m => FromSaved(m, catalog.Mods))] };
+        if (s.Mods is not null)
+        {
+            var mods = s.Mods.Select(m => FromSaved(m, catalog.Mods)).ToList();
+            // The blade's own implicit goes with the blade; replace it with the stand-in's implicit only when a blade
+            // implicit was removed or no implicit remains (avoiding double-implicits on corrupted Vaal-implicit blades).
+            if (orphanBlade is not null)
+            {
+                var kept = mods.Where(m => m.Section != ModSection.Implicit || !(orphanBlade.Implicits ?? []).Any(b => b.Hash == m.Hash)).ToList();
+                if (kept.Count != mods.Count || !kept.Any(m => m.Section == ModSection.Implicit))
+                    mods = [.. item.Mods.Where(m => m.Section == ModSection.Implicit), .. kept];
+                else
+                    mods = kept;
+            }
+            item = item with { Mods = mods };
+        }
         // Repair the missing base socket on old ordinary items only if the saved implicit still grants it.
         if (t.HasOneSocket && item.Rarity != ItemRarity.Unique && item.Sockets.Count == 0)
         {
