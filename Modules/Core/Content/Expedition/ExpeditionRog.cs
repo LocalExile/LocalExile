@@ -210,10 +210,12 @@ public static class ExpeditionRog
 
         var rogGate = GateOf(player);
         await active.Gate.WaitAsync();
-        await rogGate.WaitAsync();
+        bool rogHeld = false;
         try
         {
-            if (!ReferenceEquals(ExpeditionVendor.GetActiveShop(player), active)) return true;
+            await rogGate.WaitAsync();
+            rogHeld = true;
+            if (!ExpeditionVendor.CanTransact(player) || !ReferenceEquals(ExpeditionVendor.GetActiveShop(player), active)) return true;
             var items = ItemsOf(player);
             var catalog = ItemsFor(player);
 
@@ -260,12 +262,17 @@ public static class ExpeditionRog
 
             InventoryItem? placed = null;
             DealState? firstOffer = null;
-            bool insufficient = false;
+            bool insufficient = false, alreadySold = false;
             int totalSteps = Random.Shared.Next(5, 11);
 
             Saves.Atomically(() =>
             {
                 if (items.Items(ExpeditionLocker.DealRow).Count > 0) return;
+                if (!ExpeditionVendor.PersistHasOffer(player, ExpeditionVendor.VendorKind.Rog, slot.Offer.Token))
+                {
+                    alreadySold = true;
+                    return;
+                }
                 if (bought.Price is { Count: > 0 } toPay && !ExpeditionLocker.TrySpendInTransaction(player, toPay, receipt))
                 {
                     insufficient = true;
@@ -273,13 +280,25 @@ public static class ExpeditionRog
                 }
                 placed = items.Add(ExpeditionLocker.DealRow, 0, 0, dealItem)
                     ?? throw new InvalidOperationException("Rog deal could not place item into ExpeditionDeal1 (row 42).");
+                if (!ExpeditionVendor.PersistRemoveOffer(player, ExpeditionVendor.VendorKind.Rog, slot.Offer.Token))
+                    throw new InvalidOperationException($"Rog deal could not remove persisted offer {slot.Offer.Token}.");
                 firstOffer = SynthesizeOfferFor(player, placed, totalSteps, totalSteps, skippedLast: false, lastFamily: 0, Random.Shared);
                 if (firstOffer is not null)
                     SaveDealState(player, firstOffer);
             });
 
+            if (alreadySold)
+            {
+                active.Offers.Remove(offerId);
+                await ExpeditionVendor.FlushMigratedAsync(player, receipt);
+                await ExpeditionVendor.SafeSendAsync(player,
+                    InstanceItems.InventoryChange(active.TabId, ++active.Revision, [offerId], [], NpcShops.Manager),
+                    $"0x00bf Rog shop remove stale offer {offerId}");
+                return true;
+            }
             if (insufficient || placed is null)
             {
+                await ExpeditionVendor.FlushMigratedAsync(player, receipt);
                 await Send(player,
                     InstanceChat.ChatLine("Unable to start Rog craft: insufficient Order Artifacts."),
                     "0x0017 Rog start deal payment failed");
@@ -287,24 +306,27 @@ public static class ExpeditionRog
             }
 
             active.Offers.Remove(offerId);
-            ExpeditionVendor.PersistRemoveOffer(player, ExpeditionVendor.VendorKind.Rog, slot.Offer.Token);
 
-            await ExpeditionLocker.SendSpendReceiptAsync(player, receipt);
-            await Send(player,
-                InstanceItems.InventoryChange(active.TabId, ++active.Revision, [offerId], [], NpcShops.Manager),
-                $"0x00bf Rog shop remove started deal offer {offerId}");
-            await Send(player,
-                InstanceItems.InventoryChange(PlayerInventories.InventoryId(ExpeditionLocker.DealRow),
-                    items.NextRevision(ExpeditionLocker.DealRow), [], [placed]),
-                $"0x00bf ExpeditionDeal1 (row 42): place Rog craft item {placed.Id}");
+            try
+            {
+                await ExpeditionLocker.SendSpendReceiptAsync(player, receipt);
+                await Send(player,
+                    InstanceItems.InventoryChange(active.TabId, ++active.Revision, [offerId], [], NpcShops.Manager),
+                    $"0x00bf Rog shop remove started deal offer {offerId}");
+                await Send(player,
+                    InstanceItems.InventoryChange(PlayerInventories.InventoryId(ExpeditionLocker.DealRow),
+                        items.NextRevision(ExpeditionLocker.DealRow), [], [placed]),
+                    $"0x00bf ExpeditionDeal1 (row 42): place Rog craft item {placed.Id}");
 
-            if (firstOffer is not null)
-                await SendOfferAsync(player, firstOffer, isNewOffer: true);
+                if (firstOffer is not null)
+                    await SendOfferAsync(player, firstOffer, isNewOffer: true);
+            }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
             return true;
         }
         finally
         {
-            rogGate.Release();
+            if (rogHeld) rogGate.Release();
             active.Gate.Release();
         }
     }
@@ -322,6 +344,8 @@ public static class ExpeditionRog
         await gate.WaitAsync();
         try
         {
+            if (!ExpeditionVendor.CanTransact(player) || ExpeditionVendor.GetActiveShop(player)?.Kind != ExpeditionVendor.VendorKind.Rog)
+                return false;
             var items = ItemsOf(player);
             var catalog = ItemsFor(player);
             var rolls = RollsFor(player);
@@ -334,10 +358,19 @@ public static class ExpeditionRog
             }
 
             var state = LoadDealState(player);
+            bool synthesized = false;
             if (state is null || state.ItemId != live.Id || FindDeal(state.DealRow) is null)
             {
                 state = SynthesizeOfferFor(player, live, stepsRemaining: 1, totalSteps: 1, skippedLast: false, lastFamily: 0, Random.Shared);
                 if (state is not null) SaveDealState(player, state);
+                synthesized = true;
+            }
+            // Never silently charge/apply an unseen freshly synthesized offer; present it first (still allow Take).
+            if (synthesized && action != InstanceExpedition.RogActionTake)
+            {
+                if (state is not null)
+                    await SendOfferAsync(player, state, isNewOffer: false);
+                return true;
             }
 
             switch (action)
@@ -430,7 +463,8 @@ public static class ExpeditionRog
                                 insufficient = true;
                                 return;
                             }
-                            if (items.Remove(ExpeditionLocker.DealRow, current.Id) is null) return;
+                            if (items.Remove(ExpeditionLocker.DealRow, current.Id) is null)
+                                throw new InvalidOperationException($"Rog final craft lost item {current.Id} in ExpeditionDeal1 (row 42).");
                             delivered = items.Add(destRow, dest.X, dest.Y, upgraded)
                                 ?? throw new InvalidOperationException($"Rog final craft could not place item into row {destRow}.");
                             ClearDealState(player);
@@ -438,6 +472,7 @@ public static class ExpeditionRog
 
                         if (noRoom)
                         {
+                            await ExpeditionVendor.FlushMigratedAsync(player, receipt);
                             await Send(player, InstanceItems.InventoryFull(), "0x0117 Rog final upgrade inventory full");
                             await Send(player,
                                 InstanceChat.ChatLine("Not enough room in your inventory for this item."),
@@ -447,6 +482,7 @@ public static class ExpeditionRog
                         }
                         if (insufficient || delivered is null)
                         {
+                            await ExpeditionVendor.FlushMigratedAsync(player, receipt);
                             await Send(player,
                                 InstanceChat.ChatLine("Unable to apply Rog craft: insufficient Order Artifacts."),
                                 "0x0017 Rog final upgrade payment failed");
@@ -481,7 +517,8 @@ public static class ExpeditionRog
                                 insufficient = true;
                                 return;
                             }
-                            if (items.Remove(ExpeditionLocker.DealRow, current.Id) is null) return;
+                            if (items.Remove(ExpeditionLocker.DealRow, current.Id) is null)
+                                throw new InvalidOperationException($"Rog upgrade lost item {current.Id} in ExpeditionDeal1 (row 42).");
                             replaced = items.Add(ExpeditionLocker.DealRow, 0, 0, upgraded)
                                 ?? throw new InvalidOperationException("Rog upgrade could not update item in ExpeditionDeal1 (row 42).");
                             nextState = SynthesizeOfferFor(player, replaced, nextSteps, state.TotalSteps,
@@ -494,6 +531,7 @@ public static class ExpeditionRog
 
                         if (insufficient || replaced is null)
                         {
+                            await ExpeditionVendor.FlushMigratedAsync(player, receipt);
                             await Send(player,
                                 InstanceChat.ChatLine("Unable to apply Rog craft: insufficient Order Artifacts."),
                                 "0x0017 Rog upgrade payment failed");
@@ -621,18 +659,23 @@ public static class ExpeditionRog
         }
 
         var eligible = new List<DealSpec>();
-        for (int i = 0; i < _deals.Count; i++)
+        bool? hasUpgradable = null;
+        var deals = _deals;
+        for (int i = 0; i < deals.Count; i++)
         {
-            var d = _deals[i];
+            var d = deals[i];
             if (d.Function == "use_x_vaal") continue; // Handled above with low final-step rate.
+            if (d.Function == "upgrade_X_mods_to_max_tier")
+            {
+                hasUpgradable ??= CanOfferDeal(item, type, d, catalog, rolls, isFinalStep);
+                if (hasUpgradable.Value) eligible.Add(d);
+                continue;
+            }
             if (CanOfferDeal(item, type, d, catalog, rolls, isFinalStep))
                 eligible.Add(d);
         }
         if (eligible.Count == 0)
-        {
-            // Fallback: any lucky numeric reroll if item is completely maxed/locked.
-            return _deals.FirstOrDefault(d => d.Function == "reroll_mods_lucky") ?? _deals[0];
-        }
+            return null;
 
         // Prefer a different DealFamily than the immediately preceding step.
         var varied = eligible.Where(d => d.DealFamily != lastFamily).ToList();
@@ -684,7 +727,7 @@ public static class ExpeditionRog
     public static bool CanOfferDeal(Item item, ItemCatalog.BaseType type, DealSpec deal,
         ItemCatalog catalog, ItemRolls rolls, bool isFinalStep)
     {
-        if (item.Corrupted || item.Mirrored || item.Vestigial || item.Rarity == ItemRarity.Unique)
+        if (type.Unmodifiable || item.Corrupted || item.Mirrored || item.Vestigial || item.Rarity == ItemRarity.Unique)
             return false;
 
         var mods = catalog.Mods;
@@ -707,9 +750,9 @@ public static class ExpeditionRog
                 if (item.Rarity != ItemRarity.Rare) return false;
                 bool wantPrefix = deal.Arguments.Contains("prefix", StringComparison.Ordinal);
                 bool restrict = deal.Arguments.Contains("restrict", StringComparison.Ordinal);
-                int sideCount = wantPrefix ? prefixes : suffixes;
-                if (restrict && sideCount == 0) return false;
                 int genType = wantPrefix ? ItemRolls.Prefix : ItemRolls.Suffix;
+                int openSide = CountUnprotectedExplicits(item, mods, genType);
+                if (restrict && openSide == 0) return false;
                 return rolls.Pool(type, item).Any(p => p.Mod.GenerationType == genType && p.Weight > 0);
             }
 
@@ -728,8 +771,7 @@ public static class ExpeditionRog
             case "upgrade_X_mods_to_max_tier":
             {
                 if (item.Rarity != ItemRarity.Rare || totalExplicits == 0) return false;
-                var tags = ItemTagsFor(item, type, catalog, rolls);
-                return FindUpgradableExplicits(item, mods, tags).Count > 0;
+                return FindUpgradableExplicits(item, mods, rolls.Pool(type, item)).Count > 0;
             }
 
             case "remove_X_lowest_level_mods":
@@ -756,7 +798,7 @@ public static class ExpeditionRog
             {
                 if (item.Rarity != ItemRarity.Rare) return false;
                 bool wantPrefix = deal.Arguments.Contains("prefix", StringComparison.Ordinal);
-                int side = wantPrefix ? prefixes : suffixes;
+                int side = CountUnprotectedExplicits(item, mods, wantPrefix ? ItemRolls.Prefix : ItemRolls.Suffix);
                 int other = wantPrefix ? suffixes : prefixes;
                 return side > 0 && other > 0;
             }
@@ -984,8 +1026,7 @@ public static class ExpeditionRog
         int count = Math.Max(1, ParseLeadingInt(args, 1));
         bool onlyOneTier = args.Contains("only_one_tier", StringComparison.Ordinal);
         var mods = catalog.Mods;
-        var tags = ItemTagsFor(item, type, catalog, rolls);
-        var upgradable = FindUpgradableExplicits(item, mods, tags);
+        var upgradable = FindUpgradableExplicits(item, mods, rolls.Pool(type, item));
         if (upgradable.Count == 0) return item;
 
         // Shuffle candidates and upgrade up to `count` distinct explicit mods.
@@ -1265,18 +1306,9 @@ public static class ExpeditionRog
         return rolls.AddAffix(rare, max, rng, respectMetamods: false) ?? rare;
     }
 
-    static Item ApplyRandomIncubator(Item item, ItemCatalog catalog, Random rng)
-    {
+    static Item ApplyRandomIncubator(Item item, ItemCatalog catalog, Random rng) =>
         // 3.29 parity: Incubators are retired from drops and have no wire component; keep item valid & unchanged.
-        var incubators = catalog.All.Where(t => t.Supported && t.Class == "IncubatorStackable").ToArray();
-        if (incubators.Length == 0) return item;
-        var chosen = incubators[rng.Next(incubators.Length)];
-        var data = item.ContentData is null
-            ? new Dictionary<string, string>(StringComparer.Ordinal)
-            : new Dictionary<string, string>(item.ContentData, StringComparer.Ordinal);
-        data["Incubator"] = chosen.Id;
-        return item with { ContentData = data };
-    }
+        item;
 
     // --- Rog stock generation ---
 
@@ -1345,20 +1377,19 @@ public static class ExpeditionRog
         return list;
     }
 
-    static IReadOnlySet<string> ItemTagsFor(Item item, ItemCatalog.BaseType type, ItemCatalog catalog, ItemRolls rolls)
+    static int CountUnprotectedExplicits(Item item, ModCatalog mods, int genType)
     {
-        var tags = rolls.TagsWith(type, item.Influences);
-        HashSet<string>? merged = null;
+        var fractured = item.FracturedIndexes();
+        int count = 0;
         for (int i = 0; i < item.Mods.Count; i++)
-        {
-            if (item.Mods[i].Section != ModSection.Explicit && catalog.Mods.ByHash(item.Mods[i].Hash) is { AddedTags.Count: > 0 } row)
-                (merged ??= new HashSet<string>(tags, StringComparer.Ordinal)).UnionWith(row.AddedTags);
-        }
-        return merged ?? tags;
+            if (item.Mods[i].Section == ModSection.Explicit && !fractured.Contains(i)
+                && mods.ByHash(item.Mods[i].Hash) is { } row && row.GenerationType == genType)
+                count++;
+        return count;
     }
 
     static List<(int Index, List<ModCatalog.Mod> HigherTiers)> FindUpgradableExplicits(
-        Item item, ModCatalog mods, IReadOnlySet<string> itemTags)
+        Item item, ModCatalog mods, IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool)
     {
         var fractured = item.FracturedIndexes();
         var result = new List<(int, List<ModCatalog.Mod>)>();
@@ -1369,17 +1400,16 @@ public static class ExpeditionRog
             if (cur.Families.Count == 0) continue;
 
             var higher = new List<ModCatalog.Mod>();
-            foreach (var cand in mods.All)
+            for (int p = 0; p < pool.Count; p++)
             {
-                if (cand.Domain != cur.Domain || cand.GenerationType != cur.GenerationType || cand.EssenceOnly)
+                var (cand, weight) = pool[p];
+                if (weight <= 0 || cand.Domain != cur.Domain || cand.GenerationType != cur.GenerationType || cand.EssenceOnly)
                     continue;
                 if (cand.Level <= cur.Level || cand.Level > item.ItemLevel || cand.MaxLevel < item.ItemLevel)
                     continue;
                 if (!string.Equals(cand.ModType, cur.ModType, StringComparison.Ordinal))
                     continue;
                 if (!SameFamilies(cand.Families, cur.Families))
-                    continue;
-                if (cand.WeightFor(itemTags) <= 0)
                     continue;
                 higher.Add(cand);
             }

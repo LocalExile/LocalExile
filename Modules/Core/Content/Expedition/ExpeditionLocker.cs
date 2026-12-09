@@ -710,17 +710,26 @@ public static class ExpeditionLocker
         {
             paid = TrySpendInTransaction(player, [(typeHash, (uint)amount)], receipt);
         });
-        if (!paid) return false;
+        if (!paid)
+        {
+            if (receipt.MigratedIds.Count > 0)
+                await SendSpendReceiptAsync(player, new SpendReceipt { MigratedIds = receipt.MigratedIds, AccountChanged = true });
+            return false;
+        }
         await SendSpendReceiptAsync(player, receipt);
         return true;
     }
 
     static async Task SendPaymentRowAsync(Player player, PlayerInventories items, byte row, PlayerInventories.Payment? pay)
     {
-        if (pay is null || (pay.Removed.Count == 0 && pay.Changed.Count == 0)) return;
-        await Send(player,
-            InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row),
-                [.. pay.Removed, .. pay.Changed.Select(c => c.Id)], pay.Changed),
-            $"0x00bf inventory {PlayerInventories.InventoryId(row)}: Expedition payment");
+        if (pay is null || (pay.Removed.Count == 0 && pay.Changed.Count == 0) || !CanSend(player)) return;
+        try
+        {
+            await Send(player,
+                InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row),
+                    [.. pay.Removed, .. pay.Changed.Select(c => c.Id)], pay.Changed),
+                $"0x00bf inventory {PlayerInventories.InventoryId(row)}: Expedition payment");
+        }
+        catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
     }
 }

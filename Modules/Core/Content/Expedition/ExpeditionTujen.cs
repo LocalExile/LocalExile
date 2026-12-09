@@ -73,7 +73,7 @@ public static class ExpeditionTujen
 
         // Small chance to accept when within ~3% of Tujen's hidden reservation price.
         uint grace = Math.Max(1u, (uint)(initial * 3L / 100L));
-        if (effectiveOffer > 0 && effectiveOffer + grace >= target && rng.Next(100) < 35)
+        if (effectiveOffer > 0 && (long)effectiveOffer + grace >= target && rng.Next(100) < 35)
         {
             var accepted = state with { Attempts = (byte)Math.Min(255, state.Attempts + 1) };
             return new(InstanceExpedition.TujenHaggleAccepted, effectiveOffer, accepted);
@@ -104,7 +104,7 @@ public static class ExpeditionTujen
         // Offer too low to move the asking price, or already at Tujen's floor -> Retry / Same Offer (status = 1).
         bool tooLowToCounter = effectiveOffer * 100L < current * 35L
             || effectiveOffer <= state.HighestRejectedOffer
-            || current <= target + 1;
+            || (long)current <= (long)target + 1L;
         if (tooLowToCounter)
         {
             var retry = state with
@@ -170,7 +170,7 @@ public static class ExpeditionTujen
         await active.Gate.WaitAsync();
         try
         {
-            if (!ReferenceEquals(ExpeditionVendor.GetActiveShop(player), active)) return true;
+            if (!ExpeditionVendor.CanTransact(player) || !ReferenceEquals(ExpeditionVendor.GetActiveShop(player), active)) return true;
             if (!active.Offers.TryGetValue(itemId, out var slot)) return true;
 
             var invItem = slot.InvItem;
@@ -205,6 +205,21 @@ public static class ExpeditionTujen
                 return true;
             }
 
+            // Check inventory space before EvaluateOffer so a full inventory cannot probe TargetPrice for free.
+            Item previewDelivered = bought with { Price = [] };
+            if (ExpeditionVendor.FindInventoryCell(player, previewDelivered) is null)
+            {
+                await Send(player, InstanceItems.InventoryFull(), "0x0117 Tujen haggle inventory full");
+                await Send(player,
+                    InstanceChat.ChatLine("Not enough room in your inventory for this item."),
+                    "0x0017 Tujen haggle inventory full");
+                await Send(player,
+                    InstanceExpedition.TujenHaggleOutcome(
+                        InstanceExpedition.TujenHaggleRetry, bitShift, haggle.MoodNibble, invItem.X, invItem.Y),
+                    "0x0178 Tujen haggle retry (inventory full)");
+                return true;
+            }
+
             var eval = EvaluateOffer(haggle, effectiveOffer, Random.Shared);
 
             switch (eval.Status)
@@ -212,17 +227,22 @@ public static class ExpeditionTujen
                 case InstanceExpedition.TujenHaggleAccepted:
                 {
                     uint payAmount = Math.Max(1u, eval.AcceptedOrCounterPrice);
-                    Item delivered = bought with { Price = [] };
+                    Item delivered = previewDelivered;
                     var receipt = new ExpeditionLocker.SpendReceipt();
                     if (ExpeditionLocker.IsArtifact(currencyHash))
                         ExpeditionLocker.ReconcileLegacyLockerArtifacts(player, out receipt.MigratedIds);
 
                     byte destRow = PlayerInventories.MainInventory;
                     InventoryItem? placed = null;
-                    bool noRoom = false, insufficient = false;
+                    bool noRoom = false, insufficient = false, alreadySold = false;
 
                     Saves.Atomically(() =>
                     {
+                        if (!ExpeditionVendor.PersistHasOffer(player, ExpeditionVendor.VendorKind.Tujen, offer.Token))
+                        {
+                            alreadySold = true;
+                            return;
+                        }
                         var destCell = ExpeditionVendor.FindInventoryCell(player, delivered);
                         if (destCell is not { } dest)
                         {
@@ -237,10 +257,22 @@ public static class ExpeditionTujen
                         }
                         placed = items.Add(destRow, dest.X, dest.Y, delivered)
                             ?? throw new InvalidOperationException($"Tujen haggle could not place item into row {destRow} at ({dest.X}, {dest.Y}).");
+                        if (!ExpeditionVendor.PersistRemoveOffer(player, ExpeditionVendor.VendorKind.Tujen, offer.Token))
+                            throw new InvalidOperationException($"Tujen haggle could not remove persisted offer {offer.Token}.");
                     });
 
+                    if (alreadySold)
+                    {
+                        active.Offers.Remove(itemId);
+                        await ExpeditionVendor.FlushMigratedAsync(player, receipt);
+                        await ExpeditionVendor.SafeSendAsync(player,
+                            InstanceItems.InventoryChange(active.TabId, ++active.Revision, [itemId], [], NpcShops.Manager),
+                            $"0x00bf Tujen shop remove stale offer {itemId}");
+                        return true;
+                    }
                     if (noRoom)
                     {
+                        await ExpeditionVendor.FlushMigratedAsync(player, receipt);
                         await Send(player, InstanceItems.InventoryFull(), "0x0117 Tujen haggle inventory full");
                         await Send(player,
                             InstanceChat.ChatLine("Not enough room in your inventory for this item."),
@@ -253,6 +285,7 @@ public static class ExpeditionTujen
                     }
                     if (insufficient || placed is null)
                     {
+                        await ExpeditionVendor.FlushMigratedAsync(player, receipt);
                         await Send(player,
                             InstanceChat.ChatLine("Unable to complete haggle: insufficient Black Scythe Artifacts."),
                             "0x0017 Tujen haggle payment failed");
@@ -264,19 +297,22 @@ public static class ExpeditionTujen
                     }
 
                     active.Offers.Remove(itemId);
-                    ExpeditionVendor.PersistRemoveOffer(player, ExpeditionVendor.VendorKind.Tujen, offer.Token);
 
-                    await ExpeditionLocker.SendSpendReceiptAsync(player, receipt);
-                    await Send(player,
-                        InstanceItems.InventoryChange(PlayerInventories.InventoryId(destRow), items.NextRevision(destRow), [], [placed]),
-                        $"0x00bf Tujen haggle accepted item {placed.Id} into row {destRow} at ({placed.X}, {placed.Y}) for {payAmount}");
-                    await Send(player,
-                        InstanceItems.InventoryChange(active.TabId, ++active.Revision, [itemId], [], NpcShops.Manager),
-                        $"0x00bf Tujen shop remove bought offer {itemId}");
-                    await Send(player,
-                        InstanceExpedition.TujenHaggleOutcome(
-                            InstanceExpedition.TujenHaggleAccepted, bitShift, 0, invItem.X, invItem.Y),
-                        $"0x0178 Tujen haggle accepted offer {itemId} for {payAmount}");
+                    try
+                    {
+                        await ExpeditionLocker.SendSpendReceiptAsync(player, receipt);
+                        await Send(player,
+                            InstanceItems.InventoryChange(PlayerInventories.InventoryId(destRow), items.NextRevision(destRow), [], [placed]),
+                            $"0x00bf Tujen haggle accepted item {placed.Id} into row {destRow} at ({placed.X}, {placed.Y}) for {payAmount}");
+                        await Send(player,
+                            InstanceItems.InventoryChange(active.TabId, ++active.Revision, [itemId], [], NpcShops.Manager),
+                            $"0x00bf Tujen shop remove bought offer {itemId}");
+                        await Send(player,
+                            InstanceExpedition.TujenHaggleOutcome(
+                                InstanceExpedition.TujenHaggleAccepted, bitShift, 0, invItem.X, invItem.Y),
+                            $"0x0178 Tujen haggle accepted offer {itemId} for {payAmount}");
+                    }
+                    catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
                     return true;
                 }
 

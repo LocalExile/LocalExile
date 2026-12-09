@@ -199,12 +199,21 @@ public static class ExpeditionVendor
         }
 
         await ExpeditionLocker.SyncBalancesAsync(player);
+        if (player.Closed || player.LeavingArea || player.PlayerLife <= 0
+            || player.TalkingTo != npcObject || player.Pools.Level < MinVendorLevel)
+            return;
+
+        var offers = LoadOrRollPersistedStock(player, kind, forceRefresh, Random.Shared);
+        await PresentShopAsync(player, npcObject, npc, kind, offers);
+    }
+
+    static async Task PresentShopAsync(Player player, uint npcObject, SpawnedNpc npc, VendorKind kind, List<VendorOffer> offers)
+    {
         player.Shop = null;
         player.BenchOpen = false;
         player.ModuleWindow = null;
         player.ModuleWindowAnchor = null;
 
-        var offers = LoadOrRollPersistedStock(player, kind, forceRefresh, Random.Shared);
         var items = ItemsOf(player);
 
         var arranged = new List<InventoryItem>(offers.Count);
@@ -250,7 +259,10 @@ public static class ExpeditionVendor
         foreach (var (id, (_, offer)) in active.Offers)
         {
             if (offer.DiscountPct > 0 && ExpeditionLocker.IsArtifact(offer.Item.TypeHash))
+            {
                 entries.Add((id, offer.DiscountPct));
+                if (entries.Count >= byte.MaxValue) break;
+            }
         }
         await Send(player,
             InstanceExpedition.VendorDiscountMap(entries),
@@ -258,36 +270,68 @@ public static class ExpeditionVendor
     }
 
     /// <summary>Spends 1 faction refresh currency (Astragali / Exotic Coinage / Scrap Metal / Burial Medallion)
-    /// from Expedition Locker / Inventory / Stash and rolls &amp; persists fresh stock.</summary>
+    /// from Expedition Locker / Inventory / Stash and rolls &amp; persists fresh stock atomically.</summary>
     public static async Task<bool> RefreshActiveShopAsync(Player player)
     {
         if (!CanTransact(player)) return false;
         if (GetActiveShop(player) is not { } active) return false;
-        if (player.Pools.Level < MinVendorLevel) return false;
 
         await active.Gate.WaitAsync();
         try
         {
-            if (!ReferenceEquals(GetActiveShop(player), active)) return false;
-            var pools = ExpeditionTables.RewardsFor(ItemsFor(player));
+            if (!CanTransact(player) || !ReferenceEquals(GetActiveShop(player), active)) return false;
+            var catalog = ItemsFor(player);
+            var pools = ExpeditionTables.RewardsFor(catalog);
             var reroll = pools.Rerolls[(int)active.Kind];
             if (reroll is null) return false;
-            if (!await ExpeditionLocker.TrySpendCurrencyAsync(player, reroll.Hash, 1))
+
+            var rolled = RollVendorOffers(player, active.Kind, Random.Shared);
+            string serialized = SerializeStock(rolled, catalog.Mods);
+            var stash = PersonalStashOf(player);
+            string key = StockKey(active.Kind);
+            var receipt = new ExpeditionLocker.SpendReceipt();
+            bool paid = false;
+
+            Saves.Atomically(() =>
+            {
+                if (!ExpeditionLocker.TrySpendInTransaction(player, [(reroll.Hash, 1u)], receipt))
+                    return;
+                if (!stash.ChangeModuleData(key, _ => serialized))
+                    throw new InvalidOperationException($"Failed to persist refreshed Expedition stock for {active.Kind}.");
+                paid = true;
+            });
+
+            if (!paid)
             {
                 await Send(player, InstanceChat.ChatLine($"Refreshing {TabTitle(active.Kind)} requires 1 {reroll.Name}."),
                     "0x0017 expedition refresh missing currency");
                 return true;
             }
-            await OpenAsync(player, active.NpcObject, active.Npc, active.Kind, forceRefresh: true);
-            await Send(player, InstanceChat.ChatLine($"{active.Npc.Npc.Name} refreshed their stock (spent 1 {reroll.Name})."),
-                "0x0017 expedition stock refreshed");
+
+            try
+            {
+                await ExpeditionLocker.SendSpendReceiptAsync(player, receipt);
+                await ExpeditionLocker.SyncBalancesAsync(player);
+                await PresentShopAsync(player, active.NpcObject, active.Npc, active.Kind, rolled);
+                await Send(player, InstanceChat.ChatLine($"{active.Npc.Npc.Name} refreshed their stock (spent 1 {reroll.Name})."),
+                    "0x0017 expedition stock refreshed");
+            }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
             return true;
         }
         finally { active.Gate.Release(); }
     }
 
     internal static bool CanTransact(Player player) =>
-        HasActiveShop(player) && player.PlayerLife > 0 && !player.Closed && !player.LeavingArea && player.Shop is null && !player.StashOpen && !player.GuildStashOpen;
+        GetActiveShop(player) is { } active
+        && player.TalkingTo == active.NpcObject
+        && player.Npcs.ContainsKey(active.NpcObject)
+        && player.Pools.Level >= MinVendorLevel
+        && player.PlayerLife > 0 && !player.Closed && !player.LeavingArea
+        && player.Shop is null && !player.StashOpen && !player.GuildStashOpen
+        && !player.BenchOpen && !player.TradeStashOpen
+        && player.ModuleWindow is null && player.Sale is null
+        && player.NpcRewardOffer is null && player.Trade is null;
 
     /// <summary>Handles C→S <c>0x0171</c> (<see cref="InstanceItems.ExpeditionVendorRefreshId"/>, 2 bytes) while an
     /// Expedition vendor window is open.</summary>
@@ -347,7 +391,7 @@ public static class ExpeditionVendor
         await active.Gate.WaitAsync();
         try
         {
-            if (!ReferenceEquals(GetActiveShop(player), active) || !active.Offers.TryGetValue(offerId, out var slot))
+            if (!CanTransact(player) || !ReferenceEquals(GetActiveShop(player), active) || !active.Offers.TryGetValue(offerId, out var slot))
                 return;
 
             var invItem = slot.InvItem;
@@ -406,10 +450,27 @@ public static class ExpeditionVendor
 
             byte destRow = PlayerInventories.MainInventory;
             InventoryItem? placed = null;
-            bool insufficient = false, noRoom = false;
+            bool insufficient = false, noRoom = false, alreadySold = false;
+            ushort remaining = partialStack ? (ushort)(bought.StackSize - buyQty) : (ushort)0;
+            VendorOffer? updatedOffer = null;
+            InventoryItem? updatedInv = null;
+            if (partialStack)
+            {
+                IReadOnlyList<(uint TypeHash, uint Amount)> remainingPrice = bought.Price is { Count: > 0 } fp
+                    ? [.. fp.Select(p => (p.TypeHash, (uint)Math.Max(1L, (long)p.Amount * remaining / bought.StackSize)))]
+                    : [];
+                Item updatedItem = bought with { StackSize = remaining, Price = remainingPrice };
+                updatedOffer = offer with { Item = updatedItem };
+                updatedInv = new InventoryItem(items.NewItemId(), invItem.X, invItem.Y, updatedItem);
+            }
 
             Saves.Atomically(() =>
             {
+                if (!PersistHasOffer(player, active.Kind, offer.Token))
+                {
+                    alreadySold = true;
+                    return;
+                }
                 var cell = FindInventoryCell(player, delivered, targetRow, x, y);
                 if (cell is not { } dest)
                 {
@@ -426,10 +487,25 @@ public static class ExpeditionVendor
 
                 placed = items.Add(destRow, dest.X, dest.Y, delivered)
                     ?? throw new InvalidOperationException($"Expedition purchase could not place item into row {destRow} at ({dest.X}, {dest.Y}).");
+                bool stockSaved = partialStack
+                    ? PersistUpdateOffer(player, active.Kind, updatedOffer!)
+                    : PersistRemoveOffer(player, active.Kind, offer.Token);
+                if (!stockSaved)
+                    throw new InvalidOperationException($"Expedition purchase could not update persisted offer {offer.Token}.");
             });
 
+            if (alreadySold)
+            {
+                active.Offers.Remove(offerId);
+                await FlushMigratedAsync(player, receipt);
+                await SafeSendAsync(player,
+                    InstanceItems.InventoryChange(active.TabId, ++active.Revision, [offerId], [], NpcShops.Manager),
+                    $"0x00bf Expedition shop remove stale offer {offerId}");
+                return;
+            }
             if (noRoom)
             {
+                await FlushMigratedAsync(player, receipt);
                 await Send(player, InstanceItems.InventoryFull(), "0x0117 expedition purchase inventory full");
                 await Send(player, InstanceChat.ChatLine("Not enough room in your inventory for this item."),
                     "0x0017 expedition purchase inventory full");
@@ -437,43 +513,32 @@ public static class ExpeditionVendor
             }
             if (insufficient || placed is null)
             {
+                await FlushMigratedAsync(player, receipt);
                 await Send(player, InstanceChat.ChatLine("Unable to complete purchase: insufficient artifacts."),
                     "0x0017 expedition purchase payment failed");
                 return;
             }
 
-            await ExpeditionLocker.SendSpendReceiptAsync(player, receipt);
-            await Send(player,
-                InstanceItems.InventoryChange(PlayerInventories.InventoryId(destRow), items.NextRevision(destRow), [], [placed]),
-                $"0x00bf Expedition purchase item {placed.Id} into row {destRow} at ({placed.X}, {placed.Y})");
-
+            active.Offers.Remove(offerId);
             if (partialStack)
-            {
-                ushort remaining = (ushort)(bought.StackSize - buyQty);
-                IReadOnlyList<(uint TypeHash, uint Amount)> remainingPrice = bought.Price is { Count: > 0 } fp
-                    ? [.. fp.Select(p => (p.TypeHash, (uint)Math.Max(1L, (long)p.Amount * remaining / bought.StackSize)))]
-                    : [];
-                Item updatedItem = bought with { StackSize = remaining, Price = remainingPrice };
-                uint updatedId = items.NewItemId();
-                var updatedInv = new InventoryItem(updatedId, invItem.X, invItem.Y, updatedItem);
-                var updatedOffer = offer with { Item = updatedItem };
+                active.Offers[updatedInv!.Id] = (updatedInv, updatedOffer!);
 
-                active.Offers.Remove(offerId);
-                active.Offers[updatedId] = (updatedInv, updatedOffer);
-                PersistUpdateOffer(player, active.Kind, updatedOffer);
-
-                await Send(player,
-                    InstanceItems.InventoryChange(active.TabId, ++active.Revision, [offerId], [updatedInv], NpcShops.Manager),
-                    $"0x00bf Expedition shop update partial stack {offerId} -> {updatedId} (x{remaining})");
-            }
-            else
+            try
             {
-                active.Offers.Remove(offerId);
-                PersistRemoveOffer(player, active.Kind, offer.Token);
+                await ExpeditionLocker.SendSpendReceiptAsync(player, receipt);
                 await Send(player,
-                    InstanceItems.InventoryChange(active.TabId, ++active.Revision, [offerId], [], NpcShops.Manager),
-                    $"0x00bf Expedition shop remove bought offer {offerId} (token {offer.Token})");
+                    InstanceItems.InventoryChange(PlayerInventories.InventoryId(destRow), items.NextRevision(destRow), [], [placed]),
+                    $"0x00bf Expedition purchase item {placed.Id} into row {destRow} at ({placed.X}, {placed.Y})");
+                if (partialStack)
+                    await Send(player,
+                        InstanceItems.InventoryChange(active.TabId, ++active.Revision, [offerId], [updatedInv!], NpcShops.Manager),
+                        $"0x00bf Expedition shop update partial stack {offerId} -> {updatedInv!.Id} (x{remaining})");
+                else
+                    await Send(player,
+                        InstanceItems.InventoryChange(active.TabId, ++active.Revision, [offerId], [], NpcShops.Manager),
+                        $"0x00bf Expedition shop remove bought offer {offerId} (token {offer.Token})");
             }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
         }
         finally { active.Gate.Release(); }
     }
@@ -484,24 +549,84 @@ public static class ExpeditionVendor
         var bought = invItem.Item;
         if (bought.Price is not { Count: > 0 } prices) return;
         uint sunCurrencyHash = prices[0].TypeHash;
+        if (sunCurrencyHash == bought.TypeHash) return;
         var catalog = ItemsFor(player);
         var items = ItemsOf(player);
 
+        var receipt = new ExpeditionLocker.SpendReceipt();
+        ExpeditionLocker.ReconcileLegacyLockerArtifacts(player, out receipt.MigratedIds);
+
         uint wantQty = chosenQty > 0 ? Math.Min(chosenQty, bought.StackSize) : bought.StackSize;
-        long currentBalance = ExpeditionArtifacts.Balance(player, bought.TypeHash);
-        long maxAdd = Math.Max(0L, MaxArtifactBalanceCap - currentBalance);
-        uint qty = (uint)Math.Min(wantQty, maxAdd);
-        if (qty == 0)
+        uint qty = 0, cost = 0;
+        bool paid = false, atCap = false, alreadySold = false;
+        VendorOffer? updatedOffer = null;
+        InventoryItem? updatedInv = null;
+        ushort remaining = 0;
+
+        Saves.Atomically(() =>
         {
+            if (!PersistHasOffer(player, VendorKind.Dannig, offer.Token))
+            {
+                alreadySold = true;
+                return;
+            }
+            long currentBalance = ExpeditionArtifacts.Balance(player, bought.TypeHash);
+            long maxAdd = Math.Max(0L, MaxArtifactBalanceCap - currentBalance);
+            qty = (uint)Math.Min(wantQty, maxAdd);
+            if (qty == 0)
+            {
+                atCap = true;
+                return;
+            }
+            cost = ComputeDannigExchangeCost(qty, offer.DiscountPct);
+            if (!ExpeditionLocker.TrySpendInTransaction(player, [(sunCurrencyHash, cost)], receipt))
+                return;
+            ExpeditionArtifacts.Credit(player, new Dictionary<uint, int> { [bought.TypeHash] = (int)qty });
+            receipt.AccountChanged = true;
+
+            bool stockSaved;
+            if (qty < bought.StackSize)
+            {
+                remaining = (ushort)(bought.StackSize - qty);
+                uint remainingCost = ComputeDannigExchangeCost(remaining, offer.DiscountPct);
+                Item updatedItem = bought with
+                {
+                    StackSize = remaining,
+                    Price = [(sunCurrencyHash, remainingCost)],
+                };
+                updatedOffer = offer with { Item = updatedItem };
+                updatedInv = new InventoryItem(items.NewItemId(), invItem.X, invItem.Y, updatedItem);
+                stockSaved = PersistUpdateOffer(player, VendorKind.Dannig, updatedOffer);
+            }
+            else
+            {
+                stockSaved = PersistRemoveOffer(player, VendorKind.Dannig, offer.Token);
+            }
+            if (!stockSaved)
+                throw new InvalidOperationException($"Dannig exchange could not update persisted offer {offer.Token}.");
+            paid = true;
+        });
+
+        if (alreadySold)
+        {
+            active.Offers.Remove(offerId);
+            await FlushMigratedAsync(player, receipt);
+            await SafeSendAsync(player,
+                InstanceItems.InventoryChange(active.TabId, ++active.Revision, [offerId], [], NpcShops.Manager),
+                $"0x00bf Dannig shop remove stale offer {offerId}");
+            return;
+        }
+        if (atCap)
+        {
+            await FlushMigratedAsync(player, receipt);
             await Send(player,
                 InstanceChat.ChatLine("You cannot hold any more of this Expedition Artifact (50,000 cap)."),
                 "0x0017 Dannig exchange balance cap");
             return;
         }
-
-        uint cost = ComputeDannigExchangeCost(qty, offer.DiscountPct);
-        if (ExpeditionLocker.AvailableCurrency(player, sunCurrencyHash) < cost)
+        if (!paid)
         {
+            await FlushMigratedAsync(player, receipt);
             string name = catalog.ByHash(sunCurrencyHash)?.Name ?? "Sun Artifacts";
             await Send(player,
                 InstanceChat.ChatLine($"Not enough {name} (need {cost})."),
@@ -509,61 +634,38 @@ public static class ExpeditionVendor
             return;
         }
 
-        var receipt = new ExpeditionLocker.SpendReceipt();
-        ExpeditionLocker.ReconcileLegacyLockerArtifacts(player, out receipt.MigratedIds);
+        active.Offers.Remove(offerId);
+        if (updatedInv is not null)
+            active.Offers[updatedInv.Id] = (updatedInv, updatedOffer!);
 
-        bool paid = false;
-        Saves.Atomically(() =>
+        try
         {
-            if (!ExpeditionLocker.TrySpendInTransaction(player, [(sunCurrencyHash, cost)], receipt))
-                return;
-            ExpeditionArtifacts.Credit(player, new Dictionary<uint, int> { [bought.TypeHash] = (int)qty });
-            receipt.AccountChanged = true;
-            paid = true;
-        });
+            await ExpeditionLocker.SendSpendReceiptAsync(player, receipt);
+            if (updatedInv is not null)
+                await Send(player,
+                    InstanceItems.InventoryChange(active.TabId, ++active.Revision, [offerId], [updatedInv], NpcShops.Manager),
+                    $"0x00bf Dannig shop partial exchange {offerId} -> {updatedInv.Id} (remaining x{remaining})");
+            else
+                await Send(player,
+                    InstanceItems.InventoryChange(active.TabId, ++active.Revision, [offerId], [], NpcShops.Manager),
+                    $"0x00bf Dannig shop remove exhausted artifact exchange {offerId}");
 
-        if (!paid)
-        {
-            await Send(player,
-                InstanceChat.ChatLine("Unable to complete exchange: insufficient Sun Artifacts."),
-                "0x0017 Dannig exchange payment failed");
-            return;
+            // Refresh client 0x0173 discount map whenever Dannig shop IDs change.
+            await SendDannigDiscountMapAsync(player, active);
         }
+        catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
+    }
 
-        await ExpeditionLocker.SendSpendReceiptAsync(player, receipt);
+    internal static async Task FlushMigratedAsync(Player player, ExpeditionLocker.SpendReceipt receipt)
+    {
+        if (receipt.MigratedIds.Count == 0) return;
+        await ExpeditionLocker.SendSpendReceiptAsync(player, new ExpeditionLocker.SpendReceipt { MigratedIds = receipt.MigratedIds, AccountChanged = true });
+    }
 
-        if (qty < bought.StackSize)
-        {
-            ushort remaining = (ushort)(bought.StackSize - qty);
-            uint remainingCost = ComputeDannigExchangeCost(remaining, offer.DiscountPct);
-            Item updatedItem = bought with
-            {
-                StackSize = remaining,
-                Price = [(sunCurrencyHash, remainingCost)],
-            };
-            uint updatedId = items.NewItemId();
-            var updatedInv = new InventoryItem(updatedId, invItem.X, invItem.Y, updatedItem);
-            var updatedOffer = offer with { Item = updatedItem };
-
-            active.Offers.Remove(offerId);
-            active.Offers[updatedId] = (updatedInv, updatedOffer);
-            PersistUpdateOffer(player, VendorKind.Dannig, updatedOffer);
-
-            await Send(player,
-                InstanceItems.InventoryChange(active.TabId, ++active.Revision, [offerId], [updatedInv], NpcShops.Manager),
-                $"0x00bf Dannig shop partial exchange {offerId} -> {updatedId} (remaining x{remaining})");
-        }
-        else
-        {
-            active.Offers.Remove(offerId);
-            PersistRemoveOffer(player, VendorKind.Dannig, offer.Token);
-            await Send(player,
-                InstanceItems.InventoryChange(active.TabId, ++active.Revision, [offerId], [], NpcShops.Manager),
-                $"0x00bf Dannig shop remove exhausted artifact exchange {offerId}");
-        }
-
-        // Refresh client 0x0173 discount map whenever Dannig shop IDs change.
-        await SendDannigDiscountMapAsync(player, active);
+    internal static async Task SafeSendAsync(Player player, byte[] packet, string note)
+    {
+        try { await Send(player, packet, note); }
+        catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
     }
 
     internal static (byte Row, byte X, byte Y)? FindInventoryCell(Player player, Item item, byte? targetRow = null, byte x = 0, byte y = 0)
@@ -585,7 +687,7 @@ public static class ExpeditionVendor
         }
 
         if (targetRow == destRow
-            && items.PreviewPurchase(destRow, x, y, item, ShapeOf, expanded, allowDisplace: false) is not null)
+            && items.PreviewPurchase(destRow, x, y, item, ShapeOf, expanded, allowDisplace: false) is { Displaced: null })
             return (destRow, x, y);
 
         if (items.FreeCell(destRow, shape.Width, shape.Height, ShapeOf) is { } cell)
@@ -619,12 +721,23 @@ public static class ExpeditionVendor
         return rolled;
     }
 
-    internal static void PersistRemoveOffer(Player player, VendorKind kind, Guid token)
+    internal static bool PersistHasOffer(Player player, VendorKind kind, Guid token)
+    {
+        string? raw = PersonalStashOf(player).ModuleData(StockKey(kind));
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+        try
+        {
+            var saved = JsonSerializer.Deserialize<SavedStock>(raw, JsonOpts);
+            return saved?.Offers is { } list && list.Exists(e => e.Token == token);
+        }
+        catch { return false; }
+    }
+
+    internal static bool PersistRemoveOffer(Player player, VendorKind kind, Guid token)
     {
         var stash = PersonalStashOf(player);
-        var catalog = ItemsFor(player);
         string key = StockKey(kind);
-        stash.ChangeModuleData(key, raw =>
+        return stash.ChangeModuleData(key, raw =>
         {
             if (string.IsNullOrWhiteSpace(raw)) return null;
             SavedStock? saved;
@@ -637,12 +750,12 @@ public static class ExpeditionVendor
         });
     }
 
-    internal static void PersistUpdateOffer(Player player, VendorKind kind, VendorOffer updated)
+    internal static bool PersistUpdateOffer(Player player, VendorKind kind, VendorOffer updated)
     {
         var stash = PersonalStashOf(player);
         var catalog = ItemsFor(player);
         string key = StockKey(kind);
-        stash.ChangeModuleData(key, raw =>
+        return stash.ChangeModuleData(key, raw =>
         {
             if (string.IsNullOrWhiteSpace(raw)) return null;
             SavedStock? saved;
