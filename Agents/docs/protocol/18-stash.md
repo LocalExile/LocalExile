@@ -285,10 +285,9 @@ item moved into or out of a tab (0x28, 0x2a, 0xe0, 0xe3). Stacks merge into a ta
   its count over the set, including more than a set (live 2026-11-14: "1/4", then "5/4" with the full-set border, for
   A Chilling Wind). Under the generic kind it showed a card only once its set was complete (live 2026-10-28). Breach (22) takes Wombgifts on hidden pages: `StashViewBreachsNS::GenerateExpectedSubStashKeys` (0x140b27440, 3.29)
   expects keys `(page << 56) | group`, group 0x01/0x11/0x21/0x31 for the Provisioning/Lavish/Ancient/Mysterious
-  Wombgift (switch on the base's HASH32), page 0-5 (0x142481d00 answers 6 for stash type 22). Unique (4) and Ultimatum
-  (14) tabs exist but take nothing yet (`StashRules.NotShown`: uniques
-  are keyed by unique names and the server has none; 3.29.3b has no ultimatum layout table). Breach is in `NotShown`
-  too, because its items go to the hidden pages, not to a shown grid. The starter tabs
+  Wombgift (switch on the base's HASH32), page 0-5 (0x142481d00 answers 6 for stash type 22). `StashRules.NotShown`
+  is Map, Unique (4) and Breach: their items go to hidden child pages (a unique to its category page,
+  `AccountStash.Unique`), not to a shown grid. Ultimatum (14) takes items in its `MetamorphosisStashTabLayout` slots. The starter tabs
   are four normal tabs "1"-"4", as the real game's, then the premium and special ones; a stash saved before gets the
   missing ones
   appended.
@@ -376,8 +375,11 @@ Every hideout also gets `Metadata/MiscellaneousObjects/GuildStash` (the Stash's 
 walkable cell 6 to 20 cells from its Stash. A click (C→S 0x24) sends S→C 0x136 kind 1 with the guild tab list, then 0x7b
 kind 2 (`InstanceStash.OpenGuildStashUi`). No guilds yet: each account has its own guild stash
 (`AccountStash.ForGuild`, saved as `guild:<account>`, starting with two premium tabs and a quad tab). Its tabs take
-inventory ids from 0x900 and its items ids from 0x50000000, so they never meet the personal stash's (0x800…,
-0x40000000…); an item keeps its id only inside the stash that gave it. While the guild panel is open the stash messages
+inventory ids from 0x900 and its items ids from 0x50000000 (the personal stash's: 0x800…, 0x40000000…); an item keeps
+its id only inside the stash that gave it. The inventory ids can overlap: a personal stash with the 24 Breach pages has
+about 257 tabs, so its last page is 0x900. The guild's tabs go to inventory manager 2 (below), the personal stash's to
+manager 0, and the server resolves an id against the open stash (`StashOf`), never by range; that the client keeps the
+two apart was not checked live. While the guild panel is open the stash messages
 (0xc7 kind 1 → 0xc0 + 0xc8 kind 1, 0x28, 0x2a, Ctrl + click) act on it (`StashOf`); opening the personal stash switches back.
 Its tab inventories and their 0xbf changes go to **inventory manager 2** (`InstanceStash.GuildManager`, instance
 `+0xcb90`): sent under manager 0 the panel shows no grid and the client hangs.
