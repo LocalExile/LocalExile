@@ -266,7 +266,8 @@ public static partial class Game
                 });
                 var (damage, _, mitigated, rules) = ResolveMonsterHit(monster, reflected, false, attack: false, now, default);
                 if (damage <= 0 || ApplyTypedMonsterHitLocked(Player, monster, damage,
-                    MonsterHitChaosDamage(monster, mitigated, spell: true, now, damage, rules), allyAt: centre) is not { } hit) continue;
+                    MonsterHitChaosDamage(monster, mitigated, spell: true, now, damage, rules), allyAt: centre,
+                    breakdown: mitigated, reflected: true) is not { } hit) continue;
                 if (hit.StageStarts) { CommitProjectileBossStage(this, id, monster, Runtime.Now); hit = hit with { StageStarts = false }; }
                 CommitAcceptedHitLocked(Player, id, monster, hit, damage, now, "Tornado reflection", playerKill: false, stun: new(0));
                 if (ServerTrace.Projectiles)
