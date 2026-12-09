@@ -242,7 +242,8 @@ public static class MonsterKits
             return new([], [], EmptyStats, [], false);
 
         var (auraStats, auraRows) = MonsterSkills.Auras(catalog, variety, level);
-        var deathSkills = BuildDeathSkills(player, catalog, variety, level, effects);
+        var daemonEffects = DeathDaemons.TryGetValue(variety.Id, out var daemon) && Monsters.Find(daemon)?.GrantedEffects is { } d ? d : [];
+        var deathSkills = BuildDeathSkills(player, catalog, variety, level, [.. effects, .. daemonEffects], daemonEffects);
 
         // Single-effect plain attacks stay on the fast single-attack path; utility/corpse/combo single-effect monsters still build a kit.
         if (effects.Count == 1 && MonsterSkills.UseOf(catalog, effects[0], level) is null
@@ -505,8 +506,16 @@ public static class MonsterKits
         && !id.Contains("Daemon", StringComparison.Ordinal)
         && !id.Contains("Support", StringComparison.Ordinal);
 
+    /// <summary>Monsters whose object script (not in the tables we read) spawns a daemon in the death frame; the daemon's
+    /// skills are cast on death from where the monster died. Retail capture 201228: 54 of 57 SwordShield Blood Champions, shattered or not; the capture shows no cause for the other 3,
+    /// so the daemon always fires (no chance stat names one).</summary>
+    static readonly Dictionary<string, string> DeathDaemons = new()
+    {
+        ["Metadata/Monsters/SkeletonSoldier/SkeletonSoldierSwordShieldBloodChampion"] = "Metadata/Monsters/Daemon/SkeletonSoldierBloodProjectileDaemon",
+    };
+
     static IReadOnlyList<DeathSkillSpec> BuildDeathSkills(Player player, SkillCatalog catalog, MonsterCatalog.Variety variety,
-        byte level, IReadOnlyList<int> effects)
+        byte level, IReadOnlyList<int> effects, IReadOnlyList<int> daemonEffects)
     {
         List<DeathSkillSpec>? list = null;
         foreach (int effect in effects)
@@ -530,7 +539,8 @@ public static class MonsterKits
             }
             if (effect < 0) continue;
             string? id = catalog.EffectId(effect);
-            bool castsOnDeath = catalog.CastsOnDeath(effect);
+            bool daemon = daemonEffects.Contains(effect);
+            bool castsOnDeath = daemon || catalog.CastsOnDeath(effect);
             bool kamikaze = !castsOnDeath && IsKamikazeSuicideEffect(id);
             if (!castsOnDeath && !kamikaze) continue;
             if (id is null || id.Contains("Beacon", StringComparison.Ordinal)
@@ -575,7 +585,7 @@ public static class MonsterKits
                 (list ??= []).Add(new DeathSkillSpec(effect, attack, null, kRadius, null, null, false, 100));
                 continue;
             }
-            int chancePct = Math.Clamp(Math.Max(Get(Stat.CastOnDeathPct), Get(Stat.AttackOnDeathPct)), 1, 100);
+            int chancePct = daemon ? 100 : Math.Clamp(Math.Max(Get(Stat.CastOnDeathPct), Get(Stat.AttackOnDeathPct)), 1, 100);
             if (deathSummon)
             {
                 var summon = id == ParasiteSwarmEffect

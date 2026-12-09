@@ -360,6 +360,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   A skill that declares a duration and a per-stack percentage but no stack count applies one stack: the blood-projectile
   and bonespire family (Greed's essence nova, Belly Totem, Breach, Pyramid, Vendigo) rows omit the count.
   Death-triggered skills such as the Noble Dead and Rhys of Abram soul explosions stay out of living monsters’ attack choices.
+  Sword-and-shield Blood Champions fire their death daemon's blood projectile nova from where they died, shattered or
+  not.
   Arakaali's unsafe generic laser activators and entity-targeted `ArakaaliHide` stay out of generic kits; her dedicated
   controller supplies linked native turret rails, engagement-gated combat/relocation timers, and created
   `TeleportMarkerSerialized1..4` scene objects for native `ArakaaliHide[6885]` corner travel (with server-hidden fallback).
