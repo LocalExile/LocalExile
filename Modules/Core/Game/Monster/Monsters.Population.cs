@@ -255,9 +255,10 @@ public static partial class Game
             var directPacks = area.Direct();
             // The Precinct's seven exiles share a single named pack marker in the generated boss room.
             bool precinct = layout.Id == "MapWorldsPrecinct";
-            bool NamedPack(string name) => directPacks.ContainsKey(name) || precinct && name == "mapbossexilepack";
-            var (extraPoints, directMonsters) = AreaPopulation.LayoutRoomPoints(records,
-                precinct ? NamedPack : directPacks.ContainsKey);
+            bool NamedPack(string name) => directPacks.ContainsKey(name)
+                || precinct && name == "mapbossexilepack"
+                || layout.Id == KaruiFortressArea && name == KaruiTattooPack;
+            var (extraPoints, directMonsters) = AreaPopulation.LayoutRoomPoints(records, NamedPack);
             foreach (var ep in extraPoints)
             {
                 // The captured room index has no directly named pack points, so a captured room still gives those.
@@ -310,6 +311,8 @@ public static partial class Game
             };
         // A mod's change to the pack size and the number of magic and rare packs, in a map or outside one.
         scale = GameHooks.ResolveAreaPackScale(player, scale);
+        var tattooPack = layout.Id == KaruiFortressArea ? Packs.Find(KaruiTattooPack) : null;
+        var tattooPoint = tattooPack is null ? null : points.FirstOrDefault(p => p.Name == tattooPack.Id);
         var localTransitions = layout.AreaTransitions
             .Where(t => t.Transition.TeleportTo is { } target
                 && t.Transition.Feature is null
@@ -351,8 +354,10 @@ public static partial class Game
             }
             return false;
         }
-        Func<int, int, bool>? scatterable = trapClear.Count == 0 && featureAreas.Count == 0 && bossOnlySubgraphs.Count == 0 ? null
-            : (x, y) => !trapClear.Contains((x, y)) && !InFeatureArea(x, y) && !InBossOnlySubgraph(x, y);
+        Func<int, int, bool>? scatterable = trapClear.Count == 0 && featureAreas.Count == 0
+            && bossOnlySubgraphs.Count == 0 && tattooPoint is null ? null
+            : (x, y) => !trapClear.Contains((x, y)) && !InFeatureArea(x, y) && !InBossOnlySubgraph(x, y)
+                && (tattooPoint is null || Math.Abs(x - tattooPoint.X) > 18 || Math.Abs(y - tattooPoint.Y) > 18);
         // Sub-area records embedded inside a parent zone (e.g. HideoutForest_Claim inside 1_2_13): reserve any
         // mapboss* points inside their bounds for the sub-area's own WorldAreas.Bosses (Nadia & Aidan) rather than
         // letting the parent zone's boss planner claim them.
@@ -389,6 +394,13 @@ public static partial class Game
             // "Area contains no monsters" (Monstrous Treasure; Vaults of Atziri's display_map_no_monsters).
             ordinaryPacks: mapMods?.Get(Stat.MapMonstrousTreasureNoMonsters) is not > 0 && mapMods?.Get(Stat.DisplayMapNoMonsters) is not > 0,
             grounds: layout.Level?.Grounds);
+        if (tattooPoint is not null && tattooPack is not null)
+        {
+            int packId = spawns.Count == 0 ? 1 : spawns.Max(s => s.PackId) + 1;
+            var island = AreaPopulation.AtPacks([(tattooPack, tattooPoint.X, tattooPoint.Y, MonsterRarity.Normal)],
+                walkable, Spawnable, AreaPopulation.PopulationSeed(layout.Hash, player.Seed), occupied: spawns.Select(s => (s.X, s.Y)));
+            spawns.AddRange(island.Select(s => s with { PackId = packId }));
+        }
         if (subAreaRecords.Count > 0 && ClientTables.Has("WorldAreas"))
         {
             var worldAreas = ClientTables.Table("WorldAreas");
