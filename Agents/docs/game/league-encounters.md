@@ -147,7 +147,11 @@ point in world units in Positioned (flag 0x40) and their MiscAnimated shape row 
 pieces were created one by one as the player walked up, at about 250 cells. An arm's first piece is two steps from the pit;
 the pit's shape (`AbyssPitOne/Two/Three...`) names the directions its arms leave in. A crack is created open (Transitionable
 8 with the 0x80 first-sight bit) and closes 9, 10, 11 one step every 16 frames from its far end; the pit is created closed
-(1), opens (2) once the arms are closed and their 25 monsters dead, and is done (4) after the wave of 10-12. The plinth's two
+(1), opens (2) once the arms are closed and their 25 monsters dead, and is done (4) after the wave of 10-12. The plinth
+(`AbyssCirclePlatformClosedChest_01.ao`, the platform that fills the pit under the chest) carries a fixed height: the
+capture sent 0 (taken as that area's ground; not verified), so the Gateway sends the terrain height of its cell
+(or 0x7fffffff, the client's own terrain, without one); at 0 in a raised area the platform stays under the ground and
+the pit stays open. The plinth's two
 properties (`0x40f0fc9c`, `0x7700c879`) carry the pit's id; the reward chest (`LeagueAbyss/FinalChestRareJewellery`, the
 pit's cell) carries the area level in its Chest component and is ready 91 frames on (component 6 = 1, Transitionable 2).
 Its open starts with S->C 0x1bd: chest, player, `9002`, `01 00 00`, player, then component 5 = `08 00 00 00` and

@@ -47,13 +47,15 @@ public static class AbyssWire
         else w.U8(0x01).U16(icon);
     }
 
-    /// <summary>AbyssPlinth: two properties carrying the pit's entity id, Positioned (flags 0x04: a fixed height, 0), an
-    /// .ao path as its Animated, StateMachine down, tasks 0 [capture 1/1].</summary>
-    public static byte[] Plinth((int X, int Y) cell, float rotation, uint pit, string ao)
+    /// <summary>AbyssPlinth: two properties carrying the pit's entity id, Positioned (flags 0x04: a fixed height, the
+    /// ground's), an .ao path as its Animated, StateMachine down, tasks 0 [capture 1/1: height 0 in that area]. The
+    /// platform rises to that height and fills the pit, so a height under the ground leaves the pit open; without a
+    /// known ground the marker 0x7fffffff makes the client use its own terrain height.</summary>
+    public static byte[] Plinth((int X, int Y) cell, float rotation, uint pit, string ao, int? ground)
     {
         var w = new BlobWriter().U8(0x02).U8((byte)AbyssTables.PitPropertyKeys.Length);
         foreach (uint key in AbyssTables.PitPropertyKeys) w.U32(key).U8(0x00).U8(0x01).U8(0x01).U32(pit);
-        Positioned(w, cell, rotation, 0x04, default, height: true);
+        Positioned(w, cell, rotation, 0x04, default, height: true, ground);
         w.U8(0x01).WStr32(ao);                         // Animated: an .ao path
         new StateMachineData([0], 0).Write(w);         // StateMachine: one value, down
         return w.U8(0x00).ToArray();                   // tasks
@@ -81,11 +83,12 @@ public static class AbyssWire
         InstanceProtocol.ChestUpdate(chest, opened: true, openerId: player);
 
     // Positioned: i32 x, i32 y, f32 rotation, u16 team, u8 flags (0x40 world position, 0x04 fixed height, 0x02 shown),
-    // u8 0, and what those flags carry: the world position as two f32, or the height as an i32 in 7.8125 steps and an f32.
-    static void Positioned(BlobWriter w, (int X, int Y) cell, float rotation, byte flags, (float X, float Y) world, bool height)
+    // u8 0, and what those flags carry: the world position as two f32, or the height as an i32 in 7.8125 steps (the
+    // terrain heights' unit) and the world z (-steps x 7.8125, z points down); 0x7fffffff = the client's terrain.
+    static void Positioned(BlobWriter w, (int X, int Y) cell, float rotation, byte flags, (float X, float Y) world, bool height, int? ground = null)
     {
         w.I32(cell.X).I32(cell.Y).F32(rotation).U16(0).U8(flags).U8(0x00);
         if ((flags & 0x40) != 0) w.F32(world.X).F32(world.Y);
-        if (height) w.I32(0).F32(0);
+        if (height) w.I32(ground ?? int.MaxValue).F32(-(ground ?? 0) * 7.8125f);
     }
 }

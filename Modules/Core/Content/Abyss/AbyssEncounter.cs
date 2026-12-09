@@ -983,7 +983,8 @@ public sealed partial class AbyssEncounter
 
     static Task CreatePlinth(Player player, State state) =>
         Create(player, state.Plinth, AbyssTables.PlinthType,
-            AbyssWire.Plinth((state.PitCell.X, state.PitCell.Y - 2), Rotation(state.Plan.PitRotation), state.Pit, AbyssTables.PlinthAo),
+            AbyssWire.Plinth((state.PitCell.X, state.PitCell.Y - 2), Rotation(state.Plan.PitRotation), state.Pit, AbyssTables.PlinthAo,
+                TerrainHeights.At(player.Layout.Id, player.Seed, state.PitCell.X, state.PitCell.Y - 2)),
             $"0x02bb create Abyss plinth 0x{state.Plinth:x} at {(state.PitCell.X, state.PitCell.Y - 2)}");
 
     static Task CreateChest(Player player, State state) =>
