@@ -40,6 +40,7 @@ public sealed class AbyssModule : IModule
         GameEvents.AreaTick.Add(id, GameEvents.InArea(AbyssZorath.Arena, AbyssZorath.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(AbyssCrystalSpires.Arena, AbyssCrystalSpires.Tick));
         GameEvents.Kill.Add(id, _encounter.Killed);
+        GameEvents.Experience.Add(id, _encounter.OnExperience);
         GameEvents.Kill.Add(id, AbyssBloodline.Killed);
         GameEvents.Kill.Add(id, AbyssLich.Killed);
         GameEvents.MonsterSpawnStats.Add(id, AbyssLich.SpawnStats);

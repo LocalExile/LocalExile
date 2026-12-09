@@ -227,6 +227,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   the Abyssal Depths unaided (10% ESTIMATED).
   Reward chest per Lich (robot-checked): Ulaman's pits give the jewellery Greater Abyssal Trove, Amanamu's the
   armour one; drops lean to the Lich's items and Eye Jewels (bias weight 75% ESTIMATED; Kurgal has no pit family).
+  Elite (rare) Abyss monsters give 50% more experience and item quantity (3.29.2; amounts ESTIMATED, robot-checked).
   3.29 parity (not checked in the client): minimap icons for open and closed pits and cracks (row names, ESTIMATE).
   Abyssal Lich fights: Ulaman and Amanamu have +25% life and three Lightless Abyssal chests appear after the kill
   (the life and the three chests checked in the client; which chest kinds is ESTIMATED). The chests stand on boss.arm's

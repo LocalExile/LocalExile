@@ -22,6 +22,8 @@ public sealed partial class AbyssEncounter
 {
     static readonly LootConstant TroveJewelRareChance = new("abyss.trove.jewel_rare_chance_pct", 65);
     static readonly LootConstant LichBiasChance = new("abyss.trove.lich_bias_chance_pct", 75);
+    static readonly LootConstant EliteQuantity = new("abyss.elite.item_quantity_pct", 50);
+    static readonly LootConstant EliteExperience = new("abyss.elite.experience_pct", 50);
 
     public enum Stage { Arms, Wave, Reward, Over }
 
@@ -95,12 +97,25 @@ public sealed partial class AbyssEncounter
         public byte NaturalDepths;
         public int MonsterIncrease, SoulIncrease, Souls, Seed;
         public List<Body> Bodies = [];
+        /// <summary>The elites' ids out of <see cref="Bodies"/>, read by the experience event on any connection.</summary>
+        [JsonIgnore] public readonly ConcurrentDictionary<uint, byte> EliteIds = new();
         [JsonIgnore] public double SavedAt;
         [JsonIgnore] public long SavedVersion;
         [JsonIgnore] public string Snapshot = "";
     }
 
-    public sealed record Body(uint Id, string Path, int X, int Y, bool Wave);
+    public sealed record Body(uint Id, string Path, int X, int Y, bool Wave, bool Elite = false);
+
+    /// <summary>GameEvents.Experience: a slain elite gives <see cref="EliteExperience"/>% more (3.29.2, ESTIMATED amount).</summary>
+    public void OnExperience(ExperienceGain gain)
+    {
+        uint id = gain.Monster.ObjectId;
+        var states = AllOf(gain.Player);
+        bool elite;
+        lock (states) elite = states.Any(s => s.EliteIds.ContainsKey(id));
+        if (elite)
+            gain.Experience = (uint)Math.Min(uint.MaxValue, Math.Round(gain.Experience * (1 + EliteExperience.Value / 100.0)));
+    }
     const string SaveKey = "Abyss.Pits", CrystalKey = "Abyss.Crystals", ReturnKey = "Abyss.Return";
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
     readonly ConditionalWeakTable<InstanceState, List<State>> _states = new();
@@ -200,6 +215,10 @@ public sealed partial class AbyssEncounter
             int at = ids.IndexOf(body.Id); if (at >= 0) ids[at] = restored.Key;
             state.Bodies[i] = body with { Id = restored.Key };
         }
+        // Add before removing: the experience event reads the set on any connection and must never see it empty.
+        foreach (var body in state.Bodies) if (body.Elite) state.EliteIds[body.Id] = 0;
+        foreach (var id in state.EliteIds.Keys)
+            if (!state.Bodies.Any(b => b.Elite && b.Id == id)) state.EliteIds.TryRemove(id, out _);
     }
 
     public static int PitCount(IReadOnlyDictionary<uint, int> stats, bool natural)
@@ -1092,9 +1111,13 @@ public sealed partial class AbyssEncounter
         int crystals = player.Instance.ContentState.TryGetValue(CrystalKey, out var text) ? int.Parse(text) : 0;
         // Crystal scaling is server calibration; the client publishes the mechanic but no numeric curve.
         var stats = new Dictionary<uint, int> { [Stat.MaximumLifePlusPct] = crystals * 50, [Stat.DamagePlusPct] = crystals * 50, [Stat.BaseItemFoundQuantityPlusPct] = crystals * 100 };
+        // 3.29.2: slain elite Abyss monsters drop more items and give more experience. The notes give no amount and the
+        // client data none either, so both bonuses are ESTIMATED loot constants.
+        if (rarity == MonsterRarity.Rare) stats[Stat.BaseItemFoundQuantityPlusPct] += (int)EliteQuantity.Value;
         uint id = await SpawnMonster(player, variety, state.Level, path == AbyssScarabs.Consort || path == AbyssScarabs.Spire ? MonsterRarity.Unique : rarity,
             cell.X, cell.Y, extraMods: new MonsterModSet([], [], new MonsterModEffects(stats)), log: rarity != MonsterRarity.Normal, alone: rarity != MonsterRarity.Normal);
-        if (id != 0) state.Bodies.Add(new(id, path, cell.X, cell.Y, state.Stage == Stage.Wave));
+        if (id != 0) state.Bodies.Add(new(id, path, cell.X, cell.Y, state.Stage == Stage.Wave, rarity == MonsterRarity.Rare));
+        if (id != 0 && rarity == MonsterRarity.Rare) state.EliteIds[id] = 0;
         return id;
     }
 
