@@ -191,6 +191,8 @@ public static partial class Game
             CancelMeleeRepeats(player, now);
             Interlocked.Increment(ref player.ActionCount);
             SetChannelSkill(player, 0, now);
+            // A held channel starts again when the freeze ends, as after a stun.
+            if (player.Connection.LockstepClient) player.LockstepSkill.Interrupt();
             // A lockstep client's walk ends with the freeze's 0x1d1 instead (ShowFreeze), as with a hit's recovery.
             if (!player.Connection.LockstepClient) player.Walk.Pause(now, frozenUntil - now);
         }
