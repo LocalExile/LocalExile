@@ -1311,6 +1311,16 @@ public sealed class DeliriumMirrorEncounter
         return null;
     }
 
+    /// <summary>Less damage taken by a fog monster at deliriousness <paramref name="delirious"/> (0..1): poewiki Delirium
+    /// table (Prohibited Library), 100% = Unique 80, Rare 90, Magic 100 capped at 96, Normal 96.</summary>
+    internal static int LessDamageTakenPct(MonsterRarity rarity, double delirious) => (int)Math.Round(Math.Min(96, rarity switch
+    {
+        MonsterRarity.Unique => 80,
+        MonsterRarity.Rare => 90,
+        MonsterRarity.Magic => 100,
+        _ => 96,
+    } * Math.Clamp(delirious, 0, 1)));
+
     static string[] PodMonsterIds(int alternateMinion) => alternateMinion switch
     {
         481 => ["AfflictionMinion1", "AfflictionMinion2", "AfflictionMinion3"],
@@ -1358,7 +1368,7 @@ public sealed class DeliriumMirrorEncounter
             var rolledMods = MonsterModsFor(player, variety, level, rarity, null, true);
             var extraStats = new Dictionary<uint, int>
             {
-                [Stat.MaximumLifePlusPct] = (int)Math.Round(120 * delirious),
+                [Stat.DamageTakenPlusPctFinalFromAfflictionDepth] = -LessDamageTakenPct(rarity, delirious),
                 [Stat.MonsterRarityDamagePlusPctFinal] = (int)Math.Round(30 * delirious),
             };
             if (StatCatalog.IsClientId(Stat.MonsterIsInAfflictionFog)) extraStats[Stat.MonsterIsInAfflictionFog] = 1;

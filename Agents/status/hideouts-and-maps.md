@@ -201,6 +201,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Delirium Orbs: the mirror's boss and unique orb drops exclude retired orbs and drop none in delirious maps.
   The Harvest exchange gives only the 12 obtainable orbs.
 - The Delirium fog pauses for strongboxes, Essence fights and hurt red beasts.
+- Fog monsters' less damage taken = deliriousness x0.8 unique, x0.9 rare, x0.96 normal, x1 magic up to 96% (poewiki).
 - Nightmare maps apply their levelled hexes while the player is in the map.
 - Nightmare-only mods applied: Elder nova from Unstable Tentacle Fiends, player auras that also hit enemies,
   Grasping Vines, Drowning Orbs, Marked Ground, Final Gasp rares and Bloodstained Sawblades; sizes estimated
