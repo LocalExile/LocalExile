@@ -234,9 +234,39 @@ public static class DamageStats
         return hit;
     }
 
-    /// <summary>Raw added damage, with effectiveness but without increased/more modifiers or conversion.</summary>
-    public static DamagePacket RawAdded(DamagePacket hit, Func<uint, int> get, bool spell, double effectiveness = 1)
+    /// <summary>Re-types the added-damage packet of one hit (its ranges, whether it is a spell hit, the effectiveness they
+    /// were scaled by); the module that supplies it decides what moves and what stays.</summary>
+    public delegate DamagePacket AddedRetype(DamagePacket added, bool spell, double effectiveness);
+
+    /// <summary>A module's rule that re-types the added damage a hit gets: for the hit's stats, the function that does it, or
+    /// null for none. Set through <see cref="UseAddedDamageRetype"/>; costs one delegate call per hit while a module has set it.</summary>
+    static volatile Func<Func<uint, int>, AddedRetype?>? addedDamageRetype;
+
+    public static IDisposable UseAddedDamageRetype(Func<Func<uint, int>, AddedRetype?> rule)
     {
+        addedDamageRetype = rule;
+        return new AddedRetypeUse(rule);
+    }
+
+    sealed class AddedRetypeUse(Func<Func<uint, int>, AddedRetype?> rule) : IDisposable
+    {
+        public void Dispose() => Interlocked.CompareExchange(ref addedDamageRetype, null, rule);
+    }
+
+    /// <summary>The re-typing a module's rule applies to this hit's added damage, or null.</summary>
+    public static AddedRetype? AddedRetyper(Func<uint, int> get) => addedDamageRetype?.Invoke(get);
+
+    /// <summary>Raw added damage, with effectiveness but without increased/more modifiers or conversion.</summary>
+    public static DamagePacket RawAdded(DamagePacket hit, Func<uint, int> get, bool spell, double effectiveness = 1) =>
+        RawAdded(hit, get, spell, effectiveness, retype: true);
+
+    /// <summary>Raw added damage, with effectiveness but without increased/more modifiers or conversion.</summary>
+    /// <param name="retype">False when the caller applies <see cref="AddedRetyper"/> itself to the packet it builds.</param>
+    public static DamagePacket RawAdded(DamagePacket hit, Func<uint, int> get, bool spell, double effectiveness, bool retype)
+    {
+        var retyper = retype ? addedDamageRetype?.Invoke(get) : null;
+        bool retyping = retyper is not null;
+        var retyped = DamagePacket.Empty;
         foreach (var type in Types)
         {
             string slug = Slug(type), prefix = spell ? "spell" : "attack";
@@ -281,9 +311,10 @@ public static class DamageStats
                     added += (double)get(Stat.MaximumLife) * get(Stat.AdditionalChaosDamageToSpellsEqualToPctMaximumLife) / 100;
                 if (added > 0) range = range.Add(new DamageRange(added, added));
             }
-            hit = hit.Add(type, range.Scale(effectiveness));
+            if (retyping) retyped = retyped.Add(type, range.Scale(effectiveness));
+            else hit = hit.Add(type, range.Scale(effectiveness));
         }
-        return hit;
+        return retyping ? hit.Add(retyper!(retyped, spell, effectiveness)) : hit;
     }
     private static readonly DamageType[] Types =
         [DamageType.Physical, DamageType.Lightning, DamageType.Cold, DamageType.Fire, DamageType.Chaos];

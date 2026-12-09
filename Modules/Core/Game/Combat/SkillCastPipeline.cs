@@ -599,7 +599,7 @@ public static partial class Game
         var context = state.Context;
         ushort skillId = state.SkillId;
         var gem = state.Gem;
-        if (gem.Name is not null) ChargesOnSkillUse(player, gem.Effect, state.VaalCast);
+        if (gem.Name is not null) ChargesOnSkillUse(player, gem.Effect, state.VaalCast, state.To, skillId);
         if (state.VaalCast)
         {
             state.RecoveryGeneration = state.VaalUse!.RecoveryGeneration;

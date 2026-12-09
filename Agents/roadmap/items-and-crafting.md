@@ -76,7 +76,11 @@ essence upgrading remain separate features.
   Annulment's removal rule has validated admission and CoE metamod/rarity checks; recheck it natively. See
   [the evidence](../docs/re/annulment-coe.md).
   The four Eldritch Ichors and Embers add tiered Eater/Exarch implicits and have CoE base/tier checks. The Orb of
-  Conflict and a separate dominance/influence state remain separate. See [the Ichor evidence](../docs/re/eldritch-ichor-coe.md)
+  Conflict and the Eldritch orbs read the dominant side from the implicit tiers; no separate state is stored.
+  Orb of Intention (memory-influenced maps) and Reflecting Mist remain.
+  Heist socket enchants are not yet honoured by the Ritual omens (Omen of the Jeweller, Omen of Trichromatism) or the
+  Vaal Orb's socket reroll.
+  See [the Ichor evidence](../docs/re/eldritch-ichor-coe.md)
   and [the Ember evidence](../docs/re/eldritch-ember-coe.md).
   Saved variable defence bases, local mods and quality now feed the pools.
   Sacred Orb rerolls, local zero-ES rules, equipment ES-to-Life conversion and corrupted-item global ES increases

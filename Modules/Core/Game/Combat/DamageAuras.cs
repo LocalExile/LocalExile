@@ -31,7 +31,7 @@ public sealed class DamageAura
     /// <summary>Whether its damage source is still present, without evaluating damage or rebuilding stats.</summary>
     public required Func<bool> SourceCurrent { get; init; }
     /// <summary>The damage over <paramref name="seconds"/> and the owner's stats it was made with, in the area's frame.</summary>
-    public required Func<double, (DamageOverTime Damage, Dictionary<uint, int> Stats, KillLootSupport Loot)> Damage { get; init; }
+    public required Func<double, (DamageOverTime Damage, IReadOnlyDictionary<uint, int> Stats, KillLootSupport Loot)> Damage { get; init; }
     /// <summary>Line of sight from the owner to a monster (null: none checked): false means a wall blocks this frame's damage.</summary>
     public Func<(int X, int Y), (int X, int Y), bool>? Sees { get; init; }
 

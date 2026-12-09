@@ -162,7 +162,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   falling projectiles are not right yet: Firestorm and Lightning Storm show only the client's first meteor/bolt, and
   Putrifying's single delayed corpse explosion finds nothing unless corpses already lie within 21 cells (the "Strongbox
   daemon spells" issue). Gems with experience drop at a random level up to 20; Deshret's weapons drop identified; the
-  party's currency bonus applies (not to Diviner's or Cartographer's). Strongbox
+  party's currency bonus applies (not to Diviner's or Cartographer's).
+  3.29: Arcanist's holds no quality currency (not checked in the client).
+  Magic+ boxes spawn unidentified (poewiki); Wisdom or activating identifies them, rolling currency refuses them.
+  The Upper Prison's secret wall hides a rare Chemist's Strongbox (flasks; mods ESTIMATED; robot-checked). Strongbox
   Rogue Exiles spawn on ambush; Vaalsmithed daemons remain open (roadmap, "Vaal Vessels"). Currency changes a closed
   box (C→S 0x74, live: Transmutation, Alteration, Regal, Chaos), Annulment, Divine and Chance (which may make it
   unique, at our 5%) included; a Vaal Orb corrupts it and its contents; unique boxes take none (our choice). The orb is
@@ -265,6 +268,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   loads the client itself failed to generate, the port fails 112 the same way (115 expected once the gate reruns:
   the Sanctum Cellar, Nave and Vaults now fail as the client does). The 34 areas the client cannot
   generate at seed 1 (and that need no server data) were toured at random seeds the port generates: all 73 loads match.
+  A Betrayal fort (the Fortification job, stat 8609 = 1, on The Vastiri Desert) is laid in from the extra room pool's
+  tiles; verified live (2026-12-07, level 61): the client's tile hash equals the server's on every seed tried, and the
+  fort's walls stop the player. Nothing sets the job stat yet (#1877).
   The Allflame encounter areas (DeepwaterEncounter, DeepwaterEncounterVoyage) are built from the terrain plugin state
   0x1d sends, or the client's default 2 × 2 grid without one ([011](../docs/re/011-level-generation.md) §3c4).
   Verified live (3.29.3d, 2026-11-18): the client's tile hash equals the port's for a one-room chart and a 3 × 3
@@ -419,6 +425,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   Map Hives: burnable wall rings and rifts within reach of the arrival, a burning aura and zone sound, hunting waves,
   loot held to the end; the defence HUD (Ailith, waves) and dissolving corpses in Hives and the Fortress.
   Unstable Breaches: the HUD's time and kill bars as a 3.27 recording shows them, loot held to the close in stacks.
+  3.29: 25% fewer wave packs and kill progress x1.17 (robot-checked).
+  3.29: held loot is released in a spiral round its cell (robot-checked from the log).
+  3.29: the Hive Fortress escape pulse is a physical, blockable hit (15% of life ESTIMATED; checked in the client).
+  3.29.2: no Abyss inside a Breach Hive's area; the rest of a campaign area keeps its Abyss (robot-checked).
+  Campaign Hives from the Act 6 Mud Flats, found by their stabiliser, never beside an Unstable Breach (checked).
+  Delve's Breach rooms (DelveFeatures row 8, depth 10+) hold an Unstable Breach at the depth's level.
+  A stabilising Breach that releases its boss plays the hand's draw-in effect (robot-checked).
+  Ailith's Freeze Pulse freezes for 3 s (ESTIMATED; Hinder not modelled; robot-checked on Hiveborn).
+  Flesh of Xesht makes a Breach unique its alternate form, keeping sockets, links and enchants (robot-checked).
 
 - Vaal side areas: rolled side areas get a real entrance from the parent's kept `sidearea` node at `parentLevel + 1`,
   Domain-5 corrupted area mods, a Vaal Vessel chest, co-op shared instance entry, and a return gate to the origin

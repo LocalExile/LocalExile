@@ -469,6 +469,7 @@ public sealed class MonsterElementalAilments
     static double Inflicting(string ailment, DamageType own, DamagePacket damage, Func<uint, int> attacker,
         bool critical = false)
     {
+        bool all = AllDamageCan(ailment, attacker);
         bool Counts(DamageType type)
         {
             string name = type.ToString().ToLowerInvariant();
@@ -477,12 +478,23 @@ public sealed class MonsterElementalAilments
             bool enabled = (type, ailment) is (DamageType.Fire, "shock") && attacker(Stat.UniqueFireDamageShocks) != 0
                 || (type, ailment) is (DamageType.Lightning, "freeze") && attacker(Stat.UniqueLightningDamageFreezes) != 0;
             return !reassigned && attacker(Stat.Of($"{name}_damage_cannot_{ailment}")) == 0 && (type == own || enabled
-                || attacker(Stat.Of($"all_damage_can_{ailment}")) != 0 || attacker(Stat.Of($"{name}_damage_can_{ailment}")) != 0
+                || all || attacker(Stat.Of($"{name}_damage_can_{ailment}")) != 0
                 || critical && attacker(Stat.Of($"all_damage_from_critical_strikes_can_{ailment}")) != 0
                 || ailment == "shock" && DamageTypes.IsElemental(type) && attacker(Stat.ElementalDamageCanShock) != 0);
         }
         return damage.Components.Where(c => Counts(c.Type)).Sum(c => c.Range.Min);
     }
+
+    /// <summary>"All Damage can Ignite/Freeze/Shock/Chill" (all_damage_can_*) for this ailment; Hexblast's and Hexblast of
+    /// Contradiction's all_damage_can_ignite_freeze_shock counts for ignite, freeze and shock.</summary>
+    public static bool AllDamageCan(string ailment, Func<uint, int> attacker) => ailment switch
+    {
+        "ignite" => attacker(Stat.AllDamageCanIgnite) != 0 || attacker(Stat.AllDamageCanIgniteFreezeShock) != 0,
+        "freeze" => attacker(Stat.AllDamageCanFreeze) != 0 || attacker(Stat.AllDamageCanIgniteFreezeShock) != 0,
+        "shock" => attacker(Stat.AllDamageCanShock) != 0 || attacker(Stat.AllDamageCanIgniteFreezeShock) != 0,
+        "chill" => attacker(Stat.AllDamageCanChill) != 0,
+        _ => attacker(Stat.Of($"all_damage_can_{ailment}")) != 0,
+    };
 
     /// <summary>Whether the attacker's hits cannot inflict this elemental ailment ("ignite", "chill", "freeze" or
     /// "shock"): Elemental Focus's cannot_inflict_status_ailments ("Supported Skills cannot inflict Elemental Ailments"),

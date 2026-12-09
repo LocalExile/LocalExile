@@ -91,7 +91,8 @@ public static partial class Game
                         && ClaimGravebindPartyKill(m))
                     {
                         RecordPlayerMonsterKill(other, m, AreaTime(other));
-                        ChargesOnKill(other, m, skillStats: null);
+                        if (ChargesOnKillEvent(other, m, skillStats: null) is { } killEvent && other.PlayerLife > 0)
+                            GainAfterKillRecovery(other, killEvent);
                         var sources = ReadEquippedLocalKillFlags(other);
                         QueueBloodRageOnKillLocked(other, m, sources.BloodRage);
                         if (sources.AnimateWeapon is { } animateWeapon) QueueJorrhastOnKillLocked(other, m, animateWeapon, at);

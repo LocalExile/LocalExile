@@ -13,6 +13,9 @@ public static class GameData
     {
         public IReadOnlyList<GameDataStore.FxRuleRow> FxRules { get; init; } = [];
         public IReadOnlyDictionary<string, string> FxQuantities { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
+        public IReadOnlyList<GameDataStore.EffectSkillRow> EffectSkills { get; init; } = [];
+        public IReadOnlyList<GameDataStore.EffectBuffRow> EffectBuffs { get; init; } = [];
+        public IReadOnlyList<GameDataStore.FxReadsAsRow> FxReadsAs { get; init; } = [];
     }
 
     public static readonly GameEvent<Action<Snapshot>> Validating = new();
@@ -30,6 +33,10 @@ public static class GameData
 
     public static GameDataStore? Store => _store;
     public static Snapshot Current => Volatile.Read(ref _snapshot);
+    public static IReadOnlyList<GameDataStore.FxRuleRow> FxRules => Current.FxRules;
+    public static IReadOnlyList<GameDataStore.EffectSkillRow> EffectSkills => Current.EffectSkills;
+    public static IReadOnlyList<GameDataStore.EffectBuffRow> EffectBuffs => Current.EffectBuffs;
+    public static IReadOnlyList<GameDataStore.FxReadsAsRow> FxReadsAs => Current.FxReadsAs;
 
     /// <summary>Open world.db (bringing it up to date from sql/) and publish its rows. Called once at Gateway startup.</summary>
     public static void Open(string path)
@@ -77,6 +84,9 @@ public static class GameData
         {
             FxRules = store.LoadFxRules(),
             FxQuantities = store.LoadFxQuantities(),
+            EffectSkills = store.LoadEffectSkills(),
+            EffectBuffs = store.LoadEffectBuffs(),
+            FxReadsAs = store.LoadFxReadsAs(),
         };
 
         // Build the catalogues and settings first: a bad payload leaves the previous ranges/limits and catalogues intact.

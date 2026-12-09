@@ -212,8 +212,8 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     public string? CustomName { get; init; }
 
     /// <summary>Server-side data a module or mod keeps with this item: what an item needs to remember beyond its mods,
-    /// keyed by the owner. Saved with the item. Sent to the client only as the SanctumKey component's bytes
-    /// (<see cref="SanctumKeyContentKey"/>).</summary>
+    /// keyed by the owner. Saved with the item. Sent to the client only as the SanctumKey and CocoonedItem components' bytes
+    /// (<see cref="SanctumKeyContentKey"/>, <see cref="CocoonedItemContentKey"/>).</summary>
     public IReadOnlyDictionary<string, string>? ContentData { get; init => field = Owned.StringMap(value); }
 
     /// <summary>The MapKey component's optional fields (<see cref="MapKeyData"/>); null for a plain map key.</summary>
@@ -227,6 +227,14 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// 0x1423f9730): u8 +0x2e, u8 +0x2d, u32 +0x1c, +0x20, +0x24, +0x18, 17 bytes +0x50, then u8 n and n u8 rows
     /// (0x1424dc030). The bytes come from <see cref="ContentData"/>[<see cref="SanctumKeyContentKey"/>].</summary>
     public const int SanctumKeyEmptySize = 36;
+
+    /// <summary><see cref="ContentData"/> key holding the CocoonedItem component's bytes (hex), as the module that made the
+    /// Enshrouded item wrote them; absent: <see cref="CocoonedItemEmptySize"/> zero bytes.</summary>
+    public const string CocoonedItemContentKey = "CocoonedItem";
+
+    /// <summary>The CocoonedItem component (174, Enshrouded items; read 0x1424c9ce0, write 0x1424c9bd0): u8 +0x18, u8 +0x19,
+    /// u32 +0x1c, u32 +0x20, u32 the original unique's Words HASH32, u32 +0x24, u16 its ItemVisualIdentity HASH16.</summary>
+    public const int CocoonedItemEmptySize = 20;
 
     /// <summary>A vendor price: (item type hash, amount) entries, Base flag bit 7 (17-npcs.md §5). Empty for items not
     /// in a shop.</summary>
@@ -242,7 +250,7 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     public static readonly HashSet<string> NoData = ["LocalStats", "AttributeRequirements", "Weapon", "Usable", "Flask", "Quest", "Shield", "RenderItem"];
 
     /// <summary>Components <see cref="Payload"/> can write.</summary>
-    public static readonly HashSet<string> Supported = [.. NoData, "Base", "Mods", "Armour", "Quality", "Sockets", "Charges", "Tincture", "Stack", "SkillGem", "StoredExperience", "Map", "MapKey", "Transformed", "Imprint", "CapturedMonster", "HeistBlueprint", "DeepwaterChart", "ScryingOrb", "RitualEncounter", "IncursionTemple", "UltimatumTrial", "ExpeditionSaga", "MercenaryContract", "BrequelFruit", "SanctumKey"];
+    public static readonly HashSet<string> Supported = [.. NoData, "Base", "Mods", "Armour", "Quality", "Sockets", "Charges", "Tincture", "Stack", "SkillGem", "StoredExperience", "Map", "MapKey", "Transformed", "Imprint", "CapturedMonster", "HeistBlueprint", "DeepwaterChart", "ScryingOrb", "RitualEncounter", "IncursionTemple", "UltimatumTrial", "ExpeditionSaga", "MercenaryContract", "BrequelFruit", "SanctumKey", "CocoonedItem"];
 
     /// <summary>The character level the item requires, sent in the Mods component (+0x2bc). The client keeps the byte
     /// it receives (it only recomputes it, 0x1421e6d40, when an item's mods change on its side) and shows it in the
@@ -409,6 +417,14 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                         w.Bytes(Convert.FromHexString(sanctumHex));
                     else
                         w.Bytes(new byte[SanctumKeyEmptySize]);
+                    break;
+                case "CocoonedItem":
+                    // Saved data, as for SanctumKey: a malformed value is written as an empty component.
+                    if (ContentData?.GetValueOrDefault(CocoonedItemContentKey) is { Length: CocoonedItemEmptySize * 2 } cocoonHex
+                        && cocoonHex.All(char.IsAsciiHexDigit))
+                        w.Bytes(Convert.FromHexString(cocoonHex));
+                    else
+                        w.Bytes(new byte[CocoonedItemEmptySize]);
                     break;
                 // 0x1424755d0: i32 experience (-1: one level over the cap), u32 +0x3c the variant (the copy 0x142476520
                 // checks it against the GemVariants count and sets +0x10 bit 5 when it is not 0), u8 +0x10, u16 +0x40 an

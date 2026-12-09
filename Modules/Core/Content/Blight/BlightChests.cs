@@ -59,10 +59,8 @@ public static class BlightChests
         ("Fragments", 5),
         ("Scarabs", 5),
         ("Fossils", 5),
-        ("Abyss", 4),
         ("Harbinger", 4),
         ("Breach", 4),
-        ("Legion", 4),
     ];
 
     static readonly (string Id, int Weight)[] HardModeRewards =
@@ -156,7 +154,6 @@ public static class BlightChests
             "Trinkets" => "Metadata/Chests/BlightTrinkets",
             "Armour" => "Metadata/Chests/BlightArmour",
             "Weapon" => "Metadata/Chests/BlightWeapon",
-            "Abyss" => "Metadata/Chests/BlightAbyss",
             "Harbinger" => "Metadata/Chests/BlightHarbinger",
             "Breach" => "Metadata/Chests/BlightBreach",
             "Essences" or "Essences2" => "Metadata/Chests/BlightEssence",
@@ -164,7 +161,6 @@ public static class BlightChests
             "Scarabs" => "Metadata/Chests/BlightScarab",
             "Fossils" => "Metadata/Chests/BlightDelve",
             "DivinationCards" => "Metadata/Chests/BlightDivination",
-            "Legion" => "Metadata/Chests/BlightLegion",
             _ => "Metadata/Chests/BlightGeneric",
         };
         var matching = BlightTables.Chests.Where(c => c.Id.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList();
@@ -609,10 +605,8 @@ public static class BlightChests
             case "Fossils":
             case "Gems":
             case "Breach":
-            case "Abyss":
             case "Harbinger":
             case "Fragments":
-            case "Legion":
             {
                 var pool = PoolFor(catalog, kind, level);
                 for (int i = 0; i < baseCount && pool.Count > 0; i++)
@@ -644,7 +638,7 @@ public static class BlightChests
     internal static void ClearCache() => PoolCaches.Clear();
 
     /// <summary>Returns cached droppable items for a pooled Blight chest reward kind at <paramref name="level"/>,
-    /// filtering placeholders, uncreatable/removed gems, corruption-only essences, and Assembled Eye Jewel.</summary>
+    /// filtering placeholders, uncreatable/removed gems, corruption-only essences.</summary>
     public static IReadOnlyList<ItemCatalog.BaseType> PoolFor(ItemCatalog catalog, string kind, int level)
     {
         string normalizedKind = kind == "Essences2" ? "Essences" : kind;
@@ -682,6 +676,8 @@ public static class BlightChests
         && !t.Name.StartsWith("WIP", StringComparison.OrdinalIgnoreCase);
 
     static readonly string[] NonDropEssences = ["Hysteria1", "Insanity1", "Horror1", "Delirium1", "Faridun1"];
+    static readonly HashSet<string> LiveHarbingerShards =
+        HarbingerCatalog.Shards.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
 
     static bool MatchesPool(string kind, ItemCatalog.BaseType t, ItemCatalog catalog, IReadOnlySet<int>? gemRows) => kind switch
     {
@@ -692,11 +688,9 @@ public static class BlightChests
         "Gems" => catalog.Gem(t) is { Variants: [{ Creatable: true }, ..] }
             && (gemRows!.Contains(t.Row) || t.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal)),
         "Breach" => t.Id.Contains("/Currency/CurrencyBreach", StringComparison.Ordinal) && t.Id.EndsWith("Shard", StringComparison.Ordinal),
-        "Abyss" => t.Id.EndsWith("/BeltAbyss", StringComparison.Ordinal)
-            || (t.Id.Contains("/JewelAbyss", StringComparison.Ordinal) && !t.Id.EndsWith("/JewelAbyssConglomerate", StringComparison.Ordinal)),
-        "Harbinger" => t.Id.Contains("/Currency", StringComparison.Ordinal) && t.Id.EndsWith("Shard", StringComparison.Ordinal),
+        // 3.29: only live Harbinger currency shards (excludes Breach/Legion/Simulacrum splinters, retired Horizon/Engineer's/Harbinger's shards, and Foreboding Incubator).
+        "Harbinger" => LiveHarbingerShards.Contains(t.Id),
         "Fragments" => t.Id.Contains("/CurrencyVaalFragment1_", StringComparison.Ordinal) || t.Id.EndsWith("/CurrencyOfferingToTheGoddess", StringComparison.Ordinal),
-        "Legion" => t.Id.Contains("/CurrencyLegion", StringComparison.Ordinal) && t.Id.EndsWith("Shard", StringComparison.Ordinal),
         _ => false,
     };
 

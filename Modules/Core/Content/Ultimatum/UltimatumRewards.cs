@@ -7,9 +7,15 @@ namespace GameServer.Modules.Ultimatum;
 public sealed partial class UltimatumModule
 {
     static readonly string[] RewardCategories = ["currency_items", "divination_cards", "unique_items", "gem", "jewellery", "maps",
-        "abyss", "breach", "essence", "fragments", "fossils", "legion", "blight", "delirium", "heist", "corrupted_rares", "catalyst", "inscribed_ultimatums"];
+        "breach", "essence", "fragments", "fossils", "legion", "blight", "delirium", "heist", "corrupted_rares", "catalyst", "inscribed_ultimatums"];
 
     static readonly ConditionalWeakTable<ItemCatalog, GemRewards> GemPools = new();
+
+    // Scarabs retired in 3.29 (Rusted/Polished/Gilded/Winged) are not in the client Scarabs table; no table (synthetic tests) means no filter.
+    static HashSet<int>? liveScarabs;
+
+    static void LoadScarabs() =>
+        liveScarabs = ClientTables.Has("Scarabs") ? ClientTables.Table("Scarabs").SelectMany(r => r.Ints("Items")).ToHashSet() : null;
 
     sealed class GemRewards
     {
@@ -38,22 +44,33 @@ public sealed partial class UltimatumModule
     {
         var items = ItemsFor(p);
         if (category == "gem") return GemPools.GetOrCreateValue(items).AtLevel(items, level);
+        var live = liveScarabs;
         IEnumerable<ItemCatalog.BaseType> candidates = category switch
         {
             "currency_items" => ItemDrops.Currency.Select(c => items.Find(c.Id)).OfType<ItemCatalog.BaseType>(),
             "catalyst" => ClientTables.TableOrEmpty("AlternateQualityTypes").Where(row => row.Bool("IsCatalyst"))
                 .Select(row => items.Row(row.Int("Item"))).OfType<ItemCatalog.BaseType>(),
-            _ => items.All.Where(t => category switch
+            _ => items.All.Where(t => !(live is not null && t.Id.StartsWith("Metadata/Items/Scarabs/", StringComparison.Ordinal)
+                    && !live.Contains(t.Row))
+                && !t.Id.Contains("/ScoutingReports/", StringComparison.Ordinal)
+                && !t.Id.StartsWith("Metadata/Items/Currency/CurrencyAfflictionOrb", StringComparison.Ordinal)
+                && category switch
             {
                 "divination_cards" => t.Class == "DivinationCard",
                 "jewellery" => t.Class is "Ring" or "Amulet" or "Belt" && ItemDrops.Droppable(t),
                 "maps" => t.Class == "Map" && ItemDrops.Droppable(t),
-                "abyss" => t.Class == "AbyssJewel" && !t.Id.EndsWith("/JewelAbyssConglomerate", StringComparison.Ordinal),
                 "breach" => t.Id.Contains("Breach", StringComparison.Ordinal) && t.Class is "StackableCurrency" or "MapFragment",
                 "essence" => t.Id.StartsWith("Metadata/Items/Currency/CurrencyEssence", StringComparison.Ordinal),
-                "fragments" => t.Class == "MapFragment" && t.Id.StartsWith("Metadata/Items/MapFragments/", StringComparison.Ordinal),
+                // Unrelenting Timeless Emblems (...Uber) were removed in 3.29.0.
+                "fragments" => t.Class == "MapFragment" && t.Id.StartsWith("Metadata/Items/MapFragments/", StringComparison.Ordinal)
+                    && !(t.Id.Contains("CurrencyLegionFragment", StringComparison.Ordinal) && t.Id.EndsWith("Uber", StringComparison.Ordinal)),
                 "fossils" => t.Id.Contains("DelveCrafting", StringComparison.Ordinal) || t.Id.Contains("DelveFossil", StringComparison.Ordinal),
-                "legion" => t.Id.Contains("Legion", StringComparison.Ordinal) && t.Class is "StackableCurrency" or "MapFragment",
+                // 3.29.0: Timeless Splinters (Legion encounters only), Unrelenting emblems (removed) and Enshrouding Crystals
+                // (Generals in maps only) do not drop here.
+                "legion" => t.Id.Contains("Legion", StringComparison.Ordinal) && t.Class is "StackableCurrency" or "MapFragment"
+                    && !t.Id.StartsWith("Metadata/Items/Currency/CurrencyLegion", StringComparison.Ordinal)
+                    && !t.Id.Contains("LegionCocoon", StringComparison.Ordinal)
+                    && !t.Id.EndsWith("Uber", StringComparison.Ordinal),
                 "blight" => t.Id.StartsWith("Metadata/Items/Currency/Mushrune", StringComparison.Ordinal),
                 "delirium" => t.Id.Contains("Delirium", StringComparison.Ordinal) && t.Class is "StackableCurrency" or "MapFragment",
                 "heist" => t.Id == "Metadata/Items/Heist/HeistCoin"
@@ -110,7 +127,7 @@ public sealed partial class UltimatumModule
         }
         var item = (weighted?.Item ?? ItemCatalog.Create(type)) with { ItemLevel = level,
             StackSize = (ushort)Math.Clamp(stackCount, 1, Math.Max(1, (int)type.MaxStack)) };
-        if (chosen.Category is "jewellery" or "abyss" or "corrupted_rares" || type.Class == "Map")
+        if (chosen.Category is "jewellery" or "corrupted_rares" || type.Class == "Map")
             item = RollsFor(p).Alchemy(item, rng) ?? item;
         if (chosen.Category is "corrupted_rares" or "gem" || type.Class == "Map") item = item with { Corrupted = true };
         if (chosen.Category == "gem")

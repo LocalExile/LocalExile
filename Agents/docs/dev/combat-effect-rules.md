@@ -4,6 +4,7 @@ A combat effect rule in `world.db` names the source that supplies a value, the e
 the conditions it must pass, and the action and its recipient. The Game module validates enabled rules and compiles
 them once per world-data snapshot. Combat uses the compiled rules. If a rule fails validation on reload, the Gateway
 keeps the previous snapshot. [Compiler](../../../Modules/Core/Game/Combat/ItemEffectRules.Compile.cs) ·
+[Unified engine](../../../Modules/Core/Game/Effects/EffectRules.cs) ·
 [World-data reload](../../../src/GameServer.Gateway/Data/GameData.cs)
 
 ## Frenzy on skill hit
@@ -82,6 +83,18 @@ A new condition, such as “the enemy was ignited” on a hit-charge rule, needs
 combat path that fills the event. An action for a different recipient also needs a handler that can apply it.
 Adding a name to a SQL row alone will fail validation. The shipped [Onslaught, mark and block rules](../../../sql/updates/world/2026_11_26_233754_combat_effect_rules.sql)
 show the exact JSON shapes for those families.
+
+## Unified engine and mod overlays
+
+Beyond the typed fast path (`ItemEffectRules`), the unified engine (`Modules/Core/Game/Effects/`) compiles any rule
+not claimed by `ItemEffectRules.ClaimedRuleIds` so both paths never double-fire the same rule.
+
+- **Widened sources & lookup tables:** `fx_rule_sources.kind` supports `stat`, `item`, `area`, `buff`, `skill`,
+  `always`, `passive`, and `monster`. `fx_reads_as`, `effect_skills`, and `effect_buffs` configure monster stat
+  projections and item-triggered skills/buffs without code edits.
+- **Data-only mod overlays (`ModFxData`):** Mods can ship `fx_rules.json` or `fx_rules/*.json` with `rules`,
+  `disable_rules`, `reads_as`, `effect_skills`, and `effect_buffs`. Overlays are scoped per league through `ModHost`
+  and unload cleanly on hot-reload or mod removal.
 
 ## Verify an edit in a disposable world
 

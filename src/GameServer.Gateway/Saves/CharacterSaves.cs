@@ -829,14 +829,65 @@ public static class CharacterSaves
     /// specialisations, the 3.29 Bloodline classes); 0 clears it. The nodes belong to that row's tree. The expected row
     /// and nodes are the connection's copy: a newer selection or allocation makes this write fail like the main
     /// ascendancy's snapshot, instead of replacing it.</summary>
+    public const string UnlockedDescendanciesModuleKey = "descendancy.unlocked";
+
+    /// <summary>Returns all unlocked Descendancy.dat rows saved on <paramref name="save"/> (from
+    /// <see cref="UnlockedDescendanciesModuleKey"/> in <see cref="Save.ModuleData"/> and <see cref="Save.Descendancy"/>).</summary>
+    public static List<byte> UnlockedDescendanciesOf(Save? save)
+    {
+        var set = new HashSet<byte>();
+        if (save?.ModuleData?.TryGetValue(UnlockedDescendanciesModuleKey, out string? raw) == true
+            && !string.IsNullOrWhiteSpace(raw))
+        {
+            try
+            {
+                if (JsonSerializer.Deserialize<List<byte>>(raw, Opts) is { } list)
+                    foreach (byte b in list)
+                        if (b != 0) set.Add(b);
+            }
+            catch (JsonException) { }
+        }
+        if (save?.Descendancy is { } active && active != 0) set.Add(active);
+        return [.. set.Order()];
+    }
+
+    static Dictionary<string, string>? WithUnlockedDescendancy(Save s, byte row)
+    {
+        if (row == 0) return s.ModuleData;
+        var set = new HashSet<byte>(UnlockedDescendanciesOf(s)) { row };
+        string json = JsonSerializer.Serialize<List<byte>>([.. set.Order()], Opts);
+        if (s.ModuleData?.TryGetValue(UnlockedDescendanciesModuleKey, out string? existing) == true && existing == json)
+            return s.ModuleData;
+        return new Dictionary<string, string>(s.ModuleData ?? []) { [UnlockedDescendanciesModuleKey] = json };
+    }
+
     public static void SetDescendancy(string character, byte row, IEnumerable<ushort>? nodes = null,
         byte? expectedRow = null, IReadOnlySet<ushort>? expectedNodes = null) =>
         Update(character, s =>
         {
             if (expectedRow is { } expected && (s.Descendancy ?? 0) != expected) throw new PassiveProgressConflictException();
             if (expectedNodes is not null && !expectedNodes.SetEquals(s.DescendancyNodes ?? [])) throw new PassiveProgressConflictException();
-            return s with { Descendancy = row, DescendancyNodes = [.. nodes ?? []] };
+            return s with
+            {
+                Descendancy = row,
+                DescendancyNodes = [.. nodes ?? []],
+                ModuleData = WithUnlockedDescendancy(s, row),
+            };
         });
+
+    /// <summary>Records <paramref name="row"/> as an unlocked Descendancy.dat row on <paramref name="character"/> without
+    /// changing the currently active row or its allocated nodes.</summary>
+    public static void UnlockDescendancy(string character, byte row)
+    {
+        if (row == 0) return;
+        Saves.Atomically(() =>
+        {
+            var save = Load(character) ?? new Save([]);
+            var next = WithUnlockedDescendancy(save, row);
+            if (!ReferenceEquals(next, save.ModuleData))
+                Write(character, save with { ModuleData = next });
+        });
+    }
 
     /// <summary>
     /// Main ascendancy identity, its own nodes/point awards and any associated ordinary-node/refund changes commit in
@@ -973,9 +1024,18 @@ public static class CharacterSaves
         ItemCatalog.BaseType? fragmentUpgrade = !s.Corrupted && !s.Mirrored && s.Mods is not { Count: > 0 } && s.Sockets is not { Count: > 0 }
             ? catalog.NormalizedFragment(t) : null;
         if (fragmentUpgrade is not null) t = fragmentUpgrade;
+        // An Energy Blade saved without its original item (main's /item or Kingsmarch rewards could make one) loads as an
+        // ordinary sword of its class, keeping everything else: dropping it would lose it, and sent as is it crashes the client.
+        var standIn = s.OriginalItem is null ? catalog.TransformedStandIn(t) : null;
+        var orphanBlade = standIn is null ? null : t;
+        if (standIn is not null)
+        {
+            Console.WriteLine($"[saves] {t.Name} 0x{t.Hash:x8} without its original item loads as {standIn.Name} 0x{standIn.Hash:x8}");
+            t = standIn;
+        }
         var item = ItemCatalog.Create(t, defenceBaseRoll: s.DefenceBaseRoll) with
         {
-            VisualIdentity = (fragmentUpgrade is not null ? null : s.Visual) ?? t.VisualIdentity,
+            VisualIdentity = (fragmentUpgrade is not null || standIn is not null ? null : s.Visual) ?? t.VisualIdentity,
             DefenceBaseRoll = s.DefenceBaseRoll,
             ItemLevel = s.ItemLevel, Quality = s.Quality, Charges = s.Charges,
             StackSize = fragmentUpgrade is not null ? Math.Clamp(s.StackSize, (ushort)1, Math.Max((ushort)1, t.MaxStack)) : s.StackSize,
@@ -996,7 +1056,21 @@ public static class CharacterSaves
             ContentData = s.ContentData is { Count: > 0 } data ? new Dictionary<string, string>(data, StringComparer.Ordinal) : null,
             MapKey = s.MapKey,
         };
-        if (s.Mods is not null) item = item with { Mods = [.. s.Mods.Select(m => FromSaved(m, catalog.Mods))] };
+        if (s.Mods is not null)
+        {
+            var mods = s.Mods.Select(m => FromSaved(m, catalog.Mods)).ToList();
+            // The blade's own implicit goes with the blade; replace it with the stand-in's implicit only when a blade
+            // implicit was removed or no implicit remains (avoiding double-implicits on corrupted Vaal-implicit blades).
+            if (orphanBlade is not null)
+            {
+                var kept = mods.Where(m => m.Section != ModSection.Implicit || !(orphanBlade.Implicits ?? []).Any(b => b.Hash == m.Hash)).ToList();
+                if (kept.Count != mods.Count || !kept.Any(m => m.Section == ModSection.Implicit))
+                    mods = [.. item.Mods.Where(m => m.Section == ModSection.Implicit), .. kept];
+                else
+                    mods = kept;
+            }
+            item = item with { Mods = mods };
+        }
         // Repair the missing base socket on old ordinary items only if the saved implicit still grants it.
         if (t.HasOneSocket && item.Rarity != ItemRarity.Unique && item.Sockets.Count == 0)
         {

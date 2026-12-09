@@ -111,10 +111,10 @@ public static partial class Game
                 AddTo(stats, Stat.AvoidAllElementalStatusPct, 100);
             }
             double now = AreaTime(player);
-            if (ChaoticMightRemaining(player, now) is > 0 and var might)
+            if (HasChaoticMight(player, now, out double might))
             {
                 AddTo(stats, Stat.PhysicalDamagePctToAddAsChaos, ChaoticMightPhysicalAsChaos);
-                StatsChangeIn(might);
+                if (might > 0) StatsChangeIn(might);
             }
             if (GetIn(stats, Stat.MinionDamagePlusPctIfEnemyHitRecently) is int minionHitDamage and not 0
                 && player.RecentEvents.Happened(OwnedEnemyHitRecently, now))
@@ -343,8 +343,17 @@ public static partial class Game
             }
             var minionAuras = SelectMinionAuras(player, player.Id, auras, player.Pools.AuraEffectPct);
             var personalAuras = WithHeraldScaledOwnAuras(auras.Where(a => a.AffectsSelf), SkillsFor(player), auraPerHerald, heralds);
-            if (GetIn(stats, Stat.KeystoneHeraldOfDoom) != 0)
-                personalAuras = personalAuras.Select(a => a.IsHerald && a.MoreEffectPct == 0 ? a with { MoreEffectPct = 50 } : a);
+            bool loneMessenger = GetIn(stats, Stat.KeystoneHeraldOfDoom) != 0;
+            bool farewellHerald = GetIn(stats, Stat.AlternateAscendancyHeraldBuffEffectPlusPctFinalPer1PctManaReserved) != 0;
+            if (loneMessenger || farewellHerald || auras.Any(a => a.IsHerald && a.SecondaryMoreEffectPct != 0))
+                personalAuras = personalAuras.Select(a =>
+                {
+                    if (!a.IsHerald) return a;
+                    int more = loneMessenger && a.MoreEffectPct == 0 ? 50 : a.MoreEffectPct;
+                    int secondary = farewellHerald ? HeraldBuffMoreEffectPct(player, a, stats) : 0;
+                    return more == a.MoreEffectPct && secondary == a.SecondaryMoreEffectPct ? a
+                        : a with { MoreEffectPct = more, SecondaryMoreEffectPct = secondary };
+                });
             int tempestShieldEffect = GetIn(stats, Stat.TempestShieldBuffEffectPlusPct);
             bool hasSpecificHerald = GetIn(stats, Stat.HeraldOfAshBuffEffectPlusPct) != 0
                 || GetIn(stats, Stat.HeraldOfIceBuffEffectPlusPct) != 0
@@ -521,6 +530,16 @@ public static partial class Game
                 AddTo(stats, Stat.PhysicalDamagePctToConvertToChaos, 100);
                 AddTo(stats, Stat.WitheredOnHitFor2SecondsPctChance, 25);
                 ApplyJewelRound5UnholyMightStats(stats);
+                // Abyssal Bloodline gaze (Ghastly): needs enough minion Abyss Jewels.
+                int gazeWithered = GetIn(stats, Stat.AbyssalGazeUnholyMightOnYouWitheredEffectPlusPctIfEnoughMinionAbyssJewels);
+                int gazePenetration = GetIn(stats, Stat.AbyssalGazeUnholyMightOnYouPenetrateEnemyChaosResistancePctIfEnoughMinionAbyssJewels);
+                if ((gazeWithered != 0 || gazePenetration != 0)
+                    && GetIn(stats, Stat.AbyssalGazeMinionAbyssJewelsNeeded) is > 0 and var minionJewels
+                    && GetIn(stats, Stat.NumberOfMinionAbyssJewels) >= minionJewels)
+                {
+                    if (gazeWithered != 0) AddTo(stats, Stat.WitheredEffectPlusPct, gazeWithered);
+                    if (gazePenetration != 0) AddTo(stats, Stat.ReduceEnemyChaosResistancePct, gazePenetration);
+                }
             }
             ApplyWiseOak(stats, running);
             if (player.FlaskGrounds.Consecrated
@@ -634,13 +653,14 @@ public static partial class Game
         Step(PlayerStatStep.Rampage, (player, stats, _) => WithRampage(player, stats));
         Step(PlayerStatStep.TailOffence, (player, stats, _) =>
         {
+            // Active buffs first (Mantra of Flames adds fire damage), so a derived step sees every added-damage stat.
+            DynamicScalingStats.ApplyActiveBuffStats(player, stats, AreaTime(player));
             // A module's own derived stats (GameEvents.DerivedStats), from this fresh snapshot: never written to the raw sources.
             if (GameEvents.DerivedStats.Any)
                 foreach (var run in GameEvents.DerivedStats.For(player)) run(player, stats);
             int remoraDamage = GetIn(stats, Stat.RemoraLinkGrantsDamagePlusPctWhenOnFullLife);
             if (remoraDamage != 0 && CountsAsFullLife(player.PlayerLife, player.PlayerMaxLife, stats))
                 AddTo(stats, Stat.DamagePlusPct, remoraDamage);
-            DynamicScalingStats.ApplyActiveBuffStats(player, stats, AreaTime(player));
             ComputeStatSnapshotTail(PlayerTailInputs(player, stats), StatSnapshotStage.Offence);
         });
         Step(PlayerStatStep.TailCritical, (player, stats, _) =>

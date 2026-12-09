@@ -210,7 +210,8 @@ ignoring attribute alignment, as the wiki describes; the item remains modifiable
 He can also drop `Hextoad Support` (~6%), `Hexpass Support` (~10%) and `The Endless Darkness` divination card. Defeating
 him has a 50% chance to drop a high-value corpse item (Perfect/Regular/Imperfect at 20%/30%/50%), restricted to corpse
 items worth 1000+ Tribute; corpse-item support is not implemented. The Unlight Altar spawns after the kill and grants or
-changes the character's Bloodline Ascendancy to the Nameless Bloodline; the server has no Bloodline system yet.
+changes the character's Bloodline Ascendancy to the Nameless Bloodline (the server's altar rules are in
+[ascendancies](ascendancies.md)).
 
 The item system already has all four unique definitions and both support gems, so the server rolls the four uniques and
 the two gems/card directly (`ItemDrops.KingInMists`). Corpse items and the altar are documented as open.
@@ -363,7 +364,7 @@ Open: the phase-trigger confirmation (`0x1b1` life trace vs the branch's 50% gat
 returns for a later ritual or stays broken, exact central-shrine state timing, blood/caustic ground objects, the Ritual
 imprisonment/maim movement rule, the portal's click interaction, exact maze route/wisp curve, Branching
 Affliction/Shadow Surge/Mystic Miasma damage over time, a half-finished maze after death/logout, monster energy shield,
-corpse items, the Unlight Altar and Bloodline, exact AI/cooldown timings, and native animation capture for the remaining
+corpse items, exact AI/cooldown timings, and native animation capture for the remaining
 actions. The arena's own `EndQuestFlags`/`StartQuestFlags` and the War for the Wildwood quest are not
 wired to the fragment yet.
 

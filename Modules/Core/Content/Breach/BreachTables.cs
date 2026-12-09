@@ -390,7 +390,7 @@ public static class BreachTables
     // ---- Shared world & drop helpers ---------------------------------------------------------------------------------
 
     public static byte AreaLevel(Player player) =>
-        (byte)Math.Clamp(MapRunOf(player) is { Area.Level: > 0 } map ? map.Area.Level : ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
+        (byte)Math.Clamp(MapRunOf(player) is { Area.Level: > 0 } map ? map.Area.Level : ServerLevels.PlayedLevel(player.Layout.Id, player.Seed), 1, 100);
 
     public static bool Current(Player player) => player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;
 
@@ -403,9 +403,12 @@ public static class BreachTables
             await Send(members[i], message.ToArray(), i == 0 ? log : null);
     }
 
-    public static async Task DropGroundItem(Player player, (int X, int Y) near, Item item, string log)
+    public static Task DropGroundItem(Player player, (int X, int Y) near, Item item, string log) =>
+        DropGroundItem(player, near, item, log, resolved: false);
+
+    public static async Task DropGroundItem(Player player, (int X, int Y) near, Item item, string log, bool resolved)
     {
-        var at = player.Layout.Near(near);
+        var at = resolved ? near : player.Layout.Near(near);
         var ground = new WorldItemObject(at.X, at.Y, item);
         uint id = player.Instance.Ground.Add(ground, player);
         await SendGroundItem(player, id, ground, log, justDropped: true);
