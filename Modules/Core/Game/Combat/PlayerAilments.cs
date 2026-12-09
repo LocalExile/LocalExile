@@ -449,9 +449,8 @@ public static partial class Game
             && !GameServer.Core.World.RandomRolls.Chance(Player(Stat.AvoidBleedPct) + critAvoid, 100, player.IncomingHitRandom))
         {
             double more = Math.Max(0, 1 + effects[Stat.BleedingDamagePlusPct] / 100.0);
-            int bleedFinal = effects.Ids.ContainsKey(Stat.MonsterBleedingDamagePlusPctFinal) || hasInnatePenalties
-                ? effects[Stat.MonsterBleedingDamagePlusPctFinal]
-                : (m.Hostile ? MonsterModEffects.InnateBleedingDamageFinalPct : 0);
+            int bleedFinal = effects[Stat.MonsterBleedingDamagePlusPctFinal]
+                + (m.Hostile && !hasInnatePenalties ? MonsterModEffects.InnateBleedingDamageFinalPct : 0);
             double seconds = Ailments.BleedDurationSeconds
                 * Math.Max(0, 1 + effects[Stat.BaseBleedDurationPlusPct] / 100.0);
             player.IncomingAilments.ApplyBleed(now, physical * 0.70 * more
@@ -466,9 +465,8 @@ public static partial class Game
             && !GameServer.Core.World.RandomRolls.Chance(Player(Stat.AvoidPoisonPct) + critAvoid, 100, player.IncomingHitRandom))
         {
             double more = Math.Max(0, 1 + effects[Stat.BasePoisonDamagePlusPct] / 100.0);
-            int poisonFinal = effects.Ids.ContainsKey(Stat.MonsterPoisonDamagePlusPctFinal) || hasInnatePenalties
-                ? effects[Stat.MonsterPoisonDamagePlusPctFinal]
-                : (m.Hostile ? MonsterModEffects.InnatePoisonDamageFinalPct : 0);
+            int poisonFinal = effects[Stat.MonsterPoisonDamagePlusPctFinal]
+                + (m.Hostile && !hasInnatePenalties ? MonsterModEffects.InnatePoisonDamageFinalPct : 0);
             double seconds = (skillPoisonSeconds > 0 ? skillPoisonSeconds : Ailments.PoisonDurationSeconds)
                 * Math.Max(0, 1 + effects[Stat.BasePoisonDurationPlusPct] / 100.0);
             player.IncomingAilments.ApplyPoison(now, poisonBase * 0.30 * more
