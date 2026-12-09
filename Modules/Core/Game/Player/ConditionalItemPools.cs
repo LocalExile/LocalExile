@@ -80,7 +80,9 @@ public static partial class Game
                 || player.RighteousFire is { } rf && RighteousFireOwnerCurrentLocked(player, rf)
                 || FlameTouchedActive(player)),
             ["_while_chilled"] = ailments.Chill > 0,
+            ["_while_chilled_or_frozen"] = ailments.Chill > 0 || ailments.Freeze,
             ["_while_frozen"] = ailments.Freeze, ["_while_shocked"] = ailments.Shock > 0,
+            ["_while_do_not_have_iron_reflexes"] = lowLifeSources.GetValueOrDefault(Stat.KeystoneIronReflexes) == 0,
             ["_while_blinded"] = alive && player.ResourceEffectsState is ResourceEffectsState blindOwner
                 && ResourceEffectsCurrent(player, blindOwner) && blindOwner.PlayerBlind.Read(now).Less > 0,
             ["_while_fortified"] = fortification.Current > 0,
@@ -97,6 +99,10 @@ public static partial class Game
         foreach (var (key, value) in ConditionalRings(EquipmentForStats(player), activeRings).Flags) flags[key] = value;
         flags["_while_you_have_fortify"] = flags["_while_fortified"];
         flags[StatConditions.UsingPride] = reservationSnapshot.Auras.Any(static aura => aura.EffectId == "Pride");
+        int pStr = player.Pools.Strength, pDex = player.Pools.Dexterity, pInt = player.Pools.Intelligence;
+        int topAttr = Math.Max(pStr, Math.Max(pDex, pInt));
+        int secondAttr = pStr == topAttr ? Math.Max(pDex, pInt) : pDex == topAttr ? Math.Max(pStr, pInt) : Math.Max(pStr, pDex);
+        flags["_while_two_highest_attributes_equal"] = topAttr > 0 && topAttr == secondAttr;
         // The uniques spell the life/mana states with "when"; the same state answers both keys.
         foreach (var (when, whileKey) in WhenFlags) flags[when] = flags[whileKey];
         var weapons = WeaponProfileFor(player);
@@ -107,6 +113,7 @@ public static partial class Game
         flags["_while_wielding_bow"] = weapons.Bow;
         flags["_while_holding_bow"] = weapons.Bow;
         flags["_while_wielding_wand"] = weapons.Wand;
+        flags["_while_wielding_mace_sceptre_staff"] = weapons.Mace || weapons.Staff;
         bool utilityFlask = (player.UtilityFlaskEffects.ActiveAt(now)
                 || HasMagebloodActiveFlask(player, lowLifeSources))
             && !UtilityFlasksDisabled(player, lowLifeSources);
@@ -114,6 +121,7 @@ public static partial class Game
         flags["_while_using_flask"] = flags["_during_flask_effect"] = flags[StatConditions.DuringAnyFlaskEffect] = flask;
         flags["_if_affected_by_no_flasks"] = !flask;
         flags["_while_affected_by_a_mana_flask"] = alive && player.FlaskEffects.AnyMana;
+        flags["_while_under_effect_of_life_or_mana_flask"] = alive && (player.FlaskEffects.AnyLife || player.FlaskEffects.AnyMana);
         // The raw gear snapshot already collected above retains each nearby modifier under its original id.
         if (lowLifeSources.ContainsKey(Stat.AttackSpeedPlusPctIfRareOrUniqueEnemyNearby)
             || lowLifeSources.ContainsKey(Stat.CriticalStrikeMultiplierPlusIfRareOrUniqueEnemyNearby)
@@ -295,7 +303,7 @@ public static partial class Game
         StatConditions.UsedMovementSkill, StatConditions.UsedDash,
         StatConditions.UsedFireSkill, StatConditions.UsedColdSkill, StatConditions.UsedVaalSkill, StatConditions.UsedRetaliation,
         StatConditions.UsedRubyFlask, StatConditions.UsedSapphireFlask, StatConditions.UsedTopazFlask,
-        StatConditions.UsedAmethystFlask, StatConditions.ChangedStance,
+        StatConditions.UsedAmethystFlask, StatConditions.UsedLifeFlask, StatConditions.ChangedStance,
         StatConditions.GainedFrenzyCharge, StatConditions.GainedPowerCharge, StatConditions.GainedEnduranceCharge,
         // Hit outcomes (RecordHit/RecordCriticalOutcome), mine detonation; the curse casts come from the constructor.
         StatConditions.NonCrit, StatConditions.Crit8Seconds, StatConditions.DetonatedMine,
