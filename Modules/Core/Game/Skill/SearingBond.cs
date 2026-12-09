@@ -36,7 +36,7 @@ public static partial class Game
 
     internal static Task TickSearingBondDamage(Player player) => SearingBondTargets.TryGetValue(player.Area, out var targets)
         ? TickStrongestDots(player, targets, SearingBondBurns.GetOrCreateValue,
-            (monster, now) => MonsterDotTaken(monster, DamageType.Fire, now), "dies from Searing Bond")
+            (monster, now) => MonsterDotTaken(monster, DamageType.Fire, now), "dies from Searing Bond", DamageType.Fire)
         : Task.CompletedTask;
 
     static double SearingBondDps(SearingBondSource source, IReadOnlyDictionary<uint, int> caster,

@@ -590,8 +590,10 @@ public static partial class Game
                 int siphoning = Accrue(exposure.Siphoning, ref carry.Siphoning);
                 int damage = ActorScale.Saturate((long)fire + cold + chaos + physical + desecrated + wallPrimary + wallSecondary + siphoning);
                 if (damage == 0) continue;
+                uint lifeBefore = monster.Life;
+                uint shieldBefore = CaptureMonsterShieldForDotLocked(area, monster);
                 int lifeDamage = AbsorbMonsterEnergyShieldLocked(area, monster, damage, ActorScale.Saturate((long)chaos + desecrated), at);
-                if (lifeDamage <= 0) continue;
+                if (lifeDamage <= 0 && !GameEvents.MonsterDamageOverTime.Any) continue;
                 int groundDamage = Math.Max(Math.Max(physical, desecrated), Math.Max(fire, Math.Max(cold, chaos)));
                 var source = (siphoning > Math.Max(groundDamage, Math.Max(wallPrimary, wallSecondary)) ? exposure.Siphoning
                     : wallSecondary >= wallPrimary && wallSecondary > groundDamage ? exposure.WallSecondary
@@ -600,6 +602,13 @@ public static partial class Game
                     : physical > Math.Max(fire, Math.Max(cold, chaos)) ? exposure.Physical
                     : fire >= cold && fire >= chaos ? exposure.Fire : cold >= chaos ? exposure.Cold : exposure.Chaos)!.Source;
                 var player = source.Player;
+                if (lifeDamage <= 0)
+                {
+                    ReportGroundDotsLocked(player, id, monster, exposure, physical, fire, cold,
+                        ActorScale.Saturate((long)chaos + desecrated), wallPrimary, wallSecondary, siphoning,
+                        lifeBefore, shieldBefore, at);
+                    continue;
+                }
                 var (life, stage) = TakeOwnerDamageLocked(player, monster, lifeDamage);
                 monster.Life = life;
                 monster.Aggro = life > 0;
@@ -619,6 +628,58 @@ public static partial class Game
                 }
                 else if (!player.Connection.LockstepClient)
                     source.World(id, InstanceProtocol.LifeUpdate(id, life));
+                if (GameEvents.MonsterDamageOverTime.Any)
+                    ReportGroundDotsLocked(player, id, monster, exposure, physical, fire, cold,
+                        ActorScale.Saturate((long)chaos + desecrated), wallPrimary, wallSecondary, siphoning,
+                        lifeBefore, shieldBefore, at);
+            }
+        }
+
+        static void ReportGroundDotsLocked(Player player, uint id, SpawnedMonster monster, GroundExposure exposure,
+            int physical, int fire, int cold, int chaos, int wallPrimary, int wallSecondary, int siphoning,
+            uint lifeBefore, uint shieldBefore, double at)
+        {
+            Span<int> byType = stackalloc int[5];
+            byType[(int)DamageType.Physical] = physical;
+            byType[(int)DamageType.Fire] = fire;
+            byType[(int)DamageType.Cold] = cold;
+            byType[(int)DamageType.Chaos] = chaos;
+            static void AddExtra(Span<int> totals, DamageGround? g, int amount)
+            {
+                if (g is not null && amount > 0) totals[(int)g.Type] = ActorScale.Saturate((long)totals[(int)g.Type] + amount);
+            }
+            AddExtra(byType, exposure.WallPrimary, wallPrimary);
+            AddExtra(byType, exposure.WallSecondary, wallSecondary);
+            AddExtra(byType, exposure.Siphoning, siphoning);
+
+            long sum = 0;
+            int lastPositive = -1;
+            for (int i = 0; i < 5; i++)
+            {
+                if (byType[i] > 0) { sum += byType[i]; lastPositive = i; }
+            }
+            if (sum <= 0) return;
+
+            int lifeLost = (int)Math.Min(int.MaxValue, Math.Max(0L, (long)lifeBefore - monster.Life));
+            int shieldLost = shieldBefore > 0
+                ? (int)Math.Min(int.MaxValue, Math.Max(0L, (long)shieldBefore - MonsterEnergyShieldOf(monster).Current))
+                : 0;
+            bool killed = lifeBefore > 0 && monster.Life == 0;
+            long acc = 0;
+            int prevLife = 0, prevShield = 0;
+            for (int i = 0; i <= lastPositive; i++)
+            {
+                int amt = byType[i];
+                if (amt <= 0) continue;
+                acc += amt;
+                int nextLife = i == lastPositive ? lifeLost : (int)Math.Round(lifeLost * ((double)acc / sum));
+                int nextShield = i == lastPositive ? shieldLost : (int)Math.Round(shieldLost * ((double)acc / sum));
+                GameEvents.RunMonsterDamageOverTime(new MonsterDamageOverTime(
+                    player, id, monster, (DamageType)i, amt,
+                    nextLife - prevLife, nextShield - prevShield,
+                    killed && i == lastPositive, at));
+                prevLife = nextLife;
+                prevShield = nextShield;
             }
         }
     }
