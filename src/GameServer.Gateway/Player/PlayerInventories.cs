@@ -566,74 +566,102 @@ public sealed partial class PlayerInventories
         return result is { } r ? (r.Item, r.HeldNow) : null;
     }
 
+    /// <summary>
+    /// <see cref="Socket"/> for an item kept outside the character (in a stash tab): <paramref name="host"/> is that
+    /// item and <paramref name="store"/> saves its changed copy before the cursor changes (throw to refuse). Run it in
+    /// <c>Saves.Atomically</c> with the store's own save.
+    /// </summary>
+    public (InventoryItem Item, InventoryItem HeldBefore, InventoryItem? HeldNow)? SocketInto(InventoryItem host, int socket,
+        Func<Item, Shape?> shapeOf, Func<uint> newId, Action<InventoryItem> store, out string why)
+    {
+        (InventoryItem, InventoryItem, InventoryItem?)? result;
+        lock (_lock) result = SocketLocked(() => (host, ""), store, socket, shapeOf, newId, out why, null, false);
+        if (result is not null) Persist();
+        return result;
+    }
+
     (InventoryItem Item, InventoryItem HeldBefore, InventoryItem? HeldNow)? SocketCore(byte row, uint itemId, int socket,
         Func<Item, Shape?> shapeOf, Func<uint> newId, out string why, Item? incoming = null, bool preview = false)
     {
         lock (_lock)
         {
-            why = "";
             if (row == MercenaryTemporary) { why = "temporary mercenary gear is locked"; return null; }
-            var cursor = ItemsIn(Cursor);
-            if (incoming is null && cursor.Count == 0) { why = "nothing held"; return null; }
-            if (incoming is not null && cursor.Count != 0) { why = "something is held"; return null; }
-            var held = incoming is null ? cursor[0] : new InventoryItem(0, 0, 0, incoming);
-            var heldShape = shapeOf(held.Item);
-            var heldClass = heldShape?.Class;
             var items = ItemsIn(row);
-            int at = items.FindIndex(i => i.Id == itemId);
-            if (at < 0) { why = "no such item"; return null; }
-            if (_offered.ContainsKey(itemId)) { why = "offered for sale"; return null; }
-            var item = items[at];
-            if (item.Item.MercenaryLocked) { why = "locked mercenary gear cannot be modified"; return null; }
-            if (socket < 0 || socket >= item.Item.Sockets.Count) { why = "no such socket"; return null; }
-            var sockets = item.Item.Sockets.ToList();
-            var colour = sockets[socket].Colour;
-            if (colour == SocketColour.Abyss)
-            {
-                if (heldClass != "AbyssJewel") { why = "an Abyss socket requires an Abyss jewel"; return null; }
-            }
-            else if (colour == SocketColour.Delve)
-            {
-                if (heldShape?.IsFossil != true) { why = "a Delve socket requires a Fossil"; return null; }
-                if (item.Item.StackSize > 1) { why = "split the resonator stack before socketing a Fossil"; return null; }
-                for (int i = 0; i < sockets.Count; i++)
-                    if (i != socket && sockets[i].Gem?.TypeHash == held.Item.TypeHash)
-                    { why = "cannot socket identical Fossils into the same Resonator"; return null; }
-                if (held.Item.StackSize > 1 && sockets[socket].Gem is not null)
-                { why = "cannot swap a stack of Fossils into an occupied socket"; return null; }
-            }
-            else if (heldClass is not ("Active Skill Gem" or "Support Skill Gem"))
-            {
-                why = "the held item is not a gem";
-                return null;
-            }
-            if ((heldClass is "Active Skill Gem" or "Support Skill Gem") && !held.Item.Corrupted
-                && shapeOf(item.Item)?.RequiresCorruptedGems == true)
-            {
-                why = "this item can only socket corrupted gems";
-                return null;
-            }
-            var old = sockets[socket].Gem;
-            if (preview) return (item, held, old is null ? null : new InventoryItem(0, 0, 0, old));
-            bool splitStack = incoming is null && colour == SocketColour.Delve && held.Item.StackSize > 1;
-            sockets[socket] = sockets[socket] with { Gem = splitStack ? held.Item with { StackSize = 1 } : held.Item };
-            items[at] = item with { Item = item.Item with { Sockets = sockets } };
-            _gemSourceLifetimes.RetireSocket(item.Id, socket);
-            InventoryItem? now;
-            if (splitStack)
-            {
-                now = held with { Item = held.Item with { StackSize = (ushort)(held.Item.StackSize - 1) } };
-                cursor[0] = now;
-            }
-            else
-            {
-                if (incoming is null) cursor.RemoveAt(0);
-                _heldFrom = null;
-                now = old is null ? null : new InventoryItem(newId(), 0, 0, old);
-                if (now is not null) cursor.Add(now);
-            }
-            return (items[at], held, now);
+            return SocketLocked(() =>
+                {
+                    int at = items.FindIndex(i => i.Id == itemId);
+                    return at < 0 ? (null, "no such item") : _offered.ContainsKey(itemId) ? (null, "offered for sale") : (items[at], "");
+                },
+                changed =>
+                {
+                    items[items.FindIndex(i => i.Id == changed.Id)] = changed;
+                    _gemSourceLifetimes.RetireSocket(changed.Id, socket);
+                }, socket, shapeOf, newId, out why, incoming, preview);
         }
+    }
+
+    // The socket rules and the cursor change, under _lock: find gives the host or why not, store keeps its new copy.
+    (InventoryItem Item, InventoryItem HeldBefore, InventoryItem? HeldNow)? SocketLocked(Func<(InventoryItem? Host, string Why)> find,
+        Action<InventoryItem> store, int socket, Func<Item, Shape?> shapeOf, Func<uint> newId, out string why, Item? incoming, bool preview)
+    {
+        why = "";
+        var cursor = ItemsIn(Cursor);
+        if (incoming is null && cursor.Count == 0) { why = "nothing held"; return null; }
+        if (incoming is not null && cursor.Count != 0) { why = "something is held"; return null; }
+        var held = incoming is null ? cursor[0] : new InventoryItem(0, 0, 0, incoming);
+        var heldShape = shapeOf(held.Item);
+        var heldClass = heldShape?.Class;
+        var (found, missing) = find();
+        if (found is not { } item) { why = missing; return null; }
+        if (item.Item.MercenaryLocked) { why = "locked mercenary gear cannot be modified"; return null; }
+        if (socket < 0 || socket >= item.Item.Sockets.Count) { why = "no such socket"; return null; }
+        var sockets = item.Item.Sockets.ToList();
+        var colour = sockets[socket].Colour;
+        if (colour == SocketColour.Abyss)
+        {
+            if (heldClass != "AbyssJewel") { why = "an Abyss socket requires an Abyss jewel"; return null; }
+        }
+        else if (colour == SocketColour.Delve)
+        {
+            if (heldShape?.IsFossil != true) { why = "a Delve socket requires a Fossil"; return null; }
+            if (item.Item.StackSize > 1) { why = "split the resonator stack before socketing a Fossil"; return null; }
+            for (int i = 0; i < sockets.Count; i++)
+                if (i != socket && sockets[i].Gem?.TypeHash == held.Item.TypeHash)
+                { why = "cannot socket identical Fossils into the same Resonator"; return null; }
+            if (held.Item.StackSize > 1 && sockets[socket].Gem is not null)
+            { why = "cannot swap a stack of Fossils into an occupied socket"; return null; }
+        }
+        else if (heldClass is not ("Active Skill Gem" or "Support Skill Gem"))
+        {
+            why = "the held item is not a gem";
+            return null;
+        }
+        if ((heldClass is "Active Skill Gem" or "Support Skill Gem") && !held.Item.Corrupted
+            && shapeOf(item.Item)?.RequiresCorruptedGems == true)
+        {
+            why = "this item can only socket corrupted gems";
+            return null;
+        }
+        var old = sockets[socket].Gem;
+        if (preview) return (item, held, old is null ? null : new InventoryItem(0, 0, 0, old));
+        bool splitStack = incoming is null && colour == SocketColour.Delve && held.Item.StackSize > 1;
+        sockets[socket] = sockets[socket] with { Gem = splitStack ? held.Item with { StackSize = 1 } : held.Item };
+        var changed = item with { Item = item.Item with { Sockets = sockets } };
+        store(changed);
+        InventoryItem? now;
+        if (splitStack)
+        {
+            now = held with { Item = held.Item with { StackSize = (ushort)(held.Item.StackSize - 1) } };
+            cursor[0] = now;
+        }
+        else
+        {
+            if (incoming is null) cursor.RemoveAt(0);
+            _heldFrom = null;
+            now = old is null ? null : new InventoryItem(newId(), 0, 0, old);
+            if (now is not null) cursor.Add(now);
+        }
+        return (changed, held, now);
     }
 
     /// <summary>Takes the gem out of socket <paramref name="socket"/> onto the (empty) cursor. Returns the item as it is
@@ -645,30 +673,54 @@ public sealed partial class PlayerInventories
         return result;
     }
 
+    /// <summary><see cref="Unsocket"/> for an item kept outside the character (in a stash tab), as
+    /// <see cref="SocketInto"/>.</summary>
+    public (InventoryItem Item, InventoryItem Held)? UnsocketFrom(InventoryItem host, int socket, Func<uint> newId,
+        Action<InventoryItem> store, out string why)
+    {
+        (InventoryItem, InventoryItem)? result;
+        lock (_lock) result = UnsocketLocked(() => (host, ""), store, socket, newId, out why);
+        if (result is not null) Persist();
+        return result;
+    }
+
     (InventoryItem Item, InventoryItem Held)? UnsocketCore(byte row, uint itemId, int socket, Func<uint> newId, out string why)
     {
         lock (_lock)
         {
-            why = "";
             if (row == MercenaryTemporary) { why = "temporary mercenary gear is locked"; return null; }
-            var cursor = ItemsIn(Cursor);
-            if (cursor.Count > 0) { why = "something is held"; return null; }
             var items = ItemsIn(row);
-            int at = items.FindIndex(i => i.Id == itemId);
-            if (at < 0) { why = "no such item"; return null; }
-            if (_offered.ContainsKey(itemId)) { why = "offered for sale"; return null; }
-            var item = items[at];
-            if (item.Item.MercenaryLocked) { why = "locked mercenary gear cannot be modified"; return null; }
-            if (socket < 0 || socket >= item.Item.Sockets.Count || item.Item.Sockets[socket].Gem is not { } gem) { why = "no gem in that socket"; return null; }
-            var sockets = item.Item.Sockets.ToList();
-            sockets[socket] = sockets[socket] with { Gem = null };
-            items[at] = item with { Item = item.Item with { Sockets = sockets } };
-            _gemSourceLifetimes.RetireSocket(item.Id, socket);
-            _heldFrom = null;
-            var held = new InventoryItem(newId(), 0, 0, gem);
-            cursor.Add(held);
-            return (items[at], held);
+            return UnsocketLocked(() =>
+                {
+                    int at = items.FindIndex(i => i.Id == itemId);
+                    return at < 0 ? (null, "no such item") : _offered.ContainsKey(itemId) ? (null, "offered for sale") : (items[at], "");
+                },
+                changed =>
+                {
+                    items[items.FindIndex(i => i.Id == changed.Id)] = changed;
+                    _gemSourceLifetimes.RetireSocket(changed.Id, socket);
+                }, socket, newId, out why);
         }
+    }
+
+    (InventoryItem Item, InventoryItem Held)? UnsocketLocked(Func<(InventoryItem? Host, string Why)> find,
+        Action<InventoryItem> store, int socket, Func<uint> newId, out string why)
+    {
+        why = "";
+        var cursor = ItemsIn(Cursor);
+        if (cursor.Count > 0) { why = "something is held"; return null; }
+        var (found, missing) = find();
+        if (found is not { } item) { why = missing; return null; }
+        if (item.Item.MercenaryLocked) { why = "locked mercenary gear cannot be modified"; return null; }
+        if (socket < 0 || socket >= item.Item.Sockets.Count || item.Item.Sockets[socket].Gem is not { } gem) { why = "no gem in that socket"; return null; }
+        var sockets = item.Item.Sockets.ToList();
+        sockets[socket] = sockets[socket] with { Gem = null };
+        var changed = item with { Item = item.Item with { Sockets = sockets } };
+        store(changed);
+        _heldFrom = null;
+        var held = new InventoryItem(newId(), 0, 0, gem);
+        cursor.Add(held);
+        return (changed, held);
     }
 
     /// <summary>The gems socketed in the items of <see cref="SocketedGemRows"/>, in row and socket order.</summary>
