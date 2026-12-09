@@ -261,7 +261,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Caster Mastery opens nearby chests on spell cast and grants Power Charges while channelling a spell.
   Chaos Mastery takes its share of maximum Life and Energy Shield on Chaos skill use, keeping 1 Life.
   Reservation Mastery's increased duration applies to non-curse aura skills.
-  Mace Mastery's double damage chance applies to attacks that take longer than 1 second.
+  Mace Mastery's double damage chance applies to the default attack and area attack skills that take longer than
+  1 second; Molten Strike's melee hit, totem, mirage warrior and projectile attacks do not roll it yet.
   Mace Mastery crushes enemies on hit with maces and sceptres.
   Stun Mastery grants Adrenaline when you are stunned, for a time scaled by the stun duration.
   Stun Mastery stops hits against you from being critical strikes if you were stunned recently.
@@ -275,11 +276,13 @@ Part of [Status](../Status.md); what to build next in this area is in
   Evasion and Energy Shield Mastery grants its Evasion Rating for 2 seconds after Energy Shield recharge starts.
   Retaliation Mastery raises Armour for each different retaliation skill used in the past 10 seconds.
   Physical Mastery's increased Physical Damage applies to hits of skills that cost Life, not their damage over time.
-  Cold Mastery makes enemies permanently take more damage for each second you froze them, up to 50%.
+  Cold Mastery makes enemies permanently take increased damage for each second you froze them, up to 50% per player.
   Curse Mastery hinders enemies you curse with 15% reduced Movement Speed.
   Mine Mastery makes each armed mine raise damage taken and lower damage dealt by enemies near it, up to 10%.
-  Elemental Mastery's chance to deal 300% of Physical Damage as a random element rolls on skill hits only.
-  Mace Mastery gives Culling Strike to melee and area hits that stun, not yet to projectile hits.
+  Elemental Mastery's chance to deal 300% of Physical Damage as a random element rolls on each hit that picks a random
+  element (attacks, skill, totem and mirage hits), not on kill explosions or warcries.
+  Mace Mastery gives Culling Strike to stunning hits of the default attack and area attack skills, not yet to Molten
+  Strike's melee hit, totem, mirage warrior or projectile hits.
   Stun Mastery has a 25% chance to stun nearby enemies when you are stunned.
 - Life recovery that outpaces Righteous Fire, damaging ailments, ground degeneration or Blood Rage keeps Full Life.
   Righteous Fire and the damaging ailments are not checked in game yet.
