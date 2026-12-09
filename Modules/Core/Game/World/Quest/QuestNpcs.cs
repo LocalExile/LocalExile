@@ -148,6 +148,21 @@ public static partial class Game
         }
     }
 
+    // The boss turned into the NPC that appeared (Quests.AppearsRule.ReplacesBody: Piety, the Abomination): its body leaves
+    // instead of lying under her, as BossForms.Finish removes a form's body.
+    static async Task RemoveReplacedBody(Player player, SpawnedMonster m)
+    {
+        var area = player.Area;
+        uint id = area.Monsters.FirstOrDefault(p => ReferenceEquals(p.Value, m)).Key;
+        if (id == 0 || !m.Dead) return;
+        m.CorpseConsumed = true;
+        area.Monsters.Remove(id);
+        player.Instance?.World?.MonsterOrigins.TryRemove(id, out _);
+        player.ReleaseCorpseBody(id, m);
+        foreach (var peer in player.Frames.Players()) peer.ReleaseCorpseBody(id, m);
+        await SendWorldRemoval(player, id, $"0x02bd {m.Label}'s body leaves: the NPC it turned into stands there");
+    }
+
     // A monster died: the NPCs that appear where it fell (Quests.AppearsRule: Sin beside each god).
     public static async Task QuestNpcsAppear(Player player,
         MonsterCatalog.Variety variety, (int X, int Y) at)

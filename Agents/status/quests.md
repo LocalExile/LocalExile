@@ -123,7 +123,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Acts 4, 5 and 6 (live 2026-10-30, seed 1, on the engine before the modules: a fresh Witch from `/quest_preset
   Act3Complete`, the campaign runner unattended; on the modules checked by the oracle, not yet with the client): a4q2
   (Voll, Deshret's Banner, the seal opens the Mines), a4q6 (Deshret's spirit, the book), a4q3 and a4q4 (Dialla at the
-  Rapture, Kaom, Daresso, both Eyes handed in), a4q5 (the Rapture Device, Piety in the Belly and her talk, the three
+  Rapture, Kaom, Daresso, both Eyes handed in), a4q5 (the Rapture Device, Piety in the Belly (the Abomination's body
+  leaves as she turns back) and her talk, the three
   guardians' organs in one click to open the Black Core), a4q1 (Malachai's second form at the second arena's boss point, the withered Dialla opening the Ascent,
   her reward), a5q1a (the Resonator), a5q1b, a5q3, a5q2, a5q4 (the Templar Courts door, Avarius → Innocence, Sin's talk,
   the arena shortcut after Innocence falls in that instance, burnt Oriath's exits to their own versions of the areas), a5q5 (Bannon, Utula), a5q7 (the relic cases, one click) and

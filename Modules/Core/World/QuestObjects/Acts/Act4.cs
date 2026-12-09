@@ -103,7 +103,7 @@ sealed class Act4 : Act
                 On.Exit(CrystalVeins, Belly1, "a4q1-DiallaOnTransformed"),
                 On.Seen(Belly2, Act4Monsters.PietyBeast, "a4q1-SeenPiety"),
                 On.Killed(Belly2, Act4Monsters.PietyBeast, "a4q1-KilledPiety"),
-                On.Appears(Belly2, Act4Monsters.PietyBeast, Act4Npcs.PietyBelly, "a4q5-QuestReceived"),
+                On.Appears(Belly2, Act4Monsters.PietyBeast, Act4Npcs.PietyBelly, "a4q5-QuestReceived", replacesBody: true),
                 new EnteredRule(Harvest, ["a4q1-KillGuardians"]) { Until = "a4q1-QuestComplete" },
                 On.Killed(Harvest, Act4Monsters.Doedre, "a4q1-KilledDoedre"),
                 On.Killed(Harvest, Act4Monsters.Maligaro, "a4q1-KilledMaligaro"),

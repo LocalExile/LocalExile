@@ -363,7 +363,11 @@ public static partial class Game
             await Send(player, InstanceChat.ChatLine($"Atlas: {name} unlocked."),
                 $"0x0017 Voidstone slot {stone.Slot} from {m.Label}");
         }
-        if (QuestsOf(player).AppearOnKill(area, variety.Id).Count > 0) await QuestNpcsAppear(player, variety, at);
+        if (QuestsOf(player).AppearOnKill(area, variety.Id) is { Count: > 0 } appearing)
+        {
+            await QuestNpcsAppear(player, variety, at);
+            if (appearing.Any(r => r.ReplacesBody)) await RemoveReplacedBody(player, m);
+        }
         string? next = area == BossForms.MaelstromArea && variety.Id == BossForms.MaelstromFirst
             ? BossForms.MaelstromSecond : QuestsOf(player).SecondForm(area, variety.Id);
         if (next is not null && Monsters.Find(next) is { Supported: true } form && form.Id == next)
