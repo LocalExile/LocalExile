@@ -2151,7 +2151,6 @@ public static class ExpeditionBosses
         var player = InGame.Keys.FirstOrDefault(c => ReferenceEquals(c.Instance, instance) && !c.Closed && !c.LeavingArea && c.Connection.PlayerSent);
         string? defeatFlag = null;
         string? factionId = null;
-        string? rerollId = null;
         string bossTitle = "";
         List<uint> addsToClear = [];
 
@@ -2163,7 +2162,6 @@ public static class ExpeditionBosses
                 medved.Defeated = true;
                 defeatFlag = QfMedvedDefeated;
                 factionId = "Faction1"; // Druids of the Broken Circle
-                rerollId = "Metadata/Items/Currency/CurrencyExpeditionReroll1"; // Astragali
                 bossTitle = "Medved, Feller of Heroes";
                 addsToClear = [.. medved.Adds];
                 medved.Adds.Clear();
@@ -2173,7 +2171,6 @@ public static class ExpeditionBosses
                 vorana.Defeated = true;
                 defeatFlag = QfVoranaDefeated;
                 factionId = "Faction2"; // Black Scythe Mercenaries
-                rerollId = "Metadata/Items/Currency/CurrencyExpeditionReroll2"; // Exotic Coinage
                 bossTitle = "Vorana, Last to Fall";
                 addsToClear = [.. vorana.Adds];
                 vorana.Adds.Clear();
@@ -2188,7 +2185,6 @@ public static class ExpeditionBosses
                     await ActivateUhtredBeamsLocked(player, uhtred, 0);
                 defeatFlag = QfUhtredDefeated;
                 factionId = "Faction3"; // Order of the Chalice
-                rerollId = "Metadata/Items/Currency/CurrencyExpeditionReroll3"; // Scrap Metal
                 bossTitle = "Uhtred, Covetous Traitor";
                 addsToClear = [.. uhtred.Adds];
                 uhtred.Adds.Clear();
@@ -2204,7 +2200,6 @@ public static class ExpeditionBosses
                 olroth.Altar.States["visible"] = 1;
                 defeatFlag = QfOlrothDefeated;
                 factionId = "Faction4"; // Knights of the Sun
-                rerollId = "Metadata/Items/Currency/CurrencyExpeditionReroll4"; // Burial Medallion
                 bossTitle = "Olroth, Origin of the Fall";
                 addsToClear = [.. olroth.Adds];
                 olroth.Adds.Clear();
@@ -2235,7 +2230,7 @@ public static class ExpeditionBosses
             if (!ClientHasQuestFlag(member, defeatFlag))
                 await SetQuestFlags(member, [defeatFlag]);
         }
-        await AwardBossBonusRewardsAsync(player, state.Level, at, factionId!, rerollId!, bossTitle);
+        await AwardBossBonusRewardsAsync(player, state.Level, at, factionId!, bossTitle);
 
         if (varietyId == OlrothId)
             await BroadcastTellAsync(player, "Olroth, Origin of the Fall has been defeated! Approach the Verisium Altar to claim the Olroth Bloodline.");
@@ -2254,7 +2249,7 @@ public static class ExpeditionBosses
         : new LifePhaseGate([1, 1]);
 
     static async Task AwardBossBonusRewardsAsync(Player player, byte level, (int X, int Y) at,
-        string factionId, string rerollId, string bossTitle)
+        string factionId, string bossTitle)
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return;
         double leagueDropMult = Math.Max(0.0, LeagueFor(player).Rules.ItemDropMultiplier);
@@ -2281,7 +2276,7 @@ public static class ExpeditionBosses
         var drops = new List<Item>();
 
         // 2) Guaranteed reroll currency stack (2..4, scaled for Ruthless).
-        if (catalog.Find(rerollId) is { Supported: true } rerollType)
+        if (pools.Rerolls[fIdx] is { Supported: true } rerollType)
         {
             int stack = Math.Clamp((int)Math.Round((2 + rng.Next(3)) * leagueDropMult), 0, rerollType.MaxStack);
             if (stack > 0)
