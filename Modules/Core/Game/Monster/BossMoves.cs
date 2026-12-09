@@ -103,7 +103,8 @@ public static partial class BossMoves
         double stay = stats.GetValueOrDefault(Stat.BaseSkillEffectDuration) is > 0 and var ms ? ms / 1000d : row.StaySeconds;
         int pulses = row.Pulse > 0 ? (int)Math.Floor(Math.Max(0, stay - row.Seconds) / row.Pulse) : 0;
         double impactSeconds = Math.Max(0.1, stay - row.Seconds);
-        return (new(row.Seconds, row.Art, row.Art, impactSeconds, false), row.Radius, count, row.Spread, pulses, row.Pulse, row.Cooldown);
+        string? markerArt = RingsOf(id) is not null ? null : row.Art;
+        return (new(row.Seconds, markerArt, row.Art, impactSeconds, false), row.Radius, count, row.Spread, pulses, row.Pulse, row.Cooldown);
     }
 
     /// <summary>Where the other hazards of one use come up: scattered within <paramref name="spread"/> cells of the

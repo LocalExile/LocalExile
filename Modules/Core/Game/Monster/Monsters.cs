@@ -2582,7 +2582,7 @@ public static partial class Game
                     // The ring strikes of a ring layout (Brutus's spiked ground) are the field's own visual: only the
                     // centre strike lands the damaging area, so a target inside the field takes one hit, not one per spike.
                     var markerPayload = rings is not null && i > 0
-                        ? a with { Damage = DamagePacket.Empty, Debuffs = [], HitDebuffs = [] }
+                        ? a with { Damage = DamagePacket.Empty, Debuffs = [], HitDebuffs = [], Ground = null }
                         : a;
                     await PlaceMonsterMarker(player, id, m, markerPayload, strike, spots[i]);
                     for (int pulse = 1; pulse <= many.Pulses; pulse++)
