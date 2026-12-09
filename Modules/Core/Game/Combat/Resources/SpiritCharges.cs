@@ -30,15 +30,23 @@ public static partial class Game
         MarkPlayerStats(player, PlayerStatStep.SpiritCharges);
     }
 
-    static void SpiritChargeOnKill(Player player, double at)
+    /// <summary>One more Spirit Charge, up to the character's limit, its time starting again: what the effect rules'
+    /// "spirit_charge" calls on kill.</summary>
+    internal static void GainSpiritChargeLocked(Player player, double at)
     {
-        var stats = StatSourceValues(player);
-        int cap = SpiritChargeLimit(stats);
-        if (cap == 0 || !RandomRolls.Chance(stats.GetValueOrDefault(Stat.GainSpiritChargeOnKillPctChance), 100, AreaRng(player))) return;
+        int cap = SpiritChargeLimit(StatSourceValues(player));
+        if (cap == 0) return;
         var state = SpiritCharges.GetOrCreateValue(player);
         int held = at < state.Until ? state.Held : 0;
         state.Until = at + SpiritChargeSeconds;
         ChangeSpiritCharges(player, state, Math.Min(cap, held + 1), at);
+    }
+
+    static void SpiritChargeOnKill(Player player, double at)
+    {
+        var stats = StatSourceValues(player);
+        if (!RandomRolls.Chance(stats.GetValueOrDefault(Stat.GainSpiritChargeOnKillPctChance), 100, AreaRng(player))) return;
+        GainSpiritChargeLocked(player, at);
     }
 
     static void SpiritBurstOnSkillUse(Player player, (int X, int Y) aim, double at)

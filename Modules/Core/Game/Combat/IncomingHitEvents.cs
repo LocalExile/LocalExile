@@ -180,7 +180,8 @@ public static partial class Game
             OpenRetaliationWindows(player, blocked: false, now);
             QueueFlaskTrigger(player, FlaskEnchantments.Trigger.SavageHit);
         }
-        ChargesWhenHit(player, blocked, spell, critical);
+        ChargesWhenHit(player, blocked, spell, critical, attacker, stats, now, attacker?.ObjectId ?? 0,
+            attack && !projectile, (int)Math.Clamp(lifeDamage, 0, int.MaxValue), suppressed);
     }
 
     // The Reliquarian's Elevore: "Recover {0} Life when you Suppress Spell Damage" (recover_X_life_on_suppressing_spell),

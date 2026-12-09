@@ -92,6 +92,8 @@ public static partial class Game
                 ? "this warcry can only be triggered by Autoexertion" : "this spell can only be triggered by Automation";
         if (ItemEffectRules.Enabled && gem.WornGrant is { } grant && ItemEffectRules.MarkFamily(grant.EffectId) is not null)
             return "this mark is triggered by the granting item";
+        if (gem.WornGrant is { } worn && EffectRules.CarrierRuleFor(SkillCarrier, key => GolemStat(gem.Stats, key), worn.EffectId))
+            return "this skill is triggered by its item";
         if (ItemEffectRules.Enabled && gem.Supports.Any(s => s.Effect.Added.Contains(ActiveSkillTypeTriggered)
             && ItemEffectRules.Current.TriggersOnBlock(s.Stats)))
             return "this socketed spell triggers when you block";
@@ -106,19 +108,19 @@ public static partial class Game
             return "this skill can only be triggered; manual use is unavailable";
 
         // Remaining item/unique grants whose client.db ActiveSkill row is shared with a manually-cast skill.
-        if (gem.WornGrant is { } worn)
+        if (gem.WornGrant is { } wornGrant)
         {
-            if (worn.EffectId == JunBloodRageEffect)
+            if (wornGrant.EffectId == JunBloodRageEffect)
                 return "the granting item triggers Blood Rage when you kill an enemy";
-            if (worn.EffectId == JorrhastAnimateWeaponEffect)
+            if (wornGrant.EffectId == JorrhastAnimateWeaponEffect)
                 return "the granting item triggers Animate Weapon when you kill an enemy";
-            if (IsJudgementPayload(worn.EffectId))
+            if (IsJudgementPayload(wornGrant.EffectId))
                 return "this spell is triggered by Queen's Demand";
-            if (IsMoonbenderWarp(worn))
+            if (IsMoonbenderWarp(wornGrant))
                 return "Lightning Warp can only trigger on a hit with the granting weapon";
-            if (IsConsecrateGrant(worn))
+            if (IsConsecrateGrant(wornGrant))
                 return "Consecrate triggers on a critical hit against an enemy";
-            if (IsQueensHungerOffering(worn))
+            if (IsQueensHungerOffering(wornGrant))
                 return "this offering is triggered by The Queen's Hunger";
         }
         if (gem.Granted && gem.Stats.GetValueOrDefault(Stat.CastOnElementalSpellUsePct) > 0)

@@ -58,6 +58,7 @@ public static class MonsterRegeneration
             }
             Game.StepMonsterAurasForPlayersLocked(a, players, living, seconds, now);
             Game.StepMonsterGroundTrailsLocked(a, living, now);
+            Game.StepMonsterRulesLocked(a, living, now);
         }, every: EveryFrames, source: source);
     }
 

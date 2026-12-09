@@ -669,7 +669,7 @@ public static partial class Game
         if (extraMods is not null) mods = mods with { Effects = mods.Effects.Plus(extraMods.Effects) };
         if (!friendly && MapModsOf(player) is { } mapMods)
         {
-            if (MapMonsterEffects(mapMods) is { Count: > 0 } mapStats)
+            if (MapMonsterEffects(mapMods, LeagueFor(player)) is { Count: > 0 } mapStats)
                 mods = mods with { Effects = mods.Effects.Combine(mapStats) };
             // "Monsters are Immune to a random Status Ailment or Stun" (Maelstrom of Chaos): one each, picked at its spawn.
             if (mapMods.Get(Stat.MapMonstersImmuneToARandomStatusAilmentOrStun) > 0)
@@ -3783,6 +3783,7 @@ public static partial class Game
         }
         // Monster on-hit charge gains (of Frenzy, of Power, species charge-on-hit, of Enervation).
         MonsterChargesOnHitDealtLocked(player, id, m, spellHit, blocked, now, player.IncomingHitRandom);
+        MonsterHitRulesLocked(player, id, m, spellHit, monsterCritical, blocked, attackHit && !a.Ranged && !projectile, now);
         if (!blocked && a.GrantsFrenzyOnHit) GrantMonsterChargeLocked(player.Area, id, m, ChargeType.Frenzy, now);
         if (!blocked) LeechFromMonsterHit(m, now, damage, attackHit ? physicalDamage : 0,
             physicalDamage, Math.Max(0, damage - physicalDamage - chaosDamage));

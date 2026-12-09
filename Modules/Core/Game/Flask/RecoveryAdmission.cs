@@ -56,6 +56,8 @@ public static partial class Game
         }
         ApplyMinionRecoveryFlasksLocked(player, flask.Item, (byte)slot, use, recovery, local, character, now);
         // Sample the payer at accepted use, including a hybrid flask whose life recovery goes to a minion.
+        RaiseCombatEvent(player, new ChargeEvent.FlaskUse(flask.Id,
+            use.LifePerUse > 0 && use.ManaPerUse > 0 ? "hybrid" : use.LifePerUse > 0 ? "life" : "mana"));
         int chargeChance = use.ManaPerUse > 0 ? character(Stat.GainPowerChargeOnManaFlaskUsePctChance) : 0;
         if (chargeChance > 0 && RandomRolls.Chance(chargeChance, 100, AreaRng(player)))
             ChargesOf(player).Enqueue(new ChargeEvent.Grant(ChargeType.Power, 1,

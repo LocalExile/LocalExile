@@ -34,6 +34,18 @@ public static partial class Game
         return (ushort)813;
     }
 
+    internal static void GainAfterKillRecovery(Player player, ChargeEvent.Kill kill)
+    {
+        if (player.PlayerLife == 0) return;
+        if (EffectRules.Enabled)
+        {
+            EffectRules.RunAfterKillRecovery(player, kill);
+            if (EffectRules.GetRule("phasing_for_4_seconds_on_kill_%", Program.LeagueFor(player)) is null)
+                GainPhasingOnKill(player);
+        }
+        else GainPhasingOnKill(player);
+    }
+
     /// <summary>The charm's "X% chance to gain Phasing for 4 seconds on Kill": one roll per kill.</summary>
     public static void GainPhasingOnKill(Player player)
     {

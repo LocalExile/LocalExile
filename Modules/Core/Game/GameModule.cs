@@ -64,7 +64,8 @@ public sealed class GameModule : IModule, IDisposable
     {
         // The catalogs the others read first. The HardMode data set waits for its first player (Rules.LoadHardModeData).
         Rules.LoadSettingsData();
-        ItemEffectRules.Validate(GameData.Current);
+        ModScaling.LoadClientTable();
+        EffectRules.Validate(GameData.Current);
         // The catalogs the rules share (Settings.cs and the systems' own files), each after the ones it reads.
         Rules.Monsters = new();
         Rules.Packs = new();
@@ -173,8 +174,9 @@ public sealed class GameModule : IModule, IDisposable
     /// <inheritdoc/>
     public void Load(IModuleContext module)
     {
-        GameData.Validating.Add(module.Manifest.Id, ItemEffectRules.Validate);
+        GameData.Validating.Add(module.Manifest.Id, EffectRules.Validate);
         LoadData();
+        module.Lifetime.Own(ModFxData.Install(module.Manifest.Id));
         Rules.CombatLifetime = module.Lifetime;
         // Read once, before any area system starts: areas created from now on take this mode, and running areas keep
         // the snapshot they started with (AiTimingOptions).
@@ -661,6 +663,7 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
         Rules.ForgetSourceValues(player);
         Rules.EndAreaSporeguard(player);
         Rules.EndAreaVoltaxicBurst(player);
+        Rules.ForgetGrants(player);
         // The instance keeps its monsters as they are now, for the next connection (#12); the player's minions go with him.
         Rules.KeepInstanceMonsters(player);
     }

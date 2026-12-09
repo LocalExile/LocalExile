@@ -133,6 +133,12 @@ public static class Flasks
             get { lock (_lock) return _running.Count > 0; }
         }
 
+        /// <summary>Whether a recovery flask in flask bar slot <paramref name="slot"/> is currently active.</summary>
+        public bool ActiveInSlot(byte slot)
+        {
+            lock (_lock) return _running.Any(r => r.Remaining > Done && r.Effect.Slot == slot);
+        }
+
         /// <summary>Whether a running recovery effect restores mana, including a hybrid or a queued flask.</summary>
         public bool AnyMana
         {

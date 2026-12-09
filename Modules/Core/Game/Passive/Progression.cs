@@ -359,6 +359,7 @@ public static partial class Game
         sources = WithTinctures(player, sources);
         sources = WithAlchemistsGenius(player, sources);
         AddBannerAuraStats(player, sources);
+        sources = WithTimedBuffs(player, sources);
         AddWildSavageryStats(player, sources);
         AddPlayerSapStats(player, sources);
         AddGroundContactStats(player, sources);

@@ -5,6 +5,99 @@ using GameServer.Storage;
 
 sealed partial class ItemEffectRules
 {
+    internal static bool IsFastPathCandidate(GameDataStore.FxRuleRow row)
+    {
+        if (row.Id == "granted_mark") return true;
+        if (row.Status != "built" || row.Sources.Count == 0 || row.When.Count == 0 || row.Do.Count == 0)
+            return false;
+        string trigger = row.When[0].Trigger;
+        if (trigger == "kill_after_recovery") return false;
+        var firstDo = row.Do[0];
+        if (row.Do.All(d => (d.Action, d.Target) == ("charge", "self"))
+            && ChargeEvents.Contains(trigger)
+            && row.Sources.All(s => s.Kind == "stat")
+            && HasJsonProperty(firstDo.Args, "charge"))
+            return true;
+        if (row.Do.Count != 1) return false;
+        if (trigger == "kill" && firstDo.Action == "recover" && firstDo.Target == "self"
+            && row.Sources.All(s => s.Kind == "stat")
+            && IsEmptyJsonArray(firstDo.Timers)
+            && IsEmptyJsonObject(firstDo.TargetArgs)
+            && !HasJsonProperty(firstDo.Args, "does") && !HasJsonProperty(firstDo.Args, "unit")
+            && (!HasJsonProperty(firstDo.Value, "scale") || MatchesSafe(firstDo.Value, """{"from":"roll","per":"poison","scale":0.01}"""))
+            && (!HasJsonProperty(firstDo.Value, "per")
+                || MatchesSafe(firstDo.Value, """{"from":"roll","per":"level"}""")
+                || MatchesSafe(firstDo.Value, """{"from":"roll","per":"poison","scale":0.01}""")
+                || MatchesSafe(firstDo.Value, """{"from":"roll","per":"wither"}"""))
+            && (row.If.Count == 0 || (row.If.Count == 1
+                && row.If[0].Condition is "enemy_ignited_at_death" or "enemy_chilled_at_death" or "enemy_shocked_at_death"
+                    or "enemy_frozen_at_death" or "enemy_poisoned_at_death" or "enemy_cursed_at_death")))
+            return true;
+        if (trigger == "kill" && firstDo.Action == "remove" && firstDo.Target == "self"
+            && row.Sources.All(s => s.Kind == "stat")
+            && IsEmptyJsonArray(firstDo.Timers)
+            && HasJsonProperty(firstDo.Args, "pool") && !HasJsonProperty(firstDo.Args, "does")
+            && row.If.Count == 0)
+            return true;
+        if (trigger == "block" && row.Sources.All(s => s.Kind == "stat")
+            && ((firstDo.Action == "recover" && firstDo.Target == "self" && IsEmptyJsonArray(firstDo.Timers))
+                || (firstDo.Action == "buff" && firstDo.Target == "self")
+                || (firstDo.Action == "debuff" && firstDo.Target == "attacker"))
+            && row.If.All(c => c.Condition is "chance" or "skill_type" or "equipment"))
+            return true;
+        if (trigger == "kill" && firstDo.Action == "buff" && firstDo.Target == "self"
+            && MatchesSafe(firstDo.Args, """{"buff":"onslaught"}""")
+            && row.Sources.All(s => s.Kind == "stat")
+            && row.If.All(c => c.Condition is "chance" or "enemy_taunted"))
+            return true;
+        if (trigger == "hit" && firstDo.Action == "buff" && firstDo.Target == "self"
+            && MatchesSafe(firstDo.Args, """{"buff":"onslaught"}""")
+            && row.Sources.All(s => s.Kind == "stat")
+            && row.If.Count == 0)
+            return true;
+        if (trigger == "kill" && firstDo.Action == "buff" && firstDo.Target == "nearby_enemies"
+            && row.Sources.All(s => s.Kind == "stat"))
+            return true;
+        if (trigger == "hit" && firstDo.Action == "skill" && firstDo.Target == "enemy"
+            && MatchesSafe(firstDo.Args, """{"skill":"granted"}""")
+            && row.Sources.All(s => s.Kind == "skill")
+            && row.If.Any(c => c.Condition == "has_mark"))
+            return true;
+        if (trigger == "block" && firstDo.Action == "skill" && firstDo.Target == "attacker"
+            && MatchesSafe(firstDo.Args, """{"skill":"supported_socketed"}""")
+            && row.Sources.All(s => s.Kind == "skill"))
+            return true;
+        return false;
+    }
+
+    static bool HasJsonProperty(string json, string prop)
+    {
+        if (string.IsNullOrWhiteSpace(json) || json.Trim() == "{}") return false;
+        try { return JsonNode.Parse(json) is JsonObject obj && obj.ContainsKey(prop); }
+        catch (JsonException) { return false; }
+    }
+
+    static bool IsEmptyJsonArray(string json)
+    {
+        if (json == "[]" || json.Trim() == "[]") return true;
+        try { return JsonNode.Parse(json) is JsonArray { Count: 0 }; }
+        catch (JsonException) { return false; }
+    }
+
+    static bool IsEmptyJsonObject(string json)
+    {
+        if (json == "{}" || json.Trim() == "{}") return true;
+        try { return JsonNode.Parse(json) is JsonObject { Count: 0 }; }
+        catch (JsonException) { return false; }
+    }
+
+    static bool MatchesSafe(string json, string expected)
+    {
+        if (string.Equals(json, expected, StringComparison.Ordinal)) return true;
+        try { return JsonNode.DeepEquals(JsonNode.Parse(json), JsonNode.Parse(expected)); }
+        catch (JsonException) { return false; }
+    }
+
     // Compile once per world snapshot. Combat only sees resolved stat keys and typed values.
     void Compile(GameDataStore.FxRuleRow row, ChargeRuleLists charges)
     {

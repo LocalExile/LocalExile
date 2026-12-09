@@ -88,9 +88,12 @@ public static partial class Game
     /// <summary>Grants <paramref name="count"/> charges of <paramref name="type"/> to <paramref name="m"/>, capped by its maximum
     /// and lasting 10 s, and immediately syncs its temporary stats and client charge buff (refreshing duration even
     /// when already at max stacks).</summary>
-    public static void GrantMonsterChargeLocked(GameArea? area, uint id, SpawnedMonster m, ChargeType type, double now, int count = 1)
+    public static void GrantMonsterChargeLocked(GameArea? area, uint id, SpawnedMonster m, ChargeType type, double now, int count = 1) =>
+        GrantMonsterChargeLocked(area, id, m, type, now, count, allowFriendly: false);
+
+    public static void GrantMonsterChargeLocked(GameArea? area, uint id, SpawnedMonster m, ChargeType type, double now, int count, bool allowFriendly)
     {
-        if (count <= 0 || m.Dead || m.Life == 0 || !m.Hostile) return;
+        if (count <= 0 || m.Dead || m.Life == 0 || (!allowFriendly && !m.Hostile)) return;
         var state = GetOrCreateChargeState(m);
         double until = now + MonsterChargeDurationSeconds;
         int maximum = MonsterChargeMaximum(m, type);
@@ -161,7 +164,7 @@ public static partial class Game
 
         if (ItemEffectRules.Enabled)
         {
-            foreach (var (stat, type) in ItemEffectRules.Current.MonsterHitCharges)
+            foreach (var (stat, type) in ItemEffectRules.For(area.League).MonsterHitCharges)
                 if (stat != Stat.AddEnduranceChargeOnSkillHitPct && RandomRolls.Chance(monster.Effects[stat], 100, random))
                     GrantMonsterChargeLocked(area, id, monster, type, now);
             return;
@@ -196,7 +199,7 @@ public static partial class Game
     {
         if (ItemEffectRules.Enabled)
         {
-            foreach (var (stat, type) in ItemEffectRules.Current.MonsterWhenHitCharges)
+            foreach (var (stat, type) in ItemEffectRules.For(player).MonsterWhenHitCharges)
                 if (RandomRolls.Chance(monster.Effects[stat], 100, AreaRng(player)))
                     GrantMonsterChargeLocked(player.Area, monster.ObjectId, monster, type, now);
             return;

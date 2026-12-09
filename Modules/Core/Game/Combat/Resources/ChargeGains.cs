@@ -3,8 +3,20 @@ using GameServer.Core.Protocol.Instance;
 
 /// <summary>Something that can grant charges (issue #237): a hit, a kill, being hit, a block, a skill's own grant, or
 /// the /charges command.</summary>
-public abstract record ChargeEvent
+public abstract record ChargeEvent : CombatEvent
 {
+    /// <summary>For a monster's hit on the player (WhenHit, Block), what its site had: the player's stats as it read
+    /// them, its own time for the hit, and the monster's id in the area. What an effect on the attacker (an ailment, a
+    /// blind) is worked out from; null or 0 where the site gave none.</summary>
+    public IReadOnlyDictionary<uint, int>? PlayerStats { get; init; }
+    public double? HitAt { get; init; }
+    public uint MonsterId { get; init; }
+
+    /// <summary>For a monster's hit on the player (WhenHit, Block): it was a melee attack (an attack that is not a
+    /// projectile), and the physical damage it dealt after the player's mitigation. What a "damage" action that
+    /// returns damage to the attacker reads.</summary>
+    public bool MeleeAttacker { get; init; }
+    public int PhysicalTaken { get; init; }
     /// <summary>The player hit a monster (one per monster hit). <paramref name="Skill"/>: the stats of the skill used
     /// (its "on hit" chances, e.g. Flicker Strike's 15%); <paramref name="SkillEffect"/>: its GrantedEffects Id;
     /// <paramref name="Killed"/>: the hit killed it; <paramref name="Primary"/>: the use's first target (a skill's
@@ -40,7 +52,22 @@ public abstract record ChargeEvent
 
     /// <summary>A monster's hit reached the player: it landed or was blocked, not evaded (blocking keeps the defender's
     /// when-hit effects, wiki Blocking). <paramref name="Critical"/>: the monster's hit was a critical strike.</summary>
-    public sealed record WhenHit(bool Critical = false) : ChargeEvent;
+    public sealed record WhenHit(bool Critical = false) : ChargeEvent
+    {
+        /// <summary>The hit was a spell's, and the player suppressed its damage.</summary>
+        public bool Spell { get; init; }
+        public bool Suppressed { get; init; }
+    }
+
+    /// <summary>The player inflicted something on a monster with a hit: <paramref name="What"/> is the ailment or effect
+    /// ("ignite", "chill", "freeze", "shock", "bleed", "poison", "knockback"); <paramref name="Melee"/> and
+    /// <paramref name="Spell"/> say what kind of hit it was. Raised where the hit's ailments and effects land, after
+    /// the hit itself (an "on Hit" rule sees the monster as the hit found it).</summary>
+    public sealed record Inflict(string What, bool Melee = false, bool Spell = false) : ChargeEvent
+    {
+        /// <summary>True when a chill landed on a monster that was not already chilled before this hit.</summary>
+        public bool WasNotChilledBefore { get; init; }
+    }
 
     /// <summary>The player's hit stunned a monster (<see cref="HitReaction"/>): <paramref name="Melee"/> a melee hit,
     /// <paramref name="Skill"/> the stunning skill's own stats (its supports' included).</summary>
@@ -50,7 +77,16 @@ public abstract record ChargeEvent
     }
 
     /// <summary>The player used a skill (after its cost): a Vaal skill, a curse spell or a trap throw.</summary>
-    public sealed record SkillUse(bool Vaal, bool Curse, bool Trap, bool Spell = false) : ChargeEvent;
+    public sealed record SkillUse(bool Vaal, bool Curse, bool Trap, bool Spell = false) : ChargeEvent
+    {
+        public int Effect { get; init; } = -1;
+        public (int X, int Y)? At { get; init; }
+        public ushort SkillId { get; init; }
+    }
+
+    /// <summary>The player used a flask and its charges were paid: the flask's item id, and what it is
+    /// ("utility", "life", "mana" or "hybrid").</summary>
+    public sealed record FlaskUse(uint ItemId, string Kind) : ChargeEvent;
 
     /// <summary>The player blocked a hit (an attack, or a spell with <paramref name="Spell"/>).</summary>
     public sealed record Block(bool Spell) : ChargeEvent;
@@ -63,6 +99,9 @@ public abstract record ChargeEvent
 
     /// <summary>The /charges command sets a type's count; null type with 0 clears all.</summary>
     public sealed record Set(ChargeType? Type, int Count) : ChargeEvent;
+
+    /// <summary>What an effect rule's "charge" does: one gain or loss, as a rule of <see cref="ChargeGains"/> gives it.</summary>
+    public sealed record RuleGain(ChargeGains.Gain Gain) : ChargeEvent;
 
     /// <summary>A skill spends <paramref name="Count"/> charges of a type (Discharge): never below the minimum.</summary>
     public sealed record Spend(ChargeType Type, int Count, string Why) : ChargeEvent;
@@ -259,6 +298,9 @@ public static class ChargeGains
                 return;
             case ChargeEvent.Set:
                 return;
+            case ChargeEvent.RuleGain ruleGain:
+                gains.Add(ruleGain.Gain);
+                return;
             case ChargeEvent.Spend spend:
                 if (spend.Count > 0) gains.Add(new(spend.Type, -spend.Count, spend.Why));
                 return;
@@ -317,9 +359,13 @@ public static class ChargeGains
     /// <summary>A charge granted over time, while its condition holds: every <c>Period</c> seconds, <c>Count</c>
     /// charges.</summary>
     public sealed record Periodic(uint Stat, ChargeType? Type, PeriodicCondition Condition, Func<int, (double Period, int Count)> Rate,
-        bool Chance = false);
+        bool Chance = false)
+    {
+        /// <summary>Further conditions that must all hold with <see cref="Condition"/> (a timed rule's other rows).</summary>
+        public PeriodicCondition[] Also { get; init; } = [];
+    }
 
-    public enum PeriodicCondition { Always, HitRecently, Stationary, Moving, NoMineDetonatedRecently, NotLostRecently, Channelling }
+    public enum PeriodicCondition { Always, HitRecently, Stationary, Moving, NoMineDetonatedRecently, NotLostRecently, Channelling, NotHitRecently }
 
     /// <summary>
     /// The "gain a … Charge every …" stats the server can time (game clock, alive, outside towns): each second, every
@@ -358,10 +404,31 @@ public static class ChargeGains
     /// </summary>
     static (double Period, int Count) EachSecond(int value) => (1, value);
 
+    public static IReadOnlyList<Periodic> ActivePeriodics => PeriodicsFor(null);
+    public static IReadOnlyList<Periodic> KnownPeriodics => ActivePeriodics;
+
+    internal static IReadOnlyList<Periodic> PeriodicsFor(Player? player) =>
+        EffectRules.Enabled && GameData.Current.Revision != 0 ? EffectRules.PeriodicsFor(player) : Periodics;
+
+    internal static IReadOnlyList<Periodic> MergePeriodics(IReadOnlyList<Periodic> fromTables)
+    {
+        var enabled = fromTables.Select(p => p.Stat).ToHashSet();
+        var merged = Periodics.Where(p => p.Stat == Stat.PctChanceToGainEnduranceChargeEachSecondWhileChannelling
+            || enabled.Contains(p.Stat)).ToList();
+        foreach (var periodic in fromTables)
+        {
+            int at = merged.FindIndex(p => p.Stat == periodic.Stat);
+            if (at >= 0) merged[at] = periodic;
+            else merged.Add(periodic);
+        }
+        return merged;
+    }
+
     /// <summary>The timers of the <see cref="Periodics"/> of one character.</summary>
     public sealed class Timers
     {
-        private readonly double[] elapsed = new double[Periodics.Count];
+        private double[] elapsed = new double[Periodics.Count];
+        IReadOnlyList<Periodic> previous = Periodics;
 
         /// <summary>Advances every timer by <paramref name="seconds"/> of game time and returns the charges that came due.
         /// A timer whose stat is absent or whose condition does not hold is reset. <paramref name="lostRecently"/>: whether
@@ -370,17 +437,31 @@ public static class ChargeGains
             Advance(seconds, get, hitRecently, moving, rng, mineDetonatedRecently: false);
 
         public List<Gain> Advance(double seconds, Func<uint, int> get, bool hitRecently, bool moving, Random rng,
-            bool mineDetonatedRecently, Func<ChargeType, bool>? lostRecently = null, bool channelling = false)
+            bool mineDetonatedRecently, Func<ChargeType, bool>? lostRecently = null, bool channelling = false) =>
+            Advance(seconds, get, hitRecently, moving, rng, mineDetonatedRecently, lostRecently, channelling, ActivePeriodics);
+
+        internal List<Gain> Advance(double seconds, Func<uint, int> get, bool hitRecently, bool moving, Random rng,
+            bool mineDetonatedRecently, Func<ChargeType, bool>? lostRecently, bool channelling, IReadOnlyList<Periodic> periodics)
         {
             var gains = new List<Gain>();
-            for (int i = 0; i < Periodics.Count; i++)
+            if (!ReferenceEquals(previous, periodics))
             {
-                var p = Periodics[i];
+                var next = new double[periodics.Count];
+                for (int i = 0; i < next.Length; i++)
+                    for (int j = 0; j < previous.Count; j++)
+                        if (previous[j].Stat == periodics[i].Stat) { next[i] = elapsed[j]; break; }
+                previous = periodics;
+                elapsed = next;
+            }
+            for (int i = 0; i < periodics.Count; i++)
+            {
+                var p = periodics[i];
                 int value = get(p.Stat);
                 // Not zero rather than above zero: the per-second jewel stats store -1 for their one charge.
-                bool holds = value != 0 && p.Condition switch
+                bool Holds(PeriodicCondition condition) => condition switch
                 {
                     PeriodicCondition.HitRecently => hitRecently,
+                    PeriodicCondition.NotHitRecently => !hitRecently,
                     PeriodicCondition.Stationary => !moving,
                     PeriodicCondition.Moving => moving,
                     PeriodicCondition.NoMineDetonatedRecently => !mineDetonatedRecently,
@@ -388,6 +469,7 @@ public static class ChargeGains
                     PeriodicCondition.Channelling => channelling,
                     _ => true,
                 };
+                bool holds = value != 0 && Holds(p.Condition) && Array.TrueForAll(p.Also, Holds);
                 var (period, count) = value != 0 ? p.Rate(value) : (0, 0);
                 // A negative count takes charges away (Replica Fragility and its two siblings); a random type
                 // ("gain X random charges") only ever adds them.

@@ -154,7 +154,7 @@ public static partial class Game
         ShareKill(player, victimId, monster, variety, at, partyShares, now);
         SoulEaterSoul(player, victimId, at);
         MinionSoulEaterSoulLocked(player, monster, at, now);
-        MonsterKits.GrantKinDeathChargesLocked(player.Area, victimId, monster, now);
+        MonsterKits.GrantKinDeathChargesLocked(player.Area, victimId, monster, now, player);
         ProjectilesFor(player).EnqueueLater(() => MonsterKits.ExecuteDeathSkills(player, victimId, monster, at));
         var killer = PlayerOf(player); var modMonster = ModMonster(monster, at);
         // An admitted player kill retains its mod notification and charge event; owned kills do not acquire either.

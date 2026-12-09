@@ -27,6 +27,12 @@ public static partial class Game
                 e.Bleeding, e.Marked, e.SelfBleeding, e.SelfPoisoned) { NoArmour = e.NoArmour, NoEvasion = e.NoEvasion });
         var at = accepted.Max(e => e.At);
         var step = session.Admit(at, events, Get, () => WeaponProfileFor(player), player.PlayerLife > 0, AreaRng(player));
+        foreach (var e in events)
+        {
+            var raised = TriggerDepth != 0 ? e with { Depth = TriggerDepth } : e;
+            EffectRules.Run(player, raised);
+            if (e is not ChargeEvent.Hit) GameEvents.RaiseCombat(player, raised);
+        }
         foreach (string line in step.Log) Console.WriteLine($"[gateway] {player.Connection.Remote} {line} (accepted contact)");
         ChargeSideEffectsLocked(player, session, at);
         // Charge counts change on almost every hit; the charge ticker publishes the stats once per step instead of

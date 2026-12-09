@@ -107,6 +107,7 @@ public static partial class Game
         public AreaBuffs.RowChanges? BuffRows;
         public long BuffRowVersion;
         public int WorldRevision;
+        public int EffectRulesRevision;
         public int QuantitiesVersion;
         public long StatsEventRevision = -1;
         public long PlayerStatSourcesEventRevision = -1;
@@ -345,19 +346,24 @@ public static partial class Game
                 if (times.Any(t => (t.Now?.Invoke() ?? clock) >= t.At)) { frame.Timed.Remove(step); graph.MarkRule((int)step); }
         if (clock >= frame.MovingCheckAt) PlayerStatInputChanged(player, StatInput.Walk);
         var items = ItemsOfUnread(player);
-        // A world reload or quantity formula change can affect granted skills, panel derivations, and kill rolls on identical equipment.
+        // A world reload, mod fx overlay, or quantity formula change can affect granted skills, panel derivations, and kill rolls on identical equipment.
         int worldRevision = GameData.Current.Revision;
+        int effectRevision = EffectRules.Revision;
         int quantitiesVersion = Quantities.Version;
         bool quantitiesChanged = frame.Items is not null && frame.QuantitiesVersion != quantitiesVersion;
+        bool effectsChanged = frame.Items is not null && frame.EffectRulesRevision != effectRevision;
         if (!ReferenceEquals(items, frame.Items) || items.Changes != frame.ItemChanges
-            || frame.WorldRevision != worldRevision || quantitiesChanged)
+            || frame.WorldRevision != worldRevision || effectsChanged || quantitiesChanged)
         {
             if (frame.Items is not null) graph.MarkInput((int)StatInput.Items);
             if (quantitiesChanged)
                 for (int i = 0; i < PlayerSteps.Length; i++) graph.MarkRule(i);
-            // Reconfigure cached effects even when a world rule or quantity override changed while source stats stayed the same.
-            if (frame.WorldRevision != worldRevision || quantitiesChanged) frame.Updated = true;
-            (frame.Items, frame.ItemChanges, frame.WorldRevision, frame.QuantitiesVersion) = (items, items.Changes, worldRevision, quantitiesVersion);
+            else if (effectsChanged)
+                graph.MarkRule((int)PlayerStatStep.Sources);
+            // Reconfigure cached effects even when a world rule, overlay, or quantity override changed while source stats stayed the same.
+            if (frame.WorldRevision != worldRevision || effectsChanged || quantitiesChanged) frame.Updated = true;
+            (frame.Items, frame.ItemChanges, frame.WorldRevision, frame.EffectRulesRevision, frame.QuantitiesVersion) =
+                (items, items.Changes, worldRevision, effectRevision, quantitiesVersion);
         }
         long statsRev = GameEvents.Stats.Revision;
         if (frame.StatsEventRevision != statsRev)

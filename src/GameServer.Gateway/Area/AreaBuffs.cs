@@ -190,6 +190,27 @@ public sealed class AreaBuffs(GameArea area)
         }
     }
 
+    /// <summary>All active BuffDefinitions row indices currently on <paramref name="entity"/>.</summary>
+    public HashSet<ushort> ActiveRows(uint entity)
+    {
+        var rows = new HashSet<ushort>();
+        lock (gate)
+        {
+            if (writtenByEntity.TryGetValue(entity, out var wKeys))
+            {
+                double now = area.Time;
+                foreach (var key in wKeys)
+                    if (written[key].Ends > now && !pending.ContainsKey(key))
+                        rows.Add(key.Row);
+            }
+            if (pendingByEntity.TryGetValue(entity, out var pKeys))
+                foreach (var key in pKeys)
+                    if (pending[key] is not null)
+                        rows.Add(key.Row);
+        }
+        return rows;
+    }
+
     /// <summary>The live buff on <paramref name="entity"/> published under wire <paramref name="instance"/>, or null
     /// when no active buff matches (expired or already cleared).</summary>
     public Buff? Find(uint entity, ushort instance)
