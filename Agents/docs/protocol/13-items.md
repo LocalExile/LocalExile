@@ -833,9 +833,12 @@ tables; it changes nothing itself, the server's 0xbf does.
 - **One of the held stack** (Shift + click while holding): 0x2a with its first flag byte 1 puts one into an empty cell
   as a new item; 0x4a with flag bit 2 adds one to a stack of its type (refused on anything else). The rest stays held.
 - **Split** (Shift + click on a stack, then the split window's amount): C→S 0x7c. The stack shrinks in place and the
-  split-off part is held as a new item (`PlayerInventories.Split`). Refused with something held, an amount of 0 or the
-  whole stack. On a stash tab the tab's stack shrinks (`AccountStash.Shrink`, written first) and the held part gets a
-  character item id.
+  split-off part is held as a new item (`PlayerInventories.Split`). Refused with something held or an amount of 0. On a
+  stash tab the tab's stack shrinks (`AccountStash.Shrink`, written first) and the held part gets a character item id.
+  Some panels' plain click on a stack also sends 0x7c, with amount = min(stack size, max stack) (the item-click handlers
+  `0x1402efca0`, `0x1402f02f0`, `0x140302c40`, `0x140308b30`, `0x140309050`; the divination card trade slot, live
+  2026-12-09): an amount of the whole stack or more is the pick-up. Character rows go through the 0x28 path and its
+  guards; a stash tab's whole stack is taken by `ItemMoves.SplitFromStash` ([18](18-stash.md)).
 - **Full stacks become their item:** CurrencyItems `FullStack_BaseItemTypesKey` (28 types: 5 Scroll Fragments → a
   Scroll of Wisdom, 20 shards → their orb, 100 splinters → their Breachstone or Emblem …). A stack that reaches its max
   by a merge or an add turns into one of that item in the same cell, with the same id (`PlayerInventories.Completed`).

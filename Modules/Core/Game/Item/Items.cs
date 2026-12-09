@@ -1953,6 +1953,14 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x007c split {split}: refused (row {heldRow} keeps its items): {hex}");
             return;
         }
+        // Some panels' click (the divination card trade slot) asks for min(stack size, max stack) with 0x7c instead of a
+        // 0x28 pick-up; all of a stack is the pick-up, with its guards (sub_1402EFCA0 and its siblings in the client).
+        if (PlayerInventories.Row(split.InventoryId) is byte wholeRow && items.WholeStack(wholeRow, split.ItemId, amount) is not null)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x007c split {split}: the whole stack, as a pick-up");
+            await PickUpItem(player, new(split.InventoryId, split.ItemId, 0, 0, 0));
+            return;
+        }
         var done = PlayerInventories.Row(split.InventoryId) is byte row ? items.Split(row, split.ItemId, amount, out why) : null;
         if (done is not var (stack, held) || PlayerInventories.Row(split.InventoryId) is not byte r)
         {
