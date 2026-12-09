@@ -340,7 +340,9 @@ public static partial class Game
     public static Task SendResync(Player player, string why) =>
         Send(player, [], $"0x0128 resync ({why})", atGate: () =>
         {
-            return player.Closed || player.LeavingArea || player.Connection.LockstepClient || AreaTime(player) < player.LandingUntil ? null
+            // A frame-derived clock and a deadline formed by addition can differ by one floating-point step.
+            return player.Closed || player.LeavingArea || player.Connection.LockstepClient
+                || AreaTime(player) < Math.BitDecrement(player.LandingUntil) ? null
                 : ResyncPacketLocked(player, AreaTime(player));
         });
 }

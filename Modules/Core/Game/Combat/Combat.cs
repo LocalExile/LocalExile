@@ -1,6 +1,5 @@
 using System.Net.Sockets;
 using GameServer.Core.Accounts;
-using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using WalkEstimator = GameServer.Core.World.WalkEstimator;
@@ -1406,9 +1405,7 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{use.SkillId:x4} {gem.Name}: Dash refused before object admission");
                 return;
             }
-            if (!await CastGemSkill(player, use.SkillId, dashUse!.From, dashAim,
-                    use.TargetId, use.Sequence, dashReceipt: dashUse)) return;
-            await AcknowledgeDashUse(player, dashUse!, dashAim, use.Sequence, use.Flags, gem.Name, use.TargetId);
+            await CastGemSkill(player, use.SkillId, dashUse!.From, dashAim, use.TargetId, use.Sequence, dashReceipt: dashUse);
             return;
         }
         // Flicker Strike's client action strikes without moving the player: the server teleports it (FlickerStrike).
@@ -1635,6 +1632,7 @@ public static partial class Game
         bool paymentPublished, completed, nativeCommitted;
         public IReadOnlyList<(SingleUseCooldownState State, int Version, ushort Skill)> SharedUses { get; init; } = [];
         public double MovementDuration { get; init; }
+        public ushort Flags { get; init; }
         public bool CooldownReset { get; init; }
         public int ResetBaseMilliseconds { get; init; }
 
@@ -1657,6 +1655,7 @@ public static partial class Game
         public bool ConfirmNativeUse(Player player)
         {
             if (!ReferenceEquals(Player, player)) return false;
+            using var mutation = ProjectileMutation(player, advance: false);
             if (nativeCommitted || !CurrentLocked(player)) return false;
             if (CooldownReset)
                 Cooldown.SynchronizeNativeReset(SkillId, ResetBaseMilliseconds);
@@ -1671,6 +1670,7 @@ public static partial class Game
         public bool Current(Player player)
         {
             if (!ReferenceEquals(Player, player)) return false;
+            using var mutation = ProjectileMutation(player, advance: false);
             return CurrentLocked(player);
         }
 
@@ -1722,11 +1722,12 @@ public static partial class Game
             if (source is null) return false;
             var cooldown = CooldownPlan(player, supported, CharacterPlayerStats(player));
             int key = CooldownKey(player, effect, skillId);
+            bool quickDodge = IsDashEffect(SkillsFor(player).EffectId(effect));
             double acceptedAt;
             if (player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame)
             {
                 StepWalkers(player, frame.Start);
-                acceptedAt = frame.Start;
+                acceptedAt = quickDodge ? LockstepScheduledAt(player, frame.Start) : frame.Start;
             }
             else
                 acceptedAt = ProjectileWorldTime(player);
@@ -1754,10 +1755,17 @@ public static partial class Game
             player.SkillReadyAt[key] = acceptedAt + state.RemainingSeconds;
             var sharedUses = cooldownReset ? [] : SpendSharedCooldownPeers(player, key, effect, skillId, plan, acceptedAt, peers);
             int action = beginAction ? Interlocked.Increment(ref player.ActionCount) : player.ActionCount;
-            if (beginAction) player.Walk.Order(from.X, from.Y, acceptedAt);
             double dashDuration = SkillsFor(player).CastTimeMs(effect) / 1000.0 / PlayerActionFactor(player);
-            double movementDuration = SkillsFor(player).EffectId(effect) == "Dash" ? dashDuration : 0;
-            if (movementDuration <= 0) player.Walk.Teleport(to.X, to.Y, acceptedAt);
+            if (quickDodge)
+            {
+                player.Walk.SlideToRoundedCell(from, to, dashDuration, acceptedAt);
+                player.LandingUntil = Math.Max(player.LandingUntil, acceptedAt + dashDuration);
+            }
+            else
+            {
+                if (beginAction) player.Walk.Order(from.X, from.Y, acceptedAt);
+                player.Walk.Teleport(to.X, to.Y, acceptedAt);
+            }
             PhaseRunOnSkillUse(player, skillId);
             WitheringStepOnSkillUse(player, skillId);
             RecordAcceptedGemUseAt(player, effect, to, acceptedAt, manualSkill: skillId);
@@ -1769,70 +1777,29 @@ public static partial class Game
                 acceptedAt, from, to, state, state.UseVersion, manaCost, lifeCost)
             {
                 SharedUses = sharedUses,
-                MovementDuration = movementDuration,
+                MovementDuration = quickDodge ? dashDuration : 0,
+                Flags = flags,
                 CooldownReset = cooldownReset,
                 ResetBaseMilliseconds = cooldownReset ? plan.BaseMilliseconds : 0,
             };
-            if (movementDuration > 0)
-                ScheduleDashMovement(player, receipt);
             return true;
         }
     }
 
-    static void ScheduleDashMovement(Player player, DashUseReceipt dash)
-    {
-        var session = ProjectilesFor(player);
-        player.LandingUntil = Math.Max(player.LandingUntil, dash.AcceptedAt + dash.MovementDuration);
-
-        // The original moves in successive short teleports. Spread three steps over the fixed cast time.
-        // Across a gap, stay at the last valid step until the next standable cell, including the landing.
-        for (int step = 1; step <= 3; step++)
-        {
-            double fraction = step / 3d;
-            var position = (X: (int)Math.Round(dash.From.X + (dash.To.X - dash.From.X) * fraction),
-                Y: (int)Math.Round(dash.From.Y + (dash.To.Y - dash.From.Y) * fraction));
-            double at = dash.AcceptedAt + dash.MovementDuration * fraction;
-            session.Runtime.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(at)), () =>
-            {
-                if (!dash.CurrentLocked(player) || !player.Layout.WalkableFor(position.X, position.Y, 1)
-                    || player.Barrier.Contains(position)) return;
-                player.Walk.Teleport(position.X, position.Y, ProjectileWorldTime(player));
-            });
-        }
-    }
-
-    static async Task AcknowledgeDashUse(Player player, DashUseReceipt dash, (int X, int Y) aim,
-        ushort sequence, ushort flags, string name, uint? targetId = null)
+    static async Task<bool> AcknowledgeDashUse(Player player, DashUseReceipt dash, (int X, int Y) aim,
+        ushort sequence, string name, int level, uint? targetId)
     {
         bool acknowledged = false;
         await SendWorldRecords(player, player.Id, () =>
         {
-            var start = InstanceProtocol.ActionStarted(player.Id, dash.From.X, dash.From.Y, aim.X, aim.Y,
-                dash.SkillId, sequence, flags, targetObjectId: targetId);
-            return dash.MovementDuration > 0 ? [start] : [start, InstanceProtocol.ActionEnded(player.Id)];
-        },
-            $"0x01ab player skill 0x{dash.SkillId:x4} {name}: accepted from {dash.From} to {dash.To} (t={dash.AcceptedAt:0.000})",
-            still: () => acknowledged = dash.ConfirmNativeUse(player));
-        if (!acknowledged) return;
+            if (!(acknowledged = dash.ConfirmNativeUse(player))) return null;
+            return [InstanceProtocol.ActionStarted(player.Id, dash.From.X, dash.From.Y, aim.X, aim.Y,
+                dash.SkillId, sequence, dash.Flags, targetObjectId: targetId), InstanceProtocol.ActionEnded(player.Id)];
+        }, $"0x01ab player skill 0x{dash.SkillId:x4} {name}: accepted from {dash.From} to {dash.To} (t={dash.AcceptedAt:0.000})");
+        if (!acknowledged) return false;
+        ResyncAfter(player, Math.Max(dash.MovementDuration, MovementSeconds(player, dash.Effect, level, dash.SkillId)), name);
         await SendNativeCooldownRefresh(player);
-        if (dash.MovementDuration <= 0)
-        {
-            ResyncAfter(player, MovementSeconds(player, dash.Effect, SupportedSkill(player, dash.SkillId).Level, dash.SkillId), name);
-            return;
-        }
-
-        using (ProjectileMutation(player))
-        {
-            if (!dash.CurrentLocked(player)) return;
-            var session = ProjectilesFor(player);
-            long end = ProjectileRuntime.Time(dash.AcceptedAt + dash.MovementDuration);
-            session.Runtime.Schedule(Math.Max(session.Runtime.Now, end), () => session.Enqueue(async () =>
-            {
-                await SendWorldRecords(player, player.Id, () => [InstanceProtocol.ActionEnded(player.Id)],
-                    $"Dash movement ended at {dash.To}", still: () => dash.Current(player));
-                if (dash.Current(player)) await SendResync(player, name);
-            }));
-        }
+        return true;
     }
 
     static int QuickstepRecoveryBonus(Player player, IReadOnlyDictionary<uint, int> stats, (int X, int Y) from, double now)
@@ -1850,17 +1817,22 @@ public static partial class Game
 
     public static async Task<bool> PublishDashUse(Player player, DashUseReceipt receipt)
     {
-        if (!receipt.Current(player)) return false;
-        if (receipt.PublishPayment() && (receipt.ManaCost > 0 || receipt.LifeCost > 0))
+        bool sendCost;
+        using (ProjectileMutation(player, advance: false))
+        {
+            if (!receipt.CurrentLocked(player)) return false;
+            sendCost = receipt.PublishPayment() && (receipt.ManaCost > 0 || receipt.LifeCost > 0);
+        }
+        if (sendCost)
             await SendSkillCost(player, receipt.LifeCost,
                 $"0x01b1 player cost {player.PlayerMana} mana, {player.PlayerLife} life " +
                 $"(-{receipt.ManaCost} mana, -{receipt.LifeCost} life for Dash) (t={receipt.AcceptedAt:0.000})");
-        if (!receipt.Current(player) || !receipt.Complete()) return false;
-        if (SkillsFor(player).IsTravel(receipt.Effect))
-            {
-                if (!receipt.CurrentLocked(player)) return false;
+        using (ProjectileMutation(player, advance: false))
+        {
+            if (!receipt.CurrentLocked(player) || !receipt.Complete()) return false;
+            if (SkillsFor(player).IsTravel(receipt.Effect))
                 QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Travel);
-            }
+        }
         if (!receipt.Current(player)) return false;
         foreach (var handler in GameEvents.SkillCastAt.For(player))
             if (handler(player, SkillsFor(player).EffectId(receipt.Effect), receipt.SkillId, receipt.To,

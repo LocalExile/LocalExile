@@ -185,7 +185,9 @@ public static partial class Game
                     return false;
             }
             if (state.DashReceipt is null || !state.DashReceipt.Matches(skillId, gem.Effect)) return false;
-            return await PublishDashUse(player, state.DashReceipt);
+            return await PublishDashUse(player, state.DashReceipt)
+                && await AcknowledgeDashUse(player, state.DashReceipt, state.To, context.Sequence, gem.Name, gem.Level,
+                    context.TargetId == 0 ? null : context.TargetId);
         }
         if (!state.Current()) return false;
         if (gem.Name is not null && !ProjectilePathAvailable(player, skillId, gem.Effect)) return false;

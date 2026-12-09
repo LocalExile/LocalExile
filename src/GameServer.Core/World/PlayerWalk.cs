@@ -61,7 +61,8 @@ public sealed class PlayerWalk
 
     // Joined: the next segment goes on along the same piece of the path (steps already due, split off by InFrame), so
     // this one's last cell is no waypoint (EndsPiece).
-    private sealed record Segment((int X, int Y) From, (int X, int Y)[] Cells, double T0, float Step, bool Joined = false)
+    private sealed record Segment((int X, int Y) From, (int X, int Y)[] Cells, double T0, double Step, bool Joined = false,
+        (int X, int Y)? Displacement = null)
     {
         public double End => T0 + Cells.Length * (double)Step;
     }
@@ -242,8 +243,9 @@ public sealed class PlayerWalk
         }
         _rest = kept.Count > 0 ? kept[^1].Cells[^1] : _segments.Count > 0 ? _segments[0].From : _rest;
         _restSince = until;
+        bool displacement = _segments.Count > 0 && _segments[0].Displacement is not null;
         _segments = kept;
-        _kept = beyond && !atWaypoint ? (Math.Max(0, until - last), until) : default;
+        _kept = beyond && !atWaypoint && !displacement ? (Math.Max(0, until - last), until) : default;
         Reached = true;
         _goalReached = true;
         WalksThrough = false;
@@ -382,6 +384,7 @@ public sealed class PlayerWalk
         {
             var segment = _segments[i];
             if (now < segment.T0 || segment.Cells.Length == 0) continue;
+            if (segment.Displacement is { } displacement) return displacement;
             var end = segment.Cells[^1];
             if (end != segment.From) return (end.X - segment.From.X, end.Y - segment.From.Y);
         }
@@ -442,7 +445,7 @@ public sealed class PlayerWalk
         foreach (var s in _segments)
         {
             if (now >= s.End) continue;
-            if (now < s.T0) return (0, 0);
+            if (now < s.T0 || s.Displacement is not null) return (0, 0);
             double steps = (now - s.T0) / s.Step;
             return ((steps - Math.Floor(steps)) * s.Step, s.Step);
         }
@@ -457,7 +460,7 @@ public sealed class PlayerWalk
             if (now >= s.End) continue;
             double steps = Math.Max(0, (now - s.T0) / s.Step);
             int done = (int)steps;
-            fraction = steps - done;
+            if (s.Displacement is null) fraction = steps - done;
             return done == 0 ? s.From : s.Cells[done - 1];
         }
         return _segments.Count == 0 ? _rest : _segments[^1].Cells[^1];
@@ -530,7 +533,8 @@ public sealed class PlayerWalk
         if (!(until > from)) return 0;
         double seconds = 0;
         foreach (var segment in _segments)
-            seconds += Math.Max(0, Math.Min(segment.End, until) - Math.Max(segment.T0, from));
+            if (segment.Displacement is null)
+                seconds += Math.Max(0, Math.Min(segment.End, until) - Math.Max(segment.T0, from));
         return Math.Min(until - from, seconds);
     }
 
@@ -568,6 +572,7 @@ public sealed class PlayerWalk
         {
             if (segment.End <= from) continue;
             if (segment.T0 >= until) break;
+            if (segment.Displacement is not null) continue;
             int first = from <= segment.T0 ? 0 : (int)((from - segment.T0) / segment.Step);
             int last = until >= segment.End ? segment.Cells.Length : (int)((until - segment.T0) / segment.Step);
             if (first >= last) continue;
@@ -781,17 +786,58 @@ public sealed class PlayerWalk
             Teleport(x, y, now);
             return;
         }
-        (_target, _maxRange, _tolerance) = ((x, y), 0, -1);
+        StartSlide(here, (x, y), now, [new Segment(here, cells, now, (float)(seconds / cells.Length))]);
+    }
+
+    /// <summary>Displaces the actor in a straight line with each axis rounded independently during the action.</summary>
+    public void SlideToRoundedCell((int X, int Y) from, (int X, int Y) to, double seconds, double now)
+    {
+        if (from == to || seconds <= 0)
+        {
+            Teleport(to.X, to.Y, now);
+            return;
+        }
+        var delta = (X: to.X - from.X, Y: to.Y - from.Y);
+        var direction = (X: Math.Sign(delta.X), Y: Math.Sign(delta.Y));
+        double end = now + seconds, start = now;
+        var cell = from;
+        var segments = new List<Segment>();
+        while (cell != to)
+        {
+            double nextX = cell.X == to.X ? double.PositiveInfinity : Crossing(cell.X - from.X, delta.X);
+            double nextY = cell.Y == to.Y ? double.PositiveInfinity : Crossing(cell.Y - from.Y, delta.Y);
+            double at = Math.Min(nextX, nextY);
+            var next = (cell.X + (nextX == at ? direction.X : 0), cell.Y + (nextY == at ? direction.Y : 0));
+            if (at > start) segments.Add(new(cell, [next], start, at - start, Joined: true, Displacement: delta));
+            (start, cell) = (at, next);
+        }
+        if (start < end) segments.Add(new(to, [to], start, end - start, Displacement: delta));
+
+        // floor(delta * progress + .5) enters a negative step just after its half-cell boundary.
+        double Crossing(int offset, int distance)
+        {
+            double at = now + seconds * ((Math.Abs(offset) + .5) / Math.Abs(distance));
+            return distance < 0 ? Math.BitIncrement(at) : at;
+        }
+
+        StartSlide(from, to, now, segments);
+        TeleportCount++;
+        if (_travel is { } travel) _travel = (travel.At, travel.Moving, travel.Teleports + 1);
+    }
+
+    private void StartSlide((int X, int Y) here, (int X, int Y) to, double now, List<Segment> segments)
+    {
+        (_target, _maxRange, _tolerance) = (to, 0, -1);
         _kept = default;
         _rest = here;
         _restSince = now;
         SettleTravel(now);
-        _segments = [new Segment(here, cells, now, (float)(seconds / cells.Length))];
         Reached = true;
         _goalReached = true;
         WalksThrough = false;
         ChargesThrough = false;
         Slides = true;
+        _segments = segments;
     }
 
     private void Follow(IReadOnlyList<(int X, int Y)> path, (int X, int Y) here, double fraction, double kept, double now)
