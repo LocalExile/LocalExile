@@ -65,7 +65,7 @@ public static partial class Game
 
     static Task TickTrarthusBurn(Player player) => TrarthusBurnTargets.TryGetValue(player.Area, out var targets)
         ? TickStrongestDots(player, targets, TrarthusBurns.GetOrCreateValue,
-            (monster, now) => MonsterDotTaken(monster, DamageType.Fire, now), "burnt by Blast Rain of Trarthus")
+            (monster, now) => MonsterDotTaken(monster, DamageType.Fire, now), "burnt by Blast Rain of Trarthus", DamageType.Fire)
         : Task.CompletedTask;
 
     static void ApplyTrarthusBurn(Player player, uint id, SpawnedMonster monster, DamageOverTime burn, double now)

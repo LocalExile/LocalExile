@@ -343,5 +343,5 @@ public static partial class Game
     // One tick of the bleeding monsters (the area's monster damage over time), as BurnIgnited: only the strongest bleed deals damage (Crimson
     // Dance: the 8 strongest).
     public static Task BleedMonsters(Player player) =>
-        TickStrongestDots(player, player.Area.ActiveBleedMonsters, m => m.Bleeds, BleedTaken, "bled to death", AggravatedExtra, SettleBleeding);
+        TickStrongestDots(player, player.Area.ActiveBleedMonsters, m => m.Bleeds, BleedTaken, "bled to death", DamageType.Physical, AggravatedExtra, SettleBleeding);
 }
