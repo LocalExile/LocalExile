@@ -27,8 +27,11 @@ static class LegionEnshroud
     /// <summary><see cref="Item.ContentData"/> key keeping the original unique's name for the Crystal of Permutation.</summary>
     public const string OriginalKey = "Legion.EnshroudedOriginal";
 
-    // ClientStrings rows + 1.
-    const ushort ItemErrorTargetNotUnique = 2427 + 1, ItemErrorCannotApplyToVestigialItem = 4560 + 1;
+    // ClientStrings rows + 1: 2426 ItemErrorTargetNotUnique ("Target is not Unique."), 1229 ItemErrorSocketsNotEmpty
+    // ("Item's Sockets are not empty."), 4560 ItemErrorCannotApplyToVestigialItem, 4561 ItemErrorCannotApplyToMutatedItem
+    // ("Cannot apply to Foulborn Items.").
+    const ushort ItemErrorTargetNotUnique = 2426 + 1, ItemErrorSocketsNotEmpty = 1229 + 1,
+        ItemErrorCannotApplyToVestigialItem = 4560 + 1, ItemErrorCannotApplyToFoulbornItem = 4561 + 1;
 
     public static void Register(string owner) => GameEvents.CurrencyUse.Add(owner, Use);
 
@@ -47,7 +50,11 @@ static class LegionEnshroud
         else if (target.Corrupted)
             (context.Refusal, context.ErrorCode) = ($"{name} cannot enshroud a corrupted item", InstanceItems.ItemErrorTargetCorrupted);
         else if (target.Foulborn)
-            context.Refusal = $"{name} cannot enshroud a Foulborn item";
+            (context.Refusal, context.ErrorCode) = ($"{name} cannot enshroud a Foulborn item", ItemErrorCannotApplyToFoulbornItem);
+        // OUR choice (the wiki does not say what happens to socketed gems): the Enshrouded item is a new item without the
+        // unique's sockets, so a unique that still holds a gem is refused rather than losing it.
+        else if (target.Sockets.Any(s => s.Gem is not null))
+            (context.Refusal, context.ErrorCode) = ($"{name} needs a unique with empty sockets", ItemErrorSocketsNotEmpty);
         else if (target.Vestigial)
             (context.Refusal, context.ErrorCode) = ($"{name} cannot enshroud a Vestigial item", ItemErrorCannotApplyToVestigialItem);
         else if (items.ById(rule.Enshrouded) is not { } enshrouded)
