@@ -1698,6 +1698,8 @@ public static partial class Game
             raw = raw.Scale(Math.Max(0, 1 + magmaMore / 100d));
         if (gem.Stats.GetValueOrDefault(Stat.ActiveSkillDamagePlusPctFinal) is int skillDamage and not 0)
             raw = raw.Scale(Math.Max(0, 1 + skillDamage / 100d));
+        if (skills.IsVaal(gem.Effect) && Get(Stat.SoulRipperVaalSkillDamagePlusPctFinal) is int vaalMore and not 0)
+            raw = raw.Scale(Math.Max(0, 1 + vaalMore / 100d));
         var modifiers = new List<(uint Id, int Value)>();
         bool dead = player.PlayerLife == 0;
         foreach (var support in gem.Supports)

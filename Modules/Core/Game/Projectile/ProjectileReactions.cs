@@ -376,7 +376,7 @@ public static partial class Game
         if (!player.FlaskChargeCarry.CritReady(at)) return;
         var catalog = ItemsFor(player);
         var flasks = ItemsOf(player).Items(PlayerInventories.Flask);
-        var bar = new List<(uint Id, int Chance, bool Full)>(flasks.Count);
+        var bar = new List<(uint Id, int Chance, int Sure, bool Full)>(flasks.Count);
         bool anyNotFull = false;
         foreach (var f in flasks)
         {
@@ -385,7 +385,8 @@ public static partial class Game
                 || catalog.FlaskChargesOf(type) is not { } basis
                 || f.Item.Charges >= FlaskCharges.Of(basis, local).MaxCharges;
             if (!full) anyNotFull = true;
-            bar.Add((f.Id, local.GetValueOrDefault(Stat.LocalRechargeOnCritPct), full));
+            bar.Add((f.Id, local.GetValueOrDefault(Stat.LocalRechargeOnCritPct),
+                local.GetValueOrDefault(Stat.LocalRechargeOnCrit), full));
         }
         if (!anyNotFull) return;
         var stats = PlayerStatValues(player);

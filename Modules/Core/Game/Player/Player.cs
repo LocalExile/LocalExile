@@ -1596,6 +1596,11 @@ public static partial class Game
             AdvanceUtilityFlasks(player, updates);
             await PublishFlaskChanges(player);
             if (!PlayerUpdatesCurrent(player, updates)) return;
+            if (ConsumePendingFlaskVaalSouls(player))
+            {
+                await SendVaalSouls(player);
+                if (!PlayerUpdatesCurrent(player, updates)) return;
+            }
             await EndGracePeriod(player);
             if (!PlayerUpdatesCurrent(player, updates)) return;
             RighteousFireState? rf = null;
@@ -1940,8 +1945,9 @@ public static partial class Game
                         ? player.Pools.EnergyShield * (double)itemAuras.LifePerMinutePct / 6000
                             * EnergyShield.RegenerationMultiplier(RecoveryStat) * seconds
                         : piousEsActive ? itemLifeRegen * piousScaledFactor : 0;
+                    var (zerphiLife, coruscatingEs) = AdvanceUniqueFlaskOverTimeRecovery(player, recoveryFrom, now, RecoveryStat);
                     player.EnergyShield.Gain(leeched.EnergyShield + shieldRecovery + periodicEs + periodicShield
-                        + divineShieldEs + itemEsRegen, esCeiling);
+                        + divineShieldEs + itemEsRegen + coruscatingEs, esCeiling);
                     var fortSession = FortificationOf(player);
                     double fortNow = AreaTime(player);
                     double fortificationLife = fortSession.TakeRecovery(fortNow);
@@ -1978,7 +1984,9 @@ public static partial class Game
                     // regeneration, flask, recoup and other non-leech shares are blocked. Their Energy Shield
                     // conversions under Zealot's Oath above still apply (the stats are not removed).
                     if (life > 0 && RecoveryFlasksRestoreEnergyShield(RecoveryStat)) player.EnergyShield.Gain(life, esCeiling);
-                    if (vaalPact) { nonFlaskLife = leeched.Life; life = 0; }
+                    if (RecoveryStat(Stat.CannotRecoverLife) != 0) { nonFlaskLife = 0; life = 0; }
+                    else if (vaalPact) { nonFlaskLife = leeched.Life; life = 0; }
+                    nonFlaskLife += zerphiLife;
                     double elementalHealing = healsElemental && !player.Immune && !LifeRecovery.NonLeechBlocked(RecoveryStat)
                         ? burnWhole + elementalGroundDamage * trapTakenFactor : 0;
                     elementalHealingCarry = elementalHealing > 0 ? elementalHealingCarry + elementalHealing : 0;
@@ -1994,7 +2002,7 @@ public static partial class Game
                     chaosHealingCarry -= wholeChaosHealing;
                     nonFlaskLife += wholeChaosHealing;
                     // Only the base regeneration rate is known to the client; every other source reaches it by the update.
-                    lifeUnpredicted |= instantLifeChanged || wholeHealing > 0 || wholeChaosHealing > 0 || life > 0 || leeched.Life > 0 || recoupLife > 0 || lifeRecharge > 0 || fortificationExpiryLife > 0 || corpseRecovery > 0
+                    lifeUnpredicted |= instantLifeChanged || wholeHealing > 0 || wholeChaosHealing > 0 || life > 0 || zerphiLife > 0 || leeched.Life > 0 || recoupLife > 0 || lifeRecharge > 0 || fortificationExpiryLife > 0 || corpseRecovery > 0
                         || regenPayoff > 0
                         || (!suppressLifeRegen && (periodicLife > 0 || itemLifeRegen > 0 || defenceRegenLife > 0 || fortificationLife > 0 || wardBreakLife > 0
                             || unhingedHitLife > 0 || preventedLife > 0));
@@ -2017,10 +2025,13 @@ public static partial class Game
                     AdvanceTincturesLocked(player, now, seconds, recoveryStats, out double tinctureManaDrain,
                         out double tinctureLifeDrain, ref deactivatedTinctures);
                     double earnedMana = mana + manaRecovery + leeched.Mana;
+                    if (RecoveryStat(Stat.NoManaRecovery) != 0) earnedMana = Math.Min(0, earnedMana);
                     double manaSpent = BladefallManaSpent(player, seconds, waivedManaSeconds) + tinctureManaDrain;
-                    double availableManaRecovery = SiphonBlocksManaRecovery(player) ? 0 : Math.Max(0, earnedMana - manaSpent);
+                    double availableManaRecovery = SiphonBlocksManaRecovery(player) || RecoveryStat(Stat.NoManaRecovery) != 0
+                        ? 0 : Math.Max(0, earnedMana - manaSpent);
                     var (agnosticSacrifice, agnosticLife) = AgnosticStep(lifeBefore, player.PlayerMaxLife, lifeCap,
                         manaBefore, player.Pools.Mana, seconds, recoveryStats, availableManaRecovery);
+                    if (vaalPact || RecoveryStat(Stat.CannotRecoverLife) != 0) agnosticLife = 0;
                     if (agnosticLife > 0) { nonFlaskLife += agnosticLife; lifeUnpredicted = true; }
                     // Share fractional carry between instant leech and periodic recovery so sub-integer remainders are never stranded.
                     if (leech.LifeInstantCarry != 0) { lifeCarry += leech.LifeInstantCarry; leech.LifeInstantCarry = 0; }

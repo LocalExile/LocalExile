@@ -1976,6 +1976,7 @@ public static partial class Game
         player.Reservations.CrabPoolsDirty = false;
         AddGolemStats(player, new PlainStatMap(sources));
         AddSelfOfferingStats(player, new PlainStatMap(sources));
+        AddDivinationBuffStats(player, sources, conditionalNow);
         // Detach forbidden self auras before any pool bonus is sampled. No restoration here: it needs completed pools.
         SuspendRestrictedOwnAuras(player, new(sources));
         var activeWeapon = WeaponProfileFor(player, activeSet: true);

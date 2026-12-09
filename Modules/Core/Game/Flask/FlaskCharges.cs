@@ -223,6 +223,10 @@ public static partial class Game
         if (local.GetValueOrDefault(ChaliceBlocksCharges) != 0
             && player.UtilityFlaskEffects.FirstWithLocalStat(ChaliceBlocksCharges, effect => effect.Ends > now) is not null)
             return false;
+        if (local.GetValueOrDefault(Stat.LocalUniqueSoulRipperFlaskCannotGainFlaskChargesDuringFlaskEffect) != 0
+            && player.UtilityFlaskEffects.FirstWithLocalStat(
+                Stat.LocalUniqueSoulRipperFlaskCannotGainFlaskChargesDuringFlaskEffect, effect => effect.Ends > now) is not null)
+            return false;
         bool running = activeEffect is not null && activeEffect.Ends > now;
         if (FlaskEnchantments.BlocksGain(local, running)) return false;
         var rules = LeagueFor(player).Rules;
@@ -309,9 +313,13 @@ public static partial class Game
         return sources;
     }
 
-    // An accepted enemy hit, including a blocked hit: "Gain # Charges when you are Hit by an Enemy" (local_flask_gain_X_charges_when_hit).
-    public static Task GainFlaskChargesWhenHit(Player player) =>
-        GainFlaskCharges(player, (_, local) => local.GetValueOrDefault(Stat.LocalFlaskGainXChargesWhenHit), "hit");
+    // An accepted enemy hit, including a blocked hit: "Gain # Charges when you are Hit by an Enemy" (local_flask_gain_X_charges_when_hit)
+    // and "Gain # Flask Charges when you take a Critical Strike" (local_recharge_on_take_crit).
+    public static Task GainFlaskChargesWhenHit(Player player) => GainFlaskChargesWhenHit(player, critical: false);
+
+    public static Task GainFlaskChargesWhenHit(Player player, bool critical) =>
+        GainFlaskCharges(player, (_, local) => local.GetValueOrDefault(Stat.LocalFlaskGainXChargesWhenHit)
+            + (critical ? local.GetValueOrDefault(Stat.LocalRechargeOnTakeCrit) : 0), "hit");
 
     // "Flasks gain # charges every 3 seconds" (FlaskCharges.PerThreeSeconds: every flask, utility, life, life on low life,
     // mana), every 3 s of the area's frames (a pause holds them) while the player's updates run.

@@ -129,7 +129,7 @@ public static partial class Game
         if (gains.Count > 0) player.Minions.FlaskRewards.Add(new(MonsterRarity.Normal, gains));
     }
 
-    static List<(uint Id, int Chance, bool Full)> CritFlaskBar(Player player)
+    static List<(uint Id, int Chance, int Sure, bool Full)> CritFlaskBar(Player player)
     {
         var catalog = ItemsFor(player);
         return ItemsOf(player).Items(PlayerInventories.Flask).Select(flask =>
@@ -137,7 +137,8 @@ public static partial class Game
             var local = ItemModStats.Local(flask.Item, catalog.Mods);
             int maximum = catalog.ByHash(flask.Item.TypeHash) is { } type && catalog.FlaskChargesOf(type) is { } basis
                 ? FlaskCharges.Of(basis, local).MaxCharges : 0;
-            return (flask.Id, local.GetValueOrDefault(Stat.LocalRechargeOnCritPct), flask.Item.Charges >= maximum);
+            return (flask.Id, local.GetValueOrDefault(Stat.LocalRechargeOnCritPct),
+                local.GetValueOrDefault(Stat.LocalRechargeOnCrit), flask.Item.Charges >= maximum);
         }).ToList();
     }
 }

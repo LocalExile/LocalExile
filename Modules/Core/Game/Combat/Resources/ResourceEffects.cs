@@ -175,6 +175,7 @@ public static partial class Game
         player.RecentEvents.RecordAmount(StatConditions.SpentMana, ResourceEffectsTime(player), amount);
         SigilManaSpent(player, amount, AreaTime(player));
         RecordArcaneWakeManaSpentLocked(player, amount, AreaTime(player));
+        RecordZerphiManaSpentLocked(player, amount, AreaTime(player));
         var state = ResourceEffectsOf(player);
         if (!ResourceEffectsCurrent(player, state)) return;
         int Get(uint key) => playerStats.GetValueOrDefault(key);
@@ -328,7 +329,8 @@ public static partial class Game
         var state = ResourceEffectsOf(player);
         double recoup = ResourceEffectsCurrent(player, state) ? state.Mana.Take(now)
             * PanelStats.FinalRecoverySpeedMultiplier(stats.GetValueOrDefault, Stat.ManaRecoverySpeedPlusPctFinalFromMap) : 0;
-        if (manaIntegratedBySource ? SiphonBlocksManaRecovery(player) : ManaRecoveryBlocked(player, now))
+        if ((manaIntegratedBySource ? SiphonBlocksManaRecovery(player) : ManaRecoveryBlocked(player, now))
+            || stats.GetValueOrDefault(Stat.NoManaRecovery) != 0)
         {
             recoup = 0;
             earnedMana = Math.Min(earnedMana, 0);

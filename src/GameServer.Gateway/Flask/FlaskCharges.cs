@@ -80,11 +80,23 @@ public static class FlaskCharges
     public static Dictionary<uint, double> OnCrit(IReadOnlyList<(uint Id, int Chance, bool Full)> flasks, (int Chance, int Sure) character,
         Carry carry, double now, Func<int, int> roll)
     {
+        var adapted = new (uint Id, int Chance, int Sure, bool Full)[flasks.Count];
+        for (int i = 0; i < flasks.Count; i++)
+            adapted[i] = (flasks[i].Id, flasks[i].Chance, 0, flasks[i].Full);
+        return OnCrit(adapted, character, carry, now, roll);
+    }
+
+    public static Dictionary<uint, double> OnCrit(IReadOnlyList<(uint Id, int Chance, int Sure, bool Full)> flasks, (int Chance, int Sure) character,
+        Carry carry, double now, Func<int, int> roll)
+    {
         var gains = new Dictionary<uint, double>();
-        if (character.Chance <= 0 && character.Sure <= 0 && !flasks.Any(f => f.Chance > 0)) return gains;
+        if (character.Chance <= 0 && character.Sure <= 0 && !flasks.Any(f => f.Chance > 0 || f.Sure > 0)) return gains;
         if (!carry.TryCrit(now)) return gains;
         foreach (var f in flasks)
-            if (f.Chance > 0 && roll(100) < f.Chance) gains[f.Id] = 1;
+        {
+            if (f.Chance > 0 && roll(100) < f.Chance) gains[f.Id] = gains.GetValueOrDefault(f.Id) + 1;
+            if (f.Sure > 0) gains[f.Id] = gains.GetValueOrDefault(f.Id) + f.Sure;
+        }
         int charges = (character.Chance > 0 && roll(100) < character.Chance ? 1 : 0) + Math.Max(0, character.Sure);
         if (charges > 0 && flasks.Where(f => !f.Full).Select(f => (uint?)f.Id).FirstOrDefault() is uint id)
             gains[id] = gains.GetValueOrDefault(id) + charges;
@@ -156,12 +168,19 @@ public static class FlaskCharges
     /// maximum).</summary>
     public static Flasks.Flask Of(Flasks.Flask type, IReadOnlyDictionary<uint, int> local, Func<uint, int>? character = null)
     {
-        int perUse = (int)Math.Floor(type.ChargesPerUse * (100 + local.GetValueOrDefault(Stat.LocalChargesUsedPlusPct)) / 100.0);
-        perUse = (int)Math.Floor(perUse * (100 + (character?.Invoke(Stat.FlaskChargesUsedPlusPct) ?? 0)) / 100.0);
+        int maxCharges = Math.Max(1, type.MaxCharges + local.GetValueOrDefault(Stat.LocalExtraMaxCharges));
+        int perUse;
+        if (local.GetValueOrDefault(Stat.LocalFlaskConsumesMaxChargesOnUse) != 0)
+            perUse = maxCharges;
+        else
+        {
+            perUse = (int)Math.Floor(type.ChargesPerUse * (100 + local.GetValueOrDefault(Stat.LocalChargesUsedPlusPct)) / 100.0);
+            perUse = (int)Math.Floor(perUse * (100 + (character?.Invoke(Stat.FlaskChargesUsedPlusPct) ?? 0)) / 100.0);
+        }
         return type with
         {
             ChargesPerUse = Math.Max(0, perUse),
-            MaxCharges = Math.Max(1, type.MaxCharges + local.GetValueOrDefault(Stat.LocalExtraMaxCharges)),
+            MaxCharges = maxCharges,
         };
     }
 }

@@ -142,7 +142,7 @@ public static partial class Game
         for (int i = set.Active.Count - 1; i >= 0; i--)
         {
             var debuff = set.Active[i];
-            if (!IsPlayerCurseRow(debuff.Row)) continue;
+            if (debuff.Holder is not null || !IsPlayerCurseRow(debuff.Row)) continue;
             (removed ??= []).Add(debuff);
             set.Active.RemoveAt(i);
             set.ActiveCurses.Remove(debuff.Row);
@@ -578,6 +578,10 @@ public static partial class Game
             foreach (var debuff in debuffs) ClearPlayerDebuff(player, debuff);
         await RefreshDebuffedPlayer(player);
     }
+
+    internal static bool HasRemovablePlayerCurse(Player player) =>
+        DebuffsOf.TryGetValue(player, out var set) && ReferenceEquals(set.Area, player.Layout)
+        && set.Active.Any(debuff => debuff.Holder is null && IsPlayerCurseRow(debuff.Row));
 
     internal static async Task CleanseTimeOfNeedCursesAsync(Player player)
     {

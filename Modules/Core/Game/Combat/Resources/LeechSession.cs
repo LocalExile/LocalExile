@@ -19,7 +19,7 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
     bool lifeInstantReplaced, manaInstantReplaced, shieldInstantReplaced;
     // Vaal Pact: "Life Leech from Melee Damage is Instant" — the life instant fraction a melee hit uses instead.
     double meleeLifeInstant;
-    bool recoverLife = true, recoverEnergyShield = true;
+    bool recoverLife = true, recoverEnergyShield = true, recoverMana = true;
     public bool RecoversLife => recoverLife;
     public bool RecoversEnergyShield => recoverEnergyShield;
     // Vaal Pact's "Cannot Recover Life other than from Leech": life gain on hit is not leech, so the keystone blocks it
@@ -105,10 +105,12 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
         keepAttackEnergyShield = get(Stat.EnergyShieldLeechFromAttacksDoesNotStopOnFullEnergyShield) != 0;
         recoverLife = get(Stat.CannotRecoverLife) == 0;
         recoverEnergyShield = get(Stat.CannotRecoverEnergyShield) == 0;
+        recoverMana = get(Stat.CannotLeechOrRegenerateMana) == 0 && get(Stat.NoManaRecovery) == 0;
         vaalPact = get(Stat.KeystoneVaalPact) != 0;
         LifeOnIgnite = recoverLife && !vaalPact ? get(Stat.RecoverXLifeOnEnemyIgnited) : 0;
         equippedClaws = Math.Clamp(equippedClaws, 0, 2);
-        double commonInstant = (double)get(Stat.LeechPctIsInstant)
+        bool allInstant = get(Stat.LeechIsInstant) != 0;
+        double commonInstant = allInstant ? 100 : (double)get(Stat.LeechPctIsInstant)
             + (equippedClaws > 0 ? get(Stat.LeechPctIsInstantWhileWieldingClaw) : 0);
         var lifeReplacement = replacement(Stat.VirtualLifeLeechPctIsInstant);
         var manaReplacement = replacement(Stat.VirtualManaLeechPctIsInstant);
@@ -116,14 +118,16 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
         lifeInstantReplaced = lifeReplacement.HasValue;
         manaInstantReplaced = manaReplacement.HasValue;
         shieldInstantReplaced = shieldReplacement.HasValue;
-        lifeInstant = Math.Clamp(lifeReplacement
-            ?? commonInstant + get(Stat.LifeLeechPctIsInstant)
-                + (double)equippedClaws * get(Stat.LifeLeechPctIsInstantPerEquippedClaw), 0, 100);
+        lifeInstant = allInstant || get(Stat.BaseLifeLeechIsInstant) != 0 || get(Stat.LifeLeechIsInstant) != 0 ? 100
+            : Math.Clamp(lifeReplacement
+                ?? commonInstant + get(Stat.LifeLeechPctIsInstant)
+                    + (double)equippedClaws * get(Stat.LifeLeechPctIsInstantPerEquippedClaw), 0, 100);
         // Vaal Pact: "Life Leech from Melee Damage is Instant". A melee hit's life leech is fully instant; a non-melee
         // hit keeps the ordinary fraction. Ghost Reaver's life-to-ES conversion keeps its own (no interaction).
         meleeLifeInstant = get(Stat.KeystoneVaalPact) != 0 || get(Stat.MeleeDamageLifeLeechIsInstant) != 0
             ? 100 : lifeInstant;
-        manaInstant = Math.Clamp(manaReplacement ?? commonInstant, 0, 100);
+        manaInstant = allInstant || get(Stat.ManaLeechIsInstant) != 0 ? 100
+            : Math.Clamp(manaReplacement ?? commonInstant, 0, 100);
         shieldInstant = Math.Clamp(shieldReplacement ?? commonInstant, 0, 100);
         // GGG 3.22.1d explicitly preserves Life-instant sources through Ghost Reaver. Keep that source scope:
         // native ES grants do not inherit a Life-only bonus.
@@ -198,7 +202,7 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
             ? Grant(2, amounts.Life, shieldFull, keepShield, LifeFraction(convertedLifeInstant), recoverEnergyShield) : 0;
         return (convertLifeToEnergyShield ? 0 : Grant(0, amounts.Life, lifeFull, keepLife || lifeRecoveryRedirected,
                 LifeFraction(melee ? meleeLifeInstant : lifeInstant), recoverLife),
-            Grant(1, amounts.Mana, manaFull, false, manaInstant + (manaInstantReplaced ? 0 : weaponInstantPercent), true),
+            Grant(1, amounts.Mana, manaFull, false, manaInstant + (manaInstantReplaced ? 0 : weaponInstantPercent), recoverMana),
             convertedShield + Grant(2, amounts.EnergyShield, shieldFull, keepShield,
                 shieldInstant + (shieldInstantReplaced ? 0 : weaponInstantPercent), recoverEnergyShield));
     }
@@ -265,10 +269,11 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
     public (double Life, double Mana, double EnergyShield) TakeRecovery(double now)
     {
         SettleRedirectedLife(now);
-        var values = (Life.TakeRecovery(now) + pendingLifeRecovery, Mana.TakeRecovery(now),
-            EnergyShield.TakeRecovery(now) + pendingShieldRecovery);
+        double life = Life.TakeRecovery(now) + pendingLifeRecovery;
+        double mana = Mana.TakeRecovery(now);
+        double shield = EnergyShield.TakeRecovery(now) + pendingShieldRecovery;
         pendingLifeRecovery = pendingShieldRecovery = 0;
-        return values;
+        return (recoverLife ? life : 0, recoverMana ? mana : 0, recoverEnergyShield ? shield : 0);
     }
 
     public (LeechRecoveryState.DisplayState Life, LeechRecoveryState.DisplayState Mana,

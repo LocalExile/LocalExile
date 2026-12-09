@@ -154,6 +154,7 @@ public static partial class Game
         if (losesKintsugiProtection)
             MarkPlayerStats(player, PlayerStatStep.SelfVulnerability);
         ResetFragileRegrowthOnHitLocked(player, now);
+        if (enemy) ClearZerphiOnHitLocked(player);
         RollMovementOnHitLocked(player);
         if (enemy && player.PlayerLife > 0) TriggerMaxLifeAoeFireWhenHitLocked(player, stats, now);
         if (critical)

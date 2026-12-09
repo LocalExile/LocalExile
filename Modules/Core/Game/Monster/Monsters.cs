@@ -4142,7 +4142,7 @@ public static partial class Game
             if (player.PlayerLife > 0 && IncomingHitTriggersPending(player))
                 ReleaseDamageTakenTriggers(player, ProjectilesFor(player));
             if (!hit.Blocked) await SendAttackerSlows(player, id);
-            await GainFlaskChargesWhenHit(player);
+            await GainFlaskChargesWhenHit(player, hit.Critical);
             if (hit.Debuffs is { } debuffs)
                 foreach (var spec in debuffs.Specs) await AddPlayerDebuff(player, spec.Row, debuffs.Caster, spec.Stats, spec.Seconds);
         }

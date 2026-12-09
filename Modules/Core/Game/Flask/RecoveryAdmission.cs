@@ -77,8 +77,13 @@ public static partial class Game
         uint lifeBefore = player.PlayerLife, manaBefore = player.PlayerMana;
         uint lifeCap = LifeCap(player);
         int unreservedMana = UnreservedMana(player);
+        var effectiveRecovery = recovery with
+        {
+            InstantLife = LifeRecovery.NonLeechBlocked(character) ? 0 : recovery.InstantLife,
+            InstantMana = character(Stat.NoManaRecovery) != 0 ? 0 : recovery.InstantMana,
+        };
         // Liveness and the exact source/generation were admitted by 'still' before the charge deduction.
-        var (life, mana) = FlaskRecovery.Instant(recovery, lifeBefore, manaBefore, player.PlayerMaxLife,
+        var (life, mana) = FlaskRecovery.Instant(effectiveRecovery, lifeBefore, manaBefore, player.PlayerMaxLife,
             lifeCap, unreservedMana)!.Value;
         if (ManaRecoveryBlocked(player, now)) mana = Math.Min(manaBefore, mana);
         // "Cannot recover Life above X%" (Valdo's Ritual, Executioner's Presence) holds instant Life as it holds Life over
@@ -125,6 +130,7 @@ public static partial class Game
             !CountsAsFullLife(lifeBefore, player.PlayerMaxLife, character),
             manaBefore < player.Pools.Mana, now);
         ApplyFlaskMasteryAilmentCleanseLocked(player, use, character, now);
+        bool uniqueStatChanged = ApplyFlaskOnUseEffectsLocked(player, local, character, now);
         bool hadRecoveryFlask = player.FlaskEffects.Any;
         bool hadLifeFlask = player.FlaskEffects.AnyLife;
         if (recovery.ExtraLife > 0)
@@ -142,7 +148,7 @@ public static partial class Game
             && EffectRules.HasCarrierRules(player, ItemCarrier);
         if (carrierChanged) MarkPlayerStats(player, PlayerStatStep.Sources);
         bool grantedArcaneSurge = character(Stat.ArcaneSurgeDuringManaFlaskEffect) != 0 && effects.Any(e => e.RestoresMana);
-        if (startedDuring || grantedArcaneSurge || carrierChanged || !hadRecoveryFlask && player.FlaskEffects.Any
+        if (startedDuring || uniqueStatChanged || grantedArcaneSurge || carrierChanged || !hadRecoveryFlask && player.FlaskEffects.Any
             || !hadLifeFlask && player.FlaskEffects.AnyLife)
         {
             RecomputePoolsAndSpeed(player);
@@ -416,6 +422,6 @@ public static partial class Game
             && player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, now) > 0
         || local.GetValueOrDefault(Stat.LocalFlaskImmuneToMaimForXSecondsIfMaimed) > 0 && HasPlayerDebuff(player, MaimedBuffRow)
         || local.GetValueOrDefault(Stat.LocalFlaskImmuneToHinderForXSecondsIfHindered) > 0 && HasPlayerDebuff(player, HinderedBuffRow)
-        || local.GetValueOrDefault(Stat.LocalFlaskRemoveCursesOnUse) != 0 && HasAnyPlayerCurse(player, now)
+        || local.GetValueOrDefault(Stat.LocalFlaskRemoveCursesOnUse) != 0 && (HasAnyPlayerCurse(player, now) || HasRemovablePlayerCurse(player))
         || DispelsBurning(local) && FlameTouchedActive(player);
 }
