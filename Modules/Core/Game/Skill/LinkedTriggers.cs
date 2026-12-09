@@ -6,11 +6,45 @@ public static partial class Game
     public sealed record LinkedSpell(ushort Skill, SupportedGem Gem);
     public sealed record LinkedTriggerSource(ushort Skill, SupportedGem Gem, LinkedSpell[] Spells,
         int Epoch, object? Rules);
-    sealed class LinkedTriggerState(int epoch, object? rules)
+    // Normalizes raw GrantedEffects rows to canonical shared cooldown keys so base, transfigured, Trarthan,
+    // and cross-type skills (Ice Nova, Rain of Arrows, Toxic Rain, etc.) share trigger cooldowns across all callers.
+    sealed class CanonicalReadyAtMap(Player player)
+    {
+        readonly Dictionary<int, double> entries = [];
+
+        int Normalize(int key) => key >= 0 && key < CanonicalActiveSkillKeyBase
+            ? CanonicalTriggerCooldownKey(player, key)
+            : key;
+
+        public double this[int key]
+        {
+            get => entries[Normalize(key)];
+            set => entries[Normalize(key)] = value;
+        }
+
+        public double DirectGetValueOrDefault(int key) => entries.GetValueOrDefault(Normalize(key));
+
+        public double GetValueOrDefault(int key)
+        {
+            int normalized = Normalize(key);
+            double ready = entries.GetValueOrDefault(normalized);
+            if (player.SingleUseCooldowns.TryGetValue(normalized, out _))
+                ready = Math.Max(ready, player.SkillReadyAt.GetValueOrDefault(normalized));
+            else if (key >= 0 && key < CanonicalActiveSkillKeyBase)
+            {
+                int cdKey = CooldownKey(player, key, 1);
+                if (cdKey != normalized && player.SingleUseCooldowns.TryGetValue(cdKey, out _))
+                    ready = Math.Max(ready, player.SkillReadyAt.GetValueOrDefault(cdKey));
+            }
+            return ready;
+        }
+    }
+
+    sealed class LinkedTriggerState(Player player, int epoch, object? rules)
     {
         public readonly int Epoch = epoch;
         public readonly object? Rules = rules;
-        public readonly Dictionary<int, double> ReadyAt = [];
+        public readonly CanonicalReadyAtMap ReadyAt = new(player);
         public Dictionary<ushort, ManaforgedProgress>? Manaforged;
         public readonly Dictionary<(uint Host, int Group, string Family), (LinkedSpell[]? Spells, int Next)> Rotation = [];
         public double EnduranceLossWarcryReadyAt;
@@ -21,7 +55,7 @@ public static partial class Game
         if (LinkedTriggers.TryGetValue(player, out var state) && state.Epoch == player.ProjectileEpoch
             && ReferenceEquals(state.Rules, CombatLifetime)) return state;
         LinkedTriggers.Remove(player);
-        LinkedTriggers.Add(player, state = new(player.ProjectileEpoch, CombatLifetime));
+        LinkedTriggers.Add(player, state = new(player, player.ProjectileEpoch, CombatLifetime));
         return state;
     }
     static bool SupportHas(GemSupports.Applied support, uint key) => support.Stats.Any(s => s.Key == key && s.Value != 0);
@@ -165,7 +199,7 @@ public static partial class Game
             int index = (next + i) % source.Spells.Length;
             var spell = source.Spells[index];
             var gem = SupportedSkill(player, spell.Skill);
-            if (!SameTriggerSource(spell.Gem, gem) || now < state.ReadyAt.GetValueOrDefault(gem.Effect)
+            if (!SameTriggerSource(spell.Gem, gem) || !TriggerCooldownReadyLocked(player, gem.Effect, gem.Level, now)
                 || GemSkillInstanceDisabled(player, gem.Effect, spell.Skill, triggered: true) is not null) continue;
             bool Current() => session.Active && LinkedSourceCurrent(player, source)
                 && SameTriggerSource(spell.Gem, SupportedSkill(player, spell.Skill)) && (activeTarget?.Invoke() ?? true);
@@ -185,8 +219,8 @@ public static partial class Game
                 + GolemStat(playerStats, Stat.BaseSpellCooldownSpeedPlusPct) + GolemStat(gem.Stats, Stat.BaseSpellCooldownSpeedPlusPct)
                 + GolemStat(gem.Stats, Stat.BaseCooldownSpeedPlusPct) + GolemStat(gem.Stats, Stat.VirtualCooldownSpeedPlusPct)
                 + WardCooldownRecoveryPct(player, playerStats, gem.Stats)) / 100d);
-            state.ReadyAt[gem.Effect] = milliseconds == 0 ? now
-                : rate > 0 ? now + milliseconds / 1000d / rate : double.PositiveInfinity;
+            state.ReadyAt[CanonicalTriggerCooldownKey(player, gem.Effect, gem.Level)] =
+                now + SingleUseCooldown.EffectiveSeconds(milliseconds, rate, uses: 1);
             state.Rotation[key] = (source.Spells, (index + 1) % source.Spells.Length);
             if (announce)
             {

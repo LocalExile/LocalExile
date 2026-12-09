@@ -88,7 +88,7 @@ public static partial class Game
             if (CooldownForSkill(player, skillId) is not { } cooldown)
             {
                 if (TriggerGuardSpell(player, gem)
-                    && now >= LinkedTriggersOf(player).ReadyAt.GetValueOrDefault(gem.Effect))
+                    && TriggerCooldownReadyLocked(player, gem.Effect, gem.Level, now))
                     TryReleaseAutomaticPayload(player, session, skillId, gem, support, aim, Current, now, SpellslingerEffect, out _);
                 continue;
             }

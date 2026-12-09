@@ -208,7 +208,7 @@ public static partial class Game
             if (!state.Counters.TryGetValue(skill.Id, out var counter) || !SameTriggerSource(counter.Gem, gem))
                 state.Counters[skill.Id] = counter = new(gem);
             if (TriggerGuardSpell(player, gem) && !GuardAvailableForTrigger(player, at)) continue;
-            if (counter.Pending || at < counter.ReadyAt || at < LinkedTriggersOf(player).ReadyAt.GetValueOrDefault(gem.Effect)) continue;
+            if (counter.Pending || at < counter.ReadyAt || !TriggerCooldownReadyLocked(player, gem.Effect, gem.Level, at)) continue;
             if (kind == IncomingTriggerKind.Stunned)
             {
                 if (!RandomRolls.Chance(gem.Stats.GetValueOrDefault(Stat.CastOnStunnedPct), 100, player.IncomingHitRandom)) continue;
@@ -280,7 +280,7 @@ public static partial class Game
                 var counter = request.Counter; counter.Pending = false;
                 var gem = SupportedSkill(player, request.Skill);
                 double now = Math.Max(request.At, AreaTime(player));
-                if (now < LinkedTriggersOf(player).ReadyAt.GetValueOrDefault(gem.Effect)) continue;
+                if (!TriggerCooldownReadyLocked(player, gem.Effect, gem.Level, now)) continue;
                 if (!state.Counters.TryGetValue(request.Skill, out var current) || !ReferenceEquals(current, counter)
                     || !SameTriggerSource(counter.Gem, gem)
                     || GemSkillInstanceDisabled(player, gem.Effect, request.Skill, triggered: true) is not null
@@ -368,7 +368,8 @@ public static partial class Game
         uint triggerTarget = 0, bool allowDead = false)
     {
         readyAt = 0;
-        if (!current()) return false;
+        int triggerKey = CanonicalTriggerCooldownKey(player, gem.Effect, gem.Level);
+        if (!current() || !TriggerCooldownReadyLocked(player, gem.Effect, gem.Level, now)) return false;
         var release = PrepareTriggeredPayload(player, session, skillId, aim, current, triggerTarget: triggerTarget, allowDead: allowDead);
         if (release is null || !PayMana(player, skillId, out uint mana, out uint life, 100, triggered: true, allowDead: allowDead)) return false;
         var playerStats = CharacterPlayerStats(player);
@@ -383,8 +384,8 @@ public static partial class Game
             speedPct += (long)playerStats.GetValueOrDefault(Stat.BaseSpellCooldownSpeedPlusPct)
                 + gem.Stats.GetValueOrDefault(Stat.BaseSpellCooldownSpeedPlusPct);
         double rate = Math.Max(0, 1 + speedPct / 100d);
-        readyAt = milliseconds == 0 ? now : rate > 0 ? now + milliseconds / 1000d / rate : double.PositiveInfinity;
-        LinkedTriggersOf(player).ReadyAt[gem.Effect] = readyAt;
+        readyAt = now + SingleUseCooldown.EffectiveSeconds(milliseconds, rate, uses: 1);
+        LinkedTriggersOf(player).ReadyAt[triggerKey] = readyAt;
         release();
         if (mana > 0 || life > 0) session.Enqueue(() => SendSkillCost(player, life, label + " cost"));
         return true;
@@ -461,7 +462,7 @@ public static partial class Game
                 int idx = (next + i) % candidates.Count;
                 var (spellId, gem) = candidates[idx];
                 if (GemSkillInstanceDisabled(player, gem.Effect, spellId, triggered: true) is not null) continue;
-                if (now < state.ReadyAt.GetValueOrDefault(gem.Effect)) continue;
+                if (!TriggerCooldownReadyLocked(player, gem.Effect, gem.Level, now)) continue;
 
                 int supportCdMs = GolemStat(gem.Stats, Stat.LocalWeaponTriggerSocketedSpellOnSkillUseDisplayCooldownMs);
                 if (supportCdMs <= 0 && gem.Supports.FirstOrDefault(s => s.Effect.Id == "SupportTriggerSpellOnSkillUse") is { } sup)
@@ -484,7 +485,8 @@ public static partial class Game
                     break;
                 }
 
-                state.ReadyAt[gem.Effect] = now + (cdMs / 1000.0) / rate;
+                state.ReadyAt[CanonicalTriggerCooldownKey(player, gem.Effect, gem.Level)] =
+                    now + SingleUseCooldown.EffectiveSeconds(cdMs, rate, uses: 1);
                 state.Rotation[key] = (null, (idx + 1) % candidates.Count);
                 release();
                 if (cost > 0 || lifeCost > 0)

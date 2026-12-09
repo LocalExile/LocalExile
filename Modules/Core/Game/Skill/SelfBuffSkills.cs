@@ -359,7 +359,7 @@ public static partial class Game
                     && s.WornGrant is { EffectId: JunBloodRageEffect } grant && grant.Host == source.Host);
                 if (skill?.WornGrant is not { } item) return;
                 double now = AreaTime(player);
-                if (now < LinkedTriggersOf(player).ReadyAt.GetValueOrDefault(skill.Effect)) return;
+                if (!TriggerCooldownReadyLocked(player, skill.Effect, skill.Level, now)) return;
                 var gem = SupportedSkill(player, skill.Id);
                 if (!gem.RequirementsMet || gem.WornGrant != item || PlacedKind(gem) is not (false, false)
                     || IsTotemSkill(player, skill.Id) || gem.Supports.Any(s => s.Effect.Added.Contains(36))
