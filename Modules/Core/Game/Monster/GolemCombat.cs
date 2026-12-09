@@ -885,7 +885,9 @@ public static partial class Game
             * MindlessAggressionDamage(ownerStats)
             * MinionNecromancerCorpseDamage(g.Monster.Effects)
             * Math.Max(0, 1 + GolemTether(g.Player, "damage") / 100.0)
-            * (IsHeraldAura(g.Definition.Id) && GolemStat(g.Player, Stat.KeystoneHeraldOfDoom) != 0 ? 1.25 : 1);
+            * (IsHeraldAura(g.Definition.Id) && GolemStat(g.Player, Stat.KeystoneHeraldOfDoom) != 0 ? 1.25 : 1)
+            * HeraldLifeReservationDamageMore(player, HeraldAuraForMinion(player, g), ownerStats)
+            * (g.Monster is { } self && MonsterOnLowLife(self) ? Math.Max(0, 1 + GolemStat(ownerStats, Stat.MinionDamagePlusPctFinalWhileOnLowLifeFromCatarinaBloodline) / 100d) : 1);
         double increasedMultiplier = Math.Max(0, 1 + normalIncrease / 100.0);
         double factor = increasedMultiplier * more;
         return (intrinsicDamagePerSecond * factor,
@@ -1491,7 +1493,9 @@ public static partial class Game
                     if (now >= hazard.Carry.GetValueOrDefault(id, double.NegativeInfinity))
                     {
                         ApplyWitherStacksLocked(m, 1, 4,
-                            key => key == Stat.WitheredEffectPlusPct ? GolemStat(g.Own, Stat.MinionWitheredEffectPlusPct) : 0, now);
+                            key => key == Stat.WitheredEffectPlusPct
+                                ? GolemStat(g.Own, Stat.MinionWitheredEffectPlusPct) + g.Monster.Mods.Effects[Stat.WitheredEffectPlusPct]
+                                : 0, now);
                         hazard.Carry[id] = now + .3;
                     }
                 }

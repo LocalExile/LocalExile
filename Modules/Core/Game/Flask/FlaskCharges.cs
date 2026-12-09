@@ -353,7 +353,8 @@ public static partial class Game
         int inactiveGain = Math.Max(0, Get(Stat.FlasksGainXChargesWhileInactiveEvery3Seconds));
         var catalog = ItemsFor(player);
         IReadOnlyList<InventoryItem> permanent = inactiveGain > 0
-            && MagebloodBounds(player) is (var left, var right) && (left > 0 || right > 0)
+            && !UtilityFlasksDisabled(player, character)
+            && MagebloodBounds(player, character) is (var left, var right) && (left > 0 || right > 0)
             ? MagebloodFlasks(ItemsOf(player).Items(PlayerInventories.Flask), left, right, catalog) : [];
         double now = AreaTime(player);
         return GainFlaskCharges(player, (f, _) =>

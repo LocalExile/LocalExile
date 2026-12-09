@@ -65,10 +65,12 @@ public static partial class Game
         if (!player.Phasing) return PhasingVisualRow;
         var items = ItemsFor(player);
         var bar = ItemsOf(player).Items(PlayerInventories.Flask).OrderBy(f => f.X).ToList();
-        IReadOnlyList<InventoryItem> permanent = MagebloodBounds(player) is (var left, var right) && (left > 0 || right > 0)
+        bool allowUtility = !UtilityFlasksDisabled(player);
+        IReadOnlyList<InventoryItem> permanent = allowUtility
+            && MagebloodBounds(player) is (var left, var right) && (left > 0 || right > 0)
             ? MagebloodFlasks(bar, left, right, items) : [];
         foreach (var flask in bar)
-            if ((player.UtilityFlaskEffects.Of(flask.Id) is not null || permanent.Contains(flask))
+            if (allowUtility && (player.UtilityFlaskEffects.Of(flask.Id) is not null || permanent.Contains(flask))
                 && items.ByHash(flask.Item.TypeHash) is { } type
                 && items.UtilityFlaskOf(type) is { } utility && UtilityFlasks.Phasing(utility.Stats))
                 return FlaskEffectVisual(player, flask.X) ?? PhasingVisualRow;

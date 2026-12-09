@@ -15,6 +15,13 @@ public static partial class Game
             foreach (ushort missing in tracked.Keys.Except(ids).ToArray()) tracked.Remove(missing);
     }
 
+    /// <summary>Damage multiplier for one release of an Unleash-supported spell cast, including Oshabi's
+    /// The Primal Owl (+5% more damage per reoccurrence).</summary>
+    public static double UnleashReoccurrenceMore(double baseReoccurrenceMore, int release, int seals, int perReoccurrencePct) =>
+        release > 0 && release <= seals
+            ? baseReoccurrenceMore * Math.Max(0, 1 + (long)release * perReoccurrencePct / 100d)
+            : 1;
+
     public static int UnleashSeals(Player player, ushort id, SupportedGem source, double now, bool spend = false)
     {
         int cap = GolemStat(source.Stats, Stat.SupportAnticipationRapidFireCount);

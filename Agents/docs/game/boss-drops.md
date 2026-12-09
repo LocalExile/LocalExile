@@ -13,9 +13,9 @@ Every boss row has a `pool_policy` (world update `9_boss_pool_policy.sql`) that 
 | Policy | Bosses | Meaning |
 |---|---|---|
 | `per_boss` | 72 | own enabled rows in `drop_boss_pools` / `drop_boss_items` |
-| `pinnacle` | 38 | pinnacle/uber endgame boss (Shaper, Elder, guardians, Conquerors, Sirus, Maven, Exarch, Eater, Black Star, Infinite Hunger, Incarnations, Catarina, Atziri) with its own rows |
+| `pinnacle` | 40 | pinnacle/uber endgame boss (Shaper, Elder, guardians, Conquerors, Sirus, Maven, Exarch, Eater, Black Star, Infinite Hunger, Incarnations, Catarina, Atziri, Zorath) with its own rows |
 | `campaign` | 267 | act/quest boss, no pool: global roll plus the first-kill bonus |
-| `unique_map` | 59 | unique-map boss, no pool: global roll (the unique-map rewards are tracked separately) |
+| `unique_map` | 57 | unique-map boss, no pool: global roll (the unique-map rewards are tracked separately) |
 | `global` | 223 | map boss, no pool: global roll scaled by its own variety rarity/quantity mods (client data) |
 
 `global`, `campaign` and `unique_map` bosses may also get rows later; `per_boss` and `pinnacle` need enabled rows or the

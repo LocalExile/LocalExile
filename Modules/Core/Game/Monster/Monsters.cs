@@ -665,6 +665,8 @@ public static partial class Game
         // a kept one keeps them in its mods.
         var auras = !friendly && rarity == MonsterRarity.Unique ? MonsterSkills.Auras(SkillsFor(player), variety, level) : default;
         if (freshMods && auras.Stats is { Count: > 0 }) mods = mods with { Effects = mods.Effects.Combine(auras.Stats) };
+        if (!friendly && freshMods && GameEvents.SpawnStatsOf(player, variety.Id, rarity) is { } spawnStats)
+            mods = mods with { Effects = mods.Effects.Combine(spawnStats) };
         // Additional encounter scaling composes with rolled rarity and map effects.
         if (extraMods is not null) mods = mods with { Effects = mods.Effects.Plus(extraMods.Effects) };
         if (!friendly && MapModsOf(player) is { } mapMods)

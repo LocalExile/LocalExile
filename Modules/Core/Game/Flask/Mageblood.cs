@@ -18,6 +18,7 @@ public static partial class Game
     /// <summary>The Mageblood the character wears (belt row 10), or null when it is not worn or its requirements are unmet.</summary>
     public static Item? MagebloodBelt(Player player)
     {
+        if (HasTreeOrEventStat(player, Stat.DisableBeltSlot)) return null;
         var belt = ItemsOf(player).Items(PlayerInventories.Belt).FirstOrDefault();
         return belt is { } worn && !IsInactive(player, worn.Id) && IsMageblood(worn.Item) ? worn.Item : null;
     }
@@ -32,10 +33,14 @@ public static partial class Game
         if (CurrentFrameStatSources(player) is { } current)
             return MagebloodBounds(player, current);
         var mods = ItemsFor(player).Mods;
+        bool disableBelt = HasTreeOrEventStat(player, Stat.DisableBeltSlot);
+        bool disableAmulet = HasTreeOrEventStat(player, Stat.DisableAmuletSlot);
         long left = 0, right = 0;
-        foreach (var (_, worn) in EquipmentForStats(player))
+        foreach (var (row, worn) in EquipmentForStats(player))
         {
-            if (IsInactive(player, worn.Id)) continue;
+            if (IsInactive(player, worn.Id)
+                || disableBelt && row == PlayerInventories.Belt
+                || disableAmulet && row == PlayerInventories.Amulet) continue;
             var sum = PlainItemSum(worn.Item, mods);
             left += sum.GetValueOrDefault(MagebloodLeftmostStat);
             right += sum.GetValueOrDefault(MagebloodRightmostStat);
@@ -112,6 +117,7 @@ public static partial class Game
     public static IReadOnlyList<UtilityFlasks.Source> MagebloodSources(Player player, Func<uint, int> character,
         int? playerLevel = null)
     {
+        if (character(Stat.DisableUtilityFlasks) != 0) return [];
         var (left, right) = MagebloodBounds(player, character);
         if (left == 0 && right == 0) return [];
         var items = ItemsFor(player);
@@ -138,15 +144,20 @@ public static partial class Game
     /// <summary>The utility flask stats that count now: the running effects deduplicated against Mageblood's permanent
     /// ones. Callers apply this once, not the two sets separately.</summary>
     public static IReadOnlyList<(uint Stat, int Value)> UtilityStats(Player player, Func<uint, int> character,
-        int? playerLevel = null) =>
-        CombineUtilitySources(player.UtilityFlaskEffects.Sources(null, CharacterUtilitySource)
+        int? playerLevel = null)
+    {
+        bool utilityDisabled = character(Stat.DisableUtilityFlasks) != 0;
+        var running = (utilityDisabled
+                ? Enumerable.Empty<UtilityFlasks.Source>()
+                : player.UtilityFlaskEffects.Sources(null, CharacterUtilitySource))
             .Concat(KillOnslaughtSources(player, character))
             .Concat(CatOnslaughtSources(player, character))
             .Concat(DancingDervishOnslaughtSources(player, character))
             .Concat(ChargeOnslaughtSources(player, character))
             .Concat(LinkedPeerFlaskSources(player))
-            .Concat(player.RecoveryFlaskStats.Sources(player.FlaskEffects)),
-            MagebloodSources(player, character, playerLevel));
+            .Concat(player.RecoveryFlaskStats.Sources(player.FlaskEffects));
+        return CombineUtilitySources(running, utilityDisabled ? [] : MagebloodSources(player, character, playerLevel));
+    }
 
     /// <summary>Whether any modelled source currently grants Onslaught. Cat's owned effect is independent of the
     /// kill/flask state and therefore remains true when either of those ends.</summary>

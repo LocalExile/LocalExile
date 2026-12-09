@@ -176,6 +176,7 @@ public static class StatConditions
         "_while_life_leeching", "_while_mana_leeching", "_while_energy_shield_leeching", "_while_es_leeching",
         "_while_leeching_energy_shield", "_while_leeching",
         "_while_at_maximum_endurance_charges", "_while_at_maximum_frenzy_charges", "_while_at_maximum_power_charges",
+        "_while_at_minimum_endurance_charges", "_while_at_minimum_frenzy_charges", "_while_at_minimum_power_charges",
         "_while_using_flask", "_during_flask_effect", DuringAnyFlaskEffect, "_if_affected_by_no_flasks",
         "_while_affected_by_a_mana_flask",
         "_while_bleeding", "_while_poisoned", "_while_burning", "_while_on_consecrated_ground",

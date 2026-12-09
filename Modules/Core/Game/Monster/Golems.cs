@@ -199,6 +199,8 @@ public static partial class Game
     {
         var old = oldGolem.Monster;
         var target = replacement.Monster;
+        MinionHoldCarry(player, oldGolem, replacement);
+        MinionAliveCarry(oldGolem, replacement, now);
         old.Ignites.MoveTo(target.Ignites);
         old.Bleeds.MoveTo(target.Bleeds);
         old.Poisons.MoveTo(target.Poisons);
@@ -293,7 +295,7 @@ public static partial class Game
                 .GroupBy(source => source.Id).ToDictionary(group => group.Key, group => group.First());
             // Only living golems follow the character: one dead or waiting to be resummoned is lost with the area.
             local = player.Golems.All.Values
-                .Where(g => !g.Monster.Dead && g.Monster.Life > 0)
+                .Where(g => !g.Monster.Dead && g.Monster.Life > 0 && !MinionHeld(player, g))
                 .Select(g => new LocalGolemSave(g.Source, g.Definition.Effect, SavedGolem(player, g, now), g.GemSource))
                 .ToArray();
             character = CharacterName(player);
@@ -775,6 +777,7 @@ public static partial class Game
             foreach (var golem in player.Golems.All.Values.ToArray())
                 GolemStepLocked(player, golem, now);
         }
+        if (HeldMinionSaveDue(player, golems: true)) changed = true;
         if (changed) SaveGolems(player);
         await PublishMinionOutcomes(player);
     }

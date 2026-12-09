@@ -198,6 +198,28 @@ Gateway SHA-256: `4ea9695a9d9e8b2fac257060b97fa5aae81b6a7674fafc7e266bc2362189c8
 The solution built without warnings; Core 638, Data 18 and Gateway 3500 tests passed with public extracted data.
 Full Daughter of Oshabi gameplay and Phrecia client admission remain separate work.
 
+## Bloodlines
+
+A Bloodline altar opens for a character that was present when its encounter was completed (the instance snapshots the
+party then; latecomers are not added) and saves the unlock; switching Bloodline is free.
+Rules the code cannot tell:
+
+- Afarud Ritual (Necromantic): the clock of a damageable minion starts when it arrives in an area, so a new area or a
+  revival restarts it and a replaced minion keeps it.
+  Only whole seconds count, up to 150% increased damage and 50% increased damage taken.
+  Minions that cannot be damaged are left out.
+- Prolonged Servitude (Catarina): the first lethal hit leaves the minion at 1 Life and it dies the stat's seconds later,
+  even if healed.
+  A held minion dies with its area and is not saved.
+  The 20% more damage while on low life applies to hits, damage over time and ground effects.
+- Mania (Delirious): each second while affected by Glorious Madness, every nearby enemy gets one stack from each such
+  player (cap 15 per monster, 15 s each; the oldest goes first).
+  The radius is Slayer's "nearby", as the client names none.
+- Cryogenesis (Breachlord): added damage becomes Lightning (Intelligence strictly highest) or Cold (Dexterity strictly
+  highest), in the stat snapshot and in each hit.
+  The weapon's own damage and Elemental Hit's added damage keep their type.
+  Added damage that depends on the target's state and warcry global base damage are not converted yet.
+
 ## Validation and limits
 
 Automated tests cover catalog ownership, family separation, native class packing and graph stat, implicit starts,

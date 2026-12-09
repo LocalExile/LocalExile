@@ -1038,7 +1038,7 @@ public static class ExpeditionBosses
             && PlayerWalk.InWalkUpRange(stop, (altar.X, altar.Y), reach))
         {
             byte bloodlineRow = Descendancies.Find("Olroth")?.Index ?? DefaultOlrothDescendancyRow;
-            await OpenDescendancySelector(player, bloodlineRow);
+            await TryOpenBloodlineAltar(player, bloodlineRow);
         }
         await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
             still: () => PlayerActionCurrent(player, action));
@@ -2143,6 +2143,9 @@ public static class ExpeditionBosses
 
         var instance = player.Instance;
         uint killedId = kill.Monster.ObjectId;
+        // Snapshot who was present at the kill while still in the area lock; the Verisium Altar admits only them.
+        if (vid == OlrothId && state.Olroth is { } olroth && olroth.BossId == killedId)
+            RecordBloodlineDefeat(player, Descendancies.Find("Olroth")?.Index ?? DefaultOlrothDescendancyRow);
         kill.Later(() => HandleBossKilledAsync(instance, state, vid, killedId, kill.At));
     }
 

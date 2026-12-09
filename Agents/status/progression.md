@@ -37,6 +37,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   (radius jewels allowed but inert in cluster sockets). A single cluster socket or keystone refund costs a refund point
   or its gold, and a socket holding a jewel is refused (not checked live).
   Small-passive stats and notable IDs with punctuation are recognized.
+  A jewel nested in another cluster jewel keeps its passives on relog.
   Docs: [cluster jewels](../docs/game/cluster-jewels.md).
 - Timeless jewels: the alternate tree in radius, Militant Faith's Devotion mods, and 17 of 18 conqueror keystones
   (1 partial). Docs: [timeless jewels](../docs/game/timeless-jewels.md).
@@ -107,6 +108,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Ruthless experience and passive alternatives. Docs: [league modes](../docs/game/league-modes.md).
 - Standard death experience penalty: 5% after Act 5 Kitava and 10% after Act 10 Kitava, clamped to the current level's
   floor (0% in Hardcore, towns, hideouts, and PvP areas; not checked live). Docs: [15](../docs/protocol/15-progression.md) §1.
+- Bloodline altars and notables (not checked live): an altar needs a character present at the defeat and keeps its
+  unlock in the save; switching is free.
+  The notables of the Nameless, Oshabi, Aul, Lycia, Catarina, Farrul, Abyssal, Necromantic, Breachlord and Delirious
+  Bloodlines work; the rest wait on the roadmap. Docs: [ascendancies](../docs/game/ascendancies.md).
 
 ## Not working yet
 

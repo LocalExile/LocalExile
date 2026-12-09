@@ -126,6 +126,7 @@ public sealed partial class HeistModule : IModule
     {
         LoadData();
         string id = module.Manifest.Id;
+        GameEvents.ItemCurrencyEffect.Add(id, HeistEnchantments.Effect);
         VendorStock.Provide(id, WhakanoStock.NpcId, WhakanoStock.Open);
         module.Lifetime.Own(new Cleanup(() =>
         {

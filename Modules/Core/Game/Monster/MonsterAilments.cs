@@ -77,7 +77,10 @@ public static partial class Game
     }
 
     static int MaledictionPct(SpawnedMonster monster, double now) =>
-        (monster.HasCurses && monster.Curses.Malediction(now)) || monster.Ignites.HasMalediction(now) ? 10 : 0;
+        (monster.HasCurses && monster.Curses.Malediction(now))
+        || monster.Ignites.HasMalediction(now)
+        || (monster.HasSourceValues && monster.HasSourceValue(ProfaneMaledictionSourceKey))
+            ? 10 : 0;
 
     static double SurveillanceTakenPct(SpawnedMonster monster)
     {
@@ -1132,8 +1135,8 @@ public static partial class Game
     /// (BuffDefinitions 1, 2, 3, which draw BuffVisuals 3, 4, 5) and the virtual_action_speed_+% the native walk
     /// (0x141e827a0) and action clips read, which network stats do not derive (04 §4.1a). A chill re-times the server's
     /// walk by the same factor, so both walk the monster alike. A freeze is not sent there (−100 would divide the native
-    /// clip by zero); on a predictive client the AI stops the monster instead, and on a lockstep client nothing stops it,
-    /// the estimate's walk included (07 §6). In the area's frame.
+    /// clip by zero); the AI stops the monster instead, by a Move onto its cell on a predictive client and a knockback's
+    /// teleport onto it on a lockstep one (07 §6). In the area's frame.
     /// </summary>
     public static List<(byte[] Packet, string Log)> MonsterAilmentChangesLocked(Player player, double now) =>
         AreaAilmentChangesLocked(player, now);

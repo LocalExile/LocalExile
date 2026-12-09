@@ -466,6 +466,11 @@ public static partial class Game
             ["Metadata/Monsters/Lion/LionMapWolfColdBoss"] = MonsterRarity.Unique,
             ["Metadata/Monsters/Lion/LionMapWolfLightningBoss"] = MonsterRarity.Unique,
         },
+        // Ulaman's Depths: the pit chamber's Rooms_Boss1/feature_0*.arm places the Consort of the Depths (poewiki: unique).
+        ["AbyssLeagueBoss"] = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Metadata/Monsters/AbyssTwoLeague/MonolithicSlugDepths"] = MonsterRarity.Unique,
+        },
         ["Synthesis_MapGuardian2"] = new(StringComparer.OrdinalIgnoreCase)
         {
             ["Metadata/Monsters/LeagueSynthesis/SynthesisDroneBossTurret2"] = MonsterRarity.Normal,
