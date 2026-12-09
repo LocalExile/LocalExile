@@ -396,14 +396,20 @@ public static class ExpeditionTujen
         Item Price(Item item, int tier, int amount) =>
             ExpeditionVendor.Priced(artifacts, item, tier, Math.Max(2, amount));
 
+        static bool IsExcludedCurrency(ItemCatalog.BaseType t) =>
+            ExpeditionLocker.IsArtifact(t.Hash)
+            || t.Class == "IncubatorStackable"
+            || t.Id is "Metadata/Items/Currency/CurrencyDuplicate"
+                or "Metadata/Items/Currency/CurrencyHinekorasLock";
+
         // 1. Core currency stacks (~45% of stock).
         int currencySlots = Math.Max(2, targetCount / 2);
         for (int i = 0; i < currencySlots && result.Count < targetCount; i++)
         {
             if (drops.CurrencyDrop(level, rng, excludeScrolls: true, weights: null, fullStack: false, context: context) is not { } d)
                 continue;
-            // Exclude any Expedition artifacts/rerolls or retired items if ever surfaced.
-            if (ExpeditionLocker.IsArtifact(d.Type.Hash) || d.Type.Class == "IncubatorStackable") continue;
+            // Exclude Expedition artifacts, retired items, and Mirror/Hinekora's Lock (retail Tujen offers Mirror Shards only).
+            if (IsExcludedCurrency(d.Type)) continue;
             var (tier, stack, cost) = PriceCurrencyOffer(d.Type, rng, hardMode);
             result.Add(Price(d.Item with { StackSize = (ushort)stack, ItemLevel = (byte)level }, tier, cost));
         }
@@ -478,7 +484,7 @@ public static class ExpeditionTujen
                 };
                 if (splinter is not null)
                 {
-                    int maxStack = Math.Min((int)splinter.MaxStack, hardMode ? 5 : 20);
+                    int maxStack = Math.Max(1, Math.Min((int)splinter.MaxStack, hardMode ? 5 : 20));
                     int stack = rng.Next(Math.Min(3, maxStack), maxStack + 1);
                     offer = Price(ItemCatalog.Create(splinter) with { StackSize = (ushort)stack, ItemLevel = (byte)level },
                         1, stack * rng.Next(4, 10));
@@ -511,9 +517,11 @@ public static class ExpeditionTujen
         }
 
         // Guarantee Tujen never opens empty if pools are sparse in a minimal test catalog.
-        while (result.Count < Math.Min(4, targetCount)
+        int fallbackAttempts = 0;
+        while (result.Count < Math.Min(4, targetCount) && fallbackAttempts++ < 24
             && drops.CurrencyDrop(level, rng, excludeScrolls: false, weights: null, fullStack: false, context: context) is { } fallback)
         {
+            if (IsExcludedCurrency(fallback.Type)) continue;
             var (tier, stack, cost) = PriceCurrencyOffer(fallback.Type, rng, hardMode);
             result.Add(Price(fallback.Item with { StackSize = (ushort)stack, ItemLevel = (byte)level }, tier, cost));
         }
@@ -529,9 +537,16 @@ public static class ExpeditionTujen
         // High-value rare currencies: tier 3 (Exceptional) or tier 2 (Grand), small stacks.
         if (id is "Metadata/Items/Currency/CurrencyModValues" // Divine Orb
             or "Metadata/Items/Currency/CurrencyDuplicateShard" // Mirror Shard
+            or "Metadata/Items/Currency/CurrencyFractureRare" // Fracturing Orb
             or "Metadata/Items/Currency/CurrencyFractureRareShard")
         {
             return (3, 1, rng.Next(180, 420));
+        }
+        if (id == "Metadata/Items/DivinationCards/DivinationCardDeck")
+        {
+            int stack = hardMode ? rng.Next(1, 3) : Math.Min(maxStack, rng.Next(1, 6));
+            int tier = stack >= 4 ? 2 : 1;
+            return (tier, stack, stack * rng.Next(18, 32));
         }
         if (id is "Metadata/Items/Currency/CurrencyAddModToRare" // Exalted Orb
             or "Metadata/Items/Currency/CurrencyRemoveMod" // Annulment
@@ -546,7 +561,7 @@ public static class ExpeditionTujen
             or "Metadata/Items/Currency/CurrencyGemQuality" // GCP
             or "Metadata/Items/Currency/CurrencyUpgradeMagicToRare" // Regal
             or "Metadata/Items/Currency/CurrencyAtlasPassiveRefund" // Unmaking
-            or "Metadata/Items/Currency/CurrencyPassiveSkillRefund") // Regret
+            or "Metadata/Items/Currency/CurrencyPassiveRefund") // Regret
         {
             int stack = hardMode ? 1 : Math.Min(maxStack, rng.Next(1, 6));
             int tier = rng.Next(100) < 60 ? 1 : 2;

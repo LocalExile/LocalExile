@@ -102,7 +102,12 @@ public static class ExpeditionVendor
             var rewards = ExpeditionTables.RewardsFor(catalog);
             WardArmour = rewards.WardBases;
             EquipmentWithWard = rewards.Equipment;
-            StandardJewels = [.. catalog.All.Where(t => t.Supported && t.Class == "Jewel")];
+            StandardJewels =
+            [
+                .. catalog.All.Where(t => t.Supported && t.Id is "Metadata/Items/Jewels/JewelStr"
+                    or "Metadata/Items/Jewels/JewelDex"
+                    or "Metadata/Items/Jewels/JewelInt"),
+            ];
         }
     }
 
@@ -841,19 +846,21 @@ public static class ExpeditionVendor
                     && (drops.IsDropEligibleUnique(u, level, context)
                         || (isWardBase && GwennenExpeditionUniques.Contains(u.Name))))
                 .ToArray();
-            if (matching.Length > 0)
+            if (matching.Length > 0
+                && drops.PickUnique(matching, rng, level, context) is { } chosen
+                && uniques.Create(chosen, rng) is { } uniqueItem)
             {
-                var chosen = drops.PickUnique(matching, rng, level, context)
-                    ?? matching[rng.Next(matching.Length)];
-                if (uniques.Create(chosen, rng) is { } uniqueItem)
-                    return uniqueItem with { ItemLevel = level, Identified = true };
+                return uniqueItem with { ItemLevel = level, Identified = true };
             }
         }
 
         var (sockets, links) = catalog.DropSockets(baseType, level, rng);
         byte quality = baseType.Components.Contains("Quality") && rng.Next(100) < 15
             ? (byte)rng.Next(1, 21) : (byte)0;
-        ItemInfluence influence = level >= 68 && !baseType.Components.Contains("Flask") && rng.Next(100) < 4
+        ItemInfluence influence = level >= 68
+            && !baseType.Components.Contains("Flask")
+            && baseType.Class is not ("Jewel" or "AbyssJewel")
+            && rng.Next(100) < 4
             ? GambleInfluences[rng.Next(GambleInfluences.Length)] : ItemInfluence.None;
 
         var item = ItemCatalog.Create(baseType, sockets, links, random: rng) with
