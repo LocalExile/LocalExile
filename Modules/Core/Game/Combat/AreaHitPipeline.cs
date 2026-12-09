@@ -140,7 +140,7 @@ public static partial class Game
             state.ChargeRadius = SkillArea.RadiusMultiplier(ActorScale.Saturate((long)perChargeArea * charges));
         }
         state.HitPlan = ManaStaffHitPlan(player, state.HitPlan, state.SkillStats);
-        if (!state.HitPlan.CanHit)
+        if (!state.HitPlan.CanHit && (overlay.BaseExtra is null || state.HitPlan.Kind != SkillHitKind.Spell))
         {
             setupStats.Dispose();
             if (IsBane(player, gem.Effect))

@@ -132,4 +132,87 @@ public static partial class Game
         session.InstantManaChanged |= mana != player.PlayerMana;
         return null;
     }
+
+    /// <summary>An ailment taken off the player at once (the effect rules' "remove"), with the helpers a flask's own
+    /// removal uses; <paramref name="seconds"/> of protection after it, 0 for none.</summary>
+    public static void RemoveByRuleLocked(Player player, string what, double seconds, double now)
+    {
+        bool all = what == "ailments", elemental = all || what == "elemental";
+        if (all || what == "bleeding") player.IncomingAilments.RemoveOrProtectBleeding(now, seconds);
+        if (all || what == "poison") player.IncomingAilments.RemoveOrProtectPoison(now, seconds);
+        if ((all || what == "corrupted_blood") && CorruptedBloodStacks(player, now) > 0) RemoveCorruptedBlood(player, now, seconds);
+        if ((elemental || what == "chill_freeze") && player.ElementalAilments.RemoveOrProtectChillFreeze(now, seconds))
+        {
+            if (player.FreezeHeldUntil > now) player.FreezeHeldUntil = now;
+            player.ApplyMovementSpeedAt(now);
+        }
+        if (elemental || what == "ignite")
+        {
+            player.ElementalAilments.RemoveOrProtectIgnite(now, seconds);
+            EndFlameTouched(player, now);
+        }
+        if (elemental || what == "shock") player.ElementalAilments.RemoveOrProtectShock(now, seconds);
+    }
+
+    /// <summary>Life, mana or energy shield gained or lost at once (the effect rules' "recover"): <paramref name="flat"/>
+    /// plus <paramref name="percent"/> of the pool's maximum. A gain goes through the same recovery as a kill's; a
+    /// loss is not damage (nothing mitigates it, and it does not interrupt the recharge) and leaves 1 life.</summary>
+    public static void RecoverByRuleLocked(Player player, string pool, bool lose, double flat, double percent)
+    {
+        if (player.PlayerLife == 0) return;
+        var session = LeechOf(player);
+        var stats = StatSourceValues(player);
+        double now = ProjectileWorldTime(player);
+        double Amount(uint maximum) => Math.Max(0, Math.Floor(flat + maximum * percent / 100));
+        switch (pool)
+        {
+            case "life":
+                uint life = player.PlayerLife;
+                if (lose)
+                {
+                    player.PlayerLife = (uint)Math.Max(1, life - Math.Min(life - 1, Amount(player.PlayerMaxLife)));
+                    if (player.PlayerLife != life)
+                    {
+                        uint maximum = player.PlayerMaxLife;
+                        if (maximum > 0 && (life >= maximum && player.PlayerLife < maximum
+                            || (long)life * 2 > maximum && (long)player.PlayerLife * 2 <= maximum))
+                        {
+                            EnsureConditionalItemPools(player);
+                            player.AuraStatsDirty = true;
+                        }
+                        player.Frames.Area?.Life.Resend(player);
+                    }
+                }
+                else if (!LifeRecovery.NonLeechBlocked(key => stats.GetValueOrDefault(key)))
+                    player.PlayerLife = PetrifiedBlood.RecoverLife(player, life, Amount(player.PlayerMaxLife), ref session.LifeInstantCarry, minimum: 1);
+                TrimLeechLocked(player);
+                session.InstantLifeChanged |= life != player.PlayerLife;
+                break;
+            case "mana":
+                uint mana = player.PlayerMana;
+                if (lose) player.PlayerMana = (uint)Math.Max(0, mana - Math.Min(mana, Amount(player.Pools.Mana)));
+                else if (!ManaRecoveryBlocked(player, now))
+                    player.PlayerMana = RecoveryPool.Advance(mana, (uint)UnreservedMana(player), Amount(player.Pools.Mana), ref session.ManaInstantCarry);
+                if (lose && mana != player.PlayerMana)
+                {
+                    uint maximum = player.Pools.Mana;
+                    if (maximum > 0 && (mana >= maximum && player.PlayerMana < maximum
+                        || (long)mana * 2 > maximum && (long)player.PlayerMana * 2 <= maximum))
+                    {
+                        EnsureConditionalItemPools(player);
+                        player.AuraStatsDirty = true;
+                    }
+                    player.Frames.Area?.Life.Resend(player);
+                }
+                TrimLeechLocked(player);
+                session.InstantManaChanged |= mana != player.PlayerMana;
+                break;
+            case "energy_shield":
+                double carry = 0;
+                if (lose) player.EnergyShield.Lose(Amount(player.EnergyShield.Maximum), ref carry);
+                else if (stats.GetValueOrDefault(Stat.CannotRecoverEnergyShield) == 0)
+                    player.EnergyShield.Gain(Amount(player.EnergyShield.Maximum), EnergyShieldGainCeiling(player));
+                break;
+        }
+    }
 }

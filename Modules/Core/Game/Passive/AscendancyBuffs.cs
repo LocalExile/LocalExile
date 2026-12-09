@@ -284,13 +284,22 @@ public static partial class Game
     static DamagePacket ObserveFullLifeHitForIntimidate(Player player, IReadOnlyDictionary<uint, int> playerStats,
         SpawnedMonster monster, DamagePacket rolled)
     {
-        if ((playerStats.GetValueOrDefault(Stat.PermanentlyIntimidateEnemiesYouHitOnFullLife) != 0
-                && !double.IsPositiveInfinity(monster.IntimidatedUntil)
+        if (monster is { Hostile: true, Dead: false, MaxLife: > 0 } && monster.Life >= monster.MaxLife)
+        {
+            if (EffectRules.Listens(player, EffectRules.What.Hit)
+                || playerStats.GetValueOrDefault(Stat.PermanentlyIntimidateEnemiesYouHitOnFullLife) != 0
+                    && !double.IsPositiveInfinity(monster.IntimidatedUntil)
                 || playerStats.GetValueOrDefault(Stat.CrushOnHitMsVsFullLifeEnemies) > 0)
-            && monster is { Hostile: true, Dead: false, MaxLife: > 0 } && monster.Life >= monster.MaxLife)
-            FullLifeHitMarks.GetOrCreateValue(monster).MarkedAt = AreaTime(player);
+                FullLifeHitMarks.GetOrCreateValue(monster).MarkedAt = AreaTime(player);
+        }
+        else if (FullLifeHitMarks.TryGetValue(monster, out var stale))
+            stale.MarkedAt = double.NegativeInfinity;
         return rolled;
     }
+
+    internal static bool WasFullLifeAtHitLocked(SpawnedMonster monster, double now) =>
+        (monster.MaxLife > 0 && monster.Life >= monster.MaxLife)
+        || (FullLifeHitMarks.TryGetValue(monster, out var mark) && double.IsFinite(mark.MarkedAt) && Math.Abs(now - mark.MarkedAt) <= 0.5);
 
     internal static bool ConsumeFullLifeHitMark(SpawnedMonster monster, double now)
     {

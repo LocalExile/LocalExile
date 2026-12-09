@@ -37,6 +37,10 @@ public sealed class GameDataStore : IDisposable
     public sealed record UniqueDropLevelRow(string Name, string Tier, int MinDropLevel, string Source,
         string Confidence = "unknown");
     public sealed record ServerLevelAreaRow(string AreaId, bool Generated, uint? SeedInPlaceOfOne);
+    public sealed record EffectSkillRow(string Effect, string How, string? Art, double Scale, double Seconds, int? Radius,
+        int Hits, double Every, int Spread, bool Checked);
+    public sealed record EffectBuffRow(string Effect, string? Buff, string? Routine, double? Seconds, string Stats, bool Checked);
+    public sealed record FxReadsAsRow(string Actor, string Stat, string Reads, double Scale);
 
     private readonly SqliteConnection _db;
     private readonly object _gate = new();
@@ -127,6 +131,54 @@ public sealed class GameDataStore : IDisposable
                     { Position = reader.IsDBNull(5) ? null : reader.GetInt64(5) });
                 }
             transaction.Commit();
+            return result;
+        }
+    }
+
+    public IReadOnlyList<EffectSkillRow> LoadEffectSkills()
+    {
+        lock (_gate)
+        {
+            using (var exists = Command("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'effect_skills'"))
+                if (exists.ExecuteScalar() is null) return [];
+            using var command = Command("SELECT effect, how, art, scale, seconds, radius, hits, every, spread, checked FROM effect_skills WHERE enabled = 1 ORDER BY effect");
+            using var reader = command.ExecuteReader();
+            var result = new List<EffectSkillRow>();
+            while (reader.Read())
+                result.Add(new(reader.GetString(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2),
+                    reader.GetDouble(3), reader.GetDouble(4), reader.IsDBNull(5) ? null : reader.GetInt32(5),
+                    reader.GetInt32(6), reader.GetDouble(7), reader.GetInt32(8), reader.GetInt32(9) != 0));
+            return result;
+        }
+    }
+
+    public IReadOnlyList<EffectBuffRow> LoadEffectBuffs()
+    {
+        lock (_gate)
+        {
+            using (var exists = Command("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'effect_buffs'"))
+                if (exists.ExecuteScalar() is null) return [];
+            using var command = Command("SELECT effect, buff, routine, seconds, stats, checked FROM effect_buffs WHERE enabled = 1 ORDER BY effect");
+            using var reader = command.ExecuteReader();
+            var result = new List<EffectBuffRow>();
+            while (reader.Read())
+                result.Add(new(reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1),
+                    reader.IsDBNull(2) ? null : reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetDouble(3),
+                    reader.GetString(4), reader.GetInt32(5) != 0));
+            return result;
+        }
+    }
+
+    public IReadOnlyList<FxReadsAsRow> LoadFxReadsAs()
+    {
+        lock (_gate)
+        {
+            using (var exists = Command("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'fx_reads_as'"))
+                if (exists.ExecuteScalar() is null) return [];
+            using var command = Command("SELECT actor, stat, reads, scale FROM fx_reads_as ORDER BY actor, stat, ord");
+            using var reader = command.ExecuteReader();
+            var result = new List<FxReadsAsRow>();
+            while (reader.Read()) result.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetDouble(3)));
             return result;
         }
     }

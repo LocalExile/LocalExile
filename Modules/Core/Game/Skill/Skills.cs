@@ -925,7 +925,7 @@ public static partial class Game
                 && own.GetValueOrDefault(Stat.TriggeredByPyreSupport) == 0
                 && supported.WornGrant is not { EffectId: GoreShockwaveEffect or StormCascadeEffect or ConsecrateEffect }
                 && own.GetValueOrDefault(Stat.TriggeredByDivineCry) == 0
-                && own.GetValueOrDefault(Stat.TriggeredPrismaticBurst) == 0 && TriggerOnlyReason(supported) is not null
+                && own.GetValueOrDefault(Stat.TriggeredPrismaticBurst) == 0 && TriggerOnlyReason(player, supported) is not null
                 || SupportWeaponDisabledReason(player, effect, own) is not null)
                 stats[OwnAuraRestriction.SkillDisabled] = 1;
             // These display aliases use the same raw snapshot as the character derivation. Apply them after
@@ -1655,7 +1655,7 @@ public static partial class Game
             return "this minion is triggered on a critical strike";
         if (triggered && SkillsFor(player).EffectId(effect) == ThunderstormEffect)
             return "Thunderstorm must be used directly";
-        if (!triggered && TriggerOnlyReason(gem) is { } trigger) return trigger;
+        if (!triggered && TriggerOnlyReason(player, gem) is { } trigger) return trigger;
         if (SkillsFor(player).EffectId(effect) == SpellslingerEffect && !SpellslingerLinks(player, skillId).Any())
             return "Spellslinger requires a linked spell";
         if (SkillsFor(player).EffectId(effect) == ManaInfusedStaffEffect && player.Pools.Mana == 0)

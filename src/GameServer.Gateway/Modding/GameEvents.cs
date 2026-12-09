@@ -14,8 +14,7 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
     internal readonly record struct Subscriber(string Owner, int Rank, T Run, long Id)
     {
         // A league's code by the league alone: its list may hold a mod of its name in another case (the mod that brings it).
-        public bool AppliesTo(LeagueRuntime league) => Rank == GameEventOwners.LeagueRank ? league.Id.Equals(Owner, StringComparison.OrdinalIgnoreCase)
-            : Rank == GameEventOwners.ModRank || league.Modules.Contains(Owner);
+        public bool AppliesTo(LeagueRuntime league) => GameEventOwners.AppliesTo(Owner, Rank, league);
     }
 
     ImmutableArray<Subscriber> _subscribers = [];
@@ -120,6 +119,14 @@ public static class GameEventOwners
     /// synchronous computation compares to reuse a value only while none of that code can have run since.</summary>
     public static long OutsideRuns => Handed;
 
+    /// <summary>Whether a registration made at this host rank runs in the given league.</summary>
+    public static bool AppliesTo(string owner, int rank, LeagueRuntime league) =>
+        AppliesTo(owner, rank, league.Id, league.Modules);
+
+    public static bool AppliesTo(string owner, int rank, string league, IReadOnlySet<string> modules) =>
+        rank == LeagueRank ? league.Equals(owner, StringComparison.OrdinalIgnoreCase)
+        : rank == ModRank || modules.Contains(owner);
+
     public static void Register(IOwned gameEvent) => ImmutableInterlocked.Update(ref _events, e => e.Add(gameEvent));
 
     /// <summary>Keeps <paramref name="held"/> until the owner unloads, then disposes it.</summary>
@@ -189,6 +196,33 @@ public sealed record KillContext(Player Player, SpawnedMonster Monster, string V
     public List<(byte[] Packet, string? Log)>? CommittedOutput { get; init; }
     public List<Func<Task>> Afterwards { get; } = [];
     public void Later(Func<Task> send) => Afterwards.Add(send);
+}
+
+/// <summary>Something that happened to a player's character in a fight: a hit it dealt, a kill, a hit that reached it, a
+/// block, a stun it caused, a skill it used. The game module's records derive from this and carry the facts of each
+/// (<c>HitLanded</c>, <c>ChargeEvent.Kill</c>, <c>WhenHit</c>, <c>Block</c>, <c>Stun</c>, <c>SkillUse</c>); handed over by
+/// <see cref="GameEvents.Combat"/>.</summary>
+public abstract record CombatEvent
+{
+    /// <summary>The monster on the other side (hit, killed, stunned, or the attacker), when the place that recorded the
+    /// event knows it.</summary>
+    public SpawnedMonster? Monster { get; init; }
+    /// <summary>Who of the player's side did it: the character itself, or something it placed or commands
+    /// (<see cref="CombatActors"/>). A handler that means "the player's own" checks for <see cref="CombatActors.Self"/>.</summary>
+    public string Who { get; init; } = CombatActors.Self;
+    /// <summary>How many triggered effects stand between the actor's own action and this event: 0 for a hit of a skill
+    /// the player used, 1 for a hit of a skill that hit triggered. What a loop guard reads.</summary>
+    public int Depth { get; init; }
+    /// <summary>The item this event acts on, when known; null otherwise.</summary>
+    public Item? TargetItem { get; init; }
+    /// <summary>The inventory id of <see cref="TargetItem"/>, when known; 0 otherwise.</summary>
+    public uint TargetItemId { get; init; }
+}
+
+/// <summary>The kinds of actor on a player's side that a combat event can come from.</summary>
+public static class CombatActors
+{
+    public const string Self = "self", Totem = "totem", Trap = "trap", Mine = "mine", Minion = "minion";
 }
 
 /// <summary>A player's current chat availability (away / do-not-disturb flags and autoreply messages).</summary>
@@ -1350,6 +1384,20 @@ public static class GameEvents
         return rolled;
     }
 
+    /// <summary>A combat event of this player's character, as it is recorded. A handler runs where the event
+    /// happened, on the area's frame and several times per hit: it must be quick, and must not send or wait. Work that
+    /// needs either is queued and done on <see cref="Tick"/>.</summary>
+    public static readonly GameEvent<Action<Player, CombatEvent>> Combat = new();
+
+    /// <summary>Hands a combat event to its subscribers. With none (the usual case) this is one check.</summary>
+    public static void RaiseCombat(Player player, CombatEvent e)
+    {
+        if (!Combat.Any) return;
+        foreach (var (owner, run) in Combat.Subscribers(player))
+            try { run(player, e); }
+            catch (Exception ex) { Console.WriteLine($"[events] {owner}: Combat failed: {ex.Message}"); }
+    }
+
     public static async Task<bool> AnyObjectUse(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
         foreach (var run in ObjectUse.For(player)) if (await run(player, use, requestedAt)) return true;
@@ -2061,6 +2109,27 @@ public static class GameEvents
                 return true;
         }
         return false;
+    }
+
+    /// <summary>Fired right after a mod finishes loading (manifest id, folder, host rank) so modules can load
+    /// data-only mod assets scoped to that mod's leagues.</summary>
+    public static readonly GameEvent<Action<string, string, int>> ModLoaded = new();
+
+    public static void RunModLoaded(string modId, string modFolder, int rank)
+    {
+        if (!ModLoaded.Any) return;
+        foreach (var sub in ModLoaded.Snapshot)
+            GameEventOwners.Guard(sub.Owner, nameof(ModLoaded), () => sub.Run(modId, modFolder, rank));
+    }
+
+    /// <summary>Fired when a mod unloads so modules can remove any data-only assets registered for it.</summary>
+    public static readonly GameEvent<Action<string, int>> ModUnloaded = new();
+
+    public static void RunModUnloaded(string modId, int rank)
+    {
+        if (!ModUnloaded.Any) return;
+        foreach (var sub in ModUnloaded.Snapshot)
+            GameEventOwners.Guard(sub.Owner, nameof(ModUnloaded), () => sub.Run(modId, rank));
     }
 
     public static async Task<bool> RunNpcTalkScript(Player player, uint npcId, SpawnedNpc npc, NpcCatalog.Talk talk)

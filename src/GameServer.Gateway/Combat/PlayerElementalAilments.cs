@@ -307,6 +307,24 @@ public sealed class PlayerElementalAilments
         get(kind == Kind.Chill ? Stat.ChillEffectivenessOnSelfPlusPct : Stat.ShockedEffectOnSelfPlusPct)
         + get(Stat.NonDamagingAilmentEffectPlusPctOnSelf);
 
+    /// <summary>Inflicts a non-hit ailment (e.g. Vessel of Vinktar self-shock or Malachai's Loop) on the player,
+    /// respecting immunity, avoidance, and self-ailment duration modifiers.</summary>
+    public void ApplyFixed(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random)
+    {
+        lock (effects)
+        {
+            Reconcile(get);
+            double scaled = kind switch
+            {
+                Kind.Chill => Math.Min(30, Math.Floor(magnitude * Math.Max(0, 1 + EffectOnSelfPct(kind, get) / 100.0))),
+                Kind.Shock => Math.Min(50, Math.Floor(magnitude * Math.Max(0, 1 + EffectOnSelfPct(kind, get) / 100.0))),
+                _ => magnitude,
+            };
+            if (kind is Kind.Chill or Kind.Shock && scaled < 5) return;
+            AddLocked(kind, scaled, seconds, now, get, random);
+        }
+    }
+
     void AddLocked(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random,
         uint? source = null, int extraAvoidPct = 0, Func<Kind, bool>? canInflict = null)
     {

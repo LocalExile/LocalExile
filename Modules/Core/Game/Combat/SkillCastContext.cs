@@ -22,6 +22,7 @@ public static partial class Game
         public long PrepaidRawExtra { get; init; }
         public long BaseChaos { get; init; }
         public int ScaledBlastChaos { get; init; }
+        public DamagePacket? BaseExtra { get; init; }
 
         // Area, hand & melee shape overlays
         public bool? Melee { get; init; }

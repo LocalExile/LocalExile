@@ -225,9 +225,9 @@ public static partial class Game
                     {
                         var ailments = added.IsZero ? defaultAilments : Ailments(basis);
                         AilmentsOnHitLocked(player, enemyId, enemy, mitigated, spell: false, critical, 100,
-                            playerStats, ailmentStats, now, random, sourceEffect: effect, poison: ailments.Poison,
+                            playerStats, ailmentStats, now, random, attackGains: default, sourceEffect: effect, poison: ailments.Poison,
                             blind: blind, hitOrigin: aim, playerHit: false, attackerSize: LivingCollision.Size(body),
-                            attackerHasReversedStat: false, playerAilmentOwned: false);
+                            attackerHasReversedStat: false, playerAilmentOwned: false, who: CombatActors.Self);
                         if (ailments.Ignite.Max > 0)
                             IgniteOnHitLocked(session, enemyId, enemy, ailments.Ignite, critical, now,
                                 default(AttackAilmentGains), playerIgnite: false, ownIgnite: false);

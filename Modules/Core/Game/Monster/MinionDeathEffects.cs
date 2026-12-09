@@ -14,6 +14,7 @@ public static partial class Game
             || SpectreGroundHex(dead.Definition.Kind) is not null) return;
         dead.DeathEffectsApplied = true;
         player.RecentEvents.Record(StatConditions.OwnedMinionDied, now);
+        RaiseDeathRuleEvent(player, "minion", dead.Monster);
         var stats = PlayerStatValues(player);
         int recovery = GolemStat(stats, Stat.MinionRecoverPctMaximumLifeOnMinionDeath);
         if (recovery > 0)

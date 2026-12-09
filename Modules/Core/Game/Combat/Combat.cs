@@ -2159,7 +2159,7 @@ public static partial class Game
                             if (player.ProjectileActive(epoch)) _ = SendNativeCooldownRefresh(player);
                         });
                     }
-                    ChargesOnSkillUse(player, gem.Effect, false);
+                    ChargesOnSkillUse(player, gem.Effect, false, to, skillId);
                     PhaseRunOnSkillUse(player, skillId);
                     WitheringStepOnSkillUse(player, skillId);
                     accepted = true;
@@ -4839,11 +4839,14 @@ public static partial class Game
             double killNow = AreaTime(player);
             if (GrantKillBuffsLocked(player, m, meleeKill, killNow, AreaRng(player))) await SendWardBreak(player);
             await ApplyJewelRound5PunishmentOnKillLocked(player, CharacterPlayerStats(player), killNow);
-            ChargesOnKill(player, m, skillStats);
+            var killEvent = ChargesOnKillEvent(player, m, skillStats);
             if (RecoverOnKill(player, m, tinctureKill) is int deathEpoch)
                 await PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch);
             else if (player.PlayerLife > 0)
-                GainPhasingOnKill(player);
+            {
+                if (killEvent is not null) GainAfterKillRecovery(player, killEvent);
+                else GainPhasingOnKill(player);
+            }
             QueueEquipmentKillTriggersLocked(player, m, at);
             // ChargesOnKill recorded this accepted kill before the explosion samples its conditions.
             bool corpseDestroyed = destroyCorpse && DestroyHitKillCorpseLocked(player, id, m);
@@ -4865,7 +4868,7 @@ public static partial class Game
             using (ProjectileMutation(player, advance: false))
                 MinionSoulEaterSoulLocked(player, m, at, now);
         // Kin-death charge grants (Dread Primates / Undying Grapplers) & generic CastsOnDeath skills.
-        MonsterKits.GrantKinDeathChargesLocked(player.Area, id, m, now);
+        MonsterKits.GrantKinDeathChargesLocked(player.Area, id, m, now, player);
         _ = AreaFrames.Start(() => MonsterKits.ExecuteDeathSkills(player, id, m, at));
         bool firstBossKill = HasUnsetKillQuestFlag(player, variety.Id);
         if (!firstBossKill && player.Instance is { } killInstance)

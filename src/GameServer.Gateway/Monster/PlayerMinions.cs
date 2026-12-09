@@ -81,6 +81,13 @@ public sealed class PlayerMinions
     {
         public bool NoArmour { get; init; }
         public bool NoEvasion { get; init; }
+        public SpawnedMonster? Monster { get; init; }
+        public bool Ignited { get; init; }
+        public bool Chilled { get; init; }
+        public bool Shocked { get; init; }
+        public bool Cursed { get; init; }
+        public int WitherStacks { get; init; }
+        public bool Taunted { get; init; }
     }
     public sealed record FlaskReward(MonsterRarity Rarity, IReadOnlyDictionary<uint, double>? CritGains = null)
     {

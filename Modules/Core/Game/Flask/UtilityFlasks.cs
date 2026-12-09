@@ -133,6 +133,13 @@ public static partial class Game
             state.Packets.Add(new([], $"0x01c1 player buff: {type.Name} (flask {slot}), {seconds:0.##} s",
                 UtilityStart: effect));
             QueueFlaskUseCharges(player, type.Name, local);
+            if (EffectRules.Enabled && EffectRules.Listens(player, EffectRules.What.FlaskUse) || GameEvents.Combat.Any)
+            {
+                var used = new ChargeEvent.FlaskUse(flask.Id, "utility");
+                EffectRules.Run(player, used);
+                GameEvents.RaiseCombat(player, used);
+            }
+            if (EffectRules.HasCarrierRules(player, ItemCarrier)) MarkPlayerStats(player, PlayerStatStep.Sources);
             MakeFlaskGroundsLocked(player, local, seconds, now, character);
             TryGrantAlchemistsGenius(player);
             state.StatRevision++;
@@ -358,6 +365,7 @@ public static partial class Game
             player.Phasing = UtilityFlasks.Phasing(UtilityStats(player, Get));
             player.ElementalAilments.Reconcile(PlayerElementalDefencesAt(player, AreaTime(player), Get));
             player.ApplyMovementSpeedAt(AreaTime(player));
+            EffectRules.Configure(player, Get, RuleSources(player), SkillHasChanceStatFor(player));
         }
     }
 
@@ -387,6 +395,7 @@ public static partial class Game
             EndUtilityFlaskLocked(player, state, effect, now,
                 dead ? "death" : disabled ? "utility flasks are disabled" : triggered ? "its time is up" : "the flask left its cell", triggered);
         }
+        if (ended.Count > 0 && EffectRules.HasCarrierRules(player, ItemCarrier)) MarkPlayerStats(player, PlayerStatStep.Sources);
         state.StatRevision++;
     }
 

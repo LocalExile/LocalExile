@@ -1799,7 +1799,8 @@ public static partial class Game
                 hitOrigin: cascade?.Pulse.HitOrigin(m.Walk.Position(now), placed.At),
                 attackerSize: cascade is null ? LivingCollision.PlayerSize : 0, attackerHasReversedStat: cascade is null,
                 extraShockChance: shockNova?.Pulse.ExtraShockChance ?? 0, cascadeBurst: cascade?.Pulse.Burst ?? CascadeBurst.None,
-                decay: new(placed.Mine ? DecayActor.Mine : DecayActor.Trap));
+                decay: new(placed.Mine ? DecayActor.Mine : DecayActor.Trap),
+                who: placed.Mine ? CombatActors.Mine : CombatActors.Trap);
             if (shockConduit) m.Ailments.RemoveActive(ConduitShock, now);
             if (!m.Dead && profile.Ignite.Max > 0)
             {

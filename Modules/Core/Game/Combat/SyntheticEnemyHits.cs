@@ -99,7 +99,8 @@ public static partial class Game
             if (player.PlayerLife > 0 && report.LifeLeech > 0)
                 ApplyOwnedLeechLocked(player, LeechOf(player), report.LifeLeech, 0, now);
             TrimLeechLocked(player);
-            RecordIncomingHitLocked(player, stats, now, spell, blocked, suppressed, lifeDamage, dealt > 0, attack: !spell);
+            RecordIncomingHitLocked(player, stats, now, spell, blocked, suppressed, lifeDamage, dealt > 0, attack: !spell,
+                physicalDamage: Math.Max(0, physicalDealt));
             RecentHitLifeLossOnHitLocked(player, now);
             UnhingedHitRecoveryLocked(player, now, stats);
             RageWhenHitLocked(player);
