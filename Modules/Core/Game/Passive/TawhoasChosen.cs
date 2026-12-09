@@ -443,8 +443,10 @@ public static partial class Game
                     if (splashScale != 1) damage = (int)Math.Floor(damage * Math.Max(0, splashScale));
                     int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: false, now, damage, takenRules);
                     int directDamage = damage;
-                    damage = WithImpaleHitLocked(player, m, damage, rolled, critical,
-                        sourceMultiplier + LifeCriticalMultiplier(m, playerStats, skillStats), critical ? critImpale : impale, splashScale).Damage;
+                    var impaleResult = WithImpaleHitLocked(player, m, damage, rolled, critical,
+                        sourceMultiplier + LifeCriticalMultiplier(m, playerStats, skillStats), critical ? critImpale : impale, splashScale);
+                    damage = impaleResult.Damage;
+                    ulong impaleToken = impaleResult.Applied ? m.Impale.LastStoredToken : 0;
                     var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: true, spell: false, critical, playerStats, skillStats);
                     if (ApplyMonsterHitCoreLocked(player, m, damage, rampageSource: null, playerStats: null, allyAt: origin,
                         cull: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local), cullPlayer: playerStats,
@@ -470,7 +472,8 @@ public static partial class Game
                             dotPackets.AddRange(ign);
                         if (applied.Life > 0 && rolled[DamageType.Physical].Max > 0
                             && BleedOnHitLocked(player, id, m, damageMore == 1 ? bleed : RepeatAilment(bleed, damageMore),
-                                critical, now, reflect: false, playerOwned: false, attackHit: true) is { } bld)
+                                critical, now, reflect: false, playerOwned: false, playerStats: playerStats,
+                                attackHit: true, impaleToken: impaleToken) is { } bld)
                             dotPackets.AddRange(bld);
                     }
                     if (meleeExcludedId == 0 && IsLightningStrike(gem.Effect)) meleeExcludedId = id;

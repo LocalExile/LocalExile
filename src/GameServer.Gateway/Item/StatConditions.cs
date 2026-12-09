@@ -786,12 +786,17 @@ public static class StatConditions
     /// <summary>One compiled <c>fx_modifiers</c> row group: optional table condition, plain target stat IDs, and scale.</summary>
     public sealed record TableEntry(Func<Subject, State>? Condition, string[] Targets, double Scale);
 
+    static bool HasFixedKnownCondition(string statId) => statId is
+        "curse_effect_on_self_+%_while_under_effect_of_life_or_mana_flask"
+        or "non_damaging_ailment_effect_+%_on_self_while_under_effect_of_life_or_mana_flask";
+
     sealed class ConditionSet(IReadOnlyDictionary<string, TableEntry>? table)
     {
         public readonly IReadOnlyDictionary<string, TableEntry>? Table = table;
         public readonly ConcurrentDictionary<string, Func<Subject, State>> Parsed = new(StringComparer.Ordinal);
         public Func<Subject, State> Resolve(string statId) =>
-            !DedicatedConsumers.Contains(statId) && Table is not null && Table.TryGetValue(statId, out var entry)
+            !DedicatedConsumers.Contains(statId) && !HasFixedKnownCondition(statId)
+                && Table is not null && Table.TryGetValue(statId, out var entry)
                 && entry.Condition is { } condition
                 ? WithNamedState(statId, condition) : ParseCondition(statId);
     }

@@ -213,11 +213,7 @@ public static partial class Game
         {
             InflictedLocked(player, target, AilmentType.Bleed, now + settings.Seconds / target.Bleeds.ExpiryRate);
             if (target.Hostile)
-            {
                 player.RecentEvents.Record(StatConditions.BledEnemy, now);
-                if (impaleToken != 0)
-                    ApplyViciousSkeweringOnBleed(target, playerStats ?? StatSourceValues(player), impaleToken);
-            }
             if (player.Pools.ChillsUnchilledEnemiesOnBleed
                 && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) == 0)
             {
@@ -228,6 +224,8 @@ public static partial class Game
                         countAsInflicted: true, playerStats: stats, recoverOnNewChill: ownHit ?? playerOwned);
             }
         }
+        if (impaleToken != 0 && target.Hostile)
+            ApplyViciousSkeweringOnBleed(target, playerStats ?? StatSourceValues(player), impaleToken);
         // Rupture Support: the critical strike that inflicted this bleeding also ruptures the target.
         if (critical && settings.RupturePercent > 0)
         {

@@ -113,25 +113,33 @@ public static partial class Game
             return;
         int chance = CharacterPlayerStats(player).GetValueOrDefault(Stat.CreateSmokeCloudOnKillPctChance);
         if (chance <= 0 || !RandomRolls.Chance(chance, 100, random ?? AreaRng(player))) return;
-        _ = CreateSmokeCloudOnKillAsync(player, kill.At);
+        var area = player.Area;
+        kill.Later(() => CreateSmokeCloudOnKillAsync(player, area, kill.At));
     }
 
-    static async Task CreateSmokeCloudOnKillAsync(Player player, (int X, int Y) at)
+    static async Task CreateSmokeCloudOnKillAsync(Player player, GameArea area, (int X, int Y) at)
     {
-        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
-        await Send(player, [], null, atGate: () =>
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0
+            || !ReferenceEquals(player.Area, area)) return;
+        bool added = false;
+        await RunOnAreaFrame(player, () =>
         {
-            if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0) return null;
-            double now = AreaTime(player);
-            int radius = (int)ClusterNotableMechanics.SmokeCloudRadius;
-            uint? art = FlaskGroundArt is not null
-                ? QueueGroundArtLocked(player, FlaskGrounds.Kind.SmokeCloud, at, radius)
-                : null;
-            player.FlaskGrounds.Add(new(FlaskGrounds.Kind.SmokeCloud, at.X, at.Y, radius,
-                now + ClusterNotableMechanics.SmokeCloudDurationSeconds, art));
-            PresentNearby(player);
-            return null;
+            if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0
+                || !ReferenceEquals(player.Area, area)) return Task.CompletedTask;
+            using (ProjectileMutation(player, advance: false))
+            {
+                double now = AreaTime(player);
+                int radius = (int)ClusterNotableMechanics.SmokeCloudRadius;
+                uint? art = FlaskGroundArt is not null
+                    ? QueueGroundArtLocked(player, FlaskGrounds.Kind.SmokeCloud, at, radius)
+                    : null;
+                player.FlaskGrounds.Add(new(FlaskGrounds.Kind.SmokeCloud, at.X, at.Y, radius,
+                    now + ClusterNotableMechanics.SmokeCloudDurationSeconds, art));
+                PresentNearby(player);
+                added = true;
+            }
+            return Task.CompletedTask;
         });
-        await PublishFlaskChanges(player);
+        if (added) await PublishFlaskChanges(player);
     }
 }
