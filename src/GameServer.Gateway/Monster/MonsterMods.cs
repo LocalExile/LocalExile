@@ -265,7 +265,8 @@ public sealed class MonsterModEffects
     public DamagePacket Hit(DamagePacket baseHit, int level, int skillPhysicalToCold) =>
         Hit(baseHit, level, skillPhysicalToFire: 0, skillPhysicalToCold, skillPhysicalToLightning: 0);
 
-    public DamagePacket Hit(DamagePacket baseHit, int level, int skillPhysicalToFire, int skillPhysicalToCold, int skillPhysicalToLightning)
+    public DamagePacket Hit(DamagePacket baseHit, int level, int skillPhysicalToFire, int skillPhysicalToCold, int skillPhysicalToLightning,
+        bool applyConversionScaling = true)
     {
         double more = (1 + this[Stat.MonsterRarityDamagePlusPctFinal] / 100.0)
             * (1 + this[MonsterModCatalog.MapHiddenDamageStat] / 100.0) * More(_moreDamage)
@@ -298,7 +299,7 @@ public sealed class MonsterModEffects
         }
         else
         {
-            double convEleFactor = PhysicalToElementalConversionFactor(level);
+            double convEleFactor = applyConversionScaling ? PhysicalToElementalConversionFactor(level) : 1.0;
             var physRange = scaled[DamageType.Physical];
             if (convEleFactor > 1.0 && hasPhysToEleConv && physRange.Max > 0)
             {

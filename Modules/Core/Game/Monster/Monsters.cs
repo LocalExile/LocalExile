@@ -853,7 +853,8 @@ public static partial class Game
         int skillPhysicalToCold = NativeMonsterStat(nativeStats, Stat.SkillPhysicalDamagePctToConvertToCold);
         int skillPhysicalToLightning = NativeMonsterStat(nativeStats, Stat.SkillPhysicalDamagePctToConvertToLightning);
         var attack = new MonsterAttack(skillId, attackSeconds, reach,
-            mods.Effects.Hit(baseDamage, level, skillPhysicalToFire, skillPhysicalToCold, skillPhysicalToLightning))
+            mods.Effects.Hit(baseDamage, level, skillPhysicalToFire, skillPhysicalToCold, skillPhysicalToLightning,
+                applyConversionScaling: !friendly))
         {
             Spell = spell,
             DamageMoreVsBurning = NativeMonsterStat(nativeStats, Stat.FlameWhipDamagePlusPctFinalVsBurningEnemies),
@@ -3833,7 +3834,7 @@ public static partial class Game
             }
         }
         TrimLeechLocked(player);
-        var incomingAilments = MergeMonsterModAilments(a.Ailments, m.Effects);
+        var incomingAilments = MergeMonsterModAilments(a.Ailments, m);
         double dotAuraFactor = EnemyAuraDotDamageFactorLocked(player, m, here, now);
         var dotBaseHit = dotAuraFactor < 1 ? baseHit.Scale(dotAuraFactor) : baseHit;
         // Retail PoE: suppressing a spell also reduces damaging ailments (ignite, bleed, poison) inflicted by that hit.
@@ -4061,16 +4062,24 @@ public static partial class Game
         return new(player.ProjectileEpoch, action, player.HitRecovery.Until, seconds);
     }
 
-    static PlayerElementalAilments.HitSettings MergeMonsterModAilments(PlayerElementalAilments.HitSettings skill, MonsterModEffects e)
+    static PlayerElementalAilments.HitSettings MergeMonsterModAilments(PlayerElementalAilments.HitSettings skill, SpawnedMonster m) =>
+        MergeMonsterModAilments(skill, m.Effects, m.Hostile,
+            HasAppliedSource(m.Mods.AppliedSources, MonsterModEffects.HostileAilmentPenaltiesSource));
+
+    static PlayerElementalAilments.HitSettings MergeMonsterModAilments(PlayerElementalAilments.HitSettings skill, MonsterModEffects e) =>
+        MergeMonsterModAilments(skill, e, hostile: true, hasInnatePenalties: e.Ids.ContainsKey(Stat.MonsterIgniteDamagePlusPctFinal));
+
+    static PlayerElementalAilments.HitSettings MergeMonsterModAilments(PlayerElementalAilments.HitSettings skill, MonsterModEffects e,
+        bool hostile, bool hasInnatePenalties)
     {
         bool guaranteed = e[Stat.AlwaysCauseElementalStatusAilment] > 0;
         int ignite = guaranteed || e[Stat.AlwaysIgnite] > 0 ? 100 : Math.Max(0, e[Stat.BaseChanceToIgnitePct]);
         int freeze = guaranteed || e[Stat.AlwaysFreeze] > 0 ? 100 : Math.Max(0, e[Stat.BaseChanceToFreezePct]);
         int shock = guaranteed || e[Stat.AlwaysShock] > 0 ? 100 : Math.Max(0, e[Stat.BaseChanceToShockPct]);
         bool all = e[Stat.AllDamageCanIgniteFreezeShock] != 0;
-        int? monsterIgniteFinal = e.Ids.ContainsKey(Stat.MonsterIgniteDamagePlusPctFinal)
-            ? ActorScale.Saturate((long)(skill.MonsterIgniteDamageFinalPct ?? 0) + e[Stat.MonsterIgniteDamagePlusPctFinal])
-            : skill.MonsterIgniteDamageFinalPct;
+        int monsterIgniteFinal = ActorScale.Saturate((long)(skill.MonsterIgniteDamageFinalPct ?? 0)
+            + e[Stat.MonsterIgniteDamagePlusPctFinal]
+            + (hostile && !hasInnatePenalties ? MonsterModEffects.InnateIgniteDamageFinalPct : 0));
         return skill with
         {
             IgniteChance = (int)Math.Min(100, (long)skill.IgniteChance + ignite),
