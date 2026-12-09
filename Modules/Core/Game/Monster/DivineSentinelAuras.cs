@@ -121,7 +121,8 @@ public static partial class Game
         emitter.RadiusScale = radiusScale;
         var at = source.Monster.Walk.Position(now);
         SyncZones(owner, source.Id, MinionAuraZones,
-            auras.Select(aura => ((uint)aura.BuffRow, (int)Math.Round(aura.Radius * radiusScale), at)),
+            auras.Select(aura => ((uint)aura.BuffRow,
+                aura.RadiusIncludesSourceArea ? aura.Radius : (int)Math.Round(aura.Radius * radiusScale), at)),
             new(ReachesAlliesBut(owner, 0), new(source.Id), recipient => RefreshMinionAuraRecipient(emitter, recipient.Value)));
         if (changedRecipients is not null)
             foreach (var id in changedRecipients) RefreshMinionAuraRecipient(emitter, id.Value);
@@ -138,6 +139,7 @@ public static partial class Game
     static bool SameSharedAura(PlayerMinions.Aura a, PlayerMinions.Aura b) =>
         a.EffectId == b.EffectId && a.BuffRow == b.BuffRow && a.Radius == b.Radius
         && a.SharesWithAllies == b.SharesWithAllies && a.AffectsSource == b.AffectsSource
+        && a.RadiusIncludesSourceArea == b.RadiusIncludesSourceArea
         && a.Stats.SequenceEqual(b.Stats)
         && Equals(a.PoolBonus, b.PoolBonus)
         && (a.BuffValues is null ? b.BuffValues is null : b.BuffValues is not null && a.BuffValues.SequenceEqual(b.BuffValues));
@@ -202,7 +204,11 @@ public static partial class Game
     static bool PlayerAuraAtLeastAsStrong(Player player, PlayerMinions.Aura minion, IEnumerable<AuraCatalog.Aura> auras, int effect)
     {
         string family = AuraCatalog.Family(minion.EffectId);
-        var same = auras.Where(a => AuraCatalog.Family(a.EffectId) == family).ToArray();
+        var same = auras.Where(a => AuraCatalog.Family(a.EffectId) == family)
+            .Select(a => a.CommanderAttackCastSpeedPct == 0 && a.CommanderElementalResistancePct == 0 && a.CommanderDamagePct == 0
+                ? a
+                : a with { CommanderAttackCastSpeedPct = 0, CommanderElementalResistancePct = 0, CommanderDamagePct = 0 })
+            .ToArray();
         if (same.Length == 0) return false;
         var playerRaw = AuraCatalog.RawStats(same, effect, SkillsFor(player), Stats).ToArray();
         var playerPool = AuraCatalog.Bonus(same, effect, SkillsFor(player), Stats);

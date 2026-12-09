@@ -123,54 +123,6 @@ public static partial class Game
         return list;
     }
 
-    /// <summary>Builds the client <c>Buff.Values</c> array aligned to <see cref="BuffRows.Row.GrantedStats"/> for a
-    /// shared companion aura (combining raw stats and <see cref="CharacterStats.Bonus"/> pool stats).</summary>
-    public static IReadOnlyList<uint>? CompanionAuraBuffValues(ushort buffRow, IReadOnlyList<(uint Key, int Value)> stats,
-        CharacterStats.Bonus? pool)
-    {
-        if (BuffRows.Of(buffRow) is not { GrantedStats.Count: > 0 } info) return null;
-        var values = new uint[info.GrantedStats.Count];
-        bool any = false;
-        for (int i = 0; i < info.GrantedStats.Count; i++)
-        {
-            uint key = info.GrantedStats[i];
-            int val = 0;
-            for (int j = 0; j < stats.Count; j++)
-                if (stats[j].Key == key) { val = stats[j].Value; break; }
-            if (val == 0 && pool is not null)
-            {
-                val = key switch
-                {
-                    Stat.BasePhysicalDamageReductionRating => (int)Math.Clamp(pool.Armour, int.MinValue, int.MaxValue),
-                    Stat.DeterminationAuraArmourPlusPctFinal => (int)Math.Clamp(pool.ArmourMorePct, int.MinValue, int.MaxValue),
-                    Stat.BaseEvasionRating => (int)Math.Clamp(pool.Evasion, int.MinValue, int.MaxValue),
-                    Stat.GraceAuraEvasionRatingPlusPctFinal => (int)Math.Clamp(pool.EvasionMorePct, int.MinValue, int.MaxValue),
-                    Stat.BaseMaximumEnergyShield => pool.EnergyShield,
-                    Stat.BaseResistAllElementsPct => Math.Min(pool.FireResistance, Math.Min(pool.ColdResistance, pool.LightningResistance)),
-                    Stat.BaseFireDamageResistancePct => pool.FireResistance,
-                    Stat.BaseColdDamageResistancePct => pool.ColdResistance,
-                    Stat.BaseLightningDamageResistancePct => pool.LightningResistance,
-                    Stat.BaseChaosDamageResistancePct => pool.ChaosResistance,
-                    Stat.BaseMaximumFireDamageResistancePct => pool.FireMaxResistance,
-                    Stat.BaseMaximumColdDamageResistancePct => pool.ColdMaxResistance,
-                    Stat.BaseMaximumLightningDamageResistancePct => pool.LightningMaxResistance,
-                    Stat.BaseMaximumChaosDamageResistancePct => pool.ChaosMaxResistance,
-                    Stat.AccuracyRating => (int)Math.Clamp(pool.Accuracy, int.MinValue, int.MaxValue),
-                    Stat.SkillBuffGrantsCriticalStrikeChancePlusPct or Stat.CriticalStrikeChancePlusPct =>
-                        (int)Math.Clamp(pool.CriticalStrikeChancePct, int.MinValue, int.MaxValue),
-                    Stat.SpellCriticalStrikeChancePlusPct =>
-                        (int)Math.Clamp(pool.SpellCriticalStrikeChancePct - pool.CriticalStrikeChancePct, int.MinValue, int.MaxValue),
-                    Stat.AttackSpeedPlusPctGrantedFromSkill => pool.AttackSpeedPct,
-                    Stat.BaseMovementVelocityPlusPct => pool.MovementVelocityPct,
-                    _ => 0,
-                };
-            }
-            if (val != 0) any = true;
-            values[i] = unchecked((uint)val);
-        }
-        return any ? values : null;
-    }
-
     /// <summary>Scales a mercenary's non-curse aura stat values and pool bonus by <paramref name="nonCurseAuraEffectPct"/>
     /// (e.g. +50% from Bestowed Knighthood), preserving boolean immunity flags and matching <see cref="AuraCatalog"/> rounding.</summary>
     public static PlayerMinions.Aura ScaleCompanionNonCurseAura(PlayerMinions.Aura aura, int nonCurseAuraEffectPct)
@@ -186,8 +138,7 @@ public static partial class Game
         {
             Stats = scaled,
             PoolBonus = scaledPool,
-            BuffValues = CompanionAuraBuffValues(aura.BuffRow, scaled, scaledPool)
-                ?? (aura.BuffValues is null ? null : [.. scaled.Select(s => unchecked((uint)s.Item2))]),
+            BuffValues = aura.BuffValues is null ? null : [.. scaled.Select(s => unchecked((uint)s.Item2))],
         };
     }
 

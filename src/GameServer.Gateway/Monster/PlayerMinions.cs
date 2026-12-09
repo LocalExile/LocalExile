@@ -48,6 +48,9 @@ public sealed class PlayerMinions
         /// crit, speed) for shared companion/minion auras so <c>Progression</c> and allied receivers consume them
         /// without polluting <c>PlayerStatSteps</c> raw stats.</summary>
         public CharacterStats.Bonus? PoolBonus { get; init; }
+        /// <summary>True when <see cref="Radius"/> already folds the emitter's own area-of-effect modifiers
+        /// additively with support/gem AoE, so zone publishing must not multiply by the monster's AoE again.</summary>
+        public bool RadiusIncludesSourceArea { get; init; }
     }
 
     /// <summary>A death explosion: this percent of the minion's maximum life as this type of damage to the hostile monsters

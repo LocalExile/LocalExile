@@ -28,6 +28,7 @@ public sealed partial class MercenaryModule
         public PlayerMinions.Aura[] SharedAuras { get; set; } = [];
         public List<BlasphemyAura> BlasphemyAuras { get; set; } = [];
         public readonly Dictionary<string, HashSet<SpawnedMonster>> BlasphemyRecipients = new(StringComparer.Ordinal);
+        public readonly HashSet<SpawnedMonster> BlasphemyInRangeScratch = [];
         public readonly List<ActiveSelfBuff> ActiveSelfBuffs = [];
         /// <summary>The player auras reaching it (its owner's and other players'), and their buff-bar icons.</summary>
         public Dictionary<uint, int>? AuraStats;
@@ -392,18 +393,22 @@ public sealed partial class MercenaryModule
                 bool noSelf = suppStats.GetValueOrDefault(Stat.AuraCannotAffectSelf) > 0;
                 int effectLevel = skills.MaxLevelAt(effect, merc.Level);
                 var own = skills.EffectStats(effect, effectLevel).ToDictionary(s => s.Item1, s => s.Item2);
+                int gearAuraAoe = computed.Mods.Effects[Stat.BaseSkillAreaOfEffectPlusPct]
+                    + computed.Mods.Effects[Stat.BaseAuraAreaOfEffectPlusPct];
                 int radius = SkillArea.Radius(AuraCatalog.BaseRadius,
-                    k => own.GetValueOrDefault(k) + suppStats.GetValueOrDefault(k), spell: false);
+                    k => own.GetValueOrDefault(k) + suppStats.GetValueOrDefault(k)
+                        + (k == Stat.BaseSkillAreaOfEffectPlusPct ? gearAuraAoe : 0),
+                    spell: false);
 
                 // Keep base stats unscaled and carry ownAuraBonus so SyncCompanionSharedAuras adds Bestowed Knighthood linearly.
                 int ownAuraBonus = gearAuraPct + generosityBonus + specificAuraPct;
-                var aura = new PlayerMinions.Aura(family, buffRow, Math.Max(40, radius), baseStats)
+                var aura = new PlayerMinions.Aura(family, buffRow, Math.Max(1, radius), baseStats)
                 {
                     SharesWithAllies = true,
                     AffectsSource = !noSelf,
                     OwnAuraEffectPct = ownAuraBonus,
                     PoolBonus = poolBonus,
-                    BuffValues = CompanionAuraBuffValues(buffRow, baseStats, poolBonus),
+                    RadiusIncludesSourceArea = true,
                 };
                 sharedAuras.Add(aura);
                 // An attack whose hits grant the aura (Smite) is also one of its attacks: the Warpriest's main one.
@@ -420,12 +425,13 @@ public sealed partial class MercenaryModule
                 var own = GolemData.Skill(skills, effect, merc.Level).Stats;
                 int gearCurseAuraAoe = computed.Mods.Effects[Stat.BaseSkillAreaOfEffectPlusPct]
                     + computed.Mods.Effects[Stat.BaseAuraAreaOfEffectPlusPct]
+                    + computed.Mods.Effects[Stat.CurseAreaOfEffectPlusPct]
                     + computed.Mods.Effects[Stat.CurseAuraSkillAreaOfEffectPlusPct];
                 int radius = SkillArea.Radius(22,
                     k => own.GetValueOrDefault(k) + suppStats.GetValueOrDefault(k)
                         + (k == Stat.BaseSkillAreaOfEffectPlusPct ? gearCurseAuraAoe : 0),
                     spell: true);
-                blasphemyAuras.Add(new BlasphemyAura(blasphemyName, own, Math.Max(22, radius)));
+                blasphemyAuras.Add(new BlasphemyAura(blasphemyName, own, Math.Max(1, radius)));
             }
             else
             {
@@ -1273,11 +1279,12 @@ public sealed partial class MercenaryModule
     static void SyncCompanionBlasphemyAurasLocked(Player player, CompanionRuntime comp, double now)
     {
         var here = comp.Monster.Walk.Position(now);
+        var inRange = comp.BlasphemyInRangeScratch;
         foreach (var aura in comp.BlasphemyAuras)
         {
             if (!comp.BlasphemyRecipients.TryGetValue(aura.CanonicalName, out var previous))
                 comp.BlasphemyRecipients[aura.CanonicalName] = previous = [];
-            var inRange = new HashSet<SpawnedMonster>();
+            inRange.Clear();
             foreach (var (_, enemy) in player.Area.MonstersNear(here, aura.Radius + 4))
             {
                 if (!MinionMayTarget(enemy)) continue;
@@ -1295,6 +1302,7 @@ public sealed partial class MercenaryModule
             previous.Clear();
             foreach (var enemy in inRange) previous.Add(enemy);
         }
+        inRange.Clear();
     }
 
     static void ClearCompanionBlasphemyAurasLocked(Player player, CompanionRuntime comp, double now)

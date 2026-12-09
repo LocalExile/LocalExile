@@ -64,8 +64,10 @@ public static partial class Game
     {
         if (!target.HasCurses || !target.Curses.All.ContainsKey((casterId, curseEffect))) return;
         target.Curses.Remove(casterId, curseEffect);
-        if (target.Curses.Presented.Remove((casterId, curseEffect), out var old))
+        bool activeTarget = ReferenceEquals(player.Area.Monsters.GetValueOrDefault(target.ObjectId), target);
+        if (target.Curses.Presented.Remove((casterId, curseEffect), out var old) && activeTarget)
             player.Area.Buffs.Clear(target.ObjectId, old.Row, old.BuffCaster, tag: old.Buff);
+        if (!activeTarget) return;
         target.PresentationChanged?.Invoke();
         ReleaseEndedDoomBlastsLocked(player, target, now);
     }
