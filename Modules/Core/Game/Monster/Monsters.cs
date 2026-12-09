@@ -3537,6 +3537,9 @@ public static partial class Game
         rolled = MonsterModHitAgainstTarget(m, rolled, player.PlayerLife, player.PlayerMaxLife, player.IncomingHitRandom, out bool monsterCritical,
             () => SelfCriticalReduction(player, m, now),
             now: now, cannotCrit: MonsterAttackCannotCrit(player, m, a)
+                // Stun Mastery: "Hits against you Cannot be Critical Strikes if you've been Stunned Recently" folds
+                // onto this stat. Only hits on the player: minions, totems and effigies use MonsterAttackCannotCrit too.
+                || StatOf(Stat.NeverTakeCriticalStrike) != 0
                 || (StatOf(Stat.EnemiesPoisonedByYouCannotDealCriticalStrikes) != 0 && m.Poisons.Stacks(now) > 0),
             additionalCritical: ActorScale.Saturate((long)PlayerBrittleCriticalChance(player, now)
                 + (a.Secondary ? 0 : StatOf(Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf))),

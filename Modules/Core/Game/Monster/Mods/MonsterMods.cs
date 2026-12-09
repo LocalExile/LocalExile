@@ -189,8 +189,6 @@ public static partial class Game
     static bool MonsterAttackCannotCrit(Player player, SpawnedMonster source, MonsterAttack attack) =>
         VaalOversoul.CannotCrit(source, attack)
         || source.Effects[Stat.GlobalCannotCrit] != 0
-        // Stun Mastery: "Hits against you Cannot be Critical Strikes if you've been Stunned Recently" folds onto this stat.
-        || CharacterPlayerStats(player).GetValueOrDefault(Stat.NeverTakeCriticalStrike) != 0
         || attack.Effect is int effect
             && NativeMonsterStat(NativeMonsterSkillStats(SkillsFor(player), effect, source.Level), Stat.GlobalCannotCrit) != 0;
 
