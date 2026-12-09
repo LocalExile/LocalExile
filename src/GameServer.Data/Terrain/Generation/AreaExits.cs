@@ -249,8 +249,9 @@ public static class AreaExits
         // are not marked unpaired.
         var unlinkedFeatures = new HashSet<string>(StringComparer.Ordinal);
         foreach (var record in records)
-            if (record.FeatureRow is { } row && record.FeatureWorldArea >= 0
-                && !record.Rooms.Any(r => r.Feature is null && LinkLabel(r.Descriptions) is not null))
+            if (record.FeatureRow is { } row && row != IncursionPastGeneration.FeatureRow && record.FeatureWorldArea >= 0
+                && !record.Rooms.Any(r => r.Feature is null && LinkLabel(r.Descriptions) is not null)
+                && records.Any(pr => pr.Rooms.Any(r => r.Feature == row && LinkLabel(r.FeatureDescriptions) is null)))
                 unlinkedFeatures.Add(row);
         if (unlinkedFeatures.Count > 0)
             PairByKey(StringComparer.Ordinal, (addPool, addSub) =>
