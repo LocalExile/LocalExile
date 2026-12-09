@@ -135,6 +135,18 @@ public static class PlayerDamageTaken
     /// <summary>"X% chance to Avoid All Damage from Hits" (Elusive): one roll for the whole hit, all its types.</summary>
     public static bool AvoidsAll(int chance, Random random) => RandomRolls.Chance(chance, 100, random);
 
+    /// <summary>"X% chance to Avoid Projectiles" (e.g. Soul of Lunaris, Mistwall): capped at 75% (<see cref="AvoidCap"/>).
+    /// Avoiding a projectile prevents the hit completely (no damage, ailments, on-hit, or when-hit effects).</summary>
+    public static int AvoidProjectilePct(Func<uint, int> get, bool recentlyDamagedByProjectile = false) =>
+        (int)Math.Clamp((long)get(Stat.BaseAvoidProjectilesPctChance)
+            + get(Stat.AvoidProjectilesPctChance)
+            + (recentlyDamagedByProjectile ? get(Stat.AvoidProjectilesPctChanceIfTakenProjectileDamageRecently) : 0),
+            0, AvoidCap);
+
+    /// <summary>Rolls projectile avoidance once; true means the projectile hit is prevented completely.</summary>
+    public static bool AvoidsProjectile(Func<uint, int> get, Random random, bool recentlyDamagedByProjectile = false) =>
+        RandomRolls.Chance(AvoidProjectilePct(get, recentlyDamagedByProjectile), 100, random);
+
     /// <summary>The hit without the types it avoids, each rolled once in the packet's order (physical, lightning, cold,
     /// fire, chaos), after the shift (the types taken). Avoiding damage does not stop the hit: when-hit effects still
     /// happen (wiki Avoidance). <paramref name="avoidAllPct"/> adds to each type's chance and shares one threshold roll
@@ -146,9 +158,7 @@ public static class PlayerDamageTaken
     internal static DamagePacket Avoid(DamagePacket hit, Func<uint, int> get, Random random, out DamageType[] avoided,
         int avoidAllPct, bool projectile, bool recentlyDamagedByProjectile)
     {
-        if (projectile && RandomRolls.Chance((int)Math.Clamp((long)get(Stat.BaseAvoidProjectilesPctChance)
-                + get(Stat.AvoidProjectilesPctChance)
-                + (recentlyDamagedByProjectile ? get(Stat.AvoidProjectilesPctChanceIfTakenProjectileDamageRecently) : 0), 0, AvoidCap), 100, random))
+        if (projectile && AvoidsProjectile(get, random, recentlyDamagedByProjectile))
         {
             var all = new List<DamageType>();
             foreach (var (type, _) in hit.Components) all.Add(type);
@@ -156,14 +166,19 @@ public static class PlayerDamageTaken
             return DamagePacket.Empty;
         }
         var kept = DamagePacket.Empty;
-        var dropped = new List<DamageType>();
+        List<DamageType>? dropped = null;
         int sharedPct = Math.Clamp(avoidAllPct, 0, 100);
         int sharedRoll = sharedPct is > 0 and < 100 ? random.Next(0, 100) : 0;
         foreach (var (type, range) in hit.Components)
-            if (sharedPct == 0 ? Avoids(type, get, random) : sharedRoll < AvoidPct(type, get, sharedPct)) dropped.Add(type);
+            if (sharedPct == 0 ? Avoids(type, get, random) : sharedRoll < AvoidPct(type, get, sharedPct)) (dropped ??= []).Add(type);
             else kept = kept.Add(type, range);
+        if (dropped is null)
+        {
+            avoided = [];
+            return hit;
+        }
         avoided = [.. dropped];
-        return dropped.Count > 0 ? kept : hit;
+        return kept;
     }
 
     /// <summary>The damage dealt that lands: each type keeps the share of it that the shift sends to types not avoided.
