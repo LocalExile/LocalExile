@@ -540,9 +540,11 @@ public sealed class BreachEncounter
         finally { encounter.Gate.Release(); }
     }
 
-    // 3.29.0 patch notes: "Breach monster kill progress is increased by 25%". The per-rarity base scores
-    // in CreditKill come from a 3.27 recording, so the 3.29 change is applied on top as a factor.
-    const double KillProgressFactor329 = 1.25;
+    // 3.29.0 patch notes (poewiki Breach): "The number of Monster packs spawned in Unstable Breaches has been reduced by
+    // 25%. The progress for killing Breach Monsters has been increased by 17% to compensate". The per-rarity scores in
+    // CreditKill and the wave curve in SpawnWave come from a 3.27 recording, so both changes are factors on top.
+    const double KillProgressFactor329 = 1.17;
+    const double WaveFactor329 = 0.75;
 
     async Task CreditKill(Player player, Breach breach, MonsterRarity rarity, (int X, int Y) at, BreachAtlas atlas)
     {
@@ -1083,7 +1085,8 @@ public sealed class BreachEncounter
         double age = (now - touched) * atlas.TimeSpeedFactor;
         if (age < 0 || age >= WaveSeconds) return;
         double cascade = atlas.ResonantCascadeFactor(breach.OpenedOrder);
-        int due = (int)Math.Floor(ExpectedWaveMembers(age) * cascade);
+        // The curve counts members, so 25% fewer packs is 25% fewer members due (3.29.0, WaveFactor329).
+        int due = (int)Math.Floor(ExpectedWaveMembers(age) * cascade * WaveFactor329);
         if (breach.Spawned >= due) return;
         var layout = runner.Layout;
         if (!encounter.Reach.TryGetValue(breach.Index, out var reach) && layout.Walkable is { } walkable)

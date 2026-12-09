@@ -424,7 +424,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Map Hives: burnable wall rings and rifts within reach of the arrival, a burning aura and zone sound, hunting waves,
   loot held to the end; the defence HUD (Ailith, waves) and dissolving corpses in Hives and the Fortress.
   Unstable Breaches: the HUD's time and kill bars as a 3.27 recording shows them, loot held to the close in stacks.
-  3.29: kill progress x1.25 and held loot released in a spiral (not checked in the client), a physical blockable
+  3.29: 25% fewer wave packs, kill progress x1.17, held loot released in a spiral (robot-checked), a physical blockable
   Hive Fortress pulse (15% ESTIMATED) and no Abyss in a Hive (both checked in the client).
   3.29 parity: campaign Hives from the Act 6 Mud Flats, found by their stabiliser (checked in the client; Hive and
   Unstable Breach never both in one area).
