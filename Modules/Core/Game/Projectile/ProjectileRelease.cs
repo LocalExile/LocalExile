@@ -624,6 +624,10 @@ public static partial class Game
             : ProjectileSpeed.CellsPerSecond(baseSpeed, Player, ProjectileSkillSpeed, speedOverride);
         bool forbiddenRite = GatewayProjectileSkillProfiles.IsForbiddenRite(SkillsFor(player).EffectId(gem.Effect));
         if (forbiddenRite) speed *= Math.Max(.01, 1 + Get(Stat.ForbiddenRiteProjectileSpeedPlusPct) / 100d);
+        bool frostbolt = effect is "FrostBolt" or "FrostBoltAltX" or "FrostBoltAltY" or "FrostBoltRoyale";
+        int frostboltSpeedFinal = frostbolt ? Get(Stat.FrostboltProjectileSpeedPlusPctFinal) : 0;
+        if (frostboltSpeedFinal != 0 && ProjectileSpeed.SpeedOverride(speedOverride) is null)
+            speed *= ProjectileSpeed.FrostboltFinalMultiplier(frostboltSpeedFinal);
         if (!double.IsFinite(speed) || speed <= 0)
             throw new InvalidOperationException("Projectile release requires a finite positive speed.");
         var profile = definition.Parameters.Resolve(Get, speed, ArrowsFor(player, gem.Effect));
@@ -925,9 +929,12 @@ public static partial class Game
             };
         }
         if (hitAndAilmentMore != 1) shot = shot.ScaleHitAndAilmentDamage(hitAndAilmentMore);
-        if (effect is "FrostBolt" or "FrostBoltAltX" or "FrostBoltAltY" or "FrostBoltRoyale"
-            && Get(Stat.FrostboltProjectileAcceleration) is > 0 and var acceleration)
-            profile = profile with { Acceleration = profile.Speed * acceleration / 100d };
+        if (frostbolt && Get(Stat.FrostboltProjectileAcceleration) is > 0 and var acceleration)
+            profile = profile with
+            {
+                Acceleration = ProjectileSpeed.AccelerationCellsPerSecondSquared(baseSpeed, acceleration,
+                    Player, ProjectileSkillSpeed, frostboltSpeedFinal),
+            };
         if (VenomGyreEffect(effect) && totem is null && from is null && !fromMirage
             && sacrifice is { Triggered: false })
         {
