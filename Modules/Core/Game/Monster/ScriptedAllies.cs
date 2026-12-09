@@ -62,7 +62,7 @@ public static partial class Game
         }
         CommitMinionHitLocked(player, targetId, target, hit, damage, now, source.Label, stun: stun, source: source);
         if (!target.Dead && damage > 0 && !cannotInflictAilments)
-            target.Ailments.Inflict(mitigated, critical, target.MaxLife, now, name => MonsterHitAilmentStat(source.Effects, name),
+            target.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(target), now, name => MonsterHitAilmentStat(source.Effects, name),
                 name => target.Effects[name], random);
         return true;
     }

@@ -425,7 +425,7 @@ public static partial class Game
                 Stat.AllDamageCanShock when settings.AllDamageCanShock => 1,
                 _ => sourceEffects[stat],
             };
-            m.Ailments.Inflict(mitigated, critical, m.MaxLife, now, Attacker, name => effects[name], random);
+            m.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(m), now, Attacker, name => effects[name], random);
         }
         if (EqualisingPercent(player, source) is > 0 and var equalising)
         {
