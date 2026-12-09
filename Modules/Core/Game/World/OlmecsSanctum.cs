@@ -50,11 +50,19 @@ internal static class OlmecsSanctum
         try
         {
             if (!Current()) return;
-            var boss = player.Area.Monsters.Values.FirstOrDefault(m => m.Hostile && m.Variety?.Id == CentralBoss);
-            if (boss is null) return;
+            byte bossLevel;
+            bool engaged;
+            using (Game.ProjectileMutation(player))
+            {
+                var boss = player.Area.Monsters.Values.FirstOrDefault(m =>
+                    m.Hostile && !m.Dead && m.Life > 0 && m.Variety?.Id == CentralBoss);
+                if (boss is null) return;
+                bossLevel = boss.Level;
+                engaged = boss.Aggro || boss.Life < boss.MaxLife;
+            }
             if (!instance.HasState(CentralStarted))
             {
-                if (!boss.Aggro && boss.Life >= boss.MaxLife) return;
+                if (!engaged) return;
                 instance.SetState(CentralStarted);
             }
             var totems = encounter.Totems ??= Plan(objects);
@@ -65,11 +73,12 @@ internal static class OlmecsSanctum
                 if (instance.HasState(summoned) || Game.Monsters.Find(totem.Variety) is not { Supported: true } variety)
                     continue;
                 var point = totem.Point;
-                await Game.SpawnMonster(player, variety, boss.Level, MonsterRarity.Unique, point.X, point.Y,
+                await Game.SpawnMonster(player, variety, bossLevel, MonsterRarity.Unique, point.X, point.Y,
                     log: false, rotation: point.Rotation, placement: Game.MonsterPlacement.Established,
                     ownedCurrent: Current, owned: (_, monster) =>
                     {
                         monster.NoRewards = true;
+                        monster.ExcludedFromRemaining = true;
                         instance.SetState(summoned);
                     });
             }
