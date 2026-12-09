@@ -1518,6 +1518,7 @@ public static partial class Game
             if (await SummonFighter(player, old.Source, definition, aim,
                 restoredVariety: variety, restoredEquipment: equipment, replacingOld: old) != 0)
                 changed = true;
+        if (HeldMinionSaveDue(player, golems: false)) changed = true;
         if (changed) SaveSummons(player);
     }
 

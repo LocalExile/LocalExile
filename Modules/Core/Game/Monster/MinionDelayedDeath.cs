@@ -14,12 +14,28 @@ public static partial class Game
         if (seconds <= 0) return;
         m.Life = 1;
         var held = HeldMinions.GetOrCreateValue(player);
-        held.TryAdd(g, now + seconds);
+        if (!held.TryAdd(g, now + seconds)) return;
+        var due = HeldMinionSavesDue.GetOrCreateValue(player);
+        if (player.Golems.All.GetValueOrDefault(g.Id) == g) due.Golems = true;
+        else if (player.Summons.Fighters.GetValueOrDefault(g.Id) == g) due.Summons = true;
     }
 
     // A held minion dies with its area (it is left out of the saves), so a pending death never has to be carried over.
     static bool MinionHeld(Player player, GolemState.Golem g) =>
         HeldMinions.TryGetValue(player, out var held) && held.ContainsKey(g);
+
+    // The next area restores the minions from the saves before the area left makes its own last save, so a newly held
+    // minion leaves the saves at the roster's next tick.
+    sealed class HeldMinionSaves { public bool Golems, Summons; }
+    static readonly RuleTable<Player, HeldMinionSaves> HeldMinionSavesDue = new();
+
+    static bool HeldMinionSaveDue(Player player, bool golems)
+    {
+        if (!HeldMinionSavesDue.TryGetValue(player, out var due)) return false;
+        bool was = golems ? due.Golems : due.Summons;
+        if (golems) due.Golems = false; else due.Summons = false;
+        return was;
+    }
 
     // A replacement (gem level change, reformed spectre) is the same minion: it keeps its pending death.
     static void MinionHoldCarry(Player player, GolemState.Golem from, GolemState.Golem to)

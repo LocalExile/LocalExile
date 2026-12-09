@@ -777,6 +777,7 @@ public static partial class Game
             foreach (var golem in player.Golems.All.Values.ToArray())
                 GolemStepLocked(player, golem, now);
         }
+        if (HeldMinionSaveDue(player, golems: true)) changed = true;
         if (changed) SaveGolems(player);
         await PublishMinionOutcomes(player);
     }
