@@ -276,7 +276,7 @@ public static partial class Game
         var map = new Dictionary<int, int>();
         if (!ClientTables.Has("AtlasUberMonsterLifeScalingPerLevel")) return map;
         foreach (var row in ClientTables.Table("AtlasUberMonsterLifeScalingPerLevel"))
-            if (row.IntOrNull("AreaLevel") is int lvl && row.IntOrNull("MoreLife") is int life)
+            if (row.IntOrNull("Level") is int lvl && row.IntOrNull("MoreLife") is int life)
                 map[lvl] = life;
         return map;
     }
@@ -419,7 +419,7 @@ public static partial class Game
             int clampedTier = Math.Min(tier, 16);
             Set(Stat.MapTier, tier);
             Set(Stat.MapAtlasInformation, 6912 + clampedTier);
-            int hiddenLife = stats.GetValueOrDefault(Stat.MapIsUberMap) > 0 && UberMonsterLifeByLevel.TryGetValue(84, out int uberLife)
+            int hiddenLife = stats.GetValueOrDefault(Stat.MapIsUberMap) > 0 && UberMonsterLifeByLevel.TryGetValue(67 + tier, out int uberLife)
                 ? uberLife : MapHiddenLife[tier];
             Set(Stat.MapHiddenMonsterLifePlusPctFinal, hiddenLife);
             if (tier > 1) Set(Stat.MapHiddenMonsterDamagePlusPctFinal, tier - 1);
