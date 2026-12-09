@@ -51,7 +51,8 @@ public static partial class Game
         if (item.Rarity != ItemRarity.Unique && Items.ByHash(item.TypeHash) is { } type && CurrencyEffects.IsMap(item, type)
             && MapDevice.ForInstance(player) is { } run)
         {
-            var opener = string.Equals(player.Character.Name, run.Owner, StringComparison.OrdinalIgnoreCase)
+            var opener = !player.Closed && !player.LeavingArea && player.Connection.PlayerSent
+                && string.Equals(player.Character.Name, run.Owner, StringComparison.OrdinalIgnoreCase)
                 ? player
                 : instance.InGamePlayers().FirstOrDefault(peer =>
                     ReferenceEquals(peer.Instance, instance)
