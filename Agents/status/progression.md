@@ -37,6 +37,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   (radius jewels allowed but inert in cluster sockets). A single cluster socket or keystone refund costs a refund point
   or its gold, and a socket holding a jewel is refused (not checked live).
   Small-passive stats and notable IDs with punctuation are recognized.
+  A jewel nested in another cluster jewel keeps its passives on relog.
   Docs: [cluster jewels](../docs/game/cluster-jewels.md).
 - Timeless jewels: the alternate tree in radius, Militant Faith's Devotion mods, and 17 of 18 conqueror keystones
   (1 partial). Docs: [timeless jewels](../docs/game/timeless-jewels.md).

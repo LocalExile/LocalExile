@@ -171,7 +171,8 @@ The client sends the allocated cluster nodes as small ids (196, 198, 202, 206 fo
 The set mirrors the client's own (0x34 adds, 0x36 refunds) and is **saved with the character**, so a relog restores it:
 the block base is fixed per pane cell and the layout is deterministic for the same jewel, so the ids the client builds
 again are the same. On load the server only keeps as many as the socketed cluster jewels still have room for
-(`ClusterNodeBudget`: the `Adds N Passive Skills` count per jewel, or Voices' empty passives plus its sockets) and drops
+(`ClusterNodeBudget`: the `Adds N Passive Skills` count per jewel, or Voices' empty passives plus its sockets; a jewel
+in another cluster jewel's socket counts when the saved ids hold its parent's socket node) and drops
 them all when no cluster jewel is socketed; every load also drops the ids no socketed jewel's layout has (a socket
 given up by the trims returns its jewel first), and saves that. A cluster jewel leaves with allocated passives only
 through Refund Subtree (above), whose tree goes out before the jewel leaves: a tree that lists nodes of a jewel the
