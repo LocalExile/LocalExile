@@ -1318,7 +1318,7 @@ public static partial class Game
         definition is { Persistent: false, Follows: true }
         && definition.Family != ItemHarbingerFamily
         && definition.Id != "RaiseZombieAltY"
-        && fighter.Monster is { Dead: false, Life: > 0, SummonerId: 0 }
+        && fighter.Monster is { Dead: false, Life: > 0, SummonerId: null }
         && double.IsFinite(until) && until > now;
 
     /// <summary>Captures eligible temporary following minions on departure from a combat area to another combat area,
