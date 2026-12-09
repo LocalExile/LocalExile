@@ -255,17 +255,14 @@ public static partial class Game
                     stats[NonInstantAttackMore] = (int)Math.Clamp((long)attackMorePerCast * casts.Total, -100, 30);
                 if (casts.Expiry is double pastCast) StatsChangeIn(pastCast - now);
             }
-            // Written to the graph as well as the pools (like the stationary armour above), so a window opening or
-            // closing presents the panel and rebuilds the pools.
-            if (RechargeEvasion(player, sources, now) is var rechargeEvasion and not 0)
-                AddTo(stats, Stat.EvasionRatingPlusPct, rechargeEvasion);
-            if (GetIn(stats, Stat.ArmourPlusPctPerRetaliationUsedInPast10Seconds) != 0)
-            {
-                if (RetaliationArmour(player, sources, now) is var retaliationArmour and not 0)
-                    AddTo(stats, Stat.PhysicalDamageReductionRatingPlusPct, retaliationArmour);
-                if (player.RecentEvents.CountIndexed(RetaliationUseHistory, now, RetaliationUseSeconds, 0).Expiry is double pastRetaliation)
-                    StatsChangeIn(pastRetaliation - now);
-            }
+            // The pools carry these two bonuses (BuildPoolsFor), and ClassAttributes overwrites both increases with the
+            // pools' own. When a window opens or closes, ClassAttributes rebuilds the pools (PlayerEvasion reaches
+            // EnsureConditionalItemPools), and the changed panel values present the stats.
+            int rechargeEvasion = RechargeEvasion(player, sources, now);
+            var (retaliationArmour, retaliationExpiry) = RetaliationArmourWindow(player, sources, now);
+            if (retaliationExpiry is double pastRetaliation) StatsChangeIn(pastRetaliation - now);
+            if (MasteryWindowPoolsStale(player, rechargeEvasion, retaliationArmour))
+                MarkLaterStep(player, PlayerStatStep.ClassAttributes);
             if (player.RecentEvents.NextExpiry(now) is double expiry) StatsChangeIn(expiry - now);
             if (player.ElementalAilments.NextChangeAt(now) is double ailment) StatsChangeIn(ailment - now);
             if (player.IncomingAilments.NextChangeAt(now) is double incoming) StatsChangeIn(incoming - now);

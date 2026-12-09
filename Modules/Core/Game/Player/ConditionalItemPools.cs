@@ -421,13 +421,23 @@ public static partial class Game
         return pct != 0 && player.RecentEvents.Happened(StatConditions.EnergyShieldRechargeStartedPast2Seconds, now) ? pct : 0;
     }
 
-    static int RetaliationArmour(Player player, IReadOnlyDictionary<uint, int>? sources, double now)
+    static int RetaliationArmour(Player player, IReadOnlyDictionary<uint, int>? sources, double now) =>
+        RetaliationArmourWindow(player, sources, now).Armour;
+
+    // Retaliation Mastery's armour and when the oldest counted use leaves its window.
+    static (int Armour, double? Expiry) RetaliationArmourWindow(Player player, IReadOnlyDictionary<uint, int>? sources, double now)
     {
         int pct = sources?.GetValueOrDefault(Stat.ArmourPlusPctPerRetaliationUsedInPast10Seconds) ?? 0;
-        if (pct == 0) return 0;
-        int used = player.RecentEvents.CountIndexed(RetaliationUseHistory, now, RetaliationUseSeconds, 0).Distinct;
-        return ActorScale.Saturate((long)pct * used);
+        if (pct == 0) return (0, null);
+        var used = player.RecentEvents.CountIndexed(RetaliationUseHistory, now, RetaliationUseSeconds, 0);
+        return (ActorScale.Saturate((long)pct * used.Distinct), used.Expiry);
     }
+
+    // Whether the pools hold another Evasion and Energy Shield or Retaliation Mastery bonus than the one due now.
+    static bool MasteryWindowPoolsStale(Player player, int rechargeEvasion, int retaliationArmour) =>
+        ConditionalItemPools.TryGetValue(player, out var state)
+            ? state.AppliedRechargeEvasion != rechargeEvasion || state.AppliedRetaliationArmour != retaliationArmour
+            : rechargeEvasion != 0 || retaliationArmour != 0;
 
     // A changed condition must reach the final pools as well as the raw stat dictionary. Compare effective sources:
     // another hit can extend the same four-second window without requiring another pool build.
