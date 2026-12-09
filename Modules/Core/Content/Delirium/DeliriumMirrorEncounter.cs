@@ -1173,6 +1173,7 @@ public sealed class DeliriumMirrorEncounter
         int splinters;
         int kills;
         byte[]? snap;
+        List<uint> gone = [];
         await state.Gate.WaitAsync();
         try
         {
@@ -1190,6 +1191,7 @@ public sealed class DeliriumMirrorEncounter
                 counts = [.. state.RewardCounts];
                 splinters = state.Splinters;
                 kills = state.Kills;
+                gone = RemoveFogMonsters(player, state.Monsters);
                 state.Monsters.Clear();
                 SaveLocked(player, state);
                 snap = BuildSnapshotLocked(player, state);
@@ -1208,6 +1210,8 @@ public sealed class DeliriumMirrorEncounter
             await WorldOf(peer).RefreshStats();
         }
         await DeliriumVolatiles.Clear(player, state);
+        foreach (uint id in gone)
+            await SendWorldRemoval(player, id, $"0x02bd Delirium monster 0x{id:x} removed (encounter ended)");
 
         var loot = DeliriumModule.RollMirrorRewards(player, level, rewards, counts, splinters);
         await DropLootAt(player, player.Walk.Position(AreaTime(player)), loot);
@@ -1215,7 +1219,32 @@ public sealed class DeliriumMirrorEncounter
         string reason = byPlayer ? "Delirium encounter ended." : "The Delirium fog has dissipated.";
         foreach (var peer in Clients(player))
             await PlayerOf(peer).Tell($"{reason} ({loot.Count} reward item(s) dropped.)");
-        _context.Log($"Delirium Mirror {player.Layout.Id} ended (byPlayer={byPlayer}): {kills} kills, {loot.Count} reward items");
+        _context.Log($"Delirium Mirror {player.Layout.Id} ended (byPlayer={byPlayer}): {kills} kills, {loot.Count} reward items, {gone.Count} fog monsters removed");
+    }
+
+    /// <summary>The living Delirium monsters of the encounter leave the area (poewiki Delirium: "Delirium monsters disappear
+    /// when they are outside the fog"). Returns the ids that went, for the removal records.</summary>
+    // shortcut: all go when the encounter ends, not each as the dissipating fog uncovers it; upgrade with a per-tick fog test.
+    static List<uint> RemoveFogMonsters(Player player, IEnumerable<uint> ids)
+    {
+        List<uint> gone = [];
+        foreach (uint id in ids)
+        {
+            bool dormant = false;
+            if (!player.Area.Monsters.TryGetValue(id, out var m))
+            {
+                if (!player.Area.DormantMonsters.TryGetValue(id, out m)) continue;
+                dormant = true;
+            }
+            if (m.Dead || m.Life == 0) continue;
+            m.Life = 0; m.Dead = true; m.Aggro = false; m.ActionGeneration++;
+            if (dormant) player.Area.DormantMonsters.Remove(id);
+            else player.Area.Monsters.Remove(id);
+            player.Instance.World.MonsterOrigins.TryRemove(id, out _);
+            gone.Add(id);
+        }
+        if (gone.Count > 0) player.Area.MonstersVersion++;
+        return gone;
     }
 
     Task SpawnPack(Player player, MirrorState state) => SpawnPackAt(player, state, null, null);
