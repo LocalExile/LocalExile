@@ -125,6 +125,12 @@ public static partial class Game
             bool hadProfaneMalediction = m.HasSourceValues && m.HasSourceValue(player.Id, ProfaneMaledictionSourceKey);
             m.ForgetSource(player.Id);
             if (hadProfaneMalediction) PresentMaledictionLocked(player, m.ObjectId, m, now);
+            if (m.HasCurses && m.Curses.All.Count > 0 && m.Curses.All.Values.Any(c => c.Caster == player.Id && c.Aura))
+            {
+                foreach (var curse in m.Curses.All.Values.Where(c => c.Caster == player.Id && c.Aura).ToArray())
+                    RemovePresentedCurse(player, m.ObjectId, m, curse);
+                m.PresentationChanged?.Invoke();
+            }
             RemovePhysicalEnemyAuras(m, player);
             ForgetMalignantMadnessSource(player, m, now);
             ForgetManiaSource(player, m, now);
@@ -178,10 +184,13 @@ public static partial class Game
         public bool Stepped, HadCursedCorpses, HadSurveillanceTotems, HadSabotageMines;
         public readonly HashSet<uint> Changed = [];
         public readonly Dictionary<uint, SpawnedMonster> NearbyChills = [];
+        public readonly Dictionary<uint, SpawnedMonster> NearbyFlaskShocks = [];
         // Nearby chill writes to monsters that survive reload. The previous generation can clear its own aura even
         // after the replacement has applied a new one for the same player.
         public readonly ulong ChillSource = 1UL << 63
-            | (((ulong)(CombatLifetime?.Generation ?? 0) & 0x7fff_ffffUL) << 32) | player.Id;
+            | (((ulong)(CombatLifetime?.Generation ?? 0) & 0x3fff_ffffUL) << 32) | player.Id;
+        public readonly ulong FlaskShockSource = (3UL << 62)
+            | (((ulong)(CombatLifetime?.Generation ?? 0) & 0x3fff_ffffUL) << 32) | player.Id;
         // Each monster's next timed change on the area's timers (the earliest one asked for).
         public readonly Dictionary<uint, double> Wakes = [];
 
@@ -191,11 +200,16 @@ public static partial class Game
             EndGlacialCageAuraChill(target, player.Id, ChillSource, now);
         }
 
+        public void RemoveNearbyFlaskShock(SpawnedMonster target) =>
+            target.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, FlaskShockSource);
+
         public void ClearNearbyChills()
         {
             double now = AreaTime(player);
             foreach (var target in NearbyChills.Values) RemoveNearbyChill(target, now);
             NearbyChills.Clear();
+            foreach (var target in NearbyFlaskShocks.Values) RemoveNearbyFlaskShock(target);
+            NearbyFlaskShocks.Clear();
         }
     }
     static readonly Store<Player, DebuffSteps> DebuffStepsOf = new();
@@ -257,7 +271,7 @@ public static partial class Game
         FortifyTakenZone = 0x1000B, OriginalSinZone = 0x1000C, PresenceZone = 0x1000D;
     static readonly uint[] NearbyExposureZones = [NearbyFireExposureZone, NearbyColdExposureZone, NearbyLightningExposureZone];
     const int OriginalSinAuraTemplate = 280, OriginalSinAuraRadius = 60;
-    const uint TyrantCrownZone = 0x1000E;
+    const uint TyrantCrownZone = 0x1000E, NearbyFlaskShockZone = 0x1000F, FlaskDespairZone = 0x10010, FlaskVulnerabilityZone = 0x10011;
     const string TyrantCrownResistance = "tyrant_crown_resistance";
     const string OriginalSinZeroChaosResistance = "original_sin_zero_chaos_resistance";
     const string FortifyPhysicalTaken = "nearby_enemies_physical_damage_taken_+%_per_2fortification_on_you";
@@ -522,8 +536,9 @@ public static partial class Game
     sealed record EnemyDebuffScope(bool Alive, IReadOnlyList<PassiveBuffAuras.Aura> Auras, ushort? PrideBuff, (int Min, int Max) PrideValues,
         int FleshRadius, int FleshPhysical, int? LightningEquals, bool ZeroChaosResistance,
         int? RamakoFireDotResist, bool SettlingAsh, int ChampionTauntRadius,
-        int PerAilmentType, CurseAura[] Curses, IReadOnlyDictionary<uint, int>? CurseStats, uint[] CursedCorpses, bool MarkBlind,
-        IReadOnlyDictionary<ushort, double>? Impurities, IReadOnlyDictionary<uint, int>? ChillStats, int ChillRadius,
+        int PerAilmentType, CurseAura[] Curses, FlaskCurseAura[] FlaskCurses, IReadOnlyDictionary<uint, int>? CurseStats,
+        uint[] CursedCorpses, bool MarkBlind, IReadOnlyDictionary<ushort, double>? Impurities,
+        IReadOnlyDictionary<uint, int>? ChillStats, int ChillRadius, IReadOnlyDictionary<uint, int>? FlaskShockStats,
         (int Fire, int Cold, int Lightning) NearbyExposures,
         int TotemDamageTaken, TotemState.Totem[] SurveillanceTotems, int FortifyDamageTaken, bool TrackPresence,
         int TyrantResistance, int MineTaken, int MineDealt, uint[] SabotageMines, int Hash);
@@ -631,6 +646,10 @@ public static partial class Game
         }
         var impurities = AddImpurityEnemyAuras(player, now, auras);
         var curses = CurseAuras(player, out var curseStats);
+        bool cursing = alive && !InTown(player);
+        var flaskCurses = cursing ? FlaskCurseAuras(player, playerStats, now) : [];
+        if (curseStats is null && flaskCurses.Length > 0) curseStats = playerStats;
+        bool nearbyFlaskShock = cursing && HasFlaskNearbyShock(player, playerStats, now);
         // Doryani's Prototype: its aura carries the wearer's own effective (capped) lightning resistance to the enemies
         // around him, negative included (floored at -200% and capped at his max lightning resistance).
         int? lightningEquals = alive && StatOf(playerStats, Stat.NearbyEnemiesLightningResistEqualToYours) > 0
@@ -648,7 +667,6 @@ public static partial class Game
         bool trackPresence = alive
             && (StatOf(playerStats, Stat.GladiatorDamageVsRareUniqueEnemiesPlusPctFinalPerSecondInYourPresenceUpTo100Pct) > 0
                 || StatOf(playerStats, Stat.GladiatorDamageVsRareUniqueEnemiesPlusPctFinalPer2SecondsInYourPresenceUpTo50Pct) > 0);
-        bool cursing = alive && !InTown(player);
         int totemDamageTaken = cursing ? playerStats.GetValueOrDefault(Stat.TotemsNearbyEnemiesDamageTakenPlusPct) : 0;
         int perPair = cursing ? playerStats.GetValueOrDefault(Stat.NearbyEnemiesPhysicalDamageTakenPlusPctPer2fortificationOnYou) : 0;
         int fortifyDamageTaken = perPair == 0 ? 0 : ActorScale.Saturate((long)perPair
@@ -675,6 +693,7 @@ public static partial class Game
             : [.. auras.Select(a => ((uint)a.Definition, a.Radius, here)),
                 .. flesh is not null ? [(FleshZone, fleshRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. nearbyChill ? [(NearbyChillZone, chillRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
+                .. nearbyFlaskShock ? [(NearbyFlaskShockZone, FlaskNearbyRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. tyrantResistance < 0 ? [(TyrantCrownZone, UniqueHelmetAuraRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. lightningEquals is not null ? [(DoryaniZone, DoryaniAuraRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. zeroChaosResistance ? [(OriginalSinZone, OriginalSinAuraRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
@@ -688,7 +707,8 @@ public static partial class Game
                 .. nearbyExposures.Cold < 0 ? [(NearbyColdExposureZone, 30, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. nearbyExposures.Lightning < 0 ? [(NearbyLightningExposureZone, 30, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. fortifyDamageTaken != 0 ? [(FortifyTakenZone, 30, here)] : Array.Empty<(uint, int, (int, int))>(),
-                .. cursing ? curses.Select(c => (CurseZone + c.Aura.SkillId, c.Radius, here)) : Array.Empty<(uint, int, (int, int))>()],
+                .. cursing ? curses.Select(c => (CurseZone + c.Aura.SkillId, c.Radius, here)) : Array.Empty<(uint, int, (int, int))>(),
+                .. cursing ? flaskCurses.Select(c => (c.Effect == "Despair" ? FlaskDespairZone : FlaskVulnerabilityZone, c.Radius, here)) : Array.Empty<(uint, int, (int, int))>()],
             new(ReachesHostileMonsters(player, body: false), new EntityId(player.Id), id => MonsterDebuffsChanged(player, id.Value)));
         // Yoke of Suffering: each wearer keeps their own value on a shared monster (PerAilmentTypeTaken).
         int perAilmentType = StatOf(playerStats, Stat.AilmentTypesApplyDamageTakenPlusPct);
@@ -718,13 +738,25 @@ public static partial class Game
         hash.Add(pride?.Buff); hash.Add(prideValues); hash.Add(fleshRadius); hash.Add(fleshPhysical); hash.Add(lightningEquals); hash.Add(zeroChaosResistance);
         if (impurities is not null)
             foreach (var (row, until) in impurities) { hash.Add(row); hash.Add(until); }
+        hash.Add(nearbyFlaskShock);
+        if (nearbyFlaskShock)
+        {
+            hash.Add(playerStats.GetValueOrDefault(Stat.VirtualShockEffectPlusPct));
+            hash.Add(playerStats.GetValueOrDefault(Stat.VirtualNonDamagingAilmentEffectPlusPctFinal));
+            hash.Add(playerStats.GetValueOrDefault(Stat.ShockMaximumMagnitudePlus));
+            hash.Add(playerStats.GetValueOrDefault(Stat.UniqueVoltaxicRiftShockMaximumMagnitudeOverride));
+            hash.Add(playerStats.GetValueOrDefault(Stat.RaiderShockMaximumEffectOverridePct));
+            hash.Add(playerStats.GetValueOrDefault(Stat.EnemiesYouShockCastSpeedPlusPct));
+            hash.Add(playerStats.GetValueOrDefault(Stat.EnemiesYouShockMovementSpeedPlusPct));
+        }
         // A curse aura's application reads the player's stats.
         foreach (var c in curses) { hash.Add(c.Aura.SkillId); hash.Add(c.Radius); hash.Add(c.MadnessSeconds); }
+        foreach (var c in flaskCurses) { hash.Add(c.Effect); hash.Add(c.Level); hash.Add(c.Radius); }
         if (curseStats is not null) hash.Add(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(curseStats));
         return new(alive, auras, pride?.Buff, prideValues, fleshRadius, fleshPhysical, lightningEquals, zeroChaosResistance,
-            ramakoFireDotResist, settlingAsh, championTauntRadius, perAilmentType, curses, curseStats,
+            ramakoFireDotResist, settlingAsh, championTauntRadius, perAilmentType, curses, flaskCurses, curseStats,
             [.. cursedCorpses.Select(c => c.Id)], alive && StatOf(playerStats, Stat.EnemiesNearMarkedEnemyAreBlinded) > 0,
-            impurities, nearbyChill ? playerStats : null, chillRadius, nearbyExposures,
+            impurities, nearbyChill ? playerStats : null, chillRadius, nearbyFlaskShock ? playerStats : null, nearbyExposures,
             totemDamageTaken, surveillance, fortifyDamageTaken, trackPresence, tyrantResistance, mineTaken, mineDealt, mines,
             hash.ToHashCode());
     }
@@ -757,7 +789,8 @@ public static partial class Game
                 bool everyone = !steps.Stepped || steps.Scope != scope.Hash;
                 (steps.Scope, steps.Stepped) = (scope.Hash, true);
                 ids = everyone ? [.. player.Area.Monsters.Keys,
-                    .. steps.NearbyChills.Keys.Where(id => !player.Area.Monsters.ContainsKey(id))] : [.. steps.Changed];
+                    .. steps.NearbyChills.Keys.Where(id => !player.Area.Monsters.ContainsKey(id)),
+                    .. steps.NearbyFlaskShocks.Keys.Where(id => !player.Area.Monsters.ContainsKey(id))] : [.. steps.Changed];
                 steps.Changed.Clear();
             }
             var bytes = new List<byte>();
@@ -769,6 +802,7 @@ public static partial class Game
                 else
                 {
                     if (steps.NearbyChills.Remove(id, out var departed)) steps.RemoveNearbyChill(departed, now);
+                    if (steps.NearbyFlaskShocks.Remove(id, out var departedShock)) steps.RemoveNearbyFlaskShock(departedShock);
                     if (player.Area.DormantMonsters.TryGetValue(id, out var dormant)) ForgetMalignantMadnessSource(player, dormant, now);
                 }
             }
@@ -784,7 +818,8 @@ public static partial class Game
         List<byte> bytes, int[] counts)
     {
         bool In(uint key) => InZone(player, player.Id, EnemyAuraZones, key, id);
-        StepCursesLocked(player, scope.Curses, scope.CurseStats, id, m, now, skill => In(CurseZone + skill));
+        StepCursesLocked(player, scope.Curses, scope.FlaskCurses, scope.CurseStats, id, m, now,
+            skill => In(CurseZone + skill), effect => In(effect == "Despair" ? FlaskDespairZone : FlaskVulnerabilityZone));
         // Rupture outlives short bleeds and the attacker; only its own timers or the target's death end it.
         SettleBleeding(m, now);
         if (MonsterShown(player, id))
@@ -816,6 +851,28 @@ public static partial class Game
                 else steps.NearbyChills.Remove(id);
                 RecordGlacialCageAuraChill(m, player.Id, steps.ChillSource, now, applied ? double.PositiveInfinity : now,
                     chill.GetValueOrDefault(Stat.PermanentDamagePlusPctPerSecondOfChill));
+            }
+        }
+        if (steps.NearbyFlaskShocks.Count != 0 || scope.FlaskShockStats is not null)
+        {
+            bool covered = living && scope.FlaskShockStats is not null && In(NearbyFlaskShockZone);
+            if (steps.NearbyFlaskShocks.TryGetValue(id, out var previousShock) && (!covered || !ReferenceEquals(m, previousShock)))
+            {
+                steps.RemoveNearbyFlaskShock(previousShock);
+                steps.NearbyFlaskShocks.Remove(id);
+            }
+            if (covered && scope.FlaskShockStats is { } shockStats)
+            {
+                bool alreadyShocked = steps.NearbyFlaskShocks.ContainsKey(id);
+                if (m.Ailments.KeepPermanentAura(MonsterElementalAilments.Kind.Shock, steps.FlaskShockSource,
+                    now, shockStats.GetValueOrDefault, name => m.Effects[name], stated: 10,
+                    rules: MonsterShockRules(shockStats.GetValueOrDefault)))
+                {
+                    steps.NearbyFlaskShocks[id] = m;
+                    if (!alreadyShocked) player.RecentEvents.Record(StatConditions.ShockedEnemy, now);
+                }
+                else
+                    steps.NearbyFlaskShocks.Remove(id);
             }
         }
         for (int i = 0; i < ExposureTypes.Length; i++)

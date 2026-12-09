@@ -818,28 +818,65 @@ public static partial class Game
             player.Area.Buffs.Clear(id, row, id);
     }
 
-    static void StepCursesLocked(Player player, CurseAura[] auras, IReadOnlyDictionary<uint, int>? playerStats, uint id, SpawnedMonster m,
-        double now, Func<ushort, bool> inAura)
+    static string CanonicalCurseEffect(string effect) =>
+        CurseCatalog.All.TryGetValue(effect, out var def) ? def.Family ?? effect : effect;
+
+    static void StepCursesLocked(Player player, CurseAura[] auras, FlaskCurseAura[] flaskAuras,
+        IReadOnlyDictionary<uint, int>? playerStats, uint id, SpawnedMonster m,
+        double now, Func<ushort, bool> inAura, Func<string, bool> inFlaskAura)
     {
         bool hasCurses = m.HasCurses;
-        if (hasCurses || auras.Length > 0)
+        if (hasCurses || auras.Length > 0 || flaskAuras.Length > 0)
         {
             bool dead = m.Dead || m.Life == 0;
+            bool canApplyAura = (auras.Length > 0 || flaskAuras.Length > 0) && player.PlayerLife > 0 && !dead && !InTown(player) && playerStats is not null;
+            List<CurseAura>? selectedAuras = null;
+            List<FlaskCurseAura>? selectedFlasks = null;
+            if (canApplyAura)
+            {
+                int limit = CurseLimit(player, playerStats!);
+                if (limit > 0)
+                {
+                    HashSet<string>? selectedEffects = null;
+                    foreach (var aura in auras)
+                    {
+                        if (!inAura(aura.Aura.SkillId)) continue;
+                        if ((selectedEffects?.Count ?? 0) >= limit) break;
+                        string family = CanonicalCurseEffect(aura.Aura.EffectId);
+                        if ((selectedEffects ??= new(StringComparer.Ordinal)).Add(family))
+                            (selectedAuras ??= []).Add(aura);
+                    }
+                    foreach (var flask in flaskAuras)
+                    {
+                        if (!inFlaskAura(flask.Effect)) continue;
+                        if ((selectedEffects?.Count ?? 0) >= limit) break;
+                        string family = CanonicalCurseEffect(flask.Effect);
+                        if ((selectedEffects ??= new(StringComparer.Ordinal)).Add(family))
+                            (selectedFlasks ??= []).Add(flask);
+                    }
+                }
+            }
             if (hasCurses && m.Curses.All.Count > 0)
             {
                 foreach (var curse in m.Curses.All.Values.Where(c => c.Mark
                     && (dead && !c.RemainsOnDeath || c.Caster == player.Id && player.PlayerLife == 0)).ToArray())
                     m.Curses.Remove(curse.Caster, curse.Effect);
                 foreach (var curse in m.Curses.All.Values.Where(c => c.Caster == player.Id && c.Aura).ToArray())
-                    if (player.PlayerLife == 0 || dead || !auras.Any(a => a.Aura.SkillId == curse.Skill && inAura(a.Aura.SkillId)))
+                    if (player.PlayerLife == 0 || dead || InTown(player)
+                        || (curse.Skill == 0
+                            ? selectedFlasks is null || !selectedFlasks.Any(f => CanonicalCurseEffect(f.Effect) == curse.Effect)
+                            : selectedAuras is null || !selectedAuras.Any(a => a.Aura.SkillId == curse.Skill && CanonicalCurseEffect(a.Aura.EffectId) == curse.Effect)))
                         m.Curses.Remove(curse.Caster, curse.Effect);
             }
-            if (auras.Length > 0 && player.PlayerLife > 0 && !InTown(player))
-                foreach (var aura in auras)
+            if (selectedAuras is not null)
+                foreach (var aura in selectedAuras)
                     // A hex aura's own aura-effect term (The Sundered Will's chaos share, stamped by WithCasterAuraStamps)
                     // adds to its curse effect: the line reads "Auras from Chaos Skills", not "Non-Curse Auras".
-                    if (inAura(aura.Aura.SkillId)) ApplyCurseLocked(player, m, aura.Aura.SkillId, now, true, aura.Gem, playerStats,
+                    ApplyCurseLocked(player, m, aura.Aura.SkillId, now, true, aura.Gem, playerStats,
                         aura.Aura.PerAuraEffectPct, 1);
+            if (selectedFlasks is not null)
+                foreach (var flask in selectedFlasks)
+                    ApplyCurseDataLocked(player, m, 0, flask.Effect, flask.Stats, now, true, playerStats!);
             if (m.HasCurses)
             {
                 if (m.Curses.All.Count > 0)

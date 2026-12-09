@@ -431,4 +431,47 @@ public static partial class Game
         }
         return (life, es);
     }
+
+    internal sealed record FlaskCurseAura(string Effect, int Level, int Radius, IReadOnlyDictionary<uint, int> Stats);
+
+    internal static bool HasFlaskNearbyShock(Player player, IReadOnlyDictionary<uint, int>? playerStats, double now) =>
+        playerStats is not null && !UtilityFlasksDisabled(player, playerStats)
+        && player.UtilityFlaskEffects.HasActiveLocalStat(Stat.LocalUniqueFlaskShockNearbyEnemiesDuringFlaskEffect, now);
+
+    internal static FlaskCurseAura[] FlaskCurseAuras(Player player, IReadOnlyDictionary<uint, int>? playerStats, double now)
+    {
+        if (!player.UtilityFlaskEffects.Any || playerStats is null || UtilityFlasksDisabled(player, playerStats)) return [];
+        int despair = 0, vulnerability = 0;
+        foreach (var effect in player.UtilityFlaskEffects.All())
+        {
+            if (effect.Ends <= now || effect.LocalStats is not { } local) continue;
+            despair = Math.Max(despair, local.GetValueOrDefault(Stat.LocalUniqueFlaskNearbyEnemiesCursedWithLevelXDespairDuringFlaskEffect));
+            vulnerability = Math.Max(vulnerability, local.GetValueOrDefault(Stat.LocalUniqueFlaskNearbyEnemiesCursedWithLevelXVulnerabilityDuringFlaskEffect));
+        }
+        if (despair <= 0 && vulnerability <= 0) return [];
+        var skills = SkillsFor(player);
+        long increased = (long)playerStats.GetValueOrDefault(Stat.SkillAreaOfEffectPlusPct)
+            + playerStats.GetValueOrDefault(Stat.CurseAreaOfEffectPlusPct)
+            + playerStats.GetValueOrDefault(Stat.CurseAuraSkillAreaOfEffectPlusPct);
+        List<FlaskCurseAura> list = [];
+        void Add(string effect, int level)
+        {
+            if (level <= 0) return;
+            var curseStats = ItemCurseStats(skills, effect, level);
+            if (curseStats.Count == 0) return;
+            int baseRadius = 22 + curseStats.GetValueOrDefault(Stat.ActiveSkillBaseRadiusPlus);
+            int radius = SkillArea.Radius(baseRadius, stat => stat switch
+            {
+                SkillArea.BaseIncreased => ActorScale.Saturate(increased),
+                Stat.SkillAreaOfEffectPlusPctFinal
+                    or Stat.MapPlayersSkillAreaOfEffectPlusPctFinal
+                    or Stat.UltimatumSkillAreaOfEffectPlusPctFinal => playerStats.GetValueOrDefault(stat),
+                _ => 0,
+            }, spell: false);
+            list.Add(new(effect, level, radius, curseStats));
+        }
+        Add("Despair", despair);
+        Add("Vulnerability", vulnerability);
+        return [.. list];
+    }
 }

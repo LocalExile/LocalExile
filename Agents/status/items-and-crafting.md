@@ -67,8 +67,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   and 3.29.3d picker untested. Docs: [23](../docs/protocol/23-microtransactions.md).
 
 - Unique-flask mechanics (including Coruscating Elixir, Zerphi's Last Breath, Lion's Roar, Soul Catcher/Ripper,
-  Vessel of Vinktar self-shock, Wine of the Prophet divination buffs, degrading-speed flasks, and crit-taken /
-  unusable-flask charge rules); Oriath explosion parity and Replica Rumi's Petrified remain open.
+  Vessel of Vinktar self-shock & nearby shock aura, Witchfire Brew / flask curse auras, Wine of the Prophet
+  divination buffs, degrading-speed flasks, and crit-taken / unusable-flask charge rules); Oriath explosion parity
+  and Replica Rumi's Petrified remain open.
   Docs: [13](../docs/protocol/13-items.md) §8a.
 
 - NPC divination card exchange supports all 456 active 3.29.3d card definitions and keeps the 14 client-disabled
