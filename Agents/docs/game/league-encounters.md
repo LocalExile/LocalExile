@@ -156,7 +156,8 @@ pit + (-1, 0) at rotation 0; other rotations turn that offset (ESTIMATED). The c
 art (`_05`: -2 cells at rotation 0, -1 in y at π/2) or none (on the pit's cell at π); the level 45 capture's
 pit + (0, -2) has no recorded rotation. The plinth's two
 properties (`0x40f0fc9c`, `0x7700c879`) carry the pit's id; the reward chest (`LeagueAbyss/FinalChestRareJewellery`, the
-pit's cell) carries the area level in its Chest component and is ready 91 frames on (component 6 = 1, Transitionable 2).
+pit's cell) carries the area level in its Chest component and is ready 90 frames on (component 6 = 1, Transitionable 2;
+a 3.30 capture: 3.000 s; the level 45 one counted 91).
 Its open starts with S->C 0x1bd: chest, player, `9002`, `01 00 00`, player, then component 5 = `08 00 00 00` and
 Transitionable 3, and drops 4 items (its row's `chest_item_quantity_+%` is 300). Transitionable 3 plays the rig's `open`
 clip (666 ms). A 3.30 capture (4 chests) shows the first item 10 frames after the 0x1bd and the next one per frame, all
