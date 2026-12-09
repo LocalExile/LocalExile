@@ -112,6 +112,9 @@ public static class VaalCorruption
         if (CurrencyEffects.IsMap(item, type))
             return CorruptMap(catalog, rolls, maps, type, item, random);
 
+        if (CurrencyEffects.IsExpeditionLogbook(item, type))
+            return type.CanBeCorrupted ? rolls.CorruptExpeditionLogbook(type, item, random) : null;
+
         if (type.Class is "Jewel" or "AbyssJewel")
             return type.CanBeCorrupted ? CorruptJewel(rolls, uniques, uniqueWeight, type, item, random) : null;
 

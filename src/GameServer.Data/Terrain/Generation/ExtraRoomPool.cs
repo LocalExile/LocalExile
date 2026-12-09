@@ -27,19 +27,28 @@ sealed class ExtraRoomPool
     /// <summary>The shrines placed (+0x14a).</summary>
     public int ShrinesPlaced;
 
-    readonly Func<string, byte[]?> _read;
+    readonly TerrainCache _files;
     RawDat? _table;
 
-    ExtraRoomPool(Func<string, byte[]?> read) => _read = read;
+    /// <summary>The pool's own tile store (+0x90, <c>0x141d8e4d0</c>): populated from each added row's <c>.tdt</c> and
+    /// <c>.tst</c> files and queried as the fallback store when a master's <see cref="TileStore"/> has no tile for a
+    /// room slot (<c>0x141fef200</c>, <c>0x141ff0fa0</c>, <c>0x1420f5c10</c>). Tiles stay when their row leaves.</summary>
+    public TileStore TileStore { get; }
 
-    RawDat Table => _table ??= new RawDat(_read("Data/ExtraTerrainFeatures.datc64") ?? throw new FileNotFoundException("Data/ExtraTerrainFeatures.datc64"));
+    ExtraRoomPool(TerrainCache files)
+    {
+        _files = files;
+        TileStore = new TileStore(files);
+    }
+
+    RawDat Table => _table ??= new RawDat(_files.Raw("Data/ExtraTerrainFeatures.datc64") ?? throw new FileNotFoundException("Data/ExtraTerrainFeatures.datc64"));
 
     /// <summary><c>0x142050dc0</c>'s adds (<c>0x141f2f390</c>: by id): every rolled feature that is a row, in roll order.
     /// The features without a row (the Vaal side area flag, the discoverable hideout, the shrine count) stay out.</summary>
-    public static ExtraRoomPool Create(Func<string, byte[]?> read, IEnumerable<ExtraTerrainFeatures.Feature> features)
+    public static ExtraRoomPool Create(TerrainCache files, IEnumerable<ExtraTerrainFeatures.Feature> features)
     {
         var list = features.ToList();
-        var pool = new ExtraRoomPool(read) { Shrines = Count(list, "(shrines)") };
+        var pool = new ExtraRoomPool(files) { Shrines = Count(list, "(shrines)") };
         foreach (var f in list)
             if (!f.Name.StartsWith('(') && f.Name != ExtraTerrainFeatures.VaalSideArea) pool.Add(f.Name, f.Count);
         return pool;
@@ -67,6 +76,21 @@ sealed class ExtraRoomPool
     {
         if (count == 0) return;
         if (row.Rooms.Count == 0) return;
+        // 0x141d8e4d0: load the row's .tdt (weight 1, mask 0xff via 0x141d84b80) and .tst (0x141d84590) entries into
+        // the pool's own tile store (+0x90), once per Add call.
+        foreach (string path in row.Tiles)
+        {
+            if (path.EndsWith(".tdt", StringComparison.OrdinalIgnoreCase))
+            {
+                TileStore.Add(1, path, 0xff);
+                HasTiles = true;
+            }
+            else if (path.EndsWith(".tst", StringComparison.OrdinalIgnoreCase))
+            {
+                TileStore.Add(_files.TileList(path));
+                HasTiles = true;
+            }
+        }
         if (row.Name == Shrine)
         {
             int have = Rows.Count(r => r.Name == Shrine) + Injected.Count(i => i.Row.Name == Shrine);
@@ -74,7 +98,6 @@ sealed class ExtraRoomPool
             if (count == 0) return;
         }
         for (int i = 0; i < count; i++) Rows.Add(row);
-        if (row.Tiles.Count != 0) HasTiles = true;
         if (row.Link >= 0) Add(Row(row.Link), count);
     }
 

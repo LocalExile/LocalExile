@@ -604,8 +604,16 @@ public static class InstanceItems
     /// (row 87, live 2026-12-04).</summary>
     public const ushort ExpeditionMapMoveId = 0x00ff, ExpeditionLockerMoveId = 0x0100,
         SentinelLockerMoveId = 0x0105, NecropolisLockerMoveId = 0x0108, KalguurDisenchantingMoveId = 0x0109;
-    /// <summary>C→S 0x00da (3 bytes): refresh an Expedition vendor's stock (u8 mode: 0/1/2); C→S 0x0177 (11 bytes): Tujen haggle offer.</summary>
-    public const ushort ExpeditionVendorRerollId = 0x00da, ExpeditionHaggleId = 0x0177;
+    /// <summary>C→S Expedition protocol opcodes (3.29.3c/d binary-verified):
+    /// <c>0x00d9</c> (3 bytes) activate Logbook area in Dannig's Map UI,
+    /// <c>0x00da</c> (3 bytes) Rog crafting deal decision,
+    /// <c>0x0171</c> (2 bytes) Expedition vendor stock refresh/reroll,
+    /// <c>0x0177</c> (11 bytes) Tujen haggle offer.</summary>
+    public const ushort ExpeditionLogbookActivateId = InstanceExpedition.ActivateLogbookId,
+        ExpeditionRogDealId = InstanceExpedition.RogDealDecisionId,
+        ExpeditionVendorRefreshId = InstanceExpedition.VendorRefreshId,
+        ExpeditionVendorRerollId = ExpeditionVendorRefreshId,
+        ExpeditionHaggleId = InstanceExpedition.HaggleOfferId;
     public const int LeagueWindowMoveLength = 8, CollectionTakeLength = 6;
 
     public readonly record struct LeagueWindowMove(uint ItemId, bool FromExpanded, bool Into);

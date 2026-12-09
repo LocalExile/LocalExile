@@ -13,7 +13,7 @@ public static partial class Game
     internal static Task TickFrigidBondDamage(Player player) =>
         FrigidBondTargets.TryGetValue(player.Area, out var targets)
             ? TickStrongestDots(player, targets, FrigidBondDamage.GetOrCreateValue,
-                (monster, now) => MonsterDotTaken(monster, DamageType.Cold, now), "dies from Frigid Bond")
+                (monster, now) => MonsterDotTaken(monster, DamageType.Cold, now), "dies from Frigid Bond", DamageType.Cold)
             : Task.CompletedTask;
 
     static void ApplyFrigidBondLocked(Player player, LinkSkills.Link link, (int X, int Y) from, (int X, int Y) to,

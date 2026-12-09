@@ -64,7 +64,7 @@ public static partial class Game
             bytes.Presentation(marker, InstanceProtocol.EnterWakeZone(marker));
             return bytes.Build();
         });
-        if (placed != 0)
+        if (placed != 0 && (!a.Damage.IsZero || strike.MarkerArt is not null || GameServer.Core.Diagnostics.ServerTrace.Ai))
             Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) sets marker 0x{placed:x} at ({aim.X}, {aim.Y}), "
                 + $"strikes in {strike.Seconds:0.00}s, radius {a.AreaRadius:0.#}; art {strike.MarkerArt ?? "none"}");
     }
