@@ -190,7 +190,11 @@ public static partial class Game
         Func<uint, int> get, long additionalIncreased, string? hand = null, Player? player = null)
     {
         hand ??= context.Hand;
-        var settings = IgniteSettingsFrom(rows, hand, get, player);
+        Func<uint, int> igniteStats = !context.Spell && context.WeaponStats is { } weaponStats
+            && weaponStats.GetValueOrDefault(Stat.LocalHitsAlwaysInflictElementalAilments) != 0
+            ? key => key == Stat.LocalHitsAlwaysInflictElementalAilments ? 1 : get(key)
+            : get;
+        var settings = IgniteSettingsFrom(rows, hand, igniteStats, player);
         int increasedAgainstChilled = get(Stat.IgniteDamagePlusPctVsChilledEnemies);
         if (settings.Seconds <= 0 || increasedAgainstChilled == 0) return settings;
         var chilled = AilmentPanelStats.Ignite(context, raw, conversion, damageStats,
@@ -510,6 +514,10 @@ public static partial class Game
                     if (owner is not null) CollectVaalSoulAtDeathLocked(owner, m);
                     EndDot(player, id, ref set.Buff, set.BuffSource);
                     RecordDegenLoot(player.Area, m, set.DamageLoot is null ? now : set.DamageLootAt, set.DamageLoot);
+                    if (ReferenceEquals(set, m.Ignites) && owner is not null && m.Hostile
+                        && (owner.StatSourcesCache?.Sources is not { } cached
+                            || cached.GetValueOrDefault(Stat.IgniteXNearbyEnemiesFor4SOnKillingIgnitedEnemy) > 0))
+                        IgniteOnKillProliferateLocked(owner, m, CharacterPlayerStats(owner), now);
                     set.Clear(burnt: true);
                     (done ??= []).Add(id);
                 }

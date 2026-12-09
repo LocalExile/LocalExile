@@ -3833,12 +3833,21 @@ public static partial class Game
         {
             TriggerGloveEnchantsWhenHitLocked(player, now, id, incomingCritical: monsterCritical);
             TriggerItemElementalWhenHitLocked(player, now, id);
-            if (blocked) TriggerShieldShatterOnBlockLocked(player, now);
+            if (blocked)
+            {
+                TriggerShieldShatterOnBlockLocked(player, now);
+                if (attackHit) ApplyLightningReturnOnBlockLocked(player, id, m, stats, now);
+                CreateTarGroundOnBlockLocked(player, stats, now);
+            }
         }
         // Retail PoE melee thorns (*_damage_to_return_to_melee_attacker): reflected flat damage to melee attackers on hit,
         // including blocked hits; mitigated by monster PDR/resistances; cannot crit/leech/inflict ailments/re-reflect.
         if (attackHit && !a.Ranged && !projectile)
+        {
             ApplyMeleeThornsToMonsterLocked(player, id, m, stats, now);
+            if (physicalDamage > 0)
+                ApplyMeleePhysicalReflectToAttackerLocked(player, id, m, physicalDamage, stats, now);
+        }
         bool spirit = m.Rarity == MonsterRarity.Unique
             && SpiritChieftainsWhenHitLocked(player, stats, blocked, monsterCritical, Math.Max(0, lifeBefore - player.PlayerLife));
         PlayerRecoveryIntent? recovery = null;

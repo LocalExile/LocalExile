@@ -89,7 +89,7 @@ public sealed class MonsterIgnites
             long chance = (long)get(Stat.BaseChanceToIgnitePct) + get(Stat.ChanceToFreezeShockIgnitePct)
                 + (attackHand ? get(Stat.AttackIgniteChancePct) : 0)
                 + (tinctureWeapon ? get(Stat.ChanceToIgnitePctWithTincturedWeapons) : 0)
-                + (get(Stat.AlwaysIgnite) != 0 ? 100 : 0);
+                + (get(Stat.AlwaysIgnite) != 0 || attackHand && get(Stat.LocalHitsAlwaysInflictElementalAilments) != 0 ? 100 : 0);
             double seconds = Ailments.IgniteDurationSeconds
                 * Math.Max(0, 1 + ((double)get(Stat.IgniteDurationPlusPct) + get(Stat.BaseAllAilmentDurationPlusPct) + additionalDurationPct
                     + (tinctureWeapon ? get(Stat.ElementalAilmentDurationPlusPctWithTincturedWeapons) : 0)) / 100) / faster

@@ -297,8 +297,10 @@ public static partial class Game
         int offPhasing = (offHand ? weapon : otherWeapon)?.GetValueOrDefault(Stat.LocalChanceToGainPhasingOnHitPct) ?? 0;
         int witherPoisonMin = Math.Max(weapon?.GetValueOrDefault(Stat.LocalWitherOnHitVsEnemiesWithXOrHigherPoisons) ?? 0,
             otherWeapon?.GetValueOrDefault(Stat.LocalWitherOnHitVsEnemiesWithXOrHigherPoisons) ?? 0);
+        int alwaysAilments = weapon?.GetValueOrDefault(Stat.LocalHitsAlwaysInflictElementalAilments) ?? 0;
+        int shockAsThough = weapon?.GetValueOrDefault(Stat.LocalHitsWithThisWeaponShockAsThoughDamagePlusPctFinal) ?? 0;
         if (guaranteed == 0 && chance == 0 && critGuaranteed == 0 && chillMs <= 0 && witherPoisonMin <= 0
-            && mainPhasing <= 0 && offPhasing <= 0) return skill;
+            && mainPhasing <= 0 && offPhasing <= 0 && alwaysAilments == 0 && shockAsThough == 0) return skill;
         Dictionary<uint, int> hit = skill is null ? new() : new(skill);
         if (guaranteed != 0) hit[Stat.LocalMaimOnHit] = guaranteed;
         if (chance != 0) hit[Stat.LocalMaimOnHitPct] = chance;
@@ -307,6 +309,8 @@ public static partial class Game
         if (mainPhasing > 0) hit[Stat.MainHandChanceToGainPhasingOnHitPct] = mainPhasing;
         if (offPhasing > 0) hit[Stat.OffHandChanceToGainPhasingOnHitPct] = offPhasing;
         if (witherPoisonMin > 0) hit[Stat.LocalWitherOnHitVsEnemiesWithXOrHigherPoisons] = witherPoisonMin;
+        if (alwaysAilments != 0) hit[Stat.LocalHitsAlwaysInflictElementalAilments] = alwaysAilments;
+        if (shockAsThough != 0) hit[Stat.LocalHitsWithThisWeaponShockAsThoughDamagePlusPctFinal] = shockAsThough;
         return hit;
     }
 

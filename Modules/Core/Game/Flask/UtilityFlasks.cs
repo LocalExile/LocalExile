@@ -296,7 +296,8 @@ public static partial class Game
             + (shocked ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenShocked) : 0)
             + (frozen ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenFrozen) : 0)
             + (monster?.Ailments.Shattered == true ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenShattered) : 0)
-            + (shocked || frozen ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenFrozenOrShocked) : 0));
+            + (shocked || frozen ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenFrozenOrShocked) : 0)
+            + KilledByCritItemRarityBonusPct(monster, stats));
         int skillIiq = Math.Max(0, monster?.KilledWithItemQuantityPct ?? 0);
         int skillIir = Math.Max(0, monster?.KilledWithItemRarityPct ?? 0);
 
