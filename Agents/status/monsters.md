@@ -236,7 +236,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Ulaman's Depths: the Consort of the Depths drops 2-3 Abyss jewels (rarity ESTIMATED; robot-checked).
   Amanamu's three Crystal Spires beam each other every 6 s (no immunity phase; timing ESTIMATED; checked).
   Zorath: four different Eyes in the Map Device open The Lightless Hollow (checked in the client).
-  Eyes drop from Ulaman and Amanamu (20%); the Eye of the Inevitable keeps its league source until Kurgal spawns.
+  Eyes drop from Ulaman and Amanamu (20%); the Eye of the Inevitable has no source until Kurgal spawns.
   Zorath is immune for 15 s at half life; drops one unique plus Crystalfall Support 10% (ESTIMATED; checked).
   Historic Abyss jewels and Reclaimed Malevolence carry their mod (checked); their conquered passives are not applied.
 - Mercenaries & Luminary: Act 3+ campaign and map encounters (`0xa1`/`0xa2`, `0x7b` `0x60`/`0x61`, `0x010c`),
