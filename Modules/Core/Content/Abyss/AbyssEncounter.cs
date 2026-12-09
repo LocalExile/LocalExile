@@ -111,8 +111,11 @@ public sealed partial class AbyssEncounter
     {
         uint id = gain.Monster.ObjectId;
         var states = AllOf(gain.Player);
-        bool elite;
-        lock (states) elite = states.Any(s => s.EliteIds.ContainsKey(id));
+        if (states.Count == 0) return;
+        // Runs per kill in every area: a plain loop, no capturing lambda.
+        bool elite = false;
+        lock (states)
+            for (int i = 0; i < states.Count && !elite; i++) elite = states[i].EliteIds.ContainsKey(id);
         if (elite)
             gain.Experience = (uint)Math.Min(uint.MaxValue, Math.Round(gain.Experience * (1 + EliteExperience.Value / 100.0)));
     }

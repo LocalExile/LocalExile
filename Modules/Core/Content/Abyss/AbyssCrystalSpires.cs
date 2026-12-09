@@ -57,10 +57,11 @@ static class AbyssCrystalSpires
         var state = States.GetOrCreateValue(player.Area);
         double now = AreaTime(player);
         if (now < state.Next) return;
+        // Stepped before the count check, so an arena with fewer than two spires left scans once per interval, not every tick.
+        state.Next = now + Interval;
         var spires = player.Area.Monsters.Where(p => !p.Value.Dead && p.Value.Life > 0 && p.Value.Variety?.Id == Spire)
             .OrderBy(p => p.Key).ToList();
         if (spires.Count < 2) return;
-        state.Next = now + Interval;
         var (fromId, from) = spires[state.Turn++ % spires.Count];
         var (toId, to) = spires[state.Turn % spires.Count];
         // The beam's skill as the spire's actor carries it (an action naming a skill the actor lacks is never sent).
