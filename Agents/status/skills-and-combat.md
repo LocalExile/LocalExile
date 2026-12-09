@@ -255,6 +255,40 @@ Part of [Status](../Status.md); what to build next in this area is in
   other effects such as Maloney's Mechanism and Snipe. Its own triggers cannot charge another Manaforged link.
   Supported arrow-rain skills release through their normal landing and damage rules when triggered.
 - Mark Mastery blinds around the live marked enemy in offline tests, using the server's 35-cell nearby blind reach.
+- Passive tree effects that run on the server but are not checked in game yet:
+  Recovery Mastery's chance to recover all Life rolls on each kill.
+  Recovery Mastery pays out its Life regeneration rate every 4 seconds instead of regenerating it.
+  Armour and Evasion Mastery regenerates 1% of Armour and Evasion as Life over 1 second every 4 seconds.
+  Elemental Mastery stops critical strikes against you from always inflicting elemental ailments.
+  Curse Mastery reduces the extra damage you take from critical strikes by cursed enemies.
+  Caster Mastery opens nearby chests on spell cast and grants Power Charges while channelling a spell.
+  Chaos Mastery takes its share of maximum Life and Energy Shield on Chaos skill use, keeping 1 Life.
+  Reservation Mastery's increased duration applies to non-curse aura skills.
+  Mace Mastery's double damage chance applies to the default attack and area attack skills that take longer than
+  1 second; Molten Strike's melee hit, totem, mirage warrior and projectile attacks do not roll it yet.
+  Mace Mastery crushes enemies on hit with maces and sceptres.
+  Stun Mastery grants Adrenaline when you are stunned, for a time scaled by the stun duration.
+  Stun Mastery stops hits against you from being critical strikes if you were stunned recently.
+  Sword Mastery makes off hand accuracy equal to main hand accuracy while wielding a sword.
+  Attack Mastery removes damaging ailments on stance change and adds its stance skill cooldown.
+  Retaliation Mastery's cost efficiency, debilitate on hit and random usable retaliation skill apply.
+  Arsenal of Vengeance makes damaging retaliation skills usable on every sixth enemy hit.
+  Armour and Energy Shield Mastery recovers 5% of Energy Shield over 1 second on enemy physical hits.
+  Leech Mastery recoups 25% of damage taken as Life after Leech was removed by filling Life recently.
+  Spell Suppression Mastery changes suppression chance and prevented damage per hit suppressed recently.
+  Evasion and Energy Shield Mastery grants its Evasion Rating for 2 seconds after Energy Shield recharge starts.
+  Retaliation Mastery raises Armour for each different retaliation skill used in the past 10 seconds.
+  Physical Mastery's increased Physical Damage applies to hits of skills that cost Life, not their damage over time.
+  Cold Mastery makes enemies permanently take increased damage for each second you froze them, up to 50% per player.
+  Curse Mastery hinders enemies you curse with 15% reduced Movement Speed.
+  Mine Mastery makes each armed mine raise damage taken and lower damage dealt by enemies near it, up to 10%.
+  Elemental Mastery's chance to deal 300% of Physical Damage as a random element rolls on each hit that picks a random
+  element (attacks, skill, totem and mirage hits), not on kill explosions or warcries.
+  Mace Mastery gives Culling Strike to stunning hits of the default attack and area skills (spells too), not yet
+  to Molten Strike's melee hit, totem, mirage warrior or projectile hits.
+  Stun Mastery has a 25% chance to stun nearby enemies when you are stunned.
+- Life recovery that outpaces Righteous Fire, damaging ailments, ground degeneration or Blood Rage keeps Full Life.
+  Righteous Fire and the damaging ailments are not checked in game yet.
 - Weapon-local Bloodseeker instant Life leech, Elder life gained against blinded enemies and culling against bleeding
   enemies, and Nametaker critical multiplier and instant leech follow the hand that makes the hit.
 - Replica Innsbury Edge supplies its local Withered chance to accepted weapon hits on the server. Live checks pending.

@@ -403,6 +403,8 @@ public static class DamageStats
         if (randEleGain > 0) conversion.AddPhysicalRandomElementGain(randEleGain);
         int randEleConvert = Get(Stat.BaseConvertPctPhysicalDamageToRandomElement);
         if (randEleConvert > 0) conversion.AddPhysicalRandomElementConvert(randEleConvert);
+        int randEleChance = Get(Stat.Deal300PctOfPhysicalDamageAsRandomAilmentPctChance);
+        if (randEleChance > 0) conversion.AddPhysicalRandomElementChanceGain(randEleChance, 300);
 
         return conversion;
     }

@@ -1563,6 +1563,19 @@ public static partial class Game
                 sources[Stat.LifeRegenerationRatePerMinutePct] = ActorScale.Saturate(
                     sources.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePct) + recovery);
         }
+        // Spell Suppression Mastery: per spell hit suppressed in the last four seconds. The pools floor the chance at 0.
+        if (sources.GetValueOrDefault(Stat.SpellSuppressionChancePctPerHitSuppressedRecently) is var suppressChancePerHit
+            && sources.GetValueOrDefault(Stat.SpellDamagePctSuppressedPerHitSuppressedRecently) is var suppressEffectPerHit
+            && (suppressChancePerHit != 0 || suppressEffectPerHit != 0)
+            && recentAmounts.GetValueOrDefault(StatConditions.SuppressedSpell) is long suppressedHits and > 0)
+        {
+            if (suppressChancePerHit != 0)
+                sources[Stat.BaseSpellSuppressionChancePct] = ActorScale.Saturate(
+                    sources.GetValueOrDefault(Stat.BaseSpellSuppressionChancePct) + suppressedHits * suppressChancePerHit);
+            if (suppressEffectPerHit != 0)
+                sources[Stat.BaseSpellDamagePctSuppressed] = ActorScale.Saturate(
+                    sources.GetValueOrDefault(Stat.BaseSpellDamagePctSuppressed) + suppressedHits * suppressEffectPerHit);
+        }
         player.StatSourcesCache = new(sourcesKey with { Before = inactive }, new(sources), attributes, inactive, wornItems,
             extraModsRev, grantedPassivesRev, reqAttrRev)
         {
@@ -1987,6 +2000,16 @@ public static partial class Game
         if (stationaryArmour != 0)
             sources[Stat.PhysicalDamageReductionRatingPlusPct] = ActorScale.Saturate(
                 (long)sources.GetValueOrDefault(Stat.PhysicalDamageReductionRatingPlusPct) + stationaryArmour);
+        int rechargeEvasion = RechargeEvasion(player, sources, AreaTime(player));
+        ConditionalItemPools.GetOrCreateValue(player).AppliedRechargeEvasion = rechargeEvasion;
+        if (rechargeEvasion != 0)
+            sources[Stat.EvasionRatingPlusPct] = ActorScale.Saturate(
+                (long)sources.GetValueOrDefault(Stat.EvasionRatingPlusPct) + rechargeEvasion);
+        int retaliationArmour = RetaliationArmour(player, sources, AreaTime(player));
+        ConditionalItemPools.GetOrCreateValue(player).AppliedRetaliationArmour = retaliationArmour;
+        if (retaliationArmour != 0)
+            sources[Stat.PhysicalDamageReductionRatingPlusPct] = ActorScale.Saturate(
+                (long)sources.GetValueOrDefault(Stat.PhysicalDamageReductionRatingPlusPct) + retaliationArmour);
         var bonus = PassiveBonus(sources, weapons, snapshot.Attributes);
         int rageSpeed = sources.GetValueOrDefault(Stat.MovementSpeedPlusPctPer5Rage);
         int rageArmour = sources.GetValueOrDefault(Stat.ArmourPlusPctPerRage);

@@ -27,21 +27,95 @@ public static partial class Game
     {
         if (player.PlayerLife == 0) return;
         string originalGate = blocked ? DivineRetributionOpportunity : VengefulCryOpportunity;
-        player.RecentEvents.Record(originalGate, now);
         var catalog = SkillsFor(player);
+        // Arsenal of Vengeance: damaging Retaliation Skills become Usable every sixth enemy hit instead. The block
+        // event is Divine Retribution's own gate (a damaging spell), so it is not recorded; Vengeful Cry's is.
+        bool arsenal = PlayerStatValues(player).GetValueOrDefault(Stat.KeystoneRetaliationHits) != 0;
+        if (!(arsenal && blocked)) player.RecentEvents.Record(originalGate, now);
         foreach (var gem in GemSkillEffects(player))
         {
             if (RetaliationOpportunity(catalog.EffectId(gem.Effect)) is not { } gate
-                || gate.OnBlock != blocked || catalog.ActionHash(gem.Effect) is not ushort action) continue;
-            double duration = RetaliationWindowSeconds(player, SupportedSkill(player, gem.Id).Stats);
-            if (duration <= 0) continue;
-            if (gate.Event != originalGate) player.RecentEvents.Record(gate.Event, now);
-            player.Area.Buffs.Set(player.Id, BuffRows.Spec(gate.Buff, player.Id, null, duration, tag: gem.Id) with
-            {
-                SourceSkill = gem.Id,
-                ActiveSkill = (gem.Id, action),
-            });
+                || gate.OnBlock != blocked || arsenal && DamagingRetaliation(catalog, gem.Effect)) continue;
+            OpenRetaliationWindow(player, catalog, gem, gate, now, originalGate);
         }
+    }
+
+    // The per-skill part of a window opening: the same events and invisible buff row for every way a window opens.
+    static bool OpenRetaliationWindow(Player player, SkillCatalog catalog,
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, RetaliationGate gate, double now,
+        string? originalGate = null)
+    {
+        if (catalog.ActionHash(gem.Effect) is not ushort action) return false;
+        double duration = RetaliationWindowSeconds(player, SupportedSkill(player, gem.Id).Stats);
+        if (duration <= 0) return false;
+        if (gate.Event != originalGate) player.RecentEvents.Record(gate.Event, now);
+        player.Area.Buffs.Set(player.Id, BuffRows.Spec(gate.Buff, player.Id, null, duration, tag: gem.Id) with
+        {
+            SourceSkill = gem.Id,
+            ActiveSkill = (gem.Id, action),
+        });
+        return true;
+    }
+
+    // "Damaging" Retaliation Skills: attacks and spells that are not warcries (Vengeful Cry is a pure buff warcry).
+    static bool DamagingRetaliation(SkillCatalog catalog, int effect) =>
+        (catalog.IsAttack(effect) || catalog.IsSpell(effect)) && !catalog.IsWarcry(effect);
+
+    // Retaliation Mastery: "10% chance when you use a Retaliation Skill for a different Retaliation Skill to become
+    // Usable". Picks one other socketed Retaliation Skill that is not usable now and opens its window.
+    static void GainRandomRetaliationRequirement(Player player, int usedEffect, double now)
+    {
+        int chance = PlayerStatValues(player).GetValueOrDefault(Stat.GainRandomRetaliationRequirementOnRetaliationUsedChancePct);
+        if (chance <= 0 || player.PlayerLife == 0
+            || !GameServer.Core.World.RandomRolls.Chance(chance, 100, AreaRng(player))) return;
+        var catalog = SkillsFor(player);
+        List<((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) Gem, RetaliationGate Gate)>? options = null;
+        foreach (var gem in GemSkillEffects(player))
+        {
+            if (gem.Effect == usedEffect || RetaliationOpportunity(catalog.EffectId(gem.Effect)) is not { } gate
+                || RetaliationReady(player, gem.Id, gate.Event, now)) continue;
+            (options ??= []).Add((gem, gate));
+        }
+        if (options is null) return;
+        var (pick, pickGate) = options[AreaRng(player).Next(options.Count)];
+        OpenRetaliationWindow(player, catalog, pick, pickGate, now);
+    }
+
+    // Arsenal of Vengeance: every sixth enemy hit (counted per area) opens the windows of damaging Retaliation Skills.
+    sealed class ArsenalHits { public GameArea? Area; public int Count; }
+    static readonly RuleTable<Player, ArsenalHits> ArsenalOfVengeanceHits = new();
+
+    static void CountArsenalHitLocked(Player player, double now)
+    {
+        if (PlayerStatValues(player).GetValueOrDefault(Stat.KeystoneRetaliationHits) == 0)
+        {
+            // Losing the keystone forgets the count, so taking it again starts from the first hit.
+            if (ArsenalOfVengeanceHits.TryGetValue(player, out var stale)) stale.Count = 0;
+            return;
+        }
+        if (player.PlayerLife == 0) return;
+        var counter = ArsenalOfVengeanceHits.GetOrCreateValue(player);
+        var area = player.Area;
+        if (!ReferenceEquals(counter.Area, area)) (counter.Area, counter.Count) = (area, 0);
+        if (++counter.Count < 6) return;
+        counter.Count = 0;
+        var catalog = SkillsFor(player);
+        foreach (var gem in GemSkillEffects(player))
+        {
+            if (RetaliationOpportunity(catalog.EffectId(gem.Effect)) is { } gate && DamagingRetaliation(catalog, gem.Effect))
+                OpenRetaliationWindow(player, catalog, gem, gate, now);
+        }
+    }
+
+    // Retaliation Mastery: "increased Armour for each different Retaliation Skill you've used in the past 10 seconds".
+    const string RetaliationUseHistory = "retaliation_use_history";
+    const double RetaliationUseSeconds = 10;
+
+    static void RecordRetaliationUse(Player player, int effect, double now)
+    {
+        player.RecentEvents.RecordIndexed(RetaliationUseHistory, effect, now, RetaliationUseSeconds);
+        if (player.StatSourcesCache?.Sources.GetValueOrDefault(Stat.ArmourPlusPctPerRetaliationUsedInPast10Seconds) is not (null or 0))
+            MarkPlayerStats(player, PlayerStatStep.Sources);
     }
 
     static void SpendRetaliationWindow(Player player, RetaliationGate gate)

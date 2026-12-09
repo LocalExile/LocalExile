@@ -45,7 +45,8 @@ public static class Progression
     /// The level penalty (the wiki's Experience page): monsters within a safe zone of 3 + level / 16 levels give full
     /// experience; beyond it the experience is scaled by ((L + 5) / (L + 5 + d^2.5))^1.5, d the levels past the safe
     /// zone (L the player's level), at least 0.01. From level 95 another 1 / (1 + 0.1 * (L - 94)) applies, even in the
-    /// safe zone. Monsters above level 70 use <see cref="EffectiveMonsterLevel"/> for d.
+    /// safe zone, and the per-level divisor 3.1.0 added (<see cref="HighLevelPenalty"/>). Monsters above level 70 use
+    /// <see cref="EffectiveMonsterLevel"/> for d.
     /// </summary>
     public static double LevelPenalty(int playerLevel, int monsterLevel)
     {
@@ -53,9 +54,12 @@ public static class Progression
         double d = Math.Max(Math.Abs(playerLevel - EffectiveMonsterLevel(monsterLevel)) - safeZone, 0);
         double l = playerLevel + 5;
         double penalty = Math.Pow(l / (l + Math.Pow(d, 2.5)), 1.5);
-        if (playerLevel >= 95) penalty /= 1 + 0.1 * (playerLevel - 94);
+        if (playerLevel >= 95) penalty /= (1 + 0.1 * (playerLevel - 94)) * HighLevelPenalty[Math.Min(playerLevel, 99) - 95];
         return Math.Max(0.01, penalty);
     }
+
+    /// <summary>The wiki's "3.1 XP Penalty" for levels 95 to 99 (Experience, Experience penalties).</summary>
+    static readonly double[] HighLevelPenalty = [1.065, 1.115, 1.187, 1.2825, 1.4];
 
     /// <summary>
     /// How much more experience a monster of this rarity gives than a normal one, from the hidden rarity mods in the

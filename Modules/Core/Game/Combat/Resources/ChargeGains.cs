@@ -368,7 +368,7 @@ public static class ChargeGains
         public PeriodicCondition[] Also { get; init; } = [];
     }
 
-    public enum PeriodicCondition { Always, HitRecently, Stationary, Moving, NoMineDetonatedRecently, NotLostRecently, Channelling, NotHitRecently }
+    public enum PeriodicCondition { Always, HitRecently, Stationary, Moving, NoMineDetonatedRecently, NotLostRecently, Channelling, NotHitRecently, ChannellingSpell }
 
     /// <summary>
     /// The "gain a … Charge every …" stats the server can time (game clock, alive, outside towns): each second, every
@@ -397,6 +397,9 @@ public static class ChargeGains
             PeriodicCondition.NoMineDetonatedRecently, _ => (1, -1)),
         new(Stat.PctChanceToGainEnduranceChargeEachSecondWhileChannelling, ChargeType.Endurance,
             PeriodicCondition.Channelling, _ => (1, 1), Chance: true),
+        // Caster Mastery: "Gain a Power Charge each second while Channelling a Spell".
+        new(Stat.GainPowerChargeForEachSecondChannelingSpell, ChargeType.Power,
+            PeriodicCondition.ChannellingSpell, v => (1, v)),
     ];
 
     /// <summary>
@@ -438,11 +441,16 @@ public static class ChargeGains
             Advance(seconds, get, hitRecently, moving, rng, mineDetonatedRecently: false);
 
         public List<Gain> Advance(double seconds, Func<uint, int> get, bool hitRecently, bool moving, Random rng,
-            bool mineDetonatedRecently, Func<ChargeType, bool>? lostRecently = null, bool channelling = false) =>
-            Advance(seconds, get, hitRecently, moving, rng, mineDetonatedRecently, lostRecently, channelling, ActivePeriodics);
+            bool mineDetonatedRecently, Func<ChargeType, bool>? lostRecently, bool channelling) =>
+            Advance(seconds, get, hitRecently, moving, rng, mineDetonatedRecently, lostRecently, channelling, ActivePeriodics, channellingSpell: false);
+
+        public List<Gain> Advance(double seconds, Func<uint, int> get, bool hitRecently, bool moving, Random rng,
+            bool mineDetonatedRecently, Func<ChargeType, bool>? lostRecently = null, bool channelling = false, bool channellingSpell = false) =>
+            Advance(seconds, get, hitRecently, moving, rng, mineDetonatedRecently, lostRecently, channelling, ActivePeriodics, channellingSpell);
 
         internal List<Gain> Advance(double seconds, Func<uint, int> get, bool hitRecently, bool moving, Random rng,
-            bool mineDetonatedRecently, Func<ChargeType, bool>? lostRecently, bool channelling, IReadOnlyList<Periodic> periodics)
+            bool mineDetonatedRecently, Func<ChargeType, bool>? lostRecently, bool channelling, IReadOnlyList<Periodic> periodics,
+            bool channellingSpell = false)
         {
             var gains = new List<Gain>();
             if (!ReferenceEquals(previous, periodics))
@@ -468,6 +476,7 @@ public static class ChargeGains
                     PeriodicCondition.NoMineDetonatedRecently => !mineDetonatedRecently,
                     PeriodicCondition.NotLostRecently => p.Type is { } lost && lostRecently?.Invoke(lost) != true,
                     PeriodicCondition.Channelling => channelling,
+                    PeriodicCondition.ChannellingSpell => channellingSpell,
                     _ => true,
                 };
                 bool holds = value != 0 && Holds(p.Condition) && Array.TrueForAll(p.Also, Holds);

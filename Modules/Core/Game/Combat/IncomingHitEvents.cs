@@ -137,6 +137,7 @@ public static partial class Game
         if (enemy)
         {
             player.RecentEnemyHits.Record(now);
+            CountArsenalHitLocked(player, now);
             if (attack) player.RecentEvents.Record(EnemyAttackHit, now);
             if (damaged)
             {
@@ -171,7 +172,12 @@ public static partial class Game
         }
         if (suppressed)
         {
-            player.RecentEvents.Record(StatConditions.SuppressedSpell, now);
+            // Counted only for Spell Suppression Mastery: a counted record re-runs the stat sources on every change.
+            if (stats.GetValueOrDefault(Stat.SpellSuppressionChancePctPerHitSuppressedRecently) != 0
+                || stats.GetValueOrDefault(Stat.SpellDamagePctSuppressedPerHitSuppressedRecently) != 0)
+                player.RecentEvents.RecordAmount(StatConditions.SuppressedSpell, now);
+            else
+                player.RecentEvents.Record(StatConditions.SuppressedSpell, now);
             RecoverOnSuppressLocked(player, stats);
         }
         if (lifeDamage > 0 && lifeDamage * 100 >= (long)player.PlayerMaxLife * 15)

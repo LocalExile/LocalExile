@@ -264,6 +264,8 @@ public static partial class Game
             if (OffhandWeaponFor() is { } offWeapon)
             {
                 long localDifference = (long)offLocal.GetValueOrDefault(Stat.LocalAccuracyRating) - mainLocal.GetValueOrDefault(Stat.LocalAccuracyRating);
+                // Sword Mastery: Off Hand Accuracy equals Main Hand Accuracy while wielding a Sword.
+                if (Get(Stat.OffHandAccuracyEqualToMainHandAccuracyWhileWieldingSword) != 0 && Profile().Sword) localDifference = 0;
                 int offAccuracy = PlayerAccuracyModifiers.Selected(pools, Profile(), _ => 0,
                     Get(PlayerAccuracyModifiers.BootsMore), localDifference, inputs.BlindLess);
                 var offConversion = SupportedAttackDamage.WithWeaponGains(

@@ -160,8 +160,8 @@ evaluation and Divine Vessel soul capture are awaiting a live-client pass):
   `CurrencyFragmentPantheonFlask`) alongside a map whose `WorldArea` matches a `PantheonSouls` row consumes the vessel
   on activation and tags the `MapDevice.Run`; killing the map's completion boss (`TickMapRunBoss` in `Portals.cs`)
   deposits the matching `CapturedVessel` (`PantheonSoul<God>Upgrade<N>`, `BIT 3613–3632`) into the owner's Map Device
-  inventory; Sin's 126 `UnlockPantheonPowerFromItem()` rows (`GameEvents.NpcOptionPicked` in `PantheonModule.cs`)
-  verify and consume the filled vessel from main inventory, set `QuestFlagUpgrade`, refresh Pantheon stats, play Sin's
+  inventory, only when the owner is in the map at that kill (otherwise the vessel stays spent); Sin's 126
+  `UnlockPantheonPowerFromItem()` rows (`GameEvents.NpcOptionPicked` in `PantheonModule.cs`) verify and consume the filled vessel from main inventory, set `QuestFlagUpgrade`, refresh Pantheon stats, play Sin's
   line and open `PantheonScreen` (S→C 0x7b kind 0x14).
 - **From the quests**: the unlock flags are the act tables' kills; the arena Sins appear on the kills (`On.Appears`),
   and their god rows set `CanChangePantheon` and open the panel (`SendOpenScreen(PantheonScreen)`, 0x7b kind 0x14:

@@ -235,9 +235,17 @@ public static partial class Game
 
     public static IReadOnlyDictionary<uint, int>? WithWeaponHandDebuffStats(IReadOnlyDictionary<uint, int>? skill,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? weapon,
-        bool offHand = false, IReadOnlyDictionary<uint, int>? otherWeapon = null)
+        bool offHand = false, IReadOnlyDictionary<uint, int>? otherWeapon = null, string? weaponClass = null)
     {
         var merged = WithWeaponAilmentStats(skill, weapon, offHand, otherWeapon);
+        // Mace Mastery: "Crush Enemies on hit with Maces and Sceptres".
+        if (weaponClass is not null && playerStats.GetValueOrDefault(Stat.HitsFromMacesAndSceptresCrushEnemies) != 0
+            && MasteryMechanics.IsMaceOrSceptre(weaponClass, weapon))
+        {
+            var crush = merged is null ? new Dictionary<uint, int>() : new Dictionary<uint, int>(merged);
+            crush[Stat.ChanceToCrushOnHitPct] = 100;
+            merged = crush;
+        }
         bool usesMainHand = !offHand || otherWeapon is not null;
         if (!usesMainHand) return merged;
         int mainMaim = playerStats.GetValueOrDefault(Stat.BaseMainHandMaimOnHitPct);

@@ -847,6 +847,13 @@ public static partial class Game
                 var damageRoll = WithExertedAttackRollModifiers(hitRolls.WithoutDamageScaling(), cryExerted,
                     defaultTotalWarcries, playerStats, ownPenetration).ForWeapon(weapon.LocalSources).Against(m, contactAt);
                 damageRoll = WithAilmentDoubleDamage(damageRoll, player.Id, m, contactAt, playerStats);
+                // Mace Mastery: "chance to deal Double Damage with Attacks if Attack Time is longer than 1 second".
+                int longAttackDouble = playerStats.GetValueOrDefault(Stat.ChanceToDealDoubleAttackDamagePctIfAttackTimeLongerThan1Second);
+                if (longAttackDouble > 0 && DefaultAttackSeconds(player, hand, playerStats) > 1.0)
+                    damageRoll = damageRoll with
+                    {
+                        DoubleDamageChance = ActorScale.Saturate((long)damageRoll.DoubleDamageChance + longAttackDouble),
+                    };
                 long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, ownPenetration);
                 var ownRolled = GameEvents.WithOutgoingDamage(player, playerStats, m,
                     damageRoll.RollBeforeCritical(hit, AreaRng(player), criticalDoubleDamage));
@@ -932,8 +939,10 @@ public static partial class Game
                 int afterShell = AbsorbSomaticShell(m, damage, ref chaosDamage, contactAt, bypassesShell: false);
                 int afterWard = AbsorbMonsterWardLocked(player.Area, m, afterShell, ref chaosDamage, contactAt);
                 int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterWard, chaosDamage, contactAt);
-                (m.Life, stageStarts) = TakeOwnerHitLocked(player, m, lifeDamage,
-                    Cull.Of(playerStats, ownPenetration, critical, spell: false).WithWeapon(weapon.LocalSources), rampageSource, playerStats);
+                var hitCull = StunCullsLocked(ref stun,
+                    Cull.Of(playerStats, ownPenetration, critical, spell: false).WithWeapon(weapon.LocalSources),
+                    m, playerStats, ownPenetration, contactAt, AreaRng(player));
+                (m.Life, stageStarts) = TakeOwnerHitLocked(player, m, lifeDamage, hitCull, rampageSource, playerStats);
                 ApplyMonsterReflectToPlayerLocked(player, targetId, m, defaultTaken, directDamage, critical, at,
                     playerStats, ownPenetration);
                 ApplyPunishmentOnHitLocked(player, m, contactAt);
@@ -999,7 +1008,8 @@ public static partial class Game
                     breakdown: defaultTaken);
                 bool preCursed = m.HasCurses && m.Curses.HasActive(at);
                 AilmentsOnHitLocked(player, targetId, m, mitigated, spell: false, critical, criticalMultiplier, playerStats,
-                    WithWeaponHandDebuffStats(ownPenetration, playerStats, weapon.LocalSources, offHand: hand == AttackHand.Off),
+                    WithWeaponHandDebuffStats(ownPenetration, playerStats, weapon.LocalSources, offHand: hand == AttackHand.Off,
+                        weaponClass: weapon.ItemClass),
                     at, AreaRng(player), poison: prehit.Poison,
                     blind: WithWeaponHandBlind(BlindHitInput.Capture(playerStats, weaponLocal: weapon.LocalSources), playerStats, ownPenetration, hand == AttackHand.Off),
                     attackGains: AttackAilmentGains.Capture(playerStats, attack: true),
@@ -1864,7 +1874,7 @@ public static partial class Game
     internal static (int X, int Y)? RecordAcceptedGemUseAt(Player player, int effect, (int X, int Y) aim, double acceptedAt,
         bool activated = true, ushort? manualSkill = null)
     {
-        RecordUsedSkillLocked(player, acceptedAt, effect, activated);
+        RecordUsedSkillLocked(player, acceptedAt, effect, activated, manualSkill);
         bool movement = SkillsFor(player).IsMovement(effect);
         if (movement)
         {
@@ -4273,7 +4283,8 @@ public static partial class Game
     public static Task SendFlinch(Player player, uint id,
         SpawnedMonster m, StunHit stun, bool log) => SendMonsterFlinch(player, id, m, stun, log);
 
-    public sealed record PlayerRecoveryIntent(int Epoch, int Action, double Until, float Seconds);
+    // StunnedNearby: Stun Mastery queued 0x1d1s of nearby monsters on the minion outbox, sent after the player's own.
+    public sealed record PlayerRecoveryIntent(int Epoch, int Action, double Until, float Seconds, bool StunnedNearby = false);
 
     sealed record SpellWindup(int Action, int Recovery, int Epoch, double Until);
     static readonly RuleTable<Player, SpellWindup> SpellWindups = new();
@@ -4405,6 +4416,9 @@ public static partial class Game
         player.RecentEvents.Record(StatConditions.BeenStunned, now);
         player.WardBreak.Stunned(now, PanelStats.ZealotsOath(Get) ? player.Pools.EnergyShield : player.PlayerMaxLife,
             Get(WardBreakEffects.StunRecoverySource));
+        if (Get(Stat.GainAdrenalineForXMsPer100MsStunDurationOnYou) is > 0 and var adrenalinePer100)
+            AdrenalineOnStunnedLocked(player, now, seconds, adrenalinePer100);
+        bool stunnedNearby = StunNearbyEnemiesWhenStunnedLocked(player, now, Get(Stat.StunNearbyEnemiesWhenStunnedChancePct));
         bool uninterruptible = ActiveSkillCannotBeInterrupted(player, now);
         int action = uninterruptible ? player.ActionCount : Interlocked.Increment(ref player.ActionCount);
         bool wasCharging = IsShieldChargeActive(player);
@@ -4424,14 +4438,18 @@ public static partial class Game
             }
         }
         RecordIncomingHitTriggers(player, 0, now, stunned: true, attacker: attacker);
-        return new(player.ProjectileEpoch, action, player.HitRecovery.Until, seconds);
+        return new(player.ProjectileEpoch, action, player.HitRecovery.Until, seconds, stunnedNearby);
     }
 
-    public static Task SendPlayerHitRecovery(Player player,
-        PlayerRecoveryIntent recovery) => SendWorldRecord(player, player.Id, [], "0x01d1 player TakeHit recovery", atGate: () =>
+    public static async Task SendPlayerHitRecovery(Player player, PlayerRecoveryIntent recovery)
+    {
+        await SendWorldRecord(player, player.Id, [], "0x01d1 player TakeHit recovery", atGate: () =>
         {
             return PlayerHitRecoveryRecordLocked(player, recovery, AreaTime(player));
         });
+        // Stun Mastery's stuns of nearby enemies queued their 0x1d1s on the minion outbox.
+        if (recovery.StunnedNearby && CurrentGameWork) await PublishMinionOutcomes(player);
+    }
 
     // The recovery's 0x1d1, written in its send gate (under conn.Monsters). The client's TakeHit handler (0x141e9c700) ends
     // the player's current action, and on a lockstep client nothing takes the walk up again: it stops after the steps of

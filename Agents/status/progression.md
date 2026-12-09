@@ -81,6 +81,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Far Shot, Endless Munitions and Occupying Force; Inquisitor Instruments of Zeal; Chieftain Ngamahu, Flame's Advance;
   Occultist Vile Bastion and Unhallowed Rite; Elementalist Liege of the Primordial; Gladiator More Than Skill; Guardian
   Marshal of Divinity; Saboteur Pyromaniac, Demolitions Specialist and Bomb Specialist.
+- Ascendancy notables read through the generic stat handlers (not checked in game): Trickster Soul Drinker,
+  Necromancer Bone Barrier, Reliquarian The Sacred Chalice and Fidelitas' Spike, and the Ascendant's Pathfinder,
+  Slayer and Trickster options.
 - A descendancy node's gold refund (1x a node's gold; statically traced in the client, not checked live).
 - Scion's Reliquarian options: Elevore's Life on suppressing spell damage, Ahn's Might's accuracy, Polaric
   Devastation's Ash and Frost, Al Dhih's 4-second warcry cooldown (the client's too) and Vaal Caress's Onslaught on
@@ -106,8 +109,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [Phrecia modules](../docs/game/phrecia-modules.md), [Harbinger](../docs/game/harbinger.md),
   [ascendancies](../docs/game/ascendancies.md).
 - Ruthless experience and passive alternatives. Docs: [league modes](../docs/game/league-modes.md).
-- Standard death experience penalty: 5% after Act 5 Kitava and 10% after Act 10 Kitava, clamped to the current level's
-  floor (0% in Hardcore, towns, hideouts, and PvP areas; not checked live). Docs: [15](../docs/protocol/15-progression.md) §1.
+- Standard death experience penalty by the area of death: 0% in Acts 1-5 and the Normal Labyrinth, 5% in Acts 6-10
+  and the Cruel/Merciless Labyrinth, 10% in map device areas and the Eternal Labyrinth, other areas by their level,
+  clamped to the current level's floor (0% in Hardcore, towns, hideouts, and PvP areas).
+  Checked live in Acts 1 and 6 and a map, not yet in the Labyrinth.
+  Docs: [15](../docs/protocol/15-progression.md) §1.
 - Bloodline altars and notables (not checked live): an altar needs a character present at the defeat and keeps its
   unlock in the save; switching is free.
   The notables of the Nameless, Oshabi, Aul, Lycia, Catarina, Farrul, Abyssal, Necromantic, Breachlord and Delirious

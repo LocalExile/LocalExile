@@ -353,7 +353,7 @@ public static partial class Game
                 hand == AttackHand.Both ? OffhandWeaponFor(player) : null);
             var local = attackSource.LocalSources;
             bool offHand = hand == AttackHand.Off;
-            var ailmentStats = WithWeaponHandDebuffStats(skillStats, playerStats, local, offHand);
+            var ailmentStats = WithWeaponHandDebuffStats(skillStats, playerStats, local, offHand, weaponClass: attackSource.ItemClass);
             var blind = WithWeaponHandBlind(BlindHitInput.Capture(playerStats, skillStats, local), playerStats, skillStats, offHand);
             bool allDamageChills = MasteryMechanics.WeaponAllDamageCanChill(playerStats, skillStats, spell: false, attackSource);
             var swingWeapon = OffHandSwing(player, hand);

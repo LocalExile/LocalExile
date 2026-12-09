@@ -46,11 +46,12 @@ public static class CommandsFeature
             await player.Commands!.Reply(ChatPresence.ToggleDnd(player, string.Join(' ', args))))
         .Add("donotdisturb", "/donotdisturb [message] (toggle Do Not Disturb mode)", async args =>
             await player.Commands!.Reply(ChatPresence.ToggleDnd(player, string.Join(' ', args))))
-        .Add("passives", "/passives (passive skill points and the allocated passives)", async _ =>
+        .Add("passives", "/passives (passive skill points, the bandit choice and the allocated passives)", async _ =>
         {
             var (points, refundPoints, nodes, _) = PassiveState(player);
             int unspent = points + PassivesFor(player).PointsGranted(nodes) + AscendancyOrdinaryPoints(player) - nodes.Count;
             await player.Commands!.Reply($"Level {player.Pools.Level}, {player.Character.Experience} experience: {points} passive skill point(s), {unspent} unspent, {refundPoints} refund point(s).\n" +
+                BanditChoices.DescribeFavour(player) + "\n" +
                 string.Join("\n", nodes.Select(n => $"{n} {PassivesFor(player).Find(n)?.Name}").DefaultIfEmpty("No passives allocated.")));
         })
         .Add("atlaspassives", "/atlaspassives (breakdown of your Atlas Passive Skill points)", async _ =>

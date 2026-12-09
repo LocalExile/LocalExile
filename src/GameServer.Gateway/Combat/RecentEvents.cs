@@ -137,8 +137,7 @@ public sealed class RecentEvents
         lock (gate)
         {
             if (indexed is null || !indexed.TryGetValue(key, out var events)) return default;
-            HashSet<int>? distinct = distinctWindow > 0 ? [] : null;
-            int total = 0;
+            int distinct = 0, total = 0;
             double expiry = double.PositiveInfinity;
             for (int index = events.Count - 1; index >= 0; index--)
             {
@@ -149,11 +148,22 @@ public sealed class RecentEvents
                     total++;
                     expiry = Math.Min(expiry, at + totalWindow);
                 }
-                if (distinct is not null && Recent(at, now, distinctWindow) && distinct.Add(kind))
+                // The newest recent event of each kind counts once; the history is short, so a rescan costs no allocation.
+                if (distinctWindow > 0 && Recent(at, now, distinctWindow) && !RecurredLater(events, index, kind, now, distinctWindow))
+                {
+                    distinct++;
                     expiry = Math.Min(expiry, at + distinctWindow);
+                }
             }
-            return (distinct?.Count ?? 0, total, double.IsFinite(expiry) ? expiry : null);
+            return (distinct, total, double.IsFinite(expiry) ? expiry : null);
         }
+    }
+
+    static bool RecurredLater(List<(int Kind, double At)> events, int index, int kind, double now, double window)
+    {
+        for (int later = index + 1; later < events.Count; later++)
+            if (events[later].Kind == kind && events[later].At <= now && Recent(events[later].At, now, window)) return true;
+        return false;
     }
 
     // Amounts are recorded only at one authoritative commit per counted operation. Boolean observations may be

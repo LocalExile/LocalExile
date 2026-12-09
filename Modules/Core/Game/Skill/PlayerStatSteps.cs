@@ -255,6 +255,15 @@ public static partial class Game
                     stats[NonInstantAttackMore] = (int)Math.Clamp((long)attackMorePerCast * casts.Total, -100, 30);
                 if (casts.Expiry is double pastCast) StatsChangeIn(pastCast - now);
             }
+            // The pools carry these two bonuses (BuildPoolsFor), and ClassAttributes overwrites both increases with the
+            // pools' own. When a window opens or closes, ClassAttributes rebuilds the pools (PlayerEvasion reaches
+            // EnsureConditionalItemPools); the new pools mark the Pools input, so the panel follows on the next stat step.
+            var (rechargeEvasion, rechargeExpiry) = RechargeEvasionWindow(player, sources, now);
+            if (rechargeExpiry is double pastRecharge) StatsChangeIn(pastRecharge - now);
+            var (retaliationArmour, retaliationExpiry) = RetaliationArmourWindow(player, sources, now);
+            if (retaliationExpiry is double pastRetaliation) StatsChangeIn(pastRetaliation - now);
+            if (MasteryWindowPoolsStale(player, rechargeEvasion, retaliationArmour))
+                MarkLaterStep(player, PlayerStatStep.ClassAttributes);
             if (player.RecentEvents.NextExpiry(now) is double expiry) StatsChangeIn(expiry - now);
             if (player.ElementalAilments.NextChangeAt(now) is double ailment) StatsChangeIn(ailment - now);
             if (player.IncomingAilments.NextChangeAt(now) is double incoming) StatsChangeIn(incoming - now);

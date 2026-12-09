@@ -42,6 +42,43 @@ public static partial class Game
         return true;
     }
 
+    /// <summary>Stun Mastery (<c>gain_adrenaline_for_x_ms_per_100_ms_stun_duration_on_you</c>): "Gain Adrenaline when
+    /// Stunned, for 2 seconds per 100ms of Stun Duration". <paramref name="msPer100"/> is the stat's value, already
+    /// read by the caller; the stun's <paramref name="stunSeconds"/> sets the length. Adrenaline already active is kept.</summary>
+    static void AdrenalineOnStunnedLocked(Player player, double now, float stunSeconds, int msPer100)
+    {
+        if (msPer100 <= 0 || stunSeconds <= 0 || player.PlayerLife == 0 || player.RageRetired) return;
+        double rawMs = (double)msPer100 * stunSeconds * 10.0;
+        if (!(rawMs > 0)) return;
+        int ms = rawMs >= int.MaxValue ? int.MaxValue : (int)Math.Round(rawMs, MidpointRounding.AwayFromZero);
+        if (ms <= 0 || !player.WardBreak.GrantAdrenaline(now, ms, Stat.GainAdrenalineForXMsPer100MsStunDurationOnYou)) return;
+        ApplyOnGainAdrenalineEffectsLocked(player, now, PlayerStatValues(player));
+        EnsureWardBreakPools(player);
+        MarkPlayerStats(player, PlayerStatStep.Sources);
+    }
+
+    /// <summary>Stun Mastery (<c>stun_nearby_enemies_when_stunned_chance_%</c>): rolled once per stun, a success stuns every
+    /// living hostile monster within <see cref="Slayer.NearbyRadius"/> with a plain stun (base duration, always lands).
+    /// Call under the Monsters lock. Returns whether it queued any monster's 0x1d1 on the minion outbox.</summary>
+    static bool StunNearbyEnemiesWhenStunnedLocked(Player player, double now, int chancePct)
+    {
+        if (chancePct <= 0 || player.PlayerLife == 0 || player.RageRetired) return false;
+        var rng = AreaRng(player);
+        if (!RandomRolls.Chance(Math.Min(chancePct, 100), 100, rng)) return false;
+        var at = player.Walk.Position(now);
+        var stun = new StunHit(1, Guaranteed: true);
+        bool queued = false;
+        foreach (var (id, m) in player.Area.MonstersNear(at, Slayer.NearbyRadius))
+        {
+            if (!m.Hostile || m.Dead || m.Life == 0 || Dist(at, m.Walk.Position(now)) > Slayer.NearbyRadius) continue;
+            if (!HitReaction.TryFlinch(m, stun, now, rng)) continue;
+            player.Minions.OutputQueue.Add(new([], $"0x01d1 monster 0x{id:x} TakeHit recovery", id, m,
+                PlayerMinions.OutputKind.Flinch, m.FlinchUntil, m.ActionGeneration));
+            queued = true;
+        }
+        return queued;
+    }
+
     /// <summary>Grants Arcane Surge on kill when <c>gain_arcane_surge_on_kill_chance_%</c> succeeds.</summary>
     public static bool ArcaneSurgeOnKillLocked(Player player, double now, Random random,
         IReadOnlyDictionary<uint, int>? stats = null)
