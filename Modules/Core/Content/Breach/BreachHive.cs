@@ -243,9 +243,9 @@ public sealed class BreachHive
         if (layout.Id is FortressAreaId or BossAreaId or MonasteryAreaId) return false;
         if (!AllowsRandomLeagueEncounters(player)) return false;
         var level = layout.Level;
-        // 3.28.0: Breach Hives spawn in the campaign from the Act 6 Mud Flats on. The generator rolls the record from the
-        // area's own Breach chance (CoreLeagues 7, Mud Flats 100%, Coast and Tidal Island 0), so an act area holds a Hive
-        // only when its level carries the record (no manual fallback), and the same roll gives no Unstable Breach there.
+        // 3.28.0: Breach Hives spawn in the campaign from the Act 6 Mud Flats on. An act area places the Hive as a unique
+        // room with no feature record, so its stabiliser object marks it (HoldsCampaignHive; no manual fallback), and an
+        // area that holds one gives no Unstable Breach.
         if (!MapDevices.IsMapArea(layout.Hash)) return HoldsCampaignHive(layout);
         if (level?.Records.Any(r => r.FeatureRow == HiveFeatureRow) == true) return true;
         // Manual fallback when the record is absent: only when the map explicitly forces a ground Hive (not an empty Fortress).

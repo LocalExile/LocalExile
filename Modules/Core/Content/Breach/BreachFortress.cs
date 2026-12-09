@@ -46,8 +46,9 @@ public sealed class BreachFortress
     /// <summary>The hand's art (breachtower_armblockage.ot's animated_object; the tile names it too).</summary>
     const string HandModel = "Metadata/Terrain/Leagues/Breach/Doodads/BreachArm02.ao";
     /// <summary>The escape's pulse: a physical hit of this share of the player's maximum life, each pulse, through their
-    /// armour and spell block (poewiki "can be mitigated or blocked"; Hive Fortress: "significant physical damage"; the real amount is unknown; client's
-    /// GSChayulaFortressCollapseExplosion has physical and chaos spell damage, no fire). ESTIMATED.</summary>
+    /// armour and spell block (poewiki "can be mitigated or blocked"; Hive Fortress: "significant physical damage"; the
+    /// real amount is unknown; client's GSChayulaFortressCollapseExplosion has physical and chaos spell damage, no fire).
+    /// ESTIMATED.</summary>
     const double EscapePulseLifeShare = 0.15;
     /// <summary>How often Ailith's pulse goes out in the escape: 2 s was too fast and 5 s too slow (live 2026-11-30). ESTIMATED.</summary>
     const double EscapePulseSeconds = 3.0;
@@ -841,9 +842,9 @@ public sealed class BreachFortress
                 {
                     state.NextPulseAt = now + EscapePulseSeconds;
                     // Ailith's pulse from the core (explosion_end.ao, ChannelEnd_Nova: "Ailith is still just pulsing", the
-                    // forum), and its burn on whoever is inside. Wave_Hard.ao, used first, is a defence wave's start stinger.
+                    // forum), and its physical hit on whoever is inside. Wave_Hard.ao, used first, is a defence wave's start stinger.
                     await ShowEscapeBlasts(runner, members, state, now);
-                    await BurnEscapers(members, state, now);
+                    await PulseEscapers(members, state, now);
                 }
                 if (now >= state.NextSpawnAt)
                 {
@@ -1062,7 +1063,7 @@ public sealed class BreachFortress
             $"0x0163 Hive Fortress escape timer ({EscapeSeconds}s)");
 
         // The Breach hands close every way out but one (PoE Vault: "All paths except one path will be blocked"),
-        // and the burning pulses and the Hiveborn keep coming until the players are out.
+        // and Ailith's pulses and the Hiveborn keep coming until the players are out.
         await RaiseEscapeHands(runner, members, state);
         // The core's end, as the client data has it: the Hive portal's close_01 (BrequelStabiliser.ot's server script
         // on_state_bomb_defence_2 = PlayAnimation(close_01): the state alone plays nothing on the client), and
@@ -1078,7 +1079,7 @@ public sealed class BreachFortress
         foreach (var m in members)
         {
             await BreachHub.SetTutorialFlagAsync(m, BreachHub.QfTutorialFortFailed, on: false);
-            await PlayerOf(m).Tell($"The Hive Fortress burns! The Breach hands close all ways out but one: find it within {EscapeSeconds} seconds!");
+            await PlayerOf(m).Tell($"The Hive Fortress collapses! The Breach hands close all ways out but one: find it within {EscapeSeconds} seconds!");
         }
         Console.WriteLine($"[breach] Hive Fortress core destroyed; escape sequence started ({EscapeSeconds}s)");
     }
@@ -1497,7 +1498,7 @@ public sealed class BreachFortress
         }
     }
 
-    async Task BurnEscapers(List<Player> members, FortressState state, double now)
+    async Task PulseEscapers(List<Player> members, FortressState state, double now)
     {
         foreach (var target in members)
         {
@@ -1512,7 +1513,7 @@ public sealed class BreachFortress
             if (hit.Mana != hit.ManaBefore) await SendPlayerMana(target, "Hive Fortress escape pulse mana");
             if (target.PlayerLife > 0) await SendRage(target);
             Console.WriteLine($"[breach] Hive Fortress escape pulse: {amount} physical, {hit.Damage} taken, life {target.PlayerLife}");
-            if (target.PlayerLife == 0) await PlayerDied(target, "death in the burning Hive Fortress");
+            if (target.PlayerLife == 0) await PlayerDied(target, "death in the collapsing Hive Fortress");
         }
     }
 

@@ -416,7 +416,9 @@ public static class GameEvents
 
     /// <summary>Extra monster stats as a hostile monster is created: the player it is created for, its variety's Id and
     /// rarity. Return stats (an encounter's more life, <c>MonsterModCatalog.EncounterLifeStat</c>) or null; the results of
-    /// all subscribers are added to the monster's effects. Runs only when the monster's mods are freshly rolled (not for a kept one).</summary>
+    /// all subscribers are added to the monster's effects. Runs only when the monster's mods are freshly rolled (not for a kept one;
+    /// a revived monster's mods are rolled anew from its affixes, so it gets them once). Values for the same stat add, as
+    /// <c>MonsterModEffects.Combine</c> does for a map's stats: two subscribers' "more" for one stat add rather than multiply.</summary>
     public static readonly GameEvent<Func<Player, string, MonsterRarity, IReadOnlyDictionary<uint, int>?>> MonsterSpawnStats = new();
 
     public static Dictionary<uint, int>? SpawnStatsOf(Player player, string variety, MonsterRarity rarity)

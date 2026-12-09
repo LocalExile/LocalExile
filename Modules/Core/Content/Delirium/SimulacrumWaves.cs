@@ -141,7 +141,8 @@ public sealed partial class DeliriumModule
             [Stat.MapMonstersChanceToInflictBrittlePct] = Stat.ChanceToInflictFrostburnPct,
             // Monster consumers that read the same value scale: MergeMonsterModAilments (always_ignite, all_damage_can_shock),
             // MonsterPenetration, MonsterModEffects.AreaScaleFactor and the alternate ailments' on-self effect. Chill (no monster
-            // reader of all_damage_can_chill), Maim, Hinder, random curses and the phys-reduction penalty stay out.
+            // reader of all_damage_can_chill), random curses and the phys-reduction penalty are not in this list; stats the map
+            // path translates (Maim, spells' Hinder: MapModApply) pass through MapMonsterStats below and are admitted there.
             [Stat.MapMonstersChanceToInflictSappedPct] = Stat.ChanceToInflictSappedPct,
             [Stat.MapMonstersAlwaysIgnite] = Stat.AlwaysIgnite,
             [Stat.MapMonstersAllDamageCanShock] = Stat.AllDamageCanShock,
