@@ -292,6 +292,19 @@ stash storage; Infusion prepares four implicits per location on newly generated 
 logbook chance is calibrated at 2%. Each detonated remnant under Infusion adds 20% life, 10% damage, 20% quantity and
 20% rarity to subsequently unearthed monsters; this curve and uniform remnant selection are server calibration.
 
+Expedition Logbooks (`WA 1810..1824`) activate from Dannig's hideout Expedition Map UI (`C→S 0x00d9`,
+`PortalVariation = 169`) or the `RandomContentLogbook` Atlas anomaly (`MapDeviceRecipes[87]`, `WA 1812`), using
+`ExpeditionPlugin` (`0x086a`) Logbook mode (`state[0] & 0x02`), `ExpeditionBalancePerLevel` (`__col1 == 1`: 12–20
+explosives, 35–39 typed chests, 20–25 biome remnants, 135 markers), and `ExpeditionStandaloneLifeScalingPerLevel`.
+Logbooks support retail rarity rolling, faction-gated boss implicits (`Stat 14744`), Faridun implicits (`Stat 22429`),
+and Blessed/Vaal/Mirror/Binding currency crafting. Explosive blasts unearth buried subterranean entrances across all
+10 `ExpeditionTerrainFeatures` side areas (`WA 1827..1836`, including 35 Ancient Kalguuran Text lore entries turned in
+to Dannig) and Medved/Vorana surface chambers, while Uhtred (`WA 1825`) and Olroth (`WA 1826`, 9-state controller,
+2-click dynamite phases, and Verisium Altar unlocking `Descendancy[10]` Olroth Bloodline) inhabit subterranean boss
+arenas. All four vendors (Gwennen Ward gambles, Tujen haggling, Rog 82-deal crafting in row 42, Dannig discounted
+exchanges) enforce level 35+, persist stock across restarts, and apply Runic Astrolabe, Ruthless (`HardMode`), and
+3.29 reward-pool parity (excluding retired Incubators, Timeless Splinters, and Abyss Jewels).
+
 The four Incursion inputs force eligible Alva missions, add the table's 12-16 map packs, increase room population and
 roll the Champions minimum rarity once per incursion. Timelines copies the final incursion's architect outcome once
 per map. Newly found temples randomize room tiers without changing the character's plan. The item retains the eleven

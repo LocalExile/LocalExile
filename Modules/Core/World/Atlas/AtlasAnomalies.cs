@@ -32,6 +32,9 @@ public static partial class AtlasAnomalies
     public const string VaalTraderArea = "MapAtlasEncounter_VaalTrader";
     public const string UntaintedParadiseArea = "MapWorldsTropicalIslandUnique";
     public const string OvergrownGroveArea = "HarvestLeagueMemoryLine";
+    public const string ExpeditionBluffsArea = "ExpeditionBluffs";
+    public const int RandomContentLogbookRecipeRow = 87;
+    public const ushort ExpeditionPortalVariation = 169;
 
     /// <summary>The Anomalies that stay re-openable after entering, until their reward is taken (AtlasNode rows 166 River's
     /// End, 171-173 Forgotten Shrine: Nameless Seer / Vaal Trader; 167 Manor Foyer: Perandus; 170 Gambling District:
@@ -51,6 +54,11 @@ public static partial class AtlasAnomalies
     static Dictionary<int, AnomalyDef> _byLqf = [];
     static Dictionary<string, List<AnomalyDef>> _byAreaId = new(StringComparer.OrdinalIgnoreCase);
     static StateMachineData? _ventorsBoxStates;
+    static ushort? _expeditionPluginId;
+    static byte? _expeditionRulesetRow;
+    static IReadOnlyList<ModCatalog.Mod> _logbookImplicits = [];
+    static string[] _expeditionFactionTags = [];
+    static HashSet<string> _expeditionBluffsTags = new(StringComparer.Ordinal) { "default" };
 
     sealed class EncounterState
     {
@@ -144,6 +152,36 @@ public static partial class AtlasAnomalies
         _byLqf = byLqf;
         _byAreaId = byArea;
         _ventorsBoxStates = LoadStateMachine(VentorsStrongboxPath);
+        LoadLogbookAnomalyData(areaRows);
+    }
+
+    static void LoadLogbookAnomalyData(IReadOnlyList<ClientRow> areaRows)
+    {
+        _expeditionPluginId = ClientTables.TableOrEmpty("TerrainPlugins")
+            .FirstOrDefault(r => r.TextOrNull("Id") == "ExpeditionPlugin") is { Table: not null } plugin
+            && plugin.IntOrNull("__col1") is int pid ? (ushort)pid : null;
+        _expeditionRulesetRow = ClientTables.TableOrEmpty("Rulesets")
+            .FirstOrDefault(r => r.TextOrNull("Id") == "ExpeditionRules") is { Table: not null } ruleset
+            && ruleset.Index is >= 0 and <= byte.MaxValue ? (byte)ruleset.Index : null;
+        _logbookImplicits = [.. Items.Mods.All.Where(m => m.GenerationType == 23)];
+
+        var tags = ClientTables.TableOrEmpty("Tags").Select(t => t.TextOrNull("Id") ?? "").ToArray();
+        string TagAt(int idx) => idx >= 0 && idx < tags.Length ? tags[idx] : "";
+        _expeditionFactionTags = [.. ClientTables.TableOrEmpty("ExpeditionFactions")
+            .Select(f => TagAt(f.IntOrNull("Tags") ?? -1))];
+
+        var bluffsTags = new HashSet<string>(StringComparer.Ordinal) { "default" };
+        foreach (var row in ClientTables.TableOrEmpty("ExpeditionAreas"))
+        {
+            if (row.IntOrNull("Area") is int waRow && waRow >= 0 && waRow < areaRows.Count
+                && string.Equals(areaRows[waRow].TextOrNull("Id"), ExpeditionBluffsArea, StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (int tIdx in row.Ints("Tags"))
+                    if (TagAt(tIdx) is { Length: > 0 } tId) bluffsTags.Add(tId);
+                break;
+            }
+        }
+        _expeditionBluffsTags = bluffsTags;
     }
 
     static StateMachineData? LoadStateMachine(string path) =>
@@ -157,6 +195,8 @@ public static partial class AtlasAnomalies
     {
         GameEvents.AreaQuestFlags.Add(owner, TransientAnomalyFlags);
         GameEvents.MapOpening.Add(owner, OnMapOpening);
+        InstanceEvents.TerrainPluginStates.Add(owner, PlanLogbookAnomalyTerrain);
+        GameEvents.AreaRuleset.Add(owner, LogbookAnomalyRuleset);
         GameEvents.PlayerEntered.Add(owner, OnPlayerEntered);
         GameEvents.ObjectUse.Add(owner, OnObjectUse);
         GameEvents.NpcOption.Add(owner, OnNpcOption);
@@ -285,6 +325,43 @@ public static partial class AtlasAnomalies
         // One discovered before the area was known to be unplayable stays on the Atlas but does not open.
         if (!Playable(anomaly)) { request.Reason = ServerLevels.UnsupportedMessage; return; }
 
+        bool isLogbookAnomaly = anomaly.RecipeRow == RandomContentLogbookRecipeRow
+            || string.Equals(anomaly.Id, "RandomContentLogbook", StringComparison.Ordinal)
+            || string.Equals(anomaly.AreaId, ExpeditionBluffsArea, StringComparison.OrdinalIgnoreCase);
+
+        if (isLogbookAnomaly)
+        {
+            var rng = AreaRng(request.Player);
+            int faction = rng.Next(4);
+            var logbookMods = RollLogbookAnomalyMods(faction, anomaly.AreaLevel, rng);
+            ushort portalVariation = MapDevices.RecipePortalVariation(anomaly.WorldAreaRow);
+            if (portalVariation == 0) portalVariation = ExpeditionPortalVariation;
+            var logbookArea = new MapDevice.MapArea(anomaly.AreaHash16, anomaly.AreaId, anomaly.AreaName, 16)
+            {
+                Level = anomaly.AreaLevel,
+                UsesAtlas = false,
+                TierStats = false,
+                IsMapArea = false,
+            };
+            request.Opening = new MapDevice.Opening(logbookArea, logbookMods)
+            {
+                PortalVariation = portalVariation,
+                ContentData = new Dictionary<string, string>
+                {
+                    ["atlas.anomalyLqf"] = anomaly.UnlockLqf.ToString(),
+                    ["atlas.anomalyId"] = anomaly.Id,
+                    ["expedition.logbook"] = "1",
+                    ["expedition.faction"] = faction.ToString(),
+                    ["expedition.areaRow"] = anomaly.WorldAreaRow.ToString(),
+                    ["expedition.areaHash"] = anomaly.AreaHash16.ToString(),
+                },
+            };
+            request.ConsumeSlots = [];
+            request.Reason = "";
+            PersonalStashOf(request.Player).ChangeModuleData(SelectedTargetKey, _ => "");
+            return;
+        }
+
         var mods = BuildRecipeMods(anomaly.ModRows);
         var area = new MapDevice.MapArea(anomaly.AreaHash16, anomaly.AreaId, anomaly.AreaName, 16)
         {
@@ -304,6 +381,68 @@ public static partial class AtlasAnomalies
         request.ConsumeSlots = [];
         request.Reason = "";
         PersonalStashOf(request.Player).ChangeModuleData(SelectedTargetKey, _ => "");
+    }
+
+    /// <summary>Rolls 3 standard Expedition Logbook implicit mods (<c>GenerationType == 23</c>) at <paramref name="level"/>
+    /// for <paramref name="faction"/> (0..3) in <c>ExpeditionBluffs</c>, composing their stats (including <c>Stat 14744</c>
+    /// / <c>Stat 14803</c> when rolled) into <see cref="MapMods"/>.</summary>
+    internal static MapMods RollLogbookAnomalyMods(int faction, int level, Random rng)
+    {
+        if (_logbookImplicits.Count == 0 && ClientTables.Has("WorldAreas"))
+            LoadLogbookAnomalyData(ClientTables.Table("WorldAreas").ToList());
+        var tags = new HashSet<string>(_expeditionBluffsTags, StringComparer.Ordinal);
+        if ((uint)faction < _expeditionFactionTags.Length && _expeditionFactionTags[faction].Length > 0)
+            tags.Add(_expeditionFactionTags[faction]);
+
+        int clampedLevel = Math.Clamp(level > 0 ? level : 83, 1, 100);
+        var pool = _logbookImplicits
+            .Where(m => m.Level <= clampedLevel && m.MaxLevel >= clampedLevel && m.WeightFor(tags) > 0)
+            .ToList();
+        var families = new HashSet<int>();
+        var sum = new Dictionary<uint, int>();
+
+        for (int i = 0; i < 3; i++)
+        {
+            var available = pool.Where(m => !m.Families.Any(families.Contains)).ToArray();
+            int total = available.Sum(m => m.WeightFor(tags));
+            if (total == 0) break;
+            int roll = rng.Next(total);
+            var chosen = available.First(m => (roll -= m.WeightFor(tags)) < 0);
+            var rolled = chosen.Roll(ModSection.Implicit, rng);
+            for (int s = 0; s < chosen.Stats.Count; s++)
+            {
+                int val = s < rolled.Values.Count ? rolled.Values[s] : chosen.Stats[s].Min;
+                if (val != 0) sum[chosen.Stats[s].Id] = sum.GetValueOrDefault(chosen.Stats[s].Id) + val;
+            }
+            families.UnionWith(chosen.Families);
+            pool.Remove(chosen);
+        }
+
+        return sum.Count == 0 ? MapMods.None : new MapMods(sum) { Implicit = sum };
+    }
+
+    static bool IsLogbookAnomalyRun(MapDevice.Run? run) =>
+        run?.ContentData is { } cd
+        && cd.TryGetValue("atlas.anomalyId", out string? id)
+        && string.Equals(id, "RandomContentLogbook", StringComparison.Ordinal);
+
+    static IReadOnlyList<(ushort Plugin, byte[] State)>? PlanLogbookAnomalyTerrain(AreaStatsRequest request)
+    {
+        if (!IsLogbookAnomalyRun(request.Map) || _expeditionPluginId is not { } pluginId) return null;
+        int faction = request.Map!.ContentData!.TryGetValue("expedition.faction", out string? raw)
+            && int.TryParse(raw, out int parsed) ? Math.Clamp(parsed, 0, 3) : 0;
+        return [(pluginId, [(byte)((faction << 2) | 0x02), 0x00])];
+    }
+
+    static (byte Row, byte? PreloadGroup)? LogbookAnomalyRuleset(Player player)
+    {
+        if (!IsLogbookAnomalyRun(MapRunOf(player))
+            || _expeditionRulesetRow is not { } rulesetRow
+            || _expeditionPluginId is not { } pluginId)
+            return null;
+        if (ServerLevels.PluginStatesOf(player.Layout.Id, player.Seed) is not { } states || !states.ContainsKey(pluginId))
+            return null;
+        return (rulesetRow, null);
     }
 
     static MapMods BuildRecipeMods(IReadOnlyList<int> modRows)

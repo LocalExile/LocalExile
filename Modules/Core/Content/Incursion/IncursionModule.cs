@@ -48,6 +48,7 @@ public sealed class IncursionModule : IModule
             npc.Id.StartsWith("Metadata/NPC/League/Incursion/", StringComparison.Ordinal)));
         GameEvents.ExtraTownNpcs.Add(id, ExtraTownNpcs);
         GameEvents.MapOpening.Add(id, Opening);
+        InstanceEvents.TerrainPluginStates.Add(id, PlanTerrain);
         GameEvents.GroundItemPreparing.Add(id, Prepare);
         module.Lifetime.Own(new Cleanup(encounter.Clear));
         module.Lifetime.Own(RegisterDeliriumPauseSource(encounter.IsActivePause));
@@ -91,6 +92,9 @@ public sealed class IncursionModule : IModule
         if (!request.Campaign && request.Opening is { } opening && MapDevices.IsMapArea(opening.Area.Hash16)
             && IncursionTables.RulesetRow is not null && IncursionTemple.TempleGraph is not null) request.HandledContent.Add("Incursion");
     }
+
+    public static IReadOnlyList<(ushort Plugin, byte[] State)>? PlanTerrain(AreaStatsRequest request) =>
+        IncursionEncounter.PlanTerrain(request);
 
     sealed class Cleanup(Action clean) : IDisposable
     {

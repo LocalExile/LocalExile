@@ -125,11 +125,12 @@ public static partial class Game
                 if (!monster.Hostile || monster.Dead || monster.Life == 0 || Dist(monster.Walk.Position(at), centre) > radius)
                     continue;
                 // Reflected damage has no spell/attack scaling, crit, penetration, leech or on-hit procs.
+                if (monster.Effects.IsImmuneTo(DamageType.Fire)) continue;
                 var resisted = DamageModel.Mitigate(DamagePacket.Of(DamageType.Fire, reflected, reflected),
                     type => MonsterHitResistance(monster, type, default, at));
                 int damage = (int)Math.Round(resisted.MinTotal * MonsterDamageTaken(monster, spell: false,
                     at, elemental: true, hit: false));
-                if (ApplyMonsterIndirectDamageLocked(player, monster, damage) is { } applied)
+                if (ApplyMonsterIndirectDamageLocked(player, monster, damage, breakdown: resisted, reflected: true) is { } applied)
                     await NotifyMonsterHit(player, id, monster, applied, damage, $"{name} reflected damage", deaths: deaths);
             }
             foreach (var (id, monster) in deaths)

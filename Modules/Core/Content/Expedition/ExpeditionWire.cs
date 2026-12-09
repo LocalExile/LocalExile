@@ -137,6 +137,9 @@ public static class ExpeditionWire
             ? (BinaryPrimitives.ReadInt32LittleEndian(payload[1..]), BinaryPrimitives.ReadInt32LittleEndian(payload[5..]))
             : null;
 
+    /// <summary>An action's undo-last-explosive request: type 02 [binary: <c>ClientExpedition::UndoPlacement</c>, <c>FUN_14169b0f0</c>].</summary>
+    public static bool IsUndo(ReadOnlySpan<byte> payload) => payload.Length >= 1 && payload[0] == 2;
+
     /// <summary>
     /// Positioned: i32 x, i32 y, f32 rotation, u16 team, u8 flags (0x20 a uniform scale and two stretches as three f32),
     /// u8 0, then what the flags carry. Every Expedition create of the two captures carries flags 0x00 (16 bytes, no world
