@@ -408,6 +408,26 @@ public sealed class PlayerElementalAilments
         Changed?.Invoke();
     }
 
+    /// <summary>Holds a Shock from an external source (such as Vessel of Vinktar) until its condition ends.</summary>
+    public void HoldShock(uint holder, double baseMagnitude, double until, double now, Func<uint, int> get)
+    {
+        lock (effects)
+        {
+            double magnitude = until <= now || Immune(Kind.Shock, get) || IsProtected(Kind.Shock, now) ? 0
+                : Math.Min(50, Math.Floor(baseMagnitude * Math.Max(0, 1 + EffectOnSelfPct(Kind.Shock, get) / 100d)));
+            int index = effects.FindIndex(effect => effect.Kind == Kind.Shock && effect.Holder == holder);
+            if (index >= 0)
+            {
+                var old = effects[index];
+                if (magnitude >= 5 && old.Magnitude == magnitude && old.Until == until) return;
+                effects.RemoveAt(index);
+            }
+            else if (magnitude < 5) return;
+            if (magnitude >= 5) effects.Add(new(Kind.Shock, now, until, magnitude) { Holder = holder });
+        }
+        Changed?.Invoke();
+    }
+
     // Integrate strongest ignite through every start/end boundary: a weaker, longer ignite can resume.
     // Resistance/immunity are live; hit luck, block, suppression and the 90% hit override never enter this pass.
     // Unaffected by Ignite (PoB SelfIgniteEffect 100% less): the ignite stays on the player and in is_ignited, dealing nothing.

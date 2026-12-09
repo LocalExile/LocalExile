@@ -116,6 +116,7 @@ public static partial class Game
                 AddTo(stats, Stat.PhysicalDamagePctToAddAsChaos, ChaoticMightPhysicalAsChaos);
                 if (might > 0) StatsChangeIn(might);
             }
+            AddDivinationBuffStats(player, stats, now);
             if (GetIn(stats, Stat.MinionDamagePlusPctIfEnemyHitRecently) is int minionHitDamage and not 0
                 && player.RecentEvents.Happened(OwnedEnemyHitRecently, now))
                 AddTo(stats, Stat.MinionDamagePlusPct, minionHitDamage);

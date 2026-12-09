@@ -1215,6 +1215,11 @@ public static partial class Game
         });
         if (deathEpoch is int epoch)
             await RunOnAreaFrame(player, () => PlayerDiedAtEpoch(player, $"death from {type.Name}", epoch));
+        else if (local.GetValueOrDefault(Stat.LocalFlaskRemoveCursesOnUse) != 0 && CurrentRecovery())
+        {
+            await MapHarbinger.ClearHarbingerPlayerCursesAsync(player);
+            await PublishFlaskChanges(player);
+        }
     }
 
     // Gives each life, mana and utility flask in the flask bar up to `charges` charges (int.MaxValue: full) and saves them (or, for
