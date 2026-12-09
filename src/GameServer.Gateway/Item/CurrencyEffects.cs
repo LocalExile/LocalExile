@@ -546,9 +546,7 @@ public static class CurrencyEffects
 
     public const string MirrorOfKalandra = "Metadata/Items/Currency/CurrencyDuplicate";
 
-    /// <summary>Mirror of Kalandra: a mirrored copy of non-unique equipment, a flask or a tier 1-16 map that is neither
-    /// corrupted nor mirrored, with every property kept (mods and their values, fractured mods, quality, sockets, links,
-    /// socketed gems, name). The original stays as it was. Null when the item cannot be mirrored.</summary>
+    /// <inheritdoc cref="ItemRolls.Mirror"/>
     public static Item? Mirror(Item item, ItemRolls rolls) => rolls.Mirror(item);
 
     public const string GemcuttersPrism = "Metadata/Items/Currency/CurrencyGemQuality";
