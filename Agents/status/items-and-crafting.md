@@ -145,7 +145,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Veiled Scarab** (live 2026-12-08: right-click from the inventory and a stash tab, cursor busy, last of a stack;
   Ctrl / Shift + right-click act as a plain right-click, the client sends no flag for a Veiled Scarab; kept here
   because the reveal weights are unknown). A vendor gives one random scarab for each Veiled Scarab sold (live
-  2026-12-08: 5 sold to Nessa).
+  2026-12-08: 5 sold to Nessa); the offer shows one "A random Scarab" per scarab and the scarab is drawn on accept
+  (live 2026-12-09).
   Docs: [13](../docs/protocol/13-items.md), "Veiled Scarab".
 - **Ancient Orb** (not checked live). Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch
   rerolls".

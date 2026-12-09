@@ -94,6 +94,10 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// <summary>Transformed component's original item; null when an imported snapshot omits it.</summary>
     public Item? OriginalItem { get; init; }
 
+    /// <summary>The Imprint component's ClientStrings row + 1 (+0x5c), which a HiddenItem's tooltip shows ("A random
+    /// Scarab"); 0 for none. Only for offer placeholders, never saved.</summary>
+    public ushort ImprintText { get; init; }
+
     /// <summary>The CapturedMonster component of an Imprinted Bestiary Orb (reader 0x142506ca0): u16 MonsterVarieties HASH16
     /// (little-endian), the itemised beast's variety. Kept in <see cref="ContentData"/> under <see cref="CapturedMonsterKey"/>
     /// (decimal), which the saves keep.</summary>
@@ -343,9 +347,11 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                     break;
                 }
                 case "Quality": w.U8(AlternateQualityType is null ? Quality : (byte)0); break; // 0x1424b5720
-                // Imprint (0x1424aefb0): u8 flags (bit 0: an imprinted item payload follows).
+                // Imprint (0x1424aefb0): u8 flags (bit 1: a compact ClientStrings row + 1 the tooltip shows,
+                // 0x1424af0b0; bit 0: an imprinted item payload follows).
                 case "Imprint":
-                    w.U8((byte)(OriginalItem is null ? 0 : 1));
+                    w.U8((byte)((OriginalItem is null ? 0 : 1) | (ImprintText != 0 ? 2 : 0)));
+                    if (ImprintText != 0) w.CompactU(ImprintText);
                     if (OriginalItem is { } imprinted) w.Bytes(imprinted.Payload());
                     break;
                 // The transformed original uses an unframed ordinary item payload.
