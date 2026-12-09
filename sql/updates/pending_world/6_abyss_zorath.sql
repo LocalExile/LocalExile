@@ -1,8 +1,10 @@
 -- Zorath, Vile Assembled (The Lightless Hollow, AbyssLeagueBoss3) and Zorath's Eyes (3.29, poewiki Zorath,_Vile_Assembled
 -- and the four Zorath's Eye pages; poedb Abyss). The four Eyes drop from the bosses that guard them, not from the league
 -- in general, so the generic league and reward-pool catalogue rows for them are retired (rows stay, enabled = 0).
+-- Except the Eye of the Inevitable: its boss, Kurgal, spawns in no area yet, so it keeps its league source until he does.
 UPDATE drop_currency_sources SET enabled = 0
- WHERE source_kind = 'league' AND source_id = 'Abyss' AND currency_id LIKE 'Metadata/Items/MapFragments/AbyssPinnacleKey%';
+ WHERE source_kind = 'league' AND source_id = 'Abyss' AND currency_id LIKE 'Metadata/Items/MapFragments/AbyssPinnacleKey%'
+   AND currency_id <> 'Metadata/Items/MapFragments/AbyssPinnacleKeyHypnotic';
 UPDATE drop_reward_pools SET enabled = 0 WHERE pool_id = 'abyss_pinnacle_keys';
 
 -- Eye of Authority (AbyssPinnacleKeySearching): Ulaman ~20%. Eye of Malevolence (AbyssPinnacleKeyMurderous): Amanamu ~20%.
