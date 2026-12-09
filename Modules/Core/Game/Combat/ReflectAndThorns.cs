@@ -78,10 +78,17 @@ public static partial class Game
         int totalDamage = MonsterTakesMitigated(m, resisted, spell: false, now);
         if (totalDamage <= 0) return;
         int chaosDamage = MonsterHitChaosDamage(m, resisted, spell: false, now, totalDamage);
+        int initialChaosDamage = chaosDamage;
+        uint shieldBefore = CaptureMonsterShieldForHitLocked(player.Area, m);
         int afterShell = AbsorbSomaticShell(m, totalDamage, ref chaosDamage, now, bypassesShell: false);
         int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterShell, chaosDamage, now);
-        if (lifeDamage <= 0) return;
         uint before = m.Life;
+        if (lifeDamage <= 0)
+        {
+            ReportMonsterHitLocked(player, id, m, totalDamage, 0, initialChaosDamage, before, shieldBefore,
+                critical: false, directPlayerHit: true, reflected: true, now, breakdown: resisted);
+            return;
+        }
         (m.Life, bool stageStarts) = TakeOwnerDamageLocked(player, m, lifeDamage);
         if (m.Kit.Count > 0) BossKits.TakeDamage(m, (long)before - m.Life);
         if (stageStarts) CommitBossStage(player, id, m, now);
@@ -95,6 +102,8 @@ public static partial class Game
             SetStats(player, id, [(Stat.HideMiniLifeBar, 1)]);
             player.KillShares.Enqueue(_ => MonsterKilled(player, id, m, byHit: false));
         }
+        ReportMonsterHitLocked(player, id, m, totalDamage, 0, initialChaosDamage, before, shieldBefore,
+            critical: false, directPlayerHit: true, reflected: true, now, breakdown: resisted);
     }
 
     static bool PunishmentCastReflectImmune(Player player, IReadOnlyDictionary<uint, int> playerStats, double now) =>

@@ -859,7 +859,8 @@ public static partial class Game
                     AttackCriticalChanceVsGround(player, playerStats, release: false, hand, defaultExertedBaseCrit, extraIncreasedCrit: distiller.CriticalChancePct),
                     applyTargetStateFactors: false),
                     playerStats, ownPenetration, spell: false, includeFullLifeIncrease: true, at: contactAt, targetId: targetId, melee: weapon.Melee);
-                critical = RollCriticalStrike(player, WeaponCriticalChanceOverride(defaultCritChance, weapon.LocalSources),
+                critical = !m.Effects.CannotBeCrit
+                    && RollCriticalStrike(player, WeaponCriticalChanceOverride(defaultCritChance, weapon.LocalSources),
                         ownPenetration, skillRoll: criticalRoll)
                     && GameServer.Core.World.EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom);
                 ownRolled = damageRoll.CompleteCriticalMultiplier(ownRolled, AreaRng(player), critical, criticalDoubleDamage);
@@ -925,6 +926,8 @@ public static partial class Game
                     };
                 }
                 uint lifeBefore = m.Life;
+                uint shieldBefore = CaptureMonsterShieldForHitLocked(player.Area, m);
+                int initialChaosDamage = chaosDamage;
                 var rampageSource = RampageOnMeleeHitLocked(player, m, weapon.Melee, playerStats);
                 int afterShell = AbsorbSomaticShell(m, damage, ref chaosDamage, contactAt, bypassesShell: false);
                 int afterWard = AbsorbMonsterWardLocked(player.Area, m, afterShell, ref chaosDamage, contactAt);
@@ -991,6 +994,9 @@ public static partial class Game
                         if (!wasAggro) AlertPackLocked(player, m, pos, contactAt);
                     }
                 }
+                ReportMonsterHitLocked(player, targetId, m, damage, damage - directDamage, initialChaosDamage,
+                    lifeBefore, shieldBefore, critical, directPlayerHit: true, reflected: false, contactAt,
+                    breakdown: defaultTaken);
                 bool preCursed = m.HasCurses && m.Curses.HasActive(at);
                 AilmentsOnHitLocked(player, targetId, m, mitigated, spell: false, critical, criticalMultiplier, playerStats,
                     WithWeaponHandDebuffStats(ownPenetration, playerStats, weapon.LocalSources, offHand: hand == AttackHand.Off),
@@ -3900,7 +3906,7 @@ public static partial class Game
         var mitigated = rolled.Select((type, range) =>
         {
             if (range.IsZero) return range;
-            if (type == DamageType.Physical && m.Effects[Stat.PhysicalImmunity] != 0) return default;
+            if (m.Effects.IsImmuneTo(type)) return default;
             if (AvoidsMonsterDamageType(m, random)) return default;
             var (resistanceType, value) = ElementalHitResistance(m, type, pen, now, strike, mods, elemental);
             if (type == DamageType.Chaos
@@ -3977,13 +3983,19 @@ public static partial class Game
 
     static MonsterHit? ApplyTypedMonsterHitLocked(Player player, SpawnedMonster m, int damage, int chaosDamage,
         (int X, int Y)? allyAt = null, IReadOnlyDictionary<uint, int>? playerStats = null, Cull cull = default, bool critical = false,
-        Action? onAccepted = null) =>
+        Action? onAccepted = null, DamagePacket? breakdown = null, int impaleBonus = 0, bool reflected = false,
+        DamageType? singleType = null, DamageType? damageOverTimeType = null) =>
         ApplyMonsterHitCoreLocked(player, m, damage, null, playerStats, allyAt, cull, null, chaosDamage,
-            critical: critical, onAccepted: onAccepted);
+            critical: critical, onAccepted: onAccepted, breakdown: breakdown, impaleBonus: impaleBonus,
+            reflected: reflected, singleType: singleType, damageOverTimeType: damageOverTimeType);
 
     static MonsterHit? ApplyMonsterIndirectDamageLocked(Player player, SpawnedMonster monster, int damage,
-        int chaosDamage = 0, (int X, int Y)? allyAt = null, IReadOnlyDictionary<uint, int>? playerStats = null) =>
-        ApplyMonsterHitCoreLocked(player, monster, damage, null, playerStats, allyAt, default, null, chaosDamage, hitContact: false);
+        int chaosDamage = 0, (int X, int Y)? allyAt = null, IReadOnlyDictionary<uint, int>? playerStats = null,
+        DamagePacket? breakdown = null, bool reflected = false, DamageType? singleType = null,
+        DamageType? damageOverTimeType = null) =>
+        ApplyMonsterHitCoreLocked(player, monster, damage, null, playerStats, allyAt, default, null, chaosDamage,
+            hitContact: false, breakdown: breakdown, reflected: reflected, singleType: singleType,
+            damageOverTimeType: damageOverTimeType);
 
     // The area-hit caller passes the attack's cached snapshot as `cullPlayer` for every victim: Rampage's `player` is
     // rebuilt only for the first target, so the two contexts must stay separate. This is an overload rather than an
@@ -4008,11 +4020,96 @@ public static partial class Game
 
     const string OwnedEnemyHitRecently = "owned_enemy_hit";
 
+    static uint CaptureMonsterShieldForHitLocked(GameArea area, SpawnedMonster m) =>
+        GameEvents.MonsterHitDealt.Any && HasAreaMonsterEs(area) ? MonsterEnergyShieldOf(m).Current : 0u;
+
+    static uint CaptureMonsterShieldForDotLocked(GameArea area, SpawnedMonster m) =>
+        GameEvents.MonsterDamageOverTime.Any && HasAreaMonsterEs(area) ? MonsterEnergyShieldOf(m).Current : 0u;
+
+    static void ReportMonsterHitLocked(Player player, uint targetId, SpawnedMonster m, int damage, int impaleBonus,
+        int chaosDamage, uint lifeBefore, uint shieldBefore, bool critical, bool directPlayerHit, bool reflected,
+        double now, DamagePacket? breakdown = null, DamageType? singleType = null)
+    {
+        if (!GameEvents.MonsterHitDealt.Any) return;
+        int lifeLost = (int)Math.Min(int.MaxValue, Math.Max(0L, (long)lifeBefore - m.Life));
+        int shieldLost = shieldBefore > 0
+            ? (int)Math.Min(int.MaxValue, Math.Max(0L, (long)shieldBefore - MonsterEnergyShieldOf(m).Current))
+            : 0;
+        if (damage <= 0 && lifeLost == 0 && shieldLost == 0) return;
+
+        int phys = 0, fire = 0, cold = 0, lightning = 0, chaos = 0;
+        int clampedDamage = Math.Max(0, damage);
+        int extraPhys = Math.Clamp(impaleBonus, 0, clampedDamage);
+        int baseDamage = clampedDamage - extraPhys;
+        if (singleType is { } only)
+        {
+            switch (only)
+            {
+                case DamageType.Physical: phys = baseDamage; break;
+                case DamageType.Fire: fire = baseDamage; break;
+                case DamageType.Cold: cold = baseDamage; break;
+                case DamageType.Lightning: lightning = baseDamage; break;
+                case DamageType.Chaos: chaos = baseDamage; break;
+            }
+        }
+        else if (breakdown is not null)
+        {
+            chaos = Math.Clamp(chaosDamage, 0, baseDamage);
+            int nonChaos = baseDamage - chaos;
+            if (nonChaos > 0)
+            {
+                double wPhys = m.Effects[Stat.PhysicalImmunity] != 0 ? 0 : Math.Max(0, breakdown[DamageType.Physical].Min);
+                double wFire = Math.Max(0, breakdown[DamageType.Fire].Min);
+                double wCold = Math.Max(0, breakdown[DamageType.Cold].Min);
+                double wLight = Math.Max(0, breakdown[DamageType.Lightning].Min);
+                double total = wPhys + wFire + wCold + wLight;
+                if (total > 0)
+                {
+                    double acc = wPhys;
+                    int p1 = (int)Math.Round(nonChaos * (acc / total));
+                    acc += wFire;
+                    int p2 = (int)Math.Round(nonChaos * (acc / total));
+                    acc += wCold;
+                    int p3 = wLight == 0 ? nonChaos : (int)Math.Round(nonChaos * (acc / total));
+                    phys = p1;
+                    fire = p2 - p1;
+                    cold = p3 - p2;
+                    lightning = nonChaos - p3;
+                }
+            }
+        }
+        else
+        {
+            chaos = Math.Clamp(chaosDamage, 0, baseDamage);
+        }
+        phys += extraPhys;
+
+        GameEvents.RunMonsterHitDealt(new MonsterHitDealt(
+            player, targetId, m, damage, lifeLost, shieldLost,
+            phys, fire, cold, lightning, chaos,
+            critical, directPlayerHit, lifeBefore > 0 && m.Life == 0, reflected, now));
+    }
+
+    static void ReportMonsterDotLocked(Player player, uint targetId, SpawnedMonster m, DamageType type,
+        int damage, uint lifeBefore, uint shieldBefore, double now)
+    {
+        if (!GameEvents.MonsterDamageOverTime.Any) return;
+        int lifeLost = (int)Math.Min(int.MaxValue, Math.Max(0L, (long)lifeBefore - m.Life));
+        int shieldLost = shieldBefore > 0
+            ? (int)Math.Min(int.MaxValue, Math.Max(0L, (long)shieldBefore - MonsterEnergyShieldOf(m).Current))
+            : 0;
+        if (damage <= 0 && lifeLost == 0 && shieldLost == 0) return;
+        GameEvents.RunMonsterDamageOverTime(new MonsterDamageOverTime(
+            player, targetId, m, type, damage, lifeLost, shieldLost, lifeBefore > 0 && m.Life == 0, now));
+    }
+
     static MonsterHit? ApplyMonsterHitCoreLocked(Player player, SpawnedMonster m, int damage,
         bool? rampageSource, IReadOnlyDictionary<uint, int>? playerStats, (int X, int Y)? allyAt,
         Cull cull, IReadOnlyDictionary<uint, int>? cullPlayer, int chaosDamage, ImpaleContact? impale = null, bool hitAvoidanceResolved = false,
         bool bypassesShell = false, bool ignoresProximityShield = false, bool? ownHit = null, bool hitContact = true,
-        Player? reapHitOwner = null, bool critical = false, Action? onAccepted = null)
+        Player? reapHitOwner = null, bool critical = false, Action? onAccepted = null,
+        DamagePacket? breakdown = null, int impaleBonus = 0, bool reflected = false,
+        DamageType? singleType = null, DamageType? damageOverTimeType = null)
     {
         if (m.Dead || m.Life == 0 || BanditChoices.IsProtectedLeader(player, m)) return null;
         // The Divine shrine's aura: a monster wearing base_cannot_be_damaged (MonsterAuraEffect puts it in the monster's
@@ -4027,13 +4124,20 @@ public static partial class Game
         double hitNow = ProjectileWorldTime(player);
         if (hitContact && damage >= 0 && m.Hostile && !m.Invulnerable && (ownHit ?? (allyAt is null)))
             QueueMonsterColdThornsLocked(player, m, AreaTime(player));
+        int totalImpaleBonus = impaleBonus;
         if (impale is { } contact)
         {
             int beforeImpales = m.Impale.Stacks;
+            int beforeImpaleDamage = damage;
             var impaleResult = ApplyImpaleContact(m, damage, contact.Physical, contact.At, hitNow, contact.Rules, contact.Random);
             damage = impaleResult.Damage;
+            totalImpaleBonus = ActorScale.Saturate((long)totalImpaleBonus + Math.Max(0, damage - beforeImpaleDamage));
             if (impaleResult.Applied || m.Impale.Stacks != beforeImpales) NotifyMonsterImpaleChanged(player, m);
         }
+        int initialChaosDamage = chaosDamage;
+        uint shieldBefore = damageOverTimeType is not null
+            ? CaptureMonsterShieldForDotLocked(player.Area, m)
+            : CaptureMonsterShieldForHitLocked(player.Area, m);
         int afterShell = AbsorbSomaticShell(m, damage, ref chaosDamage, hitNow, bypassesShell);
         int afterWard = AbsorbMonsterWardLocked(player.Area, m, afterShell, ref chaosDamage, hitNow);
         int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterWard, chaosDamage, AreaTime(player));
@@ -4090,6 +4194,12 @@ public static partial class Game
         }
         TriggerElementalRelicLocked(player, m, hit: damage > 0, killed: m.Life == 0, allyAt);
         if (allyAt is null && damage > 0 && !player.Reservations.Secondary) ReservationHitLocked(player, m);
+        if (damageOverTimeType is { } dotType)
+            ReportMonsterDotLocked(player, m.ObjectId, m, dotType, damage, before, shieldBefore, hitNow);
+        else
+            ReportMonsterHitLocked(player, m.ObjectId, m, damage, totalImpaleBonus, initialChaosDamage,
+                before, shieldBefore, critical, directPlayerHit: ownHit ?? (allyAt is null), reflected: reflected, hitNow,
+                breakdown: breakdown, singleType: singleType);
         return new(m.Life, starts);
     }
 

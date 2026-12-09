@@ -84,7 +84,7 @@ public static class CurrencyEffects
     {
         bool lockedByCorruption = mods is null ? item.Corrupted : ItemModStats.IsLockedByCorruption(item, mods);
         if (item.Rarity != ItemRarity.Normal || lockedByCorruption || item.Mirrored) return null;
-        if (IsMap(item, type)) return rolls.Alchemy(item, random);
+        if (IsMap(item, type) || IsExpeditionLogbook(item, type)) return rolls.Alchemy(item, random);
         if (!type.Components.Contains("Weapon") && !type.Components.Contains("Armour")) return null;
         // Up to four linked sockets, capped by the base's own maximum; the item-level socket limit does not apply (it works
         // below item level 25), and sockets beyond the count are lost.
@@ -456,6 +456,13 @@ public static class CurrencyEffects
 
     public static bool IsMap(Item item, ItemCatalog.BaseType type) =>
         item.Components.Contains("Map") || item.Components.Contains("MapKey") || IsMap(type);
+
+    /// <summary>An Expedition Logbook item: the ExpeditionSaga component or ExpeditionLogbook item class.</summary>
+    public static bool IsExpeditionLogbook(ItemCatalog.BaseType type) =>
+        type.Components.Contains("ExpeditionSaga") || type.Class == "ExpeditionLogbook";
+
+    public static bool IsExpeditionLogbook(Item item, ItemCatalog.BaseType type) =>
+        item.Components.Contains("ExpeditionSaga") || IsExpeditionLogbook(type);
 
     /// <summary>Any map quality chisel (CurrencyItems Action add_map_alt_quality): 20% quality of that
     /// AlternateQualityTypes row, up to 20%. A different type replaces the old one. Refused for non-maps, or at 20% of

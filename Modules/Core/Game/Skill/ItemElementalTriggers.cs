@@ -695,6 +695,8 @@ public static partial class Game
                     double tickNow = AreaTime(p);
                     double raw = dps * tickStep * MonsterDotTaken(target, type, tickNow);
                     int dmg = Math.Max(1, (int)Math.Round(raw));
+                    uint lifeBefore = target.Life;
+                    uint shieldBefore = CaptureMonsterShieldForDotLocked(p.Area, target);
                     int lifeDmg = ApplyMonsterDotEnergyShieldLocked(p.Area, target, dmg, chaos: false, tickNow);
                     bool stageStarts = false;
                     if (lifeDmg > 0) (target.Life, stageStarts) = TakeOwnerDamageLocked(p, target, lifeDmg);
@@ -706,6 +708,7 @@ public static partial class Game
                         CollectVaalSoulAtDeathLocked(p, target);
                         killed = true;
                     }
+                    ReportMonsterDotLocked(p, targetId, target, type, dmg, lifeBefore, shieldBefore, tickNow);
                     if (stageStarts) CommitBossStage(p, targetId, target, tickNow);
                 }
                 if (killed)

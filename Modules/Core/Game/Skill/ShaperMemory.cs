@@ -220,7 +220,7 @@ public static partial class Game
                     var cull = Cull.Of(null, own, critical, spell: false) with { RecoverLifePct = 0 };
                     int chaosDamage = MonsterHitChaosDamage(enemy, mitigated, spell: false, now, damage, takenRules);
                     if (damage <= 0 || ApplyMonsterHitCoreLocked(player, enemy, damage, null, null, aim, cull, null, chaosDamage,
-                        new ImpaleContact(physical, now, impale, random), critical: critical) is not { } accepted) continue;
+                        new ImpaleContact(physical, now, impale, random), critical: critical, breakdown: mitigated) is not { } accepted) continue;
                     if (accepted.Life > 0)
                     {
                         var ailments = added.IsZero ? defaultAilments : Ailments(basis);
@@ -339,7 +339,9 @@ public static partial class Game
 
         bool Damage(uint enemyId, SpawnedMonster enemy, int amount, bool dot, double now)
         {
-            if (amount <= 0 || ApplyTypedMonsterHitLocked(player, enemy, amount, 0, allyAt: from) is not { } hit) return false;
+            // shortcut: Shaper memory beam mixes elemental DoT components into one total; reported as Cold, split per type if needed.
+            if (amount <= 0 || ApplyTypedMonsterHitLocked(player, enemy, amount, 0, allyAt: from,
+                damageOverTimeType: dot ? DamageType.Cold : null) is not { } hit) return false;
             CommitDamage(enemyId, enemy, hit, amount, dot, now);
             return true;
         }

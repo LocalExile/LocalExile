@@ -371,7 +371,7 @@ public static partial class Game
                         damage, sources, id, critical)
                     : null;
                 if (ApplyMonsterHitCoreLocked(player, m, damage, null, null, null, cull, playerStats, chaosDamage,
-                        critical: critical, onAccepted: onAccepted) is not { } hit) continue;
+                        critical: critical, onAccepted: onAccepted, breakdown: mitigated) is not { } hit) continue;
                 StunHit? stun = thunder ? OwnerStun(player, skill.Effect, m, damage, mitigated, melee: false,
                     spell: false, critical, playerStats, skill.Stats, lifeBefore, localStunReduction: 0, weaponClass: "") : null;
                 if (thunder)
@@ -566,7 +566,7 @@ public static partial class Game
         foreach (var aura in summons) await SummonReservationFighter(player, aura, "Purity");
         await ReservationFightersTick(player, now);
         await TickStrongestDots(player, player.Area.ActiveHeraldBurnMonsters, m => m.HeraldBurns,
-            (m, t) => MonsterDotTaken(m, DamageType.Fire, t), "burnt to death by Herald of Ash");
+            (m, t) => MonsterDotTaken(m, DamageType.Fire, t), "burnt to death by Herald of Ash", DamageType.Fire);
         await PublishMinionOutcomes(player);
     }
 

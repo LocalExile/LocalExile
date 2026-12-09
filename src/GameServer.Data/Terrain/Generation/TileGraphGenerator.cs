@@ -159,6 +159,7 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
         var store = Store = new TileStore(files, files.TileList(TerrainText.Resolve(masterPath, master["TileSet"])));
         var rooms = new RoomSetIndex(files, TerrainText.Resolve(masterPath, master["RoomSet"]));
         var special = new SpecialNodes(files, rng, notes, Graph, grid, _ox, _oy, store, rooms) { BeforeRelax = () => onStage?.Invoke("relax", Graph) };
+        special.Tiler.PoolStore = Pool?.TileStore;
         special.Run();
         Rooms = special.Rooms;
         onStage?.Invoke("special", Graph);
@@ -222,7 +223,7 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
         grounds.FillUnset(GraphGround(Graph.DefaultGround), GraphGround(Graph.TopGround), GraphGround(Graph.BottomGround), levels);
         if (tiling.EdgePointTiles.Count != 0)
         {
-            var sideFill = new Fill(files, rng, grid, _ox, _oy, Graph.Width, Graph.Height, store, files.FillTiles(gftPath!), special.Rooms, notes);
+            var sideFill = new Fill(files, rng, grid, _ox, _oy, Graph.Width, Graph.Height, store, files.FillTiles(gftPath!), special.Rooms, notes) { PoolStore = Pool?.TileStore };
             grounds.EdgePoints(tiling.EdgePointTiles, edgePoints, sideFill.FillSide);
         }
         grounds.Unlock();
@@ -231,7 +232,7 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
         // (0x141ff5a60) is still idle: the levels are not stored yet (2_6_2 seed 1814151108's shrine keeps trims1).
         var roomSet = new DungeonRoomSet(files, TerrainText.Resolve(masterPath, master["RoomSet"]));
         var placer = new Fill(files, rng, grid, _ox, _oy, Graph.Width, Graph.Height, store,
-            gftPath is null ? new Dictionary<string, List<(int Weight, string Path, int Orientation)>>() : files.FillTiles(gftPath), special.Rooms, notes);
+            gftPath is null ? new Dictionary<string, List<(int Weight, string Path, int Orientation)>>() : files.FillTiles(gftPath), special.Rooms, notes) { PoolStore = Pool?.TileStore };
         AreaUniqueRooms(placer);
         Shrines(roomSet, placer);
         PreUniqueRooms(roomSet, placer);
@@ -249,7 +250,7 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
         if (gftPath is null) throw new InvalidOperationException("Cannot tilise blank: Fill tile list is not specified");
         LevelGenerator.FillStarting?.Invoke(grid, _ox, _oy, Graph.Width, Graph.Height);
         var fills = files.FillTiles(gftPath);
-        var fill = new Fill(files, rng, grid, _ox, _oy, Graph.Width, Graph.Height, store, fills, special.Rooms, notes) { TilePlaced = painter };
+        var fill = new Fill(files, rng, grid, _ox, _oy, Graph.Width, Graph.Height, store, fills, special.Rooms, notes) { TilePlaced = painter, PoolStore = Pool?.TileStore };
         fill.Run();
         overlays.FillEntry = (x, y, g, open) => fill.FillEntry(x, y, g, open);
         foreach (var pass in passes.Where(p => (p.Passes & 2) != 0)) overlays.Run(pass, saveTiles: true);
