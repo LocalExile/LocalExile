@@ -1449,10 +1449,13 @@ public static partial class Game
             lifeTrap = ActorScale.Saturate((long)lifeTrap
                 + DamagePlayerChaosOverTime(player, legacyChaosWhole, now, stats, null, reportDamage: false, allowHealing: false));
         }
-        if (player.Degens.RawChaos > 0 && !player.Immune && incomingStat(Stat.BaseCannotBeDamaged) == 0)
+        double mapChaosRate = MapModsOf(player) is { } chaosMap
+            ? Math.Max(0, FxAreaPlayerStat(chaosMap, Stat.BaseChaosDamageTakenPerMinute, LeagueFor(player))) / 60d : 0;
+        double rawChaosRate = player.Degens.RawChaos + mapChaosRate;
+        if (rawChaosRate > 0 && !player.Immune && incomingStat(Stat.BaseCannotBeDamaged) == 0)
         {
             stats ??= CharacterPlayerStats(player);
-            int chaosLife = ApplyShiftedOverTimeDamageLocked(player, DamageType.Chaos, player.Degens.RawChaos * effectSeconds,
+            int chaosLife = ApplyShiftedOverTimeDamageLocked(player, DamageType.Chaos, rawChaosRate * effectSeconds,
                 recoveryFrom, now, stats, PlayerImmunities(player, stats), out _, out int rawChaosHealing,
                 deferChaosHealing: healsChaos);
             chaosGroundDamage += rawChaosHealing;
@@ -1507,7 +1510,9 @@ public static partial class Game
         bool dissolutionActive, bool hardcoreBlocked, bool cannotRecoverLife)
     {
         if (dissolutionActive || hardcoreBlocked || cannotRecoverLife
-            || player.Degens.RawChaos != 0 || trapLoss <= 0)
+            || player.Degens.RawChaos != 0
+            || (MapModsOf(player) is { } chaosMap && FxAreaPlayerStat(chaosMap, Stat.BaseChaosDamageTakenPerMinute, LeagueFor(player)) > 0)
+            || trapLoss <= 0)
             return false;
         uint? statCeiling = PetrifiedBlood.LifeCeiling(player, recoveryCeilingPct);
         uint flaskCeiling = statCeiling is uint sc ? Math.Min(lifeCap, sc) : lifeCap;

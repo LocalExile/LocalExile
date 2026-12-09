@@ -170,14 +170,17 @@ public static class StatConditions
         "_while_no_life_is_reserved", "_while_no_mana_reserved",
         "_while_moving", "_while_stationary", "_while_not_moving", "_while_phasing", "_while_you_have_phasing", "_while_affected_by_elusive", "_while_elusive", "_while_you_have_elusive",
         "_while_not_ignited_frozen_shocked", "_while_ignited", "_while_chilled", "_while_frozen", "_while_shocked", "_while_fortified", "_while_you_have_fortify",
-        "_while_blinded", "_while_you_are_ignited",
+        "_while_blinded", "_while_you_are_ignited", "_while_chilled_or_frozen",
+        "_while_do_not_have_iron_reflexes", "_while_two_highest_attributes_equal",
         "_while_unarmed", "_while_wielding_staff", "_while_holding_staff", "_while_wielding_sword",
-        "_while_wielding_bow", "_while_holding_bow", "_while_wielding_wand",
+        "_while_wielding_bow", "_while_holding_bow", "_while_wielding_wand", "_while_wielding_mace_sceptre_staff",
         "_while_life_leeching", "_while_mana_leeching", "_while_energy_shield_leeching", "_while_es_leeching",
         "_while_leeching_energy_shield", "_while_leeching",
         "_while_at_maximum_endurance_charges", "_while_at_maximum_frenzy_charges", "_while_at_maximum_power_charges",
+        "_while_at_max_endurance_charges", "_while_at_max_frenzy_charges", "_while_at_max_power_charges",
+        "_while_at_minimum_endurance_charges", "_while_at_minimum_frenzy_charges", "_while_at_minimum_power_charges",
         "_while_using_flask", "_during_flask_effect", DuringAnyFlaskEffect, "_if_affected_by_no_flasks",
-        "_while_affected_by_a_mana_flask",
+        "_while_affected_by_a_mana_flask", "_while_under_effect_of_life_or_mana_flask",
         "_while_bleeding", "_while_poisoned", "_while_burning", "_while_on_consecrated_ground",
         "_while_no_gems_in_body_armour", "_while_no_gems_in_boots", "_while_no_gems_in_gloves", "_while_no_gems_in_helmet",
         "_if_rare_or_unique_enemy_nearby",
@@ -553,10 +556,20 @@ public static class StatConditions
 
     /// <summary>The real consumer names for a conditional stat that expands to more than one pool input.</summary>
     public static IReadOnlyList<string> FoldAll(string statId, Func<string, bool> exists) =>
-        FoldAllFromPlain(statId, exists, PlainOf(statId));
+        TableTargets(statId, exists) ?? FoldAllFromPlain(statId, exists, PlainOf(statId));
 
     public static IReadOnlyList<string> FoldAll(string statId, Func<string, bool> exists, in Subject subject) =>
-        FoldAllFromPlain(statId, exists, PlainOf(statId, subject));
+        TableTargets(statId, exists) ?? FoldAllFromPlain(statId, exists, PlainOf(statId, subject));
+
+    static IReadOnlyList<string>? TableTargets(string statId, Func<string, bool> exists)
+    {
+        if (DedicatedConsumers.Contains(statId)) return null;
+        if (ActiveConditions().Table is not { } table || !table.TryGetValue(statId, out var entry)
+            || entry.Targets.Length == 0) return null;
+        foreach (string target in entry.Targets)
+            if (!exists(target)) return [.. entry.Targets.Where(exists)];
+        return entry.Targets;
+    }
 
     /// <summary>What a stat that counts (<see cref="Counts"/>) adds, for items and passives alike (issue #504): when its
     /// condition holds it takes its recent amount and moves onto its plain names (<paramref name="targets"/>, with the
@@ -609,7 +622,19 @@ public static class StatConditions
         return FoldFromPlain(statId, exists, plainName) is { } plain ? [plain] : [];
     }
 
-    public static int ValueForFold(string statId, int value) => PlainOf(statId) switch
+    public static int ValueForFold(string statId, int value)
+    {
+        if (!DedicatedConsumers.Contains(statId)
+            && ActiveConditions().Table is { } table && table.TryGetValue(statId, out var entry) && entry.Targets.Length > 0)
+        {
+            if (entry.Scale == 1) return value;
+            if (entry.Scale == -1) return ActorScale.Saturate(-(long)value);
+            return ActorScale.Saturate((long)Math.Round(value * entry.Scale, MidpointRounding.AwayFromZero));
+        }
+        return ValueFromId(statId, value);
+    }
+
+    static int ValueFromId(string statId, int value) => PlainOf(statId) switch
     {
         "extra_damage_taken_from_crit_+%" or "debuff_time_passed_-%"
             or "elemental_ailment_duration_on_self_+%"
@@ -753,15 +778,347 @@ public static class StatConditions
     /// twice.
     /// </para>
     /// </summary>
-    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Func<Subject, State>> ParsedConditions = new(StringComparer.Ordinal);
+    /// <summary>One compiled <c>fx_modifiers</c> row group: optional table condition, plain target stat IDs, and scale.</summary>
+    public sealed record TableEntry(Func<Subject, State>? Condition, string[] Targets, double Scale);
 
-    public static State Of(string statId, in Subject subject) =>
-        ParsedConditions.GetOrAdd(statId, ParseCondition)(subject);
+    sealed class ConditionSet(IReadOnlyDictionary<string, TableEntry>? table)
+    {
+        public readonly IReadOnlyDictionary<string, TableEntry>? Table = table;
+        public readonly ConcurrentDictionary<string, Func<Subject, State>> Parsed = new(StringComparer.Ordinal);
+        public Func<Subject, State> Resolve(string statId) =>
+            !DedicatedConsumers.Contains(statId) && Table is not null && Table.TryGetValue(statId, out var entry)
+                && entry.Condition is { } condition
+                ? WithNamedState(statId, condition) : ParseCondition(statId);
+    }
+
+    sealed record OverlayEntry(string? Owner, IReadOnlyList<GameServer.Storage.GameDataStore.FxModifierRow> Rows,
+        (string Key, double Seconds)[] ExtraWindows);
+    sealed record CachedLeagueConditions(long Revision, ConditionSet Set);
+
+    static readonly object TableGate = new();
+    static IReadOnlyList<GameServer.Storage.GameDataStore.FxModifierRow> _baseRows = [];
+    static (string Key, double Seconds)[] _baseWindows = [];
+    static readonly List<OverlayEntry> _overlays = [];
+    static int _hasOverlays;
+    static long _tableRevision;
+    static ConditionSet _baseConditions = new(null);
+    static CachedLeagueConditions? _globalConditions;
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<LeagueRuntime, CachedLeagueConditions> _leagueConditions = new();
+
+    public static bool HasOverlays => Volatile.Read(ref _hasOverlays) != 0;
+    public static long TableRevision => Volatile.Read(ref _tableRevision);
+
+    /// <summary>How many stats the active table decides the condition of, and how many it gives plain target stats for.</summary>
+    public static (int Conditions, int Targets) TableCounts
+    {
+        get
+        {
+            var table = ActiveConditions().Table;
+            return table is null ? (0, 0) : (table.Values.Count(e => e.Condition is not null), table.Values.Count(e => e.Targets.Length > 0));
+        }
+    }
+
+    static ConditionSet ActiveConditions()
+    {
+        if (Volatile.Read(ref _hasOverlays) == 0) return Volatile.Read(ref _baseConditions);
+        var league = GameEvents.CurrentLeague();
+        long rev = Volatile.Read(ref _tableRevision);
+        if (league is null)
+        {
+            var cached = Volatile.Read(ref _globalConditions);
+            if (cached is not null && cached.Revision == rev) return cached.Set;
+        }
+        else if (_leagueConditions.TryGetValue(league, out var cached) && cached.Revision == rev)
+        {
+            return cached.Set;
+        }
+        lock (TableGate)
+        {
+            rev = _tableRevision;
+            if (_overlays.Count == 0) return _baseConditions;
+            if (league is null)
+            {
+                if (_globalConditions is { } existing && existing.Revision == rev) return existing.Set;
+                var built = new ConditionSet(CompileTable(MatchingLayersLocked(null), strict: false));
+                Volatile.Write(ref _globalConditions, new(rev, built));
+                return built;
+            }
+            if (_leagueConditions.TryGetValue(league, out var lExisting) && lExisting.Revision == rev)
+                return lExisting.Set;
+            var lBuilt = new ConditionSet(CompileTable(MatchingLayersLocked(league), strict: false));
+            _leagueConditions.AddOrUpdate(league, new(rev, lBuilt));
+            return lBuilt;
+        }
+    }
+
+    static IEnumerable<IReadOnlyList<GameServer.Storage.GameDataStore.FxModifierRow>> MatchingLayersLocked(LeagueRuntime? league)
+    {
+        if (_baseRows.Count > 0) yield return _baseRows;
+        foreach (var entry in _overlays)
+            if (string.IsNullOrEmpty(entry.Owner) || GameData.AppliesToOwner(entry.Owner, league))
+                yield return entry.Rows;
+    }
+
+    /// <summary>Loads <c>fx_modifiers</c> rows from <c>world.db</c> and publishes the base condition table.</summary>
+    public static void LoadTable(IReadOnlyList<GameServer.Storage.GameDataStore.FxModifierRow> rows)
+    {
+        var baseWindows = new List<(string Key, double Seconds)>();
+        var compiled = rows.Count == 0 ? null : CompileTable([rows], strict: false, collectWindows: baseWindows);
+        ApplyBaseTable(rows, compiled, baseWindows);
+    }
+
+    internal static (Dictionary<string, TableEntry>? Table, List<(string Key, double Seconds)> Windows) ValidateAndCompileBase(
+        IReadOnlyList<GameServer.Storage.GameDataStore.FxModifierRow> rows)
+    {
+        var baseWindows = new List<(string Key, double Seconds)>();
+        var compiled = rows.Count == 0 ? null : CompileTable([rows], strict: true, collectWindows: baseWindows);
+        return (compiled, baseWindows);
+    }
+
+    internal static void ApplyBaseTable(
+        IReadOnlyList<GameServer.Storage.GameDataStore.FxModifierRow> rows,
+        Dictionary<string, TableEntry>? compiled,
+        List<(string Key, double Seconds)> baseWindows)
+    {
+        var rowSnapshot = rows.Count == 0 ? [] : rows.ToArray();
+        var winSnapshot = baseWindows.Count == 0 ? [] : baseWindows.ToArray();
+        lock (TableGate)
+        {
+            _baseRows = rowSnapshot;
+            _baseWindows = winSnapshot;
+            Volatile.Write(ref _baseConditions, new(compiled));
+            RebuildExtraWindowsLocked();
+            Volatile.Write(ref _globalConditions, null);
+            Interlocked.Increment(ref _tableRevision);
+        }
+    }
+
+    internal static void ResetOverlays()
+    {
+        lock (TableGate)
+        {
+            _baseRows = [];
+            _baseWindows = [];
+            _overlays.Clear();
+            Volatile.Write(ref _baseConditions, new(null));
+            Volatile.Write(ref _globalConditions, null);
+            _leagueConditions.Clear();
+            Interlocked.Increment(ref _tableRevision);
+            Volatile.Write(ref _hasOverlays, 0);
+            global::RecentEvents.ReplaceTableExtraWindows([]);
+        }
+    }
+
+    static void RebuildExtraWindowsLocked()
+    {
+        if (_baseWindows.Length == 0 && _overlays.Count == 0)
+        {
+            global::RecentEvents.ReplaceTableExtraWindows([]);
+            return;
+        }
+        var windows = new List<(string Key, double Seconds)>(_baseWindows);
+        foreach (var entry in _overlays)
+            if (entry.ExtraWindows.Length > 0)
+                windows.AddRange(entry.ExtraWindows);
+        global::RecentEvents.ReplaceTableExtraWindows(windows);
+    }
+
+    /// <summary>Adds mod-provided <c>fx_modifiers</c> rows overriding base rows; disposing removes them cleanly.</summary>
+    public static IDisposable AddOverlay(IReadOnlyList<GameServer.Storage.GameDataStore.FxModifierRow> rows) =>
+        AddOverlay("", rows);
+
+    /// <summary>Adds mod-provided <c>fx_modifiers</c> rows scoped to <paramref name="owner"/> via <see cref="GameEventOwners.Own"/>.</summary>
+    public static IDisposable AddOverlay(string owner, IReadOnlyList<GameServer.Storage.GameDataStore.FxModifierRow> rows)
+    {
+        if (rows.Count == 0) return EmptyDisposable.Instance;
+        var snapshot = rows.ToArray();
+        var overlayWindows = new List<(string Key, double Seconds)>();
+        _ = CompileTable([snapshot], strict: false, collectWindows: overlayWindows);
+        var entry = new OverlayEntry(string.IsNullOrWhiteSpace(owner) ? null : owner, snapshot, [.. overlayWindows]);
+        lock (TableGate)
+        {
+            _overlays.Add(entry);
+            RebuildExtraWindowsLocked();
+            Volatile.Write(ref _globalConditions, null);
+            Interlocked.Increment(ref _tableRevision);
+            Volatile.Write(ref _hasOverlays, 1);
+        }
+        var handle = new OverlayHandle(entry);
+        if (!string.IsNullOrWhiteSpace(owner)) GameEventOwners.Own(owner, handle);
+        return handle;
+    }
+
+    sealed class EmptyDisposable : IDisposable
+    {
+        public static readonly EmptyDisposable Instance = new();
+        public void Dispose() { }
+    }
+
+    sealed class OverlayHandle(OverlayEntry entry) : IDisposable
+    {
+        int _disposed;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            lock (TableGate)
+            {
+                if (_overlays.Remove(entry))
+                {
+                    RebuildExtraWindowsLocked();
+                    Volatile.Write(ref _globalConditions, null);
+                    Interlocked.Increment(ref _tableRevision);
+                    Volatile.Write(ref _hasOverlays, _overlays.Count > 0 ? 1 : 0);
+                }
+            }
+        }
+    }
+
+    static Dictionary<string, TableEntry> CompileTable(
+        IEnumerable<IReadOnlyList<GameServer.Storage.GameDataStore.FxModifierRow>> layers,
+        bool strict = false,
+        List<(string Key, double Seconds)>? collectWindows = null)
+    {
+        var table = new Dictionary<string, TableEntry>(StringComparer.Ordinal);
+        foreach (var layer in layers)
+        {
+            foreach (var group in layer.GroupBy(r => r.Stat, StringComparer.Ordinal))
+            {
+                if (DedicatedConsumers.Contains(group.Key)) continue;
+                var first = group.First();
+                var groupWindows = collectWindows is null ? null : new List<(string Key, double Seconds)>();
+                try
+                {
+                    foreach (var row in group)
+                    {
+                        if (!double.IsFinite(row.Scale))
+                            throw new FormatException($"non-finite scale {row.Scale}");
+                        if (row.Scale != first.Scale)
+                            throw new FormatException("inconsistent scale across ord rows");
+                        if (!string.Equals(row.Conditions, first.Conditions, StringComparison.Ordinal))
+                            throw new FormatException("inconsistent conditions across ord rows");
+                    }
+                    Func<Subject, State>? condition = TableCondition(first.Conditions, groupWindows);
+                    if (groupWindows is { Count: > 0 }) collectWindows!.AddRange(groupWindows);
+                    // Later valid layers (mod overlays) overwrite base world.db entries for the same stat.
+                    table[group.Key] = new(condition, [.. group.Where(r => r.CountsAs is not null).Select(r => r.CountsAs!)], first.Scale);
+                }
+                catch (Exception e) when (!strict && e is FormatException or System.Text.Json.JsonException
+                    or InvalidOperationException or KeyNotFoundException or ArgumentOutOfRangeException)
+                {
+                    Console.WriteLine($"[rules] fx_modifiers {first.Stat}: {e.Message}; skipping invalid row group");
+                }
+            }
+        }
+        return table;
+    }
+
+    static Func<Subject, State>? TableCondition(string json, List<(string Key, double Seconds)>? collectWindows = null)
+    {
+        using var document = System.Text.Json.JsonDocument.Parse(json);
+        var parts = document.RootElement.EnumerateArray().ToArray();
+        if (parts.Length == 0) return null;
+        string Word(System.Text.Json.JsonElement part, string name) =>
+            part.TryGetProperty(name, out var word) ? word.GetString() ?? "" : throw new FormatException($"a condition needs \"{name}\"");
+        bool Not(System.Text.Json.JsonElement part) => part.TryGetProperty("not", out var not) && not.GetBoolean();
+        if (parts.All(p => Word(p, "if") == "affected_by"))
+        {
+            if (parts.Any(Not))
+            {
+                if (parts.Length == 1) return TableConditionPart(parts[0]);
+                return CompileAndParts(parts);
+            }
+            string family = string.Join("_and_", parts.Select(p => Word(p, "aura")));
+            if (!IsModelledAura(family)) return static _ => State.NotModelled;
+            return subject => subject.Auras is { } running ? AuraHolds(family, running) ? State.Holds : State.Fails : State.NotModelled;
+        }
+        return parts.Length == 1 ? TableConditionPart(parts[0]) : CompileAndParts(parts);
+
+        Func<Subject, State> CompileAndParts(System.Text.Json.JsonElement[] items)
+        {
+            var predicates = new Func<Subject, State>[items.Length];
+            for (int i = 0; i < items.Length; i++)
+                predicates[i] = TableConditionPart(items[i]);
+            return subject =>
+            {
+                var combined = State.None;
+                for (int i = 0; i < predicates.Length; i++)
+                {
+                    var state = predicates[i](subject);
+                    if (state is State.Fails) return State.Fails;
+                    combined = And(combined, state);
+                }
+                return combined;
+            };
+        }
+
+        Func<Subject, State> TableConditionPart(System.Text.Json.JsonElement part)
+        {
+            bool negated = Not(part);
+            string kind = Word(part, "if");
+            switch (kind)
+            {
+                case "state":
+                    string key = part.TryGetProperty("key", out var exact) ? exact.GetString() ?? "" : "_" + Word(part, "is");
+                    if (key is "_while_not_low_mana" or "_while_not_on_low_mana")
+                    {
+                        string alt = key == "_while_not_low_mana" ? "_while_not_on_low_mana" : "_while_not_low_mana";
+                        return subject => subject.Flags is { } flags
+                            && (flags.TryGetValue(key, out bool active) || flags.TryGetValue(alt, out active))
+                            ? active != negated ? State.Holds : State.Fails : State.NotModelled;
+                    }
+                    return subject => subject.Flags is { } flags && flags.TryGetValue(key, out bool active)
+                        ? active != negated ? State.Holds : State.Fails : State.NotModelled;
+                case "recently":
+                    double? within = null;
+                    if (part.TryGetProperty("seconds", out var w))
+                    {
+                        if (w.ValueKind != System.Text.Json.JsonValueKind.Number)
+                            throw new FormatException("condition \"seconds\" must be a number");
+                        double parsedSeconds = w.GetDouble();
+                        if (!double.IsFinite(parsedSeconds) || parsedSeconds <= 0)
+                            throw new FormatException($"condition \"seconds\" must be finite and positive (got {parsedSeconds})");
+                        within = parsedSeconds;
+                    }
+                    string happening = RecentKeyForTable(Word(part, "event"), within, out string recordedAs, collectWindows);
+                    return subject =>
+                    {
+                        if (subject.Recent is not { } recent || subject.KnownRecent is { } known
+                            && !known.Contains(happening) && !known.Contains(recordedAs)) return State.NotModelled;
+                        return recent.Contains(happening) != negated ? State.Holds : State.Fails;
+                    };
+                case "affected_by":
+                    string aura = Word(part, "aura");
+                    if (!IsModelledAura(aura)) return static _ => State.NotModelled;
+                    return subject => subject.Auras is { } running
+                        ? (AuraHolds(aura, running) != negated) ? State.Holds : State.Fails : State.NotModelled;
+                case "weapon":
+                    string weapon = Word(part, "is");
+                    return weapon switch
+                    {
+                        "dual wielding" => subject => subject.DualWield is bool d ? ((d != negated) ? State.Holds : State.Fails) : State.NotModelled,
+                        "shield" => subject => subject.Shield is bool s ? ((s != negated) ? State.Holds : State.Fails) : State.NotModelled,
+                        "two-handed" => subject => subject.TwoHanded is bool t ? ((t != negated) ? State.Holds : State.Fails) : State.NotModelled,
+                        "one-handed" => subject => subject.OneHanded is bool o ? ((o != negated) ? State.Holds : State.Fails) : State.NotModelled,
+                        "empty off hand" => subject => subject.OffHandEmpty is bool e ? ((e != negated) ? State.Holds : State.Fails) : State.NotModelled,
+                        _ => throw new FormatException($"unknown weapon condition \"{weapon}\""),
+                    };
+                default:
+                    throw new FormatException($"unknown condition type \"{kind}\"");
+            }
+        }
+    }
+
+    public static State Of(string statId, in Subject subject)
+    {
+        var set = ActiveConditions();
+        return set.Parsed.GetOrAdd(statId, static (id, from) => from.Resolve(id), set)(subject);
+    }
 
     // Parse the immutable stat id once; the predicate still reads the live subject on every call.
-    static Func<Subject, State> ParseCondition(string statId)
+    static Func<Subject, State> ParseCondition(string statId) => WithNamedState(statId, ParseKnownCondition(statId));
+
+    static Func<Subject, State> WithNamedState(string statId, Func<Subject, State> legacy)
     {
-        var legacy = ParseKnownCondition(statId);
         if (TrailingNamedState(statId) is not { } named) return legacy;
         string prefix = statId[..named.At];
         return subject =>
@@ -1149,6 +1506,27 @@ public static class StatConditions
         new(@"_if_cast_(?<spell>[a-z_]+)_in_past_(?<seconds>\d+)_seconds$", System.Text.RegularExpressions.RegexOptions.Compiled);
 
     public static string CastEventKey(string spell, int seconds) => $"cast_{spell}_past_{seconds}_seconds";
+
+    /// <summary>The key a "recently" condition reads for an event and a window (null or 4: the event's own key). Windows
+    /// beyond 4s register through <see cref="RecentEvents.AlsoWithin"/> so future event records populate them.</summary>
+    public static string RecentKey(string happening, double? seconds, out string recordedAs) =>
+        RecentKeyForTable(happening, seconds, out recordedAs, collectWindows: null);
+
+    static string RecentKeyForTable(string happening, double? seconds, out string recordedAs,
+        List<(string Key, double Seconds)>? collectWindows)
+    {
+        recordedAs = happening;
+        if (seconds is not double within || within == global::RecentEvents.WindowSeconds) return happening;
+        if (happening == "crit" && within == global::RecentEvents.EightSecondWindow) return recordedAs = Crit8Seconds;
+        if (happening.StartsWith("cast_", StringComparison.Ordinal) && within == Math.Round(within)
+            && within is > 0 and <= int.MaxValue)
+            return recordedAs = CastEventKey(happening["cast_".Length..], (int)within);
+        if (collectWindows is null)
+            return global::RecentEvents.AlsoWithin(happening, within);
+        string derived = global::RecentEvents.WithinKey(happening, within);
+        collectWindows.Add((happening, within));
+        return derived;
+    }
 
     public static bool TryRecentCast(string statId, out string spell, out int seconds)
     {

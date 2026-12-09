@@ -181,8 +181,60 @@ public static class AuraCatalog
         PerAuraEffectPctFor(aura.EffectId, sources);
 
     /// <summary>One aura's own named effect term from the caster's raw sources, by effect id.</summary>
-    public static int PerAuraEffectPctFor(string effectId, IReadOnlyDictionary<uint, int> sources) =>
-        PerAuraEffectStats.TryGetValue(Family(effectId), out uint key) ? sources.GetValueOrDefault(key) : 0;
+    public static int PerAuraEffectPctFor(string effectId, IReadOnlyDictionary<uint, int> sources)
+    {
+        string family = Family(effectId);
+        long effect = PerAuraEffectStats.TryGetValue(family, out uint key) ? sources.GetValueOrDefault(key) : 0;
+        var table = GameData.HasFxOverlays ? AuraEffectTableFor(GameEvents.CurrentLeague()) : Volatile.Read(ref _tableEffectStats);
+        if (table.TryGetValue(family, out var more))
+            foreach (uint stat in more) effect += sources.GetValueOrDefault(stat);
+        return ActorScale.Saturate(effect);
+    }
+
+    static IReadOnlyDictionary<string, uint[]> _tableEffectStats = new Dictionary<string, uint[]>(StringComparer.Ordinal);
+    sealed record AuraOverlayCache(IReadOnlyList<(string Family, string Stat)> Rows, IReadOnlyDictionary<string, uint[]> Table);
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<LeagueRuntime, AuraOverlayCache> _leagueAuraCache = new();
+    static AuraOverlayCache? _globalAuraCache;
+
+    static IReadOnlyDictionary<string, uint[]> BuildEffectTable(IReadOnlyList<(string Family, string Stat)> rows)
+    {
+        if (rows.Count == 0 || Program.Stats is null) return new Dictionary<string, uint[]>(StringComparer.Ordinal);
+        return rows.Where(r => Program.Stats.Key(r.Stat) is not null)
+            .GroupBy(r => r.Family, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Select(r => Program.Stats.Key(r.Stat)!.Value).ToArray(), StringComparer.Ordinal);
+    }
+
+    static IReadOnlyDictionary<string, uint[]> AuraEffectTableFor(LeagueRuntime? league)
+    {
+        var rows = GameData.FxAuraEffectsFor(league);
+        if (league is null)
+        {
+            var cached = Volatile.Read(ref _globalAuraCache);
+            if (cached is not null && ReferenceEquals(cached.Rows, rows)) return cached.Table;
+            var built = BuildEffectTable(rows);
+            Volatile.Write(ref _globalAuraCache, new(rows, built));
+            return built;
+        }
+        if (_leagueAuraCache.TryGetValue(league, out var lCached) && ReferenceEquals(lCached.Rows, rows))
+            return lCached.Table;
+        var lBuilt = BuildEffectTable(rows);
+        _leagueAuraCache.AddOrUpdate(league, new(rows, lBuilt));
+        return lBuilt;
+    }
+
+    /// <summary>Loads <c>fx_aura_effects</c> when game data opens or reloads: per aura/buff family, the character's
+    /// stats that serve as its dedicated increased effect.</summary>
+    public static void LoadEffectTable(IReadOnlyList<(string Family, string Stat)> rows)
+    {
+        var table = BuildEffectTable(rows);
+        Volatile.Write(ref _tableEffectStats, table);
+        if (rows.Count == 0)
+        {
+            Volatile.Write(ref _globalAuraCache, null);
+            _leagueAuraCache.Clear();
+        }
+        if (table.Count > 0) Console.WriteLine($"[rules] {table.Count} aura(s) with an effect stat of their own from the fx tables");
+    }
 
     /// <summary>The reservation exemption input by effect name. Preserve the derived key for mod-defined families.</summary>
     public static uint NoManaReservationStat(string effectId)
@@ -586,14 +638,10 @@ public static class AuraCatalog
         int extraEffectPct = 0)
     {
         if (!(name is var key)) return 0;
-        auraEffectPct = aura.ExternalEffectPct ?? auraEffectPct;
-        // The aura's own named effect, stamped at reconcile: it joins the generic effect here, the one place
-        // every aura stat scales through, so Bonus, RawStats, ResistanceStats, Pride and Flesh and Stone all
-        // read it without a second lookup. ExternalEffectPct never carries it (the stamps add only the generic
-        // effect plus support), so it is added once, never twice.
-        auraEffectPct += aura.PerAuraEffectPct;
-        if (!skills.IsAura(aura.Effect)) auraEffectPct = 0;
-        auraEffectPct += extraEffectPct;
+        // Generic aura effect (ExternalEffectPct / player auraEffectPct) scales Aura skills only; dedicated
+        // per-skill buff effect stats (PerAuraEffectPct from fx_aura_effects and caller extraEffectPct) always apply.
+        auraEffectPct = skills.IsAura(aura.Effect) ? (aura.ExternalEffectPct ?? auraEffectPct) : 0;
+        auraEffectPct += aura.PerAuraEffectPct + extraEffectPct;
         int value = EffectStats(aura, skills).FirstOrDefault(kv => kv.Item1 == key).Item2;
         // PoB ModStore.ScaleAddList truncates these integer defence-aura stats before character-wide scaling.
         // Decimal preserves the exact hundredths from the integer aura-effect percentage.

@@ -1638,7 +1638,8 @@ public static class GameEvents
 
         public ItemLeagueScope(Player player)
         {
-            if (ItemExtraMods.Any || ItemModsWire.Any || GemLevelStats.Any || Quantities.HasOverrides)
+            if (ItemExtraMods.Any || ItemModsWire.Any || GemLevelStats.Any || Quantities.HasOverrides
+                || GameData.HasFxOverlays || StatConditions.HasOverlays)
             {
                 var current = CurrentLeague();
                 if (current is null || !ReferenceEquals(current, Program.LeagueFor(player)))

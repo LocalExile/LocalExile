@@ -1,20 +1,25 @@
 public static partial class Game
 {
     // Each charge type's flag names, made once: built per lookup they were ~20 strings an item-stat lookup.
-    static readonly Dictionary<ChargeType, (string None, string YouHaveNone, string Any, string AtMaximum)> ChargeFlagNames =
+    static readonly Dictionary<ChargeType, (string None, string YouHaveNone, string Any, string AtMaximum, string AtMax, string AtMinimum)> ChargeFlagNames =
         Charges.Types.ToDictionary(type => type, type => Charges.Name(type) is var name
             ? ($"_while_no_{name}_charges", $"_while_you_have_no_{name}_charges", $"_while_have_any_{name}_charges",
-                $"_while_at_maximum_{name}_charges")
+                $"_while_at_maximum_{name}_charges", $"_while_at_max_{name}_charges", $"_while_at_minimum_{name}_charges")
             : default);
 
     static void SetChargeConditionFlags(Dictionary<string, bool> flags, ChargeType type,
-        int effective, int maximum, bool converted, bool alive, bool countsAsMaximum = false)
+        int effective, int maximum, bool converted, bool alive, bool countsAsMaximum = false, int minimum = 0)
     {
         var names = ChargeFlagNames[type];
         int standard = countsAsMaximum && maximum >= 0 ? maximum : (converted ? 0 : effective);
         flags[names.None] = flags[names.YouHaveNone] = alive && standard == 0;
         flags[names.Any] = alive && standard > 0;
-        flags[names.AtMaximum] = alive && StandardChargesAtMaximum(effective, maximum, converted, countsAsMaximum);
+        bool atMax = alive && StandardChargesAtMaximum(effective, maximum, converted, countsAsMaximum);
+        flags[names.AtMaximum] = flags[names.AtMax] = atMax;
+        int clampedMin = maximum >= 0 ? Math.Clamp(minimum, 0, maximum) : Math.Max(0, minimum);
+        flags[names.AtMinimum] = alive && (countsAsMaximum
+            ? maximum >= 0 && maximum == clampedMin
+            : !converted && maximum >= 0 && Math.Min(effective, maximum) == clampedMin);
     }
 
     static bool StandardChargesAtMaximum(int effective, int maximum, bool converted, bool countsAsMaximum) =>
@@ -32,7 +37,7 @@ public static partial class Game
         {
             var limits = ChargeMaxima.LimitsOf(type, get, state.Held(type));
             SetChargeConditionFlags(flags, type, state.Effective(type, limits), limits.Maximum,
-                Get(Charges.ConversionFlag(type)) != 0, player.PlayerLife > 0, ChargeScaling.CountsAsMaximum(type, get));
+                Get(Charges.ConversionFlag(type)) != 0, player.PlayerLife > 0, ChargeScaling.CountsAsMaximum(type, get), limits.Minimum);
         }
         return flags;
     }

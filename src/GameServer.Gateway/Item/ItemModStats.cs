@@ -331,6 +331,9 @@ public static class ItemModStats
         return (stats.GetValueOrDefault(first), stats.GetValueOrDefault(second));
     }
 
+    /// <summary>All cached local stats for <paramref name="item"/> without allocating a defensive copy.</summary>
+    public static IReadOnlyDictionary<uint, int> LocalReadOnly(Item item, ModCatalog mods) => LocalCached(item, mods);
+
     static Dictionary<uint, int> LocalCached(Item item, ModCatalog mods)
     {
         // A replacement game supplies a new rule generation. Weak keys let its old load context be collected.

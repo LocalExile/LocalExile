@@ -131,6 +131,141 @@ public sealed class GameDataStore : IDisposable
         }
     }
 
+    bool ColumnExists(string table, string column)
+    {
+        using var command = Command($"SELECT 1 FROM pragma_table_info('{table}') WHERE name = '{column}'");
+        return command.ExecuteScalar() is not null;
+    }
+
+    /// <summary>One <c>fx_modifiers</c> row that has conditions or a plain stat to count onto (<see cref="StatConditions"/>).</summary>
+    public sealed record FxModifierRow(string Stat, int Ord, double Scale, string Conditions, string? CountsAs);
+
+    /// <summary>The enabled <c>fx_modifiers</c> rows with conditions or a <c>counts_as</c> target, in order.</summary>
+    public IReadOnlyList<FxModifierRow> LoadFxModifiers()
+    {
+        lock (_gate)
+        {
+            if (!ColumnExists("fx_modifiers", "counts_as")) return [];
+            using var command = Command("SELECT stat, ord, scale, conditions, counts_as FROM fx_modifiers " +
+                "WHERE enabled = 1 AND target = 'self' AND per IS NULL AND (counts_as IS NOT NULL OR conditions <> '[]') ORDER BY stat, ord");
+            using var reader = command.ExecuteReader();
+            var result = new List<FxModifierRow>();
+            while (reader.Read())
+                result.Add(new(reader.GetString(0), reader.GetInt32(1), reader.GetDouble(2), reader.GetString(3),
+                    reader.IsDBNull(4) ? null : reader.GetString(4)));
+            return result;
+        }
+    }
+
+    /// <summary>One <c>fx_modifiers</c> row whose stat counts once per something the character has (<see cref="ChargeEffects"/>).</summary>
+    public sealed record FxPerRow(string Stat, int Ord, string Target, double Scale, string Per);
+
+    /// <summary>The enabled <c>fx_modifiers</c> rows with a <c>per</c> object, in order.</summary>
+    public IReadOnlyList<FxPerRow> LoadFxPerRows()
+    {
+        lock (_gate)
+        {
+            if (!ColumnExists("fx_modifiers", "per")) return [];
+            using var command = Command("SELECT stat, ord, quantity, scale, per FROM fx_modifiers " +
+                "WHERE enabled = 1 AND per IS NOT NULL ORDER BY stat, ord");
+            using var reader = command.ExecuteReader();
+            var result = new List<FxPerRow>();
+            while (reader.Read())
+                result.Add(new(reader.GetString(0), reader.GetInt32(1), reader.GetString(2), reader.GetDouble(3), reader.GetString(4)));
+            return result;
+        }
+    }
+
+    /// <summary>One <c>fx_modifiers</c> row mapping an area stat to an actor stat (<c>enemies_area</c> or <c>players_area</c>).</summary>
+    public sealed record FxAreaStatRow(string Stat, string TargetStat, double Scale);
+
+    /// <summary>The enabled <c>fx_modifiers</c> rows whose target is the area's monsters (<c>enemies_area</c>), in order.</summary>
+    public IReadOnlyList<FxAreaStatRow> LoadFxAreaMonsterRows() => LoadFxAreaRows("enemies_area");
+
+    /// <summary>The enabled <c>fx_modifiers</c> rows whose target is the area's players (<c>players_area</c>), in order.</summary>
+    public IReadOnlyList<FxAreaStatRow> LoadFxAreaPlayerRows() => LoadFxAreaRows("players_area");
+
+    IReadOnlyList<FxAreaStatRow> LoadFxAreaRows(string target)
+    {
+        lock (_gate)
+        {
+            if (!TableExists("fx_modifiers")) return [];
+            using var command = Command("SELECT stat, quantity, scale FROM fx_modifiers WHERE enabled = 1 AND target = $target ORDER BY stat, ord");
+            command.Parameters.AddWithValue("$target", target);
+            using var reader = command.ExecuteReader();
+            var result = new List<FxAreaStatRow>();
+            while (reader.Read()) result.Add(new(reader.GetString(0), reader.GetString(1), reader.GetDouble(2)));
+            return result;
+        }
+    }
+
+    /// <summary>One <c>fx_aliases</c> row: a stat that also counts as another stat unconditionally.</summary>
+    public sealed record FxAliasRow(string Stat, string CountsAs, double Scale);
+
+    /// <summary>The enabled <c>fx_aliases</c> rows, in order.</summary>
+    public IReadOnlyList<FxAliasRow> LoadFxAliases()
+    {
+        lock (_gate)
+        {
+            if (!TableExists("fx_aliases")) return [];
+            using var command = Command("SELECT stat, counts_as, scale FROM fx_aliases WHERE enabled = 1 ORDER BY stat, ord");
+            using var reader = command.ExecuteReader();
+            var result = new List<FxAliasRow>();
+            while (reader.Read()) result.Add(new(reader.GetString(0), reader.GetString(1), reader.GetDouble(2)));
+            return result;
+        }
+    }
+
+    /// <summary>One <c>fx_per_attribute</c> row: a stat that grants another stat per group of attribute points.</summary>
+    public sealed record FxPerAttributeRow(string Stat, string CountsAs, string Attribute, int Every, double Scale);
+
+    /// <summary>The enabled <c>fx_per_attribute</c> rows, in order.</summary>
+    public IReadOnlyList<FxPerAttributeRow> LoadFxPerAttribute()
+    {
+        lock (_gate)
+        {
+            if (!TableExists("fx_per_attribute")) return [];
+            using var command = Command("SELECT stat, counts_as, attribute, every, scale FROM fx_per_attribute WHERE enabled = 1 ORDER BY stat, ord");
+            using var reader = command.ExecuteReader();
+            var result = new List<FxPerAttributeRow>();
+            while (reader.Read())
+                result.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetInt32(3), reader.GetDouble(4)));
+            return result;
+        }
+    }
+
+    /// <summary>One <c>fx_item_local</c> row: a local item stat projected onto a character stat while worn in <paramref name="Slot"/>.</summary>
+    public sealed record FxItemLocalRow(string Stat, string Slot, string CountsAs, double Scale);
+
+    /// <summary>The enabled <c>fx_item_local</c> rows, in order.</summary>
+    public IReadOnlyList<FxItemLocalRow> LoadFxItemLocal()
+    {
+        lock (_gate)
+        {
+            if (!TableExists("fx_item_local")) return [];
+            using var command = Command("SELECT stat, slot, counts_as, scale FROM fx_item_local WHERE enabled = 1 ORDER BY stat, ord");
+            using var reader = command.ExecuteReader();
+            var result = new List<FxItemLocalRow>();
+            while (reader.Read())
+                result.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetDouble(3)));
+            return result;
+        }
+    }
+
+    /// <summary>The <c>fx_aura_effects</c> rows (an aura or buff family paired with a character effect stat), in order.</summary>
+    public IReadOnlyList<(string Family, string Stat)> LoadFxAuraEffects()
+    {
+        lock (_gate)
+        {
+            if (!TableExists("fx_aura_effects")) return [];
+            using var command = Command("SELECT family, stat FROM fx_aura_effects ORDER BY family, ord");
+            using var reader = command.ExecuteReader();
+            var result = new List<(string, string)>();
+            while (reader.Read()) result.Add((reader.GetString(0), reader.GetString(1)));
+            return result;
+        }
+    }
+
     public IReadOnlyList<ModStatOverride> LoadModRanges()
     {
         lock (_gate)

@@ -94,7 +94,10 @@ public static partial class Game
         gain.Experience = (uint)Math.Clamp(gain.Experience * Math.Max(0, 100 + inc) / 100.0, 0, uint.MaxValue);
     }
 
-    public static Dictionary<uint, int> MapMonsterEffects(MapMods mods)
+    public static Dictionary<uint, int> MapMonsterEffects(MapMods mods) =>
+        MapMonsterEffects(mods, GameData.CurrentLeague());
+
+    internal static Dictionary<uint, int> MapMonsterEffects(MapMods mods, LeagueRuntime? league)
     {
         var extra = mods.MonsterEffectStats();
         if (mods.Get(Stat.MapMonstersStealCharges) is > 0 and var steal)
@@ -207,7 +210,69 @@ public static partial class Game
         Gain(Stat.MapMonstersGainXFrenzyChargesEvery20Seconds, Stat.MapMonstersGainXFrenzyChargesEvery20Seconds);
         Gain(Stat.MapMonstersGainXEnduranceChargesEvery20Seconds, Stat.MapMonstersGainXEnduranceChargesEvery20Seconds);
         Gain(Stat.MapMonstersGainXPowerChargesEvery20Seconds, Stat.MapMonstersGainXPowerChargesEvery20Seconds);
+        foreach (var (map, monster, scale) in TableMonsterPairs(league))
+            if (mods.Get(map) is int value and not 0)
+                extra[monster] = ActorScale.Saturate((long)extra.GetValueOrDefault(monster)
+                    + (scale == 1 ? value : (long)Math.Round(value * scale, MidpointRounding.AwayFromZero)));
         return extra;
+    }
+
+    sealed record TableAreaStats(object Rows, (uint Map, uint Target, double Scale)[] Pairs);
+    static readonly TableAreaStats EmptyTableArea = new(new object(), []);
+    static TableAreaStats _tableMonsterPairs = EmptyTableArea;
+    static TableAreaStats _tablePlayerPairs = EmptyTableArea;
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<LeagueRuntime, TableAreaStats> _leagueMonsterPairs = new();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<LeagueRuntime, TableAreaStats> _leaguePlayerPairs = new();
+
+    static (uint Map, uint Target, double Scale)[] TableMonsterPairs(LeagueRuntime? league) =>
+        TableAreaPairs(GameData.FxAreaMonsterStatsFor(league), league, ref _tableMonsterPairs, _leagueMonsterPairs, "monsters");
+
+    static (uint Map, uint Target, double Scale)[] TablePlayerPairs(LeagueRuntime? league) =>
+        TableAreaPairs(GameData.FxAreaPlayerStatsFor(league), league, ref _tablePlayerPairs, _leaguePlayerPairs, "players");
+
+    static (uint Map, uint Target, double Scale)[] TableAreaPairs(
+        IReadOnlyList<GameServer.Storage.GameDataStore.FxAreaStatRow> rows,
+        LeagueRuntime? league,
+        ref TableAreaStats slot,
+        System.Runtime.CompilerServices.ConditionalWeakTable<LeagueRuntime, TableAreaStats> leagueCache,
+        string label)
+    {
+        if (rows.Count == 0) return [];
+        bool perLeague = GameData.HasFxOverlays && league is not null;
+        var cached = perLeague && leagueCache.TryGetValue(league!, out var lCached) ? lCached : Volatile.Read(ref slot);
+        if (ReferenceEquals(cached.Rows, rows)) return cached.Pairs;
+        var pairs = new List<(uint, uint, double)>();
+        foreach (var row in rows)
+            if (double.IsFinite(row.Scale) && Stats.Key(row.Stat) is uint map && Stats.Key(row.TargetStat) is uint target)
+                pairs.Add((map, target, row.Scale));
+            else Console.WriteLine($"[rules] fx_modifiers {row.Stat}: invalid stat or scale; the area modifier is left out");
+        if (!perLeague && pairs.Count > 0)
+            Console.WriteLine($"[rules] {pairs.Count} area modifier(s) on {label} from the fx tables");
+        var built = new TableAreaStats(rows, [.. pairs]);
+        if (perLeague) leagueCache.AddOrUpdate(league!, built);
+        else Volatile.Write(ref slot, built);
+        return built.Pairs;
+    }
+
+    internal static void AddFxAreaStatsForPlayer(MapMods map, Action<uint, int> add, LeagueRuntime? league)
+    {
+        foreach (var (mapStat, playerStat, scale) in TablePlayerPairs(league))
+            if (map.Get(mapStat) is int value and not 0)
+            {
+                int amount = scale == 1
+                    ? value
+                    : ActorScale.Saturate((long)Math.Round(value * scale, MidpointRounding.AwayFromZero));
+                add(playerStat, amount);
+            }
+    }
+
+    internal static int FxAreaPlayerStat(MapMods map, uint targetStat, LeagueRuntime? league)
+    {
+        long total = 0;
+        foreach (var (mapStat, playerStat, scale) in TablePlayerPairs(league))
+            if (playerStat == targetStat && map.Get(mapStat) is int value and not 0)
+                total += scale == 1 ? value : (long)Math.Round(value * scale, MidpointRounding.AwayFromZero);
+        return ActorScale.Saturate(total);
     }
 
     public static IReadOnlyDictionary<uint, int> MapBossEffects(MapMods mods) => new Dictionary<uint, int>
