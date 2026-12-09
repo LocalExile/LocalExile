@@ -18,7 +18,8 @@ public static class BossKits
     /// </summary>
     public const string BrutusVariety = "Metadata/Monsters/Brute/BossBrute";
     public const double BrutusSpikeRadius = 16, BrutusSpikeDelay = 0.15, BrutusSpikeImpactSeconds = 3.5;
-    public const double BrutusHookRange = 80, BrutusHookMinRange = 30, BrutusSlamRange = 80;
+    internal const int BrutusGroundSlamEffect = 4003;
+    public const double BrutusHookRange = 80, BrutusHookMinRange = 30, BrutusSlamRange = 60;
 
     static uint ProjectileMinimumRangeStat;
     static uint LeapSlamMinimumDistanceStat;
@@ -412,7 +413,16 @@ public static class BossKits
                         Attack = entry.Attack with { Ranged = true, Range = BrutusHookRange },
                         MinRange = BrutusHookMinRange,
                     },
-                    4003 => entry with { Attack = entry.Attack with { Ranged = true, Range = BrutusSlamRange } },
+                    BrutusGroundSlamEffect => entry with
+                    {
+                        Attack = entry.Attack with
+                        {
+                            Ranged = true,
+                            Range = BrutusSlamRange,
+                            AreaRadius = GroundSlamWave.GenericAreaRadius,
+                            StationaryAttack = true,
+                        },
+                    },
                     _ => entry,
                 })];
         if (defaultEffect >= 0 && effects.Contains(defaultEffect) && !IsDamageTakenTrigger(catalog, defaultEffect)) effects = [defaultEffect, .. effects.Where(e => e != defaultEffect)];
