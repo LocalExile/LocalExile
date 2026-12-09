@@ -1420,7 +1420,7 @@ public sealed class DeliriumMirrorEncounter
             var at = player.Layout.Near((centre.X + (int)Math.Round(Math.Cos(a) * radius),
                 centre.Y + (int)Math.Round(Math.Sin(a) * radius)));
             await SpawnMonster(player, variety, level, rarity, at.X, at.Y,
-                mods: rolledMods, extraMods: extra, unrisen: false, log: false,
+                mods: rolledMods, extraMods: extra, unrisen: false, log: GameServer.Core.Diagnostics.ServerTrace.Packets,
                 ownedCurrent: () => _context.Lifetime.IsActive && Current(player) && IsActive(state),
                 owned: (spawnedId, monster) =>
                 {
