@@ -9,6 +9,7 @@ Nothing yet.
 
 ## Partly working
 
+- Effective gem levels cap at 40, costs follow 3.29.1 efficiency order, and Blink/canonical cooldowns share ticks.
 - Socketed gem kills (the player's own, and minion and brand kills) emit incremental `0x00c3` XP when exact client
   math matches, falling back to `0x00bf` otherwise.
 - Icicle Mine variants release their radial or aimed volleys, scale with the detonation chain, and apply their
