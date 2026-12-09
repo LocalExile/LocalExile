@@ -13,8 +13,15 @@ public static partial class Game
         public double Until;
     }
 
-    static int SpiritChargeLimit(int maximum, int perJewel, int jewels) =>
-        (int)Math.Clamp((long)maximum + (long)perJewel * jewels, 0, ushort.MaxValue);
+    static readonly string[] s_spiritChargeMaximumInputs = ["base_max", "per_jewel", "jewels"];
+
+    static int SpiritChargeLimit(int maximum, int perJewel, int jewels)
+    {
+        int code = (int)Math.Clamp((long)maximum + (long)perJewel * jewels, 0, ushort.MaxValue);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.OfDouble("spirit_charge_maximum", code, s_spiritChargeMaximumInputs,
+                [maximum, perJewel, jewels]), 0, ushort.MaxValue);
+    }
 
     static int SpiritChargeLimit(IReadOnlyDictionary<uint, int> stats) =>
         SpiritChargeLimit(stats.GetValueOrDefault(Stat.MaximumSpiritCharges),

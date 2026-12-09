@@ -16,16 +16,28 @@ public static class LifeReservation
         public int Required => (int)Math.Min(int.MaxValue, (long)ItemReserved + SkillRequired);
     }
 
+    static readonly string[] ItemAmountInputs = ["maximum", "item_pct"];
+    static readonly string[] RequiredTotalInputs = ["item_reserved", "skill_required"];
+    static readonly string[] UnreservedInputs = ["maximum", "item_reserved", "skill_required"];
+    static readonly string[] SkillTotalInputs = ["aura_life", "additional"];
+    static readonly string[] EsBonusInputs = ["reserved", "per_hundred"];
+    static readonly string[] ClampedLifeInputs = ["current", "unreserved"];
+
     public static Value Of(CharacterStats.Pools pools, int itemPercent, IEnumerable<AuraCatalog.Aura> auras,
         int additionalSkillReserved = 0)
     {
         int maximum = (int)Math.Min(int.MaxValue, pools.Life);
         int itemReserved = (int)Math.Clamp(Math.Floor(maximum * (long)Math.Max(0, itemPercent) / 100.0),
             0, maximum);
+        if (Quantities.HasOverrides)
+            itemReserved = (int)Math.Clamp(Quantities.OfDouble("life_reservation_item_amount", itemReserved, ItemAmountInputs, [maximum, itemPercent]), 0, maximum);
         int skillRequired = RequiredSkillLife(pools, auras, additionalSkillReserved);
         int required = (int)Math.Min(int.MaxValue, (long)itemReserved + skillRequired);
         int reserved = Math.Min(maximum, required);
-        return new(maximum, itemReserved, skillRequired, reserved, Math.Max(0, maximum - reserved));
+        int unreserved = Math.Max(0, maximum - reserved);
+        if (Quantities.HasOverrides)
+            unreserved = (int)Math.Clamp(Quantities.Of("life_reservation_unreserved", unreserved, UnreservedInputs, [maximum, itemReserved, skillRequired]), 0, int.MaxValue);
+        return new(maximum, itemReserved, skillRequired, reserved, unreserved);
     }
 
     public static Value FromInputs(int maximumLife, int itemPercent, int lifeReservationEfficiencyPct,
@@ -34,12 +46,19 @@ public static class LifeReservation
         int maximum = Math.Max(0, maximumLife);
         int itemReserved = (int)Math.Clamp(Math.Floor(maximum * (long)Math.Max(0, itemPercent) / 100.0),
             0, maximum);
+        if (Quantities.HasOverrides)
+            itemReserved = (int)Math.Clamp(Quantities.OfDouble("life_reservation_item_amount", itemReserved, ItemAmountInputs, [maximum, itemPercent]), 0, maximum);
         var pools = new CharacterStats.Pools(1, (uint)maximum, 0, 0, 0,
             LifeReservationEfficiencyPct: lifeReservationEfficiencyPct);
         int skillRequired = RequiredSkillLife(pools, auras, additionalSkillReserved);
         int required = (int)Math.Min(int.MaxValue, (long)itemReserved + skillRequired);
+        if (Quantities.HasOverrides)
+            required = (int)Math.Clamp(Quantities.Of("life_res_required_total", required, RequiredTotalInputs, [itemReserved, skillRequired]), 0, int.MaxValue);
         int reserved = Math.Min(maximum, required);
-        return new(maximum, itemReserved, skillRequired, reserved, Math.Max(0, maximum - reserved));
+        int unreserved = Math.Max(0, maximum - reserved);
+        if (Quantities.HasOverrides)
+            unreserved = (int)Math.Clamp(Quantities.Of("life_reservation_unreserved", unreserved, UnreservedInputs, [maximum, itemReserved, skillRequired]), 0, int.MaxValue);
+        return new(maximum, itemReserved, skillRequired, reserved, unreserved);
     }
 
     /// <summary>Skill Life reservation, already transferred from Mana by Arrogance/Blood Magic and repriced by the
@@ -48,15 +67,20 @@ public static class LifeReservation
     public static int RequiredSkillLife(CharacterStats.Pools pools, IEnumerable<AuraCatalog.Aura> auras,
         int additionalSkillReserved = 0)
     {
-        return (int)Math.Clamp((long)AuraCatalog.RequiredLife(pools, auras) + additionalSkillReserved,
-            0, int.MaxValue);
+        int auraLife = AuraCatalog.RequiredLife(pools, auras);
+        int code = (int)Math.Clamp((long)auraLife + additionalSkillReserved, 0, int.MaxValue);
+        return !Quantities.HasOverrides ? code : (int)Math.Clamp(Quantities.Of("life_res_skill_total", code, SkillTotalInputs, [auraLife, additionalSkillReserved]), 0, int.MaxValue);
     }
 
     public static int EnergyShield(int reserved, int perHundred)
     {
-        return perHundred == 0 ? 0 : (int)Math.Clamp((long)(reserved / 100) * perHundred, int.MinValue, int.MaxValue);
+        int code = perHundred == 0 ? 0 : (int)Math.Clamp((long)(reserved / 100) * perHundred, int.MinValue, int.MaxValue);
+        return !Quantities.HasOverrides ? code : (int)Math.Clamp(Quantities.Of("life_reservation_es_bonus", code, EsBonusInputs, [reserved, perHundred]), int.MinValue, int.MaxValue);
     }
 
-    public static uint Clamp(uint current, Value value) =>
-        current == 0 ? 0 : Math.Min(current, (uint)Math.Max(0, value.Unreserved));
+    public static uint Clamp(uint current, Value value)
+    {
+        uint code = current == 0 ? 0 : Math.Min(current, (uint)Math.Max(0, value.Unreserved));
+        return !Quantities.HasOverrides ? code : (uint)Math.Clamp(Quantities.Of("life_res_clamped_life", code, ClampedLifeInputs, [current, value.Unreserved]), 0, uint.MaxValue);
+    }
 }

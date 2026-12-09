@@ -19,14 +19,21 @@ public static class IncomingAilmentEffects
 
     public static bool Expands(uint stat) => Expanded.Contains(stat);
 
+    static readonly string[] s_incomingPoisonPerStackBonusInputs = ["per_stack", "stacks", "cap"];
+
     public static Dictionary<uint, int> Expand(Func<uint, int> get, int stacks)
     {
         var added = new Dictionary<uint, int>();
         if (stacks <= 0) return added;
+        bool hasOverrides = Quantities.HasOverrides;
         foreach (var rule in PerPoison)
         {
-            long value = (long)get(rule.Stat) * stacks;
+            int perStack = get(rule.Stat);
+            long value = (long)perStack * stacks;
             if (rule.Cap is int cap) value = Math.Min(value, cap);
+            if (hasOverrides)
+                value = (long)Quantities.OfDouble("incoming_poison_per_stack_bonus", value, s_incomingPoisonPerStackBonusInputs,
+                    [perStack, stacks, rule.Cap ?? 0]);
             if (value != 0)
                 added[rule.Target] = (int)Math.Clamp(added.GetValueOrDefault(rule.Target) + value,
                     int.MinValue, int.MaxValue);

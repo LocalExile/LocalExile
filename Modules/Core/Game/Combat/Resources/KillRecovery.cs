@@ -22,18 +22,47 @@ public readonly record struct KillRecovery(int Life, int LifePct, int Mana, int 
     // The Recovery Mastery's "X% chance to Recover all Life when you Kill an Enemy".
     public int FullLifeChance { get; init; }
 
+    static readonly string[] GainedOnKillInputs = ["base", "per_level", "level", "allowed"];
+    static readonly string[] PctOnKillInputs = ["percent", "allowed"];
+    static readonly string[] ManaGainedInputs = ["base", "per_level", "level"];
+    static readonly string[] ManaPctInputs = ["recover_pct", "max_mana_pct"];
+
     public static KillRecovery From(Func<uint, int> get, int level) => From(get, level, null);
 
     internal static KillRecovery From(Func<uint, int> get, int level, ItemEffectRules? rules)
     {
         bool life = !LifeRecovery.NonLeechBlocked(get), shield = get(Stat.CannotRecoverEnergyShield) == 0;
-        var (flatLife, lifePct, mana, manaPct, es, esPct) = rules != null ? rules.RecoveryOnKill(get, level, life, shield) : (
-            ActorScale.Saturate(get(Stat.BaseLifeGainedOnEnemyDeath) + (long)get(Stat.LifeGainedOnEnemyDeathPerLevel) * level),
-            life ? get(Stat.RecoverPctMaximumLifeOnKill) : 0,
-            get(Stat.BaseManaGainedOnEnemyDeath) + get(Stat.ManaGainedOnEnemyDeathPerLevel) * level,
-            get(Stat.RecoverPctMaximumManaOnKill) + get(Stat.MaximumManaPctGainedOnKill),
-            shield ? get(Stat.BaseEnergyShieldGainedOnEnemyDeath) + get(Stat.EnergyShieldGainedOnEnemyDeathPerLevel) * level : 0,
-            shield ? get(Stat.RecoverEnergyShieldPctOnKill) : 0);
+        int flatLife, lifePct, mana, manaPct, es, esPct;
+        if (rules != null)
+        {
+            (flatLife, lifePct, mana, manaPct, es, esPct) = rules.RecoveryOnKill(get, level, life, shield);
+            if (!life) flatLife = Math.Min(0, flatLife);
+        }
+        else
+        {
+            int lifeBase = get(Stat.BaseLifeGainedOnEnemyDeath), lifePerLvl = get(Stat.LifeGainedOnEnemyDeathPerLevel);
+            flatLife = ActorScale.Saturate(lifeBase + (long)lifePerLvl * level);
+            flatLife = life ? flatLife : Math.Min(0, flatLife);
+            int rawLifePct = get(Stat.RecoverPctMaximumLifeOnKill);
+            lifePct = life ? rawLifePct : 0;
+            int manaBase = get(Stat.BaseManaGainedOnEnemyDeath), manaPerLvl = get(Stat.ManaGainedOnEnemyDeathPerLevel);
+            mana = manaBase + manaPerLvl * level;
+            int recManaPct = get(Stat.RecoverPctMaximumManaOnKill), maxManaPct = get(Stat.MaximumManaPctGainedOnKill);
+            manaPct = recManaPct + maxManaPct;
+            int esBase = get(Stat.BaseEnergyShieldGainedOnEnemyDeath), esPerLvl = get(Stat.EnergyShieldGainedOnEnemyDeathPerLevel);
+            es = shield ? esBase + esPerLvl * level : 0;
+            int rawEsPct = get(Stat.RecoverEnergyShieldPctOnKill);
+            esPct = shield ? rawEsPct : 0;
+            if (Quantities.HasOverrides)
+            {
+                flatLife = (int)Math.Clamp(Quantities.Of("life_gained_on_kill", flatLife, GainedOnKillInputs, [lifeBase, lifePerLvl, level, life ? 1 : 0]), int.MinValue, int.MaxValue);
+                lifePct = (int)Math.Clamp(Quantities.Of("life_%_recovered_on_kill", lifePct, PctOnKillInputs, [rawLifePct, life ? 1 : 0]), int.MinValue, int.MaxValue);
+                mana = (int)Math.Clamp(Quantities.Of("mana_gained_on_kill", mana, ManaGainedInputs, [manaBase, manaPerLvl, level]), int.MinValue, int.MaxValue);
+                manaPct = (int)Math.Clamp(Quantities.Of("mana_%_recovered_on_kill", manaPct, ManaPctInputs, [recManaPct, maxManaPct]), int.MinValue, int.MaxValue);
+                es = (int)Math.Clamp(Quantities.Of("energy_shield_gained_on_kill", es, GainedOnKillInputs, [esBase, esPerLvl, level, shield ? 1 : 0]), int.MinValue, int.MaxValue);
+                esPct = (int)Math.Clamp(Quantities.Of("energy_shield_%_recovered_on_kill", esPct, PctOnKillInputs, [rawEsPct, shield ? 1 : 0]), int.MinValue, int.MaxValue);
+            }
+        }
         var (when, lifeLoss, esLoss) = rules is { HasConditionalKillRecovery: true }
             ? rules.ConditionalRecoveryOnKill(get, life, shield)
             : (new Ailing(life ? get(Stat.LifeGainedOnKillingIgnitedEnemies) : 0,
@@ -49,7 +78,7 @@ public readonly record struct KillRecovery(int Life, int LifePct, int Mana, int 
                 },
                 Math.Max(0, get(Stat.MaximumLifePctLostOnKill)),
                 Math.Max(0, get(Stat.MaximumEnergyShieldPctLostOnKill)));
-        return new(life ? flatLife : Math.Min(0, flatLife), lifePct, mana, manaPct, es, esPct)
+        return new(flatLife, lifePct, mana, manaPct, es, esPct)
         {
             When = when,
             LifeLossPct = lifeLoss,

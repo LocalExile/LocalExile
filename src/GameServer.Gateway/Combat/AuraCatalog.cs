@@ -122,7 +122,21 @@ public static class AuraCatalog
         or "PurityOfLightning" or "Clarity" or "Vitality" or "Precision" or "Haste" or "Determination" or "Grace"
         or "Discipline" or "Anger" or "Hatred" or "Wrath" or "Zealotry" or "Malevolence" or "Envy";
 
-    public static double DistanceEffect(double distance, double radius) => radius > 0 ? Math.Clamp(1 - distance / radius, 0, 1) : 0;
+    static readonly string[] s_auraDistanceEffectInputs = ["distance", "radius"];
+    static readonly string[] s_pridePhysicalMoreInputs = ["min_more", "max_more", "seconds"];
+    static readonly string[] s_reservationEfficiencyFactorInputs = ["fixed", "global_efficiency", "skill_efficiency"];
+    static readonly string[] s_reservationFlatAfterEfficiencyInputs = ["flat_cost", "efficiency"];
+    static readonly string[] s_reservationRequiredTotalInputs = ["flat", "maximum", "percent"];
+    static readonly string[] s_auraCommanderSpeedInputs = ["val", "effect_pct", "more_pct", "sec_more_pct"];
+    static readonly string[] s_auraDefenceScaledStatInputs = ["val", "effect_pct", "more_pct", "sec_more_pct"];
+    static readonly string[] s_auraGeneralScaledStatInputs = ["val", "effect_pct", "more_pct", "sec_more_pct"];
+
+    public static double DistanceEffect(double distance, double radius)
+    {
+        double code = radius > 0 ? Math.Clamp(1 - distance / radius, 0, 1) : 0;
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("aura_distance_effect", code, s_auraDistanceEffectInputs, [distance, radius]);
+    }
 
     /// <summary>Pride's BuffDefinitions row: the enemy debuff, also the player's aura icon.</summary>
     public const ushort PrideBuffRow = 1331;
@@ -273,8 +287,12 @@ public static class AuraCatalog
 
     /// <summary>Pride's ramp: at least <paramref name="min"/> more Physical Damage, reaching
     /// <paramref name="max"/> after 4 seconds in the aura (linear).</summary>
-    public static double PridePhysicalMore(int min, int max, double secondsInAura) =>
-        min + Math.Max(0, max - min) * Math.Clamp(secondsInAura / 4.0, 0, 1);
+    public static double PridePhysicalMore(int min, int max, double secondsInAura)
+    {
+        double code = min + Math.Max(0, max - min) * Math.Clamp(secondsInAura / 4.0, 0, 1);
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("pride_physical_more", code, s_pridePhysicalMoreInputs, [min, max, secondsInAura]);
+    }
 
     /// <summary>Blood Stance's more Physical Hit Damage taken at distance zero, scaled by aura effect.</summary>
     public static int FleshAndStonePhysicalTaken(Aura aura, int auraEffectPct, SkillCatalog skills, StatCatalog stats) =>
@@ -329,20 +347,31 @@ public static class AuraCatalog
 
     public static int Required(uint maximum, int efficiencyPct, IEnumerable<Aura> auras, bool life)
     {
+        bool hasOverrides = Quantities.HasOverrides;
         double flat = 0, percent = 0;
         foreach (var aura in auras)
         {
-            double efficiency = (life ? aura.FixedLifeReservation : aura.FixedManaReservation) ? 1
-                : Math.Max(-99L, (long)efficiencyPct + aura.ReservationEfficiencyPct) / 100.0 + 1;
+            bool isFixed = life ? aura.FixedLifeReservation : aura.FixedManaReservation;
+            double efficiency = isFixed ? 1 : Math.Max(-99L, (long)efficiencyPct + aura.ReservationEfficiencyPct) / 100.0 + 1;
+            if (hasOverrides)
+                efficiency = Quantities.OfDouble("reservation_efficiency_factor", efficiency, s_reservationEfficiencyFactorInputs,
+                    [isFixed ? 1 : 0, efficiencyPct, aura.ReservationEfficiencyPct]);
             var (flatCost, percentCost) = life
                 ? ExplicitLife(aura) ? (aura.LifeFlat, aura.LifePercent) : (aura.ManaFlat, aura.ManaPercent)
                 : (aura.ManaFlat, aura.ManaPercent);
-            flat += Math.Round(flatCost / efficiency, MidpointRounding.AwayFromZero);
+            double flatTerm = Math.Round(flatCost / efficiency, MidpointRounding.AwayFromZero);
+            if (hasOverrides)
+                flatTerm = Quantities.OfDouble("reservation_flat_after_efficiency", flatTerm, s_reservationFlatAfterEfficiencyInputs,
+                    [flatCost, efficiency]);
+            flat += flatTerm;
             // PoB rounds each skill's reserved percent to two decimals before summing it.
             percent += Math.Round(percentCost / 100.0 / efficiency, 2, MidpointRounding.AwayFromZero);
         }
         double reserved = flat + maximum * percent / 100.0;
-        return (int)Math.Clamp(Math.Ceiling(reserved), 0, int.MaxValue);
+        int code = (int)Math.Clamp(Math.Ceiling(reserved), 0, int.MaxValue);
+        return !hasOverrides ? code
+            : (int)Math.Clamp(Quantities.OfDouble("reservation_required_total", code, s_reservationRequiredTotalInputs,
+                [flat, maximum, percent]), 0, int.MaxValue);
     }
 
     static bool ExplicitLife(Aura aura) => aura.LifeFlat != 0 || aura.LifePercent != 0;
@@ -633,8 +662,11 @@ public static class AuraCatalog
     {
         int effect = (aura.ExternalEffectPct ?? auraEffectPct + aura.SupportEffectPct) + aura.PerAuraEffectPct;
         int value = Math.Max(0, aura.CommanderAttackCastSpeedPct);
-        return (int)Math.Clamp((decimal)value * Math.Max(0, 100 + effect)
+        int code = (int)Math.Clamp((decimal)value * Math.Max(0, 100 + effect)
             * (100 + aura.MoreEffectPct) * (100 + aura.SecondaryMoreEffectPct) / 1_000_000m, 0, int.MaxValue);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("aura_commander_speed", code, s_auraCommanderSpeedInputs,
+                [aura.CommanderAttackCastSpeedPct, effect, aura.MoreEffectPct, aura.SecondaryMoreEffectPct]), 0m, int.MaxValue);
     }
 
     private static int Value(SkillCatalog skills, StatCatalog stats, Aura aura, uint name, int auraEffectPct,
@@ -649,13 +681,21 @@ public static class AuraCatalog
         // PoB ModStore.ScaleAddList truncates these integer defence-aura stats before character-wide scaling.
         // Decimal preserves the exact hundredths from the integer aura-effect percentage.
         if (Family(aura.EffectId) is "Discipline" or "Determination" or "Grace" or "TempestShield")
-            return (int)Math.Clamp(decimal.Truncate(value * Math.Max(0m, 100m + auraEffectPct)
+        {
+            int defCode = (int)Math.Clamp(decimal.Truncate(value * Math.Max(0m, 100m + auraEffectPct)
                 * (100 + aura.MoreEffectPct) * (100m + aura.SecondaryMoreEffectPct) / 1_000_000m), int.MinValue, int.MaxValue);
+            return !Quantities.HasOverrides ? defCode
+                : (int)Math.Clamp(Quantities.Of("aura_defence_scaled_stat", defCode, s_auraDefenceScaledStatInputs,
+                    [value, auraEffectPct, aura.MoreEffectPct, aura.SecondaryMoreEffectPct]), int.MinValue, int.MaxValue);
+        }
         double moreFactor = aura.SecondaryMoreEffectPct == 0
             ? (100 + aura.MoreEffectPct) / 10_000.0
             : (100 + aura.MoreEffectPct) * (100 + aura.SecondaryMoreEffectPct) / 1_000_000.0;
-        return (int)Math.Clamp(Math.Round(value * (double)Math.Max(0, 100 + auraEffectPct)
+        int genCode = (int)Math.Clamp(Math.Round(value * (double)Math.Max(0, 100 + auraEffectPct)
             * moreFactor, MidpointRounding.AwayFromZero), int.MinValue, int.MaxValue);
+        return !Quantities.HasOverrides ? genCode
+            : (int)Math.Clamp(Quantities.OfDouble("aura_general_scaled_stat", genCode, s_auraGeneralScaledStatInputs,
+                [value, auraEffectPct, aura.MoreEffectPct, aura.SecondaryMoreEffectPct]), int.MinValue, int.MaxValue);
     }
 
     /// <summary>Boolean/flag buff stats granted by auras (e.g. Purity of Elements ailment immunities) that must not
@@ -671,9 +711,17 @@ public static class AuraCatalog
     {
         if (auraEffectPct == 0 || value == 0 || IsNonScalingBuffStat(stat)) return value;
         if (Family(effectId) is "Discipline" or "Determination" or "Grace" or "TempestShield")
-            return (int)Math.Clamp(decimal.Truncate(value * Math.Max(0m, 100m + auraEffectPct) / 100m), int.MinValue, int.MaxValue);
-        return (int)Math.Clamp(Math.Round(value * Math.Max(0, 100 + auraEffectPct) / 100.0, MidpointRounding.AwayFromZero),
+        {
+            int defCode = (int)Math.Clamp(decimal.Truncate(value * Math.Max(0m, 100m + auraEffectPct) / 100m), int.MinValue, int.MaxValue);
+            return !Quantities.HasOverrides ? defCode
+                : (int)Math.Clamp(Quantities.Of("aura_defence_scaled_stat", defCode, s_auraDefenceScaledStatInputs,
+                    [value, auraEffectPct, 0, 0]), int.MinValue, int.MaxValue);
+        }
+        int genCode = (int)Math.Clamp(Math.Round(value * Math.Max(0, 100 + auraEffectPct) / 100.0, MidpointRounding.AwayFromZero),
             int.MinValue, int.MaxValue);
+        return !Quantities.HasOverrides ? genCode
+            : (int)Math.Clamp(Quantities.OfDouble("aura_general_scaled_stat", genCode, s_auraGeneralScaledStatInputs,
+                [value, auraEffectPct, 0, 0]), int.MinValue, int.MaxValue);
     }
 
     /// <summary>Scales a shared aura's <see cref="CharacterStats.Bonus"/> pool fields by <paramref name="auraEffectPct"/>.</summary>

@@ -37,11 +37,17 @@ public sealed class ImpaleState
         return Store(physicalDamage, now, effectPercent, hits, duration, 1, 0, 0);
     }
 
+    static readonly string[] StoredInputs = ["physical_damage", "stored_share", "effect_percent"];
+    static readonly string[] RemainingHitsInputs = ["hits_left"];
+    static readonly string[] ReflectedInputs = ["stored", "hits_left", "consume_all"];
+
     bool Store(double physicalDamage, double now, int effectPercent, int hits, double duration, int count,
         int ignorePhysicalReductionChance, int overwhelmPhysicalReductionPct)
     {
         if (now < _cannotBeImpaledUntil) return false;
         double stored = physicalDamage * StoredShare * Math.Max(0, 1 + effectPercent / 100.0);
+        if (Quantities.HasOverrides)
+            stored = Quantities.OfDouble("impale_stored_damage", stored, StoredInputs, [physicalDamage, StoredShare, effectPercent]);
         if (!double.IsFinite(stored) || stored <= 0 || hits <= 0 || !double.IsFinite(duration) || duration <= 0) return false;
         for (int i = 0; i < count; i++)
             _stacks.Add((stored, hits, now + duration, ignorePhysicalReductionChance, overwhelmPhysicalReductionPct));
@@ -80,8 +86,11 @@ public sealed class ImpaleState
         for (int i = _stacks.Count - 1; i >= 0; i--)
         {
             var stack = _stacks[i];
+            int nextHits = stack.HitsLeft - 1;
+            if (Quantities.HasOverrides)
+                nextHits = (int)Math.Clamp(Quantities.Of("impale_remaining_hits", nextHits, RemainingHitsInputs, [stack.HitsLeft]), 0, int.MaxValue);
             if (stack.HitsLeft <= 1) _stacks.RemoveAt(i);
-            else _stacks[i] = (stack.Stored, stack.HitsLeft - 1, stack.ExpiresAt,
+            else _stacks[i] = (stack.Stored, nextHits, stack.ExpiresAt,
                 stack.IgnorePhysicalReductionChance, stack.OverwhelmPhysicalReductionPct);
         }
     }
@@ -144,6 +153,8 @@ public sealed class ImpaleState
         {
             var stack = _stacks[i];
             double amount = consumeAll ? stack.Stored * stack.HitsLeft : stack.Stored;
+            if (Quantities.HasOverrides)
+                amount = Quantities.OfDouble("impale_reflected_amount", amount, ReflectedInputs, [stack.Stored, stack.HitsLeft, consumeAll ? 1 : 0]);
             into.Add(new(amount, stack.IgnorePhysicalReductionChance, stack.OverwhelmPhysicalReductionPct));
         }
         if (consumeAll) _stacks.Clear();

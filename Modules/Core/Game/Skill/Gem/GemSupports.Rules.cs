@@ -994,11 +994,15 @@ public static partial class Game
         InflictHallowingFlameLocked(player, m, playerStats, skill, now, seconds);
     }
 
+    static readonly string[] s_hallowingFlameAddedFirePctInputs = ["magnitude_pct"];
+
     internal static void InflictHallowingFlameLocked(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int> playerStats,
         IReadOnlyDictionary<uint, int>? skill, double now, double seconds = 6.0)
     {
         long magnitude = ClusterNotableMechanics.HallowingFlameMagnitudePct(playerStats, skill, player.Pools.BlockChance);
         double pct = 25 * Math.Max(0, 1 + magnitude / 100.0);
+        if (Quantities.HasOverrides)
+            pct = Quantities.OfDouble("hallowing_flame_added_fire_pct", pct, s_hallowingFlameAddedFirePctInputs, [magnitude]);
         double until = now + seconds;
         int cap = 1 + Math.Max(0, playerStats.GetValueOrDefault(Stat.NumberOfAdditionalHallowingFlameAllowed));
 

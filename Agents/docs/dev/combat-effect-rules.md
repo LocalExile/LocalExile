@@ -140,10 +140,10 @@ existing combat handlers. The draft's wider stat catalog, always-on modifiers, a
 
 ## Opt-in quantity formulas (`Formula` and `fx_quantities`)
 
-Pending world update `03_fx_quantities_table.sql` adds `fx_quantities` with 28 live-wired formula definitions, all shipped with `formula = 'code'` so retail combat hot paths pay only the lock-free `Quantities.HasOverrides` branch unless overridden:
+World updates `2026_12_08_014617_fx_quantities_table.sql` (28 initial rows) and pending `01_fx_quantities_core.sql` (330 core rows) ship 358 live-wired formula definitions with `formula = 'code'` so retail combat hot paths pay only the lock-free `Quantities.HasOverrides` / `CoreQuantities.HasOverrides` branch unless overridden across Core damage/progression/accuracy/resistances, character pools/panel stats, item drops/mods, combat hits/ailments/auras/leech/recoup/mana/charges/ward, monsters, flasks/tinctures, totems, traps/mines, and cooldowns:
 
-- `Formula` enforces a parser nesting depth cap (`64`), rejects malformed or overflowing literals with `FormatException`, saturates non-finite or out-of-range `double`-to-`decimal` conversions via `SafeFromDouble`, keeps IEEE-754 division in double-mode formulas (`safe_div` for guarded division), and supports `float32` quantization for native attack-speed parity.
-- `Quantities` compiles formulas once per snapshot, raises `Changed` outside its internal lock, resets cleanly on `GameData.Close()`, and supports league-scoped mod overlays (`Quantities.SetScoped(owner, overrides)` registered with `GameEventOwners.Own`).
+- `Formula` enforces a parser nesting depth cap (`64`), rejects malformed or overflowing literals with `FormatException`, saturates non-finite or out-of-range `double`-to-`decimal` conversions via `SafeFromDouble`, keeps IEEE-754 division in double-mode formulas (`safe_div` for guarded division), and supports `float32` quantization and `cbrt`.
+- `Quantities` compiles formulas once per snapshot, raises `Changed` outside its internal lock, resets cleanly on `GameData.Close()`, and supports league-scoped mod overlays (`Quantities.SetScoped(owner, overrides)` registered with `GameEventOwners.Own`, and `ModFxData` `"fx_quantities"` entries in data-only `fx_rules.json` mods).
 
 ## Modifier and alias tables (`fx_modifiers` and siblings)
 

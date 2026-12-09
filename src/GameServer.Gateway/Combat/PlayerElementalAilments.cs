@@ -189,13 +189,25 @@ public sealed class PlayerElementalAilments
     /// still stops you (wiki Changing Seasons).</summary>
     public double TotalActionFactor(double now, double statReduction) => TotalActionFactor(now, statReduction, 0);
 
+    static readonly string[] s_playerAilmentActionFactorInputs = ["freeze", "chill", "reversed", "stat_reduction", "floor_val", "ceiling_val"];
+    static readonly string[] s_playerAilmentDamageTakenFactorInputs = ["shock_pct", "source_taken_pct", "suppressed"];
+    static readonly string[] s_playerAilmentIgniteDpsInputs = ["fire", "critical", "dmg_final_pct", "burn_pct"];
+    static readonly string[] s_playerAilmentChillModInputs = ["self_pct", "final_pct"];
+    static readonly string[] s_playerAilmentShockModInputs = ["self_pct", "skill_final_pct"];
+    static readonly string[] s_playerAilmentReflectedMagnitudeInputs = ["magnitude", "cap", "self_pct"];
+    static readonly string[] s_playerAilmentSolipsismReductionInputs = ["intel"];
+    static readonly string[] s_playerAilmentSelfDurationFactorInputs = ["use_ignite", "reduction", "abberath_pct"];
+
     public double TotalActionFactor(double now, double statReduction, int groundChill)
     {
         double freeze = unaffectedByFreeze ? 0 : Magnitude(Kind.Freeze, now) * freezeEffect,
             chill = unaffectedByChill || immune[(int)Kind.Chill] || IsProtected(Kind.Chill, now)
                 ? 0 : Math.Max(groundChill, Magnitude(Kind.Chill, now));
         double change = (chillReversed && freeze <= 0 ? chill : -Math.Max(freeze, chillReversed ? 0 : chill)) - statReduction;
-        return Math.Min(actionCeiling, Math.Max(actionFloor, 1 + change / 100));
+        double code = Math.Min(actionCeiling, Math.Max(actionFloor, 1 + change / 100));
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("player_ailment_action_factor", code, s_playerAilmentActionFactorInputs,
+                [freeze, chill, chillReversed ? 1 : 0, statReduction, actionFloor, actionCeiling]);
     }
 
     public double ActionFactor(double now) => TotalActionFactor(now, 0);
@@ -203,9 +215,15 @@ public sealed class PlayerElementalAilments
     // increasedPct: the hit's other increased damage taken (from a Blinded enemy), additive with the shock's.
     public double DamageTakenFactor(double now, int increasedPct = 0) => DamageTakenFactor(now, increasedPct, false);
 
-    public double DamageTakenFactor(double now, int increasedPct, bool suppressShock) =>
-        Math.Max(0, 1 + ((unaffectedByShock || immune[(int)Kind.Shock] || suppressShock || IsProtected(Kind.Shock, now)
-            ? 0 : Math.Max(GroundShockPct, Magnitude(Kind.Shock, now))) + increasedPct) / 100);
+    public double DamageTakenFactor(double now, int increasedPct, bool suppressShock)
+    {
+        bool suppressed = unaffectedByShock || immune[(int)Kind.Shock] || suppressShock || IsProtected(Kind.Shock, now);
+        double shock = suppressed ? 0 : Math.Max(GroundShockPct, Magnitude(Kind.Shock, now));
+        double code = Math.Max(0, 1 + (shock + increasedPct) / 100);
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("player_ailment_damage_taken_factor", code, s_playerAilmentDamageTakenFactorInputs,
+                [shock, increasedPct, suppressed ? 1 : 0]);
+    }
 
     static string Name(Kind kind) => kind.ToString().ToLowerInvariant();
     // Per Kind: immune_to_*, base_immune_to_*, cannot_be_*, base_cannot_be_*, self_*_duration_-% and avoid_*_%.
@@ -275,14 +293,20 @@ public sealed class PlayerElementalAilments
             double SourceFactor(uint stat) => Math.Max(0, 1 + (settings.SourceStats?.Invoke(stat) ?? 0) / 100d);
             // Elemental Mastery: critical strikes against you no longer inherently ignite, freeze or shock;
             // the ordinary chance roll still applies.
+            bool hasOverrides = Quantities.HasOverrides;
             bool forced = critical && get(Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments) == 0;
             if (forced || RandomRolls.Chance(settings.IgniteChance, 100, random))
             {
                 double fire = settings.AllDamageCanIgnite ? baseHit.MinTotal : baseHit[DamageType.Fire].Min;
-                Add(Kind.Ignite, fire * .9 * (critical ? MonsterCriticalAilmentMultiplier : 1)
-                    * Math.Max(0, 1 + settings.IgniteDamageFinalPct / 100.0) * Math.Max(0, 1 + ((settings.SourceStats?.Invoke(Stat.BurnDamagePlusPct) ?? 0)
-                        + (long)(settings.SourceStats?.Invoke(Stat.IgniteDamagePlusPct) ?? 0)
-                        + settings.IgniteDamageIncreasedPct) / 100d),
+                double burnPct = (settings.SourceStats?.Invoke(Stat.BurnDamagePlusPct) ?? 0)
+                    + (long)(settings.SourceStats?.Invoke(Stat.IgniteDamagePlusPct) ?? 0)
+                    + settings.IgniteDamageIncreasedPct;
+                double igniteDps = fire * .9 * (critical ? MonsterCriticalAilmentMultiplier : 1)
+                    * Math.Max(0, 1 + settings.IgniteDamageFinalPct / 100.0) * Math.Max(0, 1 + burnPct / 100d);
+                if (hasOverrides)
+                    igniteDps = Quantities.OfDouble("player_ailment_ignite_dps", igniteDps, s_playerAilmentIgniteDpsInputs,
+                        [fire, critical ? 1 : 0, settings.IgniteDamageFinalPct, burnPct]);
+                Add(Kind.Ignite, igniteDps,
                     4 * SourceFactor(Stat.ActiveSkillIgniteDurationPlusPctFinal)
                         * Math.Max(0, 1 + ((settings.SourceStats?.Invoke(Stat.IgniteDurationPlusPct) ?? 0) + (long)settings.IgniteDurationPlusPct) / 100d));
             }
@@ -293,18 +317,26 @@ public sealed class PlayerElementalAilments
             // Changing Seasons (all_damage_taken_can_chill): every type of the hit's damage counts toward its chill.
             double chilling = get(Stat.AllDamageTakenCanChill) != 0 ? taken.MinTotal / maxLife
                 : cold + (settings.PhysicalDamageCanChill ? taken[DamageType.Physical].Min / maxLife : 0);
-            double chill = Math.Min(30, Math.Floor(50 * Math.Pow(chilling, .4)
-                * Math.Max(0, 1 + EffectOnSelfPct(Kind.Chill, get) / 100.0)
-                * Math.Max(0, 1 + settings.ChillEffectFinalPct / 100.0)));
+            int chillSelfPct = EffectOnSelfPct(Kind.Chill, get);
+            double chillMod = Math.Max(0, 1 + chillSelfPct / 100.0)
+                * Math.Max(0, 1 + settings.ChillEffectFinalPct / 100.0);
+            if (hasOverrides)
+                chillMod = Quantities.OfDouble("player_ailment_chill_mod", chillMod, s_playerAilmentChillModInputs,
+                    [chillSelfPct, settings.ChillEffectFinalPct]);
+            double chill = Math.Min(30, Math.Floor(50 * Math.Pow(chilling, .4) * chillMod));
             if (chill >= 5) Add(Kind.Chill, chill, 2 * SourceFactor(Stat.ActiveSkillChillDurationPlusPctFinal));
             if (!settings.NeverFreeze && (forced || RandomRolls.Chance(settings.FreezeChance, 100, random)))
                 Add(Kind.Freeze, 100, Math.Min(3, 6 * freeze) * SourceFactor(Stat.ActiveSkillFreezeDurationPlusPctFinal)
                     * Math.Max(0, 1 + ((settings.SourceStats?.Invoke(Stat.FreezeDurationPlusPct) ?? 0) + (long)settings.FreezeDurationPlusPct) / 100d));
-            double shock = Math.Min(50, Math.Floor(50 * Math.Pow(lightning, .4)
-                * Math.Max(0, 1 + (EffectOnSelfPct(Kind.Shock, get)
-                    + (long)(settings.SourceStats?.Invoke(Stat.ShockEffectPlusPct) ?? 0)
-                    + settings.ShockEffectPlusPct) / 100.0)
-                * SourceFactor(Stat.ActiveSkillShockEffectPlusPctFinal)));
+            long shockSelfPct = EffectOnSelfPct(Kind.Shock, get)
+                + (long)(settings.SourceStats?.Invoke(Stat.ShockEffectPlusPct) ?? 0)
+                + settings.ShockEffectPlusPct;
+            int shockSkillFinalPct = settings.SourceStats?.Invoke(Stat.ActiveSkillShockEffectPlusPctFinal) ?? 0;
+            double shockMod = Math.Max(0, 1 + shockSelfPct / 100.0) * Math.Max(0, 1 + shockSkillFinalPct / 100d);
+            if (hasOverrides)
+                shockMod = Quantities.OfDouble("player_ailment_shock_mod", shockMod, s_playerAilmentShockModInputs,
+                    [shockSelfPct, shockSkillFinalPct]);
+            double shock = Math.Min(50, Math.Floor(50 * Math.Pow(lightning, .4) * shockMod));
             if (shock >= 5 && (forced || RandomRolls.Chance(settings.ShockChance, 100, random)))
                 Add(Kind.Shock, shock, 2 * Math.Max(0, 1 + settings.ShockDurationFinalPct / 100.0));
         }
@@ -323,12 +355,16 @@ public sealed class PlayerElementalAilments
         lock (effects)
         {
             Reconcile(get);
-            double scaled = kind switch
+            double scaled = magnitude;
+            if (kind is Kind.Chill or Kind.Shock)
             {
-                Kind.Chill => Math.Min(30, Math.Floor(magnitude * Math.Max(0, 1 + EffectOnSelfPct(kind, get) / 100.0))),
-                Kind.Shock => Math.Min(50, Math.Floor(magnitude * Math.Max(0, 1 + EffectOnSelfPct(kind, get) / 100.0))),
-                _ => magnitude,
-            };
+                int cap = kind == Kind.Chill ? 30 : 50;
+                int selfPct = EffectOnSelfPct(kind, get);
+                scaled = Math.Min(cap, Math.Floor(magnitude * Math.Max(0, 1 + selfPct / 100.0)));
+                if (Quantities.HasOverrides)
+                    scaled = Quantities.OfDouble("player_ailment_reflected_magnitude", scaled, s_playerAilmentReflectedMagnitudeInputs,
+                        [magnitude, cap, selfPct]);
+            }
             if (kind is Kind.Chill or Kind.Shock && scaled < 5) return;
             AddLocked(kind, scaled, seconds, now, get, random);
         }
@@ -345,7 +381,14 @@ public sealed class PlayerElementalAilments
         int reducedPct = get(KindStats[(int)kind].SelfDuration);
         // Solipsism: "2% reduced Duration of Elemental Ailments on you per 15 Intelligence".
         if (get(Stat.KeystoneSolipsism) != 0)
-            reducedPct += Math.Max(0, get(Stat.Intelligence)) / 15 * 2;
+        {
+            int intel = get(Stat.Intelligence);
+            int solipsism = Math.Max(0, intel) / 15 * 2;
+            if (Quantities.HasOverrides)
+                solipsism = (int)Math.Clamp(Quantities.OfDouble("player_ailment_solipsism_reduction", solipsism, s_playerAilmentSolipsismReductionInputs,
+                    [intel]), int.MinValue, int.MaxValue);
+            reducedPct += solipsism;
+        }
         seconds *= SelfDurationFactor(kind == Kind.Ignite, reducedPct, get);
         if (magnitude <= 0 || seconds <= 0 || kind == Kind.Freeze && seconds < .3 || Immune(kind, get)
             || RandomRolls.Chance(ActorScale.Saturate((long)get(KindStats[(int)kind].Avoid) + extraAvoidPct), 100, random)) return;
@@ -360,8 +403,12 @@ public sealed class PlayerElementalAilments
     {
         bool useIgniteModifiers = ignite || get(Stat.HasIgniteDurationOnSelfAsAllElementalAilmentsOnSelf) != 0;
         if (useIgniteModifiers && !ignite) reduction += get(Stat.BaseSelfIgniteDurationMinusPct);
+        int abberath = useIgniteModifiers ? get(Stat.PantheonAbberathIgniteDurationOnSelfPlusPctFinal) : 0;
         double factor = Math.Max(0, 1 - reduction / 100.0);
-        return useIgniteModifiers ? factor * Math.Max(0, 1 + get(Stat.PantheonAbberathIgniteDurationOnSelfPlusPctFinal) / 100.0) : factor;
+        double code = useIgniteModifiers ? factor * Math.Max(0, 1 + abberath / 100.0) : factor;
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("player_ailment_self_duration_factor", code, s_playerAilmentSelfDurationFactorInputs,
+                [useIgniteModifiers ? 1 : 0, reduction, abberath]);
     }
 
     // A chill, freeze or shock reflected back onto the player (a Mirrored monster) with the effect and duration it

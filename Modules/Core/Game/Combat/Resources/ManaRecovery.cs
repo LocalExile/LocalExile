@@ -49,54 +49,89 @@ public static class ManaRecoveryRules
         return scaled;
     }
 
+    static readonly string[] s_manaCostReducedBaseInputs = ["base_cost", "reduction"];
+    static readonly string[] s_manaCostScaledIncreasedInputs = ["reduced", "inc_pct"];
+    static readonly string[] s_manaCostMoreScaledInputs = ["scaled", "more"];
+    static readonly string[] s_manaCostInspirationScaledInputs = ["scaled", "inspiration"];
+    static readonly string[] s_manaCostFocusedScaledInputs = ["scaled", "focused_pct"];
+    static readonly string[] s_manaCostFinalMultipliedInputs = ["scaled", "staff", "vertex"];
+    static readonly string[] s_costAfterEfficiencyInputs = ["scaled", "efficiency"];
+    static readonly string[] s_manaCostLifeSplitPctInputs = ["base_split", "attack_split"];
+
     static decimal ScaledCost(int supportedBase, Func<uint, int> player, bool? channelled, double more, int focusedPercent)
     {
         // The published cost takes a floored reduction off the base, not a floored product: base 55 with 47% less and a
         // flat -14 publishes 16 (flooring the product gives 15), 50% less publishes 14 (13). Those samples carry no
         // increase, so a reduction together with an increased mana cost is not measured: the increase keeps its own floor.
+        bool hasOverrides = Quantities.HasOverrides;
         int reduction = player(Stat.BaseManaCostMinusPct);
         decimal baseCost = Math.Max(0, supportedBase);
         decimal reduced = reduction > 0
             ? baseCost - decimal.Floor(baseCost * Math.Min(100, reduction) / 100m)
             : baseCost * (100m - reduction) / 100m;
-        decimal scaled = decimal.Floor(reduced
-            * Math.Max(0m, 100m + player(Stat.ManaCostPlusPct) + player(Stat.BaseCostPlusPct)) / 100m);
+        if (hasOverrides)
+            reduced = Quantities.Of("mana_cost_reduced_base", reduced, s_manaCostReducedBaseInputs, [supportedBase, reduction]);
+        long costInc = (long)player(Stat.ManaCostPlusPct) + player(Stat.BaseCostPlusPct);
+        decimal scaled = decimal.Floor(reduced * Math.Max(0m, 100m + costInc) / 100m);
+        if (hasOverrides)
+            scaled = Quantities.Of("mana_cost_scaled_increased", scaled, s_manaCostScaledIncreasedInputs, [reduced, costInc]);
         scaled = Math.Clamp(FanaticismCost(scaled, player), 0m, int.MaxValue);
         if (more != 1)
-            scaled = (decimal)Math.Clamp(Math.Round((double)scaled * more), 0, int.MaxValue);
+        {
+            double codeMore = Math.Clamp(Math.Round((double)scaled * more), 0, int.MaxValue);
+            if (hasOverrides)
+                codeMore = Quantities.OfDouble("mana_cost_more_scaled", codeMore, s_manaCostMoreScaledInputs, [(double)scaled, more]);
+            scaled = (decimal)codeMore;
+        }
         int inspiration = player(Stat.SupportInspirationManaCostPlusPctFinal);
         if (inspiration != 0)
-            scaled = decimal.Round(scaled * Math.Max(0m, 1m + inspiration / 100m), 0, MidpointRounding.AwayFromZero);
+        {
+            decimal insp = decimal.Round(scaled * Math.Max(0m, 1m + inspiration / 100m), 0, MidpointRounding.AwayFromZero);
+            scaled = !hasOverrides ? insp : Quantities.Of("mana_cost_inspiration_scaled", insp, s_manaCostInspirationScaledInputs, [scaled, inspiration]);
+        }
         if (channelled == true && player(Stat.CastingSpell) != 0
             && player(Stat.ChannellingSpellManaCostPlusPctFinalFromSpiritInfusion) is int spiritCost and not 0)
-            scaled = decimal.Round(scaled * Math.Max(0m, 1m + spiritCost / 100m), 0, MidpointRounding.AwayFromZero);
-        return focusedPercent == 100 ? scaled : decimal.Floor(scaled * focusedPercent / 100m);
+        {
+            decimal sc = decimal.Round(scaled * Math.Max(0m, 1m + spiritCost / 100m), 0, MidpointRounding.AwayFromZero);
+            scaled = !hasOverrides ? sc : Quantities.Of("mana_cost_inspiration_scaled", sc, s_manaCostInspirationScaledInputs, [scaled, spiritCost]);
+        }
+        decimal focused = focusedPercent == 100 ? scaled : decimal.Floor(scaled * focusedPercent / 100m);
+        return !hasOverrides ? focused
+            : Quantities.Of("mana_cost_focused_scaled", focused, s_manaCostFocusedScaledInputs, [scaled, focusedPercent]);
     }
 
     static decimal ApplyManaFinalMultipliers(decimal scaled, Func<uint, int> player)
     {
         int staff = player(Stat.SkillManaCostPlusPctFinalFromManaInfusedStaff);
         int vertex = player(Stat.SupportVertexManaCostPlusPctFinal);
-        if (staff == 0 && vertex == 0) return scaled;
-        // The Vertex's item-granted support and the infused staff each multiply the Mana portion.
-        decimal multiplier = Math.Max(0m, 100m + staff) / 100m * (Math.Max(0m, 100m + vertex) / 100m);
-        return decimal.Round(scaled * multiplier, 0, MidpointRounding.AwayFromZero);
+        decimal code = staff == 0 && vertex == 0 ? scaled
+            : decimal.Round(scaled * (Math.Max(0m, 100m + staff) / 100m * (Math.Max(0m, 100m + vertex) / 100m)), 0, MidpointRounding.AwayFromZero);
+        return !Quantities.HasOverrides ? code
+            : Quantities.Of("mana_cost_final_multiplied", code, s_manaCostFinalMultipliedInputs, [scaled, staff, vertex]);
     }
 
     public static decimal ApplyCostEfficiency(decimal scaled, long efficiency)
     {
-        if (efficiency == 0) return scaled;
         decimal denominator = 100m + efficiency;
-        return denominator <= 0 ? scaled <= 0 ? 0 : int.MaxValue
+        decimal code = efficiency == 0 ? scaled
+            : denominator <= 0 ? (scaled <= 0 ? 0 : int.MaxValue)
             : decimal.Round(scaled * 100 / denominator, 0, MidpointRounding.AwayFromZero);
+        return !Quantities.HasOverrides ? code
+            : Quantities.Of("cost_after_efficiency", code, s_costAfterEfficiencyInputs, [scaled, efficiency]);
     }
 
     /// <summary>Percentage of Mana cost paid as Life instead: Life6 Mastery's
     /// <c>base_skill_cost_life_instead_of_mana_%</c> for all skills plus Cannibalistic Rite's
     /// <c>base_attack_skill_cost_life_instead_of_mana_%</c> for attacks, clamped to 0..100.</summary>
-    public static int LifeCostSplitPct(Func<uint, int> player, bool isAttack) =>
-        Math.Clamp(player(Stat.BaseSkillCostLifeInsteadOfManaPct)
-            + (isAttack ? player(Stat.BaseAttackSkillCostLifeInsteadOfManaPct) : 0), 0, 100);
+    public static int LifeCostSplitPct(Func<uint, int> player, bool isAttack)
+    {
+        int baseSplit = player(Stat.BaseSkillCostLifeInsteadOfManaPct);
+        int attackSplit = isAttack ? player(Stat.BaseAttackSkillCostLifeInsteadOfManaPct) : 0;
+        int code = Math.Clamp(baseSplit + attackSplit, 0, 100);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("mana_cost_life_split_pct", code, s_manaCostLifeSplitPctInputs, [baseSplit, attackSplit]),
+                0m, int.MaxValue);
+    }
 
     /// <summary>Splits a skill's effective post-modifier Mana cost into a Life share and remaining Mana share
     /// (Life6 Mastery's <c>base_skill_cost_life_instead_of_mana_%</c> and Cannibalistic Rite's
@@ -235,9 +270,26 @@ public sealed class ManaRecoupState(UtilityFlasks.Effects? manaRestrictions)
     /// only the rate changes.</param>
     public void Hit(double now, int damage, int percent, double seconds) => Hit(now, damage, percent, seconds, 1);
 
+    static readonly string[] s_manaRecoupTotalInputs = ["damage", "percent", "recovery_rate"];
+    static readonly string[] s_manaRecoupRatePerSecInputs = ["total", "seconds"];
+
     public void Hit(double now, int damage, int percent, double seconds, double recoveryRate)
     {
         if (damage <= 0 || percent <= 0) { Integrate(now); return; }
+        if (Quantities.HasOverrides)
+        {
+            Integrate(now);
+            if (!(seconds > 0) || !double.IsFinite(seconds) || !(recoveryRate > 0) || !double.IsFinite(recoveryRate)) return;
+            decimal total = damage * (decimal)percent / 100m * (decimal)recoveryRate;
+            total = Quantities.Of("mana_recoup_total", total, s_manaRecoupTotalInputs, [damage, percent, (decimal)recoveryRate]);
+            if (total > 0)
+            {
+                decimal rate = Quantities.Of("mana_recoup_rate_per_sec", total / (decimal)seconds, s_manaRecoupRatePerSecInputs,
+                    [total, (decimal)seconds]);
+                recoup.Add(new(now + seconds, rate, total));
+            }
+            return;
+        }
         RecoverOver(now, damage * (decimal)percent / 100m, seconds, recoveryRate);
     }
 
@@ -247,7 +299,13 @@ public sealed class ManaRecoupState(UtilityFlasks.Effects? manaRestrictions)
         if (amount <= 0 || !(seconds > 0) || !double.IsFinite(seconds)
             || !(recoveryRate > 0) || !double.IsFinite(recoveryRate)) return;
         decimal total = amount * (decimal)recoveryRate;
-        if (total > 0) recoup.Add(new(now + seconds, total / (decimal)seconds, total));
+        if (total > 0)
+        {
+            decimal rate = total / (decimal)seconds;
+            if (Quantities.HasOverrides)
+                rate = Quantities.Of("mana_recoup_rate_per_sec", rate, s_manaRecoupRatePerSecInputs, [total, (decimal)seconds]);
+            recoup.Add(new(now + seconds, rate, total));
+        }
     }
     void Integrate(double now)
     {
