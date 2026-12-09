@@ -116,6 +116,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   the 60-cell map row (blighted maps only) take items and persist after relog; Ctrl + click (`C→S 0xf5`) routes oils
   and blighted maps (live 2026-11-24). Anointing from the Blight tab (`C→S 0x026b`) is wired offline (live pending).
   Delve sockets (colour 6) now accept only Fossils and reject skill gems (offline verified; live client check pending).
+- Currency paid from the stash (vendors, benches) comes after the inventory, from the leftmost tab in slot order.
+  Not checked live.
 
 ## Not working yet
 

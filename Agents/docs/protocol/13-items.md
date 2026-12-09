@@ -1316,8 +1316,11 @@ except Searing Exarch ones; explicit affixes, quality, sockets, links, rarity an
 The tier selects the `...EldritchImplicitN` row, including the Unique/Pinnacle Presence variants where the base allows.
 Uniques, corrupted/mirrored items, influenced items, non-armour classes and unsupported/unmodifiable bases are refused
 before spending.
-The item stores the implicit in its normal implicit list; a separate Eldritch dominance/influence state and the
-Orb of Conflict are not modelled.
+The item stores the implicit in its normal implicit list; no separate dominance state is stored.
+The dominant influence is the implicit of the higher tier;
+the Eldritch orbs below and the **Orb of Conflict** read it from the tiers.
+Conflict raises one implicit a tier and lowers the other; equal tiers are 50/50 and each tier of difference adds 11%
+to the lower one rising (at most 94% at 5 against 1), as the wiki says; a 6/6 pair is refused.
 The four `CurrencyEldritchEmber1..4` are the Searing Exarch mirror: `CurrencyEffects.EldritchEmber` adds the tier's
 Exarch implicit and replaces every other implicit except Eater of Worlds ones, with the same classes, rarity and
 admission.
@@ -1390,10 +1393,22 @@ item overrides remain open. No extracted-data changes are required.
 - **Eldritch Chaos and Eldritch Exalted Orbs** reroll or add to a rare's explicits as Chaos/Exalted do, only on an
   item carrying an Eater of Worlds or Searing Exarch implicit, which stays. The **Eldritch Orb of Annulment** is an
   Annulment under the same condition.
+  All three act only on the dominant side (Exarch: prefixes, Eater: suffixes, per the `CurrencyItems` text): Chaos keeps
+  the other side's explicits, and equal tiers are refused before spending.
 - **Orb of Unmaking**, used from the bag (C→S 0x58), grants one Atlas passive respec point and is consumed
   (CurrencyItems "Grants an atlas passive skill refund point"; [15](15-progression.md) §2).
-- **Orb of Binding** turns a normal uncorrupted weapon or armour piece that can hold four sockets into a rare (as
-  Alchemy) with four linked sockets coloured from the base's requirements.
+- **Orb of Binding** turns a normal uncorrupted weapon or armour piece into a rare (as Alchemy) with up to four linked
+  sockets: existing sockets keep their colour and added ones are White. The cap is the base's socket capacity plus the
+  item's local maximum-sockets stat; the item-level socket limit does not apply (it works below item level 25).
+- **Tempering and Tailoring Orbs** (Heist module) add or replace a weapon or body armour Heist enchant: an equally
+  likely row of `WeaponEnchantmentHeist*`/`ArmourEnchantmentHeist*` (no weights) up to the item level, never the
+  White-socket or all-sockets-one-colour ones (3.29).
+  The socket enchants act on the sockets (-3 maximum sockets drops the sockets above the limit, all linked, no colour)
+  and the socket orbs and the crafting bench honour them; the Ritual omens (Jeweller, Trichromatism) and the Vaal
+  reroll do not yet.
+- **Refracting Fog** (Delirium module) turns a cluster jewel's small-passive theme into another of its size; the
+  passive count, sockets and every affix stay. A later Exalted Orb, Orb of Augmentation or Regal Orb rolls notables of
+  the new theme, so a Fogged jewel can carry notables of two themes.
 - **Tainted currency** (Chaos, Exalted, Chromatic, Fusing, Jeweller's, Armourer's Scrap, Blacksmith's Whetstone)
   applies only to a corrupted item, which stays corrupted (the client's `CurrencyItems` descriptions): Chaos rerolls
   or strips every non-fractured explicit (rarity drops as far as the fractured mods allow), Exalted adds or removes

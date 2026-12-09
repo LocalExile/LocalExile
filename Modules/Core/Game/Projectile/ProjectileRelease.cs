@@ -125,7 +125,15 @@ public static partial class Game
         ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) aim, int action, int recoveryGeneration, CooldownUseTicket? ticket, SkillCriticalRoll criticalRoll,
         ushort sequence = 0, double? swingAt = null, bool cryExerted = false, int seals = 0, double reoccurrenceMore = 1,
-        int? rallyingDamage = null)
+        int? rallyingDamage = null) =>
+        ScheduleGemProjectile(player, skillId, gem, aim, action, recoveryGeneration, ticket, criticalRoll,
+            sequence, swingAt, cryExerted, seals, reoccurrenceMore, rallyingDamage, 0);
+
+    public static Task ScheduleGemProjectile(Player player,
+        ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
+        (int X, int Y) aim, int action, int recoveryGeneration, CooldownUseTicket? ticket, SkillCriticalRoll criticalRoll,
+        ushort sequence, double? swingAt, bool cryExerted, int seals, double reoccurrenceMore,
+        int? rallyingDamage, int reoccurrenceBonusPerStep)
     {
         var session = ProjectilesFor(player);
         session.Advance();
@@ -364,7 +372,8 @@ public static partial class Game
             bool firstRelease = release == 0;
             int ordinal = Math.Max(0, release - seals);
             int left = repeats - ordinal;
-            double more = (release > 0 && release <= seals ? reoccurrenceMore : 1) * (payment?.PactDamageMore ?? 1);
+            double more = UnleashReoccurrenceMore(reoccurrenceMore, release, seals, reoccurrenceBonusPerStep)
+                * (payment?.PactDamageMore ?? 1);
             double releaseMore = (beidat?.More ?? 1) * (attack ? RangedRepeatDamageMore(player, ordinal, repeats) : 1);
             double castOffset = ordinal + Math.Min(release, seals) * .1;
             // A new action ends remaining attack repeats. The paid first release can survive a Move.

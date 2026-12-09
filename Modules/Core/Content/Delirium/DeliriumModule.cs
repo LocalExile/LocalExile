@@ -120,6 +120,7 @@ public sealed partial class DeliriumModule : IModule
         GameEvents.MapOpening.Add(module.Manifest.Id, request => SimulacrumRules.Resolve(request, global::Game.AreaRng(request.Player)));
         GameEvents.MapOpening.Add(module.Manifest.Id, DeliriumScarabs.Opening);
         GameEvents.GroundItemPreparing.Add(module.Manifest.Id, DeliriumScarabs.Prepare);
+        GameEvents.ItemCurrencyEffect.Add(module.Manifest.Id, RefractingFog.Effect);
         GameEvents.ItemCurrencyEffect.Add(module.Manifest.Id, (player, type) =>
         {
             var catalog = global::Game.ItemsFor(player);
@@ -328,7 +329,7 @@ public sealed partial class DeliriumModule : IModule
         if (run.Wave == SimulacrumRules.Waves && run.Rewarded)
         {
             if (Descendancies.Find("Delirious") is { } bloodline)
-                await OpenDescendancySelector(player, bloodline.Index);
+                await TryOpenBloodlineAltar(player, bloodline.Index);
             return;
         }
         if (!Current(player) || player.PlayerLife == 0 || run.Active || run.Busy || run.Wave >= SimulacrumRules.Waves) return;

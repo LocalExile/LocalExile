@@ -108,6 +108,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Ruthless experience and passive alternatives. Docs: [league modes](../docs/game/league-modes.md).
 - Standard death experience penalty: 5% after Act 5 Kitava and 10% after Act 10 Kitava, clamped to the current level's
   floor (0% in Hardcore, towns, hideouts, and PvP areas; not checked live). Docs: [15](../docs/protocol/15-progression.md) §1.
+- Bloodline altars and notables (not checked live): an altar needs a character present at the defeat and keeps its
+  unlock in the save; switching is free.
+  The notables of the Nameless, Oshabi, Aul, Lycia, Catarina, Farrul, Abyssal, Necromantic, Breachlord and Delirious
+  Bloodlines work; the rest wait on the roadmap. Docs: [ascendancies](../docs/game/ascendancies.md).
 
 ## Not working yet
 

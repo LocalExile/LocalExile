@@ -401,6 +401,7 @@ sealed partial class VendorRecipes
         // Five matching magic/rare bases (maps: only corrupted ones, never Valdo's); neither socketed contents nor special components may disappear.
         foreach (var group in pool.Where(i => i.Left > 0 && i.Type.Components.Contains("Mods") && Empty(i.Item)
                          && i.Item.Rarity is ItemRarity.Magic or ItemRarity.Rare
+                         && (!i.Item.Corrupted || i.Type.Name is "Breach Ring" or "Thief's Trinket" || i.Type.Id.Contains("Talisman") || CurrencyEffects.IsMap(i.Item, i.Type))
                          && (!CurrencyEffects.IsMap(i.Item, i.Type) || (i.Item.Corrupted && i.Type.Id != "Metadata/Items/Maps/MapKeyReliquary")))
                      .GroupBy(i => (i.Item.TypeHash, i.Item.Rarity)))
         {
@@ -409,7 +410,7 @@ sealed partial class VendorRecipes
             {
                 var used = list.Take(5).ToArray();
                 var output = Fresh(used.OrderBy(i => i.Item.ItemLevel).First()) with { Identified = false };
-                if (used[0].Type.Name == "Breach Ring" || used[0].Type.Id.Contains("Talisman")) output = output with { Corrupted = true };
+                if (used[0].Type.Name is "Breach Ring" or "Thief's Trinket" || used[0].Type.Id.Contains("Talisman")) output = output with { Corrupted = true };
                 rewards.Add(output); Use("five matching bases", used); list.RemoveRange(0, 5);
             }
         }
@@ -620,13 +621,13 @@ sealed partial class VendorRecipes
         var offered = pool.Where(i => i.Item.Rarity == ItemRarity.Unique && !i.Item.Mirrored && Empty(i.Item)).ToArray();
         if (offered.Length < 2) return;
         var uniques = _uniques;
-        Ingredient? FindNamed(string name)
+        Ingredient? FindNamed(string name, bool allowCorrupted = true)
         {
             if (uniques.Find(name) is not { } definition || definition.Name != name
                 || uniques.NameWord(definition) is not uint word || Exact(definition.BaseTypeId) is not { } type)
                 return null;
             // A Foulborn unique never stands in for its regular version in a recipe (poewiki "Foulborn unique item").
-            return offered.FirstOrDefault(i => i.Left > 0 && !i.Item.Foulborn && i.Type.Hash == type.Hash && i.Item.NameWords.Contains(word));
+            return offered.FirstOrDefault(i => i.Left > 0 && !i.Item.Foulborn && (allowCorrupted || !i.Item.Corrupted) && i.Type.Hash == type.Hash && i.Item.NameWords.Contains(word));
         }
 
         bool Award(string name, Ingredient[] materials)
@@ -652,7 +653,7 @@ sealed partial class VendorRecipes
         if (rings.Length == 60) Award("Loreweave", rings);
 
         while (has("Orb of Fusing", 1)
-            && FindNamed("Soul Taker") is { } axe && FindNamed("Heartbreaker") is { } dagger
+            && FindNamed("Soul Taker", allowCorrupted: false) is { } axe && FindNamed("Heartbreaker", allowCorrupted: false) is { } dagger
             && Award("Kingmaker", [axe, dagger]))
             spend("Orb of Fusing", 1);
 
@@ -751,7 +752,8 @@ sealed partial class VendorRecipes
                 while (TakeRareSet(rares.Where(i => i.Left > 0 && i.Item.Influences == influence
                     && (!unidentified || !i.Item.Identified)).ToList()) is { } influencedSet)
                 {
-                    money("Exalted Shard", unidentified ? 4 : 2);
+                    // Since 3.28.0: 1 Exalted Orb, 2 when every item is unidentified (was 2 or 4 Exalted Shards).
+                    money("Exalted Orb", unidentified ? 2 : 1);
                     use("full influenced rare set", influencedSet);
                 }
 

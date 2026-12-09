@@ -156,6 +156,11 @@ public sealed class NpcCatalog
         /// <summary>The screen name from <see cref="OpenScreenRequest"/>, or null.</summary>
         public string? OpensScreen => OpenScreenRequest?.Screen;
 
+        /// <summary><c>triggerer.SendOpenDescendancySelectScreen('&lt;id&gt;')</c>: the Descendancy.dat Id offered by the dialogue row.</summary>
+        public string? OpenDescendancyScreen =>
+            System.Text.RegularExpressions.Regex.Match(Scripts, @"SendOpenDescendancySelectScreen\(\s*[""']([^""']+)[""']\s*\)") is { Success: true } m
+                ? m.Groups[1].Value : null;
+
         /// <summary><c>triggerer.DropQuestItem("&lt;itemId&gt;")</c>: quest items dropped by the dialogue script.</summary>
         public IReadOnlyList<string> DropQuestItems => [.. System.Text.RegularExpressions.Regex
             .Matches(Scripts, @"DropQuestItem\(\s*""([^""]+)""\s*\)")

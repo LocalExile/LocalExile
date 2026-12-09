@@ -141,6 +141,7 @@ public static partial class Game
         var types = Supports.Of(aura.Effect)?.Types.ToHashSet();
         int herald = aura.IsHerald ? Get(Stat.DamagePlusPctWithHeraldSkills) : 0;
         bool loneMessenger = aura.IsHerald && Get(Stat.KeystoneHeraldOfDoom) != 0;
+        double farewellMore = HeraldLifeReservationDamageMore(player, aura, stats);
         return (increased, webs, ignited, bleeding, lowLife, contact) =>
         {
             int TargetStat(uint name) => TypedTargetDamageStat(Get, name, ignited, bleeding, lowLife, attack: false);
@@ -157,8 +158,8 @@ public static partial class Game
                 increased + target.AilmentIncrease);
             var ignite = IgniteSettingsFrom(rows, "secondary", TargetStat, player);
             var poison = PoisonSettingsFrom(rows, "secondary", TargetStat, player: player);
-            double hitMore = target.HitMore * (loneMessenger ? 2 : 1);
-            double ailmentMore = target.AilmentMore * (loneMessenger ? 1.5 : 1);
+            double hitMore = target.HitMore * (loneMessenger ? 2 : 1) * farewellMore;
+            double ailmentMore = target.AilmentMore * (loneMessenger ? 1.5 : 1) * farewellMore;
             if (hitMore != 1) hit = hit.Scale(hitMore);
             return ailmentMore == 1 ? new(hit, ignite, MonsterIgnites.Settings.None, poison)
                 : new(hit, RepeatAilment(ignite, ailmentMore), MonsterIgnites.Settings.None,
@@ -466,7 +467,8 @@ public static partial class Game
             * DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal))
             * Math.Max(0, 1 + Get(Stat.DeliriumAuraDamageOverTimePlusPctFinal) / 100.0)
             * DamageStats.SkillDotMore(DamageType.Fire, Get)
-            * (Get(Stat.KeystoneHeraldOfDoom) != 0 ? 1.5 : 1);
+            * (Get(Stat.KeystoneHeraldOfDoom) != 0 ? 1.5 : 1)
+            * HeraldLifeReservationDamageMore(player, aura, playerStats);
         double radius = ReservationRadius(player, aura, 10, skill, playerStats);
         double burnSeconds = ReservationDuration(player, aura, Stat.BaseSkillEffectDuration, 4000);
         foreach (var (id, m) in player.Area.Monsters)
@@ -544,6 +546,7 @@ public static partial class Game
                 TickPlayerShockedGroundsLocked(player, now);
             }
             SpiderAspectTickLocked(player, now);
+            ManiaReconcileLocked(player, now, player.Madness.Active);
             MadnessExplosionsLocked(player, now);
         }
         if (thunderDeathEpoch is int epoch)

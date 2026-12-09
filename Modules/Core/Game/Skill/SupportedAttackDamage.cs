@@ -17,13 +17,34 @@ public static class SupportedAttackDamage
         (DamageType.Fire, Stat.Of("attack_minimum_added_fire_damage_with_wand"), Stat.Of("attack_maximum_added_fire_damage_with_wand")),
     ];
 
-    static readonly (string ItemClass, (DamageType Type, uint Min, uint Max)[] Ranges)[] MeleeFamilyAddedRanges =
+    static readonly (string Family, (DamageType Type, uint Min, uint Max)[] Ranges)[] MeleeFamilyAddedRanges =
     [
-        ("Claw", [.. DamageTypes.ConversionOrder.Select(t => (t, Stat.Of($"attack_minimum_added_{t.ToString().ToLowerInvariant()}_damage_with_claws"),
+        ("claw", [.. DamageTypes.ConversionOrder.Select(t => (t, Stat.Of($"attack_minimum_added_{t.ToString().ToLowerInvariant()}_damage_with_claws"),
             Stat.Of($"attack_maximum_added_{t.ToString().ToLowerInvariant()}_damage_with_claws")))]),
-        ("Dagger", [.. DamageTypes.ConversionOrder.Select(t => (t, Stat.Of($"attack_minimum_added_{t.ToString().ToLowerInvariant()}_damage_with_daggers"),
+        ("dagger", [.. DamageTypes.ConversionOrder.Select(t => (t, Stat.Of($"attack_minimum_added_{t.ToString().ToLowerInvariant()}_damage_with_daggers"),
             Stat.Of($"attack_maximum_added_{t.ToString().ToLowerInvariant()}_damage_with_daggers")))]),
+        ("axe", [.. DamageTypes.ConversionOrder.Where(t => t != DamageType.Chaos).Select(t => (t, Stat.Of($"attack_minimum_added_{t.ToString().ToLowerInvariant()}_damage_with_axes"),
+            Stat.Of($"attack_maximum_added_{t.ToString().ToLowerInvariant()}_damage_with_axes")))]),
+        ("sword", [.. DamageTypes.ConversionOrder.Where(t => t != DamageType.Chaos).Select(t => (t, Stat.Of($"attack_minimum_added_{t.ToString().ToLowerInvariant()}_damage_with_swords"),
+            Stat.Of($"attack_maximum_added_{t.ToString().ToLowerInvariant()}_damage_with_swords")))]),
+        ("mace", [.. DamageTypes.ConversionOrder.Where(t => t != DamageType.Chaos).Select(t => (t, Stat.Of($"attack_minimum_added_{t.ToString().ToLowerInvariant()}_damage_with_maces"),
+            Stat.Of($"attack_maximum_added_{t.ToString().ToLowerInvariant()}_damage_with_maces")))]),
+        ("staff", [.. DamageTypes.ConversionOrder.Where(t => t != DamageType.Chaos).Select(t => (t, Stat.Of($"attack_minimum_added_{t.ToString().ToLowerInvariant()}_damage_with_staves"),
+            Stat.Of($"attack_maximum_added_{t.ToString().ToLowerInvariant()}_damage_with_staves")))]),
     ];
+
+    static bool MatchesMeleeFamily(SkillCatalog.Unarmed weapon, string family) => family switch
+    {
+        "claw" => WeaponIdentity.CountsAs(weapon.ItemClass, weapon.LocalSources, "Claw"),
+        "dagger" => WeaponIdentity.CountsAs(weapon.ItemClass, weapon.LocalSources, "Dagger") || weapon.ItemClass == "Rune Dagger",
+        "axe" => WeaponIdentity.CountsAs(weapon.ItemClass, weapon.LocalSources, "One Hand Axe") || weapon.ItemClass == "Two Hand Axe",
+        "sword" => WeaponIdentity.CountsAs(weapon.ItemClass, weapon.LocalSources, "One Hand Sword")
+            || weapon.ItemClass is "Thrusting One Hand Sword" or "Two Hand Sword",
+        "mace" => WeaponIdentity.CountsAs(weapon.ItemClass, weapon.LocalSources, "One Hand Mace")
+            || weapon.ItemClass is "Two Hand Mace" or "Sceptre",
+        "staff" => weapon.ItemClass is "Staff" or "Warstaff",
+        _ => false,
+    };
 
     static readonly (DamageType Type, uint Min1, uint Min2, uint Max1, uint Max2)[] BowAddedRanges =
         [.. DamageTypes.ConversionOrder.Select(t => (t,
@@ -114,7 +135,7 @@ public static class SupportedAttackDamage
         int baseMultiplier = 10_000, int addedEffectiveness = 10_000, bool melee = false)
     {
         var local = WeaponBase(weapon);
-        var added = DamageStats.RawAdded(DamagePacket.Empty, get, spell: false);
+        var added = DamageStats.RawAdded(DamagePacket.Empty, get, spell: false, effectiveness: 1, retype: false);
         if (melee && !WeaponAttributeDamage.Armed(weapon))
         {
             added = added.Add(DamageType.Lightning, new DamageRange(
@@ -132,6 +153,26 @@ public static class SupportedAttackDamage
         added = added.Add(DamageType.Fire, new(
             lightRadiusIncrease * get(Stat.MinimumAddedFireDamageToAttacksPer1PctLightRadius),
             lightRadiusIncrease * get(Stat.MaximumAddedFireDamageToAttacksPer1PctLightRadius)));
+        // Added damage the rule re-types: the global ranges, the weapon-class ones, and weapon-scoped added damage (not local weapon base damage).
+        var weaponRanges = DamagePacket.Empty;
+        if (WeaponAttributeDamage.Armed(weapon))
+            weaponRanges = weaponRanges.Add(DamageType.Physical, new(
+                get(Stat.AttackMinimumAddedPhysicalDamageWithWeapons),
+                get(Stat.AttackMaximumAddedPhysicalDamageWithWeapons)));
+        foreach (var (family, ranges) in MeleeFamilyAddedRanges)
+            if (MatchesMeleeFamily(weapon, family))
+                foreach (var (type, min, max) in ranges)
+                    weaponRanges = weaponRanges.Add(type, new(get(min), get(max)));
+        if (weapon.WieldingWand)
+            foreach (var (type, min, max) in WandAddedRanges)
+                weaponRanges = weaponRanges.Add(type, new(get(min), get(max)));
+        if (weapon.Bow)
+            foreach (var (type, min1, min2, max1, max2) in BowAddedRanges)
+            {
+                var bow = new DamageRange(get(min1) + get(min2), get(max1) + get(max2));
+                if (bow.Min != 0 || bow.Max != 0) weaponRanges = weaponRanges.Add(type, bow);
+            }
+        added = added.Add(weaponRanges);
         long dexterityGroups = Math.Max(0, get(Stat.Dexterity)) / 10;
         if (weapon.LocalSources is { } source)
         {
@@ -149,20 +190,7 @@ public static class SupportedAttackDamage
                 added = added.Add(DamageType.Fire, new(fire, fire));
             }
         }
-        foreach (var (itemClass, ranges) in MeleeFamilyAddedRanges)
-            if (WeaponIdentity.CountsAs(weapon.ItemClass, weapon.LocalSources, itemClass)
-                || itemClass == "Dagger" && weapon.ItemClass == "Rune Dagger")
-                foreach (var (type, min, max) in ranges)
-                    added = added.Add(type, new(get(min), get(max)));
-        if (weapon.WieldingWand)
-            foreach (var (type, min, max) in WandAddedRanges)
-                added = added.Add(type, new(get(min), get(max)));
-        if (weapon.Bow)
-            foreach (var (type, min1, min2, max1, max2) in BowAddedRanges)
-            {
-                var bow = new DamageRange(get(min1) + get(min2), get(max1) + get(max2));
-                if (bow.Min != 0 || bow.Max != 0) added = added.Add(type, bow);
-            }
+        if (DamageStats.AddedRetyper(get) is { } retype) added = retype(added, spell: false, effectiveness: 1);
         return WithCoefficients(local, added, baseMultiplier, addedEffectiveness);
     }
 

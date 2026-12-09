@@ -330,7 +330,9 @@ public sealed partial class UltimatumModule : IModule
         await live.Gate.WaitAsync();
         try
         {
-            if (live.Run.Current is UltimatumRun.Stage.Failed or UltimatumRun.Stage.Claimed) return true;
+            if (live.Run.Current == UltimatumRun.Stage.Failed) return true;
+            if (live.Run.Current == UltimatumRun.Stage.Claimed)
+                return !(Descendancies.Find("Trialmaster") is { } chaos && CanUseBloodlineAltar(p, chaos.Index));
             if (live.Run.Current == UltimatumRun.Stage.Waiting)
             {
                 if (!Owner(p, live) || p.PlayerLife == 0) return true;
@@ -662,8 +664,22 @@ public sealed partial class UltimatumModule : IModule
     async Task Finish(Player p, Live live)
     {
         if (!live.Run.Ready) return;
+        bool defeatedTrialmaster = live.Run.BossRound;
         await RemoveFighters(p, live);
         if (!live.Run.Finish(live.Preview, live.Encounter, FaridunModifiers(p))) return;
+        if (defeatedTrialmaster)
+        {
+            var eligible = p.Frames.Players()
+                .Where(peer => !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Instance, p.Instance))
+                .Concat(Challengers(p, live))
+                .Prepend(p)
+                .Distinct()
+                .ToArray();
+            if (Descendancies.Find("Trialmaster") is { } chaos)
+                RecordBloodlineDefeat(p, chaos.Index, eligible);
+            foreach (var peer in eligible)
+                await SetQuestFlags(peer, ["TrialmasterDefeatedInCombat"]);
+        }
         live.Party.Bank(name => new Random(RewardSeed(live.Run.Seed, name, live.Run.Completed)).Next(100)
             < Math.Clamp(S(p, "map_ultimatum_reward_duplicated_chance_%"), 0, 100));
         BeginDecision(live);

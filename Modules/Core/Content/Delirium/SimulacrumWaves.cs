@@ -339,6 +339,8 @@ public sealed partial class DeliriumModule
         foreach (var item in output) await SendGroundItem(player, item.Id, item.Item, null, justDropped: true);
         foreach (uint id in leftovers)
             await SendWorldRemoval(player, id, $"0x02bd remove monster 0x{id:x} (Simulacrum wave {wave} over)");
+        if (wave == SimulacrumRules.Waves && Descendancies.Find("Delirious") is { } bloodline)
+            RecordBloodlineDefeat(player, bloodline.Index, Clients(player));
         await PublishStarter(player, run, recreate: true);
         await Broadcast(player, $"Simulacrum wave {wave}/15 complete — {output.Count} rewards. " +
             (wave == 15 ? "All waves defeated. The Delirious Bloodline is now available." : "Collect your loot, then interact with the entity to start the next wave."));

@@ -159,6 +159,7 @@ public static partial class Game
                 && m.Effects[Stat.VirtualChaosDamageDoesNotBypassEnergyShield] == 0;
             int life = g.ShieldPool.Damage(damage, bypass, now);
             m.Life = (uint)Math.Max(0, (long)m.Life - life);
+            if (life > 0) MinionHeldAtOneLife(player, g, now);
             if (damage > 0) player.Minions.OutputQueue.Add(new([], "Essence aura damages minion", g.Id, m, PlayerMinions.OutputKind.Life));
             if (m.Life == 0) GolemDieLocked(player, g, now);
         }
