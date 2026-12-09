@@ -1075,15 +1075,23 @@ public sealed partial class AbyssEncounter
         if (remaining > 0)
             drops.AddRange(DropsFor(player).Container(state.Level, remaining, effectiveChestIir, state.Random, t => fillerClasses.Contains(t.Class)));
         var layout = player.Layout;
+        var placed = new List<(uint Id, WorldItemObject Ground, string Log)>(drops.Count);
         for (int i = 0; i < drops.Count; i++)
         {
             double angle = i * 2.399963229728653, radius = 7 + Math.Sqrt(i) * 2;
             var aim = ((int)Math.Round(state.PitCell.X + Math.Cos(angle) * radius), (int)Math.Round(state.PitCell.Y + Math.Sin(angle) * radius));
             var at = RewardCell(layout, aim, state.PitCell, player.Walk.Position(AreaTime(player)));
             var ground = new WorldItemObject(at.X, at.Y, drops[i].Item);
-            uint id = player.Instance.Ground.Add(ground, player);
-            await SendGroundItem(player, id, ground, $"Abyss chest drops {drops[i].Type.Name} (item level {drops[i].Item.ItemLevel})", justDropped: true);
+            placed.Add((player.Instance.Ground.Add(ground, player), ground,
+                $"Abyss chest drops {drops[i].Type.Name} (item level {drops[i].Item.ItemLevel})"));
         }
+        // The items are on the ground now; they are shown once the lid has swung (the open clip), as other chests do:
+        // shown with the 0x1bd they covered the chest before its open played (the user's hand check, 2026-12-09).
+        await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds, async viewer =>
+        {
+            foreach (var (id, ground, log) in placed)
+                await SendGroundItem(viewer, id, ground, log, justDropped: true);
+        });
     }
 
     static readonly HashSet<string> JewelleryClasses = ["Ring", "Amulet", "Belt", "Jewel", "AbyssJewel"];

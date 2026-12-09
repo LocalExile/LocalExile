@@ -155,7 +155,10 @@ the pit stays open. The plinth's two
 properties (`0x40f0fc9c`, `0x7700c879`) carry the pit's id; the reward chest (`LeagueAbyss/FinalChestRareJewellery`, the
 pit's cell) carries the area level in its Chest component and is ready 91 frames on (component 6 = 1, Transitionable 2).
 Its open starts with S->C 0x1bd: chest, player, `9002`, `01 00 00`, player, then component 5 = `08 00 00 00` and
-Transitionable 3, and drops 4 items (its row's `chest_item_quantity_+%` is 300). The captures never send `0x1f` AbyssRules.
+Transitionable 3, and drops 4 items (its row's `chest_item_quantity_+%` is 300). Transitionable 3 plays the rig's `open`
+clip (666 ms); the Gateway shows the items `ChestAnimations.ChestDropDelaySeconds` (0.5 s) later, as other chests do
+(before, shown at once, their labels covered the lid's swing; the captures' item timing is not recorded here).
+The captures never send `0x1f` AbyssRules.
 The encounter belongs to the instance; the area's object records give a late joiner the pieces. Walking on a crack did not
 start an arm; kills of monsters created 62 to 85 cells from a piece did, one created 91 away did not.
 
