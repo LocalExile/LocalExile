@@ -4036,7 +4036,7 @@ public static partial class Game
     const string OwnedEnemyHitRecently = "owned_enemy_hit";
 
     static uint CaptureMonsterShieldForHitLocked(GameArea area, SpawnedMonster m) =>
-        GameEvents.MonsterHitDealt.Any && HasAreaMonsterEs(area) ? MonsterEnergyShieldOf(m).Current : 0u;
+        HasAreaMonsterEs(area) ? MonsterEnergyShieldOf(m).Current : 0u;
 
     static uint CaptureMonsterShieldForDotLocked(GameArea area, SpawnedMonster m) =>
         GameEvents.MonsterDamageOverTime.Any && HasAreaMonsterEs(area) ? MonsterEnergyShieldOf(m).Current : 0u;
@@ -4131,16 +4131,18 @@ public static partial class Game
         // EncounterStats, whether it was there when the shrine spawned or walked in later) takes no hit at all, so every
         // path through this funnel leaves its life alone.
         if (m.Effects[Stat.BaseCannotBeDamaged] > 0) return null;
+        bool dot = damageOverTimeType is not null;
         // A proximity shield rejects hits outside the ring. Whole-hit avoidance is separate from type avoidance.
-        if (!ignoresProximityShield && (MapEssences.ProximityShieldBlocksLocked(player, m, allyAt)
+        // Damage over time bypasses hit-only guards (proximity shield, hit avoidance, Somatic Shell, monster Ward).
+        if (!dot && !ignoresProximityShield && (MapEssences.ProximityShieldBlocksLocked(player, m, allyAt)
             || MonsterProximityShieldBlocksLocked(player, m, allyAt, hitContact))) return null;
-        if (!hitAvoidanceResolved && damage > 0 && AvoidsMonsterHit(m)) return null;
+        if (!dot && !hitAvoidanceResolved && damage > 0 && AvoidsMonsterHit(m)) return null;
         onAccepted?.Invoke();
         double hitNow = ProjectileWorldTime(player);
-        if (hitContact && damage >= 0 && m.Hostile && !m.Invulnerable && (ownHit ?? (allyAt is null)))
+        if (!dot && hitContact && damage >= 0 && m.Hostile && !m.Invulnerable && (ownHit ?? (allyAt is null)))
             QueueMonsterColdThornsLocked(player, m, AreaTime(player));
         int totalImpaleBonus = impaleBonus;
-        if (impale is { } contact)
+        if (!dot && impale is { } contact)
         {
             int beforeImpales = m.Impale.Stacks;
             int beforeImpaleDamage = damage;
@@ -4150,18 +4152,18 @@ public static partial class Game
             if (impaleResult.Applied || m.Impale.Stacks != beforeImpales) NotifyMonsterImpaleChanged(player, m);
         }
         int initialChaosDamage = chaosDamage;
-        uint shieldBefore = damageOverTimeType is not null
+        uint shieldBefore = dot
             ? CaptureMonsterShieldForDotLocked(player.Area, m)
             : CaptureMonsterShieldForHitLocked(player.Area, m);
-        int afterShell = AbsorbSomaticShell(m, damage, ref chaosDamage, hitNow, bypassesShell);
-        int afterWard = AbsorbMonsterWardLocked(player.Area, m, afterShell, ref chaosDamage, hitNow);
+        int afterShell = dot ? damage : AbsorbSomaticShell(m, damage, ref chaosDamage, hitNow, bypassesShell);
+        int afterWard = dot ? afterShell : AbsorbMonsterWardLocked(player.Area, m, afterShell, ref chaosDamage, hitNow);
         int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterWard, chaosDamage, AreaTime(player));
-        if (damageOverTimeType is null) RecordMonsterPreHitEsLocked(m, shieldBefore);
+        if (!dot) RecordMonsterPreHitEsLocked(m, shieldBefore);
         uint before = m.Life;
         var hitStats = cullPlayer ?? playerStats;
-        if (allyAt is null) SpiderHitRewardsLocked(player, m, hitNow, hitStats);
+        if (!dot && allyAt is null) SpiderHitRewardsLocked(player, m, hitNow, hitStats);
         (m.Life, bool starts) = TakeOwnerHitLocked(player, m, lifeDamage, cull, rampageSource, playerStats, cullPlayer);
-        if (hitContact && damage >= 0)
+        if (!dot && hitContact && damage >= 0)
         {
             if (ownHit ?? (allyAt is null))
             {
@@ -4172,15 +4174,15 @@ public static partial class Game
             }
             PenanceMarkOnHitLocked(player, m, hitNow);
         }
-        if (m.Life == 0) m.Overkill = (int)Math.Clamp((long)lifeDamage - before, 0, int.MaxValue);
-        if (m.Kit.Count > 0) BossKits.TakeDamage(m, (long)before - m.Life);
-        CaptureHitCorpseDestructionLocked(player, m, directPlayerHit: allyAt is null, hitStats);
-        if (m is { Hostile: true, Invulnerable: false, EntranceGrace: false } && (ownHit ?? (allyAt is null)))
+        if (!dot && m.Life == 0) m.Overkill = (int)Math.Clamp((long)lifeDamage - before, 0, int.MaxValue);
+        if (m.Kit.Count > 0) BossKits.TakeDamage(m, (long)before - m.Life, dot: dot);
+        if (!dot) CaptureHitCorpseDestructionLocked(player, m, directPlayerHit: allyAt is null, hitStats);
+        if (!dot && m is { Hostile: true, Invulnerable: false, EntranceGrace: false } && (ownHit ?? (allyAt is null)))
         {
             player.RecentEvents.Record(OwnedEnemyHitRecently, hitNow);
             if (!player.Reservations.Secondary) TriggerIntuitivePlayerLinkLocked(player, m, hitNow);
         }
-        if (allyAt is null)
+        if (!dot && allyAt is null)
         {
             m.PlayerHitAt = hitNow;
             RecordOwnerEnemyHitLocked(player, m, hitNow);
@@ -4196,8 +4198,8 @@ public static partial class Game
         }
         else if (m.Hostile)
         {
-            if (hitContact && damage >= 0) ApplyPunishmentOnHitLocked(player, m, hitNow);
-            GainMonsterChargeWhenHitLocked(player, m, hitNow);
+            if (!dot && hitContact && damage >= 0) ApplyPunishmentOnHitLocked(player, m, hitNow);
+            if (!dot) GainMonsterChargeWhenHitLocked(player, m, hitNow);
             var pos = m.Walk.Position(hitNow);
             if (!(m.ReturningHome && m.SpawnAnchor != default && Dist(pos, m.SpawnAnchor) > 2.0 * Math.Max(40, m.AggroRange)))
             {
@@ -4208,8 +4210,8 @@ public static partial class Game
                 if (!wasAggro) AlertPackLocked(player, m, pos, hitNow);
             }
         }
-        TriggerElementalRelicLocked(player, m, hit: damage > 0, killed: m.Life == 0, allyAt);
-        if (allyAt is null && damage > 0 && !player.Reservations.Secondary) ReservationHitLocked(player, m);
+        TriggerElementalRelicLocked(player, m, hit: !dot && damage > 0, killed: m.Life == 0, allyAt);
+        if (!dot && allyAt is null && damage > 0 && !player.Reservations.Secondary) ReservationHitLocked(player, m);
         if (damageOverTimeType is { } dotType)
             ReportMonsterDotLocked(player, m.ObjectId, m, dotType, damage, before, shieldBefore, hitNow);
         else

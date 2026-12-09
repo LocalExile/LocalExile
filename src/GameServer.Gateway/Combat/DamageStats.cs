@@ -27,6 +27,8 @@ public static class DamageStats
 
     public static double SkillDotMore(DamageType type, Func<uint, int> get) =>
         EssenceSkillDotMore(type, get) * HeraldOfTheHiveMore(get) * QuillRainMore(get)
+        * ChargeEffects.DamageMore(get)
+        * (get(Stat.DeliriumAuraDamageOverTimePlusPctFinal) is int deliriumDot and not 0 ? Math.Max(0d, 1 + deliriumDot / 100d) : 1d)
         * (get(Stat.TricksterDamageOverTimePlusPctFinal) is int tricksterDot and not 0 ? Math.Max(0d, 1 + tricksterDot / 100d) : 1d);
     public static double EssenceSkillDotMore(DamageType type, Func<uint, int> get) =>
         Math.Max(0, 1 + get(Stat.EssenceSupportDamageOverTimePlusPctFinal) / 100d)

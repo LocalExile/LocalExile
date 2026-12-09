@@ -465,7 +465,6 @@ public static partial class Game
             * Math.Max(0, 1 + ReservationStat(player, aura, Stat.HeraldOfAshBurningDamagePlusPctFinal) / 100.0)
             * Math.Max(0, 1 + skill.Stats.GetValueOrDefault(Stat.SupportBurningDamagePlusPctFinal) / 100.0)
             * DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal))
-            * Math.Max(0, 1 + Get(Stat.DeliriumAuraDamageOverTimePlusPctFinal) / 100.0)
             * DamageStats.SkillDotMore(DamageType.Fire, Get)
             * (Get(Stat.KeystoneHeraldOfDoom) != 0 ? 1.5 : 1)
             * HeraldLifeReservationDamageMore(player, aura, playerStats);
