@@ -737,9 +737,6 @@ public static class StatConditions
         BlockedAttack = "blocked_attack", BlockedSpell = "blocked_spell", ShockedEnemy = "shocked_enemy", IgnitedEnemy = "ignited_enemy";
     public const string ChilledEnemy = "chilled_enemy", PlacedTrapOrMine = "placed_trap_or_mine",
         TriggeredTrap = "triggered_trap";
-    /// <summary>The recharge start again, kept for two seconds for the "in past 2 seconds" stats (the plain key lasts four).</summary>
-    public const string EnergyShieldRechargeStartedPast2Seconds = "energy_shield_recharge_started_past_2_seconds";
-    public const double EnergyShieldRechargeStartedPast2SecondsWindow = 2;
 
     /// <summary>
     /// The condition of one stat id against one subject.

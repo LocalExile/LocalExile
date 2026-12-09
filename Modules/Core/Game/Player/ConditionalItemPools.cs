@@ -414,11 +414,20 @@ public static partial class Game
         return double.IsFinite(elapsed) ? (int)Math.Clamp(Math.Floor(elapsed) * perSecond, 0, 100) : 0;
     }
 
+    const double RechargeEvasionSeconds = 2;
+
     // "Increased Evasion Rating if Energy Shield Recharge has started in the past 2 seconds" (Evasion and Energy Shield Mastery).
-    static int RechargeEvasion(Player player, IReadOnlyDictionary<uint, int>? sources, double now)
+    static int RechargeEvasion(Player player, IReadOnlyDictionary<uint, int>? sources, double now) =>
+        RechargeEvasionWindow(player, sources, now).Evasion;
+
+    // The bonus and when its window ends. Every recharge start already marks Sources (EnergyShield.Recharging raises
+    // ConditionsChanged), so only a holder needs a timed wake for the end.
+    static (int Evasion, double? Expiry) RechargeEvasionWindow(Player player, IReadOnlyDictionary<uint, int>? sources, double now)
     {
         int pct = sources?.GetValueOrDefault(Stat.EvasionRatingPlusPctIfEnergyShieldRechargeStartedInPast2Seconds) ?? 0;
-        return pct != 0 && player.RecentEvents.Happened(StatConditions.EnergyShieldRechargeStartedPast2Seconds, now) ? pct : 0;
+        if (pct == 0) return (0, null);
+        double started = player.EnergyShield.LastRechargeStartedAt;
+        return now >= started && now - started < RechargeEvasionSeconds ? (pct, started + RechargeEvasionSeconds) : (0, null);
     }
 
     static int RetaliationArmour(Player player, IReadOnlyDictionary<uint, int>? sources, double now) =>

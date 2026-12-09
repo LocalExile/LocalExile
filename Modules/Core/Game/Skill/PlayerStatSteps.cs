@@ -257,8 +257,9 @@ public static partial class Game
             }
             // The pools carry these two bonuses (BuildPoolsFor), and ClassAttributes overwrites both increases with the
             // pools' own. When a window opens or closes, ClassAttributes rebuilds the pools (PlayerEvasion reaches
-            // EnsureConditionalItemPools), and the changed panel values present the stats.
-            int rechargeEvasion = RechargeEvasion(player, sources, now);
+            // EnsureConditionalItemPools); the new pools mark the Pools input, so the panel follows on the next stat step.
+            var (rechargeEvasion, rechargeExpiry) = RechargeEvasionWindow(player, sources, now);
+            if (rechargeExpiry is double pastRecharge) StatsChangeIn(pastRecharge - now);
             var (retaliationArmour, retaliationExpiry) = RetaliationArmourWindow(player, sources, now);
             if (retaliationExpiry is double pastRetaliation) StatsChangeIn(pastRetaliation - now);
             if (MasteryWindowPoolsStale(player, rechargeEvasion, retaliationArmour))
