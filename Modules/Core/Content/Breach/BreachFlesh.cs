@@ -8,7 +8,9 @@ namespace GameServer.Modules.Breach;
 /// <summary>
 /// Flesh of Xesht (<c>CurrencyBreachUpgradeUniqueGeneral</c>, CurrencyItems action <c>upgrade_unique</c>): turns a
 /// Breach unique into its alternate version, in both directions (3.28.0 patch notes). The target keeps its item level,
-/// quality and skin transfer, and (on the same base type) its sockets and links; the mods are rolled afresh.
+/// quality, identified state, skin transfer, enchantments, sockets and links (with their gems); the unique's own mods are
+/// rolled afresh. Like the Ancient Orb (UniqueCatalog.Reforge), it refuses a form of another size or that cannot hold
+/// the sockets.
 /// </summary>
 public static class BreachFlesh
 {
@@ -77,12 +79,22 @@ public static class BreachFlesh
             context.Refusal = $"{other} is not in the unique catalog";
             return Task.CompletedTask;
         }
-        created = created with
+        // As UniqueCatalog.Reforge: the new base must be the same size and hold the sockets, so no socketed gem is lost.
+        var items = ItemsFor(player);
+        if (items.ByHash(target.TypeHash) is not { } oldBase || items.ByHash(created.TypeHash) is not { } newBase
+            || newBase.Width != oldBase.Width || newBase.Height != oldBase.Height
+            || target.Sockets.Count > CurrencyEffects.SocketCapacity(created, newBase))
         {
-            ItemLevel = target.ItemLevel, Quality = target.Quality, AlternateQualityType = target.AlternateQualityType, Identified = true,
-            SkinTransferSource = target.SkinTransferSource,
+            context.Refusal = $"{other} cannot take this item's size or sockets";
+            return Task.CompletedTask;
+        }
+        context.Result = created with
+        {
+            ItemLevel = target.ItemLevel, Quality = target.Quality, AlternateQualityType = target.AlternateQualityType,
+            Identified = target.Identified, SkinTransferSource = target.SkinTransferSource, Sockets = target.Sockets, Links = target.Links,
+            // Enchantments and anoints are not the unique's own mods.
+            Mods = [.. created.Mods.Where(m => m.Section != ModSection.Enchant), .. target.Mods.Where(m => m.Section == ModSection.Enchant)],
         };
-        context.Result = created.TypeHash == target.TypeHash ? created with { Sockets = target.Sockets, Links = target.Links } : created;
         return Task.CompletedTask;
     }
 }
