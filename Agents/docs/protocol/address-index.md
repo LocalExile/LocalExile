@@ -379,6 +379,13 @@ G addresses are the 3.29.3c release's: data moves between builds whose code does
 | `0x1423fa9d0` / `0x1423fa920` | Fn | item Map component read / write (u8, u8, u8 flag [u32]) |
 | `0x140c259f0` | Fn | map device window constructor (HUD +0x7d8) |
 | `0x140dba5d0` | Fn | HUD: registers its 0x7b listeners on the instance lists |
+| `0x140486800` / `0x140e27920` | Fn | C→S `0x00d9` Activate Logbook (3B, class `0x14346cd80`: `u8 areaIndex` from `ExpeditionMapWindow`) |
+| `0x141fa47f0` (`0x140750b30`/`d60`/`c50`) | Fn | C→S `0x00da` Rog deal decision (3B, class `0x1435ca2e0`: `u8 (action<<1)\|flag`; 0 Take, 1 Upgrade, 2 Skip) |
+| `0x140756560` / `0x140911160` | Fn | C→S `0x0171` Expedition vendor refresh (2B, class `0x1431768d8`) |
+| `0x1421b6630` (case `0x6f`) / `0x1421b67c0` (case `0x70`) | Fn | S→C `0x0172` Rog offer (10B, `InGameState+0xcf48`, inv 42) / S→C `0x0173` Dannig discount map (`+0xcf80`) |
+| `0x1421b6220` (`0x73`) / `0x141fa4610` / `0x1421b6390` (`0x74`) | Fn | Tujen haggle S→C `0x0176` (11B mood mask `+0xcf78`), C→S `0x0177` (11B offer), S→C `0x0178` (8B/12B outcome) |
+| `0x14169b0f0` / `0x14168a080` | Fn | `ClientExpedition::UndoPlacement` C→S `0x02ca` action `0x02` (2B inner) / S→C `0x02c9` ruleset 116 handler |
+| `0x141d92db0` / `0x141f3cbb0` / `0x141f3d230` | Fn | `ExpeditionPlugin` (`0x086a`, vtable `0x1435c4890`): Logbook mode (`state[0] & 0x02`) feature roll and subareas |
 
 ## Stash ([18](18-stash.md))
 | Address | Kind | What |

@@ -961,6 +961,7 @@ public static partial class Game
         double hitAt, double at, int hitChance, DualStrikeBonuses fullLifeStrike, out bool twiceCritical)
     {
         twiceCritical = false;
+        if (m.Effects.CannotBeCrit) return false;
         var player = state.Player;
         var overlay = state.Overlay;
         ushort skillId = state.SkillId;
