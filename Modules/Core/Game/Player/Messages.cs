@@ -34,10 +34,14 @@ public static partial class Game
         double duration = LockstepActionHold(player, skillId, sequence);
         if (duration <= 0) return;
         var state = WeaponSwapStates.GetOrCreateValue(player);
+        bool sameAction = state.NonInstantAction == actionToken
+            && state.NonInstantRecovery == player.ActionInterruptionGeneration
+            && state.NonInstantEpoch == player.ProjectileEpoch;
+        double until = startedAt + duration;
         state.NonInstantAction = actionToken;
         state.NonInstantRecovery = player.ActionInterruptionGeneration;
         state.NonInstantEpoch = player.ProjectileEpoch;
-        state.NonInstantUntil = Math.Max(state.NonInstantUntil, startedAt + duration);
+        state.NonInstantUntil = sameAction ? Math.Max(state.NonInstantUntil, until) : until;
     }
 
     /// <summary>Whether the player is currently performing a non-instant skill (channel, attack swing, or cast/placement windup).</summary>

@@ -1373,11 +1373,13 @@ public static partial class Game
     public static SupportedHitInputs? SupportedHitInputsFor(Player player, ushort skillId, bool? area = null,
         SkillCatalog.Unarmed? weapon = null, IReadOnlyDictionary<ChargeType, int>? charges = null, SupportedGem? capturedGem = null,
         bool projectile = false, int addedChaos = 0, bool totem = false, uint? projectileTotemLife = null) =>
-        SupportedHitInputsFor(player, skillId, area, weapon, charges, capturedGem, projectile, addedChaos, totem, projectileTotemLife, baseExtra: null);
+        SupportedHitInputsFor(player, skillId, area, weapon, charges, capturedGem, projectile, addedChaos, totem,
+            projectileTotemLife, baseExtra: null, meleeSplash: false);
 
     internal static SupportedHitInputs? SupportedHitInputsFor(Player player, ushort skillId, bool? area,
         SkillCatalog.Unarmed? weapon, IReadOnlyDictionary<ChargeType, int>? charges, SupportedGem? capturedGem,
-        bool projectile, int addedChaos, bool totem, uint? projectileTotemLife, GameServer.Core.World.DamagePacket? baseExtra)
+        bool projectile, int addedChaos, bool totem, uint? projectileTotemLife,
+        GameServer.Core.World.DamagePacket? baseExtra = null, bool meleeSplash = false)
     {
         var gem = capturedGem ?? SupportedSkill(player, skillId);
         bool wildStrike = IsWildStrike(gem.Effect);
@@ -1465,9 +1467,6 @@ public static partial class Game
             foreach (int addedType in support.Effect.Added)
                 if (addedType != 7 || area is true)
                     types.Add(addedType);
-        // Passive/ascendancy splash sources (Tribal Fury, Slayer Impact) have no support adding Area (7);
-        // an explicit area: true hit (such as melee splash) still carries the Area tag so area modifiers apply.
-        if (area is true) types.Add(7);
         // Trigger supports add Triggered to the spell and disallow direct casts. Placed skills use their own execution.
         bool applyTriggeredSpellPoison = !attack && !totem && placed is (false, false)
             && (Get(Stat.TriggeredSpellsPoisonOnHit) != 0 || Get(Stat.TriggeredSpellsAllDamageCanPoison) != 0)
@@ -1503,7 +1502,7 @@ public static partial class Game
         if (area is true && IsGalvanicArrow(SkillsFor(player).EffectId(gem.Effect))
             && Get(Stat.GalvanicArrowAreaDamagePlusPct) is int galvanic and not 0)
             stats[Stat.AreaDamagePlusPct] = ActorScale.Saturate((long)Get(Stat.AreaDamagePlusPct) + galvanic);
-        if (IsSmite(gem.Effect) && area is true) types.Remove(19);
+        if (IsSmite(gem.Effect) && area is true && !meleeSplash) types.Remove(19);
         bool molten = GatewayProjectileSkillProfiles.IsMoltenStrike(SkillsFor(player).EffectId(gem.Effect));
         if (molten)
         {

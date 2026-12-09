@@ -320,6 +320,11 @@ public static partial class Game
         public readonly LeechRecoveryState ShieldLeech = new();
         public readonly EnergyShield Shield = new();
         public bool ShieldInitialized;
+        public int EsRechargeRatePct;
+        public readonly Func<uint, int> ShieldStatLookup;
+
+        public TotemVitalityState() =>
+            ShieldStatLookup = stat => stat == Stat.EnergyShieldRechargeRatePlusPct ? EsRechargeRatePct : 0;
     }
     internal static readonly RuleTable<TotemState.Totem, TotemVitalityState> TotemVitality = new();
 
@@ -386,8 +391,9 @@ public static partial class Game
         }
         if (amounts.EnergyShield > 0)
         {
-            if (HasAnyDefensiveSharedAura(player))
-                SyncTotemShieldMaximum(vitality, TotemDefensiveAuras(player, totem.At, now).MaxEnergyShield);
+            var peers = player.Instance?.PlayersExcept(player.Id) ?? [];
+            if (HasAnyTotemRegenOrShieldSharedAura(player, peers))
+                SyncTotemShieldMaximum(vitality, TotemRegenAndShieldAuras(player, peers, totem.At, now).MaxEnergyShield);
             uint maxShield = vitality.Shield.Maximum;
             if (maxShield > 0 && !vitality.Shield.Full)
             {
@@ -405,23 +411,25 @@ public static partial class Game
         var sources = StatSourceValues(player);
         int pctPerMin = sources.GetValueOrDefault(Stat.TotemsRegeneratePctLifePerMinute);
         int flatPerMin = sources.GetValueOrDefault(Stat.TotemsRegenerateLifePerMinute);
-        bool hasDefensiveAuras = HasAnyDefensiveSharedAura(player);
+        var peers = player.Instance?.PlayersExcept(player.Id) ?? [];
+        bool hasRegenOrShieldAuras = HasAnyTotemRegenOrShieldSharedAura(player, peers);
         bool hasPassiveRegen = pctPerMin > 0 || flatPerMin > 0;
         foreach (var totem in player.Totems.Living(now))
         {
             bool hasVitality = TotemVitality.TryGetValue(totem, out var vitality);
-            if (!hasPassiveRegen && !hasDefensiveAuras && !hasVitality) continue;
-            var defences = hasDefensiveAuras ? TotemDefensiveAuras(player, totem.At, now) : default;
-            if (!hasPassiveRegen && !hasVitality && defences.LifeRegenPerMinute <= 0 && defences.MaxEnergyShield == 0)
+            if (!hasPassiveRegen && !hasRegenOrShieldAuras && !hasVitality) continue;
+            var (maxShield, esRechargeRate, auraLifeRegen) = hasRegenOrShieldAuras
+                ? TotemRegenAndShieldAuras(player, peers, totem.At, now) : default;
+            if (!hasPassiveRegen && !hasVitality && auraLifeRegen <= 0 && maxShield == 0)
                 continue;
             vitality ??= TotemVitality.GetOrCreateValue(totem);
             double prevAt = vitality.LastAt;
             double elapsed = double.IsNaN(prevAt) || player.Paused ? 0 : Math.Max(0, now - prevAt);
             vitality.LastAt = now;
-            SyncTotemShieldMaximum(vitality, defences.MaxEnergyShield);
+            SyncTotemShieldMaximum(vitality, maxShield);
             if (elapsed > 0)
             {
-                long totalFlatPerMin = Math.Max(0L, flatPerMin) + Math.Max(0L, defences.LifeRegenPerMinute);
+                long totalFlatPerMin = Math.Max(0L, flatPerMin) + Math.Max(0L, auraLifeRegen);
                 if ((pctPerMin > 0 || totalFlatPerMin > 0) && totem.Life < totem.MaxLife)
                 {
                     double perSecond = (totem.MaxLife * Math.Max(0, pctPerMin) / 100.0 + totalFlatPerMin) / 60.0;
@@ -452,8 +460,11 @@ public static partial class Game
                 if (totem.Life >= totem.MaxLife) vitality.LifeCarry = 0;
                 if (vitality.Shield.Maximum > 0)
                 {
-                    int rechargeRatePct = defences.EsRechargeRatePct;
-                    vitality.Shield.Advance(prevAt, now, stat => stat == Stat.EnergyShieldRechargeRatePlusPct ? rechargeRatePct : 0, alive: true);
+                    if (!vitality.Shield.Full)
+                    {
+                        vitality.EsRechargeRatePct = esRechargeRate;
+                        vitality.Shield.Advance(prevAt, now, vitality.ShieldStatLookup, alive: true);
+                    }
                     if (vitality.ShieldLeech.Count > 0)
                     {
                         if (vitality.Shield.Full) vitality.ShieldLeech.Clear(now);

@@ -213,62 +213,179 @@ public static partial class Game
         "Determination" or "Grace" or "Discipline" or "Vitality"
         or "PurityOfFire" or "PurityOfIce" or "PurityOfLightning" or "PurityOfElements";
 
+    internal static bool IsTotemVitalityOrDisciplineAura(string effectId) =>
+        AuraCatalog.Family(effectId) is "Vitality" or "Discipline";
+
+    static bool CasterCanShareAuras(Player caster) =>
+        caster.PlayerLife > 0 && !caster.Closed && !caster.LeavingArea && caster.SharedAuras.Count > 0
+        && !InTown(caster) && !NonCurseAurasOnlyReachLinks(caster);
+
     internal static bool HasAnyDefensiveSharedAura(Player owner)
     {
         if (HasCasterAura(owner)) return true;
         if (owner.Instance is { } instance)
-            foreach (var peer in instance.PlayersExcept(owner.Id))
-                if (HasCasterAura(peer)) return true;
+        {
+            var peers = instance.PlayersExcept(owner.Id);
+            for (int i = 0; i < peers.Length; i++)
+                if (HasCasterAura(peers[i])) return true;
+        }
         return false;
 
         static bool HasCasterAura(Player caster)
         {
-            if (caster.PlayerLife == 0 || caster.Closed || caster.LeavingArea || caster.SharedAuras.Count == 0
-                || InTown(caster) || NonCurseAurasOnlyReachLinks(caster)) return false;
-            for (int i = 0; i < caster.SharedAuras.Count; i++)
-                if (IsTotemDefensiveAura(caster.SharedAuras[i].Aura.EffectId)) return true;
+            if (!CasterCanShareAuras(caster)) return false;
+            var shared = caster.SharedAuras;
+            for (int i = 0; i < shared.Count; i++)
+                if (IsTotemDefensiveAura(shared[i].Aura.EffectId)) return true;
             return false;
+        }
+    }
+
+    internal static bool HasAnyTotemRegenOrShieldSharedAura(Player owner, Player[] peers)
+    {
+        if (HasCasterAura(owner)) return true;
+        for (int i = 0; i < peers.Length; i++)
+            if (HasCasterAura(peers[i])) return true;
+        return false;
+
+        static bool HasCasterAura(Player caster)
+        {
+            if (!CasterCanShareAuras(caster)) return false;
+            var shared = caster.SharedAuras;
+            for (int i = 0; i < shared.Count; i++)
+                if (IsTotemVitalityOrDisciplineAura(shared[i].Aura.EffectId)) return true;
+            return false;
+        }
+    }
+
+    static int ScaledDefensiveAuraStat(SkillCatalog skills, AuraCatalog.Aura aura, string family, int sharedEffectPct, uint statKey)
+    {
+        var effectStats = aura.SkillStats ?? skills.EffectStats(aura.Effect, aura.Level, aura.Quality);
+        int raw = 0;
+        for (int i = 0; i < effectStats.Count; i++)
+        {
+            if (effectStats[i].Key == statKey)
+            {
+                raw = effectStats[i].Value;
+                break;
+            }
+        }
+        if (raw == 0) return 0;
+        int effectPct = skills.IsAura(aura.Effect) ? sharedEffectPct + aura.PerAuraEffectPct : 0;
+        if (family is "Discipline" or "Determination" or "Grace")
+            return (int)Math.Clamp(decimal.Truncate(raw * Math.Max(0m, 100m + effectPct)
+                * (100 + aura.MoreEffectPct) / 10_000m), int.MinValue, int.MaxValue);
+        return (int)Math.Clamp(Math.Round(raw * (double)Math.Max(0, 100 + effectPct)
+            * (100 + aura.MoreEffectPct) / 10_000.0, MidpointRounding.AwayFromZero), int.MinValue, int.MaxValue);
+    }
+
+    /// <summary>Zero-allocation hot-path reader for Vitality/Discipline aura effects reaching a totem at 30 Hz.</summary>
+    internal static (uint MaxEnergyShield, int EsRechargeRatePct, int LifeRegenPerMinute) TotemRegenAndShieldAuras(
+        Player owner, Player[] peers, (int X, int Y) at, double now)
+    {
+        var skills = SkillsFor(owner);
+        int maxEs = 0, esRecharge = 0, lifeRegen = 0;
+        Collect(owner);
+        for (int i = 0; i < peers.Length; i++) Collect(peers[i]);
+        uint shield = maxEs > 0 ? (uint)Math.Min(int.MaxValue, maxEs) : 0u;
+        return (shield, esRecharge, Math.Max(0, lifeRegen));
+
+        void Collect(Player caster)
+        {
+            if (!CasterCanShareAuras(caster)) return;
+            var shared = caster.SharedAuras;
+            var centre = caster.Walk.Position(now);
+            for (int i = 0; i < shared.Count; i++)
+            {
+                var entry = shared[i];
+                string family = AuraCatalog.Family(entry.Aura.EffectId);
+                if (family is not ("Vitality" or "Discipline") || Dist(centre, at) > entry.Radius) continue;
+                if (family == "Vitality")
+                    lifeRegen = Math.Max(lifeRegen, ScaledDefensiveAuraStat(skills, entry.Aura, family, entry.Effect, Stat.BaseLifeRegenerationRatePerMinute));
+                else
+                {
+                    maxEs = Math.Max(maxEs, ScaledDefensiveAuraStat(skills, entry.Aura, family, entry.Effect, Stat.BaseMaximumEnergyShield));
+                    esRecharge = Math.Max(esRecharge, ScaledDefensiveAuraStat(skills, entry.Aura, family, entry.Effect, Stat.EnergyShieldRechargeRatePlusPct));
+                }
+            }
         }
     }
 
     public static TotemDefences TotemDefensiveAuras(Player owner, (int X, int Y) at, double now)
     {
-        List<AuraCatalog.Aura>? auras = null;
+        var skills = SkillsFor(owner);
+        int detArmour = 0, detArmourMore = 0, graceEvasion = 0, graceEvasionMore = 0;
+        int discEs = 0, discRecharge = 0, vitRegen = 0;
+        int allRes = 0, fireRes = 0, coldRes = 0, lightRes = 0;
+        int fireMax = 0, coldMax = 0, lightMax = 0, commanderRes = 0;
         bool ailmentImmune = false;
         Collect(owner);
         if (owner.Instance is { } instance)
-            foreach (var peer in instance.PlayersExcept(owner.Id)) Collect(peer);
-        if (auras is null) return default;
-        var skills = SkillsFor(owner);
-        var bonus = AuraCatalog.Bonus(auras, 0, skills, Stats);
-        int lifeRegen = 0, esRechargeRate = 0;
-        foreach (var (key, value) in AuraCatalog.RawStats(auras, 0, skills, Stats))
         {
-            if (key == Stat.BaseLifeRegenerationRatePerMinute) lifeRegen = ActorScale.Saturate((long)lifeRegen + value);
-            else if (key == Stat.EnergyShieldRechargeRatePlusPct) esRechargeRate = ActorScale.Saturate((long)esRechargeRate + value);
+            var peers = instance.PlayersExcept(owner.Id);
+            for (int i = 0; i < peers.Length; i++) Collect(peers[i]);
         }
-        int armour = bonus.Armour > 0
-            ? (int)Math.Clamp(Math.Floor((double)bonus.Armour * Math.Max(0d, 100d + (double)bonus.ArmourMorePct) / 100d), 0, int.MaxValue)
+        int armour = detArmour > 0
+            ? (int)Math.Clamp(Math.Floor((double)detArmour * Math.Max(0d, 100d + detArmourMore) / 100d), 0, int.MaxValue)
             : 0;
-        int evasion = bonus.Evasion > 0
-            ? (int)Math.Clamp(Math.Floor((double)bonus.Evasion * Math.Max(0d, 100d + (double)bonus.EvasionMorePct) / 100d), 0, int.MaxValue)
+        int evasion = graceEvasion > 0
+            ? (int)Math.Clamp(Math.Floor((double)graceEvasion * Math.Max(0d, 100d + graceEvasionMore) / 100d), 0, int.MaxValue)
             : 0;
-        uint maxShield = bonus.EnergyShield > 0 ? (uint)Math.Min(int.MaxValue, bonus.EnergyShield) : 0u;
-        return new(armour, evasion, maxShield, esRechargeRate, Math.Max(0, lifeRegen),
-            bonus.FireResistance, bonus.ColdResistance, bonus.LightningResistance,
-            bonus.FireMaxResistance, bonus.ColdMaxResistance, bonus.LightningMaxResistance, ailmentImmune);
+        uint maxShield = discEs > 0 ? (uint)Math.Min(int.MaxValue, discEs) : 0u;
+        return new(armour, evasion, maxShield, discRecharge, Math.Max(0, vitRegen),
+            fireRes + allRes + commanderRes, coldRes + allRes + commanderRes, lightRes + allRes + commanderRes,
+            fireMax, coldMax, lightMax, ailmentImmune);
 
         void Collect(Player caster)
         {
-            if (caster.PlayerLife == 0 || caster.Closed || caster.LeavingArea || caster.SharedAuras.Count == 0
-                || InTown(caster) || NonCurseAurasOnlyReachLinks(caster)) return;
+            if (!CasterCanShareAuras(caster)) return;
+            var shared = caster.SharedAuras;
             var centre = caster.Walk.Position(now);
-            for (int i = 0; i < caster.SharedAuras.Count; i++)
+            for (int i = 0; i < shared.Count; i++)
             {
-                var shared = caster.SharedAuras[i];
-                if (!IsTotemDefensiveAura(shared.Aura.EffectId) || Dist(centre, at) > shared.Radius) continue;
-                if (AuraCatalog.Family(shared.Aura.EffectId) == "PurityOfElements") ailmentImmune = true;
-                (auras ??= []).Add(shared.Aura with { AffectsSelf = true, ExternalEffectPct = shared.Effect });
+                var entry = shared[i];
+                string family = AuraCatalog.Family(entry.Aura.EffectId);
+                if (family is not ("Determination" or "Grace" or "Discipline" or "Vitality"
+                    or "PurityOfFire" or "PurityOfIce" or "PurityOfLightning" or "PurityOfElements")
+                    || Dist(centre, at) > entry.Radius)
+                    continue;
+                var aura = entry.Aura;
+                if (AuraCatalog.CommanderEligible(aura, skills))
+                    commanderRes = Math.Max(commanderRes, aura.CommanderElementalResistancePct);
+                switch (family)
+                {
+                    case "Determination":
+                        detArmour = Math.Max(detArmour, ScaledDefensiveAuraStat(skills, aura, family, entry.Effect, Stat.BasePhysicalDamageReductionRating));
+                        detArmourMore = Math.Max(detArmourMore, ScaledDefensiveAuraStat(skills, aura, family, entry.Effect, Stat.DeterminationAuraArmourPlusPctFinal));
+                        break;
+                    case "Grace":
+                        graceEvasion = Math.Max(graceEvasion, ScaledDefensiveAuraStat(skills, aura, family, entry.Effect, Stat.BaseEvasionRating));
+                        graceEvasionMore = Math.Max(graceEvasionMore, ScaledDefensiveAuraStat(skills, aura, family, entry.Effect, Stat.GraceAuraEvasionRatingPlusPctFinal));
+                        break;
+                    case "Discipline":
+                        discEs = Math.Max(discEs, ScaledDefensiveAuraStat(skills, aura, family, entry.Effect, Stat.BaseMaximumEnergyShield));
+                        discRecharge = Math.Max(discRecharge, ScaledDefensiveAuraStat(skills, aura, family, entry.Effect, Stat.EnergyShieldRechargeRatePlusPct));
+                        break;
+                    case "Vitality":
+                        vitRegen = Math.Max(vitRegen, ScaledDefensiveAuraStat(skills, aura, family, entry.Effect, Stat.BaseLifeRegenerationRatePerMinute));
+                        break;
+                    case "PurityOfElements":
+                        ailmentImmune = true;
+                        allRes = Math.Max(allRes, ScaledDefensiveAuraStat(skills, aura, family, entry.Effect, Stat.BaseResistAllElementsPct));
+                        break;
+                    case "PurityOfFire":
+                        fireRes = Math.Max(fireRes, ScaledDefensiveAuraStat(skills, aura, family, entry.Effect, Stat.BaseFireDamageResistancePct));
+                        fireMax = Math.Max(fireMax, ScaledDefensiveAuraStat(skills, aura, family, entry.Effect, Stat.BaseMaximumFireDamageResistancePct));
+                        break;
+                    case "PurityOfIce":
+                        coldRes = Math.Max(coldRes, ScaledDefensiveAuraStat(skills, aura, family, entry.Effect, Stat.BaseColdDamageResistancePct));
+                        coldMax = Math.Max(coldMax, ScaledDefensiveAuraStat(skills, aura, family, entry.Effect, Stat.BaseMaximumColdDamageResistancePct));
+                        break;
+                    case "PurityOfLightning":
+                        lightRes = Math.Max(lightRes, ScaledDefensiveAuraStat(skills, aura, family, entry.Effect, Stat.BaseLightningDamageResistancePct));
+                        lightMax = Math.Max(lightMax, ScaledDefensiveAuraStat(skills, aura, family, entry.Effect, Stat.BaseMaximumLightningDamageResistancePct));
+                        break;
+                }
             }
         }
     }

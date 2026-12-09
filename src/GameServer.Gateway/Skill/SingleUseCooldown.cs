@@ -166,6 +166,8 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         double next = source.Rate;
         sharedRateOverride = next;
         Refresh(now, next);
+        if (!FullyRecovered && Uses == 1 && RemainingBaseMilliseconds > TotalBaseMilliseconds)
+            RemainingBaseMilliseconds = SingleUseBudgetMilliseconds(TotalBaseMilliseconds, next, Uses);
         if (FullyRecovered) ClearSharedRate();
     }
 
@@ -192,8 +194,9 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         SpentUses = Math.Min(Uses, source.SpentUses);
         TotalBaseMilliseconds = plan.BaseMilliseconds;
         double effectiveRate = useSourceRate ? source.Rate : plan.RecoveryRate;
-        double inherited = source.TotalBaseMilliseconds > 0
-            ? source.RemainingBaseMilliseconds / source.TotalBaseMilliseconds * plan.BaseMilliseconds : plan.BaseMilliseconds;
+        double fraction = source.TotalBaseMilliseconds > 0
+            ? Math.Min(1.0, source.RemainingBaseMilliseconds / source.TotalBaseMilliseconds) : 1.0;
+        double inherited = fraction * plan.BaseMilliseconds;
         RemainingBaseMilliseconds = SingleUseBudgetMilliseconds(inherited, effectiveRate, Uses);
         lastAt = now;
         spentRate = Rate = effectiveRate;
@@ -264,7 +267,8 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         double nextRate = Rate + percent / 100.0;
         Refresh(now, nextRate);
         if (!FullyRecovered)
-            RemainingBaseMilliseconds = SingleUseBudgetMilliseconds(RemainingBaseMilliseconds, nextRate, Uses);
+            RemainingBaseMilliseconds = SingleUseBudgetMilliseconds(
+                Math.Min(RemainingBaseMilliseconds, TotalBaseMilliseconds), nextRate, Uses);
         nativeDirty = true;
         NotifySharedRateFollowers(now);
     }

@@ -100,15 +100,18 @@ public static partial class Game
             : overlay.Boneshatter?.Pulse ?? (overlay.InfernalBlast is not null ? true
                 : state.InfernalStrike || state.PestilentStrike ? false
                 : IsSmite(gem.Effect) ? overlay.SingleStrikeTarget is null : (bool?)null);
-        var capturedInputs = overlay.SuspendedSpell?.HitInputs ?? SupportedHitInputsFor(player, skillId, hitArea, sourceWeapon,
-            state.Discharge?.Charges, state.AdmittedGem, projectile: false, addedChaos: 0, totem: false, projectileTotemLife: null, overlay.BaseExtra);
+        var capturedInputs = overlay.SuspendedSpell?.HitInputs ?? SupportedHitInputsFor(player, skillId, area: hitArea,
+            weapon: sourceWeapon, charges: state.Discharge?.Charges, capturedGem: state.AdmittedGem,
+            projectile: false, addedChaos: 0, totem: false, projectileTotemLife: null,
+            baseExtra: overlay.BaseExtra, meleeSplash: forceArea);
         if (capturedInputs is null)
             return null;
 
         var bothOff = shield is null && state.Hand == AttackHand.Both ? OffhandWeaponFor(player) : null;
         var offInputs = bothOff is not null
-            ? SupportedHitInputsFor(player, skillId, weapon: bothOff, charges: state.Discharge?.Charges,
-                capturedGem: state.AdmittedGem, area: hitArea)
+            ? SupportedHitInputsFor(player, skillId, area: hitArea, weapon: bothOff, charges: state.Discharge?.Charges,
+                capturedGem: state.AdmittedGem, projectile: false, addedChaos: 0, totem: false, projectileTotemLife: null,
+                meleeSplash: forceArea)
             : null;
         WeaponHitTrigger[]? weaponTriggers = null;
         if (state.OwnerContact && attackContact && !capturedInputs.Secondary
