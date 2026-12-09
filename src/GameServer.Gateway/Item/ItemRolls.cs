@@ -636,6 +636,91 @@ public sealed class ItemRolls
             ? item with { Mirrored = true, Sockets = [.. item.Sockets.Select(socket => socket with { Gem = null })] }
             : null;
 
+    /// <summary>Why Reflecting Mist (CurrencyItems Action reflect_jewelry) refuses the item, as the client's error code
+    /// (ClientStrings row + 1), in the order of the client's validator (3.29.3d 0x141f8f850, then 0x141fcf210); null when it
+    /// takes it: an identified, modifiable rare ring or amulet that is not veiled, vestigial, corrupted, mirrored,
+    /// synthesised or influenced, has no sockets (Unset Ring) and a base that can be mirrored. The vestigial check is
+    /// ours: the client's Mist validator never reads that flag; 0x11D1 is the code other currencies' validators use
+    /// for it.
+    /// </summary>
+    public ushort? ReflectRefusal(Item item)
+    {
+        if (item.Mods.Any(m => m.Section == ModSection.Explicit && catalog.Mods.ByHash(m.Hash) is { Domain: 26 })) return 0x1D76;
+        if (catalog.ByHash(item.TypeHash) is not { } type || !item.Components.Contains("Mods") || type.Class is not ("Ring" or "Amulet"))
+            return 0x04F2;
+        if (!item.Identified) return 0x04BC;
+        if (!type.Supported || type.Unmodifiable) return 0x1902;
+        if (item.Vestigial) return 0x11D1;
+        if (ItemModStats.IsLockedByCorruption(item, catalog.Mods)) return 0x04B4;
+        if (item.Mirrored) return 0x04C8;
+        if (item.Synthesised) return 0x132B;
+        if (item.Influences != ItemInfluence.None) return 0x1320;
+        if (item.Rarity != ItemRarity.Rare) return 0x04D4;
+        if (item.Sockets.Count > 0) return 0x1975;
+        return type.CanBeMirrored ? null : 0x04C9;
+    }
+
+    // How often a reflection splits the scaled mods evenly between the copies, then one step less evenly, …: poewiki's
+    // figures for six mods (3/3 ~92.5%, 4/2 ~4.5%, 5/1 ~2.5%, 6/0 <0.5%). shortcut: a player sample, not GGG's algorithm.
+    static readonly int[] ReflectSplitWeights = [925, 45, 25, 5];
+
+    /// <summary>Reflecting Mist (poewiki, 3.29.0): the item becomes two mirrored copies. One multiplier, 1.30-1.60 in 0.01
+    /// steps, scales every explicit mod's scalable stats (floor of the value times it); each scaled mod is positive on one
+    /// copy and negative on the other, a mod with a Mods.dat "Inverted" row (LifeRegeneration1 → LifeRegeneration1Inverted)
+    /// turning into that row and any other one into negated values. Implicits, enchants, quality and mods without a
+    /// scalable stat stay as they were on both; Hinekora's Lock's state is cleared on both. Call
+    /// <see cref="ReflectRefusal"/> first.</summary>
+    public (Item Kept, Item Copy) Reflect(Item item, Random random)
+    {
+        int percent = random.Next(130, 161);
+        var scaled = new List<int>();
+        for (int i = 0; i < item.Mods.Count; i++)
+            if (item.Mods[i].Section == ModSection.Explicit && catalog.Mods.ByHash(item.Mods[i].Hash) is { } mod
+                && mod.Stats.Take(item.Mods[i].Values.Count).Any(s => s.Scalable))
+                scaled.Add(i);
+        int n = scaled.Count, total = 0;
+        var weights = new int[n + 1];
+        for (int k = 0; k <= n; k++)
+        {
+            int rank = (Math.Abs(2 * k - n) - n % 2) / 2;
+            int pairs = n % 2 == 1 || rank > 0 ? 2 : 1;
+            total += weights[k] = ReflectSplitWeights[Math.Min(rank, ReflectSplitWeights.Length - 1)] * 2 / pairs;
+        }
+        int pick = random.Next(total), positives = 0;
+        while (pick >= weights[positives]) pick -= weights[positives++];
+        var order = scaled.ToArray();
+        random.Shuffle(order);
+        var positive = order.Take(positives).ToHashSet();
+        var kept = item.Mods.ToArray();
+        var copy = item.Mods.ToArray();
+        foreach (int i in scaled)
+        {
+            var mod = catalog.Mods.ByHash(item.Mods[i].Hash)!;
+            var values = item.Mods[i].Values.Select((v, s) => s < mod.Stats.Count && mod.Stats[s].Scalable
+                ? Math.Sign(v) * (int)((long)Math.Abs(v) * percent / 100) : v).ToArray();
+            var up = item.Mods[i] with { Values = values };
+            var down = InvertedOf(mod.Id) is { } inverted
+                ? up with { Hash = inverted.Hash }
+                : up with { Values = values.Select((v, s) => s < mod.Stats.Count && mod.Stats[s].Scalable ? -v : v).ToArray() };
+            (kept[i], copy[i]) = positive.Contains(i) ? (up, down) : (down, up);
+        }
+        var reflected = ClearForesee(item) with { Mirrored = true };
+        // Only the copy is drawn flipped: the kept half carries disable_mirrored_visuals (retail capture).
+        Dictionary<string, string> keptData = reflected.ContentData is null
+            ? new(StringComparer.Ordinal)
+            : new(reflected.ContentData, StringComparer.Ordinal);
+        keptData[Item.MirroredVisualsDisabledKey] = "1";
+        return (reflected with { Mods = kept, ContentData = keptData }, reflected with { Mods = copy });
+    }
+
+    // A mod's "Inverted" row: its id without trailing underscores, then (one row,
+    // JunMaster2LifeLeechFromAnyDamageAndVaalPactWhileFocused1 → ...WhileFocusedInverted) without its trailing digits.
+    ModCatalog.Mod? InvertedOf(string id)
+    {
+        string bare = id.TrimEnd('_');
+        return catalog.Mods.ById(bare + "Inverted") ?? catalog.Mods.ById(bare.TrimEnd("0123456789".ToCharArray()) + "Inverted");
+    }
+
     /// <summary>Vaal Orb, the documented LocalExile rule: a weapon, armour piece or jewellery (ring, amulet, belt)
     /// that is modifiable, not unique and not corrupted/mirrored is always corrupted. A normal or magic item becomes
     /// rare with 4-6 affixes; a rare one replaces 1-5 affixes or rerolls all of them. One white socket is coloured.

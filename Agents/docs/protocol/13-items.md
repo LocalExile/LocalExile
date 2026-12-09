@@ -1224,6 +1224,34 @@ Mirror's tab or inventory, then on the cursor; the target's place gets none.
 it): the client's crafting check refuses an item with it (`0x141d6c62b`); the tooltip shows
 "Mirrored". See [the game rules](../re/fracturing-mirror-mechanics.md).
 
+### Reflecting Mist (2026-12-09)
+
+`Metadata/Items/Currency/ReflectiveMist` (`reflect_jewelry`), same 0x71 / 0x72 messages. After the generic checks
+(worn, unidentified, mirrored/corrupted state), `ReflectRefusal` follows the client's own check order (3.29.3d
+`0x141f8f850` then `0x141fcf210`), each with its `ItemError`: veiled mod,
+not a ring/amulet or no mods, unidentified, unmodifiable, vestigial (0x11D1, server-side: the client's Mist check
+does not test it), corrupted, mirrored, synthesised, influenced, not rare,
+has sockets, base cannot be mirrored. Fractured items are allowed (poewiki). The target becomes two **mirrored**
+copies: one multiplier per use, 130–160% in 1% steps, applied to every explicit mod with a scalable stat as
+`sign × floor(|value| × multiplier)`; each scaled mod is positive on one copy and negative on the other, where a
+mod with an `...Inverted` row in `Mods` uses that row (same values) instead of negated values. Unscalable mods stay
+on both copies unchanged. How many mods each copy gets positive is estimated from players' samples (the wiki only
+says "heavily skewed against a fully negative/positive result"): an even split ~92.5%, then 4.5 / 2.5 / 0.5% further
+from even. The target stays in place as one copy; the other goes onto the cursor, and the use is refused while
+something is held (as with the Mirror of Kalandra). Order, as a current retail client sends it (ids there 0x232 /
+0x270 / 0xc5): 0x225 effect, 0x263 used, 0xbf on the target's inventory (target and Mist replaced), then one server
+frame later 0xbf on the cursor (inventory 0x0d) adding the copy at 0,0; ours sends it in the next area frame
+(a pause holds it; a module reload that drops the timer sends it at once). The 3.29.3d client holds the
+copy: clicking an empty cell places it (robot 2026-12-09).
+Retail's 0x225 seventh u32 is the target's ItemVisualIdentity HASH16 (0xf71f `Amulet8`, 0xfbe2 `Ring5` in the
+capture); ours sends 0. With the target in a stash tab the order is the same (robot 2026-12-11). A Hinekora's Lock on
+the target
+previews the kept copy, and both copies lose the Lock state. Only the copy is drawn flipped: the kept half also has
+Mods flag bit 3 `disable_mirrored_visuals` (retail: kept half flags `0x000a`, cursor copy `0x0002`; the client
+flips the art only for mirrored and not bit 3, `0x141572510`), saved in the item's content data
+(`MirroredVisualsDisabled`). The Base component's u8 +0xc0 also differs on retail (0x35 on the original and kept
+half, 0x01 on the copy); ours sends 0 on every item, meaning unknown.
+
 ### Hinekora's Lock (2026-10-31, server rules verified live)
 
 `CurrencyHinekorasLock`. Applying the Lock through the normal 0x71 currency path to an item of any rarity (uniques included) sets its

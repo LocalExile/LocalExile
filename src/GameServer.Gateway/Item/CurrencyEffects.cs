@@ -574,6 +574,9 @@ public static class CurrencyEffects
     /// <inheritdoc cref="ItemRolls.Mirror"/>
     public static Item? Mirror(Item item, ItemRolls rolls) => rolls.Mirror(item);
 
+    /// <summary>Reflecting Mist: a rare ring or amulet becomes two mirrored copies with opposite, scaled mods (ItemRolls.Reflect).</summary>
+    public const string ReflectingMist = "Metadata/Items/Currency/ReflectiveMist";
+
     public const string GemcuttersPrism = "Metadata/Items/Currency/CurrencyGemQuality";
 
     /// <summary>Gemcutter's Prism: +1% quality on a gem (active or support) that is not corrupted, up to 20%. Refused for
