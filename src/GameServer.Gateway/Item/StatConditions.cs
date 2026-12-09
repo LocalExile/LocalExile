@@ -180,8 +180,8 @@ public static class StatConditions
         "_while_at_max_endurance_charges", "_while_at_max_frenzy_charges", "_while_at_max_power_charges",
         "_while_at_minimum_endurance_charges", "_while_at_minimum_frenzy_charges", "_while_at_minimum_power_charges",
         "_while_using_flask", "_during_flask_effect", DuringAnyFlaskEffect, "_if_affected_by_no_flasks",
-        "_while_affected_by_a_mana_flask", "_while_under_effect_of_life_or_mana_flask",
-        "_while_bleeding", "_while_poisoned", "_while_burning", "_while_on_consecrated_ground",
+        "_while_affected_by_a_mana_flask", "_while_affected_by_a_life_flask", "_while_under_effect_of_life_or_mana_flask",
+        "_while_bleeding", "_while_poisoned", "_while_burning", "_while_you_are_burning", "_while_on_consecrated_ground",
         "_while_no_gems_in_body_armour", "_while_no_gems_in_boots", "_while_no_gems_in_gloves", "_while_no_gems_in_helmet",
         "_if_rare_or_unique_enemy_nearby",
         "_on_consecrated_ground",
@@ -195,7 +195,7 @@ public static class StatConditions
         "_while_unhinged", "_while_not_unhinged",
         "_while_you_have_avatar_of_fire", "_while_you_do_not_have_avatar_of_fire",
         "_if_you_have_beast_minion",
-        "_if_golem_summoned_in_past_8_seconds",
+        "_if_golem_summoned_in_past_8_seconds", "_if_havent_summoned_totem_in_past_2_seconds",
         "_while_in_blood_stance", "_in_blood_stance", "_while_in_sand_stance", "_in_sand_stance",
         "_if_changed_stance_recently", "_while_changed_stance_recently",
         "_if_you_have_cat_aspect", "_while_you_have_cat_aspect", "_while_have_cat_aspect",
@@ -286,6 +286,10 @@ public static class StatConditions
     static string? ParsePlainName(string statId)
     {
         if (statId == StaffCastSpeed) return "cast_speed_+%";
+        if (statId == "curse_effect_on_self_+%_while_under_effect_of_life_or_mana_flask")
+            return "curse_effect_on_self_+%";
+        if (statId == "non_damaging_ailment_effect_+%_on_self_while_under_effect_of_life_or_mana_flask")
+            return "non_damaging_ailment_effect_+%_on_self";
         if (PrideStat(statId) is { } pride) return pride;
         var property = EquipmentPropertyThresholdId.Match(statId);
         if (property.Success)
@@ -478,7 +482,7 @@ public static class StatConditions
             "elemental_penetration_%" => "base_penetrate_elemental_resistances_%",
             "block_%" => "additional_block_%",
             "chance_to_deal_triple_damage_%" => "base_chance_to_deal_triple_damage_%",
-            "double_damage_chance_%" => "chance_to_deal_double_damage_%",
+            "double_damage_chance_%" or "double_damage_%_chance" => "chance_to_deal_double_damage_%",
             "chance_to_deal_double_damage_+%" => "chance_to_deal_double_damage_%",
             "intimidate_enemies_on_hit" => "chance_to_intimidate_on_hit_%",
             "inflict_withered_for_2_seconds_on_hit" => "withered_on_hit_for_2_seconds_%_chance",
@@ -1152,6 +1156,14 @@ public static class StatConditions
         if (statId == "enemies_damage_taken_+%_while_cursed") return static _ => State.None;
         // Suppression reads this coefficient at hit time because an earlier hit can empty the shield in the same frame.
         if (statId == FullShieldSuppression || IsRecipientRule(statId)) return static _ => State.None;
+        // Numbing Elixir shares an internal suffix, but per 3.29 stat_descriptions curse effect gates on any Mana Flask
+        // and non-damaging ailment effect gates on any Life Flask.
+        if (statId == "curse_effect_on_self_+%_while_under_effect_of_life_or_mana_flask")
+            return static subject => subject.Flags is { } flags && flags.TryGetValue("_while_affected_by_a_mana_flask", out bool active)
+                ? active ? State.Holds : State.Fails : State.NotModelled;
+        if (statId == "non_damaging_ailment_effect_+%_on_self_while_under_effect_of_life_or_mana_flask")
+            return static subject => subject.Flags is { } flags && flags.TryGetValue("_while_affected_by_a_life_flask", out bool active)
+                ? active ? State.Holds : State.Fails : State.NotModelled;
         // PanelStats.WhileMoving evaluates these live against player.Walk.Moving(now); keep them intact on their own ids.
         // TotemSummonedLocked reads Sleepless Sentries on pre-summon playerStats before SummonedTotem is recorded.
         if (statId is "life_regeneration_per_minute_while_moving"
@@ -1316,7 +1328,12 @@ public static class StatConditions
         if (StateSuffix(statId) is { } stateSuffix)
         {
             string flag = stateSuffix == "_on_consecrated_ground" ? "_while_on_consecrated_ground" : stateSuffix;
-            return subject => subject.Flags is { } stateFlags && stateFlags.TryGetValue(flag, out bool stateActive)
+            string? fallback = flag.StartsWith("_while_at_max_", StringComparison.Ordinal)
+                ? "_while_at_maximum_" + flag["_while_at_max_".Length..]
+                : flag == "_while_you_are_burning" ? "_while_burning" : null;
+            return subject => subject.Flags is { } stateFlags
+                && (stateFlags.TryGetValue(flag, out bool stateActive)
+                    || fallback is not null && stateFlags.TryGetValue(fallback, out stateActive))
                 ? stateActive ? State.Holds : State.Fails : State.NotModelled;
         }
 

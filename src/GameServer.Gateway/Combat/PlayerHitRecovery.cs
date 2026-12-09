@@ -91,6 +91,7 @@ public sealed class PlayerHitRecovery
                 or Stat.CannotBeStunnedBySpells or Stat.CannotBeStunnedBySuppressedSpellDamage or Stat.CannotBeStunnedByBlockedHits
                 or Stat.CannotBeStunnedWhileLeeching or Stat.CannotBeStunnedWith25Rage
                 or Stat.CannotBeStunnedWhileNoGemsInHelmet
+                or Stat.CannotBeStunnedWhileUsingChaosSkill
                 or Stat.CannotBeStunnedIfHaveBeenStunnedOrBlockedStunningHitInPast2Seconds
                 or Stat.CannotBeStunnedWhileAtMaxEnduranceCharges)
         || name.StartsWith("base_cannot_be_stunned_", StringComparison.Ordinal)

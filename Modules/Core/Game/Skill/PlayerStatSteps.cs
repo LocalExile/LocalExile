@@ -122,6 +122,9 @@ public static partial class Game
             int minionDamageShare = PlayerMinionDamageShare(sources);
             if (minionDamageShare > 0)
                 AddTo(stats, Stat.DamagePlusPct, (long)GetIn(stats, Stat.MinionDamagePlusPct) * minionDamageShare / 100);
+            if (GetIn(stats, Stat.TwoHandedMeleeAreaDamagePlusPct) is int twoHandArea and not 0
+                && WeaponProfileFor(player, activeSet: true).TwoHandMelee)
+                AddTo(stats, Stat.AreaDamagePlusPct, twoHandArea);
             if (MapModsOf(player) is { } map)
             {
                 AddTo(stats, Stat.MapPlayersNoRegenerationIncludingEs, map.Get(Stat.MapPlayersNoRegenerationIncludingEs));

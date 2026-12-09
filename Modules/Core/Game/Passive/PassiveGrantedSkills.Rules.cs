@@ -740,10 +740,10 @@ public static partial class Game
                     : blinded ? blindedProfile : normalProfile;
                 if (MonsterBlocks(m, AreaRng(player), spell: true)) continue;
                 var targetRoll = damageRoll.Against(m, hitAt);
-                var rolled = targetRoll.RollBeforeCritical(profile.Hit, AreaRng(player), criticalDoubleDamage);
+                var rolled = targetRoll.RollBeforeCritical(profile.Hit, AreaRng(player), criticalDoubleDamage, out var lightningLuck);
                 bool critical = RollCriticalStrike(player, CriticalChanceOn(player, id, chance, vsBlinded, vsProfane),
                     out bool twiceCritical, own, attack: false, playerStats: playerStats);
-                rolled = targetRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage);
+                rolled = targetRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage, lightningLuck);
                 int witheredElemental = WitheredElementalHitTaken(m, player.Id, hitAt, playerStats);
                 var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: false, hitAt, mods,
                     PenetrationAgainst(player, id, hitAt, pen),

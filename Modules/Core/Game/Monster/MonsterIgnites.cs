@@ -52,7 +52,7 @@ public static partial class Game
         if ((!critical || attacker(Stat.CriticalStrikesDoNotAlwaysIgnite) != 0)
             && !RandomRolls.Chance(chance, 100, random)) return null;
         double multiplier = 1 + (attacker(Stat.DotMultiplierPlus) + attacker(Stat.FireDotMultiplierPlus) + attacker(Stat.IgniteDotMultiplierPlus)
-            + (critical ? attacker(Stat.CriticalAilmentDotMultiplierPlus) : 0)) / 100.0;
+            + (critical ? attacker(Stat.CriticalAilmentDotMultiplierPlus) + attacker(Stat.CriticalIgniteDotMultiplierPlus) : 0)) / 100.0;
         var ignite = GameServer.Core.World.Ailments.Ignite(DamagePacket.Of(DamageType.Fire, baseFire, baseFire),
             IgniteIncreases.Sum(attacker), more * multiplier);
         double faster = MonsterIgnites.Faster(attacker);

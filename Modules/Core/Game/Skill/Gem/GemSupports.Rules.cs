@@ -979,8 +979,13 @@ public static partial class Game
 
         int durationMs = fromSupport ? skill!.GetValueOrDefault(Stat.HallowingFlameDurationMs) : 0;
         double seconds = durationMs > 0 ? durationMs / 1000.0 : 6.0;
-        long magnitude = (skill?.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct) ?? 0)
-            + (!ReferenceEquals(skill, playerStats) ? playerStats.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct) : 0);
+        InflictHallowingFlameLocked(player, m, playerStats, skill, now, seconds);
+    }
+
+    internal static void InflictHallowingFlameLocked(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int> playerStats,
+        IReadOnlyDictionary<uint, int>? skill, double now, double seconds = 6.0)
+    {
+        long magnitude = ClusterNotableMechanics.HallowingFlameMagnitudePct(playerStats, skill, player.Pools.BlockChance);
         double pct = 25 * Math.Max(0, 1 + magnitude / 100.0);
         double until = now + seconds;
         int cap = 1 + Math.Max(0, playerStats.GetValueOrDefault(Stat.NumberOfAdditionalHallowingFlameAllowed));

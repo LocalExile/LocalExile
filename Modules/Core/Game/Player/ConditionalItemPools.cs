@@ -122,6 +122,7 @@ public static partial class Game
         flags["_if_affected_by_no_flasks"] = !flask;
         flags["_while_affected_by_a_mana_flask"] = alive && player.FlaskEffects.AnyMana;
         flags["_while_under_effect_of_life_or_mana_flask"] = alive && (player.FlaskEffects.AnyLife || player.FlaskEffects.AnyMana);
+        flags["_while_affected_by_a_life_flask"] = alive && player.FlaskEffects.AnyLife;
         // The raw gear snapshot already collected above retains each nearby modifier under its original id.
         if (lowLifeSources.ContainsKey(Stat.AttackSpeedPlusPctIfRareOrUniqueEnemyNearby)
             || lowLifeSources.ContainsKey(Stat.CriticalStrikeMultiplierPlusIfRareOrUniqueEnemyNearby)
@@ -166,6 +167,9 @@ public static partial class Game
         flags["_if_you_have_beast_minion"] = HasSourceValidBeastMinion(player);
         flags["_if_golem_summoned_in_past_8_seconds"] =
             GolemSummonedInPastEightSeconds(player, AreaTime(player));
+        flags["_if_havent_summoned_totem_in_past_2_seconds"] =
+            !(player.RecentEvents.LastWindow(StatConditions.SummonedTotem) is { } totemWindow
+                && now >= totemWindow.From && now - totemWindow.From < 2.0);
         flags["_in_blood_stance"] = flags["_while_in_blood_stance"] = blood;
         flags["_in_sand_stance"] = flags["_while_in_sand_stance"] = sand;
         flags["_if_changed_stance_recently"] = flags["_while_changed_stance_recently"] = changedStance;

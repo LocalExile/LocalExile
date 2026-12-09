@@ -69,6 +69,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   (live client verification pending).
 - Achievements and League Challenges (S→C 0x124–0x127, C→S 0x123): tracks permanent set 2 and active league sets 79/80.
   Progress persists account-wide, syncs packed bitsets on entry, and emits completion and milestone notices (offline).
+- Cluster Jewel notables (checked offline, not live): Overlord mace/sceptre/staff Fortify, Supercharge non-crit
+  Lightning luck, Titanic Swings 2H melee global Area Damage, Unwaveringly Evil chaos stun immunity, Vicious Skewering
+  bleed-impale scaling, Mob Mentality warcry charges, Holy Word / Fiery Aegis Hallowing Flame, Smoking Remains smoke
+  clouds, bow AoE, attribute-scaled Cold damage, and flask/burning/max-charge condition aliases.
 - Dual Wielding Mastery's different-weapon-types damage. Docs: [20](../docs/protocol/20-damage.md) §2b.
 - Passive mastery effects on defences, attributes and equipment: slot increases (helmet ES, gloves and boots armour,
   body evasion), the all-equipment and socket conditions, per-mastery attributes, six Life masteries, the full-life
