@@ -443,6 +443,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   further skill-specific inputs and native checks remain open (#368).
 - Projectile framework: one 30 Hz runtime for gem and bow projectiles. Fork sends its two children at the client's
   -/+ 45 degrees.
+  Frostbolt's acceleration affects its flight distance and contact timing.
   Docs: [framework](../docs/game/projectile-framework.md), [client research](../docs/re/012-projectile-execution.md).
 - Wall of Force intercepts allied projectiles until expiry or depletion, supplies a same-side chain, and keeps the
   wall's damage penalty on the flight.
