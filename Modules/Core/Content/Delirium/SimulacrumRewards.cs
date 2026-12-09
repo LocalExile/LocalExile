@@ -177,10 +177,7 @@ public sealed partial class DeliriumModule
             || t.Id == "Metadata/Items/Currency/CurrencyExtractOil"),
         24 => t.Class == "StackableCurrency" && t.Id.Contains("/CurrencyJewelleryQuality", StringComparison.Ordinal)
             && t.Id != CurrencyEffects.TaintedCatalyst,
-        25 => t.Cluster is not null || (t.Id.Contains("/CurrencyAfflictionOrb", StringComparison.Ordinal)
-            && !t.Id.Contains("Harbinger", StringComparison.Ordinal)
-            && !t.Id.Contains("Prophecies", StringComparison.Ordinal)
-            && !t.Id.Contains("HardMode", StringComparison.Ordinal)),
+        25 => t.Cluster is not null || DeliriumOrbs.Obtainable(t.Id),
         _ => false,
     };
 }

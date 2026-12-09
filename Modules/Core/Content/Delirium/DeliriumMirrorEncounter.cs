@@ -946,24 +946,7 @@ public sealed class DeliriumMirrorEncounter
     // No Delirium Orbs drop inside a delirious map (ESTIMATED: project tracker rule, no patch-note source). No client.db
     // mod carries map_delirium_no_delirium_orbs, so this gates on the delirious-map check instead of that stat.
     static string[] OrbBases(Player player) => IsDeliriousMap(player) ? [] : DeliriumOrbBases.GetValue(ItemsFor(player),
-        catalog => [.. catalog.All
-            .Where(t => t.Supported && t.Id.Contains("/CurrencyAfflictionOrb", StringComparison.Ordinal)
-                && !t.Id.Contains("Harbinger", StringComparison.Ordinal)
-                && !t.Id.Contains("Prophecies", StringComparison.Ordinal)
-                && !t.Id.Contains("HardMode", StringComparison.Ordinal)
-                // Not obtainable in 3.29 (Obscured, Fossilised: 3.28.0 notes; Abyssal, Timeless, Primal: 3.29.0 notes):
-                // OrbAbyss, OrbBreach, OrbFossils, OrbTalismans, OrbIncubators.
-                && !t.Id.EndsWith("OrbAbyss", StringComparison.Ordinal)
-                && !t.Id.EndsWith("OrbBreach", StringComparison.Ordinal)
-                && !t.Id.EndsWith("OrbFossils", StringComparison.Ordinal)
-                && !t.Id.EndsWith("OrbTalismans", StringComparison.Ordinal)
-                && !t.Id.EndsWith("OrbIncubators", StringComparison.Ordinal)
-                // Kalguuran, Imperial, Challenging: disabled in the client CurrencyExchange update and flagged removed in DeliriumStashTabLayout.
-                && !t.Id.EndsWith("OrbPerandus", StringComparison.Ordinal)
-                && !t.Id.EndsWith("OrbLabyrinth", StringComparison.Ordinal)
-                && !t.Id.EndsWith("OrbMetamorphosis", StringComparison.Ordinal)
-                // The generic "Delirium Orb": no DeliriumStashTabLayout slot in the client, retired in world.db.
-                && !t.Id.EndsWith("OrbGeneric", StringComparison.Ordinal))
+        catalog => [.. catalog.All.Where(t => t.Supported && DeliriumOrbs.Obtainable(t.Id))
             .Select(t => t.Id)]);
 
     static UniqueCatalog.Definition[] UniqueClusters(Player player)

@@ -928,9 +928,8 @@ public sealed class HarvestCrafting
                     if (row.IntOrNull("StoredItem") is int baseRow &&
                         (_inCurrencyExchange.Count == 0 || _challengeExchange.Contains(baseRow)) &&
                         catalog.Row(baseRow) is { Supported: true } type &&
-                        type.Id.StartsWith("Metadata/Items/Currency/CurrencyAfflictionOrb", StringComparison.OrdinalIgnoreCase) &&
-                        // 3.28.0 patch notes removed the Obscured (Breach) Delirium Orb although the table still enables it.
-                        !type.Id.EndsWith("OrbBreach", StringComparison.OrdinalIgnoreCase) &&
+                        // The shared 3.29 rule; the table still enables the Obscured (Breach) orb, 3.28.0 removed it.
+                        DeliriumOrbs.Obtainable(type.Id) &&
                         seen.Add(type.Hash))
                         _deliriumOrbs.Add(type);
             }
