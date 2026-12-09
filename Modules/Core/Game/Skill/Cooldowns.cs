@@ -6,6 +6,7 @@ using GameServer.Core.World;
 public static partial class Game
 {
     const int GuardCooldownGroup = 10;
+    const int MineDetonationCooldownGroup = 36; // GrantedEffectsPerLevel CooldownGroup of DetonateMines and GemDetonateMines
     const int GuardCooldownKey = -1 - GuardCooldownGroup;
 
     public static SingleUseCooldown? CooldownFor(Player player, int effect, int level, int quality)
@@ -186,6 +187,8 @@ public static partial class Game
             9 => 9,   // Blink
             GuardCooldownGroup when !skills.IsVaal(effect) => GuardCooldownGroup,
             1 when skills.IsWarcry(effect) && GolemStat(playerStats, Stat.WarcrySkillsShareCooldowns) != 0 => 1,
+            // The skill bar's built-in Detonate Mines (D) and the Detonate Mines gem share one cooldown (poewiki Mine).
+            MineDetonationCooldownGroup when IsMineDetonation(skills.EffectId(effect)) => MineDetonationCooldownGroup,
             _ => null
         };
         var mapped = WithMapCooldown(player, plan with { SharedGroup = shared });
@@ -596,7 +599,9 @@ public static partial class Game
             synchronized.Add(state);
         }
         if (updates.Count == 0) return null;
-        var bytes = InstanceEntities.PlayerSingleUseCooldowns(player.Id, updates, canDetonateMines: CanDetonateMines(player));
+        bool detonation = CanDetonateMines(player);
+        var bytes = InstanceEntities.PlayerSingleUseCooldowns(player.Id, updates, canDetonateMines: detonation);
+        RecordDetonationPublished(player, detonation);
         foreach (var state in synchronized) state.NativeRefreshed();
         return bytes;
     }
