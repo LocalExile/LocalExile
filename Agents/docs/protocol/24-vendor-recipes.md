@@ -57,6 +57,16 @@ all original items. Socketed equipment cannot enter the sale until its gems have
 - A set of influenced rares pays one Exalted Orb (two when all are unidentified), as since 3.28.0.
 - The flask upgrade chain stops at Sanctified; Divine and Eternal flasks cannot be combined.
 - Three ordinary scarabs yield one eligible scarab of a different type.
+- Each Veiled Scarab sold yields one random scarab of the scarab drop pool (poewiki: it "became a random scarab
+  when right-clicked or vendored").
+- The offer shows the outputs of both scarab recipes as "A random Scarab": `HiddenItem1x1` with the Imprint
+  component's text (flag bit 1, a compact ClientStrings row + 1, `HiddenItemScarab`), one placeholder per scarab (it
+  does not stack). Acceptance checks worst-case inventory room for the placeholders before drawing (preventing
+  full-inventory reroll probing), then draws the scarabs (poewiki, 3.13.0: recipe outputs stay hidden until the trade
+  is complete) and stacks them normally onto matching inventory stacks. Known limit: the offer window has 60
+  cells, so more than 60 placeholders (61 or more Veiled Scarabs, fewer when other outputs share the window) refuse
+  the quote ("does not fit in the offer window"); what the game does then is not known.
+  `GameEvents.QuoteVendor` returns the placeholders, not the scarabs.
 - Ordinary single-item fallback prices: unidentified magic/rare Transmutation shards, identified affix prices,
   six-explicit rare Augmentation and two-explicit rare Scouring, then Scroll Fragment.
 

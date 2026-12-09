@@ -217,15 +217,11 @@ public static partial class Game
             + GemQualityBonus(player, selected.Place.Gem);
         var own = SkillsFor(player).EffectStats(selected.Effect, level, quality).ToDictionary(kv => kv.Item1, kv => kv.Item2);
         ApplySupportStats(player, own, supports);
-        // Stats.dat marks this enchant local to the helmet. The gem level/quality lookup above has already
-        // qualified this player's equipment, including for a skill captured immediately after a gear change.
-        const uint sparkProjectiles = Stat.SparkNumOfAdditionalProjectiles;
-        if (GatewayProjectileSkillProfiles.IsSpark(gemSkills.EffectId(selected.Effect))
-            && equipment.FirstOrDefault(e => e.Row == PlayerInventories.Helmet).Item is { } helmet
-            && ItemModStats.LocalValue(helmet.Item, ItemsFor(player).Mods, sparkProjectiles) is int bonus and not 0
-            && !(requirements?.Inactive ?? player.StatSourcesCache?.Inactive
-                ?? CurrentGemRequirements(player, equipment).Inactive).Contains(helmet.Id))
-            own[sparkProjectiles] = own.GetValueOrDefault(sparkProjectiles) + bonus;
+        // The gem level/quality lookup above has already qualified this player's equipment, including for a skill
+        // captured immediately after a gear change.
+        ApplyHelmetProjectileEnchant(player, gemSkills.EffectId(selected.Effect), equipment, own,
+            () => requirements?.Inactive ?? player.StatSourcesCache?.Inactive
+                ?? CurrentGemRequirements(player, equipment).Inactive);
         GameHooks.RunSkillStats(player, skillId, selected.Effect, level, quality, selected.Place.Gem, host, own);
         ApplySocketedGolemEquipment(player, selected.Effect, host, local, own);
         if (local.GetValueOrDefault(Stat.LocalDisplaySocketedSkillsDealDoubleDamage) != 0)
@@ -369,6 +365,20 @@ public static partial class Game
         return result;
     }
 
+    // Stats.dat marks these enchants local to the helmet; they add to every skill the stat belongs to.
+    static void ApplyHelmetProjectileEnchant(Player player, string? effectId,
+        IReadOnlyList<(byte Row, InventoryItem Item)> equipment, Dictionary<uint, int> own,
+        Func<IReadOnlySet<uint>> inactive)
+    {
+        uint stat = GatewayProjectileSkillProfiles.IsSpark(effectId) ? Stat.SparkNumOfAdditionalProjectiles
+            : IsToxicRain(effectId) ? Stat.ToxicRainNumOfAdditionalProjectiles : 0;
+        if (stat != 0
+            && equipment.FirstOrDefault(e => e.Row == PlayerInventories.Helmet).Item is { } helmet
+            && ItemModStats.LocalValue(helmet.Item, ItemsFor(player).Mods, stat) is int bonus and not 0
+            && !inactive().Contains(helmet.Id))
+            own[stat] = own.GetValueOrDefault(stat) + bonus;
+    }
+
     static SupportedGem WornSupportedSkill(Player player, WornGrantedSkills.Grant grant,
         IReadOnlyList<(byte Row, InventoryItem Item)> equipment,
         GemRequirementSnapshot? requirements, int? supportTarget = null)
@@ -421,6 +431,8 @@ public static partial class Game
         if (grant.EffectId == JorrhastAnimateWeaponEffect)
             own.TryAdd(Stat.BaseDisplayMinionActorLevel, SkillsFor(player).PlayerLevelReq(grant.Effect, grant.Level));
         ApplySupportStats(player, own, supports);
+        // Stats.dat ties toxic_rain_num_of_additional_projectiles to toxic_rain_triggered too (Replica Lioneye's Paws).
+        ApplyHelmetProjectileEnchant(player, grant.EffectId, equipment, own, () => requirements.Inactive);
         if (grant.EffectId == IcestormEffect) own[Stat.FirestormUseServerEffects] = 1;
         if (grant.EffectId == BreachHandTrapEffect) ApplyBreachHandSocketDamage(host, own);
         AddIntensityBaseStats(player, grant.Effect, own);

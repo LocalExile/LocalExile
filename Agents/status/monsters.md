@@ -199,8 +199,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   The client's side of Sirus (his action classes and the rows that pick his art) is in
   [game/sirus-client](../docs/game/sirus-client.md).
 - Dominus (Upper Sceptre of God): both forms fight to the end without a client crash (live 2026-11-05).
-  He swings `DominusLightningSlam` (bond, mark and souls effects are skipped); a far boss is created asleep and
-  woken when the player comes near. Code: `MavenNucleus.CombatEffect`, `SpawnMonster`.
+  He swings `DominusLightningSlam` (bond, mark and souls effects are skipped, and his Chilling Bond raises no
+  generic totem: #1952); a far boss is created asleep and woken when the player comes near. Code:
+  `MavenNucleus.CombatEffect`, `MonsterTotemOf`, `SpawnMonster`.
   Docs: [11](../docs/protocol/11-skills.md) §6.
 
 ## Partly working

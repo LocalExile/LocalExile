@@ -200,6 +200,10 @@ public static partial class Game
         bool isTotemSkill = Get(Stat.IsTotem) != 0 || Get(Stat.BaseSkillIsTotemified) != 0
             || (catalog.HasType(effect, "SummonsTotem") && Get(Stat.BaseTotemDuration) > 0);
         if (!isTotemSkill) return null;
+        // Dominus' Chilling Bond totem casts the native bond, which links to an entity the server never creates: the client
+        // crashed at 0x1401297ca a few seconds later (#1952, as the attack did: MavenNucleus.CombatEffect). DominusEncounter
+        // raises its own safe totems.
+        if (catalog.EffectId(effect)?.StartsWith("DominusChillingBond", StringComparison.Ordinal) == true) return null;
         int? skillKey = ClientTables.TableOrNull("GrantedEffects")?.Row(effect)?.IntOrNull("ActiveSkill") is int active
             ? ClientTables.TableOrNull("ActiveSkills")?.Row(active)?.IntOrNull("SkillTotemId") : null;
         int skin = Get(Stat.TotemArtVariation) is int ownSkin and not 0 ? ownSkin : inheritedSkin;

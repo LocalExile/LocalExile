@@ -1152,6 +1152,41 @@ quality back to 0, as for armour and weapons.
 `CurrencyGemQuality`, same handler (0x71, 0x72 with Shift). `CurrencyEffects.Gemcutter`: +1% quality on an item with a
 SkillGem component (active or support) that is not corrupted, up to 20%. Anything else is refused and nothing is spent.
 
+### Gemcutters Lens (2026-12-07)
+
+`CurrencyRerollGem`, CurrencyItems action `reroll_basic_gem`, same handler (0x71). The client text is "Changes a
+Support or Skill Gem into another of the same type / Retains Gem Level, Quality and Experience"; no drop table or
+vendor lists it. The client's target check for the action (Game.exe `sub_141F90320`) refuses an item that is not a
+gem, corrupted (error 6402) or otherwise unmodifiable, and a gem whose GemEffects tags contain GemTags row 48
+`exceptional` or row 51 `awakened` (error 0x4F2); it checks no colour and not row 29 `low_max_level`.
+`CurrencyEffects.GemcuttersLens`: an uncorrupted, unmirrored gem becomes a random other gem of the same kind (support
+or skill) and the same colour (SkillGems `GemColour`; the wiki page "Gemcutters Lens": "a Strength Skill Gem stays
+both a strength gem and a skill gem"; white gems such as Portal become another white gem) as its normal variant, from
+the gems a player can obtain (`GemSources.DropPool`: quest rewards, vendors, drops; no Graft skills such as Falling
+Crystals, item-granted, legacy or placeholder rows) minus Vaal (always corrupted), Awakened and exceptional ones, one
+per name (of same-name twins the row the vendor sells, `ItemCatalog.IsLegacyGemTwin`). A gem outside that pool (a
+Graft, Vaal, Awakened or exceptional gem) is refused. Quality is kept and so is the level, capped at the new gem's
+maximum (a level 7 Fireball can become Brand Recall level 6); the experience is kept when it gives that level in the
+new gem, otherwise it becomes that level's threshold. Anything else is refused and nothing is spent. A Transfigured
+gem is taken as its base gem (the result is a normal variant). Unknown: the server's real output pool (the client only
+checks the input); what the next Lens does after a cap (here the capped level is kept: that Brand Recall turned into
+another blue gem stays level 6); league gem limits (`LeagueRules.AllowsGemBase`, e.g. Ruthless) are not applied to the
+result; the Lens has no natural source yet.
+
+### Veiled Scarab (2026-12-07)
+
+`Metadata/Items/Currency/CurrencyStackedScarab`, CurrencyItems action `create_random_scarab`, text "Right Click to
+reveal a random Scarab". Its CurrencyUseType is 1, the Stacked Deck's, so it opens on the deck's path (inventory and
+stash use): one item per click, the result onto the cursor (or the inventory when the cursor is busy). The client
+(`0x140312a40`) sends the Ctrl / Shift flag (C→S 0x57) only for the Stacked Deck
+(`Metadata/Items/DivinationCards/DivinationCardDeck`); a Veiled Scarab right-click goes out as the generic use (C→S
+0x58, no flag), so Ctrl or Shift + right-click opens it like a plain right-click. The scarab is one draw from the
+player's league scarab drop pool (`ItemDrops.Scarab`, see [drop data](../dev/drop-data-schema.md)), stack size 1. The
+"drew a card" chat line (ClientString 8009) names divination cards, so a revealed scarab sends none. Sold to a vendor,
+each Veiled Scarab is one random scarab too (poewiki; [vendor recipes](24-vendor-recipes.md)), drawn from the main
+scarab drop pool as the three-scarab recipe; the offer shows "A random Scarab" and the scarab is drawn on accept.
+Unknown: the real reveal weights (the scarab drop weights stand in).
+
 ### Fracturing Orb (2026-10-21, verified live; rules rechecked 2026-10-30)
 
 `CurrencyFractureRare`, same handler (0x71, 0x72 with Shift). As the official orb: a rare item with at least four explicit
