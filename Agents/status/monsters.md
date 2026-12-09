@@ -227,6 +227,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   the Abyssal Depths unaided (10% ESTIMATED).
   The reward platform stands at the ground's height and fills the pit under the chest (robot-checked).
   The Trove's items appear once its lid has swung open, as other chests' do (0.5 s; robot-checked).
+  Abyss monsters climb out of the ground (Emerge) and wait for their clip before acting (robot-checked).
   Reward chest per Lich (robot-checked): Ulaman's pits give the jewellery Greater Abyssal Trove, Amanamu's the
   armour one; drops lean to the Lich's items and Eye Jewels (bias weight 75% ESTIMATED; Kurgal has no pit family).
   Elite (rare) Abyss monsters give 50% more experience and item quantity (3.29.2; amounts ESTIMATED, robot-checked).

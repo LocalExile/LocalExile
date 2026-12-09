@@ -1125,6 +1125,18 @@ public sealed partial class AbyssEncounter
         if (rarity == MonsterRarity.Rare) stats[Stat.BaseItemFoundQuantityPlusPct] += (int)EliteQuantity.Value;
         uint id = await SpawnMonster(player, variety, state.Level, path == AbyssScarabs.Consort || path == AbyssScarabs.Spire ? MonsterRarity.Unique : rarity,
             cell.X, cell.Y, extraMods: new MonsterModSet([], [], new MonsterModEffects(stats)), log: rarity != MonsterRarity.Normal, alone: rarity != MonsterRarity.Normal);
+        // Retail (a 3.30 capture) has every Abyss monster climb out with its Emerge basic action (AbyssTwoBase.ot;
+        // abyss_emerge_* clips) aimed at itself, flags 0x0800, and sends it nothing until the clip has played. Retail
+        // puts the action in the create; a 3.29 client froze and crashed right after such creates, so the action
+        // follows the create in the same tick, as Yugul's and Oshabi's emerge do.
+        // Types outside LeagueAbyssTwo (the Crystal Daemon) have no Emerge action.
+        if (id != 0 && Emerges?.SkillId is ushort skill && variety.BaseType.StartsWith("Metadata/Monsters/LeagueAbyssTwo/", StringComparison.Ordinal))
+        {
+            // Busy for the clip plus a frame (retail's first message comes then): no move, no attack before.
+            if (player.Area.Monsters.TryGetValue(id, out var m)) m.BusyUntil = AreaTime(player) + Emerges.Seconds(variety) + AbyssTables.Frame;
+            await SendWorldRecord(player, id, InstanceProtocol.ActionStartedNow(id, cell.X, cell.Y, cell.X, cell.Y, skill,
+                player.NextActionSequence(), 0x0800, id), $"0x01ab Abyss monster 0x{id:x} emerges at ({cell.X}, {cell.Y})");
+        }
         if (id != 0) state.Bodies.Add(new(id, path, cell.X, cell.Y, state.Stage == Stage.Wave, rarity == MonsterRarity.Rare));
         if (id != 0 && rarity == MonsterRarity.Rare) state.EliteIds[id] = 0;
         return id;
