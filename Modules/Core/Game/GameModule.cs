@@ -508,6 +508,9 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.PlayerStatSources.Add(id, Rules.BrandPlayerStats);
         GameEvents.PlayerLeaving.Add(id, (player, _) => { Rules.ClearBrands(player); return Task.CompletedTask; });
         GameEvents.TransientClosing.Add(id, Rules.ClearBrands);
+        GameEvents.PlayerEntered.Add(id, player => { Rules.TrackAreaPlayerForChargeBlocking(player); return Task.CompletedTask; });
+        GameEvents.PlayerLeaving.Add(id, (player, _) => { Rules.UntrackAreaPlayerForChargeBlocking(player); return Task.CompletedTask; });
+        GameEvents.TransientClosing.Add(id, Rules.UntrackAreaPlayerForChargeBlocking);
         GameEvents.GrantedSkillExecutable.Add(id, (_, effectId) => Rules.IsBrandsurgeEffect(effectId));
         GameEvents.Kill.Add(id, Rules.BrandOnMonsterKill);
         module.Lifetime.Own(Rules.CleanupBrandsOnUnload());

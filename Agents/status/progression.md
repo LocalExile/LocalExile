@@ -73,7 +73,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Passive mastery effects on defences, attributes and equipment: slot increases (helmet ES, gloves and boots armour,
   body evasion), the all-equipment and socket conditions, per-mastery attributes, six Life masteries, the full-life
   threshold, per-dagger suppression and the shield, claw and dual-wield effects.
-  Staff Mastery can recover life from blocked attacks while wielding the staff.
+  Staff Mastery can recover life from blocked attacks while wielding the staff; Charge Mastery blocks nearby enemy
+  charge gain (`Charges6`), and Mine/Trap Masteries make placed mines and traps invulnerable (`Mine5`, `Trap6`).
   Not checked live: the socket, ring and amulet conditions, Claw2, Leech2 and Reservation2.
 - Hierophant (8/8 nodes; Brand damage, Sign of Purpose recall and activation from 75% attached duration).
   Docs: [Hierophant](../docs/game/hierophant.md).
