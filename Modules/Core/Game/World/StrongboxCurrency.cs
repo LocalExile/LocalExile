@@ -168,6 +168,16 @@ public static partial class MapStrongboxes
 
     const string NotIdentified = "the box is not identified", AlreadyIdentified = "the box is identified";
 
+    /// <summary>The currency refused on an unidentified box: the item actions of Items.RefusesUnidentifiedTarget (reroll_magic,
+    /// reroll, upgrade_magic_to_rare, add_mod_to_magic, add_mod_to_rare, remove_random_mod, reroll_mod_values,
+    /// convert_to_normal) and the Vaal Orb. No capture shows a strongbox; we follow the item rule.</summary>
+    static readonly HashSet<string> RefusedUnidentified =
+    [
+        CurrencyEffects.OrbOfAlteration, CurrencyEffects.ChaosOrb, CurrencyEffects.RegalOrb, CurrencyEffects.OrbOfAugmentation,
+        CurrencyEffects.ExaltedOrb, CurrencyEffects.OrbOfAnnulment, CurrencyEffects.DivineOrb, CurrencyEffects.OrbOfScouring,
+        CurrencyEffects.VaalOrb,
+    ];
+
     /// <summary>The ClientStrings error (row + 1) shown for a refusal: the retail "Target is already identified." and
     /// "Target is not identified." for the identification refusals, "Target is corrupted." for a corrupted box.</summary>
     static ushort RefusalError(Box box, string? refusal) =>
@@ -176,8 +186,8 @@ public static partial class MapStrongboxes
 
     /// <summary>What the currency (a BaseItemTypes id) makes of the box, or null with the reason: only a closed box
     /// changes. A Scroll of Wisdom identifies any unidentified box (even corrupted or unique); the other currency needs
-    /// an uncorrupted box of a type that rolls mods, as on an item: Alteration, Chaos and Regal identify the result, the
-    /// others keep its state, and a Vaal Orb refuses an unidentified box.</summary>
+    /// an uncorrupted box of a type that rolls mods, and an identified one for the currency an item refuses unidentified
+    /// (Items.RefusesUnidentifiedTarget, the client's error 0x4bc), plus the Vaal Orb.</summary>
     internal static (Box? Box, string? Refusal) Change(ModCatalog catalog, StrongboxCatalog.Definition type, Box box, string? currency,
         int level, MapMods stat, Random rng)
     {
@@ -189,9 +199,10 @@ public static partial class MapStrongboxes
         if (!type.Rollable) return (null, "the box cannot be modified");
         // OUR choice: no source says what currency does to a unique box; it keeps its fixed mods.
         if (box.Unique is not null) return (null, "a unique box takes no currency");
+        if (box.Unidentified && RefusedUnidentified.Contains(currency ?? "")) return (null, NotIdentified);
         var mods = box.Explicits;
-        (Box?, string?) With(byte rarity, IReadOnlyList<ItemMod> rolled, bool identify = false) =>
-            (box with { Rarity = rarity, Mods = Kept(rolled), Unidentified = !identify && box.Unidentified && rarity != 0 }, null);
+        (Box?, string?) With(byte rarity, IReadOnlyList<ItemMod> rolled) =>
+            (box with { Rarity = rarity, Mods = Kept(rolled), Unidentified = box.Unidentified && rarity != 0 }, null);
         static (Box?, string?) Fail(string why) => (null, why);
         switch (currency)
         {
@@ -200,9 +211,9 @@ public static partial class MapStrongboxes
             case CurrencyEffects.OrbOfAlchemy:
                 return box.Rarity != 0 ? Fail("not a normal box") : With(2, StrongboxMods.Roll(catalog, type, 2, level, stat, rng));
             case CurrencyEffects.OrbOfAlteration:
-                return box.Rarity != 1 ? Fail("not a magic box") : With(1, StrongboxMods.Roll(catalog, type, 1, level, stat, rng), true);
+                return box.Rarity != 1 ? Fail("not a magic box") : With(1, StrongboxMods.Roll(catalog, type, 1, level, stat, rng));
             case CurrencyEffects.ChaosOrb:
-                return box.Rarity != 2 ? Fail("not a rare box") : With(2, StrongboxMods.Roll(catalog, type, 2, level, stat, rng), true);
+                return box.Rarity != 2 ? Fail("not a rare box") : With(2, StrongboxMods.Roll(catalog, type, 2, level, stat, rng));
             case CurrencyEffects.OrbOfAugmentation:
             {
                 if (box.Rarity != 1) return Fail("not a magic box");
@@ -210,7 +221,7 @@ public static partial class MapStrongboxes
                 return more.Count > mods.Count ? With(1, more) : Fail("no room for another mod");
             }
             case CurrencyEffects.RegalOrb:
-                return box.Rarity != 1 ? Fail("not a magic box") : With(2, StrongboxMods.Add(catalog, type, mods, 2, 1, level, stat, rng), true);
+                return box.Rarity != 1 ? Fail("not a magic box") : With(2, StrongboxMods.Add(catalog, type, mods, 2, 1, level, stat, rng));
             case CurrencyEffects.ExaltedOrb:
             {
                 if (box.Rarity != 2) return Fail("not a rare box");
@@ -231,9 +242,9 @@ public static partial class MapStrongboxes
                 return box.Rarity == 0 ? Fail("already a normal box") : With(0, []);
             // A Vaal Orb corrupts the box: no currency changes it again, its rarity and mods stay, and its contents drop
             // corrupted (StrongboxLoot).
-            // Unidentified boxes are refused as VaalCorruption.Corrupt refuses an unidentified non-gem target.
+            // Unidentified boxes are refused above, as VaalCorruption.Corrupt refuses an unidentified non-gem target.
             case CurrencyEffects.VaalOrb:
-                return box.Unidentified ? Fail(NotIdentified) : (box with { Corrupted = true }, null);
+                return (box with { Corrupted = true }, null);
             // Orb of Chance on a normal box, as on an item: a unique strongbox of its base type (poewiki, Strongbox: "it is
             // possible to craft a unique strongbox using an Orb of Chance on a normal strongbox with the corresponding base
             // type") at OUR 5% when one exists for the area level, else its affixes as ItemRolls.Chance rolls an item's
