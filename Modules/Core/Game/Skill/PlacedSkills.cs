@@ -2175,7 +2175,7 @@ public static partial class Game
             state.Leaving.Clear();
             state.Grounds.Clear();
             state.Dirty = true;
-            state.DetonationPublished = false;
+            RecordDetonationPublished(player, false);
             player.Minions.StatRevision++;
         }
 

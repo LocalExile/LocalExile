@@ -326,16 +326,56 @@ public static partial class Game
         return new(BuiltInDetonateMinesNode, (int)level.EffectsPerLevelRow, effect, BuiltInDetonateMinesEffect, 1);
     }
 
-    /// <summary>A socketed gem throws mines: a mine active skill, or a support that makes its skill a mine.</summary>
+    /// <summary>An active socketed gem or worn-item skill/support throws mines: a mine active skill, or a support that
+    /// makes its skill a mine.</summary>
     static bool ThrowsMines(Player player)
     {
         var items = ItemsFor(player);
-        foreach (var place in GemRequirementSnapshot.PlacesIn(ItemsOf(player).EquipmentSnapshot()))
-            foreach (int effect in items.GemEffects(place.Gem))
-                if (Supports.Of(effect) is { } gem && (gem.Support ? gem.Added : gem.Types).Contains(MineSkillType))
-                    return true;
+        var equipment = ItemsOf(player).EquipmentSnapshot();
+        var inactive = InactiveItems.GetValueOrDefault(CharacterName(player));
+        foreach (var place in GemRequirementSnapshot.PlacesIn(equipment))
+            if (inactive?.Contains(place.ItemId) != true)
+                foreach (int effect in items.GemEffects(place.Gem))
+                    if (IsMineGrantEffect(effect)) return true;
+        foreach (var grant in AllWornGrantedSkillsOf(player, equipment))
+            if (inactive?.Contains(grant.Host) != true && IsMineGrantEffect(grant.Effect)) return true;
+        var mods = items.Mods;
+        foreach (var (row, worn) in equipment)
+        {
+            if (inactive?.Contains(worn.Id) == true) continue;
+            foreach (var itemMod in ItemModStats.AllMods(worn.Item))
+            {
+                if (mods.ByHash(itemMod.Hash) is not { } mod) continue;
+                int count = Math.Min(mod.Stats.Count, itemMod.Values.Count);
+                for (int i = 0; i < count; i++)
+                {
+                    uint statId = mod.Stats[i].Id;
+                    if (statId is Stat.LocalRandomSupportGemIndex or Stat.LocalRandomSupportGemIndex1)
+                    {
+                        uint levelStat = statId == Stat.LocalRandomSupportGemIndex
+                            ? Stat.LocalRandomSupportGemLevel : Stat.LocalRandomSupportGemLevel1;
+                        if (ItemModStats.LocalValue(worn.Item, mods, levelStat) > 0
+                            && Supports.RandomSupportEffect(itemMod.Values[i]) is int effect
+                            && IsMineGrantEffect(effect))
+                            return true;
+                    }
+                    else if (row is PlayerInventories.Ring1 or PlayerInventories.Ring2
+                        && statId is Stat.LocalPearlRandomSupportGem1Index or Stat.LocalPearlRandomSupportGem2Index)
+                    {
+                        uint levelStat = statId == Stat.LocalPearlRandomSupportGem1Index
+                            ? Stat.LocalPearlRandomSupportGem1Level : Stat.LocalPearlRandomSupportGem2Level;
+                        if (ItemModStats.LocalValue(worn.Item, mods, levelStat) > 0)
+                            foreach (int effect in Supports.NonActiveSupportEffects(itemMod.Values[i]))
+                                if (IsMineGrantEffect(effect)) return true;
+                    }
+                }
+            }
+        }
         return false;
     }
+
+    static bool IsMineGrantEffect(int effect) =>
+        Supports.Of(effect) is { } gem && (gem.Support ? gem.Added : gem.Types).Contains(MineSkillType);
 
     static bool IsPassiveGrantedActiveSkill(string effectId) =>
         IsSentinelOfRadianceSkill(effectId)

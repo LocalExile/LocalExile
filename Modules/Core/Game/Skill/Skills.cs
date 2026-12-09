@@ -2184,7 +2184,8 @@ public static partial class Game
             || barChanged
             || (gone.Count > 0 || added.Count > 0)
                 && added.All(id => resolvedBar is not null && Array.IndexOf(resolvedBar, id) >= 0
-                    || SkillEffectId(player, id) is { } effect && saved.Contains(effect)))
+                    || SkillEffectId(player, id) is { } effect
+                        && (effect == BuiltInDetonateMinesEffect || saved.Contains(effect))))
             // A skill really joining or leaving (or a weapon set swap) can empty/swap bound slots: force 0x0053.
             await RestoreSkillBarAfterActorUpdate(player, force: weaponSetChanged || gone.Count > 0 || added.Count > 0);
         // The same recalculation may have changed which worn weapons qualify.

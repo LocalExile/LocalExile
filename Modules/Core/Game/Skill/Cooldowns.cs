@@ -599,7 +599,9 @@ public static partial class Game
             synchronized.Add(state);
         }
         if (updates.Count == 0) return null;
-        var bytes = InstanceEntities.PlayerSingleUseCooldowns(player.Id, updates, canDetonateMines: CanDetonateMines(player));
+        bool detonation = CanDetonateMines(player);
+        var bytes = InstanceEntities.PlayerSingleUseCooldowns(player.Id, updates, canDetonateMines: detonation);
+        RecordDetonationPublished(player, detonation);
         foreach (var state in synchronized) state.NativeRefreshed();
         return bytes;
     }
