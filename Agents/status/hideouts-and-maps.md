@@ -203,6 +203,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - The Delirium fog pauses for strongboxes, Essence fights and hurt red beasts.
 - Fog monsters' less damage taken = deliriousness x0.8 unique, x0.9 rare, x0.96 normal, x1 magic up to 96% (poewiki).
 - The mirror's living fog monsters leave the area when the encounter ends (all at once, not as the fog recedes).
+- Delirium Mirrors roll in the campaign from act 5 (WorldAreaLeagueChances), not for level 72+ in areas below 65;
+  campaign fog drops no cluster jewels or Simulacrum Splinters.
 - Nightmare maps apply their levelled hexes while the player is in the map.
 - Nightmare-only mods applied: Elder nova from Unstable Tentacle Fiends, player auras that also hit enemies,
   Grasping Vines, Drowning Orbs, Marked Ground, Final Gasp rares and Bloodstained Sawblades; sizes estimated

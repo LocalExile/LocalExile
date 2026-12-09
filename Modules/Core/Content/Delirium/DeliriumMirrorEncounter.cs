@@ -242,14 +242,23 @@ public sealed class DeliriumMirrorEncounter
     public static IReadOnlyList<(ushort Plugin, byte[] State)>? PlanTerrain(AreaStatsRequest request)
     {
         if (AfflictionRuleset.EncounterRow is null || AfflictionRuleset.TerrainPlugin is not { } plugin
-            || request.AreaStats is not { } stats || !MapDevices.IsMapArea(request.Area)
+            || request.AreaStats is not { } stats
             || MapDevices.IsUniqueMapArea(request.Area) || request.Map?.Mods.MapRarity == ItemRarity.Unique
             || AreaTransitionCatalog.IdOf(request.Area) is not { } id || SimulacrumRules.IsArena(id)
             || WaypointCatalog.Areas.IsTown(request.Area) || HideoutCatalog.ByArea(request.Area) is not null
             || LabyrinthTrials.InLabyrinth(id)) return null;
 
         int S(uint stat) => stats.GetValueOrDefault(stat);
-        if (!DeliriumScarabs.Eligible(request.Area, stats) || S(Stat.MapAreaUnderlevelled) > 0) return null;
+        if (!MapDevices.IsMapArea(request.Area))
+        {
+            // Campaign: the client's WorldAreaLeagueChances give acts 1-4 none and the rest about 8-10%; no mirror for a
+            // character of level 72+ in an area below 65 (poewiki Delirium).
+            if (!global::Game.AllowsRandomLeagueEncounters(request.Area, id, request.Map)
+                || ServerLevels.AreaLevel(id) < 65 && InGame.Keys.FirstOrDefault(p => !p.Closed
+                    && string.Equals(CharacterName(p), request.Character, StringComparison.OrdinalIgnoreCase)) is { Pools.Level: >= 72 })
+                return null;
+        }
+        else if (!DeliriumScarabs.Eligible(request.Area, stats) || S(Stat.MapAreaUnderlevelled) > 0) return null;
         if (!IsDeliriousMapStats(stats) && S(Stat.MapAfflictionLeague) <= 0 && S(Stat.MapSpawnAfflictionMirror) <= 0)
         {
             if (S(Stat.MapDisableDeliriumFromChance) > 0) return null;
@@ -984,6 +993,8 @@ public sealed class DeliriumMirrorEncounter
         string variety = drop.Monster.VarietyId;
         bool boss = variety is SimulacrumRules.Omniphobia or SimulacrumRules.Kosis;
         if (!boss && !variety.Contains("LeagueAffliction/", StringComparison.Ordinal)) return;
+        // poewiki Delirium: "Enemies killed in the fog in maps can drop Cluster Jewels and Simulacrum Splinters".
+        if (!MapDevices.IsMapArea(drop.Player.Layout.Hash)) return;
         var clusters = ClusterBases(drop.Player);
         var stats = drop.Player.Instance?.AreaStats(() => AreaLeagueStats(drop.Player)) ?? AreaLeagueStats(drop.Player);
         bool unendingNightmare = stats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0
@@ -1070,7 +1081,8 @@ public sealed class DeliriumMirrorEncounter
                 prevCounts = [.. state.RewardCounts];
             }
             state.RecordKill(kill.Monster.Rarity, bonusPct, stats.GetValueOrDefault(Stat.MapAfflictionRewardKillsPlusPct), kill.At);
-            if (stats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0 || stats.GetValueOrDefault(Stat.MapDeliriumNoSplinters) > 0)
+            if (stats.GetValueOrDefault(Stat.AtlasKeystoneUnendingNightmare) > 0 || stats.GetValueOrDefault(Stat.MapDeliriumNoSplinters) > 0
+                || !MapDevices.IsMapArea(kill.Player.Layout.Hash))
                 state.Splinters = 0;
             else if (state.Splinters > prevSplinters)
             {
