@@ -658,6 +658,87 @@ public static class AuraCatalog
             * moreFactor, MidpointRounding.AwayFromZero), int.MinValue, int.MaxValue);
     }
 
+    /// <summary>Boolean/flag buff stats granted by auras (e.g. Purity of Elements ailment immunities) that must not
+    /// be multiplied by aura effect.</summary>
+    public static bool IsNonScalingBuffStat(uint stat) => stat is
+        Stat.BaseImmuneToIgnite or Stat.BaseImmuneToFreeze or Stat.BaseImmuneToChill or Stat.BaseImmuneToShock
+        or Stat.ImmuneToScorch or Stat.ImmuneToSap or Stat.UnaffectedByTemporalChains
+        or Stat.InSandStance or Stat.InBloodStance;
+
+    /// <summary>Scales an aura stat value by <paramref name="auraEffectPct"/>, matching <see cref="Value"/> rounding
+    /// (truncate for defence auras, away-from-zero rounding otherwise).</summary>
+    public static int ScaleAuraStat(string effectId, uint stat, int value, int auraEffectPct)
+    {
+        if (auraEffectPct == 0 || value == 0 || IsNonScalingBuffStat(stat)) return value;
+        if (Family(effectId) is "Discipline" or "Determination" or "Grace" or "TempestShield")
+            return (int)Math.Clamp(decimal.Truncate(value * Math.Max(0m, 100m + auraEffectPct) / 100m), int.MinValue, int.MaxValue);
+        return (int)Math.Clamp(Math.Round(value * Math.Max(0, 100 + auraEffectPct) / 100.0, MidpointRounding.AwayFromZero),
+            int.MinValue, int.MaxValue);
+    }
+
+    /// <summary>Scales a shared aura's <see cref="CharacterStats.Bonus"/> pool fields by <paramref name="auraEffectPct"/>.</summary>
+    public static CharacterStats.Bonus ScaleAuraPoolBonus(string effectId, CharacterStats.Bonus bonus, int auraEffectPct)
+    {
+        if (auraEffectPct == 0) return bonus;
+        bool truncate = Family(effectId) is "Discipline" or "Determination" or "Grace" or "TempestShield";
+        int S(int v) => v == 0 ? 0 : truncate
+            ? (int)Math.Clamp(decimal.Truncate(v * Math.Max(0m, 100m + auraEffectPct) / 100m), int.MinValue, int.MaxValue)
+            : (int)Math.Clamp(Math.Round(v * Math.Max(0, 100 + auraEffectPct) / 100.0, MidpointRounding.AwayFromZero), int.MinValue, int.MaxValue);
+        long SL(long v) => v == 0 ? 0 : truncate
+            ? (long)decimal.Truncate(v * Math.Max(0m, 100m + auraEffectPct) / 100m)
+            : (long)Math.Round(v * Math.Max(0, 100 + auraEffectPct) / 100.0, MidpointRounding.AwayFromZero);
+        decimal SD(decimal v) => v == 0 ? 0 : truncate
+            ? decimal.Truncate(v * Math.Max(0m, 100m + auraEffectPct) / 100m)
+            : Math.Round(v * Math.Max(0m, 100m + auraEffectPct) / 100m, MidpointRounding.AwayFromZero);
+
+        long crit = SL(bonus.CriticalStrikeChancePct);
+        long spellOnlyCrit = SL(bonus.SpellCriticalStrikeChancePct - bonus.CriticalStrikeChancePct);
+        return bonus with
+        {
+            FireResistance = S(bonus.FireResistance),
+            ColdResistance = S(bonus.ColdResistance),
+            LightningResistance = S(bonus.LightningResistance),
+            ChaosResistance = S(bonus.ChaosResistance),
+            FireMaxResistance = S(bonus.FireMaxResistance),
+            ColdMaxResistance = S(bonus.ColdMaxResistance),
+            LightningMaxResistance = S(bonus.LightningMaxResistance),
+            ChaosMaxResistance = S(bonus.ChaosMaxResistance),
+            Accuracy = SL(bonus.Accuracy),
+            CriticalStrikeChancePct = crit,
+            SpellCriticalStrikeChancePct = crit + spellOnlyCrit,
+            AttackSpeedPct = S(bonus.AttackSpeedPct),
+            MovementVelocityPct = S(bonus.MovementVelocityPct),
+            Armour = SD(bonus.Armour),
+            Evasion = SD(bonus.Evasion),
+            ArmourMorePct = SD(bonus.ArmourMorePct),
+            EvasionMorePct = SD(bonus.EvasionMorePct),
+            EnergyShield = S(bonus.EnergyShield),
+        };
+    }
+
+    /// <summary>Adds the aura-contributed fields of <paramref name="b"/> onto <paramref name="a"/>.</summary>
+    public static CharacterStats.Bonus CombineAuraPoolBonuses(CharacterStats.Bonus a, CharacterStats.Bonus b) => a with
+    {
+        FireResistance = a.FireResistance + b.FireResistance,
+        ColdResistance = a.ColdResistance + b.ColdResistance,
+        LightningResistance = a.LightningResistance + b.LightningResistance,
+        ChaosResistance = a.ChaosResistance + b.ChaosResistance,
+        FireMaxResistance = a.FireMaxResistance + b.FireMaxResistance,
+        ColdMaxResistance = a.ColdMaxResistance + b.ColdMaxResistance,
+        LightningMaxResistance = a.LightningMaxResistance + b.LightningMaxResistance,
+        ChaosMaxResistance = a.ChaosMaxResistance + b.ChaosMaxResistance,
+        Accuracy = a.Accuracy + b.Accuracy,
+        CriticalStrikeChancePct = a.CriticalStrikeChancePct + b.CriticalStrikeChancePct,
+        SpellCriticalStrikeChancePct = a.SpellCriticalStrikeChancePct + b.SpellCriticalStrikeChancePct,
+        AttackSpeedPct = a.AttackSpeedPct + b.AttackSpeedPct,
+        MovementVelocityPct = a.MovementVelocityPct + b.MovementVelocityPct,
+        Armour = a.Armour + b.Armour,
+        Evasion = a.Evasion + b.Evasion,
+        ArmourMorePct = a.ArmourMorePct + b.ArmourMorePct,
+        EvasionMorePct = a.EvasionMorePct + b.EvasionMorePct,
+        EnergyShield = (int)Math.Clamp((long)a.EnergyShield + b.EnergyShield, int.MinValue, int.MaxValue),
+    };
+
     static IReadOnlyList<(uint Key, int Value)> EffectStats(Aura aura, SkillCatalog skills) =>
         aura.SkillStats ?? skills.EffectStats(aura.Effect, aura.Level, aura.Quality);
 }

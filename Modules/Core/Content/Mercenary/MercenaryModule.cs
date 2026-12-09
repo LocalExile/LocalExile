@@ -106,10 +106,14 @@ public sealed partial class MercenaryModule : IModule
         {
             foreach (var (p, comp) in companions)
             {
-                comp.Closed = true;
-                ClearCompanionSharedAuras(p, comp.EntityId);
-                ClearCompanionTauntsLocked(p, comp.EntityId);
-                if (p.Companion?.EntityId == comp.EntityId) p.Companion = null;
+                using (ProjectileMutation(p))
+                {
+                    comp.Closed = true;
+                    ClearCompanionSharedAuras(p, comp.EntityId);
+                    ClearCompanionBlasphemyAurasLocked(p, comp, p.Closed ? p.Area.Time : AreaTime(p));
+                    ClearCompanionTauntsLocked(p, comp.EntityId);
+                    if (p.Companion?.EntityId == comp.EntityId) p.Companion = null;
+                }
             }
             PendingWarrants.Clear();
             Plans.Clear();
