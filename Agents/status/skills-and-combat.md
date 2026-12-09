@@ -281,8 +281,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Mine Mastery makes each armed mine raise damage taken and lower damage dealt by enemies near it, up to 10%.
   Elemental Mastery's chance to deal 300% of Physical Damage as a random element rolls on each hit that picks a random
   element (attacks, skill, totem and mirage hits), not on kill explosions or warcries.
-  Mace Mastery gives Culling Strike to stunning hits of the default attack and area attack skills, not yet to Molten
-  Strike's melee hit, totem, mirage warrior or projectile hits.
+  Mace Mastery gives Culling Strike to stunning hits of the default attack and area skills (spells too), not yet
+  to Molten Strike's melee hit, totem, mirage warrior or projectile hits.
   Stun Mastery has a 25% chance to stun nearby enemies when you are stunned.
 - Life recovery that outpaces Righteous Fire, damaging ailments, ground degeneration or Blood Rage keeps Full Life.
   Righteous Fire and the damaging ailments are not checked in game yet.

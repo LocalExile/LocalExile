@@ -110,7 +110,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Ruthless experience and passive alternatives. Docs: [league modes](../docs/game/league-modes.md).
 - Standard death experience penalty by the area of death: 0% in Acts 1-5 and the Normal Labyrinth, 5% in Acts 6-10
   and the Cruel/Merciless Labyrinth, 10% in map device areas and the Eternal Labyrinth, other areas by their level,
-  clamped to the current level's floor (0% in Hardcore, towns, hideouts, and PvP areas; not checked live).
+  clamped to the current level's floor (0% in Hardcore, towns, hideouts, and PvP areas).
+  Checked live in Acts 1 and 6 and a map, not yet in the Labyrinth.
   Docs: [15](../docs/protocol/15-progression.md) §1.
 
 ## Not working yet
