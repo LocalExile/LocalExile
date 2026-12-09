@@ -56,7 +56,7 @@ public static partial class Game
         {
             var offense = MirageOffense(Player, shot);
             if (offense.Presentation?.EventEffect is not null) return offense;
-            var (hit, burst, primaryEnd) = MirageArt(shot.Effect);
+            var (hit, burst, primaryEnd) = MirageArt(shot.Effect, SkillArtVariation(Player, shot.Gem));
             if (hit is null && burst is null && primaryEnd is null) return offense;
             // A bow shot already carries its launch height (CaptureGemProjectile), so the art is laid over it.
             return offense with { Presentation = (offense.Presentation ?? new()) with
@@ -76,12 +76,17 @@ public static partial class Game
         /// <summary>A mirage's arrows as server objects. A profile hides the arrows the client draws for the player's own
         /// shot: Tornado Shot's arrow and its secondary arrows (GatewayProjectileSkillProfiles.TornadoShotChildren), Arrow
         /// Nova's volley. The client draws nothing for the mirage, so those arrows were invisible while they dealt damage.
-        /// An arrow that deals no hit stays hidden (Arrow Nova's payload: the rain rig carries its art).</summary>
-        static ProjectileProfile MirageDrawn(ProjectileProfile profile) => profile with
+        /// An arrow that deals no hit stays hidden (Arrow Nova's payload: the rain rig carries its art). Each arrow flies in
+        /// the gem's skill effect cosmetic (<paramref name="variation"/>): CaptureGemProjectile already swapped the primary
+        /// arrow's own Id, so only the child arrows are swapped here (Tornado Shot's secondary arrows kept the default art).
+        /// </summary>
+        static ProjectileProfile MirageDrawn(ProjectileProfile profile, int variation, bool child = false) => profile with
         {
+            Id = child && variation != 0 ? Art.Projectile(profile.Id, variation) : profile.Id,
             HideVisual = profile.HideVisual && !profile.DirectDamage,
-            EndEmission = profile.EndEmission is { } end ? end with { Child = MirageDrawn(end.Child) } : null,
-            TravelEmission = profile.TravelEmission is { } travel ? travel with { Child = MirageDrawn(travel.Child) } : null,
+            EndEmission = profile.EndEmission is { } end ? end with { Child = MirageDrawn(end.Child, variation, child: true) } : null,
+            TravelEmission = profile.TravelEmission is { } travel
+                ? travel with { Child = MirageDrawn(travel.Child, variation, child: true) } : null,
         };
 
         /// <summary>The skill's own art from SkillArtVariations AnimatedArt (the lighter <c>*_lite</c> copies aside).
@@ -89,8 +94,9 @@ public static partial class Game
         /// Ice Shot's cone (ice_shot_hit). Tornado Shot's burst (tornado_shot_impact) plays once when the primary arrow
         /// splits at the end of its flight, not on direct hits. A burst is named <c>*_explosion</c>: Caustic Arrow's
         /// caustic_arrow_explosion. Explosive Arrow's explosion is not a landing burst: ExplosiveArrow draws it when the
-        /// fuse ends. Rains draw theirs in ArrowRain.</summary>
-        (string? Hit, string? Burst, string? PrimaryEnd) MirageArt(int effect)
+        /// fuse ends. Rains draw theirs in ArrowRain. Each is drawn in the gem's skill effect cosmetic
+        /// (<paramref name="variation"/>) where the cosmetic has its own art.</summary>
+        (string? Hit, string? Burst, string? PrimaryEnd) MirageArt(int effect, int variation)
         {
             string? effectId = SkillsFor(Player).EffectId(effect);
             bool tornadoShot = effectId?.StartsWith("TornadoShot", StringComparison.Ordinal) == true;
@@ -105,7 +111,8 @@ public static partial class Game
                 if (!skipBurst && burst is null && id.EndsWith("_explosion", StringComparison.Ordinal))
                     burst = ao;
             }
-            return (hit, burst, primaryEnd);
+            string? Worn(string? ao) => ao is null ? null : Art.AnimatedInPlaceOf(ao, variation);
+            return (Worn(hit), Worn(burst), Worn(primaryEnd));
         }
 
         void EndAllMirages(bool retire = false)
@@ -290,7 +297,7 @@ public static partial class Game
                             {
                                 var use = CaptureGemProjectile(this.Player, this, current.Skill, gem, aim, crit,
                                     from: detachedFrom, fromMirage: true);
-                                Runtime.Release(use with { Seed = ++seed, Profile = MirageDrawn(use.Profile),
+                                Runtime.Release(use with { Seed = ++seed, Profile = MirageDrawn(use.Profile, SkillArtVariation(Player, gem.Gem)),
                                     Payload = MirageShot((ProjectileOffense)use.Payload!) });
                             }
                         }
