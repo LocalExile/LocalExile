@@ -246,7 +246,7 @@ public static partial class Game
             : MonsterModHit(source, MonsterTemporaryHit(source, attack, random).Roll(random, BoneFeederHitUnlucky(source, now) ? -1 : 0),
             m.Life, m.MaxLife, random, out critical,
             selfCriticalReduction: effects.NoExtraCriticalDamage ? static () => 100 : null,
-            now: now, cannotCrit: MonsterAttackCannotCrit(player, source, attack),
+            now: now, cannotCrit: effects.CannotBeCrit || MonsterAttackCannotCrit(player, source, attack),
             additionalCritical: BrittleCriticalChance(m, now), baseCritPermyriad: baseCrit)
             .Scale(source.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(source, now)
                 * TauntedHitAgainstMinion(player, attacker, source, g, now)
@@ -301,7 +301,7 @@ public static partial class Game
         var damageToMitigate = PlayerDamageTaken.Shift(rolled, name => effects[name]);
         foreach (var (type, range) in damageToMitigate.Components)
         {
-            if (elementalImmune && type is DamageType.Fire or DamageType.Cold or DamageType.Lightning) continue;
+            if (effects.IsImmuneTo(type) || (elementalImmune && type is DamageType.Fire or DamageType.Cold or DamageType.Lightning)) continue;
             var resistance = MonsterHitResistance(m, type, default, now);
             if (!reflectedPhysical) resistance = resistance with { Penetration = Math.Max(0, MonsterPenetration(source.Effects, type)) };
             if (type != DamageType.Physical)

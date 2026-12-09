@@ -292,8 +292,9 @@ public sealed class PlayerElementalAilments
                 Add(Kind.Freeze, 100, Math.Min(3, 6 * freeze) * SourceFactor(Stat.ActiveSkillFreezeDurationPlusPctFinal)
                     * Math.Max(0, 1 + ((settings.SourceStats?.Invoke(Stat.FreezeDurationPlusPct) ?? 0) + (long)settings.FreezeDurationPlusPct) / 100d));
             double shock = Math.Min(50, Math.Floor(50 * Math.Pow(lightning, .4)
-                * Math.Max(0, 1 + EffectOnSelfPct(Kind.Shock, get) / 100.0)
-                * Math.Max(0, 1 + ((settings.SourceStats?.Invoke(Stat.ShockEffectPlusPct) ?? 0) + (long)settings.ShockEffectPlusPct) / 100.0)
+                * Math.Max(0, 1 + (EffectOnSelfPct(Kind.Shock, get)
+                    + (long)(settings.SourceStats?.Invoke(Stat.ShockEffectPlusPct) ?? 0)
+                    + settings.ShockEffectPlusPct) / 100.0)
                 * SourceFactor(Stat.ActiveSkillShockEffectPlusPctFinal)));
             if (shock >= 5 && (critical || RandomRolls.Chance(settings.ShockChance, 100, random)))
                 Add(Kind.Shock, shock, 2 * Math.Max(0, 1 + settings.ShockDurationFinalPct / 100.0));

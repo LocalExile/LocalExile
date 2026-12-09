@@ -873,7 +873,7 @@ public static partial class Game
                     if (ReferenceEquals(m, kill.Monster) || m is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false })
                         continue;
                     if (Dist(m.Walk.Position(now), kill.At) > 22) continue;
-                    var packet = DamagePacket.Of(DamageType.Chaos, chaosDmg, chaosDmg);
+                    var packet = m.Effects.IsImmuneTo(DamageType.Chaos) ? DamagePacket.Empty : DamagePacket.Of(DamageType.Chaos, chaosDmg, chaosDmg);
                     var mitigated = DamageModel.Mitigate(packet, type => MonsterHitResistance(m, type, default, now));
                     int chaos = (int)Math.Floor(mitigated.Components.Sum(c => c.Range.Min) * MonsterDamageTaken(m, false, now, false, true, true));
                     int physical = PoachersAddedPhysical(m, now).Roll(AreaRng(player));
