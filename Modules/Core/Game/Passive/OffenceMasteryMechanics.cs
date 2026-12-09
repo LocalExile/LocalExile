@@ -4,45 +4,22 @@ public static partial class Game
 {
     public const int ChargeBlockNearbyRadius = Slayer.NearbyRadius;
 
-    static readonly RuleTable<GameArea, HashSet<Player>> AreaPlayersForChargeBlocking = new();
-
-    /// <summary>Tracks a player entering an area for immediate live lookup by <see cref="NearbyEnemyBlocksChargeGain"/>.</summary>
-    internal static void TrackAreaPlayerForChargeBlocking(Player player)
-    {
-        if (player.Closed || player.LeavingArea) return;
-        var set = AreaPlayersForChargeBlocking.GetOrCreateValue(player.Area);
-        lock (set) set.Add(player);
-    }
-
-    /// <summary>Removes a player from area charge-blocking tracking on area exit or disconnect.</summary>
-    internal static void UntrackAreaPlayerForChargeBlocking(Player player)
-    {
-        if (!AreaPlayersForChargeBlocking.TryGetValue(player.Area, out var set)) return;
-        lock (set) set.Remove(player);
-    }
-
     /// <summary>Whether any living nearby player in <paramref name="area"/> has
     /// <see cref="Stat.GuardianNearbyEnemiesCannotGainCharges"/> (<c>Charges6</c> mastery) at <paramref name="monsterPos"/>.</summary>
     public static bool NearbyEnemyBlocksChargeGain(GameArea? area, (int X, int Y) monsterPos, double now)
     {
-        if (area is null || !AreaPlayersForChargeBlocking.TryGetValue(area, out var set)) return false;
-        Player[] snapshot;
-        lock (set)
+        if (area is null || InGame.IsEmpty) return false;
+        foreach (var (player, _) in InGame)
         {
-            if (set.Count == 0) return false;
-            snapshot = new Player[set.Count];
-            set.CopyTo(snapshot);
-        }
-        for (int i = 0; i < snapshot.Length; i++)
-        {
-            var player = snapshot[i];
-            if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || !ReferenceEquals(player.Area, area))
+            if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent
+                || player.PlayerLife == 0 || !ReferenceEquals(player.Area, area))
+                continue;
+            if (Dist(player.Walk.Position(now), monsterPos) > ChargeBlockNearbyRadius)
                 continue;
             if (player.StatSourcesCache?.Sources is { } cached
                 && cached.GetValueOrDefault(Stat.GuardianNearbyEnemiesCannotGainCharges) == 0)
                 continue;
-            if (CharacterPlayerStats(player).GetValueOrDefault(Stat.GuardianNearbyEnemiesCannotGainCharges) != 0
-                && Dist(player.Walk.Position(now), monsterPos) <= ChargeBlockNearbyRadius)
+            if (CharacterPlayerStats(player).GetValueOrDefault(Stat.GuardianNearbyEnemiesCannotGainCharges) != 0)
                 return true;
         }
         return false;
