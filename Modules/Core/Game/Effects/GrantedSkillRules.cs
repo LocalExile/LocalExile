@@ -337,7 +337,7 @@ public static partial class Game
                     SourceCurrent = () => standing.On() && !player.Closed && !player.LeavingArea && player.PlayerLife > 0,
                     Damage = seconds =>
                     {
-                        var stats = new Dictionary<uint, int>(CharacterPlayerStats(player));
+                        var stats = CharacterPlayerStats(player);
                         return (new SkillDamageContext(SkillHitKind.Spell, stats).OverTime(new DamageOverTime(perMinute.Type, perMinute.PerSecond, seconds)), stats, default(KillLootSupport));
                     },
                 });
@@ -900,12 +900,8 @@ public static partial class Game
 
     static readonly RuleTable<IReadOnlyList<ClientRow>, Dictionary<string, string>> MiscAnimatedAoCache = new();
 
-    /// <summary>The .ao file of one of the client's MiscAnimated effects by its Id, or the text itself when it already
-    /// is a path; null when the client has no such effect.</summary>
-    public static string? EffectArtAo(string art)
-    {
-        if (art.EndsWith(".ao", StringComparison.OrdinalIgnoreCase)) return art;
-        var map = MiscAnimatedAoCache.GetValue(ClientTables.Table("MiscAnimated"), static rows =>
+    static Dictionary<string, string> MiscAnimatedAoMap() =>
+        MiscAnimatedAoCache.GetValue(ClientTables.Table("MiscAnimated"), static rows =>
         {
             var dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var row in rows)
@@ -913,12 +909,26 @@ public static partial class Game
                     dict.TryAdd(id, ao);
             return dict;
         });
-        return map.GetValueOrDefault(art);
+
+    /// <summary>Eagerly builds the <c>MiscAnimated</c> .ao lookup map from <c>ClientTables</c> inside <c>LoadData</c>.</summary>
+    internal static void LoadEffectArtData()
+    {
+        if (ClientTables.Has("MiscAnimated")) _ = MiscAnimatedAoMap();
+    }
+
+    /// <summary>The .ao file of one of the client's MiscAnimated effects by its Id, or the text itself when it already
+    /// is a path; null when the client has no such effect.</summary>
+    public static string? EffectArtAo(string art)
+    {
+        if (art.EndsWith(".ao", StringComparison.OrdinalIgnoreCase)) return art;
+        if (!ClientTables.Has("MiscAnimated")) return null;
+        return MiscAnimatedAoMap().GetValueOrDefault(art);
     }
 
     /// <summary>The Ids of the client's MiscAnimated effects that contain this text: for a tool that lets a person pick one.</summary>
     public static IReadOnlyList<string> EffectArtIds(string part, int most = 20)
     {
+        if (!ClientTables.Has("MiscAnimated")) return [];
         var found = new List<string>();
         foreach (var row in ClientTables.Table("MiscAnimated"))
             if (row.Text("Id") is { } id && id.Contains(part, StringComparison.OrdinalIgnoreCase))

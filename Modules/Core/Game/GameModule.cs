@@ -67,6 +67,8 @@ public sealed class GameModule : IModule, IDisposable
         ModScaling.LoadClientTable();
         global::Game.LoadLeagueAreaIds();
         FxRules.LoadLocalStats();
+        Rules.LoadGiversData();
+        Rules.LoadEffectArtData();
         EffectRules.Validate(GameData.Current);
         // The catalogs the rules share (Settings.cs and the systems' own files), each after the ones it reads.
         Rules.Monsters = new();

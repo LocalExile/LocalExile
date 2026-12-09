@@ -230,14 +230,6 @@ public sealed class AreaBuffs(GameArea area)
         }
     }
 
-    /// <summary>All active BuffDefinitions row indices currently on <paramref name="entity"/>.</summary>
-    public HashSet<ushort> ActiveRows(uint entity)
-    {
-        var rows = new HashSet<ushort>();
-        CopyActiveRows(entity, rows);
-        return rows;
-    }
-
     /// <summary>The live buff on <paramref name="entity"/> published under wire <paramref name="instance"/>, or null
     /// when no active buff matches (expired or already cleared).</summary>
     public Buff? Find(uint entity, ushort instance)

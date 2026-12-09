@@ -454,10 +454,10 @@ public static partial class EffectRules
 
     static void InvalidateLocked()
     {
-        _addedVersion++;
-        _globalVersion++;
+        Interlocked.Increment(ref _addedVersion);
+        Interlocked.Increment(ref _globalVersion);
         _globalVocabulary = null;
-        _table = new(-1, -1, [], new(), []);
+        Volatile.Write(ref _table, new(-1, -1, [], new(), []));
         _fastCache = null;
         LeagueTables.Clear();
     }
@@ -563,7 +563,7 @@ public static partial class EffectRules
         public void InvalidateViews()
         {
             if (Global) { InvalidateLocked(); return; }
-            _addedVersion++;
+            Interlocked.Increment(ref _addedVersion);
             foreach (var key in LeagueTables.Keys)
                 if (GameEventOwners.AppliesTo(owner!, rank, key.League, key.Modules))
                     LeagueTables.TryRemove(key, out _);
@@ -768,7 +768,9 @@ public static partial class EffectRules
     static Table Current(LeagueRuntime? league = null)
     {
         bool scoped = league is not null && _scopedCount != 0;
-        var table = scoped ? LeagueTables.GetValueOrDefault((league!.Id, league.Modules)) : Volatile.Read(ref _table);
+        var table = scoped
+            ? (LeagueTables.TryGetValue((league!.Id, league.Modules), out var lt) ? lt : null)
+            : Volatile.Read(ref _table);
         var snapshot = GameData.Current;
         int addedVersion = Volatile.Read(ref _globalVersion);
         if (table is not null && table.Revision == snapshot.Revision && table.OverlayVersion == addedVersion) return table;
@@ -777,8 +779,10 @@ public static partial class EffectRules
         {
             scoped = league is not null && _scopedCount != 0;
             snapshot = GameData.Current;
-            addedVersion = _globalVersion;
-            table = scoped ? LeagueTables.GetValueOrDefault((league!.Id, league.Modules)) : _table;
+            addedVersion = Volatile.Read(ref _globalVersion);
+            table = scoped
+                ? (LeagueTables.TryGetValue((league!.Id, league.Modules), out var cached) ? cached : null)
+                : _table;
             if (table is not null && table.Revision == snapshot.Revision && table.OverlayVersion == addedVersion) return table;
             if (scoped && !Overlays.Any(o => !o.Global && o.AppliesTo(league)))
                 return LeagueTables[(league!.Id, league.Modules)] = Current();
@@ -1031,6 +1035,8 @@ public static partial class EffectRules
             throw new FormatException($"the effect \"{standsOnly.Kind.Name}\" is for a \"worn\" rule only");
         if ((What)when == What.Worn && effects.Find(e => e.Kind.Stand is null && e.RepeatSeconds is null && e.Delay is null) is { } cannot)
             throw new FormatException($"the effect \"{cannot.Kind.Name}\" cannot stand: it is for an event, not for \"worn\"");
+        if ((What)when != What.Worn && effects.Find(e => e.RepeatSeconds is not null && e.RepeatCount is null) is { } unboundedRepeat)
+            throw new FormatException($"the repeating effect \"{unboundedRepeat.Kind.Name}\" on an event rule needs \"repeat_count\"");
         string? eventName = root.TryGetProperty("event_name", out var evn) ? evn.GetString() : null;
         string? deathWhose = root.TryGetProperty("whose", out var dwh) ? dwh.GetString() : null;
         return new(stat, ord, (What)when, who, [.. checks], any, chance, cooldown, [.. effects])
@@ -1391,7 +1397,7 @@ public static partial class EffectRules
                     failed = true;
                     break;
                 }
-                if (effect.RepeatSeconds > 0 && effect.RepeatCount != 1)
+                if (effect.RepeatSeconds > 0 && effect.RepeatCount > 1)
                 {
                     if (!useTaken)
                     {
@@ -1401,7 +1407,7 @@ public static partial class EffectRules
                     }
                     var capturedFire = fire;
                     var table = live.Table!;
-                    int remainingRepeats = effect.RepeatCount > 1 ? effect.RepeatCount - 1 : 0;
+                    int remainingRepeats = effect.RepeatCount - 1;
                     Game.ScheduleRuleTimerLocked(player, effect.RepeatSeconds, effect.RepeatSeconds, remainingRepeats, null,
                         at => capturedFire with { Now = at }, Game.AreaTime(player), () => IsCurrent(player, table));
                 }

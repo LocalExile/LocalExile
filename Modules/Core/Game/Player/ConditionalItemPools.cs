@@ -264,35 +264,21 @@ public static partial class Game
     // Each entry needs a production Record call; the slice that adds an event's recorder adds it here, never earlier.
     public static readonly IReadOnlySet<string> TrackedItemRecentEvents = new LiveTrackedRecentEvents();
 
-    /// <summary>Events an effect rule records ("remember"): they are answerable from the moment the rule loads.</summary>
-    public static void TrackRecentEvents(IEnumerable<string> events)
-    {
-        lock (TrackedRecentEventsGate)
-        {
-            var current = Volatile.Read(ref _trackedRecentEvents);
-            var added = events.Where(e => !current.Contains(e)).ToArray();
-            if (added.Length > 0) Volatile.Write(ref _trackedRecentEvents, new HashSet<string>(current.Concat(added)));
-        }
-    }
-
-    static readonly Lock TrackedRecentEventsGate = new();
-
     sealed class LiveTrackedRecentEvents : IReadOnlySet<string>
     {
-        static IReadOnlySet<string> Current => Volatile.Read(ref _trackedRecentEvents);
-        public int Count => Current.Count;
-        public bool Contains(string item) => Current.Contains(item) || EffectRules.HasRememberedEvent(item);
-        public bool IsProperSubsetOf(IEnumerable<string> other) => Current.IsProperSubsetOf(other);
-        public bool IsProperSupersetOf(IEnumerable<string> other) => Current.IsProperSupersetOf(other);
-        public bool IsSubsetOf(IEnumerable<string> other) => Current.IsSubsetOf(other);
-        public bool IsSupersetOf(IEnumerable<string> other) => Current.IsSupersetOf(other);
-        public bool Overlaps(IEnumerable<string> other) => Current.Overlaps(other);
-        public bool SetEquals(IEnumerable<string> other) => Current.SetEquals(other);
-        public IEnumerator<string> GetEnumerator() => Current.GetEnumerator();
+        public int Count => _trackedRecentEvents.Count;
+        public bool Contains(string item) => _trackedRecentEvents.Contains(item) || EffectRules.HasRememberedEvent(item);
+        public bool IsProperSubsetOf(IEnumerable<string> other) => _trackedRecentEvents.IsProperSubsetOf(other);
+        public bool IsProperSupersetOf(IEnumerable<string> other) => _trackedRecentEvents.IsProperSupersetOf(other);
+        public bool IsSubsetOf(IEnumerable<string> other) => _trackedRecentEvents.IsSubsetOf(other);
+        public bool IsSupersetOf(IEnumerable<string> other) => _trackedRecentEvents.IsSupersetOf(other);
+        public bool Overlaps(IEnumerable<string> other) => _trackedRecentEvents.Overlaps(other);
+        public bool SetEquals(IEnumerable<string> other) => _trackedRecentEvents.SetEquals(other);
+        public IEnumerator<string> GetEnumerator() => _trackedRecentEvents.GetEnumerator();
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
-    static IReadOnlySet<string> _trackedRecentEvents = new HashSet<string>(TrackedCurseCastEvents())
+    static readonly IReadOnlySet<string> _trackedRecentEvents = new HashSet<string>(TrackedCurseCastEvents())
     {
         StatConditions.HitEnemy, StatConditions.KilledEnemy, StatConditions.KilledCursedEnemy,
         StatConditions.Crit, StatConditions.BeenHit,

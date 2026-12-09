@@ -17,16 +17,16 @@ public static partial class Game
     // ---- PassiveSkills lookup (for kind = 'passive') -----------------------------------------------------------------
 
     sealed record PassiveMapCache(Dictionary<string, string> ByKey, Dictionary<ushort, string> ByGraphId);
-    static PassiveMapCache? _passiveMaps;
+    static readonly PassiveMapCache EmptyPassiveMaps = new(new(StringComparer.OrdinalIgnoreCase), []);
+    static readonly RuleTable<IReadOnlyList<ClientRow>, PassiveMapCache> PassiveMapCacheTable = new();
 
-    static PassiveMapCache PassiveMaps()
-    {
-        if (Volatile.Read(ref _passiveMaps) is { } cached) return cached;
-        var byKey = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var byGraphId = new Dictionary<ushort, string>();
-        if (ClientTables.Has("PassiveSkills"))
+    static PassiveMapCache PassiveMaps() =>
+        !ClientTables.Has("PassiveSkills") ? EmptyPassiveMaps
+        : PassiveMapCacheTable.GetValue(ClientTables.Table("PassiveSkills"), static rows =>
         {
-            foreach (var row in ClientTables.Table("PassiveSkills"))
+            var byKey = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var byGraphId = new Dictionary<ushort, string>();
+            foreach (var row in rows)
             {
                 string? id = row.Text("Id");
                 if (string.IsNullOrEmpty(id)) continue;
@@ -38,11 +38,8 @@ public static partial class Game
                     byKey[graphId.ToString(System.Globalization.CultureInfo.InvariantCulture)] = id;
                 }
             }
-        }
-        var built = new PassiveMapCache(byKey, byGraphId);
-        Volatile.Write(ref _passiveMaps, built);
-        return built;
-    }
+            return new PassiveMapCache(byKey, byGraphId);
+        });
 
     /// <summary>Resolves a passive source key (PassiveSkills Id or numeric PassiveSkillGraphId) to its canonical Id,
     /// or null if unknown.</summary>
@@ -55,20 +52,23 @@ public static partial class Game
     // ---- BuffDefinitions lookup (for kind = 'buff') ------------------------------------------------------------------
 
     sealed record BuffMapCache(HashSet<string> KnownIds, Dictionary<ushort, string> ByRow, Dictionary<string, ushort> ById);
-    static BuffMapCache? _buffMaps;
+    static readonly BuffMapCache BaseBuffMaps = new(
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "onslaught", "phasing", "arcane_surge", "fortify" },
+        [],
+        new Dictionary<string, ushort>(StringComparer.OrdinalIgnoreCase));
+    static readonly RuleTable<IReadOnlyList<ClientRow>, BuffMapCache> BuffMapCacheTable = new();
 
-    static BuffMapCache BuffMaps()
-    {
-        if (Volatile.Read(ref _buffMaps) is { } cached) return cached;
-        var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    static BuffMapCache BuffMaps() =>
+        !ClientTables.Has("BuffDefinitions") ? BaseBuffMaps
+        : BuffMapCacheTable.GetValue(ClientTables.Table("BuffDefinitions"), static rows =>
         {
-            "onslaught", "phasing", "arcane_surge", "fortify",
-        };
-        var byRow = new Dictionary<ushort, string>();
-        var byId = new Dictionary<string, ushort>(StringComparer.OrdinalIgnoreCase);
-        if (ClientTables.Has("BuffDefinitions"))
-        {
-            foreach (var row in ClientTables.Table("BuffDefinitions"))
+            var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "onslaught", "phasing", "arcane_surge", "fortify",
+            };
+            var byRow = new Dictionary<ushort, string>();
+            var byId = new Dictionary<string, ushort>(StringComparer.OrdinalIgnoreCase);
+            foreach (var row in rows)
             {
                 string? id = row.Text("Id");
                 if (string.IsNullOrEmpty(id)) continue;
@@ -79,10 +79,14 @@ public static partial class Game
                     byId.TryAdd(id, (ushort)row.Index);
                 }
             }
-        }
-        var built = new BuffMapCache(known, byRow, byId);
-        Volatile.Write(ref _buffMaps, built);
-        return built;
+            return new BuffMapCache(known, byRow, byId);
+        });
+
+    /// <summary>Eagerly builds the passive and buff lookup maps from <c>ClientTables</c> inside <c>LoadData</c>.</summary>
+    internal static void LoadGiversData()
+    {
+        _ = PassiveMaps();
+        _ = BuffMaps();
     }
 
     public static bool IsKnownBuffId(string key) =>
