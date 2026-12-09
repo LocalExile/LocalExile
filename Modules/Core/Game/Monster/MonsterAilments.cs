@@ -453,10 +453,11 @@ public static partial class Game
     /// skill's own stats.</summary>
     static uint AilmentThresholdOf(SpawnedMonster monster)
     {
+        uint baseLife = monster.MaxLifeWithoutParty ?? monster.MaxLife;
         double scale = MonsterAilmentThresholdScaling;
         long threshold = scale > 0 && monster.Variety is { } variety
-            ? Math.Max(1L, (long)Math.Round(Monsters.AilmentThreshold(variety, monster.Level, monster.MaxLife) * scale))
-            : monster.MaxLife;
+            ? Math.Max(1L, (long)Math.Round(Monsters.AilmentThreshold(variety, monster.Level, baseLife) * scale))
+            : baseLife;
         return (uint)Math.Min(uint.MaxValue, threshold);
     }
 

@@ -1890,7 +1890,8 @@ public static partial class Game
         uint monsterId, SpawnedMonster m, double now, double hitMore, double ailmentMore,
         (DamageType Type, int Pct)? extraPenetrationType = null, string label = "Brand", PlacedAreaHit? placement = null)
     {
-        if (m.Invulnerable || MonsterBlocks(m, AreaRng(player), spell: true, now, gem.Stats)) return;
+        if (m.Invulnerable) return;
+        bool blocked = MonsterBlocks(m, AreaRng(player), spell: true, now, gem.Stats);
         if (SupportedHitInputsFor(player, skillId, capturedGem: gem) is not { } inputs) return;
         var caster = inputs.Caster;
         if (placement is not null)
@@ -1951,6 +1952,12 @@ public static partial class Game
             additionalElementalTakenPct: witheredElemental);
         if (critical) damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(critMult, twiceCritical));
         if (damage <= 0) return;
+        if (blocked)
+        {
+            var blockedStun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: false, spell: true, critical, playerStats, gem.Stats);
+            TryBlockedMonsterFlinchLocked(player, monsterId, m, blockedStun, now, AreaRng(player));
+            return;
+        }
 
         DamagePacket? brandTaken = null;
         if (placement is null)

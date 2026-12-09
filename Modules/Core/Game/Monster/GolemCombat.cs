@@ -960,7 +960,7 @@ public static partial class Game
             if (!DamageModel.Hits(MonsterAdditionalEvasion(target, DamageModel.AccuracyHitChance(evasion, accuracy)), AreaRng(player).Next(100))) return false;
         }
         var effects = g.Monster.Mods.Effects;
-        if (MonsterBlocks(target, AreaRng(player), a.Attack.Spell, now, supported.Stats)) return false;
+        bool blocked = MonsterBlocks(target, AreaRng(player), a.Attack.Spell, now, supported.Stats);
         double shieldLeechDamage = MinionShieldLeechDamageFactor(g, a);
         if (shieldLeechDamage != 1) a = MinionDamageScale(a, shieldLeechDamage, shieldLeechDamage);
         double doedre = currentPlayer.TryGetValue(Stat.DoedreAuraDamagePlusPctFinal, out int penalty)
@@ -1028,8 +1028,8 @@ public static partial class Game
         var rolled = GolemRollHit(hitPacket.Scale(factor), effects, a.Attack.Spell, AreaRng(player),
             fullLife, SkeletonWeaponTripleDamage(player, g, a, now), extraDoubleDamage);
         var random = AreaRng(player);
-        if (projectile && MonsterAvoidsProjectile(target, random)) return false;
-        if (!a.Attack.Spell && !a.Attack.Secondary)
+        if (!blocked && projectile && MonsterAvoidsProjectile(target, random)) return false;
+        if (!blocked && !a.Attack.Spell && !a.Attack.Secondary)
             TryConsumeHallowingFlameLocked(player, target, ref rolled, now, isMinion: true);
         if (fireOnlySplash) rolled = DamagePacket.Empty.Add(DamageType.Fire, rolled[DamageType.Fire]);
         bool ignoreElemental = g.Shield > 0
@@ -1065,6 +1065,26 @@ public static partial class Game
         bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, effects, target, random, a.Stats);
         int projectileTaken = projectile ? ProjectileCurseStat(target, Stat.ProjectileDamageTakenPlusPct, now) : 0;
         int damage = MonsterTakesMitigatedCore(target, mitigated, a.Attack.Spell, now, projectileTaken, ignorePhysical, random);
+        bool melee = MinionMelee(player, a);
+        if (blocked)
+        {
+            if (damage > 0 && !a.Attack.Secondary)
+            {
+                double blockPhysShare = rolled[DamageType.Physical].Min / Math.Max(1, rolled.MinTotal);
+                double blockStunning = effects[Stat.CannotStun] != 0 || critical && mitigated[DamageType.Cold].Min > 0
+                    ? 0 : HitReaction.StunningDamage(damage, blockPhysShare, melee);
+                var blockStun = new StunHit(blockStunning,
+                    g.Monster.Mods.Effects[Stat.BaseStunThresholdReductionPlusPct], g.Monster.Mods.Effects[Stat.BaseStunDurationPlusPct],
+                    Melee: melee, BaseSeconds: GolemStat(a.Stats, Stat.SupportRuthlessBigHitStunBaseDurationOverrideMs) / 1000d)
+                {
+                    MonsterAttacker = true,
+                    HasEnergyShield = MonsterEnergyShieldOf(target).Current > 0,
+                };
+                TryBlockedMonsterFlinchLocked(player, id, target, blockStun, now, random);
+            }
+            return false;
+        }
+        bool targetHadEs = MonsterEnergyShieldOf(target).Current > 0;
         var from = g.Monster.Walk.Position(now);
         var to = target.Walk.Position(now);
         var cull = Cull.Of(effects.Stats, a.Stats, critical, a.Attack.Spell).WithWeapon(g.Weapon?.LocalSources);
@@ -1113,7 +1133,6 @@ public static partial class Game
         PhantasmsOnHitLocked(player, target, g.Source, now, AreaRng(player), g);
         HitLandedLocked(player, target, critical, a.Attack.Spell, a.Stats, CombatActors.Minion, at: now, damage: mitigated,
             monsterId: id, enemyWasFullLife: targetWasFullLife);
-        bool melee = MinionMelee(player, a);
         if (melee && damage > 0) MinionFortifyOnHitLocked(player, g, target, rolled, a.Stats, now, random);
         double physicalShare = rolled[DamageType.Physical].Min / Math.Max(1, rolled.MinTotal);
         double stunning = effects[Stat.CannotStun] != 0 || critical && mitigated[DamageType.Cold].Min > 0
@@ -1124,6 +1143,8 @@ public static partial class Game
         {
             DoubleDurationChance = ActorScale.Saturate((long)effects[Stat.ChanceToDoubleStunDurationPct]
                 + GolemStat(a.Stats, Stat.ChanceToDoubleStunDurationPct)),
+            MonsterAttacker = true,
+            HasEnergyShield = targetHadEs,
         };
         if (melee)
         {

@@ -19,6 +19,9 @@ public readonly record struct StunHit(double Damage, int ThresholdReductionPct =
     public Action? OnStun { get; init; }
     public Action<double>? OnStunAt { get; init; }
     public Action<double>? OnStunDuration { get; init; }
+    public bool Blocked { get; init; }
+    public bool MonsterAttacker { get; init; }
+    public bool? HasEnergyShield { get; init; }
 }
 
 /// <summary>
@@ -52,55 +55,89 @@ public static class HitReaction
         return chance <= 20 ? 0 : Math.Min(100, chance);
     }
 
-    // Character.ot's object_inherent_melee_hit_stun_duration_+%_final is 50.
-    static double Seconds(StunHit hit, SpawnedMonster m, double now) => (hit.BaseSeconds > 0 ? hit.BaseSeconds : BaseSeconds)
+    /// <summary>Effective stun chance after Energy Shield's 50% multiplicative stun avoidance (applied after the
+    /// 20% minimum cutoff, matching <see cref="PlayerHitRecovery"/> and retail PoE).</summary>
+    public static double EffectiveChance(StunHit hit, double maxLife, bool hasEnergyShield)
+    {
+        double chance = Chance(hit, maxLife);
+        if (chance <= 0) return 0;
+        return hasEnergyShield ? chance * 0.5 : chance;
+    }
+
+    // Character.ot's object_inherent_melee_hit_stun_duration_+%_final is 50; Monster.ot's is 20.
+    internal static double Seconds(StunHit hit, SpawnedMonster m, double now) => (hit.BaseSeconds > 0 ? hit.BaseSeconds : BaseSeconds)
         * Math.Max(0, 1 + (hit.DurationPct + (long)Game.IntimidateStunDuration(m, now)) / 100.0)
         * Math.Max(0, 1 + hit.FinalDurationPct / 100.0)
-        * (hit.Melee ? 1.5 : 1) / Math.Max(.01, 1 + m.Mods.Effects[Stat.BaseStunRecoveryPlusPct] / 100.0);
+        * (hit.Melee ? (hit.MonsterAttacker ? 1.2 : 1.5) : 1) / Math.Max(.01, 1 + m.Mods.Effects[Stat.BaseStunRecoveryPlusPct] / 100.0);
+
+    internal static double BlockRecoverySeconds(SpawnedMonster m)
+    {
+        int total = m.Effects[Stat.VirtualBlockRecoveryPlusPct];
+        if (total == 0)
+        {
+            int stun = m.Effects[Stat.StunRecoveryPlusPct];
+            total = ActorScale.Saturate((long)m.Effects[Stat.BlockRecoveryPlusPct]
+                + (stun != 0 ? stun : m.Effects[Stat.BaseStunRecoveryPlusPct]));
+        }
+        return BaseSeconds / Math.Max(.01, 1 + total / 100.0);
+    }
 
     /// <summary>Rolls the stun; true when a new recovery started (<c>FlinchUntil</c>), to present. Call in the area's frame.</summary>
     public static bool TryFlinch(SpawnedMonster m, StunHit hit, double now, Random random)
     {
         if (m.Invulnerable || m.CannotBeStunned || m.Effects.CannotBeStunned || now < m.StunImmuneUntil) return false;
+        if (hit.Blocked && m.Effects[Stat.CannotBeStunnedByBlockedHits] != 0) return false;
         // cannot_be_stunned_while_stunned (the Atlas Memory Incarnations): no stun lands, or extends one, during recovery.
         if (now < m.FlinchUntil && BossMods.NoStunWhileStunned(m.Variety)) return false;
         if (m.StunImmuneSwing == m.ActionGeneration && m.SwingGeneration == m.ActionGeneration
             && now >= m.SwingOrderedAt && now < m.BusyUntil) return false;
-        double threshold = m.MaxLife * Math.Max(.01, 1 + m.Effects[Stat.StunThresholdPlusPct] / 100d);
-        if (random.NextDouble() * 100 >= Chance(hit, threshold)) return false;
-        hit.OnStun?.Invoke();
-        hit.OnStunAt?.Invoke(now);
-        if (hit.Owner is { } owner)
+        uint baseMaxLife = m.MaxLifeWithoutParty ?? m.MaxLife;
+        double threshold = baseMaxLife * Math.Max(.01, 1 + m.Effects[Stat.StunThresholdPlusPct] / 100d);
+        bool hasEnergyShield = (hit.HasEnergyShield ?? Game.MonsterHasEnergyShieldForStunLocked(m, consumeDepleted: true))
+            && m.Effects[Stat.KeystoneEldritchBattery] == 0;
+        double chance = EffectiveChance(hit, threshold, hasEnergyShield);
+        if (chance <= 0 || random.NextDouble() * 100 >= chance) return false;
+        double seconds;
+        if (hit.Blocked)
         {
-            Func<uint, int>? own = hit.Skill is { } skill ? key => skill.GetValueOrDefault(key) : null;
-            Game.RaiseCombatEvent(owner, new ChargeEvent.Stun(hit.Melee, own) { Monster = m, SkillEffect = hit.SkillEffect });
-            if (hit.LifeGainedOnStun > 0) Game.GainLifeOnStunLocked(owner, hit.LifeGainedOnStun);
-            if (m.Effects[Stat.EnemyGrantXRageOnStun] is > 0 and var rage)
-                Game.RageOnMarkedStunLocked(owner, rage, now);
+            seconds = BlockRecoverySeconds(m);
         }
-        // Bleeding Mastery ("X% chance to Aggravate Bleeding on targets you Stun with Attack Hits"):
-        // settle elapsed bleed damage before aggravating, and only aggravate bleeds that existed before this hit.
-        if (hit.AggravateBleedChance > 0 && !m.Dead && m.Life > 0 && m.Bleeds.Stacks == 1 && m.Bleeds.Burning)
+        else
         {
-            Game.SettleBleeding(m, now);
-            if (m.Bleeds.HasActiveUpTo(hit.AggravateBleedsUpTo)
-                && RandomRolls.Chance(hit.AggravateBleedChance, 100, random))
-                m.Bleeds.Aggravate(hit.AggravateBleedsUpTo);
+            hit.OnStun?.Invoke();
+            hit.OnStunAt?.Invoke(now);
+            if (hit.Owner is { } owner)
+            {
+                Func<uint, int>? own = hit.Skill is { } skill ? key => skill.GetValueOrDefault(key) : null;
+                Game.RaiseCombatEvent(owner, new ChargeEvent.Stun(hit.Melee, own) { Monster = m, SkillEffect = hit.SkillEffect });
+                if (hit.LifeGainedOnStun > 0) Game.GainLifeOnStunLocked(owner, hit.LifeGainedOnStun);
+                if (m.Effects[Stat.EnemyGrantXRageOnStun] is > 0 and var rage)
+                    Game.RageOnMarkedStunLocked(owner, rage, now);
+            }
+            // Bleeding Mastery ("X% chance to Aggravate Bleeding on targets you Stun with Attack Hits"):
+            // settle elapsed bleed damage before aggravating, and only aggravate bleeds that existed before this hit.
+            if (hit.AggravateBleedChance > 0 && !m.Dead && m.Life > 0 && m.Bleeds.Stacks == 1 && m.Bleeds.Burning)
+            {
+                Game.SettleBleeding(m, now);
+                if (m.Bleeds.HasActiveUpTo(hit.AggravateBleedsUpTo)
+                    && RandomRolls.Chance(hit.AggravateBleedChance, 100, random))
+                    m.Bleeds.Aggravate(hit.AggravateBleedsUpTo);
+            }
+            // "Melee Hits which Stun have X% chance to Fortify" (wiki Fortification): a stun from a melee hit that did not
+            // already Fortify it rolls the chance once and grants the hit's damage-based stacks. A stun during a running
+            // recovery counts too, before the recovery shortcut below.
+            if (hit.Melee && !hit.Fortified && hit.FortificationDamage > 0 && hit.Owner is { } fortifier)
+            {
+                long revBefore = Game.FortificationOf(fortifier).Revision;
+                Game.FortificationFromMeleeStun(fortifier, hit.FortificationDamage, baseMaxLife, m.Rarity, random);
+                if (Game.FortificationOf(fortifier).Revision != revBefore)
+                    Game.AfterFortificationGainLocked(fortifier);
+            }
+            seconds = Seconds(hit, m, now);
+            int doubleChance = ActorScale.Saturate((long)hit.DoubleDurationChance + m.Effects[Stat.EnemyChanceToDoubleStunDurationPctVsSelf]);
+            if (RandomRolls.Chance(doubleChance, 100, random)) seconds *= 2;
+            hit.OnStunDuration?.Invoke(seconds);
         }
-        // "Melee Hits which Stun have X% chance to Fortify" (wiki Fortification): a stun from a melee hit that did not
-        // already Fortify it rolls the chance once and grants the hit's damage-based stacks. A stun during a running
-        // recovery counts too, before the recovery shortcut below.
-        if (hit.Melee && !hit.Fortified && hit.FortificationDamage > 0 && hit.Owner is { } fortifier)
-        {
-            long revBefore = Game.FortificationOf(fortifier).Revision;
-            Game.FortificationFromMeleeStun(fortifier, hit.FortificationDamage, m.MaxLife, m.Rarity, random);
-            if (Game.FortificationOf(fortifier).Revision != revBefore)
-                Game.AfterFortificationGainLocked(fortifier);
-        }
-        double seconds = Seconds(hit, m, now);
-        int doubleChance = ActorScale.Saturate((long)hit.DoubleDurationChance + m.Effects[Stat.EnemyChanceToDoubleStunDurationPctVsSelf]);
-        if (RandomRolls.Chance(doubleChance, 100, random)) seconds *= 2;
-        hit.OnStunDuration?.Invoke(seconds);
         // Lethal hits or monsters without TakeHit clips skip flinch recovery and 0x01d1 presentation.
         if (m.Life == 0 || m.Dead || m.HitAnimations is not { Count: > 0 }) return false;
         double nextUntil = now + seconds;
@@ -220,6 +257,10 @@ public static partial class Game
                         includeAllDamage: true, source: player.Id));
             };
         }
+        // When lifeBefore is null, OwnerStun runs pre-hit so Current ES is exact; when non-null, damage already ran.
+        bool hasEnergyShield = lifeBefore is null
+            ? MonsterEnergyShieldOf(m).Current > 0
+            : MonsterHasEnergyShieldForStunLocked(m, consumeDepleted: false);
         return new(stunning, ActorScale.Saturate(thresholdReduction), ActorScale.Saturate(duration), melee, player,
             Guaranteed: guaranteed, Skill: own)
         {
@@ -230,6 +271,39 @@ public static partial class Game
             LifeGainedOnStun = Get(Stat.GainXLifeOnStun),
             AggravateBleedChance = aggravateBleedChance,
             AggravateBleedsUpTo = aggravateBleedChance > 0 ? m.Bleeds.LatestAppliedId : null,
+            HasEnergyShield = hasEnergyShield,
         };
+    }
+
+    sealed class PreHitEnergyShieldState
+    {
+        public bool DepletedByLastHit;
+    }
+
+    static readonly RuleTable<SpawnedMonster, PreHitEnergyShieldState> MonsterPreHitEsStates = new();
+
+    internal static void RecordMonsterPreHitEsLocked(SpawnedMonster m, uint shieldBefore)
+    {
+        if (shieldBefore > 0 && MonsterEnergyShieldOf(m).Current == 0)
+            MonsterPreHitEsStates.GetValue(m, static _ => new()).DepletedByLastHit = true;
+        else if (MonsterPreHitEsStates.TryGetValue(m, out var state))
+            state.DepletedByLastHit = false;
+    }
+
+    internal static bool MonsterHasEnergyShieldForStunLocked(SpawnedMonster m, bool consumeDepleted)
+    {
+        if (MonsterEnergyShieldOf(m).Current > 0) return true;
+        if (!MonsterPreHitEsStates.TryGetValue(m, out var state) || !state.DepletedByLastHit) return false;
+        if (consumeDepleted) state.DepletedByLastHit = false;
+        return true;
+    }
+
+    internal static bool TryBlockedMonsterFlinchLocked(Player player, uint id, SpawnedMonster monster, StunHit stun,
+        double now, Random random)
+    {
+        if (stun.Damage <= 0 || !HitReaction.TryFlinch(monster, stun with { Blocked = true }, now, random)) return false;
+        player.Minions.OutputQueue.Add(new([], $"0x01d1 monster 0x{id:x} block recovery", id, monster,
+            PlayerMinions.OutputKind.Flinch, monster.FlinchUntil, monster.ActionGeneration));
+        return true;
     }
 }

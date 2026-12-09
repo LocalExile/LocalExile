@@ -762,18 +762,19 @@ public static partial class Game
         async Task<bool> HitTarget(uint targetId, SpawnedMonster m, (int X, int Y) target,
             double splashDamageMore = 1, bool isSplash = false)
         {
-            uint life;
+            uint life = 0;
             bool stageStarts = false;
             // Existing impales trigger one separate reflected hit and consume one remaining hit each. The actual
             // direct physical roll may then store a new instance; it never consumes that new instance itself.
-            double stored, impaleStored;
-            int impaleStacks, damage;
+            double stored = 0, impaleStored = 0;
+            int impaleStacks = 0, damage = 0;
             byte hitCode = 0;
-            bool impaled, critical;
-            string? resistance;
+            bool impaled = false, critical = false;
+            string? resistance = null;
             List<byte[]>? ignited = null, bled = null;
             string igniteLog = "", bleedLog = "";
-            StunHit stun;
+            StunHit stun = default;
+            StunHit? blockedStun = null;
             SpawnedMonster.NativeKnockback? nativeKnockback = null;
             using (ProjectileMutation(player))
             {
@@ -831,13 +832,13 @@ public static partial class Game
                     Console.WriteLine($"[gateway] {player.Connection.Remote} attack on 0x{targetId:x} evaded ({hitChance}% chance to hit)");
                     return true;
                 }
-                if (MonsterBlocks(m, AreaRng(player), spell: false, now: contactAt, skill: ownPenetration, attacker: playerStats, playerId: player.Id, weapon: weapon))
+                bool monsterBlocked = MonsterBlocks(m, AreaRng(player), spell: false, now: contactAt, skill: ownPenetration, attacker: playerStats, playerId: player.Id, weapon: weapon);
+                if (monsterBlocked)
                 {
                     Console.WriteLine($"[gateway] {player.Connection.Remote} attack on 0x{targetId:x} ({m.Label}) blocked");
                     QueueMonsterTempestShieldLocked(player, m, AreaTime(player));
-                    return true;
                 }
-                if (!isSplash) splashOrigins?.Add((targetId, m.Walk.Position(contactAt)));
+                if (!monsterBlocked && !isSplash) splashOrigins?.Add((targetId, m.Walk.Position(contactAt)));
                 var pen = Penetration.Of(playerStats, Stats, attack: true, ownPenetration, weapon.LocalSources);
                 var resistanceMods = HitResistMods(playerStats, ownPenetration, weapon.LocalSources);
                 var hit = prehit.Hit;
@@ -884,12 +885,19 @@ public static partial class Game
                     PenetrationAgainst(player, targetId, at, pen),
                     damageRoll.InvertsResistance(AreaRng(player)), AreaRng(player), additionalElementalTakenPct: witheredElemental,
                     overwhelmPhysicalReduction: overwhelmPhys, cannotSuppress: cannotSuppress);
-                if ((damage > 0 || m.Impale.Stacks > 0) && AvoidsMonsterHit(m)) return true;
-                if (hallowingFlame is not null) ConsumeHallowingFlameLocked(player, m, hallowingFlame, contactAt);
-                if (m.Hostile && !m.Invulnerable) QueueMonsterColdThornsLocked(player, m, contactAt);
+                if (!monsterBlocked && (damage > 0 || m.Impale.Stacks > 0) && AvoidsMonsterHit(m)) return true;
+                if (!monsterBlocked && hallowingFlame is not null) ConsumeHallowingFlameLocked(player, m, hallowingFlame, contactAt);
+                if (!monsterBlocked && m.Hostile && !m.Invulnerable) QueueMonsterColdThornsLocked(player, m, contactAt);
                 hitCode = HitCode(mitigated);
                 if (critical) damage = DamageModel.CriticalDamage(damage, criticalMultiplier);
                 if (splashDamageMore != 1) damage = (int)Math.Floor(damage * Math.Max(0, splashDamageMore));
+                if (monsterBlocked)
+                {
+                    blockedStun = OwnerStun(player, m, damage, mitigated, weapon.Melee, spell: false, critical, playerStats, ownPenetration,
+                        weaponClass: weapon.ItemClass ?? "") with { Blocked = true };
+                }
+                else
+                {
                 int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: false, at, damage, takenRules);
                 var defaultTaken = MonsterTakenComponents(m, mitigated, spell: false, at, takenRules);
                 int directDamage = damage;
@@ -932,6 +940,7 @@ public static partial class Game
                 int afterShell = AbsorbSomaticShell(m, damage, ref chaosDamage, contactAt, bypassesShell: false);
                 int afterWard = AbsorbMonsterWardLocked(player.Area, m, afterShell, ref chaosDamage, contactAt);
                 int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterWard, chaosDamage, contactAt);
+                RecordMonsterPreHitEsLocked(m, shieldBefore);
                 (m.Life, stageStarts) = TakeOwnerHitLocked(player, m, lifeDamage,
                     Cull.Of(playerStats, ownPenetration, critical, spell: false).WithWeapon(weapon.LocalSources), rampageSource, playerStats);
                 ApplyMonsterReflectToPlayerLocked(player, targetId, m, defaultTaken, directDamage, critical, at,
@@ -1046,6 +1055,12 @@ public static partial class Game
                     TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, at, AreaRng(player),
                         meleeWeapon: weapon.Melee && weapon.ItemClass is not null);
                 if (m.Hostile && !m.Invulnerable) ReflectAttackSelfHitLocked(player, playerStats, at, ownPenetration, critical);
+                }
+            }
+            if (blockedStun is { } blocked)
+            {
+                await SendFlinch(player, targetId, m, blocked, log: true);
+                return true;
             }
             ChargesOnHit(player, m, critical, spell: false, primary: !primaryCharged);
             primaryCharged = true;
@@ -4141,6 +4156,7 @@ public static partial class Game
         int afterShell = AbsorbSomaticShell(m, damage, ref chaosDamage, hitNow, bypassesShell);
         int afterWard = AbsorbMonsterWardLocked(player.Area, m, afterShell, ref chaosDamage, hitNow);
         int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterWard, chaosDamage, AreaTime(player));
+        if (damageOverTimeType is null) RecordMonsterPreHitEsLocked(m, shieldBefore);
         uint before = m.Life;
         var hitStats = cullPlayer ?? playerStats;
         if (allyAt is null) SpiderHitRewardsLocked(player, m, hitNow, hitStats);

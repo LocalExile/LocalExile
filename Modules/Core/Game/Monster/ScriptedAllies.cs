@@ -26,7 +26,7 @@ public static partial class Game
         if (!attack.Spell && !ignoreEvasion && !DamageModel.Hits(MonsterAdditionalEvasion(target, DamageModel.AccuracyHitChance(
             EnemyEvasionAt(target, target.Effects, Monsters.BaseEvasion(target.Level) ?? 0, now),
             source.Effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0))), random.Next(100))) return false;
-        if (MonsterBlocks(target, random, attack.Spell)) return false;
+        bool blocked = !attack.Secondary && MonsterBlocks(target, random, attack.Spell);
         int crit = baseCritPermyriad >= 0 ? baseCritPermyriad
             : attack.Effect is int effect && attack.Spell ? SkillsFor(player).SpellCritChance(effect, source.Level) ?? 0
             : MonsterBaseCritChancePermyriad;
@@ -37,6 +37,21 @@ public static partial class Game
         var mitigated = MitigateMonsterHit(target, rolled, now, penetration);
         hitCode = HitCode(mitigated);
         int damage = MonsterTakesMitigated(target, mitigated, attack.Spell, now, ignorePhysicalReduction: ignorePhysicalReduction, random: random);
+        bool melee = !attack.Spell && !attack.Ranged && !attack.Secondary;
+        double physShare = rolled[DamageType.Physical].Min / Math.Max(1, rolled.MinTotal);
+        double stunning = attack.Secondary || source.Effects[Stat.CannotStun] != 0 || critical && mitigated[DamageType.Cold].Min > 0
+            ? 0 : HitReaction.StunningDamage(damage, physShare, melee);
+        var stun = new StunHit(stunning, source.Effects[Stat.BaseStunThresholdReductionPlusPct],
+            source.Effects[Stat.BaseStunDurationPlusPct], Melee: melee)
+        {
+            MonsterAttacker = true,
+            HasEnergyShield = MonsterEnergyShieldOf(target).Current > 0,
+        };
+        if (blocked)
+        {
+            TryBlockedMonsterFlinchLocked(player, targetId, target, stun, now, random);
+            return false;
+        }
         if (ApplyTypedMonsterHitLocked(player, target, damage,
             MonsterHitChaosDamage(target, mitigated, attack.Spell, now, damage, ignorePhysicalReduction: ignorePhysicalReduction),
             allyAt: source.Walk.Position(now)) is not { } hit) return false;
@@ -45,7 +60,7 @@ public static partial class Game
             CommitBossStage(player, targetId, target, now);
             hit = hit with { StageStarts = false };
         }
-        CommitMinionHitLocked(player, targetId, target, hit, damage, now, source.Label, source: source);
+        CommitMinionHitLocked(player, targetId, target, hit, damage, now, source.Label, stun: stun, source: source);
         if (!target.Dead && damage > 0 && !cannotInflictAilments)
             target.Ailments.Inflict(mitigated, critical, target.MaxLife, now, name => MonsterHitAilmentStat(source.Effects, name),
                 name => target.Effects[name], random);
