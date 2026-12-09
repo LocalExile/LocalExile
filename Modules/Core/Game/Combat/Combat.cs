@@ -4978,12 +4978,14 @@ public static partial class Game
             }
             QueueEquipmentKillTriggersLocked(player, m, at);
             // ChargesOnKill recorded this accepted kill before the explosion samples its conditions.
-            bool corpseDestroyed = destroyCorpse && DestroyHitKillCorpseLocked(player, id, m);
+            bool shattered = ShatterCorpseLocked(player, id, m);
+            bool corpseDestroyed = !shattered && destroyCorpse && DestroyHitKillCorpseLocked(player, id, m);
             bool corpseConsumed, devoured;
             now = AreaTime(player);
             // Devour's corpse is taken before the tattoo's roll: one killing blow consumes a corpse once.
             devoured = !corpseDestroyed && ConsumeDevouredCorpseLocked(player, id, m, now);
             corpseConsumed = corpseDestroyed || devoured || ConsumeCorpseOnKillLocked(player, id, m, now);
+            if (shattered) await SendShatter(player, id, m, at);
             if (corpseDestroyed) await SendDestroyedCorpseArt(player, at);
             if (corpseConsumed)
                 await Game.SendWorldRemoval(player, id,
@@ -4991,6 +4993,7 @@ public static partial class Game
             SporeguardOnKillLocked(player, at, now);
             await ExplodeOnKill(player, id, m, at, explosionEquipment, skillStats);
         }
+        else if (ShatterCorpseLocked(player, id, m)) await SendShatter(player, id, m, at);
         // Soul Eater eats the souls of anything killed nearby, the player's kill or not.
         SoulEaterSoul(player, id, at);
         if (HasAreaSummons(player))

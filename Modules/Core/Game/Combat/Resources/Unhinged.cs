@@ -147,8 +147,8 @@ public static partial class Game
 
     /// <summary>Marks a hit-killed monster's corpse destroyed immediately in the kill commit so death skills (such as
     /// Porcupine spines), corpse consumption, warcries, Raise Zombie, Detonate Dead, and re-entry snapshots never see
-    /// the corpse. Returns true when the caller should send <c>0x02bd</c> removal (false if already consumed or
-    /// shattered natively).</summary>
+    /// the corpse. Returns true when the caller should send <c>0x02bd</c> removal (false if already consumed; a
+    /// shattered kill is removed before this by <c>ShatterCorpseLocked</c>).</summary>
     internal static bool DestroyHitKillCorpseLocked(Player player, uint id, SpawnedMonster m)
     {
         if (m.CorpseConsumed) return false;
@@ -158,10 +158,7 @@ public static partial class Game
         area.Monsters.Remove(id);
         player.ReleaseCorpseBody(id, m);
         foreach (var peer in player.Frames.Players()) peer.ReleaseCorpseBody(id, m);
-        if (!m.Ailments.Shattered) return true;
-        // The client shatters on zero life. The frame can no longer read it from the monster table.
-        area.Life.Set(id, AreaLife.LifePool, 0);
-        return false;
+        return true;
     }
 
     /// <summary>The gore burst a corpse destroyed on hit kill leaves where it was, for as long as Deathrattle's corpse
