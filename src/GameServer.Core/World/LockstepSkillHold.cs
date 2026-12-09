@@ -70,7 +70,7 @@ public sealed class LockstepSkillHold
     }
 
     /// <summary>C→S 0x195, or 0x196 for this skill. A request not yet started still starts.</summary>
-    public void Release() => _held = false;
+    public void Release() { _held = false; _resume = false; }
 
     /// <summary>Consume a pending click that could not start (e.g. insufficient mana) without locking the player.</summary>
     public void ClearPending() => _pending = false;
@@ -101,7 +101,7 @@ public sealed class LockstepSkillHold
     /// still walking up holds its repeat, but not a click, which only a swing holds.</summary>
     public bool Due(bool free, bool repeat = true)
     {
-        if (!free || !(_pending || _resume && _held || repeat && _held && _repeats && Channel is null)) return false;
+        if (!free || !(_pending || repeat && _held && (_repeats || _resume) && Channel is null)) return false;
         _pending = _resume = false;
         return true;
     }
