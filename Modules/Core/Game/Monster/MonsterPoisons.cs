@@ -233,6 +233,8 @@ public static partial class Game
                 }
                 if (damage > 0)
                 {
+                    uint lifeBefore = m.Life;
+                    uint shieldBefore = CaptureMonsterShieldForDotLocked(player.Area, m);
                     int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage, chaos: true, AreaTime(player));
                     bool stageStarts = false;
                     var source = m.Poisons.LethalPoisonOwner;
@@ -251,6 +253,7 @@ public static partial class Game
                         m.Poisons.ClearAtDeath(now, poisonDeath: true);
                         RecordDegenLoot(player.Area, m, m.Poisons.DeathLootAt ?? now, m.Poisons.DeathLoot);
                     }
+                    ReportMonsterDotLocked(credited ?? player, id, m, DamageType.Chaos, damage, lifeBefore, shieldBefore, now);
                     hits.Add((id, m, m.Life, source));
                     if (stageStarts) CommitBossStage(player, id, m, now);
                 }

@@ -331,20 +331,25 @@ public static partial class Game
         drops.AddRange(MadeDrops(player, modded));
         modded?.ApplyTransforms(drops);
         if (noMaps) drops.RemoveAll(d => d.Type.Class is "Map" or "MapKey");
+        if (m.Effects[Stat.DroppedItemsAreFullyLinked] > 0) FullyLinkDrops(drops);
         if (MapBeyond.CorruptsDrops(player, m.Variety?.Id)) CorruptDrops(player, drops, 100, rng);
-        else if (mapMods is not null)
+        else
         {
-            int corruptionChance = m.Rarity switch
+            int corruptionChance = Math.Max(0, m.Effects[Stat.MonsterAllDroppedItemsAreCorruptedPct]);
+            if (mapMods is not null)
             {
-                MonsterRarity.Rare => mapMods.Get(Stat.MapRareMonsterItemsDropCorruptedPct),
-                // map_unique_monsters_drop_corrupted_items (Mods 6234; the client's stat 5161 is a flag, Semantics 4, "Unique Monsters drop Corrupted Items"): the same as stat 19193 at 100.
-                MonsterRarity.Unique => mapMods.Get(Stat.MapUniqueMonstersDropCorruptedItems) != 0 ? 100 : mapMods.Get(Stat.MapUniqueMonsterItemsDropCorruptedPct),
-                _ => 0,
-            };
-            // "Found Items have X% chance to drop Corrupted in Area" (unique maps: Vaults of Atziri, Machinarium).
-            corruptionChance = Math.Min(100, corruptionChance + mapMods.Get(Stat.MapItemsDropCorruptedPct)
-                + synthesised.Corrupted);
-            SynthesisedFracture(player, m, drops, synthesised.Fractured, rng);
+                int mapCorruption = m.Rarity switch
+                {
+                    MonsterRarity.Rare => mapMods.Get(Stat.MapRareMonsterItemsDropCorruptedPct),
+                    // map_unique_monsters_drop_corrupted_items (Mods 6234; the client's stat 5161 is a flag, Semantics 4, "Unique Monsters drop Corrupted Items"): the same as stat 19193 at 100.
+                    MonsterRarity.Unique => mapMods.Get(Stat.MapUniqueMonstersDropCorruptedItems) != 0 ? 100 : mapMods.Get(Stat.MapUniqueMonsterItemsDropCorruptedPct),
+                    _ => 0,
+                };
+                // "Found Items have X% chance to drop Corrupted in Area" (unique maps: Vaults of Atziri, Machinarium).
+                corruptionChance += mapCorruption + mapMods.Get(Stat.MapItemsDropCorruptedPct) + synthesised.Corrupted;
+                SynthesisedFracture(player, m, drops, synthesised.Fractured, rng);
+            }
+            corruptionChance = Math.Min(100, corruptionChance);
             if (corruptionChance > 0) CorruptDrops(player, drops, corruptionChance, rng);
         }
         if (lootStats.GetValueOrDefault(Stat.MagicItemsDropIdentified) != 0)
@@ -354,6 +359,35 @@ public static partial class Game
         var stacked = ItemDrops.Stacked(drops);
         if (award) modded?.Award();
         return stacked;
+    }
+
+    static void FullyLinkDrops(List<ItemDrops.Drop> drops)
+    {
+        for (int i = 0; i < drops.Count; i++)
+        {
+            var d = drops[i];
+            if (d.Type.Stackable || d.Type.Unmodifiable || d.Type.Class == ItemDrops.GoldClass
+                || d.Item.Corrupted || d.Item.Mirrored || d.Item.Vestigial) continue;
+            int total = d.Item.Sockets.Count;
+            if (total <= 1) continue;
+            int abyss = 0;
+            for (int s = 0; s < total; s++)
+                if (d.Item.Sockets[s].Colour == SocketColour.Abyss) abyss++;
+            int ordinary = total - abyss;
+            if (ordinary <= 1) continue;
+            byte[] links;
+            if (abyss == 0)
+            {
+                links = [(byte)ordinary];
+            }
+            else
+            {
+                links = new byte[1 + abyss];
+                links[0] = (byte)ordinary;
+                for (int a = 0; a < abyss; a++) links[1 + a] = 1;
+            }
+            drops[i] = d with { Item = d.Item with { Links = links } };
+        }
     }
 
     /// <summary>Scatters a dropped item 3 to 6 cells around <paramref name="at"/>, falling back to <paramref name="at"/>

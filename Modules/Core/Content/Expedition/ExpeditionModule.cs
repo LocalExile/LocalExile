@@ -5,9 +5,12 @@ using GameServer.Modding;
 namespace GameServer.Modules.Expedition;
 
 /// <summary>
-/// Expedition: map encounters (<see cref="ExpeditionEncounter"/>), Expedition Locker (<c>ExpeditionStorage1</c> row 69,
-/// <see cref="ExpeditionLocker"/>), Dannig's Expedition Map screen (<c>0x3b</c>), and Expedition vendor shops for Tujen,
-/// Gwennen, Rog, and Dannig (<see cref="ExpeditionVendor"/>).
+/// Expedition: map/campaign/Logbook encounters (<see cref="ExpeditionEncounter"/>), Logbook activation &amp; portals
+/// (<see cref="ExpeditionLogbookRun"/>), subterranean side areas (<see cref="ExpeditionSubareas"/>), Ancient Kalguuran
+/// Text lore (<see cref="ExpeditionLore"/>), Medved/Vorana/Uhtred/Olroth bosses &amp; Verisium Altar
+/// (<see cref="ExpeditionBosses"/>), Expedition Locker (<c>ExpeditionStorage1</c> row 69,
+/// <see cref="ExpeditionLocker"/>), and Expedition vendor shops for Gwennen, Tujen, Rog, and Dannig
+/// (<see cref="ExpeditionVendor"/>, <see cref="ExpeditionTujen"/>, <see cref="ExpeditionRog"/>).
 /// </summary>
 public sealed class ExpeditionModule : IModule
 {
@@ -80,6 +83,11 @@ public sealed class ExpeditionModule : IModule
         ExpeditionTables.LoadGameData();
         ExpeditionLogbooks.LoadData();
         ExpeditionLocker.LoadGameData();
+        ExpeditionVendor.LoadGameData();
+        ExpeditionLogbookRun.LoadData();
+        ExpeditionSubareas.LoadData();
+        ExpeditionLore.LoadData();
+        ExpeditionBosses.LoadData();
     }
 
     uint? HideoutLockerOf(Player player)
@@ -115,6 +123,19 @@ public sealed class ExpeditionModule : IModule
         var encounter = new ExpeditionEncounter();
         module.Lifetime.Own(encounter);
         module.Lifetime.Own(RegisterDeliriumPauseSource(encounter.IsActivePause));
+        // Keep death-only Expedition zombie skills (CGEExpeditionZombie 5722, GSExpeditionZombieOnDeath 12055) out of
+        // live monster/summon attack kits; their rigs lack SpellAreaOfEffect and death triggers handle them.
+        module.Lifetime.Own(MonsterKitHooks.AddEffectFilter((_, effect, _) => effect is not (5722 or 12055)));
+        encounter.ObstructedAreaBlasted += async ctx =>
+        {
+            await ExpeditionSubareas.OnDetonationBlast(ctx.Player, ctx.BlastCell.X, ctx.BlastCell.Y, ctx.BlastRadius);
+            await ExpeditionBosses.OnDetonationBlast(ctx.Player, ctx.BlastCell.X, ctx.BlastCell.Y, ctx.BlastRadius);
+        };
+        encounter.ExplosiveDetonated += async (player, x, y, radius) =>
+        {
+            await ExpeditionSubareas.OnDetonationBlast(player, x, y, radius);
+            await ExpeditionBosses.OnDetonationBlast(player, x, y, radius);
+        };
         string id = module.Manifest.Id;
         module.Lifetime.Own(GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) =>
             npc.Id.StartsWith("Metadata/NPC/League/Expedition/", StringComparison.Ordinal)
@@ -128,13 +149,8 @@ public sealed class ExpeditionModule : IModule
         GameEvents.AreaGenerated.Add(id, player => encounter.OnAreaGenerated(module.Log, player));
         GameEvents.PlayerEntered.Add(id, async player =>
         {
-            await ExpeditionLocker.SyncBalancesAsync(player);
+            await ExpeditionVendor.OnPlayerEnteredAsync(player);
             await encounter.OnPlayerEntered(module.Log, player);
-        });
-        GameEvents.PlayerLeaving.Add(id, (player, why) =>
-        {
-            ExpeditionVendor.Clear(player);
-            return encounter.OnPlayerLeaving(module.Log, player, why);
         });
         GameEvents.AreaTick.Add(id, encounter.TickFor);
         GameEvents.Kill.Add(id, encounter.OnKill);
@@ -142,6 +158,11 @@ public sealed class ExpeditionModule : IModule
         GameEvents.GroundItemPreparing.Add(id, ExpeditionLogbooks.Prepare);
         GameEvents.ChestsOpened.Add(id, encounter.OpenNear);
         GameEvents.Packet(InstanceRulesets.ActionId).Add(id, encounter.RulesetAction);
+
+        ExpeditionLogbookRun.Register(module);
+        ExpeditionSubareas.Register(module);
+        ExpeditionLore.Register(module);
+        ExpeditionBosses.Register(module);
 
         // Hideout Expedition Locker station (Metadata/MiscellaneousObjects/Expedition/ExpeditionStash_Hideout).
         GameEvents.HideoutReady.Add(id, async player =>
@@ -167,10 +188,14 @@ public sealed class ExpeditionModule : IModule
             return await encounter.OnUse(player, use, at);
         });
 
-        // Expedition Locker (row 69) & Expedition Map slot (row 41) inventory rules, quick-moves, and stash affinity.
+        // Expedition Locker (row 69), Map slot (row 41), & Rog Deal slot (row 42) inventory rules, quick-moves, and stash affinity.
         GameEvents.InventoryRefusal.Add(id, ExpeditionLocker.Refusal);
         GameEvents.InventoryPick.Add(id, (player, pick) => Task.FromResult(ExpeditionLocker.RefusedPick(module, player, pick)));
         GameEvents.InventoryPlace.Add(id, (player, place) => Task.FromResult(ExpeditionLocker.RefusedPlace(module, player, place)));
+        GameEvents.RowHoldsItems.Add(id, (player, row) =>
+            row == ExpeditionLocker.DealRow
+            || (row == ExpeditionLocker.LockerRow && player.ModuleWindow != ExpeditionLocker.LockerWindow)
+            || (row == ExpeditionLocker.MapMissionRow && player.ModuleWindow != ExpeditionLocker.MapWindow));
         GameEvents.LockerAffinityStore.Add(id, ExpeditionLocker.StoreFromAffinityAsync);
         GameEvents.Packet(InstanceItems.ExpeditionLockerMoveId).Add(id, (player, bytes) => ExpeditionLocker.HandleLockerMoveAsync(module, player, bytes));
         GameEvents.Packet(InstanceItems.ExpeditionMapMoveId).Add(id, (player, bytes) => ExpeditionLocker.HandleMapMoveAsync(module, player, bytes));
@@ -206,16 +231,24 @@ public sealed class ExpeditionModule : IModule
             }
         });
 
+        GameEvents.PlayerLeaving.Add(id, async (player, why) =>
+        {
+            await ExpeditionVendor.OnPlayerLeavingAsync(player);
+            await encounter.OnPlayerLeaving(module.Log, player, why);
+        });
+
         GameEvents.NpcDialogueClosing.Add(id, player =>
         {
             ExpeditionVendor.Clear(player);
             return Task.CompletedTask;
         });
 
-        // Expedition vendor purchase & refresh packets (handled only when an Expedition vendor window is open).
+        // Expedition vendor purchase, refresh (0x0171), Tujen haggle (0x0177), and Rog crafting deal (0x00da) packets.
         GameEvents.Packet(InstanceNpcs.BuyId).Add(id, ExpeditionVendor.HandleBuyAsync);
         GameEvents.Packet(InstanceNpcs.CtrlBuyId).Add(id, ExpeditionVendor.HandleCtrlBuyAsync);
-        GameEvents.Packet(InstanceItems.ExpeditionVendorRerollId).Add(id, ExpeditionVendor.HandleRerollPacketAsync);
+        GameEvents.Packet(InstanceItems.ExpeditionVendorRefreshId).Add(id, ExpeditionVendor.HandleRefreshPacketAsync);
+        GameEvents.Packet(InstanceExpedition.HaggleOfferId).Add(id, ExpeditionTujen.HandleHaggleOfferAsync);
+        GameEvents.Packet(InstanceExpedition.RogDealDecisionId).Add(id, ExpeditionRog.HandleDealDecisionAsync);
         GameEvents.Command(id, "expedition_refresh", "/expedition_refresh (refresh the open Expedition vendor's stock using 1 faction refresh currency)",
             async (player, _) =>
             {
@@ -245,6 +278,13 @@ public sealed class ExpeditionModule : IModule
 
     public static IReadOnlyList<(ushort Plugin, byte[] State)>? PlanTerrain(AreaStatsRequest request)
     {
+        // Logbook areas (WA 1810..1824, including RandomContentLogbook) emit their 0x086a Logbook plugin state
+        // exclusively via ExpeditionLogbookRun / AtlasAnomalies — never as a regular map encounter.
+        if (ExpeditionLogbookRun.IsLogbookAreaHash(request.Area))
+            return null;
+        if (request.Map?.ContentData is { } cd
+            && cd.TryGetValue(ExpeditionLogbookRun.ContentKeyLogbook, out string? flag) && flag == "1")
+            return null;
         if (ExpeditionTables.AreaId(request.Area) is not { } area
             || !AllowsRandomLeagueEncounters(request.Area, area, request.Map))
             return null;

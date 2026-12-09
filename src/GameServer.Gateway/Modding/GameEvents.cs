@@ -1188,6 +1188,12 @@ public static class GameEvents
     /// modifiers and before energy shield and life: (player, type, amount, now). Under the combat lock. Legacy ground
     /// sources that only supply an aggregate amount can report their physical share but cannot identify the other types.</summary>
     public static readonly GameEvent<Action<Player, GameServer.Core.World.DamageType, int, double>> PlayerDamageOverTime = new();
+    /// <summary>Fired under the combat lock after a hit is applied to a monster, with post-mitigation total, actual
+    /// life/energy shield lost, per-type split when available, and critical/proxy/kill/reflect flags.</summary>
+    public static readonly GameEvent<Action<MonsterHitDealt>> MonsterHitDealt = new();
+    /// <summary>Fired under the combat lock after a typed damage-over-time tick is applied to a monster, with the
+    /// mitigated amount and actual life/energy shield lost.</summary>
+    public static readonly GameEvent<Action<MonsterDamageOverTime>> MonsterDamageOverTime = new();
 
     public static void RunPlayerDamageOverTime(Player player, GameServer.Core.World.DamageType type, int amount, double now)
     {
@@ -1199,6 +1205,34 @@ public static class GameEvents
             if (!subscriber.AppliesTo(league)) continue;
             try { subscriber.Run(player, type, amount, now); }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(PlayerDamageOverTime), ex); }
+        }
+    }
+
+    public static void RunMonsterHitDealt(in MonsterHitDealt hit)
+    {
+        var snapshot = MonsterHitDealt.Snapshot;
+        if (snapshot.IsEmpty || (hit.Damage <= 0 && hit.LifeLost <= 0 && hit.ShieldLost <= 0)) return;
+        var league = Program.LeagueFor(hit.Player);
+        for (int i = 0; i < snapshot.Length; i++)
+        {
+            var subscriber = snapshot[i];
+            if (!subscriber.AppliesTo(league)) continue;
+            try { subscriber.Run(hit); }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(MonsterHitDealt), ex); }
+        }
+    }
+
+    public static void RunMonsterDamageOverTime(in MonsterDamageOverTime tick)
+    {
+        var snapshot = MonsterDamageOverTime.Snapshot;
+        if (snapshot.IsEmpty || (tick.Damage <= 0 && tick.LifeLost <= 0 && tick.ShieldLost <= 0)) return;
+        var league = Program.LeagueFor(tick.Player);
+        for (int i = 0; i < snapshot.Length; i++)
+        {
+            var subscriber = snapshot[i];
+            if (!subscriber.AppliesTo(league)) continue;
+            try { subscriber.Run(tick); }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(MonsterDamageOverTime), ex); }
         }
     }
 

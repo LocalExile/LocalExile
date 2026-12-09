@@ -19,6 +19,9 @@ public sealed class PlayerElementalAilments
         public bool PhysicalDamageCanChill { get; init; }
         public bool AllDamageCanShock { get; init; }
         public int IgniteDamageIncreasedPct { get; init; }
+        public int IgniteDurationPlusPct { get; init; }
+        public int FreezeDurationPlusPct { get; init; }
+        public int ShockEffectPlusPct { get; init; }
         /// <summary>The source skill's own stats, for the rules that read more of them than the fields above.</summary>
         public Func<uint, int>? SourceStats { get; init; }
     }
@@ -271,7 +274,8 @@ public sealed class PlayerElementalAilments
                     * Math.Max(0, 1 + settings.IgniteDamageFinalPct / 100.0) * Math.Max(0, 1 + ((settings.SourceStats?.Invoke(Stat.BurnDamagePlusPct) ?? 0)
                         + (long)(settings.SourceStats?.Invoke(Stat.IgniteDamagePlusPct) ?? 0)
                         + settings.IgniteDamageIncreasedPct) / 100d),
-                    4 * SourceFactor(Stat.ActiveSkillIgniteDurationPlusPctFinal));
+                    4 * SourceFactor(Stat.ActiveSkillIgniteDurationPlusPctFinal)
+                        * Math.Max(0, 1 + ((settings.SourceStats?.Invoke(Stat.IgniteDurationPlusPct) ?? 0) + (long)settings.IgniteDurationPlusPct) / 100d));
             }
             if (maxLife == 0) return;
             double cold = taken[DamageType.Cold].Min / maxLife;
@@ -285,9 +289,12 @@ public sealed class PlayerElementalAilments
                 * Math.Max(0, 1 + settings.ChillEffectFinalPct / 100.0)));
             if (chill >= 5) Add(Kind.Chill, chill, 2 * SourceFactor(Stat.ActiveSkillChillDurationPlusPctFinal));
             if (!settings.NeverFreeze && (critical || RandomRolls.Chance(settings.FreezeChance, 100, random)))
-                Add(Kind.Freeze, 100, Math.Min(3, 6 * freeze) * SourceFactor(Stat.ActiveSkillFreezeDurationPlusPctFinal));
+                Add(Kind.Freeze, 100, Math.Min(3, 6 * freeze) * SourceFactor(Stat.ActiveSkillFreezeDurationPlusPctFinal)
+                    * Math.Max(0, 1 + ((settings.SourceStats?.Invoke(Stat.FreezeDurationPlusPct) ?? 0) + (long)settings.FreezeDurationPlusPct) / 100d));
             double shock = Math.Min(50, Math.Floor(50 * Math.Pow(lightning, .4)
-                * Math.Max(0, 1 + EffectOnSelfPct(Kind.Shock, get) / 100.0)
+                * Math.Max(0, 1 + (EffectOnSelfPct(Kind.Shock, get)
+                    + (long)(settings.SourceStats?.Invoke(Stat.ShockEffectPlusPct) ?? 0)
+                    + settings.ShockEffectPlusPct) / 100.0)
                 * SourceFactor(Stat.ActiveSkillShockEffectPlusPctFinal)));
             if (shock >= 5 && (critical || RandomRolls.Chance(settings.ShockChance, 100, random)))
                 Add(Kind.Shock, shock, 2 * Math.Max(0, 1 + settings.ShockDurationFinalPct / 100.0));
