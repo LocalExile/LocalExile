@@ -219,17 +219,13 @@ public static partial class Game
     static readonly RuleTable<GameArea, AreaMapGroundState> MapGroundStates = new();
 
     /// <summary>A map ground patch specification derived from area <see cref="MapMods"/>.</summary>
-    public sealed record MapGroundPatchSpec(string Kind, IReadOnlyDictionary<uint, int> Stats, double Radius, int PatchCount);
+    public sealed record MapGroundPatchSpec(string Kind, IReadOnlyDictionary<uint, int> Stats);
 
     /// <summary>Extracts any map-wide ground patch modifiers (Burning, Desecrated, Chilled, Shocked, Consecrated Ground)
     /// from <paramref name="mods"/> using the live player-ground stat IDs.</summary>
     public static IReadOnlyList<MapGroundPatchSpec> MapGroundPatchSpecs(MapMods? mods)
     {
         if (mods is null) return [];
-        int radiusRaw = mods.Get(Stat.MapGroundEffectRadius);
-        double radius = radiusRaw > 0 ? Math.Clamp(radiusRaw, 6, 30) : 14.0;
-        int density = mods.Get(Stat.MapGroundEffectPatchesPer100Tiles);
-        int patchCount = density > 0 ? Math.Clamp(density / 2, 8, 24) : 12;
         var specs = new List<MapGroundPatchSpec>();
 
         long firePerMin = (long)mods.Get(Stat.MapBaseGroundFireDamageToDealPer10Seconds) * 6
@@ -238,14 +234,14 @@ public static partial class Game
             specs.Add(new("Fire", new Dictionary<uint, int>
             {
                 [Stat.BaseFireDamageTakenPerMinute] = ActorScale.Saturate(firePerMin),
-            }, radius, patchCount));
+            }));
 
         int desecratePerMin = mods.Get(Stat.MapBaseGroundDesecrationDamageToDealPerMinute);
         if (desecratePerMin > 0)
             specs.Add(new("Desecration", new Dictionary<uint, int>
             {
                 [Stat.BaseChaosDamageTakenPerMinute] = desecratePerMin,
-            }, radius, patchCount));
+            }));
 
         int chillMag = mods.Get(Stat.MapGroundIceBaseMagnitude);
         if (chillMag <= 0 && mods.Get(Stat.MapGroundIce) > 0) chillMag = 10;
@@ -253,7 +249,7 @@ public static partial class Game
             specs.Add(new("Ice", new Dictionary<uint, int>
             {
                 [Stat.ActionSpeedMinusPctFromChill] = chillMag,
-            }, radius, patchCount));
+            }));
 
         int shockMag = mods.Get(Stat.MapGroundLightningBaseMagnitude);
         if (shockMag <= 0 && mods.Get(Stat.MapGroundLightning) > 0) shockMag = 15;
@@ -261,7 +257,7 @@ public static partial class Game
             specs.Add(new("Lightning", new Dictionary<uint, int>
             {
                 [Stat.BaseDamageTakenPlusPctFromShock] = shockMag,
-            }, radius, patchCount));
+            }));
 
         int consecratedRegen = mods.Get(Stat.MapGroundConsecratedLifeRegenerationRatePerMinutePct);
         if (consecratedRegen <= 0 && mods.Get(Stat.MapGroundConsecrated) > 0) consecratedRegen = 300;
@@ -269,7 +265,7 @@ public static partial class Game
             specs.Add(new("Consecration", new Dictionary<uint, int>
             {
                 [Stat.MapGroundConsecratedLifeRegenerationRatePerMinutePct] = consecratedRegen,
-            }, radius, patchCount));
+            }));
 
         return specs;
     }
@@ -291,24 +287,68 @@ public static partial class Game
             }
         }
         if (dt <= 0) return;
+        double from = now - dt;
         foreach (var (id, m) in area.Monsters)
         {
-            if (!m.Hostile || m.Dead || m.Life == 0 || m.Life >= m.MaxLife
-                || m.Effects[Stat.CannotRecoverLife] != 0) continue;
+            if (!m.Hostile || m.Dead || m.EntranceGrace || m.OnNonLethalZero is not null
+                || m.Life == 0 || m.Life >= m.MaxLife
+                || m.Effects[Stat.CannotRecoverLife] != 0
+                || PanelStats.ZealotsOath(key => m.Effects[key])
+                || m.HasCurses && m.Curses.PreventsRegeneration(now)) continue;
             var pos = m.Walk.Position(now);
             int bestRate = 0;
             foreach (var cg in consecrated)
                 if (Dist(pos, cg.At) <= cg.Radius)
                     bestRate = Math.Max(bestRate, cg.Stats.GetValueOrDefault(Stat.MapGroundConsecratedLifeRegenerationRatePerMinutePct));
             if (bestRate <= 0) continue;
-            uint heal = (uint)Math.Max(1, Math.Round(m.MaxLife * (bestRate / 6000.0) * dt));
-            uint after = (uint)Math.Min(m.MaxLife, (long)m.Life + heal);
+            double regenFactor = Math.Max(0, 1 + m.Effects[Stat.LifeRegenerationRatePlusPct] / 100.0)
+                * Math.Max(0, 1 + m.Effects[Stat.LifeRecoveryRatePlusPct] / 100.0);
+            if (regenFactor <= 0) continue;
+            double elapsed = ConsecratedGroundEffectiveSeconds(m, from, now);
+            if (elapsed <= 0) continue;
+            double recovery = (double)m.MaxLife * bestRate / 6000.0 * regenFactor * elapsed;
+            double total = m.Regen + recovery;
+            uint whole = (uint)Math.Min(uint.MaxValue, Math.Truncate(total));
+            m.Regen = total - whole;
+            if (whole == 0) continue;
+            uint after = (uint)Math.Min(m.MaxLife, (long)m.Life + whole);
+            if (after >= m.MaxLife) m.Regen = 0;
             if (after != m.Life)
             {
                 m.Life = after;
                 onLifeChanged(id, after);
             }
         }
+    }
+
+    // Read-only integration of monster regeneration-suppression windows over [from, now]; MonsterRegeneration owns pruning.
+    static double ConsecratedGroundEffectiveSeconds(SpawnedMonster m, double from, double now)
+    {
+        if (now <= from) return 0;
+        FrostBombDebuffs.TryGetValue(m, out var frostBomb);
+        if (frostBomb is not null && frostBomb.Until <= from) frostBomb = null;
+        double blightReduction = 1 - BlightRegenerationFactor(m, from, now);
+        HinderRegeneration.TryGetValue(m, out var hinder);
+        EnemyRegenWindows.TryGetValue(m, out var windows);
+        double AfterOwnedHits(double first, double last) => EnemyRegenWindowTime(windows, first, last,
+            static (a, b) => Math.Max(0, b - a));
+        double AfterHinder(double first, double last) => hinder?.ReducedTime(first, last, AfterOwnedHits)
+            ?? AfterOwnedHits(first, last);
+        double RecoveryBetween(double first, double last)
+        {
+            if (last <= first) return 0;
+            double baseElapsed = AfterHinder(first, last);
+            double elapsed = baseElapsed;
+            if (frostBomb is not null && elapsed > 0)
+                elapsed -= AfterHinder(Math.Max(first, frostBomb.Started), Math.Min(last, frostBomb.Until))
+                    * Math.Clamp(-frostBomb.Regeneration / 100d, 0, 1);
+            if (blightReduction > 0 && elapsed > 0)
+                elapsed -= baseElapsed * blightReduction;
+            return Math.Max(0, elapsed);
+        }
+        return Enervations.TryGetValue(m, out var enervation) && enervation.Started < now && enervation.Until > from
+            ? RecoveryBetween(from, enervation.Started) + RecoveryBetween(enervation.Until, now)
+            : RecoveryBetween(from, now);
     }
 
     /// <summary>Each AI step: the grounds whose time is up (or of another area) go, and the player standing in grounds
@@ -353,8 +393,10 @@ public static partial class Game
             ushort iceRow = GroundTypes.GetValueOrDefault("Ice").Buff;
             ushort lightningRow = GroundTypes.GetValueOrDefault("Lightning").Buff;
             ushort consecrationRow = GroundTypes.GetValueOrDefault("Consecration").Buff;
-            ushort iceBuff = unaffected.Chilled ? iceRow : (ushort)0;
-            ushort lightningBuff = unaffected.Shocked ? lightningRow : (ushort)0;
+            ushort iceBuff = unaffected.Chilled || player.ElementalAilments.IsImmune(PlayerElementalAilments.Kind.Chill)
+                || player.ElementalAilments.IsProtected(PlayerElementalAilments.Kind.Chill, now) ? iceRow : (ushort)0;
+            ushort lightningBuff = unaffected.Shocked || player.ElementalAilments.IsImmune(PlayerElementalAilments.Kind.Shock)
+                || player.ElementalAilments.IsProtected(PlayerElementalAilments.Kind.Shock, now) ? lightningRow : (ushort)0;
             ushort desecrationRow = GroundTypes.GetValueOrDefault("Desecration").Buff;
             ushort desecrationBuff = exposed && DynamicScalingStats.UnaffectedByDesecratedGround(player) ? desecrationRow : (ushort)0;
             var contact = GroundContact.None;
