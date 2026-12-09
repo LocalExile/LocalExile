@@ -981,11 +981,21 @@ public sealed partial class AbyssEncounter
 
     static Task PitIcon(Player player, State state) => SetIcon(player, state.Pit, AbyssTables.PitType, PitIconWire(state), "0x02bc Abyss pit icon");
 
-    static Task CreatePlinth(Player player, State state) =>
-        Create(player, state.Plinth, AbyssTables.PlinthType,
-            AbyssWire.Plinth((state.PitCell.X, state.PitCell.Y - 2), Rotation(state.Plan.PitRotation), state.Pit, AbyssTables.PlinthAo,
-                TerrainHeights.At(player.Layout.Id, player.Seed, state.PitCell.X, state.PitCell.Y - 2)),
-            $"0x02bb create Abyss plinth 0x{state.Plinth:x} at {(state.PitCell.X, state.PitCell.Y - 2)}");
+    static Task CreatePlinth(Player player, State state)
+    {
+        var at = PlinthCell(state.PitCell, Rotation(state.Plan.PitRotation));
+        return Create(player, state.Plinth, AbyssTables.PlinthType,
+            AbyssWire.Plinth(at, Rotation(state.Plan.PitRotation), state.Pit, AbyssTables.PlinthAo,
+                TerrainHeights.At(player.Layout.Id, player.Seed, at.X, at.Y)),
+            $"0x02bb create Abyss plinth 0x{state.Plinth:x} at {at}");
+    }
+
+    /// <summary>The final pit's plinth stands one cell behind the pit along its rotation: a 3.30 capture's final plinth
+    /// (the <c>_01</c> art, rotation 0) is at the pit's cell + (-1, 0) [capture 1/1]. Every other rotation is
+    /// [ESTIMATE: the same offset turned with the pit]; the capture's other plinths have other art (-2 cells for
+    /// <c>_05</c> at rotation 0, -1 in y at π/2) or none (the pit's own cell at π), so they do not settle it.</summary>
+    internal static (int X, int Y) PlinthCell((int X, int Y) pit, float rotation) =>
+        (pit.X - (int)Math.Round(Math.Cos(rotation)), pit.Y - (int)Math.Round(Math.Sin(rotation)));
 
     static Task CreateChest(Player player, State state) =>
         Create(player, state.Chest, state.Plan.Chest!, AbyssWire.Chest(state.PitCell, Rotation(state.Plan.PitRotation), state.Level),

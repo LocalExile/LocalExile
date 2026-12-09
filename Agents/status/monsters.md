@@ -226,8 +226,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   3.29 (not checked in the client): the only source of Abyss Jewels and Stygian Vises, and level 78+ pits can open
   the Abyssal Depths unaided (10% ESTIMATED).
   The reward platform stands at the ground's height and fills the pit under the chest (robot-checked).
-  The Trove's items appear 10 frames after its lid opens, one per frame, as retail's (robot-checked).
-  The platform stands one cell behind the pit along its rotation, as in a 3.30 capture (robot-checked).
+  The platform stands one cell behind the pit (3.30 capture at rotation 0; other rotations ESTIMATED).
   The Trove's items appear 10 frames after its open starts, one per frame, as retail's (robot-checked).
   Abyss monsters climb out of the ground (Emerge) and wait for their clip before acting (robot-checked).
   Reward chest per Lich (robot-checked): Ulaman's pits give the jewellery Greater Abyssal Trove, Amanamu's the

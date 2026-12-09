@@ -151,7 +151,10 @@ the pit's shape (`AbyssPitOne/Two/Three...`) names the directions its arms leave
 (`AbyssCirclePlatformClosedChest_01.ao`, the platform that fills the pit under the chest) carries a fixed height: the
 capture sent 0 (taken as that area's ground; not verified), so the Gateway sends the terrain height of its cell
 (or 0x7fffffff, the client's own terrain, without one); at 0 in a raised area the platform stays under the ground and
-the pit stays open. The plinth's two
+the pit stays open. It stands one cell behind the pit along the pit's rotation: a 3.30 capture's final plinth is at
+pit + (-1, 0) at rotation 0; other rotations turn that offset (ESTIMATED). The capture's other plinths have other
+art (`_05`: -2 cells at rotation 0, -1 in y at π/2) or none (on the pit's cell at π); the level 45 capture's
+pit + (0, -2) has no recorded rotation. The plinth's two
 properties (`0x40f0fc9c`, `0x7700c879`) carry the pit's id; the reward chest (`LeagueAbyss/FinalChestRareJewellery`, the
 pit's cell) carries the area level in its Chest component and is ready 91 frames on (component 6 = 1, Transitionable 2).
 Its open starts with S->C 0x1bd: chest, player, `9002`, `01 00 00`, player, then component 5 = `08 00 00 00` and
