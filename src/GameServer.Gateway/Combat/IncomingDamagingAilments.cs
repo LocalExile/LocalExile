@@ -202,6 +202,17 @@ public sealed class IncomingDamagingAilments
     /// poison contributes. Expiry and carry are settled even when the victim is immune or unaffected. No Ward
     /// is involved: bleeding uses physical ES routing and poison is Chaos damage.
     /// </summary>
+    // Keep the 18- and 21-argument signatures for binary compatibility with precompiled mods.
+    public int Advance(double from, double until, CharacterStats.Pools pools, EnergyShield shield,
+        Func<uint, int> get, int bleedResistance, int bleedMaxResistance, int poisonResistance,
+        int poisonMaxResistance, bool immune, bool physicalImmune, bool chaosImmune,
+        Func<double, double, double> movingSeconds,
+        ref double nonChaosBypassCarry, ref double chaosBypassCarry, double dotTakenFactor,
+        Func<int, double, int>? damageChaos, bool inCausticCloud) =>
+        Advance(from, until, pools, shield, get, bleedResistance, bleedMaxResistance, poisonResistance, poisonMaxResistance,
+            immune, physicalImmune, chaosImmune, movingSeconds, ref nonChaosBypassCarry, ref chaosBypassCarry,
+            default, dotTakenFactor, damageChaos, inCausticCloud, null, 1, null);
+
     public int Advance(double from, double until, CharacterStats.Pools pools, EnergyShield shield,
         Func<uint, int> get, int bleedResistance, int bleedMaxResistance, int poisonResistance,
         int poisonMaxResistance, bool immune, bool physicalImmune, bool chaosImmune,
@@ -211,7 +222,18 @@ public sealed class IncomingDamagingAilments
         Func<int, double, int>? damageBleed = null) =>
         Advance(from, until, pools, shield, get, bleedResistance, bleedMaxResistance, poisonResistance, poisonMaxResistance,
             immune, physicalImmune, chaosImmune, movingSeconds, ref nonChaosBypassCarry, ref chaosBypassCarry,
-            default, dotTakenFactor, damageChaos, inCausticCloud, damageBleed: damageBleed);
+            default, dotTakenFactor, damageChaos, inCausticCloud, null, 1, damageBleed);
+
+    public int Advance(double from, double until, CharacterStats.Pools pools, EnergyShield shield,
+        Func<uint, int> get, int bleedResistance, int bleedMaxResistance, int poisonResistance,
+        int poisonMaxResistance, bool immune, bool physicalImmune, bool chaosImmune,
+        Func<double, double, double> movingSeconds, ref double nonChaosBypassCarry, ref double chaosBypassCarry,
+        DamageTakenWindow physicalDamageTime, double dotTakenFactor,
+        Func<int, double, int>? damageChaos, bool inCausticCloud,
+        Action<int, double>? observeBleed, double physicalTakenFactor) =>
+        Advance(from, until, pools, shield, get, bleedResistance, bleedMaxResistance, poisonResistance, poisonMaxResistance,
+            immune, physicalImmune, chaosImmune, movingSeconds, ref nonChaosBypassCarry, ref chaosBypassCarry,
+            physicalDamageTime, dotTakenFactor, damageChaos, inCausticCloud, observeBleed, physicalTakenFactor, null);
 
     public int Advance(double from, double until, CharacterStats.Pools pools, EnergyShield shield,
         Func<uint, int> get, int bleedResistance, int bleedMaxResistance, int poisonResistance,

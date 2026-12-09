@@ -4162,7 +4162,10 @@ public static partial class Game
         uint before = m.Life;
         var hitStats = cullPlayer ?? playerStats;
         if (!dot && allyAt is null) SpiderHitRewardsLocked(player, m, hitNow, hitStats);
-        (m.Life, bool starts) = TakeOwnerHitLocked(player, m, lifeDamage, cull, rampageSource, playerStats, cullPlayer);
+        (m.Life, bool starts) = dot
+            ? TakeOwnerDamageLocked(player, m, lifeDamage, rampageSource, playerStats)
+            : TakeOwnerHitLocked(player, m, lifeDamage, cull, rampageSource, playerStats, cullPlayer);
+        if (dot && m.Life == 0) m.Overkill = 0;
         if (!dot && hitContact && damage >= 0)
         {
             if (ownHit ?? (allyAt is null))

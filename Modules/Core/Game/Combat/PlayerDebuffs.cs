@@ -729,7 +729,6 @@ public static partial class Game
     static long TemporalChainsSlow(PlayerDebuff debuff) => debuff.Stats.GetValueOrDefault(Stat.TemporalChainsActionSpeedPlusPctFinal)
         - (long)debuff.Stats.GetValueOrDefault(Stat.ActionSpeedMinusPct);
 
-    // Non-Temporal-Chains curses rank by total magnitude of their numeric effect stats (excluding boolean flags).
     static void ReconcileActivePlayerExposures(Player player, PlayerDebuffSet set, double now)
     {
         HashSet<ushort>? rows = null;
@@ -786,6 +785,7 @@ public static partial class Game
         return negative > 0 ? negative : absolute;
     }
 
+    // Non-Temporal-Chains curses rank by total magnitude of their numeric effect stats (excluding boolean flags).
     static long CurseStrength(PlayerDebuff debuff)
     {
         long total = 0;

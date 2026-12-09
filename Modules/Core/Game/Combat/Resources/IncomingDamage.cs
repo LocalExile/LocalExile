@@ -168,7 +168,9 @@ public static partial class Game
             player.EnergyShield.ProtectsMana = protectsMana;
             int remaining = IncomingResourceDefences.DamageOverTime(player.EnergyShield, damage,
                 protectsMana ? 100 : bypass, now, ref bypassCarry);
-            return DamageManaBeforeLifeOverTime(player, type, remaining, now, stat, protectsMana, ref player.NonChaosDotManaCarry);
+            int lifeLost = DamageManaBeforeLifeOverTime(player, type, remaining, now, stat, protectsMana, ref player.NonChaosDotManaCarry);
+            if (!protectsMana && lifeLost > 0) player.EnergyShield.Interrupt(now);
+            return lifeLost;
         }
         RecoverElementalDamageAsLife(player, damage, stat);
         return 0;
@@ -404,8 +406,10 @@ public static partial class Game
         int chaosBypass = divineFlesh ? 100 : ChaosEnergyShieldBypassPct(player, playerStats);
         int remaining = IncomingResourceDefences.DamageOverTime(player.EnergyShield, chaosDamage,
             protectsMana ? 100 : chaosBypass, at, ref player.ChaosDotBypassCarry);
-        return DamageManaBeforeLifeOverTime(player, DamageType.Chaos, remaining, at, Get,
+        int lifeLost = DamageManaBeforeLifeOverTime(player, DamageType.Chaos, remaining, at, Get,
             protectsMana && chaosBypass == 0, ref player.ChaosDotManaCarry);
+        if (!protectsMana && lifeLost > 0) player.EnergyShield.Interrupt(at);
+        return lifeLost;
     }
 
     static int DamageManaBeforeLifeOverTime(Player player, DamageType type, int remaining, double at,
@@ -437,6 +441,8 @@ public static partial class Game
         if (fromMana > 0)
         {
             int toMana = shieldProtectsMana ? player.EnergyShield.Damage(fromMana, false, at) : fromMana;
+            if (!shieldProtectsMana && player.EnergyShield.ProtectsMana)
+                player.EnergyShield.Interrupt(at);
             player.PlayerMana -= (uint)Math.Min(toMana, player.PlayerMana);
         }
         return remaining - fromMana;
