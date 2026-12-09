@@ -938,6 +938,9 @@ public static partial class Game
             if ((auras.Rows is null || auras.Rows.Count == 0) && ordinaryAuraRows.Count > 0)
                 auras = (auras.Stats ?? new Dictionary<uint, int>(), [.. ordinaryAuraRows]);
         }
+        // Populate Monster.ot innate damaging ailment penalties on hostile monsters only (never player minions),
+        // after MonsterKits.ForOrdinary so unmodified Normal monsters keep their zero-allocation kit fast path.
+        if (!friendly) mods = MonsterModEffects.WithHostileInnateAilmentPenalties(mods);
         // An extra-only kit (the essence spells on a monster with no kit of its own) starts with the monster's own attack:
         // BossKits.Choose replaces the attack with a kit entry on every pass, so without that entry the essence rare lost
         // its melee and only ever cast the kit's cooldown spells — or, given an instant summon, swung that at nothing.
@@ -4020,6 +4023,9 @@ public static partial class Game
         int freeze = guaranteed || e[Stat.AlwaysFreeze] > 0 ? 100 : Math.Max(0, e[Stat.BaseChanceToFreezePct]);
         int shock = guaranteed || e[Stat.AlwaysShock] > 0 ? 100 : Math.Max(0, e[Stat.BaseChanceToShockPct]);
         bool all = e[Stat.AllDamageCanIgniteFreezeShock] != 0;
+        int? monsterIgniteFinal = e.Ids.ContainsKey(Stat.MonsterIgniteDamagePlusPctFinal)
+            ? ActorScale.Saturate((long)(skill.MonsterIgniteDamageFinalPct ?? 0) + e[Stat.MonsterIgniteDamagePlusPctFinal])
+            : skill.MonsterIgniteDamageFinalPct;
         return skill with
         {
             IgniteChance = (int)Math.Min(100, (long)skill.IgniteChance + ignite),
@@ -4029,6 +4035,8 @@ public static partial class Game
             AllDamageCanIgnite = skill.AllDamageCanIgnite || all || e[Stat.AllDamageCanIgnite] != 0,
             AllDamageCanFreeze = skill.AllDamageCanFreeze || all || e[Stat.AllDamageCanFreeze] != 0,
             AllDamageCanShock = skill.AllDamageCanShock || all || e[Stat.AllDamageCanShock] != 0,
+            IgniteDamageIncreasedPct = ActorScale.Saturate((long)skill.IgniteDamageIncreasedPct + e[Stat.IgniteDamagePlusPct] + e[Stat.BurnDamagePlusPct]),
+            MonsterIgniteDamageFinalPct = monsterIgniteFinal,
             IgniteDurationPlusPct = ActorScale.Saturate((long)skill.IgniteDurationPlusPct + e[Stat.IgniteDurationPlusPct]),
             FreezeDurationPlusPct = ActorScale.Saturate((long)skill.FreezeDurationPlusPct + e[Stat.FreezeDurationPlusPct]),
             ShockEffectPlusPct = ActorScale.Saturate((long)skill.ShockEffectPlusPct + e[Stat.ShockEffectPlusPct]),

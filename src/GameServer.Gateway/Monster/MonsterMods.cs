@@ -88,6 +88,42 @@ public sealed class MonsterModEffects
     /// <c>base_maximum_spell_block_%</c> (both 75).</summary>
     public const int MaxBlock = 75;
 
+    /// <summary>Monster.ot innate damaging ailment penalties on hostile monsters:
+    /// <c>monster_ignite_damage_+%_final</c> (-72), <c>monster_bleeding_damage_+%_final</c> (-86),
+    /// <c>monster_poison_damage_+%_final</c> (-50).</summary>
+    public const int InnateIgniteDamageFinalPct = -72, InnateBleedingDamageFinalPct = -86, InnatePoisonDamageFinalPct = -50;
+
+    public const string HostileAilmentPenaltiesSource = "HostileAilmentPenalties";
+
+    public static readonly IReadOnlyDictionary<uint, int> HostileInnateAilmentPenalties =
+        new Dictionary<uint, int>
+        {
+            [Stat.MonsterIgniteDamagePlusPctFinal] = InnateIgniteDamageFinalPct,
+            [Stat.MonsterBleedingDamagePlusPctFinal] = InnateBleedingDamageFinalPct,
+            [Stat.MonsterPoisonDamagePlusPctFinal] = InnatePoisonDamageFinalPct,
+        };
+
+    public static readonly MonsterModEffects HostileInnateEffects = new(HostileInnateAilmentPenalties);
+
+    static readonly string[] HostileInnateAppliedSources = [HostileAilmentPenaltiesSource];
+
+    /// <summary>Applies Monster.ot's innate damaging ailment penalties (-72% ignite, -86% bleed, -50% poison) to a
+    /// hostile monster's <see cref="MonsterModSet"/> once, stacking cleanly with any existing modifiers and avoiding
+    /// per-spawn dictionary allocations on unmodified normal monsters.</summary>
+    public static MonsterModSet WithHostileInnateAilmentPenalties(MonsterModSet set)
+    {
+        for (int i = 0; i < set.AppliedSources.Count; i++)
+            if (string.Equals(set.AppliedSources[i], HostileAilmentPenaltiesSource, StringComparison.Ordinal))
+                return set;
+        var nextEffects = set.Effects.Ids.Count == 0
+            ? HostileInnateEffects
+            : set.Effects.Combine(HostileInnateAilmentPenalties);
+        IReadOnlyList<string> nextSources = set.AppliedSources.Count == 0
+            ? HostileInnateAppliedSources
+            : [.. set.AppliedSources, HostileAilmentPenaltiesSource];
+        return set with { Effects = nextEffects, AppliedSources = nextSources };
+    }
+
     /// <summary>The stats by id.</summary>
     public IReadOnlyDictionary<uint, int> Ids => ids;
 
@@ -499,6 +535,7 @@ public sealed class MonsterModCatalog
         Stat.CannotHaveManaLeechedFrom, Stat.GlobalAlwaysHit, Stat.MonsterGrantsNoFlaskCharges,
         Stat.GlobalBleedOnHit, Stat.BleedingDamagePlusPct, Stat.BaseBleedDurationPlusPct, Stat.MonsterBleedingDamagePlusPctFinal,
         Stat.GlobalPoisonOnHit, Stat.BasePoisonDamagePlusPct, Stat.BasePoisonDurationPlusPct, Stat.MonsterPoisonDamagePlusPctFinal,
+        Stat.MonsterIgniteDamagePlusPctFinal,
         Stat.BleedOnHitWithAttacksPct, Stat.BaseAttacksPoison, Stat.ChanceToPoisonOnHitWithAttacksPct,
         Stat.BaseChanceToPoisonOnHitPct, Stat.AllDamageCanPoison,
         Stat.CannotHaveEnergyShieldLeechedFrom, Stat.BaseSelfIgniteDurationMinusPct,

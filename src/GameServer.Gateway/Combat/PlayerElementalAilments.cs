@@ -22,6 +22,9 @@ public sealed class PlayerElementalAilments
         public int IgniteDurationPlusPct { get; init; }
         public int FreezeDurationPlusPct { get; init; }
         public int ShockEffectPlusPct { get; init; }
+        /// <summary>Monster-specific ignite final multiplier (<c>monster_ignite_damage_+%_final</c>, Monster.ot -72).
+        /// Null defaults to <see cref="MonsterModEffects.InnateIgniteDamageFinalPct"/> (-72).</summary>
+        public int? MonsterIgniteDamageFinalPct { get; init; }
         /// <summary>The source skill's own stats, for the rules that read more of them than the fields above.</summary>
         public Func<uint, int>? SourceStats { get; init; }
     }
@@ -276,8 +279,11 @@ public sealed class PlayerElementalAilments
             if (critical || RandomRolls.Chance(settings.IgniteChance, 100, random))
             {
                 double fire = settings.AllDamageCanIgnite ? baseHit.MinTotal : baseHit[DamageType.Fire].Min;
+                int monsterIgniteFinal = settings.MonsterIgniteDamageFinalPct ?? MonsterModEffects.InnateIgniteDamageFinalPct;
                 Add(Kind.Ignite, fire * .9 * (critical ? MonsterCriticalAilmentMultiplier : 1)
-                    * Math.Max(0, 1 + settings.IgniteDamageFinalPct / 100.0) * Math.Max(0, 1 + ((settings.SourceStats?.Invoke(Stat.BurnDamagePlusPct) ?? 0)
+                    * Math.Max(0, 1 + settings.IgniteDamageFinalPct / 100.0)
+                    * Math.Max(0, 1 + monsterIgniteFinal / 100.0)
+                    * Math.Max(0, 1 + ((settings.SourceStats?.Invoke(Stat.BurnDamagePlusPct) ?? 0)
                         + (long)(settings.SourceStats?.Invoke(Stat.IgniteDamagePlusPct) ?? 0)
                         + settings.IgniteDamageIncreasedPct) / 100d),
                     4 * SourceFactor(Stat.ActiveSkillIgniteDurationPlusPctFinal)
