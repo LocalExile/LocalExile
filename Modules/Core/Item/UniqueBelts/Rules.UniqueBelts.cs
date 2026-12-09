@@ -11,8 +11,9 @@ static partial class UniquebeltsRules
     {
         var items = ItemsFor(player);
         var wanted = new Dictionary<uint, (byte Slot, UtilityFlasks.Utility Utility)>();
-        if (player.PlayerLife > 0 && MagebloodBelt(player) is { } belt && !UtilityFlasksDisabled(player))
-            foreach (var flask in MagebloodFlasks(ItemsOf(player).Items(PlayerInventories.Flask), MagebloodFlaskCount(belt, items), items))
+        if (player.PlayerLife > 0 && !UtilityFlasksDisabled(player)
+            && MagebloodBounds(player) is (var left and >= 0, var right) && (left > 0 || right > 0))
+            foreach (var flask in MagebloodFlasks(ItemsOf(player).Items(PlayerInventories.Flask), left, right, items))
                 if (items.ByHash(flask.Item.TypeHash) is { } type && items.UtilityFlaskOf(type) is { } utility)
                     wanted[flask.Id] = ((byte)flask.X, utility);
         List<byte[]> packets = [];

@@ -78,8 +78,9 @@ public static partial class Game
         var items = ItemsFor(player);
         var bar = ItemsOf(player).Items(PlayerInventories.Flask).OrderBy(f => f.X).ToList();
         bool allowUtility = !UtilityFlasksDisabled(player);
-        IReadOnlyList<InventoryItem> permanent = allowUtility && MagebloodBelt(player) is { } belt
-            ? MagebloodFlasks(bar, MagebloodFlaskCount(belt, items), items) : [];
+        IReadOnlyList<InventoryItem> permanent = allowUtility
+            && MagebloodBounds(player) is (var left, var right) && (left > 0 || right > 0)
+            ? MagebloodFlasks(bar, left, right, items) : [];
         foreach (var flask in bar)
             if (allowUtility && (player.UtilityFlaskEffects.Of(flask.Id) is not null || permanent.Contains(flask))
                 && items.ByHash(flask.Item.TypeHash) is { } type

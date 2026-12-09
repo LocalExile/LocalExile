@@ -310,7 +310,7 @@ public static class SanctumWire
         foreach (var col in floor.Stages) totalRooms += col.Count;
         w.U8((byte)Math.Clamp(totalRooms, 0, byte.MaxValue));
 
-        bool hideAll = run.HasEffect("AfflictionHideRoomAll");
+        bool hideAll = run.HasEffect("AfflictionHideRoomAll") || run.HasHideRoomAll;
         bool hideEnc = run.HasEffect("AfflictionHideRoomEncounter");
         bool hideRew = run.HasEffect("AfflictionHideRoomReward");
         bool hideAff = run.HasEffect("AfflictionHideRoomAffliction");

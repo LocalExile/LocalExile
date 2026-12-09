@@ -966,6 +966,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   corpse explosion art; Exsanguinate chain range uses floating-point scaling; Divine Ire beam includes caster origin,
   Void Sphere skips knockback-immune/untargetable targets, Hydrosphere syncs ailment visuals on hit, and Tornado skips
   untargetable chase targets.
+- Co-op-broadcast map ground patches (burning, desecrated, chilled, shocked, and Consecrated Ground monster
+  regeneration with `CannotRecoverLife` checks and `0x01b1` life updates), Doomsower and socketed-gem elemental
+  resistances, Mageblood left+right union with `WithFlaskSlotEffect` and map flask Onslaught through
+  `ChargeOnslaught`, and Sanctum Unique Relic constraints apply through their audited subsystems.
 - Gaze of the Lich offers Hypnotic (scaled by Arcane Surge effect) and Ghastly (not checked live).
 - Bloodline minion and damage notables (not checked live): Catarina's Umbral Army, Death Offering and Prolonged
   Servitude, Farrul's one-spectre cap, Saresh's Afarud Ritual and Breachlord's Cryogenesis.
