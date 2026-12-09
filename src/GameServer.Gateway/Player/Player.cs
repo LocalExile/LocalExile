@@ -1658,7 +1658,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public bool ForceSpellSuppressionLucky, ForceSpellSuppressionUnlucky;
     // /god (GodStats) and the running Righteous Fire, if any; buff instance ids (0x1c1) given out on this connection.
     public bool God;
-    // /god immune: god mode that also takes no damage (hits and ailment ticks); only with God.
+    // /god: takes no damage and loses no life or energy shield to enemies or the area (only its own costs), so cannot
+    // die; only with God.
     public bool Immune;
     public readonly GracePeriod EntryProtection = new();
     public RighteousFireState? RighteousFire;

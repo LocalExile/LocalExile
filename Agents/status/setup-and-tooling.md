@@ -159,6 +159,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   `Modules/Core/Game/Player/ModuleWorld.cs`, `Modules/`, `src/GameServer.Modding/Mod.props`.
   Docs: [modding](../docs/dev/modding.md).
 
+- `/god` (gm-commands) sets `Player.Immune`: no damage and no life or energy shield lost to enemies or the area, and
+  no execute (Oba's trove, drowning, a linked target's death, a monster's Culling Strike); the character's skill costs
+  (life costs, Bladefall) still apply. Robot-checked against a lethal `/hit` (2026-12-09).
+
 - Read-only passive graph tooling exports pinned 3.29.3c topology and a merged PSG as `data/` analysis artifacts.
   Parsing and merging have automated round-trip, malformed-input and ordinary-tree preservation coverage.
   The exporter refuses modified source graphs and never installs its output into the client archive.

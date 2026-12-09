@@ -1035,7 +1035,8 @@ walk starts or ends ([Polytheist](../game/polytheist.md)).
 `RunPlayerTick` keeps the 250 ms cadence for RF on monsters, suppression conditions, waypoints,
 auto-loot and quests; its RF duration also uses elapsed game time. Instant damage and instant
 healing remain immediate. No client executable or packet layout changes are needed. Live visual
-verification: enable /god, damage life with `/blockhit attack physical 10000`, then observe recovery;
+verification: with /god off (a god takes no damage), damage life with `/blockhit attack physical 10000`, then
+observe recovery;
 also check pause, flasks and RF. The new visual behavior awaits that real-client check.
 
 Ordinary Life/Mana regeneration uses the flat source plus its percentage of the full maximum pool, then

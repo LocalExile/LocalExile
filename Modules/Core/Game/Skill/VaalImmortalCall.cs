@@ -30,9 +30,12 @@ public static partial class Game
     public static bool VaalImmortalCallActive(Player player, double at) =>
         VaalImmortalCalls.TryGetValue(player, out var state) && VaalImmortalCallCurrent(player, state) && at < state.Until;
 
-    /// <summary>Life after a damage tick that already took it: held at 1 while Vaal Immortal Call runs.</summary>
+    /// <summary>Life after a damage tick that already took it: held at 1 while Vaal Immortal Call runs, and never
+    /// below the Life the player has under /god (Player.Immune: no life loss through this helper; skill costs and
+    /// Bladefall do not use it). Callers pass the Life after a loss, before writing PlayerLife; it is not a
+    /// clamp.</summary>
     public static uint VaalImmortalCallLife(Player player, uint life, double at) =>
-        life > 0 || !VaalImmortalCallActive(player, at) ? life : 1;
+        player.Immune ? Math.Max(life, player.PlayerLife) : life > 0 || !VaalImmortalCallActive(player, at) ? life : 1;
 
     /// <summary>The Life a hit takes: no more than it leaves the player at 1 while Vaal Immortal Call runs. Read
     /// before the caller subtracts it, so it is capped by the Life the player has left.</summary>
