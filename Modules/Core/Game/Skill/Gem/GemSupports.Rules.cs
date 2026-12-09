@@ -1869,10 +1869,10 @@ public static partial class Game
             extraIncrease += (long)Player(Stat.ChaosCriticalStrikeChancePlusPct) + Own(Stat.ChaosCriticalStrikeChancePlusPct);
         if (fire || cold || lightning)
             extraIncrease += (long)Player(Stat.ElementalCriticalStrikeChancePlusPct) + Own(Stat.ElementalCriticalStrikeChancePlusPct);
-        if (skills.IsAttack(gem.Effect))
+        bool isAttack = skills.IsAttack(gem.Effect);
+        if (!release && CriticalProhibitedBy(playerStats, isAttack, gem.Stats)) return 0;
+        if (isAttack)
         {
-            if (new[] { Stat.GlobalCannotCrit, Stat.VirtualGlobalCannotCrit, Stat.CannotCriticalStrikeWithAttacks }
-                .Any(name => Player(name) != 0 || Own(name) != 0)) return 0;
             if (weaponCritical is null && !skills.RequiresShield(gem.Effect) && Player(Stat.DisplayCriticalLinkOverridesMainHandCriticalStrikeChance) != 0)
                 return DisplayedCriticalChance(player, Player(Stat.OverrideMainHandCriticalStrikeChancePctFromCriticalLink), Player);
             var weapon = WeaponProfileFor(player, activeSet: true);

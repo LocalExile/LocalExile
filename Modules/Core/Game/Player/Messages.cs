@@ -238,7 +238,7 @@ public static partial class Game
                     var projectile = ProjectileApproach(player, use.SkillId, gem.Effect, weapon, use.Slot);
                     var skillStats = SupportedSkill(player, use.SkillId).Stats;
                     int range = projectile?.Range ?? ClassAttackReach(player, gem.Effect, skillStats, hand, targeted: false)
-                        ?? MeleeSkillReach(player, weapon, gem.Effect, skillStats);
+                        ?? HandMeleeSkillReach(player, gem.Effect, hand, use.Slot, skillStats, weapon);
                     int walkRange = Math.Max(range, 1) - 1;
                     var aim = (use.X, use.Y);
                     int tolerance = projectile.HasValue ? ProjectileGroundTolerance(player, gem.Effect, aim) : -1;

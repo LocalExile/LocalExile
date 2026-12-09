@@ -340,7 +340,8 @@ public static class CharacterStats
         // before slot increases/MORE; Iron Reflexes retains this item term while excluding inherent Dexterity.
         long ordinaryEvasionPct = (long)b.EvasionPct + b.ColdOvercapEvasionPct
             + (long)b.EvasionPctPerTenIntelligence * (intel / 10);
-        long totalEvasionPct = (b.NoDexterityBonuses || b.NoDexterityEvasion ? 0L : dex / 5L) + ordinaryEvasionPct;
+        long dexEvasionPct = b.NoDexterityBonuses || b.NoDexterityEvasion || dex <= 0 ? 0L : (dex + 4L) / 5L;
+        long totalEvasionPct = dexEvasionPct + ordinaryEvasionPct;
         int evasionPct = (int)Math.Clamp(totalEvasionPct, int.MinValue, int.MaxValue);
         decimal evasionBase = BaseEvasion + b.Evasion + (long)b.EvasionPerTenMaximumLife * (life / 10);
         decimal evasionValue = More(More(Increased(evasionBase, b.ShieldEvasion, b.BodyEvasion, totalEvasionPct,

@@ -1137,7 +1137,8 @@ public static partial class Game
             bool targetBlinded = Blinded(Player, contact.Target.Id, at);
             if (!shot.Spell)
             {
-                var accuracy = shot.AccuracyProfile ?? new(shot.Accuracy, shot.AccuracyMoreUnique, shot.AccuracyMoreClose, shot.AlwaysHits)
+                var accuracy = shot.AccuracyProfile ?? new(shot.Accuracy, shot.AccuracyMoreUnique, shot.AccuracyMoreClose,
+                    shot.AlwaysHits || AttackAccuracyProfile.AlwaysHits(shot.ActualCaster ?? StatSourceValues(Player), shot.SkillStats, shot.WeaponLocal))
                 {
                     CannotBeEvadedVsBlinded = TargetStateModifiers.HasHitsCannotBeEvadedVsBlinded(shot.ActualCaster ?? StatSourceValues(Player), shot.SkillStats),
                     MoreVsMarked = TargetStateModifiers.MarkedAccuracyMorePct(shot.ActualCaster ?? StatSourceValues(Player), shot.SkillStats),

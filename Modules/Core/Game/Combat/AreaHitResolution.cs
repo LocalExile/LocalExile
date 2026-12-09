@@ -958,6 +958,21 @@ public static partial class Game
         }
     }
 
+    sealed class BothHandCritCache
+    {
+        public bool SweepReady;
+        public int MainUseCrit, OffUseCrit;
+        public int? MainVsBlinded, OffVsBlinded;
+        public GroundCritical MainVsGround, OffVsGround;
+        public bool ExtraReady;
+        public long CachedExtra;
+        public int ExtraMainUseCrit, ExtraOffUseCrit;
+        public int? ExtraMainVsBlinded, ExtraOffVsBlinded;
+        public GroundCritical ExtraMainVsGround, ExtraOffVsGround;
+    }
+
+    static readonly RuleTable<AreaSweepSnapshot, BothHandCritCache> BothHandCritCaches = new();
+
     static bool ResolveVictimCriticalLocked(AreaHitExecutionState state, AreaSweepSnapshot snap, uint id, SpawnedMonster m,
         double hitAt, double at, int hitChance, DualStrikeBonuses fullLifeStrike, out bool twiceCritical)
     {
@@ -992,10 +1007,74 @@ public static partial class Game
             {
                 snap.CachedElusiveActive = elusiveNow;
                 snap.InvalidateCritCache();
+                BothHandCritCaches.Remove(snap);
             }
         }
         long targetExtraCrit = (snap.VsBleedingCritIncrease != 0 && m.Bleeds.IgnitedAt(hitAt) ? snap.VsBleedingCritIncrease : 0)
             + (snap.VsFullLifeCritIncrease != 0 && m.MaxLife > 0 && m.Life >= m.MaxLife ? snap.VsFullLifeCritIncrease : 0);
+        if (state.Hand == AttackHand.Both && state.OffCritical is int offCritical && !state.Spell)
+        {
+            var both = BothHandCritCaches.GetOrCreateValue(snap);
+            int mainUseCrit, offUseCrit;
+            int? mainVsBlinded, offVsBlinded;
+            GroundCritical mainVsGround, offVsGround;
+            long totalCritIncrease = overlay.ExtraCriticalIncrease + targetExtraCrit;
+            if (targetExtraCrit == 0)
+            {
+                if (!both.SweepReady)
+                {
+                    both.MainUseCrit = SupportedCriticalChanceFor(player, skillId, release: false, extraIncrease: overlay.ExtraCriticalIncrease, weaponCritical: null, extraBaseCrit: snap.ExertedCritBonus);
+                    both.OffUseCrit = SupportedCriticalChanceFor(player, skillId, release: false, extraIncrease: overlay.ExtraCriticalIncrease, weaponCritical: offCritical, extraBaseCrit: snap.ExertedCritBonus);
+                    both.MainVsBlinded = SupportedCriticalChanceVsBlinded(player, skillId, release: false, null, extraIncrease: overlay.ExtraCriticalIncrease, extraBaseCrit: snap.ExertedCritBonus);
+                    both.OffVsBlinded = SupportedCriticalChanceVsBlinded(player, skillId, release: false, offCritical, extraIncrease: overlay.ExtraCriticalIncrease, extraBaseCrit: snap.ExertedCritBonus);
+                    both.MainVsGround = SupportedCriticalChanceVsGround(player, skillId, release: false, null, extraIncrease: overlay.ExtraCriticalIncrease, extraBaseCrit: snap.ExertedCritBonus);
+                    both.OffVsGround = SupportedCriticalChanceVsGround(player, skillId, release: false, offCritical, extraIncrease: overlay.ExtraCriticalIncrease, extraBaseCrit: snap.ExertedCritBonus);
+                    both.SweepReady = true;
+                }
+                (mainUseCrit, offUseCrit, mainVsBlinded, offVsBlinded, mainVsGround, offVsGround) =
+                    (both.MainUseCrit, both.OffUseCrit, both.MainVsBlinded, both.OffVsBlinded, both.MainVsGround, both.OffVsGround);
+            }
+            else if (both.ExtraReady && both.CachedExtra == targetExtraCrit)
+            {
+                (mainUseCrit, offUseCrit, mainVsBlinded, offVsBlinded, mainVsGround, offVsGround) =
+                    (both.ExtraMainUseCrit, both.ExtraOffUseCrit, both.ExtraMainVsBlinded, both.ExtraOffVsBlinded, both.ExtraMainVsGround, both.ExtraOffVsGround);
+            }
+            else
+            {
+                mainUseCrit = SupportedCriticalChanceFor(player, skillId, release: false, extraIncrease: totalCritIncrease, weaponCritical: null, extraBaseCrit: snap.ExertedCritBonus);
+                offUseCrit = SupportedCriticalChanceFor(player, skillId, release: false, extraIncrease: totalCritIncrease, weaponCritical: offCritical, extraBaseCrit: snap.ExertedCritBonus);
+                mainVsBlinded = SupportedCriticalChanceVsBlinded(player, skillId, release: false, null, extraIncrease: totalCritIncrease, extraBaseCrit: snap.ExertedCritBonus);
+                offVsBlinded = SupportedCriticalChanceVsBlinded(player, skillId, release: false, offCritical, extraIncrease: totalCritIncrease, extraBaseCrit: snap.ExertedCritBonus);
+                mainVsGround = SupportedCriticalChanceVsGround(player, skillId, release: false, null, extraIncrease: totalCritIncrease, extraBaseCrit: snap.ExertedCritBonus);
+                offVsGround = SupportedCriticalChanceVsGround(player, skillId, release: false, offCritical, extraIncrease: totalCritIncrease, extraBaseCrit: snap.ExertedCritBonus);
+                both.CachedExtra = targetExtraCrit;
+                both.ExtraMainUseCrit = mainUseCrit;
+                both.ExtraOffUseCrit = offUseCrit;
+                both.ExtraMainVsBlinded = mainVsBlinded;
+                both.ExtraOffVsBlinded = offVsBlinded;
+                both.ExtraMainVsGround = mainVsGround;
+                both.ExtraOffVsGround = offVsGround;
+                both.ExtraReady = true;
+            }
+            bool forcedCrit = overlay.ForceCritical || state.ShatteringCritical;
+            int FinalHandChance(int useCrit, int? vsBlinded, GroundCritical vsGround, IReadOnlyDictionary<uint, int>? local)
+            {
+                int chance = CriticalChanceOn(player, id, useCrit, vsBlinded, vsGround, applyTargetStateFactors: false);
+                if (state.FlurryBonus.CriticalMore != 0)
+                    chance = Math.Min(10_000, (int)(chance * state.FlurryBonus.CriticalMore));
+                if (snap.HasTargetStateCritMod)
+                    chance = TargetStateCriticalChance(player, m, chance, playerStats, skillStats, spell: false,
+                        includeFullLifeIncrease: false, at: at, targetId: id, melee: snap.IsMeleeSkill);
+                int targetChance = forcedCrit ? 10_000 : fullLifeStrike.CriticalChance(chance);
+                return WeaponCriticalChanceOverride(targetChance, local);
+            }
+            int mainChance = FinalHandChance(mainUseCrit, mainVsBlinded, mainVsGround, snap.WeaponLocal);
+            int offChance = FinalHandChance(offUseCrit, offVsBlinded, offVsGround, snap.OffHandLocal);
+            int offHitChance = AttackAccuracyProfile.AlwaysHits(playerStats, skillStats, snap.OffHandLocal) ? 100 : hitChance;
+            return RollDualWieldBothHandsCriticalStrike(player, mainChance, offChance, out twiceCritical, skillStats,
+                mainHitChance: hitChance, offHitChance: offHitChance, skillRoll: state.CriticalRoll,
+                playerStats: playerStats, forced: forcedCrit);
+        }
         int useCriticalChance;
         int? vsBlindedCrit;
         GroundCritical vsGroundCrit;

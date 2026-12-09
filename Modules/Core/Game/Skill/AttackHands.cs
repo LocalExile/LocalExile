@@ -168,6 +168,26 @@ public static partial class Game
     public static SkillCatalog.Unarmed? OffHandSwing(Player player, AttackHand hand) =>
         hand == AttackHand.Off ? OffhandWeaponFor(player) : null;
 
+    internal static bool IsViperStrikeEffect(string? effectId) =>
+        effectId is "ViperStrike" or "ViperStrikeAltX" or "ViperStrikeAltY" or "ViperStrikeRoyale";
+
+    /// <summary>Melee strike reach for a hand: Viper Strike alternates weapon ranges when dual wielding;
+    /// other dual-wield both-weapon attacks (Dual Strike, etc.) always use the longer weapon's range.</summary>
+    public static int HandMeleeSkillReach(Player player, int effect, AttackHand hand, ushort sequence,
+        IReadOnlyDictionary<uint, int>? skillStats = null, SkillCatalog.Unarmed? weapon = null)
+    {
+        if (hand != AttackHand.Both || OffhandWeaponFor(player) is not { } off)
+            return MeleeSkillReach(player, weapon ?? HandWeapon(player, hand), effect, skillStats);
+        var main = WeaponFor(player);
+        if (IsViperStrikeEffect(SkillsFor(player).EffectId(effect)))
+        {
+            ushort selector = AttackHands.ClientSequence(sequence) ? sequence : (ushort)0;
+            var chosen = AttackHands.Alternate(selector) == AttackHand.Off ? off : main;
+            return MeleeSkillReach(player, chosen, effect, skillStats);
+        }
+        return Math.Max(MeleeSkillReach(player, main, effect, skillStats), MeleeSkillReach(player, off, effect, skillStats));
+    }
+
     /// <summary>The swinging hand's weapon base critical chance with its local modifiers (WeaponProfile.Critical for
     /// the main hand).</summary>
     public static int HandWeaponCritical(Player player, AttackHand hand) => HandWeaponCritical(player, hand, null);
@@ -389,8 +409,17 @@ public static partial class Game
             : Own("skill_double_hits_when_dual_wielding") != 0 ? AttackHand.Both : AttackHand.Off;
     }
 
-    /// <summary>A supported attack's critical chance with a hand; both hands at once average the two (Path of
-    /// Building's CritChance AVERAGE for a both-weapon attack).</summary>
+    /// <summary>Combined critical strike chance for a dual-wield both-weapon hit: crits if either hand crits
+    /// (<c>1 - (1 - p_main) * (1 - p_off)</c> in basis points 0..10000).</summary>
+    public static int CombinedBothHandCriticalChance(int main, int off)
+    {
+        int m = Math.Clamp(main, 0, 10_000);
+        int o = Math.Clamp(off, 0, 10_000);
+        return (int)Math.Clamp(Math.Round(m + o - (long)m * o / 10_000.0, MidpointRounding.AwayFromZero), 0, 10_000);
+    }
+
+    /// <summary>A supported attack's critical chance with a hand; both hands at once combine both hands'
+    /// independent crit probabilities (crits if either hand crits).</summary>
     public static int SupportedCriticalChance(Player player, ushort skillId, AttackHand hand) =>
         SupportedCriticalChance(player, skillId, hand, hand != AttackHand.Main && OffhandWeaponFor(player) is not null
             ? HandWeaponCritical(player, AttackHand.Off) : null);
@@ -404,8 +433,9 @@ public static partial class Game
         long extraIncrease, int extraBaseCrit = 0) => (hand, offCritical) switch
         {
             (AttackHand.Off, int off) => SupportedCriticalChanceFor(player, skillId, false, extraIncrease, off, extraBaseCrit),
-            (AttackHand.Both, int off) => (int)Math.Round((SupportedCriticalChanceFor(player, skillId, false, extraIncrease, null, extraBaseCrit)
-                + SupportedCriticalChanceFor(player, skillId, false, extraIncrease, off, extraBaseCrit)) / 2.0, MidpointRounding.AwayFromZero),
+            (AttackHand.Both, int off) => CombinedBothHandCriticalChance(
+                SupportedCriticalChanceFor(player, skillId, false, extraIncrease, null, extraBaseCrit),
+                SupportedCriticalChanceFor(player, skillId, false, extraIncrease, off, extraBaseCrit)),
             _ => SupportedCriticalChanceFor(player, skillId, false, extraIncrease, null, extraBaseCrit),
         };
 
