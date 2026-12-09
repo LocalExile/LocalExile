@@ -57,6 +57,7 @@ static class DelveTerrain
     /// the Azurite cells (features 10-20) that depth can roll, as the client's table lists them.</summary>
     static bool BreachRoom(int depth, Random random)
     {
+        if (!ClientTables.Has("DelveFeatures")) return false;
         var table = ClientTables.Table("DelveFeatures");
         if (table.Row(BreachFeature) is not { } breach || breach.Text("Id") != "Breach") return false;
         int Weight(ClientRow row) => row.IsNull("SpawnWeight") ? 0 : row.Ints("SpawnWeight").FirstOrDefault();
