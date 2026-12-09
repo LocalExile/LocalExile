@@ -342,7 +342,11 @@ public static partial class Game
         EndTimedUnholyMightLocked(player);
         ClearGhorrHunger(player);
         ClearPactConditionsOnDeath(player);
-        using (ProjectileMutation(player, advance: false)) ClearRavenousLocked(player);
+        using (ProjectileMutation(player, advance: false))
+        {
+            ClearRavenousLocked(player);
+            RemovePlayerCursesLocked(player, allOwned: true);
+        }
         player.Area.Buffs.Clear(player.Id, LuckyArcBuffRow, player.Id);
         if (player.ProjectileRuntime is ProjectileSession projectiles)
         {

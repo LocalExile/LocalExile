@@ -130,10 +130,14 @@ public static partial class Game
         int Own(uint n) => GolemStat(curseStats, n);
         int Get(uint n) => GolemStat(playerStats, n) + Own(n);
         bool hexMaster = Get(Stat.KeystoneHexMaster) != 0;
-        if (monster.Effects[Stat.ImmuneToCurses] != 0 || !definition.Mark && monster.Effects[Stat.Hexproof] != 0
+        if (monster.Effects[Stat.ImmuneToCurses] != 0) return false;
+        // Hexproof monsters still receive hexes with 0 effect (unless bypassed) so they remain cursed/hexed for
+        // conditional stats (Hexblast, Bane, Culling Strike, etc.), matching UnaffectedByCurses.
+        bool hexproofBlocked = !definition.Mark
+            && (monster.Effects[Stat.Hexproof] != 0 || monster.Effects[Stat.VirtualHexproof] != 0)
             && Get(Stat.IgnoreHexproof) == 0 && Get(Stat.Of("hexes_ignore_hexproof")) == 0
             && !(HexproofBypass(effect) is > 0 and var bypass && Get(bypass) != 0)
-            && !RandomRolls.Chance(Get(Stat.ChanceToIgnoreHexproofPct), 100, AreaRng(player))) return false;
+            && !RandomRolls.Chance(Get(Stat.ChanceToIgnoreHexproofPct), 100, AreaRng(player));
         var recipientEffects = monster.Effects;
         int chillingAreaEffect = Get(Stat.ChillingAreasAlsoGrantCurseEffectPlusPct);
         if (chillingAreaEffect != 0 && !InOwnedChillingArea(player, monster, now)) chillingAreaEffect = 0;
@@ -146,7 +150,7 @@ public static partial class Game
             * Math.Max(0, 1 + recipientEffects[Stat.CurseEffectOnSelfPlusPctFinal] / 100.0)
             * Math.Max(0, 1 + recipientEffects[Stat.MapMonstersCurseEffectOnSelfPlusPctFinal] / 100.0)
             * effectMultiplier * (hexMaster ? .8 : 1);
-        if (recipientEffects[Stat.UnaffectedByCurses] != 0) more = 0;
+        if (recipientEffects[Stat.UnaffectedByCurses] != 0 || hexproofBlocked) more = 0;
         bool hexUnaffected = !definition.Mark && Get(Stat.TargetsAreUnaffectedByYourHexes) != 0;
         Dictionary<uint, int> RecipientStats(int extra) => hexUnaffected ? [] : curseStats.Where(p => CurseRecipientStats.Contains(p.Key))
             .ToDictionary(p => p.Key, p => (int)Math.Truncate(p.Value * Math.Max(0, 1 + ((long)increased + extra) / 100d) * more));
@@ -158,12 +162,20 @@ public static partial class Game
         double rate = pacify ? 1 : RecipientEffectTime.Rate(5, n => recipientEffects[n], temporalChains);
         seconds *= Math.Max(0, 1 + Own(Stat.HextouchSupportCurseDurationPlusPctFinal) / 100d);
         uint caster = casterId ?? auraSource ?? player.Id;
+        uint limitOwner = casterId is null || additionalCapacity > 0 ? player.Id : caster;
+        uint ownerPlayerId = casterId is null && auraSource is null ? player.Id : 0;
+        var skillSource = !aura && ownerPlayerId != 0 && skill != 0 && transferred is null
+            ? CurrentPlayerSkillSourceLocked(player, skill)
+            : null;
+        var sourceLifetime = transferred?.SourceLifetime
+            ?? (skillSource is { Active: true } ? CaptureGemSourceLifetimeLocked(player, skillSource) : null);
+        int sourceEffect = transferred?.SkillEffect ?? (skillSource is { Active: true } ? skillSource.Effect : 0);
         int damageTaken = GolemStat(playerStats, Stat.EnemiesDamageTakenPlusPctWhileCursed);
         bool preventsCritical = Get(definition.Mark ? Stat.MarkedEnemiesCannotDealCriticalStrikes : Stat.HexedEnemiesCannotDealCriticalStrikes) != 0;
         int limit = curseLimit ?? CurseLimit(player, playerStats);
         int expandedCapacity = additionalCapacity > 0 ? ActorScale.Saturate((long)limit + additionalCapacity) : 0;
         double until = aura || hexMaster && !definition.Mark ? double.PositiveInfinity : now + seconds / rate;
-        int amplify = !hexUnaffected && double.IsFinite(until) ? Get(Stat.WhileCurseIs50PctExpiredCurseEffectPlusPct) : 0;
+        int amplify = !hexUnaffected && more > 0 && double.IsFinite(until) ? Get(Stat.WhileCurseIs50PctExpiredCurseEffectPlusPct) : 0;
         double amplifiesAt = amplify == 0 ? double.PositiveInfinity : now + (until - now) / 2;
         double maledictionAt = !hexUnaffected && !definition.Mark && double.IsFinite(until) && Get(Stat.WhileCurseIs33PctExpiredMalediction) != 0
             ? now + (until - now) / 3 : double.PositiveInfinity;
@@ -235,6 +247,10 @@ public static partial class Game
             AlchemistGround = effect == "AlchemistsMark" ? AlchemistGroundFor(player, curseStats, playerStats) : null,
             TriggerOnEnd = endTrigger,
             BuffCaster = buffCaster ?? caster,
+            LimitOwner = limitOwner,
+            OwnerPlayerId = ownerPlayerId,
+            SkillEffect = sourceEffect,
+            SourceLifetime = sourceLifetime,
         };
         monster.Curses.Put(curse, limit);
         if (!ReferenceEquals(monster.Curses.All.GetValueOrDefault((curse.Caster, curse.Effect)), curse)) return false;
@@ -417,7 +433,7 @@ public static partial class Game
 
     static Player? CurseOwnerInArea(Player player, uint caster)
     {
-        var owner = player.Id == caster ? player : player.Instance.Player(caster);
+        var owner = player.Id == caster ? player : player.Instance?.Player(caster);
         return owner is { Closed: false, LeavingArea: false, PlayerLife: > 0 }
             && ReferenceEquals(player.Area, owner.Area) ? owner : null;
     }
@@ -673,6 +689,46 @@ public static partial class Game
             player.Area.Buffs.Clear(id, presented.Row, presented.BuffCaster, tag: presented.Buff);
     }
 
+    /// <summary>Removes this player's owned curses from a single monster. When <paramref name="allOwned"/> is true
+    /// (player death or area leave), removes every curse owned by the player (timed hexes, marks, and curse auras).
+    /// When false (gem/equipment swap), removes non-aura hexes and marks whose captured skill source lifetime is no
+    /// longer current.</summary>
+    internal static void RemovePlayerCursesOnMonsterLocked(Player player, uint id, SpawnedMonster m, bool allOwned)
+    {
+        if (!m.HasCurses || m.Curses.All.Count == 0) return;
+        List<(uint Caster, string Effect)>? remove = null;
+        foreach (var curse in m.Curses.All.Values)
+        {
+            if (curse.OwnerPlayerId != player.Id) continue;
+            if (allOwned)
+                (remove ??= []).Add((curse.Caster, curse.Effect));
+            else if (!curse.Aura && curse.SourceLifetime is { } lifetime
+                && !GemSourceLifetimeCurrentLocked(player, curse.Skill, curse.SkillEffect, lifetime))
+                (remove ??= []).Add((curse.Caster, curse.Effect));
+        }
+        if (remove is null) return;
+        for (int i = 0; i < remove.Count; i++)
+            if (m.Curses.All.TryGetValue(remove[i], out var curse))
+                RemovePresentedCurse(player, id, m, curse);
+        m.PresentationChanged?.Invoke();
+    }
+
+    /// <summary>Removes this player's owned curses across all monsters in the current area. Call on player death or
+    /// area leave (<paramref name="allOwned"/>: true) or gem/equipment retirement (false).</summary>
+    public static void RemovePlayerCursesLocked(Player player, bool allOwned)
+    {
+        if (player.Area is not { } area) return;
+        foreach (var (id, m) in area.Monsters) RemovePlayerCursesOnMonsterLocked(player, id, m, allOwned);
+        foreach (var (id, m) in area.DormantMonsters) RemovePlayerCursesOnMonsterLocked(player, id, m, allOwned);
+    }
+
+    static bool HasActiveCurseAura(CurseAura[] auras, ushort skill, Func<ushort, bool> inAura)
+    {
+        for (int i = 0; i < auras.Length; i++)
+            if (auras[i].Aura.SkillId == skill && inAura(skill)) return true;
+        return false;
+    }
+
     static int RemoveMonsterCursesForNova(Player player, SpawnedMonster monster, double now)
     {
         if (!monster.HasCurses) return 0;
@@ -824,12 +880,34 @@ public static partial class Game
             bool dead = m.Dead || m.Life == 0;
             if (hasCurses && m.Curses.All.Count > 0)
             {
-                foreach (var curse in m.Curses.All.Values.Where(c => c.Mark
-                    && (dead && !c.RemainsOnDeath || c.Caster == player.Id && player.PlayerLife == 0)).ToArray())
-                    m.Curses.Remove(curse.Caster, curse.Effect);
-                foreach (var curse in m.Curses.All.Values.Where(c => c.Caster == player.Id && c.Aura).ToArray())
-                    if (player.PlayerLife == 0 || dead || !auras.Any(a => a.Aura.SkillId == curse.Skill && inAura(a.Aura.SkillId)))
-                        m.Curses.Remove(curse.Caster, curse.Effect);
+                List<(uint Caster, string Effect)>? remove = null;
+                foreach (var curse in m.Curses.All.Values)
+                {
+                    if (curse.Mark && dead && !curse.RemainsOnDeath)
+                        (remove ??= []).Add((curse.Caster, curse.Effect));
+                    else if (curse.Aura)
+                    {
+                        if (curse.Caster == player.Id
+                            && (player.PlayerLife == 0 || dead || !HasActiveCurseAura(auras, curse.Skill, inAura)))
+                            (remove ??= []).Add((curse.Caster, curse.Effect));
+                        else if (curse.OwnerPlayerId != 0 && curse.OwnerPlayerId != player.Id
+                            && CurseOwnerInArea(player, curse.OwnerPlayerId) is null)
+                            (remove ??= []).Add((curse.Caster, curse.Effect));
+                    }
+                    else if (curse.OwnerPlayerId != 0)
+                    {
+                        var owner = CurseOwnerInArea(player, curse.OwnerPlayerId);
+                        if (owner is null
+                            || curse.SourceLifetime is { } lifetime
+                                && (ReferenceEquals(owner, player)
+                                    ? !GemSourceLifetimeCurrentLocked(player, curse.Skill, curse.SkillEffect, lifetime)
+                                    : lifetime.Retired))
+                            (remove ??= []).Add((curse.Caster, curse.Effect));
+                    }
+                }
+                if (remove is not null)
+                    for (int i = 0; i < remove.Count; i++)
+                        m.Curses.Remove(remove[i].Caster, remove[i].Effect);
             }
             if (auras.Length > 0 && player.PlayerLife > 0 && !InTown(player))
                 foreach (var aura in auras)

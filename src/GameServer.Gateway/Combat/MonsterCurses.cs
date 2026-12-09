@@ -40,6 +40,10 @@ public sealed class MonsterCurses(Action? changed = null)
         public (int Radius, double Seconds, int FireArt, int CausticArt)? AlchemistGround { get; init; }
         public EndTrigger? TriggerOnEnd { get; init; }
         public uint BuffCaster { get; init; } = Caster;
+        public uint LimitOwner { get; init; } = Caster;
+        public uint OwnerPlayerId { get; init; }
+        public int SkillEffect { get; init; }
+        public GemSourceLifetimes.SourceLifetime? SourceLifetime { get; init; }
     }
     public readonly Dictionary<(uint Caster, string Effect), Curse> All = [];
     public readonly Dictionary<(uint Caster, string Effect), Curse> Presented = [];
@@ -135,27 +139,40 @@ public sealed class MonsterCurses(Action? changed = null)
                 (endedTriggers ??= []).Add(previous);
         }
         All[key] = curse;
+        uint owner = curse.LimitOwner;
+        // Swapping marks by the same limit owner frees the old mark slot before enforcing this owner's curse limit.
         if (curse.Mark)
-            foreach (var old in All.Values.Where(c => c.Mark && c.Effect != curse.Effect).ToArray()) End((old.Caster, old.Effect));
-        if (!curse.IgnoresLimit && All.Count > limit)
+            foreach (var old in All.Values.Where(c => c.Mark && c.LimitOwner == owner && (c.Caster != curse.Caster || c.Effect != curse.Effect)).ToArray())
+                End((old.Caster, old.Effect));
+        if (!curse.IgnoresLimit)
         {
-            var ordinaryCurses = All.Values.Where(c => !c.IgnoresLimit && c.ExpandedCapacity == 0);
-            var ordinary = curse.ExpandedCapacity == 0 ? PreferredEffects(ordinaryCurses, limit)
-                : ordinaryCurses.Select(c => c.Effect).ToHashSet();
-            if (curse.ExpandedCapacity == 0)
-                foreach (var old in ordinaryCurses.Where(c => !ordinary.Contains(c.Effect)).ToArray())
-                    End((old.Caster, old.Effect), curse);
+            int ownerCount = 0;
+            foreach (var c in All.Values)
+                if (!c.IgnoresLimit && c.LimitOwner == owner) ownerCount++;
+            if (ownerCount > limit)
+            {
+                var ordinaryCurses = All.Values.Where(c => !c.IgnoresLimit && c.LimitOwner == owner && c.ExpandedCapacity == 0);
+                var ordinary = curse.ExpandedCapacity == 0 ? PreferredEffects(ordinaryCurses, limit)
+                    : ordinaryCurses.Select(c => c.Effect).ToHashSet();
+                if (curse.ExpandedCapacity == 0)
+                    foreach (var old in ordinaryCurses.Where(c => !ordinary.Contains(c.Effect)).ToArray())
+                        End((old.Caster, old.Effect), curse);
 
-            // The extra slots belong to the emitter that granted them. Ordinary spells still use the caster's limit.
-            if (hasExpandedCurse || curse.ExpandedCapacity > 0)
-                foreach (var emitter in All.Values.Where(c => !c.IgnoresLimit && c.ExpandedCapacity > 0).GroupBy(c => c.Caster).ToArray())
-                {
-                    int specialSlots = Math.Max(0, emitter.Max(c => c.ExpandedCapacity) - ordinary.Count);
-                    var keep = PreferredEffects(emitter.Where(c => !ordinary.Contains(c.Effect)), specialSlots);
-                    foreach (var old in emitter)
-                        if (!ordinary.Contains(old.Effect) && !keep.Contains(old.Effect)) End((old.Caster, old.Effect), curse);
-                }
+                // The extra slots belong to the emitter that granted them. Ordinary spells still use the owner's limit.
+                if (hasExpandedCurse || curse.ExpandedCapacity > 0)
+                    foreach (var emitter in All.Values.Where(c => !c.IgnoresLimit && c.LimitOwner == owner && c.ExpandedCapacity > 0).GroupBy(c => c.Caster).ToArray())
+                    {
+                        int specialSlots = Math.Max(0, emitter.Max(c => c.ExpandedCapacity) - ordinary.Count);
+                        var keep = PreferredEffects(emitter.Where(c => !ordinary.Contains(c.Effect)), specialSlots);
+                        foreach (var old in emitter)
+                            if (!ordinary.Contains(old.Effect) && !keep.Contains(old.Effect)) End((old.Caster, old.Effect), curse);
+                    }
+            }
         }
+        // Preserve unique mark-per-target across all casters, only removing another caster's mark if this mark survived.
+        if (curse.Mark && ReferenceEquals(All.GetValueOrDefault(key), curse))
+            foreach (var old in All.Values.Where(c => c.Mark && (c.Caster != curse.Caster || c.Effect != curse.Effect)).ToArray())
+                End((old.Caster, old.Effect));
         Rebuild();
     }
 

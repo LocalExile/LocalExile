@@ -125,6 +125,7 @@ public static partial class Game
             bool hadProfaneMalediction = m.HasSourceValues && m.HasSourceValue(player.Id, ProfaneMaledictionSourceKey);
             m.ForgetSource(player.Id);
             if (hadProfaneMalediction) PresentMaledictionLocked(player, m.ObjectId, m, now);
+            RemovePlayerCursesOnMonsterLocked(player, m.ObjectId, m, allOwned: true);
             RemovePhysicalEnemyAuras(m, player);
             ForgetMalignantMadnessSource(player, m, now);
             ForgetManiaSource(player, m, now);
