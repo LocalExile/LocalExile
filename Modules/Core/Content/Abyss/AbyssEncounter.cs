@@ -1078,20 +1078,23 @@ public sealed partial class AbyssEncounter
         var placed = new List<(uint Id, WorldItemObject Ground, string Log)>(drops.Count);
         for (int i = 0; i < drops.Count; i++)
         {
+            // Retail drops every item on the chest's own cell and its client throws them out; this client leaves them
+            // stacked there, so the server keeps spreading them.
             double angle = i * 2.399963229728653, radius = 7 + Math.Sqrt(i) * 2;
             var aim = ((int)Math.Round(state.PitCell.X + Math.Cos(angle) * radius), (int)Math.Round(state.PitCell.Y + Math.Sin(angle) * radius));
             var at = RewardCell(layout, aim, state.PitCell, player.Walk.Position(AreaTime(player)));
             var ground = new WorldItemObject(at.X, at.Y, drops[i].Item);
             placed.Add((player.Instance.Ground.Add(ground, player), ground,
-                $"Abyss chest drops {drops[i].Type.Name} (item level {drops[i].Item.ItemLevel})"));
+                $"Abyss chest drops {drops[i].Type.Name} (item level {drops[i].Item.ItemLevel}) at ({at.X}, {at.Y})"));
         }
-        // The items are on the ground now; they are shown once the lid has swung (the open clip), as other chests do:
-        // shown with the 0x1bd they covered the chest before its open played (the user's hand check, 2026-12-09).
-        await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds, async viewer =>
+        // The items are on the ground now. Retail (a 3.30 capture, 4 chests) shows the first 10 frames after the lid's
+        // 0x1bd, while the open clip (666 ms) still plays, and then one per frame.
+        for (int i = 0; i < placed.Count; i++)
         {
-            foreach (var (id, ground, log) in placed)
-                await SendGroundItem(viewer, id, ground, log, justDropped: true);
-        });
+            var (id, ground, log) = placed[i];
+            await ChestAnimations.DropAfterOpen(player, (AbyssTables.ChestDropFrames + i) * AbyssTables.Frame,
+                viewer => SendGroundItem(viewer, id, ground, log, justDropped: true));
+        }
     }
 
     static readonly HashSet<string> JewelleryClasses = ["Ring", "Amulet", "Belt", "Jewel", "AbyssJewel"];

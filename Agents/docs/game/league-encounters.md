@@ -156,8 +156,9 @@ properties (`0x40f0fc9c`, `0x7700c879`) carry the pit's id; the reward chest (`L
 pit's cell) carries the area level in its Chest component and is ready 91 frames on (component 6 = 1, Transitionable 2).
 Its open starts with S->C 0x1bd: chest, player, `9002`, `01 00 00`, player, then component 5 = `08 00 00 00` and
 Transitionable 3, and drops 4 items (its row's `chest_item_quantity_+%` is 300). Transitionable 3 plays the rig's `open`
-clip (666 ms); the Gateway shows the items `ChestAnimations.ChestDropDelaySeconds` (0.5 s) later, as other chests do
-(before, shown at once, their labels covered the lid's swing; the captures' item timing is not recorded here).
+clip (666 ms). A 3.30 capture (4 chests) shows the first item 10 frames after the 0x1bd and the next one per frame, all
+on the chest's cell; the Gateway paces them so, but keeps spreading their cells because this client leaves items
+dropped on one cell stacked there.
 The captures never send `0x1f` AbyssRules.
 Monsters (`AbyssTwoLeague/*`, extending `LeagueAbyssTwo/AbyssTwoBase.ot`) climb out with their `Emerge` basic action
 (skill 0x0101, `abyss_emerge_*` clips, 1.0 to 2.0 s for the wave types; the Consort's is 6.1 s, not seen in a

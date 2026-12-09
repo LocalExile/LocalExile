@@ -79,10 +79,12 @@ public static class AbyssTables
 
     /// <summary>The captures count 30 frames to the second; the encounter keeps its times in seconds: a piece closes a
     /// step every 16 frames, the wave's first monster comes 18 frames after the pit opens and the next every 4, the chest
-    /// is ready 91 frames after the wave [capture].</summary>
+    /// is ready 91 frames after the wave [capture], and its items come 10 frames after the lid opens, then one per frame
+    /// [3.30 capture, 4 chests].</summary>
     public const double Frame = 1.0 / 30;
     public const double CloseStepSeconds = 16 * Frame, WaveFirstSeconds = 18 * Frame, WaveEverySeconds = 4 * Frame,
         ChestReadySeconds = 91 * Frame;
+    public const int ChestDropFrames = 10;
 
     /// <summary>Transitionable states [capture]: a crack is created open (8, with the 0x80 first-sight bit), closing
     /// 9 / 10 / 11; the pit is created closed (1), opens (2) and ends done (4); the chest is 2 once ready and 3 opened.</summary>
