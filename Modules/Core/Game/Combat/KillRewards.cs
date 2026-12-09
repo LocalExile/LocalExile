@@ -47,9 +47,11 @@ public static partial class Game
     /// read by the caller; the stun's <paramref name="stunSeconds"/> sets the length. Adrenaline already active is kept.</summary>
     static void AdrenalineOnStunnedLocked(Player player, double now, float stunSeconds, int msPer100)
     {
-        if (msPer100 <= 0 || player.PlayerLife == 0 || player.RageRetired) return;
-        int ms = (int)Math.Min(int.MaxValue, (long)msPer100 * Math.Round(stunSeconds * 10.0));
-        if (!player.WardBreak.GrantAdrenaline(now, ms, Stat.GainAdrenalineForXMsPer100MsStunDurationOnYou)) return;
+        if (msPer100 <= 0 || stunSeconds <= 0 || player.PlayerLife == 0 || player.RageRetired) return;
+        double rawMs = (double)msPer100 * stunSeconds * 10.0;
+        if (!(rawMs > 0)) return;
+        int ms = rawMs >= int.MaxValue ? int.MaxValue : (int)Math.Round(rawMs, MidpointRounding.AwayFromZero);
+        if (ms <= 0 || !player.WardBreak.GrantAdrenaline(now, ms, Stat.GainAdrenalineForXMsPer100MsStunDurationOnYou)) return;
         ApplyOnGainAdrenalineEffectsLocked(player, now, PlayerStatValues(player));
         EnsureWardBreakPools(player);
         MarkPlayerStats(player, PlayerStatStep.Sources);

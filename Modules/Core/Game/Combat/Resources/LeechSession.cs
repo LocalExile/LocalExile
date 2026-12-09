@@ -307,6 +307,7 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
         fullLife = fullShield = false;
         routedAt = now;
         InstantLifeChanged = InstantManaChanged = false;
+        LifeRemovedByFillingAt = double.NegativeInfinity;
     }
 
     LeechRecoveryState State(string pool) => pool == "life" ? Life : pool == "mana" ? Mana : EnergyShield;

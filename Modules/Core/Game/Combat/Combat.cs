@@ -1874,7 +1874,7 @@ public static partial class Game
     internal static (int X, int Y)? RecordAcceptedGemUseAt(Player player, int effect, (int X, int Y) aim, double acceptedAt,
         bool activated = true, ushort? manualSkill = null)
     {
-        RecordUsedSkillLocked(player, acceptedAt, effect, activated);
+        RecordUsedSkillLocked(player, acceptedAt, effect, activated, manualSkill);
         bool movement = SkillsFor(player).IsMovement(effect);
         if (movement)
         {

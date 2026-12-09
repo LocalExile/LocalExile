@@ -426,9 +426,10 @@ public static partial class Game
     {
         int pct = sources?.GetValueOrDefault(Stat.EvasionRatingPlusPctIfEnergyShieldRechargeStartedInPast2Seconds) ?? 0;
         if (pct == 0) return (0, null);
-        // No lower bound: a start stamped on the projectile clock can sit a few microseconds past this frame's time.
+        // Allow small negative skew from the projectile clock without letting a future timestamp hold the buff forever.
         double started = player.EnergyShield.LastRechargeStartedAt;
-        return now - started < RechargeEvasionSeconds ? (pct, started + RechargeEvasionSeconds) : (0, null);
+        return double.IsFinite(started) && now - started >= -0.1 && now - started < RechargeEvasionSeconds
+            ? (pct, started + RechargeEvasionSeconds) : (0, null);
     }
 
     static int RetaliationArmour(Player player, IReadOnlyDictionary<uint, int>? sources, double now) =>

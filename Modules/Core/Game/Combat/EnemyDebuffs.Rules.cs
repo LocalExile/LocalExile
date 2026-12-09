@@ -975,7 +975,7 @@ public static partial class Game
         if (mineDealt > 0)
         {
             passiveStats ??= new Dictionary<uint, int>();
-            passiveStats[Stat.DamagePlusPct] = Math.Min(passiveStats.GetValueOrDefault(Stat.DamagePlusPct), -mineDealt);
+            passiveStats[Stat.DamagePlusPct] = passiveStats.GetValueOrDefault(Stat.DamagePlusPct) - mineDealt;
         }
         SetPassiveEnemyAuraStats(m, player.Id, passiveStats);
         ushort? prideBuff = living && scope.PrideBuff.HasValue && In(AuraCatalog.PrideBuffRow) ? scope.PrideBuff : null;

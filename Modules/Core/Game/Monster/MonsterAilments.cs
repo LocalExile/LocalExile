@@ -96,8 +96,13 @@ public static partial class Game
         public double Pct(double now) => Math.Min(FreezeDamageTakenCap,
             Banked + Math.Max(0, Math.Min(now, Until) - From) * PctPerSecond);
     }
+    sealed class FreezeHistory
+    {
+        public readonly Lock Gate = new();
+        public volatile FrozenBy[] Entries = [];
+    }
     const double FreezeDamageTakenCap = 50;
-    static readonly RuleTable<SpawnedMonster, List<FrozenBy>> FrozenByPlayers = new();
+    static readonly RuleTable<SpawnedMonster, FreezeHistory> FrozenByPlayers = new();
     // Set by the first Cold Mastery freeze, so every hit and damage over time tick skips the table until one exists.
     static volatile bool AnyFrozenByPlayers;
 
@@ -105,17 +110,27 @@ public static partial class Game
     {
         if (until <= from) return;
         AnyFrozenByPlayers = true;
-        var frozenBy = FrozenByPlayers.GetOrCreateValue(m);
-        for (int i = 0; i < frozenBy.Count; i++)
+        var history = FrozenByPlayers.GetOrCreateValue(m);
+        lock (history.Gate)
         {
-            if (frozenBy[i].Source != source) continue;
-            var earlier = frozenBy[i];
-            // An overlapping refreeze continues the running one, so the overlap counts once.
-            frozenBy[i] = new(source, earlier.Pct(from), from,
-                from <= earlier.Until ? Math.Max(until, earlier.Until) : until, pctPerSecond);
-            return;
+            var current = history.Entries;
+            for (int i = 0; i < current.Length; i++)
+            {
+                if (current[i].Source != source) continue;
+                var earlier = current[i];
+                var updated = new FrozenBy[current.Length];
+                Array.Copy(current, updated, current.Length);
+                // An overlapping refreeze continues the running one, so the overlap counts once.
+                updated[i] = new(source, earlier.Pct(from), from,
+                    from <= earlier.Until ? Math.Max(until, earlier.Until) : until, pctPerSecond);
+                history.Entries = updated;
+                return;
+            }
+            var added = new FrozenBy[current.Length + 1];
+            Array.Copy(current, added, current.Length);
+            added[current.Length] = new(source, 0, from, until, pctPerSecond);
+            history.Entries = added;
         }
-        frozenBy.Add(new(source, 0, from, until, pctPerSecond));
     }
 
     static double SabotageMineTakenPct(SpawnedMonster monster)
@@ -128,10 +143,10 @@ public static partial class Game
 
     static double FreezeDamageTakenPct(SpawnedMonster monster, double now)
     {
-        if (!AnyFrozenByPlayers || !FrozenByPlayers.TryGetValue(monster, out var frozenBy)) return 0;
+        if (!AnyFrozenByPlayers || !FrozenByPlayers.TryGetValue(monster, out var history)) return 0;
         double total = 0;
-        foreach (var by in frozenBy) total += by.Pct(now);
-        return total;
+        foreach (var by in history.Entries) total += by.Pct(now);
+        return Math.Min(FreezeDamageTakenCap, total);
     }
 
     /// <summary>Yoke of Suffering: "Enemies take X% increased Damage for each type of Ailment you have inflicted on them".

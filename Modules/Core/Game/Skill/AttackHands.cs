@@ -420,10 +420,6 @@ public static partial class Game
         if (hand != AttackHand.Off || OffhandWeaponFor(player) is not { } off) return accuracy;
         var gem = SupportedSkill(player, skillId);
         var playerStats = CharacterPlayerStats(player);
-        // Sword Mastery: "Off Hand Accuracy is equal to Main Hand Accuracy while wielding a Sword".
-        if (playerStats.GetValueOrDefault(Stat.OffHandAccuracyEqualToMainHandAccuracyWhileWieldingSword) != 0
-            && WeaponProfileFor(player).Sword)
-            return accuracy;
         return AttackAccuracyProfile.From(player.Pools, playerStats, Stats, gem.Stats, off.LocalSources)
             with { Rating = WeaponAccuracyFor(player, off, playerStats, gem.Stats, gem.Effect, extraIncreased) };
     }
