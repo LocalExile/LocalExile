@@ -107,6 +107,7 @@ public sealed class MapMods
             // "Area contains unbridged gaps to cross" (Pillars of Arun): players cross them with movement skills.
             UnbridgedGaps = Get(Stat.MapDisplayAreaContainsUnbridgedGapsToCross) > 0,
             MagicPackSize = MagicPackSizeFactor,
+            UpgradeToMagic = Get(Stat.MapUpgradeXPacksToMagic),
         };
 
     /// <summary>Folded into a spawned monster's life and hit (maximum_life_+% / damage_+%).</summary>

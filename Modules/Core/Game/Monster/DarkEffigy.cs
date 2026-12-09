@@ -125,7 +125,8 @@ public static partial class Game
             body.Life, body.MaxLife, random, out bool critical, now: now,
             cannotCrit: MonsterAttackCannotCrit(player, source, attack), baseCritPermyriad: baseCrit)
             .Scale(SappedDamageFactor(source, now) * source.Ailments.ChillDamageDealtFactor(now));
-        var taken = DamageModel.Mitigate(rolled, type =>
+        var unimmune = rolled.Select((type, range) => body.Effects.IsImmuneTo(type) ? default : range);
+        var taken = DamageModel.Mitigate(unimmune, type =>
             MonsterHitResistance(body, type, default, now) with { Penetration = Math.Max(0, MonsterPenetration(source.Effects, type)) });
         taken = taken.Scale(MonsterDamageTaken(body, spell, now, hit: true));
         int damage = (int)Math.Clamp(taken.MinTotal, 0, int.MaxValue);

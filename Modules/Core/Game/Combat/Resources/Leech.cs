@@ -194,6 +194,9 @@ public static partial class Game
             player.PlayerMana >= UnreservedMana(player), player.EnergyShield.Current >= player.EnergyShield.Maximum,
             sources.Attack, sources.Melee, sources.WeaponLifeLeechInstant, powerInstant);
         if (instant.Life > 0 && RecoverVampiricRecipients(player, instant.Life, now)) instant.Life = 0;
+        if (sources.ChanceToGain200LifeOnAttackHit > 0 && !session.LifeGainOnHitBlocked
+            && RandomRolls.Chance(sources.ChanceToGain200LifeOnAttackHit, 100, AreaRng(player)))
+            gain.Life = ActorScale.Saturate((long)gain.Life + 200);
         var cursedGain = sources.GainOnCursedAttackHit;
         if (sources.Attack && (cursedGain.Life > 0 || cursedGain.Mana > 0) && target.HasCurses
             && target.Curses.All.Values.Any(curse => curse.Until > now))
@@ -205,6 +208,11 @@ public static partial class Game
             gain.Life = ActorScale.Saturate((long)gain.Life + sources.LifeOnBleedingHit);
         if (sources.LifeOnIgnitedHit > 0 && target.Ignites.IgnitedAt(now))
             gain.Life = ActorScale.Saturate((long)gain.Life + sources.LifeOnIgnitedHit);
+        if (sources.LifeOnElementalAilmentHit > 0)
+        {
+            int ailmentLifeGain = JewelRound5LifeGainOnHitFromAilments(sources.LifeOnElementalAilmentHit, target, now);
+            if (ailmentLifeGain > 0) gain.Life = ActorScale.Saturate((long)gain.Life + ailmentLifeGain);
+        }
         if (sources.LifeOnBlindedHit > 0)
         {
             if (targetId == 0) targetId = player.Area.Monsters.FirstOrDefault(entry => ReferenceEquals(entry.Value, target)).Key;

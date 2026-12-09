@@ -723,7 +723,7 @@ public static partial class Game
             ? Get(Stat.SpectralThrowDamageForEachEnemyHitWithSpectralWeaponPlusPct) : 0;
         bool trackTrajectoryDamage = damagePerChain != 0 || damagePerPierce != 0 || damagePerRemainingChain != 0
             || damagePerPreviousHit != 0;
-        int criticalMultiplier = SupportedCriticalMultiplier(player, skillId, handWeapon);
+        int criticalMultiplier = SupportedCriticalMultiplier(player, skillId, handWeapon, hand: swingHand);
         if (!spell && criticalRoll.AmbushExerted)
             criticalMultiplier = ActorScale.Add(Stat.BaseCriticalStrikeMultiplier, criticalMultiplier, criticalRoll.AmbushCritMultiplier);
         if (concoction.CriticalMultiplier != 0)

@@ -1375,7 +1375,7 @@ public static partial class Game
             // Base chance/multiplier belong to release; conditional owner state is read at this contact.
             var weaponLocal = shot.WeaponAttack ? shot.WeaponLocal : null;
             bool twiceCritical = false;
-            bool critical = target.Effects[Stat.NeverTakeCriticalStrike] == 0
+            bool critical = !target.Effects.CannotBeCrit
                 && RollCriticalStrike(Player, WeaponCriticalChanceOverride(chance, weaponLocal), out twiceCritical, shot.SkillStats, attack: !shot.Spell, skillRoll: shot.CriticalRoll, playerStats: player)
                 && (shot.Spell || EvasionEntropy.ConfirmsCritical(hitChance, Player.AttackAccuracyRandom));
             rolled = damageRoll.CompleteCriticalMultiplier(rolled, random, critical, criticalDoubleDamage);
@@ -1443,7 +1443,8 @@ public static partial class Game
                 cull: Cull.Of(player, shot.SkillStats, critical, shot.Spell).WithWeapon(weaponLocal),
                 cullPlayer: null, chaosDamage: chaosDamage,
                 bypassesShell: shot.BypassesSomaticShell, ownHit: ownHit && !immune, critical: critical,
-                onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(Player, target, hallowingFlame, at));
+                onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(Player, target, hallowingFlame, at),
+                breakdown: taken ?? mitigated, impaleBonus: damage - directDamage);
             if (hit is null) return ProjectileHitResult.Miss;
             ApplyFlameWallBurn(contact, target, Player.Area);
             if (shot.FromTotem && !immune) LeechFromTotemHitLocked(Player, target, directDamage, at, player, totemPhysicalLeech);
@@ -1587,7 +1588,7 @@ public static partial class Game
                 BleedOnHitLocked(this, contact.Target.Id, target, shot.Bleed, critical, at,
                     BleedReflected(shot.ActualCaster is null ? player : CharacterPlayerStats(Player)), playerAilmentOwned,
                     playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed, physicalHit: physicalBleedHit,
-                    attackHit: shot.DirectAttackContact);
+                    attackHit: shot.DirectAttackContact, ownHit: ownHit);
             if (shot.ActualCaster is null)
                 RageOnHitWithWeaponLocked(Player, attack: !shot.Spell, melee: false, critical,
                     shot.FromTrapOrMine || shot.FromTotem ? null : shot.WeaponClass, shot.SkillStats,
@@ -1747,7 +1748,10 @@ public static partial class Game
                     value.Kind == ProjectileEventKind.Area ? value.Radius : null, presentation.AttachEffect,
                     presentation.AttachParent, presentation.EffectAnimatedFlags,
                     spawn ? presentation.SpawnFlags0 : (byte)0, spawn ? presentation.SpawnAnimationWord : 0,
-                    spawn ? presentation.SpawnAnimationValue : 0, spawn ? presentation.SpawnAnimatedId : 0);
+                    spawn ? presentation.SpawnAnimationValue : 0, spawn ? presentation.SpawnAnimatedId : 0,
+                    // A hit's art faces along the flight. Its .ao points the other way from an object's atan2(x, -y): Ice
+                    // Shot's cone opened towards the archer (live 2026-12-08).
+                    rotation: value.Kind == ProjectileEventKind.Hit ? (float)Math.Atan2(-p.Direction.X, p.Direction.Y) : 0);
             }
             // Maintain the 3.29.3c 3D flight height ray for both client-drawn and server-drawn projectiles before any
             // visual-hiding return so simulation terrain-height checks and return slopes match the client 1:1.

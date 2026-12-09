@@ -45,12 +45,75 @@ public static partial class Game
         // The archer's look (MirageArcherDisplayBuff reads list 0..2).
         static readonly Buff MirageDisplay = new(1748, Visual: 802, List: [0, 0, 0]);
 
+        /// <summary>The id of the skill a player mirage's actor plays: its one granted skill, as a totem's proxy.</summary>
+        internal const ushort MirageActionSkill = 0x4000;
+
+        /// <summary>A mirage's shot, drawn by the server (an actor other than the player spawns no projectile on the
+        /// client, ProjectileRelease's ClientDrawnVolley): the art the client plays for its own arrows goes with it. Hit
+        /// art plays on each enemy the arrow strikes directly. A burst plays wherever the arrow lands, on an enemy or
+        /// on the ground at the end of its flight: Caustic Arrow's cloud bursting under its ground.</summary>
+        ProjectileOffense MirageShot(ProjectileOffense shot)
+        {
+            var offense = MirageOffense(Player, shot);
+            if (offense.Presentation?.EventEffect is not null) return offense;
+            var (hit, burst, primaryEnd) = MirageArt(shot.Effect);
+            if (hit is null && burst is null && primaryEnd is null) return offense;
+            // A bow shot already carries its launch height (CaptureGemProjectile), so the art is laid over it.
+            return offense with { Presentation = (offense.Presentation ?? new()) with
+            {
+                EffectLifetime = ProjectileRuntime.Time(1),
+                EventEffect = e => e.Kind == ProjectileEventKind.End && primaryEnd is not null
+                        && e.Projectile.ParentId == 0 && e.Projectile.Profile.DirectDamage
+                        && e.Reason is ProjectileEndReason.Terrain or ProjectileEndReason.Distance or ProjectileEndReason.Lifetime
+                            or ProjectileEndReason.Landing or ProjectileEndReason.Enemy ? primaryEnd
+                    : e.Kind == ProjectileEventKind.Hit && e.Stage == "direct" ? hit ?? burst
+                    : e.Kind == ProjectileEventKind.End && burst is not null && e.Projectile.Profile.DirectDamage
+                        && e.Reason is ProjectileEndReason.Terrain or ProjectileEndReason.Distance or ProjectileEndReason.Lifetime
+                            or ProjectileEndReason.Landing or ProjectileEndReason.Enemy && e.HitTarget is null ? burst : null,
+            } };
+        }
+
+        /// <summary>A mirage's arrows as server objects. A profile hides the arrows the client draws for the player's own
+        /// shot: Tornado Shot's arrow and its secondary arrows (GatewayProjectileSkillProfiles.TornadoShotChildren), Arrow
+        /// Nova's volley. The client draws nothing for the mirage, so those arrows were invisible while they dealt damage.
+        /// An arrow that deals no hit stays hidden (Arrow Nova's payload: the rain rig carries its art).</summary>
+        static ProjectileProfile MirageDrawn(ProjectileProfile profile) => profile with
+        {
+            HideVisual = profile.HideVisual && !profile.DirectDamage,
+            EndEmission = profile.EndEmission is { } end ? end with { Child = MirageDrawn(end.Child) } : null,
+            TravelEmission = profile.TravelEmission is { } travel ? travel with { Child = MirageDrawn(travel.Child) } : null,
+        };
+
+        /// <summary>The skill's own art from SkillArtVariations AnimatedArt (the lighter <c>*_lite</c> copies aside).
+        /// Hit art is named <c>*_hit</c> or <c>*_impact</c>: Lightning Arrow's strike from the sky (lightning_arrow_hit),
+        /// Ice Shot's cone (ice_shot_hit). Tornado Shot's burst (tornado_shot_impact) plays once when the primary arrow
+        /// splits at the end of its flight, not on direct hits. A burst is named <c>*_explosion</c>: Caustic Arrow's
+        /// caustic_arrow_explosion. Explosive Arrow's explosion is not a landing burst: ExplosiveArrow draws it when the
+        /// fuse ends. Rains draw theirs in ArrowRain.</summary>
+        (string? Hit, string? Burst, string? PrimaryEnd) MirageArt(int effect)
+        {
+            string? effectId = SkillsFor(Player).EffectId(effect);
+            bool tornadoShot = effectId?.StartsWith("TornadoShot", StringComparison.Ordinal) == true;
+            bool skipBurst = effectId?.StartsWith("ExplosiveArrow", StringComparison.Ordinal) == true;
+            string? hit = null, burst = null, primaryEnd = null;
+            foreach (var (id, ao) in SkillsFor(Player).SkillAnimatedArt(effect))
+            {
+                if (tornadoShot && id == "tornado_shot_impact")
+                    primaryEnd ??= ao;
+                else if (hit is null && (id.EndsWith("_hit", StringComparison.Ordinal) || id.EndsWith("_impact", StringComparison.Ordinal)))
+                    hit = ao;
+                if (!skipBurst && burst is null && id.EndsWith("_explosion", StringComparison.Ordinal))
+                    burst = ao;
+            }
+            return (hit, burst, primaryEnd);
+        }
+
         void EndAllMirages(bool retire = false)
         {
             foreach (var a in archers.ToArray()) EndMirage(a, retire);
         }
 
-        void StartMirage(Archer current)
+        void StartMirage(Archer current, double attackSpeedFactor)
         {
             bool started = SpawnPlayerMirage(current.Skill, current.Source, current.Attached,
                 () => current.Attached ? Player.Walk.Position(Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond) : current.Origin,
@@ -60,7 +123,7 @@ public static partial class Game
                     current.BuffShown = true;
                     // Native MirageArcherVisualBuff reads list[0] in its constructor and destructor.
                     Player.Area.Buffs.Set(Player.Id, new(1017, Player.Id, List: [0]));
-                });
+                }, attackSpeedFactor);
             if (started) current.Buff = Player.NextBuff++;
         }
 
@@ -68,23 +131,30 @@ public static partial class Game
         /// carrying one of the player's skills, as Mirage Archer and Vaal Ice Shot's Mirage Sharpshooters do. False when
         /// the mirage monster is unsupported; the spawn itself is queued and checks <paramref name="current"/>.</summary>
         bool SpawnPlayerMirage(ushort skillId, SupportedGem source, bool attached, Func<(int X, int Y)> at,
-            Func<bool> current, Action<uint> spawned, Action? shown = null)
+            Func<bool> current, Action<uint> spawned, Action? shown = null, double attackSpeedFactor = 1)
         {
             string name = Player.Character.ClassRow switch
             { 0 => "Marauder", 1 => "Witch", 2 => "Scion", 3 => "Ranger", 4 => "Duelist", 5 => "Shadow", _ => "Templar" };
             if (Monsters.Find($"Metadata/Monsters/Mirage/{name}Mirage") is not { Supported: true } variety) return false;
+            // The actor's skill is the owner's, carried as a ballista's proxy carries it: with the owner's bow, its type
+            // and the mirage's attack rate (the gem's stats alone played no attack: the archer neither drew nor turned),
+            // no pathing (it shoots from where it stands) and the owner's skill as its parent.
+            var stats = new Dictionary<uint, int>(source.Stats);
+            if (Stat.SkillUsedByMirageArcher is var mirage) stats[mirage] = 1;
+            stats[Stat.SkillIsNonPathing] = 1;
+            if (SkillsFor(Player).IsAttack(source.Effect))
+                AddProxyAttackStats(Player, stats, SupportedAttackSeconds(Player, skillId) / Math.Max(.01, attackSpeedFactor));
+            var skill = SkillsFor(Player).FindByRow(MirageActionSkill, source.Effect, source.Level,
+                [.. stats.Select(p => (p.Key, p.Value))]) is { } granted ? granted with { Parent = (Player.Id, skillId) } : null;
+            var looks = Looks(Player, ItemsOf(Player));
             Enqueue(async () =>
             {
                 if (!current()) return;
                 var position = at();
-                var stats = new Dictionary<uint, int>(source.Stats);
-                if (Stat.SkillUsedByMirageArcher is var mirage) stats[mirage] = 1;
-                var skill = SkillsFor(Player).FindByRow(skillId, source.Effect, source.Level,
-                    [.. stats.Select(p => (p.Key, p.Value))]);
                 uint actorId = 0;
                 await SpawnMonster(Player, variety, (byte)Math.Clamp(Player.Pools.Level, 1, 100),
                     MonsterRarity.Normal, position.X, position.Y, friendly: true, log: false,
-                    ownedLooks: Looks(Player, ItemsOf(Player)), ownedSkills: skill is null ? [] : [skill],
+                    ownedLooks: looks, ownedSkills: skill is null ? [] : [skill],
                     attachTo: attached ? (Player.Id, "Head_Attachment", 0, 3) : null, ownedCurrent: current,
                     owned: (id, actor) =>
                     {
@@ -121,19 +191,19 @@ public static partial class Game
             });
         }
 
-        static (int X, int Y)? MirageTarget(GameArea area, (int X, int Y) from, double at)
+        static (uint Id, (int X, int Y) At)? MirageTarget(GameArea area, (int X, int Y) from, double at)
         {
             const int range = 80;
-            (int X, int Y)? target = null;
+            (uint Id, (int X, int Y) At)? target = null;
             double shortest = double.PositiveInfinity;
-            foreach (var (_, monster) in area.MonstersNear(from, range))
+            foreach (var (id, monster) in area.MonstersNear(from, range))
             {
                 if (!monster.Hostile || monster.Dead || monster.Life == 0) continue;
                 var position = monster.Walk.Position(at);
                 double distance = Dist(from, position);
                 if (distance <= range && distance < shortest)
                 {
-                    target = position;
+                    target = (id, position);
                     shortest = distance;
                 }
             }
@@ -177,8 +247,8 @@ public static partial class Game
             }
             var current = new Archer(shot.SourceSkill, source, attached: !detached, origin: summonPos) { Expires = end };
             archers.Add(current);
-            StartMirage(current);
             double factor = Math.Max(.01, 1 + Own(Stat.SupportMirageArcherAttackSpeedPlusPctFinal) / 100d);
+            StartMirage(current, factor);
             long Interval() => Math.Max(ProjectileRuntime.TickQuanta, ProjectileRuntime.Time(SupportedAttackSeconds(this.Player, current.Skill) / factor));
             current.NextAttack = Runtime.Now + Interval();
             void Fire()
@@ -195,7 +265,7 @@ public static partial class Game
                     double now = Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
                     var from = current.Attached ? this.Player.Walk.Position(now) : current.Origin;
                     var target = MirageTarget(Player.Area, from, now);
-                    if (target is { } aim)
+                    if (target is (var targetId, var aim))
                     {
                         var gem = GemSkillEffects(Player).FirstOrDefault(g => g.Id == current.Skill);
                         if (gem.Name is not null)
@@ -203,21 +273,25 @@ public static partial class Game
                             if (current.Actor != 0)
                             {
                                 if (current.Attached && this.Player.Area.Monsters.TryGetValue(current.Actor, out var actor)) actor.Walk.Teleport(from.X, from.Y, now);
+                                // The actor's own skill (MirageActionSkill) at the enemy, as a Mirage Warrior's: the client
+                                // turns the archer to it and plays the bow's attack.
                                 WorldRecords(current.Actor, () => archers.Contains(current)
                                     ? [InstanceProtocol.ActionStarted(current.Actor, from.X, from.Y, aim.X, aim.Y,
-                                        current.Skill, 0xffff, 0x0408), InstanceProtocol.ActionEnded(current.Actor)] : null);
+                                        MirageActionSkill, 0xffff, Player.MonsterOrderFlags, targetObjectId: targetId),
+                                        InstanceProtocol.ActionEnded(current.Actor)] : null);
                             }
                             var crit = CaptureSkillCriticalRoll(this.Player, current.Skill);
                             // Occupying Force: a detached archer shoots from where it stands, so the volley's travel (Arrow
                             // Nova's payload) and a rain's line (Artillery) start there, not at the player.
                             (int X, int Y)? detachedFrom = current.Attached ? null : (from.X, from.Y);
                             if (ArrowRain(SkillsFor(this.Player).EffectId(gem.Effect)))
-                                ReleaseArrowRain(this, current.Skill, gem, ((int X, int Y))aim, crit, 0, mirage: true, from: detachedFrom);
+                                ReleaseArrowRain(this, current.Skill, gem, aim, crit, 0, mirage: true, from: detachedFrom);
                             else if (ResolveProjectileDefinition(gem.Effect) is not null)
                             {
-                                var use = CaptureGemProjectile(this.Player, this, current.Skill, gem, ((int X, int Y))aim, crit,
+                                var use = CaptureGemProjectile(this.Player, this, current.Skill, gem, aim, crit,
                                     from: detachedFrom, fromMirage: true);
-                                Runtime.Release(use with { Seed = ++seed, Payload = MirageOffense(this.Player, (ProjectileOffense)use.Payload!) });
+                                Runtime.Release(use with { Seed = ++seed, Profile = MirageDrawn(use.Profile),
+                                    Payload = MirageShot((ProjectileOffense)use.Payload!) });
                             }
                         }
                     }

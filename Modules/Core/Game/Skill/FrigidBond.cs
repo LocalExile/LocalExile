@@ -13,7 +13,7 @@ public static partial class Game
     internal static Task TickFrigidBondDamage(Player player) =>
         FrigidBondTargets.TryGetValue(player.Area, out var targets)
             ? TickStrongestDots(player, targets, FrigidBondDamage.GetOrCreateValue,
-                (monster, now) => MonsterDotTaken(monster, DamageType.Cold, now), "dies from Frigid Bond")
+                (monster, now) => MonsterDotTaken(monster, DamageType.Cold, now), "dies from Frigid Bond", DamageType.Cold)
             : Task.CompletedTask;
 
     static void ApplyFrigidBondLocked(Player player, LinkSkills.Link link, (int X, int Y) from, (int X, int Y) to,
@@ -53,7 +53,11 @@ public static partial class Game
             var chill = canChill ? monster.Ailments.ApplyAuraEffect(MonsterElementalAilments.Kind.Chill, source, seconds, time,
                 key => PanelStats.Of(key, Get), key => monster.Effects[key], stated: null, coldTakenFromChill: bonechill, owner: 0) : null;
             if (!canChill) monster.Ailments.RemoveAura(MonsterElementalAilments.Kind.Chill, source);
-            if (chill is not null) player.RecentEvents.Record(StatConditions.ChilledEnemy, time);
+            if (chill is not null)
+            {
+                RecoverLifeOnNewChillLocked(player, monster, chill, playerStats);
+                player.RecentEvents.Record(StatConditions.ChilledEnemy, time);
+            }
             RecordGlacialCageAuraChill(monster, player.Id, source, time, chill?.Until ?? time,
                 Get(Stat.PermanentDamagePlusPctPerSecondOfChill));
         }

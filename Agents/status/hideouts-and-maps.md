@@ -103,7 +103,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   none unlocked, to avoid the `0x142174267` null-vector crash). Guild hideouts require guild membership (`HaveGuild` 2),
   personal hideout unlock, and explicit Leader/Officer creation (`HaveGuildHideout` 1033, `IsGuildLeader` 1034, `0x0185`
   / `/guild`). Crafting Bench recipes unlock per-league via 139 clickable world `RecipeUnlockObjects` plaques covering all
-  130 gated `RecipeIds` (`Transitionable` 1→2 + `0x02bc` + `0x01d6`), with server-side unlock validation in `CraftBench`.
+  130 gated `RecipeIds`. The plaque moves from state 1 to 2. The flag update (`0x02bc`) shows the recipe name once.
+  `CraftBench` validates the unlock server-side.
   Hideout Map Device (`UnlockedMapDevice` 350), Hideout stations (Horticrafting `880`, Heist Locker `734`/`736`, Wombgift
   Locker `533`/`636`), and Hideout NPCs (Nessa removed; Niko `68`, Kirac `353`, Lilly `1163`, Einhar `112`, Faustus `683`,
   Eagon `1492`) appear only once earned. The 5th and 6th Map Device slots (`6`, `7`) unlock from completing a non-Valdo T17
@@ -254,7 +255,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Vault (`ForgottenReliquaryCosmic`) drops one foil unique (item level 75) from world.db `voidborn_reliquary_outcomes`
   (poewiki's trade-observed list, weighted by entries x `unique_weights`). Not checked live; the other reliquary keys'
   vaults stay empty.
-- Named scarabs: Adversaries' paired rares, Domination/Cloister, Ambush, Essence and Terrors use retained population.
+- Named scarabs: Multitude adds Atlas packs and Evolution promotes normal packs during map population.
+  Adversaries' paired rares, Domination/Cloister, Ambush, Essence and Terrors use retained population.
   Bestiary's additional red beasts/family lures/Shadowed Crow/capture copies and Sulphite's owner yield/Fumes.
   Delirium, Shaper/Elder influence, Legion, Abyss, Mercenary, Expedition, Incursion, Betrayal and Pandemonium inputs
   use their existing encounter paths
@@ -302,13 +304,17 @@ Part of [Status](../Status.md); what to build next in this area is in
   hits once instead of zapping as it flies, The Beachhead unique map portal encounter and Harbinger unique piece
   assembly.
 
-- Expedition in maps and Acts 6-10 supports placing explosives, detonating markers and opening excavated chests.
-  Chests and unearthed monsters credit artifacts to the account in the current league. Vendor refresh currency and
-  logbooks drop on the ground. Expedition vendor purchases and the locker's artifact display are still pending.
-  The installed client produced chest loot in Forbidden Woods in Lockstep and on the Act 6 Coast in Predictive.
-- Expedition's faction leader (Tujen, Dannig) stands at an encounter and can be talked to; the other factions place
-  none yet (ExpeditionEncounter.cs).
-- Incursion (Alva, map master mission): per-instance spots, portal, timed room run; temple area pending.
+- Expedition in maps, Acts 6-10 and Logbooks supports explosive placement/undo (`0x02ca` `0x02`), detonation,
+  biome remnants, all four wild faction leaders, co-op artifact sharing, Astrolabe/Ruthless scaling, and Locker sync
+  ([league encounters](../docs/game/league-encounters.md#expedition-incursion-betrayal-and-pandemonium-scarabs)).
+  Logbooks (`WA 1810..1824`) activate via Dannig (`0x00d9`, `PortalVariation = 169`, `0x086a` Logbook mode) or the
+  `RandomContentLogbook` Atlas anomaly, with 10 subterranean areas, 35 lore entries, Medved/Vorana/Uhtred/Olroth
+  bosses, and the Olroth Bloodline Verisium Altar.
+  Gwennen (Ward gambles), Tujen (haggling `0x0176`/`0x0177`/`0x0178`), Rog (82-deal crafting `0x0172`/`0x00da`),
+  and Dannig (discounted exchanges `0x0173`) persist stock across restarts and refresh via `0x0171`
+  ([protocol](../docs/protocol/21-hideouts.md#expedition-logbooks-explosives-and-vendors-3293cd)).
+  Map and Act 6 Coast encounters are client-verified; Logbook, subarea, boss and vendor flows need live checks.
+- Incursion (Alva, map master mission): per-instance spots, IncursionPastPlugin sub-area rooms, portal; temple pending.
 - Betrayal (Jun, map master mission): Transportation or Intervention, kneel, MakeChoice; board pending.
   A completed mission sets LQF 592 (Jun's Invite to Hideout); Jun stands in the Oasis vault, Highgate, Karui Shores.
 

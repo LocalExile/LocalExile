@@ -280,6 +280,10 @@ public static class ClientPackets
         P(InstanceBrequel.AllocateNodeId, InstanceBrequel.NodeActionLength),
         P(InstanceBrequel.RefundNodeId, InstanceBrequel.NodeActionLength),
         P(InstanceBrequel.FertiliseWombgiftId, InstanceBrequel.FertiliseWombgiftLength),
+        P(InstanceExpedition.ActivateLogbookId, InstanceExpedition.ActivateLogbookLength),
+        P(InstanceExpedition.RogDealDecisionId, InstanceExpedition.RogDealDecisionLength),
+        P(InstanceExpedition.VendorRefreshId, InstanceExpedition.VendorRefreshLength),
+        P(InstanceExpedition.HaggleOfferId, InstanceExpedition.HaggleOfferLength),
         // Fixed lengths read from the client writers themselves (c2s.json lists these three as minima, exact:false):
         // 0x00e6 (0x141f9f1f0): u16 id, u16 (+0x7b of the open map device, 0 without one), u8 row index, u8.
         // 0x020d (0x141fa3350): u16 id, u32, u8 row index.
@@ -289,10 +293,10 @@ public static class ClientPackets
         P(0x0290, 16),
         // Remaining exact fixed-length C→S instance opcodes from 3.29.3c (Agents/docs/protocol/c2s.json), excluding
         // plaintext opening 0x000e/0x000f and 0x001a (ExitToLoginId above).
-        .. new ushort[] { 0x013c, 0x013e, 0x0159, 0x0168, 0x0169, 0x016a, 0x016c, 0x0171,
+        .. new ushort[] { 0x013c, 0x013e, 0x0159, 0x0168, 0x0169, 0x016a, 0x016c,
             0x018a, 0x019b, 0x0224, 0x0243, 0x024c, 0x0257,
             0x025d, 0x0260, 0x0264, 0x0296, 0x02a6, 0x02ce, 0x02d5 }.Select(id => P(id, 2, name: $"0x{id:x4}")),
-        .. new ushort[] { 0x0083, 0x00d9, 0x00da, 0x0187,
+        .. new ushort[] { 0x0083, 0x0187,
             0x024f, 0x02a4 }.Select(id => P(id, 3, name: $"0x{id:x4}")),
         .. new ushort[] { 0x011d, 0x016b }.Select(id => P(id, 4, name: $"0x{id:x4}")),
         .. new ushort[] { 0x0249 }.Select(id => P(id, 5, name: $"0x{id:x4}")),
@@ -306,7 +310,6 @@ public static class ClientPackets
         P(InstanceVillage.RecombinatorQuickMoveId, InstanceVillage.RecombinatorQuickMoveLength),
         .. new ushort[] { 0x0106, 0x010a }.Select(id => P(id, 9, name: $"0x{id:x4}")),
         .. new ushort[] { 0x013a, 0x01d8, 0x01d9, 0x029b }.Select(id => P(id, 10, name: $"0x{id:x4}")),
-        .. new ushort[] { 0x0177 }.Select(id => P(id, 11, name: $"0x{id:x4}")),
         .. new ushort[] { 0x00f7, 0x00fe, 0x0101, 0x0110 }.Select(id => P(id, 12, name: $"0x{id:x4}")),
         P(0x002c, 13),
         .. new ushort[] { 0x0283, 0x0294, 0x0299 }.Select(id => P(id, 18, name: $"0x{id:x4}")),

@@ -384,7 +384,7 @@ public static partial class Game
                 return ruthless.HitMore == 1 ? hit : hit.Scale(ruthless.HitMore);
             }
             var meleeHit = hasRandomElement ? DamagePacket.Empty : MeleeHit(default);
-            int criticalMultiplierBase = SupportedCriticalMultiplier(player, skillId, swingWeapon);
+            int criticalMultiplierBase = SupportedCriticalMultiplier(player, skillId, swingWeapon, hand: hand);
             var accuracy = SupportedAccuracy(player, skillId, hand, ExertedAttackAccuracyIncrease(totalExertWarcries, playerStats, skillStats));
             var leech = MasteryMechanics.WithClawHandGain(HitLeechSources(playerStats, true, skillStats, local, melee: true),
                 playerStats, attackSource, offHand);
@@ -497,7 +497,8 @@ public static partial class Game
                 uint shieldBefore = MonsterEnergyShieldOf(m).Current;
                 var applied = ApplyMonsterHitCoreLocked(player, m, damage, rampageSource, playerStats, allyAt: null,
                     cull: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local), cullPlayer: null,
-                    chaosDamage: chaosDamage, critical: critical, onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(player, m, hallowingFlame, now));
+                    chaosDamage: chaosDamage, critical: critical, onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(player, m, hallowingFlame, now),
+                    breakdown: taken, impaleBonus: damage - directDamage);
                 if (applied is not { } hit) continue;
                 IntimidateOnRuthlessHitLocked(m, ruthless.HitMore, playerStats, now);
                 if (hit.Life < lifeBefore || MonsterEnergyShieldOf(m).Current < shieldBefore)
