@@ -170,7 +170,8 @@ public static class ChargeEffects
 
     static readonly HashSet<uint> Expanded = [.. PerCharge.Select(r => r.Stat)];
 
-    internal sealed record Table(Rule[] PerCharge, Condition[] Conditional, HashSet<uint> AllStats);
+    internal sealed record Table(IReadOnlyList<GameServer.Storage.GameDataStore.FxPerRow> Rows,
+        Rule[] PerCharge, Condition[] Conditional, HashSet<uint> AllStats);
     static Table? _table;
 
     /// <summary>The active per-charge rules (base <see cref="PerCharge"/> overlaid with loaded <c>fx_modifiers</c> rows).</summary>
@@ -182,12 +183,16 @@ public static class ChargeEffects
     internal sealed record CompiledTable(Table? Table, int LoadedRules, int LoadedConditions);
 
     /// <summary>Loads the per-charge rows from <c>fx_modifiers</c>, merging on top of built-in rules.</summary>
-    public static void LoadTable(IReadOnlyList<GameServer.Storage.GameDataStore.FxPerRow> rows) =>
+    public static void LoadTable(IReadOnlyList<GameServer.Storage.GameDataStore.FxPerRow> rows)
+    {
+        if (rows.Count > 0 && Volatile.Read(ref _table) is { } existing && ReferenceEquals(existing.Rows, rows))
+            return;
         ApplyCompiledTable(ValidateAndCompile(rows, strict: false));
+    }
 
     internal static CompiledTable ValidateAndCompile(IReadOnlyList<GameServer.Storage.GameDataStore.FxPerRow> rows, bool strict = true)
     {
-        if (rows.Count == 0 || Program.Stats is null)
+        if (rows.Count == 0 || Program.Stats is null || Program.Stats.Names.Count == 0)
             return new(null, 0, 0);
         var ruleMap = PerCharge.ToDictionary(r => r.Stat);
         var condMap = Conditional.ToDictionary(c => c.Stat);
@@ -247,7 +252,7 @@ public static class ChargeEffects
         var mergedRules = ruleOrder.Select(s => ruleMap[s]).ToArray();
         var mergedConds = condOrder.Select(s => condMap[s]).ToArray();
         var allStats = new HashSet<uint>(mergedRules.Select(r => r.Stat).Concat(mergedConds.Select(c => c.Stat)));
-        return new(loadedRules + loadedConditions == 0 ? null : new(mergedRules, mergedConds, allStats), loadedRules, loadedConditions);
+        return new(loadedRules + loadedConditions == 0 ? null : new(rows, mergedRules, mergedConds, allStats), loadedRules, loadedConditions);
     }
 
     internal static void ApplyCompiledTable(CompiledTable compiled)

@@ -1449,8 +1449,7 @@ public static partial class Game
             lifeTrap = ActorScale.Saturate((long)lifeTrap
                 + DamagePlayerChaosOverTime(player, legacyChaosWhole, now, stats, null, reportDamage: false, allowHealing: false));
         }
-        double mapChaosRate = MapModsOf(player) is { } chaosMap
-            ? Math.Max(0, FxAreaPlayerStat(chaosMap, Stat.BaseChaosDamageTakenPerMinute, LeagueFor(player))) / 60d : 0;
+        double mapChaosRate = MapChaosDegenPerSecond(player);
         double rawChaosRate = player.Degens.RawChaos + mapChaosRate;
         if (rawChaosRate > 0 && !player.Immune && incomingStat(Stat.BaseCannotBeDamaged) == 0)
         {
@@ -1501,6 +1500,10 @@ public static partial class Game
         return (dissolutionActive, burnLoss, trapLoss);
     }
 
+    static double MapChaosDegenPerSecond(Player player) =>
+        MapModsOf(player) is { } chaosMap
+            ? Math.Max(0, FxAreaPlayerStat(chaosMap, Stat.BaseChaosDamageTakenPerMinute, LeagueFor(player))) / 60d : 0;
+
     // Net ground/Blood Rage life degeneration against unspent excess recovery at the player's active life ceiling
     // (unreserved cap, Petrified Blood Low Life, or "cannot recover above X%"), so covered DoTs hold the ceiling
     // without 1-point client prediction flicker while never erasing damage above excess recovery.
@@ -1511,7 +1514,7 @@ public static partial class Game
     {
         if (dissolutionActive || hardcoreBlocked || cannotRecoverLife
             || player.Degens.RawChaos != 0
-            || (MapModsOf(player) is { } chaosMap && FxAreaPlayerStat(chaosMap, Stat.BaseChaosDamageTakenPerMinute, LeagueFor(player)) > 0)
+            || MapChaosDegenPerSecond(player) > 0
             || trapLoss <= 0)
             return false;
         uint? statCeiling = PetrifiedBlood.LifeCeiling(player, recoveryCeilingPct);
@@ -1815,6 +1818,7 @@ public static partial class Game
                     if (movingNow) player.StationarySince = double.NegativeInfinity;
                     else if (!double.IsFinite(player.StationarySince)) player.StationarySince = now;
                     bool takingDotNow = player.TrapDegenPerSecond > 0 || burnPerSecond > 0
+                        || MapChaosDegenPerSecond(player) > 0
                         || player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Ignite, now) > 0
                         || player.IncomingAilments.Bleeding(now)
                         || player.IncomingAilments.PoisonStacks(now) > 0

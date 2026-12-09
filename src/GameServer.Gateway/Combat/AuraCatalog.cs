@@ -192,13 +192,15 @@ public static class AuraCatalog
     }
 
     static IReadOnlyDictionary<string, uint[]> _tableEffectStats = new Dictionary<string, uint[]>(StringComparer.Ordinal);
+    static IReadOnlyList<(string Family, string Stat)>? _loadedEffectRows;
     sealed record AuraOverlayCache(IReadOnlyList<(string Family, string Stat)> Rows, IReadOnlyDictionary<string, uint[]> Table);
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<LeagueRuntime, AuraOverlayCache> _leagueAuraCache = new();
     static AuraOverlayCache? _globalAuraCache;
 
     static IReadOnlyDictionary<string, uint[]> BuildEffectTable(IReadOnlyList<(string Family, string Stat)> rows)
     {
-        if (rows.Count == 0 || Program.Stats is null) return new Dictionary<string, uint[]>(StringComparer.Ordinal);
+        if (rows.Count == 0 || Program.Stats is null || Program.Stats.Names.Count == 0)
+            return new Dictionary<string, uint[]>(StringComparer.Ordinal);
         return rows.Where(r => Program.Stats.Key(r.Stat) is not null)
             .GroupBy(r => r.Family, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.Select(r => Program.Stats.Key(r.Stat)!.Value).ToArray(), StringComparer.Ordinal);
@@ -226,13 +228,13 @@ public static class AuraCatalog
     /// stats that serve as its dedicated increased effect.</summary>
     public static void LoadEffectTable(IReadOnlyList<(string Family, string Stat)> rows)
     {
+        if (rows.Count > 0 && ReferenceEquals(Volatile.Read(ref _loadedEffectRows), rows))
+            return;
         var table = BuildEffectTable(rows);
         Volatile.Write(ref _tableEffectStats, table);
-        if (rows.Count == 0)
-        {
-            Volatile.Write(ref _globalAuraCache, null);
-            _leagueAuraCache.Clear();
-        }
+        Volatile.Write(ref _loadedEffectRows, rows.Count > 0 && Program.Stats is { Names.Count: > 0 } ? rows : null);
+        Volatile.Write(ref _globalAuraCache, null);
+        _leagueAuraCache.Clear();
         if (table.Count > 0) Console.WriteLine($"[rules] {table.Count} aura(s) with an effect stat of their own from the fx tables");
     }
 

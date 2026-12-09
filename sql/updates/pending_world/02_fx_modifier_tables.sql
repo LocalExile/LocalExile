@@ -64,8 +64,6 @@ CREATE TABLE fx_aura_effects (
 INSERT INTO fx_aura_effects (family, ord, stat, note) VALUES ('Smite', 0, 'smite_aura_effect_+%', 'Smite aura effect from passives and gear');
 
 -- fx_aliases
-INSERT INTO fx_aliases (stat, ord, counts_as, scale, enabled, checked, note) VALUES ('base_physical_damage_reduction_and_evasion_rating', 0, 'base_physical_damage_reduction_rating', 1, 1, 1, '{0:+d} to Armour and Evasion Rating');
-INSERT INTO fx_aliases (stat, ord, counts_as, scale, enabled, checked, note) VALUES ('base_physical_damage_reduction_and_evasion_rating', 1, 'base_evasion_rating', 1, 1, 1, NULL);
 INSERT INTO fx_aliases (stat, ord, counts_as, scale, enabled, checked, note) VALUES ('old_dagger_implicit_critical_strike_chance_+50%', 0, 'critical_strike_chance_+%', 1, 1, 1, '50% increased Global Critical Strike Chance (Replica Ungil''s Gauche); the stat carries the 50');
 INSERT INTO fx_aliases (stat, ord, counts_as, scale, enabled, checked, note) VALUES ('old_do_not_use_base_life_leech_from_cold_damage_permyriad', 0, 'base_life_leech_from_cold_damage_permyriad', 1, 1, 1, NULL);
 INSERT INTO fx_aliases (stat, ord, counts_as, scale, enabled, checked, note) VALUES ('old_do_not_use_base_life_leech_from_fire_damage_permyriad', 0, 'base_life_leech_from_fire_damage_permyriad', 1, 1, 1, NULL);

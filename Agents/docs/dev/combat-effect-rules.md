@@ -137,7 +137,7 @@ Pending world update `03_fx_quantities_table.sql` adds `fx_quantities` with 28 l
 Pending world update `02_fx_modifier_tables.sql` adds five audited tables loaded at startup into `GameData` (`GameDataStore`) and evaluated by existing stat and combat paths:
 
 - `fx_modifiers`: 663 conditional `self` rows across 640 distinct stats (JSON `conditions`, `scale`, `counts_as`), 10 `per`-charge rows (`ChargeEffects`, supporting `scale` and `HasAny`), 13 `enemies_area` rows, and 15 `players_area` rows (`MapModApply`, `MapPlayerEffects`, and `ApplyGroundDegenOverTime`).
-- `fx_aliases`: 10 unconditional stat aliases (`ItemStatAliases`).
+- `fx_aliases`: 8 unconditional stat aliases (`ItemStatAliases`).
 - `fx_per_attribute`: 19 attribute-scaled stat grants (`AttributeOffenceSources`).
 - `fx_item_local`: 24 slot-gated (`any`, `left_ring`, `right_ring`) local-to-global item stat projections (`Game.ApplyItemLocalRows` via `ItemModStats.LocalReadOnly`).
 - `fx_aura_effects`: per-aura effect link (`Smite`) in `AuraCatalog`, where non-Aura skills keep generic `auraEffectPct` zeroed before adding per-aura effect.
