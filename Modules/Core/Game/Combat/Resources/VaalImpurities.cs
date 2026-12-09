@@ -62,8 +62,7 @@ public static partial class Game
         var elemental = ReadElementalHitResistances(target, packet, now, penetration, default, mods);
         return packet.Select((type, range) =>
         {
-            if (range.IsZero) return range;
-            if (AvoidsMonsterDamageType(target, random)) return default;
+            if (range.IsZero || target.Effects.IsImmuneTo(type) || AvoidsMonsterDamageType(target, random)) return default;
             var (resistanceType, value) = ElementalHitResistance(target, type, penetration, now, default, mods, elemental);
             return range.Scale(Math.Max(0, 1 - HitResistances.FinalValue(resistanceType, value, default, mods, invertElemental) / 100));
         });

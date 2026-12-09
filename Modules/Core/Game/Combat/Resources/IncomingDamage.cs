@@ -373,6 +373,8 @@ public static partial class Game
             CollectVaalSoulAtDeathLocked(player, marked);
             CommitAcceptedKillLocked(player, marked.ObjectId, marked, now, playerKill: true);
         }
+        ReportMonsterHitLocked(player, marked.ObjectId, marked, damage, 0, 0, before, 0,
+            critical: false, directPlayerHit: true, reflected: false, now);
         return (int)Math.Min(damage, Math.Max(0, (long)before - marked.Life));
     }
 

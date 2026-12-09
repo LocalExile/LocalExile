@@ -107,7 +107,7 @@ public static partial class Game
                     var elemental = ReadElementalHitResistances(target, rolled, now, penetration, strike, defenses);
                     var mitigated = rolled.Select((type, range) =>
                     {
-                        if (range.IsZero) return range;
+                        if (range.IsZero || target.Effects.IsImmuneTo(type)) return default;
                         var (resistanceType, value) = ElementalHitResistance(target, type, penetration, now, strike, defenses, elemental);
                         return range.Scale(Math.Max(0, 1 - HitResistances.FinalValue(resistanceType, value, strike, defenses, invert) / 100));
                     });
