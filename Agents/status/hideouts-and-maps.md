@@ -150,6 +150,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Live in a Chinese client: after the boss died the standing portals read "<area name> (已完成)", and the logged
   message began `008F02`. See [21](../docs/protocol/21-hideouts.md) §5.
 
+- Olmec's Sanctum wing gates and central totems work ([maps](../docs/game/maps.md#in-this-server-today)).
+
 ## Partly working
 
 - Ultimatum: trials, hazards and Inscription; [calibration](../docs/game/league-encounters.md#ultimatum).

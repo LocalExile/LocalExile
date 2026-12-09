@@ -431,6 +431,7 @@ public static partial class Game
         if (KitavaActFive.GateShown(player, transition) is bool kitavaShown) return kitavaShown;
         if (KitavaActTen.GateShown(player, transition) is bool finalKitavaShown) return finalKitavaShown;
         if (MalachaiEncounter.GateShown(player, transition) is bool coreShown) return coreShown;
+        if (OlmecsSanctum.GateShown(player, transition) is bool olmecsShown) return olmecsShown;
         if (DaressoKaomEncounters.GateShown(player, transition) is bool daressoShown) return daressoShown;
         if (DreadFight.GateShown(player, transition) is false) return false;
         // The Reverie Device's six consumable portals replace the old permanent quest exit.
