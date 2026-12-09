@@ -135,7 +135,7 @@ public sealed record AreaLayout(ushort Hash, string Id, int GridW, int GridH, in
 
     /// <summary>The cell itself when it is walkable, else the nearest walkable one within reach; without a walk map the
     /// cell itself. A hardcoded or authored point is never handed out unchecked (<see cref="OneWayArrivals"/>).</summary>
-    private (int X, int Y) Validated((int X, int Y) at)
+    public (int X, int Y) Validated((int X, int Y) at)
     {
         if (Walkable is not { } walkable || walkable(at.X, at.Y)) return at;
         var near = Near(at);

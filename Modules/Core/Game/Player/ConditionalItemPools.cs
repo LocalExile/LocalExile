@@ -107,9 +107,11 @@ public static partial class Game
         flags["_while_wielding_bow"] = weapons.Bow;
         flags["_while_holding_bow"] = weapons.Bow;
         flags["_while_wielding_wand"] = weapons.Wand;
-        bool flask = player.FlaskEffects.Any || player.UtilityFlaskEffects.ActiveAt(now)
-            || MagebloodBelt(player) is { } belt
-                && MagebloodFlasks(ItemsOf(player).Items(PlayerInventories.Flask), MagebloodFlaskCount(belt)).Count > 0;
+        bool utilityFlask = (player.UtilityFlaskEffects.ActiveAt(now)
+                || MagebloodBelt(player) is { } belt
+                    && MagebloodFlasks(ItemsOf(player).Items(PlayerInventories.Flask), MagebloodFlaskCount(belt)).Count > 0)
+            && !UtilityFlasksDisabled(player, lowLifeSources);
+        bool flask = player.FlaskEffects.Any || utilityFlask;
         flags["_while_using_flask"] = flags["_during_flask_effect"] = flags[StatConditions.DuringAnyFlaskEffect] = flask;
         flags["_if_affected_by_no_flasks"] = !flask;
         flags["_while_affected_by_a_mana_flask"] = alive && player.FlaskEffects.AnyMana;
@@ -185,7 +187,8 @@ public static partial class Game
         Func<uint, int> observed = charges.ObservedStat;   // one delegate for the three types
         foreach (var type in Charges.Types)
         {
-            SetChargeConditionFlags(flags, type, charges.Effective(type), charges.Limits(type).Maximum,
+            var limits = charges.Limits(type);
+            SetChargeConditionFlags(flags, type, charges.Effective(type), limits.Minimum, limits.Maximum,
                 charges.Converted(type), alive, ChargeScaling.CountsAsMaximum(type, observed));
         }
         var equipmentFlags = QualifiedEquipmentItemFlags(flags, EquipmentForStats(player), ItemsFor(player), activeRings);

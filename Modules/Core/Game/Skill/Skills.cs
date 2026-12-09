@@ -759,7 +759,7 @@ public static partial class Game
             if (!SkillsFor(player).IsAttack(effect) && Get(Stat.DisplaySkillDealsSecondaryDamage) != 0
                 && SkillsFor(player).SecondaryHitDamage(effect, supported.Level, supported.Quality) is { IsZero: false } secondaryBase)
             {
-                foreach (var (stat, value) in SecondaryPanelRows(player, Get, playerStats, supported, secondaryBase))
+                foreach (var (stat, value) in SecondaryPanelRows(player, Get, playerStats, supported, secondaryBase, id))
                     if (stat is var key)
                         stats[key] = value;
             }

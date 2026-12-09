@@ -65,7 +65,7 @@ public static partial class Game
     public static IReadOnlyList<UtilityFlasks.Source> MagebloodSources(Player player, Func<uint, int> character,
         int? playerLevel = null)
     {
-        if (MagebloodBelt(player) is not { } belt) return [];
+        if (character(Stat.DisableUtilityFlasks) != 0 || MagebloodBelt(player) is not { } belt) return [];
         var items = ItemsFor(player);
         var count = MagebloodFlaskCount(belt, items);
         if (count.Count == 0) return [];
@@ -88,15 +88,20 @@ public static partial class Game
     /// <summary>The utility flask stats that count now: the running effects deduplicated against Mageblood's permanent
     /// ones. Callers apply this once, not the two sets separately.</summary>
     public static IReadOnlyList<(uint Stat, int Value)> UtilityStats(Player player, Func<uint, int> character,
-        int? playerLevel = null) =>
-        CombineUtilitySources(player.UtilityFlaskEffects.Sources(null, CharacterUtilitySource)
+        int? playerLevel = null)
+    {
+        bool utilityDisabled = character(Stat.DisableUtilityFlasks) != 0;
+        var running = (utilityDisabled
+                ? Enumerable.Empty<UtilityFlasks.Source>()
+                : player.UtilityFlaskEffects.Sources(null, CharacterUtilitySource))
             .Concat(KillOnslaughtSources(player, character))
             .Concat(CatOnslaughtSources(player, character))
             .Concat(DancingDervishOnslaughtSources(player, character))
             .Concat(ChargeOnslaughtSources(player, character))
             .Concat(LinkedPeerFlaskSources(player))
-            .Concat(player.RecoveryFlaskStats.Sources(player.FlaskEffects)),
-            MagebloodSources(player, character, playerLevel));
+            .Concat(player.RecoveryFlaskStats.Sources(player.FlaskEffects));
+        return CombineUtilitySources(running, utilityDisabled ? [] : MagebloodSources(player, character, playerLevel));
+    }
 
     /// <summary>Whether any modelled source currently grants Onslaught. Cat's owned effect is independent of the
     /// kill/flask state and therefore remains true when either of those ends.</summary>

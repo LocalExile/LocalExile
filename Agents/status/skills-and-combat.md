@@ -292,6 +292,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Selected worn skills and Cat/Avian/Spider/Crab owners (#504). Docs: [11](../docs/protocol/11-skills.md).
 - Embrace Madness from Beacon of Madness and the Delirious bloodline. Losing its active source clears Glorious Madness
   and the Touched debuffs. Self Vulnerability (#504). Docs: [11](../docs/protocol/11-skills.md).
+  The Delirious Bloodline's Mania pulses on nearby enemies while affected by Glorious Madness.
 - Incoming bleed/poison and qualified Elusive (#504). Docs: [20](../docs/protocol/20-damage.md).
 - Divine Blessing (including March of the Legion) pays a one-time cost and grants one temporary Blessing;
   Vaal Haste has a soul-paid temporary aura. Smite has separate melee/lightning hits and a timed on-hit aura.
@@ -965,6 +966,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   corpse explosion art; Exsanguinate chain range uses floating-point scaling; Divine Ire beam includes caster origin,
   Void Sphere skips knockback-immune/untargetable targets, Hydrosphere syncs ailment visuals on hit, and Tornado skips
   untargetable chase targets.
+- Gaze of the Lich offers Hypnotic (scaled by Arcane Surge effect) and Ghastly (not checked live).
+- Bloodline minion and damage notables (not checked live): Catarina's Umbral Army, Death Offering and Prolonged
+  Servitude, Farrul's one-spectre cap, Saresh's Afarud Ritual and Breachlord's Cryogenesis.
+  Docs: [ascendancies](../docs/game/ascendancies.md) "Bloodlines".
 
 - Grace Period starts before area population and suppresses minion, mercenary and Automation actions until the player
   acts or it expires; Automation/Autoexertion and Crafted Aspects persist across town, zone changes, death and relog;

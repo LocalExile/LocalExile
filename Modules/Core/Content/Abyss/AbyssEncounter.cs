@@ -21,6 +21,9 @@ namespace GameServer.Modules.Abyss;
 public sealed partial class AbyssEncounter
 {
     static readonly LootConstant TroveJewelRareChance = new("abyss.trove.jewel_rare_chance_pct", 65);
+    static readonly LootConstant LichBiasChance = new("abyss.trove.lich_bias_chance_pct", 75);
+    static readonly LootConstant EliteQuantity = new("abyss.elite.item_quantity_pct", 50);
+    static readonly LootConstant EliteExperience = new("abyss.elite.experience_pct", 50);
 
     public enum Stage { Arms, Wave, Reward, Over }
 
@@ -90,14 +93,32 @@ public sealed partial class AbyssEncounter
         public ulong DepthInstance;
         public string DepthArea = "AbyssLeagueBoss";
         public bool Consort, Spire;
+        /// <summary>The natural Depths roll (<see cref="OpensDepths"/>): 0 not rolled, 1 no, 2 the Depths open.</summary>
+        public byte NaturalDepths;
         public int MonsterIncrease, SoulIncrease, Souls, Seed;
         public List<Body> Bodies = [];
+        /// <summary>The elites' ids out of <see cref="Bodies"/>, read by the experience event on any connection.</summary>
+        [JsonIgnore] public readonly ConcurrentDictionary<uint, byte> EliteIds = new();
         [JsonIgnore] public double SavedAt;
         [JsonIgnore] public long SavedVersion;
         [JsonIgnore] public string Snapshot = "";
     }
 
-    public sealed record Body(uint Id, string Path, int X, int Y, bool Wave);
+    public sealed record Body(uint Id, string Path, int X, int Y, bool Wave, bool Elite = false);
+
+    /// <summary>GameEvents.Experience: a slain elite gives <see cref="EliteExperience"/>% more (3.29.2, ESTIMATED amount).</summary>
+    public void OnExperience(ExperienceGain gain)
+    {
+        uint id = gain.Monster.ObjectId;
+        var states = AllOf(gain.Player);
+        if (states.Count == 0) return;
+        // Runs per kill in every area: a plain loop, no capturing lambda.
+        bool elite = false;
+        lock (states)
+            for (int i = 0; i < states.Count && !elite; i++) elite = states[i].EliteIds.ContainsKey(id);
+        if (elite)
+            gain.Experience = (uint)Math.Min(uint.MaxValue, Math.Round(gain.Experience * (1 + EliteExperience.Value / 100.0)));
+    }
     const string SaveKey = "Abyss.Pits", CrystalKey = "Abyss.Crystals", ReturnKey = "Abyss.Return";
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
     readonly ConditionalWeakTable<InstanceState, List<State>> _states = new();
@@ -197,6 +218,10 @@ public sealed partial class AbyssEncounter
             int at = ids.IndexOf(body.Id); if (at >= 0) ids[at] = restored.Key;
             state.Bodies[i] = body with { Id = restored.Key };
         }
+        // Add before removing: the experience event reads the set on any connection and must never see it empty.
+        foreach (var body in state.Bodies) if (body.Elite) state.EliteIds[body.Id] = 0;
+        foreach (var id in state.EliteIds.Keys)
+            if (!state.Bodies.Any(b => b.Elite && b.Id == id)) state.EliteIds.TryRemove(id, out _);
     }
 
     public static int PitCount(IReadOnlyDictionary<uint, int> stats, bool natural)
@@ -302,7 +327,9 @@ public sealed partial class AbyssEncounter
         for (int attempt = 0; attempt < wanted * 12 && AllOf(player).Count < wanted; attempt++)
         {
             if (AreaPopulation.EncounterSpot(area, taken, rng) is not { } spot) break;
-            if (MakePlan(layout, spot, rng, Reaches) is { } plan)
+            // Not in another league's space (3.29.2: none inside a Breach Hive).
+            if (MakePlan(layout, spot, rng, Reaches) is { } plan
+                && !plan.Arms.SelectMany(a => a.Cells).Prepend(spot).Any(c => GameEvents.BlocksLeagueContentAt(player, c)))
             {
                 var state = Begin(player, plan, area.Level, rng);
                 state.Final = false;
@@ -381,7 +408,6 @@ public sealed partial class AbyssEncounter
         if (state.Pit != 0)
         {
             await CreatePit(player, state);
-            if (state.PitState == AbyssTables.PitDoneState) await PitIcon(player, state);
         }
         foreach (var arm in state.Arms)
             for (int k = 0; k < arm.Cells.Count; k++)
@@ -631,7 +657,7 @@ public sealed partial class AbyssEncounter
         bool elite = rng.NextDouble() < AbyssTables.EliteChance;
         for (int i = 0; i < count; i++)
             wave.Add(i == 0 && elite ? (family.Elite, true) : (family.Regular[rng.Next(family.Regular.Length)], false));
-        string? chest = AbyssTables.HasRewardChest ? AbyssTables.RewardChest : null;
+        string? chest = AbyssTables.HasRewardChest ? AbyssTables.RewardChestFor(family.Name) : null;
         return new Plan(site, shape, rotation, family.Name, chosen, slots, wave, chest);
     }
 
@@ -789,7 +815,7 @@ public sealed partial class AbyssEncounter
     {
         var plan = state.Plan;
         return Create(player, state.Pit, AbyssTables.PitType,
-            AbyssWire.Pit(state.PitCell, LatticeWorld(plan.PitLattice), Rotation(plan.PitRotation), AbyssTables.AnimRow(plan.PitShape), state.PitState),
+            AbyssWire.Pit(state.PitCell, LatticeWorld(plan.PitLattice), Rotation(plan.PitRotation), AbyssTables.AnimRow(plan.PitShape), state.PitState, PitIconWire(state)),
             $"0x02bb create Abyss pit 0x{state.Pit:x} at {state.PitCell} ({plan.PitShape}, {state.Arms.Count} arm(s), family {plan.Family})");
     }
 
@@ -799,7 +825,7 @@ public sealed partial class AbyssEncounter
         var (shape, rotation, mirror) = arm.Shapes[k];
         return Create(player, piece.Id, AbyssTables.CrackType,
             AbyssWire.Crack(arm.Cells[k], LatticeWorld(Lattice(arm.Cells[k].X, arm.Cells[k].Y)), Rotation(rotation),
-                AbyssTables.AnimRow(shape), mirror, piece.State), $"0x02bb create Abyss crack 0x{piece.Id:x} at {arm.Cells[k]} ({shape})");
+                AbyssTables.AnimRow(shape), mirror, piece.State, CrackIconWire(piece.State)), $"0x02bb create Abyss crack 0x{piece.Id:x} at {arm.Cells[k]} ({shape})");
     }
 
     static void StartArms(State state, IReadOnlyList<(int X, int Y)> clients)
@@ -855,8 +881,10 @@ public sealed partial class AbyssEncounter
         if (piece.State >= to) return;
         // A piece nobody has come near yet is made first, open, so the client steps it through the states.
         await Show(player, state, arm, index);
+        byte from = piece.State;
         piece.State = to;
         await Transition(player, piece.Id, AbyssTables.CrackType, to, $"0x02bc Abyss crack 0x{piece.Id:x} state {to}");
+        if (CrackIconWire(to) != CrackIconWire(from)) await SetIcon(player, piece.Id, AbyssTables.CrackType, CrackIconWire(to), $"0x02bc Abyss crack 0x{piece.Id:x} icon");
     }
 
     static async Task SpawnArmMonsters(Player player, State state, Arm arm, int index, int closing)
@@ -879,6 +907,7 @@ public sealed partial class AbyssEncounter
         await Show(player, state);
         state.PitState = AbyssTables.PitOpening;
         await Transition(player, state.Pit, AbyssTables.PitType, AbyssTables.PitOpening, "0x02bc Abyss pit opens");
+        await PitIcon(player, state);
         foreach (var arm in state.Arms) arm.AdjacentAt = state.Now + AbyssTables.Frame;
     }
 
@@ -886,8 +915,9 @@ public sealed partial class AbyssEncounter
     {
         if (state.WaveSpawned == 0)
         {
+            bool opensDepths = OpensDepths(player, state);
             if (state.Consort && !state.Plan.Wave.Any(w => w.Path == AbyssScarabs.Consort)) state.Plan = state.Plan with { Wave = [.. state.Plan.Wave, (AbyssScarabs.Consort, true)] };
-            if (state.Final && state.Spire && AreaLeagueStats(player).GetValueOrDefault(Stat.MapContainsAbyssDepths) <= 0
+            if (state.Final && state.Spire && !opensDepths
                 && !state.Plan.Wave.Any(w => w.Path == AbyssScarabs.Spire)) state.Plan = state.Plan with { Wave = [.. state.Plan.Wave, (AbyssScarabs.Spire, true)] };
         }
         double dt = state.Now - state.StageAt;
@@ -910,6 +940,7 @@ public sealed partial class AbyssEncounter
         {
             state.PitState = AbyssTables.PitDoneState;
             await Transition(player, state.Pit, AbyssTables.PitType, AbyssTables.PitDoneState, "Abyss non-final pit closed");
+            await PitIcon(player, state);
             if (AreaLeagueStats(player).GetValueOrDefault(Stat.MapAbyssesCanSpawnCrystals) > 0 && state.Crystal == 0)
             {
                 state.Crystal = player.TakeObjectId();
@@ -919,10 +950,11 @@ public sealed partial class AbyssEncounter
             state.Stage = Stage.Over;
             return;
         }
-        if (AreaLeagueStats(player).GetValueOrDefault(Stat.MapContainsAbyssDepths) > 0)
+        if (OpensDepths(player, state))
         {
             state.DepthEntrance = player.TakeObjectId();
             await ShowDepthEntrance(player, state);
+            await PitIcon(player, state);
             state.Stage = Stage.Over;
             return;
         }
@@ -936,22 +968,41 @@ public sealed partial class AbyssEncounter
         await CreateChest(player, state);
     }
 
-    /// <summary>The pit's minimap icon once the chest is there (AbyssChestActive, 1-based wire id).</summary>
-    static async Task PitIcon(Player player, State state)
+    /// <summary>The pit's minimap icon wire id: AbyssPitActive while it is open, AbyssPitInactive once closed, and
+    /// AbyssChestActive once the final pit's chest is there; 0 before it opens. A pit that opened the Depths stays open
+    /// under its entrance but is done: Inactive.</summary>
+    static ushort PitIconWire(State state) => state.DepthEntrance != 0 ? AbyssTables.PitInactiveIcon : state.PitState switch
     {
-        int icon = AbyssTables.ChestIconRow;
-        if (icon >= 0)
-        {
-            int wire = icon + 1;
-            await SendWorldRecord(player, state.Pit, InstanceEntities.ComponentUpdate(state.Pit,
-                Component(QuestObjectTypes.Find(AbyssTables.PitType), "MinimapIcon", 5), [0x01, (byte)wire, (byte)(wire >> 8)]), "0x02bc Abyss pit icon");
-        }
+        AbyssTables.PitOpening => AbyssTables.PitActiveIcon,
+        AbyssTables.PitDoneState when state.Final && AbyssTables.ChestIconRow >= 0 => (ushort)(AbyssTables.ChestIconRow + 1),
+        AbyssTables.PitDoneState => AbyssTables.PitInactiveIcon,
+        _ => (ushort)0,
+    };
+
+    /// <summary>A crack's icon wire id: AbyssCrackActive while open, AbyssCrackInactive once its arm is closing.</summary>
+    static ushort CrackIconWire(byte state) => state < AbyssTables.CrackClosing1 ? AbyssTables.CrackActiveIcon : AbyssTables.CrackInactiveIcon;
+
+    static Task SetIcon(Player player, uint id, string type, ushort wire, string log) =>
+        wire == 0 ? Task.CompletedTask : SendWorldRecord(player, id, InstanceEntities.ComponentUpdate(id,
+            Component(QuestObjectTypes.Find(type), "MinimapIcon", type == AbyssTables.CrackType ? (byte)4 : (byte)5), [0x01, (byte)wire, (byte)(wire >> 8)]), log);
+
+    static Task PitIcon(Player player, State state) => SetIcon(player, state.Pit, AbyssTables.PitType, PitIconWire(state), "0x02bc Abyss pit icon");
+
+    static Task CreatePlinth(Player player, State state)
+    {
+        var at = PlinthCell(state.PitCell, Rotation(state.Plan.PitRotation));
+        return Create(player, state.Plinth, AbyssTables.PlinthType,
+            AbyssWire.Plinth(at, Rotation(state.Plan.PitRotation), state.Pit, AbyssTables.PlinthAo,
+                TerrainHeights.At(player.Layout.Id, player.Seed, at.X, at.Y)),
+            $"0x02bb create Abyss plinth 0x{state.Plinth:x} at {at}");
     }
 
-    static Task CreatePlinth(Player player, State state) =>
-        Create(player, state.Plinth, AbyssTables.PlinthType,
-            AbyssWire.Plinth((state.PitCell.X, state.PitCell.Y - 2), Rotation(state.Plan.PitRotation), state.Pit, AbyssTables.PlinthAo),
-            $"0x02bb create Abyss plinth 0x{state.Plinth:x} at {(state.PitCell.X, state.PitCell.Y - 2)}");
+    /// <summary>The final pit's plinth stands one cell behind the pit along its rotation: a 3.30 capture's final plinth
+    /// (the <c>_01</c> art, rotation 0) is at the pit's cell + (-1, 0) [capture 1/1]. Every other rotation is
+    /// [ESTIMATE: the same offset turned with the pit]; the capture's other plinths have other art (-2 cells for
+    /// <c>_05</c> at rotation 0, -1 in y at π/2) or none (the pit's own cell at π), so they do not settle it.</summary>
+    internal static (int X, int Y) PlinthCell((int X, int Y) pit, float rotation) =>
+        (pit.X - (int)Math.Round(Math.Cos(rotation)), pit.Y - (int)Math.Round(Math.Sin(rotation)));
 
     static Task CreateChest(Player player, State state) =>
         Create(player, state.Chest, state.Plan.Chest!, AbyssWire.Chest(state.PitCell, Rotation(state.Plan.PitRotation), state.Level),
@@ -1016,6 +1067,12 @@ public sealed partial class AbyssEncounter
         var catalog = ItemsFor(player);
         var rolls = RollsFor(player);
         var abyssJewels = catalog.All.Where(t => t.Supported && t.Class == "AbyssJewel" && t.DropLevel <= state.Level).ToArray();
+        // The family's Lich biases the drop (poewiki Abyss): Ulaman (Pit) jewellery and Murderous/Searching Eye Jewels,
+        // Amanamu (Lightless) armour and Ghastly Eye Jewels. The weight of the bias is ESTIMATED (LichBiasChance).
+        bool amanamu = state.Plan.Family == "Lightless";
+        string[] lichJewels = amanamu ? ["JewelAbyssSummoner"] : ["JewelAbyssMelee", "JewelAbyssRanged"];
+        var aligned = abyssJewels.Where(t => lichJewels.Any(id => t.Id.EndsWith("/" + id, StringComparison.Ordinal))).ToArray();
+        var fillerClasses = amanamu ? ArmourClasses : JewelleryClasses;
         if (abyssJewels.Length > 0)
         {
             // Retail Abyssal Troves always drop 1-2 Abyss Eye Jewels (Magic or Rare, unidentified at area level).
@@ -1023,7 +1080,8 @@ public sealed partial class AbyssEncounter
             byte ilvl = (byte)Math.Clamp((int)state.Level, 1, 100);
             for (int j = 0; j < jewelCount; j++)
             {
-                var jt = abyssJewels[state.Random.Next(abyssJewels.Length)];
+                var pool = aligned.Length > 0 && state.Random.Next(100) < LichBiasChance.Value ? aligned : abyssJewels;
+                var jt = pool[state.Random.Next(pool.Length)];
                 var jItem = ItemCatalog.Create(jt, random: state.Random) with { ItemLevel = ilvl };
                 var rarity = state.Random.Next(100) < TroveJewelRareChance.Value ? ItemRarity.Rare : ItemRarity.Magic;
                 jItem = rolls.Roll(jItem, rarity, state.Random) with { Identified = false };
@@ -1032,20 +1090,32 @@ public sealed partial class AbyssEncounter
         }
         int remaining = Math.Max(0, want - drops.Count);
         if (remaining > 0)
-            drops.AddRange(DropsFor(player).Container(state.Level, remaining, effectiveChestIir, state.Random, t => JewelleryClasses.Contains(t.Class)));
+            drops.AddRange(DropsFor(player).Container(state.Level, remaining, effectiveChestIir, state.Random, t => fillerClasses.Contains(t.Class)));
         var layout = player.Layout;
+        var placed = new List<(uint Id, WorldItemObject Ground, string Log)>(drops.Count);
         for (int i = 0; i < drops.Count; i++)
         {
+            // Retail drops every item on the chest's own cell and its client throws them out; this client leaves them
+            // stacked there, so the server keeps spreading them.
             double angle = i * 2.399963229728653, radius = 7 + Math.Sqrt(i) * 2;
             var aim = ((int)Math.Round(state.PitCell.X + Math.Cos(angle) * radius), (int)Math.Round(state.PitCell.Y + Math.Sin(angle) * radius));
             var at = RewardCell(layout, aim, state.PitCell, player.Walk.Position(AreaTime(player)));
             var ground = new WorldItemObject(at.X, at.Y, drops[i].Item);
-            uint id = player.Instance.Ground.Add(ground, player);
-            await SendGroundItem(player, id, ground, $"Abyss chest drops {drops[i].Type.Name} (item level {drops[i].Item.ItemLevel})", justDropped: true);
+            placed.Add((player.Instance.Ground.Add(ground, player), ground,
+                $"Abyss chest drops {drops[i].Type.Name} (item level {drops[i].Item.ItemLevel}) at ({at.X}, {at.Y})"));
+        }
+        // The items are on the ground now. Retail (a 3.30 capture, 4 chests) shows the first 10 frames after the lid's
+        // 0x1bd, while the open clip (666 ms) still plays, and then one per frame.
+        for (int i = 0; i < placed.Count; i++)
+        {
+            var (id, ground, log) = placed[i];
+            await ChestAnimations.DropAfterOpen(player, (AbyssTables.ChestDropFrames + i) * AbyssTables.Frame,
+                viewer => SendGroundItem(viewer, id, ground, log, justDropped: true));
         }
     }
 
     static readonly HashSet<string> JewelleryClasses = ["Ring", "Amulet", "Belt", "Jewel", "AbyssJewel"];
+    static readonly HashSet<string> ArmourClasses = ["Body Armour", "Helmet", "Gloves", "Boots", "Shield"];
 
     /// <summary>A reward item's cell: the layout's nearest walkable cell to <paramref name="aim"/>, else the nearest one to
     /// the pit, else the player's own cell; inside the map.</summary>
@@ -1070,9 +1140,25 @@ public sealed partial class AbyssEncounter
         int crystals = player.Instance.ContentState.TryGetValue(CrystalKey, out var text) ? int.Parse(text) : 0;
         // Crystal scaling is server calibration; the client publishes the mechanic but no numeric curve.
         var stats = new Dictionary<uint, int> { [Stat.MaximumLifePlusPct] = crystals * 50, [Stat.DamagePlusPct] = crystals * 50, [Stat.BaseItemFoundQuantityPlusPct] = crystals * 100 };
+        // 3.29.2: slain elite Abyss monsters drop more items and give more experience. The notes give no amount and the
+        // client data none either, so both bonuses are ESTIMATED loot constants.
+        if (rarity == MonsterRarity.Rare) stats[Stat.BaseItemFoundQuantityPlusPct] += (int)EliteQuantity.Value;
         uint id = await SpawnMonster(player, variety, state.Level, path == AbyssScarabs.Consort || path == AbyssScarabs.Spire ? MonsterRarity.Unique : rarity,
             cell.X, cell.Y, extraMods: new MonsterModSet([], [], new MonsterModEffects(stats)), log: rarity != MonsterRarity.Normal, alone: rarity != MonsterRarity.Normal);
-        if (id != 0) state.Bodies.Add(new(id, path, cell.X, cell.Y, state.Stage == Stage.Wave));
+        // Retail (a 3.30 capture) has every Abyss monster climb out with its Emerge basic action (AbyssTwoBase.ot;
+        // abyss_emerge_* clips) aimed at itself, flags 0x0800, and sends it nothing until the clip has played. Retail
+        // puts the action in the create; a 3.29 client froze and crashed right after such creates, so the action
+        // follows the create in the same tick, as Yugul's and Oshabi's emerge do.
+        // Types outside LeagueAbyssTwo (the Crystal Daemon) have no Emerge action.
+        if (id != 0 && Emerges?.SkillId is ushort skill && variety.BaseType.StartsWith("Metadata/Monsters/LeagueAbyssTwo/", StringComparison.Ordinal))
+        {
+            // Busy for the clip plus a frame (retail's first message comes then): no move, no attack before.
+            if (player.Area.Monsters.TryGetValue(id, out var m)) m.BusyUntil = AreaTime(player) + Emerges.Seconds(variety) + AbyssTables.Frame;
+            await SendWorldRecord(player, id, InstanceProtocol.ActionStartedNow(id, cell.X, cell.Y, cell.X, cell.Y, skill,
+                player.NextActionSequence(), 0x0800, id), $"0x01ab Abyss monster 0x{id:x} emerges at ({cell.X}, {cell.Y})");
+        }
+        if (id != 0) state.Bodies.Add(new(id, path, cell.X, cell.Y, state.Stage == Stage.Wave, rarity == MonsterRarity.Rare));
+        if (id != 0 && rarity == MonsterRarity.Rare) state.EliteIds[id] = 0;
         return id;
     }
 

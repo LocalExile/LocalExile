@@ -241,8 +241,12 @@ public sealed class BreachHive
         if (Of(instance) is not null) return true;
         var layout = player.Layout;
         if (layout.Id is FortressAreaId or BossAreaId or MonasteryAreaId) return false;
-        if (!AllowsRandomLeagueEncounters(player) || !MapDevices.IsMapArea(layout.Hash)) return false;
+        if (!AllowsRandomLeagueEncounters(player)) return false;
         var level = layout.Level;
+        // 3.28.0: Breach Hives spawn in the campaign from the Act 6 Mud Flats on. An act area places the Hive as a unique
+        // room with no feature record, so its stabiliser object marks it (HoldsCampaignHive; no manual fallback), and an
+        // area that holds one gives no Unstable Breach.
+        if (!MapDevices.IsMapArea(layout.Hash)) return HoldsCampaignHive(layout);
         if (level?.Records.Any(r => r.FeatureRow == HiveFeatureRow) == true) return true;
         // Manual fallback when the record is absent: only when the map explicitly forces a ground Hive (not an empty Fortress).
         // Dimensional Foothold (OnlyBreachHives) only turns a rolled Breach into a Hive; it adds none.
@@ -250,6 +254,46 @@ public sealed class BreachHive
         var atlas = BreachAtlas.From(player);
         return !atlas.HiveIsAlwaysSkyFortress && atlas.ContainsBreachHive;
     }
+
+    /// <summary><c>GameEvents.LeagueContentBlockedAt</c> (3.29.2: "Abysses no longer spawn inside Breach Hive encounters"):
+    /// the Hive's purple area once placed; before Populate has run (module order), the outer wall ring's reach round its
+    /// centre, or, when the centre is not known before placement (a map's manual fallback), the whole area. Only real
+    /// spots count: the player-level AllowsRandomLeagueEncounters asks at the area's spawn for area-wide blocks (a
+    /// Fortress interior), and a Hive never blocks the rest of its area.</summary>
+    public bool BlocksContentAt(Player player, (int X, int Y) at)
+    {
+        if (player.Instance is not { } instance || at == (player.Layout.SpawnX, player.Layout.SpawnY)) return false;
+        if (Of(instance) is { } hive) return double.Hypot(at.X - hive.CentreX, at.Y - hive.CentreY) <= AreaRadius(hive);
+        // HasHive asks AllowsRandomLeagueEncounters(player), which comes back here at the spawn and returns above.
+        if (!HasHive(player)) return false;
+        if (PlannedCentre(player.Layout) is not { } centre) return true;
+        // The outer ring wanders up to 2 + 10 + 5 cells out (WallRings jitter and amplitudes) and AreaRadius adds 15.
+        return double.Hypot(at.X - centre.X, at.Y - centre.Y) <= WallRings[^1] + 17 + 15;
+    }
+
+    /// <summary>The centre Populate will take from the layout: the Hive record's stabiliser (or the record's middle), or a
+    /// campaign Hive's stabiliser; null when Populate picks a free spot.</summary>
+    static (int X, int Y)? PlannedCentre(AreaLayout layout)
+    {
+        if (layout.Level is not { } level) return null;
+        if (level.Records.FirstOrDefault(r => r.FeatureRow == HiveFeatureRow) is { } rec)
+        {
+            int x0 = rec.X * 23, y0 = rec.Y * 23, x1 = (rec.X + rec.W) * 23, y1 = (rec.Y + rec.H) * 23;
+            return level.RoomObjects.FirstOrDefault(o => (o.Type == StabiliserType || o.Type == StabiliserFortressType)
+                && o.X >= x0 && o.X < x1 && o.Y >= y0 && o.Y < y1) is { } stab ? (stab.X, stab.Y) : layout.Near(((x0 + x1) / 2, (y0 + y1) / 2));
+        }
+        return CampaignStabiliser(layout) is { } campaign ? (campaign.X, campaign.Y) : null;
+    }
+
+    /// <summary>Whether the campaign area (not a map) holds a rolled ground Hive: Act 6 and later from the Mud Flats on
+    /// (the Twilight Strand, Coast and Tidal Island keep to Unstable Breaches and the Coast's introduction).</summary>
+    internal static bool HoldsCampaignHive(AreaLayout layout) => CampaignStabiliser(layout) is not null;
+
+    /// <summary>The stabiliser of a campaign Hive. An act area places brequel_established.arm as an area unique room in
+    /// its primary tile graph, so no record carries the row: the room's stabiliser object marks it.</summary>
+    static PlacedTileObject? CampaignStabiliser(AreaLayout layout) =>
+        layout.Id.StartsWith("2_", StringComparison.Ordinal) && layout.Id is not ("2_6_1" or "2_6_2" or "2_6_3")
+            ? layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == StabiliserType) : null;
 
     public async Task Populate(AreaPopulated area)
     {
@@ -276,6 +320,13 @@ public sealed class BreachHive
                 (o.Type == ChayulaFarmerWildMonsterId || o.Type == ChayulaFarmerNpcType)
                 && o.X >= x0 && o.X < x1 && o.Y >= y0 && o.Y < y1);
             centre = stabObj is not null ? (stabObj.X, stabObj.Y) : layout.Near(((x0 + x1) / 2, (y0 + y1) / 2));
+            ailithCell = npcObj is not null ? (npcObj.X, npcObj.Y) : layout.Near((centre.X, centre.Y + 12));
+        }
+        else if (CampaignStabiliser(layout) is { } stab && level is not null)
+        {
+            var npcObj = level.RoomObjects.FirstOrDefault(o =>
+                (o.Type == ChayulaFarmerWildMonsterId || o.Type == ChayulaFarmerNpcType) && Math.Abs(o.X - stab.X) <= 40 && Math.Abs(o.Y - stab.Y) <= 40);
+            centre = (stab.X, stab.Y);
             ailithCell = npcObj is not null ? (npcObj.X, npcObj.Y) : layout.Near((centre.X, centre.Y + 12));
         }
         else
@@ -1255,7 +1306,7 @@ public sealed class BreachHive
                 break;
             case 2: // ChayulaFreezePulseDaemon: Freeze and Hinder the Hiveborn (GSChayulaSkillFreezePulse: 40-60% cold + chaos)
                 await DamageHiveMonstersNear(player, hive, (hive.CentreX, hive.CentreY), 65, AilithSkillHit(FreezePulseEffect, level, atlas), rng,
-                    slowSeconds: 6.0);
+                    freezeSeconds: PulseFreezeSeconds);
                 await PlayerOf(player).Tell("Ailith releases a Chaos Ice Pulse, hindering the Hiveborn!");
                 break;
             case 3: // ChayulaDecoyTotemDaemon: Distract the Hiveborn with a Decoy (its daemon also has GSChayulaSkillFreezePulse)
@@ -1630,6 +1681,11 @@ public sealed class BreachHive
     /// GSChayulaSkillMeteorSmall again and again): one meteor a <see cref="MeteorInterval"/> for
     /// <see cref="BombardSeconds"/>, each on a Hiveborn in range. The length and rate are ESTIMATED.</summary>
     internal const double BombardSeconds = 5.0, MeteorInterval = 0.25;
+
+    /// <summary>How long Ailith's Breach Thread freezes the Hiveborn its Freeze Pulse hits. The wiki gives no duration
+    /// ("temporarily inflicts Freeze and Hinder"): the earlier 3 s stall is kept. ESTIMATED. Hinder is left out: a monster
+    /// has no general timed movement-speed debuff to apply.</summary>
+    const double PulseFreezeSeconds = 3.0;
     const double BombardRange = 75, MeteorRadius = 15;
     const string SmallMeteorArt = "Metadata/Effects/Spells/NPC/League/Chayula/spawnedskill_meteor/150_meteor.ao";
 
@@ -1678,13 +1734,14 @@ public sealed class BreachHive
     /// <summary>Hits the Hive's monsters within <paramref name="radius"/> with <paramref name="hit"/>, rolled for each and
     /// reduced by its resistances (a spell, not critical).</summary>
     static Task DamageHiveMonstersNear(Player runner, HiveState hive, (int X, int Y) centre, double radius, DamagePacket hit,
-        Random rng, double slowSeconds = 0) =>
-        DamageMonstersNear(runner, hive.Monsters, hive.PendingKills, centre, radius, hit, rng, slowSeconds);
+        Random rng, double slowSeconds = 0, double freezeSeconds = 0) =>
+        DamageMonstersNear(runner, hive.Monsters, hive.PendingKills, centre, radius, hit, rng, slowSeconds, freezeSeconds);
 
     /// <summary>As <see cref="DamageHiveMonstersNear(Player, HiveState, (int X, int Y), double, DamagePacket, Random, double)"/>
     /// for any encounter's monsters (the Hive Fortress's too).</summary>
     internal static async Task DamageMonstersNear(Player runner, List<uint> monsters, List<(uint Id, SpawnedMonster Monster)> pending,
-        (int X, int Y) centre, double radius, DamagePacket hit, Random rng, double slowSeconds = 0)
+        (int X, int Y) centre, double radius, DamagePacket hit, Random rng, double slowSeconds = 0,
+        double freezeSeconds = 0)
     {
         double now = AreaTime(runner);
         foreach (uint id in monsters.ToList())
@@ -1693,7 +1750,7 @@ public sealed class BreachHive
             var pos = m.Walk.Position(now);
             if (double.Hypot(pos.X - centre.X, pos.Y - centre.Y) > radius) continue;
             int damage = MonsterDamage(m, hit.Roll(rng), critical: false, attack: false, default).Damage;
-            await DamageMonster(runner, pending, id, m, damage, now, slowSeconds);
+            await DamageMonster(runner, pending, id, m, damage, now, slowSeconds, freezeSeconds);
         }
     }
 
@@ -1712,8 +1769,11 @@ public sealed class BreachHive
     }
 
     static async Task DamageMonster(Player runner, List<(uint Id, SpawnedMonster Monster)> pending, uint id, SpawnedMonster m,
-        int damage, double now, double slowSeconds)
+        int damage, double now, double slowSeconds, double freezeSeconds = 0)
     {
+        // A real freeze (the client shows it and the monster stands still), through the monster's own ailment rules: its
+        // immunity and freeze threshold still apply. Not the player's hit, so no freeze credit goes to the player.
+        if (freezeSeconds > 0) m.Ailments.Freeze(freezeSeconds, now, static _ => 0, name => m.Effects[name]);
         if (slowSeconds > 0) m.BusyUntil = Math.Max(m.BusyUntil, now + slowSeconds * 0.5);
         uint dealt = (uint)Math.Min(m.Life, (uint)Math.Max(1, damage));
         m.Life -= dealt;

@@ -105,6 +105,9 @@ public static partial class Game
         // The layer's start is implicit, like an ascendancy start: sending it in 0x33 would allocate it and spend a point.
         player.Character.DescendancyNodes.Clear();
         foreach (ushort n in save?.DescendancyNodes ?? []) player.Character.DescendancyNodes.Add(n);
+        player.Character.UnlockedDescendancies.Clear();
+        foreach (byte unlocked in CharacterSaves.UnlockedDescendanciesOf(save))
+            player.Character.UnlockedDescendancies.Add(unlocked);
         AscendancyPolicies.SelectionChanged(player);
         player.Character.Passives = [.. ordinary];
         EnsureAccountAtlasMigrated(player);
@@ -139,6 +142,9 @@ public static partial class Game
         // The cluster jewel nodes are the client's own layout ids, so they come back only as far as the socketed
         // jewels still have room for them; with no cluster jewel they are dropped rather than listed for nodes the
         // client cannot resolve.
+        // A jewel socketed in another cluster jewel counts only while its parent's socket node is allocated, so the
+        // budget is measured against the saved ids.
+        player.Character.ClusterPassives = [.. save?.ClusterPassives ?? []];
         int clusterBudget = ClusterNodeBudget(player);
         player.Character.ClusterPassives = clusterBudget > 0 ? [.. (save?.ClusterPassives ?? []).Take(clusterBudget)] : [];
         player.Character.Experience = save?.Experience ?? CharacterStats.ExperienceFor(level);
@@ -1193,6 +1199,17 @@ public static partial class Game
         var incompatible = passives.GetValueOrDefault(Stat.KeystoneChaosInoculation) != 0
             ? wornItems.Where(w => IncompatibleWithChaosInoculation(w.Item, catalog.Mods)).Select(w => w.Id).ToHashSet()
             : null;
+        bool disableAmulet = passives.GetValueOrDefault(Stat.DisableAmuletSlot) != 0;
+        bool disableBelt = passives.GetValueOrDefault(Stat.DisableBeltSlot) != 0;
+        if (disableAmulet || disableBelt)
+        {
+            for (int i = 0; i < equipment.Count; i++)
+            {
+                var (row, entry) = equipment[i];
+                if (disableAmulet && row == PlayerInventories.Amulet || disableBelt && row == PlayerInventories.Belt)
+                    (incompatible ??= []).Add(entry.Id);
+            }
+        }
         var qualifying = invalidOffHand == 0 && incompatible is not { Count: > 0 }
             ? wornItems : wornItems.Where(w => w.Id != invalidOffHand && incompatible?.Contains(w.Id) != true).ToList();
         // The mod catalog lets the resolver see the hidden modifier that waives requirements.
@@ -3001,12 +3018,18 @@ public static partial class Game
             reason = "No Descendancy selector is open in this area";
             return false;
         }
-        if (player.Layout.Id == "AzmeriLeagueBoss" && row != player.Character.OfferedDescendancyRow)
+        if (row != player.Character.OfferedDescendancyRow)
         {
-            reason = "The Unlight Altar offers only the Nameless Bloodline";
+            string offeredName = Descendancies.Rows.FirstOrDefault(r => r.Index == player.Character.OfferedDescendancyRow)?.Name
+                ?? $"row {player.Character.OfferedDescendancyRow}";
+            reason = $"This selector only offers {offeredName}";
             return false;
         }
-        if (row != player.Character.DescendancyRow && player.Character.DescendancyNodes.Count > 0)
+        // Switching to another Bloodline at its altar refunds all passives on the old Bloodline tree for free;
+        // Wildwood specialisations (rows 1..3) still require refunding allocated points first.
+        bool freeBloodlineSwitch = DescendancyCatalog.IsBloodline(row)
+            && (player.Character.DescendancyRow == 0 || DescendancyCatalog.IsBloodline(player.Character.DescendancyRow));
+        if (!freeBloodlineSwitch && row != player.Character.DescendancyRow && player.Character.DescendancyNodes.Count > 0)
         {
             reason = "Refund the current Descendancy's points before choosing another";
             return false;
@@ -3040,11 +3063,21 @@ public static partial class Game
     // The caller holds conn.Monsters: a switch saves the row and the cleared nodes before publishing them.
     static void ApplyDescendancy(Player player, byte row)
     {
-        if (row == player.Character.DescendancyRow) return;
+        if (row == player.Character.DescendancyRow)
+        {
+            if (row != 0 && !player.Character.UnlockedDescendancies.Contains(row))
+            {
+                if (CharacterName(player) is { Length: > 0 } sameChar)
+                    CharacterSaves.UnlockDescendancy(sameChar, row);
+                player.Character.UnlockedDescendancies.Add(row);
+            }
+            return;
+        }
         if (CharacterName(player) is { Length: > 0 } character)
             CharacterSaves.SetDescendancy(character, row, expectedRow: player.Character.DescendancyRow, expectedNodes: player.Character.DescendancyNodes);
         player.Character.DescendancyRow = row;
         player.Character.DescendancyNodes.Clear();
+        if (row != 0) player.Character.UnlockedDescendancies.Add(row);
     }
 
     /// <summary>Offers a Descendancy row to the client (S→C 0x7b kind 0x4c, DescendancyClassSelectorWindow) and records

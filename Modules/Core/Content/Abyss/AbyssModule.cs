@@ -12,7 +12,7 @@ public sealed class AbyssModule : IModule
 {
     readonly AbyssEncounter _encounter = new();
 
-    public static void LoadData() { AbyssTables.LoadGameData(); AbyssScarabs.Load(); }
+    public static void LoadData() { AbyssTables.LoadGameData(); AbyssScarabs.Load(); AbyssLich.LoadGameData(); }
 
     /// <inheritdoc/>
     public void Load(IModuleContext module)
@@ -22,19 +22,28 @@ public sealed class AbyssModule : IModule
         module.Lifetime.Own(new Cleanup(_encounter.Clear));
         module.Lifetime.Own(RegisterDeliriumPauseSource(_encounter.IsActivePause));
         GameEvents.MapOpening.Add(id, AbyssScarabs.Opening);
+        GameEvents.MapOpening.Add(id, AbyssZorath.Opening);
         GameEvents.AreaPopulated.Add(id, area =>
         {
             if (_encounter.Place(area) is { } why) module.Log(why);
             return Task.CompletedTask;
         });
+        GameEvents.AreaPopulated.Add(id, AbyssCrystalSpires.Populated);
         GameEvents.PlayerEntered.Add(id, _encounter.Entered);
         GameEvents.PlayerEntered.Add(id, AbyssBloodline.Entered);
+        GameEvents.PlayerEntered.Add(id, AbyssLich.Entered);
         GameEvents.PlayerLeaving.Add(id, (player, _) => _encounter.KeepBodies(player));
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, seconds) =>
             _encounter.Of(player) is null ? Task.CompletedTask : _encounter.Advance(player, seconds)));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(AbyssZorath.Arena, AbyssZorath.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(AbyssCrystalSpires.Arena, AbyssCrystalSpires.Tick));
         GameEvents.Kill.Add(id, _encounter.Killed);
+        GameEvents.Experience.Add(id, _encounter.OnExperience);
         GameEvents.Kill.Add(id, AbyssBloodline.Killed);
+        GameEvents.Kill.Add(id, AbyssLich.Killed);
+        GameEvents.MonsterSpawnStats.Add(id, AbyssLich.SpawnStats);
         GameEvents.ObjectUse.Add(id, AbyssBloodline.OnUse);
+        GameEvents.ObjectUse.Add(id, AbyssLich.OnUse);
         GameEvents.ObjectUse.Add(id, _encounter.OnUse);
         GameEvents.ChestsOpened.Add(id, _encounter.OpenNear);
     }

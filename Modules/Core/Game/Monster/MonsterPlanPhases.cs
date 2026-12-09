@@ -557,11 +557,14 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
         {
             if (now < m.Walk.ArrivesAt || m.LastTarget is not null)
             {
-                // A lockstep client takes no Move onto the walker's own cell (07 §6), so nothing stops it: no stop is
-                // sent, any order still at the gate is dropped, and the estimate keeps its walk as the client's monster
-                // does, a chase's walk-up with its goal test (no is_frozen stop for the player, 07 §5; a monster's
-                // freeze is not traced).
-                if (player.Connection.LockstepClient) NextPlannedAction(m);
+                // A lockstep client takes no Move onto the walker's own cell (07 §6), so it gets a knockback's
+                // teleport onto that cell, as a Bear Trap's hold (below). How GGG stops a frozen monster is not traced.
+                if (player.Connection.LockstepClient)
+                {
+                    NextPlannedAction(m);
+                    m.Walk.Teleport(mx, my, now);
+                    m.KnockbackPending = (mx, my);
+                }
                 else plan.Moves.Add((id, m, NextPlannedAction(m), PlaceMove(plan, m, (mx, my), now), (mx, my), "is frozen"));
                 CancelMonsterAction(player.Area, m, cadence);
             }

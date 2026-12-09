@@ -147,13 +147,53 @@ point in world units in Positioned (flag 0x40) and their MiscAnimated shape row 
 pieces were created one by one as the player walked up, at about 250 cells. An arm's first piece is two steps from the pit;
 the pit's shape (`AbyssPitOne/Two/Three...`) names the directions its arms leave in. A crack is created open (Transitionable
 8 with the 0x80 first-sight bit) and closes 9, 10, 11 one step every 16 frames from its far end; the pit is created closed
-(1), opens (2) once the arms are closed and their 25 monsters dead, and is done (4) after the wave of 10-12. The plinth's two
+(1), opens (2) once the arms are closed and their 25 monsters dead, and is done (4) after the wave of 10-12. The plinth
+(`AbyssCirclePlatformClosedChest_01.ao`, the platform that fills the pit under the chest) carries a fixed height: the
+capture sent 0 (taken as that area's ground; not verified), so the Gateway sends the terrain height of its cell
+(or 0x7fffffff, the client's own terrain, without one); at 0 in a raised area the platform stays under the ground and
+the pit stays open. It stands one cell behind the pit along the pit's rotation: a 3.30 capture's final plinth is at
+pit + (-1, 0) at rotation 0; other rotations turn that offset (ESTIMATED). The capture's other plinths have other
+art (`_05`: -2 cells at rotation 0, -1 in y at π/2) or none (on the pit's cell at π); the level 45 capture's
+pit + (0, -2) has no recorded rotation. The plinth's two
 properties (`0x40f0fc9c`, `0x7700c879`) carry the pit's id; the reward chest (`LeagueAbyss/FinalChestRareJewellery`, the
-pit's cell) carries the area level in its Chest component and is ready 91 frames on (component 6 = 1, Transitionable 2).
+pit's cell) carries the area level in its Chest component and is ready 90 frames on (component 6 = 1, Transitionable 2;
+a 3.30 capture: 3.000 s; the level 45 one counted 91).
 Its open starts with S->C 0x1bd: chest, player, `9002`, `01 00 00`, player, then component 5 = `08 00 00 00` and
-Transitionable 3, and drops 4 items (its row's `chest_item_quantity_+%` is 300). The captures never send `0x1f` AbyssRules.
+Transitionable 3, and drops 4 items (its row's `chest_item_quantity_+%` is 300). Transitionable 3 plays the rig's `open`
+clip (666 ms). A 3.30 capture (4 chests) shows the first item 10 frames after the 0x1bd and the next one per frame, all
+on the chest's cell; the Gateway paces them so, but keeps spreading their cells because this client leaves items
+dropped on one cell stacked there.
+The captures never send `0x1f` AbyssRules.
+Monsters (`AbyssTwoLeague/*`, extending `LeagueAbyssTwo/AbyssTwoBase.ot`) climb out with their `Emerge` basic action
+(skill 0x0101, `abyss_emerge_*` clips, 1.0 to 2.0 s for the wave types; the Consort's is 6.1 s, not seen in a
+capture) aimed at themselves at their own cell, flags 0x0800; nothing else is sent to them until the clip has
+played (3.30 capture). The capture carries the action in the create; a 3.29 client froze and crashed right after
+such creates, so the Gateway sends it as 0x1ab right after the create and keeps the monster busy for the clip plus
+one frame. The Crystal Daemon (`Daemon/AbyssCrystalDaemon`) has no Emerge action.
 The encounter belongs to the instance; the area's object records give a late joiner the pieces. Walking on a crack did not
 start an arm; kills of monsters created 62 to 85 cells from a piece did, one created 91 away did not.
+
+3.29: Abyss is the only source of Abyss Jewels and Stygian Vises (Vise from Ulaman and Amanamu, 5% ESTIMATED), so no other
+reward pool rolls them. No Abyss spawns inside a Breach Hive (3.29.2): the Breach module answers
+`GameEvents.LeagueContentBlockedAt` for the Hive's area (its purple area once placed, else the outer wall ring's reach
+round its planned centre), and the Abyss skips spots and arm cells there; the rest of the area keeps its Abyss. A map's
+manual Hive whose centre is not known before placement keeps the whole map clear of Abyss (defensive fallback).
+Without a scarab, the final pit of an area of level 78 or more can open the Abyssal Depths ("rarely" on the wiki; 10%
+ESTIMATED, `abyss.natural_depths.chance_pct`), rolled once per encounter and following its monster family (Lich). Like
+the scarabs, that roll also adds the family's boss to the final wave: the Consort (Ulaman's Depths) or a Crystal Spire
+(Amanamu's). Not checked in the client.
+
+3.29 parity. Pit and crack minimap icons use the MinimapIcons row names (`AbyssPitActive`/`Inactive`,
+`AbyssCrackActive`/`Inactive`, the final pit `AbyssChestActive`); the mapping is an ESTIMATE (the official captures sent
+none), hand-checked in the client 2026-12-09. A pit that opened the Depths shows `AbyssPitInactive` under its entrance.
+Ulaman and Amanamu get +25% life (3.29.1 notes) through `GameEvents.MonsterSpawnStats`; after the kill three different
+`DepthsLargeChest` rows (random, ESTIMATED) appear. The server has no Spire immunity phase to remove.
+Zorath: four different Zorath's Eyes in the Map Device open The Lightless Hollow through a module-side `MapOpening` recipe, because
+the client's head-socket window has no server path and `MapDeviceRecipes` row 73 lists a dummy item. Eyes drop from Ulaman and
+Amanamu (20%) and Kurgal (50%, preliminary); Zorath's immunity (15 s at half life), unique pool and Crystalfall 10% are
+estimated from poewiki/poedb. No area spawns Kurgal yet (`AbyssLich` builds Ulaman's and Amanamu's arenas only), so
+the Eye of the Inevitable has no drop source and the Hollow cannot be opened in normal play. Its Abyss league row in
+`drop_currency_sources` stays enabled (the other three Eyes' rows are retired), but nothing rolls league rows of that table.
 
 **Testing:** `Game_LEAGUE_CHANCES=Anarchy=100` (CoreLeagues ids, comma-separated) gives that chance in every area the
 Gateway populates. `Game_ENCOUNTERS_AT_ARRIVAL=1` places each encounter about 12 cells from where the player arrives.

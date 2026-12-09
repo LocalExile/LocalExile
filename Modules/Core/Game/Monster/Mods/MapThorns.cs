@@ -111,6 +111,7 @@ public static partial class Game
             PublishEnergyShieldLocked(player, minion);
             if (life <= 0) return;
             body.Life = (uint)Math.Max(0, (long)body.Life - life);
+            MinionHeldAtOneLife(player, minion, now);
             player.Minions.OutputQueue.Add(new([], "map thorns", minion.Id, body, PlayerMinions.OutputKind.Life));
             if (body.Life == 0) GolemDieLocked(player, minion, now);
             else MinionInstabilityLocked(player, minion, now);

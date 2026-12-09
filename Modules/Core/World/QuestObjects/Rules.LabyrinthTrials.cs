@@ -78,7 +78,11 @@ static partial class QuestobjectsRules
     {
         var trial = LabyrinthTrials.For(player.Layout.Id);
         bool labyrinth = LabyrinthTrials.InLabyrinth(player.Layout.Id);
-        if (trial is null && !labyrinth) return;
+        if (trial is null && !labyrinth)
+        {
+            await SpawnHiddenWalls(player);
+            return;
+        }
         string what = trial is null ? $"Labyrinth room {player.Layout.Id}" : $"trial {trial.Flag}";
         var notes = new List<string>();
         var links = new List<PlacedLink>();
@@ -197,6 +201,45 @@ static partial class QuestobjectsRules
             Console.WriteLine($"[gateway] {player.Connection.Remote} trial hot plates: {plates.Count} placed " +
                 $"({plates.Count(p => LabyrinthTrials.IsInertPlate(p.Value.Type))} in the walls), {burning.Count} burning areas");
             _ = RunHotPlates(player, plates, burning);
+        }
+    }
+
+    // A campaign area's secret wall and the hidden switches that open it (the Upper Prison's strongbox_surgery room:
+    // two HiddenDoor_Switch levers on a pillar, the HiddenDoor_Short wall before the Chemist's Strongbox). They work as
+    // in the Labyrinth (UseTrialObject's HiddenSwitch); the closed wall bars its Hull on the server's walk map.
+    static async Task SpawnHiddenWalls(Player player)
+    {
+        var all = LabyrinthRoomObjects(player, [], [])
+            .Where(o => o.Type == LabyrinthTrials.HiddenSwitch || LabyrinthTrials.IsHiddenWall(o.Type)).ToList();
+        if (!all.Any(o => o.Type == LabyrinthTrials.HiddenSwitch) || !all.Any(o => LabyrinthTrials.IsHiddenWall(o.Type))) return;
+        foreach (var o in all)
+        {
+            bool open = player.Instance.Transitioned(o.Type, o.X, o.Y);
+            uint id = player.TakeObjectId();
+            lock (player.TrialObjects) player.TrialObjects[id] = o;
+            byte state = open ? LabyrinthTrials.Open : LabyrinthTrials.Closed;
+            await global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(o.Type),
+                    LabyrinthTrials.Blob(o.Type, o.Model, o.X, o.Y, o.Angle, o.Scale, state, LabyrinthTrials.AtTileHeight(o.Type) ? o.Height : null)),
+                $"0x02bb hidden wall object 0x{id:x} {o.Type} at ({o.X}, {o.Y}), angle {o.Angle:0.###}, state {state}", wake: true, awaitBirth: false);
+            if (LabyrinthTrials.SentStatic(o.Type))
+                BarStaticHull(player, id, o.Type, o.Model.EndsWith(".ao", StringComparison.OrdinalIgnoreCase) ? o.Model : null, o.X, o.Y, o.Angle, o.Scale);
+            if (open || !LabyrinthTrials.IsHiddenWall(o.Type) || player.Layout.Walkable is not { } walk) continue;
+            var (halfX, halfY) = LabyrinthTrials.DoorHull(o.Model);
+            var cells = LabyrinthTrials.HullCells(o.X, o.Y, o.Angle, halfX, halfY).Where(c => walk(c.X, c.Y)).ToHashSet();
+            bool stillClosed;
+            lock (player.TrialObjects)
+            {
+                stillClosed = !player.Instance.Transitioned(o.Type, o.X, o.Y);
+                if (stillClosed)
+                {
+                    player.DoorBarriers[id] = cells;
+                    player.UpdateBarrier();
+                }
+            }
+            if (!stillClosed)
+                await ApplyOpenedTrialObject(player, id, o, log: false);
+            else
+                Console.WriteLine($"[gateway] {player.Connection.Remote} secret wall 0x{id:x} in {player.Layout.Id}: {cells.Count} walkable cell(s) closed");
         }
     }
 
@@ -537,10 +580,11 @@ static partial class QuestobjectsRules
                 break;
             case LabyrinthTrials.HiddenSwitch:
                 if (!await OpenTrialObject(player, use.TargetId, o)) break;
-                if (NearestTrialObject(player, LabyrinthTrials.HiddenWall, (o.X, o.Y), closed: true) is not { } wall) break;
+                if ((NearestTrialObject(player, LabyrinthTrials.HiddenWall, (o.X, o.Y), closed: true)
+                     ?? NearestTrialObject(player, LabyrinthTrials.HiddenWallShort, (o.X, o.Y), closed: true)) is not { } wall) break;
                 List<AreaPopulation.RoomObject> switches, walls;
                 switches = [.. player.TrialObjects.Values.Where(t => t.Type == LabyrinthTrials.HiddenSwitch)];
-                walls = [.. player.TrialObjects.Values.Where(t => t.Type == LabyrinthTrials.HiddenWall)];
+                walls = [.. player.TrialObjects.Values.Where(t => LabyrinthTrials.IsHiddenWall(t.Type))];
                 static long Distance(AreaPopulation.RoomObject a, AreaPopulation.RoomObject b) => (long)(a.X - b.X) * (a.X - b.X) + (long)(a.Y - b.Y) * (a.Y - b.Y);
                 // Its side of the wall: across the wall's line (its angle's width, as a door's), the way through it.
                 var w0 = wall.Object;
@@ -602,14 +646,52 @@ static partial class QuestobjectsRules
         AreaPopulation.RoomObject o)
     {
         if (!player.Instance.Transition(o.Type, o.X, o.Y)) return false;
-        await global::Game.SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, LabyrinthTrials.TransitionableIndex(o.Type), LabyrinthTrials.Open),
-            $"0x02bc trial object 0x{id:x} {o.Type} at ({o.X}, {o.Y}) opens");
-        if (!LabyrinthTrials.IsDoor(o.Type)) return true;
-        await global::Game.SendWorldRecord(player, id, InstanceEntities.BlockageUpdate(id, false), $"0x01c6 trial door 0x{id:x} unblocked");
-        player.DoorBarriers.Remove(id);
-        player.UpdateBarrier();
-        if (LabyrinthTrials.GoesWhenOpened(o.Type, o.Model)) _ = RemoveOpenedDoor(player, id);
+        await ApplyOpenedTrialObject(player, id, o, log: true);
+        // Trial objects and hidden walls are created per-viewer (Program.ViewOf = player), so each area peer holds its own
+        // entity id and DoorBarriers entry; propagate the transition and barrier removal to every live peer holding (Type, X, Y).
+        if (player.Instance is { } instance)
+        {
+            foreach (var peer in instance.PlayersExcept(player.Id))
+            {
+                if (peer.Closed || peer.LeavingArea || !ReferenceEquals(peer.Instance, instance)) continue;
+                uint peerId = 0;
+                AreaPopulation.RoomObject? peerObj = null;
+                lock (peer.TrialObjects)
+                {
+                    foreach (var entry in peer.TrialObjects)
+                    {
+                        if (entry.Value.Type == o.Type && entry.Value.X == o.X && entry.Value.Y == o.Y)
+                        {
+                            peerId = entry.Key;
+                            peerObj = entry.Value;
+                            break;
+                        }
+                    }
+                }
+                if (peerId == 0 || peerObj is null) continue;
+                try
+                {
+                    await global::Game.Private(peer, () => ApplyOpenedTrialObject(peer, peerId, peerObj, log: false));
+                }
+                catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or InvalidOperationException) { }
+            }
+        }
         return true;
+    }
+
+    static async Task ApplyOpenedTrialObject(Player target, uint id, AreaPopulation.RoomObject o, bool log)
+    {
+        await global::Game.SendWorldRecord(target, id, InstanceEntities.TransitionableUpdate(id, LabyrinthTrials.TransitionableIndex(o.Type), LabyrinthTrials.Open),
+            log ? $"0x02bc trial object 0x{id:x} {o.Type} at ({o.X}, {o.Y}) opens" : null);
+        if (!LabyrinthTrials.IsDoor(o.Type)) return;
+        await global::Game.SendWorldRecord(target, id, InstanceEntities.BlockageUpdate(id, false),
+            log ? $"0x01c6 trial door 0x{id:x} unblocked" : null);
+        lock (target.TrialObjects)
+        {
+            target.DoorBarriers.Remove(id);
+            target.UpdateBarrier();
+        }
+        if (LabyrinthTrials.GoesWhenOpened(o.Type, o.Model)) _ = RemoveOpenedDoor(target, id);
     }
 
     // The Labyrinth's statues (LabyrinthTrials.IsStatueSpawner): the spawner stands transitioned (its stone hidden), and its
@@ -691,8 +773,8 @@ static partial class QuestobjectsRules
     {
         await AreaDelay(player, DoorOpeningSeconds);
         if (player.Closed) return;
-        player.TrialObjects.Remove(id);
-        await global::Game.SendWorldRemoval(player, id, $"0x02bd opened trial door 0x{id:x} removed");
+        lock (player.TrialObjects) player.TrialObjects.Remove(id);
+        await global::Game.Private(player, () => global::Game.SendWorldRemoval(player, id, $"0x02bd opened trial door 0x{id:x} removed"));
     }
 
     // How long a Locked Door's opening plays before it goes (our own number: the animation's length is not read).

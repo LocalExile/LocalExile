@@ -13,6 +13,8 @@ public static partial class Game
         FortificationOf(player).SetExpiryRate(now, RecipientEffectTime.Rate(1, Get));
         player.SupportGems.SetArcaneSurgeExpiryRate(now, RecipientEffectTime.Rate(13, Get));
         player.UtilityFlaskEffects.SetExpiryRate(now, RecipientEffectTime.Rate(16, Get));
+        if (player.UtilityFlaskEffects.Any && Get(Stat.DisableUtilityFlasks) != 0)
+            PresentNearby(player);
         RetimeTriggeredGuard(player, now, RecipientEffectTime.Rate(1, Get));
         player.IncomingAilments.SetExpiryRate(now, Get);
         player.EnergyShield.SetRechargeProtection(Get(Stat.KeystoneWickedWard) != 0 ? RecentlySeconds : 0);

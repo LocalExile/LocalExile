@@ -58,6 +58,13 @@ static class Unveiling
             await PlayerOf(player).Tell("Item has no veiled mods");
             return true;
         }
+        // Veiled mods on a corrupted or mirrored item cannot be unveiled; refuse before anything is offered or spent.
+        if (slotted.Item.Corrupted || slotted.Item.Mirrored)
+        {
+            await Send(player, InstanceUnveiling.Options([]), $"0x0244 unveil options: item {slotted.Id} is corrupted or mirrored");
+            await PlayerOf(player).Tell("Corrupted or mirrored items cannot be unveiled");
+            return true;
+        }
         Offers.AddOrUpdate(player, offer);
         await Send(player, InstanceUnveiling.Options(offer.Options),
             $"0x0244 unveil options for item {offer.ItemId}: {string.Join(", ", offer.Options.Select(o => ItemsFor(player).Mods.ByHash(o.Hash)?.Id))}");
@@ -106,7 +113,8 @@ static class Unveiling
         // The slotted item must still be the one that produced the offer: same id, same veiled affix in the same place.
         if (items.Items(Slot) is not [var slotted] || slotted.Id != offer.ItemId || index >= offer.Options.Count
             || offer.ModIndex >= slotted.Item.Mods.Count || slotted.Item.Mods[offer.ModIndex] is not { } now
-            || now.Hash != offer.Veiled.Hash || !now.Values.SequenceEqual(offer.Veiled.Values))
+            || now.Hash != offer.Veiled.Hash || !now.Values.SequenceEqual(offer.Veiled.Values)
+            || slotted.Item.Corrupted || slotted.Item.Mirrored)
         {
             await Send(player, InstanceUnveiling.Options([]), $"0x0245 unveil option {index}: refused (the item changed)");
             return true;

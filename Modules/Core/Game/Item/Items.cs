@@ -149,8 +149,8 @@ public static partial class Game
                     why = $"row {row} keeps its items";
                 else
                 {
-                    if (items.Items(row).FirstOrDefault(i => i.Id == s.ItemId) is { } host
-                        && s.Socket < host.Item.Sockets.Count)
+                    InventoryItem? host = items.Items(row).FirstOrDefault(i => i.Id == s.ItemId);
+                    if (host is not null && s.Socket < host.Item.Sockets.Count)
                     {
                         displacedBefore = host.Item.Sockets[(int)s.Socket].Gem;
                         if (displacedBefore is not null)
@@ -163,6 +163,12 @@ public static partial class Game
                         && Worn(new ItemMoves.Spot(null, row, s.ItemId))
                         && GemRequirementsUnmetAt(player, held.Item, null, targetItemId: s.ItemId) is { } unmet)
                         missing = unmet;
+                    else if (items.Items(PlayerInventories.Cursor) is [var heldJewel, ..]
+                        && ItemModStats.EquipmentRows.Contains(row)
+                        && host is not null && s.Socket < host.Item.Sockets.Count
+                        && host.Item.Sockets[(int)s.Socket].Colour == SocketColour.Abyss
+                        && HistoricSocketRefusal(player, heldJewel.Item, host.Id, (int)s.Socket) is { } historicUnmet)
+                        missing = historicUnmet;
                     else
                     {
                         var sourcesBefore = ItemModStats.EquipmentRows.Contains(row) ? PlayerSkillSourcesLocked(player) : [];
@@ -850,19 +856,12 @@ public static partial class Game
                 .Count(placed => placed.X != x && GrandSpectrum.IsSpectrum(placed.Item, jewelMods)) >= limit)
                 return $"only {limit} Grand Spectrum jewels can be socketed";
         }
-        if (TimelessJewelCatalog.IsTimeless(item, ItemsFor(player)))
+        if (TimelessJewelCatalog.IsHistoric(item, ItemsFor(player)))
         {
-            if (expansion) return "timeless jewels go in an ordinary passive tree socket";
-            int limit = ItemsFor(player).Limits.Get("timeless_jewel", SystemSettings.Default.TimelessJewelLimit);
-            if (limit > 0)
-            {
-                var items = ItemsOf(player);
-                int held = items.Items(PlayerInventories.PassiveJewels)
-                    .Count(i => i.X != x && TimelessJewelCatalog.IsTimeless(i.Item, ItemsFor(player)));
-                if (held >= limit) return limit == 1
-                    ? "only one Historic timeless jewel can be socketed"
-                    : $"only {limit} Historic timeless jewels can be socketed";
-            }
+            if (expansion && TimelessJewelCatalog.IsTimeless(item, ItemsFor(player)))
+                return "timeless jewels go in an ordinary passive tree socket";
+            if (HistoricLimitRefusal(player, ActiveHistoricJewelCount(player, skipPassiveCell: x), 1) is { } historicRefusal)
+                return historicRefusal;
         }
         var radius = RadiusJewelCatalogue.ReadConversion(item, jewelMods);
         if (!spectrum && radius is not { TattooEffectPct: > 0 } && item.Rarity == ItemRarity.Unique && item.NameWords is [var nameWord])
@@ -2510,7 +2509,7 @@ public static partial class Game
         var random = foreseeing ? ItemRolls.ForeseeRandom(target.Item, used.Item.TypeHash) : AreaRng(player);
         Item? result = null;
         bool handledByCurrencyUse = false;
-        if (!target.Item.Mirrored && !target.Item.Vestigial
+        if (!target.Item.Mirrored
             && type?.Id is not (CurrencyEffects.HinekorasLock or CurrencyEffects.MirrorOfKalandra)
             && GameEvents.CurrencyUse.Any
             && GameEvents.FirstCurrencyRefusal(player, target.Item, used.Item.TypeHash) is null)
@@ -2524,6 +2523,12 @@ public static partial class Game
                     if (currencyContext.ErrorCode is ushort errorCode) await SendItemError(player, errorCode);
                     return;
                 }
+                if (target.Item.Vestigial)
+                {
+                    Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, target is vestigial{where}");
+                    await SendItemError(player, ItemErrorCannotApplyToVestigialItem);
+                    return;
+                }
                 result = currencyContext.Result;
                 handledByCurrencyUse = true;
             }
@@ -2533,7 +2538,7 @@ public static partial class Game
         {
             if (RefusedByState(player, used.Item, target.Item) is ushort stateError)
             {
-                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, target is {(target.Item.Mirrored ? "mirrored" : "corrupted")}{where}");
+                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, target is {(target.Item.Mirrored ? "mirrored" : target.Item.Vestigial ? "vestigial" : "corrupted")}{where}");
                 await SendItemError(player, stateError);
                 return;
             }
@@ -2678,8 +2683,8 @@ public static partial class Game
             || action is "add_flask_seal" or "add_flask_injector");
 
     // The item error a handled currency gets from its target's state, or null: a mirrored item takes only a Scroll of Wisdom
-    // (a Reflective Oil is not modelled), a corrupted one only a Scroll of Wisdom and Tainted currency. An item the server
-    // does not handle keeps its "not handled" log instead of a reason. Vestigial items have no known string and stay silent.
+    // (a Reflective Oil is not modelled), a vestigial item refuses currency (ItemErrorCannotApplyToVestigialItem), and a
+    // corrupted one takes only a Scroll of Wisdom and Tainted currency. An item the server does not handle keeps its "not handled" log.
     static bool RecognizedItemCurrency(Player player, ItemCatalog.BaseType type, bool essence) =>
         CurrencyEffects.Recognizes(ItemsFor(player), type, essence) || InfluencedItems.ExaltedOrbs.ContainsKey(type.Id)
         || type.Id == VaalCorruption.VolatileOrb
@@ -2688,12 +2693,13 @@ public static partial class Game
 
     public static ushort? RefusedByState(Player player, Item currency, Item target)
     {
-        if (!target.Mirrored && !target.Corrupted || ItemsFor(player).ByHash(currency.TypeHash) is not { } type
+        if (!target.Mirrored && !target.Corrupted && !target.Vestigial || ItemsFor(player).ByHash(currency.TypeHash) is not { } type
             || type.Id is not (CurrencyEffects.MirrorOfKalandra or CurrencyEffects.HinekorasLock)
                 && !RecognizedItemCurrency(player, type, EssencesFor(player).Contains(type.Hash)))
             return null;
         if (target.Mirrored) return type.Id == "Metadata/Items/Currency/CurrencyIdentification"
             ? null : InstanceItems.ItemErrorItemMirrored;
+        if (target.Vestigial) return ItemErrorCannotApplyToVestigialItem;
         if (!ItemModStats.IsLockedByCorruption(target, ItemsFor(player).Mods)
             && type.Id is not (CurrencyEffects.VaalOrb or VaalCorruption.AltarCorrupt or VaalCorruption.TempleCorrupt
                 or VaalCorruption.TempleGemCorrupt or CurrencyEffects.MirrorOfKalandra))
@@ -2707,8 +2713,9 @@ public static partial class Game
     const ushort ItemErrorTargetNotIdentified = 0x04BC;
     const ushort ItemErrorSocketsNotEmpty = 0x04CE;
     const ushort ItemErrorItemAlreadyFullyLinked = 0x04CF;
-    // ClientStrings row 2426 ItemErrorTargetNotUnique ("Target is not Unique.").
+    // ClientStrings row 2426 ItemErrorTargetNotUnique ("Target is not Unique."), row 4560 ItemErrorCannotApplyToVestigialItem.
     const ushort ItemErrorTargetNotUnique = 0x097B;
+    const ushort ItemErrorCannotApplyToVestigialItem = 0x11D1;
 
     // The CurrencyItems.Action values whose client validator (3.29.3c: the one registered for the action, e.g. 0x141f86f70
     // for "reroll", 0x141f893c0 for "reroll_socket_numbers", 0x141f8f310 for the Eldritch orbs) refuses an unidentified
@@ -3086,6 +3093,77 @@ public static partial class Game
             await CheckRadiusJewelAchievement(player, done.Placed.Item);
         }
         await GameEvents.RunInventoryChanged(player, done.Row);
+    }
+
+    static int HistoricJewelsInSockets(Item? item, ItemCatalog catalog, int? skipSocket = null)
+    {
+        if (item is null) return 0;
+        int count = 0;
+        for (int i = 0; i < item.Sockets.Count; i++)
+        {
+            if (skipSocket == i) continue;
+            if (item.Sockets[i] is { Colour: SocketColour.Abyss, Gem: { } jewel }
+                && TimelessJewelCatalog.IsHistoric(jewel, catalog))
+                count++;
+        }
+        return count;
+    }
+
+    static int ActiveHistoricJewelCount(Player player, int? skipPassiveCell = null, uint? skipEquipItemId = null,
+        (uint ItemId, int Socket)? skipEquipSocket = null, bool skipActiveWeaponSet = false)
+    {
+        var catalog = ItemsFor(player);
+        var items = ItemsOf(player);
+        int count = 0;
+        foreach (var placed in items.Items(PlayerInventories.PassiveJewels))
+            if (skipPassiveCell != placed.X && TimelessJewelCatalog.IsHistoric(placed.Item, catalog))
+                count++;
+        foreach (byte eqRow in ItemModStats.EquipmentRows)
+        {
+            if (skipActiveWeaponSet && eqRow is PlayerInventories.Weapon1 or PlayerInventories.Offhand1) continue;
+            foreach (var worn in items.Items(eqRow))
+            {
+                if (skipEquipItemId == worn.Id) continue;
+                int? skipSock = skipEquipSocket is { } s && s.ItemId == worn.Id ? s.Socket : null;
+                count += HistoricJewelsInSockets(worn.Item, catalog, skipSock);
+            }
+        }
+        return count;
+    }
+
+    static string? HistoricLimitRefusal(Player player, int existing, int added)
+    {
+        if (added <= 0) return null;
+        int limit = ItemsFor(player).Limits.Get("timeless_jewel", SystemSettings.Default.TimelessJewelLimit);
+        if (limit <= 0 || existing + added <= limit) return null;
+        return limit == 1
+            ? "only one Historic jewel can be socketed"
+            : $"only {limit} Historic jewels can be socketed";
+    }
+
+    static string? HistoricSocketRefusal(Player player, Item jewel, uint hostItemId, int socket) =>
+        TimelessJewelCatalog.IsHistoric(jewel, ItemsFor(player))
+            ? HistoricLimitRefusal(player, ActiveHistoricJewelCount(player, skipEquipSocket: (hostItemId, socket)), 1)
+            : null;
+
+    public static string? HistoricEquipmentPlacementRefusal(InventoryPlacement placement)
+    {
+        if (!ItemModStats.EquipmentRows.Contains(placement.Row)) return null;
+        int added = HistoricJewelsInSockets(placement.Item, ItemsFor(placement.Player));
+        if (added <= 0) return null;
+        return HistoricLimitRefusal(placement.Player,
+            ActiveHistoricJewelCount(placement.Player, skipEquipItemId: placement.Replaced?.Id), added);
+    }
+
+    static string? WeaponSwapHistoricRefusal(Player player)
+    {
+        var catalog = ItemsFor(player);
+        var items = ItemsOf(player);
+        int added = 0;
+        foreach (var entry in items.Items(PlayerInventories.Weapon2)) added += HistoricJewelsInSockets(entry.Item, catalog);
+        foreach (var entry in items.Items(PlayerInventories.Offhand2)) added += HistoricJewelsInSockets(entry.Item, catalog);
+        if (added <= 0) return null;
+        return HistoricLimitRefusal(player, ActiveHistoricJewelCount(player, skipActiveWeaponSet: true), added);
     }
 
     static void CompletePassiveJewelMutationLocked(Player player, IReadOnlyList<PlayerSkillSource> sourcesBefore)
