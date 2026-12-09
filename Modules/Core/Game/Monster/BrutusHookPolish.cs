@@ -1,4 +1,5 @@
 using GameServer.Core.Diagnostics;
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using static CampaignBossHelpers;
 using static Game;
@@ -55,16 +56,21 @@ static class BrutusHookPolish
     {
         if (phase != MonsterKitHooks.ActionLifecyclePhase.Started || effect != HookEffect || !IsBrutus(monster)) return;
         if (monster.Kit.FirstOrDefault(k => k.Effect == HookEffect) is not { } entry) return;
-        Casts.AddOrUpdate(player, new Cast(monsterId, monster.ActionGeneration, player.ProjectileEpoch,
+        double factor = MonsterActionFactor(monster, now);
+        if (factor <= 0) return;
+        int action = monster.ActionGeneration;
+        double swingSeconds = MonsterSwingSeconds(player, monster, now);
+        double contactDelay = (swingSeconds > 0 ? swingSeconds : entry.Attack.Seconds) / factor * 0.5;
+        Casts.AddOrUpdate(player, new Cast(monsterId, action, player.ProjectileEpoch,
             monster.Walk.Position(now), player.Walk.Position(now)));
         // The hook connects at the clip's contact, halfway through the cast, not when the cast ends. The action and the
-        // player's epoch are captured with it: a stun/flinch that cancels the cast, or a death and respawn, lands nothing.
-        SendAfter(player, entry.Attack.Seconds * 0.5, async () =>
+        // player's epoch are captured with it: a stun/flinch/freeze that cancels the cast, or a death and respawn, lands nothing.
+        SendAfter(player, contactDelay, async () =>
         {
-            if (!Casts.TryGetValue(player, out var cast) || cast.MonsterId != monsterId) return;
+            if (!Casts.TryGetValue(player, out var cast) || cast.MonsterId != monsterId || cast.Action != action) return;
             Casts.Remove(player);
             if (!StillCasting(player, monsterId, monster, cast) || InGracePeriod(player)) return;
-            await LandHook(player, monsterId, monster, entry.Attack, cast);
+            await LandHook(player, monsterId, monster, MonsterFrenzyAttackDamage(monster, entry.Attack), cast);
         });
     }
 
@@ -85,16 +91,19 @@ static class BrutusHookPolish
         double rx = target.X - cast.BossFrom.X, ry = target.Y - cast.BossFrom.Y;
         if (rx * dx + ry * dy < 0) return;
         if (Math.Abs(rx * dy - ry * dx) > LateralEscape) return;
+        if (!MinionHasClearShot(player, boss, target, targetRadius: 1)) return;
         if (ServerTrace.Skills)
             Console.WriteLine($"[gateway] {player.Connection.Remote} Brutus hook lands on the player at ({target.X},{target.Y})");
-        await MonsterDetachedAreaHit(player, monsterId, monster, attack with { Use = null, NoContact = false },
-            target, HitRadius, player.NextActionSequence(), () => StillCasting(player, monsterId, monster, cast));
-        // The hit can kill, retire, move or re-enter the player: every later step re-checks the same conditions, and the
-        // clock is taken again because the hit's own wait moved it.
-        if (!StillCasting(player, monsterId, monster, cast) || InGracePeriod(player)) return;
+        bool landed = await MonsterDetachedAreaHit(player, monsterId, monster, attack with { Use = null, NoContact = false },
+            target, HitRadius, player.NextActionSequence(), () => StillCasting(player, monsterId, monster, cast),
+            pathFrom: null, reaveFrom: null, hitOnce: null);
+        // Only a landed hit pulls; an evaded or out-of-radius miss must not stun or drag.
+        if (!landed || !StillCasting(player, monsterId, monster, cast) || InGracePeriod(player)) return;
         now = AreaTime(player);
         boss = monster.Walk.Position(now);
         target = player.Walk.Position(now);
+        // Already within melee pull distance (e.g. dashed in during windup): keep the hit without pushing backward.
+        if (Dist(boss, target) <= PullDistance) return;
         // Drag instead of snapping: hit recovery keeps movement off the player, and the client gets the same recovery
         // packet the engine sends for a stunning hit, so its own prediction stops walking too.
         var pull = RingSpot(player, boss, Math.Atan2(target.Y - boss.Y, target.X - boss.X), PullDistance);
@@ -116,19 +125,30 @@ static class BrutusHookPolish
         monster.Walk.Cancel(now);
         monster.BusyUntil = Math.Max(monster.BusyUntil, now + hold + 0.1);
         bool stopped = false;
+        var prev = target;
         for (int step = 1; step <= steps; step++)
         {
             int index = step;
             double when = index * stepSeconds + (index > steps / 2 ? pause : 0);
             SendAfter(player, when, async () =>
             {
-                if (stopped || !StillCasting(player, monsterId, monster, cast)
-                    || !player.ProjectileActive(cast.Epoch) || InGracePeriod(player)) { stopped = true; return; }
+                if (stopped || !StillCasting(player, monsterId, monster, cast) || InGracePeriod(player))
+                {
+                    stopped = true;
+                    return;
+                }
                 double part = (double)index / steps;
                 int x = (int)Math.Round(target.X + (pull.X - target.X) * part);
                 int y = (int)Math.Round(target.Y + (pull.Y - target.Y) * part);
-                // A wall, a blocker or a barrier stops the chain: it holds the last walkable cell it reached.
-                if (!player.Layout.WalkableFor(x, y, 1) || player.Barrier.Contains((x, y))) { stopped = true; return; }
+                // Trace every cell between steps so multi-cell drags cannot tunnel across thin walls or quest barriers.
+                if (ProjectileGeometry.TraceGrid(new(prev.X, prev.Y), new(x, y),
+                    (cx, cy) => (cx != prev.X || cy != prev.Y)
+                        && (!player.Layout.WalkableFor(cx, cy, 1) || player.Barrier.Contains((cx, cy)))) is not null)
+                {
+                    stopped = true;
+                    return;
+                }
+                prev = (x, y);
                 player.Walk.Teleport(x, y, AreaTime(player));
                 await SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, x, y), null);
             });
@@ -145,5 +165,6 @@ static class BrutusHookPolish
     static bool StillCasting(Player player, uint monsterId, SpawnedMonster monster, Cast cast) =>
         CanAct(player, monsterId, monster)
         && player.ProjectileActive(cast.Epoch)
-        && MonsterActionCurrent(player, monsterId, monster, cast.Action);
+        && MonsterActionCurrent(player, monsterId, monster, cast.Action)
+        && MonsterActionFactor(monster, AreaTime(player)) > 0;
 }

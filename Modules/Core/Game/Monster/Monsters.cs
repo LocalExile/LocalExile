@@ -3207,16 +3207,16 @@ public static partial class Game
         (int X, int Y)? pathFrom = null, (int X, int Y)? reaveFrom = null) =>
         MonsterDetachedAreaHit(player, id, m, a, aim, radius, sequence, still, pathFrom, reaveFrom, hitOnce: null);
 
-    static async Task MonsterDetachedAreaHit(Player player,
+    internal static async Task<bool> MonsterDetachedAreaHit(Player player,
         uint id, SpawnedMonster m, MonsterAttack a, (int X, int Y) aim, double radius, ushort sequence, Func<bool> still,
         (int X, int Y)? pathFrom, (int X, int Y)? reaveFrom, HashSet<uint>? hitOnce)
     {
         if (a.Damage.IsZero)
         {
-            if (!still()) return;
+            if (!still()) return false;
             await MonsterAreaDebuffs(player, id, a, aim, radius);
             await LeaveSkillGround(player, id, a, aim);
-            return;
+            return false;
         }
         MonsterHitOutcome? outcome = null;
         await SendWorldRecord(player, id, [], $"0x01af monster 0x{id:x} ({m.Label}) area hit on the player",
@@ -3231,6 +3231,7 @@ public static partial class Game
             });
         if (outcome is not null) await PresentMonsterHit(player, id, outcome);
         if (still()) await LeaveSkillGround(player, id, a, aim);
+        return outcome is not null;
     }
 
     /// <summary>A skill that deals no damage (Wither): the player standing in its area at its contact gets its debuffs,
@@ -4142,7 +4143,7 @@ public static partial class Game
             : seconds * Math.Max(.1, 1 + baseline / 100d) / Math.Max(.1, 1 + (baseline + bonus) / 100d);
     }
 
-    static MonsterAttack MonsterFrenzyAttackDamage(SpawnedMonster monster, MonsterAttack attack)
+    internal static MonsterAttack MonsterFrenzyAttackDamage(SpawnedMonster monster, MonsterAttack attack)
     {
         if (attack.FrenzyPhysicalDamagePerCharge == 0 || MonsterChargesOf(monster).Frenzy is not (> 0 and var charges))
             return attack;
