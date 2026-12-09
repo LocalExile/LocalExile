@@ -449,7 +449,7 @@ public static partial class Game
     {
         timing.LastIcePatch = at;
         if (timing.ChillStats is { } stats)
-            PlaceSkillChillingGroundLocked(player, at, CycloneIceRadius, 2.5, stats);
+            PlaceSkillChillingGroundLocked(player, at, CycloneIceRadius, 2.5, stats, proxy: true);
         else AddChilledGroundLocked(player, at, now + 2.5, CycloneIceRadius,
             "Metadata/Effects/Spells/ground_effects_v3/chilled/chilled_grd.ao");
     }
@@ -529,7 +529,7 @@ public static partial class Game
         return walkableFallback ?? target;
     }
 
-    static bool MinionHasClearShot(Player player, (int X, int Y) from, (int X, int Y) to, int targetRadius)
+    internal static bool MinionHasClearShot(Player player, (int X, int Y) from, (int X, int Y) to, int targetRadius)
     {
         if (from == to) return true;
         double dx = to.X - from.X, dy = to.Y - from.Y;

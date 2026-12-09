@@ -282,7 +282,8 @@ public static partial class Game
                 key => monster.Effects[key], stated: null, coldTakenFromChill: ChillingAreaIncreasesColdTaken(zone.ColdStats), owner: 0);
             if (applied is not null)
             {
-                zone.Chilled.Add(monster);
+                if (zone.Chilled.Add(monster))
+                    RecoverLifeOnNewChillLocked(zone.Owner, monster, applied);
                 zone.Owner.RecentEvents.Record(StatConditions.ChilledEnemy, now);
             }
             else zone.Chilled.Remove(monster);

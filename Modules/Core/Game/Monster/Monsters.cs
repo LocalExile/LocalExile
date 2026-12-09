@@ -2403,6 +2403,9 @@ public static partial class Game
 // A clip-only action (a dev command's NoContact) lands nothing: its hit or area belongs to the caller, which
         // sends it on its own clock. A zero-damage contact here would only play the clip's hit effect.
         if (a.NoContact) return true;
+        // A module that owns this contact lands the hit itself; returning here still runs the swing's normal completion
+        // (a clip-only action would leave the AI cadence waiting).
+        if (MonsterKitHooks.HasContactOwners && MonsterKitHooks.OwnsContact(player, id, m, a)) return false;
         if (a.Effect == TempleScholarIncinerate && a.Projectile is not null)
         {
             using (ProjectileMutation(player))
@@ -2576,13 +2579,22 @@ public static partial class Game
             // the rest around it, and each strikes again while its art stands.
             if (a.Effect is int strikeEffect && BossMoves.StrikeOf(SkillsFor(player), strikeEffect, m.Level) is { } many)
             {
-                List<(int X, int Y)> spots = [areaAim, .. BossMoves.StrikeSpots(areaAim, many.Count - 1, many.Spread, AreaRng(player), player.Layout, player.Barrier)];
-                foreach (var spot in spots)
+                var rings = BossMoves.RingsOf(SkillsFor(player).EffectId(strikeEffect));
+                List<(int X, int Y)> otherSpots = rings is not null
+                    ? BossMoves.RingSpots(areaAim, rings, player.Layout, player.Barrier)
+                    : BossMoves.StrikeSpots(areaAim, many.Count - 1, many.Spread, AreaRng(player), player.Layout, player.Barrier);
+                List<(int X, int Y)> spots = [areaAim, .. otherSpots];
+                for (int i = 0; i < spots.Count; i++)
                 {
-                    await PlaceMonsterMarker(player, id, m, a, strike, spot);
+                    // The ring strikes of a ring layout (Brutus's spiked ground) are the field's own visual: only the
+                    // centre strike lands the damaging area, so a target inside the field takes one hit, not one per spike.
+                    var markerPayload = rings is not null && i > 0
+                        ? a with { Damage = DamagePacket.Empty, Debuffs = [], HitDebuffs = [], Ground = null }
+                        : a;
+                    await PlaceMonsterMarker(player, id, m, markerPayload, strike, spots[i]);
                     for (int pulse = 1; pulse <= many.Pulses; pulse++)
-                        await PlaceMonsterMarker(player, id, m, a,
-                            strike with { Seconds = strike.Seconds + pulse * many.Pulse, MarkerArt = null, ImpactArt = null }, spot);
+                        await PlaceMonsterMarker(player, id, m, markerPayload,
+                            strike with { Seconds = strike.Seconds + pulse * many.Pulse, MarkerArt = null, ImpactArt = null }, spots[i]);
                 }
                 return false;
             }
@@ -2643,7 +2655,7 @@ public static partial class Game
                 }
                 return false;
             }
-            if (a.Effect == DwellerGroundSlamEffect)
+            if (a.Effect is DwellerGroundSlamEffect or BossKits.BrutusGroundSlamEffect)
             {
                 await DwellerGroundSlam(player, id, m, a, action, seq, beamOrigin, beamAim);
                 return false;
@@ -2696,7 +2708,7 @@ public static partial class Game
     static async Task DwellerGroundSlam(Player player, uint id, SpawnedMonster monster, MonsterAttack attack, int action,
         ushort sequence, (int X, int Y) origin, (int X, int Y) aim)
     {
-        var stats = NativeMonsterSkillStats(SkillsFor(player), DwellerGroundSlamEffect, monster.Level);
+        var stats = NativeMonsterSkillStats(SkillsFor(player), attack.Effect ?? DwellerGroundSlamEffect, monster.Level);
         int Get(uint key) => NativeMonsterStat(stats, key);
         int radius = (int)Math.Round(attack.AreaRadius * monster.Effects.AreaScaleFactor);
         double length = GroundSlamWave.Length(radius, Get(Stat.ActiveSkillBaseRadiusPlus));
@@ -3202,16 +3214,16 @@ public static partial class Game
         (int X, int Y)? pathFrom = null, (int X, int Y)? reaveFrom = null) =>
         MonsterDetachedAreaHit(player, id, m, a, aim, radius, sequence, still, pathFrom, reaveFrom, hitOnce: null);
 
-    static async Task MonsterDetachedAreaHit(Player player,
+    internal static async Task<bool> MonsterDetachedAreaHit(Player player,
         uint id, SpawnedMonster m, MonsterAttack a, (int X, int Y) aim, double radius, ushort sequence, Func<bool> still,
         (int X, int Y)? pathFrom, (int X, int Y)? reaveFrom, HashSet<uint>? hitOnce)
     {
         if (a.Damage.IsZero)
         {
-            if (!still()) return;
+            if (!still()) return false;
             await MonsterAreaDebuffs(player, id, a, aim, radius);
             await LeaveSkillGround(player, id, a, aim);
-            return;
+            return false;
         }
         MonsterHitOutcome? outcome = null;
         await SendWorldRecord(player, id, [], $"0x01af monster 0x{id:x} ({m.Label}) area hit on the player",
@@ -3226,6 +3238,7 @@ public static partial class Game
             });
         if (outcome is not null) await PresentMonsterHit(player, id, outcome);
         if (still()) await LeaveSkillGround(player, id, a, aim);
+        return outcome is not null;
     }
 
     /// <summary>A skill that deals no damage (Wither): the player standing in its area at its contact gets its debuffs,
@@ -4185,7 +4198,7 @@ public static partial class Game
             : seconds * Math.Max(.1, 1 + baseline / 100d) / Math.Max(.1, 1 + (baseline + bonus) / 100d);
     }
 
-    static MonsterAttack MonsterFrenzyAttackDamage(SpawnedMonster monster, MonsterAttack attack)
+    internal static MonsterAttack MonsterFrenzyAttackDamage(SpawnedMonster monster, MonsterAttack attack)
     {
         if (attack.FrenzyPhysicalDamagePerCharge == 0 || MonsterChargesOf(monster).Frenzy is not (> 0 and var charges))
             return attack;

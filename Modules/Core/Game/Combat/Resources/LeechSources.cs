@@ -12,6 +12,7 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
     public bool WeaponLifeLeechInstant { get; init; }
     public int InstantLeechPerEnemyPower { get; init; }
     public int LifeOnBlindedHit { get; init; }
+    public int ChanceToGain200LifeOnAttackHit { get; init; }
     public int LifeLeechVsBleeding { get; init; }
     public int LifeLeechOnAttackCritical { get; init; }
     public int LifeAndManaLeechAfterKill { get; init; }
@@ -24,6 +25,7 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
     public int EnergyShieldLeechFromSpellPerCurse { get; init; }
     public int LifeOnBleedingHit { get; init; }
     public int LifeOnIgnitedHit { get; init; }
+    public int LifeOnElementalAilmentHit { get; init; }
     public (int Life, int Mana) GainOnCursedAttackHit { get; init; }
     // Life, Mana and Energy Shield gained per enemy hit, instantly: "Gain X Life per Enemy Hit with Attacks" and a
     // weapon's local "Grants X Life per Enemy Hit". The aura-conditioned jewel stats apply to attacks and spells.
@@ -91,6 +93,7 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
             Attack = attack, Spell = spell, GainOnHit = gain, OverkillLifePct = Math.Max(0, get(Stat.LifeLeechOnOverkillDamagePct)),
             WeaponLifeLeechInstant = attack && Local(Stat.LocalLifeLeechIsInstant) != 0,
             InstantLeechPerEnemyPower = attack ? Local(Stat.HitsHaveLeechPctIsInstantPerMonsterPower) : 0,
+            ChanceToGain200LifeOnAttackHit = attack ? get(Stat.ChanceToGain200LifeOnHitWithAttacksPct) : 0,
             LifeOnBlindedHit = attack ? Math.Max(0, Local(Stat.LocalLifeGainPerTargetVsBlindedEnemies)) : 0,
             LifeLeechVsBleeding = attack ? Math.Max(0, get(Stat.LifeLeechFromAttackDamagePermyriadVsBleedingEnemies)) : 0,
             LifeLeechOnAttackCritical = attack ? Math.Max(0, get(Stat.AttackCriticalStrikeDamageLifeLeechPermyriad)) : 0,
@@ -104,6 +107,8 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
             EnergyShieldLeechFromSpellPerCurse = spell ? Math.Max(0, get(Stat.EnergyShieldLeechFromSpellDamagePermyriadPerCurseOnEnemy)) : 0,
             LifeOnBleedingHit = Math.Max(0, get(Stat.LifeGainedOnBleedingEnemyHit)),
             LifeOnIgnitedHit = attack ? Math.Max(0, get(Stat.LifeGainOnIgnitedEnemyHit)) : 0,
+            LifeOnElementalAilmentHit = attack ? Positive(get(Stat.LifeGainedOnHitPerEnemyStatusAilment))
+                : spell ? Positive(get(Stat.LifeGainedOnSpellHitPerEnemyStatusAilment)) : 0,
             GainOnCursedAttackHit = attack ? (Positive(get(Stat.LifeGainedOnAttackHitVsCursedEnemies)),
                 Positive(get(Stat.ManaGainedOnAttackHitVsCursedEnemies))) : default,
         };

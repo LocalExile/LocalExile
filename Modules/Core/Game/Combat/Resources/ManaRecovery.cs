@@ -237,12 +237,17 @@ public sealed class ManaRecoupState(UtilityFlasks.Effects? manaRestrictions)
 
     public void Hit(double now, int damage, int percent, double seconds, double recoveryRate)
     {
+        if (damage <= 0 || percent <= 0) { Integrate(now); return; }
+        RecoverOver(now, damage * (decimal)percent / 100m, seconds, recoveryRate);
+    }
+
+    internal void RecoverOver(double now, decimal amount, double seconds, double recoveryRate)
+    {
         Integrate(now);
-        if (damage <= 0 || percent <= 0 || !(seconds > 0) || !double.IsFinite(seconds)
+        if (amount <= 0 || !(seconds > 0) || !double.IsFinite(seconds)
             || !(recoveryRate > 0) || !double.IsFinite(recoveryRate)) return;
-        decimal total = damage * (decimal)percent / 100m * (decimal)recoveryRate;
-        if (total > 0)
-            recoup.Add(new(now + seconds, total / (decimal)seconds, total));
+        decimal total = amount * (decimal)recoveryRate;
+        if (total > 0) recoup.Add(new(now + seconds, total / (decimal)seconds, total));
     }
     void Integrate(double now)
     {
