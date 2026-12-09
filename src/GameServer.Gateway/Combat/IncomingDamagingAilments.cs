@@ -368,20 +368,36 @@ public sealed class IncomingDamagingAilments
                 bool divineFlesh = get(Stat.KeystoneDivineFlesh) != 0;
                 bool protectsMana = !divineFlesh
                     && (get(Stat.VirtualEnergyShieldProtectsMana) != 0 || get(Stat.KeystoneEldritchBattery) != 0);
+                shield.ProtectsMana = protectsMana;
                 int bleedBypass = divineFlesh || protectsMana
                     ? 100
                     : ActorScale.Saturate((long)get(IncomingResourceDefences.BypassStat)
                         + get(Stat.PctPhysicalDamageBypassesEnergyShield));
-                life += IncomingResourceDefences.DamageOverTime(shield, bleedRaw,
+                int bleedLife = IncomingResourceDefences.DamageOverTime(shield, bleedRaw,
                     bleedBypass, until, ref nonChaosBypassCarry);
+                if (!protectsMana && bleedLife > 0) shield.Interrupt(until);
+                life += bleedLife;
             }
         }
         if (poisonRaw > 0)
-            life += damageChaos is not null
-                ? damageChaos(poisonRaw, until)
-                : IncomingResourceDefences.DamageOverTime(shield, poisonRaw,
-                    get(Stat.ChaosDamageDoesNotBypassEnergyShield) != 0 ? 0 : 100,
-                    until, ref chaosBypassCarry);
+        {
+            if (damageChaos is not null)
+                life += damageChaos(poisonRaw, until);
+            else
+            {
+                bool divineFlesh = get(Stat.KeystoneDivineFlesh) != 0;
+                bool protectsMana = !divineFlesh
+                    && (get(Stat.VirtualEnergyShieldProtectsMana) != 0 || get(Stat.KeystoneEldritchBattery) != 0);
+                shield.ProtectsMana = protectsMana;
+                int poisonBypass = divineFlesh || protectsMana
+                    ? 100
+                    : get(Stat.ChaosDamageDoesNotBypassEnergyShield) != 0 ? 0 : 100;
+                int poisonLife = IncomingResourceDefences.DamageOverTime(shield, poisonRaw,
+                    poisonBypass, until, ref chaosBypassCarry);
+                if (!protectsMana && poisonLife > 0) shield.Interrupt(until);
+                life += poisonLife;
+            }
+        }
         return (int)Math.Min(int.MaxValue, life);
     }
 

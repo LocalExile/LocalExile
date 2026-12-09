@@ -162,8 +162,11 @@ public static partial class Game
         double rate = pacify ? 1 : RecipientEffectTime.Rate(5, n => recipientEffects[n], temporalChains);
         seconds *= Math.Max(0, 1 + Own(Stat.HextouchSupportCurseDurationPlusPctFinal) / 100d);
         uint caster = casterId ?? auraSource ?? player.Id;
-        uint limitOwner = casterId is null || additionalCapacity > 0 ? player.Id : caster;
-        uint ownerPlayerId = casterId is null && auraSource is null ? player.Id : 0;
+        bool ownPlayerCaster = casterId is null || casterId == player.Id;
+        uint limitOwner = ownPlayerCaster || additionalCapacity > 0
+            || casterId is uint cid && IsOwnedPlayerMinionEmitter(player, cid)
+            ? player.Id : caster;
+        uint ownerPlayerId = ownPlayerCaster && auraSource is null ? player.Id : 0;
         var skillSource = !aura && ownerPlayerId != 0 && skill != 0 && transferred is null
             ? CurrentPlayerSkillSourceLocked(player, skill)
             : null;
@@ -721,6 +724,11 @@ public static partial class Game
         foreach (var (id, m) in area.Monsters) RemovePlayerCursesOnMonsterLocked(player, id, m, allOwned);
         foreach (var (id, m) in area.DormantMonsters) RemovePlayerCursesOnMonsterLocked(player, id, m, allOwned);
     }
+
+    static bool IsOwnedPlayerMinionEmitter(Player player, uint id) =>
+        player.Golems.All.ContainsKey(id)
+        || player.Reservations.Fighters.ContainsKey(id)
+        || player.Summons.Fighters.ContainsKey(id);
 
     static bool HasActiveCurseAura(CurseAura[] auras, ushort skill, Func<ushort, bool> inAura)
     {
