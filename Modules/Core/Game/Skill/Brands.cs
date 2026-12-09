@@ -873,7 +873,7 @@ public static partial class Game
                     if (ReferenceEquals(m, kill.Monster) || m is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false })
                         continue;
                     if (Dist(m.Walk.Position(now), kill.At) > 22) continue;
-                    var packet = DamagePacket.Of(DamageType.Chaos, chaosDmg, chaosDmg);
+                    var packet = m.Effects.IsImmuneTo(DamageType.Chaos) ? DamagePacket.Empty : DamagePacket.Of(DamageType.Chaos, chaosDmg, chaosDmg);
                     var mitigated = DamageModel.Mitigate(packet, type => MonsterHitResistance(m, type, default, now));
                     int chaos = (int)Math.Floor(mitigated.Components.Sum(c => c.Range.Min) * MonsterDamageTaken(m, false, now, false, true, true));
                     int physical = PoachersAddedPhysical(m, now).Roll(AreaRng(player));
@@ -1653,7 +1653,8 @@ public static partial class Game
             double total = vis.WintertideCarry + pending;
             int damage = (int)Math.Min(int.MaxValue, Math.Floor(total));
             vis.WintertideCarry = total - damage;
-            if (damage <= 0 || ApplyMonsterIndirectDamageLocked(player, m, damage, allyAt: m.Walk.Position(now)) is not { } hit) continue;
+            if (damage <= 0 || ApplyMonsterIndirectDamageLocked(player, m, damage, allyAt: m.Walk.Position(now),
+                damageOverTimeType: DamageType.Cold) is not { } hit) continue;
             if (hit.StageStarts) { CommitBossStage(player, id, m, now); hit = hit with { StageStarts = false }; }
             CommitAcceptedHitLocked(player, id, m, hit, damage, now, "Wintertide Brand", playerKill: true, damageOverTime: true);
         }
@@ -1690,7 +1691,8 @@ public static partial class Game
                 bytes.World(id, InstanceEntities.AddBuff(id, end.BuffInstance, WintertideSecondaryBuffRow, player.Id,
                     u68: BitConverter.SingleToUInt32Bits((float)Math.Max(0.1, end.Until - now))));
             }
-            if (damage <= 0 || ApplyMonsterIndirectDamageLocked(player, m, damage, allyAt: m.Walk.Position(now)) is not { } hit) continue;
+            if (damage <= 0 || ApplyMonsterIndirectDamageLocked(player, m, damage, allyAt: m.Walk.Position(now),
+                damageOverTimeType: DamageType.Cold) is not { } hit) continue;
             if (hit.StageStarts) { CommitBossStage(player, id, m, now); hit = hit with { StageStarts = false }; }
             CommitAcceptedHitLocked(player, id, m, hit, damage, now, "Wintertide's End", playerKill: true, damageOverTime: true);
         }
@@ -1964,7 +1966,7 @@ public static partial class Game
         int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: true, now, damage, takenRules);
         if (ApplyMonsterHitCoreLocked(player, m, damage, null, null, allyAt: placement?.Device.At,
                 cull: placement is null ? Cull.Of(playerStats, gem.Stats, critical, spell: true) : default, cullPlayer: playerStats,
-                chaosDamage: chaosDamage, critical: critical)
+                chaosDamage: chaosDamage, critical: critical, breakdown: mitigated)
             is not { } applied) return;
         if (applied.StageStarts) { CommitBossStage(player, monsterId, m, now); applied = applied with { StageStarts = false }; }
 
