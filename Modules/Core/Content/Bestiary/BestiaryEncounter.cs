@@ -6,8 +6,8 @@ namespace GameServer.Modules.Bestiary;
 
 /// <summary>
 /// Einhar's Bestiary mission in an area instance: the red beast placed away from the packs with its minions walking in once a
-/// character is close, the yellow beasts, Einhar arriving when a beast is first brought low, the capture of each beast at its
-/// kill, and Einhar leaving after the last. The mission belongs to the instance (<see cref="BestiaryRun"/> and its
+/// character is close, the yellow beasts, Einhar arriving when a beast is first brought low, his net on each beast that falls
+/// to 1 life (it cannot die) and its capture 1.8 s later, and Einhar leaving after the last. The mission belongs to the instance (<see cref="BestiaryRun"/> and its
 /// <see cref="Live"/> part): it is placed once when the area is populated, every player in the instance sees and drives the
 /// same one, and it ends with the instance, not with a player leaving. The monsters and Einhar are the instance's own.
 /// </summary>
@@ -44,6 +44,11 @@ public sealed partial class BestiaryEncounter
     public const int ArrivalLifePercent = 50;
     /// <summary>One frame at 30 fps.</summary>
     public const double FrameSeconds = 1.0 / 30;
+    /// <summary>A mission beast cannot die (poewiki Bestiary: "Beasts cannot be killed directly in areas outside of the
+    /// Menagerie"): its life stops at 1 and Einhar nets it. Official capture 2026-12-09 20:42: the harpoon, the capture and
+    /// the beast's loot come 1.8 s after the net starts (323.629 → 325.446, 326.046 → 327.864) and the beast is removed
+    /// 6.8 s after it (330.429, 332.846).</summary>
+    public const double NetSeconds = 1.8, NetRemoveSeconds = 6.8;
 
     /// <summary>The instance's mission with what it needs to run: Einhar, the wave and the effects up.</summary>
     internal sealed class Live(BestiaryRun run, Random rng)
@@ -59,6 +64,17 @@ public sealed partial class BestiaryEncounter
         public double KeptAt;
         public double? CompletedAt;
         public readonly List<(uint Id, double RemoveAt)> Effects = [];
+        /// <summary>Netted beasts by id: when the net started (<see cref="Clock"/>), who brought it to 1 life, whether the
+        /// capture was committed. Not saved: after a module reload a beast held at 1 life is netted again (ArmNet), and a
+        /// captured beast still standing gets a committed net back (AdvanceNets).</summary>
+        public readonly Dictionary<uint, Net> Nets = [];
+    }
+
+    internal sealed class Net(double start, uint killerId)
+    {
+        public readonly double Start = start;
+        public readonly uint KillerId = killerId;
+        public bool Committed;
     }
 
     internal sealed class RedWave(BestiaryTables.RedKind kind, uint beastId, (int X, int Y) cell, int seed)
@@ -81,6 +97,9 @@ public sealed partial class BestiaryEncounter
     public void Clear()
     {
         stopped = true;
+        // An unloaded module's net must not catch a later lethal hit.
+        foreach (var (body, _) in Armed)
+            body.OnFirstLethal = null;
         foreach (var entry in lives)
             lock (entry.Value.Gate)
             {
@@ -216,6 +235,7 @@ public sealed partial class BestiaryEncounter
                 || player.Area.DormantMonsters.TryGetValue(id, out body)))
             {
                 run.Add(id, body, red);
+                ArmNet(player.Area, live, id, body);
                 if (rageStacks > 0) player.Area.Buffs.Set(id, new(2426, id, Stacks: (ushort)rageStacks));
             }
         }
@@ -280,9 +300,11 @@ public sealed partial class BestiaryEncounter
         if (live.Clock - live.KeptAt >= 1) Keep(player.Instance, live);
         var run = live.Run;
         await ExpireEffects(player, live);
+        // Nets keep their clock after Einhar leaves: the last beast is removed 6.8 s after its net, Einhar leaves 4 s after its capture.
+        await AdvanceNets(player, live);
         if (live.Left)
         {
-            lock (live.Gate) if (!live.EinharArriving && live.Effects.Count == 0) live.Done = true;
+            lock (live.Gate) if (!live.EinharArriving && live.Effects.Count == 0 && live.Nets.Count == 0) live.Done = true;
             return;
         }
         double now = AreaTime(player);
@@ -304,6 +326,7 @@ public sealed partial class BestiaryEncounter
                 if (player.Area.Monsters.GetValueOrDefault(beast.Id) is { } body)
                 {
                     if (!ReferenceEquals(beast.Body, body)) run.Bind(beast.Id, body);
+                    ArmNet(player.Area, live, beast.Id, body);
                     if ((body.Dead || body.Life == 0) && !body.NoRewards)
                     {
                         BestiaryRun.Capture? capture;
@@ -413,6 +436,97 @@ public sealed partial class BestiaryEncounter
         einhar.Walk.Teleport(near.X, near.Y, now);
         await SendWorldRecord(player, id, InstanceProtocol.Teleport(id, near.X, near.Y),
             $"0x01b7 Einhar teleports to ({near.X}, {near.Y})");
+    }
+
+    // ---- the net ------------------------------------------------------------------------------------------------
+
+    static readonly ConditionalWeakTable<SpawnedMonster, Live> Armed = new();
+
+    /// <summary>Arms a mission beast once (it replaces a Final Gasp arming: a beast never dies before its capture): the first
+    /// damage that would kill it, of any kind, leaves it at 1 life and starts Einhar's net (<see cref="Netted"/>). A beast
+    /// found held at 1 life with no net (a module reload mid-net) is netted again.</summary>
+    static void ArmNet(GameArea area, Live live, uint id, SpawnedMonster body)
+    {
+        if (body.Dead || body.Life == 0 || Armed.TryGetValue(body, out var armedFor) && ReferenceEquals(armedFor, live)) return;
+        Armed.AddOrUpdate(body, live);
+        lock (live.Gate)
+            if (live.Nets.ContainsKey(id)) return;
+        if (body.DamageImmune && body.Life <= 1) Netted(area, live, id, body);
+        else body.OnFirstLethal = m => Netted(area, live, id, m);
+    }
+
+    // In the area's frame, under the hit's lock (TakeDamageLocked's OnFirstLethal): the beast is at 1 life already. It is
+    // held where it stands, damage-immune, until the capture.
+    static void Netted(GameArea area, Live live, uint id, SpawnedMonster m)
+    {
+        double now = area.Time;
+        uint killer = m.LastHitBy is { Closed: false, LeavingArea: false } by && ReferenceEquals(by.Area, area) ? by.Id : 0;
+        m.DamageImmune = true;
+        var at = m.Walk.Position(now);
+        m.Walk.Order(at.X, at.Y, now);
+        m.LastTarget = null;
+        m.BusyUntil = double.PositiveInfinity;
+        m.ActionGeneration++;
+        lock (live.Gate) live.Nets.TryAdd(id, new Net(live.Clock, killer));
+        Console.WriteLine($"[bestiary] {m.Label} 0x{id:x} netted at 1 life");
+    }
+
+    /// <summary>The nets' clock: at <see cref="NetSeconds"/> the beast's kill commit (loot, experience, the capture and its
+    /// harpoon through <see cref="Killed"/>) without a death on the clients, at <see cref="NetRemoveSeconds"/> its removal.</summary>
+    async Task AdvanceNets(Player player, Live live)
+    {
+        List<(uint Id, Net Net, bool Remove)> due = [];
+        lock (live.Gate)
+        {
+            // A reload between a capture and its removal lost the net: the body, dead without a death shown, still stands.
+            foreach (var beast in live.Run.Beasts)
+                if (beast.Captured && player.Area.Monsters.GetValueOrDefault(beast.Id) is { Dead: true, DamageImmune: true })
+                    live.Nets.TryAdd(beast.Id, new Net(live.Clock - NetSeconds, 0) { Committed = true });
+            foreach (var (id, net) in live.Nets)
+                if (!net.Committed && live.Clock - net.Start >= NetSeconds) { net.Committed = true; due.Add((id, net, false)); }
+                else if (net.Committed && live.Clock - net.Start >= NetRemoveSeconds) due.Add((id, net, true));
+            foreach (var (id, _, remove) in due)
+                if (remove) live.Nets.Remove(id);
+        }
+        foreach (var (id, net, remove) in due)
+            if (remove) await RemoveNetted(player, id);
+            else await CommitNet(player, id, net.KillerId);
+    }
+
+    // The same commit a lethal hit reaches (lethal state captured, life 0, MonsterKilled), as Final Gasp's end, except the
+    // clients get no life 0: the official beast never plays a death, it stays netted until it is removed.
+    // shortcut: the capture is always the netting player's own kill (their on-kill effects), even when a minion, totem, trap
+    // or DoT netted it; Final Gasp's owned-kill marks would fix that if retail shows otherwise.
+    static async Task CommitNet(Player runner, uint id, uint killerId)
+    {
+        var area = runner.Area;
+        if (area.Monsters.GetValueOrDefault(id) is not { Dead: false } m) return;
+        var killer = killerId == 0 ? runner : Clients(runner).FirstOrDefault(c => c.Id == killerId && ReferenceEquals(c.Area, area)) ?? runner;
+        using (global::Game.ProjectileMutation(killer))
+        {
+            if (!global::Game.CurrentGameWork || m.Dead || area.Monsters.GetValueOrDefault(id) != m) return;
+            global::Game.CaptureLethalStateLocked(killer, m);
+            m.Life = 0;
+            m.Aggro = false;
+            m.Dead = true;
+            m.ActionGeneration++;
+            global::Game.CleanupDeadMonsterLocked(area, id, m);
+            global::Game.CollectVaalSoulAtDeathLocked(killer, m);
+        }
+        global::Game.SetStats(killer, id, [(Stat.HideMiniLifeBar, 1)]);
+        Console.WriteLine($"[bestiary] {m.Label} 0x{id:x} captured by the net");
+        await global::Game.MonsterKilled(killer, id, m, byHit: false);
+    }
+
+    static async Task RemoveNetted(Player player, uint id)
+    {
+        var area = player.Area;
+        if (area.Monsters.GetValueOrDefault(id) is not { Dead: true } m) return;
+        area.Monsters.Remove(id);
+        player.Instance?.World.MonsterOrigins.TryRemove(id, out _);
+        player.ReleaseCorpseBody(id, m);
+        foreach (var peer in player.Frames.Players()) peer.ReleaseCorpseBody(id, m);
+        await SendWorldRemoval(player, id, $"0x02bd monster 0x{id:x} ({m.Label}) taken by Einhar's net");
     }
 
     // ---- the kills -----------------------------------------------------------------------------------------------
