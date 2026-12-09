@@ -437,7 +437,6 @@ public static class ExpeditionBosses
 
     static async Task OnPlayerEnteredAsync(Player player)
     {
-        ShownObjects.Remove(player);
         if (!IsBossHostArea(player)) return;
         await EnsureBuiltAndPresentAsync(player);
     }
@@ -464,12 +463,12 @@ public static class ExpeditionBosses
                 if (olroth.DannigIsNpcProp && olroth.DannigId != 0
                     && ObjectDefs.TryGetValue(OlrothDannigFallbackNpcType, out var dannigDef)
                     && QuestObject.CanSerialize(dannigDef.Components)
-                    && ShownObjects.GetOrCreateValue(player).Add(olroth.DannigId)
-                    && !player.Area.Objects.Has(olroth.DannigId))
+                    && !HasObject(player, olroth.DannigId))
                 {
                     var spot = WalkableNear(player, (olroth.DannigX, olroth.DannigY));
                     var obj = new QuestObject(spot.X, spot.Y, dannigDef.Components, Rotation: 0f) { Awake = true };
                     byte[] blob = InstanceEntities.CreateObject(olroth.DannigId, InstanceEntities.ObjectTypeHash(OlrothDannigFallbackNpcType), obj.Blob());
+                    ShownObjects.GetOrCreateValue(player).Add(olroth.DannigId);
                     await SendWorldCreate(player, olroth.DannigId, () => blob, $"Olroth arena Dannig 0x{olroth.DannigId:x}", wake: false, awaitBirth: false);
                 }
             }
@@ -807,22 +806,22 @@ public static class ExpeditionBosses
                     || Dist((x, y), (surface.Dispenser.X, surface.Dispenser.Y)) <= reach + 15;
                 if (!hitsRoom) continue;
 
+                if (!await SpawnSurfaceBossLocked(player, state, surface)) continue;
                 surface.Unearthed = true;
                 surface.Dispenser.Blocked = false;
                 surface.Dispenser.States["expedition_detonated"] = 1;
                 if (surface.Kind == "Vorana")
                     surface.Dispenser.States["vorana_explode"] = 1;
-
+                Save(player, state);
                 await BroadcastPropUpdateLocked(player, surface.Dispenser, unblock: true);
-                await SpawnSurfaceBossLocked(player, state, surface);
-                dirty = true;
+                dirty = false;
             }
             if (dirty) Save(player, state);
         }
         finally { state.Gate.Release(); }
     }
 
-    static async Task SpawnSurfaceBossLocked(Player player, InstanceBosses state, SurfaceBossState surface)
+    static async Task<bool> SpawnSurfaceBossLocked(Player player, InstanceBosses state, SurfaceBossState surface)
     {
         bool isMedved = surface.Kind == "Medved";
         string varietyId = isMedved ? MedvedId : VoranaId;
@@ -843,7 +842,7 @@ public static class ExpeditionBosses
                 }
                 return obj;
             });
-        if (spawned is not var (bossId, boss)) return;
+        if (spawned is not var (bossId, boss)) return false;
 
         surface.BossId = bossId;
         boss.Aggro = true;
@@ -865,6 +864,7 @@ public static class ExpeditionBosses
             await BroadcastTellAsync(player, "Vorana, Last to Fall erupts from the shattered tomb!");
         }
         Console.WriteLine($"[expedition] boss: unearthed {surface.Kind} 0x{bossId:x} at ({surface.Dispenser.X}, {surface.Dispenser.Y}), level {state.Level}");
+        return true;
     }
 
     // ---- Object Presentation & Click Handling (Olroth 2-Click Dynamite/Detonator + Verisium Altar) -----------------
@@ -900,8 +900,9 @@ public static class ExpeditionBosses
             if (prop.Id == 0 || prop.Removed) continue;
             if (prop.Blocked)
                 player.SetObjectBlocker(prop.Id, prop.X, prop.Y, 12, false);
-            if (!shown.Add(prop.Id) || player.Area.Objects.Has(prop.Id)) continue;
+            if (HasObject(player, prop.Id)) continue;
             if (BuildPropCreatePacket(prop) is not { } blob) continue;
+            shown.Add(prop.Id);
             await SendWorldCreate(player, prop.Id, () => blob,
                 $"Expedition boss prop {prop.Type[(prop.Type.LastIndexOf('/') + 1)..]} 0x{prop.Id:x}",
                 wake: false, awaitBirth: false);
@@ -1120,35 +1121,27 @@ public static class ExpeditionBosses
         if (phase == 1) olroth.ChosenDetonator1Id = chosen.Id;
         else olroth.ChosenDetonator2Id = chosen.Id;
 
-        // Remove selectables so the solid placed detonator underneath is cleanly clickable.
+        // Commit every in-memory transition and persist before awaiting broadcasts so a socket drop cannot soft-lock Click 1.
+        var toRemoveIds = new List<uint>();
         foreach (var s in sels)
-            await BroadcastPropRemovalLocked(player, s);
-
-        // Hide unchosen detonator(s); turn chosen detonator + explosives + fuses solid (placed=2).
+            if (!s.Removed) { s.Removed = true; toRemoveIds.Add(s.Id); }
         foreach (var d in dets)
         {
-            if (d.Id == chosen.Id)
-            {
-                d.States["placed"] = 2;
-                await BroadcastPropUpdateLocked(player, d);
-            }
+            if (d.Id == chosen.Id) d.States["placed"] = 2;
             else
             {
                 d.States["abandoned"] = 1;
-                await BroadcastPropRemovalLocked(player, d);
+                if (!d.Removed) { d.Removed = true; toRemoveIds.Add(d.Id); }
             }
         }
-        foreach (var e in exps)
-        {
-            e.States["placed"] = 2;
-            await BroadcastPropUpdateLocked(player, e);
-        }
+        foreach (var e in exps) e.States["placed"] = 2;
+        var reanchoredFuses = new List<PropRecord>();
         foreach (var f in fuses)
         {
+            f.States["placed"] = 2;
             if (f.BeamFromId != chosen.Id)
             {
-                // Re-anchor fuse beam onto the chosen detonator (clicking the 2nd selectable removes dets[0]).
-                await BroadcastPropRemovalLocked(player, f);
+                if (!f.Removed && f.Id != 0) toRemoveIds.Add(f.Id);
                 f.Id = player.Instance.World.TakeObjectId();
                 f.Removed = false;
                 f.X = chosen.X;
@@ -1156,19 +1149,39 @@ public static class ExpeditionBosses
                 f.BeamFromId = chosen.Id;
                 f.BeamFromX = chosen.X;
                 f.BeamFromY = chosen.Y;
-                f.States["placed"] = 2;
-                if (BuildPropCreatePacket(f) is { } fuseBlob && MarkShownForAll(player, f.Id))
-                    await Shared(player, member => SendWorldCreate(member, f.Id, () => fuseBlob,
-                        $"Olroth re-anchored fuse 0x{f.Id:x}", wake: false, awaitBirth: false));
+                reanchoredFuses.Add(f);
+            }
+        }
+        Save(player, state);
+
+        foreach (uint oldId in toRemoveIds)
+        {
+            ClearShownForAll(player, oldId);
+            await Shared(player, member => member.Closed || member.LeavingArea
+                ? Task.CompletedTask
+                : SendWorldRemoval(member, oldId, null));
+        }
+        await BroadcastPropUpdateLocked(player, chosen);
+        foreach (var e in exps)
+            await BroadcastPropUpdateLocked(player, e);
+        foreach (var f in fuses)
+        {
+            if (reanchoredFuses.Contains(f))
+            {
+                if (BuildPropCreatePacket(f) is { } fuseBlob)
+                {
+                    MarkShownForAll(player, f.Id);
+                    await Shared(player, member => HasObject(member, f.Id)
+                        ? Task.CompletedTask
+                        : SendWorldCreate(member, f.Id, () => fuseBlob, $"Olroth re-anchored fuse 0x{f.Id:x}", wake: false, awaitBirth: false));
+                }
             }
             else
             {
-                f.States["placed"] = 2;
                 await BroadcastPropUpdateLocked(player, f);
             }
         }
 
-        Save(player, state);
         await BroadcastTellAsync(player, "Explosives placed! Activate the Detonator to blast the Triskelion Flame!");
         Console.WriteLine($"[expedition] olroth: phase {phase} Click 1 placed detonator 0x{chosen.Id:x} at ({chosen.X}, {chosen.Y})");
     }
@@ -1185,39 +1198,37 @@ public static class ExpeditionBosses
         var fuses = phase == 1 ? olroth.Fuses1 : olroth.Fuses2;
         var addSpawner = phase == 1 ? olroth.AddSpawner1 : olroth.AddSpawner2;
 
+        // Commit state transition, vulnerability restore, and persistence before awaiting broadcasts.
         detonator.States["activated"] = 1;
-        await BroadcastPropUpdateLocked(player, detonator);
-        foreach (var f in fuses)
-        {
-            f.States["activated"] = 1;
-            await BroadcastPropUpdateLocked(player, f);
-        }
-        foreach (var e in exps)
-        {
-            e.States["activated"] = 1;
-            await BroadcastPropUpdateLocked(player, e);
-        }
-
+        foreach (var f in fuses) f.States["activated"] = 1;
+        foreach (var e in exps) e.States["activated"] = 1;
         addSpawner.States["active"] = 0;
         addSpawner.States["exploded"] = 2;
-        await BroadcastPropUpdateLocked(player, addSpawner);
-
-        // Shatter Relic stage (exploded=1 in Phase 1, exploded=2 in Phase 2) and end Olroth's invulnerability.
-        if (olroth.RelicId != 0)
-            await SetBossStatesAsync(player, olroth.RelicId, ("exploded", phase), ("skills", 0));
-
-        if (olroth.BossId != 0 && player.Area.Monsters.TryGetValue(olroth.BossId, out var boss))
+        SpawnedMonster? boss = null;
+        bool clearedBoss = olroth.BossId != 0 && player.Area.Monsters.TryGetValue(olroth.BossId, out boss);
+        if (clearedBoss && boss is not null)
         {
             SetBossInvulnerable(player, olroth.BossId, boss, false);
             boss.LifePhases?.Finish();
             if (phase >= 2) boss.LifePhases = null;
-            await SetBossStatesAsync(player, olroth.BossId, ("invulnerable", 0));
         }
-
         int nextFight = phase == 1 ? 4 : 7;
-        await SetOlrothFightStateLocked(player, state, olroth, nextFight);
+        olroth.FightState = nextFight;
+        olroth.Controller.States["fight"] = nextFight;
         olroth.NextSkillAt = AreaTime(player) + 1.4;
         Save(player, state);
+
+        await BroadcastPropUpdateLocked(player, detonator);
+        foreach (var f in fuses)
+            await BroadcastPropUpdateLocked(player, f);
+        foreach (var e in exps)
+            await BroadcastPropUpdateLocked(player, e);
+        await BroadcastPropUpdateLocked(player, addSpawner);
+        if (olroth.RelicId != 0)
+            await SetBossStatesAsync(player, olroth.RelicId, ("exploded", phase), ("skills", 0));
+        if (clearedBoss)
+            await SetBossStatesAsync(player, olroth.BossId, ("invulnerable", 0));
+        await SetOlrothFightStateLocked(player, state, olroth, nextFight);
 
         await SpeakLineAsync(player, olroth.BossId, OlrothNpcRow, phase == 1 ? AudioOlrothDoom : AudioOlrothHold);
         await BroadcastTellAsync(player, phase == 1
@@ -1350,7 +1361,7 @@ public static class ExpeditionBosses
                 LaunchBossSwing(runner, s.BossId, boss, boulder, now, area: true, radius: 12);
             }
             s.NextSkillAt = now + (enraged ? 1.8 : 2.3);
-            return true;
+            return false;
         }
 
         switch (pick)
@@ -1400,7 +1411,7 @@ public static class ExpeditionBosses
                 break;
         }
         s.NextSkillAt = now + (enraged ? 1.7 : 2.2);
-        return true;
+        return false;
     }
 
     static async Task TriggerMedvedCultistPhaseLocked(Player runner, InstanceBosses state, SurfaceBossState s,
@@ -1483,7 +1494,7 @@ public static class ExpeditionBosses
                 await TeleportBossAsync(runner, s.BossId, boss, flank, now);
             }
             s.NextSkillAt = now + 1.6;
-            return true;
+            return false;
         }
 
         switch (pick)
@@ -1542,7 +1553,7 @@ public static class ExpeditionBosses
                 break;
         }
         s.NextSkillAt = now + 1.85;
-        return true;
+        return false;
     }
 
     // ---- 3. Uhtred, Covetous Traitor (MV 9240, WA 1825) ------------------------------------------------------------
@@ -1558,14 +1569,14 @@ public static class ExpeditionBosses
         if (!u.Started)
         {
             if (challenger is null) return false;
-            u.Started = true;
             var spawned = await EnsureScriptedBossAsync(runner, UhtredId, state.Level,
                 (u.BossSpawnX, u.BossSpawnY), 1.57f, UhtredEffects,
                 shape: obj => obj.StateMachine is { } sm
                     ? obj with { StateMachine = sm.Set("emerge", 1).Set("visible", 1).Set("fightstarted", 1).Set("point_light", 1).Set("boss_life_bar", 1) }
                     : obj);
-            if (spawned is not var (bossId, spawnedBoss)) return true;
+            if (spawned is not var (bossId, spawnedBoss)) return false;
 
+            u.Started = true;
             u.BossId = bossId;
             spawnedBoss.Aggro = true;
             spawnedBoss.LifePhases = new LifePhaseGate([65, 30]);
@@ -1612,15 +1623,16 @@ public static class ExpeditionBosses
             if (u.Adds.Count == 0 || now >= u.MirrorEndsAt)
             {
                 u.InMirrorPhase = false;
-                await ActivateUhtredBeamsLocked(runner, u, 0);
-                await TeleportBossAsync(runner, u.BossId, boss, (u.CenterX, u.CenterY), now);
                 SetBossInvulnerable(runner, u.BossId, boss, false);
                 boss.LifePhases?.Finish();
                 if (u.MirrorStage >= 2) boss.LifePhases = null;
+                u.NextSkillAt = now + 1.5;
+                Save(runner, state);
+                await ActivateUhtredBeamsLocked(runner, u, 0);
+                await TeleportBossAsync(runner, u.BossId, boss, (u.CenterX, u.CenterY), now);
                 await SetBossStatesAsync(runner, u.BossId, ("visible", 1));
                 await PlayBossSkillAsync(runner, u.BossId, boss, UhtredEffects, GeUhtredEmerge, (u.CenterX, u.CenterY), now, 1.0);
-                u.NextSkillAt = now + 1.5;
-                return true;
+                return false;
             }
             return false;
         }
@@ -1677,7 +1689,7 @@ public static class ExpeditionBosses
                 break;
         }
         u.NextSkillAt = now + 2.0;
-        return true;
+        return false;
     }
 
     static async Task SpawnUhtredMirrorAddsLocked(Player runner, InstanceBosses state, UhtredState u)
@@ -1785,9 +1797,13 @@ public static class ExpeditionBosses
                 o.DannigIsNpcProp = true;
                 var obj = new QuestObject(spot.X, spot.Y, dannigDef.Components, Rotation: 0f) { Awake = true };
                 byte[] blob = InstanceEntities.CreateObject(o.DannigId, InstanceEntities.ObjectTypeHash(OlrothDannigFallbackNpcType), obj.Blob());
-                if (MarkShownForAll(runner, o.DannigId) && !runner.Area.Objects.Has(o.DannigId))
-                    await Shared(runner, member => SendWorldCreate(member, o.DannigId, () => blob,
-                        $"Olroth arena Dannig 0x{o.DannigId:x}", wake: false, awaitBirth: false));
+                if (!HasObject(runner, o.DannigId))
+                {
+                    MarkShownForAll(runner, o.DannigId);
+                    await Shared(runner, member => HasObject(member, o.DannigId)
+                        ? Task.CompletedTask
+                        : SendWorldCreate(member, o.DannigId, () => blob, $"Olroth arena Dannig 0x{o.DannigId:x}", wake: false, awaitBirth: false));
+                }
             }
         }
     }
@@ -1849,7 +1865,7 @@ public static class ExpeditionBosses
         if (o.BossId == 0 && challenger is not null)
             await EnsureOlrothIdleActorsLocked(runner, state, o);
 
-        if (o.BossId == 0 || !runner.Area.Monsters.TryGetValue(o.BossId, out var boss))
+        if (o.BossId == 0 || !runner.Area.Monsters.TryGetValue(o.BossId, out var boss) || boss.Dead || boss.Life == 0)
             return false;
 
         if (o.FightState >= 7) boss.LifePhases = null;
@@ -2125,11 +2141,14 @@ public static class ExpeditionBosses
         string vid = kill.VarietyId;
         if (vid != MedvedId && vid != VoranaId && vid != UhtredId && vid != OlrothId) return;
 
-        kill.Later(() => HandleBossKilledAsync(player, state, vid, kill.At));
+        var instance = player.Instance;
+        uint killedId = kill.Monster.ObjectId;
+        kill.Later(() => HandleBossKilledAsync(instance, state, vid, killedId, kill.At));
     }
 
-    static async Task HandleBossKilledAsync(Player player, InstanceBosses state, string varietyId, (int X, int Y) at)
+    static async Task HandleBossKilledAsync(InstanceState instance, InstanceBosses state, string varietyId, uint killedId, (int X, int Y) at)
     {
+        var player = InGame.Keys.FirstOrDefault(c => ReferenceEquals(c.Instance, instance) && !c.Closed && !c.LeavingArea && c.Connection.PlayerSent);
         string? defeatFlag = null;
         string? factionId = null;
         string? rerollId = null;
@@ -2139,7 +2158,7 @@ public static class ExpeditionBosses
         await state.Gate.WaitAsync();
         try
         {
-            if (varietyId == MedvedId && state.Surface.FirstOrDefault(s => s.Kind == "Medved" && !s.Defeated) is { } medved)
+            if (varietyId == MedvedId && state.Surface.FirstOrDefault(s => s.Kind == "Medved" && s.Unearthed && !s.Defeated && s.BossId == killedId) is { } medved)
             {
                 medved.Defeated = true;
                 defeatFlag = QfMedvedDefeated;
@@ -2149,7 +2168,7 @@ public static class ExpeditionBosses
                 addsToClear = [.. medved.Adds];
                 medved.Adds.Clear();
             }
-            else if (varietyId == VoranaId && state.Surface.FirstOrDefault(s => s.Kind == "Vorana" && !s.Defeated) is { } vorana)
+            else if (varietyId == VoranaId && state.Surface.FirstOrDefault(s => s.Kind == "Vorana" && s.Unearthed && !s.Defeated && s.BossId == killedId) is { } vorana)
             {
                 vorana.Defeated = true;
                 defeatFlag = QfVoranaDefeated;
@@ -2158,24 +2177,31 @@ public static class ExpeditionBosses
                 bossTitle = "Vorana, Last to Fall";
                 addsToClear = [.. vorana.Adds];
                 vorana.Adds.Clear();
-                await SpeakLineAsync(player, vorana.BossId, VoranaNpcRow, AudioVoranaDefeat);
+                if (player is not null)
+                    await SpeakLineAsync(player, vorana.BossId, VoranaNpcRow, AudioVoranaDefeat);
             }
-            else if (varietyId == UhtredId && state.Uhtred is { Defeated: false } uhtred)
+            else if (varietyId == UhtredId && state.Uhtred is { Defeated: false } uhtred && uhtred.BossId == killedId)
             {
                 uhtred.Defeated = true;
                 uhtred.InMirrorPhase = false;
-                await ActivateUhtredBeamsLocked(player, uhtred, 0);
+                if (player is not null)
+                    await ActivateUhtredBeamsLocked(player, uhtred, 0);
                 defeatFlag = QfUhtredDefeated;
                 factionId = "Faction3"; // Order of the Chalice
                 rerollId = "Metadata/Items/Currency/CurrencyExpeditionReroll3"; // Scrap Metal
                 bossTitle = "Uhtred, Covetous Traitor";
                 addsToClear = [.. uhtred.Adds];
                 uhtred.Adds.Clear();
-                await SpeakLineAsync(player, uhtred.BossId, UhtredNpcRow, AudioUhtredDeath);
+                if (player is not null)
+                    await SpeakLineAsync(player, uhtred.BossId, UhtredNpcRow, AudioUhtredDeath);
             }
-            else if (varietyId == OlrothId && state.Olroth is { Defeated: false } olroth)
+            else if (varietyId == OlrothId && state.Olroth is { Defeated: false } olroth && olroth.BossId == killedId)
             {
                 olroth.Defeated = true;
+                olroth.FightState = 8;
+                olroth.Controller.States["fight"] = 8;
+                olroth.Altar.States["enabled"] = 1;
+                olroth.Altar.States["visible"] = 1;
                 defeatFlag = QfOlrothDefeated;
                 factionId = "Faction4"; // Knights of the Sun
                 rerollId = "Metadata/Items/Currency/CurrencyExpeditionReroll4"; // Burial Medallion
@@ -2183,21 +2209,22 @@ public static class ExpeditionBosses
                 addsToClear = [.. olroth.Adds];
                 olroth.Adds.Clear();
 
-                await SetOlrothFightStateLocked(player, state, olroth, 8);
-                await SpeakLineAsync(player, olroth.BossId, OlrothNpcRow, AudioOlrothDarkness);
-                await SpeakLineAsync(player, olroth.DannigId, DannigNpcRow, AudioDannigFightEnd);
-
-                // Reveal the Verisium Altar (OlrothDescensionObject: enabled=1, visible=1) for Olroth Bloodline!
-                olroth.Altar.States["enabled"] = 1;
-                olroth.Altar.States["visible"] = 1;
-                await BroadcastPropUpdateLocked(player, olroth.Altar);
+                if (player is not null)
+                {
+                    await SetOlrothFightStateLocked(player, state, olroth, 8);
+                    await SpeakLineAsync(player, olroth.BossId, OlrothNpcRow, AudioOlrothDarkness);
+                    await SpeakLineAsync(player, olroth.DannigId, DannigNpcRow, AudioDannigFightEnd);
+                    await BroadcastPropUpdateLocked(player, olroth.Altar);
+                }
                 Console.WriteLine($"[expedition] olroth: fight -> 8 (dead), revealed Verisium Altar 0x{olroth.Altar.Id:x} at ({olroth.Altar.X}, {olroth.Altar.Y})");
             }
 
             if (defeatFlag is null) return;
-            Save(player, state);
+            instance.ContentState[SaveKey] = JsonSerializer.Serialize(state, Json);
         }
         finally { state.Gate.Release(); }
+
+        if (player is null) return;
 
         foreach (uint addId in addsToClear)
             await DespawnMonsterAsync(player, addId);
@@ -2286,7 +2313,7 @@ public static class ExpeditionBosses
                                              (int)Math.Round(at.Y + Math.Sin(angle) * radius)));
             var ground = new WorldItemObject(dropAt.X, dropAt.Y, drops[i]);
             uint gid = player.Instance.Ground.Add(ground, player);
-            await SendGroundItem(player, gid, ground, $"{bossTitle} reward", justDropped: true);
+            await Shared(player, member => SendGroundItem(member, gid, ground, $"{bossTitle} reward", justDropped: true));
         }
     }
 
@@ -2356,7 +2383,8 @@ public static class ExpeditionBosses
     static async Task<(int X, int Y)?> StripBossDuplicatesLocked(Player player, string varietyId, uint keepId)
     {
         (int X, int Y)? foundAt = null;
-        if (Monsters.Find(varietyId) is { } variety)
+        if (varietyId is not (MedvedId or VoranaId or UhtredId or OlrothId)
+            && Monsters.Find(varietyId) is { BossHealthBar: false } variety)
         {
             var held = player.Instance.World.HeldBackMonsters;
             for (int i = held.Count - 1; i >= 0; i--)
@@ -2383,9 +2411,9 @@ public static class ExpeditionBosses
         var spawnAt = fallbackAt;
         float rotation = fallbackRotation;
 
-        // Strip any auto-populated held-back mapboss of this variety before checking active monsters so it never wakes
-        // later as a duplicate alongside the scripted boss.
-        if (Monsters.Find(varietyId) is { } targetVar)
+        // HeldBackAt already skips Unique and BossHealthBar varieties; avoid mutating the frame-confined list off-frame for them.
+        if (varietyId is not (MedvedId or VoranaId or UhtredId or OlrothId)
+            && Monsters.Find(varietyId) is { BossHealthBar: false } targetVar)
         {
             var held = player.Instance.World.HeldBackMonsters;
             for (int i = held.Count - 1; i >= 0; i--)
@@ -2618,8 +2646,12 @@ public static class ExpeditionBosses
                 await PlayerOf(member).Tell(text);
     }
 
-    static void TrimDeadAdds(Player runner, List<uint> adds) =>
-        adds.RemoveAll(id => !runner.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0);
+    static void TrimDeadAdds(Player runner, List<uint> adds)
+    {
+        for (int i = adds.Count - 1; i >= 0; i--)
+            if (!runner.Area.Monsters.TryGetValue(adds[i], out var m) || m.Dead || m.Life == 0)
+                adds.RemoveAt(i);
+    }
 
     static Player? NearestPlayer(Player runner, (int X, int Y) from, double maxRange)
     {
@@ -2668,6 +2700,9 @@ public static class ExpeditionBosses
         return any;
     }
 
+    static bool HasObject(Player player, uint objectId) =>
+        player.Area.Objects.Has(objectId) || player.Connection.WorldOutput.Has(objectId);
+
     static bool Framed(Player player) =>
         player.Area.Owned && player.Connection.WorldOutput.Started;
 
@@ -2675,11 +2710,15 @@ public static class ExpeditionBosses
     {
         if (Framed(runner))
         {
-            await send(runner);
+            try { await send(runner); }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
             return;
         }
         foreach (var member in ActivePlayers(runner))
-            await send(member);
+        {
+            try { await send(member); }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
+        }
     }
 
     static double Dist((int X, int Y) a, (int X, int Y) b)
