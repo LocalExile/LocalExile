@@ -585,6 +585,9 @@ public sealed class AreaFrames
                 // sub-ms early wake (<= 1 ms) so we neither burn spin CPU nor sleep an extra 1 ms tick.
                 if (!watch.IsRunning)
                 {
+                    // The Clock stands with no unclosed member paused, e.g. a pauser closed in the read loop (Exit to Log
+                    // In Screen, 0x001a). Posted work still runs: that close is what ends the pause.
+                    Input();
                     await Task.Delay(Math.Max(1, Program.FrameMs / 3));
                     continue;
                 }
