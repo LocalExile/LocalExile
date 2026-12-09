@@ -70,8 +70,8 @@ public static partial class Game
         bool? hitArea = overlay.Boneshatter?.Pulse ?? (overlay.InfernalBlast is not null ? true
             : state.InfernalStrike || state.PestilentStrike ? false
             : IsSmite(gem.Effect) ? overlay.SingleStrikeTarget is null : (bool?)null);
-        var capturedInputs = overlay.SuspendedSpell?.HitInputs ?? SupportedHitInputsFor(player, skillId, weapon: sourceWeapon,
-            charges: state.Discharge?.Charges, capturedGem: state.AdmittedGem, area: hitArea);
+        var capturedInputs = overlay.SuspendedSpell?.HitInputs ?? SupportedHitInputsFor(player, skillId, hitArea, sourceWeapon,
+            state.Discharge?.Charges, state.AdmittedGem, projectile: false, addedChaos: 0, totem: false, projectileTotemLife: null, overlay.BaseExtra);
         if (capturedInputs is null)
             return null;
 

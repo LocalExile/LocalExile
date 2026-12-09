@@ -55,6 +55,7 @@ public sealed class BreachWorldHost
         module.Lifetime.Own(new Cleanup(() => { Clear(); if (Current == this) Current = null; }));
         module.Lifetime.Own(RegisterDeliriumPauseSource(IsActivePause));
         GameEvents.LeagueContentBlockedAt.Add(id, Fortresses.BlocksContentAt);
+        GameEvents.LeagueContentBlockedAt.Add(id, Hives.BlocksContentAt);
         // Ailith in a Hive or Fortress: ChayulaFarmer.ot's create_state_exists_0 disables her rendering, and only her Emerge
         // actions enable it again; created with exists 0 and set to 1 after, she stood there invisible. Created as existing
         // (exists 1), she is drawn at once, for whoever enters later too.
@@ -79,6 +80,8 @@ public sealed class BreachWorldHost
         GameEvents.AreaRuleset.Add(id, player => BarrierRulesetRow is { } row && Established(player) ? (row, null) : null);
         GameEvents.PlayerEntered.Add(id, async player =>
         {
+            if (await Unstable.PopulateDelve(player) is { } why)
+                module.Log($"Breach: no unstable breach in {player.Layout.Id} ({why})");
             await Unstable.Enter(player);
             await Hives.Enter(player);
             await Fortresses.Enter(player);
@@ -241,6 +244,7 @@ public sealed class BreachEncounter
     }
 
     readonly ConditionalWeakTable<InstanceState, Encounter> encounters = new();
+    readonly ConditionalWeakTable<InstanceState, SemaphoreSlim> delvePopulateGates = new();
     readonly ConcurrentDictionary<(string Area, byte Level), AreaInfo?> areaInfos = new();
     readonly JsonSerializerOptions serialization = new() { TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
     static readonly ConditionalWeakTable<MonsterCatalog.Variety, MonsterCatalog.Variety> Transitioned = new();
@@ -248,6 +252,7 @@ public sealed class BreachEncounter
     public void Clear()
     {
         encounters.Clear();
+        delvePopulateGates.Clear();
         areaInfos.Clear();
     }
 
@@ -283,28 +288,54 @@ public sealed class BreachEncounter
 
     static BreachAtlas AtlasOf(Player player, Encounter encounter) => encounter.Atlas ??= BreachAtlas.From(player);
 
-    public async Task<string?> Populate(AreaPopulated area)
+    public Task<string?> Populate(AreaPopulated area) => Populate(area.Player, area.Seed, area.Taken,
+        (taken, rng) => AreaPopulation.EncounterSpot(area, taken, rng));
+
+    /// <summary>The Delve scene's Breach room (<c>encounter_major_breach.arm</c>, Delve feature 8): the generic monster
+    /// population does not run in the mine, so the entering player's scene places its Breach (<see cref="Populate(Player, int,
+    /// IReadOnlyList{ValueTuple{int, int}}, Func{List{ValueTuple{int, int}}, Random, ValueTuple{int, int}?})"/>).</summary>
+    public async Task<string?> PopulateDelve(Player player)
     {
-        var player = area.Player;
+        if (DelveBreach(player) is not { } room || player.Instance is not { } instance || Of(instance) is not null)
+            return null;
+        var gate = delvePopulateGates.GetValue(instance, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync();
+        try
+        {
+            if (Of(instance) is not null) return null;
+            return await Populate(player, AreaPopulation.PopulationSeed(player.Layout.Hash, player.Seed), [], (_, _) =>
+            {
+                // The room's own Breach spot (its rotation is already in X/Y), the room centre only when the room has none.
+                var spot = player.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == DelveBreachSpot);
+                return player.Layout.Near(spot is null ? (room.X + room.Width / 2, room.Y + room.Height / 2) : (spot.X, spot.Y));
+            });
+        }
+        finally { gate.Release(); }
+    }
+
+    async Task<string?> Populate(Player player, int seed, IReadOnlyList<(int X, int Y)> populated,
+        Func<List<(int X, int Y)>, Random, (int X, int Y)?> spot)
+    {
         if (player.Instance is not { } instance) return "no instance";
         if (Of(instance) is not null) return "the instance has its Breaches already";
         if (RulesetRow is not { } row || Initiator is not { } initiator) return "the client data has no Breach ruleset or Initiator";
         var (components, states, _) = initiator;
         var layout = player.Layout;
         if (!Eligible(player)) return "not a map or Part 2 combat area";
+        if (!PlacesUnstable(player)) return "a campaign Hive area (the Hive defence runs instead of Unstable Breaches)";
         if (layout.Walkable is null) return "no walk map";
-        var (count, roll) = Count(player, unchecked((uint)area.Seed));
+        var (count, roll) = Count(player, unchecked((uint)seed));
         if (count <= 0 && layout.Id == CoastAreaId && !player.Character.LeagueQuestFlags.Contains(BreachHub.LqfLeagueAreaUnlocked))
             (count, roll) = (1, "Act 6 Coast Breach introduction");
         if (count <= 0) return $"the roll gave none ({roll})";
-        var rng = new Random(unchecked(area.Seed ^ (int)RollSalt));
+        var rng = new Random(unchecked(seed ^ (int)RollSalt));
         var atlas = BreachAtlas.From(player);
-        var taken = area.Taken.ToList();
+        var taken = populated.ToList();
         var encounter = new Encounter { Atlas = atlas };
         double now = AreaTime(player);
         for (int i = 0; i < Math.Min(count, 32); i++)
         {
-            if (AreaPopulation.EncounterSpot(area, taken, rng) is not { } site) break;
+            if (spot(taken, rng) is not { } site) break;
             taken.Add(site);
             var breach = new Breach
             {
@@ -382,17 +413,30 @@ public sealed class BreachEncounter
     /// <summary>The Act 6 Coast, whose introduction places one Breach for a host who has not unlocked the league area.</summary>
     const string CoastAreaId = "2_6_2";
 
+    const string DelveAreaId = "Delve_Main", DelveBreachRoom = "/encounter_major_breach.arm",
+        DelveBreachSpot = "Metadata/Terrain/Leagues/Delve/Objects/EncounterControlObjects/BreachEncounterController";
+
+    /// <summary>3.28.0: Delve's Breach rooms (feature 8, "Whispering Gallery") contain an Unstable Breach. The mine terrain
+    /// carries the room only when the Delve trip's generation chose that feature; the room's own spot is its centre.</summary>
+    static PlacedArmRoom? DelveBreach(Player player) => player.Layout.Id == DelveAreaId && player.Layout.Level is { } level
+        ? level.Rooms.FirstOrDefault(r => r.Path.EndsWith(DelveBreachRoom, StringComparison.OrdinalIgnoreCase)) : null;
+
     /// <summary>The areas that can hold Unstable Breaches: standard Atlas maps and Part 2 campaign combat areas, not Breach sub-areas or boss/unique arenas.</summary>
     internal static bool Eligible(Player player) =>
-        player.Layout.Id is not (FortressAreaId or BossAreaId or MonasteryAreaId)
+        DelveBreach(player) is not null
+        || player.Layout.Id is not (FortressAreaId or BossAreaId or MonasteryAreaId)
         && AllowsRandomLeagueEncounters(player)
         && (MapDevices.IsMapArea(player.Layout.Hash) || player.Layout.Id.StartsWith("2_", StringComparison.Ordinal));
+
+    /// <summary>Where Unstable Breaches are placed and announced: <see cref="Eligible"/> minus act areas that hold a campaign Hive
+    /// (those run the Hive defence instead; the area tick still binds there).</summary>
+    static bool PlacesUnstable(Player player) => Eligible(player) && !BreachHive.HoldsCampaignHive(player.Layout);
 
     /// <summary>The area header's (0x1d) row: the area holds Breaches, or its population will place some. Every member's header
     /// must agree with whoever hosts the population, so the Coast, where the introduction depends on the host, always has it.</summary>
     public (byte Row, byte? PreloadGroup)? HeaderRuleset(Player player)
     {
-        if (player.Instance is not { } instance || RulesetRow is not { } row || !Eligible(player)) return null;
+        if (player.Instance is not { } instance || RulesetRow is not { } row || !PlacesUnstable(player)) return null;
         return Of(instance) is { Breaches.Count: > 0 } || player.Layout.Id == CoastAreaId
             || Count(player, unchecked((uint)AreaPopulation.PopulationSeed(player.Layout.Hash, player.Seed))).Count > 0 ? (row, null) : null;
     }
@@ -400,6 +444,7 @@ public sealed class BreachEncounter
     (int Count, string Roll) Count(Player player, uint seed)
     {
         string layoutId = player.Layout.Id;
+        if (DelveBreach(player) is not null) return (1, "the Delve Breach room");
         if (LeagueChances.Current.LeagueOf(LeagueChances.Breach) is { } league && LeagueChances.Forced(league.Id) is int forced)
             return (LeagueChances.Current.Count(layoutId, LeagueChances.Breach, new Random(unchecked((int)(seed ^ RollSalt)))),
                 $"Game_LEAGUE_CHANCES {forced}%");
@@ -503,6 +548,12 @@ public sealed class BreachEncounter
         finally { encounter.Gate.Release(); }
     }
 
+    // 3.29.0 patch notes (poewiki Breach): "The number of Monster packs spawned in Unstable Breaches has been reduced by
+    // 25%. The progress for killing Breach Monsters has been increased by 17% to compensate". The per-rarity scores in
+    // CreditKill and the wave curve in SpawnWave come from a 3.27 recording, so both changes are factors on top.
+    const double KillProgressFactor329 = 1.17;
+    const double WaveFactor329 = 0.75;
+
     async Task CreditKill(Player player, Breach breach, MonsterRarity rarity, (int X, int Y) at, BreachAtlas atlas)
     {
         breach.Kills++;
@@ -514,7 +565,7 @@ public sealed class BreachEncounter
             MonsterRarity.Magic => 18.0,
             _ => 8.5,
         };
-        breach.KillScore += score;
+        breach.KillScore += score * KillProgressFactor329;
 
         // Award Hiveblood on every Breach monster kill (scaled by rarity + Atlas).
         int baseBlood = rarity switch
@@ -575,7 +626,16 @@ public sealed class BreachEncounter
         // The kept currency falls in stacks (e.g. twenty-one Chaos Orbs as 20 and 1), not one world item each.
         lock (breach.HeldLoot) { held = ItemDrops.Stacked(breach.HeldLoot); breach.HeldLoot.Clear(); }
         var at = player.Walk.Position(now);
-        foreach (var drop in held) await DropGroundItem(player, at, drop.Item, "Unstable Breach monster loot");
+        // A spiral (golden-angle, radius 3 + 2*sqrt(i) cells) so the items fan out instead of piling on one cell.
+        int i = 0;
+        foreach (var drop in held)
+        {
+            double angle = i * 2.399963229728653, radius = 3 + 2 * Math.Sqrt(i);
+            i++;
+            // Near never returns the cell itself (it searches rings 6-20): resolve once, keeping a walkable spiral point.
+            var spot = player.Layout.Validated(((int)Math.Round(at.X + Math.Cos(angle) * radius), (int)Math.Round(at.Y + Math.Sin(angle) * radius)));
+            await DropGroundItem(player, spot, drop.Item, "Unstable Breach monster loot", resolved: true);
+        }
         if (held.Count > 0) Console.WriteLine($"[breach] Breach {breach.Index}: {held.Count} held item(s) dropped around the player ({at.X}, {at.Y})");
     }
 
@@ -720,8 +780,12 @@ public sealed class BreachEncounter
                         await SetState(runner, breach, Enraged, now);
                         await SendLine(members, row, breach, Enraged, atlas, now, "enraged (stabilised)");
                         // Only a Breach that rolls its boss keeps a final fight (its rares and Vruun); without one it
-                        // closes at once and takes its monsters with it (live 3.27).
-                        if (RollsBoss(runner, breach, atlas)) await SpawnEnrageReinforcements(runner, encounter, breach, atlas);
+                        // closes at once and takes its monsters with it (live 3.27). The draw-in is the boss's.
+                        if (RollsBoss(runner, breach, atlas))
+                        {
+                            await DrawIn(runner, members, breach, atlas);
+                            await SpawnEnrageReinforcements(runner, encounter, breach, atlas);
+                        }
                         changed = true;
                     }
                     else if (age >= atlas.EffectiveCollapseSeconds)
@@ -929,6 +993,22 @@ public sealed class BreachEncounter
         return double.Hypot(breach.X - x, breach.Y - y) <= TouchRadius;
     }
 
+    /// <summary>The draw-in of a stabilised Breach that releases its boss, on each living player inside its ring: the
+    /// Initiator's client function
+    /// <c>PlayerDrawInEPK</c> (BrequelInitiator.ot -&gt; BreachHandPortal.ao: the 3 s effect pack
+    /// <c>player_boss_drawin.epk</c> on arg1, the player). Its moment, the stabilisation, is ESTIMATED: the client data
+    /// names no trigger, and it is the moment the hand releases its boss group.</summary>
+    static async Task DrawIn(Player runner, List<Player> members, Breach breach, BreachAtlas atlas)
+    {
+        foreach (var member in members)
+        {
+            if (member.PlayerLife == 0 || member.Area != runner.Area) continue;
+            var (x, y) = member.Walk.Position(AreaTime(member));
+            if (double.Hypot(breach.X - x, breach.Y - y) > atlas.EffectiveMaxRadius) continue;
+            await CallObjectFunction(runner, breach.Initiator, InitiatorType, "PlayerDrawInEPK", FunctionArg.Objects(member.Id));
+        }
+    }
+
     static async Task SetState(Player runner, Breach breach, int state, double now)
     {
         breach.State = state;
@@ -1014,7 +1094,8 @@ public sealed class BreachEncounter
         double age = (now - touched) * atlas.TimeSpeedFactor;
         if (age < 0 || age >= WaveSeconds) return;
         double cascade = atlas.ResonantCascadeFactor(breach.OpenedOrder);
-        int due = (int)Math.Floor(ExpectedWaveMembers(age) * cascade);
+        // The curve counts members, so 25% fewer packs is 25% fewer members due (3.29.0, WaveFactor329).
+        int due = (int)Math.Floor(ExpectedWaveMembers(age) * cascade * WaveFactor329);
         if (breach.Spawned >= due) return;
         var layout = runner.Layout;
         if (!encounter.Reach.TryGetValue(breach.Index, out var reach) && layout.Walkable is { } walkable)

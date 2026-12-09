@@ -249,6 +249,13 @@ static partial class Game
             Add(Stat.CriticalStrikeChancePlusPct, Stat.SpiritOfferingCriticalStrikeChancePlusPct);
             Add(Stat.BaseCriticalStrikeMultiplierPlus, Stat.SpiritOfferingCriticalStrikeMultiplierPlus);
         }
+        // An offering that ran out this frame still kills (Death Offering) before the recast clears its buff.
+        KillMinionsOfExpiredOfferingsLocked(player, now);
+        if (player.PlayerLife == 0)
+        {
+            MinionUtilityTick(player, now);
+            return true;
+        }
         foreach (var fighter in UtilityFighters(player))
             if (fighter.UtilityBuffs.Remove(buff, out _)) player.Area.Buffs.Clear(fighter.Id, buff, player.Id);
         var all = player.Summons.Offerings;
@@ -273,12 +280,59 @@ static partial class Game
         return stats;
     }
 
+    // Catarina bloodline (Death Offering): when an Offering runs out of time, the affected damageable targets
+    // (minions, and the owner under Mistress of Sacrifice / OfferingsAlsoBuffYou) die (or drop to 1 life in safe hubs).
+    // Only natural expiry counts (a recast, the offering limit or the owner's death remove offerings elsewhere). The stat
+    // is read only once an offering has actually expired, so there is no per-tick cost otherwise.
+    static void KillMinionsOfExpiredOfferingsLocked(Player player, double now)
+    {
+        var offerings = player.Summons.Offerings;
+        if (player.PlayerLife == 0 || offerings.Count == 0) return;
+        List<SummonedMinions.Offering>? expired = null;
+        foreach (var o in offerings)
+            if (now >= o.Until) (expired ??= []).Add(o);
+        if (expired is null) return;
+        var playerStats = CharacterPlayerStats(player);
+        if (GolemStat(playerStats, Stat.OfferingsKillAffectedDamagableTargetsWhenOfferingDurationExpires) == 0) return;
+        foreach (var fighter in UtilityFighters(player).ToArray())
+            if (expired.Any(o => fighter.UtilityBuffs.ContainsKey(o.Buff)) && !fighter.Monster.Dead && !GolemCannotBeDamaged(fighter))
+                GolemDieLocked(player, fighter, now);
+        bool allAffectOwner = GolemStat(playerStats, Stat.OfferingsAlsoBuffYou) != 0;
+        bool affectsOwner = expired.Any(o => allAffectOwner || o.AlsoAffectsOwner
+            || player.Summons.PlayerOfferingBuffs.TryGetValue(o.Buff, out var sent) && ReferenceEquals(sent.Offering, o));
+        if (!affectsOwner || player.PlayerLife == 0 || player.Immune || InGracePeriod(player)
+            || GolemStat(playerStats, Stat.BaseCannotBeDamaged) != 0) return;
+        if (IsNonCombatHub(player))
+        {
+            if (player.PlayerLife > 1)
+            {
+                player.PlayerLife = 1;
+                if (player.Frames.Area is { } area) area.Life.Changed(player);
+                else ProjectilesFor(player).EnqueueLater(() => SendWorldRecord(player, player.Id, PlayerLifeUpdate(player), "life after Death Offering"));
+            }
+            return;
+        }
+        player.PlayerLife = 0;
+        player.EnergyShield.Empty();
+        player.Frames.Area?.Life.Changed(player);
+        int deathEpoch = player.IncomingHitEpoch;
+        ProjectilesFor(player).EnqueueLater(() => PlayerDiedAtEpoch(player, "death from expired Death Offering", deathEpoch));
+    }
+
+    /// <summary>A minion that takes no damage: undamageable by kind (Agony Crawler, Skitterbots), flagged "cannot be
+    /// damaged", or damage immune (item Harbingers, spectre ground hexes).</summary>
+    // Also read while a minion is being summoned, before its monster exists: then only its kind decides.
+    internal static bool GolemCannotBeDamaged(GolemState.Golem g) =>
+        GolemUndamageableKind(g) || g.Monster is { } m && (m.Effects[Stat.BaseCannotBeDamaged] > 0 || m.DamageImmune);
+
     internal static void MinionUtilityTick(Player player, double now)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return;
         MinionTacticsTick(player, now);
         if (player.PlayerLife == 0) player.Summons.Offerings.Clear();
+        KillMinionsOfExpiredOfferingsLocked(player, now);
         player.Summons.Offerings.RemoveAll(o => now >= o.Until);
+        if (player.PlayerLife == 0) player.Summons.Offerings.Clear();
         // Read only when an offering or a fighter needs it: a full stat build each tick (~66 a second) was most of an idle
         // player's stat builds and allocation (live 2026-11-20).
         Dictionary<uint, int>? stats = null;

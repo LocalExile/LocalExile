@@ -23,6 +23,7 @@ public static class AuraCatalog
         public object? StanceOwner { get; init; }
         public bool SelfOnly { get; init; }
         public int MoreEffectPct { get; init; }
+        public int SecondaryMoreEffectPct { get; init; }
         public bool FixedManaReservation { get; init; }
         public bool FixedLifeReservation { get; init; }
     }
@@ -633,7 +634,7 @@ public static class AuraCatalog
         int effect = (aura.ExternalEffectPct ?? auraEffectPct + aura.SupportEffectPct) + aura.PerAuraEffectPct;
         int value = Math.Max(0, aura.CommanderAttackCastSpeedPct);
         return (int)Math.Clamp((decimal)value * Math.Max(0, 100 + effect)
-            * (100 + aura.MoreEffectPct) / 10_000m, 0, int.MaxValue);
+            * (100 + aura.MoreEffectPct) * (100 + aura.SecondaryMoreEffectPct) / 1_000_000m, 0, int.MaxValue);
     }
 
     private static int Value(SkillCatalog skills, StatCatalog stats, Aura aura, uint name, int auraEffectPct,
@@ -649,9 +650,12 @@ public static class AuraCatalog
         // Decimal preserves the exact hundredths from the integer aura-effect percentage.
         if (Family(aura.EffectId) is "Discipline" or "Determination" or "Grace" or "TempestShield")
             return (int)Math.Clamp(decimal.Truncate(value * Math.Max(0m, 100m + auraEffectPct)
-                * (100 + aura.MoreEffectPct) / 10_000m), int.MinValue, int.MaxValue);
+                * (100 + aura.MoreEffectPct) * (100m + aura.SecondaryMoreEffectPct) / 1_000_000m), int.MinValue, int.MaxValue);
+        double moreFactor = aura.SecondaryMoreEffectPct == 0
+            ? (100 + aura.MoreEffectPct) / 10_000.0
+            : (100 + aura.MoreEffectPct) * (100 + aura.SecondaryMoreEffectPct) / 1_000_000.0;
         return (int)Math.Clamp(Math.Round(value * (double)Math.Max(0, 100 + auraEffectPct)
-            * (100 + aura.MoreEffectPct) / 10_000.0, MidpointRounding.AwayFromZero), int.MinValue, int.MaxValue);
+            * moreFactor, MidpointRounding.AwayFromZero), int.MinValue, int.MaxValue);
     }
 
     static IReadOnlyList<(uint Key, int Value)> EffectStats(Aura aura, SkillCatalog skills) =>

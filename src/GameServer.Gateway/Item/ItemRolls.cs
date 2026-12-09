@@ -348,6 +348,35 @@ public sealed class ItemRolls
         return Roll(item, ItemRarity.Rare, random, respectMetamods: true) with { Identified = true };
     }
 
+    /// <summary>Eldritch Chaos Orb: as <see cref="Chaos(Item, Random)"/>, but only the explicits of one side
+    /// (<see cref="Prefix"/> or <see cref="Suffix"/>) are replaced; the other side's mods stay.</summary>
+    public Item? ChaosSide(Item item, Random random, int side)
+    {
+        if (item.Rarity != ItemRarity.Rare || IsMagicOnly(item) || !TryModifiable(item, out var type) ||
+            Pool(type, item).Count == 0) return null;
+        var result = RollCore(item, ItemRarity.Rare, random, null, null, null, true, null, null, m => m.GenerationType == side, side)!;
+        // With every mod of the side protected the reroll adds nothing: refuse so the orb is not spent on a rename.
+        // Kept mods are the same instances, fresh rolls are new ones, so a reroll on the same tiers still counts.
+        bool rolledNew = result.Mods.Any(m => m.Section == ModSection.Explicit && !item.Mods.Any(o => ReferenceEquals(o, m)));
+        return rolledNew ? result with { Identified = true } : null;
+    }
+
+    /// <summary>Eldritch Exalted Orb: as <see cref="Exalted"/>, adding a mod of one side only; null when that side is full.</summary>
+    public Item? ExaltedSide(Item item, Random random, int side)
+    {
+        if (item.Rarity != ItemRarity.Rare || IsMagicOnly(item) || !TryModifiable(item, out var type)) return null;
+        var (prefix, suffix) = MaxAffixesPerSide(type, item);
+        return AddAffix(item, side == Prefix ? (prefix, 0) : (0, suffix), random);
+    }
+
+    /// <summary>The side an Eldritch orb acts on: the Searing Exarch implicit of the higher tier makes prefixes dominant,
+    /// the Eater of Worlds one suffixes. Null when the tiers are equal or the item has no Eldritch implicit.</summary>
+    public int? EldritchDominantSide(Item item)
+    {
+        int exarch = EldritchImplicitOn(item, ExarchImplicit)?.Tier ?? 0, eater = EldritchImplicitOn(item, EaterImplicit)?.Tier ?? 0;
+        return exarch == eater ? null : exarch > eater ? Prefix : Suffix;
+    }
+
     /// <summary>A Tainted Chaos Orb's "removes all of its modifiers": every explicit but the fractured ones leaves a
     /// modifiable rare, which drops to the lowest rarity its fractured mods allow (none normal, at most one prefix and
     /// one suffix magic, else rare). Implicits and other lists stay.</summary>
@@ -455,7 +484,7 @@ public sealed class ItemRolls
         EldritchImplicit(item, type, tier, ExarchImplicit, EaterImplicit, random);
 
     /// <summary>True when the item carries an Eater of Worlds or Searing Exarch implicit, i.e. an Eldritch Ichor or Ember
-    /// was used on it. The two Eldritch orbs check it: an item without one is refused.</summary>
+    /// was used on it. The Eldritch orbs themselves use <see cref="EldritchDominantSide"/>; this is for other callers.</summary>
     public bool HasEldritchImplicit(Item item) =>
         item.Mods.Any(m => m.Section == ModSection.Implicit && catalog.Mods.ByHash(m.Hash) is { } mod
             && mod.GenerationType is EaterImplicit or ExarchImplicit);
@@ -487,8 +516,8 @@ public sealed class ItemRolls
     /// <summary>Orb of Conflict (CurrencyItems row 1204, Action conflict_orb): a non-unique item carrying both a
     /// Searing Exarch and an Eater of Worlds implicit has one raised a tier and the other lowered a tier; a tier 1
     /// (Lesser) implicit lowered below 1 is removed. The table only says the chance of raising or lowering depends on
-    /// the relative strength, so the direction is a local rule: the weaker implicit is the likelier to rise (its weight
-    /// is the other implicit's tier). A tier at 6 cannot rise, so a 6/6 pair is refused. Corrupted and mirrored items
+    /// the relative strength, so the direction follows the wiki: equal tiers 50/50, +11% per tier of difference for the
+    /// lower implicit to rise. A tier at 6 cannot rise, so a 6/6 pair is refused. Corrupted and mirrored items
     /// are refused, and so is an item whose new tier has no Mods.dat row.</summary>
     public Item? Conflict(Item item, Random random)
     {
@@ -498,8 +527,13 @@ public sealed class ItemRolls
         bool eaterCanRise = eaterTier < 6;
         bool exarchCanRise = exarchTier < 6;
         if (!eaterCanRise && !exarchCanRise) return null;
+        // Wiki: equal tiers 50/50, each tier of difference shifts about 11% toward raising the lower one (5 vs 3: the higher
+        // one rises ~28%). Both rise only below tier 6, so the difference is at most 4 (94%); a 6 takes the forced branch.
+        double raiseLower = 0.5 + 0.11 * Math.Abs(eaterTier - exarchTier);
         bool raiseEater = eaterCanRise && exarchCanRise
-            ? random.Next(eaterTier + exarchTier) < exarchTier : eaterCanRise;
+            ? eaterTier == exarchTier ? random.Next(2) == 0
+                : (random.NextDouble() < raiseLower) == (eaterTier < exarchTier)
+            : eaterCanRise;
         var eaterMod = catalog.Mods.ByHash(item.Mods[eaterAt].Hash)!;
         var exarchMod = catalog.Mods.ByHash(item.Mods[exarchAt].Hash)!;
         int newEaterTier = raiseEater ? eaterTier + 1 : eaterTier - 1;
@@ -682,11 +716,13 @@ public sealed class ItemRolls
 
     Item? RollCore(Item item, ItemRarity rarity, Random rng, (int Count, int MaxEach)? shape,
         ModCatalog.Mod? guaranteed, int? maxModLevel, bool respectMetamods, string? requiredTag, int? affinityPercent,
-        Func<ModCatalog.Mod, bool>? allow = null)
+        Func<ModCatalog.Mod, bool>? allow = null, int? onlySide = null)
     {
         var fractured = item.FracturedIndexes();
         var rules = new MetacraftRules(item, catalog.Mods);
-        var kept = item.Mods.Where((m, i) => m.Section != ModSection.Explicit || fractured.Contains(i) || respectMetamods && rules.Protected(i)).ToList();
+        // onlySide (Eldritch Chaos): the explicits of the other side are not rerolled and stay.
+        var kept = item.Mods.Where((m, i) => m.Section != ModSection.Explicit || fractured.Contains(i) || respectMetamods && rules.Protected(i)
+            || onlySide is int keepSide && catalog.Mods.ByHash(m.Hash)?.GenerationType != keepSide).ToList();
         var result = item with { Rarity = rarity, Mods = kept, NameWords = [] };
         if (catalog.ByHash(item.TypeHash) is not { } t || !t.Components.Contains("Mods") || rarity is not (ItemRarity.Magic or ItemRarity.Rare))
             return result;
@@ -703,6 +739,22 @@ public sealed class ItemRolls
             : rarity == ItemRarity.Magic
                 ? t.Class == "AnimalCharm" ? (1, 1, 1) : (rng.Next(1, 3), 1, 1)
                 : RarePlan(t, item, rng);
+        // The kept other side counts towards the total; a single-side reroll (Eldritch Chaos) draws 1-3 affixes for
+        // that side independently of how many mods sit on the other side.
+        if (onlySide is int side)
+        {
+            int sideCap = side == Prefix ? maxPrefix : maxSuffix;
+            int keptExplicit = 0, keptOnSide = 0;
+            for (int i = 0; i < kept.Count; i++)
+            {
+                if (kept[i].Section != ModSection.Explicit) continue;
+                keptExplicit++;
+                if (catalog.Mods.ByHash(kept[i].Hash)?.GenerationType == side) keptOnSide++;
+            }
+            int keptOther = keptExplicit - keptOnSide;
+            int sideTarget = sideCap <= 1 ? sideCap : Math.Min(sideCap, rng.Next(12) switch { < 8 => 1, < 11 => 2, _ => 3 });
+            count = keptOther + Math.Min(sideCap, Math.Max(sideTarget, keptOnSide + 1));
+        }
         // A required-tag reforge must use the roll restrictions present before it removes the old explicits.
         var generation = requiredTag is not null ? rules : new MetacraftRules(item with { Mods = kept }, catalog.Mods);
         var pool = ItemPool(t, item, Math.Min(item.ItemLevel, maxModLevel ?? item.ItemLevel))
@@ -799,7 +851,17 @@ public sealed class ItemRolls
         }
         // Prefixes first, as the tooltip lists them.
         var explicits = chosen.Skip(keptCount).OrderBy(m => m.GenerationType).Select(m => m.Roll(ModSection.Explicit, rng));
-        return result with { Mods = [.. kept, .. explicits], NameWords = rarity == ItemRarity.Rare ? RareName(t, rng) : [] };
+        List<ItemMod> mods = [.. kept, .. explicits];
+        if (onlySide is not null)
+        {
+            // A side-only reroll mixes kept and new explicits: fractured first (FracturedCount counts the leading explicits),
+            // then prefixes, then suffixes.
+            var explicitMods = mods.Where(m => m.Section == ModSection.Explicit).ToList();
+            int fracturedKept = Math.Min(item.FracturedCount, explicitMods.Count);
+            mods = [.. mods.Where(m => m.Section != ModSection.Explicit), .. explicitMods.Take(fracturedKept),
+                .. explicitMods.Skip(fracturedKept).OrderBy(m => catalog.Mods.ByHash(m.Hash)?.GenerationType ?? 0)];
+        }
+        return result with { Mods = mods, NameWords = rarity == ItemRarity.Rare ? RareName(t, rng) : [] };
     }
 
     /// <summary>Divine Orb: every explicit mod keeps its place and tier and rerolls only its values (a new tier would
@@ -833,11 +895,15 @@ public sealed class ItemRolls
     /// <summary>Annulment's validated explicit-affix removal: one random unprotected explicit leaves a magic or rare
     /// item; rarity and name stay. Refused targets return null before removing or spending: non-magic/rare,
     /// corrupted/mirrored, unknown/unsupported/unmodifiable bases and items with no eligible explicit.</summary>
-    public Item? Annul(Item item, Random rng)
+    public Item? Annul(Item item, Random rng) => Annul(item, rng, null);
+
+    /// <summary>As <see cref="Annul(Item, Random)"/>, removing only a mod of <paramref name="side"/> when it is given.</summary>
+    public Item? Annul(Item item, Random rng, int? side)
     {
         if (item.Rarity is not (ItemRarity.Magic or ItemRarity.Rare) || !TryModifiable(item, out _)) return null;
         var rules = new MetacraftRules(item, catalog.Mods);
         var candidates = Enumerable.Range(0, item.Mods.Count).Where(i => item.Mods[i].Section == ModSection.Explicit && !rules.Protected(i)
+            && (side is null || catalog.Mods.ByHash(item.Mods[i].Hash)?.GenerationType == side)
             && (catalog.Mods.ByHash(item.Mods[i].Hash) is not { } mod || rules.Allows(mod))).ToArray();
         if (candidates.Length == 0) return null;
         int removed = candidates[rng.Next(candidates.Length)];

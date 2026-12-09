@@ -57,6 +57,7 @@ public sealed class PlayerElementalAilments
     }
     double actionFloor, actionCeiling = double.PositiveInfinity, freezeEffect = 1;
     bool chillReversed, unaffectedByChill, unaffectedByFreeze, unaffectedByShock, unaffectedByIgnite;
+    readonly bool[] immune = new bool[4];
     public int GroundShockPct { get; set; }
     /// <summary>Optional ambient admission gate (e.g. mastery 1-damaging / 1-non-damaging ailment caps) evaluated for
     /// all elemental ailment entries when set during an application scope.</summary>
@@ -124,6 +125,8 @@ public sealed class PlayerElementalAilments
         lock (effects) return now < protectedUntil[(int)kind];
     }
 
+    public bool IsImmune(Kind kind) => immune[(int)kind];
+
     /// <summary>Ends one elemental ailment kind without granting protection.</summary>
     public bool Remove(double now, Kind kind) => RemoveOrProtect(now, 0, kind);
 
@@ -189,7 +192,8 @@ public sealed class PlayerElementalAilments
     public double TotalActionFactor(double now, double statReduction, int groundChill)
     {
         double freeze = unaffectedByFreeze ? 0 : Magnitude(Kind.Freeze, now) * freezeEffect,
-            chill = unaffectedByChill ? 0 : Math.Max(groundChill, Magnitude(Kind.Chill, now));
+            chill = unaffectedByChill || immune[(int)Kind.Chill] || IsProtected(Kind.Chill, now)
+                ? 0 : Math.Max(groundChill, Magnitude(Kind.Chill, now));
         double change = (chillReversed && freeze <= 0 ? chill : -Math.Max(freeze, chillReversed ? 0 : chill)) - statReduction;
         return Math.Min(actionCeiling, Math.Max(actionFloor, 1 + change / 100));
     }
@@ -200,7 +204,7 @@ public sealed class PlayerElementalAilments
     public double DamageTakenFactor(double now, int increasedPct = 0) => DamageTakenFactor(now, increasedPct, false);
 
     public double DamageTakenFactor(double now, int increasedPct, bool suppressShock) =>
-        Math.Max(0, 1 + ((unaffectedByShock || suppressShock
+        Math.Max(0, 1 + ((unaffectedByShock || immune[(int)Kind.Shock] || suppressShock || IsProtected(Kind.Shock, now)
             ? 0 : Math.Max(GroundShockPct, Magnitude(Kind.Shock, now))) + increasedPct) / 100);
 
     static string Name(Kind kind) => kind.ToString().ToLowerInvariant();
@@ -230,6 +234,8 @@ public sealed class PlayerElementalAilments
         lock (effects)
         {
             if (effects.RemoveAll(e => Immune(e.Kind, get)) > 0) changed = true;
+            for (int i = 0; i < immune.Length; i++)
+                immune[i] = Immune((Kind)i, get);
             freezeEffect = Math.Max(0, 1 + get(Stat.BaseFrozenEffectOnSelfPlusPct) / 100.0);
             unaffectedByChill = get(Stat.UnaffectedByChill) != 0 || get(Stat.VirtualUnaffectedByChill) != 0;
             unaffectedByFreeze = get(Stat.UnaffectedByFreeze) != 0;
@@ -306,6 +312,24 @@ public sealed class PlayerElementalAilments
     static int EffectOnSelfPct(Kind kind, Func<uint, int> get) =>
         get(kind == Kind.Chill ? Stat.ChillEffectivenessOnSelfPlusPct : Stat.ShockedEffectOnSelfPlusPct)
         + get(Stat.NonDamagingAilmentEffectPlusPctOnSelf);
+
+    /// <summary>Inflicts a non-hit ailment (e.g. Vessel of Vinktar self-shock or Malachai's Loop) on the player,
+    /// respecting immunity, avoidance, and self-ailment duration modifiers.</summary>
+    public void ApplyFixed(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random)
+    {
+        lock (effects)
+        {
+            Reconcile(get);
+            double scaled = kind switch
+            {
+                Kind.Chill => Math.Min(30, Math.Floor(magnitude * Math.Max(0, 1 + EffectOnSelfPct(kind, get) / 100.0))),
+                Kind.Shock => Math.Min(50, Math.Floor(magnitude * Math.Max(0, 1 + EffectOnSelfPct(kind, get) / 100.0))),
+                _ => magnitude,
+            };
+            if (kind is Kind.Chill or Kind.Shock && scaled < 5) return;
+            AddLocked(kind, scaled, seconds, now, get, random);
+        }
+    }
 
     void AddLocked(Kind kind, double magnitude, double seconds, double now, Func<uint, int> get, Random random,
         uint? source = null, int extraAvoidPct = 0, Func<Kind, bool>? canInflict = null)

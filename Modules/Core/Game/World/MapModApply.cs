@@ -97,7 +97,7 @@ public static partial class Game
     public static Dictionary<uint, int> MapMonsterEffects(MapMods mods) =>
         MapMonsterEffects(mods, GameData.CurrentLeague());
 
-    internal static Dictionary<uint, int> MapMonsterEffects(MapMods mods, LeagueRuntime? league)
+    public static Dictionary<uint, int> MapMonsterEffects(MapMods mods, LeagueRuntime? league)
     {
         var extra = mods.MonsterEffectStats();
         if (mods.Get(Stat.MapMonstersStealCharges) is > 0 and var steal)
@@ -214,6 +214,11 @@ public static partial class Game
             if (mods.Get(map) is int value and not 0)
                 extra[monster] = ActorScale.Saturate((long)extra.GetValueOrDefault(monster)
                     + (scale == 1 ? value : (long)Math.Round(value * scale, MidpointRounding.AwayFromZero)));
+        if (EffectRules.Enabled)
+            foreach (var grant in EffectRules.AreaGrantsFor(league))
+                if (grant.Target == "enemies_area" && mods.Get(grant.Stat) is int has and not 0)
+                    foreach (var (stat, value) in ForMonsters(BundleAt(grant.Bundle, grant.Roll + grant.RollPerPoint * has, grant.Effect + grant.EffectPerPoint * has, has), league))
+                        extra[stat] = ActorScale.Saturate((long)extra.GetValueOrDefault(stat) + value);
         return extra;
     }
 
@@ -273,6 +278,17 @@ public static partial class Game
             if (playerStat == targetStat && map.Get(mapStat) is int value and not 0)
                 total += scale == 1 ? value : (long)Math.Round(value * scale, MidpointRounding.AwayFromZero);
         return ActorScale.Saturate(total);
+    }
+
+    static void AddAreaStatsForPlayer(Player player, Dictionary<uint, int> sources)
+    {
+        if (!EffectRules.Enabled) return;
+        var grants = EffectRules.AreaGrantsFor(LeagueFor(player));
+        if (grants.Count == 0 || MapModsOf(player) is not { } mods) return;
+        foreach (var grant in grants)
+            if (grant.Target == "players_area" && mods.Get(grant.Stat) is int has and not 0)
+                foreach (var (stat, value) in BundleAt(grant.Bundle, grant.Roll + grant.RollPerPoint * has, grant.Effect + grant.EffectPerPoint * has, has))
+                    sources[stat] = ActorScale.Saturate((long)sources.GetValueOrDefault(stat) + value);
     }
 
     public static IReadOnlyDictionary<uint, int> MapBossEffects(MapMods mods) => new Dictionary<uint, int>

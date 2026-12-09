@@ -138,7 +138,7 @@ public static class AilmentPanelStats
         }
         bool tinctureWeapon = context.Attack && !context.Spell && get(Stat.TinctureApplied) != 0;
         if (context.Attack && !igniteOnly) Add("bleeding", DamageType.Physical, [DamageType.Physical], BleedPercent);
-        DamageType[] ignite = get(Stat.AllDamageCanIgnite) != 0
+        DamageType[] ignite = MonsterElementalAilments.AllDamageCan("ignite", get)
             || tinctureWeapon && get(Stat.AllDamageWithTincturedWeaponsCanIgnite) != 0
             ? DamageTypes.ConversionOrder : get(Stat.UniqueColdDamageIgnites) != 0
                 ? [DamageType.Fire, DamageType.Cold] : [DamageType.Fire];

@@ -467,7 +467,7 @@ public static partial class MapStrongboxes
         {
             if (area.Boxes is { } boxes && boxes[box.Index] is { Phase: 1 } current && current.Id == box.Id)
             {
-                current.Guards.AddRange(risen);
+                lock (current.Guards) current.Guards.AddRange(risen);
                 Keep(player, area);
             }
         }

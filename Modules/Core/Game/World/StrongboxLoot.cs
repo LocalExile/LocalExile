@@ -154,7 +154,12 @@ public static class StrongboxLoot
         // The party bonus covers only the listed item classes; the rest stay at the solo rate.
         // The source extras and chance overlays were never party-scaled, so they are skipped.
         scale.KeepSoloRate(result, rng, drops, level, boxContext,
-            accepts: box.Kind == Contents.QualityCurrency ? t => QualityCurrency.Contains(t.Id) : null, scaledCount: scaledCount);
+            accepts: box.Kind switch
+            {
+                Contents.QualityCurrency => t => QualityCurrency.Contains(t.Id),
+                Contents.Currency => t => !QualityCurrency.Contains(t.Id),
+                _ => null,
+            }, scaledCount: scaledCount);
 
         // The contents the box's mods and the area add.
         int normal = boxStat("chest_drop_additional_normal_items_up_to"), magic = boxStat("chest_drop_additional_magic_items_up_to");
@@ -297,7 +302,9 @@ public static class StrongboxLoot
                 case Contents.Map: return Map();
                 case Contents.Currency:
                     if (dropPenalty < 1.0 && rng.NextDouble() >= dropPenalty) return null;
-                    return ThinQuantityIgnoring(drops.CurrencyDrop(level, rng, weights: null, context: boxContext));
+                    // Arcanist's: currency that does not affect quality (Artisan's holds those).
+                    return ThinQuantityIgnoring(drops.CurrencyDrop(level, rng, weights: null, context: boxContext,
+                        accepts: t => !QualityCurrency.Contains(t.Id)));
                 case Contents.QualityCurrency:
                     if (dropPenalty < 1.0 && rng.NextDouble() >= dropPenalty) return null;
                     return ThinQuantityIgnoring(drops.CurrencyDrop(level, rng, weights: null, context: boxContext,

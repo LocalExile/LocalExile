@@ -196,8 +196,8 @@ public static class SanctumCombat
     public static int RestoreResolve(SanctumRun run, int amount)
     {
         if (amount <= 0 || run.Resolve >= run.MaxResolve) return 0;
-        // Demonic Skull, and Haemorrhage until the next Floor Boss dies (both sanctum_cannot_recover_health).
-        if (run.HasEffect("AfflictionNoSanctumHealthRecovery") || run.HasEffect("AfflictionNoResolveRecoveredThisFloor")) return 0;
+        // Demonic Skull, Haemorrhage, and Unique Relics with sanctum_cannot_recover_health.
+        if (run.HasNoResolveRecovery || run.HasEffect("AfflictionNoSanctumHealthRecovery") || run.HasEffect("AfflictionNoResolveRecoveredThisFloor")) return 0;
 
         double increased = 0;
         if (run.HasEffect("AfflictionSanctumRecovery")) increased -= 50;
@@ -214,10 +214,10 @@ public static class SanctumCombat
         return run.Resolve - before;
     }
 
-    /// <summary>Grants Inspiration (blocked to 0 when The Original Scripture is active).</summary>
+    /// <summary>Grants Inspiration (blocked to 0 when The Original Scripture or another cannot-have-Inspiration relic is active).</summary>
     public static int GainInspiration(SanctumRun run, int amount)
     {
-        if (amount <= 0 || run.IsOriginalScriptureRun) return 0;
+        if (amount <= 0 || run.HasNoInspiration) return 0;
         int before = run.Inspiration;
         run.Inspiration = Math.Min(SanctumRun.HardCapInspiration, run.Inspiration + amount);
         return run.Inspiration - before;
@@ -285,6 +285,7 @@ public static class SanctumCombat
     /// <summary>How many stages past the current one the Sanctum Map shows (Relics, Glass Eye boon, Blindfold-style affliction).</summary>
     public static int RoomsAheadVisible(SanctumRun run)
     {
+        if (run.HasHideRoomAll || run.HasEffect("AfflictionHideRoomAll")) return 0;
         if (run.HasEffect("BoonRevealWholeFloor")) return SanctumRun.StagesPerFloor;   // All-Seeing Eye
         int depth = 1 + run.Relics.AdditionalRoomsRevealed;
         if (run.HasEffect("BoonViewRoomsAhead")) depth++;
@@ -383,7 +384,7 @@ public static class SanctumCombat
     }
 
     static bool HasNoResolveDefences(SanctumRun run) =>
-        run.IsOriginalScriptureRun || run.HasEffect("AfflictionNoDefences");
+        run.HasNoResolveDefences || run.HasEffect("AfflictionNoDefences");
 
     /// <summary>Lustrous Lacquer: 50% more Defences (Resolve Mitigation, Avoidance, and Aegis).</summary>
     static double DefencesMultiplier(SanctumRun run) => run.HasEffect("BoonMoreDefences") ? 1.5 : 1.0;
@@ -408,7 +409,7 @@ public static class SanctumCombat
     static int AbsorbWithInspiration(SanctumRun run, ref int loss, double now)
     {
         if (now < run.ArcaneBufferUntil) { loss = 0; return 0; }
-        if (loss <= 0 || run.Inspiration <= 0 || run.IsOriginalScriptureRun) return 0;
+        if (loss <= 0 || run.Inspiration <= 0 || run.HasNoInspiration) return 0;
         int absorbed = Math.Min(run.Inspiration, loss);
         run.Inspiration -= absorbed;
         loss -= absorbed;

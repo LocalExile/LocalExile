@@ -317,6 +317,53 @@ public static partial class Game
         if (m.Hostile) ApplyContactDebuffsLocked(m, get, spell, critical, now, random, targetWasFullLife, minionAttack);
     }
 
+    /// <summary>The debuffs the effect rules' "debuff" can put on the monster of a hit.</summary>
+    public static bool NamedDebuff(string debuff) => debuff is "intimidated" or "unnerved" or "crushed" or "hindered"
+        or "maimed" or "blinded" or "withered" or "fire_exposure" or "cold_exposure" or "lightning_exposure" or "covered_in_ash"
+        or "covered_in_frost";
+
+    /// <summary>What the effect rules' "debuff" does to the monster of a hit: one of the debuffs below, from
+    /// <paramref name="now"/>, a later one restarting it.</summary>
+    public static bool ApplyNamedDebuffLocked(Player player, SpawnedMonster m, uint id, string debuff, double seconds, double amount,
+        double now, Func<uint, int> get)
+    {
+        if (!m.Hostile || m.Dead || m.Life == 0 || m.Invulnerable
+            || m.EntranceGrace || BanditChoices.IsProtectedLeader(player, m)) return true;
+        switch (debuff)
+        {
+            case "intimidated": ApplyIntimidateLocked(m, now, now + seconds, get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct)); break;
+            case "unnerved": m.UnnervedUntil = Math.Max(m.UnnervedUntil, now + seconds); break;
+            case "crushed": m.CrushedUntil = Math.Max(m.CrushedUntil, now + seconds); break;
+            case "hindered":
+                ApplyHinderLocked(m, now, regeneration: get(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct),
+                    seconds: seconds, chaosTaken: get(Stat.HinderEnemyChaosDamageTakenPlusPct));
+                break;
+            case "covered_in_ash": m.CoveredInAshUntil = Math.Max(m.CoveredInAshUntil, now + seconds); break;
+            case "covered_in_frost": m.CoveredInFrostUntil = Math.Max(m.CoveredInFrostUntil, now + seconds / m.RecipientDebuffRate); break;
+            case "maimed":
+                TryApplyMaimLocked(m, 100, Math.Max(0, get(Stat.SupportMaimedEnemiesPhysicalDamageTakenPlusPct)), now, AreaRng(player),
+                    dotTaken: get(Stat.EnemiesYouMaimHaveDamageTakenOverTimePlusPct), seconds: seconds);
+                return true;
+            case "blinded":
+                if (id != 0) InflictMonsterBlind(player, id, m, now,
+                    (100, get(Stat.BlindEffectPlusPct), seconds * Math.Max(0, 1 + get(Stat.BlindDurationPlusPct) / 100.0)));
+                return true;
+            case "withered":
+                double baseSeconds = get(Stat.SupportWitheredBaseDurationMs) is > 0 and var ms ? ms / 1000.0 : seconds;
+                ApplyWitherStacksLocked(m, 1, WitherDurationSeconds(baseSeconds, get), get, now);
+                return true;
+            case "fire_exposure" or "cold_exposure" or "lightning_exposure":
+                int element = debuff[0] switch { 'f' => 0, 'c' => 1, _ => 2 };
+                if (m.Mods.Effects[Stat.ImmuneToExposure] > 0 || amount >= 0) return true;
+                if (InflictedExposure(get, ExposureTypes[element], (int)Math.Round(amount)) is < 0 and var magnitude)
+                    Expose(m, element, magnitude, now, seconds);
+                return true;
+            default: return false;
+        }
+        m.PresentationChanged?.Invoke();
+        return true;
+    }
+
     static void ApplyContactDebuffsLocked(SpawnedMonster m, Func<uint, int> get, bool spell, bool critical, double now,
         Random random, bool targetWasFullLife = false, bool minionAttack = false)
     {
@@ -394,7 +441,8 @@ public static partial class Game
     public static bool PlayerAvoidsMaim(Func<uint, int> get, Random random) =>
         get(Stat.ImmuneToMaim) != 0 || RandomRolls.Chance(get(Stat.AvoidMaimPctChance), 100, random);
 
-    static bool TryApplyMaimLocked(SpawnedMonster m, int chance, int physicalTaken, double now, Random random, int dotTaken)
+    static bool TryApplyMaimLocked(SpawnedMonster m, int chance, int physicalTaken, double now, Random random, int dotTaken = 0,
+        double seconds = MaimSeconds)
     {
         if (m.Dead || m.Life == 0) return false;
         if (m.Effects[Stat.ImmuneToMaim] != 0 || RandomRolls.Chance(m.Effects[Stat.AvoidMaimPctChance], 100, random))
@@ -407,15 +455,15 @@ public static partial class Game
             // A delayed DoT can still settle a time before this hit. Keep the monster's accepted windows
             // until it dies, and skip integration for intervals that cannot overlap any of them.
             var modifiers = MaimDotTaken.GetOrCreateValue(m);
-            modifiers.Add(now, now + MaimSeconds, dotTaken);
+            modifiers.Add(now, now + seconds, dotTaken);
         }
-        m.MaimedUntil = Math.Max(m.MaimedUntil, now + MaimSeconds);
+        m.MaimedUntil = Math.Max(m.MaimedUntil, now + seconds);
         m.PresentationChanged?.Invoke();
         physicalTaken = Math.Max(0, physicalTaken);
         if (physicalTaken > 0 && (physicalTaken >= m.MaimedPhysicalTakenPct || m.MaimedPhysicalTakenUntil <= now))
         {
             m.MaimedPhysicalTakenPct = physicalTaken;
-            m.MaimedPhysicalTakenUntil = now + MaimSeconds;
+            m.MaimedPhysicalTakenUntil = now + seconds;
         }
         return true;
     }

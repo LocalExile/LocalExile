@@ -1604,7 +1604,9 @@ hit that inflicts an elemental ailment counts as killing an affected enemy); it 
   a critical strike or `chance_to_shock_%`. The client's calculator `0x1426f9210` makes `virtual_cold_damage_can_shock`
   (0x1bc6) from keys 0x451a, 0x1bc9 and 0x1b96, and nothing else in the client reads it.
 - **All Damage can Chill, Freeze or Shock.** `all_damage_can_chill`, `all_damage_can_freeze` and `all_damage_can_shock`
-  (Shaper of Storms has the last) make every type of the hit count for that ailment, and one type's
+  (Shaper of Storms has the last) make every type of the hit count for that ailment, as
+  `all_damage_can_ignite_freeze_shock` (Hexblast, Hexblast of Contradiction) does for ignite, freeze and shock but
+  not chill (`MonsterElementalAilments.AllDamageCan`), and one type's
   `{type}_damage_can_{ailment}` (Voltaxic Rift's chaos can shock, physical can chill) that type; for shock,
   `elemental_damage_can_shock` the three elements. `Inflict` takes the hit by type, the physical part after the
   monster's physical reduction; each type counts once, and with several the effect reads their total (wiki Shock).

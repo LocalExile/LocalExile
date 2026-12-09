@@ -295,6 +295,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Selected worn skills and Cat/Avian/Spider/Crab owners (#504). Docs: [11](../docs/protocol/11-skills.md).
 - Embrace Madness from Beacon of Madness and the Delirious bloodline. Losing its active source clears Glorious Madness
   and the Touched debuffs. Self Vulnerability (#504). Docs: [11](../docs/protocol/11-skills.md).
+  The Delirious Bloodline's Mania pulses on nearby enemies while affected by Glorious Madness.
 - Incoming bleed/poison and qualified Elusive (#504). Docs: [20](../docs/protocol/20-damage.md).
 - Divine Blessing (including March of the Legion) pays a one-time cost and grants one temporary Blessing;
   Vaal Haste has a soul-paid temporary aura. Smite has separate melee/lightning hits and a timed on-hit aura.
@@ -330,6 +331,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   and Locus Mine use line/arc formations, Cold Snap ground expands over time, moving channels stop walking on silence
   retirement, Spectral Wolf/Tiger inherit claw crit mods, Energy Blade reconciles
   on weapon swap, and proliferated ignites preserve increased damage taken and source attribution.
+- A mine skill grants the built-in Detonate Mines (the D button, kept off the skill bar), sharing the gem's
+  cooldown, and each mine is thrown as its own skill's object; a held D survives the detonation flag updates.
 - Ice Shot damages enemies in a cone behind the impact. Ice Shot of Penetration applies two sideways cones.
 - Lightning Arrow of Electrocution applies its timed strikes to the enemy where the arrow stops.
   Docs: [11](../docs/protocol/11-skills.md) Â§10.
@@ -841,6 +844,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Player and hostile monster skill hits share the Frenzy and Power charge rules.
   The separate Power-on-hit roll is player-only.
   Ice Bite uses the same frozen-kill rule for a player and a supported minion; the killer gains the Frenzy Charge.
+  The unified effect-rules engine adds general triggers, actions, standing grants, `fx_reads_as`, `effect_skills`,
+  `effect_buffs`, and league-scoped `ModFxData` (`fx_rules.json`) data-only mod overlays.
 - Skill casts and AoE sweeps run through the decomposed `SkillCastContext` pipeline reusing scoped gem/player stats.
   Fourteen Harvest alt-quality weapon and armour enchants are wired with per-hand local weapon crit and range.
 - Onslaught on kill and from a Silver Flask. Docs: [13](../docs/protocol/13-items.md) Â§8a.
@@ -951,6 +956,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Suspend in Time records up to three manual non-channelled spell casts and replays them from sand mirages.
 - Flame Dash deals direct spell hits along its departure, travel segment, and landing.
 - Hexblast prioritizes hexed enemies when untargeted/triggered and removes a hex only from the primary target.
+- Hexblast and Hexblast of Contradiction (`all_damage_can_ignite_freeze_shock`) can ignite, freeze and shock with
+  their chaos damage; the chaos damage counts toward the ignite's burning damage.
 - Spell Cascade applies flanking curse waves in staggered steps (0.10 s / 0.20 s) for overlap and Vixen's timing.
 - Leech per-minute display truncates integer rates and shares fractional carry between instant and periodic recovery.
 - Triumvirate Authority rolls three distinct modifiers from its 13-modifier Vaal support pool.
@@ -966,6 +973,14 @@ Part of [Status](../Status.md); what to build next in this area is in
   corpse explosion art; Exsanguinate chain range uses floating-point scaling; Divine Ire beam includes caster origin,
   Void Sphere skips knockback-immune/untargetable targets, Hydrosphere syncs ailment visuals on hit, and Tornado skips
   untargetable chase targets.
+- Co-op-broadcast map ground patches (burning, desecrated, chilled, shocked, and Consecrated Ground monster
+  regeneration with `CannotRecoverLife` checks and `0x01b1` life updates), Doomsower and socketed-gem elemental
+  resistances, Mageblood left+right union with `WithFlaskSlotEffect` and map flask Onslaught through
+  `ChargeOnslaught`, and Sanctum Unique Relic constraints apply through their audited subsystems.
+- Gaze of the Lich offers Hypnotic (scaled by Arcane Surge effect) and Ghastly (not checked live).
+- Bloodline minion and damage notables (not checked live): Catarina's Umbral Army, Death Offering and Prolonged
+  Servitude, Farrul's one-spectre cap, Saresh's Afarud Ritual and Breachlord's Cryogenesis.
+  Docs: [ascendancies](../docs/game/ascendancies.md) "Bloodlines".
 
 - Grace Period starts before area population and suppresses minion, mercenary and Automation actions until the player
   acts or it expires; Automation/Autoexertion and Crafted Aspects persist across town, zone changes, death and relog;

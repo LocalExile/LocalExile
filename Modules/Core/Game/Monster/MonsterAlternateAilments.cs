@@ -143,7 +143,7 @@ public static partial class Game
         if (attacker(Stat.KeystoneElementalOverload) != 0) critical = false;
         if (attacker(Stat.KeystoneAilmentCrit) != 0 && !critical) return 0;
         bool tinctured = attack && attacker(Stat.TinctureApplied) != 0;
-        bool all = attacker(Stat.AllDamageCanIgnite) != 0
+        bool all = MonsterElementalAilments.AllDamageCan("ignite", attacker)
             || tinctured && attacker(Stat.AllDamageWithTincturedWeaponsCanIgnite) != 0;
         bool fireCanIgnite = attacker(Stat.UniqueFireDamageShocks) == 0 && attacker(Stat.FireDamageCannotIgnite) == 0
             && attacker(Stat.VirtualFireDamageCannotIgnite) == 0;

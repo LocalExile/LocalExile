@@ -114,9 +114,10 @@ public static partial class Game
         flags["_while_holding_bow"] = weapons.Bow;
         flags["_while_wielding_wand"] = weapons.Wand;
         flags["_while_wielding_mace_sceptre_staff"] = weapons.Mace || weapons.Staff;
-        bool flask = player.FlaskEffects.Any || player.UtilityFlaskEffects.ActiveAt(now)
-            || MagebloodBelt(player) is { } belt
-                && MagebloodFlasks(ItemsOf(player).Items(PlayerInventories.Flask), MagebloodFlaskCount(belt)).Count > 0;
+        bool utilityFlask = (player.UtilityFlaskEffects.ActiveAt(now)
+                || HasMagebloodActiveFlask(player, lowLifeSources))
+            && !UtilityFlasksDisabled(player, lowLifeSources);
+        bool flask = player.FlaskEffects.Any || utilityFlask;
         flags["_while_using_flask"] = flags["_during_flask_effect"] = flags[StatConditions.DuringAnyFlaskEffect] = flask;
         flags["_if_affected_by_no_flasks"] = !flask;
         flags["_while_affected_by_a_mana_flask"] = alive && player.FlaskEffects.AnyMana;
@@ -194,8 +195,8 @@ public static partial class Game
         foreach (var type in Charges.Types)
         {
             var limits = charges.Limits(type);
-            SetChargeConditionFlags(flags, type, charges.Effective(type), limits.Maximum,
-                charges.Converted(type), alive, ChargeScaling.CountsAsMaximum(type, observed), limits.Minimum);
+            SetChargeConditionFlags(flags, type, charges.Effective(type), limits.Minimum, limits.Maximum,
+                charges.Converted(type), alive, ChargeScaling.CountsAsMaximum(type, observed));
         }
         var equipmentFlags = QualifiedEquipmentItemFlags(flags, EquipmentForStats(player), ItemsFor(player), activeRings);
         var avatarFlags = RequalifyAvatarOfFire(player, RequalifyElusive(player,
@@ -271,7 +272,23 @@ public static partial class Game
     // A named event is answerable only when a production commit records it. Other mechanics retain their dedicated
     // stat id until their owning subsystem supplies the event; an absent unsupported event is not evidence of false.
     // Each entry needs a production Record call; the slice that adds an event's recorder adds it here, never earlier.
-    public static readonly IReadOnlySet<string> TrackedItemRecentEvents = new HashSet<string>(TrackedCurseCastEvents())
+    public static readonly IReadOnlySet<string> TrackedItemRecentEvents = new LiveTrackedRecentEvents();
+
+    sealed class LiveTrackedRecentEvents : IReadOnlySet<string>
+    {
+        public int Count => _trackedRecentEvents.Count;
+        public bool Contains(string item) => _trackedRecentEvents.Contains(item) || EffectRules.HasRememberedEvent(item);
+        public bool IsProperSubsetOf(IEnumerable<string> other) => _trackedRecentEvents.IsProperSubsetOf(other);
+        public bool IsProperSupersetOf(IEnumerable<string> other) => _trackedRecentEvents.IsProperSupersetOf(other);
+        public bool IsSubsetOf(IEnumerable<string> other) => _trackedRecentEvents.IsSubsetOf(other);
+        public bool IsSupersetOf(IEnumerable<string> other) => _trackedRecentEvents.IsSupersetOf(other);
+        public bool Overlaps(IEnumerable<string> other) => _trackedRecentEvents.Overlaps(other);
+        public bool SetEquals(IEnumerable<string> other) => _trackedRecentEvents.SetEquals(other);
+        public IEnumerator<string> GetEnumerator() => _trackedRecentEvents.GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    static readonly IReadOnlySet<string> _trackedRecentEvents = new HashSet<string>(TrackedCurseCastEvents())
     {
         StatConditions.HitEnemy, StatConditions.KilledEnemy, StatConditions.KilledCursedEnemy,
         StatConditions.Crit, StatConditions.BeenHit,
@@ -530,7 +547,8 @@ public static partial class Game
                     || current.Key.Flags?.ContainsKey(StatConditions.CelestialBossInPresence) == true
                     || current.Key.Flags?.ContainsKey(StatConditions.UniqueEnemyInPresence) == true
                     || current.Sources.GetValueOrDefault(Stat.MovementSpeedPlusPctWhileNotUsingFlask) != 0
-                    || current.Sources.GetValueOrDefault(Stat.GainOnslaughtDuringLifeFlaskEffect) != 0;
+                    || current.Sources.GetValueOrDefault(Stat.GainOnslaughtDuringLifeFlaskEffect) != 0
+                    || (MapModsOf(player)?.Get(Stat.MapPlayersGainOnslaughtDuringFlaskEffect) ?? 0) != 0;
             }
             else if (HasAnyBeastCompanionState(player))
                 state.HasBeastCompanions = true;

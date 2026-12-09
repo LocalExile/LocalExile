@@ -111,6 +111,11 @@ The ruleset `LegionRules` (Rulesets 94) is added via `0x1f` (and via `GameEvents
 - A sergeant's reward chance is the level's `LegionBalancePerLevel` `__col1` (100 to level 9, down to 50 from level 41) plus stat 13951; what that column means is a guess.
 - Every chance and count of the rewards (who carries one, how many, items per reward, splinters, the general's crystal, the pool weights) is a
   guess, a named constant in `LegionArmy.cs` and `LegionRewards.cs`. Splinters come only from sergeants, chests and the general, never normal soldiers. A map general drops no Timeless Jewel (`GeneralJewelPermille` is 0): they come from the Domain of Timeless Conflict.
+- 3.29 sources: Timeless Splinters drop only from Legion (Blight, Ultimatum and Expedition no longer give them), and Incubators and
+  Timeless Delirium Orbs no longer drop. Each General carries its Exceptional support gem: 3% is ESTIMATED (no published number), gated by
+  the gem's drop level 72 (Generals spawn from area level 46) and rolled once per faction per Domain run, since Domain Generals revive.
+  Enshrouding Crystals drop only from Generals in maps, not in the Domain. Reward row 7 (Abyss) is never rolled: Abyss is the only
+  source of Abyss Jewels and Stygian Vises. Not checked in the client.
 - 100 splinters become an emblem through the generic `FullStack` row of the item, with no Legion code.
 
 ## Phase 4: Scarabs, Atlas passives and Timeless Conflict
@@ -200,4 +205,8 @@ The ruleset `LegionRules` (Rulesets 94) is added via `0x1f` (and via `GameEvents
 - Generals, Sergeants and soldiers (`LegionSkillHooks.cs`): the clip events of their `EmptyAction*` parents are bound to child effects by
   name (the clips give the event names, the data the effects). GUESS: Viper's 10-hit sweep alternates physical and poison projectiles
   (the order is not in the data); the Faridun Commander's fling binds only variety 10492 (the parent is shared with Ridan 10489 and 10490).
-- Not yet built: the `LegionCocoonCrystal` item-insertion UI window for Enshrouding Crystals (requires client protocol RE).
+- An Enshrouding Crystal (CurrencyItems action `legion_cocoon_unique`) used on an uncorrupted, non-Foulborn, non-Vestigial
+  unique of its class makes the Enshrouded item of that class (`Metadata/Items/Legion/Cocooned*`); its CocoonedItem
+  component names the original unique (`LegionEnshroud`). The Variants Tested needed (100) is ESTIMATED.
+- Not yet built: the Domain's Crystal of Permutation (`LegionCocoonCrystal`: the insert window, the Variants Tested
+  progress and the Vestigial unique it gives).

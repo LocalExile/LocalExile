@@ -241,7 +241,7 @@ public static class BlightAnointing
         }
 
         if (typeRow == _infectedMapType)
-            return TryCraftMap(target, normalOilRows, mapCap, items.Mods, rng, out crafted, out error);
+            return ClearForesight(TryCraftMap(target, normalOilRows, mapCap, items.Mods, rng, out crafted, out error), ref crafted);
 
         int required = typeRow == _ringType ? 2 : 3;
         if (normalOilRows.Count < required)
@@ -260,9 +260,16 @@ public static class BlightAnointing
             return false;
         }
 
-        return typeRow == _uniqueOrAmuletType
+        return ClearForesight(typeRow == _uniqueOrAmuletType
             ? TryApplyPassiveEnchant(target, recipe, items.Mods, rng, out crafted, out error)
-            : TryApplyModEnchant(target, recipe, items.Mods, rng, out crafted, out error);
+            : TryApplyModEnchant(target, recipe, items.Mods, rng, out crafted, out error), ref crafted);
+    }
+
+    /// <summary>An anoint is a modification: a successful one removes Hinekora's Lock foresight.</summary>
+    static bool ClearForesight(bool ok, ref Item? crafted)
+    {
+        if (ok && crafted is not null) crafted = ItemRolls.ClearForesee(crafted);
+        return ok;
     }
 
     static bool IsUniqueOrAmulet(Item item, ItemCatalog.BaseType baseType, ModCatalog mods)

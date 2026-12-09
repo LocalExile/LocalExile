@@ -880,6 +880,8 @@ public sealed class HarvestCrafting
         readonly List<ItemCatalog.BaseType> _fragmentLayout;
         readonly List<ItemCatalog.BaseType> _deliriumOrbs;
         readonly List<ItemCatalog.BaseType> _basicOils;
+        // CurrencyExchange rows enabled for challenge leagues (3.29.3c flags; both-0 rows are removed orbs).
+        readonly HashSet<int> _challengeExchange = [];
 
         public ExchangeSetLoader(ItemCatalog catalog, IReadOnlyDictionary<int, List<ItemCatalog.BaseType>> scalingByCraft)
         {
@@ -902,6 +904,7 @@ public sealed class HarvestCrafting
                     if (row.IntOrNull("Item") is not int baseRow ||
                         catalog.Row(baseRow) is not { Supported: true } type) continue;
                     _inCurrencyExchange.Add(baseRow);
+                    if (row.Bool("EnabledInChallengeLeague")) _challengeExchange.Add(baseRow);
                     if (row.IntOrNull("Category") is int cat) AddCat(cat, type);
                     if (row.IntOrNull("SubCategory") is int sub) AddCat(sub, type);
                 }
@@ -923,9 +926,10 @@ public sealed class HarvestCrafting
                 var seen = new HashSet<uint>();
                 foreach (var row in ClientTables.Table("DeliriumStashTabLayout"))
                     if (row.IntOrNull("StoredItem") is int baseRow &&
-                        (_inCurrencyExchange.Count == 0 || _inCurrencyExchange.Contains(baseRow)) &&
+                        (_inCurrencyExchange.Count == 0 || _challengeExchange.Contains(baseRow)) &&
                         catalog.Row(baseRow) is { Supported: true } type &&
-                        type.Id.StartsWith("Metadata/Items/Currency/CurrencyAfflictionOrb", StringComparison.OrdinalIgnoreCase) &&
+                        // The shared 3.29 rule; the table still enables the Obscured (Breach) orb, 3.28.0 removed it.
+                        DeliriumOrbs.Obtainable(type.Id) &&
                         seen.Add(type.Hash))
                         _deliriumOrbs.Add(type);
             }

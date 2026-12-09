@@ -1518,6 +1518,10 @@ public static partial class Game
             }
             bool froze = false;
             bool preCursed = target.HasCurses && target.Curses.HasActive(at);
+            string who = shot.FromTotem ? CombatActors.Totem
+                : shot.FromMine ? CombatActors.Mine
+                : shot.FromTrapOrMine ? CombatActors.Trap
+                : CombatActors.Self;
             if (!immune)
             {
                 var emitterTotem = shot.FromTotem
@@ -1547,7 +1551,8 @@ public static partial class Game
                         && (player.GetValueOrDefault(Stat.UniqueChinSolCloseRangeKnockback) != 0
                             || weaponLocal?.GetValueOrDefault(Stat.UniqueChinSolCloseRangeKnockback) > 0)
                         && InCloseRange(Player, target, at),
-                    weaponAllDamageChills: MasteryMechanics.WeaponAllDamageCanChill(player, shot.SkillStats, shot.Spell, shot.WeaponClass, weaponLocal));
+                    weaponAllDamageChills: MasteryMechanics.WeaponAllDamageCanChill(player, shot.SkillStats, shot.Spell, shot.WeaponClass, weaponLocal),
+                    who: who);
                 if (!shot.FromTotem)
                     MasteryMechanics.OnHitChargeBuffsLocked(Player, player, shot.SkillStats, target, shot.Spell, !shot.Spell, at,
                         contact.Projectile.ReactionRandomSource, personalBuffs: ownHit);
@@ -1556,6 +1561,9 @@ public static partial class Game
                 if (critical && shot.DirectAttackContact && ownHit)
                     TryDeathmarkedLocked(Player, target, at, player);
             }
+            else HitLandedLocked(Player, target, critical, shot.Spell, shot.SkillStats, who, shot.SourceSkill,
+                at: at, damage: mitigated, playerStats: player, monsterId: contact.Target.Id,
+                enemyWasFullLife: target.MaxLife > 0 && lifeBefore >= target.MaxLife);
             if (!immune && hit.Value.Life > 0 && shot.EssenceDrain is { } drain)
                 EssenceDrainOnHitLocked(contact.Target.Id, target, ShotEssenceDrain(shot, drain), at);
             if (!immune && hit.Value.Life > 0)

@@ -73,6 +73,21 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
                 rank = own;
         return rank;
     }
+
+    /// <summary>Snapshot of loaded non-module, non-league mods and their folders/ranks, for data-only mod asset loaders.</summary>
+    public readonly record struct LoadedModContentInfo(string Id, string Directory, int Rank);
+
+    public static IReadOnlyList<LoadedModContentInfo> LoadedModContent()
+    {
+        var result = new List<LoadedModContentInfo>();
+        foreach (var host in _hosts)
+        {
+            if (host.IsHostOfModules || host.IsHostOfLeagues) continue;
+            foreach (var info in host._loadedContent.Values)
+                result.Add(info);
+        }
+        return result;
+    }
     /// <summary>What the leagues list, by id. A host of modules loads only these: a module lives in a league. A host of mods
     /// loads a mod of the leagues that list it (<see cref="ModManifest.Listed"/>) only when it is one of these. Null: all.</summary>
     public Func<IReadOnlySet<string>>? Wanted { get; init; }
@@ -98,6 +113,8 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
 
     // The ids loaded or loading with their ranks, read without the lock when a game event takes a subscriber (RankOf).
     ImmutableDictionary<string, int> _running = ImmutableDictionary.Create<string, int>(StringComparer.Ordinal);
+    // Snapshot of loaded non-module, non-league mods for lock-free reads (LoadedModContent).
+    ImmutableDictionary<string, LoadedModContentInfo> _loadedContent = ImmutableDictionary.Create<string, LoadedModContentInfo>(StringComparer.Ordinal);
 
     // A mod's dependency: another of this host's, or one of the modules.
     LoadedMod? Dependency(string id) => _loaded.GetValueOrDefault(id) ?? Modules?.LoadedModule(id);
@@ -116,6 +133,7 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
     }
 
     bool IsHostOfModules => modules;
+    bool IsHostOfLeagues => leagues;
 
     public static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(400);
     const int BusyRetries = 5;
@@ -124,11 +142,13 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
     public void Start(bool watch = true)
     {
         Directory.CreateDirectory(Folder);
+        List<Action> notifications = [];
         lock (_gate)
         {
             if (!modules) ReadChoices();
-            LoadMissing(preload: modules && !leagues && Environment.ProcessorCount > 1);
+            LoadMissing(preload: modules && !leagues && Environment.ProcessorCount > 1, notifications: notifications);
         }
+        Notify(notifications);
         if (!watch) return;
         _watcher = new FileSystemWatcher(Path.GetFullPath(Folder))
         {
@@ -198,12 +218,14 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
         ImmutableInterlocked.Update(ref _hosts, h => h.Remove(this));
         _watcher?.Dispose();
         _settingsWatcher?.Dispose();
+        List<Action> notifications = [];
         lock (_gate)
         {
             foreach (var (timer, _) in _pending.Values) timer.Dispose();
             _pending.Clear();
-            foreach (string id in UnloadOrder([.. _loaded.Keys])) Unload(id);
+            foreach (string id in UnloadOrder([.. _loaded.Keys])) Unload(id, notifications);
         }
+        Notify(notifications);
     }
 
     /// <summary>A loaded mod's id, version, kind and hooks, or a folder's error.</summary>
@@ -221,13 +243,14 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
     public void Reload(string? id = null)
     {
         List<string>? reloaded = null;
+        List<Action> notifications = [];
         lock (_gate)
         {
             if (modules)
             {
                 foreach (string one in id is null ? [.. _loaded.Keys] : new[] { id })
                 {
-                    HotReload(one, out var affected);
+                    HotReload(one, out var affected, notifications);
                     if (affected is null) continue;
                     reloaded ??= [];
                     foreach (string item in affected)
@@ -236,12 +259,13 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
             }
             else
             {
-                if (id is null) foreach (string all in UnloadOrder([.. _loaded.Keys])) Unload(all);
-                else foreach (string affected in UnloadOrder(Dependents(id))) Unload(affected);
+                if (id is null) foreach (string all in UnloadOrder([.. _loaded.Keys])) Unload(all, notifications);
+                else foreach (string affected in UnloadOrder(Dependents(id))) Unload(affected, notifications);
                 if (id is null) _failed.Clear(); else _failed.Remove(id);
-                LoadMissing();
+                LoadMissing(notifications: notifications);
             }
         }
+        Notify(notifications);
         // Notify dependent hosts after releasing _gate so ServerMods -> ServerModules.LoadedModule cannot AB-BA deadlock.
         if (reloaded is { Count: > 0 }) Reloaded?.Invoke(reloaded);
     }
@@ -251,21 +275,23 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
     public bool SetEnabled(string id, bool enabled)
     {
         if (modules) throw new InvalidOperationException("a module is turned off by deleting its folder");
+        List<Action> notifications = [];
         lock (_gate)
         {
             if (id != Path.GetFileName(id) || (DirOf(id) is not { } dir || !IsMod(dir))) return false;
             _choices[id] = enabled;
             File.WriteAllLines(Path.Combine(Folder, StateFile), _choices.OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => $"{c.Key} {(c.Value ? "on" : "off")}"));
-            if (!enabled) foreach (string affected in UnloadOrder(Dependents(id))) Unload(affected);
+            if (!enabled) foreach (string affected in UnloadOrder(Dependents(id))) Unload(affected, notifications);
             _failed.Remove(id);
-            LoadMissing();
-            return true;
+            LoadMissing(notifications: notifications);
         }
+        Notify(notifications);
+        return true;
     }
 
     // The state file again: the mods it now turns off unload (with their dependents), the ones it turns on load.
     // False when the file could not be read yet.
-    bool ChoicesChanged()
+    bool ChoicesChanged(List<Action>? notifications = null)
     {
         var before = new Dictionary<string, bool>(_choices, StringComparer.Ordinal);
         _choices.Clear();
@@ -274,9 +300,9 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
         if (before.Count == _choices.Count && !before.Except(_choices).Any()) return true;
         foreach (var mod in _loaded.Values.ToList())
             if (!_choices.GetValueOrDefault(mod.Manifest.Id, mod.Manifest.Enabled) && _loaded.ContainsKey(mod.Manifest.Id))
-                foreach (string affected in UnloadOrder(Dependents(mod.Manifest.Id))) Unload(affected);
+                foreach (string affected in UnloadOrder(Dependents(mod.Manifest.Id))) Unload(affected, notifications);
         foreach (string id in before.Keys.Union(_choices.Keys)) _failed.Remove(id);
-        LoadMissing();
+        LoadMissing(notifications: notifications);
         return true;
     }
 
@@ -367,21 +393,23 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
         bool busy;
         int tries;
         List<string>? reloaded = null;
+        List<Action> notifications = [];
         lock (_gate)
         {
             if (!_pending.Remove(id, out var pending)) return;
             pending.Timer.Dispose();
             tries = pending.Busy;
-            if (modules) busy = HotReload(id, out reloaded);
-            else if (id == StateFile) busy = !ChoicesChanged();
+            if (modules) busy = HotReload(id, out reloaded, notifications);
+            else if (id == StateFile) busy = !ChoicesChanged(notifications);
             else
             {
-                foreach (string affected in UnloadOrder(Dependents(id))) Unload(affected);
+                foreach (string affected in UnloadOrder(Dependents(id))) Unload(affected, notifications);
                 _failed.Remove(id);
-                LoadMissing();
+                LoadMissing(notifications: notifications);
                 busy = _failed.TryGetValue(id, out string? error) && error.StartsWith("busy:", StringComparison.Ordinal);
             }
         }
+        Notify(notifications);
         if (reloaded is { Count: > 0 }) Reloaded?.Invoke(reloaded);
         // A file still being written: try again a few times before leaving the error.
         if (busy && tries < BusyRetries) Later(id, tries + 1);
@@ -391,7 +419,7 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
     // with the new files (a failed compile, a half-written build, a deleted folder) leaves the running one as it is, and one
     // that throws while loading goes back to the assemblies it had. A folder that was not loaded at start waits for the next.
     // True when a file was still being written.
-    bool HotReload(string id, out List<string>? reloaded)
+    bool HotReload(string id, out List<string>? reloaded, List<Action>? notifications = null)
     {
         reloaded = null;
         if (!_loaded.TryGetValue(id, out var old) || old.Context is null) return false;
@@ -417,20 +445,20 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
         }
         var affected = UnloadOrder(Dependents(id));
         var before = affected.Select(a => _loaded[a]).ToList();
-        foreach (string a in affected) Unload(a);
-        if (!Load(manifest, old.Folder, images))
+        foreach (string a in affected) Unload(a, notifications);
+        if (!Load(manifest, old.Folder, images, notifications: notifications))
         {
             string why = _failed.GetValueOrDefault(id, "");
-            Load(old.Manifest, old.Folder, old.Images);
+            Load(old.Manifest, old.Folder, old.Images, notifications: notifications);
             Tell($"{Tag} {id} keeps running as it was, the new build did not load: {why}");
         }
-        foreach (var dependent in before.Where(m => m != old).Reverse()) Load(dependent.Manifest, dependent.Folder, dependent.Images);
+        foreach (var dependent in before.Where(m => m != old).Reverse()) Load(dependent.Manifest, dependent.Folder, dependent.Images, notifications: notifications);
         reloaded = affected;
         return false;
     }
 
     // Every folder whose mod is not loaded, each after the mods it depends on; what cannot load keeps its reason.
-    void LoadMissing(bool preload = false)
+    void LoadMissing(bool preload = false, List<Action>? notifications = null)
     {
         var waiting = new Dictionary<string, (ModManifest Manifest, string Folder)>(StringComparer.Ordinal);
         _off.Clear();
@@ -489,7 +517,7 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
                         next = PreloadBinary(following.Manifest, following.Folder);
                 }
                 waiting.Remove(manifest.Id);
-                progress |= Load(manifest, dir, pending: current, following: next);
+                progress |= Load(manifest, dir, pending: current, following: next, notifications: notifications);
             }
         }
         foreach (var (id, (manifest, _)) in waiting)
@@ -507,12 +535,44 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
     // What a mod is made of, read into memory: its assembly (with symbols), its compiled scripts (last).
     sealed record Images(IReadOnlyList<(byte[] Dll, byte[]? Pdb)> Assemblies, byte[]? Scripts);
 
+    static ImmutableArray<Func<string, bool>> _dataModProbes = [];
+
+    /// <summary>Registers a probe that identifies data-only mod folders (mods without assemblies or scripts whose content
+    /// is loaded by a module hook). Disposing the returned handle unregisters the probe.</summary>
+    public static IDisposable RegisterDataModProbe(Func<string, bool> probe)
+    {
+        ArgumentNullException.ThrowIfNull(probe);
+        ImmutableInterlocked.Update(ref _dataModProbes, p => p.Add(probe));
+        return new DataModProbeHandle(probe);
+    }
+
+    static bool HasDataModContent(string dir)
+    {
+        foreach (var probe in _dataModProbes)
+            if (probe(dir)) return true;
+        return false;
+    }
+
+    sealed class DataModProbeHandle(Func<string, bool> probe) : IDisposable
+    {
+        Func<string, bool>? _probe = probe;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _probe, null) is { } target)
+                ImmutableInterlocked.Update(ref _dataModProbes, p => p.Remove(target));
+        }
+    }
+
     Images ReadImages(ModManifest manifest, string dir)
     {
         if (leagues) return ReadLeagueImages(manifest, dir);
         string path = Path.Combine(dir, manifest.Assembly);
         string[] scripts = modules && HasProject(dir) ? [] : ModScripts.Sources(dir);
-        if (!File.Exists(path) && scripts.Length == 0) throw new FileNotFoundException($"no {manifest.Assembly} in the {Noun}'s folder (built yet?)");
+        if (!File.Exists(path) && scripts.Length == 0)
+        {
+            if (!modules && HasDataModContent(dir)) return new([], null);
+            throw new FileNotFoundException($"no {manifest.Assembly} in the {Noun}'s folder (built yet?)");
+        }
         List<(byte[], byte[]?)> assemblies = [];
         if (File.Exists(path)) assemblies.Add(ReadBinary(path));
         if (scripts.Length == 0) return new(assemblies, null);
@@ -597,7 +657,7 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
         }
     }
 
-    bool Load(ModManifest manifest, string dir, Images? images = null, Preparation? pending = null, Preparation? following = null)
+    bool Load(ModManifest manifest, string dir, Images? images = null, Preparation? pending = null, Preparation? following = null, List<Action>? notifications = null)
     {
         string id = manifest.Id;
         var context = pending?.Context ?? NewContext(manifest, dir);
@@ -619,7 +679,8 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
                 .Where(t => (leagues ? typeof(League).IsAssignableFrom(t) : modules ? typeof(IModule).IsAssignableFrom(t)
                     : typeof(IMod).IsAssignableFrom(t) || (typeof(IModule).IsAssignableFrom(t) && !typeof(League).IsAssignableFrom(t)))
                     && t is { IsClass: true, IsAbstract: false }).ToList();
-            if (entries.Count == 0) throw new InvalidOperationException($"{(mod.Images.Scripts is not null ? "the scripts have" : manifest.Assembly + " has")} no public class that implements {(modules ? nameof(IModule) : nameof(IMod))}");
+            if (entries.Count == 0 && (modules || leagues || !HasDataModContent(mod.Folder)))
+                throw new InvalidOperationException($"{(mod.Images.Scripts is not null ? "the scripts have" : manifest.Assembly + " has")} no public class that implements {(modules ? nameof(IModule) : nameof(IMod))}");
             var api = new Context(this, mod);
             foreach (var type in entries)
             {
@@ -634,7 +695,7 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
             ImmutableInterlocked.Update(ref _running, r => r.Remove(id));
             mod.Unloaded = true;
             mod.Lifetime.Stop(error => Failed(mod, "Stop", error));
-            Remove(mod);
+            Remove(mod, notifyUnloaded: false);
             foreach (var disposable in mod.Entries.OfType<IDisposable>()) Guard(mod, "Dispose", disposable.Dispose, allowUnloaded: true);
             mod.Entries.Clear();
             if (ex is TypeInitializationException or System.Reflection.TargetInvocationException && ex.InnerException is { } inner) ex = inner;
@@ -642,8 +703,15 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
                 : ex is ModScripts.CompileException ? ex.Message : $"{ex.GetType().Name}: {ex.Message}");
             return false;
         }
+        int rank = RankFor(manifest);
         _loaded[id] = mod;
         _failed.Remove(id);
+        if (!modules && !leagues)
+        {
+            ImmutableInterlocked.Update(ref _loadedContent, c => c.SetItem(id, new(id, mod.Folder, rank)));
+            string modFolder = mod.Folder;
+            Queue(notifications, () => GameEvents.RunModLoaded(id, modFolder, rank));
+        }
         Tell($"{Tag} loaded {id} {manifest.Version} ({manifest.Kind.ToString().ToLowerInvariant()}, {GameEventOwners.Count(id)} hook(s))");
         return true;
     }
@@ -687,26 +755,43 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
         }
     }
 
-    void Unload(string id)
+    void Unload(string id, List<Action>? notifications = null)
     {
         if (!_loaded.Remove(id, out var mod)) return;
         ImmutableInterlocked.Update(ref _running, r => r.Remove(id));
+        ImmutableInterlocked.Update(ref _loadedContent, c => c.Remove(id));
         mod.Unloaded = true;
         mod.Lifetime.Stop(error => Failed(mod, "Stop", error));
-        Remove(mod);
+        Remove(mod, notifyUnloaded: true, notifications);
         foreach (var disposable in mod.Entries.OfType<IDisposable>())
             Guard(mod, "Dispose", disposable.Dispose, allowUnloaded: true);
         mod.Entries.Clear();
         Tell($"{Tag} unloaded {id}");
     }
 
-    void Remove(LoadedMod mod)
+    void Remove(LoadedMod mod, bool notifyUnloaded = true, List<Action>? notifications = null)
     {
         // What it subscribed to and the server switches it set, whether or not it kept the handles.
-        GameEventOwners.Release(mod.Manifest.Id, RankFor(mod.Manifest));
-        if (mod.ProvidesRules) ServerLeagues.RemoveRules(mod.Manifest.Id);
-        if (leagues) ServerLeagues.RemoveCode(mod.Manifest.Id);
+        int rank = RankFor(mod.Manifest);
+        string id = mod.Manifest.Id;
+        GameEventOwners.Release(id, rank);
+        if (notifyUnloaded && !modules && !leagues)
+            Queue(notifications, () => GameEvents.RunModUnloaded(id, rank));
+        if (mod.ProvidesRules) ServerLeagues.RemoveRules(id);
+        if (leagues) ServerLeagues.RemoveCode(id);
         Program.ForgetCommands();
+    }
+
+    static void Queue(List<Action>? notifications, Action action)
+    {
+        if (notifications is not null) notifications.Add(action);
+        else action();
+    }
+
+    static void Notify(List<Action>? notifications)
+    {
+        if (notifications is null) return;
+        foreach (var notify in notifications) notify();
     }
 
     void Fail(string id, string error)

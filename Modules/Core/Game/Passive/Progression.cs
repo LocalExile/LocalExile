@@ -105,6 +105,9 @@ public static partial class Game
         // The layer's start is implicit, like an ascendancy start: sending it in 0x33 would allocate it and spend a point.
         player.Character.DescendancyNodes.Clear();
         foreach (ushort n in save?.DescendancyNodes ?? []) player.Character.DescendancyNodes.Add(n);
+        player.Character.UnlockedDescendancies.Clear();
+        foreach (byte unlocked in CharacterSaves.UnlockedDescendanciesOf(save))
+            player.Character.UnlockedDescendancies.Add(unlocked);
         AscendancyPolicies.SelectionChanged(player);
         player.Character.Passives = [.. ordinary];
         EnsureAccountAtlasMigrated(player);
@@ -139,6 +142,9 @@ public static partial class Game
         // The cluster jewel nodes are the client's own layout ids, so they come back only as far as the socketed
         // jewels still have room for them; with no cluster jewel they are dropped rather than listed for nodes the
         // client cannot resolve.
+        // A jewel socketed in another cluster jewel counts only while its parent's socket node is allocated, so the
+        // budget is measured against the saved ids.
+        player.Character.ClusterPassives = [.. save?.ClusterPassives ?? []];
         int clusterBudget = ClusterNodeBudget(player);
         player.Character.ClusterPassives = clusterBudget > 0 ? [.. (save?.ClusterPassives ?? []).Take(clusterBudget)] : [];
         player.Character.Experience = save?.Experience ?? CharacterStats.ExperienceFor(level);
@@ -359,6 +365,7 @@ public static partial class Game
         sources = WithTinctures(player, sources);
         sources = WithAlchemistsGenius(player, sources);
         AddBannerAuraStats(player, sources);
+        sources = WithTimedBuffs(player, sources);
         AddWildSavageryStats(player, sources);
         AddPlayerSapStats(player, sources);
         AddGroundContactStats(player, sources);
@@ -519,13 +526,13 @@ public static partial class Game
         if (exemptions.Count > 0)
             before = new HashSet<uint>((before ?? []).Where(id => !exemptions.Contains(id)));
         // Conditional item stats (issue #504) depend on state the connection keeps: the auras running now, the events of
-        // the last four seconds, the attributes an "if you have at least N X" id compares, and current named amounts such
+        // the last four seconds, the maximum pools a resource condition compares, and current named amounts such
         // as the player's active non-Vaal minion count. Capture one snapshot for both the cache key and the resolver.
         IReadOnlySet<string> auraEffects;
         double conditionNow;
         IReadOnlySet<string> recentEvents;
         double? recentExpiry;
-        int strength, dexterity, intelligence, life, mana, energyShield, poisonStacks;
+        int poisonStacks;
         IReadOnlyDictionary<string, bool> conditionFlags;
         LifeReservationConditionSnapshot lifeReservationConditions;
         ReadAmounts recentAmounts;
@@ -533,12 +540,12 @@ public static partial class Game
         conditionNow = AreaTime(player);
         recentEvents = player.RecentEvents.Snapshot(conditionNow);
         recentExpiry = player.RecentEvents.NextExpiry(conditionNow);
-        strength = (int)player.Pools.Strength;
-        dexterity = (int)player.Pools.Dexterity;
-        intelligence = player.Pools.Intelligence;
-        life = (int)player.Pools.Life;
-        mana = (int)player.Pools.Mana;
-        energyShield = (int)Math.Min(int.MaxValue, player.Pools.EnergyShield);
+        // The maximum pools, read only by stat conditions on them (ResourceDifference, "at least N life"): a buff applied
+        // after the cache (charges, fortification, tinctures) or the previous rebuild itself changes them, and that alone
+        // must not discard a sum that never read them (#1959). The attributes are not captured: the build derives them
+        // from its own raw sum.
+        var maximumPools = new ReadPools((int)player.Pools.Life, (int)player.Pools.Mana,
+            (int)Math.Min(int.MaxValue, player.Pools.EnergyShield));
         poisonStacks = player.IncomingAilments.PoisonStacks(conditionNow);
         conditionFlags = ItemConditionFlags(player, conditionNow, null, out lifeReservationConditions,
             wardNow: ResourceEffectsTime(player));
@@ -562,8 +569,8 @@ public static partial class Game
         long reqAttrRev = GameEvents.RequirementAttribute.Revision;
         var sourcesKey = new StatSourcesKey([.. nodes], masteries, worn, player.Character.ClassRow, player.God, level ?? player.Pools.Level,
             before, [.. player.Character.ClusterPassives.Order()], player.Character.TattooRevision, [.. exemptions.Order()],
-            auraEffects, recentEvents, recentExpiry, strength, dexterity, intelligence, life, mana, energyShield,
-            conditionFlags, recentAmounts, poisonStacks, ItemsFor(player),
+            auraEffects, recentEvents, recentExpiry, maximumPools,
+            conditionFlags, recentAmounts, poisonStacks, ItemsFor(player), RingIds: RingSlotIds(equipment),
             WorldRevision: GameData.Current.Revision, FxOverlayRevision: GameData.OverlayRevision,
             StatConditionsRevision: StatConditions.TableRevision);
         if (player.StatSourcesCache is { } cached && cached.ItemExtraModsRevision == extraModsRev
@@ -1094,7 +1101,7 @@ public static partial class Game
                 Value: name => name switch
                 {
                     "strength" => attributes.Strength, "dexterity" => attributes.Dexterity, "intelligence" => attributes.Intelligence,
-                    "life" => life, "mana" => mana, "energy_shield" => energyShield,
+                    "life" or "mana" or "energy_shield" => maximumPools[name],
                     _ => equipmentValues.TryGetValue(name, out int count) ? count : null,
                 }, KnownRecent: TrackedItemRecentEvents, Flags: itemFlags, Amounts: recentAmounts,
                 ItemValue: (item, key) => rings.Value(item, key) ?? hands.Value(item, key), NamedConditions: NamedItemConditionSuffixes,
@@ -1201,6 +1208,17 @@ public static partial class Game
         var incompatible = passives.GetValueOrDefault(Stat.KeystoneChaosInoculation) != 0
             ? wornItems.Where(w => IncompatibleWithChaosInoculation(w.Item, catalog.Mods)).Select(w => w.Id).ToHashSet()
             : null;
+        bool disableAmulet = passives.GetValueOrDefault(Stat.DisableAmuletSlot) != 0;
+        bool disableBelt = passives.GetValueOrDefault(Stat.DisableBeltSlot) != 0;
+        if (disableAmulet || disableBelt)
+        {
+            for (int i = 0; i < equipment.Count; i++)
+            {
+                var (row, entry) = equipment[i];
+                if (disableAmulet && row == PlayerInventories.Amulet || disableBelt && row == PlayerInventories.Belt)
+                    (incompatible ??= []).Add(entry.Id);
+            }
+        }
         var qualifying = invalidOffHand == 0 && incompatible is not { Count: > 0 }
             ? wornItems : wornItems.Where(w => w.Id != invalidOffHand && incompatible?.Contains(w.Id) != true).ToList();
         // The mod catalog lets the resolver see the hidden modifier that waives requirements.
@@ -1411,23 +1429,34 @@ public static partial class Game
             && !inactive.Contains(lootArmour.Id) && active.Contains(lootArmour.Item)
             && ItemModStats.LocalValue(lootArmour.Item, catalog.Mods, Stat.MagicItemsDropIdentified) != 0)
             sources[Stat.MagicItemsDropIdentified] = 1;
-        // Stats.dat exposes these slot-specific modifiers as global. Replace its unqualified sum with the valid slot.
-        if (sources.Remove(Stat.LocalLeftRingSlotSupportAnticipationRapidFireCount)
-            | sources.Remove(Stat.LocalRightRingSlotShockwaveSupportAddedCooldownCount))
+        // Ring-slot stats apply only from the ring in their slot. Stats.dat marks some global (their unqualified sum
+        // reached the sources) and the others local (they never did): replace both with the valid slot's values.
+        bool globalRingSlotStats = false;
+        foreach (var (_, scoped, _) in ItemStatAliases.RingSlotStats) globalRingSlotStats |= sources.Remove(scoped);
+        foreach (var (row, equipped) in equipment)
         {
-            foreach (var (row, equipped) in equipment)
+            if (row is not (PlayerInventories.Ring1 or PlayerInventories.Ring2)
+                || inactive.Contains(equipped.Id) || !active.Contains(equipped.Item)) continue;
+            var source = equipped.Item;
+            if (ReflectsOtherRing(source, catalog.Mods))
             {
-                (uint scoped, uint output) = row switch
-                {
-                    PlayerInventories.Ring1 => (Stat.LocalLeftRingSlotSupportAnticipationRapidFireCount, Stat.SupportAnticipationRapidFireCount),
-                    PlayerInventories.Ring2 => (Stat.LocalRightRingSlotShockwaveSupportAddedCooldownCount, Stat.LocalRightRingSlotShockwaveSupportAddedCooldownCount),
-                    _ => (0u, 0u),
-                };
-                if (scoped == 0 || inactive.Contains(equipped.Id) || !active.Contains(equipped.Item)) continue;
-                foreach (var (id, value) in ItemModStats.Values(equipped.Item, catalog.Mods, subject: conditionSubject, statExists: Stats.Has))
-                    if (id == scoped && value != 0)
-                        sources[output] = ActorScale.Saturate((long)sources.GetValueOrDefault(output) + value);
+                // Kalandra's Touch: this slot's stats of the ring it reflects, as HitDebuffs.PolaricRingDebuffSeconds.
+                byte otherRow = row == PlayerInventories.Ring1 ? PlayerInventories.Ring2 : PlayerInventories.Ring1;
+                if (equipment.FirstOrDefault(e => e.Row == otherRow).Item is not { } other || inactive.Contains(other.Id)
+                    || !active.Contains(other.Item) || ReflectsOtherRing(other.Item, catalog.Mods)) continue;
+                source = other.Item;
             }
+            Dictionary<uint, long>? global = null;
+            if (globalRingSlotStats)
+            {
+                global = [];
+                foreach (var (id, value) in ItemModStats.Values(source, catalog.Mods, subject: conditionSubject, statExists: Stats.Has))
+                    global[id] = global.GetValueOrDefault(id) + value;
+            }
+            foreach (var (slot, scoped, output) in ItemStatAliases.RingSlotStats)
+                if (slot == row && ItemModStats.LocalValue(source, catalog.Mods, scoped)
+                        + (global?.GetValueOrDefault(scoped) ?? 0) is var value and not 0)
+                    sources[output] = ActorScale.Saturate((long)sources.GetValueOrDefault(output) + value);
         }
         foreach (uint key in ItemStatAliases.RingFinalStats)
         {
@@ -1658,13 +1687,27 @@ public static partial class Game
         return result;
     }
 
+    static (uint Left, uint Right) RingSlotIds(IReadOnlyList<(byte Row, InventoryItem Item)> equipment)
+    {
+        (uint left, uint right) = (0, 0);
+        for (int i = 0; i < equipment.Count; i++)
+        {
+            var (row, item) = equipment[i];
+            // First per slot: the physical ring comes before any mod-added ring layer.
+            if (row == PlayerInventories.Ring1 && left == 0) left = item.Id;
+            else if (row == PlayerInventories.Ring2 && right == 0) right = item.Id;
+        }
+        return (left, right);
+    }
+
     public sealed record StatSourcesKey(ushort[] Nodes, IReadOnlyDictionary<ushort, ushort> Masteries,
         GameServer.Core.Protocol.Instance.InventoryItem[] Worn, int ClassRow, bool God, int Level,
         IReadOnlySet<uint>? Before, ushort[] ClusterPassives, int TattooRevision, uint[] RunItems,
         IReadOnlySet<string> Auras, IReadOnlySet<string> Recent, double? RecentExpiry,
-        int Strength, int Dexterity, int Intelligence, int Life, int Mana, int EnergyShield = 0,
+        ReadPools MaximumPools,
         IReadOnlyDictionary<string, bool>? Flags = null, ReadAmounts? Amounts = null,
         int PoisonStacks = 0, ItemCatalog? Catalog = null, int QualifiedItemLifeReservationPercent = 0,
+        (uint Left, uint Right) RingIds = default,
         int WorldRevision = 0, long FxOverlayRevision = 0, long StatConditionsRevision = 0)
     {
         public bool Matches(StatSourcesKey o) =>
@@ -1677,13 +1720,14 @@ public static partial class Game
             && Worn.Length == o.Worn.Length && Worn.Zip(o.Worn).All(p => p.First.Id == p.Second.Id
                 && p.First.X == p.Second.X && (ReferenceEquals(p.First.Item, p.Second.Item)
                     || Catalog is not null && SameSkillItem(p.First.Item, p.Second.Item, Catalog)))
+            // The slot matters too (ring-slot stats): an item moved Ring1 -> Ring2 keeps its id and X.
+            && RingIds == o.RingIds
             && (Before ?? new HashSet<uint>()).SetEquals(o.Before ?? new HashSet<uint>())
             && RunItems.AsSpan().SequenceEqual(o.RunItems)
             // A refreshed deadline does not change the resolver's boolean "recently" inputs. Snapshot(now) above
             // drops an expired event, which invalidates this cache at the actual boundary.
             && Auras.SetEquals(o.Auras) && Recent.SetEquals(o.Recent)
-            && Strength == o.Strength && Dexterity == o.Dexterity && Intelligence == o.Intelligence
-            && Life == o.Life && Mana == o.Mana && EnergyShield == o.EnergyShield
+            && MaximumPools.ReadSame(o.MaximumPools)
             // The poison count is not compared: nothing in the sources sum reads it, and the poison
             // regeneration is applied after the cache, so a poison gained or lost alone keeps the hit.
             && FlagsMatch(Flags, o.Flags)
@@ -1703,13 +1747,13 @@ public static partial class Game
             : !Nodes.AsSpan().SequenceEqual(o.Nodes) ? "passives"
             : !ClusterPassives.AsSpan().SequenceEqual(o.ClusterPassives) ? "cluster passives"
             : Worn.Length != o.Worn.Length || !Worn.Zip(o.Worn).All(p => p.First.Id == p.Second.Id && p.First.X == p.Second.X
-                && (ReferenceEquals(p.First.Item, p.Second.Item) || Catalog is not null && SameSkillItem(p.First.Item, p.Second.Item, Catalog))) ? "worn items"
+                && (ReferenceEquals(p.First.Item, p.Second.Item) || Catalog is not null && SameSkillItem(p.First.Item, p.Second.Item, Catalog)))
+                || RingIds != o.RingIds ? "worn items"
             : !(Before ?? new HashSet<uint>()).SetEquals(o.Before ?? new HashSet<uint>()) ? "inactive items"
             : !RunItems.AsSpan().SequenceEqual(o.RunItems) ? "exempt items"
             : !Auras.SetEquals(o.Auras) ? "auras"
             : !Recent.SetEquals(o.Recent) ? "recent event " + (o.Recent.Except(Recent).FirstOrDefault() is { } began ? "+" + began : "-" + Recent.Except(o.Recent).FirstOrDefault())
-            : Strength != o.Strength || Dexterity != o.Dexterity || Intelligence != o.Intelligence ? "attributes"
-            : Life != o.Life || Mana != o.Mana || EnergyShield != o.EnergyShield ? "pools"
+            : !MaximumPools.ReadSame(o.MaximumPools) ? "pools"
             : FlagDifference(Flags, o.Flags) is { } flagDiff ? flagDiff
             : Amounts is not null && o.Amounts is not null && !Amounts.ReadSame(o.Amounts) ? "recent amounts"
             : "other";
@@ -1734,6 +1778,30 @@ public static partial class Game
             mine is null || other is null ? null
             : (mine as ReadFlags) is { } read ? read.ReadDifference(other) is { } flag ? "flag " + flag : null
             : other.FirstOrDefault(p => !mine.TryGetValue(p.Key, out bool was) || was != p.Value) is { Key: { } key } ? "flag " + key : null;
+
+    /// <summary>The maximum life, mana and energy shield one stat-sources build saw, remembering which of them it read
+    /// (#1959): one small object per lookup, where a <see cref="ReadAmounts"/> would allocate two dictionaries.</summary>
+    public sealed class ReadPools(int life, int mana, int energyShield)
+    {
+        readonly int life = life, mana = mana, energyShield = energyShield;
+        int read; // bits: 1 life, 2 mana, 4 energy shield
+        public int this[string name]
+        {
+            get
+            {
+                int bit = name switch { "life" => 1, "mana" => 2, "energy_shield" => 4, _ => throw new ArgumentOutOfRangeException(nameof(name)) };
+                Interlocked.Or(ref read, bit);
+                return bit == 1 ? life : bit == 2 ? mana : energyShield;
+            }
+        }
+        /// <summary>Whether every pool this build read has the same value in <paramref name="other"/>.</summary>
+        public bool ReadSame(ReadPools other)
+        {
+            int r = Volatile.Read(ref read);
+            return ((r & 1) == 0 || life == other.life) && ((r & 2) == 0 || mana == other.mana)
+                && ((r & 4) == 0 || energyShield == other.energyShield);
+        }
+    }
 
     /// <summary>The named amounts of one stat-sources build (kills and mana spent recently, living minions and totems),
     /// remembering which of them the build read. Its result depends on those alone, so a kill or a paid cost does not
@@ -3016,12 +3084,18 @@ public static partial class Game
             reason = "No Descendancy selector is open in this area";
             return false;
         }
-        if (player.Layout.Id == "AzmeriLeagueBoss" && row != player.Character.OfferedDescendancyRow)
+        if (row != player.Character.OfferedDescendancyRow)
         {
-            reason = "The Unlight Altar offers only the Nameless Bloodline";
+            string offeredName = Descendancies.Rows.FirstOrDefault(r => r.Index == player.Character.OfferedDescendancyRow)?.Name
+                ?? $"row {player.Character.OfferedDescendancyRow}";
+            reason = $"This selector only offers {offeredName}";
             return false;
         }
-        if (row != player.Character.DescendancyRow && player.Character.DescendancyNodes.Count > 0)
+        // Switching to another Bloodline at its altar refunds all passives on the old Bloodline tree for free;
+        // Wildwood specialisations (rows 1..3) still require refunding allocated points first.
+        bool freeBloodlineSwitch = DescendancyCatalog.IsBloodline(row)
+            && (player.Character.DescendancyRow == 0 || DescendancyCatalog.IsBloodline(player.Character.DescendancyRow));
+        if (!freeBloodlineSwitch && row != player.Character.DescendancyRow && player.Character.DescendancyNodes.Count > 0)
         {
             reason = "Refund the current Descendancy's points before choosing another";
             return false;
@@ -3055,11 +3129,21 @@ public static partial class Game
     // The caller holds conn.Monsters: a switch saves the row and the cleared nodes before publishing them.
     static void ApplyDescendancy(Player player, byte row)
     {
-        if (row == player.Character.DescendancyRow) return;
+        if (row == player.Character.DescendancyRow)
+        {
+            if (row != 0 && !player.Character.UnlockedDescendancies.Contains(row))
+            {
+                if (CharacterName(player) is { Length: > 0 } sameChar)
+                    CharacterSaves.UnlockDescendancy(sameChar, row);
+                player.Character.UnlockedDescendancies.Add(row);
+            }
+            return;
+        }
         if (CharacterName(player) is { Length: > 0 } character)
             CharacterSaves.SetDescendancy(character, row, expectedRow: player.Character.DescendancyRow, expectedNodes: player.Character.DescendancyNodes);
         player.Character.DescendancyRow = row;
         player.Character.DescendancyNodes.Clear();
+        if (row != 0) player.Character.UnlockedDescendancies.Add(row);
     }
 
     /// <summary>Offers a Descendancy row to the client (S→C 0x7b kind 0x4c, DescendancyClassSelectorWindow) and records

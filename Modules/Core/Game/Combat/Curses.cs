@@ -682,6 +682,17 @@ public static partial class Game
         return active.Select(c => c.Effect).Distinct(StringComparer.Ordinal).Count();
     }
 
+    internal static void ClearMonsterCursesLocked(Player player, SpawnedMonster monster, bool includeMarks)
+    {
+        if (!monster.HasCurses) return;
+        var removed = monster.Curses.All.Values.Where(c => includeMarks || !c.Mark).ToArray();
+        if (removed.Length == 0) return;
+        uint id = monster.ObjectId != 0 ? monster.ObjectId
+            : player.Area.Monsters.FirstOrDefault(p => ReferenceEquals(p.Value, monster)).Key;
+        foreach (var curse in removed) RemovePresentedCurse(player, id, monster, curse);
+        monster.PresentationChanged?.Invoke();
+    }
+
     static bool WitchbaneImmunityActive(Player player, double now) =>
         player.PlayerLife > 0 && player.WitchbaneImmunityUntil > now;
 

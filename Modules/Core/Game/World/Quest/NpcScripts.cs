@@ -17,6 +17,7 @@ public static partial class Game
     {
         ["PantheonScreen"] = 0x14,
         ["AtlasPassiveTreeScreen"] = InstanceWaypoints.AtlasUi,
+        ["DescendancyClassSelectorWindow"] = InstanceWaypoints.DescendancySelectUi,
         ["CharacterPassiveTreeScreen"] = InstanceNpcs.PassiveTreeUi,
         ["HideoutSelectionWindow"] = InstanceNpcs.HideoutSelectionUi,
         ["DelveMapScreen"] = 0x1c,
@@ -78,7 +79,7 @@ public static partial class Game
     /// <summary>Whether the row does something when its talk ends (or at once without a talk).</summary>
     public static bool EndsWithScript(NpcCatalog.Talk talk) =>
         talk.NextChat is not null || talk.FinishesChat || talk.AreaTransition is not null || talk.OpenScreenRequest is not null
-        || talk.GoToKingsmarch || talk.UnlocksHideout || talk.CreatesHideout
+        || talk.OpenDescendancyScreen is not null || talk.GoToKingsmarch || talk.UnlocksHideout || talk.CreatesHideout
         || talk.RulesetEvents.Count > 0 || talk.MavenDialogs.Count > 0 || talk.ScriptTextAudios.Count > 0 || talk.PlayAnimations.Count > 0;
 
     // The row's world changes, when it is chosen: the NPC's own Transitionable steps on (Dialla withers, NPCTalk 534),
@@ -214,7 +215,7 @@ public static partial class Game
             return true;
         }
         bool closes = talk.FinishesChat || talk.AreaTransition is not null || talk.OpenScreenRequest is not null
-            || talk.GoToKingsmarch || talk.CreatesHideout;
+            || talk.OpenDescendancyScreen is not null || talk.GoToKingsmarch || talk.CreatesHideout;
         bool hasPostActions = talk.UnlocksHideout || talk.RulesetEvents.Count > 0 || talk.MavenDialogs.Count > 0
             || talk.ScriptTextAudios.Count > 0 || talk.PlayAnimations.Count > 0;
         if (!closes && !hasPostActions) return false;
@@ -281,9 +282,33 @@ public static partial class Game
         if (talk.OpenScreenRequest is var (screen, screenArg))
         {
             if (ScriptScreens.TryGetValue(screen, out byte kind))
-                await Send(player, InstanceWaypoints.OpenUi(kind, screenArg),
-                    $"0x007b open {screen} (arg {screenArg}, NPCTalk {talk.Row})");
+            {
+                if (kind == InstanceWaypoints.DescendancySelectUi)
+                {
+                    // The argument is a Descendancy.dat row: a Bloodline one opens only through its altar's unlock.
+                    if (screenArg is > 0 and <= byte.MaxValue && Descendancies.Rows.Any(r => r.Index == screenArg))
+                    {
+                        if (DescendancyCatalog.IsBloodline((byte)screenArg)) await TryOpenBloodlineAltar(player, (byte)screenArg);
+                        else await OpenDescendancySelector(player, (byte)screenArg);
+                    }
+                    else Console.WriteLine($"[gateway] {player.Connection.Remote} NPCTalk {talk.Row}: SendOpenScreen({screen}, {screenArg}) is not a Descendancy.dat row");
+                }
+                else
+                    await Send(player, InstanceWaypoints.OpenUi(kind, screenArg),
+                        $"0x007b open {screen} (arg {screenArg}, NPCTalk {talk.Row})");
+            }
             else Console.WriteLine($"[gateway] {player.Connection.Remote} NPCTalk {talk.Row}: SendOpenScreen({screen}) is not mapped");
+        }
+        if (talk.OpenDescendancyScreen is { Length: > 0 } descId)
+        {
+            if (Descendancies.Find(descId) is { } desc)
+            {
+                if (DescendancyCatalog.IsBloodline(desc.Index))
+                    await TryOpenBloodlineAltar(player, desc.Index);
+                else
+                    await OpenDescendancySelector(player, desc.Index);
+            }
+            else Console.WriteLine($"[gateway] {player.Connection.Remote} NPCTalk {talk.Row}: SendOpenDescendancySelectScreen({descId}) is not in Descendancy.dat");
         }
         if (talk.Script.Contains("GoToSanctumEntrance(", StringComparison.OrdinalIgnoreCase)
             && AreaTransitionCatalog.HashOf(WaypointCatalog.SanctumHub) is { } sanctumHash

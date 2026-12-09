@@ -18,10 +18,17 @@ public static partial class Game
     static ItemLocalTable _itemLocalTable = EmptyItemLocal;
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<LeagueRuntime, ItemLocalTable> _leagueItemLocal = new();
 
+    static bool IsHandledByRingSlotStats(byte slotRow, uint input)
+    {
+        foreach (var (row, scoped, _) in ItemStatAliases.RingSlotStats)
+            if (row == slotRow && scoped == input) return true;
+        return false;
+    }
+
     static ItemLocalTable ItemLocalFromTable(LeagueRuntime? league)
     {
         var rows = GameData.FxItemLocalFor(league);
-        if (rows.Count == 0) return EmptyItemLocal;
+        if (rows.Count == 0 || Program.Stats is null || Program.Stats.Names.Count == 0) return EmptyItemLocal;
         bool perLeague = GameData.HasFxOverlays && league is not null;
         var cached = perLeague && _leagueItemLocal.TryGetValue(league!, out var lCached) ? lCached : Volatile.Read(ref _itemLocalTable);
         if (ReferenceEquals(cached.Rows, rows)) return cached;
@@ -32,15 +39,16 @@ public static partial class Game
         int valid = 0, unknown = 0;
         foreach (var row in rows)
         {
-            var bucket = row.Slot switch
+            var (bucket, slotRow) = row.Slot switch
             {
-                "any" => any,
-                "left_ring" => left,
-                "right_ring" => right,
-                _ => null,
+                "any" => (any, (byte)0),
+                "left_ring" => (left, PlayerInventories.Ring1),
+                "right_ring" => (right, PlayerInventories.Ring2),
+                _ => ((Dictionary<uint, List<(uint Output, double Scale)>>?)null, (byte)0),
             };
             if (bucket is not null && double.IsFinite(row.Scale) && Program.Stats.Key(row.Stat) is uint input && Program.Stats.Key(row.CountsAs) is uint output)
             {
+                if (slotRow != 0 && IsHandledByRingSlotStats(slotRow, input)) continue;
                 if (!bucket.TryGetValue(input, out var list)) bucket[input] = list = [];
                 list.Add((output, row.Scale));
                 valid++;
@@ -94,7 +102,18 @@ public static partial class Game
                 _ => null,
             };
             if (!table.HasAny && slotMap is null) continue;
-            var local = ItemModStats.LocalReadOnly(worn.Item, mods);
+            var source = worn.Item;
+            if (row is PlayerInventories.Ring1 or PlayerInventories.Ring2 && ReflectsOtherRing(source, mods))
+            {
+                // Kalandra's Touch: this slot's stats of the active opposite ring, matching Progression.cs.
+                byte otherRow = row == PlayerInventories.Ring1 ? PlayerInventories.Ring2 : PlayerInventories.Ring1;
+                if (equipment.FirstOrDefault(x => x.Row == otherRow).Item is not { } other
+                    || inactive.Contains(other.Id)
+                    || (active is not null && !ContainsByReference(active, other.Item))
+                    || ReflectsOtherRing(other.Item, mods)) continue;
+                source = other.Item;
+            }
+            var local = ItemModStats.LocalReadOnly(source, mods);
             if (local.Count == 0) continue;
             foreach (var (id, value) in local)
             {

@@ -291,10 +291,10 @@ public sealed class AnarchyModule : IModule
     static ItemDrops.Drop FullyLinked(ItemDrops.Drop d) =>
         Modifiable(d) && d.Item.Sockets.Count > 1 ? d with { Item = d.Item with { Links = [(byte)d.Item.Sockets.Count] } } : d;
 
-    // The jewel bases a kill can drop: the general drop table's rule (ItemDrops.Droppable) for the Jewel and Abyss Jewel classes.
+    // The jewel bases a kill can drop: the general drop table's rule (ItemDrops.Droppable) for the Jewel class (Abyss Jewels drop only from Abyss).
     static readonly ConditionalWeakTable<ItemCatalog, List<string>> Jewels = [];
     static List<string> JewelBases(Player player) => Jewels.GetValue(global::Game.ItemsFor(player), catalog =>
-        [.. catalog.All.Where(t => t.Class is "Jewel" or "AbyssJewel" && ItemDrops.Droppable(t)).Select(t => t.Id)]);
+        [.. catalog.All.Where(t => t.Class == "Jewel" && ItemDrops.Droppable(t)).Select(t => t.Id)]);
 
     static string AnarchyScarab(Random rng) => $"Metadata/Items/Scarabs/ScarabAnarchy{1 + rng.Next(4)}";
 }

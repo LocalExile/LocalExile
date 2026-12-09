@@ -8,7 +8,7 @@ public static partial class Game
             : default);
 
     static void SetChargeConditionFlags(Dictionary<string, bool> flags, ChargeType type,
-        int effective, int maximum, bool converted, bool alive, bool countsAsMaximum = false, int minimum = 0)
+        int effective, int minimum, int maximum, bool converted, bool alive, bool countsAsMaximum = false)
     {
         var names = ChargeFlagNames[type];
         int standard = countsAsMaximum && maximum >= 0 ? maximum : (converted ? 0 : effective);
@@ -16,14 +16,14 @@ public static partial class Game
         flags[names.Any] = alive && standard > 0;
         bool atMax = alive && StandardChargesAtMaximum(effective, maximum, converted, countsAsMaximum);
         flags[names.AtMaximum] = flags[names.AtMax] = atMax;
-        int clampedMin = maximum >= 0 ? Math.Clamp(minimum, 0, maximum) : Math.Max(0, minimum);
-        flags[names.AtMinimum] = alive && (countsAsMaximum
-            ? maximum >= 0 && maximum == clampedMin
-            : !converted && maximum >= 0 && Math.Min(effective, maximum) == clampedMin);
+        flags[names.AtMinimum] = alive && StandardChargesAtMinimum(standard, minimum, maximum, converted);
     }
 
     static bool StandardChargesAtMaximum(int effective, int maximum, bool converted, bool countsAsMaximum) =>
         maximum >= 0 && (countsAsMaximum && maximum > 0 || !converted && effective >= maximum);
+
+    static bool StandardChargesAtMinimum(int standard, int minimum, int maximum, bool converted) =>
+        maximum >= 0 && standard <= (converted ? 0 : minimum);
 
     static Dictionary<string, bool> RequalifyChargeConditions(Player player,
         IReadOnlyDictionary<string, bool> captured, IReadOnlyDictionary<uint, int> sources)
@@ -36,8 +36,8 @@ public static partial class Game
         foreach (var type in Charges.Types)
         {
             var limits = ChargeMaxima.LimitsOf(type, get, state.Held(type));
-            SetChargeConditionFlags(flags, type, state.Effective(type, limits), limits.Maximum,
-                Get(Charges.ConversionFlag(type)) != 0, player.PlayerLife > 0, ChargeScaling.CountsAsMaximum(type, get), limits.Minimum);
+            SetChargeConditionFlags(flags, type, state.Effective(type, limits), limits.Minimum, limits.Maximum,
+                Get(Charges.ConversionFlag(type)) != 0, player.PlayerLife > 0, ChargeScaling.CountsAsMaximum(type, get));
         }
         return flags;
     }

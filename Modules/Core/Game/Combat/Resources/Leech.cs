@@ -82,7 +82,7 @@ public static partial class Game
             LeechLimits.Resolve(WithVampiricCap, player.Pools.Life, player.Pools.Mana, player.Pools.EnergyShield,
                 Replacement, onLowLife, reservedLife),
             get, Replacement, claws);
-        session.OnKill = KillRecovery.From(get, player.Pools.Level, ItemEffectRules.Enabled ? ItemEffectRules.Current : null);
+        session.OnKill = KillRecovery.From(get, player.Pools.Level, ItemEffectRules.Enabled ? ItemEffectRules.For(player) : null);
         TrimLeechLocked(player);
     }
 

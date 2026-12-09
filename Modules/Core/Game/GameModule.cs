@@ -64,7 +64,12 @@ public sealed class GameModule : IModule, IDisposable
     {
         // The catalogs the others read first. The HardMode data set waits for its first player (Rules.LoadHardModeData).
         Rules.LoadSettingsData();
-        ItemEffectRules.Validate(GameData.Current);
+        ModScaling.LoadClientTable();
+        global::Game.LoadLeagueAreaIds();
+        FxRules.LoadLocalStats();
+        Rules.LoadGiversData();
+        Rules.LoadEffectArtData();
+        EffectRules.Validate(GameData.Current);
         // The catalogs the rules share (Settings.cs and the systems' own files), each after the ones it reads.
         Rules.Monsters = new();
         Rules.Packs = new();
@@ -173,8 +178,16 @@ public sealed class GameModule : IModule, IDisposable
     /// <inheritdoc/>
     public void Load(IModuleContext module)
     {
-        GameData.Validating.Add(module.Manifest.Id, ItemEffectRules.Validate);
+        GameData.Validating.Add(module.Manifest.Id, EffectRules.Validate);
         LoadData();
+        module.Lifetime.Own(ModFxData.Install(module.Manifest.Id));
+        module.Lifetime.Own(Rules.CleanupGrantsOnUnload());
+        module.Lifetime.Own(Rules.CleanupMonsterRulesOnUnload());
+        module.Lifetime.Own(Rules.CleanupGrantedSkillAurasOnUnload());
+        module.Lifetime.Own(Rules.CleanupTimedBuffsOnUnload());
+        module.Lifetime.Own(Rules.RegisterBuffRoutine("BloodRage", Rules.StartBloodRage));
+        GameEvents.PlayerEntered.Add(module.Manifest.Id, global::Game.RaiseAreaEnterRules);
+        GameEvents.AreaGenerated.Add(module.Manifest.Id, global::Game.RaiseAreaMadeRules);
         Rules.CombatLifetime = module.Lifetime;
         // Read once, before any area system starts: areas created from now on take this mode, and running areas keep
         // the snapshot they started with (AiTimingOptions).
@@ -192,12 +205,15 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(Rules.CleanupEssenceAuras());
         module.Lifetime.Own(Rules.CleanupNearbyChills());
         module.Lifetime.Own(Rules.CleanupMalignantMadness());
+        module.Lifetime.Own(Rules.CleanupMania());
         module.Lifetime.Own(Rules.CleanupMonsterSummons());
         module.Lifetime.Own(Rules.CleanupExtractorBuffs());
         module.Lifetime.Own(Rules.CleanupRemnantAuras());
         module.Lifetime.Own(Rules.InstallKeystoneMechanics());
         GameEvents.PlayerHitMonster.Add(module.Manifest.Id, global::Game.MonsterHitWakes);
         module.Lifetime.Own(Rules.InstallAscendancyEventRules());
+        GameEvents.DerivedStats.Add(module.Manifest.Id, Rules.WithAddedDamageTypeReplacement);
+        module.Lifetime.Own(Rules.InstallAddedDamageReplacement());
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea(global::Sirus.Area, global::Sirus.Tick));
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => Rules.CloseInteractionsIfMovingAway(player, null, Rules.AreaTime(player))));
         // A map device's portal labels read "<area> (Completed)" once that run's boss is dead (World/Portals.cs).
@@ -250,6 +266,8 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.Drops.Add(module.Manifest.Id, MapScarabPacks.Drops);
         GameEvents.Drops.Add(module.Manifest.Id, AtlasKeystoneMechanics.OnDrops);
         GameEvents.MapOpening.Add(module.Manifest.Id, MapStrongboxes.Opening);
+        module.Lifetime.Own(Rules.RegisterDeliriumPauseSource(MapStrongboxes.DeliriumPaused));
+        module.Lifetime.Own(Rules.RegisterDeliriumPauseSource(MapEssences.DeliriumPaused));
         GameEvents.PlayerEntered.Add(module.Manifest.Id, MapStrongboxes.Enter);
         GameEvents.ObjectUse.Add(module.Manifest.Id, MapStrongboxes.Use);
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => MapStrongboxes.Tick(player)));
@@ -508,6 +526,7 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
     {
         Lifetime = lifetime ?? Rules.CombatLifetime;
         Lifetime?.Own(GameEvents.InventoryRefusal.Add("Game", Rules.EquipmentPlacementRefusal));
+        Lifetime?.Own(GameEvents.InventoryPlacementRefusal.Add("Game", Rules.HistoricEquipmentPlacementRefusal));
     }
 
     public IModuleLifetime? Lifetime { get; }
@@ -656,11 +675,15 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
         Rules.ReleaseCharacter(player);
         Rules.ForgetVitalsAdmission(player);
         Rules.ClearEnemyMineAuras(player);
+        Rules.ClearCountedCharges(player);
         Rules.EndAreaPlacedSkills(player);
         DissolutionOfTheFlesh.Reset(player);
         Rules.ForgetSourceValues(player);
         Rules.EndAreaSporeguard(player);
         Rules.EndAreaVoltaxicBurst(player);
+        Rules.ClearGrantedSkillAuras(player);
+        Rules.ClearTimedBuffsOnDeath(player);
+        Rules.ForgetGrants(player);
         // The instance keeps its monsters as they are now, for the next connection (#12); the player's minions go with him.
         Rules.KeepInstanceMonsters(player);
     }
