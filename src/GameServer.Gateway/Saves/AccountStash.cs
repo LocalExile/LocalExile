@@ -23,13 +23,15 @@ public sealed partial class AccountStash
 
     public static uint InventoryId(int tab) => FirstInventoryId + (uint)tab;
 
-    /// <summary>The guild stash's tabs and items (S→C 0x7b kind 2, 0x136 kind 1) take ranges of their own, so the client
-    /// never mixes them up with the personal stash's: inventory ids from 0x900, item ids from 0x50000000.</summary>
-    public const uint GuildFirstInventoryId = 0x900, GuildFirstItemId = 0x50000000;
+    /// <summary>The guild stash's tabs and items (S→C 0x7b kind 2, 0x136 kind 1) take disjoint ranges of their own so they
+    /// never collide with personal (0x800..0x3fff, 14,336 tabs) or trade (0x8000..0xffff) tabs: inventory ids from 0x4000,
+    /// item ids from 0x50000000.</summary>
+    public const uint GuildFirstInventoryId = 0x4000, GuildFirstItemId = 0x50000000;
 
-    /// <summary>The async-trade merchant stash's tabs and items (S→C 0x7b kind 0x63, 0x136 kind 2) take their own range
-    /// in manager 0: inventory ids from 0xa00, item ids from 0x60000000.</summary>
-    public const uint TradeFirstInventoryId = 0xa00, TradeFirstItemId = 0x60000000;
+    /// <summary>The async-trade merchant stash's tabs and items (S→C 0x7b kind 0x63, 0x136 kind 2) take a disjoint range in
+    /// manager 0 (well clear of personal 0x800..0x3fff and guild 0x4000..0x7fff): inventory ids from 0x8000, item ids from
+    /// 0x60000000.</summary>
+    public const uint TradeFirstInventoryId = 0x8000, TradeFirstItemId = 0x60000000;
 
     /// <summary>The size of each stash's item id range (personal 0x40000000…, guild 0x50000000…, trade 0x60000000…).</summary>
     const uint ItemIdRange = 0x10000000;
@@ -95,7 +97,10 @@ public sealed partial class AccountStash
         public SavedTab Saved = saved;
         public readonly List<InventoryItem> Items = [];
         public uint Revision;
-        public (byte W, byte H) Grid => Types.TryGetValue(Saved.Type, out var t) ? (t.Width, t.Height) : ((byte)12, (byte)12);
+        // A Breach page (AccountStash.Breach): its grid is not in the client data; 12 × 8 fills the panel's frame (run
+        // 20261208-142814: a 12 × 12 grid ran four rows past it), ESTIMATED.
+        public (byte W, byte H) Grid => Saved is { Type: StashRules.Breach, UniqueCategory: not 0 } ? ((byte)12, (byte)8)
+            : Types.TryGetValue(Saved.Type, out var t) ? (t.Width, t.Height) : ((byte)12, (byte)12);
     }
 
     static readonly ConcurrentDictionary<string, AccountStash> ByAccount = new(StringComparer.OrdinalIgnoreCase);
@@ -320,6 +325,7 @@ public sealed partial class AccountStash
                 stash.Persist([.. repaired]);
             // A map tab gets a page per tier (#477): the client shows a map only on a page of its own.
             stash.EnsureMapChildren();
+            stash.EnsureBreachChildren();
             stash.EnsureUniqueChildren();
             return stash;
         });
@@ -551,21 +557,21 @@ public sealed partial class AccountStash
                 if (saved.Hidden || saved.Public || saved.UniqueCategory != 0 || saved.Type == StashRules.Folder) continue;
                 if ((saved.Affinities & itemMask) == 0) continue;
 
-                // Validate that the tab (or its Unique/Map destination child) can actually hold this item.
+                // Validate that the tab (or its Unique/Map/Breach destination child) can actually hold this item.
                 int dest = i;
                 if (saved.Type == StashRules.Unique)
                 {
                     dest = UniqueDestination(i, item);
                     if (dest < 0) continue;
                 }
-                else if (saved.Type == StashRules.Map)
+                else if (saved.Type is StashRules.Map or StashRules.Breach)
                 {
                     if (shapeOf is not null)
                     {
                         dest = MapDestination(i, item, shapeOf);
                         if (dest == i || !Holds(dest, item)) continue;
                     }
-                    else if (MapIdentity(item).Group < 0) continue;
+                    else if (saved.Type == StashRules.Map ? MapIdentity(item).Group < 0 : !WombgiftGroups.ContainsKey(item.TypeHash)) continue;
                 }
                 else if (!Holds(i, item)) continue;
 
@@ -893,7 +899,7 @@ public sealed partial class AccountStash
                 // Keep the inventory registered for deltas and manual drops. Detach ordinary panel pages on reopen
                 // so the native client builds only the visible page; collection children and vendor prices retain bindings.
                 bool detached = openingWith is not null && registered && !t.Saved.Hidden && t.Saved.UniqueCategory == 0
-                    && t.Saved.Type is not (StashRules.Unique or StashRules.Map) && !StashRules.PreloadsForPrices(t.Saved.Type, t.Items, openingWith);
+                    && t.Saved.Type is not (StashRules.Unique or StashRules.Map or StashRules.Breach) && !StashRules.PreloadsForPrices(t.Saved.Type, t.Items, openingWith);
                 records.Add(new InstanceStash.Tab((ushort)i, t.Saved.Name,
                     detached || t.Saved.UniqueCategory != 0 && !registered || t.Saved.Type == StashRules.Folder ? 0 : InventoryOf(i),
                     t.Saved.Type, t.Saved.R, t.Saved.G, t.Saved.B,
@@ -1081,11 +1087,17 @@ public sealed partial class AccountStash
         { why = "quest items cannot be stored in the stash"; return null; }
         if (t.Saved.UniqueCategory != 0)
         {
-            // A map tab's page (AccountStash.Map) takes a map at the first free cell; every other hidden child is a
-            // unique collection category with one cell per unique.
+            // A map tab's page (AccountStash.Map) takes a map at the first free cell, a Breach tab's page
+            // (AccountStash.Breach) its own Wombgift; every other hidden child is a unique collection category with one
+            // cell per unique.
             if (t.Saved.Type == StashRules.Map)
             {
                 if (!MapPageTakes(t.Saved.UniqueCategory, item)) { why = "the map page takes maps only"; return null; }
+                return (x, y);
+            }
+            if (t.Saved.Type == StashRules.Breach)
+            {
+                if (!BreachPageTakes(t.Saved.UniqueCategory, item)) { why = "the Breach page takes its own Wombgift only"; return null; }
                 return (x, y);
             }
             if (_rules.Uniques.Find(item) is not { } unique || unique.Category != t.Saved.UniqueCategory)
@@ -1492,7 +1504,7 @@ public sealed partial class AccountStash
                     .Select(c => ((byte, byte)?)c).FirstOrDefault();
             if (CellIn(t, item, 0, 0, out _) is not var (sx, sy)) return null;
             if (t.Saved.UniqueCategory != 0)
-                return t.Saved.Type == StashRules.Map
+                return t.Saved.Type is StashRules.Map or StashRules.Breach
                     ? FreeCellIn(t, shape.Width, shape.Height, shapeOf)
                     : t.Items.Any(i => i.X == sx && i.Y == sy) ? null : ((byte)sx, (byte)sy);
             if (!_rules.Slotted(t.Saved.Type)) return FreeCellIn(t, shape.Width, shape.Height, shapeOf);
