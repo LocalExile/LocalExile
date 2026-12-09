@@ -951,6 +951,7 @@ public sealed partial class AbyssEncounter
         {
             state.DepthEntrance = player.TakeObjectId();
             await ShowDepthEntrance(player, state);
+            await PitIcon(player, state);
             state.Stage = Stage.Over;
             return;
         }
@@ -965,13 +966,14 @@ public sealed partial class AbyssEncounter
     }
 
     /// <summary>The pit's minimap icon wire id: AbyssPitActive while it is open, AbyssPitInactive once closed, and
-    /// AbyssChestActive once the final pit's chest is there; 0 before it opens.</summary>
-    static ushort PitIconWire(State state) => state.PitState switch
+    /// AbyssChestActive once the final pit's chest is there; 0 before it opens. A pit that opened the Depths stays open
+    /// under its entrance but is done: Inactive.</summary>
+    static ushort PitIconWire(State state) => state.DepthEntrance != 0 ? AbyssTables.PitInactiveIcon : state.PitState switch
     {
         AbyssTables.PitOpening => AbyssTables.PitActiveIcon,
         AbyssTables.PitDoneState when state.Final && AbyssTables.ChestIconRow >= 0 => (ushort)(AbyssTables.ChestIconRow + 1),
         AbyssTables.PitDoneState => AbyssTables.PitInactiveIcon,
-        _ => 0,
+        _ => (ushort)0,
     };
 
     /// <summary>A crack's icon wire id: AbyssCrackActive while open, AbyssCrackInactive once its arm is closing.</summary>
