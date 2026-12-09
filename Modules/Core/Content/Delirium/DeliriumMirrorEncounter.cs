@@ -1173,7 +1173,7 @@ public sealed class DeliriumMirrorEncounter
         int splinters;
         int kills;
         byte[]? snap;
-        List<uint> gone = [];
+        List<uint> monsterIds;
         await state.Gate.WaitAsync();
         try
         {
@@ -1191,13 +1191,17 @@ public sealed class DeliriumMirrorEncounter
                 counts = [.. state.RewardCounts];
                 splinters = state.Splinters;
                 kills = state.Kills;
-                gone = RemoveFogMonsters(player, state.Monsters);
+                monsterIds = [.. state.Monsters];
                 state.Monsters.Clear();
                 SaveLocked(player, state);
                 snap = BuildSnapshotLocked(player, state);
             }
         }
         finally { state.Gate.Release(); }
+
+        List<uint> gone;
+        using (ProjectileMutation(player, advance: false, phase: "delirium end"))
+            gone = RemoveFogMonsters(player, monsterIds);
 
         var hideTimer = InstanceTimers.HideMissionTimer(InstanceTimers.MissionTimerType.Affliction);
         if (AfflictionRuleset.FogEnvironmentRow is { } fogRow)

@@ -7,7 +7,8 @@ public sealed partial class AbyssEncounter
     static readonly LootConstant NaturalDepthsChance = new("abyss.natural_depths.chance_pct", 10);
 
     /// <summary>Whether the final pit opens the Abyssal Depths: the scarab's stat, or the natural roll of a level 78+ area. The roll is
-    /// made once (from the encounter's seed), kept on the state, and takes the Consort (Ulaman) or Crystal Spire (Amanamu) path of the encounter's monster family.</summary>
+    /// made once (from the encounter's seed) and kept on the state; the Depths area itself (<c>state.DepthArea</c>) matches the
+    /// encounter's monster family (Ulaman or Amanamu) without spawning a map Stygian Spire or map Consort.</summary>
     static bool OpensDepths(Player player, State state)
     {
         if (!state.Final) return false;
@@ -18,10 +19,7 @@ public sealed partial class AbyssEncounter
             var rng = new Random(state.Seed ^ 0x44657074);
             if (state.Level >= NaturalDepthsMinLevel && rng.Next(100) < NaturalDepthsChance.Value
                 && ServerLevels.IsSupported(state.DepthArea) && AreaTransitionCatalog.HashOf(state.DepthArea) is not null)
-            {
                 state.NaturalDepths = 2;
-                if (state.DepthArea == "AbyssLeagueBoss2") state.Spire = true; else state.Consort = true;
-            }
         }
         return state.NaturalDepths == 2;
     }

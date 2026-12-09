@@ -107,8 +107,7 @@ static class AbyssLich
         }
         kill.Later(async () =>
         {
-            foreach (var viewer in player.Frames.Players().Append(player).Distinct())
-                foreach (var (id, ground, log) in placed) await SendGroundItem(viewer, id, ground, log, justDropped: true);
+            foreach (var (id, ground, log) in placed) await SendGroundItem(player, id, ground, log, justDropped: true);
         });
     }
 
@@ -228,26 +227,38 @@ static class AbyssLich
         return true;
     }
 
-    static readonly Dictionary<string, bool> NoPartyScaling = new();
+    sealed record ScalingCache(object Key, IReadOnlyDictionary<string, bool> Map);
+    static volatile ScalingCache? noPartyScaling;
 
-    /// <summary>Whether the kind's Chests row has a mod with map_disable_chest_drop_scaling (read once per kind).</summary>
-    static bool DisablesPartyScaling(string kind)
+    public static void LoadGameData() => noPartyScaling = new(ClientTables.CacheKey, BuildNoPartyScaling());
+
+    static Dictionary<string, bool> BuildNoPartyScaling()
     {
-        lock (NoPartyScaling)
+        var map = new Dictionary<string, bool>(StringComparer.Ordinal);
+        var chests = ClientTables.TableOrEmpty("Chests");
+        var mods = ClientTables.TableOrEmpty("Mods");
+        var stats = ClientTables.TableOrEmpty("Stats");
+        foreach (string kind in Kinds)
         {
-            if (NoPartyScaling.TryGetValue(kind, out bool known)) return known;
             bool found = false;
-            var row = ClientTables.TableOrEmpty("Chests").FirstOrDefault(r => r.TextOrNull("Id") == ChestPath + kind);
+            var row = chests.FirstOrDefault(r => r.TextOrNull("Id") == ChestPath + kind);
             if (row.Table is not null && row.Has("ModsKeys") && !row.IsNull("ModsKeys"))
-            {
-                var mods = ClientTables.TableOrEmpty("Mods");
-                var stats = ClientTables.TableOrEmpty("Stats");
                 foreach (int key in row.Ints("ModsKeys"))
                     if (mods.Row(key) is { } mod && mod.IntOrNull("StatsKey1") is int stat
                         && stats.Row(stat)?.TextOrNull("Id") == "map_disable_chest_drop_scaling") found = true;
-            }
-            return NoPartyScaling[kind] = found;
+            map[kind] = found;
         }
+        return map;
+    }
+
+    /// <summary>Whether the kind's Chests row has a mod with map_disable_chest_drop_scaling (preloaded in <see cref="LoadGameData"/>).</summary>
+    static bool DisablesPartyScaling(string kind)
+    {
+        object key = ClientTables.CacheKey;
+        var current = noPartyScaling;
+        if (current is null || !ReferenceEquals(current.Key, key))
+            noPartyScaling = current = new(key, BuildNoPartyScaling());
+        return current.Map.GetValueOrDefault(kind);
     }
 
     /// <summary>The chest's items on the ground around it: its name's category [ESTIMATE: the per-kind base counts; the rows' mods multiply them], at the Depths' area level.</summary>

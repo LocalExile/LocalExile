@@ -23,13 +23,15 @@ public sealed partial class AccountStash
 
     public static uint InventoryId(int tab) => FirstInventoryId + (uint)tab;
 
-    /// <summary>The guild stash's tabs and items (S→C 0x7b kind 2, 0x136 kind 1) take ranges of their own, so the client
-    /// never mixes them up with the personal stash's: inventory ids from 0x900, item ids from 0x50000000.</summary>
-    public const uint GuildFirstInventoryId = 0x900, GuildFirstItemId = 0x50000000;
+    /// <summary>The guild stash's tabs and items (S→C 0x7b kind 2, 0x136 kind 1) take disjoint ranges of their own so they
+    /// never collide with personal (0x800..0x3fff, 14,336 tabs) or trade (0x8000..0xffff) tabs: inventory ids from 0x4000,
+    /// item ids from 0x50000000.</summary>
+    public const uint GuildFirstInventoryId = 0x4000, GuildFirstItemId = 0x50000000;
 
-    /// <summary>The async-trade merchant stash's tabs and items (S→C 0x7b kind 0x63, 0x136 kind 2) take their own range
-    /// in manager 0: inventory ids from 0xa00, item ids from 0x60000000.</summary>
-    public const uint TradeFirstInventoryId = 0xa00, TradeFirstItemId = 0x60000000;
+    /// <summary>The async-trade merchant stash's tabs and items (S→C 0x7b kind 0x63, 0x136 kind 2) take a disjoint range in
+    /// manager 0 (well clear of personal 0x800..0x3fff and guild 0x4000..0x7fff): inventory ids from 0x8000, item ids from
+    /// 0x60000000.</summary>
+    public const uint TradeFirstInventoryId = 0x8000, TradeFirstItemId = 0x60000000;
 
     /// <summary>The size of each stash's item id range (personal 0x40000000…, guild 0x50000000…, trade 0x60000000…).</summary>
     const uint ItemIdRange = 0x10000000;

@@ -21,9 +21,9 @@ public static partial class MapStrongboxes
         {
             if (boxes[i] is not { Phase: 1 } box || double.Hypot(box.X - at.X, box.Y - at.Y) > DeliriumPauseRadius) continue;
             if (box.Pending.Count > 0 || box.Waves.Count > 0) return true;
-            // Index loop, not foreach: Tick and the daemons add guards under the area gate while this reads unlocked.
-            var guards = box.Guards;
-            for (int j = 0; j < guards.Count; j++)
+            uint[] guards;
+            lock (box.Guards) guards = [.. box.Guards];
+            for (int j = 0; j < guards.Length; j++)
                 if (monsters.TryGetValue(guards[j], out var guard) && !guard.Dead && guard.Life > 0) return true;
         }
         return false;

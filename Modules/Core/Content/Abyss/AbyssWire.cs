@@ -17,7 +17,10 @@ public static class AbyssWire
 
     /// <summary>AbyssCrack: Positioned (flags 0x40 | the mirror bit, and the world position), Animated 0x03 + its
     /// MiscAnimated row, Transitionable (0x80 on the first sight), MinimapIcon 0 unless an icon override is given (not in the captures), tasks 0 [capture 72/72].</summary>
-    public static byte[] Crack((int X, int Y) cell, (float X, float Y) world, float rotation, uint animRow, int mirror, byte state, ushort icon = 0)
+    public static byte[] Crack((int X, int Y) cell, (float X, float Y) world, float rotation, uint animRow, int mirror, byte state) =>
+        Crack(cell, world, rotation, animRow, mirror, state, 0);
+
+    public static byte[] Crack((int X, int Y) cell, (float X, float Y) world, float rotation, uint animRow, int mirror, byte state, ushort icon)
     {
         var w = new BlobWriter().U8(0x02).U8(0);
         Positioned(w, cell, rotation, (byte)(0x40 | (mirror & 1)), world, height: false);
@@ -29,7 +32,10 @@ public static class AbyssWire
 
     /// <summary>AbyssFinalNodeBase: as the crack, Transitionable 1, TriggerableBlockage (blocked, no entry), MinimapIcon 0 unless an icon override is given (not in the captures),
     /// tasks 0 [capture 2/2].</summary>
-    public static byte[] Pit((int X, int Y) cell, (float X, float Y) world, float rotation, uint animRow, byte state = AbyssTables.PitClosed, ushort icon = 0)
+    public static byte[] Pit((int X, int Y) cell, (float X, float Y) world, float rotation, uint animRow, byte state = AbyssTables.PitClosed) =>
+        Pit(cell, world, rotation, animRow, state, 0);
+
+    public static byte[] Pit((int X, int Y) cell, (float X, float Y) world, float rotation, uint animRow, byte state, ushort icon)
     {
         var w = new BlobWriter().U8(0x02).U8(0);
         Positioned(w, cell, rotation, 0x40, world, height: false);
@@ -51,6 +57,9 @@ public static class AbyssWire
     /// ground's), an .ao path as its Animated, StateMachine down, tasks 0 [capture 1/1: height 0 in that area]. The
     /// platform rises to that height and fills the pit, so a height under the ground leaves the pit open; without a
     /// known ground the marker 0x7fffffff makes the client use its own terrain height.</summary>
+    public static byte[] Plinth((int X, int Y) cell, float rotation, uint pit, string ao) =>
+        Plinth(cell, rotation, pit, ao, null);
+
     public static byte[] Plinth((int X, int Y) cell, float rotation, uint pit, string ao, int? ground)
     {
         var w = new BlobWriter().U8(0x02).U8((byte)AbyssTables.PitPropertyKeys.Length);

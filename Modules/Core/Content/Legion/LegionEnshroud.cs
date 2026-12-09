@@ -62,7 +62,7 @@ static class LegionEnshroud
         else
         {
             uint word = target.NameWords.Count > 0 ? target.NameWords[0] : 0;
-            var data = new Dictionary<string, string>(target.ContentData ?? new Dictionary<string, string>())
+            var data = new Dictionary<string, string>
             {
                 [Item.CocoonedItemContentKey] = Convert.ToHexString(Component(word, target.VisualIdentity)),
                 [OriginalKey] = definition.Name,

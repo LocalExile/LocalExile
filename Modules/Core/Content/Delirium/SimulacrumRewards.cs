@@ -160,6 +160,8 @@ public sealed partial class DeliriumModule
         4 => ItemDrops.Droppable(t) && t.Class is "Ring" or "Amulet" or "Belt",
         5 => ItemDrops.Droppable(t) && t.Class is "Body Armour" or "Helmet" or "Gloves" or "Boots" or "Shield",
         6 => ItemDrops.Droppable(t) && ItemDrops.EquipmentClasses.Contains(t.Class) && t.Components.Contains("Weapon"),
+        // Kept for mid-run saves that already rolled kind 7 (Abyss) or 22 (Legion) before 3.29 removed them from new rolls.
+        7 => t.Class == "AbyssJewel" || t.Id.Contains("/JewelAbyss", StringComparison.Ordinal),
         8 => t.Class is "ExpeditionCurrency" or "ExpeditionLogbook" || t.Id.Contains("/CurrencyRefresh", StringComparison.Ordinal),
         10 => t.Id.Contains("/CurrencyBreach", StringComparison.Ordinal) || t.Id.Contains("/Breach", StringComparison.Ordinal) && t.Class == "MapFragment",
         11 => t.Class == "StackableCurrency" && t.Id.Contains("Essence", StringComparison.Ordinal) && !t.Id.Contains("Corrupt", StringComparison.Ordinal),
@@ -173,6 +175,7 @@ public sealed partial class DeliriumModule
         15 => t.Id.Contains("/CurrencyDelveCrafting", StringComparison.Ordinal),
         19 => t.Class == "Amulet" && t.Id.Contains("Talisman", StringComparison.Ordinal),
         20 => t.Id.Contains("/CurrencyOfferingToTheGoddess", StringComparison.Ordinal),
+        22 => t.Class == "IncubatorStackable" || t.Id.Contains("CurrencyLegion", StringComparison.Ordinal) && !t.Id.Contains("Uber", StringComparison.Ordinal),
         23 => t.Class == "StackableCurrency" && (BasicOilRows.Contains(t.Row)
             || t.Id == "Metadata/Items/Currency/CurrencyExtractOil"),
         24 => t.Class == "StackableCurrency" && t.Id.Contains("/CurrencyJewelleryQuality", StringComparison.Ordinal)

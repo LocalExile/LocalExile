@@ -24,6 +24,7 @@ public sealed class BreachModule : IModule
         BreachLocker.LoadGameData();
         BreachHub.LoadGameData();
         BreachGenesisTree.LoadGameData();
+        BreachFlesh.LoadGameData();
     }
 
     /// <inheritdoc/>

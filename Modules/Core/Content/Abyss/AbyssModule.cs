@@ -12,7 +12,7 @@ public sealed class AbyssModule : IModule
 {
     readonly AbyssEncounter _encounter = new();
 
-    public static void LoadData() { AbyssTables.LoadGameData(); AbyssScarabs.Load(); }
+    public static void LoadData() { AbyssTables.LoadGameData(); AbyssScarabs.Load(); AbyssLich.LoadGameData(); }
 
     /// <inheritdoc/>
     public void Load(IModuleContext module)

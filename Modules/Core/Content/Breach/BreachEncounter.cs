@@ -244,6 +244,7 @@ public sealed class BreachEncounter
     }
 
     readonly ConditionalWeakTable<InstanceState, Encounter> encounters = new();
+    readonly ConditionalWeakTable<InstanceState, SemaphoreSlim> delvePopulateGates = new();
     readonly ConcurrentDictionary<(string Area, byte Level), AreaInfo?> areaInfos = new();
     readonly JsonSerializerOptions serialization = new() { TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
     static readonly ConditionalWeakTable<MonsterCatalog.Variety, MonsterCatalog.Variety> Transitioned = new();
@@ -251,6 +252,7 @@ public sealed class BreachEncounter
     public void Clear()
     {
         encounters.Clear();
+        delvePopulateGates.Clear();
         areaInfos.Clear();
     }
 
@@ -292,14 +294,24 @@ public sealed class BreachEncounter
     /// <summary>The Delve scene's Breach room (<c>encounter_major_breach.arm</c>, Delve feature 8): the generic monster
     /// population does not run in the mine, so the entering player's scene places its Breach (<see cref="Populate(Player, int,
     /// IReadOnlyList{ValueTuple{int, int}}, Func{List{ValueTuple{int, int}}, Random, ValueTuple{int, int}?})"/>).</summary>
-    public Task<string?> PopulateDelve(Player player) => DelveBreach(player) is not { } room || player.Instance is not { } instance || Of(instance) is not null
-        ? Task.FromResult<string?>(null)
-        : Populate(player, AreaPopulation.PopulationSeed(player.Layout.Hash, player.Seed), [], (_, _) =>
+    public async Task<string?> PopulateDelve(Player player)
+    {
+        if (DelveBreach(player) is not { } room || player.Instance is not { } instance || Of(instance) is not null)
+            return null;
+        var gate = delvePopulateGates.GetValue(instance, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync();
+        try
         {
-            // The room's own Breach spot (its rotation is already in X/Y), the room centre only when the room has none.
-            var spot = player.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == DelveBreachSpot);
-            return player.Layout.Near(spot is null ? (room.X + room.Width / 2, room.Y + room.Height / 2) : (spot.X, spot.Y));
-        });
+            if (Of(instance) is not null) return null;
+            return await Populate(player, AreaPopulation.PopulationSeed(player.Layout.Hash, player.Seed), [], (_, _) =>
+            {
+                // The room's own Breach spot (its rotation is already in X/Y), the room centre only when the room has none.
+                var spot = player.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == DelveBreachSpot);
+                return player.Layout.Near(spot is null ? (room.X + room.Width / 2, room.Y + room.Height / 2) : (spot.X, spot.Y));
+            });
+        }
+        finally { gate.Release(); }
+    }
 
     async Task<string?> Populate(Player player, int seed, IReadOnlyList<(int X, int Y)> populated,
         Func<List<(int X, int Y)>, Random, (int X, int Y)?> spot)

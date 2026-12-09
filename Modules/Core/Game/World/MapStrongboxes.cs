@@ -534,7 +534,7 @@ public static partial class MapStrongboxes
         var random = new Random(unchecked((int)(player.Seed ^ 0x4348454D)));
         boxes.Add(new(player.Instance.World.TakeObjectId(), boxes.Count, at.X, at.Y, ChemistBox)
         {
-            Rarity = 2, Mods = Kept(StrongboxMods.Roll(ItemsFor(player).Mods, type, 2, AreaLevel(player), AreaMods(player), random)),
+            Rarity = 2, Unidentified = true, Mods = Kept(StrongboxMods.Roll(ItemsFor(player).Mods, type, 2, AreaLevel(player), AreaMods(player), random)),
         });
         Console.WriteLine($"[map-content] Chemist's Strongbox area={player.Layout.Id} 0x{boxes[^1].Id:x} at ({at.X}, {at.Y})");
         return true;
@@ -1010,7 +1010,7 @@ public static partial class MapStrongboxes
         {
             var ids = new List<uint>();
             foreach (var spawn in RogueExiles.For(player)) ids.AddRange(await spawn(player, (box.X, box.Y), exiles));
-            box.Guards.AddRange(ids);
+            lock (box.Guards) box.Guards.AddRange(ids);
             Keep(player, area);
             Console.WriteLine($"[map-content] strongbox 0x{box.Id:x}: {exiles} rogue exile(s) asked for, {ids.Count} spawned" +
                 (RogueExiles.Any ? "" : " (no module spawns rogue exiles)"));
@@ -1190,7 +1190,7 @@ public static partial class MapStrongboxes
                 continue;
             }
             await SummonEffect(player, spawn.X, spawn.Y);
-            box.Guards.Add(id);
+            lock (box.Guards) box.Guards.Add(id);
             box.Pending.RemoveAt(0);
             Keep(player, area);
         }

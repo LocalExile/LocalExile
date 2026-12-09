@@ -915,9 +915,9 @@ public sealed partial class AbyssEncounter
     {
         if (state.WaveSpawned == 0)
         {
-            OpensDepths(player, state);
+            bool opensDepths = OpensDepths(player, state);
             if (state.Consort && !state.Plan.Wave.Any(w => w.Path == AbyssScarabs.Consort)) state.Plan = state.Plan with { Wave = [.. state.Plan.Wave, (AbyssScarabs.Consort, true)] };
-            if (state.Final && state.Spire && AreaLeagueStats(player).GetValueOrDefault(Stat.MapContainsAbyssDepths) <= 0
+            if (state.Final && state.Spire && !opensDepths
                 && !state.Plan.Wave.Any(w => w.Path == AbyssScarabs.Spire)) state.Plan = state.Plan with { Wave = [.. state.Plan.Wave, (AbyssScarabs.Spire, true)] };
         }
         double dt = state.Now - state.StageAt;

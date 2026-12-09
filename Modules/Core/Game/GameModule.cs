@@ -510,6 +510,7 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
     {
         Lifetime = lifetime ?? Rules.CombatLifetime;
         Lifetime?.Own(GameEvents.InventoryRefusal.Add("Game", Rules.EquipmentPlacementRefusal));
+        Lifetime?.Own(GameEvents.InventoryPlacementRefusal.Add("Game", Rules.HistoricEquipmentPlacementRefusal));
     }
 
     public IModuleLifetime? Lifetime { get; }

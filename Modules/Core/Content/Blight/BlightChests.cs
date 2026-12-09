@@ -676,6 +676,8 @@ public static class BlightChests
         && !t.Name.StartsWith("WIP", StringComparison.OrdinalIgnoreCase);
 
     static readonly string[] NonDropEssences = ["Hysteria1", "Insanity1", "Horror1", "Delirium1", "Faridun1"];
+    static readonly HashSet<string> LiveHarbingerShards =
+        HarbingerCatalog.Shards.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
 
     static bool MatchesPool(string kind, ItemCatalog.BaseType t, ItemCatalog catalog, IReadOnlySet<int>? gemRows) => kind switch
     {
@@ -686,9 +688,8 @@ public static class BlightChests
         "Gems" => catalog.Gem(t) is { Variants: [{ Creatable: true }, ..] }
             && (gemRows!.Contains(t.Row) || t.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal)),
         "Breach" => t.Id.Contains("/Currency/CurrencyBreach", StringComparison.Ordinal) && t.Id.EndsWith("Shard", StringComparison.Ordinal),
-        // Timeless (Legion) Splinters drop only from Legion encounters since 3.29.0, so they are not Harbinger shards here.
-        "Harbinger" => t.Id.Contains("/Currency", StringComparison.Ordinal) && t.Id.EndsWith("Shard", StringComparison.Ordinal)
-            && !t.Id.Contains("/CurrencyLegion", StringComparison.Ordinal),
+        // 3.29: only live Harbinger currency shards (excludes Breach/Legion/Simulacrum splinters, retired Horizon/Engineer's/Harbinger's shards, and Foreboding Incubator).
+        "Harbinger" => LiveHarbingerShards.Contains(t.Id),
         "Fragments" => t.Id.Contains("/CurrencyVaalFragment1_", StringComparison.Ordinal) || t.Id.EndsWith("/CurrencyOfferingToTheGoddess", StringComparison.Ordinal),
         _ => false,
     };

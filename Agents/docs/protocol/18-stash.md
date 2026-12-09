@@ -375,11 +375,10 @@ Every hideout also gets `Metadata/MiscellaneousObjects/GuildStash` (the Stash's 
 walkable cell 6 to 20 cells from its Stash. A click (C→S 0x24) sends S→C 0x136 kind 1 with the guild tab list, then 0x7b
 kind 2 (`InstanceStash.OpenGuildStashUi`). No guilds yet: each account has its own guild stash
 (`AccountStash.ForGuild`, saved as `guild:<account>`, starting with two premium tabs and a quad tab). Its tabs take
-inventory ids from 0x900 and its items ids from 0x50000000 (the personal stash's: 0x800…, 0x40000000…); an item keeps
-its id only inside the stash that gave it. The inventory ids can overlap: a personal stash with the 24 Breach pages has
-about 257 tabs, so its last page is 0x900. The guild's tabs go to inventory manager 2 (below), the personal stash's to
-manager 0, and the server resolves an id against the open stash (`StashOf`), never by range; that the client keeps the
-two apart was not checked live. While the guild panel is open the stash messages
+inventory ids from `0x4000` (disjoint from personal `0x800..0x3fff` and trade `0x8000..0xffff`; personal Breach sub-tabs
+push a fresh personal stash to ~258 tabs, `0x800..0x901`, well below `0x4000`) and its items ids from `0x50000000`
+(personal: `0x40000000…`); an item keeps its id only inside the stash that gave it. The guild's tabs go to inventory
+manager 2 (below), the personal stash's to manager 0, and the server resolves an id against the open stash (`StashOf`). While the guild panel is open the stash messages
 (0xc7 kind 1 → 0xc0 + 0xc8 kind 1, 0x28, 0x2a, Ctrl + click) act on it (`StashOf`); opening the personal stash switches back.
 Its tab inventories and their 0xbf changes go to **inventory manager 2** (`InstanceStash.GuildManager`, instance
 `+0xcb90`): sent under manager 0 the panel shows no grid and the client hangs.
@@ -391,7 +390,7 @@ Gold stays with the personal stash.
 
 Faustus's "Manage Shop" option (`NPCTalkCategory` 62 `ManageAsyncTrade`, `SendOpenScreen(AsyncTradeStashWindow)`) emits
 `S→C 0x0136` kind `2`, `S→C 0x02ae` earnings balances, and `S→C 0x007b` kind `0x63` (`0x142169ebf`). Trade tabs use
-`StashType` row 2 (`TradeStash`, 12 × 12) in inventory manager 0 (ids `0xa00..`, item ids `0x60000000..`, refused in
+`StashType` row 2 (`TradeStash`, 12 × 12) in inventory manager 0 (ids `0x8000..`, item ids `0x60000000..`, refused in
 SSF). Pricing an unpriced held cursor item sends `C→S 0x01a1` with bit 31 set (`Flag == true`, sender `0x1402fbbf0`)
 before `C→S 0x002a`.
 Merchant tabs are always Public (S→C 0x0136 flags 0x0a), so a note survives placement; a tab saved without the flag

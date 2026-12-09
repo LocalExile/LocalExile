@@ -196,7 +196,11 @@ public static class StrongboxCatalog
 
     /// <param name="unique">A unique box: its own model, and its name (Words) in ObjectMagicProperties.</param>
     public static byte[] Blob(Definition type, int x, int y, bool started, bool opened, byte rarity,
-        IReadOnlyList<ItemMod>? mods, IReadOnlyList<(uint Key, int Value)>? stats, UniqueBox? unique, byte chestFlags = 0, bool corrupted = false, bool identified = true) =>
+        IReadOnlyList<ItemMod>? mods, IReadOnlyList<(uint Key, int Value)>? stats, UniqueBox? unique, byte chestFlags = 0, bool corrupted = false) =>
+        Blob(type, x, y, started, opened, rarity, mods, stats, unique, chestFlags, corrupted, identified: true);
+
+    public static byte[] Blob(Definition type, int x, int y, bool started, bool opened, byte rarity,
+        IReadOnlyList<ItemMod>? mods, IReadOnlyList<(uint Key, int Value)>? stats, UniqueBox? unique, byte chestFlags, bool corrupted, bool identified) =>
         new QuestObject(x, y, type.Components, Model: unique?.Model ?? type.Model, Opened: opened)
         {
             StateMachine = type.States?.Set("started", started ? 1 : 0).Set("opened", opened ? 1 : 0),

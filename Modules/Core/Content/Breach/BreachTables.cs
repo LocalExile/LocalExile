@@ -403,7 +403,10 @@ public static class BreachTables
             await Send(members[i], message.ToArray(), i == 0 ? log : null);
     }
 
-    public static async Task DropGroundItem(Player player, (int X, int Y) near, Item item, string log, bool resolved = false)
+    public static Task DropGroundItem(Player player, (int X, int Y) near, Item item, string log) =>
+        DropGroundItem(player, near, item, log, resolved: false);
+
+    public static async Task DropGroundItem(Player player, (int X, int Y) near, Item item, string log, bool resolved)
     {
         var at = resolved ? near : player.Layout.Near(near);
         var ground = new WorldItemObject(at.X, at.Y, item);

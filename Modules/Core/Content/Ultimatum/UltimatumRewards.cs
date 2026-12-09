@@ -51,7 +51,10 @@ public sealed partial class UltimatumModule
             "catalyst" => ClientTables.TableOrEmpty("AlternateQualityTypes").Where(row => row.Bool("IsCatalyst"))
                 .Select(row => items.Row(row.Int("Item"))).OfType<ItemCatalog.BaseType>(),
             _ => items.All.Where(t => !(live is not null && t.Id.StartsWith("Metadata/Items/Scarabs/", StringComparison.Ordinal)
-                    && !live.Contains(t.Row)) && category switch
+                    && !live.Contains(t.Row))
+                && !t.Id.Contains("/ScoutingReports/", StringComparison.Ordinal)
+                && !t.Id.StartsWith("Metadata/Items/Currency/CurrencyAfflictionOrb", StringComparison.Ordinal)
+                && category switch
             {
                 "divination_cards" => t.Class == "DivinationCard",
                 "jewellery" => t.Class is "Ring" or "Amulet" or "Belt" && ItemDrops.Droppable(t),

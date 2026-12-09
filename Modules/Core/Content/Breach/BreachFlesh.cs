@@ -19,9 +19,23 @@ public static class BreachFlesh
     // The pairs come from the client's UniqueUpgradesClient row for the Flesh of Xesht: its ItemVisualIdentity list holds
     // the first forms followed by the alternate forms in the same order (entry i pairs with entry i + half). A visual
     // identity names its unique through UniqueStashLayout (WordsKey -> Words). Empty when the tables cannot be read.
-    static readonly Lazy<Dictionary<string, string>> PartnerMap = new(BuildPartners);
+    sealed record PartnerCache(object Key, IReadOnlyDictionary<string, string> Map);
+    static volatile PartnerCache? partnerCache;
 
-    static Dictionary<string, string> Partner => PartnerMap.Value;
+    public static void LoadGameData() => partnerCache = new(ClientTables.CacheKey, BuildPartners());
+
+    static IReadOnlyDictionary<string, string> Partner
+    {
+        get
+        {
+            object key = ClientTables.CacheKey;
+            var current = partnerCache;
+            if (current is not null && ReferenceEquals(current.Key, key)) return current.Map;
+            var built = BuildPartners();
+            partnerCache = new(key, built);
+            return built;
+        }
+    }
 
     static Dictionary<string, string> BuildPartners()
     {
@@ -66,6 +80,12 @@ public static class BreachFlesh
         {
             context.Refusal = "Flesh of Xesht cannot change a corrupted item";
             context.ErrorCode = InstanceItems.ItemErrorTargetCorrupted;
+            return Task.CompletedTask;
+        }
+        if (target.Vestigial)
+        {
+            context.Refusal = "Flesh of Xesht cannot change a Vestigial item";
+            context.ErrorCode = 4560 + 1; // ClientStrings ItemErrorCannotApplyToVestigialItem
             return Task.CompletedTask;
         }
         if (target.Rarity != ItemRarity.Unique || uniques.DefinitionOf(target) is not { } definition
