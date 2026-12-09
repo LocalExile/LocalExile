@@ -98,10 +98,13 @@ public static partial class Game
     }
     const double FreezeDamageTakenCap = 50;
     static readonly RuleTable<SpawnedMonster, List<FrozenBy>> FrozenByPlayers = new();
+    // Set by the first Cold Mastery freeze, so every hit and damage over time tick skips the table until one exists.
+    static volatile bool AnyFrozenByPlayers;
 
     static void AccrueFreezeDamageTaken(SpawnedMonster m, uint source, int pctPerSecond, double from, double until)
     {
         if (until <= from) return;
+        AnyFrozenByPlayers = true;
         var frozenBy = FrozenByPlayers.GetOrCreateValue(m);
         for (int i = 0; i < frozenBy.Count; i++)
         {
@@ -125,7 +128,7 @@ public static partial class Game
 
     static double FreezeDamageTakenPct(SpawnedMonster monster, double now)
     {
-        if (!FrozenByPlayers.TryGetValue(monster, out var frozenBy)) return 0;
+        if (!AnyFrozenByPlayers || !FrozenByPlayers.TryGetValue(monster, out var frozenBy)) return 0;
         double total = 0;
         foreach (var by in frozenBy) total += by.Pct(now);
         return total;
