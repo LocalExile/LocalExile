@@ -1,12 +1,17 @@
 > [!CAUTION]
 > Path of Exile is a registered trademark and is the intellectual property of Grinding Gear Games. LocalExile and its associated repositories are NOT affiliated with or endorsed by GGG, and we claim no rights to the game.
-> LocalExile itself is intended for **local use only** and is not designed for use in private servers. Additionally, the [LocalExile team](https://github.com/LocalExile) will **never support the latest release of Path of Exile 1 or ANY RELEASE of Path of Exile 2.**
+> Additionally, the [LocalExile team](https://github.com/LocalExile) will **never support the latest release of Path of Exile 1 or ANY RELEASE of Path of Exile 2.**
 > If you enjoy using this server, we highly recommend **purchasing at least one supporter pack for the retail game**, so that they still receive the revenue they deserve.
 
-# LocalExile
-[![Join the Discord](https://img.shields.io/badge/Join_the-Discord-blue)](https://discord.gg/pd2Fd5M6Hd)
+> [!IMPORTANT]
+> LocalExile does not in any case sponsor nor support illegal public servers. If you use this project to run an illegal public server and not for testing and learning it is your own personal choice.
+>
+> This project is for fun and education only. It is intended for local-gameplay with no internet much like MMO Solutions (TrinityCore, AzerothCore, MangOS).  
 
-LocalExile is a clean room implementation of the Path of Exile 1 game servers, targeting specifically 3.29.3c and 3.29.3d (Curse of the Allflame). All PoE-specific data is generated from your own personal copy of the game client, and is never distributed as part of LocalExile.
+# LocalExile
+[![badge](https://shieldcn.dev/badge/Join%20the%20LocalExile%20Discord-5865F2.svg?size=lg&logo=discord)](https://discord.gg/pd2Fd5M6Hd)
+
+LocalExile is a from-scratch implementation of the Path of Exile 1 game servers, targeting specifically 3.29.3c and 3.29.3d (Curse of the Allflame). All PoE-specific data is generated from your own personal copy of the game client, and is never distributed as part of LocalExile.
 
 ## How to play?
 **We highly recommend the use of [Waypoint](https://github.com/LocalExile/Waypoint) to setup the server.** Waypoint can setup a compatible version of the game, configure the latest source release of the server (with checkpointed releases available as needed), and provides a full launcher to configure mods, setup [LECE](https://github.com/LocalExile/LocalExile-ClientExtender), and run the game client completely separate to your retail Steam or Standalone installation of the game.
