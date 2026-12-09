@@ -608,6 +608,7 @@ public sealed class MonsterModCatalog
         Stat.ChanceToCrushOnHitPct,
         Stat.FireExposureOnHitMagnitude, Stat.ColdExposureOnHitMagnitude, Stat.LightningExposureOnHitMagnitude,
         Stat.BaseChanceToFreezePct, Stat.AlwaysIgnite, Stat.AlwaysShock, Stat.AlwaysStun,
+        Stat.BaseStunThresholdReductionPlusPct, Stat.BaseStunDurationPlusPct,
         Stat.LifeLeechFromAnyDamagePermyriad,
         Stat.GainEnduranceChargePerSecondIfHaveBeenHitRecently, Stat.AddFrenzyChargeOnSkillHitPct,
         Stat.GainXPowerChargesOnCastingASpell, Stat.AddPowerChargeOnSkillHitPct,

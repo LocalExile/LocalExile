@@ -2122,7 +2122,7 @@ public static partial class Game
     {
         while (true)
         {
-            double threshold = m.MaxLife * Math.Max(.01, 1 + m.Effects[Stat.StunThresholdPlusPct] / 100d);
+            double threshold = (m.MaxLifeWithoutParty ?? m.MaxLife) * Math.Max(.01, 1 + m.Effects[Stat.StunThresholdPlusPct] / 100d);
             if (m.Invulnerable || m.CannotBeStunned || m.Effects.CannotBeStunned || HitReaction.Chance(stun, threshold) <= 0) return;
             if (m.Life == 0 || m.Dead || m.HitAnimations is not { Count: > 0 })
             {
@@ -3915,6 +3915,17 @@ public static partial class Game
         {
             double physShare = stunDamage > 0 ? Math.Clamp((double)stunPhysical / stunDamage, 0.0, 1.0) : 0.0;
             bool onlyPhysical = stunDamage > 0 && stunPhysical >= stunDamage;
+            int extraAvoidStun = 0;
+            if (StatOf(Stat.AvoidStunPctWhileChannelling) is > 0 and var channelAvoid
+                && player.PaidChannel is { } paid && !player.Paused
+                && ReferenceEquals(paid.Rules, CombatLifetime) && paid.Rules.IsActive
+                && ChannelCurrent(player, paid.Skill, paid.Action, paid.Generation))
+                extraAvoidStun += channelAvoid;
+            if (StatOf(Stat.AvoidStunPctWhileHoldingShield) is > 0 and var shieldAvoid && WeaponProfileFor(player, activeSet: true).Shield)
+                extraAvoidStun += shieldAvoid;
+            if (StatOf(Stat.AvoidStunPctFor4SecondsOnKill) is > 0 and var killAvoid
+                && player.RecentEvents.Happened(StatConditions.KilledEnemy, now))
+                extraAvoidStun += killAvoid;
             var hitContext = new PlayerHitRecovery.HitContext(
                 Melee: meleeHit,
                 PhysicalShare: physShare,
@@ -3924,8 +3935,15 @@ public static partial class Game
                 OnlyPhysical: onlyPhysical,
                 Blocked: blocked,
                 HasCurrentEnergyShield: hadEnergyShield,
-                AlwaysStun: alwaysStun) { MaximumEnergyShield = player.EnergyShield.Maximum };
-            recovery = CommitIncomingPlayerHitRecoveryLocked(player, stunDamage, now, id, hitContext, stats, a.StunDurationIncrease);
+                AlwaysStun: alwaysStun)
+            {
+                MaximumEnergyShield = player.EnergyShield.Maximum,
+                MaximumMana = player.Pools.Mana,
+                AttackerStunThresholdReductionPct = m.Effects[Stat.BaseStunThresholdReductionPlusPct],
+                ExtraAvoidStunPct = extraAvoidStun,
+            };
+            recovery = CommitIncomingPlayerHitRecoveryLocked(player, stunDamage, now, id, hitContext, stats,
+                a.StunDurationIncrease + m.Effects[Stat.BaseStunDurationPlusPct]);
         }
         else if (WardBreakEffects.StunRecoverySource is var turtle && stats.GetValueOrDefault(turtle) > 0)
             Console.WriteLine($"[gateway] Turtle Shell hit ineligible: block={blocked}, ranged={a.Ranged}, "
@@ -3975,10 +3993,6 @@ public static partial class Game
             if (Get(WardBreakEffects.StunRecoverySource) > 0)
                 Console.WriteLine($"[gateway] Turtle Shell stun: {reason}");
         }
-        // WithRage folds the mastery into stun_threshold_+%. Its source coefficient stays in the stat snapshot.
-        if (stats.FirstOrDefault(s => s.Value != 0 && s.Key != Stat.StunThresholdPlusPctPerRage
-                && PlayerHitRecovery.UnsupportedStat(s.Key)) is { Key: > 0 } unsupported)
-        { Trace("unsupported stat " + Stats.Name(unsupported.Key)); return null; }
         int skillAvoidance = ActiveSkillStunAvoidance(player, now);
         if (skillAvoidance == 100)
         { Trace("active skill stun immunity"); return null; }
