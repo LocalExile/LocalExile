@@ -6,9 +6,7 @@
 # LocalExile
 [![Join the Discord](https://img.shields.io/badge/Join_the-Discord-blue)](https://discord.gg/pd2Fd5M6Hd)
 
-LocalExile is a clean room implementation of the Path of Exile 1 game servers, targeting specifically 3.29.3c and 3.29.3d (Curse of the Allflame).
-
-**Game files are required. LocalExile cannot run without them.** All PoE-specific data is generated from your own personal copy of the game client, and are never distributed as part of LocalExile.
+LocalExile is a clean room implementation of the Path of Exile 1 game servers, targeting specifically 3.29.3c and 3.29.3d (Curse of the Allflame). All PoE-specific data is generated from your own personal copy of the game client, and is never distributed as part of LocalExile.
 
 ## How to play?
 **We highly recommend the use of [Waypoint](https://github.com/LocalExile/Waypoint) to setup the server.** Waypoint can setup a compatible version of the game, configure the latest source release of the server (with checkpointed releases available as needed), and provides a full launcher to configure mods, setup [LECE](https://github.com/LocalExile/LocalExile-ClientExtender), and run the game client completely separate to your retail Steam or Standalone installation of the game.
