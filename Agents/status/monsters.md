@@ -223,34 +223,22 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [league encounters](../docs/game/league-encounters.md).
 - Bestiary: maps use their mission and Bestiary Atlas rules, including Bestial Rage on spawned beasts.
 - Abyss: pit, crack arms, wave, reward chest per instance. [Docs](../docs/game/league-encounters.md)
-  3.29 (not checked in the client): the only source of Abyss Jewels and Stygian Vises, and level 78+ pits can open
-  the Abyssal Depths unaided (10% ESTIMATED).
-  The reward platform stands at the ground's height and fills the pit under the chest (robot-checked).
-  The platform stands one cell behind the pit (3.30 capture at rotation 0; other rotations ESTIMATED).
+  3.29: Abyss is the only source of Abyss Jewels and Stygian Vises (not checked in the client).
+  3.29: level 78+ final pits can open the Depths unaided (10% ESTIMATED), adding the Consort or a Crystal Spire.
+  The reward platform stands at the ground's height one cell behind the pit and fills it (robot-checked).
   The Trove's items appear 10 frames after its open starts, one per frame, as retail's (robot-checked).
   Abyss monsters climb out of the ground (Emerge) and wait for their clip before acting (robot-checked).
-  Reward chest per Lich (robot-checked): Ulaman's pits give the jewellery Greater Abyssal Trove, Amanamu's the
-  armour one; drops lean to the Lich's items and Eye Jewels (bias weight 75% ESTIMATED; Kurgal has no pit family).
-  Elite (rare) Abyss monsters give 50% more experience and item quantity (3.29.2; amounts ESTIMATED, robot-checked).
-  3.29 parity (not checked in the client): minimap icons for open and closed pits and cracks (row names, ESTIMATE).
-  Abyssal Lich fights: Ulaman and Amanamu have +25% life and three Lightless Abyssal chests appear after the kill
-  (the life and the three chests checked in the client; which chest kinds is ESTIMATED). The chests stand on boss.arm's
-  chest spawners in the room behind the arena (checked in the client: lightless_room_1949). Each adds its type's
-  bonus (poewiki; ESTIMATED, the page mixes in 3.30): a unique of its category (Arms, Armour, Trinkets) or a Divine Orb
-  / Orb of Annulment (Coffer) (checked in the client: lightless_rewards_1949).
-  Ulaman's Depths: the pit chamber's Consort of the Depths (unique, room-placed) drops 2-3 Abyss jewels (poewiki;
-  rare is ESTIMATED; checked in the client: consort_1949).
-  No Spire immunity phase.
-  Amanamu's area spawns its three Crystal Spires; every 6 s one beams the next (checked in the client;
-  the interval, order and width are ESTIMATED).
-  Zorath: four different Zorath's Eyes in the Map Device open The Lightless Hollow (checked in the client).
-  The Eyes drop from Ulaman and Amanamu (20%) and Kurgal (50%, preliminary).
-  Known gap: no area spawns Kurgal yet, so the Eye of the Inevitable (and Zorath) needs a GM command.
-  Zorath is immune for 15 s at half life (ESTIMATED; checked in the client)
-  and drops one guaranteed unique plus Crystalfall Support (10%).
-  The four Historic Abyss jewels and Reclaimed Malevolence carry their UniqueJewelAlternateTreeAbyss* mod
-  (tooltip checked in the client) and count against the one-Historic limit.
-  Known gap: their conquered passives are not applied on the server yet (only timeless jewels are).
+  The reward chest and item bias follow the pit's Lich (Trove kind; bias 75% ESTIMATED; robot-checked).
+  3.29.2: elite Abyss monsters give 50% more experience and item quantity (amounts ESTIMATED; robot-checked).
+  Pit and crack minimap icons (row names, ESTIMATE; checked in the client); a pit that opened the Depths is Inactive.
+  Ulaman and Amanamu have +25% life; three Lightless chests appear in the room behind the arena (checked).
+  Each Lightless chest adds its type's bonus: a unique of its category, or Divine/Annulment (ESTIMATED; checked).
+  Ulaman's Depths: the Consort of the Depths drops 2-3 Abyss jewels (rarity ESTIMATED; robot-checked).
+  Amanamu's three Crystal Spires beam each other every 6 s (no immunity phase; timing ESTIMATED; checked).
+  Zorath: four different Eyes in the Map Device open The Lightless Hollow (checked in the client).
+  Eyes drop from Ulaman and Amanamu (20%); the Eye of the Inevitable keeps its league source until Kurgal spawns.
+  Zorath is immune for 15 s at half life; drops one unique plus Crystalfall Support 10% (ESTIMATED; checked).
+  Historic Abyss jewels and Reclaimed Malevolence carry their mod (checked); their conquered passives are not applied.
 - Mercenaries & Luminary: Act 3+ campaign and map encounters (`0xa1`/`0xa2`, `0x7b` `0x60`/`0x61`, `0x010c`),
   Take Item/Rucksack, Rematch Warrants, temporary recruits, persistent 3-slot permanent roster (`Mercenary1..3`),
   full `CanMercenaryEquipItem` validation, companion owned-skills/weapon-scaled AI/auras/taunt/recoup/death/revive,

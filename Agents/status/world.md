@@ -163,11 +163,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Putrifying's single delayed corpse explosion finds nothing unless corpses already lie within 21 cells (the "Strongbox
   daemon spells" issue). Gems with experience drop at a random level up to 20; Deshret's weapons drop identified; the
   party's currency bonus applies (not to Diviner's or Cartographer's).
-  Arcanist's holds no quality currency (3.29, not checked in the client).
-  Magic, rare and unique boxes spawn unidentified until a Scroll of Wisdom (poewiki rule; checked in the client):
-  Alteration, Chaos and Regal identify, a Vaal Orb refuses an unidentified box, and activating a box identifies it.
-  The Upper Prison's pillar switches open its secret wall to a rare Chemist's Strongbox (flasks; robot-checked; its
-  mods roll as a rare box's, ESTIMATED). Not done: quick-use currency buttons. Strongbox
+  3.29: Arcanist's holds no quality currency (not checked in the client).
+  Magic+ boxes spawn unidentified (poewiki); Wisdom or activating identifies them, rolling currency refuses them.
+  The Upper Prison's secret wall hides a rare Chemist's Strongbox (flasks; mods ESTIMATED; robot-checked). Strongbox
   Rogue Exiles spawn on ambush; Vaalsmithed daemons remain open (roadmap, "Vaal Vessels"). Currency changes a closed
   box (C→S 0x74, live: Transmutation, Alteration, Regal, Chaos), Annulment, Divine and Chance (which may make it
   unique, at our 5%) included; a Vaal Orb corrupts it and its contents; unique boxes take none (our choice). The orb is
@@ -424,16 +422,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   Map Hives: burnable wall rings and rifts within reach of the arrival, a burning aura and zone sound, hunting waves,
   loot held to the end; the defence HUD (Ailith, waves) and dissolving corpses in Hives and the Fortress.
   Unstable Breaches: the HUD's time and kill bars as a 3.27 recording shows them, loot held to the close in stacks.
-  3.29: 25% fewer wave packs, kill progress x1.17, held loot released in a spiral (robot-checked), a physical blockable
-  Hive Fortress pulse (15% ESTIMATED) and no Abyss in a Hive (both checked in the client).
-  3.29 parity: campaign Hives from the Act 6 Mud Flats, found by their stabiliser (checked in the client; Hive and
-  Unstable Breach never both in one area).
-  Unstable Breaches in Delve's Breach rooms (DelveFeatures row 8, depth 10+),
-  at the room's Breach spot, at the depth's level.
+  3.29: 25% fewer wave packs and kill progress x1.17 (robot-checked).
+  3.29: held loot is released in a spiral round its cell (robot-checked from the log).
+  3.29: the Hive Fortress escape pulse is a physical, blockable hit (15% of life ESTIMATED; checked in the client).
+  3.29.2: no Abyss inside a Breach Hive's area; the rest of a campaign area keeps its Abyss (robot-checked).
+  Campaign Hives from the Act 6 Mud Flats, found by their stabiliser, never beside an Unstable Breach (checked).
+  Delve's Breach rooms (DelveFeatures row 8, depth 10+) hold an Unstable Breach at the depth's level.
   A stabilising Breach that releases its boss plays the hand's draw-in effect (robot-checked).
-  Ailith's Freeze Pulse applies a real Freeze (3 s ESTIMATED; Hinder is not modelled; the pulse is checked in the
-  client, the Freeze on Hiveborn is not).
-  Flesh of Xesht turns a Breach unique into its alternate form (pairs from the client's UniqueUpgradesClient).
+  Ailith's Freeze Pulse freezes for 3 s (ESTIMATED; Hinder not modelled; robot-checked on Hiveborn).
+  Flesh of Xesht makes a Breach unique its alternate form, keeping sockets, links and enchants (robot-checked).
 
 - Vaal side areas: rolled side areas get a real entrance from the parent's kept `sidearea` node at `parentLevel + 1`,
   Domain-5 corrupted area mods, a Vaal Vessel chest, co-op shared instance entry, and a return gate to the origin

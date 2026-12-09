@@ -196,15 +196,13 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Map Delirium Mirror: native fog, reward bars, extra Atlas completion reward types, all five scarabs, Mania
   depth/counter growth, Paranoia types, Neuroses bosses/kill types, Delusions found-map enchants, shared reload/reentry
   and single payout ([boundaries](../docs/game/league-encounters.md#delirium-scarabs)).
-- Delirium 3.29 parity (not checked in the client): Omniphobia/Kosis by deliriousness, rewards with Labyrinth and
-  without Legion/Abyss.
-- Delirium Orbs: the mirror's boss and unique orb drops exclude retired orbs and drop none in delirious maps.
-  The Harvest exchange gives only the 12 obtainable orbs.
-- The Delirium fog pauses for strongboxes, Essence fights and hurt red beasts.
+- Delirium 3.29: Omniphobia/Kosis scale with deliriousness (not checked in the client).
+- Simulacrum and mirror rewards include Labyrinth and leave out Legion and Abyss (not checked in the client).
+- One rule keeps retired Delirium Orbs out of the mirror, Simulacrum and Harvest; none drop in delirious maps.
+- The fog pauses for strongboxes, Essence fights and hurt red beasts near any living party member.
 - Fog monsters' less damage taken = deliriousness x0.8 unique, x0.9 rare, x0.96 normal, x1 magic up to 96% (poewiki).
-- The mirror's living fog monsters leave the area when the encounter ends (all at once, not as the fog recedes).
-- Delirium Mirrors roll in the campaign from act 5 (WorldAreaLeagueChances), not for level 72+ in areas below 65;
-  campaign fog drops no cluster jewels or Simulacrum Splinters.
+- The mirror's living fog monsters leave the area when the encounter ends (robot-checked).
+- Campaign Delirium Mirrors from act 5, not for level 72+ below area level 65; no cluster jewels or Splinters there.
 - Nightmare maps apply their levelled hexes while the player is in the map.
 - Nightmare-only mods applied: Elder nova from Unstable Tentacle Fiends, player auras that also hit enemies,
   Grasping Vines, Drowning Orbs, Marked Ground, Final Gasp rares and Bloodstained Sawblades; sizes estimated
@@ -356,10 +354,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   fills the arena; Aukuna fights mounted and dismounts on the mount's death; Hyrri is her Fish with the rider and water clones;
   Generals and Sergeants use the S6 combo hooks. Scarab inputs, repeated breakouts and reward drops have native verification;
   the rest is not checked in the client, and retail reward weights and difficulty need calibration.
-  3.29 sources (not checked in the client): Timeless Splinters only from Legion, no Incubators, each General's
-  Exceptional gem (3% ESTIMATED), Enshrouding Crystals only from Generals in maps, no Abyss reward icon.
-  An Enshrouding Crystal turns a unique of its class into an Enshrouded item (checked in the client); the
-  Crystal of Permutation that transforms it is not built.
+  3.29: Timeless Splinters only from Legion, no Incubators, no Abyss reward icon (not checked in the client).
+  3.29: each General can drop its Exceptional gem (3% ESTIMATED); Enshrouding Crystals only from Generals in maps.
+  An Enshrouding Crystal makes a unique of its class Enshrouded (checked in the client; Permutation not built).
   Docs: [Legion](../docs/game/legion.md).
 
 - Blight: pump, lanes, Fast-Forward (`0x0264`), Blight HUD (`0x0266`–`0x0269`, decoded from 3.29.3d readers), all 30
@@ -377,8 +374,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Its arenas use their encounter rules independently of the owner's Atlas preset.
   Scheduled bosses spawn before a scaled wave can award its rewards.
 - Simulacrum waves apply their rolled hit and defence modifiers.
-  Hit-ailment, penetration, area and sapped modifiers act; the rest, with no monster effect behind them, stay out
-  (not checked in the client).
+  Wave mods act when a monster effect is behind them (ailments, penetration, area, sap); the rest stay out.
   See [map hits](../docs/game/maps.md#monster-hit-modifiers).
 
 - **Waypoint arrival.** Hideout entry uses the exact saved waypoint cell for spawn and movement origin,

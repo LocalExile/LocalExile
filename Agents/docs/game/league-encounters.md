@@ -174,21 +174,25 @@ The encounter belongs to the instance; the area's object records give a late joi
 start an arm; kills of monsters created 62 to 85 cells from a piece did, one created 91 away did not.
 
 3.29: Abyss is the only source of Abyss Jewels and Stygian Vises (Vise from Ulaman and Amanamu, 5% ESTIMATED), so no other
-reward pool rolls them. An area with a Breach Hive spawns no Abyss (3.29.2): the Breach module answers the general
-`GameEvents.LeagueContentKindBlocked` for the kind "Abyss". Without a scarab, the final pit of an area of level 78 or more can open
-the Abyssal Depths ("rarely" on the wiki; 10% ESTIMATED, `abyss.natural_depths.chance_pct`), rolled once per encounter and
-following its monster family (Lich). Not checked in the client.
+reward pool rolls them. No Abyss spawns inside a Breach Hive (3.29.2): the Breach module answers
+`GameEvents.LeagueContentBlockedAt` for the Hive's area (its purple area once placed, else the outer wall ring's reach
+round its planned centre), and the Abyss skips spots and arm cells there; the rest of the area keeps its Abyss. A map's
+manual Hive whose centre is not known before placement keeps the whole map clear of Abyss (defensive fallback).
+Without a scarab, the final pit of an area of level 78 or more can open the Abyssal Depths ("rarely" on the wiki; 10%
+ESTIMATED, `abyss.natural_depths.chance_pct`), rolled once per encounter and following its monster family (Lich). Like
+the scarabs, that roll also adds the family's boss to the final wave: the Consort (Ulaman's Depths) or a Crystal Spire
+(Amanamu's). Not checked in the client.
 
-3.29 parity (not checked in the client). Pit and crack minimap icons use the MinimapIcons row names (`AbyssPitActive`/`Inactive`,
-`AbyssCrackActive`/`Inactive`, the final pit `AbyssChestActive`); the mapping is an ESTIMATE, the official captures sent none.
+3.29 parity. Pit and crack minimap icons use the MinimapIcons row names (`AbyssPitActive`/`Inactive`,
+`AbyssCrackActive`/`Inactive`, the final pit `AbyssChestActive`); the mapping is an ESTIMATE (the official captures sent
+none), hand-checked in the client 2026-12-09. A pit that opened the Depths shows `AbyssPitInactive` under its entrance.
 Ulaman and Amanamu get +25% life (3.29.1 notes) through `GameEvents.MonsterSpawnStats`; after the kill three different
 `DepthsLargeChest` rows (random, ESTIMATED) appear. The server has no Spire immunity phase to remove.
 Zorath: four different Zorath's Eyes in the Map Device open The Lightless Hollow through a module-side `MapOpening` recipe, because
 the client's head-socket window has no server path and `MapDeviceRecipes` row 73 lists a dummy item. Eyes drop from Ulaman and
 Amanamu (20%) and Kurgal (50%, preliminary); Zorath's immunity (15 s at half life), unique pool and Crystalfall 10% are
 estimated from poewiki/poedb. No area spawns Kurgal yet (`AbyssLich` builds Ulaman's and Amanamu's arenas only), so
-the Eye of the Inevitable, and with it Zorath, is reachable only through a GM command for now. The four Historic Abyss
-jewels have no mods in `unique_item_mods` yet.
+the Eye of the Inevitable keeps its old Abyss league drop source (the other three Eyes lose theirs) until he does.
 
 **Testing:** `Game_LEAGUE_CHANCES=Anarchy=100` (CoreLeagues ids, comma-separated) gives that chance in every area the
 Gateway populates. `Game_ENCOUNTERS_AT_ARRIVAL=1` places each encounter about 12 cells from where the player arrives.

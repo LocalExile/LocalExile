@@ -91,10 +91,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Legacy items can make the native collected count exceed its current-league denominator.
   Loaded collection categories remain registered across tab changes. Category switching and close/reopen were
   checked live with a populated collection on 3.29.3c.
-  The Breach tab (#1949) gives each Wombgift group (Provisioning 0x01, Lavish 0x11, Ancient 0x21, Mysterious 0x31)
-  six hidden pages keyed `(page << 56) | group`, read from the client's StashViewBreachsNS key generator; a Wombgift
-  dropped on the tab goes to its group's first page with room (`AccountStash.Breach`). Page grid 12 × 8 ESTIMATED.
-  Robot-checked 2026-12-08 (wombgift_tab_1949). Growing Wombgifts have no group in the client and stay out.
+  The Breach tab files each Wombgift group into six hidden pages (`AccountStash.Breach`; grid ESTIMATED; robot-checked).
 - `AccountStash.AddTabs` appends general tabs (normal, premium, quad) for a mod; they show in the next tab list
   (0x21, on entering an area) or after a relog. Automated test: `StashAddTabsTests`.
 
