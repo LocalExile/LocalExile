@@ -624,8 +624,9 @@ public sealed class BreachEncounter
         {
             double angle = i * 2.399963229728653, radius = 3 + 2 * Math.Sqrt(i);
             i++;
-            var spot = player.Layout.Near(((int)Math.Round(at.X + Math.Cos(angle) * radius), (int)Math.Round(at.Y + Math.Sin(angle) * radius)));
-            await DropGroundItem(player, spot, drop.Item, "Unstable Breach monster loot");
+            // Near never returns the cell itself (it searches rings 6-20): resolve once, keeping a walkable spiral point.
+            var spot = player.Layout.Validated(((int)Math.Round(at.X + Math.Cos(angle) * radius), (int)Math.Round(at.Y + Math.Sin(angle) * radius)));
+            await DropGroundItem(player, spot, drop.Item, "Unstable Breach monster loot", resolved: true);
         }
         if (held.Count > 0) Console.WriteLine($"[breach] Breach {breach.Index}: {held.Count} held item(s) dropped around the player ({at.X}, {at.Y})");
     }
