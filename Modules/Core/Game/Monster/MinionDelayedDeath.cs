@@ -17,7 +17,10 @@ public static partial class Game
         if (!held.TryAdd(g, now + seconds)) return;
         var due = HeldMinionSavesDue.GetOrCreateValue(player);
         if (player.Golems.All.GetValueOrDefault(g.Id) == g) due.Golems = true;
-        else if (player.Summons.Fighters.GetValueOrDefault(g.Id) == g) due.Summons = true;
+        else if (player.Summons.Fighters.GetValueOrDefault(g.Id) == g
+            && player.Summons.Definitions.GetValueOrDefault(g.Id)?.Persistent == true
+            && player.Summons.Until.TryGetValue(g.Id, out double until) && double.IsPositiveInfinity(until))
+            due.Summons = true;
     }
 
     // A held minion dies with its area (it is left out of the saves), so a pending death never has to be carried over.
