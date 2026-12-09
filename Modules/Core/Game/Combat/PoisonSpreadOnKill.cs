@@ -120,6 +120,7 @@ public static partial class Game
         if (dead.Poisons.Strongest(now) is not var (perSecond, _)) return;
         dps = perSecond;
         seconds = SpreadPoisonSeconds(name => sources.GetValueOrDefault(name));
+        var playerStats = CharacterPlayerStats(player);
         foreach (var (mid, m) in player.Area.Monsters)
         {
             if (ReferenceEquals(m, dead) || m.Dead || m.Life == 0 || !m.Hostile
@@ -131,7 +132,8 @@ public static partial class Game
             if (m.Poisons.Add(now, dps, lasts, default, player))
             {
                 player.Area.ActivePoisonMonsters.Add(mid);
-                InflictedLocked(player, m, AilmentType.Poison, now + lasts / m.RecipientDebuffRate);
+                InflictedLocked(player, m, AilmentType.Poison, now + lasts / m.RecipientDebuffRate,
+                    countAsInflicted: true, playerStats: playerStats);
                 ShowPoisonBuff(player, mid, m, PoisonBuffToShow(player, m, now));
                 spread++;
             }

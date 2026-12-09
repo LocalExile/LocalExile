@@ -72,7 +72,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Cluster Jewel notables (checked offline, not live): Overlord mace/sceptre/staff Fortify, Supercharge non-crit
   Lightning luck, Titanic Swings 2H melee global Area Damage, Unwaveringly Evil chaos stun immunity, Vicious Skewering
   bleed-impale scaling, Mob Mentality warcry charges, Holy Word / Fiery Aegis Hallowing Flame, Smoking Remains smoke
-  clouds, bow AoE, attribute-scaled Cold damage, and flask/burning/max-charge condition aliases.
+  clouds, bow AoE, attribute-scaled Cold damage, flask/burning/max-charge condition aliases, Overwhelming Malice
+  Unholy Might on crit, Master of Fear / Doedre's Apathy Unnerve on cursed enemies, Touch of Cruelty Chaos spell
+  Hinder, Stormrider Power Charge on shocking chilled enemies, Disease Vector poison no-regen, Arcane Pyrotechnics
+  Arcane Surge on trap/mine triggers, Cover in Ash on hit, and `shocked_chilled_effect_on_self_+%`.
 - Dual Wielding Mastery's different-weapon-types damage. Docs: [20](../docs/protocol/20-damage.md) §2b.
 - Passive mastery effects on defences, attributes and equipment: slot increases (helmet ES, gloves and boots armour,
   body evasion), the all-equipment and socket conditions, per-mastery attributes, six Life masteries, the full-life

@@ -898,7 +898,8 @@ public static partial class Game
         }
         double recovery = 0, periodicRecovery = 0;
         if (seconds > 0 && (perSecond > 0 || periodic > 0 || rejuvenation is not null)
-            && (!m.HasCurses || !m.Curses.PreventsRegeneration(now)))
+            && (!m.HasCurses || !m.Curses.PreventsRegeneration(now))
+            && !MonsterCannotRegenLifeFromPoison(m, now))
         {
             double from = now - seconds;
             FrostBombDebuffs.TryGetValue(m, out var frostBomb);

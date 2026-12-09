@@ -111,7 +111,9 @@ public readonly record struct TargetStateSnapshot(
             Hindered: hindered,
             Maimed: target.MaimedUntil > now,
             Intimidated: intimidated,
-            Unnerved: target.UnnervedUntil > now || HasPlayerAura(target, Game.UnnervedBuffRow),
+            Unnerved: target.UnnervedUntil > now
+                || (target.HasCurses && target.Curses.UnnerveUntil(now) > now)
+                || HasPlayerAura(target, Game.UnnervedBuffRow),
             Taunted: taunted,
             Impaled: target.Impale.Stacks > 0,
             CoveredInAsh: coveredInAsh,
