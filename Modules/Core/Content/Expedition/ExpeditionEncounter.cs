@@ -480,8 +480,16 @@ public sealed class ExpeditionEncounter : IDisposable
     /// <summary>One message of the ruleset to every client of the instance.</summary>
     static async Task Broadcast(Player player, byte[] payload, string log)
     {
-        foreach (var peer in Clients(player)) await Send(peer, Rules(payload), log);
+        var framed = Rules(payload);
+        foreach (var peer in Clients(player))
+        {
+            try { await Send(peer, framed, log); }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
+        }
     }
+
+    static bool HasOtherPresentClient(Player player) =>
+        InGame.Keys.Any(c => !ReferenceEquals(c, player) && c.HasClient && ReferenceEquals(c.Instance, player.Instance) && !c.Closed && !c.LeavingArea);
 
     // ---- Setup and replay ----------------------------------------------------------------------------------------------
 
@@ -539,7 +547,7 @@ public sealed class ExpeditionEncounter : IDisposable
             lock (player.Npcs) player.Npcs.Remove(leader);
             if (player.TalkingTo == leader) { player.TalkingTo = 0; player.InNpcTalk = false; }
             // Anyone still in the instance keeps the leader: only the last one out removes its bodies.
-            if (Clients(player).Any(c => !ReferenceEquals(c, player))) return;
+            if (HasOtherPresentClient(player)) return;
             int leaderMi = -1;
             if (player.Area.Monsters.TryGetValue(leader, out var leaderBody) && leaderBody.Variety is { } lv)
                 leaderMi = lv.ComponentsOrBase.ToList().IndexOf("MinimapIcon");
@@ -556,7 +564,7 @@ public sealed class ExpeditionEncounter : IDisposable
         finally
         {
             Persist(player, state);
-            if (!Clients(player).Any(c => !ReferenceEquals(c, player))) _states.Remove(player.Instance);
+            if (!HasOtherPresentClient(player)) _states.Remove(player.Instance);
             state.Gate.Release();
         }
     }
@@ -869,15 +877,24 @@ public sealed class ExpeditionEncounter : IDisposable
             if (state.Stage == Stage.Over) return;
             BindBodies(player, state);
             state.Clock += seconds;
-            var near = Clients(player).Select(c => PlayerOf(c).Position).ToList();
-            if (!state.Revealed && near.Any(p => Distance(p, plan.Detonator) <= ExpeditionTables.RevealDist)) await Reveal(player, state);
-            if (state.Revealed && state.Stage == Stage.Hidden && near.Any(p => Distance(p, plan.Detonator) <= ExpeditionTables.StartDist))
+            if (!state.Revealed || state.Stage == Stage.Hidden)
             {
-                state.Stage = Stage.Placing;
-                await Broadcast(player, ExpeditionWire.Active(plan.Detonator, plan.Detonator, (ushort)state.Left), "0x2c9 Expedition 00 state 1");
-                await UpdateDetonator(player, state);
-                await SyncTutorialFlagsForAll(player, state);
-                await SayLeader(player, state, v => v.Approach, "approach");
+                bool inReveal = false, inStart = false;
+                foreach (var c in Clients(player))
+                {
+                    double d = Distance(PlayerOf(c).Position, plan.Detonator);
+                    if (d <= ExpeditionTables.RevealDist) inReveal = true;
+                    if (d <= ExpeditionTables.StartDist) { inStart = true; break; }
+                }
+                if (!state.Revealed && inReveal) await Reveal(player, state);
+                if (state.Revealed && state.Stage == Stage.Hidden && inStart)
+                {
+                    state.Stage = Stage.Placing;
+                    await Broadcast(player, ExpeditionWire.Active(plan.Detonator, plan.Detonator, (ushort)state.Left), "0x2c9 Expedition 00 state 1");
+                    await UpdateDetonator(player, state);
+                    await SyncTutorialFlagsForAll(player, state);
+                    await SayLeader(player, state, v => v.Approach, "approach");
+                }
             }
             while (state.Queue.Count > 0 && state.Queue[0].At <= state.Clock)
             {
@@ -946,20 +963,17 @@ public sealed class ExpeditionEncounter : IDisposable
         int level = Math.Clamp(roll.Monster.Level, 1, 100);
         double leagueDropMult = Math.Max(0.0, league.Rules.ItemDropMultiplier);
         int astrolabe = RunicAstrolabeTier(mapMods);
+        // Raise() already adds astrolabe * 25% IIQ/IIR to the monster (applied by KillRewards and MonsterArtifactIiqScale),
+        // so only apply astrolabeRewardMult to flat Logbook and Ward drop rolls below.
         double astrolabeRewardMult = 1.0 + 0.25 * astrolabe;
-        if (astrolabe > 0)
-        {
-            roll.Quantity *= astrolabeRewardMult;
-            roll.Rarity *= astrolabeRewardMult;
-        }
         double levelScale = ExpeditionTables.ArtifactLevelScale(level, isLogbook);
         double iiqScale = MonsterArtifactIiqScale(mapMods, mStat);
         double currencyScale = Math.Max(0.0, 100.0 + mStat(Stat.ExpeditionMonstersCurrencyDropQuantityPlusPct)) / 100.0;
         double monsterArtInc = Math.Max(0.0, 100.0 + mStat(Stat.ExpeditionMonstersCurrencyDropQuantityPlusPct)
             + mapStat(Stat.MapExpeditionArtifactQuantityPlusPct)) / 100.0;
-        double artifactScale = monsterArtInc * iiqScale * levelScale * leagueDropMult * astrolabeRewardMult;
+        double artifactScale = monsterArtInc * iiqScale * levelScale * leagueDropMult;
         double rerollScale = currencyScale * Math.Max(0.0, 100.0 + mapStat(Stat.MapExpeditionVendorRerollCurrencyQuantityPlusPct)) / 100.0
-            * iiqScale * leagueDropMult * astrolabeRewardMult;
+            * iiqScale * leagueDropMult;
 
         // 1. Runic logbook drop roll (honours both remnant monster logbook chance and Atlas Buried Knowledge).
         if (reward.Runic)
@@ -1026,8 +1040,13 @@ public sealed class ExpeditionEncounter : IDisposable
             AwardOnSettlement(roll, artifacts);
 
         static void AwardOnSettlement(DropRoll roll, Dictionary<uint, int> amounts) =>
-            roll.OnAward(() =>
-                _ = AwardArtifactsToPartyAsync(roll.Player, amounts, (roll.Monster.X, roll.Monster.Y)));
+            roll.OnAward(() => _ = AwardArtifactsSafeAsync(roll.Player, amounts, (roll.Monster.X, roll.Monster.Y)));
+
+        static async Task AwardArtifactsSafeAsync(Player player, IReadOnlyDictionary<uint, int> amounts, (int X, int Y) cell)
+        {
+            try { await AwardArtifactsToPartyAsync(player, amounts, cell); }
+            catch (Exception e) { Console.Error.WriteLine($"[expedition] artifact award failed: {e.Message}"); }
+        }
 
         // 3. Monster vendor refresh currency drops and monster-only Logbook conversion (Patch 3.15.0f: Runic monsters
         //    drop reroll stacks of 1-2 in white maps, 1-3 in yellow maps, 1-4 in red maps).
@@ -1060,21 +1079,40 @@ public sealed class ExpeditionEncounter : IDisposable
     internal static async Task AwardArtifactsToPartyAsync(Player actor, IReadOnlyDictionary<uint, int> amounts, (int X, int Y) popupCell)
     {
         if (amounts.Count == 0) return;
-        var recipients = Clients(actor).Where(p => p.PlayerLife > 0).ToList();
+        const double shareRadius = 220.0;
+        var recipients = new List<Player>();
+        if (actor.PartyId != 0)
+        {
+            foreach (var p in Clients(actor))
+                if (p.PartyId == actor.PartyId && Distance(PlayerOf(p).Position, popupCell) <= shareRadius)
+                    recipients.Add(p);
+        }
         if (!recipients.Contains(actor) && !actor.Closed && !actor.LeavingArea) recipients.Add(actor);
         if (recipients.Count == 0) recipients.Add(actor);
-        var accounts = recipients.GroupBy(PersonalStashOf).Select(g => g.First()).ToList();
-        if (accounts.Count <= 1)
+        var accountGroups = recipients.GroupBy(PersonalStashOf).ToList();
+        if (accountGroups.Count <= 1)
         {
-            await ExpeditionLocker.AwardArtifactsAsync(accounts[0], amounts, popupCell);
+            var group = accountGroups[0];
+            await ExpeditionLocker.AwardArtifactsAsync(group.First(), amounts, popupCell);
+            foreach (var sibling in group.Skip(1))
+                await ExpeditionLocker.SendBalancesAsync(sibling, "0x028a Expedition artifact party sync");
             return;
         }
-        double shareFactor = (1.0 + 0.5 * (accounts.Count - 1)) / accounts.Count;
-        var share = new Dictionary<uint, int>(amounts.Count);
-        foreach (var (hash, qty) in amounts)
-            if (qty > 0) share[hash] = Math.Max(1, (int)Math.Ceiling(qty * shareFactor));
-        foreach (var peer in accounts)
-            await ExpeditionLocker.AwardArtifactsAsync(peer, share, popupCell);
+        double shareFactor = (1.0 + 0.5 * (accountGroups.Count - 1)) / accountGroups.Count;
+        var rng = Random.Shared;
+        foreach (var group in accountGroups)
+        {
+            var share = new Dictionary<uint, int>(amounts.Count);
+            foreach (var (hash, qty) in amounts)
+            {
+                int scaled = ScaledCount(qty, shareFactor, rng);
+                if (scaled > 0) share[hash] = scaled;
+            }
+            if (share.Count == 0) continue;
+            await ExpeditionLocker.AwardArtifactsAsync(group.First(), share, popupCell);
+            foreach (var sibling in group.Skip(1))
+                await ExpeditionLocker.SendBalancesAsync(sibling, "0x028a Expedition artifact party sync");
+        }
     }
 
     async Task NotifyEncounterCompletedAsync(Player player, Plan plan)
@@ -2305,18 +2343,43 @@ public sealed class ExpeditionEncounter : IDisposable
             markers.Add(new Marker(cell.Value, kind, tier, chestType, 0, rng.NextDouble() * Math.Tau, markerAo));
         }
 
-        var relicTags = ExpeditionTables.RelicTags(layout.Id);
+        // Sample one weighted tag per remnant from ExpeditionAreas.__col4 so the cultural tag never masks all 32 generic suffixes.
+        var relicTagChoices = ExpeditionTables.WeightedRelicTags(layout.Id);
         remnantCount = ScaleCount(remnantCount + Math.Max(0, S(Stat.MapExpeditionRelicsPlus)), S(Stat.MapExpeditionRelicsPlusPct));
         var remnantCells = new List<(int X, int Y)>(remnantCount);
-        int remnantCursor = 0;
+        int remnantScanOffset = logbookCursor;
+        int remnantScanned = 0;
+        (int X, int Y)? PickLogbookRemnantCell()
+        {
+            if (logbookPool is not { Count: > 0 }) return null;
+            double remSep2 = ExpeditionTables.RemnantSepMin * ExpeditionTables.RemnantSepMin;
+            double markSep2 = ExpeditionTables.MarkerSepMin * ExpeditionTables.MarkerSepMin;
+            while (remnantScanned < logbookPool.Count)
+            {
+                var c = logbookPool[(remnantScanOffset + remnantScanned++) % logbookPool.Count];
+                if (IsFarEnough(c, remnantCells, remSep2) && IsFarEnough(c, markerCells, markSep2))
+                    return c;
+            }
+            return null;
+        }
+        static bool IsFarEnough((int X, int Y) c, IReadOnlyList<(int X, int Y)> placed, double sep2)
+        {
+            for (int j = 0; j < placed.Count; j++)
+            {
+                double dx = c.X - placed[j].X, dy = c.Y - placed[j].Y;
+                if (dx * dx + dy * dy < sep2) return false;
+            }
+            return true;
+        }
         for (int i = 0; i < remnantCount; i++)
         {
             var cell = logbookPool is { Count: > 0 }
-                ? NextSpacedCell(logbookPool, ref remnantCursor, remnantCells, ExpeditionTables.RemnantSepMin)
+                ? PickLogbookRemnantCell()
                 : Scatter(layout, rng, site, (ExpeditionTables.RemnantDistMin, ExpeditionTables.RemnantDistMax),
                     remnantCells, ExpeditionTables.RemnantSepMin);
             if (cell is null) continue;
             remnantCells.Add(cell.Value);
+            var relicTags = ExpeditionTables.PickRelicTags(relicTagChoices, rng);
             int extraSuffixes = S(Stat.MapExpeditionXExtraRelicSuffixes)
                 + (S(Stat.MapExpeditionExtraRelicSuffixChancePct) is int sc && sc > 0 && rng.Next(100) < sc ? 1 : 0);
             string relicAo = ExpeditionTables.RelicAoFor(layout.Id, level, rng, relicTags);

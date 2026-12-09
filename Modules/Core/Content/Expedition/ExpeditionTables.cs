@@ -373,7 +373,7 @@ public static class ExpeditionTables
 
     static readonly IReadOnlySet<string> DefaultRelicTags = new HashSet<string>(StringComparer.Ordinal) { "default" };
 
-    internal static IReadOnlySet<string> RelicTags(string areaId)
+    internal static IReadOnlyList<(IReadOnlySet<string> Tags, int Weight)> WeightedRelicTags(string areaId)
     {
         var areas = ClientTables.TableOrEmpty("WorldAreas");
         var tags = ClientTables.TableOrEmpty("Tags");
@@ -387,14 +387,38 @@ public static class ExpeditionTables
             selected = row;
             break;
         }
-        if (selected is not { } relicArea) return DefaultRelicTags;
+        if (selected is not { } relicArea) return [(DefaultRelicTags, 1)];
 
-        var result = new HashSet<string>(DefaultRelicTags, StringComparer.Ordinal);
-        foreach (int index in relicArea.Ints("Tags"))
-            if (index >= 0 && index < tags.Count && tags[index].TextOrNull("Id") is { Length: > 0 } id)
-                result.Add(id);
-        return result;
+        var tagIndices = relicArea.Ints("Tags").ToArray();
+        var weights = relicArea.Ints("__col4").ToArray();
+        var result = new List<(IReadOnlySet<string>, int)>(tagIndices.Length);
+        for (int i = 0; i < tagIndices.Length; i++)
+        {
+            int index = tagIndices[i];
+            int weight = i < weights.Length ? weights[i] : 1;
+            if (weight <= 0 || index < 0 || index >= tags.Count) continue;
+            if (tags[index].TextOrNull("Id") is not { Length: > 0 } id) continue;
+            result.Add((new HashSet<string>(StringComparer.Ordinal) { "default", id }, weight));
+        }
+        return result.Count > 0 ? result : [(DefaultRelicTags, 1)];
     }
+
+    internal static IReadOnlySet<string> PickRelicTags(IReadOnlyList<(IReadOnlySet<string> Tags, int Weight)> choices, Random rng)
+    {
+        if (choices.Count == 0) return DefaultRelicTags;
+        if (choices.Count == 1) return choices[0].Tags;
+        int total = 0;
+        for (int i = 0; i < choices.Count; i++) total += choices[i].Weight;
+        int roll = rng.Next(total);
+        for (int i = 0; i < choices.Count; i++)
+        {
+            roll -= choices[i].Weight;
+            if (roll < 0) return choices[i].Tags;
+        }
+        return choices[^1].Tags;
+    }
+
+    internal static IReadOnlySet<string> RelicTags(string areaId) => WeightedRelicTags(areaId)[0].Tags;
 
     public static IReadOnlyList<RelicMod> RollRelicMods(Random rng, int extraPrefixes, int extraSuffixes,
         int level, bool hardMode, IReadOnlySet<string>? tags = null)
@@ -660,6 +684,7 @@ public static class ExpeditionTables
     /// <summary>Builds this module's game data (its module's LoadData).</summary>
     public static void LoadGameData()
     {
+        RewardPoolCache.Clear();
         ArmRegionCache.Clear();
         RelicVisuals = BuildRelicVisuals();
         RelicAo = RelicVisuals.FirstOrDefault(r => r.Id == "CommonRemnant")?.AoFile ?? "";
@@ -892,12 +917,10 @@ public static class ExpeditionTables
             ("EssenceChest", "Metadata/Chests/LeaguesExpedition/Essence", null, 9),
             ("FossilChest", "Metadata/Chests/LeaguesExpedition/Fossils", null, 8),
             ("BlightChest", "Metadata/Chests/LeaguesExpedition/Blight", null, 7),
-            ("BreachChest", "Metadata/Chests/LeaguesExpedition/Breach", null, 7),
             ("DeliriumChest", "Metadata/Chests/LeaguesExpedition/Delirium", null, 7),
             ("RitualChest", "Metadata/Chests/LeaguesExpedition/Ritual", null, 6),
             ("HarbingerChest", "Metadata/Chests/LeaguesExpedition/Harbinger", null, 7),
             ("HeistChest", "Metadata/Chests/LeaguesExpedition/Heist", null, 6),
-            ("MetamorphChest", "Metadata/Chests/LeaguesExpedition/Metamorph", null, 6),
             ("GemChest", "Metadata/Chests/LeaguesExpedition/Gems", "Metadata/Chests/LeaguesExpedition/HardModeGems", 7),
             ("UniqueChest", "Metadata/Chests/LeaguesExpedition/Uniques", null, 5),
         ];
