@@ -595,19 +595,12 @@ public sealed class ItemRolls
     }
 
     /// <summary>Mirror of Kalandra: a mirrored copy of non-unique equipment, a flask, a tier 1-16 map or an Expedition
-    /// Logbook, not corrupted, mirrored or unmodifiable, with every property kept (mods and their values,
-    /// fractured mods, quality, sockets, links, socketed gems, name, ExpeditionSaga). The original stays as it was;
-    /// the caller puts the copy on the cursor.</summary>
+    /// Logbook. The copy keeps the item's properties and socket layout. Socketed items stay in the original.</summary>
     public Item? Mirror(Item item) =>
         item.SkinTransferSource is null && item.Rarity != ItemRarity.Unique && !item.Corrupted
         && TryModifiable(item, out var type) && MirrorTarget(type)
-            ? item with { Mirrored = true, Sockets = ClearMirroredGemBindings(item.Sockets) } : null;
-
-    static IReadOnlyList<ItemSocket> ClearMirroredGemBindings(IReadOnlyList<ItemSocket> sockets) =>
-        sockets.Any(socket => socket.Gem?.SkillBarGemId is not null)
-            ? sockets.Select(socket => socket.Gem is { SkillBarGemId: not null } gem
-                ? socket with { Gem = gem with { SkillBarGemId = null } } : socket).ToArray()
-            : sockets;
+            ? item with { Mirrored = true, Sockets = [.. item.Sockets.Select(socket => socket with { Gem = null })] }
+            : null;
 
     /// <summary>Vaal Orb, the documented LocalExile rule: a weapon, armour piece or jewellery (ring, amulet, belt)
     /// that is modifiable, not unique and not corrupted/mirrored is always corrupted. A normal or magic item becomes

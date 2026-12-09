@@ -1162,9 +1162,9 @@ See [the game rules](../re/fracturing-mirror-mechanics.md).
 `CurrencyDuplicate`, same 0x71 / 0x72 messages (`UseItemOn`). Non-unique equipment, flasks and maps of tiers 1–16
 are eligible. Flask/map admission extends the native equipment-class rule; map tiers come from `MapKeys` or `Maps`.
 The target must be neither corrupted nor mirrored, on a supported non-`Unmodifiable` base with `Mods`.
-It is copied with every property (mods and values, fractured mods, quality, sockets, links, socketed gems, rarity,
-identification and name); the copy is **mirrored** and goes onto the cursor (S→C 0xbf on the cursor inventory) for
-the player to place, the original stays unchanged. A held item, a corrupted or mirrored target, a unique item, a
+The copy keeps the item's mods and values, fractured mods, quality, socket colours and links, rarity, identification
+and name. Its sockets are empty; socketed gems stay in the original. The **mirrored** copy goes onto the cursor
+(S→C 0xbf on the cursor inventory) for the player to place. A held item, a corrupted or mirrored target, a unique item, a
 different item class (including jewels and currency), a map outside tiers 1–16, an unmodifiable base or an item without mods is refused and
 nothing is spent. A mirrored item takes no currency at all, including a Scroll of Wisdom; Reflective Oil is not
 modelled. The Mirror and the target can each be in a stash tab (`ItemMoves.Use`, the copy as its held item): 0xbf on the
