@@ -165,7 +165,8 @@ public static class FlaskGrounds
         ushort? _consecrated;
         bool _ticking;
         int _stationaryRadius;
-        double _lingerSeconds, _profaneLingerSeconds, _lastCovered = double.NegativeInfinity, _lastChaoticMight = double.NegativeInfinity;
+        double _lingerSeconds, _profaneLingerSeconds, _lastCovered = double.NegativeInfinity, _lastChaoticMight = double.NegativeInfinity,
+            _chaoticMightSourceEnds = double.NegativeInfinity;
         Ground? _stationary;
         double _lastCurseImmune = double.NegativeInfinity, _lastEnhancedRegen = double.NegativeInfinity;
         Coverage _coverage, _curseCoverage, _enhancedRegenCoverage;
@@ -327,7 +328,11 @@ public static class FlaskGrounds
                 if (_consecrated is not null) Next(ConsecratedLingerEnd);
                 if (_curseImmune) Next(CurseLingerEnd);
                 if (_enhancedRegen != 0) Next(EnhancedRegenLingerEnd);
-                if (_chaoticMight) Next(ChaoticMightLingerEnd);
+                if (_chaoticMight)
+                {
+                    Next(_chaoticMightSourceEnds);
+                    Next(ChaoticMightLingerEnd);
+                }
                 foreach (var (_, profane) in _profane) Next(profane.LastCovered + _profaneLingerSeconds);
                 return double.IsFinite(next) ? next : null;
             }
@@ -403,8 +408,13 @@ public static class FlaskGrounds
 
         /// <summary>Marks a monster on profane ground (or within the linger after leaving it): the buff id to add or
         /// remove, or null. A dead monster loses the effect at once.</summary>
+        public (ushort Buff, bool Added)? SetProfane(uint monster, bool inside, bool alive, double now, Func<ushort> nextBuff) =>
+            SetProfane(monster, inside, alive, now, nextBuff, malediction: false);
+
+        /// <summary>Marks a monster on profane ground (or within the linger after leaving it): the buff id to add or
+        /// remove, or null. A dead monster loses the effect at once.</summary>
         public (ushort Buff, bool Added)? SetProfane(uint monster, bool inside, bool alive, double now, Func<ushort> nextBuff,
-            bool malediction = false)
+            bool malediction)
         {
             lock (_lock)
             {
@@ -449,16 +459,30 @@ public static class FlaskGrounds
 
         public bool ChaoticMight { get { lock (_lock) return _chaoticMight; } }
 
-        public bool OnChaoticMightProfane(bool alive, bool covered, double now)
+        public bool OnChaoticMightProfane(bool alive, bool covered, double now) =>
+            OnChaoticMightProfane(alive, covered, now, double.NegativeInfinity);
+
+        public bool OnChaoticMightProfane(bool alive, bool covered, double now, double sourceEnds)
         {
             lock (_lock)
             {
                 if (!alive)
                 {
                     _lastChaoticMight = double.NegativeInfinity;
+                    _chaoticMightSourceEnds = double.NegativeInfinity;
                     return _chaoticMight = false;
                 }
-                if (covered) _lastChaoticMight = now;
+                if (covered)
+                {
+                    _lastChaoticMight = now;
+                    _chaoticMightSourceEnds = sourceEnds;
+                }
+                else if (_chaoticMightSourceEnds > double.NegativeInfinity)
+                {
+                    // A naturally expired ground stopped covering the player at its deadline even if processed later.
+                    _lastChaoticMight = Math.Max(_lastChaoticMight, Math.Min(now, _chaoticMightSourceEnds));
+                    _chaoticMightSourceEnds = double.NegativeInfinity;
+                }
                 return _chaoticMight = covered || now < ChaoticMightLingerEnd;
             }
         }

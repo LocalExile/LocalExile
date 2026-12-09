@@ -739,9 +739,22 @@ public sealed class ItemRolls
             : rarity == ItemRarity.Magic
                 ? t.Class == "AnimalCharm" ? (1, 1, 1) : (rng.Next(1, 3), 1, 1)
                 : RarePlan(t, item, rng);
-        // The kept other side counts towards the total, and the rerolled side gets at least one new mod.
-        if (onlySide is not null)
-            count = Math.Max(count, kept.Count(m => m.Section == ModSection.Explicit) + 1);
+        // The kept other side counts towards the total; a single-side reroll (Eldritch Chaos) draws 1-3 affixes for
+        // that side independently of how many mods sit on the other side.
+        if (onlySide is int side)
+        {
+            int sideCap = side == Prefix ? maxPrefix : maxSuffix;
+            int keptExplicit = 0, keptOnSide = 0;
+            for (int i = 0; i < kept.Count; i++)
+            {
+                if (kept[i].Section != ModSection.Explicit) continue;
+                keptExplicit++;
+                if (catalog.Mods.ByHash(kept[i].Hash)?.GenerationType == side) keptOnSide++;
+            }
+            int keptOther = keptExplicit - keptOnSide;
+            int sideTarget = sideCap <= 1 ? sideCap : Math.Min(sideCap, rng.Next(12) switch { < 8 => 1, < 11 => 2, _ => 3 });
+            count = keptOther + Math.Min(sideCap, Math.Max(sideTarget, keptOnSide + 1));
+        }
         // A required-tag reforge must use the roll restrictions present before it removes the old explicits.
         var generation = requiredTag is not null ? rules : new MetacraftRules(item with { Mods = kept }, catalog.Mods);
         var pool = ItemPool(t, item, Math.Min(item.ItemLevel, maxModLevel ?? item.ItemLevel))

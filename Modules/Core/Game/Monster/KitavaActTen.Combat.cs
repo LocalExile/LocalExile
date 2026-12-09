@@ -251,7 +251,7 @@ static partial class KitavaActTen
                         damage = g.ShieldPool.Damage(damage, bypass: false, now);
                         PublishEnergyShieldLocked(p, g);
                         g.Monster.Life = (uint)Math.Max(0, (long)g.Monster.Life - damage);
-                        MinionHeldAtOneLife(p, g, now);
+                        if (damage > 0) MinionHeldAtOneLife(p, g, now);
                         if (incoming > 0 || healed) p.Minions.OutputQueue.Add(new([], "Kitava ground changes minion life", g.Id, g.Monster, PlayerMinions.OutputKind.Life));
                         if (g.Monster.Life == 0) GolemDieLocked(p, g, now);
                     }

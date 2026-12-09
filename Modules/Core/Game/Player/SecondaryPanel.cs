@@ -12,7 +12,11 @@ public static partial class Game
     /// a placed trap's actual hit uses the same secondary damage inputs.
     /// </summary>
     public static List<(uint Stat, int Value)> SecondaryPanelRows(Player player, Func<uint, int> get,
-        IReadOnlyDictionary<uint, int> playerStats, SupportedGem supported, DamagePacket secondaryBase, ushort skillId = 0)
+        IReadOnlyDictionary<uint, int> playerStats, SupportedGem supported, DamagePacket secondaryBase) =>
+        SecondaryPanelRows(player, get, playerStats, supported, secondaryBase, 0);
+
+    public static List<(uint Stat, int Value)> SecondaryPanelRows(Player player, Func<uint, int> get,
+        IReadOnlyDictionary<uint, int> playerStats, SupportedGem supported, DamagePacket secondaryBase, ushort skillId)
     {
         int Player(uint key) => playerStats.GetValueOrDefault(key);
         int Own(uint key) => supported.Stats.GetValueOrDefault(key);

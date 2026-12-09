@@ -115,13 +115,16 @@ public static partial class Game
     {
         if (DebuffStepsOf.TryGetValue(player, out var steps)) steps.ClearNearbyChills();
         ForgetAscendancyBuffs(player);
+        if (player.FlaskGrounds.Any) WakeAlliesForGrounds(player);
         double now = AreaTime(player);
         foreach (var m in player.Area.Monsters.Values) Forget(m);
         foreach (var m in player.Area.DormantMonsters.Values) Forget(m);
 
         void Forget(SpawnedMonster m)
         {
+            bool hadProfaneMalediction = m.HasSourceValues && m.HasSourceValue(player.Id, ProfaneMaledictionSourceKey);
             m.ForgetSource(player.Id);
+            if (hadProfaneMalediction) PresentMaledictionLocked(player, m.ObjectId, m, now);
             RemovePhysicalEnemyAuras(m, player);
             ForgetMalignantMadnessSource(player, m, now);
             ForgetManiaSource(player, m, now);

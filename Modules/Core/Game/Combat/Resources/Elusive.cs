@@ -20,7 +20,7 @@ public sealed class ElusiveState
         if ((Source.Length == 0 && NightbladeMultiplier is null && !FromWitheringStep && !FromVaalUse) || Initial <= 0) return 0;
         double age = Age(now), rise = Math.Min(age, RisingSeconds);
         double effect = Initial + Rate * rise - Rate * Math.Max(0, age - RisingSeconds);
-        return effect > Minimum || (RisingSeconds > 0 && age < RisingSeconds && Initial + Rate * RisingSeconds > Minimum && effect >= Minimum)
+        return effect > Minimum || (RisingSeconds > 0 && age < RisingSeconds && Initial + Rate * RisingSeconds > Minimum && effect > 0)
             ? effect : 0;
     }
     public double Remaining(double now) => Math.Max(0, RisingSeconds * 2 + (Initial - Minimum) / Rate - Age(now));
@@ -32,7 +32,10 @@ public sealed class ElusiveState
     }
 }
 
-public readonly record struct ElusiveGrant(int Critical, int Kill, int Effect, int PowerEffect, int LosePower, int LossRate, int Minimum, int RisingMs, int RemovalChanceThresholdPct = 0);
+public readonly record struct ElusiveGrant(int Critical, int Kill, int Effect, int PowerEffect, int LosePower, int LossRate, int Minimum, int RisingMs)
+{
+    public int RemovalChanceThresholdPct { get; init; }
+}
 
 public static partial class Game
 {
@@ -87,14 +90,17 @@ public static partial class Game
         return new(Input(ElusiveOnCritical), Input(ElusiveOnKill),
             Input(Stat.ElusiveEffectPlusPct) + Input(Stat.ElusiveEffectOnSelfPlusPct) + Input(Stat.BuffEffectOnSelfPlusPct),
             Input(Stat.ElusiveEffectOnSelfPlusPctPerPowerCharge), Input(Stat.LoseAPowerChargeWhenYouGainElusivePctChance),
-            Input(Stat.ElusiveLossRatePlusPct), Input(Stat.ElusiveMinimumEffectPct), Input(Stat.ElusiveTicksUpInsteadForXMs),
-            Input(Stat.ElusiveHas50PctChanceToBeRemovedAndReappliedAtPctElusiveEffect));
+            Input(Stat.ElusiveLossRatePlusPct), Input(Stat.ElusiveMinimumEffectPct), Input(Stat.ElusiveTicksUpInsteadForXMs))
+        {
+            RemovalChanceThresholdPct = Input(Stat.ElusiveHas50PctChanceToBeRemovedAndReappliedAtPctElusiveEffect),
+        };
     }
 
-    static double ResolveElusiveMinimum(int baseMinimum, int removalThresholdPct, Random rng)
+    static double ResolveElusiveMinimum(int baseMinimum, int removalThresholdPct, double peakEffect, Random rng)
     {
         double minimum = Math.Max(0, baseMinimum);
-        if (removalThresholdPct > minimum && GameServer.Core.World.RandomRolls.Chance(50, 100, rng))
+        if (removalThresholdPct > minimum && peakEffect > removalThresholdPct
+            && GameServer.Core.World.RandomRolls.Chance(50, 100, rng))
             minimum = removalThresholdPct;
         return minimum;
     }
@@ -172,8 +178,9 @@ public static partial class Game
                 + (double)nightblade.GetValueOrDefault(Stat.SkillsSupportedByNightbladeHaveElusiveEffectPlusPct)
                 + StatSourceValues(player).GetValueOrDefault(Stat.SkillsSupportedByNightbladeHaveElusiveEffectPlusPct)));
         state.Rate = 20 / Math.Max(.01, 1 + input.LossRate / 100d);
-        state.Minimum = ResolveElusiveMinimum(input.Minimum, input.RemovalChanceThresholdPct, rng);
         state.RisingSeconds = Math.Max(0, input.RisingMs) / 1000d;
+        state.Minimum = ResolveElusiveMinimum(input.Minimum, input.RemovalChanceThresholdPct,
+            state.Initial + state.Rate * state.RisingSeconds, rng);
         player.ElusiveUntil = now + state.Remaining(now);
         MarkPlayerStats(player, PlayerStatStep.Sources);
         return state.Effect(now) > 0;
@@ -243,8 +250,9 @@ public static partial class Game
         state.FromVaalUse = false;
         state.Initial = Math.Max(0, 100d + effectBonus + (double)power * powerEffect);
         state.Rate = 20 / Math.Max(.01, 1 + lossRate / 100d);
-        state.Minimum = ResolveElusiveMinimum(minimum, removalThreshold, AreaRng(player));
         state.RisingSeconds = Math.Max(0, risingMs) / 1000d;
+        state.Minimum = ResolveElusiveMinimum(minimum, removalThreshold,
+            state.Initial + state.Rate * state.RisingSeconds, AreaRng(player));
         player.ElusiveUntil = now + state.Remaining(now);
         MarkPlayerStats(player, PlayerStatStep.Sources);
         ElusivePresentation(player);

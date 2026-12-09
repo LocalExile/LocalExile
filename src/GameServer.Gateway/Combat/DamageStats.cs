@@ -257,8 +257,12 @@ public static class DamageStats
     public static AddedRetype? AddedRetyper(Func<uint, int> get) => addedDamageRetype?.Invoke(get);
 
     /// <summary>Raw added damage, with effectiveness but without increased/more modifiers or conversion.</summary>
+    public static DamagePacket RawAdded(DamagePacket hit, Func<uint, int> get, bool spell, double effectiveness = 1) =>
+        RawAdded(hit, get, spell, effectiveness, retype: true);
+
+    /// <summary>Raw added damage, with effectiveness but without increased/more modifiers or conversion.</summary>
     /// <param name="retype">False when the caller applies <see cref="AddedRetyper"/> itself to the packet it builds.</param>
-    public static DamagePacket RawAdded(DamagePacket hit, Func<uint, int> get, bool spell, double effectiveness = 1, bool retype = true)
+    public static DamagePacket RawAdded(DamagePacket hit, Func<uint, int> get, bool spell, double effectiveness, bool retype)
     {
         var retyper = retype ? addedDamageRetype?.Invoke(get) : null;
         bool retyping = retyper is not null;

@@ -140,7 +140,7 @@ public static class ArenaHazards
                 bool minionShieldChanged = shieldBefore != g.ShieldPool.Current;
                 if (minionShieldChanged) PublishEnergyShieldLocked(p, g);
                 g.Monster.Life = (uint)Math.Max(0, (long)g.Monster.Life - lifeDamage);
-                MinionHeldAtOneLife(p, g, now);
+                if (lifeDamage > 0) MinionHeldAtOneLife(p, g, now);
                 if (minionShieldChanged || lifeDamage > 0 || healed) p.Minions.OutputQueue.Add(new([], "arena ground changes minion life", g.Id, g.Monster, PlayerMinions.OutputKind.Life,
                     DeathKind: DotDeathKind(g.Monster, g.Monster.Life)));
                 if (g.Monster.Life == 0) GolemDieLocked(p, g, now);

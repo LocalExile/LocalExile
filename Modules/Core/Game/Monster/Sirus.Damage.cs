@@ -121,7 +121,7 @@ static partial class Sirus
                     bool minionShieldChanged = previousShield != g.ShieldPool.Current;
                     if (minionShieldChanged) PublishEnergyShieldLocked(p, g);
                     g.Monster.Life = (uint)Math.Max(0, (long)g.Monster.Life - loss);
-                    MinionHeldAtOneLife(p, g, now);
+                    if (loss > 0) MinionHeldAtOneLife(p, g, now);
                     if (loss > 0 || healed) p.Minions.OutputQueue.Add(new([], "Sirus ground changes minion life", g.Id, g.Monster, PlayerMinions.OutputKind.Life,
                         DeathKind: DotDeathKind(g.Monster, g.Monster.Life)));
                     if (g.Monster.Life == 0) GolemDieLocked(p, g, now);

@@ -880,10 +880,12 @@ public static class CharacterSaves
     public static void UnlockDescendancy(string character, byte row)
     {
         if (row == 0) return;
-        Update(character, s =>
+        Saves.Atomically(() =>
         {
-            var next = WithUnlockedDescendancy(s, row);
-            return ReferenceEquals(next, s.ModuleData) ? s : s with { ModuleData = next };
+            var save = Load(character) ?? new Save([]);
+            var next = WithUnlockedDescendancy(save, row);
+            if (!ReferenceEquals(next, save.ModuleData))
+                Write(character, save with { ModuleData = next });
         });
     }
 

@@ -64,7 +64,7 @@ public sealed class BenchCrafting
         {
             // Client rejects socketed gems on Sockets (FUN_141d51ba0), Links (FUN_141d54f70) and Colours (FUN_141d51d50).
             if (item.Sockets.Any(s => s.Gem is not null)) return null;
-            int capacity = CurrencyEffects.LocalSocketCapacity(item, type);
+            int capacity = CurrencyEffects.LocalSocketCapacity(item, type, catalog.Mods);
             bool allLinked = ItemModStats.LocalValue(item, catalog.Mods, Stat.LocalAllSocketsLinked) != 0;
             var requirements = catalog.Requirements(type);
             var localStats = ItemModStats.Local(item, catalog.Mods);

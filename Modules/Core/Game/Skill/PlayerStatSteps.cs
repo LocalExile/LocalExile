@@ -336,12 +336,12 @@ public static partial class Game
             var personalAuras = WithHeraldScaledOwnAuras(auras.Where(a => a.AffectsSelf), SkillsFor(player), auraPerHerald, heralds);
             bool loneMessenger = GetIn(stats, Stat.KeystoneHeraldOfDoom) != 0;
             bool farewellHerald = GetIn(stats, Stat.AlternateAscendancyHeraldBuffEffectPlusPctFinalPer1PctManaReserved) != 0;
-            if (loneMessenger || farewellHerald)
+            if (loneMessenger || farewellHerald || auras.Any(a => a.IsHerald && a.SecondaryMoreEffectPct != 0))
                 personalAuras = personalAuras.Select(a =>
                 {
                     if (!a.IsHerald) return a;
                     int more = loneMessenger && a.MoreEffectPct == 0 ? 50 : a.MoreEffectPct;
-                    int secondary = farewellHerald && a.SecondaryMoreEffectPct == 0 ? HeraldBuffMoreEffectPct(player, a, stats) : a.SecondaryMoreEffectPct;
+                    int secondary = farewellHerald ? HeraldBuffMoreEffectPct(player, a, stats) : 0;
                     return more == a.MoreEffectPct && secondary == a.SecondaryMoreEffectPct ? a
                         : a with { MoreEffectPct = more, SecondaryMoreEffectPct = secondary };
                 });

@@ -964,7 +964,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   corpse explosion art; Exsanguinate chain range uses floating-point scaling; Divine Ire beam includes caster origin,
   Void Sphere skips knockback-immune/untargetable targets, Hydrosphere syncs ailment visuals on hit, and Tornado skips
   untargetable chase targets.
-  Gaze of the Lich offers Hypnotic (scaled by Arcane Surge effect) and Ghastly.
 - Gaze of the Lich offers Hypnotic (scaled by Arcane Surge effect) and Ghastly (not checked live).
 - Bloodline minion and damage notables (not checked live): Catarina's Umbral Army, Death Offering and Prolonged
   Servitude, Farrul's one-spectre cap, Saresh's Afarud Ritual and Breachlord's Cryogenesis.

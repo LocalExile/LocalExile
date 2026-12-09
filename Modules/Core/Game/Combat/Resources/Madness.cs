@@ -63,7 +63,6 @@ public static partial class Game
     {
         long before = player.Madness.Revision;
         var state = MadnessAt(player);
-        ManiaReconcileLocked(player, now, state.Active);
         if (!state.Active) return before != state.Revision;
         double interval = Math.Max(.001, MadnessSkillValue(player, Stat.GloriousMadnessTimerMs) / 1000d);
         double duration = MadnessTouchSeconds / state.ExpiryRate;

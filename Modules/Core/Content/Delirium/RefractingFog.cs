@@ -22,7 +22,8 @@ static class RefractingFog
 
     static Item? Reroll(Item item, ItemCatalog.BaseType type, ModCatalog mods, Random random)
     {
-        if (type.Cluster is not { } cluster || ItemModStats.IsLockedByCorruption(item, mods) || item.Mirrored) return null;
+        if (type.Cluster is not { } cluster || item.Rarity == ItemRarity.Unique || item.Vestigial || type.Unmodifiable
+            || ItemModStats.IsLockedByCorruption(item, mods) || item.Mirrored) return null;
         int at = item.Mods.ToList().FindIndex(m => m.Section == ModSection.Enchant && m.Hash == cluster.Passives.Hash);
         int slot = cluster.Passives.Stats.ToList().FindIndex(s => s.Id == ClusterJewels.ThemeStat);
         if (at < 0 || slot < 0 || slot >= item.Mods[at].Values.Count) return null;

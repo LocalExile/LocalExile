@@ -57,13 +57,15 @@ public static partial class Game
                     "0x0017 bloodline altar refused");
             return false;
         }
-        player.Character.UnlockedDescendancies.Add(row);
         if (!string.IsNullOrEmpty(player.Character.Name))
         {
             CharacterSaves.UnlockDescendancy(CharacterName(player), row);
+            player.Character.UnlockedDescendancies.Add(row);
             if (!ClientHasQuestFlag(player, ValidForBloodlineFlag))
                 await SetQuestFlags(player, [ValidForBloodlineFlag]);
         }
+        else
+            player.Character.UnlockedDescendancies.Add(row);
         await OpenDescendancySelector(player, row);
         return true;
     }

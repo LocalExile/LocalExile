@@ -30,14 +30,20 @@ static class HeistEnchantments
     {
         var mods = catalog.Mods;
         bool weapon = action == WeaponAction;
-        if (ItemModStats.IsLockedByCorruption(item, mods) || item.Mirrored) return null;
+        if (ItemModStats.IsLockedByCorruption(item, mods) || item.Mirrored || item.Vestigial || type.Unmodifiable) return null;
         if (weapon ? !type.Components.Contains("Weapon") || type.Class == "Fishing Rod" : type.Class != "Body Armour") return null;
+        // Refuse items with socketed gems upfront so socket trimming, recolouring or relinking never corrupts them.
+        if (item.Sockets.Any(s => s.Gem is not null)) return null;
 
         string prefix = weapon ? "WeaponEnchantmentHeist" : "ArmourEnchantmentHeist";
+        var currentEnchants = new HashSet<ushort>();
+        foreach (var existing in item.Mods)
+            if (existing.Section == ModSection.Enchant) currentEnchants.Add(existing.Hash);
         var pool = new List<ModCatalog.Mod>();
         foreach (var mod in mods.All)
             if (mod.Domain == 1 && mod.GenerationType == 3 && mod.Level <= item.ItemLevel
-                && mod.Id.StartsWith(prefix, StringComparison.Ordinal) && !IsExcluded(mod))
+                && mod.Id.StartsWith(prefix, StringComparison.Ordinal) && !IsExcluded(mod)
+                && !currentEnchants.Contains(mod.Hash))
                 pool.Add(mod);
         var kept = item.Mods.Where(m => m.Section != ModSection.Enchant).ToList();
         while (pool.Count > 0)
@@ -82,7 +88,7 @@ static class HeistEnchantments
         // limit must not trim a six-socket base or a bench-crafted socket). The cut uses the base capacity plus the local
         // stat, not the item-level cap, so a six-socket base at item level 40 drops to 3.
         int limit = EnchantHas(mods, item, Stat.LocalMaximumSocketsPlus)
-            ? Math.Max(ordinary.Count > 0 ? 1 : 0, CurrencyEffects.LocalSocketCapacity(item, type) - abyss.Count) : ordinary.Count;
+            ? Math.Max(ordinary.Count > 0 ? 1 : 0, CurrencyEffects.LocalSocketCapacity(item, type, mods) - abyss.Count) : ordinary.Count;
         int before = ordinary.Count;
         if (ordinary.Count > limit)
         {

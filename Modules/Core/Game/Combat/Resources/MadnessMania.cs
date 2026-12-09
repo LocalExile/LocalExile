@@ -6,7 +6,7 @@ public static partial class Game
     // one Mania stack. BuffDefinitions "maina" (row 1500): base_damage_taken_+%, action_speed_-%, life_recovery_rate_+% and
     // energy_shield_recovery_rate_+%, BuffLimit 15; the per-stack amounts and the 15 s are the passive's ReminderTextMania.
     const uint ManiaStat = Stat.InflictManiaOnNearbyEnemiesEverySecondWhileAffectedByGloriousMadness;
-    const ushort ManiaBuffRow = 1500;
+    static ushort ManiaBuffRow => BuffRows.Find("maina");
     const int ManiaMaxStacks = 15;
     const double ManiaSeconds = 15;
     // Client data names no radius; the code base's "nearby enemies" distance (Slayer's) stands in.
@@ -115,9 +115,10 @@ public static partial class Game
             next = Math.Min(next, until);
         }
         int count = list.Count;
+        ushort buffRow = ManiaBuffRow;
         if (s.Shown && (count != s.ShownStacks || latest != s.ShownUntil))
         {
-            s.Area.Buffs.Clear(id, ManiaBuffRow, id);
+            if (buffRow != 0) s.Area.Buffs.Clear(id, buffRow, id);
             s.Shown = false;
         }
         if (count == 0)
@@ -141,10 +142,11 @@ public static partial class Game
         }
         s.Shown = true;
         (s.ShownStacks, s.ShownUntil) = (count, latest);
-        s.Area.Buffs.Set(id, new(ManiaBuffRow, id,
-            Values: [ManiaDamageTakenPct * (uint)count, ManiaActionSlowPct * (uint)count,
-                unchecked((uint)(ManiaRecoveryPct * count)), unchecked((uint)(ManiaRecoveryPct * count))],
-            U68: Buff.Seconds(latest - now), Stacks: (ushort)count, U82: 0));
+        if (buffRow != 0)
+            s.Area.Buffs.Set(id, new(buffRow, id,
+                Values: [ManiaDamageTakenPct * (uint)count, ManiaActionSlowPct * (uint)count,
+                    unchecked((uint)(ManiaRecoveryPct * count)), unchecked((uint)(ManiaRecoveryPct * count))],
+                U68: Buff.Seconds(latest - now), Stacks: (ushort)count, U82: 0));
         return next;
     }
 
@@ -156,6 +158,26 @@ public static partial class Game
             if (ReferenceEquals(s.Stacks[i].Source, player)) s.Stacks.RemoveAt(i);
         s.Awake = false;
         ManiaStepLocked(m.ObjectId, m, now);
+        if (s.Stacks.Count > 0)
+        {
+            Player? peer = null;
+            for (int i = 0; i < s.Stacks.Count; i++)
+            {
+                var candidate = s.Stacks[i].Source;
+                if (!ReferenceEquals(candidate, player) && !candidate.Closed && !candidate.LeavingArea
+                    && ReferenceEquals(candidate.Area, s.Area))
+                { peer = candidate; break; }
+            }
+            if (peer is null)
+                foreach (var candidate in AreaPlayers(player))
+                    if (!ReferenceEquals(candidate, player) && !candidate.Closed && !candidate.LeavingArea)
+                    { peer = candidate; break; }
+            if (peer is not null)
+            {
+                s.Awake = true;
+                MonsterDebuffsChanged(peer, m.ObjectId);
+            }
+        }
     }
 
     internal static IDisposable CleanupMania() => new ManiaCleanup();
@@ -172,7 +194,8 @@ public static partial class Game
         static void Off(SpawnedMonster monster, ManiaStacks state)
         {
             state.Stacks.Clear();
-            if (state.Shown) state.Area.Buffs.Clear(monster.ObjectId, ManiaBuffRow, monster.ObjectId);
+            if (state.Shown && ManiaBuffRow is > 0 and var buffRow)
+                state.Area.Buffs.Clear(monster.ObjectId, buffRow, monster.ObjectId);
             state.Shown = false;
             monster.RemoveTemporaryStats(ManiaKey);
             monster.PresentationChanged?.Invoke();

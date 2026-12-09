@@ -1545,17 +1545,46 @@ public sealed partial class AccountStash
     }
 
     /// <summary>
-    /// Takes <paramref name="amount"/> of an item type from the stash's stacks, in any tab, leftmost tab first as the tab
-    /// buttons show them (Position, else index) and within a tab in slot order (row, then column), in one save (a vendor
-    /// takes its price from the stash too; callers pay from the inventory before they call this). Null (nothing changes) when the stash holds fewer.
+    /// Takes <paramref name="amount"/> of an item type from the stash's stacks, in any visible non-folder tab, leftmost
+    /// tab first as the tab buttons show them (resolving folder parent Position, else index) and within a tab in slot
+    /// order (column, then row), in one save (a vendor takes its price from the stash too; callers pay from the inventory
+    /// before they call this). Null (nothing changes) when the stash holds fewer.
     /// </summary>
     public Payment? Pay(uint itemType, int amount)
     {
         var tabs = new Dictionary<int, (List<uint> Removed, List<InventoryItem> Changed)>();
         lock (_lock)
         {
-            var stacks = _tabs.SelectMany((t, tab) => t.Items.Where(i => i.Item.TypeHash == itemType).Select(i => (Tab: tab, Item: i)))
-                .OrderBy(s => _tabs[s.Tab].Saved.Position ?? s.Tab).ThenBy(s => s.Tab).ThenBy(s => s.Item.Y).ThenBy(s => s.Item.X).ToList();
+            bool SkipTab(int tab)
+            {
+                var saved = _tabs[tab].Saved;
+                if (saved.Hidden || saved.Type == StashRules.Folder) return true;
+                int parent = saved.Parent;
+                for (int hops = 0; hops < 4 && parent != ushort.MaxValue && parent < _tabs.Count; hops++)
+                {
+                    if (_tabs[parent].Saved.Hidden) return true;
+                    parent = _tabs[parent].Saved.Parent;
+                }
+                return false;
+            }
+            (int Outer, int Inner, int Tab) TabOrder(int tab)
+            {
+                var saved = _tabs[tab].Saved;
+                int pos = saved.Position ?? tab;
+                if (saved.Parent != ushort.MaxValue && saved.Parent < _tabs.Count)
+                {
+                    int parentIdx = saved.Parent;
+                    var parent = _tabs[parentIdx].Saved;
+                    int outer = parent.Position ?? parentIdx;
+                    if (parent.Parent != ushort.MaxValue && parent.Parent < _tabs.Count)
+                        outer = _tabs[parent.Parent].Saved.Position ?? parent.Parent;
+                    return (outer, pos, tab);
+                }
+                return (pos, -1, tab);
+            }
+            var stacks = _tabs.SelectMany((t, tab) => SkipTab(tab) ? []
+                    : t.Items.Where(i => i.Item.TypeHash == itemType).Select(i => (Tab: tab, Item: i)))
+                .OrderBy(s => TabOrder(s.Tab)).ThenBy(s => s.Item.X).ThenBy(s => s.Item.Y).ToList();
             if (stacks.Sum(s => (int)s.Item.Item.StackSize) < amount) return null;
             foreach (var (tab, s) in stacks)
             {

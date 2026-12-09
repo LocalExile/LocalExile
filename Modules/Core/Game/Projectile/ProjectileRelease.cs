@@ -125,7 +125,15 @@ public static partial class Game
         ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) aim, int action, int recoveryGeneration, CooldownUseTicket? ticket, SkillCriticalRoll criticalRoll,
         ushort sequence = 0, double? swingAt = null, bool cryExerted = false, int seals = 0, double reoccurrenceMore = 1,
-        int? rallyingDamage = null, int reoccurrenceBonusPerStep = 0)
+        int? rallyingDamage = null) =>
+        ScheduleGemProjectile(player, skillId, gem, aim, action, recoveryGeneration, ticket, criticalRoll,
+            sequence, swingAt, cryExerted, seals, reoccurrenceMore, rallyingDamage, 0);
+
+    public static Task ScheduleGemProjectile(Player player,
+        ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
+        (int X, int Y) aim, int action, int recoveryGeneration, CooldownUseTicket? ticket, SkillCriticalRoll criticalRoll,
+        ushort sequence, double? swingAt, bool cryExerted, int seals, double reoccurrenceMore,
+        int? rallyingDamage, int reoccurrenceBonusPerStep)
     {
         var session = ProjectilesFor(player);
         session.Advance();

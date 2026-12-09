@@ -313,8 +313,8 @@ public static partial class Game
         // Unnatural Strength: "Your Minions have Unholy Might". The buff row (BuffDefinitions unholy_might)
         // grants full physical-to-chaos conversion and a 25% chance to Wither on hit for 2 seconds; the minion's
         // own mods gain both here, so GolemAbilities converts the damage and the minion hit path rolls the wither
-        // from them. The row's withered_effect_+% and reduce_enemy_chaos_resistance_% carry no value from this
-        // grant and are left out.
+        // from them. Ghastly Gaze of the Lich also grants withered_effect_+% and reduce_enemy_chaos_resistance_%
+        // to Unholy Might the owner grants when enough Minion Abyss Jewels are socketed.
         bool skeletonWeaponMight = golem.SkeletonWeapon is not null
             && GolemStat(golem.Gear, Stat.BaseShouldHaveUnholyMight) > 0;
         if (values.GetValueOrDefault(Stat.HasUnholyMight) > 0 || skeletonWeaponMight || now < golem.UnholyMightUntil
@@ -324,6 +324,15 @@ public static partial class Game
             values[chaos] = values.GetValueOrDefault(chaos) + 100;
             values[Stat.WitheredOnHitFor2SecondsPctChance] =
                 values.GetValueOrDefault(Stat.WitheredOnHitFor2SecondsPctChance) + 25;
+            int gazeWithered = GolemStat(playerStats, Stat.AbyssalGazeUnholyMightOnYouWitheredEffectPlusPctIfEnoughMinionAbyssJewels);
+            int gazePenetration = GolemStat(playerStats, Stat.AbyssalGazeUnholyMightOnYouPenetrateEnemyChaosResistancePctIfEnoughMinionAbyssJewels);
+            if ((gazeWithered != 0 || gazePenetration != 0)
+                && GolemStat(playerStats, Stat.AbyssalGazeMinionAbyssJewelsNeeded) is > 0 and var minionJewels
+                && GolemStat(playerStats, Stat.NumberOfMinionAbyssJewels) >= minionJewels)
+            {
+                AddStat(Stat.WitheredEffectPlusPct, gazeWithered);
+                AddStat(Stat.ReduceEnemyChaosResistancePct, gazePenetration);
+            }
         }
         int Get(uint n) => GolemStat(playerStats, n);
         if (Get(Stat.MinionsDealNoDamage) != 0) values[Stat.BaseDealNoDamage] = 1;

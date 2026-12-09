@@ -330,8 +330,8 @@ public sealed partial class UltimatumModule : IModule
         try
         {
             if (live.Run.Current == UltimatumRun.Stage.Failed) return true;
-        if (live.Run.Current == UltimatumRun.Stage.Claimed)
-            return !(Descendancies.Find("Trialmaster") is { } chaos && CanUseBloodlineAltar(p, chaos.Index));
+            if (live.Run.Current == UltimatumRun.Stage.Claimed)
+                return !(Descendancies.Find("Trialmaster") is { } chaos && CanUseBloodlineAltar(p, chaos.Index));
             if (live.Run.Current == UltimatumRun.Stage.Waiting)
             {
                 if (!Owner(p, live) || p.PlayerLife == 0) return true;
@@ -668,7 +668,12 @@ public sealed partial class UltimatumModule : IModule
         if (!live.Run.Finish(live.Preview, live.Encounter, FaridunModifiers(p))) return;
         if (defeatedTrialmaster)
         {
-            var eligible = Challengers(p, live).ToArray();
+            var eligible = p.Frames.Players()
+                .Where(peer => !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Instance, p.Instance))
+                .Concat(Challengers(p, live))
+                .Prepend(p)
+                .Distinct()
+                .ToArray();
             if (Descendancies.Find("Trialmaster") is { } chaos)
                 RecordBloodlineDefeat(p, chaos.Index, eligible);
             foreach (var peer in eligible)

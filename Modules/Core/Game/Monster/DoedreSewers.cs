@@ -651,7 +651,7 @@ public static partial class Game
             double damage = rawDps * .25 * Math.Max(0, 1 - Math.Min(res.Value, res.Maximum) / 100d) + carry.GetValueOrDefault(g.Id);
             int amount = (int)Math.Floor(damage); carry[g.Id] = damage - amount;
             m.Life = (uint)Math.Max(0, (long)m.Life - amount);
-            MinionHeldAtOneLife(c, g, now);
+            if (amount > 0) MinionHeldAtOneLife(c, g, now);
             c.Minions.OutputQueue.Add(new([], "Doedre sewage cloud damages minion", g.Id, m, PlayerMinions.OutputKind.Life));
             if (m.Life == 0) GolemDieLocked(c, g, now);
         }

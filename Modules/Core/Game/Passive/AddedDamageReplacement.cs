@@ -31,18 +31,30 @@ public static partial class Game
     static readonly AddedFamily SpellAdded = Family("spell_minimum_added_{0}_damage", "spell_maximum_added_{0}_damage");
     static readonly AddedFamily GlobalAddedFamily = Family("global_minimum_added_{0}_damage", "global_maximum_added_{0}_damage");
     // Wands have no chaos row, and their physical one is "wands" where the elements are "wand".
-    static readonly AddedFamily WandAdded = Family("attack_minimum_added_{0}_damage_with_wand", "attack_maximum_added_{0}_damage_with_wand",
-        t => t is DamageType.Lightning or DamageType.Cold or DamageType.Fire);
+    static readonly AddedFamily WandAdded = new(
+        [Stat.AttackMinimumAddedPhysicalDamageWithWands, Stat.AttackMinimumAddedLightningDamageWithWand,
+            Stat.AttackMinimumAddedColdDamageWithWand, Stat.AttackMinimumAddedFireDamageWithWand, 0],
+        [Stat.AttackMaximumAddedPhysicalDamageWithWands, Stat.AttackMaximumAddedLightningDamageWithWand,
+            Stat.AttackMaximumAddedColdDamageWithWand, Stat.AttackMaximumAddedFireDamageWithWand, 0]);
+    // Bows spell physical/fire singular ("_with_bow") and lightning/cold/chaos plural ("_with_bows"): one family.
+    static readonly AddedFamily BowAdded = new(
+        [Stat.AttackMinimumAddedPhysicalDamageWithBow, Stat.AttackMinimumAddedLightningDamageWithBows,
+            Stat.AttackMinimumAddedColdDamageWithBows, Stat.AttackMinimumAddedFireDamageWithBow,
+            Stat.AttackMinimumAddedChaosDamageWithBows],
+        [Stat.AttackMaximumAddedPhysicalDamageWithBow, Stat.AttackMaximumAddedLightningDamageWithBows,
+            Stat.AttackMaximumAddedColdDamageWithBows, Stat.AttackMaximumAddedFireDamageWithBow,
+            Stat.AttackMaximumAddedChaosDamageWithBows]);
+    static bool NonChaos(DamageType type) => type != DamageType.Chaos;
     static readonly AddedFamily[] ReplacedAddedFamilies =
     [
-        AttackAdded, SpellAdded, GlobalAddedFamily, WandAdded,
+        AttackAdded, SpellAdded, GlobalAddedFamily, WandAdded, BowAdded,
         Family("attack_minimum_added_{0}_damage_with_claws", "attack_maximum_added_{0}_damage_with_claws"),
         Family("attack_minimum_added_{0}_damage_with_daggers", "attack_maximum_added_{0}_damage_with_daggers"),
-        Family("attack_minimum_added_{0}_damage_with_bow", "attack_maximum_added_{0}_damage_with_bow"),
-        Family("attack_minimum_added_{0}_damage_with_bows", "attack_maximum_added_{0}_damage_with_bows"),
+        Family("attack_minimum_added_{0}_damage_with_axes", "attack_maximum_added_{0}_damage_with_axes", NonChaos),
+        Family("attack_minimum_added_{0}_damage_with_swords", "attack_maximum_added_{0}_damage_with_swords", NonChaos),
+        Family("attack_minimum_added_{0}_damage_with_maces", "attack_maximum_added_{0}_damage_with_maces", NonChaos),
+        Family("attack_minimum_added_{0}_damage_with_staves", "attack_maximum_added_{0}_damage_with_staves", NonChaos),
     ];
-    static readonly uint WandPhysicalMin = Stat.Of("attack_minimum_added_physical_damage_with_wands"),
-        WandPhysicalMax = Stat.Of("attack_maximum_added_physical_damage_with_wands");
     // "Adds # to # Physical Damage" without a scope is global physical added damage.
     static readonly uint UnscopedPhysicalMin = Stat.Of("minimum_added_physical_damage"),
         UnscopedPhysicalMax = Stat.Of("maximum_added_physical_damage");
@@ -115,8 +127,10 @@ public static partial class Game
                 if (from != to && family.Min[from] != 0)
                     MoveAdded(stats, family.Min[from], family.Max[from], family.Min[to], family.Max[to]);
         }
-        // Wand physical joins the wand element rows of the target.
-        MoveAdded(stats, WandPhysicalMin, WandPhysicalMax, WandAdded.Min[to], WandAdded.Max[to]);
+        // Armed weapon-scoped added physical joins attack added damage of the target type (no *_with_weapons element row exists).
+        if (WeaponIn(player, ActiveMainHand(player)) is not null || OffhandWeaponFor(player) is not null)
+            MoveAdded(stats, Stat.AttackMinimumAddedPhysicalDamageWithWeapons, Stat.AttackMaximumAddedPhysicalDamageWithWeapons,
+                AttackAdded.Min[to], AttackAdded.Max[to]);
         // The unscoped one and the condition-kept critical one are global physical added damage.
         MoveAdded(stats, UnscopedPhysicalMin, UnscopedPhysicalMax, GlobalAddedFamily.Min[to], GlobalAddedFamily.Max[to]);
         MoveAdded(stats, Stat.MinimumAddedPhysicalDamageIfHaveCritRecently, Stat.MaximumAddedPhysicalDamageIfHaveCritRecently,

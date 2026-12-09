@@ -37,11 +37,6 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): refused, Mageblood's magic utility flasks cannot be used");
             return false;
         }
-        if (UtilityFlasksDisabled(player))
-        {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): refused, utility flasks are disabled");
-            return false;
-        }
         // The character's flask stats (passives and gear: increased flask effect, duration and charges used) and the
         // flask's own mods.
         Dictionary<uint, int> character;

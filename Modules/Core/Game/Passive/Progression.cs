@@ -3059,12 +3059,21 @@ public static partial class Game
     // The caller holds conn.Monsters: a switch saves the row and the cleared nodes before publishing them.
     static void ApplyDescendancy(Player player, byte row)
     {
-        if (row != 0) player.Character.UnlockedDescendancies.Add(row);
-        if (row == player.Character.DescendancyRow) return;
+        if (row == player.Character.DescendancyRow)
+        {
+            if (row != 0 && !player.Character.UnlockedDescendancies.Contains(row))
+            {
+                if (CharacterName(player) is { Length: > 0 } sameChar)
+                    CharacterSaves.UnlockDescendancy(sameChar, row);
+                player.Character.UnlockedDescendancies.Add(row);
+            }
+            return;
+        }
         if (CharacterName(player) is { Length: > 0 } character)
             CharacterSaves.SetDescendancy(character, row, expectedRow: player.Character.DescendancyRow, expectedNodes: player.Character.DescendancyNodes);
         player.Character.DescendancyRow = row;
         player.Character.DescendancyNodes.Clear();
+        if (row != 0) player.Character.UnlockedDescendancies.Add(row);
     }
 
     /// <summary>Offers a Descendancy row to the client (S→C 0x7b kind 0x4c, DescendancyClassSelectorWindow) and records

@@ -27,7 +27,9 @@ public static partial class Game
 
     // "Any Flask Effect": a running utility flask, a permanent one from a belt's always-apply effect, or a life/mana
     // flask still recovering. Life and mana flasks keep no utility effect here, but their recovery is a flask effect too.
-    public static bool AnyFlaskEffect(Player player, IReadOnlyDictionary<uint, int>? stats = null) =>
+    public static bool AnyFlaskEffect(Player player) => AnyFlaskEffect(player, null);
+
+    public static bool AnyFlaskEffect(Player player, IReadOnlyDictionary<uint, int>? stats) =>
         player.FlaskEffects.Any
         || (player.UtilityFlaskEffects.Sources().Count > 0 || MagebloodSources(player, _ => 0).Count > 0)
             && !UtilityFlasksDisabled(player, stats);

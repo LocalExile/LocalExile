@@ -12,16 +12,27 @@ public static partial class Game
 
     public static Dictionary<FlaskGrounds.Kind, (string Ao, int ArtRadius)> FlaskGroundArt = default!;
 
+    static void WakeAlliesForGrounds(Player player)
+    {
+        foreach (var ally in AreaPlayers(player))
+            if (!ReferenceEquals(ally, player) && !ally.Closed && !ally.LeavingArea)
+                PresentNearby(ally);
+    }
+
     // Ground creation belongs to the accepted charge transaction. Its art receipts and deadline survive
     // replacement, while taunt uses the same accepted character snapshot as the utility effect.
     static FlaskGrounds.Ground CreateOwnProfaneGroundLocked(Player player, (int X, int Y) at, int radius,
-        double ends, IReadOnlyDictionary<uint, int> playerStats) =>
-        new(FlaskGrounds.Kind.ProfaneGround, at.X, at.Y, radius, ends,
+        double ends, IReadOnlyDictionary<uint, int> playerStats)
+    {
+        bool grantsChaoticMight = playerStats.GetValueOrDefault(Stat.YourProfaneGroundAlsoAffectsAlliesGrantingChaoticMight) != 0;
+        if (grantsChaoticMight) WakeAlliesForGrounds(player);
+        return new(FlaskGrounds.Kind.ProfaneGround, at.X, at.Y, radius, ends,
             QueueGroundArtLocked(player, FlaskGrounds.Kind.ProfaneGround, at, radius))
         {
             InflictsMalediction = playerStats.GetValueOrDefault(Stat.ProfaneGroundYouCreateInflictsMaledictionOnEnemies) != 0,
-            GrantsChaoticMight = playerStats.GetValueOrDefault(Stat.YourProfaneGroundAlsoAffectsAlliesGrantingChaoticMight) != 0,
+            GrantsChaoticMight = grantsChaoticMight,
         };
+    }
 
     static void MakeFlaskGroundsLocked(Player player, IReadOnlyDictionary<uint, int> local, double seconds,
         double now, IReadOnlyDictionary<uint, int> playerStats)
@@ -65,6 +76,7 @@ public static partial class Game
             ? StatSourceValues(player).GetValueOrDefault(
                 Stat.ConsecratedGroundEffectLingersForMsAfterLeavingTheAreaWhileAffectedByZealotry)
             : 0;
+        WakeAlliesForGrounds(player);
         return new(FlaskGrounds.Kind.ConsecratedGround, at.X, at.Y, radius, ends,
             QueueGroundArtLocked(player, FlaskGrounds.Kind.ConsecratedGround, at, radius), enemyTaken)
         {
@@ -146,7 +158,12 @@ public static partial class Game
     {
         var hostile = ReachesHostileMonsters(player, body: false);
         SyncZones(player, player.Id, FlaskGroundZones, player.FlaskGrounds.Grounds.Select(g => (g.Id, g.Radius, (g.X, g.Y))),
-            new(id => id.Value == player.Id ? 0 : hostile(id), Changed: _ => PresentNearby(player)));
+            new(id => IsPlayerId(id.Value) ? 0 : hostile(id), Changed: id =>
+            {
+                PresentNearby(player);
+                if (id.Value != player.Id && IsPlayerId(id.Value) && AreaPlayer(player, id.Value) is { } ally)
+                    PresentNearby(ally);
+            }));
     }
 
     // Whether a ground of the kind covers the monster.
@@ -277,9 +294,12 @@ public static partial class Game
         double now = updates.Schedule.Now(player);
         var state = player.FlaskGrounds;
         var pending = Automation(player);
-        foreach (var ground in state.Expire(now))
+        var endedGrounds = state.Expire(now);
+        foreach (var ground in endedGrounds)
             if (ground.Object is uint obj) pending.Packets.Add(new(InstanceProtocol.RemoveObject(obj),
                 $"0x02bd remove effect 0x{obj:x} ({ground.Kind} ends)", WorldId: obj, RemovesObject: true));
+        if (endedGrounds.Any(g => g.Kind == FlaskGrounds.Kind.ConsecratedGround || g.Kind == FlaskGrounds.Kind.ProfaneGround && g.GrantsChaoticMight))
+            WakeAlliesForGrounds(player);
         foreach (uint gone in state.BlindedMonsters().Except(player.Area.Monsters.Keys)) state.SetBlinded(gone, false, () => 0);
         foreach (uint gone in state.ProfaneMonsters().Except(player.Area.Monsters.Keys))
             state.SetProfane(gone, false, false, now, () => 0);
@@ -333,6 +353,8 @@ public static partial class Game
         var (stale, make) = state.Stationary(alive && !player.Walk.Moving(now) && !InTown(player), here);
         if (stale?.Object is uint old) pending.Packets.Add(new(InstanceProtocol.RemoveObject(old),
             $"0x02bd remove effect 0x{old:x} (stationary consecrated ground)", WorldId: old, RemovesObject: true));
+        if (stale is not null && (stale.Kind == FlaskGrounds.Kind.ConsecratedGround || stale.Kind == FlaskGrounds.Kind.ProfaneGround && stale.GrantsChaoticMight))
+            WakeAlliesForGrounds(player);
         if (make > 0)
         {
             state.PlaceStationary(CreateOwnConsecratedGroundLocked(player, here, make,
@@ -344,17 +366,20 @@ public static partial class Game
             .SelectMany(owner => owner.FlaskGrounds.Grounds.Where(g => g.Kind == FlaskGrounds.Kind.ConsecratedGround
                 && (InZone(owner, owner.Id, FlaskGroundZones, g.Id, player.Id) || g.Covers(here))));
         bool coveredByChaoticMightProfane = false;
+        double chaoticMightEnds = double.NegativeInfinity;
         foreach (var owner in AreaPlayers(player))
         {
             if (owner.Closed || owner.LeavingArea || !owner.FlaskGrounds.Any) continue;
             foreach (var g in owner.FlaskGrounds.Grounds)
                 if (g.Kind == FlaskGrounds.Kind.ProfaneGround && g.GrantsChaoticMight
                     && now < g.Ends && (InZone(owner, owner.Id, FlaskGroundZones, g.Id, player.Id) || g.Covers(here)))
-                { coveredByChaoticMightProfane = true; break; }
-            if (coveredByChaoticMightProfane) break;
+                {
+                    coveredByChaoticMightProfane = true;
+                    if (g.Ends > chaoticMightEnds) chaoticMightEnds = g.Ends;
+                }
         }
         bool wasChaoticMight = state.ChaoticMight;
-        bool nowChaoticMight = state.OnChaoticMightProfane(alive, coveredByChaoticMightProfane, now);
+        bool nowChaoticMight = state.OnChaoticMightProfane(alive, coveredByChaoticMightProfane, now, chaoticMightEnds);
         if (wasChaoticMight != nowChaoticMight)
         {
             SetGroundChaoticMight(player, nowChaoticMight);
