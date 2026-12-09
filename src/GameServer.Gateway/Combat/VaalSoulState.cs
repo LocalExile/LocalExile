@@ -94,10 +94,13 @@ public sealed class VaalSoulState
         Revision++;
     }
 
-    public sealed record Carried(VaalSoulBudget[] Budgets, uint? LastGranted, KeyValuePair<uint, uint>[]? Dormant = null);
+    public sealed record Carried(VaalSoulBudget[] Budgets, uint? LastGranted)
+    {
+        public KeyValuePair<uint, uint>[]? Dormant { get; init; }
+    }
     public Carried Carry()
     {
-        var result = new Carried(Read(), lastGranted, dormant.Count == 0 ? null : [.. dormant]);
+        var result = new Carried(Read(), lastGranted) { Dormant = dormant.Count == 0 ? null : [.. dormant] };
         budgets.Clear(); dormant.Clear(); lastGranted = null;
         presentedRevision = Revision;
         return result;

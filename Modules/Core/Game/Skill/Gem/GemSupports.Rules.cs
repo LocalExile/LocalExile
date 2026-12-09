@@ -1465,6 +1465,9 @@ public static partial class Game
             foreach (int addedType in support.Effect.Added)
                 if (addedType != 7 || area is true)
                     types.Add(addedType);
+        // Passive/ascendancy splash sources (Tribal Fury, Slayer Impact) have no support adding Area (7);
+        // an explicit area: true hit (such as melee splash) still carries the Area tag so area modifiers apply.
+        if (area is true) types.Add(7);
         // Trigger supports add Triggered to the spell and disallow direct casts. Placed skills use their own execution.
         bool applyTriggeredSpellPoison = !attack && !totem && placed is (false, false)
             && (Get(Stat.TriggeredSpellsPoisonOnHit) != 0 || Get(Stat.TriggeredSpellsAllDamageCanPoison) != 0)

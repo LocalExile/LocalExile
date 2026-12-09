@@ -180,7 +180,10 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
     public void Capacity(int uses) => Uses = Math.Max(1, uses);
 
     // Equipping a new member of a cooling group cannot grant a fresh pool. Keep the existing recovery fraction.
-    public void InheritDebt(SingleUseCooldownState source, double now, SingleUseCooldown plan, bool useSourceRate = false)
+    public void InheritDebt(SingleUseCooldownState source, double now, SingleUseCooldown plan) =>
+        InheritDebt(source, now, plan, useSourceRate: false);
+
+    public void InheritDebt(SingleUseCooldownState source, double now, SingleUseCooldown plan, bool useSourceRate)
     {
         source.Refresh(now, source.Rate);
         if (source.FullyRecovered) return;
