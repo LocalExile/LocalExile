@@ -57,7 +57,8 @@ The in-game UI's 0xb8 listener (`0x140dca680`) reads struct `+0x50`:
 | 1 | 1 | the trade window (`0x140c38ef0` → `0x140c33ff0`) |
 | 0 | 0 | nothing |
 
-Bit 0 is also the active trade for Ctrl + click (`0x140d60630`), 0x10 lets Accept send 0xb6 without hovering each item,
+Bit 0 is also the active trade for Ctrl + click (`0x140d60630`), 0x10 says the other offer fits the inventory
+(without it "Not enough space to accept this trade" and no 0xb6),
 **0x04** greys the player's own offer grid and turns Accept into Cancel Accept (0xb7), **0x08** greys the other
 player's offer grid (the window copies the struct at `0x140c32980`; `0x140c372c0` sets each grid's `+0x33b` from
 `+0x378` bits 2 and 3).

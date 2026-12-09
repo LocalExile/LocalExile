@@ -553,6 +553,7 @@ static class VendorsFeature
             Console.WriteLine($"[gateway] {player.Connection.Remote} vendor quote refused: {ex.Message}");
         }
         var reward = new List<InventoryItem>();
+        bool full = false;
         bool[,] occupied = new bool[NpcShops.Offer.Width, NpcShops.Offer.Height];
         foreach (var item in quote.Rewards)
         {
@@ -561,17 +562,24 @@ static class VendorsFeature
             for (byte y = 0; y + shape.Height <= NpcShops.Offer.Height && spot is null; y++)
                 for (byte x = 0; x + shape.Width <= NpcShops.Offer.Width && spot is null; x++)
                     if (!Enumerable.Range(x, shape.Width).Any(cx => Enumerable.Range(y, shape.Height).Any(cy => occupied[cx, cy]))) spot = (x, y);
-            if (spot is not { } cell) { sale.QuoteError = "The vendor reward does not fit in the offer window. Sell fewer items at once."; break; }
+            // Retail 3.30 (capture-20261209-215736): over 60 entries the window keeps the first 60, Accept disabled.
+            // Ours does the same for any reward that does not fit (large items too; not retail-checked).
+            if (spot is not { } cell) { full = true; sale.QuoteError = "The vendor reward does not fit in the offer window. Sell fewer items at once."; break; }
             for (int x = cell.X; x < cell.X + shape.Width; x++)
                 for (int y = cell.Y; y < cell.Y + shape.Height; y++) occupied[x, y] = true;
             // Random recipe outputs are hidden until acceptance, matching the native vendor UI behavior since 3.13.
             var preview = item.Rarity != ItemRarity.Normal ? item with { Identified = false } : item;
             reward.Add(new(items.NewItemId(), cell.X, cell.Y, preview));
         }
-        if (sale.QuoteError is not null) { reward.Clear(); await player.Commands!.Reply(sale.QuoteError); }
+        if (sale.QuoteError is not null && !full) { reward.Clear(); await player.Commands!.Reply(sale.QuoteError); }
+        // Retail 3.30 (capture-20261209-215736 part 2): an offer that does not fit the inventory clears 0xb8's 0x10
+        // ("Not enough space to accept this trade", Accept disabled). Same room check as accepting it (CloseSale).
+        bool noRoom = sale.QuoteError is null && !items.CanExchange(WorstCase(quote.Rewards), ShapeOf);
         List<uint> before;
+        bool current;
         lock (player.Npcs)
         {
+            current = player.Sale == sale;
             before = [.. sale.Reward.Select(r => r.Id)];
             sale.Reward = reward;
             sale.QuotedItems = offered;
@@ -579,6 +587,21 @@ static class VendorsFeature
         }
         await Send(player, InstanceItems.InventoryChange(sale.Theirs, ++sale.TheirsRevision, before, reward, NpcShops.Manager),
             $"0x00bf {sale.Npc.Npc.Name}'s offer: {reward.Count} reward stack(s); {string.Join(", ", quote.Recipes)}");
+        // Retail resends 0xb8 on every offer change; over the cap without 0x10 (Accept disabled) and with the error.
+        if (current) await SendSaleWindow(player, sale, full, noRoom);   // a closed sale's window stays closed
+    }
+
+    // Placeholders ("A random Scarab / Catalyst / Tattoo") go last as 1x1 stacks: worst-case room before the draw.
+    static Item[] WorstCase(IReadOnlyList<Item> rewards) =>
+        [.. rewards.Where(i => !VendorRecipes.IsPlaceholder(i)), .. rewards.Where(VendorRecipes.IsPlaceholder)];
+
+    static Task SendSaleWindow(Player player, NpcSale sale, bool full = false, bool noRoom = false)
+    {
+        int visualsRow = CharacterPlayerStats(player).GetValueOrDefault(Stat.MtxKrampusArmourAlternateTradeWindowVisuals) > 0 ? 1 : 0;
+        byte flags = full || noRoom ? InstanceNpcs.TradeActive : (byte)(InstanceNpcs.TradeActive | InstanceNpcs.TradeHasRoom);
+        ushort error = full ? InstanceProtocol.BackendErrorId.NotEnoughRoomForItem : (ushort)0;
+        return Send(player, InstanceNpcs.TradeOpen(0, sale.Mine, sale.Theirs, flags, sale.Npc.Npc.Name, sale.Npc.Npc.Row, visualsRow, error),
+            $"0x00b8 sell window with {sale.Npc.Npc.Name} (offers {sale.Mine}, {sale.Theirs}, visuals {visualsRow}, flags 0x{flags:x2}, error {error})");
     }
 
     // C→S 0xb1: Cancel (u8 0). The offered items go back to the inventory and S→C 0xb9 closes the window.
@@ -626,13 +649,13 @@ static class VendorsFeature
             string? refused = sale.QuoteError
                 ?? (offered.Any(o => IsQuestItem(player, o.Item)) ? "Quest items cannot be sold to vendors." : null)
                 ?? (!sameQuote ? "The offer has changed. Review the vendor's new offer before accepting." : null);
-            // Random outputs shown as placeholders ("A random Scarab") require worst-case 1x1 room before revealing so
-            // repeated Accept or cancel/re-offer attempts on a full inventory cannot fish for a matching partial stack.
+            // Random outputs shown as placeholders ("A random Scarab / Catalyst / Tattoo") require worst-case 1x1 room
+            // before revealing so repeated Accept or cancel/re-offer attempts on a full inventory cannot fish for a matching
+            // partial stack.
             IReadOnlyList<Item> paid = sale.QuotedRewards;
-            if (refused is null && paid.Any(VendorRecipes.IsRandomScarab))
+            if (refused is null && paid.Any(VendorRecipes.IsPlaceholder))
             {
-                Item[] worstCase = [.. paid.Where(i => !VendorRecipes.IsRandomScarab(i)), .. paid.Where(VendorRecipes.IsRandomScarab)];
-                if (!items.CanExchange(worstCase, ShapeOf))
+                if (!items.CanExchange(WorstCase(paid), ShapeOf))
                     refused = "Not enough room in your inventory for the complete vendor reward.";
             }
             if (refused is null)
@@ -691,13 +714,12 @@ static class VendorsFeature
         if (player.Sale is not null) await CloseSale(player, accepted: false);
         uint mine = NpcShops.FirstTabId + 0x10, theirs = mine + 1;
         ItemsOf(player).CancelOffers();   // none should be left; a new sale must not count them
-        lock (player.Npcs) player.Sale = new NpcSale(npc, mine, theirs);
+        var sale = new NpcSale(npc, mine, theirs);
+        lock (player.Npcs) player.Sale = sale;
         await Send(player, InstanceInventories.AddInventory(mine, NpcShops.Offer, NpcShops.Manager), $"0x00c0 sell offer {mine} (manager {NpcShops.Manager})");
         await Send(player, InstanceInventories.AddInventory(theirs, NpcShops.Offer, NpcShops.Manager), $"0x00c0 {npc.Npc.Name}'s offer {theirs} (manager {NpcShops.Manager})");
         player.InNpcTalk = false;
-        int visualsRow = CharacterPlayerStats(player).GetValueOrDefault(Stat.MtxKrampusArmourAlternateTradeWindowVisuals) > 0 ? 1 : 0;
-        await Send(player, InstanceNpcs.TradeOpen(0, mine, theirs, InstanceNpcs.TradeActive | InstanceNpcs.TradeNoMouseOver, npc.Npc.Name, npc.Npc.Row, visualsRow),
-            $"0x00b8 open the sell window with {npc.Npc.Name} (offers {mine}, {theirs}, visuals {visualsRow})");
+        await SendSaleWindow(player, sale);
     }
 
     // Purchase Items: the NPC's stock as one shop tab (S→C 0xc0, inventory manager 1), then S→C 0x8c opens the buy window on it.

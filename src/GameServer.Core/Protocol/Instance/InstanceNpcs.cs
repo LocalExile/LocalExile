@@ -231,10 +231,11 @@ public static class InstanceNpcs
     /// Accept pressed again after accepting (un-accept), u16.</summary>
     public static uint ReadTradeAccept(ReadOnlySpan<byte> m) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m[2..]);
 
-    /// <summary>0xb8 flags (struct +0x50) bit 4: the trade window's status (0x140c372c0) does not ask to mouse over each
-    /// of the other side's items before Accept; without it Accept stays disabled ("Mouse over each item to enable
-    /// accept").</summary>
-    public const byte TradeNoMouseOver = 0x10;
+    /// <summary>0xb8 flags (struct +0x50) bit 4: the other side's offer fits the inventory. Without it (and with no error
+    /// id) the trade window's status (0x140c372c0) shows ClientStrings TradeNoSpace "Not enough space to accept this
+    /// trade" with Accept disabled (retail 3.30 vendor sale: 0x09 instead of 0x19, capture-20261209-215736 part 2).
+    /// With it the client still checks the mouse-over rule ("Mouse over each item to enable accept").</summary>
+    public const byte TradeHasRoom = 0x10;
 
     /// <summary>0xb8 flags bit 0: the trade is the active one. The UI state's listener (0x140d60630) keeps the first u32
     /// (struct +0x08, the other party; 0 for an NPC sale) at +0x984 with +0x988 = 1, which Ctrl + click on an inventory
@@ -250,9 +251,13 @@ public static class InstanceNpcs
     public static (uint Other, byte Answer) ReadTradeAnswer(ReadOnlySpan<byte> m) =>
         (System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m[2..]), m[6]);
 
-    public static byte[] TradeOpen(uint other, uint mine, uint theirs, byte flags, string name, int npcRow, int visualsRow = -1) =>
+    /// <summary><paramref name="theirError"/> (struct +0x56, the window's +0x37e): a 1-based BackendErrors id that
+    /// `0x140c372c0` shows on the other side's status line with Accept disabled (retail 3.30: 95 NotEnoughRoomForItem
+    /// when a vendor offer passes 60 entries, capture-20261209-215736); 0 = none.</summary>
+    public static byte[] TradeOpen(uint other, uint mine, uint theirs, byte flags, string name, int npcRow, int visualsRow = -1,
+        ushort theirError = 0) =>
         new LoginWriter().U16(TradeOpenId).U32(other).U32(mine).U32(theirs).U8(flags).WStr(name).U32((uint)npcRow).U16(0)
-            .U32((uint)visualsRow).U16(0).U16(0).ToArray();
+            .U32((uint)visualsRow).U16(0).U16(theirError).ToArray();
 
     public const ushort DialogueId = 0x8c;
 
