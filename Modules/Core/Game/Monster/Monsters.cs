@@ -579,6 +579,31 @@ public static partial class Game
         new() { [Stat.BaseCannotBeStunned] = 1 },
     ];
 
+    static bool HasAppliedSource(IReadOnlyList<string> sources, string source)
+    {
+        for (int i = 0; i < sources.Count; i++)
+            if (string.Equals(sources[i], source, StringComparison.Ordinal)) return true;
+        return false;
+    }
+
+    static bool IsMapBossVariety(Player player, MonsterCatalog.Variety variety)
+    {
+        if (variety.BossHealthBar || MapScarabBosses.IsBoss(variety) || MapBeyond.IsBoss(variety))
+            return true;
+        if (Packs.For(player.Layout.Id)?.Bosses is { Count: > 0 } areaBosses)
+        {
+            for (int i = 0; i < areaBosses.Count; i++)
+                if (areaBosses[i] == variety.Row) return true;
+        }
+        if (MapRunOf(player) is { ItemRow: > 0 } run)
+        {
+            var witnesses = MapBossFights.Current.Witnesses(run.ItemRow);
+            for (int i = 0; i < witnesses.Count; i++)
+                if (string.Equals(witnesses[i], variety.Id, StringComparison.Ordinal)) return true;
+        }
+        return false;
+    }
+
     static async Task<uint> SpawnPackMonster(int packId, Player player, MonsterCatalog.Variety variety,
         byte level, MonsterRarity rarity, int x, int y, string? name = null, bool friendly = false, bool log = true, uint? damagedLife = null,
         MonsterModSet? mods = null, bool alone = true, bool? unrisen = null, float rotation = 0,
@@ -669,24 +694,38 @@ public static partial class Game
             mods = mods with { Effects = mods.Effects.Combine(spawnStats) };
         // Additional encounter scaling composes with rolled rarity and map effects.
         if (extraMods is not null) mods = mods with { Effects = mods.Effects.Plus(extraMods.Effects) };
-        if (!friendly && MapModsOf(player) is { } mapMods)
+        if (!friendly && MapModsOf(player) is { } mapMods && !HasAppliedSource(mods.AppliedSources, "MapMods"))
         {
+            var mapEffects = mods.Effects;
             if (MapMonsterEffects(mapMods, LeagueFor(player)) is { Count: > 0 } mapStats)
-                mods = mods with { Effects = mods.Effects.Combine(mapStats) };
+                mapEffects = mapEffects.Combine(mapStats);
             // "Monsters are Immune to a random Status Ailment or Stun" (Maelstrom of Chaos): one each, picked at its spawn.
             if (mapMods.Get(Stat.MapMonstersImmuneToARandomStatusAilmentOrStun) > 0)
-                mods = mods with { Effects = mods.Effects.Combine(RandomImmunityEffects[Random.Shared.Next(RandomImmunityEffects.Length)]) };
+                mapEffects = mapEffects.Combine(RandomImmunityEffects[Random.Shared.Next(RandomImmunityEffects.Length)]);
+            mods = mods with { Effects = mapEffects, AppliedSources = [.. mods.AppliedSources, "MapMods"] };
         }
         // Full life: the client derives the base from the level (MonsterCatalog.BaseLife); the mods' maximum goes on its Stats.
         // A unique map boss also has the map's and the map-boss table's life and damage increases (MonsterMapBossDifficulty
-        // and MonsterMapDifficulty): level 83 is 20.73× life, 1.15× damage.
-        bool mapBoss = rarity == MonsterRarity.Unique && (variety.BossHealthBar || MapScarabBosses.IsBoss(variety) || MapBeyond.IsBoss(variety))
-            && MapDevices.IsMapArea(player.Layout.Hash);
-        if (mapBoss && MapModsOf(player) is { } bossMap)
-            mods = mods with { Effects = mods.Effects.Combine(MapBossEffects(bossMap)) };
-        var mapBossScaling = mapBoss ? Monsters.MapBossScaling(level) : (Life: 1.0, Damage: 1.0);
+        // and MonsterMapDifficulty, both adding to map_hidden_monster_life_+%_final / map_hidden_monster_damage_+%_final):
+        // level 83 is 20.73× life (109 + 1864 = +1973%), 1.15× damage (15 + 0 = +15%), applied once via mods.Effects.
+        bool mapBoss = !friendly && rarity == MonsterRarity.Unique
+            && MapDevices.IsMapArea(player.Layout.Hash)
+            && IsMapBossVariety(player, variety);
+        if (mapBoss && !HasAppliedSource(mods.AppliedSources, "MapBossDifficulty"))
+        {
+            var bossEffects = mods.Effects;
+            if (MapModsOf(player) is { } bossMap)
+                bossEffects = bossEffects.Combine(MapBossEffects(bossMap));
+            var (bossLifePct, bossDamagePct, mapLifePct, mapDamagePct) = Monsters.MapBossDifficultyPct(level);
+            bool hasMapTier = bossEffects[MonsterModCatalog.MapHiddenLifeStat] != 0
+                || bossEffects[MonsterModCatalog.MapHiddenDamageStat] != 0;
+            int addLife = bossLifePct + (hasMapTier ? 0 : mapLifePct);
+            int addDamage = bossDamagePct + (hasMapTier ? 0 : mapDamagePct);
+            if (addLife != 0) bossEffects = bossEffects.Plus(MonsterModCatalog.MapHiddenLifeStat, addLife);
+            if (addDamage != 0) bossEffects = bossEffects.Plus(MonsterModCatalog.MapHiddenDamageStat, addDamage);
+            mods = mods with { Effects = bossEffects, AppliedSources = [.. mods.AppliedSources, "MapBossDifficulty"] };
+        }
         int baseLife = Monsters.BaseLife(variety, level) ?? 100;
-        if (mapBoss) baseLife = (int)Math.Round(baseLife * mapBossScaling.Life);
         // Corpse damage that uses unscaled life keeps the spawn's solo value even if party membership changes.
         uint? lifeWithoutParty = null;
         if (!friendly && PartyMonsterLife(player, rarity) is int party and > 0)
@@ -707,11 +746,6 @@ public static partial class Game
         // The mods' damage and speed: the rarity's more damage per hit and faster attacks with that much less damage, the
         // affixes' increased damage, attack speed and extra elemental / chaos damage (MonsterModEffects.Hit).
         var (baseMin, baseMax) = Monsters.BaseDamage(variety, level) ?? (1, 1);
-        if (mapBoss)
-        {
-            baseMin = Math.Max(1, (int)Math.Round(baseMin * mapBossScaling.Damage));
-            baseMax = Math.Max(1, (int)Math.Round(baseMax * mapBossScaling.Damage));
-        }
         var catalog = SkillsFor(player);
         // The King's actors keep their first granted effect, reach and official ids: KingInMists.cs plays their actions
         // itself. Every other monster takes its combat effect (MavenNucleus.CombatEffect).
@@ -803,7 +837,7 @@ public static partial class Game
         double cooldownSeconds = !kingActor && !brine && !atlas && summon is null && effect >= 0 && (rangedAttack || spell)
             ? catalog.CooldownMs(effect, catalog.MonsterEffectLevel(effect, level)) / 1000.0 : 0;
         var baseDamage = !kingActor && !brine && !atlas && spell
-            ? MonsterSpellBaseDamage(nativeStats, baseMin, baseMax, mapBoss ? mapBossScaling.Damage : 1.0)
+            ? MonsterSpellBaseDamage(nativeStats, baseMin, baseMax, 1.0)
             : DamagePacket.Of(DamageType.Physical, baseMin, baseMax);
         if (NativeMonsterStat(nativeStats, Stat.SkillLightningDamagePctToConvertToChaos) is > 0 and var lightningToChaos)
             baseDamage = baseDamage.Convert(new DamageConversion().AddSkill(DamageType.Lightning, DamageType.Chaos, lightningToChaos));
@@ -892,12 +926,12 @@ public static partial class Game
         var kit = ownKit ? ownedKit!
             : scripted || scriptedSkills is not null ? (IReadOnlyList<MonsterKitSkill>)[]
             : BossKits.Kit(player, variety, level, effect, attack, unique: !friendly && rarity == MonsterRarity.Unique,
-                modifiers: mods.Effects, mapDamage: mapBossScaling.Damage);
+                modifiers: mods.Effects, mapDamage: 1.0);
         bool fromOrdinaryKit = false;
         if (kit.Count == 0 && !friendly && !scripted && !uberMapCore && scriptedSkills is null && extraKit is not { Count: > 0 })
         {
             var (ordinaryKit, ordinaryAuraStats, ordinaryAuraRows) = MonsterKits.ForOrdinary(player, variety, level, effect,
-                mods.Effects, mapBoss ? mapBossScaling.Damage : 1.0, applyAuraStats: freshMods && auras.Stats is null);
+                mods.Effects, 1.0, applyAuraStats: freshMods && auras.Stats is null);
             if (ordinaryKit.Count > 0) { kit = ordinaryKit; fromOrdinaryKit = true; }
             if (freshMods && auras.Stats is null && ordinaryAuraStats.Count > 0)
                 mods = mods with { Effects = mods.Effects.Combine(ordinaryAuraStats) };
@@ -4149,8 +4183,7 @@ public static partial class Game
                 nova = shaped with
                 {
                     Effect = effect,
-                    Damage = glace.Effects.Hit(shaped.Damage.Scale(Monsters.MapBossScaling(glace.Level).Damage),
-                        glace.Level, shaped.SkillPhysicalToCold),
+                    Damage = glace.Effects.Hit(shaped.Damage, glace.Level, shaped.SkillPhysicalToCold),
                     AreaRadius = shaped.AreaRadius * glace.Effects.AreaScaleFactor,
                 };
                 await PlaceMonsterMarker(player, id, glace, nova, new(0, null, art, 1, false),
