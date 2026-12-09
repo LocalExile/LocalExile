@@ -32,6 +32,8 @@ sealed partial class VendorRecipes
     /// three-scarab recipe's inputs). The scarab is drawn when the sale is accepted (<see cref="Reveal"/>).</summary>
     internal const string RandomScarabKey = "Vendors/RandomScarab";
 
+    internal static bool IsRandomScarab(Item item) => item.ContentData?.ContainsKey(RandomScarabKey) == true;
+
     public VendorRecipes(ItemCatalog catalog, string folder = "data") : this(catalog, folder, null, null) { }
 
     internal VendorRecipes(ItemCatalog catalog, string folder, UniqueCatalog? uniques, ItemDrops? scarabDrops)

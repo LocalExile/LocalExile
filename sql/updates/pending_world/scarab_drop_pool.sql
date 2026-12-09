@@ -11,7 +11,7 @@
 --   slot in the client's FragmentStashTabLayout).
 -- Disabled rows leave every scarab pick (monster, map and vendor-recipe drops).
 UPDATE drop_item_weights SET weight = 0, enabled = 0,
-    notes = notes || '; not in the 3.29 drop pool (poewiki: no longer obtainable; absent from the 3.28 poedata.dev samples)'
+    notes = COALESCE(notes, '') || ' - not in the 3.29 drop pool (poewiki: no longer obtainable, absent from the 3.28 poedata.dev samples)'
 WHERE category = 'scarab' AND item_id IN (
     'Metadata/Items/Scarabs/ScarabBeastsNew4',
     'Metadata/Items/Scarabs/ScarabBeyond2',

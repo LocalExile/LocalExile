@@ -607,9 +607,9 @@ static class VendorsFeature
     }
 
     // Ends the sale. Accepted: the offered items are gone and the NPC's offer goes into the inventory, in one save; random
-    // outputs shown as placeholders are drawn first, so whether the reward fits can depend on the draw (the offered items'
-    // cells free up first, so it nearly always does). When it doesn't fit nothing changes and the window stays open.
-    // Cancelled: every offered item is in its cell again (it kept it). Then S→C 0xb9 closes the window.
+    // outputs shown as placeholders verify worst-case room before drawing so a full inventory cannot probe or re-roll the
+    // draw, then stack normally onto existing inventory stacks when paid. When it doesn't fit nothing changes and the
+    // window stays open. Cancelled: every offered item is in its cell again (it kept it). Then S→C 0xb9 closes the window.
     internal static async Task CloseSale(Player player, bool accepted)
     {
         NpcSale? sale;
@@ -626,8 +626,15 @@ static class VendorsFeature
             string? refused = sale.QuoteError
                 ?? (offered.Any(o => IsQuestItem(player, o.Item)) ? "Quest items cannot be sold to vendors." : null)
                 ?? (!sameQuote ? "The offer has changed. Review the vendor's new offer before accepting." : null);
-            // Random outputs shown as placeholders ("A random Scarab") are drawn now.
+            // Random outputs shown as placeholders ("A random Scarab") require worst-case 1x1 room before revealing so
+            // repeated Accept or cancel/re-offer attempts on a full inventory cannot fish for a matching partial stack.
             IReadOnlyList<Item> paid = sale.QuotedRewards;
+            if (refused is null && paid.Any(VendorRecipes.IsRandomScarab))
+            {
+                Item[] worstCase = [.. paid.Where(i => !VendorRecipes.IsRandomScarab(i)), .. paid.Where(VendorRecipes.IsRandomScarab)];
+                if (!items.CanExchange(worstCase, ShapeOf))
+                    refused = "Not enough room in your inventory for the complete vendor reward.";
+            }
             if (refused is null)
                 try { paid = VendorSales.Reveal(sale.QuotedRewards, Game.AreaRng(player)); }
                 catch (InvalidOperationException ex) { refused = ex.Message; }
