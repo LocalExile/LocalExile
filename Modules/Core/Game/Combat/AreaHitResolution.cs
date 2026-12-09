@@ -21,7 +21,36 @@ public static partial class Game
         SpawnedMonster.NativeKnockback? NativeKnockback,
         bool StopLoop);
 
-    static AreaSweepSnapshot? BuildSweepOffensiveSnapshotLocked(AreaHitExecutionState state, SpawnedMonster firstVictim)
+    sealed class PendingMeleeSplash((int Radius, double More) settings)
+    {
+        public readonly (int Radius, double More) Settings = settings;
+    }
+
+    static readonly RuleTable<AreaHitExecutionState, PendingMeleeSplash> PendingMeleeSplashes = new();
+    static readonly RuleTable<AreaSweepSnapshot, AreaSweepSnapshot> SplashAreaSnapshots = new();
+
+    static void SetPendingMeleeSplash(AreaHitExecutionState state, (int Radius, double More) settings) =>
+        PendingMeleeSplashes.AddOrUpdate(state, new(settings));
+
+    static void ExpandMeleeSplashLocked(AreaHitExecutionState state, uint strikeId, SpawnedMonster struck,
+        double at, (int Radius, double More) splash)
+    {
+        var player = state.Player;
+        var splashAt = struck.Walk.Position(at);
+        foreach (var (sid, sm) in player.Area.MonstersNear(splashAt, splash.Radius + 10))
+            if (sid != strikeId && sm.Hostile && !sm.Dead && sm.Life > 0 && sm.OwnerId is null && !sm.WorldHidden
+                && sm.Walk.Position(at) is var smAt
+                && MeleeSplash.InRange(splash.Radius, Dist(smAt, splashAt), LivingCollision.Size(sm))
+                && MeleeArcSight(player, splashAt, smAt))
+            {
+                (state.SplashIndexMore ??= [])[state.Targets.Count] = splash.More;
+                state.Targets.Add((sid, sm));
+                state.Overlay.Once?.Add(sid);
+            }
+    }
+
+    static AreaSweepSnapshot? BuildSweepOffensiveSnapshotLocked(AreaHitExecutionState state, SpawnedMonster firstVictim,
+        bool forceArea = false)
     {
         var context = state.Context;
         var overlay = state.Overlay;
@@ -67,9 +96,10 @@ public static partial class Game
             sweepMeleeWeapon = sourceWeapon.Melee;
             weaponWitherChance = local?.GetValueOrDefault(global::Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0;
         }
-        bool? hitArea = overlay.Boneshatter?.Pulse ?? (overlay.InfernalBlast is not null ? true
-            : state.InfernalStrike || state.PestilentStrike ? false
-            : IsSmite(gem.Effect) ? overlay.SingleStrikeTarget is null : (bool?)null);
+        bool? hitArea = forceArea ? true
+            : overlay.Boneshatter?.Pulse ?? (overlay.InfernalBlast is not null ? true
+                : state.InfernalStrike || state.PestilentStrike ? false
+                : IsSmite(gem.Effect) ? overlay.SingleStrikeTarget is null : (bool?)null);
         var capturedInputs = overlay.SuspendedSpell?.HitInputs ?? SupportedHitInputsFor(player, skillId, hitArea, sourceWeapon,
             state.Discharge?.Charges, state.AdmittedGem, projectile: false, addedChaos: 0, totem: false, projectileTotemLife: null, overlay.BaseExtra);
         if (capturedInputs is null)
@@ -88,8 +118,9 @@ public static partial class Game
                 ? CaptureWeaponHitTriggers(player, skillId, state.Hand, sourceWeapon, offInputs is null ? null : bothOff,
                     meleeHit: SkillsFor(player).IsMelee(gem.Effect))
                 : overlay.RetainedAttack.WeaponHitTriggers;
-            TriggerGhostCannonsOnAttackLocked(player, state.Hand, sourceWeapon, offInputs is null ? null : bothOff,
-                firstVictim.Walk.Position(AreaTime(player)), AreaTime(player));
+            if (!forceArea)
+                TriggerGhostCannonsOnAttackLocked(player, state.Hand, sourceWeapon, offInputs is null ? null : bothOff,
+                    firstVictim.Walk.Position(AreaTime(player)), AreaTime(player));
         }
         BowKillTrigger? bowKillTrigger = state.OwnerContact && weaponAttack && !capturedInputs.Secondary && overlay.RetainedAttack is null
             ? CaptureBowKillTrigger(player, sourceWeapon, playerStats)
@@ -277,7 +308,7 @@ public static partial class Game
         var sweepDamageRoll = WithExertedAttackRollModifiers(hitRolls.WithoutDamageScaling()
             .ForSkill(state.SkillStat, state.Spell, finalRepeat: finalSpellRepeat,
                 intelligence: player.Pools.Intelligence, elementalSkill: IsElementalSkill(player, gem.Effect),
-                effectId: state.EffectId, area: skillCatalog.IsArea(gem.Effect)),
+                effectId: state.EffectId, area: forceArea || skillCatalog.IsArea(gem.Effect)),
             state.CryExerted == true, totalExertWarcries, playerStats, skillStats)
             .ForWeapon(local).WithSkillLuck(extraArcRolls);
 
@@ -414,6 +445,15 @@ public static partial class Game
                     return new(null, 0, 0, false, null, null, null, "", "", default, null, StopLoop: true);
             }
             var snap = state.Snapshot;
+            if (isSplashVictim)
+            {
+                if (!SplashAreaSnapshots.TryGetValue(snap, out var splashSnap))
+                {
+                    splashSnap = BuildSweepOffensiveSnapshotLocked(state, m, forceArea: true) ?? snap;
+                    SplashAreaSnapshots.AddOrUpdate(snap, splashSnap);
+                }
+                snap = splashSnap;
+            }
             var playerStats = snap.PlayerStats;
 
             // The target's condition is chosen before accuracy, crit RNG, on-hit hooks and the hit's own Blind.
@@ -764,6 +804,8 @@ public static partial class Game
             if (applied is not null)
             {
                 if (snap.BloodDebuff is not null) ApplyBloodSpellLocked(player.Area, id, m, snap.BloodDebuff, at);
+                if (!isSplashVictim && PendingMeleeSplashes.TryGetValue(state, out var pendingSplash))
+                    ExpandMeleeSplashLocked(state, id, m, at, pendingSplash.Settings);
                 if (state.ElementalHitStruck is not null && victim < state.ElementalHitContacts)
                 {
                     int splashRadius = state.SkillStat(global::Stat.ElementalHitAreaOfEffectPlus100PctFinalVsEnemyWithAssociatedAilment) != 0
@@ -870,7 +912,7 @@ public static partial class Game
                     weaponWitherChance: snap.WeaponWitherChance, extraShockChance: overlay.ExtraShockChance, cascadeBurst: overlay.CascadeBurst,
                     meleeSplashHit: isSplashVictim,
                     decay: overlay.DecayMore == 1 ? default : new(DecayActor.Player, More: overlay.DecayMore),
-                    meleeStrike: snap.IsStrikeSkill,
+                    meleeStrike: snap.IsStrikeSkill && !isSplashVictim,
                     weaponAllDamageChills: MasteryMechanics.WeaponAllDamageCanChill(playerStats, skillStats, state.Spell, snap.SweepWeaponClass, snap.WeaponLocal));
                 if (state.OwnerContact)
                     MasteryMechanics.OnHitChargeBuffsLocked(player, playerStats, skillStats, m, state.Spell, !state.Spell, at, AreaRng(player));

@@ -904,20 +904,7 @@ public static partial class Game
                 int SplashStat(uint key) => merged.GetValueOrDefault(key);
                 if (state.ElementalHit) state.ElementalHitSplash = MeleeSplash.Settings(SplashStat);
                 else if (MeleeSplash.Settings(SplashStat) is { } splash)
-                    foreach (var (strikeId, m) in state.Targets.ToArray())
-                    {
-                        var splashAt = m.Walk.Position(now);
-                        foreach (var (sid, sm) in player.Area.MonstersNear(splashAt, splash.Radius + 10))
-                            if (sid != strikeId && sm.Hostile && !sm.Dead && sm.Life > 0 && sm.OwnerId is null && !sm.WorldHidden
-                                && sm.Walk.Position(now) is var smAt
-                                && MeleeSplash.InRange(splash.Radius, Dist(smAt, splashAt), LivingCollision.Size(sm))
-                                && MeleeArcSight(player, splashAt, smAt))
-                            {
-                                (state.SplashIndexMore ??= [])[state.Targets.Count] = splash.More;
-                                state.Targets.Add((sid, sm));
-                                overlay.Once?.Add(sid);
-                            }
-                    }
+                    SetPendingMeleeSplash(state, splash);
             }
         }
 

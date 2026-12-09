@@ -1740,13 +1740,26 @@ public static partial class Game
             return CadenceWeapon(main) && CadenceWeapon(ActiveOffHand(player))
                 ? null : "Ice Crash of Cadence requires two compatible one-handed melee weapons";
         }
+        var offHand = ActiveOffHand(player);
+        bool mainIsWeapon = main?.Type is { } mainType && skills.WeaponBase(mainType.Row) is not null;
+        bool offIsWeapon = offHand?.Type is { } offType && skills.WeaponBase(offType.Row) is not null;
+        if (skills.IsAttack(effect))
+        {
+            // Retail PoE requires BOTH equipped weapons to be compatible with an attack skill when dual wielding.
+            if (mainIsWeapon && offIsWeapon)
+                return Fits(main, null) && Fits(offHand, null) ? null : "the equipped weapon cannot use this skill";
+            if (!mainIsWeapon && offIsWeapon)
+                return Fits(offHand, null) ? null : "the equipped weapon cannot use this skill";
+            if (mainIsWeapon)
+                return Fits(main, null) || Fits(offHand, null) ? null : "the equipped weapon cannot use this skill";
+            return Fits(main, UnarmedClassRow) || Fits(offHand, null) ? null : "the equipped weapon cannot use this skill";
+        }
         if (Fits(main, UnarmedClassRow))
         {
             // An empty main hand fits Doryani's Touch only if the off hand also holds no weapon.
-            if (!allowed.Contains(UnarmedClassRow) || effectId != "DoryanisTouch"
-                || ActiveOffHand(player)?.Type is not { } offType || skills.WeaponBase(offType.Row) is null) return null;
+            if (!allowed.Contains(UnarmedClassRow) || effectId != "DoryanisTouch" || !offIsWeapon) return null;
         }
-        else if (Fits(ActiveOffHand(player), null)) return null;
+        else if (Fits(offHand, null)) return null;
         return "the equipped weapon cannot use this skill";
     }
 

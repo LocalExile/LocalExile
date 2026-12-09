@@ -1463,6 +1463,12 @@ public static partial class Game
             : name is var k ? stats.GetValueOrDefault(k) : 0;
         bool attack = SkillsFor(player).IsAttack(gem.Effect);
         var types = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
+        // Union support-added skill types (e.g. Triggered, Duration) while keeping Area (7) off primary single-target
+        // hits from supports such as Melee Splash unless the caller explicitly resolves an area/splash hit (area == true).
+        foreach (var support in gem.Supports)
+            foreach (int addedType in support.Effect.Added)
+                if (addedType != 7 || area is true)
+                    types.Add(addedType);
         // Trigger supports add Triggered to the spell and disallow direct casts. Placed skills use their own execution.
         bool applyTriggeredSpellPoison = !attack && !totem && placed is (false, false)
             && (Get(Stat.TriggeredSpellsPoisonOnHit) != 0 || Get(Stat.TriggeredSpellsAllDamageCanPoison) != 0)
@@ -1503,7 +1509,7 @@ public static partial class Game
         if (molten)
         {
             if (projectile) { types.Remove(19); types.Add(2); }
-            else { types.Remove(2); types.Remove(7); }
+            else { types.Remove(2); if (area is not true) types.Remove(7); }
         }
         var plan = ManaStaffHitPlan(player, SkillHitPlan.ForSkill(skills, gem.Effect, gem.Level, gem.Quality), gem.Stats);
         if (gem.CapturedSpellBase is { } capturedBase && plan.Kind == SkillHitKind.Spell)

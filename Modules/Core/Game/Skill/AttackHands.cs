@@ -147,11 +147,18 @@ public static partial class Game
     public static (bool Main, bool Off) HandsFit(Player player, int effect, IReadOnlyDictionary<uint, int> skillStats)
     {
         var main = ActiveMainHand(player);
-        if (WeaponIn(player, main) is null || main?.Type is not { } mainType) return (true, false);
-        var off = OffHandForAttack(main, ActiveOffHand(player), ItemsFor(player));
         int Own(string name) => Stats.Key(name) is uint key ? skillStats.GetValueOrDefault(key) : 0;
         var allowed = SkillsFor(player).WeaponRestrictions(effect);
         var mods = ItemsFor(player).Mods;
+        if (WeaponIn(player, main) is null || main?.Type is not { } mainType)
+        {
+            var soloOff = ActiveOffHand(player);
+            if (soloOff?.Type is { } soloOffType && SkillsFor(player).WeaponBase(soloOffType.Row) is not null)
+                return (false, AttackHands.Fits(soloOffType.Class, soloOffType.ClassRow, allowed, Own,
+                    WeaponIdentity.AllOneHandMelee(soloOff.Value.Item, mods)));
+            return (true, false);
+        }
+        var off = OffHandForAttack(main, ActiveOffHand(player), ItemsFor(player));
         bool mainFits = AttackHands.Fits(mainType.Class, mainType.ClassRow, allowed, Own,
             WeaponIdentity.AllOneHandMelee(main.Value.Item, mods));
         bool offFits = off?.Type is { } offType && SkillsFor(player).WeaponBase(offType.Row) is not null
