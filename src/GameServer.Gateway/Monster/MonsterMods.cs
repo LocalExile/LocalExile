@@ -80,9 +80,9 @@ public sealed class MonsterModEffects
     /// Game.exe (0x141e77eef) gives every monster weapon a 500 permyriad (5.00%) base critical strike chance.</summary>
     public const int CriticalMultiplier = 130, DefaultBaseCriticalChance = 500;
 
-    /// <summary>Monster.ot's <c>maximum_physical_damage_reduction_%</c> (75) for flat PDR, 90% total combined PDR with
-    /// armour (3.16+), and <c>base_maximum_all_resistances_%</c> (75).</summary>
-    public const int MaxPhysicalReduction = 75, MaxTotalPhysicalReduction = 90, MaxResistance = 75;
+    /// <summary>Monster.ot's <c>maximum_physical_damage_reduction_%</c> (75) for both flat PDR and total combined PDR
+    /// with armour, and <c>base_maximum_all_resistances_%</c> (75).</summary>
+    public const int MaxPhysicalReduction = 75, MaxTotalPhysicalReduction = 75, MaxResistance = 75;
 
     /// <summary>The highest block and spell block chance a monster can have: Monster.ot's <c>maximum_block_%</c> and
     /// <c>base_maximum_spell_block_%</c> (both 75).</summary>
@@ -245,33 +245,33 @@ public sealed class MonsterModEffects
         return factor;
     }
 
+    /// <summary>PoE's monster physical-to-elemental conversion more-damage multiplier: 0% up to level 20, +5% per level
+    /// from 21, capped at 300% more (4.0×) at level 80+. Applies only to Fire/Cold/Lightning converted from Physical
+    /// by the monster's own stats/skills (never unconverted physical, chaos, gain-as-extra, base elemental, or
+    /// player-caused conversion).</summary>
+    public static double PhysicalToElementalConversionFactor(int level) =>
+        level <= 20 ? 1.0 : 1.0 + Math.Min(60, level - 20) * 0.05;
+
     /// <summary>The monster's hit before the player's defences: each base damage component raised by damage_+% (and
     /// physical_damage_+% on physical), by the rarity's monster_rarity_damage_+%_final (more) and lowered by
     /// monster_rarity_attack_cast_speed_+%_and_damage_-%_final and species fixup/level-conditional less-damage stats,
     /// rounded and at least 1 as the rarity's hit always was (Hillock at level 1: 6.6–12.3 → 7–12); then physical
-    /// conversion / "gain as extra" stats add their types (fire, cold or lightning from physical, chaos from the
-    /// non-chaos part), rounded.</summary>
+    /// conversion / "gain as extra" stats add their types (with PoE's level-scaled conversion multiplier on
+    /// physical converted to fire/cold/lightning), rounded.</summary>
     public DamagePacket Hit(DamagePacket baseHit) => Hit(baseHit, 0);
 
     public DamagePacket Hit(DamagePacket baseHit, int level) => Hit(baseHit, level, skillPhysicalToCold: 0);
 
-    public DamagePacket Hit(DamagePacket baseHit, int level, int skillPhysicalToCold)
+    public DamagePacket Hit(DamagePacket baseHit, int level, int skillPhysicalToCold) =>
+        Hit(baseHit, level, skillPhysicalToFire: 0, skillPhysicalToCold, skillPhysicalToLightning: 0);
+
+    public DamagePacket Hit(DamagePacket baseHit, int level, int skillPhysicalToFire, int skillPhysicalToCold, int skillPhysicalToLightning)
     {
         double more = (1 + this[Stat.MonsterRarityDamagePlusPctFinal] / 100.0)
             * (1 + this[MonsterModCatalog.MapHiddenDamageStat] / 100.0) * More(_moreDamage)
             * (1 - this[Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal] / 100.0)
             * Math.Max(0, 1 - this[Stat.MonsterBaseTypeAttackCastSpeedPlusPctAndDamageMinusPctFinal] / 100.0)
             * (level is > 0 and <= 33 ? Math.Max(0, 1 + this[Stat.Level33OrLowerDamagePlusPctFinal] / 100.0) : 1.0);
-        var conversion = new DamageConversion()
-            .AddSkill(DamageType.Physical, DamageType.Cold, skillPhysicalToCold)
-            .Add(DamageType.Physical, DamageType.Fire, this[Stat.BasePhysicalDamagePctToConvertToFire])
-            .Add(DamageType.Physical, DamageType.Cold, this[Stat.BasePhysicalDamagePctToConvertToCold])
-            .Add(DamageType.Physical, DamageType.Lightning, this[Stat.BasePhysicalDamagePctToConvertToLightning])
-            .Add(DamageType.Physical, DamageType.Chaos, this[Stat.BasePhysicalDamagePctToConvertToChaos])
-            .AddGain(DamageType.Physical, DamageType.Fire, this[Stat.PhysicalDamagePctToAddAsFire])
-            .AddGain(DamageType.Physical, DamageType.Cold, this[Stat.PhysicalDamagePctToAddAsCold])
-            .AddGain(DamageType.Physical, DamageType.Lightning, this[Stat.PhysicalDamagePctToAddAsLightning])
-            .AddGain(DamageType.Physical, DamageType.Chaos, this[Stat.PhysicalDamagePctToAddAsChaos]);
         var scaled = DamagePacket.Empty;
         foreach (var (type, range) in baseHit.Components)
         {
@@ -279,7 +279,66 @@ public sealed class MonsterModEffects
             double factor = (1 + (this[Stat.DamagePlusPct] + (type == DamageType.Physical ? this[Stat.PhysicalDamagePlusPct] : 0)) / 100.0) * more;
             scaled = scaled.Add(type, new(Math.Max(1, Math.Round(range.Min * factor)), Math.Max(1, Math.Round(range.Max * factor))));
         }
-        var hit = scaled.Convert(conversion).Round();
+        int convFire = this[Stat.BasePhysicalDamagePctToConvertToFire];
+        int convCold = this[Stat.BasePhysicalDamagePctToConvertToCold];
+        int convLightning = this[Stat.BasePhysicalDamagePctToConvertToLightning];
+        int convChaos = this[Stat.BasePhysicalDamagePctToConvertToChaos];
+        int gainFire = this[Stat.PhysicalDamagePctToAddAsFire];
+        int gainCold = this[Stat.PhysicalDamagePctToAddAsCold];
+        int gainLightning = this[Stat.PhysicalDamagePctToAddAsLightning];
+        int gainChaos = this[Stat.PhysicalDamagePctToAddAsChaos];
+        bool hasPhysToEleConv = skillPhysicalToFire > 0 || skillPhysicalToCold > 0 || skillPhysicalToLightning > 0
+            || convFire > 0 || convCold > 0 || convLightning > 0;
+        bool hasAnyConvOrGain = hasPhysToEleConv || convChaos > 0
+            || gainFire > 0 || gainCold > 0 || gainLightning > 0 || gainChaos > 0;
+        DamagePacket hit;
+        if (!hasAnyConvOrGain)
+        {
+            hit = scaled.Round();
+        }
+        else
+        {
+            double convEleFactor = PhysicalToElementalConversionFactor(level);
+            var physRange = scaled[DamageType.Physical];
+            if (convEleFactor > 1.0 && hasPhysToEleConv && physRange.Max > 0)
+            {
+                var convertOnly = new DamageConversion()
+                    .AddSkill(DamageType.Physical, DamageType.Fire, skillPhysicalToFire)
+                    .AddSkill(DamageType.Physical, DamageType.Cold, skillPhysicalToCold)
+                    .AddSkill(DamageType.Physical, DamageType.Lightning, skillPhysicalToLightning)
+                    .Add(DamageType.Physical, DamageType.Fire, convFire)
+                    .Add(DamageType.Physical, DamageType.Cold, convCold)
+                    .Add(DamageType.Physical, DamageType.Lightning, convLightning)
+                    .Add(DamageType.Physical, DamageType.Chaos, convChaos);
+                var converted = DamagePacket.Of(DamageType.Physical, physRange.Min, physRange.Max).Convert(convertOnly);
+                var combined = DamagePacket.Empty;
+                foreach (var (type, range) in converted.Components)
+                    combined = combined.Add(type, GameServer.Core.World.DamageTypes.IsElemental(type) ? range.Scale(convEleFactor) : range);
+                foreach (var (type, range) in scaled.Components)
+                    if (type != DamageType.Physical) combined = combined.Add(type, range);
+                if (gainFire > 0) combined = combined.Add(DamageType.Fire, physRange.Scale(gainFire / 100.0));
+                if (gainCold > 0) combined = combined.Add(DamageType.Cold, physRange.Scale(gainCold / 100.0));
+                if (gainLightning > 0) combined = combined.Add(DamageType.Lightning, physRange.Scale(gainLightning / 100.0));
+                if (gainChaos > 0) combined = combined.Add(DamageType.Chaos, physRange.Scale(gainChaos / 100.0));
+                hit = combined.Round();
+            }
+            else
+            {
+                var conversion = new DamageConversion()
+                    .AddSkill(DamageType.Physical, DamageType.Fire, skillPhysicalToFire)
+                    .AddSkill(DamageType.Physical, DamageType.Cold, skillPhysicalToCold)
+                    .AddSkill(DamageType.Physical, DamageType.Lightning, skillPhysicalToLightning)
+                    .Add(DamageType.Physical, DamageType.Fire, convFire)
+                    .Add(DamageType.Physical, DamageType.Cold, convCold)
+                    .Add(DamageType.Physical, DamageType.Lightning, convLightning)
+                    .Add(DamageType.Physical, DamageType.Chaos, convChaos)
+                    .AddGain(DamageType.Physical, DamageType.Fire, gainFire)
+                    .AddGain(DamageType.Physical, DamageType.Cold, gainCold)
+                    .AddGain(DamageType.Physical, DamageType.Lightning, gainLightning)
+                    .AddGain(DamageType.Physical, DamageType.Chaos, gainChaos);
+                hit = scaled.Convert(conversion).Round();
+            }
+        }
         int chaos = this[Stat.NonChaosDamageToAddAsChaosDamagePct];
         if (chaos <= 0) return hit;
         double minChaos = 0, maxChaos = 0;

@@ -849,8 +849,11 @@ public static partial class Game
             : KingInMists.IsBoss3(variety) ? KingInMists.Boss3AttackSkill
             : summon is null && !kingActor && effect >= 0 && catalog.ActionHash(effect) is ushort hash ? (ushort)(hash & 0x3fff)
             : SkillCatalog.FirstSkillId;
+        int skillPhysicalToFire = NativeMonsterStat(nativeStats, Stat.SkillPhysicalDamagePctToConvertToFire);
         int skillPhysicalToCold = NativeMonsterStat(nativeStats, Stat.SkillPhysicalDamagePctToConvertToCold);
-        var attack = new MonsterAttack(skillId, attackSeconds, reach, mods.Effects.Hit(baseDamage, level, skillPhysicalToCold))
+        int skillPhysicalToLightning = NativeMonsterStat(nativeStats, Stat.SkillPhysicalDamagePctToConvertToLightning);
+        var attack = new MonsterAttack(skillId, attackSeconds, reach,
+            mods.Effects.Hit(baseDamage, level, skillPhysicalToFire, skillPhysicalToCold, skillPhysicalToLightning))
         {
             Spell = spell,
             DamageMoreVsBurning = NativeMonsterStat(nativeStats, Stat.FlameWhipDamagePlusPctFinalVsBurningEnemies),
