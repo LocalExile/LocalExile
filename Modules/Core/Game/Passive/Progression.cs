@@ -139,6 +139,9 @@ public static partial class Game
         // The cluster jewel nodes are the client's own layout ids, so they come back only as far as the socketed
         // jewels still have room for them; with no cluster jewel they are dropped rather than listed for nodes the
         // client cannot resolve.
+        // A jewel socketed in another cluster jewel counts only while its parent's socket node is allocated, so the
+        // budget is measured against the saved ids.
+        player.Character.ClusterPassives = [.. save?.ClusterPassives ?? []];
         int clusterBudget = ClusterNodeBudget(player);
         player.Character.ClusterPassives = clusterBudget > 0 ? [.. (save?.ClusterPassives ?? []).Take(clusterBudget)] : [];
         player.Character.Experience = save?.Experience ?? CharacterStats.ExperienceFor(level);
