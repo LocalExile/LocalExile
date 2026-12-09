@@ -254,12 +254,14 @@ public static partial class Game
         public long ItemExtraModsRevision { get; init; }
         public long SkillHooksRevision { get; init; }
         public int SeismicSlamArea { get; init; }
+        public (double More, ushort Skill) LyciaPanel { get; init; }
 
         public static SkillSnapshotInputs Capture(Player player, IReadOnlyDictionary<uint, int> stats) =>
             new(new Dictionary<uint, int>(stats), [.. ItemsOf(player).EquipmentSnapshot().Select(e => e.Item)],
                 new(CharacterSaves.SkillCosmetics(CharacterName(player))), player.Pools, player.PlayerLife, player.Connection.LockstepClient)
             { LifeStatus = LifeState.Of(player, stats), Stance = player.Stance, RecoveryWaivesManaCost = RecoveryFlaskWaivesManaCost(player), ItemExtraModsRevision = GameEvents.ItemExtraMods.Revision,
-              SkillHooksRevision = GameHooks.SkillHooksRevision, SeismicSlamArea = Game.SeismicSlamArea(player) };
+              SkillHooksRevision = GameHooks.SkillHooksRevision, SeismicSlamArea = Game.SeismicSlamArea(player),
+              LyciaPanel = LyciaPanelState(player) };
 
         public bool Matches(Player player, IReadOnlyDictionary<uint, int> stats)
         {
@@ -267,6 +269,7 @@ public static partial class Game
                 || LifeStatus != LifeState.Of(player, stats) || RecoveryWaivesManaCost != RecoveryFlaskWaivesManaCost(player)
                 || ItemExtraModsRevision != GameEvents.ItemExtraMods.Revision || SkillHooksRevision != GameHooks.SkillHooksRevision
                 || SeismicSlamArea != Game.SeismicSlamArea(player)
+                || LyciaPanel != LyciaPanelState(player)
                 || Stats.Count != stats.Count
                 || Stats.Any(kv => !stats.TryGetValue(kv.Key, out int value) || value != kv.Value)) return false;
             var equipment = ItemsOf(player).EquipmentSnapshot().Select(e => e.Item).ToArray();

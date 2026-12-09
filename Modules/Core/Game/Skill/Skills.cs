@@ -777,7 +777,7 @@ public static partial class Game
                     chilled: false, lowLife: false, fullLife: false, lifetap: false,
                     powerCharges: StandardChargeCount(player, ChargeType.Power),
                     enduranceCharges: StandardChargeCount(player, ChargeType.Endurance));
-                double hitMore = bloodMore * chargeMore;
+                double hitMore = bloodMore * chargeMore * LyciaPanelMore(player, id, effect, supported);
                 var inputs = SupportedHitInputsFor(player, id, weapon: shieldWeapon);
                 SupportedHitInputs? offInputs = null;
                 if (inputs is not null && hitMore != 1) inputs = inputs with { Raw = inputs.Raw.Scale(hitMore) };

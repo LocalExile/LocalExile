@@ -37,6 +37,7 @@ public static partial class Game
     {
         internal LyciaEmpowerment? LyciaSpells;
         internal LyciaChannel? LyciaChannel;
+        internal (double More, ushort Skill) PresentedLyciaPanel = (1, 0);
     }
 
     static void StartPactOfLycia(ProjectileSession session, ushort skill, SupportedGem source)
@@ -48,6 +49,7 @@ public static partial class Game
             Math.Max(0, 1 + source.Stats.GetValueOrDefault(Stat.PactSkillGrantDamagePlusPctFinalToExertedSkills) / 100d));
         session.LyciaSpells = pact;
         ShowLyciaEmpowerment(session, pact, now, keepInstance: false);
+        RefreshLyciaPanel(session);
         session.ScheduleContact(pact.Ends, () => session.LyciaSpells == pact, () => ClearLyciaEmpowerment(session));
     }
 
@@ -60,6 +62,40 @@ public static partial class Game
         if (session.LyciaSpells is null) return;
         session.LyciaSpells = null;
         session.Player.Area.Buffs.Clear(session.Player.Id, EmpoweredSpellsRow, session.Player.Id, tag: LyciaEmpowermentTag);
+        RefreshLyciaPanel(session);
+    }
+
+    /// <summary>What the skill panel shows of the pact: its damage multiplier (1: none) and the one skill that has it,
+    /// 0 for every channelling spell it can still empower.</summary>
+    internal static (double More, ushort Skill) LyciaPanelState(Player player) =>
+        player.ProjectileRuntime is not ProjectileSession { Active: true } session ? (1, (ushort)0)
+        : session.LyciaSpells is { } pact ? (pact.DamageMore, (ushort)0)
+        : session.LyciaChannel is { } channel ? (channel.Pact.DamageMore, channel.Skill) : (1, (ushort)0);
+
+    /// <summary>The pact's more damage on a skill's panel rows (GemSkills): the client derives none of them itself.</summary>
+    static double LyciaPanelMore(Player player, ushort id, int effect, SupportedGem source)
+    {
+        var (more, skill) = LyciaPanelState(player);
+        if (more == 1 || skill != 0) return skill == id ? more : 1;
+        return SkillsFor(player).IsChannelled(effect) && LyciaCanEmpower(player, id, effect, source) ? more : 1;
+    }
+
+    static bool LyciaCanEmpower(Player player, ushort id, int effect, SupportedGem source)
+    {
+        var skills = SkillsFor(player);
+        return skills.IsSpell(effect) && !skills.IsVaal(effect) && !skills.IsBrand(effect)
+            && PlacedKind(source) == (false, false) && !IsTotemSkill(player, id) && TriggerOnlyReason(player, source) is null;
+    }
+
+    // A skill-list refresh can replace the skill the Lockstep client is channelling, so an empowered channel keeps its
+    // rows until it ends.
+    static void RefreshLyciaPanel(ProjectileSession session)
+    {
+        if (session.LyciaChannel is not null) return;
+        var state = LyciaPanelState(session.Player);
+        if (state == session.PresentedLyciaPanel) return;
+        session.PresentedLyciaPanel = state;
+        session.Enqueue(() => SendSkills(session.Player));
     }
 
     static LyciaChannel? StartLyciaChannel(Player player, ushort skill, int effect, int action, int generation,
@@ -81,7 +117,7 @@ public static partial class Game
                 return null;
             }
             var source = SupportedSkill(player, skill);
-            if (PlacedKind(source) != (false, false) || IsTotemSkill(player, skill) || TriggerOnlyReason(player, source) is not null)
+            if (!LyciaCanEmpower(player, skill, effect, source))
                 return null;
 
             var identity = PlayerInventories.GemIdentity(pact.Source.SourceGem!);
@@ -141,6 +177,7 @@ public static partial class Game
     {
         if (session.LyciaChannel != channel) return;
         session.LyciaChannel = null;
+        RefreshLyciaPanel(session);
         if (!LyciaBoltCurrent(session, channel)) return;
         long start = Math.Max(at, session.Runtime.Now);
         for (int i = 1; i <= channel.Strikes; i++)

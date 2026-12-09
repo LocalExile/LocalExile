@@ -654,7 +654,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Pact casts grant timed Afflictions. Unholy Accomplice grants Boons in their place and improves Pact casting and
   recovery speed. K'Tash empowers the next damaging Vaal spell, reducing its soul gain prevention and refunding its
   spent souls. Lycia empowers the next three hand-cast channelling spells and triggers Heaven's Scourge during the
-  channel and again on release.
+  channel and again on release; the skill panel shows its more damage while it lasts.
 - Beidat empowers eligible non-Vaal, non-Brand hand-cast spells with radial projectiles, spiral areas or additional
   beam chains and increases the corresponding hit and ailment damage.
 - Bow and wand attack gems without a projectile row (Frenzy, Puncture, Power Siphon) fire the held weapon's
