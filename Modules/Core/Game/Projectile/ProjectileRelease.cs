@@ -929,8 +929,6 @@ public static partial class Game
             {
                 DotProfileMore = shot.DotProfileMore * totemDotMore,
                 Soulrend = shot.Soulrend is { } sr ? sr with { DamagePerSecond = sr.DamagePerSecond * totemDotMore } : null,
-                // Pending casts still require their source; released projectiles live with the area session.
-                Leech = new(DamagePacket.Empty, DamagePacket.Empty, DamagePacket.Empty),
             };
         }
         if (hitAndAilmentMore != 1) shot = shot.ScaleHitAndAilmentDamage(hitAndAilmentMore);

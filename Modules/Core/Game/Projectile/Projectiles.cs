@@ -1413,12 +1413,15 @@ public static partial class Game
             int chaosDamage = MonsterHitChaosDamage(target, mitigated, shot.Spell, at, damage, takenRules);
             bool immune = target.Invulnerable;
             DamagePacket? taken = null;
-            double totemPhysicalLeech = shot.FromTotem && !immune && directDamage > 0
-                && shot.SkillStats.GetValueOrDefault(Stat.DamageCannotBeReflectedOrLeechIfUsedByOtherObject) == 0
+            bool canTotemLeech = shot.FromTotem && !immune && directDamage > 0
+                && shot.SkillStats.GetValueOrDefault(Stat.DamageCannotBeReflectedOrLeechIfUsedByOtherObject) == 0;
+            double totemPhysicalLeech = canTotemLeech
                 ? TotemPhysicalAttackLeechRate(target, mitigated, !shot.Spell, at, takenRules, player) : 0;
             if (shot.FromMine)
                 LeechPlacedMineHitLocked(Player, target, mitigated, shot.Spell, damage, at, player, contact.Target.Id, takenRules);
-            else if (!shot.FromTrapOrMine)
+            else if (canTotemLeech)
+                taken = MonsterTakenComponents(target, mitigated, shot.Spell, at, takenRules);
+            else if (!shot.FromTrapOrMine && !shot.FromTotem)
             {
                 taken = MonsterTakenComponents(target, mitigated, shot.Spell, at, takenRules);
                 LeechOnHitTargetLocked(Player, target, taken, damage,
@@ -1448,7 +1451,13 @@ public static partial class Game
                 breakdown: taken ?? mitigated, impaleBonus: damage - directDamage);
             if (hit is null) return ProjectileHitResult.Miss;
             ApplyFlameWallBurn(contact, target, Player.Area);
-            if (shot.FromTotem && !immune) LeechFromTotemHitLocked(Player, target, directDamage, at, player, totemPhysicalLeech);
+            if (shot.FromTotem && !immune)
+            {
+                LeechFromTotemHitLocked(Player, target, directDamage, at, player, totemPhysicalLeech);
+                if (canTotemLeech && taken is { } totemTaken)
+                    GrantTotemSelfLeechLocked(Player, FindTotemById(Player, contact.Projectile.Use.Emitter.Id),
+                        target, totemTaken, directDamage, lifeBefore, critical, shot.Leech, at);
+            }
             if (!immune) steel?.Targets.Add(contact.Target);
             if (canGainResonance && !immune && (hit.Value.Life < lifeBefore || MonsterEnergyShieldOf(target).Current < shieldBefore))
                 RecordResonanceHitLocked(Player, target, shot.SkillStats, rolled, at);
@@ -1513,7 +1522,7 @@ public static partial class Game
                 CaptureAttackKillExplosionLocked(target, player, wand: shot.WeaponClass == "Wand");
             if (ownHit && !immune && target.Hostile)
             {
-                ApplyMonsterReflectToPlayerLocked(Player, contact.Target.Id, target, taken!, directDamage, critical, at, player, shot.SkillStats);
+                ApplyMonsterReflectToPlayerLocked(Player, contact.Target.Id, target, taken!, directDamage, critical, at, player, shot.SkillStats, spell: shot.Spell);
                 if (!shot.Spell && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect)))
                     ReflectAttackSelfHitLocked(Player, player, at, shot.SkillStats, critical);
             }

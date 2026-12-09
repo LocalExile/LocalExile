@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net.Sockets;
 using System.Text.Json;
 using GameServer.Core;
@@ -1287,6 +1288,121 @@ public static partial class Game
         return changed;
     }
 
+    sealed record CarriedTemporarySummon(SummonCatalog.Definition Definition, ushort Source, string Variety,
+        double Life, double RemainingSeconds, double SummonedAt,
+        Dictionary<byte, Item>? Equipment, GolemState.MinionResourceSnapshot? Resources,
+        uint? Host, int? Socket, Dictionary<uint, int>? RetainedSkillStats);
+    sealed record TemporarySummonTransfer(string Character, DateTime At, CarriedTemporarySummon[] Minions);
+
+    static readonly ConcurrentDictionary<uint, TemporarySummonTransfer> CarriedTemporarySummons = new();
+
+    /// <summary>Whether an area is a combat zone that allows temporary following minions to carry across transitions
+    /// (excludes towns, hideouts, and non-combat hubs such as Kingsmarch, Menagerie, Delve Hub, Rogue Harbour, Sanctum
+    /// Foyer, Monastery of the Keepers, and Aspirants' Plaza).</summary>
+    public static bool IsCombatAreaForTemporaryMinions(ushort areaHash, string? areaId = null)
+    {
+        if (WaypointCatalog.Areas.IsTown(areaHash) || HideoutCatalog.ByArea(areaHash) is not null)
+            return false;
+        string? id = areaId ?? AreaTransitionCatalog.IdOf(areaHash);
+        return id is not (WaypointCatalog.DelveHub or WaypointCatalog.MenagerieHub or WaypointCatalog.SanctumHub
+            or WaypointCatalog.Kingsmarch or WaypointCatalog.HeistHub or WaypointCatalog.ChayulaHub
+            or WaypointCatalog.LabyrinthPlaza);
+    }
+
+    /// <summary>Whether a living summoned minion is a temporary following minion eligible to carry across a combat
+    /// area transition (PoE 3.28.0 Hotfix 4 / 3.29: temporary minions that follow the player persist between combat
+    /// areas with remaining duration, excluding permanent minions, stationary/non-following minions such as ordinary
+    /// Skeletons, SRS, and Mirror/Blink Arrow clones, auto-managed Harbingers, and Spectre child minions).</summary>
+    public static bool IsCarryableTemporaryMinion(SummonCatalog.Definition? definition, GolemState.Golem fighter,
+        double until, double now) =>
+        definition is { Persistent: false, Follows: true }
+        && definition.Family != ItemHarbingerFamily
+        && definition.Id != "RaiseZombieAltY"
+        && fighter.Monster is { Dead: false, Life: > 0, SummonerId: 0 }
+        && double.IsFinite(until) && until > now;
+
+    /// <summary>Captures eligible temporary following minions on departure from a combat area to another combat area,
+    /// discarding buffs and stolen modifiers while preserving remaining duration.</summary>
+    public static void CarryTemporarySummons(Player player, uint ticket)
+    {
+        if (player.Closed || player.PlayerLife == 0) return;
+        foreach (var (old, entry) in CarriedTemporarySummons)
+            if (DateTime.UtcNow - entry.At > TimeSpan.FromMinutes(5)) CarriedTemporarySummons.TryRemove(old, out _);
+        if (InTown(player) || !IsCombatAreaForTemporaryMinions(player.Layout.Hash, player.Layout.Id))
+            return;
+        if (player.TransferredTo is (ushort destinationArea, _)
+            && !IsCombatAreaForTemporaryMinions(destinationArea))
+            return;
+        var state = player.Summons;
+        if (state.Fighters.Count == 0) return;
+        double now = AreaTime(player);
+        List<CarriedTemporarySummon>? carried = null;
+        foreach (var (id, fighter) in state.Fighters)
+        {
+            if (!state.Definitions.TryGetValue(id, out var definition)
+                || !state.Until.TryGetValue(id, out double until)
+                || !IsCarryableTemporaryMinion(definition, fighter, until, now))
+                continue;
+            double remaining = until - now;
+            if (remaining <= 0) continue;
+            var gem = SupportedSkill(player, fighter.Source);
+            uint? host = null;
+            int? socket = null;
+            if (gem.WornGrant is { } grant)
+            {
+                host = grant.Host;
+                socket = grant.Socket;
+            }
+            else if (gem.SourceGem is not null)
+            {
+                object sourceId = PlayerInventories.GemIdentity(gem.SourceGem);
+                var place = ItemsOf(player).SocketedGemPlaces().FirstOrDefault(p =>
+                    ReferenceEquals(PlayerInventories.GemIdentity(p.Gem), sourceId));
+                if (place.ItemId != 0)
+                {
+                    host = place.ItemId;
+                    socket = place.Socket;
+                }
+            }
+            string variety = fighter.Monster.Variety?.Id ?? definition.Variety;
+            (carried ??= []).Add(new(definition, fighter.Source, variety, SavedLifeFraction(fighter.Monster),
+                remaining, fighter.SummonedAt,
+                fighter.Equipment.Count > 0 ? new Dictionary<byte, Item>(fighter.Equipment) : null,
+                CaptureResources(fighter, now), host, socket,
+                fighter.RetainedSkillStats.Count > 0 ? new Dictionary<uint, int>(fighter.RetainedSkillStats) : null));
+        }
+        if (carried is not { Count: > 0 }) return;
+        carried.Sort((a, b) => a.SummonedAt.CompareTo(b.SummonedAt));
+        CarriedTemporarySummons[ticket] = new(CharacterName(player), DateTime.UtcNow, [.. carried]);
+    }
+
+    static void DiscardCarriedTemporarySummons(uint ticket) => CarriedTemporarySummons.TryRemove(ticket, out _);
+
+    static async Task RestoreCarriedTemporarySummons(Player player)
+    {
+        if (!CarriedTemporarySummons.TryGetValue(player.Ticket, out var entry)
+            || entry.Character != CharacterName(player))
+            return;
+        if (!CarriedTemporarySummons.TryRemove(new KeyValuePair<uint, TemporarySummonTransfer>(player.Ticket, entry)))
+            return;
+        if (DateTime.UtcNow - entry.At > TimeSpan.FromMinutes(5)
+            || InTown(player) || !IsCombatAreaForTemporaryMinions(player.Layout.Hash, player.Layout.Id))
+            return;
+        foreach (var carried in entry.Minions)
+        {
+            if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0) break;
+            ushort source = RestoredMinionSource(player, carried.Definition.Id, carried.Source, carried.Host, carried.Socket);
+            if (source == 0) continue;
+            int bodySize = Monsters.Find(carried.Variety) is { } v ? Math.Clamp(v.ObjectSize - 1, 0, 127) : 1;
+            // Drop buffs (arrival: true, remaining != null suppresses Fresh Meat) and drop stolen mods/rarity.
+            await SummonFighterCore(player, source, carried.Definition, NextToPlayer(player, bodySize),
+                restoredVariety: carried.Variety, life: carried.Life, restoredEquipment: carried.Equipment,
+                remaining: carried.RemainingSeconds, resources: carried.Resources,
+                inheritedMods: null, rarity: MonsterRarity.Normal, retainedStats: carried.RetainedSkillStats,
+                arrival: true);
+        }
+    }
+
     static async Task<bool> TryRestoreSummons(Player player, SummonedMinions state)
     {
         var guard = SummonRestoreGuards.GetOrCreateValue(state);
@@ -1355,7 +1471,11 @@ public static partial class Game
                 guard.Retries = 0;
             }
             if (!transientAbort && CurrentGameWork && !player.Closed && !player.LeavingArea)
-                state.Restored = true;
+            {
+                await RestoreCarriedTemporarySummons(player);
+                if (CurrentGameWork && !player.Closed && !player.LeavingArea)
+                    state.Restored = true;
+            }
         }
         finally { guard.Restoring = false; }
         return state.Restored;
@@ -1368,7 +1488,11 @@ public static partial class Game
         var state = player.Summons;
         EnsureSpectreBankLoaded(player);
         // Persistent summons are suppressed in Town; keep Restored = false so SaveSummons on leaving Town never wipes them.
-        if (InTown(player)) return;
+        if (InTown(player))
+        {
+            DiscardCarriedTemporarySummons(player.Ticket);
+            return;
+        }
         await HitSummonsTick(player, now);
         await GuardianWeaponsTick(player);
         await SpectreChildrenTick(player);

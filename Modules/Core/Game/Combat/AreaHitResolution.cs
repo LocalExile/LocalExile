@@ -992,7 +992,7 @@ public static partial class Game
                     HallowOnMeleeHit(player, m, skillStats, at, playerStats);
                     ExcommunicateOnMeleeHit(player, m, skillStats, at);
                 }
-                ApplyMonsterReflectToPlayerLocked(player, id, m, taken, directDamage, critical, at, playerStats, skillStats);
+                ApplyMonsterReflectToPlayerLocked(player, id, m, taken, directDamage, critical, at, playerStats, skillStats, spell: state.Spell);
                 if (snap.IsAttackSkill && m.Hostile && !m.Invulnerable)
                     ReflectAttackSelfHitLocked(player, playerStats, at, skillStats, critical);
             }
