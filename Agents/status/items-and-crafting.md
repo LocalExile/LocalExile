@@ -43,7 +43,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Retail 3.29 loot parity, checked live (maps, strongboxes, chests, party, Valdo, T17): separate player, area, party
   and monster quantity/rarity buckets, over-level penalty, tiered unique pools, boss pools and future league reward
-  pools; party allocation modes (0x99, 0x2bb owner).
+  pools; party allocation modes (0x99, 0x2bb owner). Non-unique map drops are reserved for the map opener while
+  they are in the instance, including in Free for All.
   Docs: [drop data](../docs/dev/drop-data-schema.md).
 - Voidbringer loses mana after a successful skill use, independently of the skill cost.
 - Equipped jewel, weapon and flask modifiers affect qualifying hits, projectiles and recovery.
