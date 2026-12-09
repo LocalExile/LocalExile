@@ -165,6 +165,22 @@ public static class Charges
         public int Effective(ChargeType type, Limits limits) =>
             Math.Clamp(Math.Max(held[(int)type], limits.Minimum), 0, Math.Max(0, limits.Maximum));
 
+        /// <summary>When a type's minimum decreases (e.g. swapping out or unequipping a minimum-charges item),
+        /// converts the previously held minimum charges into timed held charges clamped to the new maximum.</summary>
+        public bool PreserveDroppedMinimum(ChargeType type, Limits previous, Limits current, double now)
+        {
+            if (current.Minimum >= previous.Minimum) return false;
+            int i = (int)type;
+            int liveHeld = held[i] > 0 && now < expiresAt[i] ? held[i] : 0;
+            int before = Math.Clamp(Math.Max(liveHeld, previous.Minimum), 0, Math.Max(0, previous.Maximum));
+            int preserved = Math.Clamp(before, 0, Math.Max(0, current.Maximum));
+            if (liveHeld >= preserved) return false;
+            held[i] = preserved;
+            double deadline = now + current.DurationMs / 1000.0 / expiryRate;
+            expiresAt[i] = liveHeld > 0 && double.IsFinite(expiresAt[i]) ? Math.Max(expiresAt[i], deadline) : deadline;
+            return true;
+        }
+
         /// <summary>
         /// Gains <paramref name="count"/> charges of a type at <paramref name="now"/>: added on top of the charges the
         /// character has (the minimum ones count), up to the maximum, and the duration of all of them starts again, at the

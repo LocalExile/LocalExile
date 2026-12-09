@@ -42,8 +42,8 @@ public static partial class Game
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, VaalRefreshCache> VaalRefreshCaches = new();
 
-    // Reconcile before an await as well as at the send gate: a queued removal must lose its balance even if readded
-    // before publication. Requirements/inactive equipment are refreshed by the normal character stat seam.
+    // Reconcile before an await as well as at the send gate so inactive weapon-set or unsocketed Vaal gems immediately
+    // park their stored souls in dormant state (preserving them within the instance without gaining new souls while inactive).
     public static void RefreshVaalSouls(Player player) => RefreshVaalSouls(player, onlyWhenChanged: false);
 
     static void RefreshVaalSouls(Player player, bool onlyWhenChanged)
@@ -259,7 +259,9 @@ public static partial class Game
     static readonly Store<InstanceState, ConcurrentDictionary<string, VaalSoulState.Carried>> InstanceVaalSouls = new();
     static ConcurrentDictionary<string, VaalSoulState.Carried> InstanceVaalSoulsOf(InstanceState instance) =>
         InstanceVaalSouls.GetValue(instance, _ => new ConcurrentDictionary<string, VaalSoulState.Carried>(StringComparer.OrdinalIgnoreCase));
-    static uint SoulTotal(VaalSoulState.Carried state) => state.Budgets.Aggregate(0u, (n, b) => n + b.Current);
+    static uint SoulTotal(VaalSoulState.Carried state) =>
+        state.Budgets.Aggregate(0u, (n, b) => n + b.Current)
+        + (state.Dormant?.Aggregate(0u, (n, d) => n + d.Value) ?? 0u);
 
     // Same transfer policy as Rage: one successful ticket owns the prevention; loading time is frozen, no save schema.
     public static void CarryVaalSouls(Player player, uint ticket)

@@ -65,6 +65,7 @@ public static partial class Game
         {
             RecomputePoolsAndSpeed(player);
             ReconcileBeastCompanionsLocked(player);
+            RefreshVaalSouls(player);
             var plan = PlanGolemBuffsLocked(player, new Dictionary<uint, int>(CharacterPlayerStats(player)));
             foreach (var packet in plan.Packets)
                 player.Minions.OutputQueue.Add(new(packet, "golem owner state after direct source retirement", WorldId: player.Id));

@@ -483,6 +483,9 @@ public static partial class Game
             if (attack is { } swing)
                 player.NextAttackAt = AttackTiming.After(swing.At, player.NextAttackAt, swing.Seconds);
             sideEffects();
+            if (!instant && reserve && !triggered && skillId is ushort nonInstantSkill)
+                RecordNonInstantSkillBusyLocked(player, nonInstantSkill, effect, 0, player.ActionCount,
+                    requestedAt ?? AreaTime(player));
             if (reserve && vaal is not null) CommitVaalUse(player, vaal, vaalAttackDeadline);
             StanceUseReceipt? stance = stancePlan is { } committedPlan && skillId is ushort receiptSkill
                 ? ApplyStancePlanLocked(player, receiptSkill, committedPlan, player.ActionCount, player.ProjectileEpoch)
