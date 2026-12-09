@@ -235,11 +235,13 @@ public static class ExpeditionLore
 
     static async Task OnPlayerEnteredAsync(Player player)
     {
-        // Reset transient proximity on area entry (especially when leaving a Logbook).
-        var view = Views.GetOrCreateValue(player);
-        view.Shown.Clear();
-        view.NearLore = false;
-        view.NextCheckAt = 0;
+        // Reset transient proximity on area entry without allocating per-player state outside lore areas.
+        if (Views.TryGetValue(player, out var view))
+        {
+            view.Shown.Clear();
+            view.NearLore = false;
+            view.NextCheckAt = 0;
+        }
         if (!IsLoreArea(player)) return;
         await EnsureBuiltAndPresentAsync(player);
     }
@@ -433,22 +435,36 @@ public static class ExpeditionLore
                 double dx = mp.X - spot.X, dy = mp.Y - spot.Y;
                 if (dx * dx + dy * dy > PartyShareRadius * PartyShareRadius) continue;
             }
-            await GrantNextLoreToPlayerAsync(member);
-            if (Views.TryGetValue(member, out var view))
-                await UpdateProximityAsync(member, view, now);
+            try
+            {
+                await GrantNextLoreToPlayerAsync(member);
+                if (Views.TryGetValue(member, out var view))
+                    await UpdateProximityAsync(member, view, now);
+            }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
         }
     }
+
+    static readonly ConditionalWeakTable<Player, SemaphoreSlim> GrantGates = new();
 
     /// <summary>Grants the next unfound Kalguuran saga flag (<c>2501..2535</c>) plus <c>ExpeditionPickedUpAncientLore</c> (<c>2542</c>).</summary>
     public static async Task<LoreEntry?> GrantNextLoreToPlayerAsync(Player player)
     {
-        var next = NextUnfoundFor(f => ClientHasQuestFlag(player, f));
+        var gate = GrantGates.GetValue(player, static _ => new SemaphoreSlim(1, 1));
+        LoreEntry? next;
+        await gate.WaitAsync();
+        try
+        {
+            next = NextUnfoundFor(f => ClientHasQuestFlag(player, f));
+            if (next is not null)
+                await SetQuestFlags(player, [next.FoundFlagId, PickedUpLoreFlag]);
+        }
+        finally { gate.Release(); }
         if (next is null)
         {
             await PlayerOf(player).Tell("You examine the Ancient Kalguuran Text. Dannig has already translated all of its passages.");
             return null;
         }
-        await SetQuestFlags(player, [next.FoundFlagId, PickedUpLoreFlag]);
         await PlayerOf(player).Tell($"You recovered Ancient Kalguuran Text: \"{next.Title}\". Bring it to Dannig to translate.");
         Console.WriteLine($"[expedition] lore: {CharacterName(player)} found #{next.Index + 1}/35 ({next.FoundFlagId} - \"{next.Title}\")");
         return next;
@@ -479,6 +495,9 @@ public static class ExpeditionLore
         }
         foreach (var member in members)
             if (!member.Closed && !member.LeavingArea)
-                await SendWorldRecord(member, objectId, packet, note);
+            {
+                try { await SendWorldRecord(member, objectId, packet, note); }
+                catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
+            }
     }
 }

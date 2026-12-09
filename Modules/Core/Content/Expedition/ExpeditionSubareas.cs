@@ -94,8 +94,8 @@ public static class ExpeditionSubareas
 
         public bool OverlapsCircle(int cx, int cy, int radius)
         {
-            int nearX = Math.Clamp(cx, X0, X1);
-            int nearY = Math.Clamp(cy, Y0, Y1);
+            int nearX = Math.Clamp(cx, X0, Math.Max(X0, X1 - 1));
+            int nearY = Math.Clamp(cy, Y0, Math.Max(Y0, Y1 - 1));
             long dx = cx - nearX, dy = cy - nearY;
             return dx * dx + dy * dy <= (long)radius * radius;
         }
@@ -109,6 +109,7 @@ public static class ExpeditionSubareas
         public SubObjKind Kind { get; set; }
         public string Type { get; set; } = "";
         public string ChestType { get; set; } = "";
+        public string Model { get; set; } = "";
         public int X { get; set; }
         public int Y { get; set; }
         public float Rotation { get; set; }
@@ -126,6 +127,7 @@ public static class ExpeditionSubareas
         public string AreaId { get; set; } = "";
         public string AreaName { get; set; } = "";
         public Rect SurfaceRect { get; set; } = new(0, 0, 0, 0);
+        public List<Rect> ObstructedRects { get; set; } = [];
         public Rect SubRect { get; set; } = new(0, 0, 0, 0);
         public uint SurfaceTransitionId { get; set; }
         public uint ReturnTransitionId { get; set; }
@@ -139,7 +141,8 @@ public static class ExpeditionSubareas
     sealed class InstanceSubareas
     {
         [JsonIgnore] public readonly SemaphoreSlim Gate = new(1, 1);
-        public bool Built { get; set; }
+        volatile bool _built;
+        public bool Built { get => _built; set => _built = value; }
         public List<SubareaEntry> Rooms { get; set; } = [];
     }
 
@@ -240,7 +243,29 @@ public static class ExpeditionSubareas
     static void Persist(Player player, InstanceSubareas state)
     {
         if (player.Instance is null) return;
-        player.Instance.ContentState[SaveKey] = JsonSerializer.Serialize(state, Json);
+        // Snapshot Guardians serialization under per-room lock so concurrent OnKill removals cannot throw.
+        var rooms = SnapshotRooms(state);
+        foreach (var r in rooms) Monitor.Enter(r.Guardians);
+        try { player.Instance.ContentState[SaveKey] = JsonSerializer.Serialize(state, Json); }
+        finally
+        {
+            for (int i = rooms.Length - 1; i >= 0; i--) Monitor.Exit(rooms[i].Guardians);
+        }
+    }
+
+    static SubareaEntry[] SnapshotRooms(InstanceSubareas state)
+    {
+        lock (state.Rooms) return [.. state.Rooms];
+    }
+
+    static int GuardianCount(SubareaEntry room)
+    {
+        lock (room.Guardians) return room.Guardians.Count;
+    }
+
+    static void AddGuardian(SubareaEntry room, uint id)
+    {
+        lock (room.Guardians) room.Guardians.Add(id);
     }
 
     /// <summary>Exposes the discovered subterranean rooms for this instance (also consumed by <see cref="ExpeditionBosses"/>).</summary>
@@ -271,6 +296,7 @@ public static class ExpeditionSubareas
         if (level is null) return;
 
         var featureRooms = AreaExits.FeatureRooms(level.Records);
+        var (obstructedBoxes, _, _) = ExpeditionTables.CollectLayoutRegions(player.Layout);
         var transitions = player.Layout.AreaTransitions;
         var usedSurfaceIds = new HashSet<uint>();
         var usedReturnIds = new HashSet<uint>();
@@ -289,23 +315,27 @@ public static class ExpeditionSubareas
                 : (Hash16: (ushort)0, Id: $"ExpeditionSubarea_{fr.SubAreaWorldArea}", Name: "Subterranean Chamber");
 
             uint surfaceId = 0;
-            foreach (var (tid, t) in transitions)
+            foreach (int margin in (ReadOnlySpan<int>)[0, 12])
             {
-                if (usedSurfaceIds.Contains(tid) || !t.LayoutDisabled || !t.TeleportTo.HasValue) continue;
-                if (t.Feature != fr.Feature) continue;
-                if (surfRect.Contains(t.GridX, t.GridY, margin: 12))
+                foreach (var (tid, t) in transitions)
                 {
-                    surfaceId = tid;
-                    usedSurfaceIds.Add(tid);
-                    break;
+                    if (usedSurfaceIds.Contains(tid) || !t.LayoutDisabled || t.TeleportTo is not { } dest) continue;
+                    if (t.Feature != fr.Feature) continue;
+                    if (surfRect.Contains(t.GridX, t.GridY, margin: margin) && subRect.Contains(dest.X, dest.Y, margin: 12))
+                    {
+                        surfaceId = tid;
+                        usedSurfaceIds.Add(tid);
+                        break;
+                    }
                 }
+                if (surfaceId != 0) break;
             }
             if (surfaceId == 0 && meta.Hash16 != 0)
             {
                 foreach (var (tid, t) in transitions)
                 {
-                    if (usedSurfaceIds.Contains(tid) || !t.LayoutDisabled || !t.TeleportTo.HasValue) continue;
-                    if (t.Feature == fr.Feature && t.DestinationHash16 == meta.Hash16)
+                    if (usedSurfaceIds.Contains(tid) || !t.LayoutDisabled || t.TeleportTo is not { } dest) continue;
+                    if (t.Feature == fr.Feature && t.DestinationHash16 == meta.Hash16 && subRect.Contains(dest.X, dest.Y, margin: 12))
                     {
                         surfaceId = tid;
                         usedSurfaceIds.Add(tid);
@@ -317,14 +347,21 @@ public static class ExpeditionSubareas
             uint returnId = 0;
             foreach (var (tid, t) in transitions)
             {
-                if (usedReturnIds.Contains(tid) || t.LayoutDisabled || !t.TeleportTo.HasValue) continue;
+                if (usedReturnIds.Contains(tid) || t.LayoutDisabled || t.TeleportTo is not { } dest) continue;
                 if (t.Feature != fr.Feature) continue;
-                if (subRect.Contains(t.GridX, t.GridY, margin: 12))
+                if (subRect.Contains(t.GridX, t.GridY, margin: 12) && surfRect.Contains(dest.X, dest.Y, margin: 12))
                 {
                     returnId = tid;
                     usedReturnIds.Add(tid);
                     break;
                 }
+            }
+
+            var roomObstructed = new List<Rect>();
+            foreach (var b in obstructedBoxes)
+            {
+                if (b.MinX < sx1 && b.MaxX > sx0 && b.MinY < sy1 && b.MaxY > sy0)
+                    roomObstructed.Add(new Rect(b.MinX, b.MinY, b.MaxX, b.MaxY));
             }
 
             var entry = new SubareaEntry
@@ -336,6 +373,7 @@ public static class ExpeditionSubareas
                 AreaId = meta.Id,
                 AreaName = meta.Name,
                 SurfaceRect = surfRect,
+                ObstructedRects = roomObstructed,
                 SubRect = subRect,
                 SurfaceTransitionId = surfaceId,
                 ReturnTransitionId = returnId,
@@ -351,7 +389,7 @@ public static class ExpeditionSubareas
         var roomObjs = player.Layout.Level?.RoomObjects ?? [];
         var world = player.Instance.World;
 
-        void AddObj(SubObjKind kind, string type, string chestType, int x, int y, float rot, bool unlocked)
+        void AddObj(SubObjKind kind, string type, string chestType, string? model, int x, int y, float rot, bool unlocked)
         {
             entry.Objects.Add(new SubObject
             {
@@ -359,6 +397,7 @@ public static class ExpeditionSubareas
                 Kind = kind,
                 Type = type,
                 ChestType = chestType,
+                Model = model ?? "",
                 X = x,
                 Y = y,
                 Rotation = rot,
@@ -372,43 +411,43 @@ public static class ExpeditionSubareas
             switch (o.Type)
             {
                 case ChestGenericLocked:
-                    AddObj(SubObjKind.Chest, ChestGenericLocked, ChestGenericLocked, o.X, o.Y, o.Rotation, unlocked: false);
+                    AddObj(SubObjKind.Chest, ChestGenericLocked, ChestGenericLocked, o.Model, o.X, o.Y, o.Rotation, unlocked: false);
                     break;
                 case ChestSubareaEpic:
-                    AddObj(SubObjKind.EpicChest, ChestSubareaEpic, ChestSubareaEpic, o.X, o.Y, o.Rotation, unlocked: false);
+                    AddObj(SubObjKind.EpicChest, ChestSubareaEpic, ChestSubareaEpic, o.Model, o.X, o.Y, o.Rotation, unlocked: false);
                     break;
                 case ChestTrappedSarcophagus:
                 case ObjTrappedSarcophagus:
-                    AddObj(SubObjKind.TrappedSarcophagus, ObjTrappedSarcophagus, ChestTrappedSarcophagus, o.X, o.Y, o.Rotation, unlocked: true);
+                    AddObj(SubObjKind.TrappedSarcophagus, ChestTrappedSarcophagus, ChestTrappedSarcophagus, o.Model, o.X, o.Y, o.Rotation, unlocked: true);
                     break;
                 case ChestSpiderEgg:
                 case ObjEggSac:
-                    AddObj(SubObjKind.EggSac, ObjEggSac, ChestSpiderEgg, o.X, o.Y, o.Rotation, unlocked: true);
+                    AddObj(SubObjKind.EggSac, ChestSpiderEgg, ChestSpiderEgg, o.Model, o.X, o.Y, o.Rotation, unlocked: true);
                     break;
                 case ChestFisherman:
                 case ObjFisherman:
-                    AddObj(SubObjKind.Fisherman, ObjFisherman, ChestFisherman, o.X, o.Y, o.Rotation, unlocked: true);
+                    AddObj(SubObjKind.Fisherman, ChestFisherman, ChestFisherman, o.Model, o.X, o.Y, o.Rotation, unlocked: true);
                     break;
                 case ObjIronGate:
-                    AddObj(SubObjKind.IronGate, ObjIronGate, "", o.X, o.Y, o.Rotation, unlocked: false);
+                    AddObj(SubObjKind.IronGate, ObjIronGate, "", o.Model, o.X, o.Y, o.Rotation, unlocked: false);
                     break;
                 case ObjRockDoor:
-                    AddObj(SubObjKind.RockDoor, ObjRockDoor, "", o.X, o.Y, o.Rotation, unlocked: false);
+                    AddObj(SubObjKind.RockDoor, ObjRockDoor, "", o.Model, o.X, o.Y, o.Rotation, unlocked: false);
                     break;
                 case ObjRockDoorSwitch:
-                    AddObj(SubObjKind.RockDoorSwitch, ObjRockDoorSwitch, "", o.X, o.Y, o.Rotation, unlocked: true);
+                    AddObj(SubObjKind.RockDoorSwitch, ObjRockDoorSwitch, "", o.Model, o.X, o.Y, o.Rotation, unlocked: true);
                     break;
                 case ObjVaultDoorClosed:
-                    AddObj(SubObjKind.VaultDoor, ObjVaultDoorClosed, "", o.X, o.Y, o.Rotation, unlocked: false);
+                    AddObj(SubObjKind.VaultDoor, ObjVaultDoorClosed, "", o.Model, o.X, o.Y, o.Rotation, unlocked: false);
                     break;
                 case ObjVaultSwitch:
-                    AddObj(SubObjKind.VaultSwitch, ObjVaultSwitch, "", o.X, o.Y, o.Rotation, unlocked: true);
+                    AddObj(SubObjKind.VaultSwitch, ObjVaultSwitch, "", o.Model, o.X, o.Y, o.Rotation, unlocked: true);
                     break;
                 case ObjBossBubble:
-                    AddObj(SubObjKind.BossBubble, ObjBossBubble, "", o.X, o.Y, o.Rotation, unlocked: false);
+                    AddObj(SubObjKind.BossBubble, ObjBossBubble, "", o.Model, o.X, o.Y, o.Rotation, unlocked: false);
                     break;
                 case ObjRunePlate:
-                    AddObj(SubObjKind.RunePlate, ObjRunePlate, "", o.X, o.Y, o.Rotation, unlocked: false);
+                    AddObj(SubObjKind.RunePlate, ObjRunePlate, "", o.Model, o.X, o.Y, o.Rotation, unlocked: false);
                     break;
             }
         }
@@ -416,10 +455,10 @@ public static class ExpeditionSubareas
         // FungiDungeon (WA 1833) rooms have sub-bosses and no GenericMid_Locked lines in some topologies: guarantee 2 reward chests near the center.
         if (entry.WorldAreaRow == WaFungiDungeon && !entry.Objects.Any(o => o.Kind is SubObjKind.Chest or SubObjKind.EpicChest))
         {
-            var c = player.Layout.Near(entry.SubRect.Center);
-            var c2 = player.Layout.Near((c.X + 8, c.Y));
-            AddObj(SubObjKind.Chest, ChestGenericLocked, ChestGenericLocked, c.X, c.Y, 0, unlocked: false);
-            AddObj(SubObjKind.EpicChest, ChestSubareaEpic, ChestSubareaEpic, c2.X, c2.Y, 0, unlocked: false);
+            var c = NearbyWalkable(player, entry.SubRect.Center, 0, 12, AreaRng(player), entry.SubRect);
+            var c2 = NearbyWalkable(player, (c.X + 8, c.Y), 0, 12, AreaRng(player), entry.SubRect);
+            AddObj(SubObjKind.Chest, ChestGenericLocked, ChestGenericLocked, null, c.X, c.Y, 0, unlocked: false);
+            AddObj(SubObjKind.EpicChest, ChestSubareaEpic, ChestSubareaEpic, null, c2.X, c2.Y, 0, unlocked: false);
         }
     }
 
@@ -470,13 +509,12 @@ public static class ExpeditionSubareas
 
     static async Task EnsureTransitionCreatedAsync(Player player, uint transitionId, string label)
     {
-        if (transitionId == 0 || player.Area.Objects.Has(transitionId)) return;
+        if (transitionId == 0) return;
         var (_, transition) = player.Layout.AreaTransitions.FirstOrDefault(t => t.Id == transitionId);
         if (transition is null) return;
         byte[] packet = InstanceEntities.CreateObject(transitionId, InstanceEntities.ObjectTypeHash(transition.Type), transition.Blob());
-        await SendWorldCreate(player, transitionId, () => packet,
-            $"0x02bb Expedition {label} 0x{transitionId:x} at ({transition.GridX}, {transition.GridY})",
-            wake: true, awaitBirth: false);
+        await BroadcastCreateAsync(player, transitionId, packet,
+            $"0x02bb Expedition {label} 0x{transitionId:x} at ({transition.GridX}, {transition.GridY})", wake: true);
     }
 
     // ---- Explosive Detonation Blast Hook -------------------------------------------------------------------------------
@@ -495,7 +533,10 @@ public static class ExpeditionSubareas
             foreach (var room in state.Rooms)
             {
                 if (room.Unlocked) continue;
-                if (!room.SurfaceRect.OverlapsCircle(x, y, radius)) continue;
+                bool hit = room.ObstructedRects.Count > 0
+                    ? room.ObstructedRects.Any(r => r.OverlapsCircle(x, y, radius))
+                    : room.SurfaceRect.OverlapsCircle(x, y, radius);
+                if (!hit) continue;
                 room.Unlocked = true;
                 (newlyUnlocked ??= []).Add(room);
                 if (room.SurfaceTransitionId != 0)
@@ -581,10 +622,11 @@ public static class ExpeditionSubareas
             if (hitObj is not null) break;
         }
         if (hitRoom is null || hitObj is null) return false;
+        if (!hitRoom.Unlocked || !hitRoom.Populated) return true;
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return true;
 
         if (!TryBeginObjectWalk(player, requestedAt, hitObj.X, hitObj.Y, 10, out var objWalk)) return true;
-        var (act, t0, from, _, arr) = objWalk;
+        var (act, t0, from, objStop, arr) = objWalk;
         if (!use.Started)
             await SendWorldRecord(player, player.Id,
                 InstanceProtocol.ActionStarted(player.Id, from.X, from.Y, hitObj.X, hitObj.Y, use.SkillId, use.Sequence, use.Flags, targetObjectId: use.TargetId),
@@ -593,9 +635,14 @@ public static class ExpeditionSubareas
         try
         {
             if (!PlayerActionCurrent(player, act) || player.PlayerLife == 0 || player.Closed || player.LeavingArea) return true;
+            if (!hitRoom.SubRect.Contains(objStop.X, objStop.Y)) return true;
+            if (!PlayerWalk.InReach(objStop, (hitObj.X, hitObj.Y), 10, player.Layout.Walkable)
+                && !PlayerWalk.InWalkUpRange(objStop, player.Layout.Near((hitObj.X, hitObj.Y)), 10))
+                return true;
             await state.Gate.WaitAsync();
             try
             {
+                if (!hitRoom.Unlocked || !hitRoom.Populated) return true;
                 await InteractSubObjectAsync(player, state, hitRoom, hitObj);
                 Persist(player, state);
             }
@@ -629,11 +676,11 @@ public static class ExpeditionSubareas
         try
         {
             if (room.Populated) return;
-            room.Populated = true;
             await PresentSubareaObjectsAsync(player, room);
             await PopulateSubareaMonstersAsync(player, room);
-            // If a room has no living guardians (e.g. peaceful BaitCave), make sure its unlockable chests are ready.
-            if (room.Guardians.Count == 0 && !room.EncounterCleared && room.WorldAreaRow is not (WaCryptSarcophagi or WaSpiderNest or WaFungiDungeon))
+            room.Populated = true;
+            // If no guardians spawned (e.g. peaceful BaitCave or unsupported variety), unlock chests so the room cannot soft-lock.
+            if (GuardianCount(room) == 0 && !room.EncounterCleared)
                 await UnlockRoomRewardsAsync(player, room);
             Persist(player, state);
         }
@@ -643,18 +690,22 @@ public static class ExpeditionSubareas
     static async Task PresentSubareaObjectsAsync(Player player, SubareaEntry room)
     {
         byte level = ExpeditionLogbookRun.LogbookAreaLevel(player);
+        var peers = ActivePeers(player);
         foreach (var obj in room.Objects)
         {
             if (obj.Kind is SubObjKind.IronGate or SubObjKind.RockDoor or SubObjKind.VaultDoor or SubObjKind.BossBubble && !obj.Opened)
-                player.SetObjectBlocker(obj.Id, obj.X, obj.Y, 4, true);
+            {
+                foreach (var peer in peers)
+                    peer.SetObjectBlocker(obj.Id, obj.X, obj.Y, 4, true);
+                if (!peers.Contains(player))
+                    player.SetObjectBlocker(obj.Id, obj.X, obj.Y, 4, true);
+            }
 
-            if (player.Area.Objects.Has(obj.Id)) continue;
             byte[]? blob = BuildSubObjectBlob(obj, level);
             if (blob is null) continue;
-            await SendWorldCreate(player, obj.Id,
-                () => InstanceEntities.CreateObject(obj.Id, InstanceEntities.ObjectTypeHash(obj.Type), blob),
-                $"0x02bb Expedition subarea {room.AreaId} {obj.Kind} 0x{obj.Id:x} at ({obj.X}, {obj.Y})",
-                wake: false, awaitBirth: false);
+            byte[] packet = InstanceEntities.CreateObject(obj.Id, InstanceEntities.ObjectTypeHash(obj.Type), blob);
+            await BroadcastCreateAsync(player, obj.Id, packet,
+                $"0x02bb Expedition subarea {room.AreaId} {obj.Kind} 0x{obj.Id:x} at ({obj.X}, {obj.Y})", wake: false);
             obj.Created = true;
         }
     }
@@ -715,8 +766,9 @@ public static class ExpeditionSubareas
     {
         if (QuestObject.CanSerialize(components, haveStateMachine: sm is not null))
         {
-            var q = new QuestObject(obj.X, obj.Y, components, obj.Rotation, TransitionState: transitionState,
-                Opened: opened, Blocked: blocked)
+            var q = new QuestObject(obj.X, obj.Y, components, obj.Rotation,
+                Model: obj.Model.Length > 0 ? obj.Model : null,
+                TransitionState: transitionState, Opened: opened, Blocked: blocked)
             {
                 Awake = true,
                 StateMachine = sm,
@@ -736,14 +788,16 @@ public static class ExpeditionSubareas
         int factionIdx = Math.Clamp(ExpeditionLogbookRun.FactionOf(player), 0, ExpeditionTables.FactionIds.Length - 1);
         string factionId = ExpeditionTables.FactionIds[factionIdx];
         var roomObjs = player.Layout.Level?.RoomObjects ?? [];
-        var center = player.Layout.Near(room.SubRect.Center);
+        var center = NearbyWalkable(player, room.SubRect.Center, 0, 16, rng, room.SubRect);
 
         async Task SpawnRow(int mvRow, (int X, int Y) cell, MonsterRarity rarity, bool trackGuardian = true)
         {
             if (Monsters.Find(mvRow.ToString()) is not { Supported: true } variety) return;
-            var at = player.Layout.Near(cell);
+            var at = room.SubRect.Contains(cell.X, cell.Y) && player.Layout.WalkableFor(cell.X, cell.Y, 0)
+                ? cell : NearbyWalkable(player, cell, 0, 10, rng, room.SubRect);
+            if (!room.SubRect.Contains(at.X, at.Y)) return;
             uint id = await SpawnMonster(player, variety, level, rarity, at.X, at.Y, unrisen: false, alone: false, instanceOwned: true);
-            if (id != 0 && trackGuardian) room.Guardians.Add(id);
+            if (id != 0 && trackGuardian) AddGuardian(room, id);
         }
 
         async Task SpawnExpeditionPacks((int X, int Y) origin, int regularPacks, int elitePacks)
@@ -754,14 +808,14 @@ public static class ExpeditionSubareas
             {
                 var pack = regs[rng.Next(regs.Count)];
                 int count = rng.Next(pack.MinCount, pack.MaxCount + 1);
-                var anchor = NearbyWalkable(player, origin, 8, 28, rng);
+                var anchor = NearbyWalkable(player, origin, 8, 28, rng, room.SubRect);
                 await SpawnPackMembers(pack, anchor, count, MonsterRarity.Normal);
             }
             for (int p = 0; p < elitePacks && elites.Count > 0; p++)
             {
                 var pack = elites[rng.Next(elites.Count)];
                 int count = Math.Max(1, rng.Next(pack.MinCount, pack.MaxCount + 1));
-                var anchor = NearbyWalkable(player, origin, 6, 22, rng);
+                var anchor = NearbyWalkable(player, origin, 6, 22, rng, room.SubRect);
                 await SpawnPackMembers(pack, anchor, count, MonsterRarity.Rare);
             }
         }
@@ -774,7 +828,7 @@ public static class ExpeditionSubareas
             {
                 int roll = rng.Next(total), pick = pack.Members[0].Variety;
                 foreach (var (v, w) in pack.Members) if ((roll -= w) < 0) { pick = v; break; }
-                var spot = NearbyWalkable(player, anchor, 2, 10, rng);
+                var spot = NearbyWalkable(player, anchor, 2, 10, rng, room.SubRect);
                 var r = rarity == MonsterRarity.Normal && rng.NextDouble() < 0.2 ? MonsterRarity.Magic : rarity;
                 await SpawnRow(pick, spot, r);
             }
@@ -788,7 +842,7 @@ public static class ExpeditionSubareas
                 if (spots.Count > 0)
                     foreach (var s in spots) await SpawnRow(MvArbalest, (s.X, s.Y), rng.Next(4) == 0 ? MonsterRarity.Rare : MonsterRarity.Magic);
                 else
-                    for (int i = 0; i < 6; i++) await SpawnRow(MvArbalest, NearbyWalkable(player, center, 8, 30, rng), i == 0 ? MonsterRarity.Rare : MonsterRarity.Magic);
+                    for (int i = 0; i < 6; i++) await SpawnRow(MvArbalest, NearbyWalkable(player, center, 8, 30, rng, room.SubRect), i == 0 ? MonsterRarity.Rare : MonsterRarity.Magic);
                 await SpawnExpeditionPacks(center, regularPacks: 2, elitePacks: 1);
                 break;
             }
@@ -825,16 +879,16 @@ public static class ExpeditionSubareas
                 if (crabSpots.Count > 0)
                     foreach (var s in crabSpots)
                         for (int k = 0; k < 3; k++)
-                            await SpawnRow(MvCaveCrab, NearbyWalkable(player, (s.X, s.Y), 2, 10, rng), k == 0 ? MonsterRarity.Magic : MonsterRarity.Normal, trackGuardian: false);
-                else
+                            await SpawnRow(MvCaveCrab, NearbyWalkable(player, (s.X, s.Y), 2, 10, rng, room.SubRect), k == 0 ? MonsterRarity.Magic : MonsterRarity.Normal, trackGuardian: false);
+                        else
                     for (int k = 0; k < 6; k++)
-                        await SpawnRow(MvCaveCrab, NearbyWalkable(player, center, 4, 18, rng), MonsterRarity.Normal, trackGuardian: false);
+                        await SpawnRow(MvCaveCrab, NearbyWalkable(player, center, 4, 18, rng, room.SubRect), MonsterRarity.Normal, trackGuardian: false);
                 break;
             }
 
             case WaFungiDungeon: // 1833 Mushroom Thicket (Edryd MV 9293 & Llyr MV 9297 + RockDoor/RockDoorSwitch)
-                await SpawnRow(MvEdryd, NearbyWalkable(player, center, 4, 14, rng), MonsterRarity.Unique);
-                await SpawnRow(MvLlyr, NearbyWalkable(player, center, 6, 16, rng), MonsterRarity.Unique);
+                await SpawnRow(MvEdryd, NearbyWalkable(player, center, 4, 14, rng, room.SubRect), MonsterRarity.Unique);
+                await SpawnRow(MvLlyr, NearbyWalkable(player, center, 6, 16, rng, room.SubRect), MonsterRarity.Unique);
                 await SpawnExpeditionPacks(center, regularPacks: 2, elitePacks: 1);
                 break;
 
@@ -855,10 +909,10 @@ public static class ExpeditionSubareas
                 var spiderSpots = roomObjs.Where(o => o.Type == ObjSpiderSpawner && room.SubRect.Contains(o.X, o.Y)).ToList();
                 foreach (var s in spiderSpots.Take(4))
                     for (int k = 0; k < 3; k++)
-                        await SpawnRow(MvSpider, NearbyWalkable(player, (s.X, s.Y), 2, 10, rng), k == 0 ? MonsterRarity.Magic : MonsterRarity.Normal);
+                        await SpawnRow(MvSpider, NearbyWalkable(player, (s.X, s.Y), 2, 10, rng, room.SubRect), k == 0 ? MonsterRarity.Magic : MonsterRarity.Normal);
                 if (spiderSpots.Count == 0)
                     for (int k = 0; k < 8; k++)
-                        await SpawnRow(MvSpider, NearbyWalkable(player, center, 4, 24, rng), k == 0 ? MonsterRarity.Rare : MonsterRarity.Normal);
+                        await SpawnRow(MvSpider, NearbyWalkable(player, center, 4, 24, rng, room.SubRect), k == 0 ? MonsterRarity.Rare : MonsterRarity.Normal);
                 break;
             }
         }
@@ -877,15 +931,16 @@ public static class ExpeditionSubareas
             case SubObjKind.VaultSwitch:
                 obj.Opened = true;
                 await UpdateTransitionableAsync(player, obj, 2);
-                foreach (var door in room.Objects.Where(o => o.Kind is SubObjKind.RockDoor or SubObjKind.VaultDoor or SubObjKind.BossBubble && !o.Opened))
+                foreach (var door in room.Objects.Where(o => o.Kind is SubObjKind.RockDoor or SubObjKind.VaultDoor && !o.Opened))
                     await OpenBarrierObjectAsync(player, door);
-                await UnlockRoomRewardsAsync(player, room);
+                if (GuardianCount(room) == 0 && !room.EncounterCleared)
+                    await UnlockRoomRewardsAsync(player, room);
                 break;
 
             case SubObjKind.IronGate:
             case SubObjKind.RockDoor:
             case SubObjKind.VaultDoor:
-                if (obj.Unlocked || room.EncounterCleared || room.Guardians.Count == 0)
+                if (obj.Unlocked || room.EncounterCleared || GuardianCount(room) == 0)
                     await OpenBarrierObjectAsync(player, obj);
                 else
                     await Send(player, InstanceChat.ChatLine("Defeat the guardians to unlock this barrier."), null);
@@ -909,8 +964,8 @@ public static class ExpeditionSubareas
                 if (Monsters.Find(MvSpider.ToString()) is { Supported: true } spider)
                     for (int i = 0; i < 3; i++)
                     {
-                        var spot = NearbyWalkable(player, (obj.X, obj.Y), 2, 10, rng);
-                        await SpawnMonster(player, spider, level, i == 0 ? MonsterRarity.Magic : MonsterRarity.Normal, spot.X, spot.Y, unrisen: false, alone: false);
+                        var spot = NearbyWalkable(player, (obj.X, obj.Y), 2, 10, rng, room.SubRect);
+                        await SpawnMonster(player, spider, level, i == 0 ? MonsterRarity.Magic : MonsterRarity.Normal, spot.X, spot.Y, unrisen: false, alone: false, instanceOwned: true);
                     }
                 await DropSubareaChestLootAsync(player, room, obj, ExpeditionTables.ChestTier.Mid, level);
                 break;
@@ -930,13 +985,13 @@ public static class ExpeditionSubareas
                 if (!obj.Unlocked) return;
                 obj.Opened = true;
                 // Chest has no 0x2bc update reader: recreate opened so nameplate & minimap icon clear cleanly.
-                await SendWorldRemoval(player, obj.Id, null);
+                await BroadcastRemovalAsync(player, obj.Id);
                 uint openedId = player.TakeObjectId();
                 obj.Id = openedId;
                 if (BuildSubObjectBlob(obj, level) is { } openedBlob)
-                    await SendWorldCreate(player, openedId,
-                        () => InstanceEntities.CreateObject(openedId, InstanceEntities.ObjectTypeHash(obj.Type), openedBlob),
-                        $"0x02bb Expedition subarea chest opened 0x{openedId:x}", wake: false, awaitBirth: false);
+                    await BroadcastCreateAsync(player, openedId,
+                        InstanceEntities.CreateObject(openedId, InstanceEntities.ObjectTypeHash(obj.Type), openedBlob),
+                        $"0x02bb Expedition subarea chest opened 0x{openedId:x}", wake: false);
                 var tier = obj.Kind == SubObjKind.EpicChest ? ExpeditionTables.ChestTier.High : ExpeditionTables.ChestTier.Mid;
                 await DropSubareaChestLootAsync(player, room, obj, tier, level);
                 break;
@@ -961,9 +1016,9 @@ public static class ExpeditionSubareas
             if (Monsters.Find(pick.ToString()) is not { Supported: true } variety) continue;
             for (int k = 0; k < 2; k++)
             {
-                var spot = NearbyWalkable(player, origin, 2, 8, rng);
-                uint mid = await SpawnMonster(player, variety, level, k == 0 ? MonsterRarity.Magic : MonsterRarity.Normal, spot.X, spot.Y, unrisen: false, alone: false);
-                if (mid != 0) room.Guardians.Add(mid);
+                var spot = NearbyWalkable(player, origin, 2, 8, rng, room.SubRect);
+                uint mid = await SpawnMonster(player, variety, level, k == 0 ? MonsterRarity.Magic : MonsterRarity.Normal, spot.X, spot.Y, unrisen: false, alone: false, instanceOwned: true);
+                if (mid != 0 && !room.EncounterCleared && room.SubRect.Contains(spot.X, spot.Y)) AddGuardian(room, mid);
             }
         }
     }
@@ -990,17 +1045,52 @@ public static class ExpeditionSubareas
     static bool Framed(Player player) =>
         player.Area.Owned && player.Connection.WorldOutput.Started;
 
-    static async Task BroadcastBlockageUnblockAsync(Player runner, Player[] peers, uint objectId)
+    static async Task BroadcastCreateAsync(Player runner, uint objectId, byte[] packet, string? note, bool wake)
     {
-        byte[] unblock = InstanceEntities.BlockageUpdate(objectId, false);
         if (Framed(runner))
         {
-            await SendWorldRecord(runner, objectId, unblock, null);
+            if (!runner.Area.Objects.Has(objectId) && !runner.Connection.WorldOutput.Has(objectId))
+                await SendWorldCreate(runner, objectId, () => packet, note, wake: wake, awaitBirth: false);
             return;
         }
-        foreach (var peer in peers)
-            await SendWorldRecord(peer, objectId, unblock, null);
+        foreach (var peer in ActivePeers(runner))
+        {
+            if (peer.Area.Objects.Has(objectId) || peer.Connection.WorldOutput.Has(objectId)) continue;
+            try { await SendWorldCreate(peer, objectId, () => packet, note, wake: wake, awaitBirth: false); }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
+        }
     }
+
+    static async Task BroadcastRecordAsync(Player runner, uint objectId, byte[] packet, string? note)
+    {
+        if (Framed(runner))
+        {
+            await SendWorldRecord(runner, objectId, packet, note);
+            return;
+        }
+        foreach (var peer in ActivePeers(runner))
+        {
+            try { await SendWorldRecord(peer, objectId, packet, note); }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
+        }
+    }
+
+    static async Task BroadcastRemovalAsync(Player runner, uint objectId)
+    {
+        if (Framed(runner))
+        {
+            await SendWorldRemoval(runner, objectId, null);
+            return;
+        }
+        foreach (var peer in ActivePeers(runner))
+        {
+            try { await SendWorldRemoval(peer, objectId, null); }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
+        }
+    }
+
+    static async Task BroadcastBlockageUnblockAsync(Player runner, Player[] peers, uint objectId) =>
+        await BroadcastRecordAsync(runner, objectId, InstanceEntities.BlockageUpdate(objectId, false), null);
 
     static async Task UnlockRoomRewardsAsync(Player player, SubareaEntry room)
     {
@@ -1032,7 +1122,7 @@ public static class ExpeditionSubareas
         if (!ObjectDefs.TryGetValue(obj.Type, out var def)) return;
         int idx = def.Components.ToList().IndexOf("Transitionable");
         if (idx < 0) return;
-        await SendWorldRecord(player, obj.Id, InstanceEntities.TransitionableUpdate(obj.Id, (byte)idx, newState), null);
+        await BroadcastRecordAsync(player, obj.Id, InstanceEntities.TransitionableUpdate(obj.Id, (byte)idx, newState), null);
     }
 
     static async Task UpdateStateMachineAsync(Player player, SubObject obj, params (string Name, int Value)[] changes)
@@ -1041,32 +1131,39 @@ public static class ExpeditionSubareas
         int idx = def.Components.ToList().IndexOf("StateMachine");
         if (idx < 0) return;
         foreach (var (name, val) in changes) sm = sm.Set(name, val);
-        await SendWorldRecord(player, obj.Id, InstanceEntities.StateMachineUpdate(obj.Id, (byte)idx, sm), null);
+        await BroadcastRecordAsync(player, obj.Id, InstanceEntities.StateMachineUpdate(obj.Id, (byte)idx, sm), null);
     }
 
     // ---- Guardian Tracking & Room Completion ---------------------------------------------------------------------------
 
     static void OnKill(KillContext kill)
     {
-        if (StateOf(kill.Player) is not { } state) return;
+        if (StateOf(kill.Player) is not { } state || !state.Built) return;
         uint deadId = kill.Monster.ObjectId;
-        foreach (var room in state.Rooms)
+        foreach (var room in SnapshotRooms(state))
         {
-            if (!room.Populated || room.EncounterCleared || room.Guardians.Count == 0) continue;
-            if (!room.Guardians.Remove(deadId)) continue;
-            if (room.Guardians.Count == 0)
+            if (!room.Populated || room.EncounterCleared) continue;
+            bool clearedNow;
+            lock (room.Guardians)
+            {
+                if (room.Guardians.Count == 0 || !room.Guardians.Remove(deadId)) continue;
+                clearedNow = room.Guardians.Count == 0;
+            }
+            if (clearedNow)
             {
                 var capturedRoom = room;
+                var instance = kill.Player.Instance;
                 kill.Later(async () =>
                 {
                     await state.Gate.WaitAsync();
                     try
                     {
-                        if (!capturedRoom.EncounterCleared)
-                        {
-                            await UnlockRoomRewardsAsync(kill.Player, capturedRoom);
-                            Persist(kill.Player, state);
-                        }
+                        if (!capturedRoom.Populated || capturedRoom.EncounterCleared || GuardianCount(capturedRoom) > 0)
+                            return;
+                        var runner = InGame.Keys.FirstOrDefault(c => ReferenceEquals(c.Instance, instance) && !c.Closed && !c.LeavingArea && c.Connection.PlayerSent);
+                        if (runner is null) return;
+                        await UnlockRoomRewardsAsync(runner, capturedRoom);
+                        Persist(runner, state);
                     }
                     finally { state.Gate.Release(); }
                 });
@@ -1084,11 +1181,46 @@ public static class ExpeditionSubareas
         try
         {
             bool dirty = false;
-            foreach (var room in state.Rooms)
+            Player[]? peers = null;
+            double now = 0;
+            foreach (var room in SnapshotRooms(state))
             {
-                if (!room.Populated || room.EncounterCleared || room.Guardians.Count == 0) continue;
-                room.Guardians.RemoveAll(id => !player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0);
-                if (room.Guardians.Count == 0)
+                if (!room.Populated) continue;
+                // SealedVault variants 02..04 place RunePlate on the telepad side of VaultDoorClosed with the boss behind it.
+                if (room.WorldAreaRow == WaSealedVault)
+                {
+                    foreach (var plate in room.Objects)
+                    {
+                        if (plate.Kind != SubObjKind.RunePlate || plate.Opened) continue;
+                        peers ??= ActivePeers(player);
+                        if (now == 0) now = AreaTime(player);
+                        bool stepped = false;
+                        for (int i = 0; i < peers.Length; i++)
+                        {
+                            var pos = peers[i].Walk.Position(now);
+                            long dx = pos.X - plate.X, dy = pos.Y - plate.Y;
+                            if (dx * dx + dy * dy <= 14 * 14) { stepped = true; break; }
+                        }
+                        if (!stepped) continue;
+                        plate.Opened = true;
+                        await UpdateTransitionableAsync(player, plate, 2);
+                        foreach (var door in room.Objects)
+                            if (door.Kind == SubObjKind.VaultDoor && !door.Opened)
+                                await OpenBarrierObjectAsync(player, door);
+                        dirty = true;
+                    }
+                }
+                if (room.EncounterCleared) continue;
+                bool becameEmpty = false;
+                lock (room.Guardians)
+                {
+                    if (room.Guardians.Count > 0)
+                    {
+                        room.Guardians.RemoveAll(id => !player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0);
+                        becameEmpty = room.Guardians.Count == 0;
+                    }
+                }
+                if (becameEmpty)
                 {
                     await UnlockRoomRewardsAsync(player, room);
                     dirty = true;
@@ -1154,18 +1286,30 @@ public static class ExpeditionSubareas
         }
     }
 
-    static (int X, int Y) NearbyWalkable(Player player, (int X, int Y) origin, double minR, double maxR, Random rng)
+    static (int X, int Y) NearbyWalkable(Player player, (int X, int Y) origin, double minR, double maxR, Random rng, Rect? bounds = null)
     {
-        for (int attempt = 0; attempt < 12; attempt++)
+        bool Valid(int x, int y) =>
+            x >= 0 && y >= 0 && x < player.Layout.GridW && y < player.Layout.GridH
+            && (bounds is null || bounds.Contains(x, y))
+            && player.Layout.WalkableFor(x, y, 0);
+
+        for (int attempt = 0; attempt < 16; attempt++)
         {
             double angle = rng.NextDouble() * Math.Tau;
             double r = minR + rng.NextDouble() * (maxR - minR);
             int x = (int)Math.Round(origin.X + Math.Cos(angle) * r);
             int y = (int)Math.Round(origin.Y + Math.Sin(angle) * r);
-            if (x >= 0 && y >= 0 && x < player.Layout.GridW && y < player.Layout.GridH && player.Layout.WalkableFor(x, y, 0))
-                return (x, y);
+            if (Valid(x, y)) return (x, y);
         }
-        return player.Layout.Near(origin);
+        var near = player.Layout.Near(origin);
+        if (bounds is null || bounds.Contains(near.X, near.Y))
+            return near;
+        for (int r = 1; r <= 24; r += 2)
+            for (int dy = -r; dy <= r; dy += r)
+                for (int dx = -r; dx <= r; dx += r)
+                    if (Valid(origin.X + dx, origin.Y + dy))
+                        return (origin.X + dx, origin.Y + dy);
+        return origin;
     }
 
     static Player[] ActivePeers(Player player) =>

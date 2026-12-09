@@ -299,76 +299,136 @@ public static class ExpeditionLogbookRun
 
         Task Tell(string msg) => Send(player, InstanceChat.ChatLine(msg), $"0x0017 expedition logbook: {msg}");
 
-        // 1. Validate own Hideout (QuestFlags[717] ThisIsMyHideout).
-        bool inHideout = HideoutCatalog.ByArea(player.Layout.Hash) is not null;
-        if (!inHideout || (!OwnHideout(player) && !ClientHasQuestFlag(player, Quests.ThisIsMyHideout)))
+        // 1. Validate own Hideout and that Dannig's Expedition Map UI (0x7b 0x3b) is open.
+        if (!OwnHideout(player))
         {
             await Tell("Expedition Logbooks can only be activated in your own Hideout.");
             return true;
         }
+        if (player.ModuleWindow != ExpeditionLocker.MapWindow)
+            return true;
 
-        // 2. Validate Logbook in inv 41 (ExpeditionMapMission).
+        // 2. Validate and atomically consume the Logbook from inv 41 (ExpeditionMapMission).
         var items = ItemsOf(player);
         var catalog = ItemsFor(player);
-        var slotItem = items.Items(ExpeditionLocker.MapMissionRow).FirstOrDefault();
-        if (slotItem is null)
-        {
-            await Tell("Place an Expedition Logbook into Dannig's Expedition Map slot first.");
-            return true;
-        }
-
-        var baseType = catalog.ByHash(slotItem.Item.TypeHash) ?? Items.ByHash(slotItem.Item.TypeHash);
-        if (baseType?.Id != ExpeditionLogbooks.Type)
-        {
-            await Tell("Only a valid Expedition Logbook can be activated here.");
-            return true;
-        }
-
-        var saga = slotItem.Item.ExpeditionSaga;
-        if (saga is null || saga.Areas.Count == 0)
-        {
-            await Tell("This Expedition Logbook has no expedition locations.");
-            return true;
-        }
-
-        if (areaIndex >= saga.Areas.Count)
-        {
-            await Tell($"Invalid Expedition location index {areaIndex} (Logbook has {saga.Areas.Count} location(s)).");
-            return true;
-        }
-
-        var chosen = saga.Areas[areaIndex];
-        if (chosen.Faction >= ExpeditionTables.FactionIds.Length)
-        {
-            await Tell("This Expedition location has an unknown faction.");
-            return true;
-        }
-
-        var areaInfo = ResolveArea(chosen.AreaHash);
-        if (areaInfo is null)
-        {
-            await Tell($"Unknown Expedition area (0x{chosen.AreaHash:x4}).");
-            return true;
-        }
-
-        if (!ServerLevels.Supported.Contains(areaInfo.Id))
-        {
-            await Tell(ServerLevels.UnsupportedMessage);
-            return true;
-        }
-
-        // 3. Atomically consume the Logbook from inv 41.
         InventoryItem? consumed = null;
+        ItemCatalog.BaseType? baseType = null;
+        ExpeditionSagaData? saga = null;
+        ExpeditionSagaArea chosen = default!;
+        AreaEntry? areaInfo = null;
+        string? reject = null;
+
         Saves.Atomically(() =>
         {
-            var live = items.Items(ExpeditionLocker.MapMissionRow).FirstOrDefault(i => i.Id == slotItem.Id);
-            if (live is null || items.IsOffered(live.Id)) return;
+            var live = items.Items(ExpeditionLocker.MapMissionRow).FirstOrDefault();
+            if (live is null)
+            {
+                reject = "Place an Expedition Logbook into Dannig's Expedition Map slot first.";
+                return;
+            }
+            if (items.IsOffered(live.Id) || live.Item.StackSize != 1)
+            {
+                reject = "The Expedition Logbook changed before activation; cancelled.";
+                return;
+            }
+            var bt = catalog.ByHash(live.Item.TypeHash) ?? Items.ByHash(live.Item.TypeHash);
+            if (bt?.Id != ExpeditionLogbooks.Type)
+            {
+                reject = "Only a valid Expedition Logbook can be activated here.";
+                return;
+            }
+            var liveSaga = live.Item.ExpeditionSaga;
+            if (liveSaga is null || liveSaga.Areas.Count == 0)
+            {
+                reject = "This Expedition Logbook has no expedition locations.";
+                return;
+            }
+            if (areaIndex >= liveSaga.Areas.Count)
+            {
+                reject = $"Invalid Expedition location index {areaIndex} (Logbook has {liveSaga.Areas.Count} location(s)).";
+                return;
+            }
+            var liveChosen = liveSaga.Areas[areaIndex];
+            if (liveChosen.Faction >= ExpeditionTables.FactionIds.Length)
+            {
+                reject = "This Expedition location has an unknown faction.";
+                return;
+            }
+            var liveArea = ResolveArea(liveChosen.AreaHash);
+            if (liveArea is null)
+            {
+                reject = $"Unknown Expedition area (0x{liveChosen.AreaHash:x4}).";
+                return;
+            }
+            if (!ServerLevels.Supported.Contains(liveArea.Id))
+            {
+                reject = ServerLevels.UnsupportedMessage;
+                return;
+            }
             consumed = items.Remove(ExpeditionLocker.MapMissionRow, live.Id);
+            if (consumed is null)
+            {
+                reject = "The Expedition Logbook changed before activation; cancelled.";
+                return;
+            }
+            baseType = bt;
+            saga = liveSaga;
+            chosen = liveChosen;
+            areaInfo = liveArea;
         });
-        if (consumed is null)
+
+        if (consumed is null || baseType is null || saga is null || areaInfo is null)
         {
-            await Tell("The Expedition Logbook changed before activation; cancelled.");
+            if (reject is not null) await Tell(reject);
             return true;
+        }
+
+        // 3. Build MapDevice run and activate BEFORE sending removal; restore the Logbook if activation throws.
+        MapDevice.OpenMap open;
+        int areaLevel;
+        try
+        {
+            areaLevel = Math.Clamp(
+                saga.AreaLevel > 0 ? (int)saga.AreaLevel : (consumed.Item.ItemLevel > 0 ? (int)consumed.Item.ItemLevel : 68),
+                1, 100);
+            int tier = Math.Clamp(areaLevel - 67, 1, 16);
+            var mapArea = new MapDevice.MapArea(areaInfo.Hash16, areaInfo.Id, areaInfo.Name, tier)
+            {
+                Level = areaLevel,
+                UsesAtlas = false,
+                TierStats = false,
+                IsMapArea = false,
+            };
+            var mapMods = ComposeLogbookMods(consumed.Item, chosen, catalog.Mods);
+            var contentData = new Dictionary<string, string>
+            {
+                [ContentKeyLogbook] = "1",
+                [ContentKeyFaction] = chosen.Faction.ToString(),
+                [ContentKeyAreaRow] = areaInfo.WorldAreaRow.ToString(),
+                [ContentKeyAreaHash] = areaInfo.Hash16.ToString(),
+            };
+
+            var anchor = FindPortalAnchor(player);
+            var returnCell = player.Layout.Near(anchor);
+            var origin = new MapDevice.Origin(player.Layout.Hash, player.InstanceNumber, returnCell.X, returnCell.Y);
+
+            open = MapDevice.Activate(
+                CharacterName(player),
+                mapArea,
+                mapMods,
+                itemRow: baseType.Row,
+                returnTo: origin,
+                entrance: origin,
+                bossOption: 0,
+                pantheonSoul: null,
+                portalCount: MapDevice.PortalCount,
+                portalVariation: LogbookPortalVariation,
+                contentData: contentData);
+        }
+        catch
+        {
+            Saves.Atomically(() => items.Put(ExpeditionLocker.MapMissionRow, consumed));
+            throw;
         }
 
         // Sync empty inv 41 to the client and clear the Map window state (client hides ExpeditionMapWindow on 0x00d9).
@@ -378,48 +438,13 @@ public static class ExpeditionLogbookRun
             player.ModuleWindowAnchor = null;
         }
         uint invId = PlayerInventories.InventoryId(ExpeditionLocker.MapMissionRow);
-        await Send(player,
-            InstanceItems.InventoryChange(invId, items.NextRevision(ExpeditionLocker.MapMissionRow), [consumed.Id], []),
-            $"0x00bf ExpeditionMapMission: consumed Logbook {consumed.Id} for {areaInfo.Name}");
-
-        // 4. Build MapDevice.MapArea, MapMods, and ContentData.
-        int areaLevel = Math.Clamp(
-            saga.AreaLevel > 0 ? (int)saga.AreaLevel : (consumed.Item.ItemLevel > 0 ? (int)consumed.Item.ItemLevel : 68),
-            1, 100);
-        int tier = Math.Clamp(areaLevel - 67, 1, 16);
-        var mapArea = new MapDevice.MapArea(areaInfo.Hash16, areaInfo.Id, areaInfo.Name, tier)
+        try
         {
-            Level = areaLevel,
-            UsesAtlas = false,
-            TierStats = false,
-            IsMapArea = false,
-        };
-        var mapMods = ComposeLogbookMods(consumed.Item, chosen, catalog.Mods);
-        var contentData = new Dictionary<string, string>
-        {
-            [ContentKeyLogbook] = "1",
-            [ContentKeyFaction] = chosen.Faction.ToString(),
-            [ContentKeyAreaRow] = areaInfo.WorldAreaRow.ToString(),
-            [ContentKeyAreaHash] = areaInfo.Hash16.ToString(),
-        };
-
-        // 5. Anchor 6 portals around Dannig (fallback to Hideout Map Device ring, then player position).
-        var anchor = FindPortalAnchor(player);
-        var returnCell = player.Layout.Near(anchor);
-        var origin = new MapDevice.Origin(player.Layout.Hash, player.InstanceNumber, returnCell.X, returnCell.Y);
-
-        var open = MapDevice.Activate(
-            CharacterName(player),
-            mapArea,
-            mapMods,
-            itemRow: baseType.Row,
-            returnTo: origin,
-            entrance: origin,
-            bossOption: 0,
-            pantheonSoul: null,
-            portalCount: MapDevice.PortalCount,
-            portalVariation: LogbookPortalVariation,
-            contentData: contentData);
+            await Send(player,
+                InstanceItems.InventoryChange(invId, items.NextRevision(ExpeditionLocker.MapMissionRow), [consumed.Id], []),
+                $"0x00bf ExpeditionMapMission: consumed Logbook {consumed.Id} for {areaInfo.Name}");
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException) { }
 
         Console.WriteLine($"[expedition] {CharacterName(player)} activated Logbook area[{areaIndex}] {areaInfo.Name} ({areaInfo.Id}, 0x{areaInfo.Hash16:x4}, level {areaLevel}, faction {ExpeditionTables.FactionIds[chosen.Faction]}): 6 portals (variation {LogbookPortalVariation})");
 
@@ -466,6 +491,7 @@ public static class ExpeditionLogbookRun
         {
             ids = [.. player.MapPortals.Keys];
             player.MapPortals.Clear();
+            player.MapPortalRun = null;
         }
         if (ids.Count == 0) return;
         uint deviceId = MapDeviceHere(player)?.Id ?? 0;
@@ -489,7 +515,8 @@ public static class ExpeditionLogbookRun
     {
         var centre = FindPortalAnchor(player);
         uint deviceId = MapDeviceHere(player)?.Id ?? 0;
-        player.MapPortalRun = open;
+        lock (player.MapPortals)
+            player.MapPortalRun = open;
         int generation = Interlocked.Increment(ref player.MapPortalGeneration);
 
         bool Current() => !player.Closed && !player.LeavingArea && player.MapPortalGeneration == generation
@@ -657,6 +684,7 @@ public static class ExpeditionLogbookRun
     public static ushort SelectLogbookVoiceLine(ExpeditionSagaData saga, ModCatalog modCatalog)
     {
         if (!DataLoaded) LoadData();
+        if (saga.Areas.Count == 0) return 0;
 
         // Priority 1: Boss implicit on any location -> Progress3Final (Olroth/Vorana/Medved/Uhtred).
         foreach (var area in saga.Areas)
