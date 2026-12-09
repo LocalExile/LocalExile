@@ -755,7 +755,8 @@ public static partial class Game
                 ignoresProximityShield: snap.IgnoresProximityShield,
                 ownHit: state.OwnerContact,
                 reapHitOwner: state.Reap ? player : null, critical: critical,
-                onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(player, m, hallowingFlame, at));
+                onAccepted: hallowingFlame is null ? null : () => ConsumeHallowingFlameLocked(player, m, hallowingFlame, at),
+                breakdown: taken, impaleBonus: damage - directDamage);
 
             List<byte[]>? ignited = null, bled = null;
             string igniteLog = "", bleedLog = "";
@@ -961,6 +962,7 @@ public static partial class Game
         double hitAt, double at, int hitChance, DualStrikeBonuses fullLifeStrike, out bool twiceCritical)
     {
         twiceCritical = false;
+        if (m.Effects.CannotBeCrit) return false;
         var player = state.Player;
         var overlay = state.Overlay;
         ushort skillId = state.SkillId;

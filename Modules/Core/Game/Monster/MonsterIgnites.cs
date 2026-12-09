@@ -317,11 +317,11 @@ public static partial class Game
             if (extraChance != 0)
                 settings = settings with { Chance = ActorScale.Saturate((long)settings.Chance + extraChance) };
         }
-        var e = target.Mods.Effects;
+        var e = target.Effects;
         settings = settings with
         {
             Seconds = settings.Seconds * MonsterIgnites.SelfDuration(name => e[name]),
-            Chance = ActorScale.Saturate((long)settings.Chance + target.Effects[Stat.ChanceToBeIgnitedPct]),
+            Chance = ActorScale.Saturate((long)settings.Chance + e[Stat.ChanceToBeIgnitedPct]),
         };
         double freshRecovery = playerIgnite && ownIgnite ? LifeOnFreshIgnite(player, target, now) : 0;
         int flaskIgnitedTaken = playerIgnite ? UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectTakenStat) : 0;
@@ -448,15 +448,16 @@ public static partial class Game
     // MonsterKilled).
     public static Task BurnIgnited(Player player) =>
         TickStrongestDots(player, player.Area.ActiveIgniteMonsters, m => m.Ignites, (m, now) => MonsterDotTaken(m, DamageType.Fire, now),
-            "burnt to death by ignite");
+            "burnt to death by ignite", DamageType.Fire);
 
     // One tick of a strongest-only set (ignites, bleeds: <paramref name="of"/>), <paramref name="factor"/> the monster's
     // mitigation of it, <paramref name="aggravated"/> the strongest aggravated bleed's extra share (MonsterIgnites.Advance).
     static async Task TickStrongestDots(Player player, HashSet<uint> activeSet,
-        Func<SpawnedMonster, MonsterIgnites> of, Func<SpawnedMonster, double, double> factor, string died,
-        Func<SpawnedMonster, double, double>? aggravated = null, Action<SpawnedMonster, double>? settle = null, bool chaos = false)
+        Func<SpawnedMonster, MonsterIgnites> of, Func<SpawnedMonster, double, double> factor, string died, DamageType type,
+        Func<SpawnedMonster, double, double>? aggravated = null, Action<SpawnedMonster, double>? settle = null)
     {
         if (activeSet.Count == 0) return;
+        bool chaos = type == DamageType.Chaos;
         var hits = new List<(uint Id, SpawnedMonster M, uint Life, int Damage, bool Unowned)>();
         using (ProjectileMutation(player))
         {
@@ -490,6 +491,8 @@ public static partial class Game
                 if (!set.Burning) EndDot(player, id, ref set.Buff, set.BuffSource);
                 if (set.Idle) (done ??= []).Add(id);
                 if (damage == 0) continue;
+                uint lifeBefore = m.Life;
+                uint shieldBefore = CaptureMonsterShieldForDotLocked(player.Area, m);
                 int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage, chaos, AreaTime(player));
                 bool stageStarts = false;
                 var spreadOwner = set.DamageSpreadOwner;
@@ -510,6 +513,7 @@ public static partial class Game
                     set.Clear(burnt: true);
                     (done ??= []).Add(id);
                 }
+                ReportMonsterDotLocked(owner ?? player, id, m, type, damage, lifeBefore, shieldBefore, now);
                 hits.Add((id, m, m.Life, damage, owner is null));
                 if (stageStarts) CommitBossStage(player, id, m, now);
             }

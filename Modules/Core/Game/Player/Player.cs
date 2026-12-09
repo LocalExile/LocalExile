@@ -2549,6 +2549,10 @@ public static partial class Game
                 RestorePlayerOnResurrect(player);
                 ClearOwnerAttacks(player);
                 await GainFlaskCharges(player, int.MaxValue, "resurrected");
+                if (customDest.Instance != 0 && await AreaInstances.Gone(player, customDest.Area, customDest.Instance))
+                    customDest = MapDevices.IsMapArea(customDest.Area)
+                        ? ExpiredMapFallbackTransfer(player)
+                        : AreaInstances.RecreatedOnEntry(customDest.Area) ? customDest with { Instance = 0 } : new PendingTransfer(customDest.Area, 0, false);
                 await ChangeArea(player, WithDeathRollback(customDest), "resurrect to module destination", allowWhileDead: true);
                 if (player.PlayerLife > 0) await GameEvents.RunResurrected(player);
                 return;

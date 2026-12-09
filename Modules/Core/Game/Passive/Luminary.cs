@@ -421,6 +421,7 @@ public static partial class Game
         var mitigated = DamagePacket.Empty;
         foreach (var (type, range) in rolled.Components)
         {
+            if (m.Effects.IsImmuneTo(type)) continue;
             var resistance = MonsterHitResistance(m, type, default, now);
             resistance = resistance with { Penetration = Math.Max(0, MonsterPenetration(source.Effects, type)) };
             if (type != DamageType.Physical)

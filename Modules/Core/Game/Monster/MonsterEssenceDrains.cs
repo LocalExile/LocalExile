@@ -239,6 +239,7 @@ static partial class Game
                 // Its damage, Rampage, Vaal soul and kill go to that instance's owner, never to this connection for running
                 // the world; with the owner gone, the death without any player's on-kill effects.
                 var owner = DotOwner(player, winner?.Caster);
+                uint shieldBefore = CaptureMonsterShieldForDotLocked(player.Area, m);
                 int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage, chaos: true, AreaTime(player));
                 bool stageStarts = false;
                 if (lifeDamage > 0)
@@ -258,6 +259,7 @@ static partial class Game
                     m.EssenceDrain.Clear();
                     ShowEssenceDrain(player, id, m);
                 }
+                ReportMonsterDotLocked(owner ?? player, id, m, DamageType.Chaos, damage, (uint)before, shieldBefore, now);
                 hits.Add((id, m, m.Life, damage, owner));
                 if (stageStarts) CommitBossStage(player, id, m, now);
 
