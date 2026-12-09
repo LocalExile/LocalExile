@@ -184,11 +184,91 @@ public static partial class Game
         }
     }
 
-    internal static void AdvanceUniqueUtilityFlaskEffectsLocked(Player player, double now, bool dead,
-        out bool recompute, out bool gainedSouls)
+    static void AccrueVaalSoulIntervalLocked(Player player, FlaskUniqueResourceState res, double now,
+        double perMin, double soulStart, double intervalEnd)
+    {
+        double from = double.IsFinite(res.VaalSoulThrough) ? Math.Max(res.VaalSoulThrough, soulStart) : soulStart;
+        double through = Math.Min(now, intervalEnd);
+        if (through > res.VaalSoulThrough) res.VaalSoulThrough = through;
+        if (through > from && !player.VaalSoulsRetired && player.VaalPreventionUntil <= VaalResourceTime(player)
+            && !VaalImmortalCallActive(player, now) && !SoulGainPreventedByStats(CharacterPlayerStats(player)))
+        {
+            res.VaalSoulCarry += perMin * (through - from) / 60.0;
+            int whole = (int)Math.Floor(res.VaalSoulCarry + 1e-9);
+            if (whole > 0)
+            {
+                res.VaalSoulCarry = Math.Max(0, res.VaalSoulCarry - whole);
+                RefreshVaalSouls(player);
+                bool gained = false;
+                for (int i = 0; i < whole && player.VaalSouls.Gain(); i++) gained = true;
+                if (gained) res.PendingVaalSoulsPublish = true;
+            }
+        }
+    }
+
+    internal static void AdvanceUtilityFlaskVaalSoulsLocked(Player player, double now, Func<UtilityFlasks.Active, bool> gone,
+        out bool recompute)
     {
         recompute = false;
-        gainedSouls = false;
+        if (InTown(player)) return;
+        if (FlaskUniqueResources.TryGetValue(player, out var existingRes) && !ReferenceEquals(existingRes.Area, player.Area))
+        {
+            if (existingRes.DegradingElapsed >= 0) recompute = true;
+            existingRes.Reset(player.Area);
+        }
+        if (!player.UtilityFlaskEffects.Any)
+        {
+            if (FlaskUniqueResources.TryGetValue(player, out var idleRes))
+            {
+                idleRes.VaalSoulCarry = 0;
+                idleRes.VaalSoulThrough = double.NegativeInfinity;
+            }
+            return;
+        }
+        // Credit Vaal-soul flasks ending on this tick over [VaalSoulThrough, effect.Ends] before EndDue removes them.
+        double endedRate = 0, endedStart = double.PositiveInfinity, endedEnd = 0;
+        double activeRate = 0, activeStart = double.PositiveInfinity, activeEnd = 0;
+        foreach (var effect in player.UtilityFlaskEffects.All())
+        {
+            if (gone(effect) || effect.LocalStats is not { } local) continue;
+            int perMin = local.GetValueOrDefault(Stat.LocalFlaskVaalSoulsGainedPerMinuteDuringEffect);
+            if (perMin <= 0) continue;
+            if (effect.Ends <= now)
+            {
+                endedRate = Math.Max(endedRate, perMin);
+                endedStart = Math.Min(endedStart, effect.Started);
+                endedEnd = Math.Max(endedEnd, effect.Ends);
+            }
+            else
+            {
+                activeRate = Math.Max(activeRate, perMin);
+                activeStart = Math.Min(activeStart, effect.Started);
+                activeEnd = Math.Max(activeEnd, effect.Ends);
+            }
+        }
+        if (endedRate > 0)
+        {
+            var res = UniqueFlaskResourcesFor(player);
+            double combinedRate = activeRate > 0 ? Math.Max(endedRate, activeRate) : endedRate;
+            double combinedStart = activeRate > 0 ? Math.Min(endedStart, activeStart) : endedStart;
+            AccrueVaalSoulIntervalLocked(player, res, now, combinedRate, combinedStart, endedEnd);
+        }
+        if (activeRate > 0)
+        {
+            var res = UniqueFlaskResourcesFor(player);
+            AccrueVaalSoulIntervalLocked(player, res, now, activeRate, activeStart, activeEnd);
+        }
+        else if (FlaskUniqueResources.TryGetValue(player, out var doneRes))
+        {
+            doneRes.VaalSoulCarry = 0;
+            doneRes.VaalSoulThrough = double.NegativeInfinity;
+        }
+    }
+
+    internal static void AdvanceUniqueUtilityFlaskEffectsLocked(Player player, double now, bool dead,
+        out bool recompute)
+    {
+        recompute = false;
 
         bool staleArea = InTown(player);
         if (DivinationBuffStates.TryGetValue(player, out var div) && div.Active is { } activeDiv
@@ -218,7 +298,7 @@ public static partial class Game
                 res.ZerphiInstances.Clear();
                 res.CoruscatingInstances.Clear();
                 res.VaalSoulCarry = 0;
-                res.VaalSoulThrough = now;
+                res.VaalSoulThrough = double.NegativeInfinity;
                 res.DegradingElapsed = -1;
             }
             return;
@@ -227,9 +307,6 @@ public static partial class Game
         if (player.UtilityFlaskEffects.Any)
         {
             int maxElapsed = -1;
-            double maxSoulPerMin = 0;
-            double soulStart = double.PositiveInfinity;
-            double maxSoulEnd = 0;
             foreach (var effect in player.UtilityFlaskEffects.All())
             {
                 if (effect.Ends <= now || effect.LocalStats is not { } local) continue;
@@ -237,13 +314,6 @@ public static partial class Game
                 {
                     int elapsed = Math.Max(0, (int)Math.Floor(Math.Min(now, Math.BitDecrement(effect.Ends)) - effect.Started));
                     if (elapsed > maxElapsed) maxElapsed = elapsed;
-                }
-                int perMin = local.GetValueOrDefault(Stat.LocalFlaskVaalSoulsGainedPerMinuteDuringEffect);
-                if (perMin > 0)
-                {
-                    maxSoulPerMin = Math.Max(maxSoulPerMin, perMin);
-                    soulStart = Math.Min(soulStart, effect.Started);
-                    maxSoulEnd = Math.Max(maxSoulEnd, effect.Ends);
                 }
             }
             if (maxElapsed >= 0)
@@ -260,38 +330,11 @@ public static partial class Game
                 res.DegradingElapsed = -1;
                 recompute = true;
             }
-
-            if (maxSoulPerMin > 0)
-            {
-                var res = UniqueFlaskResourcesFor(player);
-                double from = double.IsFinite(res.VaalSoulThrough) ? Math.Max(res.VaalSoulThrough, soulStart) : soulStart;
-                double through = Math.Min(now, maxSoulEnd);
-                res.VaalSoulThrough = through;
-                if (through > from && !player.VaalSoulsRetired && player.VaalPreventionUntil <= VaalResourceTime(player)
-                    && !VaalImmortalCallActive(player, now) && !SoulGainPreventedByStats(CharacterPlayerStats(player)))
-                {
-                    res.VaalSoulCarry += maxSoulPerMin * (through - from) / 60.0;
-                    int whole = (int)Math.Floor(res.VaalSoulCarry + 1e-9);
-                    if (whole > 0)
-                    {
-                        res.VaalSoulCarry = Math.Max(0, res.VaalSoulCarry - whole);
-                        RefreshVaalSouls(player);
-                        for (int i = 0; i < whole && player.VaalSouls.Gain(); i++) gainedSouls = true;
-                        if (gainedSouls) res.PendingVaalSoulsPublish = true;
-                    }
-                }
-            }
-            else if (FlaskUniqueResources.TryGetValue(player, out var res))
-            {
-                res.VaalSoulCarry = 0;
-                res.VaalSoulThrough = double.NegativeInfinity;
-            }
         }
-        else if (FlaskUniqueResources.TryGetValue(player, out var res))
+        else if (FlaskUniqueResources.TryGetValue(player, out var res) && res.DegradingElapsed >= 0)
         {
-            if (res.DegradingElapsed >= 0) { res.DegradingElapsed = -1; recompute = true; }
-            res.VaalSoulCarry = 0;
-            res.VaalSoulThrough = double.NegativeInfinity;
+            res.DegradingElapsed = -1;
+            recompute = true;
         }
     }
 

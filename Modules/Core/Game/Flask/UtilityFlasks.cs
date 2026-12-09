@@ -391,11 +391,14 @@ public static partial class Game
         else AccrueUtilityFlaskDamage(player, now);
         var bar = ItemsOf(player).Items(PlayerInventories.Flask);
         bool Gone(UtilityFlasks.Active effect) => disabled || UtilityFlasks.LeftItsCell(effect, bar);
+        bool vaalResetRecompute = false;
         if (!dead && !disabled) AdvanceUtilityFlaskChargesLocked(player, now, Gone);
+        if (!dead) AdvanceUtilityFlaskVaalSoulsLocked(player, now, Gone, out vaalResetRecompute);
         var ended = UtilityFlasks.EndDue(player, now, dead, Gone,
             () => RecomputePoolsAndSpeed(player), out _);
         bool geniusEnded = EndAlchemistsGeniusIfDue(player, now, dead);
-        AdvanceUniqueUtilityFlaskEffectsLocked(player, now, dead, out bool uniqueRecompute, out _);
+        AdvanceUniqueUtilityFlaskEffectsLocked(player, now, dead, out bool uniqueRecompute);
+        uniqueRecompute |= vaalResetRecompute;
         if (ended.Count == 0 && !geniusEnded && !uniqueRecompute) return;
         if (ended.Count == 0 && !geniusEnded && uniqueRecompute)
             RecomputePoolsAndSpeed(player);

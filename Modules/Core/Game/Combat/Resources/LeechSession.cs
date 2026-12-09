@@ -269,11 +269,11 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
     public (double Life, double Mana, double EnergyShield) TakeRecovery(double now)
     {
         SettleRedirectedLife(now);
-        var values = (Life.TakeRecovery(now) + pendingLifeRecovery,
-            recoverMana ? Mana.TakeRecovery(now) : (Mana.TakeRecovery(now) * 0),
-            EnergyShield.TakeRecovery(now) + pendingShieldRecovery);
+        double life = Life.TakeRecovery(now) + pendingLifeRecovery;
+        double mana = Mana.TakeRecovery(now);
+        double shield = EnergyShield.TakeRecovery(now) + pendingShieldRecovery;
         pendingLifeRecovery = pendingShieldRecovery = 0;
-        return values;
+        return (recoverLife ? life : 0, recoverMana ? mana : 0, recoverEnergyShield ? shield : 0);
     }
 
     public (LeechRecoveryState.DisplayState Life, LeechRecoveryState.DisplayState Mana,

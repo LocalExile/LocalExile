@@ -360,24 +360,29 @@ public static class UtilityFlasks
     }
 
     public readonly record struct DivinationBuffEntry(ushort BuffRow, IReadOnlyDictionary<uint, int> Stats);
-    static DivinationBuffEntry[]? _divinationBuffCatalog;
-    static int _divinationBuffRevision = -1;
-    static readonly object DivinationCatalogLock = new();
+    sealed record DivinationBuffCache(object TableKey, int Revision, DivinationBuffEntry[] Entries);
+    static volatile DivinationBuffCache? _divinationBuffCache;
+    static readonly Lock DivinationCatalogLock = new();
 
     /// <summary>Loads the DivinationBuffTemplates -> BuffTemplates -> BuffDefinitions entries from client tables.</summary>
     public static DivinationBuffEntry[] DivinationBuffCatalog()
     {
+        var tableKey = ClientTables.CacheKey;
         int revision = GameData.Current.Revision;
-        if (_divinationBuffCatalog is { } cached && _divinationBuffRevision == revision) return cached;
+        if (_divinationBuffCache is { } cached && Equals(cached.TableKey, tableKey) && cached.Revision == revision)
+            return cached.Entries;
         lock (DivinationCatalogLock)
         {
+            tableKey = ClientTables.CacheKey;
             revision = GameData.Current.Revision;
-            if (_divinationBuffCatalog is { } existing && _divinationBuffRevision == revision) return existing;
+            if (_divinationBuffCache is { } existing && Equals(existing.TableKey, tableKey) && existing.Revision == revision)
+                return existing.Entries;
             if (!ClientTables.Has("DivinationBuffTemplates") || !ClientTables.Has("BuffTemplates")
                 || !ClientTables.Has("BuffDefinitions"))
             {
-                _divinationBuffRevision = revision;
-                return _divinationBuffCatalog = [];
+                DivinationBuffEntry[] empty = [];
+                _divinationBuffCache = new(tableKey, revision, empty);
+                return empty;
             }
             var templates = ClientTables.Table("BuffTemplates").ToList();
             var defs = ClientTables.Table("BuffDefinitions").ToList();
@@ -400,8 +405,9 @@ public static class UtilityFlasks
                     stats[(uint)flagKey + 1] = 1;
                 loaded.Add(new((ushort)bdIdx, stats));
             }
-            _divinationBuffRevision = revision;
-            return _divinationBuffCatalog = [.. loaded];
+            DivinationBuffEntry[] entries = [.. loaded];
+            _divinationBuffCache = new(tableKey, revision, entries);
+            return entries;
         }
     }
 
