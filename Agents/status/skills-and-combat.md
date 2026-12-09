@@ -963,6 +963,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   corpse explosion art; Exsanguinate chain range uses floating-point scaling; Divine Ire beam includes caster origin,
   Void Sphere skips knockback-immune/untargetable targets, Hydrosphere syncs ailment visuals on hit, and Tornado skips
   untargetable chase targets.
+- Co-op-broadcast map ground patches (burning, desecrated, chilled, shocked, and Consecrated Ground monster
+  regeneration with `CannotRecoverLife` checks and `0x01b1` life updates), Doomsower and socketed-gem elemental
+  resistances, Mageblood left+right union with `WithFlaskSlotEffect` and map flask Onslaught through
+  `ChargeOnslaught`, and Sanctum Unique Relic constraints apply through their audited subsystems.
 
 - Grace Period starts before area population and suppresses minion, mercenary and Automation actions until the player
   acts or it expires; Automation/Autoexertion and Crafted Aspects persist across town, zone changes, death and relog;

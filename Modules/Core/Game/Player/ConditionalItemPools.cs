@@ -108,8 +108,7 @@ public static partial class Game
         flags["_while_holding_bow"] = weapons.Bow;
         flags["_while_wielding_wand"] = weapons.Wand;
         bool flask = player.FlaskEffects.Any || player.UtilityFlaskEffects.ActiveAt(now)
-            || MagebloodBelt(player) is { } belt
-                && MagebloodFlasks(ItemsOf(player).Items(PlayerInventories.Flask), MagebloodFlaskCount(belt)).Count > 0;
+            || HasMagebloodActiveFlask(player, lowLifeSources);
         flags["_while_using_flask"] = flags["_during_flask_effect"] = flags[StatConditions.DuringAnyFlaskEffect] = flask;
         flags["_if_affected_by_no_flasks"] = !flask;
         flags["_while_affected_by_a_mana_flask"] = alive && player.FlaskEffects.AnyMana;
@@ -521,7 +520,8 @@ public static partial class Game
                     || current.Key.Flags?.ContainsKey(StatConditions.CelestialBossInPresence) == true
                     || current.Key.Flags?.ContainsKey(StatConditions.UniqueEnemyInPresence) == true
                     || current.Sources.GetValueOrDefault(Stat.MovementSpeedPlusPctWhileNotUsingFlask) != 0
-                    || current.Sources.GetValueOrDefault(Stat.GainOnslaughtDuringLifeFlaskEffect) != 0;
+                    || current.Sources.GetValueOrDefault(Stat.GainOnslaughtDuringLifeFlaskEffect) != 0
+                    || (MapModsOf(player)?.Get(Stat.MapPlayersGainOnslaughtDuringFlaskEffect) ?? 0) != 0;
             }
             else if (HasAnyBeastCompanionState(player))
                 state.HasBeastCompanions = true;

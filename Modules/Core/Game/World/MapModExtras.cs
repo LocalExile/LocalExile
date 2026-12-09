@@ -173,21 +173,21 @@ public static partial class Game
         // After a module reload the old patches still show but no longer act: take them away, then lay them again.
         if (player.Instance.ContentState.TryRemove(GroundsKey, out var old))
             foreach (var text in old.Split(',', StringSplitOptions.RemoveEmptyEntries))
-                if (uint.TryParse(text, out uint stale)) await SendWorldRemoval(player, stale, "map ground patch: reload");
+                if (uint.TryParse(text, out uint stale))
+                {
+                    if (player.Area.Owned)
+                        player.Area.Delta.RemoveSharedObject(stale, InstanceProtocol.RemoveObject(stale));
+                    else
+                        await SendWorldRemoval(player, stale, "map ground patch: reload");
+                }
         int per100 = mods.Get(Stat.MapGroundEffectPatchesPer100Tiles);
         int radius = mods.Get(Stat.MapGroundEffectRadius);
         if (per100 <= 0 || radius <= 0 || player.Layout.Walkable is not { } walk) return;
-        int fire = mods.Get(Stat.MapBaseGroundFireDamageToDealPerMinute)
-            + mods.Get(Stat.MapBaseGroundFireDamageToDealPer10Seconds) * 6;
-        int desecration = mods.Get(Stat.MapBaseGroundDesecrationDamageToDealPerMinute);
-        int chill = mods.Get(Stat.MapGroundIceBaseMagnitude);
-        if (chill == 0 && mods.Get(Stat.MapGroundIce) > 0) chill = 10;
-        // Every kind the map names: a map with more than one lays them in turn.
-        var kinds = new List<(GroundKind Kind, Dictionary<uint, int> Stats)>();
-        if (fire > 0 && GroundKindOf("Fire") is { } fireKind) kinds.Add((fireKind, new() { [Stat.BaseFireDamageTakenPerMinute] = fire }));
-        if (desecration > 0 && GroundKindOf("Desecration") is { } desecrated)
-            kinds.Add((desecrated, new() { [Stat.BaseChaosDamageTakenPerMinute] = desecration }));
-        if (chill > 0 && GroundKindOf("Ice") is { } ice) kinds.Add((ice, new() { [Stat.ActionSpeedMinusPctFromChill] = chill }));
+        // Every kind the map names (burning, desecrated, chilled, shocked, consecrated): a map with more than one lays them in turn.
+        var kinds = new List<(GroundKind Kind, IReadOnlyDictionary<uint, int> Stats)>();
+        foreach (var spec in MapGroundPatchSpecs(mods))
+            if (GroundKindOf(spec.Kind) is { } kind)
+                kinds.Add((kind, spec.Stats));
         if (kinds.Count == 0) return;
         int w = player.Layout.GridW, h = player.Layout.GridH;
         var arrival = (X: player.Layout.SpawnX, Y: player.Layout.SpawnY);
@@ -204,17 +204,18 @@ public static partial class Game
         if (count <= 0) return;
         var rng = new Random(unchecked((int)player.Seed ^ 0x6a3d));
         var placed = new List<(int X, int Y)>();
-        var grounds = HostileGrounds.GetOrCreateValue(player.Area);
-        var before = grounds.Keys.ToHashSet();
+        var batch = new List<(GroundKind Kind, IReadOnlyDictionary<uint, int> Stats, (int X, int Y) At, double Radius)>();
         for (int tries = 0; placed.Count < count && tries < count * 20; tries++)
         {
             var at = cells[rng.Next(cells.Count)];
             if (placed.Any(p => Dist(p, at) < radius * 2)) continue;
             var (kind, stats) = kinds[placed.Count % kinds.Count];
             placed.Add(at);
-            await PlaceHostileGround(player, 0, kind, stats, at, radius, 86400);
+            batch.Add((kind, stats, at, radius));
         }
-        player.Instance.ContentState[GroundsKey] = string.Join(',', grounds.Keys.Where(id => !before.Contains(id)));
+        var createdIds = await PlaceHostileGroundBatch(player, batch, 86400);
+        if (createdIds.Count > 0)
+            player.Instance.ContentState[GroundsKey] = string.Join(',', createdIds);
         Console.WriteLine($"[gateway] {player.Layout.Id}: map ground patches: {placed.Count} of " +
             $"{string.Join("/", kinds.Select(k => k.Kind.Type))} (radius {radius})");
     }

@@ -83,6 +83,28 @@ public sealed class SanctumRun
         string.Equals(ActiveUniqueRelic, SanctumTables.OriginalScriptureName, StringComparison.OrdinalIgnoreCase);
 
     [JsonIgnore]
+    public bool HasMaxResolveIsOne => IsOriginalScriptureRun
+        || SanctumRelics.UniqueRelicStat(ActiveUniqueRelic, Stat.SanctumMaximumResolveIs1) != 0;
+    [JsonIgnore]
+    public bool HasNoInspiration => IsOriginalScriptureRun
+        || SanctumRelics.UniqueRelicStat(ActiveUniqueRelic, Stat.SanctumCannotHaveInspiration) != 0;
+    [JsonIgnore]
+    public bool HasNoResolveRecovery =>
+        SanctumRelics.UniqueRelicStat(ActiveUniqueRelic, Stat.SanctumCannotRecoverHealth) != 0;
+    [JsonIgnore]
+    public bool HasPreventBoons =>
+        SanctumRelics.UniqueRelicStat(ActiveUniqueRelic, Stat.SanctumPreventBoons) != 0;
+    [JsonIgnore]
+    public bool HasNoResolveDefences => IsOriginalScriptureRun
+        || SanctumRelics.UniqueRelicStat(ActiveUniqueRelic, Stat.SanctumNoResolveDefences) != 0;
+    [JsonIgnore]
+    public bool HasHideRoomAll =>
+        SanctumRelics.UniqueRelicStat(ActiveUniqueRelic, Stat.SanctumHideRoomAll) != 0;
+    [JsonIgnore]
+    public int UniqueRelicMinAreaLevel =>
+        SanctumRelics.UniqueRelicStat(ActiveUniqueRelic, Stat.LocalUniqueRelicSanctumLevelRestriction);
+
+    [JsonIgnore]
     public bool IsInBeyond => CurrentFloor >= FloorCount;
 
     public RoomNode? CurrentNode()
@@ -116,9 +138,10 @@ public sealed class SanctumRun
     /// <summary>Most Boons a run may hold under Tight Choker (<c>AfflictionMaximumNumberOfBoons</c>: "a maximum of 5 Boons").</summary>
     public const int TightChokerBoons = 5;
 
-    /// <summary>Whether a Boon can be gained now: Unassuming Brick ("cannot gain any more Boons") and Tight Choker.</summary>
+    /// <summary>Whether a Boon can be gained now: Unassuming Brick, Tight Choker, and The Hour of Divinity.</summary>
     public bool CanGainBoon() =>
-        !HasEffect("AfflictionPreventBoons")
+        !HasPreventBoons
+        && !HasEffect("AfflictionPreventBoons")
         && (!HasEffect("AfflictionMaximumNumberOfBoons") || ActiveEffects().Count(e => e.IsBoon) < TightChokerBoons);
 
     /// <summary>Gains an effect. Gain rules: Unassuming Brick and Tight Choker refuse Boons; Glass Shard turns the next
@@ -289,7 +312,7 @@ public sealed class SanctumRun
     /// <summary>Changes Maximum Resolve (The Original Scripture pins it at 1); gains raise current Resolve by the same amount.</summary>
     public void AdjustMaxResolve(int delta, bool raiseCurrent = true)
     {
-        if (delta == 0 || IsOriginalScriptureRun) return;
+        if (delta == 0 || HasMaxResolveIsOne) return;
         int before = MaxResolve;
         MaxResolve = Math.Clamp(MaxResolve + delta, 1, HardCapResolve);
         if (raiseCurrent && MaxResolve > before) Resolve += MaxResolve - before;
@@ -329,12 +352,16 @@ public sealed class SanctumRun
     public static SanctumRun CreateNew(int areaLevel, RelicBonuses altarBonuses, string? uniqueRelicName, Random rng)
     {
         int clampedLevel = Math.Clamp(areaLevel, 68, 83);
-        bool originalScripture = string.Equals(uniqueRelicName, SanctumTables.OriginalScriptureName, StringComparison.OrdinalIgnoreCase);
+        bool maxResolveOne = string.Equals(uniqueRelicName, SanctumTables.OriginalScriptureName, StringComparison.OrdinalIgnoreCase)
+            || SanctumRelics.UniqueRelicStat(uniqueRelicName, Stat.SanctumMaximumResolveIs1) != 0;
+        bool noInspiration = maxResolveOne
+            || SanctumRelics.UniqueRelicStat(uniqueRelicName, Stat.SanctumCannotHaveInspiration) != 0;
+        bool hideRooms = SanctumRelics.UniqueRelicStat(uniqueRelicName, Stat.SanctumHideRoomAll) != 0;
 
-        int maxResolve = originalScripture
+        int maxResolve = maxResolveOne
             ? 1
             : Math.Clamp(altarBonuses.StartingMaximum(1), 1, HardCapResolve);
-        int startingInspiration = originalScripture
+        int startingInspiration = noInspiration
             ? 0
             : Math.Clamp(altarBonuses.StartingInspiration, 0, HardCapInspiration);
 
@@ -360,7 +387,7 @@ public sealed class SanctumRun
         };
 
         for (int f = 0; f < FloorCount; f++)
-            run.Floors.Add(GenerateFloor(f, clampedLevel, altarBonuses.AdditionalRoomsRevealed, rng));
+            run.Floors.Add(GenerateFloor(f, clampedLevel, hideRooms ? -2 : altarBonuses.AdditionalRoomsRevealed, rng));
 
         return run;
     }

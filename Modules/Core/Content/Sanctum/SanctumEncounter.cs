@@ -510,7 +510,8 @@ public sealed class SanctumEncounter
 
     static void RevealAhead(SanctumRun run, int floorIdx, int fromStage, int depth)
     {
-        if (floorIdx < 0 || floorIdx >= run.Floors.Count) return;
+        if (floorIdx < 0 || floorIdx >= run.Floors.Count
+            || run.HasHideRoomAll || run.HasEffect("AfflictionHideRoomAll")) return;
         var floor = run.Floors[floorIdx];
         for (int s = fromStage; s <= Math.Min(floor.Stages.Count - 1, fromStage + depth); s++)
             foreach (var n in floor.Stages[s])
@@ -1837,13 +1838,16 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
 
         // The boss uniques (Sandstorm Visage, Eternal Damnation, ...) and extra tomes come only from the run's Unique Relic.
         var relicMods = SanctumRelics.ActiveRelicMods(run);
-        foreach (var (mod, unique, minLevel) in SanctumTables.LyciaRelicUniqueDrops)
-            if (relicMods.Contains(mod) && run.AreaLevel >= minLevel && SanctumRelics.CreateNamedUnique(unique, rng) is { } relicUnique)
-                await DropGroundItem(player, at, relicUnique, $"Lycia {unique} ({run.ActiveUniqueRelic})");
-        foreach (var (mod, tomes) in SanctumTables.LyciaRelicTomeDrops)
-            if (relicMods.Contains(mod) && Items.Find(SanctumTables.ForbiddenTomeBaseId) is { Supported: true } tomeBase)
-                for (int i = 0; i < tomes; i++)
-                    await DropGroundItem(player, at, ItemCatalog.Create(tomeBase), $"Lycia Forbidden Tome ({run.ActiveUniqueRelic})");
+        if (run.AreaLevel >= run.UniqueRelicMinAreaLevel)
+        {
+            foreach (var (mod, unique, minLevel) in SanctumTables.LyciaRelicUniqueDrops)
+                if (relicMods.Contains(mod) && run.AreaLevel >= minLevel && SanctumRelics.CreateNamedUnique(unique, rng) is { } relicUnique)
+                    await DropGroundItem(player, at, relicUnique, $"Lycia {unique} ({run.ActiveUniqueRelic})");
+            foreach (var (mod, tomes) in SanctumTables.LyciaRelicTomeDrops)
+                if (relicMods.Contains(mod) && Items.Find(SanctumTables.ForbiddenTomeBaseId) is { Supported: true } tomeBase)
+                    for (int i = 0; i < tomes; i++)
+                        await DropGroundItem(player, at, ItemCatalog.Create(tomeBase), $"Lycia Forbidden Tome ({run.ActiveUniqueRelic})");
+        }
 
         var p1 = session.Spots.RewardReturnPortalSpot is { } rp
             ? player.Layout.Near((rp.X, rp.Y))
