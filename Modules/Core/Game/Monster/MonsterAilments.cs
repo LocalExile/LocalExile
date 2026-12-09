@@ -566,9 +566,9 @@ public static partial class Game
                 * (now < m.ReceivedActionUntil ? m.ReceivedActionFactor : 1);
         if (m.Effects[Stat.ActionSpeedIsAtMost90Pct] > 0) factor = Math.Min(factor, 0.9);
         // A row-stated floor (CannotBeSlowedBelowValueBosses: "Action Speed cannot be modified to below 50% of base
-        // value") holds against chill and every other slow, not only Temporal Chains; freeze still stops it above.
+        // value") holds against freeze, chill, and every other slow (except petrification statues above).
         // Looked up only when slowed below base, so unslowed monsters pay nothing.
-        if (factor > 0 && factor < 1 && BossMods.ActionFloor(m.Variety) is double floor) factor = Math.Max(factor, floor);
+        if (factor < 1 && BossMods.ActionFloor(m.Variety) is double floor) factor = Math.Max(factor, floor);
         return Math.Max(m.Effects[Stat.ActionSpeedCannotBeReducedBelowBase] > 0 || m.ReceivedActionFloor ? 1 : 0, factor);
     }
 
@@ -1284,7 +1284,10 @@ public static partial class Game
             && m.Effects[Stat.ActionSpeedMinusPct] == 0 && m.Effects[Stat.ActionSpeedIsAtMost90Pct] == 0
             && a.WalkFactor == 1 && a.SentActionSpeed == 0 && !m.MaimedMovementShown && !lowLifeMove && !temporaryMove) return;
         if (!elementalIdle) PresentMonsterElementalAilmentsLocked(player, id, a, now);
-        double action = MonsterActionFactor(m, now, freeze: false);
+        // Only fall back to freeze: false when freeze actually stops the monster (factor == 0), so a frozen boss
+        // clamped by BossMods.ActionFloor (e.g. 0.5) still syncs -50% VirtualActionSpeedPlusPct to the client.
+        double actionWithFreeze = MonsterActionFactor(m, now, freeze: true);
+        double action = actionWithFreeze > 0 ? actionWithFreeze : MonsterActionFactor(m, now, freeze: false);
         int speed = (int)Math.Round(100 * (action - 1));
         if (speed != a.SentActionSpeed && Stat.VirtualActionSpeedPlusPct is var key)
         {

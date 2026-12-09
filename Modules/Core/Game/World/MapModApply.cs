@@ -189,10 +189,11 @@ public static partial class Game
         Gain(Stat.MapMonstersAlwaysIgnite, Stat.AllDamageCanIgnite);
         Gain(Stat.MapMonstersCannotBeTaunted, Stat.CannotBeTaunted);
         Gain(Stat.MapMonstersWitheredOnHitFor2SecondsPctChance, Stat.WitheredOnHitFor2SecondsPctChance);
-        Gain(Stat.MapMonstersAvoidElementalAilmentsPct, Stat.AvoidIgnitePct);
-        Gain(Stat.MapMonstersAvoidElementalAilmentsPct, Stat.BaseAvoidChillPct);
-        Gain(Stat.MapMonstersAvoidElementalAilmentsPct, Stat.BaseAvoidFreezePct);
-        Gain(Stat.MapMonstersAvoidElementalAilmentsPct, Stat.BaseAvoidShockPct);
+        Gain(Stat.MapMonstersAvoidElementalAilmentsPct, Stat.AvoidAllElementalStatusPct);
+        Gain(Stat.MapMonstersAvoidIgnitePct, Stat.AvoidIgnitePct);
+        Gain(Stat.MapMonstersAvoidShockPct, Stat.BaseAvoidShockPct);
+        Gain(Stat.MapMonstersAvoidFreezeAndChillPct, Stat.BaseAvoidChillPct);
+        Gain(Stat.MapMonstersAvoidFreezeAndChillPct, Stat.BaseAvoidFreezePct);
         Gain(Stat.MapMonstersAvoidPoisonBleedImpalePct, Stat.AvoidPoisonPct);
         Gain(Stat.MapMonstersAvoidPoisonBleedImpalePct, Stat.AvoidBleedPct);
         Gain(Stat.MapMonstersAvoidPoisonBleedImpalePct, Stat.AvoidImpalePct);
@@ -202,8 +203,7 @@ public static partial class Game
         // 50% chance to avoid Ailments" and Whakawairua Tuahu's "50% reduced Effect of Curses on Monsters".
         if (mods.Get(Stat.MapMonsterUnaffectedByShock) != 0)
             extra[Stat.BaseCannotBeShocked] = 1;
-        foreach (uint avoid in (ReadOnlySpan<uint>)[Stat.AvoidIgnitePct, Stat.BaseAvoidChillPct, Stat.BaseAvoidFreezePct,
-            Stat.BaseAvoidShockPct, Stat.AvoidPoisonPct, Stat.AvoidBleedPct])
+        foreach (uint avoid in (ReadOnlySpan<uint>)[Stat.AvoidAllElementalStatusPct, Stat.AvoidPoisonPct, Stat.AvoidBleedPct])
             Gain(Stat.MapMonstersAvoidAilmentsPct, avoid);
         Gain(Stat.MapMonstersCurseEffectPlusPct, Stat.CurseEffectOnSelfPlusPct);
         Gain(Stat.MapMonstersGainXFrenzyChargesEvery20Seconds, Stat.MapMonstersGainXFrenzyChargesEvery20Seconds);
