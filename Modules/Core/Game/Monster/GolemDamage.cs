@@ -413,7 +413,7 @@ public static partial class Game
             (mitigated[DamageType.Fire].Min + mitigated[DamageType.Cold].Min + mitigated[DamageType.Lightning].Min) * leechScale);
         if (attack.GrantsFrenzyOnHit) GrantMonsterChargeLocked(player.Area, attacker, source, ChargeType.Frenzy, now);
         var sourceEffects = source.Effects;
-        var settings = MergeMonsterModAilments(attack.Ailments, sourceEffects);
+        var settings = MergeMonsterModAilments(attack.Ailments, source);
         if (!elementalImmune && m.Life > 0)
         {
             int Attacker(uint stat) => stat switch

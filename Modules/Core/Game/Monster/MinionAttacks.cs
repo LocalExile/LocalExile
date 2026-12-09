@@ -26,7 +26,7 @@ public static partial class Game
         var raw = source.Raw;
         if (!added.IsZero) raw = raw.Add(DamageType.Physical, added.Scale(source.Effectiveness));
         if (!addedFire.IsZero) raw = raw.Add(DamageType.Fire, addedFire.Scale(source.Effectiveness));
-        return (brined ? attacker.Effects : source.Mods).Hit(raw, source.Level);
+        return (brined ? attacker.Effects : source.Mods).Hit(raw, source.Level, 0, 0, 0, applyConversionScaling: false);
     }
 
     // A fighting minion reaches a monster's edge: its attack's distance (MaximumAttackDistance, as a monster's reach of the

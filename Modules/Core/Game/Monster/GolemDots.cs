@@ -212,7 +212,7 @@ public static partial class Game
     public static void GolemHostileAilmentsLocked(Player player, GolemState.Golem golem, uint attacker,
         SpawnedMonster source, DamagePacket rolled, bool critical, bool attack, double now, double damagingAilmentFactor = 1,
         double hitCriticalMultiplier = 1.3) => GolemHostileAilmentsLocked(player, golem, attacker, source, rolled,
-            critical, attack, now, MergeMonsterModAilments(default, source.Effects), damagingAilmentFactor, hitCriticalMultiplier);
+            critical, attack, now, MergeMonsterModAilments(default, source), damagingAilmentFactor, hitCriticalMultiplier);
 
     static void GolemHostileAilmentsLocked(Player player, GolemState.Golem golem, uint attacker,
         SpawnedMonster source, DamagePacket rolled, bool critical, bool attack, double now,
@@ -240,7 +240,8 @@ public static partial class Game
                 Stat.CriticalAilmentDotMultiplierPlus => ActorScale.Saturate(30L + effects[n]),
                 _ => IgniteIncreases.Contains(n) ? 0 : effects[n],
             };
-            double igniteFactor = Math.Max(0, 1 + ailments.IgniteDamageFinalPct / 100d);
+            double igniteFactor = Math.Max(0, 1 + ailments.IgniteDamageFinalPct / 100d)
+                * Math.Max(0, 1 + (ailments.MonsterIgniteDamageFinalPct ?? 0) / 100d);
             if (fire > 0 && victim[Stat.ImmuneToIgnite] == 0 && victim[Stat.CannotBeIgnited] == 0
                 && victim[Stat.BaseCannotBeIgnited] == 0
                 && IgniteFromHit(fire, critical, IgniteStat, igniteFactor, target, random) is { } ignite

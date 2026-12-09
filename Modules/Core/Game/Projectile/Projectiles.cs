@@ -1153,8 +1153,10 @@ public static partial class Game
                 || projectileContact && target.Effects[Stat.TriggerChargeAdditionalBlockChanceAgainstProjectilesPct] > 0)
                 && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect))
                 ? shot.ActualCaster ?? StatSourceValues(Player) : null;
-            if (MonsterBlocks(target, random, shot.Spell, at, shot.SkillStats, attacker ?? shot.ActualCaster ?? StatSourceValues(Player),
-                    projectile: projectileContact, playerId: Player.Id, weaponClass: shot.WeaponClass, weaponLocal: shot.WeaponLocal))
+            bool monsterBlocked = MonsterBlocks(target, random, shot.Spell, at, shot.SkillStats, attacker ?? shot.ActualCaster ?? StatSourceValues(Player),
+                projectile: projectileContact, playerId: Player.Id, weaponClass: shot.WeaponClass, weaponLocal: shot.WeaponLocal);
+            if (monsterBlocked && (target.Invulnerable || target.CannotBeStunned || target.Effects.CannotBeStunned
+                || target.Effects[Stat.CannotBeStunnedByBlockedHits] != 0 || at < target.StunImmuneUntil))
                 return ProjectileHitResult.Blocked;
             // Select the profile only for an accepted contact, before this hit can apply Blind or other ailments.
             TargetContact conditional = default;
@@ -1409,6 +1411,17 @@ public static partial class Game
                 additionalTakenPct: additionalTaken, additionalElementalTakenPct: witheredElemental,
                 overwhelmPhysicalReduction: overwhelmPhys, cannotSuppress: cannotSuppress);
             if (critical) damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(multiplier, twiceCritical));
+            if (monsterBlocked)
+            {
+                if (damage > 0)
+                {
+                    var blockedStun = OwnerStun(Player, shot.Effect, target, damage, mitigated, melee: false, shot.Spell, critical,
+                        player, shot.SkillStats, lifeBefore: null, localStunReduction: shot.LocalStunThresholdReduction, weaponClass: shot.WeaponClass);
+                    if (TryBlockedMonsterFlinchLocked(Player, contact.Target.Id, target, blockedStun, at, contact.Projectile.ReactionRandomSource))
+                        Enqueue(() => PublishMinionOutcomes(Player));
+                }
+                return ProjectileHitResult.Blocked;
+            }
             int directDamage = damage;
             int chaosDamage = MonsterHitChaosDamage(target, mitigated, shot.Spell, at, damage, takenRules);
             bool immune = target.Invulnerable;

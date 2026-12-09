@@ -344,7 +344,9 @@ public static partial class Game
                 ref player.NonChaosDotBypassCarry, ref player.ChaosDotBypassCarry, GuardDamageOverTime(player, physical),
                 letheFactor * PlayerLifeFlaskOverTimeTakenFactor(player, Get), routePoison, player.InCausticCloud, observeBleed,
                 physicalTakenFactor: player.IncomingAilments.Bleeding(until) || player.IncomingAilments.Bleeding(from)
-                    ? MonsterPrideTakenFactorLocked(player, until) : 1));
+                    ? MonsterPrideTakenFactorLocked(player, until) : 1,
+                damageBleed: (bleedDmg, bleedAt) => DamagePlayerNonChaosOverTime(player, physical, bleedDmg, bleedAt,
+                    ailmentGet, ref player.NonChaosDotBypassCarry, reportDamage: false)));
         }
         bool decayImmune = immunities.Contains(DamageType.Chaos);
         double decayFactor = letheFactor;

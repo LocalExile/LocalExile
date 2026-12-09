@@ -19,7 +19,8 @@ public static partial class Game
         string BleedLog,
         StunHit Stun,
         SpawnedMonster.NativeKnockback? NativeKnockback,
-        bool StopLoop);
+        bool StopLoop,
+        bool BlockedFlinched = false);
 
     sealed class PendingMeleeSplash((int Radius, double More) settings)
     {
@@ -622,19 +623,22 @@ public static partial class Game
             if (!state.Spell && !sunderShockwave && !effectiveAccuracy.CannotBeEvaded && overlay.Hammer?.CannotBeEvaded != true
                 && !m.AttackEvasion.Hits(hitChance, ProjectileWorldTime(player), player.AttackAccuracyRandom))
                 return default;
-            if (MonsterBlocks(m, AreaRng(player), state.Spell, hitAt, skillStats,
-                    attacker: playerStats, playerId: player.Id, weaponClass: snap.SweepWeaponClass, weaponLocal: snap.WeaponLocal))
+            bool monsterBlocked = MonsterBlocks(m, AreaRng(player), state.Spell, hitAt, skillStats,
+                attacker: playerStats, playerId: player.Id, weaponClass: snap.SweepWeaponClass, weaponLocal: snap.WeaponLocal);
+            if (monsterBlocked)
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} {gem.Name} on 0x{id:x} ({m.Label}) blocked");
                 if (state.OwnerContact) QueueMonsterTempestShieldLocked(player, m, AreaTime(player));
-                return default;
+                if (overlay.RemoveStunAndKnockback || m.Invulnerable || m.CannotBeStunned || m.Effects.CannotBeStunned
+                    || m.Effects[global::Stat.CannotBeStunnedByBlockedHits] != 0 || hitAt < m.StunImmuneUntil)
+                    return default;
             }
 
             var damageRoll = snap.SweepDamageRoll.Against(m, hitAt);
             if (snap.HeavyStrikeDoubleDamage != 0)
                 damageRoll = damageRoll with { DoubleDamageChance = ActorScale.Saturate((long)damageRoll.DoubleDamageChance + snap.HeavyStrikeDoubleDamage) };
             damageRoll = WithAilmentDoubleDamage(damageRoll, player.Id, m, hitAt, playerStats);
-            if (!state.Spell && state.OwnerContact && snap.IsMeleeSkill)
+            if (!monsterBlocked && !state.Spell && state.OwnerContact && snap.IsMeleeSkill)
             {
                 double bleedMore = 1;
                 int fullLifeMore = skillStats.GetValueOrDefault(global::Stat.SupportDamageWhileOnFullLifePlusPctFinal);
@@ -697,6 +701,26 @@ public static partial class Game
             if (isSplashVictim) more *= splashScale;
             if (state.CleaveAttack) more *= VaalCleaveExecutionerLowLifeMore(player, m, at);
             if (more != 1) damage = (int)Math.Floor(damage * Math.Max(0, more));
+            if (monsterBlocked)
+            {
+                bool flinched = false;
+                if (!overlay.RemoveStunAndKnockback && damage > 0)
+                {
+                    var blockedStun = OwnerStun(player, gem.Effect, m, damage, mitigated, snap.IsMeleeSkill, state.Spell, critical,
+                        playerStats, skillStats, localStunReduction: overlay.OffHandWeapon ? 0 : null, weaponClass: snap.SweepWeaponClass);
+                    long thresholdReduction = overlay.ExtraStunThresholdReduction;
+                    if (state.Retaliation)
+                        thresholdReduction -= (long)playerStats.GetValueOrDefault(global::Stat.RetaliationSkillStunThresholdPlusPct)
+                            + skillStats.GetValueOrDefault(global::Stat.RetaliationSkillStunThresholdPlusPct);
+                    if (thresholdReduction != 0)
+                        blockedStun = blockedStun with
+                        {
+                            ThresholdReductionPct = ActorScale.Saturate(blockedStun.ThresholdReductionPct + thresholdReduction),
+                        };
+                    flinched = TryBlockedMonsterFlinchLocked(player, id, m, blockedStun, at, AreaRng(player));
+                }
+                return new(null, 0, 0, false, null, null, null, "", "", default, null, StopLoop: false, BlockedFlinched: flinched);
+            }
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, state.Spell, at, damage, takenRules);
             if (overlay.FlickerCuts is { } flickerCuts)
             {
@@ -1234,6 +1258,12 @@ public static partial class Game
 
                 var outcome = ExecuteVictimHitLocked(state, victim, id, m, isSplashVictim, splashScale, sunderShockwave);
                 if (outcome.StopLoop) break;
+                if (outcome.BlockedFlinched)
+                {
+                    if (overlay.ScheduledSession is { } scheduledBlocked)
+                        scheduledBlocked.Enqueue(() => PublishMinionOutcomes(player));
+                    else await PublishMinionOutcomes(player);
+                }
                 if (outcome.Applied is not { } hit) continue;
 
                 if (!state.WildStrike || !isSplashVictim) overlay.OnHit?.Invoke(id);

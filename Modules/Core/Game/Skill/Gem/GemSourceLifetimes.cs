@@ -58,7 +58,10 @@ public static partial class Game
             QueueRighteousFireCleanupLocked(player, cleanup, "Righteous Fire source retired");
         var sourceIds = sources.Select(source => source.Id).ToHashSet();
         using (new PlayerStatScope(player, fresh: true))
+        {
             EndNonRighteousFireSkillEffectsLocked(player, sourceIds);
+            RemovePlayerCursesLocked(player, allOwned: false);
+        }
         using (new PlayerStatScope(player, fresh: true))
             EnsureOwnAuraPools(player);
         using (new PlayerStatScope(player, fresh: true))

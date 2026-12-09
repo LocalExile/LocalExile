@@ -527,7 +527,7 @@ public static partial class Game
                 var weapon = HandWeapon(player, hand);
                 var stats = SupportedSkill(player, use.SkillId).Stats;
                 double reach = Math.Max(MeleeAreaSwingReach(player, weapon, gem.Effect, stats,
-                    MeleeSkillReach(player, weapon, gem.Effect, stats), hand),
+                    HandMeleeSkillReach(player, gem.Effect, hand, use.Slot, stats, weapon), hand),
                     ClassAttackReach(player, gem.Effect, stats, hand, targeted: false) ?? 0);
                 return !GroundAttackWalks(stop, aim, reach);
             }
@@ -1312,7 +1312,7 @@ public static partial class Game
             else
             {
                 var stats = SupportedSkill(player, use.SkillId).Stats;
-                int weaponReach = MeleeSkillReach(player, weapon, gem.Effect, stats);
+                int weaponReach = HandMeleeSkillReach(player, gem.Effect, swingHand, use.Sequence, stats, weapon);
                 int? classReach = ClassAttackReach(player, gem.Effect, stats, swingHand, targeted: true);
                 range = classReach ?? weaponReach;
                 admitReach = Math.Max(MeleeAreaSwingReach(player, weapon, gem.Effect, stats, weaponReach, swingHand),

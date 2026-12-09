@@ -704,7 +704,7 @@ public static partial class Game
         // A slam or sweep at a point walks up to its class's reach, as the predictive path does (Messages.cs).
         int range = ordinaryProjectile is not null ? OrdinaryRangedApproachRange(player, weapon)
             : projectile?.Range ?? (skillStats is null ? null : ClassAttackReach(player, gem.Effect, skillStats, hand, targeted: false))
-                ?? MeleeSkillReach(player, weapon, gem.Name is null ? -1 : gem.Effect, skillStats);
+                ?? HandMeleeSkillReach(player, gem.Name is null ? -1 : gem.Effect, hand, sequence, skillStats, weapon);
         int precision = projectile?.Precision ?? (ordinaryProjectile is null ? 1 : RangedPrecision);
         int tolerance = projectile.HasValue ? ProjectileGroundTolerance(player, gem.Effect, aim) : -1;
         LockstepAttack attack;
