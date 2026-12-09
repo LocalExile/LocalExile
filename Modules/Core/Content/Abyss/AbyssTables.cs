@@ -26,6 +26,12 @@ public static class AbyssTables
     public const string RewardChest = "Metadata/Chests/LeagueAbyss/FinalChestRareJewellery";
     public const string ChestParentType = "Metadata/Chests/Abyss/AbyssFinalChestTrove";
 
+    /// <summary>The family's Greater Trove: the captured jewellery one for the Pit family (Ulaman's, as the level 45
+    /// capture), the armour one for the Lightless family (Amanamu's; poewiki: his monsters bias armour) [ESTIMATE: no
+    /// capture shows a Lightless chest]. Both rows carry the same mods (39322, 39324).</summary>
+    public static string RewardChestFor(string family) =>
+        family == "Lightless" ? "Metadata/Chests/LeagueAbyss/FinalChestRareArmour" : RewardChest;
+
     /// <summary>The plinth's two properties, both carrying the pit's entity id [capture 1/1].</summary>
     public static readonly uint[] PitPropertyKeys = [0x40f0fc9c, 0x7700c879];
 

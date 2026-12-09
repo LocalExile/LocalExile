@@ -21,6 +21,7 @@ namespace GameServer.Modules.Abyss;
 public sealed partial class AbyssEncounter
 {
     static readonly LootConstant TroveJewelRareChance = new("abyss.trove.jewel_rare_chance_pct", 65);
+    static readonly LootConstant LichBiasChance = new("abyss.trove.lich_bias_chance_pct", 75);
 
     public enum Stage { Arms, Wave, Reward, Over }
 
@@ -632,7 +633,7 @@ public sealed partial class AbyssEncounter
         bool elite = rng.NextDouble() < AbyssTables.EliteChance;
         for (int i = 0; i < count; i++)
             wave.Add(i == 0 && elite ? (family.Elite, true) : (family.Regular[rng.Next(family.Regular.Length)], false));
-        string? chest = AbyssTables.HasRewardChest ? AbyssTables.RewardChest : null;
+        string? chest = AbyssTables.HasRewardChest ? AbyssTables.RewardChestFor(family.Name) : null;
         return new Plan(site, shape, rotation, family.Name, chosen, slots, wave, chest);
     }
 
@@ -1029,6 +1030,12 @@ public sealed partial class AbyssEncounter
         var catalog = ItemsFor(player);
         var rolls = RollsFor(player);
         var abyssJewels = catalog.All.Where(t => t.Supported && t.Class == "AbyssJewel" && t.DropLevel <= state.Level).ToArray();
+        // The family's Lich biases the drop (poewiki Abyss): Ulaman (Pit) jewellery and Murderous/Searching Eye Jewels,
+        // Amanamu (Lightless) armour and Ghastly Eye Jewels. The weight of the bias is ESTIMATED (LichBiasChance).
+        bool amanamu = state.Plan.Family == "Lightless";
+        string[] lichJewels = amanamu ? ["JewelAbyssSummoner"] : ["JewelAbyssMelee", "JewelAbyssRanged"];
+        var aligned = abyssJewels.Where(t => lichJewels.Any(id => t.Id.EndsWith("/" + id, StringComparison.Ordinal))).ToArray();
+        var fillerClasses = amanamu ? ArmourClasses : JewelleryClasses;
         if (abyssJewels.Length > 0)
         {
             // Retail Abyssal Troves always drop 1-2 Abyss Eye Jewels (Magic or Rare, unidentified at area level).
@@ -1036,7 +1043,8 @@ public sealed partial class AbyssEncounter
             byte ilvl = (byte)Math.Clamp((int)state.Level, 1, 100);
             for (int j = 0; j < jewelCount; j++)
             {
-                var jt = abyssJewels[state.Random.Next(abyssJewels.Length)];
+                var pool = aligned.Length > 0 && state.Random.Next(100) < LichBiasChance.Value ? aligned : abyssJewels;
+                var jt = pool[state.Random.Next(pool.Length)];
                 var jItem = ItemCatalog.Create(jt, random: state.Random) with { ItemLevel = ilvl };
                 var rarity = state.Random.Next(100) < TroveJewelRareChance.Value ? ItemRarity.Rare : ItemRarity.Magic;
                 jItem = rolls.Roll(jItem, rarity, state.Random) with { Identified = false };
@@ -1045,7 +1053,7 @@ public sealed partial class AbyssEncounter
         }
         int remaining = Math.Max(0, want - drops.Count);
         if (remaining > 0)
-            drops.AddRange(DropsFor(player).Container(state.Level, remaining, effectiveChestIir, state.Random, t => JewelleryClasses.Contains(t.Class)));
+            drops.AddRange(DropsFor(player).Container(state.Level, remaining, effectiveChestIir, state.Random, t => fillerClasses.Contains(t.Class)));
         var layout = player.Layout;
         for (int i = 0; i < drops.Count; i++)
         {
@@ -1059,6 +1067,7 @@ public sealed partial class AbyssEncounter
     }
 
     static readonly HashSet<string> JewelleryClasses = ["Ring", "Amulet", "Belt", "Jewel", "AbyssJewel"];
+    static readonly HashSet<string> ArmourClasses = ["Body Armour", "Helmet", "Gloves", "Boots", "Shield"];
 
     /// <summary>A reward item's cell: the layout's nearest walkable cell to <paramref name="aim"/>, else the nearest one to
     /// the pit, else the player's own cell; inside the map.</summary>

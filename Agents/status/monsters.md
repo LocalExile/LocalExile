@@ -225,6 +225,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Abyss: pit, crack arms, wave, reward chest per instance. [Docs](../docs/game/league-encounters.md)
   3.29 (not checked in the client): the only source of Abyss Jewels and Stygian Vises, and level 78+ pits can open
   the Abyssal Depths unaided (10% ESTIMATED).
+  Reward chest per Lich (robot-checked): Ulaman's pits give the jewellery Greater Abyssal Trove, Amanamu's the
+  armour one; drops lean to the Lich's items and Eye Jewels (bias weight 75% ESTIMATED; Kurgal has no pit family).
   3.29 parity (not checked in the client): minimap icons for open and closed pits and cracks (row names, ESTIMATE).
   Abyssal Lich fights: Ulaman and Amanamu have +25% life and three Lightless Abyssal chests appear after the kill
   (the life and the three chests checked in the client; which chest kinds is ESTIMATED). The chests stand on boss.arm's
