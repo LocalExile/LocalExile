@@ -389,7 +389,7 @@ public static partial class Game
                         player.Minions.OutputQueue.Add(new(overload, "Elemental Overload from " + aura.Name, WorldId: player.Id));
                 }
                 ApplyMonsterReflectToPlayerLocked(player, id, m, mitigated, damage, critical, now, playerStats,
-                    skill.Stats, takenRules, spell);
+                    skill.Stats, takenRules, spell, secondary: !spell);
                 if (tempest)
                 {
                     ArcaneSurgeOnSpellHitLocked(player, playerStats, m);

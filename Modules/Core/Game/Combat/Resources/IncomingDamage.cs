@@ -165,6 +165,7 @@ public static partial class Game
                 + (type == DamageType.Physical ? stat(Stat.PctPhysicalDamageBypassesEnergyShield) : 0));
             bool protectsMana = stat(Stat.KeystoneDivineFlesh) == 0
                 && (stat(Stat.VirtualEnergyShieldProtectsMana) != 0 || stat(Stat.KeystoneEldritchBattery) != 0);
+            player.EnergyShield.ProtectsMana = protectsMana;
             int remaining = IncomingResourceDefences.DamageOverTime(player.EnergyShield, damage,
                 protectsMana ? 100 : bypass, now, ref bypassCarry);
             return DamageManaBeforeLifeOverTime(player, type, remaining, now, stat, protectsMana, ref player.NonChaosDotManaCarry);
@@ -304,6 +305,7 @@ public static partial class Game
         bool divineFlesh = Get(Stat.KeystoneDivineFlesh) != 0;
         bool protectsMana = !divineFlesh
             && (Get(Stat.VirtualEnergyShieldProtectsMana) != 0 || Get(Stat.KeystoneEldritchBattery) != 0);
+        player.EnergyShield.ProtectsMana = protectsMana;
         int bypass = divineFlesh ? 100 : Get(IncomingResourceDefences.BypassStat);
         int physicalBypass = divineFlesh ? 100 : ActorScale.Saturate((long)bypass + Get(Stat.PctPhysicalDamageBypassesEnergyShield));
         uint shieldBefore = player.EnergyShield.Current;
@@ -395,8 +397,11 @@ public static partial class Game
             else ReportShiftedDot(player, DotShares.ShiftedChaos, observationWeights, DamageType.Chaos, chaosDamage, at);
         }
         int Get(uint key) => playerStats.GetValueOrDefault(key);
-        bool protectsMana = Get(Stat.VirtualEnergyShieldProtectsMana) != 0 || Get(Stat.KeystoneEldritchBattery) != 0;
-        int chaosBypass = Get(Stat.KeystoneDivineFlesh) != 0 ? 100 : ChaosEnergyShieldBypassPct(player, playerStats);
+        bool divineFlesh = Get(Stat.KeystoneDivineFlesh) != 0;
+        bool protectsMana = !divineFlesh
+            && (Get(Stat.VirtualEnergyShieldProtectsMana) != 0 || Get(Stat.KeystoneEldritchBattery) != 0);
+        player.EnergyShield.ProtectsMana = protectsMana;
+        int chaosBypass = divineFlesh ? 100 : ChaosEnergyShieldBypassPct(player, playerStats);
         int remaining = IncomingResourceDefences.DamageOverTime(player.EnergyShield, chaosDamage,
             protectsMana ? 100 : chaosBypass, at, ref player.ChaosDotBypassCarry);
         return DamageManaBeforeLifeOverTime(player, DamageType.Chaos, remaining, at, Get,

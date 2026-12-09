@@ -207,10 +207,11 @@ public sealed class IncomingDamagingAilments
         int poisonMaxResistance, bool immune, bool physicalImmune, bool chaosImmune,
         Func<double, double, double> movingSeconds,
         ref double nonChaosBypassCarry, ref double chaosBypassCarry, double dotTakenFactor = 1,
-        Func<int, double, int>? damageChaos = null, bool inCausticCloud = false) =>
+        Func<int, double, int>? damageChaos = null, bool inCausticCloud = false,
+        Func<int, double, int>? damageBleed = null) =>
         Advance(from, until, pools, shield, get, bleedResistance, bleedMaxResistance, poisonResistance, poisonMaxResistance,
             immune, physicalImmune, chaosImmune, movingSeconds, ref nonChaosBypassCarry, ref chaosBypassCarry,
-            default, dotTakenFactor, damageChaos, inCausticCloud);
+            default, dotTakenFactor, damageChaos, inCausticCloud, damageBleed: damageBleed);
 
     public int Advance(double from, double until, CharacterStats.Pools pools, EnergyShield shield,
         Func<uint, int> get, int bleedResistance, int bleedMaxResistance, int poisonResistance,
@@ -218,7 +219,8 @@ public sealed class IncomingDamagingAilments
         Func<double, double, double> movingSeconds, ref double nonChaosBypassCarry, ref double chaosBypassCarry,
         DamageTakenWindow physicalDamageTime, double dotTakenFactor = 1,
         Func<int, double, int>? damageChaos = null, bool inCausticCloud = false,
-        Action<int, double>? observeBleed = null, double physicalTakenFactor = 1)
+        Action<int, double>? observeBleed = null, double physicalTakenFactor = 1,
+        Func<int, double, int>? damageBleed = null)
     {
         LastBleedTaken = 0;
         Reconcile(get);
@@ -337,10 +339,20 @@ public sealed class IncomingDamagingAilments
         if (bleedRaw > 0)
         {
             observeBleed?.Invoke(bleedRaw, until);
-            int bleedBypass = ActorScale.Saturate((long)get(IncomingResourceDefences.BypassStat)
-                + get(Stat.PctPhysicalDamageBypassesEnergyShield));
-            life += IncomingResourceDefences.DamageOverTime(shield, bleedRaw,
-                bleedBypass, until, ref nonChaosBypassCarry);
+            if (damageBleed is not null)
+                life += damageBleed(bleedRaw, until);
+            else
+            {
+                bool divineFlesh = get(Stat.KeystoneDivineFlesh) != 0;
+                bool protectsMana = !divineFlesh
+                    && (get(Stat.VirtualEnergyShieldProtectsMana) != 0 || get(Stat.KeystoneEldritchBattery) != 0);
+                int bleedBypass = divineFlesh || protectsMana
+                    ? 100
+                    : ActorScale.Saturate((long)get(IncomingResourceDefences.BypassStat)
+                        + get(Stat.PctPhysicalDamageBypassesEnergyShield));
+                life += IncomingResourceDefences.DamageOverTime(shield, bleedRaw,
+                    bleedBypass, until, ref nonChaosBypassCarry);
+            }
         }
         if (poisonRaw > 0)
             life += damageChaos is not null
