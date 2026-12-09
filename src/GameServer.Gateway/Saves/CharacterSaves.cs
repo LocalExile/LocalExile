@@ -1008,10 +1008,16 @@ public static class CharacterSaves
         if (s.Mods is not null)
         {
             var mods = s.Mods.Select(m => FromSaved(m, catalog.Mods)).ToList();
-            // The blade's own implicit goes with the blade; the stand-in gets the implicit Create gave it.
+            // The blade's own implicit goes with the blade; replace it with the stand-in's implicit only when a blade
+            // implicit was removed or no implicit remains (avoiding double-implicits on corrupted Vaal-implicit blades).
             if (orphanBlade is not null)
-                mods = [.. item.Mods.Where(m => m.Section == ModSection.Implicit),
-                    .. mods.Where(m => m.Section != ModSection.Implicit || !(orphanBlade.Implicits ?? []).Any(b => b.Hash == m.Hash))];
+            {
+                var kept = mods.Where(m => m.Section != ModSection.Implicit || !(orphanBlade.Implicits ?? []).Any(b => b.Hash == m.Hash)).ToList();
+                if (kept.Count != mods.Count || !kept.Any(m => m.Section == ModSection.Implicit))
+                    mods = [.. item.Mods.Where(m => m.Section == ModSection.Implicit), .. kept];
+                else
+                    mods = kept;
+            }
             item = item with { Mods = mods };
         }
         // Repair the missing base socket on old ordinary items only if the saved implicit still grants it.
