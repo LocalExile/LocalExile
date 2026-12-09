@@ -410,8 +410,11 @@ public static partial class Game
                     if (existing.Row != row || existing.Holder is not null || existing.Until <= now) continue;
                     if (ExposureStrength(existing) >= newStrength && existing.Until >= newUntil)
                     {
-                        foreach (var old in replaced) ClearPlayerDebuff(player, old);
-                        await RefreshDebuffedPlayer(player);
+                        if (replaced.Count > 0)
+                        {
+                            foreach (var old in replaced) ClearPlayerDebuff(player, old);
+                            await RefreshDebuffedPlayer(player);
+                        }
                         return;
                     }
                 }
@@ -780,13 +783,10 @@ public static partial class Game
 
     static long ExposureStatsStrength(IReadOnlyDictionary<uint, int> stats)
     {
-        long negative = 0, absolute = 0;
+        long negative = 0;
         foreach (var (_, value) in stats)
-        {
             if (value < 0) negative += -(long)value;
-            absolute += Math.Abs((long)value);
-        }
-        return negative > 0 ? negative : absolute;
+        return negative;
     }
 
     // Non-Temporal-Chains curses rank by total magnitude of their numeric effect stats (excluding boolean flags).
@@ -878,9 +878,13 @@ public static partial class Game
                 bool isCurse = IsPlayerCurseRow(debuff.Row);
                 if (isCurse && (!set.ActiveCurses.TryGetValue(debuff.Row, out var active) || !ReferenceEquals(debuff, active)))
                     continue;
-                if (!isCurse && IsPlayerExposureRow(debuff.Row)
-                    && (!set.ActiveExposures.TryGetValue(debuff.Row, out var activeExposure) || !ReferenceEquals(debuff, activeExposure)))
-                    continue;
+                if (!isCurse && IsPlayerExposureRow(debuff.Row))
+                {
+                    set.ActiveExposures.TryGetValue(debuff.Row, out var activeExposure);
+                    if (activeExposure is null || activeExposure.Until <= now)
+                        activeExposure = StrongestPlayerExposure(set, debuff.Row, now);
+                    if (!ReferenceEquals(debuff, activeExposure)) continue;
+                }
                 bool unaffected = isCurse && PlayerUnaffectedByCurse(player, sources.GetValueOrDefault, debuff.Row);
                 foreach (var (name, value) in debuff.Stats)
                 {

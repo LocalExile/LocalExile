@@ -269,9 +269,7 @@ public static partial class Game
     // Same transfer policy as Rage: one successful ticket owns the prevention; loading time is frozen, no save schema.
     public static void CarryVaalSouls(Player player, uint ticket)
     {
-        if (player.Closed) return;
-        CarryTemporarySummons(player, ticket);
-        if (player.VaalSoulsRetired) return;
+        if (player.Closed || player.VaalSoulsRetired) return;
         RefreshVaalSouls(player);
         var state = player.VaalSouls.Carry();
         player.VaalSoulsRetired = true;

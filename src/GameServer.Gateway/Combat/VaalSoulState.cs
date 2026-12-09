@@ -10,8 +10,6 @@ public sealed class VaalSoulState
     uint? lastGranted;
     public VaalSoulBudget[] Read() => [.. budgets.Values];
     public bool HasSources => budgets.Count > 0;
-    public bool HasDormant => dormant.Count > 0;
-    public uint DormantCount(uint row) => dormant.GetValueOrDefault(row);
     public bool CanGain => HasSources && budgets.Values.Any(budget => budget.Current < budget.Capacity);
 
     /// <summary>Bumped by every change a client can see (a gained or spent soul, a new capacity, a cleared balance), so

@@ -320,6 +320,7 @@ public static partial class Game
         public readonly LeechRecoveryState ShieldLeech = new();
         public readonly EnergyShield Shield = new();
         public bool ShieldInitialized;
+        public bool ShieldPublished;
         public int EsRechargeRatePct;
         public readonly Func<uint, int> ShieldStatLookup;
 
@@ -328,21 +329,18 @@ public static partial class Game
     }
     internal static readonly RuleTable<TotemState.Totem, TotemVitalityState> TotemVitality = new();
 
-    internal static void SyncTotemShieldMaximum(TotemVitalityState vitality, uint maxShield)
+    internal static void SyncTotemShieldMaximum(TotemVitalityState vitality, uint maxShield, bool refill = false)
     {
         if (!vitality.ShieldInitialized)
         {
             vitality.ShieldInitialized = true;
-            vitality.Shield.SetMaximum(maxShield, refill: maxShield > 0);
+            vitality.Shield.SetMaximum(maxShield, refill: refill && maxShield > 0);
         }
         else if (vitality.Shield.Maximum != maxShield)
         {
             vitality.Shield.SetMaximum(maxShield, refill: false);
         }
     }
-
-    public static (uint Current, uint Maximum) TotemEnergyShieldOf(TotemState.Totem totem) =>
-        TotemVitality.TryGetValue(totem, out var state) ? (state.Shield.Current, state.Shield.Maximum) : (0u, 0u);
 
     internal static TotemState.Totem? FindTotemById(Player player, uint id)
     {
@@ -391,9 +389,9 @@ public static partial class Game
         }
         if (amounts.EnergyShield > 0)
         {
-            var peers = player.Instance?.PlayersExcept(player.Id) ?? [];
-            if (HasAnyTotemRegenOrShieldSharedAura(player, peers))
-                SyncTotemShieldMaximum(vitality, TotemRegenAndShieldAuras(player, peers, totem.At, now).MaxEnergyShield);
+            var snapshot = player.Instance?.PlayersSnapshot ?? [];
+            if (HasAnyTotemRegenOrShieldSharedAura(player, snapshot))
+                SyncTotemShieldMaximum(vitality, TotemRegenAndShieldAuras(player, snapshot, totem.At, now).MaxEnergyShield, refill: false);
             uint maxShield = vitality.Shield.Maximum;
             if (maxShield > 0 && !vitality.Shield.Full)
             {
@@ -411,22 +409,22 @@ public static partial class Game
         var sources = StatSourceValues(player);
         int pctPerMin = sources.GetValueOrDefault(Stat.TotemsRegeneratePctLifePerMinute);
         int flatPerMin = sources.GetValueOrDefault(Stat.TotemsRegenerateLifePerMinute);
-        var peers = player.Instance?.PlayersExcept(player.Id) ?? [];
-        bool hasRegenOrShieldAuras = HasAnyTotemRegenOrShieldSharedAura(player, peers);
+        var snapshot = player.Instance?.PlayersSnapshot ?? [];
+        bool hasRegenOrShieldAuras = HasAnyTotemRegenOrShieldSharedAura(player, snapshot);
         bool hasPassiveRegen = pctPerMin > 0 || flatPerMin > 0;
         foreach (var totem in player.Totems.Living(now))
         {
             bool hasVitality = TotemVitality.TryGetValue(totem, out var vitality);
             if (!hasPassiveRegen && !hasRegenOrShieldAuras && !hasVitality) continue;
             var (maxShield, esRechargeRate, auraLifeRegen) = hasRegenOrShieldAuras
-                ? TotemRegenAndShieldAuras(player, peers, totem.At, now) : default;
+                ? TotemRegenAndShieldAuras(player, snapshot, totem.At, now) : default;
             if (!hasPassiveRegen && !hasVitality && auraLifeRegen <= 0 && maxShield == 0)
                 continue;
             vitality ??= TotemVitality.GetOrCreateValue(totem);
             double prevAt = vitality.LastAt;
             double elapsed = double.IsNaN(prevAt) || player.Paused ? 0 : Math.Max(0, now - prevAt);
             vitality.LastAt = now;
-            SyncTotemShieldMaximum(vitality, maxShield);
+            SyncTotemShieldMaximum(vitality, maxShield, refill: false);
             if (elapsed > 0)
             {
                 long totalFlatPerMin = Math.Max(0L, flatPerMin) + Math.Max(0L, auraLifeRegen);
@@ -685,7 +683,7 @@ public static partial class Game
             if (CastingMasterDistiller(player, skillId) is { } distiller) TotemDistillers.Add(placed, distiller);
             if (HasAnyDefensiveSharedAura(player)
                 && TotemDefensiveAuras(player, placed.At, now).MaxEnergyShield is uint initialShield and > 0)
-                SyncTotemShieldMaximum(TotemVitality.GetOrCreateValue(placed), initialShield);
+                SyncTotemShieldMaximum(TotemVitality.GetOrCreateValue(placed), initialShield, refill: true);
             var replaced = player.Totems.Place(placed, limit, now, singleTotem ? null : ordinaryLimit, perEffectLimit);
             if (replaced.Count == 0 && playerStats.GetValueOrDefault(Stat.TotemsNearbyEnemiesDamageTakenPlusPct) != 0)
                 PresentNearby(player);
@@ -1029,6 +1027,11 @@ public static partial class Game
                 }
             }
             player.Area.Life.Set(t.Id, AreaLife.LifePool, t.DiedAt is null ? t.Life : 0);
+            if (TotemVitality.TryGetValue(t, out var tv) && (tv.Shield.Maximum > 0 || tv.ShieldPublished))
+            {
+                player.Area.Life.Set(t.Id, AreaLife.EnergyShieldPool, t.DiedAt is null ? tv.Shield.Current : 0);
+                tv.ShieldPublished = t.DiedAt is null && tv.Shield.Maximum > 0;
+            }
         }
         foreach (var t in totems.Remove(now))
         {

@@ -172,11 +172,13 @@ public static class Charges
             if (current.Minimum >= previous.Minimum) return false;
             int i = (int)type;
             int liveHeld = held[i] > 0 && now < expiresAt[i] ? held[i] : 0;
-            int before = Math.Clamp(Math.Max(liveHeld, previous.Minimum), 0, Math.Max(0, previous.Maximum));
-            int preserved = Math.Clamp(before, 0, Math.Max(0, current.Maximum));
-            if (liveHeld >= preserved) return false;
-            held[i] = preserved;
+            int droppedMinimum = Math.Clamp(Math.Min(previous.Minimum, Math.Max(0, previous.Maximum)), 0, Math.Max(0, current.Maximum));
+            // Charges still guaranteed by the new minimum (e.g. Max dropped 4->3 while base min >= 4) must not
+            // become timed charges, and already-strictly-higher timed stacks are untouched.
+            if (droppedMinimum <= current.Minimum || liveHeld > droppedMinimum) return false;
             double deadline = now + current.DurationMs / 1000.0 / expiryRate;
+            if (liveHeld == droppedMinimum && double.IsFinite(expiresAt[i]) && expiresAt[i] >= deadline) return false;
+            held[i] = droppedMinimum;
             expiresAt[i] = liveHeld > 0 && double.IsFinite(expiresAt[i]) ? Math.Max(expiresAt[i], deadline) : deadline;
             return true;
         }

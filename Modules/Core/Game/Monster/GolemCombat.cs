@@ -920,8 +920,13 @@ public static partial class Game
         => ResolveGolemHitLocked(player, g, a, id, target, now, 1, false);
 
     static bool ResolveGolemHitLocked(Player player, GolemState.Golem g,
-        GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile, bool fireOnlySplash = false)
+        GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile, bool fireOnlySplash = false) =>
+        ResolveGolemHitLocked(player, g, a, id, target, now, deliveryMore, projectile, fireOnlySplash, out _);
+
+    static bool ResolveGolemHitLocked(Player player, GolemState.Golem g,
+        GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile, bool fireOnlySplash, out bool blocked)
     {
+        blocked = false;
         if (InGracePeriod(player) || !GolemCurrent(player, g) || !CurrentGameWork || target.Dead || target.Invulnerable || !target.Hostile
             || player.Area.Monsters.GetValueOrDefault(id) != target
             || g.Monster.SummonerId is not null && !SpectreChildStillOwned(player, g)
@@ -951,7 +956,7 @@ public static partial class Game
         if (target.HasCurses) target.Curses.Expire(now);
         // Retail PoE 3.29: minion and golem attacks always hit and ignore evasion.
         var effects = g.Monster.Mods.Effects;
-        bool blocked = MonsterBlocks(target, AreaRng(player), a.Attack.Spell, now, supported.Stats);
+        blocked = MonsterBlocks(target, AreaRng(player), a.Attack.Spell, now, supported.Stats);
         double shieldLeechDamage = MinionShieldLeechDamageFactor(g, a);
         if (shieldLeechDamage != 1) a = MinionDamageScale(a, shieldLeechDamage, shieldLeechDamage);
         double doedre = currentPlayer.TryGetValue(Stat.DoedreAuraDamagePlusPctFinal, out int penalty)
@@ -1400,9 +1405,10 @@ public static partial class Game
             if (!CurrentGameWork || player.Area.Monsters.GetValueOrDefault(contact.Target.Id) is not { Hostile: true } victim) return ProjectileHitResult.Miss;
             double at = Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond);
             double more = contact.Multiplier * (contact.Phase > 0 ? returnMore : 1);
-            bool hit = ResolveGolemHitLocked(player, g, a, contact.Target.Id, victim, at, more, !contact.IsArea);
-            if (hit) s.Enqueue(() => PublishMinionOutcomes(player));
-            return hit ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
+            bool hit = ResolveGolemHitLocked(player, g, a, contact.Target.Id, victim, at, more, !contact.IsArea,
+                fireOnlySplash: false, out bool blocked);
+            if (hit || blocked) s.Enqueue(() => PublishMinionOutcomes(player));
+            return hit || blocked ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
         }) { Quiet = true, Presentation = presentation };
         if (spiral)
         {

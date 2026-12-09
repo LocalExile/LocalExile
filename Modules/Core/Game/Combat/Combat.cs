@@ -837,8 +837,8 @@ public static partial class Game
                 {
                     Console.WriteLine($"[gateway] {player.Connection.Remote} attack on 0x{targetId:x} ({m.Label}) blocked");
                     QueueMonsterTempestShieldLocked(player, m, AreaTime(player));
+                    if (!HitReaction.CanStun(m, contactAt, blocked: true)) return true;
                 }
-                if (!monsterBlocked && !isSplash) splashOrigins?.Add((targetId, m.Walk.Position(contactAt)));
                 var pen = Penetration.Of(playerStats, Stats, attack: true, ownPenetration, weapon.LocalSources);
                 var resistanceMods = HitResistMods(playerStats, ownPenetration, weapon.LocalSources);
                 var hit = prehit.Hit;
@@ -893,6 +893,7 @@ public static partial class Game
                     damageRoll.InvertsResistance(AreaRng(player)), AreaRng(player), additionalElementalTakenPct: witheredElemental,
                     overwhelmPhysicalReduction: overwhelmPhys, cannotSuppress: cannotSuppress);
                 if (!monsterBlocked && (damage > 0 || m.Impale.Stacks > 0) && AvoidsMonsterHit(m)) return true;
+                if (!monsterBlocked && !isSplash) splashOrigins?.Add((targetId, m.Walk.Position(contactAt)));
                 if (!monsterBlocked && hallowingFlame is not null) ConsumeHallowingFlameLocked(player, m, hallowingFlame, contactAt);
                 if (!monsterBlocked && m.Hostile && !m.Invulnerable) QueueMonsterColdThornsLocked(player, m, contactAt);
                 hitCode = HitCode(mitigated);
@@ -1066,7 +1067,7 @@ public static partial class Game
                 if (player.TinctureEffects.AnyEffective)
                     TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, at, AreaRng(player),
                         meleeWeapon: weapon.Melee && weapon.ItemClass is not null);
-                if (m.Hostile && !m.Invulnerable) ReflectAttackSelfHitLocked(player, playerStats, at, ownPenetration, critical);
+                if (m.Hostile && !m.Invulnerable) ReflectAttackSelfHitLocked(player, playerStats, at, ownPenetration, critical, monster: m);
                 }
             }
             if (blockedStun is { } blocked)
@@ -4410,10 +4411,6 @@ public static partial class Game
             if (Get(WardBreakEffects.StunRecoverySource) > 0)
                 Console.WriteLine($"[gateway] Turtle Shell stun: {reason}");
         }
-        // WithRage folds the mastery into stun_threshold_+%. Its source coefficient stays in the stat snapshot.
-        if (stats.FirstOrDefault(s => s.Value != 0 && s.Key != Stat.StunThresholdPlusPctPerRage
-                && PlayerHitRecovery.UnsupportedStat(s.Key)) is { Key: > 0 } unsupported)
-        { Trace("unsupported stat " + Stats.Name(unsupported.Key)); return null; }
         // Only grant skill stun immunity while actively executing a skill carrying skill_cannot_be_stunned
         // (e.g. during Dash's 150 ms cast), never permanently just for having the gem socketed.
         int skillAvoidance = ActiveSkillStunAvoidance(player, now);
@@ -4427,11 +4424,18 @@ public static partial class Game
         { Trace("brine king stun immunity"); return null; }
         if (Get(Stat.CannotBeStunnedWith25Rage) != 0
             && player.Rage.Read(ProjectileWorldTime(player), RageStats.Inputs(player, Get)).Effective >= 25) return null;
+        bool hasCurrentEs = (hadShield ?? player.EnergyShield.Current > 0)
+            && Get(Stat.KeystoneEldritchBattery) == 0
+            && Get(Stat.VirtualEnergyShieldProtectsMana) == 0;
+        int extraAvoidStun = Get(Stat.AvoidStunPctFor4SecondsOnKill) is > 0 and var killAvoid
+            && player.RecentEvents.Happened(StatConditions.KilledEnemy, now) ? killAvoid : 0;
         var hit = new PlayerHitRecovery.HitContext(Melee: melee, PhysicalShare: physicalOnly ? 1 : 0,
             Attack: attack, Spell: spell, OnlyPhysical: physicalOnly,
-            HasCurrentEnergyShield: hadShield ?? player.EnergyShield.Current > 0)
+            HasCurrentEnergyShield: hasCurrentEs)
         {
             MaximumEnergyShield = player.EnergyShield.Maximum,
+            MaximumMana = player.Pools.Mana,
+            ExtraAvoidStunPct = extraAvoidStun,
         };
         double chance = PlayerHitRecovery.Chance(damage, player.Pools.LifeBasedHitThreshold, Get, hit);
         if (skillAvoidance > 0) chance *= (100 - skillAvoidance) / 100d;

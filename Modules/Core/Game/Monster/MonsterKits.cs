@@ -211,7 +211,7 @@ public static class MonsterKits
         if (!damage.IsZero)
         {
             if (mapBossDamage != 1.0) damage = damage.Scale(mapBossDamage);
-            damage = mods.Hit(damage, level, atk.SkillPhysicalToCold);
+            damage = mods.Hit(damage, level, atk.SkillPhysicalToFire, atk.SkillPhysicalToCold, atk.SkillPhysicalToLightning);
         }
         double seconds = atk.Summon is { KeepsAttack: false } ? atk.Seconds : mods.AttackSeconds(atk.Seconds, atk.Spell);
         var proj = atk.Projectile;

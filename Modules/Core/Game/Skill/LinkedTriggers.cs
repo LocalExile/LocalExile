@@ -28,13 +28,22 @@ public static partial class Game
         {
             int normalized = Normalize(key);
             double ready = entries.GetValueOrDefault(normalized);
-            if (player.SingleUseCooldowns.TryGetValue(normalized, out _))
-                ready = Math.Max(ready, player.SkillReadyAt.GetValueOrDefault(normalized));
+            double now = AreaTime(player);
+            if (player.SingleUseCooldowns.TryGetValue(normalized, out var state))
+            {
+                state.Refresh(now, state.Rate);
+                ready = Math.Max(ready, state.RecoveryFrozen ? double.PositiveInfinity
+                    : state.Ready ? 0 : now + state.RemainingSeconds);
+            }
             else if (key >= 0 && key < CanonicalActiveSkillKeyBase)
             {
                 int cdKey = CooldownKey(player, key, 1);
-                if (cdKey != normalized && player.SingleUseCooldowns.TryGetValue(cdKey, out _))
-                    ready = Math.Max(ready, player.SkillReadyAt.GetValueOrDefault(cdKey));
+                if (cdKey != normalized && player.SingleUseCooldowns.TryGetValue(cdKey, out var sharedState))
+                {
+                    sharedState.Refresh(now, sharedState.Rate);
+                    ready = Math.Max(ready, sharedState.RecoveryFrozen ? double.PositiveInfinity
+                        : sharedState.Ready ? 0 : now + sharedState.RemainingSeconds);
+                }
             }
             return ready;
         }

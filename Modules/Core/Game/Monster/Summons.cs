@@ -1334,42 +1334,45 @@ public static partial class Game
             && !IsCombatAreaForTemporaryMinions(destinationArea))
             return;
         var state = player.Summons;
-        if (state.Fighters.Count == 0) return;
-        double now = AreaTime(player);
         List<CarriedTemporarySummon>? carried = null;
-        foreach (var (id, fighter) in state.Fighters)
+        using (ProjectileMutation(player, advance: false, phase: "carry temporary summons"))
         {
-            if (!state.Definitions.TryGetValue(id, out var definition)
-                || !state.Until.TryGetValue(id, out double until)
-                || !IsCarryableTemporaryMinion(definition, fighter, until, now))
-                continue;
-            double remaining = until - now;
-            if (remaining <= 0) continue;
-            var gem = SupportedSkill(player, fighter.Source);
-            uint? host = null;
-            int? socket = null;
-            if (gem.WornGrant is { } grant)
+            if (player.Closed || player.PlayerLife == 0 || state.Fighters.Count == 0) return;
+            double now = AreaTime(player);
+            foreach (var (id, fighter) in state.Fighters)
             {
-                host = grant.Host;
-                socket = grant.Socket;
-            }
-            else if (gem.SourceGem is not null)
-            {
-                object sourceId = PlayerInventories.GemIdentity(gem.SourceGem);
-                var place = ItemsOf(player).SocketedGemPlaces().FirstOrDefault(p =>
-                    ReferenceEquals(PlayerInventories.GemIdentity(p.Gem), sourceId));
-                if (place.ItemId != 0)
+                if (!state.Definitions.TryGetValue(id, out var definition)
+                    || !state.Until.TryGetValue(id, out double until)
+                    || !IsCarryableTemporaryMinion(definition, fighter, until, now))
+                    continue;
+                double remaining = until - now;
+                if (remaining <= 0) continue;
+                var gem = SupportedSkill(player, fighter.Source);
+                uint? host = null;
+                int? socket = null;
+                if (gem.WornGrant is { } grant)
                 {
-                    host = place.ItemId;
-                    socket = place.Socket;
+                    host = grant.Host;
+                    socket = grant.Socket;
                 }
+                else if (gem.SourceGem is not null)
+                {
+                    object sourceId = PlayerInventories.GemIdentity(gem.SourceGem);
+                    var place = ItemsOf(player).SocketedGemPlaces().FirstOrDefault(p =>
+                        ReferenceEquals(PlayerInventories.GemIdentity(p.Gem), sourceId));
+                    if (place.ItemId != 0)
+                    {
+                        host = place.ItemId;
+                        socket = place.Socket;
+                    }
+                }
+                string variety = fighter.Monster.Variety?.Id ?? definition.Variety;
+                (carried ??= []).Add(new(definition, fighter.Source, variety, SavedLifeFraction(fighter.Monster),
+                    remaining, fighter.SummonedAt,
+                    fighter.Equipment.Count > 0 ? new Dictionary<byte, Item>(fighter.Equipment) : null,
+                    CaptureResources(fighter, now), host, socket,
+                    fighter.RetainedSkillStats.Count > 0 ? new Dictionary<uint, int>(fighter.RetainedSkillStats) : null));
             }
-            string variety = fighter.Monster.Variety?.Id ?? definition.Variety;
-            (carried ??= []).Add(new(definition, fighter.Source, variety, SavedLifeFraction(fighter.Monster),
-                remaining, fighter.SummonedAt,
-                fighter.Equipment.Count > 0 ? new Dictionary<byte, Item>(fighter.Equipment) : null,
-                CaptureResources(fighter, now), host, socket,
-                fighter.RetainedSkillStats.Count > 0 ? new Dictionary<uint, int>(fighter.RetainedSkillStats) : null));
         }
         if (carried is not { Count: > 0 }) return;
         carried.Sort((a, b) => a.SummonedAt.CompareTo(b.SummonedAt));

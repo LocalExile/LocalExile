@@ -196,7 +196,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Combat parity (offline verified): stun thresholds, ES 50% avoid, block recovery, and boss freeze action floor.
   Dex evasion ceiling, RT/PT crit bans, dual-wield crit/reach, post-hit Melee Splash, and 33 ms cooldowns apply.
   Weapon swaps guard 250 ms cooldown, keep Vaal souls/min charges, and clear curses; MoM bleed and EB align.
-  Hexproof hexes use zero effect with per-caster limits; SkillDotMore, exposure, blockable reflect, and totems run.
+  Hexproof hexes use zero effect with shared curse slots; SkillDotMore, exposure, blockable reflect, and totems run.
 - Opt-in compiled quantity formulas (`Formula`, `Quantities`, `fx_quantities`) preserve retail C# defaults under
   `formula = 'code'` and allow league-scoped runtime overrides with `float32`, IEEE-754 double division, and bounded
   parser depth (28 live-wired formulas verified against C# parity and Gateway tests).

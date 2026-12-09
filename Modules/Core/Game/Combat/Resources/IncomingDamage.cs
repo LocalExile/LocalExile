@@ -168,7 +168,8 @@ public static partial class Game
             player.EnergyShield.ProtectsMana = protectsMana;
             int remaining = IncomingResourceDefences.DamageOverTime(player.EnergyShield, damage,
                 protectsMana ? 100 : bypass, now, ref bypassCarry);
-            int lifeLost = DamageManaBeforeLifeOverTime(player, type, remaining, now, stat, protectsMana, ref player.NonChaosDotManaCarry);
+            int lifeLost = DamageManaBeforeLifeOverTime(player, type, remaining, now, stat, protectsMana,
+                ref player.NonChaosDotManaCarry, shieldBypassPct: Math.Clamp(bypass, 0, 100));
             if (!protectsMana && lifeLost > 0) player.EnergyShield.Interrupt(now);
             return lifeLost;
         }
@@ -408,13 +409,13 @@ public static partial class Game
         int remaining = IncomingResourceDefences.DamageOverTime(player.EnergyShield, chaosDamage,
             protectsMana ? 100 : chaosBypass, at, ref player.ChaosDotBypassCarry);
         int lifeLost = DamageManaBeforeLifeOverTime(player, DamageType.Chaos, remaining, at, Get,
-            protectsMana && chaosBypass == 0, ref player.ChaosDotManaCarry);
+            protectsMana, ref player.ChaosDotManaCarry, shieldBypassPct: chaosBypass);
         if (!protectsMana && lifeLost > 0) player.EnergyShield.Interrupt(at);
         return lifeLost;
     }
 
     static int DamageManaBeforeLifeOverTime(Player player, DamageType type, int remaining, double at,
-        Func<uint, int> get, bool shieldProtectsMana, ref double carry)
+        Func<uint, int> get, bool shieldProtectsMana, ref double carry, int shieldBypassPct = 0)
     {
         if (remaining <= 0) return 0;
         int manaPct = PlayerDamageTaken.ManaBeforeLifePct(type, get);
@@ -423,7 +424,9 @@ public static partial class Game
             carry = 0;
             return remaining;
         }
-        int manaPool = shieldProtectsMana
+        int bypass = Math.Clamp(shieldBypassPct, 0, 100);
+        bool esActive = shieldProtectsMana && bypass < 100;
+        int manaPool = esActive
             ? (int)Math.Min(int.MaxValue, (long)player.PlayerMana + player.EnergyShield.Current)
             : (int)player.PlayerMana;
         int fromMana;
@@ -441,10 +444,28 @@ public static partial class Game
         }
         if (fromMana > 0)
         {
-            int toMana = shieldProtectsMana ? player.EnergyShield.Damage(fromMana, false, at) : fromMana;
-            if (!shieldProtectsMana && player.EnergyShield.ProtectsMana)
-                player.EnergyShield.Interrupt(at);
-            player.PlayerMana -= (uint)Math.Min(toMana, player.PlayerMana);
+            if (esActive && bypass == 0)
+            {
+                int toMana = player.EnergyShield.Damage(fromMana, false, at);
+                player.PlayerMana -= (uint)Math.Min(toMana, player.PlayerMana);
+            }
+            else if (esActive)
+            {
+                int desiredEs = (int)Math.Floor(fromMana * (100 - bypass) / 100.0);
+                int esRemainder = desiredEs > 0 ? player.EnergyShield.Damage(desiredEs, false, at) : 0;
+                int toMana = (fromMana - desiredEs) + esRemainder;
+                int manaSpent = (int)Math.Min(toMana, player.PlayerMana);
+                player.PlayerMana -= (uint)manaSpent;
+                // Partial bypass may cap mana spending if player has less Mana than the bypassed share.
+                fromMana -= toMana - manaSpent;
+                if (toMana > 0) player.EnergyShield.Interrupt(at);
+            }
+            else
+            {
+                if (player.EnergyShield.ProtectsMana)
+                    player.EnergyShield.Interrupt(at);
+                player.PlayerMana -= (uint)Math.Min(fromMana, player.PlayerMana);
+            }
         }
         return remaining - fromMana;
     }

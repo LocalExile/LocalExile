@@ -230,6 +230,9 @@ public static partial class Game
             {
                 ArcaneSurgeOnSpellHitLocked(player, ownerStats, m);
                 LeechFromTotemHitLocked(player, m, damage, now, ownerStats);
+                var totemTaken = MonsterTakenComponents(m, mitigated, spell: true, now, takenRules);
+                GrantTotemSelfLeechLocked(player, FindTotemById(player, emitter), m, totemTaken, damage, lifeBefore, crit,
+                    HitLeechSources(caster, attack: false, skill.Stats, null, melee: false), now);
             }
             if (mine) LeechPlacedMineHitLocked(player, m, mitigated, spell: true, damage, now, caster, id, takenRules);
             if (!m.Dead && damage > 0)

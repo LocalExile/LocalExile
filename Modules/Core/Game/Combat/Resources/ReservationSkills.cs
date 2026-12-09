@@ -465,7 +465,7 @@ public static partial class Game
             * Math.Max(0, 1 + ReservationStat(player, aura, Stat.HeraldOfAshBurningDamagePlusPctFinal) / 100.0)
             * Math.Max(0, 1 + skill.Stats.GetValueOrDefault(Stat.SupportBurningDamagePlusPctFinal) / 100.0)
             * DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal))
-            * DamageStats.SkillDotMore(DamageType.Fire, Get)
+            * DamageStats.SkillDotMore(DamageType.Fire, Get, spell: false, includeCharges: false)
             * (Get(Stat.KeystoneHeraldOfDoom) != 0 ? 1.5 : 1)
             * HeraldLifeReservationDamageMore(player, aura, playerStats);
         double radius = ReservationRadius(player, aura, 10, skill, playerStats);

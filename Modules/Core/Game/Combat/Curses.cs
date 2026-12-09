@@ -131,13 +131,34 @@ public static partial class Game
         int Get(uint n) => GolemStat(playerStats, n) + Own(n);
         bool hexMaster = Get(Stat.KeystoneHexMaster) != 0;
         if (monster.Effects[Stat.ImmuneToCurses] != 0) return false;
+        uint caster = casterId ?? auraSource ?? player.Id;
+        MonsterCurses.Curse? existingAura = aura && monster.HasCurses
+            && monster.Curses.All.GetValueOrDefault((caster, effect)) is { Aura: true } foundAura
+            ? foundAura : null;
         // Hexproof monsters still receive hexes with 0 effect (unless bypassed) so they remain cursed/hexed for
         // conditional stats (Hexblast, Bane, Culling Strike, etc.), matching UnaffectedByCurses.
-        bool hexproofBlocked = !definition.Mark
+        bool? hexproofIgnored = null;
+        bool hexproofBlocked = false;
+        if (!definition.Mark
             && (monster.Effects[Stat.Hexproof] != 0 || monster.Effects[Stat.VirtualHexproof] != 0)
             && Get(Stat.IgnoreHexproof) == 0 && Get(Stat.Of("hexes_ignore_hexproof")) == 0
-            && !(HexproofBypass(effect) is > 0 and var bypass && Get(bypass) != 0)
-            && !RandomRolls.Chance(Get(Stat.ChanceToIgnoreHexproofPct), 100, AreaRng(player));
+            && !(HexproofBypass(effect) is > 0 and var bypass && Get(bypass) != 0))
+        {
+            int ignoreChance = Get(Stat.ChanceToIgnoreHexproofPct);
+            if (ignoreChance >= 100) hexproofBlocked = false;
+            else if (ignoreChance <= 0) hexproofBlocked = true;
+            else if (existingAura?.HexproofIgnored is bool priorIgnored)
+            {
+                hexproofIgnored = priorIgnored;
+                hexproofBlocked = !priorIgnored;
+            }
+            else
+            {
+                bool rolledIgnore = RandomRolls.Chance(ignoreChance, 100, AreaRng(player));
+                hexproofIgnored = rolledIgnore;
+                hexproofBlocked = !rolledIgnore;
+            }
+        }
         var recipientEffects = monster.Effects;
         int chillingAreaEffect = Get(Stat.ChillingAreasAlsoGrantCurseEffectPlusPct);
         if (chillingAreaEffect != 0 && !InOwnedChillingArea(player, monster, now)) chillingAreaEffect = 0;
@@ -161,7 +182,6 @@ public static partial class Game
         bool pacify = Own(Stat.CursePacifiesAfter60Pct) != 0;
         double rate = pacify ? 1 : RecipientEffectTime.Rate(5, n => recipientEffects[n], temporalChains);
         seconds *= Math.Max(0, 1 + Own(Stat.HextouchSupportCurseDurationPlusPctFinal) / 100d);
-        uint caster = casterId ?? auraSource ?? player.Id;
         bool ownPlayerCaster = casterId is null || casterId == player.Id;
         uint limitOwner = ownPlayerCaster || additionalCapacity > 0
             || casterId is uint cid && IsOwnedPlayerMinionEmitter(player, cid)
@@ -257,6 +277,7 @@ public static partial class Game
             OwnerPlayerId = ownerPlayerId,
             SkillEffect = sourceEffect,
             SourceLifetime = sourceLifetime,
+            HexproofIgnored = hexproofIgnored,
         };
         monster.Curses.Put(curse, limit);
         if (!ReferenceEquals(monster.Curses.All.GetValueOrDefault((curse.Caster, curse.Effect)), curse)) return false;
@@ -521,9 +542,10 @@ public static partial class Game
                 && GolemStat(gem.Stats, Stat.CurseTriggeredByHextouch) != 0)
                 ApplyCurseLocked(player, target, skill.Id, now, false, gem, playerStats, 0, 1, fromPlacement: !ownHit);
             if (curse.Mark && markOnHit
-                && GolemStat(gem.Stats, Stat.TriggerOnAttackHitAgainstRareOrUnique) != 0
-                && now >= player.SkillReadyAt.GetValueOrDefault(gem.Effect))
+                && GolemStat(gem.Stats, Stat.TriggerOnAttackHitAgainstRareOrUnique) != 0)
             {
+                int markKey = CanonicalTriggerCooldownKey(player, gem.Effect, gem.Level);
+                if (now < player.SkillReadyAt.GetValueOrDefault(markKey) - 1e-9) continue;
                 if (!PayMana(player, skill.Id, out uint manaCost, out uint lifeCost, 100, triggered: true)) continue;
                 if (lifeCost > 0 || manaCost > 0)
                 {
@@ -531,7 +553,7 @@ public static partial class Game
                     if (player.ProjectileRuntime is { Active: true } session)
                         session.Enqueue(() => SendSkillCost(player, lifeCost, "Mark on Hit cost"));
                 }
-                player.SkillReadyAt[gem.Effect] = now + MarkOnHitCooldownSeconds(player, gem, playerStats);
+                player.SkillReadyAt[markKey] = now + MarkOnHitCooldownSeconds(player, gem, playerStats);
                 ApplyCurseLocked(player, target, skill.Id, now, false, gem, playerStats);
             }
         }
@@ -551,7 +573,7 @@ public static partial class Game
             }
         }
         if (baseMs <= 0) baseMs = 4000;
-        return baseMs / 1000.0 / TriggerCooldownRate(player, playerStats, gem);
+        return SingleUseCooldown.EffectiveSeconds(baseMs, TriggerCooldownRate(player, playerStats, gem), uses: 1);
     }
 
     static async Task<bool> CastCurse(Player player,
@@ -713,10 +735,15 @@ public static partial class Game
                 (remove ??= []).Add((curse.Caster, curse.Effect));
         }
         if (remove is null) return;
+        bool activeMonster = ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), m);
         for (int i = 0; i < remove.Count; i++)
             if (m.Curses.All.TryGetValue(remove[i], out var curse))
-                RemovePresentedCurse(player, id, m, curse);
-        m.PresentationChanged?.Invoke();
+            {
+                m.Curses.Remove(curse.Caster, curse.Effect);
+                if (m.Curses.Presented.Remove((curse.Caster, curse.Effect), out var presented) && activeMonster)
+                    player.Area.Buffs.Clear(id, presented.Row, presented.BuffCaster, tag: presented.Buff);
+            }
+        if (activeMonster) m.PresentationChanged?.Invoke();
     }
 
     /// <summary>Removes this player's owned curses across all monsters in the current area. Call on player death or
@@ -728,10 +755,10 @@ public static partial class Game
         foreach (var (id, m) in area.DormantMonsters) RemovePlayerCursesOnMonsterLocked(player, id, m, allOwned);
     }
 
+    // Only Profane Proxy Skitterbots (Reservations.Fighters) share the player's curse limit;
+    // Animate Guardian and Spectres (Summons.Fighters) have their own independent entity curse limits.
     static bool IsOwnedPlayerMinionEmitter(Player player, uint id) =>
-        player.Golems.All.ContainsKey(id)
-        || player.Reservations.Fighters.ContainsKey(id)
-        || player.Summons.Fighters.ContainsKey(id);
+        player.Reservations.Fighters.ContainsKey(id);
 
     static bool HasActiveCurseAura(CurseAura[] auras, ushort skill, Func<ushort, bool> inAura)
     {

@@ -219,7 +219,8 @@ public static partial class Game
         PlayerElementalAilments.HitSettings ailments, double damagingAilmentFactor, double hitCriticalMultiplier)
     {
         var target = golem.Monster;
-        var effects = source.Mods.Effects;
+        var effects = source.Effects;
+        bool hasInnatePenalties = HasAppliedSource(source.Mods.AppliedSources, MonsterModEffects.HostileAilmentPenaltiesSource);
         var victim = target.Effects;
         var random = player.IncomingHitRandom;
         // The hit roll carries the monster's 1.3 critical multiplier; Monster.ot gives +30% critical DoT multiplier for
@@ -258,9 +259,11 @@ public static partial class Game
         int bleedChance = Math.Max(effects[Stat.GlobalBleedOnHit] != 0 ? 100 : 0,
             attack ? effects[Stat.BleedOnHitWithAttacksPct] : 0);
         if (attack) bleedChance = ActorScale.Saturate((long)bleedChance + victim[Stat.ReceiveBleedingChancePctWhenHitByAttack]);
-        double bleedDamage = physical * .10
+        int bleedFinal = effects[Stat.MonsterBleedingDamagePlusPctFinal]
+            + (source.Hostile && !hasInnatePenalties ? MonsterModEffects.InnateBleedingDamageFinalPct : 0);
+        double bleedDamage = physical * .70
             * Math.Max(0, 1 + effects[Stat.BleedingDamagePlusPct] / 100.0)
-            * Math.Max(0, 1 + effects[Stat.MonsterBleedingDamagePlusPctFinal] / 100.0);
+            * Math.Max(0, 1 + bleedFinal / 100.0);
         double bleedSeconds = Ailments.BleedDurationSeconds
             * Math.Max(0, 1 + effects[Stat.BaseBleedDurationPlusPct] / 100.0)
             * IncomingDamagingAilments.SelfDuration(name => victim[name], bleed: true);
@@ -292,9 +295,11 @@ public static partial class Game
             ? baseHit.Components.Where(c => !(elementalImmune && DamageTypes.IsElemental(c.Type)))
                 .Sum(c => c.Range.Min)
             : physical + chaos;
+        int poisonFinal = effects[Stat.MonsterPoisonDamagePlusPctFinal]
+            + (source.Hostile && !hasInnatePenalties ? MonsterModEffects.InnatePoisonDamageFinalPct : 0);
         double poisonDamage = poisonBase * .30
             * Math.Max(0, 1 + effects[Stat.BasePoisonDamagePlusPct] / 100.0)
-            * Math.Max(0, 1 + effects[Stat.MonsterPoisonDamagePlusPctFinal] / 100.0);
+            * Math.Max(0, 1 + poisonFinal / 100.0);
         double poisonSeconds = Ailments.PoisonDurationSeconds
             * Math.Max(0, 1 + effects[Stat.BasePoisonDurationPlusPct] / 100.0)
             * MonsterPoisons.SelfDuration(name => victim[name]);

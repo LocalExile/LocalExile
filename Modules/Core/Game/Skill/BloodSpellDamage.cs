@@ -182,7 +182,7 @@ public static partial class Game
         double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.PhysicalDotMultiplierPlus)
             + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d;
         double dps = baseDps * Factor(increased) * more * Math.Max(0, multiplier)
-            * DamageStats.SkillDotMore(DamageType.Physical, Get);
+            * DamageStats.SkillDotMore(DamageType.Physical, Get, spell: spellDamage, includeCharges: true);
         var damage = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Physical, dps, duration));
         return damage.DamagePerSecond > 0 ? new(player, skill, damage.DamagePerSecond, duration, reap, reap && !totem && mine is null) : null;
 

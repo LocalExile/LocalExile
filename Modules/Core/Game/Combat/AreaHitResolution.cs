@@ -222,7 +222,7 @@ public static partial class Game
                 (_, dualWieldMore) = HandDamageMore(player, state.AdmittedGem.Stats);
             if (offInputs is not null)
                 sweepOffSpider = CaptureSpiderDamage(player, offInputs, targetEffectiveness, context: true,
-                    local: OffhandWeaponFor(player)?.LocalSources, bow: false, offHand: true, required: true,
+                    local: EquippedOffhandWeaponFor(player)?.LocalSources, bow: false, offHand: true, required: true,
                     extraIncreased: exertedIncreased);
         }
         var blindedProfile = additionalIncreased != 0 ? Profile(exertedIncreased + additionalIncreased) : null;
@@ -241,12 +241,15 @@ public static partial class Game
                 ?? SupportedCriticalMultiplier(player, skillId, sourceWeapon))
             + state.FlurryBonus.CriticalMultiplier;
         AttackAccuracyProfile accuracy = default;
+        AttackAccuracyProfile offHandAccuracy = default;
         if (!state.Spell)
         {
             long exertedAcc = !state.Attack ? 0 : ExertedAttackAccuracyIncrease(totalExertWarcries, playerStats, skillStats);
             accuracy = overlay.RetainedAttack is not null
                 ? overlay.RetainedAttack.Accuracy
                 : SupportedAccuracy(player, skillId, state.Hand, exertedAcc);
+            if (state.Hand == AttackHand.Both && overlay.RetainedAttack is null)
+                offHandAccuracy = SupportedAccuracy(player, skillId, AttackHand.Off, exertedAcc);
         }
         var skillCatalog = SkillsFor(player);
         bool isMeleeSkill = !state.Spell && skillCatalog.IsMelee(gem.Effect);
@@ -353,6 +356,7 @@ public static partial class Game
             DualWieldMore = dualWieldMore,
             SweepMultiplier = sweepMultiplier,
             Accuracy = accuracy,
+            OffHandAccuracy = offHandAccuracy,
             Leech = leech,
             WeaponAttack = weaponAttack,
             ClawAttack = clawAttack,
@@ -1033,9 +1037,10 @@ public static partial class Game
                     HallowOnMeleeHit(player, m, skillStats, at, playerStats);
                     ExcommunicateOnMeleeHit(player, m, skillStats, at);
                 }
-                ApplyMonsterReflectToPlayerLocked(player, id, m, taken, directDamage, critical, at, playerStats, skillStats, spell: state.Spell);
+                ApplyMonsterReflectToPlayerLocked(player, id, m, taken, directDamage, critical, at, playerStats, skillStats,
+                    spell: state.Spell, secondary: state.HitPlan.Kind == SkillHitKind.Secondary);
                 if (snap.IsAttackSkill && m.Hostile && !m.Invulnerable)
-                    ReflectAttackSelfHitLocked(player, playerStats, at, skillStats, critical);
+                    ReflectAttackSelfHitLocked(player, playerStats, at, skillStats, critical, monster: m);
             }
             return new(applied, hitCode, damage, critical, resistance, ignited, bled, igniteLog, bleedLog, stun, nativeKnockback, StopLoop: false);
         }
@@ -1043,6 +1048,7 @@ public static partial class Game
 
     sealed class BothHandCritCache
     {
+        public int Version;
         public bool SweepReady;
         public int MainUseCrit, OffUseCrit;
         public int? MainVsBlinded, OffVsBlinded;
@@ -1098,6 +1104,12 @@ public static partial class Game
         if (state.Hand == AttackHand.Both && state.OffCritical is int offCritical && !state.Spell)
         {
             var both = BothHandCritCaches.GetOrCreateValue(snap);
+            if (both.Version != snap.CritCacheVersion)
+            {
+                both.SweepReady = false;
+                both.ExtraReady = false;
+                both.Version = snap.CritCacheVersion;
+            }
             int mainUseCrit, offUseCrit;
             int? mainVsBlinded, offVsBlinded;
             GroundCritical mainVsGround, offVsGround;
@@ -1153,7 +1165,8 @@ public static partial class Game
             }
             int mainChance = FinalHandChance(mainUseCrit, mainVsBlinded, mainVsGround, snap.WeaponLocal);
             int offChance = FinalHandChance(offUseCrit, offVsBlinded, offVsGround, snap.OffHandLocal);
-            int offHitChance = AttackAccuracyProfile.AlwaysHits(playerStats, skillStats, snap.OffHandLocal) ? 100 : hitChance;
+            var offEffectiveAccuracy = AccuracyAgainst(player, id, hitAt, snap.OffHandAccuracy);
+            int offHitChance = AttackHitChanceAt(player, id, m, hitAt, offEffectiveAccuracy, playerStats, state.OwnerContact);
             return RollDualWieldBothHandsCriticalStrike(player, mainChance, offChance, out twiceCritical, skillStats,
                 mainHitChance: hitChance, offHitChance: offHitChance, skillRoll: state.CriticalRoll,
                 playerStats: playerStats, forced: forcedCrit);

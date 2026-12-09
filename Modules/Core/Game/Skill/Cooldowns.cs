@@ -12,7 +12,8 @@ public static partial class Game
     const int GuardCooldownKey = -1 - GuardCooldownGroup;
     const int CanonicalActiveSkillKeyBase = 1_000_000;
 
-    static (object? Effects, object? Active, Dictionary<int, int> BaseByEffect)? CanonicalCooldownCache;
+    sealed record CanonicalCooldownTable(object Effects, object Active, Dictionary<int, int> BaseByEffect);
+    static CanonicalCooldownTable? CanonicalCooldownCache;
 
     static int BaseActiveSkillOfEffect(int effect)
     {
@@ -20,8 +21,8 @@ public static partial class Game
         var effects = ClientTables.TableOrNull("GrantedEffects");
         var active = ClientTables.TableOrNull("ActiveSkills");
         if (effects is null || active is null) return -1;
-        var cached = CanonicalCooldownCache;
-        if (cached is not { } current || !ReferenceEquals(current.Effects, effects) || !ReferenceEquals(current.Active, active))
+        var current = Volatile.Read(ref CanonicalCooldownCache);
+        if (current is null || !ReferenceEquals(current.Effects, effects) || !ReferenceEquals(current.Active, active))
         {
             int[] transfigure = new int[active.Count];
             int idx = 0;
@@ -38,8 +39,8 @@ public static partial class Game
                 }
                 effectRow++;
             }
-            current = (effects, active, map);
-            CanonicalCooldownCache = current;
+            current = new(effects, active, map);
+            Volatile.Write(ref CanonicalCooldownCache, current);
         }
         return current.BaseByEffect.GetValueOrDefault(effect, -1);
     }
@@ -585,9 +586,8 @@ public static partial class Game
             if (attack is { } swing)
                 player.NextAttackAt = AttackTiming.After(swing.At, player.NextAttackAt, swing.Seconds);
             sideEffects();
-            if (!instant && reserve && !triggered && skillId is ushort nonInstantSkill)
-                RecordNonInstantSkillBusyLocked(player, nonInstantSkill, effect, 0, player.ActionCount,
-                    requestedAt ?? AreaTime(player));
+            if (!instant && reserve && !triggered && (plan is not null || attack is not null) && skillId is ushort nonInstantSkill)
+                RecordNonInstantSkillBusyLocked(player, nonInstantSkill, effect, 0, player.ActionCount, AreaTime(player));
             if (reserve && vaal is not null) CommitVaalUse(player, vaal, vaalAttackDeadline);
             StanceUseReceipt? stance = stancePlan is { } committedPlan && skillId is ushort receiptSkill
                 ? ApplyStancePlanLocked(player, receiptSkill, committedPlan, player.ActionCount, player.ProjectileEpoch)
@@ -675,6 +675,9 @@ public static partial class Game
                     .Select(skill => CooldownForSkill(player, skill.Id)).FirstOrDefault(plan => plan is not null);
                 if (matched is not null) return matched;
             }
+            var byEffect = g.Where(skill => player.CooldownSources.GetValueOrDefault(skill.Effect) == skill.Id)
+                .Select(skill => CooldownForSkill(player, skill.Id)).FirstOrDefault(plan => plan is not null);
+            if (byEffect is not null) return byEffect;
             return g.Key == GuardCooldownKey ? null
                 : g.Select(skill => CooldownForSkill(player, skill.Id)).FirstOrDefault(plan => plan is not null);
         });
@@ -686,7 +689,9 @@ public static partial class Game
             else state.Refresh(now, state.Rate);
             if (plan is { } current) state.Capacity(current.Uses);
             player.SkillReadyAt[key] = now + state.RemainingSeconds;
-            if (plan is null && key != GuardCooldownKey) player.SingleUseCooldowns.Remove(key); // Unsupported mechanics retain the legacy path.
+            // Keep active/held shared state when unequipping a cooldown variant leaves a 0 ms base gem on the same key.
+            if (plan is null && key != GuardCooldownKey && state.FullyRecovered && !state.RecoveryFrozen)
+                player.SingleUseCooldowns.Remove(key);
         }
     }
 

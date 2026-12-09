@@ -9,15 +9,28 @@ public static partial class Game
         ScriptedAllyHitLocked(player, sourceId, source, targetId, target, attack, now, random, projectile,
             baseCritPermyriad: -1, penetration: default, out _);
 
+    public static bool ScriptedAllyHitLocked(Player player, uint sourceId, SpawnedMonster source, uint targetId,
+        SpawnedMonster target, MonsterAttack attack, double now, Random random, bool projectile, out bool blocked) =>
+        ScriptedAllyHitLocked(player, sourceId, source, targetId, target, attack, now, random, projectile,
+            baseCritPermyriad: -1, penetration: default, out _, out blocked);
+
     /// <summary>Extended scripted ally hit supporting weapon/skill base critical strike chance, elemental/chaos
     /// penetration, Resolute Technique (unavoidable/non-crit), physical reduction bypass, and ailment suppression.
     /// <paramref name="hitCode"/> is the hit's largest damage component, for its hit packet's particles.</summary>
     public static bool ScriptedAllyHitLocked(Player player, uint sourceId, SpawnedMonster source, uint targetId,
         SpawnedMonster target, MonsterAttack attack, double now, Random random, bool projectile,
         int baseCritPermyriad, Penetration.PerType penetration, out byte hitCode, bool cannotCrit = false,
+        bool ignoreEvasion = false, bool ignorePhysicalReduction = false, bool cannotInflictAilments = false) =>
+        ScriptedAllyHitLocked(player, sourceId, source, targetId, target, attack, now, random, projectile,
+            baseCritPermyriad, penetration, out hitCode, out _, cannotCrit, ignoreEvasion, ignorePhysicalReduction, cannotInflictAilments);
+
+    public static bool ScriptedAllyHitLocked(Player player, uint sourceId, SpawnedMonster source, uint targetId,
+        SpawnedMonster target, MonsterAttack attack, double now, Random random, bool projectile,
+        int baseCritPermyriad, Penetration.PerType penetration, out byte hitCode, out bool blocked, bool cannotCrit = false,
         bool ignoreEvasion = false, bool ignorePhysicalReduction = false, bool cannotInflictAilments = false)
     {
         hitCode = 0;
+        blocked = false;
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0
             || source.Dead || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(sourceId), source)
             || !MinionMayTarget(target)
@@ -26,7 +39,7 @@ public static partial class Game
         if (!attack.Spell && !ignoreEvasion && !DamageModel.Hits(MonsterAdditionalEvasion(target, DamageModel.AccuracyHitChance(
             EnemyEvasionAt(target, target.Effects, Monsters.BaseEvasion(target.Level) ?? 0, now),
             source.Effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0))), random.Next(100))) return false;
-        bool blocked = !attack.Secondary && MonsterBlocks(target, random, attack.Spell);
+        blocked = !attack.Secondary && MonsterBlocks(target, random, attack.Spell);
         int crit = baseCritPermyriad >= 0 ? baseCritPermyriad
             : attack.Effect is int effect && attack.Spell ? SkillsFor(player).SpellCritChance(effect, source.Level) ?? 0
             : MonsterBaseCritChancePermyriad;

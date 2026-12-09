@@ -146,6 +146,8 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
     double? sharedRateOverride;
     SingleUseCooldownState? sharedRateSource;
     List<SingleUseCooldownState>? sharedRateFollowers;
+    bool notifyingFollowers;
+    double tickPaddingBaseMilliseconds;
     double lastAt = at;
     public int Uses { get; private set; } = 1;
     public int SpentUses { get; private set; } = remainingBaseMilliseconds > 0 ? 1 : 0;
@@ -158,6 +160,22 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         return SingleUseCooldown.RoundUpToServerTick(baseMilliseconds / (1000.0 * rate)) * 1000.0 * rate;
     }
 
+    void SetTickRoundedBudget(double baseMilliseconds, double rate)
+    {
+        double padded = SingleUseBudgetMilliseconds(baseMilliseconds, rate, Uses);
+        tickPaddingBaseMilliseconds = Math.Max(0, padded - baseMilliseconds);
+        RemainingBaseMilliseconds = padded;
+    }
+
+    void RebaseTickPaddingForRate(double nextRate)
+    {
+        if (FullyRecovered || Uses != 1 || !(TotalBaseMilliseconds > 0)) return;
+        double unpaddedRemaining = Math.Max(0, RemainingBaseMilliseconds - tickPaddingBaseMilliseconds);
+        double newPadding = Math.Max(0, SingleUseBudgetMilliseconds(TotalBaseMilliseconds, nextRate, Uses) - TotalBaseMilliseconds);
+        tickPaddingBaseMilliseconds = newPadding;
+        RemainingBaseMilliseconds = unpaddedRemaining + newPadding;
+    }
+
     void ClearSharedRate()
     {
         if (sharedRateSource is { sharedRateFollowers: { } list })
@@ -166,23 +184,37 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         sharedRateOverride = null;
     }
 
+    void DetachSharedRateFollowers()
+    {
+        if (sharedRateFollowers is not { Count: > 0 } followers) return;
+        for (int i = followers.Count - 1; i >= 0; i--)
+            followers[i].ClearSharedRate();
+        followers.Clear();
+    }
+
     void SyncSharedRate(double now)
     {
         if (FullyRecovered) { ClearSharedRate(); return; }
         if (sharedRateSource is not { } source) return;
         double next = source.Rate;
         sharedRateOverride = next;
+        bool rateChanged = next != Rate;
         Refresh(now, next);
-        if (!FullyRecovered && Uses == 1 && RemainingBaseMilliseconds > TotalBaseMilliseconds)
-            RemainingBaseMilliseconds = SingleUseBudgetMilliseconds(TotalBaseMilliseconds, next, Uses);
+        if (!FullyRecovered && rateChanged)
+            RebaseTickPaddingForRate(next);
         if (FullyRecovered) ClearSharedRate();
     }
 
     void NotifySharedRateFollowers(double now)
     {
-        if (sharedRateFollowers is not { Count: > 0 } followers) return;
-        for (int i = followers.Count - 1; i >= 0; i--)
-            followers[i].SyncSharedRate(now);
+        if (notifyingFollowers || sharedRateFollowers is not { Count: > 0 } followers) return;
+        notifyingFollowers = true;
+        try
+        {
+            for (int i = followers.Count - 1; i >= 0; i--)
+                followers[i].SyncSharedRate(now);
+        }
+        finally { notifyingFollowers = false; }
     }
 
     // A capacity change never erases recharge debt (including when a support is removed then re-linked).
@@ -204,7 +236,7 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         double fraction = source.TotalBaseMilliseconds > 0
             ? Math.Min(1.0, source.RemainingBaseMilliseconds / source.TotalBaseMilliseconds) : 1.0;
         double inherited = fraction * plan.BaseMilliseconds;
-        RemainingBaseMilliseconds = SingleUseBudgetMilliseconds(inherited, effectiveRate, Uses);
+        SetTickRoundedBudget(inherited, effectiveRate);
         lastAt = now;
         spentRate = Rate = effectiveRate;
         if (useSourceRate)
@@ -234,18 +266,23 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         {
             recovered = Math.Max(0, recovered - RemainingBaseMilliseconds);
             SpentUses--;
+            tickPaddingBaseMilliseconds = 0;
             RemainingBaseMilliseconds = SpentUses > 0 ? TotalBaseMilliseconds : 0;
         }
         if (SpentUses > deferred) RemainingBaseMilliseconds = Math.Max(0, RemainingBaseMilliseconds - recovered);
         if (RecoveryFrozen != frozen) nativeDirty = true;
         if (FullyRecovered)
         {
+            tickPaddingBaseMilliseconds = 0;
             ClearSharedRate();
+            DetachSharedRateFollowers();
             if (!nativeDirty && nativeRate == Rate) nativeRate = null; // Known aligned completion.
         }
         lastAt = Math.Max(lastAt, now);
-        if (!FullyRecovered && UseVersion > 0 && next != Rate) nativeDirty = true;
+        bool rateChanged = next != Rate;
+        if (!FullyRecovered && UseVersion > 0 && rateChanged) nativeDirty = true;
         Rate = next;
+        if (!FullyRecovered && rateChanged) NotifySharedRateFollowers(now);
     }
 
     /// <summary>Settles a stat refresh while retaining the bonus captured for the current use (or the used Blink peer's rate).</summary>
@@ -274,8 +311,7 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         double nextRate = Rate + percent / 100.0;
         Refresh(now, nextRate);
         if (!FullyRecovered)
-            RemainingBaseMilliseconds = SingleUseBudgetMilliseconds(
-                Math.Min(RemainingBaseMilliseconds, TotalBaseMilliseconds), nextRate, Uses);
+            RebaseTickPaddingForRate(nextRate);
         nativeDirty = true;
         NotifySharedRateFollowers(now);
     }
@@ -287,6 +323,7 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
     {
         Held = true;
         TotalBaseMilliseconds = Math.Max(1, baseMilliseconds);
+        tickPaddingBaseMilliseconds = 0;
         RemainingBaseMilliseconds = TotalBaseMilliseconds;
         nativeDirty = true;
     }
@@ -298,7 +335,7 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         Held = false;
         lastAt = Math.Max(lastAt, now);
         TotalBaseMilliseconds = Math.Max(1, baseMilliseconds);
-        RemainingBaseMilliseconds = SingleUseBudgetMilliseconds(TotalBaseMilliseconds, Rate, Uses);
+        SetTickRoundedBudget(TotalBaseMilliseconds, Rate);
         nativeDirty = true;
     }
 
@@ -324,13 +361,14 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         else
         {
             ClearSharedRate();
+            DetachSharedRateFollowers();
             RefreshForPlan(now, plan.RecoveryRate);
             Capacity(plan.Uses);
             if (!Ready) return false;
         }
         // A newly accepted use ends any previous deferral on this skill.
         deferredUseVersion = null;
-        if (FullyRecovered) RemainingBaseMilliseconds = SingleUseBudgetMilliseconds(plan.BaseMilliseconds, Rate, Uses);
+        if (FullyRecovered) SetTickRoundedBudget(plan.BaseMilliseconds, Rate);
         SpentUses++;
         Held = false;
         TotalBaseMilliseconds = plan.BaseMilliseconds;
@@ -349,7 +387,11 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         Refresh(now, Rate);
         if (FullyRecovered) return false;
         deferredUseVersion = version;
-        if (SpentUses == 1) RemainingBaseMilliseconds = TotalBaseMilliseconds;
+        if (SpentUses == 1)
+        {
+            tickPaddingBaseMilliseconds = 0;
+            RemainingBaseMilliseconds = TotalBaseMilliseconds;
+        }
         nativeDirty = true;
         return true;
     }
@@ -359,7 +401,7 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         if (deferredUseVersion != version) return false;
         Refresh(now, Rate);
         deferredUseVersion = null;
-        if (SpentUses == 1) RemainingBaseMilliseconds = SingleUseBudgetMilliseconds(RemainingBaseMilliseconds, Rate, Uses);
+        if (SpentUses == 1) SetTickRoundedBudget(RemainingBaseMilliseconds, Rate);
         nativeDirty = true;
         return true;
     }

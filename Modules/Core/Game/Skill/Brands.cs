@@ -1785,7 +1785,7 @@ public static partial class Game
                 {
                     double rate = Math.Max(0.05, 1 + (BrandStat(playerStats, "virtual_cooldown_speed_+%")
                         + BrandStat(playerStats, "base_spell_cooldown_speed_+%") + BrandStat(spellGem.Stats, "base_cooldown_speed_+%")) / 100.0);
-                    triggerState.ReadyAt[spellGem.Effect] = now + cdMs / 1000.0 / rate;
+                    triggerState.ReadyAt[spellGem.Effect] = now + SingleUseCooldown.EffectiveSeconds((int)Math.Min(int.MaxValue, cdMs), rate, uses: 1);
                 }
             }
             brand.TriggerRotation = (idx + 1) % linked.Count;
@@ -1892,6 +1892,7 @@ public static partial class Game
     {
         if (m.Invulnerable) return;
         bool blocked = MonsterBlocks(m, AreaRng(player), spell: true, now, gem.Stats);
+        if (blocked && !HitReaction.CanStun(m, now, blocked: true)) return;
         if (SupportedHitInputsFor(player, skillId, capturedGem: gem) is not { } inputs) return;
         var caster = inputs.Caster;
         if (placement is not null)

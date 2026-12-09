@@ -28,9 +28,12 @@ public static partial class Game
     static readonly RuleTable<Player, WeaponSwapState> WeaponSwapStates = new();
 
     internal static void RecordNonInstantSkillBusyLocked(Player player, ushort skillId, int effect, ushort sequence,
-        int actionToken, double startedAt)
+        int actionToken, double startedAt, bool overwrite = false)
     {
-        if (SkillsFor(player).IsInstant(effect) || SkillsFor(player).IsChannelled(effect)) return;
+        var skills = SkillsFor(player);
+        if (skills.IsInstant(effect) || skills.IsChannelled(effect)) return;
+        var own = SupportedSkill(player, skillId).Stats;
+        if (own.GetValueOrDefault(Stat.BaseSkillIsInstant) != 0 || own.GetValueOrDefault(Stat.SkillIsInstant) != 0) return;
         double duration = LockstepActionHold(player, skillId, sequence);
         if (duration <= 0) return;
         var state = WeaponSwapStates.GetOrCreateValue(player);
@@ -41,16 +44,18 @@ public static partial class Game
         state.NonInstantAction = actionToken;
         state.NonInstantRecovery = player.ActionInterruptionGeneration;
         state.NonInstantEpoch = player.ProjectileEpoch;
-        state.NonInstantUntil = sameAction ? Math.Max(state.NonInstantUntil, until) : until;
+        state.NonInstantUntil = sameAction && !overwrite ? Math.Max(state.NonInstantUntil, until) : until;
     }
 
     /// <summary>Whether the player is currently performing a non-instant skill (channel, attack swing, or cast/placement windup).</summary>
     public static bool IsPerformingNonInstantSkillLocked(Player player, double now)
     {
         if (player.PaidChannel is { } channel && PaidChannelCurrent(player, channel)) return true;
+        if (VaalCycloneHolds(player, now) || ShieldChargeTraveling(player, now)) return true;
         if (player.LockstepAttack is { Open: true }) return true;
         if (now < player.NextAttackAt - 1e-9) return true;
         if (now < player.LockstepBusyUntil - 1e-9) return true;
+        if (now < player.LockstepActionBackswingUntil - 1e-9) return true;
         if (WeaponSwapStates.TryGetValue(player, out var state)
             && state.NonInstantAction == player.ActionCount
             && state.NonInstantRecovery == player.ActionInterruptionGeneration
@@ -473,8 +478,6 @@ public static partial class Game
                     }
                     SetChannelSkill(player, cast ? use.SkillId : (ushort)0, actionAt);
                     player.ChannelSkillSequence = use.Slot;
-                    if (cast && gem.Name is not null)
-                        RecordNonInstantSkillBusyLocked(player, use.SkillId, gem.Effect, use.Slot, action, actionAt);
                 }
                 // With no monster in range, Flicker Strike is not used: no cost, cooldown use or charge.
                 bool noFlickerTarget = false;

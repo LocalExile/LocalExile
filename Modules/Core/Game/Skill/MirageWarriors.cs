@@ -678,7 +678,7 @@ public static partial class Game
                 admittedGem = selected;
             }
             var skillStats = admittedGem.Stats;
-            var weapon = WeaponFor(player);
+            var weapon = HandWeapon(player, w.Hand);
             var local = weapon.LocalSources;
             var criticalRoll = w.AttackCritical ?? CaptureSkillCriticalRoll(player, skillId);
             // The warcry that summoned the warrior exerts this attack. It never consumes a player exertion.
@@ -749,6 +749,8 @@ public static partial class Game
                 var bleed = ScaleSnipeIgnite(SupportedBleed(player, skillId, false, playerStats, null, melee: true, 0, capturedInputs), factor);
                 var poison = ScaleSnipePoison(SupportedPoison(player, skillId, false, playerStats, null, 0, capturedInputs), factor);
                 var accuracy = SupportedAccuracy(player, skillId, w.Hand);
+                AttackAccuracyProfile? offAccuracy = w.Hand == AttackHand.Both && off is not null
+                    ? SupportedAccuracy(player, skillId, AttackHand.Off) : null;
                 var pen = Penetration.Of(playerStats, Stats, attack: true, skillStats, local);
                 var ailmentStats = WithWeaponAilmentStats(skillStats, local, otherWeapon: off?.LocalSources);
                 var resMods = HitResistMods(playerStats, skillStats, local);
@@ -846,7 +848,8 @@ public static partial class Game
                             SupportedCriticalChanceFor(player, skillId, release: false, extraIncrease: 0, weaponCritical: offWeaponCrit),
                             SupportedCriticalChanceVsBlinded(player, skillId, release: false, offWeaponCrit),
                             SupportedCriticalChanceVsGround(player, skillId, release: false, offWeaponCrit)));
-                        int offHitChance = AttackAccuracyProfile.AlwaysHits(playerStats, skillStats, off.LocalSources) ? 100 : hitChance;
+                        var effectiveOffAccuracy = AccuracyAgainst(player, id, now, offAccuracy!.Value);
+                        int offHitChance = AttackHitChanceAt(player, id, m, now, effectiveOffAccuracy, playerStats, ownerAttack: false);
                         critical = !m.Effects.CannotBeCrit && RollDualWieldBothHandsCriticalStrike(player,
                             WeaponCriticalChanceOverride(mainCrit, local), WeaponCriticalChanceOverride(offCrit, off.LocalSources),
                             out _, skillStats, mainHitChance: hitChance, offHitChance: offHitChance, skillRoll: criticalRoll, playerStats: playerStats);

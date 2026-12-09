@@ -113,18 +113,19 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
             bool wasConverted = observed.GetValueOrDefault(Charges.ConversionFlag(type)) != 0;
             bool nowConverted = Record(Charges.ConversionFlag(type)) != 0;
             var next = ChargeMaxima.LimitsOf(type, Record, State.Held(type));
-            if (observedOnce && wasConverted == nowConverted && next.Minimum < previous.Minimum)
+            if (observedOnce && Owner is not { PlayerLife: 0 } && wasConverted == nowConverted && next.Minimum < previous.Minimum)
             {
-                TimeGains(now, get);
                 int liveHeld = State.Held(type) > 0 && now < State.ExpiresAt(type) ? State.Held(type) : 0;
-                int before = Math.Clamp(Math.Max(liveHeld, previous.Minimum), 0, Math.Max(0, previous.Maximum));
-                int preserved = Math.Clamp(before, 0, Math.Max(0, next.Maximum));
-                if (type == ChargeType.Frenzy && preserved > State.Held(type))
-                    next = ChargeMaxima.LimitsOf(type, Record, preserved);
-                if (State.PreserveDroppedMinimum(type, previous, next, now))
+                int droppedMinimum = Math.Clamp(Math.Min(previous.Minimum, Math.Max(0, previous.Maximum)), 0, Math.Max(0, next.Maximum));
+                if (droppedMinimum > next.Minimum && liveHeld <= droppedMinimum)
                 {
-                    expected[i] = State.Held(type);
-                    preservedAny = true;
+                    if (type == ChargeType.Frenzy && droppedMinimum > State.Held(type))
+                        next = ChargeMaxima.LimitsOf(type, Record, droppedMinimum);
+                    if (State.PreserveDroppedMinimum(type, previous, next, now))
+                    {
+                        expected[i] = State.Held(type);
+                        preservedAny = true;
+                    }
                 }
             }
             limits[i] = next;

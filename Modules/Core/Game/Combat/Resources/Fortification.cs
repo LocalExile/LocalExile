@@ -85,8 +85,7 @@ public static partial class Game
         var session = FortificationOf(player);
         double now = AreaTime(player);
         bool wasFortified = session.Read(now).Current > 0;
-        uint baseLife = target.MaxLifeWithoutParty ?? target.MaxLife;
-        bool gained = session.Hit(now, rawDamage, baseLife,
+        bool gained = session.Hit(now, rawDamage, AilmentThresholdOf(target),
             target.Rarity, Get, random ?? AreaRng(player));
         if (gained && !wasFortified && session.Value.Current > 0)
             EnsureFortificationPools(player);

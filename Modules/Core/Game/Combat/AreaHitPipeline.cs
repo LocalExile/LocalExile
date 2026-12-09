@@ -185,7 +185,7 @@ public static partial class Game
         state.ItemCriticalTrigger = state.Spell || !state.OwnerContact ? null : CaptureItemCriticalTriggerSource(player, skillId, state.Hand);
         state.Weapon = overlay.RetainedAttack?.Weapon ?? HandWeapon(player, state.Hand);
         state.HandNote = state.Spell ? "" : HandNote(player, state.Hand);
-        state.OffCritical = state.Hand != AttackHand.Main && OffhandWeaponFor(player) is not null
+        state.OffCritical = state.Hand != AttackHand.Main && EquippedOffhandWeaponFor(player) is not null
             ? HandWeaponCritical(player, AttackHand.Off) : null;
         state.SwingCritical = state.Hand == AttackHand.Off ? state.OffCritical : null;
         int? castDuration = state.Spell && !context.Immediate ? CastMs(player, gem.Effect, skillId) : 0;

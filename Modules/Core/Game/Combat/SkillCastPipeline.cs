@@ -59,10 +59,12 @@ public static partial class Game
 
         public void RecordSpellWindup()
         {
-            if (ActionToken is null || Context.LocationInstant || PlacedAdmission is not null
+            if (ActionToken is null || Context.LocationInstant) return;
+            double now = AreaTime(Player);
+            RecordNonInstantSkillBusyLocked(Player, SkillId, Gem.Effect, Sequence, Action, now, overwrite: true);
+            if (PlacedAdmission is not null
                 || SkillsFor(Player).IsInstant(Gem.Effect) || SkillsFor(Player).IsChannelled(Gem.Effect)
                 || IsTotemSkill(Player, SkillId)) return;
-            double now = AreaTime(Player);
             var supportedStats = SupportedSkill(Player, SkillId).Stats;
             if (SpellCastMs is > 0)
             {

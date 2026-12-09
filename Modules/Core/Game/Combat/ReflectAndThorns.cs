@@ -223,27 +223,28 @@ public static partial class Game
     // Effective player block chance against reflected damage (attack or spell), enforcing 3.29 cannot-block sources
     // without triggering any on-block effects or recovery.
     internal static int ReflectBlockChanceLocked(Player player, SpawnedMonster? monster, IReadOnlyDictionary<uint, int> stats,
-        IReadOnlyDictionary<uint, int>? skillStats, MapMods? map, double now, bool spell)
+        IReadOnlyDictionary<uint, int>? skillStats, MapMods? map, double now, bool spell, bool projectile = false)
     {
         int StatOf(uint key) => stats.GetValueOrDefault(key);
         if (StatOf(Stat.NeverBlock) != 0 || StatOf(Stat.VirtualCannotBlock) != 0
             || StatOf(spell ? Stat.CannotBlockSpells : Stat.CannotBlockAttacks) != 0
             || StatOf(spell ? Stat.VirtualCannotBlockSpells : Stat.VirtualCannotBlockAttacks) != 0
             || StatOf(Stat.CannotBlockWhileNoEnergyShield) != 0 && player.EnergyShield.Current == 0
+            || StatOf(Stat.CannotBeBlockedOrDodgedOrSuppressed) != 0
             || map is not null && (map.Get(Stat.MapPlayerCannotBlock) != 0
                 || map.Get(spell ? Stat.MapPlayerCannotBlockSpells : Stat.MapPlayerCannotBlockAttacks) != 0)
             || (skillStats?.GetValueOrDefault(Stat.CannotBeBlockedOrDodgedOrSuppressed) ?? 0) != 0
             || monster is not null && monster.Effects[Stat.CannotBeBlockedOrDodgedOrSuppressed] != 0)
             return 0;
         return monster is not null
-            ? PlayerBlockChanceAgainst(player, monster, stats, map, now, spell: spell, projectile: false, attackHit: !spell)
+            ? PlayerBlockChanceAgainst(player, monster, stats, map, now, spell: spell, projectile: projectile, attackHit: !spell)
             : (spell ? player.Pools.SpellBlockChance : player.Pools.BlockChance);
     }
 
     static bool ReflectBlockedLocked(Player player, SpawnedMonster? monster, IReadOnlyDictionary<uint, int> stats,
-        IReadOnlyDictionary<uint, int>? skillStats, MapMods? map, double now, bool spell)
+        IReadOnlyDictionary<uint, int>? skillStats, MapMods? map, double now, bool spell, bool projectile = false)
     {
-        int blockChance = ReflectBlockChanceLocked(player, monster, stats, skillStats, map, now, spell);
+        int blockChance = ReflectBlockChanceLocked(player, monster, stats, skillStats, map, now, spell, projectile);
         if (blockChance <= 0) return false;
         bool lucky = spell ? player.Pools.SpellBlockLucky : player.Pools.AttackBlockLucky;
         bool unlucky = spell ? player.Pools.SpellBlockUnlucky : player.Pools.AttackBlockUnlucky;
@@ -251,7 +252,7 @@ public static partial class Game
     }
 
     static void ReflectAttackSelfHitLocked(Player player, IReadOnlyDictionary<uint, int> playerStats, double now,
-        IReadOnlyDictionary<uint, int>? skillStats, bool critical)
+        IReadOnlyDictionary<uint, int>? skillStats, bool critical, SpawnedMonster? monster = null, bool projectile = false)
     {
         if (player.PlayerLife == 0) return;
         int physical = playerStats.GetValueOrDefault(Stat.MinimumPhysicalDamageToReflectToSelfOnAttack);
@@ -259,7 +260,7 @@ public static partial class Game
         int preventPct = PlayerReflectReductionPct(player, DamageType.Physical, playerStats, now, skillStats, critical);
         if (preventPct >= 100) return;
         double remaining = preventPct <= 0 ? physical : physical * (100 - preventPct) / 100d;
-        if (ReflectBlockedLocked(player, null, playerStats, skillStats, MapModsOf(player), now, spell: false))
+        if (ReflectBlockedLocked(player, monster, playerStats, skillStats, MapModsOf(player), now, spell: false, projectile: projectile))
             remaining *= PlayerDamageTaken.BlockedPct(DamageType.Physical, playerStats) / 100d;
         int finalDamage = (int)Math.Round(remaining);
         if (finalDamage <= 0) return;
@@ -287,7 +288,8 @@ public static partial class Game
 
     static void ApplyMonsterReflectToPlayerLocked(Player player, uint enemyId, SpawnedMonster monster,
         DamagePacket hit, int dealt, bool critical, double now, IReadOnlyDictionary<uint, int> playerStats,
-        IReadOnlyDictionary<uint, int>? skillStats, HitTakenRules? takenRules = null, bool spell = false, bool secondary = false)
+        IReadOnlyDictionary<uint, int>? skillStats, HitTakenRules? takenRules = null, bool spell = false, bool secondary = false,
+        bool projectile = false)
     {
         if (dealt <= 0 || !monster.Hostile || monster.Invulnerable || player.PlayerLife == 0 || player.Immune)
             return;
@@ -327,7 +329,7 @@ public static partial class Game
         // Percentage reflected attack/spell damage can be blocked (respecting Glancing Blows and cannot-block sources)
         // without triggering any on-block effects or block recovery. Secondary reflected damage cannot be blocked.
         if (!secondary && (pctPhys > 0 || anyPctElem)
-            && ReflectBlockedLocked(player, monster, playerStats, skillStats, mapMods, now, spell))
+            && ReflectBlockedLocked(player, monster, playerStats, skillStats, mapMods, now, spell, projectile))
         {
             if (pctPhys > 0)
                 pctPhys *= PlayerDamageTaken.BlockedPct(DamageType.Physical, playerStats) / 100d;

@@ -148,8 +148,8 @@ public static partial class Game
             IncomingResourceDefences.LessTakenPct(conn.Pools, Get), typedIncreasedPct: Get(Stat.PhysicalDamageTakenPlusPct),
             finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
         GameEvents.RunPlayerDamageOverTime(conn, DamageType.Physical, damage, until);
-        return IncomingResourceDefences.DamageOverTime(conn.EnergyShield, damage,
-            Get(IncomingResourceDefences.BypassStat), until, ref conn.NonChaosDotBypassCarry);
+        return DamagePlayerNonChaosOverTime(conn, DamageType.Physical, damage, until, Get,
+            ref conn.NonChaosDotBypassCarry, reportDamage: false);
     }
 
     public static void TickRemnantAurasLocked(Player conn, double now)

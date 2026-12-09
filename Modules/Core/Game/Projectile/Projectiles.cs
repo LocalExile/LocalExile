@@ -1540,9 +1540,12 @@ public static partial class Game
                 CaptureAttackKillExplosionLocked(target, player, wand: shot.WeaponClass == "Wand");
             if (ownHit && !immune && target.Hostile)
             {
-                ApplyMonsterReflectToPlayerLocked(Player, contact.Target.Id, target, taken!, directDamage, critical, at, player, shot.SkillStats, spell: shot.Spell);
+                bool secondary = (contact.IsArea ? shot.SpiderArea?.Secondary : shot.Spider?.Secondary) ?? shot.Secondary;
+                bool isProjectileHit = !contact.IsArea || shot.ProjectileAttack == true;
+                ApplyMonsterReflectToPlayerLocked(Player, contact.Target.Id, target, taken!, directDamage, critical, at, player,
+                    shot.SkillStats, spell: shot.Spell, secondary: secondary, projectile: isProjectileHit);
                 if (!shot.Spell && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect)))
-                    ReflectAttackSelfHitLocked(Player, player, at, shot.SkillStats, critical);
+                    ReflectAttackSelfHitLocked(Player, player, at, shot.SkillStats, critical, monster: target, projectile: isProjectileHit);
             }
             bool froze = false;
             bool preCursed = target.HasCurses && target.Curses.HasActive(at);
