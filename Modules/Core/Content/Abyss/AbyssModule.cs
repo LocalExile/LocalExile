@@ -25,9 +25,7 @@ public sealed class AbyssModule : IModule
         GameEvents.MapOpening.Add(id, AbyssZorath.Opening);
         GameEvents.AreaPopulated.Add(id, area =>
         {
-            if (GameEvents.BlocksLeagueContent(area.Player, "Abyss"))
-                module.Log($"Abyss: none in {area.Player.Layout.Id} (blocked by other league content)");
-            else if (_encounter.Place(area) is { } why) module.Log(why);
+            if (_encounter.Place(area) is { } why) module.Log(why);
             return Task.CompletedTask;
         });
         GameEvents.AreaPopulated.Add(id, AbyssCrystalSpires.Populated);

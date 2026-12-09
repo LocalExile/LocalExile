@@ -324,7 +324,9 @@ public sealed partial class AbyssEncounter
         for (int attempt = 0; attempt < wanted * 12 && AllOf(player).Count < wanted; attempt++)
         {
             if (AreaPopulation.EncounterSpot(area, taken, rng) is not { } spot) break;
-            if (MakePlan(layout, spot, rng, Reaches) is { } plan)
+            // Not in another league's space (3.29.2: none inside a Breach Hive).
+            if (MakePlan(layout, spot, rng, Reaches) is { } plan
+                && !plan.Arms.SelectMany(a => a.Cells).Prepend(spot).Any(c => GameEvents.BlocksLeagueContentAt(player, c)))
             {
                 var state = Begin(player, plan, area.Level, rng);
                 state.Final = false;

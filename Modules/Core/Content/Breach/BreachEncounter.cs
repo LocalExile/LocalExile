@@ -55,11 +55,7 @@ public sealed class BreachWorldHost
         module.Lifetime.Own(new Cleanup(() => { Clear(); if (Current == this) Current = null; }));
         module.Lifetime.Own(RegisterDeliriumPauseSource(IsActivePause));
         GameEvents.LeagueContentBlockedAt.Add(id, Fortresses.BlocksContentAt);
-        // 3.29.2: Abysses no longer spawn inside Breach Hives. HasHive answers before Hives.Populate has run (so this does not
-        // depend on module order) and never reaches this event (it only checks BlocksLeagueContentAt); the level-record clause
-        // also covers act areas whose layout carries a Hive record.
-        GameEvents.LeagueContentKindBlocked.Add(id, (player, kind) => kind == "Abyss"
-            && (player.Layout.Level?.Records.Any(r => r.FeatureRow == HiveFeatureRow) == true || Hives.HasHive(player)));
+        GameEvents.LeagueContentBlockedAt.Add(id, Hives.BlocksContentAt);
         // Ailith in a Hive or Fortress: ChayulaFarmer.ot's create_state_exists_0 disables her rendering, and only her Emerge
         // actions enable it again; created with exists 0 and set to 1 after, she stood there invisible. Created as existing
         // (exists 1), she is drawn at once, for whoever enters later too.

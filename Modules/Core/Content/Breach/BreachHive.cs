@@ -255,6 +255,36 @@ public sealed class BreachHive
         return !atlas.HiveIsAlwaysSkyFortress && atlas.ContainsBreachHive;
     }
 
+    /// <summary><c>GameEvents.LeagueContentBlockedAt</c> (3.29.2: "Abysses no longer spawn inside Breach Hive encounters"):
+    /// the Hive's purple area once placed; before Populate has run (module order), the outer wall ring's reach round its
+    /// centre, or, when the centre is not known before placement (a map's manual fallback), the whole area. Only real
+    /// spots count: the player-level AllowsRandomLeagueEncounters asks at the area's spawn for area-wide blocks (a
+    /// Fortress interior), and a Hive never blocks the rest of its area.</summary>
+    public bool BlocksContentAt(Player player, (int X, int Y) at)
+    {
+        if (player.Instance is not { } instance || at == (player.Layout.SpawnX, player.Layout.SpawnY)) return false;
+        if (Of(instance) is { } hive) return double.Hypot(at.X - hive.CentreX, at.Y - hive.CentreY) <= AreaRadius(hive);
+        // HasHive asks AllowsRandomLeagueEncounters(player), which comes back here at the spawn and returns above.
+        if (!HasHive(player)) return false;
+        if (PlannedCentre(player.Layout) is not { } centre) return true;
+        // The outer ring wanders up to 2 + 10 + 5 cells out (WallRings jitter and amplitudes) and AreaRadius adds 15.
+        return double.Hypot(at.X - centre.X, at.Y - centre.Y) <= WallRings[^1] + 17 + 15;
+    }
+
+    /// <summary>The centre Populate will take from the layout: the Hive record's stabiliser (or the record's middle), or a
+    /// campaign Hive's stabiliser; null when Populate picks a free spot.</summary>
+    static (int X, int Y)? PlannedCentre(AreaLayout layout)
+    {
+        if (layout.Level is not { } level) return null;
+        if (level.Records.FirstOrDefault(r => r.FeatureRow == HiveFeatureRow) is { } rec)
+        {
+            int x0 = rec.X * 23, y0 = rec.Y * 23, x1 = (rec.X + rec.W) * 23, y1 = (rec.Y + rec.H) * 23;
+            return level.RoomObjects.FirstOrDefault(o => (o.Type == StabiliserType || o.Type == StabiliserFortressType)
+                && o.X >= x0 && o.X < x1 && o.Y >= y0 && o.Y < y1) is { } stab ? (stab.X, stab.Y) : layout.Near(((x0 + x1) / 2, (y0 + y1) / 2));
+        }
+        return CampaignStabiliser(layout) is { } campaign ? (campaign.X, campaign.Y) : null;
+    }
+
     /// <summary>Whether the campaign area (not a map) holds a rolled ground Hive: Act 6 and later from the Mud Flats on
     /// (the Twilight Strand, Coast and Tidal Island keep to Unstable Breaches and the Coast's introduction).</summary>
     internal static bool HoldsCampaignHive(AreaLayout layout) => CampaignStabiliser(layout) is not null;

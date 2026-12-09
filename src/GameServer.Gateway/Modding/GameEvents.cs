@@ -985,13 +985,6 @@ public static class GameEvents
     public static bool BlocksLeagueContentAt(Player player, (int X, int Y) at) =>
         LeagueContentBlockedAt.For(player).Any(run => run(player, at));
 
-    /// <summary>True from any subscriber: this player's area takes no random league content of the given kind (a content-kind
-    /// name the owning module uses), while other kinds are unaffected.</summary>
-    public static readonly GameEvent<Func<Player, string, bool>> LeagueContentKindBlocked = new();
-
-    public static bool BlocksLeagueContent(Player player, string kind) =>
-        LeagueContentKindBlocked.For(player).Any(run => run(player, kind));
-
     public static async Task<bool> AnyRewardClosing(Player player)
     {
         foreach (var run in RewardClosing.For(player)) if (await run(player)) return true;
