@@ -721,7 +721,7 @@ public sealed class DeliriumMirrorEncounter
         lock (state)
         {
             if (state.Stage != MirrorStage.Active) return;
-            pausedNow = paused || IsDeliriumEncounterPaused(player);
+            pausedNow = paused || AnyMemberInPausingEncounter(player);
             if (pausedNow == state.FogPaused) return;
             state.FogPaused = pausedNow;
             if (pausedNow && state.LastTimerSeconds != 0)
@@ -753,6 +753,11 @@ public sealed class DeliriumMirrorEncounter
             }
         }
     }
+
+    /// <summary>The pause sources measure from one player (a box, Essence or beast near them), and the fog ticks for one
+    /// player only, so every living party member in the instance is asked.</summary>
+    static bool AnyMemberInPausingEncounter(Player player) =>
+        Clients(player).Any(c => c.PlayerLife > 0 && IsDeliriumEncounterPaused(c));
 
     public async Task OnTick(Player player, double dt)
     {
@@ -790,7 +795,7 @@ public sealed class DeliriumMirrorEncounter
         if (stage != MirrorStage.Active) return;
 
         bool playerPaused = player.Paused;
-        bool pausedNow = playerPaused || IsDeliriumEncounterPaused(player);
+        bool pausedNow = playerPaused || AnyMemberInPausingEncounter(player);
         bool shouldEnd = false;
         bool shouldSpawn = false;
         byte[]? tilesPacket = null;
