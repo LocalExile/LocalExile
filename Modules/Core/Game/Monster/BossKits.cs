@@ -193,6 +193,7 @@ public static class BossKits
             // An aura is no move: it stands on the monster from its spawn (MonsterSkills.Auras).
             || catalog.IsAura(effect) && !(auraAttacks && catalog.IsAttack(effect))) return false;
         string? id = catalog.EffectId(effect);
+        if (variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot) return true;
         if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, id)) return false;
         if (id == MercenaryPortalOut || effect == MonsterSkills.FleshrendRaisePayload) return false;
         if (MonsterSkills.IsFleshrendRaise(effect)) return true;
@@ -465,6 +466,25 @@ public static class BossKits
             bool isTeleport = BossMoves.IsTeleport(catalog, effect);
             int trigger = DamageTakenThreshold(catalog, effect, effectLevel);
             ushort id = (ushort)(0x4000 + kit.Count);
+            if (variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot)
+            {
+                if (player.Layout.Id != "MapWorldsHydra") continue;
+                var teleport = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect,
+                    Seconds = catalog.CastTimeMs(effect) / 1000d,
+                    Damage = DamagePacket.Empty,
+                    Range = MonsterSkills.TravelReach,
+                    Projectile = null,
+                    Use = new(MonsterSkillShape.Travel, 0, 0, new Dictionary<uint, int>(), MonsterSkills.TravelMinRange),
+                };
+                kit.Add(new(effect, teleport, cooldown > 0 ? cooldown : BossMoves.TeleportCooldown)
+                {
+                    IsTeleport = true,
+                    MinRange = MonsterSkills.TravelMinRange,
+                });
+                continue;
+            }
             if (HydraDoomArrowSkill(variety, effect))
             {
                 var arrow = AttackFor(player, variety, level, effect, id);
