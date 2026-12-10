@@ -431,9 +431,11 @@ public static partial class Game
         {
             GolemActionClocks.Remove(g);
             // Lockstep needs the end of the guardian's Smite before it can play the next movement or attack.
-            if (m.ActionGeneration == timing.Generation && g.Definition.Id == "AnimateGuardianAltX"
-                && player.Connection.LockstepClient)
-                player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), "guardian Smite ended", g.Id, m, WorldId: g.Id));
+            if (m.ActionGeneration == timing.Generation && !m.Dead && m.Life > 0
+                && g.Definition.Id == "AnimateGuardianAltX"
+                && (player.Connection.LockstepClient || player.Frames.Players().Any(p => p.Connection.LockstepClient)))
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), "guardian Smite ended",
+                    g.Id, m, Action: timing.Generation, WorldId: g.Id));
             return;
         }
         if (timing.LastIcePatch is { } last)

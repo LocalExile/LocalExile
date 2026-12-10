@@ -113,13 +113,18 @@ public static partial class Game
         var looks = new List<VisibleItem>();
         foreach (var (row, item) in fighter.Equipment)
         {
-            if (!SummonVisibleSlots.TryGetValue(row, out byte slot) || LookOf(item) is not { } look) continue;
-            looks.Add(look with
+            if (!SummonVisibleSlots.TryGetValue(row, out byte slot) || items.ByHash(item.TypeHash) is not { } baseType) continue;
+            ushort visual = items.IsVisual(item.VisualIdentity) ? item.VisualIdentity : baseType.VisualIdentity;
+            ushort skinVisual = 0;
+            if (item.SkinTransferSource is { } donor)
             {
-                Slot = slot,
-                VisualIdentity = items.IsVisual(item.VisualIdentity) ? item.VisualIdentity : look.VisualIdentity,
-                SkinVisual = item.SkinTransferSource is { } donor && items.IsVisual(donor.VisualIdentity)
-                    ? donor.VisualIdentity : look.SkinVisual,
+                if (items.IsVisual(donor.VisualIdentity)) skinVisual = donor.VisualIdentity;
+                else if (items.ByHash(donor.TypeHash) is { } donorType) skinVisual = donorType.VisualIdentity;
+            }
+            looks.Add(new VisibleItem(slot, visual, baseType.Stance,
+                baseType.ClassRow is >= 0 and < 255 ? (byte)(baseType.ClassRow + 1) : (byte)1)
+            {
+                SkinVisual = skinVisual,
             });
         }
         return looks;

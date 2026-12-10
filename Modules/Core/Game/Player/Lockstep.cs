@@ -104,10 +104,25 @@ public static partial class Game
                     ? AnimatedObjectAim(player, animated, target) : null;
                 var aim = m?.Walk.Position(AreaTime(player)) ?? animatedAim ?? here;
                 string? effectId = SkillsFor(player).EffectId(effect);
-                bool keepTarget = animatedAim.HasValue || target != player.Id
-                    && (CorpseRaiseEffect(effectId) || m is (null or { Dead: true })
-                        && (effectId is RavenousEffect || DetonateDeadEffect(effectId)));
-                player.LockstepSkill.Press(aim, target, skill, flags,
+                bool corpseRaise = CorpseRaiseEffect(effectId);
+                uint? pressedTarget = target;
+                bool keepTarget;
+                if (corpseRaise)
+                {
+                    if (target != player.Id && m is { Dead: true })
+                        keepTarget = true;
+                    else
+                    {
+                        pressedTarget = null;
+                        keepTarget = false;
+                    }
+                }
+                else
+                {
+                    keepTarget = animatedAim.HasValue || target != player.Id && m is (null or { Dead: true })
+                        && (effectId is RavenousEffect || DetonateDeadEffect(effectId));
+                }
+                player.LockstepSkill.Press(aim, pressedTarget, skill, flags,
                     (target != player.Id || SelfCastRepeats(player, skill)) && LockstepRepeats(player, skill),
                     keepObjectTarget: keepTarget);
             }
