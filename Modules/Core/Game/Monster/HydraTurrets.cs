@@ -26,6 +26,7 @@ public static partial class Game
         if (guardian.Value is not { } boss) return;
         bool Current() => CurrentGameWork && ReferenceEquals(player.Area, area) && MonsterPresent(player, guardian.Key, boss);
 
+        if (!Current()) return;
         double now = AreaTime(player);
         var catalog = SkillsFor(player);
         int level = catalog.MonsterEffectLevel(HydraTurretEffect, boss.Level);
@@ -45,7 +46,7 @@ public static partial class Game
                 { Rotation = spot.Rotation, Scale = 1.5f, Blocking = false };
                 if (!await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id,
                     InstanceEntities.ObjectTypeHash(spot.Type), actor.Blob()), "[Hydra] wall turret",
-                    () => ReferenceEquals(player.Area, area), awaitBirth: false)) continue;
+                    Current, wake: true, awaitBirth: false)) continue;
                 var body = new SpawnedMonster("Hydra Ice Turret", new PlayerWalk(spot.X, spot.Y, 0), 0, 0, 1)
                 { ObjectId = id, Scripted = true, Level = boss.Level };
                 (int X, int Y) Along(int distance) => (
