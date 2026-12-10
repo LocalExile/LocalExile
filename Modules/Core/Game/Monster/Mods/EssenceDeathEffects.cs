@@ -16,16 +16,37 @@ public static partial class Game
     public const string RemnantFleshmonster = "Metadata/Monsters/Essence/EssenceFleshmonsterSummonedOnDeath";
     const string EssenceInsectEffect = "InsectSuicideExplosionHuge";
     const string EssenceCrawlerEffect = "InsectSuicideExplosionLarge";
+    const string SpawnKamikazeEffect = "SpawnSuicideExplosion";
+    const string BanditKamikazeEffect = "BanditSuicideExplosion";
+    const string InsectKamikazeEffect = "InsectSuicideExplosion";
     public const string UberMapVolatileCore = "Metadata/Monsters/VolatileCore/VolatileCoreUberMap";
     const int UberVolatileExplosion = 2709;
     // SuicideExplosion::execute (3.29.3d, 141a462cc): floor(15 * radius_percentage / 100).
     const int EssenceInsectBaseRadius = 15;
     public static bool IsEssenceExplosiveInsect(string? varietyId) =>
         varietyId is EssenceExplosiveInsect or EssenceExplosiveCrawler;
-    static bool IsChasingSuicideMonster(string? varietyId) =>
-        IsEssenceExplosiveInsect(varietyId) || varietyId == UberMapVolatileCore;
+    public static string? ChasingSuicideEffectFor(string? varietyId) => varietyId switch
+    {
+        EssenceExplosiveInsect => EssenceInsectEffect,
+        EssenceExplosiveCrawler => EssenceCrawlerEffect,
+        "Metadata/Monsters/Spawn/SpawnKamikaze"
+            or "Metadata/Monsters/Spawn/SpawnMervielSummonKamikaze"
+            or "Metadata/Monsters/Spawn/SpawnMervielSummonKamikazeGauntlet"
+            or "Metadata/Monsters/Spawn/SummonedExplodingSpawn"
+            or "Metadata/Monsters/Spawn/StrIntMissionSpawnKamikaze" => SpawnKamikazeEffect,
+        "Metadata/Monsters/Bandits/BanditMeleeKamikaze"
+            or "Metadata/Monsters/Bandits/BanditMeleeKamikazeSpawnerMap"
+            or "Metadata/Monsters/Bandits/BanditTormentKamikaze"
+            or "Metadata/Monsters/Bandits/BanditProphecyKamikaze"
+            or "Metadata/Monsters/Bandits/StrIntMissionBanditKamikaze" => BanditKamikazeEffect,
+        "Metadata/Monsters/InsectMinion/InsectMinion"
+            or "Metadata/Monsters/InsectMinion/InsectMinionSpawned" => InsectKamikazeEffect,
+        _ => null,
+    };
+    public static bool IsChasingSuicideMonster(string? varietyId) =>
+        ChasingSuicideEffectFor(varietyId) is not null || varietyId == UberMapVolatileCore;
     public static string EssenceInsectEffectFor(string? varietyId) =>
-        varietyId == EssenceExplosiveCrawler ? EssenceCrawlerEffect : EssenceInsectEffect;
+        ChasingSuicideEffectFor(varietyId) ?? EssenceInsectEffect;
     public sealed record EssenceDeathDefinition(int Variety, int Count)
     {
         /// <summary>A staged death spawn: the stat and variation the spawned monster carries so its own death brings the
@@ -209,9 +230,11 @@ public static partial class Game
         var (effect, stats) = EssenceInsectStats(player, level, effectId);
         int Get(uint k) => stats.GetValueOrDefault(k);
         var damage = DamagePacket.Of(DamageType.Fire, Get(Stat.SecondaryMinimumBaseFireDamage), Get(Stat.SecondaryMaximumBaseFireDamage));
+        int more = Get(Stat.ActiveSkillDamagePlusPctFinal);
+        if (more != 0) damage = damage.Scale(Math.Max(0, 1 + more / 100d));
         double seconds = mods.CastSeconds(SkillsFor(player).CastTimeMs(effect) / 1000d);
         double reach = 6 * Math.Max(0, 1 + Get(Stat.SpellMaximumActionDistancePlusPct) / 100d);
-        return new(skillId, seconds, reach, mods.Hit(damage)) { Spell = true, Secondary = true };
+        return new(skillId, seconds, reach, mods.Hit(damage)) { Effect = effect, Spell = true, Secondary = true };
     }
 
     public static IReadOnlyList<(uint, int)> EssenceInsectSkillStats(Player player, MonsterAttack attack,
@@ -285,6 +308,7 @@ public static partial class Game
         var at = insect.Walk.Position(AreaTime(player));
         insect.Life = 0;
         insect.Dead = true;
+        insect.DeathSkillsTriggered = true;
         insect.NoRewards = true; // self-destruction has no killer and earns no kill rewards
         insect.ActionGeneration++;
         insect.Walk.Teleport(at.X, at.Y, AreaTime(player));

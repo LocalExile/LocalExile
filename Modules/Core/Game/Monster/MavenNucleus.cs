@@ -95,7 +95,9 @@ public static partial class Game
         }
 
         public static bool AttackIsRanged(SkillCatalog skills, int effect) =>
-            effect >= 0 && (skills.IsRangedAttack(effect)
+            effect >= 0
+            && SkillCatalog.ActionTypeId(effect) is not ("SuicideExplosion" or "SuicideExplosionSelf")
+            && (skills.IsRangedAttack(effect)
                 || skills.IsProjectile(effect) && !skills.IsMelee(effect)
                 || skills.IsSpell(effect) && !skills.IsMelee(effect));
 

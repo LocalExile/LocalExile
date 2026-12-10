@@ -265,6 +265,9 @@ public static class ActionClasses
         new("FlameWhip") { ActionDistance = _ => 0 },
         new("ShadowProjectiles") { ActionDistance = get => 45 * (100 + get(Stat.ProjectileSpeedPlusPct)) / 100 },
         new("SkeletalChains") { ActionDistance = get => SpellDistance(80, get) },
+        // SuicideExplosion::execute (3.29.3d, 0x141a462cc): base action distance 6 cells scaled by spell_maximum_action_distance_+%.
+        new("SuicideExplosion") { ActionDistance = get => SpellDistance(6, get) },
+        new("SuicideExplosionSelf") { ActionDistance = get => SpellDistance(6, get) },
     }.Concat(ProjectileSpellClasses.Select(id => new ActionClass(id) { ActionDistance = get => SpellDistance(128, get) }))
         .Concat(AttackClasses)
         .Concat(SpellClasses)
