@@ -208,6 +208,33 @@ public static class LesserShrines
         }
     }
 
+    public static void LeaveArea(Player player)
+    {
+        if (!States.TryGetValue(ItemsOf(player), out var state))
+        {
+            Pending.Remove(player);
+            return;
+        }
+        lock (state)
+        {
+            if (!Pending.TryGetValue(player, out var pending)) return;
+            bool clearedActive = false;
+            for (int i = 0; i < pending.Count; i++)
+                if (ReferenceEquals(pending[i], state.ActiveRequest)) { clearedActive = true; break; }
+            pending.Clear();
+            Pending.Remove(player);
+            if (clearedActive)
+            {
+                double now = AreaTime(player);
+                if (state.Clock is { } old && !ReferenceEquals(old, player.Clock))
+                    state.Trigger.Rebase(old.Elapsed.TotalSeconds, now);
+                state.Clock = player.Clock;
+                state.ActiveRequest = null;
+                state.Trigger.SetActiveUntil(now);
+            }
+        }
+    }
+
     public static async Task Tick(Player player)
     {
         Request[] requests;
@@ -217,7 +244,7 @@ public static class LesserShrines
         lock (state)
         {
             Observe(state, player, grant, cooldown);
-            if (!Pending.TryGetValue(player, out var pending)) return;
+            if (!Pending.TryGetValue(player, out var pending) || pending.Count == 0) return;
             requests = [.. pending];
             pending.Clear();
         }

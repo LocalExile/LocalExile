@@ -35,6 +35,7 @@ public static class ShrineManager
         public readonly Dictionary<uint, ShrineInstance> Instances = [];
         // The shrines the area's clients were shown (each one the area's object, created once), spent, and guard-spawned.
         public readonly HashSet<uint> Shown = [], Spent = [], GuardsSpawned = [];
+        public readonly Dictionary<uint, Action<double>> LesserActiveUntil = [];
         public bool Spawned;
     }
 
@@ -94,12 +95,20 @@ public static class ShrineManager
                         if (kept.Until <= AreaTime(player))
                         {
                             instance.ContentState.TryRemove(key, out _);
+                            if (state.Area.LesserActiveUntil.Remove(id, out var expiredCallback))
+                                expiredCallback(kept.Until);
                             if (state.Area.Shown.Remove(id)) await SendWorldRemoval(player, id, null);
                             continue;
                         }
-                        if (ShrineCatalog.Find(kept.Type) is not { Lesser: true } type) continue;
+                        if (ShrineCatalog.Find(kept.Type) is not { Lesser: true } type)
+                        {
+                            state.Area.LesserActiveUntil.Remove(id);
+                            continue;
+                        }
                         var lesser = NewInstance(type, kept.X, kept.Y, 0, null);
                         lesser.ExpiresAt = kept.Until;
+                        if (state.Area.LesserActiveUntil.TryGetValue(id, out var callback))
+                            lesser.UpdateActiveUntil = callback;
                         await Create(player, lesser, id);
                     }
             }
@@ -178,6 +187,8 @@ public static class ShrineManager
             shrine.UpdateActiveUntil = updateActiveUntil;
             updateActiveUntil?.Invoke(shrine.ExpiresAt);
             await Create(player, shrine);
+            if (updateActiveUntil is not null && shrine.State == ShrineState.Inactive)
+                state.Area.LesserActiveUntil[shrine.ObjectId] = updateActiveUntil;
             return true;
         }
         finally { state.Area.Gate.Release(); }
@@ -325,6 +336,7 @@ public static class ShrineManager
     {
         area.Shown.Remove(shrine.ObjectId);
         area.Instances.Remove(shrine.ObjectId);
+        area.LesserActiveUntil.Remove(shrine.ObjectId);
         player.Instance?.ContentState.TryRemove($"Shrines/lesser/{shrine.ObjectId}", out _);
         player.Instance?.ContentState.TryRemove(ClaimKey(shrine), out _);
     }
@@ -335,8 +347,10 @@ public static class ShrineManager
     // A used shrine changes for every client in the area.
     static async Task Spent(Player player, ShrineInstance shrine, uint takerObjectId)
     {
-        if (!Of(player).Area.Spent.Add(shrine.ObjectId)) return;
-        shrine.UpdateActiveUntil?.Invoke(Math.Min(shrine.ExpiresAt, AreaTime(player)));
+        var area = Of(player).Area;
+        if (!area.Spent.Add(shrine.ObjectId)) return;
+        area.LesserActiveUntil.Remove(shrine.ObjectId, out var storedCallback);
+        (shrine.UpdateActiveUntil ?? storedCallback)?.Invoke(Math.Min(shrine.ExpiresAt, AreaTime(player)));
         shrine.UpdateActiveUntil = null;
         await SendWorldRecord(player, shrine.ObjectId,
             InstanceEntities.ShrineUpdate(shrine.ObjectId, (byte)shrine.Definition.Row, takerObjectId, claimed: true),
