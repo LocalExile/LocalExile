@@ -839,11 +839,11 @@ public sealed class RitualEncounter
             return false;
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return true;
 
-        // Clicking a completed altar opens the Ritual Favour window!
+        // Clicking a completed altar opens the Ritual Favour window (0x007b kind 0x38 argB = 1).
         if (altar.State == Done)
         {
             await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null);
-            await RitualFavours.HandleOpen(player, this);
+            await RitualFavours.HandleOpen(player, this, fromAltar: true);
             return true;
         }
 

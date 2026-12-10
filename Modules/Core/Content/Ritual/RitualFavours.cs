@@ -128,9 +128,9 @@ public static class RitualFavours
             }
         }
 
-        // 3. Roll fresh items: base 18..24, scaled by map_ritual_reward_count_+% (ScarabRitual3 Abundance = +100%).
-        int baseCount = Band(rng, "reward_count", 18, 25);
-        int targetCount = Math.Clamp(baseCount * Math.Max((int)K("reward_count_pct_floor", 50), 100 + state.RewardCountPct) / 100, (int)K("reward_count_clamp_min", 12), (int)K("reward_count_clamp_max", 48));
+        // 3. Roll fresh items: base 39..46 (retail 3.30 captures: 39 and 46 offers), scaled by map_ritual_reward_count_+%.
+        int baseCount = Band(rng, "reward_count", 39, 47);
+        int targetCount = Math.Clamp(baseCount * Math.Max((int)K("reward_count_pct_floor", 50), 100 + state.RewardCountPct) / 100, (int)K("reward_count_clamp_min", 12), Math.Max(64, (int)K("reward_count_clamp_max", 64)));
         int qualityBoost = state.VesselCount * (int)K("vessel_quality_boost_pct", 20); // +20% improved rewards per Blood-filled Vessel
 
         // Guarantee at least one Ritual Splinter stack in map areas (level >= 68).
@@ -199,9 +199,11 @@ public static class RitualFavours
             placed.Add((x, y, w, h, c.Item, c.BuyCost, c.OrigCost, c.Flag, c.DeferredKey));
         }
 
-        // Assign strictly ascending ItemIds (1..N) and reveal thresholds across completed altars.
+        // Assign strictly ascending ItemIds (1..N) and retail reveal thresholds across completed altars:
+        // tier-1 (~40%) is already revealed at 0/N (and 1/N for 4 altars), with 100% revealed at (N-1)/N (3/4 for 4 altars).
         int totalAltars = Math.Max(1, state.Altars.Count);
-        double revealFrac = Math.Clamp(K("revealed_after_first_altar_fraction", 0.50), 0.05, 0.95);
+        double revealFrac = Math.Clamp(K("revealed_after_first_altar_fraction", 0.40), 0.15, 0.70);
+        int finalRevealAltar = Math.Max(1, totalAltars - 1);
         var offers = new List<Offer>(placed.Count);
         uint nextId = 1;
         int nonDeferredIndex = 0;
@@ -218,9 +220,18 @@ public static class RitualFavours
                 revealAt = 0;
             else
             {
-                // ~50% revealed after 1st altar (or initially), remaining split evenly across altars 2..totalAltars.
                 double frac = (double)nonDeferredIndex / Math.Max(1, nonDeferredTotal);
-                revealAt = frac < revealFrac ? 1 : Math.Clamp(2 + (int)((frac - revealFrac) / (1.0 - revealFrac) * (totalAltars - 1)), 2, totalAltars);
+                if (frac < revealFrac)
+                    revealAt = 0; // tier-1 revealed immediately at 0/N (and 1/N when totalAltars >= 4)
+                else if (totalAltars >= 4)
+                {
+                    int steps = finalRevealAltar - 1; // 2 steps for 4 altars: altars 2 and 3 (100% at 3/4)
+                    revealAt = Math.Clamp(2 + (int)((frac - revealFrac) / (1.0 - revealFrac) * steps), 2, finalRevealAltar);
+                }
+                else
+                {
+                    revealAt = Math.Clamp(1 + (int)((frac - revealFrac) / (1.0 - revealFrac) * finalRevealAltar), 1, finalRevealAltar);
+                }
                 nonDeferredIndex++;
             }
 
@@ -264,7 +275,7 @@ public static class RitualFavours
         // Atlas small passives: permyriad chance for rerolled rewards to cost 0 tribute.
         if (isReroll && state.FreeRerollRewardPermyriad > 0 && rng.Next(10000) < state.FreeRerollRewardPermyriad)
             return 0;
-        return Math.Clamp((int)Math.Round(price), 100, 60000);
+        return Math.Clamp((int)Math.Round(price), 29, 60000);
     }
 
     static readonly (string Id, int MinStack, int MaxStack, int UnitPrice, int MinLevel, int Weight)[] CurrencyPool =
@@ -381,7 +392,7 @@ public static class RitualFavours
             count = count * (100 + state.SplinterStackPct) / 100;
         count = Math.Clamp(count, 1, Math.Max(1, (int)type.MaxStack));
         var item = ItemCatalog.Create(type) with { StackSize = (ushort)count };
-        return (item, Math.Max((int)K("currency_min_price", 200), count * chosen.UnitPrice));
+        return (item, Math.Max((int)K("currency_min_price", 29), count * chosen.UnitPrice));
     }
 
     static Item? RollOmen(ItemDrops drops, ItemCatalog catalog, int level, Random rng)
@@ -517,7 +528,7 @@ public static class RitualFavours
     }
 
     /// <summary>Sends Manager-1 shop inventory (<c>0x00c1</c> if previously sent + <c>0x00c0</c>), <c>0x0166</c>, and <c>0x0167</c> to one client.</summary>
-    public static async Task SendShopState(Player player, RitualEncounter.State state, bool openWindow)
+    public static async Task SendShopState(Player player, RitualEncounter.State state, bool openWindow, bool fromAltar = false)
     {
         if (player.Closed || player.LeavingArea)
         {
@@ -536,8 +547,8 @@ public static class RitualFavours
             $"0x0166 Ritual favours ({state.Completed}/{state.Altars.Count} done, rerolls {state.RerollsUsed})");
         await Send(player, RitualWire.Tribute(state.Tribute), $"0x0167 Ritual tribute {state.Tribute}");
         if (openWindow)
-            await Send(player, RitualWire.OpenFavoursWindow(RitualWire.ShopInventoryId),
-                $"0x007b open Ritual favours window (inv 0x{RitualWire.ShopInventoryId:x})");
+            await Send(player, RitualWire.OpenFavoursWindow(RitualWire.ShopInventoryId, fromAltar),
+                $"0x007b open Ritual favours window (inv 0x{RitualWire.ShopInventoryId:x}, fromAltar={fromAltar})");
     }
 
     static void PruneShopSentTo(RitualEncounter.State state, IReadOnlyList<Player> activePeers)
@@ -631,8 +642,8 @@ public static class RitualFavours
 
     // ---- C→S Packet Handlers -------------------------------------------------------------------------------------------
 
-    /// <summary>C→S 0x0169: player opened the Ritual favour window (V hotkey or bottom-right button).</summary>
-    public static async Task<bool> HandleOpen(Player player, RitualEncounter encounter)
+    /// <summary>C→S 0x0169 (fromAltar=false) or Done altar click (fromAltar=true): opens the Ritual favour window.</summary>
+    public static async Task<bool> HandleOpen(Player player, RitualEncounter encounter, bool fromAltar = false)
     {
         if (encounter.Of(player) is not { Altars.Count: > 0 } state) return false;
         await state.Gate.WaitAsync();
@@ -640,7 +651,7 @@ public static class RitualFavours
         {
             EnsureOffers(player, state);
             await SyncSavedRewardsInventory(player);
-            await SendShopState(player, state, openWindow: true);
+            await SendShopState(player, state, openWindow: true, fromAltar: fromAltar);
             if (!ClientHasQuestFlag(player, "RitualRewardsSeen"))
                 await SetQuestFlags(player, ["RitualRewardsSeen"]);
         }
@@ -734,26 +745,25 @@ public static class RitualFavours
                 }
             }
 
-            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(placedRow),
-                items.NextRevision(placedRow), invRemoved, invAdded),
-                $"0x00bf Ritual bought item 0x{offer.ItemId:x} for {offer.BuyCost} tribute -> row {placedRow}");
+            // Retail purchase sequence: PlaySoundEffect(0, 250 = RitualReroll), 0x0167 Tribute (case 0x6e updates
+            // RitualRewardWindow tribute in-place without resending full 0x0166), 0x00bf player inv add, 0x00bf shop remove.
+            await Send(player, InstanceProtocol.PlaySoundEffect(0, 250),
+                "0x01c9 PlaySoundEffect(0, 250 = RitualReroll) on Ritual favour buy");
             uint rev = ++state.ShopRevision;
             var removeShop = InstanceItems.InventoryChange(RitualWire.ShopInventoryId, rev, [offer.ItemId], [], NpcShops.Manager);
-            var favoursMsg = RitualWire.Favours(state.Tribute, state.RerollsUsed, BuildRows(state), state.Altars.Count, state.Completed);
             var tributeMsg = RitualWire.Tribute(state.Tribute);
             var peers = encounter.InstanceClients(player).ToList();
             PruneShopSentTo(state, peers);
+            await Send(player, tributeMsg.ToArray(), $"0x0167 Ritual tribute {state.Tribute}");
+            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(placedRow),
+                items.NextRevision(placedRow), invRemoved, invAdded),
+                $"0x00bf Ritual bought item 0x{offer.ItemId:x} for {offer.BuyCost} tribute -> row {placedRow}");
             foreach (var peer in peers)
             {
-                // The 0x00bf shop remove touches inventory 0x620: send it only to clients that already
-                // received the stock (ShopSentTo). A client that never opened the window has no stock to
-                // remove from; it receives the whole stock with the window (HandleOpen → SendShopState).
-                // 0x0166 / 0x0167 carry no stock and every client already got the entry pair, so they
-                // still go to everyone, as before.
+                if (!ReferenceEquals(peer, player))
+                    await Send(peer, tributeMsg.ToArray(), $"0x0167 Ritual tribute {state.Tribute}");
                 if (HasShopSent(state, peer.Id))
                     await Send(peer, removeShop.ToArray(), $"0x00bf Ritual shop remove 0x{offer.ItemId:x}");
-                await Send(peer, favoursMsg.ToArray(), $"0x0166 Ritual favours after buy");
-                await Send(peer, tributeMsg.ToArray(), $"0x0167 Ritual tribute {state.Tribute}");
             }
         }
         finally { state.Gate.Release(); }

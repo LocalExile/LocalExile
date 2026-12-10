@@ -148,9 +148,10 @@ static class RitualWire
     public static byte[] Favours(int tribute, IReadOnlyList<(uint Id, ushort BuyCost, ushort OriginalCost, byte Flag)> rows, int altars, int done) =>
         Favours(tribute, 0, rows, altars, done);
 
-    /// <summary>S→C 0x007b kind 0x38: opens the Ritual favour window bound to Manager-1 <paramref name="inventoryId"/>.</summary>
-    public static byte[] OpenFavoursWindow(uint inventoryId = ShopInventoryId) =>
-        InstanceWaypoints.OpenUi(FavoursUiKind, inventoryId);
+    /// <summary>S→C 0x007b kind 0x38: opens the Ritual favour window bound to Manager-1 <paramref name="inventoryId"/>
+    /// (<paramref name="fromAltar"/> = true passes argB = 1 when opened by clicking an altar, 0 from HUD button C→S 0x0169).</summary>
+    public static byte[] OpenFavoursWindow(uint inventoryId = ShopInventoryId, bool fromAltar = false) =>
+        InstanceWaypoints.OpenUi(FavoursUiKind, inventoryId, fromAltar ? 1u : 0u);
 
     /// <summary>C→S 0x0283 (18 bytes, writer 0x141fa43e0): buy/claim a revealed favour item.
     /// <see cref="DestX"/> / <see cref="DestY"/> are -1 on Ctrl+click (auto-place).</summary>
