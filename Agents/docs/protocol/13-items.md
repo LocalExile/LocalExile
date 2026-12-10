@@ -1090,9 +1090,7 @@ CoE confirms the magic/rare rarity stays and the metamod candidate rule; see
 
 `CurrencyArmourQuality`, same handler (0x71, 0x72 with Shift). `CurrencyEffects.ArmourerScrap` adds quality based on
 item level, or 1% for unique items (poewiki's Quality "Amount" formula), up to the item's maximum quality; the client
-shows the raised defences from the quality. On this server the Orb of Scouring also sets an armour piece's quality back
-to 0 (and so accepts a normal armour piece with quality). Other items, or an item at its maximum, are refused and
-nothing is spent.
+shows the raised defences from the quality. Other items, or an item at its maximum, are refused and nothing is spent.
 
 The maximum quality (`CurrencyEffects.MaximumQualityOf`) is 20%, or the item's `local_maximum_quality_is_%` ("Maximum
 Quality is #%": Ixchel's Temptation, 200), plus every `local_maximum_quality_+` ("+#% to Maximum Quality": the Foulborn
@@ -1136,8 +1134,7 @@ The reloaded stash vest kept roll 9, quality 20 and its 50% local increase, disp
 ### Blacksmith's Whetstone
 
 `CurrencyWeaponQuality`, the same as Armourer's Scrap for items with a Weapon component (`CurrencyEffects.Whetstone`):
-quality based on item level, or 1% for uniques, up to the maximum quality, Shift included; the Orb of Scouring sets
-quality back to 0.
+quality based on item level, or 1% for uniques, up to the maximum quality, Shift included.
 
 ### Orb of Chance (2026-10-21, verified live; CoE boundary 2026-10-30)
 
@@ -1152,8 +1149,8 @@ The CoE beta method tree has no Chance handler, so the official unique/rarity ou
 ### Glassblower's Bauble
 
 `CurrencyFlaskQuality`, same handler (0x71, 0x72 with Shift). `CurrencyEffects.Glassblower` adds quality based on item
-level, or 1% for uniques, up to the maximum quality. The Orb of Scouring makes a flask normal, removes its explicit
-mods and sets its quality back to 0, as for armour and weapons.
+level, or 1% for uniques, up to the maximum quality. The Orb of Scouring keeps a flask's quality, as for armour and
+weapons.
 
 ### Gemcutter's Prism (2026-10-22, being tested)
 
