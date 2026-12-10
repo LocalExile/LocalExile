@@ -39,6 +39,8 @@ public sealed partial class MercenaryModule
         public uint? TargetId;
         /// <summary>When the companion was first blocked chasing <see cref="TargetId"/> (used to switch away from walled targets).</summary>
         public double BlockedTargetSince = double.PositiveInfinity;
+        /// <summary>Recently walled/blocked target IDs backed off until the given area time so target selection does not re-lock immediately.</summary>
+        public readonly Dictionary<uint, double> BlockedTargetsUntil = [];
         /// <summary>How many attack pool skills it has used, for the every-third secondary turn.</summary>
         public int AttackPoolActions;
         public readonly List<CompanionDelayedStrike> ActiveStrikes = [];
@@ -1131,6 +1133,8 @@ public sealed partial class MercenaryModule
                 m.ActionGeneration++;
                 m.LastTarget = null;
                 comp.TargetId = null;
+                comp.BlockedTargetSince = double.PositiveInfinity;
+                comp.BlockedTargetsUntil.Clear();
                 player.Minions.OutputQueue.Add(new(
                     InstanceProtocol.Teleport(comp.EntityId, dest.X, dest.Y),
                     "mercenary teleports to player", comp.EntityId, m, WorldId: comp.EntityId));
@@ -1162,6 +1166,7 @@ public sealed partial class MercenaryModule
                 if (moved)
                 {
                     comp.BlockedTargetSince = double.PositiveInfinity;
+                    comp.BlockedTargetsUntil.Remove(tgt.Id);
                 }
                 else
                 {
@@ -1169,6 +1174,7 @@ public sealed partial class MercenaryModule
                         comp.BlockedTargetSince = now;
                     else if (now - comp.BlockedTargetSince >= 1.0)
                     {
+                        comp.BlockedTargetsUntil[tgt.Id] = now + BlockedTargetBackoffSeconds;
                         comp.TargetId = null;
                         comp.BlockedTargetSince = double.PositiveInfinity;
                     }
@@ -1176,6 +1182,7 @@ public sealed partial class MercenaryModule
                 goto FlushAsync;
             }
             comp.BlockedTargetSince = double.PositiveInfinity;
+            comp.BlockedTargetsUntil.Remove(tgt.Id);
 
             // 9. Start the skill action
             StartCompanionSkillLocked(player, comp, chosen, here, tgt.Id, tgt.Monster, tgt.At, travelLanding, now, actionRate);
@@ -1644,6 +1651,8 @@ public sealed partial class MercenaryModule
         return true;
     }
 
+    const double BlockedTargetBackoffSeconds = 4.0;
+
     /// <summary>Retail: an allied Mercenary is an aggressive ally. Its MonsterVarieties row gives MinAgroRange 105 and
     /// MaxAgroRange 200 (a Raised Zombie: 45 and 45), so it notices an enemy within 105 cells of itself and keeps chasing
     /// the one it fights until that enemy is 200 cells away (<see cref="Game.MonsterNoticeRange"/>,
@@ -1654,7 +1663,10 @@ public sealed partial class MercenaryModule
     {
         var m = comp.Monster;
         int notice = global::Game.MonsterNoticeRange(m), leash = global::Game.MonsterLeashRange(m);
-        if (comp.TargetId is uint held && player.Area.Monsters.TryGetValue(held, out var current) && MinionMayTarget(current))
+        PruneBlockedTargets(comp.BlockedTargetsUntil, now);
+        if (comp.TargetId is uint held
+            && (!comp.BlockedTargetsUntil.TryGetValue(held, out double blockedUntil) || now >= blockedUntil)
+            && player.Area.Monsters.TryGetValue(held, out var current) && MinionMayTarget(current))
         {
             var at = current.Walk.Position(now);
             // An enemy behind a wall is not kept, so one beside it takes over.
@@ -1662,27 +1674,51 @@ public sealed partial class MercenaryModule
                 && (player.Layout.Sight is not { } sight || !ClientPathfinder.LineBelow(here, at, sight, 1)))
                 return (held, current, at);
         }
-        var best = NearestCompanionTargetLocked(player, here, ownerAt, now, notice, CompanionTeleportDistance);
+        var best = NearestCompanionTargetLocked(player, here, ownerAt, now, notice, CompanionTeleportDistance, comp.BlockedTargetsUntil);
         comp.TargetId = best?.Id;
         return best;
     }
 
-    // The nearest enemy within `reach` of `here` and `ownerReach` of the owner (the Mercenary's summons use the shorter ones).
-    static (uint Id, SpawnedMonster Monster, (int X, int Y) At)? NearestCompanionTargetLocked(
-        Player player, (int X, int Y) here, (int X, int Y) ownerAt, double now, double reach, double ownerReach)
+    static void PruneBlockedTargets(Dictionary<uint, double> blockedUntil, double now)
     {
-        (uint Id, SpawnedMonster Monster, (int X, int Y) At)? best = null;
-        double bestDist = double.MaxValue;
+        if (blockedUntil.Count == 0) return;
+        List<uint>? expired = null;
+        foreach (var (id, until) in blockedUntil)
+            if (now >= until) (expired ??= []).Add(id);
+        if (expired is not null)
+            foreach (uint id in expired) blockedUntil.Remove(id);
+    }
+
+    // The nearest enemy within `reach` of `here` and `ownerReach` of the owner (the Mercenary's summons use the shorter ones).
+    // Skips recently blocked/walled targets and prefers line-of-sight enemies over enemies behind walls.
+    static (uint Id, SpawnedMonster Monster, (int X, int Y) At)? NearestCompanionTargetLocked(
+        Player player, (int X, int Y) here, (int X, int Y) ownerAt, double now, double reach, double ownerReach,
+        Dictionary<uint, double>? blockedUntil = null)
+    {
+        var sight = player.Layout.Sight;
+        (uint Id, SpawnedMonster Monster, (int X, int Y) At)? bestClear = null;
+        double bestClearDist = double.MaxValue;
+        (uint Id, SpawnedMonster Monster, (int X, int Y) At)? bestOccluded = null;
+        double bestOccludedDist = double.MaxValue;
         foreach (var (id, enemy) in player.Area.Monsters)
         {
             if (!MinionMayTarget(enemy)) continue;
+            if (blockedUntil is not null && blockedUntil.TryGetValue(id, out double until) && now < until) continue;
             var at = enemy.Walk.Position(now);
             double d = Dist(here, at);
-            if (d >= bestDist || d > reach || Dist(ownerAt, at) > ownerReach) continue;
-            bestDist = d;
-            best = (id, enemy, at);
+            if (d > reach || Dist(ownerAt, at) > ownerReach) continue;
+            bool clear = sight is null || !ClientPathfinder.LineBelow(here, at, sight, 1);
+            if (clear)
+            {
+                if (d < bestClearDist) { bestClearDist = d; bestClear = (id, enemy, at); }
+            }
+            else if (bestClear is null && d < bestOccludedDist)
+            {
+                bestOccludedDist = d;
+                bestOccluded = (id, enemy, at);
+            }
         }
-        return best;
+        return bestClear ?? bestOccluded;
     }
 
     /// <summary>Retail 3.29 builds give their set-up skills (curses, marks, warcries, Frost Bomb, Ensnaring Arrow) a
