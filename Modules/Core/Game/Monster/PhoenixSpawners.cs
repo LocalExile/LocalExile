@@ -20,6 +20,7 @@ public static partial class Game
     {
         public (int X, int Y) At { get; } = at;
         public CampaignBossHelpers.ArenaMarker? Marker { get; } = marker;
+        public readonly HashSet<uint> Adds = [];
         public uint Add;
         public double ReadyAt;
     }
@@ -67,17 +68,23 @@ public static partial class Game
             if (!Current()) return;
             if (source.Add != 0)
             {
-                if (CampaignBossHelpers.Alive(area.Monsters.GetValueOrDefault(source.Add))) continue;
-                await CampaignBossHelpers.RetireMonsters(player, [source.Add]);
+                if (CampaignBossHelpers.Alive(area.Monsters.GetValueOrDefault(source.Add)))
+                {
+                    SetGuardianMarker(area, spawners.World, source.Marker, 2);
+                    continue;
+                }
+                CampaignBossHelpers.RetireMonsters(area, spawners.World, [source.Add]);
                 source.Add = 0;
+                source.Adds.Clear();
                 source.ReadyAt = now + 4;
-                if (Current()) SetGuardianMarker(area, spawners.World, source.Marker, 1);
+                SetGuardianMarker(area, spawners.World, source.Marker, 1);
                 continue;
             }
             if (now < source.ReadyAt) continue;
             source.ReadyAt = now + 1;
-            source.Add = await CampaignBossHelpers.SpawnAdd(player, PhoenixMinionType, phoenix.Level, source.At,
-                guardian.Key, ownedCurrent: Current);
+            await CampaignBossHelpers.SpawnAdd(player, PhoenixMinionType, phoenix.Level, source.At,
+                guardian.Key, source.Adds, ownedCurrent: Current);
+            source.Add = source.Adds.FirstOrDefault();
             if (source.Add != 0 && Current()) SetGuardianMarker(area, spawners.World, source.Marker, 2);
         }
     }

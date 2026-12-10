@@ -35,6 +35,7 @@ public static partial class Game
         public (int X, int Y) To { get; } = to;
         public uint InnerId;
         public byte InnerComponent;
+        public byte InnerState = 1;
         public CampaignBossHelpers.ArenaMarker? Endpoint { get; } = endpoint;
         public uint Beam;
         public bool Touches((int X, int Y) at) => ArakaaliLasers.Field.LineDistance(at, From, To) <= MinotaurArcWidth;
@@ -104,14 +105,22 @@ public static partial class Game
         var active = field.Lanes.Take(field.Active).ToArray();
         foreach (var lane in active)
         {
-            if (lane.Beam != 0 || !Current()) continue;
+            if (!Current()) return;
+            if (lane.Beam != 0)
+            {
+                PresentMinotaurArcLane(area, field.World, lane, 2);
+                continue;
+            }
             uint visual = player.TakeObjectId();
             var beam = new BeamEffectObject(lane.From.X, lane.From.Y, 0, lane.To.X * BeamEffectObject.WorldPerCell,
                 lane.To.Y * BeamEffectObject.WorldPerCell, 0, MinotaurArcBeam);
-            if (!await SendWorldCreate(player, visual, () => InstanceEntities.CreateObject(visual,
-                InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath), beam.Blob()), "Minotaur lightning wall",
-                Current, wake: true, awaitBirth: false)) continue;
-            lane.Beam = visual;
+            if (!await SendWorldCreate(player, visual, () =>
+            {
+                if (!Current()) return null;
+                var bytes = InstanceEntities.CreateObject(visual, InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath), beam.Blob());
+                lane.Beam = visual;
+                return bytes;
+            }, "Minotaur lightning wall", Current, wake: true, awaitBirth: false)) continue;
             if (Current()) PresentMinotaurArcLane(area, field.World, lane, 2);
         }
 
@@ -178,7 +187,8 @@ public static partial class Game
     {
         state = Math.Clamp(state, (byte)1, (byte)2);
         SetGuardianMarker(area, world, lane.Endpoint, state);
-        if (lane.InnerId != 0 && area.Objects.Has(lane.InnerId))
-            area.Delta.Add(lane.InnerId, InstanceEntities.TransitionableUpdate(lane.InnerId, lane.InnerComponent, state));
+        if (lane.InnerId == 0 || lane.InnerState == state || !area.Objects.Has(lane.InnerId)) return;
+        lane.InnerState = state;
+        area.Delta.Add(lane.InnerId, InstanceEntities.TransitionableUpdate(lane.InnerId, lane.InnerComponent, state));
     }
 }

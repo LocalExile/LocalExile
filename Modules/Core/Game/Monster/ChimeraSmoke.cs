@@ -150,7 +150,7 @@ public static partial class Game
             {
                 using (ProjectileMutation(player))
                 {
-                    if (!Current() || !phases.Begin(boss.Life, boss.MaxLife)) return;
+                    if (!Current() || !area.Owned || !phases.Begin(boss.Life, boss.MaxLife)) return;
                     CampaignBossHelpers.MarkStarted(player.Instance, ChimeraPhaseKey);
                 }
                 phase.NextWaveAt = now + 1;
@@ -158,7 +158,8 @@ public static partial class Game
                 boss.SwingGeneration = null;
                 var origin = boss.Walk.Position(now);
                 CampaignBossHelpers.SetInvulnerable(player, guardian.Key, boss, true);
-                await SetWorldHidden(player, guardian.Key, boss, true);
+                boss.WorldHidden = true;
+                area.Delta.RemoveSharedObject(guardian.Key, InstanceProtocol.RemoveObject(guardian.Key));
                 await CampaignBossHelpers.SpawnTimedEffect(player, phase.Effects, origin, ChimeraTeleportArt + "smoke_explode.ao", now + 1);
                 return;
             }
@@ -180,10 +181,16 @@ public static partial class Game
             phase.Hidden = true;
             phase.NextHit = now + ChimeraSmokeHitInterval;
             boss.Walk.Teleport(phase.HiddenAt.X, phase.HiddenAt.Y, now);
-            foreach (var spot in spots)
-                await CampaignBossHelpers.SpawnTimedEffect(player, phase.Clouds, spot, ChimeraSmokeArt, double.PositiveInfinity);
-            return;
         }
+
+        foreach (var spot in phase.Spots)
+        {
+            if (!Current()) return;
+            if (phase.Clouds.Any(cloud => cloud.At == spot && area.Objects.Has(cloud.Id))) continue;
+            phase.Clouds.RemoveAll(cloud => cloud.At == spot);
+            await CampaignBossHelpers.SpawnTimedEffect(player, phase.Clouds, spot, ChimeraSmokeArt, double.PositiveInfinity);
+        }
+        if (!Current()) return;
 
         if (peers.Any(peer => Dist(peer.Walk.Position(now), phase.HiddenAt) <= ChimeraCloudRadius))
         {
