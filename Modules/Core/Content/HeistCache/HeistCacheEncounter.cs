@@ -242,11 +242,13 @@ public sealed class HeistCacheEncounter
     public async Task<bool> Open(Player player, Box box, State? state = null)
     {
         state ??= For(player);
+        int opened;
         await state.Gate.WaitAsync();
         try
         {
             if (box.Stage != "closed") return false;
             box.Stage = "open";
+            opened = state.Boxes.Count(b => b.Stage == "open");
             Save(player, state);
             await SendWorldRecord(player, box.Id, InstanceEntities.HideMinimapIcon(box.Id, 6), null);
             await ChestAnimations.Open(player, box.Id);
@@ -254,7 +256,7 @@ public sealed class HeistCacheEncounter
         finally { state.Gate.Release(); }
         if (!player.Character.LeagueQuestFlags.Contains(Quests.League.HeistFoundCoin))
             await SetLeagueQuestFlags(player, [Quests.League.HeistFoundCoin]);
-        var placed = await PlaceLoot(player, box);
+        var placed = await PlaceLoot(player, box, opened);
         if (placed.Count > 0)
             await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds, async viewer =>
             {
@@ -275,7 +277,7 @@ public sealed class HeistCacheEncounter
         BlueprintChanceNoContracts = new("heist.cache.blueprint_chance_pct.no_contracts", 35),
         RareChance = new("heist.cache.item_rare_chance_pct", 10), MagicChance = new("heist.cache.item_magic_chance_pct", 25);
 
-    static async Task<List<(uint Id, WorldItemObject Ground, string Log)>> PlaceLoot(Player player, Box box)
+    static async Task<List<(uint Id, WorldItemObject Ground, string Log)>> PlaceLoot(Player player, Box box, int opened)
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return [];
         var stats = player.Instance.AreaStats(() => AreaLeagueStats(player));
@@ -300,8 +302,14 @@ public sealed class HeistCacheEncounter
                 count = Math.Max(count, (int)MarkersFirstCache.Value);
             int doublePct = stats.GetValueOrDefault(Stat.HeistCoinsFromWorldChestsDoublePct);
             if (doublePct > 0 && rng.Next(100) < doublePct) count *= 2;
-            ushort stack = (ushort)Math.Clamp(count, 1, Math.Max(1, (int)coinType.MaxStack));
-            drops.Add(new(ItemCatalog.Create(coinType) with { StackSize = stack }, coinType));
+            int perCache = isCampaign ? 0 : stats.GetValueOrDefault(Stat.MapHeistSmugglersCacheRogueMarkersForEachOpenedSmugglersCachePlusPctFinalFromAtlasPassive);
+            int remaining = (int)Math.Clamp(count * Math.Max(0L, 100L + (long)perCache * opened) / 100, 0, int.MaxValue);
+            while (remaining > 0)
+            {
+                ushort stack = (ushort)Math.Min(remaining, Math.Max(1, (int)coinType.MaxStack));
+                drops.Add(new(ItemCatalog.Create(coinType) with { StackSize = stack }, coinType));
+                remaining -= stack;
+            }
         }
 
         // 2. Contracts (DropLevel <= areaLevel, L48-60+; scaled by Atlas map_heist_contract_item_drop_chance_+% and league rules).
