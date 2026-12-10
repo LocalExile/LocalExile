@@ -62,6 +62,39 @@ Mods/Binaries/<id>/
   its rules.
 - A mod keeps what it saves in `data/mods/<id>/`, not in its own folder, which an update replaces.
 
+## New areas
+
+A mod may add areas: a copy of a game area (its tiles, rooms, topology and monsters) under its own id and name. The
+client gets the area from the mod's LECE datpatch (a `WorldAreas` append cloned from the same area); the server from
+`mod.json`. Both must hold the same row, or the client cannot enter it.
+
+```
+Mods/Binaries/<id>/
+  mod.json            { "areas": [{ "id": "MapLeceBeach", "name": "Lece Beach", "copyOf": "MapWorldsBeach",
+                                    "hash16": 61319, "overrides": { "AreaLevel": 70 } }], ... }
+  files/              game files read before data/game-files.zip: the pack's path under it (files/Metadata/...)
+  sql/updates/world/  server_level_areas (area_id, generated = 1): the Gateway generates the area
+```
+
+- `hash16` is the area's `HASH16`, the number the client and the server name it by: the one LECE gives the
+  datpatch row (its content-row-map), 1 to 65535 and no other area's. `overrides` set `WorldAreas` columns of one
+  value (numbers, strings, bools) by their names in `data/schema/schema.min.json`; `Id`, `Name` and `HASH16` come
+  from the area's own fields.
+- The server appends the areas, the mods in name order then each one's in its order, after the game's rows: to the
+  `WorldAreas` the level generator reads (`GamePack`, `DatAppend.Areas`: each array copied; one shared with another
+  row crashes the client, so the mod's datpatch row must own its arrays too) and to client.db (`ModAreaRows`, with
+  the copy's rows of the atlas tables `area_transition_*` and `area_topolog*`, so `/goto` finds it). LECE appends
+  the client's in its own order: the rows' indexes match when both list the same areas in the same order.
+- A declaration that is not valid, an area whose id or HASH16 is another's, or one at another row in client.db than in
+  the game files (a mod's own `files/Data/WorldAreas.datc64`) stops the server at start. Areas and `files/` are read at
+  start only: a reload or `/mod_enable` takes effect after a restart. Turned off, a mod's areas leave client.db at the
+  next start (`mod_areas` records what was applied); while client SQL updates are pending they are taken out first and
+  put back after, so the game's rows keep their numbers.
+- Not copied: `area_topology_nodes` and `area_transition_connection_status` (nothing reads them yet), and no game area
+  gets an exit to the new one: it is reached by `/goto` or a mod's own portal.
+- A file in `files/` takes the pack's place, and a new path (a mod's own `.arm`, `.tgr`, ...) is read as well; the
+  last mod in name order wins.
+
 ## Scripts
 
 Loose `.cs` files in `Mods/Binaries/<id>/` and `Mods/Binaries/<id>/Server/` are compiled with Roslyn, in memory, when the mod loads, so saving one
@@ -232,8 +265,24 @@ Switches are plain Gateway members, held under the owner's id until it unloads:
 | `ChatRoutes.Use(id, host, port)` | global, trade and whisper chat go through this [chat server](../protocol/10-chat-and-commands.md) instead of the local one |
 | `ExchangeRateStore.Use(id, options)` | the [Currency Exchange](../protocol/29-currency-exchange.md) trades by these options |
 | `ExchangeRateStore.Publish(json)` | any time: new rates for the Currency Exchange, which the Gateway saves |
+| `VoiceLines.Play(player, npcId, lineId)` | any time: an NPC speaks an `NPCTextAudio` line (S→C 0x1c7: text and voice), a stock one or one a client mod adds with LocalExile-ClientExtender `voiceLines` (its row is read from `Client/Mods/.merged-cache/content-row-map.json`, so it is right only for clients with the same client mods as the server's client folder); false when the NPC or line is unknown |
+| `SkillCatalog.RegisterMonsterClips(id, variety, key, clips)` | the clips `SkillCatalog` times one animation key by (a clip a client mod appended to a stock rig); latest wins |
 | `GameEventOwners.Own(id, disposable)` | anything else the owner wants released when it unloads |
 | `CharacterBuildApi.For(mod).Capture(player)` / `Prepare(player, json)` | capture the admitted record or validate a version-1 native build; the disposable plan expires after five minutes; `plan.Confirm()` accepts once, then the server drains the old connection and atomically replaces build-owned data; unload cancels unaccepted plans |
+
+A client mod (LocalExile-ClientExtender) can append rows to the client's tables. Its merge writes them to
+`Client/Mods/.merged-cache/` with `content-row-map.json`, which says where each one went: `ContentRowMap.Load()` reads
+it (null without the file) and `Find(table, key)` gives the row index and hashes for a patch entry's `key`. A new
+monster is a `MonsterVarieties` row the server must know too: register a `MonsterCatalog.Variety` with that `Row` and
+`Hash16` through `MonsterCatalog.RegisterOverlay(id, variety)` (released when the mod unloads). A re-skin copies its
+stock variety (`stock with { Row = …, Id = …, Name = …, Hash16 = …, TimingFrom = stock.Id }`): `TimingFrom` makes the
+copy use the stock variety's extracted animation timing (hit reactions, emerge, contacts, melee clocks, stances), which
+the generated tables only have under the stock Id; boss, quest and map roles are not copied. `Id` must be a new variety
+Id (reusing a stock one replaces that monster), and `TimingFrom` the stock `Id` exactly as the catalog returns it (a
+re-skin's Id is rejected, and so is a `TimingFrom` on an Id another re-skin already borrows from). Monsters already
+spawned keep the copy but lose the borrowed timing when the mod unloads. Clips registered with
+`SkillCatalog.RegisterMonsterClips` stay on the variety Id they name: register them under the re-skin's own Id for it
+to use them. LECE's `examples/MonsterReskin.CheckerCorpse` (LECE after 1.6.11) has both halves.
 
 A connection (`Player`) is one player in one area; `Program.PlayerOf(conn)` is its `IPlayer` and `Program.WorldOf(conn)`
 its `IPlayerWorld`, both the Gateway's (character, account,
@@ -284,6 +333,12 @@ inputs (`Game.OnClientMessages`), sets its network mode, and ends it as a connec
 one. `Player.HasClient` is false for it; `takesPartIn` says whether its account earns progress (`EarnsProgress`:
 achievements, play time, kill and death counts) and whether it is found by name (`Listed`), both off by default. The
 `playerbots` mod in LocalExile-Mods is the example.
+
+A visual effect: `Game.PlayEffect(player, "<path>.ao", (x, y), seconds, scale)` shows an effect object at a grid spot
+to every player in the player's area and removes it after `seconds` of the area's time, also when that player has left
+by then; a player who enters meanwhile sees it too. The `.ao` can be a game file or one a client mod ships. It plays the
+effect's first clip, which also fires the clip's sounds (`playClip: false` leaves it still), and returns the object's
+id. A Core module reload drops the pending removal: the effect then lasts until the area ends.
 
 The PR tests check compiled official mods against the proposed server. From the repository root, run
 `dotnet build GameServer.slnx -c Release`, then `dotnet run --project scripts/dev/mod-compat -c Release`.

@@ -161,9 +161,24 @@ public static class SqlUpdater
         return ran;
     }
 
-    static Dictionary<string, string> Recorded(SqliteConnection db)
+    /// <summary>Whether <see cref="Update(SqliteConnection, string, string?, Action{string}?, IEnumerable{string}?)"/>
+    /// has a file of <paramref name="database"/> (not a mod's) to run.</summary>
+    public static bool Pending(SqliteConnection db, string database, string? root = null, SqliteTransaction? tx = null)
+    {
+        using (var c = db.CreateCommand())
+        {
+            c.Transaction = tx;
+            c.CommandText = "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'updates'";
+            if (c.ExecuteScalar() is 0L) return true;
+        }
+        var recorded = Recorded(db, tx);
+        return Scripts(database, root ?? Root).Any(s => !recorded.ContainsKey(s.Name));
+    }
+
+    static Dictionary<string, string> Recorded(SqliteConnection db, SqliteTransaction? tx = null)
     {
         using var c = db.CreateCommand();
+        c.Transaction = tx;
         c.CommandText = "SELECT name, hash FROM updates";
         using var r = c.ExecuteReader();
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
