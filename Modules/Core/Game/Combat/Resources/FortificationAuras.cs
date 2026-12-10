@@ -192,6 +192,7 @@ public static partial class Game
         var ally = allyOverride ?? (skipPeerShare ? default : SelfAllyFortificationBonusLocked(player, now));
         int minimumOverride = Math.Max(hasChampionFortitude ? maximum : 0, ally.ChampionFortification);
         var value = session.Read(now, addedMax, ally.KingmakerFortify, minimumOverride);
+        if (!skipPeerShare) session.State.SetRecoveryFloors(now, ally.KingmakerFortify, minimumOverride);
         int above20 = Math.Max(0, value.Current - 20);
         int speed = above20 * GetStat(Stat.AttackSpeedPlusPctPerFortificationAbove20);
         int defenceMore = above20 * GetStat(Stat.ArmourEvasionRatingPlusPctFinalPerFortificationAbove20);
