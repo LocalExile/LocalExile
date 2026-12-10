@@ -1580,6 +1580,7 @@ public static partial class Game
         var ailmentCover = new System.Runtime.CompilerServices.StrongBox<double>();
         double lifeCarry = 0, manaCarry = 0, burnCarry = 0, trapCarry = 0, physicalTrapCarry = 0, legacyChaosCarry = 0, elementalHealingCarry = 0, chaosHealingCarry = 0, flaskCarry = 0, last = updates.Schedule.Now(player);
         player.FlaskEffects.ResumeAt(last);
+        double equipmentLifeLossCarry = 0;
         double lifeRate = 0, esFromLifeRate = 0, manaRate = 0, burnPerSecond = 0, preventedPerSecond = 0, lifeRegenFactor = 1;
         double dotOnset = double.NegativeInfinity;
         double? corpseRecoveryDue = null;
@@ -1642,6 +1643,7 @@ public static partial class Game
                     periodicRegenStart = periodicShieldRegenStart = periodicCleanseStart = null;
                     regenPayoffStart = defenceRegenStart = null;
                     corpseRecoveryDue = null;
+                    equipmentLifeLossCarry = 0;
                     last = now;
                     rates.Stale = true;
                     return;
@@ -1802,6 +1804,7 @@ public static partial class Game
                     periodicRegenStart = periodicShieldRegenStart = periodicCleanseStart = null;
                     regenPayoffStart = defenceRegenStart = null;
                     corpseRecoveryDue = null;
+                    equipmentLifeLossCarry = 0;
                     lifeAfter = lifeBefore;
                     manaAfter = manaBefore;
                 }
@@ -2085,21 +2088,50 @@ public static partial class Game
                     // same death gates as trap degeneration.
                     double pbLoss = player.PetrifiedBlood.Take(now);
                     if (InGracePeriod(player)) pbLoss = 0;
+                    int equipmentLossRate = InTown(player) || IsNonCombatHub(player) || player.Immune
+                        || HardcoreProgressBlocked(player)
+                        ? 0 : RecoveryStat(Stat.LifeDegenerationPerMinuteNotInGrace);
+                    double equipmentLossStep = equipmentLossRate > 0
+                        ? equipmentLossRate / 60d * player.EntryProtection.UnprotectedSeconds(recoveryFrom, now)
+                        : 0;
+                    equipmentLifeLossCarry = equipmentLossRate > 0
+                        ? equipmentLifeLossCarry + equipmentLossStep
+                        : 0;
+                    long equipmentLoss = (long)Math.Min(uint.MaxValue, Math.Truncate(equipmentLifeLossCarry));
+                    equipmentLifeLossCarry -= equipmentLoss;
+                    double? unusedLife = recoveryCoversDot && (netDotLoss || lifeTrap <= 0)
+                        && UnusedLifeRecovery(player, recoveryCeilingPct, lifeCap, lifeBefore, afterBurn, lifeAfter,
+                            lifeBurn, tinctureLifeDrain, bladefallPayment, nonFlaskLife, oneShotLife, life) is (var continuousUnused, _)
+                        ? Math.Max(0, continuousUnused - (netDotLoss ? trapLoss : 0))
+                        : null;
+                    // Equipment life loss covered by unspent continuous recovery at the ceiling keeps Full Life steady.
+                    long coveredEquipmentLoss = equipmentLoss > 0 && unusedLife is > 0 and var availableLife
+                        ? availableLife + 1e-9 >= equipmentLossStep
+                            ? equipmentLoss
+                            : (long)Math.Min(equipmentLoss, Math.Floor(availableLife))
+                        : 0;
+                    long uncoveredEquipmentLoss = equipmentLoss - coveredEquipmentLoss;
                     lifeLost = lifeBurn > 0 || (!netDotLoss && lifeTrap > 0) || tinctureLifeDrain > 0 || pbLoss > 0
+                        || uncoveredEquipmentLoss > 0
                         || player.BladefallTrarthus is { PaysLife: true, Ended: false };
-                    if (pbLoss > 0 && lifeAfter > 0 && !HardcoreProgressBlocked(player))
+                    if ((pbLoss > 0 || uncoveredEquipmentLoss > 0) && lifeAfter > 0 && !HardcoreProgressBlocked(player))
                     {
+                        long lostLife = uncoveredEquipmentLoss + (long)Math.Round(pbLoss, MidpointRounding.AwayFromZero);
                         player.PlayerLife = lifeAfter = VaalImmortalCallLife(player,
-                            (uint)Math.Max(0, (long)lifeAfter - (long)Math.Round(pbLoss, MidpointRounding.AwayFromZero)), now);
-                        if (pbDeath = lifeAfter == 0) { player.InvalidateIncomingHits(); ClearWardBreakOnDeath(player); }
+                            (uint)Math.Max(0, (long)lifeAfter - lostLife), now);
+                        if (lifeAfter == 0)
+                        {
+                            pbDeath = pbLoss > 0;
+                            player.InvalidateIncomingHits();
+                            ClearWardBreakOnDeath(player);
+                        }
                         RecordHardcoreDeath(player);
                     }
                     // The continuous recovery still unspent at the ceiling covers the damaging ailments' Life loss next.
-                    ailmentCover.Value = recoveryCoversDot && pbLoss <= 0 && (netDotLoss || lifeTrap <= 0)
-                        && UnusedLifeRecovery(player, recoveryCeilingPct, lifeCap, lifeBefore, afterBurn, lifeAfter,
-                            lifeBurn, tinctureLifeDrain, bladefallPayment, nonFlaskLife, oneShotLife, life) is (var unusedLife, _)
+                    ailmentCover.Value = recoveryCoversDot && pbLoss <= 0 && uncoveredEquipmentLoss == 0
+                        && unusedLife is { } remainingLife
                         ? ailmentCover.Value - Math.Floor(ailmentCover.Value)
-                            + Math.Max(0, unusedLife - (netDotLoss ? trapLoss : 0))
+                            + Math.Max(0, remainingLife - equipmentLossStep)
                         : 0;
                     lifeCommitted = player.PlayerLife;
                     bool survived = CompleteResourceRecoveryLocked(player, recoveryFrom, now, recoveryStats,
@@ -2114,6 +2146,7 @@ public static partial class Game
                     {
                         DeactivateAllTincturesOnDeathLocked(player, now, recoveryStats, ref deactivatedTinctures);
                         ailmentDeathEpoch = player.IncomingHitEpoch; dead = true;
+                        equipmentLifeLossCarry = 0;
                         ResetDotRounding(player);
                         lifeCarry = manaCarry = burnCarry = trapCarry = physicalTrapCarry = legacyChaosCarry =
                             elementalHealingCarry = chaosHealingCarry = flaskCarry = 0;
@@ -2856,8 +2889,8 @@ public static partial class Game
             uint invId = PlayerInventories.InventoryId(slot.Row);
             messages.Add(($"0x00c0 inventory {invId} row {slot.Row}" + (inside.Count > 0 ? $" items {inside.Count}" : ""),
                 InstanceInventories.AddInventory(invId, slot, items: inside)));
-            // Flag remove-only inventories (row 114 Deepwater collection, or row 84 expanded backpack in recovery mode).
-            if (slot.Row == 114 || (slot.Row == PlayerInventories.ExpandedInventory && ExpandedInventoryMode(player) == 2))
+            if (slot.Row is 114 or PlayerInventories.AnimatedGuardianEquipment
+                || (slot.Row == PlayerInventories.ExpandedInventory && ExpandedInventoryMode(player) == 2))
                 messages.Add(($"0x00c2 inventory {invId} row {slot.Row} remove-only",
                     InstanceInventories.InventoryPermissions(invId, notWritable: true, skipScans: false)));
         }
