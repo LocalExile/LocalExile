@@ -169,7 +169,8 @@ Nothing yet.
   including self-hits and Labyrinth traps.
   Meat Shield reduces damage taken by supported minions and lets targetable minions taunt on hit.
   Signal Prey keeps its current mark when an explicit target ceases to be eligible.
-  Elemental Army scales supported minions' elemental damage and applies Exposure on hit.
+  Elemental Army scales supported minions' elemental damage, including Infernal Legion and Minion Instability,
+  and applies Exposure on hit.
   Spell Cascade places its extra areas one effective radius apart in a line, and across the aim with Greater and
   Awakened `support_spell_cascade_sideways`, so the aimed centre still lands the main hit; captured from the 3.29.3b
   client (2026-11-04): Reap's five Awakened areas were 28-29 cells apart at a 28.5 effective radius.
