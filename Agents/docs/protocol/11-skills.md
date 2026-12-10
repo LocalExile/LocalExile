@@ -3427,7 +3427,9 @@ BuffDefinitions row 1873 is `trauma`, with a countdown and stack count. The nati
   visuals through 0x1c1's BuffVisuals override and the ring's AO (`SkillArt`), also on the enemies' aura; NoRing
   draws no ring. A pick while the fire burns lights it again with the new art (casting again while it burns does
   nothing, so before 2026-10-23 a pick showed only after the fire ended).
-- **Righteous Fire's orbs** (MiscAnimated `RighteousFireOrb`) belong on bones and are not sent.
+- **Righteous Fire's orbs** (MiscAnimated `RighteousFireOrb`, `firebuff.ao`) are one attached `EffectObject`: the client
+  carries it with the caster's predicted position on the `<root>` bone, and the fire creates it with the ring and removes
+  it through the same detach plan.
 - **The big burning circle** is not a buff visual: it is MiscAnimated `RighteousFireRing`
   (`Metadata/Effects/Spells/ri_fire/rifire.ao`), an effect object of its own. The client's effect script
   (`0x14208e210`) makes MiscAnimated effects as `Metadata/Effects/Effect`, `ServerEffect`, `PermanentServerEffect` …

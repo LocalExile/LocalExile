@@ -196,6 +196,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Righteous Fire's orbiting orbs are sent as an attached effect object; the native visual check is pending.
 - Opt-in compiled quantity formulas (`Formula`, `Quantities`, `CoreQuantities`, `fx_quantities`) preserve retail C#
   defaults under `formula = 'code'` and allow league-scoped runtime and `ModFxData` JSON overrides with `float32`,
   `cbrt`, IEEE-754 double division, and bounded parser depth (435 live-wired formulas across Core, Player, Combat,
@@ -1044,5 +1045,4 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Where Flicker Strike lands beside the monster is the server's own rule (a random reachable cell around it, clear of
   stationary objects, in sight and strike reach; unpublished, not checked live).
   Docs: [11](../docs/protocol/11-skills.md) Â§9a.
-- Effects attached to bones (Righteous Fire's orbs) are not sent.
   Docs: [11](../docs/protocol/11-skills.md) Â§12.

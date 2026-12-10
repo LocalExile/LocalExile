@@ -1026,6 +1026,10 @@ public static partial class Game
     private static float RighteousFireRingScale(int radius, string art) =>
         (float)(radius * (250.0 / 23) / (Art.ArtRadius(art) ?? 400));
 
+    private static byte[] RighteousFireOrbCreate(uint owner, string art, uint orb, (int X, int Y) at) =>
+        InstanceEntities.CreateObject(orb, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+            new EffectObject(at.X, at.Y, art) { Awake = true, Parent = owner }.Blob());
+
     private static byte[] RighteousFireRingCreate(uint owner, RighteousFireState rf, uint ring, (int X, int Y) at)
     {
         string art = rf.RingArt!;
@@ -1108,6 +1112,7 @@ public static partial class Game
         rf.Auras.Clear();
         var packets = new List<RighteousFireDetachRecord>();
         if (rf.Ring is uint ring) packets.Add(new(ring, InstanceProtocol.RemoveObject(ring), RemovesObject: true));
+        if (rf.Orb is uint orb) packets.Add(new(orb, InstanceProtocol.RemoveObject(orb), RemovesObject: true));
         player.Minions.StatRevision++;
         return new(rf, packets);
     }
@@ -1151,9 +1156,10 @@ public static partial class Game
         ushort? buffVisual = null, auraVisual = null;
         string? ringAo = null;
         string? ringArt = null;
+        string? orbArt = null;
         int initialRadius = 0;
-        uint? ringId = null;
-        byte[]? ringCreate = null;
+        uint? ringId = null, orbId = null;
+        byte[]? ringCreate = null, orbCreate = null;
         PlayerMinions.RighteousFireRingReceipt? ringReceipt = null;
         (int X, int Y) at = default;
         // The skill's supported stats and the player's are worked out before the mutation, which holds the instance's
@@ -1199,6 +1205,8 @@ public static partial class Game
                 ushort buff = player.NextBuff++, aura = player.NextBuff++;
                 uint? ring = null;
                 if (ringAo is not null) ring = player.TakeObjectId();
+                uint orb = player.TakeObjectId();
+                orbArt = RighteousFireOrbAo;
                 at = player.Walk.Position(AreaTime(player));
                 area = player.Instance;
                 bool scalesWithMana = SkillsFor(player).EffectId(supported.Effect) == "RighteousFireAltX";
@@ -1207,8 +1215,10 @@ public static partial class Game
                     BurnPctPerMinute: Get(Stat.BaseNonlethalFireDamagePctOfMaximumLifeTakenPerMinute, scalesWithMana ? 0 : 5400))
                 {
                     Ring = ring,
+                    Orb = orb,
                     Radius = radius,
                     RingArt = ringAo,
+                    OrbArt = orbArt,
                     SpellDamageMore = Stat.RighteousFireSpellDamagePlusPctFinal is var key
                         ? supported.Stats.GetValueOrDefault(key) : 0,
                     CastSpeedMore = supported.Stats.GetValueOrDefault(Stat.RighteousFireCastSpeedPlusPctFinal),
@@ -1234,6 +1244,11 @@ public static partial class Game
                     ringCreate = RighteousFireRingCreate(player.Id, state, admittedRing, at);
 
                     ringReceipt = new(state, admittedRing);
+                }
+                if (state.Orb is uint admittedOrb)
+                {
+                    orbCreate = RighteousFireOrbCreate(player.Id, state.OrbArt!, admittedOrb, at);
+                    orbId = admittedOrb;
                 }
             }
         }
@@ -1268,6 +1283,9 @@ public static partial class Game
         // The big burning circle is not a buff visual: it is MiscAnimated RighteousFireRing, an effect object of its own
         // (EffectObject), attached to the player: the client carries it along itself, so it stays on the player whatever
         // the latency (server glides arrived a round trip behind the client's own walk).
+        if (orbCreate is not null)
+            await SendWorldCreate(player, orbId!.Value, () => Current() ? orbCreate : null,
+                $"0x02b9 create effect 0x{orbId:x} {orbArt} on player {player.Id:x}", still: Current, awaitBirth: false);
         if (ringCreate is null) return;
         // Scale: the art is drawn for a radius of MiscAnimated __col4 world units (RighteousFireRing 400, about 37 cells of
         // 250/23 units, where the skill's base radius is 18), so it is scaled to the radius the fire burns in.

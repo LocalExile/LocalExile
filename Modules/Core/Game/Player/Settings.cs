@@ -141,6 +141,8 @@ public static partial class Game
     public static bool FlaskBuffs => Environment.GetEnvironmentVariable("Game_FLASK_BUFFS") != "0";
     // MiscAnimated RighteousFireRing: the big burning circle around a Righteous Fire caster.
     public const string RighteousFireRingAo = "Metadata/Effects/Spells/ri_fire/rifire.ao";
+    // MiscAnimated RighteousFireOrb: the orbiting flames that ride the caster while Righteous Fire burns.
+    public const string RighteousFireOrbAo = "Metadata/Effects/Spells/ri_fire/firebuff.ao";
     // The projectiles' explosion (Fireball's, MiscAnimatedArtVariations fireball_standard variant 0).
     public const string DefaultProjectileImpactAo = "Metadata/Effects/Spells/fireball/explode_new2.ao";
     // Secondary KB explosion: kinetic_blast_small, distinct from the unscaled main-impact kinetic_blast_large art.

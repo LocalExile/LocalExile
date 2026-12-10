@@ -1010,10 +1010,14 @@ public sealed record RighteousFireState(ushort Buff, ushort SelfAura, ushort Ski
 {
     /// <summary>The current ring object, replaced in place when the retained fire's radius changes.</summary>
     public uint? Ring { get; set; }
+    /// <summary>The attached RighteousFireOrb effect; it rides the player and is removed with the fire.</summary>
+    public uint? Orb { get; set; }
     /// <summary>The retained fire's current radius in cells.</summary>
     public int Radius { get; set; }
     /// <summary>The ring art selected on activation; null means this activation has no ring.</summary>
     public string? RingArt { get; init; }
+    /// <summary>The orb art selected on activation; null means this activation has no orb.</summary>
+    public string? OrbArt { get; init; }
     /// <summary>The current gem's neutral righteous_fire_spell_damage_+%_final value, refreshed from its own stats.</summary>
     public int SpellDamageMore { get; set; }
     public int CastSpeedMore { get; set; }
