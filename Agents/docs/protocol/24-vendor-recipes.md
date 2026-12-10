@@ -93,8 +93,11 @@ all original items. Socketed equipment cannot enter the sale until its gems have
 The ModType.ModSellPriceTypesKeys join associates modifiers with native sale-price classes. Common published
 family prices, maximum-roll bonuses, fractured quadrupling and sell-price doubling are modeled. This is not a
 claim of audited parity for every possible affix: exact pricing of all legacy/unique/league modifiers still needs
-reference verification. Native special price classes for fossil extra sale rewards, Crucible and similar mechanics
-are rejected explicitly until implemented; never silently downgraded to a fragment price.
+reference verification. An item with a special price class (>= 9, other than 34) takes part in no recipe and sells
+at its ordinary price. The Gilded Fossil classes (DelveFossilSellPrice1-9, rows 20-28) add their payout on top, from
+poewiki "Gilded Fossil"'s outcome table (no client table holds the amounts), shown as the real currency where the
+client shows a hidden item. A league's basic-sale multiplier scales the payout with the rest of the sale. Crucible and
+the other classes have no payout yet; each is logged once.
 
 A full rare set with the same single influence ([13](13-items.md) §2f) yields two Exalted Shards, or four when
 every piece is unidentified. The three-for-one catalyst exchange samples a different ordinary catalyst
