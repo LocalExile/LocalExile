@@ -337,10 +337,12 @@ public sealed class HeistCacheEncounter
         if (level >= 50)
         {
             int bpChance = (int)(contracts.Length > 0 ? BlueprintChanceWithContracts.Value : BlueprintChanceNoContracts.Value);
-            int increasedChance = isCampaign ? 0 : stats.GetValueOrDefault(Stat.MapHeistBlueprintDropChancePlusPct);
+            long increasedChance = isCampaign ? 0
+                : (long)stats.GetValueOrDefault(Stat.MapHeistBlueprintDropChancePlusPct)
+                    + stats.GetValueOrDefault(Stat.MapSmugglersCacheBlueprintDropChancePlusPct)
+                    + (long)stats.GetValueOrDefault(Stat.MapHeistSmugglersCacheBlueprintChanceForEachOpenedSmugglersCachePlusPct) * opened;
             int chancePermyriad = (int)Math.Clamp(Math.Round(bpChance * (100.0 + increasedChance) * leagueScale), 0, 10_000);
-            bool dropsBlueprint = increasedChance == 0 && Math.Abs(leagueScale - 1.0) < 1e-9
-                ? rng.Next(100) < bpChance
+            bool dropsBlueprint = increasedChance == 0 && Math.Abs(leagueScale - 1.0) < 1e-9 ? rng.Next(100) < bpChance
                 : RandomRolls.Chance(chancePermyriad, 10_000, rng);
             if (dropsBlueprint)
             {
