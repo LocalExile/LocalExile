@@ -583,7 +583,8 @@ public static class BossKits
             }
             MonsterAttack ScaleAttack(MonsterAttack action, bool placed = false) => action with
             {
-                Damage = modifiers!.Hit(action.Damage.Scale(mapDamage), level, action.SkillPhysicalToCold),
+                Damage = modifiers!.Hit(action.Damage.Scale(mapDamage), level,
+                    action.SkillPhysicalToFire, action.SkillPhysicalToCold, action.SkillPhysicalToLightning),
                 Seconds = modifiers.AttackSeconds(action.Seconds, action.Spell),
                 AreaRadius = action.AreaRadius * (action.Strike is not null || placed ? modifiers.AreaScaleFactor : 1),
                 Range = action.AreaAtSelf && action.AreaRadius > 0 ? action.Range * modifiers.AreaScaleFactor : action.Range,
@@ -610,12 +611,19 @@ public static class BossKits
         return true;
     }
 
-    static MonsterAttack ApplyNativeConversion(MonsterAttack action) =>
-        action.SkillPhysicalToCold == 0 ? action : action with
-        {
-            Damage = action.Damage.Convert(new DamageConversion()
-                .AddSkill(DamageType.Physical, DamageType.Cold, action.SkillPhysicalToCold)).Round(),
-        };
+    static MonsterAttack ApplyNativeConversion(MonsterAttack action)
+    {
+        if (action.SkillPhysicalToFire == 0 && action.SkillPhysicalToCold == 0 && action.SkillPhysicalToLightning == 0)
+            return action;
+        var conversion = new DamageConversion();
+        if (action.SkillPhysicalToFire > 0)
+            conversion = conversion.AddSkill(DamageType.Physical, DamageType.Fire, action.SkillPhysicalToFire);
+        if (action.SkillPhysicalToCold > 0)
+            conversion = conversion.AddSkill(DamageType.Physical, DamageType.Cold, action.SkillPhysicalToCold);
+        if (action.SkillPhysicalToLightning > 0)
+            conversion = conversion.AddSkill(DamageType.Physical, DamageType.Lightning, action.SkillPhysicalToLightning);
+        return action with { Damage = action.Damage.Convert(conversion).Round() };
+    }
 
     // Words of an id that mark a piece another skill sets off (an impact, an explosion, a death effect, a ground), not
     // an action the monster starts itself.
@@ -1456,7 +1464,9 @@ public static class BossKits
                 ? new("CausticCloud", 0, new Dictionary<uint, int> { [Stat.BaseChaosDamageTakenPerMinute] = caustic },
                     SkillArea.Radius(15, Raw, spell), cloudMs / 1000d)
                 : null,
+            SkillPhysicalToFire = Raw(Stat.SkillPhysicalDamagePctToConvertToFire),
             SkillPhysicalToCold = Raw(Stat.SkillPhysicalDamagePctToConvertToCold),
+            SkillPhysicalToLightning = Raw(Stat.SkillPhysicalDamagePctToConvertToLightning),
             DamageMoreVsBurning = Raw(Stat.FlameWhipDamagePlusPctFinalVsBurningEnemies),
             DamageMoreAtAreaCentre = Raw(Stat.VollSlamDamagePlusPctFinalAtCentre),
             FortifyOnMeleeHitPct = Raw(Stat.ChanceToFortifyOnMeleeHitPlusPct),

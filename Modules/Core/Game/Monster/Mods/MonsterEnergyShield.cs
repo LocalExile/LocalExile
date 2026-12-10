@@ -5,12 +5,13 @@ using GameServer.Core.Protocol.Instance;
 // 40% × MonsterTypes.EnergyShield% of base life) plus ES mods (maximum_life_%_to_add_as_maximum_energy_shield,
 // maximum_energy_shield_+%). Non-chaos hit and DoT damage is absorbed before Life, chaos bypasses ES unless the
 // monster has chaos_damage_does_not_bypass_energy_shield or Chaos Inoculation, and recharge begins after 4 s without
-// taking damage (scaled by energy_shield_delay_-%) at 20%/s (scaled by energy_shield_recharge_rate_+%, e.g.
-// Merveil/Piety -65%).
+// taking damage (scaled by energy_shield_delay_-%) at 33.333%/s (2000%/min per Monster.ot, scaled by
+// energy_shield_recharge_rate_+%, e.g. Merveil/Piety -65%).
 public static partial class Game
 {
     const double MonsterEsBaseRechargeDelaySeconds = 4.0;
-    const double MonsterEsBaseRechargeRatePerSecond = 0.20;
+    // Monster.ot: energy_shield_recharge_rate_per_minute_% = 2000 (33.333...%/s).
+    const double MonsterEsBaseRechargeRatePerSecond = 20.0 / 60.0;
 
     sealed class MonsterEsState
     {

@@ -18,7 +18,6 @@ public static partial class Game
         get(Stat.ActiveSkillIgniteDamagePlusPctFinal))
     {
         NeverFreeze = get(Stat.NeverFreeze) != 0,
-        IgniteDamageIncreasedPct = get(Stat.BurnDamagePlusPct),
         PhysicalDamageCanChill = get(Stat.PhysicalDamageCanChill) != 0,
         AllDamageCanIgnite = get(Stat.AllDamageCanIgnite) != 0 || get(Stat.AllDamageCanIgniteFreezeShock) != 0,
         AllDamageCanFreeze = get(Stat.AllDamageCanFreeze) != 0 || get(Stat.AllDamageCanIgniteFreezeShock) != 0,
@@ -350,7 +349,9 @@ public static partial class Game
                 ref player.NonChaosDotBypassCarry, ref player.ChaosDotBypassCarry, GuardDamageOverTime(player, physical),
                 letheFactor * PlayerLifeFlaskOverTimeTakenFactor(player, Get), routePoison, player.InCausticCloud, observeBleed,
                 physicalTakenFactor: player.IncomingAilments.Bleeding(until) || player.IncomingAilments.Bleeding(from)
-                    ? MonsterPrideTakenFactorLocked(player, until) : 1));
+                    ? MonsterPrideTakenFactorLocked(player, until) : 1,
+                damageBleed: (bleedDmg, bleedAt) => DamagePlayerNonChaosOverTime(player, physical, bleedDmg, bleedAt,
+                    ailmentGet, ref player.NonChaosDotBypassCarry, reportDamage: false)));
         }
         bool decayImmune = immunities.Contains(DamageType.Chaos);
         double decayFactor = letheFactor;
@@ -429,7 +430,8 @@ public static partial class Game
         int skillPoisonChance, double skillPoisonSeconds, bool critical, bool skillAlwaysBleeds)
     {
         if (blocked || player.PlayerLife == 0 || player.Closed || player.LeavingArea || InGracePeriod(player)) return;
-        var effects = m.Mods.Effects;
+        var effects = m.Effects;
+        bool hasInnatePenalties = HasAppliedSource(m.Mods.AppliedSources, MonsterModEffects.HostileAilmentPenaltiesSource);
         var playerStats = prepared ?? CharacterPlayerStats(player);
         int Player(uint key) => playerStats.GetValueOrDefault(key);
         int critAvoid = critical ? Math.Max(0, Player(Stat.AvoidAilmentsPctFromCrit)) : 0;
@@ -458,10 +460,13 @@ public static partial class Game
             && !GameServer.Core.World.RandomRolls.Chance(Player(Stat.AvoidBleedPct) + critAvoid, 100, player.IncomingHitRandom))
         {
             double more = Math.Max(0, 1 + effects[Stat.BleedingDamagePlusPct] / 100.0);
+            int bleedFinal = effects[Stat.MonsterBleedingDamagePlusPctFinal]
+                + (m.Hostile && !hasInnatePenalties ? MonsterModEffects.InnateBleedingDamageFinalPct : 0);
             double seconds = Ailments.BleedDurationSeconds
                 * Math.Max(0, 1 + effects[Stat.BaseBleedDurationPlusPct] / 100.0);
             player.IncomingAilments.ApplyBleed(now, physical * 0.70 * more
-                * Math.Max(0, 1 + effects[Stat.MonsterBleedingDamagePlusPctFinal] / 100.0), seconds, source,
+                * (critical ? PlayerElementalAilments.MonsterCriticalAilmentMultiplier : 1)
+                * Math.Max(0, 1 + bleedFinal / 100.0), seconds, source,
                 victim: Player, durationFactor: LetheShadeAilmentDuration(Player));
         }
         if (poisonChance > 0 && poisonable && Player(Stat.CannotBePoisoned) == 0
@@ -471,10 +476,13 @@ public static partial class Game
             && !GameServer.Core.World.RandomRolls.Chance(Player(Stat.AvoidPoisonPct) + critAvoid, 100, player.IncomingHitRandom))
         {
             double more = Math.Max(0, 1 + effects[Stat.BasePoisonDamagePlusPct] / 100.0);
+            int poisonFinal = effects[Stat.MonsterPoisonDamagePlusPctFinal]
+                + (m.Hostile && !hasInnatePenalties ? MonsterModEffects.InnatePoisonDamageFinalPct : 0);
             double seconds = (skillPoisonSeconds > 0 ? skillPoisonSeconds : Ailments.PoisonDurationSeconds)
                 * Math.Max(0, 1 + effects[Stat.BasePoisonDurationPlusPct] / 100.0);
             player.IncomingAilments.ApplyPoison(now, poisonBase * 0.30 * more
-                * Math.Max(0, 1 + effects[Stat.MonsterPoisonDamagePlusPctFinal] / 100.0), seconds, source,
+                * (critical ? PlayerElementalAilments.MonsterCriticalAilmentMultiplier : 1)
+                * Math.Max(0, 1 + poisonFinal / 100.0), seconds, source,
                 victim: Player, durationFactor: LetheShadeAilmentDuration(Player));
         }
     }

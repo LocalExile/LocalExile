@@ -288,7 +288,7 @@ public static partial class Game
                     var support = linkedGem.Supports.FirstOrDefault(s => IsSnipeSupportEffect(s.Effect.Id));
                     int cooldownMs = Math.Max(SkillsFor(player).CooldownMs(linkedGem.Effect, linkedGem.Level),
                         support is null ? 50 : SkillsFor(player).CooldownMs(support.Gem.Effect, support.Gem.Level));
-                    triggers.ReadyAt[linkedGem.Effect] = now + cooldownMs / 1000d;
+                    triggers.ReadyAt[linkedGem.Effect] = now + SingleUseCooldown.EffectiveSeconds(cooldownMs, 1.0, uses: 1);
 
                     var (hitFactor, ailmentFactor) = SnipeStageMultipliers(snipeSupported.Stats, stages, linkedGem.Stats);
                     var critical = CaptureSkillCriticalRoll(player, linkedId);

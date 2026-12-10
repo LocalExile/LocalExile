@@ -16,6 +16,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     public bool WeaponAttack { get; init; }
     internal bool FiresWandProjectiles { get; init; }
     internal bool DirectAttackContact { get; init; }
+    internal bool Secondary { get; init; }
     public GameServer.Core.Protocol.Instance.Item? SkeletonWeaponContactSource { get; init; }
     /// <summary>Whether an attack hit counts as a projectile attack (false for non-projectile rains and secondary explosions).</summary>
     public bool? ProjectileAttack { get; init; }

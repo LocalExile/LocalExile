@@ -58,13 +58,17 @@ public static partial class Game
             QueueRighteousFireCleanupLocked(player, cleanup, "Righteous Fire source retired");
         var sourceIds = sources.Select(source => source.Id).ToHashSet();
         using (new PlayerStatScope(player, fresh: true))
+        {
             EndNonRighteousFireSkillEffectsLocked(player, sourceIds);
+            RemovePlayerCursesLocked(player, allOwned: false);
+        }
         using (new PlayerStatScope(player, fresh: true))
             EnsureOwnAuraPools(player);
         using (new PlayerStatScope(player, fresh: true))
         {
             RecomputePoolsAndSpeed(player);
             ReconcileBeastCompanionsLocked(player);
+            RefreshVaalSouls(player);
             var plan = PlanGolemBuffsLocked(player, new Dictionary<uint, int>(CharacterPlayerStats(player)));
             foreach (var packet in plan.Packets)
                 player.Minions.OutputQueue.Add(new(packet, "golem owner state after direct source retirement", WorldId: player.Id));

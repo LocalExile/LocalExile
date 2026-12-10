@@ -473,6 +473,15 @@ public sealed class MonsterCatalog
                1 + (s.BossDamage[level] + s.MapDamage[level]) / 100.0)
             : (1, 1);
 
+    /// <summary>The map-boss and map-tier hidden life/damage percentages from MonsterMapBossDifficulty and
+    /// MonsterMapDifficulty at <paramref name="level"/> (both write to <c>map_hidden_monster_life_+%_final</c> and
+    /// <c>map_hidden_monster_damage_+%_final</c>).</summary>
+    public (int BossLifePct, int BossDamagePct, int MapLifePct, int MapDamagePct) MapBossDifficultyPct(int level) =>
+        _mapBoss is { } s && level >= 1 && level < s.BossLife.Length
+            ? ((int)Math.Round(s.BossLife[level]), (int)Math.Round(s.BossDamage[level]),
+               (int)Math.Round(s.MapLife[level]), (int)Math.Round(s.MapDamage[level]))
+            : (0, 0, 0, 0);
+
     private sealed record MapBossScalingTable(double[] BossLife, double[] BossDamage, double[] MapLife, double[] MapDamage)
     {
         public static MapBossScalingTable? Load(string folder)

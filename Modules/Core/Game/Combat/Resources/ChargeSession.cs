@@ -31,6 +31,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
     readonly int[] applied = new int[3];
     Charges.Shown[] shown => State.Presented;
     Dictionary<uint, int> observed = [];
+    bool observedOnce;
     double lastStep = double.NaN;
     // The gained charges as the session last left them (State.Held): a lower count at the next step is a loss someone
     // else made (a skill's State.Lose), which the loss triggers count too.
@@ -100,22 +101,45 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
     /// </summary>
     public void Observe(Func<uint, int> get)
     {
-        SettleDegeneration(clock?.Invoke() ?? (double.IsNaN(lastStep) ? 0 : lastStep));
+        double now = clock?.Invoke() ?? (double.IsNaN(lastStep) ? 0 : lastStep);
+        SettleDegeneration(now);
         var seen = new Dictionary<uint, int>();
         int Record(uint name) => seen[name] = get(name);
+        bool preservedAny = false;
         foreach (var type in Charges.Types)
         {
-            limits[(int)type] = ChargeMaxima.LimitsOf(type, Record, State.Held(type));
+            int i = (int)type;
+            var previous = limits[i];
+            bool wasConverted = observed.GetValueOrDefault(Charges.ConversionFlag(type)) != 0;
+            bool nowConverted = Record(Charges.ConversionFlag(type)) != 0;
+            var next = ChargeMaxima.LimitsOf(type, Record, State.Held(type));
+            if (observedOnce && Owner is not { PlayerLife: 0 } && wasConverted == nowConverted && next.Minimum < previous.Minimum)
+            {
+                int liveHeld = State.Held(type) > 0 && now < State.ExpiresAt(type) ? State.Held(type) : 0;
+                int droppedMinimum = Math.Clamp(Math.Min(previous.Minimum, Math.Max(0, previous.Maximum)), 0, Math.Max(0, next.Maximum));
+                if (droppedMinimum > next.Minimum && liveHeld <= droppedMinimum)
+                {
+                    if (type == ChargeType.Frenzy && droppedMinimum > State.Held(type))
+                        next = ChargeMaxima.LimitsOf(type, Record, droppedMinimum);
+                    if (State.PreserveDroppedMinimum(type, previous, next, now))
+                    {
+                        expected[i] = State.Held(type);
+                        preservedAny = true;
+                    }
+                }
+            }
+            limits[i] = next;
             Record(ChargeGains.ToMaximumStat(type));
-            Record(Charges.ConversionFlag(type));
             Record(Charges.MinimumConversionFlag(type));
         }
+        observedOnce = true;
         foreach (var p in ChargeGains.PeriodicsFor(Owner)) Record(p.Stat);
         foreach (uint name in ChargeTriggers.Observed) Record(name);
         Record(Stat.KeystoneQuietMight);
         Record(Stat.KeystoneConduit);
         Record(Stat.EnduranceOnlyConduit);
         observed = seen;
+        if (preservedAny) Woken?.Invoke();
     }
 
     int Observed(uint name) => observed.GetValueOrDefault(name);

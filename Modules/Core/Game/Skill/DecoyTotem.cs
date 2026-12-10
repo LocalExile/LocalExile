@@ -198,23 +198,216 @@ public static partial class Game
         MonsterAttack attack, double now, double multiplier) =>
         TotemTakeHitLocked(player, totem, 0, attacker, attack, now, multiplier);
 
-    static CharacterStats.Bonus? DecoyResistanceAuras(Player owner, (int X, int Y) at, double now)
+    /// <summary>Defensive aura bonuses reaching a totem (Determination, Grace, Discipline, Vitality, Purities,
+    /// and Commander of Darkness elemental resistances from any eligible aura).</summary>
+    public readonly record struct TotemDefences(int Armour, int Evasion, uint MaxEnergyShield, int EsRechargeRatePct,
+        int LifeRegenPerMinute, int FireResistance, int ColdResistance, int LightningResistance,
+        int FireMaxResistance, int ColdMaxResistance, int LightningMaxResistance, bool ElementalAilmentImmune);
+
+    internal static bool IsTotemDefensiveAura(string effectId) => AuraCatalog.Family(effectId) is
+        "Determination" or "Grace" or "Discipline" or "Vitality"
+        or "PurityOfFire" or "PurityOfIce" or "PurityOfLightning" or "PurityOfElements";
+
+    internal static bool IsTotemVitalityOrDisciplineAura(string effectId) =>
+        AuraCatalog.Family(effectId) is "Vitality" or "Discipline";
+
+    static bool CasterCanShareAuras(Player caster) =>
+        caster.PlayerLife > 0 && !caster.Closed && !caster.LeavingArea && caster.SharedAuras.Count > 0
+        && !InTown(caster) && !NonCurseAurasOnlyReachLinks(caster);
+
+    internal static bool HasAnyDefensiveSharedAura(Player owner, Player[]? snapshot = null)
     {
-        List<AuraCatalog.Aura>? auras = null;
+        var skills = SkillsFor(owner);
+        if (HasCasterAura(owner, skills)) return true;
+        var all = snapshot ?? owner.Instance?.PlayersSnapshot;
+        if (all is not null)
+        {
+            for (int i = 0; i < all.Length; i++)
+            {
+                var peer = all[i];
+                if (peer.Id != owner.Id && InstancePresence.IsInGame(peer) && HasCasterAura(peer, skills))
+                    return true;
+            }
+        }
+        return false;
+
+        static bool HasCasterAura(Player caster, SkillCatalog skills)
+        {
+            if (!CasterCanShareAuras(caster)) return false;
+            var shared = caster.SharedAuras;
+            for (int i = 0; i < shared.Count; i++)
+            {
+                var aura = shared[i].Aura;
+                if (IsTotemDefensiveAura(aura.EffectId)
+                    || (aura.CommanderElementalResistancePct > 0 && AuraCatalog.CommanderEligible(aura, skills)))
+                    return true;
+            }
+            return false;
+        }
+    }
+
+    internal static bool HasAnyTotemRegenOrShieldSharedAura(Player owner, Player[] snapshot)
+    {
+        if (HasCasterAura(owner)) return true;
+        for (int i = 0; i < snapshot.Length; i++)
+        {
+            var peer = snapshot[i];
+            if (peer.Id != owner.Id && InstancePresence.IsInGame(peer) && HasCasterAura(peer))
+                return true;
+        }
+        return false;
+
+        static bool HasCasterAura(Player caster)
+        {
+            if (!CasterCanShareAuras(caster)) return false;
+            var shared = caster.SharedAuras;
+            for (int i = 0; i < shared.Count; i++)
+                if (IsTotemVitalityOrDisciplineAura(shared[i].Aura.EffectId)) return true;
+            return false;
+        }
+    }
+
+    static int ScaledDefensiveAuraStat(SkillCatalog skills, AuraCatalog.Aura aura, string family, int sharedEffectPct, uint statKey)
+    {
+        var effectStats = aura.SkillStats ?? skills.EffectStats(aura.Effect, aura.Level, aura.Quality);
+        int raw = 0;
+        for (int i = 0; i < effectStats.Count; i++)
+        {
+            if (effectStats[i].Key == statKey)
+            {
+                raw = effectStats[i].Value;
+                break;
+            }
+        }
+        if (raw == 0) return 0;
+        // Align with AuraCatalog.Value: generic aura effect applies only to Aura skills, PerAuraEffectPct applies
+        // unconditionally, and both MoreEffectPct and SecondaryMoreEffectPct clamp at >= 0.
+        long effectPct = (skills.IsAura(aura.Effect) ? (long)(aura.ExternalEffectPct ?? sharedEffectPct) : 0L)
+            + aura.PerAuraEffectPct;
+        decimal baseFactor = Math.Max(0m, 100m + effectPct);
+        decimal moreFactor = Math.Max(0m, 100m + aura.MoreEffectPct)
+            * Math.Max(0m, 100m + aura.SecondaryMoreEffectPct);
+        if (family is "Discipline" or "Determination" or "Grace")
+            return (int)Math.Clamp(decimal.Truncate(raw * baseFactor * moreFactor / 1_000_000m), int.MinValue, int.MaxValue);
+        return (int)Math.Clamp(Math.Round((double)(raw * baseFactor * moreFactor / 1_000_000m), MidpointRounding.AwayFromZero),
+            int.MinValue, int.MaxValue);
+    }
+
+    /// <summary>Zero-allocation hot-path reader for Vitality/Discipline aura effects reaching a totem at 30 Hz.</summary>
+    internal static (uint MaxEnergyShield, int EsRechargeRatePct, int LifeRegenPerMinute) TotemRegenAndShieldAuras(
+        Player owner, Player[] snapshot, (int X, int Y) at, double now)
+    {
+        var skills = SkillsFor(owner);
+        int maxEs = 0, esRecharge = 0, lifeRegen = 0;
         Collect(owner);
-        foreach (var peer in owner.Instance.PlayersExcept(owner.Id)) Collect(peer);
-        return auras is null ? null : AuraCatalog.Bonus(auras, 0, SkillsFor(owner), Stats);
+        for (int i = 0; i < snapshot.Length; i++)
+        {
+            var peer = snapshot[i];
+            if (peer.Id != owner.Id && InstancePresence.IsInGame(peer)) Collect(peer);
+        }
+        uint shield = maxEs > 0 ? (uint)Math.Min(int.MaxValue, maxEs) : 0u;
+        return (shield, esRecharge, Math.Max(0, lifeRegen));
 
         void Collect(Player caster)
         {
-            if (caster.PlayerLife == 0 || caster.Closed || caster.LeavingArea || caster.SharedAuras.Count == 0
-                || InTown(caster) || NonCurseAurasOnlyReachLinks(caster)) return;
+            if (!CasterCanShareAuras(caster)) return;
+            var shared = caster.SharedAuras;
             var centre = caster.Walk.Position(now);
-            foreach (var shared in caster.SharedAuras)
+            for (int i = 0; i < shared.Count; i++)
             {
-                if (AuraCatalog.Family(shared.Aura.EffectId) is not ("PurityOfFire" or "PurityOfIce" or "PurityOfLightning" or "PurityOfElements")
-                    || Dist(centre, at) > shared.Radius) continue;
-                (auras ??= []).Add(shared.Aura with { AffectsSelf = true, ExternalEffectPct = shared.Effect });
+                var entry = shared[i];
+                string family = AuraCatalog.Family(entry.Aura.EffectId);
+                if (family is not ("Vitality" or "Discipline") || Dist(centre, at) > entry.Radius) continue;
+                if (family == "Vitality")
+                    lifeRegen = Math.Max(lifeRegen, ScaledDefensiveAuraStat(skills, entry.Aura, family, entry.Effect, Stat.BaseLifeRegenerationRatePerMinute));
+                else
+                {
+                    maxEs = Math.Max(maxEs, ScaledDefensiveAuraStat(skills, entry.Aura, family, entry.Effect, Stat.BaseMaximumEnergyShield));
+                    esRecharge = Math.Max(esRecharge, ScaledDefensiveAuraStat(skills, entry.Aura, family, entry.Effect, Stat.EnergyShieldRechargeRatePlusPct));
+                }
+            }
+        }
+    }
+
+    public static TotemDefences TotemDefensiveAuras(Player owner, (int X, int Y) at, double now) =>
+        TotemDefensiveAuras(owner, at, now, owner.Instance?.PlayersSnapshot);
+
+    static TotemDefences TotemDefensiveAuras(Player owner, (int X, int Y) at, double now, Player[]? snapshot)
+    {
+        var skills = SkillsFor(owner);
+        int detArmour = 0, detArmourMore = 0, graceEvasion = 0, graceEvasionMore = 0;
+        int discEs = 0, discRecharge = 0, vitRegen = 0;
+        int allRes = 0, fireRes = 0, coldRes = 0, lightRes = 0;
+        int fireMax = 0, coldMax = 0, lightMax = 0, commanderRes = 0;
+        bool ailmentImmune = false;
+        Collect(owner);
+        if (snapshot is not null)
+        {
+            for (int i = 0; i < snapshot.Length; i++)
+            {
+                var peer = snapshot[i];
+                if (peer.Id != owner.Id && InstancePresence.IsInGame(peer)) Collect(peer);
+            }
+        }
+        int armour = detArmour > 0
+            ? (int)Math.Clamp(Math.Floor((double)detArmour * Math.Max(0d, 100d + detArmourMore) / 100d), 0, int.MaxValue)
+            : 0;
+        int evasion = graceEvasion > 0
+            ? (int)Math.Clamp(Math.Floor((double)graceEvasion * Math.Max(0d, 100d + graceEvasionMore) / 100d), 0, int.MaxValue)
+            : 0;
+        uint maxShield = discEs > 0 ? (uint)Math.Min(int.MaxValue, discEs) : 0u;
+        return new(armour, evasion, maxShield, discRecharge, Math.Max(0, vitRegen),
+            fireRes + allRes + commanderRes, coldRes + allRes + commanderRes, lightRes + allRes + commanderRes,
+            fireMax, coldMax, lightMax, ailmentImmune);
+
+        void Collect(Player caster)
+        {
+            if (!CasterCanShareAuras(caster)) return;
+            var shared = caster.SharedAuras;
+            var centre = caster.Walk.Position(now);
+            for (int i = 0; i < shared.Count; i++)
+            {
+                var entry = shared[i];
+                if (Dist(centre, at) > entry.Radius) continue;
+                var aura = entry.Aura;
+                // Commander of Darkness grants elemental resistances from any eligible aura, including offensive auras.
+                if (aura.CommanderElementalResistancePct > 0 && AuraCatalog.CommanderEligible(aura, skills))
+                    commanderRes = Math.Max(commanderRes, aura.CommanderElementalResistancePct);
+                string family = AuraCatalog.Family(aura.EffectId);
+                switch (family)
+                {
+                    case "Determination":
+                        detArmour = Math.Max(detArmour, ScaledDefensiveAuraStat(skills, aura, family, entry.Effect, Stat.BasePhysicalDamageReductionRating));
+                        detArmourMore = Math.Max(detArmourMore, ScaledDefensiveAuraStat(skills, aura, family, entry.Effect, Stat.DeterminationAuraArmourPlusPctFinal));
+                        break;
+                    case "Grace":
+                        graceEvasion = Math.Max(graceEvasion, ScaledDefensiveAuraStat(skills, aura, family, entry.Effect, Stat.BaseEvasionRating));
+                        graceEvasionMore = Math.Max(graceEvasionMore, ScaledDefensiveAuraStat(skills, aura, family, entry.Effect, Stat.GraceAuraEvasionRatingPlusPctFinal));
+                        break;
+                    case "Discipline":
+                        discEs = Math.Max(discEs, ScaledDefensiveAuraStat(skills, aura, family, entry.Effect, Stat.BaseMaximumEnergyShield));
+                        discRecharge = Math.Max(discRecharge, ScaledDefensiveAuraStat(skills, aura, family, entry.Effect, Stat.EnergyShieldRechargeRatePlusPct));
+                        break;
+                    case "Vitality":
+                        vitRegen = Math.Max(vitRegen, ScaledDefensiveAuraStat(skills, aura, family, entry.Effect, Stat.BaseLifeRegenerationRatePerMinute));
+                        break;
+                    case "PurityOfElements":
+                        ailmentImmune = true;
+                        allRes = Math.Max(allRes, ScaledDefensiveAuraStat(skills, aura, family, entry.Effect, Stat.BaseResistAllElementsPct));
+                        break;
+                    case "PurityOfFire":
+                        fireRes = Math.Max(fireRes, ScaledDefensiveAuraStat(skills, aura, family, entry.Effect, Stat.BaseFireDamageResistancePct));
+                        fireMax = Math.Max(fireMax, ScaledDefensiveAuraStat(skills, aura, family, entry.Effect, Stat.BaseMaximumFireDamageResistancePct));
+                        break;
+                    case "PurityOfIce":
+                        coldRes = Math.Max(coldRes, ScaledDefensiveAuraStat(skills, aura, family, entry.Effect, Stat.BaseColdDamageResistancePct));
+                        coldMax = Math.Max(coldMax, ScaledDefensiveAuraStat(skills, aura, family, entry.Effect, Stat.BaseMaximumColdDamageResistancePct));
+                        break;
+                    case "PurityOfLightning":
+                        lightRes = Math.Max(lightRes, ScaledDefensiveAuraStat(skills, aura, family, entry.Effect, Stat.BaseLightningDamageResistancePct));
+                        lightMax = Math.Max(lightMax, ScaledDefensiveAuraStat(skills, aura, family, entry.Effect, Stat.BaseMaximumLightningDamageResistancePct));
+                        break;
+                }
             }
         }
     }
@@ -226,6 +419,21 @@ public static partial class Game
         if (!totem.Alive(clock)) return false;
         var random = player.IncomingHitRandom;
         bool decoy = totem.DecoyRadius > 0;
+        var snapshot = player.Instance?.PlayersSnapshot;
+        var defences = HasAnyDefensiveSharedAura(player, snapshot)
+            ? TotemDefensiveAuras(player, totem.At, now, snapshot) : default;
+        if (!attack.Spell && !attack.Secondary && defences.Evasion > 0
+            && attacker.Effects[Stat.GlobalAlwaysHit] == 0
+            && attacker.Effects[Stat.ResoluteTechnique] == 0
+            && attacker.Effects[Stat.MapMonstersAlwaysHit] == 0)
+        {
+            int baseAccuracy = attacker.Effects.Accuracy(Monsters.BaseAccuracy(attacker.Variety, attacker.Level) ?? 0);
+            uint blindId = attackerId != 0 ? attackerId : attacker.ObjectId;
+            int accuracy = blindId != 0
+                ? MonsterBlindRating(player, blindId, attacker, baseAccuracy, now, CharacterPlayerStats(player))
+                : baseAccuracy;
+            if (random.Next(100) >= DamageModel.AccuracyHitChance(defences.Evasion, accuracy)) return false;
+        }
         double sigil = decoy ? SigilEnemyDamageFactor(player, attacker, now) : 1;
         var rolled = MonsterModHit(attacker, attack.Damage.Roll(random, BoneFeederHitUnlucky(attacker, now) ? -1 : 0),
             totem.Life, totem.MaxLife, random,
@@ -233,36 +441,64 @@ public static partial class Game
         double incoming = multiplier * SappedDamageFactor(attacker, now);
         if (incoming != 1) rolled = rolled.Scale(incoming);
         // Totems/Totem.ot (the variety's base type) has -80% inherent damage taken. Its elemental and chaos resistances
-        // are from MonsterTypes.
+        // are from MonsterTypes; defensive player/ally auras (Determination, Grace, Discipline, Vitality, Purities) apply.
         var variety = Monsters.Find(totem.VarietyId);
         if (sigil != 1) rolled = rolled.Scale(sigil);
         bool elementalHit = !rolled[DamageType.Fire].IsZero || !rolled[DamageType.Cold].IsZero || !rolled[DamageType.Lightning].IsZero;
         int eleResBonus = elementalHit ? TotemElementalResistanceBonus(CharacterPlayerStats(player)) : 0;
-        var auras = decoy && elementalHit ? DecoyResistanceAuras(player, totem.At, now) : null;
         var resisted = rolled.Select((type, range) =>
         {
             if (range.IsZero) return range;
             if (type == DamageType.Physical)
-                return range.Scale(1 - Math.Clamp(totem.PhysicalDamageReductionPct, 0, 90) / 100d);
+            {
+                int physHit = (int)Math.Clamp(Math.Round(range.Average), 0, int.MaxValue);
+                int armourPdr = defences.Armour > 0 && physHit > 0
+                    ? DamageModel.ArmourReduction(defences.Armour, physHit) : 0;
+                int pdr = Math.Clamp(totem.PhysicalDamageReductionPct + armourPdr, 0, MonsterModEffects.MaxTotalPhysicalReduction);
+                return range.Scale(1 - pdr / 100d);
+            }
             int resistance = variety is null ? 0 : Monsters.BaseResistance(variety, totem.Level, type) ?? 0;
             if (DamageTypes.IsElemental(type)) resistance += eleResBonus;
             var (added, maximum) = type switch
             {
-                DamageType.Fire => (auras?.FireResistance ?? 0, auras?.FireMaxResistance ?? 0),
-                DamageType.Cold => (auras?.ColdResistance ?? 0, auras?.ColdMaxResistance ?? 0),
-                DamageType.Lightning => (auras?.LightningResistance ?? 0, auras?.LightningMaxResistance ?? 0),
+                DamageType.Fire => (defences.FireResistance, defences.FireMaxResistance),
+                DamageType.Cold => (defences.ColdResistance, defences.ColdMaxResistance),
+                DamageType.Lightning => (defences.LightningResistance, defences.LightningMaxResistance),
                 _ => (0, 0),
             };
             return range.Scale(1 - DamageModel.Capped(resistance + added, DamageModel.DefaultMaxResistance + maximum) / 100d);
         });
-        long damage = Math.Max(0, (long)Math.Round(resisted.AverageTotal * .2));
+        long preFrostDamage = Math.Max(0, (long)Math.Round(resisted.AverageTotal * .2));
+        long damage = preFrostDamage;
         if (decoy && attacker.Hostile)
             damage = AbsorbFrostShield(player, totem.At, attacker.Walk.Position(now), damage, now);
+        long lifeDamage = damage;
+        bool hadEnergyShield = false;
+        if (damage > 0 && (defences.MaxEnergyShield > 0 || TotemVitality.TryGetValue(totem, out _)))
+        {
+            var vitality = TotemVitality.GetOrCreateValue(totem);
+            SyncTotemShieldMaximum(vitality, defences.MaxEnergyShield, refill: false);
+            hadEnergyShield = vitality.Shield.Current > 0;
+            if (vitality.Shield.Maximum > 0)
+            {
+                double chaosRaw = resisted[DamageType.Chaos].Average * .2;
+                if (preFrostDamage > 0 && damage < preFrostDamage)
+                    chaosRaw *= (double)damage / preFrostDamage;
+                long chaosDamage = Math.Clamp((long)Math.Round(chaosRaw), 0, damage);
+                long nonChaosDamage = damage - chaosDamage;
+                int remainder = nonChaosDamage > 0
+                    ? vitality.Shield.Damage((int)Math.Min(int.MaxValue, nonChaosDamage), bypass: false, clock)
+                    : 0;
+                if (nonChaosDamage == 0) vitality.Shield.Interrupt(clock);
+                lifeDamage = remainder + chaosDamage;
+            }
+        }
         uint before = totem.Life;
-        totem.Life = (uint)Math.Max(0, before - damage);
+        totem.Life = (uint)Math.Max(0, before - lifeDamage);
         if (totem.DecoyRadius > 0 && totem.Life > 0 && damage > 0 && attacker.Hostile && !attack.Secondary
-            && attacker.Effects[Stat.CannotStun] == 0 && !(critical && resisted[DamageType.Cold].Min > 0))
-            StunDecoyTotemLocked(player, totem, attacker, attack, damage, resisted, clock, random);
+            && attacker.Effects[Stat.CannotStun] == 0
+            && !(critical && resisted[DamageType.Cold].Min > 0 && !defences.ElementalAilmentImmune))
+            StunDecoyTotemLocked(player, totem, attacker, attack, damage, resisted, hadEnergyShield, clock, random);
         RecoupTotemHitLocked(player, (uint)Math.Min(uint.MaxValue, damage), clock);
         if (attacker.Hostile && totem.Life > 0 && FlamewoodTotems.TryGetValue(totem, out var flamewood))
         {
@@ -272,6 +508,7 @@ public static partial class Game
         }
         if (totem.Life == 0)
         {
+            TotemVitality.Remove(totem);
             totem.DiedAt = clock;
             TotemsDiedLocked(player, clock, CharacterPlayerStats(player));
         }
@@ -279,13 +516,13 @@ public static partial class Game
     }
 
     static void StunDecoyTotemLocked(Player player, TotemState.Totem totem, SpawnedMonster attacker,
-        MonsterAttack attack, long damage, DamagePacket resisted, double now, Random random)
+        MonsterAttack attack, long damage, DamagePacket resisted, bool hadEnergyShield, double now, Random random)
     {
         var stun = MinionIncomingStun(attacker, attack, damage, resisted) with
         {
             Guaranteed = attacker.Effects[Stat.AlwaysStun] != 0,
         };
-        double chance = HitReaction.Chance(stun, totem.MaxLife);
+        double chance = HitReaction.EffectiveChance(stun, totem.MaxLife, hadEnergyShield);
         if (chance <= 0 || PlayerStat(player, Stat.TotemsCannotBeStunned) != 0
             || chance < 100 && random.NextDouble() * 100 >= chance) return;
         double seconds = .35 * Math.Max(0, 1 + stun.DurationPct / 100d) * (stun.Melee ? 1.5 : 1);

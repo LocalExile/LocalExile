@@ -167,7 +167,8 @@ public static partial class Game
         state.Refresh(now, state.Rate);
         if (skills.Length == 0 || !includeRecovered && !state.Held && state.FullyRecovered) return null;
         float total = state.TotalBaseMilliseconds / 1000f;
-        float remaining = state.Held ? total : (float)(state.RemainingBaseMilliseconds / 1000);
+        float remaining = state.Held ? total
+            : (float)(Math.Min(state.RemainingBaseMilliseconds, state.TotalBaseMilliseconds) / 1000);
         var entry = InstanceEntities.PlayerSingleUseCooldowns(player.Id,
             skills.Select(skill => new SingleUseCooldownUpdate(skill, remaining, total,
                 state.Held ? 0f : (float)state.Rate, state.SpentUses)).ToArray(),

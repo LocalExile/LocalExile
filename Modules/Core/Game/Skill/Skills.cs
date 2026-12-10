@@ -208,7 +208,7 @@ public static partial class Game
             accuracy.Chance(Monsters.BaseEvasion(player.Pools.Level) ?? 0, false, false));
         var list = weapon.Stats(stats, mainHit, damageFactor).ToList();
         AddHand(mainHit, "main_hand");
-        if (OffhandWeaponFor(player) is { } off)
+        if (EquippedOffhandWeaponFor(player) is { } off)
         {
             var offConversion = SupportedAttackDamage.WithWeaponGains(DamageStats.Conversion(stats, Stats, attack: true), off, Get);
             var offHit = AttackHitConverted(off, stats, MeleeAttack(player), offConversion, new(WeaponAccuracyFor(player, off, stats)));
@@ -217,14 +217,17 @@ public static partial class Game
                 stats, weapon.IncreasedAttackSpeed(stats), AccuracyAttackSpeedDelta(player, stats, off, null, effect: -1));
             list.AddRange(off.OffStats(stats, offHit, offHandAttackSpeedPct: offSpeed));
             AddHand(offHit, "off_hand");
-            // The hands alternate: the panel's per-use, per-second and attacks-per-second rows average both, each hand
-            // weighted by its own critical chance and chance to hit (the Off Hand rows, OffHandPanelStats).
-            var (perUse, perSecond, attacksPerSecond) = DualWieldPanel.Average(mainHit, weapon.AttackSeconds(stats),
-                offHit, DualWieldPanel.OffHandSeconds(off, offSpeed), damageFactor,
-                OffHandDamageFactor(player, stats, n => n is var key ? stats.GetValueOrDefault(key) : 0, own: null));
-            Put(Stat.DisplayHundredTimesDamagePerSkillUse, perUse);
-            Put(Stat.HundredTimesDamagePerSecond, perSecond);
-            Put(Stat.HundredTimesAttacksPerSecond, attacksPerSecond);
+            if (OffhandWeaponFor(player) is not null)
+            {
+                // The hands alternate: the panel's per-use, per-second and attacks-per-second rows average both, each hand
+                // weighted by its own critical chance and chance to hit (the Off Hand rows, OffHandPanelStats).
+                var (perUse, perSecond, attacksPerSecond) = DualWieldPanel.Average(mainHit, weapon.AttackSeconds(stats),
+                    offHit, DualWieldPanel.OffHandSeconds(off, offSpeed), damageFactor,
+                    OffHandDamageFactor(player, stats, n => n is var key ? stats.GetValueOrDefault(key) : 0, own: null));
+                Put(Stat.DisplayHundredTimesDamagePerSkillUse, perUse);
+                Put(Stat.HundredTimesDamagePerSecond, perSecond);
+                Put(Stat.HundredTimesAttacksPerSecond, attacksPerSecond);
+            }
         }
         return list;
 
@@ -1740,13 +1743,26 @@ public static partial class Game
             return CadenceWeapon(main) && CadenceWeapon(ActiveOffHand(player))
                 ? null : "Ice Crash of Cadence requires two compatible one-handed melee weapons";
         }
+        var offHand = ActiveOffHand(player);
+        bool mainIsWeapon = main?.Type is { } mainType && skills.WeaponBase(mainType.Row) is not null;
+        bool offIsWeapon = offHand?.Type is { } offType && skills.WeaponBase(offType.Row) is not null;
+        if (skills.IsAttack(effect))
+        {
+            // Retail PoE requires BOTH equipped weapons to be compatible with an attack skill when dual wielding.
+            if (mainIsWeapon && offIsWeapon)
+                return Fits(main, null) && Fits(offHand, null) ? null : "the equipped weapon cannot use this skill";
+            if (!mainIsWeapon && offIsWeapon)
+                return Fits(offHand, null) ? null : "the equipped weapon cannot use this skill";
+            if (mainIsWeapon)
+                return Fits(main, null) || Fits(offHand, null) ? null : "the equipped weapon cannot use this skill";
+            return Fits(main, UnarmedClassRow) || Fits(offHand, null) ? null : "the equipped weapon cannot use this skill";
+        }
         if (Fits(main, UnarmedClassRow))
         {
             // An empty main hand fits Doryani's Touch only if the off hand also holds no weapon.
-            if (!allowed.Contains(UnarmedClassRow) || effectId != "DoryanisTouch"
-                || ActiveOffHand(player)?.Type is not { } offType || skills.WeaponBase(offType.Row) is null) return null;
+            if (!allowed.Contains(UnarmedClassRow) || effectId != "DoryanisTouch" || !offIsWeapon) return null;
         }
-        else if (Fits(ActiveOffHand(player), null)) return null;
+        else if (Fits(offHand, null)) return null;
         return "the equipped weapon cannot use this skill";
     }
 
