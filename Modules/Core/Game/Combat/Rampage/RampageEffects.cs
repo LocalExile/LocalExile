@@ -46,7 +46,7 @@ public static partial class Game
             player.RampageWorld.Actors[id] = new(id, epoch, weapon, actorLevel, now + lifetime, now, effect);
             var bytes = new WorldRecordBuilder(player, admission);
             if (player.MonsterTypes.Add((variety.Row, actorLevel)))
-                bytes.Immediate(InstanceEntities.MonsterTypes([((ushort)variety.Row, actorLevel)]));
+                bytes.Immediate(InstanceEntities.MonsterTypes([((ushort)variety.Row, actorLevel)], preload: 0));
             uint type = InstanceEntities.ObjectTypeHash(MonsterObject.TypePath(variety.Id, actorLevel));
             bytes.Create(id, InstanceEntities.CreateObject(id, type, blob.Blob()));
             bytes.Presentation(id, InstanceProtocol.EnterWakeZone(id));

@@ -51,7 +51,7 @@ public static partial class Game
         }
         if (!tell) return;
         await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), "stop action before collision correction");
-        await SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, to.X, to.Y, 0x7fffffff),
+        await SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, to.X, to.Y, 0x7fffffff, InstanceProtocol.FollowTerrainZ),
             $"collision escape: ({from.X},{from.Y}) -> ({to.X},{to.Y})");
     }
 }

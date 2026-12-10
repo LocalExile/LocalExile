@@ -693,6 +693,6 @@ public static partial class Game
         player.EnergyShield.Empty();
         player.EnergyShield.Recover((uint)Math.Clamp(old.Shield, 0, uint.MaxValue));
         history.Clear();
-        return InstanceProtocol.Teleport(player.Id, old.X, old.Y);
+        return InstanceProtocol.Teleport(player.Id, old.X, old.Y, worldZ: InstanceProtocol.FollowTerrainZ);
     }
 }

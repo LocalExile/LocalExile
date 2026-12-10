@@ -1658,7 +1658,7 @@ public static partial class Game
                     player.Walk.Face(landing, aim);
                 }
                 return [started, InstanceProtocol.ActionEnded(player.Id),
-                    InstanceProtocol.Teleport(player.Id, landing.X, landing.Y)];
+                    InstanceProtocol.Teleport(player.Id, landing.X, landing.Y, worldZ: InstanceProtocol.FollowTerrainZ)];
             }
             return [started, InstanceProtocol.ActionEnded(player.Id)];
         }
@@ -2883,7 +2883,7 @@ public static partial class Game
                     {
                         player.Walk.Teleport(next.Landing.X, next.Landing.Y, walkAt);
                         teleported = true;
-                        bytes.World(player.Id, InstanceProtocol.Teleport(player.Id, next.Landing.X, next.Landing.Y),
+                        bytes.World(player.Id, InstanceProtocol.Teleport(player.Id, next.Landing.X, next.Landing.Y, worldZ: InstanceProtocol.FollowTerrainZ),
                             $"0x01b7 {gem.Name} repeat {repeat} to ({next.Landing.X}, {next.Landing.Y}) for monster 0x{next.Id:x} at ({next.At.X}, {next.At.Y})");
                     }
                     return bytes.Build();
@@ -2932,7 +2932,7 @@ public static partial class Game
                     player.Walk.Teleport(landing.X, landing.Y, now);
                     PlaceFlameDashGround(player, current, landing, skillId, gem.Effect, now);
                     var bytes = new WorldRecordBuilder(player, admission);
-                    bytes.World(player.Id, InstanceProtocol.Teleport(player.Id, landing.X, landing.Y),
+                    bytes.World(player.Id, InstanceProtocol.Teleport(player.Id, landing.X, landing.Y, worldZ: InstanceProtocol.FollowTerrainZ),
                         $"0x01b7 Flame Dash repeat ({current.X}, {current.Y}) -> ({landing.X}, {landing.Y})");
                     bytes.World(player.Id, segment, "0x02c8 Flame Dash repeat burning ground");
                     return bytes.Build();
