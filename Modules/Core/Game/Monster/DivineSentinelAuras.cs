@@ -111,14 +111,18 @@ public static partial class Game
         double radiusScale = Math.Sqrt(Math.Max(0, 1 + aoePct / 100d));
         if (emitter.RadiusScale == radiusScale && SameSharedAuras(emitter.Auras, auras)) return;
         HashSet<EntityId>? changedRecipients = null;
+        bool removedOnslaught = false;
         foreach (var old in emitter.Auras)
             if (!auras.Any(next => SameSharedAura(old, next)))
+            {
+                removedOnslaught |= old.EffectId == ForestWarriorOnslaught;
                 foreach (var id in ZoneMembers(owner, source.Id, MinionAuraZones, old.BuffRow))
                 {
                     owner.Area.Buffs.Clear(id.Value, old.BuffRow, source.Id);
                     emitter.PublishedSpectreBuffs?.Remove((id.Value, old.BuffRow));
                     (changedRecipients ??= []).Add(id);
                 }
+            }
         emitter.Auras = auras;
         emitter.RadiusScale = radiusScale;
         var at = source.Monster.Walk.Position(now);
@@ -127,7 +131,7 @@ public static partial class Game
                 aura.RadiusIncludesSourceArea ? aura.Radius : (int)Math.Round(aura.Radius * radiusScale), at)),
             new(ReachesAlliesBut(owner, 0), new(source.Id), recipient => RefreshMinionAuraRecipient(emitter, recipient.Value)));
         if (changedRecipients is not null)
-            foreach (var id in changedRecipients) RefreshMinionAuraRecipient(emitter, id.Value);
+            foreach (var id in changedRecipients) RefreshMinionAuraRecipient(emitter, id.Value, removedOnslaught);
     }
 
     static bool SameSharedAuras(PlayerMinions.Aura[] a, PlayerMinions.Aura[] b)
@@ -146,7 +150,7 @@ public static partial class Game
         && Equals(a.PoolBonus, b.PoolBonus)
         && (a.BuffValues is null ? b.BuffValues is null : b.BuffValues is not null && a.BuffValues.SequenceEqual(b.BuffValues));
 
-    static void RefreshMinionAuraRecipient(MinionAuraEmitter emitter, uint recipient)
+    static void RefreshMinionAuraRecipient(MinionAuraEmitter emitter, uint recipient, bool onslaughtRemoved = false)
     {
         var (owner, source, registered) = emitter;
         bool active = SharedMinionAuraActive(emitter, AreaTime(owner));
@@ -166,7 +170,8 @@ public static partial class Game
                 owner.Area.Buffs.Clear(recipient, aura.BuffRow, source.Id);
             }
         }
-        InvalidateMinionAuraRecipient(owner, recipient, emitter.Auras.Any(aura => aura.EffectId == ForestWarriorOnslaught));
+        InvalidateMinionAuraRecipient(owner, recipient,
+            onslaughtRemoved || emitter.Auras.Any(aura => aura.EffectId == ForestWarriorOnslaught));
     }
 
     static bool ReachesFromMinionAura(MinionAuraEmitter emitter, PlayerMinions.Aura aura, uint recipient) =>

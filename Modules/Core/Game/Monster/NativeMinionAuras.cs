@@ -126,7 +126,7 @@ public static partial class Game
         if (source.Kind is not ("Spectre" or "AnimatedGuardian" or "Lightning")
             || OwnedFighter(player, source.Id) is not { } fighter) return;
         if (source.Kind == "AnimatedGuardian") SyncGuardianItemAuras(player, fighter);
-        if (source.Kind == "Spectre") SyncDarkReaperAura(player, fighter, now);
+        if (source.Kind == "Spectre") SyncSpectreEnemyAuras(player, fighter, now);
         NativeMinionAuraStates.TryGetValue(fighter, out var state);
         var auras = state?.Auras ?? [];
         if (source.Kind == "Spectre") auras = WithSpectrePassiveAuras(fighter, auras);

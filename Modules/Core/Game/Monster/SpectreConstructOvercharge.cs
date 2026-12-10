@@ -5,8 +5,8 @@ public static partial class Game
     const int SpectreOverchargeEffect = 9712, SpectreOverchargeRadius = 60;
     const ushort SpectreOverchargeBuff = 1645;
     const int SpectreOverchargeDamagePct = 100, SpectreOverchargeSpeedPct = 30;
-    // The effect row gives the cast and cooldown; the buff duration lives in the encounter behavior.
-    const double SpectreOverchargeSeconds = 4;
+    // GE[9712] is server-side GEAL with a 15 s cooldown; retail measurements put Overcharge at ~8 s.
+    const double SpectreOverchargeSeconds = 8;
 
     sealed record SpectreOvercharge(GameArea Area, double Until, (uint Id, SpawnedMonster Body)[] Recipients);
     static readonly RuleTable<GolemState.Golem, SpectreOvercharge> SpectreOvercharges = new();
@@ -30,9 +30,12 @@ public static partial class Game
     static bool TryReserveSpectreOverchargeLocked(Player player, GolemState.Golem caster, (int X, int Y) center, double now)
     {
         if (caster.Monster.Variety?.Row is not (10238 or 10239)
-            || caster.Abilities.FirstOrDefault(a => a.Effect == SpectreOverchargeEffect && GolemReady(caster, a, now)) is not { } effect
-            || !player.Area.MonstersNear(center, SpectreOverchargeRadius)
-                .Any(p => CanReceiveSpectreOvercharge(p.Key, p.Value, caster, center, now))) return false;
+            || caster.Abilities.FirstOrDefault(a => a.Effect == SpectreOverchargeEffect && GolemReady(caster, a, now)) is not { } effect)
+            return false;
+        bool hasRecipient = false;
+        foreach (var entry in player.Area.MonstersNear(center, SpectreOverchargeRadius))
+            if (CanReceiveSpectreOvercharge(entry.Key, entry.Value, caster, center, now)) { hasRecipient = true; break; }
+        if (!hasRecipient) return false;
         GolemReserveLocked(player, caster, effect, 0, null, center, now);
         return true;
     }
@@ -83,10 +86,13 @@ public static partial class Game
         return false;
     }
 
-    static void RetireSpectreOvercharges()
+    static void RetireSpectreOvercharges(Action<GameArea, Action> inArea)
     {
         foreach (var (source, grant) in SpectreOvercharges)
-            foreach (var (id, _) in grant.Recipients)
-                grant.Area.Buffs.Clear(id, SpectreOverchargeBuff, source.Id);
+            inArea(grant.Area, () =>
+            {
+                foreach (var (id, _) in grant.Recipients)
+                    grant.Area.Buffs.Clear(id, SpectreOverchargeBuff, source.Id);
+            });
     }
 }

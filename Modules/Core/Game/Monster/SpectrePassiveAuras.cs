@@ -12,8 +12,7 @@ public static partial class Game
     }
 
     static readonly RuleTable<GolemState.Golem, SpectrePassiveAuras> SpectrePassiveAuraStates = new();
-    static readonly RuleTable<Player, object> SpectreOnslaughtPlayers = new();
-    static readonly object ReceivedSpectreOnslaught = new();
+    static readonly RuleTable<Player, GameArea> SpectreOnslaughtPlayers = new();
     static Dictionary<int, PlayerMinions.Aura[]> SpectrePassiveAurasByVariety = [];
 
     static void LoadSpectrePassiveAuras()
@@ -32,17 +31,37 @@ public static partial class Game
             return NativeMinionAura(family, row, radius, [(key, value)]);
         }
 
-        var painArtist = NativeMinionAura("PainArtistCriticalMultiplier", 2381, 60, [(Stat.BaseCriticalStrikeMultiplierPlus, 30)]);
+        int painRadius = 80, painCritMulti = 30;
+        foreach (var entry in ClientTables.TableOrEmpty("AddBuffToTargetVarieties"))
+        {
+            if (entry.Int("BuffDefinitions") != 2381 || entry.Int("__col3") is not (> 0 and var r)) continue;
+            var values = entry.Ints("__col1");
+            if (values.Length > 0) painCritMulti = values[0];
+            painRadius = r;
+            break;
+        }
+        var painArtist = NativeMinionAura("PainArtistCriticalMultiplier", 2381, painRadius,
+            [(Stat.BaseCriticalStrikeMultiplierPlus, painCritMulti)]) with { AffectsSource = false };
         var spirit = FromTemplate("AzmeriKudukuLuckyLightningDamage", "SpiritOfFortuneLuck", 2403,
             Stat.ExtraDamageRollsWithLightningDamage, 1);
         var officer = FromTemplate("NearbyAlliesReducedColdDamageTakenAzmeriAdmiral", "AegisOfTheSea", 2493,
-            Stat.ColdDamageTakenPlusPct, -5, radius: 30);
+            Stat.ColdDamageTakenPlusPct, -5, radius: 30) with { AffectsSource = false };
         var impale = FromTemplate("AzmeriSwordAttackImpaleChance", "DancingSwordImpaleChance", 2406,
             Stat.AttacksImpaleOnHitPctChance, 20);
         var impaleEffect = FromTemplate("AzmeriSwordImpaleEffect", "DancingSwordImpaleEffect", 2404,
             Stat.ImpaleDebuffEffectPlusPct, 30);
-        var onslaught = new PlayerMinions.Aura(ForestWarriorOnslaught, 215, 60, [(Stat.CurrentlyHasOnslaught, 1)])
-        { SharesWithAllies = true, BuffValues = [20, 20, 20] };
+        int onslaughtRadius = 60;
+        uint[] onslaughtValues = [20, 20, 20];
+        foreach (var template in templates)
+        {
+            if (template.Text("Id") != "AzmeriVikingOnslaught") continue;
+            var values = template.Ints("Buff_StatValues");
+            if (values.Length > 0) onslaughtValues = [.. values.Select(v => unchecked((uint)v))];
+            if (template.Int("AuraRadius") is > 0 and var r) onslaughtRadius = r;
+            break;
+        }
+        var onslaught = new PlayerMinions.Aura(ForestWarriorOnslaught, 215, onslaughtRadius, [(Stat.CurrentlyHasOnslaught, 1)])
+        { SharesWithAllies = true, BuffValues = onslaughtValues };
         SpectrePassiveAurasByVariety = new()
         {
             [10221] = [painArtist], [10222] = [painArtist], [10236] = [spirit],
@@ -65,13 +84,22 @@ public static partial class Game
 
     static void UpdateSpectreOnslaught(Player player)
     {
-        if (SharedMinionAurasReaching(player, player.Id).Any(aura => aura.EffectId == ForestWarriorOnslaught))
-            SpectreOnslaughtPlayers.AddOrUpdate(player, ReceivedSpectreOnslaught);
+        if (player.Frames.Area is { } area && !InTown(player)
+            && SharedMinionAurasReaching(player, player.Id).Any(aura => aura.EffectId == ForestWarriorOnslaught))
+            SpectreOnslaughtPlayers.AddOrUpdate(player, area);
         else SpectreOnslaughtPlayers.Remove(player);
     }
 
+    static void ClearSpectreOnslaught(Player player)
+    {
+        if (SpectreOnslaughtPlayers.Remove(player))
+            MarkPlayerStats(player, PlayerStatStep.Onslaught);
+    }
+
     static bool HasSpectreOnslaught(Player player) =>
-        player.PlayerLife > 0 && SpectreOnslaughtPlayers.TryGetValue(player, out _);
+        player.PlayerLife > 0 && !InTown(player)
+        && SpectreOnslaughtPlayers.TryGetValue(player, out var area)
+        && ReferenceEquals(area, player.Frames.Area);
 
     static IEnumerable<UtilityFlasks.Source> SpectreOnslaughtSources(Player player, Func<uint, int> character) =>
         HasSpectreOnslaught(player) && ItemsFor(player).Onslaught is { } onslaught

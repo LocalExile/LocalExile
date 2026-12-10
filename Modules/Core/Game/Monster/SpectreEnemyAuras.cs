@@ -1,6 +1,6 @@
 public static partial class Game
 {
-    const int BloodDemonPrideEffect = 10687;
+    const int BloodDemonPrideEffect = 10687, DarkReaperAuraRadius = 60;
     const ushort DarkReaperRegenerationBuff = 2083;
 
     sealed class SpectreEnemyAura(Player owner, GolemState.Golem source, ushort row, int min, int max)
@@ -31,23 +31,34 @@ public static partial class Game
         if (fighter.Definition.Kind != "Spectre" || ability.Effect != BloodDemonPrideEffect) return false;
         int min = GolemStat(ability.Stats, Stat.PhysicalDamageAuraNearbyEnemiesPhysicalDamageTakenPlusPct);
         int max = GolemStat(ability.Stats, Stat.PhysicalDamageAuraNearbyEnemiesPhysicalDamageTakenPlusPctMax);
-        int radius = AuraCatalog.BaseRadius + AuraCatalog.BaseRadius
-            * GolemStat(ability.Stats, Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100;
+        int radius = Math.Max(0, AuraCatalog.BaseRadius + AuraCatalog.BaseRadius
+            * GolemStat(ability.Stats, Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100);
         if (min > 0) PublishSpectreEnemyAura(player, fighter, AuraCatalog.PrideBuffRow, radius, min, Math.Max(min, max), now);
         return true;
     }
 
-    static void SyncDarkReaperAura(Player player, GolemState.Golem fighter, double now)
+    static void SyncSpectreEnemyAuras(Player player, GolemState.Golem fighter, double now)
     {
-        if (fighter.Monster.Variety?.Row is not (10244 or 10245) || SpectreEnemyEmitters.TryGetValue(fighter, out _)) return;
+        if (SpectreEnemyEmitters.TryGetValue(fighter, out var active))
+        {
+            if (!SpectreEnemyAuraActive(active) || InTown(player))
+                ClearSpectreEnemyAura(player, fighter);
+            return;
+        }
+        if (fighter.Monster.Variety?.Row is not (10244 or 10245)
+            || player.PlayerLife == 0 || player.Closed || player.LeavingArea || InTown(player)
+            || fighter.Monster.Dead || fighter.Monster.Life == 0 || !GolemCurrent(player, fighter))
+            return;
         int reduction = fighter.Monster.Effects[Stat.LifeMasteryNearbyEnemyLifeRegenerationRatePlusPct];
         if (reduction < 0)
-            PublishSpectreEnemyAura(player, fighter, DarkReaperRegenerationBuff, AuraCatalog.BaseRadius, reduction, reduction, now);
+            PublishSpectreEnemyAura(player, fighter, DarkReaperRegenerationBuff, DarkReaperAuraRadius, reduction, reduction, now);
     }
 
     static void PublishSpectreEnemyAura(Player owner, GolemState.Golem source, ushort row, int radius, int min, int max, double now)
     {
-        if (owner.Frames.Area is null || SpectreEnemyEmitters.TryGetValue(source, out _)) return;
+        if (owner.Frames.Area is null || owner.PlayerLife == 0 || owner.Closed || owner.LeavingArea || InTown(owner)
+            || source.Monster.Dead || source.Monster.Life == 0 || !GolemCurrent(owner, source)
+            || SpectreEnemyEmitters.TryGetValue(source, out _)) return;
         int areaPct = source.Monster.Effects[Stat.BaseSkillAreaOfEffectPlusPct] + source.Monster.Effects[Stat.BaseAuraAreaOfEffectPlusPct];
         radius = (int)Math.Round(radius * Math.Sqrt(Math.Max(0, 1 + areaPct / 100d)));
         var aura = new SpectreEnemyAura(owner, source, row, min, max);
@@ -111,7 +122,7 @@ public static partial class Game
                     if (emitter.PublishedSpectreBuffs is { } buffs)
                         foreach (var (recipient, row) in buffs) area.Buffs.Clear(recipient, row, id);
             });
-        RetireSpectreOvercharges();
+        RetireSpectreOvercharges(InArea);
 
         static void InArea(GameArea area, Action clear)
         {
