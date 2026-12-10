@@ -597,8 +597,16 @@ public static partial class KingInMists
             if (exit is null) return;
             foreach (var traveller in travellers)
             {
-                if (AvailableIn(traveller, instance)) _ = ReturnMazeTraveller(traveller, instance, exit);
-                else if (ReferenceEquals(traveller.Instance, instance)) _ = ClearAffliction(traveller, exit);
+                if (!ReferenceEquals(traveller.Instance, instance)) continue;
+                _ = ClearAffliction(traveller, exit);
+                if (!AvailableIn(traveller, instance)) continue;
+
+                // The retiring module cannot finish the delayed fade after its area timers have been cancelled.
+                var (x, y) = exit.Portal.TeleportTo!.Value;
+                Interlocked.Increment(ref traveller.ActionCount);
+                traveller.Walk.Teleport(x, y, world.Time);
+                world.Delta.Add(traveller.Id, InstanceProtocol.Teleport(traveller.Id, x, y),
+                    $"0x01b7 player returned from the King's maze on module unload to ({x}, {y})");
             }
         }
         if (area.Driven && !area.Owned) area.Defer(Retire);
