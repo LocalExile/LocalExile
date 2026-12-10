@@ -58,6 +58,14 @@ public sealed class MonsterCatalog
         public bool? SlowAnimationsGoToIdle { get; init; }
         /// <summary>The row's HASH16: the key the client's MonsterVarieties table and the statue task use.</summary>
         public ushort Hash16 { get; init; }
+        /// <summary>For an overlay that re-uses another variety's rig (a re-skin a client mod appends): that variety's
+        /// Id, whose extracted animation timing (take-hit, corpse, emerge, contact, melee and stance clips) this one
+        /// uses. See <see cref="TimingId"/>. Null: its own Id. Use the stock variety's <c>Id</c> as the catalog returns
+        /// it (the timing tables match it exactly); another re-skin, or a <c>TimingFrom</c> on an Id another re-skin
+        /// already borrows from, is rejected. Only <see cref="RegisterOverlay"/> honours it (the timing tables are
+        /// process-wide); an instance <see cref="Register"/> ignores it. Monsters already spawned from the overlay lose
+        /// the borrowed timing when it is released (the mod unloads).</summary>
+        public string? TimingFrom { get; init; }
         /// <summary>
         /// The row's movement speed roll range in percent: the two unnamed i32 columns before the f32 that precedes
         /// AilmentThreshold (<c>__col75</c>, <c>__col76</c>; (0, 0) for most rows, (−5, 5) for the Goatmen, (−10, 10)
@@ -134,7 +142,7 @@ public sealed class MonsterCatalog
     /// row (the monster then just does not flinch). A clip without a length (a file from before "lengths") has 0 s, so
     /// the 0.4 s minimum applies.
     /// </summary>
-    public IReadOnlyList<HitAnimation> TakeHit(string id) => _takeHit.GetValueOrDefault(id) ?? [];
+    public IReadOnlyList<HitAnimation> TakeHit(string id) => _takeHit.GetValueOrDefault(TimingId(id)) ?? [];
 
     /// <summary>Nothing left to build: the constructor reads the life tables and the take-hit animations. Kept for the game
     /// module's startup warm-up.</summary>
@@ -145,13 +153,13 @@ public sealed class MonsterCatalog
     /// remove_collidability event; client.db's monster_takehit death_unblock), null when it has none: the client then
     /// clears the body with the death itself. 150 without the table (most varieties' value).
     /// </summary>
-    public int? CorpseUnblockMs(string id) => _corpse is { } known ? known.GetValueOrDefault(id) : 150;
+    public int? CorpseUnblockMs(string id) => _corpse is { } known ? known.GetValueOrDefault(TimingId(id)) : 150;
 
     private readonly Dictionary<string, int?>? _corpse;
 
     /// <summary>The variety's DeathFromDegen clip clears the body at another time than its Death clip (client.db's
     /// monster_takehit death_unblockByKind_DeathFromDegen: five Faridun Flesh Hulks, 166 ms against 150).</summary>
-    public bool DegenDeathClipDiffers(string id) => _degenDeath.Contains(id);
+    public bool DegenDeathClipDiffers(string id) => _degenDeath.Contains(TimingId(id));
 
     private readonly HashSet<string> _degenDeath;
 
@@ -566,13 +574,78 @@ public sealed class MonsterCatalog
         ArgumentException.ThrowIfNullOrWhiteSpace(owner);
         ValidateOverlay(variety);
         long id = Interlocked.Increment(ref _sharedNextId);
+        // Alias first: a spawn that sees the new variety must also see its timing. Mods load one at a time; two
+        // threads registering the same Id at once may disagree on which overlay and which timing win.
+        var dropAlias = AddTimingAlias(variety);
         ImmutableInterlocked.Update(ref _sharedOverlays, list => list.Add(new(id, owner, variety)));
         Interlocked.Increment(ref _sharedRevision);
         return GameEventOwners.Own(owner, new Undo(() =>
         {
             if (ImmutableInterlocked.Update(ref _sharedOverlays, list => list.RemoveAll(e => e.Id == id)))
                 Interlocked.Increment(ref _sharedRevision);
+            dropAlias();
         }));
+    }
+
+    sealed record TimingAlias(long Key, string Id, string? From);
+
+    static ImmutableArray<TimingAlias> _timingAliasList = [];
+    static ImmutableDictionary<string, string> _timingAliases = ImmutableDictionary<string, string>.Empty;
+    static long _timingAliasNextKey;
+    static readonly Lock _timingAliasLock = new();
+
+    /// <summary>
+    /// The variety Id whose extracted animation timing <paramref name="id"/> uses: the
+    /// <see cref="Variety.TimingFrom"/> of the latest <see cref="RegisterOverlay"/> with that Id (the exact Id,
+    /// case-insensitive), else
+    /// <paramref name="id"/> itself (also when that latest overlay sets no TimingFrom). One step only: name a variety
+    /// that has the timing (a stock one), not another alias. Every lookup of the generated timing tables
+    /// (monster_takehit, monster_contacts, monster_contact_clips, monster_melee_clocks, monster_stances, emerge clips)
+    /// goes through it. Boss, quest and map roles stay on the Id.
+    /// </summary>
+    public static string TimingId(string id)
+    {
+        var map = Volatile.Read(ref _timingAliases);
+        return map.IsEmpty ? id : map.GetValueOrDefault(id, id);
+    }
+
+    static Action AddTimingAlias(Variety variety)
+    {
+        // Every shared registration is recorded (From null = its own timing) so the latest one with an Id decides.
+        string? from = variety.TimingFrom is { Length: > 0 } f
+            && !string.Equals(f, variety.Id, StringComparison.OrdinalIgnoreCase) ? f : null;
+        long key;
+        lock (_timingAliasLock)
+        {
+            // One step only: an alias of an alias would silently give the copy no timing.
+            // The list, not the map: a later overlay without TimingFrom only hides an alias until it unloads.
+            if (from is not null
+                && _timingAliasList.Any(e => e.From is not null && string.Equals(e.Id, from, StringComparison.OrdinalIgnoreCase)))
+                throw new ArgumentException($"TimingFrom '{from}' is itself a re-skin; name the stock variety it copies.", nameof(variety));
+            if (from is not null
+                && _timingAliasList.FirstOrDefault(e => string.Equals(e.From, variety.Id, StringComparison.OrdinalIgnoreCase)) is { } borrower)
+                throw new ArgumentException($"'{borrower.Id}' already borrows timing from '{variety.Id}', so it cannot borrow in turn.", nameof(variety));
+            key = ++_timingAliasNextKey;
+            _timingAliasList = _timingAliasList.Add(new(key, variety.Id, from));
+            RebuildTimingAliases();
+        }
+        return () =>
+        {
+            lock (_timingAliasLock)
+            {
+                _timingAliasList = _timingAliasList.RemoveAll(e => e.Key == key);
+                RebuildTimingAliases();
+            }
+        };
+    }
+
+    static void RebuildTimingAliases()
+    {
+        var map = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var e in _timingAliasList)
+            if (e.From is null) map.Remove(e.Id);
+            else map[e.Id] = e.From;
+        Volatile.Write(ref _timingAliases, map.ToImmutable());
     }
 
     /// <summary>Registers a runtime <see cref="Variety"/> overlay on this <see cref="MonsterCatalog"/> instance until

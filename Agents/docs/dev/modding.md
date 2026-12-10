@@ -235,6 +235,19 @@ Switches are plain Gateway members, held under the owner's id until it unloads:
 | `GameEventOwners.Own(id, disposable)` | anything else the owner wants released when it unloads |
 | `CharacterBuildApi.For(mod).Capture(player)` / `Prepare(player, json)` | capture the admitted record or validate a version-1 native build; the disposable plan expires after five minutes; `plan.Confirm()` accepts once, then the server drains the old connection and atomically replaces build-owned data; unload cancels unaccepted plans |
 
+A client mod (LocalExile-ClientExtender) can append rows to the client's tables. Its merge writes them to
+`Client/Mods/.merged-cache/` with `content-row-map.json`, which says where each one went: `ContentRowMap.Load()` reads
+it (null without the file) and `Find(table, key)` gives the row index and hashes for a patch entry's `key`. A new
+monster is a `MonsterVarieties` row the server must know too: register a `MonsterCatalog.Variety` with that `Row` and
+`Hash16` through `MonsterCatalog.RegisterOverlay(id, variety)` (released when the mod unloads). A re-skin copies its
+stock variety (`stock with { Row = …, Id = …, Name = …, Hash16 = …, TimingFrom = stock.Id }`): `TimingFrom` makes the
+copy use the stock variety's extracted animation timing (hit reactions, emerge, contacts, melee clocks, stances), which
+the generated tables only have under the stock Id; boss, quest and map roles are not copied. `Id` must be a new variety
+Id (reusing a stock one replaces that monster), and `TimingFrom` the stock `Id` exactly as the catalog returns it (a
+re-skin's Id is rejected, and so is a `TimingFrom` on an Id another re-skin already borrows from). Monsters already
+spawned keep the copy but lose the borrowed timing when the mod unloads. LECE's `examples/MonsterReskin.CheckerCorpse`
+(LECE after 1.6.11) has both halves.
+
 A connection (`Player`) is one player in one area; `Program.PlayerOf(conn)` is its `IPlayer` and `Program.WorldOf(conn)`
 its `IPlayerWorld`, both the Gateway's (character, account,
 league, level, area, position, `Tell`, `Send`). An area change is a new connection.

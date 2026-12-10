@@ -1440,7 +1440,7 @@ public sealed class SkillCatalog
     /// by the action's sequence (AnimationVariantSelector). Null without data for the variety or key.</summary>
     public MonsterClipContact? MonsterContact(string varietyId, string animationKey, ushort sequence)
     {
-        if (!_monsterContacts.TryGetValue(varietyId, out var pools) || !pools.TryGetValue(animationKey, out var pool)
+        if (!_monsterContacts.TryGetValue(MonsterCatalog.TimingId(varietyId), out var pools) || !pools.TryGetValue(animationKey, out var pool)
             || pool.Length == 0) return null;
         Span<uint> weights = pool.Length <= 32 ? stackalloc uint[pool.Length] : new uint[pool.Length];
         for (int i = 0; i < pool.Length; i++) weights[i] = (uint)Math.Max(1, pool[i].Weight);
@@ -1454,11 +1454,11 @@ public sealed class SkillCatalog
             ? MonsterContact(varietyId, fallbackAnimationKey, sequence) : null);
 
     /// <summary>Whether <c>monster_contact_clips</c> has extracted animation pools for <paramref name="varietyId"/>.</summary>
-    public bool HasMonsterContacts(string varietyId) => _monsterContacts.ContainsKey(varietyId);
+    public bool HasMonsterContacts(string varietyId) => _monsterContacts.ContainsKey(MonsterCatalog.TimingId(varietyId));
 
     /// <summary>A variety's whole pool for an animation key (every clip the selector may pick), or null.</summary>
     public MonsterClipContact[]? MonsterContactPool(string varietyId, string animationKey) =>
-        _monsterContacts.TryGetValue(varietyId, out var pools) && pools.TryGetValue(animationKey, out var pool) ? pool : null;
+        _monsterContacts.TryGetValue(MonsterCatalog.TimingId(varietyId), out var pools) && pools.TryGetValue(animationKey, out var pool) ? pool : null;
 
     private readonly Dictionary<string, Dictionary<string, MonsterClipContact[]>> _monsterContacts;
 
@@ -1466,7 +1466,7 @@ public sealed class SkillCatalog
     /// and boss contact corpus. Null when that separate metadata has not been extracted.</summary>
     public MonsterClipContact? MeleeClock(string varietyId, ushort sequence)
     {
-        if (!_monsterMeleeClocks.TryGetValue(varietyId, out var pool) || pool.Length == 0) return null;
+        if (!_monsterMeleeClocks.TryGetValue(MonsterCatalog.TimingId(varietyId), out var pool) || pool.Length == 0) return null;
         Span<uint> weights = pool.Length <= 32 ? stackalloc uint[pool.Length] : new uint[pool.Length];
         weights.Fill(1);
         return pool[AnimationVariantSelector.Select(sequence, weights)];
