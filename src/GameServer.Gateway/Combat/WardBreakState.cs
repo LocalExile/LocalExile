@@ -54,18 +54,25 @@ public sealed class WardBreakState
         Changed?.Invoke();
     }
 
+    static readonly string[] StunRecoveryRateInputs = ["max_life", "percent"];
+    static readonly string[] IntegratedRecoveryInputs = ["now", "until", "last_at", "rate"];
+
     // LocalExile v1: another accepted stun refreshes this one-second recovery, without stacking rates.
     public void Stunned(double now, uint maximumLife, int percent)
     {
         Integrate(now);
         recoveryAt = now; recoveryUntil = now + 1;
-        recoveryPerSecond = maximumLife * Math.Max(0d, percent) / 100;
+        double rate = maximumLife * Math.Max(0d, percent) / 100;
+        if (Quantities.HasOverrides) rate = Quantities.OfDouble("ward_break_stun_recovery_per_second", rate, StunRecoveryRateInputs, [maximumLife, percent]);
+        recoveryPerSecond = rate;
         Changed?.Invoke();
     }
 
     void Integrate(double now)
     {
-        pendingRecovery += Math.Max(0, Math.Min(now, recoveryUntil) - recoveryAt) * recoveryPerSecond;
+        double gained = Math.Max(0, Math.Min(now, recoveryUntil) - recoveryAt) * recoveryPerSecond;
+        if (Quantities.HasOverrides) gained = Quantities.OfDouble("ward_break_integrated_recovery", gained, IntegratedRecoveryInputs, [now, recoveryUntil, recoveryAt, recoveryPerSecond]);
+        pendingRecovery += gained;
         recoveryAt = Math.Max(recoveryAt, now);
     }
 

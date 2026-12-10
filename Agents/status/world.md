@@ -332,6 +332,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Checked live 2026-11-03: the class chosen there stays after a relog.
   Cruel (C→S 0x212 = 2) requires level 40, Normal completion and the three Act 6–7 trials. The door and destination
   are per player, and the run keeps the selected day. In both, defeating Izaro in the last arena unlocks the font and its two points.
+  Eternal with Tribute, Gift or Dedication to the Goddess (C→S 0x212 = its LabyrinthBonusItems row + 1 in the high
+  nibble, tier 4 in the low one) opens the door and takes that item. The run is played at the row's AreaLevel (83:
+  0x1d, monsters, drops, Izaro, his chests); Fortune draws Izaro's Treasure from chest tier 5, Opportunity adds 6
+  Divine Font uses and Potential adds the corrupted gem crafts (client Mods and LabyrinthCraftOptions). Not yet
+  checked live.
   Checked live 2026-11-19: the three plaques, all three fights, the return portal and the points after a relog.
   Izaro's three Aspirant's Trials: the corridor's gate opens when used (his prefight line), he rises on the elevator
   with the day's weapon as the player comes into the arena (the mechanic's line) and the arena's doors shut; his life
@@ -434,6 +439,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   A stabilising Breach that releases its boss plays the hand's draw-in effect (robot-checked).
   Ailith's Freeze Pulse freezes for 3 s (ESTIMATED; Hinder not modelled; robot-checked on Hiveborn).
   Flesh of Xesht makes a Breach unique its alternate form, keeping sockets, links and enchants (robot-checked).
+  3.29: the Genesis Tree stays open when clicked from afar, so Wombgifts birth from there (not checked in the client).
 
 - Vaal side areas: rolled side areas get a real entrance from the parent's kept `sidearea` node at `parentLevel + 1`,
   Domain-5 corrupted area mods, a Vaal Vessel chest, co-op shared instance entry, and a return gate to the origin

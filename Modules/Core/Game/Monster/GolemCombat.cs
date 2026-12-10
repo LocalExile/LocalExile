@@ -1166,11 +1166,6 @@ public static partial class Game
                 && RandomRolls.Chance(GolemStat(g.Own, Stat.VoidSpawnWitheredOnHitChancePct), 100, random))
                 ApplyWitherStacksLocked(target, 1, WitherDurationSeconds(
                     GolemStat(g.Own, Stat.VoidSpawnWitheredBaseDurationMs) / 1000d, Golem), Golem, now, source: null, random);
-            if (RandomRolls.Chance(Golem(Stat.CoverInAshOnHitPct), 100, random))
-            {
-                target.CoveredInAshUntil = Math.Max(target.CoveredInAshUntil, now + HitDebuffSeconds);
-                target.PresentationChanged?.Invoke();
-            }
             if (Golem(Stat.CoverInFrostOnHitPct) is > 0 and var frostChance && RandomRolls.Chance(frostChance, 100, random))
             {
                 target.CoveredInFrostUntil = Math.Max(target.CoveredInFrostUntil, now + HitDebuffSeconds / target.RecipientDebuffRate);

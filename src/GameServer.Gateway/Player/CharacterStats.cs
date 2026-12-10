@@ -216,8 +216,42 @@ public static class CharacterStats
     public static (int Strength, int Dexterity, int Intelligence) Attributes(Func<uint, int> get)
         => AttributeModifiers.From(get).Flat;
 
-    static int Percent(int value, int percent) =>
-        percent == 0 ? value : (int)Math.Floor(value * (100 + percent) / 100.0);
+    static readonly string[] s_charPercentFlooredInputs = ["value", "percent"];
+    static readonly string[] s_characterSuppressionChanceCappedInputs = ["uncapped", "converted"];
+    static readonly string[] s_characterSpellDodgeChanceInputs = ["base_dodge", "uncapped", "converted"];
+    static readonly string[] s_charStrengthLifeGrantInputs = ["strength", "suppressed"];
+    static readonly string[] s_charIntelligenceManaGrantInputs = ["intel", "suppressed"];
+    static readonly string[] s_charLifeMoreFactorInputs = ["more_pct"];
+    static readonly string[] s_maximumLifeInputs = ["base", "level", "strength", "no_life_from_strength", "flat", "increased", "more", "to_energy_shield", "chaos_inoculation"];
+    static readonly string[] s_maximumManaInputs = ["base", "level", "intelligence", "no_mana_from_intelligence", "flat", "increased"];
+    static readonly string[] s_accuracyRatingBaseInputs = ["level", "per_level_extra", "dexterity", "no_dexterity_bonuses", "dexterity_triple", "flat", "from_intelligence", "from_strength"];
+    static readonly string[] s_defenceScaledInputs = ["basis", "increased"];
+    static readonly string[] s_characterDefenceMoreScaledInputs = ["value", "more_pct"];
+    static readonly string[] s_charRatingRoundedInputs = ["value"];
+    static readonly string[] s_charEvasionIntPctInputs = ["per_10_int", "intel"];
+    static readonly string[] s_evasionFromDexInputs = ["attribute", "none"];
+    static readonly string[] s_evasionRatingBaseInputs = ["flat", "per_ten_life", "life"];
+    static readonly string[] s_esFromIntInputs = ["attribute", "none"];
+    static readonly string[] s_charEsStrPctInputs = ["per_10_str", "str"];
+    static readonly string[] s_lifeToEnergyShieldInputs = ["flat_life", "conversion", "life_increased", "energy_shield_increased", "life_more", "chaos_inoculation"];
+    static readonly string[] s_charWardTermInputs = ["basis", "ward_inc", "added_inc"];
+    static readonly string[] s_characterWardFinalInputs = ["ward_total", "more_pct"];
+    static readonly string[] s_maximumResistanceInputs = ["bonus"];
+    static readonly string[] s_maximumBlockChanceInputs = ["bonus"];
+    static readonly string[] s_maximumSpellBlockChanceInputs = ["bonus"];
+    static readonly string[] s_characterVersatileMaxBlockInputs = ["max_block", "versatile"];
+    static readonly string[] s_characterAttackSpeedWithAccuracyInputs = ["base_pct", "accuracy", "per_150_acc"];
+    static readonly string[] s_meleePhysFromStrInputs = ["attribute", "none"];
+    static readonly string[] s_characterSuppressionFromDexInputs = ["base_chance", "dex", "per_15_dex"];
+    static readonly string[] s_characterSuppressionEffectInputs = ["bonus"];
+    static readonly string[] s_attackSpeedCombinedPctInputs = ["increased", "more"];
+
+    static int Percent(int value, int percent)
+    {
+        int code = percent == 0 ? value : (int)Math.Floor(value * (100 + percent) / 100.0);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Math.Floor(Quantities.OfDouble("char_percent_floored", code, s_charPercentFlooredInputs, [value, percent])), int.MinValue, int.MaxValue);
+    }
 
     /// <summary>
     /// Resolve ordinary attributes from the whole class/flat bucket and additive typed/all increases. Pools and
@@ -236,16 +270,27 @@ public static class CharacterStats
     /// <summary>Spell Suppression chance with the conditional passives whose condition holds now (on full life, moving,
     /// hit an enemy recently, on full energy shield), bounded to 0..100% after every active source is added.</summary>
     public static int SuppressionChance(Pools p, bool fullLife, bool moving, bool hitRecently,
-        bool fullEnergyShield = false) =>
-        p.ConvertSuppressionToSpellDodge ? 0 : (int)Math.Clamp(
-            UncappedSuppressionChance(p, fullLife, moving, hitRecently, fullEnergyShield), 0L, DamageModel.SpellSuppressionChanceCap);
+        bool fullEnergyShield = false)
+    {
+        bool hasOverrides = Quantities.HasOverrides;
+        long uncapped = !p.ConvertSuppressionToSpellDodge || hasOverrides
+            ? UncappedSuppressionChance(p, fullLife, moving, hitRecently, fullEnergyShield) : 0;
+        int code = p.ConvertSuppressionToSpellDodge ? 0 : (int)Math.Clamp(uncapped, 0L, DamageModel.SpellSuppressionChanceCap);
+        return !hasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("character_suppression_chance_capped", code, s_characterSuppressionChanceCappedInputs,
+                [uncapped, p.ConvertSuppressionToSpellDodge ? 1m : 0m]), 0m, int.MaxValue);
+    }
 
     public static int SpellDodgeChance(Pools p, bool fullLife, bool moving, bool hitRecently, bool fullEnergyShield = false)
     {
-        long chance = p.BaseSpellDodgeChance;
-        if (p.ConvertSuppressionToSpellDodge)
-            chance += (long)Math.Floor(UncappedSuppressionChance(p, fullLife, moving, hitRecently, fullEnergyShield) / 2d);
-        return (int)Math.Clamp(chance, 0L, DamageModel.SpellDodgeChanceCap);
+        bool hasOverrides = Quantities.HasOverrides;
+        long uncapped = p.ConvertSuppressionToSpellDodge || hasOverrides
+            ? UncappedSuppressionChance(p, fullLife, moving, hitRecently, fullEnergyShield) : 0;
+        long chance = p.BaseSpellDodgeChance + (p.ConvertSuppressionToSpellDodge ? (long)Math.Floor(uncapped / 2d) : 0);
+        int code = (int)Math.Clamp(chance, 0L, DamageModel.SpellDodgeChanceCap);
+        return !hasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("character_spell_dodge_chance", code, s_characterSpellDodgeChanceInputs,
+                [p.BaseSpellDodgeChance, uncapped, p.ConvertSuppressionToSpellDodge ? 1m : 0m]), 0m, int.MaxValue);
     }
 
     public static long UncappedSuppressionChance(Pools p, bool fullLife, bool moving, bool hitRecently, bool fullEnergyShield) =>
@@ -272,30 +317,53 @@ public static class CharacterStats
             (long)c.Dexterity + b.Dexterity, (long)c.Intelligence + b.Intelligence);
         // These prohibitions remove only inherent grants. Final attributes still supply item group terms and
         // requirements; narrow and broad flags suppress their shared contribution once.
+        bool hasOverrides = Quantities.HasOverrides;
         int strengthLife = b.NoLifeFromStrength || b.NoStrengthBonuses ? 0 : str / 2;
+        if (hasOverrides)
+            strengthLife = (int)Math.Clamp(Quantities.Of("char_strength_life_grant", strengthLife, s_charStrengthLifeGrantInputs,
+                [str, b.NoLifeFromStrength || b.NoStrengthBonuses ? 1m : 0m]), int.MinValue, int.MaxValue);
         int intelligenceMana = b.NoManaFromIntelligence || b.NoIntelligenceBonuses ? 0 : intel / 2;
+        if (hasOverrides)
+            intelligenceMana = (int)Math.Clamp(Quantities.Of("char_intelligence_mana_grant", intelligenceMana, s_charIntelligenceManaGrantInputs,
+                [intel, b.NoManaFromIntelligence || b.NoIntelligenceBonuses ? 1m : 0m]), int.MinValue, int.MaxValue);
         // Complete attribute groups and signed per-level additions join the flat bucket after final attributes.
         // Preserve the existing floor projection; pinned PoB's final pool round is a separate parity question.
         // Equipment ES-to-Life conversion can supply a large flat value. Keep the signed panel stat representable.
-        decimal flatLife = c.BaseMaxLife + 12m * level + strengthLife + b.Life
-            + LifeManaPoolSources.AdditionalLife(level, dex, intel, b);
-        long flatMana = c.BaseMaxMana + 6L * level + intelligenceMana + b.Mana
-            + LifeManaPoolSources.AdditionalMana(level, intel, b);
+        decimal extraLife = (decimal)b.Life + LifeManaPoolSources.AdditionalLife(level, dex, intel, b);
+        decimal flatLife = c.BaseMaxLife + 12m * level + strengthLife + extraLife;
+        long extraMana = (long)b.Mana + LifeManaPoolSources.AdditionalMana(level, intel, b);
+        long flatMana = c.BaseMaxMana + 6L * level + intelligenceMana + extraMana;
         int lifeConversion = Math.Clamp(b.LifeToEnergyShieldPct, 0, 100);
         decimal lifeMore = Math.Max(0m, 100m + b.LifeMorePct) / 100m;
+        if (hasOverrides)
+            lifeMore = Quantities.Of("char_life_more_factor", lifeMore, s_charLifeMoreFactorInputs, [b.LifeMorePct]);
         uint ordinaryLife = (uint)Math.Clamp(decimal.Floor(flatLife
             * (100m + b.LifePct) / 100m * lifeMore * (100 - lifeConversion) / 100m), 1m, int.MaxValue);
         uint life = b.ChaosInoculation ? 1u : ordinaryLife;
+        if (hasOverrides)
+            life = (uint)Math.Clamp(Quantities.Of("maximum_life", life, s_maximumLifeInputs,
+                [c.BaseMaxLife, level, str, b.NoLifeFromStrength || b.NoStrengthBonuses ? 1m : 0m,
+                    extraLife, b.LifePct, b.LifeMorePct, b.LifeToEnergyShieldPct, b.ChaosInoculation ? 1m : 0m]),
+                1m, int.MaxValue);
         int manaPct = ActorScale.Saturate((long)b.ManaPct + (b.ManaStrengthDivisor > 0 ? str / b.ManaStrengthDivisor : 0));
         uint mana = b.ManaPerFourStrength == 0
             ? (uint)Math.Clamp(decimal.Floor(flatMana * (100m + manaPct) / 100m), 0m, int.MaxValue)
             : StrengthMana.Maximum(flatMana, str, b.ManaPerFourStrength, manaPct);
+        if (hasOverrides && b.ManaPerFourStrength == 0)
+            mana = (uint)Math.Clamp(Quantities.Of("maximum_mana", mana, s_maximumManaInputs,
+                [c.BaseMaxMana, level, intel, b.NoManaFromIntelligence || b.NoIntelligenceBonuses ? 1m : 0m, extraMana, manaPct]),
+                0m, int.MaxValue);
         // PoB CalcOffence: accuracy = floor(base * (1 + increased / 100)) with no more multiplier modelled. The
         // Accuracy Mastery can replace the 2 per level and 2 per dexterity, and add Accuracy equal to Intelligence.
         long accuracyPerLevel = 2L + b.AccuracyPerLevel;
         int accuracyPerDex = b.NoDexterityBonuses ? 0 : b.DexterityAccuracyTriple ? 3 : 2;
-        long accuracyBase = accuracyPerLevel * level + (long)accuracyPerDex * dex + b.Accuracy
-            + (b.AccuracyEqualsIntelligence ? intel : 0) + (long)str * b.AccuracyFromStrengthPct / 100;
+        long accuracyFromInt = b.AccuracyEqualsIntelligence ? intel : 0;
+        long accuracyFromStr = (long)str * b.AccuracyFromStrengthPct / 100;
+        long accuracyBase = accuracyPerLevel * level + (long)accuracyPerDex * dex + b.Accuracy + accuracyFromInt + accuracyFromStr;
+        if (hasOverrides)
+            accuracyBase = (long)Math.Clamp(Quantities.Of("accuracy_rating_base", accuracyBase, s_accuracyRatingBaseInputs,
+                [level, b.AccuracyPerLevel, dex, b.NoDexterityBonuses ? 1m : 0m, b.DexterityAccuracyTriple ? 1m : 0m,
+                    b.Accuracy, accuracyFromInt, accuracyFromStr]), long.MinValue, long.MaxValue);
         int accuracy = (resolveAccuracy ?? AccuracyRating.Calculate)(accuracyBase, b.AccuracyPct);
         // PoB CalcDefence: armour and evasion are flat defences raised by their increased modifiers. Evasion keeps the
         // character's 15 base and gains 1% per 5 dexterity; armour has no base outside items and passives. The
@@ -318,7 +386,12 @@ public static class CharacterStats
                 : b.DoubleBodyDefences ? 2m : 1m;
             decimal fromExtra = Math.Max(0m, extraSlot);
             decimal fromBoth = Math.Clamp(overlap, 0m, Math.Min(fromSlot, fromExtra));
-            decimal Scale(decimal basis, long added = 0) => basis * Math.Max(0m, 100m + increase + added) / 100m;
+            decimal Scale(decimal basis, long added = 0)
+            {
+                decimal code = basis * Math.Max(0m, 100m + increase + added) / 100m;
+                return !hasOverrides ? code
+                    : Quantities.Of("defence_scaled", code, s_defenceScaledInputs, [basis, (decimal)increase + added]);
+            }
             return Scale(Math.Max(0m, total - fromShield - fromBody - fromSlot - fromExtra + fromBoth))
                 + (b.NoShieldDefences ? 0m : Scale(fromShield, shieldIncrease))
                 + Scale(fromBody, bodyIncrease) * bodyFactor
@@ -329,20 +402,37 @@ public static class CharacterStats
         decimal More(decimal value, decimal increase)
         {
             decimal factor = Math.Max(0m, 100m + increase) / 100m;
-            return factor > 1m && value > decimal.MaxValue / factor ? decimal.MaxValue : value * factor;
+            decimal code = factor > 1m && value > decimal.MaxValue / factor ? decimal.MaxValue : value * factor;
+            return !hasOverrides ? code
+                : Quantities.Of("character_defence_more_scaled", code, s_characterDefenceMoreScaledInputs, [value, increase]);
         }
-        int Rating(decimal value) => (int)Math.Clamp(Math.Round(value, MidpointRounding.AwayFromZero), 0m, int.MaxValue);
+        int Rating(decimal value)
+        {
+            int code = (int)Math.Clamp(Math.Round(value, MidpointRounding.AwayFromZero), 0m, int.MaxValue);
+            return !hasOverrides ? code
+                : (int)Math.Clamp(Quantities.Of("char_rating_rounded", code, s_charRatingRoundedInputs, [value]), 0m, int.MaxValue);
+        }
         decimal armourValue = More(More(Increased(b.Armour, b.ShieldArmour, b.BodyArmour, armourPct,
             (long)b.ShieldArmourPct + b.SharedShieldDefencesPct, b.BodyArmourPct, bodyAsArmour: true,
             b.GlovesBootsArmour, b.GlovesBootsArmourPct,
             b.HelmetGlovesArmour, b.HelmetGlovesArmourPct, b.GlovesArmour), b.ArmourMorePct), b.ExtraDefenceMorePct);
         // These item coefficients use complete groups of final production attributes. They join ordinary INC,
         // before slot increases/MORE; Iron Reflexes retains this item term while excluding inherent Dexterity.
-        long ordinaryEvasionPct = (long)b.EvasionPct + b.ColdOvercapEvasionPct
-            + (long)b.EvasionPctPerTenIntelligence * (intel / 10);
-        long totalEvasionPct = (b.NoDexterityBonuses || b.NoDexterityEvasion ? 0L : dex / 5L) + ordinaryEvasionPct;
+        long evasionIntPct = (long)b.EvasionPctPerTenIntelligence * (intel / 10);
+        if (hasOverrides)
+            evasionIntPct = (long)Math.Clamp(Quantities.Of("char_evasion_int_pct", evasionIntPct, s_charEvasionIntPctInputs,
+                [b.EvasionPctPerTenIntelligence, intel]), long.MinValue, long.MaxValue);
+        long ordinaryEvasionPct = (long)b.EvasionPct + b.ColdOvercapEvasionPct + evasionIntPct;
+        long evasionDexPct = b.NoDexterityBonuses || b.NoDexterityEvasion ? 0L : dex / 5L;
+        if (hasOverrides)
+            evasionDexPct = (long)Math.Clamp(Quantities.Of("evasion_rating_+%_from_dexterity", evasionDexPct, s_evasionFromDexInputs,
+                [dex, b.NoDexterityBonuses || b.NoDexterityEvasion ? 1m : 0m]), long.MinValue, long.MaxValue);
+        long totalEvasionPct = evasionDexPct + ordinaryEvasionPct;
         int evasionPct = (int)Math.Clamp(totalEvasionPct, int.MinValue, int.MaxValue);
         decimal evasionBase = BaseEvasion + b.Evasion + (long)b.EvasionPerTenMaximumLife * (life / 10);
+        if (hasOverrides)
+            evasionBase = Quantities.Of("evasion_rating_base", evasionBase, s_evasionRatingBaseInputs,
+                [b.Evasion, b.EvasionPerTenMaximumLife, life]);
         decimal evasionValue = More(More(Increased(evasionBase, b.ShieldEvasion, b.BodyEvasion, totalEvasionPct,
             (long)b.ShieldEvasionPct + b.SharedShieldDefencesPct, b.BodyEvasionPct,
             slot: b.HelmetBootsEvasion, slotIncrease: b.HelmetBootsEvasionPct), b.EvasionMorePct), b.ExtraDefenceMorePct);
@@ -386,8 +476,14 @@ public static class CharacterStats
         if (b.NoMana) mana = 0;
         // Native ClientStrings IntelligenceDescription: 10 Intelligence grants 1% increased ES.
         // Pinned PoB CalcPerform applies complete groups after resolving final attributes.
-        long totalEnergyShieldPct = (b.NoIntelligenceBonuses || b.NoEnergyShieldFromIntelligence ? 0L : intel / 10L) + b.EnergyShieldPct
-            + (long)b.EnergyShieldPctPerTenStrength * (str / 10)
+        long esIntPct = b.NoIntelligenceBonuses || b.NoEnergyShieldFromIntelligence ? 0L : intel / 10L;
+        if (hasOverrides)
+            esIntPct = (long)Math.Clamp(Quantities.Of("energy_shield_+%_from_intelligence", esIntPct, s_esFromIntInputs,
+                [intel, b.NoIntelligenceBonuses || b.NoEnergyShieldFromIntelligence ? 1m : 0m]), long.MinValue, long.MaxValue);
+        long esStrPct = (long)b.EnergyShieldPctPerTenStrength * (str / 10);
+        if (hasOverrides)
+            esStrPct = (long)Math.Clamp(Quantities.Of("char_es_str_pct", esStrPct, s_charEsStrPctInputs, [b.EnergyShieldPctPerTenStrength, str]), long.MinValue, long.MaxValue);
+        long totalEnergyShieldPct = esIntPct + b.EnergyShieldPct + esStrPct
             + (b.EnergyShieldStrengthDivisor > 0 ? str / b.EnergyShieldStrengthDivisor : 0);
         long wardIncreased = b.WardPct;
         bool faithguard = b.EnergyShieldAdditiveModifiersInsteadApplyToWard;
@@ -404,14 +500,20 @@ public static class CharacterStats
         decimal convertedShield = lifeConversion == 0 ? 0m : b.ChaosInoculation ? 1m
             : Math.Max(0m, flatLife) * lifeConversion / 100m
                 * Math.Max(0m, 100m + b.LifePct + totalEnergyShieldPct) / 100m * lifeMore;
+        if (hasOverrides)
+            convertedShield = Quantities.Of("life_to_energy_shield", convertedShield, s_lifeToEnergyShieldInputs,
+                [flatLife, lifeConversion, b.LifePct, totalEnergyShieldPct, b.LifeMorePct, b.ChaosInoculation ? 1m : 0m]);
         uint energyShield = b.NoEnergyShield ? 0u : (uint)Rating(Increased(b.EnergyShield, b.ShieldEnergyShield, b.BodyEnergyShield,
             totalEnergyShieldPct,
             faithguard ? 0 : (long)b.ShieldEnergyShieldPct + b.SharedShieldDefencesPct,
             faithguard ? 0 : b.BodyEnergyShieldPct,
             slot: b.HelmetEnergyShield, slotIncrease: faithguard ? 0 : b.HelmetEnergyShieldPct,
             extraSlot: b.GlovesBootsEnergyShield, extraSlotIncrease: faithguard ? 0 : b.GlovesBootsEnergyShieldPct) + convertedShield);
-        decimal WardTerm(decimal basis, long addedIncrease) =>
-            basis <= 0m ? 0m : basis * Math.Max(0m, 100m + wardIncreased + addedIncrease) / 100m;
+        decimal WardTerm(decimal basis, long addedIncrease)
+        {
+            decimal code = basis <= 0m ? 0m : basis * Math.Max(0m, 100m + wardIncreased + addedIncrease) / 100m;
+            return !hasOverrides ? code : Quantities.Of("char_ward_term", code, s_charWardTermInputs, [basis, wardIncreased, addedIncrease]);
+        }
         decimal shieldWard = Math.Max(0m, b.ShieldWard), bodyWard = Math.Max(0m, b.BodyWard),
             helmetWard = Math.Max(0m, b.HelmetWard), glovesBootsWard = Math.Max(0m, b.GlovesBootsWard);
         decimal otherEquipmentWard = Math.Max(0m, b.EquipmentWard - shieldWard - bodyWard - helmetWard - glovesBootsWard);
@@ -422,15 +524,37 @@ public static class CharacterStats
             + WardTerm(helmetWard, (long)b.EquipmentWardPct + (faithguard ? b.HelmetEnergyShieldPct : 0))
             + WardTerm(glovesBootsWard, (long)b.EquipmentWardPct + (faithguard ? b.GlovesBootsEnergyShieldPct : 0));
         uint ward = (uint)Math.Clamp(decimal.Truncate(wardTotal * Math.Max(0m, (100m + b.WardMorePct) / 100m)), 0m, int.MaxValue);
-        int Max(int bonus) => Math.Min(DamageModel.MaxResistCap, DamageModel.DefaultMaxResistance + bonus);
+        if (hasOverrides)
+            ward = (uint)Math.Clamp(Quantities.Of("character_ward_final", ward, s_characterWardFinalInputs, [wardTotal, b.WardMorePct]),
+                0m, int.MaxValue);
+        int Max(int bonus)
+        {
+            int code = Math.Min(DamageModel.MaxResistCap, DamageModel.DefaultMaxResistance + bonus);
+            return !hasOverrides ? code
+                : (int)Math.Clamp(Quantities.Of("maximum_resistance", code, s_maximumResistanceInputs, [bonus]), int.MinValue, int.MaxValue);
+        }
         int maxBlock = Math.Min(DamageModel.BlockChanceCap, DamageModel.DefaultMaxBlockChance + b.BlockChanceMax);
+        if (hasOverrides)
+            maxBlock = (int)Math.Clamp(Quantities.Of("maximum_block_chance", maxBlock, s_maximumBlockChanceInputs, [b.BlockChanceMax]),
+                int.MinValue, int.MaxValue);
         int maxSpellBlock = Math.Min(DamageModel.BlockChanceCap, DamageModel.DefaultMaxSpellBlockChance + b.SpellBlockChanceMax);
+        if (hasOverrides)
+            maxSpellBlock = (int)Math.Clamp(Quantities.Of("maximum_spell_block_chance", maxSpellBlock, s_maximumSpellBlockChanceInputs,
+                [b.SpellBlockChanceMax]), int.MinValue, int.MaxValue);
         // Versatile Combatant: -10% to both maxima. The overcap spell block is applied after the weapon/shield base
         // in PoolsFor (the keystone reads the final uncapped attack chance).
+        int preVersatileBlock = maxBlock, preVersatileSpellBlock = maxSpellBlock;
         if (b.VersatileCombatant)
         {
             maxBlock = Math.Max(0, maxBlock - 10);
             maxSpellBlock = Math.Max(0, maxSpellBlock - 10);
+        }
+        if (hasOverrides)
+        {
+            maxBlock = (int)Math.Clamp(Quantities.Of("character_versatile_max_block", maxBlock, s_characterVersatileMaxBlockInputs,
+                [preVersatileBlock, b.VersatileCombatant ? 1m : 0m]), int.MinValue, int.MaxValue);
+            maxSpellBlock = (int)Math.Clamp(Quantities.Of("character_versatile_max_block", maxSpellBlock, s_characterVersatileMaxBlockInputs,
+                [preVersatileSpellBlock, b.VersatileCombatant ? 1m : 0m]), int.MinValue, int.MaxValue);
         }
         // PoB CalcOffence: rate = base rate * (1 + increased / 100) * more. The client takes one integer
         // main_hand_attack_speed_+%, so send the equivalent increased value (93 for 75% increased and 10% more).
@@ -438,21 +562,39 @@ public static class CharacterStats
         // joins increased (0x1427088d0). This is the character's accuracy; a skill's own accuracy and the off hand's local
         // accuracy add their extra complete 150s where the skill and the hand are known (the Game module).
         int attackSpeedIncreased = b.AttackSpeedPct + accuracy / 150 * b.AttackSpeedPer150Accuracy;
+        if (hasOverrides)
+            attackSpeedIncreased = (int)Math.Clamp(Quantities.Of("character_attack_speed_with_accuracy", attackSpeedIncreased,
+                s_characterAttackSpeedWithAccuracyInputs, [b.AttackSpeedPct, accuracy, b.AttackSpeedPer150Accuracy]), int.MinValue, int.MaxValue);
         int attackSpeedPct = ResolveAttackSpeed(attackSpeedIncreased, b.AttackSpeedMorePct);
+        int meleeStrBonus = b.NoStrengthBonuses ? 0 : (int)Math.Clamp((str + (long)b.MeleeDamageBonusAttributesFromJewels) / 5, int.MinValue, int.MaxValue);
+        if (hasOverrides)
+            meleeStrBonus = (int)Math.Clamp(Quantities.Of("melee_physical_damage_+%_from_strength", meleeStrBonus, s_meleePhysFromStrInputs,
+                [str + (long)b.MeleeDamageBonusAttributesFromJewels, b.NoStrengthBonuses ? 1m : 0m]), int.MinValue, int.MaxValue);
+        int meleePhysDamagePct = (int)Math.Clamp((long)meleeStrBonus + b.MeleePhysicalDamagePct, int.MinValue, int.MaxValue);
+        int suppressUncapped = b.SpellSuppressionChance + dex / 15 * b.SpellSuppressionPerFifteenDexterity;
+        if (hasOverrides)
+            suppressUncapped = (int)Math.Clamp(Quantities.Of("character_suppression_from_dex", suppressUncapped, s_characterSuppressionFromDexInputs,
+                [b.SpellSuppressionChance, dex, b.SpellSuppressionPerFifteenDexterity]), int.MinValue, int.MaxValue);
+        int suppressCapped = b.ConvertSuppressionToSpellDodge ? 0 : Math.Clamp(suppressUncapped, 0, DamageModel.SpellSuppressionChanceCap);
+        if (hasOverrides)
+            suppressCapped = (int)Math.Clamp(Quantities.Of("character_suppression_chance_capped", suppressCapped, s_characterSuppressionChanceCappedInputs,
+                [suppressUncapped, b.ConvertSuppressionToSpellDodge ? 1m : 0m]), 0m, int.MaxValue);
+        int suppressEffect = Math.Max(0, DamageModel.SpellSuppressionEffect + b.SpellSuppressionEffect);
+        if (hasOverrides)
+            suppressEffect = (int)Math.Clamp(Quantities.Of("character_suppression_effect", suppressEffect, s_characterSuppressionEffectInputs,
+                [b.SpellSuppressionEffect]), 0m, int.MaxValue);
         return new(level, life, mana, accuracy, ExperienceFor(level),
             Armour: armour, ArmourPct: armourPct, Evasion: evasion, EvasionPct: evasionPct,
             EnergyShieldPct: energyShieldPct, EnergyShield: energyShield,
-            MeleePhysicalDamagePct: (int)Math.Clamp((b.NoStrengthBonuses ? 0L : (str + (long)b.MeleeDamageBonusAttributesFromJewels) / 5)
-                + b.MeleePhysicalDamagePct, int.MinValue, int.MaxValue),
+            MeleePhysicalDamagePct: meleePhysDamagePct,
             Strength: str, Dexterity: dex, Intelligence: intel,
             FireResistance: BaseResistance + b.FireResistance, ColdResistance: BaseResistance + b.ColdResistance,
             LightningResistance: BaseResistance + b.LightningResistance, ChaosResistance: BaseResistance + b.ChaosResistance,
             FireMaxResistance: Max(b.FireMaxResistance), ColdMaxResistance: Max(b.ColdMaxResistance),
             LightningMaxResistance: Max(b.LightningMaxResistance), ChaosMaxResistance: Max(b.ChaosMaxResistance),
-            SpellSuppressionChance: b.ConvertSuppressionToSpellDodge ? 0 : Math.Clamp(b.SpellSuppressionChance + dex / 15 * b.SpellSuppressionPerFifteenDexterity,
-                0, DamageModel.SpellSuppressionChanceCap),
-            SpellSuppressionChanceUncapped: b.SpellSuppressionChance + dex / 15 * b.SpellSuppressionPerFifteenDexterity,
-            SpellSuppressionEffect: Math.Max(0, DamageModel.SpellSuppressionEffect + b.SpellSuppressionEffect),
+            SpellSuppressionChance: suppressCapped,
+            SpellSuppressionChanceUncapped: suppressUncapped,
+            SpellSuppressionEffect: suppressEffect,
             SpellSuppressionLucky: b.SpellSuppressionLucky, SpellSuppressionUnlucky: b.SpellSuppressionUnlucky,
             SpellSuppressionWhileFullLife: b.SpellSuppressionWhileFullLife,
             SpellSuppressionWhileMoving: b.SpellSuppressionWhileMoving,
@@ -493,9 +635,15 @@ public static class CharacterStats
             };
     }
 
-    static int ResolveAttackSpeed(long increased, int more) => (int)Math.Clamp(
-        Math.Round(((1 + increased / 100d) * (1 + more / 100d) - 1) * 100d, MidpointRounding.AwayFromZero),
-        -99, int.MaxValue);
+    static int ResolveAttackSpeed(long increased, int more)
+    {
+        int code = (int)Math.Clamp(
+            Math.Round(((1 + increased / 100d) * (1 + more / 100d) - 1) * 100d, MidpointRounding.AwayFromZero),
+            -99, int.MaxValue);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Math.Round(Quantities.OfDouble("attack_speed_combined_pct", code, s_attackSpeedCombinedPctInputs,
+                [increased, more]), MidpointRounding.AwayFromZero), -99, int.MaxValue);
+    }
 
     private static uint[] Experience = default!;
 

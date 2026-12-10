@@ -696,6 +696,16 @@ public sealed class ExpeditionEncounter : IDisposable
         if (ClientHasQuestFlag(player, DetonatedFlag) != detonated) await SetQuestFlags(player, [DetonatedFlag], detonated);
         if (ClientHasQuestFlag(player, RemnantExplodedFlag) != remnantExploded) await SetQuestFlags(player, [RemnantExplodedFlag], remnantExploded);
         if (ClientHasQuestFlag(player, CompletedInAreaFlag) != completedInArea) await SetQuestFlags(player, [CompletedInAreaFlag], completedInArea);
+        // Reaching the leader at the detonator is meeting them: their Met- flag and their faction's league flag, which
+        // the hideout NPC (HideoutNPCs) and its "Invite to Hideout" go by, are kept for good.
+        if (seen && !player.LeavingArea && state!.Plan is { } meetingPlan
+            && ExpeditionTables.Meetings.TryGetValue(meetingPlan.FactionId, out var meeting))
+        {
+            if (meeting.MetFlag is { } met && !ClientHasQuestFlag(player, met))
+                await SetQuestFlags(player, [met]);
+            if (meeting.LeagueFlag is int flag && !player.Character.LeagueQuestFlags.Contains(flag))
+                await SetLeagueQuestFlags(player, [flag]);
+        }
         if (state is { Stage: Stage.Over } && !player.LeavingArea)
         {
             if (!ClientHasQuestFlag(player, CompleteFlag))

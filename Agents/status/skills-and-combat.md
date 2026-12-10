@@ -193,9 +193,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
-- Opt-in compiled quantity formulas (`Formula`, `Quantities`, `fx_quantities`) preserve retail C# defaults under
-  `formula = 'code'` and allow league-scoped runtime overrides with `float32`, IEEE-754 double division, and bounded
-  parser depth (28 live-wired formulas verified against C# parity and Gateway tests).
+- Opt-in compiled quantity formulas (`Formula`, `Quantities`, `CoreQuantities`, `fx_quantities`) preserve retail C#
+  defaults under `formula = 'code'` and allow league-scoped runtime and `ModFxData` JSON overrides with `float32`,
+  `cbrt`, IEEE-754 double division, and bounded parser depth (358 live-wired formulas across Core, Player, Combat,
+  Monsters, Items, Flasks, Skills, and Game modules).
 - Audited modifier tables (`fx_modifiers`, `fx_aliases`, `fx_per_attribute`, `fx_item_local`, `fx_aura_effects`) and
   league-scoped overlays drive conditional stats, charge scaling, aura effects, aliases, per-attribute stats,
   slot-gated item local stats and area modifiers (verified against world.db and Gateway tests).
@@ -654,7 +655,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Pact casts grant timed Afflictions. Unholy Accomplice grants Boons in their place and improves Pact casting and
   recovery speed. K'Tash empowers the next damaging Vaal spell, reducing its soul gain prevention and refunding its
   spent souls. Lycia empowers the next three hand-cast channelling spells and triggers Heaven's Scourge during the
-  channel and again on release.
+  channel and again on release; the skill panel shows its more damage while it lasts.
 - Beidat empowers eligible non-Vaal, non-Brand hand-cast spells with radial projectiles, spiral areas or additional
   beam chains and increases the corresponding hit and ailment damage.
 - Bow and wand attack gems without a projectile row (Frenzy, Puncture, Power Siphon) fire the held weapon's

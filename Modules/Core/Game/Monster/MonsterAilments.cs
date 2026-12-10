@@ -221,9 +221,14 @@ public static partial class Game
         m.MarkSource(player.Id, InflictedKeys[(int)type], until);
         if (countAsInflicted) GainHeraldHivePressureLocked(player);
         if (type == AilmentType.Poison)
+        {
             m.SetSourceValue(player.Id, PoisonedChaosResistance,
                 playerStats?.GetValueOrDefault(Stat.EnemiesPoisonedByYouChaosResistancePlusPct)
                     ?? PlayerStat(player, Stat.EnemiesPoisonedByYouChaosResistancePlusPct));
+            m.SetSourceValue(player.Id, PoisonedCannotRegenLife,
+                (playerStats?.GetValueOrDefault(Stat.EnemiesPoisonedByYouCannotRegenLife)
+                    ?? PlayerStat(player, Stat.EnemiesPoisonedByYouCannotRegenLife)) != 0 ? 1 : 0);
+        }
         if (!countAsInflicted || !m.Hostile) return;
         bool rules = EffectRules.Enabled && EffectRules.Listens(player, EffectRules.What.Inflict);
         if (!rules && !GameEvents.Combat.Any) return;
@@ -246,6 +251,8 @@ public static partial class Game
     static readonly string[] InflictNames = ["ignite", "chill", "freeze", "shock", "bleed", "poison"];
     static readonly RuleTable<SpawnedMonster, Dictionary<uint, double[]>> InflictRaised = new();
 
+    const string PoisonedCannotRegenLife = "poisoned_cannot_regen_life";
+
     static int PoisonedChaosResistancePct(SpawnedMonster target, double now)
     {
         if (!target.HasSourceValues || target.Poisons.Stacks(now) == 0) return 0;
@@ -254,6 +261,15 @@ public static partial class Game
             if (target.SourceMarked(source, InflictedKeys[(int)AilmentType.Poison], now))
                 weakestResistance = Math.Min(weakestResistance, value);
         return weakestResistance;
+    }
+
+    internal static bool MonsterCannotRegenLifeFromPoison(SpawnedMonster target, double now)
+    {
+        if (!target.HasSourceValues || target.Poisons.Stacks(now) == 0) return false;
+        foreach (var (source, value) in target.SourceValues(PoisonedCannotRegenLife))
+            if (value != 0 && target.SourceMarked(source, InflictedKeys[(int)AilmentType.Poison], now))
+                return true;
+        return false;
     }
 
     /// <summary><see cref="InflictedLocked(Player, SpawnedMonster, AilmentType, double)"/> for a chill, freeze or
@@ -749,7 +765,9 @@ public static partial class Game
         long shockVsCursed = Effect(Stat.ShockEffectAgainstCursedEnemiesPlusPct);
         if (shockVsCursed != 0 && (!m.HasCurses || !m.Curses.HasActive(now))) shockVsCursed = 0;
         long lightningVsChilled = Effect(Stat.LightningAilmentEffectPlusPctAgainstChilledEnemies);
-        bool chilledBeforeHit = (blindChilled > 0 || lightningVsChilled != 0) && m.Ailments.Magnitude(Kind.Chill, now) > 0;
+        int stormrider = owned && m.Hostile && player.PlayerLife > 0
+            ? playerStats.GetValueOrDefault(Stat.ChanceToGrantPowerChargeOnShockingChilledEnemyPct) : 0;
+        bool chilledBeforeHit = (blindChilled > 0 || lightningVsChilled != 0 || stormrider > 0) && m.Ailments.Magnitude(Kind.Chill, now) > 0;
         if (!chilledBeforeHit) lightningVsChilled = 0;
         long coldVsShocked = Effect(Stat.ColdAilmentEffectPlusPctAgainstShockedEnemies);
         if (coldVsShocked != 0 && m.Ailments.Magnitude(Kind.Shock, now) <= 0) coldVsShocked = 0;
@@ -810,6 +828,7 @@ public static partial class Game
         if (playerHit && critical) ArcaneSurgeOnCritLocked(player, playerStats, now, random);
         if (critical && owned && m.Hostile && !m.Invulnerable)
         {
+            OverwhelmingMaliceOnCritLocked(player, playerStats, now, random);
             if (player.PlayerLife > 0)
                 SpectralCompanionsOnCriticalLocked(player, m, sourceEffect, playerStats, now);
             if (Player(Stat.LosePctOfEsOnCrit) is > 0 and var shieldLoss && player.PlayerLife > 0)
@@ -1040,6 +1059,8 @@ public static partial class Game
             {
                 player.RecentEvents.Record(StatConditions.ShockedEnemy, now);
                 if (playerHit) player.ProjectileRuntime?.GalvanicOnShock(m, now);
+                if (owned && stormrider > 0 && chilledBeforeHit)
+                    OnShockEnemyLocked(player, m, stormrider, chilledBeforeHit, random);
                 if (unshocked) player.RecentEvents.RecordAmount(ShockedUnshockedEnemy, now);
                 if (playerHit && m.Hostile && !m.Dead && m.Life > 0
                     && Player(Stat.CreateHeraldOfThunderStormOnShockingEnemy) != 0)
@@ -1089,7 +1110,11 @@ public static partial class Game
         if ((ownHit ?? playerHit) && m.Hostile && !m.Invulnerable
             && RandomRolls.Chance(ActorScale.Saturate(chanceToTaunt), 100, random))
             ApplyPlayerTauntLocked(player, m, now, TauntSeconds(Attacker));
-        HitDebuffsOnHitLocked(m, name => Player(name) + Skill(name), spell, critical, now, random);
+        int chaosEffect = spell && (sourceEffect >= 0 || sourceSkill != 0)
+            ? (sourceEffect >= 0 ? sourceEffect : SupportedSkill(player, sourceSkill).Effect) : -1;
+        bool chaosSpell = chaosEffect >= 0 && SkillsFor(player).HasType(chaosEffect, "Chaos");
+        HitDebuffsOnHitLocked(m, name => Player(name) + Skill(name), spell, critical, now, random,
+            targetWasFullLife: false, minionAttack: false, chaosSpell: chaosSpell);
         // Retaliation Mastery: "Retaliation Skills Debilitate Enemies for 3 seconds on Hit".
         if (Player(Stat.RetaliationSkillsDebilitateOnHitMs) is > 0 and int debilitateMs && (ownHit ?? playerHit)
             && m is { Hostile: true, Invulnerable: false } && (sourceEffect >= 0 || sourceSkill != 0)

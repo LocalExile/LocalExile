@@ -118,13 +118,18 @@ public sealed class SoulEaterState(bool nonPlayer)
         LoseSouls();
     }
 
+    static readonly string[] s_soulEaterDecayLostInputs = ["idle_seconds", "interval_seconds"];
+
     void Decay(double now)
     {
         if (!double.IsFinite(now) || now < 0) return;
         if (stacks == 0) { lastSoul = now; return; }
         double idle = now - lastSoul - recently;
         if (idle < 0) return;
-        int lost = (int)Math.Min(stacks, Math.Floor((idle + 1e-9) / decayInterval));
+        double rawLost = Math.Floor((idle + 1e-9) / decayInterval);
+        if (Quantities.HasOverrides)
+            rawLost = Quantities.OfDouble("soul_eater_decay_lost", rawLost, s_soulEaterDecayLostInputs, [idle + 1e-9, decayInterval]);
+        int lost = (int)Math.Clamp(rawLost, 0, stacks);
         if (lost <= 0) return;
         stacks = Math.Max(0, stacks - lost);
         if (stacks == 0) DevourFed = false;

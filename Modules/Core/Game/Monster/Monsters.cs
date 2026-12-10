@@ -1209,6 +1209,8 @@ public static partial class Game
         int areaLevel = plan.Area.AreaLevel;
         if (MapRunOf(player) is { Area.Level: > 0 } run)
             areaLevel = run.Area.Level;
+        else if (LabyrinthDay.LevelOf(layout.Id, player.Seed) is > 0 and var labyrinthLevel)
+            areaLevel = labyrinthLevel;
         byte level = (byte)Math.Clamp(areaLevel, 1, 100);
         // Only the ones near the player are created now; the rest are the instance's held-back monsters and are created
         // when a player comes near (HeldBackAt).

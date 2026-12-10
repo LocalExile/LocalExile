@@ -34,15 +34,26 @@ public sealed class MonsterRuptures
         return active.Count;
     }
 
+    static readonly string[] DurationInputs = ["rate"];
+    static readonly string[] MoreFactorInputs = ["stacks", "sum_pct"];
+
     /// <summary>The more multiplier the live Ruptures give bleeding: 1 + the support's share per stack.</summary>
-    public double More(double now) => Stacks(now) == 0 ? 1 : 1 + active.Sum(r => (double)r.Percent) / 100.0;
+    public double More(double now)
+    {
+        int stacks = Stacks(now);
+        double sumPct = stacks == 0 ? 0 : active.Sum(r => (double)r.Percent);
+        double code = stacks == 0 ? 1 : 1 + sumPct / 100.0;
+        return !Quantities.HasOverrides ? code : Quantities.OfDouble("monster_rupture_more_factor", code, MoreFactorInputs, [stacks, sumPct]);
+    }
 
     /// <summary>Adds one Rupture, replacing the one that ends first when there are already four.</summary>
     public void Add(double now, int percent)
     {
         Stacks(now);
         if (active.Count >= Maximum) active.RemoveAt(active.FindIndex(r => r.Until == active.Min(x => x.Until)));
-        active.Add(new(++nextId, now + Seconds / expiryRate, percent));
+        double duration = Seconds / expiryRate;
+        if (Quantities.HasOverrides) duration = Quantities.OfDouble("monster_rupture_duration", duration, DurationInputs, [expiryRate]);
+        active.Add(new(++nextId, now + duration, percent));
     }
 
     public void Clear() => active.Clear();

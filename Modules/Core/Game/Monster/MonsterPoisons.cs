@@ -147,7 +147,8 @@ public static partial class Game
         if (playerOwned)
         {
             PlagueBearerOnPoisonInflictedLocked(player, appliedDps * seconds);
-            InflictedLocked(player, target, AilmentType.Poison, now + seconds / target.RecipientDebuffRate);
+            InflictedLocked(player, target, AilmentType.Poison, now + seconds / target.RecipientDebuffRate,
+                countAsInflicted: true, playerStats: playerStats);
             if (target.Hostile)
             {
                 player.RecentEvents.Record(StatConditions.PoisonedEnemy, now);

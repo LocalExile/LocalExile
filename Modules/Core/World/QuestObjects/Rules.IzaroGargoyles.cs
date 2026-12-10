@@ -56,7 +56,7 @@ static partial class QuestobjectsRules
             Console.WriteLine($"[gateway] {player.Connection.Remote} Izaro's gargoyle {effect.Id}: {effect.Variety} cannot be created");
             return null;
         }
-        byte level = (byte)Math.Clamp(ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
+        byte level = (byte)Math.Clamp(LabyrinthDay.AreaLevel(player.Layout.Id, player.Seed), 1, 100);
         uint id = await SpawnMonster(player, variety, level, MonsterRarity.Normal, at.X, at.Y, rotation: at.Angle,
             placement: MonsterPlacement.Established);
         if (player.Area.Monsters.GetValueOrDefault(id) is not { } m) return null;
