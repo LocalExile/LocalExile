@@ -68,6 +68,14 @@ internal static class DeepwaterEncounters
     static readonly RuleTable<InstanceState, Area> Areas = new();
 
     const string SaveKey = "Deepwater/encounters";
+    const string CampaignLinkedSaveKey = "Deepwater/campaignLinkedRewards";
+    // Campaign Allflame chests guarantee one linked rare per character in Act 3 Crematorium (4-link armour) and
+    // Act 5 Slave Pens (5-link body armour) in non-HardMode leagues.
+    static readonly Dictionary<string, (int Links, bool BodyArmourOnly)> CampaignLinkedDrops = new(StringComparer.Ordinal)
+    {
+        ["1_3_3_1"] = (4, false),
+        ["1_5_1"] = (5, true),
+    };
     const string Chests = "Metadata/Chests/LeagueDeepwater/";
     const string Objects = "Metadata/Terrain/Leagues/Deepwater/Objects/";
     const string Monsters_ = "Metadata/Monsters/DeepwaterLeague/";
@@ -718,7 +726,66 @@ internal static class DeepwaterEncounters
         int count = ChestItems.GetValueOrDefault(e.Type);
         if (count > 0 && Environment.GetEnvironmentVariable("Game_DROPS") != "0")
             drops.AddRange(DropsFor(player).Container(level, count, 0, rng));
+        if (Environment.GetEnvironmentVariable("Game_DROPS") != "0"
+            && !LeagueFor(player).HardMode
+            && CampaignLinkedDrops.TryGetValue(player.Layout.Id, out var guarantee))
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var member in DeepwaterLoot.Members(player).Prepend(player))
+            {
+                string name = CharacterName(member);
+                if (string.IsNullOrEmpty(name) || !seen.Add(name)) continue;
+                if (!TryClaimCampaignLinkedDrop(name, player.Layout.Id)) continue;
+                if (RollCampaignLinkedRare(player, level, guarantee.Links, guarantee.BodyArmourOnly, rng) is { } linked)
+                    drops.Add(linked);
+            }
+        }
         return drops;
+    }
+
+    static bool TryClaimCampaignLinkedDrop(string character, string areaId) =>
+        CharacterSaves.ChangeModuleData(character, CampaignLinkedSaveKey, existing =>
+        {
+            var claimed = string.IsNullOrWhiteSpace(existing)
+                ? new HashSet<string>(StringComparer.Ordinal)
+                : new HashSet<string>(existing.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), StringComparer.Ordinal);
+            if (!claimed.Add(areaId)) return null;
+            return string.Join(',', claimed.OrderBy(s => s, StringComparer.Ordinal));
+        });
+
+    static ItemDrops.Drop? RollCampaignLinkedRare(Player player, int level, int links, bool bodyArmourOnly, Random rng)
+    {
+        ItemDrops.Drop? rolled = null;
+        var dropEngine = DropsFor(player);
+        int attempts = bodyArmourOnly ? 24 : 4;
+        for (int i = 0; i < attempts; i++)
+        {
+            var candidate = dropEngine.RollRareArmour(level, MonsterRarity.Rare, rng, inMap: false);
+            if (candidate is null) continue;
+            if (bodyArmourOnly && candidate.Type.Class != "Body Armour") continue;
+            rolled = candidate;
+            break;
+        }
+        var catalog = ItemsFor(player);
+        if (rolled is null)
+        {
+            var fallback = catalog.All
+                .Where(t => t.Supported && t.CanBeMirrored && t.DropLevel <= level
+                    && t.Components.Contains("Sockets") && !t.HasOneSocket
+                    && (bodyArmourOnly ? t.Class == "Body Armour" : t.Class is "Body Armour" or "Helmet" or "Gloves" or "Boots"))
+                .ToList();
+            if (fallback.Count == 0) return null;
+            var type = fallback[rng.Next(fallback.Count)];
+            int ilvl = Math.Clamp(level + 2, 1, 100);
+            var raw = ItemCatalog.Create(type, random: rng) with { ItemLevel = (byte)ilvl };
+            raw = RollsFor(player).Roll(raw, ItemRarity.Rare, rng) with { Identified = false };
+            rolled = new(raw, type);
+        }
+        var reqs = catalog.Requirements(rolled.Type);
+        var sockets = new ItemSocket[links];
+        for (int i = 0; i < links; i++)
+            sockets[i] = new ItemSocket(SocketColours.Roll(reqs, rolled.Item.ItemLevel, rolled.Item.Quality, rng));
+        return new(rolled.Item with { Sockets = sockets, Links = [(byte)links] }, rolled.Type);
     }
 
     // ---- drops ----
