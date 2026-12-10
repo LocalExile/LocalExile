@@ -154,6 +154,7 @@ public static partial class Game
             .Concat(KillOnslaughtSources(player, character))
             .Concat(CatOnslaughtSources(player, character))
             .Concat(DancingDervishOnslaughtSources(player, character))
+            .Concat(SpectreOnslaughtSources(player, character))
             .Concat(ChargeOnslaughtSources(player, character))
             .Concat(LinkedPeerFlaskSources(player))
             .Concat(player.RecoveryFlaskStats.Sources(player.FlaskEffects));
@@ -179,6 +180,7 @@ public static partial class Game
             || KillOnslaughtActiveLocked(player)
             || CatOnslaughtActiveLocked(player)
             || DancingDervishManifested(player)
+            || HasSpectreOnslaught(player)
             || HasLinkedPeerOnslaught(player);
     }
 

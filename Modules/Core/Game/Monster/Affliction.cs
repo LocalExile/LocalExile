@@ -122,7 +122,8 @@ public static partial class Game
     }
 
     static bool MinionHasOnslaught(GolemState.Golem minion, IReadOnlyDictionary<uint, int> ownerStats, double now) =>
-        now < minion.OnslaughtUntil || GolemStat(ownerStats, Stat.MinionsAffectedByAfflictionHaveOnslaught) != 0
+        now < minion.OnslaughtUntil || GolemStat(minion.Auras, Stat.CurrentlyHasOnslaught) != 0
+        || GolemStat(ownerStats, Stat.MinionsAffectedByAfflictionHaveOnslaught) != 0
             && AfflictedMinions.TryGetValue(minion, out _);
 
     static void ExplodeAfflictionLocked(Player player, GolemState.Golem minion, int percent, (int X, int Y) at, double now)

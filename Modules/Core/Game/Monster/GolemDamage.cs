@@ -533,6 +533,7 @@ public static partial class Game
         ClearMinionAfflictionLocked(player, g);
         MarkPlayerStats(player, PlayerStatStep.Golems);   // the active-minion counts
         OwnedMinionDeathEffectsLocked(player, g, now);
+        ClearSpectreSpecialAuras(player, g);
         ClearSharedMinionAuras(player, g.Id);
         ClearMinionFlasksLocked(player, g, now);
         ReconcileLinkedMinionModifiersLocked(player, g, now, dead: true);
