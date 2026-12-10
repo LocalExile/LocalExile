@@ -807,7 +807,7 @@ public static partial class Game
             return await RepeatSummonCast(player, skillId, state.RecoveryGeneration, state.Current, false,
                 () => ReleaseVaalMinions(player, skillId, state.To, state.Current, state.TargetId));
         if (gem.Name is not null && MinionUtility(SkillsFor(player).EffectId(gem.Effect)) && !IsTotemSkill(player, skillId))
-            return await CastMinionUtility(player, skillId, state.To, state.TargetId, state.RecoveryGeneration, state.Current);
+            return await CastMinionUtility(player, skillId, state.To, state.TargetId, state.RecoveryGeneration, state.TotemPlacementCurrent);
         if (gem.Name is not null && !IsTotemSkill(player, skillId) && GolemData.Find(SkillsFor(player).EffectId(gem.Effect)) is { } golem)
             return await CastGolem(player, skillId, golem, state.To, state.RecoveryGeneration, state.Current);
         if (state.BodyswapTarget is not null && state.SpellCastMs is int bodyswapCast)
@@ -847,7 +847,7 @@ public static partial class Game
             return await CastSummon(player, skillId, summon, state.To, state.TargetId, state.RecoveryGeneration, state.TotemPlacementCurrent,
                 plannedCorpse: state.PlannedCorpse);
         if (gem.Name is not null && IsDesecrateEffect(SkillsFor(player).EffectId(gem.Effect)))
-            return CompleteSupportedUse(await Desecrate(player, skillId, state.To, state.Current));
+            return CompleteSupportedUse(await Desecrate(player, skillId, state.To, state.TotemPlacementCurrent, triggered: false, recovery: state.RecoveryGeneration));
         if (gem.Name is not null && IsTotemSkill(player, skillId)
             && TotemVariety(player, gem.Effect, SupportedSkill(player, skillId).Stats) is { } totem)
         {

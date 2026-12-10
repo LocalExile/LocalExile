@@ -8,15 +8,22 @@ public static partial class Game
 {
     static bool IsDesecrateEffect(string? effect) => effect is "Desecrate" or "DesecrateRoyale";
 
+    public static Task<bool> Desecrate(Player player,
+        ushort source, (int X, int Y) aim, Func<bool> current, bool triggered = false) =>
+        Desecrate(player, source, aim, current, triggered, recovery: null);
+
     public static async Task<bool> Desecrate(Player player,
-        ushort source, (int X, int Y) aim, Func<bool> current, bool triggered = false)
+        ushort source, (int X, int Y) aim, Func<bool> current, bool triggered, int? recovery)
     {
         var gem = SupportedSkill(player, source);
         var areas = new List<(int X, int Y)> { aim };
-        double release = AreaTime(player) + (triggered ? 0 : (CastMs(player, gem.Effect, source) ?? 1000) / 1000d);
+        double release = AreaTime(player) + (triggered ? 0
+            : (CastMs(player, gem.Effect, source) ?? 1000) / 1000d
+                * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject));
         var lifetime = CombatLifetime;
         bool Current() => CurrentGameWork && ReferenceEquals(lifetime, CombatLifetime) && current()
-            && !player.Closed && !player.LeavingArea && player.PlayerLife > 0;
+            && !player.Closed && !player.LeavingArea && player.PlayerLife > 0
+            && (triggered || recovery is not int r || r == player.ActionInterruptionGeneration);
         while (AreaTime(player) < release || player.Paused)
         {
             if (!Current()) return false;

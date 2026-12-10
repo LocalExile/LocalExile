@@ -1267,11 +1267,10 @@ public static partial class Game
         InstanceTransfer.UseSkillOnObject use, SpawnedMonster m, double requestedAt)
     {
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == use.SkillId);
-        string? effectId = SkillsFor(player).EffectId(gem.Effect);
+        string? effectId = gem.Name is null ? null : SkillsFor(player).EffectId(gem.Effect);
         bool vaalAscension = effectId is "VaalAbsolution" or "VaalDomination";
-        if (m.OwnerId is not null && (m.OwnerId != player.Id
-            || !vaalAscension && (!IsOfferingEffect(effectId)
-                || LivingOfferingZombie(player, m, PlayerStat(player, Stat.RaisedZombiesAreUsableAsCorpsesWhenAlive) > 0) is null)))
+        if (m.OwnerId is not null && !IsOfferingEffect(effectId) && !IsDesecrateEffect(effectId)
+            && (m.OwnerId != player.Id || !vaalAscension))
             return;
         if (gem.Name is null)
         {

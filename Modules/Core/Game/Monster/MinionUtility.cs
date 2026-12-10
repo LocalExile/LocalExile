@@ -38,7 +38,9 @@ static partial class Game
         string? effect = SkillsFor(player).EffectId(gem.Effect);
         if (!MinionUtility(effect)) return false;
         bool recall = effect is "Convocation" or "ConvocationOld";
-        double release = AreaTime(player) + (recall || effect == "SignalPrey" ? 0 : (CastMs(player, gem.Effect, source) ?? 1000) / 1000d);
+        double release = AreaTime(player) + (recall || effect == "SignalPrey" ? 0
+            : (CastMs(player, gem.Effect, source) ?? 1000) / 1000d
+                * Animations.SpellRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject));
         var lifetime = CombatLifetime;
         while (true)
         {
