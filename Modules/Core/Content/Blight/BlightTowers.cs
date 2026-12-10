@@ -539,8 +539,9 @@ public static class BlightTowers
                 continue;
             }
 
+            await StepSeismicCascade(player, d, spot, living, now);
             bool ready;
-            lock (d) ready = now >= spot.NextFire;
+            lock (d) ready = now >= spot.NextFire && spot.Seismic is null;
             if (!ready) continue;
 
             var family = FamilyOf(tower.Id);
@@ -611,7 +612,51 @@ public static class BlightTowers
             if (doubleDmgChance > 0 && AreaRng(player).Next(100) < doubleDmgChance) scaled *= 2.0;
             int scaledDmg = Math.Max(1, (int)Math.Round(scaled));
 
+            if (tower.Id is "StunningTower1" or "StunningTower2" or "StunningTower3")
+            {
+                int tier = TierNumberOf(tower);
+                int cascades = Math.Clamp(1 + 2 * tier + empower + ringStats.GetValueOrDefault(Stat.BlightSeismicTowerAdditionalCascadesPlus), 1, 64);
+                int stunDuration = empower * 50 + ringStats.GetValueOrDefault(Stat.BlightSeismicTowerStunDurationPlusPct);
+                double stunSeconds = .75 * Math.Max(.25, 1 + stunDuration / 100d);
+                lock (d)
+                {
+                    spot.Seismic = new(cascades, interval, now, effectiveRadius, scaledDmg, stunSeconds, tower.Name);
+                    spot.NextFire = now + cascades * interval;
+                }
+                await StepSeismicCascade(player, d, spot, living, now);
+                continue;
+            }
+
             await FireDamageTower(player, d, spot, tower, inRange, living, scaledDmg, empower, bypasses, ringStats, now);
+        }
+    }
+
+    static async Task StepSeismicCascade(Player player, Defence d, Spot spot,
+        IReadOnlyList<(uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos)> living, double now)
+    {
+        while (true)
+        {
+            SeismicCascade cascade;
+            double reach;
+            lock (d)
+            {
+                if (spot.Seismic is not { } active || now < active.Start + active.Interval * active.Fired) return;
+                cascade = active;
+                reach = cascade.Range * ++cascade.Fired / cascade.Count;
+                if (cascade.Fired == cascade.Count) spot.Seismic = null;
+            }
+            foreach (var target in living)
+            {
+                if (target.M.Dead || target.M.Life == 0 || Dist(spot.X, spot.Y, target.Pos.X, target.Pos.Y) > reach
+                    || !cascade.Hit.Add(target.Id)) continue;
+                bool immune = IsImmune(d, target.Lane, target.M, TowerFamily.Physical);
+                await HitBlightMonster(player, d, target.Id, target.M, immune ? Math.Max(1, cascade.Damage / 100) : cascade.Damage,
+                    DamageType.Physical, now, cascade.Source, onContact: immune ? null : _ =>
+                    {
+                        if (!target.M.CannotBeStunned && !target.M.Effects.CannotBeStunned)
+                            ApplyTimedControl(d, target.Id, target.M, StunStatsKey, now + cascade.StunSeconds, ImmobilizedStats);
+                    });
+            }
         }
     }
 
@@ -757,24 +802,6 @@ public static class BlightTowers
                         if (next is null) break;
                         current = next.Value;
                     }
-                }
-                break;
-            }
-            case "StunningTower1":
-            case "StunningTower2":
-            case "StunningTower3":
-            {
-                // Exact 3.29.3c cascades 3/4/5/6 + ring extra cascades, always stuns with +50/100/150% empower stun duration.
-                int cascades = 3 + empower + ringStats.GetValueOrDefault(Stat.BlightSeismicTowerAdditionalCascadesPlus);
-                int stunDurPct = empower * 50 + ringStats.GetValueOrDefault(Stat.BlightSeismicTowerStunDurationPlusPct);
-                double stunSec = 0.75 * Math.Max(0.25, 1.0 + stunDurPct / 100.0);
-                int maxTargets = cascades * 3;
-                for (int i = 0; i < Math.Min(maxTargets, inRange.Count); i++)
-                {
-                    var t = inRange[i];
-                    if (!t.Immune && !t.M.CannotBeStunned && !t.M.Effects.CannotBeStunned)
-                        ApplyTimedControl(d, t.Id, t.M, StunStatsKey, now + stunSec, ImmobilizedStats);
-                    await HitBlightMonster(player, d, t.Id, t.M, EffectiveHit(damage, t.Immune), DamageType.Physical, now, tower.Name);
                 }
                 break;
             }
