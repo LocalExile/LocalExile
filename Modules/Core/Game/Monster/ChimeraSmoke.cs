@@ -5,7 +5,7 @@ public static partial class Game
 {
     internal const string ChimeraArea = "MapWorldsChimera";
     const int ChimeraVariety = 5187, ChimeraHiddenAttack = 6110, ChimeraTeleport = 6232;
-    const double ChimeraCloudRadius = 7, ChimeraSmokeHitInterval = .7;
+    const double ChimeraCloudRadius = 7, ChimeraSmokeHitInterval = .7, ChimeraArenaMargin = 95;
     const string ChimeraPhaseKey = "shaper-guardian-chimera";
     static readonly int[] ChimeraThresholds = [75, 50, 25];
     const string ChimeraTeleports = "Metadata/MiscellaneousObjects/TeleportMarker";
@@ -101,6 +101,10 @@ public static partial class Game
     static (int X, int Y)[] ChimeraSpots(Player player) => CampaignBossHelpers.AreaPlacements(player).Of(ChimeraTeleports)
         .Select(spot => (spot.X, spot.Y)).Distinct().ToArray();
 
+    // Every walkable pit cell in boss.arm lies within 83 cells of a TeleportMarker; outside boss.arm is >= 133 cells away.
+    static bool ChimeraInArena(ChimeraSmokePhase phase, (int X, int Y) at) =>
+        phase.Spots.Any(spot => Dist(at, spot) <= ChimeraArenaMargin);
+
     static void RestoreChimeraPhases(Player player, MonsterCatalog.Variety variety, SpawnedMonster boss)
     {
         if (player.Layout.Id == ChimeraArea && variety.Row == ChimeraVariety && ChimeraSpots(player).Length >= 3)
@@ -134,7 +138,8 @@ public static partial class Game
         }
         if (boss.EntranceGrace) return;
         var peers = AreaPlayers(player).Where(peer => ReferenceEquals(peer.Area, area) && peer.PlayerLife > 0
-            && !peer.Closed && !peer.LeavingArea && !InGracePeriod(peer)).ToArray();
+            && !peer.Closed && !peer.LeavingArea && !InGracePeriod(peer)
+            && ChimeraInArena(phase, peer.Walk.Position(now))).ToArray();
         if (peers.Length == 0) return;
 
         if (!phase.Hidden)
@@ -149,12 +154,13 @@ public static partial class Game
                 }
                 phase.NextWaveAt = now + 1;
                 boss.ActionGeneration++;
-                boss.SwingGeneration = null;
+                CancelMonsterAction(area, boss);
+                boss.Walk.StopAt(now);
                 var origin = boss.Walk.Position(now);
                 CampaignBossHelpers.SetInvulnerable(player, guardian.Key, boss, true);
                 boss.WorldHidden = true;
                 area.Delta.RemoveSharedObject(guardian.Key, InstanceProtocol.RemoveObject(guardian.Key));
-                await CampaignBossHelpers.SpawnTimedEffect(player, phase.Effects, origin, ChimeraTeleportArt + "smoke_explode.ao", now + 1);
+                await CampaignBossHelpers.SpawnTimedEffect(player, phase.Effects, origin, ChimeraTeleportArt + "smoke_explode.ao", now + 1, still: Current);
                 return;
             }
 
@@ -182,7 +188,7 @@ public static partial class Game
             if (!Current()) return;
             if (phase.Clouds.Any(cloud => cloud.At == spot && area.Objects.Has(cloud.Id))) continue;
             phase.Clouds.RemoveAll(cloud => cloud.At == spot);
-            await CampaignBossHelpers.SpawnTimedEffect(player, phase.Clouds, spot, ChimeraSmokeArt, double.PositiveInfinity);
+            await CampaignBossHelpers.SpawnTimedEffect(player, phase.Clouds, spot, ChimeraSmokeArt, double.PositiveInfinity, still: Current);
         }
         if (!Current()) return;
 
@@ -205,7 +211,7 @@ public static partial class Game
             }
             if (Current())
                 await CampaignBossHelpers.SpawnTimedEffect(player, phase.Effects, phase.HiddenAt,
-                    ChimeraTeleportArt + "smoke_explode_arrive.ao", now + 1);
+                    ChimeraTeleportArt + "smoke_explode_arrive.ao", now + 1, still: Current);
             return;
         }
 
@@ -218,7 +224,8 @@ public static partial class Game
             var damage = baseAttack.Damage.Scale(DamageFactor(stats.GetValueOrDefault(Stat.ActiveSkillDamagePlusPctFinal)));
             hit = new MonsterAttack(baseAttack.SkillId, 1, 0, damage) { Effect = ChimeraHiddenAttack };
         }
-        await Task.WhenAll(peers.Select(peer => ArenaHazards.Hit(peer, guardian.Key, boss, hit, _ => true,
+        await Task.WhenAll(peers.Select(peer => ArenaHazards.Hit(peer, guardian.Key, boss, hit,
+            at => ChimeraInArena(phase, at),
             () => Current() && phase.Hidden && ReferenceEquals(peer.Area, area), minionFactor: 1, actorSource: false,
             affectsMinions: false)));
     }

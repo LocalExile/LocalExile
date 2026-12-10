@@ -200,7 +200,7 @@ internal static class CampaignBossHelpers
     }
 
     public static async Task<uint> SpawnTimedEffect(Player runner, List<TimedEffect> list, (int X, int Y) at,
-        string aoPath, double ends, float scale = 1f, float rotation = 0f, bool fixedRotation = true)
+        string aoPath, double ends, float scale = 1f, float rotation = 0f, bool fixedRotation = true, Func<bool>? still = null)
     {
         uint id = runner.TakeObjectId();
         var obj = new EffectObject(at.X, at.Y, aoPath)
@@ -211,8 +211,12 @@ internal static class CampaignBossHelpers
         };
         var blob = obj.Blob();
         list.Add(new(id, at, ends, aoPath, scale));
-        await SendWorldCreate(runner, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
-            null, wake: true, awaitBirth: false);
+        if (!await SendWorldCreate(runner, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
+            null, still, wake: true, awaitBirth: false))
+        {
+            list.RemoveAll(fx => fx.Id == id);
+            return 0;
+        }
         return id;
     }
 

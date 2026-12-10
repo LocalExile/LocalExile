@@ -39,6 +39,8 @@ public static partial class Game
         (int X, int Y) centre, double radius)
     {
         var area = player.Area;
+        bool Current() => !guardianArenasUnloading && ReferenceEquals(player.Area, area) && MonsterPresent(player, id, boss);
+        if (!Current()) return;
         var stats = GolemData.Skill(SkillsFor(player), MinotaurSlamEffect, boss.Level).Stats;
         double duration = stats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
         if (duration <= 0 || radius <= 0) return;
@@ -46,7 +48,18 @@ public static partial class Game
         var zones = MinotaurRockfalls.GetValue(area, _ => new());
         const string areaArt = MinotaurRockArt + "instability_zone.ao";
         uint visual = await CampaignBossHelpers.SpawnTimedEffect(player, zones.Effects, centre, areaArt,
-            now + duration, AreaArtScale(radius, areaArt));
+            now + duration, AreaArtScale(radius, areaArt), still: Current);
+        if (visual == 0 || !Current())
+        {
+            if (visual != 0 && guardianArenasUnloading)
+                OnGuardianArea(area, world => { if (world.Objects.Has(visual)) RemoveGuardianObject(world, visual); });
+            else if (visual != 0)
+            {
+                int index = zones.Effects.FindIndex(effect => effect.Id == visual);
+                if (index >= 0) zones.Effects[index] = zones.Effects[index] with { Ends = now };
+            }
+            return;
+        }
         var impact = new MonsterAttack(attack.SkillId, 0, 0, attack.Damage.Scale(.65))
         {
             Effect = MinotaurSlamEffect,

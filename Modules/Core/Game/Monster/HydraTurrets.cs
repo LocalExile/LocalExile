@@ -15,6 +15,7 @@ public static partial class Game
     {
         public readonly Dictionary<(string Type, int X, int Y), HydraTurret> Placed = [];
         public bool Bound;
+        public bool Active;
     }
 
     sealed class HydraTurret(SpawnedMonster source, (int X, int Y) from, (int X, int Y) aim)
@@ -33,6 +34,11 @@ public static partial class Game
         bool Current() => !guardianArenasUnloading && ReferenceEquals(player.Area, area) && MonsterPresent(player, guardian.Key, boss);
 
         if (!Current()) return;
+        if (boss.Asleep)
+        {
+            if (HydraTurrets.TryGetValue(area, out var asleep)) asleep.Active = false;
+            return;
+        }
         double now = AreaTime(player);
         var catalog = SkillsFor(player);
         int level = catalog.MonsterEffectLevel(HydraTurretEffect, boss.Level);
@@ -44,7 +50,7 @@ public static partial class Game
             var placements = CampaignBossHelpers.AreaPlacements(player);
             foreach (var spot in placements.Of(HydraTurretType + "1").Concat(placements.Of(HydraTurretType + "2")))
             {
-                if (!Current()) return;
+                if (!Current() || boss.Asleep) return;
                 var key = (spot.Type, spot.X, spot.Y);
                 if (turrets.Placed.ContainsKey(key)) continue;
                 if (QuestObjectTypes.Find(spot.Type) is not { } type
@@ -61,7 +67,7 @@ public static partial class Game
                 // Start the flight beyond the wall-mounted object's footprint.
                 if (!await SendWorldCreate(player, id, () =>
                 {
-                    if (!Current()) return null;
+                    if (!Current() || boss.Asleep) return null;
                     var create = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(spot.Type), actor.Blob());
                     turrets.Placed.Add(key, new(body, Along(4), Along(HydraLaneLength)) { Next = now + 3 + turrets.Placed.Count * .5 });
                     return create;
@@ -70,9 +76,27 @@ public static partial class Game
             turrets.Bound = true;
         }
 
-        if (!Current() || boss.EntranceGrace || !AreaPlayers(player).Any(peer =>
+        if (!Current() || boss.Asleep || !boss.Aggro || boss.EntranceGrace)
+        {
+            turrets.Active = false;
+            return;
+        }
+        var bossAt = boss.Walk.Position(now);
+        var peers = AreaPlayers(player).Where(peer =>
             ReferenceEquals(peer.Area, area) && peer.PlayerLife > 0 && !InGracePeriod(peer)
-            && !peer.Closed && !peer.LeavingArea)) return;
+            && !peer.Closed && !peer.LeavingArea && InWakeZone(bossAt, peer.Walk.Position(now))).ToArray();
+        if (peers.Length == 0)
+        {
+            turrets.Active = false;
+            return;
+        }
+        if (!turrets.Active)
+        {
+            int index = 0;
+            foreach (var turret in turrets.Placed.Values)
+                turret.Next = now + 3 + index++ * .5;
+            turrets.Active = true;
+        }
 
         var projectile = catalog.MonsterProjectile(HydraTurretEffect)
             ?? new SkillCatalog.MonsterProjectileInfo("Metadata/Projectiles/HydraTurretProjectile", 375, false, 4);
@@ -81,9 +105,10 @@ public static partial class Game
         var attack = new MonsterAttack(HydraTurretSkill, cast, HydraLaneLength, damage)
         { Effect = HydraTurretEffect, Spell = true, Ranged = true, Projectile = projectile };
         double interval = 3 + 3 * Math.Clamp((double)boss.Life / boss.MaxLife, 0, 1);
+        var visualPeer = Array.IndexOf(peers, player) >= 0 ? player : peers[0];
         foreach (var turret in turrets.Placed.Values)
         {
-            if (now < turret.Next || !Current()) continue;
+            if (now < turret.Next || !Current() || boss.Asleep) continue;
             turret.Next = now + interval;
             var source = turret.Source;
             uint id = source.ObjectId;
@@ -91,16 +116,23 @@ public static partial class Game
             ushort sequence = source.NextSequence();
             if (!await SendWorldRecord(player, id, () => InstanceProtocol.ActionStarted(id, at.X, at.Y,
                 turret.Aim.X, turret.Aim.Y, HydraTurretSkill, sequence, player.MonsterOrderFlags),
-                "[Hydra] wall turret ice bolt", Current)) continue;
+                "[Hydra] wall turret ice bolt", () => Current() && !boss.Asleep)) continue;
 
-            var session = ProjectilesFor(player);
-            session.Advance();
-            session.Schedule(session.Runtime.Now + ProjectileRuntime.Time(cast * HydraTurretContact), Current, () =>
+            foreach (var peer in peers)
             {
-                var use = MonsterProjectileUse(session, id, source, attack, projectile, source.ActionGeneration,
-                    orderedAim: turret.Aim, sequence: sequence, releasedFrom: turret.From);
-                return use with { Profile = use.Profile with { Range = HydraLaneLength - 4 } };
-            });
+                bool hideVisual = !ReferenceEquals(peer, visualPeer);
+                var session = ProjectilesFor(peer);
+                session.Advance();
+                session.Schedule(session.Runtime.Now + ProjectileRuntime.Time(cast * HydraTurretContact),
+                    () => !guardianArenasUnloading && ReferenceEquals(peer.Area, area)
+                        && MonsterPresent(peer, guardian.Key, boss) && !boss.Asleep,
+                    () =>
+                    {
+                        var use = MonsterProjectileUse(session, id, source, attack, projectile, source.ActionGeneration,
+                            orderedAim: turret.Aim, sequence: sequence, releasedFrom: turret.From, hideVisual: hideVisual);
+                        return use with { Profile = use.Profile with { Range = HydraLaneLength - 4 } };
+                    });
+            }
         }
     }
 }

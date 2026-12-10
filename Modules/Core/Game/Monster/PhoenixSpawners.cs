@@ -33,7 +33,10 @@ public static partial class Game
         if (guardian.Value is not { Dead: false, Life: > 0 })
         {
             if (PhoenixSpawners.TryGetValue(area, out var finished) && finished.Active > 0)
+            {
                 ResetPhoenixSpawners(area, finished);
+                await SendRemainingMonsters(player);
+            }
             return;
         }
         var phoenix = guardian.Value!;
