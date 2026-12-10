@@ -8,9 +8,11 @@ public static partial class Game
     const string PhoenixMinionType = "Metadata/Monsters/Phoenix/PhoenixMinion";
     static readonly RuleTable<GameArea, PhoenixSpawnerSet> PhoenixSpawners = new();
 
-    sealed class PhoenixSpawnerSet(PhoenixSpawner[] sources)
+    sealed class PhoenixSpawnerSet(InstanceWorld world, PhoenixSpawner[] sources)
     {
+        public InstanceWorld World { get; } = world;
         public PhoenixSpawner[] Sources { get; } = sources;
+        public bool Bound;
         public int Active;
     }
 
@@ -33,7 +35,7 @@ public static partial class Game
             await CampaignBossHelpers.RetireMonsters(player, finished.Sources.Where(source => source.Add != 0).Select(source => source.Add));
             foreach (var source in finished.Sources)
             {
-                await PresentPhoenixSpawner(player, source, 1);
+                SetGuardianMarker(area, finished.World, source.Marker, 1);
                 source.Add = 0;
             }
             finished.Active = 0;
@@ -49,9 +51,14 @@ public static partial class Game
         {
             var placements = CampaignBossHelpers.AreaPlacements(player).Of(PhoenixSpawnerType).ToArray();
             var markers = CampaignBossHelpers.RegisterSceneMarkers(player.Instance, "phoenix-spawner:", placements);
-            await CampaignBossHelpers.BindSceneMarkers(player, markers, "Phoenix vent");
-            spawners = PhoenixSpawners.GetValue(area, _ => new(placements.DistinctBy(p => (p.X, p.Y))
+            spawners = PhoenixSpawners.GetValue(area, _ => new(player.Instance.World, placements.DistinctBy(p => (p.X, p.Y))
                 .Select(p => new PhoenixSpawner((p.X, p.Y), markers.FirstOrDefault(m => m.X == p.X && m.Y == p.Y))).ToArray()));
+        }
+        if (!spawners.Bound)
+        {
+            var markers = spawners.Sources.Select(source => source.Marker).OfType<CampaignBossHelpers.ArenaMarker>();
+            if (!await CampaignBossHelpers.BindSceneMarkers(player, markers, "Phoenix vent") || !Current()) return;
+            spawners.Bound = true;
         }
         spawners.Active = Math.Max(spawners.Active, Math.Min(steps, spawners.Sources.Length));
         double now = AreaTime(player);
@@ -64,24 +71,14 @@ public static partial class Game
                 await CampaignBossHelpers.RetireMonsters(player, [source.Add]);
                 source.Add = 0;
                 source.ReadyAt = now + 4;
-                await PresentPhoenixSpawner(player, source, 1);
+                if (Current()) SetGuardianMarker(area, spawners.World, source.Marker, 1);
                 continue;
             }
             if (now < source.ReadyAt) continue;
             source.ReadyAt = now + 1;
             source.Add = await CampaignBossHelpers.SpawnAdd(player, PhoenixMinionType, phoenix.Level, source.At,
                 guardian.Key, ownedCurrent: Current);
-            if (source.Add != 0) await PresentPhoenixSpawner(player, source, 2);
+            if (source.Add != 0 && Current()) SetGuardianMarker(area, spawners.World, source.Marker, 2);
         }
-    }
-
-    static async Task PresentPhoenixSpawner(Player player, PhoenixSpawner source, byte state)
-    {
-        if (source.Marker is not { } marker || !player.Instance.World.SceneObjects.TryGetValue(marker.Key, out var entry)) return;
-        state = Math.Clamp(state, (byte)1, (byte)2);
-        int index = QuestObject.TransitionableIndex(entry.Object.Components);
-        if (index < 0) return;
-        player.Instance.World.SceneObjects[marker.Key] = (entry.Id, entry.Type, entry.Object with { TransitionState = state });
-        await SendWorldRecord(player, marker.Id, InstanceEntities.TransitionableUpdate(marker.Id, (byte)index, state), null);
     }
 }
