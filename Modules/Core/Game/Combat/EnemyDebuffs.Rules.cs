@@ -125,11 +125,18 @@ public static partial class Game
             bool hadProfaneMalediction = m.HasSourceValues && m.HasSourceValue(player.Id, ProfaneMaledictionSourceKey);
             m.ForgetSource(player.Id);
             if (hadProfaneMalediction) PresentMaledictionLocked(player, m.ObjectId, m, now);
-            if (m.HasCurses && m.Curses.All.Count > 0 && m.Curses.All.Values.Any(c => c.Caster == player.Id && c.Aura))
+            if (m.HasCurses && m.Curses.All.Count > 0)
             {
-                foreach (var curse in m.Curses.All.Values.Where(c => c.Caster == player.Id && c.Aura).ToArray())
-                    RemovePresentedCurse(player, m.ObjectId, m, curse);
-                m.PresentationChanged?.Invoke();
+                List<MonsterCurses.Curse>? ownedAuras = null;
+                foreach (var curse in m.Curses.All.Values)
+                    if (curse.Caster == player.Id && curse.Aura)
+                        (ownedAuras ??= []).Add(curse);
+                if (ownedAuras is not null)
+                {
+                    foreach (var curse in ownedAuras)
+                        RemovePresentedCurse(player, m.ObjectId, m, curse);
+                    m.PresentationChanged?.Invoke();
+                }
             }
             RemovePhysicalEnemyAuras(m, player);
             ForgetMalignantMadnessSource(player, m, now);

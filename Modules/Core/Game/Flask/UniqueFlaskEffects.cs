@@ -436,7 +436,8 @@ public static partial class Game
 
     internal static bool HasFlaskNearbyShock(Player player, IReadOnlyDictionary<uint, int>? playerStats, double now) =>
         playerStats is not null && !UtilityFlasksDisabled(player, playerStats)
-        && player.UtilityFlaskEffects.HasActiveLocalStat(Stat.LocalUniqueFlaskShockNearbyEnemiesDuringFlaskEffect, now);
+        && player.UtilityFlaskEffects.HasActiveLocalStat(Stat.LocalUniqueFlaskShockNearbyEnemiesDuringFlaskEffect, now)
+        && !MonsterElementalAilments.CannotInflict("shock", playerStats.GetValueOrDefault);
 
     internal static FlaskCurseAura[] FlaskCurseAuras(Player player, IReadOnlyDictionary<uint, int>? playerStats, double now)
     {
