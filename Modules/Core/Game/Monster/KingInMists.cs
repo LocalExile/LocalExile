@@ -15,7 +15,7 @@ using static Game;
 /// life for the humanoid and about 26.6M for the treant; resistances are 50/50/50/30. The mechanics and the full skill
 /// list are in Agents/docs/game/king-in-the-mists.md.</para>
 /// </summary>
-public static class KingInMists
+public static partial class KingInMists
 {
     static readonly LootConstant CorpseChancePct = new("king_in_mists.corpse_chance_pct", 50);
 
@@ -1345,7 +1345,7 @@ public static class KingInMists
                 _nextEffigy = now + 25;
                 await Say(EffigyBarks[_effigyBark++ % EffigyBarks.Length]);
                 await Cast(K.Effigy, "summons an effigy");
-                await Summon(DeathEffigy, 1);
+                if (Present()) await SummonShadowEffigy(player, boss, boss.Walk.Position(AreaTime(player)));
                 return;
             }
             if (now >= _nextHex)
@@ -1388,9 +1388,10 @@ public static class KingInMists
             }
             if (now >= _nextEffigy)
             {
-                _nextEffigy = now + 20;
-                await Cast(K.Effigy, "summons an effigy");
-                await Summon(DeathEffigy, 1);
+                _nextEffigy = now + 15;
+                await Cast(K.Effigy, "summons a death aura effigy");
+                if (Present())
+                    await SummonTreantEffigy(player, boss, boss.Walk.Position(AreaTime(player)));
                 return;
             }
             if (now >= _nextPunishment)
@@ -2296,13 +2297,6 @@ public static class KingInMists
             }
             await Say("The Wildwood's power... is mine!");
             return true;
-        }
-
-        async Task Summon(string varietyId, int count)
-        {
-
-            var (x, y) = boss.Walk.Position(AreaTime(player));
-            await SummonAt(varietyId, count, x, y);
         }
 
         async Task SummonAt(string varietyId, int count, int x, int y)

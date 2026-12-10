@@ -436,9 +436,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   estimate no longer moves either King form: it changed only the server cell without a packet, so a strafe settle near
   a melee player was reverted and the model snapped back to the ramp start. Some backward dashes still settle with
   20-41-cell corrections when the client cuts its move clip; the measured table is in PR #425.
-  Not yet: blood/caustic ground objects, the Ritual imprisonment/maim movement rule, the phase-trigger confirmation,
-  ground hazards, monster energy shield, Shadow Surge/Mystic Miasma damage over time, corpse items, the Unlight
-  Altar/Bloodline and the remaining native animation captures.
+  The maze return portal requires interaction, and the King applies ritual movement penalties and effigy debuffs.
+  The exact phase triggers, monster Energy Shield, and remaining native animations need more capture evidence.
   Code: `Modules/Core/Game/Monster/KingInMists.cs`, `ItemDrops.KingInMists`, `MapDevice`.
   Docs: [king-in-the-mists](../docs/game/king-in-the-mists.md).
 - Inherited Life corpse eligibility and sinking flags flow from object-types manifest v4 through `MonsterCatalog`

@@ -237,6 +237,8 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.Kill.Add(module.Manifest.Id, global::KingInMists.CommitKill);
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea("AzmeriLeagueBoss", global::KingInMists.TickRitualHex));
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea("AzmeriLeagueBoss", global::KingInMists.TickMazeRecovery));
+        GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea("AzmeriLeagueBoss", global::KingInMists.TickTreantEffigies));
+        GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea("AzmeriLeagueBoss", global::KingInMists.TickShadowEffigies));
         GameEvents.ObjectUse.Add(module.Manifest.Id, global::KingInMists.UseAltar);
         module.Lifetime.Own(global::KingInMists.CleanupOnUnload());
         GameEvents.ObjectUse.Add(module.Manifest.Id, global::KingInMists.UseMazeExit);
