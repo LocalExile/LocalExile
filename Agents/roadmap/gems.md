@@ -75,6 +75,7 @@ What is known about the client and the data is in [19](../docs/protocol/19-gems.
   remaining totem payloads (beams, channels and pulses; melee monsters now target closer ordinary player totems;
   [11](../docs/protocol/11-skills.md) §10g), mine payloads, minions, leech and
   conditional effects. Verify Stormblast Mine's armed damage-taken aura and the remaining payloads with the real client.
+  Verify conditional minion supports against actual hits and persistent damage in the real client (#614).
   Check Barrage's client animation and per-arrow contacts against its ordered server release.
   Cyclone's item-granted badge letters/colours and supported panel values were checked with the real client.
   Verify native refresh after mod changes and controlled before/after local level/quality changes.

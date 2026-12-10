@@ -27,6 +27,9 @@ public static partial class Game
     static double MinionFireDamage(GolemState.Golem minion, double basis, bool damageOverTime) =>
         basis * MinionAreaDamageFactor(minion.Monster, DamageType.Fire, minion.Own, damageOverTime);
 
+    static double MinionElementalArmyMore(IReadOnlyDictionary<uint, int>? own) =>
+        Math.Max(0, 1 + (own?.GetValueOrDefault(Stat.SupportMinionTotemResistanceElementalDamagePlusPctFinal) ?? 0) / 100d);
+
     static double MinionAreaDamageFactor(SpawnedMonster minion, DamageType type,
         IReadOnlyDictionary<uint, int>? skill, bool damageOverTime = false)
     {
@@ -43,11 +46,14 @@ public static partial class Game
         var support = skill?.Select(p => (p.Key, p.Value)) ?? [];
         if (DamageStats.Prohibited(type, id => Own(id) != 0 || effects[id] != 0 ? 1 : 0)
             || GemSupportDamage.Prohibited(type, support)) return 0;
-        var (general, typed) = GemSupportDamage.Multipliers(DamageTypes.HistoryOf(type), support, MinionAreaDamageTags);
+        var history = DamageTypes.HistoryOf(type);
+        var (general, typed) = GemSupportDamage.Multipliers(history, support, MinionAreaDamageTags);
         double factor = Math.Max(0, 1 + increased / 100d) * general * typed
             * Math.Max(0, 1 + Own(Stat.ActiveSkillMinionDamagePlusPctFinal) / 100d)
             * Math.Max(0, 1 + Own(Stat.SupportMinionDamagePlusPctFinal) / 100d)
             * Math.Max(0, 1 + effects[Stat.NecromancerMinionDamagePlusPctFinal] / 100d);
+        if ((history & DamageTypeHistory.Elemental) != 0)
+            factor *= MinionElementalArmyMore(skill);
         if (damageOverTime)
             factor *= Math.Max(0, 1 + (effects[Stat.DotMultiplierPlus] + effects[Stat.FireDotMultiplierPlus]) / 100d);
         return factor;
@@ -269,6 +275,7 @@ public static partial class Game
         double more = Math.Max(0, 1 + Own(Stat.ActiveSkillMinionDamagePlusPctFinal) / 100d)
             * Math.Max(0, 1 + Own(Stat.SupportMinionDamagePlusPctFinal) / 100d)
             * Math.Max(0, 1 + effects[Stat.NecromancerMinionDamagePlusPctFinal] / 100d);
+        more *= MinionElementalArmyMore(minion.Own);
         var rows = AilmentPanelStats.Compute(new("secondary", false),
             DamagePacket.Of(DamageType.Fire, basis * more, basis * more), new DamageConversion(), MinionStat);
         return WithIgniteSpread(IgniteSettingsFrom(rows, "secondary", MinionStat),
