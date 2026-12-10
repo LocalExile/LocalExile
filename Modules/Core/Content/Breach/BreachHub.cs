@@ -371,7 +371,7 @@ public static class BreachHub
             player.GuildStashOpen = false;
             player.TradeStashOpen = false;
             player.ModuleWindow = BreachLocker.LockerWindow;
-            player.ModuleWindowAnchor = (BreachLocker.LockerWindow, state.LockerAt.X, state.LockerAt.Y);
+            player.ModuleWindowAnchor = StandingAnchor(player, BreachLocker.LockerWindow);
             await SetStateAsync(player, state.LockerId, BreachLocker.GraftLockerType, LockerStates, "open", 1);
             await OpenLockerUiAsync(module, player, state.LockerId);
             return true;
@@ -390,7 +390,7 @@ public static class BreachHub
             player.GuildStashOpen = false;
             player.TradeStashOpen = false;
             player.ModuleWindow = TreeWindow;
-            player.ModuleWindowAnchor = (TreeWindow, state.TreeAt.X, state.TreeAt.Y);
+            player.ModuleWindowAnchor = StandingAnchor(player, TreeWindow);
             await modPlayer.Send(InstanceWaypoints.OpenUi(TreeUiKind),
                 $"0x007b open Genesis Tree (kind 0x{TreeUiKind:x2}) at TreeTree 0x{state.TreeId:x}");
             return true;
@@ -441,6 +441,14 @@ public static class BreachHub
         if (talk.Row != 3820 || npcId == 0) return false;
         await BreachTables.CallNpcFunction(player, npcId, "easteregg_explode");
         return true;
+    }
+
+    // Walk-away closing measures from where the player stood, not from the object: the tree (size 16) opens from up to 43
+    // cells away, past the 22 at which InteractionCloseRange would close the window again on the next tick.
+    static (string Owner, int X, int Y) StandingAnchor(Player player, string window)
+    {
+        var here = player.Walk.Position(AreaTime(player));
+        return (window, here.X, here.Y);
     }
 
     static Task OpenLockerUiAsync(IModuleContext module, Player player, uint lockerId) =>

@@ -702,7 +702,7 @@ static partial class QuestobjectsRules
     static async Task WakeStatues(Player player,
         List<KeyValuePair<uint, AreaPopulation.RoomObject>> statues)
     {
-        byte level = (byte)Math.Clamp(ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
+        byte level = (byte)Math.Clamp(LabyrinthDay.AreaLevel(player.Layout.Id, player.Seed), 1, 100);
         var waiting = new List<(uint Mob, AreaPopulation.RoomObject Statue, MonsterCatalog.Variety Monster)>();
         try
         {

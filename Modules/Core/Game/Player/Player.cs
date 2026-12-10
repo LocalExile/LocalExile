@@ -350,8 +350,9 @@ public static partial class Game
             ClearBeidatEmpowerment(projectiles);
             ClearGhorrEmpowerment(projectiles);
             ClearKtashEmpowerment(projectiles);
-            ClearLyciaEmpowerment(projectiles);
             projectiles.LyciaChannel = null;
+            ClearLyciaEmpowerment(projectiles);
+            RefreshLyciaPanel(projectiles);
         }
         player.Rampage.Clear();
         // Before RetireOwnedCombat drops the orb: its stage icon must be queued for removal with it, and the channel

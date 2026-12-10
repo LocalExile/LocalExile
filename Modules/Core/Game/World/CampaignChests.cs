@@ -338,7 +338,7 @@ public static class CampaignChests
         double density = DensityMultiplier();
         if (density <= 0 || Catalog.Count == 0 || player.Layout.Walkable is not { } walkable) return result;
         var layout = player.Layout;
-        int level = Math.Clamp(ServerLevels.AreaLevel(layout.Id), 1, 100);
+        int level = Math.Clamp(LabyrinthDay.AreaLevel(layout.Id, player.Seed), 1, 100);
         var featureAreas = layout.Level?.FeatureAreas ?? [];
         bool InFeatureArea(int x, int y)
         {
@@ -666,7 +666,7 @@ public static class CampaignChests
     static List<(uint Id, WorldItemObject Ground, string Log)> PlaceLoot(Player player, PlacedChest chest, ChestDef def)
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return [];
-        int level = Math.Clamp(ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
+        int level = Math.Clamp(LabyrinthDay.AreaLevel(player.Layout.Id, player.Seed), 1, 100);
         int charLevel = player.Pools.Level;
         string areaId = player.Layout.Id;
         // Area quantity/rarity and the party's bonus; never the player's own (ContainerLoot).
