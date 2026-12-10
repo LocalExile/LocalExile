@@ -463,6 +463,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::EarlyActBossPolish.Leaving(player));
         module.Lifetime.Own(global::BrutusHookPolish.Register());
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Game.HydraTurretArea, global::Game.TickHydraTurrets));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Game.MinotaurArea, global::Game.TickMinotaurArcTraps));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::KitavaActTen.Area, global::KitavaActTen.Tick));
         module.Lifetime.Own(global::KitavaActTen.CleanupOnUnload());
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::KitavaActTen.Leaving(player));
