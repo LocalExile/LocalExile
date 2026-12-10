@@ -548,6 +548,8 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
 
     static bool HasDataModContent(string dir)
     {
+        // A mod of areas or game files only: the servers read them at start (ModAreas, GamePack).
+        if (Directory.Exists(Path.Combine(dir, "files")) || GameServer.Core.Accounts.ModAreas.Read([dir]).Count > 0) return true;
         foreach (var probe in _dataModProbes)
             if (probe(dir)) return true;
         return false;

@@ -62,6 +62,39 @@ Mods/Binaries/<id>/
   its rules.
 - A mod keeps what it saves in `data/mods/<id>/`, not in its own folder, which an update replaces.
 
+## New areas
+
+A mod may add areas: a copy of a game area (its tiles, rooms, topology and monsters) under its own id and name. The
+client gets the area from the mod's LECE datpatch (a `WorldAreas` append cloned from the same area); the server from
+`mod.json`. Both must hold the same row, or the client cannot enter it.
+
+```
+Mods/Binaries/<id>/
+  mod.json            { "areas": [{ "id": "MapLeceBeach", "name": "Lece Beach", "copyOf": "MapWorldsBeach",
+                                    "hash16": 61319, "overrides": { "AreaLevel": 70 } }], ... }
+  files/              game files read before data/game-files.zip: the pack's path under it (files/Metadata/...)
+  sql/updates/world/  server_level_areas (area_id, generated = 1): the Gateway generates the area
+```
+
+- `hash16` is the area's `HASH16`, the number the client and the server name it by: the one LECE gives the
+  datpatch row (its content-row-map), 1 to 65535 and no other area's. `overrides` set `WorldAreas` columns of one
+  value (numbers, strings, bools) by their names in `data/schema/schema.min.json`; `Id`, `Name` and `HASH16` come
+  from the area's own fields.
+- The server appends the areas, the mods in name order then each one's in its order, after the game's rows: to the
+  `WorldAreas` the level generator reads (`GamePack`, `DatAppend.Areas`: each array copied; one shared with another
+  row crashes the client, so the mod's datpatch row must own its arrays too) and to client.db (`ModAreaRows`, with
+  the copy's rows of the atlas tables `area_transition_*` and `area_topolog*`, so `/goto` finds it). LECE appends
+  the client's in its own order: the rows' indexes match when both list the same areas in the same order.
+- A declaration that is not valid, an area whose id or HASH16 is another's, or one at another row in client.db than in
+  the game files (a mod's own `files/Data/WorldAreas.datc64`) stops the server at start. Areas and `files/` are read at
+  start only: a reload or `/mod_enable` takes effect after a restart. Turned off, a mod's areas leave client.db at the
+  next start (`mod_areas` records what was applied); while client SQL updates are pending they are taken out first and
+  put back after, so the game's rows keep their numbers.
+- Not copied: `area_topology_nodes` and `area_transition_connection_status` (nothing reads them yet), and no game area
+  gets an exit to the new one: it is reached by `/goto` or a mod's own portal.
+- A file in `files/` takes the pack's place, and a new path (a mod's own `.arm`, `.tgr`, ...) is read as well; the
+  last mod in name order wins.
+
 ## Scripts
 
 Loose `.cs` files in `Mods/Binaries/<id>/` and `Mods/Binaries/<id>/Server/` are compiled with Roslyn, in memory, when the mod loads, so saving one
