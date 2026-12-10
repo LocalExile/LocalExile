@@ -424,11 +424,16 @@ public static partial class Game
                 }
                 var to = m.Walk.Position(now);
                 if (thunder) ShowHeraldOfThunderStrikeLocked(player, aura, to, id);
+                ushort stunMs = RollActionHitRecoveryLocked(player, id, m, stun ?? new(damage), now, AreaRng(player));
+                ushort hitFlags = (ushort)(MonsterHitFlags(blocked: false, critical)
+                    | (stunMs > 0 ? InstanceProtocol.ActionHitStun : 0)
+                    | (hit.Life == 0 ? InstanceProtocol.ActionHitKillingBlow : 0));
                 // Immediate kind 3 before the life update reaches the client's result consumer; 0xffff has no consuming action.
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionHit(player.Id, 0xffff, id,
-                    flags: MonsterHitFlags(blocked: false, critical), kind: 0x03, code: HitCode(mitigated),
-                    angle: HitAngle(to.X - origin.X, to.Y - origin.Y)), aura.Name + " triggered hit", id, m, WorldId: player.Id));
-                CommitAcceptedHitLocked(player, id, m, hit, damage, now, aura.Name, playerKill: true, deferKill: thunderKill, stun: stun);
+                    flags: hitFlags, kind: 0x03, code: HitCode(mitigated),
+                    angle: HitAngle(to.X - origin.X, to.Y - origin.Y), u34: stunMs),
+                    aura.Name + " triggered hit", id, m, WorldId: player.Id));
+                CommitAcceptedHitLocked(player, id, m, hit, damage, now, aura.Name, playerKill: true, deferKill: thunderKill, stun: default(StunHit));
                 if (thunderKill)
                 {
                     if (ConsumeDevouredCorpseLocked(player, id, m, now))

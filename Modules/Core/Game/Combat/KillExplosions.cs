@@ -233,29 +233,35 @@ public static partial class Game
                 MonsterHitChaosDamage(enemy, resisted, spell: false, now, damage), allyAt: at, cull: cull,
                 onAccepted: leech is null ? null : LeechFromHit) is not { } hit)
                 continue;
-            if (source is not null && hit.Life > 0 && damage > 0)
+            if (source is not null && damage > 0)
             {
                 var targetAt = enemy.Walk.Position(now);
-                AilmentsOnHitLocked(player, id, enemy, resisted, spell: false, critical: false, 100,
-                    source.Caster, source.Skill, now, rng, sourceEffect: -1, blind: blind,
-                    hitOrigin: at, playerHit: source.PlayerOwned, playerAilmentOwned: source.PlayerOwned);
-                if (enemy.NativeKnockbackPending is not null)
+                ushort stunMs = 0;
+                if (hit.Life > 0)
                 {
-                    ushort flags = MonsterHitFlags(blocked: false, critical: false);
-                    byte kind = 3, angle = HitAngle(targetAt.X - at.X, targetAt.Y - at.Y);
-                    ConsumeNativeKnockbackLocked(enemy, ref flags, ref kind, ref angle, out ushort speed, out ushort distance);
-                    session.World(player.Id, InstanceProtocol.ActionHit(player.Id, 0xffff, id,
-                        flags: flags, kind: kind, code: HitCode(resisted), angle: angle, u3c: speed, u3e: distance));
+                    AilmentsOnHitLocked(player, id, enemy, resisted, spell: false, critical: false, 100,
+                        source.Caster, source.Skill, now, rng, sourceEffect: -1, blind: blind,
+                        hitOrigin: at, playerHit: source.PlayerOwned, playerAilmentOwned: source.PlayerOwned);
+                    var stun = OwnerStun(player, source.Effect, enemy, damage, resisted, melee: false, spell: false,
+                        critical: false, source.Caster, source.Skill, lifeBefore, localStunReduction: 0, weaponClass: "");
+                    if (!source.PlayerOwned) stun = stun with { Owner = null };
+                    stunMs = RollActionHitRecoveryLocked(player, id, enemy, stun, now, rng);
                 }
-                var stun = OwnerStun(player, source.Effect, enemy, damage, resisted, melee: false, spell: false,
-                    critical: false, source.Caster, source.Skill, lifeBefore, localStunReduction: 0, weaponClass: "");
-                if (!source.PlayerOwned) stun = stun with { Owner = null };
-                if (HitReaction.TryFlinch(enemy, stun, now, rng))
-                    player.Minions.OutputQueue.Add(new([], $"0x01d1 monster 0x{id:x} TakeHit recovery", id, enemy,
-                        PlayerMinions.OutputKind.Flinch, enemy.FlinchUntil, enemy.ActionGeneration));
+                if (enemy.NativeKnockbackPending is not null || stunMs > 0 || hit.Life == 0)
+                {
+                    ushort flags = (ushort)(MonsterHitFlags(blocked: false, critical: false)
+                        | (stunMs > 0 ? InstanceProtocol.ActionHitStun : 0)
+                        | (hit.Life == 0 ? InstanceProtocol.ActionHitKillingBlow : 0));
+                    byte kind = 3, angle = HitAngle(targetAt.X - at.X, targetAt.Y - at.Y);
+                    ushort speed = 0, distance = 0;
+                    if (enemy.NativeKnockbackPending is not null)
+                        ConsumeNativeKnockbackLocked(enemy, ref flags, ref kind, ref angle, out speed, out distance);
+                    session.World(player.Id, InstanceProtocol.ActionHit(player.Id, 0xffff, id,
+                        flags: flags, kind: kind, code: HitCode(resisted), angle: angle, u34: stunMs, u3c: speed, u3e: distance));
+                }
             }
             if (hit.StageStarts) CommitBossStage(player, id, enemy, now);
-            if (hit.Life == 0) SetStats(player, id, [(Stat.HideMiniLifeBar, 1)]);
+            if (hit.Life == 0) SetStats(player, id, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
             session.World(id, InstanceProtocol.LifeUpdate(id, hit.Life),
                 $"{skill} corpse explosion target=0x{id:x} damage={damage} life={hit.Life}/{enemy.MaxLife}");
             if (!enemy.Dead && damage > 0 && ignite.Seconds > 0)

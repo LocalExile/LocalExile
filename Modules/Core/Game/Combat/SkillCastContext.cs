@@ -100,6 +100,7 @@ public static partial class Game
         public (int X, int Y) To { get; init; }
         public uint TargetId { get; init; }
         public ushort Sequence { get; init; }
+        public byte ChannelActionByte { get; init; }
         public int? ActionToken { get; init; }
         public CooldownUseTicket? CooldownUse { get; init; }
         public bool Immediate { get; init; }
