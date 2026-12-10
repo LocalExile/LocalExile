@@ -149,6 +149,76 @@ public static class KingInMists
         CannotBeDamagedRow = 350;
     // Phase-1 hexes: Ritual of Meditation (0x4006, row 2358) and Ritual of Dance (0x4007, row 2359).
     public const ushort HexNoMovementRow = 2358, HexNoStandingRow = 2359;
+    const double RitualHexDuration = 8, RitualReactionTime = 0.75, RitualStillTime = 0.4, ImprisonDuration = 2;
+    static readonly Store<Player, RitualHex> RitualHexes = new();
+    static readonly IReadOnlyDictionary<uint, int> NoHexStats = new Dictionary<uint, int>();
+    static readonly IReadOnlyDictionary<uint, int> ImprisonStats = new Dictionary<uint, int> { [Stat.NoMovementSpeed] = 1 };
+    static readonly IReadOnlyDictionary<uint, int> RitualMaimStats = new Dictionary<uint, int> { [Stat.MovementVelocityPlusPct] = -30 };
+
+    sealed class RitualHex(SpawnedMonster boss, uint caster, ushort row, double now, (int, int) position)
+    {
+        public SpawnedMonster Boss { get; } = boss;
+        public uint Caster { get; } = caster;
+        public ushort Row { get; } = row;
+        public double Starts { get; } = now;
+        public double LastMovement { get; set; } = now;
+        public (int, int) Position { get; set; } = position;
+        public double? Release { get; set; }
+    }
+
+    internal static bool ViolatesRitualHex(ushort row, double starts, double now, bool moving, double lastMovement)
+    {
+        if (now < starts + RitualReactionTime || now >= starts + RitualHexDuration) return false;
+        return row == HexNoMovementRow ? moving : !moving && now >= lastMovement + RitualStillTime;
+    }
+
+    static async Task ApplyRitualHex(Player player, SpawnedMonster boss, uint id, ushort row)
+    {
+        if (RitualHexes.TryGetValue(player, out var previous))
+            await RemoveTimedPlayerDebuff(player, previous.Row);
+        double now = AreaTime(player);
+        await AddPlayerDebuff(player, row, id, NoHexStats, RitualHexDuration, endsOnDeath: true);
+        if (HasPlayerDebuff(player, row))
+            RitualHexes.AddOrUpdate(player, new(boss, id, row, now, player.Walk.Position(now)));
+        else
+            RitualHexes.Remove(player);
+    }
+
+    public static async Task TickRitualHex(Player player)
+    {
+        if (!RitualHexes.TryGetValue(player, out var hex)) return;
+        if (player.PlayerLife == 0 || player.LeavingArea
+            || !player.Area.Monsters.TryGetValue(hex.Caster, out var boss) || boss != hex.Boss || boss.Dead || boss.Life == 0)
+        {
+            RitualHexes.Remove(player);
+            await RemoveTimedPlayerDebuff(player, hex.Row);
+            return;
+        }
+
+        double now = AreaTime(player);
+        if (hex.Release is double release)
+        {
+            if (now < release) return;
+            RitualHexes.Remove(player);
+            await RemoveTimedPlayerDebuff(player, hex.Row);
+            await AddPlayerDebuff(player, MaimedBuffRow, hex.Caster, RitualMaimStats, 4, endsOnDeath: true);
+            return;
+        }
+        if (!HasPlayerDebuff(player, hex.Row))
+        {
+            RitualHexes.Remove(player);
+            return;
+        }
+
+        var position = player.Walk.Position(now);
+        bool moving = position != hex.Position || player.Walk.Moving(now);
+        hex.Position = position;
+        if (moving) hex.LastMovement = now;
+        if (!ViolatesRitualHex(hex.Row, hex.Starts, now, moving, hex.LastMovement)) return;
+
+        hex.Release = now + ImprisonDuration;
+        await AddPlayerDebuff(player, hex.Row, hex.Caster, ImprisonStats, ImprisonDuration, endsOnDeath: true);
+    }
     // Unlike the invisible row 350, row 7 (god_mode / "Invulnerability") is visible and uses the client's
     // invulnerability.dds buff icon. Use it for the ritual so the immunity has a visual state on the boss.
     public const ushort RitualImmunityRow = 7;
@@ -1058,8 +1128,7 @@ public static class KingInMists
         }
 
         // 0x4006/0x4007 Ritual of Meditation/Dance. The raw 0x1ab action and the fetish-style channel crash
-        // StartChannelling, so play the boss's own hex_01 clip and apply the player's debuff row directly. The debuff's
-        // 8 s duration is carried by 0x1c1; the imprisonment/maim rule itself is not modelled yet.
+        // StartChannelling, so play the boss's own hex_01 clip and let the area tick enforce the ritual.
         async Task Hex(double now, int px, int py)
         {
             bool move = _hexIndex++ % 2 == 0;
@@ -1074,8 +1143,8 @@ public static class KingInMists
             await Wait(0.7);
             if (!Present()) return;
             ushort row = move ? HexNoMovementRow : HexNoStandingRow;
-            player.Area.Buffs.Set(player.Id, new(row, id, U68: Buff.Seconds(8)));
-            Console.WriteLine($"[gateway] {player.Connection.Remote} King in the Mists 0x{id:x} phase 1: {(move ? "Ritual of Meditation" : "Ritual of Dance")} hex");
+            await ApplyRitualHex(player, boss, id, row);
+            Console.WriteLine($"[gateway] {player.Connection.Remote} King in the Mists 0x{id:x}: {(move ? "Ritual of Meditation" : "Ritual of Dance")} hex");
             _nextHex = AreaTime(player) + 25.0;
         }
 
@@ -1141,6 +1210,11 @@ public static class KingInMists
             {
                 _nextSlam = now + 15;
                 await Use(Slam(boss.Attack!, K.Slam), area: true, radius: 22, "Treant Slam");
+                return;
+            }
+            if (now >= _nextHex)
+            {
+                await Hex(now, px, py);
                 return;
             }
             if (distance <= 50 && now >= _nextBomb)
