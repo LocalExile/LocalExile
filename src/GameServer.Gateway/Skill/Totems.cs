@@ -241,7 +241,7 @@ public sealed class TotemState
         int share = (int)Math.Min(life, Math.Max(0, (long)damage * Math.Clamp(pct, 0, 100) / 100));
         if (Quantities.HasOverrides)
             share = (int)Math.Clamp(Quantities.Of("totem_redirect_share", share, s_totemRedirectShareInputs, [damage, pct, life]),
-                0m, int.MaxValue);
+                0m, Math.Min((decimal)life, Math.Max(0, damage)));
         return (damage - share, life - (uint)share);
     }
 }

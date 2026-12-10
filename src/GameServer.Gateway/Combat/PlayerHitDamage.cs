@@ -151,14 +151,20 @@ public static class PlayerHitDamage
             // Preserve the existing attack multiply-before-divide projection and spell factor construction.
             // Clamp the complete increased bucket once: a negative original-type subtotal must survive until here.
             bool hasOverrides = Quantities.HasOverrides;
-            double spellMore = spell ? SpellDamageMore(get, path.History) : 0;
-            double spellScale = Math.Max(0, 1 + increased / 100.0) * (spellMore * charges);
-            if (spell && hasOverrides)
-                spellScale = Quantities.OfDouble("hit_spell_scale_factor", spellScale, s_hitSpellScaleFactorInputs,
-                    [increased, spellMore, charges]);
-            var range = spell
-                ? path.Range.Scale(spellScale)
-                : DamageStats.IncreaseAttackRange(path.Range, increased);
+            DamageRange range;
+            if (spell)
+            {
+                double spellMore = SpellDamageMore(get, path.History);
+                double spellScale = Math.Max(0, 1 + increased / 100.0) * (spellMore * charges);
+                if (hasOverrides)
+                    spellScale = Quantities.OfDouble("hit_spell_scale_factor", spellScale, s_hitSpellScaleFactorInputs,
+                        [increased, spellMore, charges]);
+                range = path.Range.Scale(spellScale);
+            }
+            else
+            {
+                range = DamageStats.IncreaseAttackRange(path.Range, increased);
+            }
             var support = GemSupportDamage.Multipliers(path.History, modifiers, supportTypes, fullShield, shieldLeech);
             range = range.Scale(support.GeneralOrPhysical).Scale(support.ElementalOrChaos);
             if (typedMore is not null) range = range.Scale(typedMore(path.History));
@@ -276,12 +282,13 @@ public static class PlayerHitDamage
     /// <summary>The caster's spell damage multipliers, including those inherited through conversion.</summary>
     public static double SpellDamageMore(Func<uint, int> get, DamageTypeHistory history)
     {
+        bool hasOverrides = Quantities.HasOverrides;
         int auraMore = get(Stat.SpellDamageAuraSpellDamagePlusPctFinal);
         int rfMore = get(Stat.RighteousFireSpellDamagePlusPctFinal);
         int vrfMore = get(Stat.VaalRighteousFireSpellDamagePlusPctFinal);
         int surgeMore = get(Stat.SpellDamagePlusPctFinalFromArcaneSurge);
         int painAttune = get(Stat.KeystonePainAttunement);
-        int lowLife = get(Stat.OnLowLife);
+        int lowLife = painAttune != 0 || hasOverrides ? get(Stat.OnLowLife) : 0;
         int rageSpell = get(Stat.RageGrantsSpellDamageInstead);
         int rageMore = rageSpell != 0 ? get(Stat.EffectiveRageForPerRageEffects) : 0;
         bool isLightning = (history & DamageTypeHistory.Lightning) != 0;
@@ -295,7 +302,7 @@ public static class PlayerHitDamage
             // Pain Attunement: "30% more Spell Damage when on Low Life".
             * (painAttune != 0 && lowLife != 0 ? 1.3 : 1)
             * (isLightning ? Math.Max(0, 1 + wrathMore / 100.0) : 1);
-        return !Quantities.HasOverrides ? code
+        return !hasOverrides ? code
             : Quantities.OfDouble("spell_hit_more_factor", code, s_spellHitMoreFactorInputs,
                 [auraMore, rfMore, vrfMore, surgeMore, painAttune, lowLife, rageSpell, rageMore, isLightning ? 1 : 0, wrathMore]);
     }

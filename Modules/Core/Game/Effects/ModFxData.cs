@@ -258,7 +258,7 @@ public static class ModFxData
         try
         {
             if (quantities.Count > 0)
-                quantitiesHandle = Quantities.SetScoped(owner, quantities);
+                quantitiesHandle = Quantities.SetScoped(owner, quantities, ownHandle: false);
         }
         catch
         {
@@ -276,8 +276,8 @@ public static class ModFxData
             (null, not null) => quantitiesHandle,
             _ => NoopDisposable.Instance,
         };
-        if (ownHandle && overlay is not null && !string.IsNullOrWhiteSpace(owner))
-            GameEventOwners.Own(owner, overlay);
+        if (ownHandle && !ReferenceEquals(result, NoopDisposable.Instance) && !string.IsNullOrWhiteSpace(owner))
+            GameEventOwners.Own(owner, result);
         return result;
     }
 

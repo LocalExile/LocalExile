@@ -80,7 +80,7 @@ public static class ManaRecoveryRules
         {
             double codeMore = Math.Clamp(Math.Round((double)scaled * more), 0, int.MaxValue);
             if (hasOverrides)
-                codeMore = Quantities.OfDouble("mana_cost_more_scaled", codeMore, s_manaCostMoreScaledInputs, [(double)scaled, more]);
+                codeMore = Math.Clamp(Quantities.OfDouble("mana_cost_more_scaled", codeMore, s_manaCostMoreScaledInputs, [(double)scaled, more]), 0, int.MaxValue);
             scaled = (decimal)codeMore;
         }
         int inspiration = player(Stat.SupportInspirationManaCostPlusPctFinal);
@@ -286,7 +286,7 @@ public sealed class ManaRecoupState(UtilityFlasks.Effects? manaRestrictions)
             {
                 decimal rate = Quantities.Of("mana_recoup_rate_per_sec", total / (decimal)seconds, s_manaRecoupRatePerSecInputs,
                     [total, (decimal)seconds]);
-                recoup.Add(new(now + seconds, rate, total));
+                if (rate > 0) recoup.Add(new(now + seconds, rate, total));
             }
             return;
         }
@@ -304,7 +304,7 @@ public sealed class ManaRecoupState(UtilityFlasks.Effects? manaRestrictions)
             decimal rate = total / (decimal)seconds;
             if (Quantities.HasOverrides)
                 rate = Quantities.Of("mana_recoup_rate_per_sec", rate, s_manaRecoupRatePerSecInputs, [total, (decimal)seconds]);
-            recoup.Add(new(now + seconds, rate, total));
+            if (rate > 0) recoup.Add(new(now + seconds, rate, total));
         }
     }
     void Integrate(double now)

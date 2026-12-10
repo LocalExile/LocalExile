@@ -75,7 +75,8 @@ public sealed class WardState
             bypass = (int)Math.Clamp(Quantities.Of("ward_bypass_damage", bypass, BypassInputs, [amount, bypassPct]), 0, amount);
         int absorbed = (int)Math.Min(Maximum, (uint)(amount - bypass));
         if (Quantities.HasOverrides)
-            absorbed = (int)Math.Clamp(Quantities.Of("ward_absorbed_hit", absorbed, AbsorbedInputs, [Maximum, amount, bypass]), 0, int.MaxValue);
+            absorbed = (int)Math.Clamp(Quantities.Of("ward_absorbed_hit", absorbed, AbsorbedInputs, [Maximum, amount, bypass]),
+                0, Math.Max(0, amount - bypass));
         if (absorbed > 0 && get(Stat.WardDoesNotBreak) == 0)
         {
             Broken = true;

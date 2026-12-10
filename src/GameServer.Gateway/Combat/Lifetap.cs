@@ -64,7 +64,7 @@ public static class Lifetap
         uint paid = (uint)Math.Min(available, Math.Floor(due));
         if (Quantities.HasOverrides)
             paid = (uint)Math.Clamp(Quantities.OfDouble("lifetap_ongoing_paid_life", paid, s_lifetapOngoingPaidLifeInputs,
-                [life, carry, cost]), 0, uint.MaxValue);
+                [life, carry, cost]), 0, available);
         carry = due - paid;
         exhausted = paid == available && due > 0;
         return paid;

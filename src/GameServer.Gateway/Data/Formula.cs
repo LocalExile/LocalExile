@@ -360,7 +360,7 @@ public static class Quantities
     static readonly List<ScopedEntry> _scoped = [];
     static CompiledTable _baseTable = CompiledTable.Empty;
 
-    static Quantities() => GameServer.Core.World.CoreQuantities.Connect(
+    static Quantities() => GameServer.Core.World.CoreQuantities.Bind(
         (id, code, names, values) => Of(id, code, names, values),
         (id, code, names, values) => OfDouble(id, code, names, values));
     static LeagueCache? _globalCache;
@@ -461,7 +461,11 @@ public static class Quantities
     public static IDisposable SetScoped(IReadOnlyDictionary<string, string> overrides) => SetScoped("", overrides);
 
     /// <summary>Registers league-scoped formula overrides owned by <paramref name="owner"/>; automatically released on unload.</summary>
-    public static IDisposable SetScoped(string owner, IReadOnlyDictionary<string, string> overrides)
+    public static IDisposable SetScoped(string owner, IReadOnlyDictionary<string, string> overrides) =>
+        SetScoped(owner, overrides, ownHandle: true);
+
+    /// <summary>Registers league-scoped formula overrides owned by <paramref name="owner"/>; binds automatic unload cleanup only when <paramref name="ownHandle"/> is true.</summary>
+    public static IDisposable SetScoped(string owner, IReadOnlyDictionary<string, string> overrides, bool ownHandle)
     {
         if (overrides.Count == 0) return EmptyScoped.Instance;
         var entry = new ScopedEntry(string.IsNullOrWhiteSpace(owner) ? null : owner,
@@ -472,7 +476,7 @@ public static class Quantities
             PublishLocked();
         }
         var handle = new ScopedHandle(entry);
-        if (!string.IsNullOrWhiteSpace(owner)) GameEventOwners.Own(owner, handle);
+        if (ownHandle && !string.IsNullOrWhiteSpace(owner)) GameEventOwners.Own(owner, handle);
         NotifyChanged();
         return handle;
     }

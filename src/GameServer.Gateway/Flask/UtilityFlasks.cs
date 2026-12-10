@@ -19,6 +19,10 @@ public static class UtilityFlasks
     public sealed record Utility(int BaseRow, ushort BuffRow, string BuffId, IReadOnlyList<(uint Stat, int Value)> Stats,
         double Seconds, int ChargesPerUse, int MaxCharges, ExtraBuff? Extra = null)
     {
+        /// <summary>Raw <c>Flasks.dat</c> RecoveryTime (tenths of a second), used when <c>utility_flask_base_seconds</c>
+        /// is dynamically overridden at runtime.</summary>
+        public int? RecoveryTime { get; init; }
+
         /// <summary>The charges as <see cref="Flasks"/> spends and refills them.</summary>
         public Flasks.Flask Charges => new(0, 0, Seconds, ChargesPerUse, MaxCharges);
 
@@ -300,11 +304,9 @@ public static class UtilityFlasks
             // RePoE 3.29 agree). RecoveryTime2 is the HardMode duration (Quicksilver 20, 2 s).
             int recoveryTime = f.Int(hardMode && !f.IsNull("RecoveryTime2") ? "RecoveryTime2" : "RecoveryTime");
             double baseSeconds = recoveryTime / 10.0;
-            if (Quantities.HasOverrides)
-                baseSeconds = Quantities.OfDouble("utility_flask_base_seconds", baseSeconds, s_utilityFlaskBaseSecondsInputs, [recoveryTime]);
             result.TryAdd(b, new Utility(b, (ushort)bk, buff.Text("Id") ?? "", values,
                 baseSeconds,
-                use.PerUse, use.Max, grantsOnslaught ? onslaughtBuff : null));
+                use.PerUse, use.Max, grantsOnslaught ? onslaughtBuff : null) { RecoveryTime = recoveryTime });
         }
         return result;
     }
@@ -323,13 +325,19 @@ public static class UtilityFlasks
         double durationInc = PanelStats.FlaskDurationIncrease(character, playerLevel);
         int localDur = Get(Stat.LocalFlaskDurationPlusPct);
         int localMore = Get(Stat.LocalFlaskDurationPlusPctFinal);
+        double baseSec = u.Seconds;
+        if (hasOverrides)
+        {
+            double recoveryTime = u.RecoveryTime ?? (u.Seconds * 10.0);
+            baseSec = Quantities.OfDouble("utility_flask_base_seconds", baseSec, s_utilityFlaskBaseSecondsInputs, [recoveryTime]);
+        }
         // PoB Item.lua2421-2447 applies local duration/quality first; global FlaskDuration multiplies that result.
-        double seconds = Math.Max(0.1, u.Seconds * (100.0 + localDur) / 100.0
+        double seconds = Math.Max(0.1, baseSec * (100.0 + localDur) / 100.0
             * (100.0 + durationInc) / 100.0 * (100.0 + flask.Quality) / 100.0
             * (100.0 + localMore) / 100.0);
         if (hasOverrides)
             seconds = Quantities.OfDouble("utility_flask_duration_seconds", seconds, s_utilityFlaskDurationSecondsInputs,
-                [u.Seconds, localDur, durationInc, flask.Quality, localMore]);
+                [baseSec, localDur, durationInc, flask.Quality, localMore]);
         double effect = FlaskEffectScaling.Multiplier(character, playerLevel, Get(Stat.LocalFlaskEffectPlusPct),
             flask.Rarity == ItemRarity.Magic ? character(Stat.MagicUtilityFlaskEffectPlusPct) : 0, finalMultiplier);
         bool Applies(uint stat) => SupportOf(stat) != Support.Unsupported;

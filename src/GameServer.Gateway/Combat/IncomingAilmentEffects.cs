@@ -32,8 +32,8 @@ public static class IncomingAilmentEffects
             long value = (long)perStack * stacks;
             if (rule.Cap is int cap) value = Math.Min(value, cap);
             if (hasOverrides)
-                value = (long)Quantities.OfDouble("incoming_poison_per_stack_bonus", value, s_incomingPoisonPerStackBonusInputs,
-                    [perStack, stacks, rule.Cap ?? 0]);
+                value = (long)Math.Clamp(Quantities.OfDouble("incoming_poison_per_stack_bonus", value, s_incomingPoisonPerStackBonusInputs,
+                    [perStack, stacks, rule.Cap ?? 0]), int.MinValue, int.MaxValue);
             if (value != 0)
                 added[rule.Target] = (int)Math.Clamp(added.GetValueOrDefault(rule.Target) + value,
                     int.MinValue, int.MaxValue);

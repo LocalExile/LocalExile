@@ -118,7 +118,7 @@ public static class Charges
         int more = type == ChargeType.Power ? get(Stat.PowerChargeDurationPlusPctFinal) : 0;
         double ms = BaseDurationMs * Math.Max(0, 100 + increased) / 100.0 * Math.Max(0, 100 + more) / 100.0;
         if (Quantities.HasOverrides) ms = Quantities.OfDouble("charge_duration_ms", ms, DurationInputs, [increased, more]);
-        return new(maximum.Value, minimum, (int)Math.Floor(ms));
+        return new(maximum.Value, minimum, (int)Math.Clamp(Math.Floor(ms), 0, int.MaxValue));
     }
 
     // The panel's maximum of one type, without a lambda: LimitsOf runs on every stat lookup's condition flags.

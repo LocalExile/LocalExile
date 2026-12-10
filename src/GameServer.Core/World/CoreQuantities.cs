@@ -15,7 +15,7 @@ public static class CoreQuantities
 
     public static bool HasOverrides => Volatile.Read(ref _hasOverrides) != 0;
 
-    public static void Connect(DecimalEvaluator decimalEvaluator, DoubleEvaluator doubleEvaluator)
+    public static void Bind(DecimalEvaluator decimalEvaluator, DoubleEvaluator doubleEvaluator)
     {
         Volatile.Write(ref _decimal, decimalEvaluator);
         Volatile.Write(ref _double, doubleEvaluator);

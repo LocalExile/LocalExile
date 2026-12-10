@@ -33,6 +33,8 @@ public static class LifeReservation
             itemReserved = (int)Math.Clamp(Quantities.OfDouble("life_reservation_item_amount", itemReserved, ItemAmountInputs, [maximum, itemPercent]), 0, maximum);
         int skillRequired = RequiredSkillLife(pools, auras, additionalSkillReserved);
         int required = (int)Math.Min(int.MaxValue, (long)itemReserved + skillRequired);
+        if (Quantities.HasOverrides)
+            required = (int)Math.Clamp(Quantities.Of("life_res_required_total", required, RequiredTotalInputs, [itemReserved, skillRequired]), 0, int.MaxValue);
         int reserved = Math.Min(maximum, required);
         int unreserved = Math.Max(0, maximum - reserved);
         if (Quantities.HasOverrides)

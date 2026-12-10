@@ -668,13 +668,12 @@ public static class PanelStats
             + (double)get(Stat.LifeRegenerationPerMinutePer1PctUncappedFireDamageResistance)
                 * Math.Max(0, get(Stat.UncappedFireDamageResistancePct));
         int pct = get(Stat.LifeRegenerationRatePerMinutePct);
+        double mult = LifeRegenerationMultiplier(get);
+        double code = (flat + maxLife * pct / 100.0) * mult;
+        if (!Quantities.HasOverrides || LifeRegenerationBlocked(get)) return code;
         int regenInc = get(Stat.LifeRegenerationRatePlusPct), recInc = get(Stat.LifeRecoveryRatePlusPct);
         double mapMult = MapRecoveryMultiplier(get) * FinalRecoverySpeedMultiplier(get, Stat.LifeRecoverySpeedPlusPctFinalFromMap);
-        double mult = LifeRegenerationBlocked(get) ? 0
-            : Math.Max(0, 1 + regenInc / 100.0) * Math.Max(0, 1 + recInc / 100.0) * mapMult;
-        double code = (flat + maxLife * pct / 100.0) * mult;
-        return !Quantities.HasOverrides || LifeRegenerationBlocked(get) ? code
-            : Quantities.OfDouble("life_regeneration_per_minute", code, LifePerMinInputs, [flat, maxLife, pct, regenInc, recInc, 1, mapMult]);
+        return Quantities.OfDouble("life_regeneration_per_minute", code, LifePerMinInputs, [flat, maxLife, pct, regenInc, recInc, 1, mapMult]);
     }
 
     /// <summary>Zealot's Oath applies life regeneration to Energy Shield instead of Life; Geofri's Sanctuary carries
@@ -699,18 +698,18 @@ public static class PanelStats
     public static (double Life, double EnergyShield) LifeRegeneration(Func<uint, int> get, uint maxLife,
         uint maxEnergyShield, double lifeRegenerationFactor = 1)
     {
+        bool hasOverrides = Quantities.HasOverrides;
         bool blockedFlag = LifeRegenerationBlocked(get);
-        if (blockedFlag && !Quantities.HasOverrides) return (0, 0);
+        if (blockedFlag && !hasOverrides) return (0, 0);
         double flatLife = get(Stat.BaseLifeRegenerationRatePerMinute)
             + (double)get(Stat.LifeRegenerationPerMinutePer1PctUncappedFireDamageResistance)
                 * Math.Max(0, get(Stat.UncappedFireDamageResistancePct));
         int pctLife = get(Stat.LifeRegenerationRatePerMinutePct);
         bool esAllowed = EnergyShield.ConversionAllowed(get);
-        double esMult = EnergyShield.RegenerationMultiplier(get);
         if (ZealotsOath(get))
         {
             double converted = !blockedFlag && esAllowed
-                ? (flatLife + maxEnergyShield * pctLife / 100.0) * esMult
+                ? (flatLife + maxEnergyShield * pctLife / 100.0) * EnergyShield.RegenerationMultiplier(get)
                 : 0;
             return (0, converted);
         }
@@ -720,7 +719,7 @@ public static class PanelStats
         double lifeBeforeRecovery = (flatLife + maxLife * pctLife / 100.0)
             * Math.Max(0, 1 + regenInc / 100.0) * lifeRegenerationFactor;
         double life = blockedFlag ? 0 : lifeBeforeRecovery * Math.Max(0, 1 + recInc / 100.0) * mapMult;
-        if (Quantities.HasOverrides)
+        if (hasOverrides)
             life = Quantities.OfDouble("panel_gross_life_regen_per_minute", life, GrossLifeRegenInputs,
                 [blockedFlag ? 1 : 0, flatLife, maxLife, pctLife, regenInc, lifeRegenerationFactor, recInc, mapMult]);
         if (blockedFlag) return (life, 0);
@@ -728,11 +727,12 @@ public static class PanelStats
         if (esAllowed)
         {
             int sharePct = get(Stat.XPctLifeRegenerationAppliesToEnergyShield);
-            if (sharePct > 0 || Quantities.HasOverrides)
+            if (sharePct > 0 || hasOverrides)
             {
+                double esMult = EnergyShield.RegenerationMultiplier(get);
                 double share = Math.Min(sharePct, 100) / 100.0;
                 double sharedEs = sharePct <= 0 ? 0 : (flatLife * share + maxEnergyShield * (pctLife * share) / 100.0) * esMult;
-                if (Quantities.HasOverrides)
+                if (hasOverrides)
                     sharedEs = Quantities.OfDouble("panel_life_regen_to_es_share", sharedEs, LifeRegenToEsShareInputs, [flatLife, maxEnergyShield, pctLife, sharePct, esMult]);
                 es += sharedEs;
             }

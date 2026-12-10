@@ -14,7 +14,7 @@ public static class RecoveryPool
         double target = current + whole;
         uint after = (uint)Math.Clamp(target, minimum, maximum);
         if (Quantities.HasOverrides)
-            after = (uint)Math.Clamp(Quantities.OfDouble("recovery_pool_clamped_target", after, ClampedTargetInputs, [current, whole, minimum, maximum]), 0, uint.MaxValue);
+            after = (uint)Math.Clamp(Quantities.OfDouble("recovery_pool_clamped_target", after, ClampedTargetInputs, [current, whole, minimum, maximum]), minimum, maximum);
         // Recovery beyond a full pool (or RF below its nonlethal floor) cannot be banked for a later hit.
         if (after != target || (after == maximum && carry > 0) || (after == minimum && carry < 0)) carry = 0;
         return after;

@@ -63,7 +63,7 @@ public sealed class PhysicalAegisState
         int absorbed = Math.Min(Current, amount);
         if (Quantities.HasOverrides)
             absorbed = (int)Math.Clamp(Quantities.OfDouble("physical_aegis_absorbed_damage", absorbed, s_physicalAegisAbsorbedDamageInputs,
-                [Current, amount]), 0, int.MaxValue);
+                [Current, amount]), 0, Math.Min(Current, amount));
         Current -= absorbed;
         // The extracted BuffDefinitions text says restoration follows a break in physical damage, not merely depletion.
         RestoresAt = now + RechargeDelay;

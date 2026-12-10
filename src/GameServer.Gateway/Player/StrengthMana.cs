@@ -10,7 +10,7 @@ public static class StrengthMana
     public static long Flat(int finalStrength, int perFourStrength)
     {
         long code = Math.Max(0, finalStrength) / 4 * (long)perFourStrength;
-        return !Quantities.HasOverrides ? code : (long)Quantities.Of("strength_mana_flat", code, FlatInputs, [finalStrength, perFourStrength]);
+        return !Quantities.HasOverrides ? code : (long)Math.Clamp(Quantities.Of("strength_mana_flat", code, FlatInputs, [finalStrength, perFourStrength]), long.MinValue, long.MaxValue);
     }
 
     public static uint Maximum(long ordinaryFlatMana, int finalStrength, int perFourStrength, int increasedManaPct)

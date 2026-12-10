@@ -89,7 +89,7 @@ public sealed class ImpaleState
             int nextHits = stack.HitsLeft - 1;
             if (Quantities.HasOverrides)
                 nextHits = (int)Math.Clamp(Quantities.Of("impale_remaining_hits", nextHits, RemainingHitsInputs, [stack.HitsLeft]), 0, int.MaxValue);
-            if (stack.HitsLeft <= 1) _stacks.RemoveAt(i);
+            if (nextHits <= 0) _stacks.RemoveAt(i);
             else _stacks[i] = (stack.Stored, nextHits, stack.ExpiresAt,
                 stack.IgnorePhysicalReductionChance, stack.OverwhelmPhysicalReductionPct);
         }

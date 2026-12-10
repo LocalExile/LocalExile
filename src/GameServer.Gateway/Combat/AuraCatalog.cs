@@ -354,8 +354,11 @@ public static class AuraCatalog
             bool isFixed = life ? aura.FixedLifeReservation : aura.FixedManaReservation;
             double efficiency = isFixed ? 1 : Math.Max(-99L, (long)efficiencyPct + aura.ReservationEfficiencyPct) / 100.0 + 1;
             if (hasOverrides)
+            {
                 efficiency = Quantities.OfDouble("reservation_efficiency_factor", efficiency, s_reservationEfficiencyFactorInputs,
                     [isFixed ? 1 : 0, efficiencyPct, aura.ReservationEfficiencyPct]);
+                if (!(efficiency > 0)) efficiency = 0.01;
+            }
             var (flatCost, percentCost) = life
                 ? ExplicitLife(aura) ? (aura.LifeFlat, aura.LifePercent) : (aura.ManaFlat, aura.ManaPercent)
                 : (aura.ManaFlat, aura.ManaPercent);

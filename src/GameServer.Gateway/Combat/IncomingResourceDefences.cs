@@ -135,8 +135,8 @@ public static class IncomingResourceDefences
             * overTimeFactor
             * Math.Max(0, 1 + finalTakenPct / 100.0) + carry;
         if (Quantities.HasOverrides)
-            earned = Quantities.OfDouble("incoming_dot_earned_damage", earned, DotEarnedInputs, [damage, totalInc, reductionPct, overTimeFactor, finalTakenPct, carry]);
-        int whole = (int)Math.Min(int.MaxValue, Math.Floor(earned + 1e-9));
+            earned = Math.Max(0, Quantities.OfDouble("incoming_dot_earned_damage", earned, DotEarnedInputs, [damage, totalInc, reductionPct, overTimeFactor, finalTakenPct, carry]));
+        int whole = (int)Math.Clamp(Math.Floor(earned + 1e-9), 0, int.MaxValue);
         carry = Math.Max(0, earned - whole);
         return whole;
     }
@@ -144,13 +144,14 @@ public static class IncomingResourceDefences
     public static int DamageOverTime(EnergyShield shield, int damage, int bypassPercent, double now,
         ref double carry)
     {
-        double nextCarry = carry + Math.Max(0, damage) * Math.Clamp(bypassPercent, 0, 100) / 100.0;
+        int clampedDamage = Math.Max(0, damage);
+        double nextCarry = carry + clampedDamage * Math.Clamp(bypassPercent, 0, 100) / 100.0;
         if (Quantities.HasOverrides)
-            nextCarry = Quantities.OfDouble("incoming_dot_es_bypass_carry", nextCarry, DotBypassCarryInputs, [carry, damage, bypassPercent]);
+            nextCarry = Math.Max(0, Quantities.OfDouble("incoming_dot_es_bypass_carry", nextCarry, DotBypassCarryInputs, [carry, damage, bypassPercent]));
         carry = nextCarry;
-        int bypass = (int)Math.Floor(carry + 1e-9);
+        int bypass = (int)Math.Clamp(Math.Floor(carry + 1e-9), 0, clampedDamage);
         carry = Math.Max(0, carry - bypass);
-        return bypass + shield.Damage(Math.Max(0, damage) - bypass, false, now);
+        return bypass + shield.Damage(clampedDamage - bypass, false, now);
     }
 
     public static uint Maximum(uint ordinary, uint life, uint mana, int increased, int lifePercent, int manaPercent)

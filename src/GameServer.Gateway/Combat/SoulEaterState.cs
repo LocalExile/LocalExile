@@ -129,7 +129,7 @@ public sealed class SoulEaterState(bool nonPlayer)
         double rawLost = Math.Floor((idle + 1e-9) / decayInterval);
         if (Quantities.HasOverrides)
             rawLost = Quantities.OfDouble("soul_eater_decay_lost", rawLost, s_soulEaterDecayLostInputs, [idle + 1e-9, decayInterval]);
-        int lost = (int)Math.Min(stacks, rawLost);
+        int lost = (int)Math.Clamp(rawLost, 0, stacks);
         if (lost <= 0) return;
         stacks = Math.Max(0, stacks - lost);
         if (stacks == 0) DevourFed = false;

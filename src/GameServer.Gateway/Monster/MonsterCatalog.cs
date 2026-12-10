@@ -249,10 +249,11 @@ public sealed class MonsterCatalog
         double baseDmg = type.AltLife1 ? row.AltDamage1 : type.AltLife2 ? row.AltDamage2 : type.Minion ? row.MinionDamage : row.Damage;
         double d = baseDmg * v.DamageMultiplier / 100.0 * (type.IgnoresAttackSpeed ? 1 : v.AttackMs / 1000.0);
         if (Quantities.HasOverrides)
-            d = Quantities.OfDouble("monster_base_damage", d, s_monsterBaseDamageInputs,
-                [baseDmg, v.DamageMultiplier, v.AttackMs, type.IgnoresAttackSpeed ? 1 : 0, level]);
+            d = Math.Clamp(Quantities.OfDouble("monster_base_damage", d, s_monsterBaseDamageInputs,
+                [baseDmg, v.DamageMultiplier, v.AttackMs, type.IgnoresAttackSpeed ? 1 : 0, level]), 0, int.MaxValue);
         double spread = (type.DamageSpread > 0 ? type.DamageSpread : 20) / 100.0;
-        return (Math.Max(1, (int)Math.Round(d * (1 - spread))), Math.Max(1, (int)Math.Round(d * (1 + spread))));
+        return ((int)Math.Clamp(Math.Round(d * (1 - spread)), 1, int.MaxValue),
+            (int)Math.Clamp(Math.Round(d * (1 + spread)), 1, int.MaxValue));
     }
 
     /// <summary>The rarity's damage and attack speed (its monster mods MonsterMagic5/Rare5/Unique5

@@ -217,12 +217,12 @@ public static class PetrifiedBlood
         double prevented = belowHalf * preventPct / 100.0;
         int immediate = (int)Math.Round(lifeLoss - prevented, MidpointRounding.AwayFromZero);
         if (Quantities.HasOverrides)
-            immediate = (int)Math.Clamp(Quantities.OfDouble("petrified_blood_immediate_loss", immediate, ImmediateLossInputs, [life, maxLife, lifeLoss, preventPct]), int.MinValue, int.MaxValue);
+            immediate = (int)Math.Clamp(Quantities.OfDouble("petrified_blood_immediate_loss", immediate, ImmediateLossInputs, [life, maxLife, lifeLoss, preventPct]), 0, int.MaxValue);
         // The integer immediate part can move the split by less than one point; never defer more than the hit still
         // has left to lose, or a level-1 Petrified Blood could take more Life than the hit dealt.
         double deferred = Math.Min(prevented * loseOverTimePct / 100.0, Math.Max(0, lifeLoss - immediate));
         if (Quantities.HasOverrides)
-            deferred = Quantities.OfDouble("petrified_blood_deferred_loss", deferred, DeferredLossInputs, [life, maxLife, lifeLoss, preventPct, loseOverTimePct, immediate]);
+            deferred = Math.Max(0, Quantities.OfDouble("petrified_blood_deferred_loss", deferred, DeferredLossInputs, [life, maxLife, lifeLoss, preventPct, loseOverTimePct, immediate]));
         return (immediate, deferred);
     }
 
