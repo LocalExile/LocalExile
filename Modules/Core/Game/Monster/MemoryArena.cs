@@ -146,6 +146,26 @@ sealed class MemoryArena(MemoryScene scene)
         await SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), null);
         return id;
     }
+
+    /// <summary>
+    /// The Moment of Reverence's arrival: in front of the arena's entrance, in its corridor. The level also holds the
+    /// Memory Tear room (<c>MemoryTear.arm</c>, where Eagon and Zana talk once Dread is beaten), and the generic
+    /// entrance pick prefers its <c>default</c> point to the arena's: the portal dropped the player in that empty room
+    /// (live 2026-12-10). The entrance is the arena room's gate within the area (<c>teleport3disabled-Arena</c>, the
+    /// <c>generic_cylinder</c> at the corridor's end); the player stands on its far side from where it leads.
+    /// </summary>
+    internal static void ConfigureArrival(Player player)
+    {
+        var scene = MemoryScene.Reverence;
+        if (player.ArriveAt is not null || (player.Layout.Id != scene.Area && player.Layout.Id != scene.UberArea)) return;
+        var gate = player.Layout.AreaTransitions.Select(t => t.Transition).FirstOrDefault(t => t.LayoutDisabled && t.TeleportTo is not null);
+        if (gate?.TeleportTo is not { } inside) return;
+        double dx = gate.GridX - inside.X, dy = gate.GridY - inside.Y, length = Math.Sqrt(dx * dx + dy * dy);
+        if (length < 1) return;
+        var (x, y) = player.Layout.Near(((int)Math.Round(gate.GridX + dx / length * 10), (int)Math.Round(gate.GridY + dy / length * 10)));
+        player.Use(player.Layout with { SpawnX = x, SpawnY = y });
+        Console.WriteLine($"[memory] {player.Connection.Remote} Moment of Reverence arrival ({x}, {y}), before the arena gate at ({gate.GridX}, {gate.GridY})");
+    }
 }
 
 /// <summary>One memory's room and cinematic: its object types, the rig clips its figures play (indices in their .ast)

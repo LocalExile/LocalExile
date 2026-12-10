@@ -985,6 +985,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
 
     protected override async Task Ticks(Player player, double now)
     {
+        await SealArena(player, now);
         // A player who came in after the music began hears it too.
         if (musicOn)
             foreach (var peer in Present())
@@ -1539,6 +1540,154 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
             $"0x01b7 {Name} 0x{id:x} teleports to ({to.X}, {to.Y})"));
     }
 
+    /// <summary>The arena's entrance (arena.arm: <c>BossForceFieldDoor</c>, <c>force_wall.ao</c> at (151, 275), between the
+    /// corridor and the hall).</summary>
+    const string ArenaDoorType = "Metadata/MiscellaneousObjects/BossForceFieldDoor";
+    /// <summary>BossForceFieldDoor's Transitionable states: 2 closed, 1 open (as the Breach and Settlers bosses).</summary>
+    const byte ArenaDoorClosed = 2, ArenaDoorOpen = 1;
+    /// <summary>How far past the door every living player must be before it closes (cells): never on someone in it.</summary>
+    const double ArenaDoorClearance = 8;
+    /// <summary>The hall's barriers (<see cref="ArenaLab"/>: the arenalab page's, else the room's rope openings, through
+    /// which the player walked out mid-fight, live 2026-12-10): invisible doors of the entrance's type, closed with it;
+    /// the ones not removed on death stay closed after it.</summary>
+    CampaignBossHelpers.ArenaGate? arenaDoor;
+    /// <summary>One piece of a hall barrier: an invisible door the client stamps while blocked, and the cells the server
+    /// closes with it.</summary>
+    sealed class HallPiece(uint id, HashSet<(int X, int Y)> cells, bool removeOnDeath)
+    {
+        public uint Id => id;
+        public HashSet<(int X, int Y)> Cells => cells;
+        public bool RemoveOnDeath => removeOnDeath;
+        public bool Locked = true;
+    }
+    readonly List<HallPiece> hallPieces = [];
+    /// <summary>The players given the barriers' cells: taken back when they leave (the cells would follow them).</summary>
+    readonly HashSet<Player> barred = [];
+
+    /// <summary>The entrance and the hall's openings close once the fight is on and every living player is in the hall,
+    /// and open when the boss is dead, the fight is over, or a living player is on the corridor's side (back from a
+    /// death): the player walked out of the arena mid-fight (live 2026-12-10).</summary>
+    async Task SealArena(Player player, double now)
+    {
+        await RaiseHallBarriers(player, now);
+        bool fighting = introStep >= 4 && !boss.Dead && boss.Life > 0;
+        var watchers = Watchers();
+        if (arenaDoor is null)
+        {
+            if (!fighting || watchers.Length == 0) return;
+            if (MemoryArena.Points(player, ArenaDoorType).FirstOrDefault() is not { } at) return;
+            if (!watchers.All(p => Inside(p, at.X, at.Y))) return;
+            arenaDoor = await CampaignBossHelpers.CreateGate(player, ArenaDoorType, Placement(at, at.Model),
+                startLocked: true, ArenaDoorClosed, ArenaDoorOpen);
+            Console.WriteLine($"[gateway] {player.Connection.Remote} {Name} 0x{id:x} arena door "
+                + (arenaDoor is null ? "could not be created" : $"0x{arenaDoor.Id:x} closes at ({at.X}, {at.Y}), "
+                    + $"barrier {(player.DoorBarriers.TryGetValue(arenaDoor.Id, out var door) ? door.Count : 0)} cell(s)"));
+            return;
+        }
+        bool close = fighting && watchers.Length > 0 && watchers.All(p => Inside(p, arenaDoor.X, arenaDoor.Y));
+        if (close == arenaDoor.Locked) return;
+        await SetArenaClosed(player, close);
+        Console.WriteLine($"[gateway] {player.Connection.Remote} {Name} 0x{id:x} arena door 0x{arenaDoor.Id:x} {(close ? "closes" : "opens")}");
+
+        // On the hall's side of the door, past its clearance (measured along the line from the door to the middle).
+        bool Inside(Player p, int x, int y)
+        {
+            var middle = Stage(player);
+            double dx = middle.X - x, dy = middle.Y - y, length = Math.Sqrt(dx * dx + dy * dy);
+            if (length < 1) return true;
+            var at = p.Walk.Position(now);
+            return ((at.X - x) * dx + (at.Y - y) * dy) / length >= ArenaDoorClearance;
+        }
+
+        static GlyphQuest.Placement Placement(GameServer.Data.Terrain.Generation.PlacedTileObject at, string model) =>
+            new(at.Type, model, at.X, at.Y, at.Rotation, float.IsNaN(at.Z) ? null : at.Z, at.Code);
+    }
+
+    async Task SetArenaClosed(Player player, bool closed)
+    {
+        if (arenaDoor is not null) await CampaignBossHelpers.SetGateLocked(player, arenaDoor, closed);
+    }
+
+    /// <summary>When the barriers' file was last read (null: never; <see cref="DateTime.MinValue"/>: no file then).</summary>
+    DateTime? hallStamp;
+    double hallCheckAt;
+
+    /// <summary>The hall's barriers stand from the player's arrival, the boss alive or not: the permanent ones (red on the
+    /// arenalab page) for good, the others (orange) while the boss lives (<see cref="DropBossBarriers"/> opens them at its
+    /// death). Saving on the page (the file changes) puts the new ones up at once, in place of the old.</summary>
+    async Task RaiseHallBarriers(Player player, double now)
+    {
+        if (Present().Length == 0 || now < hallCheckAt) return;
+        hallCheckAt = now + 1;
+        string path = ArenaLab.PathFor(MemoryScene.Reverence.Area);
+        var stamp = File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MinValue;
+        if (stamp == hallStamp) { SyncHallBarriers(); return; }
+        bool reload = hallStamp is not null;
+        hallStamp = stamp;
+        foreach (var old in hallPieces) await SendWorldRemoval(player, old.Id);
+        var gone = hallPieces.ToList();
+        hallPieces.Clear();
+        foreach (var peer in barred)
+        {
+            bool dirty = false;
+            foreach (var old in gone) dirty |= peer.DoorBarriers.Remove(old.Id);
+            if (dirty) peer.UpdateBarrier();
+        }
+        int cells = 0, barriers = 0;
+        if (QuestObjectTypes.Find(ArenaDoorType)?.Components is { Count: > 0 } components)
+            foreach (var barrier in ArenaLab.For(MemoryScene.Reverence.Area, player.Layout.Level?.RoomObjects ?? []))
+            {
+                barriers++;
+                foreach (var piece in ArenaLab.Pieces(barrier))
+                {
+                    uint pieceId = player.TakeObjectId();
+                    var blob = new QuestObject(piece.X, piece.Y, components, piece.Angle, null, ArenaLab.PieceModel,
+                        TransitionState: ArenaDoorClosed, Blocked: true) { Scale = piece.Scale }.Blob();
+                    if (!await SendWorldCreate(player, pieceId,
+                        () => InstanceEntities.CreateObject(pieceId, InstanceEntities.ObjectTypeHash(ArenaDoorType), blob), null,
+                        wake: true, awaitBirth: false)) continue;
+                    var closed = ServerLevels.ModelWalkCells(ArenaLab.PieceModel, piece.X, piece.Y, piece.Angle, piece.Scale);
+                    hallPieces.Add(new(pieceId, closed, barrier.RemoveOnDeath));
+                    cells += closed.Count;
+                }
+            }
+        SyncHallBarriers();
+        Console.WriteLine($"[gateway] {player.Connection.Remote} {Name} 0x{id:x} hall barriers {(reload ? "reloaded" : "up")}: "
+            + $"{barriers} barrier(s) ({hallPieces.Count(p => !p.RemoveOnDeath)} permanent piece(s), "
+            + $"{hallPieces.Count(p => p.RemoveOnDeath)} while the boss lives), {cells} cell(s)"
+            + (stamp == DateTime.MinValue ? " (the room's rope openings)" : " (arenalab)"));
+    }
+
+    /// <summary>The boss is dead: the barriers that stood only while it lived open.</summary>
+    async Task DropBossBarriers(Player player)
+    {
+        foreach (var piece in hallPieces.Where(p => p.RemoveOnDeath && p.Locked))
+        {
+            piece.Locked = false;
+            await SendWorldRecord(player, piece.Id, InstanceEntities.BlockageUpdate(piece.Id, false), null);
+        }
+        SyncHallBarriers();
+    }
+
+    /// <summary>Each player in the instance has the closed pieces' cells, and only those; a player gone has none.</summary>
+    void SyncHallBarriers(bool release = false)
+    {
+        var present = release ? [] : Present().ToHashSet();
+        foreach (var peer in barred.Concat(present).ToArray())
+        {
+            bool here = present.Contains(peer), dirty = false;
+            foreach (var piece in hallPieces)
+                if (here && piece.Locked)
+                {
+                    if (peer.DoorBarriers.TryAdd(piece.Id, piece.Cells)) { ArenaLab.Give(peer, piece.Id, piece.Cells); dirty = true; }
+                }
+                else if (peer.DoorBarriers.Remove(piece.Id)) { ArenaLab.TakeBack(peer, piece.Id); dirty = true; }
+            if (!here && arenaDoor is not null) CampaignBossHelpers.ReleaseGatesForPlayer(peer, [arenaDoor]);
+            if (dirty) peer.UpdateBarrier();
+            if (here) barred.Add(peer); else barred.Remove(peer);
+        }
+    }
+
     /// <summary>The fight's music (and the arena's fight lighting) on, for everyone in the instance.</summary>
     async Task MusicOn(Player player)
     {
@@ -2014,6 +2163,15 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         else if (musicOn)
             await AreaEnvironments.Clear(player, EnvironmentKey, EnvironmentFade, "0x00df Incarnation of Dread music off");
         musicOn = false;
+        if (boss.Dead || boss.Life == 0) await DropBossBarriers(player);
+        if (arenaDoor is { Locked: true } door)
+        {
+            await SetArenaClosed(player, false);
+            Console.WriteLine($"[gateway] {player.Connection.Remote} {Name} 0x{id:x} arena door 0x{door.Id:x} opens (fight over)");
+        }
+        // The fight's steps end here: the players still there keep the permanent barriers' cells (ArenaLab.Leaving takes
+        // them back when they go); after the death they had none and walked through them (live 2026-12-10).
+        SyncHallBarriers();
         await EndPortalPhase(player, aborted: true);
         await ClearChaosOrbs(player);
         await RemoveBearers(player);
