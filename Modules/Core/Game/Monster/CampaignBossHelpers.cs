@@ -300,6 +300,7 @@ internal static class CampaignBossHelpers
 
     public static void SetInvulnerable(Player runner, uint id, SpawnedMonster m, bool invulnerable, ushort? buffRow = null)
     {
+        m.DamageImmune = invulnerable;
         if (invulnerable)
         {
             m.SetTemporaryStats(InvulnerableStatKey, CannotBeDamagedStats);
@@ -317,6 +318,7 @@ internal static class CampaignBossHelpers
 
     public static void ClearInvulnerableOnUnload(GameArea area, uint id, SpawnedMonster m, ushort? buffRow = null)
     {
+        m.DamageImmune = false;
         m.RemoveTemporaryStats(InvulnerableStatKey);
         m.RebuildStats();
         if (buffRow is ushort b) area.Buffs.Clear(id, b, id);
