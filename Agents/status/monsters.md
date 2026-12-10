@@ -17,6 +17,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   (red) or friendly, that chases the player when near (its attack aimed at the player, 0x1ab, client pathing).
   Code: `MonsterObject`, `MonsterCatalog.cs`, Gateway.
   Docs: [10](../docs/protocol/10-chat-and-commands.md) §5.
+- A client mod's appended MonsterVarieties row (a re-skin) can be spawned: a server mod reads its row and HASH16 from
+  `ContentRowMap` and registers a copy of the stock variety whose `TimingFrom` borrows the stock timing (hits, emerge,
+  contacts, melee clocks, stances; not boss or quest roles). Verified live 2026-12-10 with LECE's checker-corpse
+  example. Code: `ContentRowMap.cs`, `MonsterCatalog.TimingId`, Gateway.
+  Docs: [modding](../docs/dev/modding.md).
 - Monster packs in areas: on entry the area fills with its MonsterPacks at the area level (The Coast: crab and Drowned
   packs, some magic, at least 2 with a rare; cannibal packs at the bonfires) and the unique boss at the camp's
   `mapboss` point with its boss pack (Fire Fury beside the campfire, verified live 2026-10-18);

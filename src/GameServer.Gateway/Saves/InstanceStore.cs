@@ -756,6 +756,7 @@ public sealed record SavedMonster(int Variety, byte Level, MonsterRarity Rarity,
 
     /// <summary>Instance-local pack identifier from AreaPopulation.Spawn (0 when standalone).</summary>
     public int PackId { get; init; }
+    public bool DropsAreaCard { get; init; }
     public bool Scripted { get; init; }
     public bool NoRewards { get; init; }
     [System.Text.Json.Serialization.JsonConverter(typeof(StateMachineSnapshotConverter))]
@@ -796,7 +797,8 @@ public sealed record SavedMonster(int Variety, byte Level, MonsterRarity Rarity,
             var shown = origin?.Invoke(m);
             return new SavedMonster(m.Variety!.Row, m.Level, m.Rarity, m.OriginallyHostile, x, y, m.Life, waiting.Contains(m))
             {
-                Mods = m.Mods, PackId = m.PackId, Scripted = m.Scripted, NoRewards = m.NoRewards, States = m.States,
+                Mods = m.Mods, PackId = m.PackId, DropsAreaCard = m.DropsAreaCard,
+                Scripted = m.Scripted, NoRewards = m.NoRewards, States = m.States,
                 CurrentAction = m.Scripted ? shown?.CurrentAction : null, Equipped = shown?.Equipped, ActorBuild = shown?.MercenaryBuild ?? 0,
                 OwnedSkillEffects = m.OwnedSkillEffects?.ToArray(),
             };

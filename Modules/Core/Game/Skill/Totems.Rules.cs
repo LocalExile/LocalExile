@@ -562,7 +562,7 @@ public static partial class Game
                 foreach (var old in replaced)
                 {
                     player.RemoveBlocker(old.Id);
-                    StopTotemChannel(old, bytes);
+                    StopTotemChannel(player, old, bytes);
                     StopSearingBond(old, bytes);
                     TotemChannels.Remove(old);
                     CrabWalkTracks.Remove(old);
@@ -873,7 +873,7 @@ public static partial class Game
             if (t.DiedAt is not null)
             {
                 player.RemoveBlocker(t.Id);
-                StopTotemChannel(t, bytes);
+                StopTotemChannel(player, t, bytes);
                 StopSearingBond(t, bytes);
                 TotemChannels.Remove(t);
                 CrabWalkTracks.Remove(t);
@@ -881,6 +881,7 @@ public static partial class Game
                 player.ProjectileRuntime?.RetireTotemStormCall(t);
                 TotemRegen.Remove(t);
                 player.Area.Buffs.Clear(t.Id, TrarthanRuin, t.Id);
+                player.Area.Buffs.Clear(t.Id, IncinerateStagesBuff, t.Id);
                 // Source 0 takes it off the roster; once, in the batch that carries its death.
                 if (!t.RosterRemovalSent)
                 {
@@ -931,6 +932,7 @@ public static partial class Game
                 player.ProjectileRuntime?.RetireTotemStormCall(totem);
                 TotemRegen.Remove(totem);
                 player.Area.Buffs.Clear(totem.Id, TrarthanRuin, totem.Id);
+                player.Area.Buffs.Clear(totem.Id, IncinerateStagesBuff, totem.Id);
                 if (SearingBondSources.TryGetValue(totem, out var source))
                 {
                     foreach (uint beam in source.Beams.Values) retired.Add(beam);
@@ -1108,7 +1110,7 @@ public static partial class Game
         Func<uint, (int X, int Y), bool>? targetFilter = null, Action<uint>? onHit = null, SkillCriticalRoll? sharedCritical = null,
         SupportedGem? capturedGem = null,
         uint hexblastTarget = 0, double? ailmentDamageMore = null,
-        IReadOnlyList<KeyValuePair<uint, SpawnedMonster>>? selected = null, IncinerateWave? incinerateWave = null)
+        IReadOnlyList<KeyValuePair<uint, SpawnedMonster>>? selected = null, IncinerateWave? incinerateWave = null, bool forceCritical = false)
     {
         using var distillerScope = TotemDistillers.TryGetValue(totem, out var distiller) ? new MasterDistillerScope(distiller) : null;
         var skill = capturedGem ?? SupportedSkill(player, totem.SkillId);
@@ -1191,7 +1193,10 @@ public static partial class Game
             int chance = CriticalChanceOn(player, id,
                 SupportedCriticalChanceFor(player, totem.SkillId, release: false, extraIncrease: extraCriticalIncrease),
                 SupportedCriticalChanceVsBlinded(player, totem.SkillId, false), SupportedCriticalChanceVsGround(player, totem.SkillId, false));
-            bool crit = RollCriticalStrike(player, chance, out bool twiceCritical, skill.Stats, attack, skillRoll: criticalRoll, playerStats: caster)
+            bool twiceCritical = false;
+            bool crit = !m.Effects.CannotBeCrit
+                && RollCriticalStrike(player, forceCritical ? 10_000 : chance, out twiceCritical, skill.Stats,
+                    attack, skillRoll: criticalRoll, playerStats: caster, forced: forceCritical)
                 && (!attack || EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom));
             rolled = hitRolls.Against(m, now).ForCriticalStrike(crit, caster, skill.Stats).ApplyDamageMultiplier(rolled, AreaRng(player));
             var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, crit, attack, now, resistance,

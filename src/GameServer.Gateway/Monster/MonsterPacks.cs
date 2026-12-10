@@ -419,6 +419,7 @@ public static class AreaPopulation
     {
         /// <summary>Per-area pack group id (&gt; 0 for grouped pack members, 0 for ungrouped/single spawns), for pack-wide aggro and emerge.</summary>
         public int PackId { get; init; }
+        public bool DropsAreaCard { get; init; }
         public string? AdditionalSource { get; init; }
         public bool MirroredRare { get; init; }
     }
@@ -624,6 +625,7 @@ public static class AreaPopulation
     public readonly record struct PackScale(double Size = 1, int ExtraNormal = 0, int ExtraMagic = 0, int ExtraRare = 0,
         int RareIncrease = 0, int MagicIncrease = 0)
     {
+        public int AreaCardPacks { get; init; }
         public Func<PackCatalog.Pack, double>? AdditionalSize { get; init; }
         /// <summary>Additional pack-size factor for Magic packs (e.g. Scarab of Monstrous Lineage, 1.4 = +40%).</summary>
         public double MagicPackSize { get; init; } = 1;
@@ -1032,6 +1034,8 @@ public static class AreaPopulation
                 centres.Add(c);
                 plans.Add((c, PickPack(packs, rng)));
             }
+        int cardPacks = strand ? 0 : Math.Clamp(scale.AreaCardPacks, 0, plans.Count);
+        int ordinaryPacksCount = plans.Count - cardPacks;
         List<MonsterRarity> rarities;
         if (strand)
             // The Twilight Strand (1_1_1) spawns only normal scattered packs; Hillock is its sole non-normal monster.
@@ -1040,19 +1044,21 @@ public static class AreaPopulation
         {
             // Rarity per pack: rare (one rare member), magic (all members) or normal; at least MinRares rares, and in a map
             // at least a quarter of the packs [ESTIMATE], so an unlucky roll still has a map's density of rares.
-            rarities = plans.Select(_ => RollRarity(rng.Next(100), mapArea)).ToList();
-            int minRares = Math.Min(mapArea ? Math.Max(MinRares, plans.Count / 4) : MinRares, plans.Count);
+            rarities = Enumerable.Range(0, ordinaryPacksCount).Select(_ => RollRarity(rng.Next(100), mapArea)).ToList();
+            int minRares = Math.Min(mapArea ? Math.Max(MinRares, ordinaryPacksCount / 4) : MinRares, ordinaryPacksCount);
             int rareCount = rarities.Count(r => r == MonsterRarity.Rare);
             if (rareCount < minRares)
                 RaiseRandomToRare(rarities, minRares - rareCount, rng);
             int baseRares = rarities.Count(r => r == MonsterRarity.Rare);
             int baseMagics = rarities.Count(r => r == MonsterRarity.Magic);
-            int extraRarePromotes = PromotionCount(scale.ExtraRare, baseRares, scale.RareIncrease, plans.Count);
-            int extraMagicPromotes = PromotionCount(scale.ExtraMagic, baseMagics, scale.MagicIncrease, plans.Count);
+            int extraRarePromotes = PromotionCount(scale.ExtraRare, baseRares, scale.RareIncrease, ordinaryPacksCount);
+            int extraMagicPromotes = PromotionCount(Math.Max(0, scale.ExtraMagic - cardPacks), baseMagics,
+                scale.MagicIncrease, ordinaryPacksCount);
             // A map's "increased number of rare/magic monsters" scales the packs of that rarity it rolled. Magic first, then
             // rare, so neither undoes the other.
             Promote(rarities, MonsterRarity.Magic, extraMagicPromotes);
             Promote(rarities, MonsterRarity.Rare, extraRarePromotes);
+            rarities.InsertRange(0, Enumerable.Repeat(MonsterRarity.Magic, cardPacks));
         }
         int scatteredStart = spawns.Count;
         int memberBudget = strand ? Math.Max(0, StrandMonsterTarget - 1 - scatteredStart) : int.MaxValue;
@@ -1065,8 +1071,13 @@ public static class AreaPopulation
         int placedPacks = 0;
         for (int i = 0; i < plans.Count && spawns.Count - scatteredStart < memberBudget; i++)
         {
-            AddPack(spawns, taken, ReachableMember, plans[i].At, plans[i].Pack, rarities[i], true, rng, spawnable,
+            int firstMember = spawns.Count;
+            bool dropsAreaCard = i < cardPacks;
+            AddPack(spawns, taken, ReachableMember, plans[i].At, plans[i].Pack, rarities[i], !dropsAreaCard, rng, spawnable,
                 packSize: scale.SizeOf(plans[i].Pack, size, rarities[i]), memberLimit: memberBudget - (spawns.Count - scatteredStart), packId: nextPackId++);
+            if (dropsAreaCard)
+                for (int member = firstMember; member < spawns.Count; member++)
+                    spawns[member] = spawns[member] with { DropsAreaCard = true };
             placedPacks++;
         }
         notes.Add($"{placedPacks} scattered packs ({rarities.Take(placedPacks).Count(r => r == MonsterRarity.Magic)} magic, {rarities.Take(placedPacks).Count(r => r == MonsterRarity.Rare)} with a rare) " +

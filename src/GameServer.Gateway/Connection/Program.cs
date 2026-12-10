@@ -30,8 +30,19 @@ using GameServer.Core;
 // them (Agents/docs/dev/databases.md). Its lines go to the server log; for the commands below, which print JSON on
 // standard output, to standard error. A server run's standard error holds only failures (live.ps1 stops on any line).
 Action<string> sqlLog = args.Length == 0 ? Console.WriteLine : Console.Error.WriteLine;
-try { GameServer.Storage.SqlUpdater.Update(ClientTables.DefaultPath, "client", log: sqlLog); }
-catch (Exception e) when (e is GameServer.Storage.SqlUpdateException or IOException or Microsoft.Data.Sqlite.SqliteException)
+try
+{
+    // With the mods' new areas (mod.json "areas") after the game's own rows.
+    var modAreas = GameServer.Core.Accounts.ModAreas.On;
+    GameServer.Storage.ModAreaRows.Update(ClientTables.DefaultPath, modAreas, sqlLog);
+    // The level generator's WorldAreas (the game files with the same areas) is read now: an area it cannot make, or
+    // makes at another row, stops the start instead of the first time the area is generated.
+    if (modAreas.Count > 0 && File.Exists(GameServer.Data.Ggpk.GamePack.DefaultFile))
+        GameServer.Data.Dat.DatAppend.CheckRows(GameServer.Storage.ModAreaRows.RowsOf(ClientTables.DefaultPath),
+            GameServer.Data.Ggpk.GamePack.Default.Read("Data/WorldAreas.datc64"));
+}
+catch (Exception e) when (e is GameServer.Storage.SqlUpdateException or IOException or InvalidDataException
+    or System.Text.Json.JsonException or Microsoft.Data.Sqlite.SqliteException or GameServer.Data.Dat.DatFormatException)
 {
     Console.Error.WriteLine($"[gateway] {ClientTables.DefaultPath} can't be built: {e.Message}");
     return 1;

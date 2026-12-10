@@ -72,7 +72,7 @@ static partial class Game
         {
             if (channel.Active)
             {
-                StopTotemChannel(totem, bytes);
+                StopTotemChannel(player, totem, bytes);
                 double duration = WinterOrbDuration(TotemCasterStats(CharacterPlayerStats(player)), own, orb.Stages);
                 orb.DecaySeconds = duration / orb.Stages;
                 orb.NextDecayAt = now + orb.DecaySeconds;

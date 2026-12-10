@@ -1,4 +1,6 @@
 using System.IO.Compression;
+using GameServer.Core.Accounts;
+using GameServer.Data.Dat;
 
 namespace GameServer.Data.Ggpk;
 
@@ -33,28 +35,59 @@ public sealed class GamePack : IDisposable
     /// <summary>Whether the pack holds this path when the game has it.</summary>
     public static bool Covers(string path) => Files.Contains(path) || Types.Contains(Path.GetExtension(path));
 
-    static readonly Lazy<GamePack> Shared = new(() => Open(DefaultFile));
+    /// <summary>The schema the mods' areas are appended to WorldAreas with.</summary>
+    public const string SchemaFile = "data/schema/schema.min.json";
 
-    /// <summary>The pack in data/, opened on first use and kept open.</summary>
+    const string WorldAreas = "Data/WorldAreas.datc64";
+
+    static readonly Lazy<GamePack> Shared = new(() => Open(DefaultFile, ModFolders.On(), ModAreas.On));
+
+    /// <summary>The pack in data/ with the mods that are on (<see cref="Open(string, IReadOnlyList{string}, IReadOnlyList{ModArea})"/>),
+    /// opened on first use and kept open. Game_MODS=0: the pack alone (<see cref="ModFolders.On"/>).</summary>
     public static GamePack Default => Shared.Value;
 
     readonly ZipArchive _zip;
     readonly Dictionary<string, ZipArchiveEntry> _entries;
     readonly Lock _gate = new();
+    readonly Dictionary<string, string> _modFiles;
+    readonly Lazy<byte[]?>? _worldAreas;
 
-    GamePack(ZipArchive zip)
+    GamePack(ZipArchive zip, IReadOnlyList<string> modDirs, IReadOnlyList<ModArea> areas)
     {
         _zip = zip;
         _entries = new(zip.Entries.Count, StringComparer.OrdinalIgnoreCase);
         foreach (var entry in zip.Entries) _entries[entry.FullName] = entry;
+        // Listed once, keyed like the pack (callers pass lowercased paths); the last mod's file wins, as its rows are applied last.
+        _modFiles = new(StringComparer.OrdinalIgnoreCase);
+        foreach (string files in modDirs.Select(dir => Path.Combine(dir, "files")).Where(Directory.Exists))
+            foreach (string file in Directory.EnumerateFiles(files, "*", SearchOption.AllDirectories))
+                _modFiles[Path.GetRelativePath(files, file).Replace('\\', '/')] = file;
+        if (areas.Count > 0)
+            _worldAreas = new(() => ReadLayers(WorldAreas) is { } stock
+                ? DatAppend.Areas(stock, DatSchema.LoadFile(SchemaFile).GetValueOrDefault("WorldAreas") ?? throw new InvalidDataException($"{SchemaFile} has no WorldAreas"), areas)
+                : null);
     }
 
-    public static GamePack Open(string file) => new(ZipFile.OpenRead(file));
+    public static GamePack Open(string file) => Open(file, [], []);
+
+    /// <summary>The pack with the mods' files and areas over it: a file in a mod's <c>files/</c> folder (the path in the pack
+    /// under it, <c>Mods/Binaries/&lt;id&gt;/files/Data/WorldAreas.datc64</c>) is read in place of the pack's, a new path
+    /// (a mod's own .arm, .tgr, ...) as well; and the mods' <paramref name="areas"/> are appended to WorldAreas.</summary>
+    public static GamePack Open(string file, IReadOnlyList<string> modDirs, IReadOnlyList<ModArea> areas) =>
+        new(ZipFile.OpenRead(file), modDirs, areas);
 
     /// <summary>The file's bytes, or null when the game has no such file.</summary>
     public byte[]? TryRead(string path)
     {
         if (!Covers(path)) throw new NotSupportedException($"{path} is not of a type in {DefaultFile}: add it to GamePack and bump game-pack in extract-data.ps1");
+        if (_worldAreas is not null && path.Equals(WorldAreas, StringComparison.OrdinalIgnoreCase))
+            return _worldAreas.Value is { } patched ? (byte[])patched.Clone() : null;
+        return ReadLayers(path);
+    }
+
+    byte[]? ReadLayers(string path)
+    {
+        if (_modFiles.Count > 0 && _modFiles.TryGetValue(path.Replace('\\', '/'), out string? file)) return File.ReadAllBytes(file);
         if (!_entries.TryGetValue(path, out var entry)) return null;
         lock (_gate)
         {

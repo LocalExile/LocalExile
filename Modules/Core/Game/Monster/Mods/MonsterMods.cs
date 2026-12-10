@@ -605,7 +605,11 @@ public static partial class Game
     /// <summary>A contact's hit unless blocked or evaded; rejected contacts have no life or on-hit mutation.
     /// The caller holds the area's frame.</summary>
     public static MonsterHit? HitUnlessBlockedLocked(Player player, SpawnedMonster m, int damage) =>
-        damage is Blocked or Evaded ? null : ApplyMonsterHitLocked(player, m, damage);
+        HitUnlessBlockedLocked(player, m, damage, playerSource: true);
+
+    static MonsterHit? HitUnlessBlockedLocked(Player player, SpawnedMonster m, int damage, bool playerSource) =>
+        damage is Blocked or Evaded ? null : ApplyMonsterHitCoreLocked(player, m, damage, null, null, null,
+            default, null, 0, playerSource: playerSource);
 
     internal readonly record struct TargetCriticalBonuses(long FullLife, long Unique, long Taunted, long Bleeding,
         bool FixedMultiplier = false)
@@ -715,7 +719,7 @@ public static partial class Game
         // Pride is a separate more multiplier; Flesh and Stone's Blood Stance affects hits only.
         if (type == DamageType.Physical)
             factor *= 1 + Math.Max(0, PhysicalEnemyAuraTaken(m, now, hit: false).Pride) / 100.0;
-        return factor;
+        return factor * Math.Max(0, 1 + m.Effects[Stat.BlightMonstersDamageTakenFromPlayerSourcesPlusPctFinal] / 100d);
     }
 
     // Monsters with life regeneration regain life in the area's frame (MonsterRegeneration).
