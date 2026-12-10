@@ -446,8 +446,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   loot held to the end; the defence HUD (Ailith, waves) and dissolving corpses in Hives and the Fortress.
   Unstable Breaches: the HUD's time and kill bars as a 3.27 recording shows them, loot held to the close in stacks.
   3.29: 25% fewer wave packs and kill progress x1.17 (robot-checked).
-  Wave packs spawn on ground moving out from the hand, never refilling it, and Breach rares show their minimap icon
-  (a 3.30 capture; robot-checked).
+  3.29: wave packs spawn on ground moving out from the hand, refilling it only where the band has no open ground, and
+  map Breach rares show their minimap icon (a 3.30 capture; robot-checked).
   3.29: held loot is released in a spiral round its cell (robot-checked from the log).
   3.29: the Hive Fortress escape pulse is a physical, blockable hit (15% of life ESTIMATED; checked in the client).
   3.29.2: no Abyss inside a Breach Hive's area; the rest of a campaign area keeps its Abyss (robot-checked).

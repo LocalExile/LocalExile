@@ -99,7 +99,8 @@ public static class BreachTables
     public const double WaveReach = 300;
 
     /// <summary>The ring of ground the wave spawns on <paramref name="age"/> seconds after the touch (cells from the hand),
-    /// out to <paramref name="reach"/>. It moves outward and never comes back, so ground already covered does not refill:
+    /// out to <paramref name="reach"/>. It moves outward and never comes back, so ground already covered does not refill (except
+    /// where the band has no open ground, small or narrow maps, see SpawnWave):
     /// the retail 3.30 capture 201228's members, measured from the hand whatever the player's position, stood 27-65 cells
     /// out at 0 s, 100-141 at 2 s, 132-168 at 4 s, 193-240 at 10 s and 205-300 from 17 s on [capture]. Fit: outer edge
     /// reach × (1 - 0.78 e^(-age/7)), inner edge 0.4 of it at the touch growing to 3/4 within a few seconds.</summary>

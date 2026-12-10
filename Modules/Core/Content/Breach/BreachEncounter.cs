@@ -1117,19 +1117,20 @@ public sealed class BreachEncounter
                 (int X, int Y) centre = (breach.X, breach.Y);
                 (int X, int Y) Cell(double angle, double radius) =>
                     ((int)Math.Round(breach.X + radius * Math.Cos(angle)), (int)Math.Round(breach.Y + radius * Math.Sin(angle)));
-                // On the band's ground first; where the area has none there (a small or narrow map), the open cell furthest
-                // out along a random ray inside the band's outer edge, so the hand's ground still fills last.
+                // On the band's ground first; where the area has none there (a small or narrow map), the furthest open cell
+                // of 16 random rays walked inward from the band's inner edge, so the hand's ground still fills last.
                 bool placed = false;
                 for (int attempt = 0; attempt < 16 && !placed; attempt++)
                 {
                     var at = Cell(rng.NextDouble() * Math.Tau, inner + rng.NextDouble() * (outer - inner));
                     if (Open(at.X, at.Y)) { centre = at; placed = true; }
                 }
+                double best = 0;
                 for (int attempt = 0; attempt < 16 && !placed; attempt++)
                 {
                     double angle = rng.NextDouble() * Math.Tau;
-                    for (double radius = inner; radius > 0 && !placed; radius -= 4)
-                        if (Cell(angle, radius) is var at && Open(at.X, at.Y)) { centre = at; placed = true; }
+                    for (double radius = inner; radius > best; radius -= 4)
+                        if (Cell(angle, radius) is var at && Open(at.X, at.Y)) { centre = at; best = radius; break; }
                 }
                 double packFactor = (MapModsOf(runner)?.PackSizeFactor ?? 1.0) * cascade * packSize;
                 var spawns = AreaPopulation.AtPacks([(pack, centre.X, centre.Y, rarity)], Open,
