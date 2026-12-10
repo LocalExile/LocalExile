@@ -50,13 +50,16 @@ public static partial class Game
         if (shot.HitPacket)
         {
             // S→C 0x1af before the life update, as the melee default attack sends it: an immediate package (kind 3) for the
-            // shot's action with blood (0x0001), the generic particles (0x4000) of its largest damage type, the critical
-            // bit when it crit, and the main-hand bit (0x0200: the weapon's own effect and stat selection), which GGG's
-            // server sets on every bow hit (live capture 2026-10-29, Agents/docs/protocol/11-skills.md §17).
+            // shot's action with blood/weapon impact (0x0001 when physical damage is dealt, 0x0200/0x0100 main/off hand),
+            // the generic particles and elemental impact sound (0x4000) of its largest damage type, and the critical bit
+            // when it crit (3.29.3c FUN_141602cd0, Agents/docs/protocol/11-skills.md §17).
             // Derived byte 2 matches the retained projectile action in Actor +0x1e8..+0x1f0 after the root attack ends.
             var direction = contact.Projectile.Direction;
-            byte code = HitCode(shot.Hit, damage, target.MaxLife, critical || hit.Life == 0);
-            ushort flags = (ushort)(0x4000 | HitTypeFlag(code) | (shot.Spell ? 0 : 0x0200) | (critical ? 0x0020 : 0));
+            var hitPacket = contact.IsArea ? shot.AreaHit ?? shot.Hit : shot.Hit;
+            byte code = HitCode(hitPacket, damage, target.MaxLife, critical || hit.Life == 0);
+            bool hasPhysical = hitPacket[DamageType.Physical].Max > 0;
+            ushort handFlag = shot.Spell ? (ushort)0 : shot.OffHandWeapon ? (ushort)0x0100 : (ushort)0x0200;
+            ushort flags = (ushort)(0x4000 | HitTypeFlag(code) | (hasPhysical ? 0x0001 : 0) | handFlag | (critical ? 0x0020 : 0));
             byte kind = 0x03, angle = HitAngle((int)Math.Round(direction.X * 1000), (int)Math.Round(direction.Y * 1000));
             ConsumeNativeKnockbackLocked(target, ref flags, ref kind, ref angle, out ushort u3c, out ushort u3e);
             // The emitter is the attacker: the player, or his totem. Only the player's own hit goes into his turn of the frame
