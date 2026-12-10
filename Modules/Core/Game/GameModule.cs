@@ -466,6 +466,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Game.MinotaurArea, global::Game.TickMinotaurArcTraps));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Game.MinotaurArea, global::Game.TickMinotaurRockfalls));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Game.PhoenixArea, global::Game.TickPhoenixSpawners));
+        module.Lifetime.Own(new global::Game.ChimeraSmokeCleanup());
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Game.ChimeraArea, global::Game.TickChimeraSmoke));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::KitavaActTen.Area, global::KitavaActTen.Tick));
         module.Lifetime.Own(global::KitavaActTen.CleanupOnUnload());

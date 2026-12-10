@@ -1,3 +1,4 @@
+using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
 public static partial class Game
@@ -6,37 +7,131 @@ public static partial class Game
     const int ChimeraVariety = 5187, ChimeraHiddenAttack = 6110, ChimeraTeleport = 6232;
     const double ChimeraCloudRadius = 7;
     const string ChimeraTeleports = "Metadata/MiscellaneousObjects/TeleportMarker";
+    static readonly string[][] ChimeraPitFamilies =
+    [
+        [
+            "Metadata/Monsters/Goatman/GoatmanLeapSlamChimera",
+            "Metadata/Monsters/Goatman/GoatmanLeapSlamChimeraTough_",
+            "Metadata/Monsters/Goatman/GoatmanLeapSlamChimeraBoss"
+        ],
+        [
+            "Metadata/Monsters/Lion/LionDesertSkinPunctureChimera",
+            "Metadata/Monsters/Lion/LionDesertSkinPunctureChimeraTough",
+            "Metadata/Monsters/Lion/LionDesertSkinPunctureChimeraBoss"
+        ],
+        [
+            "Metadata/Monsters/Snake/SnakeSpitChimera",
+            "Metadata/Monsters/Snake/SnakeSpitChimeraMelee",
+            "Metadata/Monsters/Snake/SnakeSpitChimeraBoss"
+        ]
+    ];
     const string ChimeraSmokeArt = "Metadata/Effects/Spells/ground_effects_v2/smoke_blind_chimera/smoke_blind_chimera.ao";
     const string ChimeraTeleportArt = "Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/Chimera/";
-    static readonly Store<GameArea, ChimeraSmokePhase> ChimeraSmokePhases = new();
+    static readonly RuleTable<GameArea, ChimeraSmokePhase> ChimeraSmokePhases = new();
 
-    sealed class ChimeraSmokePhase
+    sealed class ChimeraSmokePhase(InstanceWorld world, (int X, int Y)[] spots, int[] familyOrder)
     {
+        public readonly InstanceWorld World = world;
+        public readonly (int X, int Y)[] Spots = spots;
         public readonly List<CampaignBossHelpers.TimedEffect> Clouds = [];
         public readonly List<CampaignBossHelpers.TimedEffect> Effects = [];
+        public readonly HashSet<uint> Adds = [];
+        public readonly int[] FamilyOrder = familyOrder;
+        public int SpawnedInPhase;
+        public double NextWaveAt;
         public (int X, int Y) HiddenAt;
-        public int Completed;
         public double NextHit;
         public bool Hidden;
     }
 
+    internal sealed class ChimeraSmokeCleanup : IDisposable
+    {
+        public void Dispose()
+        {
+            foreach (var (area, phase) in ChimeraSmokePhases)
+            {
+                void Clear(GameArea world)
+                {
+                    foreach (var (id, boss) in world.Monsters)
+                    {
+                        if (boss.Variety?.Row != ChimeraVariety || boss.LifePhases is not { Active: true } gate) continue;
+                        gate.Cancel();
+                        CampaignBossHelpers.ClearInvulnerableOnUnload(world, id, boss);
+                        if (InGame.Keys.FirstOrDefault(peer => ReferenceEquals(peer.Area, world) && !peer.Closed && !peer.LeavingArea) is { } peer)
+                            _ = SetWorldHidden(peer, id, boss, false);
+                        else boss.WorldHidden = false;
+                        break;
+                    }
+                    CampaignBossHelpers.RetireMonsters(world, phase.World, phase.Adds);
+                    foreach (var effect in phase.Clouds.Concat(phase.Effects))
+                        world.Delta.RemoveSharedObject(effect.Id, InstanceProtocol.RemoveObject(effect.Id));
+                }
+                if (area.Driven && !area.Owned) area.Defer(Clear);
+                else Clear(area);
+            }
+        }
+    }
+
+    static async Task SpawnChimeraPitWave(Player player, SpawnedMonster boss, uint bossId, ChimeraSmokePhase phase,
+        (int X, int Y)[] spots, int round, double now, Func<bool> current)
+    {
+        // Use the outside arena markers nearest the gates, in left, back, right order.
+        var left = spots.MinBy(spot => spot.X);
+        var right = spots.MaxBy(spot => spot.X);
+        var back = spots.Where(spot => spot != left && spot != right).MinBy(spot => spot.Y);
+        (int X, int Y)[] gates = [left, back, right];
+
+        var family = ChimeraPitFamilies[phase.FamilyOrder[round]];
+        int waveEnd = (phase.SpawnedInPhase / 9 + 1) * 9;
+        while (phase.SpawnedInPhase < waveEnd && current())
+        {
+            int slot = phase.SpawnedInPhase % 9;
+            bool leader = phase.SpawnedInPhase == 35;
+            var gate = gates[slot / 3];
+            int offset = (slot % 3 - 1) * 3;
+            await CampaignBossHelpers.SpawnAdd(player, family[leader ? 2 : slot % 3 == 1 ? 1 : 0], boss.Level,
+                (gate.X + offset, gate.Y), bossId, phase.Adds,
+                rarity: leader ? MonsterRarity.Unique : MonsterRarity.Normal, ownedCurrent: current);
+            if (!current()) return;
+            phase.SpawnedInPhase++;
+        }
+        phase.NextWaveAt = now + 4;
+    }
+
     internal static bool ChimeraSmokeOwnsSkill(Player player, SpawnedMonster boss, int? effect) =>
         (effect is ChimeraHiddenAttack or ChimeraTeleport) && boss.Variety?.Row == ChimeraVariety && player.Layout.Id == ChimeraArea;
+
+    static (int X, int Y)[] ChimeraSpots(Player player) => CampaignBossHelpers.AreaPlacements(player).Of(ChimeraTeleports)
+        .Select(spot => (spot.X, spot.Y)).Distinct().ToArray();
+
+    static LifePhaseGate? ChimeraPhases(Player player, MonsterCatalog.Variety variety) =>
+        player.Layout.Id == ChimeraArea && variety.Row == ChimeraVariety && ChimeraSpots(player).Length >= 3
+            ? new([75, 50, 25]) : null;
 
     internal static async Task TickChimeraSmoke(Player player)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || !IsMonsterRunner(player)) return;
         var area = player.Area;
         var guardian = area.Monsters.FirstOrDefault(entry => entry.Value.Variety?.Row == ChimeraVariety);
-        if (guardian.Value is not { } boss) return;
+        if (guardian.Value is not { LifePhases: { } phases } boss) return;
 
         double now = AreaTime(player);
-        var phase = ChimeraSmokePhases.GetValue(area, _ => new());
+        var phase = ChimeraSmokePhases.GetValue(area, _ =>
+        {
+            int[] order = [0, 1, 2];
+            AreaRng(player).Shuffle(order.AsSpan());
+            return new(player.Instance.World, ChimeraSpots(player), order);
+        });
         await CampaignBossHelpers.ExpireEffects(player, phase.Effects, now);
         bool Current() => ReferenceEquals(player.Area, area) && MonsterPresent(player, guardian.Key, boss);
         if (!Current())
         {
-            await CampaignBossHelpers.ClearAllEffects(player, phase.Clouds);
+            if (ReferenceEquals(player.Area, area) && (boss.Dead || boss.Life == 0))
+            {
+                await CampaignBossHelpers.ClearAllEffects(player, phase.Clouds);
+                await CampaignBossHelpers.RetireMonsters(player, phase.Adds);
+                phase.Adds.Clear();
+            }
             return;
         }
         if (boss.EntranceGrace) return;
@@ -46,23 +141,40 @@ public static partial class Game
 
         if (!phase.Hidden)
         {
-            if (phase.Completed == 3 || (long)boss.Life * 4 > (long)boss.MaxLife * (3 - phase.Completed)) return;
-            var spots = CampaignBossHelpers.AreaPlacements(player).Of(ChimeraTeleports)
-                .Select(spot => (spot.X, spot.Y)).Distinct().ToArray();
-            if (spots.Length < 2) return;
+            if (phases.NextPercent == 0) return;
+            if (!phases.Active)
+            {
+                using (ProjectileMutation(player))
+                {
+                    if (!Current() || !phases.Begin(boss.Life, boss.MaxLife)) return;
+                }
+                phase.NextWaveAt = now + 1;
+                boss.ActionGeneration++;
+                boss.SwingGeneration = null;
+                var origin = boss.Walk.Position(now);
+                CampaignBossHelpers.SetInvulnerable(player, guardian.Key, boss, true);
+                await SetWorldHidden(player, guardian.Key, boss, true);
+                await CampaignBossHelpers.SpawnTimedEffect(player, phase.Effects, origin, ChimeraTeleportArt + "smoke_explode.ao", now + 1);
+                return;
+            }
+
+            var spots = phase.Spots;
+            if (phase.SpawnedInPhase < 36)
+            {
+                if (now >= phase.NextWaveAt)
+                    await SpawnChimeraPitWave(player, boss, guardian.Key, phase, spots, phases.Completed, now, Current);
+                return;
+            }
+            phase.Adds.RemoveWhere(id => !area.Monsters.TryGetValue(id, out var add) || add.Dead || add.Life == 0);
+            if (phase.Adds.Count > 0) return;
+
             var candidates = spots.Where(spot => peers.All(peer => Dist(peer.Walk.Position(now), spot) > ChimeraCloudRadius)).ToArray();
             if (candidates.Length == 0) return;
 
             phase.HiddenAt = candidates[AreaRng(player).Next(candidates.Length)];
             phase.Hidden = true;
             phase.NextHit = now + 1;
-            boss.ActionGeneration++;
-            boss.SwingGeneration = null;
-            var origin = boss.Walk.Position(now);
-            CampaignBossHelpers.SetInvulnerable(player, guardian.Key, boss, true);
-            await SetWorldHidden(player, guardian.Key, boss, true);
             boss.Walk.Teleport(phase.HiddenAt.X, phase.HiddenAt.Y, now);
-            await CampaignBossHelpers.SpawnTimedEffect(player, phase.Effects, origin, ChimeraTeleportArt + "smoke_explode.ao", now + 1);
             foreach (var spot in spots)
                 await CampaignBossHelpers.SpawnTimedEffect(player, phase.Clouds, spot, ChimeraSmokeArt, double.PositiveInfinity);
             return;
@@ -71,9 +183,14 @@ public static partial class Game
         if (peers.Any(peer => Dist(peer.Walk.Position(now), phase.HiddenAt) <= ChimeraCloudRadius))
         {
             phase.Hidden = false;
-            phase.Completed++;
+            phase.SpawnedInPhase = 0;
             await CampaignBossHelpers.ClearAllEffects(player, phase.Clouds);
-            CampaignBossHelpers.SetInvulnerable(player, guardian.Key, boss, false);
+            using (ProjectileMutation(player))
+            {
+                if (!Current()) return;
+                phases.Finish();
+                CampaignBossHelpers.SetInvulnerable(player, guardian.Key, boss, false);
+            }
             boss.BusyUntil = now + .5;
             await SetWorldHidden(player, guardian.Key, boss, false);
             await CampaignBossHelpers.SpawnTimedEffect(player, phase.Effects, phase.HiddenAt,
