@@ -93,8 +93,20 @@ public static class BreachTables
     /// and closing lines shrink the ring over an ExpandingRadius duration of 5.0). The 2.666 s end clip cut it short.</summary>
     public const double RemoveAfter = 5.0;
 
-    /// <summary>How far a wave pack's centre stands from the Breach's cell (cells): up to 110 [data].</summary>
-    public const double WaveMaxDistance = 110;
+    /// <summary>How far out the wave reaches at the full ring (cells): the retail 3.30 capture 201228's furthest member
+    /// stood 300 cells from the hand [capture].</summary>
+    public const double WaveReach = 300;
+
+    /// <summary>The ring of ground the wave spawns on <paramref name="age"/> seconds after the touch (cells from the hand),
+    /// out to <paramref name="reach"/>. It moves outward and never comes back, so ground already covered does not refill:
+    /// the retail 3.30 capture 201228's members, measured from the hand whatever the player's position, stood 27-65 cells
+    /// out at 0 s, 100-141 at 2 s, 132-168 at 4 s, 193-240 at 10 s and 205-300 from 17 s on [capture]. Fit: outer edge
+    /// reach × (1 - 0.78 e^(-age/7)), inner edge 3/4 of it.</summary>
+    public static (double Inner, double Outer) WaveBand(double age, double reach)
+    {
+        double outer = reach * (1 - 0.78 * Math.Exp(-Math.Max(0, age) / 7));
+        return (outer * 0.75, outer);
+    }
 
     /// <summary>How many members one tick spawns at most: 16.</summary>
     public const int MaxWavePerTick = 16;

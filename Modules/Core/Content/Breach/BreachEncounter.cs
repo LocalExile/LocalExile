@@ -924,7 +924,7 @@ public sealed class BreachEncounter
                 double angle = i * Math.Tau / Math.Max(1, rares) + rng.NextDouble() * 0.4;
                 var at = runner.Layout.Near(((int)Math.Round(breach.X + Math.Cos(angle) * 20),
                     (int)Math.Round(breach.Y + Math.Sin(angle) * 20)));
-                uint id = await SpawnMonster(runner, Risen(variety), level, MonsterRarity.Rare, at.X, at.Y,
+                uint id = await SpawnMonster(runner, Marked(variety), level, MonsterRarity.Rare, at.X, at.Y,
                     alone: false, extraMods: extra);
                 if (id == 0) continue;
                 breach.Monsters.Add(id);
@@ -1083,7 +1083,8 @@ public sealed class BreachEncounter
     /// The wave members due by now: the measured per-second curve (<see cref="WaveRates"/>) integrated to the age, at
     /// most <see cref="MaxWavePerTick"/> a tick. Each draw is a whole pack of the Breach packs (their members, counts and
     /// bosses as the area's packs place them), at the area's monster level with the Breach life scaling, around a cell
-    /// up to <see cref="WaveMaxDistance"/> from the Breach that its cell walks to. The members are created transitioned:
+    /// on the outward-moving <see cref="WaveBand"/> around the Breach that its cell walks to. Rares carry their minimap
+    /// icon (<see cref="Marked"/>). The members are created transitioned:
     /// every Breach variety inherits BrequelMonster.ot, whose create_untransitioned removes collision and rendering.
     /// </summary>
     static async Task SpawnWave(Player runner, Encounter encounter, Breach breach, BreachAtlas atlas, double now)
@@ -1104,7 +1105,7 @@ public sealed class BreachEncounter
         byte level = AreaLevel(runner);
         var extra = atlas.BuildMonsterMods(level, isBoss: false, breachesOpened: breach.OpenedOrder, enraged: breach.State == Enraged);
         int budget = MaxWavePerTick;
-        double maxDist = Math.Min(WaveMaxDistance * (atlas.EffectiveMaxRadius / BreachRulesets.FullRadius), 150.0);
+        var (inner, outer) = WaveBand(age, WaveReach * (atlas.EffectiveMaxRadius / BreachRulesets.FullRadius));
         using (HoldMonstersRemaining(runner))
         {
             while (breach.Spawned < due && budget > 0)
@@ -1114,9 +1115,11 @@ public sealed class BreachEncounter
                 var pack = BreachTables.Packs[rng.Next(BreachTables.Packs.Count)];
                 var rarity = atlas.RollPackRarity(rng);
                 (int X, int Y) centre = (breach.X, breach.Y);
-                for (int attempt = 0; attempt < 16; attempt++)
+                // On the band's ground first; where the area has none (a small or narrow map), anywhere inside its outer edge.
+                for (int attempt = 0; attempt < 32; attempt++)
                 {
-                    double angle = rng.NextDouble() * Math.Tau, radius = rng.NextDouble() * maxDist;
+                    double from = attempt < 16 ? inner : 0;
+                    double angle = rng.NextDouble() * Math.Tau, radius = from + rng.NextDouble() * (outer - from);
                     (int X, int Y) at = ((int)Math.Round(breach.X + radius * Math.Cos(angle)), (int)Math.Round(breach.Y + radius * Math.Sin(angle)));
                     if (Open(at.X, at.Y)) { centre = at; break; }
                 }
@@ -1128,7 +1131,8 @@ public sealed class BreachEncounter
                 foreach (var spawn in spawns)
                 {
                     if (Monsters.Find(spawn.Variety.ToString()) is not { Supported: true } variety) continue;
-                    uint id = await SpawnMonster(runner, Risen(variety), level, spawn.Rarity, spawn.X, spawn.Y,
+                    var risen = spawn.Rarity == MonsterRarity.Rare ? Marked(variety) : Risen(variety);
+                    uint id = await SpawnMonster(runner, risen, level, spawn.Rarity, spawn.X, spawn.Y,
                         alone: false, extraMods: extra, bulk: true);
                     if (id == 0) continue;
                     breach.Monsters.Add(id);
@@ -1142,6 +1146,17 @@ public sealed class BreachEncounter
 
     internal static MonsterCatalog.Variety Risen(MonsterCatalog.Variety variety) =>
         Transitioned.GetValue(variety, v => v with { TransitionStates = MonsterEmerge.RisenState(v) });
+
+    static readonly ConditionalWeakTable<MonsterCatalog.Variety, MonsterCatalog.Variety> MarkedVarieties = new();
+
+    /// <summary>A Breach rare: risen, with its minimap icon from birth (BrequelMonster.ot:
+    /// on_or_create_state_minimap_icon_1 = ShowMinimapIcon), as retail marks Breach rares on the minimap (hand check of
+    /// 624c7f018). Baked into the create like the Fortress hunters, so no separate update can miss it.</summary>
+    internal static MonsterCatalog.Variety Marked(MonsterCatalog.Variety variety) =>
+        MarkedVarieties.GetValue(variety, v => Risen(v) with
+        {
+            StateMachine = v.StateMachine is { } sm && sm.IndexOf("minimap_icon") >= 0 ? sm.Set("minimap_icon", 1) : v.StateMachine,
+        });
 
     static async Task RemoveStabilisers(Player runner, Breach breach)
     {
