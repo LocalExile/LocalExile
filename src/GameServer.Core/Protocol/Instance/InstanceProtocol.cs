@@ -909,16 +909,23 @@ public static class InstanceProtocol
     public const ushort FadeMoveId = 0xcb;
 
     /// <summary>S→C 0xcb (class 0x1435e7860, dispatcher case 0x3d, read 0x1421ab370; no object header): u32 object id,
-    /// i32 x, i32 y, f32 seconds, u32, f32, f32 (all big-endian), u8 flags (bit0 fade, bit1 altClear, bit2 → trailing
-    /// u8 clearStyle). The case calls the world's slot +0x350 (0x141659e10), which hands the object, the seconds and
-    /// the cell to 0x14218ba10 and, when the object is the local player and bit0 is set, darkens the screen over
-    /// 0.8 × seconds (0x1410c3720). On expiry (0x141659f70), clearStyle 1 clears over 2.0 s, 2 over 3.0 s, bit1 clears
-    /// over 1.5 s after 2.0 − 0.2 × seconds, else default 0.8 × seconds.</summary>
-    public static byte[] FadeMove(uint objectId, int x, int y, float seconds, bool fade = true, bool altClear = false, byte? clearStyle = null)
+    /// i32 x, i32 y, f32 seconds, f32 rotation (facing angle in radians → +0x18; retail 3.30 capture sends e.g. pi),
+    /// f32 f1 (+0x28), f32 f2 (+0x2c) (all big-endian), u8 flags (bit0 fade, bit1 altClear, bit2 → trailing
+    /// u8 clearStyle). The case calls the world's slot +0x350 (0x141659e10), which hands the object, the seconds,
+    /// the cell, and the facing rotation to 0x14218ba10 and, when the object is the local player and bit0 is set,
+    /// darkens the screen over 0.8 × seconds (0x1410c3720). On expiry (0x141659f70), clearStyle 1 clears over 2.0 s,
+    /// 2 over 3.0 s, bit1 clears over 1.5 s after 2.0 − 0.2 × seconds, else default 0.8 × seconds.</summary>
+    public static byte[] FadeMove(uint objectId, int x, int y, float seconds, bool fade = true, bool altClear = false, byte? clearStyle = null) =>
+        FadeMove(objectId, x, y, seconds, rotation: 0f, fade, altClear, clearStyle);
+
+    /// <summary>Overload specifying facing <paramref name="rotation"/> in radians (+0x18).</summary>
+    public static byte[] FadeMove(uint objectId, int x, int y, float seconds, float rotation, bool fade = true, bool altClear = false, byte? clearStyle = null)
     {
         byte flags = (byte)((fade ? 0x01 : 0) | (altClear ? 0x02 : 0) | (clearStyle.HasValue ? 0x04 : 0));
         var w = new LoginWriter().U16(FadeMoveId).U32(objectId).U32((uint)x).U32((uint)y)
-            .U32(BitConverter.SingleToUInt32Bits(seconds)).U32(0).U32(0).U32(0).U8(flags);
+            .U32(BitConverter.SingleToUInt32Bits(seconds))
+            .U32(BitConverter.SingleToUInt32Bits(rotation))
+            .U32(0).U32(0).U8(flags);
         if (clearStyle is byte style) w.U8(style);
         return w.ToArray();
     }

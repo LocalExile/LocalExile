@@ -318,11 +318,18 @@ public static class InstanceNpcs
     /// <summary>
     /// S→C 0x1c7 (world group, class 0x1435e82d8, read 0x1421cbf20; world handler 0x14218ddf0): object header (u32 BE
     /// object id → +0x10), u16 BE NPCs row (+0x20, the speaker), u16 BE NPCTextAudio row (+0x22), u32 BE delay in ms
-    /// (+0x24), u8 (+0x28), u8 bool (+0x2c): the speaker says the line (its text and voice). Object id 0 plays it globally
-    /// (the world's vtable +0x208); else at that object, queued for the delay while the client does not know it yet.
+    /// (+0x24), u8 mode (+0x28; retail sends e.g. 1 on combat/map callouts, 3 on town/vendor lines), u8 bool (+0x2c):
+    /// the speaker says the line (its text and voice). Object id 0 plays it globally (the world's vtable +0x208); else
+    /// at that object, queued for the delay while the client does not know it yet.
     /// </summary>
     public static byte[] TextAudio(uint objectId, ushort npcRow, ushort textAudioRow, uint delayMs = 0) =>
-        new LoginWriter().U16(TextAudioId).U32(objectId).U32(0).U16(0).U16(npcRow).U16(textAudioRow).U32(delayMs).U8(0).U8(0).ToArray();
+        TextAudio(objectId, npcRow, textAudioRow, delayMs, mode: 0, interrupt: false);
+
+    /// <summary>Overload exposing the <c>+0x28</c> <paramref name="mode"/> byte and <c>+0x2c</c>
+    /// <paramref name="interrupt"/> flag.</summary>
+    public static byte[] TextAudio(uint objectId, ushort npcRow, ushort textAudioRow, uint delayMs, byte mode, bool interrupt = false) =>
+        new LoginWriter().U16(TextAudioId).U32(objectId).U32(0).U16(0).U16(npcRow).U16(textAudioRow).U32(delayMs)
+            .U8(mode).U8((byte)(interrupt ? 1 : 0)).ToArray();
 
     public const ushort ConversationId = 0x01c8, VendorDialogueStateId = 0x02af;
 
