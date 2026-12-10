@@ -32,14 +32,8 @@ public static partial class Game
         bool Current() => !guardianArenasUnloading && ReferenceEquals(player.Area, area) && guardian.Value is { } boss && MonsterPresent(player, guardian.Key, boss);
         if (guardian.Value is not { Dead: false, Life: > 0 })
         {
-            if (!PhoenixSpawners.TryGetValue(area, out var finished) || finished.Active == 0) return;
-            await CampaignBossHelpers.RetireMonsters(player, finished.Sources.Where(source => source.Add != 0).Select(source => source.Add));
-            foreach (var source in finished.Sources)
-            {
-                SetGuardianMarker(area, finished.World, source.Marker, 1);
-                source.Add = 0;
-            }
-            finished.Active = 0;
+            if (PhoenixSpawners.TryGetValue(area, out var finished) && finished.Active > 0)
+                ResetPhoenixSpawners(area, finished);
             return;
         }
         var phoenix = guardian.Value!;
@@ -87,5 +81,17 @@ public static partial class Game
             source.Add = source.Adds.FirstOrDefault();
             if (source.Add != 0 && Current()) SetGuardianMarker(area, spawners.World, source.Marker, 2);
         }
+    }
+
+    static void ResetPhoenixSpawners(GameArea area, PhoenixSpawnerSet spawners)
+    {
+        CampaignBossHelpers.RetireMonsters(area, spawners.World, spawners.Sources.SelectMany(source => source.Adds));
+        foreach (var source in spawners.Sources)
+        {
+            SetGuardianMarker(area, spawners.World, source.Marker, 1);
+            source.Adds.Clear();
+            source.Add = 0;
+        }
+        spawners.Active = 0;
     }
 }

@@ -46,32 +46,26 @@ public static partial class Game
         public bool Hidden;
     }
 
-    internal sealed class ChimeraSmokeCleanup : IDisposable
+    static void CleanupChimeraSmoke(GameArea area, ChimeraSmokePhase phase)
     {
-        public void Dispose()
+        foreach (var (id, boss) in area.Monsters)
         {
-            foreach (var (area, phase) in ChimeraSmokePhases)
+            if (boss.Variety?.Row != ChimeraVariety || boss.LifePhases is not { Active: true } gate) continue;
+            gate.Cancel();
+            CampaignBossHelpers.ClearInvulnerableOnUnload(area, id, boss);
+            if (boss.WorldHidden)
             {
-                void Clear(GameArea world)
-                {
-                    foreach (var (id, boss) in world.Monsters)
-                    {
-                        if (boss.Variety?.Row != ChimeraVariety || boss.LifePhases is not { Active: true } gate) continue;
-                        gate.Cancel();
-                        CampaignBossHelpers.ClearInvulnerableOnUnload(world, id, boss);
-                        if (InGame.Keys.FirstOrDefault(peer => ReferenceEquals(peer.Area, world) && !peer.Closed && !peer.LeavingArea) is { } peer)
-                            _ = SetWorldHidden(peer, id, boss, false);
-                        else boss.WorldHidden = false;
-                        break;
-                    }
-                    CampaignBossHelpers.RetireMonsters(world, phase.World, phase.Adds);
-                    foreach (var effect in phase.Clouds.Concat(phase.Effects))
-                        world.Delta.RemoveSharedObject(effect.Id, InstanceProtocol.RemoveObject(effect.Id));
-                }
-                if (area.Driven && !area.Owned) area.Defer(Clear);
-                else Clear(area);
+                boss.WorldHidden = false;
+                var peer = phase.World.Frames.Players().FirstOrDefault(p =>
+                    ReferenceEquals(p.Area, area) && !p.Closed && !p.LeavingArea && p.Connection.PlayerSent);
+                if (peer is not null && area.Owned && !boss.Dead && boss.Life > 0)
+                    AddMonsterCreate(peer, id, boss, AreaTime(peer));
             }
+            break;
         }
+        CampaignBossHelpers.RetireMonsters(area, phase.World, phase.Adds);
+        foreach (var effect in phase.Clouds.Concat(phase.Effects))
+            RemoveGuardianObject(area, effect.Id);
     }
 
     static async Task SpawnChimeraPitWave(Player player, SpawnedMonster boss, uint bossId, ChimeraSmokePhase phase,

@@ -49,16 +49,8 @@ public static partial class Game
         var peers = AreaPlayers(player).Where(peer => ReferenceEquals(peer.Area, area) && !peer.Closed && !peer.LeavingArea).ToArray();
         if (guardian.Value is not { Dead: false, Life: > 0 })
         {
-            if (!MinotaurArcFields.TryGetValue(area, out var retired) || retired.Active == 0) return;
-            foreach (var lane in retired.Lanes.Take(retired.Active))
-            {
-                if (lane.Beam != 0) await SendWorldRemoval(player, lane.Beam, null);
-                if (ReferenceEquals(player.Area, area)) PresentMinotaurArcLane(area, retired.World, lane, 1);
-                lane.Beam = 0;
-            }
-            foreach (var peer in peers) await ReleasePlayerDebuff(peer, retired);
-            retired.Active = 0;
-            retired.Exposure.Clear();
+            if (MinotaurArcFields.TryGetValue(area, out var retired) && retired.Active > 0)
+                await ClearMinotaurArcField(area, retired, peers);
             return;
         }
 
@@ -159,6 +151,27 @@ public static partial class Game
             await ArenaHazards.Ground(peer, exposure.Damage, now, (at, _) => IsContact(at) ? field.Lightning : DamagePacket.Empty,
                 PeerCurrent, affectsMinions: false);
         }
+    }
+
+    internal static async Task LeaveMinotaurArcTraps(Player player)
+    {
+        if (!MinotaurArcFields.TryGetValue(player.Area, out var field)) return;
+        field.Exposure.Remove(player.Id);
+        await ReleasePlayerDebuff(player, field);
+    }
+
+    static Task ClearMinotaurArcField(GameArea area, MinotaurArcField field, IEnumerable<Player> peers)
+    {
+        foreach (var lane in field.Lanes)
+        {
+            RemoveGuardianObject(area, lane.Beam);
+            PresentMinotaurArcLane(area, field.World, lane, 1);
+            lane.Beam = 0;
+        }
+        field.Active = 0;
+        field.Exposure.Clear();
+        return Task.WhenAll(peers.Where(peer => ReferenceEquals(peer.Area, area) && !peer.Closed)
+            .Select(peer => ReleasePlayerDebuff(peer, field)));
     }
 
     static async Task<bool> BindMinotaurArcInner(Player player, MinotaurArcLane lane, Func<bool> current)

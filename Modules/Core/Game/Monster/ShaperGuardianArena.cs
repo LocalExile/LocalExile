@@ -20,6 +20,47 @@ public static partial class Game
             finally { gate.Release(); }
         });
 
+    internal sealed class GuardianArenaCleanup : IDisposable
+    {
+        public void Dispose()
+        {
+            guardianArenasUnloading = true;
+            foreach (var (area, turrets) in HydraTurrets)
+                OnGuardianArea(area, world =>
+                {
+                    foreach (var turret in turrets.Placed.Values) RemoveGuardianObject(world, turret.Source.ObjectId);
+                });
+            foreach (var (area, field) in MinotaurArcFields)
+                OnGuardianArea(area, world =>
+                {
+                    _ = ClearMinotaurArcField(world, field, field.World.Frames.Players());
+                    foreach (var lane in field.Lanes) RemoveGuardianObject(world, lane.InnerId);
+                });
+            foreach (var (area, field) in MinotaurRockfalls)
+                OnGuardianArea(area, world =>
+                {
+                    foreach (var effect in field.Effects) RemoveGuardianObject(world, effect.Id);
+                });
+            foreach (var (area, spawners) in PhoenixSpawners)
+                OnGuardianArea(area, world => ResetPhoenixSpawners(world, spawners));
+            foreach (var (area, phase) in ChimeraSmokePhases)
+                OnGuardianArea(area, world => CleanupChimeraSmoke(world, phase));
+        }
+    }
+
+    // Capture the old encounters at lifetime disposal. A running area applies its delta on its own frame,
+    // before new guardian ticks, without consulting the disposed module's rule tables.
+    static void OnGuardianArea(GameArea area, Action<GameArea> cleanup)
+    {
+        if (area.Driven && !area.Owned) area.Defer(cleanup);
+        else cleanup(area);
+    }
+
+    static void RemoveGuardianObject(GameArea area, uint id)
+    {
+        if (id != 0) area.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id));
+    }
+
     static void SetGuardianMarker(GameArea area, InstanceWorld world, CampaignBossHelpers.ArenaMarker? marker, byte state)
     {
         if (marker is null || !world.SceneObjects.TryGetValue(marker.Key, out var entry)) return;
