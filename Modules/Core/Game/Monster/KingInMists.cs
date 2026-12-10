@@ -1451,7 +1451,8 @@ public static class KingInMists
             player.KingPortentStacks = Math.Min(3, player.KingPortentStacks + 1);
             player.KingPortentUntil = AreaTime(player) + 30;
             // The Portent Vapors client buff (row 2409) is not applied: it was the last packet before another crash.
-            await Summon(PoisonRat, 2 + which);
+            var ratSpawn = player.Walk.Position(AreaTime(player));
+            await SummonAt(PoisonRat, 2 + which, ratSpawn.X, ratSpawn.Y);
         }
 
         // Official ReturnFromEdge (0x4014) is a client channel and crashed StartChannelling even with a fresh
