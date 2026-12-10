@@ -1269,6 +1269,7 @@ public static partial class Game
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == use.SkillId);
         string? effectId = SkillsFor(player).EffectId(gem.Effect);
         bool vaalAscension = effectId is "VaalAbsolution" or "VaalDomination";
+        bool corpseRaise = CorpseRaiseEffect(effectId);
         if (m.OwnerId is not null && (m.OwnerId != player.Id
             || !vaalAscension && (!IsOfferingEffect(effectId)
                 || LivingOfferingZombie(player, m, PlayerStat(player, Stat.RaisedZombiesAreUsableAsCorpsesWhenAlive) > 0) is null)))
@@ -1542,6 +1543,8 @@ public static partial class Game
                     return DetonateDeadCorpseInReachLocked(player, use.SkillId, gem.Effect,
                         player.Walk.Position(t), m.Walk.Position(t), use.TargetId, t);
                 }
+                : corpseRaise ? () => TryPlanSummonCorpse(player, use.SkillId, gem.Effect,
+                    m.Walk.Position(ProjectileWorldTime(player)), use.TargetId, out _)
                 : illusoryWarp ? () =>
                 {
                     double t = ProjectileWorldTime(player);
@@ -3427,7 +3430,11 @@ public static partial class Game
             bool keepTarget = animated is null && player.LockstepSkill.KeepObjectTarget;
             if (player.Area.Monsters.TryGetValue(targetId, out var monster))
             {
-                if (monster.Dead || monster.Life == 0) return;
+                if (monster.Dead || monster.Life == 0)
+                {
+                    if (!CorpseRaiseEffect(SkillsFor(player).EffectId(heldEffect)) || !IsCorpse(monster)) return;
+                    keepTarget = true;
+                }
                 aim = monster.Walk.Position(at);
                 isMonster = true;
             }
