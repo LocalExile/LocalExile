@@ -1949,6 +1949,10 @@ public sealed record PlayerObject(string Name, byte ClassIndex, int GridX, int G
     public IReadOnlyCollection<int>? LeagueQuestFlags { get; init => field = Owned.Collection(value); } = Owned.Collection(LeagueQuestFlags);
     public IReadOnlyList<VaalSoulBudget>? Souls { get; init => field = Owned.List(value); } = Owned.List(Souls);
 
+    /// <summary>The blob's first byte (0x141ec4a40: bit 1 = 0x02 wakes the object on creation). Retail sets 0x02 on every
+    /// player create; default stays 0 so existing Core unit tests keep their exact byte assertions.</summary>
+    public byte ObjectFlags { get; init; }
+
     /// <summary>Start in the client's washed-up beach state, which handles lying down and getting up on input.</summary>
     public bool WashedUp { get; init; }
     public float Rotation { get; init; }
@@ -2008,7 +2012,7 @@ public sealed record PlayerObject(string Name, byte ClassIndex, int GridX, int G
 
     void WriteHeader(BlobWriter w)
     {
-        w.U8(0);            // object flags (0x141ec4a40: bit0 → +0x8c|0x80, bit1 → +0x8d|2)
+        w.U8(ObjectFlags);  // object flags (0x141ec4a40: bit0 → +0x8c|0x80, bit1 → +0x8d|2)
         w.U8(0);            // base data entry count (0x141dedf80)
         // Positioned (BlobWriter.Positioned): the type's +0x21 prefix (Sector) is off; blocking is the character type's
         // own (true for every class's .ot).

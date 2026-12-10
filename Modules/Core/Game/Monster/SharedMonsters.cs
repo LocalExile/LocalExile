@@ -152,21 +152,33 @@ public static partial class Game
     }
 
 
-    // The area's wake zone is the official square, not a circle: a monster or a corpse is in it while
-    // max(|dx|, |dy|) <= 172 around any player in the area, and every client is told when that changes
-    // (S->C 0x1a9 / 0x1aa). One number both ways: no hysteresis band. A monster at (172, 172) is still awake,
-    // where the old Euclid circle (171 out, 163 back) had already put it to sleep at (121, 121). Asleep, a live
-    // monster's walk stands and the AI gives it no order. Players far apart each keep their own surroundings awake.
-    const int WakeZoneHalfSide = 172;
-    // The Euclid reach of the square's corner (ceil(172 * sqrt(2))): the radius a grid query needs to cover every
-    // monster the square wakes.
-    const int WakeZoneCorner = 244;
+    // The area's wake zone and relevance bubble align to the client's 23-cell tile grid (retail 3.30 capture):
+    // a 15×15-tile wake square (Chebyshev tile distance <= 7) and a 21×21-tile relevance bubble (<= 10).
+    // One threshold both ways: no hysteresis band. Asleep, a live monster's walk stands and the AI gives it no order.
+    // Players far apart each keep their own surroundings awake.
+    public const int TileSize = 23;
+    public const int WakeZoneTileRadius = 7;
+    public const int RelevanceTileRadius = 10;
+    const int WakeZoneHalfSide = WakeZoneTileRadius * TileSize + (TileSize - 1);
+    // The Euclid reach of the 15×15-tile square's farthest corner (ceil(8 * 23 * sqrt(2))): the radius a grid query
+    // needs to cover every monster the square wakes.
+    const int WakeZoneCorner = 261;
 
-    /// <summary>Whether a monster or corpse at <paramref name="at"/> is in the wake zone of the player at
-    /// <paramref name="player"/>: the official square, max(|dx|, |dy|) &lt;= 172. The same test decides leaving
-    /// and coming back.</summary>
+    static int TileOf(int cell) => cell >= 0 ? cell / TileSize : (cell - TileSize + 1) / TileSize;
+
+    /// <summary>Chebyshev distance between two grid cells measured in 23-cell terrain tiles.</summary>
+    public static int TileDistance((int X, int Y) a, (int X, int Y) b) =>
+        Math.Max(Math.Abs(TileOf(a.X) - TileOf(b.X)), Math.Abs(TileOf(a.Y) - TileOf(b.Y)));
+
+    /// <summary>Whether a monster or corpse at <paramref name="at"/> is in the 15×15-tile wake zone of the player at
+    /// <paramref name="player"/>: Chebyshev tile distance &lt;= 7.</summary>
     public static bool InWakeZone((int X, int Y) at, (int X, int Y) player) =>
-        Math.Max(Math.Abs((long)at.X - player.X), Math.Abs((long)at.Y - player.Y)) <= WakeZoneHalfSide;
+        TileDistance(at, player) <= WakeZoneTileRadius;
+
+    /// <summary>Whether a cell at <paramref name="at"/> lies inside the 21×21-tile relevance bubble of the player at
+    /// <paramref name="player"/>: Chebyshev tile distance &lt;= 10.</summary>
+    public static bool InRelevanceZone((int X, int Y) at, (int X, int Y) player) =>
+        TileDistance(at, player) <= RelevanceTileRadius;
 
     internal static void StepAreaWake(Player view)
     {
@@ -208,14 +220,13 @@ public static partial class Game
         // and stay skipped.
         bool corpse = m.Dead || m.Life <= 0;
         var at = m.Walk.Position(now);
-        long nearest = long.MaxValue;
+        int nearest = int.MaxValue;
         for (int i = 0; i < players.Length; i++)
         {
-            var p = players[i];
-            long dist = Math.Max(Math.Abs((long)at.X - p.X), Math.Abs((long)at.Y - p.Y));
+            int dist = TileDistance(at, players[i]);
             if (dist < nearest) nearest = dist;
         }
-        if (!m.Asleep && nearest > WakeZoneHalfSide)
+        if (!m.Asleep && nearest > WakeZoneTileRadius)
         {
             m.Asleep = true;
             if (!corpse)
@@ -227,17 +238,20 @@ public static partial class Game
                 m.ActionGeneration++;
                 CancelMonsterAction(area, m);
             }
-            area.Delta.Add(id, InstanceProtocol.LeaveWakeZone(id), $"0x01aa monster 0x{id:x} leaves the area's wake zone");
+            area.Delta.Add(id, InstanceProtocol.LeaveWakeZone(id, InstanceProtocol.WorldOrderEnd, 0),
+                $"0x01aa monster 0x{id:x} leaves the area's wake zone");
         }
-        else if (m.Asleep && nearest <= WakeZoneHalfSide)
+        else if (m.Asleep && nearest <= WakeZoneTileRadius)
         {
             m.Asleep = false;
             MonsterBrains.Wake(m, now);
             area.Delta.Add(id, InstanceProtocol.EnterWakeZone(id), $"0x01a9 monster 0x{id:x} enters the area's wake zone");
             if (!corpse)
             {
-                // Back where the server has it (its walk stood while it slept).
-                area.Delta.Add(id, InstanceProtocol.Teleport(id, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ));
+                if (EquipmentStancesShown(view).Add(id)
+                    && view.Instance.World.MonsterOrigins.GetValueOrDefault(id) is { } origin
+                    && InstanceEntities.MonsterEquipmentUpdate(id, origin.Object) is { } equipStance)
+                    area.Delta.Add(id, equipStance);
                 if (Arakaali.StanceUpdateLocked(view, id, now) is { } stance) area.Delta.Add(id, stance);
             }
         }
@@ -269,13 +283,15 @@ public static partial class Game
     // What the area has shown every client once: bosses' life bars and scene objects (by object id).
     sealed class AreaShown
     {
-        public readonly HashSet<uint> BossBars = [], Scenes = [], Stances = [];
+        public readonly HashSet<uint> BossBars = [], Scenes = [], Stances = [], EquipmentStances = [];
     }
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameArea, AreaShown> Shown = new();
     /// <summary>The bosses whose life bar the area's clients were shown.</summary>
     public static HashSet<uint> BossBars(Player player) => Shown.GetOrCreateValue(player.Area).BossBars;
     /// <summary>The bosses whose second stance the area's clients were shown (Arakaali).</summary>
     public static HashSet<uint> StancesShown(Player player) => Shown.GetOrCreateValue(player.Area).Stances;
+    /// <summary>The monsters whose initial weapon stance (0x02bc Inventories) has been sent once awake.</summary>
+    static HashSet<uint> EquipmentStancesShown(Player player) => Shown.GetOrCreateValue(player.Area).EquipmentStances;
     /// <summary>The scene objects the area's clients were given.</summary>
     public static HashSet<uint> Scenes(Player player) => Shown.GetOrCreateValue(player.Area).Scenes;
 
@@ -389,6 +405,7 @@ public static partial class Game
             Life = corpse ? 1u : m.Life,
             EnergyShield = corpse ? 0u : MonsterEnergyShieldOf(m) is { Max: > 0 } es ? es.Current : o.Object.EnergyShield,
             Team = m.TemporarilyAllied ? (ushort)0 : o.Object.Team,
+            ObjectFlags = m.Asleep ? (byte)(o.Object.ObjectFlags & ~0x02) : (byte)(o.Object.ObjectFlags | 0x02),
         };
         // One that has risen meanwhile is created risen (targetable), not in the wait it was placed in.
         if (!corpse && !dormant && m.Variety is { } v && Emerges.Kind(v, m.Rarity) != EmergeKind.None
@@ -398,10 +415,8 @@ public static partial class Game
         var create = InstanceEntities.CreateObject(id, o.Type, shown.Blob());
         System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(create.AsSpan(6), uint.MaxValue);
         area.Delta.Add(id, create, $"0x02bb monster 0x{id:x} where the area has it", AreaDelta.Kind.Create, only: only, except: except);
-        // Flag 0x02 (an owned object) wakes it in its create: a second wake would be a duplicate on an awake object.
-        if (!m.Asleep && (shown.ObjectFlags & 0x02) == 0) area.Delta.Add(id, InstanceProtocol.EnterWakeZone(id), null, only: only, except: except);
         if (corpse) area.Delta.Add(id, InstanceProtocol.LifeUpdate(id, 0), null, only: only, except: except);
-        if (InstanceEntities.MonsterEquipmentUpdate(id, shown) is { } stance) area.Delta.Add(id, stance, null, only: only, except: except);
+        if (!m.Asleep && InstanceEntities.MonsterEquipmentUpdate(id, shown) is { } stance) area.Delta.Add(id, stance, null, only: only, except: except);
         if (m.OwnerId is uint ownerId && player.Frames.Players().FirstOrDefault(p => p.Id == ownerId) is { } ownerPlayer
             && MirageWarriorPeerDisplay(ownerPlayer, id, id) is { } warriorDisplay)
             area.Delta.Add(id, warriorDisplay, null, only: only, except: except);
@@ -431,14 +446,13 @@ public static partial class Game
         var at = shown.Walk.Position(now);
         var playerObject = shown.PeerTemplate! with { GridX = at.X, GridY = at.Y, Life = shown.PlayerLife,
             Skills = shown.PeerTemplate!.Skills?.Where(s => s.Id != TutorialObjects.WashedUpSkillId).ToList(),
-            QuestFlags = [], LeagueQuestFlags = [], WashedUp = false, Rotation = 0 };
+            QuestFlags = [], LeagueQuestFlags = [], WashedUp = false, Rotation = 0, ObjectFlags = 0x02 };
         // In a town another player stands and walks in the town stance (Stats.dat use_town_stance).
         if (InTown(viewer))
             playerObject = playerObject with { Stats = [.. (playerObject.Stats ?? []).Where(s => s.Key != TownStanceStat), (TownStanceStat, 1)] };
         var create = InstanceEntities.CreateObject(shown.Id, shown.PeerType, playerObject.Blob());
         System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(create.AsSpan(6), uint.MaxValue);
         yield return (create, AreaDelta.Kind.Create);
-        yield return (InstanceProtocol.EnterWakeZone(shown.Id), AreaDelta.Kind.World);
         yield return (InstanceEntities.PlayerEquipmentUpdate(shown.Id, playerObject.Equipped ?? []), AreaDelta.Kind.World);
     }
 

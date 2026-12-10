@@ -164,7 +164,11 @@ public static partial class Game
                 // send ciphertext as a header (live 2026-11-17: a monster created twice sent 244 bytes of noise whose id
                 // read as 0xed68, and the client crashed).
                 var created = bytes.ToArray();
-                byte[]? wakeBytes = wake ? InstanceProtocol.EnterWakeZone(id) : null;
+                bool wakeInBlob = wake && created.Length >= 19
+                    && BinaryPrimitives.ReadUInt16BigEndian(created) == InstanceEntities.CreateObjectId
+                    && BinaryPrimitives.ReadUInt16BigEndian(created.AsSpan(16)) > 0;
+                if (wakeInBlob) created[18] |= 0x02;
+                byte[]? wakeBytes = wake && !wakeInBlob ? InstanceProtocol.EnterWakeZone(id) : null;
                 var after = afterCreation?.Invoke();
                 if (viewer is null && player.Area.Delta.ViewerOf(id, player) is null)
                 {
@@ -194,9 +198,11 @@ public static partial class Game
             bytes = bytes.ToArray();
             BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(6), uint.MaxValue);
             BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(10), 0);
+            bool wakeInBlob = wake && bytes.Length >= 19 && BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(16)) > 0;
+            if (wakeInBlob) bytes[18] |= 0x02;
             birth ??= admission.NewObject(id);
             List<OutputRecord> batch = [OutputRecord.Create(birth, bytes, log)];
-            if (wake) batch.Add(OutputRecord.AfterBirth(birth, WorldOrder.First, InstanceProtocol.EnterWakeZone(id)));
+            if (wake && !wakeInBlob) batch.Add(OutputRecord.AfterBirth(birth, WorldOrder.First, InstanceProtocol.EnterWakeZone(id)));
             if (afterCreation?.Invoke() is { Count: > 0 } after)
                 foreach (var record in after.Where(r => r.Length > 0))
                     batch.Add(OutputRecord.AfterBirth(birth, RecordOrder(record, id), record));

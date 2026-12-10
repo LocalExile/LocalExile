@@ -356,12 +356,12 @@ public static partial class Game
     // zone's half-side, so walking into dense packs or teleporting into a full region never stalls a
     // frame and none is created only to be put to sleep.
     public const int PopulationRevealCells = 120;
-    public const int PopulationShowCells = WakeZoneHalfSide;
-    public const int PopulationRevealPerPass = 12;
+    public const int PopulationShowCells = RelevanceTileRadius * TileSize;
+    public const int PopulationRevealPerPass = 6;
     public const int PopulationShownPerPass = 6;
 
     // A unique or a monster with a boss bar is never held back: fights and quest scripts address it wherever the player
-    // stands, and KeepWakeZone wakes a far boss (SpawnMonster, farBoss).
+    // stands, and StepAreaWake wakes a far boss when a player enters its 15×15-tile wake zone.
     static bool HeldBackAt(MonsterCatalog.Variety variety, MonsterRarity rarity, bool hostile, (int X, int Y) at, (int X, int Y) player) =>
         hostile && rarity != MonsterRarity.Unique && !variety.BossHealthBar && Dist(at, player) > PopulationRevealCells;
 
@@ -369,9 +369,9 @@ public static partial class Game
     public static IReadOnlyList<SavedMonster> HeldBackLocked(Player player) =>
         (IReadOnlyList<SavedMonster>?)player.Instance?.World.HeldBackMonsters ?? [];
 
-    /// <summary>Creates the held-back monsters a player of the instance has come near. The runner's
-    /// SyncInstanceMonsters calls it, so they are created on the client whose messages the others mirror; the other
-    /// clients' next pass creates them there.</summary>
+    /// <summary>Creates the held-back monsters a player of the instance has come near: up to 6/frame prioritizing the
+    /// 15×15-tile wake zone (created awake) and then the outer 21×21-tile relevance ring (created asleep, waking cleanly
+    /// via StepAreaWake when approached).</summary>
     public static async Task RevealHeldBack(Player player)
     {
         var held = player.Instance.World.HeldBackMonsters;
@@ -385,10 +385,17 @@ public static partial class Game
         List<(SavedMonster Held, double Distance)> ring = [];
         foreach (var h in held)
         {
+            int tileDist = int.MaxValue;
             double d = double.MaxValue;
-            foreach (var playerAt in players) d = Math.Min(d, Dist((h.X, h.Y), playerAt));
-            if (d <= PopulationRevealCells) near.Add((h, d));
-            else if (d <= PopulationShowCells) ring.Add((h, d));
+            foreach (var playerAt in players)
+            {
+                int td = TileDistance((h.X, h.Y), playerAt);
+                if (td < tileDist) tileDist = td;
+                double cd = Dist((h.X, h.Y), playerAt);
+                if (cd < d) d = cd;
+            }
+            if (tileDist <= WakeZoneTileRadius) near.Add((h, d));
+            else if (tileDist <= RelevanceTileRadius) ring.Add((h, d));
         }
         if (near.Count > 0)
             due.AddRange(near.OrderBy(r => r.Distance).Take(PopulationRevealPerPass).Select(r => r.Held));
@@ -1030,11 +1037,13 @@ public static partial class Game
         if (animationSeed == 0) animationSeed = 1;
         bool isAlliedMinion = friendly && !instanceOwned && !scripted && owned is not null;
         if (GameEvents.MonsterName.Any) name = GameEvents.NameMonster(player, variety.Id, rarity, level, friendly, name);
+        bool asleep = (owned is null || bulk) && FarFromPlayers(player, (x, y));
         var monster = new MonsterObject(x, y, wireLife, variety.ComponentsOrBase, ao, rarity, name, states, BossKits.StartState(variety, SolarisLunaris.StartState(player, variety, MonsterEmerge.CreateState(variety, emerge, waits))), team,
             skills, stats)
         {
-            // An owned object's create names its owner, what it came from and itself, with object flag 0x02 (MonsterObject.BaseData).
-            BaseData = ownedBaseData?.Invoke(id) ?? [], ObjectFlags = ownedBaseData is null ? (byte)0 : (byte)0x02,
+            // Awake on creation (0x02) inside any player's 15×15-tile wake zone; asleep (0x00) outside so far monsters
+            // stream in cleanly in the outer 21×21-tile ring and wake via StepAreaWake without 1-frame wake lag.
+            BaseData = ownedBaseData?.Invoke(id) ?? [], ObjectFlags = asleep ? (byte)0 : (byte)0x02,
             Mods = mods.Mods, NameWords = mods.NameWords, LifeData = variety.LifeData, Chain = variety.Chain, Rotation = rotation, Equipped = ownedLooks ?? variety.Weapons,
             EnergyShield = energyShieldValue,
             ActorStance = Arakaali.Stance(player, variety),
@@ -1069,7 +1078,6 @@ public static partial class Game
         // Commit the neutral identity with its create/wake bytes at one current send gate.
         bool admitted = false;
         bool admitAtCreate = owned is not null || register is not null;
-        bool asleep = (owned is null || bulk) && (variety.BossHealthBar || waits) && FarFromPlayers(player, (x, y));
         byte[] create = InstanceEntities.CreateObject(id, type, monster.Blob());
         string? createLog = !log ? null :
             $"0x02bb create {rarity}{(friendly ? " friendly" : "")}{(waits ? $" {emerge.ToString().ToLowerInvariant()}" : "")} monster 0x{id:x} {variety}{(name is null ? "" : $" \"{name}\"")} type=0x{type:x8} at ({x}, {y}), life {life}, speed {walkSpeed:0.##}{(speedRoll == 0 ? "" : $" (roll {speedRoll:+0;-0}%)")}, components {string.Join(", ", variety.ComponentsOrBase)}";
@@ -1084,31 +1092,28 @@ public static partial class Game
                     AddMonsterLocked(); admitted = true;
                     return create;
                 }
-            }, createLog, wake: !asleep && (monster.ObjectFlags & 0x02) == 0,   // flag 0x02 wakes it itself (CreateInWakeZone)
+            }, createLog, wake: !asleep && (monster.ObjectFlags & 0x02) == 0,
                 awaitBirth: !bulk, afterCreation: initialDeath ? () => [InstanceProtocol.LifeUpdate(id, 0)] : null);
             if (!admitted) return 0;
         }
         else
         {
-            // A boss or buried monster far from the player (Dominus at the top of the Sceptre, The Faun in The Ledge)
-            // stays out of the wake zone until a player comes near: StepAreaWake wakes it at WakeZoneHalfSide (172 cells),
-            // long before a buried monster rises at MonsterEmerge.Range (24 cells). Woken at creation far away, the
-            // client put its far copy to sleep on its own while the server still had it awake, and a 0x2bc update for
-            // it crashed the client at 0x1401297ca (an Actor lookup on an object without components, live 2026-11-05).
-            // Bulk (an area's population): the create carries its wake and its rarity glow, so the client reads them in the
-            // same admission and the producer waits for neither — each waited for a birth otherwise, a frame per object on
-            // a lockstep client (746 monsters, 3.2 s). A far boss still wakes when the player comes near.
+            // Any monster far from every player starts asleep (ObjectFlags 0x00) until StepAreaWake wakes it at the
+            // 15×15-tile boundary. In-zone monsters start awake (ObjectFlags 0x02) so no separate 0x01a9 follows.
             ushort glow = MonsterRarityBuffs.Row(rarity) ?? 0;
             if (!await SendWorldCreate(player, id, () => create, createLog,
-                wake: bulk && !asleep, awaitBirth: !bulk)) return 0;
+                wake: !asleep && (monster.ObjectFlags & 0x02) == 0, awaitBirth: !bulk)) return 0;
             // A magic or rare monster's glow is a buff of its own (MonsterRarityBuffs.cs), cancelled by the client at death.
             if (glow != 0) player.Area.Buffs.Set(id, new(glow));
-            if (!asleep && !bulk) await SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), !log ? null : $"0x01a9 monster 0x{id:x} enters wake zone");
-            if (asleep && log) Console.WriteLine($"[gateway] {player.Connection.Remote} boss 0x{id:x} {variety} created asleep: far from the player");
+            if (asleep && log) Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} {variety} created asleep: far from the player");
         }
         // Its weapons' stance: the client picks it only when the equipment changes (InstanceEntities.MonsterEquipmentUpdate).
-        if (InstanceEntities.MonsterEquipmentUpdate(id, monster) is { } stance)
+        // Defer for sleeping monsters until StepAreaWake wakes them, avoiding 0x02bc on unawakened objects.
+        if (!asleep && InstanceEntities.MonsterEquipmentUpdate(id, monster) is { } stance)
+        {
             await SendWorldRecord(player, id, stance, !log ? null : $"0x02bc monster 0x{id:x} equipment (its stance)");
+            EquipmentStancesShown(player).Add(id);
+        }
         // A magic or rare monster's glow is a buff of its own (MonsterRarityBuffs.cs), cancelled by the client at death.
         // An area's population sends it with the create, above.
         if (admitAtCreate && MonsterRarityBuffs.Row(rarity) is ushort ownedGlow) player.Area.Buffs.Set(id, new(ownedGlow));
