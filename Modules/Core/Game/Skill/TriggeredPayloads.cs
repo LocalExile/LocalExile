@@ -17,11 +17,15 @@ public static partial class Game
 
     static bool TriggeredArrowRain(string? effect) => effect != ThunderstormEffect && ArrowRain(effect);
 
+    static bool DamageTakenSelfBuff(string? effect) => effect == "BloodRage" || IsRighteousFireEffect(effect);
+
     public static bool TriggerPayloadAvailable(Player player, SupportedGem gem)
     {
         if (SkillsFor(player).IsRetaliation(gem.Effect)) return false;
         string? payload = SkillsFor(player).EffectId(gem.Effect);
         if (FocusTriggerSupport(gem) is not null && (CooldownTriggerSelfBuff(payload) || IsRighteousFireEffect(payload)))
+            return true;
+        if (DamageTakenSelfBuff(payload) && IncomingTriggerSupport(gem, IncomingTriggerKind.DamageTaken) is not null)
             return true;
         if (gem.WornGrant is { EffectId: JunBloodRageEffect })
             return !gem.Supports.Any(s => s.Effect.Added.Any(t => t is 25 or 32 or 35 or 36));
@@ -45,22 +49,23 @@ public static partial class Game
     // Prepare without payment or a player action. The caller commits the primary cast's cost before release.
     internal static Action? PrepareTriggeredPayload(Player player, ProjectileSession session, ushort id,
         (int X, int Y) aim, Func<bool> current, (int X, int Y)? brandOrigin = null, SpawnedMonster? brandedTarget = null,
-        uint triggerTarget = 0, bool allowDead = false)
+        uint triggerTarget = 0, bool allowDead = false, bool damageTaken = false)
     {
         var gem = SupportedSkill(player, id);
         var skill = GemSkillEffects(player).FirstOrDefault(g => g.Id == id);
         if (skill.Name is null || !TriggerPayloadAvailable(player, gem)) return null;
-        if (FocusTriggerSupport(gem) is not null)
+        string? selfBuff = SkillsFor(player).EffectId(gem.Effect);
+        bool focus = FocusTriggerSupport(gem) is not null;
+        if (focus || damageTaken && DamageTakenSelfBuff(selfBuff))
         {
-            string? effect = SkillsFor(player).EffectId(gem.Effect);
-            if (effect == PlagueBearerEffect)
+            if (focus && selfBuff == PlagueBearerEffect)
                 return () => TogglePlagueBearerLocked(player, id, AreaTime(player), automated: true);
-            if (CooldownTriggerSelfBuff(effect))
+            if (CooldownTriggerSelfBuff(selfBuff))
                 return () => session.Enqueue(async () =>
                 {
                     if (current()) await CastSelfBuff(player, id, gem.Effect);
                 });
-            if (IsRighteousFireEffect(effect))
+            if (IsRighteousFireEffect(selfBuff))
                 return player.RighteousFire is not null ? null : () => session.Enqueue(async () =>
                 {
                     if (current())

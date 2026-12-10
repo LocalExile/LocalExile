@@ -566,6 +566,7 @@ public static partial class Game
                     StopSearingBond(old, bytes);
                     TotemChannels.Remove(old);
                     CrabWalkTracks.Remove(old);
+                    player.ProjectileRuntime?.RetireTotemStormCall(old);
                     TotemRegen.Remove(old);
                     player.Area.Buffs.Clear(old.Id, TrarthanRuin, old.Id);
                 }
@@ -877,6 +878,7 @@ public static partial class Game
                 TotemChannels.Remove(t);
                 CrabWalkTracks.Remove(t);
                 RetireWinterOrbTotem(player, t);
+                player.ProjectileRuntime?.RetireTotemStormCall(t);
                 TotemRegen.Remove(t);
                 player.Area.Buffs.Clear(t.Id, TrarthanRuin, t.Id);
                 // Source 0 takes it off the roster; once, in the batch that carries its death.
@@ -926,6 +928,7 @@ public static partial class Game
                 TotemChannels.Remove(totem);
                 CrabWalkTracks.Remove(totem);
                 RetireWinterOrbTotem(player, totem);
+                player.ProjectileRuntime?.RetireTotemStormCall(totem);
                 TotemRegen.Remove(totem);
                 player.Area.Buffs.Clear(totem.Id, TrarthanRuin, totem.Id);
                 if (SearingBondSources.TryGetValue(totem, out var source))
