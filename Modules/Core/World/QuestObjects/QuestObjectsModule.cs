@@ -151,6 +151,7 @@ public sealed class QuestObjectsModule : IModule
         GameEvents.AreaGenerated.Add(module.Manifest.Id, QuestobjectsRules.SpawnIzaroChests);
         GameEvents.AreaGenerated.Add(module.Manifest.Id, QuestobjectsRules.SpawnArgus);
         GameEvents.AreaGenerated.Add(module.Manifest.Id, QuestobjectsRules.SpawnMerveilTreasure);
+        GameEvents.AreaGenerated.Add(module.Manifest.Id, QuestobjectsRules.SpawnKaruiTattooIsland);
         Console.WriteLine($"[gateway] quest engine: {string.Join(", ", acts)}");
         // The player's quest view: what their quest state shows them (the walls and blockers they have not opened, quest
         // objects and chests as they left them, NPCs, the opening tutorial) is theirs alone to see and to bump into.
@@ -197,6 +198,7 @@ public sealed class QuestObjectsModule : IModule
             QuestobjectsRules.OnHideoutClaimKill(kill);
             QuestobjectsRules.ArgusKilled(kill);
             QuestobjectsRules.OnMerveilPhaseOrKill(kill);
+            QuestobjectsRules.OnKaruiTattooBossKilled(kill);
             if (kill.Monster.Variety is not { } variety) return;
             var player = kill.Player;
             if (kill.Player.Layout.Id == Act5Areas.ChamberOfInnocence && variety.Id == Act5Monsters.Innocence
