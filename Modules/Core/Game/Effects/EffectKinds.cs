@@ -134,7 +134,7 @@ public static partial class Game
             string debuff = fire.Word("debuff") ?? "";
             double seconds = fire.Number("seconds"), amount = fire.Number("amount");
             foreach (var enemy in enemies)
-                ApplyNamedDebuffLocked(fire.Conn, enemy.Monster, enemy.Id, debuff, seconds, amount, now, stats);
+                ApplyNamedDebuffLocked(fire.Conn, enemy.Monster, enemy.Id, debuff, seconds, amount, now, stats, fire.Event.Who);
         }, (parameter, word) => parameter switch
         {
             "debuff" => NamedDebuff(word),

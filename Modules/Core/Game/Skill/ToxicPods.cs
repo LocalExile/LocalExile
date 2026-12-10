@@ -18,14 +18,22 @@ public static partial class Game
         public bool Covers(SpawnedMonster monster, double at) =>
             (ProjectileSession.Vector(monster.Walk.Position(at)) - centre).Length <= radius;
     }
-    static readonly RuleTable<SpawnedMonster, Dictionary<ToxicPod, double>> ToxicVines = new();
+    sealed class ToxicVineSet
+    {
+        public readonly Dictionary<ToxicPod, double> Pods = new(ReferenceEqualityComparer.Instance);
+        public int ResistancePods;
+    }
+    static readonly RuleTable<SpawnedMonster, ToxicVineSet> ToxicVines = new();
+
+    static bool HasToxicWitherResistancePods(SpawnedMonster m) =>
+        ToxicVines.TryGetValue(m, out var vines) && Volatile.Read(ref vines.ResistancePods) > 0;
 
     static DegenLootSource? EarliestToxicPodLootAt(SpawnedMonster monster, double at)
     {
-        if (!ToxicVines.TryGetValue(monster, out var pods)) return null;
+        if (!ToxicVines.TryGetValue(monster, out var vines)) return null;
         DegenLootSource? earliest = null;
-        lock (pods)
-            foreach (var (pod, start) in pods)
+        lock (vines.Pods)
+            foreach (var (pod, start) in vines.Pods)
                 if (pod.Loot is { } loot && start <= at && at < pod.Until && pod.Covers(monster, at))
                     earliest = DegenLootSource.Earliest(earliest, new(start, loot));
         return earliest;
@@ -33,11 +41,11 @@ public static partial class Game
 
     internal static double ToxicWalkFactor(SpawnedMonster m)
     {
-        if (!ToxicVines.TryGetValue(m, out var pods)) return 1;
-        lock (pods)
+        if (!ToxicVines.TryGetValue(m, out var vines)) return 1;
+        lock (vines.Pods)
         {
             int sum = 0, cap = 0;
-            foreach (var (pod, _) in pods)
+            foreach (var (pod, _) in vines.Pods)
             {
                 sum += pod.Slow;
                 cap = Math.Max(cap, pod.Cap);
@@ -62,8 +70,12 @@ public static partial class Game
 
         void LeavePod(ToxicPod pod, SpawnedMonster m)
         {
-            if (!ToxicVines.TryGetValue(m, out var pods)) return;
-            lock (pods) pods.Remove(pod);
+            if (!ToxicVines.TryGetValue(m, out var vines)) return;
+            lock (vines.Pods)
+            {
+                if (vines.Pods.Remove(pod) && pod.WitheredResistances < 0)
+                    Volatile.Write(ref vines.ResistancePods, vines.ResistancePods - 1);
+            }
             if (pod.Withered is not null) m.PresentationChanged?.Invoke();
         }
 
@@ -79,10 +91,11 @@ public static partial class Game
         {
             long previous = Runtime.Now, end = previous + Math.Max(1, ProjectileRuntime.Time(duration));
             var offense = use.Payload as ProjectileOffense;
-            uint? source = offense is { ActualCaster: null, FromTrapOrMine: false, FromTotem: false, Mirage: false }
-                ? use.Owner.Id : null;
+            bool own = offense is { ActualCaster: null, FromTrapOrMine: false, FromTotem: false, Mirage: false };
+            uint? source = own ? use.Owner.Id : null;
+            bool playerOwned = own || offense is { Mirage: false } && (offense.FromTrapOrMine || offense.FromTotem);
             var pod = new ToxicPod(slow, cap, end / (double)ProjectileRuntime.QuantaPerSecond, withered, source,
-                source is null ? 0 : witheredResistances, centre, radius,
+                withered is not null && playerOwned ? Math.Min(0, witheredResistances) : 0, centre, radius,
                 dps > 0 ? KillLootSupport.Read(offense?.SkillStats) : null);
             var victims = podVictims[pod] = [];
             void Tick()
@@ -102,8 +115,12 @@ public static partial class Game
                     }
                     if (victims.Add(monster))
                     {
-                        var vines = ToxicVines.GetValue(monster, _ => new(ReferenceEqualityComparer.Instance));
-                        lock (vines) vines.Add(pod, at - seconds);
+                        var vines = ToxicVines.GetValue(monster, _ => new());
+                        lock (vines.Pods)
+                        {
+                            if (vines.Pods.TryAdd(pod, at - seconds) && pod.WitheredResistances < 0)
+                                Volatile.Write(ref vines.ResistancePods, vines.ResistancePods + 1);
+                        }
                         if (pod.Withered is not null) monster.PresentationChanged?.Invoke();
                     }
                     var carry = dotRemainders.GetValue(monster, _ => new PodDamage());
