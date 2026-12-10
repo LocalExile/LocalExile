@@ -1728,12 +1728,13 @@ public static partial class Game
                         player.Instance.Ground.Restore(taken[i].Id, taken[i].Gold, taken[i].Origin.By, taken[i].Origin.Shared, taken[i].Held);
                     throw;
                 }
-                int popupAmount = (int)Math.Min(added, int.MaxValue);
-                goldUpdate =
-                [
-                    .. InstanceEntities.Gold(total),
-                    .. InstanceEntities.WorldPopupIcon(here.X, here.Y, player.Id, WorldPopupGoldCoin, popupAmount),
-                ];
+                // One popup per pile, anchored to the pile's cell: retail sends entityId 0 on every ground gold pickup (3.30
+                // capture: 603/603), as the client (0x140dc6b30) follows the entity and drops the cell for a non-zero id.
+                var update = new List<byte>(InstanceEntities.Gold(total));
+                for (int i = 0; i < taken.Count; i++)
+                    update.AddRange(InstanceEntities.WorldPopupIcon(taken[i].Gold.GridX, taken[i].Gold.GridY, 0,
+                        WorldPopupGoldCoin, taken[i].Gold.Item.StackSize));
+                goldUpdate = [.. update];
                 var records = new OutputRecord[taken.Count * 2];
                 for (int i = 0; i < taken.Count; i++)
                 {
@@ -1812,7 +1813,7 @@ public static partial class Game
             if (!shared && !ReferenceEquals(by, player)) return null;
             if (player.Instance.Ground.AllocatedToOther(id, player)) return null;
             if (TakeGroundStack(player, id, ground) is not { } pickup) return null;
-            return [.. pickup.Update, .. InstanceEntities.WorldPopupIcon(ground.GridX, ground.GridY, player.Id, WorldPopupGoldCoin, ground.Item.StackSize)];
+            return [.. pickup.Update, .. InstanceEntities.WorldPopupIcon(ground.GridX, ground.GridY, 0, WorldPopupGoldCoin, ground.Item.StackSize)];
         }
     }
 
