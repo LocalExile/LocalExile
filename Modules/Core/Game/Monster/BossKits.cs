@@ -1014,7 +1014,7 @@ public static class BossKits
         }
         if (effect == MinotaurSlamEffect)
         {
-            double radius = AreaRadius(catalog, effect, level) ?? SkillArea.Radius(23, Get, spell: false);
+            double radius = AreaRadius(catalog, effect, level) ?? SkillArea.Radius(25, Get, spell: false);
             return attack with { AreaRadius = radius, AreaHitsAllPlayers = true, Projectile = null, Stationary = true };
         }
         if (effectId == "PhoenixFirebomb" || effectId == "ExileDarkPact" && Get(Stat.SkeletalChainsNoMinionsTargetsSelf) != 0)
