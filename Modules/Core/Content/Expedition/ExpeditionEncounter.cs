@@ -985,12 +985,12 @@ public sealed class ExpeditionEncounter : IDisposable
         double rerollScale = currencyScale * Math.Max(0.0, 100.0 + mapStat(Stat.MapExpeditionVendorRerollCurrencyQuantityPlusPct)) / 100.0
             * iiqScale * leagueDropMult;
 
-        // 1. Runic logbook drop roll (honours both remnant monster logbook chance and Atlas Buried Knowledge).
+        // 1. Runic logbook drop roll (honours remnant monster logbook chance and Atlas Buried Knowledge).
         if (reward.Runic)
         {
             int quantity = mStat(Stat.ExpeditionMonstersLogbookChancePlusPct)
                 + mapStat(Stat.ExpeditionMonstersLogbookChancePlusPct);
-            double chance = 0.02 * Math.Max(0, 1 + quantity / 100d) * Math.Max(0, 1 + reward.Remnants * 0.2)
+            double chance = 0.015 * Math.Max(0, 1 + quantity / 100d)
                 * leagueDropMult * astrolabeRewardMult;
             if (rng.NextDouble() < chance && ExpeditionLogbooks.Create(level, rng, false) is { } book)
                 roll.Made.Add(book);
@@ -1009,9 +1009,9 @@ public sealed class ExpeditionEncounter : IDisposable
             }
         }
 
-        if ((reward.Runic || rng.NextDouble() < 0.20) && PickArtifactType(pools, factionIdx, level,
+        if ((reward.Runic || rng.NextDouble() < 0.12) && PickArtifactType(pools, factionIdx, level,
             reward.Runic ? ExpeditionTables.ChestTier.High : ExpeditionTables.ChestTier.Low, forChest: false, rng) is { } artPick)
-            AddArtifact(artPick.Type, artPick.Tier, reward.Runic ? rng.Next(4, 9) : rng.Next(1, 4));
+            AddArtifact(artPick.Type, artPick.Tier, reward.Runic ? rng.Next(3, 7) : rng.Next(1, 3));
 
         if (reward.Runic)
         {
@@ -1038,7 +1038,7 @@ public sealed class ExpeditionEncounter : IDisposable
                 mStat, RunicSpecializedStats, level, currencyScale, leagueDropMult, rng, extraDrops);
 
             // Dedicated Ward armour base drop chance from Runic monsters (exclusive Expedition bases).
-            if (pools.WardBases.Length > 0 && rng.NextDouble() < 0.08 * leagueDropMult * astrolabeRewardMult)
+            if (pools.WardBases.Length > 0 && rng.NextDouble() < 0.04 * leagueDropMult * astrolabeRewardMult)
                 RollWardEquipment(catalog, rolls, pools, level, rng, extraDrops);
 
             if (extraDrops.Count > 0)
@@ -1060,7 +1060,7 @@ public sealed class ExpeditionEncounter : IDisposable
 
         // 3. Monster vendor refresh currency drops and monster-only Logbook conversion (Patch 3.15.0f: Runic monsters
         //    drop reroll stacks of 1-2 in white maps, 1-3 in yellow maps, 1-4 in red maps).
-        double rerollChance = (reward.Runic ? 0.10 : 0.015) * rerollScale;
+        double rerollChance = (reward.Runic ? 0.06 : 0.005) * rerollScale;
         int rerollDrops = (int)Math.Floor(rerollChance) + (rng.NextDouble() < rerollChance - Math.Floor(rerollChance) ? 1 : 0);
         if (rerollDrops > 0)
         {
@@ -2004,19 +2004,19 @@ public sealed class ExpeditionEncounter : IDisposable
         switch (tier)
         {
             case ExpeditionTables.ChestTier.High:
-                AddChestArtifact(artifacts, factionIdx, ExpeditionTables.ChestTier.High, rng.Next(12, 23));
-                AddChestArtifact(artifacts, factionIdx, ExpeditionTables.ChestTier.Mid, rng.Next(8, 15));
+                AddChestArtifact(artifacts, factionIdx, ExpeditionTables.ChestTier.High, rng.Next(7, 14));
+                AddChestArtifact(artifacts, factionIdx, ExpeditionTables.ChestTier.Mid, rng.Next(4, 9));
                 break;
             case ExpeditionTables.ChestTier.Mid:
-                AddChestArtifact(artifacts, factionIdx, ExpeditionTables.ChestTier.Mid, rng.Next(7, 14));
-                AddChestArtifact(artifacts, factionIdx, ExpeditionTables.ChestTier.Low, rng.Next(5, 10));
+                AddChestArtifact(artifacts, factionIdx, ExpeditionTables.ChestTier.Mid, rng.Next(4, 9));
+                AddChestArtifact(artifacts, factionIdx, ExpeditionTables.ChestTier.Low, rng.Next(3, 7));
                 break;
             default:
-                AddChestArtifact(artifacts, factionIdx, ExpeditionTables.ChestTier.Low, rng.Next(6, 13));
+                AddChestArtifact(artifacts, factionIdx, ExpeditionTables.ChestTier.Low, rng.Next(3, 8));
                 break;
         }
         if (isSagaChest)
-            AddChestArtifact(artifacts, factionIdx, ExpeditionTables.ChestTier.High, rng.Next(10, 20));
+            AddChestArtifact(artifacts, factionIdx, ExpeditionTables.ChestTier.High, rng.Next(6, 13));
 
         ReadOnlySpan<(int Faction, uint Stat)> factionStats =
         [
@@ -2035,21 +2035,25 @@ public sealed class ExpeditionEncounter : IDisposable
         // Chest vendor refresh currency drops directly (MapExpeditionVendorCurrencyDropAsLogbook applies to monsters only).
         double baseRerollChance = (tier switch
         {
-            ExpeditionTables.ChestTier.High => 0.45,
-            ExpeditionTables.ChestTier.Mid => 0.25,
-            _ => 0.12,
-        } + (isSagaChest ? 0.25 : 0.0)) * rerollScale;
+            ExpeditionTables.ChestTier.High => 0.20,
+            ExpeditionTables.ChestTier.Mid => 0.10,
+            _ => 0.04,
+        } + (isSagaChest ? 0.15 : 0.0)) * rerollScale;
         int rerollCount = (int)Math.Floor(baseRerollChance) + (rng.NextDouble() < baseRerollChance - Math.Floor(baseRerollChance) ? 1 : 0);
         if (rerollCount > 0 && pools.Rerolls[factionIdx] is { } rerollType)
             AddStackable(rerollType, rerollCount);
 
-        // Logbooks: base chest chance + remnant ExpeditionChestLogbookChancePct, scaled by Ruthless.
-        double logbookChance = ((tier switch
+        // Logbooks: ExpeditionRelicModifierExpeditionLogbookQuantityChest (50%) is an increased-quantity multiplier
+        // on the low base chest chance (not a flat +50% per chest).
+        double baseLogbookChance = (tier switch
         {
-            ExpeditionTables.ChestTier.High => 0.12,
-            ExpeditionTables.ChestTier.Mid => 0.05,
-            _ => 0.02,
-        }) + (isSagaChest ? 0.06 : 0.0) + Math.Max(0, StatOf(mods, Stat.ExpeditionChestLogbookChancePct)) / 100.0) * leagueDropMult;
+            ExpeditionTables.ChestTier.High => 0.012,
+            ExpeditionTables.ChestTier.Mid => 0.005,
+            _ => 0.002,
+        }) + (isSagaChest ? 0.03 : 0.0);
+        double logbookChance = baseLogbookChance
+            * (1.0 + Math.Max(0, StatOf(mods, Stat.ExpeditionChestLogbookChancePct)) / 100.0)
+            * leagueDropMult;
         for (double rem = logbookChance; rem > 0; rem -= 1.0)
             if ((rem >= 1.0 || rng.NextDouble() < rem)
                 && ExpeditionLogbooks.Create(level, rng, false) is { } book && catalog.ByHash(book.TypeHash) is { } bookType)
@@ -2143,40 +2147,11 @@ public sealed class ExpeditionEncounter : IDisposable
             }
         }
 
-        // Dedicated Ward armour base drop chance from Mid/High excavated chests.
-        double wardChestChance = (tier == ExpeditionTables.ChestTier.High ? 0.22 : tier == ExpeditionTables.ChestTier.Mid ? 0.10 : 0.04) * leagueDropMult;
+        // Dedicated Ward armour base drop chance from excavated chests. Specialized currency, Stacked Deck, Scarab,
+        // Essence, Fossil and Divination Card drops come from remnants (RollSpecializedRemnantDrops) and typed Logbook chests.
+        double wardChestChance = (tier == ExpeditionTables.ChestTier.High ? 0.10 : tier == ExpeditionTables.ChestTier.Mid ? 0.05 : 0.02) * leagueDropMult;
         if (pools.WardBases.Length > 0 && rng.NextDouble() < wardChestChance)
             RollWardEquipment(catalog, rolls, pools, level, rng, rolled);
-
-        // Guaranteed tier-appropriate bonus currency/league drops so unearthed chests always yield meaningful loot.
-        int bonusCurrency = ScaledCount(tier switch
-        {
-            ExpeditionTables.ChestTier.High => 3,
-            ExpeditionTables.ChestTier.Mid => 2,
-            _ => 1,
-        }, leagueDropMult, rng);
-        for (int c = 0; c < bonusCurrency; c++)
-            if (drops.CurrencyDrop(level, rng, weights: null, context: context) is { } d) rolled.Add(d);
-        if (tier >= ExpeditionTables.ChestTier.Mid && rng.NextDouble() < (tier == ExpeditionTables.ChestTier.High ? 0.65 : 0.35) * leagueDropMult)
-            AddStackable(pools.StackedDeck, Math.Max(1, ScaledCount(tier == ExpeditionTables.ChestTier.High ? rng.Next(1, 3) : 1, leagueDropMult, rng)));
-        if (tier == ExpeditionTables.ChestTier.High && rng.NextDouble() < leagueDropMult)
-        {
-            switch (rng.Next(4))
-            {
-                case 0:
-                    if (drops.Scarab(rng, level, mapMods, factors: null, context: context) is { } sc) rolled.Add(sc);
-                    break;
-                case 1:
-                    PickFrom(pools.Essences, t => AddStackable(t, 1));
-                    break;
-                case 2:
-                    PickFrom(pools.Fossils, t => AddStackable(t, 1));
-                    break;
-                default:
-                    if (drops.Card(rng, level, factors: null, context: context) is { } cd) rolled.Add(cd);
-                    break;
-            }
-        }
 
         if (mapStat(Stat.MapExpeditionChestDoubleDropsChancePct) is int doubleChance && doubleChance > 0 && rng.Next(100) < doubleChance)
         {
