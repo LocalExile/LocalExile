@@ -114,7 +114,7 @@ public static partial class Game
         out double perSecond, out double seconds, bool playerOwned, bool? cursedBeforeHit, int lightningSkillChance)
     {
         perSecond = seconds = 0;
-        if (target.Dead || target.Life == 0 || settings.Seconds <= 0) return false;
+        if (target.Dead || target.Life == 0 || settings.Seconds <= 0 || settings.OnlyFromCrit && !critical) return false;
         if (settings.TargetConditions is not null)
             settings = settings.ForTarget(target.Poisons.Stacks(now) == 0, target.Bleeds.IgnitedAt(now));
         double phys = mitigated[DamageType.Physical].Min;
