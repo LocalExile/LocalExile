@@ -741,6 +741,9 @@ public static class AtlasFeature
         var memoryLines = MemoryTears.ActiveLinesWire(data);
         var shapedRegions = AstrolabesAndVaults.ShapedRegionsWire(data);
         yield return ("0x003c Atlas tree names", global::Game.AtlasTreeNamesMessage(player));
+        foreach (int slot in slots.Order())
+            yield return ($"0x01a5 Atlas voidstone entry: slot {slot} (region bit {AtlasProgress.RegionBit(slot)}) = 1",
+                AtlasProgress.VoidstoneDeltaMessage(slot, socketed: true));
         yield return ($"0x01a3 Atlas progress, {completed.Count} map(s) completed, {bonusCompleted.Count} bonus, {witnessed.Count} Maven witnessed, voidstones 0x{stones:X2} ({slots.Count}), tangle {tangle}, cleansing {cleansing}, lines {memoryLines.Count}, shaped {shapedRegions.Count}",
             AtlasProgress.FullMessage(completed, bonusCompleted, stones, tangle, cleansing, AtlasProgress.ScryPairs(data),
                 witnessedAreas: witnessed,

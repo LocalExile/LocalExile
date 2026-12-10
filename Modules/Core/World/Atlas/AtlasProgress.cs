@@ -297,6 +297,12 @@ public static class AtlasProgress
         return mask;
     }
 
+    /// <summary>Minimal 7-byte S→C 0x01a3 (<c>sections = 0</c>, <c>scryCount = 0</c>): updates the Eater/Exarch
+    /// 28-map witness counters (+0xc408 / +0xc409) and Voidstone mask (+0xd0f8) in place without touching map
+    /// completion, bonus, or Maven witnessed sets (matching retail's live witness increment).</summary>
+    public static byte[] TrackerDeltaMessage(byte voidstones = 0, byte tangleCount = 0, byte cleansingCount = 0) =>
+        [0x01, 0xa3, tangleCount, cleansingCount, voidstones, 0x00, 0x00];
+
     /// <summary>S→C 0x1a3 with empty masks. The client rebuilds its instance per area and treats a filled 0x1a3 as a
     /// burst of completions (chat / notifications); this only clears the two AtlasNode sets. Completed maps then go
     /// out as 0x1a4. <paramref name="voidstones"/> is the +0xd0f8 T16 region mask and is kept across a progress reset.
