@@ -12,20 +12,142 @@ public static partial class Game
         FxRules.MonsterRule[] Active,
         FxRules.MonsterRule[] Hit,
         FxRules.MonsterRule[] WhenHit,
-        FxRules.MonsterRule[] Death);
+        FxRules.MonsterRule[] Death)
+    {
+        public bool IsEmpty => Active.Length == 0 && Hit.Length == 0 && WhenHit.Length == 0 && Death.Length == 0;
+    }
 
+    static readonly CompiledMonsterTable EmptyMonsterTable = new([], [], [], []);
     static readonly RuleTable<FxRules.MonsterRule[], CompiledMonsterTable> MonsterTables = new();
 
+    static CompiledMonsterTable CompileTable(IEnumerable<FxRules.MonsterRule> all)
+    {
+        var active = all.Where(r => r.Trigger == "active").ToArray();
+        var hit = all.Where(r => r.Trigger == "hit").ToArray();
+        var whenHit = all.Where(r => r.Trigger == "when_hit").ToArray();
+        var death = all.Where(r => r.Trigger == "death").ToArray();
+        return active.Length == 0 && hit.Length == 0 && whenHit.Length == 0 && death.Length == 0
+            ? EmptyMonsterTable
+            : new(active, hit, whenHit, death);
+    }
+
     static CompiledMonsterTable CurrentMonsterRules(LeagueRuntime? league) =>
-        MonsterTables.GetValue(EffectRules.MonsterRulesFor(league), static all => new(
-            [.. all.Where(r => r.Trigger == "active")],
-            [.. all.Where(r => r.Trigger == "hit")],
-            [.. all.Where(r => r.Trigger == "when_hit")],
-            [.. all.Where(r => r.Trigger == "death")]));
+        MonsterTables.GetValue(EffectRules.MonsterRulesFor(league), CompileTable);
+
+    static int _projectedMonsterRulesCount;
+    sealed record ProjectedBundleCache(IReadOnlyList<GameServer.Storage.GameDataStore.FxRuleRow> RawRows, CompiledMonsterTable Table);
+    static readonly RuleTable<StatBundle, ProjectedBundleCache> ProjectedBundleTables = new();
+    sealed record AreaProjectedEntry(IReadOnlyList<GameServer.Storage.GameDataStore.FxRuleRow> RawRows, CompiledMonsterTable Table);
+    static readonly RuleTable<GameArea, AreaProjectedEntry> AreaProjectedMonsterRules = new();
+
+    static CompiledMonsterTable ProjectedMonsterRulesFor(StatBundle? bundle, LeagueRuntime? league)
+    {
+        if (bundle is null || !bundle.IncludeRules || !EffectRules.Enabled) return EmptyMonsterTable;
+        var raw = EffectRules.RawRulesFor(league);
+        if (ProjectedBundleTables.TryGetValue(bundle, out var cached) && ReferenceEquals(cached.RawRows, raw))
+            return cached.Table;
+        var rows = ResolveBundleRules(bundle, league);
+        var table = rows.Count == 0
+            ? EmptyMonsterTable
+            : CompileTable(FxRules.CompileProjectedMonsterRules(rows, $"proj:{bundle.Name}"));
+        ProjectedBundleTables.AddOrUpdate(bundle, new(raw, table));
+        return table;
+    }
+
+    static void AttachProjectedBundleRules(SpawnedMonster m, string key, StatBundle? bundle, LeagueRuntime? league)
+    {
+        var table = ProjectedMonsterRulesFor(bundle, league);
+        if (table.IsEmpty)
+        {
+            DetachProjectedBundleRules(m, key);
+            return;
+        }
+        var state = MonsterRuleStates.GetOrCreateValue(m);
+        lock (state)
+        {
+            state.ProjectedByKey ??= new(StringComparer.Ordinal);
+            if (state.ProjectedByKey.TryGetValue(key, out var prev) && ReferenceEquals(prev, table)) return;
+            bool wasPresent = state.ProjectedByKey.ContainsKey(key);
+            state.ProjectedByKey[key] = table;
+            state.ProjectedSnapshot = [.. state.ProjectedByKey.Values];
+            if (!wasPresent) Interlocked.Increment(ref _projectedMonsterRulesCount);
+        }
+    }
+
+    static void DetachProjectedBundleRules(SpawnedMonster m, string key)
+    {
+        if (!MonsterRuleStates.TryGetValue(m, out var state)) return;
+        lock (state)
+        {
+            if (state.ProjectedByKey is null || !state.ProjectedByKey.Remove(key)) return;
+            state.ProjectedSnapshot = state.ProjectedByKey.Count == 0 ? [] : [.. state.ProjectedByKey.Values];
+            Interlocked.Decrement(ref _projectedMonsterRulesCount);
+        }
+    }
+
+    static void DetachProjectedBundleRulesByPrefix(SpawnedMonster m, string prefix)
+    {
+        if (!MonsterRuleStates.TryGetValue(m, out var state)) return;
+        lock (state)
+        {
+            if (state.ProjectedByKey is not { Count: > 0 } dict) return;
+            int removed = 0;
+            foreach (string k in dict.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToArray())
+                if (dict.Remove(k)) removed++;
+            if (removed == 0) return;
+            state.ProjectedSnapshot = dict.Count == 0 ? [] : [.. dict.Values];
+            Interlocked.Add(ref _projectedMonsterRulesCount, -removed);
+        }
+    }
+
+    static void DetachAllProjectedBundleRules(SpawnedMonster m)
+    {
+        if (!MonsterRuleStates.TryGetValue(m, out var state)) return;
+        lock (state)
+        {
+            if (state.ProjectedByKey is not { Count: > 0 } dict) return;
+            int removed = dict.Count;
+            dict.Clear();
+            state.ProjectedSnapshot = [];
+            Interlocked.Add(ref _projectedMonsterRulesCount, -removed);
+        }
+    }
+
+    /// <summary>Projects <c>fx_rules</c> from active <c>enemies_area</c> <see cref="EffectRules.AreaGrantsFor"/> onto <paramref name="area"/>.</summary>
+    internal static void RegisterAreaMapMods(GameArea? area, MapMods? mapMods, LeagueRuntime? league)
+    {
+        if (area is null || mapMods is null || !EffectRules.Enabled) return;
+        var areaGrants = EffectRules.AreaGrantsFor(league);
+        if (areaGrants.Count == 0) return;
+        var raw = EffectRules.RawRulesFor(league);
+        lock (AreaProjectedMonsterRules)
+        {
+            bool hadNonEmpty = false;
+            if (AreaProjectedMonsterRules.TryGetValue(area, out var existing))
+            {
+                if (ReferenceEquals(existing.RawRows, raw)) return;
+                hadNonEmpty = !existing.Table.IsEmpty;
+            }
+            var all = new List<FxRules.MonsterRule>();
+            foreach (var grant in areaGrants)
+            {
+                if (grant.Target != "enemies_area" || !grant.Bundle.IncludeRules || mapMods.Get(grant.Stat) == 0) continue;
+                var rows = ResolveBundleRules(grant.Bundle, league);
+                if (rows.Count > 0)
+                    all.AddRange(FxRules.CompileProjectedMonsterRules(rows, $"afx:{grant.Rule}:{grant.Bundle.Name}"));
+            }
+            var table = all.Count == 0 ? EmptyMonsterTable : CompileTable(all);
+            AreaProjectedMonsterRules.AddOrUpdate(area, new(raw, table));
+            if (!hadNonEmpty && !table.IsEmpty) Interlocked.Increment(ref _projectedMonsterRulesCount);
+            else if (hadNonEmpty && table.IsEmpty) Interlocked.Decrement(ref _projectedMonsterRulesCount);
+        }
+    }
 
     sealed class MonsterRuleState
     {
         public readonly Dictionary<string, double> NextAllowed = new(StringComparer.Ordinal);
+        public Dictionary<string, CompiledMonsterTable>? ProjectedByKey;
+        public CompiledMonsterTable[] ProjectedSnapshot = [];
         public bool DeathRulesFired;
     }
 
@@ -183,7 +305,10 @@ public static partial class Game
                         grantState.Timed[(target, key)] = (tid, sourceId, now + seconds, bundle.Shows);
                         bool isNew = !target.TemporaryStats.ContainsKey(key);
                         if (!target.TemporaryStats.TryGetValue(key, out var has) || !ReferenceEquals(has, monsterStats))
+                        {
                             target.SetTemporaryStats(key, monsterStats);
+                            AttachProjectedBundleRules(target, key, bundle, area.League);
+                        }
                         if (isNew && bundle.Shows is ushort showRow)
                             area.Buffs.Set(tid, new(showRow, sourceId, U68: Buff.Seconds(seconds)));
                     }
@@ -279,15 +404,26 @@ public static partial class Game
     {
         if (!EffectRules.Enabled || m.Dead || m.Life == 0) return;
         var table = CurrentMonsterRules(LeagueFor(player));
-        if (table.Hit.Length == 0) return;
+        bool hasProjected = Volatile.Read(ref _projectedMonsterRulesCount) > 0;
+        if (table.Hit.Length == 0 && !hasProjected) return;
         var rng = AreaRng(player);
-        foreach (var rule in table.Hit)
+        void RunRules(FxRules.MonsterRule[] rules)
         {
-            if (!MatchesMonsterRule(m, rule, out int own)) continue;
-            if (!PassesMonsterChecks(m, rule.Checks, spell, critical, blocked, melee)) continue;
-            if (!MonsterRuleReady(m, rule, own, now, rng)) continue;
-            ExecuteMonsterActionsLocked(player.Area, monsterId, m, player, rule, own, now, rng);
+            foreach (var rule in rules)
+            {
+                if (!MatchesMonsterRule(m, rule, out int own)) continue;
+                if (!PassesMonsterChecks(m, rule.Checks, spell, critical, blocked, melee)) continue;
+                if (!MonsterRuleReady(m, rule, own, now, rng)) continue;
+                ExecuteMonsterActionsLocked(player.Area, monsterId, m, player, rule, own, now, rng);
+            }
         }
+        if (table.Hit.Length > 0) RunRules(table.Hit);
+        if (!hasProjected) return;
+        if (m.Hostile && player.Area is { } area && AreaProjectedMonsterRules.TryGetValue(area, out var areaProj) && areaProj.Table.Hit.Length > 0)
+            RunRules(areaProj.Table.Hit);
+        if (MonsterRuleStates.TryGetValue(m, out var state) && state.ProjectedSnapshot.Length > 0)
+            foreach (var pt in state.ProjectedSnapshot)
+                if (pt.Hit.Length > 0) RunRules(pt.Hit);
     }
 
     /// <summary>Fires monster <c>when_hit</c> rules when <paramref name="player"/>'s hit lands on monster <paramref name="m"/>.</summary>
@@ -296,15 +432,26 @@ public static partial class Game
     {
         if (!EffectRules.Enabled || m.Dead || m.Life == 0) return;
         var table = CurrentMonsterRules(LeagueFor(player));
-        if (table.WhenHit.Length == 0) return;
+        bool hasProjected = Volatile.Read(ref _projectedMonsterRulesCount) > 0;
+        if (table.WhenHit.Length == 0 && !hasProjected) return;
         var rng = AreaRng(player);
-        foreach (var rule in table.WhenHit)
+        void RunRules(FxRules.MonsterRule[] rules)
         {
-            if (!MatchesMonsterRule(m, rule, out int own)) continue;
-            if (!PassesMonsterChecks(m, rule.Checks, spell, critical, blocked: false, melee)) continue;
-            if (!MonsterRuleReady(m, rule, own, now, rng)) continue;
-            ExecuteMonsterActionsLocked(player.Area, monsterId, m, player, rule, own, now, rng);
+            foreach (var rule in rules)
+            {
+                if (!MatchesMonsterRule(m, rule, out int own)) continue;
+                if (!PassesMonsterChecks(m, rule.Checks, spell, critical, blocked: false, melee)) continue;
+                if (!MonsterRuleReady(m, rule, own, now, rng)) continue;
+                ExecuteMonsterActionsLocked(player.Area, monsterId, m, player, rule, own, now, rng);
+            }
         }
+        if (table.WhenHit.Length > 0) RunRules(table.WhenHit);
+        if (!hasProjected) return;
+        if (m.Hostile && player.Area is { } area && AreaProjectedMonsterRules.TryGetValue(area, out var areaProj) && areaProj.Table.WhenHit.Length > 0)
+            RunRules(areaProj.Table.WhenHit);
+        if (MonsterRuleStates.TryGetValue(m, out var state) && state.ProjectedSnapshot.Length > 0)
+            foreach (var pt in state.ProjectedSnapshot)
+                if (pt.WhenHit.Length > 0) RunRules(pt.WhenHit);
     }
 
     /// <summary>Fires monster <c>death</c> rules once when monster <paramref name="dead"/> dies.</summary>
@@ -312,17 +459,31 @@ public static partial class Game
     {
         if (!EffectRules.Enabled) return;
         var table = CurrentMonsterRules(area.League);
-        if (table.Death.Length == 0) return;
+        bool hasProjected = Volatile.Read(ref _projectedMonsterRulesCount) > 0;
+        if (table.Death.Length == 0 && !hasProjected) return;
         var state = MonsterRuleStates.GetOrCreateValue(dead);
         if (state.DeathRulesFired) return;
         state.DeathRulesFired = true;
         var rng = killer is not null ? AreaRng(killer) : Random.Shared;
-        foreach (var rule in table.Death)
+        void RunRules(FxRules.MonsterRule[] rules)
         {
-            if (!MatchesMonsterRule(dead, rule, out int own)) continue;
-            if (!PassesMonsterChecks(dead, rule.Checks, spell: false, critical: false, blocked: false, melee: false)) continue;
-            if (!MonsterRuleReady(dead, rule, own, now, rng)) continue;
-            ExecuteMonsterActionsLocked(area, monsterId, dead, killer, rule, own, now, rng);
+            foreach (var rule in rules)
+            {
+                if (!MatchesMonsterRule(dead, rule, out int own)) continue;
+                if (!PassesMonsterChecks(dead, rule.Checks, spell: false, critical: false, blocked: false, melee: false)) continue;
+                if (!MonsterRuleReady(dead, rule, own, now, rng)) continue;
+                ExecuteMonsterActionsLocked(area, monsterId, dead, killer, rule, own, now, rng);
+            }
+        }
+        if (table.Death.Length > 0) RunRules(table.Death);
+        if (hasProjected)
+        {
+            if (dead.Hostile && AreaProjectedMonsterRules.TryGetValue(area, out var areaProj) && areaProj.Table.Death.Length > 0)
+                RunRules(areaProj.Table.Death);
+            if (state.ProjectedSnapshot.Length > 0)
+                foreach (var pt in state.ProjectedSnapshot)
+                    if (pt.Death.Length > 0) RunRules(pt.Death);
+            DetachAllProjectedBundleRules(dead);
         }
     }
 
@@ -333,7 +494,8 @@ public static partial class Game
         if (!EffectRules.Enabled) return;
         var table = CurrentMonsterRules(area.League);
         bool hasStore = AreaMonsterGrants.TryGetValue(area, out var grantState);
-        if (table.Active.Length == 0 && !hasStore) return;
+        bool hasProjected = Volatile.Read(ref _projectedMonsterRulesCount) > 0;
+        if (table.Active.Length == 0 && !hasStore && !hasProjected) return;
         grantState ??= AreaMonsterGrants.GetOrCreateValue(area);
 
         // 1. Expire timed monster grants.
@@ -343,6 +505,7 @@ public static partial class Game
             {
                 if (now < until && !key.Target.Dead) continue;
                 grantState.Timed.Remove(key);
+                DetachProjectedBundleRules(key.Target, key.Key);
                 if (!key.Target.Dead)
                 {
                     key.Target.RemoveTemporaryStats(key.Key);
@@ -352,105 +515,121 @@ public static partial class Game
         }
 
         // 2. Reconcile standing ("active") monster & player grants.
-        if (table.Active.Length == 0 && grantState.Standing.Count == 0 && grantState.StandingPlayers.Count == 0) return;
+        var areaProjActive = hasProjected && AreaProjectedMonsterRules.TryGetValue(area, out var areaProjEntry)
+            ? areaProjEntry.Table.Active : [];
+        if (table.Active.Length == 0 && areaProjActive.Length == 0 && !hasProjected && grantState.Standing.Count == 0 && grantState.StandingPlayers.Count == 0) return;
         HashSet<string>? activeKeys = null;
         HashSet<string>? activePlayerKeys = null;
-        if (table.Active.Length > 0)
+        if (table.Active.Length > 0 || hasProjected)
         {
             for (int i = 0; i < living.Count; i++)
             {
                 var (sourceId, source) = living[i];
                 if (source.Dead || source.Life == 0) continue;
+                CompiledMonsterTable[] projSnapshot = hasProjected && MonsterRuleStates.TryGetValue(source, out var srcState)
+                    ? srcState.ProjectedSnapshot : [];
+                if (table.Active.Length == 0 && (!source.Hostile || areaProjActive.Length == 0) && projSnapshot.Length == 0) continue;
                 var origin = source.Walk.Position(now);
-                foreach (var rule in table.Active)
+                void RunActiveRules(FxRules.MonsterRule[] activeRules)
                 {
-                    if (!MatchesMonsterRule(source, rule, out int own)) continue;
-                    int Get(uint k) => source.Effects[k];
-                    foreach (var act in rule.Do)
+                    foreach (var rule in activeRules)
                     {
-                        if (act.Action != "grant" || act.Bundle is not { } bundle) continue;
-                        var stats = BundleAt(bundle, act.Roll.Eval(own, Get), act.Effect.Eval(own, Get), own);
-                        if (stats.Count == 0) continue;
-                        string key = $"mfx:{sourceId}:{rule.Rule}:{bundle.Name}";
-                        double radius = act.Radius.Eval(own, Get);
-                        if (act.Target is "enemy" or "enemies_near" or "enemies_area" or "players_area" or "area")
+                        if (!MatchesMonsterRule(source, rule, out int own)) continue;
+                        int Get(uint k) => source.Effects[k];
+                        foreach (var act in rule.Do)
                         {
-                            if (!source.Hostile && act.Target != "players_area") continue;
-                            if (players is not { Count: > 0 }) continue;
-                            (activePlayerKeys ??= new HashSet<string>(StringComparer.Ordinal)).Add(key);
-                            if (!grantState.StandingPlayers.TryGetValue(key, out var pGrant))
+                            if (act.Action != "grant" || act.Bundle is not { } bundle) continue;
+                            var stats = BundleAt(bundle, act.Roll.Eval(own, Get), act.Effect.Eval(own, Get), own);
+                            if (stats.Count == 0) continue;
+                            string key = $"mfx:{sourceId}:{rule.Rule}:{bundle.Name}";
+                            double radius = act.Radius.Eval(own, Get);
+                            if (act.Target is "enemy" or "enemies_near" or "enemies_area" or "players_area" or "area")
                             {
-                                pGrant = new(sourceId, source, bundle.Shows, [.. stats.Select(s => (s.Key, s.Value))]);
-                                grantState.StandingPlayers[key] = pGrant;
-                            }
-                            var wantedPlayers = new HashSet<Player>();
-                            foreach (var p in MonsterPlayerTargets(null, origin, act.Target, radius, now, players))
-                                wantedPlayers.Add(p);
-                            foreach (var other in wantedPlayers)
-                            {
-                                if (!pGrant.Players.TryGetValue(other, out var box))
+                                if (!source.Hostile && act.Target != "players_area") continue;
+                                if (players is not { Count: > 0 }) continue;
+                                (activePlayerKeys ??= new HashSet<string>(StringComparer.Ordinal)).Add(key);
+                                if (!grantState.StandingPlayers.TryGetValue(key, out var pGrant))
                                 {
-                                    box = new StrongBox<bool>(true);
-                                    pGrant.Players[other] = box;
-                                    var capturedBox = box;
-                                    var capturedGrant = pGrant;
-                                    GainStandingStats(other, pGrant.Stats,
-                                        () => capturedBox.Value && !capturedGrant.Source.Dead && capturedGrant.Source.Life > 0
-                                            && other.PlayerLife > 0 && !InTown(other),
-                                        alive: () => !capturedGrant.Ended && !capturedGrant.Source.Dead
-                                            && capturedGrant.Source.Life > 0 && !other.Closed && !other.LeavingArea);
-                                    if (pGrant.Shows is ushort showRow) area.Buffs.Set(other.Id, new(showRow, sourceId));
+                                    pGrant = new(sourceId, source, bundle.Shows, [.. stats.Select(s => (s.Key, s.Value))]);
+                                    grantState.StandingPlayers[key] = pGrant;
                                 }
-                                else if (!box.Value)
+                                var wantedPlayers = new HashSet<Player>();
+                                foreach (var p in MonsterPlayerTargets(null, origin, act.Target, radius, now, players))
+                                    wantedPlayers.Add(p);
+                                foreach (var other in wantedPlayers)
                                 {
-                                    box.Value = true;
-                                    if (pGrant.Shows is ushort showRow) area.Buffs.Set(other.Id, new(showRow, sourceId));
-                                    MarkPlayerStats(other, PlayerStatStep.Sources);
+                                    if (!pGrant.Players.TryGetValue(other, out var box))
+                                    {
+                                        box = new StrongBox<bool>(true);
+                                        pGrant.Players[other] = box;
+                                        var capturedBox = box;
+                                        var capturedGrant = pGrant;
+                                        GainStandingStats(other, pGrant.Stats,
+                                            () => capturedBox.Value && !capturedGrant.Source.Dead && capturedGrant.Source.Life > 0
+                                                && other.PlayerLife > 0 && !InTown(other),
+                                            alive: () => !capturedGrant.Ended && !capturedGrant.Source.Dead
+                                                && capturedGrant.Source.Life > 0 && !other.Closed && !other.LeavingArea);
+                                        if (pGrant.Shows is ushort showRow) area.Buffs.Set(other.Id, new(showRow, sourceId));
+                                    }
+                                    else if (!box.Value)
+                                    {
+                                        box.Value = true;
+                                        if (pGrant.Shows is ushort showRow) area.Buffs.Set(other.Id, new(showRow, sourceId));
+                                        MarkPlayerStats(other, PlayerStatStep.Sources);
+                                    }
                                 }
-                            }
-                            foreach (var (other, box) in pGrant.Players.ToArray())
-                            {
-                                bool departed = other.Closed || other.LeavingArea;
-                                if (!departed && (!box.Value || wantedPlayers.Contains(other))) continue;
-                                if (departed) pGrant.Players.Remove(other);
-                                if (!box.Value) continue;
-                                box.Value = false;
-                                if (pGrant.Shows is ushort showRow && !departed) area.Buffs.Clear(other.Id, showRow, sourceId);
-                                if (!departed) MarkPlayerStats(other, PlayerStatStep.Sources);
-                            }
-                            continue;
-                        }
-                        if (act.Target is not ("self" or "allies_near")) continue;
-                        (activeKeys ??= new HashSet<string>(StringComparer.Ordinal)).Add(key);
-                        var monsterStats = ForMonsters(stats, area.League);
-                        if (!grantState.Standing.TryGetValue(key, out var tracked))
-                        {
-                            tracked = (sourceId, source, [], bundle.Shows);
-                            grantState.Standing[key] = tracked;
-                        }
-                        var wanted = new HashSet<(uint Id, SpawnedMonster Monster)>();
-                        foreach (var pair in MonsterAllyTargets(area, sourceId, source, act.Target, radius, act.ExcludeSelf, now))
-                        {
-                            wanted.Add(pair);
-                            bool added = !pair.Monster.TemporaryStats.ContainsKey(key);
-                            if (!pair.Monster.TemporaryStats.TryGetValue(key, out var has) || !ReferenceEquals(has, monsterStats))
-                                pair.Monster.SetTemporaryStats(key, monsterStats);
-                            if (added && tracked.Shows is ushort showRow)
-                                area.Buffs.Set(pair.Id, new(showRow, sourceId));
-                            tracked.Given.Add(pair);
-                        }
-                        foreach (var old in tracked.Given.ToArray())
-                            if (!wanted.Contains(old))
-                            {
-                                if (!old.Monster.Dead)
+                                foreach (var (other, box) in pGrant.Players.ToArray())
                                 {
-                                    old.Monster.RemoveTemporaryStats(key);
-                                    if (tracked.Shows is ushort showRow) area.Buffs.Clear(old.Id, showRow, sourceId);
+                                    bool departed = other.Closed || other.LeavingArea;
+                                    if (!departed && (!box.Value || wantedPlayers.Contains(other))) continue;
+                                    if (departed) pGrant.Players.Remove(other);
+                                    if (!box.Value) continue;
+                                    box.Value = false;
+                                    if (pGrant.Shows is ushort showRow && !departed) area.Buffs.Clear(other.Id, showRow, sourceId);
+                                    if (!departed) MarkPlayerStats(other, PlayerStatStep.Sources);
                                 }
-                                tracked.Given.Remove(old);
+                                continue;
                             }
+                            if (act.Target is not ("self" or "allies_near")) continue;
+                            (activeKeys ??= new HashSet<string>(StringComparer.Ordinal)).Add(key);
+                            var monsterStats = ForMonsters(stats, area.League);
+                            if (!grantState.Standing.TryGetValue(key, out var tracked))
+                            {
+                                tracked = (sourceId, source, [], bundle.Shows);
+                                grantState.Standing[key] = tracked;
+                            }
+                            var wanted = new HashSet<(uint Id, SpawnedMonster Monster)>();
+                            foreach (var pair in MonsterAllyTargets(area, sourceId, source, act.Target, radius, act.ExcludeSelf, now))
+                            {
+                                wanted.Add(pair);
+                                bool added = !pair.Monster.TemporaryStats.ContainsKey(key);
+                                if (!pair.Monster.TemporaryStats.TryGetValue(key, out var has) || !ReferenceEquals(has, monsterStats))
+                                {
+                                    pair.Monster.SetTemporaryStats(key, monsterStats);
+                                    AttachProjectedBundleRules(pair.Monster, key, bundle, area.League);
+                                }
+                                if (added && tracked.Shows is ushort showRow)
+                                    area.Buffs.Set(pair.Id, new(showRow, sourceId));
+                                tracked.Given.Add(pair);
+                            }
+                            foreach (var old in tracked.Given.ToArray())
+                                if (!wanted.Contains(old))
+                                {
+                                    DetachProjectedBundleRules(old.Monster, key);
+                                    if (!old.Monster.Dead)
+                                    {
+                                        old.Monster.RemoveTemporaryStats(key);
+                                        if (tracked.Shows is ushort showRow) area.Buffs.Clear(old.Id, showRow, sourceId);
+                                    }
+                                    tracked.Given.Remove(old);
+                                }
+                        }
                     }
                 }
+                if (table.Active.Length > 0) RunActiveRules(table.Active);
+                if (source.Hostile && areaProjActive.Length > 0) RunActiveRules(areaProjActive);
+                foreach (var pt in projSnapshot)
+                    if (pt.Active.Length > 0) RunActiveRules(pt.Active);
             }
         }
 
@@ -461,11 +640,14 @@ public static partial class Game
             {
                 if (activeKeys is not null && activeKeys.Contains(key)) continue;
                 foreach (var (gid, target) in given)
+                {
+                    DetachProjectedBundleRules(target, key);
                     if (!target.Dead)
                     {
                         target.RemoveTemporaryStats(key);
                         if (shows is ushort row) area.Buffs.Clear(gid, row, srcId);
                     }
+                }
                 grantState.Standing.Remove(key);
             }
         }
@@ -536,9 +718,19 @@ public static partial class Game
                 else area.Defer(_ => Strip());
             }
             AreaMonsterGrants.Clear();
+            lock (AreaProjectedMonsterRules)
+            {
+                foreach (var (_, entry) in AreaProjectedMonsterRules)
+                    if (!entry.Table.IsEmpty)
+                        Interlocked.Decrement(ref _projectedMonsterRulesCount);
+                AreaProjectedMonsterRules.Clear();
+            }
+            foreach (var (m, _) in MonsterRuleStates)
+                DetachAllProjectedBundleRules(m);
 
             static void StripPrefix(SpawnedMonster m)
             {
+                DetachProjectedBundleRulesByPrefix(m, "mfx:");
                 if (m.TemporaryStats.Count == 0) return;
                 foreach (string key in m.TemporaryStats.Keys.Where(k => k.StartsWith("mfx:", StringComparison.Ordinal)).ToArray())
                     m.RemoveTemporaryStats(key);

@@ -313,6 +313,7 @@ public static partial class EffectRules
         public IReadOnlyList<ChargeGains.Periodic> Periodics { get; init; } = [];
         public FxRules.AreaGrant[] AreaGrants { get; init; } = [];
         public FxRules.MonsterRule[] MonsterRules { get; init; } = [];
+        public IReadOnlyList<GameDataStore.FxRuleRow> RawRows { get; init; } = [];
         public IReadOnlyList<GameDataStore.FxReadsAsRow> ReadsAs { get; init; } = [];
         public IReadOnlyList<GameDataStore.EffectSkillRow> EffectSkills { get; init; } = [];
         public IReadOnlyList<GameDataStore.EffectBuffRow> EffectBuffs { get; init; } = [];
@@ -698,6 +699,9 @@ public static partial class EffectRules
         return merged;
     }
 
+    /// <summary>Raw effective <c>fx_rules</c> rows for <paramref name="league"/> (base rows plus active overlays).</summary>
+    public static IReadOnlyList<GameDataStore.FxRuleRow> RawRulesFor(LeagueRuntime? league = null) => Current(league).RawRows;
+
     /// <summary>All currently compiled general effect rules (including mod additions).</summary>
     public static IReadOnlyList<Rule> GetRules() => Current().Rules;
     public static IReadOnlyList<Rule> GetRules(LeagueRuntime league) => Current(league).Rules;
@@ -853,6 +857,7 @@ public static partial class EffectRules
                 Periodics = ChargeGains.MergePeriodics(timed),
                 AreaGrants = [.. areaGrants],
                 MonsterRules = [.. monsterRules],
+                RawRows = rows,
                 ReadsAs = readsAs,
                 EffectSkills = effectSkills,
                 EffectBuffs = effectBuffs,

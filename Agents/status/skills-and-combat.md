@@ -198,7 +198,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   parser depth (28 live-wired formulas verified against C# parity and Gateway tests).
 - Audited modifier tables (`fx_modifiers`, `fx_aliases`, `fx_per_attribute`, `fx_item_local`, `fx_aura_effects`) and
   league-scoped overlays drive conditional stats, charge scaling, aura effects, aliases, per-attribute stats,
-  slot-gated item local stats and area modifiers (verified against world.db and Gateway tests).
+  slot-gated item local stats, area modifiers, and projected bundle `fx_rules` (`Bundles.ResolveBundleRules`,
+  `MonsterRules` / `Grants` / `AreaGrants` with `include_rules` guard; verified against world.db and Gateway tests).
 - Warden shocks, failed freezes and ignite replacement now use their own ailment rules. See the combat roadmap.
 - Surveillance increases damage taken around each living totem. Replacing or moving a totem updates its own affected area.
 

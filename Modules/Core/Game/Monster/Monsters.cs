@@ -671,8 +671,10 @@ public static partial class Game
         if (extraMods is not null) mods = mods with { Effects = mods.Effects.Plus(extraMods.Effects) };
         if (!friendly && MapModsOf(player) is { } mapMods)
         {
-            if (MapMonsterEffects(mapMods, LeagueFor(player)) is { Count: > 0 } mapStats)
+            var mapLeague = LeagueFor(player);
+            if (MapMonsterEffects(mapMods, mapLeague) is { Count: > 0 } mapStats)
                 mods = mods with { Effects = mods.Effects.Combine(mapStats) };
+            RegisterAreaMapMods(player.Area, mapMods, mapLeague);
             // "Monsters are Immune to a random Status Ailment or Stun" (Maelstrom of Chaos): one each, picked at its spawn.
             if (mapMods.Get(Stat.MapMonstersImmuneToARandomStatusAilmentOrStun) > 0)
                 mods = mods with { Effects = mods.Effects.Combine(RandomImmunityEffects[Random.Shared.Next(RandomImmunityEffects.Length)]) };
