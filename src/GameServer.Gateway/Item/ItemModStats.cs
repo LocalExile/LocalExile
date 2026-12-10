@@ -550,17 +550,19 @@ public static class ItemModStats
     }
 
     /// <summary>
-    /// An item's character level requirement, as the client computes it (0x1421e6d40, stored in the Mods component
-    /// +0x2bc; nothing is sent): a local_level_requirement_override wins outright; otherwise the item type's level, raised
-    /// to Mods.dat Level × 4 / 5 of every mod in all five lists, plus local_level_requirement_+, at least 0. The client
-    /// shows it in the tooltip but does not refuse an equip below it, so the server does.
+    /// An item's character level requirement, as the client computes it (0x1421e5320 / 0x1421e6d40, stored in the Mods
+    /// component +0x2bc; nothing is sent): a local_level_requirement_override wins outright; otherwise the base type's
+    /// requirement (Armour/Weapon/SentinelDrone: 0 when DropLevel &lt; 5 else DropLevel; Flask/Tincture: DropLevel;
+    /// jewellery/quivers/jewels/other: 0), raised to Mods.dat Level × 4 / 5 of every mod in all five lists, plus
+    /// local_level_requirement_+, at least 0. The client shows it in the tooltip but does not refuse an equip below it,
+    /// so the server does.
     /// </summary>
     public static int LevelRequirement(Item item, int dropLevel, ModCatalog mods)
     {
         if (item.RequiredLevel is int recorded) return recorded;
         var local = Sum([item], mods, local: true);
         if (local.GetValueOrDefault(Stat.LocalLevelRequirementOverride) is int over and not 0) return Math.Max(0, over);
-        int required = dropLevel;
+        int required = BaseLevelRequirement(item, dropLevel);
         bool hasOverrides = Quantities.HasOverrides;
         foreach (var mod in AllMods(item))
             if (mods.ByHash(mod.Hash) is { } row)
@@ -572,6 +574,24 @@ public static class ItemModStats
                 required = Math.Max(required, modReq);
             }
         return Math.Max(0, required + local.GetValueOrDefault(Stat.LocalLevelRequirementPlus));
+    }
+
+    // Native Base-level initialization (3.29.3c 0x1421e00f0 -> 0x1421e5320, Mods template +0xc8):
+    // Armour/Weapon/SentinelDrone bases with DropLevel < 5 require level 0 (e.g. Stone Axe DropLevel 4 -> 0);
+    // Flask/Tincture bases always use DropLevel; all other bases start at 0 and rely on implicit/explicit mods.
+    static int BaseLevelRequirement(Item item, int dropLevel)
+    {
+        bool isFlaskOrTincture = false;
+        var components = item.Components;
+        for (int i = 0; i < components.Count; i++)
+        {
+            string component = components[i];
+            if (component is "Armour" or "Weapon" or "SentinelDrone")
+                return dropLevel < 5 ? 0 : dropLevel;
+            if (component is "Flask" or "Tincture")
+                isFlaskOrTincture = true;
+        }
+        return isFlaskOrTincture ? dropLevel : 0;
     }
 
     /// <summary>True when a local modifier permits ordinary crafting on a corrupted item.</summary>
