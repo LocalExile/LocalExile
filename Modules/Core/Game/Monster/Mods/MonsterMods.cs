@@ -673,9 +673,12 @@ public static partial class Game
 
     /// <summary>One burn tick on a monster (Righteous Fire, fire damage over time), less <see cref="MonsterDotTaken"/>.</summary>
     public static (int Damage, double Carry) MonsterBurn(SpawnedMonster m, DamageOverTime burn, double seconds,
-        double now = double.NaN) =>
+        double now = double.NaN) => MonsterBurn(m, burn, seconds, now, m.Burn);
+
+    static (int Damage, double Carry) MonsterBurn(SpawnedMonster m, DamageOverTime burn, double seconds,
+        double now, double carry) =>
         (burn with { DamagePerSecond = burn.DamagePerSecond * MonsterDotTakenOver(m, burn.Type, now - seconds, now, now) })
-            .Tick(seconds, m.Burn);
+            .Tick(seconds, carry);
 
     static double MonsterDotTakenOver(SpawnedMonster monster, DamageType type, double from, double until, double sample) =>
         from < until && MaimDotTaken.TryGetValue(monster, out var maim) && maim.Overlaps(from, until)
