@@ -913,16 +913,26 @@ public static class InstanceItems
     /// S→C 0xbf (dispatcher case 0x34, class 0x1435e6c28, write 0x1421aa160 → 0x14250e550; handler 0x141d65be0 →
     /// 0x1421fbaf0): change one inventory. u8 manager, u32 inventory id, u32 revision (→ inventory +0x1e8), u32 removed
     /// count (0xffffffff = remove every item) + that many u32 item ids, u32 added count + (u32 id, u8 x, u8 y, item), u8
-    /// flag (1: 4 × u32 follow, the 0xc0 flag-bit-4 block). An unknown inventory id is fatal ("Got an inventory set change
+    /// flag (1: 4 × u32 BE blocked-cell rect left/top/right/bottom → 0x1421f4930, matching 0xc0 flag bit 4, e.g.
+    /// (2, 1, 3, 2) locking the 6th Map Device slot). An unknown inventory id is fatal ("Got an inventory set change
     /// for an inventory that isn't in the set").
     /// </summary>
-    public static byte[] InventoryChange(uint inventoryId, uint revision, IReadOnlyList<uint> removed, IReadOnlyList<InventoryItem> added, byte manager = 0)
+    public static byte[] InventoryChange(uint inventoryId, uint revision, IReadOnlyList<uint> removed, IReadOnlyList<InventoryItem> added, byte manager = 0) =>
+        InventoryChange(inventoryId, revision, removed, added, manager, blockedRect: null);
+
+    /// <summary>Overload supporting the optional 4 × u32 BE blocked-cell rectangle (trailing flag 1).</summary>
+    public static byte[] InventoryChange(uint inventoryId, uint revision, IReadOnlyList<uint> removed, IReadOnlyList<InventoryItem> added,
+        byte manager, (uint Left, uint Top, uint Right, uint Bottom)? blockedRect)
     {
         var w = new LoginWriter().U16(InventoryChangeId).U8(manager).U32(inventoryId).U32(revision).U32((uint)removed.Count);
         foreach (uint id in removed) w.U32(id);
         w.U32((uint)added.Count);
         foreach (var it in added) w.U32(it.Id).U8(it.X).U8(it.Y).Bytes(it.Item.Wire());
-        return w.U8(0).ToArray();
+        if (blockedRect is var (left, top, right, bottom))
+            w.U8(1).U32(left).U32(top).U32(right).U32(bottom);
+        else
+            w.U8(0);
+        return w.ToArray();
     }
 
     /// <summary>

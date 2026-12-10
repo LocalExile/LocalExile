@@ -2929,17 +2929,34 @@ public static partial class Game
         // The player's inventories (id = row + 1), needed by UI built on entering (flask bar → row 11), with the character's items.
         var items = PlayerInventories.For(string.IsNullOrEmpty(name) ? "Exile" : name, ItemsFor(player));
         if (ItemsFor(player).Error is not null) Console.WriteLine($"[gateway] items: {ItemsFor(player).Error}");
+        (uint Left, uint Top, uint Right, uint Bottom)? mapDeviceBlocked =
+            player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked6thMapDeviceSlot) ? null
+            : player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked5thMapDeviceSlot) ? (2u, 1u, 3u, 2u)
+            : (2u, 0u, 3u, 2u);
         foreach (var row in InstanceInventories.PlayerDefaults)
         {
             var slot = GameEvents.ResolveInventorySlot(player, row);
             var inside = GameEvents.ResolveInventoryItems(player, slot.Row) ?? items.Items(slot.Row);
             uint invId = PlayerInventories.InventoryId(slot.Row);
+            byte flags = slot.Flags;
+            bool removeOnly = slot.Row is 114 or PlayerInventories.AnimatedGuardianEquipment
+                || (slot.Row == PlayerInventories.ExpandedInventory && ExpandedInventoryMode(player) == 2);
+            // Retail sends 0x61 (SingleItem|NotWritable|SkipScans) on inactive weapon-swap rows (14/15) and 0x60 on
+            // AnimatedGuardianEquipment (row 24), plus 0x20 on remove-only inventories (3.30 capture).
+            if (slot.Row is PlayerInventories.Weapon2 or PlayerInventories.Offhand2 or PlayerInventories.AnimatedGuardianEquipment)
+                flags |= InstanceInventories.FlagNotWritable | InstanceInventories.FlagSkipScans;
+            else if (removeOnly)
+                flags |= InstanceInventories.FlagNotWritable;
             messages.Add(($"0x00c0 inventory {invId} row {slot.Row}" + (inside.Count > 0 ? $" items {inside.Count}" : ""),
-                InstanceInventories.AddInventory(invId, slot, items: inside)));
-            if (slot.Row is 114 or PlayerInventories.AnimatedGuardianEquipment
-                || (slot.Row == PlayerInventories.ExpandedInventory && ExpandedInventoryMode(player) == 2))
+                InstanceInventories.AddInventory(invId, slot, items: inside, flags: flags)));
+            if (removeOnly)
                 messages.Add(($"0x00c2 inventory {invId} row {slot.Row} remove-only",
-                    InstanceInventories.InventoryPermissions(invId, notWritable: true, skipScans: false)));
+                    InstanceInventories.InventoryPermissions(invId, notWritable: true, skipScans: slot.Row == PlayerInventories.AnimatedGuardianEquipment)));
+            if (mapDeviceBlocked is var (bl, bt, br, bb)
+                && slot.Row is PlayerInventories.MapDevice or PlayerInventories.MemoryLineMaps
+                && !inside.Any(i => i.X >= bl && i.X < br && i.Y >= bt && i.Y < bb))
+                messages.Add(($"0x00bf inventory {invId} row {slot.Row} blocked rect ({bl},{bt},{br},{bb})",
+                    InstanceItems.InventoryChange(invId, items.NextRevision(slot.Row), [], [], 0, mapDeviceBlocked)));
         }
         messages.AddRange(AtlasPresetMessages(player, "player"));
         if (ExtraPlayerMessages is { } extra)

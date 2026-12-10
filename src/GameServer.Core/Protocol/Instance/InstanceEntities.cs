@@ -867,6 +867,20 @@ public static class InstanceEntities
 
 public static partial class InstanceInventories
 {
+    /// <summary>0xc0 inventory flags (reader 0x1421fb650 → Inventory constructor 0x1421f45a0).</summary>
+    public const byte FlagSingleItem = 0x01;
+    public const byte FlagEquipment = 0x02;
+    /// <summary>Account-scoped inventory (Inventories.dat column 6, stored at Inventory+0x14a).</summary>
+    public const byte FlagAccount = 0x04;
+    /// <summary>Followed immediately by a raw little-endian u64 sub-tab key (Inventory+0x158, e.g. Map/Unique sub-tabs).</summary>
+    public const byte FlagSubTabKey = 0x08;
+    /// <summary>Followed before item count by 4 × u32 BE blocked-cell rect (left, top, right, bottom → 0x1421f4930).</summary>
+    public const byte FlagBlockedRect = 0x10;
+    /// <summary>Non-writable / remove-only inventory (Inventory+0x160; matches 0xc2 notWritable).</summary>
+    public const byte FlagNotWritable = 0x20;
+    /// <summary>Excluded from client item scans (Inventory+0x161; matches 0xc2 skipScans, e.g. 0x61 inactive weapon swap).</summary>
+    public const byte FlagSkipScans = 0x40;
+
     /// <summary>One Inventories.dat row the player starts with: row index (the manager's type slot), the row's InventoryType
     /// enum (first u32) and its grid size.</summary>
     public readonly record struct Slot(byte Row, byte Kind, byte Width, byte Height)
@@ -881,7 +895,10 @@ public static partial class InstanceInventories
         /// (0x141e869c0; see Program.SendPlayer for why they must arrive as a stats update).</summary>
         public bool Equipment => Array.IndexOf(EquipmentRows, Row) >= 0;
 
-        public byte Flags => (byte)((SingleItem ? 1 : 0) | (Equipment ? 2 : 0));
+        /// <summary>Account-scoped inventory: Inventories.dat column 6, sent as flag bit 2 (0x04, +0x14a).</summary>
+        public bool Account => Array.IndexOf(AccountRows, Row) >= 0;
+
+        public byte Flags => (byte)((SingleItem ? FlagSingleItem : 0) | (Equipment ? FlagEquipment : 0) | (Account ? FlagAccount : 0));
     }
 
     /// <summary>The Inventories.dat rows whose column 4 is set (3.29.3b).</summary>
@@ -891,6 +908,11 @@ public static partial class InstanceInventories
     static readonly byte[] SingleItemRows =
         [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 15, 16, 17, 18, 19, 20, 21, 22, 27, 28, 31, 33, 35, 37, 41, 42, 43, 44, 54, 55,
          66, 67, 71, 74, 78, 81, 82, 93, 98, 100, 102, 103, 105, 109, 111];
+
+    /// <summary>The Inventories.dat rows whose column 6 is set (3.29.3c/d): account-scoped inventories (flag 0x04).</summary>
+    static readonly byte[] AccountRows =
+        [39, 40, 45, 46, 47, 48, 49, 50, 51, 52, 53, 56, 58, 59, 60, 61, 62, 69, 73, 75, 77, 85, 86, 87, 88, 89, 90, 91,
+         92, 93, 94, 95, 96, 97, 101, 104, 107, 108, 110, 111, 112, 115, 116];
 
     public const byte CursorRow = 12;
 
@@ -922,18 +944,32 @@ public static partial class InstanceInventories
     ];
 
     /// <summary>
-    /// S→C 0xc0 (dispatcher case 0x35, class 0x1431b4368, write 0x140b178b0): add an empty inventory. u8 manager
+    /// S→C 0xc0 (dispatcher case 0x35, class 0x1431b4368, write 0x140b178b0): add an inventory. u8 manager
     /// (0x1421713e0: 0 = the player's, at instance+0xc890), u32 inventory id, inventory object (0x1421fb3d0 / reader
-    /// 0x1421fb650: u8 kind +0x140, u8 Inventories.dat row +0x144, u8 width, u8 height, u8 flags, compact-int item count),
-    /// u8 +0x28, u8 +0x29 (unused: no reader, GGG sends 0). Flags bit 0: <see cref="Slot.SingleItem"/>, bit 1:
-    /// <see cref="Slot.Equipment"/>. 0x141d65c80 files the id under its row; UI such as the flask bar looks it up by row (row 11).
+    /// 0x1421fb650: u8 kind +0x140, u8 Inventories.dat row +0x144, u8 width, u8 height, u8 flags, optional raw u64 LE
+    /// subTabKey when bit 3 set, optional 4 × u32 BE blocked rect when bit 4 set, compact-int item count),
+    /// u8 +0x28, u8 +0x29 (unused: no reader, GGG sends 0). Flags: bit 0 <see cref="FlagSingleItem"/>, bit 1
+    /// <see cref="FlagEquipment"/>, bit 2 <see cref="FlagAccount"/>, bit 3 <see cref="FlagSubTabKey"/>, bit 4
+    /// <see cref="FlagBlockedRect"/>, bit 5 <see cref="FlagNotWritable"/>, bit 6 <see cref="FlagSkipScans"/>.
+    /// 0x141d65c80 files the id under its row; UI such as the flask bar looks it up by row (row 11).
     /// Each item (0x1421fc010): u32 id, u8 x, u8 y, the item (<see cref="Item.Wire"/>).
     /// </summary>
     public static byte[] AddInventory(uint inventoryId, Slot slot, byte manager = 0, IReadOnlyList<InventoryItem>? items = null,
-        byte? flags = null)
+        byte? flags = null) =>
+        AddInventory(inventoryId, slot, manager, items, flags, subTabKey: null, blockedRect: null);
+
+    /// <summary>Overload supporting <see cref="FlagSubTabKey"/> (raw u64 LE sub-tab key) and
+    /// <see cref="FlagBlockedRect"/> (4 × u32 BE blocked-cell rect).</summary>
+    public static byte[] AddInventory(uint inventoryId, Slot slot, byte manager, IReadOnlyList<InventoryItem>? items,
+        byte? flags, ulong? subTabKey, (uint Left, uint Top, uint Right, uint Bottom)? blockedRect = null)
     {
+        byte wireFlags = flags ?? slot.Flags;
+        if (subTabKey.HasValue) wireFlags |= FlagSubTabKey; else wireFlags &= unchecked((byte)~FlagSubTabKey);
+        if (blockedRect.HasValue) wireFlags |= FlagBlockedRect; else wireFlags &= unchecked((byte)~FlagBlockedRect);
         var w = new LoginWriter().U16(InstanceEntities.AddInventoryId).U8(manager).U32(inventoryId)
-            .U8(slot.Kind).U8(slot.Row).U8(slot.Width).U8(slot.Height).U8(flags ?? slot.Flags);
+            .U8(slot.Kind).U8(slot.Row).U8(slot.Width).U8(slot.Height).U8(wireFlags);
+        if (subTabKey is ulong key) w.RawU64(key);
+        if (blockedRect is var (left, top, right, bottom)) w.U32(left).U32(top).U32(right).U32(bottom);
         InstanceProtocol.CompactUInt(w, (uint)(items?.Count ?? 0));
         foreach (var it in items ?? []) w.U32(it.Id).U8(it.X).U8(it.Y).Bytes(it.Item.Wire());
         return w.U8(0).U8(0).ToArray();
