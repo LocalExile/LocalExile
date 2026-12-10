@@ -153,7 +153,10 @@ public sealed class SummonedMinions
     public (Dictionary<byte, GameServer.Core.Protocol.Instance.Item>? Equipment, uint[]? ItemIds) PresentedGuardianEquipment;
     public sealed record Saved(string Effect, ushort Source, string Variety, double Life,
         Dictionary<byte, GameServer.Core.Protocol.Instance.Item>? Equipment = null,
-        GolemState.MinionResourceSnapshot? Resources = null, uint? Host = null, int? Socket = null);
+        GolemState.MinionResourceSnapshot? Resources = null, uint? Host = null, int? Socket = null)
+    {
+        public bool RecoverOnArrival { get; init; }
+    }
 }
 
 public sealed partial class Player
