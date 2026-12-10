@@ -104,7 +104,14 @@ public static partial class Game
     public static bool TryPoisonOnHitLocked(Player player, SpawnedMonster target, DamagePacket mitigated,
         bool spell, bool critical, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
         MonsterPoisons.Settings settings, double now, Random random, SkillPoisonStats poisonSkill, out double perSecond, out double seconds,
-        bool playerOwned = true, bool? cursedBeforeHit = null)
+        bool playerOwned = true, bool? cursedBeforeHit = null) =>
+        TryPoisonOnHitLocked(player, target, mitigated, spell, critical, playerStats, skill, settings, now, random,
+            poisonSkill, out perSecond, out seconds, playerOwned, cursedBeforeHit, lightningSkillChance: 0);
+
+    static bool TryPoisonOnHitLocked(Player player, SpawnedMonster target, DamagePacket mitigated,
+        bool spell, bool critical, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
+        MonsterPoisons.Settings settings, double now, Random random, SkillPoisonStats poisonSkill,
+        out double perSecond, out double seconds, bool playerOwned, bool? cursedBeforeHit, int lightningSkillChance)
     {
         perSecond = seconds = 0;
         if (target.Dead || target.Life == 0 || settings.Seconds <= 0) return false;
@@ -121,12 +128,13 @@ public static partial class Game
             && HasMonsterGraspingVinesLocked(target, now, Player(Stat.UniqueBootsAllDamageInflictsPoisonAgainstEnemiesWithAtLeastXGraspingVines));
         bool allDamage = poisonSkill.AllDamage || settings.AllDamageWithTriggeredSpell
             || poisonAgainstVines || Get(Stat.AllDamageCanPoison) != 0 || !spell && !settings.Secondary && settings.AllDamageWithWeapon;
-        if ((allDamage ? mitigated.MinTotal : phys + chaos) <= 0) return false;
+        double lightning = Get(Stat.BaseLightningDamageCanPoison) != 0 ? mitigated[DamageType.Lightning].Min : 0;
+        if ((allDamage ? mitigated.MinTotal : phys + chaos + lightning) <= 0) return false;
 
         if (MonsterPoisons.Prohibited(Get)) return false;
         if (Get(Stat.CannotPoisonPoisonedEnemies) != 0 && target.Poisons.Stacks(now) > 0) return false;
 
-        long chance = (long)Get(Stat.BaseChanceToPoisonOnHitPct) + settings.PlacedChance
+        long chance = (long)Get(Stat.BaseChanceToPoisonOnHitPct) + lightningSkillChance + settings.PlacedChance
             + (spell
                 ? Get(Stat.SpellsChanceToPoisonOnHitPct)
                 : settings.Secondary ? 0

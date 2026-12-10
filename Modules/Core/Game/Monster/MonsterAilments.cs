@@ -1204,8 +1204,17 @@ public static partial class Game
             if (nonCritScale != 1 || critScale != 1)
                 effectivePoison = effectivePoison.ScaleDamage(nonCritScale, critScale);
         }
+        int lightningPoison = playerAilmentOwned
+            ? ActorScale.Saturate((long)Player(Stat.LightningSkillsChanceToPoisonOnHitPct) + Skill(Stat.LightningSkillsChanceToPoisonOnHitPct))
+            : 0;
+        if (lightningPoison != 0)
+        {
+            int effect = sourceEffect >= 0 ? sourceEffect : sourceSkill != 0 ? SupportedSkill(player, sourceSkill).Effect : -1;
+            if (effect < 0 || !SkillsFor(player).HasType(effect, "Lightning")) lightningPoison = 0;
+        }
         if (TryPoisonOnHitLocked(player, m, mitigated, spell, critical, playerStats, skill, effectivePoison, now, random,
-                poisonSkill, out double poisonDps, out double poisonSeconds, playerAilmentOwned, cursedBeforeHit: preCursed))
+                poisonSkill, out double poisonDps, out double poisonSeconds, playerAilmentOwned, cursedBeforeHit: preCursed,
+                lightningSkillChance: lightningPoison))
         {
             if (player.Reservations.Secondary && playerAilmentOwned && sourceEffect >= 0
                 && SkillsFor(player).EffectId(sourceEffect) == "HeraldOfThunder")
