@@ -877,9 +877,12 @@ public static class BlightAnointing
             if ((usedSpot.Tab is not null || targetSpot.Tab is not null) && !stashAllowed) return null;
             if (usedSpot.Tab is int uPub && stash.IsPublic(uPub)) return null;
             if (targetSpot.Tab is int tPub && stash.IsPublic(tPub)) return null;
-            if (usedSpot.Tab is null && (items.IsOffered(used.Id) || Worn(usedSpot) || PlayerInventories.IsMercenaryRow(usedSpot.Row))) return null;
-            if (targetSpot.Tab is null && (items.IsOffered(target.Id) || Worn(targetSpot) || PlayerInventories.IsMercenaryRow(targetSpot.Row))) return null;
+            if (usedSpot.Tab is null && (items.IsOffered(used.Id) || Worn(usedSpot) || PlayerInventories.IsMercenaryRow(usedSpot.Row)
+                || GameEvents.HoldsItems(player, usedSpot.Row))) return null;
+            if (targetSpot.Tab is null && (items.IsOffered(target.Id) || Worn(targetSpot) || PlayerInventories.IsMercenaryRow(targetSpot.Row)
+                || GameEvents.HoldsItems(player, targetSpot.Row))) return null;
             if (target.Item.Vestigial || target.Item.MercenaryLocked) return null;
+            if (GameEvents.FirstCurrencyRefusal(player, target.Item, used.Item.TypeHash) is not null) return null;
             if (!TryExtractOil(target.Item, catalog, rng, out var extracted, out string reason) || extracted is null)
             {
                 refusal = reason;

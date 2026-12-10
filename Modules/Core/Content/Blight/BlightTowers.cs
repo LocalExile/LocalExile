@@ -45,7 +45,7 @@ public static class BlightTowers
 
     // Cached Temporal slow stat dictionaries + per-monster applied zone-aura state so SetTemporaryStats only runs on change.
     static readonly ConcurrentDictionary<int, IReadOnlyDictionary<uint, int>> TemporalStatsBySlow = new();
-    sealed class MonsterZoneAuraState { public int SmotheringTier = -1; public int SmotheringKey; public int TemporalSlow; public bool Invigorated; }
+    sealed class MonsterZoneAuraState { public GameArea? Area; public int SmotheringTier = -1; public int SmotheringKey; public int TemporalSlow; public bool Invigorated; }
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SpawnedMonster, MonsterZoneAuraState> MonsterZoneAuras = new();
 
     static readonly IReadOnlyDictionary<uint, int> ImmobilizedStats =
@@ -369,6 +369,73 @@ public static class BlightTowers
     /// <summary>Clears all cached Imbuing and monster zone-aura states on module unload.</summary>
     public static void ClearAllImbuements()
     {
+        Dictionary<GameArea, List<Player>>? playersByArea = null;
+        foreach (var (player, _) in _playerAuras)
+        {
+            if (!_playerAuras.TryRemove(player, out _) || player.Closed || player.LeavingArea) continue;
+            if (player.Area is { } area)
+                ((playersByArea ??= []).TryGetValue(area, out var list) ? list : playersByArea[area] = []).Add(player);
+            else
+                MarkPlayerStats(player, PlayerStatStep.Sources);
+        }
+        if (playersByArea is not null)
+        {
+            foreach (var (area, players) in playersByArea)
+            {
+                var snapshot = players.ToArray();
+                void Mark()
+                {
+                    foreach (var p in snapshot)
+                        if (!p.Closed && !p.LeavingArea)
+                            MarkPlayerStats(p, PlayerStatStep.Sources);
+                }
+                if (area.Owned || !area.Driven) Mark();
+                else area.Defer(_ => Mark());
+            }
+        }
+        Dictionary<GameArea, List<SpawnedMonster>>? monstersByArea = null;
+        List<SpawnedMonster>? unownedMonsters = null;
+        foreach (var (m, state) in MonsterZoneAuras)
+        {
+            bool hadAny = state.SmotheringTier >= 0 || state.TemporalSlow > 0 || state.Invigorated;
+            var area = state.Area;
+            state.SmotheringTier = -1;
+            state.TemporalSlow = 0;
+            state.Invigorated = false;
+            state.Area = null;
+            if (!hadAny) continue;
+            if (area is not null)
+                ((monstersByArea ??= []).TryGetValue(area, out var list) ? list : monstersByArea[area] = []).Add(m);
+            else
+                (unownedMonsters ??= []).Add(m);
+        }
+        if (unownedMonsters is not null)
+        {
+            foreach (var m in unownedMonsters)
+            {
+                m.RemoveTemporaryStats(SmotheringStatsKey);
+                m.RemoveTemporaryStats(TemporalStatsKey);
+                m.RemoveTemporaryStats(InvigorationStatsKey);
+            }
+        }
+        if (monstersByArea is not null)
+        {
+            foreach (var (area, monsters) in monstersByArea)
+            {
+                var snapshot = monsters.ToArray();
+                void Strip()
+                {
+                    foreach (var m in snapshot)
+                    {
+                        m.RemoveTemporaryStats(SmotheringStatsKey);
+                        m.RemoveTemporaryStats(TemporalStatsKey);
+                        m.RemoveTemporaryStats(InvigorationStatsKey);
+                    }
+                }
+                if (area.Owned || !area.Driven) Strip();
+                else area.Defer(_ => Strip());
+            }
+        }
         _playerAuras.Clear();
         MonsterZoneAuras.Clear();
     }
@@ -1218,6 +1285,7 @@ public static class BlightTowers
                 if (bestSmother < 0 && wantTemporalSlow == 0 && !coveredByInvig) continue;
                 state = MonsterZoneAuras.GetValue(m, _ => new MonsterZoneAuraState());
             }
+            state.Area = player.Area;
 
             if (state.SmotheringTier != bestSmother || (bestSmother >= 0 && state.SmotheringKey != smothKey))
             {

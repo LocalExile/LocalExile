@@ -39,6 +39,7 @@ public static class BlightSpores
     // Per-monster applied debuff mask (bit 1 = SporeSlow, bit 2 = FungalGround) so SetTemporaryStats only runs on enter/exit.
     sealed class DebuffMask { public byte Mask; }
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SpawnedMonster, DebuffMask> MonsterDebuffs = new();
+    static readonly RuleTable<GameArea, HashSet<SpawnedMonster>> DebuffedMonsters = new();
     const byte MaskSporeSlow = 1, MaskFungal = 2;
 
     static bool HasBreathstealerEquipment(Player player)
@@ -164,6 +165,76 @@ public static class BlightSpores
         SpawnSpore(instance, kill.At, AreaTime(player), AreaRng(player));
     }
 
+    static bool InAnyZone(List<(int X, int Y, int Radius)> zones, (int X, int Y) at)
+    {
+        for (int i = 0; i < zones.Count; i++)
+        {
+            var z = zones[i];
+            double dx = z.X - at.X, dy = z.Y - at.Y;
+            if (dx * dx + dy * dy <= (double)z.Radius * z.Radius) return true;
+        }
+        return false;
+    }
+
+    static void ClearTrackedMonsterDebuffs(Player player)
+    {
+        if (!DebuffedMonsters.TryGetValue(player.Area, out var set)) return;
+        bool hasAny;
+        lock (set) hasAny = set.Count > 0;
+        if (!hasAny) return;
+        using (ProjectileMutation(player, advance: false))
+        {
+            lock (set)
+            {
+                if (set.Count == 0) return;
+                foreach (var m in set)
+                {
+                    if (MonsterDebuffs.TryGetValue(m, out var state)) state.Mask = 0;
+                    m.RemoveTemporaryStats(SporeSlowKey);
+                    m.RemoveTemporaryStats(FungalGroundEnemyKey);
+                }
+                set.Clear();
+            }
+        }
+    }
+
+    static void AddMemberFungalZones(Player member, double now, ref List<(int X, int Y, int Radius)>? zones)
+    {
+        bool hasSporeguard = HasOwnFungalGround(member);
+        bool hasFlask = member.FlaskGrounds.Any;
+        if (!hasSporeguard && !hasFlask) return;
+        IReadOnlyDictionary<uint, int>? stats = hasFlask ? PlayerStatValues(member) : null;
+        bool worship = hasFlask && stats!.GetValueOrDefault(Stat.CreateFungalGroundInsteadOfConsecratedGround) > 0;
+        if (!hasSporeguard && !worship) return;
+        CollectOwnFungalGrounds(member, now, zones ??= [], stats);
+    }
+
+    static void CollectInstanceFungalZones(Player player, InstanceState instance, double now,
+        ref List<(int X, int Y, int Radius)>? zones)
+    {
+        AddMemberFungalZones(player, now, ref zones);
+        if (InGame.Count <= 1) return;
+        foreach (var (peer, _) in InGame)
+        {
+            if (ReferenceEquals(peer, player) || peer.Closed || peer.LeavingArea || !ReferenceEquals(peer.Instance, instance))
+                continue;
+            AddMemberFungalZones(peer, now, ref zones);
+        }
+    }
+
+    static bool HasAnyInstanceFungalCandidate(Player player, InstanceState instance)
+    {
+        if (HasOwnFungalGround(player) || player.FlaskGrounds.Any) return true;
+        if (InGame.Count <= 1) return false;
+        foreach (var (peer, _) in InGame)
+        {
+            if (ReferenceEquals(peer, player) || peer.Closed || peer.LeavingArea || !ReferenceEquals(peer.Instance, instance))
+                continue;
+            if (HasOwnFungalGround(peer) || peer.FlaskGrounds.Any) return true;
+        }
+        return false;
+    }
+
     /// <summary>Updates player spore/fungal bonuses and enemy fungal/spore-slow debuffs in one tick (O(1) no-op with zero
     /// <c>PlayerStatValues</c> calls when neither spores, fungal ground, flask ground, nor Sporeguard patches are active).</summary>
     public static async Task Tick(Player player, double dt)
@@ -172,106 +243,170 @@ public static class BlightSpores
         if (instance is null || player.Closed || player.LeavingArea) return;
         bool hasSpores = Spores.TryGetValue(instance, out var sporeList);
         bool hasFungal = FungalPatches.TryGetValue(instance, out var fungalList);
-        bool hasSporeguardFungal = HasOwnFungalGround(player);
-        bool hasFlaskGround = player.FlaskGrounds.Any;
-        if (!hasSpores && !hasFungal && !hasSporeguardFungal && !hasFlaskGround)
+        bool hasPeerFungalCandidate = HasAnyInstanceFungalCandidate(player, instance);
+        if (!hasSpores && !hasFungal && !hasPeerFungalCandidate)
         {
             if (!PlayerSporeStates.IsEmpty && PlayerSporeStates.TryRemove(player, out _))
                 await RefreshPlayerSporeStats(player);
-            return;
-        }
-
-        IReadOnlyDictionary<uint, int>? pStats = hasFlaskGround ? PlayerStatValues(player) : null;
-        bool worshipBlightheart = hasFlaskGround
-            && pStats!.GetValueOrDefault(Stat.CreateFungalGroundInsteadOfConsecratedGround) > 0;
-        if (!hasSpores && !hasFungal && !hasSporeguardFungal && !worshipBlightheart)
-        {
-            if (!PlayerSporeStates.IsEmpty && PlayerSporeStates.TryRemove(player, out _))
-                await RefreshPlayerSporeStats(player);
+            if (IsMonsterRunner(player))
+                ClearTrackedMonsterDebuffs(player);
             return;
         }
 
         double now = AreaTime(player);
-        var pos = player.Walk.Position(now);
-        var merged = new Dictionary<uint, int>();
-        List<ActiveSpore> liveSpores = [];
+        List<(int X, int Y, int Radius)>? fungalZones = null;
+        if (hasFungal && fungalList is not null)
+        {
+            lock (fungalList)
+            {
+                for (int i = fungalList.Count - 1; i >= 0; i--)
+                {
+                    if (now >= fungalList[i].Until) { fungalList.RemoveAt(i); continue; }
+                    (fungalZones ??= []).Add((fungalList[i].X, fungalList[i].Y, fungalList[i].Radius));
+                }
+            }
+        }
+        if (hasPeerFungalCandidate)
+            CollectInstanceFungalZones(player, instance, now, ref fungalZones);
+
+        List<ActiveSpore>? liveSpores = null;
         if (hasSpores && sporeList is not null)
         {
             lock (sporeList)
             {
                 sporeList.RemoveAll(s => now >= s.Until);
-                liveSpores.AddRange(sporeList);
-            }
-            foreach (var sp in liveSpores)
-            {
-                if (sp.Aura.AffectsEnemies) continue;
-                double dx = sp.X - pos.X, dy = sp.Y - pos.Y;
-                if (dx * dx + dy * dy <= (double)sp.Aura.Radius * sp.Aura.Radius)
-                    foreach (var (k, v) in SporeStatsFor(sp.Aura))
-                        merged[k] = merged.GetValueOrDefault(k) + v;
+                if (sporeList.Count > 0) liveSpores = [.. sporeList];
             }
         }
 
-        bool onFungal = IsOnFungalGround(instance, pos, now)
-            || OnOwnFungalGround(player, pos, now, pStats);
-        if (onFungal)
+        if (liveSpores is null && (fungalZones is null || fungalZones.Count == 0))
         {
-            // 3.29 ReminderTextFungalGround / BuffDefinitions 1415 (fungal_ground_allies): +25% Chaos Resistance.
-            merged[Stat.IsOnFungalGround] = 1;
-            merged[Stat.BaseChaosDamageResistancePct] = merged.GetValueOrDefault(Stat.BaseChaosDamageResistancePct) + 25;
+            if (!PlayerSporeStates.IsEmpty && PlayerSporeStates.TryRemove(player, out _))
+                await RefreshPlayerSporeStats(player);
+            if (IsMonsterRunner(player))
+                ClearTrackedMonsterDebuffs(player);
+            return;
         }
 
-        bool statsChanged;
-        if (merged.Count > 0 || onFungal)
+        if (player.PlayerLife == 0)
         {
-            statsChanged = !PlayerSporeStates.TryGetValue(player, out var prev)
-                || prev.OnFungalGround != onFungal
-                || !StatsEqual(prev.Stats, merged);
-            if (statsChanged) PlayerSporeStates[player] = new PlayerSporeState(merged, onFungal);
+            if (!PlayerSporeStates.IsEmpty && PlayerSporeStates.TryRemove(player, out _))
+                await RefreshPlayerSporeStats(player);
         }
         else
         {
-            statsChanged = !PlayerSporeStates.IsEmpty && PlayerSporeStates.TryRemove(player, out _);
+            var pos = player.Walk.Position(now);
+            Dictionary<uint, int>? merged = null;
+            if (liveSpores is not null)
+            {
+                foreach (var sp in liveSpores)
+                {
+                    if (sp.Aura.AffectsEnemies) continue;
+                    double dx = sp.X - pos.X, dy = sp.Y - pos.Y;
+                    if (dx * dx + dy * dy <= (double)sp.Aura.Radius * sp.Aura.Radius)
+                    {
+                        foreach (var (k, v) in sp.Aura.Stats)
+                            if (k != 0 && v != 0)
+                                (merged ??= [])[k] = merged.GetValueOrDefault(k) + v;
+                    }
+                }
+            }
+
+            bool onFungal = fungalZones is not null && InAnyZone(fungalZones, pos);
+            if (onFungal)
+            {
+                // 3.29 ReminderTextFungalGround / BuffDefinitions 1415 (fungal_ground_allies): +25% Chaos Resistance.
+                merged ??= [];
+                merged[Stat.IsOnFungalGround] = 1;
+                merged[Stat.BaseChaosDamageResistancePct] = merged.GetValueOrDefault(Stat.BaseChaosDamageResistancePct) + 25;
+            }
+
+            bool statsChanged;
+            if (merged is { Count: > 0 } || onFungal)
+            {
+                merged ??= [];
+                statsChanged = !PlayerSporeStates.TryGetValue(player, out var prev)
+                    || prev.OnFungalGround != onFungal
+                    || !StatsEqual(prev.Stats, merged);
+                if (statsChanged) PlayerSporeStates[player] = new PlayerSporeState(merged, onFungal);
+            }
+            else
+            {
+                statsChanged = !PlayerSporeStates.IsEmpty && PlayerSporeStates.TryRemove(player, out _);
+            }
+            if (statsChanged) await RefreshPlayerSporeStats(player);
         }
-        if (statsChanged) await RefreshPlayerSporeStats(player);
 
         // Apply enemy-affecting spores (monster_aura_slow) and Fungal Ground enemy debuff (-10% to all Resistances)
         // ONLY on enter/exit transitions so StatGraph is never dirtied every tick.
-        bool anyEnemyFungalSource = hasFungal || hasSporeguardFungal || worshipBlightheart;
-        if (IsMonsterRunner(player) && (liveSpores.Any(s => s.Aura.AffectsEnemies) || anyEnemyFungalSource))
+        if (IsMonsterRunner(player))
         {
-            foreach (var (_, m) in player.Area.Monsters)
+            bool anyEnemySpore = false;
+            if (liveSpores is not null)
             {
-                if (!m.Hostile || m.Dead || m.Life == 0) continue;
-                var mp = m.Walk.Position(now);
-                bool slowed = false;
-                foreach (var sp in liveSpores)
-                {
-                    if (!sp.Aura.AffectsEnemies) continue;
-                    double dx = sp.X - mp.X, dy = sp.Y - mp.Y;
-                    if (dx * dx + dy * dy <= (double)sp.Aura.Radius * sp.Aura.Radius) { slowed = true; break; }
-                }
-                bool enemyOnFungal = IsOnFungalGround(instance, mp, now)
-                    || OnOwnFungalGround(player, mp, now, pStats);
+                for (int i = 0; i < liveSpores.Count; i++)
+                    if (liveSpores[i].Aura.AffectsEnemies) { anyEnemySpore = true; break; }
+            }
+            bool anyEnemyFungal = fungalZones is { Count: > 0 };
+            if (!anyEnemySpore && !anyEnemyFungal)
+            {
+                ClearTrackedMonsterDebuffs(player);
+                return;
+            }
 
-                byte want = (byte)((slowed ? MaskSporeSlow : 0) | (enemyOnFungal ? MaskFungal : 0));
-                if (!MonsterDebuffs.TryGetValue(m, out var state))
+            var tracked = DebuffedMonsters.GetValue(player.Area, _ => []);
+            using (ProjectileMutation(player, advance: false))
+            {
+                foreach (var (_, m) in player.Area.Monsters)
                 {
-                    if (want == 0) continue;
-                    state = MonsterDebuffs.GetValue(m, _ => new DebuffMask());
-                }
-                byte prev = state.Mask;
-                if (prev == want) continue;
-                state.Mask = want;
-                if (((prev ^ want) & MaskSporeSlow) != 0)
-                {
-                    if (slowed) m.SetTemporaryStats(SporeSlowKey, EnemySlowStats);
-                    else m.RemoveTemporaryStats(SporeSlowKey);
-                }
-                if (((prev ^ want) & MaskFungal) != 0)
-                {
-                    if (enemyOnFungal) m.SetTemporaryStats(FungalGroundEnemyKey, FungalEnemyDebuffStats);
-                    else m.RemoveTemporaryStats(FungalGroundEnemyKey);
+                    if (!m.Hostile || m.Dead || m.Life == 0)
+                    {
+                        if (MonsterDebuffs.TryGetValue(m, out var deadState) && deadState.Mask != 0)
+                        {
+                            deadState.Mask = 0;
+                            m.RemoveTemporaryStats(SporeSlowKey);
+                            m.RemoveTemporaryStats(FungalGroundEnemyKey);
+                            lock (tracked) tracked.Remove(m);
+                        }
+                        continue;
+                    }
+                    var mp = m.Walk.Position(now);
+                    bool slowed = false;
+                    if (anyEnemySpore)
+                    {
+                        foreach (var sp in liveSpores!)
+                        {
+                            if (!sp.Aura.AffectsEnemies) continue;
+                            double dx = sp.X - mp.X, dy = sp.Y - mp.Y;
+                            if (dx * dx + dy * dy <= (double)sp.Aura.Radius * sp.Aura.Radius) { slowed = true; break; }
+                        }
+                    }
+                    bool enemyOnFungal = anyEnemyFungal && InAnyZone(fungalZones!, mp);
+
+                    byte want = (byte)((slowed ? MaskSporeSlow : 0) | (enemyOnFungal ? MaskFungal : 0));
+                    if (!MonsterDebuffs.TryGetValue(m, out var state))
+                    {
+                        if (want == 0) continue;
+                        state = MonsterDebuffs.GetValue(m, _ => new DebuffMask());
+                    }
+                    byte prev = state.Mask;
+                    if (prev == want) continue;
+                    state.Mask = want;
+                    if (((prev ^ want) & MaskSporeSlow) != 0)
+                    {
+                        if (slowed) m.SetTemporaryStats(SporeSlowKey, EnemySlowStats);
+                        else m.RemoveTemporaryStats(SporeSlowKey);
+                    }
+                    if (((prev ^ want) & MaskFungal) != 0)
+                    {
+                        if (enemyOnFungal) m.SetTemporaryStats(FungalGroundEnemyKey, FungalEnemyDebuffStats);
+                        else m.RemoveTemporaryStats(FungalGroundEnemyKey);
+                    }
+                    lock (tracked)
+                    {
+                        if (want != 0) tracked.Add(m);
+                        else tracked.Remove(m);
+                    }
                 }
             }
         }
@@ -311,10 +446,57 @@ public static class BlightSpores
 
     public static void ClearAll()
     {
+        Dictionary<GameArea, List<Player>>? playersByArea = null;
+        foreach (var (player, _) in PlayerSporeStates)
+        {
+            if (!PlayerSporeStates.TryRemove(player, out _) || player.Closed || player.LeavingArea) continue;
+            if (player.Area is { } area)
+                ((playersByArea ??= []).TryGetValue(area, out var list) ? list : playersByArea[area] = []).Add(player);
+            else
+                MarkPlayerStats(player, PlayerStatStep.Sources);
+        }
+        if (playersByArea is not null)
+        {
+            foreach (var (area, players) in playersByArea)
+            {
+                var snapshot = players.ToArray();
+                void Mark()
+                {
+                    foreach (var p in snapshot)
+                        if (!p.Closed && !p.LeavingArea)
+                            MarkPlayerStats(p, PlayerStatStep.Sources);
+                }
+                if (area.Owned || !area.Driven) Mark();
+                else area.Defer(_ => Mark());
+            }
+        }
+        foreach (var (area, set) in DebuffedMonsters)
+        {
+            SpawnedMonster[] snapshot;
+            lock (set)
+            {
+                if (set.Count == 0) continue;
+                snapshot = [.. set];
+                set.Clear();
+            }
+            foreach (var m in snapshot)
+                if (MonsterDebuffs.TryGetValue(m, out var state)) state.Mask = 0;
+            void Strip()
+            {
+                foreach (var m in snapshot)
+                {
+                    m.RemoveTemporaryStats(SporeSlowKey);
+                    m.RemoveTemporaryStats(FungalGroundEnemyKey);
+                }
+            }
+            if (area.Owned || !area.Driven) Strip();
+            else area.Defer(_ => Strip());
+        }
         Spores.Clear();
         FungalPatches.Clear();
         PlayerSporeStates.Clear();
         EquipCaches.Clear();
+        DebuffedMonsters.Clear();
         MonsterDebuffs.Clear();
     }
 

@@ -29,6 +29,7 @@ public static partial class Game
         public bool StationaryCreated;
         public readonly List<FungalPatch> Patches = [];
         public readonly List<uint> PendingRemovals = [];
+        public volatile bool HasActive;
     }
 
     static readonly Store<Player, SporeguardState> Sporeguards = new();
@@ -84,6 +85,7 @@ public static partial class Game
         state.StationaryCreated = false;
         state.Patches.Clear();
         state.PendingRemovals.Clear();
+        state.HasActive = false;
     }
 
     static void PruneExpiredPatchesLocked(SporeguardState state, double now)
@@ -96,10 +98,45 @@ public static partial class Game
             if (patch.VisualCreated) state.PendingRemovals.Add(patch.ObjectId);
             state.Patches.RemoveAt(i);
         }
+        state.HasActive = state.Stationary is not null || state.Patches.Count > 0;
     }
 
     /// <summary>O(1) fast-path check for whether <paramref name="player"/> has active Sporeguard Fungal Ground in this area.</summary>
-    public static bool HasOwnFungalGround(Player player) => Sporeguards.TryGetValue(player, out _);
+    public static bool HasOwnFungalGround(Player player)
+    {
+        if (!Sporeguards.TryGetValue(player, out var state) || !state.HasActive) return false;
+        lock (state.Gate)
+            return ReferenceEquals(state.Area, player.Area)
+                && (state.Stationary is not null || state.Patches.Count > 0);
+    }
+
+    /// <summary>Appends active allied Fungal Ground circles owned by <paramref name="player"/> (Sporeguard stationary/kill
+    /// patches and Worship the Blightheart Consecrated Ground) into <paramref name="zones"/> in one lock acquisition.</summary>
+    public static void CollectOwnFungalGrounds(Player player, double now, List<(int X, int Y, int Radius)> zones,
+        IReadOnlyDictionary<uint, int>? stats = null)
+    {
+        if (Sporeguards.TryGetValue(player, out var state) && state.HasActive)
+        {
+            lock (state.Gate)
+            {
+                if (ReferenceEquals(state.Area, player.Area))
+                {
+                    if (state.Stationary is { } stationary)
+                        zones.Add((stationary.At.X, stationary.At.Y, stationary.Radius));
+                    foreach (var patch in state.Patches)
+                        if (!patch.Removed && ReferenceEquals(patch.Area, player.Area) && now < patch.Until)
+                            zones.Add((patch.At.X, patch.At.Y, patch.Radius));
+                }
+            }
+        }
+        if (player.FlaskGrounds.Any
+            && (stats ?? PlayerStatValues(player)).GetValueOrDefault(Stat.CreateFungalGroundInsteadOfConsecratedGround) > 0)
+        {
+            foreach (var ground in player.FlaskGrounds.Grounds)
+                if (ground.Kind == FlaskGrounds.Kind.ConsecratedGround && now < ground.Ends)
+                    zones.Add((ground.X, ground.Y, ground.Radius));
+        }
+    }
 
     /// <summary>Whether <paramref name="at"/> lies inside active allied Fungal Ground owned by <paramref name="player"/>
     /// (Sporeguard stationary/on-kill patches, or Consecrated Ground converted by Worship the Blightheart).</summary>
@@ -169,6 +206,7 @@ public static partial class Game
                 state.Patches.RemoveAt(0);
             }
             state.Patches.Add(new(player.TakeObjectId(), at, FungalGroundRadiusOnKill, now + FungalGroundDurationSeconds, player.Area));
+            state.HasActive = true;
         }
         PurgeSporeguardObjects(player, oldArea, retired);
         if (ProjectilesFor(player) is { Active: true } session)
@@ -217,6 +255,7 @@ public static partial class Game
                 newStationary = (id, here, stationaryRadius);
                 existing.Stationary = newStationary;
             }
+            existing.HasActive = existing.Stationary is not null || existing.Patches.Count > 0;
         }
         PurgeSporeguardObjects(player, oldArea, retired);
         return FlushSporeguardVisuals(player, existing, newStationary);
