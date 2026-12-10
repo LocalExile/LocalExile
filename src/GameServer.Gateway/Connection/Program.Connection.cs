@@ -255,6 +255,7 @@ public partial class Program
                 // (AreaFrames), its messages too. The read loop answers ticks; the rest waits in the inbox for the frame's
                 // input phase (ClientInbox, issue #46).
                 var inbox = new ClientInbox(player.Connection.Performance);
+                player.Connection.Inbox = inbox;
                 using var reading = new CancellationTokenSource();
                 var frames = player.Frames;
                 WindowsTimerResolution.Acquire();
@@ -658,12 +659,20 @@ public partial class Program
         {
             long tick = ++player.Ticks;
             if ((tick - 1) % 50 == 0 && ServerTrace.Ticks) Console.WriteLine($"[gateway] {remote} <= 0x001b tick #{tick}: {Convert.ToHexString(bytes)} (answered with 0x001c)");
-            // Answered after the input read before it (ClientInbox.DeferTick); the ack index and the side channel are taken
-            // when it goes out, so the answers keep the ticks' order.
+            if (player.Connection.WorldOutput.Started && !player.Paused && player.Connection.LockstepClient)
+            {
+                // Retail lockstep holds 0x001c until the frame flush (0x02b7), coalescing multiple ticks in one frame
+                // into ackIndex = N - 1 and reporting real elapsed serverDelay (0..FrameMs).
+                inbox.QueueFrameTick(readAt);
+                continue;
+            }
+            // Before frames start, while paused, or in predictive mode: answer after prior batches complete, folding in
+            // any frame-queued ticks left over from an active-to-paused transition.
+            int count = 1 + inbox.DrainFrameTickCount();
             inbox.DeferTick(async () =>
             {
                 await SendPong(stream, ciphers, InstanceProtocol.Pong(serverDelayMs: ClientInbox.ServerDelayMs,
-                    ackIndex: inbox.NextAckIndex(), sideChannel: player.Connection.Session.Hnc!.NextIdleU32()));
+                    ackIndex: inbox.NextAckIndex(count), sideChannel: player.Connection.Session.Hnc!.NextIdleU32()));
                 var waited = Stopwatch.GetElapsedTime(readAt);
                 if (waited > ClientInbox.SlowAfter)
                     Console.WriteLine($"[gateway] {remote} slow tick #{tick}: 0x001c sent {waited.TotalMilliseconds:0} ms after the 0x001b was read");
@@ -818,10 +827,15 @@ public partial class Program
     /// <summary>Whether a message is about one entity (null: not known yet, its bytes are made at the gate).</summary>
     static bool? EntityMessage(byte[]? bytes) => bytes is null ? null : bytes.Length >= 12 && (bytes[0] << 8 | bytes[1]) is
         InstanceProtocol.ActionStartedId or 0x1ac or InstanceProtocol.ActionTargetId or 0x1ae or InstanceProtocol.ActionHitId
-        or InstanceProtocol.InstantActionId or InstanceProtocol.AnimationUpdateId or InstanceProtocol.ChestUpdateId or InstanceProtocol.ActorAnimationId
-        or InstanceProtocol.AnimatedSwapRowId or InstanceProtocol.AnimatedSwapPathId or InstanceProtocol.AnimatedSpeedId
+        or InstanceProtocol.ActionResultFlagId or InstanceProtocol.InstantActionId or InstanceProtocol.GealAnimEventActionId
+        or InstanceProtocol.DetachedActionUpdateId or InstanceProtocol.AnimationUpdateId or InstanceProtocol.ChestUpdateId
+        or InstanceProtocol.ActorAnimationId or InstanceProtocol.AnimatedSwapRowId or InstanceProtocol.AnimatedSwapPathId
+        or InstanceProtocol.AnimatedSpeedId or InstanceProtocol.DestroyObjectId or InstanceProtocol.SetStanceId
+        or InstanceProtocol.StopMovementId or InstanceProtocol.AliveStateId or InstanceProtocol.ActorOnKillId
+        or InstanceProtocol.SetBlockingId or InstanceProtocol.ActionDataId
         or InstanceNpcs.ConversationId
-        or InstanceEntities.AddBuffId or InstanceEntities.RemoveBuffId or InstanceEntities.StatsUpdateId or InstanceProtocol.TeleportId or 0x1b9 or InstanceProtocol.MoveToId
+        or InstanceEntities.AddBuffId or InstanceEntities.RemoveBuffId or InstanceEntities.StatsUpdateId
+        or InstanceEntities.SkillStatsUpdateId or InstanceProtocol.TeleportId or 0x1b9 or InstanceProtocol.MoveToId
         or InstanceProtocol.EnterWakeZoneId or InstanceProtocol.LeaveWakeZoneId
         or InstanceEntities.BlockageUpdateId or InstanceEntities.ComponentUpdateId
         or InstanceEntities.CreateObjectId or InstanceProtocol.RemoveObjectId;

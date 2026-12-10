@@ -242,7 +242,24 @@ public partial class Program
                 packets.Add((packet.Bytes, packet.Log, packet));
             }
             packets.Add((InstanceProtocol.FrameEnd(), null, null));
+            // Frame-synced Pong (0x001c) rides immediately after 0x02b7 in the same write with real serverDelay (0..FrameMs)
+            // and coalesced ackIndex (N - 1), matching retail lockstep framing.
+            long slowTickReadAt = 0;
+            if (player.Connection.Inbox is { } inbox && wire.Hnc is { } hnc
+                && inbox.TryTakeFramePong(writing, FrameMs, out ushort serverDelayMs, out ushort ackIndex, out long tickReadAt))
+            {
+                var pong = InstanceProtocol.Pong(serverDelayMs, ackIndex, hnc.NextIdleU32());
+                bytes += pong.Length;
+                packets.Add((pong, null, null));
+                slowTickReadAt = tickReadAt;
+            }
             await WritePackets(wire.Remote, wire.Stream, wire.Ciphers, packets);
+            if (slowTickReadAt != 0)
+            {
+                var waited = Stopwatch.GetElapsedTime(slowTickReadAt);
+                if (waited > ClientInbox.SlowAfter)
+                    Console.WriteLine($"[gateway] {wire.Remote} slow frame tick: 0x001c sent {waited.TotalMilliseconds:0} ms after 0x001b was read");
+            }
             player.Connection.WorldOutput.Written(frame.Births, frame.Removals, frameEnded: true);
             player.Frames.Wrote(records.Count, bytes, Stopwatch.GetElapsedTime(writing).TotalMilliseconds);
             return true;
@@ -376,12 +393,25 @@ public partial class Program
             if (player.Closed || player.Connection.WorldOutput.Closed || !player.Paused || !player.Connection.WorldOutput.Started) return;
             frame = player.Connection.WorldOutput.TakeFrame();
             var records = FrameRecords(player, frame, delta);
-            if (records.Count == 0) return;
+            byte[]? pendingPong = player.Connection.Inbox is { } inbox && wire.Hnc is { } hnc
+                && inbox.TryTakeFramePong(Stopwatch.GetTimestamp(), FrameMs, out ushort delayMs, out ushort ackIndex, out _)
+                ? InstanceProtocol.Pong(delayMs, ackIndex, hnc.NextIdleU32())
+                : null;
+            if (records.Count == 0)
+            {
+                if (pendingPong is not null)
+                {
+                    committed = true;
+                    await WritePacket(wire.Remote, wire.Stream, wire.Ciphers, pendingPong, null);
+                }
+                return;
+            }
             committed = true;
             List<(byte[], string?, WorldOutput.Packet?)> packets = [(InstanceProtocol.FrameLength(0), "0x02b8 frame length 0 ms (paused)", null)];
             foreach (var packet in records) packets.Add((packet.Bytes, packet.Log, packet));
             packets.Add((InstanceProtocol.FrameEnd(), null, null));
             packets.Add((InstanceProtocol.FrameLength(FrameMs), null, null));
+            if (pendingPong is not null) packets.Add((pendingPong, null, null));
             await WritePackets(wire.Remote, wire.Stream, wire.Ciphers, packets);
             player.Connection.WorldOutput.Written(frame.Births, frame.Removals, frameEnded: true);
         }

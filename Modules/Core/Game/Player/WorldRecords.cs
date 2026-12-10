@@ -267,7 +267,8 @@ public static partial class Game
     }
 
     // A terminal projection can carry the projectile's final position immediately before its removal.
-    // Keep those records separate when the area will publish them to its viewers at the frame boundary.
+    // Keep those records separate when the area will publish them to its viewers at the frame boundary,
+    // and precede RemoveObject with mid-frame DestroyObject (0x01a8) so client OnDestroy cleanup runs while awake.
     static Task SendWorldRecordsEndingInRemoval(Player player, uint id, Func<byte[][]?> records, string? log)
     {
         if (!player.Connection.LockstepClient && !InAreaFrame(player))
@@ -276,13 +277,14 @@ public static partial class Game
             return Send(player, [], log, atGate: () =>
             {
                 if (records() is not { Length: > 0 } batch) return null;
+                var destroy = InstanceProtocol.DestroyObject(id, InstanceProtocol.WorldOrderKey(id), 0x2000);
                 if (viewer is null && player.Area.Delta.ViewerOf(id, player) is null)
                 {
                     foreach (var update in batch[..^1])
                         if (update.Length > 0) player.Area.Objects.RecordDirect(id, update, AreaDelta.Kind.World, player, log);
                     player.Area.Objects.RecordDirect(id, batch[^1], AreaDelta.Kind.Remove, player, log);
                 }
-                return [.. batch.SelectMany(record => record)];
+                return [.. batch[..^1].SelectMany(record => record), .. destroy, .. batch[^1]];
             });
         }
 
@@ -293,11 +295,44 @@ public static partial class Game
             List<OutputRecord> output = [];
             foreach (var update in batch[..^1])
                 if (update.Length > 0) output.Add(PresentedRecord(target, update, log));
+            var destroy = InstanceProtocol.DestroyObject(id, InstanceProtocol.WorldOrderKey(id), 0x2000);
+            output.Add(PresentedRecord(target, destroy, null));
             var removal = batch[^1].ToArray();
             BinaryPrimitives.WriteUInt32BigEndian(removal.AsSpan(6), uint.MaxValue);
             output.Add(OutputRecord.Remove(target, WorldOrder.Last, removal, log));
             return new([.. output]);
         });
+    }
+
+    /// <summary>Emits an in-world destruction pair matching retail: mid-frame <c>0x01a8 DestroyObject</c> (running the
+    /// client's <c>OnDestroy</c> cleanup while the object is still awake) followed by end-of-frame <c>0x02bd RemoveObject</c>
+    /// at <see cref="InstanceProtocol.WorldOrderEnd"/> in the same frame.</summary>
+    public static async Task<bool> SendWorldDestroy(Player player, uint id, string? log = null, Func<bool>? still = null,
+        ushort checkpoint = 0x2000)
+    {
+        byte[] destroy = InstanceProtocol.DestroyObject(id, InstanceProtocol.WorldOrderKey(id), checkpoint);
+        byte[] remove = InstanceProtocol.RemoveObject(id, InstanceProtocol.WorldOrderEnd, 0);
+        if (!player.Connection.LockstepClient && !InAreaFrame(player))
+        {
+            bool sent = false;
+            var viewer = Program.ViewOf.Value;
+            await Send(player, [], log, still, atGate: () =>
+            {
+                sent = true;
+                if (viewer is null && player.Area.Delta.ViewerOf(id, player) is null)
+                    player.Area.Objects.RecordDirect(id, remove, AreaDelta.Kind.Remove, player, log);
+                return [.. destroy, .. remove];
+            });
+            return sent;
+        }
+        var target = player.Connection.WorldOutput.PublishedObject(id);
+        bool admitted = await SendWorldBatch(player, QuestKillCommitOutput is not null ? [] : [target], _ =>
+            new([
+                PresentedRecord(target, destroy, null),
+                OutputRecord.Remove(target, WorldOrder.Last, remove, log),
+            ]), still);
+        if (admitted && QuestKillCommitOutput is null) await target.Removed;
+        return admitted;
     }
 
     public static async Task SendWorldRemoval(Player player, uint id, string? log = null, Func<bool>? still = null, Func<byte[]?>? atGate = null)

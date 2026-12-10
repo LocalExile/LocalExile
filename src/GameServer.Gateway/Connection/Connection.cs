@@ -53,6 +53,7 @@ public sealed partial class Connection(Player player)
     public HashSet<uint> ShownTransitions = [];
     public HashSet<uint> ScriptShownTransitions = [];
     public readonly WorldOutput WorldOutput = new();
+    internal ClientInbox? Inbox;
     // A direct Talk (closing a panel, for example) supersedes older Talks still waiting for a world frame.
     List<byte[]>? pendingTalks;
     int supersededTalks;
