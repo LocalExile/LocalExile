@@ -50,6 +50,7 @@ public static partial class Game
                 || IsBladeVortex(SkillsFor(player).EffectId(effect)) || IsWinterOrb(effect)
                 || SkillsFor(player).EffectId(effect) is VaalBladeVortexEffect or VaalReapEffect
                 || IsCracklingLance(SkillsFor(player).EffectId(effect)) || IsHexblastEffect(SkillsFor(player).EffectId(effect))
+                || IsFlameSurgeTotemSpell(SkillsFor(player).EffectId(effect))
                 || IsLightningConduit(SkillsFor(player).EffectId(effect)) || IsBloodSpell(SkillsFor(player).EffectId(effect))
                 || SkillsFor(player).EffectId(effect) is ManabondEffect or IcestormEffect or "StormCall"
                 || IsVortex(SkillsFor(player).EffectId(effect))
@@ -514,6 +515,12 @@ public static partial class Game
                 range = Math.Min(range, SkillRadius(player, SupportedSkill(player, totem.SkillId).Stats, spell: true, gem.Effect));
             else if (IsBloodTendrils(effect))
                 range = Math.Min(range, BloodTendrilReach);
+            else if (IsFlameSurgeTotemSpell(effect))
+            {
+                var own = SupportedSkill(player, totem.SkillId).Stats;
+                range = Math.Min(range, SkillRadius(player, 30 + own.GetValueOrDefault(Stat.ActiveSkillBaseAreaLengthPlus),
+                    own, spell: true, gem.Effect));
+            }
             else if (effect is "ShockNova" or "ShockNovaRoyale")
                 range = Math.Min(range, SkillRadius(player, 26, SupportedSkill(player, totem.SkillId).Stats, spell: true, gem.Effect));
             FormationTargets.TryGetValue(totem, out var formation);
@@ -921,6 +928,21 @@ public static partial class Game
                     session.ReleaseCracklingLance(gem.Effect, spell.Stats, TotemCasterStats(CharacterPlayerStats(player)),
                         totem.At, ReleaseAim(), (reach, filter, _) =>
                             TotemNovaLocked(player, session, totem, totem.At, reach, sequence, targetFilter: filter));
+                });
+                continue;
+            }
+            if (IsFlameSurgeTotemSpell(effect))
+            {
+                bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
+                session.ScheduleContact(ProjectileRuntime.Time(totem.NextCast), Current, () =>
+                {
+                    var own = SupportedSkill(player, totem.SkillId).Stats;
+                    int reach = SkillRadius(player, 30 + own.GetValueOrDefault(Stat.ActiveSkillBaseAreaLengthPlus),
+                        own, spell: true, gem.Effect, TotemCasterStats(CharacterPlayerStats(player)));
+                    var direction = GroundSlamWave.Direction(totem.At, ReleaseAim());
+                    if (direction == default) direction = (1, 0);
+                    TotemNovaLocked(player, session, totem, totem.At, reach, sequence,
+                        covers: at => GroundSlamWave.Covers(direction, totem.At, at, 25, reach));
                 });
                 continue;
             }
