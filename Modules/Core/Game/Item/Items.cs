@@ -2321,8 +2321,9 @@ public static partial class Game
     // in the main inventory instead of on the cursor and names it in chat. Flag 0 (a plain right-click) keeps the cursor-first behaviour.
     public const byte DeckOpenToGround = 2, DeckOpenToInventory = 1;
 
-    // ClientStrings row 8009 SpecificDivinationCardHasBeenDrawnFromDeck: "Card drawn from the deck: <divination>{{{0}}}".
-    const ushort CardDrawnFromDeckString = 8009;
+    // ClientStrings row 8009 SpecificDivinationCardHasBeenDrawnFromDeck: "Card drawn from the deck: <divination>{{{0}}}";
+    // 0x0018 takes the row + 1 (8009 alone showed row 8008 "Foulborn {0}").
+    const ushort CardDrawnFromDeckString = 8009 + 1;
 
     static async Task SendCardDrawn(Player player, Item card)
     {
