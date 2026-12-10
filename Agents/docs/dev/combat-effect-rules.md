@@ -95,6 +95,10 @@ not claimed by `ItemEffectRules.ClaimedRuleIds` so both paths never double-fire 
 - **Data-only mod overlays (`ModFxData`):** Mods can ship `fx_rules.json` or `fx_rules/*.json` with `rules`,
   `disable_rules`, `reads_as`, `effect_skills`, and `effect_buffs`. Overlays are scoped per league through `ModHost`
   and unload cleanly on hot-reload or mod removal.
+- **Bundle rule projection (`Bundles.ResolveBundleRules`):** Stat/unique/mod bundles project matching enabled
+  `fx_rules` (`stat`, `unique`, or `mod` sources) onto monster/minion recipients (`Grants` / `MonsterRules`) and
+  `enemies_area` map grants (`RegisterAreaMapMods`) when `IncludeRules` is true (default, opt-out via
+  `"include_rules": false`). Nested grants from projected rules clear `IncludeRules` to prevent recursion.
 
 ## Verify an edit in a disposable world
 
