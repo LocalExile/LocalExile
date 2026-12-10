@@ -124,6 +124,29 @@ public sealed class CosmeticEffects(string folder = "data")
         /// with no explicit tier option).</summary>
         public byte ResolveTier(byte option) =>
             TierCount > 0 ? (byte)Math.Clamp(option == 0 ? 1 : option, 1, TierCount) : option;
+
+        /// <summary>What the cosmetic plays where a monster it killed lies (a rare or unique finisher), or null.</summary>
+        public OnKill? Finisher { get; init; }
+    }
+
+    /// <summary>A cosmetic's on-kill effect (<c>ItemisedVisualEffect.OnKillEffect</c> → <c>MicrotransactionOnKillEffects</c>):
+    /// the rarities its <c>KillCondition</c> fires on (<c>MicrotransactionOnKillConditions.Rarity</c>) with the chance
+    /// for each (<c>__col6</c>, by the rarity's place in the list; empty: always), the stat the wearer must have
+    /// (<c>Stat</c> row + 1, 0 for none: a tier-gated one such as the Night Lotus Gloves' petal blood) and the art
+    /// its corpse effect (<c>ObjectEffect2</c> → <c>MicrotransactionObjectEffects</c>) draws: each <c>MiscAnimated</c>
+    /// .ao, and each <c>MiscObject</c>'s object type's own .ao. The effect's <c>EffectPack</c>s and corpse scripts
+    /// (dragging, slowing or sinking the body) act on the corpse itself and are not played.</summary>
+    public sealed record OnKill(IReadOnlyList<MonsterRarity> Rarities, IReadOnlyList<int> Chances, uint Stat, IReadOnlyList<string> Arts)
+    {
+        /// <summary>Whether a kill of this rarity plays it; <paramref name="roll"/> is 0 to 99.</summary>
+        public bool Fires(MonsterRarity rarity, int roll)
+        {
+            int at = -1;
+            for (int i = 0; i < Rarities.Count; i++) if (Rarities[i] == rarity) { at = i; break; }
+            if (at < 0) return false;
+            int chance = Chances.Count == 0 ? 100 : Chances[Math.Min(at, Chances.Count - 1)];
+            return roll < chance;
+        }
     }
 
     public sealed record SkillRestriction(int SlotType, IReadOnlyList<int> Gems, IReadOnlyList<int> Classes);
@@ -163,6 +186,7 @@ public sealed class CosmeticEffects(string folder = "data")
         if (gameSpecific is null || identities is null || weaponEffects is null) return (effects, slots);
         var skillEffects = Rows("MtxTypeGameSpecific")
             .Where(r => r.Ints("__col4").Contains(27)).Select(r => r.UInt("HASH32")).ToHashSet();
+        var onKills = new OnKillReader();
 
         foreach (var row in Rows("ItemisedVisualEffect"))
         {
@@ -174,6 +198,7 @@ public sealed class CosmeticEffects(string folder = "data")
             effects.TryAdd(hash, new Effect(visual, effect, stats)
             {
                 ItemClasses = row.Ints("ItemClasses"),
+                Finisher = row.Has("OnKillEffect") && row.Ints("OnKillEffect") is [int onKill, ..] ? onKills.Read(onKill) : null,
                 Skill = skillEffects.Contains(hash) && row.Ints("__col8").Contains(27)
                     && Int(row, "EffectSlotType") is int slotType
                     ? new(slotType, row.Ints("BaseItemTypes"), row.Ints("ItemClasses")) : null,
@@ -220,6 +245,56 @@ public sealed class CosmeticEffects(string folder = "data")
                 slots[(byte)id] = new Slot(row.TextOrNull("Name") ?? "",
                     Int(row, "__col7") is int model and >= 0 and < 17 ? (byte)model : null);
         return (effects, slots);
+    }
+
+    /// <summary>Reads <see cref="OnKill"/> rows, caching the lookups they share.</summary>
+    sealed class OnKillReader
+    {
+        readonly IReadOnlyList<ClientRow> _effects = Rows("MicrotransactionOnKillEffects"), _conditions = Rows("MicrotransactionOnKillConditions"),
+            _objectEffects = Rows("MicrotransactionObjectEffects"), _animated = Rows("MiscAnimated"), _objects = Rows("MiscObjects");
+        Dictionary<string, string>? _typeArt;
+        readonly Dictionary<int, OnKill?> _read = [];
+
+        public OnKill? Read(int row)
+        {
+            if (_read.TryGetValue(row, out var known)) return known;
+            // A row this cannot read costs only its finisher, never the rest of the cosmetics.
+            try { return _read[row] = Build(row); }
+            catch (Exception e) when (e is InvalidCastException or FormatException or OverflowException or KeyNotFoundException)
+            {
+                Console.WriteLine($"[gateway] cosmetic on-kill effect row {row} not read: {e.Message}");
+                return _read[row] = null;
+            }
+        }
+
+        OnKill? Build(int row)
+        {
+            if (row < 0 || row >= _effects.Count) return null;
+            var effect = _effects[row];
+            // Only the conditions this reads in full: a rarity list and a chance per rarity (__col6). A condition that
+            // also asks for a curse on the monster (Stats) or has an unread number in __col4 (1 elsewhere; the
+            // Sandwraith Mastodon's 40) is left out.
+            if (Int(effect, "KillCondition") is not int c || c < 0 || c >= _conditions.Count) return null;
+            var condition = _conditions[c];
+            if (condition.Ints("Stats").Length > 0 || Int(condition, "__col4") is not 1) return null;
+            var rarities = condition.Ints("Rarity").Where(r => r is >= 0 and <= 3).Select(r => (MonsterRarity)r).ToList();
+            if (rarities.Count == 0) return null;
+            if (Int(effect, "ObjectEffect2") is not int o || o < 0 || o >= _objectEffects.Count) return null;
+            var arts = new List<string>();
+            foreach (int a in _objectEffects[o].Ints("MiscAnimated"))
+                if (a >= 0 && a < _animated.Count && _animated[a].TextOrNull("AOFile") is { Length: > 0 } ao) arts.Add(ao);
+            foreach (int m in _objectEffects[o].Ints("MiscObject"))
+                if (m >= 0 && m < _objects.Count && _objects[m].TextOrNull("EffectVirtualPath") is { Length: > 0 } type
+                    && TypeArt().GetValueOrDefault(type) is { } ao) arts.Add(ao);
+            if (arts.Count == 0) return null;
+            uint stat = Int(effect, "Stat") is int s and >= 0 ? (uint)s + 1 : 0;
+            return new OnKill(rarities, condition.Ints("__col6"), stat, arts);
+        }
+
+        Dictionary<string, string> TypeArt() => _typeArt ??= ObjectTypes.All()
+            .Where(t => t.Row.TextOrNull("animated_object") is { Length: > 0 })
+            .GroupBy(t => t.Type, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First().Row.Text("animated_object")!, StringComparer.Ordinal);
     }
 
     /// <summary>The Metadata/Pet/ types' deserialized components and StateMachine defaults, as MonsterCatalog reads them.</summary>
