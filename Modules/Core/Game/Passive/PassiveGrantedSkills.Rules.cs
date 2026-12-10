@@ -700,8 +700,7 @@ public static partial class Game
                     ignite with { Min = ignite.Min * fireFactor, Max = ignite.Max * fireFactor,
                         CriticalMin = ignite.CriticalMin * fireFactor, CriticalMax = ignite.CriticalMax * fireFactor },
                     MonsterIgnites.Settings.None,
-                    poison with { Min = poison.Min * chaosFactor, Max = poison.Max * chaosFactor,
-                        CriticalMin = poison.CriticalMin * chaosFactor, CriticalMax = poison.CriticalMax * chaosFactor });
+                    poison.ScaleDamage(chaosFactor));
             }
             var normalProfile = Profile(0);
             var blindedProfile = additionalIncreased == 0 ? normalProfile : Profile(additionalIncreased);

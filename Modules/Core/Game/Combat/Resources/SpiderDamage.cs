@@ -125,9 +125,7 @@ public static partial class Game
         {
             WeaponStats = source.Local,
             CapturePoisonAgainstVines = true,
-            PoisonTargetConditionsKnown = true,
-            PoisonOnlyIncrease = contact.PoisonOnlyIncrease + contact.FreshPoisonIncrease,
-            PoisonDotMultiplierPlus = Get(Stat.KeystoneAilmentCrit) == 0 ? contact.PoisonDotMultiplierPlus : 0,
+            PoisonOnlyIncrease = contact.PoisonOnlyIncrease,
             TargetIncreases = targetEffects.AilmentIncreases,
             BleedIncreased = targetEffects.BleedIncreased,
             BleedMorePct = targetEffects.BleedMorePct,
@@ -140,7 +138,7 @@ public static partial class Game
         var ignite = WithIgniteSpread(IgniteWithTargetCondition(rows, context, raw, conversion, Get, Get,
             ailmentIncreased, player: owner), source.Stats, null, context.Spell, hand).ScaleDamage(source.IgniteFactor);
         var poison = PoisonSettingsFrom(rows, hand, Get, source.Local, projectileAttack: source.Attack && source.Projectile, player: owner);
-        poison = poison.ScaleDamage(source.PoisonFactor) with { TargetConditionsApplied = true };
+        poison = poison.ScaleDamage(source.PoisonFactor);
         var bleed = source.Attack ? BleedSettings(rows, hand, Get, source.Local, source.Melee, source.Bow,
             projectileAttack: source.Projectile, player: owner) : MonsterIgnites.Settings.None;
         double ailmentMore = target.AilmentMore * source.ReleaseAilmentMore * targetEffects.GeneralMoreFactor;

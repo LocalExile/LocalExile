@@ -1106,7 +1106,7 @@ public static partial class Game
             return froze;
         }
         ApplySkillDecayLocked(player, targetId, m, playerStats, skill, spell, now, decay);
-        if (owned && m.Hostile && !m.Invulnerable
+        if (playerAilmentOwned && m.Hostile && !m.Invulnerable
             && Player(Stat.GraspingVinesOnHitWhileLifeFlaskActiveUpToX) is > 0 and var vineLimit
             && player.FlaskEffects.AnyLife)
             AddMonsterGraspingVineLocked(m, now, vineLimit);
@@ -1204,17 +1204,25 @@ public static partial class Game
             if (nonCritScale != 1 || critScale != 1)
                 effectivePoison = effectivePoison.ScaleDamage(nonCritScale, critScale);
         }
-        int lightningPoison = playerAilmentOwned
-            ? ActorScale.Saturate((long)Player(Stat.LightningSkillsChanceToPoisonOnHitPct) + Skill(Stat.LightningSkillsChanceToPoisonOnHitPct))
-            : 0;
-        if (lightningPoison != 0)
+        int firePoison = ActorScale.Saturate((long)Player(Stat.FireSkillsChanceToPoisonOnHitPct) + Skill(Stat.FireSkillsChanceToPoisonOnHitPct));
+        int coldPoison = ActorScale.Saturate((long)Player(Stat.ColdSkillsChanceToPoisonOnHitPct) + Skill(Stat.ColdSkillsChanceToPoisonOnHitPct));
+        int lightningPoison = ActorScale.Saturate((long)Player(Stat.LightningSkillsChanceToPoisonOnHitPct) + Skill(Stat.LightningSkillsChanceToPoisonOnHitPct));
+        int elementalSkillPoison = 0;
+        if (firePoison != 0 || coldPoison != 0 || lightningPoison != 0)
         {
             int effect = sourceEffect >= 0 ? sourceEffect : sourceSkill != 0 ? SupportedSkill(player, sourceSkill).Effect : -1;
-            if (effect < 0 || !SkillsFor(player).HasType(effect, "Lightning")) lightningPoison = 0;
+            if (effect >= 0)
+            {
+                var catalog = SkillsFor(player);
+                long sum = (firePoison != 0 && catalog.HasType(effect, "Fire") ? (long)firePoison : 0)
+                    + (coldPoison != 0 && catalog.HasType(effect, "Cold") ? (long)coldPoison : 0)
+                    + (lightningPoison != 0 && catalog.HasType(effect, "Lightning") ? (long)lightningPoison : 0);
+                elementalSkillPoison = ActorScale.Saturate(sum);
+            }
         }
         if (TryPoisonOnHitLocked(player, m, mitigated, spell, critical, playerStats, skill, effectivePoison, now, random,
                 poisonSkill, out double poisonDps, out double poisonSeconds, playerAilmentOwned, cursedBeforeHit: preCursed,
-                lightningSkillChance: lightningPoison, ownHit: owned))
+                elementalSkillChance: elementalSkillPoison, ownHit: owned))
         {
             if (player.Reservations.Secondary && playerAilmentOwned && sourceEffect >= 0
                 && SkillsFor(player).EffectId(sourceEffect) == "HeraldOfThunder")

@@ -120,6 +120,7 @@ public static partial class Game
         if (dead.Poisons.Strongest(now) is not var (perSecond, _)) return;
         dps = perSecond;
         seconds = SpreadPoisonSeconds(name => sources.GetValueOrDefault(name));
+        IReadOnlyDictionary<uint, int>? chillPlayerStats = null;
         foreach (var (mid, m) in player.Area.Monsters)
         {
             if (ReferenceEquals(m, dead) || m.Dead || m.Life == 0 || !m.Hostile
@@ -133,7 +134,11 @@ public static partial class Game
                 player.Area.ActivePoisonMonsters.Add(mid);
                 InflictedLocked(player, m, AilmentType.Poison, now + lasts / m.RecipientDebuffRate,
                     countAsInflicted: true, playerStats: sources);
-                ApplyIcefangChillLocked(player, m, now, sources.GetValueOrDefault);
+                if (sources.GetValueOrDefault(Stat.NonChilledEnemiesYouPoisonAreChilled) != 0)
+                {
+                    var chillStats = chillPlayerStats ??= PlayerStatValues(player);
+                    ApplyIcefangChillLocked(player, m, now, chillStats.GetValueOrDefault, chillStats, recoverOnNewChill: true);
+                }
                 ShowPoisonBuff(player, mid, m, PoisonBuffToShow(player, m, now));
                 spread++;
             }

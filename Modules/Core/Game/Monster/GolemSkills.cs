@@ -837,7 +837,7 @@ public static partial class Game
                         _ => value,
                     };
                 }
-                var rows = AilmentPanelStats.Compute(new(hand, spell, !spell && projectile is null) { CapturePoisonAgainstVines = true },
+                var rows = AilmentPanelStats.Compute(new(hand, spell, !spell && projectile is null),
                     rawDamage.Scale(more), conversion, AilmentStat);
                 var ignite = WithIgniteSpread(IgniteSettingsFrom(rows, hand, AilmentStat),
                     mods.Stats, raw, spell, hand, includeActorBaseArea: true);

@@ -108,14 +108,15 @@ public static partial class Game
         MonsterPoisons.Settings settings, double now, Random random, SkillPoisonStats poisonSkill, out double perSecond, out double seconds,
         bool playerOwned = true, bool? cursedBeforeHit = null) =>
         TryPoisonOnHitLocked(player, target, mitigated, spell, critical, playerStats, skill, settings, now, random,
-            poisonSkill, out perSecond, out seconds, playerOwned, cursedBeforeHit, lightningSkillChance: 0, ownHit: playerOwned);
+            poisonSkill, out perSecond, out seconds, playerOwned, cursedBeforeHit, elementalSkillChance: 0, ownHit: playerOwned);
 
     static bool TryPoisonOnHitLocked(Player player, SpawnedMonster target, DamagePacket mitigated,
         bool spell, bool critical, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
         MonsterPoisons.Settings settings, double now, Random random, SkillPoisonStats poisonSkill,
-        out double perSecond, out double seconds, bool playerOwned, bool? cursedBeforeHit, int lightningSkillChance, bool ownHit)
+        out double perSecond, out double seconds, bool playerOwned, bool? cursedBeforeHit, int elementalSkillChance, bool ownHit)
     {
         perSecond = seconds = 0;
+        if (settings.NeverFromCrit) critical = false;
         if (target.Dead || target.Life == 0 || settings.OnlyFromCrit && !critical) return false;
         if (settings.TargetConditions is not null)
             settings = settings.ForTarget(target.Poisons.Stacks(now) == 0, target.Bleeds.IgnitedAt(now));
@@ -128,18 +129,20 @@ public static partial class Game
         int Player(uint key) => playerStats.GetValueOrDefault(key);
         int Skill(uint name) => skill is not null && name is var key ? skill.GetValueOrDefault(key) : 0;
         int Get(uint name) => Player(name) + Skill(name);
-        bool poisonAgainstVines = playerOwned && settings.AllDamageAgainstVines is { } vineDamage
+        bool poisonAgainstVines = settings.AllDamageAgainstVines is { } vineDamage
             && (critical ? vineDamage.CriticalMax : vineDamage.Max) > 0
             && HasMonsterGraspingVinesLocked(target, now, Player(Stat.UniqueBootsAllDamageInflictsPoisonAgainstEnemiesWithAtLeastXGraspingVines));
         bool allDamage = poisonSkill.AllDamage || settings.AllDamageWithTriggeredSpell
             || poisonAgainstVines || Get(Stat.AllDamageCanPoison) != 0 || !spell && !settings.Secondary && settings.AllDamageWithWeapon;
-        double lightning = Get(Stat.BaseLightningDamageCanPoison) != 0 ? mitigated[DamageType.Lightning].Min : 0;
-        if ((allDamage ? mitigated.MinTotal : phys + chaos + lightning) <= 0) return false;
+        double elemental = (Get(Stat.BaseFireDamageCanPoison) != 0 ? mitigated[DamageType.Fire].Min : 0)
+            + (Get(Stat.BaseColdDamageCanPoison) != 0 ? mitigated[DamageType.Cold].Min : 0)
+            + (Get(Stat.BaseLightningDamageCanPoison) != 0 ? mitigated[DamageType.Lightning].Min : 0);
+        if ((allDamage ? mitigated.MinTotal : phys + chaos + elemental) <= 0) return false;
 
         if (MonsterPoisons.Prohibited(Get)) return false;
         if (Get(Stat.CannotPoisonPoisonedEnemies) != 0 && target.Poisons.Stacks(now) > 0) return false;
 
-        long chance = (long)Get(Stat.BaseChanceToPoisonOnHitPct) + lightningSkillChance + settings.PlacedChance
+        long chance = (long)Get(Stat.BaseChanceToPoisonOnHitPct) + elementalSkillChance + settings.PlacedChance
             + (spell
                 ? Get(Stat.SpellsChanceToPoisonOnHitPct)
                 : settings.Secondary ? 0
@@ -184,18 +187,24 @@ public static partial class Game
                 if (ownHit && appliedCount > 0 && Get(Stat.PoisonDurationPlusPctPerPoisonAppliedRecently) != 0)
                     player.RecentEvents.RecordAmount(PoisonsInflictedEvent, now, appliedCount);
             }
-            ApplyIcefangChillLocked(player, target, now, Get);
+            if (Get(Stat.NonChilledEnemiesYouPoisonAreChilled) != 0)
+            {
+                int ChillStat(uint name) => ActorScale.Saturate((long)Player(name) + PanelStats.Of(name, Skill));
+                ApplyIcefangChillLocked(player, target, now, ChillStat, playerStats, recoverOnNewChill: ownHit);
+            }
         }
         ReservationPoisonLocked(player, now);
         return true;
     }
 
-    static void ApplyIcefangChillLocked(Player player, SpawnedMonster target, double now, Func<uint, int> get)
+    static void ApplyIcefangChillLocked(Player player, SpawnedMonster target, double now, Func<uint, int> get,
+        IReadOnlyDictionary<uint, int> playerStats, bool recoverOnNewChill)
     {
         const MonsterElementalAilments.Kind chill = MonsterElementalAilments.Kind.Chill;
         if (get(Stat.NonChilledEnemiesYouPoisonAreChilled) == 0 || !target.Hostile || target.Invulnerable
             || target.Ailments.Magnitude(chill, now) > 0 || MonsterElementalAilments.CannotInflict("chill", get)) return;
-        InflictedLocked(player, target, target.Ailments.WithoutDamage(chill, 2, now, get, n => target.Effects[n], stated: 10));
+        InflictedLocked(player, target, target.Ailments.WithoutDamage(chill, 2, now, get, n => target.Effects[n], stated: 10),
+            countAsInflicted: true, playerStats: playerStats, recoverOnNewChill: recoverOnNewChill);
     }
 
     static bool ApplyHitPoisonsLocked(MonsterPoisons target, double now, double perSecond, double seconds, int additional, out double appliedDps,

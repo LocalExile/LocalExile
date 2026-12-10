@@ -50,6 +50,7 @@ public static class AilmentPanelStats
     }
 
     public const int BleedPercent = 70, IgnitePercent = 90, PoisonPercent = 30;
+    static readonly DamageType[] DefaultPoisonSources = [DamageType.Physical, DamageType.Chaos];
 
     /// <summary>A support's more multiplier that reaches ailments: the damage type the portion or the ailment needs
     /// (<see cref="DamageTypeHistory.None"/>: any), the ailments it is limited to, and whether only ailments from melee
@@ -154,14 +155,29 @@ public static class AilmentPanelStats
             ignite = [.. ignite, DamageType.Chaos];
         Add("ignite", DamageType.Fire, ignite, IgnitePercent);
         if (igniteOnly) return rows;
-        DamageType[] poison = get(Stat.AllDamageCanPoison) != 0
+        DamageType[] poison;
+        if (get(Stat.AllDamageCanPoison) != 0
             || context.AllDamageWithTriggeredSpell
             || context.Skill is not null && SkillPoisonStats.Of(context.Skill, get).AllDamage
             || context.Attack && (context.WeaponStats?.GetValueOrDefault(Stat.LocalAllDamageCanPoison) ?? 0) != 0
-            || tinctureWeapon && get(Stat.AllDamageWithTincturedWeaponsCanPoison) != 0
-            ? DamageTypes.ConversionOrder : get(Stat.BaseLightningDamageCanPoison) != 0
-                ? [DamageType.Physical, DamageType.Lightning, DamageType.Chaos]
-                : [DamageType.Physical, DamageType.Chaos];
+            || tinctureWeapon && get(Stat.AllDamageWithTincturedWeaponsCanPoison) != 0)
+            poison = DamageTypes.ConversionOrder;
+        else
+        {
+            bool fireCanPoison = get(Stat.BaseFireDamageCanPoison) != 0;
+            bool coldCanPoison = get(Stat.BaseColdDamageCanPoison) != 0;
+            bool lightningCanPoison = get(Stat.BaseLightningDamageCanPoison) != 0;
+            if (!fireCanPoison && !coldCanPoison && !lightningCanPoison) poison = DefaultPoisonSources;
+            else
+            {
+                var poisonTypes = new List<DamageType>(5) { DamageType.Physical };
+                if (fireCanPoison) poisonTypes.Add(DamageType.Fire);
+                if (coldCanPoison) poisonTypes.Add(DamageType.Cold);
+                if (lightningCanPoison) poisonTypes.Add(DamageType.Lightning);
+                poisonTypes.Add(DamageType.Chaos);
+                poison = [.. poisonTypes];
+            }
+        }
         Add("poison", DamageType.Chaos, poison, PoisonPercent);
         if (context.CapturePoisonAgainstVines)
         {
@@ -175,12 +191,11 @@ public static class AilmentPanelStats
                     | (bleeding != 0 ? MonsterPoisons.BleedingTarget : 0);
                 for (int conditions = 1; active != 0 && conditions <= (MonsterPoisons.FreshTarget | MonsterPoisons.BleedingTarget); conditions++)
                 {
-                    int applied = active & conditions;
-                    if (applied == 0) continue;
+                    if ((conditions & active) != conditions) continue;
                     var conditioned = context with
                     {
-                        PoisonOnlyIncrease = context.PoisonOnlyIncrease + ((applied & MonsterPoisons.FreshTarget) != 0 ? fresh : 0),
-                        PoisonDotMultiplierPlus = (applied & MonsterPoisons.BleedingTarget) != 0 ? bleeding : 0,
+                        PoisonOnlyIncrease = context.PoisonOnlyIncrease + ((conditions & MonsterPoisons.FreshTarget) != 0 ? fresh : 0),
+                        PoisonDotMultiplierPlus = (conditions & MonsterPoisons.BleedingTarget) != 0 ? bleeding : 0,
                     };
                     AddContactPoison(poison, conditioned, conditions, vines: false);
                     if (vines) AddContactPoison(DamageTypes.ConversionOrder, conditioned, conditions, vines: true);

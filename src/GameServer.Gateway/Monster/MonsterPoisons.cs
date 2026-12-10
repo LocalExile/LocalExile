@@ -104,6 +104,8 @@ public sealed class MonsterPoisons
                     targetConditions ??= new ContactPoisonRanges?[4];
                     targetConditions[condition] = new(ReadRanges(condition, false), againstVines ? ReadRanges(condition, true) : null);
                 }
+                if (targetConditions is not null)
+                    targetConditions[FreshTarget | BleedingTarget] ??= targetConditions[FreshTarget] ?? targetConditions[BleedingTarget];
             }
             int rawChance = get(Stat.BaseChanceToPoisonOnHitPct), chaosChance = get(Stat.ChaosDamageChanceToPoisonPct);
             int chance = (int)Math.Clamp((long)rawChance + chaosChance, 0, 100);
