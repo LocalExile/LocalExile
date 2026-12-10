@@ -314,7 +314,6 @@ public sealed class PlayerElementalAilments
     // (chill and shock are non-damaging ailments, ReminderTextNonDamagingAilments), which the two add to.
     static int EffectOnSelfPct(Kind kind, Func<uint, int> get) =>
         get(kind == Kind.Chill ? Stat.ChillEffectivenessOnSelfPlusPct : Stat.ShockedEffectOnSelfPlusPct)
-        + get(Stat.ShockedChilledEffectOnSelfPlusPct)
         + get(Stat.NonDamagingAilmentEffectPlusPctOnSelf);
 
     /// <summary>Inflicts a non-hit ailment (e.g. Vessel of Vinktar self-shock or Malachai's Loop) on the player,
