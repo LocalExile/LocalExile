@@ -43,6 +43,9 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
         public readonly uint[] Typed = [.. DamageTypes.ConversionOrder.Select(type =>
             Stat.Of($"base_{pool}_leech_from_{type.ToString().ToLowerInvariant()}_damage_permyriad"))];
     }
+    static readonly string[] FracInputs = ["raw_per_hundred_thousand"],
+        HitAmountInputs = ["total_weighted", "direct_damage", "taken_total"];
+
     static readonly PoolStats LifeStats = new("life"), ManaStats = new("mana"), ShieldStats = new("energy_shield");
     static readonly uint[] FractionalLife = [.. DamageTypes.ConversionOrder.Select(type =>
         Stat.Of($"horrible_ugly_life_leech_from_{type.ToString().ToLowerInvariant()}_damage_perhundredthousand"))];
@@ -57,7 +60,14 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
         {
             double coefficient = (double)any + get(stats.Typed[(int)type]);
             if (DamageTypes.IsElemental(type)) coefficient += elemental;
-            if (pool == "life") coefficient += get(FractionalLife[(int)type]) / 10.0;
+            if (pool == "life")
+            {
+                int rawFrac = get(FractionalLife[(int)type]);
+                double frac = rawFrac / 10.0;
+                if (Quantities.HasOverrides)
+                    frac = Quantities.OfDouble("leech_fractional_coefficient", frac, FracInputs, [rawFrac]);
+                coefficient += frac;
+            }
             if (attack == false) coefficient += get(Stat.Of($"base_{pool}_leech_from_spell_damage_permyriad"));
             if (attack == true)
             {
@@ -127,16 +137,19 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
         long extraLife, long extraMana, long extraEnergyShield)
     {
         if (directDamage <= 0 || taken.MinTotal <= 0) return default;
-        double scale = directDamage / taken.MinTotal / 10_000;
+        double takenTotal = taken.MinTotal;
+        double scale = directDamage / takenTotal / 10_000;
         double Amount(DamagePacket coefficients, long extra)
         {
-            double sum = 0;
+            double weightedSum = 0;
             foreach (var type in DamageTypes.ConversionOrder)
             {
                 double val = taken[type].Min;
-                if (val > 0) sum += val * (coefficients[type].Min + extra);
+                if (val > 0) weightedSum += val * (coefficients[type].Min + extra);
             }
-            return sum * scale;
+            double code = weightedSum * scale;
+            return !Quantities.HasOverrides ? code
+                : Math.Max(0, Quantities.OfDouble("leech_hit_amount", code, HitAmountInputs, [weightedSum, directDamage, takenTotal]));
         }
         return (Amount(Life, extraLife), Amount(Mana, extraMana), Amount(EnergyShield, extraEnergyShield));
     }

@@ -17,7 +17,16 @@ public static class ItemWeaponStats
         public AltQualityBonus AltQuality { get; init; }
     }
 
-    internal static long EffectiveQuality(int itemQuality, long bonusQuality) => Math.Max(0L, (long)itemQuality + bonusQuality);
+    static readonly string[] QualityInputs = ["item_quality", "bonus_quality"],
+        BoundInputs = ["flat", "increased", "quality"],
+        AttackMsInputs = ["base_ms", "local_speed_pct"];
+
+    internal static long EffectiveQuality(int itemQuality, long bonusQuality)
+    {
+        long code = Math.Max(0L, (long)itemQuality + bonusQuality);
+        return !Quantities.HasOverrides ? code
+            : (long)Math.Clamp(Quantities.Of("item_weapon_effective_quality", code, QualityInputs, [itemQuality, bonusQuality]), 0, long.MaxValue);
+    }
 
     internal static AltQualityBonus AltQuality(Func<uint, long> get, int itemQuality)
     {
@@ -73,11 +82,14 @@ public static class ItemWeaponStats
             decimal flat = Math.Max(0L, value);
             decimal factor = Math.Max(0m, 100m + increased) / 100m;
             decimal qualityFactor = 1 + quality / 100m;
-            if (flat == 0 || factor == 0) return 0;
+            int code;
+            if (flat == 0 || factor == 0) code = 0;
             // Compare before multiplying: extreme synthetic source totals cannot overflow decimal, and no
             // intermediate saturation can erase a later reduction. Real item values round halfway up once.
-            if (flat >= int.MaxValue / factor / qualityFactor) return int.MaxValue;
-            return (int)Math.Round(flat * factor * qualityFactor, 0, MidpointRounding.AwayFromZero);
+            else if (flat >= int.MaxValue / factor / qualityFactor) code = int.MaxValue;
+            else code = (int)Math.Round(flat * factor * qualityFactor, 0, MidpointRounding.AwayFromZero);
+            return !Quantities.HasOverrides ? code
+                : (int)Math.Clamp(Quantities.Of("item_weapon_damage_bound", code, BoundInputs, [flat, increased, quality]), 0, int.MaxValue);
         }
 
         var hit = DamagePacket.Empty;
@@ -107,6 +119,8 @@ public static class ItemWeaponStats
         long localAttackSpeedPct = Get(Stat.LocalAttackSpeedPlusPct) + altQuality.AttackSpeedPct;
         decimal duration = Math.Max(1, basis.AttackMs) * 100m / Math.Max(1m, 100m + localAttackSpeedPct);
         int attackMs = (int)Math.Clamp(Math.Round(duration), 1, int.MaxValue);
+        if (Quantities.HasOverrides)
+            attackMs = (int)Math.Clamp(Quantities.Of("item_weapon_attack_ms", attackMs, AttackMsInputs, [basis.AttackMs, localAttackSpeedPct]), 1, int.MaxValue);
         return new(hit, attackMs) { AltQuality = altQuality };
     }
 }

@@ -68,34 +68,50 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     public int DebilitateDamagePct { get; init; }
     public int SappedDamagePct { get; init; }
 
+    static readonly string[] DoubleDamageInputs = ["base_chance", "skill_chance", "int_val", "per_10_int", "spell_chance", "echo_chance"],
+        SkillLuckInputs = ["current_rolls", "extra_rolls"];
+
     /// <summary>One skill's hit: the skill's own chance to deal double damage (Heavy Strike's gem) adds to the player's,
     /// a spell adds spell_chance_to_deal_double_damage_%, and the final repeat of a spell adds Awakened Spell Echo's
     /// spell_echo_plus_chance_double_damage_%_final. A skill's guarantee, including the socketed trigger support,
     /// is independent of chance modifiers. Attribute-scaled skill stats use complete groups of ten.</summary>
     public HitRollModifiers ForSkill(Func<uint, int> skill, bool spell, bool finalRepeat = false, int intelligence = 0,
-        bool elementalSkill = false, string? effectId = null, bool area = false) => this with
+        bool elementalSkill = false, string? effectId = null, bool area = false)
     {
-        AreaHit = AreaHit || area,
-        DamageExtraRolls = ActorScale.Saturate((long)DamageExtraRolls + skill(Stat.BaseExtraDamageRolls)),
-        DoubleDamageChance = ActorScale.Saturate((long)DoubleDamageChance + skill(Stat.ChanceToDealDoubleDamagePct)
-            + (long)(Math.Max(0, intelligence) / 10) * skill(Stat.ChanceToDealDoubleDamagePctPer10Intelligence)
-            + (spell ? SpellDoubleDamageChance : 0)
-            + (spell && finalRepeat ? skill(Stat.SpellEchoPlusChanceDoubleDamagePctFinal) : 0)),
-        AlwaysDoubleDamage = AlwaysDoubleDamage || skill(Stat.AlwaysDealDoubleDamage) != 0,
-        DoubleDamageVsBleedingChance = ActorScale.Saturate((long)DoubleDamageVsBleedingChance
-            + skill(Stat.ChanceToDealDoubleDamagePctVsBleedingEnemies)
-            + (TargetStateModifiers.IsDoubleStrikeEffect(effectId)
-                ? (long)DoubleStrikeDoubleDamageVsBleedingChance
-                    + skill(Stat.DoubleStrikeChanceToDealDoubleDamagePctVsBleedingEnemies)
-                : 0)),
-        TripleDamageChance = ElementalTripleDamage && elementalSkill ? 100 : TripleDamageChance,
-        NonCritLightningLucky = NonCritLightningLucky || skill(Stat.ExtraDamageRollsWithLightningDamageOnNonCriticalHits) != 0,
-    };
+        int skillChance = skill(Stat.ChanceToDealDoubleDamagePct),
+            per10Int = skill(Stat.ChanceToDealDoubleDamagePctPer10Intelligence),
+            spellChance = spell ? SpellDoubleDamageChance : 0,
+            echoChance = spell && finalRepeat ? skill(Stat.SpellEchoPlusChanceDoubleDamagePctFinal) : 0;
+        int doubleDamageChance = ActorScale.Saturate((long)DoubleDamageChance + skillChance
+            + (long)(Math.Max(0, intelligence) / 10) * per10Int + spellChance + echoChance);
+        if (Quantities.HasOverrides)
+            doubleDamageChance = (int)Math.Clamp(Quantities.Of("hit_roll_double_damage_chance", doubleDamageChance,
+                DoubleDamageInputs, [DoubleDamageChance, skillChance, intelligence, per10Int, spellChance, echoChance]), int.MinValue, int.MaxValue);
+        return this with
+        {
+            AreaHit = AreaHit || area,
+            DamageExtraRolls = ActorScale.Saturate((long)DamageExtraRolls + skill(Stat.BaseExtraDamageRolls)),
+            DoubleDamageChance = doubleDamageChance,
+            AlwaysDoubleDamage = AlwaysDoubleDamage || skill(Stat.AlwaysDealDoubleDamage) != 0,
+            DoubleDamageVsBleedingChance = ActorScale.Saturate((long)DoubleDamageVsBleedingChance
+                + skill(Stat.ChanceToDealDoubleDamagePctVsBleedingEnemies)
+                + (TargetStateModifiers.IsDoubleStrikeEffect(effectId)
+                    ? (long)DoubleStrikeDoubleDamageVsBleedingChance
+                        + skill(Stat.DoubleStrikeChanceToDealDoubleDamagePctVsBleedingEnemies)
+                    : 0)),
+            TripleDamageChance = ElementalTripleDamage && elementalSkill ? 100 : TripleDamageChance,
+            NonCritLightningLucky = NonCritLightningLucky || skill(Stat.ExtraDamageRollsWithLightningDamageOnNonCriticalHits) != 0,
+        };
+    }
 
-    internal HitRollModifiers WithSkillLuck(int extraRolls) => extraRolls <= 0 ? this : this with
+    internal HitRollModifiers WithSkillLuck(int extraRolls)
     {
-        DamageExtraRolls = DamageExtraRolls < 0 ? 0 : Math.Max(DamageExtraRolls, extraRolls),
-    };
+        if (extraRolls <= 0) return this;
+        int code = DamageExtraRolls < 0 ? 0 : Math.Max(DamageExtraRolls, extraRolls);
+        int rolls = !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("hit_roll_luck_with_skill", code, SkillLuckInputs, [DamageExtraRolls, extraRolls]), int.MinValue, int.MaxValue);
+        return this with { DamageExtraRolls = rolls };
+    }
 
     /// <summary>Weapon-local double-damage modifiers ("Attacks with this Weapon deal Double Damage" / "...to Chilled Enemies"):
     /// <paramref name="weaponLocal"/> holds the local stats of the hand that made the hit (null for a spell or a shield's

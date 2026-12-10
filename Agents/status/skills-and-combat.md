@@ -195,7 +195,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Opt-in compiled quantity formulas (`Formula`, `Quantities`, `CoreQuantities`, `fx_quantities`) preserve retail C#
   defaults under `formula = 'code'` and allow league-scoped runtime and `ModFxData` JSON overrides with `float32`,
-  `cbrt`, IEEE-754 double division, and bounded parser depth (358 live-wired formulas across Core, Player, Combat,
+  `cbrt`, IEEE-754 double division, and bounded parser depth (435 live-wired formulas across Core, Player, Combat,
   Monsters, Items, Flasks, Skills, and Game modules).
 - Audited modifier tables (`fx_modifiers`, `fx_aliases`, `fx_per_attribute`, `fx_item_local`, `fx_aura_effects`) and
   league-scoped overlays drive conditional stats, charge scaling, aura effects, aliases, per-attribute stats,
