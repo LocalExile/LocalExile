@@ -536,6 +536,7 @@ public static partial class Game
             a => player.IncomingAilments.Changed = () => { a(); PresentStats(player); });
         On(PlayerStatChangeReaders[(int)PlayerStatChange.ElementalAilments],
             a => player.ElementalAilments.Changed = () => { a(); PresentStats(player); });
+        player.RuleAilments.Changed = () => PresentStats(player);
         return graph;
     }
 

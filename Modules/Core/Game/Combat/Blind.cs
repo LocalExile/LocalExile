@@ -61,6 +61,21 @@ public readonly record struct BlindHitInput(long GlobalChance, long AttackChance
 
 public static partial class Game
 {
+    static readonly RuleTable<Player, GameArea> HostileSmokeBlindAreas = new();
+
+    internal static bool IsPlayerInHostileSmoke(Player player) =>
+        HostileSmokeBlindAreas.TryGetValue(player, out var area) && ReferenceEquals(area, player.Area);
+
+    internal static void SetPlayerInHostileSmoke(Player player, bool inSmoke)
+    {
+        bool was = IsPlayerInHostileSmoke(player);
+        if (was == inSmoke) return;
+        if (inSmoke) HostileSmokeBlindAreas.AddOrUpdate(player, player.Area);
+        else HostileSmokeBlindAreas.Remove(player);
+        MarkPlayerBlind(player);
+        PresentNearby(player);
+    }
+
     static bool BlindImmune(Player player, IReadOnlyDictionary<uint, int>? playerStats = null)
     {
         uint key = Stat.CannotBeBlinded;
@@ -75,7 +90,7 @@ public static partial class Game
         if (player.PlayerLife == 0 && playerStats is null) return value;
         var stats = playerStats ?? StatSourceValues(player);
         bool selfBlinded = player.PlayerLife > 0 && (stats.GetValueOrDefault(Stat.KeystoneBlindMonk) != 0
-            || stats.GetValueOrDefault(Stat.YouAreBlind) != 0);
+            || stats.GetValueOrDefault(Stat.YouAreBlind) != 0 || IsPlayerInHostileSmoke(player));
         if ((value.Less > 0 || selfBlinded) && BlindImmune(player, stats))
             return state.PlayerBlind.Read(now, true);
         return selfBlinded && value.Less <= 20 ? (20, double.PositiveInfinity) : value;
@@ -250,7 +265,12 @@ public static partial class Game
             foreach (var (until, _) in player.StandingRampageWorld!.Blinds.Values)
                 if (until > now) next = Math.Min(next, until);
         if (next > now && double.IsFinite(next)) PresentIn(player, next - now + 1e-6);
-        bool work = state.PlayerBlind.Read(now).Less > 0 || state.PlayerBlind.Sent.Less > 0 || state.Targets.Count > 0
+        bool selfOrSmokeBlind = player.PlayerLife > 0 && (IsPlayerInHostileSmoke(player)
+            || (snapshot ?? player.StatSourcesCache?.Sources) is { } cachedSources
+                && (cachedSources.GetValueOrDefault(Stat.KeystoneBlindMonk) != 0
+                    || cachedSources.GetValueOrDefault(Stat.YouAreBlind) != 0));
+        bool work = state.PlayerBlind.Read(now).Less > 0 || state.PlayerBlind.Sent.Less > 0
+            || state.PlayerBlind.SentOwn.Less > 0 || selfOrSmokeBlind || state.Targets.Count > 0
             || player.RetiredResourceBuffs.Count > 0 || hasFlaskBlind || hasAuraBlind || hasAegisBlind || hasRampageBlind;
         if (!work) return null;
         var playerStats = snapshot ?? PlayerStatValues(player); // One fresh snapshot for the whole publication pass, at the gate.
@@ -266,18 +286,24 @@ public static partial class Game
         player.RetiredResourceBuffs.Clear();
         void Present(uint actor, TimedBlind blind, (int Less, double Until) value, bool immune, bool isPlayer)
         {
-            var own = blind.Read(now, immune);
+            var own = isPlayer ? value : blind.Read(now, immune);
             bool ownChanged = own != blind.SentOwn, mergedChanged = value != blind.Sent;
             if (!ownChanged && !mergedChanged) return;
             // A weaker source renewed under stronger smoke still owns a new native duration.
             if (ownChanged)
             {
                 blind.Buff = (ushort)(own.Less > 0 ? 1 : 0);
-                if (own.Less > 0) player.Area.Buffs.Set(actor, new(179, player.Id, U68: Buff.Seconds(own.Until - now)));
+                if (own.Less > 0)
+                    player.Area.Buffs.Set(actor, new(179, player.Id,
+                        U68: double.IsFinite(own.Until) ? Buff.Seconds(own.Until - now) : null));
                 else player.Area.Buffs.Clear(actor, 179, player.Id);
                 blind.SentOwn = own;
             }
-            if (mergedChanged) SetStats(player, actor, [(973u, value.Less > 0 ? 1 : 0), (15023u, -value.Less), (15024u, -value.Less)]);
+            if (mergedChanged)
+            {
+                int penalty = isPlayer ? EffectiveBlindPenalty(value.Less, playerStats) : value.Less;
+                SetStats(player, actor, [(973u, value.Less > 0 ? 1 : 0), (15023u, -penalty), (15024u, -penalty)]);
+            }
             if (isPlayer) bytes.AddRange(PlayerStatsOffFrames(player));
             blind.Sent = value;
         }

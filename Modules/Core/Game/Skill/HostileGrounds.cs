@@ -361,7 +361,7 @@ public static partial class Game
         var holders = GroundHolders.GetValue(player, _ => []);
         EncounterGrounds.TryGetValue(player.Instance, out var shared);
         if ((grounds is null || grounds.IsEmpty) && shared is not { IsEmpty: false } && holders.Count == 0 && !player.InCausticCloud
-            && !HasGroundContact(player, GroundContactSource.MonsterSkill)) return;
+            && !IsPlayerInHostileSmoke(player) && !HasGroundContact(player, GroundContactSource.MonsterSkill)) return;
         Dictionary<ushort, MonsterPlacedObjects.Ground?> standing = [];
         List<(uint Id, uint Life)>? peerLifeUpdates = null;
         await SendWorldBatch(player, [], admission =>
@@ -400,8 +400,10 @@ public static partial class Game
                 || player.ElementalAilments.IsProtected(PlayerElementalAilments.Kind.Shock, now) ? lightningRow : (ushort)0;
             ushort desecrationRow = GroundTypes.GetValueOrDefault("Desecration").Buff;
             ushort desecrationBuff = exposed && DynamicScalingStats.UnaffectedByDesecratedGround(player) ? desecrationRow : (ushort)0;
+            ushort smokeRow = GroundTypes.GetValueOrDefault("Smoke").Buff;
             var contact = GroundContact.None;
             bool inCaustic = false;
+            bool inSmoke = false;
             List<MonsterPlacedObjects.Ground>? consecrated = null;
             foreach (ushort row in holders.Keys) standing[row] = null;
             if (shared is not null)
@@ -423,6 +425,9 @@ public static partial class Game
                 if (iceRow != 0 && ground.BuffRow == iceRow) contact |= GroundContact.Chilled;
                 if (lightningRow != 0 && ground.BuffRow == lightningRow) contact |= GroundContact.Shocked;
                 if (causticRow != 0 && ground.BuffRow == causticRow) inCaustic = true;
+                // GroundEffectTypes.Smoke maps to invisible generic_buff_aura (1521); route hostile smoke through Blind
+                // so the player gets both the 20% accuracy/evasion penalty and the visible Blinded icon (row 179).
+                if (smokeRow != 0 && ground.BuffRow == smokeRow) { inSmoke = true; continue; }
                 if (fireBuff != 0 && ground.BuffRow == fireBuff
                     || iceBuff != 0 && ground.BuffRow == iceBuff
                     || lightningBuff != 0 && ground.BuffRow == lightningBuff
@@ -450,6 +455,7 @@ public static partial class Game
             player.OnBurningGround = onBurning;
             SetGroundContact(player, GroundContactSource.MonsterSkill, contact);
             player.InCausticCloud = inCaustic;
+            SetPlayerInHostileSmoke(player, inSmoke);
             if (burningChanged && PlayerStat(player, Stat.MovementSpeedPlusPctWhileOnBurningGround) != 0)
             {
                 MarkPlayerStats(player, PlayerStatStep.Sources);

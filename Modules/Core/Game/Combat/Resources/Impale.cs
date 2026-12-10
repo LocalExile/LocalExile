@@ -220,6 +220,44 @@ public static partial class Game
     {
         public readonly int Epoch = epoch;
         public readonly ImpaleState Stacks = new();
+        public int ShownStacks;
+        public double ShownUntil = double.NegativeInfinity;
+        public GameArea? ShownArea;
+    }
+
+    static void SyncIncomingImpaleBuff(Player player, IncomingImpale state, double now)
+    {
+        bool deadOrChanged = player.Closed || player.LeavingArea || player.PlayerLife == 0
+            || state.Epoch != player.IncomingHitEpoch;
+        var (stacks, until, earliest) = deadOrChanged ? default : state.Stacks.ActivePresentation(now);
+        if (stacks == 0)
+        {
+            if (state.ShownStacks > 0 && ReferenceEquals(state.ShownArea, player.Area))
+                player.Area.Buffs.Clear(player.Id, ImpaledBuffRow, player.Id);
+            state.ShownStacks = 0;
+            state.ShownUntil = double.NegativeInfinity;
+            state.ShownArea = null;
+            IncomingImpales.Remove(player);
+            return;
+        }
+        if (stacks != state.ShownStacks || until != state.ShownUntil || !ReferenceEquals(state.ShownArea, player.Area))
+        {
+            state.ShownStacks = stacks;
+            state.ShownUntil = until;
+            state.ShownArea = player.Area;
+            player.Area.Buffs.Set(player.Id, new(ImpaledBuffRow, player.Id,
+                U68: Buff.Seconds(until - now),
+                Stacks: (ushort)Math.Min(ushort.MaxValue, stacks)));
+        }
+        if (double.IsFinite(earliest) && earliest > now)
+            PresentIn(player, earliest - now + 1e-6);
+    }
+
+    static Task SendIncomingImpale(Player player)
+    {
+        if (IncomingImpales.TryGetValue(player, out var state))
+            SyncIncomingImpaleBuff(player, state, AreaTime(player));
+        return Task.CompletedTask;
     }
 
     static void IncomingImpaleContactLocked(Player player, uint attacker, SpawnedMonster monster, bool attack, double physical, double at,
@@ -231,6 +269,8 @@ public static partial class Game
         IncomingImpales.TryGetValue(player, out var state);
         if (state is not null && state.Epoch != player.IncomingHitEpoch)
         {
+            if (state.ShownStacks > 0 && ReferenceEquals(state.ShownArea, player.Area))
+                player.Area.Buffs.Clear(player.Id, ImpaledBuffRow, player.Id);
             IncomingImpales.Remove(player);
             state = null;
         }
@@ -245,7 +285,7 @@ public static partial class Game
             stats.GetValueOrDefault(Stat.AvoidImpalePct));
         int limit = source[Stat.MapImpalesOnPlayersDetonateWhenPlayersHaveXImpaleDebuffs];
         double burst = applied && limit > 0 && state.Stacks.Stacks >= limit ? state.Stacks.Consume(at).Reflected : 0;
-        if (state.Stacks.Stacks == 0) IncomingImpales.Remove(player);
+        SyncIncomingImpaleBuff(player, state, at);
 
         if (reflected > 0)
             ApplySelfHitLocked(player, DamagePacket.Of(DamageType.Physical, reflected, reflected), at, reflectedPhysical: true);
