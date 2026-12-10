@@ -80,7 +80,8 @@ public static partial class Game
     /// when killing an ignited enemy, inflicts an equivalent ignite (preserving remaining duration, loot attribution,
     /// and client burning visual) on nearby living hostile enemies within 2 m (20 cells).</summary>
     internal static int IgniteOnKillProliferateLocked(
-        Player player, SpawnedMonster killed, IReadOnlyDictionary<uint, int> playerStats, double now)
+        Player player, SpawnedMonster killed, IReadOnlyDictionary<uint, int> playerStats, double now,
+        List<uint>? deferredIgniteIds = null)
     {
         if (playerStats.GetValueOrDefault(Stat.IgniteXNearbyEnemiesFor4SOnKillingIgnitedEnemy) <= 0) return 0;
         if (!double.IsFinite(now)) return 0;
@@ -102,16 +103,38 @@ public static partial class Game
                 || other.Effects[Stat.CannotBeIgnited] != 0
                 || other.Effects[Stat.BaseCannotBeIgnited] != 0)
                 continue;
-            if (other.Ignites.Add(now, dps, duration, loot))
+            if (other.Ignites.Add(now, dps, duration, loot, spreadOwner: player))
             {
                 other.LastHitBy ??= player;
-                player.Area.ActiveIgniteMonsters.Add(mid);
+                if (deferredIgniteIds is not null) deferredIgniteIds.Add(mid);
+                else player.Area.ActiveIgniteMonsters.Add(mid);
                 InflictedLocked(player, other, AilmentType.Ignite, other.Ignites.Until);
                 ShowDotBuffLocked(player, mid, other.Ignites, IgnitedBuffRow, now);
                 ignited++;
             }
         }
         return ignited;
+    }
+
+    internal static int TryProliferateIgniteOnDotKillLocked(
+        Player runner, Player? owner, SpawnedMonster killed, double now)
+    {
+        List<uint>? deferred = null;
+        return TryProliferateIgniteOnDotKillLocked(runner, owner, killed, now, deferActiveSetAdd: false, ref deferred);
+    }
+
+    internal static int TryProliferateIgniteOnDotKillLocked(
+        Player runner, Player? owner, SpawnedMonster killed, double now,
+        bool deferActiveSetAdd, ref List<uint>? deferredIgniteIds)
+    {
+        if (!killed.Hostile || !killed.Ignites.Burning) return 0;
+        var killer = OtherDotKillOwner(runner, killed) ?? owner;
+        if (killer is null || killer.Closed || killer.LeavingArea || !ReferenceEquals(killer.Area, runner.Area))
+            return 0;
+        var stats = PlayerStatValues(killer);
+        if (stats.GetValueOrDefault(Stat.IgniteXNearbyEnemiesFor4SOnKillingIgnitedEnemy) <= 0) return 0;
+        return IgniteOnKillProliferateLocked(killer, killed, stats, now,
+            deferActiveSetAdd ? (deferredIgniteIds ??= []) : null);
     }
 
     /// <summary>Badge of the Brotherhood (<c>lose_a_frenzy_charge_on_travel_skill_use_%_chance</c>): when the player
@@ -146,19 +169,28 @@ public static partial class Game
         return stats.GetValueOrDefault(Stat.KilledMonsterDroppedItemRarityPlusPctOnCrit);
     }
 
+    internal static bool HasAnyUniqueCurseOnHitPct(IReadOnlyDictionary<uint, int> stats)
+    {
+        for (int i = 0; i < UniqueCurseOnHitPctTable.Length; i++)
+            if (stats.GetValueOrDefault(UniqueCurseOnHitPctTable[i].Stat) > 0) return true;
+        return false;
+    }
+
     /// <summary>Dreadarc (<c>curse_on_hit_%_flammability</c>) and other unconsumed <c>curse_on_hit_%_*</c> unique hex
     /// stats: rolls each present hex chance on hit and applies a level 1 hex through the normal curse limit.</summary>
     internal static int ApplyUniqueCurseOnHitPctLocked(
         Player player, SpawnedMonster target, IReadOnlyDictionary<uint, int> hitStats, double now, Random? random = null)
     {
         if (target.Dead || target.Life == 0 || !double.IsFinite(now)) return 0;
-        var rng = random ?? AreaRng(player);
+        if (FrameStatsOf.TryGetValue(player, out var frame) && ReferenceEquals(frame.NoUniqueCurseOnHitPctFor, hitStats))
+            return 0;
+        Random? rng = random;
         int applied = 0;
         for (int i = 0; i < UniqueCurseOnHitPctTable.Length; i++)
         {
             var (stat, effect) = UniqueCurseOnHitPctTable[i];
             int chance = hitStats.GetValueOrDefault(stat);
-            if (chance <= 0 || !RandomRolls.Chance(chance, 100, rng)) continue;
+            if (chance <= 0 || !RandomRolls.Chance(chance, 100, rng ??= AreaRng(player))) continue;
             ApplyItemCurseLocked(player, target, effect, 1, now, hitStats);
             applied++;
         }
@@ -218,7 +250,7 @@ public static partial class Game
         if (baseRadius <= 0 || durationMs <= 0) return false;
         double seconds = durationMs / 1000.0;
         if (!double.IsFinite(seconds) || seconds <= 0) return false;
-        double aoeFactor = Math.Sqrt(Math.Max(0.1, 1.0 + stats.GetValueOrDefault(Stat.BaseSkillAreaOfEffectPlusPct) / 100.0));
+        double aoeFactor = Math.Sqrt(Math.Max(0.1, 1.0 + stats.GetValueOrDefault(Stat.SkillAreaOfEffectPlusPct) / 100.0));
         double radius = double.IsFinite(aoeFactor) ? Math.Max(1.0, baseRadius * aoeFactor) : baseRadius;
 
         var at = player.Walk.Position(now);

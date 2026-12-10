@@ -468,6 +468,8 @@ public static partial class Game
             if (player.Closed || player.LeavingArea || activeSet.Count == 0) return;
             double now = ProjectileWorldTime(player);
             List<uint>? done = null;
+            List<uint>? proliferatedIgnites = null;
+            bool deferIgniteAdd = ReferenceEquals(activeSet, player.Area.ActiveIgniteMonsters);
             foreach (uint id in activeSet)
             {
                 if (!player.Area.Monsters.TryGetValue(id, out var m)) { (done ??= []).Add(id); continue; }
@@ -514,10 +516,7 @@ public static partial class Game
                     if (owner is not null) CollectVaalSoulAtDeathLocked(owner, m);
                     EndDot(player, id, ref set.Buff, set.BuffSource);
                     RecordDegenLoot(player.Area, m, set.DamageLoot is null ? now : set.DamageLootAt, set.DamageLoot);
-                    if (ReferenceEquals(set, m.Ignites) && owner is not null && m.Hostile
-                        && (owner.StatSourcesCache?.Sources is not { } cached
-                            || cached.GetValueOrDefault(Stat.IgniteXNearbyEnemiesFor4SOnKillingIgnitedEnemy) > 0))
-                        IgniteOnKillProliferateLocked(owner, m, CharacterPlayerStats(owner), now);
+                    TryProliferateIgniteOnDotKillLocked(player, owner, m, now, deferIgniteAdd, ref proliferatedIgnites);
                     set.Clear(burnt: true);
                     (done ??= []).Add(id);
                 }
@@ -526,6 +525,8 @@ public static partial class Game
                 if (stageStarts) CommitBossStage(player, id, m, now);
             }
             if (done is not null) foreach (uint id in done) activeSet.Remove(id);
+            if (proliferatedIgnites is not null)
+                foreach (uint id in proliferatedIgnites) player.Area.ActiveIgniteMonsters.Add(id);
         }
         foreach (var (id, m, life, damage, unowned) in hits)
         {

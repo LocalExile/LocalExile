@@ -249,14 +249,14 @@ public sealed class MonsterIgnites
                 double dps = Effective(ignite);
                 if (dps <= strongest) continue;
                 strongest = dps;
-                spreadOwner = ignite.Proliferated ? ignite.SpreadOwner : null;
+                spreadOwner = ignite.Proliferated || ignite.Spread == 0 ? ignite.SpreadOwner : null;
             }
             return strongest;
         }
         double total = 0;
         foreach (var ignite in live.OrderByDescending(Effective).Take(limit))
         {
-            if (total == 0 && ignite.Proliferated) spreadOwner = ignite.SpreadOwner;
+            if (total == 0 && (ignite.Proliferated || ignite.Spread == 0)) spreadOwner = ignite.SpreadOwner;
             total += Effective(ignite);
         }
         return total;
@@ -426,7 +426,7 @@ public sealed class MonsterIgnites
         var (min, max) = critical ? (settings.CriticalMin, settings.CriticalMax) : (settings.Min, settings.Max);
         perSecond = min + (Math.Max(min, max) - min) * random.NextDouble();
         return Add(now, perSecond, settings.Seconds, settings.Aggravated, settings.Spread, damageTakenPct,
-            settings.Stacks, settings.Loot, spreadOwner, malediction);
+            settings.Stacks, settings.Loot, settings.Spread > 0 ? spreadOwner : null, malediction);
     }
 
     /// <summary>An ignite already worked out (its chance rolled, its damage and duration final). True when added.</summary>
@@ -447,7 +447,10 @@ public sealed class MonsterIgnites
         Add(now, perSecond, seconds, aggravated, spread, damageTakenPct, 1, default, spreadOwner: null, malediction: malediction);
 
     public bool Add(double now, double perSecond, double seconds, KillLootSupport loot) =>
-        Add(now, perSecond, seconds, false, 0, 0, 1, loot);
+        Add(now, perSecond, seconds, loot, spreadOwner: null);
+
+    public bool Add(double now, double perSecond, double seconds, KillLootSupport loot, Player? spreadOwner) =>
+        Add(now, perSecond, seconds, false, 0, 0, 1, loot, spreadOwner, malediction: false);
 
     bool Add(double now, double perSecond, double seconds, bool aggravated, int spread, int damageTakenPct, int concurrentLimit,
         KillLootSupport loot = default, Player? spreadOwner = null, bool malediction = false)
@@ -458,7 +461,7 @@ public sealed class MonsterIgnites
         if (radius > 0) Interlocked.Increment(ref spreadsAdded);
         active.Add(new(now, now + seconds / expiryRate, perSecond, aggravated, radius,
             DamageTakenPct: Math.Max(0, damageTakenPct), ConcurrentLimit: concurrentLimit, Id: ++nextId, Loot: loot,
-            SpreadOwner: radius > 0 ? spreadOwner : null) { Malediction = malediction });
+            SpreadOwner: spreadOwner) { Malediction = malediction });
         hasConcurrentIgnites |= concurrentLimit > 1;
         LastApplied = now;
         return true;
