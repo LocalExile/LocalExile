@@ -315,11 +315,12 @@ public static partial class Game
 
         if ((statNames is null || statNames.Count == 0) && uniqueName is null && modIds is null) return [];
 
+        var claimed = EffectRules.FastFor(league).ClaimedRuleIds;
         var matched = new List<GameDataStore.FxRuleRow>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var row in raw)
         {
-            if (row.Status == "not built" || seen.Contains(row.Id)) continue;
+            if (row.Status == "not built" || seen.Contains(row.Id) || claimed.Contains(row.Id) || FxRules.IsMonsterRuleRow(row)) continue;
             bool hit = false;
             foreach (var (kind, key) in row.Sources)
             {

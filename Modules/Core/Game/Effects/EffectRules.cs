@@ -657,6 +657,8 @@ public static partial class EffectRules
                     _ = FxRules.AreaGrants([row], (_, why) => reason ??= why);
                 else if (FxRules.IsMonsterRuleRow(row))
                     _ = FxRules.MonsterRules([row], (_, why) => reason ??= why);
+                else if (FxRules.IsBundleOnlyRuleRow(row))
+                    _ = FxRules.CompileProjectedMonsterRules([row], "validate", (_, why) => reason ??= why);
                 else
                 {
                     foreach (var compiled in FxRules.Compile([row], null, vocabulary, (_, why) => reason ??= why))
@@ -701,6 +703,7 @@ public static partial class EffectRules
 
     /// <summary>Raw effective <c>fx_rules</c> rows for <paramref name="league"/> (base rows plus active overlays).</summary>
     public static IReadOnlyList<GameDataStore.FxRuleRow> RawRulesFor(LeagueRuntime? league = null) => Current(league).RawRows;
+    internal static object CacheKeyFor(LeagueRuntime? league) => Current(league);
 
     /// <summary>All currently compiled general effect rules (including mod additions).</summary>
     public static IReadOnlyList<Rule> GetRules() => Current().Rules;

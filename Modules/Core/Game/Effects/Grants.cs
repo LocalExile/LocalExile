@@ -396,6 +396,7 @@ public static partial class Game
                     foreach (var (id, monster) in grant.MinionGiven)
                     {
                         if (wantedIds.Contains(id)) continue;
+                        DetachProjectedBundleRules(monster, grant.Key);
                         if (!monster.Dead && monster.TemporaryStats.ContainsKey(grant.Key))
                             ChangeGrantLocked(player, id, monster, grant.Key, null, grant.Shows);
                         (remove ??= []).Add(id);
@@ -513,7 +514,7 @@ public static partial class Game
         else
         {
             m.SetTemporaryStats(key, stats);
-            AttachProjectedBundleRules(m, key, bundle, LeagueFor(player));
+            AttachProjectedBundleRules(player.Area, m, key, bundle, LeagueFor(player));
         }
         if (was is null) return;
         follows!.Value = true;
