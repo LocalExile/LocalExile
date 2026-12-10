@@ -1083,9 +1083,8 @@ public sealed class BreachEncounter
     /// The wave members due by now: the measured per-second curve (<see cref="WaveRates"/>) integrated to the age, at
     /// most <see cref="MaxWavePerTick"/> a tick. Each draw is a whole pack of the Breach packs (their members, counts and
     /// bosses as the area's packs place them), at the area's monster level with the Breach life scaling, around a cell
-    /// on the outward-moving <see cref="WaveBand"/> around the Breach that its cell walks to. Rares carry their minimap
-    /// icon (<see cref="Marked"/>). The members are created transitioned:
-    /// every Breach variety inherits BrequelMonster.ot, whose create_untransitioned removes collision and rendering.
+    /// on the outward-moving <see cref="WaveBand"/> around the Breach that its cell walks to. The members are created
+    /// transitioned: every Breach variety inherits BrequelMonster.ot, whose create_untransitioned removes collision and rendering.
     /// </summary>
     static async Task SpawnWave(Player runner, Encounter encounter, Breach breach, BreachAtlas atlas, double now)
     {
@@ -1140,8 +1139,7 @@ public sealed class BreachEncounter
                 foreach (var spawn in spawns)
                 {
                     if (Monsters.Find(spawn.Variety.ToString()) is not { Supported: true } variety) continue;
-                    var risen = spawn.Rarity == MonsterRarity.Rare ? Marked(variety) : Risen(variety);
-                    uint id = await SpawnMonster(runner, risen, level, spawn.Rarity, spawn.X, spawn.Y,
+                    uint id = await SpawnMonster(runner, Risen(variety), level, spawn.Rarity, spawn.X, spawn.Y,
                         alone: false, extraMods: extra, bulk: true);
                     if (id == 0) continue;
                     breach.Monsters.Add(id);
@@ -1158,9 +1156,10 @@ public sealed class BreachEncounter
 
     static readonly ConditionalWeakTable<MonsterCatalog.Variety, MonsterCatalog.Variety> MarkedVarieties = new();
 
-    /// <summary>A Breach rare (and a Fortress hunter): risen, with its minimap icon from birth (BrequelMonster.ot:
-    /// on_or_create_state_minimap_icon_1 = ShowMinimapIcon), as retail marks Breach rares on the minimap (the user's
-    /// retail observation). Baked into the create, so no separate update can miss it.</summary>
+    /// <summary>A stabilised Breach's rare (and a Fortress hunter): risen, with its minimap icon from birth
+    /// (BrequelMonster.ot: on_or_create_state_minimap_icon_1 = ShowMinimapIcon). Retail creates only those 4 rares with
+    /// minimap_icon 1; wave members, elites included, get 0 (a 3.30 capture). Baked into the create, so no separate
+    /// update can miss it.</summary>
     internal static MonsterCatalog.Variety Marked(MonsterCatalog.Variety variety) =>
         MarkedVarieties.GetValue(variety, v => Risen(v) with
         {

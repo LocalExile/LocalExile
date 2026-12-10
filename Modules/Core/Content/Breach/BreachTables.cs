@@ -93,22 +93,25 @@ public static class BreachTables
     /// and closing lines shrink the ring over an ExpandingRadius duration of 5.0). The 2.666 s end clip cut it short.</summary>
     public const double RemoveAfter = 5.0;
 
-    /// <summary>How far out the wave reaches at the full ring (cells): the retail 3.30 capture 201228's furthest member
-    /// stood 300 cells from the hand [capture]. That player's atlas radius passives are unknown, so the spawn code scales
-    /// it down linearly with a smaller ring (200 at the smallest) and never past it (ESTIMATED).</summary>
-    public const double WaveReach = 300;
+    /// <summary>How far out the wave reaches at the full ring (cells): retail 3.30 captures' furthest members stood 300
+    /// (201228) and 315 (153705) cells from the hand [capture]; 320 fits the latter's medians. Those players' atlas radius
+    /// passives are unknown, so the spawn code scales it down linearly with a smaller ring (2/3 at the smallest) and never
+    /// past it (ESTIMATED).</summary>
+    public const double WaveReach = 320;
 
     /// <summary>The ring of ground the wave spawns on <paramref name="age"/> seconds after the touch (cells from the hand),
     /// out to <paramref name="reach"/>. It moves outward and never comes back, so ground already covered does not refill (except
-    /// where the band has no open ground, small or narrow maps, see SpawnWave):
-    /// the retail 3.30 capture 201228's members, measured from the hand whatever the player's position, stood 27-65 cells
-    /// out at 0 s, 100-141 at 2 s, 132-168 at 4 s, 193-240 at 10 s and 205-300 from 17 s on [capture]. Fit: outer edge
-    /// reach × (1 - 0.78 e^(-age/7)), inner edge 0.4 of it at the touch growing to 3/4 within a few seconds.</summary>
+    /// where the band has no open ground, small or narrow maps, see SpawnWave). Retail 3.30 members' first creates, measured
+    /// from the hand whatever the player's position or kills [capture]: 201228 stood 27-65 cells out at 0 s, 100-141 at
+    /// 2 s, 193-240 at 10 s and 205-300 from 17 s on; 153705 (3 Breaches) had medians 62-90 at 0-2 s, 121 at 2-4 s, 186-200
+    /// at 8-10 s, 239-242 at 14-16 s, 278-294 at 22-24 s, 280-312 later, and no member under ~120 cells after 4 s. Fit to
+    /// 153705's medians (rms 9 cells): outer edge reach × (1 - 0.78 e^(-age/10)), inner edge 0.45 of it at the touch
+    /// growing to 0.8 within a few seconds.</summary>
     public static (double Inner, double Outer) WaveBand(double age, double reach)
     {
         age = Math.Max(0, age);
-        double outer = reach * (1 - 0.78 * Math.Exp(-age / 7));
-        return (outer * (0.75 - 0.35 * Math.Exp(-age / 2)), outer);
+        double outer = reach * (1 - 0.78 * Math.Exp(-age / 10));
+        return (outer * (0.8 - 0.35 * Math.Exp(-age / 2)), outer);
     }
 
     /// <summary>How many members one tick spawns at most: 16.</summary>
