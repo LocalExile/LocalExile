@@ -2539,6 +2539,9 @@ public static partial class Game
             CurrencyEffects.OrbOfBinding => ItemsFor(player).ByHash(target.TypeHash) is { } bindingType
                 ? CurrencyEffects.Binding(target, bindingType, RollsFor(player), ItemsFor(player).Requirements(bindingType), random, ItemsFor(player).Mods)
                 : null,
+            CurrencyEffects.OrbOfRemembrance => ItemsFor(player).ByHash(target.TypeHash) is { } remembranceType
+                ? CurrencyEffects.Remembrance(target, remembranceType, random)
+                : null,
             _ when type is not null && InfluencedItems.ExaltedOrbs.TryGetValue(type.Id, out var exaltInfluence) =>
                 InfluencedItems.Exalt(ItemsFor(player), RollsFor(player), target, exaltInfluence, random),
             _ when CurrencyEffects.TaintedIds.Contains(type!.Id) => ItemsFor(player).ByHash(target.TypeHash) is { } taintedType
@@ -2755,6 +2758,16 @@ public static partial class Game
             string? refusedAction = type is not null ? ItemsFor(player).CurrencyAction(type) : null;
             if (type?.Id == VaalCorruption.VolatileOrb && target.Item.Rarity != ItemRarity.Unique)
                 await SendItemError(player, ItemErrorTargetNotUnique);
+            else if (type?.Id == CurrencyEffects.OrbOfRemembrance || refusedAction == "apply_zana_influence")
+            {
+                if (ItemsFor(player).ByHash(target.Item.TypeHash) is not { } remType
+                    || !(remType.CanUpgradeRarity || remType.Components.Contains("Weapon") || remType.Components.Contains("Armour")
+                        || remType.Class is "Amulet" or "Ring" or "Belt" or "Quiver")
+                    || !target.Item.Components.Contains("Mods"))
+                    await SendItemError(player, ItemErrorWrongBaseType);
+                else if (target.Item.Rarity != ItemRarity.Normal)
+                    await SendItemError(player, ItemErrorTargetNotNormal);
+            }
             if (type?.Id is CurrencyEffects.OrbOfFusing or CurrencyEffects.JewellersOrb or CurrencyEffects.TaintedJewellersOrb
                 || refusedAction is "reroll_socket_links" or "reroll_socket_numbers")
             {
@@ -2791,6 +2804,7 @@ public static partial class Game
         if (type.Id == CurrencyEffects.FacetorsLens)
             await CheckGemLevelAchievements(player, identified.Item, ItemsFor(player).GemLevel(identified.Item));
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {type!.Name} ({used.Id}) on item {target.Id}: " + (type.Id == CurrencyEffects.SacredOrb ? $"defence base roll {target.Item.DefenceBaseRoll} -> {identified.Item.DefenceBaseRoll}"
+            : type.Id == CurrencyEffects.OrbOfRemembrance ? $"memory strands {target.Item.MemoryStrands} -> {identified.Item.MemoryStrands}"
             : isEssence || type.Id is Wisdom or FlaskEnchantments.Enkindling or FlaskEnchantments.Instilling or CurrencyEffects.OrbOfAlchemy or CurrencyEffects.ChaosOrb or CurrencyEffects.DivineOrb or CurrencyEffects.BlessedOrb or CurrencyEffects.OrbOfScouring or CurrencyEffects.OrbOfTransmutation or CurrencyEffects.OrbOfAlteration or CurrencyEffects.OrbOfAugmentation or CurrencyEffects.RegalOrb or CurrencyEffects.ExaltedOrb or CurrencyEffects.OrbOfAnnulment or CurrencyEffects.AncientOrb or CurrencyEffects.ArmourersScrap or CurrencyEffects.BlacksmithsWhetstone or CurrencyEffects.OrbOfChance or CurrencyEffects.VaalOrb or VaalCorruption.AltarCorrupt or VaalCorruption.TempleCorrupt or VaalCorruption.TempleGemCorrupt or VaalCorruption.DjinnOrb or VaalCorruption.VolatileOrb or CurrencyEffects.GlassblowersBauble or CurrencyEffects.GemcuttersPrism or CurrencyEffects.FracturingOrb or CurrencyEffects.LesserEldritchIchor or CurrencyEffects.GreaterEldritchIchor or CurrencyEffects.GrandEldritchIchor or CurrencyEffects.ExceptionalEldritchIchor or CurrencyEffects.LesserEldritchEmber or CurrencyEffects.GreaterEldritchEmber or CurrencyEffects.GrandEldritchEmber or CurrencyEffects.ExceptionalEldritchEmber
                 || InfluencedItems.ExaltedOrbs.ContainsKey(type.Id)
             ? string.Join("; ", identified.Item.Mods.Select(ItemsFor(player).Mods.Describe))
@@ -2852,10 +2866,13 @@ public static partial class Game
     }
 
     // ClientStrings row 1211 ItemErrorTargetNotIdentified ("Target is not identified."), row 1229 ItemErrorSocketsNotEmpty
-    // ("Item's Sockets are not empty."), and row 1230 ItemErrorItemAlreadyFullyLinked (the error code is row + 1).
+    // ("Item's Sockets are not empty."), row 1230 ItemErrorItemAlreadyFullyLinked, row 1233 ItemErrorTargetNotNormal,
+    // and row 1265 ItemErrorWrongBaseType (the error code is row + 1).
     const ushort ItemErrorTargetNotIdentified = 0x04BC;
     const ushort ItemErrorSocketsNotEmpty = 0x04CE;
     const ushort ItemErrorItemAlreadyFullyLinked = 0x04CF;
+    const ushort ItemErrorTargetNotNormal = 0x04D2;
+    const ushort ItemErrorWrongBaseType = 0x04F2;
     // ClientStrings row 2426 ItemErrorTargetNotUnique ("Target is not Unique."), row 4560 ItemErrorCannotApplyToVestigialItem.
     const ushort ItemErrorTargetNotUnique = 0x097B;
     const ushort ItemErrorCannotApplyToVestigialItem = 0x11D1;

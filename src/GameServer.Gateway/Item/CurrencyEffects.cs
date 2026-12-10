@@ -40,6 +40,10 @@ public static class CurrencyEffects
     /// one Atlas passive respec point (Game.UseOrbOfUnmaking).</summary>
     public const string OrbOfUnmaking = "Metadata/Items/Currency/CurrencyAtlasPassiveRefund";
 
+    /// <summary>Orb of Remembrance (CurrencyItems Action apply_zana_influence): randomises the number of Memory Strands
+    /// (10–100) on a normal equipment item.</summary>
+    public const string OrbOfRemembrance = "Metadata/Items/Currency/CurrencyAddZanaInfluence";
+
     /// <summary>Eldritch Chaos Orb, the documented LocalExile rule: a Chaos Orb (all unprotected explicit affixes
     /// rerolled, new tiers and values) on a rare item that carries an Eldritch implicit; the implicit stays. Only the
     /// dominant influence's side is rerolled (Exarch: prefixes, Eater: suffixes; the CurrencyItems text); equal tiers or
@@ -411,7 +415,7 @@ public static class CurrencyEffects
     public static Item? Remembrance(Item item, ItemCatalog.BaseType type, Random random) =>
         item.Rarity == ItemRarity.Normal && !item.Corrupted && !item.Mirrored && !type.Unmodifiable
         && item.Components.Contains("Mods")
-        && (type.Components.Contains("Weapon") || type.Components.Contains("Armour")
+        && (type.CanUpgradeRarity || type.Components.Contains("Weapon") || type.Components.Contains("Armour")
             || type.Class is "Amulet" or "Ring" or "Belt" or "Quiver")
             ? item with { MemoryStrands = RollRemembranceStrands(random) } : null;
 
@@ -437,7 +441,7 @@ public static class CurrencyEffects
             or FoulbornOrbOfAugmentation or FoulbornRegalOrb or FoulbornExaltedOrb
             or ArmourersScrap or SacredOrb or BlacksmithsWhetstone or OrbOfChance or VaalOrb or GlassblowersBauble
             or GemcuttersPrism or FacetorsLens or FracturingOrb or CartographersChisel or EldritchChaosOrb or EldritchExaltedOrb
-            or EldritchAnnulmentOrb or OrbOfBinding or OrbOfUnmaking or OrbOfConflict or OrbOfDominance
+            or EldritchAnnulmentOrb or OrbOfBinding or OrbOfUnmaking or OrbOfRemembrance or OrbOfConflict or OrbOfDominance
             or TaintedChaosOrb or TaintedExaltedOrb or TaintedChromaticOrb or TaintedOrbOfFusing or TaintedJewellersOrb
             or TaintedArmourersScrap or TaintedBlacksmithsWhetstone or TaintedCatalyst
             or LesserEldritchIchor or GreaterEldritchIchor or GrandEldritchIchor or ExceptionalEldritchIchor
