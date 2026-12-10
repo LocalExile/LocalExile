@@ -922,7 +922,9 @@ public static partial class Game
         }
         int tauntedTaken = StepPlayerTauntLocked(player, id, m, now, counts);
         PresentTimedIntimidateLocked(player.Area, id, m, now, counts);
-        Timed(ref m.UnnervedUntil, ref m.UnnerveShownUntil, ref m.UnnerveBuff, UnnervedBuffRow, null);
+        double unnerveUntil = Math.Max(m.UnnervedUntil, m.HasCurses ? m.Curses.UnnerveUntil(now) : double.NegativeInfinity);
+        if (!Timed(ref unnerveUntil, ref m.UnnerveShownUntil, ref m.UnnerveBuff, UnnervedBuffRow, null))
+            m.UnnervedUntil = double.NegativeInfinity;
         Timed(ref m.CrushedUntil, ref m.CrushShownUntil, ref m.CrushBuff, CrushedBuffRow, null);
         Timed(ref m.MaimedUntil, ref m.MaimShownUntil, ref m.MaimBuff, MaimedBuffRow, null);
         double hinderUntil = Math.Max(Math.Max(m.HinderedUntil, m.TotemHinderedUntil), BlightHinder(m, now).Until);

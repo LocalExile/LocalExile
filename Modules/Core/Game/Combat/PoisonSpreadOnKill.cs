@@ -131,7 +131,8 @@ public static partial class Game
             if (m.Poisons.Add(now, dps, lasts, default, player))
             {
                 player.Area.ActivePoisonMonsters.Add(mid);
-                InflictedLocked(player, m, AilmentType.Poison, now + lasts / m.RecipientDebuffRate);
+                InflictedLocked(player, m, AilmentType.Poison, now + lasts / m.RecipientDebuffRate,
+                    countAsInflicted: true, playerStats: sources);
                 ShowPoisonBuff(player, mid, m, PoisonBuffToShow(player, m, now));
                 spread++;
             }
