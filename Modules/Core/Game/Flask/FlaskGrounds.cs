@@ -81,6 +81,8 @@ public static partial class Game
             QueueGroundArtLocked(player, FlaskGrounds.Kind.ConsecratedGround, at, radius), enemyTaken)
         {
             AdditionalLingerMs = lingerMs,
+            GrantsShieldRegeneration = playerStats.GetValueOrDefault(Stat.ConsecratedGroundAlliesRecoverEsAsWellAsLifeFromLifeRegeneration) != 0,
+            ShieldRegenerationLingerMs = playerStats.GetValueOrDefault(Stat.YourConsecratedGroundEffectLingersForMsAfterLeavingTheArea),
         };
     }
 
@@ -191,27 +193,30 @@ public static partial class Game
 
     internal static bool OnConsecratedGround(FlaskGrounds.State state, bool alive, IEnumerable<FlaskGrounds.Ground> covering, double now)
     {
-        FlaskGrounds.Coverage coverage = default, curseCoverage = default, enhancedRegenCoverage = default;
+        FlaskGrounds.Coverage coverage = default, curseCoverage = default, enhancedRegenCoverage = default, shieldRegenCoverage = default;
         int enhancedRegen = 0;
         foreach (var ground in covering)
         {
             if (ground.Kind != FlaskGrounds.Kind.ConsecratedGround) continue;
             coverage = CoverWithGround(coverage, ground);
             if (ground.GrantsCurseImmunity) curseCoverage = CoverWithGround(curseCoverage, ground);
+            if (ground.GrantsShieldRegeneration)
+                shieldRegenCoverage = CoverWithGround(shieldRegenCoverage, ground, ground.ShieldRegenerationLingerMs);
             if (ground.LifeRegenerationPerMinutePct > FlaskGrounds.DefaultConsecratedRegenPerMinutePct)
             {
                 enhancedRegenCoverage = CoverWithGround(enhancedRegenCoverage, ground);
                 enhancedRegen = Math.Max(enhancedRegen, ground.LifeRegenerationPerMinutePct);
             }
         }
-        return state.OnConsecrated(alive, now, coverage, curseCoverage, enhancedRegenCoverage, enhancedRegen, ResolveGroundLinger);
+        return state.OnConsecrated(alive, now, coverage, curseCoverage, enhancedRegenCoverage, enhancedRegen,
+            ResolveGroundLinger, shieldRegenCoverage);
     }
 
-    static FlaskGrounds.Coverage CoverWithGround(FlaskGrounds.Coverage coverage, FlaskGrounds.Ground ground)
+    static FlaskGrounds.Coverage CoverWithGround(FlaskGrounds.Coverage coverage, FlaskGrounds.Ground ground, int? lingerMs = null)
     {
-        if (ground.AdditionalLingerMs > 0 && (ground.AdditionalLingerMs > coverage.LingerMs
-            || ground.AdditionalLingerMs == coverage.LingerMs && ground.Ends > coverage.SourceEnds))
-            return new(true, ground.AdditionalLingerMs, ground.Ends);
+        int linger = lingerMs ?? ground.AdditionalLingerMs;
+        if (linger > 0 && (linger > coverage.LingerMs || linger == coverage.LingerMs && ground.Ends > coverage.SourceEnds))
+            return new(true, linger, ground.Ends);
         return coverage with { Inside = true };
     }
 
@@ -248,11 +253,12 @@ public static partial class Game
         var state = player.FlaskGrounds;
         bool wasCurseImmune = state.CurseImmune;
         bool wasChaoticMight = state.ChaoticMight;
+        bool hadShieldRegeneration = state.ShieldRegeneration;
         state.OnConsecrated(alive: false, covered: false, now: AreaTime(player));
         state.OnChaoticMightProfane(alive: false, covered: false, now: AreaTime(player));
         SetGroundChaoticMight(player, active: false);
         bool changed = SetConsecratedGroundBuff(player, on: false);
-        if (!changed && !wasCurseImmune && !wasChaoticMight) return;
+        if (!changed && !wasCurseImmune && !wasChaoticMight && !hadShieldRegeneration) return;
         if (changed && HasOwnConsecratedGroundAccuracy(player)) RecomputePoolsAndSpeed(player);
         if (wasChaoticMight) MarkPlayerStats(player, PlayerStatStep.Sources);
         Automation(player).StatRevision++;
@@ -289,10 +295,15 @@ public static partial class Game
     public static void AdvanceFlaskGrounds(Player player, PlayerUpdatesState updates)
     {
         if (player.FlaskGrounds.Any) _ = FlaskGroundArt;
-        if (!PlayerUpdatesCurrent(player, updates) || player.LeavingArea || player.Paused
-            || !player.FlaskGrounds.Any && !player.FlaskGrounds.ChaoticMight && !AnyAllyHasChaoticMightProfane(player)) return;
+        if (!PlayerUpdatesCurrent(player, updates) || player.LeavingArea || player.Paused) return;
         double now = updates.Schedule.Now(player);
         var state = player.FlaskGrounds;
+        if (!state.Any && !state.ChaoticMight && !AnyAllyHasChaoticMightProfane(player))
+        {
+            if (player.Instance is not null)
+                RefreshConsecratedGroundCoverage(player, state, player.Walk.Position(now), now, player.PlayerLife > 0);
+            return;
+        }
         var pending = Automation(player);
         var endedGrounds = state.Expire(now);
         foreach (var ground in endedGrounds)
@@ -368,10 +379,6 @@ public static partial class Game
                 double.PositiveInfinity, StatSourceValues(player)));
             SyncFlaskGroundZones(player);
         }
-        // A ground placed this step has its members from the next movement update; until then its cells decide.
-        var covering = AreaPlayers(player).Where(owner => !owner.Closed && !owner.LeavingArea)
-            .SelectMany(owner => owner.FlaskGrounds.Grounds.Where(g => g.Kind == FlaskGrounds.Kind.ConsecratedGround
-                && (InZone(owner, owner.Id, FlaskGroundZones, g.Id, player.Id) || g.Covers(here))));
         bool coveredByChaoticMightProfane = false;
         double chaoticMightEnds = double.NegativeInfinity;
         foreach (var owner in AreaPlayers(player))
@@ -394,18 +401,30 @@ public static partial class Game
             pending.StatRevision++;
             PresentStats(player);
         }
+        RefreshConsecratedGroundCoverage(player, state, here, now, alive);
+        state.StopTickerIfIdle();
+    }
+
+    static void RefreshConsecratedGroundCoverage(Player player, FlaskGrounds.State state, (int X, int Y) here,
+        double now, bool alive)
+    {
+        // The cells of a new patch are known before its zone publishes the members.
+        var covering = AreaPlayers(player).Where(owner => !owner.Closed && !owner.LeavingArea)
+            .SelectMany(owner => owner.FlaskGrounds.Grounds.Where(g => g.Kind == FlaskGrounds.Kind.ConsecratedGround
+                && now < g.Ends && (g.SourceAlive?.Invoke(now) ?? true) && g.Covers(here)));
         bool wasCurseImmune = state.CurseImmune;
+        bool hadShieldRegeneration = state.ShieldRegeneration;
         int previousRegen = state.EnhancedLifeRegenerationPerMinutePct;
         bool consecratedChanged = SetConsecratedGroundBuff(player, OnConsecratedGround(state, alive, covering, now));
-        bool regenerationChanged = previousRegen != state.EnhancedLifeRegenerationPerMinutePct;
+        bool regenerationChanged = previousRegen != state.EnhancedLifeRegenerationPerMinutePct
+            || hadShieldRegeneration != state.ShieldRegeneration;
         if (regenerationChanged) MarkPlayerStats(player, PlayerStatStep.UtilityFlasks);
         if (consecratedChanged || regenerationChanged || wasCurseImmune != state.CurseImmune)
         {
-            pending.StatRevision++;
+            Automation(player).StatRevision++;
             if (HasMapHexes(MapModsOf(player)) || consecratedChanged && HasOwnConsecratedGroundAccuracy(player))
                 RecomputePoolsAndSpeed(player);
         }
-        state.StopTickerIfIdle();
     }
 
     // A nearby presentation: grounds placed (PresentNearby), walkers in or out of them, the player still or moving (a stat
