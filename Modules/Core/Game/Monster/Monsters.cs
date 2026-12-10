@@ -1148,6 +1148,7 @@ public static partial class Game
                 EntranceGrace = waitingForBanditChoice || !friendly && (brine && player.Layout.Id == "2_6_15" || player.Layout.Id == Sirus.Area && Sirus.IsActor(variety) || KitavaActFive.IsActor(variety) || KitavaActTen.IsActor(variety) || DepravedTrinity.IsBoss(variety) || VaalOversoul.IsBoss(variety) || DoedreSewers.IsBoss(variety)
                     || player.Layout.Id == SolarisLunaris.Area && (SolarisLunaris.IsBody(variety) || SolarisLunaris.IsCelestial(variety))),
             };
+            if (!friendly && made.LifePhases is null) RestoreChimeraPhases(player, variety, made);
             if (owned is null && MapFinalGasp.Applies(player, rarity, friendly, scripted)) MapFinalGasp.Arm(player, id, made);
             MonsterEmerge.AddLocked(player, id, made, emerge, waits);
             if (player.Area.Monsters.TryGetValue(id, out var added))
@@ -2511,6 +2512,11 @@ public static partial class Game
             await MonsterDirectedAttacks.Run(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
+        if (a.Effect == HydraDoomArrowEffect && m.Variety?.Row == 5176)
+        {
+            await RunHydraDoomArrow(player, id, m, a, action, beamOrigin, beamAim, startedAt, seconds);
+            return false;
+        }
         ushort? actionType = a.Effect is int activeEff ? SkillsFor(player).ActionHash(activeEff) : null;
         if (actionType == ChargedBlastAction && a.Effect is int chargedEffect
             && a.Summon is null && a.Trap is null && a.AreaRadius > 0)
@@ -3119,6 +3125,8 @@ public static partial class Game
                 radius, sequence, pathFrom, reaveFrom)));
 
         if (outcome is not null) await PresentMonsterHit(player, id, outcome);
+        if (a.Effect == MinotaurSlamEffect && player.Layout.Id == MinotaurArea)
+            await StartMinotaurRockfall(player, id, m, a, aim, radius);
         if (a.Aftershock is { } aftershock)
             await PlaceMonsterMarker(player, id, m,
                 a with { Damage = a.Damage.Scale(a.AftershockDamageFactor), AreaRadius = radius, Aftershock = null },
