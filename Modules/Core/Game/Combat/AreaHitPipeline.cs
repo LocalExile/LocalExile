@@ -23,14 +23,39 @@ public static partial class Game
                     : state.Wave ? Math.Max(2, state.Radius)
                     : state.Radius > 0 ? Math.Max(2, state.Radius)
                     : Math.Max(2, HandMeleeSkillReach(state.Player, state.Gem.Effect, state.Hand, state.Context.Sequence, state.SkillStats, state.Weapon));
-                await GameEvents.RunBreakablesHit(state.Player, state.Centre, breakRadius);
-                if (state.Fissure && state.FissureEnd != default)
-                    await CampaignChests.BreakablesAlongSegment(state.Player, state.From, state.FissureEnd, Math.Max(3, state.Radius));
-                else if (state.Wave && state.WaveLength > 0)
-                    await CampaignChests.BreakablesAlongSegment(state.Player, state.From,
-                        ((int)Math.Round(state.From.X + state.WaveDir.X * state.WaveLength),
-                         (int)Math.Round(state.From.Y + state.WaveDir.Y * state.WaveLength)),
-                        Math.Max(4, state.Radius));
+                if (state.Overlay.ScheduledSession is { } scheduled)
+                {
+                    var breakPlayer = state.Player;
+                    var centre = state.Centre;
+                    var from = state.From;
+                    bool fissure = state.Fissure && state.FissureEnd != default;
+                    var fissureEnd = state.FissureEnd;
+                    bool wave = !fissure && state.Wave && state.WaveLength > 0;
+                    var waveEnd = wave
+                        ? ((int)Math.Round(from.X + state.WaveDir.X * state.WaveLength),
+                           (int)Math.Round(from.Y + state.WaveDir.Y * state.WaveLength))
+                        : default;
+                    int segmentRadius = Math.Max(fissure ? 3 : 4, state.Radius);
+                    scheduled.Enqueue(async () =>
+                    {
+                        await GameEvents.RunBreakablesHit(breakPlayer, centre, breakRadius);
+                        if (fissure)
+                            await CampaignChests.BreakablesAlongSegment(breakPlayer, from, fissureEnd, segmentRadius);
+                        else if (wave)
+                            await CampaignChests.BreakablesAlongSegment(breakPlayer, from, waveEnd, segmentRadius);
+                    });
+                }
+                else
+                {
+                    await GameEvents.RunBreakablesHit(state.Player, state.Centre, breakRadius);
+                    if (state.Fissure && state.FissureEnd != default)
+                        await CampaignChests.BreakablesAlongSegment(state.Player, state.From, state.FissureEnd, Math.Max(3, state.Radius));
+                    else if (state.Wave && state.WaveLength > 0)
+                        await CampaignChests.BreakablesAlongSegment(state.Player, state.From,
+                            ((int)Math.Round(state.From.X + state.WaveDir.X * state.WaveLength),
+                             (int)Math.Round(state.From.Y + state.WaveDir.Y * state.WaveLength)),
+                            Math.Max(4, state.Radius));
+                }
             }
 
             // Stage 3-5: Sweep loop (Snapshot -> Hit -> Delivery), settlement & multi-strike chaining

@@ -329,7 +329,7 @@ public static partial class Game
                         DrainInfernalCryDeaths();
                         TickChannelTriggers(Player, this, AreaTime(Player));
                         Runtime.AdvanceTo(Math.Max(Runtime.Now, ProjectileRuntime.Time(AreaTime(Player))));
-                        TickVaalEarthquake(AreaTime(Player));
+                        TickVaalEarthquake(Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond);
                         ReconcileBladestorms();
                         ReconcileTrarthus();
                     }
@@ -1952,6 +1952,7 @@ public static partial class Game
             if (radius is not null && ServerTrace.Projectiles)
                 Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile area object={id} position=({x}, {y})"
                     + $" radius={radius:0.###} art={ao} scale={scale:0.###}");
+            var effectArea = Player.Area;
             var visual = new Visual(id, default);
             Player.TrackProjectileObject(id);
             Create(id, () =>
@@ -1980,6 +1981,21 @@ public static partial class Game
             {
                 if (visual.Ended) return;
                 visual.Ended = true;
+                if (!Active)
+                {
+                    RetireSkillEffectObject(id);
+                    if ((Player.Closed || Player.LeavingArea) && visual.Created)
+                    {
+                        var remove = InstanceProtocol.RemoveObject(id);
+                        effectArea.Objects.RecordDirect(id, remove, AreaDelta.Kind.Remove, Player);
+                        if (effectArea.Driven)
+                        {
+                            if (effectArea.Owned) effectArea.Delta.RemoveSharedObject(id, remove);
+                            else effectArea.Defer(a => a.Delta.RemoveSharedObject(id, remove));
+                        }
+                    }
+                    return;
+                }
                 WorldRecords(id, () =>
                 {
                     Player.UntrackProjectileObject(id);

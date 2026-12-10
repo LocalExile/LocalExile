@@ -21,7 +21,6 @@ public static partial class Game
 
         void Impact((int X, int Y) point, int radius, RetainedAreaAttack attack, Func<bool> current)
         {
-            if (!current()) return;
             var hit = AreaSkillHitStrike(player, skillId, gem, point, point, immediate: true, sequence,
                 actionToken: null, cooldownUse: null, melee: true, damageMore: 1, excludeMonster: 0, critical,
                 channelGeneration: null, targetId: 0, repeat: 0, radiusOverride: radius, once: null, repeatDelay: 0,
@@ -37,9 +36,12 @@ public static partial class Game
         bool Current() => session.Active && player.PlayerLife != 0
             && RetainedVaalPaymentCurrent(player, payment, skillId, gem.Effect);
         var lease = CaptureGemSourceLifetimeLocked(player, skillId, gem.Effect);
-        bool VaalCurrent() => Current() && (lease is null
-            ? SameTriggerSource(admitted, SupportedSkill(player, skillId))
-            : GemSourceLifetimeCurrentLocked(player, skillId, gem.Effect, lease));
+        bool VaalCurrent() => Current()
+            && WeaponRestricted(player, gem.Effect) is null
+            && GemSkillInstanceDisabled(player, gem.Effect, skillId) is null
+            && (lease is null
+                ? SameTriggerSource(admitted, SupportedSkill(player, skillId))
+                : GemSourceLifetimeCurrentLocked(player, skillId, gem.Effect, lease));
         int Own(uint key) => admitted.Stats.GetValueOrDefault(key);
         var caster = CharacterPlayerStats(player);
         double runSeconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration), caster.GetValueOrDefault,
@@ -55,23 +57,26 @@ public static partial class Game
     {
         const ushort VaalEarthquakeBuff = 1155;
         const ushort VaalEarthquakeStationary = 1156;
+        const double VaalEarthquakeStepCooldownSeconds = 0.1;
         const string VaalEarthquakeCrack = "Metadata/Effects/Spells/quake_slam/lod/marker_animations.ao";
         const string VaalEarthquakeAftershock = "Metadata/Effects/Spells/quake_slam/lod/quakeslamshockwave.ao";
 
-        sealed class VaalEarthquakeRun(GameArea area, ushort skill, double until, double delay, int maximum,
-            Func<bool> current, Action<(int X, int Y)> step, Action<(int X, int Y)> aftershock, int radius)
+        sealed class VaalEarthquakeRun(GameArea area, ushort skill, double until, double delay, int remaining,
+            Func<bool> current, Action<(int X, int Y)> step, Action<(int X, int Y)> aftershock, int radius,
+            AnimationClip? runClip)
         {
             public readonly GameArea Area = area;
             public readonly ushort Skill = skill;
             public readonly double Until = until, Delay = delay;
-            public readonly int Maximum = maximum, Radius = radius;
+            public readonly int Radius = radius;
+            public readonly AnimationClip? RunClip = runClip;
             public readonly Func<bool> Current = current;
             public readonly Action<(int X, int Y)> Step = step, Aftershock = aftershock;
             public double Distance, Phase;
-            public int Teleports, Eruptions;
-            public double Loop = .8, Left = .233, Right = .633;
+            public long NextStepAt = long.MinValue;
+            public int Teleports, Remaining = remaining;
             public Action? RemoveCrack;
-            public bool Pending, Walking, BuffsActive;
+            public bool Pending, Walking, WalkingActive, BuffsActive;
         }
 
         VaalEarthquakeRun? vaalEarthquake;
@@ -80,38 +85,60 @@ public static partial class Game
             double duration, int maximum, Func<bool> current, Action<(int X, int Y)> step,
             Action<(int X, int Y)> aftershock, int radius)
         {
-            if (!Active || !current() || maximum <= 0) return;
+            if (!Active || !current()) return;
             ClearVaalEarthquake();
-            var run = new VaalEarthquakeRun(Player.Area, skill, now + duration, delay, maximum, current,
-                step, aftershock, radius)
-            {
-                Distance = Player.Walk.TravelledCells(now),
-                Teleports = Player.Walk.TeleportCount,
-            };
+            long at = Math.Max(Runtime.Now, ProjectileRuntime.Time(now));
+            if (Runtime.Now < at) Runtime.AdvanceTo(at);
+            if (!Active || !current()) return;
+            double runNow = Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
             string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO")
                 ?? SkillsFor(Player).ClassFor(Player.Character.ClassRow).AnimatedObject;
-            var weapon = AnimationWeaponProfileFor(Player);
-            var left = Animations.SkillAnimationEventBounds(ao, weapon, "run", "footstepleft");
-            var right = Animations.SkillAnimationEventBounds(ao, weapon, "run", "footstepright");
-            if (left is { LengthMs: > 0 } l && right is { } r && l.Name == r.Name)
-                (run.Loop, run.Left, run.Right) = (l.LengthMs / 1000d, l.EarliestMs / 1000d, r.EarliestMs / 1000d);
+            var runClip = Animations.RunClip(ao, AnimationWeaponProfileFor(Player));
+            bool walkingActive = duration > 0 && maximum > 0;
+            var run = new VaalEarthquakeRun(Player.Area, skill, runNow + duration, delay, Math.Max(0, maximum), current,
+                step, aftershock, radius, runClip)
+            {
+                Distance = Player.Walk.TravelledCells(runNow),
+                Teleports = Player.Walk.TeleportCount,
+                WalkingActive = walkingActive,
+            };
 
             vaalEarthquake = run;
-            if (duration > 0)
+            if (walkingActive)
             {
                 run.BuffsActive = true;
-                run.Area.Buffs.Set(Player.Id, new(VaalEarthquakeBuff, Player.Id, skill, U68: Buff.Seconds(duration)));
-                run.Area.Buffs.Set(Player.Id, new(VaalEarthquakeStationary, Player.Id, skill, U68: Buff.Seconds(duration)));
+                run.Area.Buffs.Set(Player.Id, new(VaalEarthquakeBuff, Player.Id, skill,
+                    U68: Buff.Seconds(duration), Stacks: (ushort)Math.Min(run.Remaining, ushort.MaxValue), KeepInstance: true));
+                run.Area.Buffs.Set(Player.Id, new(VaalEarthquakeStationary, Player.Id, skill,
+                    U68: Buff.Seconds(duration)));
             }
-            CrackVaalEarthquake(run, point);
+            // The initial slam's ActionStarted already runs client FUN_141be9030 -> FUN_141be91e0 for its crack and
+            // aftershock visuals, and native FUN_141be9390 starts the walking watcher with maximum=9 cracks after it.
+            CrackVaalEarthquake(run, point, runNow, visual: false, countsTowardLimit: false);
         }
 
-        void CrackVaalEarthquake(VaalEarthquakeRun run, (int X, int Y) point)
+        void CrackVaalEarthquake(VaalEarthquakeRun run, (int X, int Y) point, double now, bool visual = true,
+            bool countsTowardLimit = true)
         {
             long delay = ProjectileRuntime.Time(run.Delay);
             run.Pending = true;
-            Effect(point.X, point.Y, VaalEarthquakeCrack, delay, run.Radius,
-                captureRemoval: remove => run.RemoveCrack = remove);
+            if (visual)
+                Effect(point.X, point.Y, VaalEarthquakeCrack, delay, run.Radius,
+                    captureRemoval: remove => run.RemoveCrack = remove);
+            if (countsTowardLimit)
+            {
+                run.Remaining = Math.Max(0, run.Remaining - 1);
+                if (run.Remaining == 0)
+                {
+                    run.WalkingActive = false;
+                    ClearVaalEarthquakeBuffs(run);
+                }
+                else if (run.BuffsActive)
+                {
+                    run.Area.Buffs.Set(Player.Id, new(VaalEarthquakeBuff, Player.Id, run.Skill,
+                        U68: Buff.Seconds(Math.Max(0, run.Until - now)), Stacks: (ushort)Math.Min(run.Remaining, ushort.MaxValue), KeepInstance: true));
+                }
+            }
             Runtime.Schedule(Runtime.Now + delay, () =>
             {
                 if (!ReferenceEquals(vaalEarthquake, run)) return;
@@ -119,9 +146,9 @@ public static partial class Game
                 run.RemoveCrack?.Invoke();
                 run.RemoveCrack = null;
                 if (!run.Current()) { ClearVaalEarthquake(); return; }
-                Effect(point.X, point.Y, VaalEarthquakeAftershock, ProjectileRuntime.Time(.26), run.Radius);
+                if (visual) Effect(point.X, point.Y, VaalEarthquakeAftershock, ProjectileRuntime.Time(.26), run.Radius);
                 run.Aftershock(point);
-                if (++run.Eruptions >= run.Maximum) ClearVaalEarthquake();
+                if (ReferenceEquals(vaalEarthquake, run) && !run.WalkingActive) ClearVaalEarthquake();
             });
         }
 
@@ -129,8 +156,10 @@ public static partial class Game
         {
             if (vaalEarthquake is not { } run) return;
             if (!run.Current()) { ClearVaalEarthquake(); return; }
+            if (!run.WalkingActive) return;
             if (now >= run.Until)
             {
+                run.WalkingActive = false;
                 ClearVaalEarthquakeBuffs(run);
                 if (!run.Pending) ClearVaalEarthquake();
                 return;
@@ -147,29 +176,32 @@ public static partial class Game
                 return;
             }
 
-            bool walking = now < Player.Walk.ArrivesAt && Player.Walk.Speed > 0;
+            bool channelling = Player.ChannelSkill != 0;
+            bool walking = Player.Walk.Moving(now) && Player.Walk.Speed > 0 && !channelling;
             if (walking != run.Walking)
             {
                 run.Walking = walking;
                 if (walking) run.Area.Buffs.Clear(Player.Id, VaalEarthquakeStationary, Player.Id);
                 else run.Area.Buffs.Set(Player.Id, new(VaalEarthquakeStationary, Player.Id, run.Skill,
-                    U68: Buff.Seconds(run.Until - now)));
+                    U68: Buff.Seconds(Math.Max(0, run.Until - now))));
+            }
+            if (channelling)
+            {
+                run.Phase = 0;
+                return;
             }
 
             double before = run.Phase;
             double after = before + walked / WalkSpeed;
             run.Phase = walking ? after : 0;
-            int Count(double phase) => (int)(Math.Floor((after - phase) / run.Loop)
-                - Math.Floor((before - phase) / run.Loop));
-            int steps = Count(run.Left) + Count(run.Right);
-            if (steps == 0 || PlayerActionBlocked(Player, now, now)) return;
+            int steps = PassiveGrantedSkills.Footsteps(before, after, run.RunClip);
+            if (steps == 0 || PlayerActionBlocked(Player, now, now) || Runtime.Now < run.NextStepAt) return;
 
+            run.NextStepAt = Runtime.Now + ProjectileRuntime.Time(VaalEarthquakeStepCooldownSeconds);
             var point = Player.Walk.Position(now);
-            for (int i = 0; i < steps && run.Current(); i++)
-            {
-                run.Step(point);
-                if (!run.Pending) CrackVaalEarthquake(run, point);
-            }
+            run.Step(point);
+            if (ReferenceEquals(vaalEarthquake, run) && run.WalkingActive && !run.Pending && run.Current())
+                CrackVaalEarthquake(run, point, now, visual: true, countsTowardLimit: true);
         }
 
         void ClearVaalEarthquakeBuffs(VaalEarthquakeRun run)
