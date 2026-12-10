@@ -161,8 +161,9 @@ public static class BreachTables
         return (from, from / CloseSpeed);
     }
 
-    /// <summary>How long the held loot takes to fall once the close is done, whatever its count: 4.4 s [capture: 42-133
-    /// items in 4.0-4.7 s, 10 Breaches of 153705 and 204414], one item at a time from a frame after the closed line.</summary>
+    /// <summary>How long the held loot takes to fall once the close is done: 4.4 s [capture: 42-133 items in 4.0-4.7 s,
+    /// 10 Breaches of 153705 and 204414], one item every 4.4/n s from a frame after the closed line (smaller counts are
+    /// not in the captures).</summary>
     public const double LootSeconds = 4.4;
 
     /// <summary>The time between two falling items of <paramref name="count"/>.</summary>
