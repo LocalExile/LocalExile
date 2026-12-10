@@ -19,6 +19,8 @@ public static partial class Game
         LoadDivineSentinelAuraData();
         LoadGuardianItemAuraRadii();
         LoadSpectreChildrenData();
+        LoadSpectreConstructs();
+        LoadSpectrePassiveAuras();
         LoadVaalAnimatedWeaponPool();
     }
 
@@ -1212,6 +1214,7 @@ public static partial class Game
         if (fighter.Definition.Kind == "Spectre")
         {
             ClearTurtleBoonLocked(player, fighter);
+            ClearSpectreSpecialAuras(player, fighter);
             ClearSpectreTimedPayloadsLocked(player, fighter);
             ClearMinionSoulEaterLocked(player, fighter);
             foreach (var child in player.Summons.Fighters.Values.Where(child => child.Monster.SummonerId == fighter.Id).ToArray())

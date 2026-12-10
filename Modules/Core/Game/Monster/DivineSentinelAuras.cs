@@ -10,6 +10,7 @@ public static partial class Game
         public double Until;
         public double RadiusScale;
         public int EnemyCurseEffect, EnemyCurseRadius;
+        public readonly HashSet<(uint Recipient, ushort Row)>? PublishedSpectreBuffs = Source.Kind == "Spectre" ? [] : null;
     }
     static readonly RuleTable<GameArea, Dictionary<uint, MinionAuraEmitter>> SharedMinionAuraEmitters = new();
 
@@ -115,6 +116,7 @@ public static partial class Game
                 foreach (var id in ZoneMembers(owner, source.Id, MinionAuraZones, old.BuffRow))
                 {
                     owner.Area.Buffs.Clear(id.Value, old.BuffRow, source.Id);
+                    emitter.PublishedSpectreBuffs?.Remove((id.Value, old.BuffRow));
                     (changedRecipients ??= []).Add(id);
                 }
         emitter.Auras = auras;
@@ -153,11 +155,18 @@ public static partial class Game
             bool inside = active && ReachesFromMinionAura(emitter, aura, recipient);
             if (registered && recipient == owner.Id) source.OwnerBuff = inside ? (ushort)1 : (ushort)0;
             if (inside)
+            {
+                emitter.PublishedSpectreBuffs?.Add((recipient, aura.BuffRow));
                 owner.Area.Buffs.Set(recipient, new(aura.BuffRow, source.Id,
                     Values: aura.BuffValues ?? [.. aura.Stats.Select(stat => unchecked((uint)stat.Value))]));
-            else owner.Area.Buffs.Clear(recipient, aura.BuffRow, source.Id);
+            }
+            else
+            {
+                emitter.PublishedSpectreBuffs?.Remove((recipient, aura.BuffRow));
+                owner.Area.Buffs.Clear(recipient, aura.BuffRow, source.Id);
+            }
         }
-        InvalidateMinionAuraRecipient(owner, recipient);
+        InvalidateMinionAuraRecipient(owner, recipient, emitter.Auras.Any(aura => aura.EffectId == ForestWarriorOnslaught));
     }
 
     static bool ReachesFromMinionAura(MinionAuraEmitter emitter, PlayerMinions.Aura aura, uint recipient) =>
@@ -178,14 +187,21 @@ public static partial class Game
                 recipients.Add(recipient);
             }
         DropZones(owner, source, MinionAuraZones);
-        foreach (var recipient in recipients) InvalidateMinionAuraRecipient(owner, recipient.Value);
+        bool onslaught = emitter.Auras.Any(aura => aura.EffectId == ForestWarriorOnslaught);
+        foreach (var recipient in recipients) InvalidateMinionAuraRecipient(owner, recipient.Value, onslaught);
     }
 
-    static void InvalidateMinionAuraRecipient(Player owner, uint recipient)
+    static void InvalidateMinionAuraRecipient(Player owner, uint recipient, bool onslaught)
     {
         if ((owner.Id == recipient ? owner : AreaPlayer(owner, recipient)) is not { } player) return;
+        if (onslaught)
+        {
+            UpdateSpectreOnslaught(player);
+            MarkPlayerStats(player, PlayerStatStep.Onslaught);
+        }
         player.Minions.StatRevision++;
         player.AuraStatsDirty = true;
+        MarkPlayerStats(player, PlayerStatStep.Auras);
         player.Pools = BuildPoolsFor(player, player.Pools.Level);
         player.ApplyMovementSpeed();
         player.EnergyShield.SetMaximum(player.Pools.EnergyShield);

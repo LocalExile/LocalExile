@@ -142,6 +142,7 @@ public static partial class Game
                 ClearItemHarbingerLocked(left, fighter);
                 ClearEffigyHexesLocked(fighter);
                 ClearSkitterAuraLocked(fighter);
+                ClearSpectreSpecialAuras(left, fighter);
                 ClearSharedMinionAuras(left, id);
             }
             left.Instance.World.Area.Monsters.Remove(id);

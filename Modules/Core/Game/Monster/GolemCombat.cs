@@ -197,6 +197,8 @@ public static partial class Game
         { SkitterStepLocked(player, g, here, owner, now); return; }
         if (g.Definition.Kind == "HolyRelic")
         { GolemFollowLocked(player, g, owner, now); return; }
+        if (g.Definition.Kind == "Spectre" && TryReserveSpectrePrideLocked(player, g, here, now)) return;
+        if (g.Definition.Kind == "Spectre" && TryReserveSpectreOverchargeLocked(player, g, here, now)) return;
         if (g.Definition.Kind == "Spectre" && !HasSpectreAura(g, now)
             && g.Abilities.FirstOrDefault(a => SpectreAuraEffect(a.Effect) && GolemReady(g, a, now)) is { } aura)
         {
@@ -743,6 +745,8 @@ public static partial class Game
             return;
         }
         if (a.Effect is 9927 or 9928) HolyRelicRegenerationLocked(player, g, a, now);
+        if (ActivateSpectrePrideLocked(player, g, a, now)) return;
+        if (ActivateSpectreOverchargeLocked(player, g, a, now)) return;
         if (ActivateNativeMinionAuraLocked(player, g, a, now)) return;
         if (a.Effect == 10801)
         {

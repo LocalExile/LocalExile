@@ -253,6 +253,11 @@ public static partial class Game
         Add(Stat.DeterminationAuraArmourPlusPctFinal, bonus.ArmourMorePct);
         Add(Stat.BaseEvasionRating, bonus.Evasion); Add(Stat.GraceAuraEvasionRatingPlusPctFinal, bonus.EvasionMorePct);
         auraTime = AreaTime(player);
+        if (body is not null && HasSpectreOvercharge(body, auraTime))
+        {
+            Add(Stat.DamagePlusPct, SpectreOverchargeDamagePct);
+            Add(Stat.AttackAndCastSpeedPlusPct, SpectreOverchargeSpeedPct);
+        }
         at = body?.Walk.Position(auraTime) ?? player.Walk.Position(auraTime);
         if (player.PlayerLife > 0 && !InTown(player)
             && (body is null || Dist(at, player.Walk.Position(auraTime)) <= AuraCatalog.BaseRadius))

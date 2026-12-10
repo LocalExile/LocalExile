@@ -79,7 +79,7 @@ public static partial class Game
         state.Until = ability.Effect == 5906 ? now + Get(Stat.BaseSkillEffectDuration) / 1000.0 : double.PositiveInfinity;
         if (ability.Effect == 5906) fighter.WrathUntil = state.Until;
         if (player.Minions.All.FirstOrDefault(minion => minion.Id == fighter.Id) is { } source)
-            SyncSharedMinionAuras(player, source, state.Auras, now, state.Until);
+            SyncNativeMinionAuras(player, source, now);
         return true;
     }
 
@@ -88,9 +88,13 @@ public static partial class Game
         if (source.Kind is not ("Spectre" or "AnimatedGuardian" or "Lightning")
             || OwnedFighter(player, source.Id) is not { } fighter) return;
         if (source.Kind == "AnimatedGuardian") SyncGuardianItemAuras(player, fighter);
-        if (!NativeMinionAuraStates.TryGetValue(fighter, out var state)) return;
-        SyncSharedMinionAuras(player, source, state.Auras, now, state.Until);
-        if (source.Kind == "AnimatedGuardian"
+        if (source.Kind == "Spectre") SyncDarkReaperAura(player, fighter, now);
+        NativeMinionAuraStates.TryGetValue(fighter, out var state);
+        var auras = state?.Auras ?? [];
+        if (source.Kind == "Spectre") auras = WithSpectrePassiveAuras(fighter, auras);
+        if (state is null && auras.Length == 0) return;
+        SyncSharedMinionAuras(player, source, auras, now, state?.Until ?? double.PositiveInfinity);
+        if (source.Kind == "AnimatedGuardian" && state is not null
             && SharedMinionAuraEmitters.TryGetValue(player.Area, out var emitters)
             && emitters.TryGetValue(source.Id, out var emitter))
             SyncGuardianCurseAura(emitter, state.EnemyCurseEffect, now);
