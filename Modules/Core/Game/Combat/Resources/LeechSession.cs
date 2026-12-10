@@ -114,33 +114,54 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
         LifeOnIgnite = recoverLife && !vaalPact ? get(Stat.RecoverXLifeOnEnemyIgnited) : 0;
         equippedClaws = Math.Clamp(equippedClaws, 0, 2);
         bool allInstant = get(Stat.LeechIsInstant) != 0;
-        int pctInstant = get(Stat.LeechPctIsInstant),
-            perClawInstant = get(Stat.LeechPctIsInstantWhileWieldingClaw);
-        double commonInstant = allInstant ? 100 : (double)pctInstant + (equippedClaws > 0 ? perClawInstant : 0);
-        if (!allInstant && Quantities.HasOverrides)
-            commonInstant = Quantities.OfDouble("leech_claws_common_instant", commonInstant, ClawsCommonInputs, [pctInstant, equippedClaws, perClawInstant]);
+        bool hasOverrides = Quantities.HasOverrides;
+        double commonInstant;
+        if (allInstant) commonInstant = 100;
+        else
+        {
+            int pctInstant = get(Stat.LeechPctIsInstant);
+            int perClawInstant = equippedClaws > 0 || hasOverrides ? get(Stat.LeechPctIsInstantWhileWieldingClaw) : 0;
+            commonInstant = (double)pctInstant + (equippedClaws > 0 ? perClawInstant : 0);
+            if (hasOverrides)
+                commonInstant = Quantities.OfDouble("leech_claws_common_instant", commonInstant, ClawsCommonInputs, [pctInstant, equippedClaws, perClawInstant]);
+        }
         var lifeReplacement = replacement(Stat.VirtualLifeLeechPctIsInstant);
         var manaReplacement = replacement(Stat.VirtualManaLeechPctIsInstant);
         var shieldReplacement = replacement(Stat.VirtualEnergyShieldLeechPctIsInstant);
         lifeInstantReplaced = lifeReplacement.HasValue;
         manaInstantReplaced = manaReplacement.HasValue;
         shieldInstantReplaced = shieldReplacement.HasValue;
-        double lifePoolExtra = (double)get(Stat.LifeLeechPctIsInstant) + (double)equippedClaws * get(Stat.LifeLeechPctIsInstantPerEquippedClaw);
-        lifeInstant = allInstant || get(Stat.BaseLifeLeechIsInstant) != 0 || get(Stat.LifeLeechIsInstant) != 0 ? 100
-            : lifeReplacement ?? Math.Clamp(commonInstant + lifePoolExtra, 0, 100);
-        if (!allInstant && lifeReplacement is null && get(Stat.BaseLifeLeechIsInstant) == 0 && get(Stat.LifeLeechIsInstant) == 0 && Quantities.HasOverrides)
-            lifeInstant = Math.Clamp(Quantities.OfDouble("leech_instant_fraction", lifeInstant, InstantFractionInputs, [commonInstant, lifePoolExtra]), 0, 100);
+        bool lifeIsInstant = allInstant || get(Stat.BaseLifeLeechIsInstant) != 0 || get(Stat.LifeLeechIsInstant) != 0;
+        if (lifeIsInstant) lifeInstant = 100;
+        else if (lifeReplacement is int lr) lifeInstant = Math.Clamp(lr, 0, 100);
+        else
+        {
+            double lifePoolExtra = (double)get(Stat.LifeLeechPctIsInstant)
+                + (equippedClaws > 0 ? (double)equippedClaws * get(Stat.LifeLeechPctIsInstantPerEquippedClaw) : 0);
+            lifeInstant = Math.Clamp(commonInstant + lifePoolExtra, 0, 100);
+            if (hasOverrides)
+                lifeInstant = Math.Clamp(Quantities.OfDouble("leech_instant_fraction", lifeInstant, InstantFractionInputs, [commonInstant, lifePoolExtra]), 0, 100);
+        }
         // Vaal Pact: "Life Leech from Melee Damage is Instant". A melee hit's life leech is fully instant; a non-melee
         // hit keeps the ordinary fraction. Ghost Reaver's life-to-ES conversion keeps its own (no interaction).
         meleeLifeInstant = get(Stat.KeystoneVaalPact) != 0 || get(Stat.MeleeDamageLifeLeechIsInstant) != 0
             ? 100 : lifeInstant;
-        manaInstant = allInstant || get(Stat.ManaLeechIsInstant) != 0 ? 100
-            : manaReplacement ?? Math.Clamp(commonInstant, 0, 100);
-        if (!allInstant && manaReplacement is null && get(Stat.ManaLeechIsInstant) == 0 && Quantities.HasOverrides)
-            manaInstant = Math.Clamp(Quantities.OfDouble("leech_instant_fraction", manaInstant, InstantFractionInputs, [commonInstant, 0]), 0, 100);
-        shieldInstant = shieldReplacement ?? Math.Clamp(commonInstant, 0, 100);
-        if (shieldReplacement is null && Quantities.HasOverrides)
-            shieldInstant = Math.Clamp(Quantities.OfDouble("leech_instant_fraction", shieldInstant, InstantFractionInputs, [commonInstant, 0]), 0, 100);
+        bool manaIsInstant = allInstant || get(Stat.ManaLeechIsInstant) != 0;
+        if (manaIsInstant) manaInstant = 100;
+        else if (manaReplacement is int mr) manaInstant = Math.Clamp(mr, 0, 100);
+        else
+        {
+            manaInstant = Math.Clamp(commonInstant, 0, 100);
+            if (hasOverrides)
+                manaInstant = Math.Clamp(Quantities.OfDouble("leech_instant_fraction", manaInstant, InstantFractionInputs, [commonInstant, 0]), 0, 100);
+        }
+        if (shieldReplacement is int sr) shieldInstant = Math.Clamp(sr, 0, 100);
+        else
+        {
+            shieldInstant = Math.Clamp(commonInstant, 0, 100);
+            if (!allInstant && hasOverrides)
+                shieldInstant = Math.Clamp(Quantities.OfDouble("leech_instant_fraction", shieldInstant, InstantFractionInputs, [commonInstant, 0]), 0, 100);
+        }
         // GGG 3.22.1d explicitly preserves Life-instant sources through Ghost Reaver. Keep that source scope:
         // native ES grants do not inherit a Life-only bonus.
         convertedLifeInstant = lifeInstant;
@@ -149,8 +170,8 @@ public sealed class LeechSession(UtilityFlasks.Effects? manaRestrictions)
             var state = State(resource.Pool);
             double speed = (double)get(Stat.Of($"{resource.Pool}_leech_speed_+%")) + get(Stat.LifeManaEsLeechSpeedPlusPct);
             double total = Math.Max(0, 1 + speed / 100);
-            if (Quantities.HasOverrides)
-                total = Quantities.OfDouble("leech_speed_multiplier", total, SpeedInputs, [speed]);
+            if (hasOverrides)
+                total = Math.Max(0, Quantities.OfDouble("leech_speed_multiplier", total, SpeedInputs, [speed]));
             // Both raw flags describe the same boolean doubling; two copies do not quadruple recovery.
             if (resource.Pool == "life" && (get(Stat.LifeLeechSpeedIsDoubled) != 0
                 || get(Stat.TotalRecoveryPerMinuteFromLifeLeechIsDoubled) != 0)) total *= 2;

@@ -47,7 +47,7 @@ public static class MeleeSplash
             * Math.Max(0, 1 + slayerDamage / 100d)
             * Math.Max(0, 1 + inh / 100d);
         if (Quantities.HasOverrides)
-            more = Quantities.OfDouble("melee_splash_damage_more", more, DamageMoreInputs, [damage, slayerDamage, inh]);
+            more = Math.Max(0, Quantities.OfDouble("melee_splash_damage_more", more, DamageMoreInputs, [damage, slayerDamage, inh]));
         return (radius, more);
     }
 }

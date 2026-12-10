@@ -33,7 +33,7 @@ public static class DissolutionOfTheFlesh
         decimal code = reservedBloodLifeMorePct == 0 ? currentLifeMorePct
             : (100m + currentLifeMorePct) * Math.Max(0m, 100m + reservedBloodLifeMorePct) / 100m - 100m;
         return !Quantities.HasOverrides ? code
-            : Quantities.Of("dissolution_combine_life_more_pct", code, CombineInputs, [currentLifeMorePct, reservedBloodLifeMorePct]);
+            : Math.Clamp(Quantities.Of("dissolution_combine_life_more_pct", code, CombineInputs, [currentLifeMorePct, reservedBloodLifeMorePct]), -100m, int.MaxValue);
     }
 
     public static bool IsActive(IReadOnlyDictionary<uint, int> stats) =>

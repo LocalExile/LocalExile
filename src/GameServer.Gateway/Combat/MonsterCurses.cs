@@ -16,10 +16,10 @@ public sealed class MonsterCurses(Action? changed = null)
             double factor = Math.Max(0, 1 + ((long)Increased + received + (amplified ? Amplify : 0)) / 100d);
             if (!Quantities.HasOverrides)
                 return BaseStats.ToDictionary(p => p.Key, p => (int)Math.Truncate(p.Value * factor * More));
-            factor = Quantities.OfDouble("curse_magnitude_factor", factor, FactorInputs, [Increased, received, amplified ? 1 : 0, Amplify]);
+            factor = Math.Max(0, Quantities.OfDouble("curse_magnitude_factor", factor, FactorInputs, [Increased, received, amplified ? 1 : 0, Amplify]));
             return BaseStats.ToDictionary(p => p.Key, p =>
             {
-                int code = (int)Math.Truncate(p.Value * factor * More);
+                int code = (int)Math.Clamp(Math.Truncate(p.Value * factor * More), int.MinValue, int.MaxValue);
                 return (int)Math.Clamp(Quantities.OfDouble("curse_magnitude_scaled_stat", code, ScaledInputs, [p.Value, factor, More]), int.MinValue, int.MaxValue);
             });
         }

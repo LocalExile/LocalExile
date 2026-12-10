@@ -51,7 +51,7 @@ public static class CriticalStrikePolicy
         chance *= landed;
         double code = landed * (1 - chance + chance * Math.Max(0, multiplier) / 100.0);
         return !Quantities.HasOverrides ? code
-            : Quantities.OfDouble("crit_damage_factor", code, DamageFactorInputs, [chancePerMyriad, multiplier, extraRolls, hitChance]);
+            : Math.Max(0, Quantities.OfDouble("crit_damage_factor", code, DamageFactorInputs, [chancePerMyriad, multiplier, extraRolls, hitChance]));
     }
 
     /// <summary>The Offence panel's "Effective Chance for Critical Strike" (permyriad): the chance after the luck

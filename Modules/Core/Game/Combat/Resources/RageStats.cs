@@ -42,7 +42,7 @@ public static class RageStats
         double gross = PanelStats.GrossManaRegenerationPerMinute(get, player.Pools.Mana);
         double code = Math.Max(0, gross / divisor);
         return !Quantities.HasOverrides ? code
-            : Quantities.OfDouble("rage_mana_regen_scaled", code, ManaRegenInputs, [gross, divisor]);
+            : Math.Max(0, Quantities.OfDouble("rage_mana_regen_scaled", code, ManaRegenInputs, [gross, divisor]));
     }
 
     /// <summary>
@@ -75,8 +75,8 @@ public static class RageStats
         if (percent == 0) return hit;
         double numerator = Math.Max(0, 100.0 + percent);
         if (Quantities.HasOverrides)
-            numerator = Quantities.OfDouble("rage_attack_damage_numerator", numerator, AttackDamageInputs, [percent]);
-        if (numerator == 0) return DamagePacket.Empty;
+            numerator = Math.Max(0, Quantities.OfDouble("rage_attack_damage_numerator", numerator, AttackDamageInputs, [percent]));
+        if (numerator <= 0) return DamagePacket.Empty;
         return hit.Select((_, range) => new(range.Min * numerator / 100.0, range.Max * numerator / 100.0));
     }
 

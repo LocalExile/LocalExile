@@ -149,7 +149,7 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
             }
             double code = weightedSum * scale;
             return !Quantities.HasOverrides ? code
-                : Quantities.OfDouble("leech_hit_amount", code, HitAmountInputs, [weightedSum, directDamage, takenTotal]);
+                : Math.Max(0, Quantities.OfDouble("leech_hit_amount", code, HitAmountInputs, [weightedSum, directDamage, takenTotal]));
         }
         return (Amount(Life, extraLife), Amount(Mana, extraMana), Amount(EnergyShield, extraEnergyShield));
     }

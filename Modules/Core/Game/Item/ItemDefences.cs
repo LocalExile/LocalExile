@@ -54,7 +54,7 @@ public static class ItemDefences
     {
         long code = wardMin + (((long)wardMax - wardMin) * roll + 15) / 31;
         return !Quantities.HasOverrides ? code
-            : (long)Quantities.Of("item_defence_ward_basis", code, WardBasisInputs, [wardMin, wardMax, roll]);
+            : (long)Math.Clamp(Quantities.Of("item_defence_ward_basis", code, WardBasisInputs, [wardMin, wardMax, roll]), 0, int.MaxValue);
     }
 
     internal static int Rating(long basis, long added, long increased, long quality)

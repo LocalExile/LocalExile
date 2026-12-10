@@ -93,7 +93,7 @@ public static class ResistanceOvercap
         int lightningOvercap = !zeroElemental && manaDivisor > 0
             ? GameServer.Core.World.DamageModel.Overcap(lightningForOvercap, lightningMax) : 0;
         int manaIncrease = !zeroElemental && manaDivisor > 0 ? lightningOvercap / manaDivisor : 0;
-        if (Quantities.HasOverrides && !zeroElemental)
+        if (Quantities.HasOverrides && !zeroElemental && manaDivisor > 0)
             manaIncrease = (int)Math.Clamp(Quantities.Of("overcap_mana_increase", manaIncrease, ManaIncreaseInputs, [lightningOvercap, manaDivisor]), int.MinValue, int.MaxValue);
         int chaosIncrease = StatOf(Stat.EnergyShieldIncreasedByChaosResistance) == 0
             || StatOf(Stat.ZeroChaosResistance) != 0 ? 0

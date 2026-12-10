@@ -86,6 +86,7 @@ public sealed class RuleAilments
             double duration = seconds / expiryRate;
             if (Quantities.HasOverrides)
                 duration = Quantities.OfDouble("rule_ailment_duration", duration, DurationInputs, [seconds, expiryRate]);
+            if (!(duration > 0)) return null;
             var added = new Instance(kind, now, now + duration, magnitude) { AllowsExtraInstance = allowsExtraInstance, Source = source };
             instances.RemoveAll(e => e.Until <= now || !e.AllowsExtraInstance && !allowsExtraInstance
                 && e.Kind == kind && e.Source == source && e.Magnitude <= magnitude && e.Until <= added.Until);

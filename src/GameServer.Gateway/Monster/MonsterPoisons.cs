@@ -62,7 +62,7 @@ public sealed class MonsterPoisons
             int activeSkillFinal = get(Stat.ActiveSkillPoisonDurationPlusPctFinal);
             double seconds = baseSec / faster * durMult * Math.Max(0, 1 + activeSkillFinal / 100.0);
             if (Quantities.HasOverrides)
-                seconds = Quantities.OfDouble("poison_effective_seconds", seconds, EffectiveSecondsInputs, [baseSec, faster, durMult, activeSkillFinal]);
+                seconds = Math.Max(0, Quantities.OfDouble("poison_effective_seconds", seconds, EffectiveSecondsInputs, [baseSec, faster, durMult, activeSkillFinal]));
             return new(chance, Row("minimum", "non_critical"), Row("maximum", "non_critical"),
                 Row("minimum", "critical"), Row("maximum", "critical"), seconds,
                 local?.GetValueOrDefault(Stat.LocalPoisonOnHitPct) ?? 0, projectileChance, Secondary: hand == "secondary",
@@ -90,7 +90,7 @@ public sealed class MonsterPoisons
         double code = Ailments.PoisonDurationSeconds
             * Math.Max(0, 1 + ((double)baseInc + poisonInc + allInc + additionalDurationPct) / 100);
         return !Quantities.HasOverrides ? code
-            : Quantities.OfDouble("poison_base_seconds", code, BaseSecondsInputs, [Ailments.PoisonDurationSeconds, baseInc, poisonInc, allInc, additionalDurationPct]);
+            : Math.Max(0, Quantities.OfDouble("poison_base_seconds", code, BaseSecondsInputs, [Ailments.PoisonDurationSeconds, baseInc, poisonInc, allInc, additionalDurationPct]));
     }
 
     public static double Faster(Func<uint, int> get)
@@ -98,7 +98,7 @@ public sealed class MonsterPoisons
         int fasterPoison = get(Stat.FasterPoisonPct), fasterAilments = get(Stat.DamagingAilmentsDealDamagePlusPctFaster);
         double code = Math.Max(0, 1 + ((double)fasterPoison + fasterAilments) / 100.0);
         return !Quantities.HasOverrides ? code
-            : Quantities.OfDouble("poison_faster_multiplier", code, FasterInputs, [fasterPoison, fasterAilments]);
+            : Math.Max(0, Quantities.OfDouble("poison_faster_multiplier", code, FasterInputs, [fasterPoison, fasterAilments]));
     }
 
     /// <summary>The target's poison duration multiplier. There is no <c>base_self_poison_duration_-%</c> row in the

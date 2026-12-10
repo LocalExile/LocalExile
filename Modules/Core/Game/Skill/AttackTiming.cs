@@ -27,7 +27,7 @@ public static class AttackTiming
     {
         double code = Math.Max(now, next) + seconds;
         return !Quantities.HasOverrides ? code
-            : Quantities.OfDouble("attack_timing_after", code, WindowInputs, [now, next, seconds]);
+            : Math.Max(now, Quantities.OfDouble("attack_timing_after", code, WindowInputs, [now, next, seconds]));
     }
 
     /// <summary>How long before the next use may arrive a pending hit has landed at the latest (seconds): the next use
@@ -44,6 +44,6 @@ public static class AttackTiming
         double delay = seconds * contact + offset;
         double code = double.IsFinite(delay) ? Math.Clamp(delay, 0, latest) : Math.Min(seconds / 2, latest);
         return !Quantities.HasOverrides ? code
-            : Quantities.OfDouble("attack_timing_contact_delay", code, ContactInputs, [seconds, contact, offset, early ? 1 : 0]);
+            : Math.Clamp(Quantities.OfDouble("attack_timing_contact_delay", code, ContactInputs, [seconds, contact, offset, early ? 1 : 0]), 0, latest);
     }
 }

@@ -45,7 +45,7 @@ public static class Slayer
         int perEnemy = get(CritPerNearbyEnemy), nearby = get(NearbyEnemies);
         long code = Math.Min(100, (long)perEnemy * nearby);
         return !Quantities.HasOverrides ? code
-            : (long)Quantities.Of("slayer_crit_from_nearby", code, NearbyInputs, [perEnemy, nearby]);
+            : (long)Math.Clamp(Quantities.Of("slayer_crit_from_nearby", code, NearbyInputs, [perEnemy, nearby]), int.MinValue, int.MaxValue);
     }
 
     /// <summary>Impact's increased area: X per enemy killed recently, the product capped at 50 (client 0x14274c820,
@@ -55,7 +55,7 @@ public static class Slayer
         int perKill = get(AreaPerEnemyKilled), killed = get(EnemiesKilledRecently);
         long code = Math.Min(50, (long)perKill * killed);
         return !Quantities.HasOverrides ? code
-            : (long)Quantities.Of("slayer_area_from_kills", code, KillAreaInputs, [perKill, killed]);
+            : (long)Math.Clamp(Quantities.Of("slayer_area_from_kills", code, KillAreaInputs, [perKill, killed]), int.MinValue, int.MaxValue);
     }
 
     /// <summary>A count stopped where the capped product above stops changing (10 enemies at +10 per enemy, 10 kills at
@@ -101,12 +101,15 @@ public static class Slayer
     /// <summary>Bane of Legends' two more multipliers on one hit, against a unique target or not.</summary>
     public static double DamageMore(Func<uint, int> get, bool uniqueTarget)
     {
-        int isUnique = uniqueTarget ? 1 : 0, uniqueMore = get(MoreVsUnique),
-            hasKilled = get(HaveKilledRecently) != 0 ? 1 : 0, killMore = get(MoreIfKilledRecently);
+        bool hasOverrides = Quantities.HasOverrides;
+        int isUnique = uniqueTarget ? 1 : 0;
+        int uniqueMore = uniqueTarget || hasOverrides ? get(MoreVsUnique) : 0;
+        int hasKilled = get(HaveKilledRecently) != 0 ? 1 : 0;
+        int killMore = hasKilled != 0 || hasOverrides ? get(MoreIfKilledRecently) : 0;
         double code = (isUnique != 0 ? Math.Max(0, 1 + uniqueMore / 100.0) : 1)
             * (hasKilled != 0 ? Math.Max(0, 1 + killMore / 100.0) : 1);
-        return !Quantities.HasOverrides ? code
-            : Quantities.OfDouble("slayer_damage_more", code, DamageMoreInputs, [isUnique, uniqueMore, hasKilled, killMore]);
+        return !hasOverrides ? code
+            : Math.Max(0, Quantities.OfDouble("slayer_damage_more", code, DamageMoreInputs, [isUnique, uniqueMore, hasKilled, killMore]));
     }
 
     public sealed class State

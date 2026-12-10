@@ -33,7 +33,7 @@ public static class BloodCharges
     {
         double code = Math.Max(0, 100 + (long)perCharge * Math.Max(0, held)) / 100.0;
         return !Quantities.HasOverrides ? code
-            : Quantities.OfDouble("blood_charge_more", code, MoreInputs, [perCharge, held]);
+            : Math.Max(0, Quantities.OfDouble("blood_charge_more", code, MoreInputs, [perCharge, held]));
     }
 
     /// <summary>The charges after a use of the skill: one fewer per enemy its hit killed (<paramref name="kills"/>), or
