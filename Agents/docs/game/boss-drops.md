@@ -32,7 +32,8 @@ load fails, as does a pool/item row naming a boss that is not in `drop_bosses`. 
 - The client has **no drop table**: neither the unique pool nor a drop chance.
   `MonsterVarieties` has only the monster's stats and mods.
   The server's `ItemDrops.Unique` uses the global `VillageUniqueDisenchantValues`
-  weights; only the King in the Mists has a boss-specific table
+  weights; boss pools are world.db rows (`drop_boss_pools`, `drop_boss_items`:
+  sections 2b and 4), and the King in the Mists has its own table
   (`ItemDrops.KingInMistsUniques` / `KingInMistsExtras`).
 
 ## 2. Unique pools by boss
@@ -67,8 +68,8 @@ drop but no rate, the row is a small independent chance and its notes say `rate 
 Sublime Vision, Forbidden Flame/Flesh, The Eternal Struggle, Impresence). Uber pools hold only the uber uniques; normal
 and uber pools are disjoint since 3.24. Sirus rolls from his pools like the others (`Sirus.ClaimRewards` only gates the
 once-per-fight kill). Cards that are area or other bosses' drops are not boss rows; they keep a non-boss restricted source.
-A `drop_boss_items` unique without a chance rolls only for a boss that has no pool uniques, so the section 2 names a
-fight's wiki table does not list are `enabled = 0` rather than dead rows. Lycia's uniques come from the Sanctum module
+A `drop_boss_items` unique without a chance rolls only for a boss that has no pool uniques. On a boss with a pool, the
+section 2 names outside its pool never rolled; those rows are `enabled = 0`. Lycia's uniques come from the Sanctum module
 (`SanctumEncounter.CompleteSanctumRun`: her Unique Relic, then the relic's unique), so `Lycia2Boss` has no enabled rows.
 
 ## 3. Boss-only currency
@@ -120,5 +121,3 @@ weight:
   major bosses; the 430 map bosses and 140 unique-map bosses are next).
 - Verify the Maven/Orb of Dominance, Veiled and Eldritch sources and their
   chances.
-- Add boss-only currency and unique pools to `ItemDrops`; keep the core roll as
-  the fallback.

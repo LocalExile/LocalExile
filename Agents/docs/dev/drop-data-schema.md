@@ -79,8 +79,7 @@ encounter and PoEDB boss unique tabs, e.g.
 [Incarnation of Fear](https://www.poewiki.net/wiki/Incarnation_of_Fear),
 [Incarnation of Dread](https://www.poewiki.net/wiki/Incarnation_of_Dread),
 [Incarnation of Neglect](https://www.poewiki.net/wiki/Incarnation_of_Neglect),
-[Olroth](https://www.poewiki.net/wiki/Olroth,_Origin_of_the_Fall),
-[Lycia](https://www.poewiki.net/wiki/Lycia,_Herald_of_the_Scourge), and
+[Olroth](https://www.poewiki.net/wiki/Olroth,_Origin_of_the_Fall), and
 [The Trialmaster](https://www.poewiki.net/wiki/The_Trialmaster)). Any boss whose
 unique drop is **not** guaranteed (such as ordinary map/campaign bosses or
 independent bonus drops) must specify an explicit `chance` in `(0, 1]` rather
