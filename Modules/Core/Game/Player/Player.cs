@@ -1599,6 +1599,13 @@ public static partial class Game
         double defenceRegenLifeFactor = 0, defenceRegenEsFactor = 0;
         Dictionary<uint, int> recoveryStats = [];
         Func<uint, int> RecoveryStat = key => recoveryStats.GetValueOrDefault(key);
+        (long Flat, long Percent) timedLifeRegeneration = default;
+        int MasteryBaselineStat(uint key) => key switch
+        {
+            Stat.BaseLifeRegenerationRatePerMinute => ActorScale.Saturate((long)RecoveryStat(key) - timedLifeRegeneration.Flat),
+            Stat.LifeRegenerationRatePerMinutePct => ActorScale.Saturate((long)RecoveryStat(key) - timedLifeRegeneration.Percent),
+            _ => RecoveryStat(key),
+        };
         var cachedRf = player.RighteousFire;
         var rates = RecoveryRates.GetOrCreateValue(updates);
         EveryFrameAsPlayer(player, () => PlayerUpdatesCurrent(player, updates), async player =>
@@ -1661,7 +1668,7 @@ public static partial class Game
                 if (rates.Stale || rf != cachedRf)
                 {
                     rates.Stale = false; ratesRead = true;
-                    recoveryStats = CharacterPlayerStatsCore(player, out lifeRate, out esFromLifeRate);
+                    recoveryStats = CachedPlayerStats(player, out lifeRate, out esFromLifeRate, out timedLifeRegeneration);
                     recoverySampleMoving = player.Walk.Moving(AreaTime(player));
                     manaRate = PanelStats.ManaPerMinute(
                         PanelStats.WhileMoving(RecoveryStat, recoverySampleMoving), player.Pools.Mana) / 60;
@@ -1949,7 +1956,8 @@ public static partial class Game
                         for (double pulseAt = RecoveryMasteryPulseAt(pulseStart, pulse); pulseAt <= now;
                             pulseAt = RecoveryMasteryPulseAt(pulseStart, ++pulse))
                         {
-                            var moving = PanelStats.WhileMoving(RecoveryStat, player.Walk.Moving(pulseAt));
+                            // The snapshot includes the panel's timed additions. Sample each source only at the pulse.
+                            var moving = PanelStats.WhileMoving(MasteryBaselineStat, player.Walk.Moving(pulseAt));
                             double rate = PanelStats.LifeRegeneration(moving, player.Pools.Life, player.Pools.EnergyShield,
                                 lifeRegenFactor).Life / 60
                                 + ItemLifeRate(NearbyItemRegeneration(player, player.Walk.Position(pulseAt), pulseAt,

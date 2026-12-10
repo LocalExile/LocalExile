@@ -66,6 +66,7 @@ public static partial class Game
     {
         public double BaselineLifePerSecond;
         public double BaselineEnergyShieldFromLifePerSecond;
+        public (long Flat, long Percent) TimedLifeRegeneration;
         /// <summary>The raw stats of the passives and items (CharacterStatSources) as the Sources step last summed them.</summary>
         public IReadOnlyDictionary<uint, int>? Sources;
     }
@@ -618,14 +619,18 @@ public static partial class Game
             outputs.BaselineLifePerSecond = (PanelStats.ZealotsOath(Get) ? esFromLifePerMinute : lifePerMinute) / 60;
             outputs.BaselineEnergyShieldFromLifePerSecond = esFromLifePerMinute / 60;
         });
-        Step(PlayerStatStep.TimedRecovery, (player, stats, _) =>
+        Step(PlayerStatStep.TimedRecovery, (player, stats, outputs) =>
         {
+            outputs.TimedLifeRegeneration = default;
             double now = AreaTime(player);
             if (player.WardBreak.RecoveryUntil(now) is var stun && stun > now) StatsChangeIn(stun - now);
             // Turtle Shell's exact one-second integral is consumed separately by the resource writer.
             if (Stat.BaseLifeRegenerationRatePerMinute is var turtle)
-                stats[turtle] = (int)Math.Clamp(stats.GetValueOrDefault(turtle)
-                    + player.WardBreak.RecoveryPerSecond(now) * 60, 0, int.MaxValue);
+            {
+                int before = stats.GetValueOrDefault(turtle);
+                stats[turtle] = (int)Math.Clamp(before + player.WardBreak.RecoveryPerSecond(now) * 60, 0, int.MaxValue);
+                outputs.TimedLifeRegeneration.Flat = (long)stats[turtle] - before;
+            }
             var session = FortificationOf(player);
             var value = EvaluateFortificationLocked(player, now, stats).Value;
             if (value.NextExpiry is double expires) StatsChangeIn(expires - now);
@@ -641,8 +646,11 @@ public static partial class Game
                     AddTo(stats, Stat.AttackDamagePlusPct, fortAtk);
             }
             if (FortificationSession.Regeneration is var regen)
-                stats[regen] = (int)Math.Clamp((long)stats.GetValueOrDefault(regen)
-                    + value.LifeRegenerationPerMinutePercent(session.RegenPerStack), int.MinValue, int.MaxValue);
+            {
+                int before = stats.GetValueOrDefault(regen);
+                stats[regen] = ActorScale.Saturate((long)before + value.LifeRegenerationPerMinutePercent(session.RegenPerStack));
+                outputs.TimedLifeRegeneration.Percent = (long)stats[regen] - before;
+            }
             int magmatic = GetIn(stats, Stat.Every10SecondsPhysicalDamagePctToAddAsFireFor3Seconds);
             if (magmatic != 0)
             {
@@ -747,7 +755,13 @@ public static partial class Game
         CharacterPlayerStatsSnapshot(player, out baselineLifePerSecond, out _, out panelSources, capturePanelSources);
 
     public static Dictionary<uint, int> CharacterPlayerStatsSnapshot(Player player, out double baselineLifePerSecond,
-        out double baselineEnergyShieldFromLifePerSecond, out PanelSourceSnapshot? panelSources, bool capturePanelSources = false)
+        out double baselineEnergyShieldFromLifePerSecond, out PanelSourceSnapshot? panelSources, bool capturePanelSources = false) =>
+        CharacterPlayerStatsSnapshot(player, out baselineLifePerSecond, out baselineEnergyShieldFromLifePerSecond,
+            out panelSources, out _, capturePanelSources);
+
+    static Dictionary<uint, int> CharacterPlayerStatsSnapshot(Player player, out double baselineLifePerSecond,
+        out double baselineEnergyShieldFromLifePerSecond, out PanelSourceSnapshot? panelSources,
+        out (long Flat, long Percent) timedLifeRegeneration, bool capturePanelSources = false)
     {
         // Snapshots made inside a graph step belong to the outer measurement.
         long statProbe = StatGraph.InRule ? 0 : ConnectionPerformance.ProbeStart();
@@ -762,6 +776,7 @@ public static partial class Game
         }
         baselineLifePerSecond = outputs.BaselineLifePerSecond;
         baselineEnergyShieldFromLifePerSecond = outputs.BaselineEnergyShieldFromLifePerSecond;
+        timedLifeRegeneration = outputs.TimedLifeRegeneration;
         if (statProbe != 0) player.Connection.Performance.StatBuild(statProbe);
         return stats.Stats;
     }
