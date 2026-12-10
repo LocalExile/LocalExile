@@ -136,20 +136,26 @@ public static class InstanceEntities
     public static byte[] AddBuff(uint objectId, ushort buffInstance, ushort buffRow, uint sourceId = 0, ushort sourceSkill = 0,
         IReadOnlyList<uint>? values = null, uint? u68 = null, float? f6c = null, ushort? visual = null,
         (ushort Id, ushort Action)? activeSkill = null, bool auraSource = false, byte? displayState = null, ushort? stacks = null,
-        ushort? u82 = null, IReadOnlyList<uint>? list = null)
+        ushort? u82 = null, IReadOnlyList<uint>? list = null, bool replace = false, byte auraRadius = 1, uint auraFilter = 0,
+        byte auraExtra8 = 0, ushort auraExtra16 = 0)
     {
+        // Flags bit6 (no field, → +0x81, reader 0x141fe6090): the add replaces the buff instance already there in place,
+        // without a 0x1c2 first (68 980 of retail's 0x1c1 in the 3.30 capture). Bit0's fields (+0x76 u8, +0x7c u32,
+        // +0x77 u8, +0x78 u16): retail sends the aura's radius in cells (65..84) and its target filter mask.
+        if (auraSource && auraRadius == 0) throw new ArgumentOutOfRangeException(nameof(auraRadius), "0 turns the aura source off");
         // flags bit1: u32 +0x68; bit7: f32 +0x6c (read right after bit1's field); bit4: u16 BE a BuffVisuals row in place
         // of the BuffDefinitions row's (+0x38; read after bits 2 and 3, a row past the table keeps none): a skill
         // effect's art (BuffVisualsArtVariations).
         // Bit3 associates a skill buff with the skill-bar icon: ActionTypes HASH16 first, then the server skill id.
         // SourceSkill alone identifies the caster's source and does not enable AuraFrame/AuraCircle.
         byte flags = (byte)((u68 is null ? 0 : 0x02) | (f6c is null ? 0 : 0x80) | (visual is null ? 0 : 0x10)
-            | (activeSkill is null ? 0 : 0x08) | (auraSource ? 0x01 : 0) | (displayState is null ? 0 : 0x20) | (stacks is null ? 0 : 0x04));
+            | (activeSkill is null ? 0 : 0x08) | (auraSource ? 0x01 : 0) | (displayState is null ? 0 : 0x20) | (stacks is null ? 0 : 0x04)
+            | (replace ? 0x40 : 0));
         var w = new LoginWriter().U16(AddBuffId).U32(objectId).U32(0).U16(0).U16(buffInstance).U16(buffRow).U32(sourceId).U16(sourceSkill).U8(flags);
         // Nonzero +0x76 becomes Buff +0x30: Render selects EPKFiles2 (m_AuraEffectPack), rather than
         // EPKFiles1 (m_EffectPack). All four bit0 fields must precede the remaining optional fields.
         // The supported player auras use EPKs, not a radius-scaled MiscAnimated3 ring.
-        if (auraSource) w.U8(1).U32(0).U8(0).U16(0);
+        if (auraSource) w.U8(auraRadius).U32(auraFilter).U8(auraExtra8).U16(auraExtra16);
         if (u68 is { } a) w.U32(a);
         if (f6c is { } f) w.U32(BitConverter.SingleToUInt32Bits(f));
         if (stacks is { } n) w.U16(n);   // bit2: the stacks (charges) count, after bit7's field and before bit3's

@@ -282,7 +282,11 @@ public static class InstanceProtocol
     /// stop command: Actor 0x14219aa10 decrements its pending-action counter, then in Predictive releases an eligible
     /// server-created action (including its walk-up/swing gate). It does not stop the local player's predicted
     /// nonnegative-sequence action; Lockstep skips the Predictive release branch. See protocol/07 §5.</summary>
-    public static byte[] ActionEnded(uint objectId) => new LoginWriter().U16(0x1ac).U32(objectId).U32(0).U16(0).ToArray();
+    public static byte[] ActionEnded(uint objectId) => ActionEnded(objectId, 0, 0);
+
+    /// <summary><see cref="ActionEnded(uint)"/> with the header's ordering fields (<see cref="WorldOrderKey"/>).</summary>
+    public static byte[] ActionEnded(uint objectId, uint orderKey, ushort checkpoint) =>
+        new LoginWriter().U16(0x1ac).U32(objectId).U32(orderKey).U16(checkpoint).ToArray();
 
     /// <summary>
     /// S→C 0x1ab (world group, class 0x1435ccc18, read 0x141fe4290; Actor handler 0x14219aa10): an object starts an
@@ -295,10 +299,10 @@ public static class InstanceProtocol
     /// Otherwise it looks the skill up in the actor's granted skills and starts the action (0x141ef0050 → 0x141e937b0).
     /// </summary>
     public static byte[] ActionStarted(uint objectId, int posX, int posY, int targetX, int targetY, ushort skillId, ushort sequence, ushort flags,
-        uint? targetObjectId = null, ushort header = 0)
+        uint? targetObjectId = null, ushort header = 0, uint orderKey = 0)
     {
         // Flags bit 0x80: a u32 target object id follows the flags (an action aimed at an object, like C→S 0x24).
-        var w = new LoginWriter().U16(ActionStartedId).U32(objectId).U32(0).U16(header)
+        var w = new LoginWriter().U16(ActionStartedId).U32(objectId).U32(orderKey).U16(header)
             .U16((ushort)(targetObjectId is null ? flags & 0xff7f : flags | 0x80));
         if (targetObjectId is { } t) w.U32(t);
         CompactInt(w, posX); CompactInt(w, posY); CompactInt(w, targetX); CompactInt(w, targetY);
@@ -327,6 +331,14 @@ public static class InstanceProtocol
 
     public const ushort ActionHitId = 0x1af;
 
+    /// <summary>S→C 0x1af flag bits (+0x36) seen on retail hits (3.30 capture, 2026-12-10). Only
+    /// <see cref="ActionHitStun"/> adds a field: reader <c>0x1419c2100</c> reads the u16 stun duration (+0x34, ms)
+    /// when bit 10 is set and the kind has bit 1, and for no other flag. <see cref="ActionHitBlocked"/> drives the
+    /// block reaction (<c>0x141e9ced0</c>), <see cref="ActionHitStun"/> the directional TakeHit (<c>0x141e9cda0</c>),
+    /// <see cref="ActionHitKillingBlow"/> the kill audio, <see cref="ActionHitSecondary"/> a reflected or Impale hit.</summary>
+    public const ushort ActionHitBlocked = 0x0040, ActionHitStun = 0x0400, ActionHitSecondary = 0x1000,
+        ActionHitKillingBlow = 0x8000;
+
     /// <summary>
     /// S→C 0x1af "action hit" (class 0x1435e8558, read 0x141fe43c0 → 0x1419c2100; Actor handler 0x14219aa10 → 0x141e977f0):
     /// the hit result of an action. The object header names the attacker; then u16 action sequence (+0x40, must match the
@@ -338,6 +350,10 @@ public static class InstanceProtocol
     /// the blood particles and the weapon impact sound ("bonk") on the target. Server life (0x1b1) stays authoritative.
     /// <paramref name="orderKey"/> and <paramref name="checkpoint"/> are the header's ordering fields: where in a
     /// lockstep client's frame the message is applied (0 = at the frame's start).
+    /// The key reader <c>0x1419627f0</c> takes u16 sequence (+0x40), u8 (+0x43), u8 (+0x42), u32 target (+0x44):
+    /// <paramref name="actionByte"/> is the first byte, which retail Cyclone counts up per channelled tick (1, 2, 3, …)
+    /// with <paramref name="skillIndex"/> 0. <paramref name="u34"/> is the stun duration in ms, on the wire only with
+    /// <see cref="ActionHitStun"/> (retail: 741 ms on a stunning Cyclone hit).
     /// </summary>
     public static byte[] ActionHit(uint objectId, ushort sequence, uint targetObjectId, byte actionByte = 0,
         byte skillIndex = 0, ushort flags = 0, byte kind = 0x03, byte code = 0, byte angle = 0, ushort u34 = 0,
@@ -444,11 +460,24 @@ public static class InstanceProtocol
     /// select <c>DeathFromDegen</c> (Animation row 0x77, <c>0x141e9c200</c>).</summary>
     public const byte DeathKindNormal = 0, DeathKindDegen = 1;
 
+    /// <summary>S→C 0x1b1 <c>u2c</c> change reasons as retail sends them (3.30 capture, 2026-12-10). The pool store
+    /// <c>0x141e70550</c> calls the pool's OnDamageTaken (the hit flash, the energy shield recharge delay) whenever the
+    /// value drops and <c>(u2c &amp; 0xfd) == 0</c>, so only a hit may send <see cref="LifeReasonHit"/>: a cost, a degen
+    /// or a clamp sent with 0 restarts the recharge delay. <see cref="LifeReasonDegen"/> is also
+    /// <see cref="DeathKindDegen"/>.</summary>
+    public const byte LifeReasonHit = 0, LifeReasonDegen = 1, LifeReasonCost = 6, LifeReasonCull = 12, LifeReasonClamp = 14;
+
+    /// <summary>S→C 0x1b1 <c>u2a</c> (pool +0x14): the reserved part of the pool in basis points (0..10000), as retail
+    /// sends it; 0 when <paramref name="max"/> is 0.</summary>
+    public static ushort ReservedBasisPoints(uint reserved, uint max) =>
+        max == 0 ? (ushort)0 : (ushort)Math.Min(10000UL, (ulong)reserved * 10000UL / max);
+
     /// <summary>
     /// S→C 0x1b1 (world group, class 0x1435e8258, read 0x141fe6fb0; world handler 0x14218ddf0 → the object's Life
     /// component): object header, u32 current (+0x20), u32 reserved (+0x24), u8 pool (+0x28: 0 life, 1 mana, 2 energy
-    /// shield), u16 (+0x2a → pool +0x14, probably reserved percent), u8 (+0x2c death kind: <see cref="DeathKindNormal"/>
-    /// or <see cref="DeathKindDegen"/>), all big-endian. 0x141e70550 stores the values in the pool. For the life pool the
+    /// shield), u16 (+0x2a → pool +0x14, reserved basis points: <see cref="ReservedBasisPoints"/>), u8 (+0x2c change
+    /// reason, <see cref="LifeReasonHit"/>…; on a death the death kind: <see cref="DeathKindNormal"/> or
+    /// <see cref="DeathKindDegen"/>), all big-endian. 0x141e70550 stores the values in the pool. For the life pool the
     /// handler also calls the Life component's death slot (vtable +0xe8, with the +0x2c byte) when life drops from ≥ 1 to
     /// &lt; 1, and its revive slot (+0x100) on the way back.
     /// </summary>
@@ -548,15 +577,116 @@ public static class InstanceProtocol
     /// animate. Without it an object exists (position, components, camera follow, teleports work) but is never drawn and
     /// its actions and movement never advance. 0x1aa is the reverse.
     /// </summary>
-    public static byte[] EnterWakeZone(uint objectId) => new LoginWriter().U16(EnterWakeZoneId).U32(objectId).U32(0).U16(0).ToArray();
+    public static byte[] EnterWakeZone(uint objectId) => EnterWakeZone(objectId, 0, 0);
 
-    public static byte[] LeaveWakeZone(uint objectId) => new LoginWriter().U16(LeaveWakeZoneId).U32(objectId).U32(0).U16(0).ToArray();
+    public static byte[] EnterWakeZone(uint objectId, uint orderKey, ushort checkpoint) =>
+        new LoginWriter().U16(EnterWakeZoneId).U32(objectId).U32(orderKey).U16(checkpoint).ToArray();
+
+    public static byte[] LeaveWakeZone(uint objectId) => LeaveWakeZone(objectId, 0, 0);
+
+    /// <summary>S→C 0x1aa with the header's ordering fields. Retail sends every 0x1aa at the frame's end
+    /// (<see cref="WorldOrderEnd"/>, checkpoint 0): 3.30 capture, all of them.</summary>
+    public static byte[] LeaveWakeZone(uint objectId, uint orderKey, ushort checkpoint) =>
+        new LoginWriter().U16(LeaveWakeZoneId).U32(objectId).U32(orderKey).U16(checkpoint).ToArray();
+
+    /// <summary>The header order key that applies a world message after everything else in the lockstep frame (retail
+    /// 0x1aa, 0x2bd and 0x1b1 regen ticks).</summary>
+    public const uint WorldOrderEnd = uint.MaxValue;
+
+    /// <summary>The order key and checkpoint retail puts on an object's own mid-frame world messages: the object id
+    /// as the order key (the 3.30 capture's 0x261, 0x1a8, 0x1b5, 0x1bb and 0x2b2 all carry it).</summary>
+    public static uint WorldOrderKey(uint objectId) => objectId;
 
     public const ushort RemoveObjectId = 0x2bd;
 
     /// <summary>S→C 0x2bd (world group, header only, read 0x141f988f0): remove an object (the world handler's "remove
     /// object" case, Agents/docs/protocol/07 §4).</summary>
-    public static byte[] RemoveObject(uint objectId) => new LoginWriter().U16(RemoveObjectId).U32(objectId).U32(0).U16(0).ToArray();
+    public static byte[] RemoveObject(uint objectId) => RemoveObject(objectId, 0, 0);
+
+    public static byte[] RemoveObject(uint objectId, uint orderKey, ushort checkpoint) =>
+        new LoginWriter().U16(RemoveObjectId).U32(objectId).U32(orderKey).U16(checkpoint).ToArray();
+
+    public const ushort DestroyObjectId = 0x1a8;
+
+    /// <summary>S→C 0x1a8 (world group, class 0x1435e8238, header only, read 0x141f988f0; 12 bytes): destroy an object
+    /// in the world mid-frame. Unlike 0x2bd, which drops a sleeping object quietly, the object runs its OnDestroy while
+    /// awake (the end effects of a ServerEffect, a broken object's debris) and skips the leave-wake list (world
+    /// +0xa48). Retail pairs it with a 0x2bd at <see cref="WorldOrderEnd"/> (11 461 in the 3.30 capture, order key =
+    /// the object id, checkpoint 0x2000; 0xfffffffe for a few world-owned objects).</summary>
+    public static byte[] DestroyObject(uint objectId, uint orderKey = 0, ushort checkpoint = 0) =>
+        new LoginWriter().U16(DestroyObjectId).U32(objectId).U32(orderKey).U16(checkpoint).ToArray();
+
+    public const ushort ClientLoadedAckId = 0x1f0, ClientLoadedId = 0x1ef;
+
+    /// <summary>S→C 0x1f0 (world group, class 0x1435e8238, header only; 12 bytes): the answer to C→S 0x1ef (id only),
+    /// which the client sends once the area is loaded. The handler sets the session's +0x1b2 = 1. Retail answers each
+    /// with the local player's id and a zero order key and checkpoint (28 of 28 entries).</summary>
+    public static byte[] ClientLoadedAck(uint playerId) =>
+        new LoginWriter().U16(ClientLoadedAckId).U32(playerId).U32(0).U16(0).ToArray();
+
+    public const ushort ActorOnKillId = 0x261;
+
+    /// <summary>S→C 0x261 (world group, class 0x1435e8518, read 0x141fe56c0 → Actor 0x141e9c0f0; 21 bytes): the actor in
+    /// the header killed something. Object header (retail: the killer, order key = its id), u32 victim (+0x24), u32
+    /// killer (+0x20), u8 flag (+0x28). The Actor counts the kill (+0x150) and tells its observers (the on-kill
+    /// effects, ActorObserver +0x90). Retail: 7 958 in the 3.30 capture, <c>026e 00000573 00000573 9006 000001f0
+    /// 00000573 00</c>.</summary>
+    public static byte[] ActorOnKill(uint creditedObjectId, uint victimId, uint killerId, bool flag = false,
+        uint orderKey = 0, ushort checkpoint = 0) =>
+        new LoginWriter().U16(ActorOnKillId).U32(creditedObjectId).U32(orderKey).U16(checkpoint)
+            .U32(victimId).U32(killerId).U8(flag ? (byte)1 : (byte)0).ToArray();
+
+    public const ushort SetStanceId = 0x1b5, StopMovementId = 0x1bb;
+
+    /// <summary>S→C 0x1b5 (world group, class 0x1435e84d8, read 0x141fe44d0 → Actor 0x141e9d3f0; 13 bytes): object
+    /// header, u8 stance (+0x20, the .act stance index). Retail: <c>01c2 000001ef 000001ef a001 01</c> (3.30).</summary>
+    public static byte[] SetStance(uint objectId, byte stance, uint orderKey = 0, ushort checkpoint = 0) =>
+        new LoginWriter().U16(SetStanceId).U32(objectId).U32(orderKey).U16(checkpoint).U8(stance).ToArray();
+
+    /// <summary>S→C 0x1bb (world group, class 0x1435e8218, read 0x141fe6e00 → Positioned 0x141e38420 / 0x141e38590;
+    /// 13 bytes): object header, u8 bool (+0x20). Stops the object's movement; retail sends 1.</summary>
+    public static byte[] StopMovement(uint objectId, bool immediate = true, uint orderKey = 0, ushort checkpoint = 0) =>
+        new LoginWriter().U16(StopMovementId).U32(objectId).U32(orderKey).U16(checkpoint)
+            .U8(immediate ? (byte)1 : (byte)0).ToArray();
+
+    public const ushort GealAnimEventActionId = 0x1cf, DetachedActionUpdateId = 0x1d0;
+
+    /// <summary>
+    /// S→C 0x1cf (world group, class 0x1435ccac0, write 0x141fe4b90, read 0x141fe4d50 → Actor 0x14219c1f0, the handler
+    /// of 0x1ce): an action an animation's GEAL event started on the server. Object header, u16 skill id (+0x2a), u16
+    /// action sequence (+0x2c), u16 flags (+0x50), [flags 0x20: u32 target object (+0x30)], u32 (+0x20, the event),
+    /// u32 f32 event time (+0x24), u16 (+0x28, ActionTypes HASH16), three f32 (+0x44/+0x48/+0x4c, the local offset),
+    /// [flags 0x2000: two compact ints, the origin (+0x3c/+0x40)], [flags 0x10: the sub-action struct of
+    /// <c>0x1419e7ee0</c>, passed raw in <paramref name="subAction"/>], two compact ints, the target (+0x34/+0x38).
+    /// Retail (3.30 0x1dc): <c>00000428 00000428 7001 4005 842c 0091 0000000e 3d072b02 a363 00000000 c1980000 00000000
+    /// 00 8445 8372</c>.
+    /// </summary>
+    public static byte[] GealAnimEventAction(uint objectId, ushort skillId, ushort sequence, uint eventId, float eventTime,
+        ushort actionType, int targetX, int targetY, (float X, float Y, float Z) offset = default, uint? targetObjectId = null,
+        (int X, int Y)? origin = null, byte[]? subAction = null, ushort flags = 0, uint orderKey = 0, ushort checkpoint = 0)
+    {
+        ushort wireFlags = (ushort)((flags & ~0x2030) | (targetObjectId is null ? 0 : 0x20) | (origin is null ? 0 : 0x2000)
+            | (subAction is null ? 0 : 0x10));
+        var w = new LoginWriter().U16(GealAnimEventActionId).U32(objectId).U32(orderKey).U16(checkpoint)
+            .U16(skillId).U16(sequence).U16(wireFlags);
+        if (targetObjectId is { } t) w.U32(t);
+        w.U32(eventId).U32(BitConverter.SingleToUInt32Bits(eventTime)).U16(actionType)
+            .U32(BitConverter.SingleToUInt32Bits(offset.X)).U32(BitConverter.SingleToUInt32Bits(offset.Y))
+            .U32(BitConverter.SingleToUInt32Bits(offset.Z));
+        if (origin is { } o) { CompactInt(w, o.X); CompactInt(w, o.Y); }
+        if (subAction is { } s) w.Bytes(s);
+        CompactInt(w, targetX); CompactInt(w, targetY);
+        return w.ToArray();
+    }
+
+    /// <summary>S→C 0x1d0 (world group, class 0x1435ccaa0, write 0x141fe5010, read 0x141fe50c0): data for one of an
+    /// actor's detached actions, the layout of <see cref="ActionUpdate"/>: object header, u16 ActionTypes HASH16 (+0x20),
+    /// u16 skill id (+0x22), u16 sequence (+0x24), u8 detach id (+0x26), blob16 (+0x28). Retail (3.30 0x1dd):
+    /// <c>0000044a 0000044a 7001 3d1e 4000 844b 02 0007 …</c>.</summary>
+    public static byte[] DetachedActionUpdate(uint entityId, ushort actionTypeHash, ushort skillId, ushort actionSequence,
+        byte detachId, byte[] data, uint orderKey = 0, ushort checkpoint = 0) =>
+        new LoginWriter().U16(DetachedActionUpdateId).U32(entityId).U32(orderKey).U16(checkpoint)
+            .U16(actionTypeHash).U16(skillId).U16(actionSequence).U8(detachId).Blob(data).ToArray();
 
     /// <summary>
     /// S→C 0x1ba (world group, class 0x1435e85f8, read 0x141fe7810; Positioned handler 0x141e33fd0): move an object to a
@@ -869,7 +999,15 @@ public static class InstanceProtocol
     /// <summary>S→C 0x2b2 (Positioned): object header, u8, u8; two zeros stop the object blocking paths. GGG sends it about
     /// 165 ms after a monster's life reaches 0, with the object id repeated in the header's order key.</summary>
     public static byte[] StopBlocking(uint objectId) =>
-        new LoginWriter().U16(0x2b2).U32(objectId).U32(objectId).U16(0x7000).U8(0).U8(0).ToArray();
+        SetBlocking(objectId, false, orderKey: objectId, checkpoint: 0x7000);
+
+    public const ushort SetBlockingId = 0x2b2;
+
+    /// <summary>S→C 0x2b2 (Positioned; 14 bytes): object header, u8 blocking, u8 second flag. Retail sends (0, 0) when a
+    /// monster dies (6 879 in the 3.30 capture) and (1, 0) when an emerging monster becomes solid (687).</summary>
+    public static byte[] SetBlocking(uint objectId, bool blocking, bool flag2 = false, uint orderKey = 0, ushort checkpoint = 0) =>
+        new LoginWriter().U16(SetBlockingId).U32(objectId).U32(orderKey).U16(checkpoint)
+            .U8(blocking ? (byte)1 : (byte)0).U8(flag2 ? (byte)1 : (byte)0).ToArray();
 
     /// <summary>The network's signed compact int (writer 0x141faa680, reader 0x141faa790): 1 byte for -0x40..0x3f, then
     /// 2/3/4 bytes with prefixes 0x80/0xc0/0xe0 (6/5/4 value bits in the first byte), else 0xf0 + 4 bytes, big-endian.</summary>
