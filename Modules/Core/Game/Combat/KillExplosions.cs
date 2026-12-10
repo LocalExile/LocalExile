@@ -306,6 +306,8 @@ public static partial class Game
     public const string HinekoraExplosionAo = "Metadata/Effects/Spells/detonate_dead_v2/blast.ao";
     /// <summary>The blast's fire ring, drawn at the explosion's radius: DetonateDead2BlastScalable (MiscAnimated 1761).</summary>
     public const string HinekoraShockwaveAo = "Metadata/Effects/Spells/detonate_dead_v2/blast_scalable.ao";
+    /// <summary>Hinekora, Death's Fury's damage as a percentage of the exploding enemy's maximum life (stat_descriptions).</summary>
+    public const int HinekoraFirePercent = 250;
 
     /// <summary>"Enemies you Kill Explode, dealing X% of their Life as Physical Damage" (the Crusader body-armour
     /// prefix and the synthesis implicit). Every hostile living monster within the radius of the corpse takes X% of the
@@ -360,7 +362,8 @@ public static partial class Game
         DamageType? element = null;
         DamageType? annihilationElement = null;
         bool bleeding = false;
-        long totalFirePercent = hinekoraProc ? 500L : 0L;
+        // The stat's id says 500%, but the 3.29 client describes it as "dealing 250% of their maximum Life as Fire Damage".
+        long totalFirePercent = hinekoraProc ? HinekoraFirePercent : 0L;
         long hinekoraPercent = totalFirePercent;
 
         if (!totemOnly)
