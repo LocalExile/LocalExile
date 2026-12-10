@@ -259,7 +259,7 @@ public static partial class Quests
         public static Rule Object(string area, string objectType, string? transitionedBy, string? untransitionedBy) =>
             new ObjectRule(area, objectType, transitionedBy) { UntransitionedBy = untransitionedBy };
         public static Rule Door(string area, string objectType, string openedBy) =>
-            new ObjectRule(area, objectType, openedBy) { GoneWhenTransitioned = true };
+            new ObjectRule(area, objectType, openedBy) { GoneWhenTransitioned = !QuestObjectTypes.OpensInPlace(objectType) };
         public static Rule Spawns(string area, string objectType, string variety) => new SpawnRule(area, objectType, variety);
         public static Rule Cleared(string area, string? after, params string[] flags) => new ClearedRule(area, flags, after);
         public static Rule Exit(string from, string to, string flag) => new ExitRule(from, to, flag);

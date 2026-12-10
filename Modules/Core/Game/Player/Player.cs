@@ -18,7 +18,7 @@ public static partial class Game
     // The characters in god mode, by name, for the Gateway's lifetime: every area is a new connection, so without this an
     // area change or a relog silently ended /god.
     public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> GodCharacters = new(StringComparer.OrdinalIgnoreCase);
-    // The characters with /god immune, by name (as GodCharacters).
+    // The characters with /god on (Player.Immune), by name (as GodCharacters).
     public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> ImmuneCharacters = new(StringComparer.OrdinalIgnoreCase);
 
     // A new connection of a character in god mode is in it again (LoadProgress, before its pools are worked out). It only

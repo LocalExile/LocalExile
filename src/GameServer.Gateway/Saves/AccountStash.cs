@@ -1119,6 +1119,8 @@ public sealed partial class AccountStash
         }
         if (!_rules.Holds(t.Saved.Type, item.TypeHash)) { why = $"the {TypeName(t)} tab doesn't hold that item"; return null; }
         if (!_rules.Slotted(t.Saved.Type)) return (x, y);
+        if (PlayerInventories.HasSocketedGem(item))
+        { why = $"a {TypeName(t)} tab's item slots do not hold socketed items"; return null; }
         if (_rules.IsOverflowSlot(t.Saved.Type, x, y)) return (x, y);   // a spare cell under the crafting slot: where dropped
         if (_rules.IsInputSlot(t.Saved.Type, x, y)) return (x, y);      // a crafting input beside the anoint cell: where dropped
         if (_rules.TakesInTrialSlot(t.Saved.Type, item.TypeHash))
@@ -1147,10 +1149,20 @@ public sealed partial class AccountStash
             ? [.. t.Items.Where(i => i.X == x && i.Y == y)]
             : [.. t.Items.Where(i => shapeOf(i.Item) is { } s && i.X < x + shape.Width && x < i.X + s.Width && i.Y < y + shape.Height && y < i.Y + s.Height)];
 
+    /// <summary>Whether (<paramref name="x"/>, <paramref name="y"/>) in <paramref name="tab"/> is a dedicated slotted
+    /// stack cell (e.g. a Delve Resonator slot) rather than a grid tab or generic/crafting slot.</summary>
+    public bool IsSlottedItemSlot(int tab, int x, int y)
+    {
+        lock (_lock)
+            return tab >= 0 && tab < _tabs.Count && _tabs[tab].Saved.UniqueCategory == 0
+                && _rules.Slotted(_tabs[tab].Saved.Type)
+                && !_rules.TakesAnything(_tabs[tab].Saved.Type, x, y);
+    }
+
     // How many of an item one cell of the tab holds: a currency tab's slot more than the item's own stack (not its crafting
-    // slot, which holds any item at its own stack size).
+    // slot, which holds any item at its own stack size). Items holding a socketed gem/jewel/fossil never stack.
     int MaxStack(TabState t, Item item, PlayerInventories.Shape shape, int x, int y) =>
-        !item.Components.Contains("Stack") ? 1 :
+        !item.Components.Contains("Stack") || PlayerInventories.HasSocketedGem(item) ? 1 :
         _rules.TakesAnything(t.Saved.Type, x, y) || _rules.IsInputSlot(t.Saved.Type, x, y) || _rules.IsMapSlot(t.Saved.Type, x, y)
             ? shape.MaxStack : _rules.MaxStack(t.Saved.Type, item.TypeHash) ?? shape.MaxStack;
 
@@ -1213,6 +1225,7 @@ public sealed partial class AccountStash
             string? incomingNote = !t.Saved.Public && held.Item.Note is not null ? PrivateTabNote(held.Item.Note) : held.Item.Note;
             if (InTheWay(t, cx, cy, shape, shapeOf) is not [var under] || under.Item.TypeHash != held.Item.TypeHash
                 || under.Item.MercenaryContract is not null || under.Item.ContentData is { Count: > 0 }
+                || PlayerInventories.HasSocketedGem(under.Item)
                 || under.Item.StackSize >= max
                 || (!slotted && !PlayerInventories.CanMergeNotes(under.Item.Note, incomingNote)))
                 return null;
@@ -1273,6 +1286,7 @@ public sealed partial class AccountStash
             left = item.StackSize;
             foreach (var s in t.Items.Where(i => item.MercenaryContract is null && i.Item.MercenaryContract is null
                          && item.ContentData is not { Count: > 0 } && i.Item.ContentData is not { Count: > 0 }
+                         && !PlayerInventories.HasSocketedGem(i.Item)
                          && i.Item.TypeHash == item.TypeHash && SlotMax(i.X, i.Y) is int max && max > 1 && i.Item.StackSize < max
                          && (slotted ? spots.Contains((i.X, i.Y)) : PlayerInventories.CanMergeNotes(i.Item.Note, item.Note)))
                          .OrderBy(i => slotted ? spots.IndexOf((i.X, i.Y)) : string.Equals(i.Item.Note, item.Note, StringComparison.Ordinal) ? 0 : 1)
@@ -1344,8 +1358,8 @@ public sealed partial class AccountStash
                 if (slot >= t.Grid.W * t.Grid.H || create(type) is not { } item || shapeOf(item) is not { } shape) { skipped++; continue; }
                 var (x, y) = SlotCell(t, slot);
                 int at = t.Items.FindIndex(i => i.X == x && i.Y == y);
-                // Another type in the slot (two layout rows naming one slot): leave it.
-                if (at >= 0 && t.Items[at].Item.TypeHash != type) { skipped++; continue; }
+                // Another type or a socketed item in the slot (two layout rows naming one slot): leave it.
+                if (at >= 0 && (t.Items[at].Item.TypeHash != type || PlayerInventories.HasSocketedGem(t.Items[at].Item))) { skipped++; continue; }
                 // A divination card is filled to its complete set.
                 int max = t.Saved.Type == StashRules.Divination ? Math.Max(1, (int)shape.MaxStack) : MaxStack(t, item, shape, -1, -1);
                 int room = max - (at >= 0 ? t.Items[at].Item.StackSize : 0);

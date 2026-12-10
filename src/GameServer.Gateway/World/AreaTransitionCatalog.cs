@@ -424,12 +424,17 @@ public static class AreaTransitionCatalog
         return connections;
     }
 
+    /// <summary>Connections whose model-less entrance point is only where the player lands: The Slave Pens from The Ascent's
+    /// Resonator portal and The Aqueduct from The Upper Sceptre of God's one-way drop (poewiki: "though you cannot travel
+    /// back to The Ascent", "though you can not travel back to the Upper Sceptre of God").</summary>
+    static readonly HashSet<(string Area, string To)> ArrivalOnly = [("1_5_1", "1_4_7"), ("1_4_1", "1_3_18_2")];
+
     /// <summary><see cref="FromLayout"/> for an area's id, HASH16, WorldAreas connections and placed exits.
     /// <paramref name="entrances"/> (the layout's entrance points): an enabled "entranceN" that got no object, to an area
     /// no other exit leads to, is an exit without a model at its point. In the game that is a portal or an NPC's boat
     /// that appears there (The Harvest's way to Highgate after Malachai, Weylam's boat at The Beacon and the Brine King's
     /// Reef), or a town's exit no tile marks (Karui Shores' camp.arm "entrance1" to Oriath, as the atlas's point-only
-    /// exits); a quest gate on the destination still applies (Quests.FlagToEnter).</summary>
+    /// exits); a quest gate on the destination still applies (Quests.FlagToEnter). Not for <see cref="ArrivalOnly"/>.</summary>
     public static List<AreaTransitionObject> FromExits(string areaId, ushort areaHash, IReadOnlyList<AtlasConnection> connections,
         IReadOnlyList<PlacedExit> exits, List<string> notes, IReadOnlyList<EntrancePoint>? entrances = null, bool openDisabled = false) =>
         FromExits(areaId, areaHash, connections, exits, notes, entrances, openDisabled, seed: 0);
@@ -520,6 +525,11 @@ public static class AreaTransitionCatalog
         foreach (var p in entrances ?? [])
         {
             if (!p.Enabled || connections.FirstOrDefault(c => c.Index == p.Number) is not { } to || IsDeadEnd(to.Hash16)) continue;
+            if (ArrivalOnly.Contains((areaId, to.Id)))
+            {
+                notes.Add($"entrance{p.Number} → {to.Id} at its point ({p.X}, {p.Y}): an arrival point only, no way back");
+                continue;
+            }
             if (exits.Any(e => e.Kind == ExitKind.Entrance && e.Enabled && e.Number == p.Number)) continue;
             if (placed.Any(t => t.DestinationHash16 == to.Hash16 && t.TeleportTo is null)) continue;
             placed.Add(new AreaTransitionObject(p.X, p.Y, to.Hash16) { Entrance = p.Number });

@@ -12,6 +12,10 @@ public sealed record PendingTransfer(ushort Area, ulong Instance, bool New, bool
     /// <summary>Called with Auth's answer to the transfer (a map portal records the map's new instance).</summary>
     public Action<ControlResponse>? Done { get; init; }
 
+    /// <summary>Optional value-type arrival kind resolved once the player enters the destination via
+    /// <see cref="GameEvents.ArrivalSpot"/> (0 = none; null result falls back to <see cref="AtSpawn"/> etc.).</summary>
+    public byte ArrivalKind { get; init; }
+
     /// <summary>With <see cref="New"/>: the new instance's seed (0 = Auth's choice; the capture tour sets it).</summary>
     public uint Seed { get; init; }
 
@@ -1658,7 +1662,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public bool ForceSpellSuppressionLucky, ForceSpellSuppressionUnlucky;
     // /god (GodStats) and the running Righteous Fire, if any; buff instance ids (0x1c1) given out on this connection.
     public bool God;
-    // /god immune: god mode that also takes no damage (hits and ailment ticks); only with God.
+    // /god: takes no damage and loses no life or energy shield to enemies or the area (only its own costs), so cannot
+    // die; only with God.
     public bool Immune;
     public readonly GracePeriod EntryProtection = new();
     public RighteousFireState? RighteousFire;

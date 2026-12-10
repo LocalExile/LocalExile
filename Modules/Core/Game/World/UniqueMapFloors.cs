@@ -392,7 +392,7 @@ public static class UniqueMapFloors
         run.Countdown = 0;
         foreach (var p in players)
         {
-            if (p.PlayerLife == 0 || p.Closed || p.LeavingArea) continue;
+            if (p.PlayerLife == 0 || p.Closed || p.LeavingArea || p.Immune) continue;
             p.PlayerLife = 0;
             p.EnergyShield.Empty();
             await SendWorldRecord(p, p.Id, InstanceProtocol.LifeUpdate(p.Id, 0, p.PlayerReservedLife), "player life 0 (Oba's corruption)");

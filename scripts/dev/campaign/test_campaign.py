@@ -271,7 +271,7 @@ class FakeServer:
         if words[0] == "/god":
             mode = words[1] if len(words) > 1 else None
             on = mode != "off" and (mode == "immune" or not self.s["god"])
-            self.s.update(god=on, immune=on and mode == "immune")
+            self.s.update(god=on, immune=on)  # gm-commands 1.8.4: every /god on is immune
             return [f"God mode {'on' if on else 'off'}."]
         if words[0] == "/quest_preset":
             self.flag(f"preset-{words[1]}")

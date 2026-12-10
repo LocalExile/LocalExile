@@ -424,7 +424,7 @@ public static partial class Game
                     if (deathAt < end && !(oathProtectsMerc && IsPermanentMercenaryLink(link)))
                     {
                         all = $"its target 0x{link.Target:x} died";
-                        died = true;
+                        died = !player.Immune; // under /god the links still end, the player lives
                         break;
                     }
                     end = Math.Min(end, deathAt);
