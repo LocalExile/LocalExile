@@ -19,4 +19,16 @@ public static partial class Game
             try { await tick(player); }
             finally { gate.Release(); }
         });
+
+    static void SetGuardianMarker(GameArea area, InstanceWorld world, CampaignBossHelpers.ArenaMarker? marker, byte state)
+    {
+        if (marker is null || !world.SceneObjects.TryGetValue(marker.Key, out var entry)) return;
+        state = Math.Clamp(state, (byte)1, (byte)2);
+        if (entry.Object.TransitionState == state) return;
+        int index = QuestObject.TransitionableIndex(entry.Object.Components);
+        if (index < 0) return;
+        world.SceneObjects[marker.Key] = (entry.Id, entry.Type, entry.Object with { TransitionState = state });
+        if (area.Objects.Has(entry.Id))
+            area.Delta.Add(entry.Id, InstanceEntities.TransitionableUpdate(entry.Id, (byte)index, state));
+    }
 }

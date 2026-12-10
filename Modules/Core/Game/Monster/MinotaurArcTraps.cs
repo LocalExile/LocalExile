@@ -12,12 +12,14 @@ public static partial class Game
     static readonly IReadOnlyDictionary<uint, int> MinotaurArcDebuff =
         new Dictionary<uint, int> { [Stat.ActionSpeedMinusPct] = 30 };
 
-    sealed class MinotaurArcField(MinotaurArcLane[] lanes, DamagePacket lightning)
+    sealed class MinotaurArcField(InstanceWorld world, MinotaurArcLane[] lanes, DamagePacket lightning)
     {
+        public InstanceWorld World { get; } = world;
         public MinotaurArcLane[] Lanes { get; } = lanes;
         public DamagePacket Lightning { get; } = lightning;
         public readonly Dictionary<uint, ArcExposure> Exposure = [];
         public int Active;
+        public bool Bound;
     }
 
     sealed class ArcExposure
@@ -26,10 +28,13 @@ public static partial class Game
         public double RefreshShockAt;
     }
 
-    sealed class MinotaurArcLane((int X, int Y) from, (int X, int Y) to, CampaignBossHelpers.ArenaMarker? endpoint)
+    sealed class MinotaurArcLane(GlyphQuest.Placement start, (int X, int Y) to, CampaignBossHelpers.ArenaMarker? endpoint)
     {
-        public (int X, int Y) From { get; } = from;
+        public GlyphQuest.Placement Start { get; } = start;
+        public (int X, int Y) From => (Start.X, Start.Y);
         public (int X, int Y) To { get; } = to;
+        public uint InnerId;
+        public byte InnerComponent;
         public CampaignBossHelpers.ArenaMarker? Endpoint { get; } = endpoint;
         public uint Beam;
         public bool Touches((int X, int Y) at) => ArakaaliLasers.Field.LineDistance(at, From, To) <= MinotaurArcWidth;
@@ -47,7 +52,7 @@ public static partial class Game
             foreach (var lane in retired.Lanes.Take(retired.Active))
             {
                 if (lane.Beam != 0) await SendWorldRemoval(player, lane.Beam, null);
-                await PresentMinotaurArcEndpoint(player, lane, 1);
+                if (ReferenceEquals(player.Area, area)) PresentMinotaurArcLane(area, retired.World, lane, 1);
                 lane.Beam = 0;
             }
             foreach (var peer in peers) await ReleasePlayerDebuff(peer, retired);
@@ -65,9 +70,8 @@ public static partial class Game
             var placements = CampaignBossHelpers.AreaPlacements(player);
             var endpoints = placements.Of(MinotaurArcTrapType + "2").ToList();
             var markers = CampaignBossHelpers.RegisterSceneMarkers(player.Instance, "minotaur-arc:", endpoints);
-            await CampaignBossHelpers.BindSceneMarkers(player, markers, "Minotaur arc trap endpoint");
             var lanes = new List<MinotaurArcLane>();
-            foreach (var start in placements.Of(MinotaurArcTrapType + "1"))
+            foreach (var start in placements.Of(MinotaurArcTrapType + "1").DistinctBy(p => (p.X, p.Y)))
             {
                 if (endpoints.Count == 0) break;
                 var from = (start.X, start.Y);
@@ -75,7 +79,7 @@ public static partial class Game
                     .MinBy(i => Dist(from, (endpoints[i].X, endpoints[i].Y)));
                 var end = endpoints[index];
                 endpoints.RemoveAt(index);
-                lanes.Add(new(from, (end.X, end.Y), markers.FirstOrDefault(m => m.X == end.X && m.Y == end.Y)));
+                lanes.Add(new(start, (end.X, end.Y), markers.FirstOrDefault(m => m.X == end.X && m.Y == end.Y)));
             }
 
             var stats = GolemData.Skill(SkillsFor(player), MinotaurArcTrap, minotaur.Level).Stats;
@@ -83,7 +87,17 @@ public static partial class Game
             double max = stats.GetValueOrDefault(Stat.SecondaryMaximumBaseLightningDamage);
             double scaled = (min + max) / 2 * DamageFactor(stats.GetValueOrDefault(Stat.DamagePlusPctVsPlayers));
             var lightning = DamagePacket.Of(DamageType.Lightning, scaled, scaled);
-            field = MinotaurArcFields.GetValue(area, _ => new(lanes.ToArray(), lightning));
+            field = MinotaurArcFields.GetValue(area, _ => new(player.Instance.World, lanes.ToArray(), lightning));
+        }
+        if (!field.Bound)
+        {
+            var markers = field.Lanes.Select(lane => lane.Endpoint).OfType<CampaignBossHelpers.ArenaMarker>();
+            if (!await CampaignBossHelpers.BindSceneMarkers(player, markers, "Minotaur arc trap endpoint") || !Current()) return;
+            foreach (var lane in field.Lanes)
+            {
+                if (!Current() || !await BindMinotaurArcInner(player, lane, Current)) return;
+            }
+            field.Bound = true;
         }
 
         field.Active = Math.Max(field.Active, Math.Min(stage, field.Lanes.Length));
@@ -98,7 +112,7 @@ public static partial class Game
                 InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath), beam.Blob()), "Minotaur lightning wall",
                 Current, wake: true, awaitBirth: false)) continue;
             lane.Beam = visual;
-            await PresentMinotaurArcEndpoint(player, lane, 2);
+            if (Current()) PresentMinotaurArcLane(area, field.World, lane, 2);
         }
 
         double now = AreaTime(player);
@@ -138,13 +152,33 @@ public static partial class Game
         }
     }
 
-    static async Task PresentMinotaurArcEndpoint(Player player, MinotaurArcLane lane, byte state)
+    static async Task<bool> BindMinotaurArcInner(Player player, MinotaurArcLane lane, Func<bool> current)
     {
-        if (lane.Endpoint is not { } marker || !player.Instance.World.SceneObjects.TryGetValue(marker.Key, out var entry)) return;
+        if (lane.InnerId != 0) return true;
+        var spot = lane.Start;
+        var type = QuestObjectTypes.Find(spot.Type);
+        if (type is null || !MonsterObject.CanSerializeActor(type.Components, haveStateMachine: false)) return true;
+        int component = QuestObject.TransitionableIndex(type.Components);
+        if (component < 0) return true;
+        uint id = player.TakeObjectId();
+        var pylon = new MonsterObject(spot.X, spot.Y, 1, type.Components,
+            Stats: [(Stat.HideMiniLifeBar, 1), (Stat.BaseCannotBeDamaged, 1)], TransitionState: 1)
+        { Rotation = spot.Rotation, Blocking = false };
+        return await SendWorldCreate(player, id, () =>
+        {
+            if (!current()) return null;
+            var bytes = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(spot.Type), pylon.Blob());
+            lane.InnerId = id;
+            lane.InnerComponent = (byte)component;
+            return bytes;
+        }, "Minotaur inner arc pylon", current, wake: true, awaitBirth: false);
+    }
+
+    static void PresentMinotaurArcLane(GameArea area, InstanceWorld world, MinotaurArcLane lane, byte state)
+    {
         state = Math.Clamp(state, (byte)1, (byte)2);
-        int index = QuestObject.TransitionableIndex(entry.Object.Components);
-        if (index < 0) return;
-        player.Instance.World.SceneObjects[marker.Key] = (entry.Id, entry.Type, entry.Object with { TransitionState = state });
-        await SendWorldRecord(player, marker.Id, InstanceEntities.TransitionableUpdate(marker.Id, (byte)index, state), null);
+        SetGuardianMarker(area, world, lane.Endpoint, state);
+        if (lane.InnerId != 0 && area.Objects.Has(lane.InnerId))
+            area.Delta.Add(lane.InnerId, InstanceEntities.TransitionableUpdate(lane.InnerId, lane.InnerComponent, state));
     }
 }
