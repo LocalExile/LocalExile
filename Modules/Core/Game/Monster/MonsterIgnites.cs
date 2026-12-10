@@ -80,6 +80,7 @@ public static partial class Game
         {
             player.RecentEvents.Record(StatConditions.IgnitedEnemy, now);
             ApplyPolaricAshOnIgniteLocked(player, m, now);
+            DraugurflameOnIgniteLocked(player, now, ignite.DamagePerSecond);
         }
         ShowDotBuffLocked(player, id, m.Ignites, IgnitedBuffRow, now);
         return [];
@@ -360,7 +361,11 @@ public static partial class Game
             if (maledictionIgnite) PresentMaledictionLocked(player, id, target, now);
             RecoverLifeOnIgniteLocked(player, freshRecovery, includeExisting: true);
             HerEmbraceOnIgniteLocked(player, now);
-            if (ownIgnite) RecordUnboundFuryIgniteLocked(player, now);
+            if (ownIgnite)
+            {
+                RecordUnboundFuryIgniteLocked(player, now);
+                DraugurflameOnIgniteLocked(player, now, igniteDps, playerStats);
+            }
             GainFromAttackAilmentLocked(player, attackGains.IgniteFrenzy, ChargeType.Frenzy, FrenzyOnAttackIgnite);
             if (ownIgnite && player.PlayerLife > 0
                 && PlayerStatValues(player).GetValueOrDefault(Stat.FireDamageTakenWhenEnemyIgnited) is int fireSelfDamage and > 0)
