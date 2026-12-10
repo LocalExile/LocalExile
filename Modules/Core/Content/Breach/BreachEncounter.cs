@@ -1105,7 +1105,7 @@ public sealed class BreachEncounter
         byte level = AreaLevel(runner);
         var extra = atlas.BuildMonsterMods(level, isBoss: false, breachesOpened: breach.OpenedOrder, enraged: breach.State == Enraged);
         int budget = MaxWavePerTick;
-        var (inner, outer) = WaveBand(age, WaveReach * (atlas.EffectiveMaxRadius / BreachRulesets.FullRadius));
+        var (inner, outer) = WaveBand(age, WaveReach * Math.Min(1.0, atlas.EffectiveMaxRadius / BreachRulesets.FullRadius));
         using (HoldMonstersRemaining(runner))
         {
             while (breach.Spawned < due && budget > 0)
@@ -1115,13 +1115,21 @@ public sealed class BreachEncounter
                 var pack = BreachTables.Packs[rng.Next(BreachTables.Packs.Count)];
                 var rarity = atlas.RollPackRarity(rng);
                 (int X, int Y) centre = (breach.X, breach.Y);
-                // On the band's ground first; where the area has none (a small or narrow map), anywhere inside its outer edge.
-                for (int attempt = 0; attempt < 32; attempt++)
+                (int X, int Y) Cell(double angle, double radius) =>
+                    ((int)Math.Round(breach.X + radius * Math.Cos(angle)), (int)Math.Round(breach.Y + radius * Math.Sin(angle)));
+                // On the band's ground first; where the area has none there (a small or narrow map), the open cell furthest
+                // out along a random ray inside the band's outer edge, so the hand's ground still fills last.
+                bool placed = false;
+                for (int attempt = 0; attempt < 16 && !placed; attempt++)
                 {
-                    double from = attempt < 16 ? inner : 0;
-                    double angle = rng.NextDouble() * Math.Tau, radius = from + rng.NextDouble() * (outer - from);
-                    (int X, int Y) at = ((int)Math.Round(breach.X + radius * Math.Cos(angle)), (int)Math.Round(breach.Y + radius * Math.Sin(angle)));
-                    if (Open(at.X, at.Y)) { centre = at; break; }
+                    var at = Cell(rng.NextDouble() * Math.Tau, inner + rng.NextDouble() * (outer - inner));
+                    if (Open(at.X, at.Y)) { centre = at; placed = true; }
+                }
+                for (int attempt = 0; attempt < 16 && !placed; attempt++)
+                {
+                    double angle = rng.NextDouble() * Math.Tau;
+                    for (double radius = inner; radius > 0 && !placed; radius -= 4)
+                        if (Cell(angle, radius) is var at && Open(at.X, at.Y)) { centre = at; placed = true; }
                 }
                 double packFactor = (MapModsOf(runner)?.PackSizeFactor ?? 1.0) * cascade * packSize;
                 var spawns = AreaPopulation.AtPacks([(pack, centre.X, centre.Y, rarity)], Open,
@@ -1149,9 +1157,9 @@ public sealed class BreachEncounter
 
     static readonly ConditionalWeakTable<MonsterCatalog.Variety, MonsterCatalog.Variety> MarkedVarieties = new();
 
-    /// <summary>A Breach rare: risen, with its minimap icon from birth (BrequelMonster.ot:
-    /// on_or_create_state_minimap_icon_1 = ShowMinimapIcon), as retail marks Breach rares on the minimap (hand check of
-    /// 624c7f018). Baked into the create like the Fortress hunters, so no separate update can miss it.</summary>
+    /// <summary>A Breach rare (and a Fortress hunter): risen, with its minimap icon from birth (BrequelMonster.ot:
+    /// on_or_create_state_minimap_icon_1 = ShowMinimapIcon), as retail marks Breach rares on the minimap (the user's
+    /// retail observation). Baked into the create, so no separate update can miss it.</summary>
     internal static MonsterCatalog.Variety Marked(MonsterCatalog.Variety variety) =>
         MarkedVarieties.GetValue(variety, v => Risen(v) with
         {
