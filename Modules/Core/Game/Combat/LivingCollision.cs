@@ -424,7 +424,11 @@ public static partial class Game
     static void WalkUpEnds(SpawnedMonster m, double start, bool swings)
     {
         if (swings) (m.ClientSwingAt, m.ClientSwingAction) = (start, m.ActionGeneration);
-        else m.LastTarget = null;
+        else
+        {
+            m.LastTarget = null;
+            m.NextChaseRetryAt = start + MonsterAiCadence.RetrySeconds;
+        }
         m.ClientChase = null;
     }
 

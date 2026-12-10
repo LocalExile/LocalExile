@@ -18,29 +18,44 @@ public static partial class Game
         if (CompanionEnemyOrderLocked(player, id, enemy, here, now, bestOtherDistance, golemTaunted)) return true;
         if (golem.G is null) return false;
         var to = golem.G.Monster.Walk.Position(now);
-        if (golem.Distance > attack.Range + LivingCollision.Size(golem.G.Monster))
+        double reach = attack.Range + LivingCollision.Size(golem.G.Monster);
+        if (golem.Distance > reach)
         {
             if (MonsterImmobile(enemy)) return false;
             double factor = golem.Distance > 0 ? Math.Max(1, attack.Range - 1) / golem.Distance : 0;
             var aim = ((int)Math.Round(to.X + (here.X - to.X) * factor), (int)Math.Round(to.Y + (here.Y - to.Y) * factor));
             if (enemy.LastTarget is { } old && (Dist(old, to) < 5 || Dist(old, aim) < 5) && now < enemy.Walk.ArrivesAt) return true;
+            if (now >= enemy.Walk.ArrivesAt && now < enemy.NextChaseRetryAt) return golemTaunted;
             if (player.Connection.LockstepClient)
             {
                 if (!LockstepTakesMove(here, aim)) aim = to;
-                if (!LockstepTakesMove(here, aim)) return true;
+                if (!LockstepTakesMove(here, aim))
+                {
+                    if (golem.Distance <= reach + 2) goto SwingAtGolem;
+                    enemy.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
+                    return golemTaunted;
+                }
                 if (InAreaFrame(player))
                 {
                     int gen = ++enemy.ActionGeneration;
+                    enemy.LastTarget = to;
+                    enemy.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
                     player.Minions.OutputQueue.Add(new([], null, id, enemy, Action: gen, At: aim, WorldId: id));
                     return true;
                 }
             }
             int generation = ++enemy.ActionGeneration; enemy.LastTarget = to;
             enemy.Walk.Order(aim.Item1, aim.Item2, now);
+            if (enemy.Walk.Destination == here)
+            {
+                enemy.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
+                return golemTaunted;
+            }
             player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionStarted(id, here.X, here.Y, aim.Item1, aim.Item2,
                 0x2909, NextMonsterMoveSequence(player, enemy), player.MonsterOrderFlags), null, id, enemy, Action: generation, WorldId: id));
             return true;
         }
+    SwingAtGolem:
         int action = ++enemy.ActionGeneration;
         enemy.BusyUntil = double.PositiveInfinity; enemy.LastTarget = null;
         player.Golems.IncomingHits.Add(new(id, enemy, golem.G, attack, action));
