@@ -1580,6 +1580,7 @@ public static partial class Game
         var ailmentCover = new System.Runtime.CompilerServices.StrongBox<double>();
         double lifeCarry = 0, manaCarry = 0, burnCarry = 0, trapCarry = 0, physicalTrapCarry = 0, legacyChaosCarry = 0, elementalHealingCarry = 0, chaosHealingCarry = 0, flaskCarry = 0, last = updates.Schedule.Now(player);
         player.FlaskEffects.ResumeAt(last);
+        double equipmentLifeLossCarry = 0;
         double lifeRate = 0, esFromLifeRate = 0, manaRate = 0, burnPerSecond = 0, preventedPerSecond = 0, lifeRegenFactor = 1;
         double dotOnset = double.NegativeInfinity;
         double? corpseRecoveryDue = null;
@@ -1802,6 +1803,7 @@ public static partial class Game
                     periodicRegenStart = periodicShieldRegenStart = periodicCleanseStart = null;
                     regenPayoffStart = defenceRegenStart = null;
                     corpseRecoveryDue = null;
+                    equipmentLifeLossCarry = 0;
                     lifeAfter = lifeBefore;
                     manaAfter = manaBefore;
                 }
@@ -2085,13 +2087,26 @@ public static partial class Game
                     // same death gates as trap degeneration.
                     double pbLoss = player.PetrifiedBlood.Take(now);
                     if (InGracePeriod(player)) pbLoss = 0;
-                    lifeLost = lifeBurn > 0 || (!netDotLoss && lifeTrap > 0) || tinctureLifeDrain > 0 || pbLoss > 0
+                    int equipmentLossRate = RecoveryStat(Stat.LifeDegenerationPerMinuteNotInGrace);
+                    equipmentLifeLossCarry = equipmentLossRate > 0
+                        ? equipmentLifeLossCarry + equipmentLossRate
+                            * player.EntryProtection.UnprotectedSeconds(recoveryFrom, now) / 60d
+                        : 0;
+                    long equipmentLoss = (long)Math.Min(uint.MaxValue, Math.Truncate(equipmentLifeLossCarry));
+                    equipmentLifeLossCarry -= equipmentLoss;
+                    lifeLost = lifeBurn > 0 || (!netDotLoss && lifeTrap > 0) || tinctureLifeDrain > 0 || pbLoss > 0 || equipmentLoss > 0
                         || player.BladefallTrarthus is { PaysLife: true, Ended: false };
-                    if (pbLoss > 0 && lifeAfter > 0 && !HardcoreProgressBlocked(player))
+                    if ((pbLoss > 0 || equipmentLoss > 0) && lifeAfter > 0 && !HardcoreProgressBlocked(player))
                     {
+                        long lostLife = equipmentLoss + (long)Math.Round(pbLoss, MidpointRounding.AwayFromZero);
                         player.PlayerLife = lifeAfter = VaalImmortalCallLife(player,
-                            (uint)Math.Max(0, (long)lifeAfter - (long)Math.Round(pbLoss, MidpointRounding.AwayFromZero)), now);
-                        if (pbDeath = lifeAfter == 0) { player.InvalidateIncomingHits(); ClearWardBreakOnDeath(player); }
+                            (uint)Math.Max(0, (long)lifeAfter - lostLife), now);
+                        if (lifeAfter == 0)
+                        {
+                            pbDeath = pbLoss > 0;
+                            player.InvalidateIncomingHits();
+                            ClearWardBreakOnDeath(player);
+                        }
                         RecordHardcoreDeath(player);
                     }
                     // The continuous recovery still unspent at the ceiling covers the damaging ailments' Life loss next.
@@ -2114,6 +2129,7 @@ public static partial class Game
                     {
                         DeactivateAllTincturesOnDeathLocked(player, now, recoveryStats, ref deactivatedTinctures);
                         ailmentDeathEpoch = player.IncomingHitEpoch; dead = true;
+                        equipmentLifeLossCarry = 0;
                         ResetDotRounding(player);
                         lifeCarry = manaCarry = burnCarry = trapCarry = physicalTrapCarry = legacyChaosCarry =
                             elementalHealingCarry = chaosHealingCarry = flaskCarry = 0;
