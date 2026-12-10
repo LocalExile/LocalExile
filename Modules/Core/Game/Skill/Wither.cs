@@ -43,7 +43,7 @@ static partial class Game
             if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.WorldHidden || monster.Invulnerable
                 || ArenaHazards.Untargetable(player, monster)
                 || Dist(centre, monster.Walk.Position(now)) > radius) continue;
-            ApplyWitherStacksLocked(monster, 1, witherSeconds, Get, now, player.Id);
+            ApplyWitherStacksLocked(monster, 1, witherSeconds, Get, now, totem ? null : player.Id, null, applyResistances: true);
             if (hinderSeconds <= 0 || slow == 0 || monster.Effects[Stat.ImmuneToHinder] != 0
                 || monster.Effects[Stat.YouCannotBeHindered] != 0) continue;
             int pct = (int)Math.Clamp(Math.Round(slow * (1 + monster.Effects[Stat.HinderEffectOnSelfPlusPct] / 100d)), 0, 100);

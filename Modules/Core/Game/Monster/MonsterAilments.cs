@@ -1102,6 +1102,7 @@ public static partial class Game
                 m.Ailments.Shatter();
                 m.RuleAilments.Clear();
                 player.RecentEvents.Record(StatConditions.ShatteredEnemy, now);
+                ShowShatterLocked(player, m.Walk.Position(now), now);
             }
             else ShockOnKillLocked(player, m, playerStats, now);
             return froze;
@@ -1157,7 +1158,7 @@ public static partial class Game
             + (preCursed && name == Stat.WitheredOnHitFor2SecondsPctChance ? witherAgainstCursed : 0)
             + (!spell && name == Stat.WitheredOnHitFor2SecondsPctChance ? weaponWitherChance : 0));
         uint? witherSource = owned ? player.Id : null;
-        WitherOnHitLocked(m, WitherStat, now, AreaRng(player), witherSource);
+        WitherOnHitLocked(m, WitherStat, now, AreaRng(player), witherSource, applyResistances: playerAilmentOwned);
         if (playerHit) CorruptingFeverOnHitLocked(player, targetId, m, playerStats, now, random);
         int poisonStacksBefore = m.Poisons.Stacks(now);
         if (!spell && (ownHit ?? playerHit) && sourceEffect >= 0 && poisonStacksBefore > 0

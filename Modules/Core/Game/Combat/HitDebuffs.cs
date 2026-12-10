@@ -337,7 +337,11 @@ public static partial class Game
     /// <summary>What the effect rules' "debuff" does to the monster of a hit: one of the debuffs below, from
     /// <paramref name="now"/>, a later one restarting it.</summary>
     public static bool ApplyNamedDebuffLocked(Player player, SpawnedMonster m, uint id, string debuff, double seconds, double amount,
-        double now, Func<uint, int> get)
+        double now, Func<uint, int> get) =>
+        ApplyNamedDebuffLocked(player, m, id, debuff, seconds, amount, now, get, CombatActors.Self);
+
+    internal static bool ApplyNamedDebuffLocked(Player player, SpawnedMonster m, uint id, string debuff, double seconds, double amount,
+        double now, Func<uint, int> get, string who)
     {
         if (!m.Hostile || m.Dead || m.Life == 0 || m.Invulnerable
             || m.EntranceGrace || BanditChoices.IsProtectedLeader(player, m)) return true;
@@ -362,7 +366,9 @@ public static partial class Game
                 return true;
             case "withered":
                 double baseSeconds = get(Stat.SupportWitheredBaseDurationMs) is > 0 and var ms ? ms / 1000.0 : seconds;
-                ApplyWitherStacksLocked(m, 1, WitherDurationSeconds(baseSeconds, get), get, now);
+                uint? source = who == CombatActors.Self ? player.Id : null;
+                bool applyResistances = who is CombatActors.Self or CombatActors.Totem or CombatActors.Trap or CombatActors.Mine;
+                ApplyWitherStacksLocked(m, 1, WitherDurationSeconds(baseSeconds, get), get, now, source, null, applyResistances);
                 return true;
             case "fire_exposure" or "cold_exposure" or "lightning_exposure":
                 int element = debuff[0] switch { 'f' => 0, 'c' => 1, _ => 2 };
@@ -706,9 +712,13 @@ public static partial class Game
 
     // A hit that landed on a living monster, in the area's frame: one more Withered stack, with withered_effect_+%.
     public static void WitherOnHitLocked(SpawnedMonster m, Func<uint, int> get, double now, Random random) =>
-        WitherOnHitLocked(m, get, now, random, null);
+        WitherOnHitLocked(m, get, now, random, null, applyResistances: false);
 
-    public static void WitherOnHitLocked(SpawnedMonster m, Func<uint, int> get, double now, Random random, uint? source)
+    public static void WitherOnHitLocked(SpawnedMonster m, Func<uint, int> get, double now, Random random, uint? source) =>
+        WitherOnHitLocked(m, get, now, random, source, applyResistances: source is not null);
+
+    internal static void WitherOnHitLocked(SpawnedMonster m, Func<uint, int> get, double now, Random random, uint? source,
+        bool applyResistances)
     {
         if (m.Mods.Effects[Stat.ImmuneToWither] > 0) return;
         if (get(Stat.CanOnlyInflictWitherAgainstFullLifeEnemies) != 0 && m.MaxLife > 0 && m.Life < m.MaxLife) return;
@@ -719,11 +729,59 @@ public static partial class Game
         if (get(Stat.LocalWitherOnHitVsEnemiesWithXOrHigherPoisons) is > 0 and var poisonMin
             && m.Poisons.Stacks(now) >= poisonMin)
             seconds = Math.Max(seconds, WitherDurationSeconds(2, get));
-        if (seconds > 0) ApplyWitherStacksLocked(m, 1, seconds, get, now, source, random);
+        if (seconds > 0) ApplyWitherStacksLocked(m, 1, seconds, get, now, source, random, applyResistances);
     }
 
     sealed record WitherExpiryFloor(double Until);
     static readonly RuleTable<SpawnedMonster, WitherExpiryFloor> WitherExpiryFloors = new();
+
+    // Keep the original public tuple list. A parallel list is needed only for resistance-bearing stacks.
+    readonly record struct WitherResistance((double Until, double Pct, uint? Source) Stack, int Percent);
+    static readonly RuleTable<SpawnedMonster, List<WitherResistance>> TimedWitherResistances = new();
+
+    static List<WitherResistance>? CurrentWitherResistances(SpawnedMonster m)
+    {
+        if (!TimedWitherResistances.TryGetValue(m, out var state)) return null;
+        // A mod can edit the public list directly. Keep its stacks and their original damage-taken behavior.
+        if (state.Count == m.Withered.Count)
+        {
+            int i = 0;
+            while (i < state.Count && state[i].Stack.Equals(m.Withered[i])) i++;
+            if (i == state.Count) return state;
+        }
+
+        Span<bool> used = state.Count <= 32 ? stackalloc bool[state.Count] : new bool[state.Count];
+        var matching = new List<WitherResistance>(m.Withered.Count);
+        foreach (var stack in m.Withered)
+        {
+            int index = -1;
+            for (int j = 0; j < state.Count; j++)
+            {
+                if (!used[j] && state[j].Stack.Equals(stack)) { index = j; break; }
+            }
+            if (index >= 0)
+            {
+                used[index] = true;
+                matching.Add(state[index]);
+            }
+            else matching.Add(new(stack, 0));
+        }
+        if (!matching.Exists(static wither => wither.Percent < 0))
+        {
+            TimedWitherResistances.Remove(m);
+            return null;
+        }
+        TimedWitherResistances.AddOrUpdate(m, matching);
+        return matching;
+    }
+
+    static void ExtendTimedWitherStack(SpawnedMonster m, int index, double seconds, List<WitherResistance>? resistances)
+    {
+        var stack = m.Withered[index];
+        stack.Until += seconds;
+        m.Withered[index] = stack;
+        if (resistances is not null) resistances[index] = resistances[index] with { Stack = stack };
+    }
 
     static double ActiveWitherExpiryFloor(SpawnedMonster m, double now) =>
         WitherExpiryFloors.TryGetValue(m, out var floor) && floor.Until > now && m.Ignites.IgnitedAt(now) ? floor.Until : 0;
@@ -738,39 +796,73 @@ public static partial class Game
 
     static void PruneTimedWitherLocked(SpawnedMonster m, double now)
     {
-        if (m.Withered.Count > 0 && ActiveWitherExpiryFloor(m, now) == 0)
-            m.Withered.RemoveAll(s => s.Until <= now);
+        if (m.Withered.Count == 0)
+        {
+            TimedWitherResistances.Remove(m);
+            return;
+        }
+        if (ActiveWitherExpiryFloor(m, now) != 0) return;
+        if (CurrentWitherResistances(m) is { } resistances)
+        {
+            resistances.RemoveAll(wither => wither.Stack.Until <= now);
+            if (!resistances.Exists(static wither => wither.Percent < 0)) TimedWitherResistances.Remove(m);
+        }
+        m.Withered.RemoveAll(s => s.Until <= now);
     }
 
     // Adds <paramref name="stacks"/> Withered stacks with already-scaled duration <paramref name="seconds"/>
     // (capped at WitheredMaxStacks = 15, replacing the earliest-ending stack).
     public static void ApplyWitherStacksLocked(SpawnedMonster m, int stacks, double seconds, Func<uint, int> get, double now) =>
-        ApplyWitherStacksLocked(m, stacks, seconds, get, now, null);
+        ApplyWitherStacksLocked(m, stacks, seconds, get, now, null, null, applyResistances: false);
 
     public static void ApplyWitherStacksLocked(SpawnedMonster m, int stacks, double seconds, Func<uint, int> get, double now,
-        uint? source) => ApplyWitherStacksLocked(m, stacks, seconds, get, now, source, null);
+        uint? source) => ApplyWitherStacksLocked(m, stacks, seconds, get, now, source, null, applyResistances: source is not null);
 
     public static void ApplyWitherStacksLocked(SpawnedMonster m, int stacks, double seconds, Func<uint, int> get, double now,
-        uint? source, Random? random)
+        uint? source, Random? random) => ApplyWitherStacksLocked(m, stacks, seconds, get, now, source, random,
+            applyResistances: source is not null);
+
+    internal static void ApplyWitherStacksLocked(SpawnedMonster m, int stacks, double seconds, Func<uint, int> get, double now,
+        uint? source, Random? random, bool applyResistances)
     {
         if (stacks <= 0 || seconds <= 0 || m.Mods.Effects[Stat.ImmuneToWither] > 0) return;
         if (get(Stat.CanOnlyInflictWitherAgainstFullLifeEnemies) != 0 && m.MaxLife > 0 && m.Life < m.MaxLife) return;
         seconds *= Math.Max(0, 1 + m.Effects[Stat.SelfWitherDurationPlusPct] / 100d);
         if (seconds <= 0) return;
         double pct = WitheredPct * Math.Max(0, 1 + get(Stat.WitheredEffectPlusPct) / 100.0);
+        int resistances = applyResistances ? Math.Min(0, get(Stat.EnemiesYouWitherHaveAllResistancesPct)) : 0;
         PruneTimedWitherLocked(m, now);
         if (random is not null && RandomRolls.Chance(get(Stat.ApplyMaximumWitherStacksPctChanceWhenYouApplyWithered), 100, random))
             stacks = Math.Max(stacks, WitheredMaxStacks - m.Withered.Count);
+        var timedResistances = CurrentWitherResistances(m);
+        if (timedResistances is null && resistances < 0)
+        {
+            timedResistances = TimedWitherResistances.GetOrCreateValue(m);
+            foreach (var existing in m.Withered) timedResistances.Add(new(existing, 0));
+        }
         for (int i = 0; i < stacks; i++)
         {
-            if (m.Withered.Count >= WitheredMaxStacks) m.Withered.Remove(m.Withered.MinBy(s => s.Until));
-            m.Withered.Add((now + seconds, pct, source));
+            if (m.Withered.Count >= WitheredMaxStacks)
+            {
+                int index = m.Withered.IndexOf(m.Withered.MinBy(s => s.Until));
+                timedResistances?.RemoveAt(index);
+                m.Withered.RemoveAt(index);
+            }
+            var stack = (now + seconds, pct, source);
+            m.Withered.Add(stack);
+            timedResistances?.Add(new(stack, resistances));
         }
+        if (timedResistances is not null && !timedResistances.Exists(static wither => wither.Percent < 0))
+            TimedWitherResistances.Remove(m);
         m.PresentationChanged?.Invoke();
     }
 
     /// <summary>The increased chaos damage from active Withered stacks at <paramref name="now"/>.</summary>
     public static double WitheredTaken(SpawnedMonster m, double now) => ReadWithered(m, now).Taken;
+
+    static int ActiveWitherResistances(SpawnedMonster m, double now) =>
+        !double.IsNaN(now) && (TimedWitherResistances.TryGetValue(m, out _) || HasToxicWitherResistancePods(m))
+        && m.Mods.Effects[Stat.ImmuneToWither] == 0 ? ReadWithered(m, now).Resistances : 0;
 
     static int WitheredElementalHitTaken(SpawnedMonster m, uint source, double now, IReadOnlyDictionary<uint, int> stats) =>
         WitheredElementalHitTaken(m, source, now,
@@ -784,33 +876,37 @@ public static partial class Game
 
     // A Withering pod contributes once while an enemy is in its radius. It shares the timed stacks' cap, and
     // leaving removes that pod immediately without changing any of the Withered stacks from hits or other skills.
-    static (int Count, double Taken, double Until, int Own) ReadWithered(SpawnedMonster m, double now,
+    static (int Count, double Taken, double Until, int Own, int Resistances) ReadWithered(SpawnedMonster m, double now,
         uint? source = null)
     {
-        int count = 0, own = 0;
+        int count = 0, own = 0, resistances = 0;
         double taken = 0, latest = 0;
         double expiryFloor = m.Withered.Count > 0 ? ActiveWitherExpiryFloor(m, now) : 0;
-        foreach (var (until, pct, owner) in m.Withered)
+        var timedResistances = CurrentWitherResistances(m);
+        for (int i = 0; i < m.Withered.Count; i++)
         {
+            var (until, pct, owner) = m.Withered[i];
             double expiry = Math.Max(until, expiryFloor);
             if (expiry <= now) continue;
             count++;
             if (source is uint id && owner == id) own++;
+            if (timedResistances is not null) resistances = Math.Min(resistances, timedResistances[i].Percent);
             taken += pct;
             latest = Math.Max(latest, expiry);
         }
-        if (count < WitheredMaxStacks && ToxicVines.TryGetValue(m, out var pods) && m.Mods.Effects[Stat.ImmuneToWither] == 0)
-            lock (pods)
-                foreach (var (pod, _) in pods)
+        if (count < WitheredMaxStacks && ToxicVines.TryGetValue(m, out var vines) && m.Mods.Effects[Stat.ImmuneToWither] == 0)
+            lock (vines.Pods)
+                foreach (var (pod, start) in vines.Pods)
                 {
-                    if (pod.Withered is not double pct || pod.Until <= now) continue;
+                    if (pod.Withered is not double pct || pod.Until <= now || start > now || !pod.Covers(m, now)) continue;
                     count++;
                     if (source is uint id && pod.Source == id) own++;
+                    if (pod.WitheredResistances < resistances) resistances = pod.WitheredResistances;
                     taken += pct;
                     latest = Math.Max(latest, pod.Until);
                     if (count == WitheredMaxStacks) break;
                 }
-        return (count, taken, latest, own);
+        return (count, taken, latest, own, resistances);
     }
 
     internal static bool HasPlayerAura(SpawnedMonster m, ushort buffRow)
