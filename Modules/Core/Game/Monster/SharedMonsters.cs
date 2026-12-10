@@ -176,11 +176,6 @@ public static partial class Game
     public static bool InWakeZone((int X, int Y) at, (int X, int Y) player) =>
         TileDistance(at, player) <= WakeZoneTileRadius;
 
-    /// <summary>Whether a cell at <paramref name="at"/> lies inside the 21×21-tile relevance bubble of the player at
-    /// <paramref name="player"/>: Chebyshev tile distance &lt;= 10.</summary>
-    public static bool InRelevanceZone((int X, int Y) at, (int X, int Y) player) =>
-        TileDistance(at, player) <= RelevanceTileRadius;
-
     internal static void StepAreaWake(Player view)
     {
         double now = AreaTime(view);
@@ -334,11 +329,14 @@ public static partial class Game
         }
     }
 
-    static readonly Lazy<(ushort Hash16, int Level)[]> SpawnableArchnemesisMods = new(LoadSpawnableArchnemesisMods);
+    sealed record ArchnemesisCache(object CacheKey, (ushort Hash16, int Level)[] Entries);
+    static volatile ArchnemesisCache? _archnemesisCache;
 
-    static (ushort Hash16, int Level)[] LoadSpawnableArchnemesisMods()
+    static (ushort Hash16, int Level)[] GetSpawnableArchnemesisMods()
     {
         if (!ClientTables.Has("ArchnemesisMods") || !ClientTables.Has("Mods")) return [];
+        object key = ClientTables.CacheKey;
+        if (_archnemesisCache is { } cached && ReferenceEquals(cached.CacheKey, key)) return cached.Entries;
         var mods = ClientTables.Table("Mods");
         var seen = new HashSet<ushort>();
         var list = new List<(ushort Hash16, int Level)>();
@@ -355,7 +353,9 @@ public static partial class Game
             if (seen.Add(hash16)) list.Add((hash16, mod.Int("Level")));
         }
         list.Sort((a, b) => a.Hash16.CompareTo(b.Hash16));
-        return [.. list];
+        var entries = list.ToArray();
+        _archnemesisCache = new(key, entries);
+        return entries;
     }
 
     static (IReadOnlyList<uint> ObjectTypes, IReadOnlyList<ushort> Mods) BuildAreaPreloads(Player player, byte areaLevel)
@@ -384,7 +384,7 @@ public static partial class Game
         int effectiveLevel = areaLevel > 0 ? areaLevel
             : MapRunOf(player) is { Area.Level: > 0 } run ? run.Area.Level
             : Math.Max(1, InstancePacks(player)?.AreaLevel ?? 1);
-        var allMods = SpawnableArchnemesisMods.Value;
+        var allMods = GetSpawnableArchnemesisMods();
         var mods = new List<ushort>(allMods.Length);
         for (int i = 0; i < allMods.Length; i++)
             if (allMods[i].Level <= effectiveLevel) mods.Add(allMods[i].Hash16);

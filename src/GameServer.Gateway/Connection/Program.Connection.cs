@@ -367,11 +367,13 @@ public partial class Program
                     GuildHideout: guildHideout,
                     ReturnAreaHash: player.ReturnAreaHash,
                     DisplayStats: preparedArea.AreaDisplayStats, Rulesets: rules.Rows, PreloadGroups: rules.PreloadGroups,
-                    HardMode: preparedArea.HardMode,
-                    PreloadObjectTypes: preloadObjects.Count > 0 ? preloadObjects : null,
-                    PreloadMods: preloadMods,
-                    EnvironmentOverrides: envOverrides is { Count: > 0 } ? envOverrides : null,
-                    SubAreaStats: subAreaStats is { Count: > 0 } ? subAreaStats : null);
+                    HardMode: preparedArea.HardMode)
+                {
+                    PreloadObjectTypes = preloadObjects.Count > 0 ? preloadObjects : null,
+                    PreloadMods = preloadMods,
+                    EnvironmentOverrides = envOverrides is { Count: > 0 } ? envOverrides : null,
+                    SubAreaStats = subAreaStats is { Count: > 0 } ? subAreaStats : null,
+                };
                 // Register known area monster types (preload=0) immediately before S→C 0x001d, matching retail's
                 // 0x0011 → 0x0020 → 0x001d sequence so types are ready during area generation without spawn hitches.
                 // Dedupe locally (not against Area.MonsterTypes) so re-entering and party-joining clients receive all types.
@@ -827,11 +829,10 @@ public partial class Program
     /// <summary>Whether a message is about one entity (null: not known yet, its bytes are made at the gate).</summary>
     static bool? EntityMessage(byte[]? bytes) => bytes is null ? null : bytes.Length >= 12 && (bytes[0] << 8 | bytes[1]) is
         InstanceProtocol.ActionStartedId or 0x1ac or InstanceProtocol.ActionTargetId or 0x1ae or InstanceProtocol.ActionHitId
-        or InstanceProtocol.ActionResultFlagId or InstanceProtocol.InstantActionId or InstanceProtocol.GealAnimEventActionId
-        or InstanceProtocol.DetachedActionUpdateId or InstanceProtocol.AnimationUpdateId or InstanceProtocol.ChestUpdateId
-        or InstanceProtocol.ActorAnimationId or InstanceProtocol.AnimatedSwapRowId or InstanceProtocol.AnimatedSwapPathId
-        or InstanceProtocol.AnimatedSpeedId or InstanceProtocol.DestroyObjectId or InstanceProtocol.SetStanceId
-        or InstanceProtocol.StopMovementId or InstanceProtocol.AliveStateId or InstanceProtocol.ActorOnKillId
+        or InstanceProtocol.ActionResultFlagId or InstanceProtocol.InstantActionId or InstanceProtocol.AnimationUpdateId
+        or InstanceProtocol.ChestUpdateId or InstanceProtocol.ActorAnimationId or InstanceProtocol.AnimatedSwapRowId
+        or InstanceProtocol.AnimatedSwapPathId or InstanceProtocol.AnimatedSpeedId or InstanceProtocol.DestroyObjectId
+        or InstanceProtocol.AliveStateId or InstanceProtocol.ActorOnKillId
         or InstanceProtocol.SetBlockingId or InstanceProtocol.ActionDataId
         or InstanceNpcs.ConversationId
         or InstanceEntities.AddBuffId or InstanceEntities.RemoveBuffId or InstanceEntities.StatsUpdateId

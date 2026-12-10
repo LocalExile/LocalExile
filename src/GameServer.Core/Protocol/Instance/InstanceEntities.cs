@@ -136,7 +136,14 @@ public static class InstanceEntities
     public static byte[] AddBuff(uint objectId, ushort buffInstance, ushort buffRow, uint sourceId = 0, ushort sourceSkill = 0,
         IReadOnlyList<uint>? values = null, uint? u68 = null, float? f6c = null, ushort? visual = null,
         (ushort Id, ushort Action)? activeSkill = null, bool auraSource = false, byte? displayState = null, ushort? stacks = null,
-        ushort? u82 = null, IReadOnlyList<uint>? list = null, bool replace = false, byte auraRadius = 1, uint auraFilter = 0,
+        ushort? u82 = null, IReadOnlyList<uint>? list = null) =>
+        AddBuff(objectId, buffInstance, buffRow, sourceId, sourceSkill, values, u68, f6c, visual, activeSkill, auraSource,
+            displayState, stacks, u82, list, replace: false);
+
+    public static byte[] AddBuff(uint objectId, ushort buffInstance, ushort buffRow, uint sourceId, ushort sourceSkill,
+        IReadOnlyList<uint>? values, uint? u68, float? f6c, ushort? visual,
+        (ushort Id, ushort Action)? activeSkill, bool auraSource, byte? displayState, ushort? stacks,
+        ushort? u82, IReadOnlyList<uint>? list, bool replace, byte auraRadius = 1, uint auraFilter = 0,
         byte auraExtra8 = 0, ushort auraExtra16 = 0)
     {
         // Flags bit6 (no field, → +0x81, reader 0x141fe6090): the add replaces the buff instance already there in place,

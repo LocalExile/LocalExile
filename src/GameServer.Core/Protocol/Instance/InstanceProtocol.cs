@@ -73,7 +73,12 @@ public static class InstanceProtocol
 
     public static byte[] EnterArea(IReadOnlyList<InstanceStash.Tab>? stash = null, bool secondWeaponSet = false,
         byte frameMs = 0, IReadOnlyList<InstanceStash.Tab>? tradeStash = null, bool ownHideout = false,
-        uint lockerAffinities = 0, byte hideoutPermissions = 0, bool hideoutEditable = false,
+        uint lockerAffinities = 0) =>
+        EnterArea(stash, secondWeaponSet, frameMs, tradeStash, ownHideout, lockerAffinities, hideoutPermissions: 0);
+
+    public static byte[] EnterArea(IReadOnlyList<InstanceStash.Tab>? stash, bool secondWeaponSet,
+        byte frameMs, IReadOnlyList<InstanceStash.Tab>? tradeStash, bool ownHideout,
+        uint lockerAffinities, byte hideoutPermissions, bool hideoutEditable = false,
         bool paused = false, bool hasOpenPortals = false, byte tailBits = 0)
     {
         var w = new LoginWriter().U16(EnterAreaId);
@@ -320,7 +325,11 @@ public static class InstanceProtocol
     /// Otherwise it looks the skill up in the actor's granted skills and starts the action (0x141ef0050 → 0x141e937b0).
     /// </summary>
     public static byte[] ActionStarted(uint objectId, int posX, int posY, int targetX, int targetY, ushort skillId, ushort sequence, ushort flags,
-        uint? targetObjectId = null, ushort header = 0, uint orderKey = 0)
+        uint? targetObjectId = null, ushort header = 0) =>
+        ActionStarted(objectId, posX, posY, targetX, targetY, skillId, sequence, flags, targetObjectId, header, orderKey: 0);
+
+    public static byte[] ActionStarted(uint objectId, int posX, int posY, int targetX, int targetY, ushort skillId, ushort sequence, ushort flags,
+        uint? targetObjectId, ushort header, uint orderKey)
     {
         // Flags bit 0x80: a u32 target object id follows the flags (an action aimed at an object, like C→S 0x24).
         var w = new LoginWriter().U16(ActionStartedId).U32(objectId).U32(orderKey).U16(header)
@@ -656,58 +665,6 @@ public static class InstanceProtocol
         uint orderKey = 0, ushort checkpoint = 0) =>
         new LoginWriter().U16(ActorOnKillId).U32(creditedObjectId).U32(orderKey).U16(checkpoint)
             .U32(victimId).U32(killerId).U8(flag ? (byte)1 : (byte)0).ToArray();
-
-    public const ushort SetStanceId = 0x1b5, StopMovementId = 0x1bb;
-
-    /// <summary>S→C 0x1b5 (world group, class 0x1435e84d8, read 0x141fe44d0 → Actor 0x141e9d3f0; 13 bytes): object
-    /// header, u8 stance (+0x20, the .act stance index). Retail: <c>01c2 000001ef 000001ef a001 01</c> (3.30).</summary>
-    public static byte[] SetStance(uint objectId, byte stance, uint orderKey = 0, ushort checkpoint = 0) =>
-        new LoginWriter().U16(SetStanceId).U32(objectId).U32(orderKey).U16(checkpoint).U8(stance).ToArray();
-
-    /// <summary>S→C 0x1bb (world group, class 0x1435e8218, read 0x141fe6e00 → Positioned 0x141e38420 / 0x141e38590;
-    /// 13 bytes): object header, u8 bool (+0x20). Stops the object's movement; retail sends 1.</summary>
-    public static byte[] StopMovement(uint objectId, bool immediate = true, uint orderKey = 0, ushort checkpoint = 0) =>
-        new LoginWriter().U16(StopMovementId).U32(objectId).U32(orderKey).U16(checkpoint)
-            .U8(immediate ? (byte)1 : (byte)0).ToArray();
-
-    public const ushort GealAnimEventActionId = 0x1cf, DetachedActionUpdateId = 0x1d0;
-
-    /// <summary>
-    /// S→C 0x1cf (world group, class 0x1435ccac0, write 0x141fe4b90, read 0x141fe4d50 → Actor 0x14219c1f0, the handler
-    /// of 0x1ce): an action an animation's GEAL event started on the server. Object header, u16 skill id (+0x2a), u16
-    /// action sequence (+0x2c), u16 flags (+0x50), [flags 0x20: u32 target object (+0x30)], u32 (+0x20, the event),
-    /// u32 f32 event time (+0x24), u16 (+0x28, ActionTypes HASH16), three f32 (+0x44/+0x48/+0x4c, the local offset),
-    /// [flags 0x2000: two compact ints, the origin (+0x3c/+0x40)], [flags 0x10: the sub-action struct of
-    /// <c>0x1419e7ee0</c>, passed raw in <paramref name="subAction"/>], two compact ints, the target (+0x34/+0x38).
-    /// Retail (3.30 0x1dc): <c>00000428 00000428 7001 4005 842c 0091 0000000e 3d072b02 a363 00000000 c1980000 00000000
-    /// 00 8445 8372</c>.
-    /// </summary>
-    public static byte[] GealAnimEventAction(uint objectId, ushort skillId, ushort sequence, uint eventId, float eventTime,
-        ushort actionType, int targetX, int targetY, (float X, float Y, float Z) offset = default, uint? targetObjectId = null,
-        (int X, int Y)? origin = null, byte[]? subAction = null, ushort flags = 0, uint orderKey = 0, ushort checkpoint = 0)
-    {
-        ushort wireFlags = (ushort)((flags & ~0x2030) | (targetObjectId is null ? 0 : 0x20) | (origin is null ? 0 : 0x2000)
-            | (subAction is null ? 0 : 0x10));
-        var w = new LoginWriter().U16(GealAnimEventActionId).U32(objectId).U32(orderKey).U16(checkpoint)
-            .U16(skillId).U16(sequence).U16(wireFlags);
-        if (targetObjectId is { } t) w.U32(t);
-        w.U32(eventId).U32(BitConverter.SingleToUInt32Bits(eventTime)).U16(actionType)
-            .U32(BitConverter.SingleToUInt32Bits(offset.X)).U32(BitConverter.SingleToUInt32Bits(offset.Y))
-            .U32(BitConverter.SingleToUInt32Bits(offset.Z));
-        if (origin is { } o) { CompactInt(w, o.X); CompactInt(w, o.Y); }
-        if (subAction is { } s) w.Bytes(s);
-        CompactInt(w, targetX); CompactInt(w, targetY);
-        return w.ToArray();
-    }
-
-    /// <summary>S→C 0x1d0 (world group, class 0x1435ccaa0, write 0x141fe5010, read 0x141fe50c0): data for one of an
-    /// actor's detached actions, the layout of <see cref="ActionUpdate"/>: object header, u16 ActionTypes HASH16 (+0x20),
-    /// u16 skill id (+0x22), u16 sequence (+0x24), u8 detach id (+0x26), blob16 (+0x28). Retail (3.30 0x1dd):
-    /// <c>0000044a 0000044a 7001 3d1e 4000 844b 02 0007 …</c>.</summary>
-    public static byte[] DetachedActionUpdate(uint entityId, ushort actionTypeHash, ushort skillId, ushort actionSequence,
-        byte detachId, byte[] data, uint orderKey = 0, ushort checkpoint = 0) =>
-        new LoginWriter().U16(DetachedActionUpdateId).U32(entityId).U32(orderKey).U16(checkpoint)
-            .U16(actionTypeHash).U16(skillId).U16(actionSequence).U8(detachId).Blob(data).ToArray();
 
     /// <summary>
     /// S→C 0x1ba (world group, class 0x1435e85f8, read 0x141fe7810; Positioned handler 0x141e33fd0): move an object to a
@@ -1526,11 +1483,16 @@ public sealed record AreaInstance(uint InstanceId, ushort AreaHash, uint Seed, b
     IReadOnlyDictionary<uint, int>? LeagueStats = null, byte[]? TerrainData = null,
     IReadOnlyList<byte>? AchievementSets = null, bool GuildHideout = false, ushort? ReturnAreaHash = null,
     IReadOnlyDictionary<uint, int>? DisplayStats = null, IReadOnlyList<byte>? Rulesets = null,
-    IReadOnlyList<byte>? PreloadGroups = null, bool HardMode = false,
-    IReadOnlyList<uint>? PreloadObjectTypes = null, IReadOnlyList<ushort>? PreloadMods = null,
-    IReadOnlyList<(ushort Row, byte Slot, float Seconds)>? EnvironmentOverrides = null,
-    IReadOnlyList<IReadOnlyDictionary<uint, int>>? SubAreaStats = null)
+    IReadOnlyList<byte>? PreloadGroups = null, bool HardMode = false)
 {
+    /// <summary>Static object type hashes (<c>+0x68</c> v1) preloaded via <c>GameObjectTypeRegister::Preload</c>.</summary>
+    public IReadOnlyList<uint>? PreloadObjectTypes { get; init; }
+    /// <summary><c>Mods.HASH16</c> entries (<c>+0xe0</c> v4) preloaded through <c>ArchnemesisMods.dat</c>.</summary>
+    public IReadOnlyList<ushort>? PreloadMods { get; init; }
+    /// <summary>Active area environment overrides (<c>+0xc8</c> optc8) preserved across re-entry and party join.</summary>
+    public IReadOnlyList<(ushort Row, byte Slot, float Seconds)>? EnvironmentOverrides { get; init; }
+    /// <summary>Per-sub-area/biome stat lists (<c>+0x138</c> s3).</summary>
+    public IReadOnlyList<IReadOnlyDictionary<uint, int>>? SubAreaStats { get; init; }
     /// <summary>B20 of a hideout that is not the player's own. The dispatcher (case 6, 0x1421510e4) copies B20 to session
     /// +0xcf38; the HUD (0x140dba5d0) shows "Leave Hideout" (ClientStrings2 HUDLeaveUnownedHideoutButtonLabel,
     /// return_from_unowned_hideout_button) when the area is a hideout (WorldAreas +0x14e) and that byte is 11. Its click

@@ -90,8 +90,10 @@ public static partial class Game
         state.Buff = buff;
         state.BuffUntil = state.Until;
         player.Minions.OutputQueue.Add(new(InstanceEntities.AddBuff(player.Id, buff, 238,
-            u68: BitConverter.SingleToUInt32Bits((float)(state.Until - now)), stacks: (ushort)state.Stacks.Count,
-            replace: replace),
+            sourceId: 0, sourceSkill: 0, values: null,
+            u68: BitConverter.SingleToUInt32Bits((float)(state.Until - now)), f6c: null, visual: null,
+            activeSkill: null, auraSource: false, displayState: null, stacks: (ushort)state.Stacks.Count,
+            u82: null, list: null, replace: replace),
             $"player corrupted blood ({state.Stacks.Count})", WorldId: player.Id));
     }
 
