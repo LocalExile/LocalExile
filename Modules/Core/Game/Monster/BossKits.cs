@@ -465,6 +465,19 @@ public static class BossKits
             bool isTeleport = BossMoves.IsTeleport(catalog, effect);
             int trigger = DamageTakenThreshold(catalog, effect, effectLevel);
             ushort id = (ushort)(0x4000 + kit.Count);
+            if (HydraDoomArrowSkill(variety, effect))
+            {
+                var arrow = AttackFor(player, variety, level, effect, id);
+                double radius = AreaRadius(catalog, effect, level) ?? SkillArea.Radius(5,
+                    stat => ArenaHazards.Stat(player, effect, level, stat), spell: false);
+                var doom = arrow with
+                {
+                    Effect = effect, Projectile = null, Strike = null, AreaRadius = radius,
+                    Ranged = true, StationaryAttack = true,
+                };
+                kit.Add(new(effect, modifiers is null ? ApplyNativeConversion(doom) : ScaleAttack(doom), cooldown));
+                continue;
+            }
             if (unique && !MonsterSkills.IsFleshrendRaise(effect) && SkillCatalog.IsEmptyAction(effect) && MonsterCombos.HasCombo(catalog, variety, effect))
             {
                 if (MonsterCombos.BuildParentAttack(player, variety, level, effect, id, comboChildIds) is { } combo)

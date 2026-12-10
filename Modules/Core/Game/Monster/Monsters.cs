@@ -2504,6 +2504,11 @@ public static partial class Game
             await MonsterDirectedAttacks.Run(player, id, m, a, action, startedAt, seconds, beamOrigin, beamAim);
             return false;
         }
+        if (a.Effect == HydraDoomArrowEffect && m.Variety?.Row == 5176)
+        {
+            await RunHydraDoomArrow(player, id, m, a, action, beamOrigin, beamAim, startedAt, seconds);
+            return false;
+        }
         ushort? actionType = a.Effect is int activeEff ? SkillsFor(player).ActionHash(activeEff) : null;
         if (actionType == ChargedBlastAction && a.Effect is int chargedEffect
             && a.Summon is null && a.Trap is null && a.AreaRadius > 0)
