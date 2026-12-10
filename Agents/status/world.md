@@ -446,13 +446,13 @@ Part of [Status](../Status.md); what to build next in this area is in
   loot held to the end; the defence HUD (Ailith, waves) and dissolving corpses in Hives and the Fortress.
   Unstable Breaches: loot held to the close in stacks.
   3.29: 25% fewer wave packs (robot-checked).
-  3.29: the ground grows on its own timer and the kills fill the kill bar per monster's experience and rarity; the
-  Breach closes over 5 s, the hand stays, and the held loot then falls round the player, 15 items a second (a 3.30
-  capture; robot-checked).
+  3.29: the ground grows on its own timer and the kills fill the kill bar per monster's experience and rarity; a
+  won Breach closes over 5 s, a failed one from its ground at 20 a second, the hand stays, and the held loot then
+  falls round the player over about 4.4 s (3.30 captures; robot-checked).
   3.29: wave packs spawn on ground moving out from the hand, refilling it only where the band has no open ground, and
   a stabilised Breach's rares show their minimap icon (a 3.30 capture; robot-checked).
-  3.29: Vruun rises on the hand 8.5 s after the stabilise, his three Flesh Bells just after him (a 3.30 capture;
-  robot-checked).
+  3.29: Vruun rises on the hand when the last of the stabilise rares dies, his three Flesh Bells just after him, and
+  the Breach is won when he dies (3.30 captures; robot-checked).
   3.29: held loot is released in a spiral round its cell (robot-checked from the log).
   3.29: the Hive Fortress escape pulse is a physical, blockable hit (15% of life ESTIMATED; checked in the client).
   3.29.2: no Abyss inside a Breach Hive's area; the rest of a campaign area keeps its Abyss (robot-checked).

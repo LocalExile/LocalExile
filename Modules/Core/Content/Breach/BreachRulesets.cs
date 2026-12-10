@@ -17,17 +17,8 @@ public static class BreachRulesets
     /// <summary>The ExpandingBrequelEncounterRules body length: 44 bytes (reader 0x141686ef0).</summary>
     public const int Length = 44;
 
-    /// <summary>How many lines the ramp has: 172.</summary>
-    public const int Steps = 172;
-
-    /// <summary>The arena's radius (cells) at the touch and at full: 39 -&gt; 150.</summary>
-    public const float StartRadius = 39, FullRadius = 150;
-
-    /// <summary>Baseline count per ramp step when no kill feed is supplied.</summary>
-    public const double CountPerStep = 6.17;
-
-    /// <summary>f32[2] at the full radius and in the enraged line: 4.0.</summary>
-    public const float FullValue = 4.0f;
+    /// <summary>The arena's full radius (cells): 150.</summary>
+    public const float FullRadius = 150;
 
     /// <summary>The elapsed (f32[3]) the lines carry; the client takes it off the ease.</summary>
     public const float Rate = 0.033f;
@@ -42,20 +33,10 @@ public static class BreachRulesets
 
     // ---- ExpandingBrequelEncounterRules (#164 = 0xa4) ----------------------------------------------------------------
 
-    /// <summary>The progress (f32[0]) for the Breach's kill/count score: 20 n / (n + 190) + 0.086 n.</summary>
-    public static double Progress(double count) => count <= 0 ? 0 : 20 * count / (count + 190) + 0.086 * count;
-
-    /// <summary>Original step-based 44-byte ExpandingBrequelEncounterRules body.</summary>
-    public static byte[] Body(byte index, int x, int y, int state, int step)
-    {
-        var (progress, radius, value) = state switch
-        {
-            BreachTables.Inactive => (0f, 0f, 0f),
-            BreachTables.ClosingEnraged or BreachTables.Closing => (100f, 0f, 5f),
-            _ => Ramp(step),
-        };
-        return Body(index, x, y, state, progress, radius, value, FullRadius);
-    }
+    /// <summary>An inactive line, or a close of 100 over 5 s (a won Breach's, 3.30 capture).</summary>
+    public static byte[] Body(byte index, int x, int y, int state) => state is BreachTables.Inactive
+        ? Body(index, x, y, state, 0f, 0f, 0f)
+        : Body(index, x, y, state, BreachTables.CloseRadius, 0f, BreachTables.CloseRadius / BreachTables.CloseSpeed);
 
     /// <summary>Kill-driven 44-byte ExpandingBrequelEncounterRules body (reader 0x141686ef0):
     /// u8 0, u8 breachIndex, i32 LE x, i32 LE y, u8 state, ExpandingRadius (29B), f32 LE maxRadius.</summary>
@@ -75,23 +56,14 @@ public static class BreachRulesets
         body[10] = (byte)state;
         if (state != BreachTables.Inactive)
         {
-            float p = state is BreachTables.ClosingEnraged or BreachTables.Closing ? 100f : Math.Max(0f, progress);
+            float p = Math.Max(0f, progress);
             float r = state is BreachTables.ClosingEnraged or BreachTables.Closing ? 0f : Math.Clamp(radius, 0f, maxRadius);
-            float v = state is BreachTables.ClosingEnraged or BreachTables.Closing ? 5f : Math.Max(0f, timerValue);
+            float v = Math.Max(0f, timerValue);
             float second = state is BreachTables.Enraged or BreachTables.Closing ? v : Rate;
             WriteExpandingRadius(body.AsSpan(11, 29), p, r, v, second, holdTimer: holdRemaining, param14: holdDuration);
         }
         BinaryPrimitives.WriteSingleLittleEndian(body.AsSpan(40), maxRadius);
         return body;
-    }
-
-    static (float Progress, float Radius, float Value) Ramp(int step)
-    {
-        int k = Math.Clamp(step, 0, Steps - 1);
-        double growth = (double)k / (Steps - 1), count = CountPerStep * k;
-        float radius = (float)(StartRadius + (FullRadius - StartRadius) * growth);
-        float value = k == Steps - 1 ? FullValue : (float)(8 + 43 * growth - Rate * count);
-        return ((float)Progress(count), radius, value);
     }
 
     // ---- Shared 29-byte ExpandingRadius struct (0x141fbe050) ---------------------------------------------------------

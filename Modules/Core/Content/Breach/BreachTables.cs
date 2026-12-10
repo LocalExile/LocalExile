@@ -147,26 +147,24 @@ public static class BreachTables
     /// <summary>The environment override's blend time (seconds): 2.0, a fade in. ESTIMATED (Delirium's pattern).</summary>
     public const double EnvSeconds = 2.0;
 
-    /// <summary>How long the close runs: 5.0 s [capture]. Retail sets the hand's encounter_state to 4 and sends a ring
-    /// line in state 3 (start 100, target 0, duration 5, elapsed 0.033), then 5 s later one in state 4 (elapsed 5); the
-    /// held loot starts falling with that line, and the hand stays (capture-20261210-153705, 3 Breaches).</summary>
-    public const double RemoveAfter = 5.0;
+    /// <summary>How the close runs [capture]: retail sets the hand's encounter_state to 4 and sends a ring line in state 3
+    /// (start, target 0, duration, elapsed 0.033), then one in state 4 (elapsed = duration) when the shrink ends; the held
+    /// loot starts falling a frame later, and the hand stays. A won Breach always shrinks from 100 over 5 s
+    /// (capture-20261210-153705, 3 Breaches; 204414, 4); a failed one from its ground's radius, at most 100, at 20 a
+    /// second (204414: 65 over 3.25 s, 104 as 100 over 5 s).</summary>
+    public const float CloseRadius = 100, CloseSpeed = 20;
 
-    /// <summary>How far apart the held loot falls once the close is done: one item every 1/15 s [capture: 69-74 items in
-    /// 4.3-4.5 s, each Breach].</summary>
-    public const double LootGap = 1 / 15.0;
+    /// <summary>How long the held loot takes to fall once the close is done, whatever its count: 4.4 s [capture: 42-133
+    /// items in 4.0-4.7 s, 10 Breaches of 153705 and 204414], one item at a time from a frame after the closed line.</summary>
+    public const double LootSeconds = 4.4;
 
     /// <summary>The held loot's walk around the player: 36 items a turn, 16 cells out, 6 further each turn. ESTIMATED from
     /// the capture's items (10° apart, 10-30 cells from their centre, two turns).</summary>
     public const int LootPerTurn = 36;
     public const double LootRadius = 16, LootTurnStep = 6;
 
-    /// <summary>How long after the stabilise Vruun rises on the hand: 8.48 s [capture] (retail 3.30, capture-20261210-153705
-    /// part 2, one Breach; retail raises him when the HexPoleSpawnerDaemon placed at the stabilise dies, so other
-    /// captures may vary; the Breach closes 5 s after the final group, him included, is dead).</summary>
-    public const double BossDelay = 8.48;
-
-    /// <summary>When Vruun's three Flesh Bells come, in seconds after him: 0.85, 1.19, 1.58 [capture] (same capture, one Breach).</summary>
+    /// <summary>When Vruun's three Flesh Bells come, in seconds after him: 0.85, 1.19, 1.58 [capture] (153705, one Breach;
+    /// 204414's four came 0.85-5.95 s after him, 0.27-0.35 s apart, so what starts them is not known).</summary>
     public static readonly double[] BellDelays = [0.85, 1.19, 1.58];
 
     /// <summary>How far out the wave reaches at the full ring (cells): retail 3.30 captures' furthest members stood 300

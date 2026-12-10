@@ -208,13 +208,18 @@ public sealed class BreachEncounter
         public float Ease { get; set; }
         public double EaseAt { get; set; }
         public bool BossSpawned { get; set; }
-        /// <summary>When a stabilised Breach's Vruun rises (<see cref="BreachTables.BossDelay"/> after the stabilise), or
-        /// null once he has or when none comes.</summary>
-        public double? BossDueAt { get; set; }
+        /// <summary>Whether a stabilised Breach's Vruun is still to rise: he does in the frame its last stabilise rare
+        /// dies (3.30 captures, 5 Breaches).</summary>
+        public bool BossDue { get; set; }
         public bool CompletionAwarded { get; set; }
-        /// <summary>The powerful Hiveborn (and Vruun) a stabilised Breach releases at its hand: the Breach is complete, and
-        /// its stabilised rewards drop, once they are all dead.</summary>
+        /// <summary>The rares a stabilised Breach releases at its hand: without a boss the Breach is won once they are all
+        /// dead; with one, they bring him.</summary>
         public List<uint> FinalMonsters { get; set; } = [];
+        /// <summary>Vruun (and his duplicate): a Breach with a boss is won in the frame he dies, whatever else still
+        /// stands (3.30 capture: his bells and hand portals were alive).</summary>
+        public List<uint> Bosses { get; set; } = [];
+        /// <summary>Whether Clawed Open's hold has been used.</summary>
+        public bool HoldUsed { get; set; }
         public bool Stabilised { get; set; }
         public List<BreachChest> Chests { get; set; } = [];
         public List<Stabiliser> Stabilisers { get; set; } = [];
@@ -499,13 +504,14 @@ public sealed class BreachEncounter
             var atlas = AtlasOf(player, encounter);
             if (player.Layout.Id == CoastAreaId)
                 await BreachHub.SetTutorialFlagAsync(player, BreachHub.QfNpcSeen);
-            // Every index gets a line, a finished Breach an inactive one: the reader (0x141686ef0) sizes its slots to
-            // the highest index and leaves the others null, and the HUD getter (0x141686d90) reads each slot without a
-            // null check, so a gap (re-entering after Breach 3 of 0..5 closed) crashed the client (live 2026-12-02).
+            // Every index gets a line, a finished Breach its closed one (its hand stays in state 4): the reader
+            // (0x141686ef0) sizes its slots to the highest index and leaves the others null, and the HUD getter
+            // (0x141686d90) reads each slot without a null check, so a gap (re-entering after Breach 3 of 0..5 closed)
+            // crashed the client (live 2026-12-02).
             foreach (var breach in encounter.Breaches)
-                await Send(player, breach.Gone || breach.Line < 0
-                        ? InstanceRulesets.Data(row, BreachRulesets.Body(breach.Index, breach.X, breach.Y, Inactive, 0))
-                        : LineFor(row, breach, breach.Line, atlas, AreaTime(player)),
+                await Send(player, breach.Line < 0
+                        ? InstanceRulesets.Data(row, BreachRulesets.Body(breach.Index, breach.X, breach.Y, Inactive))
+                        : LineFor(row, breach, breach.Gone ? Closing : breach.Line, atlas, AreaTime(player)),
                     $"0x02c9 Breach {breach.Index} ruleset (state {(breach.Gone ? Inactive : breach.State)})");
             if (encounter.EnvironmentOn && EnvRow is { } onEnv)
             {
@@ -541,7 +547,7 @@ public sealed class BreachEncounter
             var breach = encounter.Breaches.FirstOrDefault(b => !b.Gone && b.Monsters.Contains(kill.Monster.ObjectId));
             if (breach is null || !breach.CreditedDeaths.Add(kill.Monster.ObjectId)) return;
             var atlas = AtlasOf(player, encounter);
-            int experience = player.Area.Monsters.TryGetValue(kill.Monster.ObjectId, out var dead) ? dead.Variety?.ExperienceMultiplier ?? 100 : 100;
+            int experience = Monsters.Find(kill.Monster.VarietyId)?.ExperienceMultiplier ?? 100;
             await CreditKill(player, breach, kill.Monster.Rarity, experience, (kill.Monster.X, kill.Monster.Y), atlas);
             Save(instance, encounter);
         }
@@ -554,7 +560,8 @@ public sealed class BreachEncounter
     const double WaveFactor329 = 0.75;
 
     /// <summary>What an activated stabiliser adds to the kill bar, of the max radius: the 180 of 965 kill score it gave
-    /// before the 3.30 ring, of the bar above its start. ESTIMATED.</summary>
+    /// before the 3.30 ring, of the bar above its start. ESTIMATED; unreached while PlanBreachObjects places no
+    /// stabilisers (3.29 Unstable Breaches).</summary>
     const double StabiliserShare = 180.0 / 965 * (1 - KillStart);
 
     async Task CreditKill(Player player, Breach breach, MonsterRarity rarity, int experience, (int X, int Y) at, BreachAtlas atlas)
@@ -614,7 +621,8 @@ public sealed class BreachEncounter
         });
     }
 
-    /// <summary>Drops the held loot that is due: one item every <see cref="LootGap"/> from the closed line on, walking
+    /// <summary>Drops the held loot that is due: all of it over <see cref="LootSeconds"/> from a frame after the closed
+    /// line, one item at a time, walking
     /// round the player's cell where the close ended (<see cref="LootPerTurn"/> a turn, <see cref="LootRadius"/> out and
     /// <see cref="LootTurnStep"/> further each turn). True once all of it has fallen.</summary>
     static async Task<bool> DropFallingLoot(Player player, Breach breach, double now)
@@ -625,7 +633,8 @@ public sealed class BreachEncounter
         lock (breach.HeldLoot)
             if (breach.HeldLoot.Count > 0) { falling.AddRange(ItemDrops.Stacked(breach.HeldLoot)); breach.HeldLoot.Clear(); }
         var at = breach.FallFrom;
-        while (breach.Fallen < falling.Count && now >= breach.FallAt + breach.Fallen * LootGap)
+        double gap = LootSeconds / Math.Max(1, falling.Count);
+        while (breach.Fallen < falling.Count && now >= breach.FallAt + breach.Fallen * gap)
         {
             int i = breach.Fallen++;
             double angle = i * Math.Tau / LootPerTurn, radius = LootRadius + LootTurnStep * (i / LootPerTurn);
@@ -774,13 +783,13 @@ public sealed class BreachEncounter
                         await SendLine(members, row, breach, Enraged, atlas, now, "enraged (stabilised)");
                         // Only a Breach that rolls its boss keeps a final fight (its rares and Vruun); without one it
                         // closes at once and takes its monsters with it (live 3.27). A boss roll draws the players in at
-                        // once; he rises BossDelay later.
+                        // once; he rises when its rares are dead.
                         if (RollsBoss(runner, breach, atlas))
                         {
                             await DrawIn(runner, members, breach, atlas);
                             await SpawnEnrageReinforcements(runner, encounter, breach, atlas);
                             breach.BossSpawned = true;
-                            breach.BossDueAt = now + BossDelay; // `now` is the frame the stabilise line goes out in
+                            breach.BossDue = true;
                         }
                         changed = true;
                         break;
@@ -792,6 +801,7 @@ public sealed class BreachEncounter
                     {
                         breach.Held += now - heldFrom;
                         breach.HoldAt = null;
+                        changed = true;
                     }
                     bool full = Enrage && breach.Kills > 0 && breach.KillRadius >= max && now - breach.TouchedAt!.Value >= ClipActivate;
                     if (full || breach.Line != Expanding || kills != breach.Target)
@@ -807,59 +817,68 @@ public sealed class BreachEncounter
                         changed |= full;
                         if (full) break;
                     }
+                    // The server's timer (the integral of the slowing speed) decides, not the client's straight ease: the
+                    // timed-out collapse's frame is ESTIMATED either way (the client gets there up to ~2 s sooner).
                     if (now - breach.TouchedAt!.Value < ClipActivate || timer < kills) break;
-                    // The timer caught the kill bar: Clawed Open holds it once; else the Breach collapses.
+                    // The timer caught the kill bar: Clawed Open holds it once; else the Breach collapses in that frame.
                     if (breach.HoldAt is { } holdStart)
                     {
                         if (now - holdStart < atlas.AdditionalSecondsBeforeCollapse) break;
                     }
-                    else if (breach.Held == 0 && atlas.AdditionalSecondsBeforeCollapse > 0)
+                    else if (!breach.HoldUsed && atlas.AdditionalSecondsBeforeCollapse > 0)
                     {
                         breach.HoldAt = now;
+                        breach.HoldUsed = true;
                         await SendLine(members, row, breach, Expanding, atlas, now, $"held {atlas.AdditionalSecondsBeforeCollapse} s");
+                        changed = true;
                         break;
                     }
                     await AwardCompletion(runner, members, breach, atlas, stabilised: false);
-                    await Close(runner, members, row, breach, atlas, now, "collapsing");
+                    // A failed Breach shrinks from its ground (at most CloseRadius) at CloseSpeed (3.30 capture).
+                    await Close(runner, members, row, breach, atlas, now, Math.Min(ShownAt(breach, now), CloseRadius), "collapsing");
                     changed = true;
                     break;
                 }
 
                 case Enraged:
                     await SyncMissedDeaths(runner, breach, atlas);
-                    if (breach.BossDueAt is { } due && now >= due)
+                    // Vruun rises in the frame the last of the stabilise rares dies (3.30 captures, 5 Breaches).
+                    if (breach.BossDue && Alive(runner, breach.FinalMonsters) == 0)
                     {
-                        breach.BossDueAt = null;
+                        breach.BossDue = false;
                         await SpawnBoss(runner, breach, atlas);
                         changed = true;
                     }
-                    // A Breach with its boss still to come stays open for him.
-                    if (now - breach.Since < EnragedSeconds || breach.BossDueAt is not null) break;
-                    // A stabilised Breach stays open until its final group is dead; then it pays out and closes.
+                    if (now - breach.Since < EnragedSeconds || breach.BossDue) break;
+                    // A stabilised Breach is won in the frame its boss dies, or without one when its rares are all dead;
+                    // then it pays out and closes.
                     if (breach.Stabilised)
                     {
-                        if (FinalAlive(runner, breach) > 0) break;
+                        if (Alive(runner, breach.Bosses.Count > 0 ? breach.Bosses : breach.FinalMonsters) > 0) break;
                         await AwardCompletion(runner, members, breach, atlas, stabilised: true);
                     }
-                    await Close(runner, members, row, breach, atlas, now, "closing");
+                    await Close(runner, members, row, breach, atlas, now, CloseRadius, "closing");
                     changed = true;
                     break;
 
                 default:
-                    // The close (3.30 capture): 5 s of shrinking ring, then the closed line; the monsters still standing
-                    // go with it and the held loot starts falling around the player. The hand stays.
+                    // The close (3.30 capture): the ring shrinks, then the closed line; the monsters still standing go
+                    // with it and the held loot starts falling around the player a frame later. The hand stays. Close
+                    // keeps the shrink in Shown (from) and Ease (seconds).
                     if (breach.Line != Closing)
                     {
-                        if (now - breach.Since < RemoveAfter) break;
+                        if (now - breach.Since < breach.Ease) break;
                         await SendLine(members, row, breach, Closing, atlas, now, "closed");
                         await RemoveWave(runner, encounter, breach);
                         await RemoveStabilisers(runner, breach);
                         breach.Falling = [];
                         breach.FallFrom = runner.Walk.Position(now);
-                        breach.FallAt = now;
+                        breach.FallAt = now + BreachRulesets.Rate;
                         breach.Fallen = 0;
                         changed = true;
                     }
+                    // Restored after the closed line (the fall is not saved): its wave may still stand.
+                    else if (breach.Falling is null) await RemoveWave(runner, encounter, breach);
                     if (await DropFallingLoot(runner, breach, now))
                     {
                         breach.Gone = true;
@@ -967,18 +986,18 @@ public sealed class BreachEncounter
         }
     }
 
-    /// <summary>Wild Breach Boss: Vruun, Marshal of Xesht (rolled by <see cref="RollsBoss"/>), on the hand
-    /// (<see cref="BreachTables.BossDelay"/>).</summary>
+    /// <summary>Wild Breach Boss: Vruun, Marshal of Xesht (rolled by <see cref="RollsBoss"/>), on the hand once the
+    /// stabilise rares are dead.</summary>
     static async Task SpawnBoss(Player runner, Breach breach, BreachAtlas atlas)
     {
         byte level = AreaLevel(runner);
         var rng = new Random(unchecked((int)(runner.Seed ^ (uint)(breach.Index * 4999) ^ 0x56525555u)));
         var bossAt = runner.Layout.Near((breach.X, breach.Y));
-        if (await BreachBosses.SpawnWildBoss(runner, bossAt, level, atlas, rng, bells: true) is var boss and not 0) breach.FinalMonsters.Add(boss);
+        if (await BreachBosses.SpawnWildBoss(runner, bossAt, level, atlas, rng, bells: true) is var boss and not 0) breach.Bosses.Add(boss);
         if (atlas.EffectiveBossDuplicateChancePct > 0 && rng.Next(100) < atlas.EffectiveBossDuplicateChancePct)
         {
             var dupAt = runner.Layout.Near((breach.X - 8, breach.Y - 8));
-            if (await BreachBosses.SpawnWildBoss(runner, dupAt, level, atlas, rng) is var dup and not 0) breach.FinalMonsters.Add(dup);
+            if (await BreachBosses.SpawnWildBoss(runner, dupAt, level, atlas, rng) is var dup and not 0) breach.Bosses.Add(dup);
         }
     }
 
@@ -1014,9 +1033,10 @@ public sealed class BreachEncounter
         Console.WriteLine($"[breach] Breach {breach.Index} {(stabilised ? "stabilised" : "collapsed")} (kills={breach.Kills}, kill bar {breach.KillRadius:0.0})");
     }
 
-    /// <summary>How many of the stabilised Breach's final group are still alive (in the area or dormant).</summary>
-    internal static int FinalAlive(Player runner, Breach breach) =>
-        breach.FinalMonsters.Count(id =>
+    /// <summary>How many of <paramref name="ids"/> (a stabilised Breach's rares or bosses) are still alive (in the area
+    /// or dormant).</summary>
+    internal static int Alive(Player runner, List<uint> ids) =>
+        ids.Count(id =>
             (runner.Area.Monsters.TryGetValue(id, out var m) || runner.Area.DormantMonsters.TryGetValue(id, out m)) && !m.Dead && m.Life > 0);
 
     static bool Touches(Player player, Breach breach)
@@ -1055,11 +1075,13 @@ public sealed class BreachEncounter
     static double Clock(Breach breach, BreachAtlas atlas, double now) => breach.TouchedAt is not { } touched ? 0
         : Math.Max(0, now - touched - breach.Held - (breach.HoldAt is { } h ? now - h : 0)) * atlas.TimeSpeedFactor;
 
-    /// <summary>Starts the close (3.30 capture, the stabilised and the timed-out Breach alike — ESTIMATED for the latter,
-    /// which the capture lacks): the hand's encounter_state goes to 4 and the ring gets the shrinking state-3 line.</summary>
-    static async Task Close(Player runner, List<Player> members, byte row, Breach breach, BreachAtlas atlas, double now, string what)
+    /// <summary>Starts the close (3.30 captures, won and failed): the hand's encounter_state goes to 4 and the ring gets
+    /// the state-3 line shrinking from <paramref name="from"/> at <see cref="CloseSpeed"/> (the won close: 100 over 5 s).</summary>
+    static async Task Close(Player runner, List<Player> members, byte row, Breach breach, BreachAtlas atlas, double now, float from, string what)
     {
         breach.HoldAt = null;
+        breach.Shown = from;
+        breach.Ease = from / CloseSpeed;
         await SetState(runner, breach, Closing, now);
         await SendLine(members, row, breach, ClosingEnraged, atlas, now, what);
     }
@@ -1093,8 +1115,11 @@ public sealed class BreachEncounter
         else if (state == Enraged)
             // Stabilised: the stabilising line again, run to its end (retail sends it with elapsed = duration).
             body = BreachRulesets.Body(breach.Index, breach.X, breach.Y, state, breach.Shown, breach.Target, breach.Ease, max);
+        else if (state is ClosingEnraged or Closing && breach.Ease > 0)
+            // The shrink Close set: from Shown to 0 over Ease (the closed line carries elapsed = Ease).
+            body = BreachRulesets.Body(breach.Index, breach.X, breach.Y, state, breach.Shown, 0, breach.Ease, max);
         else
-            body = BreachRulesets.Body(breach.Index, breach.X, breach.Y, state, 0);
+            body = BreachRulesets.Body(breach.Index, breach.X, breach.Y, state);
         return InstanceRulesets.Data(row, body);
     }
 
