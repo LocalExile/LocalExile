@@ -427,6 +427,8 @@ public static partial class Game
         var ctx = context ?? DropContext.MapCurrency(rarity, areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
         string cardArea = areaId ?? AtlasKeystoneMechanics.ResolveDivinationCardArea(player, map, mods, rng);
         int tier = mapTier > 0 ? mapTier : map?.Area.Tier ?? 0;
+        var cardCtx = ctx with { AreaId = cardArea };
+        var secondaryArea = map?.Area.SecondaryDivinationCardArea;
         double penalty = double.IsFinite(dropPenalty) ? Math.Clamp(dropPenalty, 0.0, 1.0) : 1.0;
         // Divination cards are not among the items a party drops more of (ClientStrings PartyModifierInfoHoverLootNoArgs).
         double iiqScale = (loot?.MonsterQuantityFactor ?? 1.0) * league.Rules.ItemDropMultiplier;
@@ -436,7 +438,7 @@ public static partial class Game
             * ItemDrops.PackCardScale.Value * packShare * iiqScale * cat.CardIncreased * cat.CardMore * penalty * (weights?.Cards ?? 1.0);
         int count = (int)Math.Min(Math.Floor(expected), 20) + (rng.NextDouble() < expected - Math.Floor(expected) ? 1 : 0);
         for (int i = 0; i < count; i++)
-            if (drops.Card(rng, monsterLevel, cardArea, tier, weights, ctx) is { } packCard)
+            if (drops.Card(rng, monsterLevel, cardArea, tier, weights, cardCtx, secondaryArea) is { } packCard)
                 yield return packCard;
     }
 
@@ -476,7 +478,7 @@ public static partial class Game
 
         int cardPermillage = mods.Get(Stat.MapBossChanceToDropAdditionalDivinationCardPermillage);
         if (cardPermillage > 0 && rng.Next(1000) < cardPermillage
-            && drops.Card(rng, monsterLevel, areaId, mapTier, weights) is { } card)
+            && drops.Card(rng, monsterLevel, areaId, mapTier, weights, null, MapRunOf(player)?.Area.SecondaryDivinationCardArea) is { } card)
             yield return card;
 
         int extraMapPermyriad = mods.Get(Stat.MapBossChanceToDropAdditionalMapPermillage) * 10

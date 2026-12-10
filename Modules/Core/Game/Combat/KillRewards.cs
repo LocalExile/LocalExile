@@ -315,7 +315,7 @@ public static partial class Game
                 equipmentLevelBonus: Math.Max(0, m.Mods.Effects[Stat.MonsterDropHigherLevelGear] - ItemDrops.ItemLevelBonus(m.Rarity))
                     // "Final Boss drops higher Level Items" (Olmec's Sanctum: +4 item level).
                     + (mapMods?.Get(Stat.DisplayMapFinalBossDropsHigherLevelGear) is > 0 and var higher && IsMapBoss(player, m) ? higher : 0),
-                categoryMultipliers: catMults));
+                secondaryCardArea: map?.Area.SecondaryDivinationCardArea, categoryMultipliers: catMults));
             if (!noMaps && RollMapDropForKill(player, m.Level, m.Rarity, mapTier, rng, (modded?.MapRelated ?? 1) * synthesised.Maps) is { } mapDrop)
             {
                 if (mapDrop.Type.Id == "Metadata/Items/Maps/MapKeyNightmareBoss" && player.Instance is not null)

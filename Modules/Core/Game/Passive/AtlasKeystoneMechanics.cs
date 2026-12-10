@@ -225,6 +225,7 @@ public static class AtlasKeystoneMechanics
     public static string ResolveDivinationCardArea(Player player, MapDevice.Run? map, MapMods? mapMods, Random rng)
     {
         string defaultArea = map?.Area.DivinationCardArea ?? player.Layout.Id;
+        if (map?.Area.SecondaryDivinationCardArea is not null) return defaultArea;
         if ((mapMods?.Get(Stat.MapDivinationCardsInAreaAreFromTwoDifferentAreas) ?? 0) <= 0 || NormalAtlasAreas.Count < 2)
             return defaultArea;
 

@@ -229,6 +229,33 @@ public static class AtlasProgress
     public static void ApplyScry(MapOpening request)
     {
         if (request.Opening is not { Area.UsesAtlas: true } opening || OfArea(opening.Area.Id) is not { } target) return;
+        const uint twoAreas = Stat.MapDivinationCardsInAreaAreFromTwoDifferentAreas;
+        if (opening.Mods.Get(twoAreas) > 0 || global::Game.AtlasStats(request.Player).GetValueOrDefault(twoAreas) > 0)
+        {
+            var sources = Maps.Where(node => node.IsNormalMap && node.Row != target.Row)
+                .Select(node => node.Areas.FirstOrDefault())
+                .OfType<string>()
+                .Where(area => !target.Areas.Contains(area))
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            if (sources.Length >= 2)
+            {
+                var rng = global::Game.AreaRng(request.Player);
+                int first = rng.Next(sources.Length);
+                int second = rng.Next(sources.Length - 1);
+                if (second >= first) second++;
+                request.Opening = opening with
+                {
+                    Area = opening.Area with
+                    {
+                        DivinationCardArea = sources[first],
+                        SecondaryDivinationCardArea = sources[second],
+                    },
+                };
+                return;
+            }
+        }
+
         var data = Program.WorldOf(Program.PlayerOf(request.Player)).AccountData;
         string? donor = Saves.Atomically(() => ScryLinks(data).FirstOrDefault(p => p.Value == target.Id).Key);
         if (donor is not null && Find(donor)?.Areas.FirstOrDefault() is { } sourceArea)
