@@ -927,7 +927,9 @@ public sealed class IncursionEncounter
     public void Killed(KillContext kill)
     {
         if (LiveOf(kill.Player) is not { } live) return;
-        if (!live.Run.Kill(kill.Monster.ObjectId, IncursionTables.KillSeconds(live.Run.Level, kill.Monster.Rarity))) return;
+        double seconds = IncursionTables.KillSeconds(live.Run.Level, kill.Monster.Rarity);
+        if (MapModsOf(kill.Player)?.Get(Stat.MapIncursionKillTimeDoubled) > 0) seconds *= 2;
+        if (!live.Run.Kill(kill.Monster.ObjectId, seconds)) return;
         Interlocked.Increment(ref live.Dirty);
         if (live.Run.Used != live.Run.Spots.Count - 1 || live.Run.KilledArchitects.Count == 0
             || MapModsOf(kill.Player)?.Get(Stat.MapFinalIncursionArchitectCopiesTemple) is not > 0
