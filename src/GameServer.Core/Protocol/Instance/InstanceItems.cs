@@ -187,6 +187,11 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// on the item wire payload and persisted independently of <see cref="Note"/>.</summary>
     public MercenaryContractData? MercenaryContract { get; init; }
 
+    /// <summary>Item header flag bit 0 (0x0001, reader 0x1421f2d00 → item +0x28): marks an item as locked in its inventory
+    /// (e.g. offered in a vendor/player trade or shown in the other side's trade grid) so it stays visible and dimmed
+    /// without being moved or spent.</summary>
+    public const ushort TradeLockedHeaderFlag = 0x0001;
+
     /// <summary>Item header flag bit 6 (0x0040, reader 0x1421f2d00 → item +0x2c): marks a hired mercenary's rolled gear
     /// as locked in place ("This Mercenary item cannot be removed, only replaced." / 0x1edc, or 0x20cb in row 107).</summary>
     public const ushort MercenaryLockedHeaderFlag = 0x0040;

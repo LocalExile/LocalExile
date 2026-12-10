@@ -231,6 +231,14 @@ public static class InstanceNpcs
     /// Accept pressed again after accepting (un-accept), u16.</summary>
     public static uint ReadTradeAccept(ReadOnlySpan<byte> m) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m[2..]);
 
+    /// <summary>0xb8 flags (struct +0x50) bit 2: the local player has accepted the trade (green border on own offer grid
+    /// in 0x140c372c0).</summary>
+    public const byte TradePlayerAccepted = 0x04;
+
+    /// <summary>0xb8 flags (struct +0x50) bit 3: the other side (vendor or trade partner) has accepted the offer (green
+    /// border on their offer grid in 0x140c372c0; retail sets it on valid non-empty vendor quotes).</summary>
+    public const byte TradeOtherAccepted = 0x08;
+
     /// <summary>0xb8 flags (struct +0x50) bit 4: the other side's offer fits the inventory. Without it (and with no error
     /// id) the trade window's status (0x140c372c0) shows ClientStrings TradeNoSpace "Not enough space to accept this
     /// trade" with Accept disabled (retail 3.30 vendor sale: 0x09 instead of 0x19, capture-20261209-215736 part 2).
