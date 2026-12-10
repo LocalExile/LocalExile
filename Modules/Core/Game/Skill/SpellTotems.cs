@@ -427,6 +427,7 @@ public static partial class Game
                 if (Dist(totem.At, ownerAt) > CrabLeashRange)
                 {
                     var at = NextToPlayer(player, totem.BodySize, totem.Id);
+                    StopTotemChannel(player, totem, bytes);
                     totem.Relocate(at);
                     if (CrabWalkTracks.TryGetValue(totem, out var leashTrack)) { leashTrack.Following = false; leashTrack.NextMove = now; }
                     bytes.World(totem.Id, InstanceProtocol.Teleport(totem.Id, at.X, at.Y));
@@ -482,6 +483,18 @@ public static partial class Game
                     TryFollowOwnerCrabLocked(player, totem, movement, player.Walk.Position(now), now, bytes);
                 continue;
             }
+            Action<Player, TotemState.Totem, double, double, WorldRecordBuilder>? tickAimedChannel =
+                IsFlameblastGem(effect) ? TickFlameblastTotem
+                : IsDivineIre(player, gem.Effect) ? TickDivineIreTotem
+                : IsIncinerate(effect) ? TickIncinerateTotem
+                : IsLightningTendrils(effect) ? TickLightningTendrilsTotem
+                : null;
+            if (tickAimedChannel is not null && (movement is null
+                || TotemChannels.TryGetValue(totem, out var aimedState) && aimedState.Active))
+            {
+                tickAimedChannel(player, totem, range, now, bytes);
+                continue;
+            }
             bool daggerDetonation = effect == BladeBlastDaggerDetonation;
             bool warchief = effect == VaalAncestralWarchiefEffect;
             bool earthbreaker = GolemStat(SupportedSkill(player, totem.SkillId).Stats, Stat.SupportTotemTypeOverrideToSupportSlamAncestor) != 0;
@@ -526,31 +539,10 @@ public static partial class Game
                     continue;
                 }
             }
-            if (IsFlameblastGem(effect))
+            if (tickAimedChannel is not null)
             {
-                TickFlameblastTotem(player, totem, range, now, bytes);
-                if (movement is not null && (!TotemChannels.TryGetValue(totem, out var active) || !active.Active))
-                    TryFollowOwnerCrabLocked(player, totem, movement, player.Walk.Position(now), now, bytes);
-                continue;
-            }
-            if (IsDivineIre(player, gem.Effect))
-            {
-                TickDivineIreTotem(player, totem, range, now, bytes);
-                if (movement is not null && (!TotemChannels.TryGetValue(totem, out var active) || !active.Active))
-                    TryFollowOwnerCrabLocked(player, totem, movement, player.Walk.Position(now), now, bytes);
-                continue;
-            }
-            if (IsIncinerate(effect))
-            {
-                TickIncinerateTotem(player, totem, range, now, bytes);
-                if (movement is not null && (!TotemChannels.TryGetValue(totem, out var active) || !active.Active))
-                    TryFollowOwnerCrabLocked(player, totem, movement, player.Walk.Position(now), now, bytes);
-                continue;
-            }
-            if (IsLightningTendrils(effect))
-            {
-                TickLightningTendrilsTotem(player, totem, range, now, bytes);
-                if (movement is not null && (!TotemChannels.TryGetValue(totem, out var active) || !active.Active))
+                tickAimedChannel(player, totem, range, now, bytes);
+                if (target.Monster is null && movement is not null)
                     TryFollowOwnerCrabLocked(player, totem, movement, player.Walk.Position(now), now, bytes);
                 continue;
             }
