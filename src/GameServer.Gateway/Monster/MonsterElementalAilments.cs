@@ -633,9 +633,14 @@ public sealed class MonsterElementalAilments
 
     /// <summary>The ground owns its expiry. Its ailment only applies while it still covers the target.</summary>
     public bool KeepGroundAura(Kind kind, ulong source, double until, double now, Func<uint, int> attacker,
-        Func<uint, int> target, uint owner, ShockRules rules)
+        Func<uint, int> target, uint owner, ShockRules rules) =>
+        KeepGroundAura(kind, source, until, now, attacker, target, owner, rules, stated: null);
+
+    /// <summary>The ground owns its expiry with an optional explicit base magnitude (e.g. shocked_ground_base_magnitude_override).</summary>
+    public bool KeepGroundAura(Kind kind, ulong source, double until, double now, Func<uint, int> attacker,
+        Func<uint, int> target, uint owner, ShockRules rules, int? stated)
     {
-        double magnitude = now >= until || Grace || Immune(kind, target) ? 0 : BaseWithoutDamage(kind, attacker, target, shock: rules);
+        double magnitude = now >= until || Grace || Immune(kind, target) ? 0 : BaseWithoutDamage(kind, attacker, target, stated, rules);
         for (int i = 0; i < effects.Count; i++)
         {
             var effect = effects[i];

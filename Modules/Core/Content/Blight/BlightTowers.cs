@@ -654,8 +654,7 @@ public static class BlightTowers
             }
             foreach (var target in living)
             {
-                if (target.M.Dead || target.M.Life == 0 || Dist(spot.X, spot.Y, target.Pos.X, target.Pos.Y) > reach
-                    || !cascade.Hit.Add(target.Id)) continue;
+                if (target.M.Dead || target.M.Life == 0 || Dist(spot.X, spot.Y, target.Pos.X, target.Pos.Y) > reach) continue;
                 bool immune = IsImmune(d, target.Lane, target.M, TowerFamily.Physical);
                 await HitBlightMonster(player, d, target.Id, target.M, immune ? Math.Max(1, cascade.Damage / 100) : cascade.Damage,
                     DamageType.Physical, now, cascade.Source, onContact: immune ? null : _ =>
@@ -746,7 +745,6 @@ public static class BlightTowers
                 int shockEffect = (tier * 10) + empower * 10 + ringStats.GetValueOrDefault(Stat.BlightShocknovaTowerShockEffectPlusPct);
                 int shockPct = Math.Clamp((int)Math.Round(baseShock * (1.0 + shockEffect / 100.0)), 1, 50);
                 int repeats = 1 + ringStats.GetValueOrDefault(Stat.BlightShocknovaTowerShockAdditionalRepeats);
-                await PlaceShockGrounds(player, d, spot, effectiveRadius, now, bypasses);
                 for (int r = 0; r < repeats; r++)
                 {
                     foreach (var t in inRange)
@@ -757,6 +755,11 @@ public static class BlightTowers
                         await HitBlightMonster(player, d, t.Id, t.M, EffectiveHit(damage, t.Immune), DamageType.Lightning, now, tower.Name);
                     }
                 }
+                int groundBase = empower switch { 1 => 25, 2 => 30, >= 3 => 35, _ => 15 };
+                int groundShockEffect = (empower switch { 1 => 20, 2 => 30, >= 3 => 40, _ => 0 })
+                    + ringStats.GetValueOrDefault(Stat.BlightShocknovaTowerShockEffectPlusPct);
+                await PlaceShockGrounds(player, d, spot, effectiveRadius, now, bypasses, groundBase, groundShockEffect);
+                await StepShockGrounds(player, d, allLiving, now);
                 break;
             }
             case "LightningStormTower":
@@ -916,19 +919,23 @@ public static class BlightTowers
             });
     }
 
-    static async Task PlaceShockGrounds(Player player, Defence d, Spot tower, double range, double now, bool bypasses)
+    static async Task PlaceShockGrounds(Player player, Defence d, Spot tower, double range, double now, bool bypasses,
+        int baseMagnitude, int shockEffectPct)
     {
         if (player.Instance is not { } instance) return;
         const int patchCount = 5;
         double phase = AreaRng(player).NextDouble() * Math.Tau;
+        Func<uint, int> attacker = shockEffectPct == 0
+            ? ZeroStats
+            : key => key == Stat.VirtualShockEffectPlusPct ? shockEffectPct : 0;
         for (int i = 0; i < patchCount; i++)
         {
             double angle = phase + i * Math.Tau / patchCount;
-            var at = (tower.X + (int)Math.Round(range * .65 * Math.Cos(angle)),
-                tower.Y + (int)Math.Round(range * .65 * Math.Sin(angle)));
+            var at = player.Layout.Near((tower.X + (int)Math.Round(range * .65 * Math.Cos(angle)),
+                tower.Y + (int)Math.Round(range * .65 * Math.Sin(angle))));
             uint id = instance.World.TakeObjectId();
-            lock (d) d.ShockGrounds.Add(new(id, at, now + ShockGroundSeconds, bypasses));
-            var visual = new GroundEffectObject(at.Item1, at.Item2, ShockGroundRow, ShockGroundArt, (float)ShockGroundSeconds)
+            lock (d) d.ShockGrounds.Add(new(id, at, now + ShockGroundSeconds, bypasses, baseMagnitude, attacker));
+            var visual = new GroundEffectObject(at.X, at.Y, ShockGroundRow, ShockGroundArt, (float)ShockGroundSeconds)
             {
                 Team = 0,
                 Scale = 2,
@@ -956,11 +963,11 @@ public static class BlightTowers
                     var covered = new HashSet<uint>();
                     if (active)
                         foreach (var enemy in living)
-                            if (!enemy.M.Dead && !enemy.M.Invulnerable && enemy.M.Life > 0
+                            if (!enemy.M.Dead && !enemy.M.Invulnerable && !enemy.M.EntranceGrace && enemy.M.Life > 0
                                 && (patch.AffectsLightning || !IsImmune(d, enemy.Lane, enemy.M, TowerFamily.Lightning))
                                 && Dist(patch.Position.X, patch.Position.Y, enemy.Pos.X, enemy.Pos.Y) <= ShockGroundRadius
                                 && enemy.M.Ailments.KeepGroundAura(MonsterElementalAilments.Kind.Shock, patch.Id,
-                                    patch.Until, now, ZeroStats, key => enemy.M.Effects[key], patch.Id, default))
+                                    patch.Until, now, patch.Attacker, key => enemy.M.Effects[key], patch.Id, default, patch.BaseMagnitude))
                                 covered.Add(enemy.Id);
                     foreach (uint id in patch.Targets)
                         if (!covered.Contains(id) && player.Area.Monsters.TryGetValue(id, out var previous))
@@ -1198,6 +1205,7 @@ public static class BlightTowers
         lock (d)
         {
             spots = [.. d.Spots.Values];
+            foreach (var spot in spots) spot.Seismic = null;
             monsterIds = [.. d.Monsters.Keys];
             d.TimedControls.Clear();
             d.PetrifyHitsLeft.Clear();

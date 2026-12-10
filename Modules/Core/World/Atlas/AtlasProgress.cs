@@ -232,7 +232,7 @@ public static class AtlasProgress
         const uint twoAreas = Stat.MapDivinationCardsInAreaAreFromTwoDifferentAreas;
         if (opening.Mods.Get(twoAreas) > 0 || global::Game.AtlasStats(request.Player).GetValueOrDefault(twoAreas) > 0)
         {
-            var sources = Maps.Where(node => node.IsNormalMap && node.Row != target.Row)
+            var sources = Maps.Where(node => node.IsNormalMap && !node.RequiresSpecificItem && node.Row != target.Row)
                 .Select(node => node.Areas.FirstOrDefault())
                 .OfType<string>()
                 .Where(area => !target.Areas.Contains(area))

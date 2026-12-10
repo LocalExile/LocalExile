@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using System.Text.Json;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
@@ -40,10 +41,9 @@ public readonly record struct BurningGroundZone(int X, int Y, double Until, int 
 internal sealed record SeismicCascade(int Count, double Interval, double Start, double Range, int Damage, double StunSeconds, string Source)
 {
     public int Fired { get; set; }
-    public HashSet<uint> Hit { get; } = [];
 }
 
-internal sealed record ShockGroundPatch(uint Id, (int X, int Y) Position, double Until, bool AffectsLightning)
+internal sealed record ShockGroundPatch(uint Id, (int X, int Y) Position, double Until, bool AffectsLightning, int BaseMagnitude, Func<uint, int> Attacker)
 {
     public HashSet<uint> Targets { get; } = [];
 }
@@ -415,8 +415,17 @@ public sealed class BlightEncounter
 
     internal static async Task Shared(Player player, Func<Player, Task> send)
     {
-        if (Framed(player)) { await send(player); return; }
-        foreach (var member in Members(player)) await send(member);
+        if (Framed(player))
+        {
+            try { await send(player); }
+            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
+            return;
+        }
+        foreach (var member in Members(player))
+        {
+            try { await send(member); }
+            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
+        }
     }
 
     static Task Update(Player player, uint id, Func<byte[]> make, string log) => Shared(player, member => SendWorldRecord(member, id, make(), log));

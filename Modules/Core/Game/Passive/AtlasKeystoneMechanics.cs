@@ -122,27 +122,48 @@ public static class AtlasKeystoneMechanics
     {
         if (opening.Area.IsUniqueMapArea || MapDevices?.IsUniqueMapArea(opening.Area.Hash16) == true) return;
         if (MapDevices?.Atlas?.ByHash16(opening.Area.Hash16) is { RequiresSpecificItem: true }) return;
+        if (opening.Mods.Get(Stat.IsBlightedMap) > 0 || opening.Mods.Get(Stat.IsUberBlightedMap) > 0) return;
 
-        var rng = AreaRng(request.Player);
-        var nextArea = PickTwistOfFateArea(opening.Area, rng);
         var mapSlotIndex = -1;
         for (int i = 0; i < request.Slots.Count; i++)
             if (request.Slots[i].IsMap) { mapSlotIndex = i; break; }
         if (mapSlotIndex < 0) return;
 
         var mapSlot = request.Slots[mapSlotIndex];
-        var baseType = ItemsFor(request.Player).ByHash(mapSlot.TypeHash);
-        if (baseType is null) return;
+        if (string.Equals(mapSlot.BaseId, "Metadata/Items/Maps/MapKeyReliquary", StringComparison.Ordinal)) return;
+        var items = ItemsFor(request.Player);
+        if (mapSlot.Mods.Any(m => items.Mods.ByHash(m.Hash) is { } def
+            && (def.Id == "InfectedMap"
+                || def.Id.StartsWith("UberInfectedMap", StringComparison.Ordinal)
+                || def.Stats.Any(st => st.Id is Stat.IsBlightedMap or Stat.IsUberBlightedMap))))
+            return;
+        var baseType = items.ByHash(mapSlot.TypeHash);
+        if (baseType is null || string.Equals(baseType.Id, "Metadata/Items/Maps/MapKeyReliquary", StringComparison.Ordinal)) return;
+
+        var rng = AreaRng(request.Player);
+        // A Divine Vessel binds its capture to the boss in the checked area; keep that area and soul unchanged.
+        bool keepPantheonArea = opening.PantheonSoul is not null;
+        var nextArea = keepPantheonArea ? opening.Area : PickTwistOfFateArea(opening.Area, rng);
+
+        var seedItem = mapSlot.SourceItem is { } source
+            ? source with
+            {
+                ItemLevel = (byte)Math.Clamp(Math.Max(source.ItemLevel, Math.Max(68, nextArea.Level)), 1, 100),
+                Corrupted = true,
+            }
+            : ItemCatalog.Create(baseType) with
+            {
+                ItemLevel = (byte)Math.Clamp(Math.Max(68, nextArea.Level), 1, 100),
+                Mods = mapSlot.Mods,
+                Corrupted = true,
+            };
+        var rolls = RollsFor(request.Player);
+        if (rolls.Pool(baseType, seedItem).Count == 0) return;
 
         int extraMods = atlas.GetValueOrDefault(Stat.CorruptionRouletteHasAdditionalMods) > 0 ? rng.Next(1, 4) : 0;
-        var seedItem = ItemCatalog.Create(baseType) with
-        {
-            ItemLevel = (byte)Math.Clamp(Math.Max(68, nextArea.Level), 1, 100),
-            Corrupted = true,
-        };
         int targetMods = rng.Next(4, 7) + extraMods;
         int maxPerSide = Math.Max(3, (targetMods + 1) / 2);
-        var rolledItem = RollsFor(request.Player).Roll(seedItem, ItemRarity.Rare, rng, shape: (targetMods, maxPerSide), respectMetamods: false)
+        var rolledItem = rolls.Roll(seedItem, ItemRarity.Rare, rng, shape: (targetMods, maxPerSide), respectMetamods: false)
             with { Corrupted = true, Identified = true, Quality = (byte)rng.Next(0, 21) };
 
         var rewrittenSlots = request.Slots.ToArray();
@@ -153,21 +174,46 @@ public static class AtlasKeystoneMechanics
             Rarity = ItemRarity.Rare,
             Corrupted = true,
             SourceItem = rolledItem,
+            NameWords = rolledItem.NameWords,
         };
-        // Recompute map item contribution via MapDevices.ModsOf if available, keeping existing fragment/family/content flags.
-        var newMods = (MapDevices?.ModsOf(rewrittenSlots, ItemsFor(request.Player).Mods)
-            ?? MapRunCatalog.Load("data").Of(rewrittenSlots, ItemsFor(request.Player).Mods))
+        // Recompute map item contribution via MapDevices.ModsOf if available, preserving fragments, families, content flags,
+        // ExplicitModKinds, and any extra explicit mods added before GameEvents.MapOpening (e.g. Cartography Scarab of Risk).
+        var origMods = MapDevices?.ModsOf(request.Slots, items.Mods)
+            ?? MapRunCatalog.Load("data").Of(request.Slots, items.Mods);
+        var newMods = (MapDevices?.ModsOf(rewrittenSlots, items.Mods)
+            ?? MapRunCatalog.Load("data").Of(rewrittenSlots, items.Mods))
             .WithContentFlags(opening.Mods.ContentFlags);
         if (opening.Mods.Fragments.Count > 0)
             newMods = newMods.WithFragmentStats(opening.Mods.Fragments);
-        if (opening.Mods.AtlasFamilies.Count > 0)
+
+        int extraStart = origMods.ExplicitMods.Count;
+        bool hasExtraExplicit = opening.Mods.ExplicitMods.Count > extraStart;
+        bool hasAtlasFamilies = opening.Mods.AtlasFamilies.Count > 0;
+        if (hasExtraExplicit || hasAtlasFamilies)
         {
-            var mergedFamilies = newMods.AtlasFamilies.Count == 0
-                ? opening.Mods.AtlasFamilies
-                : newMods.AtlasFamilies.Union(opening.Mods.AtlasFamilies, StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
-            newMods = new MapMods(newMods.Stats, newMods.Quality)
+            var explicitMods = newMods.ExplicitMods.ToList();
+            var explicitKinds = newMods.ExplicitModKinds.ToList();
+            var stats = newMods.Stats.ToDictionary();
+            if (hasExtraExplicit)
             {
-                ExplicitMods = newMods.ExplicitMods,
+                for (int i = extraStart; i < opening.Mods.ExplicitMods.Count; i++)
+                {
+                    var extra = opening.Mods.ExplicitMods[i];
+                    explicitMods.Add(extra);
+                    explicitKinds.Add(i < opening.Mods.ExplicitModKinds.Count ? opening.Mods.ExplicitModKinds[i] : 0);
+                    foreach (var (st, val) in extra)
+                        stats[st] = stats.GetValueOrDefault(st) + val;
+                }
+            }
+            var mergedFamilies = !hasAtlasFamilies
+                ? newMods.AtlasFamilies
+                : newMods.AtlasFamilies.Count == 0
+                    ? opening.Mods.AtlasFamilies
+                    : newMods.AtlasFamilies.Union(opening.Mods.AtlasFamilies, StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
+            newMods = new MapMods(stats, newMods.Quality)
+            {
+                ExplicitMods = explicitMods,
+                ExplicitModKinds = explicitKinds,
                 Implicit = newMods.Implicit,
                 Fragments = newMods.Fragments,
                 FragmentCount = newMods.FragmentCount,
@@ -179,11 +225,11 @@ public static class AtlasKeystoneMechanics
                 ContentFlags = newMods.ContentFlags,
             };
         }
-        bool hasDivineVessel = opening.PantheonSoul is not null
-            || request.Slots.Any(s => !s.IsMap && PantheonCatalog.IsDivineVessel(s.BaseId));
-        PantheonCatalog.Soul? nextSoul = hasDivineVessel
-            ? PantheonCatalog.Default?.SoulForArea(nextArea.Id)
-            : null;
+        PantheonCatalog.Soul? nextSoul = keepPantheonArea
+            ? opening.PantheonSoul
+            : request.Slots.Any(s => !s.IsMap && PantheonCatalog.IsDivineVessel(s.BaseId))
+                ? PantheonCatalog.Default?.SoulForArea(nextArea.Id)
+                : null;
         request.Opening = opening with { Area = nextArea, Mods = newMods, PantheonSoul = nextSoul };
     }
 

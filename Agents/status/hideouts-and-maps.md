@@ -266,8 +266,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   (poewiki's trade-observed list, weighted by entries x `unique_weights`). Not checked live; the other reliquary keys'
   vaults stay empty.
 - Named scarabs: Multitude adds Atlas packs and Evolution promotes normal packs during map population.
-- Twist of Fate rerolls eligible map openings. Paths Not Taken and Plenty use the map's resolved card sources.
-- Blight towers resolve lane counters, timed control and shocked ground. Cassia's Pride distinguishes damage sources.
   Adversaries' paired rares, Domination/Cloister, Ambush, Essence and Terrors use retained population.
   Bestiary's additional red beasts/family lures/Shadowed Crow/capture copies and Sulphite's owner yield/Fumes.
   Delirium, Shaper/Elder influence, Legion, Abyss, Mercenary, Expedition, Incursion, Betrayal and Pandemonium inputs
@@ -296,6 +294,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   aura and on-death Fleshmonsters.
   Adaptation enhances each essence's difficulty and ordinary loot; its extra coefficient uses local balance (#505).
   Not right yet: crystal/statue visuals (`rig.ao` state-1 shards).
+- Twist of Fate rerolls eligible map openings. Paths Not Taken and Plenty use the map's resolved card sources.
 - Tormented Spirits in maps and the campaign: touch, possession, rewards, the Torment scarabs, the Atlas tree's stats
   and the Idols' once they reach maps (#1091) (name plate update: [14](../docs/protocol/14-monster-packs.md) §5).
   Not yet: the spirits' and Grips' own skills (#1129).
@@ -368,7 +367,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   towers, themed waves/bosses, Blighted/Blight-ravaged maps (`AtlasNode 144` `0xf0bc`), all 9 Scarabs, Atlas passives,
   Cassia (`NpcUsesLeagueFlags`, completion-gated anointing), anointing (`0x007b` `0x28`/`0x00f4`/`0x026b`), Oil
   Extractor, and spores (live-verified on 3.29.3d for Blighted/Blight-ravaged maps, regular map + Scarab, towers, waves,
-  chests, Cassia anointing, and Oil Extractor; HUD live check pending). Docs: [Blight](../docs/game/blight.md).
+  chests, Cassia anointing, and Oil Extractor; HUD live check pending).
+  Towers resolve lane counters, timed control and shocked ground; Cassia's Pride distinguishes damage sources.
+  Docs: [Blight](../docs/game/blight.md).
 
 - Simulacrum: five arenas and a 15-wave controller; opening and the wave-start prompt checked in the client.
   Per-type reward bars drive the native HUD via `AfflictionEndGameRules` (S→C 0x1f row 103 + S→C 0x2c9 mode 1; live
