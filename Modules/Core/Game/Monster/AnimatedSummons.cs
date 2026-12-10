@@ -15,23 +15,31 @@ public static partial class Game
     {
         const byte row = PlayerInventories.AnimatedGuardianEquipment;
         var state = player.Summons;
-        var equipment = state.GuardianEquipment;
-        var shown = state.PresentedGuardianEquipment;
-        if (equipment.Count == 0 && shown.ItemIds is null) return Task.CompletedTask;
-
-        // Saved inventory contents from older versions remain recoverable through the remove-only panel.
         var items = ItemsOf(player);
-        var guardian = equipment.Count > 0 && items.Items(row).Count == 0
-            ? state.Fighters.Values.FirstOrDefault(f => f.Definition.Kind == "AnimatedGuardian" && !f.Monster.Dead && f.Monster.Life > 0)
-            : null;
-        var next = guardian is null ? null : equipment;
-        if (ReferenceEquals(shown.Equipment, next)) return Task.CompletedTask;
+        Dictionary<byte, Item> equipment;
+        (Dictionary<byte, Item>? Equipment, uint[]? ItemIds) shown;
+        GolemState.Golem? guardian;
+        Dictionary<byte, Item>? next;
+        GameArea area;
+        using (ProjectileMutation(player, advance: false))
+        {
+            equipment = state.GuardianEquipment;
+            shown = state.PresentedGuardianEquipment;
+            if (equipment.Count == 0 && shown.ItemIds is null) return Task.CompletedTask;
+
+            // Saved inventory contents from older versions remain recoverable through the remove-only panel.
+            guardian = equipment.Count > 0 && items.Items(row).Count == 0
+                ? state.Fighters.Values.FirstOrDefault(f => f.Definition.Kind == "AnimatedGuardian" && !f.Monster.Dead && f.Monster.Life > 0)
+                : null;
+            next = guardian is null ? null : equipment;
+            if (ReferenceEquals(shown.Equipment, next)) return Task.CompletedTask;
+            area = player.Area;
+        }
 
         // These ids exist only on the client. The authoritative items stay on the guardian.
         InventoryItem[] added = next is null ? [] : [.. AnimatedGuardianPanelSlots.Where(slot => next.ContainsKey(slot.Slot))
             .Select(slot => new InventoryItem(0x7000_0000u + slot.Slot, slot.X, slot.Y,
                 next[slot.Slot] with { MercenaryLocked = true }))];
-        var area = player.Area;
         return Send(player, [], $"0x00bf Animated Guardian panel items {added.Length}",
             atGate: () =>
             {

@@ -104,7 +104,8 @@ public static partial class Game
         string? family = fighter.Definition.Kind == "Spectre" ? SpectreAuraFamily(ability.Effect) : null;
         if (ability.Effect != 5906 && family is null) return false;
         int Get(uint key) => GolemStat(ability.Stats, key);
-        int radius = 60 + 60 * Get(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100;
+        int basis = 60 + Get(Stat.ActiveSkillBaseRadiusPlus);
+        int radius = Math.Max(0, basis + basis * Get(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100);
         var aura = family is not null ? NativeSpectreAura(player, ability, family, radius)
             : NativeMinionAura("LightningGolemWrath", 676, radius,
                 [(Stat.AttackMinimumAddedLightningDamage, Get(Stat.AttackMinimumAddedLightningDamage)),
