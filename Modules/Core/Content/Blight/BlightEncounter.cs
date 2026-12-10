@@ -43,6 +43,11 @@ internal sealed record SeismicCascade(int Count, double Interval, double Start, 
     public HashSet<uint> Hit { get; } = [];
 }
 
+internal sealed record ShockGroundPatch(uint Id, (int X, int Y) Position, double Until, bool AffectsLightning)
+{
+    public HashSet<uint> Targets { get; } = [];
+}
+
 public enum Phase { Ready, Building, Running, Won, Lost }
 
 /// <summary>One pump defence of an instance. Its state is the instance's: whoever is in the instance sees and drives the same one.</summary>
@@ -80,6 +85,7 @@ public sealed class Defence(uint pump, (int X, int Y) cell, float rotation, byte
     public readonly Dictionary<uint, int> PetrifyHitsLeft = [];
     /// <summary>Active Meteor Tower Burning Ground zones.</summary>
     public readonly List<BurningGroundZone> BurningGrounds = [];
+    internal readonly List<ShockGroundPatch> ShockGrounds = [];
     /// <summary>Monsters enhanced by Empowering/Imbuing/Smothering towers under Scarab of Invigoration (Buff 2462).</summary>
     public readonly HashSet<uint> EnhancedMonsters = [];
     public readonly Dictionary<uint, ushort> InvigoratedBuffInstances = [];
@@ -407,7 +413,7 @@ public sealed class BlightEncounter
 
     static bool Framed(Player player) => player.Area.Owned && player.Connection.WorldOutput.Started;
 
-    static async Task Shared(Player player, Func<Player, Task> send)
+    internal static async Task Shared(Player player, Func<Player, Task> send)
     {
         if (Framed(player)) { await send(player); return; }
         foreach (var member in Members(player)) await send(member);

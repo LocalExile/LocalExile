@@ -32,6 +32,11 @@ public static class BlightTowers
     static readonly ushort[] ImbuingBuffRows = [1392, 1393, 1394, 1395]; // blight_tower_aura_buff_players*
 
     // Summoned minion varieties (MonsterVarieties rows 7942..7946).
+    const double ShockGroundRadius = 8;
+    const double ShockGroundSeconds = 1;
+    const ushort ShockGroundRow = 47;
+    const string ShockGroundArt = "Metadata/Effects/Spells/ground_effects/lightning/lightning_ground_01.ao";
+
     const string MinionRank1 = "Metadata/Monsters/LeagueBlight/BlightTowerSummonedMinionRank1";
     const string MinionRank2 = "Metadata/Monsters/LeagueBlight/BlightTowerSummonedMinionRank2";
     const string MinionRank3 = "Metadata/Monsters/LeagueBlight/BlightTowerSummonedMinionRank3";
@@ -490,6 +495,7 @@ public static class BlightTowers
         await StepBurningGrounds(player, d, living, now);
 
         var members = membersOf(player);
+        await StepShockGrounds(player, d, living, now);
         var ringStats = CollectRingAnointStats(members);
         var areaStats = BlightEncounter.AreaStats(player);
 
@@ -627,7 +633,8 @@ public static class BlightTowers
                 continue;
             }
 
-            await FireDamageTower(player, d, spot, tower, inRange, living, scaledDmg, empower, bypasses, ringStats, now);
+            await FireDamageTower(player, d, spot, tower, inRange, living, scaledDmg, empower, bypasses, ringStats, now,
+                effectiveRadius);
         }
     }
 
@@ -663,7 +670,8 @@ public static class BlightTowers
     static async Task FireDamageTower(Player player, Defence d, Spot spot, BlightTables.Tower tower,
         List<(uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos, double Dist, bool Immune)> inRange,
         List<(uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos)> allLiving,
-        int damage, int empower, bool bypasses, IReadOnlyDictionary<uint, int> ringStats, double now)
+        int damage, int empower, bool bypasses, IReadOnlyDictionary<uint, int> ringStats, double now,
+        double effectiveRadius)
     {
         var rng = AreaRng(player);
         int EffectiveHit(int raw, bool immune) => immune ? Math.Max(1, raw / 100) : raw; // Exact -99% less vs matching lane.
@@ -738,6 +746,7 @@ public static class BlightTowers
                 int shockEffect = (tier * 10) + empower * 10 + ringStats.GetValueOrDefault(Stat.BlightShocknovaTowerShockEffectPlusPct);
                 int shockPct = Math.Clamp((int)Math.Round(baseShock * (1.0 + shockEffect / 100.0)), 1, 50);
                 int repeats = 1 + ringStats.GetValueOrDefault(Stat.BlightShocknovaTowerShockAdditionalRepeats);
+                await PlaceShockGrounds(player, d, spot, effectiveRadius, now, bypasses);
                 for (int r = 0; r < repeats; r++)
                 {
                     foreach (var t in inRange)
@@ -905,6 +914,72 @@ public static class BlightTowers
             {
                 if (!m.Invulnerable && !m.EntranceGrace) onContact(taken);
             });
+    }
+
+    static async Task PlaceShockGrounds(Player player, Defence d, Spot tower, double range, double now, bool bypasses)
+    {
+        if (player.Instance is not { } instance) return;
+        const int patchCount = 5;
+        double phase = AreaRng(player).NextDouble() * Math.Tau;
+        for (int i = 0; i < patchCount; i++)
+        {
+            double angle = phase + i * Math.Tau / patchCount;
+            var at = (tower.X + (int)Math.Round(range * .65 * Math.Cos(angle)),
+                tower.Y + (int)Math.Round(range * .65 * Math.Sin(angle)));
+            uint id = instance.World.TakeObjectId();
+            lock (d) d.ShockGrounds.Add(new(id, at, now + ShockGroundSeconds, bypasses));
+            var visual = new GroundEffectObject(at.Item1, at.Item2, ShockGroundRow, ShockGroundArt, (float)ShockGroundSeconds)
+            {
+                Team = 0,
+                Scale = 2,
+            };
+            await BlightEncounter.Shared(player, member => SendWorldCreate(member, id,
+                () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath), visual.Blob()),
+                "Blight Shock Nova creates shocked ground", wake: true, awaitBirth: false));
+        }
+    }
+
+    static async Task StepShockGrounds(Player player, Defence d,
+        IReadOnlyList<(uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos)> living, double now)
+    {
+        lock (d)
+            if (d.ShockGrounds.Count == 0) return;
+        List<uint> expired = [];
+        using (ProjectileMutation(player))
+        {
+            lock (d)
+            {
+                for (int i = d.ShockGrounds.Count - 1; i >= 0; i--)
+                {
+                    var patch = d.ShockGrounds[i];
+                    bool active = now < patch.Until;
+                    var covered = new HashSet<uint>();
+                    if (active)
+                        foreach (var enemy in living)
+                            if (!enemy.M.Dead && !enemy.M.Invulnerable && enemy.M.Life > 0
+                                && (patch.AffectsLightning || !IsImmune(d, enemy.Lane, enemy.M, TowerFamily.Lightning))
+                                && Dist(patch.Position.X, patch.Position.Y, enemy.Pos.X, enemy.Pos.Y) <= ShockGroundRadius
+                                && enemy.M.Ailments.KeepGroundAura(MonsterElementalAilments.Kind.Shock, patch.Id,
+                                    patch.Until, now, ZeroStats, key => enemy.M.Effects[key], patch.Id, default))
+                                covered.Add(enemy.Id);
+                    foreach (uint id in patch.Targets)
+                        if (!covered.Contains(id) && player.Area.Monsters.TryGetValue(id, out var previous))
+                            previous.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, patch.Id);
+                    if (!active)
+                    {
+                        expired.Add(patch.Id);
+                        d.ShockGrounds.RemoveAt(i);
+                    }
+                    else
+                    {
+                        patch.Targets.Clear();
+                        patch.Targets.UnionWith(covered);
+                    }
+                }
+            }
+        }
+        foreach (uint id in expired)
+            await BlightEncounter.Shared(player, member => SendWorldRemoval(member, id, "Blight Shock Nova ground expired"));
     }
 
     static async Task StepBurningGrounds(Player player, Defence d,
@@ -1129,8 +1204,10 @@ public static class BlightTowers
             d.BurningGrounds.Clear();
             d.InvigoratedBuffInstances.Clear();
         }
+        var members = membersOf(player);
+        await StepShockGrounds(player, d, [], double.PositiveInfinity);
         foreach (var spot in spots) await DismissSpotMinions(player, d, spot);
-        foreach (var member in membersOf(player)) await ClearPlayerImbuement(member);
+        foreach (var member in members) await ClearPlayerImbuement(member);
         foreach (uint id in monsterIds)
         {
             if (!player.Area.Monsters.TryGetValue(id, out var m)) continue;

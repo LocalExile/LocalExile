@@ -266,6 +266,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   (poewiki's trade-observed list, weighted by entries x `unique_weights`). Not checked live; the other reliquary keys'
   vaults stay empty.
 - Named scarabs: Multitude adds Atlas packs and Evolution promotes normal packs during map population.
+- Twist of Fate rerolls eligible map openings. Paths Not Taken and Plenty use the map's resolved card sources.
+- Blight towers resolve lane counters, timed control and shocked ground. Cassia's Pride distinguishes damage sources.
   Adversaries' paired rares, Domination/Cloister, Ambush, Essence and Terrors use retained population.
   Bestiary's additional red beasts/family lures/Shadowed Crow/capture copies and Sulphite's owner yield/Fumes.
   Delirium, Shaper/Elder influence, Legion, Abyss, Mercenary, Expedition, Incursion, Betrayal and Pandemonium inputs
