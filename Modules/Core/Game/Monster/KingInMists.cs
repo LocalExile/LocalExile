@@ -87,7 +87,16 @@ public static partial class KingInMists
     public static async Task TickMazeRecovery(Player player)
     {
         var instance = player.Instance;
-        if (!AvailableIn(player, instance) || !MazeRecoveries.TryGetValue(instance, out var maze) || maze.Recovering
+        if (!AvailableIn(player, instance)) return;
+        if (!Hosts.TryGetValue(instance, out _))
+        {
+            // The instance keeps its actors through a Game reload, but its new module has no fight host yet.
+            Hosts.GetValue(instance, static _ => new FightHost());
+            foreach (var (id, actor) in player.Area.Monsters)
+                if (!actor.Dead && actor.Life > 0 && IsBoss(actor.Variety))
+                    Begin(player, id);
+        }
+        if (!MazeRecoveries.TryGetValue(instance, out var maze) || maze.Recovering
             || !maze.Interrupted && AvailableIn(maze.Traveller, instance)) return;
         var humanoid = player.Area.Monsters.FirstOrDefault(entry =>
             entry.Value is { Dead: false, Life: > 0 } candidate && candidate.Variety?.Id == Boss2);
