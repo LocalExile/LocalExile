@@ -16,8 +16,14 @@ public static partial class Game
     {
         public MinotaurArcLane[] Lanes { get; } = lanes;
         public DamagePacket Lightning { get; } = lightning;
-        public readonly Dictionary<uint, ArenaHazards.Exposure> Exposure = [];
+        public readonly Dictionary<uint, ArcExposure> Exposure = [];
         public int Active;
+    }
+
+    sealed class ArcExposure
+    {
+        public readonly ArenaHazards.Exposure Damage = new();
+        public double RefreshShockAt;
     }
 
     sealed class MinotaurArcLane((int X, int Y) from, (int X, int Y) to, CampaignBossHelpers.ArenaMarker? endpoint)
@@ -104,14 +110,18 @@ public static partial class Game
             bool PeerCurrent() => Current() && ReferenceEquals(peer.Area, area) && !peer.Closed && !peer.LeavingArea;
             if (!PeerCurrent()) continue;
             bool touching = peer.PlayerLife > 0 && !peer.Immune && !InGracePeriod(peer) && IsContact(peer.Walk.Position(now));
+            if (!field.Exposure.TryGetValue(peer.Id, out var exposure))
+                field.Exposure.Add(peer.Id, exposure = new());
             if (touching)
             {
                 if (slow > 0) await HoldPlayerDebuff(peer, field, slow, guardian.Key, MinotaurArcDebuff);
-                if (peer.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, now) < 15)
+                if (now >= exposure.RefreshShockAt)
                 {
                     using var mutation = ProjectileMutation(peer);
                     if (PeerCurrent() && IsContact(peer.Walk.Position(now)))
                     {
+                        // Refresh before the previous shock expires. A stronger shock still takes precedence.
+                        exposure.RefreshShockAt = now + .15;
                         var stats = CharacterPlayerStats(peer);
                         var defences = PlayerElementalDefencesAt(peer, now, stats.GetValueOrDefault);
                         ApplyPlayerAilmentsLocked(peer, now, ailments => ailments.Inflict(PlayerElementalAilments.Kind.Shock,
@@ -119,10 +129,12 @@ public static partial class Game
                     }
                 }
             }
-            else await ReleasePlayerDebuff(peer, field);
-            if (!field.Exposure.TryGetValue(peer.Id, out var exposure))
-                field.Exposure.Add(peer.Id, exposure = new());
-            await ArenaHazards.Ground(peer, exposure, now, (at, _) => IsContact(at) ? field.Lightning : DamagePacket.Empty,
+            else
+            {
+                exposure.RefreshShockAt = now;
+                await ReleasePlayerDebuff(peer, field);
+            }
+            await ArenaHazards.Ground(peer, exposure.Damage, now, (at, _) => IsContact(at) ? field.Lightning : DamagePacket.Empty,
                 PeerCurrent, affectsMinions: false);
         }
     }
