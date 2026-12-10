@@ -6,6 +6,8 @@ public static partial class Game
     internal const string ChimeraArea = "MapWorldsChimera";
     const int ChimeraVariety = 5187, ChimeraHiddenAttack = 6110, ChimeraTeleport = 6232;
     const double ChimeraCloudRadius = 7, ChimeraSmokeHitInterval = .7;
+    const string ChimeraPhaseKey = "shaper-guardian-chimera";
+    static readonly int[] ChimeraThresholds = [75, 50, 25];
     const string ChimeraTeleports = "Metadata/MiscellaneousObjects/TeleportMarker";
     static readonly string[][] ChimeraPitFamilies =
     [
@@ -104,9 +106,11 @@ public static partial class Game
     static (int X, int Y)[] ChimeraSpots(Player player) => CampaignBossHelpers.AreaPlacements(player).Of(ChimeraTeleports)
         .Select(spot => (spot.X, spot.Y)).Distinct().ToArray();
 
-    static LifePhaseGate? ChimeraPhases(Player player, MonsterCatalog.Variety variety) =>
-        player.Layout.Id == ChimeraArea && variety.Row == ChimeraVariety && ChimeraSpots(player).Length >= 3
-            ? new([75, 50, 25]) : null;
+    static void RestoreChimeraPhases(Player player, MonsterCatalog.Variety variety, SpawnedMonster boss)
+    {
+        if (player.Layout.Id == ChimeraArea && variety.Row == ChimeraVariety && ChimeraSpots(player).Length >= 3)
+            CampaignBossHelpers.SyncSavedPhases(player.Instance, boss, ChimeraPhaseKey, ChimeraThresholds);
+    }
 
     internal static async Task TickChimeraSmoke(Player player)
     {
@@ -147,6 +151,7 @@ public static partial class Game
                 using (ProjectileMutation(player))
                 {
                     if (!Current() || !phases.Begin(boss.Life, boss.MaxLife)) return;
+                    CampaignBossHelpers.MarkStarted(player.Instance, ChimeraPhaseKey);
                 }
                 phase.NextWaveAt = now + 1;
                 boss.ActionGeneration++;
@@ -182,19 +187,24 @@ public static partial class Game
 
         if (peers.Any(peer => Dist(peer.Walk.Position(now), phase.HiddenAt) <= ChimeraCloudRadius))
         {
-            phase.Hidden = false;
-            phase.SpawnedInPhase = 0;
-            await CampaignBossHelpers.ClearAllEffects(player, phase.Clouds);
             using (ProjectileMutation(player))
             {
-                if (!Current()) return;
+                if (!Current() || !area.Owned) return;
+                CampaignBossHelpers.MarkPhaseCompleted(player.Instance, ChimeraPhaseKey, phases.Completed);
                 phases.Finish();
+                phase.Hidden = false;
+                phase.SpawnedInPhase = 0;
+                boss.BusyUntil = now + .5;
                 CampaignBossHelpers.SetInvulnerable(player, guardian.Key, boss, false);
+                boss.WorldHidden = false;
+                AddMonsterCreate(player, guardian.Key, boss, now);
+                foreach (var cloud in phase.Clouds)
+                    area.Delta.RemoveSharedObject(cloud.Id, InstanceProtocol.RemoveObject(cloud.Id));
+                phase.Clouds.Clear();
             }
-            boss.BusyUntil = now + .5;
-            await SetWorldHidden(player, guardian.Key, boss, false);
-            await CampaignBossHelpers.SpawnTimedEffect(player, phase.Effects, phase.HiddenAt,
-                ChimeraTeleportArt + "smoke_explode_arrive.ao", now + 1);
+            if (Current())
+                await CampaignBossHelpers.SpawnTimedEffect(player, phase.Effects, phase.HiddenAt,
+                    ChimeraTeleportArt + "smoke_explode_arrive.ao", now + 1);
             return;
         }
 
