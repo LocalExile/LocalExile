@@ -225,27 +225,31 @@ public static partial class Game
     const string OfferingToTheGoddessId = "Metadata/Items/MapFragments/CurrencyOfferingToTheGoddess";
     const string LegacyOfferingToTheGoddessId = "Metadata/Items/Labyrinth/OfferingToTheGoddess";
 
+    sealed record LabyrinthBonusCache(object Key, (string Id, string Name, int Level)[] Rows);
     static int[]? _labyrinthMinLevels;
-    static (string Id, string Name, int Level)[]? _labyrinthBonusItems;
+    static LabyrinthBonusCache? _labyrinthBonusItems;
 
     // The select window's option for a LabyrinthBonusItems row (Tribute, Gift, Dedication to the Goddess): its 1-based row in
     // C→S 0x212's high nibble, over the Eternal tier in the low one (0x140bd2390 numbers the rows from 1; 0 is the Offering).
     static (string Id, string Name, int Level)? LabyrinthBonusItem(int bonus)
     {
-        if (_labyrinthBonusItems is null)
+        object key = GameServer.Core.ClientTables.CacheKey;
+        var cached = Volatile.Read(ref _labyrinthBonusItems);
+        if (cached is null || !Equals(cached.Key, key))
         {
+            if (!GameServer.Core.ClientTables.Has("LabyrinthBonusItems") || !GameServer.Core.ClientTables.Has("BaseItemTypes"))
+                return null;
             var list = new List<(string, string, int)>();
-            if (GameServer.Core.ClientTables.Has("LabyrinthBonusItems") && GameServer.Core.ClientTables.Has("BaseItemTypes"))
-            {
-                var baseItems = GameServer.Core.ClientTables.Table("BaseItemTypes");
-                foreach (var row in GameServer.Core.ClientTables.Table("LabyrinthBonusItems"))
-                    list.Add(row.IntOrNull("BaseItemType") is int b && b >= 0 && b < baseItems.Count
-                        ? (baseItems[b].Text("Id") ?? "", baseItems[b].Text("Name") ?? "", row.IntOrNull("AreaLevel") ?? 0) : ("", "", 0));
-            }
-            _labyrinthBonusItems = [.. list];
+            var baseItems = GameServer.Core.ClientTables.Table("BaseItemTypes");
+            foreach (var row in GameServer.Core.ClientTables.Table("LabyrinthBonusItems"))
+                list.Add(row.IntOrNull("BaseItemType") is int b && b >= 0 && b < baseItems.Count
+                    ? (baseItems[b].Text("Id") ?? "", baseItems[b].Text("Name") ?? "", row.IntOrNull("AreaLevel") ?? 0) : ("", "", 0));
+            cached = new LabyrinthBonusCache(key, [.. list]);
+            Volatile.Write(ref _labyrinthBonusItems, cached);
         }
-        return bonus >= 1 && bonus <= _labyrinthBonusItems.Length && _labyrinthBonusItems[bonus - 1].Id.Length > 0
-            ? _labyrinthBonusItems[bonus - 1] : null;
+        var rows = cached.Rows;
+        return bonus >= 1 && bonus <= rows.Length && rows[bonus - 1].Id.Length > 0
+            ? rows[bonus - 1] : null;
     }
 
     static int LabyrinthMinLevel(int tier)

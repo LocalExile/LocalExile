@@ -300,21 +300,47 @@ static partial class QuestobjectsRules
     static List<Item> BuildCorruptedGemCandidates(ItemCatalog catalog, Item source, ItemCatalog.GemType gemType,
         bool alternateInput, bool normalOutput, bool retainExperience, Random rng)
     {
-        if (gemType.IsSupport || gemType.Colour is < 1 or > 3 || (source.GemVariant > 0) != alternateInput) return [];
-        var pool = catalog.FullShopGems(gemType.Colour, support: false)
-            .Where(g => (normalOutput ? g.Variant.Index == 0 : g.Variant.Index > 0)
-                && !g.Variant.Name.StartsWith("Vaal ", StringComparison.Ordinal)
-                && (g.Type.Hash != source.TypeHash || g.Variant.Index != source.GemVariant))
-            .ToList();
+        if (gemType.IsSupport || gemType.IsVaal || gemType.IsExceptional || gemType.IsAwakened
+            || gemType.Colour is < 1 or > 3 || (source.GemVariant > 0) != alternateInput) return [];
+        List<(ItemCatalog.BaseType Type, ItemCatalog.GemVariant Variant)> pool = normalOutput
+            ? CurrencyEffects.GemcuttersLensPool(catalog, support: false)
+                .Where(t => catalog.Gem(t) is { } g && g.Colour == gemType.Colour
+                    && (t.Hash != source.TypeHash || source.GemVariant != 0))
+                .Select(t => (Type: t, Variant: catalog.Gem(t)!.Variants[0]))
+                .ToList()
+            : catalog.FullShopGems(gemType.Colour, support: false, ordinaryOnly: true)
+                .Where(g => g.Variant.Index > 0
+                    && !g.Type.Id.Contains("Royale", StringComparison.Ordinal)
+                    && !ItemCatalog.IsLegacyGemTwin(g.Type.Id)
+                    && catalog.Gem(g.Type) is { IsVaal: false, IsAwakened: false, IsExceptional: false }
+                    && !g.Variant.Name.StartsWith("Vaal ", StringComparison.Ordinal)
+                    && (g.Type.Hash != source.TypeHash || g.Variant.Index != source.GemVariant))
+                .ToList();
         if (pool.Count == 0) return [];
         var (type, variant) = pool[rng.Next(pool.Count)];
+        int experience = retainExperience && catalog.Gem(type) is { } targetGem
+            ? PreserveCorruptedGemExperience(gemType, targetGem, source.GemExperience)
+            : 0;
         return [ItemCatalog.Create(type) with
         {
             GemVariant = variant.Index,
             Quality = source.Quality,
-            GemExperience = retainExperience ? source.GemExperience : 0,
+            GemExperience = experience,
             Corrupted = true,
         }];
+    }
+
+    static int PreserveCorruptedGemExperience(ItemCatalog.GemType source, ItemCatalog.GemType target, int experience)
+    {
+        if (target.Thresholds.Count == 0) return 0;
+        int sourceLevel = source.Level(experience);
+        if (experience == -1 && sourceLevel > target.MaxLevel) return -1;
+        int level = Math.Clamp(sourceLevel, 1, target.MaxLevel);
+        int floor = target.ExperienceFor(level);
+        if (experience < 0) return floor;
+        int cap = level >= target.MaxLevel ? target.Thresholds[^1]
+            : Math.Max(floor, target.ExperienceFor(level + 1) - 1);
+        return Math.Clamp(experience, floor, cap);
     }
 
     static List<Item> BuildTransfiguredCandidates(ItemCatalog catalog, Item source, ItemCatalog.BaseType baseType,

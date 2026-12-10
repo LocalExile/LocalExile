@@ -92,7 +92,12 @@ static partial class QuestobjectsRules
             if (IzaroChests.TryGetValue(instance, out _) || instance.ContentState.ContainsKey(IzaroChestsStateKey)) return;
             var markers = player.Layout.Level?.RoomObjects.Where(o => o.Type == IzaroChestMarker).ToList() ?? [];
             int chestTier = IzaroChestTier(player, tier);
-            var types = RollIzaroChestTypes(chestTier, LeagueFor(player).HardMode, markers.Count, AreaRng(player));
+            bool hardMode = LeagueFor(player).HardMode;
+            var types = RollIzaroChestTypes(chestTier, hardMode, markers.Count, AreaRng(player));
+            if (types.Count == 0 && hardMode && chestTier > tier)
+                types = RollIzaroChestTypes(tier, hardMode: true, markers.Count, AreaRng(player));
+            if (types.Count == 0 && hardMode)
+                types = RollIzaroChestTypes(chestTier, hardMode: false, markers.Count, AreaRng(player));
             placed = [.. markers.Zip(types, (m, type) => new IzaroChest
             {
                 Id = player.TakeObjectId(), Type = type, X = m.X, Y = m.Y, Rotation = m.Rotation,

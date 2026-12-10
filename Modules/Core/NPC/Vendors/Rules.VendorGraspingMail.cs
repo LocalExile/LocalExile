@@ -78,7 +78,7 @@ sealed partial class VendorRecipes
     Item CreateGraspingMail(ItemCatalog.BaseType mail, Ingredient[] rings, Random rng)
     {
         // The average item level of the rings, rounded down (the wiki does not say how it rounds).
-        byte level = (byte)(rings.Sum(i => i.Item.ItemLevel) / rings.Length);
+        byte level = (byte)Math.Max(1, rings.Sum(i => i.Item.ItemLevel) / rings.Length);
         var (sockets, links) = _catalog.DropSockets(mail, level, rng);
         var item = ItemCatalog.Create(mail, sockets, links, rng) with
         {
