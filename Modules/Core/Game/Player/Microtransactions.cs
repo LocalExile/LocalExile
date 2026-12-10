@@ -109,6 +109,17 @@ public sealed class CosmeticEffects(string folder = "data")
         /// <summary>Maximum tier count from <c>TieredMicrotransactions.TierCount</c> (0 for non-tiered cosmetics).</summary>
         public byte TierCount { get; init; }
 
+        /// <summary>The stats a tier gives (<c>TieredMicrotransactions</c> <c>__col6</c> Stats, <c>__col7</c> values,
+        /// <c>__col8</c> the tier from which each applies): the Night Lotus Helmet's
+        /// <c>mtx_night_lotus_armour_set_life_visuals</c> at tier 4, which the client's HudVisualsFromStat turns into
+        /// the vines on the life globe and flasks; an Elemancer weapon's variation 1 to 4 at tiers 1 to 4.</summary>
+        public IReadOnlyList<(uint Stat, int Value, byte Tier)> TierStats { get; init; } = [];
+
+        /// <summary>The stats of <see cref="TierStats"/> at this tier: per stat, the value of the highest entry whose tier
+        /// is reached.</summary>
+        public IEnumerable<(uint Stat, int Value)> StatsAtTier(byte tier) =>
+            TierStats.Where(s => s.Tier <= tier).GroupBy(s => s.Stat).Select(g => (g.Key, g.MaxBy(s => s.Tier).Value));
+
         /// <summary>Resolves the 1-based tier byte written into <see cref="VisibleItem"/> (0 for non-tiered cosmetics
         /// with no explicit tier option).</summary>
         public byte ResolveTier(byte option) =>
@@ -197,7 +208,13 @@ public sealed class CosmeticEffects(string folder = "data")
         foreach (var row in Rows("TieredMicrotransactions"))
             if (Int(row, "MTX") is int mtx && mtx >= 0 && mtx < gameSpecific.Count && gameSpecific[mtx] is uint hash
                 && Int(row, "TierCount") is int count and > 0 and <= byte.MaxValue)
-                effects[hash] = (effects.GetValueOrDefault(hash) ?? new Effect(0, 0, [])) with { TierCount = (byte)count };
+                effects[hash] = (effects.GetValueOrDefault(hash) ?? new Effect(0, 0, [])) with
+                {
+                    TierCount = (byte)count,
+                    TierStats = [.. row.Ints("__col6").Zip(row.Ints("__col7"), row.Ints("__col8"))
+                        .Where(s => s.Third is > 0 and <= byte.MaxValue)
+                        .Select(s => ((uint)s.First + 1, s.Second, (byte)s.Third))],
+                };
         foreach (var row in Rows("MicrotransactionSlot"))
             if (Int(row, "Id") is int id and > 0 and < InstanceMicrotransactions.SlotCount)
                 slots[(byte)id] = new Slot(row.TextOrNull("Name") ?? "",
