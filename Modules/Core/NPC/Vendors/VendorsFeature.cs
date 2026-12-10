@@ -598,7 +598,8 @@ static class VendorsFeature
     static Task SendSaleWindow(Player player, NpcSale sale, bool full = false, bool noRoom = false)
     {
         int visualsRow = CharacterPlayerStats(player).GetValueOrDefault(Stat.MtxKrampusArmourAlternateTradeWindowVisuals) > 0 ? 1 : 0;
-        byte flags = full || noRoom ? InstanceNpcs.TradeActive : (byte)(InstanceNpcs.TradeActive | InstanceNpcs.TradeHasRoom);
+        byte flags = full || noRoom || sale.QuoteError is not null
+            ? InstanceNpcs.TradeActive : (byte)(InstanceNpcs.TradeActive | InstanceNpcs.TradeHasRoom);
         ushort error = full ? InstanceProtocol.BackendErrorId.NotEnoughRoomForItem : (ushort)0;
         return Send(player, InstanceNpcs.TradeOpen(0, sale.Mine, sale.Theirs, flags, sale.Npc.Npc.Name, sale.Npc.Npc.Row, visualsRow, error),
             $"0x00b8 sell window with {sale.Npc.Npc.Name} (offers {sale.Mine}, {sale.Theirs}, visuals {visualsRow}, flags 0x{flags:x2}, error {error})");

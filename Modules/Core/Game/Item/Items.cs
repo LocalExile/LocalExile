@@ -191,7 +191,15 @@ public static partial class Game
             else if (StashOf(player) is var open && GemStashTab(player, open, s.InventoryId) is int t)
             {
                 at = (open, t);
-                done = InStashTab(open, t, s.ItemId, (host, store) => items.SocketInto(host, (int)s.Socket, ShapeOf, items.NewItemId, store, out why), out var lost);
+                done = InStashTab(open, t, s.ItemId, (host, store) =>
+                {
+                    if (open.IsSlottedItemSlot(t, host.X, host.Y))
+                    {
+                        why = "move the item out of its dedicated stash slot before socketing";
+                        return null;
+                    }
+                    return items.SocketInto(host, (int)s.Socket, ShapeOf, items.NewItemId, store, out why);
+                }, out var lost);
                 why = lost ?? why;
             }
         }
@@ -243,17 +251,39 @@ public static partial class Game
             {
                 if (stash.Inventory(tab).Items.FirstOrDefault(i => i.Id == itemId) is not { } host) return null;
                 gone = null;
-                return change(host, c => _ = stash.Change(tab, c.Id,
-                        current => ReferenceEquals(current, host.Item) ? c.Item : throw new StashItemGone())
-                    ?? throw new StashItemGone());
+                InventoryItem? stored = null;
+                T? changed;
+                try
+                {
+                    changed = change(host, c =>
+                    {
+                        stored = stash.Change(tab, c.Id,
+                                current => ReferenceEquals(current, host.Item) ? c.Item : throw new StashItemGone())
+                            ?? throw new StashItemGone();
+                    });
+                }
+                catch
+                {
+                    if (stored is not null)
+                        stash.Change(tab, stored.Id, current => ReferenceEquals(current, stored.Item) ? host.Item : current);
+                    throw;
+                }
+                if (changed is null && stored is not null)
+                {
+                    stash.Change(tab, stored.Id, current => ReferenceEquals(current, stored.Item) ? host.Item : current);
+                    throw new StashCursorChanged();
+                }
+                return changed;
             });
         }
         catch (StashItemGone) { gone = "the item left the tab"; }
+        catch (StashCursorChanged) { gone = "cursor changed"; }
         lost = gone;
         return done;
     }
 
     sealed class StashItemGone : Exception;
+    sealed class StashCursorChanged : Exception;
 
     // The gem one level up, or null with the reason it cannot level: the "+" (0x31) answers with the reason and Level Up All
     // (0x32) skips that gem without affecting the others. A locked gem, one at its highest level, and one whose next level's

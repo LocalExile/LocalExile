@@ -458,7 +458,7 @@ static class PortalsFeature
             // town); AtSpawn only when the town has no portal spot.
             await ChangeArea(player, new PendingTransfer(town, 0, false, AtSpawn: true)
             {
-                ArriveBy = arriving => TownPortalSpot(arriving),
+                ArrivalKind = InstanceTransfer.TransitionTownPortal,
                 TransitionType = InstanceTransfer.TransitionTownPortal,
             }, "portal to town");
         }
