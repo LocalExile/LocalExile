@@ -1143,6 +1143,8 @@ public static partial class Game
                     monster.DamageImmune = true;
                 if (definition.Id == "RaiseZombieAltY" && fighter.Abilities.FirstOrDefault(a => a.Effect == 7133) is { } fall)
                     GolemReserveLocked(player, fighter, fall, 0, null, aim, AreaTime(player));
+                if (replacement is not null && definition.Family == "VaalAbsolution")
+                    BeginAscendedAbsolutionEmergeLocked(player, fighter, committed);
                 player.Minions.StatRevision++; MarkPlayerStats(player, PlayerStatStep.Golems);
                 if (!pools.Fatal)
                 {
