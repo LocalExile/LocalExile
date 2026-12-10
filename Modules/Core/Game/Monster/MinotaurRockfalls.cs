@@ -4,7 +4,8 @@ public static partial class Game
 {
     internal const int MinotaurSlamEffect = 6088;
     const string MinotaurRockArt = "Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/Minotaur/rockafall/";
-    static readonly double[] MinotaurRockContacts = [.545970, .842187, .663084, .550561];
+    // The contact keys in rockdrop_v01_01..04.amd, in seconds.
+    static readonly double[] MinotaurRockContacts = [1.199, 1.099, 1.133, 1.233];
     static readonly RuleTable<GameArea, MinotaurRockfallField> MinotaurRockfalls = new();
 
     sealed class MinotaurRockfallField
