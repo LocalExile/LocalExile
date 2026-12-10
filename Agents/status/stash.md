@@ -23,7 +23,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Real-client/Gateway logs confirm bulk 0 takes 40 from 218, leaving 178;
   bulk 1 takes 178 as four stacks of 40 and one of 18.
   Automated tests cover quantity limits, existing-stack top-ups, partial/full inventory, rollback and save reloads.
-- Stash: the Stash in Lioneye's Watch at (319, 272) opens the stash panel (S→C 0x7b kind 1) with the account's 11 tabs
+- Stash: the Stash in Lioneye's Watch at (313, 279) opens the stash panel (S→C 0x7b kind 1) with the account's 11 tabs
   of the character's league (normal, premium, quad, currency, essence, fragment, map, flask, gem) from the tab list in
   S→C 0x21; each tab's contents come on the client's request (C→S 0xc7 → 0xc0 row 26 + 0xc8);
   items go into and out of tabs by click (0x28 / 0x2a) and Ctrl + click (C→S 0xe0 in, 0xe3 out, stacks onto stacks);

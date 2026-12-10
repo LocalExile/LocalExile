@@ -1,9 +1,9 @@
 /// <summary>
 /// Where a town's Stash stands (Agents/docs/protocol/18-stash.md §1). In most towns the client files do not place it
 /// (Stash.ot has only its model; the town tiles' .tmd records hold the waypoint and doodads), so the cells are ours, as
-/// for the NPCs. The three rooms that do name it as a server object line -- Oriath Docks, Kingsmarch and the Monastery
-/// of the Keepers -- stand it at the room's own cell instead, through the room placement in TownNpcs. A hideout's comes
-/// from its decoration (HideoutCatalog).
+/// for the NPCs. The rooms that do name it as a server object line -- Lioneye's Watch in Acts 1 and 6, Oriath Docks,
+/// Kingsmarch and the Monastery of the Keepers among them -- stand it at the room's own cell instead, through the room
+/// placement in TownNpcs. A hideout's comes from its decoration (HideoutCatalog).
 /// </summary>
 public static class StashCatalog
 {
@@ -11,15 +11,18 @@ public static class StashCatalog
 
     static readonly Dictionary<ushort, Placement> Towns = new()
     {
-        // Lioneye's Watch: placed live with /stash_place 327 270 0 (2026-10-30).
-        [AreaLayouts.LioneyesWatch] = new(327, 270, 0),
+        // Lioneye's Watch: beach_town_unique_normal.arm's own Stash line (134, 313) 1.85272, at its room cell. beachtown.dgr
+        // places the 414 x 690 room with code 3 (R270: (y, w - 1 - x), a quarter turn less) at (0, 0) (TownNpcs), so the
+        // cell is (313, 279) and the angle 1.85272 + 3 pi / 2 - 2 pi; the guild stash is the room's line (135, 324) 1.31001.
+        [AreaLayouts.LioneyesWatch] = new(313, 279, 1.85272f - MathF.PI / 2),
         // The Azurite Mine Encampment (Delve_Hub): placed live with /stash_place 355 295 180 (2026-10-30). It also gets
         // the guild stash (Program.SpawnTownStash), at TownGuildStashes.
         [DelveHub] = new(355, 295, MathF.PI),
         // The Sarn Encampment (1_3_town): placed live with /stash_place 295 423 28 (2026-11-04).
         [SarnEncampment] = new(295, 423, 28 * MathF.PI / 180),
-        // Act 6 Lioneye's Watch: positions confirmed in game by the user.
-        [LioneyesWatchAct6] = new(329, 408, 0),
+        // Act 6 Lioneye's Watch: part2_beach_town.arm has Act 1's Stash line (134, 313) 1.85272; its room is 552 x 690,
+        // placed with code 3 at (0, 0) (TownNpcs), so the cell is (313, 417). The guild stash line is Act 1's too.
+        [LioneyesWatchAct6] = new(313, 417, 1.85272f - MathF.PI / 2),
         // The Menagerie (Menagerie_Hub): placed live with /stash_place 455 480 0 (2026-10-30).
         [MenagerieHub] = new(455, 480, 0),
         // Oriath Docks (2_10_town): dock_town.arm's own object line, at its room cell. The room's placement code is 0 with
@@ -70,10 +73,11 @@ public static class StashCatalog
         HeistHub => new(266, 379, 2 * MathF.PI - 1.56009f),
         // The Monastery of the Keepers: hub.arm's guild stash line (350, 186) 2.24084, the room cell itself.
         ChayulaHub => new(350, 186, 2.24084f),
-        AreaLayouts.LioneyesWatch => new(317, 270, 0),
+        // Lioneye's Watch: the room's guild stash line (135, 324) 1.31001, the cell (324, 278) in Act 1, (324, 416) in Act 6.
+        AreaLayouts.LioneyesWatch => new(324, 278, 1.31001f + 3 * MathF.PI / 2),
         OriathDocks => new(542, 276, -MathF.PI),
         SarnEncampment => new(285, 418, 28 * MathF.PI / 180),
-        LioneyesWatchAct6 => new(318, 408, 0),
+        LioneyesWatchAct6 => new(324, 416, 1.31001f + 3 * MathF.PI / 2),
         DeepwaterHub => new(293, 495, 0.0799581f),
         // Oriath: fountain.arm's guild stash line (284, 354) -3.05725, the room cell (583, 653), angle 2 pi - 3.05725.
         Oriath => new(583, 653, 2 * MathF.PI - 3.05725f),
