@@ -248,7 +248,7 @@ public static partial class Game
         if (chillMag > 0)
             specs.Add(new("Ice", new Dictionary<uint, int>
             {
-                [Stat.ActionSpeedMinusPctFromChill] = chillMag,
+                [Stat.ActionSpeedMinusPctFromChill] = Math.Min(30, chillMag),
             }));
 
         int shockMag = mods.Get(Stat.MapGroundLightningBaseMagnitude);

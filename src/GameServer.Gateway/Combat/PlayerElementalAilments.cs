@@ -205,7 +205,7 @@ public sealed class PlayerElementalAilments
     {
         double freeze = unaffectedByFreeze ? 0 : Magnitude(Kind.Freeze, now) * freezeEffect,
             chill = unaffectedByChill || immune[(int)Kind.Chill] || IsProtected(Kind.Chill, now)
-                ? 0 : Math.Max(groundChill, Magnitude(Kind.Chill, now));
+                ? 0 : Math.Max(Math.Clamp(groundChill, 0, 30), Magnitude(Kind.Chill, now));
         double change = (chillReversed && freeze <= 0 ? chill : -Math.Max(freeze, chillReversed ? 0 : chill)) - statReduction;
         double code = Math.Min(actionCeiling, Math.Max(actionFloor, 1 + change / 100));
         return !Quantities.HasOverrides ? code
