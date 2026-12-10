@@ -593,12 +593,17 @@ public static partial class Game
     {
         bool done = QuestObjectTransitioned(player, rule);
         // A tile record's virtual model; a room line's object keeps its type's own, or takes the line's without one.
-        string? model = at.Z is not null ? at.Model : info.Model ?? (info.OwnModel ? null : at.Model);
-        return new QuestObject(at.X, at.Y, info.Components, at.Rotation, at.Z, model, (byte)(done ? info.States : 1), Blocked: !done).Blob();
+        string? roomModel = string.IsNullOrEmpty(at.Model) ? null : at.Model;
+        string? model = at.VirtualModel ? at.Model : info.Model ?? (info.OwnModel ? null : roomModel);
+        return new QuestObject(at.X, at.Y, info.Components, at.Rotation, at.Z, model, (byte)(done ? info.States : 1), Blocked: !done)
+        {
+            Scale = at.Scale,
+            Flipped = at.Flipped,
+        }.Blob();
     }
 
     static string? QuestObjectModel(GlyphQuest.Placement at, QuestObjectTypes.Info info) =>
-        at.Z is not null ? at.Model : info.Model ?? (info.OwnModel ? info.AnimatedModel : at.Model);
+        at.VirtualModel ? at.Model : info.Model ?? (info.OwnModel ? info.AnimatedModel : string.IsNullOrEmpty(at.Model) ? null : at.Model);
 
     // Mirrors a TriggerableBlockage quest object's .ao walk and sight hulls on the server while blocked (e.g.
     // Act 5 Ossuary_HiddenDoor's 80x24 secret wall) so server walk/blink estimates never clip through closed doors.
@@ -613,11 +618,11 @@ public static partial class Game
         }
         string? model = QuestObjectModel(at, info);
         if (string.IsNullOrEmpty(model)) return;
-        var barrier = ServerLevels.ModelWalkCells(model, at.X, at.Y, at.Rotation);
+        var barrier = ServerLevels.ModelWalkCells(model, at.X, at.Y, at.Rotation, at.Scale, at.Flipped);
         if (barrier.Count == 0) return;
         player.DoorBarriers[id] = barrier;
         if (ServerLevels.HasModelHull(model))
-            player.SightDoorBarriers[id] = ServerLevels.ModelSightCells(model, at.X, at.Y, at.Rotation);
+            player.SightDoorBarriers[id] = ServerLevels.ModelSightCells(model, at.X, at.Y, at.Rotation, at.Scale, at.Flipped);
         else
             player.SightDoorBarriers.Remove(id);
         player.UpdateBarrier();

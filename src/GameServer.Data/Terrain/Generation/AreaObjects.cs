@@ -132,6 +132,7 @@ public static class AreaObjects
             foreach (var room in record.Rooms)
             {
                 int code = room.Orientation;
+                short roomHeight = RoomHeight(result.Grid, result.Records, record, room);
                 int Add(string type, string model, float x, float y, float rawAngle, float z, float scale = 1, bool flip = false)
                 {
                     var (px, py, angle) = Place(room, x, y, rawAngle);
@@ -143,7 +144,12 @@ public static class AreaObjects
                 }
                 var lines = new Dictionary<int, int>();
                 for (int i = 0; i < room.Room.Doodads.Count; i++)
-                    if (room.Room.Doodads[i] is var d && keep(d.Type)) lines[i] = Add(d.Type, d.Model, d.X, d.Y, d.Angle, d.FixedHeight ?? float.NaN, d.Scale, d.Flip);
+                    if (room.Room.Doodads[i] is var d && keep(d.Type))
+                    {
+                        // 0x142035a10: fixed world Z is shifted by the room's base height offset (0x14211f200).
+                        float z = d.FixedHeight is float fh ? fh - roomHeight * 7.8125f : float.NaN;
+                        lines[i] = Add(d.Type, d.Model, d.X, d.Y, d.Angle, z, d.Scale, d.Flip);
+                    }
                 if (points)
                     foreach (var p in room.Room.Points)
                         if (p.Name.StartsWith("Metadata/", StringComparison.Ordinal) && keep(p.Name)) Add(p.Name, "", p.X, p.Y, p.Angle, float.NaN);
@@ -152,6 +158,40 @@ public static class AreaObjects
                         if (lines.TryGetValue(l.From, out int from) && lines.TryGetValue(l.To, out int to)) links.Add(new PlacedLink(from, to, l.Name));
             }
         return placed;
+    }
+
+    // 0x14211f200 + 0x142053420: the room's scaled base height offset (room +0x18 * StoreyHeight), matching the last
+    // non-plain placed slot's final tile HeightOffset less its authored slot Height scaled by StoreyHeight.
+    static short RoomHeight(TileGrid grid, IReadOnlyList<DoodadRecord> records, DoodadRecord record, PlacedRoom room)
+    {
+        int w = room.Room.Width, h = room.Room.Height;
+        if (w <= 0 || h <= 0) return 0;
+        int anyCol = 0, anyRow = 0;
+        int nonPlainCol = -1, nonPlainRow = -1;
+        for (int row = 0; row < h; row++)
+            for (int col = 0; col < w; col++)
+            {
+                var slot = room.Room.Slots[col, row];
+                if (slot is null || slot.Kind is not ('k' or 'f' or 's')) continue;
+                anyCol = col; anyRow = row;
+                bool nonPlain = slot.Key is { } key && (key.Edges.Any(e => e is not null) || key.Grounds.Distinct().Count() > 1);
+                if (nonPlain) { nonPlainCol = col; nonPlainRow = row; }
+            }
+        int bestCol = nonPlainCol >= 0 ? nonPlainCol : anyCol;
+        int bestRow = nonPlainRow >= 0 ? nonPlainRow : anyRow;
+        var (gx, gy) = Orientation.Map(room.Orientation, bestCol, bestRow, w, h);
+        int tx = room.X + gx, ty = room.Y + gy;
+        if ((uint)tx >= (uint)grid.Width || (uint)ty >= (uint)grid.Height) return 0;
+        if (grid[tx, ty] is not { } entry) return 0;
+        var owner = record;
+        for (int k = records.Count - 1; k >= 0; k--)
+        {
+            var r = records[k];
+            if (tx >= r.X && tx < r.X + r.W && ty >= r.Y && ty < r.Y + r.H) { owner = r; break; }
+        }
+        int storey = int.TryParse(owner.Master.GetValueOrDefault("StoreyHeight"), out int st) ? st : 0;
+        int slotHeight = room.Room.Slots[bestCol, bestRow]?.Height ?? 0;
+        return (short)(entry.HeightOffset - slotHeight * storey);
     }
 
     /// <summary>A room line's or point's cell and angle in the level, as <see cref="DoodadStage"/>'s room lines place them

@@ -283,10 +283,15 @@ public static class LabyrinthTrials
 
     /// <summary>A visible rail's 0x2bb blob (Rail_Visible.ot: Positioned, BaseEvents, Animated): the room line's track
     /// piece, at its angle.</summary>
-    public static byte[] RailBlob(int x, int y, float angle, string model)
+    public static byte[] RailBlob(int x, int y, float angle, string model) => RailBlob(x, y, angle, model, null, false);
+
+    /// <summary>A visible rail's 0x2bb blob with optional room fixed height and mirror flag (<c>Positioned</c> flags0 0x01).</summary>
+    public static byte[] RailBlob(int x, int y, float angle, string model, float? height, bool flipped = false)
     {
         var w = new BlobWriter().U8(0).U8(0);
-        w.Positioned(x, y, angle);                                          // Positioned
+        w.Positioned(x, y, angle,
+            fixedHeight: height is float z && !float.IsNaN(z) ? BlobWriter.FixedHeight(z) : null,
+            flags0: flipped ? (byte)0x01 : (byte)0);                        // Positioned
         w.U8(1).WStr32(model);                                              // Animated
         return w.U8(0).ToArray();                                           // tasks
     }

@@ -32,6 +32,8 @@ public sealed record QuestObject(int GridX, int GridY, IReadOnlyList<string> Com
     public byte InteractionFlags { get; init; }
     /// <summary>Uniform Positioned scale (default 1; e.g. 1.2 for Deepwater flame barriers from their room .arm lines).</summary>
     public float Scale { get; init; } = 1;
+    /// <summary>Mirror the object along local X before rotation (Positioned flags0 0x01 → +0x1e5 bit 0x10, matching room placement 0x142035a10).</summary>
+    public bool Flipped { get; init; }
     public IReadOnlyList<string> Components { get; init => field = Owned.List(value); } = Owned.List(Components);
     /// <summary>The Chest component's other flag bits (bit 0 is <see cref="Opened"/>): bit 1 makes the client play the
     /// object's warning sound, its own stat checks deciding (a strongbox's <c>chest_play_warning_sound</c>).</summary>
@@ -113,7 +115,8 @@ public sealed record QuestObject(int GridX, int GridY, IReadOnlyList<string> Com
                 case "Positioned":
                     w.Positioned(GridX, GridY, Rotation, Team, scale: Scale,
                         fixedHeight: Height is float z && !float.IsNaN(z) ? BlobWriter.FixedHeight(z) : null,
-                        dynamic: hasBlockage, blocksNoWalker: hasBlockage);
+                        dynamic: hasBlockage, blocksNoWalker: hasBlockage,
+                        flags0: Flipped ? (byte)0x01 : (byte)0);
                     break;
                 case "Animated": if (Model is null) w.U8(0); else w.U8(1).WStr32(Model); break;
                 case "Transitionable": w.U8((byte)(Math.Max((byte)1, TransitionState) & 0x7f)); break;
