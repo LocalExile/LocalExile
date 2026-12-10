@@ -1183,14 +1183,10 @@ public static partial class Game
         if (off is not { } second)
         {
             double factor = mainMore * dualMore;
-            return factor == 1 ? main : main with
-            {
-                Min = main.Min * factor, Max = main.Max * factor,
-                CriticalMin = main.CriticalMin * factor, CriticalMax = main.CriticalMax * factor,
-            };
+            return factor == 1 ? main : main.ScaleDamage(factor);
         }
-        var merged = main.Seconds > 0 ? main : second;
-        if (merged.Seconds <= 0) return MonsterPoisons.Settings.None;
+        var merged = main.Seconds > 0 || main.RecentDuration is not null ? main : second;
+        if (merged.Seconds <= 0 && merged.RecentDuration is null) return MonsterPoisons.Settings.None;
         MonsterIgnites.DamageRanges Merge(MonsterIgnites.DamageRanges a, MonsterIgnites.DamageRanges b) =>
             new((a.Min * mainMore + b.Min) * dualMore, (a.Max * mainMore + b.Max) * dualMore,
                 (a.CriticalMin * mainMore + b.CriticalMin) * dualMore, (a.CriticalMax * mainMore + b.CriticalMax) * dualMore);

@@ -9,11 +9,10 @@ public static partial class Game
     // cleared with the player's other recent events).
     const string PoisonsInflictedEvent = "poisons_inflicted";
 
-    static int RecentPoisonDurationPct(Player? player, Func<uint, int> get)
+    static int RecentPoisonDurationPct(Player player, int perPoison, double now)
     {
-        int perPoison = get(Stat.PoisonDurationPlusPctPerPoisonAppliedRecently);
-        if (perPoison == 0 || player is null) return 0;
-        long count = player.RecentEvents.Amount(PoisonsInflictedEvent, AreaTime(player));
+        if (perPoison == 0) return 0;
+        long count = player.RecentEvents.Amount(PoisonsInflictedEvent, now);
         if (count <= 0) return 0;
         long pct = count * perPoison;
         // "up to a maximum of 100%" applies to the increase; the reduced form has no cap.
@@ -25,13 +24,16 @@ public static partial class Game
         bool applyTriggeredSpellPoison = false, Player? player = null)
     {
         var settings = MonsterPoisons.Settings.From(rows, hand, get, local, projectileAttack,
-            ActorScale.Saturate((long)UnappliedAilmentDurationPct(player, StatConditions.PoisonedEnemy, get)
-                + RecentPoisonDurationPct(player, get)));
+            UnappliedAilmentDurationPct(player, StatConditions.PoisonedEnemy, get));
         double factor = Math.Max(0, 1 + get(Stat.UniqueVolkuursClutchPoisonDurationPlusPctFinal) / 100d);
         bool alwaysPoisons = applyTriggeredSpellPoison && get(Stat.TriggeredSpellsPoisonOnHit) != 0;
+        var duration = settings.RecentDuration is { } recent ? recent with { VolkuurFactor = factor } : (MonsterPoisons.DurationInputs?)null;
         return settings with
         {
-            Seconds = settings.Seconds * factor,
+            Seconds = player is not null && duration is { } captured
+                ? captured.Seconds(RecentPoisonDurationPct(player, captured.PerPoison, AreaTime(player)))
+                : settings.Seconds * factor,
+            RecentDuration = duration,
             Chance = alwaysPoisons ? 100 : settings.Chance,
             TriggeredSpellPoisonsOnHit = alwaysPoisons,
             AllDamageWithTriggeredSpell = applyTriggeredSpellPoison && get(Stat.TriggeredSpellsAllDamageCanPoison) != 0,
@@ -106,17 +108,20 @@ public static partial class Game
         MonsterPoisons.Settings settings, double now, Random random, SkillPoisonStats poisonSkill, out double perSecond, out double seconds,
         bool playerOwned = true, bool? cursedBeforeHit = null) =>
         TryPoisonOnHitLocked(player, target, mitigated, spell, critical, playerStats, skill, settings, now, random,
-            poisonSkill, out perSecond, out seconds, playerOwned, cursedBeforeHit, lightningSkillChance: 0);
+            poisonSkill, out perSecond, out seconds, playerOwned, cursedBeforeHit, lightningSkillChance: 0, ownHit: playerOwned);
 
     static bool TryPoisonOnHitLocked(Player player, SpawnedMonster target, DamagePacket mitigated,
         bool spell, bool critical, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
         MonsterPoisons.Settings settings, double now, Random random, SkillPoisonStats poisonSkill,
-        out double perSecond, out double seconds, bool playerOwned, bool? cursedBeforeHit, int lightningSkillChance)
+        out double perSecond, out double seconds, bool playerOwned, bool? cursedBeforeHit, int lightningSkillChance, bool ownHit)
     {
         perSecond = seconds = 0;
-        if (target.Dead || target.Life == 0 || settings.Seconds <= 0 || settings.OnlyFromCrit && !critical) return false;
+        if (target.Dead || target.Life == 0 || settings.OnlyFromCrit && !critical) return false;
         if (settings.TargetConditions is not null)
             settings = settings.ForTarget(target.Poisons.Stacks(now) == 0, target.Bleeds.IgnitedAt(now));
+        double duration = playerOwned && settings.RecentDuration is { } recent
+            ? recent.Seconds(RecentPoisonDurationPct(player, recent.PerPoison, now)) : settings.Seconds;
+        if (duration <= 0) return false;
         double phys = mitigated[DamageType.Physical].Min;
         double chaos = mitigated[DamageType.Chaos].Min;
 
@@ -156,7 +161,7 @@ public static partial class Game
             ? vines : new(settings.Min, settings.Max, settings.CriticalMin, settings.CriticalMax);
         var (min, max) = critical ? (ranges.CriticalMin, ranges.CriticalMax) : (ranges.Min, ranges.Max);
         perSecond = min + (Math.Max(min, max) - min) * random.NextDouble();
-        seconds = settings.Seconds * MonsterPoisons.SelfDuration(name => target.Mods.Effects[name]);
+        seconds = duration * MonsterPoisons.SelfDuration(name => target.Mods.Effects[name]);
         // Master Toxicist: "Poisons you inflict during any Flask Effect have N% chance to deal 100% more Damage", rolled for
         // each poison applied.
         int doubleChance = Get(Stat.PathfinderPoisonDamagePlus100PctFinalChanceDuringFlaskEffect) is var finalChance and > 0 && AnyFlaskEffect(player)
@@ -176,7 +181,7 @@ public static partial class Game
             if (target.Hostile)
             {
                 player.RecentEvents.Record(StatConditions.PoisonedEnemy, now);
-                if (appliedCount > 0 && Get(Stat.PoisonDurationPlusPctPerPoisonAppliedRecently) != 0)
+                if (ownHit && appliedCount > 0 && Get(Stat.PoisonDurationPlusPctPerPoisonAppliedRecently) != 0)
                     player.RecentEvents.RecordAmount(PoisonsInflictedEvent, now, appliedCount);
             }
         }

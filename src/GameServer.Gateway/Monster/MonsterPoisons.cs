@@ -60,6 +60,7 @@ public sealed class MonsterPoisons
         public bool TriggeredSpellPoisonsOnHit { get; init; }
         public int AdditionalWithWeapon { get; init; }
         public int PlacedChance { get; init; }
+        public DurationInputs? RecentDuration { get; init; }
         public MonsterIgnites.DamageRanges? AllDamageAgainstVines { get; init; }
 
         public Settings ScaleDamage(double more) => ScaleDamage(more, more);
@@ -110,11 +111,10 @@ public sealed class MonsterPoisons
                 chance = (int)Math.Clamp(Quantities.Of("poison_chance_clamped", chance, ChanceInputs, [rawChance, chaosChance]), 0, 100);
             int projectileChance = projectileAttack
                 ? Math.Clamp(get(Stat.ProjectileAttacksChanceToPoisonOnHitPctIfYouHaveBeastMinion), 0, 100) : 0;
-            double baseSec = BaseSeconds(get, additionalDurationPct), durMult = MonsterIgnites.DurationMultiplier(get);
-            int activeSkillFinal = get(Stat.ActiveSkillPoisonDurationPlusPctFinal);
-            double seconds = baseSec / faster * durMult * Math.Max(0, 1 + activeSkillFinal / 100.0);
-            if (Quantities.HasOverrides)
-                seconds = Math.Max(0, Quantities.OfDouble("poison_effective_seconds", seconds, EffectiveSecondsInputs, [baseSec, faster, durMult, activeSkillFinal]));
+            var duration = new DurationInputs(get(Stat.BasePoisonDurationPlusPct), get(Stat.PoisonDurationPlusPct),
+                get(Stat.BaseAllAilmentDurationPlusPct), additionalDurationPct, faster, MonsterIgnites.DurationMultiplier(get),
+                get(Stat.ActiveSkillPoisonDurationPlusPctFinal), get(Stat.PoisonDurationPlusPctPerPoisonAppliedRecently));
+            double seconds = duration.Seconds();
             return new(chance, Row("minimum", "non_critical"), Row("maximum", "non_critical"),
                 Row("minimum", "critical"), Row("maximum", "critical"), seconds,
                 local?.GetValueOrDefault(Stat.LocalPoisonOnHitPct) ?? 0, projectileChance, Secondary: hand == "secondary",
@@ -124,6 +124,7 @@ public sealed class MonsterPoisons
                 AllDamageWithWeapon = local?.GetValueOrDefault(Stat.LocalAllDamageCanPoison) is not (null or 0),
                 WeaponCriticalChance = local?.GetValueOrDefault(Stat.LocalPoisonOnCriticalStrikeChancePct) ?? 0,
                 AdditionalWithWeapon = local?.GetValueOrDefault(Stat.LocalNumAdditionalPoisonsToInflictWhenInflictingPoison) ?? 0,
+                RecentDuration = duration.PerPoison == 0 ? null : duration,
                 AllDamageAgainstVines = againstVines ? ReadRanges(0, true) : null,
                 TargetConditions = targetConditions,
             };
@@ -156,10 +157,27 @@ public sealed class MonsterPoisons
     public static bool Prohibited(Func<uint, int> get) =>
         get(Stat.NeverDamagingAilments) != 0 || DamageStats.Prohibited(DamageType.Chaos, get);
 
-    public static double BaseSeconds(Func<uint, int> get, int additionalDurationPct = 0)
+    public readonly record struct DurationInputs(int BaseIncreased, int PoisonIncreased, int AllAilmentsIncreased,
+        int AdditionalIncreased, double Faster, double Multiplier, int SkillFinal, int PerPoison, double VolkuurFactor = 1)
     {
-        int baseInc = get(Stat.BasePoisonDurationPlusPct), poisonInc = get(Stat.PoisonDurationPlusPct),
-            allInc = get(Stat.BaseAllAilmentDurationPlusPct);
+        public double Seconds(int recentIncreased = 0)
+        {
+            double baseSeconds = BaseSeconds(BaseIncreased, PoisonIncreased, AllAilmentsIncreased,
+                ActorScale.Saturate((long)AdditionalIncreased + recentIncreased));
+            double seconds = baseSeconds / Faster * Multiplier * Math.Max(0, 1 + SkillFinal / 100d);
+            if (Quantities.HasOverrides)
+                seconds = Math.Max(0, Quantities.OfDouble("poison_effective_seconds", seconds, EffectiveSecondsInputs,
+                    [baseSeconds, Faster, Multiplier, SkillFinal]));
+            return seconds * VolkuurFactor;
+        }
+    }
+
+    public static double BaseSeconds(Func<uint, int> get, int additionalDurationPct = 0) =>
+        BaseSeconds(get(Stat.BasePoisonDurationPlusPct), get(Stat.PoisonDurationPlusPct),
+            get(Stat.BaseAllAilmentDurationPlusPct), additionalDurationPct);
+
+    static double BaseSeconds(int baseInc, int poisonInc, int allInc, int additionalDurationPct)
+    {
         double code = Ailments.PoisonDurationSeconds
             * Math.Max(0, 1 + ((double)baseInc + poisonInc + allInc + additionalDurationPct) / 100);
         return !Quantities.HasOverrides ? code
