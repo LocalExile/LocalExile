@@ -283,7 +283,8 @@ public static partial class MonsterSkills
         Usable(player, id, m, a, now, cachedAreaLists: false);
 
     internal static bool Usable(Player player, uint id, SpawnedMonster m, MonsterAttack a, double now, bool cachedAreaLists) =>
-        (!a.IsDischarge || HasAnyMonsterCharge(m))
+        !ChimeraSmokeOwnsSkill(player, m, a.Effect)
+        && (!a.IsDischarge || HasAnyMonsterCharge(m))
         && (a.Effect is not (6193 or 6824) || BuffRecipient(player, m, a.Effect.Value, now) is not null)
         && (!(a.Use?.Stats.GetValueOrDefault(Stat.RestoreSkillEsPct) > 0)
             || MonsterEnergyShieldOf(m) is var shield && shield.Current < shield.Max)
