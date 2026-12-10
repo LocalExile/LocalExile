@@ -136,7 +136,7 @@ public static partial class Game
         }
         if (id == QuickstepEffect)
             return QuickstepLanding(player, from, aim, (flags & 1) != 0);
-        if (id is "Dash" or "DashHardMode" or "DashRoyale")
+        if (IsDashEffect(id))
         {
             const uint distanceStat = Stat.SkillTravelDistancePlusPct;
             int travel = GolemStat(CharacterPlayerStats(player), distanceStat);
