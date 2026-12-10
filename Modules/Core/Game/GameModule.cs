@@ -54,6 +54,7 @@ public sealed class GameModule : IModule, IDisposable
         Rules.RetirePactConditions();
         Rules.ClearReaveCounters();
         Rules.RemoveMonsterMarkersOnUnload();
+        global::TrialmasterTether.CleanupOnUnload();
         Rules.RetireSpectreSpecialAuras();
         global::MonsterKitHooks.Clear();
         RuleTables.Empty();
@@ -501,6 +502,8 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.OutgoingDamage.Add(module.Manifest.Id, global::Slayer.OutgoingDamage);
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::Slayer.Leaving(player));
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) => global::Game.VaalImmortalCallTick(player)));
+        GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) => global::TrialmasterTether.Tick(player)));
+        GameEvents.PlayerLeaving.Add(id, (player, _) => global::TrialmasterTether.Leave(player));
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) => global::Game.VaalArcticArmourTick(player)));
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) => global::Game.TickWildSavagery(player)));
         GameEvents.TransientClosing.Add(id, global::Game.EndTimedSkillBuffs);

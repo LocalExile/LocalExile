@@ -132,7 +132,14 @@ public static partial class Game
                 if (paused) world.Clock.Stop(); else world.Clock.Start();
             }
         }
-        foreach (var peer in peers.Where(p => p.HasClient && p.Connection.PlayerSent))
-            await SendPausedWorldPacket(peer, InstancePause.State(paused), $"module clock hold {owner}: {(paused ? "paused" : "resumed")}");
+        string label = $"module clock hold {owner}: {(paused ? "paused" : "resumed")}";
+        await Task.WhenAll(peers.Where(p => p.HasClient && p.Connection.PlayerSent)
+            .Select(peer => Send(peer, InstancePause.State(paused), label)));
+
+        static async Task Send(Player peer, byte[] packet, string why)
+        {
+            try { await SendPausedWorldPacket(peer, packet, why); }
+            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
+        }
     }
 }
