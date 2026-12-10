@@ -79,8 +79,66 @@ public static class BreachTables
     /// <summary>How many Breaches of an area may be open at once: 2 (3.29.0 patch note).</summary>
     public const int MaxOpen = 2;
 
-    /// <summary>How long a Breach stays open after the touch without the enrage: 60 s. ESTIMATED.</summary>
-    public const double OpenSeconds = 60;
+    // The ring (retail 3.30, capture-20261210-153705, 3 Breaches with the max radius 151.5) [capture]: each line carries
+    // the timer's radius (start), the kill bar's radius (target) and how long the timer takes to reach it (duration).
+    // The kills only move the target and send a line; the timer, the ground the client draws, grows on its own at a
+    // speed that depends on the age alone, and catching the kill bar collapses the Breach (poewiki: "fill the bar from
+    // killing Hiveborn before the timer catches up"). Kept here as shares of the max radius, so an atlas-sized ring
+    // keeps the timing (ESTIMATED: the capture had one size).
+
+    /// <summary>Where the kill bar starts: 37 of 151.5 [capture].</summary>
+    public const double KillStart = 37 / 151.5;
+
+    /// <summary>What one kill adds to the kill bar: 0.409 of 151.5 × the variety's ExperienceMultiplier / 100 × its rarity
+    /// factor [capture: 193 single kills of 10 varieties, e.g. HandSpider (100) 0.409, FingerDemon (105) 0.429, Toothy
+    /// (110) 0.450, ElitePale1 (180) 0.736, magic ones twice that].</summary>
+    public const double KillStep = 0.409 / 151.5;
+
+    /// <summary>The kill step's rarity factor: magic 2 [capture], rare 9.1 [capture: two rare Toothies, 4.09 each],
+    /// unique 20 (ESTIMATED: none in the capture).</summary>
+    public static double KillRarityFactor(MonsterRarity rarity) => rarity switch
+    {
+        MonsterRarity.Unique => 20,
+        MonsterRarity.Rare => 9.1,
+        MonsterRarity.Magic => 2,
+        _ => 1,
+    };
+
+    /// <summary>The timer's speed (radius per second at 151.5) by age: the lines' (target - start) / duration, the same
+    /// in all three Breaches whatever their kills [capture].</summary>
+    static readonly (double Age, double Speed)[] TimerSpeeds =
+        [(0, 4.62), (1.3, 4.29), (2.1, 3.86), (3.3, 3.65), (4.5, 3.60), (6, 3.47), (8, 3.33), (11, 3.25), (13, 3.14),
+         (15, 3.0), (19, 2.93), (23, 2.86), (27, 2.80), (31, 2.75), (35, 2.73)];
+
+    /// <summary>The timer's speed <paramref name="age"/> seconds after the touch, as a share of the max radius per second.</summary>
+    public static double TimerSpeed(double age)
+    {
+        var s = TimerSpeeds;
+        if (age <= 0) return s[0].Speed / 151.5;
+        for (int i = 1; i < s.Length; i++)
+            if (age < s[i].Age)
+                return (s[i - 1].Speed + (s[i].Speed - s[i - 1].Speed) * (age - s[i - 1].Age) / (s[i].Age - s[i - 1].Age)) / 151.5;
+        return s[^1].Speed / 151.5;
+    }
+
+    /// <summary>The timer's radius <paramref name="age"/> seconds after the touch, as a share of the max radius: the
+    /// speed integrated (retail: 4.4 at 1 s, 13.6 at 3.3 s, 40 at 11 s, 99.5 at 31 s of 151.5) [capture].</summary>
+    public static double TimerRadius(double age)
+    {
+        var s = TimerSpeeds;
+        double r = 0;
+        for (int i = 1; i < s.Length && age > s[i - 1].Age; i++)
+        {
+            double to = Math.Min(age, s[i].Age);
+            r += (s[i - 1].Speed + TimerSpeed(to) * 151.5) / 2 * (to - s[i - 1].Age);
+        }
+        if (age > s[^1].Age) r += s[^1].Speed * (age - s[^1].Age);
+        return r / 151.5;
+    }
+
+    /// <summary>How fast the timer runs up to the kill bar once that is full, as a share of the max radius per second: 11
+    /// of 151.5 (the stabilising lines took 2.3-5.6 s for 25-63) [capture]. The enraged line goes out when it gets there.</summary>
+    public const double StabiliseSpeed = 11 / 151.5;
 
     /// <summary>How long state 2 (enraged) lasts at least before state 3 (closing_enraged): 1.0 s. ESTIMATED. A stabilised
     /// Breach stays enraged (open at its full radius) until its final group is dead.</summary>
@@ -89,9 +147,19 @@ public static class BreachTables
     /// <summary>The environment override's blend time (seconds): 2.0, a fade in. ESTIMATED (Delirium's pattern).</summary>
     public const double EnvSeconds = 2.0;
 
-    /// <summary>How long after state 3 / 4 the Initiator goes: the close itself, 5.0 s [data] (the official closing_enraged
-    /// and closing lines shrink the ring over an ExpandingRadius duration of 5.0). The 2.666 s end clip cut it short.</summary>
+    /// <summary>How long the close runs: 5.0 s [capture]. Retail sets the hand's encounter_state to 4 and sends a ring
+    /// line in state 3 (start 100, target 0, duration 5, elapsed 0.033), then 5 s later one in state 4 (elapsed 5); the
+    /// held loot starts falling with that line, and the hand stays (capture-20261210-153705, 3 Breaches).</summary>
     public const double RemoveAfter = 5.0;
+
+    /// <summary>How far apart the held loot falls once the close is done: one item every 1/15 s [capture: 69-74 items in
+    /// 4.3-4.5 s, each Breach].</summary>
+    public const double LootGap = 1 / 15.0;
+
+    /// <summary>The held loot's walk around the player: 36 items a turn, 16 cells out, 6 further each turn. ESTIMATED from
+    /// the capture's items (10° apart, 10-30 cells from their centre, two turns).</summary>
+    public const int LootPerTurn = 36;
+    public const double LootRadius = 16, LootTurnStep = 6;
 
     /// <summary>How long after the stabilise Vruun rises on the hand: 8.48 s [capture] (retail 3.30, capture-20261210-153705
     /// part 2, one Breach; retail raises him when the HexPoleSpawnerDaemon placed at the stabilise dies, so other
@@ -147,9 +215,6 @@ public static class BreachTables
 
     /// <summary>The members' measured rarity mix (both captures: normal 524, magic 108, rare 11 of 643) [data].</summary>
     public const double NormalShare = 524.0 / 643, MagicShare = 108.0 / 643;
-
-    /// <summary>How far apart the open Breach's ramp lines go out (seconds): 0.2 [data].</summary>
-    public const double RulesetGap = 0.2;
 
     // ---- Cross-subsystem hooks wired by BreachModule.cs (breach-tree) ------------------------------------------------
 

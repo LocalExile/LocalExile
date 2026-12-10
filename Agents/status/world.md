@@ -444,8 +444,11 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Breach: Unstable Breaches, kill-driven Hives/Fortress, Monastery, Genesis Tree, Wombgifts, Foulborn, Vruun & Tul/Esh.
   Map Hives: burnable wall rings and rifts within reach of the arrival, a burning aura and zone sound, hunting waves,
   loot held to the end; the defence HUD (Ailith, waves) and dissolving corpses in Hives and the Fortress.
-  Unstable Breaches: the HUD's time and kill bars as a 3.27 recording shows them, loot held to the close in stacks.
-  3.29: 25% fewer wave packs and kill progress x1.17 (robot-checked).
+  Unstable Breaches: loot held to the close in stacks.
+  3.29: 25% fewer wave packs (robot-checked).
+  3.29: the ground grows on its own timer and the kills fill the kill bar per monster's experience and rarity; the
+  Breach closes over 5 s, the hand stays, and the held loot then falls round the player, 15 items a second (a 3.30
+  capture; robot-checked).
   3.29: wave packs spawn on ground moving out from the hand, refilling it only where the band has no open ground, and
   a stabilised Breach's rares show their minimap icon (a 3.30 capture; robot-checked).
   3.29: Vruun rises on the hand 8.5 s after the stabilise, his three Flesh Bells just after him (a 3.30 capture;

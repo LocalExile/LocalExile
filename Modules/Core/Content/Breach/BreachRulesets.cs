@@ -85,11 +85,6 @@ public static class BreachRulesets
         return body;
     }
 
-    /// <summary>The kill bar's fill (of 1) for a progress 0 .. 100. The HUD (getter 0x141686d90, drawn by 0x1403bc790)
-    /// draws the target radius over the max radius as the blue bar (the time) and the eased radius as the pink one (the
-    /// kills), as a 3.27 recording shows them.</summary>
-    public static float KillBar(float progress) => Math.Clamp(progress, 0f, 100f) / 100f;
-
     static (float Progress, float Radius, float Value) Ramp(int step)
     {
         int k = Math.Clamp(step, 0, Steps - 1);
