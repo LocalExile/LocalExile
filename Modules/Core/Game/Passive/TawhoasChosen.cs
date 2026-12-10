@@ -123,21 +123,28 @@ public static partial class Game
         if (gem.Effect < 0 || !IsTawhoaEligibleSkill(player, gem.Effect)) return false;
 
         // "Trigger Level 20 Tawhoa's Chosen when you Attack with a Non-Vaal Slam or Strike Skill near an Enemy"
+        var skills = SkillsFor(player);
+        bool isMovement = skills.IsMovement(gem.Effect);
+        var resolvedTo = isMovement && IsLeapSlam(player, gem.Effect) && player.Layout is not null
+            ? LeapSlam.Landing(player.Layout, player.Barrier, player.SightBarrier, from, to, skills.BehaviourVariation(gem.Effect))
+            : to;
+        bool checkTo = isMovement && resolvedTo != from && Dist(from, resolvedTo) <= TawhoaEnemyNearRadius + 5;
+        bool NearPoint((int X, int Y) centre) =>
+            player.Area.MonstersNear(centre, (int)TawhoaEnemyNearRadius)
+                .Any(e => e.Value is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false }
+                    && Dist(e.Value.Walk.Position(now), centre) <= TawhoaEnemyNearRadius);
+
         bool enemyNear = targetId != 0
             && player.Area.Monsters.TryGetValue(targetId, out var targeted)
             && targeted is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false }
-            && Dist(targeted.Walk.Position(now), from) <= TawhoaEnemyNearRadius;
+            && (Dist(targeted.Walk.Position(now), from) <= TawhoaEnemyNearRadius
+                || (checkTo && Dist(targeted.Walk.Position(now), resolvedTo) <= TawhoaEnemyNearRadius));
         if (!enemyNear)
-        {
-            enemyNear = player.Area.MonstersNear(from, (int)TawhoaEnemyNearRadius)
-                .Any(e => e.Value is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false }
-                    && Dist(e.Value.Walk.Position(now), from) <= TawhoaEnemyNearRadius);
-        }
+            enemyNear = NearPoint(from) || (checkTo && NearPoint(resolvedTo));
         if (!enemyNear) return false;
 
         if (now < player.SkillReadyAt.GetValueOrDefault(grant.Effect) - 1e-9) return false;
 
-        var skills = SkillsFor(player);
         var own = skills.EffectStats(grant.Effect, grant.Level).ToDictionary(s => s.Item1, s => s.Item2);
         int chance = own.GetValueOrDefault(Stat.TriggerOnSlamOrStrikePctChance);
         if (chance <= 0) chance = 100;
@@ -157,7 +164,7 @@ public static partial class Game
             player.SkillReadyAt[grant.Effect] = now + cdMs / 1000.0;
         }
 
-        state.Pending.Enqueue((skillId, from, to, targetId, grant));
+        state.Pending.Enqueue((skillId, from, resolvedTo, targetId, grant));
         return true;
     }
 
@@ -215,6 +222,9 @@ public static partial class Game
                     {
                         m.Done = true;
                         packets.Add((m.Id, InstanceProtocol.ActionEnded(m.Id)));
+                        if (MonsterStateMachine.TrySet(player, m.Id, m.Monster, "hidden", 2, out var hidePkt)
+                            && hidePkt is not null)
+                            packets.Add((m.Id, hidePkt));
                     }
                 }
             }
@@ -268,6 +278,7 @@ public static partial class Game
             extraStats: [(Stat.HideMiniLifeBar, 1)],
             ownedLooks: looks,
             ownedSkills: actorSkill is null ? [] : [actorSkill],
+            shape: o => o with { StateMachine = o.StateMachine?.Set("hidden", 1) },
             ownedCurrent: Current,
             owned: (actorId, monster) =>
             {
@@ -286,15 +297,13 @@ public static partial class Game
                     TargetId = targetId,
                     DamageFactor = damageFactor,
                     ContactAt = now + contact,
-                    FinishAt = now + Math.Max(attackSeconds, contact + 0.05),
+                    FinishAt = now + Math.Min(duration, Math.Max(attackSeconds, Math.Max(contact + 0.15, 0.5))),
                     ExpiresAt = now + duration,
                 };
                 state.Active.Add(actor);
             });
 
         if (id == 0 || actor is null) return;
-        await SendWorldRecord(player, id, MirageWarriorDisplay(id),
-            $"0x01c1 mirage chieftain 0x{id:x} visual", still: Current);
         await SendWorldRecord(player, id,
             InstanceProtocol.ActionStarted(id, spawnAt.X, spawnAt.Y, to.X, to.Y, skillId, 0xffff,
                 player.MonsterOrderFlags, targetObjectId: targetId),
@@ -352,16 +361,19 @@ public static partial class Game
                 int critMult = SupportedCriticalMultiplier(player, skillId);
                 var impale = WeaponImpaleRules(playerStats, Stats, attack: true, skillStats, weapon);
                 var critImpale = WeaponImpaleRules(playerStats, Stats, attack: true, skillStats, weapon, critical: true);
+                var skills = SkillsFor(player);
+                bool isMovement = skills.IsMovement(gem.Effect);
                 bool isArea = Supports.Of(gem.Effect)?.Types.Contains(7) == true
                     || Supports.Of(gem.Effect)?.Types.Contains(SlamActiveSkillType) == true;
                 int radius = isArea
                     ? SkillRadius(player, skillStats, spell: false, gem.Effect)
                     : Math.Max(MeleeSkillReach(player, weapon, gem.Effect, skillStats) + 2, 8);
                 var centre = isArea
-                    ? MeleeAreaCentre.Of(SkillsFor(player).ActionHash(gem.Effect), origin, aim, radius + weapon.Range)
+                    ? (isMovement ? aim : MeleeAreaCentre.Of(skills.ActionHash(gem.Effect), origin, aim, radius + weapon.Range))
                     : aim;
+                var strikeOrigin = isMovement ? aim : origin;
                 var splashMore = new Dictionary<uint, double>();
-                (int Radius, double More)? splash = !isArea && SkillsFor(player).IsStrike(gem.Effect) && MeleeAttack(player, gem.Effect)
+                (int Radius, double More)? splash = !isArea && skills.IsStrike(gem.Effect) && MeleeAttack(player, gem.Effect)
                     ? MeleeSplash.Settings(SkillAreaStats(player, skillStats, gem.Effect, playerStats).GetValueOrDefault)
                     : null;
 
@@ -376,15 +388,15 @@ public static partial class Game
                 else
                 {
                     victims = [];
-                    if (targetMonster is not null && Dist(origin, aim) <= radius + Math.Max(0, LivingCollision.Size(targetMonster)) + 2)
+                    if (targetMonster is not null && Dist(strikeOrigin, aim) <= radius + Math.Max(0, LivingCollision.Size(targetMonster)) + 2)
                         victims.Add((chieftain.TargetId, targetMonster, aim));
                     else
                     {
                         var fallback = player.Area.Monsters
                             .Where(e => e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0 && e.Value.OwnerId is null && !e.Value.WorldHidden)
                             .Select(e => (e.Key, e.Value, At: e.Value.Walk.Position(now)))
-                            .Where(e => Dist(origin, e.At) <= radius + Math.Max(0, LivingCollision.Size(e.Value)) + 2)
-                            .OrderBy(e => Dist(origin, e.At)).FirstOrDefault();
+                            .Where(e => Dist(strikeOrigin, e.At) <= radius + Math.Max(0, LivingCollision.Size(e.Value)) + 2)
+                            .OrderBy(e => Dist(strikeOrigin, e.At)).FirstOrDefault();
                         if (fallback.Value is not null) victims.Add(fallback);
                     }
                 }
