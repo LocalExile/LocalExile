@@ -19,7 +19,12 @@ public sealed class QuestStaticRewards
         Default = Load();
     }
 
-    public sealed record Reward(string Flag, int PassivePoints, int AscendancyPoints, int RefundPoints, IReadOnlyList<(uint Stat, int Value)> Stats);
+    public sealed record Reward(string Flag, int PassivePoints, int AscendancyPoints, int RefundPoints, IReadOnlyList<(uint Stat, int Value)> Stats)
+    {
+        /// <summary>The ClientStrings row the flag announces (ClientStringsKey; Kitava's KitavaWeaken1 and
+        /// KitavaWeaken2), null for none. Not a constructor parameter, so compiled mods keep the 5-value one.</summary>
+        public ushort? Message { get; init; }
+    }
 
     readonly Dictionary<string, Reward> byFlag = new(StringComparer.Ordinal);
     public IReadOnlyCollection<Reward> Rewards => byFlag.Values;
@@ -68,7 +73,8 @@ public sealed class QuestStaticRewards
             var keys = r.Ints("StatsKeys");
             var values = r.Ints("StatValues");
             var statList = keys.Zip(values).Where(p => p.First >= 0 && p.First < stats.Length).Select(p => ((uint)p.First + 1, p.Second)).ToList();
-            result.byFlag[flags[f]] = new(flags[f], Int("__col1"), Int("__col5"), Int("__col7"), statList);
+            ushort? message = r.IntOrNull("ClientStringsKey") is int m and >= 0 and < 0x7fff ? (ushort)m : null;
+            result.byFlag[flags[f]] = new(flags[f], Int("__col1"), Int("__col5"), Int("__col7"), statList) { Message = message };
         }
         return result;
     }

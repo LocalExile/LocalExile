@@ -132,6 +132,12 @@ public static partial class Game
             await SendWorldRecord(player, player.Id, [], "0x02bc player quest flags (current)", atGate: () => QuestFlagPresentation(player));
         if (ChangesResistancePenalty(change.Changed) || ChangesQuestStats(change.Changed))
             await SendCharacterStats(player, PlayerStatChange.Build);
+        // A flag's QuestStaticRewards message (Kitava's "permanently weakened"): the client does not show it from the flag.
+        if (on)
+            foreach (string flag in change.Changed)
+                if (QuestStaticRewards.Default.Find(flag)?.Message is ushort text)
+                    await Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.ClientString, (ushort)(text + 1)),
+                        $"0x0018 {flag} message (ClientStrings {text})");
         // Quest passive and refund points (QuestStaticRewards) are in the tree's numbers.
         if (ChangesStaticRewards(change.Changed))
             await SendPassives(player);
