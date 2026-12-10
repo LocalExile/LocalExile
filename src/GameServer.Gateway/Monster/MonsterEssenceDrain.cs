@@ -87,11 +87,15 @@ public sealed class MonsterEssenceDrain
         Func<double, double, double>? factorBetween) =>
         Advance(now, factor, dealt, factorBetween, double.PositiveInfinity);
 
+    static readonly string[] s_essenceDrainKillTimeInputs = ["t", "next", "damage_to_kill", "damage", "segment"];
+    static readonly string[] s_essenceDrainSegmentLeechInputs = ["segment", "leech_pm"];
+
     public (int Damage, double Leech) Advance(double now, double factor, Action<Cast, double, double>? dealt,
         Func<double, double, double>? factorBetween, double damageToKill)
     {
         DamageLoot = null;
         if (instances.Count == 0 || !(now > last)) return (0, 0);
+        bool hasOverrides = Quantities.HasOverrides;
         double damage = carry, leech = 0, t = last;
         while (t < now)
         {
@@ -109,9 +113,15 @@ public sealed class MonsterEssenceDrain
                 if (segment > 0 && damage < damageToKill)
                 {
                     DamageLoot = EarliestLootAt(t);
-                    DamageLootAt = t + (next - t) * Math.Min(1, (damageToKill - damage) / segment);
+                    double killAt = t + (next - t) * Math.Min(1, (damageToKill - damage) / segment);
+                    DamageLootAt = !hasOverrides ? killAt
+                        : Quantities.OfDouble("essence_drain_kill_time", killAt, s_essenceDrainKillTimeInputs,
+                            [t, next, damageToKill, damage, segment]);
                 }
                 double share = segment * strongest.Cast.LeechPermyriad / 10000.0;
+                if (hasOverrides)
+                    share = Quantities.OfDouble("essence_drain_segment_leech", share, s_essenceDrainSegmentLeechInputs,
+                        [segment, strongest.Cast.LeechPermyriad]);
                 damage += segment;
                 leech += share;
                 dealt?.Invoke(strongest.Cast, segment, share);

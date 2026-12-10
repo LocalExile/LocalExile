@@ -350,8 +350,9 @@ public static partial class Game
             ClearBeidatEmpowerment(projectiles);
             ClearGhorrEmpowerment(projectiles);
             ClearKtashEmpowerment(projectiles);
-            ClearLyciaEmpowerment(projectiles);
             projectiles.LyciaChannel = null;
+            ClearLyciaEmpowerment(projectiles);
+            RefreshLyciaPanel(projectiles);
         }
         player.Rampage.Clear();
         // Before RetireOwnedCombat drops the orb: its stage icon must be queued for removal with it, and the channel
@@ -752,6 +753,7 @@ public static partial class Game
             PresentStats(player);
         }
         ConsumeCombatRush(player, skillId, supported, AreaTime(player));
+        if (upfront && !triggered) TryLoseFrenzyChargeOnTravelSkillUse(player, supported.Effect, playerStats);
         if (!triggered && cost > 0 && player.PlayerLife > 0
             && playerStats.GetValueOrDefault(Stat.SelfPhysicalDamageOnSkillUsePctManaCost) is int scoldPct and > 0)
         {
@@ -2812,6 +2814,7 @@ public static partial class Game
         RestoreFortification(player);
         PrepareHideoutWaypoint(player);
         PrepareKaruiBridgeGates(player);
+        PrepareMapTrialReturn(player);
         DepravedTrinity.ConfigureRoutes(player);
         var (layout, name, classRow) = (player.Layout, player.Character.Name, player.Character.ClassRow);
         var cls = SkillsFor(player).ClassFor(classRow);

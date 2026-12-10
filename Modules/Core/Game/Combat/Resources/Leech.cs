@@ -132,6 +132,10 @@ public static partial class Game
     public static void LeechOnHitLocked(Player player, SpawnedMonster target, DamagePacket taken,
         int directDamage, LeechSources sources) => LeechOnHitTargetLocked(player, target, taken, directDamage, sources, targetId: 0);
 
+    internal static void LeechOnHitLocked(Player player, SpawnedMonster target, DamagePacket taken,
+        int directDamage, LeechSources sources, bool critical) =>
+        LeechOnHitTargetLocked(player, target, taken, directDamage, sources, targetId: 0, critical: critical);
+
     static void LeechOnHitTargetLocked(Player player, SpawnedMonster target, DamagePacket taken,
         int directDamage, LeechSources sources, uint targetId, bool critical = false)
     {
@@ -165,6 +169,8 @@ public static partial class Game
         {
             if (critical && sources.LifeLeechOnAttackCritical > 0)
                 amounts.Life += directDamage * (sources.LifeLeechOnAttackCritical / 10000d);
+            if (critical && sources.LifeLeechOnCritical > 0)
+                amounts.Life += directDamage * (sources.LifeLeechOnCritical / 10000d);
             if (sources.LifeAndManaLeechAfterKill > 0
                 && player.RecentEvents.Amount(StatConditions.KilledEnemy, AreaTime(player)) > 0)
             {

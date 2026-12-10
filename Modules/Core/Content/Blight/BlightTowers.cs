@@ -38,14 +38,14 @@ public static class BlightTowers
     const string MinionScout = "Metadata/Monsters/LeagueBlight/BlightTowerSummonedAirSupportRank4";
     const string MinionSentinel = "Metadata/Monsters/LeagueBlight/BlightTowerSummonedTankRank4";
 
-    // Per-player Imbuing/Temporal Tower aura state: empty outside active Blight aura towers so FinalStatsBuilding is O(1).
+    // Per-player Imbuing/Temporal Tower aura state: empty outside active Blight aura towers so PlayerStatSources is O(1).
     sealed record PlayerAuraState(int Tier, ushort BuffInstance, ushort BuffRow, uint SourceTowerId,
         int EffectPct, int ExtraDamagePct, int ExtraCritPct, bool GrantsOnslaught, bool GrantsStunImmunity, int TemporalActionMinusPct);
     static readonly ConcurrentDictionary<Player, PlayerAuraState> _playerAuras = new();
 
     // Cached Temporal slow stat dictionaries + per-monster applied zone-aura state so SetTemporaryStats only runs on change.
     static readonly ConcurrentDictionary<int, IReadOnlyDictionary<uint, int>> TemporalStatsBySlow = new();
-    sealed class MonsterZoneAuraState { public int SmotheringTier = -1; public int SmotheringKey; public int TemporalSlow; public bool Invigorated; }
+    sealed class MonsterZoneAuraState { public GameArea? Area; public int SmotheringTier = -1; public int SmotheringKey; public int TemporalSlow; public bool Invigorated; }
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SpawnedMonster, MonsterZoneAuraState> MonsterZoneAuras = new();
 
     static readonly IReadOnlyDictionary<uint, int> ImmobilizedStats =
@@ -317,7 +317,7 @@ public static class BlightTowers
         return merged ?? EmptyRingStats;
     }
 
-    /// <summary>GameEvents.FinalStatsBuilding: adds Imbuing &amp; Temporal Tower aura stats for players in range (O(1) no-op otherwise).</summary>
+    /// <summary>GameEvents.PlayerStatSources: adds Imbuing &amp; Temporal Tower aura stats for players in range (O(1) no-op otherwise).</summary>
     public static void ApplyPlayerImbuement(Player player, Dictionary<uint, int> stats)
     {
         if (_playerAuras.IsEmpty || !_playerAuras.TryGetValue(player, out var state)) return;
@@ -353,11 +353,89 @@ public static class BlightTowers
         if (!_playerAuras.TryRemove(player, out var prev)) return;
         if (prev.BuffInstance != 0 && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
             await SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, prev.BuffInstance), "0x01c2 remove Blight Imbuing aura");
+        await RefreshPlayerAuraStats(player, "0x01b3 player stats (Blight tower aura cleared)");
+    }
+
+    static async Task RefreshPlayerAuraStats(Player player, string why)
+    {
+        if (player.Closed || player.LeavingArea) return;
+        MarkPlayerStats(player, PlayerStatStep.Sources);
+        player.Pools = PoolsFor(player, Math.Max(1, player.Pools.Level));
+        player.ApplyMovementSpeed();
+        if (player.Connection.PlayerSent)
+            await SendPlayerStatSnapshot(player, () => PlayerStatsOffFrames(player), why);
     }
 
     /// <summary>Clears all cached Imbuing and monster zone-aura states on module unload.</summary>
     public static void ClearAllImbuements()
     {
+        Dictionary<GameArea, List<Player>>? playersByArea = null;
+        foreach (var (player, _) in _playerAuras)
+        {
+            if (!_playerAuras.TryRemove(player, out _) || player.Closed || player.LeavingArea) continue;
+            if (player.Area is { } area)
+                ((playersByArea ??= []).TryGetValue(area, out var list) ? list : playersByArea[area] = []).Add(player);
+            else
+                MarkPlayerStats(player, PlayerStatStep.Sources);
+        }
+        if (playersByArea is not null)
+        {
+            foreach (var (area, players) in playersByArea)
+            {
+                var snapshot = players.ToArray();
+                void Mark()
+                {
+                    foreach (var p in snapshot)
+                        if (!p.Closed && !p.LeavingArea)
+                            MarkPlayerStats(p, PlayerStatStep.Sources);
+                }
+                if (area.Owned || !area.Driven) Mark();
+                else area.Defer(_ => Mark());
+            }
+        }
+        Dictionary<GameArea, List<SpawnedMonster>>? monstersByArea = null;
+        List<SpawnedMonster>? unownedMonsters = null;
+        foreach (var (m, state) in MonsterZoneAuras)
+        {
+            bool hadAny = state.SmotheringTier >= 0 || state.TemporalSlow > 0 || state.Invigorated;
+            var area = state.Area;
+            state.SmotheringTier = -1;
+            state.TemporalSlow = 0;
+            state.Invigorated = false;
+            state.Area = null;
+            if (!hadAny) continue;
+            if (area is not null)
+                ((monstersByArea ??= []).TryGetValue(area, out var list) ? list : monstersByArea[area] = []).Add(m);
+            else
+                (unownedMonsters ??= []).Add(m);
+        }
+        if (unownedMonsters is not null)
+        {
+            foreach (var m in unownedMonsters)
+            {
+                m.RemoveTemporaryStats(SmotheringStatsKey);
+                m.RemoveTemporaryStats(TemporalStatsKey);
+                m.RemoveTemporaryStats(InvigorationStatsKey);
+            }
+        }
+        if (monstersByArea is not null)
+        {
+            foreach (var (area, monsters) in monstersByArea)
+            {
+                var snapshot = monsters.ToArray();
+                void Strip()
+                {
+                    foreach (var m in snapshot)
+                    {
+                        m.RemoveTemporaryStats(SmotheringStatsKey);
+                        m.RemoveTemporaryStats(TemporalStatsKey);
+                        m.RemoveTemporaryStats(InvigorationStatsKey);
+                    }
+                }
+                if (area.Owned || !area.Driven) Strip();
+                else area.Defer(_ => Strip());
+            }
+        }
         _playerAuras.Clear();
         MonsterZoneAuras.Clear();
     }
@@ -1134,6 +1212,7 @@ public static class BlightTowers
                 await SendWorldRecord(member, member.Id, InstanceEntities.AddBuff(member.Id, inst, row, sourceId), $"0x01c1 add Blight Imbuing aura (tier {bestImbue})");
             }
             _playerAuras[member] = new PlayerAuraState(bestImbue, inst, row, sourceId, imbueEffect, imbueExtraDmg, imbueExtraCrit, imbueOnslaught, grantStun, actionMinus);
+            await RefreshPlayerAuraStats(member, "0x01b3 player stats (Blight tower aura updated)");
         }
     }
 
@@ -1206,6 +1285,7 @@ public static class BlightTowers
                 if (bestSmother < 0 && wantTemporalSlow == 0 && !coveredByInvig) continue;
                 state = MonsterZoneAuras.GetValue(m, _ => new MonsterZoneAuraState());
             }
+            state.Area = player.Area;
 
             if (state.SmotheringTier != bestSmother || (bestSmother >= 0 && state.SmotheringKey != smothKey))
             {

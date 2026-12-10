@@ -100,6 +100,39 @@ public static partial class Game
         }
     }
 
+    /// <summary>Overwhelming Malice: chance on player critical strike to gain Unholy Might for 4 seconds.</summary>
+    internal static void OverwhelmingMaliceOnCritLocked(Player player, IReadOnlyDictionary<uint, int> playerStats,
+        double now, Random random)
+    {
+        if (player.PlayerLife == 0) return;
+        int chance = playerStats.GetValueOrDefault(Stat.ChanceToGainUnholyMightOnCritFor4SecondsPct);
+        if (chance > 0 && RandomRolls.Chance(chance, 100, random))
+            GrantTimedUnholyMightLocked(player, now, 4);
+    }
+
+    /// <summary>Stormrider: chance to gain a Power Charge when you Shock a Chilled enemy.</summary>
+    internal static void OnShockEnemyLocked(Player player, SpawnedMonster m, int chance, bool chilledBeforeHit,
+        Random random)
+    {
+        if (!chilledBeforeHit || !m.Hostile || player.PlayerLife == 0)
+            return;
+        if (chance > 0 && RandomRolls.Chance(chance, 100, random))
+            ChargesOf(player).Enqueue(new ChargeEvent.Grant(ChargeType.Power, 1,
+                Stats.Name(Stat.ChanceToGrantPowerChargeOnShockingChilledEnemyPct)));
+    }
+
+    /// <summary>Arcane Pyrotechnics: grants Arcane Surge when a trap is triggered by an enemy or a mine detonates
+    /// targeting an enemy.</summary>
+    internal static void OnPlacedTriggerArcaneSurgeLocked(Player player, bool mine, bool hasEnemyTarget, double now,
+        IReadOnlyDictionary<uint, int> ownerStats)
+    {
+        if (!hasEnemyTarget || player.PlayerLife == 0) return;
+        uint stat = mine ? Stat.GainArcaneSurgeWhenMineDetonatedTargetingAnEnemy
+            : Stat.GainArcaneSurgeWhenTrapTriggeredByAnEnemy;
+        if (ownerStats.GetValueOrDefault(stat) != 0)
+            GainArcaneSurgeLocked(player, now);
+    }
+
     /// <summary>Smoking Remains: chance to create a Smoke Cloud on kill (runs under <c>area.Gate</c> and publishes ground art).</summary>
     public static void ClusterNotableOnKill(KillContext kill) => ClusterNotableOnKill(kill, random: null);
 

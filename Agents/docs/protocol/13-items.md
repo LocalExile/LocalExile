@@ -1440,7 +1440,8 @@ item overrides remain open. No extracted-data changes are required.
   item carrying an Eater of Worlds or Searing Exarch implicit, which stays. The **Eldritch Orb of Annulment** is an
   Annulment under the same condition.
   All three act only on the dominant side (Exarch: prefixes, Eater: suffixes, per the `CurrencyItems` text): Chaos keeps
-  the other side's explicits, and equal tiers are refused before spending.
+  the other side's explicits and, unlike the other two, ignores "Prefixes/Suffixes Cannot Be Changed" (poewiki.net,
+  Metamod); equal tiers are refused before spending.
 - **Orb of Unmaking**, used from the bag (C→S 0x58), grants one Atlas passive respec point and is consumed
   (CurrencyItems "Grants an atlas passive skill refund point"; [15](15-progression.md) §2).
 - **Orb of Binding** turns a normal uncorrupted weapon or armour piece into a rare (as Alchemy) with up to four linked

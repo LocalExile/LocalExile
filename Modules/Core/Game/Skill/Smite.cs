@@ -6,6 +6,15 @@ public static partial class Game
 {
     internal static bool IsSmite(int effect) => Skills.EffectId(effect) is "Smite" or "SmiteAltX" or "VaalSmite";
 
+    const string SmiteStrikeArt = "Metadata/Effects/Spells/smite/impact/impact.ao";
+
+    // The strike the server draws at each centre, in the worn skin (MiscAnimatedArtVariations by skill_art_variation;
+    // SkillArtVariations smite: Default, Valkyrie, Unholy, Annihilation): smite_lightning, scaled to the area, and the
+    // Valkyrie's spear (smite_unscaled_lightning), drawn at its own size.
+    static (string Strike, string? Spear) SmiteArt(int variation) =>
+        (variation == 0 ? SmiteStrikeArt : Art.Animated("smite_lightning", variation) ?? SmiteStrikeArt,
+         variation == 0 ? null : Art.Animated("smite_unscaled_lightning", variation));
+
     static Task ScheduleSmite(Player player,
         ushort id, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) from, (int X, int Y) aim, uint target, int recovery,
@@ -94,10 +103,11 @@ public static partial class Game
                 }
         }
         int radius = SkillRadius(player, skill.Stats, false, gem.Effect);
+        var (strike, spear) = SmiteArt(SkillArtVariation(player, gem.Gem));
         foreach (var at in centres)
         {
-            session.Enqueue(() => PresentMeleeImpact(player,
-                "Metadata/Effects/Spells/smite/impact/impact.ao", from, at, Math.Max(.1f, radius / 15f)));
+            session.Enqueue(() => PresentMeleeImpact(player, strike, from, at, Math.Max(.1f, radius / 15f)));
+            if (spear is not null) session.Enqueue(() => PresentMeleeImpact(player, spear, from, at));
             Hit(at);
         }
         if (!hit) return;

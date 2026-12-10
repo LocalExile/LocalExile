@@ -7,7 +7,7 @@ using System.Runtime.CompilerServices;
 /// A formula written in an <c>fx_quantities</c> row, compiled once to a delegate and evaluated in decimals or doubles.
 /// Numbers; names (letters, digits, underscores and dots); <c>+ - * / %</c>; <c>&lt; &lt;= &gt; &gt;= == !=</c>;
 /// <c>&amp;&amp; || !</c>; <c>a ? b : c</c>; parentheses; and
-/// <c>floor ceil trunc round round_even abs min max clamp pow sqrt log10 ln float32 safe_div</c>.
+/// <c>floor ceil trunc round round_even abs min max clamp pow sqrt cbrt log10 ln float32 safe_div</c>.
 /// </summary>
 public sealed class Formula
 {
@@ -83,6 +83,7 @@ public sealed class Formula
     // Helpers called by compiled expression trees.
     static decimal Pow(decimal x, decimal n) => SafeFromDouble(Math.Pow((double)x, (double)n));
     static decimal Sqrt(decimal x) => x <= 0m ? 0m : SafeFromDouble(Math.Sqrt((double)x));
+    static decimal Cbrt(decimal x) => SafeFromDouble(Math.Cbrt((double)x));
     static decimal Log10(decimal x) => x <= 0m ? 0m : SafeFromDouble(Math.Log10((double)x));
     static decimal Ln(decimal x) => x <= 0m ? 0m : SafeFromDouble(Math.Log((double)x));
     static decimal Divide(decimal a, decimal b) => b == 0m ? 0m : a / b;
@@ -97,6 +98,7 @@ public sealed class Formula
 
     static double Pow(double x, double n) => Math.Pow(x, n);
     static double Sqrt(double x) => x <= 0d ? 0d : Math.Sqrt(x);
+    static double Cbrt(double x) => Math.Cbrt(x);
     static double Log10(double x) => x <= 0d ? 0d : Math.Log10(x);
     static double Ln(double x) => x <= 0d ? 0d : Math.Log(x);
     static double Divide(double a, double b) => b == 0d ? 0d : a / b;
@@ -322,6 +324,7 @@ public sealed class Formula
                     "clamp" => Need(3, () => Call(nameof(Clamp), a[0], a[1], a[2])),
                     "pow" => Need(2, () => Call(nameof(Pow), a[0], a[1])),
                     "sqrt" => Need(1, () => Call(nameof(Sqrt), a[0])),
+                    "cbrt" => Need(1, () => Call(nameof(Cbrt), a[0])),
                     "log10" => Need(1, () => Call(nameof(Log10), a[0])),
                     "ln" => Need(1, () => Call(nameof(Ln), a[0])),
                     "float32" => Need(1, () => Call(nameof(Float32), a[0])),
@@ -356,6 +359,10 @@ public static class Quantities
     static readonly Dictionary<string, string> _set = new(StringComparer.Ordinal);
     static readonly List<ScopedEntry> _scoped = [];
     static CompiledTable _baseTable = CompiledTable.Empty;
+
+    static Quantities() => GameServer.Core.World.CoreQuantities.Bind(
+        (id, code, names, values) => Of(id, code, names, values),
+        (id, code, names, values) => OfDouble(id, code, names, values));
     static LeagueCache? _globalCache;
     static readonly ConditionalWeakTable<LeagueRuntime, LeagueCache> _leagueTables = new();
     static int _hasScoped;
@@ -399,7 +406,9 @@ public static class Quantities
         Interlocked.Increment(ref _revision);
         Interlocked.Increment(ref _version);
         Volatile.Write(ref _hasScoped, _scoped.Count > 0 ? 1 : 0);
-        Volatile.Write(ref _hasAny, effective.Count > 0 || _scoped.Count > 0 ? 1 : 0);
+        bool any = effective.Count > 0 || _scoped.Count > 0;
+        Volatile.Write(ref _hasAny, any ? 1 : 0);
+        GameServer.Core.World.CoreQuantities.SetHasOverrides(any);
     }
 
     /// <summary>Validates all active <c>'table'</c> expressions before publishing a reload snapshot.</summary>
@@ -452,7 +461,11 @@ public static class Quantities
     public static IDisposable SetScoped(IReadOnlyDictionary<string, string> overrides) => SetScoped("", overrides);
 
     /// <summary>Registers league-scoped formula overrides owned by <paramref name="owner"/>; automatically released on unload.</summary>
-    public static IDisposable SetScoped(string owner, IReadOnlyDictionary<string, string> overrides)
+    public static IDisposable SetScoped(string owner, IReadOnlyDictionary<string, string> overrides) =>
+        SetScoped(owner, overrides, ownHandle: true);
+
+    /// <summary>Registers league-scoped formula overrides owned by <paramref name="owner"/>; binds automatic unload cleanup only when <paramref name="ownHandle"/> is true.</summary>
+    public static IDisposable SetScoped(string owner, IReadOnlyDictionary<string, string> overrides, bool ownHandle)
     {
         if (overrides.Count == 0) return EmptyScoped.Instance;
         var entry = new ScopedEntry(string.IsNullOrWhiteSpace(owner) ? null : owner,
@@ -463,7 +476,7 @@ public static class Quantities
             PublishLocked();
         }
         var handle = new ScopedHandle(entry);
-        if (!string.IsNullOrWhiteSpace(owner)) GameEventOwners.Own(owner, handle);
+        if (ownHandle && !string.IsNullOrWhiteSpace(owner)) GameEventOwners.Own(owner, handle);
         NotifyChanged();
         return handle;
     }

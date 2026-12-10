@@ -313,6 +313,7 @@ public static partial class EffectRules
         public IReadOnlyList<ChargeGains.Periodic> Periodics { get; init; } = [];
         public FxRules.AreaGrant[] AreaGrants { get; init; } = [];
         public FxRules.MonsterRule[] MonsterRules { get; init; } = [];
+        public IReadOnlyList<GameDataStore.FxRuleRow> RawRows { get; init; } = [];
         public IReadOnlyList<GameDataStore.FxReadsAsRow> ReadsAs { get; init; } = [];
         public IReadOnlyList<GameDataStore.EffectSkillRow> EffectSkills { get; init; } = [];
         public IReadOnlyList<GameDataStore.EffectBuffRow> EffectBuffs { get; init; } = [];
@@ -656,6 +657,8 @@ public static partial class EffectRules
                     _ = FxRules.AreaGrants([row], (_, why) => reason ??= why);
                 else if (FxRules.IsMonsterRuleRow(row))
                     _ = FxRules.MonsterRules([row], (_, why) => reason ??= why);
+                else if (FxRules.IsBundleOnlyRuleRow(row))
+                    _ = FxRules.CompileProjectedMonsterRules([row], "validate", (_, why) => reason ??= why);
                 else
                 {
                     foreach (var compiled in FxRules.Compile([row], null, vocabulary, (_, why) => reason ??= why))
@@ -697,6 +700,10 @@ public static partial class EffectRules
         }
         return merged;
     }
+
+    /// <summary>Raw effective <c>fx_rules</c> rows for <paramref name="league"/> (base rows plus active overlays).</summary>
+    public static IReadOnlyList<GameDataStore.FxRuleRow> RawRulesFor(LeagueRuntime? league = null) => Current(league).RawRows;
+    internal static object CacheKeyFor(LeagueRuntime? league) => Current(league);
 
     /// <summary>All currently compiled general effect rules (including mod additions).</summary>
     public static IReadOnlyList<Rule> GetRules() => Current().Rules;
@@ -853,6 +860,7 @@ public static partial class EffectRules
                 Periodics = ChargeGains.MergePeriodics(timed),
                 AreaGrants = [.. areaGrants],
                 MonsterRules = [.. monsterRules],
+                RawRows = rows,
                 ReadsAs = readsAs,
                 EffectSkills = effectSkills,
                 EffectBuffs = effectBuffs,

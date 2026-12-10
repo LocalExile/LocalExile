@@ -469,6 +469,8 @@ public static class BlightAnointing
         reason = "";
         if (!target.Identified) { reason = "cannot extract oil from an unidentified item"; return false; }
         if (target.Mirrored) { reason = "cannot extract oil from a mirrored item"; return false; }
+        if (target.SkinTransferSource is not null) { reason = "cannot extract oil from an item with a skin transfer applied"; return false; }
+        if (target.Sockets.Any(s => s.Gem is not null)) { reason = "cannot extract oil from an item with socketed gems"; return false; }
         if (catalog.ByHash(target.TypeHash) is { } targetBt && CurrencyEffects.IsMap(target, targetBt))
         {
             reason = "cannot extract oil from a map";
@@ -575,7 +577,21 @@ public static class BlightAnointing
 
         if (move.IsItemSlot)
         {
-            if (ItemMoves.MoveToSlot(items, ItemRow, move.ItemId, move.IntoWindow, ShapeOf) is { } moved)
+            var catalog = ItemsFor(player);
+            ItemMoves.BenchMove? moved = move.IntoWindow
+                ? Saves.Atomically<ItemMoves.BenchMove?>(() =>
+                {
+                    if (items.RowOf(move.ItemId) is not byte src
+                        || src is not (PlayerInventories.MainInventory or PlayerInventories.ExpandedInventory)) return null;
+                    if (items.Items(src).FirstOrDefault(i => i.Id == move.ItemId) is not { } candidate
+                        || ShapeOf(candidate.Item) is null
+                        || !CanAnointTarget(candidate.Item, catalog)
+                        || items.Items(ItemRow).Count > 0) return null;
+                    if (items.Remove(src, move.ItemId) is not { } taken) return null;
+                    return new(src, ItemRow, items.Put(ItemRow, taken with { X = 0, Y = 0 }));
+                })
+                : ItemMoves.MoveToSlot(items, ItemRow, move.ItemId, intoSlot: false, ShapeOf);
+            if (moved is not null)
             {
                 await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(moved.From),
                     items.NextRevision(moved.From), [move.ItemId], []),
@@ -721,10 +737,12 @@ public static class BlightAnointing
                 removed.Add(oil.Id);
                 if (oil.Item.StackSize > 1)
                 {
-                    if (items.Change(InputRow, oil.Id, it => it with { StackSize = (ushort)(it.StackSize - 1) }) is { } left)
-                        updated.Add(left);
+                    var left = items.Change(InputRow, oil.Id, it => it with { StackSize = (ushort)(it.StackSize - 1) })
+                        ?? throw new InvalidOperationException($"Blight anoint oil {oil.Id} disappeared from Cassia window");
+                    updated.Add(left);
                 }
-                else items.Remove(InputRow, oil.Id);
+                else if (items.Remove(InputRow, oil.Id) is null)
+                    throw new InvalidOperationException($"Blight anoint oil {oil.Id} disappeared from Cassia window");
             }
             return ((InventoryItem UpdatedTarget, List<uint> InputRemoved, List<InventoryItem> InputUpdated)?)(updatedTarget, removed, updated);
         });
@@ -781,10 +799,12 @@ public static class BlightAnointing
                 removed.Add(oil.Id);
                 if (oil.Item.StackSize > 1)
                 {
-                    if (stash.Change(tab, oil.Id, it => it with { StackSize = (ushort)(it.StackSize - 1) }) is { } left)
-                        added.Add(left);
+                    var left = stash.Change(tab, oil.Id, it => it with { StackSize = (ushort)(it.StackSize - 1) })
+                        ?? throw new InvalidOperationException($"Blight anoint oil {oil.Id} disappeared from stash tab {tab}");
+                    added.Add(left);
                 }
-                else stash.Take(tab, oil.Id);
+                else if (stash.Take(tab, oil.Id) is null)
+                    throw new InvalidOperationException($"Blight anoint oil {oil.Id} disappeared from stash tab {tab}");
             }
             return ((List<uint> Removed, List<InventoryItem> Added)?)(removed, added);
         });
@@ -826,47 +846,89 @@ public static class BlightAnointing
         var use = InstanceItems.ReadUseItemOn(bytes);
         var items = ItemsOf(player);
         var stash = StashOf(player);
-        var (usedSpot, used) = Locate(items, stash, use.InventoryId, use.ItemId);
-        if (used is null) return false;
+        var (_, probeUsed) = Locate(items, stash, use.InventoryId, use.ItemId);
+        if (probeUsed is null) return false;
         var catalog = ItemsFor(player);
-        if (catalog.ByHash(used.Item.TypeHash) is not { } usedType) return false;
-        if (usedType.Id != OilExtractorId && catalog.CurrencyAction(usedType) != "extract_oil")
+        if (catalog.ByHash(probeUsed.Item.TypeHash) is not { } probeType) return false;
+        if (probeType.Id != OilExtractorId && catalog.CurrencyAction(probeType) != "extract_oil")
             return false;
 
         // From here on, this 0x0071 belongs exclusively to Oil Extractor.
         if (!CanAnointInteract(player) || player.TradeStashOpen) return true;
-        var (targetSpot, target) = Locate(items, stash, use.TargetInventoryId, use.TargetId);
-        if (target is null) return true;
-        if (player.GuildStashOpen && (usedSpot.Tab is not null || targetSpot.Tab is not null)
-            && !GameEvents.CanManageGuildStash(player))
-            return true;
-        if (usedSpot.Tab is int pubTab && stash.IsPublic(pubTab)) return true;
-        if (targetSpot.Tab is int tPubTab && stash.IsPublic(tPubTab)) return true;
-        if (Worn(targetSpot) || target.Item.Vestigial || target.Item.MercenaryLocked) return true;
-        if (GameEvents.FirstCurrencyRefusal(player, target.Item, used.Item.TypeHash) is not null) return true;
-        if (!TryExtractOil(target.Item, catalog, AreaRng(player), out var extracted, out string reason) || extracted is null)
-        {
-            Console.WriteLine($"[blight] {player.Connection.Remote} <= 0x0071 Oil Extractor on item {target.Id} refused: {reason}");
-            return true;
-        }
+        var (_, probeTarget) = Locate(items, stash, use.TargetInventoryId, use.TargetId);
+        if (probeTarget is null) return true;
+        if (GameEvents.FirstCurrencyRefusal(player, probeTarget.Item, probeUsed.Item.TypeHash) is not null) return true;
 
-        // Pre-verify destination space BEFORE consuming the Oil Extractor or destroying the target item!
-        bool useCursor = items.Items(PlayerInventories.Cursor).Count == 0;
-        if (!useCursor && !items.Fits(PlayerInventories.MainInventory, extracted, ShapeOf))
-        {
-            Console.WriteLine($"[blight] {player.Connection.Remote} <= 0x0071 Oil Extractor refused: no inventory space for extracted oil");
-            return true;
-        }
+        bool stashAllowed = StashItemsUsable(player);
+        var rng = AreaRng(player);
+        string? refusal = null;
 
-        // Atomically consume 1 Oil Extractor, destroy target item, and place extracted Oil on cursor (or main inventory).
-        InventoryItem? leftExtractor = null;
-        var destRemoved = new List<uint>();
-        var destAdded = new List<InventoryItem>();
-        byte oilDestRow = useCursor ? PlayerInventories.Cursor : PlayerInventories.MainInventory;
-        Saves.Atomically(() =>
+        // Re-locate, validate, consume extractor, destroy target, and place extracted oil in one atomic transaction.
+        var outcome = Saves.Atomically<(ItemMoves.Spot UsedSpot, InventoryItem Used, ItemMoves.Spot TargetSpot, InventoryItem Target,
+            InventoryItem? LeftExtractor, byte OilDestRow, List<uint> DestRemoved, List<InventoryItem> DestAdded, Item Extracted)?>(() =>
         {
-            // Place oil first so if a concurrent race filled the inventory we abort before mutating currency/target.
-            if (useCursor && items.Items(PlayerInventories.Cursor).Count == 0)
+            var (usedSpot, used) = Locate(items, stash, use.InventoryId, use.ItemId);
+            var (targetSpot, target) = Locate(items, stash, use.TargetInventoryId, use.TargetId);
+            if (used is null || target is null || usedSpot == targetSpot) return null;
+            if (catalog.ByHash(used.Item.TypeHash) is not { } usedType
+                || (usedType.Id != OilExtractorId && catalog.CurrencyAction(usedType) != "extract_oil")
+                || used.Item.StackSize < 1)
+                return null;
+            if ((usedSpot.Tab is not null || targetSpot.Tab is not null) && !stashAllowed) return null;
+            if (usedSpot.Tab is int uPub && stash.IsPublic(uPub)) return null;
+            if (targetSpot.Tab is int tPub && stash.IsPublic(tPub)) return null;
+            if (usedSpot.Tab is null && (items.IsOffered(used.Id) || Worn(usedSpot) || PlayerInventories.IsMercenaryRow(usedSpot.Row)
+                || GameEvents.HoldsItems(player, usedSpot.Row))) return null;
+            if (targetSpot.Tab is null && (items.IsOffered(target.Id) || Worn(targetSpot) || PlayerInventories.IsMercenaryRow(targetSpot.Row)
+                || GameEvents.HoldsItems(player, targetSpot.Row))) return null;
+            if (target.Item.Vestigial || target.Item.MercenaryLocked) return null;
+            if (GameEvents.FirstCurrencyRefusal(player, target.Item, used.Item.TypeHash) is not null) return null;
+            if (!TryExtractOil(target.Item, catalog, rng, out var extracted, out string reason) || extracted is null)
+            {
+                refusal = reason;
+                return null;
+            }
+
+            bool useCursor = items.Items(PlayerInventories.Cursor).Count == 0;
+            if (!useCursor && !items.Fits(PlayerInventories.MainInventory, extracted, ShapeOf))
+            {
+                refusal = "no inventory space for extracted oil";
+                return null;
+            }
+
+            // Consume 1 Oil Extractor first; any missing/refused removal rolls back the transaction.
+            InventoryItem? leftExtractor = null;
+            if (usedSpot.Tab is int uTab)
+            {
+                if (used.Item.StackSize > 1)
+                    leftExtractor = stash.Shrink(uTab, used.Id, 1)
+                        ?? throw new InvalidOperationException($"Oil Extractor {used.Id} disappeared from stash tab {uTab}");
+                else if (stash.Take(uTab, used.Id) is null)
+                    throw new InvalidOperationException($"Oil Extractor {used.Id} disappeared from stash tab {uTab}");
+            }
+            else
+            {
+                if (used.Item.StackSize > 1)
+                    leftExtractor = items.SetStackSize(usedSpot.Row, used.Id, used.Item.StackSize - 1)
+                        ?? throw new InvalidOperationException($"Oil Extractor {used.Id} disappeared from row {usedSpot.Row}");
+                else if (items.Remove(usedSpot.Row, used.Id) is null)
+                    throw new InvalidOperationException($"Oil Extractor {used.Id} disappeared from row {usedSpot.Row}");
+            }
+
+            // Destroy target item; failure rolls back extractor consumption.
+            if (targetSpot.Tab is int tTab)
+            {
+                if (stash.Take(tTab, target.Id) is null)
+                    throw new InvalidOperationException($"Oil Extractor target {target.Id} disappeared from stash tab {tTab}");
+            }
+            else if (items.Remove(targetSpot.Row, target.Id) is null)
+                throw new InvalidOperationException($"Oil Extractor target {target.Id} disappeared from row {targetSpot.Row}");
+
+            // Place extracted Oil on empty cursor or into main inventory.
+            var destRemoved = new List<uint>();
+            var destAdded = new List<InventoryItem>();
+            byte oilDestRow;
+            if (useCursor)
             {
                 oilDestRow = PlayerInventories.Cursor;
                 destAdded.Add(items.Add(PlayerInventories.Cursor, 0, 0, extracted));
@@ -875,46 +937,38 @@ public static class BlightAnointing
             {
                 oilDestRow = PlayerInventories.MainInventory;
                 var stacked = items.AddStacked(PlayerInventories.MainInventory, extracted, ShapeOf);
-                if (!stacked.Any || stacked.Left > 0) return;
+                if (!stacked.Any || stacked.Left > 0)
+                    throw new InvalidOperationException("No inventory space for extracted oil after validation");
                 foreach (var ch in stacked.Changed) { destRemoved.Add(ch.Id); destAdded.Add(ch); }
                 destAdded.AddRange(stacked.Added);
             }
-
-            // Consume 1 Oil Extractor.
-            if (usedSpot.Tab is int uTab)
-            {
-                if (used.Item.StackSize > 1) leftExtractor = stash.Shrink(uTab, used.Id, 1);
-                else stash.Take(uTab, used.Id);
-            }
-            else
-            {
-                if (used.Item.StackSize > 1) leftExtractor = items.SetStackSize(usedSpot.Row, used.Id, used.Item.StackSize - 1);
-                else items.Remove(usedSpot.Row, used.Id);
-            }
-
-            // Destroy target item.
-            if (targetSpot.Tab is int tTab) stash.Take(tTab, target.Id);
-            else items.Remove(targetSpot.Row, target.Id);
+            return (usedSpot, used, targetSpot, target, leftExtractor, oilDestRow, destRemoved, destAdded, extracted);
         });
-        if (destAdded.Count == 0) return true;
+
+        if (outcome is not { } done)
+        {
+            if (refusal is { Length: > 0 })
+                Console.WriteLine($"[blight] {player.Connection.Remote} <= 0x0071 Oil Extractor on item {probeTarget.Id} refused: {refusal}");
+            return true;
+        }
 
         // Send 0x00bf updates for currency spot, destroyed target spot, and destination row.
-        uint srcInvId = usedSpot.Tab is int uTabId ? stash.InventoryOf(uTabId) : PlayerInventories.InventoryId(usedSpot.Row);
-        await Send(player, InstanceItems.ItemUsed(used.Item.TypeHash, srcInvId, used.Id), "0x0263 Oil Extractor used");
-        if (usedSpot.Tab is int ut)
-            await SendTabChange(player, stash, ut, [used.Id], leftExtractor is { } le ? [le] : [], "0x00bf Oil Extractor used");
+        uint srcInvId = done.UsedSpot.Tab is int uTabId ? stash.InventoryOf(uTabId) : PlayerInventories.InventoryId(done.UsedSpot.Row);
+        await Send(player, InstanceItems.ItemUsed(done.Used.Item.TypeHash, srcInvId, done.Used.Id), "0x0263 Oil Extractor used");
+        if (done.UsedSpot.Tab is int ut)
+            await SendTabChange(player, stash, ut, [done.Used.Id], done.LeftExtractor is { } le ? [le] : [], "0x00bf Oil Extractor used");
         else
-            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(usedSpot.Row), items.NextRevision(usedSpot.Row),
-                [used.Id], leftExtractor is { } le ? [le] : []), "0x00bf Oil Extractor used");
+            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(done.UsedSpot.Row), items.NextRevision(done.UsedSpot.Row),
+                [done.Used.Id], done.LeftExtractor is { } le ? [le] : []), "0x00bf Oil Extractor used");
 
-        if (targetSpot.Tab is int tt)
-            await SendTabChange(player, stash, tt, [target.Id], [], "0x00bf Oil Extractor destroyed target");
+        if (done.TargetSpot.Tab is int tt)
+            await SendTabChange(player, stash, tt, [done.Target.Id], [], "0x00bf Oil Extractor destroyed target");
         else
-            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(targetSpot.Row), items.NextRevision(targetSpot.Row),
-                [target.Id], []), "0x00bf Oil Extractor destroyed target");
+            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(done.TargetSpot.Row), items.NextRevision(done.TargetSpot.Row),
+                [done.Target.Id], []), "0x00bf Oil Extractor destroyed target");
 
-        await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(oilDestRow), items.NextRevision(oilDestRow),
-            destRemoved, destAdded), $"0x00bf Oil Extractor extracted {catalog.ByHash(extracted.TypeHash)?.Name ?? "Oil"}");
+        await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(done.OilDestRow), items.NextRevision(done.OilDestRow),
+            done.DestRemoved, done.DestAdded), $"0x00bf Oil Extractor extracted {catalog.ByHash(done.Extracted.TypeHash)?.Name ?? "Oil"}");
         await BlightCassia.GrantFlags(player, [BlightTables.QuestFlagIds.HaveOwnedOil]);
         return true;
     }

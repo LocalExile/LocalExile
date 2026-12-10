@@ -36,6 +36,7 @@ public sealed class MonsterCurses(Action? changed = null)
         public HexTransfer? Transfer { get; init; }
         public bool PreventsCriticalStrikes { get; init; }
         public bool PreventsLifeRegeneration { get; init; }
+        public bool Unnerves { get; init; }
         public double Rate { get; init; } = 1;
         public double SkillEffectSeconds { get; init; }
         public bool UsesBaseExpiryRate { get; init; }
@@ -60,7 +61,7 @@ public sealed class MonsterCurses(Action? changed = null)
     public bool HexTransferResolved { get; set; }
     public int ReceivedCurseEffect { get; private set; }
     Dictionary<uint, int> stats = [];
-    bool hasHinder, hasCursedDamageTaken, hasCriticalPrevention, hasExpandedCurse, hasDelayedBuff, hasMalediction;
+    bool hasHinder, hasUnnerve, hasCursedDamageTaken, hasCriticalPrevention, hasExpandedCurse, hasDelayedBuff, hasMalediction;
     List<Curse>? endedTriggers;
 
     public bool HasActive(double now)
@@ -125,6 +126,16 @@ public sealed class MonsterCurses(Action? changed = null)
                 until = Math.Max(until, curse.Until);
             }
         return (until, pct);
+    }
+
+    /// <summary>The latest end among running curses that Unnerve the recipient (<see cref="double.NegativeInfinity"/> when none).</summary>
+    public double UnnerveUntil(double now)
+    {
+        if (!hasUnnerve) return double.NegativeInfinity;
+        double until = double.NegativeInfinity;
+        foreach (var curse in All.Values)
+            if (curse.Unnerves && curse.Until > now) until = Math.Max(until, curse.Until);
+        return until;
     }
 
     public int DamageTaken(double now)
@@ -263,10 +274,11 @@ public sealed class MonsterCurses(Action? changed = null)
     void Rebuild()
     {
         stats = [];
-        hasHinder = hasCursedDamageTaken = hasCriticalPrevention = hasExpandedCurse = hasDelayedBuff = hasMalediction = false;
+        hasHinder = hasUnnerve = hasCursedDamageTaken = hasCriticalPrevention = hasExpandedCurse = hasDelayedBuff = hasMalediction = false;
         foreach (var curse in All.Values)
         {
             hasHinder |= curse.HinderPct > 0;
+            hasUnnerve |= curse.Unnerves;
             hasCursedDamageTaken |= curse.CursedDamageTaken > 0;
             hasCriticalPrevention |= curse.PreventsCriticalStrikes;
             hasExpandedCurse |= curse.ExpandedCapacity > 0;

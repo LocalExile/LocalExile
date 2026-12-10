@@ -64,8 +64,12 @@ public static class FxRules
         && row.Do.Count == 1 && IsGrantAction(row.Do[0].Action)
         && row.Do[0].Target is "enemies_area" or "players_area";
 
+    internal static bool IsBundleOnlyRuleRow(GameDataStore.FxRuleRow row) =>
+        row.Sources.Count > 0 && row.Sources.All(s => s.Kind is "unique" or "mod");
+
     internal static bool IsMonsterRuleRow(GameDataStore.FxRuleRow row)
     {
+        if (IsBundleOnlyRuleRow(row)) return false;
         if (row.Sources.Any(s => s.Kind == "monster")) return true;
         if (row.When.Count == 1 && Object(row.When[0].Args)["who"]?.GetValue<string>() == "monster") return true;
         return false;
@@ -97,6 +101,8 @@ public static class FxRules
             if (IsAreaGrantRow(row)) continue;
             // Rules whose giver is a monster (kind "monster", or who "monster") go through MonsterRules.
             if (IsMonsterRuleRow(row)) continue;
+            // Rules sourced exclusively by unique/mod ids project through bundles rather than player triggers.
+            if (IsBundleOnlyRuleRow(row)) continue;
             try
             {
                 var rule = Engine(row, vocabulary);
@@ -148,6 +154,9 @@ public static class FxRules
                             json["always"] = true;
                             emitKey = $"always:{row.Id}";
                             break;
+                        case "unique":
+                        case "mod":
+                            continue;
                         default:
                             throw new FormatException($"a source of kind \"{kind}\" has no code yet");
                     }
@@ -380,7 +389,11 @@ public static class FxRules
         MonsterCheck[] Checks,
         MonsterNumber Chance,
         MonsterNumber Cooldown,
-        MonsterAction[] Do);
+        MonsterAction[] Do)
+    {
+        /// <summary>Optional <c>fx_reads_as</c> monster-stat translations for projected <c>stat</c> rules whose source stat was remapped on the monster.</summary>
+        public (uint Stat, double Scale)[]? ReadsAs { get; init; }
+    }
 
     /// <summary>Compiles all enabled monster rules (sources with kind <c>monster</c>, or <c>stat</c> rules whose trigger
     /// specifies <c>who: "monster"</c>). Supports triggers <c>active</c>, <c>hit</c>, <c>when_hit</c>, and
@@ -392,6 +405,51 @@ public static class FxRules
         Action<string, string>? refused = null)
     {
         var result = new List<MonsterRule>();
+        foreach (var row in rows)
+        {
+            if (row.Status == "not built" || (skipIds is not null && skipIds.Contains(row.Id)) || !IsMonsterRuleRow(row)) continue;
+            CompileMonsterRule(row, row.Id, projected: false, bundle: null, bundleStats: null, bundleUnique: null, bundleUniqueKey: null, bundleMods: null, readsAs: null, result, refused);
+        }
+        return result;
+    }
+
+    /// <summary>Compiles projected <c>fx_rules</c> resolved from a stat/unique/mod bundle into monster rules.
+    /// Non-projectable player-only triggers, conditions, or actions are skipped (reported to <paramref name="refused"/>
+    /// if provided), and nested grant bundles have <see cref="Game.StatBundle.IncludeRules"/> cleared to prevent recursion.</summary>
+    public static List<MonsterRule> CompileProjectedMonsterRules(IReadOnlyList<GameDataStore.FxRuleRow> rows,
+        string bundleKeyPrefix, Action<string, string>? refused = null) =>
+        CompileProjectedMonsterRules(rows, bundleKeyPrefix, bundle: null, readsAs: null, refused);
+
+    internal static List<MonsterRule> CompileProjectedMonsterRules(IReadOnlyList<GameDataStore.FxRuleRow> rows,
+        string bundleKeyPrefix, Game.StatBundle? bundle, IReadOnlyDictionary<uint, (uint Stat, double Scale)[]>? readsAs,
+        Action<string, string>? refused = null)
+    {
+        HashSet<uint>? bundleStats = null;
+        if (bundle is { Stats.Length: > 0 })
+        {
+            bundleStats = new HashSet<uint>();
+            foreach (var (statId, _, _, _, _, _) in bundle.Stats)
+                bundleStats.Add(statId);
+        }
+        string? bundleUnique = bundle?.SourceUnique is { Length: > 0 } u ? u : null;
+        string? bundleUniqueKey = bundleUnique is not null ? UniqueCatalog.NameKey(bundleUnique) : null;
+        HashSet<string>? bundleMods = bundle is { SourceMods.Length: > 0 }
+            ? new HashSet<string>(bundle.SourceMods, StringComparer.OrdinalIgnoreCase)
+            : null;
+        var result = new List<MonsterRule>();
+        foreach (var row in rows)
+        {
+            if (row.Status == "not built" || IsMonsterRuleRow(row)) continue;
+            CompileMonsterRule(row, $"{bundleKeyPrefix}:{row.Id}", projected: true, bundle, bundleStats, bundleUnique, bundleUniqueKey, bundleMods, readsAs, result, refused);
+        }
+        return result;
+    }
+
+    static void CompileMonsterRule(GameDataStore.FxRuleRow row, string ruleId, bool projected,
+        Game.StatBundle? bundle, HashSet<uint>? bundleStats, string? bundleUnique, string? bundleUniqueKey,
+        HashSet<string>? bundleMods, IReadOnlyDictionary<uint, (uint Stat, double Scale)[]>? readsAs,
+        List<MonsterRule> result, Action<string, string>? refused)
+    {
         static MonsterNumber ParseNum(JsonNode? node, MonsterNumber byDefault)
         {
             if (node is null) return byDefault;
@@ -411,118 +469,184 @@ public static class FxRules
             }
             throw new FormatException("unsupported number in monster rule");
         }
-        foreach (var row in rows)
+        try
         {
-            if (row.Status == "not built" || (skipIds is not null && skipIds.Contains(row.Id)) || !IsMonsterRuleRow(row)) continue;
-            try
+            if (row.When.Count != 1) throw new FormatException("a monster rule needs exactly one trigger");
+            string trigger = row.When[0].Trigger;
+            if (trigger is not ("active" or "hit" or "when_hit" or "death"))
+                throw new FormatException($"monster trigger \"{trigger}\" is not supported yet");
+            if (projected)
             {
-                if (row.When.Count != 1) throw new FormatException("a monster rule needs exactly one trigger");
-                string trigger = row.When[0].Trigger;
-                if (trigger is not ("active" or "hit" or "when_hit" or "death"))
-                    throw new FormatException($"monster trigger \"{trigger}\" is not supported yet");
-                var checks = new List<MonsterCheck>();
-                var chance = MonsterNumber.Always;
-                var cooldown = MonsterNumber.Zero;
-                foreach (var (grp, cond, neg, text) in row.If)
+                var whenArgs = Object(row.When[0].Args);
+                if (whenArgs["who"]?.GetValue<string>() is { Length: > 0 } who && who is not ("any" or "monster"))
+                    throw new FormatException($"projected monster rule does not support trigger who \"{who}\"");
+                if (whenArgs["whose"]?.GetValue<string>() is { Length: > 0 } whose && whose != "self")
+                    throw new FormatException($"projected monster rule does not support trigger whose \"{whose}\"");
+            }
+            var checks = new List<MonsterCheck>();
+            var chance = MonsterNumber.Always;
+            var cooldown = MonsterNumber.Zero;
+            foreach (var (grp, cond, neg, text) in row.If)
+            {
+                var with = Object(text);
+                switch (cond)
                 {
-                    var with = Object(text);
-                    switch (cond)
-                    {
-                        case "chance": chance = ParseNum(with["percent"], MonsterNumber.Always); break;
-                        case "cooldown": cooldown = ParseNum(with["seconds"], MonsterNumber.Zero); break;
-                        case "critical": checks.Add(new("critical", neg, grp)); break;
-                        case "skill_type": checks.Add(new(with["is"]?.GetValue<string>() ?? throw new FormatException("\"skill_type\" needs \"is\""), neg, grp)); break;
-                        case "enemy_rarity": checks.Add(new(with["is"]?.GetValue<string>() ?? throw new FormatException("\"enemy_rarity\" needs \"is\""), neg, grp)); break;
-                        case "self_state": checks.Add(new("self_" + (with["is"]?.GetValue<string>() ?? throw new FormatException("\"self_state\" needs \"is\"")), neg, grp)); break;
-                        default: throw new FormatException($"monster rule condition \"{cond}\" is not supported yet");
-                    }
+                    case "chance": chance = ParseNum(with["percent"], MonsterNumber.Always); break;
+                    case "cooldown": cooldown = ParseNum(with["seconds"], MonsterNumber.Zero); break;
+                    case "critical": checks.Add(new("critical", neg, grp)); break;
+                    case "skill_type": checks.Add(new(with["is"]?.GetValue<string>() ?? throw new FormatException("\"skill_type\" needs \"is\""), neg, grp)); break;
+                    case "enemy_rarity": checks.Add(new(with["is"]?.GetValue<string>() ?? throw new FormatException("\"enemy_rarity\" needs \"is\""), neg, grp)); break;
+                    case "self_state": checks.Add(new("self_" + (with["is"]?.GetValue<string>() ?? throw new FormatException("\"self_state\" needs \"is\"")), neg, grp)); break;
+                    default: throw new FormatException($"monster rule condition \"{cond}\" is not supported yet");
                 }
-                checks.Sort((a, b) => a.Group.CompareTo(b.Group));
-                var actions = new List<MonsterAction>();
-                foreach (var (action, text, target, targetArgs, value, timers) in row.Do)
+            }
+            checks.Sort((a, b) => a.Group.CompareTo(b.Group));
+            var actions = new List<MonsterAction>();
+            foreach (var (action, text, target, targetArgs, value, timers) in row.Do)
+            {
+                var with = Object(text);
+                var targs = Object(targetArgs);
+                JsonNode? durNode = null;
+                foreach (var timer in JsonNode.Parse(timers)?.AsArray() ?? [])
+                    if (timer?["timer"]?.GetValue<string>() == "duration") { durNode = timer["seconds"]; break; }
+                var seconds = ParseNum(durNode, MonsterNumber.Zero);
+                var radius = ParseNum(targs["radius"] ?? with["radius"], MonsterNumber.Zero);
+                bool excludeSelf = targs["exclude_self"]?.GetValue<bool>() == true;
+                switch (action)
                 {
-                    var with = Object(text);
-                    var targs = Object(targetArgs);
-                    JsonNode? durNode = null;
-                    foreach (var timer in JsonNode.Parse(timers)?.AsArray() ?? [])
-                        if (timer?["timer"]?.GetValue<string>() == "duration") { durNode = timer["seconds"]; break; }
-                    var seconds = ParseNum(durNode, MonsterNumber.Zero);
-                    var radius = ParseNum(targs["radius"] ?? with["radius"], MonsterNumber.Zero);
-                    bool excludeSelf = targs["exclude_self"]?.GetValue<bool>() == true;
-                    switch (action)
-                    {
-                        case "charge":
-                            if (target is not ("self" or "allies_near"))
-                                throw new FormatException($"monster action \"charge\" targets self or allies_near, not \"{target}\"");
-                            actions.Add(new("charge", target, ParseNum(JsonNode.Parse(value), MonsterNumber.One), seconds, radius,
-                                MonsterNumber.Always, MonsterNumber.Always,
-                                with["type"]?.GetValue<string>() ?? throw new FormatException("charge needs \"type\""),
-                                with["does"]?.GetValue<string>() ?? "gain", excludeSelf, false, null));
-                            break;
-                        case "recover":
-                            if (target is not ("self" or "allies_near"))
-                                throw new FormatException($"monster action \"recover\" targets self or allies_near, not \"{target}\"");
-                            actions.Add(new("recover", target, ParseNum(JsonNode.Parse(value), MonsterNumber.Zero), seconds, radius,
-                                MonsterNumber.Always, MonsterNumber.Always,
-                                (with["pool"]?.GetValue<string>() ?? "life").Replace(' ', '_'),
-                                with["does"]?.GetValue<string>() ?? "gain", excludeSelf,
-                                with["of"]?.GetValue<string>() == "maximum", null));
-                            break;
-                        case "grant" or "grant_unique_bundle" or "grant_mod_bundle":
-                            if (target is not ("self" or "allies_near" or "enemy" or "enemies_near" or "enemies_area" or "players_area" or "area"))
-                                throw new FormatException($"monster action \"{action}\" cannot target \"{target}\"");
-                            var bundleNode = ExtractBundleNode(action, with);
-                            var bundle = Game.BundleOf(JsonDocument.Parse(bundleNode.ToJsonString()).RootElement);
-                            actions.Add(new("grant", target, MonsterNumber.Zero, seconds,
-                                radius.Fixed == 0 && !radius.OwnRoll && radius.StatKey == 0 && bundle.Radius > 0
-                                    ? new(bundle.Radius, false, 0, 1, 0, null, null) : radius,
-                                ParseNum(with["roll"], MonsterNumber.Always),
-                                ParseNum(with["effect"], MonsterNumber.Always),
-                                bundle.Name, "", excludeSelf, false, bundle));
-                            break;
-                        case "ground":
-                            if (target is not ("self" or "enemy" or "ground"))
-                                throw new FormatException($"monster action \"ground\" targets self, enemy or ground, not \"{target}\"");
-                            actions.Add(new("ground", target, ParseNum(targs["count"], MonsterNumber.One), seconds,
-                                ParseNum(with["radius"], new(12, false, 0, 1, 0, null, null)),
-                                MonsterNumber.Always, MonsterNumber.Always,
-                                (with["kind"] ?? with["ground"])?.GetValue<string>() ?? throw new FormatException("ground needs \"kind\""),
-                                targs["at"]?.GetValue<string>() ?? (target == "enemy" ? "enemy" : "self"), excludeSelf, false, null));
-                            break;
-                        case "ailment":
-                            if (target is not ("enemy" or "enemies_near"))
-                                throw new FormatException($"monster action \"ailment\" targets enemy or enemies_near, not \"{target}\"");
-                            actions.Add(new("ailment", target, ParseNum(JsonNode.Parse(value), MonsterNumber.Zero),
-                                seconds.Fixed == 0 && !seconds.OwnRoll && seconds.StatKey == 0 ? new(4, false, 0, 1, 0, null, null) : seconds,
-                                radius, MonsterNumber.Always, MonsterNumber.Always,
-                                with["ailment"]?.GetValue<string>() ?? throw new FormatException("ailment needs \"ailment\""),
-                                "", excludeSelf, false, null));
-                            break;
-                        default:
-                            throw new FormatException($"monster action \"{action}\" is not supported yet");
-                    }
+                    case "charge":
+                        if (target is not ("self" or "allies_near"))
+                            throw new FormatException($"monster action \"charge\" targets self or allies_near, not \"{target}\"");
+                        actions.Add(new("charge", target, ParseNum(JsonNode.Parse(value), MonsterNumber.One), seconds, radius,
+                            MonsterNumber.Always, MonsterNumber.Always,
+                            with["type"]?.GetValue<string>() ?? throw new FormatException("charge needs \"type\""),
+                            with["does"]?.GetValue<string>() ?? "gain", excludeSelf, false, null));
+                        break;
+                    case "recover":
+                        if (target is not ("self" or "allies_near"))
+                            throw new FormatException($"monster action \"recover\" targets self or allies_near, not \"{target}\"");
+                        actions.Add(new("recover", target, ParseNum(JsonNode.Parse(value), MonsterNumber.Zero), seconds, radius,
+                            MonsterNumber.Always, MonsterNumber.Always,
+                            (with["pool"]?.GetValue<string>() ?? "life").Replace(' ', '_'),
+                            with["does"]?.GetValue<string>() ?? "gain", excludeSelf,
+                            with["of"]?.GetValue<string>() == "maximum", null));
+                        break;
+                    case "grant" or "grant_unique_bundle" or "grant_mod_bundle":
+                        if (target is not ("self" or "allies_near" or "enemy" or "enemies_near" or "enemies_area" or "players_area" or "area"))
+                            throw new FormatException($"monster action \"{action}\" cannot target \"{target}\"");
+                        var bundleNode = ExtractBundleNode(action, with);
+                        var nestedBundle = Game.BundleOf(JsonDocument.Parse(bundleNode.ToJsonString()).RootElement);
+                        if (projected && nestedBundle.IncludeRules) nestedBundle = nestedBundle with { IncludeRules = false };
+                        actions.Add(new("grant", target, MonsterNumber.Zero, seconds,
+                            radius.Fixed == 0 && !radius.OwnRoll && radius.StatKey == 0 && nestedBundle.Radius > 0
+                                ? new(nestedBundle.Radius, false, 0, 1, 0, null, null) : radius,
+                            ParseNum(with["roll"], MonsterNumber.Always),
+                            ParseNum(with["effect"], MonsterNumber.Always),
+                            nestedBundle.Name, "", excludeSelf, false, nestedBundle));
+                        break;
+                    case "ground":
+                        if (target is not ("self" or "enemy" or "ground"))
+                            throw new FormatException($"monster action \"ground\" targets self, enemy or ground, not \"{target}\"");
+                        string groundKind = (with["kind"] ?? with["ground"])?.GetValue<string>()
+                            ?? throw new FormatException("ground needs \"kind\"");
+                        if (groundKind is not ("shocked_ground" or "chilled_ground" or "burning_ground"))
+                            throw new FormatException($"monster ground kind \"{groundKind}\" is not supported yet");
+                        actions.Add(new("ground", target, ParseNum(targs["count"], MonsterNumber.One), seconds,
+                            ParseNum(with["radius"], new(12, false, 0, 1, 0, null, null)),
+                            MonsterNumber.Always, MonsterNumber.Always,
+                            groundKind,
+                            targs["at"]?.GetValue<string>() ?? (target == "enemy" ? "enemy" : "self"), excludeSelf, false, null));
+                        break;
+                    case "ailment":
+                        if (target is not ("enemy" or "enemies_near"))
+                            throw new FormatException($"monster action \"ailment\" targets enemy or enemies_near, not \"{target}\"");
+                        actions.Add(new("ailment", target, ParseNum(JsonNode.Parse(value), MonsterNumber.Zero),
+                            seconds.Fixed == 0 && !seconds.OwnRoll && seconds.StatKey == 0 ? new(4, false, 0, 1, 0, null, null) : seconds,
+                            radius, MonsterNumber.Always, MonsterNumber.Always,
+                            with["ailment"]?.GetValue<string>() ?? throw new FormatException("ailment needs \"ailment\""),
+                            "", excludeSelf, false, null));
+                        break;
+                    default:
+                        throw new FormatException($"monster action \"{action}\" is not supported yet");
                 }
-                if (actions.Count == 0) throw new FormatException("monster rule \"do\" is empty");
+            }
+            if (actions.Count == 0) throw new FormatException("monster rule \"do\" is empty");
+            MonsterCheck[] builtChecks = [.. checks];
+            MonsterAction[] builtActions = [.. actions];
+            if (!projected)
+            {
                 foreach (var (kind, key) in row.Sources)
                 {
                     if (kind == "monster" && key == "always")
-                        result.Add(new(row.Id, 0, null, true, trigger, [.. checks], chance, cooldown, [.. actions]));
+                        result.Add(new(ruleId, 0, null, true, trigger, builtChecks, chance, cooldown, builtActions));
                     else if (kind == "monster" && key.StartsWith("variety:", StringComparison.OrdinalIgnoreCase))
-                        result.Add(new(row.Id, 0, key["variety:".Length..], false, trigger, [.. checks], chance, cooldown, [.. actions]));
+                        result.Add(new(ruleId, 0, key["variety:".Length..], false, trigger, builtChecks, chance, cooldown, builtActions));
                     else if (kind is "monster" or "stat")
                     {
                         uint statKey = Program.Stats.Key(key) ?? throw new FormatException($"unknown monster stat \"{key}\"");
-                        result.Add(new(row.Id, statKey, null, false, trigger, [.. checks], chance, cooldown, [.. actions]));
+                        result.Add(new(ruleId, statKey, null, false, trigger, builtChecks, chance, cooldown, builtActions));
                     }
-                    else throw new FormatException($"monster rule cannot use source kind \"{kind}\"");
+                    else if (kind is "unique" or "mod")
+                        continue;
+                    else
+                        throw new FormatException($"monster rule cannot use source kind \"{kind}\"");
                 }
+                return;
             }
-            catch (Exception e) when (e is FormatException or JsonException or InvalidOperationException or KeyNotFoundException or ArgumentException)
+
+            // Projected bundle rules: emit at most ONE MonsterRule per row from the matching source(s).
+            if (bundle is not null)
             {
-                refused?.Invoke(row.Id, e.Message);
+                foreach (var (kind, key) in row.Sources)
+                {
+                    if (kind == "unique" && bundleUnique is not null
+                        && (key.Equals(bundleUnique, StringComparison.OrdinalIgnoreCase)
+                            || UniqueCatalog.NameKey(key).Equals(bundleUniqueKey, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        result.Add(new(ruleId, 0, null, true, trigger, builtChecks, chance, cooldown, builtActions));
+                        return;
+                    }
+                    if (kind == "mod" && bundleMods is not null && bundleMods.Contains(key))
+                    {
+                        result.Add(new(ruleId, 0, null, true, trigger, builtChecks, chance, cooldown, builtActions));
+                        return;
+                    }
+                }
+                if (bundleStats is not null)
+                {
+                    foreach (var (kind, key) in row.Sources)
+                    {
+                        if (kind != "stat") continue;
+                        if (Program.Stats.Key(key) is not uint statKey || !bundleStats.Contains(statKey)) continue;
+                        (uint Stat, double Scale)[]? mapped = readsAs is not null && readsAs.TryGetValue(statKey, out var r) && r.Length > 0 ? r : null;
+                        result.Add(new(ruleId, statKey, null, false, trigger, builtChecks, chance, cooldown, builtActions) { ReadsAs = mapped });
+                        return;
+                    }
+                }
+                return;
             }
+
+            // Direct / validation projection without a specific bundle: emit at most one rule per row.
+            foreach (var (kind, _) in row.Sources)
+                if (kind is "unique" or "mod")
+                {
+                    result.Add(new(ruleId, 0, null, true, trigger, builtChecks, chance, cooldown, builtActions));
+                    return;
+                }
+            foreach (var (kind, key) in row.Sources)
+                if (kind == "stat")
+                {
+                    uint statKey = Program.Stats.Key(key) ?? throw new FormatException($"unknown monster stat \"{key}\"");
+                    (uint Stat, double Scale)[]? mapped = readsAs is not null && readsAs.TryGetValue(statKey, out var r) && r.Length > 0 ? r : null;
+                    result.Add(new(ruleId, statKey, null, false, trigger, builtChecks, chance, cooldown, builtActions) { ReadsAs = mapped });
+                    return;
+                }
+            throw new FormatException("projected monster rule has no stat, unique, or mod source");
         }
-        return result;
+        catch (Exception e) when (e is FormatException or JsonException or InvalidOperationException or KeyNotFoundException or ArgumentException)
+        {
+            refused?.Invoke(row.Id, e.Message);
+        }
     }
 
     static HashSet<string>? _localStats;

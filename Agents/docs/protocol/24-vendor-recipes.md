@@ -56,6 +56,10 @@ all original items. Socketed equipment cannot enter the sale until its gems have
   and corrupted maps stay allowed, as their bases are corrupted by nature.
 - A set of influenced rares pays one Exalted Orb (two when all are unidentified), as since 3.28.0.
 - The flask upgrade chain stops at Sanctified; Divine and Eternal flasks cannot be combined.
+- 60 Breach rings (any mix of Cryonic, Enthalpic, Synaptic, Organic and Fugitive, or 60 legacy Breach Rings; any rarity,
+  identified or not, corrupted or split) -> a rare, unidentified Grasping Mail at the rings' average item level, with 1-3
+  Breachlord modifiers (50/33/17%). Each modifier comes from the Breachlord of a random ring among the 60 (legacy rings:
+  any), then by the wiki's weights: Mods.dat gives them a spawn weight of 0. 60 unique rings are still a Loreweave.
 - Three ordinary scarabs yield one eligible scarab of a different type.
 - Each Veiled Scarab sold yields one random scarab of the scarab drop pool (poewiki: it "became a random scarab
   when right-clicked or vendored").

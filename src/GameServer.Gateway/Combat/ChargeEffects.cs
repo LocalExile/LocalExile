@@ -352,6 +352,11 @@ public static class ChargeEffects
     /// type's rows instead: <c>current_brutal_charges</c> (the Charges tab's row and the buff's <c>Current_StatsKey</c>)
     /// and <c>minimum_brutal_charges</c> (when <paramref name="minimumConverted"/>, the "modifiers to minimum … instead
     /// apply" flag), and zero on its own. The special rows are always sent, so a removed flag clears them.</summary>
+    static readonly string[] RemovableInputs = ["count", "minimum"];
+    static readonly string[] DamageMoreInputs = ["per_charge", "charges"];
+    static readonly string[] PhysReductionInputs = ["no_pdr", "flat_pdr"];
+    static readonly string[] EleReductionInputs = ["flat_ele"];
+
     public static IEnumerable<(uint Stat, int Value)> Display(Func<ChargeType, int> held, Func<ChargeType, Charges.Limits> limits,
         Func<ChargeType, bool>? converted = null, Func<ChargeType, bool>? minimumConverted = null)
     {
@@ -360,10 +365,13 @@ public static class ChargeEffects
             var names = DisplayNames[(int)type];
             bool isConverted = converted?.Invoke(type) == true;
             int count = isConverted ? 0 : held(type), minimum = limits(type).Minimum;
+            int removable = Math.Max(0, count - minimum);
+            if (Quantities.HasOverrides)
+                removable = (int)Math.Clamp(Quantities.Of("charge_removable_count", removable, RemovableInputs, [count, minimum]), 0, int.MaxValue);
             yield return (names.Current, count);
             yield return (names.ActualCurrent, count);
             yield return (names.Minimum, minimum);
-            yield return (names.CurrentRemovable, Math.Max(0, count - minimum));
+            yield return (names.CurrentRemovable, removable);
             yield return (names.CurrentSpecial, isConverted ? held(type) : 0);
             yield return (names.MinimumSpecial, isConverted && minimumConverted?.Invoke(type) == true ? minimum : 0);
         }
@@ -392,16 +400,20 @@ public static class ChargeEffects
     /// </summary>
     public static double DamageMore(Func<uint, int> get, bool spell = false, bool ailment = false)
     {
-        static double More(long percent) => Math.Max(0, 100 + percent) / 100.0;
-        double more = More((long)get(Stat.ObjectInherentDamagePlusPctFinalPerFrenzyCharge) * get(Stat.CurrentFrenzyCharges));
+        static double More(long perCharge, int charges)
+        {
+            double code = Math.Max(0, 100 + perCharge * charges) / 100.0;
+            return !Quantities.HasOverrides ? code : Quantities.OfDouble("charge_damage_more_factor", code, DamageMoreInputs, [perCharge, charges]);
+        }
+        double more = More(get(Stat.ObjectInherentDamagePlusPctFinalPerFrenzyCharge), get(Stat.CurrentFrenzyCharges));
         if (spell)
         {
             int power = get(Stat.CurrentPowerCharges);
-            more *= More((long)get(Stat.ObjectInherentSpellDamagePlusPctFinalPerPowerCharge) * power)
-                * More((long)get(Stat.QuietMightKeystoneSpellDamagePlusPctFinalPerPowerCharge) * power);
+            more *= More(get(Stat.ObjectInherentSpellDamagePlusPctFinalPerPowerCharge), power)
+                * More(get(Stat.QuietMightKeystoneSpellDamagePlusPctFinalPerPowerCharge), power);
         }
         if (ailment)
-            more *= More((long)get(Stat.AilmentDamagePlusPctFinalPerAfflictionCharge) * get(Stat.CurrentAfflictionCharges));
+            more *= More(get(Stat.AilmentDamagePlusPctFinalPerAfflictionCharge), get(Stat.CurrentAfflictionCharges));
         return more;
     }
 
@@ -412,8 +424,16 @@ public static class ChargeEffects
     /// Path of Building's CalcDefence adds the physical one to armour's reduction and applies the elemental one after
     /// resistance (DamageModel.MitigatePhysical, DamageModel.Reduce).
     /// </summary>
-    public static (int Physical, int Elemental) Reduction(Func<uint, int> get) =>
-        (get(Stat.NoPhysicalDamageReduction) != 0 ? 0
-            : Math.Clamp(get(PhysicalReduction), 0, GameServer.Core.World.DamageModel.DamageReductionCap),
-         Math.Clamp(get(AdditionalElementalReduction), 0, GameServer.Core.World.DamageModel.DamageReductionCap));
+    public static (int Physical, int Elemental) Reduction(Func<uint, int> get)
+    {
+        int noPdr = get(Stat.NoPhysicalDamageReduction), flatPdr = get(PhysicalReduction), flatEle = get(AdditionalElementalReduction);
+        int phys = noPdr != 0 ? 0 : Math.Clamp(flatPdr, 0, GameServer.Core.World.DamageModel.DamageReductionCap);
+        int ele = Math.Clamp(flatEle, 0, GameServer.Core.World.DamageModel.DamageReductionCap);
+        if (Quantities.HasOverrides)
+        {
+            phys = (int)Math.Clamp(Quantities.Of("charge_physical_reduction_capped", phys, PhysReductionInputs, [noPdr, flatPdr]), 0, 90);
+            ele = (int)Math.Clamp(Quantities.Of("charge_elemental_reduction_capped", ele, EleReductionInputs, [flatEle]), 0, 90);
+        }
+        return (phys, ele);
+    }
 }
