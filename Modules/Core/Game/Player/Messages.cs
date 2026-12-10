@@ -847,7 +847,17 @@ public static partial class Game
             {
                 var command = InstanceItems.ReadCommand(bytes);
                 if (command.Id == InstanceItems.DestroyCursorItemCommand) await DestroyHeldItem(player);
-                else if (command.Id == InstanceItems.WarpToHideoutCommand) await WarpToHideout(player, "/hideout");
+                else if (command.Id == InstanceItems.WarpToHideoutCommand)
+                {
+                    // Retail: /hideout works only from a town or a hideout (poewiki Chat, Hideout); waypoints and portals still go anywhere.
+                    if (InTown(player) || HideoutCatalog.ByArea(player.Layout.Hash) is not null) await WarpToHideout(player, "/hideout");
+                    else
+                    {
+                        // ClientStrings row 4492 CommandMustBeUsedInTownOrHideout; 0x0018 takes the row + 1.
+                        await Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.ClientString, 4492 + 1),
+                            $"0x0018 /hideout: refused outside a town or hideout (ClientStrings 4492)");
+                    }
+                }
                 else if (command.Id == InstanceItems.WarpToSanctumCommand)
                 {
                     if (player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded) continue;
