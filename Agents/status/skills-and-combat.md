@@ -237,6 +237,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   destruction from Pyre / Cremator) removes corpses on lethal hits before death skills or corpse consumers run.
   The destroyed corpse shows a gore burst (Deathrattle's corpse explosion art) for two seconds. A shattered kill
   also sends zero life to viewers when the corpse leaves the monster table before the end of the frame.
+- A shattered enemy shows the client's ice burst with its shatter sound, with any or no Herald of Ice skin.
 - Hex Master and Defiled Forces govern curse duration and ailment refresh.
   A completed manual curse can remove the player's active alternative elemental ailments as well.
   Firestorm schedules timed hits.
