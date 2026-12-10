@@ -17,7 +17,7 @@ public static partial class Game
     {
         string? id = SkillsFor(player).EffectId(effect);
         return IsBlightChannel(id) || IsScorchingRay(id) || IsIncinerate(id) || IsStormBurst(id)
-            || (IsFlameblast(id) && id != BloodSacramentEffect) || IsDivineIre(player, effect);
+            || IsFlameblastGem(id) || IsDivineIre(player, effect);
     }
 
     static void ReleaseChannelledSpellTotemTickLocked(Player player, ProjectileSession session, TotemState.Totem totem,
@@ -38,29 +38,6 @@ public static partial class Game
         if (IsScorchingRay(effectId))
         {
             PulseTotemScorchingRayLocked(player, totem, own, caster, aim, now);
-            return;
-        }
-        if (IsFlameblast(effectId))
-        {
-            int max = Math.Max(1, own.GetValueOrDefault(Stat.FlameblastMaximumStages));
-            if (progress.Stages == 0)
-            {
-                int extra = Math.Max(0, caster.GetValueOrDefault(Stat.FlameblastStartsWithXAdditionalStages)
-                    + own.GetValueOrDefault(Stat.FlameblastStartsWithXAdditionalStages));
-                progress.Stages = Math.Min(max, 1 + extra);
-            }
-            else progress.Stages = Math.Min(max, progress.Stages + 1);
-            if (progress.Stages < max) return;
-
-            int stages = progress.Stages;
-            progress.Stages = 0;
-            int baseRadius = own.GetValueOrDefault(Stat.FlameblastBaseRadiusOverride, 2);
-            baseRadius = Math.Max(6, baseRadius + (stages - 1) * own.GetValueOrDefault(Stat.VaalFlameblastRadiusPlusPerStage));
-            var area = SkillAreaStats(player, own, effect, caster);
-            int radius = SkillArea.Radius(baseRadius, area.GetValueOrDefault, spell: true);
-            double hitMore = Math.Max(0, 1 + stages * own.GetValueOrDefault(Stat.ChargedBlastSpellDamagePlusPctFinalPerStack) / 100d);
-            double ailmentMore = Math.Max(0, 1 + stages * own.GetValueOrDefault(Stat.FlameblastAilmentDamagePlusPctFinalPerStack) / 100d);
-            TotemNovaLocked(player, session, totem, aim, radius, sequence, damageMore: hitMore, ailmentDamageMore: ailmentMore);
             return;
         }
         if (IsIncinerate(effectId))
@@ -267,6 +244,52 @@ public static partial class Game
             mark.Dps = dps * (1 + (mark.Stages - 1) * extraStage);
             mark.Until = now + duration / Math.Max(.25, target.RecipientDebuffRate);
             PresentScorchingRay(player.Area, id, burn, now);
+        }
+    }
+
+    static void TickFlameblastTotem(Player player, TotemState.Totem totem, double range, double now, WorldRecordBuilder bytes)
+    {
+        if (TotemCastSeconds(player, totem.SkillId) is not double interval) return;
+        var spell = SupportedSkill(player, totem.SkillId);
+        var stats = spell.Stats;
+        var target = PickSpellTotemTarget(player, totem, range, now, preferSight: true);
+        bool held = TotemChannels.TryGetValue(totem, out var active) && active.Active;
+        if (target.Monster is null)
+        {
+            if (held)
+            {
+                StopTotemChannel(player, totem, bytes);
+                Explode(active!);
+            }
+            return;
+        }
+
+        var aim = held ? active!.Aim : target.Pos;
+        if (!AdvanceAimedTotemChannel(player, totem, bytes, now, interval, aim, out var channel))
+        {
+            var caster = TotemCasterStats(CharacterPlayerStats(player));
+            channel.StartingStages = Math.Max(0, stats.GetValueOrDefault(Stat.FlameblastStartsWithXAdditionalStages)
+                + caster.GetValueOrDefault(Stat.FlameblastStartsWithXAdditionalStages));
+            return;
+        }
+        int maximum = Math.Max(1, stats.GetValueOrDefault(Stat.FlameblastMaximumStages));
+        channel.Pulses = Math.Min(maximum, channel.Pulses + 1 + channel.StartingStages);
+        channel.StartingStages = 0;
+        if (channel.Pulses < maximum) return;
+        if (SkillsFor(player).EffectId(spell.Effect) != "FlameblastAltX") StopTotemChannel(player, totem, bytes);
+        Explode(channel);
+        channel.Pulses = 0;
+
+        void Explode(TotemChannel state)
+        {
+            if (state.Pulses == 0 || !SpellTotemCurrent(player, totem)) return;
+            var (baseRadius, hitMore, ailmentMore) = FlameblastRelease(stats, state.Pulses);
+            var area = SkillAreaStats(player, stats, spell.Effect, TotemCasterStats(CharacterPlayerStats(player)));
+            int radius = SkillArea.Radius(baseRadius, area.GetValueOrDefault, spell: true);
+            double focus = FocusedChannelMore(now - state.StartedAt,
+                stats.GetValueOrDefault(Stat.SupportFocusChannelDamagePlusPctFinalPerSecondChannellingUpTo60Pct));
+            TotemNovaLocked(player, ProjectilesFor(player), totem, state.Aim, radius, state.Sequence,
+                damageMore: focus * hitMore, ailmentDamageMore: focus * ailmentMore);
         }
     }
 }

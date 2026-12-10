@@ -562,7 +562,7 @@ public static partial class Game
                 foreach (var old in replaced)
                 {
                     player.RemoveBlocker(old.Id);
-                    StopTotemChannel(old, bytes);
+                    StopTotemChannel(player, old, bytes);
                     StopSearingBond(old, bytes);
                     TotemChannels.Remove(old);
                     CrabWalkTracks.Remove(old);
@@ -873,7 +873,7 @@ public static partial class Game
             if (t.DiedAt is not null)
             {
                 player.RemoveBlocker(t.Id);
-                StopTotemChannel(t, bytes);
+                StopTotemChannel(player, t, bytes);
                 StopSearingBond(t, bytes);
                 TotemChannels.Remove(t);
                 CrabWalkTracks.Remove(t);
