@@ -138,6 +138,7 @@ public static partial class KingInMists
                 : instance.World.Area.Monsters.GetValueOrDefault(objectId)?.Variety?.ComponentsOrBase.ToList().IndexOf("MinimapIcon") ?? -1;
             RemoveEncounterActor(instance, objectId);
             maze.Objects.Remove(objectId);
+            bool sent = false;
             if (viewer is not null)
             {
                 bool Current() => ReferenceEquals(viewer.Instance, instance) && !viewer.Closed && !viewer.LeavingArea;
@@ -145,14 +146,36 @@ public static partial class KingInMists
                     await SendWorldRecord(viewer, objectId, InstanceEntities.HideMinimapIcon(objectId, (byte)icon), null,
                         still: Current);
                 if (Current())
-                {
-                    await SendWorldRemoval(viewer, objectId, still: Current);
-                    continue;
-                }
+                    await SendWorldRemoval(viewer, objectId, still: Current, atGate: () =>
+                    {
+                        sent = true;
+                        return InstanceProtocol.RemoveObject(objectId);
+                    });
             }
-            instance.World.Area.Objects.RecordDirect(objectId, InstanceProtocol.RemoveObject(objectId),
-                AreaDelta.Kind.Remove, player);
+            if (!sent)
+            {
+                instance.World.Area.Objects.RecordDirect(objectId, InstanceProtocol.RemoveObject(objectId),
+                    AreaDelta.Kind.Remove, player);
+                RetireEncounterObjects(instance, [objectId]);
+            }
         }
+    }
+
+    static async Task SendEncounterRemoval(Player preferred, InstanceState instance, uint id)
+    {
+        if (LiveAreaPlayer(preferred, instance) is { } viewer)
+        {
+            bool Current() => ReferenceEquals(viewer.Instance, instance) && !viewer.Closed && !viewer.LeavingArea;
+            bool sent = false;
+            await SendWorldRemoval(viewer, id, still: Current, atGate: () =>
+            {
+                sent = true;
+                return InstanceProtocol.RemoveObject(id);
+            });
+            if (sent) return;
+        }
+        instance.World.Area.Objects.RecordDirect(id, InstanceProtocol.RemoveObject(id), AreaDelta.Kind.Remove, preferred);
+        RetireEncounterObjects(instance, [id]);
     }
 
     static void RemoveEncounterActor(InstanceState instance, uint id)
@@ -2328,8 +2351,12 @@ public static partial class KingInMists
                 if (!AvailableIn(member, instance)) continue;
                 maze.Travellers.Add(member, 0);
                 Interlocked.Increment(ref member.ActionCount);
-                await FadeTeleportPlayer(member, entrance, "King in the Mists maze entry",
-                    still: () => AvailableIn(member, instance) && !recovery.Interrupted, freeze: false);
+                if (!await FadeTeleportPlayer(member, entrance, "King in the Mists maze entry",
+                    still: () => AvailableIn(member, instance) && !recovery.Interrupted, freeze: false))
+                {
+                    maze.Travellers.Remove(member);
+                    continue;
+                }
             }
             if (!Present() || !AvailableIn(player, instance)) return;
             await Say("A sliver of what my home feels like.");

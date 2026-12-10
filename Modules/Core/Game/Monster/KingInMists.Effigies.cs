@@ -72,8 +72,16 @@ public static partial class KingInMists
         double now = AreaTime(player);
         if (ShadowSurges.TryGetValue(player, out var mark))
         {
-            if (now >= mark.IconUntil) player.Area.Buffs.Clear(player.Id, ShadowSurgeRow, mark.Source);
-            if (now >= mark.ResetAt) ShadowSurges.Remove(player);
+            if (player.PlayerLife == 0)
+            {
+                player.Area.Buffs.ClearRow(player.Id, ShadowSurgeRow);
+                ShadowSurges.Remove(player);
+            }
+            else
+            {
+                if (now >= mark.IconUntil) player.Area.Buffs.Clear(player.Id, ShadowSurgeRow, mark.Source);
+                if (now >= mark.ResetAt) ShadowSurges.Remove(player);
+            }
         }
         if (!IsMonsterRunner(player) || !ShadowEffigies.TryGetValue(instance, out var effigies)) return;
 
@@ -95,7 +103,7 @@ public static partial class KingInMists
 
             effigies.Remove(effigy);
             RemoveEncounterActor(instance, effigy.Id);
-            await SendWorldRemoval(player, effigy.Id, still: Current);
+            await SendEncounterRemoval(player, instance, effigy.Id);
         }
     }
 
@@ -126,7 +134,7 @@ public static partial class KingInMists
             if (elapsed >= ShadowStackDuration) continue;
             var mark = ShadowSurges.GetValue(target, _ => new());
             if (pulseAt >= mark.ResetAt) mark.Stacks = 0;
-            if (mark.Source != effigy.Id)
+            if (mark.Source != 0 && mark.Source != effigy.Id)
                 target.Area.Buffs.Clear(target.Id, ShadowSurgeRow, mark.Source);
             mark.Source = effigy.Id;
             if (mark.Stacks < ushort.MaxValue) mark.Stacks++;
@@ -134,8 +142,7 @@ public static partial class KingInMists
             mark.ResetAt = pulseAt + ShadowStackDuration;
             if (elapsed < ShadowIconDuration)
                 target.Area.Buffs.Set(target.Id, new(ShadowSurgeRow, effigy.Id,
-                    U68: Buff.Seconds(ShadowIconDuration - elapsed), Stacks: mark.Stacks,
-                    List: [(uint)mark.Stacks], KeepInstance: true));
+                    U68: Buff.Seconds(ShadowIconDuration - elapsed), Stacks: mark.Stacks));
             pulses.Add(AddPlayerDebuff(target, ShadowDamageRow, effigy.Id, new Dictionary<uint, int>
             {
                 [Stat.BasePhysicalDamageTakenPerMinute] = ShadowSurgeDamagePerMinute(effigy.BaseDamage, mark.Stacks)
@@ -232,7 +239,7 @@ public static partial class KingInMists
         if (now < remove || !Current()) return;
         effigies.Remove(miasma);
         RemoveEncounterActor(instance, miasma.Id);
-        await SendWorldRemoval(player, miasma.Id, still: Current);
+        await SendEncounterRemoval(player, instance, miasma.Id);
     }
 
     static void CleanupEffigiesOnUnload()
