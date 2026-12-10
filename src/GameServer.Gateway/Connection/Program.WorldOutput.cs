@@ -213,9 +213,29 @@ public partial class Program
             player.Connection.TurnFrame();
             long writing = Stopwatch.GetTimestamp();
             int bytes = 0;
-            // The frame's records and its end in one write.
+            // The frame's records and its end in one write. Prepend S→C 0x0023 for any unseen non-monster object types
+            // introduced mid-instance (matching retail's preload-before-create and accumulating them for re-entry v1).
             var records = FrameRecords(player, frame, delta);
             var packets = new List<(byte[], string?, WorldOutput.Packet?)>(records.Count + 1);
+            foreach (var packet in records)
+            {
+                if (packet.Bytes.Length >= 16
+                    && BinaryPrimitives.ReadUInt16BigEndian(packet.Bytes) == InstanceEntities.CreateObjectId)
+                {
+                    uint entityId = BinaryPrimitives.ReadUInt32BigEndian(packet.Bytes.AsSpan(2));
+                    uint typeHash = BinaryPrimitives.ReadUInt32BigEndian(packet.Bytes.AsSpan(12));
+                    bool isMonster = (entityId & 0xF8000000) == 0x08000000
+                        || player.Area.Monsters.ContainsKey(entityId)
+                        || player.Area.DormantMonsters.ContainsKey(entityId);
+                    if (!isMonster && typeHash != 0 && player.Connection.PreloadedObjectTypes.Add(typeHash))
+                    {
+                        player.Area.PreloadedObjectTypes.Add(typeHash);
+                        var preload = InstanceProtocol.PreloadObjectType(typeHash);
+                        bytes += preload.Length;
+                        packets.Add((preload, $"0x0023 preload object type 0x{typeHash:x8}", null));
+                    }
+                }
+            }
             foreach (var packet in records)
             {
                 bytes += packet.Bytes.Length;

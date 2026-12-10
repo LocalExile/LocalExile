@@ -1,3 +1,4 @@
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 
 // The area's monsters are its own (InstanceWorld): every connection in it reads and hits the same objects on the area's
@@ -299,12 +300,16 @@ public static partial class Game
     // failed-transfer hand-over (GameEvents.TransferResolved: a refused move leaves the player in the area it left).
     static readonly Action<Player> Join = JoinArea;
     static readonly Func<Player, byte, IReadOnlyList<(ushort Row, byte Level)>> PreloadTypes = InitialMonsterTypes;
+    static readonly Func<Player, byte, (IReadOnlyList<uint> ObjectTypes, IReadOnlyList<ushort> Mods)> PreloadArea = BuildAreaPreloads;
+    static readonly Func<Player, IReadOnlyList<(ushort Row, byte Slot, float Seconds)>> EnvOverrides = AreaEnvironments.SnapshotOverrides;
     static readonly Func<Player, PendingTransfer, ControlResponse, Task> Returning =
         (player, _, answer) => { if (!answer.Ok) ReturnToArea(player); return Task.CompletedTask; };
     public static IDisposable InstallJoining()
     {
         Volatile.Write(ref Program.Joining, Join);
         Volatile.Write(ref Program.PreloadMonsterTypes, PreloadTypes);
+        Volatile.Write(ref Program.AreaPreloads, PreloadArea);
+        Volatile.Write(ref Program.AreaEnvironmentOverrides, EnvOverrides);
         Volatile.Write(ref AreaLife.ReservedMana, ReservedManaOf);
         Volatile.Write(ref PetrifiedBlood.CeilingPctOf, RecoveryCeilingPctOf);
         Volatile.Write(ref AreaStats.Written, RelayWalk);
@@ -320,11 +325,70 @@ public static partial class Game
         {
             Interlocked.CompareExchange(ref Program.Joining, null, Join);
             Interlocked.CompareExchange(ref Program.PreloadMonsterTypes, null, PreloadTypes);
+            Interlocked.CompareExchange(ref Program.AreaPreloads, null, PreloadArea);
+            Interlocked.CompareExchange(ref Program.AreaEnvironmentOverrides, null, EnvOverrides);
             Interlocked.CompareExchange(ref AreaLife.ReservedMana, null, ReservedManaOf);
             Interlocked.CompareExchange(ref PetrifiedBlood.CeilingPctOf, null, RecoveryCeilingPctOf);
             Interlocked.CompareExchange(ref AreaStats.Written, null, RelayWalk);
             returning.Dispose();
         }
+    }
+
+    static readonly Lazy<(ushort Hash16, int Level)[]> SpawnableArchnemesisMods = new(LoadSpawnableArchnemesisMods);
+
+    static (ushort Hash16, int Level)[] LoadSpawnableArchnemesisMods()
+    {
+        if (!ClientTables.Has("ArchnemesisMods") || !ClientTables.Has("Mods")) return [];
+        var mods = ClientTables.Table("Mods");
+        var seen = new HashSet<ushort>();
+        var list = new List<(ushort Hash16, int Level)>();
+        foreach (var row in ClientTables.Table("ArchnemesisMods"))
+        {
+            int modRow = row.IntOrNull("Mod") ?? -1;
+            if (modRow < 0 || modRow >= mods.Count) continue;
+            var mod = mods[modRow];
+            if (mod.Int("Domain") != 3) continue;
+            int genType = mod.Int("GenerationType");
+            if (genType is not (1 or 2)) continue;
+            if (!mod.Ints("SpawnWeight_Values").Any(w => w > 0)) continue;
+            ushort hash16 = (ushort)mod.Int("HASH16");
+            if (seen.Add(hash16)) list.Add((hash16, mod.Int("Level")));
+        }
+        list.Sort((a, b) => a.Hash16.CompareTo(b.Hash16));
+        return [.. list];
+    }
+
+    static (IReadOnlyList<uint> ObjectTypes, IReadOnlyList<ushort> Mods) BuildAreaPreloads(Player player, byte areaLevel)
+    {
+        var objects = new List<uint>();
+        var seen = new HashSet<uint>();
+        void AddPath(string? path)
+        {
+            if (string.IsNullOrEmpty(path)) return;
+            uint h = InstanceEntities.ObjectTypeHash(path);
+            if (h != 0 && seen.Add(h)) objects.Add(h);
+        }
+        AddPath(SkillsFor(player).ClassFor(player.Character.ClassRow).ObjectType);
+        foreach (var (_, transition) in player.Layout.AreaTransitions) AddPath(transition.Type);
+        foreach (var (_, effect) in player.Layout.Effects) AddPath(effect.Type);
+        if (player.Layout.Waypoint is not null) AddPath(WaypointObject.MetadataPath);
+        bool town = InTown(player);
+        bool hideout = HideoutCatalog.ByArea(player.Layout.Hash) is not null;
+        if (!town) AddPath(MapPortalObject.MetadataPath);
+        if (!town && !hideout)
+        {
+            AddPath(WorldItemObject.MetadataPath);
+            AddPath(EffectObject.TypePath);
+        }
+        if (town || hideout) return (objects, []);
+        int effectiveLevel = areaLevel > 0 ? areaLevel
+            : MapRunOf(player) is { Area.Level: > 0 } run ? run.Area.Level
+            : Math.Max(1, InstancePacks(player)?.AreaLevel ?? 1);
+        var allMods = SpawnableArchnemesisMods.Value;
+        var mods = new List<ushort>(allMods.Length);
+        for (int i = 0; i < allMods.Length; i++)
+            if (allMods[i].Level <= effectiveLevel) mods.Add(allMods[i].Hash16);
+        return (objects, mods);
     }
 
     static IReadOnlyList<(ushort Row, byte Level)> InitialMonsterTypes(Player player, byte areaLevel)

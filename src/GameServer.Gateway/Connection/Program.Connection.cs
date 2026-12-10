@@ -13,6 +13,14 @@ public partial class Program
     /// <summary>Optional hook supplying the initial monster types to register via S→C 0x0020 (preload=0) immediately
     /// before S→C 0x001d AreaInstance, avoiding main-thread hitches when packs spawn.</summary>
     public static Func<Player, byte, IReadOnlyList<(ushort Row, byte Level)>>? PreloadMonsterTypes;
+    /// <summary>Optional hook supplying static object type hashes (v1) and ArchnemesisMods Mods.HASH16 rows (v4) to
+    /// preload in S→C 0x001d AreaInstance.</summary>
+    public static Func<Player, byte, (IReadOnlyList<uint> ObjectTypes, IReadOnlyList<ushort> Mods)>? AreaPreloads;
+    /// <summary>Optional hook supplying active area environment overrides (optc8) to include in S→C 0x001d AreaInstance
+    /// so active overrides survive area re-entry and party join.</summary>
+    public static Func<Player, IReadOnlyList<(ushort Row, byte Slot, float Seconds)>>? AreaEnvironmentOverrides;
+    /// <summary>Optional hook supplying per-sub-area/biome stat lists (s3, +0x138) for S→C 0x001d AreaInstance.</summary>
+    public static Func<Player, IReadOnlyList<IReadOnlyDictionary<uint, int>>>? AreaSubAreaStats;
 
     public static string CharacterName(Player player) => string.IsNullOrEmpty(player.Character.Name) ? "Exile" : player.Character.Name;
 
@@ -323,24 +331,58 @@ public partial class Program
                 var rules = GameEvents.AreaRulesets(player);
                 bool guildHideout = HideoutCatalog.ByArea(areaHash) is not null
                     && player.InstanceOwner?.StartsWith("guild:", StringComparison.OrdinalIgnoreCase) == true;
+                // Permanent achievement set 2 is present in every retail 0x001d so the shared achievements/league-upgrades
+                // tab stays enabled across all areas (merged with any module-supplied sets).
+                IReadOnlyList<byte> achievementSets = moduleHeader?.AchievementSets is { Count: > 0 } headerSets
+                    ? (headerSets.Contains((byte)2) ? headerSets : [.. headerSets, (byte)2])
+                    : [2];
+                var preloadObjects = new List<uint>();
+                var seenPreloadObjects = new HashSet<uint>();
+                foreach (uint hash in player.Area.PreloadedObjectTypes)
+                    if (hash != 0 && seenPreloadObjects.Add(hash))
+                    {
+                        preloadObjects.Add(hash);
+                        player.Connection.PreloadedObjectTypes.Add(hash);
+                    }
+                IReadOnlyList<ushort>? preloadMods = null;
+                if (Volatile.Read(ref AreaPreloads) is { } areaPreloadHook)
+                {
+                    var (extraObjects, mods) = areaPreloadHook(player, areaLevel);
+                    foreach (uint hash in extraObjects)
+                        if (hash != 0 && seenPreloadObjects.Add(hash))
+                        {
+                            preloadObjects.Add(hash);
+                            player.Area.PreloadedObjectTypes.Add(hash);
+                            player.Connection.PreloadedObjectTypes.Add(hash);
+                        }
+                    if (mods.Count > 0) preloadMods = mods;
+                }
+                var envOverrides = Volatile.Read(ref AreaEnvironmentOverrides)?.Invoke(player);
+                var subAreaStats = Volatile.Read(ref AreaSubAreaStats)?.Invoke(player);
                 var area = new AreaInstance(InstanceId: (uint)instanceId, AreaHash: areaHash, Seed: seed, Level: areaLevel,
                     Text: resolved.League ?? "", LeagueStats: InstanceEvents.Merge(areaStats, Logic.AreaLeagueStats(player)),
                     TerrainData: terrainData, B20: UnownedHideout(player, areaHash) ? AreaInstance.UnownedHideoutKind : (byte)0,
-                    AchievementSets: moduleHeader?.AchievementSets, B28: (byte)leagueCategory,
+                    AchievementSets: achievementSets, B28: (byte)leagueCategory,
                     GuildHideout: guildHideout,
                     ReturnAreaHash: player.ReturnAreaHash,
                     DisplayStats: preparedArea.AreaDisplayStats, Rulesets: rules.Rows, PreloadGroups: rules.PreloadGroups,
-                    HardMode: preparedArea.HardMode);
+                    HardMode: preparedArea.HardMode,
+                    PreloadObjectTypes: preloadObjects.Count > 0 ? preloadObjects : null,
+                    PreloadMods: preloadMods,
+                    EnvironmentOverrides: envOverrides is { Count: > 0 } ? envOverrides : null,
+                    SubAreaStats: subAreaStats is { Count: > 0 } ? subAreaStats : null);
                 // Register known area monster types (preload=0) immediately before S→C 0x001d, matching retail's
                 // 0x0011 → 0x0020 → 0x001d sequence so types are ready during area generation without spawn hitches.
+                // Dedupe locally (not against Area.MonsterTypes) so re-entering and party-joining clients receive all types.
                 var initialTypes = new List<(ushort Row, byte Level)>();
+                var seenMonsterTypes = new HashSet<(ushort Row, byte Level)>();
                 foreach (var (row, mLevel) in player.Area.MonsterTypes)
-                    if (player.MonsterTypes.Add((row, mLevel))) initialTypes.Add(((ushort)row, mLevel));
-                if (PreloadMonsterTypes is { } preloadHook)
+                    if (seenMonsterTypes.Add(((ushort)row, mLevel))) initialTypes.Add(((ushort)row, mLevel));
+                if (Volatile.Read(ref PreloadMonsterTypes) is { } preloadHook)
                     foreach (var (row, mLevel) in preloadHook(player, areaLevel))
                     {
                         player.Area.MonsterTypes.Add((row, mLevel));
-                        if (player.MonsterTypes.Add((row, mLevel))) initialTypes.Add((row, mLevel));
+                        if (seenMonsterTypes.Add((row, mLevel))) initialTypes.Add((row, mLevel));
                     }
                 await Send(remote, stream, ciphers, InstanceEntities.MonsterTypes(initialTypes, preload: 0),
                     $"0x0020 initial monster types ({initialTypes.Count}, preload=0)");

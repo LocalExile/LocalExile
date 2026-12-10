@@ -46,6 +46,8 @@ public sealed partial class Connection(Player player)
     // Personal stash tabs preloaded on area entry (0x00c0 sent without 0x00c8): need 0x00c8 before 0x00bf deposits
     // so the client binds an InventoryView listener and plays PlayItemDropSound.
     public readonly HashSet<int> StashTabsPreloadedOnly = [];
+    // Static object type hashes already preloaded on this connection (via S→C 0x001d v1 or S→C 0x0023).
+    public readonly HashSet<uint> PreloadedObjectTypes = [];
     // The area transitions created on this instance's client (ids), and those a script showed before their quest flag
     // (Game.TransitionShown).
     public HashSet<uint> ShownTransitions = [];

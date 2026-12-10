@@ -44,6 +44,9 @@ public sealed class GameArea(ulong seed)
     public readonly EmergeGround EmergeGround = new();
     /// <summary>The monster types the area's clients were told (S→C 0x20 "Id@level"; a create of the type needs it).</summary>
     public readonly HashSet<(int Row, byte Level)> MonsterTypes = [];
+    /// <summary>Static object type hashes preloaded for this instance (S→C 0x001d v1 and S→C 0x0023), preserved across
+    /// re-entry and party join so new entrants preload accumulated non-monster types during area load.</summary>
+    public readonly HashSet<uint> PreloadedObjectTypes = [];
     /// <summary>Active subsets of <see cref="Monsters"/> with running DoTs, recent ignites, or attacker slows so per-tick
     /// and per-hit checks run in O(active) instead of scanning every monster in the area.</summary>
     public readonly HashSet<uint> RecentlyIgnitedMonsters = [];

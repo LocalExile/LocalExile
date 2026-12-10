@@ -2998,9 +2998,15 @@ public static partial class Game
             var tradeTabs = player.Character.Ssf ? null : TradeStashOf(player).Records(null);
             bool secondSet = PlayerInventories.For(string.IsNullOrEmpty(name) ? "Exile" : name, ItemsFor(player)).WeaponSet == 1;
             bool ownHideout = OwnHideout(player);
+            bool hasOpenPortals = ownHideout && MapDevice.AtEntrance(layout.Hash, player.InstanceNumber) is { Left.Count: > 0 };
             uint lockerAffinities = PersonalStashOf(player).LockerAffinities;
             messages.Add(($"0x0021 enter area, {tabs.Count} stash tab(s), {tradeTabs?.Count ?? 0} trade tab(s), last {PersonalStashOf(player).LastTab}, weapon set {(secondSet ? 2 : 1)}, frame {FrameMs} ms{(ownHideout ? ", own hideout" : "")}{(lockerAffinities != 0 ? $", locker affinities 0x{lockerAffinities:x}" : "")}",
-                InstanceProtocol.EnterArea(tabs, secondSet, FrameMs, tradeTabs, ownHideout, lockerAffinities)));
+                InstanceProtocol.EnterArea(tabs, secondSet, FrameMs, tradeTabs, ownHideout, lockerAffinities,
+                    hideoutPermissions: InstanceProtocol.EnterAreaDefaultHideoutPermissions,
+                    hideoutEditable: ownHideout,
+                    paused: player.Paused,
+                    hasOpenPortals: hasOpenPortals,
+                    tailBits: InstanceProtocol.EnterAreaDefaultTailBits)));
             int partySize = Math.Max(1, player.PartySize);
             messages.Add(($"0x0231 party modifiers: {partySize} player(s)",
                 InstanceSocial.PartyModifiers((ushort)(100 + 100 * (partySize - 1)), (byte)partySize, 0)));

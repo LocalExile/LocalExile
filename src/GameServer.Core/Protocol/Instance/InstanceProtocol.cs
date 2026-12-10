@@ -13,7 +13,14 @@ namespace GameServer.Core.Protocol.Instance;
 /// </summary>
 public static class InstanceProtocol
 {
-    public const ushort TicketId = 0x0f, HelloId = 0x0e, StartEncryptionId = 0x11, AreaInstanceId = 0x1d, EnterAreaId = 0x21;
+    public const ushort TicketId = 0x0f, HelloId = 0x0e, StartEncryptionId = 0x11, AreaInstanceId = 0x1d, EnterAreaId = 0x21,
+        PreloadObjectTypeId = 0x23;
+
+    /// <summary>S→C 0x0023 (6 bytes, dispatcher case 0xc at 0x142151535): preloads a static object type by MurmurHash2
+    /// hash (<see cref="InstanceEntities.ObjectTypeHash"/>) via <c>GameObjectTypeRegister::Preload</c> (<c>0x141674420</c>)
+    /// before spawning new non-monster entities mid-instance.</summary>
+    public static byte[] PreloadObjectType(uint objectTypeHash) =>
+        new LoginWriter().U16(PreloadObjectTypeId).U32(objectTypeHash).ToArray();
 
     /// <summary>Length of the client's plaintext opening: 0x0F (2 + 4) followed by 0x0E (2 + 12 + 4 + 4 + 1 + 1).</summary>
     public const int OpeningLength = 30;
@@ -57,27 +64,41 @@ public static class InstanceProtocol
     /// to the session's +0xcd31 (the dispatcher's r13 is the session + 8, so its "[r13+0xcd29]"), as S→C 0xde does.
     /// Flag bit 2 is "this is my own hideout" (→ session +0xcd36); without it the Decorations panel never leaves
     /// "Loading…" (03-area-and-world.md §5).</remarks>
+    /// <summary>Default 3.29/3.30 EnterArea flags0 hideout permission bits: allow friends/guild/party (bits 3..5) and
+    /// default permission mode 0 (bit 6, instead of falling through to mode 3).</summary>
+    public const byte EnterAreaDefaultHideoutPermissions = 0x78;
+
+    /// <summary>Default 3.29/3.30 EnterArea trailing party/social flags byte (+0x7b = 1, +0x7c = 1, +0x7d = 0).</summary>
+    public const byte EnterAreaDefaultTailBits = 0x03;
+
     public static byte[] EnterArea(IReadOnlyList<InstanceStash.Tab>? stash = null, bool secondWeaponSet = false,
         byte frameMs = 0, IReadOnlyList<InstanceStash.Tab>? tradeStash = null, bool ownHideout = false,
-        uint lockerAffinities = 0)
+        uint lockerAffinities = 0, byte hideoutPermissions = 0, bool hideoutEditable = false,
+        bool paused = false, bool hasOpenPortals = false, byte tailBits = 0)
     {
         var w = new LoginWriter().U16(EnterAreaId);
         InstanceStash.WriteTabs(w, stash ?? []);
         InstanceStash.WriteTabs(w, tradeStash ?? []);
-        byte flags0 = (byte)((secondWeaponSet ? 0x01 : 0) | (ownHideout ? 0x04 : 0));
-        // 3.29.3d EnterArea (0x142153cc9..0x142153dd0): 24-bit flags hold the 7 league locker affinities:
-        // bit 12 -> 22 (Heist), bit 13 -> 23 (Expedition), bit 14 -> 24 (Sentinel), bit 16 -> 25 (Relic),
-        // bit 19 -> 26 (Necropolis), bit 21 -> 27 (Wombgift), bit 22 -> 28 (Chart).
+        // Bits 3..5 -> session +0xcd37..+0xcd39 (hideout visit permissions); bit 6 -> session +0xcd30 mode 0.
+        byte flags0 = (byte)((secondWeaponSet ? 0x01 : 0) | (ownHideout ? 0x04 : 0) | (hideoutPermissions & 0xf8));
+        // 3.29.3c/d EnterArea (0x142150ae0 case 10):
+        // bit 9 -> session +0xcd3a (own hideout decorations ready);
+        // bits 10..11 -> world->vt[+0x1d8](bit10, bit11) (pause state, only set when actually paused);
+        // bits 12..14, 16, 19, 21..22 -> 7 league locker affinities (Heist, Expedition, Sentinel, Relic, Necropolis, Wombgift, Chart);
+        // bit 18 -> session +0xe170 (hideout has open map portals).
         byte flags1 = (byte)(
-            ((lockerAffinities & (1u << InstanceStash.HeistLockerAffinity)) != 0 ? 0x10 : 0)
+            (hideoutEditable ? 0x02 : 0)
+            | (paused ? 0x0c : 0)
+            | ((lockerAffinities & (1u << InstanceStash.HeistLockerAffinity)) != 0 ? 0x10 : 0)
             | ((lockerAffinities & (1u << InstanceStash.ExpeditionLockerAffinity)) != 0 ? 0x20 : 0)
             | ((lockerAffinities & (1u << InstanceStash.SentinelLockerAffinity)) != 0 ? 0x40 : 0));
         byte flags2 = (byte)(
             ((lockerAffinities & (1u << InstanceStash.RelicLockerAffinity)) != 0 ? 0x01 : 0)
+            | (hasOpenPortals ? 0x04 : 0)
             | ((lockerAffinities & (1u << InstanceStash.NecropolisLockerAffinity)) != 0 ? 0x08 : 0)
             | ((lockerAffinities & (1u << InstanceStash.BrequelLockerAffinity)) != 0 ? 0x20 : 0)
             | ((lockerAffinities & (1u << InstanceStash.DeepwaterLockerAffinity)) != 0 ? 0x40 : 0));
-        return w.U16(0).WStr("").Bytes([flags0, flags1, flags2]).U8(frameMs).U8(0).ToArray();
+        return w.U16(0).WStr("").Bytes([flags0, flags1, flags2]).U8(frameMs).U8((byte)(tailBits & 0x07)).ToArray();
     }
 
     /// <summary>C→S 0xdd (3 bytes, built by 0x14216faa0): swap the weapon set. u8: the set wanted (1 the second, 0 the
@@ -1505,7 +1526,10 @@ public sealed record AreaInstance(uint InstanceId, ushort AreaHash, uint Seed, b
     IReadOnlyDictionary<uint, int>? LeagueStats = null, byte[]? TerrainData = null,
     IReadOnlyList<byte>? AchievementSets = null, bool GuildHideout = false, ushort? ReturnAreaHash = null,
     IReadOnlyDictionary<uint, int>? DisplayStats = null, IReadOnlyList<byte>? Rulesets = null,
-    IReadOnlyList<byte>? PreloadGroups = null, bool HardMode = false)
+    IReadOnlyList<byte>? PreloadGroups = null, bool HardMode = false,
+    IReadOnlyList<uint>? PreloadObjectTypes = null, IReadOnlyList<ushort>? PreloadMods = null,
+    IReadOnlyList<(ushort Row, byte Slot, float Seconds)>? EnvironmentOverrides = null,
+    IReadOnlyList<IReadOnlyDictionary<uint, int>>? SubAreaStats = null)
 {
     /// <summary>B20 of a hideout that is not the player's own. The dispatcher (case 6, 0x1421510e4) copies B20 to session
     /// +0xcf38; the HUD (0x140dba5d0) shows "Leave Hideout" (ClientStrings2 HUDLeaveUnownedHideoutButtonLabel,
@@ -1515,20 +1539,24 @@ public sealed record AreaInstance(uint InstanceId, ushort AreaHash, uint Seed, b
 
     public byte[] Encode()
     {
-        bool hasStats = LeagueStats is { Count: > 0 } || DisplayStats is { Count: > 0 };
+        bool hasStats = LeagueStats is { Count: > 0 } || DisplayStats is { Count: > 0 } || SubAreaStats is { Count: > 0 };
         bool hasReturnArea = ReturnAreaHash is > 0;
         bool hasRulesets = Rulesets is { Count: > 0 };
+        bool hasEnvs = EnvironmentOverrides is { Count: > 0 };
         var writer = new LoginWriter()
             .U16(InstanceProtocol.AreaInstanceId).U32(InstanceId).U16(AreaHash).WStr(Text).U32(Seed)
             .U8(B1e).U8(B20).U8(B1f).U8(B24)
             .Bytes([
                 (byte)((hasStats ? 0x40 : 0) | (hasReturnArea ? 0x08 : 0)),
-                (byte)((hasRulesets ? 1 : 0) | (TerrainData is null ? 0 : 4) | (HardMode ? 0x40 : 0) | (GuildHideout ? 0x80 : 0)),
+                (byte)((hasRulesets ? 1 : 0) | (hasEnvs ? 2 : 0) | (TerrainData is null ? 0 : 4) | (HardMode ? 0x40 : 0) | (GuildHideout ? 0x80 : 0)),
                 0,
             ])
             .U8(Level).U8(B1d).U8(B28);
         if (hasReturnArea) writer.U16(ReturnAreaHash!.Value);
-        writer.U16(0); // vec16<u32> +0x68
+        // +0x68 (v1): vec16<u32 BE> static object type hashes passed to GameObjectTypeRegister::Preload (0x1416547b0).
+        if (PreloadObjectTypes is { Count: > ushort.MaxValue }) throw new ArgumentOutOfRangeException(nameof(PreloadObjectTypes));
+        writer.U16((ushort)(PreloadObjectTypes?.Count ?? 0));
+        foreach (uint hash in PreloadObjectTypes ?? []) writer.U32(hash);
         if (PreloadGroups is { Count: > ushort.MaxValue }) throw new ArgumentOutOfRangeException(nameof(PreloadGroups));
         writer.U16((ushort)(PreloadGroups?.Count ?? 0));
         foreach (byte row in PreloadGroups ?? [])
@@ -1541,12 +1569,26 @@ public sealed record AreaInstance(uint InstanceId, ushort AreaHash, uint Seed, b
         if (AchievementSets is { Count: > byte.MaxValue }) throw new ArgumentOutOfRangeException(nameof(AchievementSets));
         writer.U8((byte)(AchievementSets?.Count ?? 0));
         foreach (byte set in AchievementSets ?? []) writer.U8(set);
-        writer.U16(0); // vec16<u16> +0xe0
+        // +0xe0 (v4): vec16<u16 BE> Mods.HASH16 values looked up in ArchnemesisMods.dat during area load (0x1416547b0).
+        if (PreloadMods is { Count: > ushort.MaxValue }) throw new ArgumentOutOfRangeException(nameof(PreloadMods));
+        writer.U16((ushort)(PreloadMods?.Count ?? 0));
+        foreach (ushort modHash in PreloadMods ?? []) writer.U16(modHash);
         if (hasRulesets)
         {
             if (Rulesets!.Count > byte.MaxValue) throw new ArgumentOutOfRangeException(nameof(Rulesets));
             writer.U8((byte)Rulesets.Count);
             foreach (byte row in Rulesets) writer.U8(row);
+        }
+        if (hasEnvs)
+        {
+            if (EnvironmentOverrides!.Count > byte.MaxValue) throw new ArgumentOutOfRangeException(nameof(EnvironmentOverrides));
+            writer.U8((byte)EnvironmentOverrides.Count);
+            Span<byte> secs = stackalloc byte[4];
+            foreach (var (row, slot, seconds) in EnvironmentOverrides)
+            {
+                BinaryPrimitives.WriteSingleBigEndian(secs, seconds);
+                writer.U16(row).U8(slot).Bytes(secs);
+            }
         }
         if (hasStats)
         {
@@ -1564,7 +1606,18 @@ public sealed record AreaInstance(uint InstanceId, ushort AreaHash, uint Seed, b
                 InstanceProtocol.CompactUInt(writer, key);
                 InstanceProtocol.CompactInt(writer, value);
             }
-            writer.U8(0); // third list (+0x138), u8 count, no entries
+            // +0x138 (s3): u8 count of per-sub-area/biome stat lists (0x142147f10).
+            if (SubAreaStats is { Count: > byte.MaxValue }) throw new ArgumentOutOfRangeException(nameof(SubAreaStats));
+            writer.U8((byte)(SubAreaStats?.Count ?? 0));
+            foreach (var list in SubAreaStats ?? [])
+            {
+                InstanceProtocol.CompactUInt(writer, (uint)list.Count);
+                foreach (var (key, value) in list.OrderBy(p => p.Key))
+                {
+                    InstanceProtocol.CompactUInt(writer, key);
+                    InstanceProtocol.CompactInt(writer, value);
+                }
+            }
         }
         if (TerrainData is { } terrain)
         {
