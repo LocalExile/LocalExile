@@ -19,9 +19,16 @@ public static class StrikeTargets
     public static int SpiritStrikes(Func<uint, int> stat, bool strike, bool vaal, bool melee) =>
         stat(Stat.NoSpiritStrikes) != 0 || !melee || !strike || vaal ? 0 : Math.Max(0, stat(Stat.MeleeAttackNumberOfSpiritStrikes));
 
+    static readonly string[] RangeInputs = ["extra_distance_pct"];
+
     /// <summary>The scan radius in cells: (100 + <c>extra_target_targeting_distance_+%</c>) / 100 × 30, truncated
     /// (<c>0x141c9d7c0</c>, f32 arithmetic): 30, or 45 with Ancestral Reach's 50%.</summary>
-    public static int Range(int extraDistancePct) => (int)((extraDistancePct + 100) / 100f * 30f);
+    public static int Range(int extraDistancePct)
+    {
+        int code = (int)((extraDistancePct + 100) / 100f * 30f);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.OfDouble("strike_target_range", code, RangeInputs, [extraDistancePct]), int.MinValue, int.MaxValue);
+    }
 
     public readonly record struct Candidate(uint Id, (int X, int Y) At, int Size);
 

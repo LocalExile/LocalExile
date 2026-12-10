@@ -28,9 +28,16 @@ public sealed class RecentEnemyHits
         Changed?.Invoke();
     }
 
+    static readonly string[] ChanceInputs = ["count", "per_hit", "generic"],
+        DoubledInputs = ["armour", "doubled"];
+
     // The 30% cap applies to the per-hit contribution, before adding the independent generic chance.
-    public static int Chance(int count, int perHit, int generic) =>
-        (int)Math.Clamp((long)generic + Math.Min(30L, (long)Math.Max(0, count) * perHit), 0, 100);
+    public static int Chance(int count, int perHit, int generic)
+    {
+        int code = (int)Math.Clamp((long)generic + Math.Min(30L, (long)Math.Max(0, count) * perHit), 0, 100);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("recent_hits_double_armour_chance", code, ChanceInputs, [count, perHit, generic]), 0, 100);
+    }
 
     public readonly record struct Decision(int EffectiveArmour, int Chance, bool Doubled);
 
@@ -41,6 +48,9 @@ public sealed class RecentEnemyHits
         armour = Math.Max(0, armour);
         chance = Math.Clamp(chance, 0, 100);
         bool doubled = relevant && armour > 0 && chance > 0 && random.Next(100) < chance;
-        return new((int)Math.Min(int.MaxValue, (long)armour * (doubled ? 2 : 1)), chance, doubled);
+        int code = (int)Math.Min(int.MaxValue, (long)armour * (doubled ? 2 : 1));
+        int effective = !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("recent_hits_doubled_armour", code, DoubledInputs, [armour, doubled ? 1 : 0]), 0, int.MaxValue);
+        return new(effective, chance, doubled);
     }
 }

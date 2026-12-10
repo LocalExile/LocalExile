@@ -11,11 +11,23 @@ public static class ItemDefences
             || FireResistance != 0 || ColdResistance != 0 || LightningResistance != 0;
     }
 
+    static readonly string[] QualityInputs = ["quality", "plus_quality", "no_defences"],
+        StepsInputs = ["effective_quality"],
+        WardBasisInputs = ["ward_min", "ward_max", "roll"],
+        RatingInputs = ["basis", "added", "increased", "quality"];
+
+    internal static long AltQualitySteps(int quality, int plusQuality)
+    {
+        long q = Math.Max(0L, (long)quality + plusQuality);
+        long code = q < 2 ? 0 : q / 2;
+        return !Quantities.HasOverrides ? code
+            : (long)Math.Clamp(Quantities.Of("item_alt_quality_steps", code, StepsInputs, [q]), 0, long.MaxValue);
+    }
+
     internal static AltQualityBonus AltQuality(Item item, ModCatalog mods)
     {
-        long q = Math.Max(0L, (long)item.Quality + ItemModStats.LocalValue(item, mods, Stat.LocalItemQualityPlus));
-        if (q < 2) return default;
-        long steps = q / 2;
+        long steps = AltQualitySteps(item.Quality, ItemModStats.LocalValue(item, mods, Stat.LocalItemQualityPlus));
+        if (steps <= 0) return default;
         return new(
             Life: ActorScale.Saturate((long)ItemModStats.LocalValue(item, mods, Stat.LocalMaximumLifePer2PctQuality) * steps),
             Mana: ActorScale.Saturate((long)ItemModStats.LocalValue(item, mods, Stat.LocalMaximumManaPer2PctQuality) * steps),
@@ -31,18 +43,39 @@ public static class ItemDefences
         ModCatalog mods, byte? baseRoll = null) =>
         CalculateLocal(defences.AtRoll(baseRoll ?? item.DefenceBaseRoll), ItemModStats.Local(item, mods), item.Quality);
 
+    internal static long EffectiveQuality(int itemQuality, long plusQuality, bool noDefences)
+    {
+        long code = noDefences ? 0 : Math.Max(0L, (long)itemQuality + plusQuality);
+        return !Quantities.HasOverrides ? code
+            : (long)Math.Clamp(Quantities.Of("item_defence_effective_quality", code, QualityInputs, [itemQuality, plusQuality, noDefences ? 1 : 0]), 0, long.MaxValue);
+    }
+
+    internal static long WardBasis(int wardMin, int wardMax, int roll)
+    {
+        long code = wardMin + (((long)wardMax - wardMin) * roll + 15) / 31;
+        return !Quantities.HasOverrides ? code
+            : (long)Quantities.Of("item_defence_ward_basis", code, WardBasisInputs, [wardMin, wardMax, roll]);
+    }
+
+    internal static int Rating(long basis, long added, long increased, long quality)
+    {
+        float factor = Math.Max(0f, 1f + increased * 0.01f) * (1f + quality * 0.01f);
+        float value = Math.Max(0L, basis + added) * factor + 0.5f;
+        int code = value >= int.MaxValue ? int.MaxValue : (int)value;
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.OfDouble("item_defence_rating", code, RatingInputs, [basis, added, increased, quality]), 0, int.MaxValue);
+    }
+
     public static int Ward(Item item, ItemCatalog.BaseDefences defences, ModCatalog mods, byte? baseRoll = null)
     {
         int roll = baseRoll ?? item.DefenceBaseRoll;
         if (roll > Item.SpecialDefenceBaseRoll) throw new ArgumentOutOfRangeException(nameof(baseRoll));
         if (roll == Item.SpecialDefenceBaseRoll) roll = 0;
-        long basis = defences.WardMin + (((long)defences.WardMax - defences.WardMin) * roll + 15) / 31;
+        long basis = WardBasis(defences.WardMin, defences.WardMax, roll);
         var local = ItemModStats.Local(item, mods);
-        long quality = local.GetValueOrDefault(Stat.LocalQualityDoesNotIncreaseDefences) != 0 ? 0
-            : Math.Max(0L, (long)item.Quality + local.GetValueOrDefault(Stat.LocalItemQualityPlus));
-        float factor = Math.Max(0f, 1f + local.GetValueOrDefault(Stat.LocalWardPlusPct) * 0.01f) * (1f + quality * 0.01f);
-        float value = Math.Max(0L, basis + local.GetValueOrDefault(Stat.LocalWard)) * factor + 0.5f;
-        return value >= int.MaxValue ? int.MaxValue : (int)value;
+        long quality = EffectiveQuality(item.Quality, local.GetValueOrDefault(Stat.LocalItemQualityPlus),
+            local.GetValueOrDefault(Stat.LocalQualityDoesNotIncreaseDefences) != 0);
+        return Rating(basis, local.GetValueOrDefault(Stat.LocalWard), local.GetValueOrDefault(Stat.LocalWardPlusPct), quality);
     }
 
     /// <summary>Local defences from an already resolved modifier map, using the minimum base roll.</summary>
@@ -54,27 +87,18 @@ public static class ItemDefences
         (int Armour, int Evasion, int EnergyShield) basis, IReadOnlyDictionary<uint, int> local, int itemQuality)
     {
         long Get(uint name) => local.GetValueOrDefault(name);
-        long quality = Get(Stat.LocalQualityDoesNotIncreaseDefences) != 0 ? 0
-            : Math.Max(0L, (long)itemQuality + Get(Stat.LocalItemQualityPlus));
-        int Rating(int basis, long added, long increased)
-        {
-            // Native getters multiply the two single-precision factors first, then the base, add 0.5f
-            // and truncate. Decimal rounding changes real tooltip results (e.g. 150 * 2.37f -> 355).
-            float factor = Math.Max(0f, 1f + increased * 0.01f) * (1f + quality * 0.01f);
-            float value = Math.Max(0L, basis + added) * factor + 0.5f;
-            return value >= int.MaxValue ? int.MaxValue : (int)value;
-        }
+        long quality = EffectiveQuality(itemQuality, Get(Stat.LocalItemQualityPlus), Get(Stat.LocalQualityDoesNotIncreaseDefences) != 0);
         long shared = Get(Stat.LocalArmourAndEvasionPlusPct) + Get(Stat.LocalArmourAndEvasionAndEnergyShieldPlusPct);
         int armour = Rating(basis.Armour, Get(Stat.LocalBasePhysicalDamageReductionRating),
-            Get(Stat.LocalPhysicalDamageReductionRatingPlusPct) + Get(Stat.LocalArmourAndEnergyShieldPlusPct) + shared);
+            Get(Stat.LocalPhysicalDamageReductionRatingPlusPct) + Get(Stat.LocalArmourAndEnergyShieldPlusPct) + shared, quality);
         int evasion = Rating(basis.Evasion, Get(Stat.LocalBaseEvasionRating) + Get(Stat.LocalEvasionRatingAndEnergyShield),
-            Get(Stat.LocalEvasionRatingPlusPct) + Get(Stat.LocalEvasionAndEnergyShieldPlusPct) + shared);
+            Get(Stat.LocalEvasionRatingPlusPct) + Get(Stat.LocalEvasionAndEnergyShieldPlusPct) + shared, quality);
         // Native 3.29.3c ES getter 0x1424b5f00: either prohibition wins over base, flat mods, increases and quality.
         int energyShield = Get(Stat.LocalNoEnergyShield) != 0
             || Get(Stat.LocalUniqueTabulaRasaNoRequirementOrEnergyShield) != 0 ? 0
             : Rating(basis.EnergyShield, Get(Stat.LocalEnergyShield) + Get(Stat.LocalEvasionRatingAndEnergyShield),
                 Get(Stat.LocalEnergyShieldPlusPct) + Get(Stat.LocalArmourAndEnergyShieldPlusPct)
-                + Get(Stat.LocalEvasionAndEnergyShieldPlusPct) + Get(Stat.LocalArmourAndEvasionAndEnergyShieldPlusPct));
+                + Get(Stat.LocalEvasionAndEnergyShieldPlusPct) + Get(Stat.LocalArmourAndEvasionAndEnergyShieldPlusPct), quality);
         return (armour, evasion, energyShield);
     }
 }

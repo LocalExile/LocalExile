@@ -31,12 +31,18 @@ public static class RageStats
         return Inputs(get) with { NonDelayingRegenerationPerMinute = ManaRegenerationPerMinute(player, get) };
     }
 
+    static readonly string[] ManaRegenInputs = ["gross_mana_per_min", "divisor"],
+        AttackDamageInputs = ["percent"];
+
     internal static double ManaRegenerationPerMinute(Player player, Func<uint, int> get)
     {
         int divisor = get(Stat.Regenerate1RagePerXManaRegeneration);
         if (divisor <= 0 || get(Stat.MapPlayersNoRegenerationIncludingEs) != 0 || get(Stat.CannotLeechOrRegenerateMana) != 0)
             return 0;
-        return Math.Max(0, PanelStats.GrossManaRegenerationPerMinute(get, player.Pools.Mana) / divisor);
+        double gross = PanelStats.GrossManaRegenerationPerMinute(get, player.Pools.Mana);
+        double code = Math.Max(0, gross / divisor);
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("rage_mana_regen_scaled", code, ManaRegenInputs, [gross, divisor]);
     }
 
     /// <summary>
@@ -68,6 +74,8 @@ public static class RageStats
         int percent = get(Stat.AttackDamagePlusPctFinalFromRage);
         if (percent == 0) return hit;
         double numerator = Math.Max(0, 100.0 + percent);
+        if (Quantities.HasOverrides)
+            numerator = Quantities.OfDouble("rage_attack_damage_numerator", numerator, AttackDamageInputs, [percent]);
         if (numerator == 0) return DamagePacket.Empty;
         return hit.Select((_, range) => new(range.Min * numerator / 100.0, range.Max * numerator / 100.0));
     }

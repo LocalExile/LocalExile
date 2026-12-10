@@ -75,12 +75,18 @@ public sealed class RuleAilments
             return instances.Exists(e => e.Kind == kind && e.Source == source && e.From <= now && now < e.Until);
     }
 
+    static readonly string[] DurationInputs = ["seconds", "rate"],
+        RateInputs = ["rate"];
+
     public Instance? Add(int kind, double now, double seconds, double magnitude, bool allowsExtraInstance = false, uint source = 0)
     {
         if (!(magnitude > 0) || !(seconds > 0) || double.IsNaN(now)) return null;
         lock (instances)
         {
-            var added = new Instance(kind, now, now + seconds / expiryRate, magnitude) { AllowsExtraInstance = allowsExtraInstance, Source = source };
+            double duration = seconds / expiryRate;
+            if (Quantities.HasOverrides)
+                duration = Quantities.OfDouble("rule_ailment_duration", duration, DurationInputs, [seconds, expiryRate]);
+            var added = new Instance(kind, now, now + duration, magnitude) { AllowsExtraInstance = allowsExtraInstance, Source = source };
             instances.RemoveAll(e => e.Until <= now || !e.AllowsExtraInstance && !allowsExtraInstance
                 && e.Kind == kind && e.Source == source && e.Magnitude <= magnitude && e.Until <= added.Until);
             instances.Add(added);
@@ -120,10 +126,12 @@ public sealed class RuleAilments
     {
         lock (instances)
         {
-            rate = Math.Max(.25, rate);
+            double clamped = Math.Max(.25, rate);
+            if (Quantities.HasOverrides)
+                clamped = Math.Max(.25, Quantities.OfDouble("rule_ailment_expiry_rate", clamped, RateInputs, [rate]));
             for (int i = 0; i < instances.Count; i++)
-                instances[i] = instances[i] with { Until = RecipientEffectTime.RetimedDeadline(instances[i].Until, now, expiryRate, rate) };
-            expiryRate = rate;
+                instances[i] = instances[i] with { Until = RecipientEffectTime.RetimedDeadline(instances[i].Until, now, expiryRate, clamped) };
+            expiryRate = clamped;
         }
     }
 

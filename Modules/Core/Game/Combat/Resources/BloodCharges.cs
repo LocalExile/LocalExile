@@ -24,9 +24,17 @@ public static class BloodCharges
     /// <summary>Whether a skill uses Blood Charges: it has the per-charge damage stat (Reap, Vaal Reap).</summary>
     public static bool Uses(Func<uint, int> own) => own(DamagePerCharge) != 0;
 
+    static readonly string[] MoreInputs = ["per_charge", "held"],
+        SettleInputs = ["held", "kills", "survivors", "maximum"];
+
     /// <summary>The more multiplier of <paramref name="held"/> charges at <paramref name="perCharge"/> percent each: one
     /// multiplier of value × charges (PoB's Multiplier tag), not compounded, never below zero.</summary>
-    public static double More(int perCharge, int held) => Math.Max(0, 100 + (long)perCharge * Math.Max(0, held)) / 100.0;
+    public static double More(int perCharge, int held)
+    {
+        double code = Math.Max(0, 100 + (long)perCharge * Math.Max(0, held)) / 100.0;
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("blood_charge_more", code, MoreInputs, [perCharge, held]);
+    }
 
     /// <summary>The charges after a use of the skill: one fewer per enemy its hit killed (<paramref name="kills"/>), or
     /// one more when all hit enemies survived (<paramref name="survivors"/>), within 0 and <paramref name="maximum"/>.</summary>
@@ -34,6 +42,8 @@ public static class BloodCharges
     {
         int after = Math.Max(0, held - Math.Max(0, kills));
         if (kills == 0 && survivors > 0) after++;
-        return Math.Clamp(after, 0, Math.Max(0, maximum));
+        int code = Math.Clamp(after, 0, Math.Max(0, maximum));
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("blood_charge_settle", code, SettleInputs, [held, kills, survivors, maximum]), 0, Math.Max(0, maximum));
     }
 }

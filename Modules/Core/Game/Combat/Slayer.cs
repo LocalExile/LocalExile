@@ -33,21 +33,40 @@ public static class Slayer
     // values in 0x1c1), CancelOnDeath. Headsman was once called Bane of Legends.
     const ushort MovementBuffRow = 1341, AttackSpeedBuffRow = 1342;
 
+    static readonly string[] NearbyInputs = ["per_enemy", "nearby"],
+        KillAreaInputs = ["per_kill", "killed"],
+        UpToCapInputs = ["count", "per_unit", "cap"],
+        DamageMoreInputs = ["is_unique", "unique_more", "has_killed", "kill_more"];
+
     /// <summary>Overwhelm's crit multiplier: +X per nearby enemy, the product capped at +100 (client 0x14276e1f0:
     /// <c>min(100, S[26a6] × S[18a1])</c>, no lower bound).</summary>
-    public static long CritMultiplierFromNearby(Func<uint, int> get) =>
-        Math.Min(100, (long)get(CritPerNearbyEnemy) * get(NearbyEnemies));
+    public static long CritMultiplierFromNearby(Func<uint, int> get)
+    {
+        int perEnemy = get(CritPerNearbyEnemy), nearby = get(NearbyEnemies);
+        long code = Math.Min(100, (long)perEnemy * nearby);
+        return !Quantities.HasOverrides ? code
+            : (long)Quantities.Of("slayer_crit_from_nearby", code, NearbyInputs, [perEnemy, nearby]);
+    }
 
     /// <summary>Impact's increased area: X per enemy killed recently, the product capped at 50 (client 0x14274c820,
     /// RE area-increased-terms §4: <c>min(50, S[26a2] × S[1f22])</c>).</summary>
-    public static long AreaFromKills(Func<uint, int> get) =>
-        Math.Min(50, (long)get(AreaPerEnemyKilled) * get(EnemiesKilledRecently));
+    public static long AreaFromKills(Func<uint, int> get)
+    {
+        int perKill = get(AreaPerEnemyKilled), killed = get(EnemiesKilledRecently);
+        long code = Math.Min(50, (long)perKill * killed);
+        return !Quantities.HasOverrides ? code
+            : (long)Quantities.Of("slayer_area_from_kills", code, KillAreaInputs, [perKill, killed]);
+    }
 
     /// <summary>A count stopped where the capped product above stops changing (10 enemies at +10 per enemy, 10 kills at
     /// 5% per kill). The tick compares these to decide a resend; the counts it sends stay uncapped, as other stats read
     /// them with their own caps (the client reads number_of_nearby_enemies in about ten calculators).</summary>
-    public static int UpToCap(int count, int perUnit, int cap) =>
-        perUnit > 0 ? Math.Min(count, (cap + perUnit - 1) / perUnit) : count;
+    public static int UpToCap(int count, int perUnit, int cap)
+    {
+        int code = perUnit > 0 ? Math.Min(count, (cap + perUnit - 1) / perUnit) : count;
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("slayer_up_to_cap", code, UpToCapInputs, [count, perUnit, cap]), int.MinValue, int.MaxValue);
+    }
 
     /// <summary>Whether moving between two enemy counts changes any of the player's nearby bonuses.</summary>
     internal static bool NearbyEffectsChanged(int before, int after, int critPerEnemy, IReadOnlyDictionary<uint, int> stats)
@@ -80,9 +99,15 @@ public static class Slayer
         [Stat.AreaOfEffectPlusPctPerEnemyKilledRecently, Stat.AreaOfEffectPlusPctPerEnemyKilledRecentlyUpTo25Pct];
 
     /// <summary>Bane of Legends' two more multipliers on one hit, against a unique target or not.</summary>
-    public static double DamageMore(Func<uint, int> get, bool uniqueTarget) =>
-        (uniqueTarget ? Math.Max(0, 1 + get(MoreVsUnique) / 100.0) : 1)
-        * (get(HaveKilledRecently) != 0 ? Math.Max(0, 1 + get(MoreIfKilledRecently) / 100.0) : 1);
+    public static double DamageMore(Func<uint, int> get, bool uniqueTarget)
+    {
+        int isUnique = uniqueTarget ? 1 : 0, uniqueMore = get(MoreVsUnique),
+            hasKilled = get(HaveKilledRecently) != 0 ? 1 : 0, killMore = get(MoreIfKilledRecently);
+        double code = (isUnique != 0 ? Math.Max(0, 1 + uniqueMore / 100.0) : 1)
+            * (hasKilled != 0 ? Math.Max(0, 1 + killMore / 100.0) : 1);
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("slayer_damage_more", code, DamageMoreInputs, [isUnique, uniqueMore, hasKilled, killMore]);
+    }
 
     public sealed class State
     {
