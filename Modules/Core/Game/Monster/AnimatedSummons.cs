@@ -107,9 +107,23 @@ public static partial class Game
     static bool SpiritGuardsAnimatedWeapon(GolemState.Golem fighter) =>
         fighter.Definition.Id == "AnimateWeapon" && fighter.Weapon is { Melee: false };
 
-    static IReadOnlyList<VisibleItem> SummonLooks(GolemState.Golem fighter) => fighter.Equipment
-        .Where(p => SummonVisibleSlots.ContainsKey(p.Key)).Select(p => (Slot: SummonVisibleSlots[p.Key], Look: LookOf(p.Value)))
-        .Where(p => p.Look is not null).Select(p => p.Look! with { Slot = p.Slot }).ToArray();
+    static IReadOnlyList<VisibleItem> SummonLooks(Player player, GolemState.Golem fighter)
+    {
+        var items = ItemsFor(player);
+        var looks = new List<VisibleItem>();
+        foreach (var (row, item) in fighter.Equipment)
+        {
+            if (!SummonVisibleSlots.TryGetValue(row, out byte slot) || LookOf(item) is not { } look) continue;
+            looks.Add(look with
+            {
+                Slot = slot,
+                VisualIdentity = items.IsVisual(item.VisualIdentity) ? item.VisualIdentity : look.VisualIdentity,
+                SkinVisual = item.SkinTransferSource is { } donor && items.IsVisual(donor.VisualIdentity)
+                    ? donor.VisualIdentity : look.SkinVisual,
+            });
+        }
+        return looks;
+    }
     static readonly IReadOnlyDictionary<byte, byte> SummonVisibleSlots = new Dictionary<byte, byte>
         { [1] = 2, [2] = 0, [3] = 1, [4] = 4, [5] = 11, [6] = 8, [7] = 9, [8] = 5, [9] = 6, [10] = 10 };
 
@@ -125,6 +139,9 @@ public static partial class Game
         var centres = enemies.Where(e => Dist(origin, e.At) <= range + LivingCollision.Size(e.Monster))
             .OrderByDescending(e => e.Id == action.Target).ThenBy(e => Dist(e.At, action.Aim)).ThenBy(e => e.Id)
             .Take(count).Select(e => e.At).ToArray();
+        // The client's minion action does not create the lightning impact on its own.
+        foreach (var centre in centres.Length > 0 ? centres : [action.Aim])
+            PresentAreaImpact(player, SmiteArt(0).Strike, origin, centre, ability.Radius);
         foreach (var enemy in enemies)
             if (centres.Any(centre => Dist(centre, enemy.At) <= ability.Radius + LivingCollision.Size(enemy.Monster)))
                 GolemHitLocked(player, guardian, ability, enemy.Id, enemy.Monster, now);
