@@ -762,9 +762,12 @@ public static partial class Game
             if (golem.Definition.Kind == "HolyArmament") range += Own(Stat.MinionMeleeRangePlus);
             if (effect == 9638) range = Math.Max(range, Raw(Stat.SmiteLightningTargetRange));
             if (id.Contains("Whirling", StringComparison.Ordinal) || id.Contains("Cyclone", StringComparison.Ordinal) || id.Contains("Leap", StringComparison.Ordinal)) range = 45;
+            bool dominanceSunder = AscendedDominanceSunder(effect);
+            if (dominanceSunder) range = DominanceSunderLength;
             double radius = Raw(Stat.ActiveSkillBaseAreaOfEffectRadius);
             if (radius <= 0) radius = SpectreChargeRoar(golem, effect) is not null ? 60
-                : id.Contains("Slam", StringComparison.Ordinal) ? 15 : 10;
+                : dominanceSunder || id.Contains("Slam", StringComparison.Ordinal) ? 15 : 10;
+            if (dominanceSunder) radius += Raw(Stat.ActiveSkillBaseRadiusPlus);
             int areaIncrease = mods[Stat.BaseSkillAreaOfEffectPlusPct] + Raw(Stat.BaseSkillAreaOfEffectPlusPct);
             if (zombieSlam) areaIncrease += Own(Stat.ZombieSlamAreaOfEffectPlusPct);
             radius *= Math.Max(0, 1 + Raw(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100d)
@@ -774,6 +777,8 @@ public static partial class Game
                 radius *= SkillArea.RadiusMultiplier(mods[Stat.SupportConcentratedEffectSkillAreaOfEffectPlusPctFinal]);
             ushort skill = (ushort)(0x4000 + index);
             var contact = projectile is null ? null : MonsterReleaseFor(player, variety, effect, level, projectile);
+            double? contactFraction = dominanceSunder
+                ? catalog.MonsterContact(variety.Id, "GroundSlam", 0xffff)?.ContactFraction : contact?.Fraction;
             var attack = new MonsterAttack(skill, seconds, range, damage)
             {
                 Spell = spell,
@@ -794,7 +799,7 @@ public static partial class Game
                     + Own(Stat.HolyRelicCooldownRecoveryPlusPct);
             double cd = catalog.CooldownMs(effect, skillLevel) / 1000.0 / Math.Max(.01, 1 + cooldownRecovery / 100.0);
             var ability = new GolemState.Ability(effect, skill, id, attack, raw, radius, cd, Math.Max(1, catalog.CooldownUses(effect, skillLevel)),
-                Math.Clamp(contact?.Fraction ?? .5, .05, 1), projectile, crit);
+                Math.Clamp(contactFraction ?? .5, .05, 1), projectile, crit);
             result.Add(ability);
             bool spiritAlwaysIgnites = golem.Definition.Kind == "RagingSpirit"
                 && GolemStat(playerStats, Stat.RagingSpiritsAlwaysIgnite) != 0;

@@ -176,7 +176,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   Validate the [modular Behemoth candidate](../docs/game/behemoth.md) natively; other Vaal executors and official
   distribution/capacity parity remain open.
   Check Vaal Sweep push reach, Vaal Lightning Warp timing and Warchief's slam coverage with the client.
-  Verify the ascended Dominance Sunder stages, Absolution's emergence radius and the official sentinel AI cadence.
+  Verify Absolution's emergence radius and the official sentinel AI cadence.
 
 ### Death screen variants
 

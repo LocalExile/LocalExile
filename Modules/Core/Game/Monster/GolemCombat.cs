@@ -142,6 +142,7 @@ public static partial class Game
             return;
         }
         GolemHazardsLocked(player, g, now);
+        if (g.Definition.Kind == "VaalDomination") TickAscendedDominanceSunderLocked(player, g, now);
         if (g.Definition.Kind == "Spectre") TickSpectreTimedPayloadsLocked(player, g, now);
         double actionRate = MonsterActionFactor(m, now);
         if (actionRate == 0)
@@ -930,7 +931,8 @@ public static partial class Game
         => ResolveGolemHitLocked(player, g, a, id, target, now, 1, false);
 
     static bool ResolveGolemHitLocked(Player player, GolemState.Golem g,
-        GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile, bool fireOnlySplash = false)
+        GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile,
+        bool fireOnlySplash = false, bool skipEvasion = false)
     {
         if (InGracePeriod(player) || !GolemCurrent(player, g) || !CurrentGameWork || target.Dead || target.Invulnerable || !target.Hostile
             || player.Area.Monsters.GetValueOrDefault(id) != target
@@ -960,7 +962,7 @@ public static partial class Game
         a = CurrentMinionHit(a, current);
         if (target.HasCurses) target.Curses.Expire(now);
         bool weaponAlwaysHits = g.Weapon?.LocalSources?.GetValueOrDefault(Stat.LocalAlwaysHit) > 0;
-        if (!a.Attack.Spell && !weaponAlwaysHits && !TauntPreventsAttackEvasion(player, target, now))
+        if (!a.Attack.Spell && !skipEvasion && !weaponAlwaysHits && !TauntPreventsAttackEvasion(player, target, now))
         {
             int accuracy = GolemStat(g.Player, Stat.MinionsAccuracyIsEqualToYours) != 0
                 ? player.Pools.Accuracy
