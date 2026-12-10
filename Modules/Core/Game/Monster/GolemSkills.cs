@@ -140,6 +140,7 @@ public static partial class Game
                     Stat.MinionMaimOnHitPct => Stat.MinionMaimOnHitPct,
                     Stat.MinionSpellSuppressionChancePct => Stat.BaseSpellSuppressionChancePct,
                     Stat.MinionActorScalePlusPct => Stat.BaseActorScalePlusPct,
+                    Stat.MinionChanceToIgnitePct => Stat.BaseChanceToIgnitePct,
                     Stat.MinionAggravateBleedingOnAttackHitChancePct => Stat.BaseAggravateBleedingOnAttackHitChancePct,
                     _ => Stat.Of(name),
                 };

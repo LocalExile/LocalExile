@@ -510,6 +510,7 @@ static partial class Game
                     CleanupDeadMonsterLocked(player.Area, id, m, reapDamageEnd: reapDamageEnd);
                     m.LastHitBy = owner;
                     if (owner is not null) CollectVaalSoulAtDeathLocked(owner, m);
+                    TryProliferateIgniteOnDotKillLocked(player, owner, m, now);
                 }
                 ReportMonsterDotLocked(owner ?? player, id, m, type, damage, lifeBefore, shieldBefore, now);
                 hits.Add((id, m, m.Life, damage, owner, effect));
