@@ -1262,6 +1262,10 @@ public sealed class BlightEncounter
                 log: rarity == MonsterRarity.Unique, alone: false, extraMods: laneDamage, instanceOwned: true,
                 ownedMaximumLife: ownedLife, shape: bossShape);
             if (id == 0) continue;
+            // A lane monster has no home to leash back to: it walks to the pump and only stops to fight on the way
+            // (poewiki Blight league). Its anchor at the lane's end walked it back there for good (CanLeashReturn).
+            using (ProjectileMutation(player))
+                if (player.Area.Monsters.TryGetValue(id, out var spawned)) spawned.ForgetSpawnAnchor();
             lock (d)
             {
                 d.LaneSpawned[lane] = index;
@@ -1280,14 +1284,13 @@ public sealed class BlightEncounter
         lock (d)
             foreach (var (id, info) in d.Monsters)
             {
-                if (d.Resolved.Contains(id) || !d.PathIndex.TryGetValue(id, out int index) || index <= 0) continue;
+                if (d.Resolved.Contains(id) || !d.PathIndex.TryGetValue(id, out int index) || index < 0) continue;
                 // Never interrupt aggro'd monsters or an active skill/EmptyAction* combo (BusyUntil) by incrementing ActionGeneration.
                 if (!player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0 || m.Aggro || now < m.Walk.ArrivesAt || now < m.BusyUntil) continue;
                 if (m.Ailments.ActionFactor(now) <= 0 || m.Effects[Stat.ActionSpeedMinusPct] >= 100) continue;
                 var path = plan.Lanes[info.Lane].Path;
                 var from = m.Walk.Position(now);
-                int next = Math.Max(0, Math.Min(index, path.Count - 1) - 8);
-                while (next > 0 && Math.Max(Math.Abs(path[next].X - from.X), Math.Abs(path[next].Y - from.Y)) < 3) next = Math.Max(0, next - 8);
+                if (NextLaneStep(path, index, from, now - m.Walk.ArrivesAt) is not int next) continue;
                 d.PathIndex[id] = next;
                 m.ActionGeneration++;
                 m.Walk.Order(path[next].X, path[next].Y, now);
@@ -1296,6 +1299,23 @@ public sealed class BlightEncounter
         foreach (var (id, from, to) in orders)
             await Update(player, id, () => InstanceProtocol.ActionStarted(id, from.X, from.Y, to.X, to.Y, 0x2909, 0xffff, player.MonsterOrderFlags),
                 "Blight enemy walks its lane");
+    }
+
+    /// <summary>Seconds a last-leg monster stands short of the pump before it is ordered on again,
+    /// so one blocked by bodies is not re-ordered every tick [estimated].</summary>
+    const double LastLegRetrySeconds = 1;
+
+    /// <summary>The lane cell a monster at <paramref name="from"/> walks to next,
+    /// 8 cells on from <paramref name="index"/>; null when it gets no order. On its last leg (index 0) a monster that
+    /// has stood short of the pump for <see cref="LastLegRetrySeconds"/> walks on to it.</summary>
+    internal static int? NextLaneStep(IReadOnlyList<(int X, int Y)> path, int index, (int X, int Y) from,
+        double idleSeconds)
+    {
+        static bool Near((int X, int Y) a, (int X, int Y) b) => Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y)) < 3;
+        if (path.Count == 0 || index < 0 || index == 0 && (Near(path[0], from) || !(idleSeconds >= LastLegRetrySeconds))) return null;  // NaN waits
+        int next = Math.Max(0, Math.Min(index, path.Count - 1) - 8);
+        while (next > 0 && Near(path[next], from)) next = Math.Max(0, next - 8);
+        return next;
     }
 
     async Task CheckEnd(Player player, Defence d, double now, PumpArea pump)
