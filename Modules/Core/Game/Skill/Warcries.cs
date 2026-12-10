@@ -607,8 +607,8 @@ public static partial class Game
                         if (canPoison)
                         {
                             var poisonOnTarget = added.IsZero
-                                ? poison ??= SecondaryExplosionPoison(source.PoisonBase(physical), conversion, Get)
-                                : SecondaryExplosionPoison(source.PoisonBase(physicalOnTarget), conversion, Get);
+                                ? poison ??= SecondaryExplosionPoison(player, source.PoisonBase(physical), conversion, Get)
+                                : SecondaryExplosionPoison(player, source.PoisonBase(physicalOnTarget), conversion, Get);
                             ApplySecondaryExplosionPoison(player, targetId, m, resisted, critical, stats, poisonOnTarget, now, rng);
                         }
                         InflictMonsterBlind(player, targetId, m, now, blind, spell: false, critical, rng);

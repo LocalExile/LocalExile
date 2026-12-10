@@ -1236,13 +1236,7 @@ public static partial class Game
                             AreaHit = profile.Hit.Scale(shot.HitProfileMore),
                             Ignite = profile.Ignite.ScaleDamage(shot.AilmentProfileMore),
                             Bleed = profile.Bleed.ScaleDamage(shot.AilmentProfileMore),
-                            Poison = profile.Poison with
-                            {
-                                Min = profile.Poison.Min * shot.AilmentProfileMore,
-                                Max = profile.Poison.Max * shot.AilmentProfileMore,
-                                CriticalMin = profile.Poison.CriticalMin * shot.AilmentProfileMore,
-                                CriticalMax = profile.Poison.CriticalMax * shot.AilmentProfileMore,
-                            },
+                            Poison = profile.Poison.ScaleDamage(shot.AilmentProfileMore),
                         };
                     else
                     {
@@ -1259,13 +1253,7 @@ public static partial class Game
                             AreaHit = areaHit,
                             Ignite = profile.Ignite.ScaleDamage(shot.AilmentProfileMore),
                             Bleed = profile.Bleed.ScaleDamage(shot.AilmentProfileMore),
-                            Poison = profile.Poison with
-                            {
-                                Min = profile.Poison.Min * shot.AilmentProfileMore,
-                                Max = profile.Poison.Max * shot.AilmentProfileMore,
-                                CriticalMin = profile.Poison.CriticalMin * shot.AilmentProfileMore,
-                                CriticalMax = profile.Poison.CriticalMax * shot.AilmentProfileMore,
-                            },
+                            Poison = profile.Poison.ScaleDamage(shot.AilmentProfileMore),
                         };
                     }
                 }

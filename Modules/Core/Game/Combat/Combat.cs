@@ -1158,7 +1158,7 @@ public static partial class Game
         if (spell || hand == "main_hand")
             return SupportedPoison(player, skillId, spell, playerStats, weapon, additionalIncreased, inputs);
         var get = SupportedAilmentStats(player, skillId, playerStats, inputs);
-        var rows = SupportedAilmentRowsFrom(inputs, hand, additionalIncreased);
+        var rows = SupportedAilmentRowsFrom(inputs, hand, additionalIncreased, capturePoisonAgainstVines: true);
         return WithOverheat(player, skillId, PoisonSettingsFrom(rows, hand, get, weapon?.LocalSources, player: player));
     }
 
@@ -1199,23 +1199,34 @@ public static partial class Game
         if (off is not { } second)
         {
             double factor = mainMore * dualMore;
-            return factor == 1 ? main : main with
-            {
-                Min = main.Min * factor, Max = main.Max * factor,
-                CriticalMin = main.CriticalMin * factor, CriticalMax = main.CriticalMax * factor,
-            };
+            return factor == 1 ? main : main.ScaleDamage(factor);
         }
-        var merged = main.Seconds > 0 ? main : second;
-        if (merged.Seconds <= 0) return MonsterPoisons.Settings.None;
+        var merged = main.Seconds > 0 || main.RecentDuration is not null ? main : second;
+        if (merged.Seconds <= 0 && merged.RecentDuration is null) return MonsterPoisons.Settings.None;
+        MonsterIgnites.DamageRanges Merge(MonsterIgnites.DamageRanges a, MonsterIgnites.DamageRanges b) =>
+            new((a.Min * mainMore + b.Min) * dualMore, (a.Max * mainMore + b.Max) * dualMore,
+                (a.CriticalMin * mainMore + b.CriticalMin) * dualMore, (a.CriticalMax * mainMore + b.CriticalMax) * dualMore);
+        MonsterPoisons.ContactPoisonRanges RangesFor(int condition)
+        {
+            var a = main.RangesFor(condition);
+            var b = second.RangesFor(condition);
+            return new(Merge(a.Regular, b.Regular), a.AgainstVines is null && b.AgainstVines is null
+                ? null : Merge(a.AgainstVines ?? a.Regular, b.AgainstVines ?? b.Regular));
+        }
+        var baseRanges = RangesFor(0);
+        MonsterPoisons.ContactPoisonRanges?[]? conditionalRanges =
+            main.TargetConditions is null && second.TargetConditions is null
+                ? null : [null, RangesFor(MonsterPoisons.FreshTarget), RangesFor(MonsterPoisons.BleedingTarget),
+                    RangesFor(MonsterPoisons.FreshTarget | MonsterPoisons.BleedingTarget)];
         return merged with
         {
-            Min = (main.Min * mainMore + second.Min) * dualMore,
-            Max = (main.Max * mainMore + second.Max) * dualMore,
-            CriticalMin = (main.CriticalMin * mainMore + second.CriticalMin) * dualMore,
-            CriticalMax = (main.CriticalMax * mainMore + second.CriticalMax) * dualMore,
+            Min = baseRanges.Regular.Min, Max = baseRanges.Regular.Max,
+            CriticalMin = baseRanges.Regular.CriticalMin, CriticalMax = baseRanges.Regular.CriticalMax,
             WeaponChance = Math.Max(main.WeaponChance, second.WeaponChance),
             AllDamageWithWeapon = main.AllDamageWithWeapon || second.AllDamageWithWeapon,
             AdditionalWithWeapon = Math.Max(main.AdditionalWithWeapon, second.AdditionalWithWeapon),
+            AllDamageAgainstVines = baseRanges.AgainstVines,
+            TargetConditions = conditionalRanges,
         };
     }
 
@@ -1261,7 +1272,10 @@ public static partial class Game
         long ailmentIncrease = additionalIncreased + modifiers.AilmentIncrease + tsEffects.AilmentIncreased;
         var ignite = DefaultAttackIgnite(player, playerStats, weapon, ailmentIncrease, conversion, rating, tsEffects);
         var bleed = DefaultAttackBleed(player, playerStats, weapon, ailmentIncrease, conversion, rating, tsEffects);
-        var poison = DefaultAttackPoison(player, playerStats, weapon, ailmentIncrease, conversion, rating, tsEffects);
+        int freshPoison = target.Poisons.Stacks(at) == 0 ? Get(Stat.PoisonOnNonPoisonedEnemiesDamagePlusPct) : 0;
+        int bleedingPoisonDotMulti = target.Bleeds.IgnitedAt(at) ? Get(Stat.PoisonDotMultiplierPlusVsBleedingEnemies) : 0;
+        var poison = DefaultAttackPoisonForContact(player, playerStats, weapon, ailmentIncrease, conversion, rating, tsEffects,
+            freshPoison, bleedingPoisonDotMulti);
         double ailmentMore = modifiers.AilmentMore * tsEffects.GeneralMoreFactor;
         if (ailmentMore != 1)
         {

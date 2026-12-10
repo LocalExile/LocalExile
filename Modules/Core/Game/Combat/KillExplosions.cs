@@ -169,12 +169,13 @@ public static partial class Game
 
     static bool CanPoisonWithSecondaryExplosion(Func<uint, int> get) =>
         get(Stat.BaseChanceToPoisonOnHitPct) > 0 || get(Stat.ChaosDamageChanceToPoisonPct) > 0
-        || get(Stat.ChanceToPoisonPctVsCursedEnemies) > 0 || get(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies) > 0;
+        || get(Stat.ChanceToPoisonPctVsCursedEnemies) > 0 || get(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies) > 0
+        || get(Stat.UniqueBootsAllDamageInflictsPoisonAgainstEnemiesWithAtLeastXGraspingVines) > 0;
 
-    static MonsterPoisons.Settings SecondaryExplosionPoison(DamagePacket basis, DamageConversion conversion, Func<uint, int> get)
+    static MonsterPoisons.Settings SecondaryExplosionPoison(Player player, DamagePacket basis, DamageConversion conversion, Func<uint, int> get)
     {
-        var profile = AilmentPanelStats.Compute(new("secondary", Spell: false), basis, conversion, get);
-        return PoisonSettingsFrom(profile, "secondary", get);
+        var profile = AilmentPanelStats.Compute(new("secondary", Spell: false) { CapturePoisonAgainstVines = true }, basis, conversion, get);
+        return PoisonSettingsFrom(profile, "secondary", get, player: player);
     }
 
     static void ApplySecondaryExplosionPoison(Player player, uint id, SpawnedMonster target, DamagePacket mitigated,
@@ -497,8 +498,8 @@ public static partial class Game
                 {
                     if (canPoison)
                     {
-                        var poisonOnTarget = added.IsZero ? poison ??= SecondaryExplosionPoison(poisonBasis, conversion, Get)
-                            : SecondaryExplosionPoison(poisonBasis.Add(DamageType.Physical, added), conversion, Get);
+                        var poisonOnTarget = added.IsZero ? poison ??= SecondaryExplosionPoison(player, poisonBasis, conversion, Get)
+                            : SecondaryExplosionPoison(player, poisonBasis.Add(DamageType.Physical, added), conversion, Get);
                         ApplySecondaryExplosionPoison(player, id, m, mitigated, critical: false, playerStats, poisonOnTarget, now, rng);
                     }
                     InflictMonsterBlind(player, id, m, now, blind, spell: false, critical: false, rng);

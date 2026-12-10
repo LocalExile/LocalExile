@@ -245,6 +245,27 @@ public static class ItemModStats
     static bool IsEffectStat(uint id) => id is ExplicitEffect or PrefixEffect or SuffixEffect or UnveiledEffect
         || ExplicitModTagScaling.IsTaggedExplicitEffectStat(id);
 
+    /// <summary>Reads a local parameter on the item modifiers that grant an aura.</summary>
+    public static int LocalAuraParameter(Item item, ModCatalog mods, int template, uint parameter)
+    {
+        int total = 0;
+        var effect = Effect(item, mods, out var tagged);
+        var rule = Program.GameLogicOrNull?.ItemModifierValues(item, mods);
+        foreach (var mod in AllMods(item))
+        {
+            if (mods.ByHash(mod.Hash) is not { } row || row.BuffTemplate != template) continue;
+            long basePercent = EffectPercent(mod, row, effect);
+            long taggedBonus = mod.Section == ModSection.Explicit ? ExplicitModTagScaling.BonusPercentFor(row, in tagged) : 0;
+            for (int i = 0; i < row.Stats.Count && i < mod.Values.Count; i++)
+            {
+                if (!row.Stats[i].Local || row.Stats[i].Id != parameter) continue;
+                long percent = row.Stats[i].Scalable ? basePercent + taggedBonus : basePercent;
+                total = ActorScale.Saturate((long)total + (rule?.Invoke(mod, row, i, percent) ?? Scale(mod.Values[i], percent)));
+            }
+        }
+        return total;
+    }
+
     /// <summary>The Eldritch condition stat (Stats 15802, IsLocal): a mod carrying it with a nonzero value only
     /// applies while a Pinnacle Boss is in the wearer's presence (1,362 Mods rows, value 1).</summary>
     const uint RequiresCelestialBossPresence = Stat.LocalInfluenceModRequiresCelestialBossPresence;

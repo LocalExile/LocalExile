@@ -124,7 +124,11 @@ public static partial class Game
         var raw = SupportedAttackDamage.Raw(sourceWeapon, Get, new(handAccuracy));
         var conversion = SupportedAttackDamage.WithWeaponGains(
             DamageStats.Conversion(shotCharacter, Stats, attack: true), sourceWeapon, Get);
-        var ailmentContext = new AilmentPanelStats.Context("main_hand", Spell: false) { WeaponStats = sourceWeapon.LocalSources };
+        var ailmentContext = new AilmentPanelStats.Context("main_hand", Spell: false)
+        {
+            WeaponStats = sourceWeapon.LocalSources,
+            CapturePoisonAgainstVines = true,
+        };
         var ailmentRows = AilmentPanelStats.Compute(ailmentContext, raw, conversion, Get);
         var blindedRows = blindedCapture is null ? null
             : AilmentPanelStats.Compute(ailmentContext, raw, conversion, Get, additionalBlindedIncreased);

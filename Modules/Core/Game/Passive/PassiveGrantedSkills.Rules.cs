@@ -691,7 +691,7 @@ public static partial class Game
                     Merged, conversion, spell: true,
                     area: Merged(Stat.IsAreaDamage) != 0, supportModifiers: supportModifiers, skillTypes: types,
                     additionalIncreased: increased + staffSpell));
-                var rows = AilmentPanelStats.Compute(new("spell", Spell: true), woven, conversion, Merged, increased);
+                var rows = AilmentPanelStats.Compute(new("spell", Spell: true) { CapturePoisonAgainstVines = true }, woven, conversion, Merged, increased);
                 var ignite = IgniteSettingsFrom(rows, "spell", Merged, player);
                 var poison = PoisonSettingsFrom(rows, "spell", Merged, player: player);
                 double fireFactor = context.OverTime(new(DamageType.Fire, 1, 1)).DamagePerSecond;
@@ -700,8 +700,7 @@ public static partial class Game
                     ignite with { Min = ignite.Min * fireFactor, Max = ignite.Max * fireFactor,
                         CriticalMin = ignite.CriticalMin * fireFactor, CriticalMax = ignite.CriticalMax * fireFactor },
                     MonsterIgnites.Settings.None,
-                    poison with { Min = poison.Min * chaosFactor, Max = poison.Max * chaosFactor,
-                        CriticalMin = poison.CriticalMin * chaosFactor, CriticalMax = poison.CriticalMax * chaosFactor });
+                    poison.ScaleDamage(chaosFactor));
             }
             var normalProfile = Profile(0);
             var blindedProfile = additionalIncreased == 0 ? normalProfile : Profile(additionalIncreased);
