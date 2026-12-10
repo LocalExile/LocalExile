@@ -66,19 +66,22 @@ public static partial class MapStrongboxes
         ["BarrelOfSpidersMagic2"] = SummonStandIns["BarrelOfSpidersMagic"],
     };
 
-    /// <summary>The daemons of the box's mods: each mod's MonsterMetadata variety and that variety's GrantedEffects ids.</summary>
-    static List<(string Mod, string Daemon, string[] Skills)> Daemons(Player player, StrongboxCatalog.Definition type, Box box)
+    /// <summary>The daemons of the box's mods: each mod's MonsterMetadata variety, that variety's GrantedEffects ids,
+    /// and whether the mod carries <c>chest_play_warning_sound</c> (telegraphed traps vs immediate on-activation traps).</summary>
+    static List<(string Mod, string Daemon, string[] Skills, bool Warning)> Daemons(Player player, StrongboxCatalog.Definition type, Box box)
     {
-        var result = new List<(string, string, string[])>();
+        var result = new List<(string, string, string[], bool)>();
         var mods = ClientTables.TableOrEmpty("Mods");
         var varieties = ClientTables.TableOrEmpty("MonsterVarieties");
         var effects = ClientTables.TableOrEmpty("GrantedEffects");
-        foreach (var (mod, _) in StrongboxMods.Lines(ItemsFor(player).Mods, type, box.Explicits))
+        foreach (var line in StrongboxMods.Lines(ItemsFor(player).Mods, type, box.Explicits))
         {
+            var mod = line.Mod;
             if (mods.Row(mod.Row) is not { } row || row.TextOrNull("MonsterMetadata") is not { Length: > 0 } daemon) continue;
             var variety = varieties.FirstOrDefault(v => v.Text("Id") == daemon);
             if (variety.Text("Id") != daemon) continue;
-            result.Add((mod.Id, daemon, [.. variety.Ints("GrantedEffectsKeys").Select(e => effects.Row(e)?.Text("Id") ?? "").Where(e => e.Length > 0)]));
+            bool warning = StrongboxMods.Value(line, "chest_play_warning_sound") > 0;
+            result.Add((mod.Id, daemon, [.. variety.Ints("GrantedEffectsKeys").Select(e => effects.Row(e)?.Text("Id") ?? "").Where(e => e.Length > 0)], warning));
         }
         return result;
     }
@@ -90,7 +93,7 @@ public static partial class MapStrongboxes
         var skills = SkillsFor(player);
         int level = AreaLevel(player);
         int spot = 0;
-        foreach (var (mod, daemon, effects) in Daemons(player, type, box))
+        foreach (var (mod, daemon, effects, _) in Daemons(player, type, box))
             foreach (string skill in effects)
             {
                 if (CoveredSummons.Contains(skill)) continue;
