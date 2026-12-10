@@ -24,11 +24,10 @@ public static partial class Game
 
     internal static async Task TickPhoenixSpawners(Player player)
     {
-        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || !IsMonsterRunner(player)) return;
         var area = player.Area;
         var guardian = area.Monsters.FirstOrDefault(entry => entry.Value.Variety?.Row == PhoenixGuardian);
-        bool Current() => ReferenceEquals(player.Area, area) && guardian.Value is { } boss && MonsterPresent(player, guardian.Key, boss);
-        if (!Current())
+        bool Current() => !guardianArenasUnloading && ReferenceEquals(player.Area, area) && guardian.Value is { } boss && MonsterPresent(player, guardian.Key, boss);
+        if (guardian.Value is not { Dead: false, Life: > 0 })
         {
             if (!PhoenixSpawners.TryGetValue(area, out var finished) || finished.Active == 0) return;
             await CampaignBossHelpers.RetireMonsters(player, finished.Sources.Where(source => source.Add != 0).Select(source => source.Add));

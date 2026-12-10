@@ -91,10 +91,11 @@ public static partial class Game
             bool leader = phase.SpawnedInPhase == 35;
             var gate = gates[slot / 3];
             int offset = (slot % 3 - 1) * 3;
+            int previousAdds = phase.Adds.Count;
             await CampaignBossHelpers.SpawnAdd(player, family[leader ? 2 : slot % 3 == 1 ? 1 : 0], boss.Level,
                 (gate.X + offset, gate.Y), bossId, phase.Adds,
                 rarity: leader ? MonsterRarity.Unique : MonsterRarity.Normal, ownedCurrent: current);
-            if (!current()) return;
+            if (phase.Adds.Count == previousAdds && !current()) return;
             phase.SpawnedInPhase++;
         }
         phase.NextWaveAt = now + 4;
@@ -114,7 +115,6 @@ public static partial class Game
 
     internal static async Task TickChimeraSmoke(Player player)
     {
-        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || !IsMonsterRunner(player)) return;
         var area = player.Area;
         var guardian = area.Monsters.FirstOrDefault(entry => entry.Value.Variety?.Row == ChimeraVariety);
         if (guardian.Value is not { LifePhases: { } phases } boss) return;
@@ -127,7 +127,7 @@ public static partial class Game
             return new(player.Instance.World, ChimeraSpots(player), order);
         });
         await CampaignBossHelpers.ExpireEffects(player, phase.Effects, now);
-        bool Current() => ReferenceEquals(player.Area, area) && MonsterPresent(player, guardian.Key, boss);
+        bool Current() => !guardianArenasUnloading && ReferenceEquals(player.Area, area) && MonsterPresent(player, guardian.Key, boss);
         if (!Current())
         {
             if (ReferenceEquals(player.Area, area) && (boss.Dead || boss.Life == 0))

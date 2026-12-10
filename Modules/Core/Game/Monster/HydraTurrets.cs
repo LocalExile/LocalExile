@@ -21,11 +21,10 @@ public static partial class Game
 
     internal static async Task TickHydraTurrets(Player player)
     {
-        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || !IsMonsterRunner(player)) return;
         var area = player.Area;
         var guardian = area.Monsters.FirstOrDefault(entry => entry.Value.Variety?.Row == HydraVariety);
         if (guardian.Value is not { } boss) return;
-        bool Current() => CurrentGameWork && ReferenceEquals(player.Area, area) && MonsterPresent(player, guardian.Key, boss);
+        bool Current() => !guardianArenasUnloading && ReferenceEquals(player.Area, area) && MonsterPresent(player, guardian.Key, boss);
 
         if (!Current()) return;
         double now = AreaTime(player);

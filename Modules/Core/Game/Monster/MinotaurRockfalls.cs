@@ -24,7 +24,21 @@ public static partial class Game
         (int X, int Y) centre, double radius)
     {
         var area = player.Area;
-        if (!MonsterPresent(player, id, boss)) return;
+        if (guardianArenasUnloading || !MonsterPresent(player, id, boss)) return;
+        var gate = GuardianArenaGates.GetValue(area, _ => new(1, 1));
+        await gate.WaitAsync();
+        try
+        {
+            if (guardianArenasUnloading || !ReferenceEquals(area, player.Area) || !MonsterPresent(player, id, boss)) return;
+            await AddMinotaurRockfall(player, id, boss, attack, centre, radius);
+        }
+        finally { gate.Release(); }
+    }
+
+    static async Task AddMinotaurRockfall(Player player, uint id, SpawnedMonster boss, MonsterAttack attack,
+        (int X, int Y) centre, double radius)
+    {
+        var area = player.Area;
         var stats = GolemData.Skill(SkillsFor(player), MinotaurSlamEffect, boss.Level).Stats;
         double duration = stats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
         if (duration <= 0 || radius <= 0) return;
@@ -44,13 +58,12 @@ public static partial class Game
 
     internal static async Task TickMinotaurRockfalls(Player player)
     {
-        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || !IsMonsterRunner(player)) return;
         var area = player.Area;
         if (!MinotaurRockfalls.TryGetValue(area, out var field)) return;
         double now = AreaTime(player);
         foreach (var zone in field.Zones.ToArray())
         {
-            if (!ReferenceEquals(player.Area, area)) return;
+            if (guardianArenasUnloading || !ReferenceEquals(player.Area, area) || !GuardianRunner(player)) return;
             if (now >= zone.Expires || !MonsterPresent(player, zone.OwnerId, zone.Owner))
             {
                 field.Zones.Remove(zone);

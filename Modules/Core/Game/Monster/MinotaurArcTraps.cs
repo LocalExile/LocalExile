@@ -37,12 +37,11 @@ public static partial class Game
 
     internal static async Task TickMinotaurArcTraps(Player player)
     {
-        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || !IsMonsterRunner(player)) return;
         var area = player.Area;
         var guardian = area.Monsters.FirstOrDefault(entry => entry.Value.Variety?.Row == MinotaurVariety);
-        bool Current() => ReferenceEquals(player.Area, area) && guardian.Value is { } boss && MonsterPresent(player, guardian.Key, boss);
+        bool Current() => !guardianArenasUnloading && ReferenceEquals(player.Area, area) && guardian.Value is { } boss && MonsterPresent(player, guardian.Key, boss);
         var peers = AreaPlayers(player).Where(peer => ReferenceEquals(peer.Area, area) && !peer.Closed && !peer.LeavingArea).ToArray();
-        if (!Current())
+        if (guardian.Value is not { Dead: false, Life: > 0 })
         {
             if (!MinotaurArcFields.TryGetValue(area, out var retired) || retired.Active == 0) return;
             foreach (var lane in retired.Lanes.Take(retired.Active))
