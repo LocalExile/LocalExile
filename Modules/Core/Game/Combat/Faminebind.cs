@@ -43,8 +43,15 @@ public static partial class Game
             Running = Running,
             SourceCurrent = () => Running() && Active(),
             Active = Active,
-            Damage = seconds => (new DamageOverTime(DamageType.Chaos, source.PerMinute / 60d, seconds),
-                new Dictionary<uint, int>(CharacterPlayerStats(player)), default),
+            Sees = (origin, target) => MeleeArcSight(player, origin, target),
+            Damage = seconds =>
+            {
+                var stats = CharacterPlayerStats(player);
+                double perSecond = DamageStats.Prohibited(DamageType.Chaos, stats.GetValueOrDefault)
+                    || stats.GetValueOrDefault(Stat.DealNoDamageYourself) != 0
+                    ? 0 : source.PerMinute / 60d;
+                return (new DamageOverTime(DamageType.Chaos, perSecond, seconds), stats, default);
+            },
         });
     }
 }
