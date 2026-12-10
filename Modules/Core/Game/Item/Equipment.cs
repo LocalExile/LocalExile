@@ -186,6 +186,11 @@ public static partial class Game
         return WeaponIn(player, off, isMain: false, isOff: true);
     }
 
+    // The active off-hand weapon when swinging AttackHand.Off, including a solo off-hand weapon with an empty main hand.
+    // OffhandWeaponFor remains dual-wield-only so dual-wield bonuses do not activate with an empty main hand.
+    public static SkillCatalog.Unarmed? EquippedOffhandWeaponFor(Player player) =>
+        OffhandWeaponFor(player) ?? WeaponIn(player, ActiveOffHand(player), isMain: false, isOff: true);
+
     public static (Dictionary<uint, int> Main, Dictionary<uint, int> Off) HandLocalStats(Player player)
     {
         Dictionary<uint, int> Local((Item Item, ItemCatalog.BaseType? Type)? hand, bool mainHand) => hand is { } active

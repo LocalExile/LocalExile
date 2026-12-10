@@ -450,7 +450,7 @@ public static partial class Game
             || CooldownForSkill(player, skillId) is not { } cooldown
             || (TriggerGuardSpell(player, gem) && !GuardAvailableForTrigger(player, now))
             || GemSkillInstanceDisabled(player, gem.Effect, skillId, triggered: true) is not null
-            || now < LinkedTriggersOf(player).ReadyAt.GetValueOrDefault(gem.Effect)) return;
+            || !TriggerCooldownReadyLocked(player, gem.Effect, gem.Level, now)) return;
         int epoch = player.ProjectileEpoch;
         var rules = CombatLifetime;
         bool Current() => CurrentGameWork && ReferenceEquals(CombatLifetime, rules) && player.ProjectileActive(epoch)
@@ -593,7 +593,7 @@ public static partial class Game
             double recovery = Math.Max(0.01, 1 + ((long)stats.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct)
                 + gem.Stats.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct)
                 + WardCooldownRecoveryPct(player, stats, gem.Stats)) / 100.0);
-            state.NextTriggerAt[id] = now + (supportCooldownMs / 1000.0) / recovery;
+            state.NextTriggerAt[id] = now + SingleUseCooldown.EffectiveSeconds(supportCooldownMs, recovery, uses: 1);
         }
         ticket.CommitNativeUse(player, skillId);
         release();

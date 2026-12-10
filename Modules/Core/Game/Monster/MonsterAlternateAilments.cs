@@ -15,8 +15,9 @@ public static partial class Game
 
     /// <summary>One alternate ailment's rules. <paramref name="Base"/>: its effect at a hit equal to the ailment
     /// threshold, <c>Base × (damage / threshold)^0.4</c> floored (PoB CalcOffence: 50 for Scorch, 10 for Brittle, 100/3
-    /// for Sap), up to <paramref name="Cap"/> (ReminderText: up to 30%, +6% and 20%; PoB data.nonDamagingAilment), with
-    /// no minimum. <paramref name="WithoutHit"/>: its effect from a source that is no hit (ReminderTextScorchNonHit: 10%,
+    /// for Sap), up to <paramref name="Cap"/> (ReminderText: up to 30%, +6% and 20%; PoB data.nonDamagingAilment),
+    /// discarding hit values below <see cref="Minimum"/> (2% Scorch, 1% Brittle, 2% Sap). <paramref name="WithoutHit"/>:
+    /// its effect from a source that is no hit (ReminderTextScorchNonHit: 10%,
     /// ReminderTextBrittleNonHit: +2%, ReminderTextSapNonHit: 6%). Brittle's numbers are in hundredths of a percent (PoB
     /// precision 2), the unit of the stat its buff grants. <paramref name="StatName"/> names it in the stats (Brittle is
     /// frostburn), <paramref name="Can"/> in all_damage_can_X. Its buff is BuffDefinitions <paramref name="BuffRow"/>
@@ -27,6 +28,7 @@ public static partial class Game
         int Sign, uint? SelfEffect, uint? Threshold, uint? TakenCan, uint? WhenHit, bool OnPlayer)
     {
         public uint Always { get; init; }
+        public int Minimum { get; init; }
         public uint VirtualEffect { get; } = Stat.Of($"virtual_{StatName}_effect_+%");
         public uint VirtualDuration { get; } = Stat.Of($"virtual_{StatName}_duration_+%");
         public uint Never { get; } = Stat.Of($"never_{StatName}");
@@ -45,17 +47,17 @@ public static partial class Game
         new(AlternateKind.Scorch, "scorch", "scorched", DamageType.Fire, "scorch", Stat.Of("chance_to_scorch_%"),
             Stat.Of("scorch_on_critical_strike"), Stat.Of("chance_to_inflict_scorch_on_enemy_on_block_%"), 50, 30, 10, 1243,
             Player.FixedBuffInstances, -1, Stat.Of("scorch_ailment_effect_on_self_+%"), null, Stat.Of("all_damage_taken_can_scorch"),
-            Stat.Of("chance_to_be_scorched_when_hit_%"), OnPlayer: true) { Always = Stat.VirtualAlwaysInflictScorch },
+            Stat.Of("chance_to_be_scorched_when_hit_%"), OnPlayer: true) { Always = Stat.VirtualAlwaysInflictScorch, Minimum = 2 },
         // frostburn ("Brittle"): enemy_additional_critical_strike_chance_against_self, divided by 100 in its description.
         new(AlternateKind.Brittle, "frostburn", "frostburned", DamageType.Cold, "inflict_brittle", Stat.Of("chance_to_inflict_frostburn_%"),
             Stat.Of("frostburn_on_critical_strike"), Stat.Of("chance_to_inflict_brittle_on_enemy_on_block_%"), 1000, 600, 200, 1244,
             (ushort)(Player.FixedBuffInstances + 1), 1, null, Stat.Of("brittle_ailment_threshold_+%_final"), null, null, OnPlayer: true)
-            { Always = Stat.VirtualAlwaysInflictFrostburn },
+            { Always = Stat.VirtualAlwaysInflictFrostburn, Minimum = 100 },
         // sapped: sapped_damage_+%_final, negative.
         new(AlternateKind.Sap, "sap", "sapped", DamageType.Lightning, "sap", Stat.Of("chance_to_inflict_sapped_%"),
             Stat.Of("sap_on_critical_strike"), Stat.Of("chance_to_inflict_sap_on_enemy_on_block_%"), 100 / 3.0, 20, 6, 1245,
             (ushort)(Player.FixedBuffInstances + 2), -1, null, Stat.Of("sap_ailment_threshold_+%_final"), Stat.Of("all_damage_taken_can_sap"),
-            Stat.Of("chance_to_be_sapped_when_hit_%"), OnPlayer: true) { Always = Stat.VirtualAlwaysInflictSapped },
+            Stat.Of("chance_to_be_sapped_when_hit_%"), OnPlayer: true) { Always = Stat.VirtualAlwaysInflictSapped, Minimum = 2 },
     ];
 
     /// <summary>Their base duration (ReminderText: "for 4 seconds"; PoB duration 4).</summary>
@@ -85,6 +87,7 @@ public static partial class Game
     {
         int code = damage <= 0 || threshold <= 0 ? 0
             : (int)Math.Min(a.Cap, Math.Floor(a.Base * Math.Pow(damage / threshold, .4) * Math.Max(0, modifiers)));
+        if (code < a.Minimum) code = 0;
         return !Quantities.HasOverrides ? code
             : (int)Math.Clamp(Quantities.OfDouble("alternate_ailment_effect", code, AltEffectInputs, [damage, threshold, a.Cap, a.Base, modifiers]), 0, int.MaxValue);
     }

@@ -1653,7 +1653,7 @@ public static partial class Game
             double total = vis.WintertideCarry + pending;
             int damage = (int)Math.Min(int.MaxValue, Math.Floor(total));
             vis.WintertideCarry = total - damage;
-            if (damage <= 0 || ApplyMonsterIndirectDamageLocked(player, m, damage, allyAt: m.Walk.Position(now),
+            if (damage <= 0 || ApplyMonsterIndirectDamageLocked(player, m, damage,
                 damageOverTimeType: DamageType.Cold) is not { } hit) continue;
             if (hit.StageStarts) { CommitBossStage(player, id, m, now); hit = hit with { StageStarts = false }; }
             CommitAcceptedHitLocked(player, id, m, hit, damage, now, "Wintertide Brand", playerKill: true, damageOverTime: true);
@@ -1691,7 +1691,7 @@ public static partial class Game
                 bytes.World(id, InstanceEntities.AddBuff(id, end.BuffInstance, WintertideSecondaryBuffRow, player.Id,
                     u68: BitConverter.SingleToUInt32Bits((float)Math.Max(0.1, end.Until - now))));
             }
-            if (damage <= 0 || ApplyMonsterIndirectDamageLocked(player, m, damage, allyAt: m.Walk.Position(now),
+            if (damage <= 0 || ApplyMonsterIndirectDamageLocked(player, m, damage,
                 damageOverTimeType: DamageType.Cold) is not { } hit) continue;
             if (hit.StageStarts) { CommitBossStage(player, id, m, now); hit = hit with { StageStarts = false }; }
             CommitAcceptedHitLocked(player, id, m, hit, damage, now, "Wintertide's End", playerKill: true, damageOverTime: true);
@@ -1785,7 +1785,7 @@ public static partial class Game
                 {
                     double rate = Math.Max(0.05, 1 + (BrandStat(playerStats, "virtual_cooldown_speed_+%")
                         + BrandStat(playerStats, "base_spell_cooldown_speed_+%") + BrandStat(spellGem.Stats, "base_cooldown_speed_+%")) / 100.0);
-                    triggerState.ReadyAt[spellGem.Effect] = now + cdMs / 1000.0 / rate;
+                    triggerState.ReadyAt[spellGem.Effect] = now + SingleUseCooldown.EffectiveSeconds((int)Math.Min(int.MaxValue, cdMs), rate, uses: 1);
                 }
             }
             brand.TriggerRotation = (idx + 1) % linked.Count;
@@ -1890,7 +1890,9 @@ public static partial class Game
         uint monsterId, SpawnedMonster m, double now, double hitMore, double ailmentMore,
         (DamageType Type, int Pct)? extraPenetrationType = null, string label = "Brand", PlacedAreaHit? placement = null)
     {
-        if (m.Invulnerable || MonsterBlocks(m, AreaRng(player), spell: true, now, gem.Stats)) return;
+        if (m.Invulnerable) return;
+        bool blocked = MonsterBlocks(m, AreaRng(player), spell: true, now, gem.Stats);
+        if (blocked && !HitReaction.CanStun(m, now, blocked: true)) return;
         if (SupportedHitInputsFor(player, skillId, capturedGem: gem) is not { } inputs) return;
         var caster = inputs.Caster;
         if (placement is not null)
@@ -1951,6 +1953,12 @@ public static partial class Game
             additionalElementalTakenPct: witheredElemental);
         if (critical) damage = DamageModel.CriticalDamage(damage, BifurcatedCriticalMultiplier(critMult, twiceCritical));
         if (damage <= 0) return;
+        if (blocked)
+        {
+            var blockedStun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: false, spell: true, critical, playerStats, gem.Stats);
+            TryBlockedMonsterFlinchLocked(player, monsterId, m, blockedStun, now, AreaRng(player));
+            return;
+        }
 
         DamagePacket? brandTaken = null;
         if (placement is null)
@@ -1972,7 +1980,7 @@ public static partial class Game
 
         if (placement is null)
         {
-            ApplyMonsterReflectToPlayerLocked(player, monsterId, m, brandTaken!, damage, critical, now, playerStats, gem.Stats);
+            ApplyMonsterReflectToPlayerLocked(player, monsterId, m, brandTaken!, damage, critical, now, playerStats, gem.Stats, spell: true);
             player.RecentEvents.RecordCriticalOutcome(m.PlayerHitAt, critical, attack: false);
             ChargesOnHit(player, m, critical, spell: true, gem.Effect, gem.Level, gem.Quality, melee: false, primary: true, skillStats: gem.Stats);
             CrueltyOnHitLocked(player, skillId, damage, m.Life + (uint)damage, m.MaxLife, gem.Stats, now);

@@ -212,18 +212,19 @@ public static partial class Game
     public static void GolemHostileAilmentsLocked(Player player, GolemState.Golem golem, uint attacker,
         SpawnedMonster source, DamagePacket rolled, bool critical, bool attack, double now, double damagingAilmentFactor = 1,
         double hitCriticalMultiplier = 1.3) => GolemHostileAilmentsLocked(player, golem, attacker, source, rolled,
-            critical, attack, now, MergeMonsterModAilments(default, source.Effects), damagingAilmentFactor, hitCriticalMultiplier);
+            critical, attack, now, MergeMonsterModAilments(default, source), damagingAilmentFactor, hitCriticalMultiplier);
 
     static void GolemHostileAilmentsLocked(Player player, GolemState.Golem golem, uint attacker,
         SpawnedMonster source, DamagePacket rolled, bool critical, bool attack, double now,
         PlayerElementalAilments.HitSettings ailments, double damagingAilmentFactor, double hitCriticalMultiplier)
     {
         var target = golem.Monster;
-        var effects = source.Mods.Effects;
+        var effects = source.Effects;
+        bool hasInnatePenalties = HasAppliedSource(source.Mods.AppliedSources, MonsterModEffects.HostileAilmentPenaltiesSource);
         var victim = target.Effects;
         var random = player.IncomingHitRandom;
-        // The hit roll carries the monster's 1.3 critical multiplier; ailments use their own ordinary 50%-more critical
-        // DoT row, so remove only that hit multiplier before deriving their bases.
+        // The hit roll carries the monster's 1.3 critical multiplier; Monster.ot gives +30% critical DoT multiplier for
+        // damaging ailments, so remove only the hit multiplier before deriving ailment bases.
         var baseHit = critical ? rolled.Scale(1 / hitCriticalMultiplier) : rolled;
         if (damagingAilmentFactor != 1) baseHit = baseHit.Scale(damagingAilmentFactor);
         double physical = baseHit[DamageType.Physical].Min;
@@ -237,10 +238,11 @@ public static partial class Game
             {
                 Stat.BaseChanceToIgnitePct => ailments.IgniteChance,
                 Stat.AlwaysIgnite => 0, // Already included in the combined chance.
-                Stat.CriticalAilmentDotMultiplierPlus => 50,
+                Stat.CriticalAilmentDotMultiplierPlus => ActorScale.Saturate(30L + effects[n]),
                 _ => IgniteIncreases.Contains(n) ? 0 : effects[n],
             };
-            double igniteFactor = Math.Max(0, 1 + ailments.IgniteDamageFinalPct / 100d);
+            double igniteFactor = Math.Max(0, 1 + ailments.IgniteDamageFinalPct / 100d)
+                * Math.Max(0, 1 + (ailments.MonsterIgniteDamageFinalPct ?? 0) / 100d);
             if (fire > 0 && victim[Stat.ImmuneToIgnite] == 0 && victim[Stat.CannotBeIgnited] == 0
                 && victim[Stat.BaseCannotBeIgnited] == 0
                 && IgniteFromHit(fire, critical, IgniteStat, igniteFactor, target, random) is { } ignite
@@ -257,16 +259,19 @@ public static partial class Game
         int bleedChance = Math.Max(effects[Stat.GlobalBleedOnHit] != 0 ? 100 : 0,
             attack ? effects[Stat.BleedOnHitWithAttacksPct] : 0);
         if (attack) bleedChance = ActorScale.Saturate((long)bleedChance + victim[Stat.ReceiveBleedingChancePctWhenHitByAttack]);
-        double bleedDamage = physical * .10
+        int bleedFinal = effects[Stat.MonsterBleedingDamagePlusPctFinal]
+            + (source.Hostile && !hasInnatePenalties ? MonsterModEffects.InnateBleedingDamageFinalPct : 0);
+        double bleedDamage = physical * .70
             * Math.Max(0, 1 + effects[Stat.BleedingDamagePlusPct] / 100.0)
-            * Math.Max(0, 1 + effects[Stat.MonsterBleedingDamagePlusPctFinal] / 100.0);
+            * Math.Max(0, 1 + bleedFinal / 100.0);
         double bleedSeconds = Ailments.BleedDurationSeconds
             * Math.Max(0, 1 + effects[Stat.BaseBleedDurationPlusPct] / 100.0)
             * IncomingDamagingAilments.SelfDuration(name => victim[name], bleed: true);
         if (bleedChance > 0 && bleedDamage > 0)
         {
+            double bleedCrit = Math.Max(1.0, 1.3 + effects[Stat.CriticalAilmentDotMultiplierPlus] / 100.0);
             var settings = new MonsterIgnites.Settings(bleedChance, bleedDamage, bleedDamage,
-                bleedDamage * 1.5, bleedDamage * 1.5, bleedSeconds);
+                bleedDamage * bleedCrit, bleedDamage * bleedCrit, bleedSeconds);
             target.Bleeds.Stacks = settings.Stacks;
             bool immune = victim[Stat.ImmuneToBleeding] != 0 || victim[Stat.CannotGainBleeding] != 0
                 || victim[Stat.BaseCannotGainBleeding] != 0;
@@ -290,16 +295,19 @@ public static partial class Game
             ? baseHit.Components.Where(c => !(elementalImmune && DamageTypes.IsElemental(c.Type)))
                 .Sum(c => c.Range.Min)
             : physical + chaos;
+        int poisonFinal = effects[Stat.MonsterPoisonDamagePlusPctFinal]
+            + (source.Hostile && !hasInnatePenalties ? MonsterModEffects.InnatePoisonDamageFinalPct : 0);
         double poisonDamage = poisonBase * .30
             * Math.Max(0, 1 + effects[Stat.BasePoisonDamagePlusPct] / 100.0)
-            * Math.Max(0, 1 + effects[Stat.MonsterPoisonDamagePlusPctFinal] / 100.0);
+            * Math.Max(0, 1 + poisonFinal / 100.0);
         double poisonSeconds = Ailments.PoisonDurationSeconds
             * Math.Max(0, 1 + effects[Stat.BasePoisonDurationPlusPct] / 100.0)
             * MonsterPoisons.SelfDuration(name => victim[name]);
         if (poisonChance > 0 && poisonDamage > 0)
         {
+            double poisonCrit = Math.Max(1.0, 1.3 + effects[Stat.CriticalAilmentDotMultiplierPlus] / 100.0);
             var settings = new MonsterPoisons.Settings(poisonChance, poisonDamage, poisonDamage,
-                poisonDamage * 1.5, poisonDamage * 1.5, poisonSeconds);
+                poisonDamage * poisonCrit, poisonDamage * poisonCrit, poisonSeconds);
             bool immune = victim[Stat.CannotBePoisoned] != 0 || victim[Stat.ImmuneToPoison] != 0
                 || victim[Stat.Of("base_cannot_be_poisoned")] != 0;
             if (target.Poisons.TryApply(settings, critical, now,

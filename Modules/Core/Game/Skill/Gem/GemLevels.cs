@@ -49,7 +49,7 @@ public static partial class Game
         }
         if (SkillGemLevel.HasElementalTag(skills, type.Row, variant))
             bonus += Get(info.IsSupport ? SkillGemLevel.ElementalSupportGems : SkillGemLevel.ElementalSkillGems);
-        return (int)Math.Clamp(bonus, 1, int.MaxValue);
+        return (int)Math.Clamp(bonus, 1, SkillGemLevel.MaxEffectiveLevel);
     }
 
     // The attribute gem-level stat for a SkillGems GemColour (Active gems only: support gems have their own).

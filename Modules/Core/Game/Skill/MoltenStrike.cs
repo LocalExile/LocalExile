@@ -445,7 +445,7 @@ public static partial class Game
                     playerStats, ambush: criticalRoll.AmbushExerted);
                 int exertedBaseCrit = ActorScale.Saturate((long)ExertedAttackBonusCritPermyriad(totalExertWarcries, playerStats, skillStats)
                     + criticalRoll.AmbushBaseCrit);
-                int? moltenOffCrit = hand != AttackHand.Main && OffhandWeaponFor(player) is not null
+                int? moltenOffCrit = hand != AttackHand.Main && EquippedOffhandWeaponFor(player) is not null
                     ? HandWeaponCritical(player, AttackHand.Off, playerStats) : null;
                 int? moltenSwingCrit = SwingWeaponCritical(player, hand, playerStats);
                 int criticalChance = CriticalChanceOn(player, id,
@@ -601,7 +601,7 @@ public static partial class Game
                 if (goreShockwave is { } gore)
                     TriggerGoreShockwaveLocked(player, gore, m.Walk.Position(now), now);
                 ApplyMonsterReflectToPlayerLocked(player, id, m, taken, directDamage, critical, now, playerStats, skillStats);
-                if (m.Hostile && !m.Invulnerable) ReflectAttackSelfHitLocked(player, playerStats, now, skillStats, critical);
+                if (m.Hostile && !m.Invulnerable) ReflectAttackSelfHitLocked(player, playerStats, now, skillStats, critical, monster: m);
                 results.Add((id, m, hit, damage, critical, resistance, ignited, igniteLog, bled, bleedLog, stun));
             }
 

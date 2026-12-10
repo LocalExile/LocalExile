@@ -931,9 +931,13 @@ public static partial class Game
         => ResolveGolemHitLocked(player, g, a, id, target, now, 1, false);
 
     static bool ResolveGolemHitLocked(Player player, GolemState.Golem g,
-        GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile,
-        bool fireOnlySplash = false, bool skipEvasion = false)
+        GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile, bool fireOnlySplash = false) =>
+        ResolveGolemHitLocked(player, g, a, id, target, now, deliveryMore, projectile, fireOnlySplash, out _);
+
+    static bool ResolveGolemHitLocked(Player player, GolemState.Golem g,
+        GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile, bool fireOnlySplash, out bool blocked)
     {
+        blocked = false;
         if (InGracePeriod(player) || !GolemCurrent(player, g) || !CurrentGameWork || target.Dead || target.Invulnerable || !target.Hostile
             || player.Area.Monsters.GetValueOrDefault(id) != target
             || g.Monster.SummonerId is not null && !SpectreChildStillOwned(player, g)
@@ -961,18 +965,9 @@ public static partial class Game
             current = againstIgnited;
         a = CurrentMinionHit(a, current);
         if (target.HasCurses) target.Curses.Expire(now);
-        bool weaponAlwaysHits = g.Weapon?.LocalSources?.GetValueOrDefault(Stat.LocalAlwaysHit) > 0;
-        if (!a.Attack.Spell && !skipEvasion && !weaponAlwaysHits && !TauntPreventsAttackEvasion(player, target, now))
-        {
-            int accuracy = GolemStat(g.Player, Stat.MinionsAccuracyIsEqualToYours) != 0
-                ? player.Pools.Accuracy
-                : g.Monster.Mods.Effects.Accuracy((Monsters.BaseAccuracy(g.Monster.Level) ?? 0)
-                    + g.Monster.Mods.Effects[Stat.AccuracyRating]);
-            int evasion = UnderBlind(player, id, EnemyEvasionAt(target, target.Effects, Monsters.BaseEvasion(target.Variety, target.Level) ?? 0, now));
-            if (!DamageModel.Hits(MonsterAdditionalEvasion(target, DamageModel.AccuracyHitChance(evasion, accuracy)), AreaRng(player).Next(100))) return false;
-        }
+        // Retail PoE 3.29: minion and golem attacks always hit and ignore evasion.
         var effects = g.Monster.Mods.Effects;
-        if (MonsterBlocks(target, AreaRng(player), a.Attack.Spell, now, supported.Stats)) return false;
+        blocked = MonsterBlocks(target, AreaRng(player), a.Attack.Spell, now, supported.Stats);
         double shieldLeechDamage = MinionShieldLeechDamageFactor(g, a);
         if (shieldLeechDamage != 1) a = MinionDamageScale(a, shieldLeechDamage, shieldLeechDamage);
         double doedre = currentPlayer.TryGetValue(Stat.DoedreAuraDamagePlusPctFinal, out int penalty)
@@ -1040,8 +1035,8 @@ public static partial class Game
         var rolled = GolemRollHit(hitPacket.Scale(factor), effects, a.Attack.Spell, AreaRng(player),
             fullLife, SkeletonWeaponTripleDamage(player, g, a, now), extraDoubleDamage);
         var random = AreaRng(player);
-        if (projectile && MonsterAvoidsProjectile(target, random)) return false;
-        if (!a.Attack.Spell && !a.Attack.Secondary)
+        if (!blocked && projectile && MonsterAvoidsProjectile(target, random)) return false;
+        if (!blocked && !a.Attack.Spell && !a.Attack.Secondary)
             TryConsumeHallowingFlameLocked(player, target, ref rolled, now, isMinion: true);
         if (fireOnlySplash) rolled = DamagePacket.Empty.Add(DamageType.Fire, rolled[DamageType.Fire]);
         bool ignoreElemental = g.Shield > 0
@@ -1077,6 +1072,26 @@ public static partial class Game
         bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, effects, target, random, a.Stats);
         int projectileTaken = projectile ? ProjectileCurseStat(target, Stat.ProjectileDamageTakenPlusPct, now) : 0;
         int damage = MonsterTakesMitigatedCore(target, mitigated, a.Attack.Spell, now, projectileTaken, ignorePhysical, random);
+        bool melee = MinionMelee(player, a);
+        if (blocked)
+        {
+            if (damage > 0 && !a.Attack.Secondary)
+            {
+                double blockPhysShare = rolled[DamageType.Physical].Min / Math.Max(1, rolled.MinTotal);
+                double blockStunning = effects[Stat.CannotStun] != 0 || critical && mitigated[DamageType.Cold].Min > 0
+                    ? 0 : HitReaction.StunningDamage(damage, blockPhysShare, melee);
+                var blockStun = new StunHit(blockStunning,
+                    g.Monster.Mods.Effects[Stat.BaseStunThresholdReductionPlusPct], g.Monster.Mods.Effects[Stat.BaseStunDurationPlusPct],
+                    Melee: melee, BaseSeconds: GolemStat(a.Stats, Stat.SupportRuthlessBigHitStunBaseDurationOverrideMs) / 1000d)
+                {
+                    MonsterAttacker = true,
+                    HasEnergyShield = MonsterEnergyShieldOf(target).Current > 0,
+                };
+                TryBlockedMonsterFlinchLocked(player, id, target, blockStun, now, random);
+            }
+            return false;
+        }
+        bool targetHadEs = MonsterEnergyShieldOf(target).Current > 0;
         var from = g.Monster.Walk.Position(now);
         var to = target.Walk.Position(now);
         var cull = Cull.Of(effects.Stats, a.Stats, critical, a.Attack.Spell).WithWeapon(g.Weapon?.LocalSources);
@@ -1125,7 +1140,6 @@ public static partial class Game
         PhantasmsOnHitLocked(player, target, g.Source, now, AreaRng(player), g);
         HitLandedLocked(player, target, critical, a.Attack.Spell, a.Stats, CombatActors.Minion, at: now, damage: mitigated,
             monsterId: id, enemyWasFullLife: targetWasFullLife);
-        bool melee = MinionMelee(player, a);
         if (melee && damage > 0) MinionFortifyOnHitLocked(player, g, target, rolled, a.Stats, now, random);
         double physicalShare = rolled[DamageType.Physical].Min / Math.Max(1, rolled.MinTotal);
         double stunning = effects[Stat.CannotStun] != 0 || critical && mitigated[DamageType.Cold].Min > 0
@@ -1136,6 +1150,8 @@ public static partial class Game
         {
             DoubleDurationChance = ActorScale.Saturate((long)effects[Stat.ChanceToDoubleStunDurationPct]
                 + GolemStat(a.Stats, Stat.ChanceToDoubleStunDurationPct)),
+            MonsterAttacker = true,
+            HasEnergyShield = targetHadEs,
         };
         if (melee)
         {
@@ -1154,7 +1170,7 @@ public static partial class Game
         int Golem(uint name) => PanelStats.Of(name, golemRaw);
         double ailmentArea = golemRaw(Stat.ElementalStatusEffectAuraRadius) > 0
             ? SkillArea.Modifier(golemRaw, a.Attack.Spell) : 1;
-        target.Ailments.Inflict(mitigated, critical, target.MaxLife, now, Golem,
+        target.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(target), now, Golem,
             n => target.Effects[n], AreaRng(player), ailmentArea,
             coldTakenFromChill: Golem(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0);
         CommitMinionHitLocked(player, id, target, hit, damage, now, $"golem {g.Id:x} {a.Id}", stun, g.Monster, g.Own, g);
@@ -1395,9 +1411,10 @@ public static partial class Game
             if (!CurrentGameWork || player.Area.Monsters.GetValueOrDefault(contact.Target.Id) is not { Hostile: true } victim) return ProjectileHitResult.Miss;
             double at = Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond);
             double more = contact.Multiplier * (contact.Phase > 0 ? returnMore : 1);
-            bool hit = ResolveGolemHitLocked(player, g, a, contact.Target.Id, victim, at, more, !contact.IsArea);
-            if (hit) s.Enqueue(() => PublishMinionOutcomes(player));
-            return hit ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
+            bool hit = ResolveGolemHitLocked(player, g, a, contact.Target.Id, victim, at, more, !contact.IsArea,
+                fireOnlySplash: false, out bool blocked);
+            if (hit || blocked) s.Enqueue(() => PublishMinionOutcomes(player));
+            return hit || blocked ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
         }) { Quiet = true, Presentation = presentation };
         if (spiral)
         {

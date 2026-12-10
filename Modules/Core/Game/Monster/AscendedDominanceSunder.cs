@@ -82,7 +82,7 @@ public static partial class Game
                     if (otherId == id || !MinionMayTarget(enemy)) continue;
                     var there = enemy.Walk.Position(now);
                     if (Dist(at, there) <= ability.Radius + LivingCollision.Size(enemy) && MinionHasClearShot(player, at, there, 0))
-                        ResolveGolemHitLocked(player, sentinel, ability, otherId, enemy, now, more, false, skipEvasion: true);
+                        ResolveGolemHitLocked(player, sentinel, ability, otherId, enemy, now, more, false);
                 }
             }
         }

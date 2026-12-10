@@ -43,7 +43,7 @@ public static class HitMitigation
     /// <summary>A monster's total physical damage reduction (%) against a hit of <paramref name="rawPhysicalDamage"/>:
     /// combines flat PDR (<paramref name="flatReductionPct"/>, which may be negative from Crush) with 3.16+ armour
     /// mitigation <c>Armour / (Armour + 5 × rawPhysicalDamage)</c> when <paramref name="armourEnabled"/> is true,
-    /// capped at 90% total PDR.</summary>
+    /// capped at 75% total PDR (Monster.ot <c>maximum_physical_damage_reduction_%</c>).</summary>
     public static double PhysicalReduction(MonsterCatalog monsters, SpawnedMonster m, double rawPhysicalDamage,
         int flatReductionPct, bool armourEnabled)
     {

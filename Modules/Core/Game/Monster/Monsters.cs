@@ -580,6 +580,31 @@ public static partial class Game
         new() { [Stat.BaseCannotBeStunned] = 1 },
     ];
 
+    static bool HasAppliedSource(IReadOnlyList<string> sources, string source)
+    {
+        for (int i = 0; i < sources.Count; i++)
+            if (string.Equals(sources[i], source, StringComparison.Ordinal)) return true;
+        return false;
+    }
+
+    static bool IsMapBossVariety(Player player, MonsterCatalog.Variety variety)
+    {
+        if (variety.BossHealthBar || MapScarabBosses.IsBoss(variety) || MapBeyond.IsBoss(variety))
+            return true;
+        if (Packs.For(player.Layout.Id)?.Bosses is { Count: > 0 } areaBosses)
+        {
+            for (int i = 0; i < areaBosses.Count; i++)
+                if (areaBosses[i] == variety.Row) return true;
+        }
+        if (MapRunOf(player) is { ItemRow: > 0 } run)
+        {
+            var witnesses = MapBossFights.Current.Witnesses(run.ItemRow);
+            for (int i = 0; i < witnesses.Count; i++)
+                if (string.Equals(witnesses[i], variety.Id, StringComparison.Ordinal)) return true;
+        }
+        return false;
+    }
+
     static async Task<uint> SpawnPackMonster(int packId, Player player, MonsterCatalog.Variety variety,
         byte level, MonsterRarity rarity, int x, int y, string? name = null, bool friendly = false, bool log = true, uint? damagedLife = null,
         MonsterModSet? mods = null, bool alone = true, bool? unrisen = null, float rotation = 0,
@@ -673,23 +698,40 @@ public static partial class Game
         if (!friendly && MapModsOf(player) is { } mapMods)
         {
             var mapLeague = LeagueFor(player);
-            if (MapMonsterEffects(mapMods, mapLeague) is { Count: > 0 } mapStats)
-                mods = mods with { Effects = mods.Effects.Combine(mapStats) };
+            if (!HasAppliedSource(mods.AppliedSources, "MapMods"))
+            {
+                var mapEffects = mods.Effects;
+                if (MapMonsterEffects(mapMods, mapLeague) is { Count: > 0 } mapStats)
+                    mapEffects = mapEffects.Combine(mapStats);
+                // "Monsters are Immune to a random Status Ailment or Stun" (Maelstrom of Chaos): one each, picked at its spawn.
+                if (mapMods.Get(Stat.MapMonstersImmuneToARandomStatusAilmentOrStun) > 0)
+                    mapEffects = mapEffects.Combine(RandomImmunityEffects[Random.Shared.Next(RandomImmunityEffects.Length)]);
+                mods = mods with { Effects = mapEffects, AppliedSources = [.. mods.AppliedSources, "MapMods"] };
+            }
             RegisterAreaMapMods(player.Area, mapMods, mapLeague);
-            // "Monsters are Immune to a random Status Ailment or Stun" (Maelstrom of Chaos): one each, picked at its spawn.
-            if (mapMods.Get(Stat.MapMonstersImmuneToARandomStatusAilmentOrStun) > 0)
-                mods = mods with { Effects = mods.Effects.Combine(RandomImmunityEffects[Random.Shared.Next(RandomImmunityEffects.Length)]) };
         }
         // Full life: the client derives the base from the level (MonsterCatalog.BaseLife); the mods' maximum goes on its Stats.
         // A unique map boss also has the map's and the map-boss table's life and damage increases (MonsterMapBossDifficulty
-        // and MonsterMapDifficulty): level 83 is 20.73× life, 1.15× damage.
-        bool mapBoss = rarity == MonsterRarity.Unique && (variety.BossHealthBar || MapScarabBosses.IsBoss(variety) || MapBeyond.IsBoss(variety))
-            && MapDevices.IsMapArea(player.Layout.Hash);
-        if (mapBoss && MapModsOf(player) is { } bossMap)
-            mods = mods with { Effects = mods.Effects.Combine(MapBossEffects(bossMap)) };
-        var mapBossScaling = mapBoss ? Monsters.MapBossScaling(level) : (Life: 1.0, Damage: 1.0);
+        // and MonsterMapDifficulty, both adding to map_hidden_monster_life_+%_final / map_hidden_monster_damage_+%_final):
+        // level 83 is 20.73× life (109 + 1864 = +1973%), 1.15× damage (15 + 0 = +15%), applied once via mods.Effects.
+        bool mapBoss = !friendly && rarity == MonsterRarity.Unique
+            && MapDevices.IsMapArea(player.Layout.Hash)
+            && IsMapBossVariety(player, variety);
+        if (mapBoss && !HasAppliedSource(mods.AppliedSources, "MapBossDifficulty"))
+        {
+            var bossEffects = mods.Effects;
+            if (MapModsOf(player) is { } bossMap)
+                bossEffects = bossEffects.Combine(MapBossEffects(bossMap));
+            var (bossLifePct, bossDamagePct, mapLifePct, mapDamagePct) = Monsters.MapBossDifficultyPct(level);
+            bool hasMapTier = bossEffects[MonsterModCatalog.MapHiddenLifeStat] != 0
+                || bossEffects[MonsterModCatalog.MapHiddenDamageStat] != 0;
+            int addLife = bossLifePct + (hasMapTier ? 0 : mapLifePct);
+            int addDamage = bossDamagePct + (hasMapTier ? 0 : mapDamagePct);
+            if (addLife != 0) bossEffects = bossEffects.Plus(MonsterModCatalog.MapHiddenLifeStat, addLife);
+            if (addDamage != 0) bossEffects = bossEffects.Plus(MonsterModCatalog.MapHiddenDamageStat, addDamage);
+            mods = mods with { Effects = bossEffects, AppliedSources = [.. mods.AppliedSources, "MapBossDifficulty"] };
+        }
         int baseLife = Monsters.BaseLife(variety, level) ?? 100;
-        if (mapBoss) baseLife = (int)Math.Round(baseLife * mapBossScaling.Life);
         // Corpse damage that uses unscaled life keeps the spawn's solo value even if party membership changes.
         uint? lifeWithoutParty = null;
         if (!friendly && PartyMonsterLife(player, rarity) is int party and > 0)
@@ -710,11 +752,6 @@ public static partial class Game
         // The mods' damage and speed: the rarity's more damage per hit and faster attacks with that much less damage, the
         // affixes' increased damage, attack speed and extra elemental / chaos damage (MonsterModEffects.Hit).
         var (baseMin, baseMax) = Monsters.BaseDamage(variety, level) ?? (1, 1);
-        if (mapBoss)
-        {
-            baseMin = Math.Max(1, (int)Math.Round(baseMin * mapBossScaling.Damage));
-            baseMax = Math.Max(1, (int)Math.Round(baseMax * mapBossScaling.Damage));
-        }
         var catalog = SkillsFor(player);
         // The King's actors keep their first granted effect, reach and official ids: KingInMists.cs plays their actions
         // itself. Every other monster takes its combat effect (MavenNucleus.CombatEffect).
@@ -806,7 +843,7 @@ public static partial class Game
         double cooldownSeconds = !kingActor && !brine && !atlas && summon is null && effect >= 0 && (rangedAttack || spell)
             ? catalog.CooldownMs(effect, catalog.MonsterEffectLevel(effect, level)) / 1000.0 : 0;
         var baseDamage = !kingActor && !brine && !atlas && spell
-            ? MonsterSpellBaseDamage(nativeStats, baseMin, baseMax, mapBoss ? mapBossScaling.Damage : 1.0)
+            ? MonsterSpellBaseDamage(nativeStats, baseMin, baseMax, 1.0)
             : DamagePacket.Of(DamageType.Physical, baseMin, baseMax);
         if (NativeMonsterStat(nativeStats, Stat.SkillLightningDamagePctToConvertToChaos) is > 0 and var lightningToChaos)
             baseDamage = baseDamage.Convert(new DamageConversion().AddSkill(DamageType.Lightning, DamageType.Chaos, lightningToChaos));
@@ -818,8 +855,12 @@ public static partial class Game
             : KingInMists.IsBoss3(variety) ? KingInMists.Boss3AttackSkill
             : summon is null && !kingActor && effect >= 0 && catalog.ActionHash(effect) is ushort hash ? (ushort)(hash & 0x3fff)
             : SkillCatalog.FirstSkillId;
+        int skillPhysicalToFire = NativeMonsterStat(nativeStats, Stat.SkillPhysicalDamagePctToConvertToFire);
         int skillPhysicalToCold = NativeMonsterStat(nativeStats, Stat.SkillPhysicalDamagePctToConvertToCold);
-        var attack = new MonsterAttack(skillId, attackSeconds, reach, mods.Effects.Hit(baseDamage, level, skillPhysicalToCold))
+        int skillPhysicalToLightning = NativeMonsterStat(nativeStats, Stat.SkillPhysicalDamagePctToConvertToLightning);
+        var attack = new MonsterAttack(skillId, attackSeconds, reach,
+            mods.Effects.Hit(baseDamage, level, skillPhysicalToFire, skillPhysicalToCold, skillPhysicalToLightning,
+                applyConversionScaling: !friendly))
         {
             Spell = spell,
             DamageMoreVsBurning = NativeMonsterStat(nativeStats, Stat.FlameWhipDamagePlusPctFinalVsBurningEnemies),
@@ -895,18 +936,21 @@ public static partial class Game
         var kit = ownKit ? ownedKit!
             : scripted || scriptedSkills is not null ? (IReadOnlyList<MonsterKitSkill>)[]
             : BossKits.Kit(player, variety, level, effect, attack, unique: !friendly && rarity == MonsterRarity.Unique,
-                modifiers: mods.Effects, mapDamage: mapBossScaling.Damage);
+                modifiers: mods.Effects, mapDamage: 1.0);
         bool fromOrdinaryKit = false;
         if (kit.Count == 0 && !friendly && !scripted && !uberMapCore && scriptedSkills is null && extraKit is not { Count: > 0 })
         {
             var (ordinaryKit, ordinaryAuraStats, ordinaryAuraRows) = MonsterKits.ForOrdinary(player, variety, level, effect,
-                mods.Effects, mapBoss ? mapBossScaling.Damage : 1.0, applyAuraStats: freshMods && auras.Stats is null);
+                mods.Effects, 1.0, applyAuraStats: freshMods && auras.Stats is null);
             if (ordinaryKit.Count > 0) { kit = ordinaryKit; fromOrdinaryKit = true; }
             if (freshMods && auras.Stats is null && ordinaryAuraStats.Count > 0)
                 mods = mods with { Effects = mods.Effects.Combine(ordinaryAuraStats) };
             if ((auras.Rows is null || auras.Rows.Count == 0) && ordinaryAuraRows.Count > 0)
                 auras = (auras.Stats ?? new Dictionary<uint, int>(), [.. ordinaryAuraRows]);
         }
+        // Populate Monster.ot innate damaging ailment penalties on hostile monsters only (never player minions),
+        // after MonsterKits.ForOrdinary so unmodified Normal monsters keep their zero-allocation kit fast path.
+        if (!friendly) mods = MonsterModEffects.WithHostileInnateAilmentPenalties(mods);
         // An extra-only kit (the essence spells on a monster with no kit of its own) starts with the monster's own attack:
         // BossKits.Choose replaces the attack with a kit entry on every pass, so without that entry the essence rare lost
         // its melee and only ever cast the kit's cooldown spells — or, given an instant summon, swung that at nothing.
@@ -2091,7 +2135,7 @@ public static partial class Game
     {
         while (true)
         {
-            double threshold = m.MaxLife * Math.Max(.01, 1 + m.Effects[Stat.StunThresholdPlusPct] / 100d);
+            double threshold = (m.MaxLifeWithoutParty ?? m.MaxLife) * Math.Max(.01, 1 + m.Effects[Stat.StunThresholdPlusPct] / 100d);
             if (m.Invulnerable || m.CannotBeStunned || m.Effects.CannotBeStunned || HitReaction.Chance(stun, threshold) <= 0) return;
             if (m.Life == 0 || m.Dead || m.HitAnimations is not { Count: > 0 })
             {
@@ -3495,6 +3539,15 @@ public static partial class Game
                     $"vs evasion {evasion}, {hitChance}% chance to hit, entropy {player.EvasionEntropy:0}");
             return null;
         }
+        // Retail PoE: avoiding a projectile prevents the hit entirely (before Ghost Shrouds, culling, resource/flask
+        // loss, ailments, decay/CB, charges, RecordIncomingHitLocked, stun, impale, blind, debuffs/marks).
+        if (projectile && PlayerDamageTaken.AvoidsProjectile(StatOf, player.IncomingHitRandom,
+            player.RecentEvents.Happened(TakenProjectileDamage, now)))
+        {
+            if (ServerTrace.Combat)
+                Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) projectile avoided");
+            return null;
+        }
         GainLifeBeforeEnemyHitLocked(player, stats, now);
         uint manaBefore = player.PlayerMana;
         GainManaBeforeEnemyHitLocked(player, stats);
@@ -3545,20 +3598,36 @@ public static partial class Game
         if (StatOf(Stat.EnemiesYouBlindHaveCriticalStrikeChancePlusPct) is int blindEnemyCrit and not 0
             && Blinded(player, id, now))
             enemyCritAgainstSelf += blindEnemyCrit;
-        rolled = MonsterModHitAgainstTarget(m, rolled, player.PlayerLife, player.PlayerMaxLife, player.IncomingHitRandom, out bool monsterCritical,
+        var rolledBeforeModHit = rolled;
+        bool cannotCrit = MonsterAttackCannotCrit(player, m, a)
+            // Stun Mastery: "Hits against you Cannot be Critical Strikes if you've been Stunned Recently" folds
+            // onto this stat. Only hits on the player: minions, totems and effigies use MonsterAttackCannotCrit too.
+            || StatOf(Stat.NeverTakeCriticalStrike) != 0
+            || (StatOf(Stat.EnemiesPoisonedByYouCannotDealCriticalStrikes) != 0 && m.Poisons.Stacks(now) > 0);
+        int additionalCritical = ActorScale.Saturate((long)PlayerBrittleCriticalChance(player, now)
+            + (a.Secondary ? 0 : StatOf(Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf)));
+        int increasedCritical = ActorScale.Saturate(enemyCritAgainstSelf + a.ProjectileFormCriticalIncreasePct);
+        bool forceCritical = !a.Secondary && StatOf(Stat.AlwaysTakeCriticalStrikes) != 0;
+        rolled = MonsterModHitAgainstTarget(m, rolledBeforeModHit, player.PlayerLife, player.PlayerMaxLife, player.IncomingHitRandom, out bool monsterCritical,
             () => SelfCriticalReduction(player, m, now),
-            now: now, cannotCrit: MonsterAttackCannotCrit(player, m, a)
-                // Stun Mastery: "Hits against you Cannot be Critical Strikes if you've been Stunned Recently" folds
-                // onto this stat. Only hits on the player: minions, totems and effigies use MonsterAttackCannotCrit too.
-                || StatOf(Stat.NeverTakeCriticalStrike) != 0
-                || (StatOf(Stat.EnemiesPoisonedByYouCannotDealCriticalStrikes) != 0 && m.Poisons.Stacks(now) > 0),
-            additionalCritical: ActorScale.Saturate((long)PlayerBrittleCriticalChance(player, now)
-                + (a.Secondary ? 0 : StatOf(Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf))),
+            now: now, cannotCrit: cannotCrit,
+            additionalCritical: additionalCritical,
             // Overwhelm's aura lowers the multiplier of a monster in it: -30 base_critical_strike_multiplier_+.
             extraCriticalMultiplier: () => EnemyAuraStatLocked(player, m, here, now, Stat.BaseCriticalStrikeMultiplierPlus),
             baseCritPermyriad: baseCritPermyriad,
-            increasedCriticalAgainstTarget: ActorScale.Saturate(enemyCritAgainstSelf + a.ProjectileFormCriticalIncreasePct),
-            forceCritical: !a.Secondary && StatOf(Stat.AlwaysTakeCriticalStrikes) != 0, damageSuppressed: damageSuppressed);
+            increasedCriticalAgainstTarget: increasedCritical,
+            forceCritical: forceCritical, damageSuppressed: damageSuppressed);
+        // Retail PoE: monster attack crits against players run an independent evasion confirmation roll without
+        // advancing evasion entropy; failed confirmation downgrades the critical strike to a normal hit.
+        if (monsterCritical && attackHit && !cannotEvade && hitChance < 100
+            && !GameServer.Core.World.EvasionEntropy.ConfirmsCritical(hitChance, player.IncomingHitRandom))
+        {
+            rolled = MonsterModHitAgainstTarget(m, rolledBeforeModHit, player.PlayerLife, player.PlayerMaxLife, player.IncomingHitRandom, out monsterCritical,
+                null, now: now, cannotCrit: true,
+                additionalCritical: 0, extraCriticalMultiplier: null,
+                baseCritPermyriad: 0, increasedCriticalAgainstTarget: 0,
+                forceCritical: false, damageSuppressed: damageSuppressed);
+        }
         // The player's passive enemy auras with a conversion: the hit and its ailment base convert alike, so ignite
         // sees the converted damage. Converting does not remove stun, so the hit recovery below reads a.Damage.
         var baseHit = baseDamage.Scale(SpiderOutgoingFactor(m, now));
@@ -3588,8 +3657,8 @@ public static partial class Game
         if (suppressed && m.Rarity == MonsterRarity.Unique && player.PlayerLife > 0)
             LoyaltySuppressedHitLocked(player, stats);
         var shifted = PlayerDamageTaken.Shift(rolled, StatOf);
-        var taken = PlayerDamageTaken.Avoid(shifted, StatOf, player.IncomingHitRandom, out var avoided, ElusiveAvoidPct(player),
-            projectile, projectile && player.RecentEvents.Happened(TakenProjectileDamage, now));
+        // Projectile avoidance already ran before the hit; roll only per-type/Elusive damage avoidance here.
+        var taken = PlayerDamageTaken.Avoid(shifted, StatOf, player.IncomingHitRandom, out var avoided, ElusiveAvoidPct(player));
         baseHit = PlayerDamageTaken.Landed(baseHit, StatOf, avoided);
         var mitigated = hitRolls.MitigateIncomingHit(taken, type =>
             new DamageModel.ResistanceValue(Resistance(player, type), MaxResistance(player, type),
@@ -3752,7 +3821,9 @@ public static partial class Game
         ConsumeGhostShroudOnHitLocked(player, now, stats);
         // Retail PoE: having > 0 Energy Shield at the time of the hit grants 50% chance to avoid stun,
         // even if the hit depletes Energy Shield to 0.
-        bool hadEnergyShield = player.EnergyShield.Current > 0 && StatOf(Stat.KeystoneEldritchBattery) == 0;
+        bool hadEnergyShield = player.EnergyShield.Current > 0
+            && StatOf(Stat.KeystoneEldritchBattery) == 0
+            && StatOf(Stat.VirtualEnergyShieldProtectsMana) == 0;
         long lifeBefore = player.PlayerLife;
         int lifeDamage = DamagePlayerHitFrom(player, physicalDamage, Math.Max(0, damage - physicalDamage - chaosDamage), chaosDamage,
             now, stats, ailmentTaken, attacker: id, enemyHit: m.Hostile, reportHit: GameEvents.MonsterHitTaken.Any,
@@ -3761,8 +3832,8 @@ public static partial class Game
         if (player.PlayerLife > 0 && report.LifeLeech > 0)
             ApplyOwnedLeechLocked(player, LeechOf(player), report.LifeLeech, 0, now);
         // Culling Strike from the monster: map_kill_enemy_on_hit_if_under_20%_life ("Monsters Kill things with 20% or
-        // lower Life on Hit", MapModApply) kills a player the hit leaves at 20% of maximum Life or lower.
-        if (!blocked && player.PlayerLife > 0 && m.Effects[Stat.KillEnemyOnHitIfUnder20PctLife] > 0
+        // lower Life on Hit", MapModApply) kills a player the hit leaves at 20% of maximum Life or lower; not a /god.
+        if (!blocked && player.PlayerLife > 0 && !player.Immune && m.Effects[Stat.KillEnemyOnHitIfUnder20PctLife] > 0
             && (long)player.PlayerLife * 5 <= player.PlayerMaxLife)
             player.PlayerLife = 0;
         if (!blocked)
@@ -3780,21 +3851,24 @@ public static partial class Game
             }
         }
         TrimLeechLocked(player);
-        var incomingAilments = MergeMonsterModAilments(a.Ailments, m.Effects);
+        var incomingAilments = MergeMonsterModAilments(a.Ailments, m);
         double dotAuraFactor = EnemyAuraDotDamageFactorLocked(player, m, here, now);
         var dotBaseHit = dotAuraFactor < 1 ? baseHit.Scale(dotAuraFactor) : baseHit;
+        // Retail PoE: suppressing a spell also reduces damaging ailments (ignite, bleed, poison) inflicted by that hit.
+        double suppressionAilmentFactor = suppressed ? Math.Max(0, 100.0 - Math.Max(0, suppression.Effect)) / 100.0 : 1.0;
+        var ailmentBaseHit = suppressionAilmentFactor < 1 ? dotBaseHit.Scale(suppressionAilmentFactor) : dotBaseHit;
         if (!BlockedByCursedEnemyAilmentImmunity(m, stats, now) && !IsMonsterExtinguished(m, now)
             && !MonsterSuppressedByLinkBeamLocked(player, m, stats, now)
             && CanInflictAilmentFromSpellHit(suppressed, stats))
         {
             var takenForAilments = ailmentTaken.Select((_, r) =>
                 new(FortificationDamageTakenLocked(player, (int)r.Min, now, stats), FortificationDamageTakenLocked(player, (int)r.Max, now, stats)));
-            ApplyPlayerAilmentsLocked(player, dotBaseHit, takenForAilments,
+            ApplyPlayerAilmentsLocked(player, ailmentBaseHit, takenForAilments,
                 monsterCritical, blocked, now, stats, incomingAilments, source: id);
             AlternateAilmentsOnPlayerLocked(player, m, takenForAilments,
                 blocked, now, stats, incomingAilments, critical: monsterCritical);
         }
-        ApplyMonsterDamagingAilmentsLocked(player, id, m, dotBaseHit, blocked, now, attack: attackHit, prepared: stats,
+        ApplyMonsterDamagingAilmentsLocked(player, id, m, ailmentBaseHit, blocked, now, attack: attackHit, prepared: stats,
             skillPoisonChance: a.PoisonChance, skillPoisonSeconds: a.PoisonSeconds, critical: monsterCritical,
             skillAlwaysBleeds: a.AlwaysBleedsOnHit);
         if (!damageSuppressed)
@@ -3868,6 +3942,11 @@ public static partial class Game
         {
             double physShare = stunDamage > 0 ? Math.Clamp((double)stunPhysical / stunDamage, 0.0, 1.0) : 0.0;
             bool onlyPhysical = stunDamage > 0 && stunPhysical >= stunDamage;
+            int extraAvoidStun = 0;
+            // AvoidStunPctWhileChannelling and AvoidStunPctWhileHoldingShield are folded into avoid_stun_% by fx_modifiers.
+            if (StatOf(Stat.AvoidStunPctFor4SecondsOnKill) is > 0 and var killAvoid
+                && player.RecentEvents.Happened(StatConditions.KilledEnemy, now))
+                extraAvoidStun += killAvoid;
             var hitContext = new PlayerHitRecovery.HitContext(
                 Melee: meleeHit,
                 PhysicalShare: physShare,
@@ -3877,8 +3956,15 @@ public static partial class Game
                 OnlyPhysical: onlyPhysical,
                 Blocked: blocked,
                 HasCurrentEnergyShield: hadEnergyShield,
-                AlwaysStun: alwaysStun) { MaximumEnergyShield = player.EnergyShield.Maximum };
-            recovery = CommitIncomingPlayerHitRecoveryLocked(player, stunDamage, now, id, hitContext, stats, a.StunDurationIncrease);
+                AlwaysStun: alwaysStun)
+            {
+                MaximumEnergyShield = player.EnergyShield.Maximum,
+                MaximumMana = player.Pools.Mana,
+                AttackerStunThresholdReductionPct = m.Effects[Stat.BaseStunThresholdReductionPlusPct],
+                ExtraAvoidStunPct = extraAvoidStun,
+            };
+            recovery = CommitIncomingPlayerHitRecoveryLocked(player, stunDamage, now, id, hitContext, stats,
+                a.StunDurationIncrease + m.Effects[Stat.BaseStunDurationPlusPct]);
         }
         else if (WardBreakEffects.StunRecoverySource is var turtle && stats.GetValueOrDefault(turtle) > 0)
             Console.WriteLine($"[gateway] Turtle Shell hit ineligible: block={blocked}, ranged={a.Ranged}, "
@@ -3928,10 +4014,6 @@ public static partial class Game
             if (Get(WardBreakEffects.StunRecoverySource) > 0)
                 Console.WriteLine($"[gateway] Turtle Shell stun: {reason}");
         }
-        // WithRage folds the mastery into stun_threshold_+%. Its source coefficient stays in the stat snapshot.
-        if (stats.FirstOrDefault(s => s.Value != 0 && s.Key != Stat.StunThresholdPlusPctPerRage
-                && PlayerHitRecovery.UnsupportedStat(s.Key)) is { Key: > 0 } unsupported)
-        { Trace("unsupported stat " + Stats.Name(unsupported.Key)); return null; }
         int skillAvoidance = ActiveSkillStunAvoidance(player, now);
         if (skillAvoidance == 100)
         { Trace("active skill stun immunity"); return null; }
@@ -4006,13 +4088,24 @@ public static partial class Game
         return new(player.ProjectileEpoch, action, player.HitRecovery.Until, seconds, stunnedNearby);
     }
 
-    static PlayerElementalAilments.HitSettings MergeMonsterModAilments(PlayerElementalAilments.HitSettings skill, MonsterModEffects e)
+    static PlayerElementalAilments.HitSettings MergeMonsterModAilments(PlayerElementalAilments.HitSettings skill, SpawnedMonster m) =>
+        MergeMonsterModAilments(skill, m.Effects, m.Hostile,
+            HasAppliedSource(m.Mods.AppliedSources, MonsterModEffects.HostileAilmentPenaltiesSource));
+
+    static PlayerElementalAilments.HitSettings MergeMonsterModAilments(PlayerElementalAilments.HitSettings skill, MonsterModEffects e) =>
+        MergeMonsterModAilments(skill, e, hostile: true, hasInnatePenalties: e.Ids.ContainsKey(Stat.MonsterIgniteDamagePlusPctFinal));
+
+    static PlayerElementalAilments.HitSettings MergeMonsterModAilments(PlayerElementalAilments.HitSettings skill, MonsterModEffects e,
+        bool hostile, bool hasInnatePenalties)
     {
         bool guaranteed = e[Stat.AlwaysCauseElementalStatusAilment] > 0;
         int ignite = guaranteed || e[Stat.AlwaysIgnite] > 0 ? 100 : Math.Max(0, e[Stat.BaseChanceToIgnitePct]);
         int freeze = guaranteed || e[Stat.AlwaysFreeze] > 0 ? 100 : Math.Max(0, e[Stat.BaseChanceToFreezePct]);
         int shock = guaranteed || e[Stat.AlwaysShock] > 0 ? 100 : Math.Max(0, e[Stat.BaseChanceToShockPct]);
         bool all = e[Stat.AllDamageCanIgniteFreezeShock] != 0;
+        int monsterIgniteFinal = ActorScale.Saturate((long)(skill.MonsterIgniteDamageFinalPct ?? 0)
+            + e[Stat.MonsterIgniteDamagePlusPctFinal]
+            + (hostile && !hasInnatePenalties ? MonsterModEffects.InnateIgniteDamageFinalPct : 0));
         return skill with
         {
             IgniteChance = (int)Math.Min(100, (long)skill.IgniteChance + ignite),
@@ -4022,6 +4115,8 @@ public static partial class Game
             AllDamageCanIgnite = skill.AllDamageCanIgnite || all || e[Stat.AllDamageCanIgnite] != 0,
             AllDamageCanFreeze = skill.AllDamageCanFreeze || all || e[Stat.AllDamageCanFreeze] != 0,
             AllDamageCanShock = skill.AllDamageCanShock || all || e[Stat.AllDamageCanShock] != 0,
+            IgniteDamageIncreasedPct = ActorScale.Saturate((long)skill.IgniteDamageIncreasedPct + e[Stat.IgniteDamagePlusPct] + e[Stat.BurnDamagePlusPct]),
+            MonsterIgniteDamageFinalPct = monsterIgniteFinal,
             IgniteDurationPlusPct = ActorScale.Saturate((long)skill.IgniteDurationPlusPct + e[Stat.IgniteDurationPlusPct]),
             FreezeDurationPlusPct = ActorScale.Saturate((long)skill.FreezeDurationPlusPct + e[Stat.FreezeDurationPlusPct]),
             ShockEffectPlusPct = ActorScale.Saturate((long)skill.ShockEffectPlusPct + e[Stat.ShockEffectPlusPct]),
@@ -4176,8 +4271,7 @@ public static partial class Game
                 nova = shaped with
                 {
                     Effect = effect,
-                    Damage = glace.Effects.Hit(shaped.Damage.Scale(Monsters.MapBossScaling(glace.Level).Damage),
-                        glace.Level, shaped.SkillPhysicalToCold),
+                    Damage = glace.Effects.Hit(shaped.Damage, glace.Level, shaped.SkillPhysicalToCold),
                     AreaRadius = shaped.AreaRadius * glace.Effects.AreaScaleFactor,
                 };
                 await PlaceMonsterMarker(player, id, glace, nova, new(0, null, art, 1, false),

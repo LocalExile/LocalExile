@@ -18,7 +18,7 @@ public static partial class Game
     // The characters in god mode, by name, for the Gateway's lifetime: every area is a new connection, so without this an
     // area change or a relog silently ended /god.
     public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> GodCharacters = new(StringComparer.OrdinalIgnoreCase);
-    // The characters with /god immune, by name (as GodCharacters).
+    // The characters with /god on (Player.Immune), by name (as GodCharacters).
     public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> ImmuneCharacters = new(StringComparer.OrdinalIgnoreCase);
 
     // A new connection of a character in god mode is in it again (LoadProgress, before its pools are worked out). It only
@@ -344,7 +344,11 @@ public static partial class Game
         EndTimedUnholyMightLocked(player);
         ClearGhorrHunger(player);
         ClearPactConditionsOnDeath(player);
-        using (ProjectileMutation(player, advance: false)) ClearRavenousLocked(player);
+        using (ProjectileMutation(player, advance: false))
+        {
+            ClearRavenousLocked(player);
+            RemovePlayerCursesLocked(player, allOwned: true);
+        }
         player.Area.Buffs.Clear(player.Id, LuckyArcBuffRow, player.Id);
         if (player.ProjectileRuntime is ProjectileSession projectiles)
         {
@@ -2349,9 +2353,7 @@ public static partial class Game
         foreach (uint stat in RighteousFireSupportMore) dps *= Math.Max(0, 1 + Own(stat) / 100d);
         double dotMultiplier = Combined(Stat.DotMultiplierPlus) + Combined(Stat.FireDotMultiplierPlus);
         dps = dps * Math.Max(0, 100 + dotMultiplier) / 100;
-        int deliriumMore = playerStats.GetValueOrDefault(Stat.DeliriumAuraDamageOverTimePlusPctFinal);
-        return dps * Math.Max(0, 1 + deliriumMore / 100d) * ChargeDamageMore(playerStats)
-            * SummonedTotemDamageMore(playerStats.GetValueOrDefault)
+        return dps * SummonedTotemDamageMore(playerStats.GetValueOrDefault)
             * DamageStats.ElementalMore(playerStats.GetValueOrDefault(Stat.CombinedElementalDamagePlusPctFinal))
             * DamageStats.SkillDotMore(DamageType.Fire,
                 key => ActorScale.Saturate((long)playerStats.GetValueOrDefault(key) + Own(key)));

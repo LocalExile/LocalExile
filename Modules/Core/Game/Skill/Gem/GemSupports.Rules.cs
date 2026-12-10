@@ -844,11 +844,7 @@ public static partial class Game
             if (gain > 0 && Stat.ManaCost is var manaKey && own.TryGetValue(manaKey, out int baseMana))
                 baseEs += (long)Math.Floor(Math.Max(0, baseMana) * gain / 100.0);
             if (baseEs > 0)
-            {
-                decimal scaledEs = decimal.Floor(baseEs * Math.Max(0m, 100m + read(Stat.BaseCostPlusPct)) / 100m);
-                write(esKey, ManaRecoveryRules.ResourceCost(ManaRecoveryRules.FanaticismCost(scaledEs, read),
-                    read(Stat.BaseSkillCostEfficiencyPlusPct)));
-            }
+                write(esKey, ManaRecoveryRules.EnergyShieldCost(baseEs, read));
         }
     }
 
@@ -1415,11 +1411,13 @@ public static partial class Game
     public static SupportedHitInputs? SupportedHitInputsFor(Player player, ushort skillId, bool? area = null,
         SkillCatalog.Unarmed? weapon = null, IReadOnlyDictionary<ChargeType, int>? charges = null, SupportedGem? capturedGem = null,
         bool projectile = false, int addedChaos = 0, bool totem = false, uint? projectileTotemLife = null) =>
-        SupportedHitInputsFor(player, skillId, area, weapon, charges, capturedGem, projectile, addedChaos, totem, projectileTotemLife, baseExtra: null);
+        SupportedHitInputsFor(player, skillId, area, weapon, charges, capturedGem, projectile, addedChaos, totem,
+            projectileTotemLife, baseExtra: null, meleeSplash: false);
 
     internal static SupportedHitInputs? SupportedHitInputsFor(Player player, ushort skillId, bool? area,
         SkillCatalog.Unarmed? weapon, IReadOnlyDictionary<ChargeType, int>? charges, SupportedGem? capturedGem,
-        bool projectile, int addedChaos, bool totem, uint? projectileTotemLife, GameServer.Core.World.DamagePacket? baseExtra)
+        bool projectile, int addedChaos, bool totem, uint? projectileTotemLife,
+        GameServer.Core.World.DamagePacket? baseExtra = null, bool meleeSplash = false)
     {
         var gem = capturedGem ?? SupportedSkill(player, skillId);
         bool wildStrike = IsWildStrike(gem.Effect);
@@ -1501,6 +1499,12 @@ public static partial class Game
             : name is var k ? stats.GetValueOrDefault(k) : 0;
         bool attack = SkillsFor(player).IsAttack(gem.Effect);
         var types = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
+        // Union support-added skill types (e.g. Triggered, Duration) while keeping Area (7) off primary single-target
+        // hits from supports such as Melee Splash unless the caller explicitly resolves an area/splash hit (area == true).
+        foreach (var support in gem.Supports)
+            foreach (int addedType in support.Effect.Added)
+                if (addedType != 7 || area is true)
+                    types.Add(addedType);
         // Trigger supports add Triggered to the spell and disallow direct casts. Placed skills use their own execution.
         bool applyTriggeredSpellPoison = !attack && !totem && placed is (false, false)
             && (Get(Stat.TriggeredSpellsPoisonOnHit) != 0 || Get(Stat.TriggeredSpellsAllDamageCanPoison) != 0)
@@ -1539,12 +1543,12 @@ public static partial class Game
         if (area is true && IsGalvanicArrow(SkillsFor(player).EffectId(gem.Effect))
             && Get(Stat.GalvanicArrowAreaDamagePlusPct) is int galvanic and not 0)
             stats[Stat.AreaDamagePlusPct] = ActorScale.Saturate((long)Get(Stat.AreaDamagePlusPct) + galvanic);
-        if (IsSmite(gem.Effect) && area is true) types.Remove(19);
+        if (IsSmite(gem.Effect) && area is true && !meleeSplash) types.Remove(19);
         bool molten = GatewayProjectileSkillProfiles.IsMoltenStrike(SkillsFor(player).EffectId(gem.Effect));
         if (molten)
         {
             if (projectile) { types.Remove(19); types.Add(2); }
-            else { types.Remove(2); types.Remove(7); }
+            else { types.Remove(2); if (area is not true) types.Remove(7); }
         }
         var plan = ManaStaffHitPlan(player, SkillHitPlan.ForSkill(skills, gem.Effect, gem.Level, gem.Quality), gem.Stats);
         if (gem.CapturedSpellBase is { } capturedBase && plan.Kind == SkillHitKind.Spell)
@@ -1916,10 +1920,10 @@ public static partial class Game
             extraIncrease += (long)Player(Stat.ChaosCriticalStrikeChancePlusPct) + Own(Stat.ChaosCriticalStrikeChancePlusPct);
         if (fire || cold || lightning)
             extraIncrease += (long)Player(Stat.ElementalCriticalStrikeChancePlusPct) + Own(Stat.ElementalCriticalStrikeChancePlusPct);
-        if (skills.IsAttack(gem.Effect))
+        bool isAttack = skills.IsAttack(gem.Effect);
+        if (!release && CriticalProhibitedBy(playerStats, isAttack, gem.Stats)) return 0;
+        if (isAttack)
         {
-            if (new[] { Stat.GlobalCannotCrit, Stat.VirtualGlobalCannotCrit, Stat.CannotCriticalStrikeWithAttacks }
-                .Any(name => Player(name) != 0 || Own(name) != 0)) return 0;
             if (weaponCritical is null && !skills.RequiresShield(gem.Effect) && Player(Stat.DisplayCriticalLinkOverridesMainHandCriticalStrikeChance) != 0)
                 return DisplayedCriticalChance(player, Player(Stat.OverrideMainHandCriticalStrikeChancePctFromCriticalLink), Player);
             var weapon = WeaponProfileFor(player, activeSet: true);

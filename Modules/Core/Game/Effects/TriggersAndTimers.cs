@@ -307,7 +307,7 @@ public static partial class Game
             "bleed" or "bleeding" => fx[Stat.ImmuneToBleeding] != 0 || fx[Stat.VirtualImmuneToBleeding] != 0,
             "poison" => fx[Stat.ImmuneToPoison] != 0 || fx[Stat.CannotBePoisoned] != 0,
             "curse" => fx[Stat.ImmuneToCurses] != 0,
-            "hex" => fx[Stat.ImmuneToCurses] != 0 || fx[Stat.Hexproof] != 0,
+            "hex" => fx[Stat.ImmuneToCurses] != 0,
             _ => false,
         };
     }
@@ -326,13 +326,13 @@ public static partial class Game
         {
             "maim" => fx[Stat.AvoidMaimPctChance],
             "blind" => fx[Stat.AvoidBlindPct],
-            "chill" => fx[Stat.AvoidChillPct] + fx[Stat.BaseAvoidChillPct]
+            "chill" => fx[Stat.AvoidChillPct] + fx[Stat.BaseAvoidChillPct] + fx[Stat.AvoidAllElementalStatusPct]
                 + fx[Stat.MapMonstersAvoidFreezeAndChillPct] + fx[Stat.MapMonstersAvoidElementalAilmentsPct],
-            "freeze" => fx[Stat.AvoidFreezePct] + fx[Stat.BaseAvoidFreezePct]
+            "freeze" => fx[Stat.AvoidFreezePct] + fx[Stat.BaseAvoidFreezePct] + fx[Stat.AvoidAllElementalStatusPct]
                 + fx[Stat.MapMonstersAvoidFreezeAndChillPct] + fx[Stat.MapMonstersAvoidElementalAilmentsPct],
-            "shock" => fx[Stat.AvoidShockPct] + fx[Stat.BaseAvoidShockPct]
+            "shock" => fx[Stat.AvoidShockPct] + fx[Stat.BaseAvoidShockPct] + fx[Stat.AvoidAllElementalStatusPct]
                 + fx[Stat.MapMonstersAvoidShockPct] + fx[Stat.MapMonstersAvoidElementalAilmentsPct],
-            "ignite" => fx[Stat.AvoidIgnitePct] + fx[Stat.BaseAvoidIgnitePct]
+            "ignite" => fx[Stat.AvoidIgnitePct] + fx[Stat.BaseAvoidIgnitePct] + fx[Stat.AvoidAllElementalStatusPct]
                 + fx[Stat.MapMonstersAvoidIgnitePct] + fx[Stat.MapMonstersAvoidElementalAilmentsPct],
             "bleed" or "bleeding" => fx[Stat.AvoidBleedPct] + fx[Stat.BaseAvoidBleedPct]
                 + fx[Stat.MapMonstersAvoidPoisonBleedImpalePct],

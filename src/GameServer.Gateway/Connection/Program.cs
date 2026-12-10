@@ -240,6 +240,24 @@ public sealed partial class Program
 
     /// <summary>Tickets whose connection arrives at a given cell (back through a town portal).</summary>
     public static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, (int X, int Y)> SpotArrivals = new();
+    /// <summary>Tickets whose connection asks <see cref="GameEvents.ArrivalSpot"/> for its arrival cell (value-type kind
+    /// and expiry tick, never a module delegate).</summary>
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, (byte Kind, long ExpiresTick)> ArrivalKinds = new();
+
+    const long ArrivalKindTtlMs = 120_000;
+
+    /// <summary>Records a value-type arrival kind for <paramref name="ticket"/> with bounded TTL eviction.</summary>
+    public static void RecordArrivalKind(uint ticket, byte kind)
+    {
+        long now = Environment.TickCount64;
+        if (ArrivalKinds.Count >= 64)
+            foreach (var entry in ArrivalKinds)
+                if (entry.Value.ExpiresTick <= now) ArrivalKinds.TryRemove(entry.Key, out _);
+        ArrivalKinds[ticket] = (kind, now + ArrivalKindTtlMs);
+    }
+
+    internal static byte? TakeArrivalKind(uint ticket) =>
+        ArrivalKinds.TryRemove(ticket, out var entry) && entry.ExpiresTick > Environment.TickCount64 ? entry.Kind : null;
     // The game data the rules read, built at startup by WorldLoader before the Gateway listens.
     // The skills granted to players (the default attack).
     public static SkillCatalog Skills = null!;

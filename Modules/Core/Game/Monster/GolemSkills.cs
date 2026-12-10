@@ -837,7 +837,7 @@ public static partial class Game
                     return name switch
                     {
                         Stat.BaseChanceToIgnitePct when spiritAlwaysIgnites => Math.Max(100, value),
-                        Stat.CriticalAilmentDotMultiplierPlus => value + 50,
+                        Stat.CriticalAilmentDotMultiplierPlus => value + 30,
                         Stat.DamagePlusPct => ActorScale.Saturate((long)value + extraDamage + devourDamage),
                         _ => value,
                     };

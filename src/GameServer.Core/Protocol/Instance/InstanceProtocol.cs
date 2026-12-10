@@ -619,6 +619,7 @@ public static class InstanceProtocol
     /// <summary>Common 1-based <c>BackendErrors.dat</c> ids used with <see cref="GameMessage"/>.</summary>
     public static class BackendErrorId
     {
+        public const ushort NotEnoughRoomForItem = 95;
         public const ushort PlayerSlain = 198;
         public const ushort TradeAccepted = 224;
         public const ushort TradeCancelled = 225;

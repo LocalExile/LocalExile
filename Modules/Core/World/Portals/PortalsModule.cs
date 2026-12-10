@@ -45,6 +45,8 @@ public sealed class PortalsModule : IModule
     {
         LoadData();
         GameEvents.AreaQuestFlags.Add(module.Manifest.Id, TransientMapAreaFlags);
+        GameEvents.ArrivalSpot.Add(module.Manifest.Id, (player, kind) =>
+            kind == InstanceTransfer.TransitionTownPortal ? TownPortalSpot(player) : null);
         // A portal does not outlive its owner (ForgetPortals).
         GameEvents.CharacterAtRest.Add(module.Manifest.Id, ForgetPortals);
         GameEvents.InventoryPlace.Add(module.Manifest.Id, (player, place) =>

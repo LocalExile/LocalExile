@@ -1661,12 +1661,14 @@ public static partial class Game
             CarryCooldownTriggers(player, r.Ticket);
             CarryRage(player, r.Ticket);
             CarryVaalSouls(player, r.Ticket);
+            CarryTemporarySummons(player, r.Ticket);
             player.Retire();
             FlushAreaProgress(player);
             LeechOf(player).Clear(AreaTime(player));
             player.InvalidateIncomingHits(); // Recent enemy contacts never cross an area connection.
             if (t.AtWaypoint) WaypointArrivals[r.Ticket] = 0;
             else if (t.ArriveAt is { } spot) SpotArrivals[r.Ticket] = spot;
+            else if (t.ArrivalKind != 0) RecordArrivalKind(r.Ticket, t.ArrivalKind);
             else if (!t.AtSpawn)
             {
                 AreaLayouts.CameFrom[r.Ticket] = KitavaActTen.ArrivalSource(player.Layout.Id, t.Area) ?? player.Layout.Hash;
@@ -1681,6 +1683,7 @@ public static partial class Game
         if (abandoned)
         {
             MapDevice.TicketArrivals.TryRemove(r.Ticket, out _);
+            ArrivalKinds.TryRemove(r.Ticket, out _);
             Program.Instances.ClearPreparedLayoutIfEmpty(r.Instance, r.Created, soloOwner);
             await TryLeaveTicket(r.Ticket).ConfigureAwait(false);
         }

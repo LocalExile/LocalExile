@@ -62,7 +62,11 @@ public static class QuestObjectTypes
         or "Metadata/QuestObjects/Act5/InnocenceShortcutDoor"
         or "Metadata/Terrain/Act5/Area6/Objects/Ossuary_HiddenDoor"
         or "Metadata/Terrain/Act7/Area12Level2/Objects/Arakaali_Bridge"
-        or "Metadata/Monsters/IncaShadowBoss/IncaBossSpawner";
+        or "Metadata/Monsters/IncaShadowBoss/IncaBossSpawner"
+        // Belly of the Beast side doors and the wall to The Harvest: client on_transition PlayAnimationByIndex(2) / (0).
+        // Not BellyArenaDoor: its oneWayDoor model looked the same after its one animation, so it would stay drawn when open.
+        or "Metadata/Terrain/Mountain/Belly/Objects/BellyArseDoor"
+        or "Metadata/Terrain/Mountain/Belly/Objects/BellyHarvestBlocker";
 
     static Dictionary<string, Info> Catalog = default!;
 

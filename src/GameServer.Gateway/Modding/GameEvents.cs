@@ -277,6 +277,21 @@ public static class GameEvents
     /// the one whose entry generated it.</summary>
     public static readonly GameEvent<Func<Player, Task>> AreaGenerated = new();
 
+    /// <summary>Resolves the arrival cell for a transfer whose ticket carried a non-zero
+    /// <see cref="PendingTransfer.ArrivalKind"/> once the player is in the destination area. First non-null answer wins.</summary>
+    public static readonly GameEvent<Func<Player, byte, (int X, int Y)?>> ArrivalSpot = new();
+
+    public static (int X, int Y)? ResolveArrivalSpot(Player player, byte kind)
+    {
+        foreach (var (owner, run) in ArrivalSpot.Subscribers(player))
+        {
+            (int X, int Y)? spot = null;
+            if (GameEventOwners.Guard(owner, nameof(ArrivalSpot), () => spot = run(player, kind)) && spot is not null)
+                return spot;
+        }
+        return null;
+    }
+
     /// <summary>A player entered the area (its client sent "area generated"), after the area was generated: the player's own
     /// things and their quest view (the NPCs and quest blockers their quest state shows them).</summary>
     public static readonly GameEvent<Func<Player, Task>> PlayerEntered = new();
