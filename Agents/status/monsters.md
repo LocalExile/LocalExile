@@ -288,6 +288,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   bonuses (defences, resistances, speed, crit), and clear Blasphemy hexes when enemies leave range. Verified live on
   3.29.3d.
   Docs: [league encounters](../docs/game/league-encounters.md).
+- Mercenary ally-target buffs (Bastion Prismplate, Impenetrable Bastion, Steelskin Ally's guard) reach the owner and
+  allies, and hostile duel Mercenaries get their gear defences (not checked live; `MercenaryCompanion.cs`).
 - Ritual: maps and Act 2 campaign altars, waves, Tribute, Favour window, Vessels, Scarabs, Atlas, and Omens.
   Docs: [league encounters](../docs/game/league-encounters.md).
 - Forbidden Sanctum: Foyer (Relic Altar and Locker, slot unlocks by league flag), 4 floors with airlocks and the
