@@ -82,7 +82,11 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
             Game.RestoreChargeDegeneration(player, degeneration, at);
         if (player is not null) Game.RestoreRecentHitLifeLoss(player, TransferCheckpoint?.RecentHitLifeLoss, at);
         if (player is not null) Game.RestoreCatCycle(player, TransferCheckpoint?.Cat);
-        if (TransferCheckpoint is { } snapshot) RestoreDelayedHitLifeLoss(snapshot, at);
+        if (TransferCheckpoint is { } snapshot)
+        {
+            TawhanukuPaidSpells = snapshot.TawhanukuPaidSpells;
+            RestoreDelayedHitLifeLoss(snapshot, at);
+        }
         RestoreTemptation(TransferCheckpoint?.Temptation, at);
         Mana.Take(at); Mana.DiscardRecoveryFraction(); PlayerBlind.Read(at); TransferCheckpoint = null;
     }
@@ -174,6 +178,24 @@ public static partial class Game
         return player.LeavingArea && player.RampageTransferAt is double at ? at
             : player.ProjectileRuntimeState is { Active: true } runtime ? runtime.NowTicks / 120000d : AreaTime(player);
     }
+    static void TawhanukuOnPaidSpellLocked(Player player, int effect, long total, IReadOnlyDictionary<uint, int> stats)
+    {
+        if (stats.GetValueOrDefault(Stat.GainSpellCostAsEnergyShieldEveryFifthCast) <= 0)
+        {
+            if (player.ResourceEffectsState is ResourceEffectsState { TawhanukuPaidSpells: > 0 } old
+                && ResourceEffectsCurrent(player, old)) old.TawhanukuPaidSpells = 0;
+            return;
+        }
+        if (total <= 0 || !SkillsFor(player).IsSpell(effect)) return;
+        var state = ResourceEffectsOf(player);
+        // The current client description specifies every third paid spell.
+        if (!ResourceEffectsCurrent(player, state) || ++state.TawhanukuPaidSpells < 3) return;
+        state.TawhanukuPaidSpells = 0;
+        uint before = player.EnergyShield.Current;
+        player.EnergyShield.Recover((uint)Math.Min(uint.MaxValue, total), EnergyShieldGainCeiling(player));
+        if (player.EnergyShield.Current != before) player.Frames.Area?.Life.Resend(player);
+    }
+
     public static void ManaSpentLocked(Player player, uint amount, IReadOnlyDictionary<uint, int> playerStats)
     {
         if (amount == 0 || player.LeavingArea || player.PlayerLife == 0 || !CurrentGameRules) return;

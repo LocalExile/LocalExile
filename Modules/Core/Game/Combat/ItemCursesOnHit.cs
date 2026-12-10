@@ -127,7 +127,9 @@ public static partial class Game
         if (!SkillCostLocked(player, row, own, paying, out uint mana, out int life, out uint shield,
                 out uint fromShield, out int rage)
             || !PayResolvedSkillCostLocked(player, paying, mana, life, shield, fromShield, rage,
-                null, out uint manaPaid, out uint lifePaid)) return;
+                null, out uint manaPaid, out uint lifePaid)
+            || !SettleSkillPaymentLocked(player, row, manaPaid, (long)manaPaid + lifePaid + shield + fromShield + rage, paying))
+            return;
         int cooldown = skills.CooldownMs(row, level);
         if (cooldown > 0)
         {
