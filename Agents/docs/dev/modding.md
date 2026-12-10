@@ -334,6 +334,12 @@ one. `Player.HasClient` is false for it; `takesPartIn` says whether its account 
 achievements, play time, kill and death counts) and whether it is found by name (`Listed`), both off by default. The
 `playerbots` mod in LocalExile-Mods is the example.
 
+A visual effect: `Game.PlayEffect(player, "<path>.ao", (x, y), seconds, scale)` shows an effect object at a grid spot
+to every player in the player's area and removes it after `seconds` of the area's time, also when that player has left
+by then; a player who enters meanwhile sees it too. The `.ao` can be a game file or one a client mod ships. It plays the
+effect's first clip, which also fires the clip's sounds (`playClip: false` leaves it still), and returns the object's
+id. A Core module reload drops the pending removal: the effect then lasts until the area ends.
+
 The PR tests check compiled official mods against the proposed server. From the repository root, run
 `dotnet build GameServer.slnx -c Release`, then `dotnet run --project scripts/dev/mod-compat -c Release`.
 The check verifies each release ZIP's SHA-256 and reports the mod and signature for each missing server reference.
