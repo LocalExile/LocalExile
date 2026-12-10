@@ -249,8 +249,6 @@ public static partial class Game
                     && pack.Entries.All(member => MonsterModRolls.HasVarietyTag(member.Variety, "synthesised_monster"))
                     ? synthesisSize / 100d : 0,
             };
-        Func<int, int, bool>? scatterable = trapClear.Count == 0 && featureAreas.Count == 0 ? null
-            : (x, y) => !trapClear.Contains((x, y)) && !InFeatureArea(x, y);
         var localTransitions = layout.AreaTransitions
             .Where(t => t.Transition.TeleportTo is { } target
                 && t.Transition.Feature is null
@@ -259,6 +257,41 @@ public static partial class Game
                 To: layout.Near(t.Transition.TeleportTo!.Value)))
             .Where(t => !InFeatureArea(t.To.X, t.To.Y))
             .ToList();
+        // Dedicated boss subgraphs reached only across a local teleport transition (e.g. Act 1 Warden's Quarters in
+        // 1_1_7_2, Merveil's Lair, Vaal Apex, Dominus rooftop): they hold a boss spawn point and zero generic pack
+        // points of their own, so scattered packs from the parent floor must not flood into them.
+        var packRoomPoints = (layout.Level?.PackRooms ?? [])
+            .SelectMany(r => r.Points)
+            .ToList();
+        var bossOnlySubgraphs = new List<(int X0, int Y0, int X1, int Y1)>();
+        if (localTransitions.Count > 0 && layout.Level?.Records is { Count: > 1 } areaRecords)
+        {
+            foreach (var rec in areaRecords)
+            {
+                if (rec.FeatureWorldArea >= 0 || rec.SubAreaWorldArea >= 0 || rec.Rooms.Count == 0) continue;
+                int x0 = rec.X * 23, y0 = rec.Y * 23, x1 = (rec.X + rec.W) * 23, y1 = (rec.Y + rec.H) * 23;
+                if (layout.SpawnX >= x0 && layout.SpawnY >= y0 && layout.SpawnX < x1 && layout.SpawnY < y1) continue;
+                bool hasLocalArrival = localTransitions.Any(t => t.To.X >= x0 && t.To.Y >= y0 && t.To.X < x1 && t.To.Y < y1);
+                if (!hasLocalArrival) continue;
+                bool hasBossPoint = points.Any(p => p.X >= x0 && p.Y >= y0 && p.X < x1 && p.Y < y1
+                    && AreaPopulation.BossPoint(p.Name) is not null);
+                if (!hasBossPoint) continue;
+                bool hasGenericPackPoint = packRoomPoints.Any(p => p.X >= x0 && p.Y >= y0 && p.X < x1 && p.Y < y1);
+                if (!hasGenericPackPoint)
+                    bossOnlySubgraphs.Add((x0, y0, x1, y1));
+            }
+        }
+        bool InBossOnlySubgraph(int x, int y)
+        {
+            for (int i = 0; i < bossOnlySubgraphs.Count; i++)
+            {
+                var b = bossOnlySubgraphs[i];
+                if (x >= b.X0 && y >= b.Y0 && x < b.X1 && y < b.Y1) return true;
+            }
+            return false;
+        }
+        Func<int, int, bool>? scatterable = trapClear.Count == 0 && featureAreas.Count == 0 && bossOnlySubgraphs.Count == 0 ? null
+            : (x, y) => !trapClear.Contains((x, y)) && !InFeatureArea(x, y) && !InBossOnlySubgraph(x, y);
         // Sub-area records embedded inside a parent zone (e.g. HideoutForest_Claim inside 1_2_13): reserve any
         // mapboss* points inside their bounds for the sub-area's own WorldAreas.Bosses (Nadia & Aidan) rather than
         // letting the parent zone's boss planner claim them.
