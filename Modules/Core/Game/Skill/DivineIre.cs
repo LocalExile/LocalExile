@@ -70,6 +70,11 @@ public static partial class Game
     static bool DivineIreVisible(Player player, (int X, int Y) origin, (int X, int Y) at) =>
         player.Layout.Sight is not { } sight || !ClientPathfinder.LineBelow(origin, at, sight, 1);
 
+    static bool DivineIreStageOnHit(Player player, SpawnedMonster monster, IReadOnlyDictionary<uint, int> stats) =>
+        monster.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
+            ? stats.GetValueOrDefault(Stat.DivineTempestStageOnHittingRareUnique) != 0
+            : RandomRolls.Chance(stats.GetValueOrDefault(Stat.DivineTempestStageOnHittingNormalMagicPctChance), 100, AreaRng(player));
+
     static void SendDivineIreStages(ProjectileSession session, Player player, int stages)
     {
         var content = InstanceEntities.StatsUpdate(player.Id, [(Stat.DivineTempestCurrentNumberOfStages, stages)]);
@@ -132,10 +137,7 @@ public static partial class Game
         void GainStageOnContact(uint id)
         {
             if (next >= DivineIreMaxStages || !player.Area.Monsters.TryGetValue(id, out var monster)) return;
-            bool boss = monster.Rarity is MonsterRarity.Rare or MonsterRarity.Unique;
-            if (boss ? stats.GetValueOrDefault(Stat.DivineTempestStageOnHittingRareUnique) != 0
-                : RandomRolls.Chance(stats.GetValueOrDefault(Stat.DivineTempestStageOnHittingNormalMagicPctChance), 100, AreaRng(player)))
-                next++;
+            if (DivineIreStageOnHit(player, monster, stats)) next++;
         }
     }
 
@@ -204,6 +206,72 @@ public static partial class Game
             double along = offset.Dot(direction);
             return along >= 0 && along <= DivineIreBeamLength
                 && Math.Abs(offset.X * direction.Y - offset.Y * direction.X) <= halfWidth;
+        }
+    }
+
+    static void TickDivineIreTotem(Player player, TotemState.Totem totem, double range, double now, WorldRecordBuilder bytes)
+    {
+        if (TotemCastSeconds(player, totem.SkillId) is not double interval) return;
+        var spell = SupportedSkill(player, totem.SkillId);
+        var stats = spell.Stats;
+        var caster = TotemCasterStats(CharacterPlayerStats(player));
+        bool beamOnly = SkillsFor(player).EffectId(spell.Effect) == "DivineIreAltY";
+        var origin = totem.At;
+        int radius = SkillRadius(player, DivineIreBaseRadius, stats, spell: true, spell.Effect, caster);
+        bool beam = stats.GetValueOrDefault(Stat.DivineTempestNoBeam) + caster.GetValueOrDefault(Stat.DivineTempestNoBeam) == 0;
+        var target = PickSpellTotemTarget(player, totem, Math.Min(range, beam ? DivineIreBeamLength : radius), now, preferSight: true);
+        if (target.Monster is null)
+        {
+            if (TotemChannels.TryGetValue(totem, out var active) && active.Active)
+                Release(active);
+            return;
+        }
+
+        var aim = NonZeroTotemAim(origin, target.Pos);
+        if (!AdvanceAimedTotemChannel(player, totem, bytes, now, interval, aim, out var channel)) return;
+        channel.StageStat = Stat.DivineTempestCurrentNumberOfStages;
+        int stages = channel.Pulses + 1;
+        if (!beamOnly)
+        {
+            int count = Math.Clamp(stats.GetValueOrDefault(Stat.DivineTempestBaseNumberOfNearbyEnemiesToZap)
+                + stats.GetValueOrDefault(Stat.DivineTempestNumberOfAdditionalNearbyEnemiesToZap), 0, 64);
+            var targets = player.Area.MonstersNear(origin, radius)
+                .Where(p => SpellTotemTargetable(player, p.Key, p.Value))
+                .Select(p => (Pair: p, At: p.Value.Walk.Position(now)))
+                .Where(p => Dist(origin, p.At) <= radius && DivineIreVisible(player, origin, p.At))
+                .OrderBy(p => Dist(origin, p.At)).ThenBy(p => p.Pair.Key).Take(count).Select(p => p.Pair).ToArray();
+            if (targets.Length > 0)
+            {
+                double more = Focused(channel) * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.DivineTempestDamagePlusPctFinalWhileChannelling) / 100d);
+                TotemNovaLocked(player, ProjectilesFor(player), totem, origin, radius, channel.Sequence,
+                    damageMore: more, ailmentDamageMore: more, selected: targets, onHit: id =>
+                    {
+                        if (stages < DivineIreMaxStages && player.Area.Monsters.TryGetValue(id, out var monster)
+                            && DivineIreStageOnHit(player, monster, stats))
+                            stages++;
+                    });
+            }
+        }
+        channel.Pulses = Math.Min(DivineIreMaxStages, stages);
+        bytes.World(totem.Id, InstanceEntities.StatsUpdate(totem.Id, [(channel.StageStat, channel.Pulses)]));
+        if (channel.Pulses == DivineIreMaxStages) Release(channel);
+
+        double Focused(TotemChannel state) => FocusedChannelMore(now - state.StartedAt,
+            stats.GetValueOrDefault(Stat.SupportFocusChannelDamagePlusPctFinalPerSecondChannellingUpTo60Pct));
+
+        void Release(TotemChannel state)
+        {
+            StopTotemChannel(player, totem, bytes);
+            if (state.Pulses == 0 || !SpellTotemCurrent(player, totem)) return;
+            var session = ProjectilesFor(player);
+            var direction = (ProjectileSession.Vector(state.Aim) - ProjectileSession.Vector(origin)).Unit;
+            var critical = CaptureSkillCriticalRoll(player, totem.SkillId);
+            double focus = Focused(state);
+            DivineIreReleaseShape(player, spell.Effect, stats, caster, origin, direction, state.Pulses, beamOnly,
+                (reach, hits, ailments, covers) => TotemNovaLocked(player, session, totem, origin, reach, state.Sequence,
+                    damageMore: focus * hits, ailmentDamageMore: focus * ailments, sharedCritical: critical,
+                    targetFilter: (id, at) => covers(at) && DivineIreVisible(player, origin, at)
+                        && player.Area.Monsters.TryGetValue(id, out var monster) && SpellTotemTargetable(player, id, monster)));
         }
     }
 }

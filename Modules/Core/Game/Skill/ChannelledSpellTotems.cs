@@ -113,30 +113,6 @@ public static partial class Game
                     targetFilter: (_, cell) => player.Layout.Sight is not { } sight || !ClientPathfinder.LineBelow(at, cell, sight, 1));
             }
         }
-        if (IsDivineIre(player, effect))
-        {
-            int max = DivineIreMaxStages;
-            progress.Stages = Math.Min(max, progress.Stages + 1);
-            var area = SkillAreaStats(player, own, effect, caster);
-            if (effectId != "DivineIreAltY")
-            {
-                int pulseRadius = SkillArea.Radius(DivineIreBaseRadius, area.GetValueOrDefault, spell: true);
-                double pulseMore = Math.Max(0.1, 1 + own.GetValueOrDefault(Stat.DivineTempestDamagePlusPctFinalWhileChannelling) / 100d);
-                TotemNovaLocked(player, session, totem, totem.At, pulseRadius, sequence, damageMore: pulseMore);
-            }
-            if (progress.Stages < max) return;
-
-            int stages = progress.Stages;
-            progress.Stages = 0;
-            var toward = ProjectileSession.Vector(aim) - ProjectileSession.Vector(totem.At);
-            var dir = toward.Length > 0 ? toward.Unit : new ProjectileVector(1, 0);
-            var critical = CaptureSkillCriticalRoll(player, totem.SkillId);
-            DivineIreReleaseShape(player, effect, own, caster, totem.At, dir, stages, effectId == "DivineIreAltY",
-                (radius, hit, ailment, shape) => TotemNovaLocked(player, session, totem, totem.At, radius, sequence,
-                    damageMore: hit, ailmentDamageMore: ailment, sharedCritical: critical,
-                    targetFilter: (id, at) => shape(at) && DivineIreVisible(player, totem.At, at)
-                        && player.Area.Monsters.TryGetValue(id, out var monster) && !monster.WorldHidden));
-        }
     }
 
     static void PulseTotemBlightLocked(Player player, TotemState.Totem totem, int effect, string effectId,
