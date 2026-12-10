@@ -198,7 +198,7 @@ public static partial class Game
         if (g.Definition.Kind == "HolyRelic")
         { GolemFollowLocked(player, g, owner, now); return; }
         if (g.Definition.Kind == "Spectre" && !HasSpectreAura(g, now)
-            && g.Abilities.FirstOrDefault(a => SpectreAuraEffect(a.Effect) && GolemReady(g, a, now)) is { } aura)
+            && g.Abilities.FirstOrDefault(a => SpectreAuraFamily(a.Effect) is not null && GolemReady(g, a, now)) is { } aura)
         {
             GolemReserveLocked(player, g, aura, 0, null, here, now);
             return;
