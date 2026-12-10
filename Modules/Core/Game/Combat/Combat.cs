@@ -3888,8 +3888,15 @@ public static partial class Game
 
     // A hit on a living monster: life is mutated once in the area's frame, then notifications await outside the lock. False when
     // the monster was dead already or the action was replaced (the hit did not land).
-    public static async Task<bool> HitMonster(Player player, uint id, SpawnedMonster m,
+    public static Task<bool> HitMonster(Player player, uint id, SpawnedMonster m,
         int damage, string by, bool log = true, bool melee = false, ushort sequence = 0, int? actionToken = null,
+        CooldownUseTicket? cooldownUse = null, Action? accepted = null, Func<int>? damageAtContact = null,
+        List<(uint Id, SpawnedMonster M)>? deaths = null) =>
+        HitMonsterFromSource(player, id, m, damage, by, playerSource: true, log, melee, sequence, actionToken,
+            cooldownUse, accepted, damageAtContact, deaths);
+
+    public static async Task<bool> HitMonsterFromSource(Player player, uint id, SpawnedMonster m,
+        int damage, string by, bool playerSource, bool log = true, bool melee = false, ushort sequence = 0, int? actionToken = null,
         CooldownUseTicket? cooldownUse = null, Action? accepted = null, Func<int>? damageAtContact = null,
         List<(uint Id, SpawnedMonster M)>? deaths = null)
     {
@@ -3900,7 +3907,7 @@ public static partial class Game
             if (cooldownUse is not null ? !cooldownUse.Current(player) : actionToken is int token && !PlayerActionCurrent(player, token)) return false;
             if (m.Dead || m.Life == 0 || !player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, m)) return false;
             if (damageAtContact is not null) damage = damageAtContact();
-            hit = HitUnlessBlockedLocked(player, m, damage);
+            hit = HitUnlessBlockedLocked(player, m, damage, playerSource);
             if (hit is { StageStarts: true } staged)
             {
                 CommitBossStage(player, id, m, ProjectileWorldTime(player));
@@ -4162,7 +4169,7 @@ public static partial class Game
         bool bypassesShell = false, bool ignoresProximityShield = false, bool? ownHit = null, bool hitContact = true,
         Player? reapHitOwner = null, bool critical = false, Action? onAccepted = null,
         DamagePacket? breakdown = null, int impaleBonus = 0, bool reflected = false,
-        DamageType? singleType = null, DamageType? damageOverTimeType = null)
+        DamageType? singleType = null, DamageType? damageOverTimeType = null, bool playerSource = true)
     {
         if (m.Dead || m.Life == 0 || BanditChoices.IsProtectedLeader(player, m)) return null;
         // The Divine shrine's aura: a monster wearing base_cannot_be_damaged (MonsterAuraEffect puts it in the monster's
@@ -4186,6 +4193,18 @@ public static partial class Game
             damage = impaleResult.Damage;
             totalImpaleBonus = ActorScale.Saturate((long)totalImpaleBonus + Math.Max(0, damage - beforeImpaleDamage));
             if (impaleResult.Applied || m.Impale.Stacks != beforeImpales) NotifyMonsterImpaleChanged(player, m);
+        }
+        if (playerSource && damage > 0 && damageOverTimeType is null)
+        {
+            int taken = m.Effects[Stat.BlightMonstersDamageTakenFromPlayerSourcesPlusPctFinal];
+            if (taken != 0)
+            {
+                long multiplier = Math.Max(0, 100L + taken);
+                damage = ActorScale.Saturate(damage * multiplier / 100);
+                chaosDamage = ActorScale.Saturate(chaosDamage * multiplier / 100);
+                totalImpaleBonus = ActorScale.Saturate(totalImpaleBonus * multiplier / 100);
+                breakdown = breakdown?.Scale(multiplier / 100d);
+            }
         }
         int initialChaosDamage = chaosDamage;
         uint shieldBefore = damageOverTimeType is not null

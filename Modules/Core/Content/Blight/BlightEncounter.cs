@@ -1179,6 +1179,10 @@ public sealed class BlightEncounter
         if (d.Plan is not { } plan) return;
         var rng = AreaRng(player);
         var stats = AreaStats(player);
+        int playerDamageTaken = stats.GetValueOrDefault(Stat.MapBlightMonstersDamageTakenFromPlayerSourcesPlusPctFinal);
+        if (playerDamageTaken == 0 && stats.GetValueOrDefault(Stat.AtlasKeystoneCassiasPride) > 0) playerDamageTaken = -75;
+        MonsterModSet? laneDamage = playerDamageTaken == 0 ? null : new([], [], new MonsterModEffects(
+            new Dictionary<uint, int> { [Stat.BlightMonstersDamageTakenFromPlayerSourcesPlusPctFinal] = playerDamageTaken }));
         double spawnRateFactor = Math.Max(0.25, 1.0 + stats.GetValueOrDefault(Stat.MapBlightEncounterSpawnRatePlusPct) / 100.0);
         // If a Blighted/Blight-ravaged timer has elapsed (300s - Teal Oil), stop spawning new wave monsters.
         bool timedOut = d.EncounterDuration > 0 && now >= d.StartedAt + Frames(BuildFrames) + d.EncounterDuration;
@@ -1214,7 +1218,8 @@ public sealed class BlightEncounter
                 ? m => m with { StateMachine = m.StateMachine?.Set("blight_boss", 1) }
                 : null;
             uint id = await SpawnMonster(player, variety, d.Level, rarity, end.X, end.Y,
-                log: rarity == MonsterRarity.Unique, alone: false, instanceOwned: true, ownedMaximumLife: ownedLife, shape: bossShape);
+                log: rarity == MonsterRarity.Unique, alone: false, extraMods: laneDamage, instanceOwned: true,
+                ownedMaximumLife: ownedLife, shape: bossShape);
             if (id == 0) continue;
             lock (d)
             {
@@ -1381,8 +1386,7 @@ public sealed class BlightEncounter
 
     // ---- Kills, Damage Scaling & Drops -------------------------------------------------------------------------------------------
 
-    /// <summary>GameEvents.OutgoingDamage: applies Cassia's Pride (-75% player damage vs Blight monsters) and
-    /// Sturdy Construction (+12% + small nodes increased damage taken by Blight monsters). O(1) no-op outside Blight.</summary>
+    /// <summary>GameEvents.OutgoingDamage: applies Sturdy Construction's increased damage taken to lane monsters.</summary>
     public DamagePacket OnOutgoingDamage(Player player, IReadOnlyDictionary<uint, int> playerStats, SpawnedMonster target, DamagePacket rolled)
     {
         if (Of(player) is not { } run) return rolled;
@@ -1394,14 +1398,8 @@ public sealed class BlightEncounter
         if (!isBlightMonster) return rolled;
 
         var stats = AreaStats(player);
-        double factor = 1.0;
-        int cassiasPride = stats.GetValueOrDefault(Stat.MapBlightMonstersDamageTakenFromPlayerSourcesPlusPctFinal);
-        // Atlas Keystone Cassia's Pride (PassiveSkills 4794) grants atlas_keystone_cassias_pride = 1 -> -75% player damage.
-        if (cassiasPride == 0 && stats.GetValueOrDefault(Stat.AtlasKeystoneCassiasPride) > 0) cassiasPride = -75;
-        if (cassiasPride != 0) factor *= Math.Max(0.05, 1.0 + cassiasPride / 100.0);
         int sturdyTakePct = stats.GetValueOrDefault(Stat.MapBlightMonstersTakePlusPctDamage);
-        if (sturdyTakePct != 0) factor *= Math.Max(0.1, 1.0 + sturdyTakePct / 100.0);
-        return Math.Abs(factor - 1.0) < 1e-6 ? rolled : rolled.Scale(factor);
+        return sturdyTakePct == 0 ? rolled : rolled.Scale(Math.Max(0.1, 1.0 + sturdyTakePct / 100.0));
     }
 
     /// <summary>GameEvents.Drops: scales Blight monster drops (Atlas IIQ + Scarab of Invigoration), banks drops for
