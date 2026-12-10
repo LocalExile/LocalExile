@@ -19,8 +19,6 @@ public partial class Program
     /// <summary>Optional hook supplying active area environment overrides (optc8) to include in S→C 0x001d AreaInstance
     /// so active overrides survive area re-entry and party join.</summary>
     public static Func<Player, IReadOnlyList<(ushort Row, byte Slot, float Seconds)>>? AreaEnvironmentOverrides;
-    /// <summary>Optional hook supplying per-sub-area/biome stat lists (s3, +0x138) for S→C 0x001d AreaInstance.</summary>
-    public static Func<Player, IReadOnlyList<IReadOnlyDictionary<uint, int>>>? AreaSubAreaStats;
 
     public static string CharacterName(Player player) => string.IsNullOrEmpty(player.Character.Name) ? "Exile" : player.Character.Name;
 
@@ -339,11 +337,11 @@ public partial class Program
                     : [2];
                 var preloadObjects = new List<uint>();
                 var seenPreloadObjects = new HashSet<uint>();
-                foreach (uint hash in player.Area.PreloadedObjectTypes)
+                foreach (uint hash in player.Area.PreloadedObjectTypes.Keys)
                     if (hash != 0 && seenPreloadObjects.Add(hash))
                     {
                         preloadObjects.Add(hash);
-                        player.Connection.PreloadedObjectTypes.Add(hash);
+                        player.Connection.PreloadedObjectTypes.TryAdd(hash, 0);
                     }
                 IReadOnlyList<ushort>? preloadMods = null;
                 if (Volatile.Read(ref AreaPreloads) is { } areaPreloadHook)
@@ -353,13 +351,12 @@ public partial class Program
                         if (hash != 0 && seenPreloadObjects.Add(hash))
                         {
                             preloadObjects.Add(hash);
-                            player.Area.PreloadedObjectTypes.Add(hash);
-                            player.Connection.PreloadedObjectTypes.Add(hash);
+                            player.Area.PreloadedObjectTypes.TryAdd(hash, 0);
+                            player.Connection.PreloadedObjectTypes.TryAdd(hash, 0);
                         }
                     if (mods.Count > 0) preloadMods = mods;
                 }
                 var envOverrides = Volatile.Read(ref AreaEnvironmentOverrides)?.Invoke(player);
-                var subAreaStats = Volatile.Read(ref AreaSubAreaStats)?.Invoke(player);
                 var area = new AreaInstance(InstanceId: (uint)instanceId, AreaHash: areaHash, Seed: seed, Level: areaLevel,
                     Text: resolved.League ?? "", LeagueStats: InstanceEvents.Merge(areaStats, Logic.AreaLeagueStats(player)),
                     TerrainData: terrainData, B20: UnownedHideout(player, areaHash) ? AreaInstance.UnownedHideoutKind : (byte)0,
@@ -372,21 +369,31 @@ public partial class Program
                     PreloadObjectTypes = preloadObjects.Count > 0 ? preloadObjects : null,
                     PreloadMods = preloadMods,
                     EnvironmentOverrides = envOverrides is { Count: > 0 } ? envOverrides : null,
-                    SubAreaStats = subAreaStats is { Count: > 0 } ? subAreaStats : null,
                 };
                 // Register known area monster types (preload=0) immediately before S→C 0x001d, matching retail's
                 // 0x0011 → 0x0020 → 0x001d sequence so types are ready during area generation without spawn hitches.
-                // Dedupe locally (not against Area.MonsterTypes) so re-entering and party-joining clients receive all types.
+                // Track sent types per connection (SentMonsterTypes) so re-entering and party-joining clients receive
+                // all existing types here and any types added before JoinArea in their first frame.
                 var initialTypes = new List<(ushort Row, byte Level)>();
-                var seenMonsterTypes = new HashSet<(ushort Row, byte Level)>();
-                foreach (var (row, mLevel) in player.Area.MonsterTypes)
-                    if (seenMonsterTypes.Add(((ushort)row, mLevel))) initialTypes.Add(((ushort)row, mLevel));
+                lock (player.Area.MonsterTypes)
+                {
+                    foreach (var (row, mLevel) in player.Area.MonsterTypes)
+                        if (player.Connection.SentMonsterTypes.TryAdd(((ushort)row, mLevel), 0))
+                            initialTypes.Add(((ushort)row, mLevel));
+                }
                 if (Volatile.Read(ref PreloadMonsterTypes) is { } preloadHook)
-                    foreach (var (row, mLevel) in preloadHook(player, areaLevel))
+                {
+                    var hookTypes = preloadHook(player, areaLevel);
+                    lock (player.Area.MonsterTypes)
                     {
-                        player.Area.MonsterTypes.Add((row, mLevel));
-                        if (seenMonsterTypes.Add((row, mLevel))) initialTypes.Add((row, mLevel));
+                        foreach (var (row, mLevel) in hookTypes)
+                        {
+                            player.Area.MonsterTypes.Add((row, mLevel));
+                            if (player.Connection.SentMonsterTypes.TryAdd((row, mLevel), 0))
+                                initialTypes.Add((row, mLevel));
+                        }
                     }
+                }
                 await Send(remote, stream, ciphers, InstanceEntities.MonsterTypes(initialTypes, preload: 0),
                     $"0x0020 initial monster types ({initialTypes.Count}, preload=0)");
                 await Send(remote, stream, ciphers, area.Encode(), $"0x001d {area}; {areaStats.Count} area stat(s); ascendancy family {player.Character.MainAscendancy.Selection?.Family.Name()}" +

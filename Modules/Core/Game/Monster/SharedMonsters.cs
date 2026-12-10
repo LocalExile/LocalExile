@@ -432,14 +432,16 @@ public static partial class Game
         var area = player.Area;
         var world = player.Instance.World;
         double now = AreaTime(player);
-        if (area.MonsterTypes.Count > 0)
+        List<(ushort Row, byte Level)>? missing = null;
+        lock (area.MonsterTypes)
         {
-            var missing = area.MonsterTypes.Where(t => player.MonsterTypes.Add((t.Row, t.Level)))
-                .Select(t => ((ushort)t.Row, t.Level)).ToList();
-            if (missing.Count > 0)
-                area.Delta.Add(0, InstanceEntities.MonsterTypes(missing, preload: 0),
-                    $"0x0020 the area's {missing.Count} monster type(s)", AreaDelta.Kind.Message, only: player);
+            foreach (var t in area.MonsterTypes)
+                if (player.Connection.SentMonsterTypes.TryAdd(((ushort)t.Row, t.Level), 0))
+                    (missing ??= []).Add(((ushort)t.Row, t.Level));
         }
+        if (missing is { Count: > 0 })
+            area.Delta.Add(0, InstanceEntities.MonsterTypes(missing, preload: 0),
+                $"0x0020 the area's {missing.Count} monster type(s)", AreaDelta.Kind.Message, only: player);
         foreach (var (id, m) in area.Monsters.Concat(area.DormantMonsters).OrderBy(e => e.Key))
         {
             if (player.Connection.WorldOutput.HasDirect(id) || area.Delta.HasCreateFor(id, player)) continue;
@@ -612,11 +614,17 @@ public static partial class Game
     /// every client of the area is told once, and a client not in the area's frames yet is told now.</summary>
     static async Task RegisterMonsterType(Player player, ushort row, byte level, string? log)
     {
-        if (!player.Area.MonsterTypes.Add((row, level))) return;
+        bool added;
+        lock (player.Area.MonsterTypes) added = player.Area.MonsterTypes.Add((row, level));
+        if (!added) return;
         var bytes = InstanceEntities.MonsterTypes([(row, level)], preload: 0);
         bool direct = !player.Connection.WorldOutput.Started;
         if (player.Area.Owned) player.Area.Delta.Add(0, bytes, log, AreaDelta.Kind.Message, except: direct ? player : null);
         // Direct writes encrypt in place. The area keeps its plaintext for other clients.
-        if (direct) await Send(player, bytes.ToArray(), log);
+        if (direct)
+        {
+            player.Connection.SentMonsterTypes.TryAdd((row, level), 0);
+            await Send(player, bytes.ToArray(), log);
+        }
     }
 }

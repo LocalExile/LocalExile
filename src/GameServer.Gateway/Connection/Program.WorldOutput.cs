@@ -217,25 +217,7 @@ public partial class Program
             // introduced mid-instance (matching retail's preload-before-create and accumulating them for re-entry v1).
             var records = FrameRecords(player, frame, delta);
             var packets = new List<(byte[], string?, WorldOutput.Packet?)>(records.Count + 1);
-            foreach (var packet in records)
-            {
-                if (packet.Bytes.Length >= 16
-                    && BinaryPrimitives.ReadUInt16BigEndian(packet.Bytes) == InstanceEntities.CreateObjectId)
-                {
-                    uint entityId = BinaryPrimitives.ReadUInt32BigEndian(packet.Bytes.AsSpan(2));
-                    uint typeHash = BinaryPrimitives.ReadUInt32BigEndian(packet.Bytes.AsSpan(12));
-                    bool isMonster = (entityId & 0xF8000000) == 0x08000000
-                        || player.Area.Monsters.ContainsKey(entityId)
-                        || player.Area.DormantMonsters.ContainsKey(entityId);
-                    if (!isMonster && typeHash != 0 && player.Connection.PreloadedObjectTypes.Add(typeHash))
-                    {
-                        player.Area.PreloadedObjectTypes.Add(typeHash);
-                        var preload = InstanceProtocol.PreloadObjectType(typeHash);
-                        bytes += preload.Length;
-                        packets.Add((preload, $"0x0023 preload object type 0x{typeHash:x8}", null));
-                    }
-                }
-            }
+            AppendUnseenObjectPreloads(player, records, packets, ref bytes);
             foreach (var packet in records)
             {
                 bytes += packet.Bytes.Length;
@@ -407,7 +389,10 @@ public partial class Program
                 return;
             }
             committed = true;
-            List<(byte[], string?, WorldOutput.Packet?)> packets = [(InstanceProtocol.FrameLength(0), "0x02b8 frame length 0 ms (paused)", null)];
+            List<(byte[], string?, WorldOutput.Packet?)> packets = [];
+            int pausedPreloadBytes = 0;
+            AppendUnseenObjectPreloads(player, records, packets, ref pausedPreloadBytes);
+            packets.Add((InstanceProtocol.FrameLength(0), "0x02b8 frame length 0 ms (paused)", null));
             foreach (var packet in records) packets.Add((packet.Bytes, packet.Log, packet));
             packets.Add((InstanceProtocol.FrameEnd(), null, null));
             packets.Add((InstanceProtocol.FrameLength(FrameMs), null, null));
@@ -417,6 +402,30 @@ public partial class Program
         }
         catch { if (committed) FailWorldOutput(player); throw; }
         finally { gate.Release(); }
+    }
+
+    static void AppendUnseenObjectPreloads(Player player, IReadOnlyList<WorldOutput.Packet> records,
+        List<(byte[], string?, WorldOutput.Packet?)> packets, ref int bytes)
+    {
+        for (int i = 0; i < records.Count; i++)
+        {
+            var packet = records[i];
+            if (packet.Bytes.Length < 16
+                || BinaryPrimitives.ReadUInt16BigEndian(packet.Bytes) != InstanceEntities.CreateObjectId)
+                continue;
+            uint entityId = BinaryPrimitives.ReadUInt32BigEndian(packet.Bytes.AsSpan(2));
+            uint typeHash = BinaryPrimitives.ReadUInt32BigEndian(packet.Bytes.AsSpan(12));
+            bool isMonster = (entityId & 0xF8000000) == 0x08000000
+                || player.Area.Monsters.ContainsKey(entityId)
+                || player.Area.DormantMonsters.ContainsKey(entityId);
+            if (!isMonster && typeHash != 0 && player.Connection.PreloadedObjectTypes.TryAdd(typeHash, 0))
+            {
+                player.Area.PreloadedObjectTypes.TryAdd(typeHash, 0);
+                var preload = InstanceProtocol.PreloadObjectType(typeHash);
+                bytes += preload.Length;
+                packets.Add((preload, $"0x0023 preload object type 0x{typeHash:x8}", null));
+            }
+        }
     }
 
     /// <summary>Sends a world-group control packet (such as S→C 0x01d3 pause state) so a lockstep client executes it

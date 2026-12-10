@@ -473,16 +473,22 @@ public static partial class Game
             await Send(player, [], typeLog, atGate: () =>
             {
                 if (!CurrentGameWork || player.Closed || player.LeavingArea
-                    || (ownedCurrent is not null && !ownedCurrent())
-                    || !player.MonsterTypes.Add((variety.Row, level)))
+                    || (ownedCurrent is not null && !ownedCurrent()))
                     return null;
+                bool added;
+                lock (player.Area.MonsterTypes) added = player.Area.MonsterTypes.Add((variety.Row, level));
+                if (!added) return null;
+                player.Connection.SentMonsterTypes.TryAdd(((ushort)variety.Row, level), 0);
                 typeBytes = InstanceEntities.MonsterTypes([((ushort)variety.Row, level)], preload: 0);
                 return typeBytes.ToArray();
             });
             if (typeBytes is not null)
                 foreach (var peer in player.Frames.Players())
                     if (!ReferenceEquals(peer, player) && !peer.Closed && !peer.LeavingArea)
+                    {
+                        peer.Connection.SentMonsterTypes.TryAdd(((ushort)variety.Row, level), 0);
                         await Send(peer, typeBytes.ToArray(), typeLog);
+                    }
         }
     }
 

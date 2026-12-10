@@ -1491,8 +1491,6 @@ public sealed record AreaInstance(uint InstanceId, ushort AreaHash, uint Seed, b
     public IReadOnlyList<ushort>? PreloadMods { get; init; }
     /// <summary>Active area environment overrides (<c>+0xc8</c> optc8) preserved across re-entry and party join.</summary>
     public IReadOnlyList<(ushort Row, byte Slot, float Seconds)>? EnvironmentOverrides { get; init; }
-    /// <summary>Per-sub-area/biome stat lists (<c>+0x138</c> s3).</summary>
-    public IReadOnlyList<IReadOnlyDictionary<uint, int>>? SubAreaStats { get; init; }
     /// <summary>B20 of a hideout that is not the player's own. The dispatcher (case 6, 0x1421510e4) copies B20 to session
     /// +0xcf38; the HUD (0x140dba5d0) shows "Leave Hideout" (ClientStrings2 HUDLeaveUnownedHideoutButtonLabel,
     /// return_from_unowned_hideout_button) when the area is a hideout (WorldAreas +0x14e) and that byte is 11. Its click
@@ -1501,7 +1499,7 @@ public sealed record AreaInstance(uint InstanceId, ushort AreaHash, uint Seed, b
 
     public byte[] Encode()
     {
-        bool hasStats = LeagueStats is { Count: > 0 } || DisplayStats is { Count: > 0 } || SubAreaStats is { Count: > 0 };
+        bool hasStats = LeagueStats is { Count: > 0 } || DisplayStats is { Count: > 0 };
         bool hasReturnArea = ReturnAreaHash is > 0;
         bool hasRulesets = Rulesets is { Count: > 0 };
         bool hasEnvs = EnvironmentOverrides is { Count: > 0 };
@@ -1568,18 +1566,7 @@ public sealed record AreaInstance(uint InstanceId, ushort AreaHash, uint Seed, b
                 InstanceProtocol.CompactUInt(writer, key);
                 InstanceProtocol.CompactInt(writer, value);
             }
-            // +0x138 (s3): u8 count of per-sub-area/biome stat lists (0x142147f10).
-            if (SubAreaStats is { Count: > byte.MaxValue }) throw new ArgumentOutOfRangeException(nameof(SubAreaStats));
-            writer.U8((byte)(SubAreaStats?.Count ?? 0));
-            foreach (var list in SubAreaStats ?? [])
-            {
-                InstanceProtocol.CompactUInt(writer, (uint)list.Count);
-                foreach (var (key, value) in list.OrderBy(p => p.Key))
-                {
-                    InstanceProtocol.CompactUInt(writer, key);
-                    InstanceProtocol.CompactInt(writer, value);
-                }
-            }
+            writer.U8(0); // third list (+0x138), u8 count, no entries
         }
         if (TerrainData is { } terrain)
         {

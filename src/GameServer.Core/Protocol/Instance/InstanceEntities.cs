@@ -1970,29 +1970,6 @@ public sealed record PlayerObject(string Name, byte ClassIndex, int GridX, int G
     /// <summary>Trailing f32 at Stats +0x2c and byte at +0x30 (retail sends 3.0f and 1; defaults stay 0 for existing Core tests).</summary>
     public float StatsTrailingFloat { get; init; }
     public byte StatsTrailingFlag { get; init; }
-    /// <summary>Buffs serialized inline in the Buffs component at creation (0x141e14b30 → 0x141e0a210).</summary>
-    public IReadOnlyList<InlineBuff>? Buffs { get; init => field = Owned.List(value); }
-
-    /// <summary>One Buffs component creation entry (reader <c>0x141e14b30</c> → <c>0x141e0a210</c>, all little-endian).</summary>
-    public sealed record InlineBuff(ushort Instance, ushort Row, uint Source = 0, ushort SourceSkill = 0,
-        byte DisplayState = 2, ushort Visual = 0, float Duration = float.PositiveInfinity, float Rate = 1f,
-        ushort Stacks = 1, ushort ActiveSkillAction = 0, ushort ActiveSkillId = 0, uint AuraFilter = 0,
-        byte AuraRadius = 0, ushort? U82 = null, IReadOnlyList<uint>? Values = null, IReadOnlyList<uint>? List = null)
-    {
-        public IReadOnlyList<uint>? Values { get; init => field = Owned.List(value); } = Owned.List(Values);
-        public IReadOnlyList<uint>? List { get; init => field = Owned.List(value); } = Owned.List(List);
-
-        public void Write(BlobWriter w)
-        {
-            w.U16(Instance).U8(DisplayState).U16(Row).U16(Visual)
-                .F32(Duration).F32(Rate).U16(Stacks).U32(Source).U16(SourceSkill)
-                .U16(ActiveSkillAction).U16(ActiveSkillId).U32(AuraFilter).U8(AuraRadius);
-            if (U82 is ushort u82) w.U16(u82);
-            foreach (uint v in Values ?? []) w.U32(v);
-            w.U32((uint)(List?.Count ?? 0));
-            foreach (uint v in List ?? []) w.U32(v);
-        }
-    }
 
     /// <summary>Start in the client's washed-up beach state, which handles lying down and getting up on input.</summary>
     public bool WashedUp { get; init; }
@@ -2061,9 +2038,8 @@ public sealed record PlayerObject(string Name, byte ClassIndex, int GridX, int G
         // comp1 = Stats (0x1421c98b0): compact-int count of (compact-int key, value) pairs, then u32 +0x28, f32 +0x2c, u8
         // +0x30. Keys are the client's stat ids (Stats.dat row + 1).
         w.Stats(Stats).U32(0).F32(StatsTrailingFloat).U8(StatsTrailingFlag);
-        // comp3 = Buffs (0x141e14b30): u16 count of entries (u16 instance, u8 displayState, 0x141e0a210 record).
-        w.U16((ushort)(Buffs?.Count ?? 0));
-        foreach (var buff in Buffs ?? []) buff.Write(w);
+        // comp3 = Buffs (0x141e14b30): u16 entry count (active buffs are published via AreaBuffs so instance ids stay owned).
+        w.U16(0);
         // Life (0x141e72890): life, mana and energy shield pools (0x141e72410), then a flags byte (0x141e72810).
         Pool(w, Life, LifeReserved); Pool(w, Mana, ManaReserved); Pool(w, EnergyShield);
         w.U8(LifeFlags);
