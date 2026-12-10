@@ -152,6 +152,7 @@ public sealed class QuestObjectsModule : IModule
         GameEvents.AreaGenerated.Add(module.Manifest.Id, QuestobjectsRules.SpawnArgus);
         GameEvents.AreaGenerated.Add(module.Manifest.Id, QuestobjectsRules.SpawnMerveilTreasure);
         GameEvents.AreaGenerated.Add(module.Manifest.Id, QuestobjectsRules.SpawnKaruiTattooIsland);
+        GameEvents.AreaGenerated.Add(module.Manifest.Id, QuestobjectsRules.PruneQuestExcludedSpawns);
         Console.WriteLine($"[gateway] quest engine: {string.Join(", ", acts)}");
         // The player's quest view: what their quest state shows them (the walls and blockers they have not opened, quest
         // objects and chests as they left them, NPCs, the opening tutorial) is theirs alone to see and to bump into.
