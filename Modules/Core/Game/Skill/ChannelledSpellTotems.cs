@@ -15,7 +15,7 @@ public static partial class Game
     static bool IsChannelledSpellTotemEffect(Player player, int effect)
     {
         string? id = SkillsFor(player).EffectId(effect);
-        return IsBlightChannel(id) || IsScorchingRay(id) || IsIncinerate(id) || IsStormBurst(id)
+        return IsLightningTendrils(id) || IsBlightChannel(id) || IsScorchingRay(id) || IsIncinerate(id) || IsStormBurst(id)
             || IsFlameblastGem(id) || IsDivineIre(player, effect);
     }
 

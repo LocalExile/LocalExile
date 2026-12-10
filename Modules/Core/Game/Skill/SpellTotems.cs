@@ -547,6 +547,13 @@ public static partial class Game
                     TryFollowOwnerCrabLocked(player, totem, movement, player.Walk.Position(now), now, bytes);
                 continue;
             }
+            if (IsLightningTendrils(effect))
+            {
+                TickLightningTendrilsTotem(player, totem, range, now, bytes);
+                if (movement is not null && (!TotemChannels.TryGetValue(totem, out var active) || !active.Active))
+                    TryFollowOwnerCrabLocked(player, totem, movement, player.Walk.Position(now), now, bytes);
+                continue;
+            }
             if ((formation is null && target.Monster is null && summon is null && golem is null)
                 || TotemCastSeconds(player, totem.SkillId) is not double seconds)
             {
