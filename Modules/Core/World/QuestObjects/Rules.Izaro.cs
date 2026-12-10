@@ -200,7 +200,7 @@ static partial class QuestobjectsRules
                 CloseIzaroDoor(player, gateId, gate);
             }
         }
-        var mechanics = await PlaceIzaroMechanics(player, trial, all, railings, beaten, shared);
+        var mechanics = await PlaceIzaroMechanics(player, trial, all, railings, beaten, shared, startTrial);
         if (all.FirstOrDefault(o => o.Type == PrefightSpeech) is { } speech && !player.Instance.HasState(PrefightSaid))
             _ = IzaroPrefight(player, layout, trial, speech);
         Console.WriteLine($"[gateway] {player.Connection.Remote} {what} in {player.Layout.Id}: {(beaten ? "won in this instance" : $"Izaro {trial.Variety} from {trial.StartPercent}% to {trial.LeavesAtPercent}%, mechanic {trial.Mechanic ?? "none"}")}, {doors.Count} door(s)");
