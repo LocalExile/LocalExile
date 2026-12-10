@@ -200,7 +200,7 @@ internal static class CampaignBossHelpers
     }
 
     public static async Task<uint> SpawnTimedEffect(Player runner, List<TimedEffect> list, (int X, int Y) at,
-        string aoPath, double ends, float scale = 1f, float rotation = 0f, bool fixedRotation = true)
+        string aoPath, double ends, float scale = 1f, float rotation = 0f, bool fixedRotation = true, Func<bool>? still = null)
     {
         uint id = runner.TakeObjectId();
         var obj = new EffectObject(at.X, at.Y, aoPath)
@@ -211,8 +211,12 @@ internal static class CampaignBossHelpers
         };
         var blob = obj.Blob();
         list.Add(new(id, at, ends, aoPath, scale));
-        await SendWorldCreate(runner, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
-            null, wake: true, awaitBirth: false);
+        if (!await SendWorldCreate(runner, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
+            null, still, wake: true, awaitBirth: false))
+        {
+            list.RemoveAll(fx => fx.Id == id);
+            return 0;
+        }
         return id;
     }
 
@@ -259,27 +263,39 @@ internal static class CampaignBossHelpers
 
     public static async Task RetireMonsters(Player runner, IEnumerable<uint> ids)
     {
-        List<uint>? removed = null;
+        List<uint>? removed;
         using (ProjectileMutation(runner))
-        {
-            foreach (uint id in ids.ToArray())
-            {
-                if (!runner.Area.Monsters.TryGetValue(id, out var m)) continue;
-                m.NoRewards = true;
-                m.Dead = true;
-                m.Life = 0;
-                m.Aggro = false;
-                m.ActionGeneration++;
-                Game.ForgetMonsterAction(runner.Area, m);
-                ClearMonsterAuraCarrier(runner.Area, m);
-                runner.Area.Monsters.Remove(id);
-                runner.Instance.World.MonsterOrigins.TryRemove(id, out _);
-                (removed ??= []).Add(id);
-            }
-        }
+            removed = RetireMonstersLocked(runner.Area, runner.Instance.World, ids);
         if (removed is null) return;
         foreach (uint id in removed)
             await SendWorldRemoval(runner, id, null);
+    }
+
+    internal static void RetireMonsters(GameArea area, InstanceWorld world, IEnumerable<uint> ids)
+    {
+        if (RetireMonstersLocked(area, world, ids) is not { } removed) return;
+        foreach (uint id in removed)
+            area.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id));
+    }
+
+    static List<uint>? RetireMonstersLocked(GameArea area, InstanceWorld world, IEnumerable<uint> ids)
+    {
+        List<uint>? removed = null;
+        foreach (uint id in ids.ToArray())
+        {
+            if (!area.Monsters.TryGetValue(id, out var m)) continue;
+            m.NoRewards = true;
+            m.Dead = true;
+            m.Life = 0;
+            m.Aggro = false;
+            m.ActionGeneration++;
+            Game.ForgetMonsterAction(area, m);
+            ClearMonsterAuraCarrier(area, m);
+            area.Monsters.Remove(id);
+            world.MonsterOrigins.TryRemove(id, out _);
+            (removed ??= []).Add(id);
+        }
+        return removed;
     }
 
     public static void SetInvulnerable(Player runner, uint id, SpawnedMonster m, bool invulnerable, ushort? buffRow = null)

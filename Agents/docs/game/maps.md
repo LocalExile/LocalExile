@@ -152,6 +152,15 @@ global `VoidstoneFunctionText` string *"Tier 1-15 Maps Dropped in Areas have 25%
 - **The map stash tab** takes nothing yet: the client lists its maps by tier, and how it places them is not known
   ([18](../protocol/18-stash.md) §7).
 
+## Shaper Guardians
+
+The Hydra's wall turrets on both sides aim across the room and fire independently of the boss. Her teleport leaves a
+reflection at the departure cell. The Minotaur's lightning arcs use the paired room markers, and his slam
+starts a rockfall at the impact. The Phoenix unlocks vents as it loses life.
+
+The Chimera's reinforcement rounds draw one monster family for the wave sequence. A player who finds the correct
+cloud reveals the same boss once the reinforcements are gone.
+
 ## Atlas anomalies
 
 Facts from poewiki (Atlas anomaly, Nameless Seer, Ipaatiki, Ventor's Strongbox); marked items are local policy.

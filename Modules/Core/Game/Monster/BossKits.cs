@@ -185,15 +185,17 @@ public static class BossKits
         bool auraAttacks = false)
     {
         if (SolarisLunaris.IsBody(variety) && effect is 6739 or 6740) return false;
+        bool hydraTeleport = variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot;
         if (effect < 0 || effect == GlaceIceNovaEffect || catalog.CastsOnDeath(effect) || IsDamageTakenTrigger(catalog, effect)
             || IsUnsafeGenericTarget(effect) || IsMissingContactAnimationPool(catalog, variety, effect)
             // A summon's movement attack is how it reaches the player (Doubt's spider MonsterFlickerStrike); a boss
-            // keeps only its non-movement skills.
-            || (catalog.IsMovement(effect) && !(forSummon && catalog.IsAttack(effect)))
+            // keeps only its non-movement skills unless it has a scripted travel action.
+            || (catalog.IsMovement(effect) && !hydraTeleport && !(forSummon && catalog.IsAttack(effect)))
             // An aura is no move: it stands on the monster from its spawn (MonsterSkills.Auras).
             || catalog.IsAura(effect) && !(auraAttacks && catalog.IsAttack(effect))) return false;
         string? id = catalog.EffectId(effect);
         if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, id)) return false;
+        if (hydraTeleport) return true;
         if (id == MercenaryPortalOut || effect == MonsterSkills.FleshrendRaisePayload) return false;
         if (MonsterSkills.IsFleshrendRaise(effect)) return true;
         if (id is not null && (id.Contains("Teleport", StringComparison.Ordinal)
@@ -465,6 +467,38 @@ public static class BossKits
             bool isTeleport = BossMoves.IsTeleport(catalog, effect);
             int trigger = DamageTakenThreshold(catalog, effect, effectLevel);
             ushort id = (ushort)(0x4000 + kit.Count);
+            if (variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot)
+            {
+                if (player.Layout.Id != "MapWorldsHydra") continue;
+                var teleport = AttackFor(player, variety, level, effect, id) with
+                {
+                    Effect = effect,
+                    Seconds = catalog.CastTimeMs(effect) / 1000d,
+                    Damage = DamagePacket.Empty,
+                    Range = MonsterSkills.TravelReach,
+                    Projectile = null,
+                    Use = new(MonsterSkillShape.Travel, 0, 0, new Dictionary<uint, int>(), MonsterSkills.TravelMinRange),
+                };
+                kit.Add(new(effect, teleport, cooldown > 0 ? cooldown : BossMoves.TeleportCooldown)
+                {
+                    IsTeleport = true,
+                    MinRange = MonsterSkills.TravelMinRange,
+                });
+                continue;
+            }
+            if (HydraDoomArrowSkill(variety, effect))
+            {
+                var arrow = AttackFor(player, variety, level, effect, id);
+                double radius = AreaRadius(catalog, effect, level) ?? SkillArea.Radius(5,
+                    stat => ArenaHazards.Stat(player, effect, level, stat), spell: false);
+                var doom = arrow with
+                {
+                    Effect = effect, Projectile = null, Strike = null, AreaRadius = radius,
+                    Ranged = true, StationaryAttack = true,
+                };
+                kit.Add(new(effect, modifiers is null ? ApplyNativeConversion(doom) : ScaleAttack(doom), cooldown));
+                continue;
+            }
             if (unique && !MonsterSkills.IsFleshrendRaise(effect) && SkillCatalog.IsEmptyAction(effect) && MonsterCombos.HasCombo(catalog, variety, effect))
             {
                 if (MonsterCombos.BuildParentAttack(player, variety, level, effect, id, comboChildIds) is { } combo)
@@ -977,6 +1011,11 @@ public static class BossKits
                 Ground = new("ChaosSandstorm", 0,
                     new Dictionary<uint, int> { [Stat.BaseChaosDamageTakenPerMinute] = damage }, sandstormRadius, duration / 1000d),
             };
+        }
+        if (effect == MinotaurSlamEffect)
+        {
+            double radius = AreaRadius(catalog, effect, level) ?? SkillArea.Radius(25, Get, spell: false);
+            return attack with { AreaRadius = radius, AreaHitsAllPlayers = true, Projectile = null, Stationary = true };
         }
         if (effectId == "PhoenixFirebomb" || effectId == "ExileDarkPact" && Get(Stat.SkeletalChainsNoMinionsTargetsSelf) != 0)
         {

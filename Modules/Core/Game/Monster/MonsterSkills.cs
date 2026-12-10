@@ -40,6 +40,8 @@ public static partial class MonsterSkills
     const double SelfSeconds = 4, CurseSeconds = 8;
     const double ThornsAllyReach = 45;
 
+    internal const int HydraTeleportShot = 6052;
+
     /// <summary>How far a travel skill reaches and the nearest the player must be for it (cells, ours): within the
     /// nearer, the monster walks or swings.</summary>
     public const double TravelReach = 45, TravelMinRange = 14;
@@ -282,7 +284,8 @@ public static partial class MonsterSkills
         Usable(player, id, m, a, now, cachedAreaLists: false);
 
     internal static bool Usable(Player player, uint id, SpawnedMonster m, MonsterAttack a, double now, bool cachedAreaLists) =>
-        (!a.IsDischarge || HasAnyMonsterCharge(m))
+        !ChimeraSmokeOwnsSkill(player, m, a.Effect)
+        && (!a.IsDischarge || HasAnyMonsterCharge(m))
         && (a.Effect is not (6193 or 6824) || BuffRecipient(player, m, a.Effect.Value, now) is not null)
         && (!(a.Use?.Stats.GetValueOrDefault(Stat.RestoreSkillEsPct) > 0)
             || MonsterEnergyShieldOf(m) is var shield && shield.Current < shield.Max)
@@ -687,6 +690,17 @@ public static partial class MonsterSkills
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, target.X, target.Y, a.SkillId, seq, player.MonsterOrderFlags,
                 targetObjectId: targetObject);
         }, $"0x01ab monster 0x{id:x} ({m.Label}) uses {use.Shape} skill 0x{a.SkillId:x4}, {seconds:0.00} s")) return;
+        if (m.Variety?.Row == 5176 && a.Effect == HydraTeleportShot && from != target && player.Layout.Id == "MapWorldsHydra")
+        {
+            // The movement is committed by ActionStarted. The reflection occupies the departure cell.
+            var reflection = new SkillCatalog.MonsterSummonInfo(5181, 1, 0, NoRewards: true, 0, 0)
+            {
+                DiesWithParent = true,
+                DiesWhenParentDeleted = true,
+            };
+            await MonsterSummon(player, id, m, reflection, from);
+            return;
+        }
         if (!await WaitMonsterActionTime(player, id, m, action,
             startedAt + seconds * (StanceContact(player, m, a, seq) ?? .6) + warpDelay)) return;
         switch (use.Shape)
