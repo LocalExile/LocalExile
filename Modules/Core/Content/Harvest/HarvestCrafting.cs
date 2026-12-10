@@ -257,10 +257,9 @@ public sealed class HarvestCrafting
 
     Item? Augment(Item item, string tag, Random rng)
     {
-        if (item.Rarity is not (ItemRarity.Magic or ItemRarity.Rare) ||
-            _items.Annul(item, rng) is not { } removed) return null;
+        if (item.Rarity is not (ItemRarity.Magic or ItemRarity.Rare)) return null;
         (int Prefix, int Suffix) max = item.Rarity == ItemRarity.Magic ? (1, 1) : _items.RareMaxAffixes(item);
-        return _items.AddTaggedAffix(removed, max, rng, tag);
+        return _items.RemoveAndAddTaggedAffix(item, max, rng, tag);
     }
 
     // 3.29.3c 0x141d5e680: identified, non-corrupted, non-mirrored, modifiable base in the allowed ItemClasses list.

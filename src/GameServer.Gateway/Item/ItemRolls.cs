@@ -1002,12 +1002,35 @@ public sealed class ItemRolls
 
     /// <summary>The affixes <see cref="AddAffix"/> may add with separate prefix and suffix caps.</summary>
     public IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> AffixesToAdd(Item item, (int Prefix, int Suffix) max,
-        bool respectMetamods = true, string? requiredTag = null)
+        bool respectMetamods = true, string? requiredTag = null) =>
+        AffixesToAdd(item, max, respectMetamods ? new MetacraftRules(item, catalog.Mods) : null, requiredTag);
+
+    /// <summary>Harvest's Augment: removes one random explicit mod that is not fractured or on a side Prefixes/Suffixes
+    /// Cannot Be Changed locks, then adds a mod with this <c>Tags.dat</c> tag within the limits. The metamods are read
+    /// before the removal (poewiki Metamod: Cannot Roll Attack/Caster Modifiers is "respected when adding, ignored
+    /// when removing"), so removing that craft does not open its mods to the addition. Null, with nothing changed,
+    /// when the item is not a modifiable magic or rare, or no mod can go or come.</summary>
+    public Item? RemoveAndAddTaggedAffix(Item item, (int Prefix, int Suffix) max, Random rng, string tag)
+    {
+        if (item.Rarity is not (ItemRarity.Magic or ItemRarity.Rare) || !TryModifiable(item, out _)) return null;
+        var rules = new MetacraftRules(item, catalog.Mods);
+        var candidates = Enumerable.Range(0, item.Mods.Count)
+            .Where(i => item.Mods[i].Section == ModSection.Explicit && !rules.Protected(i)).ToArray();
+        if (candidates.Length == 0) return null;
+        int removed = candidates[rng.Next(candidates.Length)];
+        var rest = item with { Mods = [.. item.Mods.Where((_, i) => i != removed)] };
+        var allowed = AffixesToAdd(rest, max, rules, tag);
+        return allowed.Count == 0 ? null : AddExplicit(rest, Pick(allowed, rng), rng);
+    }
+
+    /// <summary><see cref="AffixesToAdd(Item, (int Prefix, int Suffix), bool, string?)"/> filtered by
+    /// <paramref name="rules"/> (none when null), which may be read from the item before a removal.</summary>
+    IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> AffixesToAdd(Item item, (int Prefix, int Suffix) max,
+        MetacraftRules? rules, string? requiredTag)
     {
         if (catalog.ByHash(item.TypeHash) is not { } t) return [];
         var have = item.Mods.Where(m => m.Section == ModSection.Explicit).Select(m => catalog.Mods.ByHash(m.Hash)).OfType<ModCatalog.Mod>().ToList();
-        var rules = new MetacraftRules(item, catalog.Mods);
-        return [.. Pool(t, item).Where(p => (!respectMetamods || rules.Allows(p.Mod)) &&
+        return [.. Pool(t, item).Where(p => (rules is null || rules.Allows(p.Mod)) &&
             have.Count(h => h.GenerationType == p.Mod.GenerationType) < (p.Mod.GenerationType == Prefix ? max.Prefix : max.Suffix) &&
             !have.Any(h => h.Families.Intersect(p.Mod.Families).Any()) && (requiredTag is null || p.Mod.Tags.Contains(requiredTag)))];
     }

@@ -407,6 +407,8 @@ public sealed class ModuleItemCrafting : IItemCrafting
     public Item? Annul(Item item, Random rng) => rolls.Annul(item, rng);
     public (int Prefix, int Suffix) RareMaxAffixes(Item item) => rolls.RareMaxAffixes(item);
     public Item? AddTaggedAffix(Item item, (int Prefix, int Suffix) max, Random rng, string tag) => rolls.AddTaggedAffix(item, max, rng, tag);
+    public Item? RemoveAndAddTaggedAffix(Item item, (int Prefix, int Suffix) max, Random rng, string tag) =>
+        rolls.RemoveAndAddTaggedAffix(item, max, rng, tag);
 
     public Item? ConvertMod(Item item, IReadOnlyDictionary<string, string> map, Random rng)
     {
