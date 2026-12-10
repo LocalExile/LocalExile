@@ -79,6 +79,7 @@ What is known about the client and the data is in [19](../docs/protocol/19-gems.
   Cyclone's item-granted badge letters/colours and supported panel values were checked with the real client.
   Verify native refresh after mod changes and controlled before/after local level/quality changes.
   Check Spellblade's panel and per-hand rounding live; Varunastra's off-hand support selection is open.
+  Verify Fresh Meat and Summon Phantasm's combat effects from linked minion skills (#614).
 - **Done when:** Fireball linked with Arcane Surge shows the support's letter and pays the multiplied cost, a modelled
   support such as Faster Casting changes the skill, and the support crash is gone.
 

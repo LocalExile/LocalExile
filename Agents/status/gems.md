@@ -167,6 +167,7 @@ Nothing yet.
   Its mana cost starts fresh on each hold, including when the orb is still active.
   Infused Channelling reduces damage from hits by 12% (14% at 20% quality) while its supported skill is channelled,
   including self-hits and Labyrinth traps.
+  Predator's general damage and the Feeding Frenzy buff scale Infernal Legion's burn.
   Meat Shield reduces damage taken by supported minions and lets targetable minions taunt on hit.
   Signal Prey keeps its current mark when an explicit target ceases to be eligible.
   Elemental Army scales supported minions' elemental damage and applies Exposure on hit.
