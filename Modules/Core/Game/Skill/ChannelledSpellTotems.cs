@@ -5,7 +5,6 @@ public static partial class Game
 {
     sealed class TotemChannelProgress
     {
-        public int Stages;
         public int Pulse;
         public (int X, int Y) LastAim;
         public StormBurstChannel? StormBurst;
@@ -38,48 +37,6 @@ public static partial class Game
         if (IsScorchingRay(effectId))
         {
             PulseTotemScorchingRayLocked(player, totem, own, caster, aim, now);
-            return;
-        }
-        if (IsIncinerate(effectId))
-        {
-            int max = Math.Clamp(own.GetValueOrDefault(Stat.ExpandingFireConeMaximumNumberOfStages)
-                + caster.GetValueOrDefault(Stat.ExpandingFireConeAdditionalMaximumNumberOfStages), 1, 255);
-            int extra = Math.Clamp(own.GetValueOrDefault(Stat.IncinerateStartsWithXAdditionalStages)
-                + caster.GetValueOrDefault(Stat.IncinerateStartsWithXAdditionalStages), 0, 254);
-            int stage = Math.Min(max, progress.Stages == 0 ? 1 + extra : progress.Stages + 1);
-            progress.Stages = stage;
-            double dx = aim.X - totem.At.X, dy = aim.Y - totem.At.Y;
-            double dlen = Math.Sqrt(dx * dx + dy * dy);
-            var dir = dlen > 1e-6 ? (dx / dlen, dy / dlen) : (1.0, 0.0);
-            int length = IncinerateLength(player, skill, stage);
-            double halfAngle = IncinerateBaseHalfAngle
-                * (1 + Math.Clamp(stage * own.GetValueOrDefault(Stat.ExpandingFireConeAnglePlusPctPerStage), 0, 300) / 100d);
-            double stageMore = Math.Max(0, 1 + stage * own.GetValueOrDefault(Stat.FlamethrowerDamagePlusPctPerStageFinal) / 100d);
-            TotemNovaLocked(player, session, totem, totem.At, length, sequence, damageMore: stageMore, ailmentDamageMore: stageMore,
-                targetFilter: (id, at) => IncinerateContact(player, totem.At, dir, id, at, halfAngle, length));
-            if (stage >= max)
-            {
-                progress.Stages = 0;
-                if (IncinerateReleaseProfile(effectId, own) is { } release)
-                {
-                    var origin = totem.At;
-                    int waveLength = IncinerateLength(player, skill, stage, release.LengthScale);
-                    var roll = CaptureSkillCriticalRoll(player, totem.SkillId);
-                    foreach (var target in player.Area.MonstersNear(origin, waveLength))
-                    {
-                        var at = target.Value.Walk.Position(now);
-                        if (!TotemTargetable(target.Value) || !IncinerateContact(player, origin, dir, target.Key, at, 90, waveLength))
-                            continue;
-                        double time = now + Dist(origin, at) / release.Wave.Speed;
-                        session.ScheduleContact(ProjectileRuntime.Time(time), () => SpellTotemCurrent(player, totem),
-                            () => TotemNovaLocked(player, session, totem, origin, waveLength, sequence,
-                                damageMore: stageMore * release.HitMore, ailmentDamageMore: stageMore, sharedCritical: roll,
-                                targetFilter: (id, cell) => player.Area.Monsters.TryGetValue(id, out var live)
-                                    && ReferenceEquals(live, target.Value) && IncinerateContact(player, origin, dir, id, cell, 90, waveLength),
-                                selected: [target], incinerateWave: release.Wave));
-                    }
-                }
-            }
             return;
         }
         if (IsStormBurst(effectId))
