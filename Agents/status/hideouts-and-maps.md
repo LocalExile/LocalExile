@@ -155,7 +155,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 ## Partly working
 
 - Map monster elemental ailment avoidance modifiers and T17/Uber area life and damage curves apply offline.
-- Ultimatum: trials, hazards and Inscription; [calibration](../docs/game/league-encounters.md#ultimatum).
+- Ultimatum: trials, hazards, Inscription and Tower of Ordeals. [Details](../docs/game/league-encounters.md#ultimatum).
 - Map Device scarabs skip the top (map) slot, and go back to the inventory beside a set that opens its area without a
   map (boss fragment sets, invitations); not yet checked in game.
 - The device refuses a map below the node's tier (T16 with a Voidstone), no bonus objective below it; Astrolabes and
