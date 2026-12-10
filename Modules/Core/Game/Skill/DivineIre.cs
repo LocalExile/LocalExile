@@ -223,55 +223,129 @@ public static partial class Game
         if (target.Monster is null)
         {
             if (TotemChannels.TryGetValue(totem, out var active) && active.Active)
-                Release(active);
+            {
+                int pulses = active.Pulses;
+                var releaseAim = active.Aim;
+                ushort releaseSequence = active.Sequence;
+                double releaseStartedAt = active.StartedAt;
+                StopTotemChannel(player, totem, bytes);
+                ScheduleRelease(pulses, releaseAim, releaseSequence, releaseStartedAt);
+            }
             return;
         }
 
         var aim = NonZeroTotemAim(origin, target.Pos);
         if (!AdvanceAimedTotemChannel(player, totem, bytes, now, interval, aim, out var channel)) return;
         channel.StageStat = Stat.DivineTempestCurrentNumberOfStages;
-        int stages = channel.Pulses + 1;
-        if (!beamOnly)
-        {
-            int count = Math.Clamp(stats.GetValueOrDefault(Stat.DivineTempestBaseNumberOfNearbyEnemiesToZap)
-                + stats.GetValueOrDefault(Stat.DivineTempestNumberOfAdditionalNearbyEnemiesToZap), 0, 64);
-            var targets = player.Area.MonstersNear(origin, radius)
-                .Where(p => SpellTotemTargetable(player, p.Key, p.Value))
-                .Select(p => (Pair: p, At: p.Value.Walk.Position(now)))
-                .Where(p => Dist(origin, p.At) <= radius && DivineIreVisible(player, origin, p.At))
-                .OrderBy(p => Dist(origin, p.At)).ThenBy(p => p.Pair.Key).Take(count).Select(p => p.Pair).ToArray();
-            if (targets.Length > 0)
+        ushort sequence = channel.Sequence;
+        var channelAim = channel.Aim;
+        double startedAt = channel.StartedAt;
+        var session = ProjectilesFor(player);
+        var lifetime = CombatLifetime;
+        long due = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now));
+        session.ScheduleContact(due,
+            () => ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem),
+            () =>
             {
-                double more = Focused(channel) * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.DivineTempestDamagePlusPctFinalWhileChannelling) / 100d);
-                TotemNovaLocked(player, ProjectilesFor(player), totem, origin, radius, channel.Sequence,
-                    damageMore: more, ailmentDamageMore: more, selected: targets, onHit: id =>
+                if (!channel.Active || channel.Sequence != sequence) return;
+                double atNow = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
+                int stages = channel.Pulses + 1;
+                if (!beamOnly)
+                {
+                    int count = Math.Clamp(stats.GetValueOrDefault(Stat.DivineTempestBaseNumberOfNearbyEnemiesToZap)
+                        + stats.GetValueOrDefault(Stat.DivineTempestNumberOfAdditionalNearbyEnemiesToZap), 0, 64);
+                    var targets = PickDivineIreZapTargets(player, origin, radius, count, atNow);
+                    if (targets.Count > 0)
                     {
-                        if (stages < DivineIreMaxStages && player.Area.Monsters.TryGetValue(id, out var monster)
-                            && DivineIreStageOnHit(player, monster, stats))
-                            stages++;
-                    });
-            }
-        }
-        channel.Pulses = Math.Min(DivineIreMaxStages, stages);
-        bytes.World(totem.Id, InstanceEntities.StatsUpdate(totem.Id, [(channel.StageStat, channel.Pulses)]));
-        if (channel.Pulses == DivineIreMaxStages) Release(channel);
+                        double more = Focused(startedAt, atNow)
+                            * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.DivineTempestDamagePlusPctFinalWhileChannelling) / 100d);
+                        TotemNovaLocked(player, session, totem, origin, radius, sequence,
+                            damageMore: more, ailmentDamageMore: more, selected: targets, onHit: id =>
+                            {
+                                if (stages < DivineIreMaxStages && player.Area.Monsters.TryGetValue(id, out var monster)
+                                    && DivineIreStageOnHit(player, monster, stats))
+                                    stages++;
+                            });
+                    }
+                }
+                if (!SpellTotemCurrent(player, totem) || !channel.Active || channel.Sequence != sequence) return;
+                channel.Pulses = Math.Min(DivineIreMaxStages, stages);
+                session.World(totem.Id, InstanceEntities.StatsUpdate(totem.Id, [(channel.StageStat, channel.Pulses)]),
+                    "Divine Ire totem stages");
+                if (channel.Pulses == DivineIreMaxStages)
+                {
+                    channel.Active = false;
+                    session.World(totem.Id, InstanceProtocol.ChannelFinished(totem.Id, sequence),
+                        "Divine Ire totem channel finished");
+                    session.World(totem.Id, InstanceEntities.StatsUpdate(totem.Id, [(channel.StageStat, 0)]),
+                        "Divine Ire totem stages reset");
+                    ReleaseNow(session, channel.Pulses, channelAim, sequence, startedAt, atNow);
+                }
+            });
 
-        double Focused(TotemChannel state) => FocusedChannelMore(now - state.StartedAt,
+        double Focused(double beganAt, double atTime) => FocusedChannelMore(atTime - beganAt,
             stats.GetValueOrDefault(Stat.SupportFocusChannelDamagePlusPctFinalPerSecondChannellingUpTo60Pct));
 
-        void Release(TotemChannel state)
+        void ScheduleRelease(int pulses, (int X, int Y) releaseAim, ushort releaseSequence, double releaseStartedAt)
         {
-            StopTotemChannel(player, totem, bytes);
-            if (state.Pulses == 0 || !SpellTotemCurrent(player, totem)) return;
-            var session = ProjectilesFor(player);
-            var direction = (ProjectileSession.Vector(state.Aim) - ProjectileSession.Vector(origin)).Unit;
+            if (pulses == 0 || !SpellTotemCurrent(player, totem)) return;
+            var releaseSession = ProjectilesFor(player);
+            var releaseLifetime = CombatLifetime;
+            long releaseDue = Math.Max(releaseSession.Runtime.Now, ProjectileRuntime.Time(now));
+            releaseSession.ScheduleContact(releaseDue,
+                () => ReferenceEquals(releaseLifetime, CombatLifetime) && SpellTotemCurrent(player, totem),
+                () => ReleaseNow(releaseSession, pulses, releaseAim, releaseSequence, releaseStartedAt,
+                    releaseSession.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond));
+        }
+
+        void ReleaseNow(ProjectileSession activeSession, int pulses, (int X, int Y) releaseAim, ushort releaseSequence,
+            double releaseStartedAt, double atTime)
+        {
+            if (pulses == 0 || !SpellTotemCurrent(player, totem)) return;
+            var direction = (ProjectileSession.Vector(releaseAim) - ProjectileSession.Vector(origin)).Unit;
             var critical = CaptureSkillCriticalRoll(player, totem.SkillId);
-            double focus = Focused(state);
-            DivineIreReleaseShape(player, spell.Effect, stats, caster, origin, direction, state.Pulses, beamOnly,
-                (reach, hits, ailments, covers) => TotemNovaLocked(player, session, totem, origin, reach, state.Sequence,
+            double focus = Focused(releaseStartedAt, atTime);
+            DivineIreReleaseShape(player, spell.Effect, stats, caster, origin, direction, pulses, beamOnly,
+                (reach, hits, ailments, covers) => TotemNovaLocked(player, activeSession, totem, origin, reach, releaseSequence,
                     damageMore: focus * hits, ailmentDamageMore: focus * ailments, sharedCritical: critical,
                     targetFilter: (id, at) => covers(at) && DivineIreVisible(player, origin, at)
                         && player.Area.Monsters.TryGetValue(id, out var monster) && SpellTotemTargetable(player, id, monster)));
         }
+    }
+
+    static List<KeyValuePair<uint, SpawnedMonster>> PickDivineIreZapTargets(
+        Player player, (int X, int Y) origin, int radius, int count, double now)
+    {
+        if (count <= 0) return [];
+        var picked = new List<(KeyValuePair<uint, SpawnedMonster> Pair, double DistSq)>(Math.Min(count, 8));
+        double radiusSq = (double)radius * radius;
+        foreach (var pair in player.Area.MonstersNear(origin, radius))
+        {
+            if (!SpellTotemTargetable(player, pair.Key, pair.Value)) continue;
+            var at = pair.Value.Walk.Position(now);
+            double dx = at.X - origin.X, dy = at.Y - origin.Y;
+            double distSq = dx * dx + dy * dy;
+            if (distSq > radiusSq || !DivineIreVisible(player, origin, at)) continue;
+            int pos = picked.Count;
+            if (pos == count)
+            {
+                var worst = picked[pos - 1];
+                if (distSq > worst.DistSq || distSq == worst.DistSq && pair.Key >= worst.Pair.Key) continue;
+                pos--;
+            }
+            else picked.Add(default);
+            while (pos > 0)
+            {
+                var prev = picked[pos - 1];
+                if (distSq > prev.DistSq || distSq == prev.DistSq && pair.Key >= prev.Pair.Key) break;
+                picked[pos] = prev;
+                pos--;
+            }
+            picked[pos] = (pair, distSq);
+        }
+        if (picked.Count == 0) return [];
+        var result = new List<KeyValuePair<uint, SpawnedMonster>>(picked.Count);
+        for (int i = 0; i < picked.Count; i++) result.Add(picked[i].Pair);
+        return result;
     }
 }

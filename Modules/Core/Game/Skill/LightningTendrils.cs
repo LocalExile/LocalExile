@@ -1,3 +1,5 @@
+using GameServer.Core.Projectiles;
+
 public static partial class Game
 {
     internal sealed class AimedPulseChannel(ushort skill, int generation, (int X, int Y) aim)
@@ -98,7 +100,9 @@ public static partial class Game
         if (TotemCastSeconds(player, totem.SkillId) is not double interval) return;
         var spell = SupportedSkill(player, totem.SkillId);
         var caster = TotemCasterStats(CharacterPlayerStats(player));
-        int reach = LightningTendrilsPulse(player, spell.Effect, spell.Stats, 0, 1, caster).Radius;
+        double elapsed = TotemChannels.TryGetValue(totem, out var active) && active.Active
+            ? Math.Max(0, now - active.StartedAt) : 0;
+        int reach = LightningTendrilsPulse(player, spell.Effect, spell.Stats, elapsed, 1, caster).Radius;
         var target = PickSpellTotemTarget(player, totem, Math.Min(range, reach), now, preferSight: true);
         if (target.Monster is null)
         {
@@ -113,8 +117,16 @@ public static partial class Game
         var (radius, more, critical) = LightningTendrilsPulse(player, spell.Effect, spell.Stats,
             now - channel.StartedAt, ++channel.Pulses, caster);
         var direction = ((long)aim.X - origin.X, (long)aim.Y - origin.Y);
-        TotemNovaLocked(player, ProjectilesFor(player), totem, origin, radius, channel.Sequence,
-            covers: at => AimedPulseChannel.InFront(origin, direction, at),
-            damageMore: more, ailmentDamageMore: more, forceCritical: critical);
+        ushort sequence = channel.Sequence;
+        var session = ProjectilesFor(player);
+        var lifetime = CombatLifetime;
+        long due = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now));
+        session.ScheduleContact(due,
+            () => ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem),
+            () => TotemNovaLocked(player, session, totem, origin, radius, sequence,
+                covers: at => AimedPulseChannel.InFront(origin, direction, at),
+                damageMore: more, ailmentDamageMore: more, forceCritical: critical,
+                targetFilter: (id, _) => player.Area.Monsters.TryGetValue(id, out var m)
+                    && SpellTotemTargetable(player, id, m)));
     }
 }

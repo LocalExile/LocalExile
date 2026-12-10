@@ -19,6 +19,8 @@ public static partial class Game
         public (int X, int Y) Aim;
         public uint StageStat;
         public ushort StageBuff;
+        public bool ReaimNext;
+        public bool PendingRelease;
     }
     static readonly RuleTable<TotemState.Totem, TotemChannel> TotemChannels = new();
     sealed class CrabWalkTrack { public bool Following; public (int X, int Y) LastGoal; public double NextMove; }
@@ -198,6 +200,8 @@ public static partial class Game
         if (TotemChannels.TryGetValue(totem, out var channel) && channel.Active)
         {
             channel.Active = false;
+            channel.ReaimNext = false;
+            channel.PendingRelease = false;
             bytes.World(totem.Id, InstanceProtocol.ChannelFinished(totem.Id, channel.Sequence));
             if (channel.StageStat != 0)
                 bytes.World(totem.Id, InstanceEntities.StatsUpdate(totem.Id, [(channel.StageStat, 0)]));
@@ -221,6 +225,8 @@ public static partial class Game
             channel.Aim = aim;
             channel.StageStat = 0;
             channel.StageBuff = 0;
+            channel.ReaimNext = false;
+            channel.PendingRelease = false;
             bytes.World(totem.Id, InstanceProtocol.ActionStarted(totem.Id, totem.At.X, totem.At.Y, aim.X, aim.Y,
                 0x4000, channel.Sequence, player.MonsterOrderFlags));
             return false;

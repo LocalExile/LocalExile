@@ -208,6 +208,7 @@ public static partial class Game
 
     static void TickIncinerateTotem(Player player, TotemState.Totem totem, double range, double now, WorldRecordBuilder bytes)
     {
+        if (TotemChannels.TryGetValue(totem, out var existing) && existing.PendingRelease) return;
         if (TotemCastSeconds(player, totem.SkillId) is not double interval) return;
         var spell = SupportedSkill(player, totem.SkillId);
         var own = spell.Stats;
@@ -219,8 +220,17 @@ public static partial class Game
         var wave = IncinerateReleaseProfile(SkillsFor(player).EffectId(spell.Effect), own);
         if (target.Monster is null)
         {
-            if (TotemChannels.TryGetValue(totem, out var active) && active.Active)
-                Release(active);
+            if (existing is { Active: true })
+            {
+                int pulses = existing.Pulses;
+                var releaseAim = existing.Aim;
+                ushort releaseSequence = existing.Sequence;
+                double releaseStartedAt = existing.StartedAt;
+                StopTotemChannel(player, totem, bytes);
+                var earlySession = ProjectilesFor(player);
+                ScheduleWave(earlySession, pulses, releaseAim, releaseSequence, releaseStartedAt,
+                    Math.Max(earlySession.Runtime.Now, ProjectileRuntime.Time(now)), now);
+            }
             return;
         }
         var aim = NonZeroTotemAim(origin, target.Pos);
@@ -237,33 +247,57 @@ public static partial class Game
             * (1 + Math.Clamp(stage * own.GetValueOrDefault(Stat.ExpandingFireConeAnglePlusPctPerStage), 0, 300) / 100d);
         var direction = GroundSlamWave.Direction(origin, aim);
         double more = IncinerateMore(own, stage, now - channel.StartedAt);
-        TotemNovaLocked(player, ProjectilesFor(player), totem, origin, reach, channel.Sequence,
-            damageMore: more, ailmentDamageMore: more,
-            targetFilter: (id, at) => IncinerateContact(player, origin, direction, id, at, halfAngle, reach));
-        if (wave is not null && stage == maximum) Release(channel);
-
-        void Release(TotemChannel state)
+        ushort sequence = channel.Sequence;
+        var session = ProjectilesFor(player);
+        var lifetime = CombatLifetime;
+        long due = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now));
+        session.ScheduleContact(due,
+            () => ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem),
+            () => TotemNovaLocked(player, session, totem, origin, reach, sequence,
+                damageMore: more, ailmentDamageMore: more,
+                targetFilter: (id, at) => IncinerateContact(player, origin, direction, id, at, halfAngle, reach)));
+        if (wave is not null && stage == maximum)
         {
-            StopTotemChannel(player, totem, bytes);
-            if (wave is not { } release || state.Pulses == 0 || !SpellTotemCurrent(player, totem)) return;
-            int waveLength = IncinerateLength(player, spell, state.Pulses, release.LengthScale, caster);
-            var facing = GroundSlamWave.Direction(origin, state.Aim);
-            double waveMore = IncinerateMore(own, state.Pulses, now - state.StartedAt);
-            var session = ProjectilesFor(player);
-            var lifetime = CombatLifetime;
+            // Delay clearing the max-stage buff and ending the channel by 1 quantum so Area.Buffs.Publish()
+            // publishes the final stage stack on the next frame before the release clears it.
+            channel.PendingRelease = true;
+            var releaseAim = channel.Aim;
+            double releaseStartedAt = channel.StartedAt;
+            session.ScheduleContact(due + 1,
+                () => ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem),
+                () =>
+                {
+                    if (!channel.Active || !channel.PendingRelease || channel.Sequence != sequence) return;
+                    channel.PendingRelease = false;
+                    channel.Active = false;
+                    session.World(totem.Id, InstanceProtocol.ChannelFinished(totem.Id, sequence),
+                        "Incinerate totem channel finished");
+                    player.Area.Buffs.Clear(totem.Id, IncinerateStagesBuff, totem.Id);
+                    ScheduleWave(session, stage, releaseAim, sequence, releaseStartedAt,
+                        session.Runtime.Now, session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond);
+                });
+        }
+
+        void ScheduleWave(ProjectileSession activeSession, int pulses, (int X, int Y) releaseAim, ushort releaseSequence,
+            double releaseStartedAt, long baseDue, double atTime)
+        {
+            if (wave is not { } release || pulses == 0 || !SpellTotemCurrent(player, totem)) return;
+            int waveLength = IncinerateLength(player, spell, pulses, release.LengthScale, caster);
+            var facing = GroundSlamWave.Direction(origin, releaseAim);
+            double waveMore = IncinerateMore(own, pulses, atTime - releaseStartedAt);
+            var waveLifetime = CombatLifetime;
             var critical = CaptureSkillCriticalRoll(player, totem.SkillId);
-            ushort sequence = state.Sequence;
-            bool Current() => ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
-            foreach (var enemy in player.Area.MonstersNear(origin, waveLength).ToArray())
+            bool Current() => ReferenceEquals(waveLifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
+            foreach (var enemy in player.Area.MonstersNear(origin, waveLength))
             {
-                var at = enemy.Value.Walk.Position(now);
+                var at = enemy.Value.Walk.Position(atTime);
                 if (!SpellTotemTargetable(player, enemy.Key, enemy.Value)
                     || !IncinerateContact(player, origin, facing, enemy.Key, at, 90, waveLength)) continue;
-                long due = session.Runtime.Now + ProjectileRuntime.Time(Dist(origin, at) / release.Wave.Speed);
-                session.ScheduleContact(due, Current, () =>
+                long contactDue = baseDue + ProjectileRuntime.Time(Dist(origin, at) / release.Wave.Speed);
+                activeSession.ScheduleContact(contactDue, Current, () =>
                 {
                     if (player.Area.Monsters.GetValueOrDefault(enemy.Key) != enemy.Value) return;
-                    TotemNovaLocked(player, session, totem, origin, waveLength, sequence, sharedCritical: critical,
+                    TotemNovaLocked(player, activeSession, totem, origin, waveLength, releaseSequence, sharedCritical: critical,
                         damageMore: waveMore * release.HitMore, ailmentDamageMore: waveMore, incinerateWave: release.Wave,
                         selected: [enemy], targetFilter: (id, position) => IncinerateContact(player, origin, facing, id, position, 90, waveLength));
                 });

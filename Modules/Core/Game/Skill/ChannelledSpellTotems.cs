@@ -5,7 +5,6 @@ public static partial class Game
 {
     sealed class TotemChannelProgress
     {
-        public int Pulse;
         public (int X, int Y) LastAim;
         public StormBurstChannel? StormBurst;
     }
@@ -27,7 +26,6 @@ public static partial class Game
         var caster = TotemCasterStats(CharacterPlayerStats(player));
         var progress = TotemChannelStates.GetOrCreateValue(totem);
         progress.LastAim = aim;
-        progress.Pulse++;
 
         if (IsBlightChannel(effectId))
         {
@@ -197,7 +195,19 @@ public static partial class Game
             return;
         }
 
-        var aim = held ? active!.Aim : target.Pos;
+        // Flameblast keeps its circle anchored while charging a burst. After a Flameblast of Celerity auto-burst
+        // (ReaimNext with Pulses == 0), restart the channel if the target moved so both server and client circles move.
+        if (held && active!.ReaimNext && active.Pulses == 0)
+        {
+            if (active.Aim != target.Pos)
+            {
+                StopTotemChannel(player, totem, bytes);
+                held = false;
+            }
+            else active.ReaimNext = false;
+        }
+
+        var aim = held && (!active!.ReaimNext || active.Pulses > 0) ? active.Aim : target.Pos;
         if (!AdvanceAimedTotemChannel(player, totem, bytes, now, interval, aim, out var channel))
         {
             var caster = TotemCasterStats(CharacterPlayerStats(player));
@@ -209,20 +219,33 @@ public static partial class Game
         channel.Pulses = Math.Min(maximum, channel.Pulses + 1 + channel.StartingStages);
         channel.StartingStages = 0;
         if (channel.Pulses < maximum) return;
-        if (SkillsFor(player).EffectId(spell.Effect) != "FlameblastAltX") StopTotemChannel(player, totem, bytes);
+        bool autoBurst = SkillsFor(player).EffectId(spell.Effect) == "FlameblastAltX";
+        if (!autoBurst) StopTotemChannel(player, totem, bytes);
         Explode(channel);
         channel.Pulses = 0;
+        if (autoBurst) channel.ReaimNext = true;
 
         void Explode(TotemChannel state)
         {
-            if (state.Pulses == 0 || !SpellTotemCurrent(player, totem)) return;
-            var (baseRadius, hitMore, ailmentMore) = FlameblastRelease(stats, state.Pulses);
+            int pulses = state.Pulses;
+            if (pulses == 0 || !SpellTotemCurrent(player, totem)) return;
+            var explodeAim = state.Aim;
+            ushort sequence = state.Sequence;
+            double startedAt = state.StartedAt;
+            var (baseRadius, hitMore, ailmentMore) = FlameblastRelease(stats, pulses);
             var area = SkillAreaStats(player, stats, spell.Effect, TotemCasterStats(CharacterPlayerStats(player)));
             int radius = SkillArea.Radius(baseRadius, area.GetValueOrDefault, spell: true);
-            double focus = FocusedChannelMore(now - state.StartedAt,
+            double focus = FocusedChannelMore(now - startedAt,
                 stats.GetValueOrDefault(Stat.SupportFocusChannelDamagePlusPctFinalPerSecondChannellingUpTo60Pct));
-            TotemNovaLocked(player, ProjectilesFor(player), totem, state.Aim, radius, state.Sequence,
-                damageMore: focus * hitMore, ailmentDamageMore: focus * ailmentMore);
+            var session = ProjectilesFor(player);
+            var lifetime = CombatLifetime;
+            long due = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now));
+            session.ScheduleContact(due,
+                () => ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem),
+                () => TotemNovaLocked(player, session, totem, explodeAim, radius, sequence,
+                    damageMore: focus * hitMore, ailmentDamageMore: focus * ailmentMore,
+                    targetFilter: (id, _) => player.Area.Monsters.TryGetValue(id, out var m)
+                        && SpellTotemTargetable(player, id, m)));
         }
     }
 }
