@@ -245,12 +245,17 @@ public static partial class Game
             if (changed)
             {
                 if (!poolsRebuilt) player.Pools = PoolsFor(player, player.Pools.Level);
+                uint esBefore = player.EnergyShield.Current, manaBefore = player.PlayerMana;
                 player.EnergyShield.SetMaximum(player.Pools.EnergyShield);
                 player.ApplyMovementSpeed();
                 player.PlayerMana = Math.Min(player.PlayerMana, (uint)UnreservedMana(player));
+                if (player.EnergyShield.Current != esBefore) player.Frames.Area?.Life.ChangedEnergyShield(player, InstanceProtocol.LifeReasonClamp);
+                if (player.PlayerMana != manaBefore) player.Frames.Area?.Life.ChangedMana(player, InstanceProtocol.LifeReasonClamp);
             }
             var life = LifeReservationOf(player);
+            uint lifeBefore = player.PlayerLife;
             player.PlayerLife = LifeReservation.Clamp(player.PlayerLife, life);
+            if (player.PlayerLife != lifeBefore) player.Frames.Area?.Life.ChangedLife(player, InstanceProtocol.LifeReasonClamp);
         }
         finally
         {
@@ -462,10 +467,14 @@ public static partial class Game
         if (player.AuraStatsDirty)
         {
             player.Pools = PoolsFor(player, player.Pools.Level);
+            uint esBefore = player.EnergyShield.Current, manaBefore = player.PlayerMana, lifeBefore = player.PlayerLife;
             player.EnergyShield.SetMaximum(player.Pools.EnergyShield);
             player.ApplyMovementSpeed();
             player.PlayerMana = Math.Min(player.PlayerMana, (uint)UnreservedMana(player));
             player.PlayerLife = LifeReservation.Clamp(player.PlayerLife, LifeReservationOf(player));
+            if (player.EnergyShield.Current != esBefore) player.Frames.Area?.Life.ChangedEnergyShield(player, InstanceProtocol.LifeReasonClamp);
+            if (player.PlayerMana != manaBefore) player.Frames.Area?.Life.ChangedMana(player, InstanceProtocol.LifeReasonClamp);
+            if (player.PlayerLife != lifeBefore) player.Frames.Area?.Life.ChangedLife(player, InstanceProtocol.LifeReasonClamp);
         }
         if (!player.Closed && !player.LeavingArea && !player.RageRetired && player.PlayerLife > 0 && !InTown(player))
             RestoreRememberedAuras(player, CharacterSaves.Remembered(CharacterName(player)).Auras);

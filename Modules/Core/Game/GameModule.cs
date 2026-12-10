@@ -199,6 +199,7 @@ public sealed class GameModule : IModule, IDisposable
         Rules.SetAiTimingMode(module.Settings<Rules.AiTimingSettings>().AiTimingMode);
         // The game's systems in each area's own world (GameArea).
         AreaSetup.Load(module);
+        module.Lifetime.Own(Rules.InstallLifeReservationWire());
         module.Lifetime.Own(Rules.CleanupEncounters());
         module.Lifetime.Own(global::CampaignBossHelpers.CleanupOnUnload());
         module.Lifetime.Own(global::AtlasBosses.CleanupOnUnload());

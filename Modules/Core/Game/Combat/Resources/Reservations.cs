@@ -1,3 +1,5 @@
+using GameServer.Core.Protocol.Instance;
+
 public static partial class Game
 {
     static readonly IReadOnlyDictionary<string, string> ReservationNames = new Dictionary<string, string>
@@ -138,8 +140,97 @@ public static partial class Game
                 MarkPlayerStats(player, PlayerStatStep.Sources);
             }
         }
+        uint manaBefore = player.PlayerMana, lifeBefore = player.PlayerLife;
         player.PlayerMana = Math.Min(player.PlayerMana, (uint)Math.Max(0, (long)player.Pools.Mana - reserved));
         player.PlayerLife = LifeReservation.Clamp(player.PlayerLife, LifeReservationOf(player));
+        if (player.PlayerMana != manaBefore) player.Frames.Area?.Life.ChangedMana(player, InstanceProtocol.LifeReasonClamp);
+        if (player.PlayerLife != lifeBefore) player.Frames.Area?.Life.ChangedLife(player, InstanceProtocol.LifeReasonClamp);
         TrimLeechLocked(player);
+    }
+
+    /// <summary>Splits a player's mana reservation into wire flat points (+0x24) and percent basis points (+0x2a,
+    /// 0..10000) so the client's <c>0x1401f2340</c> (<c>ceil(u2a * max / 10000) + flat</c>) equals total reserved.</summary>
+    public static (uint Flat, ushort PercentBp) ReservedManaWire(Player player)
+    {
+        int total = Math.Max(0, ReservedMana(player));
+        if (total == 0) return (0, 0);
+        uint max = player.Pools.Mana;
+        if (max == 0) return ((uint)total, 0);
+        long pctBp = 0;
+        int effBase = player.Pools.ManaReservationEfficiencyPct;
+        foreach (var aura in player.Auras.Values)
+        {
+            if (aura.ReservesLife || aura.ManaPercent <= 0) continue;
+            double eff = aura.FixedManaReservation ? 1 : Math.Max(-99L, (long)effBase + aura.ReservationEfficiencyPct) / 100.0 + 1;
+            pctBp += (long)Math.Round(aura.ManaPercent / eff, MidpointRounding.AwayFromZero);
+        }
+        if (player.PetrifiedBlood.Active && !player.PetrifiedBlood.ReservesLife && player.PetrifiedBlood.ManaPercent > 0)
+        {
+            double eff = Math.Max(-99L, (long)effBase + player.PetrifiedBlood.ReservationEfficiencyPct) / 100.0 + 1;
+            pctBp += (long)Math.Round(player.PetrifiedBlood.ManaPercent / eff, MidpointRounding.AwayFromZero);
+        }
+        return SplitReservationWire(total, max, pctBp);
+    }
+
+    /// <summary>Splits a player's life reservation into wire flat points (+0x24) and percent basis points (+0x2a,
+    /// 0..10000) so the client's <c>0x1401f2340</c> matches <see cref="Player.PlayerReservedLife"/>.</summary>
+    public static (uint Flat, ushort PercentBp) ReservedLifeWire(Player player)
+    {
+        int total = (int)Math.Min(int.MaxValue, player.PlayerReservedLife);
+        if (total == 0) return (0, 0);
+        uint max = player.Pools.Life;
+        if (max == 0) return ((uint)total, 0);
+        long pctBp = Math.Max(0L, player.QualifiedItemLifeReservationPercent) * 100L;
+        int effBase = player.Pools.LifeReservationEfficiencyPct;
+        foreach (var aura in player.Auras.Values)
+        {
+            bool explicitLife = aura.LifeFlat != 0 || aura.LifePercent != 0;
+            if (!explicitLife && !aura.ReservesLife) continue;
+            int percentCost = explicitLife ? aura.LifePercent : aura.ManaPercent;
+            if (percentCost <= 0) continue;
+            double eff = aura.FixedLifeReservation ? 1 : Math.Max(-99L, (long)effBase + aura.ReservationEfficiencyPct) / 100.0 + 1;
+            pctBp += (long)Math.Round(percentCost / eff, MidpointRounding.AwayFromZero);
+        }
+        if (player.PetrifiedBlood.Active && player.PetrifiedBlood.ReservesLife && player.PetrifiedBlood.ManaPercent > 0)
+        {
+            double eff = Math.Max(-99L, (long)effBase + player.PetrifiedBlood.ReservationEfficiencyPct) / 100.0 + 1;
+            pctBp += (long)Math.Round(player.PetrifiedBlood.ManaPercent / eff, MidpointRounding.AwayFromZero);
+        }
+        return SplitReservationWire(total, max, pctBp);
+    }
+
+    static (uint Flat, ushort PercentBp) SplitReservationWire(int totalReserved, uint maxPool, long rawPercentBp)
+    {
+        if (rawPercentBp <= 0 || maxPool == 0) return ((uint)Math.Max(0, totalReserved), 0);
+        ushort bp = (ushort)Math.Clamp(rawPercentBp, 0L, 10000L);
+        static int ClientPctReserved(uint max, ushort basisPoints) =>
+            basisPoints == 0 ? 0 : (int)Math.Ceiling((double)max * basisPoints / 10000.0);
+        int pctPoints = ClientPctReserved(maxPool, bp);
+        if (pctPoints > totalReserved)
+        {
+            bp = Math.Min(bp, InstanceProtocol.ReservedBasisPoints((uint)totalReserved, maxPool));
+            while (bp > 0 && ClientPctReserved(maxPool, bp) > totalReserved) bp--;
+            pctPoints = ClientPctReserved(maxPool, bp);
+        }
+        return ((uint)Math.Max(0, totalReserved - pctPoints), bp);
+    }
+
+    static readonly Func<Player, (uint Flat, ushort PercentBp)> ReservedManaWireHook = ReservedManaWire;
+    static readonly Func<Player, (uint Flat, ushort PercentBp)> ReservedLifeWireHook = ReservedLifeWire;
+
+    public static IDisposable InstallLifeReservationWire()
+    {
+        Volatile.Write(ref AreaLife.ReservedManaWire, ReservedManaWireHook);
+        Volatile.Write(ref AreaLife.ReservedLifeWire, ReservedLifeWireHook);
+        return new LifeReservationWireLease();
+    }
+
+    sealed class LifeReservationWireLease : IDisposable
+    {
+        public void Dispose()
+        {
+            Interlocked.CompareExchange(ref AreaLife.ReservedManaWire, null, ReservedManaWireHook);
+            Interlocked.CompareExchange(ref AreaLife.ReservedLifeWire, null, ReservedLifeWireHook);
+        }
     }
 }

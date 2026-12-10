@@ -496,10 +496,13 @@ public static partial class Game
     public static int ReservedLife(Player player) => LifeReservationOf(player).Reserved;
     public static uint LifeCap(Player player) => (uint)LifeReservationOf(player).Unreserved;
 
-    // Every player Life pool update carries the shared owner's reserved amount.
-    public static byte[] PlayerLifeUpdate(Player player, byte deathKind = InstanceProtocol.DeathKindNormal) =>
-        InstanceProtocol.LifeUpdate(player.Id, player.PlayerLife, player.PlayerReservedLife,
-            u2c: player.PlayerLife == 0 ? deathKind : InstanceProtocol.DeathKindNormal);
+    // Every player Life pool update carries the shared owner's reserved amount split into flat (+0x24) and percent bp (+0x2a).
+    public static byte[] PlayerLifeUpdate(Player player, byte deathKind = InstanceProtocol.DeathKindNormal)
+    {
+        var (flatLife, lifeBp) = ReservedLifeWire(player);
+        return InstanceProtocol.LifeUpdate(player.Id, player.PlayerLife, flatLife,
+            u2a: lifeBp, u2c: player.PlayerLife == 0 ? deathKind : InstanceProtocol.DeathKindNormal);
+    }
 
     // The player's pools go out through the Life component at the frame's end (AreaLife), with their reserved amounts.
     // An explicit send is for a client that changed its own pools ahead of the server (a cost it paid and was given back,
