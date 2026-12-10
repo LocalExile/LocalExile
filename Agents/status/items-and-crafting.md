@@ -21,6 +21,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Items: the start kit, moving, equipping, sockets, dropping, stacks and `/item`.
   Docs: [13](../docs/protocol/13-items.md) §4a.
 - Item mods: rarities, mod lists, magic and rare rolls, identification and their stats on the character.
+  Battle royale mods (Id containing `Royale`) never roll.
   Docs: [13](../docs/protocol/13-items.md) §2a-§2c, [item crafter](../docs/dev/item-crafter.md).
 - Item states: influences, split, synthesised, corrupted, mirrored, fractured, crafted and enchanted mods.
   Docs: [13](../docs/protocol/13-items.md) §2f.
