@@ -126,6 +126,8 @@ The guaranteed Trialmaster round owns its skill rotation, three life gates, froz
 physical/elemental projectiles, spear pulses, tether and hostile currency. The 75% and 25% gates stop time; the 50%
 gate places the native currency objects. `MiscBeams.TrialmasterTether` supplies the chain art.
 A paused-tick hook advances the frozen sequence independently of simulation time; combat contacts resume on area time.
+The standalone Tower of Ordeals fight uses the same gates. Each shrine can be claimed once.
+The tether measures from the heart and resolves the snap before removing the heart and chain.
 
 Reward categories include currency, catalysts, cards, equipment, gems, maps and league items. Category chance, tier and
 duplication stats apply; Inscription conversion belongs to the map owner's catalyst reward.

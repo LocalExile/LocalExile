@@ -13,7 +13,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// <item>Chest (0x141e16f10): u8 opened (bit 0), u8, u8; Stats and ObjectMagicProperties as an area transition's;</item>
 /// <item>TriggerableBlockage (0x141e47880): u8 blocked, and only while blocked a u8 count (0 here);</item>
 /// <item>NPC: has dialogue 0, no component that must be alive (0xff), as a boss that speaks;</item>
-/// <item>InteractionAction: flags 0; MinimapIcon: flags 0, or 6 for an explicitly hidden marker; BaseEvents: nothing;</item>
+/// <item>InteractionAction: <see cref="InteractionFlags"/> (bit 2 cleared; bit 0 enables click interaction); MinimapIcon: flags 0, or 6 for an explicitly hidden marker; BaseEvents: nothing;</item>
 /// <item>HarvestWorldObject (0x141eb0cb0): u8 n, n × {u8 HarvestSeeds row, u8 count}, the seed list a grove object's
 /// label shows ("{count} x MonsterVarieties.Name").</item>
 /// <item>HeistRewardDisplay (0x141eb4120): u8 hasPrimary, u8 hasSecondary, raw <see cref="Item.Payload"/> for each present
@@ -28,6 +28,8 @@ public sealed record QuestObject(int GridX, int GridY, IReadOnlyList<string> Com
     string? Model = null, byte TransitionState = 1, bool Opened = false, bool Blocked = false, ushort Team = 0)
 {
     public bool Awake { get; init; }
+    /// <summary>InteractionAction flags. Bit 0 enables click interaction.</summary>
+    public byte InteractionFlags { get; init; }
     /// <summary>Uniform Positioned scale (default 1; e.g. 1.2 for Deepwater flame barriers from their room .arm lines).</summary>
     public float Scale { get; init; } = 1;
     public IReadOnlyList<string> Components { get; init => field = Owned.List(value); } = Owned.List(Components);
@@ -127,7 +129,7 @@ public sealed record QuestObject(int GridX, int GridY, IReadOnlyList<string> Com
                 case "StateMachine": StateMachine!.Write(w); break;
                 case "TriggerableBlockage": if (Blocked) w.U8(1).U8(0); else w.U8(0); break;
                 case "NPC": w.U8(0).U8(0xff); break;
-                case "InteractionAction": w.U8(0); break;
+                case "InteractionAction": w.U8((byte)(InteractionFlags & ~0x04)); break;
                 case "MinimapIcon": w.U8((byte)(HideMinimapIcon ? 0x06 : 0)); break;
                 case "HarvestWorldObject":
                     if (HarvestSeeds.Count > byte.MaxValue) throw new ArgumentException("too many harvest seed rows");

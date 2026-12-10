@@ -1368,6 +1368,8 @@ public sealed class SkillCatalog
         public int SpreadRadius { get; init; }
         /// <summary>The spread of a multi-projectile release: a fan by default, a full turn for a ring.</summary>
         public double SpreadRadians { get; init; } = Math.PI / 6;
+        /// <summary>Optional separate animation played at a server-owned mortar's landing.</summary>
+        public string? LandingArt { get; init; }
         /// <summary>A lobbed shot's terminal area radius in cells (monster rows carry none; 10 is the development
         /// fallback, and a boss skill may name its own).</summary>
         public double AreaRadius { get; init; }
