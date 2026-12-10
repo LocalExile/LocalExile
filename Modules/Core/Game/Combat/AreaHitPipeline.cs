@@ -562,7 +562,15 @@ public static partial class Game
                     state.Ruthless, state.CryExerted == true, state.SeismicExerted, state.RallyingDamage);
                 return false;
             }
-            if (overlay.RetainedAttack is null && context.StrikeIndex == 0 && state.SkillStat(global::Stat.IsPlayerEarthquake) != 0)
+            if (overlay.RetainedAttack is null && context.StrikeIndex == 0 && state.EffectId == VaalEarthquakeEffect)
+            {
+                if (context.TriggeredCurrent is null && state.PaidVaal is { Executed: true } payment)
+                    ScheduleVaalEarthquakeLocked(player, skillId, gem, state.AdmittedGem, state.Centre, context.Sequence,
+                        state.Hand, state.Weapon, state.OffCritical, state.CriticalRoll, now, state.RadiusMore * state.ChargeRadius,
+                        state.DamageMore * state.HitAndAilmentMore, state.Ruthless, state.CryExerted == true, state.SeismicExerted, state.RallyingDamage, state.AreaStats,
+                        payment, state.Radius);
+            }
+            else if (overlay.RetainedAttack is null && context.StrikeIndex == 0 && state.SkillStat(global::Stat.IsPlayerEarthquake) != 0)
                 ScheduleEarthquakeAftershockLocked(player, skillId, gem, state.AdmittedGem, state.Centre, context.Sequence,
                     state.Hand, state.Weapon, state.OffCritical, state.CriticalRoll, now, state.RadiusMore, state.DamageMore,
                     state.Ruthless, state.CryExerted == true, state.SeismicExerted, state.RallyingDamage);

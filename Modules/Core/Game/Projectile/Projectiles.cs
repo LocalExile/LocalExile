@@ -329,6 +329,7 @@ public static partial class Game
                         DrainInfernalCryDeaths();
                         TickChannelTriggers(Player, this, AreaTime(Player));
                         Runtime.AdvanceTo(Math.Max(Runtime.Now, ProjectileRuntime.Time(AreaTime(Player))));
+                        TickVaalEarthquake(AreaTime(Player));
                         ReconcileBladestorms();
                         ReconcileTrarthus();
                     }
@@ -355,6 +356,7 @@ public static partial class Game
                     DrainInfernalBlowDeaths();
                     DrainInfernalCryDeaths();
                     Runtime.AdvanceTo(at);
+                    TickVaalEarthquake(Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond);
                     ReconcileBladestorms();
                     ReconcileTrarthus();
                 }
@@ -462,6 +464,7 @@ public static partial class Game
             ClearBrineTorrent();
             ClearJudgementVisuals();
             ClearEarthshatterSpikes();
+            ClearVaalEarthquake();
             ClearBonespires();
             ClearVoidstorms();
             ClearProjectileBladeSources();

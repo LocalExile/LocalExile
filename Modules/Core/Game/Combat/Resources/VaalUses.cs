@@ -27,7 +27,7 @@ public static partial class Game
         return id is "VaalGroundSlam" or "VaalColdSnap" or "VaalFireball" or "VaalSpark" or "VaalMoltenStrike" or "VaalFireTrap" or "VaalLightningTrap" or "VaalSweep" or VaalReaveEffect
             or VaalImmortalCallEffect or VaalArcticArmourEffect or VaalRejuvenationTotemEffect or VaalRighteousFireEffect
             or "VaalHaste" or "VaalSmite" or "VaalHeavyStrike" or VaalMoltenShellEffect or VaalLightningWarpEffect
-            or VaalBladeFlurryEffect or VaalCycloneEffect or VaalFlickerStrikeEffect or VaalLightningStrikeEffect
+            or VaalBladeFlurryEffect or VaalCycloneEffect or VaalFlickerStrikeEffect or VaalLightningStrikeEffect or VaalEarthquakeEffect
             or VaalAncestralWarchiefEffect or "VaalDetonateDead" or VaalArcEffect or VaalBladeVortexEffect or VaalVenomGyreEffect or VaalReapEffect
             or VaalBurningArrowEffect or VaalCausticArrowEffect or VaalLightningArrowEffect or VaalPowerSiphonEffect
             or VaalSpectralThrowEffect or VaalSplitArrowEffect or VaalRainOfArrowsEffect
