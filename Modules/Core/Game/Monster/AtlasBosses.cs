@@ -603,6 +603,8 @@ static class AtlasBosses
             new DamageRange((int)Math.Floor(min * low), (int)Math.Ceiling(max * high)));
     }
 
+    const int DreadLevelOneCeiling = 200, DreadLevelTwoFactor = 1016;
+
     internal static MonsterAttack Attack(Player player, MonsterCatalog.Variety variety, int level, int effect,
         MonsterAttack? swing = null)
     {
@@ -613,6 +615,12 @@ static class AtlasBosses
         if (IsSirus(variety)) damage = SirusDamage(effect, min, max);
         else if (damage.MaxTotal <= 0 && effect is not (CelestialBeamEffect or SiphonEffect or SuperSiphonEffect or FearGigaBeamEffect))
             damage = DamagePacket.Of(DamageType.Physical, min, max);
+        // Dread's sub-skills with only a gem-level-1 row (StatInterpolations 3: the monster damage at the user's level × the
+        // row's FloatStatsValues × BaseEffectiveness) hand their level-1 values: Eyebeam's blast 8-12, the orbs' burst 11-16,
+        // Harness's wave 40-60 (live 2026-12-10: Double Front Slam hit for 2, the orbs for 8). Its two-row skills' level 2 is
+        // the level 1 × 1016 to the unit (MPSBenevolenceBossFireProjectile 4-6 → 4064-6096): that factor is the boss's.
+        if (IsDread(variety) && damage.MaxTotal is > 0 and < DreadLevelOneCeiling)
+            damage = damage.Select((_, range) => new DamageRange(range.Min * DreadLevelTwoFactor, range.Max * DreadLevelTwoFactor));
         double seconds = melee ? Math.Max(0.3, variety.AttackMs / 1000.0) : Math.Max(0.3, catalog.CastTimeMs(effect) / 1000.0);
         double reach = melee ? variety.AttackRange : 45;
         if (melee && swing is not null) return swing with { SkillId = Skill(variety, effect), Scripted = true };

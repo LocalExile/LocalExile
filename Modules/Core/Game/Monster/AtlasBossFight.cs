@@ -243,11 +243,19 @@ abstract class AtlasBossFight
         }
     }
 
-    protected async Task<uint> Effect(Player player, (int X, int Y) at, string ao, double life, float scale = 1)
+    /// <summary>The fight's record for the arenalab Replay tab (null: not recorded).</summary>
+    protected ArenaLab.Recorder? Recording;
+
+    protected void Note(double now, string kind, object? data = null) => Recording?.Note(now, kind, data);
+
+    protected static string? SkillName(Player player, int effect) => SkillsFor(player).EffectId(effect);
+
+    protected async Task<uint> Effect(Player player, (int X, int Y) at, string ao, double life, float scale = 1, float rotation = 0)
     {
+        Note(AreaTime(player), "marker", new { x = at.X, y = at.Y, art = ao[(ao.LastIndexOf('/') + 1)..], life, scale });
         uint effect;
         effect = player.NextObjectId++;
-        var obj = new EffectObject(at.X, at.Y, ao) { Scale = scale };
+        var obj = new EffectObject(at.X, at.Y, ao) { Scale = scale, Rotation = rotation };
         await All(InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), obj.Blob()));
         await All(InstanceProtocol.EnterWakeZone(effect));
         effects.Add((effect, AreaTime(player) + life));
@@ -291,7 +299,8 @@ abstract class AtlasBossFight
 
     /// <summary>A single hit from one of the boss's skills, such as a delayed slam. The contact of a swing goes
     /// through MonsterSwing.</summary>
-    protected async Task Hit(Player player, MonsterAttack attack, (int X, int Y) from)
+    /// <returns>Whether the hit landed (false when evaded, dodged, blocked or refused).</returns>
+    protected async Task<bool> Hit(Player player, MonsterAttack attack, (int X, int Y) from)
     {
         Game.MonsterHitOutcome? outcome = null;
         await Send(player, [], null, atGate: () =>
@@ -304,6 +313,14 @@ abstract class AtlasBossFight
             return outcome?.HitPacket;
         });
         if (outcome is not null) await PresentMonsterHit(player, id, outcome);
+        if (Recording is not null)
+        {
+            var at = player.Walk.Position(AreaTime(player));
+            Note(AreaTime(player), "hit", new { skill = attack.Effect is int e ? SkillName(player, e) : null, effect = attack.Effect,
+                from = new[] { from.X, from.Y }, at = new[] { at.X, at.Y }, landed = outcome is not null,
+                damage = outcome?.Damage ?? 0, blocked = outcome?.Blocked ?? false, life = player.PlayerLife });
+        }
+        return outcome is not null;
     }
 
     protected Task DamageOverTime(Player player, ArenaHazards.Exposure exposure, DamagePacket damagePerSecond,
