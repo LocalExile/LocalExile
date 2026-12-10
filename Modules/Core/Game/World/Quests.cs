@@ -465,6 +465,13 @@ public static partial class Game
     {
         if (player.Layout.Id == LabyrinthDay.Plaza && transition.SourceType == LabyrinthDay.Entrance)
             return player.LabyrinthEntry?.Destination == transition.DestinationHash16;
+        if (transition.SourceType is LabyrinthTrials.MapTrialGate or LabyrinthTrials.MapTrialReturnGate)
+        {
+            if (!ModulesFor(player).Contains("QuestObjects")) return false;
+            if (IsMapTrialReturn(player, transition))
+                return MapTrialOrigin(player) is not null
+                    && (transition.SourceType != LabyrinthTrials.MapTrialReturnGate || player.Instance.HasState(MapTrialComplete));
+        }
         // A gate into an ExtraTerrainFeatures sub-area stands only where a module of the league fills it.
         if (transition.Feature is { } feature && !GameEvents.FillsFeature(player, feature)) return false;
         if (Sirus.GateShown(player, transition) is bool sirusShown) return sirusShown;

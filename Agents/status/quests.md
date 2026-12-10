@@ -186,6 +186,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   `maven_boss` real witnessing and Crucible flow, `tangle` and `cleansing_fire` Eldritch influence, Altars, and 28-map
   trackers, `ThreadsOfTheOriginator` and `Colourful Roses` Zana/Eagon Memory Tears, Astrolabes, Memory Vaults, 3.29
   Atlas Anomalies, all nine Atlas Books of Skill, and Merciless/Eternal Labyrinth (`labyrinth_a11`).
+  Map Labyrinth trials drop an Offering at the end plaque. Both exits return to the original map instance.
   Code: `Modules/Core/World/Atlas/`, `Modules/Core/World/QuestObjects/Acts/Act11.cs`, `NpcScripts.cs`.
   Docs: [21](../docs/protocol/21-hideouts.md).
 
