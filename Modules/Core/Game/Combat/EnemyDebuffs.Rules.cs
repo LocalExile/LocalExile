@@ -944,9 +944,13 @@ public static partial class Game
         if (m.Withered.Count > 0)
         {
             if (witherTarget) PruneTimedWitherLocked(m, now);
-            else m.Withered.Clear();
+            else
+            {
+                m.Withered.Clear();
+                TimedWitherResistances.Remove(m);
+            }
         }
-        var (stacks, witheredPct, witheredUntil, _) = witherTarget ? ReadWithered(m, now) : default;
+        var (stacks, witheredPct, witheredUntil, _, _) = witherTarget ? ReadWithered(m, now) : default;
         uint witheredTotal = (uint)Math.Clamp(Math.Round(witheredPct), 0, uint.MaxValue);
         if (stacks > 0 || m.WitherBuff != 0)
         {
