@@ -1531,7 +1531,7 @@ public static class LabyrinthTrials
         trial.Flag.StartsWith("Normal", StringComparison.Ordinal) ? 1 : trial.Flag.StartsWith("Cruel", StringComparison.Ordinal) ? 2
         : trial.Flag.StartsWith("Merciless", StringComparison.Ordinal) ? 3 : 4;
 
-    static Dictionary<string, Trial> All = default!;
+    static Dictionary<string, Trial> All = [];
 
     static Dictionary<string, Trial> LoadAll()
     {

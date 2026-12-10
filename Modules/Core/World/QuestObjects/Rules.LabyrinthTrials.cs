@@ -596,15 +596,14 @@ static partial class QuestobjectsRules
                     await OpenTrialObject(player, wall.Id, wall.Object);
                 break;
             case LabyrinthTrials.Plaque or LabyrinthTrials.MapEndPlaque when trial is not null:
-                if (await OpenTrialObject(player, use.TargetId, o))
-                {
-                    // The character's own flag, and the league's: the trial counts for every character of the league.
+                if (await OpenTrialObject(player, use.TargetId, o) && o.Type == LabyrinthTrials.MapEndPlaque)
+                    await DropOfferingToTheGoddess(player, (o.X, o.Y));
+                // The character's own flag, and the league's: the trial counts for every character of the league,
+                // including co-op party members clicking the plaque after the first opener.
+                if (!player.Character.HasQuestFlag(trial.Flag))
                     await SetQuestFlags(player, [trial.Flag]);
+                if (!player.Character.LeagueQuestFlags.Contains(trial.LeagueFlag))
                     await SetLeagueQuestFlags(player, [trial.LeagueFlag]);
-                    if (o.Type == LabyrinthTrials.MapEndPlaque)
-                        await global::Game.DropGroundItem(player, "Metadata/Items/MapFragments/CurrencyOfferingToTheGoddess",
-                            (o.X, o.Y), "map Labyrinth trial");
-                }
                 if (o.Type == LabyrinthTrials.MapEndPlaque && player.Instance.SetState(global::Game.MapTrialComplete))
                     await RefreshCompletedMapTrialGates(player);
                 List<KeyValuePair<uint, AreaPopulation.RoomObject>> portals;
@@ -1962,14 +1961,37 @@ static partial class QuestobjectsRules
             .Select(t => ((uint, AreaPopulation.RoomObject)?)(t.Key, t.Value)).FirstOrDefault();
     }
 
+    static async Task DropOfferingToTheGoddess(Player player, (int X, int Y) at)
+    {
+        const string offeringId = "Metadata/Items/MapFragments/CurrencyOfferingToTheGoddess";
+        if (ItemsFor(player).Find(offeringId) is not { Supported: true } type || type.Id != offeringId)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} drop {offeringId} from map Labyrinth trial: not in the item data");
+            return;
+        }
+        var (x, y) = player.Layout.Walkable is { } walks && !walks(at.X, at.Y) ? player.Layout.Near(at) : at;
+        var ground = new WorldItemObject(x, y, ItemCatalog.Create(type));
+        uint id = player.Instance.Ground.Add(ground, player);
+        await SendGroundItem(player, id, ground, $"map Labyrinth trial drops {type.Name}", justDropped: true);
+    }
+
     static async Task RefreshCompletedMapTrialGates(Player player)
     {
         var instance = player.Instance;
         await global::Game.UpdateShownTransitions(player, "map Labyrinth trial completed");
-        foreach (var member in player.Frames.Players())
-            if (!ReferenceEquals(member, player) && ReferenceEquals(member.Instance, instance)
-                && !member.Closed && !member.LeavingArea)
+        foreach (var member in instance.PlayersExcept(player.Id))
+        {
+            if (ReferenceEquals(member, player) || !ReferenceEquals(member.Instance, instance)
+                || member.Closed || member.LeavingArea)
+                continue;
+            try
+            {
                 await global::Game.UpdateShownTransitions(member, "map Labyrinth trial completed");
+            }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException)
+            {
+            }
+        }
     }
 
 }

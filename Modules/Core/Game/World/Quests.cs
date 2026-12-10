@@ -505,32 +505,28 @@ public static partial class Game
             changed = [.. want.Where(t => t.Shown != player.Connection.ShownTransitions.Contains(t.Id))];
             foreach (var (id, _, shown) in changed) { if (shown) player.Connection.ShownTransitions.Add(id); else player.Connection.ShownTransitions.Remove(id); }
         }
-        var previousView = Program.ViewOf.Value;
-        Program.ViewOf.Value = player;
-        try
+        foreach (var (id, transition, shown) in changed)
         {
-            foreach (var (id, transition, shown) in changed)
+            if (QuestKillCommitOutput is { } output)
             {
-                if (QuestKillCommitOutput is { } output)
-                {
-                    output.Add(new([], "current quest transition", TargetId: id,
-                        Kind: PlayerMinions.OutputKind.QuestTransition, Transition: transition));
-                    continue;
-                }
-                if (shown)
-                    await Private(player, () => SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(transition.Type), transition.Blob()),
-                        $"0x02bb create area transition 0x{id:x} {transition} ({why})", wake: true, awaitBirth: false));
-                else
-                    await Private(player, async () =>
-                    {
-                        // Hide a sticky minimap icon before the underlying object is removed.
-                        if (QuestObjectTypes.Find(transition.Type)?.Components.ToList().IndexOf("MinimapIcon") is int mi and >= 0)
-                            await SendWorldRecord(player, id, InstanceEntities.HideMinimapIcon(id, (byte)mi), null);
-                        await Game.SendWorldRemoval(player, id, $"0x02bd remove area transition 0x{id:x} ({why})");
-                    });
+                output.Add(new([], "current quest transition", TargetId: id,
+                    Kind: PlayerMinions.OutputKind.QuestTransition, Transition: transition));
+                continue;
             }
+            // Whether an exit stands is decided here, per player (TransitionShown), so its create and removal are that
+            // player's alone (Private): a shared record would be replayed to every later entrant as a second 0x02bb.
+            if (shown)
+                await Private(player, () => SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(transition.Type), transition.Blob()),
+                    $"0x02bb create area transition 0x{id:x} {transition} ({why})", wake: true, awaitBirth: false));
+            else
+                await Private(player, async () =>
+                {
+                    // A sticky MinimapIcon (__col3 == 0) is detached and pinned when its object is only removed: hide it first.
+                    if (QuestObjectTypes.Find(transition.Type)?.Components.ToList().IndexOf("MinimapIcon") is int mi and >= 0)
+                        await SendWorldRecord(player, id, InstanceEntities.HideMinimapIcon(id, (byte)mi), null);
+                    await Game.SendWorldRemoval(player, id, $"0x02bd remove area transition 0x{id:x} ({why})");
+                });
         }
-        finally { Program.ViewOf.Value = previousView; }
     }
 
     // A quest flag as the client has it: the character's own, or one the World panel's access flags carry (an activated

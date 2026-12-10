@@ -252,7 +252,7 @@ public static partial class Game
     sealed class LinkedAreaVisit
     {
         public ulong TrialInstance;
-        public bool Opening;
+        public TaskCompletionSource<ulong>? InFlight;
     }
 
     static readonly Store<InstanceState, System.Collections.Concurrent.ConcurrentDictionary<ushort, LinkedAreaVisit>> LinkedAreaVisits = new();
@@ -262,14 +262,20 @@ public static partial class Game
         if (IsMapTrialReturn(player, gate))
         {
             if (MapTrialOrigin(player) is not { } origin) return true;
-            if (await AreaInstances.Gone(player, origin.Area, origin.Instance))
-            {
-                await Send(player, InstanceChat.ChatLine("The map instance has expired."), "map trial return unavailable");
+            bool gone = origin.Instance != 0 && await AreaInstances.Gone(player, origin.Area, origin.Instance);
+            if (!PlayerActionCurrent(player, action) || player.Closed || player.LeavingArea || player.PlayerLife == 0)
                 return true;
+            PendingTransfer transfer;
+            if (!gone)
+                transfer = new PendingTransfer(origin.Area, origin.Instance, false, ArriveAt: (origin.X, origin.Y));
+            else if (MapDevices.IsMapArea(origin.Area))
+            {
+                await Send(player, InstanceChat.ChatLine("The map instance has expired."), "map trial return fallback");
+                transfer = ExpiredMapFallbackTransfer(player);
             }
-            if (PlayerActionCurrent(player, action))
-                await ChangeArea(player, new PendingTransfer(origin.Area, origin.Instance, false, ArriveAt: (origin.X, origin.Y)),
-                    "return from the map Labyrinth trial");
+            else
+                transfer = new PendingTransfer(origin.Area, 0, false, AtSpawn: true);
+            await ChangeArea(player, transfer, "return from the map Labyrinth trial");
             return true;
         }
 
@@ -278,47 +284,92 @@ public static partial class Game
         var visit = LinkedAreaVisits.GetValue(player.Instance, _ => new()).GetOrAdd(destination, _ => new());
         ushort parentArea = player.Layout.Hash;
         ulong parentInstance = player.InstanceNumber;
-        ulong target;
-        lock (visit)
+        (int X, int Y) returnAt = player.Layout.Walkable?.Invoke(gate.GridX, gate.GridY) == false
+            ? player.Layout.Near((gate.GridX, gate.GridY))
+            : (gate.GridX, gate.GridY);
+
+        while (true)
         {
-            if (visit.Opening) return true;
-            visit.Opening = true;
-            target = visit.TrialInstance;
-        }
-        bool handedOff = false;
-        try
-        {
-            if (target != 0 && await AreaInstances.Gone(player, destination, target))
+            if (!PlayerActionCurrent(player, action) || player.Closed || player.LeavingArea || player.PlayerLife == 0)
+                return true;
+
+            ulong existing;
+            TaskCompletionSource<ulong>? pending;
+            TaskCompletionSource<ulong>? created = null;
+            lock (visit)
             {
-                await Send(player, InstanceChat.ChatLine("The instance has expired."), "linked area entry unavailable");
+                existing = visit.TrialInstance;
+                pending = visit.InFlight;
+                if (existing == 0 && pending is null)
+                {
+                    created = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                    visit.InFlight = created;
+                }
+            }
+
+            if (existing != 0)
+            {
+                if (await AreaInstances.Gone(player, destination, existing))
+                {
+                    await Send(player, InstanceChat.ChatLine("The instance has expired."), "linked area entry unavailable");
+                    return true;
+                }
+                if (!PlayerActionCurrent(player, action) || player.Closed || player.LeavingArea || player.PlayerLife == 0)
+                    return true;
+                await ChangeArea(player, new PendingTransfer(destination, existing, New: false), "enter the map Labyrinth trial");
                 return true;
             }
-            if (!PlayerActionCurrent(player, action)) return true;
-            var transfer = new PendingTransfer(destination, target, New: target == 0)
+
+            if (pending is not null)
             {
-                Done = response =>
+                await pending.Task;
+                continue;
+            }
+
+            void CompleteInFlight(ulong instanceId)
+            {
+                lock (visit)
                 {
-                    lock (visit)
+                    if (instanceId != 0 && visit.TrialInstance == 0)
+                        visit.TrialInstance = instanceId;
+                    if (ReferenceEquals(visit.InFlight, created))
+                        visit.InFlight = null;
+                }
+                created!.TrySetResult(instanceId);
+            }
+
+            bool handedOff = false;
+            try
+            {
+                if (!PlayerActionCurrent(player, action) || player.Closed || player.LeavingArea || player.PlayerLife == 0)
+                    return true;
+                var transfer = new PendingTransfer(destination, 0, New: true)
+                {
+                    Done = response =>
                     {
-                        if (response.Ok && response.Instance != 0)
-                        {
-                            RecordCustomReturnOrigin(destination, response.Instance, parentArea, parentInstance,
-                                gate.GridX, gate.GridY, placeEntrancePortal: false);
-                            visit.TrialInstance = response.Instance;
-                        }
-                        visit.Opening = false;
-                    }
-                },
-            };
-            await ChangeArea(player, transfer, "enter the map Labyrinth trial");
-            handedOff = true;
+                        ulong inst = response.Ok ? response.Instance : 0;
+                        if (inst != 0)
+                            RecordCustomReturnOrigin(destination, inst, parentArea, parentInstance,
+                                returnAt.X, returnAt.Y, placeEntrancePortal: false);
+                        CompleteInFlight(inst);
+                    },
+                };
+                _ = player.Connection.Ended.Task.ContinueWith(_ => CompleteInFlight(0), TaskScheduler.Default);
+                handedOff = true;
+                await ChangeArea(player, transfer, "enter the map Labyrinth trial");
+                return true;
+            }
+            catch
+            {
+                CompleteInFlight(0);
+                throw;
+            }
+            finally
+            {
+                if (!handedOff || player.Closed || player.Character.HardcoreDeathRecorded)
+                    CompleteInFlight(0);
+            }
         }
-        finally
-        {
-            if (!handedOff)
-                lock (visit) visit.Opening = false;
-        }
-        return true;
     }
 
     static bool GroundPlaceableGemSkill(Player player, ushort skillId)
