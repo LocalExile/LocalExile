@@ -476,7 +476,7 @@ public static partial class Game
                     || (ownedCurrent is not null && !ownedCurrent())
                     || !player.MonsterTypes.Add((variety.Row, level)))
                     return null;
-                typeBytes = InstanceEntities.MonsterTypes([((ushort)variety.Row, level)]);
+                typeBytes = InstanceEntities.MonsterTypes([((ushort)variety.Row, level)], preload: 0);
                 return typeBytes.ToArray();
             });
             if (typeBytes is not null)
@@ -1046,6 +1046,9 @@ public static partial class Game
             BaseData = ownedBaseData?.Invoke(id) ?? [], ObjectFlags = asleep ? (byte)0 : (byte)0x02,
             Mods = mods.Mods, NameWords = mods.NameWords, LifeData = variety.LifeData, Chain = variety.Chain, Rotation = rotation, Equipped = ownedLooks ?? variety.Weapons,
             EnergyShield = energyShieldValue,
+            Mana = wireLife > 0 ? (uint)(200 + level * 15) : 0u,
+            StatsTrailingFloat = 3.0f,
+            StatsTrailingFlag = 1,
             ActorStance = Arakaali.Stance(player, variety),
             AnimationSeed = animationSeed,
             HasDialogue = waitingForBanditChoice,
@@ -1055,6 +1058,8 @@ public static partial class Game
             Parent = attachTo?.Parent ?? 0, Bone = attachTo?.Bone ?? "<root>",
             AttachKind = attachTo?.Kind ?? EffectObject.AttachWithoutRotation, AttachFlags = attachTo?.Flags ?? 0,
         };
+        if (!friendly && !scripted && owned is null && rarity is MonsterRarity.Normal or MonsterRarity.Magic)
+            visualScale *= 0.95f + (int)((id * 2654435761u) % 11u) * 0.01f;
         if (visualScale != 1) monster = monster with { Scale = visualScale };
         if (shape is not null) monster = shape(monster);
         // A monster type needs a level: 0x20 registers "<Id>@<level>" (once per connection), the 0x2bb type is its hash.

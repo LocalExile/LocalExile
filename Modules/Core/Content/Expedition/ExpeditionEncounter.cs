@@ -520,7 +520,7 @@ public sealed class ExpeditionEncounter : IDisposable
             bool hasFaridun = plan.Markers.Any(m => m.Kind is ExpeditionTables.MarkerKind.FaridunRegular or ExpeditionTables.MarkerKind.FaridunElite);
             foreach (int row in ExpeditionTables.VarietiesOf(plan.FactionId, includeFaridun: hasFaridun))
                 if (Monsters.Find(row.ToString()) is { Supported: true } variety) types.Add(((ushort)variety.Row, level));
-            if (types.Count > 0) await Send(player, InstanceEntities.MonsterTypes(types), "0x0020 Expedition monsters");
+            if (types.Count > 0) await Send(player, InstanceEntities.MonsterTypes(types, preload: 0), "0x0020 Expedition monsters");
             await SpawnLeader(log, player, state, plan, level);
             RegisterLeader(player, state);
             await SyncTutorialFlags(player, state);

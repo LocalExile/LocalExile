@@ -881,6 +881,9 @@ public static class InstanceProtocol
     /// or popup).</summary>
     public const ushort DisconnectId = 0x26;
     public const ushort DisconnectCleanCode = 0x2d2;
+    /// <summary>1-based <c>BackendErrors.dat</c> row 20 (<c>TransferredToInstance</c>): sent in S→C 0x26 when closing
+    /// the old instance connection after an area transfer (retail 3.30 capture: <c>0026 0014 0000</c>).</summary>
+    public const ushort DisconnectTransferCode = 0x0014;
 
     public static byte[] Disconnect(ushort code = DisconnectCleanCode, string message = "") =>
         new LoginWriter().U16(DisconnectId).U16(code).WStr(message).ToArray();

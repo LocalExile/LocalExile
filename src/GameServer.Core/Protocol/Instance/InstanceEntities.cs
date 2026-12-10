@@ -1104,6 +1104,12 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
     public MonsterLifeData? LifeData { get; init; }
     /// <summary>The current Energy Shield wire snapshot; the authoritative owned-minion value remains its server double.</summary>
     public uint EnergyShield { get; init; }
+    /// <summary>The monster's mana pool value written into the Life component (0 by default for existing Core tests;
+    /// retail monsters carry non-zero mana).</summary>
+    public uint Mana { get; init; }
+    /// <summary>Trailing f32 at Stats +0x2c and byte at +0x30 (retail sends 3.0f and 1; defaults stay 0 for existing Core tests).</summary>
+    public float StatsTrailingFloat { get; init; }
+    public byte StatsTrailingFlag { get; init; }
     public IReadOnlyList<VisibleItem>? Equipped { get; init => field = Owned.List(value); }
     /// <summary>The blob's base data entries (key, kind byte, u32 value); none for an ordinary monster. A raised zombie's create
     /// carries <see cref="OwnerKey"/> (the player's object id), <see cref="SourceKey"/> and <see cref="SelfKey"/> (its own).</summary>
@@ -1245,7 +1251,7 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
                 // blocking is the type's own unless overridden as non-blocking (flags1 0x0a).
                 case "Positioned": w.Positioned(GridX, GridY, Rotation, (ushort)(Team | (IsMinion ? 0x8000 : 0)), scale: Scale,
                     blocking: Blocking ? null : false, blocksNoWalker: !Blocking); break;
-                case "Stats": w.Stats(Stats).U32(0).U32(0).U8(0); break;
+                case "Stats": w.Stats(Stats).U32(0).F32(StatsTrailingFloat).U8(StatsTrailingFlag); break;
                 // base magic properties (0x142208700, Instance.MagicProperties): u16 flags (bits 0-2 rarity → +0x7c,
                 // 0 = normal; bit 3 identified → +0x78, which gates the name and the explicit list), u8 +0x7a, the mod
                 // lists; then the own flags. Without bit 3 the client tags the monster "Unidentified". Bit 7 (0x80)
@@ -1256,7 +1262,7 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
                     break;
                 case "Buffs": w.U16(0); break;
                 // life, mana, energy shield pools (current, reserved, i16, u32, u32), then the flags byte.
-                case "Life": Pool(w, Life); Pool(w, 0); Pool(w, EnergyShield); w.U8(LifeData?.Flags ?? 0); break;
+                case "Life": Pool(w, Life); Pool(w, Mana); Pool(w, EnergyShield); w.U8(LifeData?.Flags ?? 0); break;
                 case "Animated":
                     w.U8((byte)((AnimatedObject is null ? 0 : 1) | (Parent != 0 ? 4 : 0)));
                     if (AnimatedObject is not null) w.WStr32(AnimatedObject);
@@ -1952,6 +1958,34 @@ public sealed record PlayerObject(string Name, byte ClassIndex, int GridX, int G
     /// <summary>The blob's first byte (0x141ec4a40: bit 1 = 0x02 wakes the object on creation). Retail sets 0x02 on every
     /// player create; default stays 0 so existing Core unit tests keep their exact byte assertions.</summary>
     public byte ObjectFlags { get; init; }
+    /// <summary>Life component flags byte (0x141e72810). Retail sends 1 on player creates; default stays 0 for existing Core tests.</summary>
+    public byte LifeFlags { get; init; }
+    /// <summary>Trailing f32 at Stats +0x2c and byte at +0x30 (retail sends 3.0f and 1; defaults stay 0 for existing Core tests).</summary>
+    public float StatsTrailingFloat { get; init; }
+    public byte StatsTrailingFlag { get; init; }
+    /// <summary>Buffs serialized inline in the Buffs component at creation (0x141e14b30 → 0x141e0a210).</summary>
+    public IReadOnlyList<InlineBuff>? Buffs { get; init => field = Owned.List(value); }
+
+    /// <summary>One Buffs component creation entry (reader <c>0x141e14b30</c> → <c>0x141e0a210</c>, all little-endian).</summary>
+    public sealed record InlineBuff(ushort Instance, ushort Row, uint Source = 0, ushort SourceSkill = 0,
+        byte DisplayState = 2, ushort Visual = 0, float Duration = float.PositiveInfinity, float Rate = 1f,
+        ushort Stacks = 1, ushort ActiveSkillAction = 0, ushort ActiveSkillId = 0, uint AuraFilter = 0,
+        byte AuraRadius = 0, ushort? U82 = null, IReadOnlyList<uint>? Values = null, IReadOnlyList<uint>? List = null)
+    {
+        public IReadOnlyList<uint>? Values { get; init => field = Owned.List(value); } = Owned.List(Values);
+        public IReadOnlyList<uint>? List { get; init => field = Owned.List(value); } = Owned.List(List);
+
+        public void Write(BlobWriter w)
+        {
+            w.U16(Instance).U8(DisplayState).U16(Row).U16(Visual)
+                .F32(Duration).F32(Rate).U16(Stacks).U32(Source).U16(SourceSkill)
+                .U16(ActiveSkillAction).U16(ActiveSkillId).U32(AuraFilter).U8(AuraRadius);
+            if (U82 is ushort u82) w.U16(u82);
+            foreach (uint v in Values ?? []) w.U32(v);
+            w.U32((uint)(List?.Count ?? 0));
+            foreach (uint v in List ?? []) w.U32(v);
+        }
+    }
 
     /// <summary>Start in the client's washed-up beach state, which handles lying down and getting up on input.</summary>
     public bool WashedUp { get; init; }
@@ -2017,14 +2051,15 @@ public sealed record PlayerObject(string Name, byte ClassIndex, int GridX, int G
         // Positioned (BlobWriter.Positioned): the type's +0x21 prefix (Sector) is off; blocking is the character type's
         // own (true for every class's .ot).
         w.Positioned(GridX, GridY, Rotation);
-        // comp1 = Stats (0x1421c98b0): compact-int count of (compact-int key, value) pairs, then u32 +0x28, u32 +0x2c, u8
+        // comp1 = Stats (0x1421c98b0): compact-int count of (compact-int key, value) pairs, then u32 +0x28, f32 +0x2c, u8
         // +0x30. Keys are the client's stat ids (Stats.dat row + 1).
-        w.Stats(Stats).U32(0).U32(0).U8(0);
-        // comp3 (0x141e14b30): u16 count of entries (u16, u8, 0x141e0a210 record).
-        w.U16(0);
+        w.Stats(Stats).U32(0).F32(StatsTrailingFloat).U8(StatsTrailingFlag);
+        // comp3 = Buffs (0x141e14b30): u16 count of entries (u16 instance, u8 displayState, 0x141e0a210 record).
+        w.U16((ushort)(Buffs?.Count ?? 0));
+        foreach (var buff in Buffs ?? []) buff.Write(w);
         // Life (0x141e72890): life, mana and energy shield pools (0x141e72410), then a flags byte (0x141e72810).
         Pool(w, Life, LifeReserved); Pool(w, Mana, ManaReserved); Pool(w, EnergyShield);
-        w.U8(0);
+        w.U8(LifeFlags);
         // Animated (0x141e5afd0): flags. Bit0 + !bit1: u32 char count + UTF-16LE animated-object path; the client loads it
         // when it differs from the current one or none is set (+0x260 null), creating the 0x308-byte AO instance.
         if (AnimatedObject is null) w.U8(0);

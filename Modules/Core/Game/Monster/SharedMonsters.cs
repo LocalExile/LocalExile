@@ -298,11 +298,13 @@ public static partial class Game
     // The Gateway's join hand-over is the loaded rules': set when they load and taken back when they unload. So is the
     // failed-transfer hand-over (GameEvents.TransferResolved: a refused move leaves the player in the area it left).
     static readonly Action<Player> Join = JoinArea;
+    static readonly Func<Player, byte, IReadOnlyList<(ushort Row, byte Level)>> PreloadTypes = InitialMonsterTypes;
     static readonly Func<Player, PendingTransfer, ControlResponse, Task> Returning =
         (player, _, answer) => { if (!answer.Ok) ReturnToArea(player); return Task.CompletedTask; };
     public static IDisposable InstallJoining()
     {
         Volatile.Write(ref Program.Joining, Join);
+        Volatile.Write(ref Program.PreloadMonsterTypes, PreloadTypes);
         Volatile.Write(ref AreaLife.ReservedMana, ReservedManaOf);
         Volatile.Write(ref PetrifiedBlood.CeilingPctOf, RecoveryCeilingPctOf);
         Volatile.Write(ref AreaStats.Written, RelayWalk);
@@ -317,11 +319,44 @@ public static partial class Game
         public void Dispose()
         {
             Interlocked.CompareExchange(ref Program.Joining, null, Join);
+            Interlocked.CompareExchange(ref Program.PreloadMonsterTypes, null, PreloadTypes);
             Interlocked.CompareExchange(ref AreaLife.ReservedMana, null, ReservedManaOf);
             Interlocked.CompareExchange(ref PetrifiedBlood.CeilingPctOf, null, RecoveryCeilingPctOf);
             Interlocked.CompareExchange(ref AreaStats.Written, null, RelayWalk);
             returning.Dispose();
         }
+    }
+
+    static IReadOnlyList<(ushort Row, byte Level)> InitialMonsterTypes(Player player, byte areaLevel)
+    {
+        if (Environment.GetEnvironmentVariable("Game_MONSTERS") == "0" || Monsters.Error is not null) return [];
+        var seen = new HashSet<(ushort Row, byte Level)>();
+        var list = new List<(ushort Row, byte Level)>();
+        void AddRow(int row, byte lvl)
+        {
+            if (row is < 0 or > ushort.MaxValue) return;
+            if (Monsters.Find(row.ToString()) is not { Supported: true }) return;
+            var entry = ((ushort)row, lvl);
+            if (seen.Add(entry)) list.Add(entry);
+        }
+        if (player.Instance?.Monsters is { Count: > 0 } saved)
+        {
+            foreach (var s in saved) AddRow(s.Variety, s.Level);
+            return list;
+        }
+        if (InstancePacks(player) is not { } packs) return list;
+        int resolved = areaLevel > 0 ? areaLevel : packs.AreaLevel;
+        if (MapRunOf(player) is { Area.Level: > 0 } run) resolved = run.Area.Level;
+        else if (LabyrinthDay.LevelOf(player.Layout.Id, player.Seed) is > 0 and var labLevel) resolved = labLevel;
+        byte level = (byte)Math.Clamp(resolved, 1, 100);
+        foreach (var (pack, _) in packs.Scattered)
+            foreach (var e in pack.Entries) AddRow(e.Variety, level);
+        foreach (var (pack, _) in packs.Pool)
+            foreach (var e in pack.Entries) AddRow(e.Variety, level);
+        foreach (var pack in packs.Named.Values)
+            foreach (var e in pack.Entries) AddRow(e.Variety, level);
+        foreach (int boss in packs.Bosses) AddRow(boss, level);
+        return list;
     }
 
     // A connection's first frame in the area (Program.Joining): what its client is missing of the area goes in the
@@ -334,8 +369,13 @@ public static partial class Game
         var world = player.Instance.World;
         double now = AreaTime(player);
         if (area.MonsterTypes.Count > 0)
-            area.Delta.Add(0, InstanceEntities.MonsterTypes([.. area.MonsterTypes.Select(t => ((ushort)t.Row, t.Level))]),
-                $"0x0020 the area's {area.MonsterTypes.Count} monster type(s)", AreaDelta.Kind.Message, only: player);
+        {
+            var missing = area.MonsterTypes.Where(t => player.MonsterTypes.Add((t.Row, t.Level)))
+                .Select(t => ((ushort)t.Row, t.Level)).ToList();
+            if (missing.Count > 0)
+                area.Delta.Add(0, InstanceEntities.MonsterTypes(missing, preload: 0),
+                    $"0x0020 the area's {missing.Count} monster type(s)", AreaDelta.Kind.Message, only: player);
+        }
         foreach (var (id, m) in area.Monsters.Concat(area.DormantMonsters).OrderBy(e => e.Key))
         {
             if (player.Connection.WorldOutput.HasDirect(id) || area.Delta.HasCreateFor(id, player)) continue;
@@ -509,7 +549,7 @@ public static partial class Game
     static async Task RegisterMonsterType(Player player, ushort row, byte level, string? log)
     {
         if (!player.Area.MonsterTypes.Add((row, level))) return;
-        var bytes = InstanceEntities.MonsterTypes([(row, level)]);
+        var bytes = InstanceEntities.MonsterTypes([(row, level)], preload: 0);
         bool direct = !player.Connection.WorldOutput.Started;
         if (player.Area.Owned) player.Area.Delta.Add(0, bytes, log, AreaDelta.Kind.Message, except: direct ? player : null);
         // Direct writes encrypt in place. The area keeps its plaintext for other clients.

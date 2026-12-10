@@ -39,7 +39,7 @@ public static partial class Game
                 if (output.Kind == PlayerMinions.OutputKind.MonsterType)
                 {
                     bytes = player.MonsterTypes.Add(output.MonsterType!.Value)
-                        ? GameServer.Core.Protocol.Instance.InstanceEntities.MonsterTypes([output.MonsterType.Value]) : [];
+                        ? GameServer.Core.Protocol.Instance.InstanceEntities.MonsterTypes([output.MonsterType.Value], preload: 0) : [];
                     if (bytes.Length != 0 && player.Area.Owned)
                         player.Area.Delta.Add(0, bytes.ToArray(), output.Log, AreaDelta.Kind.Message, except: player);
                 }

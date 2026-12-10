@@ -55,7 +55,7 @@ static partial class QuestobjectsRules
             if(Monsters.Find(TutorialObjects.Zombie) is { Supported:true } zombie && !player.MonsterTypes.Contains((zombie.Row, 1)))
                 await Send(player, [], $"0x0020 monster type {zombie.Id}@1 (row {zombie.Row})", atGate: () =>
                     !player.Closed && !player.LeavingArea && player.MonsterTypes.Add((zombie.Row, 1))
-                        ? InstanceEntities.MonsterTypes([((ushort)zombie.Row, 1)]) : null);
+                        ? InstanceEntities.MonsterTypes([((ushort)zombie.Row, 1)], preload: 0) : null);
             if(player.Closed) return;
             if(player.TutorialSceneId!=0)
             {

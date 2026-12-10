@@ -10,6 +10,10 @@ using WalkEstimator = GameServer.Core.World.WalkEstimator;
 public partial class Program
 {
     static readonly Lazy<PacketLogQueue> PacketSummaries = new(() => new(Console.WriteLine));
+    /// <summary>Optional hook supplying the initial monster types to register via S→C 0x0020 (preload=0) immediately
+    /// before S→C 0x001d AreaInstance, avoiding main-thread hitches when packs spawn.</summary>
+    public static Func<Player, byte, IReadOnlyList<(ushort Row, byte Level)>>? PreloadMonsterTypes;
+
     public static string CharacterName(Player player) => string.IsNullOrEmpty(player.Character.Name) ? "Exile" : player.Character.Name;
 
     // Set while a projectile's output is sent: false drops it (Send).
@@ -327,6 +331,19 @@ public partial class Program
                     ReturnAreaHash: player.ReturnAreaHash,
                     DisplayStats: preparedArea.AreaDisplayStats, Rulesets: rules.Rows, PreloadGroups: rules.PreloadGroups,
                     HardMode: preparedArea.HardMode);
+                // Register known area monster types (preload=0) immediately before S→C 0x001d, matching retail's
+                // 0x0011 → 0x0020 → 0x001d sequence so types are ready during area generation without spawn hitches.
+                var initialTypes = new List<(ushort Row, byte Level)>();
+                foreach (var (row, mLevel) in player.Area.MonsterTypes)
+                    if (player.MonsterTypes.Add((row, mLevel))) initialTypes.Add(((ushort)row, mLevel));
+                if (PreloadMonsterTypes is { } preloadHook)
+                    foreach (var (row, mLevel) in preloadHook(player, areaLevel))
+                    {
+                        player.Area.MonsterTypes.Add((row, mLevel));
+                        if (player.MonsterTypes.Add((row, mLevel))) initialTypes.Add((row, mLevel));
+                    }
+                await Send(remote, stream, ciphers, InstanceEntities.MonsterTypes(initialTypes, preload: 0),
+                    $"0x0020 initial monster types ({initialTypes.Count}, preload=0)");
                 await Send(remote, stream, ciphers, area.Encode(), $"0x001d {area}; {areaStats.Count} area stat(s); ascendancy family {player.Character.MainAscendancy.Selection?.Family.Name()}" +
                     (labyrinthNode is null ? "" : $"; labyrinth day {labyrinthNode.Seed} node {labyrinthNode.Row} difficulty {labyrinthNode.Difficulty}") +
                     string.Concat(pluginStates.Select(p => $"; plugin {p.Plugin} state {Convert.ToHexString(p.State)}")));

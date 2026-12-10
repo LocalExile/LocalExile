@@ -2876,6 +2876,9 @@ public static partial class Game
             WashedUp = washedUp,
             Rotation = washedUp ? layout.SpawnRotation : 0,
             ObjectFlags = 0x02,
+            LifeFlags = 1,
+            StatsTrailingFloat = 3.0f,
+            StatsTrailingFlag = 1,
         };
         RefreshVaalSouls(player);
         return playerObject with { Souls = player.VaalSouls.Read() };
@@ -2944,6 +2947,37 @@ public static partial class Game
             });
         var (passives, passivesLabel) = PassivesMessage(player);
         messages.Add((passivesLabel, passives));
+        // Hydrate HUD/state packets before 0x0021 EnterArea so the UI opens populated on frame 0, matching retail.
+        if (WaypointCatalog.Areas.Entries.Count > 0)
+        {
+            if (WaypointCatalog.Areas.Find(layout.Hash) is { } townWp
+                && (townWp.IsTown || townWp.Id == WaypointCatalog.LabyrinthPlaza)
+                && !HardcoreProgressBlocked(player))
+            {
+                bool added;
+                lock (player.Character.Waypoints) added = player.Character.Waypoints.Add(townWp.Id);
+                if (added) CharacterSaves.AddWaypoints(CharacterName(player), [townWp.Id]);
+            }
+            var entries = WaypointCatalog.Areas.Entries;
+            List<int> wpBits;
+            lock (player.Character.Waypoints) wpBits = [.. Enumerable.Range(0, entries.Count)
+                .Where(i => player.Character.Waypoints.Contains(entries[i].Id))];
+            messages.Add(($"0x004c waypoints: {wpBits.Count} activated (entering)", InstanceWaypoints.Waypoints(wpBits)));
+        }
+        uint entryGold = PersonalStashOf(player).Gold;
+        messages.Add(($"0x02aa gold: {entryGold} (account, {player.Character.League ?? "Standard"})", InstanceEntities.Gold(entryGold)));
+        var wornMtx = WornCosmetics(player);
+        var mtxSkills = SkillSlots(player);
+        var mtxExtras = ExtraCosmetics(player);
+        byte mtxFlags = CosmeticDisplayFlags(player);
+        messages.Add(($"0x01f3 worn cosmetics (entering): {wornMtx.Count} worn, {mtxSkills.Count} skill(s)",
+            InstanceMicrotransactions.Purchased([], wornMtx, mtxSkills, mtxExtras, mtxFlags)));
+        if (SkillBarRecord(player) is { Length: > 0 } entrySkillBar)
+            messages.Add(("0x0053 current skill bar", entrySkillBar));
+        int initialRemaining = InTown(player) || HideoutCatalog.ByArea(layout.Hash) is not null ? 0
+            : player.Instance.World.Populated ? Math.Min(byte.MaxValue, LivingMonstersLocked(player)) : 51;
+        player.SentMonstersRemaining = initialRemaining;
+        messages.Add(($"0x01a0 monsters remaining {initialRemaining} (pre-enter)", InstanceProtocol.MonstersRemaining(initialRemaining)));
         // Area transitions. Like the player they are queued by the world, awake on creation (0x02), and activated by 0x21.
         foreach (var (id, transition) in layout.AreaTransitions.Where(t => TransitionShown(player, t.Id, t.Transition)))
         {
@@ -2967,6 +3001,9 @@ public static partial class Game
             uint lockerAffinities = PersonalStashOf(player).LockerAffinities;
             messages.Add(($"0x0021 enter area, {tabs.Count} stash tab(s), {tradeTabs?.Count ?? 0} trade tab(s), last {PersonalStashOf(player).LastTab}, weapon set {(secondSet ? 2 : 1)}, frame {FrameMs} ms{(ownHideout ? ", own hideout" : "")}{(lockerAffinities != 0 ? $", locker affinities 0x{lockerAffinities:x}" : "")}",
                 InstanceProtocol.EnterArea(tabs, secondSet, FrameMs, tradeTabs, ownHideout, lockerAffinities)));
+            int partySize = Math.Max(1, player.PartySize);
+            messages.Add(($"0x0231 party modifiers: {partySize} player(s)",
+                InstanceSocial.PartyModifiers((ushort)(100 + 100 * (partySize - 1)), (byte)partySize, 0)));
             messages.AddRange(GameEvents.RunEnterMessages(player));
             // The contents of every stash tab with currency in it (stackable items), as 0xc7 would send them (0xc0, no 0xc8:
             // the panel is not open). The client checks a shop price against the currency it knows of, the inventory's and

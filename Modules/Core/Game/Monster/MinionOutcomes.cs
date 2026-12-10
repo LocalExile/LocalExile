@@ -360,7 +360,7 @@ public static partial class Game
                 if (output.Kind == PlayerMinions.OutputKind.MonsterType)
                 {
                     var type = output.MonsterType!.Value;
-                    return player.MonsterTypes.Add((type.Row, type.Level)) ? InstanceEntities.MonsterTypes([type]) : null;
+                    return player.MonsterTypes.Add((type.Row, type.Level)) ? InstanceEntities.MonsterTypes([type], preload: 0) : null;
                 }
                 if (output.Kind == PlayerMinions.OutputKind.QuestFlags) return QuestFlagPresentation(player);
                 if (output.Kind == PlayerMinions.OutputKind.QuestTransition)

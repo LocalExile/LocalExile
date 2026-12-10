@@ -322,14 +322,13 @@ public sealed class AreaFrames
         else using (ExecutionContext.SuppressFlow()) driver = Task.Run(() => Drive(generation));
     }
 
-    /// <summary>The connection's frames start (S→C 0x2b8 first, Program.BeginWorldFrames): from the next frame end on, the
-    /// driver ends its frames.</summary>
+    /// <summary>The connection's frames start (S→C 0x21 already sent FrameMs; no redundant 0x2b8 on join): from the next
+    /// frame end on, the driver ends its frames.</summary>
     public async Task Join(string remote, System.Net.Sockets.NetworkStream stream,
         GameServer.Core.Protocol.Login.ConnectionCiphers ciphers, Player player)
     {
         try
         {
-            await Program.Send(remote, stream, ciphers, InstanceProtocol.FrameLength(Program.FrameMs), $"0x02b8 server frame length {Program.FrameMs} ms");
             double first = await Program.BeginWorldFrames(player, Program.FrameMs / 1000d);
             World(player);
             lock (gate)

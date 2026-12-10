@@ -1504,7 +1504,7 @@ public sealed class RitualEncounter
         byte level = (byte)Math.Clamp(state.Level, 1, 100);
         if (player.Area.MonsterTypes.Add((variety.Row, level)))
         {
-            var types = InstanceEntities.MonsterTypes([((ushort)variety.Row, level)]);
+            var types = InstanceEntities.MonsterTypes([((ushort)variety.Row, level)], preload: 0);
             string log = $"0x0020 {variety.Id}@{level}";
             // The direct send encrypts its buffer in place, so the entry queued for the frame flush keeps the plaintext
             // and the direct send gets a copy; a player sent one directly is left out of the flush, and peers of an area

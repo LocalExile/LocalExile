@@ -133,7 +133,7 @@ static class QuestObjectsFeature
                 if (Monsters.Find(TutorialObjects.Zombie) is { Supported: true } zombie && !player.MonsterTypes.Contains((zombie.Row, 1)))
                     await Send(player, [], $"0x0020 monster type {zombie.Id}@1 (row {zombie.Row})", atGate: () =>
                         !player.Closed && !player.LeavingArea && player.MonsterTypes.Add((zombie.Row, 1))
-                            ? InstanceEntities.MonsterTypes([((ushort)zombie.Row, 1)]) : null);
+                            ? InstanceEntities.MonsterTypes([((ushort)zombie.Row, 1)], preload: 0) : null);
                 player.TutorialSceneId = player.TakeObjectId();
                 await global::Game.SendWorldCreate(player, player.TutorialSceneId, InstanceEntities.CreateObject(player.TutorialSceneId, InstanceEntities.ObjectTypeHash(TutorialObjects.Spawner),
                     TutorialObjects.SceneBlob(spawn.X,spawn.Y,spawn.Angle)), "0x02bb opening bite zombie scene");
