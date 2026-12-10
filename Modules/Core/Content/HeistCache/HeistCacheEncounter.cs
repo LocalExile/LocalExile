@@ -352,7 +352,9 @@ public sealed class HeistCacheEncounter
                 if (blueprints.Length > 0)
                 {
                     var bpType = blueprints[rng.Next(blueprints.Length)];
-                    if (BuildBlueprint(bpType, level, hardMode, rng) is { } bpItem)
+                    bool fullyRevealed = !isCampaign
+                        && RandomRolls.Chance(stats.GetValueOrDefault(Stat.MapBlueprintDropRevealedChancePct), 100, rng);
+                    if (BuildBlueprint(bpType, level, hardMode, rng, fullyRevealed) is { } bpItem)
                     {
                         bpItem = RollHeistItemRarity(bpItem, rolls, rng);
                         if (!isCampaign && RandomRolls.Chance(stats.GetValueOrDefault(
@@ -401,7 +403,7 @@ public sealed class HeistCacheEncounter
         return pool.Length == 0 ? item : item with { Mods = [.. item.Mods, pool[rng.Next(pool.Length)].Roll(ModSection.Implicit, rng)] };
     }
 
-    static Item? BuildBlueprint(ItemCatalog.BaseType type, int areaLevel, bool hardMode, Random rng)
+    static Item? BuildBlueprint(ItemCatalog.BaseType type, int areaLevel, bool hardMode, Random rng, bool fullyRevealed)
     {
         if (!ClientTables.Has("HeistAreas") || !ClientTables.Has("HeistChestRewardTypes")) return null;
         var areas = ClientTables.Table("HeistAreas").Where(r => r.IntOrNull("Blueprint_BaseItemTypesKey") == type.Row).ToArray();
@@ -429,7 +431,7 @@ public sealed class HeistCacheEncounter
         var wings = new List<HeistWing>(wingCount);
         for (int w = 0; w < wingCount; w++)
         {
-            bool revealed = w == 0;
+            bool revealed = fullyRevealed || w == 0;
             int jobCount = Math.Min(jobs.Length, rng.Next(2, 4));
             var pickedJobs = jobs.OrderBy(_ => rng.Next()).Take(jobCount).ToArray();
             var allowed = rooms.Where(r => r.Min <= bpLevel && r.Max >= bpLevel && r.Jobs.Overlaps(pickedJobs)).ToArray();
@@ -445,10 +447,10 @@ public sealed class HeistCacheEncounter
                 var selected = allowed[^1];
                 foreach (var candidate in allowed)
                     if ((draw -= candidate.Weight) < 0) { selected = candidate; break; }
-                wingRooms.Add(new((byte)selected.Row, revealed && r < 2));
+                wingRooms.Add(new((byte)selected.Row, fullyRevealed || revealed && r < 2));
             }
             wingRooms.Add(new((byte)escape, revealed));
-            wingRooms.Add(new((byte)escape, false));
+            wingRooms.Add(new((byte)escape, fullyRevealed));
 
             wings.Add(new(
                 revealed,
