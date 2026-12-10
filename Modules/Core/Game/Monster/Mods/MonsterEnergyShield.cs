@@ -224,6 +224,7 @@ public static partial class Game
         ForgetMonsterAction(area, m);
         SettleReapMarksOnDeathLocked(area, m, reapHitOwner, reapDamageEnd);
         MaimDotTaken.Remove(m);
+        TimedWitherResistances.Remove(m);
         ClearMonsterEnergyShieldLocked(area, m);
         ClearMonsterWardLocked(area, id, m);
         ClearMonsterAuraCarrier(area, m);

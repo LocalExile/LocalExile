@@ -979,6 +979,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Player-cast Storm Burst emits independently timed orbs that jump with the aim while held. Repulsion jumps away.
   Releasing the channel detonates the active orbs with their remaining-jump multiplier.
 - Wither pulses follow the channel aim. Players and spell totems apply Hinder and separately expiring Withered stacks.
+  An applicable resistance penalty follows its Withered application, with only the strongest active penalty in effect.
 - Channel-dependent item modifiers follow the player's active channel through release, interruption and skill removal.
 - Self-targeted spells, including Convocation and corpse offerings. Docs: [11](../docs/protocol/11-skills.md) §9a.
 - Winter Orb and its spell totems build independent stages and fire mortars at nearby enemies. A totem's stages decay

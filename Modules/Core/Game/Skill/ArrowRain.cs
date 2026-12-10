@@ -315,6 +315,7 @@ public static partial class Game
             dps *= Math.Max(0, 1 + Get(Stat.SupportTotemDamagePlusPctFinal) / 100d);
         double? withered = Own(Stat.ToxicRainSporesApplyWithered) != 0
             ? WitheredPct * Math.Max(0, 1 + Get(Stat.WitheredEffectPlusPct) / 100d) : null;
+        int witheredResistances = withered is null ? 0 : Math.Min(0, Get(Stat.EnemiesYouWitherHaveAllResistancesPct));
         // The falling arrow's art is one clip (index 0: spore_drop.ao and blast_rain's arrow_drop.ao "animate",
         // rain_of_arrows/rig.ao "rainofarrows", which has no default animation) that reaches the ground part-way in:
         // its impact particles at 0.224 s and 0.218 s, Blast Rain's "contact" at 0.333 s. So it starts that long before
@@ -356,7 +357,7 @@ public static partial class Game
                         rotation: turn, clip: 1, endClip: ((uint)Random.Shared.Next(2, 5), .966));
                     session.PlaceToxicPod(use, at, radius, duration, dps,
                         -Get(Stat.RainOfSporesVinesMovementSpeedPlusPctFinal), -Get(Stat.MinimumRainOfSporesMovementSpeedPlusPctFinalCap),
-                        ArtOf("toxic_rain_explode"), withered);
+                        ArtOf("toxic_rain_explode"), withered, witheredResistances);
                 }
             });
         }
