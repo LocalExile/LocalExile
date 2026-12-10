@@ -198,6 +198,7 @@ public sealed class PlayerWalk
         _goalReached = false;
         WalksThrough = false;
         ChargesThrough = false;
+        Slides = false;
     }
 
     /// <summary>Whether the step at <paramref name="at"/> (a time from <see cref="Steps"/>) ends a piece of the path: the
@@ -250,6 +251,7 @@ public sealed class PlayerWalk
         _goalReached = true;
         WalksThrough = false;
         ChargesThrough = false;
+        Slides = false;
     }
 
     // When the tick from `from` to `until` steps the walker into a waypoint (the end of a piece of its path), if it does.
