@@ -825,7 +825,7 @@ public sealed class BreachEncounter
                     {
                         if (now - holdStart < atlas.AdditionalSecondsBeforeCollapse) break;
                     }
-                    else if (!breach.HoldUsed && breach.Held == 0 && atlas.AdditionalSecondsBeforeCollapse > 0) // Held: saves before HoldUsed
+                    else if (!breach.HoldUsed && atlas.AdditionalSecondsBeforeCollapse > 0)
                     {
                         breach.HoldAt = now;
                         breach.HoldUsed = true;
@@ -1033,11 +1033,11 @@ public sealed class BreachEncounter
         Console.WriteLine($"[breach] Breach {breach.Index} {(stabilised ? "stabilised" : "collapsed")} (kills={breach.Kills}, kill bar {breach.KillRadius:0.0})");
     }
 
-    /// <summary>How many of <paramref name="ids"/> (a stabilised Breach's rares or bosses) are still alive (in the area
-    /// or dormant).</summary>
     /// <summary>Whose deaths win a stabilised Breach: Vruun (and a duplicate) when he rose, else the final group.</summary>
     internal static List<uint> WinWatch(Breach breach) => breach.Bosses.Count > 0 ? breach.Bosses : breach.FinalMonsters;
 
+    /// <summary>How many of <paramref name="ids"/> (a stabilised Breach's rares or bosses) are still alive (in the area
+    /// or dormant).</summary>
     internal static int Alive(Player runner, List<uint> ids) =>
         ids.Count(id =>
             (runner.Area.Monsters.TryGetValue(id, out var m) || runner.Area.DormantMonsters.TryGetValue(id, out m)) && !m.Dead && m.Life > 0);
