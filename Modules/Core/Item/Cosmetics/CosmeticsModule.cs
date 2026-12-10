@@ -229,9 +229,11 @@ public static class CosmeticsFeature
         }
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x01fa skill cosmetic pick: key {pick.Key} (gem 0x{slot.GemHash:x8}, slot type {slot.SlotType}), " +
             $"record {pick.RecordId} (hash 0x{record?.MtxTypeHash ?? 0:x8}, stats {string.Join(", ", (record is null ? null : MtxEffects.Of(record.MtxTypeHash))?.Stats.Select(st => $"{Stats.Name(st.Stat)} {st.Value}") ?? [])})");
+        var previousRecord = slot.RecordId == 0 ? null : LocalShopFeature.FindRecord(player, slot.RecordId);
         CharacterSaves.SetSkillCosmetic(CharacterName(player), slot.GemHash, slot.SlotType, record is null ? null : new CharacterSaves.SavedCosmetic(record.Id, 0, record.MtxTypeHash));
         var updatedSkill = slot with { RecordId = record?.Id ?? 0, MtxTypeHash = record?.MtxTypeHash ?? 0 };
         player.Character.SkillSlots[slot.Key] = updatedSkill;
+        await SyncCosmeticRecordUse(player, previousRecord, record);
         await Send(player, InstanceMicrotransactions.SkillSlotUpdate(updatedSkill),
             $"0x0200 skill cosmetic slot key {updatedSkill.Key} = record {updatedSkill.RecordId}");
         await SendSkills(player);
@@ -257,6 +259,9 @@ public static class CosmeticsFeature
         }
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x01f9 cosmetic pick: slot {pick.Slot}, record {pick.RecordId} (hash 0x{record?.MtxTypeHash ?? 0:x8}), option {pick.Option}");
         string character = CharacterName(player);
+        var savedBefore = CharacterSaves.Cosmetics(character);
+        var previousRecord = savedBefore.TryGetValue(pick.Slot, out var prevSaved)
+            ? LocalShopFeature.ResolveSaved(player, prevSaved) : null;
         var morph = WornMorph(player);
         // The Portal slot's two choices that are no cosmetic (Game.PortalVariation): record 0 with option 1 or 2.
         bool randomPortals = record is null && pick.Slot == InstanceMicrotransactions.PortalSlot && pick.Option is 1 or 2;
@@ -271,6 +276,7 @@ public static class CosmeticsFeature
             player.Character.WornCosmetics = null;
             await ResendMapPortals(player);
         }
+        await SyncCosmeticRecordUse(player, previousRecord, record);
         var slotUpdate = record is not null
             ? new InstanceMicrotransactions.Equipped(pick.Slot, record.Id, record.MtxTypeHash, record.Qword, pick.Option)
             : new InstanceMicrotransactions.Equipped(pick.Slot, 0, 0, 0, randomPortals ? pick.Option : (byte)0);
@@ -326,6 +332,7 @@ public static class CosmeticsFeature
             return next;
         });
         if (key == 0) return;
+        await SyncCosmeticRecordUse(player, previous: null, current: record);
         await Send(player, InstanceMicrotransactions.ExtraSlotUpdate(new(key, record.Id, record.MtxTypeHash, record.Qword, equip.Option)),
             $"0x0202 extra cosmetic slot key {key} = record {record.Id} (option {equip.Option})");
         await GameEvents.RunCosmeticChanged(new(player, 0, record.Id, record.MtxTypeHash, equip.Option));
@@ -334,12 +341,41 @@ public static class CosmeticsFeature
     internal static async Task UnequipExtraCosmetic(Player player, uint key)
     {
         if (player.Closed || player.LeavingArea) return;
-        bool removed = global::Game.UpdateExtraCosmetics(player, extras => extras.RemoveAll(e => e.Key == key) > 0);
+        uint removedRecordId = 0;
+        bool removed = global::Game.UpdateExtraCosmetics(player, extras =>
+        {
+            int idx = extras.FindIndex(e => e.Key == key);
+            if (idx < 0) return false;
+            removedRecordId = extras[idx].Record;
+            extras.RemoveAt(idx);
+            return true;
+        });
         if (!removed) return;
+        var previousRecord = removedRecordId == 0 ? null : LocalShopFeature.FindRecord(player, removedRecordId);
+        await SyncCosmeticRecordUse(player, previousRecord, current: null);
         await Send(player, InstanceMicrotransactions.ExtraSlotRemove(key),
             $"0x0203 remove extra cosmetic slot key {key}");
         await GameEvents.RunCosmeticChanged(new(player, 0, 0, 0));
     }
+
+    // Retail sends S→C 0x0204 RecordUpsert (justReceived = false) before 0x01ff/0x0200/0x0202/0x0203 whenever a
+    // cosmetic is equipped (Flags8 = 1) or unequipped (Flags8 = 0), keeping the MTX panel's in-use badge in sync.
+    static async Task SyncCosmeticRecordUse(Player player, InstanceMicrotransactions.Record? previous, InstanceMicrotransactions.Record? current)
+    {
+        if (previous is not null && previous.Id != (current?.Id ?? 0) && !RecordStillEquipped(player, previous.Id))
+            await Send(player, InstanceMicrotransactions.RecordUpsert(previous with { Flags8 = 0 },
+                    isStore: false, isGuild: false, justReceived: false),
+                $"0x0204 cosmetic record {previous.Id} unequipped");
+        if (current is not null)
+            await Send(player, InstanceMicrotransactions.RecordUpsert(current with { Flags8 = InstanceMicrotransactions.RecordFlagInUse },
+                    isStore: false, isGuild: false, justReceived: false),
+                $"0x0204 cosmetic record {current.Id} equipped");
+    }
+
+    static bool RecordStillEquipped(Player player, uint recordId) =>
+        WornCosmetics(player).Any(w => w.Id == recordId)
+        || player.Character.SkillSlots.Values.Any(s => s.RecordId == recordId)
+        || ExtraCosmetics(player).Any(e => e.Id == recordId);
 
     internal static async Task SetSlotTier(Player player, (byte Slot, byte Tier) change)
     {
