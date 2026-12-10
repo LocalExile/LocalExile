@@ -98,9 +98,12 @@ public static partial class Game
         }
     }
 
-    /// <summary>Whether <paramref name="at"/> lies inside any active Fungal Ground patch owned by
-    /// <paramref name="player"/> or placed in the area.</summary>
-    internal static bool OnFungalGround(Player player, (int X, int Y) at, double now)
+    /// <summary>O(1) fast-path check for whether <paramref name="player"/> has active Sporeguard Fungal Ground in this area.</summary>
+    public static bool HasOwnFungalGround(Player player) => Sporeguards.TryGetValue(player, out _);
+
+    /// <summary>Whether <paramref name="at"/> lies inside active allied Fungal Ground owned by <paramref name="player"/>
+    /// (Sporeguard stationary/on-kill patches, or Consecrated Ground converted by Worship the Blightheart).</summary>
+    public static bool OnOwnFungalGround(Player player, (int X, int Y) at, double now, IReadOnlyDictionary<uint, int>? stats = null)
     {
         if (Sporeguards.TryGetValue(player, out var state))
         {
@@ -117,6 +120,22 @@ public static partial class Game
                 }
             }
         }
+        if (player.FlaskGrounds.Any
+            && (stats ?? PlayerStatValues(player)).GetValueOrDefault(Stat.CreateFungalGroundInsteadOfConsecratedGround) > 0)
+        {
+            foreach (var ground in player.FlaskGrounds.Grounds)
+                if (ground.Kind == FlaskGrounds.Kind.ConsecratedGround && now < ground.Ends
+                    && Dist(at, (ground.X, ground.Y)) <= ground.Radius)
+                    return true;
+        }
+        return false;
+    }
+
+    /// <summary>Whether <paramref name="at"/> lies inside any active Fungal Ground patch owned by
+    /// <paramref name="player"/> or placed in the area.</summary>
+    public static bool OnFungalGround(Player player, (int X, int Y) at, double now, IReadOnlyDictionary<uint, int>? stats = null)
+    {
+        if (OnOwnFungalGround(player, at, now, stats)) return true;
         if (HostileGrounds.TryGetValue(player.Area, out var grounds) && !grounds.IsEmpty
             && GroundKindOf("Fungal")?.BuffRow is ushort fungalBuff and > 0)
         {

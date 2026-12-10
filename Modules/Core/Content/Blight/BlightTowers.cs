@@ -38,7 +38,7 @@ public static class BlightTowers
     const string MinionScout = "Metadata/Monsters/LeagueBlight/BlightTowerSummonedAirSupportRank4";
     const string MinionSentinel = "Metadata/Monsters/LeagueBlight/BlightTowerSummonedTankRank4";
 
-    // Per-player Imbuing/Temporal Tower aura state: empty outside active Blight aura towers so FinalStatsBuilding is O(1).
+    // Per-player Imbuing/Temporal Tower aura state: empty outside active Blight aura towers so PlayerStatSources is O(1).
     sealed record PlayerAuraState(int Tier, ushort BuffInstance, ushort BuffRow, uint SourceTowerId,
         int EffectPct, int ExtraDamagePct, int ExtraCritPct, bool GrantsOnslaught, bool GrantsStunImmunity, int TemporalActionMinusPct);
     static readonly ConcurrentDictionary<Player, PlayerAuraState> _playerAuras = new();
@@ -317,7 +317,7 @@ public static class BlightTowers
         return merged ?? EmptyRingStats;
     }
 
-    /// <summary>GameEvents.FinalStatsBuilding: adds Imbuing &amp; Temporal Tower aura stats for players in range (O(1) no-op otherwise).</summary>
+    /// <summary>GameEvents.PlayerStatSources: adds Imbuing &amp; Temporal Tower aura stats for players in range (O(1) no-op otherwise).</summary>
     public static void ApplyPlayerImbuement(Player player, Dictionary<uint, int> stats)
     {
         if (_playerAuras.IsEmpty || !_playerAuras.TryGetValue(player, out var state)) return;
@@ -353,6 +353,17 @@ public static class BlightTowers
         if (!_playerAuras.TryRemove(player, out var prev)) return;
         if (prev.BuffInstance != 0 && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
             await SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, prev.BuffInstance), "0x01c2 remove Blight Imbuing aura");
+        await RefreshPlayerAuraStats(player, "0x01b3 player stats (Blight tower aura cleared)");
+    }
+
+    static async Task RefreshPlayerAuraStats(Player player, string why)
+    {
+        if (player.Closed || player.LeavingArea) return;
+        MarkPlayerStats(player, PlayerStatStep.Sources);
+        player.Pools = PoolsFor(player, Math.Max(1, player.Pools.Level));
+        player.ApplyMovementSpeed();
+        if (player.Connection.PlayerSent)
+            await SendPlayerStatSnapshot(player, () => PlayerStatsOffFrames(player), why);
     }
 
     /// <summary>Clears all cached Imbuing and monster zone-aura states on module unload.</summary>
@@ -1134,6 +1145,7 @@ public static class BlightTowers
                 await SendWorldRecord(member, member.Id, InstanceEntities.AddBuff(member.Id, inst, row, sourceId), $"0x01c1 add Blight Imbuing aura (tier {bestImbue})");
             }
             _playerAuras[member] = new PlayerAuraState(bestImbue, inst, row, sourceId, imbueEffect, imbueExtraDmg, imbueExtraCrit, imbueOnslaught, grantStun, actionMinus);
+            await RefreshPlayerAuraStats(member, "0x01b3 player stats (Blight tower aura updated)");
         }
     }
 
