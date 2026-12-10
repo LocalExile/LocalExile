@@ -8,6 +8,7 @@ public static partial class Game
     const string HydraTurretType = "Metadata/Monsters/Hydra/HydraTurret";
     const int HydraTurretEffect = 6012, HydraVariety = 5176, HydraLaneLength = 200;
     const ushort HydraTurretSkill = 0x4000;
+    const double HydraTurretContact = 433d / 1166d; // cast_Hydra, DragonTotem/Gold/rig.amd
     static readonly RuleTable<GameArea, List<HydraTurret>> HydraTurrets = new();
 
     sealed class HydraTurret(SpawnedMonster source, (int X, int Y) from, (int X, int Y) aim)
@@ -82,7 +83,7 @@ public static partial class Game
 
             var session = ProjectilesFor(player);
             session.Advance();
-            session.Schedule(session.Runtime.Now + ProjectileRuntime.Time(cast), Current, () =>
+            session.Schedule(session.Runtime.Now + ProjectileRuntime.Time(cast * HydraTurretContact), Current, () =>
             {
                 var use = MonsterProjectileUse(session, id, source, attack, projectile, source.ActionGeneration,
                     orderedAim: turret.Aim, sequence: sequence, releasedFrom: turret.From);
