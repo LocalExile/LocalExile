@@ -2856,8 +2856,8 @@ public static partial class Game
             uint invId = PlayerInventories.InventoryId(slot.Row);
             messages.Add(($"0x00c0 inventory {invId} row {slot.Row}" + (inside.Count > 0 ? $" items {inside.Count}" : ""),
                 InstanceInventories.AddInventory(invId, slot, items: inside)));
-            // Flag remove-only inventories (row 114 Deepwater collection, or row 84 expanded backpack in recovery mode).
-            if (slot.Row == 114 || (slot.Row == PlayerInventories.ExpandedInventory && ExpandedInventoryMode(player) == 2))
+            if (slot.Row is 114 or PlayerInventories.AnimatedGuardianEquipment
+                || (slot.Row == PlayerInventories.ExpandedInventory && ExpandedInventoryMode(player) == 2))
                 messages.Add(($"0x00c2 inventory {invId} row {slot.Row} remove-only",
                     InstanceInventories.InventoryPermissions(invId, notWritable: true, skipScans: false)));
         }
