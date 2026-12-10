@@ -238,6 +238,10 @@ public sealed partial class Program
     // Destination tickets of waypoint travel: that connection's player arrives next to the area's waypoint.
     public static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, byte> WaypointArrivals = new();
 
+    /// <summary>Destination tickets of every move the server sends a client on (Travel's 0x27): a connection whose ticket is
+    /// not here came from the login (<see cref="Player.LoggedIn"/>).</summary>
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, byte> TransferTickets = new();
+
     /// <summary>Tickets whose connection arrives at a given cell (back through a town portal).</summary>
     public static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, (int X, int Y)> SpotArrivals = new();
     /// <summary>Tickets whose connection asks <see cref="GameEvents.ArrivalSpot"/> for its arrival cell (value-type kind

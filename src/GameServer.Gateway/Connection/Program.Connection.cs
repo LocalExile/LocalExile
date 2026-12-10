@@ -260,6 +260,7 @@ public partial class Program
                 HotReload.Register(player);
                 InGame[player] = 0;
                 player.ArriveAtWaypoint = WaypointArrivals.TryRemove(ticket, out _) || HideoutCatalog.ByArea(layout.Hash) is not null;
+                player.LoggedIn = !TransferTickets.TryRemove(ticket, out _);
                 player.ArriveAt = SpotArrivals.TryRemove(ticket, out var spot) ? spot
                     : TakeArrivalKind(ticket) is byte arrivalKind ? GameEvents.ResolveArrivalSpot(player, arrivalKind) : null;
                 string pinnedName = CharacterName(player);
