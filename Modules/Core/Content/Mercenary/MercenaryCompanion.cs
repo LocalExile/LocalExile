@@ -36,6 +36,8 @@ public sealed partial class MercenaryModule
         public double LastAuraSync = double.NegativeInfinity;
         /// <summary>The enemy it fights, kept until it dies or gets out of reach.</summary>
         public uint? TargetId;
+        /// <summary>When the companion was first blocked chasing <see cref="TargetId"/> (used to switch away from walled targets).</summary>
+        public double BlockedTargetSince = double.PositiveInfinity;
         /// <summary>How many attack pool skills it has used, for the every-third secondary turn.</summary>
         public int AttackPoolActions;
         public readonly List<CompanionDelayedStrike> ActiveStrikes = [];
@@ -575,9 +577,22 @@ public sealed partial class MercenaryModule
         bool isTrapOrMine = baseAttack.Trap is not null || catalog.HasType(effect, "Trapped") || catalog.HasType(effect, "RemoteMined");
         bool isSlam = catalog.HasType(effect, "Slam");
 
-        // 1. Base Damage (weapon local damage * skill BaseMultiplier for attacks; native spell damage for spells)
+        // 1. Base Damage (off-hand shield damage for shield attacks; weapon local damage * skill BaseMultiplier for attacks;
+        //    native spell damage for spells)
+        int shieldLocalMin = skillStats.GetValueOrDefault(Stat.OffHandLocalMinimumAddedPhysicalDamage);
+        int shieldLocalMax = skillStats.GetValueOrDefault(Stat.OffHandLocalMaximumAddedPhysicalDamage);
+        int shieldPer15Min = skillStats.GetValueOrDefault(Stat.OffHandMinimumAddedPhysicalDamagePer15ShieldArmourAndEvasionRating);
+        int shieldPer15Max = skillStats.GetValueOrDefault(Stat.OffHandMaximumAddedPhysicalDamagePer15ShieldArmourAndEvasionRating);
+        bool isShieldAttack = isAttack && (shieldLocalMax > 0 || shieldPer15Max > 0);
         DamagePacket damage;
-        if (isAttack && baseAttack.Use is null && !baseAttack.Damage.IsZero)
+        if (isShieldAttack)
+        {
+            int rating15 = Math.Max(0, weapons.ShieldArmour + weapons.ShieldEvasion) / 15;
+            double lo = shieldLocalMin + rating15 * (double)shieldPer15Min;
+            double hi = Math.Max(lo, shieldLocalMax + rating15 * (double)shieldPer15Max);
+            damage = hi > 0 ? DamagePacket.Of(DamageType.Physical, lo, hi).Scale(baseMult) : baseAttack.Damage;
+        }
+        else if (isAttack && baseAttack.Use is null && !baseAttack.Damage.IsZero)
         {
             if (hand is not null && !hand.LocalDamage.IsZero)
             {
@@ -737,7 +752,7 @@ public sealed partial class MercenaryModule
                 commonMore = MulMore(commonMore, vsMercs);
 
             // Avoid double-applying ActiveSkillDamagePlusPctFinal if BossKits.AttackFor already baked it into a fallback hit
-            bool rebuiltFromWeapon = isAttack && hand is not null && !hand.LocalDamage.IsZero;
+            bool rebuiltFromWeapon = isShieldAttack || (isAttack && hand is not null && !hand.LocalDamage.IsZero);
             if (rebuiltFromWeapon || isSpell)
                 commonMore = MulMore(commonMore, SkillOrSupp(Stat.ActiveSkillDamagePlusPctFinal));
             if (isAttack)
@@ -914,6 +929,13 @@ public sealed partial class MercenaryModule
         }
 
         double scaledRange = baseAttack.Range;
+        if (SkillCatalog.ActionTypeId(effect) == "ShieldWaves")
+        {
+            // Shield Crush (ShieldWaves, ActionClasses.cs:136): 3 overlapping frontal waves, base reach 18 + active_skill_base_radius_+.
+            double waveReach = Math.Max(14, (18 + Math.Max(0, Get(Stat.ActiveSkillBaseRadiusPlus))) * areaScale);
+            scaledRange = Math.Max(scaledRange, waveReach);
+            scaledArea = Math.Max(scaledArea, waveReach);
+        }
         if (isMelee && hand is not null && baseAttack.Use is null && !baseAttack.Ranged)
             scaledRange = Math.Max(scaledRange, hand.Range + Math.Max(0, Get(Stat.MeleeWeaponRangePlus)));
         if (baseAttack.AreaAtSelf && scaledArea > 0)
@@ -1118,12 +1140,25 @@ public sealed partial class MercenaryModule
             if (chosen is null)
             {
                 double desiredRange = DesiredCompanionRange(comp);
-                double factor = dist > 0 ? Math.Max(0, desiredRange - 2) / dist : 0;
-                var approach = ((int)Math.Round(tgt.At.X + (here.X - tgt.At.X) * factor),
-                    (int)Math.Round(tgt.At.Y + (here.Y - tgt.At.Y) * factor));
-                MoveCompanionLocked(player, comp, here, approach, now);
+                int targetSize = Math.Max(0, LivingCollision.Size(tgt.Monster));
+                bool moved = ApproachCompanionTargetLocked(player, comp, here, tgt.At, desiredRange, targetSize, now);
+                if (moved)
+                {
+                    comp.BlockedTargetSince = double.PositiveInfinity;
+                }
+                else
+                {
+                    if (double.IsPositiveInfinity(comp.BlockedTargetSince))
+                        comp.BlockedTargetSince = now;
+                    else if (now - comp.BlockedTargetSince >= 1.0)
+                    {
+                        comp.TargetId = null;
+                        comp.BlockedTargetSince = double.PositiveInfinity;
+                    }
+                }
                 goto FlushAsync;
             }
+            comp.BlockedTargetSince = double.PositiveInfinity;
 
             // 9. Start the skill action
             StartCompanionSkillLocked(player, comp, chosen, here, tgt.Id, tgt.Monster, tgt.At, travelLanding, now, actionRate);
@@ -1491,17 +1526,103 @@ public sealed partial class MercenaryModule
         MoveCompanionLocked(player, comp, here, dest, now);
     }
 
-    static void MoveCompanionLocked(Player player, CompanionRuntime comp, (int X, int Y) here, (int X, int Y) to, double now)
+    /// <summary>Moves the companion toward <paramref name="targetAt"/> stopping within <paramref name="desiredRange"/>
+    /// using the real pathfinder (<see cref="PlayerWalk.Approach"/>) so obstacles and body collisions never cause
+    /// 30 Hz run-in-place move spam. Returns true if walking or a valid move was issued, false if blocked.</summary>
+    static bool ApproachCompanionTargetLocked(Player player, CompanionRuntime comp, (int X, int Y) here,
+        (int X, int Y) targetAt, double desiredRange, int targetSize, double now)
     {
         var m = comp.Monster;
-        if (m.LastTarget is { } last && Math.Abs(last.X - to.X) + Math.Abs(last.Y - to.Y) < 3 && now < m.Walk.ArrivesAt)
-            return;
-        m.LastTarget = to;
-        m.Walk.Order(to.X, to.Y, now);
+        if (m.LastTarget is { } last && Math.Abs(last.X - targetAt.X) + Math.Abs(last.Y - targetAt.Y) < 3)
+        {
+            if (now < m.Walk.ArrivesAt) return true;
+            if (now < m.NextChaseRetryAt) return false;
+        }
+        double at = player.Connection.LockstepClient ? LockstepOrderStart(player, now) : now;
+        var saved = m.Walk.Save();
+        var walk = m.Walk.Approach(targetAt.X, targetAt.Y, Math.Max(1, desiredRange - 1), at, targetSize);
+        var dest = walk.Stop;
+        if (dest == walk.Here)
+        {
+            m.Walk.Restore(saved);
+            m.LastTarget = targetAt;
+            m.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
+            return false;
+        }
+        if (player.Connection.LockstepClient && !LockstepTakesMove(walk.Here, dest))
+        {
+            // Stop cell is within 2 cells (client rejects lockstep Move < 3 cells): try stepping straight to targetAt
+            // if reachable; otherwise back off instead of looping.
+            m.Walk.Restore(saved);
+            if (!LockstepTakesMove(walk.Here, targetAt))
+            {
+                m.LastTarget = targetAt;
+                m.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
+                return false;
+            }
+            var direct = m.Walk.Order(targetAt.X, targetAt.Y, at);
+            dest = m.Walk.Destination;
+            if (dest == direct || !LockstepTakesMove(direct, dest))
+            {
+                m.Walk.Restore(saved);
+                m.LastTarget = targetAt;
+                m.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
+                return false;
+            }
+            m.LastTarget = targetAt;
+            m.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
+            player.Minions.OutputQueue.Add(new(
+                InstanceProtocol.ActionStarted(comp.EntityId, direct.X, direct.Y, dest.X, dest.Y, 0x2909,
+                    player.Connection.LockstepClient ? m.NextSequence() : player.NextActionSequence(), player.MonsterOrderFlags),
+                null, comp.EntityId, m, WorldId: comp.EntityId));
+            return true;
+        }
+        // Re-issue Walk.Order to the exact reachable Approach stop cell so client and server walk identical endpoints.
+        m.Walk.Restore(saved);
+        var start = m.Walk.Order(dest.X, dest.Y, at);
+        if (m.Walk.Destination == start || (player.Connection.LockstepClient && !LockstepTakesMove(start, m.Walk.Destination)))
+        {
+            m.Walk.Restore(saved);
+            m.LastTarget = targetAt;
+            m.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
+            return false;
+        }
+        var finalDest = m.Walk.Destination;
+        m.LastTarget = targetAt;
+        m.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
         player.Minions.OutputQueue.Add(new(
-            InstanceProtocol.ActionStarted(comp.EntityId, here.X, here.Y, to.X, to.Y, 0x2909,
-                0xffff, player.MonsterOrderFlags),
+            InstanceProtocol.ActionStarted(comp.EntityId, start.X, start.Y, finalDest.X, finalDest.Y, 0x2909,
+                player.Connection.LockstepClient ? m.NextSequence() : player.NextActionSequence(), player.MonsterOrderFlags),
             null, comp.EntityId, m, WorldId: comp.EntityId));
+        return true;
+    }
+
+    static bool MoveCompanionLocked(Player player, CompanionRuntime comp, (int X, int Y) here, (int X, int Y) to, double now)
+    {
+        var m = comp.Monster;
+        if (m.LastTarget is { } last && Math.Abs(last.X - to.X) + Math.Abs(last.Y - to.Y) < 3)
+        {
+            if (now < m.Walk.ArrivesAt) return true;
+            if (now < m.NextChaseRetryAt) return false;
+        }
+        double at = player.Connection.LockstepClient ? LockstepOrderStart(player, now) : now;
+        var saved = m.Walk.Save();
+        var start = m.Walk.Order(to.X, to.Y, at);
+        var dest = m.Walk.Destination;
+        if (dest == start || (player.Connection.LockstepClient && !LockstepTakesMove(start, dest)))
+        {
+            m.Walk.Restore(saved);
+            m.LastTarget = to;
+            m.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
+            return false;
+        }
+        m.LastTarget = to;
+        m.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
+        player.Minions.OutputQueue.Add(new(
+            InstanceProtocol.ActionStarted(comp.EntityId, start.X, start.Y, dest.X, dest.Y, 0x2909,
+                player.Connection.LockstepClient ? m.NextSequence() : player.NextActionSequence(), player.MonsterOrderFlags),
+            null, comp.EntityId, m, WorldId: comp.EntityId));
+        return true;
     }
 
     /// <summary>Retail: an allied Mercenary is an aggressive ally. Its MonsterVarieties row gives MinAgroRange 105 and
@@ -1662,11 +1783,16 @@ public sealed partial class MercenaryModule
         MonsterKitSkill? fallbackMelee = null;
         bool hasRangedOffensiveInReach = false;
 
+        // When standing within the lockstep < 3-cell minimum Move threshold, allow a small 2-cell reach grace so a
+        // melee companion standing right next to its target never stalls unable to step closer or swing.
+        double lockstepGrace = player.Connection.LockstepClient && now >= comp.Monster.Walk.ArrivesAt
+            && !LockstepTakesMove(here, targetAt) ? 2.0 : 0.0;
+
         foreach (var skill in comp.Kit)
         {
             if (skill.TriggerThreshold > 0 || skill.Attack.Use is not null || skill.Attack.Summon is not null) continue;
             if (!IsReady(skill)) continue;
-            if (distance > skill.Attack.Range + targetSize) continue;
+            if (distance > skill.Attack.Range + targetSize + lockstepGrace) continue;
             if (skill.MinRange > 0 && distance < skill.MinRange) continue;
 
             if (skill.Effect == MercenaryTables.MeleeFallbackEffect)
@@ -1700,10 +1826,11 @@ public sealed partial class MercenaryModule
                 .OrderBy(s => comp.LastUsedAt.GetValueOrDefault(s.Effect, double.NegativeInfinity)).ToList();
             bool primaryInReach = primary is not null && attackPool.Any(s => s.Effect == primary.Effect);
             // Out of reach of its main attack it closes in (or uses a special or travel skill), except on a secondary turn and
-            // once its walk has ended without reaching.
+            // once its walk has ended without reaching or is backing off from a blocked chase.
             bool closeIn = primary is not null && !primaryInReach && IsReady(primary) && distance > primary.Attack.Range + targetSize
                 && comp.AttackPoolActions % 3 != 2
-                && !(comp.Monster.LastTarget is not null && now >= comp.Monster.Walk.ArrivesAt);
+                && !(comp.Monster.LastTarget is not null && now >= comp.Monster.Walk.ArrivesAt)
+                && now >= comp.Monster.NextChaseRetryAt;
             if (closeIn) fallbackMelee = null;
             bestPlain = closeIn ? null : primaryInReach && (comp.AttackPoolActions % 3 != 2 || others.Count == 0)
                 ? attackPool.First(s => s.Effect == primary!.Effect)
@@ -1788,9 +1915,10 @@ public sealed partial class MercenaryModule
         {
             m.Walk.Order(here.X, here.Y, now);
             if (attack.AreaAtSelf) { aim = here; actionTargetId = null; }
-            // A spell is cast where it stands, at the target's cell: an action naming an object makes the client walk the
-            // actor toward it first, so the Mercenary slid while it cast.
-            else if (attack.Spell) actionTargetId = null;
+            // A spell or non-melee ranged projectile attack is cast where it stands, at the target's cell: an action
+            // naming an object makes the client walk the actor toward it first, so the Mercenary slid while casting.
+            else if (attack.Spell || (attack.Projectile is not null && !SkillsFor(player).IsMelee(skill.Effect)))
+                actionTargetId = null;
         }
 
         double contactAt = now + duration * (attack.Release?.Fraction ?? 0.5);

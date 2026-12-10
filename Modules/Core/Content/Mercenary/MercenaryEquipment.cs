@@ -28,7 +28,10 @@ public static class MercenaryEquipment
         WeaponHand? OffHand,
         bool HasShield,
         bool HasQuiver,
-        bool IsDualWielding)
+        bool IsDualWielding,
+        int ShieldArmour = 0,
+        int ShieldEvasion = 0,
+        int ShieldEnergyShield = 0)
     {
         public static readonly EquippedWeapons None = new(null, null, false, false, false);
     }
@@ -566,6 +569,7 @@ public static class MercenaryEquipment
 
         // Local armour / evasion / energy shield from equipped Armour items, and local weapon/quiver/shield stats
         int gearArmour = 0, gearEvasion = 0, gearEs = 0, gearBlock = 0;
+        int shieldArmour = 0, shieldEvasion = 0, shieldEs = 0;
         WeaponHand? mainHand = null, offHand = null;
         bool hasShield = false, hasQuiver = false;
         var skillCatalog = SkillsFor(player);
@@ -612,9 +616,18 @@ public static class MercenaryEquipment
             double armPct = 1.0 + (local.GetValueOrDefault(Stat.LocalPhysicalDamageReductionRatingPlusPct) + quality) / 100.0;
             double evaPct = 1.0 + (local.GetValueOrDefault(Stat.LocalEvasionRatingPlusPct) + quality) / 100.0;
             double esPct = 1.0 + (local.GetValueOrDefault(Stat.LocalEnergyShieldPlusPct) + quality) / 100.0;
-            gearArmour += (int)Math.Round((baseArm + local.GetValueOrDefault(Stat.LocalBasePhysicalDamageReductionRating)) * armPct);
-            gearEvasion += (int)Math.Round((baseEva + local.GetValueOrDefault(Stat.LocalBaseEvasionRating)) * evaPct);
-            gearEs += (int)Math.Round((baseShield + local.GetValueOrDefault(Stat.LocalEnergyShield)) * esPct);
+            int itemArm = (int)Math.Round((baseArm + local.GetValueOrDefault(Stat.LocalBasePhysicalDamageReductionRating)) * armPct);
+            int itemEva = (int)Math.Round((baseEva + local.GetValueOrDefault(Stat.LocalBaseEvasionRating)) * evaPct);
+            int itemEs = (int)Math.Round((baseShield + local.GetValueOrDefault(Stat.LocalEnergyShield)) * esPct);
+            gearArmour += itemArm;
+            gearEvasion += itemEva;
+            gearEs += itemEs;
+            if (equipRow == PlayerInventories.Offhand1 && bt.ClassRow == MercenaryTables.ShieldClassRow)
+            {
+                shieldArmour = itemArm;
+                shieldEvasion = itemEva;
+                shieldEs = itemEs;
+            }
             gearBlock += Program.Items.ShieldBlock(bt) + local.GetValueOrDefault(Stat.LocalAdditionalBlockChancePct);
         }
         bool isDualWielding = mainHand is not null && offHand is not null;
@@ -628,7 +641,8 @@ public static class MercenaryEquipment
         {
             gearBlock += stats.GetValueOrDefault(Stat.DualWieldOrShieldBlockPct);
         }
-        var weapons = new EquippedWeapons(mainHand, offHand, hasShield, hasQuiver, isDualWielding);
+        var weapons = new EquippedWeapons(mainHand, offHand, hasShield, hasQuiver, isDualWielding,
+            shieldArmour, shieldEvasion, shieldEs);
         if (gearArmour > 0) stats[Stat.BasePhysicalDamageReductionRating] = stats.GetValueOrDefault(Stat.BasePhysicalDamageReductionRating) + gearArmour;
         if (gearEvasion > 0) stats[Stat.BaseEvasionRating] = stats.GetValueOrDefault(Stat.BaseEvasionRating) + gearEvasion;
         if (gearEs > 0) stats[Stat.BaseMaximumEnergyShield] = stats.GetValueOrDefault(Stat.BaseMaximumEnergyShield) + gearEs;

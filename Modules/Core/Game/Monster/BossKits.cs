@@ -1001,6 +1001,8 @@ public static class BossKits
             "HydraForkArrow" => "Metadata/Projectiles/HydraSnipeArrow",
             "BloodwingThrownShieldProjectileMap" => "Metadata/Projectiles/BloodwingShieldThrow",
             "ChattersThrowShieldProjectile" => "Metadata/Projectiles/ChattersShieldThrow",
+            "SpectralShieldThrowAltMercenary" => "Metadata/Projectiles/TrarthanShieldThrow",
+            "SpectralShieldThrowMercenary" => "Metadata/Projectiles/ShieldThrow",
             _ => null,
         };
         if (namedProjectile is not null && catalog.Projectile(namedProjectile) is { } named)
