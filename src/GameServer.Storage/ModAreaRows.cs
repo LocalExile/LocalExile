@@ -26,10 +26,10 @@ public static class ModAreaRows
         {
             // Checked again under the write lock: the other server may have run the files and put the rows back meanwhile.
             if (SqlUpdater.Pending(db, "client", root))
-                Apply(db, [], log, tx => SqlUpdater.Pending(db, "client", root, tx), "taken out while the client updates run");
+                ApplyCore(db, [], log, tx => SqlUpdater.Pending(db, "client", root, tx), "taken out while the client updates run", root);
             SqlUpdater.Update(db, "client", root, log);
             SqlUpdater.Execute(db, "PRAGMA busy_timeout=600000");
-            return Apply(db, areas, log);
+            return ApplyCore(db, areas, log, null, null, root);
         }
         finally
         {
@@ -60,22 +60,31 @@ public static class ModAreaRows
     /// <param name="when">Checked under the write lock: false leaves the rows as they are.</param>
     /// <param name="why">Logged instead of the list of areas.</param>
     public static int Apply(SqliteConnection db, IReadOnlyList<ModArea> areas, Action<string>? log = null,
-        Func<SqliteTransaction, bool>? when = null, string? why = null)
+        Func<SqliteTransaction, bool>? when = null, string? why = null) =>
+        ApplyCore(db, areas, log, when, why, null);
+
+    static readonly HashSet<string> ReservedOverrides = new(StringComparer.OrdinalIgnoreCase) { "_row", "Id", "Name", "HASH16" };
+
+    static int ApplyCore(SqliteConnection db, IReadOnlyList<ModArea> areas, Action<string>? log,
+        Func<SqliteTransaction, bool>? when, string? why, string? root)
     {
         log ??= Console.WriteLine;
         SqlUpdater.Execute(db, "CREATE TABLE IF NOT EXISTS mod_areas (id TEXT PRIMARY KEY, position INTEGER NOT NULL, definition TEXT NOT NULL) STRICT");
         string[] wanted = [.. areas.Select(a => a.Definition)];
         if (Applied(db, null).SequenceEqual(wanted)) return 0;
+        var schema = areas.Count > 0 ? LoadWorldAreasSchema(root) : null;
         using var tx = db.BeginTransaction(deferred: false);
         // Checked again under the write lock: another server may have applied them meanwhile.
         if (Applied(db, tx).SequenceEqual(wanted) || when?.Invoke(tx) == false) return 0;
         var tables = Tables(db, tx);
         foreach (string id in Ids(db, tx)) Remove(db, tx, tables, id);
         Run(db, tx, "DELETE FROM mod_areas");
+        var addedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int put = 0, position = 0;
         foreach (var area in areas)
         {
-            put += Add(db, tx, tables, area);
+            put += Add(db, tx, tables, area, addedIds, schema);
+            addedIds.Add(area.Id);
             Run(db, tx, "INSERT INTO mod_areas (id, position, definition) VALUES ($id, $p, $d)", ("$id", area.Id), ("$p", position++), ("$d", area.Definition));
         }
         tx.Commit();
@@ -132,38 +141,56 @@ public static class ModAreaRows
         Run(db, tx, "DELETE FROM WorldAreas WHERE Id = $id", p);
     }
 
-    static int Add(SqliteConnection db, SqliteTransaction tx, HashSet<string> tables, ModArea area)
+    static int Add(SqliteConnection db, SqliteTransaction tx, HashSet<string> tables, ModArea area,
+        HashSet<string> addedIds, Dictionary<string, (string Type, bool IsScalar)>? schema)
     {
-        if (Scalar(db, tx, "SELECT count(*) FROM WorldAreas WHERE Id = $id", ("$id", area.Id)) is not 0L)
+        if (addedIds.Contains(area.Id) || Scalar(db, tx, "SELECT count(*) FROM WorldAreas WHERE Id = $id COLLATE NOCASE", ("$id", area.Id)) is not 0L)
             throw Bad(area, "WorldAreas already has a row with this id");
-        if (Scalar(db, tx, "SELECT _row FROM WorldAreas WHERE Id = $src", ("$src", area.CopyOf)) is not long source)
-            throw Bad(area, $"copyOf {area.CopyOf} is not a WorldAreas row");
+        if (addedIds.Contains(area.CopyOf))
+            throw Bad(area, $"copyOf {area.CopyOf} is not a stock WorldAreas row");
+        if (Scalar(db, tx, "SELECT _row FROM WorldAreas WHERE Id = $src COLLATE NOCASE", ("$src", area.CopyOf)) is not long source)
+            throw Bad(area, $"copyOf {area.CopyOf} is not a stock WorldAreas row");
         if (Scalar(db, tx, "SELECT count(*) FROM WorldAreas WHERE HASH16 = $h", ("$h", (long)area.Hash16)) is not 0L)
             throw Bad(area, $"HASH16 {area.Hash16} is another area's");
-        var columns = Columns(db, tx, "WorldAreas");
+        var columnDefs = ColumnDefs(db, tx, "WorldAreas");
+        var columns = columnDefs.Select(c => c.Name).ToList();
+        var columnTypes = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (colName, colType) in columnDefs) columnTypes[colName] = colType;
         var set = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["_row"] = "(SELECT MAX(_row) + 1 FROM WorldAreas)", ["Id"] = "$id", ["Name"] = "$name", ["HASH16"] = "$h",
         };
         var parameters = new List<(string, object)> { ("$id", area.Id), ("$name", area.Name), ("$h", (long)area.Hash16), ("$src", source) };
+        long? isTownOverride = null;
         int k = 0;
         foreach (var (name, value) in area.Overrides)
         {
-            string column = columns.FirstOrDefault(c => c.Equals(name, StringComparison.Ordinal)) ?? throw Bad(area, $"override {name} is not a WorldAreas column");
-            set[column] = $"$o{k}";
-            parameters.Add(($"$o{k++}", value.ValueKind switch
-            {
-                JsonValueKind.String => value.GetString()!,
-                JsonValueKind.True => 1L,
-                JsonValueKind.False => 0L,
-                _ => value.TryGetInt64(out long l) ? l : value.GetDouble(),
-            }));
+            if (ReservedOverrides.Contains(name))
+                throw Bad(area, $"override {name} may not set {name}");
+            if (name.StartsWith("__col", StringComparison.Ordinal))
+                throw Bad(area, $"override {name} is not a WorldAreas column of one value");
+            if (!columnTypes.TryGetValue(name, out string? sqlType))
+                throw Bad(area, $"override {name} is not a WorldAreas column");
+            object bound = BindOverride(area, name, value, sqlType, schema);
+            if (name == "IsTown") isTownOverride = (long)bound;
+            set[name] = $"$o{k}";
+            parameters.Add(($"$o{k++}", bound));
         }
         int put = Copy(db, tx, "WorldAreas", columns, set, "_row = $src", [.. parameters]);
         if (!tables.Contains("area_transition_areas")) return put;
-        if (Scalar(db, tx, "SELECT _row FROM area_transition_areas WHERE id = $src", ("$src", area.CopyOf)) is not long atlas) return put;
-        var p = new (string, object)[] { ("$id", area.Id), ("$name", area.Name), ("$h", (long)area.Hash16), ("$a", atlas) };
-        put += Copy(db, tx, "area_transition_areas", null, new() { ["_row"] = "(SELECT MAX(_row) + 1 FROM area_transition_areas)", ["id"] = "$id", ["name"] = "$name", ["hash16"] = "$h" }, "_row = $a", p);
+        if (Scalar(db, tx, "SELECT _row FROM area_transition_areas WHERE id = $src COLLATE NOCASE", ("$src", area.CopyOf)) is not long atlas) return put;
+        var areaSet = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["_row"] = "(SELECT MAX(_row) + 1 FROM area_transition_areas)", ["id"] = "$id", ["name"] = "$name", ["hash16"] = "$h",
+        };
+        var areaParams = new List<(string, object)> { ("$id", area.Id), ("$name", area.Name), ("$h", (long)area.Hash16), ("$a", atlas) };
+        if (isTownOverride is { } isTown)
+        {
+            areaSet["isTown"] = "$isTown";
+            areaParams.Add(("$isTown", isTown));
+        }
+        var p = areaParams.ToArray();
+        put += Copy(db, tx, "area_transition_areas", null, areaSet, "_row = $a", p);
         if (tables.Contains("area_transition_connections"))
             put += Copy(db, tx, "area_transition_connections", null,
                 new() { ["_row"] = "_row - (SELECT MIN(_row) FROM area_transition_connections WHERE area = $a) + (SELECT MAX(_row) + 1 FROM area_transition_connections)", ["area"] = Atlas },
@@ -179,6 +206,83 @@ public static class ModAreaRows
                     "topology = $t", t);
         }
         return put;
+    }
+
+    static object BindOverride(ModArea area, string name, JsonElement value, string sqlType,
+        Dictionary<string, (string Type, bool IsScalar)>? schema)
+    {
+        // Reject array/JSON columns and validate scalar value kinds consistently with DatAppend.Override so Auth and
+        // Gateway reject bad overrides before writing into non-STRICT client.db.
+        string normalizedSql = sqlType.Trim().ToUpperInvariant();
+        if (normalizedSql is not ("BOOLEAN" or "TEXT" or "INTEGER" or "REAL"))
+            throw Bad(area, $"override {name} is not a WorldAreas column of one value");
+
+        if (schema is not null && schema.TryGetValue(name, out var sc))
+        {
+            if (!sc.IsScalar)
+                throw Bad(area, $"override {name} is not a WorldAreas column of one value");
+            bool number = value.ValueKind == JsonValueKind.Number;
+            return sc.Type switch
+            {
+                "bool" when normalizedSql == "BOOLEAN" && value.ValueKind is JsonValueKind.True or JsonValueKind.False => value.ValueKind == JsonValueKind.True ? 1L : 0L,
+                "i16" when normalizedSql == "INTEGER" && number && value.TryGetInt16(out short x) => (long)x,
+                "u16" when normalizedSql == "INTEGER" && number && value.TryGetUInt16(out ushort x) => (long)x,
+                "i32" when normalizedSql == "INTEGER" && number && value.TryGetInt32(out int x) => (long)x,
+                "u32" when normalizedSql == "INTEGER" && number && value.TryGetUInt32(out uint x) => (long)x,
+                "f32" when normalizedSql == "REAL" && number && value.TryGetSingle(out float x) && float.IsFinite(x) => (double)x,
+                "string" when normalizedSql == "TEXT" && value.ValueKind == JsonValueKind.String => value.GetString()!,
+                _ => throw Bad(area, $"override {name} is not a {sc.Type}"),
+            };
+        }
+
+        return normalizedSql switch
+        {
+            "BOOLEAN" when value.ValueKind is JsonValueKind.True or JsonValueKind.False => value.ValueKind == JsonValueKind.True ? 1L : 0L,
+            "TEXT" when value.ValueKind == JsonValueKind.String => value.GetString()!,
+            "INTEGER" when value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out long l) => l,
+            "REAL" when value.ValueKind == JsonValueKind.Number && value.TryGetSingle(out float f) && float.IsFinite(f) => (double)f,
+            _ => throw Bad(area, $"override {name} is not a {normalizedSql.ToLowerInvariant()}"),
+        };
+    }
+
+    static Dictionary<string, (string Type, bool IsScalar)>? LoadWorldAreasSchema(string? root)
+    {
+        string path = root is null
+            ? Path.Combine("data", "schema", "schema.min.json")
+            : Path.Combine(root, "data", "schema", "schema.min.json");
+        if (!File.Exists(path)) return null;
+        using var doc = JsonDocument.Parse(File.ReadAllText(path));
+        if (!doc.RootElement.TryGetProperty("tables", out var tables) || tables.ValueKind != JsonValueKind.Array)
+            return null;
+        foreach (var table in tables.EnumerateArray())
+        {
+            if (!table.TryGetProperty("name", out var n) || n.GetString() != "WorldAreas") continue;
+            if (!table.TryGetProperty("columns", out var cols) || cols.ValueKind != JsonValueKind.Array) return null;
+            var map = new Dictionary<string, (string Type, bool IsScalar)>(StringComparer.Ordinal);
+            foreach (var col in cols.EnumerateArray())
+            {
+                if (!col.TryGetProperty("name", out var cn) || cn.ValueKind != JsonValueKind.String) continue;
+                string? colName = cn.GetString();
+                if (string.IsNullOrEmpty(colName)) continue;
+                string type = col.TryGetProperty("type", out var ct) && ct.ValueKind == JsonValueKind.String
+                    ? ct.GetString() ?? "" : "";
+                bool isArray = col.TryGetProperty("array", out var ca) && ca.ValueKind == JsonValueKind.True;
+                bool isInterval = col.TryGetProperty("interval", out var ci) && ci.ValueKind == JsonValueKind.True;
+                bool isScalar = !isArray && !isInterval && type is "bool" or "i16" or "u16" or "i32" or "u32" or "f32" or "string";
+                map[colName] = (type, isScalar);
+            }
+            return map;
+        }
+        return null;
+    }
+
+    static List<(string Name, string Type)> ColumnDefs(SqliteConnection db, SqliteTransaction tx, string table)
+    {
+        using var c = Command(db, tx, $"SELECT name, type FROM pragma_table_info('{table}')", []);
+        using var r = c.ExecuteReader();
+        var list = new List<(string, string)>();
+        while (r.Read()) list.Add((r.GetString(0), r.IsDBNull(1) ? "" : r.GetString(1)));
+        return list;
     }
 
     // INSERT ... SELECT of the rows the condition picks, each column copied unless set.

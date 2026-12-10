@@ -19,19 +19,21 @@ public static class VoiceLines
     /// <summary>The <c>NPCTextAudio</c> row of <paramref name="id"/>: a stock line's, else a mod line's from the row map, else
     /// null (the line is not in the game, or the client's mods are not merged).</summary>
     public static ushort? Row(string id) =>
-        ClientTables.TableOrNull("NPCTextAudio") is { } table
+        !string.IsNullOrWhiteSpace(id) && ClientTables.TableOrNull("NPCTextAudio") is { } table
             ? table.First("Id", id) is { } row ? Index(row.Index) : ModRow(id, table.Count)
             : null;
 
     /// <summary>The <c>NPCs</c> row of an NPC by its Id (<c>Metadata/NPC/Act1/Nessa</c>), or null.</summary>
     public static ushort? NpcRow(string npcId) =>
-        ClientTables.TableOrNull("NPCs")?.First("Id", npcId) is { } row ? Index(row.Index) : null;
+        !string.IsNullOrWhiteSpace(npcId) && ClientTables.TableOrNull("NPCs")?.First("Id", npcId) is { } row
+            ? Index(row.Index) : null;
 
     /// <summary>Plays the line <paramref name="id"/> spoken by <paramref name="npcId"/> to the player, from the object
     /// <paramref name="objectId"/> (0: not from an object, heard everywhere), after <paramref name="delayMs"/>. False, sending
     /// nothing, when the line or the NPC is not known.</summary>
     public static async Task<bool> Play(IPlayer player, string npcId, string id, uint objectId = 0, uint delayMs = 0)
     {
+        ArgumentNullException.ThrowIfNull(player);
         if (NpcRow(npcId) is not { } npc || Row(id) is not { } row) return false;
         await player.Send(InstanceNpcs.TextAudio(objectId, npc, row, delayMs), $"voice line {id} ({npcId})");
         return true;
@@ -52,7 +54,9 @@ public static class VoiceLines
         int? stock = Child(table, "stockRowCount") is { ValueKind: JsonValueKind.Number } s && s.TryGetInt32(out int n) ? n : null;
         if (Child(table, "entries") is { ValueKind: JsonValueKind.Object } entries)
             foreach (var entry in entries.EnumerateObject())
-                if (Child(entry.Value, "rowIndex") is { ValueKind: JsonValueKind.Number } index && index.TryGetUInt16(out ushort row))
+                if (Child(entry.Value, "rowIndex") is { ValueKind: JsonValueKind.Number } index
+                    && index.TryGetUInt16(out ushort row)
+                    && (stock is not { } sCount || (sCount >= 0 && row >= sCount)))
                     rows[entry.Name] = row;
         return (stock, rows);
     }
@@ -63,9 +67,9 @@ public static class VoiceLines
 
     static ushort? Index(int index) => index is < 0 or > ushort.MaxValue ? null : (ushort)index;
 
-    // The row map is rewritten whenever the client's mods change: parsed again when the file or its time changes, and a problem
-    // with one version of it is logged once.
-    static (string Path, DateTime Written, Dictionary<string, ushort> Rows)? cache;
+    // The row map is rewritten whenever the client's mods change: parsed again when the file, its time, or the stock
+    // row count changes, and a problem with one version of it is logged once.
+    static (string Path, DateTime Written, int StockRows, Dictionary<string, ushort> Rows)? cache;
     static readonly Lock gate = new();
 
     static ushort? ModRow(string id, int stockRows)
@@ -74,7 +78,8 @@ public static class VoiceLines
         lock (gate)
         {
             DateTime written = File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MinValue;
-            if (cache is not { } c || c.Path != path || c.Written != written) cache = (path, written, Load(path, written, stockRows));
+            if (cache is not { } c || c.Path != path || c.Written != written || c.StockRows != stockRows)
+                cache = (path, written, stockRows, Load(path, written, stockRows));
             return cache.Value.Rows.TryGetValue(id, out ushort row) ? row : null;
         }
     }
@@ -93,6 +98,13 @@ public static class VoiceLines
             {
                 Console.WriteLine($"[gateway] voice lines: {path} was merged onto {s} NPCTextAudio rows, the server has {stockRows}: mod lines skipped");
                 return [];
+            }
+            if (stock is null && rows.Count > 0)
+            {
+                var filtered = new Dictionary<string, ushort>(rows.Count, StringComparer.Ordinal);
+                foreach (var (key, row) in rows)
+                    if (row >= stockRows) filtered[key] = row;
+                return filtered;
             }
             return rows;
         }

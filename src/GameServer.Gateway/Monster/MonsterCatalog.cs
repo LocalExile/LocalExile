@@ -605,6 +605,7 @@ public sealed class MonsterCatalog
     /// </summary>
     public static string TimingId(string id)
     {
+        if (string.IsNullOrEmpty(id)) return id;
         var map = Volatile.Read(ref _timingAliases);
         return map.IsEmpty ? id : map.GetValueOrDefault(id, id);
     }
@@ -612,8 +613,9 @@ public sealed class MonsterCatalog
     static Action AddTimingAlias(Variety variety)
     {
         // Every shared registration is recorded (From null = its own timing) so the latest one with an Id decides.
-        string? from = variety.TimingFrom is { Length: > 0 } f
-            && !string.Equals(f, variety.Id, StringComparison.OrdinalIgnoreCase) ? f : null;
+        string? from = !string.IsNullOrWhiteSpace(variety.TimingFrom)
+            && !string.Equals(variety.TimingFrom, variety.Id, StringComparison.OrdinalIgnoreCase)
+            ? variety.TimingFrom : null;
         long key;
         lock (_timingAliasLock)
         {

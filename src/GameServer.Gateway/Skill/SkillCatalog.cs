@@ -1499,6 +1499,13 @@ public sealed class SkillCatalog
                 : clip.ContactMs is < 0 ? "ContactMs must not be negative"
                 : clip.ContactMs is null && animationKey == "Melee" ? "a Melee clip needs ContactMs (the melee clock)"
                 : clip.Weight < 1 ? "Weight must be at least 1"
+                : clip.BudgetSeconds is { } budget && (!double.IsFinite(budget) || budget <= 0)
+                    ? "BudgetSeconds must be positive and finite"
+                : (clip.SlowBeginMs is null) != (clip.SlowEndMs is null)
+                    ? "SlowBeginMs and SlowEndMs must both be set or both be null"
+                : clip.SlowBeginMs is { } slowBegin && clip.SlowEndMs is { } slowEnd
+                    && (slowBegin < 0 || slowEnd <= slowBegin || slowEnd > clip.LengthMs)
+                    ? "SlowBeginMs..SlowEndMs must satisfy 0 <= SlowBeginMs < SlowEndMs <= LengthMs"
                 : null;
             if (problem is not null) throw new ArgumentException($"Clip {i} ({clip.Animation}): {problem}.", nameof(pool));
         }
@@ -1522,7 +1529,8 @@ public sealed class SkillCatalog
 
     sealed class ClipUndo(Action undo) : IDisposable
     {
-        public void Dispose() => undo(); // removal by id: a second dispose (the owner's unload) removes nothing
+        Action? _undo = undo;
+        public void Dispose() => Interlocked.Exchange(ref _undo, null)?.Invoke();
     }
 
     private readonly Dictionary<string, Dictionary<string, MonsterClipContact[]>> _monsterContacts;

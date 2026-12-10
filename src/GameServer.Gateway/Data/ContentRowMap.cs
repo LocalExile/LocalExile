@@ -45,16 +45,19 @@ public sealed class ContentRowMap
                         foreach (var row in rows.EnumerateObject())
                         {
                             var e = row.Value;
+                            int rowIndex = e.GetProperty("rowIndex").GetInt32();
+                            if (rowIndex is < 0 or > ushort.MaxValue)
+                                throw new InvalidDataException($"content-row-map.json: {table.Name}.{row.Name}: rowIndex {rowIndex} out of range 0..{ushort.MaxValue}");
                             entries[(table.Name, row.Name)] = new(
                                 e.TryGetProperty("modId", out var mod) ? mod.GetString() ?? "" : "",
-                                e.GetProperty("rowIndex").GetInt32(),
+                                rowIndex,
                                 e.TryGetProperty("hash32", out var h32) && h32.ValueKind == JsonValueKind.Number ? h32.GetUInt32() : null,
                                 e.TryGetProperty("hash16", out var h16) && h16.ValueKind == JsonValueKind.Number ? h16.GetUInt16() : null,
                                 e.TryGetProperty("stockId", out var stock) ? stock.GetString() : null);
                         }
             return new(entries);
         }
-        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or OverflowException)
         {
             throw new InvalidDataException($"content-row-map.json: {e.Message}", e);
         }
@@ -62,5 +65,6 @@ public sealed class ContentRowMap
 
     /// <summary>The row a mod's patch appended to <paramref name="table"/> (e.g. "MonsterVarieties") under
     /// <paramref name="key"/>, or null.</summary>
-    public Entry? Find(string table, string key) => _entries.GetValueOrDefault((table, key));
+    public Entry? Find(string table, string key) =>
+        string.IsNullOrEmpty(table) || string.IsNullOrEmpty(key) ? null : _entries.GetValueOrDefault((table, key));
 }

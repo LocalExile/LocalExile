@@ -87,7 +87,7 @@ public sealed class GamePack : IDisposable
 
     byte[]? ReadLayers(string path)
     {
-        if (_modFiles.TryGetValue(path.Replace('\\', '/'), out string? file)) return File.ReadAllBytes(file);
+        if (_modFiles.Count > 0 && _modFiles.TryGetValue(path.Replace('\\', '/'), out string? file)) return File.ReadAllBytes(file);
         if (!_entries.TryGetValue(path, out var entry)) return null;
         lock (_gate)
         {

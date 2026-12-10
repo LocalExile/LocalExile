@@ -41,7 +41,7 @@ public static class ModAreas
             if (list.ValueKind != JsonValueKind.Array) throw Bad(mod, "\"areas\" is not a list");
             foreach (var e in list.EnumerateArray()) areas.Add(Parse(mod, e));
         }
-        foreach (var dup in areas.GroupBy(a => a.Id, StringComparer.Ordinal).Where(g => g.Count() > 1))
+        foreach (var dup in areas.GroupBy(a => a.Id, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
             throw Bad(dup.First().Mod, $"area {dup.Key} is declared twice");
         foreach (var dup in areas.GroupBy(a => a.Hash16).Where(g => g.Count() > 1))
             throw Bad(dup.First().Mod, $"areas {string.Join(", ", dup.Select(a => a.Id))} share HASH16 {dup.Key}");
@@ -51,7 +51,8 @@ public static class ModAreas
     static ModArea Parse(string mod, JsonElement e)
     {
         if (e.ValueKind != JsonValueKind.Object) throw Bad(mod, "an area is not an object");
-        string Text(string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } s
+        string Text(string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String
+            && v.GetString() is { } s && !string.IsNullOrWhiteSpace(s)
             ? s : throw Bad(mod, $"an area has no \"{name}\"");
         string id = Text("id");
         if (!e.TryGetProperty("hash16", out var h) || h.ValueKind != JsonValueKind.Number || !h.TryGetUInt16(out ushort hash16) || hash16 == 0)

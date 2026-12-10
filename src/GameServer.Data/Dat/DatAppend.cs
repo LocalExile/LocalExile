@@ -14,11 +14,15 @@ namespace GameServer.Data.Dat;
 /// </summary>
 public static class DatAppend
 {
+    static readonly HashSet<string> ReservedOverrides = new(StringComparer.OrdinalIgnoreCase) { "_row", "Id", "Name", "HASH16" };
+
     public static byte[] Areas(byte[] file, SchemaTable table, IReadOnlyList<ModArea> areas)
     {
         if (areas.Count == 0) return file;
         var dat = DatFile.Parse(file);
         int stride = dat.RowLength, rows = dat.RowCount, fixedEnd = 4 + dat.FixedLength;
+        if ((long)rows + areas.Count > ushort.MaxValue)
+            throw new DatFormatException($"{table.Name}: {rows} + {areas.Count} rows exceeds {ushort.MaxValue}");
         var named = new Dictionary<string, (int At, SchemaColumn Column)>(StringComparer.Ordinal);
         var arrays = new List<(int At, SchemaColumn Column)>();
         int at = 0;
@@ -33,21 +37,25 @@ public static class DatAppend
 
         // The variable section (from its 8 x 0xBB marker): the new rows' arrays and strings go after the file's.
         var heap = new MemoryStream();
-        heap.Write(file, fixedEnd, file.Length - fixedEnd);
-        if (heap.Length % 2 != 0) heap.WriteByte(0);
+        int varLen = file.Length - fixedEnd;
+        heap.Write(file, fixedEnd, varLen);
+        if ((heap.Length & 1) != 0) heap.WriteByte(0);
         var added = new byte[areas.Count * stride];
-        var ids = new Dictionary<string, int>(StringComparer.Ordinal);
+        var stockIds = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var allIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var hashes = new HashSet<ushort>();
         for (int r = 0; r < rows; r++)
         {
-            ids.TryAdd(StringAt(file, Fixed(r) + idAt), r);
+            string stockId = StringAt(file, Fixed(r) + idAt);
+            stockIds.TryAdd(stockId, r);
+            allIds.Add(stockId);
             hashes.Add(BinaryPrimitives.ReadUInt16LittleEndian(file.AsSpan(Fixed(r) + hashAt)));
         }
         for (int i = 0; i < areas.Count; i++)
         {
             var area = areas[i];
-            if (ids.ContainsKey(area.Id)) throw Bad(area, $"{table.Name} already has a row {area.Id}");
-            if (!ids.TryGetValue(area.CopyOf, out int source)) throw Bad(area, $"copyOf {area.CopyOf} is not a {table.Name} row");
+            if (allIds.Contains(area.Id)) throw Bad(area, $"{table.Name} already has a row {area.Id}");
+            if (!stockIds.TryGetValue(area.CopyOf, out int source)) throw Bad(area, $"copyOf {area.CopyOf} is not a stock {table.Name} row");
             if (!hashes.Add(area.Hash16)) throw Bad(area, $"HASH16 {area.Hash16} is another area's");
             int rowAt = i * stride;
             Buffer.BlockCopy(file, Fixed(source), added, rowAt, stride);
@@ -61,9 +69,13 @@ public static class DatAppend
                     added.AsSpan(cell, 16).Clear();
                     continue;
                 }
-                int from = checked((int)BinaryPrimitives.ReadInt64LittleEndian(added.AsSpan(cell + 8))), size = DatFile.AtomSize(c.Type);
+                long fromRaw = BinaryPrimitives.ReadInt64LittleEndian(added.AsSpan(cell + 8));
+                int size = DatFile.AtomSize(c.Type);
+                if (count < 0 || fromRaw < 0 || fromRaw > varLen || count > (varLen - fromRaw) / size)
+                    throw new DatFormatException($"{table.Name}: array {c.Name ?? $"@{columnAt}"} (count={count}, offset={fromRaw}) exceeds variable section ({varLen} bytes)");
+                int from = (int)fromRaw, byteCount = (int)(count * size);
                 long to = heap.Length;
-                heap.Write(file, fixedEnd + from, checked((int)count * size));
+                heap.Write(file, fixedEnd + from, byteCount);
                 if (c.Type == DatColumnType.String)
                     for (int k = 0; k < count; k++)
                     {
@@ -77,12 +89,14 @@ public static class DatAppend
             BinaryPrimitives.WriteUInt16LittleEndian(added.AsSpan(rowAt + hashAt), area.Hash16);
             foreach (var (name, value) in area.Overrides)
             {
+                if (ReservedOverrides.Contains(name))
+                    throw Bad(area, $"override {name} may not set {name}");
                 if (!named.TryGetValue(name, out var o) || o.Column.IsArray || o.Column.IsInterval)
                     throw Bad(area, $"override {name} is not a {table.Name} column of one value");
                 if (!Override(added.AsSpan(rowAt + o.At), o.Column.Type, value, heap))
                     throw Bad(area, $"override {name} is not a {o.Column.Type.ToString().ToLowerInvariant()}");
             }
-            ids[area.Id] = rows + i;
+            allIds.Add(area.Id);
         }
 
         var result = new byte[fixedEnd + added.Length + heap.Length];
@@ -97,12 +111,19 @@ public static class DatAppend
             named.TryGetValue(name, out var o) && o.Column.Type == type && !o.Column.IsArray ? o.At
                 : throw new DatFormatException($"{table.Name} has no {type} column {name}");
         // The string a cell of the file at pos points to (an offset into the variable section).
-        string StringAt(byte[] data, int pos) => dat.ReadString(checked((int)BinaryPrimitives.ReadInt64LittleEndian(data.AsSpan(pos))));
+        string StringAt(byte[] data, int pos)
+        {
+            long offset = BinaryPrimitives.ReadInt64LittleEndian(data.AsSpan(pos));
+            if (offset < 0 || offset > int.MaxValue)
+                throw new DatFormatException($"{table.Name}: string offset {offset} out of variable bounds ({dat.VariableLength})");
+            return dat.ReadString((int)offset);
+        }
     }
 
     // A UTF-16 string and its terminator at the end of the variable section; its offset.
     static long Put(MemoryStream heap, string s)
     {
+        if ((heap.Length & 1) != 0) heap.WriteByte(0);
         long pos = heap.Length;
         heap.Write(Encoding.Unicode.GetBytes(s));
         heap.Write([0, 0, 0, 0]);
@@ -119,7 +140,7 @@ public static class DatAppend
             case DatColumnType.U16 when number && v.TryGetUInt16(out ushort x): BinaryPrimitives.WriteUInt16LittleEndian(cell, x); return true;
             case DatColumnType.I32 when number && v.TryGetInt32(out int x): BinaryPrimitives.WriteInt32LittleEndian(cell, x); return true;
             case DatColumnType.U32 when number && v.TryGetUInt32(out uint x): BinaryPrimitives.WriteUInt32LittleEndian(cell, x); return true;
-            case DatColumnType.F32 when number: BinaryPrimitives.WriteSingleLittleEndian(cell, v.GetSingle()); return true;
+            case DatColumnType.F32 when number && v.TryGetSingle(out float x) && float.IsFinite(x): BinaryPrimitives.WriteSingleLittleEndian(cell, x); return true;
             case DatColumnType.String when v.ValueKind == JsonValueKind.String: BinaryPrimitives.WriteInt64LittleEndian(cell, Put(heap, v.GetString()!)); return true;
             default: return false;
         }
