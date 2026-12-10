@@ -5,7 +5,7 @@ public static partial class Game
 {
     internal const string MinotaurArea = "MapWorldsMinotaur";
     const int MinotaurVariety = 5182, MinotaurArcTrap = 6041;
-    const ushort MinotaurArcBeam = 35, MinotaurArcSlow = 776;
+    const ushort MinotaurArcBeam = 35;
     const double MinotaurArcWidth = 3;
     const string MinotaurArcTrapType = "Metadata/Monsters/Minotaur/MinotaurArctrap";
     static readonly RuleTable<GameArea, MinotaurArcField> MinotaurArcFields = new();
@@ -97,6 +97,7 @@ public static partial class Game
         }
 
         double now = AreaTime(player);
+        ushort slow = BuffRows.Find("minotaur_arctrap_debuff");
         bool IsContact((int X, int Y) at) => active.Any(lane => lane.Touches(at));
         foreach (var peer in peers)
         {
@@ -105,7 +106,7 @@ public static partial class Game
             bool touching = peer.PlayerLife > 0 && !peer.Immune && !InGracePeriod(peer) && IsContact(peer.Walk.Position(now));
             if (touching)
             {
-                await HoldPlayerDebuff(peer, field, MinotaurArcSlow, guardian.Key, MinotaurArcDebuff);
+                if (slow > 0) await HoldPlayerDebuff(peer, field, slow, guardian.Key, MinotaurArcDebuff);
                 if (peer.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, now) < 15)
                 {
                     using var mutation = ProjectileMutation(peer);
