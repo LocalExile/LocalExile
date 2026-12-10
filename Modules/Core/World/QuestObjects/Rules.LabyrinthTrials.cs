@@ -136,11 +136,11 @@ static partial class QuestobjectsRules
             Console.WriteLine($"[gateway] {player.Connection.Remote} {what}: no trial objects in {player.Layout.Id} seed {player.Seed} ({string.Join("; ", notes)})");
             return;
         }
-        var plaque = objects.FirstOrDefault(o => o.Type == LabyrinthTrials.Plaque);
+        var plaque = objects.FirstOrDefault(o => LabyrinthTrials.IsPlaque(o.Type));
         // A done trial's plaque is lit when the player comes (the flag); it counts as used in this instance, so using it
         // again opens the portal without playing its glow again. The portal opens only when the plaque is used (live
         // 2026-10-31, the original: in every trial, done or not), and stays open in this instance.
-        if (plaque is not null && trial is not null && ClientHasQuestFlag(player, trial.Flag)) player.Instance.Transition(plaque.Type, plaque.X, plaque.Y);
+        if (plaque is { Type: LabyrinthTrials.Plaque } && trial is not null && ClientHasQuestFlag(player, trial.Flag)) player.Instance.Transition(plaque.Type, plaque.X, plaque.Y);
         var from = player.Layout.Near((player.Layout.SpawnX, player.Layout.SpawnY));
         List<(int X, int Y)> guarded = plaque is null ? [] : [player.Layout.Near((plaque.X, plaque.Y))];
         for (int index = 0; index < all.Count; index++)
@@ -595,13 +595,18 @@ static partial class QuestobjectsRules
                 if (own.All(s => player.Instance.Transitioned(s.Type, s.X, s.Y)))
                     await OpenTrialObject(player, wall.Id, wall.Object);
                 break;
-            case LabyrinthTrials.Plaque when trial is not null:
+            case LabyrinthTrials.Plaque or LabyrinthTrials.MapEndPlaque when trial is not null:
                 if (await OpenTrialObject(player, use.TargetId, o))
                 {
                     // The character's own flag, and the league's: the trial counts for every character of the league.
                     await SetQuestFlags(player, [trial.Flag]);
                     await SetLeagueQuestFlags(player, [trial.LeagueFlag]);
+                    if (o.Type == LabyrinthTrials.MapEndPlaque)
+                        await global::Game.DropGroundItem(player, "Metadata/Items/MapFragments/CurrencyOfferingToTheGoddess",
+                            (o.X, o.Y), "map Labyrinth trial");
                 }
+                if (o.Type == LabyrinthTrials.MapEndPlaque && player.Instance.SetState(global::Game.MapTrialComplete))
+                    await RefreshCompletedMapTrialGates(player);
                 List<KeyValuePair<uint, AreaPopulation.RoomObject>> portals;
                 portals = [.. player.TrialObjects.Where(t => t.Value.Type == LabyrinthTrials.Portal)];
                 foreach (var (id, portal) in portals)
@@ -1956,4 +1961,15 @@ static partial class QuestobjectsRules
             .OrderBy(t => (long)(t.Value.X - at.X) * (t.Value.X - at.X) + (long)(t.Value.Y - at.Y) * (t.Value.Y - at.Y))
             .Select(t => ((uint, AreaPopulation.RoomObject)?)(t.Key, t.Value)).FirstOrDefault();
     }
+
+    static async Task RefreshCompletedMapTrialGates(Player player)
+    {
+        var instance = player.Instance;
+        await global::Game.UpdateShownTransitions(player, "map Labyrinth trial completed");
+        foreach (var member in player.Frames.Players())
+            if (!ReferenceEquals(member, player) && ReferenceEquals(member.Instance, instance)
+                && !member.Closed && !member.LeavingArea)
+                await global::Game.UpdateShownTransitions(member, "map Labyrinth trial completed");
+    }
+
 }
