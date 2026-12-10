@@ -195,6 +195,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Their first arrival starts lying down, facing the room's fitted start direction, and the first click plays getup
   in place. The introduction is saved once and does not reset progressed characters.
   Other players in the instance see the character standing throughout.
+  Logging back in to the same Strand instance finds the class weapon where it lay; it is not put down a second time.
   A first click on an object gets the character up the same way, instead of walking to it.
   That follows the client's own server code and has not been checked in the client yet.
   A Gateway regression covers the get-up echo and retry, both room-angle formulas and the wake-up bytes alongside
