@@ -150,6 +150,11 @@ public static partial class Game
         if (player.Layout.Hash == StashCatalog.MenagerieHub && !player.Character.LeagueQuestFlags.Contains(Quests.League.VisitedMenagerie))
             await SetLeagueQuestFlags(player, [Quests.League.VisitedMenagerie]);
         await Send(player, [], "0x01c1 passive buffs (entering the area)", atGate: () => ForbiddenPassives.PassiveBuffPresentation(player));
+        // "You have entered {0}." (BackendErrors EnteredArea, the area's WorldAreas row in slot 7): retail sends it to the
+        // entering player on every instance connection, town and hideout included (3.30 capture: 28/28 connections).
+        if (ClientTables.TableOrNull("WorldAreas")?.First("Id", player.Layout.Id) is { } areaRow)
+            await Send(player, InstanceProtocol.EnteredAreaMessage(areaRow.Index),
+                $"0x0018 You have entered {player.Layout.Id} (WorldAreas row {areaRow.Index})");
     }
 
     public static async Task StartGracePeriod(Player player)

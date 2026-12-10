@@ -2609,7 +2609,7 @@ public static partial class Game
         if (RefusedOnWorn(player, used.Item, targetSpot))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, item is equipped (row {targetRow})");
-            await SendItemError(player, InstanceItems.ItemErrorItemEquipped);
+            await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, InstanceItems.ItemErrorItemEquipped);
             return;
         }
         // The client's own validator for the currency's CurrencyItems.Action refuses an unidentified target with
@@ -2618,7 +2618,7 @@ public static partial class Game
             && ItemsFor(player).CurrencyAction(type) is { } currencyAction && RefusesUnidentifiedTarget.Contains(currencyAction))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type.Name} on item {use.TargetId}: refused, the target is not identified{where}");
-            await SendItemError(player, ItemErrorTargetNotIdentified);
+            await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorTargetNotIdentified);
             return;
         }
         bool foreseeing = target.Item.Foreseeing;
@@ -2636,13 +2636,13 @@ public static partial class Game
                 if (currencyContext.Refusal is { } modRefusal)
                 {
                     Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, {modRefusal}{where}");
-                    if (currencyContext.ErrorCode is ushort errorCode) await SendItemError(player, errorCode);
+                    if (currencyContext.ErrorCode is ushort errorCode) await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, errorCode);
                     return;
                 }
                 if (target.Item.Vestigial)
                 {
                     Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, target is vestigial{where}");
-                    await SendItemError(player, ItemErrorCannotApplyToVestigialItem);
+                    await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorCannotApplyToVestigialItem);
                     return;
                 }
                 result = currencyContext.Result;
@@ -2655,7 +2655,7 @@ public static partial class Game
             if (RefusedByState(player, used.Item, target.Item) is ushort stateError)
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, target is {(target.Item.Mirrored ? "mirrored" : target.Item.Vestigial ? "vestigial" : "corrupted")}{where}");
-                await SendItemError(player, stateError);
+                await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, stateError);
                 return;
             }
             if (GameEvents.FirstCurrencyRefusal(player, target.Item, used.Item.TypeHash) is { } refusal)
@@ -2683,7 +2683,7 @@ public static partial class Game
                 if (RollsFor(player).ReflectRefusal(target.Item) is ushort mistError)
                 {
                     Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 Reflecting Mist on item {target.Id}: refused, error 0x{mistError:X4}{where}");
-                    await SendItemError(player, mistError);
+                    await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, mistError);
                     return;
                 }
                 // Under Hinekora's Lock the seeded roll is the previewed one (Messages.ComputeForesightPreview); Reflect clears
@@ -2754,26 +2754,26 @@ public static partial class Game
                     $"base cap {CurrencyEffects.SocketCapacity(target.Item, refusedType)}, gems {target.Item.Sockets.Count(s => s.Gem is not null)}");
             string? refusedAction = type is not null ? ItemsFor(player).CurrencyAction(type) : null;
             if (type?.Id == VaalCorruption.VolatileOrb && target.Item.Rarity != ItemRarity.Unique)
-                await SendItemError(player, ItemErrorTargetNotUnique);
+                await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorTargetNotUnique);
             else if (type?.Id == CurrencyEffects.OrbOfRemembrance || refusedAction == "apply_zana_influence")
             {
                 if (target.Item.Vestigial)
-                    await SendItemError(player, ItemErrorCannotApplyToVestigialItem);
+                    await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorCannotApplyToVestigialItem);
                 else if (target.Item.Mirrored)
-                    await SendItemError(player, InstanceItems.ItemErrorItemMirrored);
+                    await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, InstanceItems.ItemErrorItemMirrored);
                 else if (target.Item.Corrupted || ItemModStats.IsLockedByCorruption(target.Item, ItemsFor(player).Mods))
-                    await SendItemError(player, InstanceItems.ItemErrorTargetCorrupted);
+                    await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, InstanceItems.ItemErrorTargetCorrupted);
                 else if (!target.Item.Identified)
-                    await SendItemError(player, ItemErrorTargetNotIdentified);
+                    await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorTargetNotIdentified);
                 else if (ItemsFor(player).ByHash(target.Item.TypeHash) is not { } remType
                     || !(remType.Components.Contains("Weapon") || remType.Components.Contains("Armour")
                         || remType.Class is "Amulet" or "Ring" or "Belt" or "Quiver")
                     || !target.Item.Components.Contains("Mods"))
-                    await SendItemError(player, ItemErrorWrongBaseType);
+                    await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorWrongBaseType);
                 else if (remType.Unmodifiable)
-                    await SendItemError(player, ItemErrorTargetUnmodifiable);
+                    await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorTargetUnmodifiable);
                 else if (target.Item.Rarity != ItemRarity.Normal)
-                    await SendItemError(player, ItemErrorTargetNotNormal);
+                    await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorTargetNotNormal);
             }
             else if (type?.Id is CurrencyEffects.OrbOfAugmentation or CurrencyEffects.FoulbornOrbOfAugmentation
                 or CurrencyEffects.ExaltedOrb or CurrencyEffects.FoulbornExaltedOrb
@@ -2783,20 +2783,20 @@ public static partial class Game
                     or "upgrade_magic_to_rare" or "mutated_upgrade_magic_to_rare")
             {
                 if (AffixCurrencyRefusalError(player, target.Item, type?.Id, refusedAction) is ushort affixError)
-                    await SendItemError(player, affixError);
+                    await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, affixError);
             }
             if (type?.Id is CurrencyEffects.OrbOfFusing or CurrencyEffects.JewellersOrb or CurrencyEffects.TaintedJewellersOrb
                 || refusedAction is "reroll_socket_links" or "reroll_socket_numbers")
             {
                 if (target.Item.Sockets.Any(s => s.Gem is not null))
-                    await SendItemError(player, ItemErrorSocketsNotEmpty);
+                    await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorSocketsNotEmpty);
                 else if (type?.Id == CurrencyEffects.OrbOfFusing || refusedAction == "reroll_socket_links")
                 {
                     int count = target.Item.Sockets.Count;
                     int abyssCount = target.Item.Sockets.Count(s => s.Colour == SocketColour.Abyss);
                     int groupCount = target.Item.Links?.Count ?? count;
                     if (groupCount - abyssCount < 2 && (count >= 5 || count == 1))
-                        await SendItemError(player, ItemErrorItemAlreadyFullyLinked);
+                        await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorItemAlreadyFullyLinked);
                 }
             }
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? $"0x{used.Item.TypeHash:x8}"} on item {use.TargetId}: " +
@@ -2963,15 +2963,16 @@ public static partial class Game
         "upgrade_map_tier", "upgrade_mod_tier_hellscape", "upgrade_to_unique_hellscape", "use_essence", "use_high_essence",
     ];
 
-    // The refusal line the player reads: BackendErrors FailedToApplyCurrency (149) "Failed to apply item: {0}" with the
-    // item error's ClientStrings text (the error is the row + 1). Sent as a chat line (0x17) until the official message
-    // that prints it is found.
-    static async Task SendItemError(Player player, ushort error)
+    // A refused currency use, as retail sends it (3.30 capture, 2026-12-10): S→C 0x18 BackendErrors FailedToApplyCurrency
+    // ("Failed to apply item: {0}", the item error in slot 9, flags 0x0002), then S→C 0x263 for the currency stack with the
+    // same error as its result (GenericFail.ogg and the floating error, 0x140dda620). The error is the ClientStrings row + 1.
+    static async Task SendItemError(Player player, uint currencyTypeHash, uint inventoryId, uint itemId, ushort error)
     {
         string reason = GameServer.Core.ClientTables.TableOrNull("ClientStrings")?.Row(error - 1)?.TextOrNull("Text") is { Length: > 0 } known
             ? known : $"error 0x{error:x4}";
-        string text = $"Failed to apply item: {reason}";
-        await Send(player, InstanceChat.ChatLine(text), $"0x0017 \"{text}\"");
+        await Send(player, InstanceProtocol.FailedToApplyCurrencyMessage(error), $"0x0018 Failed to apply item: {reason}");
+        await Send(player, InstanceItems.ItemUsed(currencyTypeHash, inventoryId, itemId, result: error),
+            $"0x0263 item {itemId} refused (0x{error:x4})");
     }
 
     // A currency that destroys its target: one leaves its stack and the target is gone, saved together; the client gets

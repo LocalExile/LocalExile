@@ -729,6 +729,8 @@ public static class InstanceProtocol
     public static class BackendErrorId
     {
         public const ushort NotEnoughRoomForItem = 95;
+        public const ushort EnteredArea = 138;
+        public const ushort FailedToApplyCurrency = 150;
         public const ushort PlayerSlain = 198;
         public const ushort TradeAccepted = 224;
         public const ushort TradeCancelled = 225;
@@ -746,12 +748,16 @@ public static class InstanceProtocol
     /// Wire: <c>u16 BE encodedId</c>, <c>u16 BE npcRow</c> (<c>0xffff</c> = none), <c>u16 LE flags</c> (raw),
     /// <c>u32 BE holdTimeMs</c>, <c>u32 LE chatColour</c> (raw <c>ChatColours.dat</c> row), <c>u8 numArgCount</c>,
     /// <c>u8 strArgCount</c>, <c>numArgCount × (u8 slot, CompactInt value)</c>, <c>strArgCount × WStr</c>.
+    /// <paramref name="flags"/> defaults to <see cref="DirectedMessageFlags"/>: the retail 3.30 capture (2026-12-10) sets
+    /// 0x0002 on every message addressed to the receiving player (EnteredArea, FailedToApplyCurrency, TradeAccepted,
+    /// ChestLocked, ClientStrings notices) and leaves it 0 only on the PlayerSlain announcement (<see cref="DeathMessage"/>).
+    /// Numeric argument slots seen there: 7 = <c>WorldAreas</c> row, 9 = item error (<c>ClientStrings</c> row + 1).
     /// </summary>
     public static byte[] GameMessage(
         GameMessageSource source,
         ushort id,
         ushort npcRow = 0xffff,
-        ushort flags = 0,
+        ushort flags = DirectedMessageFlags,
         uint holdTimeMs = 0,
         uint chatColour = 0,
         IReadOnlyList<(byte Slot, int Value)>? numericArgs = null,
@@ -784,12 +790,39 @@ public static class InstanceProtocol
         return w.ToArray();
     }
 
+    /// <summary>S→C 0x18 <c>flags</c> retail sets on a message addressed to the receiving player.</summary>
+    public const ushort DirectedMessageFlags = 0x0002;
+
+    /// <summary>S→C 0x18 numeric argument slot carrying a <c>WorldAreas</c> row (EnteredArea).</summary>
+    public const byte MessageSlotWorldArea = 7;
+
+    /// <summary>S→C 0x18 numeric argument slot carrying an item error (<c>ClientStrings</c> row + 1, FailedToApplyCurrency).</summary>
+    public const byte MessageSlotItemError = 9;
+
     /// <summary>
     /// S→C 0x18 death announcement (<see cref="BackendErrorId.PlayerSlain"/> = 198, <c>"{0} has been slain."</c>).
-    /// Measured on official 3.29.3 captures.
+    /// Measured on official 3.29.3 captures; flags 0 (retail 3.30 capture: <c>0018 00c6 ffff 0000 ...</c>).
     /// </summary>
     public static byte[] DeathMessage(string characterName) =>
-        GameMessage(GameMessageSource.BackendError, BackendErrorId.PlayerSlain, stringArgs: [characterName]);
+        GameMessage(GameMessageSource.BackendError, BackendErrorId.PlayerSlain, flags: 0, stringArgs: [characterName]);
+
+    /// <summary>
+    /// S→C 0x18 BackendErrors EnteredArea (1-based 138, <c>"You have entered {0}."</c>) with the area's <c>WorldAreas</c>
+    /// row in slot 7. Retail sends it once per instance connection (3.30 capture: 28/28, e.g. <c>0018 008a ffff 0200
+    /// 00000000 00000000 01 00 07 80a7</c> for <c>2_11_endgame_town</c> row 167).
+    /// </summary>
+    public static byte[] EnteredAreaMessage(int worldAreaRow) =>
+        GameMessage(GameMessageSource.BackendError, BackendErrorId.EnteredArea,
+            numericArgs: [(MessageSlotWorldArea, worldAreaRow)]);
+
+    /// <summary>
+    /// S→C 0x18 BackendErrors FailedToApplyCurrency (1-based 150, <c>"Failed to apply item: {0}"</c>) with the item error
+    /// (<c>ClientStrings</c> row + 1) in slot 9. Retail sends it right before the refusing S→C 0x263 carrying the same
+    /// error (3.30 capture: <c>0018 0096 ffff 0200 00000000 00000000 01 00 09 84bd</c>, then 0x263 result <c>0x04bd</c>).
+    /// </summary>
+    public static byte[] FailedToApplyCurrencyMessage(ushort itemError) =>
+        GameMessage(GameMessageSource.BackendError, BackendErrorId.FailedToApplyCurrency,
+            numericArgs: [(MessageSlotItemError, itemError)]);
 
     public const ushort AwardDisplayId = 0x01d5, CraftAwardId = 0x01d6, ClientStringNoticeId = 0x02cc;
 

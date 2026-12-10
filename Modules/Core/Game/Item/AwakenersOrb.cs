@@ -56,7 +56,7 @@ public static partial class Game
             if (error is ushort code)
             {
                 Refused($"item {item.Id} is {(code == InstanceItems.ItemErrorItemEquipped ? "equipped" : item.Item.Mirrored ? "mirrored" : "corrupted")}");
-                await SendItemError(player, code);
+                await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, code);
                 return;
             }
         }
