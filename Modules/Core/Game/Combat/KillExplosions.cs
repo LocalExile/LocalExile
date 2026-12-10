@@ -271,6 +271,9 @@ public static partial class Game
     /// of effect; scaling our 25 by a 85% AoE build produced 37 cells and hit roughly twice the native crowd, which
     /// flooded kills, loot and packets and stalled the input handlers.</summary>
     public const int KillExplosionRadius = 25;
+    /// <summary>Hinekora, Death's Fury's explosion "has a significantly larger radius" than the others (poewiki), with no
+    /// number given: this one is chosen by eye, not measured.</summary>
+    public const int HinekoraExplosionRadius = 35;
 
     /// <summary>The explosion's art: the server effect's MiscAnimated row 2877, `HolyExplosion` (official 3.29.3b,
     /// 2026-11-05). It plays for about two seconds at the corpse.</summary>
@@ -287,6 +290,8 @@ public static partial class Game
         [KillExplosionAo] = 2000,
         [LightningExplosionAo] = 2000,
         [ChaosExplosionAo] = 2000,
+        [HinekoraExplosionAo] = 4300, // Art/Models/Effects/detonate_dead_v2/rig.amd
+        [HinekoraShockwaveAo] = 1000, // the ring, a 500 ms clip; Detonate Dead also keeps it for a second
     };
 
     /// <summary>That art's clip length, for an art the table does not know (two seconds, the length of the blasts it
@@ -295,6 +300,14 @@ public static partial class Game
     /// <summary>The chaos explosion the shrine stat uses instead: MiscAnimated 555/757/4312/6125
     /// `Metadata/Effects/Spells/chaos_explode/chaos_explode.ao`, the client's own chaos blast (the purple one).</summary>
     public const string ChaosExplosionAo = "Metadata/Effects/Spells/chaos_explode/chaos_explode.ao";
+    /// <summary>Hinekora, Death's Fury's explosion: DetonateDead2Blast (MiscAnimated 1759), the client's fiery corpse
+    /// explosion with its own blast and gore sounds, burning gibs and screen shake. Matches a recording of the
+    /// official game (2026-11-23).</summary>
+    public const string HinekoraExplosionAo = "Metadata/Effects/Spells/detonate_dead_v2/blast.ao";
+    /// <summary>The blast's fire ring, drawn at the explosion's radius: DetonateDead2BlastScalable (MiscAnimated 1761).</summary>
+    public const string HinekoraShockwaveAo = "Metadata/Effects/Spells/detonate_dead_v2/blast_scalable.ao";
+    /// <summary>Hinekora, Death's Fury's damage as a percentage of the exploding enemy's maximum life (stat_descriptions).</summary>
+    public const int HinekoraFirePercent = 250;
 
     /// <summary>"Enemies you Kill Explode, dealing X% of their Life as Physical Damage" (the Crusader body-armour
     /// prefix and the synthesis implicit). Every hostile living monster within the radius of the corpse takes X% of the
@@ -349,7 +362,9 @@ public static partial class Game
         DamageType? element = null;
         DamageType? annihilationElement = null;
         bool bleeding = false;
-        long totalFirePercent = hinekoraProc ? 500L : 0L;
+        // The stat's id says 500%, but the 3.29 client describes it as "dealing 250% of their maximum Life as Fire Damage".
+        long totalFirePercent = hinekoraProc ? HinekoraFirePercent : 0L;
+        long hinekoraPercent = totalFirePercent;
 
         if (!totemOnly)
         {
@@ -423,6 +438,12 @@ public static partial class Game
             totalPacket = totalPacket.Add(SecondaryKillExplosionPacket(corpse.MaxLife, annElement, 10, playerStats, conversion));
         if (totalFirePercent > 0)
             totalPacket = totalPacket.Add(SecondaryKillExplosionPacket(corpse.MaxLife, DamageType.Fire, totalFirePercent, playerStats, conversion));
+        bool hinekoraOnly = hinekoraProc && percent <= 0 && chaosPercent <= 0 && inpulsaPercent <= 0
+            && element is null && annihilationElement is null && totalFirePercent == hinekoraPercent;
+        // Past the other explosions' radius only Hinekora's own damage lands.
+        var hinekoraPacket = !hinekoraProc ? DamagePacket.Empty
+            : hinekoraOnly ? totalPacket
+            : SecondaryKillExplosionPacket(corpse.MaxLife, DamageType.Fire, hinekoraPercent, playerStats, conversion);
         var hitRolls = CorpseExplosionRolls(playerStats);
         double damageFactor = hitRolls.DamageFactor;
         var cull = Cull.Of(playerStats, null, critical: false, spell: false, weaponHit: false);
@@ -430,7 +451,8 @@ public static partial class Game
         var blind = BlindHitInput.CaptureSecondary(playerStats);
         bool canPoison = CanPoisonWithSecondaryExplosion(Get);
         var poisonBasis = DamagePacket.Empty;
-        MonsterPoisons.Settings? poison = null;
+        var hinekoraPoisonBasis = DamagePacket.Empty;
+        MonsterPoisons.Settings? poison = null, hinekoraPoison = null;
         void AddPoisonBase(DamageType type, long pct)
         {
             double amount = corpse.MaxLife * (double)pct / 100;
@@ -444,6 +466,13 @@ public static partial class Game
             if (element is { } poisonElement) AddPoisonBase(poisonElement, 10);
             if (annihilationElement is { } poisonAnnihilation) AddPoisonBase(poisonAnnihilation, 10);
             AddPoisonBase(DamageType.Fire, totalFirePercent);
+            if (hinekoraProc)
+            {
+                double hinekoraAmount = corpse.MaxLife * (double)hinekoraPercent / 100;
+                hinekoraPoisonBasis = hinekoraOnly ? poisonBasis
+                    : hinekoraAmount > 0 ? DamagePacket.Of(DamageType.Fire, hinekoraAmount, hinekoraAmount)
+                    : DamagePacket.Empty;
+            }
         }
         var penetration = Penetration.Of(playerStats, Stats, attack: false);
         int cannotPenetrate = Get(Stat.CannotPenetrateOrIgnoreElementalResistances);
@@ -459,7 +488,7 @@ public static partial class Game
             inpulsaPercent > 0 ? "lightning" : null, element is { } t ? t.ToString().ToLowerInvariant() : null,
             annihilationElement is { } at2 ? at2.ToString().ToLowerInvariant() : null,
             totalFirePercent > 0 ? "fire" : null }.Where(x => x is not null).Distinct());
-        int radius = KillExplosionRadius;
+        int radius = hinekoraProc ? HinekoraExplosionRadius : KillExplosionRadius;
         var hits = new List<(uint Id, SpawnedMonster M, MonsterHit Hit)>();
         uint effect;
         bool showArt;
@@ -467,17 +496,20 @@ public static partial class Game
         foreach (var (id, m) in player.Area.Monsters.ToArray())
         {
             if (!m.Hostile || m.Dead || m.Life == 0 || ReferenceEquals(m, corpse)) continue;
-            if (Dist(m.Walk.Position(now), at) > radius) continue;
+            double distance = Dist(m.Walk.Position(now), at);
+            if (distance > radius) continue;
+            bool onlyHinekora = distance > KillExplosionRadius;
+            var packet = onlyHinekora ? hinekoraPacket : totalPacket;
             var added = PoachersAddedPhysical(m, now);
             DamagePacket contact;
-            if (added.IsZero) contact = hitRolls.WithPerHitChances(totalPacket, rng);
+            if (added.IsZero) contact = hitRolls.WithPerHitChances(packet, rng);
             else
             {
                 var addedPacket = PlayerHitDamage.Resolve(DamagePacket.Of(DamageType.Physical, added), Get,
                     conversion, spell: false, area: true, secondary: true);
-                contact = totalPacket.PendingChaosGain.IsZero && addedPacket.PendingChaosGain.IsZero && hitRolls.MoreAreaDamageChance <= 0
-                    ? totalPacket.Add(addedPacket.Roll(rng))
-                    : hitRolls.RollWithExtraRolls(totalPacket.Add(addedPacket), rng, 0);
+                contact = packet.PendingChaosGain.IsZero && addedPacket.PendingChaosGain.IsZero && hitRolls.MoreAreaDamageChance <= 0
+                    ? packet.Add(addedPacket.Roll(rng))
+                    : hitRolls.RollWithExtraRolls(packet.Add(addedPacket), rng, 0);
             }
             if (damageFactor != 1) contact = contact.Scale(damageFactor);
             contact = hitRolls.Against(m, now).ApplyDamageMultiplier(contact, rng);
@@ -498,8 +530,10 @@ public static partial class Game
                 {
                     if (canPoison)
                     {
-                        var poisonOnTarget = added.IsZero ? poison ??= SecondaryExplosionPoison(player, poisonBasis, conversion, Get)
-                            : SecondaryExplosionPoison(player, poisonBasis.Add(DamageType.Physical, added), conversion, Get);
+                        var basis = onlyHinekora ? hinekoraPoisonBasis : poisonBasis;
+                        var poisonOnTarget = !added.IsZero ? SecondaryExplosionPoison(player, basis.Add(DamageType.Physical, added), conversion, Get)
+                            : onlyHinekora ? hinekoraPoison ??= SecondaryExplosionPoison(player, basis, conversion, Get)
+                            : poison ??= SecondaryExplosionPoison(player, basis, conversion, Get);
                         ApplySecondaryExplosionPoison(player, id, m, mitigated, critical: false, playerStats, poisonOnTarget, now, rng);
                     }
                     InflictMonsterBlind(player, id, m, now, blind, spell: false, critical: false, rng);
@@ -524,28 +558,36 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} kill explosion{(bleeding ? " (bleeding)" : "")} 0x{corpseId:x} for {amount} {type.ToString().ToLowerInvariant()} within {radius} cells:" +
                 $" {hits.Count} hit, {hits.Count(h => h.Hit.Life == 0)} killed" +
                 (showArt ? "" : ", no art (burst budget)"));
-        string art = chaosPercent > 0 ? ChaosExplosionAo
+        string art = hinekoraProc ? HinekoraExplosionAo
+            : chaosPercent > 0 ? ChaosExplosionAo
             : inpulsaPercent > 0 && percent <= 0 && totalFirePercent <= 0 ? LightningExplosionAo
             : KillExplosionAo;
-        var effectBytes = showArt ? InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
-            new EffectObject(at.X, at.Y, art).Blob()) : null;
+        var effects = new List<(uint Id, string Art, byte[] Create)>();
+        void AddEffect(uint effectId, string ao, float scale) => effects.Add((effectId, ao, InstanceEntities.CreateObject(effectId,
+            InstanceEntities.ObjectTypeHash(EffectObject.TypePath), new EffectObject(at.X, at.Y, ao) { Scale = scale }.Blob())));
+        if (showArt)
+        {
+            // The blast keeps its size against the radius: full size at the other explosions' one.
+            AddEffect(effect, art, hinekoraProc ? (float)HinekoraExplosionRadius / KillExplosionRadius : 1);
+            if (hinekoraProc) AddEffect(player.TakeObjectId(), HinekoraShockwaveAo, AreaArtScale(radius, HinekoraShockwaveAo));
+        }
+        var area = player.Area;
+        var instance = player.Instance;
+        int epoch = player.ProjectileEpoch;
+        bool sent = false;
         try
         {
-            await SendKillExplosionBatch(player, effect, effectBytes, at, art,
-                removeCorpse, corpseId, corpse.Label, hits);
+            sent = await SendKillExplosionBatch(player, effects, at, removeCorpse, corpseId, corpse.Label, hits, area, epoch);
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
         {
             // One admission problem must not end the projectile session that queued this explosion.
             Console.WriteLine($"[gateway] {player.Connection.Remote} kill explosion send failed: {ServerLog.Describe(ex)}");
         }
+        if (sent)
+            foreach (var (effectId, ao, _) in effects)
+                RemoveSharedEffectAfter(player, area, instance, epoch, effectId, ArtMs(ao) / 1000.0);
         if (removeCorpse) await SendRemainingMonsters(player);
-        if (showArt)
-            SendAfter(player, ArtMs(art) / 1000.0, async () =>
-            {
-                if (player.Closed || player.LeavingArea) return;
-                await Game.SendWorldRemoval(player, effect, null);
-            });
         foreach (var (id, m, hit) in hits)
         {
             if (ServerTrace.Combat)
@@ -562,17 +604,59 @@ public static partial class Game
 
     static void QueueExplosionEffect(Player player, (int X, int Y) at, string ao, string log)
     {
+        var area = player.Area;
+        var instance = player.Instance;
+        int epoch = player.ProjectileEpoch;
         uint effect = player.TakeObjectId();
         var art = new EffectObject(at.X, at.Y, ao);
         player.Minions.OutputQueue.Add(new(InstanceEntities.CreateObject(effect,
             InstanceEntities.ObjectTypeHash(EffectObject.TypePath), art.Blob()), log,
             WorldId: effect, CreatesObject: true));
         player.Minions.OutputQueue.Add(new(InstanceProtocol.EnterWakeZone(effect), null, WorldId: effect));
-        SendAfter(player, ArtMs(ao) / 1000d, async () =>
-        {
-            if (!player.Closed && !player.LeavingArea) await SendWorldRemoval(player, effect, null);
-        });
+        RemoveSharedEffectAfter(player, area, instance, epoch, effect, ArtMs(ao) / 1000d);
     }
+
+    // Removes a shared area effect after its lifetime without leaking into a different area or leaving stale creates
+    // in area.Objects if the caster disconnects or transitions while co-op peers remain or someone re-enters later.
+    static void RemoveSharedEffectAfter(Player player, GameArea area, InstanceState? instance, int epoch, uint effectId,
+        double seconds) =>
+        SendAfter(player, seconds, async () =>
+        {
+            try
+            {
+                if (!player.Closed && !player.LeavingArea && !player.Connection.WorldOutput.Closed
+                    && player.ProjectileEpoch == epoch && ReferenceEquals(player.Area, area))
+                {
+                    try
+                    {
+                        await SendWorldRemoval(player, effectId, null);
+                        return;
+                    }
+                    catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+                }
+                if (instance is not null)
+                {
+                    Player? peer = null;
+                    foreach (var candidate in instance.PlayersExcept(player.Id))
+                    {
+                        if (candidate.Closed || candidate.LeavingArea || candidate.Connection.WorldOutput.Closed
+                            || !ReferenceEquals(candidate.Instance, instance) || !ReferenceEquals(candidate.Area, area))
+                            continue;
+                        peer = candidate;
+                        if (InAreaFrame(candidate)) break;
+                    }
+                    if (peer is not null)
+                    {
+                        await SendWorldRemoval(peer, effectId, null);
+                        return;
+                    }
+                }
+            }
+            finally
+            {
+                area.Objects.RecordDirect(effectId, InstanceProtocol.RemoveObject(effectId), AreaDelta.Kind.Remove, player);
+            }
+        });
 
     // A curse explosion uses the killing minion's damage and area. Chain kills follow the same minion outcome path.
     static void ResolveCursedMinionKillLocked(Player player, uint corpseId, SpawnedMonster corpse,
@@ -686,24 +770,33 @@ public static partial class Game
         return true;
     }
 
-    // One gate turn for the effect's create/wake, the corpse removal and every life update. The client still reads
+    // One gate turn for the effects' create/wake, the corpse removal and every life update. The client still reads
     // separate messages, but the server no longer waits behind four separate world sends for each corpse.
-    static async Task SendKillExplosionBatch(Player player, uint effect, byte[]? effectBytes, (int X, int Y) at, string art, bool removeCorpse,
-        uint corpseId, string corpseLabel, IReadOnlyList<(uint Id, SpawnedMonster M, MonsterHit Hit)> hits)
+    static async Task<bool> SendKillExplosionBatch(Player player, IReadOnlyList<(uint Id, string Art, byte[] Create)> effects,
+        (int X, int Y) at, bool removeCorpse, uint corpseId, string corpseLabel,
+        IReadOnlyList<(uint Id, SpawnedMonster M, MonsterHit Hit)> hits, GameArea area, int epoch)
     {
-        string effectLog = $"0x02bb create effect 0x{effect:x} {art} at ({at.X}, {at.Y})";
         string corpseLog = $"0x02bd corpse 0x{corpseId:x} ({corpseLabel}) explodes";
+        bool StillInArea() => !player.Closed && !player.LeavingArea && player.ProjectileEpoch == epoch
+            && ReferenceEquals(player.Area, area);
         if (!player.Connection.LockstepClient)
         {
             var all = new List<byte>();
-            if (effect != 0 && effectBytes is not null)
+            foreach (var (effect, _, bytes) in effects)
             {
-                all.AddRange(effectBytes);
+                all.AddRange(bytes);
                 all.AddRange(InstanceProtocol.EnterWakeZone(effect));
             }
             if (removeCorpse) all.AddRange(InstanceProtocol.RemoveObject(corpseId));
-            await Send(player, [.. all], "kill explosion", still: () => !player.Closed && !player.LeavingArea);
-            return;
+            if (all.Count == 0) return false;
+            byte[] payload = [.. all];
+            bool written = false;
+            await Send(player, payload, "kill explosion", still: StillInArea, atGate: () =>
+            {
+                written = true;
+                return payload;
+            });
+            return written;
         }
         // Each object by itself, as the separate sends this batch replaces did: a target another producer has already
         // removed (a second explosion's victim) drops only its own record. As prerequisites of the whole batch, one
@@ -713,16 +806,17 @@ public static partial class Game
         var born = new HashSet<uint>();
         foreach (var (id, _, _) in hits)
             if (await output.AwaitBirths([output.PublishedObject(id)])) born.Add(id);
-        await SendWorldBatch(player, [], admission =>
+        return await SendWorldBatch(player, [], admission =>
         {
             var records = new List<OutputRecord>();
-            if (effect != 0 && effectBytes is not null)
+            foreach (var (effect, art, bytes) in effects)
             {
                 var effectObject = admission.NewObject(effect);
-                var create = effectBytes.ToArray();
+                var create = bytes.ToArray();
                 BinaryPrimitives.WriteUInt32BigEndian(create.AsSpan(6), uint.MaxValue);
                 BinaryPrimitives.WriteUInt16BigEndian(create.AsSpan(10), 0);
-                records.Add(OutputRecord.Create(effectObject, create, effectLog));
+                records.Add(OutputRecord.Create(effectObject, create,
+                    $"0x02bb create effect 0x{effect:x} {art} at ({at.X}, {at.Y})"));
                 records.Add(OutputRecord.AfterBirth(effectObject, WorldOrder.First, InstanceProtocol.EnterWakeZone(effect), null));
             }
             if (corpseBorn)
@@ -733,6 +827,6 @@ public static partial class Game
                 records.Add(OutputRecord.Remove(corpse, WorldOrder.Last, remove, corpseLog));
             }
             return new OutputBatch([.. records]);
-        });
+        }, still: StillInArea);
     }
 }

@@ -89,7 +89,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Character-build imports validate native items, trees, tattoo targets and limits, preserving secondary ascendancy and module-owned progress. Runtime golem sessions are cleared.
   Docs: [modding](../docs/dev/modding.md).
-- On-kill explosions and Eater of Worlds attribute damage reduction.
+- On-kill explosions (Hinekora, Death's Fury's with its fiery corpse blast and sound) and Eater of Worlds attribute
+  damage reduction.
   Docs: [13](../docs/protocol/13-items.md), "Kill explosions and attribute damage reduction".
 - Conditional item operators and qualified source lifetimes (#504). Docs: [13](../docs/protocol/13-items.md).
   Doon Cuebiyari grants armour in the off hand. Wings of Entropy uses the axe's fire damage for main-hand attacks and chaos damage for off-hand attacks.
