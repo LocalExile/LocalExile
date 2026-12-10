@@ -34,10 +34,13 @@ public static class AilmentPanelStats
     public readonly record struct Context(string Hand, bool Spell, bool Melee = false, string? Skill = null)
     {
         public long PoisonOnlyIncrease { get; init; }
+        internal int PoisonDotMultiplierPlus { get; init; }
         public bool Attack => Hand is "main_hand" or "off_hand";
         public IReadOnlyDictionary<uint, int>? WeaponStats { get; init; }
         public bool Dead { get; init; }
         internal bool AllDamageWithTriggeredSpell { get; init; }
+        internal bool CapturePoisonAgainstVines { get; init; }
+        internal bool PoisonTargetConditionsKnown { get; init; }
         public HitIncreases TargetIncreases { get; init; }
         public int BleedIncreased { get; init; }
         public int BleedMorePct { get; init; }
@@ -117,6 +120,14 @@ public static class AilmentPanelStats
         var paths = conversion.Trace(raw).ToList();
         double more = ChargeEffects.DamageMore(get, context.Spell, ailment: true)
             * DamageStats.ElementalMore(get(Stat.EnfeebleDamagePlusPctFinal));
+        int DamageRow(double damage, int percent)
+        {
+            double dps = damage * percent / 100d * more;
+            if (Quantities.HasOverrides)
+                dps = Quantities.OfDouble("ailment_panel_base_dps", dps, BaseDpsInputs, [damage, percent, more]);
+            return PerMinute(dps);
+        }
+
         void Add(string ailment, DamageType ailmentType, DamageType[] sources, int percent, bool chaosOnly = false)
         {
             foreach (bool critical in new[] { false, true })
@@ -125,15 +136,8 @@ public static class AilmentPanelStats
                 var (min, max) = Range(paths, ailment, sources, ailmentType, context, get, critical, increased);
                 string kind = critical ? "critical" : "non_critical";
                 string name = $"{ailment}_damage_to_{(chaosOnly ? "always_" : "")}deal_per_minute_from_{kind}_{context.Hand}_damage";
-                double minDps = min * percent / 100.0 * more;
-                double maxDps = max * percent / 100.0 * more;
-                if (Quantities.HasOverrides)
-                {
-                    minDps = Quantities.OfDouble("ailment_panel_base_dps", minDps, BaseDpsInputs, [min, percent, more]);
-                    maxDps = Quantities.OfDouble("ailment_panel_base_dps", maxDps, BaseDpsInputs, [max, percent, more]);
-                }
-                rows.Add((Stat.Of($"minimum_{name}"), PerMinute(minDps)));
-                rows.Add((Stat.Of($"maximum_{name}"), PerMinute(maxDps)));
+                rows.Add((Stat.Of($"minimum_{name}"), DamageRow(min, percent)));
+                rows.Add((Stat.Of($"maximum_{name}"), DamageRow(max, percent)));
             }
         }
         bool tinctureWeapon = context.Attack && !context.Spell && get(Stat.TinctureApplied) != 0;
@@ -150,12 +154,53 @@ public static class AilmentPanelStats
             ignite = [.. ignite, DamageType.Chaos];
         Add("ignite", DamageType.Fire, ignite, IgnitePercent);
         if (igniteOnly) return rows;
-        Add("poison", DamageType.Chaos, get(Stat.AllDamageCanPoison) != 0
+        DamageType[] poison = get(Stat.AllDamageCanPoison) != 0
             || context.AllDamageWithTriggeredSpell
             || context.Skill is not null && SkillPoisonStats.Of(context.Skill, get).AllDamage
             || context.Attack && (context.WeaponStats?.GetValueOrDefault(Stat.LocalAllDamageCanPoison) ?? 0) != 0
             || tinctureWeapon && get(Stat.AllDamageWithTincturedWeaponsCanPoison) != 0
-            ? DamageTypes.ConversionOrder : [DamageType.Physical, DamageType.Chaos], PoisonPercent);
+            ? DamageTypes.ConversionOrder : get(Stat.BaseLightningDamageCanPoison) != 0
+                ? [DamageType.Physical, DamageType.Lightning, DamageType.Chaos]
+                : [DamageType.Physical, DamageType.Chaos];
+        Add("poison", DamageType.Chaos, poison, PoisonPercent);
+        if (context.CapturePoisonAgainstVines)
+        {
+            bool vines = get(Stat.UniqueBootsAllDamageInflictsPoisonAgainstEnemiesWithAtLeastXGraspingVines) > 0;
+            if (vines) AddContactPoison(DamageTypes.ConversionOrder, context, 0, vines: true);
+            if (!context.PoisonTargetConditionsKnown)
+            {
+                int fresh = get(Stat.PoisonOnNonPoisonedEnemiesDamagePlusPct);
+                int bleeding = get(Stat.KeystoneAilmentCrit) == 0 ? get(Stat.PoisonDotMultiplierPlusVsBleedingEnemies) : 0;
+                int active = (fresh != 0 ? MonsterPoisons.FreshTarget : 0)
+                    | (bleeding != 0 ? MonsterPoisons.BleedingTarget : 0);
+                for (int conditions = 1; active != 0 && conditions <= (MonsterPoisons.FreshTarget | MonsterPoisons.BleedingTarget); conditions++)
+                {
+                    int applied = active & conditions;
+                    if (applied == 0) continue;
+                    var conditioned = context with
+                    {
+                        PoisonOnlyIncrease = context.PoisonOnlyIncrease + ((applied & MonsterPoisons.FreshTarget) != 0 ? fresh : 0),
+                        PoisonDotMultiplierPlus = (applied & MonsterPoisons.BleedingTarget) != 0 ? bleeding : 0,
+                    };
+                    AddContactPoison(poison, conditioned, conditions, vines: false);
+                    if (vines) AddContactPoison(DamageTypes.ConversionOrder, conditioned, conditions, vines: true);
+                }
+            }
+        }
+
+        void AddContactPoison(DamageType[] sources, Context variant, int conditions, bool vines)
+        {
+            foreach (bool critical in new[] { false, true })
+            {
+                var (min, max) = Range(paths, "poison", sources, DamageType.Chaos, variant, get, critical,
+                    additionalIncreased + variant.PoisonOnlyIncrease);
+                uint Row(bool maximum) => conditions == 0
+                    ? MonsterPoisons.VinePoisonDamageRow(variant.Hand, maximum, critical)
+                    : MonsterPoisons.ContactPoisonDamageRow(variant.Hand, conditions, vines, maximum, critical);
+                rows.Add((Row(false), DamageRow(min, PoisonPercent)));
+                rows.Add((Row(true), DamageRow(max, PoisonPercent)));
+            }
+        }
         if (get(Stat.ChaosDamageChanceToPoisonPct) != 0)
             Add("poison", DamageType.Chaos, [DamageType.Chaos], PoisonPercent, chaosOnly: true);
         return rows;
@@ -255,6 +300,7 @@ public static class AilmentPanelStats
         {
             double dotMultiSum = (double)get(Stat.DotMultiplierPlus) + get(Stat.Of(Slug(ailmentType) + "_dot_multiplier_+"))
                 + get(Stat.AilmentDotMultiplierPlus) + get(Stat.Of(ailment + "_dot_multiplier_+")) + localDotMultiplier
+                + (ailment == "poison" ? context.PoisonDotMultiplierPlus : 0)
                 + (ailment == "bleeding" ? context.BleedDotMultiplierPlus : 0)
                 + attackDotMultiplier + (attack ? get(Stat.DamageOverTimeMultiplierPlusWithAttacks) : 0)
                 + (context.Spell && ailment == "poison" ? get(Stat.PoisonDotMultiplierPlusWithSpells) : 0)

@@ -24,7 +24,7 @@ public static partial class Game
         raw = raw.Add(DamageType.Fire, new(context.Get(Stat.ExplosiveArrowExplosionMinimumAddedFireDamage),
             context.Get(Stat.ExplosiveArrowExplosionMaximumAddedFireDamage)));
         var explosion = inputs with { Raw = raw };
-        var rows = SupportedAilmentRowsFrom(explosion, hand);
+        var rows = SupportedAilmentRowsFrom(explosion, hand, 0, capturePoisonAgainstVines: true);
         var player = context.Player;
         var skill = context.SkillId;
         var stats = SkillAreaStats(player, own, context.Gem.Effect, playerStats);
@@ -58,10 +58,9 @@ public static partial class Game
         public SpawnedMonster? Target { get; } = target;
         public uint TargetId { get; } = targetId;
         public DamagePacket Hit { get; private set; } = DamagePacket.Empty;
-        readonly List<(ExplosiveFuseSpec Spec, double More)> hitSources = [];
+        readonly List<(ExplosiveFuseSpec Spec, double HitMore, double AilmentMore)> hitSources = [];
         public double IgniteMin, IgniteMax, IgniteCritMin, IgniteCritMax;
         public double BleedMin, BleedMax, BleedCritMin, BleedCritMax;
-        public double PoisonMin, PoisonMax, PoisonCritMin, PoisonCritMax;
         public int Count { get; private set; }
         int detonated;
         public bool Detonated => Volatile.Read(ref detonated) != 0;
@@ -72,8 +71,8 @@ public static partial class Game
             Count++;
             var damage = fuse.Damage;
             Hit = Hit.Add(damage.Hit.Scale(shot.HitProfileMore));
-            hitSources.Add((fuse, shot.HitProfileMore));
             double more = shot.AilmentProfileMore;
+            hitSources.Add((fuse, shot.HitProfileMore, more));
             IgniteMin += damage.Ignite.Min * more;
             IgniteMax += damage.Ignite.Max * more;
             IgniteCritMin += damage.Ignite.CriticalMin * more;
@@ -82,10 +81,37 @@ public static partial class Game
             BleedMax += damage.Bleed.Max * more;
             BleedCritMin += damage.Bleed.CriticalMin * more;
             BleedCritMax += damage.Bleed.CriticalMax * more;
-            PoisonMin += damage.Poison.Min * more;
-            PoisonMax += damage.Poison.Max * more;
-            PoisonCritMin += damage.Poison.CriticalMin * more;
-            PoisonCritMax += damage.Poison.CriticalMax * more;
+        }
+
+        public MonsterPoisons.Settings ExplosionPoison(double more)
+        {
+            MonsterPoisons.ContactPoisonRanges Combine(int condition)
+            {
+                MonsterIgnites.DamageRanges regular = default, vines = default;
+                bool hasVines = false;
+                foreach (var (fuse, _, ailmentMore) in hitSources)
+                {
+                    var ranges = fuse.Damage.Poison.RangesFor(condition).Scale(ailmentMore, ailmentMore);
+                    regular = Sum(regular, ranges.Regular);
+                    vines = Sum(vines, ranges.AgainstVines ?? ranges.Regular);
+                    hasVines |= ranges.AgainstVines.HasValue;
+                }
+                return new MonsterPoisons.ContactPoisonRanges(regular, hasVines ? vines : null).Scale(more, more);
+            }
+
+            var normal = Combine(0);
+            return Spec.Damage.Poison with
+            {
+                Min = normal.Regular.Min, Max = normal.Regular.Max,
+                CriticalMin = normal.Regular.CriticalMin, CriticalMax = normal.Regular.CriticalMax,
+                AllDamageAgainstVines = normal.AgainstVines,
+                TargetConditions = hitSources.Any(source => source.Spec.Damage.Poison.TargetConditions is not null)
+                    ? [null, Combine(MonsterPoisons.FreshTarget), Combine(MonsterPoisons.BleedingTarget),
+                        Combine(MonsterPoisons.FreshTarget | MonsterPoisons.BleedingTarget)] : null,
+            };
+
+            static MonsterIgnites.DamageRanges Sum(MonsterIgnites.DamageRanges left, MonsterIgnites.DamageRanges right) =>
+                new(left.Min + right.Min, left.Max + right.Max, left.CriticalMin + right.CriticalMin, left.CriticalMax + right.CriticalMax);
         }
 
         public DamagePacket ExplosionHit(DamageRange addedPhysical = default)
@@ -94,7 +120,7 @@ public static partial class Game
             if (!addedPhysical.IsZero)
             {
                 hit = DamagePacket.Empty;
-                foreach (var (fuse, more) in hitSources)
+                foreach (var (fuse, more, _) in hitSources)
                 {
                     var fuseHit = fuse.HitInputs is { } inputs
                         ? SupportedHitFrom(inputs, suppress: false, addedPhysical) : fuse.Damage.Hit;
@@ -263,8 +289,7 @@ public static partial class Game
                     CriticalMin = group.IgniteCritMin * ailments, CriticalMax = group.IgniteCritMax * ailments },
                 Bleed = spec.Damage.Bleed with { Min = group.BleedMin * ailments, Max = group.BleedMax * ailments,
                     CriticalMin = group.BleedCritMin * ailments, CriticalMax = group.BleedCritMax * ailments },
-                Poison = spec.Damage.Poison with { Min = group.PoisonMin * ailments, Max = group.PoisonMax * ailments,
-                    CriticalMin = group.PoisonCritMin * ailments, CriticalMax = group.PoisonCritMax * ailments },
+                Poison = group.ExplosionPoison(ailments),
                 AlwaysHits = true, AccuracyProfile = null, ProjectileAttack = false, DirectAttackContact = false,
                 ExplosiveFuse = null, Spider = null, SpiderArea = null, VsBlinded = null,
                 HitPacket = false, MirageSource = null

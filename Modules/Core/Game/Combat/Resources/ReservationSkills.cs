@@ -154,7 +154,7 @@ public static partial class Game
             var hit = PlayerHitDamage.Resolve(hitRaw, HitStat, conversion,
                 spell: false, area: aura.EffectId != "HeraldOfThunder", secondary: true,
                 supportModifiers: modifiers, skillTypes: types, additionalIncreased: increased + target.HitIncrease);
-            var rows = AilmentPanelStats.Compute(new("secondary", Spell: false), woven, conversion, TargetStat,
+            var rows = AilmentPanelStats.Compute(new("secondary", Spell: false) { CapturePoisonAgainstVines = true }, woven, conversion, TargetStat,
                 increased + target.AilmentIncrease);
             var ignite = IgniteSettingsFrom(rows, "secondary", TargetStat, player);
             var poison = PoisonSettingsFrom(rows, "secondary", TargetStat, player: player);

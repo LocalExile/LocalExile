@@ -1,3 +1,5 @@
+using GameServer.Core;
+
 public static partial class Game
 {
     const ushort MonsterGraspingVinesBuffRow = 1992;
@@ -22,6 +24,13 @@ public static partial class Game
     }
 
     static readonly RuleTable<SpawnedMonster, MonsterGraspingVines> MonsterVines = new();
+
+    static bool HasMonsterGraspingVinesLocked(SpawnedMonster monster, double now, int minimum)
+    {
+        if (minimum <= 0 || !MonsterVines.TryGetValue(monster, out var vines)) return false;
+        vines.Advance(monster, now);
+        return vines.Stacks >= minimum;
+    }
 
     public static void AddMonsterGraspingVineLocked(SpawnedMonster monster, double now)
     {

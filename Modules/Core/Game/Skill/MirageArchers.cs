@@ -20,8 +20,7 @@ public static partial class Game
             ActualCaster = caster, Leech = new(DamagePacket.Empty, DamagePacket.Empty, DamagePacket.Empty),
             Hit = shot.Hit.Scale(factor), AreaHit = shot.AreaHit?.Scale(factor),
             Ignite = shot.Ignite.ScaleDamage(factor),
-            Poison = shot.Poison with { Min = shot.Poison.Min * factor, Max = shot.Poison.Max * factor,
-                CriticalMin = shot.Poison.CriticalMin * factor, CriticalMax = shot.Poison.CriticalMax * factor },
+            Poison = shot.Poison.ScaleDamage(factor),
             Bleed = shot.Bleed with { Min = shot.Bleed.Min * factor, Max = shot.Bleed.Max * factor,
                 CriticalMin = shot.Bleed.CriticalMin * factor, CriticalMax = shot.Bleed.CriticalMax * factor }
         };

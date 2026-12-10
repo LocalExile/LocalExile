@@ -264,11 +264,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
 
     static MonsterIgnites.Settings Scale(MonsterIgnites.Settings value, double more) => value.ScaleDamage(more);
 
-    static MonsterPoisons.Settings Scale(MonsterPoisons.Settings value, double more) => value with
-    {
-        Min = value.Min * more, Max = value.Max * more,
-        CriticalMin = value.CriticalMin * more, CriticalMax = value.CriticalMax * more,
-    };
+    static MonsterPoisons.Settings Scale(MonsterPoisons.Settings value, double more) => value.ScaleDamage(more);
 }
 
 /// <summary>Claimed once by whichever of a use's projectiles hits first.</summary>
