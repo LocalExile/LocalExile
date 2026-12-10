@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Net.Sockets;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
@@ -9,8 +11,14 @@ internal static class TrialmasterTether
     internal const int Effect = 11839;
     const string Art = "Metadata/Effects/Spells/monsters_effects/League_Ultimatum/Trialmaster/";
     const ushort DisplayBuff = 1805, SlowBuff = 1804, BeamRow = 432;
-    static readonly IReadOnlyDictionary<uint, int> NoStats = new Dictionary<uint, int>();
+    const double SnapArtRemoveSeconds = .5;
+    static readonly IReadOnlyDictionary<uint, int> DisplayStats = new Dictionary<uint, int>
+    {
+        [Stat.YourTravelSkillsAreDisabled] = 1,
+    };
     static readonly Store<Player, Tether> Players = new();
+    static readonly ConcurrentDictionary<PendingArt, byte> PendingArtRemovals = new();
+    static volatile bool unloaded;
 
     internal enum Pressure { Slack, Slow, Snap }
 
@@ -27,7 +35,10 @@ internal static class TrialmasterTether
     }
 
     sealed record Chain(InstanceState Instance, uint Boss, SpawnedMonster Source, MonsterAttack Attack,
-        uint Heart, uint Beam, byte HeartTransition, byte BeamTransition, (int X, int Y) At, double Until, Profile Profile);
+        uint Heart, uint Beam, byte HeartTransition, byte BeamTransition, (int X, int Y) At, double Until, Profile Profile,
+        IReadOnlyDictionary<uint, int> SlowStats);
+
+    sealed record PendingArt(InstanceState Instance, uint Beam, uint Heart);
 
     internal static bool Handles(MonsterCatalog.Variety? variety, int? effect) =>
         effect == Effect && variety?.Row is 9055 or 9057;
@@ -45,7 +56,7 @@ internal static class TrialmasterTether
 
     public static async Task Start(Player player, uint boss, SpawnedMonster source, int action, MonsterAttack attack, MonsterSkillUse use)
     {
-        if (player.Instance is not { } instance || QuestObjectTypes.Find(Art + "TetherSpike") is not { } heart
+        if (unloaded || player.Instance is not { } instance || QuestObjectTypes.Find(Art + "TetherSpike") is not { } heart
             || QuestObjectTypes.Find(Art + "TetherBeam") is not { } beam || !QuestObject.CanSerialize(heart.Components)) return;
         int heartComponent = QuestObject.TransitionableIndex(heart.Components);
         int beamComponent = QuestObject.TransitionableIndex(beam.Components);
@@ -56,10 +67,11 @@ internal static class TrialmasterTether
         await state.Sync.WaitAsync();
         try
         {
-            if (!ReferenceEquals(player.Instance, instance) || !MonsterActionCurrent(player, boss, source, action)
+            if (unloaded || !ReferenceEquals(player.Instance, instance) || !MonsterActionCurrent(player, boss, source, action)
                 || player.PlayerLife == 0 || InGracePeriod(player)) return;
-            if (state.Active is { } prior) await End(player, state, prior, snap: false);
-            if (!ReferenceEquals(player.Instance, instance) || !MonsterActionCurrent(player, boss, source, action)) return;
+            if (Interlocked.Exchange(ref state.Active, null) is { } prior) await End(player, state, prior, snap: false);
+            if (unloaded || !ReferenceEquals(player.Instance, instance) || !MonsterActionCurrent(player, boss, source, action)
+                || player.PlayerLife == 0 || InGracePeriod(player)) return;
 
             double now = AreaTime(player);
             var at = player.Walk.Position(now);
@@ -73,25 +85,59 @@ internal static class TrialmasterTether
                 NoContact = false,
                 StunDurationIncrease = use.Stats.GetValueOrDefault(Stat.BaseStunDurationPlusPct),
             };
+            var slowStats = new Dictionary<uint, int>
+            {
+                [Stat.TrialmasterTetherMovementSpeedPlusPctFinal] = profile.MovementPct,
+            };
             var chain = new Chain(instance, boss, source, snap, heartId, beamId,
-                (byte)heartComponent, (byte)beamComponent, at, now + use.Seconds, profile);
-            state.Active = chain;
-            await SendWorldCreate(player, heartId, InstanceEntities.CreateObject(heartId,
-                InstanceEntities.ObjectTypeHash(Art + "TetherSpike"), shape.Blob()), "Trialmaster's heart");
-            if (!Current(player, chain)) return;
-            await SendWorldCreate(player, beamId, InstanceEntities.CreateObject(beamId,
-                InstanceEntities.ObjectTypeHash(Art + "TetherBeam"), rope.Blob()), "Trialmaster's tether");
-            if (Current(player, chain)) await HoldPlayerDebuff(player, chain, DisplayBuff, heartId, NoStats);
+                (byte)heartComponent, (byte)beamComponent, at, now + use.Seconds, profile, slowStats);
+            bool heartCreated = false, beamCreated = false, committed = false;
+            try
+            {
+                heartCreated = await SendWorldCreate(player, heartId, InstanceEntities.CreateObject(heartId,
+                    InstanceEntities.ObjectTypeHash(Art + "TetherSpike"), shape.Blob()), "Trialmaster's heart");
+                if (!heartCreated || !Current(player, chain)) return;
+                beamCreated = await SendWorldCreate(player, beamId, InstanceEntities.CreateObject(beamId,
+                    InstanceEntities.ObjectTypeHash(Art + "TetherBeam"), rope.Blob()), "Trialmaster's tether");
+                if (!beamCreated || !Current(player, chain)) return;
+                state.Active = chain;
+                await HoldPlayerDebuff(player, chain, DisplayBuff, heartId, DisplayStats);
+                if (!Current(player, chain))
+                {
+                    await End(player, state, chain, snap: false);
+                    committed = true;
+                    return;
+                }
+                committed = true;
+            }
+            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
+            finally
+            {
+                if (!committed)
+                {
+                    Interlocked.CompareExchange(ref state.Active, null, chain);
+                    await SafeReleaseDebuff(player, chain);
+                    await SafeReleaseDebuff(player, state);
+                    var areaObjects = instance.World.Area.Objects;
+                    uint removeBeam = beamCreated || areaObjects.Has(beamId) ? beamId : 0;
+                    uint removeHeart = heartCreated || areaObjects.Has(heartId) ? heartId : 0;
+                    if (removeBeam != 0 || removeHeart != 0)
+                        await RemoveArt(player, instance, removeBeam, removeHeart);
+                }
+            }
         }
         finally { state.Sync.Release(); }
     }
 
     static bool Current(Player player, Chain chain) =>
-        ReferenceEquals(player.Instance, chain.Instance) && MonsterPresent(player, chain.Boss, chain.Source) && player.PlayerLife > 0;
+        !unloaded && !player.Closed && !player.LeavingArea
+        && ReferenceEquals(player.Instance, chain.Instance)
+        && MonsterPresent(player, chain.Boss, chain.Source)
+        && player.PlayerLife > 0;
 
     public static async Task Tick(Player player)
     {
-        if (!Players.TryGetValue(player, out var state) || !state.Sync.Wait(0)) return;
+        if (unloaded || !Players.TryGetValue(player, out var state) || !state.Sync.Wait(0)) return;
         try
         {
             if (state.Active is not { } chain) return;
@@ -105,55 +151,152 @@ internal static class TrialmasterTether
             if (pressure == Pressure.Snap)
                 await End(player, state, chain, snap: true);
             else if (pressure == Pressure.Slow)
-                await HoldPlayerDebuff(player, state, SlowBuff, chain.Heart,
-                    new Dictionary<uint, int> { [Stat.TrialmasterTetherMovementSpeedPlusPctFinal] = chain.Profile.MovementPct });
+            {
+                try { await HoldPlayerDebuff(player, state, SlowBuff, chain.Heart, chain.SlowStats); }
+                catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
+            }
             else
-                await ReleasePlayerDebuff(player, state);
+                await SafeReleaseDebuff(player, state);
         }
         finally { state.Sync.Release(); }
     }
 
     public static async Task Leave(Player player)
     {
-        if (!Players.TryGetValue(player, out var state)) return;
-        await state.Sync.WaitAsync();
-        try
+        var instance = player.Instance;
+        if (Players.TryGetValue(player, out var state))
         {
-            if (state.Active is { } chain) await End(player, state, chain, snap: false);
+            await state.Sync.WaitAsync();
+            try
+            {
+                if (Interlocked.Exchange(ref state.Active, null) is { } chain)
+                    await End(player, state, chain, snap: false);
+            }
+            finally { state.Sync.Release(); }
         }
-        finally { state.Sync.Release(); }
+        if (instance is not null && LiveAreaPlayer(player, instance) is null)
+        {
+            foreach (var pending in PendingArtRemovals.Keys)
+                if (ReferenceEquals(pending.Instance, instance) && PendingArtRemovals.TryRemove(pending, out _))
+                    RemoveArtDeferred(instance.World.Area, pending.Beam, pending.Heart, player);
+        }
+    }
+
+    internal static void CleanupOnUnload()
+    {
+        unloaded = true;
+        foreach (var (player, state) in Players)
+        {
+            if (Interlocked.Exchange(ref state.Active, null) is not { } chain) continue;
+            _ = SafeReleaseDebuff(player, chain);
+            _ = SafeReleaseDebuff(player, state);
+            RemoveArtDeferred(chain.Instance.World.Area, chain.Beam, chain.Heart, player);
+        }
+        foreach (var pending in PendingArtRemovals.Keys)
+            if (PendingArtRemovals.TryRemove(pending, out _))
+                RemoveArtDeferred(pending.Instance.World.Area, pending.Beam, pending.Heart);
+    }
+
+    static async Task SafeReleaseDebuff(Player player, object holder)
+    {
+        try { await ReleasePlayerDebuff(player, holder); }
+        catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
     }
 
     static async Task End(Player player, Tether state, Chain chain, bool snap)
     {
-        state.Active = null;
-        await ReleasePlayerDebuff(player, chain);
-        await ReleasePlayerDebuff(player, state);
-        if (!ReferenceEquals(player.Instance, chain.Instance)) return;
-        if (snap)
+        Interlocked.CompareExchange(ref state.Active, null, chain);
+        await SafeReleaseDebuff(player, chain);
+        await SafeReleaseDebuff(player, state);
+        if (!ReferenceEquals(player.Instance, chain.Instance))
+        {
+            await RemoveArt(player, chain.Instance, chain.Beam, chain.Heart);
+            return;
+        }
+        if (snap && !unloaded)
         {
             MonsterHitOutcome? hit = null;
-            await SendWorldRecord(player, chain.Boss, [], null, atGate: () =>
+            try
             {
-                if (!Current(player, chain) || InGracePeriod(player)) return null;
-                double now = AreaTime(player);
-                hit = CommitMonsterHitLocked(player, chain.Boss, chain.Source, chain.Attack, now,
-                    player.Walk.Position(now), chain.At, checkRange: false, sequence: player.NextActionSequence());
-                return hit?.HitPacket;
-            });
-            if (hit is not null) await PresentMonsterHit(player, chain.Boss, hit);
-            await SendWorldRecord(player, chain.Beam, InstanceEntities.TransitionableUpdate(chain.Beam, chain.BeamTransition, 2), null);
-            await SendWorldRecord(player, chain.Heart, InstanceEntities.TransitionableUpdate(chain.Heart, chain.HeartTransition, 2), null);
-            SendAfter(player, .5, () => RemoveArt(player, chain));
+                await SendWorldRecord(player, chain.Boss, [], null, atGate: () =>
+                {
+                    if (!Current(player, chain) || InGracePeriod(player)) return null;
+                    double now = AreaTime(player);
+                    hit = CommitMonsterHitLocked(player, chain.Boss, chain.Source, chain.Attack, now,
+                        player.Walk.Position(now), chain.At, checkRange: false, sequence: player.NextActionSequence());
+                    return hit?.HitPacket;
+                });
+                if (hit is not null) await PresentMonsterHit(player, chain.Boss, hit);
+                await SendWorldRecord(player, chain.Beam, InstanceEntities.TransitionableUpdate(chain.Beam, chain.BeamTransition, 2), null);
+                await SendWorldRecord(player, chain.Heart, InstanceEntities.TransitionableUpdate(chain.Heart, chain.HeartTransition, 2), null);
+            }
+            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException)
+            {
+                await RemoveArt(player, chain.Instance, chain.Beam, chain.Heart);
+                return;
+            }
+            var pending = new PendingArt(chain.Instance, chain.Beam, chain.Heart);
+            PendingArtRemovals[pending] = 0;
+            if (unloaded)
+            {
+                if (PendingArtRemovals.TryRemove(pending, out _))
+                    RemoveArtDeferred(chain.Instance.World.Area, chain.Beam, chain.Heart, player);
+                return;
+            }
+            SendAfter(player, SnapArtRemoveSeconds, () => RemovePendingArt(player, pending));
         }
-        else await RemoveArt(player, chain);
+        else await RemoveArt(player, chain.Instance, chain.Beam, chain.Heart);
     }
 
-    static async Task RemoveArt(Player player, Chain chain)
+    static async Task RemovePendingArt(Player preferred, PendingArt pending)
     {
-        if (!ReferenceEquals(player.Instance, chain.Instance)) return;
-        await SendWorldRemoval(player, chain.Beam, "Trialmaster's tether ends");
-        if (ReferenceEquals(player.Instance, chain.Instance))
-            await SendWorldRemoval(player, chain.Heart, "Trialmaster's heart vanishes");
+        if (!PendingArtRemovals.TryRemove(pending, out _)) return;
+        await RemoveArt(preferred, pending.Instance, pending.Beam, pending.Heart);
+    }
+
+    static async Task RemoveArt(Player preferred, InstanceState instance, uint beam, uint heart)
+    {
+        if (beam == 0 && heart == 0) return;
+        var area = instance.World.Area;
+        if (!instance.World.Clock.IsRunning)
+        {
+            RemoveArtDeferred(area, beam, heart, preferred);
+            return;
+        }
+        if (beam != 0 && LiveAreaPlayer(preferred, instance) is { } beamLive)
+        {
+            try { await SendWorldRemoval(beamLive, beam, "Trialmaster's tether ends"); }
+            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
+        }
+        if (heart != 0 && LiveAreaPlayer(preferred, instance) is { } heartLive)
+        {
+            try { await SendWorldRemoval(heartLive, heart, "Trialmaster's heart vanishes"); }
+            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
+        }
+        uint leftoverBeam = beam != 0 && area.Objects.Has(beam) ? beam : 0;
+        uint leftoverHeart = heart != 0 && area.Objects.Has(heart) ? heart : 0;
+        if (leftoverBeam != 0 || leftoverHeart != 0)
+            RemoveArtDeferred(area, leftoverBeam, leftoverHeart, preferred);
+    }
+
+    static void RemoveArtDeferred(GameArea area, uint beam, uint heart, Player? actor = null)
+    {
+        if (beam == 0 && heart == 0) return;
+        void Remove(GameArea world)
+        {
+            if (beam != 0) world.Delta.RemoveSharedObject(beam, InstanceProtocol.RemoveObject(beam), "Trialmaster's tether ends");
+            if (heart != 0) world.Delta.RemoveSharedObject(heart, InstanceProtocol.RemoveObject(heart), "Trialmaster's heart vanishes");
+        }
+        if (!area.Driven || area.Owned)
+        {
+            Remove(area);
+            return;
+        }
+        if (actor is not null)
+        {
+            if (beam != 0) area.Objects.RecordDirect(beam, InstanceProtocol.RemoveObject(beam), AreaDelta.Kind.Remove, actor, "Trialmaster's tether ends");
+            if (heart != 0) area.Objects.RecordDirect(heart, InstanceProtocol.RemoveObject(heart), AreaDelta.Kind.Remove, actor, "Trialmaster's heart vanishes");
+        }
+        area.Defer(Remove);
     }
 }

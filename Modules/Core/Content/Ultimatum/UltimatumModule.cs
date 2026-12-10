@@ -103,10 +103,10 @@ public sealed partial class UltimatumModule : IModule
                     _ = ReleasePause(peer);
                 }
                 else entry.Key.World.SetModulePauseHold(PauseOwner, false);
-                _ = StopTrialmaster(entry.Key, entry.Value.Fight);
+                StopTrialmaster(entry.Key, entry.Value.Fight);
             }
             foreach (var (instance, fight) in standaloneTrialmasters)
-                _ = StopTrialmaster(instance, fight);
+                StopTrialmaster(instance, fight);
             standaloneTrialmasters.Clear();
             runs.Clear(); views.Clear();
         }));
@@ -149,8 +149,9 @@ public sealed partial class UltimatumModule : IModule
         GameEvents.PlayerDied.Add(id, (p, _) => Fail(p, deferIfBusy: true));
         GameEvents.PlayerLeaving.Add(id, async (p, _) =>
         {
-            ClearPlayerEffects(p); await ReleasePlayerDebuff(p, bossTetherOwner);
+            ClearPlayerEffects(p); visibleTimeStopMarkers.Remove(p);
             await ClearGroundRecipient(p); await Fail(p);
+            await LeaveStandaloneTrialmaster(p);
         });
         GameEvents.StateBuilding.Add(id, Describe);
         GameEvents.MapOpening.Add(id, request =>
@@ -192,11 +193,16 @@ public sealed partial class UltimatumModule : IModule
     static IReadOnlyDictionary<uint, int> Stats(Player p) => p.Instance.KeptAreaStats ?? AreaLeagueStats(p);
     static int S(Player p, string id) => Stats(p).GetValueOrDefault(Stat.Of(id));
     static bool FaridunModifiers(Player p) => Stats(p).GetValueOrDefault(Stat.MapUltimatumFaridunSpecialModifiersEnabled) > 0;
+    static bool ReadyClient(Player peer, InstanceState instance) =>
+        peer.HasClient && peer.Connection.PlayerSent && !peer.Closed && !peer.LeavingArea
+        && ReferenceEquals(peer.Instance, instance);
+
     static IEnumerable<Player> Clients(Player p)
     {
-        if (p.HasClient && p.Instance.Player(p.Id) is not null) yield return p;
-        foreach (var peer in p.Instance.PlayersExcept(p.Id))
-            if (peer.HasClient && ReferenceEquals(peer.Instance, p.Instance)) yield return peer;
+        var instance = p.Instance;
+        if (ReadyClient(p, instance) && instance.Player(p.Id) is not null) yield return p;
+        foreach (var peer in instance.PlayersExcept(p.Id))
+            if (ReadyClient(peer, instance)) yield return peer;
     }
     static bool Owner(Player p, Live run) => CharacterName(p) == run.Owner;
     static bool Active(Player p, Live live) => live.Party.Find(CharacterName(p))?.Status == UltimatumParty.Status.Active;
@@ -308,7 +314,12 @@ public sealed partial class UltimatumModule : IModule
 
     async Task Enter(Player p)
     {
-        if (Of(p) is not { } live || Npcs.Find(UltimatumTables.Trialmaster) is not { Supported: true } npc) return;
+        if (Of(p) is not { } live)
+        {
+            if (p.Layout.Id == StandaloneTrialmasterArea) await EnterStandaloneTrialmaster(p);
+            return;
+        }
+        if (Npcs.Find(UltimatumTables.Trialmaster) is not { Supported: true } npc) return;
         var view = views.GetValue(p, _ => new());
         // A new scene has a new inventory manager even if restored NPC ids happen to match the previous scene.
         view.Preview = false;
@@ -326,6 +337,8 @@ public sealed partial class UltimatumModule : IModule
             await Pause(p, live);
             await ShowObjectives(p, live);
             await RestoreTrialmaster(p, live.Fight);
+            if (live.Fight.Boss is { FreezeSeconds: > 0 } frozen)
+                await PresentTimeStopMarkers(p, frozen.Casts ?? []);
             // Object construction supplies the NPC and altar globals before ClientUltimatum resolves its anchor.
             await PlayerOf(p).Send(InstanceRulesets.Attach(InstanceUltimatum.RulesetRow));
             if (live.Run.Current == UltimatumRun.Stage.Failed) await EndFight(p, live);

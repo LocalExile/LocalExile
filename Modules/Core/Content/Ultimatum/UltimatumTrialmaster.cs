@@ -1,9 +1,10 @@
+using System.Collections.Concurrent;
+using System.Net.Sockets;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
-using System.Collections.Concurrent;
-using System.Text.Json;
 
 namespace GameServer.Modules.Ultimatum;
 
@@ -14,6 +15,7 @@ public sealed partial class UltimatumModule
     const int StandaloneTrialmasterVariety = 9055;
     static readonly int[] BossThresholds = [75, 50, 25];
     const string ElementalMortarCast = "EASTrialMasterBossElementalMortar";
+    const string SpikeMortarCast = "MMSTrialMasterBossSpikeMortar";
     static readonly string[] ElementalMortarPayloads =
         ["MMSTrialMasterBossFireMortar", "MMSTrialMasterBossColdMortar", "MMSTrialMasterBossLightningMortar"];
     const string ChaosShrineCast = "TrialmasterChaosShrine";
@@ -23,13 +25,13 @@ public sealed partial class UltimatumModule
     string bossPause = "";
     const string BossArt = "Metadata/Effects/Spells/monsters_effects/League_Ultimatum/Trialmaster/";
     public sealed record BossCast(int Effect, double At, int X, int Y, int AimX, int AimY, double Radius,
-        int Generation = 0, double Width = 0, uint Marker = 0);
+        int Generation = 0, double Width = 0, uint Marker = 0, int? MarkerX = null, int? MarkerY = null);
     public sealed record BossZone(uint Id, string Kind, int X, int Y, double Until, uint Target = 0, uint Beam = 0, double Next = 0);
     public sealed record TrialmasterState(uint Id, int Turn = 0, int Phase = 0, double Next = 0,
         double FreezeSeconds = 0, int FreezeStep = 0, BossCast[]? Casts = null, BossZone[]? Zones = null);
     const string ProjectileMarker = "TimestopProjectileMarker";
     const string SlamMarker = "TimestopSlamMarker";
-    readonly ConditionalWeakTable<Player, HashSet<uint>> visibleTimeStopMarkers = new();
+    readonly ConditionalWeakTable<Player, ConcurrentDictionary<uint, byte>> visibleTimeStopMarkers = new();
 
     sealed class TrialmasterFight((int X, int Y) center, byte level, TrialmasterState? state, Live? trial = null)
     {
@@ -58,16 +60,10 @@ public sealed partial class UltimatumModule
         else p.Instance.ContentState.TryRemove(StandaloneTrialmasterKey, out _);
     }
 
-    static GameEvents.ScriptedMonsterPlan? StandaloneTrialmasterPlan(Player p, MonsterCatalog.Variety variety, byte level)
-    {
-        if (p.Layout.Id != StandaloneTrialmasterArea || variety.Row != StandaloneTrialmasterVariety) return null;
-        int tetherEffect = BossEffect("TrialmasterTetherSpike");
-        var nativeTether = BossKits.KitFromEffects(p, variety, level, [tetherEffect]).Single();
-        var kit = TrialmasterKit(p, variety, level).Select(entry => entry.Effect == tetherEffect
-            ? entry with { Attack = nativeTether.Attack with { SkillId = entry.Attack.SkillId } }
-            : entry).ToArray();
-        return new(kit, BossThresholds);
-    }
+    static GameEvents.ScriptedMonsterPlan? StandaloneTrialmasterPlan(Player p, MonsterCatalog.Variety variety, byte level) =>
+        p.Layout.Id == StandaloneTrialmasterArea && variety.Row == StandaloneTrialmasterVariety
+            ? new(TrialmasterKit(p, variety, level), BossThresholds)
+            : null;
 
     TrialmasterFight? StandaloneTrialmaster(Player p)
     {
@@ -81,11 +77,62 @@ public sealed partial class UltimatumModule
         {
             TrialmasterState? state = null;
             if (instance.ContentState.TryGetValue(StandaloneTrialmasterKey, out var json))
-                state = JsonSerializer.Deserialize<TrialmasterState>(json);
+            {
+                try { state = JsonSerializer.Deserialize<TrialmasterState>(json); }
+                catch (JsonException) { }
+            }
             return new(body.SpawnAnchor, body.Level, state?.Id == encounter.Key
                 ? state with { FreezeSeconds = 0, FreezeStep = 0, Casts = null, Zones = null }
                 : new(encounter.Key, Phase: body.LifePhases?.Completed ?? 0, Next: AreaTime(p) + 1));
         });
+    }
+
+    async Task EnterStandaloneTrialmaster(Player p)
+    {
+        if (StandaloneTrialmaster(p) is not { } fight) return;
+        await fight.Gate.WaitAsync();
+        try
+        {
+            await RestoreTrialmaster(p, fight);
+            if (fight.Boss is { FreezeSeconds: > 0 } state)
+                await PresentTimeStopMarkers(p, state.Casts ?? []);
+        }
+        finally { fight.Gate.Release(); }
+    }
+
+    async Task LeaveStandaloneTrialmaster(Player p)
+    {
+        if (stopped || p.Layout.Id != StandaloneTrialmasterArea
+            || !standaloneTrialmasters.TryGetValue(p.Instance, out var fight)) return;
+        var instance = p.Instance;
+        if (LiveAreaPlayer(p, instance) is not null) return;
+        await fight.Gate.WaitAsync();
+        try
+        {
+            if (stopped || LiveAreaPlayer(p, instance) is not null
+                || fight.Boss is not { FreezeSeconds: > 0 } state) return;
+            var castsBeforeFreeze = state.Casts ?? [];
+            var area = instance.World.Area;
+            void CancelBody(GameArea world)
+            {
+                if (world.Monsters.TryGetValue(state.Id, out var boss))
+                {
+                    boss.DamageImmune = false;
+                    boss.LifePhases?.Cancel();
+                }
+            }
+            if (area.Driven && !area.Owned) area.Defer(CancelBody);
+            else CancelBody(area);
+            fight.Boss = state with
+            {
+                FreezeSeconds = 0,
+                FreezeStep = 0,
+                Casts = castsBeforeFreeze.Where(cast => cast.Marker == 0).ToArray(),
+            };
+            KeepTrialmaster(p, fight);
+            await ReleaseBossPause(p, instance);
+        }
+        finally { fight.Gate.Release(); }
     }
 
     async Task TickStandaloneTrialmaster(Player p)
@@ -102,17 +149,25 @@ public sealed partial class UltimatumModule
         finally { fight.Gate.Release(); }
     }
 
-    readonly object bossTetherOwner = new();
     readonly ConcurrentDictionary<(string Id, byte Level), IReadOnlyDictionary<uint, int>> bossStats = new();
 
     static int BossEffect(string name) => ClientTables.Table("GrantedEffects").First(r => r.Text("Id") == name).Index;
     IReadOnlyDictionary<uint, int> BossStats(Player p, string name, byte level) =>
         bossStats.GetOrAdd((name, level), key => GolemData.Skill(SkillsFor(p), BossEffect(key.Id), key.Level).Stats);
 
-    static IReadOnlyList<MonsterKitSkill> TrialmasterKit(Player p, MonsterCatalog.Variety variety, byte level) =>
-        (variety.GrantedEffects ?? []).Select((effect, i) => new MonsterKitSkill(effect,
-            BossKits.AttackFor(p, variety, level, effect, (ushort)(0x4000 + i)) with
-            { Effect = effect, NoContact = true }, 0)).ToArray();
+    static IReadOnlyList<MonsterKitSkill> TrialmasterKit(Player p, MonsterCatalog.Variety variety, byte level)
+    {
+        int tetherEffect = BossEffect("TrialmasterTetherSpike");
+        var nativeTether = BossKits.KitFromEffects(p, variety, level, [tetherEffect]).SingleOrDefault();
+        return (variety.GrantedEffects ?? []).Select((effect, i) =>
+        {
+            ushort skillId = (ushort)(0x4000 + i);
+            var attack = effect == tetherEffect && nativeTether is not null
+                ? nativeTether.Attack with { SkillId = skillId }
+                : BossKits.AttackFor(p, variety, level, effect, skillId) with { Effect = effect, NoContact = true };
+            return new MonsterKitSkill(effect, attack, 0);
+        }).ToArray();
+    }
 
     Task RestoreTrialmaster(Player p, TrialmasterFight fight)
     {
@@ -134,8 +189,8 @@ public sealed partial class UltimatumModule
         await RestoreTrialmaster(p, fight);
         await TickBossZones(p, fight, boss, now);
         await TickBossCasts(p, fight, boss, now);
-        state = fight.Boss!;
-        if (stopped || state.FreezeSeconds > 0) return;
+        if (stopped || fight.Boss is not { } current || current.FreezeSeconds > 0) return;
+        state = current;
         var target = BossChallengers(p, fight).Where(peer => peer.PlayerLife > 0 && !InGracePeriod(peer))
             .MinBy(peer => Distance(boss.Walk.Position(now), peer.Walk.Position(now)));
         if (target is null || fight.Trial is null
@@ -145,7 +200,8 @@ public sealed partial class UltimatumModule
             if (state.Phase == 1)
             {
                 await CastBoss(target, fight, boss, ChaosShrineCast, now);
-                boss.LifePhases.Finish(); fight.Boss = fight.Boss! with { Phase = state.Phase + 1 };
+                boss.LifePhases.Finish();
+                if (fight.Boss is { } afterShrine) fight.Boss = afterShrine with { Phase = state.Phase + 1 };
             }
             else
             {
@@ -160,7 +216,7 @@ public sealed partial class UltimatumModule
         // Rotation, spatial cadence and contact models are server calibration; skill numbers are native table data.
         string[] rotation = ["TrialmasterBossMeleeKnockback", "GATrialMasterBossCleave", "TrialMasterBossAbyssSlam",
             "GATrialMasterBossSlamShockwave", "TrialMasterBossThrowWeapon", "EASTrialMasterBossElementalMortar",
-            "TrialMasterBossOmegaProjectile", "TrialmasterTetherSpike", "MMSTrialMasterBossSpikeMortar", "TrialMasterCycloneBegin"];
+            "TrialMasterBossOmegaProjectile", "TrialmasterTetherSpike", SpikeMortarCast, "TrialMasterCycloneBegin"];
         string name = rotation[state.Turn % rotation.Length];
         var here = boss.Walk.Position(now); var aim = target.Walk.Position(now);
         bool melee = state.Turn % rotation.Length < 4;
@@ -173,28 +229,29 @@ public sealed partial class UltimatumModule
             return;
         }
         await CastBoss(target, fight, boss, name, now);
-        fight.Boss = fight.Boss! with { Turn = state.Turn + 1 };
+        if (fight.Boss is { } afterCast) fight.Boss = afterCast with { Turn = state.Turn + 1 };
     }
 
     async Task CastBoss(Player target, TrialmasterFight fight, SpawnedMonster boss, string name, double now)
     {
-        var state = fight.Boss!;
+        if (fight.Boss is not { } state) return;
         var kit = boss.Kit.Single(k => k.Effect == BossEffect(name));
         var here = boss.Walk.Position(now); var aim = target.Walk.Position(now);
         int generation = ++boss.ActionGeneration;
         boss.Walk.StopAt(now); boss.BusyUntil = now + kit.Attack.Seconds;
-        bool caster = name is "EASTrialMasterBossElementalMortar" or "TrialMasterBossOmegaProjectile" or "TrialmasterTetherSpike" or "MMSTrialMasterBossSpikeMortar";
+        bool caster = name is ElementalMortarCast or "TrialMasterBossOmegaProjectile" or "TrialmasterTetherSpike" or SpikeMortarCast;
         await SetMonsterStateAsync(target, state.Id, boss, "npctransform", 1);
         await SetMonsterStateAsync(target, state.Id, boss, "castermode", caster ? 1 : 0);
         if (name != "TrialMasterBossOmegaProjectile") _ = MonsterSwing(target, state.Id, boss, generation, use: kit.Attack);
         double contact = now + kit.Attack.Seconds * (kit.Attack.Release?.Fraction ?? .5);
         var casts = (state.Casts ?? []).ToList();
-        void Queue(string effect, double radius, double delay = 0, int x = 0, int y = 0, double width = 0) =>
-            casts.Add(new(BossEffect(effect), contact + delay, here.X, here.Y, x == 0 ? aim.X : x, y == 0 ? aim.Y : y, radius, generation, width));
+        void Queue(string effect, double radius, double delay = 0, int x = 0, int y = 0, double width = 0, int? castGeneration = null) =>
+            casts.Add(new(BossEffect(effect), contact + delay, here.X, here.Y, x == 0 ? aim.X : x, y == 0 ? aim.Y : y,
+                radius, castGeneration ?? generation, width));
         switch (name)
         {
             case ChaosShrineCast:
-                Queue(name, 0);
+                Queue(name, 0, castGeneration: 0);
                 break;
             case ElementalMortarCast:
                 foreach (string payload in ElementalMortarPayloads) Queue(payload, 10, .5);
@@ -209,10 +266,6 @@ public sealed partial class UltimatumModule
             case "GATrialMasterBossSlamShockwave": Queue(name, 55, x: here.X, y: here.Y); break;
             case "GATrialMasterBossCleave": Queue(name, 37, width: 270); break;
             case "TrialmasterBossMeleeKnockback": Queue(name, 25, width: 120); break;
-            case "TrialmasterTetherSpike" when fight.Trial is not null:
-                var tether = BossStats(target, name, fight.Level);
-                await AddBossZone(target, fight, "TetherSpike", aim, contact + tether.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d, target.Id);
-                break;
             case "TrialMasterBossThrowWeapon":
                 Queue("GATrialMasterBossGroundSpearImpact", 10, .4);
                 await AddBossZone(target, fight, "GroundSpear", aim, now + 8);
@@ -224,7 +277,7 @@ public sealed partial class UltimatumModule
                     Ailments = explosion.Ailments };
                 _ = MonsterSwing(target, state.Id, boss, generation, use: orb);
                 break;
-            case "MMSTrialMasterBossSpikeMortar":
+            case SpikeMortarCast:
                 for (int i = 0; i < 6; i++) Queue(name, 10, .5,
                     aim.X + (int)(20 * Math.Cos(i * Math.Tau / 6)), aim.Y + (int)(20 * Math.Sin(i * Math.Tau / 6)));
                 break;
@@ -232,7 +285,8 @@ public sealed partial class UltimatumModule
                 for (int i = 0; i < 8; i++) Queue("TrialmasterCyclone", 24, kit.Attack.Seconds + i * .4);
                 break;
         }
-        fight.Boss = fight.Boss! with { Next = Math.Max(now + kit.Attack.Seconds + (name == "TrialMasterCycloneBegin" ? 4 : .3),
+        if (stopped || fight.Boss is not { } latest) return;
+        fight.Boss = latest with { Next = Math.Max(now + kit.Attack.Seconds + (name == "TrialMasterCycloneBegin" ? 4 : .3),
             casts.Where(c => c.Generation == generation).Select(c => c.At + .1).DefaultIfEmpty(0).Max()), Casts = [.. casts] };
     }
 
@@ -246,10 +300,11 @@ public sealed partial class UltimatumModule
 
     async Task TickBossCasts(Player p, TrialmasterFight fight, SpawnedMonster boss, double now)
     {
-        var state = fight.Boss!;
+        if (fight.Boss is not { } state) return;
         if (state.Casts is not { Length: > 0 } casts || !casts.Any(cast => cast.At <= now)) return;
         foreach (var cast in casts.Where(c => c.At <= now))
         {
+            if (stopped || fight.Boss is null) return;
             if (cast.Generation != 0 && boss.ActionGeneration != cast.Generation) continue;
             if (cast.Marker != 0) await ImpactTimeStopMarker(p, fight, cast, now);
             string name = SkillsFor(p).EffectId(cast.Effect)!;
@@ -268,7 +323,7 @@ public sealed partial class UltimatumModule
             }
             if (name.StartsWith("MMS", StringComparison.Ordinal) && attack.Projectile is { } projectile)
             {
-                if (ElementalMortarPayloads.Contains(name))
+                if (ElementalMortarPayloads.Contains(name) || name == SpikeMortarCast)
                     projectile = ElementalMortarProjectile(SkillsFor(p), cast.Effect) ?? projectile;
                 LaunchMonsterProjectile(p, state.Id, boss, attack with { Projectile = projectile }, projectile, boss.ActionGeneration,
                     (cast.AimX, cast.AimY), sequence: boss.Sequence, releasedFrom: (cast.X, cast.Y));
@@ -288,7 +343,7 @@ public sealed partial class UltimatumModule
                 await ArenaHazards.Hit(peer, state.Id, boss, attack, At,
                     () => !stopped && (fight.Trial is null || fight.Trial.Run.Current == UltimatumRun.Stage.Fighting) && !boss.Dead);
         }
-        fight.Boss = fight.Boss! with { Casts = [.. casts.Where(c => c.At > now)] };
+        if (fight.Boss is { } latest) fight.Boss = latest with { Casts = [.. casts.Where(c => c.At > now)] };
     }
 
     internal static SkillCatalog.MonsterProjectileInfo? ElementalMortarProjectile(SkillCatalog catalog, int effect)
@@ -335,47 +390,23 @@ public sealed partial class UltimatumModule
         uint id = p.TakeObjectId();
         await SendWorldCreate(p, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(BossZonePath(kind)),
             BossZoneObject(kind, at).Blob()), "Ultimatum Trialmaster " + kind);
-        uint beam = 0;
-        if (kind == "TetherSpike" && Clients(p).FirstOrDefault(peer => peer.Id == target) is { } tethered)
-        {
-            beam = p.TakeObjectId();
-            var end = tethered.Walk.Position(AreaTime(p));
-            ushort row = checked((ushort)ClientTables.Table("MiscBeams").First(r => r.Text("Id") == "TrialmasterTether").Index);
-            await SendWorldCreate(p, beam, InstanceEntities.CreateObject(beam, InstanceEntities.ObjectTypeHash(BossArt + "TetherBeam"),
-                new BeamEffectObject(at.X, at.Y, id, end.X * BeamEffectObject.WorldPerCell,
-                    end.Y * BeamEffectObject.WorldPerCell, target, row) { TransitionState = 1 }.Blob()), "Ultimatum Trialmaster tether");
-        }
-        fight.Boss = fight.Boss! with { Zones = [.. fight.Boss!.Zones ?? [], new BossZone(id, kind, at.X, at.Y, until, target, beam, next)] };
+        if (fight.Boss is { } state)
+            fight.Boss = state with { Zones = [.. state.Zones ?? [], new BossZone(id, kind, at.X, at.Y, until, target, 0, next)] };
     }
 
     async Task TickBossZones(Player p, TrialmasterFight fight, SpawnedMonster boss, double now)
     {
-        foreach (var zone in (fight.Boss!.Zones ?? []).ToArray())
+        if (fight.Boss is not { } initial) return;
+        foreach (var zone in (initial.Zones ?? []).ToArray())
         {
+            if (stopped || fight.Boss is null) return;
             if (zone.Kind == SlamMarker)
             {
                 if (now < zone.Until) continue;
                 await RemoveTimeStopMarker(p, zone.Id);
-                fight.Boss = fight.Boss with { Zones = [.. fight.Boss.Zones!.Where(z => z.Id != zone.Id)] };
+                if (fight.Boss is { } afterMarker)
+                    fight.Boss = afterMarker with { Zones = [.. (afterMarker.Zones ?? []).Where(z => z.Id != zone.Id)] };
                 continue;
-            }
-            var target = BossChallengers(p, fight).FirstOrDefault(peer => peer.Id == zone.Target);
-            bool snapped = zone.Kind == "TetherSpike" && target is not null
-                && Distance((zone.X, zone.Y), target.Walk.Position(now)) > BossStats(p, "TrialmasterTetherSpike", fight.Level).GetValueOrDefault(Stat.WallMaximumLength);
-            if (zone.Kind == "TetherSpike" && target is not null)
-            {
-                if (snapped)
-                {
-                    var attack = BossAttack(p, boss, "TrialmasterTetherSpike", boss.Kit.Single(k => k.Effect == BossEffect("TrialmasterTetherSpike")).Attack.SkillId);
-                    await ArenaHazards.Hit(target, fight.Boss.Id, boss, attack, _ => true, () => !stopped && !boss.Dead);
-                }
-                else if (now < zone.Until)
-                {
-                    var native = BossStats(p, "TrialmasterTetherSpike", fight.Level);
-                    double distance = Distance((zone.X, zone.Y), target.Walk.Position(now));
-                    await HoldPlayerDebuff(target, bossTetherOwner, BuffRows.Find("trialmaster_tether_debuff_display"), zone.Id,
-                        distance > 25 ? new Dictionary<uint, int> { [Stat.GraspingVinesMovementSpeedPlusPctFinal] = native.GetValueOrDefault(Stat.GraspingVinesMovementSpeedPlusPctFinal) } : new Dictionary<uint, int>());
-                }
             }
             if (zone.Kind == "GroundSpear" && now < zone.Until)
             {
@@ -385,22 +416,26 @@ public sealed partial class UltimatumModule
                     var attack = BossAttack(p, boss, "GSTrialMasterBossGroundSpearNova", boss.Kit.Single(k => k.Effect == BossEffect("GSTrialMasterBossGroundSpearNova")).Attack.SkillId);
                     foreach (var peer in BossChallengers(p, fight)) await ArenaHazards.Hit(peer, fight.Boss.Id, boss, attack,
                         at => Distance(at, (zone.X, zone.Y)) <= 24, () => !stopped && !boss.Dead);
-                    fight.Boss = fight.Boss with { Zones = [.. fight.Boss.Zones!.Select(z => z.Id == zone.Id ? z with { Next = now + .5 } : z)] };
+                    if (fight.Boss is { } afterSpear)
+                        fight.Boss = afterSpear with { Zones = [.. (afterSpear.Zones ?? []).Select(z => z.Id == zone.Id ? z with { Next = now + .5 } : z)] };
                 }
             }
             if (IsBossShrine(zone.Kind) && now >= zone.Next && now < zone.Until)
                 await PulseBossShrine(p, fight, boss, zone, now);
-            if (now < zone.Until && !snapped) continue;
-            if (target is not null) await ReleasePlayerDebuff(target, bossTetherOwner);
-            fight.Boss = fight.Boss with { Zones = [.. fight.Boss.Zones!.Where(z => z.Id != zone.Id)] };
-            await SendWorldRemoval(p, zone.Id, "Ultimatum Trialmaster effect ended");
-            if (zone.Beam != 0) await SendWorldRemoval(p, zone.Beam, "Ultimatum Trialmaster tether ended");
+            if (now < zone.Until) continue;
+            if (fight.Boss is { } afterExpire)
+                fight.Boss = afterExpire with { Zones = [.. (afterExpire.Zones ?? []).Where(z => z.Id != zone.Id)] };
+            var instance = p.Instance;
+            if (!await TryRemoveSharedZone(p, instance, zone.Id, "Ultimatum Trialmaster effect ended"))
+                RemoveSharedIdsDeferred(instance.World.Area, [zone.Id], p);
+            if (zone.Beam != 0 && !await TryRemoveSharedZone(p, instance, zone.Beam, "Ultimatum Trialmaster tether ended"))
+                RemoveSharedIdsDeferred(instance.World.Area, [zone.Beam], p);
         }
     }
 
     async Task PulseBossShrine(Player p, TrialmasterFight fight, SpawnedMonster boss, BossZone zone, double now)
     {
-        var state = fight.Boss!;
+        if (fight.Boss is not { } state) return;
         var stats = BossStats(p, ChaosShrineCast, fight.Level);
         double interval = Math.Max(.1, stats.GetValueOrDefault(Stat.BaseSecondarySkillEffectDuration) / 1000d);
         int radius = stats.GetValueOrDefault(Stat.ActiveSkillBaseRadiusPlus);
@@ -411,7 +446,7 @@ public sealed partial class UltimatumModule
         var pulse = new EffectObject(at.X, at.Y, ShrinePulseArt);
         fight.Boss = state with
         {
-            Zones = [.. state.Zones!.Select(z => z.Id == zone.Id ? z with { Next = now + interval } : z),
+            Zones = [.. (state.Zones ?? []).Select(z => z.Id == zone.Id ? z with { Next = now + interval } : z),
                 new(visual, ShrinePulse, at.X, at.Y, now + .5)]
         };
         await SendWorldCreate(p, visual,
@@ -469,8 +504,7 @@ public sealed partial class UltimatumModule
     static async Task SendTimeStopPacket(Player peer, byte[] bytes, string label)
     {
         try { await SendPausedWorldPacket(peer, bytes, label); }
-        catch (IOException) when (peer.Closed) { }
-        catch (ObjectDisposedException) when (peer.Closed) { }
+        catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
     }
 
     async Task PresentTimeStopMarkers(Player p, IEnumerable<BossCast> casts)
@@ -479,10 +513,11 @@ public sealed partial class UltimatumModule
             foreach (var peer in Clients(p))
             {
                 var visible = visibleTimeStopMarkers.GetOrCreateValue(peer);
-                if (!visible.Add(cast.Marker)) continue;
+                if (!visible.TryAdd(cast.Marker, 0)) continue;
                 // Telegraphs must be written in a zero-length frame while the simulated clock is stopped.
                 float rotation = (float)Math.Atan2(cast.AimY - cast.Y, cast.AimX - cast.X);
-                await SendTimeStopPacket(peer, TimeStopMarkerPacket(cast.Marker, cast.Width == 0, cast.AimX, cast.AimY,
+                await SendTimeStopPacket(peer, TimeStopMarkerPacket(cast.Marker, cast.Width == 0,
+                    cast.MarkerX ?? cast.AimX, cast.MarkerY ?? cast.AimY,
                     rotation, peer.Connection.LockstepClient), "Trialmaster time-stop telegraph");
             }
     }
@@ -493,26 +528,26 @@ public sealed partial class UltimatumModule
         byte component = checked((byte)QuestObject.TransitionableIndex(BossZoneComponents(kind)));
         foreach (var peer in Clients(p))
         {
-            if (!visibleTimeStopMarkers.GetOrCreateValue(peer).Contains(cast.Marker)) continue;
+            if (!visibleTimeStopMarkers.GetOrCreateValue(peer).ContainsKey(cast.Marker)) continue;
             await SendTimeStopPacket(peer, InstanceEntities.TransitionableUpdate(cast.Marker, component, 2),
                 "Trialmaster time-stop impact");
         }
         if (kind == ProjectileMarker)
         {
             // The projectile marker's native transition deletes the marker before the projectile takes over.
-            foreach (var peer in Clients(p)) visibleTimeStopMarkers.GetOrCreateValue(peer).Remove(cast.Marker);
+            foreach (var peer in Clients(p)) visibleTimeStopMarkers.GetOrCreateValue(peer).TryRemove(cast.Marker, out _);
         }
-        else
-            fight.Boss = fight.Boss! with
+        else if (fight.Boss is { } latest)
+            fight.Boss = latest with
             {
-                Zones = [.. fight.Boss!.Zones ?? [], new(cast.Marker, SlamMarker, cast.AimX, cast.AimY, now + .5)]
+                Zones = [.. latest.Zones ?? [], new(cast.Marker, SlamMarker, cast.MarkerX ?? cast.AimX, cast.MarkerY ?? cast.AimY, now + .5)]
             };
     }
 
     async Task RemoveTimeStopMarker(Player p, uint id)
     {
         foreach (var peer in Clients(p))
-            if (visibleTimeStopMarkers.GetOrCreateValue(peer).Remove(id))
+            if (visibleTimeStopMarkers.GetOrCreateValue(peer).TryRemove(id, out _))
                 await SendTimeStopPacket(peer, InstanceProtocol.RemoveObject(id), "Trialmaster time-stop marker ends");
     }
 
@@ -522,7 +557,7 @@ public sealed partial class UltimatumModule
         long tick = System.Diagnostics.Stopwatch.GetTimestamp();
         double remaining = Math.Max(0, state.FreezeSeconds - System.Diagnostics.Stopwatch.GetElapsedTime(fight.BossTick, tick).TotalSeconds);
         fight.BossTick = tick;
-        var target = BossChallengers(p, fight).FirstOrDefault(peer => peer.PlayerLife > 0);
+        var target = BossChallengers(p, fight).FirstOrDefault(peer => peer.PlayerLife > 0 && !InGracePeriod(peer));
         if (target is null)
         {
             if (fight.Trial is null)
@@ -538,9 +573,9 @@ public sealed partial class UltimatumModule
                     Casts = castsBeforeFreeze.Where(cast => cast.Marker == 0).ToArray(),
                 };
                 KeepTrialmaster(p, fight);
-                await SetModulePause(p, bossPause, false);
+                await ReleaseBossPause(p, p.Instance);
             }
-            else await ClearTrialmaster(p, fight);
+            else await ClearTrialmaster(p, fight, deferSharedRemovals: true);
             return;
         }
         int step = Math.Min(3, 1 + (int)((6 - remaining) / 2));
@@ -555,15 +590,16 @@ public sealed partial class UltimatumModule
             var aim = target.Walk.Position(AreaTime(p));
             var markerAt = spell ? aim : p.Layout.Near(((here.X + aim.X) / 2, (here.Y + aim.Y) / 2));
             boss.Walk.Teleport(here.X, here.Y, AreaTime(p));
+            ushort sequence = boss.NextSequence();
             foreach (var peer in Clients(p))
             {
                 await SendTimeStopPacket(peer, InstanceProtocol.Teleport(state.Id, here.X, here.Y), "Trialmaster frozen teleport");
                 await SendTimeStopPacket(peer, InstanceProtocol.ActionStarted(state.Id, here.X, here.Y, aim.X, aim.Y,
-                    entry.Attack.SkillId, boss.NextSequence(), p.MonsterOrderFlags), "Trialmaster frozen attack");
+                    entry.Attack.SkillId, sequence, peer.MonsterOrderFlags), "Trialmaster frozen attack");
             }
             casts.Add(new(BossEffect(spell ? "TrialMasterBossOmegaProjectile" : "GATrialMasterBossSlamShockwave"),
-                AreaTime(p) + 1 + i * .6, here.X, here.Y, markerAt.X, markerAt.Y, spell ? 10 : 55,
-                Width: spell ? 0 : 60, Marker: p.TakeObjectId()));
+                AreaTime(p) + 1 + i * .6, here.X, here.Y, aim.X, aim.Y, spell ? 10 : 55,
+                Width: spell ? 0 : 60, Marker: p.TakeObjectId(), MarkerX: markerAt.X, MarkerY: markerAt.Y));
         }
         if (stopped) return;
         fight.Boss = state with { FreezeSeconds = remaining, FreezeStep = step, Casts = [.. casts] };
@@ -576,61 +612,114 @@ public sealed partial class UltimatumModule
                 {
                     boss.DamageImmune = false;
                     boss.LifePhases?.Finish();
-                    fight.Boss = fight.Boss! with { Phase = state.Phase + 1, Next = AreaTime(p) + 3 };
+                    if (fight.Boss is { } latest) fight.Boss = latest with { Phase = state.Phase + 1, Next = AreaTime(p) + 3 };
                 }
                 KeepTrialmaster(p, fight);
-                if (remaining <= 0) await SetModulePause(p, bossPause, false);
+                if (remaining <= 0) await ReleaseBossPause(p, p.Instance);
             }
         }
     }
 
-    async Task StopTrialmaster(InstanceState instance, TrialmasterFight fight)
+    async Task ReleaseBossPause(Player p, InstanceState instance)
     {
-        await fight.Gate.WaitAsync();
+        if (LiveAreaPlayer(p, instance) is { } live)
+            await SetModulePause(live, bossPause, false);
+        else if (ReferenceEquals(p.Instance, instance))
+            await SetModulePause(p, bossPause, false);
+        else
+            instance.World.SetModulePauseHold(bossPause, false);
+    }
+
+    static void RemoveSharedZonesDeferred(GameArea area, IReadOnlyList<BossZone>? zones, Player? actor = null)
+    {
+        if (zones is not { Count: > 0 }) return;
+        List<uint>? ids = null;
+        foreach (var zone in zones)
+        {
+            if (zone.Kind == SlamMarker) continue;
+            (ids ??= []).Add(zone.Id);
+            if (zone.Beam != 0) ids.Add(zone.Beam);
+        }
+        if (ids is not null) RemoveSharedIdsDeferred(area, ids, actor);
+    }
+
+    static void RemoveSharedIdsDeferred(GameArea area, IReadOnlyList<uint> ids, Player? actor = null)
+    {
+        if (ids.Count == 0) return;
+        void Clear(GameArea world)
+        {
+            foreach (uint id in ids)
+                world.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id), "Ultimatum Trialmaster ended");
+        }
+        if (!area.Driven || area.Owned)
+        {
+            Clear(area);
+            return;
+        }
+        if (actor is not null)
+            foreach (uint id in ids)
+                area.Objects.RecordDirect(id, InstanceProtocol.RemoveObject(id), AreaDelta.Kind.Remove, actor, "Ultimatum Trialmaster ended");
+        area.Defer(Clear);
+    }
+
+    static async Task<bool> TryRemoveSharedZone(Player preferred, InstanceState instance, uint id, string label)
+    {
+        if (!instance.World.Clock.IsRunning || LiveAreaPlayer(preferred, instance) is not { } live)
+            return false;
+        try { await SendWorldRemoval(live, id, label); }
+        catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
+        return !instance.World.Area.Objects.Has(id);
+    }
+
+    void StopTrialmaster(InstanceState instance, TrialmasterFight fight)
+    {
+        var state = Interlocked.Exchange(ref fight.Boss, null);
+        instance.World.SetModulePauseHold(bossPause, false);
+        var peer = InGame.Keys.FirstOrDefault(p => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance));
+        List<uint>? markers = null;
+        if (state is not null)
+        {
+            if (instance.World.Area.Monsters.TryGetValue(state.Id, out var body))
+            {
+                body.DamageImmune = false;
+                body.LifePhases?.Cancel();
+            }
+            if (peer is not null)
+            {
+                foreach (var cast in state.Casts ?? [])
+                    if (cast.Marker != 0) (markers ??= []).Add(cast.Marker);
+                foreach (var zone in state.Zones ?? [])
+                    if (zone.Kind == SlamMarker) (markers ??= []).Add(zone.Id);
+            }
+            RemoveSharedZonesDeferred(instance.World.Area, state.Zones, peer);
+        }
+        if (peer is not null) _ = FinishStopTrialmaster(peer, instance, markers);
+    }
+
+    async Task FinishStopTrialmaster(Player peer, InstanceState instance, List<uint>? markers)
+    {
         try
         {
-            if (InGame.Keys.FirstOrDefault(p => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance)) is { } peer)
-            {
-                await ClearTrialmaster(peer, fight);
-            }
-            else if (fight.Boss is { } state)
-            {
-                var area = instance.World.Area;
-                void Clear(GameArea world)
-                {
-                    if (world.Monsters.TryGetValue(state.Id, out var boss))
-                    {
-                        boss.DamageImmune = false;
-                        boss.LifePhases?.Cancel();
-                    }
-                    foreach (var zone in state.Zones ?? [])
-                    {
-                        if (zone.Kind == SlamMarker) continue;
-                        world.Delta.RemoveSharedObject(zone.Id, InstanceProtocol.RemoveObject(zone.Id));
-                        if (zone.Beam != 0) world.Delta.RemoveSharedObject(zone.Beam, InstanceProtocol.RemoveObject(zone.Beam));
-                    }
-                }
-                if (area.Driven && !area.Owned) area.Defer(Clear);
-                else Clear(area);
-            }
+            if (markers is not null)
+                foreach (uint id in markers)
+                    await RemoveTimeStopMarker(peer, id);
         }
         finally
         {
-            instance.World.SetModulePauseHold(bossPause, false);
-            fight.Gate.Release();
+            await ReleaseBossPause(peer, instance);
         }
     }
 
-    async Task ClearTrialmaster(Player p, TrialmasterFight fight)
+    async Task ClearTrialmaster(Player p, TrialmasterFight fight, bool deferSharedRemovals = false)
     {
         var instance = p.Instance;
-        var state = fight.Boss;
-        fight.Boss = null;
+        var state = Interlocked.Exchange(ref fight.Boss, null);
         if (state is not null && instance.World.Area.Monsters.TryGetValue(state.Id, out var body))
         {
             body.DamageImmune = false;
             body.LifePhases?.Cancel();
         }
+        bool pauseReleased = false;
         try
         {
             if (state is not null)
@@ -638,31 +727,35 @@ public sealed partial class UltimatumModule
                 foreach (var cast in state.Casts ?? [])
                     if (cast.Marker != 0) await RemoveTimeStopMarker(p, cast.Marker);
                 foreach (var zone in state.Zones ?? [])
+                    if (zone.Kind == SlamMarker) await RemoveTimeStopMarker(p, zone.Id);
+            }
+            await ReleaseBossPause(p, instance);
+            pauseReleased = true;
+            if (state?.Zones is { Length: > 0 } zones)
+            {
+                if (deferSharedRemovals || !instance.World.Clock.IsRunning || p.Paused || LiveAreaPlayer(p, instance) is null)
                 {
-                    if (zone.Kind == SlamMarker)
+                    RemoveSharedZonesDeferred(instance.World.Area, zones, p);
+                }
+                else
+                {
+                    var area = instance.World.Area;
+                    List<uint>? leftovers = null;
+                    foreach (var zone in zones)
                     {
-                        await RemoveTimeStopMarker(p, zone.Id);
-                        continue;
+                        if (zone.Kind == SlamMarker) continue;
+                        if (!await TryRemoveSharedZone(p, instance, zone.Id, "Ultimatum Trialmaster ended"))
+                            (leftovers ??= []).Add(zone.Id);
+                        if (zone.Beam != 0 && !await TryRemoveSharedZone(p, instance, zone.Beam, "Ultimatum Trialmaster tether ended"))
+                            (leftovers ??= []).Add(zone.Beam);
                     }
-                    await SendWorldRemoval(p, zone.Id, "Ultimatum Trialmaster ended");
-                    if (zone.Beam != 0) await SendWorldRemoval(p, zone.Beam, "Ultimatum Trialmaster tether ended");
+                    if (leftovers is not null) RemoveSharedIdsDeferred(area, leftovers, p);
                 }
             }
         }
         finally
         {
-            var peers = instance.PlayersExcept(0).Where(peer => !peer.Closed && !peer.LeavingArea).ToArray();
-            if (peers.Length == 0 && !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance)) peers = [p];
-            try
-            {
-                await Task.WhenAll(peers.Select(peer => ReleasePlayerDebuff(peer, bossTetherOwner)));
-            }
-            finally
-            {
-                var remaining = peers.FirstOrDefault(peer => !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Instance, instance));
-                if (remaining is not null) await SetModulePause(remaining, bossPause, false);
-                else instance.World.SetModulePauseHold(bossPause, false);
-            }
+            if (!pauseReleased) await ReleaseBossPause(p, instance);
         }
     }
 }
