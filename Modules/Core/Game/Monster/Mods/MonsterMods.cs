@@ -921,7 +921,7 @@ public static partial class Game
                 frostBomb = null;
             }
             double blightReduction = 1 - BlightRegenerationFactor(m, from, now);
-            int nearbyPct = nearbyRegeneration?.Invoke(m) ?? 0;
+            int nearbyPct = DarkReaperRegenerationTaken(m, nearbyRegeneration?.Invoke(m) ?? 0);
             if (perSecond > 0)
                 recovery = perSecond * Integrate(static (first, last) => Math.Max(0, last - first));
             if (rejuvenation is { } pulse)

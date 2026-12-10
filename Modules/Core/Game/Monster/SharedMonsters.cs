@@ -135,6 +135,7 @@ public static partial class Game
     // At disconnect: this player's minions leave the instance with them.
     public static void RemoveLeavingMinionsLocked(Player left)
     {
+        ClearSpectreOnslaught(left);
         foreach (uint id in left.MinionOrigins.Keys)
         {
             if (OwnedFighter(left, id) is { } fighter)
@@ -142,6 +143,7 @@ public static partial class Game
                 ClearItemHarbingerLocked(left, fighter);
                 ClearEffigyHexesLocked(fighter);
                 ClearSkitterAuraLocked(fighter);
+                ClearSpectreSpecialAuras(left, fighter);
                 ClearSharedMinionAuras(left, id);
             }
             left.Instance.World.Area.Monsters.Remove(id);
