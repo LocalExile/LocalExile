@@ -1484,6 +1484,15 @@ public static partial class Game
             if (itemClass == "Quiver" && ItemModStats.LocalValue(item, catalog.Mods, lightningPerIntelligence) is int coefficient and not 0)
                 sources[lightningPerIntelligence] = ActorScale.Add(lightningPerIntelligence,
                     sources.GetValueOrDefault(lightningPerIntelligence), coefficient);
+            if (itemClass == "Helmet")
+            {
+                if (ItemModStats.LocalValue(item, catalog.Mods, Stat.MinimumLightningDamageToReturnOnBlock) is int blockMin and > 0)
+                    sources[Stat.MinimumLightningDamageToReturnOnBlock] = ActorScale.Add(Stat.MinimumLightningDamageToReturnOnBlock,
+                        sources.GetValueOrDefault(Stat.MinimumLightningDamageToReturnOnBlock), blockMin);
+                if (ItemModStats.LocalValue(item, catalog.Mods, Stat.MaximumLightningDamageToReturnOnBlock) is int blockMax and > 0)
+                    sources[Stat.MaximumLightningDamageToReturnOnBlock] = ActorScale.Add(Stat.MaximumLightningDamageToReturnOnBlock,
+                        sources.GetValueOrDefault(Stat.MaximumLightningDamageToReturnOnBlock), blockMax);
+            }
             if (itemClass != "Ring") continue;
             ringSpeed *= Math.Max(.01, 1 + ItemModStats.LocalValue(item, catalog.Mods, Stat.LocalRingAttackSpeedPlusPctFinal) / 100d);
             ringBurning *= Math.Max(0, 1 + ItemModStats.LocalValue(item, catalog.Mods, Stat.LocalRingBurningDamagePlusPctFinal) / 100d);
@@ -1500,6 +1509,7 @@ public static partial class Game
         AttributeOffenceSources.Apply(sources, Stats,
             finalAttributes.Strength, finalAttributes.Dexterity, finalAttributes.Intelligence, LeagueFor(player));
         AttributeDefenceSources.Apply(sources, Stats, finalAttributes.Strength);
+        ApplyStrengthThresholdElementalResistance(sources, finalAttributes.Strength);
         ApplyEldritchCombatSourceBonuses(sources, finalAttributes.Strength, finalAttributes.Dexterity, conditionFlags);
         int damageStrDivisor = sources.GetValueOrDefault(Stat.DamagePlus1PctPerXStrengthWhenInMainHand) != 0
             && equipment.FirstOrDefault(e => e.Row == PlayerInventories.Weapon1
@@ -2349,6 +2359,7 @@ public static partial class Game
                 LightningResistance = ActorScale.Saturate(bonus.LightningResistance + toLightning),
             };
         }
+        bonus = ApplyLoreweaveMaxResistanceBonus(bonus, sources);
         bonus = ResistanceOvercap.Applied(bonus, resistanceSources, ResistancePenalty(player), Stats);
         var classInfo = SkillsFor(player).ClassFor(player.Character.ClassRow);
         int areaAccuracy = map?.Get(Stat.MapPlayerAccuracyRatingPlusPctFinal) ?? 0;

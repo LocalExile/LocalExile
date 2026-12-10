@@ -533,6 +533,16 @@ public static class ExpeditionTables
     public static IReadOnlyDictionary<string, FactionVoice> FactionVoices { get; private set; } =
         new Dictionary<string, FactionVoice>(StringComparer.Ordinal);
 
+    /// <summary>What meeting a faction's leader in an encounter records [data]: the faction's league quest flag
+    /// (ExpeditionFactions <c>__col3</c>: 1093 Gwennen, 1094 Tujen, 1095 Rog, 1092 Dannig), the same id HideoutNPCs
+    /// <c>__col6</c> gates the leader's hideout NPC by, and the leader's QuestFlags row (ExpeditionNPCs <c>__col5</c>:
+    /// Met-Gwennen, Met-Tujen, Met-Rog, Met-Dannig), which the other leaders' dialogue about them needs.</summary>
+    public sealed record FactionMeeting(int? LeagueFlag, string? MetFlag);
+
+    /// <summary>The <see cref="FactionMeeting"/> of each faction, keyed by <c>ExpeditionFactions.Id</c>.</summary>
+    public static IReadOnlyDictionary<string, FactionMeeting> Meetings { get; private set; } =
+        new Dictionary<string, FactionMeeting>(StringComparer.Ordinal);
+
     /// <summary>The WorldAreas Id of an area's HASH16 (what a new instance's request names), null for none.</summary>
     public static string? AreaId(ushort hash) => AreaIds.GetValueOrDefault(hash);
 
@@ -724,6 +734,28 @@ public static class ExpeditionTables
         FaridunPacks = [.. packs.Where(p =>
             p.Id.StartsWith("expedition-faridun-", StringComparison.Ordinal) && p.Members.Count > 0 && p.MaxCount > 0)];
         FactionVoices = BuildFactionVoices();
+        Meetings = BuildMeetings();
+    }
+
+    static Dictionary<string, FactionMeeting> BuildMeetings()
+    {
+        var questFlags = ClientTables.TableOrEmpty("QuestFlags");
+        var npcs = ClientTables.TableOrEmpty("ExpeditionNPCs");
+        var result = new Dictionary<string, FactionMeeting>(StringComparer.Ordinal);
+        foreach (var faction in ClientTables.TableOrEmpty("ExpeditionFactions"))
+        {
+            if (faction.TextOrNull("Id") is not { Length: > 0 } id) continue;
+            int? leagueFlag = faction.IntOrNull("__col3") is int lf and > 1 and <= Quests.League.Count ? lf : null;
+            string? metFlag = null;
+            foreach (var npc in npcs)
+                if (npc.IntOrNull("Faction") == faction.Index && npc.IntOrNull("__col5") is int row)
+                {
+                    metFlag = questFlags.Row(row)?.TextOrNull("Id");
+                    break;
+                }
+            if (leagueFlag is not null || metFlag is not null) result[id] = new(leagueFlag, metFlag);
+        }
+        return result;
     }
 
     static Dictionary<string, FactionVoice> BuildFactionVoices()

@@ -8,13 +8,21 @@ public static class ArcaneMight
     public const uint Retaliation = Stat.AdditiveSpellDamageModifiersApplyToRetaliationAttackDamageAtPctValue;
     public const uint Skill = Stat.ActiveSkillAdditiveSpellDamageModifiersApplyToAttackDamageAtPctValue;
 
+    static readonly string[] s_arcaneMightRatioPctInputs = ["basic", "fixed150", "ratio", "skill", "wand", "wielding_wand", "retal", "retaliation"];
+    static readonly string[] s_arcaneMightAttackIncreaseInputs = ["ratio", "spell_inc", "str_bonus", "include_iw", "strong_casting"];
+
     public static int RatioPercent(Func<uint, int> get, bool wieldingWand = false, bool retaliation = false)
     {
-        int ratio = Math.Max(get(Basic) != 0 ? 100 : 0, get(Fixed150) != 0 ? 150 : 0);
-        ratio = Math.Max(ratio, Math.Max(get(Ratio), get(Skill)));
-        if (wieldingWand) ratio = Math.Max(ratio, get(Wand));
-        if (retaliation) ratio = Math.Max(ratio, get(Retaliation));
-        return ratio;
+        int wand = wieldingWand ? get(Wand) : 0;
+        int retal = retaliation ? get(Retaliation) : 0;
+        int basic = get(Basic), fixed150 = get(Fixed150), r = get(Ratio), s = get(Skill);
+        int ratio = Math.Max(basic != 0 ? 100 : 0, fixed150 != 0 ? 150 : 0);
+        ratio = Math.Max(ratio, Math.Max(r, s));
+        if (wieldingWand) ratio = Math.Max(ratio, wand);
+        if (retaliation) ratio = Math.Max(ratio, retal);
+        return !Quantities.HasOverrides ? ratio
+            : (int)Math.Clamp(Math.Round(Quantities.OfDouble("arcane_might_ratio_pct", ratio, s_arcaneMightRatioPctInputs,
+                [basic, fixed150, r, s, wand, wieldingWand ? 1 : 0, retal, retaliation ? 1 : 0])), int.MinValue, int.MaxValue);
     }
 
     public static double Increase(Func<uint, int> get, bool wieldingWand = false, bool retaliation = false) =>
@@ -27,9 +35,13 @@ public static class ArcaneMight
         // Choose the ratio before multiplying: reductions must use the strongest grant too.
         // Iron Will (StrongCasting): Strength's damage bonus is a Spell Damage increase, so Arcane Might transfers it
         // to eligible attacks unless Strength's inherent bonus already applies directly to that damage portion.
-        double spellIncrease = get(Stat.SpellDamagePlusPct)
-            + (includeIronWill && get(Stat.StrongCasting) != 0 ? DamageStats.StrengthDamageBonus(get) : 0);
-        return spellIncrease * (ratio / 100.0);
+        int spell = get(Stat.SpellDamagePlusPct);
+        int strongCasting = includeIronWill ? get(Stat.StrongCasting) : 0;
+        double strBonus = includeIronWill && strongCasting != 0 ? DamageStats.StrengthDamageBonus(get) : 0;
+        double code = (spell + strBonus) * (ratio / 100.0);
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("arcane_might_attack_increase", code, s_arcaneMightAttackIncreaseInputs,
+                [ratio, spell, strBonus, includeIronWill ? 1 : 0, strongCasting]);
     }
 
     public static double Increase(IReadOnlyDictionary<uint, int>? stats, bool wieldingWand = false, bool retaliation = false) =>

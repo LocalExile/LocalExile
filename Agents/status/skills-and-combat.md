@@ -31,6 +31,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Decay, Contagion, Essence Drain, damage auras and the ground from Caustic Arrow, Cold Snap, Creeping Frost, Vortex,
   Flame Dash and Desecrate. Damaging Toxic Rain pods, Plague Bearer infection, Corrupting Fever stacks, Bane,
   Soulrend and Pestilent Strike also participate.
+- Faminebind deals nearby chaos damage while equipped, without applying a monster display buff.
 - Decay applies from supported hits and deals chaos damage over time for eight seconds. Repeated hits refresh it.
 - Innervate grants timed global added lightning damage when a supported hit kills a shocked enemy.
 - The Sentinel's shield modifier doubles hits from compatible triggered socketed skills. Triple damage takes precedence.
@@ -197,12 +198,14 @@ Part of [Status](../Status.md); what to build next in this area is in
   Dex evasion ceiling, RT/PT crit bans, dual-wield crit/reach, post-hit Melee Splash, and 33 ms cooldowns apply.
   Weapon swaps guard 250 ms cooldown, keep Vaal souls/min charges, and clear curses; MoM bleed and EB align.
   Hexproof hexes use zero effect with shared curse slots; SkillDotMore, exposure, blockable reflect, and totems run.
-- Opt-in compiled quantity formulas (`Formula`, `Quantities`, `fx_quantities`) preserve retail C# defaults under
-  `formula = 'code'` and allow league-scoped runtime overrides with `float32`, IEEE-754 double division, and bounded
-  parser depth (28 live-wired formulas verified against C# parity and Gateway tests).
+- Opt-in compiled quantity formulas (`Formula`, `Quantities`, `CoreQuantities`, `fx_quantities`) preserve retail C#
+  defaults under `formula = 'code'` and allow league-scoped runtime and `ModFxData` JSON overrides with `float32`,
+  `cbrt`, IEEE-754 double division, and bounded parser depth (435 live-wired formulas across Core, Player, Combat,
+  Monsters, Items, Flasks, Skills, and Game modules).
 - Audited modifier tables (`fx_modifiers`, `fx_aliases`, `fx_per_attribute`, `fx_item_local`, `fx_aura_effects`) and
   league-scoped overlays drive conditional stats, charge scaling, aura effects, aliases, per-attribute stats,
-  slot-gated item local stats and area modifiers (verified against world.db and Gateway tests).
+  slot-gated item local stats, area modifiers, and projected bundle `fx_rules` (`Bundles.ResolveBundleRules`,
+  `MonsterRules` / `Grants` / `AreaGrants` with `include_rules` guard; verified against world.db and Gateway tests).
 - Warden shocks, failed freezes and ignite replacement now use their own ailment rules. See the combat roadmap.
 - Surveillance increases damage taken around each living totem. Replacing or moving a totem updates its own affected area.
 
@@ -322,6 +325,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   path toward enemies before casting when the spell needs a closer or clear position.
 - Held summon casts each raise their minion: the next cast or a walk does not cancel a cast whose mana was paid.
 - Animated summons keep object targets, and Vaal sentinel skills accept valid owned targets.
+- Lockstep corpse raises keep the selected corpse through the cast acknowledgement and held retargeting. Animated
+  summons use unique and transferred item art. Smiting Guardians publish their impact and Lockstep action end.
 - Righteous Fire's enemy burn with linked supports, plus spell damage scaling for Arcane Devotion.
   Docs: [11](../docs/protocol/11-skills.md) §12.
 - Vaal Righteous Fire spends souls and sacrifices Energy Shield before Life, with an independent timed burn and
@@ -658,7 +663,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Pact casts grant timed Afflictions. Unholy Accomplice grants Boons in their place and improves Pact casting and
   recovery speed. K'Tash empowers the next damaging Vaal spell, reducing its soul gain prevention and refunding its
   spent souls. Lycia empowers the next three hand-cast channelling spells and triggers Heaven's Scourge during the
-  channel and again on release.
+  channel and again on release; the skill panel shows its more damage while it lasts.
 - Beidat empowers eligible non-Vaal, non-Brand hand-cast spells with radial projectiles, spiral areas or additional
   beam chains and increases the corresponding hit and ailment damage.
 - Bow and wand attack gems without a projectile row (Frenzy, Puncture, Power Siphon) fire the held weapon's

@@ -202,6 +202,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   He swings `DominusLightningSlam` (bond, mark and souls effects are skipped, and his Chilling Bond raises no
   generic totem: #1952); a far boss is created asleep and woken when the player comes near. Code:
   `MavenNucleus.CombatEffect`, `MonsterTotemOf`, `SpawnMonster`.
+  Blood Rain's Corrupted Blood clears on flask cleanse and respects the resulting protection window.
   Docs: [11](../docs/protocol/11-skills.md) §6.
 
 ## Partly working

@@ -9,6 +9,8 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    static readonly string[] s_deadeyeFarShotMultiplierInputs = ["distance", "max_pct"];
+
     /// <summary>Fills this type's game data at startup (the world loader, before the Gateway listens).</summary>
     public static void LoadProjectilesData()
     {
@@ -1301,9 +1303,12 @@ public static partial class Game
             double elementalMore = shot.DamageMorePerElementalAilment == 0 ? 1
                 : ElementalHitDamageMore(shot.DamageMorePerElementalAilment, ElementalHitAilmentsOn(target, at));
             // Deadeye Far Shot: "up to X% more Damage with Hits and Ailments" as the projectile travels farther.
-            double deadeyeFarShotMore = player.GetValueOrDefault(Stat.DeadeyeProjectileDamagePlusPctFinalMaxAsDistanceTravelledIncreases)
-                is int deadeyeFarShot and > 0
+            int deadeyeFarShot = player.GetValueOrDefault(Stat.DeadeyeProjectileDamagePlusPctFinalMaxAsDistanceTravelledIncreases);
+            double deadeyeFarShotMore = deadeyeFarShot > 0
                 ? 1 + (deadeyeFarShot / 100.0) * Math.Clamp((contact.Projectile.Distance - 35.0) / 35.0, 0.0, 1.0) : 1;
+            if (Quantities.HasOverrides)
+                deadeyeFarShotMore = Quantities.OfDouble("deadeye_far_shot_multiplier", deadeyeFarShotMore,
+                    s_deadeyeFarShotMultiplierInputs, [contact.Projectile.Distance, deadeyeFarShot]);
             double ailmentMore = chainsMore * returnMore * elementalMore * deadeyeFarShotMore * (!exertedAttack ? 1
                 : ExertedAttackMore(shot.SkillStats, shot.IntimidatingCryExerted, shot.OtherWarcryExertions, shot.RallyingDamage,
                     player, ambush: shot.CriticalRoll?.AmbushExerted == true));

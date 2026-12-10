@@ -430,6 +430,12 @@ public static partial class Game
         if (m.ActionGeneration != timing.Generation || now >= m.BusyUntil)
         {
             GolemActionClocks.Remove(g);
+            // Lockstep needs the end of the guardian's Smite before it can play the next movement or attack.
+            if (m.ActionGeneration == timing.Generation && !m.Dead && m.Life > 0
+                && g.Definition.Id == "AnimateGuardianAltX"
+                && (player.Connection.LockstepClient || player.Frames.Players().Any(p => p.Connection.LockstepClient)))
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), "guardian Smite ended",
+                    g.Id, m, Action: timing.Generation, WorldId: g.Id));
             return;
         }
         if (timing.LastIcePatch is { } last)
@@ -1183,11 +1189,6 @@ public static partial class Game
                 && RandomRolls.Chance(GolemStat(g.Own, Stat.VoidSpawnWitheredOnHitChancePct), 100, random))
                 ApplyWitherStacksLocked(target, 1, WitherDurationSeconds(
                     GolemStat(g.Own, Stat.VoidSpawnWitheredBaseDurationMs) / 1000d, Golem), Golem, now, source: null, random);
-            if (RandomRolls.Chance(Golem(Stat.CoverInAshOnHitPct), 100, random))
-            {
-                target.CoveredInAshUntil = Math.Max(target.CoveredInAshUntil, now + HitDebuffSeconds);
-                target.PresentationChanged?.Invoke();
-            }
             if (Golem(Stat.CoverInFrostOnHitPct) is > 0 and var frostChance && RandomRolls.Chance(frostChance, 100, random))
             {
                 target.CoveredInFrostUntil = Math.Max(target.CoveredInFrostUntil, now + HitDebuffSeconds / target.RecipientDebuffRate);

@@ -694,15 +694,20 @@ public static partial class Game
             mods = mods with { Effects = mods.Effects.Combine(spawnStats) };
         // Additional encounter scaling composes with rolled rarity and map effects.
         if (extraMods is not null) mods = mods with { Effects = mods.Effects.Plus(extraMods.Effects) };
-        if (!friendly && MapModsOf(player) is { } mapMods && !HasAppliedSource(mods.AppliedSources, "MapMods"))
+        if (!friendly && MapModsOf(player) is { } mapMods)
         {
-            var mapEffects = mods.Effects;
-            if (MapMonsterEffects(mapMods, LeagueFor(player)) is { Count: > 0 } mapStats)
-                mapEffects = mapEffects.Combine(mapStats);
-            // "Monsters are Immune to a random Status Ailment or Stun" (Maelstrom of Chaos): one each, picked at its spawn.
-            if (mapMods.Get(Stat.MapMonstersImmuneToARandomStatusAilmentOrStun) > 0)
-                mapEffects = mapEffects.Combine(RandomImmunityEffects[Random.Shared.Next(RandomImmunityEffects.Length)]);
-            mods = mods with { Effects = mapEffects, AppliedSources = [.. mods.AppliedSources, "MapMods"] };
+            var mapLeague = LeagueFor(player);
+            if (!HasAppliedSource(mods.AppliedSources, "MapMods"))
+            {
+                var mapEffects = mods.Effects;
+                if (MapMonsterEffects(mapMods, mapLeague) is { Count: > 0 } mapStats)
+                    mapEffects = mapEffects.Combine(mapStats);
+                // "Monsters are Immune to a random Status Ailment or Stun" (Maelstrom of Chaos): one each, picked at its spawn.
+                if (mapMods.Get(Stat.MapMonstersImmuneToARandomStatusAilmentOrStun) > 0)
+                    mapEffects = mapEffects.Combine(RandomImmunityEffects[Random.Shared.Next(RandomImmunityEffects.Length)]);
+                mods = mods with { Effects = mapEffects, AppliedSources = [.. mods.AppliedSources, "MapMods"] };
+            }
+            RegisterAreaMapMods(player.Area, mapMods, mapLeague);
         }
         // Full life: the client derives the base from the level (MonsterCatalog.BaseLife); the mods' maximum goes on its Stats.
         // A unique map boss also has the map's and the map-boss table's life and damage increases (MonsterMapBossDifficulty
@@ -1250,6 +1255,8 @@ public static partial class Game
         int areaLevel = plan.Area.AreaLevel;
         if (MapRunOf(player) is { Area.Level: > 0 } run)
             areaLevel = run.Area.Level;
+        else if (LabyrinthDay.LevelOf(layout.Id, player.Seed) is > 0 and var labyrinthLevel)
+            areaLevel = labyrinthLevel;
         byte level = (byte)Math.Clamp(areaLevel, 1, 100);
         // Only the ones near the player are created now; the rest are the instance's held-back monsters and are created
         // when a player comes near (HeldBackAt).
@@ -3904,12 +3911,21 @@ public static partial class Game
         {
             TriggerGloveEnchantsWhenHitLocked(player, now, id, incomingCritical: monsterCritical);
             TriggerItemElementalWhenHitLocked(player, now, id);
-            if (blocked) TriggerShieldShatterOnBlockLocked(player, now);
+            if (blocked)
+            {
+                TriggerShieldShatterOnBlockLocked(player, now);
+                if (attackHit) ApplyLightningReturnOnBlockLocked(player, id, m, stats, now);
+                CreateTarGroundOnBlockLocked(player, stats, now);
+            }
         }
         // Retail PoE melee thorns (*_damage_to_return_to_melee_attacker): reflected flat damage to melee attackers on hit,
         // including blocked hits; mitigated by monster PDR/resistances; cannot crit/leech/inflict ailments/re-reflect.
         if (attackHit && !a.Ranged && !projectile)
+        {
             ApplyMeleeThornsToMonsterLocked(player, id, m, stats, now);
+            if (physicalDamage > 0)
+                ApplyMeleePhysicalReflectToAttackerLocked(player, id, m, physicalDamage, stats, now);
+        }
         bool spirit = m.Rarity == MonsterRarity.Unique
             && SpiritChieftainsWhenHitLocked(player, stats, blocked, monsterCritical, Math.Max(0, lifeBefore - player.PlayerLife));
         PlayerRecoveryIntent? recovery = null;

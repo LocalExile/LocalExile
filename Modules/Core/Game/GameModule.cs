@@ -519,6 +519,9 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.AreaGenerated.Add(id, CharacterVoiceLines.OnAreaGenerated);
         GameEvents.Kill.Add(id, CharacterVoiceLines.OnKill);
         GameEvents.AreaHeader.Add(id, player => new AreaHeader(null, Rules.ActiveAchievementSets(player)));
+        // A Labyrinth run opened with a bonus offering is played at its own level (0x1d; LabyrinthDay.Entry.Level).
+        GameEvents.AreaHeader.Add(id, player => LabyrinthDay.LevelOf(player.Layout.Id, player.Seed) is > 0 and var level
+            ? new AreaHeader(null, null) { Level = (byte)Math.Clamp(level, 1, 100) } : null);
         GameEvents.EnterMessages.Add(id, Rules.AchievementEnterMessages);
         GameEvents.PlayerEntered.Add(id, Rules.CheckAreaEntryAchievements);
         GameEvents.Kill.Add(id, Rules.OnMonsterKillAchievements);

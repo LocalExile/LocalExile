@@ -91,16 +91,29 @@ public sealed class IncomingDamagingAilments
     /// instances expire. <paramref name="source"/> names the accepted contact. <paramref name="reflected"/> is
     /// provenance only: removing the source that admitted it does not remove an instance already on the victim.
     /// </summary>
+    static readonly string[] s_incomingAilmentEffectiveSecondsInputs = ["seconds", "self_dur", "dur_factor", "reflected"];
+    static readonly string[] s_incomingAilmentBleedUntilInputs = ["now", "seconds"];
+    static readonly string[] s_incomingAilmentProtectedUntilInputs = ["current_until", "now", "seconds"];
+    static readonly string[] s_selfDamagingAilmentDurationFactorInputs = ["increased", "final_pct", "combined_final_pct", "pantheon_final"];
+
     public bool ApplyBleed(double now, double perSecond, double seconds, uint? source = null, bool reflected = false,
         Func<uint, int>? victim = null, double durationFactor = 1)
     {
         if (now < bleedProtectedUntil || victim is not null && PreventsBleeding(victim)) return false;
         if (!(perSecond > 0) || !(seconds > 0)) return false;
-        seconds *= SelfDuration(victim, bleed: true);
-        if (!reflected) seconds *= durationFactor;
+        bool hasOverrides = Quantities.HasOverrides;
+        double rawSeconds = seconds;
+        double selfDur = SelfDuration(victim, bleed: true);
+        seconds = rawSeconds * selfDur * (reflected ? 1 : durationFactor);
+        if (hasOverrides)
+            seconds = Quantities.OfDouble("incoming_ailment_effective_seconds", seconds, s_incomingAilmentEffectiveSecondsInputs,
+                [rawSeconds, selfDur, durationFactor, reflected ? 1 : 0]);
         if (!(seconds > 0)) return false;
         if (victim is not null) SetExpiryRate(now, victim);
-        bleeds.Add(new(now, now + seconds / expiryRate, perSecond, source, reflected));
+        double until = now + seconds / expiryRate;
+        if (hasOverrides)
+            until = Quantities.OfDouble("incoming_ailment_bleed_until", until, s_incomingAilmentBleedUntilInputs, [now, seconds / expiryRate]);
+        bleeds.Add(new(now, until, perSecond, source, reflected));
         latestStart = now;
         bleedRevision++;
         Changed?.Invoke();
@@ -115,11 +128,19 @@ public sealed class IncomingDamagingAilments
         if (!(perSecond > 0) || !(seconds > 0)) return false;
         if (victim is not null && victim(Stat.CannotBePoisonedIfXPoisonsOnYou) is int poisonCap and > 0
             && PoisonStacks(now) >= poisonCap) return false;
-        seconds *= SelfDuration(victim, bleed: false);
-        if (!reflected) seconds *= durationFactor;
+        bool hasOverrides = Quantities.HasOverrides;
+        double rawSeconds = seconds;
+        double selfDur = SelfDuration(victim, bleed: false);
+        seconds = rawSeconds * selfDur * (reflected ? 1 : durationFactor);
+        if (hasOverrides)
+            seconds = Quantities.OfDouble("incoming_ailment_effective_seconds", seconds, s_incomingAilmentEffectiveSecondsInputs,
+                [rawSeconds, selfDur, durationFactor, reflected ? 1 : 0]);
         if (!(seconds > 0)) return false;
         if (victim is not null) SetExpiryRate(now, victim);
-        poisons.Add(new(now, now + seconds / poisonExpiryRate, perSecond, source, reflected));
+        double until = now + seconds / poisonExpiryRate;
+        if (hasOverrides)
+            until = Quantities.OfDouble("incoming_ailment_bleed_until", until, s_incomingAilmentBleedUntilInputs, [now, seconds / poisonExpiryRate]);
+        poisons.Add(new(now, until, perSecond, source, reflected));
         latestStart = now;
         poisonRevision++;
         Changed?.Invoke();
@@ -156,7 +177,13 @@ public sealed class IncomingDamagingAilments
         Prune(now);
         if (!Bleeding(now)) return false;
         RemoveBleeds(_ => true);
-        if (seconds > 0) bleedProtectedUntil = Math.Max(bleedProtectedUntil, now + seconds);
+        if (seconds > 0)
+        {
+            double nextUntil = Math.Max(bleedProtectedUntil, now + seconds);
+            bleedProtectedUntil = !Quantities.HasOverrides ? nextUntil
+                : Quantities.OfDouble("incoming_ailment_protected_until", nextUntil, s_incomingAilmentProtectedUntilInputs,
+                    [bleedProtectedUntil, now, seconds]);
+        }
         return true;
     }
 
@@ -192,7 +219,13 @@ public sealed class IncomingDamagingAilments
         Prune(now);
         if (PoisonStacks(now) == 0) return false;
         RemovePoisons(_ => true);
-        if (seconds > 0) poisonProtectedUntil = Math.Max(poisonProtectedUntil, now + seconds);
+        if (seconds > 0)
+        {
+            double nextUntil = Math.Max(poisonProtectedUntil, now + seconds);
+            poisonProtectedUntil = !Quantities.HasOverrides ? nextUntil
+                : Quantities.OfDouble("incoming_ailment_protected_until", nextUntil, s_incomingAilmentProtectedUntilInputs,
+                    [poisonProtectedUntil, now, seconds]);
+        }
         return true;
     }
 
@@ -491,11 +524,16 @@ public sealed class IncomingDamagingAilments
         double increased = get(combined);
         if (increased == 0) increased = get(plain);
         increased += get(Stat.BaseAllAilmentDurationOnSelfPlusPct);
-        return Math.Max(0, 1 + increased / 100.0)
-            * Math.Max(0, 1 + get(final) / 100.0)
-            * Math.Max(0, 1 + get(combinedFinal) / 100.0)
-            * Math.Max(0, 1 + get(bleed ? Stat.Of("pantheon_shakari_self_bleed_duration_+%_final")
-                : Stat.PantheonShakariSelfPoisonDurationPlusPctFinal) / 100.0);
+        uint shakari = bleed ? Stat.Of("pantheon_shakari_self_bleed_duration_+%_final")
+            : Stat.PantheonShakariSelfPoisonDurationPlusPctFinal;
+        int finalPct = get(final), combinedFinalPct = get(combinedFinal), pantheonFinal = get(shakari);
+        double code = Math.Max(0, 1 + increased / 100.0)
+            * Math.Max(0, 1 + finalPct / 100.0)
+            * Math.Max(0, 1 + combinedFinalPct / 100.0)
+            * Math.Max(0, 1 + pantheonFinal / 100.0);
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("self_damaging_ailment_duration_factor", code, s_selfDamagingAilmentDurationFactorInputs,
+                [increased, finalPct, combinedFinalPct, pantheonFinal]);
     }
 
 }

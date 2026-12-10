@@ -293,7 +293,8 @@ public static partial class Game
                         ToxicWalkFactor(monster), BearTrapWalkFactor(monster, now), EnsnaredWalkFactor(monster, now),
                         MonsterGroundHinder(area, monster, now), StepMonsterGraspingVinesLocked(area, entity.Value, monster, now),
                         MonsterOnLowLife(monster) && after[Stat.MovementVelocityPlusPctWhenOnLowLife] != 0,
-                        after.MovementPct != monster.Mods.Effects.MovementPct);
+                        after.MovementPct != monster.Mods.Effects.MovementPct,
+                        tarSlow: BlockTarSlowPct(area, monster, now));
                 }
                 if (frames?.View is { } swingView && monster.Attack is not null)
                     SendAttackerSlows(swingView, entity.Value);

@@ -39,20 +39,36 @@ public sealed class LeechRecoveryState(UtilityFlasks.Effects? manaRestrictions)
 
     // Returns the instant portion. The remaining nominal amount determines duration, not a drainable recovery bank:
     // increased total recovery can recover more than that nominal amount without shortening the instance.
+    static readonly string[] s_leechClampedGrantInputs = ["amount", "max_per_instance"];
+    static readonly string[] s_leechInstantPortionInputs = ["amount", "instant_pct"];
+    static readonly string[] s_leechInstanceExpiryInputs = ["at", "remaining", "rate"];
+    static readonly string[] s_leechDisplayPerMinuteInputs = ["base_rate", "total_mult", "max_per_sec", "rec_mult"];
+    static readonly string[] s_leechAccruedRecoveryInputs = ["elapsed", "base_rate", "total_mult", "max_per_sec", "rec_mult"];
+
     public double Grant(double now, double amount, uint maximumPool, double maximumPerInstance, double instantPercent = 0,
         bool attack = false)
     {
         if (!double.IsFinite(now)) return 0;
         Settle(now);
         if (maximumPool == 0) return 0;
-        amount = Math.Min(Positive(amount), Positive(maximumPerInstance));
+        bool hasOverrides = Quantities.HasOverrides;
+        double posAmount = Positive(amount), posMax = Positive(maximumPerInstance);
+        amount = Math.Min(posAmount, posMax);
+        if (hasOverrides)
+            amount = Quantities.OfDouble("leech_clamped_grant", amount, s_leechClampedGrantInputs, [posAmount, posMax]);
         if (amount == 0) return 0;
-        double instant = amount * Math.Clamp(double.IsFinite(instantPercent) ? instantPercent : 0, 0, 100) / 100;
+        double safeInstantPct = double.IsFinite(instantPercent) ? instantPercent : 0;
+        double instant = amount * Math.Clamp(safeInstantPct, 0, 100) / 100;
+        if (hasOverrides)
+            instant = Quantities.OfDouble("leech_instant_portion", instant, s_leechInstantPortionInputs, [amount, safeInstantPct]);
         double remaining = amount - instant;
         if (remaining > 0)
         {
             double rate = maximumPool * .02;
-            expiries.Enqueue(new(rate, attack), at + remaining / rate);
+            double expiry = at + remaining / rate;
+            if (hasOverrides)
+                expiry = Quantities.OfDouble("leech_instance_expiry", expiry, s_leechInstanceExpiryInputs, [at, remaining, rate]);
+            expiries.Enqueue(new(rate, attack), expiry);
             if (attack) attackCount++;
             baseRate += rate;
         }
@@ -86,6 +102,9 @@ public sealed class LeechRecoveryState(UtilityFlasks.Effects? manaRestrictions)
         double rate = Math.Min(baseRate * settings.TotalMultiplier, settings.MaximumPerSecond)
             * settings.RecoveryMultiplier;
         int perMinute = (int)Math.Clamp(Math.Floor(rate * 60 + 1e-9), 0, int.MaxValue);
+        if (Quantities.HasOverrides)
+            perMinute = (int)Math.Clamp(Quantities.OfDouble("leech_display_per_minute", perMinute, s_leechDisplayPerMinuteInputs,
+                [baseRate, settings.TotalMultiplier, settings.MaximumPerSecond, settings.RecoveryMultiplier]), 0, int.MaxValue);
         double expiry = expiries.UnorderedItems.Max(instance => instance.Priority);
         return new(perMinute, expiry);
     }
@@ -132,8 +151,12 @@ public sealed class LeechRecoveryState(UtilityFlasks.Effects? manaRestrictions)
         if (baseRate > 0)
         {
             double seconds = manaRestrictions?.ManaRecoverySeconds(at, end) ?? end - at;
-            pending += seconds * Math.Min(baseRate * settings.TotalMultiplier, settings.MaximumPerSecond)
+            double accrued = seconds * Math.Min(baseRate * settings.TotalMultiplier, settings.MaximumPerSecond)
                 * settings.RecoveryMultiplier;
+            if (Quantities.HasOverrides)
+                accrued = Quantities.OfDouble("leech_accrued_recovery", accrued, s_leechAccruedRecoveryInputs,
+                    [seconds, baseRate, settings.TotalMultiplier, settings.MaximumPerSecond, settings.RecoveryMultiplier]);
+            pending += accrued;
         }
         at = end;
     }

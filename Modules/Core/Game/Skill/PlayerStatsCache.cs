@@ -84,6 +84,8 @@ public static partial class Game
         public bool RenewedAura;
         // The values or a condition changed: PlayerStatsUpdated runs after the step.
         public volatile bool Updated;
+        // The last immutable graph.Values proven to contain no positive curse_on_hit_%_* unique hex stats.
+        public volatile IReadOnlyDictionary<uint, int>? NoUniqueCurseOnHitPctFor;
         public Task Publishing = Task.CompletedTask;
         public int Steps, Builds, Published;
         // Game_TRACE=budget: the runs of each step in the window.
@@ -419,6 +421,8 @@ public static partial class Game
             if (statProbe != 0 && graph.RuleRuns != previousRuns)
                 player.Connection.Performance.StatBuild(statProbe);
         }
+        if (built || !frame.ByFrame)
+            frame.NoUniqueCurseOnHitPctFor = HasAnyUniqueCurseOnHitPct(graph.Values) ? null : graph.Values;
         if (frame.Conditions < 0 || built) CheckConditions(player, frame, graph);
         if (built || frame.Updated)
         {

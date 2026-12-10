@@ -297,8 +297,10 @@ public static partial class Game
         int offPhasing = (offHand ? weapon : otherWeapon)?.GetValueOrDefault(Stat.LocalChanceToGainPhasingOnHitPct) ?? 0;
         int witherPoisonMin = Math.Max(weapon?.GetValueOrDefault(Stat.LocalWitherOnHitVsEnemiesWithXOrHigherPoisons) ?? 0,
             otherWeapon?.GetValueOrDefault(Stat.LocalWitherOnHitVsEnemiesWithXOrHigherPoisons) ?? 0);
+        int alwaysAilments = weapon?.GetValueOrDefault(Stat.LocalHitsAlwaysInflictElementalAilments) ?? 0;
+        int shockAsThough = weapon?.GetValueOrDefault(Stat.LocalHitsWithThisWeaponShockAsThoughDamagePlusPctFinal) ?? 0;
         if (guaranteed == 0 && chance == 0 && critGuaranteed == 0 && chillMs <= 0 && witherPoisonMin <= 0
-            && mainPhasing <= 0 && offPhasing <= 0) return skill;
+            && mainPhasing <= 0 && offPhasing <= 0 && alwaysAilments == 0 && shockAsThough == 0) return skill;
         Dictionary<uint, int> hit = skill is null ? new() : new(skill);
         if (guaranteed != 0) hit[Stat.LocalMaimOnHit] = guaranteed;
         if (chance != 0) hit[Stat.LocalMaimOnHitPct] = chance;
@@ -307,6 +309,8 @@ public static partial class Game
         if (mainPhasing > 0) hit[Stat.MainHandChanceToGainPhasingOnHitPct] = mainPhasing;
         if (offPhasing > 0) hit[Stat.OffHandChanceToGainPhasingOnHitPct] = offPhasing;
         if (witherPoisonMin > 0) hit[Stat.LocalWitherOnHitVsEnemiesWithXOrHigherPoisons] = witherPoisonMin;
+        if (alwaysAilments != 0) hit[Stat.LocalHitsAlwaysInflictElementalAilments] = alwaysAilments;
+        if (shockAsThough != 0) hit[Stat.LocalHitsWithThisWeaponShockAsThoughDamagePlusPctFinal] = shockAsThough;
         return hit;
     }
 
@@ -320,9 +324,9 @@ public static partial class Game
         HitDebuffsOnHitLocked(m, get, spell, critical, now, random, targetWasFullLife, minionAttack: false);
 
     internal static void HitDebuffsOnHitLocked(SpawnedMonster m, Func<uint, int> get, bool spell, bool critical, double now,
-        Random random, bool targetWasFullLife, bool minionAttack)
+        Random random, bool targetWasFullLife, bool minionAttack, bool chaosSpell = false)
     {
-        if (m.Hostile) ApplyContactDebuffsLocked(m, get, spell, critical, now, random, targetWasFullLife, minionAttack);
+        if (m.Hostile) ApplyContactDebuffsLocked(m, get, spell, critical, now, random, targetWasFullLife, minionAttack, chaosSpell);
     }
 
     /// <summary>The debuffs the effect rules' "debuff" can put on the monster of a hit.</summary>
@@ -373,7 +377,7 @@ public static partial class Game
     }
 
     static void ApplyContactDebuffsLocked(SpawnedMonster m, Func<uint, int> get, bool spell, bool critical, double now,
-        Random random, bool targetWasFullLife = false, bool minionAttack = false)
+        Random random, bool targetWasFullLife = false, bool minionAttack = false, bool chaosSpell = false)
     {
         if (m.Dead || m.Life == 0) return;
         bool fullLife = targetWasFullLife || ConsumeFullLifeHitMark(m, now);
@@ -403,12 +407,19 @@ public static partial class Game
                     + (m.Poisons.Stacks(now) > 0 ? get(Stat.MaimOnHitPctVsPoisonedEnemies) : 0)));
         TryApplyMaimLocked(m, maim, Math.Max(0, get(Stat.SupportMaimedEnemiesPhysicalDamageTakenPlusPct)),
             now, random, get(Stat.EnemiesYouMaimHaveDamageTakenOverTimePlusPct));
-        if (spell && RandomRolls.Chance(get(Stat.SpellsChanceToHinderOnHitPct), 100, random))
+        int spellHinder = spell ? ActorScale.Saturate((long)get(Stat.SpellsChanceToHinderOnHitPct)
+            + (chaosSpell ? get(Stat.ChaosSkillChanceToHinderOnHitPct) : 0)) : 0;
+        if (spellHinder > 0 && RandomRolls.Chance(spellHinder, 100, random))
             ApplyHinderLocked(m, now, regeneration: get(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct),
                 chaosTaken: get(Stat.HinderEnemyChaosDamageTakenPlusPct));
         int graspingVines = get(Stat.AddXGraspingVinesOnHit);
         for (int i = 0; i < graspingVines; i++)
             AddMonsterGraspingVineLocked(m, now);
+        if (m.Hostile && RandomRolls.Chance(get(Stat.CoverInAshOnHitPct), 100, random))
+        {
+            m.CoveredInAshUntil = Math.Max(m.CoveredInAshUntil, now + HitDebuffSeconds / m.RecipientDebuffRate);
+            m.PresentationChanged?.Invoke();
+        }
     }
 
     static void ApplyIntimidateLocked(SpawnedMonster monster, double now, double until, int stunDurationPct)
@@ -813,5 +824,6 @@ public static partial class Game
     /// on a spell.</summary>
     public static int HitDebuffTaken(SpawnedMonster m, bool spell, double now) =>
         ((spell ? m.UnnervedUntil : m.IntimidatedUntil) > now
+            || (spell && m.HasCurses && m.Curses.UnnerveUntil(now) > now)
             || TargetStateSnapshot.HasPlayerAura(m, spell ? UnnervedBuffRow : IntimidatedBuffRow)) ? HitDebuffTakenPct : 0;
 }

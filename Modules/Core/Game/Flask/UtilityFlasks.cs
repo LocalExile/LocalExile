@@ -296,7 +296,8 @@ public static partial class Game
             + (shocked ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenShocked) : 0)
             + (frozen ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenFrozen) : 0)
             + (monster?.Ailments.Shattered == true ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenShattered) : 0)
-            + (shocked || frozen ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenFrozenOrShocked) : 0));
+            + (shocked || frozen ? Get(Stat.KilledMonsterDroppedItemRarityPlusPctWhenFrozenOrShocked) : 0)
+            + KilledByCritItemRarityBonusPct(monster, stats));
         int skillIiq = Math.Max(0, monster?.KilledWithItemQuantityPct ?? 0);
         int skillIir = Math.Max(0, monster?.KilledWithItemRarityPct ?? 0);
 
@@ -338,7 +339,7 @@ public static partial class Game
             monsterIir = innateIir * Math.Max(0.0, 100.0 + extraMonsterIir) / 100.0;
         }
 
-        int resolvedAreaLevel = areaLevel ?? (ServerLevels.AreaLevel(player.Layout.Id) is > 0 and var al ? al : monster?.Level ?? 0);
+        int resolvedAreaLevel = areaLevel ?? (LabyrinthDay.AreaLevel(player.Layout.Id, player.Seed) is > 0 and var al ? al : monster?.Level ?? 0);
         double penalty = resolvedAreaLevel > 0 ? ItemDrops.DropPenaltyMultiplier(player.Pools.Level, resolvedAreaLevel) : 1.0;
         var party = PartyFactorsOf(player, killAt);
 
@@ -491,6 +492,10 @@ public static partial class Game
         QueueUtilityFlaskEnd(player, state, effect, why);
         if (effect.LocalStats?.GetValueOrDefault(Stat.LocalUniqueFlaskVaalSkillSoulCostPlusPctDuringFlaskEffect) != 0)
             RefreshVaalSouls(player);
+        if (effect.LocalStats is { } local && (local.GetValueOrDefault(Stat.LocalUniqueFlaskShockNearbyEnemiesDuringFlaskEffect) != 0
+            || local.GetValueOrDefault(Stat.LocalUniqueFlaskNearbyEnemiesCursedWithLevelXDespairDuringFlaskEffect) != 0
+            || local.GetValueOrDefault(Stat.LocalUniqueFlaskNearbyEnemiesCursedWithLevelXVulnerabilityDuringFlaskEffect) != 0))
+            PresentNearby(player);
         if (!triggered) return;
         state.Enqueue(new(FlaskEnchantments.Trigger.End, effect.ItemId, effect.Slot, effect.Activation));
         int seconds = effect.LocalStats?.GetValueOrDefault(Stat.LocalFlaskDebilitateNearbyEnemiesForXSecondsWhenFlaskEffectEnds) ?? 0;

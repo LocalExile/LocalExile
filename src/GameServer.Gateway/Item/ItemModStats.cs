@@ -268,10 +268,21 @@ public static class ItemModStats
     static bool UniqueMonsterInPresence(StatConditions.Subject subject) =>
         subject.Flags is null || !subject.Flags.TryGetValue(StatConditions.UniqueEnemyInPresence, out bool present) || present;
 
+    static readonly string[] s_itemModScaledValueInputs = ["value", "percent"];
+    static readonly string[] s_itemShieldBlockChanceInputs = ["no_block", "base_block", "added_block", "inc_pct"];
+    static readonly string[] s_itemAttributeRequirementScaledInputs = ["basis", "flat", "all_pct", "attr_pct"];
+    static readonly string[] s_itemModLevelRequirementInputs = ["mod_level"];
+
     /// <summary>The game's increased-effect multiplication on one integer value, rounded down like the Adorned's
     /// jewel effect (Items.AdornedJewel).</summary>
-    internal static int Scale(int value, long percent) => percent == 0 ? value
-        : (int)Math.Clamp(Math.Floor((decimal)value * (100 + percent) / 100), int.MinValue, int.MaxValue);
+    internal static int Scale(int value, long percent)
+    {
+        int code = percent == 0 ? value
+            : (int)Math.Clamp(Math.Floor((decimal)value * (100 + percent) / 100), int.MinValue, int.MaxValue);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("item_mod_scaled_value", code, s_itemModScaledValueInputs, [value, percent]),
+                int.MinValue, int.MaxValue);
+    }
 
     /// <summary>Wide per-key attribute totals: retain them until complete raw-key replacement and bucket scaling.</summary>
     public static Dictionary<uint, long> RawAttributes(IEnumerable<Item> items, ModCatalog mods,
@@ -363,9 +374,14 @@ public static class ItemModStats
     public static int ShieldBlock(ItemCatalog items, Item item, ItemCatalog.BaseType type)
     {
         var local = LocalCached(item, items.Mods);
-        if (local.GetValueOrDefault(Stat.LocalNoBlockChance) != 0) return 0;
-        long flat = Math.Max(0, items.ShieldBlock(type) + local.GetValueOrDefault(Stat.LocalAdditionalBlockChancePct));
-        return (int)(flat * Math.Max(0, 100 + local.GetValueOrDefault(Stat.LocalBlockChancePlusPct)) / 100);
+        int noBlock = local.GetValueOrDefault(Stat.LocalNoBlockChance);
+        int baseBlock = items.ShieldBlock(type);
+        int addedBlock = local.GetValueOrDefault(Stat.LocalAdditionalBlockChancePct);
+        int incPct = local.GetValueOrDefault(Stat.LocalBlockChancePlusPct);
+        int code = noBlock != 0 ? 0 : (int)(Math.Max(0L, (long)baseBlock + addedBlock) * Math.Max(0, 100 + incPct) / 100);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.OfDouble("item_shield_block_chance", code, s_itemShieldBlockChanceInputs,
+                [noBlock, baseBlock, addedBlock, incPct]), int.MinValue, int.MaxValue);
     }
 
     /// <summary>An item's attribute requirements after its own local modifiers: the base's requirement raised or lowered
@@ -399,8 +415,15 @@ public static class ItemModStats
             return 0;
         }
         int all = Value(Stat.LocalAttributeRequirementsPlusPct);
-        int Scale(int basis, uint flat, uint percent) => (int)Math.Clamp(
-            Math.Floor((basis + (double)Value(flat)) * (100L + all + Value(percent)) / 100.0), 0, int.MaxValue);
+        bool hasOverrides = Quantities.HasOverrides;
+        int Scale(int basis, uint flat, uint percent)
+        {
+            int flatVal = Value(flat), pctVal = Value(percent);
+            int code = (int)Math.Clamp(Math.Floor((basis + (double)flatVal) * (100L + all + pctVal) / 100.0), 0, int.MaxValue);
+            return !hasOverrides ? code
+                : (int)Math.Clamp(Quantities.OfDouble("item_attribute_requirement_scaled", code, s_itemAttributeRequirementScaledInputs,
+                    [basis, flatVal, all, pctVal]), 0, int.MaxValue);
+        }
         var (str, dex, intel) = items.Requirements(type);
         return (Scale(str, Stat.LocalStrengthRequirementPlus, Stat.LocalStrengthRequirementPlusPct),
             Scale(dex, Stat.LocalDexterityRequirementPlus, Stat.LocalDexterityRequirementPlusPct),
@@ -517,9 +540,16 @@ public static class ItemModStats
         var local = Sum([item], mods, local: true);
         if (local.GetValueOrDefault(Stat.LocalLevelRequirementOverride) is int over and not 0) return Math.Max(0, over);
         int required = dropLevel;
+        bool hasOverrides = Quantities.HasOverrides;
         foreach (var mod in AllMods(item))
             if (mods.ByHash(mod.Hash) is { } row)
-                required = Math.Max(required, row.Level * 4 / 5);
+            {
+                int modReq = row.Level * 4 / 5;
+                if (hasOverrides)
+                    modReq = (int)Math.Clamp(Quantities.OfDouble("item_mod_level_requirement", modReq, s_itemModLevelRequirementInputs,
+                        [row.Level]), int.MinValue, int.MaxValue);
+                required = Math.Max(required, modReq);
+            }
         return Math.Max(0, required + local.GetValueOrDefault(Stat.LocalLevelRequirementPlus));
     }
 

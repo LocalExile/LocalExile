@@ -95,6 +95,10 @@ not claimed by `ItemEffectRules.ClaimedRuleIds` so both paths never double-fire 
 - **Data-only mod overlays (`ModFxData`):** Mods can ship `fx_rules.json` or `fx_rules/*.json` with `rules`,
   `disable_rules`, `reads_as`, `effect_skills`, and `effect_buffs`. Overlays are scoped per league through `ModHost`
   and unload cleanly on hot-reload or mod removal.
+- **Bundle rule projection (`Bundles.ResolveBundleRules`):** Stat/unique/mod bundles project matching enabled
+  `fx_rules` (`stat`, `unique`, or `mod` sources) onto monster/minion recipients (`Grants` / `MonsterRules`) and
+  `enemies_area` map grants (`RegisterAreaMapMods`) when `IncludeRules` is true (default, opt-out via
+  `"include_rules": false`). Nested grants from projected rules clear `IncludeRules` to prevent recursion.
 
 ## Verify an edit in a disposable world
 
@@ -140,10 +144,10 @@ existing combat handlers. The draft's wider stat catalog, always-on modifiers, a
 
 ## Opt-in quantity formulas (`Formula` and `fx_quantities`)
 
-Pending world update `03_fx_quantities_table.sql` adds `fx_quantities` with 28 live-wired formula definitions, all shipped with `formula = 'code'` so retail combat hot paths pay only the lock-free `Quantities.HasOverrides` branch unless overridden:
+World updates `2026_12_08_014617_fx_quantities_table.sql` (28 initial rows), `2026_12_10_075518_fx_quantities_core.sql` (330 core rows), and pending `02_fx_quantities_wave2.sql` (77 Wave 2 rows) ship 435 live-wired formula definitions with `formula = 'code'` so retail combat hot paths pay only the lock-free `Quantities.HasOverrides` / `CoreQuantities.HasOverrides` branch unless overridden across Core damage/progression/accuracy/resistances, character pools/panel stats, item drops/mods/defences/weapons/sockets, combat hits/mitigation/ailments/auras/curses/leech/recoup/mana/charges/ward/slayer/overcap/rage/dissolution, monsters/golems/poisons, flasks/tinctures, totems, traps/mines, crits, and attack timing/cooldowns:
 
-- `Formula` enforces a parser nesting depth cap (`64`), rejects malformed or overflowing literals with `FormatException`, saturates non-finite or out-of-range `double`-to-`decimal` conversions via `SafeFromDouble`, keeps IEEE-754 division in double-mode formulas (`safe_div` for guarded division), and supports `float32` quantization for native attack-speed parity.
-- `Quantities` compiles formulas once per snapshot, raises `Changed` outside its internal lock, resets cleanly on `GameData.Close()`, and supports league-scoped mod overlays (`Quantities.SetScoped(owner, overrides)` registered with `GameEventOwners.Own`).
+- `Formula` enforces a parser nesting depth cap (`64`), rejects malformed or overflowing literals with `FormatException`, saturates non-finite or out-of-range `double`-to-`decimal` conversions via `SafeFromDouble`, keeps IEEE-754 division in double-mode formulas (`safe_div` for guarded division), and supports `float32` quantization and `cbrt`.
+- `Quantities` compiles formulas once per snapshot, raises `Changed` outside its internal lock, resets cleanly on `GameData.Close()`, and supports league-scoped mod overlays (`Quantities.SetScoped(owner, overrides)` registered with `GameEventOwners.Own`, and `ModFxData` `"fx_quantities"` entries in data-only `fx_rules.json` mods).
 
 ## Modifier and alias tables (`fx_modifiers` and siblings)
 

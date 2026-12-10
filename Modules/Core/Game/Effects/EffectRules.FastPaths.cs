@@ -63,6 +63,11 @@ public static partial class EffectRules
         _ = FxRules.Periodics(snapshot.FxRules, fast.ClaimedRuleIds, (rule, why) => errors.Add($"periodic {rule}: {why}"));
         _ = FxRules.AreaGrants(snapshot.FxRules, fast.ClaimedRuleIds, (rule, why) => errors.Add($"area {rule}: {why}"));
         _ = FxRules.MonsterRules(snapshot.FxRules, fast.ClaimedRuleIds, (rule, why) => errors.Add($"monster {rule}: {why}"));
+        var bundleOnly = snapshot.FxRules
+            .Where(r => r.Status != "not built" && !fast.ClaimedRuleIds.Contains(r.Id) && FxRules.IsBundleOnlyRuleRow(r))
+            .ToList();
+        if (bundleOnly.Count > 0)
+            _ = FxRules.CompileProjectedMonsterRules(bundleOnly, "validate", (rule, why) => errors.Add($"bundle {rule}: {why}"));
         if (errors.Count > 0)
             throw new InvalidDataException($"Invalid fx rule{(errors.Count == 1 ? "" : "s")}: {string.Join("; ", errors)}");
     }

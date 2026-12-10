@@ -99,10 +99,16 @@ public static class Charges
     /// floors to milliseconds. <paramref name="maximum"/>: the caller's maximum instead of the panel's (a module that
     /// completes the maxima further).
     /// </summary>
+    static readonly string[] MinimumInputs = ["base_min", "all_min", "maximum"];
+    static readonly string[] DurationInputs = ["increased", "more"];
+
     public static Limits LimitsOf(ChargeType type, Func<uint, int> get, int held = 0, int? maximum = null)
     {
         maximum ??= PanelMaximum(type, get);
-        int minimum = Math.Clamp(get(BaseMinimums[Index(type)]) + get(Stat.MinimumFrenzyPowerEnduranceCharges), 0, maximum.Value);
+        int baseMin = get(BaseMinimums[Index(type)]), allMin = get(Stat.MinimumFrenzyPowerEnduranceCharges);
+        int minimum = Math.Clamp(baseMin + allMin, 0, maximum.Value);
+        if (Quantities.HasOverrides)
+            minimum = (int)Math.Clamp(Quantities.Of("charge_minimum_clamped", minimum, MinimumInputs, [baseMin, allMin, maximum.Value]), 0, maximum.Value);
         int increased = get(Stat.ChargeDurationPlusPct) + get(Stat.BaseChargeDurationPlusPct) + type switch
         {
             ChargeType.Endurance => get(Stat.EnduranceChargeDurationPlusPct),
@@ -111,7 +117,8 @@ public static class Charges
         };
         int more = type == ChargeType.Power ? get(Stat.PowerChargeDurationPlusPctFinal) : 0;
         double ms = BaseDurationMs * Math.Max(0, 100 + increased) / 100.0 * Math.Max(0, 100 + more) / 100.0;
-        return new(maximum.Value, minimum, (int)Math.Floor(ms));
+        if (Quantities.HasOverrides) ms = Quantities.OfDouble("charge_duration_ms", ms, DurationInputs, [increased, more]);
+        return new(maximum.Value, minimum, (int)Math.Clamp(Math.Floor(ms), 0, int.MaxValue));
     }
 
     // The panel's maximum of one type, without a lambda: LimitsOf runs on every stat lookup's condition flags.

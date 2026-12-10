@@ -103,10 +103,26 @@ public static partial class Game
                 var animatedAim = animated is not null
                     ? AnimatedObjectAim(player, animated, target) : null;
                 var aim = m?.Walk.Position(AreaTime(player)) ?? animatedAim ?? here;
-                bool keepTarget = animatedAim.HasValue || target != player.Id && m is (null or { Dead: true })
-                    && (SkillsFor(player).EffectId(effect) is RavenousEffect
-                        || DetonateDeadEffect(SkillsFor(player).EffectId(effect)));
-                player.LockstepSkill.Press(aim, target, skill, flags,
+                string? effectId = SkillsFor(player).EffectId(effect);
+                bool corpseRaise = CorpseRaiseEffect(effectId);
+                uint? pressedTarget = target;
+                bool keepTarget;
+                if (corpseRaise)
+                {
+                    if (target != player.Id && m is { Dead: true })
+                        keepTarget = true;
+                    else
+                    {
+                        pressedTarget = null;
+                        keepTarget = false;
+                    }
+                }
+                else
+                {
+                    keepTarget = animatedAim.HasValue || target != player.Id && m is (null or { Dead: true })
+                        && (effectId is RavenousEffect || DetonateDeadEffect(effectId));
+                }
+                player.LockstepSkill.Press(aim, pressedTarget, skill, flags,
                     (target != player.Id || SelfCastRepeats(player, skill)) && LockstepRepeats(player, skill),
                     keepObjectTarget: keepTarget);
             }
@@ -118,6 +134,8 @@ public static partial class Game
             }
         }
     }
+
+    static bool CorpseRaiseEffect(string? effect) => SummonData.Find(effect) is { Corpse: true };
 
     static bool IsLockstepInteractable(Player player, uint target)
     {

@@ -90,15 +90,26 @@ static partial class QuestobjectsRules
             if (xpPool.Count > 0) picked.Add(xpPool[rng.Next(xpPool.Count)]);
             var sacrificePool = all.Where(o => o.Script == "sacrifice_gem_for_experience" && o.MinDifficulty == tier).ToList();
             if (sacrificePool.Count > 0) picked.Add(sacrificePool[rng.Next(sacrificePool.Count)]);
+            // The Labyrinth of Potential (Dedication to the Goddess): the corrupted gem crafts too.
+            if (DivineFontOffersCorrupted(player))
+                picked.AddRange(all.Where(o => IsCorruptedGemCraft(o) && !picked.Contains(o)));
             var session = new DivineFontSession
             {
-                RemainingUses = (byte)(tier >= 4 ? 2 : 1),
+                // The Labyrinth of Opportunity (Gift to the Goddess) adds uses.
+                RemainingUses = (byte)Math.Clamp((tier >= 4 ? 2 : 1) + DivineFontExtraUses(player), 1, byte.MaxValue),
                 Options = picked,
             };
             byChar[character] = session;
             return session;
         }
     }
+
+    // LabyrinthCraftOptions' corrupted gem crafts (ScriptArgument input_is_corrupted): they take a corrupted gem, which
+    // every other craft refuses.
+    static bool IsCorruptedGemCraft(DivineFontOption option) => HasCraftFlag(option, "input_is_corrupted");
+
+    static bool HasCraftFlag(DivineFontOption option, string flag) =>
+        option.Argument.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Contains(flag);
 
     /// <summary>A Divine Font window is open for the player (C→S 0x0245 is also Jun's Unveiling choice).</summary>
     internal static bool HasDivineFontSession(Player player) => TryGetDivineFontSession(player) is not null;
@@ -193,7 +204,7 @@ static partial class QuestobjectsRules
             return;
         }
         var catalog = ItemsFor(player);
-        if (slotItem is null || slotItem.Item.Corrupted || slotItem.Item.Mirrored || slotItem.Item.Vestigial
+        if (slotItem is null || slotItem.Item.Corrupted != IsCorruptedGemCraft(option) || slotItem.Item.Mirrored || slotItem.Item.Vestigial
             || catalog.ByHash(slotItem.Item.TypeHash) is not { } baseType || catalog.Gem(baseType) is not { } gemType)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= Divine Font {option.Id}: no eligible skill gem in CraftingBench (row 16)");
@@ -240,8 +251,11 @@ static partial class QuestobjectsRules
                 }
                 else
                 {
-                    var candidates = BuildTransfiguredCandidates(catalog, slotItem.Item, baseType, gemType,
-                        sameGemOnly: option.Script == "change_gem_to_alternate_gem", AreaRng(player));
+                    var candidates = IsCorruptedGemCraft(option)
+                        ? BuildCorruptedGemCandidates(catalog, slotItem.Item, gemType, HasCraftFlag(option, "input_is_alternate_gem"),
+                            HasCraftFlag(option, "output_is_normal_gem"), HasCraftFlag(option, "retain_exp"), AreaRng(player))
+                        : BuildTransfiguredCandidates(catalog, slotItem.Item, baseType, gemType,
+                            sameGemOnly: option.Script == "change_gem_to_alternate_gem", AreaRng(player));
                     if (candidates.Count == 0) return;
                     session.PendingResults = candidates;
                     session.PendingSourceItemId = slotItem.Id;
@@ -278,6 +292,55 @@ static partial class QuestobjectsRules
             var created = ItemCatalog.Create(chosen.Type) with { GemVariant = chosen.Variant.Index, Quality = slotItem.Item.Quality };
             await CommitDivineFontGem(player, session, slotItem, created, $"Divine Font awakened gem ({chosen.Variant.Name})");
         }
+    }
+
+    // A corrupted gem craft (the Labyrinth of Potential): a corrupted skill gem (a transfigured one with
+    // input_is_alternate_gem, else a normal one) becomes one random corrupted skill gem of the same colour, normal with
+    // output_is_normal_gem, else transfigured; quality stays, and experience with retain_exp.
+    static List<Item> BuildCorruptedGemCandidates(ItemCatalog catalog, Item source, ItemCatalog.GemType gemType,
+        bool alternateInput, bool normalOutput, bool retainExperience, Random rng)
+    {
+        if (gemType.IsSupport || gemType.IsVaal || gemType.IsExceptional || gemType.IsAwakened
+            || gemType.Colour is < 1 or > 3 || (source.GemVariant > 0) != alternateInput) return [];
+        List<(ItemCatalog.BaseType Type, ItemCatalog.GemVariant Variant)> pool = normalOutput
+            ? CurrencyEffects.GemcuttersLensPool(catalog, support: false)
+                .Where(t => catalog.Gem(t) is { } g && g.Colour == gemType.Colour
+                    && (t.Hash != source.TypeHash || source.GemVariant != 0))
+                .Select(t => (Type: t, Variant: catalog.Gem(t)!.Variants[0]))
+                .ToList()
+            : catalog.FullShopGems(gemType.Colour, support: false, ordinaryOnly: true)
+                .Where(g => g.Variant.Index > 0
+                    && !g.Type.Id.Contains("Royale", StringComparison.Ordinal)
+                    && !ItemCatalog.IsLegacyGemTwin(g.Type.Id)
+                    && catalog.Gem(g.Type) is { IsVaal: false, IsAwakened: false, IsExceptional: false }
+                    && !g.Variant.Name.StartsWith("Vaal ", StringComparison.Ordinal)
+                    && (g.Type.Hash != source.TypeHash || g.Variant.Index != source.GemVariant))
+                .ToList();
+        if (pool.Count == 0) return [];
+        var (type, variant) = pool[rng.Next(pool.Count)];
+        int experience = retainExperience && catalog.Gem(type) is { } targetGem
+            ? PreserveCorruptedGemExperience(gemType, targetGem, source.GemExperience)
+            : 0;
+        return [ItemCatalog.Create(type) with
+        {
+            GemVariant = variant.Index,
+            Quality = source.Quality,
+            GemExperience = experience,
+            Corrupted = true,
+        }];
+    }
+
+    static int PreserveCorruptedGemExperience(ItemCatalog.GemType source, ItemCatalog.GemType target, int experience)
+    {
+        if (target.Thresholds.Count == 0) return 0;
+        int sourceLevel = source.Level(experience);
+        if (experience == -1 && sourceLevel > target.MaxLevel) return -1;
+        int level = Math.Clamp(sourceLevel, 1, target.MaxLevel);
+        int floor = target.ExperienceFor(level);
+        if (experience < 0) return floor;
+        int cap = level >= target.MaxLevel ? target.Thresholds[^1]
+            : Math.Max(floor, target.ExperienceFor(level + 1) - 1);
+        return Math.Clamp(experience, floor, cap);
     }
 
     static List<Item> BuildTransfiguredCandidates(ItemCatalog catalog, Item source, ItemCatalog.BaseType baseType,
@@ -350,7 +413,8 @@ static partial class QuestobjectsRules
         var items = ItemsOf(player);
         var slotItem = items.Items(PlayerInventories.CraftingBench).FirstOrDefault();
         if (slotItem is null || slotItem.Id != expectedItemId || slotItem.Item != expectedItem
-            || slotItem.Item.Corrupted || slotItem.Item.Mirrored || slotItem.Item.Vestigial)
+            // A corrupted source only for a corrupted gem craft, whose results are corrupted too.
+            || (slotItem.Item.Corrupted && !chosen.Corrupted) || slotItem.Item.Mirrored || slotItem.Item.Vestigial)
         {
             await SendFont(player, InstanceLabyrinth.CraftResultOptionsList([]), "0x02a2 Divine Font clear results (source gem changed or removed)");
             return;

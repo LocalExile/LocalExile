@@ -73,10 +73,11 @@ public sealed class BlightModule : IModule
         }));
         module.Lifetime.Own(GameEvents.OutgoingDamage.Add(id, encounter.OnOutgoingDamage));
         module.Lifetime.Own(GameEvents.Drops.Add(id, encounter.OnDrops));
-        module.Lifetime.Own(GameEvents.FinalStatsBuilding.Add(id, (player, stats) =>
+        module.Lifetime.Own(GameEvents.PlayerStatSources.Add(id, (player, stats) =>
         {
             BlightTowers.ApplyPlayerImbuement(player, stats);
             BlightSpores.ApplyStats(player, stats);
+            return stats;
         }));
         module.Lifetime.Own(GameEvents.PlayerLeaving.Add(id, async (player, _) =>
         {

@@ -349,15 +349,45 @@ public sealed class MonsterModEffects
     }
 
     /// <summary>Typed damage over time uses global damage modifiers; hit conversion and gain-as-extra do not apply.</summary>
+    static readonly string[] s_monsterOverTimeBaseDpsInputs = ["per_second", "total_inc", "dot_multi", "rarity_more", "map_more", "rarity_minus", "extra_more"];
+    static readonly string[] s_monsterAttackSecondsInputs = ["base_seconds", "total_inc", "skill_more", "rarity_speed", "base_type_speed"];
+    static readonly string[] s_monsterAttackDebuffedSecondsInputs = ["seconds", "own_pct", "extra_pct"];
+    static readonly string[] s_monsterMovementSpeedInputs = ["base_speed", "movement_pct"];
+    static readonly string[] s_monsterMaxResistanceInputs = ["all_bonus", "elemental_bonus", "is_elemental"];
+    static readonly string[] s_monsterPhysicalReductionCappedInputs = ["flat_pdr"];
+    static readonly string[] s_monsterArmourFinalInputs = ["base_armour", "flat_armour", "increased_pct"];
+    static readonly string[] s_monsterMaxEnergyShieldInputs = ["base_es", "max_life", "add_pct", "increased_pct"];
+    static readonly string[] s_monsterAccuracyFinalInputs = ["base_val", "increased_pct"];
+    static readonly string[] s_monsterEvasionFinalInputs = ["base_val", "increased_pct"];
+    static readonly string[] s_monsterCriticalChancePermyriadInputs = ["base_permyriad", "increased_pct", "against_target_pct", "always_crit"];
+    static readonly string[] s_monsterCritMultiplierOnPlayerInputs = ["self_reduction"];
+    static readonly string[] s_monsterLifeRegenPerSecondInputs = ["max_life", "pct_per_min", "rate_pct"];
+    static readonly string[] s_monsterDamageTakenBaseFactorInputs = ["base_taken", "increased_pct", "spell_less", "atlas_more", "is_spell"];
+    static readonly string[] s_monsterBlockChanceInputs = ["base_block", "shield_block", "max_bonus"];
+    static readonly string[] s_monsterSpellBlockChanceInputs = ["base_spell_block", "max_bonus"];
+    static readonly string[] s_monsterAreaScaleFactorInputs = ["area_pct"];
+    static readonly string[] s_monsterSpeciesExperienceBonusPctInputs = ["total_xp_pct", "innate_xp_pct"];
+    static readonly string[] s_monsterExecutionerPctInputs = ["per_10_pct", "life", "max_life"];
+
     public double OverTime(double perSecond, DamageType type, int extraIncreased = 0)
     {
         string name = type.ToString().ToLowerInvariant();
-        return Math.Max(0, perSecond) * Math.Max(0, 1 + ((double)this[Stat.DamagePlusPct] + this[Stat.Of(name + "_damage_+%")]
-            + this[Stat.DamageOverTimePlusPct] + extraIncreased) / 100d)
-            * Math.Max(0, 1 + ((double)this[Stat.Of("damage_over_time_multiplier")] + this[Stat.Of("non_ailment_" + name + "_damage_over_time_multiplier")]) / 100d)
-            * Math.Max(0, 1 + this[Stat.MonsterRarityDamagePlusPctFinal] / 100d)
-            * Math.Max(0, 1 + this[MonsterModCatalog.MapHiddenDamageStat] / 100d) * More(_moreDamage)
-            * Math.Max(0, 1 - this[Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal] / 100d);
+        double totalInc = (double)this[Stat.DamagePlusPct] + this[Stat.Of(name + "_damage_+%")]
+            + this[Stat.DamageOverTimePlusPct] + extraIncreased;
+        double dotMulti = (double)this[Stat.Of("damage_over_time_multiplier")]
+            + this[Stat.Of("non_ailment_" + name + "_damage_over_time_multiplier")];
+        int rarityMore = this[Stat.MonsterRarityDamagePlusPctFinal];
+        int mapMore = this[MonsterModCatalog.MapHiddenDamageStat];
+        int rarityMinus = this[Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal];
+        double extraMore = More(_moreDamage);
+        double code = Math.Max(0, perSecond) * Math.Max(0, 1 + totalInc / 100d)
+            * Math.Max(0, 1 + dotMulti / 100d)
+            * Math.Max(0, 1 + rarityMore / 100d)
+            * Math.Max(0, 1 + mapMore / 100d) * extraMore
+            * Math.Max(0, 1 - rarityMinus / 100d);
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("monster_over_time_base_dps", code, s_monsterOverTimeBaseDpsInputs,
+                [perSecond, totalInc, dotMulti, rarityMore, mapMore, rarityMinus, extraMore]);
     }
 
     /// <summary>A hit with the "gain as extra" stats of <paramref name="extra"/> added and its damage_+% (an encounter's
@@ -378,36 +408,76 @@ public sealed class MonsterModEffects
     /// <summary>The attack time: the base over (1 + attack_speed_+%) and the rarity/species more speed
     /// (monster_rarity_attack_cast_speed_+%_and_damage_-%_final and monster_base_type_attack_cast_speed_+%_and_damage_-%_final).
     /// Every attack-speed mod of the pool gives cast speed alike, so a casting monster's skill uses the same time.</summary>
-    public double AttackSeconds(double baseSeconds, bool spell = false) => baseSeconds
-        / Math.Max(0.1, 1 + (this[spell ? Stat.BaseCastSpeedPlusPct : Stat.AttackSpeedPlusPct] + this[Stat.AttackAndCastSpeedPlusPct]) / 100.0)
-        / (1 + this[Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal] / 100.0)
-        / Math.Max(0.1, 1 + this[Stat.MonsterBaseTypeAttackCastSpeedPlusPctAndDamageMinusPctFinal] / 100.0);
+    public double AttackSeconds(double baseSeconds, bool spell = false)
+    {
+        int totalInc = this[spell ? Stat.BaseCastSpeedPlusPct : Stat.AttackSpeedPlusPct] + this[Stat.AttackAndCastSpeedPlusPct];
+        int raritySpeed = this[Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal];
+        int baseTypeSpeed = this[Stat.MonsterBaseTypeAttackCastSpeedPlusPctAndDamageMinusPctFinal];
+        double code = baseSeconds
+            / Math.Max(0.1, 1 + totalInc / 100.0)
+            / (1 + raritySpeed / 100.0)
+            / Math.Max(0.1, 1 + baseTypeSpeed / 100.0);
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("monster_attack_seconds", code, s_monsterAttackSecondsInputs,
+                [baseSeconds, totalInc, 0, raritySpeed, baseTypeSpeed]);
+    }
 
     /// <summary>The attack time with a skill's own increased and more/less attack speed modifiers.</summary>
-    public double AttackSeconds(double baseSeconds, int skillIncreasedPct, int skillMorePct) => baseSeconds
-        / Math.Max(0.1, 1 + (this[Stat.AttackSpeedPlusPct] + this[Stat.AttackAndCastSpeedPlusPct] + skillIncreasedPct) / 100.0)
-        / Math.Max(0.1, 1 + skillMorePct / 100.0)
-        / (1 + this[Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal] / 100.0)
-        / Math.Max(0.1, 1 + this[Stat.MonsterBaseTypeAttackCastSpeedPlusPctAndDamageMinusPctFinal] / 100.0);
+    public double AttackSeconds(double baseSeconds, int skillIncreasedPct, int skillMorePct)
+    {
+        int totalInc = this[Stat.AttackSpeedPlusPct] + this[Stat.AttackAndCastSpeedPlusPct] + skillIncreasedPct;
+        int raritySpeed = this[Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal];
+        int baseTypeSpeed = this[Stat.MonsterBaseTypeAttackCastSpeedPlusPctAndDamageMinusPctFinal];
+        double code = baseSeconds
+            / Math.Max(0.1, 1 + totalInc / 100.0)
+            / Math.Max(0.1, 1 + skillMorePct / 100.0)
+            / (1 + raritySpeed / 100.0)
+            / Math.Max(0.1, 1 + baseTypeSpeed / 100.0);
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("monster_attack_seconds", code, s_monsterAttackSecondsInputs,
+                [baseSeconds, totalInc, skillMorePct, raritySpeed, baseTypeSpeed]);
+    }
 
     /// <summary>The cast time with monster cast-speed mods and the skill's own base_cast_speed_+% /
     /// active_skill_cast_speed_+%_final modifiers (e.g. Flame Mother -66%, Inua Totem -33%).</summary>
-    public double CastSeconds(double baseSeconds, int skillIncreasedPct = 0, int skillMorePct = 0) => baseSeconds
-        / Math.Max(0.1, 1 + (this[Stat.BaseCastSpeedPlusPct] + this[Stat.AttackAndCastSpeedPlusPct] + skillIncreasedPct) / 100.0)
-        / Math.Max(0.1, 1 + skillMorePct / 100.0)
-        / (1 + this[Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal] / 100.0)
-        / Math.Max(0.1, 1 + this[Stat.MonsterBaseTypeAttackCastSpeedPlusPctAndDamageMinusPctFinal] / 100.0);
+    public double CastSeconds(double baseSeconds, int skillIncreasedPct = 0, int skillMorePct = 0)
+    {
+        int totalInc = this[Stat.BaseCastSpeedPlusPct] + this[Stat.AttackAndCastSpeedPlusPct] + skillIncreasedPct;
+        int raritySpeed = this[Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal];
+        int baseTypeSpeed = this[Stat.MonsterBaseTypeAttackCastSpeedPlusPctAndDamageMinusPctFinal];
+        double code = baseSeconds
+            / Math.Max(0.1, 1 + totalInc / 100.0)
+            / Math.Max(0.1, 1 + skillMorePct / 100.0)
+            / (1 + raritySpeed / 100.0)
+            / Math.Max(0.1, 1 + baseTypeSpeed / 100.0);
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("monster_attack_seconds", code, s_monsterAttackSecondsInputs,
+                [baseSeconds, totalInc, skillMorePct, raritySpeed, baseTypeSpeed]);
+    }
 
     /// <summary>An attack time of <see cref="AttackSeconds"/> with <paramref name="extraPct"/> more increased attack speed (a
     /// debuff on the monster, additive with its own attack_speed_+%).</summary>
-    public double AttackSeconds(double seconds, int extraPct) => extraPct == 0 ? seconds
-        : seconds * Math.Max(0.1, 1 + this[Stat.AttackSpeedPlusPct] / 100.0) / Math.Max(0.1, 1 + (this[Stat.AttackSpeedPlusPct] + extraPct) / 100.0);
+    public double AttackSeconds(double seconds, int extraPct)
+    {
+        int ownPct = this[Stat.AttackSpeedPlusPct];
+        double code = extraPct == 0 ? seconds
+            : seconds * Math.Max(0.1, 1 + ownPct / 100.0) / Math.Max(0.1, 1 + (ownPct + extraPct) / 100.0);
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("monster_attack_debuffed_seconds", code, s_monsterAttackDebuffedSecondsInputs,
+                [seconds, ownPct, extraPct]);
+    }
 
     /// <summary>The walk's movement_velocity_+% (base_movement_velocity_+% summed), sent to the client so both walk
     /// the monster at its base × (1 + value / 100) (0x141e827a0).</summary>
     public int MovementPct => this[Stat.BaseMovementVelocityPlusPct];
 
-    public double MovementSpeed(double baseSpeed) => Math.Max(1, baseSpeed * (100 + MovementPct) / 100.0);
+    public double MovementSpeed(double baseSpeed)
+    {
+        int movePct = MovementPct;
+        double code = Math.Max(1, baseSpeed * (100 + movePct) / 100.0);
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("monster_movement_speed", code, s_monsterMovementSpeedInputs, [baseSpeed, movePct]);
+    }
 
     /// <summary>The resistance to one damage type the mods give (before the cap; physical has none here).</summary>
     public int Resistance(DamageType type) => type switch
@@ -423,34 +493,74 @@ public sealed class MonsterModEffects
     public bool IsImmuneTo(DamageType type) =>
         _immunityMask != 0 && (uint)type < 5 && (_immunityMask & (1 << (int)type)) != 0;
 
-    public int MaximumResistance(DamageType type) => Math.Clamp(MaxResistance
-        + this[Stat.AdditionalMaximumAllResistancesPct]
-        + (type is DamageType.Fire or DamageType.Cold or DamageType.Lightning
-            ? this[Stat.AdditionalMaximumAllElementalResistancesPct] : 0), 0, 90);
+    public int MaximumResistance(DamageType type)
+    {
+        int allBonus = this[Stat.AdditionalMaximumAllResistancesPct];
+        bool isElemental = type is DamageType.Fire or DamageType.Cold or DamageType.Lightning;
+        int eleBonus = isElemental ? this[Stat.AdditionalMaximumAllElementalResistancesPct] : 0;
+        int code = Math.Clamp(MaxResistance + allBonus + eleBonus, 0, 90);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.OfDouble("monster_max_resistance", code, s_monsterMaxResistanceInputs,
+                [allBonus, eleBonus, isElemental ? 1 : 0]), 0, 90);
+    }
 
     /// <summary>Physical damage reduction (Carapaced, the god-touched mods), capped at Monster.ot's 75%.</summary>
-    public int PhysicalReduction => Math.Clamp(this[Stat.BaseAdditionalPhysicalDamageReductionPct], 0, MaxPhysicalReduction);
+    public int PhysicalReduction
+    {
+        get
+        {
+            int flatPdr = this[Stat.BaseAdditionalPhysicalDamageReductionPct];
+            int code = Math.Clamp(flatPdr, 0, MaxPhysicalReduction);
+            return !Quantities.HasOverrides ? code
+                : (int)Math.Clamp(Quantities.OfDouble("monster_physical_reduction_capped", code, s_monsterPhysicalReductionCappedInputs,
+                    [flatPdr]), 0, MaxPhysicalReduction);
+        }
+    }
 
     /// <summary>Final armour rating from the variety's base armour plus flat/increased armour mods.</summary>
-    public int Armour(int baseArmour) => (int)Math.Clamp(
-        Math.Round(((long)Math.Max(0, baseArmour) + this[Stat.BasePhysicalDamageReductionRating])
-            * Math.Max(0, 1 + this[Stat.PhysicalDamageReductionRatingPlusPct] / 100.0)),
-        0, int.MaxValue);
+    public int Armour(int baseArmour)
+    {
+        int flatArmour = this[Stat.BasePhysicalDamageReductionRating];
+        int incPct = this[Stat.PhysicalDamageReductionRatingPlusPct];
+        int code = (int)Math.Clamp(Math.Round(((long)Math.Max(0, baseArmour) + flatArmour) * Math.Max(0, 1 + incPct / 100.0)),
+            0, int.MaxValue);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.OfDouble("monster_armour_final", code, s_monsterArmourFinalInputs,
+                [baseArmour, flatArmour, incPct]), 0, int.MaxValue);
+    }
 
     /// <summary>Maximum energy shield from base ES (MonsterTypes.EnergyShield × 40% of base life) plus
     /// <c>maximum_life_%_to_add_as_maximum_energy_shield</c> (Resplendent, of Discipline, of Arcane Energy) scaled by
     /// <c>maximum_energy_shield_+%</c>.</summary>
     public uint MaxEnergyShield(int baseEnergyShield, uint maxLife)
     {
-        double addedFromLife = maxLife * Math.Max(0, this[Stat.MaximumLifePctToAddAsMaximumEnergyShield]) / 100.0;
-        double total = (Math.Max(0, baseEnergyShield) + addedFromLife)
-            * Math.Max(0, 1 + this[Stat.MaximumEnergyShieldPlusPct] / 100.0);
-        return (uint)Math.Clamp(Math.Floor(total), 0, int.MaxValue);
+        int addPct = this[Stat.MaximumLifePctToAddAsMaximumEnergyShield];
+        int incPct = this[Stat.MaximumEnergyShieldPlusPct];
+        double addedFromLife = maxLife * Math.Max(0, addPct) / 100.0;
+        double total = (Math.Max(0, baseEnergyShield) + addedFromLife) * Math.Max(0, 1 + incPct / 100.0);
+        uint code = (uint)Math.Clamp(Math.Floor(total), 0, int.MaxValue);
+        return !Quantities.HasOverrides ? code
+            : (uint)Math.Clamp(Quantities.OfDouble("monster_max_energy_shield", code, s_monsterMaxEnergyShieldInputs,
+                [baseEnergyShield, maxLife, addPct, incPct]), 0, int.MaxValue);
     }
 
-    public int Accuracy(int baseAccuracy) => (int)Math.Round(baseAccuracy * (1 + this[Stat.AccuracyRatingPlusPct] / 100.0));
+    public int Accuracy(int baseAccuracy)
+    {
+        int incPct = this[Stat.AccuracyRatingPlusPct];
+        int code = (int)Math.Round(baseAccuracy * (1 + incPct / 100.0));
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.OfDouble("monster_accuracy_final", code, s_monsterAccuracyFinalInputs,
+                [baseAccuracy, incPct]), int.MinValue, int.MaxValue);
+    }
 
-    public int Evasion(int baseEvasion) => (int)Math.Round(baseEvasion * (1 + this[Stat.EvasionRatingPlusPct] / 100.0));
+    public int Evasion(int baseEvasion)
+    {
+        int incPct = this[Stat.EvasionRatingPlusPct];
+        int code = (int)Math.Round(baseEvasion * (1 + incPct / 100.0));
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.OfDouble("monster_evasion_final", code, s_monsterEvasionFinalInputs,
+                [baseEvasion, incPct]), int.MinValue, int.MaxValue);
+    }
 
     /// <summary>The chance its hit is a critical strike, permyriad: always_crit, else none (no base chance supplied).</summary>
     public int CriticalChance => this[Stat.AlwaysCrit] > 0 ? 10_000 : 0;
@@ -460,51 +570,114 @@ public sealed class MonsterModEffects
     public int CriticalChanceWith(int basePermyriad) => CriticalChanceWith(basePermyriad, 0);
 
     /// <summary>Also applies the target's increased critical chance to the attacker's other increases.</summary>
-    public int CriticalChanceWith(int basePermyriad, int increasedAgainstTarget) =>
-        this[Stat.AlwaysCrit] > 0 ? 10_000
-        : basePermyriad <= 0 ? 0
-        : (int)Math.Clamp(basePermyriad * Math.Max(0L, 100L + this[Stat.CriticalStrikeChancePlusPct] + increasedAgainstTarget) / 100, 0, 10_000);
+    public int CriticalChanceWith(int basePermyriad, int increasedAgainstTarget)
+    {
+        int alwaysCrit = this[Stat.AlwaysCrit];
+        int incPct = this[Stat.CriticalStrikeChancePlusPct];
+        int code = alwaysCrit > 0 ? 10_000
+            : basePermyriad <= 0 ? 0
+            : (int)Math.Clamp(basePermyriad * Math.Max(0L, 100L + incPct + increasedAgainstTarget) / 100, 0, 10_000);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.OfDouble("monster_critical_chance_permyriad", code, s_monsterCriticalChancePermyriadInputs,
+                [basePermyriad, incPct, increasedAgainstTarget, alwaysCrit > 0 ? 1 : 0]), 0, 10_000);
+    }
 
     /// <summary>A monster's critical multiplier on the player: Monster.ot's 130%, less the player's
     /// base_self_critical_strike_multiplier_-% (the panel's extra_damage_taken_from_crit_+%), at least 100%.</summary>
-    public static int CriticalMultiplierOnPlayer(int selfCriticalReduction) => Math.Max(100, CriticalMultiplier - selfCriticalReduction);
+    public static int CriticalMultiplierOnPlayer(int selfCriticalReduction)
+    {
+        int code = Math.Max(100, CriticalMultiplier - selfCriticalReduction);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.OfDouble("monster_crit_multiplier_on_player", code, s_monsterCritMultiplierOnPlayerInputs,
+                [selfCriticalReduction]), 0, int.MaxValue);
+    }
 
     /// <summary>Life regenerated per second: life_regeneration_rate_per_minute_% of the maximum, scaled by
     /// life_regeneration_rate_+% (e.g. Occultist Void Beacon's -100%).</summary>
-    public double LifeRegenPerSecond(uint maxLife) => maxLife * this[Stat.LifeRegenerationRatePerMinutePct] / 6000.0
-        * Math.Max(0, 1 + this[Stat.LifeRegenerationRatePlusPct] / 100.0);
+    public double LifeRegenPerSecond(uint maxLife)
+    {
+        int pctPerMin = this[Stat.LifeRegenerationRatePerMinutePct];
+        int ratePct = this[Stat.LifeRegenerationRatePlusPct];
+        double code = maxLife * pctPerMin / 6000.0 * Math.Max(0, 1 + ratePct / 100.0);
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("monster_life_regen_per_second", code, s_monsterLifeRegenPerSecondInputs,
+                [maxLife, pctPerMin, ratePct]);
+    }
 
     /// <summary>The factor on damage the monster takes: base_damage_taken_+% with <paramref name="increasedPct"/> (its
     /// shock, Glacial Wave's chill and the player's debuffs on it, which add to it) added (increased/reduced), and for
     /// spells the rare mod's rare_monster_mod_spell_damage_taken_+%_final (less), and the handed-over more or less damage
     /// taken stats (<see cref="HandOverMore(IReadOnlyCollection{uint}, IReadOnlyCollection{uint}, IReadOnlyCollection{uint})"/>).</summary>
-    public double DamageTaken(bool spell, double increasedPct = 0) => Math.Max(0, 1 + (this[Stat.BaseDamageTakenPlusPct] + increasedPct) / 100.0)
-        * (spell ? Math.Max(0, 1 + this[Stat.RareMonsterModSpellDamageTakenPlusPctFinal] / 100.0) : 1)
-        * Math.Max(0, 1 + this[Stat.MapMonsterDamageTakenPlusPctFinalFromAtlasKeystone] / 100.0) * More(_moreTaken);
+    public double DamageTaken(bool spell, double increasedPct = 0)
+    {
+        int baseTaken = this[Stat.BaseDamageTakenPlusPct];
+        int spellLess = this[Stat.RareMonsterModSpellDamageTakenPlusPctFinal];
+        int atlasMore = this[Stat.MapMonsterDamageTakenPlusPctFinalFromAtlasKeystone];
+        double baseFactor = Math.Max(0, 1 + (baseTaken + increasedPct) / 100.0)
+            * (spell ? Math.Max(0, 1 + spellLess / 100.0) : 1)
+            * Math.Max(0, 1 + atlasMore / 100.0);
+        if (Quantities.HasOverrides)
+            baseFactor = Quantities.OfDouble("monster_damage_taken_base_factor", baseFactor, s_monsterDamageTakenBaseFactorInputs,
+                [baseTaken, increasedPct, spellLess, atlasMore, spell ? 1 : 0]);
+        return baseFactor * More(_moreTaken);
+    }
 
     /// <summary>The chance to block an attack (monster_base_block_%), capped at Monster.ot's maximum_block_%.</summary>
-    public int BlockChance => (int)Math.Clamp((long)this[Stat.MonsterBaseBlockPct] + this[Stat.ShieldBlockPct], 0,
-        Math.Clamp(MaxBlock + (long)this[Stat.MaximumBlockPct], 0, 100));
+    public int BlockChance
+    {
+        get
+        {
+            int baseBlock = this[Stat.MonsterBaseBlockPct];
+            int shieldBlock = this[Stat.ShieldBlockPct];
+            int maxBonus = this[Stat.MaximumBlockPct];
+            int code = (int)Math.Clamp((long)baseBlock + shieldBlock, 0, Math.Clamp(MaxBlock + (long)maxBonus, 0, 100));
+            return !Quantities.HasOverrides ? code
+                : (int)Math.Clamp(Quantities.OfDouble("monster_block_chance", code, s_monsterBlockChanceInputs,
+                    [baseBlock, shieldBlock, maxBonus]), 0, 100);
+        }
+    }
 
     /// <summary>The chance to block a spell (base_spell_block_%), capped at Monster.ot's base_maximum_spell_block_%.</summary>
-    public int SpellBlockChance => (int)Math.Clamp((long)this[Stat.BaseSpellBlockPct], 0,
-        Math.Clamp(MaxBlock + (long)this[Stat.BaseMaximumSpellBlockPct], 0, 100));
+    public int SpellBlockChance
+    {
+        get
+        {
+            int baseSpellBlock = this[Stat.BaseSpellBlockPct];
+            int maxBonus = this[Stat.BaseMaximumSpellBlockPct];
+            int code = (int)Math.Clamp((long)baseSpellBlock, 0, Math.Clamp(MaxBlock + (long)maxBonus, 0, 100));
+            return !Quantities.HasOverrides ? code
+                : (int)Math.Clamp(Quantities.OfDouble("monster_spell_block_chance", code, s_monsterSpellBlockChanceInputs,
+                    [baseSpellBlock, maxBonus]), 0, 100);
+        }
+    }
 
     /// <summary>Additional projectiles from species or rolled mods (number_of_additional_projectiles).</summary>
     public int AdditionalProjectiles => Math.Max(0, this[Stat.NumberOfAdditionalProjectiles]);
 
     /// <summary>Radius scale factor from base_skill_area_of_effect_+% (of Giants +80% → √1.8 ≈ 1.34× radius).</summary>
-    public double AreaScaleFactor => this[Stat.BaseSkillAreaOfEffectPlusPct] is int pct and not 0
-        ? Math.Sqrt(Math.Max(0.1, 1 + pct / 100.0)) : 1.0;
+    public double AreaScaleFactor
+    {
+        get
+        {
+            int pct = this[Stat.BaseSkillAreaOfEffectPlusPct];
+            double code = pct != 0 ? Math.Sqrt(Math.Max(0.1, 1 + pct / 100.0)) : 1.0;
+            return !Quantities.HasOverrides ? code
+                : Quantities.OfDouble("monster_area_scale_factor", code, s_monsterAreaScaleFactorInputs, [pct]);
+        }
+    }
 
     /// <summary>Extra monster_slain_experience_+% from species/boss mods (e.g. MonsterActBossAct1 +250%), excluding the
     /// rarity's innate XP mod (Magic 250, Rare 750, Unique 450) so Progression.RarityMultiplier never double-counts.</summary>
     public int SpeciesExperienceBonusPct(MonsterRarity rarity)
     {
+        int totalXp = this[Stat.MonsterSlainExperiencePlusPct];
         int innate = this[Stat.MonsterLifePlusPctFinalFromRarity] > 0
             ? rarity switch { MonsterRarity.Magic => 250, MonsterRarity.Rare => 750, MonsterRarity.Unique => 450, _ => 0 }
             : 0;
-        return Math.Max(0, this[Stat.MonsterSlainExperiencePlusPct] - innate);
+        int code = Math.Max(0, totalXp - innate);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.OfDouble("monster_species_experience_bonus_pct", code, s_monsterSpeciesExperienceBonusPctInputs,
+                [totalXp, innate]), 0, int.MaxValue);
     }
 
     public bool CannotBeStunned => this[Stat.BaseCannotBeStunned] > 0;
@@ -517,8 +690,14 @@ public sealed class MonsterModEffects
 
     /// <summary>The increased damage a hit gets for the target's missing life: hit_damage_+%_per_10%_missing_enemy_life
     /// per whole 10% of the target's life it misses.</summary>
-    public int ExecutionerPct(uint life, uint maxLife) => maxLife == 0 ? 0
-        : this[Stat.HitDamagePlusPctPer10PctMissingEnemyLife] * (int)((maxLife - Math.Min(life, maxLife)) * 10 / maxLife);
+    public int ExecutionerPct(uint life, uint maxLife)
+    {
+        int per10 = this[Stat.HitDamagePlusPctPer10PctMissingEnemyLife];
+        int code = maxLife == 0 ? 0 : per10 * (int)((maxLife - Math.Min(life, maxLife)) * 10 / maxLife);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.OfDouble("monster_executioner_pct", code, s_monsterExecutionerPctInputs,
+                [per10, life, maxLife]), int.MinValue, int.MaxValue);
+    }
 
     /// <summary>base_actor_scale_+%: the model's size, sent as actor_scale_+%.</summary>
     public int ActorScalePct => this[Stat.BaseActorScalePlusPct];

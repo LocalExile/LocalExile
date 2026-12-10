@@ -34,6 +34,12 @@ public sealed class PlayerHitRecovery
         return true;
     }
 
+    static readonly string[] StunThresholdInputs = ["max_life", "max_es", "es_pct", "threshold_inc"];
+    static readonly string[] StunRawChanceInputs = ["effective_damage", "threshold"];
+    static readonly string[] StunFinalChanceInputs = ["raw_chance", "avoid_pct", "has_es"];
+    static readonly string[] StunDurationInputs = ["duration_increased", "recovery_increased", "action_speed", "melee"];
+    static readonly string[] BlockRecoveryInputs = ["recovery_increased", "action_speed"];
+
     public static double Chance(int damage, uint maximumLife, Func<uint, int> get) =>
         Chance(damage, maximumLife, get, HitContext.Default);
 
@@ -71,10 +77,14 @@ public sealed class PlayerHitRecovery
                 : esPct > 0 ? maxEs * (esPct / 100.0)
                 : manaPct > 0 ? maxMana * (manaPct / 100.0)
                 : maximumLife;
-            double threshold = (baseThreshold
-                + maxEs * (double)get(Stat.AdditionalStunThresholdBasedOnPctOfEnergyShield) / 100.0
-                + get(Stat.StunThresholdPlus))
-                * (1 + get(Stat.StunThresholdPlusPct) / 100.0);
+            int addEsPct = get(Stat.AdditionalStunThresholdBasedOnPctOfEnergyShield);
+            int flatThreshold = get(Stat.StunThresholdPlus);
+            int thresholdInc = get(Stat.StunThresholdPlusPct);
+            double threshold = (baseThreshold + flatThreshold + maxEs * (double)addEsPct / 100.0)
+                * (1 + thresholdInc / 100.0);
+            if (Quantities.HasOverrides)
+                threshold = Quantities.OfDouble("player_stun_threshold", threshold, StunThresholdInputs,
+                    [baseThreshold + flatThreshold, maxEs, addEsPct, thresholdInc]);
             if (hit.AttackerStunThresholdReductionPct != 0)
             {
                 double reduction = hit.AttackerStunThresholdReductionPct;
@@ -86,19 +96,25 @@ public sealed class PlayerHitRecovery
             double effectiveDamage = damage * (physShare * inherent + (1.0 - physShare) * (inherent - 0.25))
                 * (hit.Melee ? 1.0 : 0.75);
             if (effectiveDamage <= 0) return 0;
-            chance = threshold <= 0 ? 100 : Math.Min(100, 200 * effectiveDamage / threshold);
-            if (chance <= 20) return 0;
+            chance = threshold <= 0 ? 100 : Math.Min(100, 200 * effectiveDamage / threshold) is var r && r <= 20 ? 0 : r;
+            if (Quantities.HasOverrides && threshold > 0)
+                chance = Quantities.OfDouble("player_stun_raw_chance", chance, StunRawChanceInputs, [effectiveDamage, threshold]);
+            if (chance <= 0) return 0;
         }
+        double rawChance = chance;
         int avoidPct = get(Stat.AvoidStunPct);
         if (avoidPct == 0) avoidPct = get(Stat.BaseAvoidStunPct);
         if (hit.ExtraAvoidStunPct != 0) avoidPct = ActorScale.Saturate((long)avoidPct + hit.ExtraAvoidStunPct);
-        chance = chance * (100 - Math.Clamp(avoidPct, 0, 100)) / 100.0;
+        chance = rawChance * (100 - Math.Clamp(avoidPct, 0, 100)) / 100.0;
+        // Retail PoE: having > 0 current Energy Shield when hit grants a multiplicative 50% chance to avoid stun.
+        if (hit.HasCurrentEnergyShield) chance *= 0.5;
+        if (Quantities.HasOverrides)
+            chance = Quantities.OfDouble("player_stun_final_chance", chance, StunFinalChanceInputs,
+                [rawChance, avoidPct, hit.HasCurrentEnergyShield ? 1 : 0]);
         // Generic avoid_interruption_% rolls multiplicatively alongside avoid_stun_% and ES 50% avoid.
         int avoidInterruptPct = get(Stat.AvoidInterruptionPct);
         if (avoidInterruptPct > 0)
             chance = chance * (100 - Math.Clamp(avoidInterruptPct, 0, 100)) / 100.0;
-        // Retail PoE: having > 0 current Energy Shield when hit grants a multiplicative 50% chance to avoid stun.
-        if (hit.HasCurrentEnergyShield) chance *= 0.5;
         return chance;
     }
 
@@ -117,13 +133,14 @@ public sealed class PlayerHitRecovery
         int stunRecovery = get(Stat.StunRecoveryPlusPct);
         if (stunRecovery == 0) stunRecovery = get(Stat.BaseStunRecoveryPlusPct);
         double recovery = 1 + stunRecovery / 100.0;
-        double duration = 1 + (get(Stat.StunDurationOnSelfPlusPct) + stunDurationIncrease) / 100.0;
-        if (recovery <= 0 || duration <= 0 || !double.IsFinite(actionSpeed) || actionSpeed <= 0) return 0;
-        // Action speed also scales the recovery animation; stun_recovery_+% is the separate, additive stun stat.
-        // Monster.ot adds 20% more melee stun duration (object_inherent_melee_hit_stun_duration_+%_final = 20).
-        double seconds = Math.Ceiling(.35 * (melee ? 1.2 : 1.0) * duration / recovery / actionSpeed / .033) * .033;
+        double durationInc = get(Stat.StunDurationOnSelfPlusPct) + stunDurationIncrease;
+        double duration = 1 + durationInc / 100.0;
+        double code = recovery <= 0 || duration <= 0 || !double.IsFinite(actionSpeed) || actionSpeed <= 0 ? 0
+            : Math.Ceiling(.35 * (melee ? 1.2 : 1.0) * duration / recovery / actionSpeed / .033) * .033 is var s && s is > 0 and <= 60 ? s : 0;
+        if (Quantities.HasOverrides && double.IsFinite(actionSpeed))
+            code = Quantities.OfDouble("player_stun_duration_seconds", code, StunDurationInputs, [durationInc, stunRecovery, actionSpeed, melee ? 1 : 0]);
         // Do not let malformed developer stats create an unrepresentable native time or an unbounded input lockout.
-        return seconds is > 0 and <= 60 ? (float)seconds : 0;
+        return code is > 0 and <= 60 ? (float)code : 0;
     }
 
     public static int BlockRecoveryPct(Func<uint, int> get)
@@ -136,11 +153,14 @@ public sealed class PlayerHitRecovery
 
     public static float BlockDuration(Func<uint, int> get, double actionSpeed = 1)
     {
-        double recovery = 1 + BlockRecoveryPct(get) / 100.0;
-        if (recovery <= 0 || !double.IsFinite(actionSpeed) || actionSpeed <= 0) return 0;
+        int recoveryPct = BlockRecoveryPct(get);
+        double recovery = 1 + recoveryPct / 100.0;
         // Retail PoE / PoB CalcDefence: base block recovery is 350 ms scaled by 1 / (1 + block_recovery_+% / 100)
         // and action speed, rounded up to a 33 ms tick.
-        double seconds = Math.Ceiling(.35 / recovery / actionSpeed / .033) * .033;
-        return seconds is > 0 and <= 60 ? (float)seconds : 0;
+        double code = recovery <= 0 || !double.IsFinite(actionSpeed) || actionSpeed <= 0 ? 0
+            : Math.Ceiling(.35 / recovery / actionSpeed / .033) * .033 is var s && s is > 0 and <= 60 ? s : 0;
+        if (Quantities.HasOverrides && double.IsFinite(actionSpeed))
+            code = Quantities.OfDouble("player_block_recovery_seconds", code, BlockRecoveryInputs, [recoveryPct, actionSpeed]);
+        return code is > 0 and <= 60 ? (float)code : 0;
     }
 }

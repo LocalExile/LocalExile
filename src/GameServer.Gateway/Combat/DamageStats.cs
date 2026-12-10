@@ -11,19 +11,43 @@ public static class DamageStats
 {
     public const uint SpellDamageIncreasesApplyToAttacks150 = ArcaneMight.Fixed150;
 
-    public static double ElementalMore(int percent) => Math.Max(0, 1 + percent / 100d);
+    static readonly string[] EleMoreInputs = ["percent"];
+    static readonly string[] EssenceLowLifeInputs = ["bonus_pct", "on_low_life"];
+    static readonly string[] HeraldHiveInputs = ["per_herald", "active_heralds"];
+    static readonly string[] QuillRainInputs = ["more_pct"];
+    static readonly string[] EssenceDotInputs = ["dot_more", "ele_more_factor", "low_life_factor"];
+    static readonly string[] RangeScaledInputs = ["value", "increased"];
+    static readonly string[] StrengthBonusInputs = ["strength", "disabled"];
+    static readonly string[] PoolAddedInputs = ["pool_max", "percent"];
+    static readonly string[] LifeFireInputs = ["max_life", "percent"];
+    static readonly string[] WardChaosInputs = ["ward", "percent"];
 
-    public static double EssenceLowLifeMore(Func<uint, int> get) =>
-        get(Stat.EssenceHysteriaBootsDamagePlusPctFinalWhileOnLowLife) is int bonus and not 0
-            && get(Stat.OnLowLife) != 0 ? Math.Max(0, 1 + bonus / 100d) : 1;
+    public static double ElementalMore(int percent)
+    {
+        double code = Math.Max(0, 1 + percent / 100d);
+        return !Quantities.HasOverrides ? code : Quantities.OfDouble("elemental_more_factor", code, EleMoreInputs, [percent]);
+    }
 
-    public static double HeraldOfTheHiveMore(Func<uint, int> get) =>
-        get(Stat.DamagePlusPctFinalPerHeraldSkillAffectingYou) is var perHerald and not 0
-            ? Math.Max(0, 1 + perHerald * (double)get(Stat.NumberOfActiveHeralds) / 100) : 1;
+    public static double EssenceLowLifeMore(Func<uint, int> get)
+    {
+        int bonus = get(Stat.EssenceHysteriaBootsDamagePlusPctFinalWhileOnLowLife), lowLife = get(Stat.OnLowLife);
+        double code = bonus != 0 && lowLife != 0 ? Math.Max(0, 1 + bonus / 100d) : 1;
+        return !Quantities.HasOverrides ? code : Quantities.OfDouble("essence_low_life_more", code, EssenceLowLifeInputs, [bonus, lowLife]);
+    }
 
-    public static double QuillRainMore(Func<uint, int> get) =>
-        get(Stat.UniqueQuillRainDamagePlusPctFinal) is var quillRainMore and not 0
-            ? Math.Max(0, 1 + quillRainMore / 100d) : 1;
+    public static double HeraldOfTheHiveMore(Func<uint, int> get)
+    {
+        int perHerald = get(Stat.DamagePlusPctFinalPerHeraldSkillAffectingYou), active = get(Stat.NumberOfActiveHeralds);
+        double code = perHerald != 0 ? Math.Max(0, 1 + perHerald * (double)active / 100) : 1;
+        return !Quantities.HasOverrides ? code : Quantities.OfDouble("herald_of_the_hive_more_factor", code, HeraldHiveInputs, [perHerald, active]);
+    }
+
+    public static double QuillRainMore(Func<uint, int> get)
+    {
+        int morePct = get(Stat.UniqueQuillRainDamagePlusPctFinal);
+        double code = morePct != 0 ? Math.Max(0, 1 + morePct / 100d) : 1;
+        return !Quantities.HasOverrides ? code : Quantities.OfDouble("quill_rain_damage_more", code, QuillRainInputs, [morePct]);
+    }
 
     public static double SkillDotMore(DamageType type, Func<uint, int> get) =>
         SkillDotMore(type, get, spell: false, includeCharges: true);
@@ -33,11 +57,15 @@ public static class DamageStats
         * (includeCharges ? ChargeEffects.DamageMore(get, spell: spell) : 1d)
         * (get(Stat.DeliriumAuraDamageOverTimePlusPctFinal) is int deliriumDot and not 0 ? Math.Max(0d, 1 + deliriumDot / 100d) : 1d)
         * (get(Stat.TricksterDamageOverTimePlusPctFinal) is int tricksterDot and not 0 ? Math.Max(0d, 1 + tricksterDot / 100d) : 1d);
-    public static double EssenceSkillDotMore(DamageType type, Func<uint, int> get) =>
-        Math.Max(0, 1 + get(Stat.EssenceSupportDamageOverTimePlusPctFinal) / 100d)
-        * ((DamageTypes.HistoryOf(type) & DamageTypeHistory.Elemental) != 0
-            ? ElementalMore(get(Stat.EssenceSupportElementalDamagePlusPctFinal)) : 1)
-        * EssenceLowLifeMore(get);
+    public static double EssenceSkillDotMore(DamageType type, Func<uint, int> get)
+    {
+        int dotMore = get(Stat.EssenceSupportDamageOverTimePlusPctFinal);
+        double eleMore = (DamageTypes.HistoryOf(type) & DamageTypeHistory.Elemental) != 0
+            ? ElementalMore(get(Stat.EssenceSupportElementalDamagePlusPctFinal)) : 1;
+        double lowLife = EssenceLowLifeMore(get);
+        double code = Math.Max(0, 1 + dotMore / 100d) * eleMore * lowLife;
+        return !Quantities.HasOverrides ? code : Quantities.OfDouble("essence_dot_more", code, EssenceDotInputs, [dotMore, eleMore, lowLife]);
+    }
 
     /// <summary>Additive global increased damage, including weapon-slot global damage (<c>on_weapon_global_damage_+%</c>).</summary>
     public static double GlobalDamageIncrease(Func<uint, int> get) =>
@@ -79,7 +107,13 @@ public static class DamageStats
         // Multiply before dividing: 200 * 101.5 / 100 is exactly 203, whereas 200 * 1.015 can fall below it
         // and the panel's final floor would disagree with the hit roll. Non-integral damage stays fractional.
         double percent = Math.Max(0, 100.0 + increased);
-        return new(range.Min * percent / 100.0, range.Max * percent / 100.0);
+        double min = range.Min * percent / 100.0, max = range.Max * percent / 100.0;
+        if (Quantities.HasOverrides)
+        {
+            min = Quantities.OfDouble("attack_range_scaled_value", min, RangeScaledInputs, [range.Min, increased]);
+            max = Quantities.OfDouble("attack_range_scaled_value", max, RangeScaledInputs, [range.Max, increased]);
+        }
+        return new(min, max);
     }
 
     /// <summary>The additive increase bucket for an attack damage type in its actual skill context
@@ -105,9 +139,13 @@ public static class DamageStats
 
     /// <summary>Strength's damage bonus as PoB's actor.strDmgBonus does it: floor(Strength / 5), 0 with
     /// gain_no_inherent_bonus_from_strength.</summary>
-    public static double StrengthDamageBonus(Func<uint, int> get) =>
-        get(Stat.GainNoInherentBonusFromStrength) != 0 ? 0
-            : Math.Max(0L, (long)get(Stat.Strength) + get(Stat.MeleeDamageBonusAttributesFromJewels)) / 5;
+    public static double StrengthDamageBonus(Func<uint, int> get)
+    {
+        int disabled = get(Stat.GainNoInherentBonusFromStrength) != 0 ? 1 : 0;
+        long strength = (long)get(Stat.Strength) + get(Stat.MeleeDamageBonusAttributesFromJewels);
+        double code = disabled != 0 ? 0 : Math.Max(0L, strength) / 5;
+        return !Quantities.HasOverrides ? code : Quantities.OfDouble("strength_damage_bonus", code, StrengthBonusInputs, [strength, disabled]);
+    }
 
     /// <summary>"Attack skills have added lightning damage equal to % of maximum mana" (Stats.dat row 11881, client key
     /// 11882): PassiveSkills.dat graph id 22720, Whisperer "we know all", grants row 11881 with the value 6.</summary>
@@ -115,23 +153,36 @@ public static class DamageStats
 
     // Raw attack-only added damage, before increases, effectiveness, support restrictions and conversion.
     // Read maximum mana, so spending or reserving the current pool cannot change the grant.
-    public static double ManaAddedLightning(Func<uint, int> get) =>
-        get(Stat.MaximumMana) is > 0 and var mana ? mana * (get(MaxManaAddedLightning) / 100.0) : 0;
+    public static double ManaAddedLightning(Func<uint, int> get)
+    {
+        int mana = get(Stat.MaximumMana), pct = get(MaxManaAddedLightning);
+        double code = mana > 0 ? mana * (pct / 100.0) : 0;
+        return !Quantities.HasOverrides ? code : Quantities.OfDouble("mana_added_damage_from_pct", code, PoolAddedInputs, [mana, pct]);
+    }
 
-    public static double ManaAddedPhysical(Func<uint, int> get) =>
-        get(Stat.MaximumMana) is > 0 and var mana
-            ? mana * (get(Stat.AddedPhysicalDamageToAttacksEqualToPctMaximumMana) / 100.0) : 0;
+    public static double ManaAddedPhysical(Func<uint, int> get)
+    {
+        int mana = get(Stat.MaximumMana), pct = get(Stat.AddedPhysicalDamageToAttacksEqualToPctMaximumMana);
+        double code = mana > 0 ? mana * (pct / 100.0) : 0;
+        return !Quantities.HasOverrides ? code : Quantities.OfDouble("mana_added_damage_from_pct", code, PoolAddedInputs, [mana, pct]);
+    }
 
     // Burning Arrow of Vigour (GEPL AdditionalStats, 21–32): attack fire added from maximum life, as the mana grants above.
-    public static double LifeAddedFire(Func<uint, int> get) =>
-        get(Stat.MaximumLife) is > 0 and var life
-            ? life * (get(Stat.AddedFireDamageToAttacksEqualToPctMaximumLife) / 100.0) : 0;
+    public static double LifeAddedFire(Func<uint, int> get)
+    {
+        int life = get(Stat.MaximumLife), pct = get(Stat.AddedFireDamageToAttacksEqualToPctMaximumLife);
+        double code = life > 0 ? life * (pct / 100.0) : 0;
+        return !Quantities.HasOverrides ? code : Quantities.OfDouble("damage_stats_life_added_fire", code, LifeFireInputs, [life, pct]);
+    }
 
     /// <summary>Nightgrip's global added chaos damage equal to % of maximum Ward, shared by attacks and spells.
     /// Native 3.29.3c FUN_14260d8d0 / FUN_14260eb30 rounds half away from zero to an integer before effectiveness.</summary>
-    public static double WardAddedChaos(Func<uint, int> get) =>
-        get(Stat.GlobalAddedChaosDamagePctOfWard) is > 0 and var pct && get(Stat.Ward) is > 0 and var ward
-            ? ((long)ward * pct + 50) / 100 : 0;
+    public static double WardAddedChaos(Func<uint, int> get)
+    {
+        int pct = get(Stat.GlobalAddedChaosDamagePctOfWard), ward = get(Stat.Ward);
+        double code = pct > 0 && ward > 0 ? ((long)ward * pct + 50) / 100 : 0;
+        return !Quantities.HasOverrides ? code : Quantities.OfDouble("damage_stats_ward_added_chaos", code, WardChaosInputs, [ward, pct]);
+    }
 
     /// <summary>Global "Adds X to Y Damage to Attacks per N Attribute": the minimum and maximum stats, the final
     /// attribute and the size of one group. The groups are read from the client's stat descriptions, not from the stat

@@ -190,7 +190,11 @@ public static partial class Game
         Func<uint, int> get, long additionalIncreased, string? hand = null, Player? player = null)
     {
         hand ??= context.Hand;
-        var settings = IgniteSettingsFrom(rows, hand, get, player);
+        Func<uint, int> igniteStats = !context.Spell && context.WeaponStats is { } weaponStats
+            && weaponStats.GetValueOrDefault(Stat.LocalHitsAlwaysInflictElementalAilments) != 0
+            ? key => key == Stat.LocalHitsAlwaysInflictElementalAilments ? 1 : get(key)
+            : get;
+        var settings = IgniteSettingsFrom(rows, hand, igniteStats, player);
         int increasedAgainstChilled = get(Stat.IgniteDamagePlusPctVsChilledEnemies);
         if (settings.Seconds <= 0 || increasedAgainstChilled == 0) return settings;
         var chilled = AilmentPanelStats.Ignite(context, raw, conversion, damageStats,
@@ -464,6 +468,8 @@ public static partial class Game
             if (player.Closed || player.LeavingArea || activeSet.Count == 0) return;
             double now = ProjectileWorldTime(player);
             List<uint>? done = null;
+            List<uint>? proliferatedIgnites = null;
+            bool deferIgniteAdd = ReferenceEquals(activeSet, player.Area.ActiveIgniteMonsters);
             foreach (uint id in activeSet)
             {
                 if (!player.Area.Monsters.TryGetValue(id, out var m)) { (done ??= []).Add(id); continue; }
@@ -510,6 +516,7 @@ public static partial class Game
                     if (owner is not null) CollectVaalSoulAtDeathLocked(owner, m);
                     EndDot(player, id, ref set.Buff, set.BuffSource);
                     RecordDegenLoot(player.Area, m, set.DamageLoot is null ? now : set.DamageLootAt, set.DamageLoot);
+                    TryProliferateIgniteOnDotKillLocked(player, owner, m, now, deferIgniteAdd, ref proliferatedIgnites);
                     set.Clear(burnt: true);
                     (done ??= []).Add(id);
                 }
@@ -518,6 +525,8 @@ public static partial class Game
                 if (stageStarts) CommitBossStage(player, id, m, now);
             }
             if (done is not null) foreach (uint id in done) activeSet.Remove(id);
+            if (proliferatedIgnites is not null)
+                foreach (uint id in proliferatedIgnites) player.Area.ActiveIgniteMonsters.Add(id);
         }
         foreach (var (id, m, life, damage, unowned) in hits)
         {

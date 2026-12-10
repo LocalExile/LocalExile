@@ -200,7 +200,7 @@ static partial class QuestobjectsRules
                 CloseIzaroDoor(player, gateId, gate);
             }
         }
-        var mechanics = await PlaceIzaroMechanics(player, trial, all, railings, beaten, shared);
+        var mechanics = await PlaceIzaroMechanics(player, trial, all, railings, beaten, shared, startTrial);
         if (all.FirstOrDefault(o => o.Type == PrefightSpeech) is { } speech && !player.Instance.HasState(PrefightSaid))
             _ = IzaroPrefight(player, layout, trial, speech);
         Console.WriteLine($"[gateway] {player.Connection.Remote} {what} in {player.Layout.Id}: {(beaten ? "won in this instance" : $"Izaro {trial.Variety} from {trial.StartPercent}% to {trial.LeavesAtPercent}%, mechanic {trial.Mechanic ?? "none"}")}, {doors.Count} door(s)");
@@ -438,7 +438,7 @@ static partial class QuestobjectsRules
             Console.WriteLine($"[gateway] {player.Connection.Remote} {what}: {trial.Variety} cannot be created");
             return false;
         }
-        byte level = (byte)Math.Clamp(ServerLevels.AreaLevel(layout.Id), 1, 100);
+        byte level = (byte)Math.Clamp(LabyrinthDay.AreaLevel(layout.Id, player.Seed), 1, 100);
         // An Izaro already up in this instance (a player who died and came back through the corridor, or a second
         // connection into the same instance) is taken down first: one Izaro, one life bar, one set of shutting doors
         // and one death belong to one fight (live 2026-11-11: two of him, both chasing the player).

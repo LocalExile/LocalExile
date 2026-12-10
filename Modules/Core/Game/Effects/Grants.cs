@@ -40,6 +40,8 @@ public static partial class Game
         public bool PlayersOnly { get; init; }
         /// <summary>For <c>allies_near</c>: skip the giver itself when true.</summary>
         public bool ExcludeSelf { get; init; }
+        /// <summary>The bundle granted (kept for projecting runtime <c>fx_rules</c> onto recipients).</summary>
+        public StatBundle? Bundle { get; init; }
         /// <summary>For <c>minions</c>: optional kind/skill names to match (empty = all).</summary>
         public string[] Kinds { get; init; } = [];
         /// <summary>Per-player live range box for <c>players_area</c> / <c>allies_near</c>.</summary>
@@ -164,6 +166,7 @@ public static partial class Game
                     Shows = bundle.Shows,
                     ForPlayers = hasPlayers ? [.. stats.Select(s => (s.Key, s.Value))] : null,
                     MonsterStats = monsterStats,
+                    Bundle = bundle,
                     Count = count,
                     PlayersOnly = playersOnly,
                     ExcludeSelf = excludeSelf,
@@ -252,7 +255,7 @@ public static partial class Game
             if (id == 0 || m.Dead || m.Life == 0) continue;
             lock (set) set.Timed[(m, key)] = (id, until, bundle.Shows);
             if (!m.TemporaryStats.TryGetValue(key, out var has) || !ReferenceEquals(has, monsterStats))
-                ChangeGrantLocked(player, id, m, key, monsterStats, bundle.Shows);
+                ChangeGrantLocked(player, id, m, key, monsterStats, bundle.Shows, bundle: bundle);
             any = true;
         }
         if (any) StartGrantSteps(player, set);
@@ -381,7 +384,7 @@ public static partial class Game
                         wantedIds.Add(minion.Id);
                         if (!minion.Monster.TemporaryStats.ContainsKey(grant.Key))
                         {
-                            ChangeGrantLocked(player, minion.Id, minion.Monster, grant.Key, monsterStats, grant.Shows);
+                            ChangeGrantLocked(player, minion.Id, minion.Monster, grant.Key, monsterStats, grant.Shows, bundle: grant.Bundle);
                             gained[i]++;
                         }
                         grant.MinionGiven[minion.Id] = minion.Monster;
@@ -393,6 +396,7 @@ public static partial class Game
                     foreach (var (id, monster) in grant.MinionGiven)
                     {
                         if (wantedIds.Contains(id)) continue;
+                        DetachProjectedBundleRules(monster, grant.Key);
                         if (!monster.Dead && monster.TemporaryStats.ContainsKey(grant.Key))
                             ChangeGrantLocked(player, id, monster, grant.Key, null, grant.Shows);
                         (remove ??= []).Add(id);
@@ -429,7 +433,7 @@ public static partial class Game
                             ? capped.Contains(m)
                             : grant.Radius <= 0 || (away < 0 ? away = Dist(at, m.Walk.Position(now)) : away) <= grant.Radius);
                         if (want == m.TemporaryStats.ContainsKey(grant.Key)) continue;
-                        ChangeGrantLocked(player, id, m, grant.Key, want ? grant.Stats : null, grant.Shows);
+                        ChangeGrantLocked(player, id, m, grant.Key, want ? grant.Stats : null, grant.Shows, bundle: want ? grant.Bundle : null);
                         if (want) gained[i]++;
                     }
                 }
@@ -475,6 +479,7 @@ public static partial class Game
                 {
                     if (now < until && !key.Monster.Dead) continue;
                     set.Timed.Remove(key);
+                    DetachProjectedBundleRules(key.Monster, key.Key);
                     if (!key.Monster.Dead) ChangeGrantLocked(player, id, key.Monster, key.Key, null, shows);
                 }
             }
@@ -489,7 +494,7 @@ public static partial class Game
     /// life follows from the frame its stats are built in, as a shrine's aura does it (MonsterAuraEffect), and flat life
     /// ("+# to maximum Life") counts here: it is added before the monster's own percent modifiers.</summary>
     static void ChangeGrantLocked(Player player, uint id, SpawnedMonster m, string key, IReadOnlyDictionary<uint, int>? stats,
-        ushort? shows = null, bool tell = true, bool followLife = true)
+        ushort? shows = null, bool tell = true, bool followLife = true, StatBundle? bundle = null)
     {
         // The buff the bundle shows as, on the monster while it carries it: stated as an aura's is (EnemyDebuffs).
         if (shows is ushort row && tell && !m.Dead && (stats is null ? m.TemporaryStats.ContainsKey(key) : !m.TemporaryStats.ContainsKey(key)))
@@ -501,8 +506,16 @@ public static partial class Game
         // changed in one frame are one step from before to after.
         var follows = followLife ? GrantLifeFollows.GetOrCreateValue(m) : null;
         var was = follows is null || follows.Value || m.Dead ? null : m.Effects;
-        if (stats is null) { if (!m.RemoveTemporaryStats(key)) return; }
-        else m.SetTemporaryStats(key, stats);
+        if (stats is null)
+        {
+            DetachProjectedBundleRules(m, key);
+            if (!m.RemoveTemporaryStats(key)) return;
+        }
+        else
+        {
+            m.SetTemporaryStats(key, stats);
+            AttachProjectedBundleRules(player.Area, m, key, bundle, LeagueFor(player));
+        }
         if (was is null) return;
         follows!.Value = true;
         // Avoid capturing a departing/leaving Player inside monster callbacks so closed sessions and Game ALCs collect.
@@ -563,6 +576,7 @@ public static partial class Game
         {
             foreach (var (id, m) in monsters)
             {
+                DetachProjectedBundleRulesByPrefix(m, prefix);
                 if (m.TemporaryStats.Count == 0) continue;
                 foreach (string key in m.TemporaryStats.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToArray())
                     ChangeGrantLocked(player, id, m, key, null, ShowsOf(key), tell: !player.Closed && !player.LeavingArea, followLife: followLife);
@@ -575,6 +589,7 @@ public static partial class Game
         }
         foreach (var minion in LivingMinions(player))
         {
+            DetachProjectedBundleRulesByPrefix(minion.Monster, prefix);
             if (minion.Monster.TemporaryStats.Count == 0) continue;
             foreach (string key in minion.Monster.TemporaryStats.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToArray())
                 ChangeGrantLocked(player, minion.Id, minion.Monster, key, null, ShowsOf(key), tell: !player.Closed && !player.LeavingArea, followLife: false);

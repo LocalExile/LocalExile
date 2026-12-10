@@ -49,6 +49,7 @@ public sealed class ShrineInstance
 
     /// <summary>A summoned lesser shrine's object lifetime, separate from its claimed buff duration.</summary>
     public double ExpiresAt { get; set; } = double.PositiveInfinity;
+    internal Action<double>? UpdateActiveUntil { get; set; }
 
     /// <summary>The monsters the pre-activation behaviour created (its data guard packs), if any.</summary>
     public List<uint> Guards { get; } = [];

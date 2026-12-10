@@ -37,6 +37,9 @@ public static class HitMitigation
     public static int Mitigated(DamagePacket rolled, Func<DamageType, DamageModel.ResistanceValue> resistance) =>
         (int)Math.Round(DamageModel.Mitigate(rolled, resistance).MinTotal);
 
+    static readonly string[] ArmourPdrInputs = ["armour", "raw_physical"],
+        TotalPdrInputs = ["max_cap", "flat_reduction", "armour_pdr"];
+
     /// <summary>A monster's total physical damage reduction (%) against a hit of <paramref name="rawPhysicalDamage"/>:
     /// combines flat PDR (<paramref name="flatReductionPct"/>, which may be negative from Crush) with 3.16+ armour
     /// mitigation <c>Armour / (Armour + 5 × rawPhysicalDamage)</c> when <paramref name="armourEnabled"/> is true,
@@ -44,14 +47,25 @@ public static class HitMitigation
     public static double PhysicalReduction(MonsterCatalog monsters, SpawnedMonster m, double rawPhysicalDamage,
         int flatReductionPct, bool armourEnabled)
     {
-        double armourPdr = 0;
+        int armour = 0;
         if (armourEnabled && rawPhysicalDamage > 0)
         {
             int baseArmour = m.Variety is not null ? monsters.BaseArmour(m.Variety, m.Level) ?? 0 : 0;
-            int armour = m.Effects.Armour(baseArmour);
-            if (armour > 0)
-                armourPdr = 100.0 * armour / (armour + 5.0 * rawPhysicalDamage);
+            armour = m.Effects.Armour(baseArmour);
         }
-        return Math.Min(MonsterModEffects.MaxTotalPhysicalReduction, flatReductionPct + armourPdr);
+        return PhysicalReduction(armour, rawPhysicalDamage, flatReductionPct, armourEnabled);
+    }
+
+    internal static double PhysicalReduction(int armour, double rawPhysicalDamage, int flatReductionPct, bool armourEnabled)
+    {
+        double armourPdr = armourEnabled && rawPhysicalDamage > 0 && armour > 0
+            ? 100.0 * armour / (armour + 5.0 * rawPhysicalDamage) : 0;
+        if (Quantities.HasOverrides)
+            armourPdr = Quantities.OfDouble("monster_armour_pdr_pct", armourPdr, ArmourPdrInputs,
+                [armourEnabled ? armour : 0, rawPhysicalDamage]);
+        double code = Math.Min(MonsterModEffects.MaxTotalPhysicalReduction, flatReductionPct + armourPdr);
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("monster_total_pdr_pct", code, TotalPdrInputs,
+                [MonsterModEffects.MaxTotalPhysicalReduction, flatReductionPct, armourPdr]);
     }
 }

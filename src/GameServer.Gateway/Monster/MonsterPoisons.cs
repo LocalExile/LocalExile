@@ -6,13 +6,21 @@ using GameServer.Core.World;
 /// </summary>
 public sealed class MonsterPoisons
 {
+    static readonly string[] RateInputs = ["rate"],
+        ChanceInputs = ["chance", "chaos_chance"],
+        EffectiveSecondsInputs = ["base_seconds", "faster", "duration_mult", "active_skill_final"],
+        BaseSecondsInputs = ["base_seconds", "base_inc", "poison_inc", "all_inc", "extra_inc"],
+        FasterInputs = ["faster_poison", "faster_ailments"];
+
     double expiryRate = 1;
     public void SetExpiryRate(double now, double rate)
     {
-        rate = Math.Max(.25, rate);
+        double clamped = Math.Max(.25, rate);
+        if (Quantities.HasOverrides)
+            clamped = Math.Max(.25, Quantities.OfDouble("poison_set_expiry_rate", clamped, RateInputs, [rate]));
         for (int i = 0; i < active.Count; i++)
-            active[i] = active[i] with { Until = RecipientEffectTime.RetimedDeadline(active[i].Until, now, expiryRate, rate) };
-        expiryRate = rate;
+            active[i] = active[i] with { Until = RecipientEffectTime.RetimedDeadline(active[i].Until, now, expiryRate, clamped) };
+        expiryRate = clamped;
     }
     /// <param name="WeaponChance">The attacking weapon's own local_poison_on_hit_% ("X% chance to Poison on Hit" on
     /// it), which the panel's chance counts for that hand's attacks.</param>
@@ -44,13 +52,18 @@ public sealed class MonsterPoisons
             if (faster <= 0) return None;
             double Row(string bound, string kind) =>
                 r.GetValueOrDefault(Stat.Of($"{bound}_poison_damage_to_deal_per_minute_from_{kind}_{hand}_damage")) / 60.0 * faster;
-            long chance = (long)get(Stat.BaseChanceToPoisonOnHitPct) + get(Stat.ChaosDamageChanceToPoisonPct);
+            int rawChance = get(Stat.BaseChanceToPoisonOnHitPct), chaosChance = get(Stat.ChaosDamageChanceToPoisonPct);
+            int chance = (int)Math.Clamp((long)rawChance + chaosChance, 0, 100);
+            if (Quantities.HasOverrides)
+                chance = (int)Math.Clamp(Quantities.Of("poison_chance_clamped", chance, ChanceInputs, [rawChance, chaosChance]), 0, 100);
             int projectileChance = projectileAttack
                 ? Math.Clamp(get(Stat.ProjectileAttacksChanceToPoisonOnHitPctIfYouHaveBeastMinion), 0, 100) : 0;
-            double seconds = BaseSeconds(get, additionalDurationPct) / faster
-                * MonsterIgnites.DurationMultiplier(get)
-                * Math.Max(0, 1 + get(Stat.ActiveSkillPoisonDurationPlusPctFinal) / 100.0);
-            return new((int)Math.Clamp(chance, 0, 100), Row("minimum", "non_critical"), Row("maximum", "non_critical"),
+            double baseSec = BaseSeconds(get, additionalDurationPct), durMult = MonsterIgnites.DurationMultiplier(get);
+            int activeSkillFinal = get(Stat.ActiveSkillPoisonDurationPlusPctFinal);
+            double seconds = baseSec / faster * durMult * Math.Max(0, 1 + activeSkillFinal / 100.0);
+            if (Quantities.HasOverrides)
+                seconds = Math.Max(0, Quantities.OfDouble("poison_effective_seconds", seconds, EffectiveSecondsInputs, [baseSec, faster, durMult, activeSkillFinal]));
+            return new(chance, Row("minimum", "non_critical"), Row("maximum", "non_critical"),
                 Row("minimum", "critical"), Row("maximum", "critical"), seconds,
                 local?.GetValueOrDefault(Stat.LocalPoisonOnHitPct) ?? 0, projectileChance, Secondary: hand == "secondary",
                 NeverFromCrit: get(Stat.KeystoneElementalOverload) != 0,
@@ -70,12 +83,23 @@ public sealed class MonsterPoisons
     public static bool Prohibited(Func<uint, int> get) =>
         get(Stat.NeverDamagingAilments) != 0 || DamageStats.Prohibited(DamageType.Chaos, get);
 
-    public static double BaseSeconds(Func<uint, int> get, int additionalDurationPct = 0) => Ailments.PoisonDurationSeconds
-        * Math.Max(0, 1 + ((double)get(Stat.BasePoisonDurationPlusPct) + get(Stat.PoisonDurationPlusPct)
-            + get(Stat.BaseAllAilmentDurationPlusPct) + additionalDurationPct) / 100);
+    public static double BaseSeconds(Func<uint, int> get, int additionalDurationPct = 0)
+    {
+        int baseInc = get(Stat.BasePoisonDurationPlusPct), poisonInc = get(Stat.PoisonDurationPlusPct),
+            allInc = get(Stat.BaseAllAilmentDurationPlusPct);
+        double code = Ailments.PoisonDurationSeconds
+            * Math.Max(0, 1 + ((double)baseInc + poisonInc + allInc + additionalDurationPct) / 100);
+        return !Quantities.HasOverrides ? code
+            : Math.Max(0, Quantities.OfDouble("poison_base_seconds", code, BaseSecondsInputs, [Ailments.PoisonDurationSeconds, baseInc, poisonInc, allInc, additionalDurationPct]));
+    }
 
-    public static double Faster(Func<uint, int> get) =>
-        Math.Max(0, 1 + ((double)get(Stat.FasterPoisonPct) + get(Stat.DamagingAilmentsDealDamagePlusPctFaster)) / 100.0);
+    public static double Faster(Func<uint, int> get)
+    {
+        int fasterPoison = get(Stat.FasterPoisonPct), fasterAilments = get(Stat.DamagingAilmentsDealDamagePlusPctFaster);
+        double code = Math.Max(0, 1 + ((double)fasterPoison + fasterAilments) / 100.0);
+        return !Quantities.HasOverrides ? code
+            : Math.Max(0, Quantities.OfDouble("poison_faster_multiplier", code, FasterInputs, [fasterPoison, fasterAilments]));
+    }
 
     /// <summary>The target's poison duration multiplier. There is no <c>base_self_poison_duration_-%</c> row in the
     /// client Stats table. The player side already reads the real ones (<c>self_poison_duration_+%</c> and its

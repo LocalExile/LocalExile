@@ -1965,7 +1965,7 @@ public static partial class Game
         {
             brandTaken = MonsterTakenComponents(m, mitigated, spell: true, now, takenRules);
             var leech = HitLeechSources(playerStats, attack: false, gem.Stats, null, melee: false);
-            LeechOnHitLocked(player, m, brandTaken, damage, leech);
+            LeechOnHitLocked(player, m, brandTaken, damage, leech, critical);
         }
         else if (placement.Device.Mine)
             LeechPlacedMineHitLocked(player, m, mitigated, spell: true, damage, now, playerStats, monsterId, takenRules);

@@ -121,12 +121,23 @@ public static class PlayerDamageTaken
         .Concat([Increased, ElementalIncreased, MeleeIncreased, SpellIncreased, FlatPhysicalFromAttacks, Blocked, ElementalBlocked,
             ManaShield, ManaBeforeLife, GlancingBlows, AvoidEach, ItemChargeDefences.ElementalHitTaken]);
 
+    static readonly string[] AvoidInputs = ["typed_avoid", "avoid_each", "shared", "cap"],
+        IncreasedInputs = ["generic_inc", "typed_inc", "elem_inc", "melee_inc", "spell_inc", "proj_inc", "leeching_inc"],
+        BlockedInputs = ["base_blocked", "glancing_pct", "elem_blocked"],
+        ManaBeforeInputs = ["shared_pct", "typed_pct"],
+        FromManaInputs = ["non_chaos_life", "non_chaos_pct", "chaos_life", "chaos_pct", "mana"];
+
     /// <summary>"X% chance to Avoid Fire Damage from Hits" and the other types', plus "... Damage of each Type": this
     /// type's chance that a hit deals none of it, at most 75% (wiki Avoidance).</summary>
     public static int AvoidPct(DamageType type, Func<uint, int> get) => AvoidPct(type, get, 0);
 
-    static int AvoidPct(DamageType type, Func<uint, int> get, int shared) =>
-        (int)Math.Clamp((long)get(TypedAvoid(type)) + get(AvoidEach) + shared, 0, Math.Max(shared, AvoidCap));
+    static int AvoidPct(DamageType type, Func<uint, int> get, int shared)
+    {
+        int typedAvoid = get(TypedAvoid(type)), avoidEach = get(AvoidEach);
+        int code = (int)Math.Clamp((long)typedAvoid + avoidEach + shared, 0, Math.Max(shared, AvoidCap));
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("player_taken_avoid_pct", code, AvoidInputs, [typedAvoid, avoidEach, shared, AvoidCap]), 0, Math.Max(shared, AvoidCap));
+    }
 
     /// <summary>One roll of this type's avoidance; a type without a chance draws nothing.</summary>
     public static bool Avoids(DamageType type, Func<uint, int> get, Random random) =>
@@ -206,12 +217,18 @@ public static class PlayerDamageTaken
     public static int IncreasedPct(DamageType type, bool melee, Func<uint, int> get, bool spell) =>
         IncreasedPct(type, melee, get, spell, projectile: false);
 
-    internal static int IncreasedPct(DamageType type, bool melee, Func<uint, int> get, bool spell, bool projectile) =>
-        ActorScale.Saturate((long)get(Increased) + get(TypedIncreased(type))
-            + (DamageTypes.IsElemental(type) ? (long)get(ElementalIncreased) + get(ItemChargeDefences.ElementalHitTaken) : 0)
-            + (melee ? get(MeleeIncreased) : 0) + (spell ? get(SpellIncreased) : 0)
-            + (projectile ? get(Stat.ProjectileDamageTakenPlusPct) : 0)
-            + (get(Leeching) != 0 ? get(WhileLeeching) : 0));
+    internal static int IncreasedPct(DamageType type, bool melee, Func<uint, int> get, bool spell, bool projectile)
+    {
+        int genericInc = get(Increased), typedInc = get(TypedIncreased(type));
+        long elemInc = DamageTypes.IsElemental(type) ? (long)get(ElementalIncreased) + get(ItemChargeDefences.ElementalHitTaken) : 0;
+        int meleeInc = melee ? get(MeleeIncreased) : 0, spellInc = spell ? get(SpellIncreased) : 0,
+            projInc = projectile ? get(Stat.ProjectileDamageTakenPlusPct) : 0,
+            leechInc = get(Leeching) != 0 ? get(WhileLeeching) : 0;
+        int code = ActorScale.Saturate((long)genericInc + typedInc + elemInc + meleeInc + spellInc + projInc + leechInc);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("player_taken_increased_pct", code, IncreasedInputs,
+                [genericInc, typedInc, elemInc, meleeInc, spellInc, projInc, leechInc]), int.MinValue, int.MaxValue);
+    }
 
     const uint Leeching = Stat.IsLeeching, WhileLeeching = Stat.DamageTakenPlusPctWhileLeeching;
 
@@ -223,21 +240,37 @@ public static class PlayerDamageTaken
     /// <summary>"You take X% of Damage from Blocked Hits" (Glancing Blows' 65% too, added as PoB adds its BlockEffect) and
     /// "... of Elemental Damage from Blocked Hits": the share of the type's damage a blocked hit still deals, 0 by default
     /// and over 100% allowed (wiki Blocking). A blocked hit still applies no ailments or other on-hit effects.</summary>
-    public static int BlockedPct(DamageType type, Func<uint, int> get) =>
-        Math.Max(0, get(Blocked) + (get(GlancingBlows) != 0 ? GlancingBlowsBlockedPct : 0)
-            + (DamageTypes.IsElemental(type) ? get(ElementalBlocked) : 0));
+    public static int BlockedPct(DamageType type, Func<uint, int> get)
+    {
+        int baseBlocked = get(Blocked), glancingPct = get(GlancingBlows) != 0 ? GlancingBlowsBlockedPct : 0,
+            elemBlocked = DamageTypes.IsElemental(type) ? get(ElementalBlocked) : 0;
+        int code = (int)Math.Clamp(Math.Max(0L, (long)baseBlocked + glancingPct + elemBlocked), 0, int.MaxValue);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("player_taken_blocked_pct", code, BlockedInputs, [baseBlocked, glancingPct, elemBlocked]), 0, int.MaxValue);
+    }
 
-    public static int BlockedPct(DamageType type, IReadOnlyDictionary<uint, int> stats) =>
-        Math.Max(0, stats.GetValueOrDefault(Blocked) + (stats.GetValueOrDefault(GlancingBlows) != 0 ? GlancingBlowsBlockedPct : 0)
-            + (DamageTypes.IsElemental(type) ? stats.GetValueOrDefault(ElementalBlocked) : 0));
+    public static int BlockedPct(DamageType type, IReadOnlyDictionary<uint, int> stats)
+    {
+        int baseBlocked = stats.GetValueOrDefault(Blocked),
+            glancingPct = stats.GetValueOrDefault(GlancingBlows) != 0 ? GlancingBlowsBlockedPct : 0,
+            elemBlocked = DamageTypes.IsElemental(type) ? stats.GetValueOrDefault(ElementalBlocked) : 0;
+        int code = (int)Math.Clamp(Math.Max(0L, (long)baseBlocked + glancingPct + elemBlocked), 0, int.MaxValue);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("player_taken_blocked_pct", code, BlockedInputs, [baseBlocked, glancingPct, elemBlocked]), 0, int.MaxValue);
+    }
 
     static int SharedManaBeforeLife(Func<uint, int> get) => (get(ManaShield) != 0 ? ManaShieldPct : 0) + get(ManaBeforeLife);
 
     /// <summary>"X% of Damage is taken from Mana before Life", Mind Over Matter's 40% and the typed forms ("30% of
     /// Lightning Damage is taken from Mana before Life"): the share of this type's Life damage that mana takes first, at
     /// most 100% (wiki Mana before Life; PoB CalcDefence adds the typed share to the shared one).</summary>
-    public static int ManaBeforeLifePct(DamageType type, Func<uint, int> get) =>
-        Math.Clamp(SharedManaBeforeLife(get) + (TypedManaBeforeLife(type) is uint typed ? get(typed) : 0), 0, 100);
+    public static int ManaBeforeLifePct(DamageType type, Func<uint, int> get)
+    {
+        int shared = SharedManaBeforeLife(get), typed = TypedManaBeforeLife(type) is uint t ? get(t) : 0;
+        int code = (int)Math.Clamp((long)shared + typed, 0, 100);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("player_taken_mana_before_life_pct", code, ManaBeforeInputs, [shared, typed]), 0, 100);
+    }
 
     /// <summary>The mana a hit takes from what reaches Life (after ward and energy shield), rounded up as PoB does; what
     /// mana cannot pay stays on Life. <paramref name="types"/>: the hit's damage by type, whose proportions weigh the typed
@@ -248,8 +281,12 @@ public static class PlayerDamageTaken
         double total = nonChaos.Sum(c => c.Range.Min);
         double nonChaosPct = total > 0 ? nonChaos.Sum(c => c.Range.Min * ManaBeforeLifePct(c.Type, get)) / total
             : Math.Clamp(SharedManaBeforeLife(get), 0, 100);
-        double share = (nonChaosLife * nonChaosPct + chaosLife * ManaBeforeLifePct(DamageType.Chaos, get)) / 100;
-        return (int)Math.Clamp(Math.Ceiling(share - 1e-9), 0, Math.Max(0, mana));
+        int chaosPct = ManaBeforeLifePct(DamageType.Chaos, get);
+        double share = (nonChaosLife * nonChaosPct + chaosLife * chaosPct) / 100;
+        int code = (int)Math.Clamp(Math.Ceiling(share - 1e-9), 0, Math.Max(0, mana));
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.OfDouble("player_taken_from_mana", code, FromManaInputs,
+                [nonChaosLife, nonChaosPct, chaosLife, chaosPct, mana]), 0, Math.Max(0, mana));
     }
 
     /// <summary>"X% of Physical Damage from Hits taken as Fire Damage" and the other damage shifts (wiki Damage taken as):

@@ -294,7 +294,8 @@ public static partial class Game
                 || m.Life == 0 || m.Life >= m.MaxLife
                 || m.Effects[Stat.CannotRecoverLife] != 0
                 || PanelStats.ZealotsOath(key => m.Effects[key])
-                || m.HasCurses && m.Curses.PreventsRegeneration(now)) continue;
+                || m.HasCurses && m.Curses.PreventsRegeneration(now)
+                || MonsterCannotRegenLifeFromPoison(m, now)) continue;
             var pos = m.Walk.Position(now);
             int bestRate = 0;
             foreach (var cg in consecrated)

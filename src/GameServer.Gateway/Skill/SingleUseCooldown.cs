@@ -5,7 +5,18 @@ public readonly record struct SingleUseCooldown(int BaseMilliseconds, int Recove
     /// <summary>Path of Exile server tick duration (33 ms). Single-use cooldown durations round up to whole server ticks.</summary>
     public const double ServerTickSeconds = 0.033;
 
-    public double RecoveryRate => Math.Max(0, 1 + RecoveryPercent / 100.0);
+    static readonly string[] s_cooldownRecoveryRateInputs = ["recovery_percent"];
+    static readonly string[] s_cooldownFinalRecoveryPctInputs = ["recovery_pct", "final_player", "final_own", "specific_player", "specific_own"];
+
+    public double RecoveryRate
+    {
+        get
+        {
+            double code = Math.Max(0, 1 + RecoveryPercent / 100.0);
+            return !Quantities.HasOverrides ? code
+                : Quantities.OfDouble("cooldown_recovery_rate", code, s_cooldownRecoveryRateInputs, [RecoveryPercent]);
+        }
+    }
 
     /// <summary>Rounds a positive finite duration in seconds up to a whole multiple of <see cref="ServerTickSeconds"/>
     /// (e.g. 0.150 s -&gt; 0.165 s).</summary>
@@ -103,20 +114,25 @@ public readonly record struct SingleUseCooldown(int BaseMilliseconds, int Recove
             recovery += (long)Get(player, Stat.GeneralsCryCooldownSpeedPlusPct) + Get(own, Stat.GeneralsCryCooldownSpeedPlusPct);
         if (effectId is { } id && id.StartsWith("Summon", StringComparison.Ordinal) && id.Contains("Golem", StringComparison.Ordinal))
             recovery += (long)Get(player, Stat.GolemSkillCooldownRecoveryPlusPct) + Get(own, Stat.GolemSkillCooldownRecoveryPlusPct);
-        int recoveryPercent = (int)Math.Clamp(recovery, -100, int.MaxValue - 100);
+        int preRecoveryPct = (int)Math.Clamp(recovery, -100, int.MaxValue - 100);
+        int recoveryPercent = preRecoveryPct;
         int finalPlayer = Get(player, Stat.BaseCooldownSpeedPlusPctFinal);
         int finalOwn = Get(own, Stat.BaseCooldownSpeedPlusPctFinal);
         int specificPlayer = Get(player, Stat.ActiveSkillCooldownSpeedPlusPctFinalFromSkillSpecificStat);
         int specificOwn = Get(own, Stat.ActiveSkillCooldownSpeedPlusPctFinalFromSkillSpecificStat);
         if (finalPlayer != 0 || finalOwn != 0 || specificPlayer != 0 || specificOwn != 0)
         {
-            double rate = Math.Max(0, 1 + recoveryPercent / 100.0);
+            double rate = Math.Max(0, 1 + preRecoveryPct / 100.0);
             if (finalPlayer != 0) rate *= Math.Max(0, 1 + finalPlayer / 100.0);
             if (finalOwn != 0) rate *= Math.Max(0, 1 + finalOwn / 100.0);
             if (specificPlayer != 0) rate *= Math.Max(0, 1 + specificPlayer / 100.0);
             if (specificOwn != 0) rate *= Math.Max(0, 1 + specificOwn / 100.0);
             recoveryPercent = (int)Math.Clamp(Math.Round((rate - 1) * 100), -100, int.MaxValue - 100);
         }
+        if (Quantities.HasOverrides)
+            recoveryPercent = (int)Math.Clamp(Quantities.OfDouble("cooldown_final_recovery_pct", recoveryPercent,
+                s_cooldownFinalRecoveryPctInputs, [preRecoveryPct, finalPlayer, finalOwn, specificPlayer, specificOwn]),
+                -100, int.MaxValue - 100);
         // Native construction adds 100 in a signed i32. Zero recovery stalls rather than reversing the clock.
         return new(ms, recoveryPercent, (int)uses);
     }

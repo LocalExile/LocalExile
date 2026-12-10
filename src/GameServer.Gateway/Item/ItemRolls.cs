@@ -355,7 +355,7 @@ public sealed class ItemRolls
         if (item.Rarity != ItemRarity.Rare || IsMagicOnly(item) || !TryModifiable(item, out var type) ||
             Pool(type, item).Count == 0) return null;
         var result = RollCore(item, ItemRarity.Rare, random, null, null, null, true, null, null, m => m.GenerationType == side, side)!;
-        // With every mod of the side protected the reroll adds nothing: refuse so the orb is not spent on a rename.
+        // With every mod of the side fractured the reroll adds nothing: refuse so the orb is not spent on a rename.
         // Kept mods are the same instances, fresh rolls are new ones, so a reroll on the same tiers still counts.
         bool rolledNew = result.Mods.Any(m => m.Section == ModSection.Explicit && !item.Mods.Any(o => ReferenceEquals(o, m)));
         return rolledNew ? result with { Identified = true } : null;
@@ -713,8 +713,9 @@ public sealed class ItemRolls
     {
         var fractured = item.FracturedIndexes();
         var rules = new MetacraftRules(item, catalog.Mods);
-        // onlySide (Eldritch Chaos): the explicits of the other side are not rerolled and stay.
-        var kept = item.Mods.Where((m, i) => m.Section != ModSection.Explicit || fractured.Contains(i) || respectMetamods && rules.Protected(i)
+        // onlySide (Eldritch Chaos): the explicits of the other side are not rerolled and stay. "Prefixes/Suffixes Cannot Be
+        // Changed" does not protect the rerolled side (poewiki.net, Metamod).
+        var kept = item.Mods.Where((m, i) => m.Section != ModSection.Explicit || fractured.Contains(i) || respectMetamods && onlySide is null && rules.Protected(i)
             || onlySide is int keepSide && catalog.Mods.ByHash(m.Hash)?.GenerationType != keepSide).ToList();
         var result = item with { Rarity = rarity, Mods = kept, NameWords = [] };
         if (catalog.ByHash(item.TypeHash) is not { } t || !t.Components.Contains("Mods") || rarity is not (ItemRarity.Magic or ItemRarity.Rare))

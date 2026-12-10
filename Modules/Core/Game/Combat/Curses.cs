@@ -195,6 +195,7 @@ public static partial class Game
         int sourceEffect = transferred?.SkillEffect ?? (skillSource is { Active: true } ? skillSource.Effect : 0);
         int damageTaken = GolemStat(playerStats, Stat.EnemiesDamageTakenPlusPctWhileCursed);
         int hinder = Get(Stat.EnemiesYouCurseHave15PctHinder) != 0 ? 15 : 0;
+        bool unnerves = casterId is null && Get(Stat.EnemiesYouCurseAreUnnerved) != 0;
         bool preventsCritical = Get(definition.Mark ? Stat.MarkedEnemiesCannotDealCriticalStrikes : Stat.HexedEnemiesCannotDealCriticalStrikes) != 0;
         int limit = curseLimit ?? CurseLimit(player, playerStats);
         int expandedCapacity = additionalCapacity > 0 ? ActorScale.Saturate((long)limit + additionalCapacity) : 0;
@@ -223,6 +224,7 @@ public static partial class Game
         if (aura && monster.Curses.All.GetValueOrDefault((caster, effect)) is { Aura: true } existing
             && existing.Skill == skill && existing.ExpandedCapacity == expandedCapacity && existing.CursedDamageTaken == damageTaken
             && existing.HinderPct == hinder
+            && existing.Unnerves == unnerves
             && existing.PreventsCriticalStrikes == preventsCritical && existing.IgnoresLimit == ignoresLimit
             && existing.PreventsLifeRegeneration == preventsRegeneration
             && existing.EffectMagnitude is { } old && old.Increased == increased && old.More == more
@@ -255,6 +257,7 @@ public static partial class Game
             IgnoresLimit = ignoresLimit,
             CursedDamageTaken = damageTaken,
             HinderPct = hinder,
+            Unnerves = unnerves,
             PreventsCriticalStrikes = preventsCritical,
             PreventsLifeRegeneration = preventsRegeneration,
             TransferChance = definition.Mark ? Get(Stat.YourMarksTransferToNearbyEnemiesOnDeathPctChance) : 0,
@@ -727,10 +730,12 @@ public static partial class Game
         List<(uint Caster, string Effect)>? remove = null;
         foreach (var curse in m.Curses.All.Values)
         {
-            if (curse.OwnerPlayerId != player.Id) continue;
             if (allOwned)
-                (remove ??= []).Add((curse.Caster, curse.Effect));
-            else if (!curse.Aura && curse.SourceLifetime is { } lifetime
+            {
+                if (curse.OwnerPlayerId == player.Id || curse.Caster == player.Id && curse.Aura)
+                    (remove ??= []).Add((curse.Caster, curse.Effect));
+            }
+            else if (curse.OwnerPlayerId == player.Id && !curse.Aura && curse.SourceLifetime is { } lifetime
                 && !GemSourceLifetimeCurrentLocked(player, curse.Skill, curse.SkillEffect, lifetime))
                 (remove ??= []).Add((curse.Caster, curse.Effect));
         }
@@ -759,13 +764,6 @@ public static partial class Game
     // Animate Guardian and Spectres (Summons.Fighters) have their own independent entity curse limits.
     static bool IsOwnedPlayerMinionEmitter(Player player, uint id) =>
         player.Reservations.Fighters.ContainsKey(id);
-
-    static bool HasActiveCurseAura(CurseAura[] auras, ushort skill, Func<ushort, bool> inAura)
-    {
-        for (int i = 0; i < auras.Length; i++)
-            if (auras[i].Aura.SkillId == skill && inAura(skill)) return true;
-        return false;
-    }
 
     static int RemoveMonsterCursesForNova(Player player, SpawnedMonster monster, double now)
     {
@@ -909,25 +907,89 @@ public static partial class Game
             player.Area.Buffs.Clear(id, row, id);
     }
 
-    static void StepCursesLocked(Player player, CurseAura[] auras, IReadOnlyDictionary<uint, int>? playerStats, uint id, SpawnedMonster m,
-        double now, Func<ushort, bool> inAura)
+    static string CanonicalCurseEffect(string effect) =>
+        CurseCatalog.All.TryGetValue(effect, out var def) ? def.Family ?? effect : effect;
+
+    static void StepCursesLocked(Player player, CurseAura[] auras, FlaskCurseAura[] flaskAuras,
+        IReadOnlyDictionary<uint, int>? playerStats, uint id, SpawnedMonster m,
+        double now, Func<ushort, bool> inAura, Func<string, bool> inFlaskAura)
     {
         bool hasCurses = m.HasCurses;
-        if (hasCurses || auras.Length > 0)
+        if (hasCurses || auras.Length > 0 || flaskAuras.Length > 0)
         {
             bool dead = m.Dead || m.Life == 0;
+            bool canApplyAura = (auras.Length > 0 || flaskAuras.Length > 0) && player.PlayerLife > 0 && !dead && !InTown(player) && playerStats is not null;
+            int selectedAuraCount = 0, selectedFlaskCount = 0;
+            Span<int> selectedAuraIdx = !canApplyAura ? default
+                : auras.Length <= 16 ? stackalloc int[auras.Length] : new int[auras.Length];
+            Span<int> selectedFlaskIdx = !canApplyAura ? default
+                : flaskAuras.Length <= 16 ? stackalloc int[flaskAuras.Length] : new int[flaskAuras.Length];
+            if (canApplyAura)
+            {
+                int limit = CurseLimit(player, playerStats!);
+                if (limit > 0)
+                {
+                    for (int i = 0; i < auras.Length && selectedAuraCount < limit; i++)
+                    {
+                        var aura = auras[i];
+                        if (!inAura(aura.Aura.SkillId)) continue;
+                        string family = CanonicalCurseEffect(aura.Aura.EffectId);
+                        bool duplicate = false;
+                        for (int j = 0; j < selectedAuraCount; j++)
+                            if (string.Equals(CanonicalCurseEffect(auras[selectedAuraIdx[j]].Aura.EffectId), family, StringComparison.Ordinal))
+                            { duplicate = true; break; }
+                        if (!duplicate) selectedAuraIdx[selectedAuraCount++] = i;
+                    }
+                    for (int i = 0; i < flaskAuras.Length && selectedAuraCount + selectedFlaskCount < limit; i++)
+                    {
+                        var flask = flaskAuras[i];
+                        if (!inFlaskAura(flask.Effect)) continue;
+                        string family = CanonicalCurseEffect(flask.Effect);
+                        bool duplicate = false;
+                        for (int j = 0; j < selectedAuraCount; j++)
+                            if (string.Equals(CanonicalCurseEffect(auras[selectedAuraIdx[j]].Aura.EffectId), family, StringComparison.Ordinal))
+                            { duplicate = true; break; }
+                        for (int j = 0; !duplicate && j < selectedFlaskCount; j++)
+                            if (string.Equals(CanonicalCurseEffect(flaskAuras[selectedFlaskIdx[j]].Effect), family, StringComparison.Ordinal))
+                            { duplicate = true; break; }
+                        if (!duplicate) selectedFlaskIdx[selectedFlaskCount++] = i;
+                    }
+                }
+            }
             if (hasCurses && m.Curses.All.Count > 0)
             {
                 List<(uint Caster, string Effect)>? remove = null;
                 foreach (var curse in m.Curses.All.Values)
                 {
-                    if (curse.Mark && dead && !curse.RemainsOnDeath)
+                    if (curse.Mark && (dead && !curse.RemainsOnDeath || curse.Caster == player.Id && player.PlayerLife == 0))
                         (remove ??= []).Add((curse.Caster, curse.Effect));
                     else if (curse.Aura)
                     {
-                        if (curse.Caster == player.Id
-                            && (player.PlayerLife == 0 || dead || !HasActiveCurseAura(auras, curse.Skill, inAura)))
-                            (remove ??= []).Add((curse.Caster, curse.Effect));
+                        if (curse.Caster == player.Id)
+                        {
+                            bool keep = player.PlayerLife > 0 && !dead && !InTown(player);
+                            if (keep)
+                            {
+                                keep = false;
+                                if (curse.Skill == 0)
+                                {
+                                    for (int i = 0; i < selectedFlaskCount; i++)
+                                        if (string.Equals(CanonicalCurseEffect(flaskAuras[selectedFlaskIdx[i]].Effect), curse.Effect, StringComparison.Ordinal))
+                                        { keep = true; break; }
+                                }
+                                else
+                                {
+                                    for (int i = 0; i < selectedAuraCount; i++)
+                                    {
+                                        var aura = auras[selectedAuraIdx[i]];
+                                        if (aura.Aura.SkillId == curse.Skill
+                                            && string.Equals(CanonicalCurseEffect(aura.Aura.EffectId), curse.Effect, StringComparison.Ordinal))
+                                        { keep = true; break; }
+                                    }
+                                }
+                            }
+                            if (!keep) (remove ??= []).Add((curse.Caster, curse.Effect));
+                        }
                         else if (curse.OwnerPlayerId != 0 && curse.OwnerPlayerId != player.Id
                             && CurseOwnerInArea(player, curse.OwnerPlayerId) is null)
                             (remove ??= []).Add((curse.Caster, curse.Effect));
@@ -947,12 +1009,19 @@ public static partial class Game
                     for (int i = 0; i < remove.Count; i++)
                         m.Curses.Remove(remove[i].Caster, remove[i].Effect);
             }
-            if (auras.Length > 0 && player.PlayerLife > 0 && !InTown(player))
-                foreach (var aura in auras)
-                    // A hex aura's own aura-effect term (The Sundered Will's chaos share, stamped by WithCasterAuraStamps)
-                    // adds to its curse effect: the line reads "Auras from Chaos Skills", not "Non-Curse Auras".
-                    if (inAura(aura.Aura.SkillId)) ApplyCurseLocked(player, m, aura.Aura.SkillId, now, true, aura.Gem, playerStats,
-                        aura.Aura.PerAuraEffectPct, 1);
+            for (int i = 0; i < selectedAuraCount; i++)
+            {
+                var aura = auras[selectedAuraIdx[i]];
+                // A hex aura's own aura-effect term (The Sundered Will's chaos share, stamped by WithCasterAuraStamps)
+                // adds to its curse effect: the line reads "Auras from Chaos Skills", not "Non-Curse Auras".
+                ApplyCurseLocked(player, m, aura.Aura.SkillId, now, true, aura.Gem, playerStats,
+                    aura.Aura.PerAuraEffectPct, 1);
+            }
+            for (int i = 0; i < selectedFlaskCount; i++)
+            {
+                var flask = flaskAuras[selectedFlaskIdx[i]];
+                ApplyCurseDataLocked(player, m, 0, flask.Effect, flask.Stats, now, true, playerStats!);
+            }
             if (m.HasCurses)
             {
                 if (m.Curses.All.Count > 0)

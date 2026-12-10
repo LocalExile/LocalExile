@@ -289,6 +289,7 @@ sealed partial class VendorRecipes
             _rolls.Roll(ItemCatalog.Create(type ?? item.Type) with { ItemLevel = item.Item.ItemLevel }, rarity ?? item.Item.Rarity, rng);
 
         RecipeUniques(pool, rewards, rng, Has, Spend, Use);
+        GraspingMailRecipe(pool, rewards, rng, Use);
 
         // The Hungry Loop: vendoring the ring returns every consumed support gem at max level (0% quality) and consumes the ring.
         foreach (var ring in pool.Where(i => i.Left > 0 && i.Item.Rarity == ItemRarity.Unique && i.Item.Identified).ToList())
