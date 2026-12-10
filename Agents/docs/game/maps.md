@@ -154,7 +154,7 @@ global `VoidstoneFunctionText` string *"Tier 1-15 Maps Dropped in Areas have 25%
 
 ## Shaper Guardians
 
-The Hydra's two wall turrets aim across the room and fire independently of the boss. Her teleport leaves a
+The Hydra's wall turrets on both sides aim across the room and fire independently of the boss. Her teleport leaves a
 reflection at the departure cell. The Minotaur's lightning arcs use the paired room markers, and his slam
 starts a rockfall at the impact. The Phoenix unlocks vents as it loses life.
 
