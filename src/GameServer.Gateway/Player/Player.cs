@@ -423,6 +423,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public double ReceivedActionUntil;
     public bool ReceivedActionFloor;
     public double RecipientDebuffRate = 1;
+    /// <summary>Final tower multiplier for a minion spawned by a Blight tower.</summary>
+    public double? BlightTowerDamageMore { get; set; }
     /// <summary>Sent out of the wake zone (S→C 0x1aa): the client no longer ticks it.</summary>
     public bool Asleep;
     /// <summary>Kept in the instance but absent from client views during a scripted disappearance.</summary>
@@ -872,6 +874,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public bool Aggro, Dead;
     /// <summary>Instance-local pack identifier from AreaPopulation.Spawn (0 when spawned standalone).</summary>
     public int PackId { get; init; }
+    public bool DropsAreaCard { get; init; }
     /// <summary>Original spawn cell for leash return when pulled past 2 × AggroRange.</summary>
     public (int X, int Y) SpawnAnchor { get; init; }
     /// <summary>True while walking back to <see cref="SpawnAnchor"/> after breaking pursuit.</summary>

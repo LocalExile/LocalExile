@@ -135,6 +135,7 @@ public sealed class MapDevice
         /// the tier's hidden monster stats, but no Atlas passive tree, envoy or device item applies.</summary>
         public bool TierStats { get; init; }
         public string? DivinationCardArea { get; init; }
+        public string? SecondaryDivinationCardArea { get; init; }
 
         /// <summary>Whether the WorldAreas row has <c>IsMapArea</c> set.</summary>
         public bool IsMapArea { get; init; }
