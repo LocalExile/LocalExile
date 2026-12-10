@@ -39,7 +39,7 @@ public static partial class Game
                 || SkillsFor(player).EffectId(effect) is VaalBladeVortexEffect or VaalReapEffect
                 || IsCracklingLance(SkillsFor(player).EffectId(effect)) || IsHexblastEffect(SkillsFor(player).EffectId(effect))
                 || IsLightningConduit(SkillsFor(player).EffectId(effect)) || IsBloodSpell(SkillsFor(player).EffectId(effect))
-                || SkillsFor(player).EffectId(effect) is ManabondEffect or IcestormEffect
+                || SkillsFor(player).EffectId(effect) is ManabondEffect or IcestormEffect or "StormCall"
                 || IsVortex(SkillsFor(player).EffectId(effect))
                 || SkillsFor(player).EffectId(effect) is "ColdSnap" or "ColdSnapAltX" or "ColdSnapAltY" or "ColdSnapRoyale"
                 || IsVoltaxicBurst(SkillsFor(player).EffectId(effect)) || IsFrostWall(SkillsFor(player).EffectId(effect))
@@ -371,6 +371,7 @@ public static partial class Game
                 TotemChannels.Remove(totem);
                 CrabWalkTracks.Remove(totem);
                 RetireWinterOrbTotem(player, totem);
+                player.ProjectileRuntime?.RetireTotemStormCall(totem);
                 MarkPlayerStats(player, PlayerStatStep.TotemAura);
                 PresentNearby(player);
                 continue;
@@ -780,6 +781,13 @@ public static partial class Game
                 session.ScheduleContact(ProjectileRuntime.Time(totem.NextCast), Current, () =>
                     session.ScheduleFallingStorm(gem, ReleaseAim(), 0, Current, sacrifice,
                         CaptureSkillCriticalRoll(player, totem.SkillId), totem: totem, sequence: sequence));
+                continue;
+            }
+            if (effect == "StormCall")
+            {
+                bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
+                session.ScheduleContact(ProjectileRuntime.Time(totem.NextCast), Current, () =>
+                    session.PlaceTotemStormCall(totem, gem, ReleaseAim(), sequence, Current));
                 continue;
             }
             if (effect == ManabondEffect)

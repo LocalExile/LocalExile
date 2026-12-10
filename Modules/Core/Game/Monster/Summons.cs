@@ -19,6 +19,7 @@ public static partial class Game
         LoadItemisedCorpseData();
         LoadDivineSentinelAuraData();
         LoadGuardianItemAuraRadii();
+        LoadAnimatedGuardianPanelSlots();
         LoadSpectreChildrenData();
         LoadVaalAnimatedWeaponPool();
     }
@@ -1508,6 +1509,7 @@ public static partial class Game
             resetGuard.Retries = 0;
         }
         if (!state.Restored && player.PlayerLife > 0 && !await TryRestoreSummons(player, state)) return;
+        await SyncAnimatedGuardianPanel(player);
         if (state.Fighters.Count == 0 && state.HolyBuff == 0)
         {
             if (HasPendingCorpsePactAura(player))

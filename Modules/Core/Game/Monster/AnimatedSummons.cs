@@ -1,9 +1,58 @@
 using System.Net.Sockets;
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
+    static (byte Slot, byte X, byte Y)[] AnimatedGuardianPanelSlots = [];
+
+    static void LoadAnimatedGuardianPanelSlots() =>
+        AnimatedGuardianPanelSlots = [.. ClientTables.TableOrEmpty("AnimatedGuardianInventories")
+            .Select(row => ((byte)row.Int("Inventory"), (byte)row.Int("__col1"), (byte)row.Int("__col4")))];
+
+    static Task SyncAnimatedGuardianPanel(Player player)
+    {
+        const byte row = PlayerInventories.AnimatedGuardianEquipment;
+        var state = player.Summons;
+        var items = ItemsOf(player);
+        Dictionary<byte, Item> equipment;
+        (Dictionary<byte, Item>? Equipment, uint[]? ItemIds) shown;
+        GolemState.Golem? guardian;
+        Dictionary<byte, Item>? next;
+        GameArea area;
+        using (ProjectileMutation(player, advance: false))
+        {
+            equipment = state.GuardianEquipment;
+            shown = state.PresentedGuardianEquipment;
+            if (equipment.Count == 0 && shown.ItemIds is null) return Task.CompletedTask;
+
+            // Saved inventory contents from older versions remain recoverable through the remove-only panel.
+            guardian = equipment.Count > 0 && items.Items(row).Count == 0
+                ? state.Fighters.Values.FirstOrDefault(f => f.Definition.Kind == "AnimatedGuardian" && !f.Monster.Dead && f.Monster.Life > 0)
+                : null;
+            next = guardian is null ? null : equipment;
+            if (ReferenceEquals(shown.Equipment, next)) return Task.CompletedTask;
+            area = player.Area;
+        }
+
+        // These ids exist only on the client. The authoritative items stay on the guardian.
+        InventoryItem[] added = next is null ? [] : [.. AnimatedGuardianPanelSlots.Where(slot => next.ContainsKey(slot.Slot))
+            .Select(slot => new InventoryItem(0x7000_0000u + slot.Slot, slot.X, slot.Y,
+                next[slot.Slot] with { MercenaryLocked = true }))];
+        return Send(player, [], $"0x00bf Animated Guardian panel items {added.Length}",
+            atGate: () =>
+            {
+                if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Area != area
+                    || !ReferenceEquals(equipment, state.GuardianEquipment) || state.PresentedGuardianEquipment != shown
+                    || (guardian is not null && (guardian.Monster.Dead || guardian.Monster.Life == 0 || items.Items(row).Count > 0)))
+                    return null;
+                var message = InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), shown.ItemIds ?? [], added);
+                state.PresentedGuardianEquipment = next is null ? default : (next, [.. added.Select(item => item.Id)]);
+                return message;
+            });
+    }
+
     internal sealed record AnimatedGuardianGear(Dictionary<byte, Item> Reference, Dictionary<byte, Item> Equipment);
 
     internal sealed record AnimatedSource(uint Id, WorldItemObject? Ground, Dictionary<byte, Item> Equipment,

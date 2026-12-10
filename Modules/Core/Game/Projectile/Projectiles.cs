@@ -472,6 +472,7 @@ public static partial class Game
             ClearElectrocutionArrows();
             ClearVenomGyre();
             ClearStormRain();
+            ClearTotemStormCalls();
             ClearStormOrbs();
             ClearVaalLightningStrikeOrbs();
             ClearThunderstorms();

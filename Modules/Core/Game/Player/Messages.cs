@@ -356,18 +356,6 @@ public static partial class Game
                         continue;
                     }
                 }
-                if (cast && gem.Name is not null && IsDashMovementEffect(SkillsFor(player).EffectId(gem.Effect)))
-                {
-                    bool valid;
-                    valid = TryDashLanding(player, gem.Effect, (use.X, use.Y), out _, out _,
-                        skill: use.SkillId, flags: use.Flags);
-                    if (!valid)
-                    {
-                        Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{use.SkillId:x4} {gem.Name}: invalid Dash location " +
-                            $"({use.X}, {use.Y}) (t={AreaTime(player):0.000})");
-                        continue;
-                    }
-                }
                 Mark("attackmove");
                 // An attack gem swings with the weapon's attack time, while the client keeps aiming it for as long as the
                 // button is held. A use before the next attack is not a new action: it must not cancel the swing in progress
@@ -387,18 +375,7 @@ public static partial class Game
                             $"at ({use.X}, {use.Y}) (t={AreaTime(player):0.000})");
                         continue;
                     }
-                    if (!await CastGemSkill(player, use.SkillId, dashUse!.From, (use.X, use.Y),
-                            sequence: use.Slot, dashReceipt: dashUse)) continue;
-                    bool dashAcknowledged = false;
-                    await SendWorldRecords(player, player.Id, () =>
-                        [InstanceProtocol.ActionStarted(player.Id, dashUse.From.X, dashUse.From.Y, use.X, use.Y,
-                            use.SkillId, use.Slot, use.Flags), InstanceProtocol.ActionEnded(player.Id)],
-                        $"0x01ab player skill 0x{use.SkillId:x4} {gem.Name}: accepted Dash from ({dashUse.From.X}, {dashUse.From.Y}) " +
-                        $"to ({dashUse.To.X}, {dashUse.To.Y}) (t={dashUse.AcceptedAt:0.000})",
-                        still: () => dashAcknowledged = dashUse.ConfirmNativeUse(player));
-                    if (!dashAcknowledged) continue;
-                    await SendNativeCooldownRefresh(player);
-                    ResyncAfter(player, MovementSeconds(player, gem.Effect, gem.Level, use.SkillId), gem.Name);
+                    await CastGemSkill(player, use.SkillId, dashUse!.From, (use.X, use.Y), sequence: use.Slot, dashReceipt: dashUse);
                     continue;
                 }
                 Mark("ready");
