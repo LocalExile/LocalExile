@@ -12,7 +12,7 @@ public sealed partial class PlayerInventories
 {
     public const byte MainInventory = 0, BodyArmour = 1, Weapon1 = 2, Offhand1 = 3, Helmet = 4, Amulet = 5,
         Ring1 = 6, Ring2 = 7, Gloves = 8, Boots = 9, Belt = 10, Flask = 11, MapDevice = 13, Weapon2 = 14,
-        Offhand2 = 15, CraftingBench = 16, PassiveJewels = 23, AtlasUpgrades = 39, HarvestCrafting = 43,
+        Offhand2 = 15, CraftingBench = 16, PassiveJewels = 23, AnimatedGuardianEquipment = 24, AtlasUpgrades = 39, HarvestCrafting = 43,
         HeistNpcEquipmentFirst = 45, HeistNpcEquipmentCount = 9,
         ExpandedInventory = 84, MavenInvitations = 86, KalguurDisenchanting = 87, KalguurMapping = 88,
         RecombinatorInput = 92, RecombinatorOutput = 93, MemoryLineMaps = 94, BrequelStorage = 101,
@@ -341,6 +341,7 @@ public sealed partial class PlayerInventories
     Placement? PlaceCore(byte row, int x, int y, Func<Item, Shape?> shapeOf, out string why, bool one = false, bool expandedAllowed = false,
         InventoryItem? incoming = null, bool preview = false, bool allowDisplace = true, Player? player = null)
     {
+        if (row == AnimatedGuardianEquipment) { why = "Animated Guardian equipment is read-only"; return null; }
         if (!preview && player is not null && GameEvents.InventoryRefusal.Any)
         {
             Item? candidate = incoming?.Item;
@@ -845,6 +846,7 @@ public sealed partial class PlayerInventories
         MavenInvitations => itemClass is global::MapDevice.MiscClass or "QuestItem",
         MemoryLineMaps => global::MapDevice.AcceptsMemoryLineClass(itemClass),
         Flask => itemClass is "LifeFlask" or "ManaFlask" or "HybridFlask" or "UtilityFlask" or "UtilityFlaskCritical" or "Tincture",
+        AnimatedGuardianEquipment => false,
         _ => true,
     };
 
@@ -1414,6 +1416,7 @@ public sealed partial class PlayerInventories
     Stacking StackInto(byte row, List<InventoryItem> items, Item item, Func<Item, Shape?> shapeOf, ref uint nextId,
         bool stacksOnly = false)
     {
+        if (row == AnimatedGuardianEquipment) return new([], [], item.StackSize);
         var shape = shapeOf(item) ?? new(1, 1, "");
         int max = Math.Max((int)shape.MaxStack, 1), left = item.StackSize;
         var changed = new List<InventoryItem>();
