@@ -58,7 +58,7 @@ The counts below are the rows of a world.db built from `sql/` (base, then the up
 | `drop_card_areas` | 788 area/card pairs (campaign and Atlas maps, with `Maelström of Chaos` UTF-8 fixed) |
 | `drop_card_sources` | 88 area-restricted (`House of Mirrors` in `MapAtziri2` / `The Alluring Abyss`, Hall of Grandmasters, Cortex, Crimson Temple/Township), league-exclusive, and boss-only divination card source rows |
 | `drop_item_weights` | 844 rows (802 enabled; retired cards, 15 retired Charged/Enriched/Pure Breachstones, 4 duplicate/retired Delirium Orbs, and 15 scarabs no longer obtainable in 3.29 (poewiki; Harbinger, Hunted Traitors, ...) marked `enabled = 0`) across all 9 categories |
-| `unique_drop_levels` | 1,379 per-unique minimum drop levels derived from `VillageUniqueDisenchantValues` (`Value = TierCoeff * 1.03^(eff_dl - 1)`), alongside 636 locked `encounter_only` exclusives (`corrupted = 1` uniques excluded from global drops in `ItemDrops.BuildUniqueIndex` so Vaal Orb corrupted jewels remain craftable) and 0 Ruthless inversions across all `unique_weight_overrides` |
+| `unique_drop_levels` | 1,379 per-unique minimum drop levels derived from `VillageUniqueDisenchantValues` (`Value = TierCoeff * 1.03^(eff_dl - 1)`), alongside 632 locked `encounter_only` names in 646 rows (`corrupted = 1` uniques excluded from global drops in `ItemDrops.BuildUniqueIndex` so Vaal Orb corrupted jewels remain craftable) and 0 Ruthless inversions across all `unique_weight_overrides` |
 
 `chance` is `NULL` when GGG does not publish per-item probabilities. For
 `item_kind = 'unique'` rows in `drop_boss_items`, `chance IS NULL` (with
