@@ -58,7 +58,13 @@ static class LegionStasis
     /// <summary>True once any fighter was registered (the drops' cheap first test); false after the module's cleanup.</summary>
     public static bool AnyFighter => anyFighter;
 
-    public static void ClearFighters() { FightersByArea.Clear(); DefeatSpokenByArea.Clear(); anyFighter = false; }
+    /// <summary>The module's cleanup. Saves the tables that kills left unsaved first: a reload reads them back.</summary>
+    public static void ClearFighters()
+    {
+        unloading = true;   // the module's kill hooks are still attached here: a kill from now on saves at once
+        foreach (var (_, unsaved) in UnsavedAreas) lock (unsaved.Fighters) Save(unsaved.Instance, unsaved.Fighters);
+        FightersByArea.Clear(); DefeatSpokenByArea.Clear(); UnsavedAreas.Clear(); anyFighter = false;
+    }
 
     /// <summary>Claims the map General's Defeat voiceline once per monster id in the area (whichever of Killed or Drops runs first).</summary>
     public static bool TryClaimDefeat(Player player, uint id) => DefeatSpokenByArea.GetOrCreateValue(player.Area).TryAdd(id, 0);
@@ -66,34 +72,63 @@ static class LegionStasis
     static void PersistFighters(Player player, System.Collections.Concurrent.ConcurrentDictionary<uint, Fighter> fighters)
     {
         if (player.Instance is not { } instance) return;
+        Save(instance, fighters);
+        UnsavedAreas.Remove(player.Area);
+    }
+
+    static void Save(InstanceState instance, System.Collections.Concurrent.ConcurrentDictionary<uint, Fighter> fighters)
+    {
         var snapshot = fighters.ToDictionary(kv => kv.Key, kv => kv.Value);
         if (snapshot.Count == 0) instance.ContentState.TryRemove(FightersSaveKey, out _);
         else instance.ContentState[FightersSaveKey] = JsonSerializer.Serialize(snapshot, Json);
     }
 
-    /// <summary>Restores woken fighters persisted across a module reload for this instance.</summary>
+    /// <summary>Restores woken fighters persisted across a module reload for this instance, rebinds the ones whose monster
+    /// was re-created under a new id, and saves the table when either changed it or a kill left it unsaved. Runs every
+    /// area tick (LegionMonolith.AllOf), so a table that needs none of that is left alone: no copy, no serialisation.</summary>
     public static void RestoreFighters(Player player)
     {
         if (player.Instance is not { } instance) return;
         var map = FightersByArea.GetOrCreateValue(player.Area);
         lock (map)
         {
-            if (map.IsEmpty && instance.ContentState.TryGetValue(FightersSaveKey, out string? text)
-                && JsonSerializer.Deserialize<Dictionary<uint, Fighter>>(text, Json) is { } saved)
-                foreach (var entry in saved) map[entry.Key] = entry.Value;
-            foreach (var (id, fighter) in map.ToArray())
+            // A table with unsaved kills is newer than the save: never reload the save over it.
+            bool changed = UnsavedAreas.TryGetValue(player.Area, out _);
+            if (!changed && map.IsEmpty && instance.ContentState.TryGetValue(FightersSaveKey, out string? text)
+                && JsonSerializer.Deserialize<Dictionary<uint, Fighter>>(text, Json) is { Count: > 0 } saved)
             {
-                if (player.Area.Monsters.TryGetValue(id, out var current) && !current.Dead) continue;
-                if (fighter.Variety.Length == 0) continue;
-                var restored = player.Area.Monsters.FirstOrDefault(p => !p.Value.Dead && !map.ContainsKey(p.Key)
-                    && p.Value.Variety?.Id == fighter.Variety && Near(p.Value, fighter.X, fighter.Y, player));
-                if (restored.Value is null) continue;
-                map.TryRemove(id, out _); map[restored.Key] = fighter with { OriginalId = id };
+                foreach (var entry in saved) map[entry.Key] = entry.Value;
+                changed = true;
             }
-            PersistFighters(player, map);
+            if (NeedsRebind(player, map))
+                foreach (var (id, fighter) in map.ToArray())
+                {
+                    if (player.Area.Monsters.TryGetValue(id, out var current) && !current.Dead) continue;
+                    if (fighter.Variety.Length == 0) continue;
+                    var restored = player.Area.Monsters.FirstOrDefault(p => !p.Value.Dead && !map.ContainsKey(p.Key)
+                        && p.Value.Variety?.Id == fighter.Variety && Near(p.Value, fighter.X, fighter.Y, player));
+                    if (restored.Value is null) continue;
+                    map.TryRemove(id, out _); map[restored.Key] = fighter with { OriginalId = id };
+                    changed = true;
+                }
+            if (changed) PersistFighters(player, map);
         }
-        if (map.Count > 0) anyFighter = true;
+        if (!map.IsEmpty) anyFighter = true;
     }
+
+    /// <summary>Whether a fighter with a variety has no living monster under its id (the case the rebinding handles).</summary>
+    static bool NeedsRebind(Player player, System.Collections.Concurrent.ConcurrentDictionary<uint, Fighter> map)
+    {
+        foreach (var (id, fighter) in map)
+            if (fighter.Variety.Length != 0 && !(player.Area.Monsters.TryGetValue(id, out var current) && !current.Dead)) return true;
+        return false;
+    }
+
+    /// <summary>Areas whose fighter table lost a fighter to a kill since it was last saved; the next area tick saves it
+    /// (RestoreFighters), so a battle does not re-serialise every remaining fighter on each kill.</summary>
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameArea, Unsaved> UnsavedAreas = new();
+    sealed record Unsaved(InstanceState Instance, System.Collections.Concurrent.ConcurrentDictionary<uint, Fighter> Fighters);
+    static volatile bool unloading;
 
     /// <summary>Registers a fighter under a new monster id (a general's next form takes the drops of the first) and saves the table.</summary>
     public static void AddFighter(Player player, uint id, Fighter fighter)
@@ -171,7 +206,9 @@ static class LegionStasis
             lock (fighters)
             {
             if (!fighters.TryRemove(id, out var taken)) return null;
-            PersistFighters(player, fighters);
+            // Saved by the next area tick, not per kill. The last kill clears the save at once (no serialisation).
+            if (unloading || fighters.IsEmpty || player.Instance is not { } instance) PersistFighters(player, fighters);
+            else UnsavedAreas.AddOrUpdate(player.Area, new Unsaved(instance, fighters));
             return taken;
             }
         }
