@@ -95,7 +95,7 @@ public static class BreachTables
 
     /// <summary>How far out the wave reaches at the full ring (cells): the retail 3.30 capture 201228's furthest member
     /// stood 300 cells from the hand [capture]. That player's atlas radius passives are unknown, so the spawn code scales
-    /// it down with a smaller ring and never past it (ESTIMATED).</summary>
+    /// it down linearly with a smaller ring (200 at the smallest) and never past it (ESTIMATED).</summary>
     public const double WaveReach = 300;
 
     /// <summary>The ring of ground the wave spawns on <paramref name="age"/> seconds after the touch (cells from the hand),
