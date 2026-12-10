@@ -87,6 +87,7 @@ public static partial class Game
                 int basis = GolemStat(minion.Own, Stat.SupportMinionInstabilityMinionBaseFireAreaDamagePerMinute);
                 if (basis <= 0) continue;
                 double dps = MinionFireDamage(minion, basis / 60d, damageOverTime: true)
+                    * MinionTacticsBaseDamage(owner, minion, now, minion.Player)
                     * DoedreSewers.MinionDamageFactor(player);
                 if (dps <= 0) continue;
                 var at = minion.Monster.Walk.Position(now);
