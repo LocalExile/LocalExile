@@ -655,8 +655,9 @@ public sealed class ItemDrops
         => Card(rng, level, areaId, mapTier, factors, context, secondaryArea: null);
 
     public Drop? Card(Random rng, int level, string? areaId, int mapTier, DropWeights? factors, DropContext? context,
-        string? secondaryArea)
+        string? secondaryArea, bool regionalOnly = false)
     {
+        if (regionalOnly && (mapTier <= 0 || string.IsNullOrEmpty(areaId))) return null;
         var state = CurrentState();
         var ctx = NormalizeContext(context, DropSourceMask.MonsterKill, areaId: areaId);
         if (!string.IsNullOrEmpty(areaId))
@@ -690,16 +691,16 @@ public sealed class ItemDrops
                 static bool InSet(HashSet<string> set, ItemCatalog.BaseType t) => set.Contains(t.Name) || set.Contains(t.Id);
                 var pool = state.Cards.Where(t => Allowed(t, level) && !InSet(index.BossExclusiveCards, t) && (
                     areaAllowed is not null && InSet(areaAllowed, t)
-                    || !t.Tags.Contains("boss_drop_card") && !InSet(index.MapExclusiveCards, t)
+                    || !regionalOnly && !t.Tags.Contains("boss_drop_card") && !InSet(index.MapExclusiveCards, t)
                         && !InSet(index.SourceExclusiveCards, t))).ToList();
-                var overlayCards = MatchingOverlays(state.CardOverlays, level, ctx);
-                if (pool.Count > 0 || overlayCards.Count > 0 || !string.IsNullOrEmpty(secondaryArea))
+                var overlayCards = regionalOnly ? [] : MatchingOverlays(state.CardOverlays, level, ctx);
+                if (pool.Count > 0 || overlayCards.Count > 0 || regionalOnly || !string.IsNullOrEmpty(secondaryArea))
                     return PickCategory(state, pool, "card", level, rng, factors, overlayCards) is { } picked
                         ? new Drop(ItemCatalog.Create(picked.Type) with { StackSize = ClampStack(picked.Type, picked.StackSize) }, picked.Type)
                         : null;
             }
         }
-        return Card(rng, level, factors, context);
+        return regionalOnly ? null : Card(rng, level, factors, context);
     }
 
     /// <param name="factors">A mod's factor per card (<see cref="DropWeights.Item"/>) on its published or uniform weight.</param>
@@ -1122,7 +1123,7 @@ public sealed class ItemDrops
     public IReadOnlyList<Drop> Roll(int monsterLevel, MonsterRarity rarity, Random rng, int increasedRarity,
         double quantityMultiplier, double rarityMultiplier, int mapTier, MapMods? mods, string? areaId,
         double scarabQuantity, int? characterLevel, int? areaLevel, DropWeights? weights, DropContext? context,
-        int equipmentLevelBonus, string? secondaryCardArea, DropCategoryMultipliers? categoryMultipliers)
+        int equipmentLevelBonus, string? secondaryCardArea, DropCategoryMultipliers? categoryMultipliers, bool areaCardPack = false)
     {
         var state = CurrentState();
         var ctx = NormalizeContext(context, DropSourceMask.MonsterKill, rarity, isBoss: false, areaId: areaId);
@@ -1203,11 +1204,19 @@ public sealed class ItemDrops
             double cardMore = double.IsFinite(cat.CardMore) ? Math.Max(0, cat.CardMore) : 1.0;
             double cardInc = double.IsFinite(cat.CardIncreased) ? Math.Max(0, cat.CardIncreased) : 1.0;
             double cardBase = Math.Clamp(SystemSettings.Default.Get("drop_card_chance_pct"), 0, 100) / 100.0;
-            double cardExpected = cardBase * noRarityScale * quantity * partyExcludedKeep * dropPenalty * cardInc * cardMore * (weights?.Cards ?? 1);
-            int cardCount = RollExactCount(cardExpected, rng);
+            double cardChance = cardBase * noRarityScale * quantity * partyExcludedKeep * dropPenalty * cardMore * (weights?.Cards ?? 1);
+            int cardCount = RollExactCount(cardChance * cardInc, rng);
             for (int c = 0; c < cardCount; c++)
                 if (Card(rng, monsterLevel, areaId, mapTier, weights, ctx, secondaryCardArea) is { } card)
                     drops.Add(card);
+
+            if (areaCardPack)
+            {
+                int extraCards = RollExactCount(cardChance * PackCardScale.Value, rng);
+                for (int c = 0; c < extraCards; c++)
+                    if (Card(rng, monsterLevel, areaId, mapTier, weights, ctx, secondaryCardArea, regionalOnly: true) is { } card)
+                        drops.Add(card);
+            }
         }
         else if (!string.IsNullOrEmpty(areaId) && HasCampaignCards(state, areaId, monsterLevel, in ctx))
         {
