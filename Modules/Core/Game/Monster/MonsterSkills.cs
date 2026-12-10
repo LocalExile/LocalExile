@@ -556,6 +556,12 @@ public static partial class MonsterSkills
     {
         // The skill goes on its cooldown here too: its order may come from a walk-up the kit's choice did not consume.
         BossKits.Consume(m, a, AreaTime(player));
+        bool trialmasterTether = TrialmasterTether.Handles(m.Variety, a.Effect);
+        if (trialmasterTether)
+        {
+            await SetMonsterStateAsync(player, id, m, "npctransform", 1);
+            await SetMonsterStateAsync(player, id, m, "castermode", 1);
+        }
         bool corpseWarp = a.Effect == ExileCorpseWarp;
         if (use.OnCorpse && (await OnCorpse(player, id, m, action, a, use) || !corpseWarp)) return;
         int chargePct = use.Shape == MonsterSkillShape.Travel ? use.Stats.GetValueOrDefault(ChargeStat) : 0;
@@ -734,7 +740,14 @@ public static partial class MonsterSkills
                 double contactAt = AreaTime(player);
                 if (player.PlayerLife > 0 && !InGracePeriod(player)
                     && Dist(player.Walk.Position(contactAt), m.Walk.Position(contactAt)) <= a.Range)
-                    await AddPlayerDebuff(player, use.BuffRow, id, use.Stats, use.Seconds);
+                {
+                    if (trialmasterTether)
+                        await TrialmasterTether.Start(player, id, m, action, a, use);
+                    else
+                        await AddPlayerDebuff(player, use.BuffRow, id, use.Stats, use.Seconds);
+                }
+                if (trialmasterTether && MonsterActionCurrent(player, id, m, action))
+                    await SetMonsterStateAsync(player, id, m, "castermode", 0);
                 break;
         }
     }
