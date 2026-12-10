@@ -16,6 +16,8 @@ using static Game;
 static class BrutusHookPolish
 {
     const int HookEffect = 2395;
+    // GrantedEffect 2395 carries attack_speed_+% = -15 (0.85x), and client HookIn plays a 1.033 s retract after HookOut.
+    const double HookSpeedFactor = 0.85, HookRetractSeconds = 1.033;
 
     // The chain's own hit test and drag: a fixed throw speed, so a longer pull takes longer over more steps, and a long
     // pull hesitates briefly at its middle. The recovery keeps every movement input off the target during the drag.
@@ -54,13 +56,19 @@ static class BrutusHookPolish
     static void OnAction(Player player, uint monsterId, SpawnedMonster monster, int effect,
         MonsterKitHooks.ActionLifecyclePhase phase, double now)
     {
-        if (phase != MonsterKitHooks.ActionLifecyclePhase.Started || effect != HookEffect || !IsBrutus(monster)) return;
+        if (phase != MonsterKitHooks.ActionLifecyclePhase.Started || !IsBrutus(monster)) return;
+        if (effect is HookEffect or BossKits.BrutusMultiSlamEffect or BossKits.BrutusGroundSlamEffect)
+            StopMovingForStationaryAttack(player, monsterId, monster, effect, now);
+        if (effect != HookEffect) return;
         if (monster.Kit.FirstOrDefault(k => k.Effect == HookEffect) is not { } entry) return;
         double factor = MonsterActionFactor(monster, now);
         if (factor <= 0) return;
         int action = monster.ActionGeneration;
         double swingSeconds = MonsterSwingSeconds(player, monster, now);
-        double contactDelay = (swingSeconds > 0 ? swingSeconds : entry.Attack.Seconds) / factor * 0.5;
+        double baseSwing = swingSeconds > 0 ? swingSeconds : entry.Attack.Seconds;
+        double fullHookSeconds = (baseSwing + HookRetractSeconds) / HookSpeedFactor / factor;
+        monster.BusyUntil = Math.Max(monster.BusyUntil, now + fullHookSeconds + player.LockstepActionTail);
+        double contactDelay = baseSwing / HookSpeedFactor / factor * 0.5;
         Casts.AddOrUpdate(player, new Cast(monsterId, action, player.ProjectileEpoch,
             monster.Walk.Position(now), player.Walk.Position(now)));
         // The hook connects at the clip's contact, halfway through the cast, not when the cast ends. The action and the
@@ -72,6 +80,32 @@ static class BrutusHookPolish
             if (!StillCasting(player, monsterId, monster, cast) || InGracePeriod(player)) return;
             await LandHook(player, monsterId, monster, MonsterFrenzyAttackDamage(monster, entry.Attack), cast);
         });
+    }
+
+    static void StopMovingForStationaryAttack(Player player, uint monsterId, SpawnedMonster monster, int effect, double now)
+    {
+        var at = monster.Walk.Position(now);
+        bool wasMoving = monster.Walk.Moving(now) || monster.Walk.Destination != at || monster.ClientActionWalkStop is not null;
+        monster.Walk.Cancel(now);
+        monster.Walk.Teleport(at.X, at.Y, now);
+        monster.ClientActionWalkStop = null;
+        if (!wasMoving) return;
+        int action = monster.ActionGeneration;
+        _ = SendStopWalkAsync(player, monsterId, monster, action, at, effect);
+    }
+
+    static async Task SendStopWalkAsync(Player player, uint monsterId, SpawnedMonster monster, int action, (int X, int Y) at, int effect)
+    {
+        try
+        {
+            await SendWorldRecord(player, monsterId, InstanceProtocol.Teleport(monsterId, at.X, at.Y),
+                $"0x01b7 Brutus 0x{monsterId:x} stops moving for effect {effect}",
+                still: () => MonsterActionCurrent(player, monsterId, monster, action));
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[gateway] Brutus stop-walk send failed: {ServerLog.Describe(ex)}");
+        }
     }
 
     static async Task LandHook(Player player, uint monsterId, SpawnedMonster monster, MonsterAttack attack, Cast cast)

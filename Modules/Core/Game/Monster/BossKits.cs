@@ -19,6 +19,7 @@ public static class BossKits
     public const string BrutusVariety = "Metadata/Monsters/Brute/BossBrute";
     public const double BrutusSpikeRadius = 16, BrutusSpikeDelay = 0.15, BrutusSpikeImpactSeconds = 3.5;
     internal const int BrutusGroundSlamEffect = 4003;
+    internal const int BrutusMultiSlamEffect = 8089;
     public const double BrutusHookRange = 80, BrutusHookMinRange = 30, BrutusSlamRange = 60;
 
     static uint ProjectileMinimumRangeStat;
@@ -427,6 +428,18 @@ public static class BossKits
                             AreaRadius = GroundSlamWave.GenericAreaRadius,
                             StationaryAttack = true,
                         },
+                    },
+                    BrutusMultiSlamEffect => entry with
+                    {
+                        // GrantedEffectStatSets row 8081 carries action_attack_or_cast_time_uses_animation_length and
+                        // active_skill_attack_speed_+%_final = -25%, so the client plays the 3.5 s multislam clip over
+                        // 3.5 / 0.75 = 4.667 s. Match Attack.Seconds so BusyUntil and combo slam timings stay synced.
+                        Attack = entry.Attack with
+                        {
+                            Seconds = entry.Attack.Seconds / 0.75,
+                            StationaryAttack = true,
+                        },
+                        CooldownSeconds = Math.Max(entry.CooldownSeconds, entry.Attack.Seconds / 0.75 + 1.5),
                     },
                     _ => entry,
                 })];
