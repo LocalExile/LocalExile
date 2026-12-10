@@ -99,6 +99,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Mods can make an NPC speak a voice line by `NPCTextAudio` Id with `VoiceLines.Play` (S→C 0x1c7), including new lines a
+  client mod adds with LocalExile-ClientExtender `voiceLines` (row from the server's
+  `Client/Mods/.merged-cache/content-row-map.json`; wrong for a client with other client mods).
+  See [modding](../docs/dev/modding.md#hooks).
 - Public party noticeboard (`0xac`/`0xa2` → `0xad`/`0xa9`) and noticeboard joins (`0x95`) are built (not checked live).
 - Guilds (`0x0140`–`0x014f`, `0x0146`–`0x014c`, `&` chat, shared stash & `0x00cc` reorder): offline verified.
 - PvP queue bar (`0x118`/`0x119`, `0x11a`/`0x18d`) and duel triggers (`0x155`/`0x156`) in `Modules/Core/Player/Social`
