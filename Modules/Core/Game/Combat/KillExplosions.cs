@@ -287,6 +287,8 @@ public static partial class Game
         [KillExplosionAo] = 2000,
         [LightningExplosionAo] = 2000,
         [ChaosExplosionAo] = 2000,
+        [HinekoraExplosionAo] = 4300, // Art/Models/Effects/detonate_dead_v2/rig.amd
+        [HinekoraShockwaveAo] = 1000, // the ring, a 500 ms clip; Detonate Dead also keeps it for a second
     };
 
     /// <summary>That art's clip length, for an art the table does not know (two seconds, the length of the blasts it
@@ -295,6 +297,12 @@ public static partial class Game
     /// <summary>The chaos explosion the shrine stat uses instead: MiscAnimated 555/757/4312/6125
     /// `Metadata/Effects/Spells/chaos_explode/chaos_explode.ao`, the client's own chaos blast (the purple one).</summary>
     public const string ChaosExplosionAo = "Metadata/Effects/Spells/chaos_explode/chaos_explode.ao";
+    /// <summary>Hinekora, Death's Fury's explosion: DetonateDead2Blast (MiscAnimated 1759), the client's fiery corpse
+    /// explosion with its own blast and gore sounds, burning gibs and screen shake. Matches a recording of the
+    /// official game (2026-11-23).</summary>
+    public const string HinekoraExplosionAo = "Metadata/Effects/Spells/detonate_dead_v2/blast.ao";
+    /// <summary>The blast's fire ring, drawn at the explosion's radius: DetonateDead2BlastScalable (MiscAnimated 1761).</summary>
+    public const string HinekoraShockwaveAo = "Metadata/Effects/Spells/detonate_dead_v2/blast_scalable.ao";
 
     /// <summary>"Enemies you Kill Explode, dealing X% of their Life as Physical Damage" (the Crusader body-armour
     /// prefix and the synthesis implicit). Every hostile living monster within the radius of the corpse takes X% of the
@@ -524,15 +532,21 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} kill explosion{(bleeding ? " (bleeding)" : "")} 0x{corpseId:x} for {amount} {type.ToString().ToLowerInvariant()} within {radius} cells:" +
                 $" {hits.Count} hit, {hits.Count(h => h.Hit.Life == 0)} killed" +
                 (showArt ? "" : ", no art (burst budget)"));
-        string art = chaosPercent > 0 ? ChaosExplosionAo
+        string art = hinekoraProc ? HinekoraExplosionAo
+            : chaosPercent > 0 ? ChaosExplosionAo
             : inpulsaPercent > 0 && percent <= 0 && totalFirePercent <= 0 ? LightningExplosionAo
             : KillExplosionAo;
-        var effectBytes = showArt ? InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
-            new EffectObject(at.X, at.Y, art).Blob()) : null;
+        var effects = new List<(uint Id, string Art, byte[] Create)>();
+        void AddEffect(uint effectId, string ao, float scale) => effects.Add((effectId, ao, InstanceEntities.CreateObject(effectId,
+            InstanceEntities.ObjectTypeHash(EffectObject.TypePath), new EffectObject(at.X, at.Y, ao) { Scale = scale }.Blob())));
+        if (showArt)
+        {
+            AddEffect(effect, art, 1);
+            if (hinekoraProc) AddEffect(player.TakeObjectId(), HinekoraShockwaveAo, AreaArtScale(radius, HinekoraShockwaveAo));
+        }
         try
         {
-            await SendKillExplosionBatch(player, effect, effectBytes, at, art,
-                removeCorpse, corpseId, corpse.Label, hits);
+            await SendKillExplosionBatch(player, effects, at, removeCorpse, corpseId, corpse.Label, hits);
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
         {
@@ -540,11 +554,11 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} kill explosion send failed: {ServerLog.Describe(ex)}");
         }
         if (removeCorpse) await SendRemainingMonsters(player);
-        if (showArt)
-            SendAfter(player, ArtMs(art) / 1000.0, async () =>
+        foreach (var (effectId, ao, _) in effects)
+            SendAfter(player, ArtMs(ao) / 1000.0, async () =>
             {
                 if (player.Closed || player.LeavingArea) return;
-                await Game.SendWorldRemoval(player, effect, null);
+                await Game.SendWorldRemoval(player, effectId, null);
             });
         foreach (var (id, m, hit) in hits)
         {
@@ -686,19 +700,18 @@ public static partial class Game
         return true;
     }
 
-    // One gate turn for the effect's create/wake, the corpse removal and every life update. The client still reads
+    // One gate turn for the effects' create/wake, the corpse removal and every life update. The client still reads
     // separate messages, but the server no longer waits behind four separate world sends for each corpse.
-    static async Task SendKillExplosionBatch(Player player, uint effect, byte[]? effectBytes, (int X, int Y) at, string art, bool removeCorpse,
+    static async Task SendKillExplosionBatch(Player player, IReadOnlyList<(uint Id, string Art, byte[] Create)> effects, (int X, int Y) at, bool removeCorpse,
         uint corpseId, string corpseLabel, IReadOnlyList<(uint Id, SpawnedMonster M, MonsterHit Hit)> hits)
     {
-        string effectLog = $"0x02bb create effect 0x{effect:x} {art} at ({at.X}, {at.Y})";
         string corpseLog = $"0x02bd corpse 0x{corpseId:x} ({corpseLabel}) explodes";
         if (!player.Connection.LockstepClient)
         {
             var all = new List<byte>();
-            if (effect != 0 && effectBytes is not null)
+            foreach (var (effect, _, bytes) in effects)
             {
-                all.AddRange(effectBytes);
+                all.AddRange(bytes);
                 all.AddRange(InstanceProtocol.EnterWakeZone(effect));
             }
             if (removeCorpse) all.AddRange(InstanceProtocol.RemoveObject(corpseId));
@@ -716,13 +729,14 @@ public static partial class Game
         await SendWorldBatch(player, [], admission =>
         {
             var records = new List<OutputRecord>();
-            if (effect != 0 && effectBytes is not null)
+            foreach (var (effect, art, bytes) in effects)
             {
                 var effectObject = admission.NewObject(effect);
-                var create = effectBytes.ToArray();
+                var create = bytes.ToArray();
                 BinaryPrimitives.WriteUInt32BigEndian(create.AsSpan(6), uint.MaxValue);
                 BinaryPrimitives.WriteUInt16BigEndian(create.AsSpan(10), 0);
-                records.Add(OutputRecord.Create(effectObject, create, effectLog));
+                records.Add(OutputRecord.Create(effectObject, create,
+                    $"0x02bb create effect 0x{effect:x} {art} at ({at.X}, {at.Y})"));
                 records.Add(OutputRecord.AfterBirth(effectObject, WorldOrder.First, InstanceProtocol.EnterWakeZone(effect), null));
             }
             if (corpseBorn)
