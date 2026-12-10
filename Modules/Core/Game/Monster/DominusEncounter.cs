@@ -118,12 +118,21 @@ public static class DominusEncounter
         return Task.CompletedTask;
     }
 
-    internal static int BloodRainStacks(Player player) =>
-        player.Layout.Id == Area && BloodExposures.TryGetValue(player, out var exp) ? exp.Stacks : 0;
+    internal static int BloodRainStacks(Player player)
+    {
+        if (player.Layout.Id != Area || player.PlayerLife == 0 || !BloodExposures.TryGetValue(player, out var exp)) return 0;
+        lock (exp) return exp.Stacks;
+    }
 
     internal static void ClearBloodRain(Player player, bool resetInterval = true)
     {
-        if (!BloodExposures.TryGetValue(player, out var exp) || (!resetInterval && exp.Stacks == 0)) return;
+        if (!BloodExposures.TryGetValue(player, out var exp)) return;
+        lock (exp) ClearBloodRainLocked(player, exp, resetInterval);
+    }
+
+    static void ClearBloodRainLocked(Player player, BloodRainExposure exp, bool resetInterval)
+    {
+        if (!resetInterval && exp.Stacks == 0) return;
         if (exp.Stacks > 0) Array.Clear(exp.Ground.Carry);
         exp.Stacks = 0;
         if (resetInterval) exp.NextStackAt = 0;
@@ -489,35 +498,42 @@ public static class DominusEncounter
                 bool immune = stats.GetValueOrDefault(Stat.ImmuneToCorruptedBlood) != 0
                     || stats.GetValueOrDefault(Stat.CannotBeInflictedByCorruptedBlood) != 0
                     || stats.GetValueOrDefault(Stat.BaseCannotBeDamaged) != 0;
-                if (immune || CorruptedBloodProtected(p, now))
-                {
-                    ClearBloodRain(p);
-                    continue;
-                }
-
                 bool outsideBubble = Distance(p.Walk.Position(now), bossPos) > SafeBubbleRadius;
-                if (outsideBubble && now >= exp.NextStackAt)
+                int activeStacks;
+                lock (exp)
                 {
-                    exp.NextStackAt = now + 1.0;
-                    int stacks = CorruptedBloodStacks(p, now);
-                    bool prevented = stacks >= 5 && stats.GetValueOrDefault(Stat.CannotGainCorruptedBloodWhileYouHaveAtLeast5Stacks) != 0;
-                    if (exp.Stacks < 10 && !prevented)
+                    if (immune || CorruptedBloodProtected(p, now))
                     {
-                        exp.Stacks++;
-                        exp.BuffShown = true;
-                        p.Area.Buffs.Set(p.Id, new(CorruptedBloodBuffRow, p.Id, Stacks: (ushort)exp.Stacks, U68: Buff.Seconds(3)));
+                        ClearBloodRainLocked(p, exp, resetInterval: true);
+                        continue;
                     }
-                }
-                else if (!outsideBubble && exp.Stacks > 0)
-                {
-                    ClearBloodRain(p);
+
+                    if (outsideBubble && now >= exp.NextStackAt)
+                    {
+                        exp.NextStackAt = now + 1.0;
+                        int stacks = CorruptedBloodStacks(p, now);
+                        bool prevented = stacks >= 5 && stats.GetValueOrDefault(Stat.CannotGainCorruptedBloodWhileYouHaveAtLeast5Stacks) != 0;
+                        if (exp.Stacks < 10 && !prevented)
+                        {
+                            if (exp.Stacks == 0) exp.Ground.Last = double.NaN;
+                            exp.Stacks++;
+                            exp.BuffShown = true;
+                            p.Area.Buffs.Set(p.Id, new(CorruptedBloodBuffRow, p.Id, Stacks: (ushort)exp.Stacks, U68: Buff.Seconds(3)));
+                        }
+                    }
+                    else if (!outsideBubble && exp.Stacks > 0)
+                    {
+                        ClearBloodRainLocked(p, exp, resetInterval: true);
+                    }
+
+                    activeStacks = exp.Stacks;
                 }
 
-                if (exp.Stacks > 0)
+                if (activeStacks > 0)
                 {
-                    double dps = perStackDps * exp.Stacks;
+                    double dps = perStackDps * activeStacks;
                     await ArenaHazards.Ground(p, exp.Ground, now, (_, _) => DamagePacket.Of(DamageType.Physical, dps, dps),
-                        () => !stopped && Alive(boss) && bloodRainActive && exp.Stacks > 0);
+                        () => !stopped && Alive(boss) && bloodRainActive && BloodRainStacks(p) > 0 && !CorruptedBloodProtected(p, now));
                 }
             }
         }

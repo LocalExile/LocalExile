@@ -81,7 +81,7 @@ public static partial class Game
         + DominusEncounter.BloodRainStacks(player);
 
     internal static bool CorruptedBloodProtected(Player player, double now) =>
-        Blood.TryGetValue(player, out var state) && now < state.ProtectedUntil;
+        Blood.TryGetValue(player, out var state) && now < Volatile.Read(ref state.ProtectedUntil);
 
     /// <summary>Active Corrupted Blood stacks, base DPS, and expiry time on the player.</summary>
     public static (int Stacks, double Dps, double Until) PlayerCorruptedBloodInfo(Player player, double now) =>
@@ -92,12 +92,12 @@ public static partial class Game
     internal static void RemoveCorruptedBlood(Player player, double now, double protection)
     {
         if (CorruptedBloodStacks(player, now) == 0) return;
-        DominusEncounter.ClearBloodRain(player, resetInterval: false);
         var state = Blood.GetValue(player, _ => new());
         state.Settle(now, GuardDamageOverTime(player, DamageType.Physical));
         state.Stacks.Clear();
         state.Until = now;
-        state.ProtectedUntil = Math.Max(state.ProtectedUntil, now + protection);
+        Volatile.Write(ref state.ProtectedUntil, Math.Max(state.ProtectedUntil, now + protection));
+        DominusEncounter.ClearBloodRain(player, resetInterval: false);
         BloodIcon(player, state, now);
     }
 
