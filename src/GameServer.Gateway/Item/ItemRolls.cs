@@ -566,16 +566,17 @@ public sealed class ItemRolls
         return item with { Mods = kept };
     }
 
-    /// <summary>Orb of Chance, the documented LocalExile rule: a modifiable normal non-magic-only item (weapon, armour,
-    /// jewellery, jewel, map, etc. — excluding flasks and tinctures) becomes rare (30%, 4-6 affixes and a rare name) or
-    /// magic (2-4 affixes, at most two of each side). Refused targets return null before rolling or spending, including
-    /// missing/empty pools.</summary>
+    /// <summary>Orb of Chance, the magic/rare outcome (the unique one is the Game module's OrbOfChanceUnique): a
+    /// modifiable normal non-magic-only item (weapon, armour, jewellery, jewel, map, etc. — excluding flasks and
+    /// tinctures) becomes rare (30%, a local split: 4-6 affixes and a rare name) or magic with the ordinary magic limit
+    /// (1-2 affixes, at most one of each side, as a Transmutation's). Refused targets return null before rolling or
+    /// spending, including missing/empty pools.</summary>
     public Item? Chance(Item item, Random random)
     {
         if (item.Rarity != ItemRarity.Normal || IsMagicOnly(item) || HasEldritchImplicit(item) ||
             !TryModifiable(item, out var type) || Pool(type, item).Count == 0) return null;
-        return (random.Next(100) < 30 ? Roll(item, ItemRarity.Rare, random)
-            : Roll(item, ItemRarity.Magic, random, (random.Next(2, 5), 2))) with { Identified = true };
+        return (random.Next(100) < 30 ? Roll(item, ItemRarity.Rare, random) : Roll(item, ItemRarity.Magic, random))
+            with { Identified = true };
     }
 
     /// <summary>Fracturing Orb: a rare item with at least four explicit mods, not corrupted, mirrored, fractured,

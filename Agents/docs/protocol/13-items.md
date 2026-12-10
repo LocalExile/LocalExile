@@ -1135,8 +1135,8 @@ quality based on item level, or 1% for uniques, up to 20%, Shift included; the O
 
 `CurrencyUpgradeRandomly`, same handler (0x71, 0x72 with Shift). A server rule, not the official one (which can also
 make uniques): `CurrencyEffects.Chance` delegates to `ItemRolls.Chance`, which turns a normal weapon or armour piece
-(Weapon or Armour component) rare with a 30% chance (4-6 affixes, rare name) and magic otherwise (2-4 affixes, at most
-two prefixes and two suffixes, a server rule above the normal magic limit); the item ends identified.
+(Weapon or Armour component) rare with a 30% chance (4-6 affixes, rare name) and magic otherwise (the ordinary magic
+limit: 1-2 affixes, at most one prefix and one suffix, as a Transmutation rolls); the item ends identified.
 Corrupted/mirrored items, unsupported/unknown or `Unmodifiable` bases and empty pools are refused before spending.
 The CoE beta method tree has no Chance handler, so the official unique/rarity outcome remains separate work; see
 [the admission check and boundary](../re/chance-coe.md).
