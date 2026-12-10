@@ -937,6 +937,23 @@ public static class CurrencyEffects
         return new(byBaseRow, randomOutcomes, corruptedByClass);
     }
 
+    // One of these mods by spawn weight for the item's tags; uniform when none has a weight (data without weights).
+    static ModCatalog.Mod? PickByWeight(ModCatalog.Mod[] mods, IReadOnlySet<string> itemTags, Random random)
+    {
+        if (mods.Length == 0) return null;
+        long total = 0;
+        foreach (var m in mods) total += Math.Max(0, m.WeightFor(itemTags));
+        if (total <= 0) return mods[random.Next(mods.Length)];
+        long pick = random.NextInt64(total);
+        foreach (var m in mods)
+        {
+            long w = Math.Max(0, m.WeightFor(itemTags));
+            if (pick < w) return m;
+            pick -= w;
+        }
+        return mods[^1];
+    }
+
     static ItemMod RollResonatorMod(ModCatalog.Mod mod, ModSection section, Random random, bool lucky)
     {
         var first = mod.Roll(section, random);
@@ -997,11 +1014,28 @@ public static class CurrencyEffects
         if (fracture && (target.FracturedCount > 0 || target.Influences != ItemInfluence.None || target.Synthesised || !targetType.CanBeFractured))
             return null;
 
-        // Combine tag weight multipliers multiplicatively (0 blocks any mod carrying that tag).
-        var tagMultipliers = new Dictionary<string, double>(StringComparer.Ordinal);
-        foreach (var f in fossils.Concat(extraModifiers))
-            foreach (var (tag, pct) in f.Weights)
-                tagMultipliers[tag] = tagMultipliers.GetValueOrDefault(tag, 1.0) * (pct / 100.0);
+        // Each fossil (and each Tangled outcome) weighs a mod once, even when several of its tags match (poewiki
+        // "Fossil"): 0 when any matching tag blocks it, else the first matching tag's factor in the fossil's list, whose
+        // "more" multipliers come before its "fewer" ones (so Serrated keeps an attack and caster mod at x10).
+        // Different fossils combine multiplicatively; the wiki calls that disputed (additive is the other reading).
+        var weighers = fossils.Concat(extraModifiers).Where(f => f.Weights.Count > 0).Select(f => f.Weights).ToArray();
+        double FossilFactor(IReadOnlySet<string> modTags)
+        {
+            double mult = 1.0;
+            foreach (var weights in weighers)
+            {
+                double factor = 1.0;
+                bool matched = false;
+                foreach (var (tag, pct) in weights)
+                {
+                    if (!modTags.Contains(tag)) continue;
+                    if (pct <= 0) return 0;
+                    if (!matched) { factor = pct / 100.0; matched = true; }
+                }
+                mult *= factor;
+            }
+            return mult;
+        }
 
         var itemTags = rolls.TagsWith(targetType, target.Influences);
         var fractured = target.FracturedIndexes();
@@ -1096,13 +1130,11 @@ public static class CurrencyEffects
         {
             if (baseWeight <= 0 || !seenInPool.Add(mod.Hash)) return;
             if (noTagless && mod.Tags.Count == 0) return;
-            double mult = 1.0;
-            foreach (string tag in mod.Tags)
-                if (tagMultipliers.TryGetValue(tag, out double tm))
-                    mult *= tm;
+            double mult = FossilFactor(mod.Tags);
             if (mult <= 0) return;
             double weight = baseWeight * mult;
-            if (lucky) weight *= 1.0 + mod.Level / 20.0;
+            // Sanctified Fossil: weight × (1 + 0.01 × (level − 40)), the community-recorded curve on poewiki "Fossil".
+            if (lucky) weight *= Math.Max(0.0, 1.0 + 0.01 * (mod.Level - 40));
             if (weight > 0) weightedPool.Add((mod, weight));
         }
 
@@ -1166,15 +1198,17 @@ public static class CurrencyEffects
             }
         }
 
-        // Gilded Fossil: adds an implicit "Item sells for much more to vendors" mod if not already present.
+        // Gilded Fossil: adds an implicit "Item sells for much more to vendors" mod if not already present, picked by
+        // the DoubleModSellPrice mods' spawn weights (6000 for the common payouts down to 1 for the Mirror Shard one).
         foreach (var f in fossils)
         {
             if (f.SellPriceModRows.Count == 0) continue;
             var sellMods = f.SellPriceModRows.Select(items.Mods.Row).OfType<ModCatalog.Mod>().ToArray();
-            if (sellMods.Length > 0 && !mods.Any(m => m.Section == ModSection.Implicit && sellMods.Any(s => s.Hash == m.Hash)))
+            if (sellMods.Length > 0 && !mods.Any(m => m.Section == ModSection.Implicit && sellMods.Any(s => s.Hash == m.Hash))
+                && PickByWeight(sellMods, itemTags, random) is { } sellMod)
             {
                 int insertAt = mods.FindLastIndex(m => m.Section == ModSection.Implicit) + 1;
-                mods.Insert(insertAt, sellMods[random.Next(sellMods.Length)].Roll(ModSection.Implicit, random));
+                mods.Insert(insertAt, sellMod.Roll(ModSection.Implicit, random));
             }
         }
 
