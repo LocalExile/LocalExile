@@ -68,6 +68,17 @@ public static class MercenaryTables
     /// <summary>Cached WorldAreas metadata for town/hideout/act checks.</summary>
     public readonly record struct AreaMeta(string Id, int Act, int AreaLevel, bool IsTown, bool IsHideout);
 
+    /// <summary>Resolved ally-target buff specification for a Mercenary <c>AddBuffToTarget</c> or <c>steelskin_ally</c>
+    /// skill (e.g. Prismplate, Impenetrable Bastion, Taste of Blood, Brutal Teachings, Trarthan Agility, Steelskin Ally),
+    /// loaded directly from <c>AddBuffToTargetVarieties</c> and <c>BuffDefinitions</c>.</summary>
+    public sealed record AllyBuffSpec(
+        ushort BuffRow,
+        int Radius,
+        bool AffectsSelf,
+        IReadOnlyDictionary<uint, int> FixedStats,
+        uint[] SkillStatKeys,
+        bool IsGuardAlly = false);
+
     static IReadOnlyList<Class> ClassesData = [];
     static IReadOnlyList<Build> BuildsData = [];
     static IReadOnlyDictionary<int, SkillRow> SkillRowsData = new Dictionary<int, SkillRow>();
@@ -84,6 +95,11 @@ public static class MercenaryTables
         new Dictionary<int, IReadOnlyList<(int Dx, int Dy)>>();
     static Dictionary<int, (int LevelReq, double DamageEffectiveness)[]> EffectDamageEffectivenessData = [];
     static Dictionary<int, (int LevelReq, int AttackSpeedMult)[]> EffectAttackSpeedMultData = [];
+    static Dictionary<string, AllyBuffSpec> AllyBuffsData = new(StringComparer.Ordinal);
+
+    /// <summary>Returns the ally-target buff definition for a Mercenary <c>GrantedEffects.Id</c>, or null if none.</summary>
+    public static AllyBuffSpec? AllyBuffOf(string? effectId) =>
+        effectId is not null && AllyBuffsData.TryGetValue(effectId, out var spec) ? spec : null;
 
     public static AreaMeta? AreaOf(string areaId) => AreasById.TryGetValue(areaId, out var meta) ? meta : null;
     /// <summary>The WorldAreas Id of an area's HASH16, null for none.</summary>
@@ -147,6 +163,7 @@ public static class MercenaryTables
         (AreasById, AreaIdsByHash) = LoadAreas();
         PartyOffsetsData = LoadPartyOffsets();
         (EffectDamageEffectivenessData, EffectAttackSpeedMultData) = LoadSkillScaling();
+        AllyBuffsData = LoadAllyBuffs();
         var itemClasses = ClientTables.TableOrEmpty("ItemClasses");
         foreach (var r in itemClasses)
         {
@@ -931,5 +948,49 @@ public static class MercenaryTables
             if (r.IntOrNull("HASH16") is int hash) byHash.TryAdd((ushort)hash, id);
         }
         return (map, byHash);
+    }
+
+    // AddBuffToTargetVarieties rows 77..81 in client.db define the 5 Mercenary AddBuffToTarget skills' buff rows,
+    // fixed stat values, skill-forwarded stats, and radii.
+    static readonly (string EffectId, int VarietyRow, bool AffectsSelf)[] MercenaryAbttMappings =
+    [
+        ("ActionSpeedAuraMercenary", 77, true),   // Trarthan Agility -> harbinger_action_speed_auraAtlasUber (2436)
+        ("ABTTPhysEnrageMercenary", 78, true),    // Taste of Blood -> mercenary_phys_enrage_aura (2608)
+        ("ABTTArmourEleMercenary", 79, false),    // Prismplate -> mercenary_armour_applies_to_ele_damage_buff (2609)
+        ("ABTTExtraImpaleMercenary", 80, true),   // Brutal Teachings -> impale_stacks_animated_sword (2405)
+        ("ABTTInvulnBubbleMercenary", 81, false), // Impenetrable Bastion -> tukohama_shield (848)
+    ];
+
+    static Dictionary<string, AllyBuffSpec> LoadAllyBuffs()
+    {
+        var map = new Dictionary<string, AllyBuffSpec>(StringComparer.Ordinal);
+        var abtt = ClientTables.TableOrEmpty("AddBuffToTargetVarieties");
+        var buffs = ClientTables.TableOrEmpty("BuffDefinitions");
+        foreach (var (effectId, varietyRow, affectsSelf) in MercenaryAbttMappings)
+        {
+            if (abtt.Row(varietyRow) is not { Table: not null } entry) continue;
+            if (entry.IntOrNull("BuffDefinitions") is not int buffIndex || buffIndex <= 0 || buffIndex > ushort.MaxValue) continue;
+            var fixedStats = new Dictionary<uint, int>();
+            int[] values = entry.Ints("__col1");
+            if (values.Length > 0 && buffs.Row(buffIndex) is { Table: not null } buffDef)
+            {
+                int[] buffStats = buffDef.Ints("StatsKeys");
+                int count = Math.Min(values.Length, buffStats.Length);
+                for (int i = 0; i < count; i++)
+                    if (buffStats[i] >= 0 && values[i] != 0)
+                        fixedStats[(uint)buffStats[i] + 1] = values[i];
+            }
+            int[] rawSkillStats = entry.Ints("StatsKeys");
+            uint[] skillStatKeys = [.. rawSkillStats.Where(s => s >= 0).Select(s => (uint)s + 1)];
+            int radius = Math.Max(0, entry.IntOrNull("__col3") ?? 0);
+            map[effectId] = new AllyBuffSpec((ushort)buffIndex, radius, affectsSelf, fixedStats, skillStatKeys);
+        }
+        ushort quickGuardRow = BuffRows.Find("quick_guard");
+        if (quickGuardRow > 0)
+        {
+            map["QuickGuardAllyMercenary"] = new AllyBuffSpec(quickGuardRow, 0, false,
+                new Dictionary<uint, int> { [Stat.ImmuneToBleeding] = 1 }, [], IsGuardAlly: true);
+        }
+        return map;
     }
 }

@@ -85,6 +85,7 @@ public sealed partial class MercenaryModule : IModule
     readonly ConditionalWeakTable<Player, object> sentEncounterDetails = new();
     readonly ConditionalWeakTable<Player, object> toldAreaRules = new();
     readonly ConditionalWeakTable<Player, CompanionRuntime> companions = new();
+    readonly ConditionalWeakTable<Player, List<ActiveAllyBuff>> playerAllyBuffs = new();
     readonly ConditionalWeakTable<Player, Dictionary<uint, byte>> loadoutNpcs = new();
     readonly ConditionalWeakTable<Player, PlayerMercenarySnapshot> lastPlayerSnapshot = new();
     readonly ConditionalWeakTable<Player, Dictionary<uint, EntitySyncSnapshot>> lastEntitySync = new();
@@ -112,7 +113,19 @@ public sealed partial class MercenaryModule : IModule
                     ClearCompanionSharedAuras(p, comp.EntityId);
                     ClearCompanionBlasphemyAurasLocked(p, comp, p.Closed ? p.Area.Time : AreaTime(p));
                     ClearCompanionTauntsLocked(p, comp.EntityId);
+                    ClearCompanionAllyBuffsLocked(p, comp);
                     if (p.Companion?.EntityId == comp.EntityId) p.Companion = null;
+                }
+            }
+            foreach (var (p, grants) in playerAllyBuffs)
+            {
+                if (grants.Count > 0)
+                {
+                    foreach (var g in grants)
+                        if (g.Area == p.Area)
+                            p.Area.Buffs.Clear(p.Id, g.BuffRow, g.SourceEntityId, tag: g.Tag);
+                    grants.Clear();
+                    InvalidatePlayerStatSources(p);
                 }
             }
             PendingWarrants.Clear();
@@ -123,6 +136,7 @@ public sealed partial class MercenaryModule : IModule
             sentEncounterDetails.Clear();
             toldAreaRules.Clear();
             companions.Clear();
+            playerAllyBuffs.Clear();
             loadoutNpcs.Clear();
             hideoutBanners.Clear();
             lastPlayerSnapshot.Clear();
@@ -157,6 +171,7 @@ public sealed partial class MercenaryModule : IModule
         GameEvents.InventoryItemAction.Add(id, HandleMercenaryItemAction);
         GameEvents.InventoryChanged.Add(id, OnInventoryChanged);
         GameEvents.PlayerStatsChanged.Add(id, OnPlayerStatsChanged);
+        GameEvents.PlayerStatSources.Add(id, WithCompanionAllyBuffStats);
         GameEvents.PlayerLeaving.Add(id, OnPlayerLeaving);
         GameEvents.TransientClosing.Add(id, CloseCompanionTransient);
         GameEvents.PlayerDied.Add(id, OnPlayerDied);
