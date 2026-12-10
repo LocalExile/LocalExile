@@ -683,6 +683,24 @@ static class AtlasBosses
         };
     }
 
+    /// <summary>A spell's base damage at <paramref name="level"/> from its interpolated stats (spell_minimum/maximum_base_*),
+    /// or null when it has none.</summary>
+    static DamagePacket? InterpolatedSpellDamage(SkillCatalog catalog, int effect, int level)
+    {
+        if (!GolemData.TrySkill(catalog, effect, level, out var skill)) return null;
+        int Get(uint stat) => skill.Stats.GetValueOrDefault(stat);
+        var damage = DamagePacket.Empty.Select((type, _) => type switch
+        {
+            DamageType.Physical => new(Get(Stat.SpellMinimumBasePhysicalDamage), Get(Stat.SpellMaximumBasePhysicalDamage)),
+            DamageType.Fire => new(Get(Stat.SpellMinimumBaseFireDamage), Get(Stat.SpellMaximumBaseFireDamage)),
+            DamageType.Cold => new(Get(Stat.SpellMinimumBaseColdDamage), Get(Stat.SpellMaximumBaseColdDamage)),
+            DamageType.Lightning => new(Get(Stat.SpellMinimumBaseLightningDamage), Get(Stat.SpellMaximumBaseLightningDamage)),
+            DamageType.Chaos => new(Get(Stat.SpellMinimumBaseChaosDamage), Get(Stat.SpellMaximumBaseChaosDamage)),
+            _ => default,
+        });
+        return damage.MaxTotal > 0 ? damage : null;
+    }
+
     internal static MonsterAttack Attack(Player player, MonsterCatalog.Variety variety, int level, int effect,
         MonsterAttack? swing = null)
     {
@@ -694,6 +712,10 @@ static class AtlasBosses
         if (IsSirus(variety)) damage = SirusDamage(effect, min, max);
         else if (damage.MaxTotal <= 0 && effect is not (CelestialBeamEffect or SiphonEffect or SuperSiphonEffect or FearGigaBeamEffect))
             damage = DamagePacket.Of(DamageType.Physical, min, max);
+        // Dread's spells interpolate their base damage at the monster's level (StatInterpolations 3), and a skill with
+        // one gem-level row hands its level-1 values through HitDamage (Double Front Slam hit for 2, the orbs for 8, live
+        // 2026-12-10). GolemData computes them at the actor's level from the row's own effectiveness.
+        if (IsDread(variety) && !melee && InterpolatedSpellDamage(catalog, effect, level) is { } spell) damage = spell;
         double seconds = melee ? Math.Max(0.3, variety.AttackMs / 1000.0) : Math.Max(0.3, catalog.CastTimeMs(effect) / 1000.0);
         double reach = melee ? variety.AttackRange : 45;
         if (melee && swing is not null) return swing with { SkillId = Skill(variety, effect), Scripted = true };

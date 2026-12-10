@@ -283,10 +283,10 @@ abstract class AtlasBossFight
         await RemoveEffect(old);
     }
 
-    protected async Task<uint> Effect(Player player, (int X, int Y) at, string ao, double life, float scale = 1)
+    protected async Task<uint> Effect(Player player, (int X, int Y) at, string ao, double life, float scale = 1, float rotation = 0)
     {
         uint effect = player.TakeObjectId();
-        var obj = new EffectObject(at.X, at.Y, ao) { Scale = scale };
+        var obj = new EffectObject(at.X, at.Y, ao) { Scale = scale, Rotation = rotation };
         var create = InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), obj.Blob());
         effects.Add((effect, AreaTime(player) + life));
         await SendToAreaMembers(Present(), peer => SendWorldCreate(peer, effect, () => create,
@@ -329,7 +329,8 @@ abstract class AtlasBossFight
 
     /// <summary>A single hit from one of the boss's skills, such as a delayed slam. The contact of a swing goes
     /// through MonsterSwing.</summary>
-    protected async Task Hit(Player player, MonsterAttack attack, (int X, int Y) from)
+    /// <returns>Whether the hit landed (false when evaded, dodged, blocked or refused).</returns>
+    protected async Task<bool> Hit(Player player, MonsterAttack attack, (int X, int Y) from)
     {
         Game.MonsterHitOutcome? outcome = null;
         await Send(player, [], null, atGate: () =>
@@ -342,6 +343,7 @@ abstract class AtlasBossFight
             return outcome?.HitPacket;
         });
         if (outcome is not null) await PresentMonsterHit(player, id, outcome);
+        return outcome is not null;
     }
 
     protected Task DamageOverTime(Player player, ArenaHazards.Exposure exposure, DamagePacket damagePerSecond,

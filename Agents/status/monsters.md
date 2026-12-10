@@ -364,12 +364,14 @@ Part of [Status](../Status.md); what to build next in this area is in
   pool (guaranteed unique by its poewiki shares, Bound By Destiny, Greater Devour, Orb of Intention, guaranteed
   Astrolabe, and Uber Traumatic Reliquary Key).
   Code: `MemoryBossFights.cs`, `MemoryBossFight.cs`, `MemoryArena.cs`, `AtlasBosses.Drops`.
-- Incarnation of Dread (not yet verified live in full): the Moment of Reverence memory (Valdo's speech, the crowd and
+- Incarnation of Dread (played live in full, solo; known problems below): the Moment of Reverence memory (Valdo's speech, the crowd and
   railings dissolving at the boss clip's `dissolve` event) and its poewiki kit on the `SpectacularDemonBoss.act` clips;
   rose phases at 75/50/25% (uber 90/60/30%) with portal volleys, both roses ending each phase, and Harness Memory after
   the first; the uber's 8 eyebeams, rose-carrying Neglect and Fear, stacking hazards, random roses with their burst and
   lasting ground; `world.db` drop pool (poewiki shares, Bound By Destiny, Congregation, Orb of Unravelling, Astrolabe,
   Reverent Reliquary Key, Memory Strand equipment; the uber's Mantle of Dreams is not in the 3.29 client).
+  Known problems: the boss sometimes blinks mid-skill, and a second Double Front Slam right after the first showed no
+  visuals (it now never follows itself). Co-op is untested.
   Code: `MemoryBossFights.cs` (`DreadFight`), `MemoryTears.cs`, `AtlasBosses.Drops`.
 
 - Enemy Ancestral Protector attacks use the native parent range ([14](../docs/protocol/14-monster-packs.md)).
