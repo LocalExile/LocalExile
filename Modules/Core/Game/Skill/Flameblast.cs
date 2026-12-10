@@ -17,7 +17,9 @@ public static partial class Game
     }
 
     static bool IsFlameblast(string? effect) =>
-        effect is "Flameblast" or "FlameblastAltX" or "FlameblastAltY" or BloodSacramentEffect;
+        IsFlameblastGem(effect) || effect == BloodSacramentEffect;
+
+    static bool IsFlameblastGem(string? effect) => effect is "Flameblast" or "FlameblastAltX" or "FlameblastAltY";
 
     static void BeginFlameblast(Player player, SupportedGem source, ushort skill, int action, int generation,
         ushort sequence, (int X, int Y) aim)
