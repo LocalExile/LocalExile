@@ -453,7 +453,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   a stabilised Breach's rares show their minimap icon (a 3.30 capture; robot-checked).
   3.29: Vruun rises on the hand when the last of the stabilise rares dies, his three Flesh Bells just after him, and
   the Breach is won when he dies (3.30 captures; robot-checked).
-  3.29: held loot is released in a spiral round its cell (robot-checked from the log).
   3.29: the Hive Fortress escape pulse is a physical, blockable hit (15% of life ESTIMATED; checked in the client).
   3.29.2: no Abyss inside a Breach Hive's area; the rest of a campaign area keeps its Abyss (robot-checked).
   Campaign Hives from the Act 6 Mud Flats, found by their stabiliser, never beside an Unstable Breach (checked).

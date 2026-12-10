@@ -154,9 +154,19 @@ public static class BreachTables
     /// second (204414: 65 over 3.25 s, 104 as 100 over 5 s).</summary>
     public const float CloseRadius = 100, CloseSpeed = 20;
 
+    /// <summary>Where a close shrinks from (the ground, at most <see cref="CloseRadius"/>) and how long it takes.</summary>
+    public static (float From, float Seconds) CloseFrom(float ground)
+    {
+        float from = Math.Min(ground, CloseRadius);
+        return (from, from / CloseSpeed);
+    }
+
     /// <summary>How long the held loot takes to fall once the close is done, whatever its count: 4.4 s [capture: 42-133
     /// items in 4.0-4.7 s, 10 Breaches of 153705 and 204414], one item at a time from a frame after the closed line.</summary>
     public const double LootSeconds = 4.4;
+
+    /// <summary>The time between two falling items of <paramref name="count"/>.</summary>
+    public static double LootGap(int count) => LootSeconds / Math.Max(1, count);
 
     /// <summary>The held loot's walk around the player: 36 items a turn, 16 cells out, 6 further each turn. ESTIMATED from
     /// the capture's items (10° apart, 10-30 cells from their centre, two turns).</summary>

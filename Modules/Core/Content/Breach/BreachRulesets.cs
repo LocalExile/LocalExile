@@ -36,7 +36,7 @@ public static class BreachRulesets
     /// <summary>An inactive line, or a close of 100 over 5 s (a won Breach's, 3.30 capture).</summary>
     public static byte[] Body(byte index, int x, int y, int state) => state is BreachTables.Inactive
         ? Body(index, x, y, state, 0f, 0f, 0f)
-        : Body(index, x, y, state, BreachTables.CloseRadius, 0f, BreachTables.CloseRadius / BreachTables.CloseSpeed);
+        : Body(index, x, y, state, BreachTables.CloseRadius, 0f, BreachTables.CloseFrom(BreachTables.CloseRadius).Seconds);
 
     /// <summary>Kill-driven 44-byte ExpandingBrequelEncounterRules body (reader 0x141686ef0):
     /// u8 0, u8 breachIndex, i32 LE x, i32 LE y, u8 state, ExpandingRadius (29B), f32 LE maxRadius.</summary>

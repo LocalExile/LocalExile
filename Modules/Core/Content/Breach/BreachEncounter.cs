@@ -496,8 +496,8 @@ public sealed class BreachEncounter
 
     public async Task Enter(Player player)
     {
-        if (player.Instance is not { } instance || RulesetRow is not { } row || Of(instance) is not { } encounter
-            || encounter.Breaches.All(b => b.Gone)) return;
+        // All Breaches finished still get their closed lines: the hands stay in state 4.
+        if (player.Instance is not { } instance || RulesetRow is not { } row || Of(instance) is not { } encounter) return;
         await encounter.Gate.WaitAsync();
         try
         {
@@ -512,7 +512,7 @@ public sealed class BreachEncounter
                 await Send(player, breach.Line < 0
                         ? InstanceRulesets.Data(row, BreachRulesets.Body(breach.Index, breach.X, breach.Y, Inactive))
                         : LineFor(row, breach, breach.Gone ? Closing : breach.Line, atlas, AreaTime(player)),
-                    $"0x02c9 Breach {breach.Index} ruleset (state {(breach.Gone ? Inactive : breach.State)})");
+                    $"0x02c9 Breach {breach.Index} ruleset (state {(breach.Line < 0 ? Inactive : breach.Gone ? Closing : breach.State)})");
             if (encounter.EnvironmentOn && EnvRow is { } onEnv)
             {
                 AreaEnvironments.EnsureState(player, "breach", (onEnv, (float)EnvSeconds));
@@ -609,8 +609,8 @@ public sealed class BreachEncounter
             drop.Rarity *= Math.Max(0.25, 1.0 + atlas.MonsterUniqueItemDropChancePct / 200.0);
         // League monsters drop fewer maps: Mods LeagueDropPenalty, map_related_item_drop_chance_+%_final_from_league -50.
         drop.MapRelated *= 1 + LeagueMapDropPct / 100.0;
-        // A Breach's monsters drop nothing where they die: it is kept and, once the Breach has closed (collapsed, or
-        // stabilised and its final group dead), falls around the player (3.27 wiki: "whether it was stabilized or not,
+        // A Breach's monsters drop nothing where they die: it is kept and, once the Breach has closed (collapsed or
+        // won), falls around the player (3.27 wiki: "whether it was stabilized or not,
         // loot will drop in a spiral near the character's current location").
         uint id = drop.Monster.ObjectId;
         if (encounter.Breaches.FirstOrDefault(b => !b.Gone && b.State != Inactive && b.Monsters.Contains(id)) is not { } breach) return;
@@ -633,7 +633,7 @@ public sealed class BreachEncounter
         lock (breach.HeldLoot)
             if (breach.HeldLoot.Count > 0) { falling.AddRange(ItemDrops.Stacked(breach.HeldLoot)); breach.HeldLoot.Clear(); }
         var at = breach.FallFrom;
-        double gap = LootSeconds / Math.Max(1, falling.Count);
+        double gap = LootGap(falling.Count);
         while (breach.Fallen < falling.Count && now >= breach.FallAt + breach.Fallen * gap)
         {
             int i = breach.Fallen++;
@@ -825,7 +825,7 @@ public sealed class BreachEncounter
                     {
                         if (now - holdStart < atlas.AdditionalSecondsBeforeCollapse) break;
                     }
-                    else if (!breach.HoldUsed && atlas.AdditionalSecondsBeforeCollapse > 0)
+                    else if (!breach.HoldUsed && breach.Held == 0 && atlas.AdditionalSecondsBeforeCollapse > 0) // Held: saves before HoldUsed
                     {
                         breach.HoldAt = now;
                         breach.HoldUsed = true;
@@ -835,7 +835,7 @@ public sealed class BreachEncounter
                     }
                     await AwardCompletion(runner, members, breach, atlas, stabilised: false);
                     // A failed Breach shrinks from its ground (at most CloseRadius) at CloseSpeed (3.30 capture).
-                    await Close(runner, members, row, breach, atlas, now, Math.Min(ShownAt(breach, now), CloseRadius), "collapsing");
+                    await Close(runner, members, row, breach, atlas, now, ShownAt(breach, now), "collapsing");
                     changed = true;
                     break;
                 }
@@ -854,7 +854,7 @@ public sealed class BreachEncounter
                     // then it pays out and closes.
                     if (breach.Stabilised)
                     {
-                        if (Alive(runner, breach.Bosses.Count > 0 ? breach.Bosses : breach.FinalMonsters) > 0) break;
+                        if (Alive(runner, WinWatch(breach)) > 0) break;
                         await AwardCompletion(runner, members, breach, atlas, stabilised: true);
                     }
                     await Close(runner, members, row, breach, atlas, now, CloseRadius, "closing");
@@ -1035,6 +1035,9 @@ public sealed class BreachEncounter
 
     /// <summary>How many of <paramref name="ids"/> (a stabilised Breach's rares or bosses) are still alive (in the area
     /// or dormant).</summary>
+    /// <summary>Whose deaths win a stabilised Breach: Vruun (and a duplicate) when he rose, else the final group.</summary>
+    internal static List<uint> WinWatch(Breach breach) => breach.Bosses.Count > 0 ? breach.Bosses : breach.FinalMonsters;
+
     internal static int Alive(Player runner, List<uint> ids) =>
         ids.Count(id =>
             (runner.Area.Monsters.TryGetValue(id, out var m) || runner.Area.DormantMonsters.TryGetValue(id, out m)) && !m.Dead && m.Life > 0);
@@ -1080,8 +1083,7 @@ public sealed class BreachEncounter
     static async Task Close(Player runner, List<Player> members, byte row, Breach breach, BreachAtlas atlas, double now, float from, string what)
     {
         breach.HoldAt = null;
-        breach.Shown = from;
-        breach.Ease = from / CloseSpeed;
+        (breach.Shown, breach.Ease) = CloseFrom(from);
         await SetState(runner, breach, Closing, now);
         await SendLine(members, row, breach, ClosingEnraged, atlas, now, what);
     }
@@ -1115,8 +1117,16 @@ public sealed class BreachEncounter
         else if (state == Enraged)
             // Stabilised: the stabilising line again, run to its end (retail sends it with elapsed = duration).
             body = BreachRulesets.Body(breach.Index, breach.X, breach.Y, state, breach.Shown, breach.Target, breach.Ease, max);
-        else if (state is ClosingEnraged or Closing && breach.Ease > 0)
-            // The shrink Close set: from Shown to 0 over Ease (the closed line carries elapsed = Ease).
+        else if (state is ClosingEnraged && breach.Ease > 0)
+        {
+            // The shrink Close set, from Shown to 0 over Ease; a player entering mid-shrink gets the rest of it, so the
+            // ring meets the closed line.
+            float done = (float)Math.Clamp((now - breach.Since) / breach.Ease, 0.0, 1.0);
+            body = BreachRulesets.Body(breach.Index, breach.X, breach.Y, state, breach.Shown * (1 - done), 0,
+                Math.Max(BreachRulesets.Rate, breach.Ease * (1 - done)), max);
+        }
+        else if (state is Closing && breach.Ease > 0)
+            // The closed line carries elapsed = Ease.
             body = BreachRulesets.Body(breach.Index, breach.X, breach.Y, state, breach.Shown, 0, breach.Ease, max);
         else
             body = BreachRulesets.Body(breach.Index, breach.X, breach.Y, state);
