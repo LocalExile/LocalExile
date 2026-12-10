@@ -19,5 +19,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\GameServer.Gateway\GameServer.Gateway.csproj" />
+    <!-- Blight's pump-banking helper is module code; the test exercises its drop transform without loading the module. -->
+    <ProjectReference Include="..\..\Modules\Core\Content\Blight\Blight.csproj" Private="true" />
   </ItemGroup>
 </Project>

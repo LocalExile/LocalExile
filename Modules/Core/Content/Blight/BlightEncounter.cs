@@ -246,7 +246,6 @@ public sealed class BlightEncounter
     public const int RaiseSteps = 9;
     const double TowerInterval = 1.0;
     const int PumpReach = 4;
-    const int MaxBankedLootsplosionItems = 24;
     const string StateKey = "Blight", NoPumps = "[]";
 
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true, NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
@@ -1404,6 +1403,19 @@ public sealed class BlightEncounter
         return Math.Abs(factor - 1.0) < 1e-6 ? rolled : rolled.Scale(factor);
     }
 
+    /// <summary>Moves every item from a killed Blighted monster into the pump's victory lootsplosion while the
+    /// defence is running. Drops from other monsters, and from a defence that is not running, stay on the ground.</summary>
+    internal static void BankPumpLoot(Defence owner, List<ItemDrops.Drop> drops)
+    {
+        if (drops.Count == 0) return;
+        lock (owner)
+        {
+            if (owner.Phase != Phase.Running) return;
+            foreach (var drop in drops) owner.BankedPumpLoot.Add(drop.Item);
+            drops.Clear();
+        }
+    }
+
     /// <summary>GameEvents.Drops: scales Blight monster drops (Atlas IIQ + Scarab of Invigoration), banks drops for
     /// the Pump Victory Lootsplosion, drops anointed items on bosses (if stat active), and converts maps under Blightreach.</summary>
     public void OnDrops(DropRoll roll)
@@ -1465,22 +1477,10 @@ public sealed class BlightEncounter
                         roll.Made.Add(jew);
             }
         }
-        // Bank a sample of monster drops for the Pump Victory Lootsplosion when defence finishes.
-        roll.AddTransform(drops =>
-        {
-            if (drops.Count == 0) return;
-            lock (owner)
-            {
-                if (owner.Phase != Phase.Running || owner.BankedPumpLoot.Count >= MaxBankedLootsplosionItems) return;
-                // Keep up to 1 item per qualifying kill banked for the pump explosion (rest drop normally).
-                int take = Math.Min(1, MaxBankedLootsplosionItems - owner.BankedPumpLoot.Count);
-                for (int i = 0; i < take && drops.Count > 0; i++)
-                {
-                    owner.BankedPumpLoot.Add(drops[^1].Item);
-                    drops.RemoveAt(drops.Count - 1);
-                }
-            }
-        });
+        // Bank every drop from a Blighted monster killed during the defence: retail bursts all of them from the
+        // pump instead of leaving any at the corpse. The victory path sends each ground item separately, so the bank
+        // needs no packet-size cap.
+        roll.AddTransform(drops => BankPumpLoot(owner, drops));
     }
 
     /// <summary>A kill (the player's or a minion's): grants Blight resource, increments kill counter, and rolls Blightspawn boss extra chests.</summary>
