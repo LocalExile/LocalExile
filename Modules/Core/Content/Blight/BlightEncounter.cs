@@ -719,11 +719,17 @@ public sealed class BlightEncounter
                 await BlightChests.ShowChest(player, chest, Shared, Members);
             bool running, activeEnv;
             uint resource;
-            lock (d) { running = d.Phase != Phase.Ready; activeEnv = d.Phase is Phase.Building or Phase.Running; resource = d.Resource; }
+            double buildLeft;
+            lock (d)
+            {
+                running = d.Phase != Phase.Ready; activeEnv = d.Phase is Phase.Building or Phase.Running; resource = d.Resource;
+                buildLeft = d.Phase == Phase.Building ? d.StartedAt + Frames(BuildFrames) - AreaTime(player) : 0;
+            }
             if (running)
             {
                 await Send(player, InstanceBlight.Resource(resource), $"0x026a Blight resource {resource}");
                 await SendHudSnapshotTo(player, d, AreaTime(player));
+                if (buildLeft >= 1) await Send(player, BuildTimer(buildLeft), BuildTimerLog(buildLeft));
             }
             if (activeEnv)
             {
@@ -935,6 +941,14 @@ public sealed class BlightEncounter
         return anyForLane ? InstanceBlight.LaneChestOpen : InstanceBlight.LaneChestClosed;
     }
 
+    /// <summary>The on-screen build countdown. Retail sends this Generic mission timer once, in the same frame as the start
+    /// snapshot (3.30.0e capture: 0x016b <c>01 00000014</c>, ours 0x0163);
+    /// the client counts it down by itself. 0 hides it (fast-forward).</summary>
+    static byte[] BuildTimer(double seconds) =>
+        InstanceTimers.MissionTimer(InstanceTimers.MissionTimerType.Generic, (uint)Math.Round(seconds));
+
+    static string BuildTimerLog(double seconds) => $"0x0163 mission timer Blight build: {Math.Round(seconds)} s";
+
     static Task SendHudSnapshotTo(Player player, Defence d, double now) =>
         BuildHudSnapshot(d, now) is { } snap
             ? Send(player, snap, $"0x0269 Blight HUD snapshot (phase={d.Phase}, hp={d.Durability}/{d.MaxDurability})")
@@ -1006,6 +1020,7 @@ public sealed class BlightEncounter
         {
             Save(player, run);
             foreach (var d in skipped) await BroadcastHudSnapshot(player, d, now);
+            await Tell(player, () => BuildTimer(0), BuildTimerLog(0));
         }
         return skipped.Count > 0;
     }
@@ -1103,6 +1118,7 @@ public sealed class BlightEncounter
         foreach (var spot in spots) await ShowSpot(player, d, spot);
         await SendResource(player, d);
         await BroadcastHudSnapshot(player, d, now);
+        await Tell(player, () => BuildTimer(Frames(BuildFrames)), BuildTimerLog(Frames(BuildFrames)));
         await AreaEnvironments.Set(player, BlightEnvironmentKey, BlightEnvironmentRow, BlightEnvironmentBlendSeconds,
             "0x00df Blight encounter environment");
         await BlightCassia.Say(player, BlightCassia.StartVoice, Members);
