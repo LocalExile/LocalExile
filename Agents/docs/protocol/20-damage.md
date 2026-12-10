@@ -1675,7 +1675,9 @@ hit that inflicts an elemental ailment counts as killing an affected enemy); it 
   creates a `Metadata/Effects/Spells/shatter/Shatter*` object (`ShatterObject`, `SendShatter`) sized by the variety's
   MonsterVarieties `__col14` (`ShatterSmall`, `Shatter`, `ShatterLarge`, `ShatterEpic`), which it removes 3 s later,
   as the official server does (Blood Aqueduct capture: 443/443 frozen kills, bursts removed after 2997-3032 ms).
-  Death skills still go off: all 51 shattered official Blood Champions fired their blood projectiles.
+  Cast-on-death skills still go off: all 51 shattered official Blood Champions fired their blood projectiles.
+  Attack-on-death skills (`attack_on_death_%`, only the Porcupine Goliath spine nova) do not: the death animation fires
+  them and a shattered monster plays none (wiki Shatter; 14 shattered official spikers, no spines).
 - **Proliferation.** A chill, freeze or shock takes the attacker's `virtual_{kind}_proliferation_radius` when it
   lands, as the client's calculators build them (`ProliferationRadius`), each the largest of its sources. Shock
   (`0x14282eef0`): `gloves_shock_proliferation_radius`, `virtual_elemental_status_effect_aura_radius` (the larger of

@@ -240,7 +240,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   The destroyed corpse shows a gore burst (Deathrattle's corpse explosion art) for two seconds.
 - A shattered non-unique kill leaves no corpse: the monster is removed in the kill frame and a shatter burst sized by
   the monster variety (small, normal, large, epic) plays for three seconds, with any or no Herald of Ice skin.
-  Its death skills still fire.
+  Its cast-on-death skills still fire; the attack-on-death Porcupine Goliath spine nova does not.
 - Hex Master and Defiled Forces govern curse duration and ailment refresh.
   A completed manual curse can remove the player's active alternative elemental ailments as well.
   Firestorm schedules timed hits.

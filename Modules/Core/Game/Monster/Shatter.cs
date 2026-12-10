@@ -8,7 +8,8 @@ public static partial class Game
 
     /// <summary>Takes a shattered monster's corpse out of the area in the kill commit (official: every frozen kill removes
     /// the monster in the frame its burst appears, 443/443 in the Blood Aqueduct capture). It does not mark the corpse
-    /// consumed: its death skills still go off, as the official Blood Champions' blood projectiles do when shattered.
+    /// consumed: its cast-on-death skills still go off, as the official Blood Champions' blood projectiles do when shattered
+    /// (attack-on-death spine novas are skipped in MonsterKits.ExecuteDeathSkills).
     /// Returns true when the caller should send <see cref="SendShatter"/>.</summary>
     internal static bool ShatterCorpseLocked(Player player, uint id, SpawnedMonster m)
     {

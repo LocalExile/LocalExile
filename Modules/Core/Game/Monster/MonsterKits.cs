@@ -704,6 +704,7 @@ public static class MonsterKits
         {
             if (!Still()) return;
             if (spec.Ground is null && spec.BaseAttack.Summon is null && !anyLivingPlayer) continue;
+            if (m.Ailments.Shattered && SkillsFor(player).AttacksOnDeath(spec.Effect)) continue;
             if (spec.ChancePct < 100 && rng.Next(100) >= spec.ChancePct) continue;
             var attack = spec.BaseAttack;
             if (attack.Summon is { } summon)
