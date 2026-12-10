@@ -276,7 +276,7 @@ public static class DepravedTrinity
             if (!PlayerActionCurrent(c, action)) return true;
             c.Walk.Teleport(destination.X, destination.Y, ProjectileWorldTime(c));
             RememberLocalGateCheckpoint(c, gate, stop, destination, allowUnpaired: true);
-            await SendWorldRecord(c, c.Id, InstanceProtocol.Teleport(c.Id, destination.X, destination.Y), $"[Rotting Core] gate 0x{use.TargetId:x} -> {destination}", still: () => PlayerActionCurrent(c, action));
+            await SendWorldRecord(c, c.Id, InstanceProtocol.Teleport(c.Id, destination.X, destination.Y, worldZ: InstanceProtocol.FollowTerrainZ), $"[Rotting Core] gate 0x{use.TargetId:x} -> {destination}", still: () => PlayerActionCurrent(c, action));
         }
         finally { await SendWorldRecord(c, c.Id, InstanceProtocol.ActionEnded(c.Id), null, still: () => PlayerActionCurrent(c, action)); }
         return true;
@@ -498,7 +498,7 @@ public static class DepravedTrinity
                 await Visibility(true);
                 var aim = target.Walk.Position(now); var floor = c.Layout.Near((aim.X + 12, aim.Y + 12));
                 boss.Walk.Teleport(floor.X, floor.Y, now);
-                await AllRecord(id, InstanceProtocol.Teleport(id, floor.X, floor.Y), true);
+                await AllRecord(id, InstanceProtocol.Teleport(id, floor.X, floor.Y, worldZ: InstanceProtocol.FollowTerrainZ), true);
                 await Cast(target, 5606, now, aim); ready = now + 2;
                 Console.WriteLine("[Rotting Core] Trinity resurfaced"); return;
             }

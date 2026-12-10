@@ -273,7 +273,7 @@ internal sealed class ShavronneBrutusEncounter : IEncounter
                 {
                     await SpawnTimedEffect(runner, effects, pos, LightningGlowArt, now + 1.0, scale: 1.0f);
                     shav.Walk.Teleport(dest.X, dest.Y, now);
-                    await Output.SendWorldRecord(runner, shavId, InstanceProtocol.Teleport(shavId, dest.X, dest.Y), null);
+                    await Output.SendWorldRecord(runner, shavId, InstanceProtocol.Teleport(shavId, dest.X, dest.Y, worldZ: InstanceProtocol.FollowTerrainZ), null);
                     await SpawnTimedEffect(runner, effects, dest, LightningBoltsArt, now + 1.1, scale: 1.0f);
                     return;
                 }
@@ -332,7 +332,7 @@ internal sealed class ShavronneBrutusEncounter : IEncounter
                 {
                     await SpawnTimedEffect(runner, effects, landing, LightningGlowArt, now + 1.35, scale: 1.4f);
                     brutus.Walk.Teleport(landing.X, landing.Y, now);
-                    await Output.SendWorldRecord(runner, brutusId, InstanceProtocol.Teleport(brutusId, landing.X, landing.Y), null);
+                    await Output.SendWorldRecord(runner, brutusId, InstanceProtocol.Teleport(brutusId, landing.X, landing.Y, worldZ: InstanceProtocol.FollowTerrainZ), null);
                     hits.Add(new(now + 1.25, brutusId, brutus, landing, 18,
                         HybridAttack(brutus, DamageType.Lightning, 1.0, 0.95, 18), gen, BrutusBigSlamArt, 1.35f));
                     return;
@@ -424,7 +424,7 @@ internal sealed class ShavronneBrutusEncounter : IEncounter
                 var bPos = brutus.Walk.Position(now);
                 var pullSpot = RingSpot(runner, bPos, Math.Atan2(curAt.Y - bPos.Y, curAt.X - bPos.X), 7);
                 target.Walk.Teleport(pullSpot.X, pullSpot.Y, now);
-                await Output.SendWorldRecord(target, target.Id, InstanceProtocol.Teleport(target.Id, pullSpot.X, pullSpot.Y),
+                await Output.SendWorldRecord(target, target.Id, InstanceProtocol.Teleport(target.Id, pullSpot.X, pullSpot.Y, worldZ: InstanceProtocol.FollowTerrainZ),
                     "[Brutus] chain hook pull");
                 var atk = h.Empowered
                     ? HybridAttack(brutus, DamageType.Lightning, 0.7, 0.65, 12)

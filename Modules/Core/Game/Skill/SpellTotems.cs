@@ -437,7 +437,7 @@ public static partial class Game
                     StopTotemChannel(player, totem, bytes);
                     totem.Relocate(at);
                     if (CrabWalkTracks.TryGetValue(totem, out var leashTrack)) { leashTrack.Following = false; leashTrack.NextMove = now; }
-                    bytes.World(totem.Id, InstanceProtocol.Teleport(totem.Id, at.X, at.Y));
+                    bytes.World(totem.Id, InstanceProtocol.Teleport(totem.Id, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ));
                     continue;
                 }
                 if (movement.Path.Moving(now))

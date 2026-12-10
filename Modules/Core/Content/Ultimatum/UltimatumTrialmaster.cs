@@ -593,7 +593,7 @@ public sealed partial class UltimatumModule
             ushort sequence = boss.NextSequence();
             foreach (var peer in Clients(p))
             {
-                await SendTimeStopPacket(peer, InstanceProtocol.Teleport(state.Id, here.X, here.Y), "Trialmaster frozen teleport");
+                await SendTimeStopPacket(peer, InstanceProtocol.Teleport(state.Id, here.X, here.Y, worldZ: InstanceProtocol.FollowTerrainZ), "Trialmaster frozen teleport");
                 await SendTimeStopPacket(peer, InstanceProtocol.ActionStarted(state.Id, here.X, here.Y, aim.X, aim.Y,
                     entry.Attack.SkillId, sequence, peer.MonsterOrderFlags), "Trialmaster frozen attack");
             }

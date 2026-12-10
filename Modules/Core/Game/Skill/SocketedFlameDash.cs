@@ -56,7 +56,7 @@ public static partial class Game
         ushort sequence = player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff;
         session.World(player.Id, InstanceProtocol.InstantAction(player.Id, grant.Id, to.X, to.Y, sequence: sequence,
             flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true), "0x01ce socketed Flame Dash");
-        session.World(player.Id, InstanceProtocol.Teleport(player.Id, to.X, to.Y), "0x01b7 socketed Flame Dash landing");
+        session.World(player.Id, InstanceProtocol.Teleport(player.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ), "0x01b7 socketed Flame Dash landing");
         session.World(player.Id, FlameDashGroundSegment(player, grant.Id, dash.Effect, sequence, from, to),
             "0x02c8 socketed Flame Dash burning ground");
         if (ticket.Paid is { } paid && (paid.Mana > 0 || paid.Life > 0))

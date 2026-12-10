@@ -237,7 +237,7 @@ public static partial class Game
             if (!corpse)
             {
                 // Back where the server has it (its walk stood while it slept).
-                area.Delta.Add(id, InstanceProtocol.Teleport(id, at.X, at.Y));
+                area.Delta.Add(id, InstanceProtocol.Teleport(id, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ));
                 if (Arakaali.StanceUpdateLocked(view, id, now) is { } stance) area.Delta.Add(id, stance);
             }
         }

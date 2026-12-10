@@ -256,8 +256,8 @@ public static partial class Game
                 var next = target.Walk.Position(now);
                 if (next == orb.At) return;
                 orb.At = next;
-                World(orb.Id, InstanceProtocol.Teleport(orb.Id, next.X, next.Y));
-                World(orb.AreaId, InstanceProtocol.Teleport(orb.AreaId, next.X, next.Y));
+                World(orb.Id, InstanceProtocol.Teleport(orb.Id, next.X, next.Y, worldZ: InstanceProtocol.FollowTerrainZ));
+                World(orb.AreaId, InstanceProtocol.Teleport(orb.AreaId, next.X, next.Y, worldZ: InstanceProtocol.FollowTerrainZ));
                 Effect(next.X, next.Y, StormOrbTeleport, ProjectileRuntime.Time(.35));
             }
         }

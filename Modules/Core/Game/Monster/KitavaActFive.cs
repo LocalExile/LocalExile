@@ -267,7 +267,7 @@ static class KitavaActFive
                 if (stage == 0)
                 {
                     body.EntranceGrace = true;
-                    await All(id, InstanceProtocol.Teleport(id, anchor.X, anchor.Y), true);
+                    await All(id, InstanceProtocol.Teleport(id, anchor.X, anchor.Y, worldZ: InstanceProtocol.FollowTerrainZ), true);
                     body.Walk.Teleport(anchor.X, anchor.Y, now);
                     if (body.Variety!.ComponentsOrBase.Contains("Transitionable"))
                         await All(id, InstanceEntities.TransitionableUpdate(id, (byte)body.Variety.ComponentsOrBase.ToList().IndexOf("Transitionable"), 2), true);

@@ -288,7 +288,7 @@ public sealed partial class MercenaryModule
         }
         lock (player.Npcs)
             if (player.Npcs.TryGetValue(mid, out var npc)) player.Npcs[mid] = npc with { X = to.X, Y = to.Y };
-        await SendWorldRecord(player, mid, InstanceProtocol.Teleport(mid, to.X, to.Y),
+        await SendWorldRecord(player, mid, InstanceProtocol.Teleport(mid, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ),
             $"mercenary key {key} 0x{mid:x} follows its banner to ({to.X}, {to.Y})");
         await SendWorldRecord(player, mid, InstanceHideoutEditing.Rotation(mid, at.Rotation),
             $"mercenary key {key} 0x{mid:x} turns with its banner to {at.Rotation:0.###}");

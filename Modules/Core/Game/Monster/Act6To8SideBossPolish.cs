@@ -264,7 +264,7 @@ internal sealed class Act6To8SideBossPolish : IEncounter
                 Combat.SetChargeProjectileBlock(boss, boss.BusyUntil);
                 await SpawnTimedEffect(runner, effects, pos, TituciusChargeAoeArt, now + 1.5, scale: 1.15f);
                 boss.Walk.Teleport(dest.X, dest.Y, now);
-                await Output.SendWorldRecord(runner, tituciusId, InstanceProtocol.Teleport(tituciusId, dest.X, dest.Y), "[Titucius] Shield Charge");
+                await Output.SendWorldRecord(runner, tituciusId, InstanceProtocol.Teleport(tituciusId, dest.X, dest.Y, worldZ: InstanceProtocol.FollowTerrainZ), "[Titucius] Shield Charge");
                 hits.Add(new(now + 0.65, tituciusId, boss, dest, 13, PhysicalAttack(boss, 1.0 + tier * 0.15, 13), null, TituciusImpactArt, 1.15f));
 
                 // TriggeredFireOrbs[7848] radial burst at end of charge
@@ -384,7 +384,7 @@ internal sealed class Act6To8SideBossPolish : IEncounter
                 nextSpecialAt = now + 7.0;
                 var dest = WalkableNear(runner, aim);
                 boss.Walk.Teleport(dest.X, dest.Y, now);
-                await Output.SendWorldRecord(runner, entry.Key, InstanceProtocol.Teleport(entry.Key, dest.X, dest.Y), "[Brinecrack] Whirling Blades");
+                await Output.SendWorldRecord(runner, entry.Key, InstanceProtocol.Teleport(entry.Key, dest.X, dest.Y, worldZ: InstanceProtocol.FollowTerrainZ), "[Brinecrack] Whirling Blades");
                 await SpawnTimedEffect(runner, effects, dest, CrabLeapArt, now + 1.0, scale: 1.1f);
                 hits.Add(new(now + 0.45, entry.Key, boss, dest, 12,
                     HybridAttack(boss, DamageType.Cold, 0.85, 0.55, 12), null));
@@ -426,7 +426,7 @@ internal sealed class Act6To8SideBossPolish : IEncounter
                 nextSecondaryAt = now + 9.0;
                 var dest = WalkableNear(runner, aim);
                 boss.Walk.Teleport(dest.X, dest.Y, now);
-                await Output.SendWorldRecord(runner, entry.Key, InstanceProtocol.Teleport(entry.Key, dest.X, dest.Y), "[Lucius] Shield Charge");
+                await Output.SendWorldRecord(runner, entry.Key, InstanceProtocol.Teleport(entry.Key, dest.X, dest.Y, worldZ: InstanceProtocol.FollowTerrainZ), "[Lucius] Shield Charge");
                 hits.Add(new(now + 0.55, entry.Key, boss, dest, 14,
                     HybridAttack(boss, DamageType.Cold, 0.75, 0.8, 14), null, IonCannonArt, 1.15f));
             }
@@ -478,7 +478,7 @@ internal sealed class Act6To8SideBossPolish : IEncounter
                 nextSecondaryAt = now + 9.0;
                 var dest = WalkableNear(runner, aim);
                 boss.Walk.Teleport(dest.X, dest.Y, now);
-                await Output.SendWorldRecord(runner, entry.Key, InstanceProtocol.Teleport(entry.Key, dest.X, dest.Y), "[Regulus] Leap Slam");
+                await Output.SendWorldRecord(runner, entry.Key, InstanceProtocol.Teleport(entry.Key, dest.X, dest.Y, worldZ: InstanceProtocol.FollowTerrainZ), "[Regulus] Leap Slam");
                 hits.Add(new(now + 0.6, entry.Key, boss, dest, 14,
                     HybridAttack(boss, DamageType.Fire, 0.85, 0.75, 14), null, MagmaImpactArt, 1.2f));
             }

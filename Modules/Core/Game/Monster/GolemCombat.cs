@@ -185,7 +185,7 @@ public static partial class Game
             var at = NextToPlayer(player, LivingCollision.Size(m), g.Id);
             m.Walk = player.NewMonsterWalk(g.Id, at.X, at.Y, walkSpeed, LivingCollision.Size(m), false);
             m.ActionGeneration++; m.LastTarget = null;
-            player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(g.Id, at.X, at.Y), "golem follows owner", g.Id, m, WorldId: g.Id));
+            player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(g.Id, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ), "golem follows owner", g.Id, m, WorldId: g.Id));
             return;
         }
         if (g.Definition.Kind == ItemHarbingerFamily)
@@ -576,7 +576,7 @@ public static partial class Game
                 g.Monster.ActionGeneration++; g.Monster.LastTarget = null;
                 stuck.LastProgressPos = at;
                 stuck.StuckSince = double.NaN;
-                player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(g.Id, at.X, at.Y), "golem unstuck teleport", g.Id, g.Monster, WorldId: g.Id));
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(g.Id, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ), "golem unstuck teleport", g.Id, g.Monster, WorldId: g.Id));
             }
         }
         else stuck.StuckSince = double.NaN;
@@ -724,7 +724,7 @@ public static partial class Game
             {
                 var end = action.Aim;
                 g.Monster.Walk = player.NewMonsterWalk(g.Id, end.X, end.Y, g.Monster.Walk.Speed, LivingCollision.Size(g.Monster), false);
-                player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(g.Id, end.X, end.Y), null, g.Id, g.Monster, WorldId: g.Id));
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(g.Id, end.X, end.Y, worldZ: InstanceProtocol.FollowTerrainZ), null, g.Id, g.Monster, WorldId: g.Id));
             }
             return;
         }
@@ -733,7 +733,7 @@ public static partial class Game
             if (player.Layout.WalkableFor(action.Aim.X, action.Aim.Y, LivingCollision.Size(g.Monster)))
             {
                 g.Monster.Walk = player.NewMonsterWalk(g.Id, action.Aim.X, action.Aim.Y, g.Monster.Walk.Speed, LivingCollision.Size(g.Monster), false);
-                player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(g.Id, action.Aim.X, action.Aim.Y), null, g.Id, g.Monster, WorldId: g.Id));
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(g.Id, action.Aim.X, action.Aim.Y, worldZ: InstanceProtocol.FollowTerrainZ), null, g.Id, g.Monster, WorldId: g.Id));
             }
             // GA is the ultimate's contact payload, not an independently animated GroundSlam action on the reaper rig.
             GolemAbilityContactLocked(player, g,
@@ -831,7 +831,7 @@ public static partial class Game
             if (player.Layout.WalkableFor(end.X, end.Y, Math.Max(0, LivingCollision.Size(g.Monster))))
             {
                 g.Monster.Walk = player.NewMonsterWalk(g.Id, end.X, end.Y, g.Monster.Walk.Speed, LivingCollision.Size(g.Monster), false);
-                player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(g.Id, end.X, end.Y), null, g.Id, g.Monster, WorldId: g.Id));
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(g.Id, end.X, end.Y, worldZ: InstanceProtocol.FollowTerrainZ), null, g.Id, g.Monster, WorldId: g.Id));
                 centre = end;
             }
         }

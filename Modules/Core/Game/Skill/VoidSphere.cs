@@ -127,7 +127,7 @@ public static partial class Game
                     if (KnockbackDestination(centre, at, pull, (x, y) => Player.Layout.WalkableFor(x, y, size)
                         && !Player.Barrier.Contains((x, y)), reversed: true, minSeparation: size) is not { } landing) continue;
                     monster.Walk.Teleport(landing.X, landing.Y, now);
-                    World(targetId, InstanceProtocol.Teleport(targetId, landing.X, landing.Y));
+                    World(targetId, InstanceProtocol.Teleport(targetId, landing.X, landing.Y, worldZ: InstanceProtocol.FollowTerrainZ));
                 }
                 Effect(centre.X, centre.Y, VoidSpherePulseArt, Math.Min(interval, ProjectileRuntime.Time(.35)), radius);
                 hit(centre, radius, now);

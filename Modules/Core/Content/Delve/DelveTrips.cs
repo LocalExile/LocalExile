@@ -109,7 +109,7 @@ public sealed partial class DelveModule
         var start = trip.At(0).At;
         state.CrawlerCell = start;
         foreach (uint id in new[] { state.Crawler }.Concat(state.Attachments))
-            await global::Game.SendWorldRecord(player, id, InstanceProtocol.Teleport(id, start.X, start.Y, 0x7fffffff), "Place Crawler at rail start");
+            await global::Game.SendWorldRecord(player, id, InstanceProtocol.Teleport(id, start.X, start.Y, 0x7fffffff, InstanceProtocol.FollowTerrainZ), "Place Crawler at rail start");
         await global::Game.SendWorldRecord(player, state.Crawler, InstanceProtocol.Orientation(state.Crawler, trip.CableHeading(0), locked: false), null);
         await global::Game.SendWorldRecord(player, state.Crawler, InstanceProtocol.Orientation(state.Crawler, trip.CableHeading(0), locked: true), null);
         Console.WriteLine($"[gateway] {player.Connection.Remote} Delve trip armed (smooth motion + trail): {rail.Points.Count} rail points, {trip.Length:0.0} cells, cost {cost}, monster level {level}");

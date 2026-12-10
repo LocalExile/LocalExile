@@ -479,10 +479,10 @@ public sealed partial class DelveModule : IModule
             state.CrawlerCell = (x, y);
             if (world.AreaHash == InstanceDelve.MineArea && state.Rail?.Points[^1] == (x, y) && Mine(module, player).Pending is null)
                 PlayerOf(player).Instance.SetState(DestinationFlag(player));
-            await global::Game.SendWorldRecord(player, state.Crawler, InstanceProtocol.Teleport(state.Crawler, x, y, 0x7fffffff), $"Delve Crawler to ({x}, {y})");
+            await global::Game.SendWorldRecord(player, state.Crawler, InstanceProtocol.Teleport(state.Crawler, x, y, 0x7fffffff, InstanceProtocol.FollowTerrainZ), $"Delve Crawler to ({x}, {y})");
             await global::Game.SendWorldRecord(player, state.Crawler, InstanceHideoutEditing.Rotation(state.Crawler, radians), $"Delve Crawler turned {degrees}°");
             foreach (uint part in state.Attachments)
-                await global::Game.SendWorldRecord(player, part, InstanceProtocol.Teleport(part, x, y, 0x7fffffff));
+                await global::Game.SendWorldRecord(player, part, InstanceProtocol.Teleport(part, x, y, 0x7fffffff, InstanceProtocol.FollowTerrainZ));
             await BlockCrawler(module, player, state, x, y, radians);
             await player.Tell($"Delve Crawler at ({x}, {y}), {degrees}°");
             return;

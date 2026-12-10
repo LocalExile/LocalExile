@@ -1216,7 +1216,7 @@ public sealed partial class MercenaryModule
                 comp.BlockedTargetSince = double.PositiveInfinity;
                 comp.BlockedTargetsUntil.Clear();
                 player.Minions.OutputQueue.Add(new(
-                    InstanceProtocol.Teleport(comp.EntityId, dest.X, dest.Y),
+                    InstanceProtocol.Teleport(comp.EntityId, dest.X, dest.Y, worldZ: InstanceProtocol.FollowTerrainZ),
                     "mercenary teleports to player", comp.EntityId, m, WorldId: comp.EntityId));
                 goto FlushAsync;
             }
@@ -2720,7 +2720,7 @@ public sealed partial class MercenaryModule
         {
             m.Walk.Teleport(landing.X, landing.Y, now);
             player.Minions.OutputQueue.Add(new(
-                InstanceProtocol.Teleport(comp.EntityId, landing.X, landing.Y),
+                InstanceProtocol.Teleport(comp.EntityId, landing.X, landing.Y, worldZ: InstanceProtocol.FollowTerrainZ),
                 null, comp.EntityId, m, WorldId: comp.EntityId));
         }
         var bowBase = comp.BaseKit.FirstOrDefault(k => k.Effect != effect && k.Attack.Ranged && !k.Attack.Damage.IsZero)?.Attack

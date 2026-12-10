@@ -200,7 +200,7 @@ public sealed partial class DelveModule
         var start = completed ? rail.Points[^1] : rail.Points[0];
         if (completed) await EnsureDestinationLight(modPlayer, state, start);
         foreach (uint id in new[] { state.Crawler }.Concat(state.Attachments))
-            await global::Game.SendWorldRecord(modPlayer, id, InstanceProtocol.Teleport(id, start.X, start.Y));
+            await global::Game.SendWorldRecord(modPlayer, id, InstanceProtocol.Teleport(id, start.X, start.Y, worldZ: InstanceProtocol.FollowTerrainZ));
         state.CrawlerCell = start;
         Interlocked.Increment(ref player.ActionCount);
         await global::Game.FadeTeleportPlayer(player, (start.X + 10, start.Y), "Delve scene reset");

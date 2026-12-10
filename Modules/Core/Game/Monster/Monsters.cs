@@ -2458,7 +2458,7 @@ public static partial class Game
                 m.Walk.Teleport(from.X, from.Y, now);
                 m.ClientActionWalkStop = null;
                 if (wasMoving)
-                    stopTeleport = InstanceProtocol.Teleport(id, from.X, from.Y);
+                    stopTeleport = InstanceProtocol.Teleport(id, from.X, from.Y, worldZ: InstanceProtocol.FollowTerrainZ);
             }
             byte[] actionBytes = walkUp ? InstanceProtocol.ActionStartedNow(id, from.X, from.Y, aim.X, aim.Y, a.SkillId, seq, 0, aimedObject)
                 : InstanceProtocol.ActionStarted(id, from.X, from.Y, aim.X, aim.Y, a.SkillId, seq, player.MonsterOrderFlags, targetObjectId: aimedObject);

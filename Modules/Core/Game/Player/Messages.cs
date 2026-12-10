@@ -598,7 +598,7 @@ public static partial class Game
                                     player.Walk.Face(to.Landing, to.At);
                                 }
                                 return [started, InstanceProtocol.ActionEnded(player.Id),
-                                    InstanceProtocol.Teleport(player.Id, to.Landing.X, to.Landing.Y)];
+                                    InstanceProtocol.Teleport(player.Id, to.Landing.X, to.Landing.Y, worldZ: InstanceProtocol.FollowTerrainZ)];
                             }
                             return cast ? [started, InstanceProtocol.ActionEnded(player.Id)] : [started];
                         }, echoLog, still: EchoStill);
@@ -659,7 +659,7 @@ public static partial class Game
                     ResyncAfter(player, MovementSeconds(player, gem.Effect, gem.Level, use.SkillId), gem.Name);
                 if (!PlayerActionCurrent(player, action)) continue;
                 if (MoveMode == "teleport")
-                    await SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, use.X, use.Y),
+                    await SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, use.X, use.Y, worldZ: InstanceProtocol.FollowTerrainZ),
                         $"0x01b7 teleport to ({use.X}, {use.Y})", still: () => PlayerActionCurrent(player, action));
                 else if (MoveMode == "move")
                 {

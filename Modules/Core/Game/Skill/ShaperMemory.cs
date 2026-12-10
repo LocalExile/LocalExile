@@ -177,7 +177,7 @@ public static partial class Game
             {
                 if (Alive())
                 {
-                    session.World(id, InstanceProtocol.Teleport(id, aim.X, aim.Y));
+                    session.World(id, InstanceProtocol.Teleport(id, aim.X, aim.Y, worldZ: InstanceProtocol.FollowTerrainZ));
                     Slam(SkillArea.Radius(ShaperMemorySlamRadius, Get, spell: false));
                 }
                 Remove();

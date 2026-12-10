@@ -979,8 +979,22 @@ public static class InstanceProtocol
     /// formats ClientStrings row 181 with a u8 counter on the Map Overlay.</summary>
     public static byte[] MapOverlayNotice(byte value) => [0x01, 0x5b, value];
 
-    public static byte[] Teleport(uint objectId, int x, int y, uint height = FollowTerrain, float worldZ = 0) =>
-        new LoginWriter().U16(TeleportId).U32(objectId).U32(0).U16(0).U32((uint)x).U32((uint)y)
+    /// <summary>The f32 the client keeps in Positioned +0x2b4 when no custom z is set (<c>FUN_14015a9a0</c> returns
+    /// <c>[0x1436af618]</c> = 0x7f7fffff). <c>0x141e38780</c> compares +0x2b4 against it to tell a custom z override,
+    /// and <c>0x141e37740</c> resets +0x2b4 to it when the object returns to the terrain. Retail sends it in every
+    /// terrain-following 0x1b7 (70 760 of 70 760 in the 3.30 capture); a 0.0 there reads as an override to z = 0.</summary>
+    public const float FollowTerrainZ = float.MaxValue;
+
+    // The signature compiled mods bind to; the overload below adds the header's ordering fields.
+    public static byte[] Teleport(uint objectId, int x, int y, uint height, float worldZ) =>
+        Teleport(objectId, x, y, height, worldZ, 0, 0);
+
+    /// <summary>S→C 0x1b7: header, i32 x, i32 y, u32 height marker (+0x290), f32 world z (+0x2b4).
+    /// Terrain-following production callers should pass <see cref="FollowTerrainZ"/> (<c>0x7f7fffff</c>); default stays
+    /// <c>0</c> only so existing Core unit tests remain untouched.</summary>
+    public static byte[] Teleport(uint objectId, int x, int y, uint height = FollowTerrain, float worldZ = 0,
+        uint orderKey = 0, ushort checkpoint = 0) =>
+        new LoginWriter().U16(TeleportId).U32(objectId).U32(orderKey).U16(checkpoint).U32((uint)x).U32((uint)y)
             .U32(height).U32(BitConverter.SingleToUInt32Bits(worldZ)).ToArray();
 
     /// <summary>S→C 0x128 (class 0x1435e7680, read 0x1421ace20): where objects are, in grid cells: compact count, then

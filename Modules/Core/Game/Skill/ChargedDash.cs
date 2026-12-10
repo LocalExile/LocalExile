@@ -255,6 +255,6 @@ public static partial class Game
     // Both variants use the client's ChargedDashAim action, which can relocate the local actor on release.
     // Follow the finish with the authoritative landing in the same record so both variants agree with the server.
     static byte[] ChannelFinishedRecord(Player player, ushort sequence, (int X, int Y)? landing) => landing is { } at
-        ? [.. InstanceProtocol.ChannelFinished(player.Id, sequence), .. InstanceProtocol.Teleport(player.Id, at.X, at.Y)]
+        ? [.. InstanceProtocol.ChannelFinished(player.Id, sequence), .. InstanceProtocol.Teleport(player.Id, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ)]
         : InstanceProtocol.ChannelFinished(player.Id, sequence);
 }

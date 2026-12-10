@@ -637,7 +637,7 @@ public static partial class KingInMists
                 var (x, y) = exit.Portal.TeleportTo!.Value;
                 Interlocked.Increment(ref traveller.ActionCount);
                 traveller.Walk.Teleport(x, y, world.Time);
-                world.Delta.Add(traveller.Id, InstanceProtocol.Teleport(traveller.Id, x, y),
+                world.Delta.Add(traveller.Id, InstanceProtocol.Teleport(traveller.Id, x, y, worldZ: InstanceProtocol.FollowTerrainZ),
                     $"0x01b7 player returned from the King's maze on module unload to ({x}, {y})");
             }
         }
@@ -888,7 +888,7 @@ public static partial class KingInMists
             if (_phase == 1 && Distance(startX, startY, _origin.X, _origin.Y) > 4)
             {
                 boss.Walk.Teleport(_origin.X, _origin.Y, now);
-                await Game.SendWorldRecord(player, id, InstanceProtocol.Teleport(id, _origin.X, _origin.Y),
+                await Game.SendWorldRecord(player, id, InstanceProtocol.Teleport(id, _origin.X, _origin.Y, worldZ: InstanceProtocol.FollowTerrainZ),
                     $"0x01b7 King in the Mists starts at the arena centre ({_origin.X}, {_origin.Y})");
             }
             Console.WriteLine($"[gateway] {player.Connection.Remote} King in the Mists 0x{id:x} controller: phase {_phase}, BasicOnly={BasicOnly}, AI={AiEnabled}");
@@ -1201,7 +1201,7 @@ public static partial class KingInMists
             if (!Present()) return;
             double blinkAt = AreaTime(player);
             boss.Walk.Teleport(tx, ty, blinkAt);
-            await Game.SendWorldRecord(player, id, InstanceProtocol.Teleport(id, tx, ty),
+            await Game.SendWorldRecord(player, id, InstanceProtocol.Teleport(id, tx, ty, worldZ: InstanceProtocol.FollowTerrainZ),
                 $"0x01b7 King in the Mists blink to ({tx}, {ty})");
             await Wait(0.63);
             if (!Present()) return;
@@ -1210,7 +1210,7 @@ public static partial class KingInMists
             // and lands on the player. This final same-cell update commits the new actor position.
             double settleAt = AreaTime(player);
             boss.Walk.Teleport(tx, ty, settleAt);
-            await Game.SendWorldRecord(player, id, InstanceProtocol.Teleport(id, tx, ty),
+            await Game.SendWorldRecord(player, id, InstanceProtocol.Teleport(id, tx, ty, worldZ: InstanceProtocol.FollowTerrainZ),
                 $"0x01b7 King in the Mists blink settle at ({tx}, {ty})");
             _nextBlink = AreaTime(player) + 3.0;
             // A centre-fallback can land close to the player: go straight into the strafe phase from there.
@@ -1306,13 +1306,13 @@ public static partial class KingInMists
             if (!Present()) return;
             double blinkAt = AreaTime(player);
             boss.Walk.Teleport(tx, ty, blinkAt);
-            await Game.SendWorldRecord(player, id, InstanceProtocol.Teleport(id, tx, ty),
+            await Game.SendWorldRecord(player, id, InstanceProtocol.Teleport(id, tx, ty, worldZ: InstanceProtocol.FollowTerrainZ),
                 $"0x01b7 King in the Mists approach blink to ({tx}, {ty})");
             await Wait(0.63);
             if (!Present()) return;
             double settleAt = AreaTime(player);
             boss.Walk.Teleport(tx, ty, settleAt);
-            await Game.SendWorldRecord(player, id, InstanceProtocol.Teleport(id, tx, ty),
+            await Game.SendWorldRecord(player, id, InstanceProtocol.Teleport(id, tx, ty, worldZ: InstanceProtocol.FollowTerrainZ),
                 $"0x01b7 King in the Mists approach settle at ({tx}, {ty})");
             _nextApproach = AreaTime(player) + 2.0;
             _nextBlink = Math.Max(_nextBlink, AreaTime(player) + 1.5);
@@ -1736,7 +1736,7 @@ public static partial class KingInMists
                 if (!Present()) return;
                 double movedAt = AreaTime(player);
                 boss.Walk.Teleport(x, y, movedAt);
-                await Game.SendWorldRecord(player, id, InstanceProtocol.Teleport(id, x, y),
+                await Game.SendWorldRecord(player, id, InstanceProtocol.Teleport(id, x, y, worldZ: InstanceProtocol.FollowTerrainZ),
                     $"0x01b7 King in the Mists teleports to ({x}, {y})");
                 await Wait(0.12);
                 if (!Present()) return;
@@ -1873,7 +1873,7 @@ public static partial class KingInMists
             double movedAt = AreaTime(player);
             boss.ActionGeneration++;
             boss.Walk.Teleport(cx, cy, movedAt);
-            await Game.SendWorldRecord(player, id, InstanceProtocol.Teleport(id, cx, cy),
+            await Game.SendWorldRecord(player, id, InstanceProtocol.Teleport(id, cx, cy, worldZ: InstanceProtocol.FollowTerrainZ),
                 $"0x01b7 King in the Mists returns to the arena centre at ({cx}, {cy})");
             var (px, py) = player.Walk.Position(AreaTime(player));
             await Game.SendWorldRecord(player, id, InstanceProtocol.Orientation(id, Facing(cx, cy, px, py), locked: false),
@@ -2286,7 +2286,7 @@ public static partial class KingInMists
                 {
                     light.Walk.Teleport(path[at].X, path[at].Y, now);
                 }
-                await Game.SendWorldRecord(player, wisp, InstanceProtocol.Teleport(wisp, path[at].X, path[at].Y), null);
+                await Game.SendWorldRecord(player, wisp, InstanceProtocol.Teleport(wisp, path[at].X, path[at].Y, worldZ: InstanceProtocol.FollowTerrainZ), null);
             }
         }
 
@@ -2419,7 +2419,7 @@ public static partial class KingInMists
             // transformation, then let BecomeTreant replace it.
             var (bx, by) = player.KingOrigin ?? _origin;
             boss.Walk.Teleport(bx, by, AreaTime(player));
-            await Game.SendWorldRecord(player, id, InstanceProtocol.Teleport(id, bx, by),
+            await Game.SendWorldRecord(player, id, InstanceProtocol.Teleport(id, bx, by, worldZ: InstanceProtocol.FollowTerrainZ),
                 $"0x01b7 King in the Mists returns to the arena centre at ({bx}, {by})");
             // The official create blob after the maze has the humanoid at 25% of its maximum life before 0x4013. The
             // treant itself then appears with a fresh, full 25.2M life bar (VoodooKingBoss3), so this value belongs to

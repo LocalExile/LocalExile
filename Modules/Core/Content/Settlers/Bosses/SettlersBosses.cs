@@ -651,7 +651,7 @@ public static class SettlersBosses
     {
         var safe = WalkableNear(runner, dest);
         boss.Walk.Teleport(safe.X, safe.Y, now);
-        await Shared(runner, member => SendWorldRecord(PlayerOf(member), bossId, InstanceProtocol.Teleport(bossId, safe.X, safe.Y), null));
+        await Shared(runner, member => SendWorldRecord(PlayerOf(member), bossId, InstanceProtocol.Teleport(bossId, safe.X, safe.Y, worldZ: InstanceProtocol.FollowTerrainZ), null));
     }
 
     /// <summary>Plays a scripted boss skill action (<c>0x01ab</c> + <c>0x01ac</c>) toward <paramref name="aim"/>.</summary>

@@ -115,7 +115,7 @@ static partial class Game
                 fighter.Pending = null; fighter.Target = 0; fighter.LastStep = now;
                 fighter.Pulses.RemoveAll(p => p.Follows);
             }
-            player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(minion.Id, at.X, at.Y), "Convocation recall", minion.Id, m, WorldId: minion.Id));
+            player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(minion.Id, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ), "Convocation recall", minion.Id, m, WorldId: minion.Id));
         }
     }
 

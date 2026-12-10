@@ -2780,7 +2780,7 @@ public static partial class Game
                 "0x01f1 resurrect: actor alive again, b=0");
             await SendWorldRecord(player, player.Id, InstanceEntities.StatsUpdate(player.Id, [(Stat.IsDead, 0)]),
                 "0x01b3 player is_dead = 0");
-            await SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, x, y),
+            await SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, x, y, worldZ: InstanceProtocol.FollowTerrainZ),
                 $"0x01b7 player to the checkpoint ({x}, {y}): {checkpointReason}");
             await GameEvents.RunResurrected(player);
         }

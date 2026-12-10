@@ -942,7 +942,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             lycia.Aggro = false;
             var to = session.LyciaPlatform;
             lycia.Walk.Teleport(to.X, to.Y, AreaTime(player));
-            await SendWorldRecord(player, id, InstanceProtocol.Teleport(id, to.X, to.Y),
+            await SendWorldRecord(player, id, InstanceProtocol.Teleport(id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ),
                 $"[Lycia] waits at ({to.X}, {to.Y}) (arena centre marker {(player.Layout.Level?.RoomObjects.Any(o => o.Type.Contains("LyciaArenaCentre", StringComparison.OrdinalIgnoreCase)) == true ? "found" : "from her placement")})");
             Traps.ReleaseArena(player);
         }
@@ -2109,7 +2109,7 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             {
                 var dest = player.Layout.Near((arrival.X, arrival.Y));
                 player.Walk.Teleport(dest.X, dest.Y, ProjectileWorldTime(player));
-                await SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, dest.X, dest.Y),
+                await SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, dest.X, dest.Y, worldZ: InstanceProtocol.FollowTerrainZ),
                     $"Sanctum enter Reward Room -> ({dest.X}, {dest.Y})");
             }
             finally

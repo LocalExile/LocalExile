@@ -27,7 +27,7 @@ public static partial class Game
     // it comes back. Ours walks on out there, and a lockstep client skips 0x128 (case 0x50 of 0x142150ae0), so a returner
     // would stay on its old cell until its next action. 0x1b7 is not gated by the network mode.
     static byte[] LockstepPlace(List<(uint Id, int X, int Y)> back) =>
-        [.. back.SelectMany(m => InstanceProtocol.Teleport(m.Id, m.X, m.Y))];
+        [.. back.SelectMany(m => InstanceProtocol.Teleport(m.Id, m.X, m.Y, worldZ: InstanceProtocol.FollowTerrainZ))];
 
     // Differs from GGG: it reports the object's cell as the target. The client replaces the target with the object's own
     // position when it starts the action (0x14219aa10), and this path has no cell for every kind of object.
