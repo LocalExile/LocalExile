@@ -2028,9 +2028,9 @@ The explosion consumes the corpse (0x2bd at once; on the official client the cor
 plays the native `HolyExplosion` art (MiscAnimated 2877, `Metadata/Effects/Spells/holy_explode/holy_explode.ao`) for two
 seconds. Hinekora, Death's Fury's explosion plays `DetonateDead2Blast` (MiscAnimated 1759,
 `Metadata/Effects/Spells/detonate_dead_v2/blast.ao`) instead, with the ring of `DetonateDead2BlastScalable` (1761,
-`blast_scalable.ao`) at the explosion's radius; a recording of the official game (2026-11-23) shows both. Not
-modelled: the chance-based and conditional (ignited, shocked, bleeding) variants and secondary damage's
-scaling by global physical or area damage.
+`blast_scalable.ao`) at the explosion's radius; a recording of the official game (2026-11-23) shows both. Its radius
+is larger than the others' (poewiki gives no number): 35 cells, chosen by eye. Not modelled: the chance-based and
+conditional (ignited, shocked, bleeding) variants and secondary damage's scaling by global physical or area damage.
 The Eater of Worlds body-armour implicits "1% less Damage Taken per X Strength/Dexterity/Intelligence" reduce hits,
 ignite and other damage over time taken as a final multiplier (`IncomingResourceDefences.cs`, `IncomingDamage.cs`).
 

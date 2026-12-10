@@ -271,6 +271,9 @@ public static partial class Game
     /// of effect; scaling our 25 by a 85% AoE build produced 37 cells and hit roughly twice the native crowd, which
     /// flooded kills, loot and packets and stalled the input handlers.</summary>
     public const int KillExplosionRadius = 25;
+    /// <summary>Hinekora, Death's Fury's explosion "has a significantly larger radius" than the others (poewiki), with no
+    /// number given: this one is chosen by eye, not measured.</summary>
+    public const int HinekoraExplosionRadius = 35;
 
     /// <summary>The explosion's art: the server effect's MiscAnimated row 2877, `HolyExplosion` (official 3.29.3b,
     /// 2026-11-05). It plays for about two seconds at the corpse.</summary>
@@ -358,6 +361,7 @@ public static partial class Game
         DamageType? annihilationElement = null;
         bool bleeding = false;
         long totalFirePercent = hinekoraProc ? 500L : 0L;
+        long hinekoraPercent = totalFirePercent;
 
         if (!totemOnly)
         {
@@ -431,6 +435,10 @@ public static partial class Game
             totalPacket = totalPacket.Add(SecondaryKillExplosionPacket(corpse.MaxLife, annElement, 10, playerStats, conversion));
         if (totalFirePercent > 0)
             totalPacket = totalPacket.Add(SecondaryKillExplosionPacket(corpse.MaxLife, DamageType.Fire, totalFirePercent, playerStats, conversion));
+        // Past the other explosions' radius only Hinekora's own damage lands.
+        var hinekoraPacket = hinekoraProc
+            ? SecondaryKillExplosionPacket(corpse.MaxLife, DamageType.Fire, hinekoraPercent, playerStats, conversion)
+            : DamagePacket.Empty;
         var hitRolls = CorpseExplosionRolls(playerStats);
         double damageFactor = hitRolls.DamageFactor;
         var cull = Cull.Of(playerStats, null, critical: false, spell: false, weaponHit: false);
@@ -438,7 +446,9 @@ public static partial class Game
         var blind = BlindHitInput.CaptureSecondary(playerStats);
         bool canPoison = CanPoisonWithSecondaryExplosion(Get);
         var poisonBasis = DamagePacket.Empty;
-        MonsterPoisons.Settings? poison = null;
+        var hinekoraPoisonBasis = DamagePacket.Of(DamageType.Fire, corpse.MaxLife * (double)hinekoraPercent / 100,
+            corpse.MaxLife * (double)hinekoraPercent / 100);
+        MonsterPoisons.Settings? poison = null, hinekoraPoison = null;
         void AddPoisonBase(DamageType type, long pct)
         {
             double amount = corpse.MaxLife * (double)pct / 100;
@@ -467,7 +477,7 @@ public static partial class Game
             inpulsaPercent > 0 ? "lightning" : null, element is { } t ? t.ToString().ToLowerInvariant() : null,
             annihilationElement is { } at2 ? at2.ToString().ToLowerInvariant() : null,
             totalFirePercent > 0 ? "fire" : null }.Where(x => x is not null).Distinct());
-        int radius = KillExplosionRadius;
+        int radius = hinekoraProc ? HinekoraExplosionRadius : KillExplosionRadius;
         var hits = new List<(uint Id, SpawnedMonster M, MonsterHit Hit)>();
         uint effect;
         bool showArt;
@@ -475,17 +485,20 @@ public static partial class Game
         foreach (var (id, m) in player.Area.Monsters.ToArray())
         {
             if (!m.Hostile || m.Dead || m.Life == 0 || ReferenceEquals(m, corpse)) continue;
-            if (Dist(m.Walk.Position(now), at) > radius) continue;
+            double distance = Dist(m.Walk.Position(now), at);
+            if (distance > radius) continue;
+            bool onlyHinekora = distance > KillExplosionRadius;
+            var packet = onlyHinekora ? hinekoraPacket : totalPacket;
             var added = PoachersAddedPhysical(m, now);
             DamagePacket contact;
-            if (added.IsZero) contact = hitRolls.WithPerHitChances(totalPacket, rng);
+            if (added.IsZero) contact = hitRolls.WithPerHitChances(packet, rng);
             else
             {
                 var addedPacket = PlayerHitDamage.Resolve(DamagePacket.Of(DamageType.Physical, added), Get,
                     conversion, spell: false, area: true, secondary: true);
-                contact = totalPacket.PendingChaosGain.IsZero && addedPacket.PendingChaosGain.IsZero && hitRolls.MoreAreaDamageChance <= 0
-                    ? totalPacket.Add(addedPacket.Roll(rng))
-                    : hitRolls.RollWithExtraRolls(totalPacket.Add(addedPacket), rng, 0);
+                contact = packet.PendingChaosGain.IsZero && addedPacket.PendingChaosGain.IsZero && hitRolls.MoreAreaDamageChance <= 0
+                    ? packet.Add(addedPacket.Roll(rng))
+                    : hitRolls.RollWithExtraRolls(packet.Add(addedPacket), rng, 0);
             }
             if (damageFactor != 1) contact = contact.Scale(damageFactor);
             contact = hitRolls.Against(m, now).ApplyDamageMultiplier(contact, rng);
@@ -506,8 +519,10 @@ public static partial class Game
                 {
                     if (canPoison)
                     {
-                        var poisonOnTarget = added.IsZero ? poison ??= SecondaryExplosionPoison(player, poisonBasis, conversion, Get)
-                            : SecondaryExplosionPoison(player, poisonBasis.Add(DamageType.Physical, added), conversion, Get);
+                        var basis = onlyHinekora ? hinekoraPoisonBasis : poisonBasis;
+                        var poisonOnTarget = !added.IsZero ? SecondaryExplosionPoison(player, basis.Add(DamageType.Physical, added), conversion, Get)
+                            : onlyHinekora ? hinekoraPoison ??= SecondaryExplosionPoison(player, basis, conversion, Get)
+                            : poison ??= SecondaryExplosionPoison(player, basis, conversion, Get);
                         ApplySecondaryExplosionPoison(player, id, m, mitigated, critical: false, playerStats, poisonOnTarget, now, rng);
                     }
                     InflictMonsterBlind(player, id, m, now, blind, spell: false, critical: false, rng);
@@ -541,7 +556,8 @@ public static partial class Game
             InstanceEntities.ObjectTypeHash(EffectObject.TypePath), new EffectObject(at.X, at.Y, ao) { Scale = scale }.Blob())));
         if (showArt)
         {
-            AddEffect(effect, art, 1);
+            // The blast keeps its size against the radius: full size at the other explosions' one.
+            AddEffect(effect, art, hinekoraProc ? (float)HinekoraExplosionRadius / KillExplosionRadius : 1);
             if (hinekoraProc) AddEffect(player.TakeObjectId(), HinekoraShockwaveAo, AreaArtScale(radius, HinekoraShockwaveAo));
         }
         try
