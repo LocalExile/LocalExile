@@ -298,6 +298,57 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
         init { requiredLevel = value; requiredLevelMods = Mods; requiredLevelSockets = Sockets; requiredLevelContentData = ContentData; }
     }
 
+    /// <summary>Explicit <c>FlavourText.dat</c> HASH16 (Base component flag bit 1, <c>0x0002</c>, reader 0x1421ed330);
+    /// 0 resolves automatically from <see cref="FlavourTextHashOf"/> or <c>ItemVisualIdentity</c> → <c>FlavourText</c>
+    /// for identified Unique items.</summary>
+    public ushort FlavourTextHash { get; init; }
+
+    /// <summary>Optional resolver for <c>Base</c> component <c>FlavourText.dat</c> HASH16 when
+    /// <see cref="FlavourTextHash"/> is 0.</summary>
+    public static Func<Item, ushort>? FlavourTextHashOf { get; set; }
+
+    /// <summary>SkillGem <c>+0x40</c> (<c>IndexableSupportGems.Index</c>, 0 = none; reader 0x1424755d0 / 0x142476520
+    /// sets <c>GemFlags</c> bit 4 <c>0x10</c> when non-zero, e.g. Imbued gems).</summary>
+    public ushort SupportGemIndex { get; init; }
+
+    sealed record UniqueFlavourCache(object TableKey, Dictionary<ushort, ushort> Map);
+    static volatile UniqueFlavourCache? _uniqueFlavourByVisual;
+
+    static ushort LookupUniqueFlavourTextHash(ushort visualIdentity)
+    {
+        if (visualIdentity == 0) return 0;
+        object tableKey = ClientTables.CacheKey;
+        var cached = _uniqueFlavourByVisual;
+        if (cached is null || !Equals(cached.TableKey, tableKey))
+        {
+            var visuals = ClientTables.TableOrNull("ItemVisualIdentity");
+            var flavours = ClientTables.TableOrNull("FlavourText");
+            if (visuals is null || flavours is null) return 0;
+            var byId = new Dictionary<string, ushort>(StringComparer.Ordinal);
+            foreach (var r in flavours)
+            {
+                if (r.TextOrNull("Id") is not { Length: > 0 } id) continue;
+                ushort hash = (ushort)r.Long("__col1");
+                if (hash == 0) continue;
+                byId.TryAdd(id, hash);
+                string trimmed = id.TrimEnd('_');
+                if (trimmed.Length != id.Length) byId.TryAdd(trimmed, hash);
+            }
+            var built = new Dictionary<ushort, ushort>();
+            foreach (var r in visuals)
+            {
+                if (r.TextOrNull("Id") is not { Length: > 0 } id) continue;
+                ushort vHash = (ushort)r.Long("HASH16");
+                if (vHash == 0) continue;
+                if (byId.TryGetValue(id, out ushort fHash) || byId.TryGetValue(id.TrimEnd('_'), out fHash))
+                    built.TryAdd(vHash, fHash);
+            }
+            cached = new UniqueFlavourCache(tableKey, built);
+            if (Equals(ClientTables.CacheKey, tableKey)) _uniqueFlavourByVisual = cached;
+        }
+        return cached.Map.GetValueOrDefault(visualIdentity);
+    }
+
     public static bool CanSerialize(IEnumerable<string> components) => components.All(Supported.Contains);
 
     /// <summary>
@@ -321,9 +372,14 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                 // Bit 7 (a vendor price): u8 n, then n × (u32 item type hash, compact uint amount; 0x141fabcc0 looks the type
                 // up, 0x141e655b0 reads the amount); stored in the Base's +0xb8 item list.
                 case "Base":
+                    ushort flavourHash = FlavourTextHash != 0 ? FlavourTextHash
+                        : FlavourTextHashOf is { } resolveFlavour ? resolveFlavour(this)
+                        : Rarity == ItemRarity.Unique && Identified ? LookupUniqueFlavourTextHash(VisualIdentity)
+                        : (ushort)0;
                     w.U16(VisualIdentity).U8(0).U8((byte)(Corrupted ? 1 : 0))
                         .U16((ushort)((Price.Count > 0 ? 0x80 : 0) | (SkinTransferSource is not null ? 0x40 : 0)
-                            | (Note is { Length: > 0 } ? 0x10 : 0))).U8((byte)Influences);
+                            | (Note is { Length: > 0 } ? 0x10 : 0) | (flavourHash != 0 ? 0x02 : 0))).U8((byte)Influences);
+                    if (flavourHash != 0) w.U16(flavourHash);
                     if (Note is { Length: > 0 } note) w.WStr32(note);
                     if (SkinTransferSource is { } skin)
                     {
@@ -450,11 +506,12 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                     break;
                 // 0x1424755d0: i32 experience (-1: one level over the cap), u32 +0x3c the variant (the copy 0x142476520
                 // checks it against the GemVariants count and sets +0x10 bit 5 when it is not 0), u8 +0x10, u16 +0x40 an
-                // IndexableSupportGems index (0: none).
+                // IndexableSupportGems index (0: none; 0x142476520 sets +0x10 bit 4 when non-zero).
                 // The network reader copies the flags byte verbatim; unlike the native copy it does not derive
-                // bit 5 from the variant. Normalize it here for both standalone and nested socket gems.
+                // bit 5 (or bit 4) from the variant/support index. Normalize them here for both standalone and nested gems.
                 case "SkillGem": w.I32(GemExperience).U32((uint)GemVariant)
-                    .U8((byte)((GemFlags & ~0x20) | (GemVariant > 0 ? 0x20 : 0))).U16(0); break;
+                    .U8((byte)((GemFlags & ~0x20) | (GemVariant > 0 ? 0x20 : 0) | (SupportGemIndex > 0 ? 0x10 : 0)))
+                    .U16(SupportGemIndex); break;
                 // StoredExperience slot 5 (0x141ebaec0; write slot 4 0x141ebae80): one u32 at +0x18 (Facetor's Lens,
                 // Magmatic Ore). Shares GemExperience so it persists in the existing gem_experience column without
                 // conflicting with SkillGem (no base type carries both components).
@@ -582,24 +639,34 @@ public sealed record WorldItemObject(int GridX, int GridY, Item Item)
     /// <summary>The player placed this item on the ground, rather than a monster or script drop.</summary>
     public bool PlayerDropped { get; init; }
 
-    public byte[] Blob() => Blob(justDropped: false);
+    /// <summary>Whether the WorldItem creation blob marks the object awake (<c>blob[0] |= 0x02</c>).</summary>
+    public bool Awake { get; init; }
+
+    /// <summary>InteractionAction component byte (retail sends 1 on live ground items).</summary>
+    public byte InteractionAction { get; init; }
+
+    public byte[] Blob() => Blob(justDropped: false, tasks: null, owner: 0, remainingMs: 0, awake: Awake, interactionAction: InteractionAction);
 
     /// <summary>
-    /// Serializes the WorldItem creation blob. Optional zero-payload <paramref name="tasks"/> (each a
-    /// <c>GameObjectTasks</c> HASH16, little-endian; inline reader <c>0x141ee6950</c>) are attached to the object so a
-    /// later S→C <c>0x2c3</c> <see cref="InstanceEntities.UpdateTask"/> can trigger them (e.g.
-    /// <c>AutoPickupWorldItem</c>, <c>0x9c67</c>).
+    /// Serializes the WorldItem creation blob for a live ground drop (awake <c>0x02</c> and <c>InteractionAction = 1</c>
+    /// matching retail 3.30 capture). Optional zero-payload <paramref name="tasks"/> (each a <c>GameObjectTasks</c>
+    /// HASH16, little-endian; inline reader <c>0x141ee6950</c>) are attached to the object so a later S→C <c>0x2c3</c>
+    /// <see cref="InstanceEntities.UpdateTask"/> can trigger them (e.g. <c>AutoPickupWorldItem</c>, <c>0x9c67</c>).
     /// </summary>
-    public byte[] Blob(bool justDropped, IReadOnlyList<ushort>? tasks = null, uint owner = 0, uint remainingMs = 0)
+    public byte[] Blob(bool justDropped, IReadOnlyList<ushort>? tasks = null, uint owner = 0, uint remainingMs = 0) =>
+        Blob(justDropped, tasks, owner, remainingMs, awake: true, interactionAction: 1);
+
+    /// <summary>Overload with explicit <paramref name="awake"/> and <paramref name="interactionAction"/> bytes.</summary>
+    public byte[] Blob(bool justDropped, IReadOnlyList<ushort>? tasks, uint owner, uint remainingMs, bool awake, byte interactionAction)
     {
         var w = new BlobWriter();
-        w.U8(0).U8(0);                                   // object flags, base data entry count
+        w.U8(awake ? (byte)0x02 : (byte)0).U8(0);        // object flags (bit 1 = awake), base data entry count
         w.I32(GridX).I32(GridY).F32(0).U16(0).U8(0).U8(0); // Positioned
         w.U8(0);                                         // Animated: none
         w.U32(owner);                                    // WorldItem: the allocation owner (Player.Id; 0 = free for all)
         if (owner != 0) w.U32(remainingMs & 0x7fffffff); // ... then the milliseconds left
         w.U8(justDropped ? (byte)1 : (byte)0).U32(0).Bytes(Item.Payload());
-        w.U8(0);                                         // InteractionAction
+        w.U8(interactionAction);                         // InteractionAction
         w.U8(checked((byte)(tasks?.Count ?? 0)));        // tasks (0x141ee6950): u8 count, then u16 LE hash16 per task
         if (tasks is not null)
             foreach (ushort task in tasks) w.U16(task);
