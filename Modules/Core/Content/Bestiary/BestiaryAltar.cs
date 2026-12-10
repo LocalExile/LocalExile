@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
@@ -22,6 +23,15 @@ public static class BestiaryAltar
 
     /// <summary>The client's BestiaryCrafting inventory row (2 × 4), the item the altar works on.</summary>
     public const byte Slot = 31;
+
+    /// <summary>C→S 0x021f (framed in <see cref="InstanceProtocol"/>: u8 count, count × u16 LE beast wireId): manual
+    /// Blood Altar beast slot overrides (<c>0x140b77ff0</c> → <c>0x142174120</c>); count 0 clears overrides.</summary>
+    public const ushort SelectBeastsId = 0x021f;
+
+    /// <summary>C→S 0x00ef (8 bytes, framed in <see cref="ClientPackets"/>: u32 BE itemId, u8 flag, u8 intoAltar):
+    /// Ctrl+click quick-move between player inventory and <c>BestiaryCrafting</c> row 31 (<c>0x14030e970</c> → <c>0x14216e920</c>).</summary>
+    public const ushort QuickMoveId = 0x00ef;
+    public const int QuickMoveLength = 8;
 
     /// <summary>Where entrance.arm puts the altar on the Menagerie_Hub grid (its line (252, 390) in the room turned as the
     /// room's Einhar and stash lines are), used when the generated level has no room objects.</summary>
@@ -71,8 +81,9 @@ public static class BestiaryAltar
     static readonly (int X, int Y)[] GateOffsets = [(51, -50), (-52, 49), (49, 50), (-50, -52)];
     const double EffectSeconds = 2.5;
     static readonly ConditionalWeakTable<GameArea, Altar> Altars = new();
+    static readonly ConditionalWeakTable<Player, ushort[]> ManualBeasts = new();
 
-    static bool InMenagerie(Player player) => player.Layout.Id == WaypointCatalog.MenagerieHub;
+    public static bool InMenagerie(Player player) => player.Layout.Id == WaypointCatalog.MenagerieHub;
 
     static bool Current(Player player) => player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;
 
@@ -122,6 +133,7 @@ public static class BestiaryAltar
                     if (id != 0) c.RemoveBlocker(id);
         }
         Altars.Clear();
+        ManualBeasts.Clear();
     }
 
     static bool Offered(Player player, BestiaryRecipes.Recipe recipe) =>
@@ -326,6 +338,111 @@ public static class BestiaryAltar
         await Send(player, InstanceBestiary.Beasts([.. beasts.Select(b => Wire(player, b))]), $"0x021b captured beasts: {beasts.Count}");
     }
 
+    /// <summary>C→S 0x021f: stores per-player manual beast wire ID overrides for the Blood Altar, or clears them on count 0.</summary>
+    public static void SetManualBeasts(IModuleContext module, Player player, ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length < 3) return;
+        int count = bytes[2];
+        if (bytes.Length < 3 + count * 2) return;
+        if (count == 0)
+        {
+            ManualBeasts.Remove(player);
+            return;
+        }
+        var selected = new ushort[count];
+        for (int i = 0; i < count; i++)
+            selected[i] = BinaryPrimitives.ReadUInt16LittleEndian(bytes.Slice(3 + i * 2, 2));
+        ManualBeasts.AddOrUpdate(player, selected);
+        module.Log($"{PlayerOf(player).Character} <= 0x021f Blood Altar manual beasts: [{string.Join(", ", selected)}]");
+    }
+
+    /// <summary>C→S 0x00ef: Ctrl+click quick-move out of (intoAltar=0) or into (intoAltar=1) <c>BestiaryCrafting</c> row 31.</summary>
+    public static async Task QuickMove(IModuleContext module, Player player, byte[] bytes)
+    {
+        if (bytes.Length < QuickMoveLength || !Current(player) || player.PlayerLife == 0) return;
+        uint itemId = BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(2, 4));
+        bool intoAltar = bytes[7] != 0;
+        if (SlotClosed(player) is { } why)
+        {
+            module.Log($"{PlayerOf(player).Character} <= 0x00ef Blood Altar quick-move item {itemId} (into={intoAltar}): refused ({why})");
+            return;
+        }
+
+        var items = ItemsOf(player);
+        bool expandedAllowed = ExpandedInventoryGranted(player);
+        if (!intoAltar)
+        {
+            byte[] destRows = expandedAllowed
+                ? [PlayerInventories.MainInventory, PlayerInventories.ExpandedInventory]
+                : [PlayerInventories.MainInventory];
+            byte placedRow = 0;
+            List<uint> invRemoved = [];
+            List<InventoryItem> invAdded = [];
+            bool found = false, placed = false;
+            Saves.Atomically(() =>
+            {
+                var entry = items.Items(Slot).FirstOrDefault(i => i.Id == itemId);
+                if (entry is null || items.IsOffered(entry.Id)) return;
+                found = true;
+                foreach (byte row in destRows)
+                {
+                    if (!items.Fits(row, entry.Item, ShapeOf)) continue;
+                    items.Remove(Slot, entry.Id);
+                    var stacked = items.AddStacked(row, entry.Item, ShapeOf);
+                    invRemoved.AddRange(stacked.Changed.Select(i => i.Id));
+                    invAdded.AddRange(stacked.Changed);
+                    invAdded.AddRange(stacked.Added);
+                    placedRow = row;
+                    placed = true;
+                    break;
+                }
+            });
+            if (!found) return;
+            if (!placed)
+            {
+                await Send(player, InstanceItems.InventoryFull(), "0x0117 Blood Altar Ctrl+click take: inventory full");
+                return;
+            }
+            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(placedRow),
+                items.NextRevision(placedRow), invRemoved, invAdded),
+                $"0x00bf Blood Altar Ctrl+click took item {itemId} -> row {placedRow}");
+            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(Slot),
+                items.NextRevision(Slot), [itemId], []),
+                $"0x00bf Blood Altar Ctrl+click removed item {itemId} from row {Slot}");
+            return;
+        }
+
+        // Allow pulling out of ExpandedInventory in recovery mode (mode 2: occupied without active grant) while keeping deposits gated on grant.
+        bool expandedReadable = expandedAllowed || items.Items(PlayerInventories.ExpandedInventory).Count > 0;
+        byte[] srcRows = expandedReadable
+            ? [PlayerInventories.MainInventory, PlayerInventories.ExpandedInventory]
+            : [PlayerInventories.MainInventory];
+        byte movedFrom = 0;
+        InventoryItem? placedInAltar = null;
+        Saves.Atomically(() =>
+        {
+            if (items.Items(Slot).Count > 0) return;
+            foreach (byte row in srcRows)
+            {
+                var entry = items.Items(row).FirstOrDefault(i => i.Id == itemId);
+                if (entry is null || items.IsOffered(entry.Id)) continue;
+                var shape = ShapeOf(entry.Item);
+                if (shape is { Width: > 2 } or { Height: > 4 }) return;
+                items.Remove(row, entry.Id);
+                placedInAltar = items.Add(Slot, 0, 0, entry.Item);
+                movedFrom = row;
+                return;
+            }
+        });
+        if (placedInAltar is null) return;
+        await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(Slot),
+            items.NextRevision(Slot), [], [placedInAltar]),
+            $"0x00bf Blood Altar Ctrl+click placed item {placedInAltar.Id} into row {Slot}");
+        await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(movedFrom),
+            items.NextRevision(movedFrom), [itemId], []),
+            $"0x00bf Blood Altar Ctrl+click removed item {itemId} from row {movedFrom}");
+    }
+
     // ---- crafting ----------------------------------------------------------------------------------------------------
 
     /// <summary>C→S 0x21d: the altar's craft button on a BestiaryRecipes row.</summary>
@@ -354,7 +471,8 @@ public static class BestiaryAltar
         }
         var account = world.AccountData;
         var beasts = BestiaryCaptures.Load(account);
-        if (BestiaryRecipes.Pick(recipe, beasts) is not { } picked)
+        ushort[]? preferred = ManualBeasts.TryGetValue(player, out var manual) ? manual : null;
+        if (BestiaryRecipes.Pick(recipe, beasts, preferred) is not { } picked)
         {
             module.Log($"{modPlayer.Character} recipe {recipe.Id} refused: beasts missing");
             await modPlayer.Tell(BestiaryRecipes.Missing(recipe, beasts));
@@ -372,6 +490,7 @@ public static class BestiaryAltar
             await modPlayer.Tell(why);
             return;
         }
+        ManualBeasts.Remove(player);
         await StartRitual(module, player, altar, recipe, picked);
     }
 
@@ -710,6 +829,7 @@ public static class BestiaryAltar
     /// player to enter opens it (<see cref="Entered"/>).</summary>
     public static async Task Leaving(Player player)
     {
+        ManualBeasts.Remove(player);
         player.Instance?.ContentState.TryRemove(SyncKey(player), out _);
         if (AltarFor(player) is not { Active: { } ritual } altar || ritual.Owner != player) return;
         ritual.Spawning = false;
