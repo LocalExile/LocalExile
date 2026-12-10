@@ -124,6 +124,7 @@ public sealed class GameModule : IModule, IDisposable
         global::IzaroSkills.LoadIzaroSkillsData();
         Rules.LoadMonsterContagionsData();
         Rules.LoadMonsterMinionsData();
+        Rules.LoadInextricableFateData();
         Rules.LoadHostileGroundsData();
         global::MonsterSkills.LoadMonsterSkillsData();
         global::MonsterCombos.LoadMonsterCombosData();
@@ -354,6 +355,7 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(Rules.InstallJoining());
         string id = module.Manifest.Id;
         GameEvents.PlayerLeaving.Add(id, Rules.EndOutgoingPlayerLinksOnLeave);
+        GameEvents.AreaTick.Add(id, GameEvents.Always(Rules.TickInextricableFate));
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) =>
         {
             if (player.PlayerLife > 0 && Rules.IncomingHitTriggersPending(player))
