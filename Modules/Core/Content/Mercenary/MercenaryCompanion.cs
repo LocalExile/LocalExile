@@ -65,6 +65,8 @@ public sealed partial class MercenaryModule
 
     sealed record BlasphemyAura(string CanonicalName, Dictionary<uint, int> Stats, double Radius);
     sealed record ActiveSelfBuff(int Effect, ushort BuffRow, ushort Tag, IReadOnlyDictionary<uint, int> Stats, double Until);
+    static readonly IReadOnlyDictionary<uint, int> EmptyAllyBuffStats = new Dictionary<uint, int>();
+
     sealed record ActiveAllyBuff(
         Player Recipient,
         GameArea Area,
@@ -73,7 +75,67 @@ public sealed partial class MercenaryModule
         ushort BuffRow,
         ushort Tag,
         IReadOnlyDictionary<uint, int> Stats,
-        double Until);
+        double Until,
+        bool IsGuardAlly = false);
+
+    /// <summary>Copy-on-write per-player ally-buff storage: writes synchronize on <c>gate</c> and publish an immutable
+    /// array so <see cref="WithCompanionAllyBuffStats"/> reads O(1) lock-free with zero allocations on the hot stat path.</summary>
+    sealed class PlayerAllyBuffHolder
+    {
+        readonly Lock gate = new();
+        volatile ActiveAllyBuff[] entries = [];
+
+        public ActiveAllyBuff[] Snapshot() => entries;
+
+        public void Add(ActiveAllyBuff grant)
+        {
+            lock (gate)
+            {
+                var current = entries;
+                var next = new ActiveAllyBuff[current.Length + 1];
+                Array.Copy(current, next, current.Length);
+                next[current.Length] = grant;
+                entries = next;
+            }
+        }
+
+        public bool Remove(uint sourceEntityId, int effect, ushort tag)
+        {
+            lock (gate)
+            {
+                var current = entries;
+                int keep = 0;
+                for (int i = 0; i < current.Length; i++)
+                {
+                    var x = current[i];
+                    if (x.SourceEntityId == sourceEntityId && x.Effect == effect && x.Tag == tag) continue;
+                    keep++;
+                }
+                if (keep == current.Length) return false;
+                if (keep == 0) { entries = []; return true; }
+                var next = new ActiveAllyBuff[keep];
+                int w = 0;
+                for (int i = 0; i < current.Length; i++)
+                {
+                    var x = current[i];
+                    if (x.SourceEntityId == sourceEntityId && x.Effect == effect && x.Tag == tag) continue;
+                    next[w++] = x;
+                }
+                entries = next;
+                return true;
+            }
+        }
+
+        public ActiveAllyBuff[] ClearAll()
+        {
+            lock (gate)
+            {
+                var prev = entries;
+                entries = [];
+                return prev;
+            }
+        }
+    }
     sealed record CompanionDelayedStrike(uint MarkerId, bool HasVisual, MonsterAttack Attack, int Effect,
         (int X, int Y) At, double Radius, double StrikeAt, string? ImpactArt, double ImpactSeconds)
     {
@@ -275,7 +337,7 @@ public sealed partial class MercenaryModule
             player.Instance?.World.Area.Monsters.Remove(entityId);
             player.MinionOrigins.TryRemove(entityId, out _);
         }
-        RefreshAllyBuffRecipientsOutsideLock(allyRefresh);
+        RefreshAllyBuffRecipientsOutsideLock(allyRefresh, player);
         if (!player.Closed && !player.LeavingArea)
         {
             foreach (uint objId in cleanupIds)
@@ -311,6 +373,7 @@ public sealed partial class MercenaryModule
 
     void CloseCompanionTransient(Player player)
     {
+        HashSet<Player>? allyRefresh = null;
         using (ProjectileMutation(player))
         {
             if (companions.TryGetValue(player, out var comp))
@@ -321,7 +384,7 @@ public sealed partial class MercenaryModule
                 ClearCompanionBlasphemyAurasLocked(player, comp, player.Closed ? player.Area.Time : AreaTime(player));
                 ClearCompanionTauntsLocked(player, comp.EntityId);
                 ClearCompanionSelfBuffs(player, comp);
-                ClearCompanionAllyBuffsLocked(player, comp);
+                ClearCompanionAllyBuffsLocked(player, comp, ref allyRefresh);
                 companions.Remove(player);
                 if (player.Companion?.EntityId == comp.EntityId)
                     player.Companion = null;
@@ -347,6 +410,7 @@ public sealed partial class MercenaryModule
             lastEntitySync.Remove(player);
             lastPlayerSnapshot.Remove(player);
         }
+        RefreshAllyBuffRecipientsOutsideLock(allyRefresh, player);
     }
 
     static List<uint> CollectAndClearCompanionObjects(CompanionRuntime comp)
@@ -1210,7 +1274,7 @@ public sealed partial class MercenaryModule
         if (launchedProjectile)
             ProjectilesFor(player).Advance();
         if (allyStatRefresh is { Count: > 0 })
-            RefreshAllyBuffRecipientsOutsideLock(allyStatRefresh);
+            RefreshAllyBuffRecipientsOutsideLock(allyStatRefresh, player);
         if (auraRefreshKey is byte refreshKey && !player.Closed && !player.LeavingArea)
             await RefreshMercenaryAppearanceAndStats(player, refreshKey, equipmentChanged: false);
     }
@@ -1804,7 +1868,11 @@ public sealed partial class MercenaryModule
             if (!IsReady(skill)) continue;
             if (MercenaryTables.AllyBuffOf(catalog.EffectId(skill.Effect)) is { } allySpec)
             {
-                if (HasActiveAllyBuff(comp, skill.Effect, now)) continue;
+                if (allySpec.IsGuardAlly)
+                {
+                    if (!CanApplyAllyQuickGuard(player, comp.EntityId, now)) continue;
+                }
+                else if (HasActiveAllyBuff(comp, skill.Effect, now)) continue;
                 double allyReach = allySpec.Radius > 0 ? Math.Max(allySpec.Radius, 45) : 65;
                 if (ownerDist > allyReach || distance > Math.Max(65, skill.Attack.Range)) continue;
                 return (skill, null);
@@ -2201,14 +2269,16 @@ public sealed partial class MercenaryModule
 
     /// <summary>Hot-path-cheap <see cref="GameEvents.PlayerStatSources"/> contributor: adds active Mercenary ally-target
     /// buffs (e.g. Bastion's Prismplate <c>armour_%_applies_to_fire_cold_lightning_damage</c>, Impenetrable Bastion,
-    /// Taste of Blood, Brutal Teachings, Trarthan Agility, Steelskin Ally). O(1) zero-allocation when inactive.</summary>
+    /// Taste of Blood, Brutal Teachings, Trarthan Agility). Lock-free O(1) zero-allocation snapshot read.</summary>
     Dictionary<uint, int> WithCompanionAllyBuffStats(Player player, Dictionary<uint, int> sources)
     {
-        if (player.PlayerLife == 0 || !playerAllyBuffs.TryGetValue(player, out var grants) || grants.Count == 0)
+        if (player.PlayerLife == 0 || !playerAllyBuffs.TryGetValue(player, out var holder))
             return sources;
+        var grants = holder.Snapshot();
+        if (grants.Length == 0) return sources;
         var area = player.Area;
         double now = AreaTime(player);
-        for (int i = 0; i < grants.Count; i++)
+        for (int i = 0; i < grants.Length; i++)
         {
             var g = grants[i];
             if (g.Area != area || g.Until <= now) continue;
@@ -2246,18 +2316,13 @@ public sealed partial class MercenaryModule
         for (int i = comp.IssuedAllyBuffs.Count - 1; i >= 0; i--)
         {
             var b = comp.IssuedAllyBuffs[i];
-            if (now < b.Until && !b.Recipient.Closed && !b.Recipient.LeavingArea
-                && b.Recipient.PlayerLife > 0 && b.Recipient.Area == b.Area)
-                continue;
+            bool alive = now < b.Until && !b.Recipient.Closed && !b.Recipient.LeavingArea
+                && b.Recipient.PlayerLife > 0 && b.Recipient.Area == b.Area
+                && (!b.IsGuardAlly || HasActiveAllyQuickGuard(b.Recipient, b.SourceEntityId, now));
+            if (alive) continue;
             comp.IssuedAllyBuffs.RemoveAt(i);
             RemoveAllyBuffGrantLocked(b, ref refresh);
         }
-    }
-
-    void ClearCompanionAllyBuffsLocked(Player player, CompanionRuntime comp)
-    {
-        HashSet<Player>? unused = null;
-        ClearCompanionAllyBuffsLocked(player, comp, ref unused);
     }
 
     void ClearCompanionAllyBuffsLocked(Player player, CompanionRuntime comp, ref HashSet<Player>? refresh)
@@ -2273,11 +2338,19 @@ public sealed partial class MercenaryModule
 
     void RemoveAllyBuffGrantLocked(ActiveAllyBuff grant, ref HashSet<Player>? refresh)
     {
-        if (playerAllyBuffs.TryGetValue(grant.Recipient, out var list))
+        if (grant.IsGuardAlly)
         {
-            list.RemoveAll(x => x.SourceEntityId == grant.SourceEntityId && x.Effect == grant.Effect && x.Tag == grant.Tag);
-            if (list.Count == 0) playerAllyBuffs.Remove(grant.Recipient);
+            double at = grant.Recipient.Closed ? grant.Area.Time : AreaTime(grant.Recipient);
+            if (ClearAllyQuickGuard(grant.Recipient, grant.SourceEntityId, at)
+                && !grant.Recipient.Closed && grant.Recipient.Area == grant.Area)
+            {
+                InvalidatePlayerStatSources(grant.Recipient);
+                (refresh ??= []).Add(grant.Recipient);
+            }
+            return;
         }
+        if (playerAllyBuffs.TryGetValue(grant.Recipient, out var holder))
+            holder.Remove(grant.SourceEntityId, grant.Effect, grant.Tag);
         if (!grant.Recipient.Closed && grant.Recipient.Area == grant.Area)
         {
             grant.Area.Buffs.Clear(grant.Recipient.Id, grant.BuffRow, grant.SourceEntityId, tag: grant.Tag);
@@ -2286,15 +2359,41 @@ public sealed partial class MercenaryModule
         }
     }
 
-    static void RefreshAllyBuffRecipientsOutsideLock(HashSet<Player>? recipients)
+    static void RefreshAllyBuffRecipientsOutsideLock(HashSet<Player>? recipients, Player? directPlayer = null)
     {
         if (recipients is null) return;
         foreach (var r in recipients)
         {
             if (r.Closed || r.LeavingArea || r.PlayerLife == 0) continue;
-            MarkPlayerStats(r, PlayerStatStep.Sources);
-            RecomputePoolsAndSpeed(r);
+            if (directPlayer is null || ReferenceEquals(r, directPlayer))
+            {
+                MarkPlayerStats(r, PlayerStatStep.Sources);
+                RecomputePoolsAndSpeed(r);
+            }
+            else
+            {
+                EnqueueAllyBuffRecipientRefresh(r);
+            }
         }
+    }
+
+    static void EnqueueAllyBuffRecipientsRefresh(HashSet<Player>? recipients)
+    {
+        if (recipients is null) return;
+        foreach (var r in recipients)
+            EnqueueAllyBuffRecipientRefresh(r);
+    }
+
+    static void EnqueueAllyBuffRecipientRefresh(Player recipient)
+    {
+        if (recipient.Closed || recipient.LeavingArea || recipient.PlayerLife == 0) return;
+        ProjectilesFor(recipient).Enqueue(() =>
+        {
+            if (recipient.Closed || recipient.LeavingArea || recipient.PlayerLife == 0) return Task.CompletedTask;
+            MarkPlayerStats(recipient, PlayerStatStep.Sources);
+            RecomputePoolsAndSpeed(recipient);
+            return Task.CompletedTask;
+        });
     }
 
     void ExecuteCompanionAllyBuffLocked(Player player, CompanionRuntime comp, int effect,
@@ -2319,11 +2418,13 @@ public sealed partial class MercenaryModule
                     buffStats[key] = val;
         }
 
-        uint[]? customList = null;
+        int guardAbsorbPct = 75;
+        int guardAbsorbLimit = 500;
         if (spec.IsGuardAlly)
         {
-            int limit = Math.Max(100, nativeStats?.GetValueOrDefault(Stat.QuickGuardDamageAbsorbLimit) ?? 500);
-            customList = [(uint)limit];
+            int rawPct = nativeStats?.GetValueOrDefault(Stat.QuickGuardDamageAbsorbedPct) ?? 0;
+            guardAbsorbPct = Math.Clamp(rawPct > 0 ? rawPct : 75, 1, 100);
+            guardAbsorbLimit = Math.Max(100, nativeStats?.GetValueOrDefault(Stat.QuickGuardDamageAbsorbLimit) ?? 500);
         }
 
         var here = comp.Monster.Walk.Position(now);
@@ -2342,6 +2443,22 @@ public sealed partial class MercenaryModule
 
         foreach (var recipient in recipients)
         {
+            if (spec.IsGuardAlly)
+            {
+                if (!StartAllyQuickGuard(recipient, comp.EntityId, guardAbsorbPct, guardAbsorbLimit, duration, now))
+                    continue;
+                for (int i = comp.IssuedAllyBuffs.Count - 1; i >= 0; i--)
+                {
+                    var old = comp.IssuedAllyBuffs[i];
+                    if (ReferenceEquals(old.Recipient, recipient) && old.Effect == effect)
+                        comp.IssuedAllyBuffs.RemoveAt(i);
+                }
+                comp.IssuedAllyBuffs.Add(new ActiveAllyBuff(recipient, player.Area, comp.EntityId, effect, spec.BuffRow, 0,
+                    EmptyAllyBuffStats, now + duration, IsGuardAlly: true));
+                InvalidatePlayerStatSources(recipient);
+                (allyStatRefresh ??= []).Add(recipient);
+                continue;
+            }
             for (int i = comp.IssuedAllyBuffs.Count - 1; i >= 0; i--)
             {
                 var old = comp.IssuedAllyBuffs[i];
@@ -2354,7 +2471,6 @@ public sealed partial class MercenaryModule
             comp.IssuedAllyBuffs.Add(grant);
             playerAllyBuffs.GetOrCreateValue(recipient).Add(grant);
             var wireBuff = global::BuffRows.Spec(spec.BuffRow, comp.EntityId, buffStats, duration, tag: tag);
-            if (customList is not null) wireBuff = wireBuff with { List = customList };
             player.Area.Buffs.Set(recipient.Id, wireBuff);
             InvalidatePlayerStatSources(recipient);
             (allyStatRefresh ??= []).Add(recipient);
@@ -2912,12 +3028,13 @@ public sealed partial class MercenaryModule
 
     int ApplyCompanionDamageLocked(Player player, CompanionRuntime comp, int damage, double now,
         bool enqueueDeathPackets = true, bool bypassEnergyShield = false)
-        => ApplyCompanionDamageLocked(player, comp, damage, now, enqueueDeathPackets, out _, bypassEnergyShield);
+        => ApplyCompanionDamageLocked(player, comp, damage, now, enqueueDeathPackets, out _, out _, bypassEnergyShield);
 
     int ApplyCompanionDamageLocked(Player player, CompanionRuntime comp, int damage, double now,
-        bool enqueueDeathPackets, out List<uint>? cleanupIds, bool bypassEnergyShield = false)
+        bool enqueueDeathPackets, out List<uint>? cleanupIds, out HashSet<Player>? allyRefresh, bool bypassEnergyShield = false)
     {
         cleanupIds = null;
+        allyRefresh = null;
         var m = comp.Monster;
         if (comp.Closed || m.Dead || m.Life == 0 || damage <= 0 || InGracePeriod(player)) return 0;
         if (m.Mods.Effects[Stat.BaseCannotBeDamaged] != 0) return 0;
@@ -2955,7 +3072,7 @@ public sealed partial class MercenaryModule
         }
 
         if (m.Life == 0)
-            cleanupIds = HandleCompanionDeathLocked(player, comp, enqueueDeathPackets);
+            cleanupIds = HandleCompanionDeathLocked(player, comp, enqueueDeathPackets, ref allyRefresh);
 
         return lifeLost;
     }
@@ -2966,15 +3083,17 @@ public sealed partial class MercenaryModule
         bool diedHere;
         uint lifeAfter, esBefore, esAfter;
         List<uint>? cleanupIds;
+        HashSet<Player>? allyRefresh;
         using (ProjectileMutation(player))
         {
             bool wasDead = comp.Monster.Dead;
             esBefore = comp.ShieldPool.Current;
-            taken = ApplyCompanionDamageLocked(player, comp, amount, now, enqueueDeathPackets: false, out cleanupIds);
+            taken = ApplyCompanionDamageLocked(player, comp, amount, now, enqueueDeathPackets: false, out cleanupIds, out allyRefresh);
             diedHere = !wasDead && comp.Monster.Dead;
             lifeAfter = comp.Monster.Life;
             esAfter = comp.ShieldPool.Current;
         }
+        RefreshAllyBuffRecipientsOutsideLock(allyRefresh, player);
         if (esAfter != esBefore && !diedHere && !comp.Monster.Dead)
         {
             await SendWorldRecord(player, comp.EntityId,
@@ -3001,7 +3120,7 @@ public sealed partial class MercenaryModule
         return taken;
     }
 
-    List<uint> HandleCompanionDeathLocked(Player player, CompanionRuntime comp, bool enqueuePackets)
+    List<uint> HandleCompanionDeathLocked(Player player, CompanionRuntime comp, bool enqueuePackets, ref HashSet<Player>? allyRefresh)
     {
         var m = comp.Monster;
         m.Dead = true;
@@ -3012,7 +3131,12 @@ public sealed partial class MercenaryModule
         ClearCompanionBlasphemyAurasLocked(player, comp, AreaTime(player));
         ClearCompanionTauntsLocked(player, comp.EntityId);
         ClearCompanionSelfBuffs(player, comp);
-        ClearCompanionAllyBuffsLocked(player, comp);
+        ClearCompanionAllyBuffsLocked(player, comp, ref allyRefresh);
+        if (enqueuePackets && allyRefresh is not null)
+        {
+            EnqueueAllyBuffRecipientsRefresh(allyRefresh);
+            allyRefresh = null;
+        }
 
         if (player.Companion?.EntityId == comp.EntityId)
             player.Companion = null;

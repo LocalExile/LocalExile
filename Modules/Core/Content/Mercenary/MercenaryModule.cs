@@ -85,7 +85,7 @@ public sealed partial class MercenaryModule : IModule
     readonly ConditionalWeakTable<Player, object> sentEncounterDetails = new();
     readonly ConditionalWeakTable<Player, object> toldAreaRules = new();
     readonly ConditionalWeakTable<Player, CompanionRuntime> companions = new();
-    readonly ConditionalWeakTable<Player, List<ActiveAllyBuff>> playerAllyBuffs = new();
+    readonly ConditionalWeakTable<Player, PlayerAllyBuffHolder> playerAllyBuffs = new();
     readonly ConditionalWeakTable<Player, Dictionary<uint, byte>> loadoutNpcs = new();
     readonly ConditionalWeakTable<Player, PlayerMercenarySnapshot> lastPlayerSnapshot = new();
     readonly ConditionalWeakTable<Player, Dictionary<uint, EntitySyncSnapshot>> lastEntitySync = new();
@@ -105,6 +105,7 @@ public sealed partial class MercenaryModule : IModule
         string id = module.Manifest.Id;
         module.Lifetime.Own(new Cleanup(() =>
         {
+            HashSet<Player>? allyRefresh = null;
             foreach (var (p, comp) in companions)
             {
                 using (ProjectileMutation(p))
@@ -113,19 +114,20 @@ public sealed partial class MercenaryModule : IModule
                     ClearCompanionSharedAuras(p, comp.EntityId);
                     ClearCompanionBlasphemyAurasLocked(p, comp, p.Closed ? p.Area.Time : AreaTime(p));
                     ClearCompanionTauntsLocked(p, comp.EntityId);
-                    ClearCompanionAllyBuffsLocked(p, comp);
+                    ClearCompanionAllyBuffsLocked(p, comp, ref allyRefresh);
                     if (p.Companion?.EntityId == comp.EntityId) p.Companion = null;
                 }
             }
-            foreach (var (p, grants) in playerAllyBuffs)
+            foreach (var (p, holder) in playerAllyBuffs)
             {
-                if (grants.Count > 0)
+                var cleared = holder.ClearAll();
+                if (cleared.Length > 0)
                 {
-                    foreach (var g in grants)
+                    foreach (var g in cleared)
                         if (g.Area == p.Area)
                             p.Area.Buffs.Clear(p.Id, g.BuffRow, g.SourceEntityId, tag: g.Tag);
-                    grants.Clear();
                     InvalidatePlayerStatSources(p);
+                    (allyRefresh ??= []).Add(p);
                 }
             }
             PendingWarrants.Clear();
@@ -142,6 +144,7 @@ public sealed partial class MercenaryModule : IModule
             lastPlayerSnapshot.Clear();
             lastEntitySync.Clear();
             refreshingPlayer.Clear();
+            RefreshAllyBuffRecipientsOutsideLock(allyRefresh);
         }));
         GameEvents.AreaRuleset.Add(id, player =>
         {
