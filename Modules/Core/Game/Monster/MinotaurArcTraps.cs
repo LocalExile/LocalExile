@@ -42,7 +42,7 @@ public static partial class Game
             foreach (var lane in retired.Lanes.Take(retired.Active))
             {
                 if (lane.Beam != 0) await SendWorldRemoval(player, lane.Beam, null);
-                await PresentMinotaurArcEndpoint(player, lane, 0);
+                await PresentMinotaurArcEndpoint(player, lane, 1);
                 lane.Beam = 0;
             }
             foreach (var peer in peers) await ReleasePlayerDebuff(peer, retired);
@@ -129,6 +129,7 @@ public static partial class Game
     static async Task PresentMinotaurArcEndpoint(Player player, MinotaurArcLane lane, byte state)
     {
         if (lane.Endpoint is not { } marker || !player.Instance.World.SceneObjects.TryGetValue(marker.Key, out var entry)) return;
+        state = Math.Clamp(state, (byte)1, (byte)2);
         int index = QuestObject.TransitionableIndex(entry.Object.Components);
         if (index < 0) return;
         player.Instance.World.SceneObjects[marker.Key] = (entry.Id, entry.Type, entry.Object with { TransitionState = state });

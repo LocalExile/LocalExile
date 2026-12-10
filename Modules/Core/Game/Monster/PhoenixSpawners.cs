@@ -34,7 +34,7 @@ public static partial class Game
             await CampaignBossHelpers.RetireMonsters(player, finished.Sources.Where(source => source.Add != 0).Select(source => source.Add));
             foreach (var source in finished.Sources)
             {
-                if (source.Add != 0) await PresentPhoenixSpawner(player, source, 0);
+                await PresentPhoenixSpawner(player, source, 1);
                 source.Add = 0;
             }
             finished.Active = 0;
@@ -65,7 +65,7 @@ public static partial class Game
                 await CampaignBossHelpers.RetireMonsters(player, [source.Add]);
                 source.Add = 0;
                 source.ReadyAt = now + 4;
-                await PresentPhoenixSpawner(player, source, 0);
+                await PresentPhoenixSpawner(player, source, 1);
                 continue;
             }
             if (now < source.ReadyAt) continue;
@@ -79,6 +79,7 @@ public static partial class Game
     static async Task PresentPhoenixSpawner(Player player, PhoenixSpawner source, byte state)
     {
         if (source.Marker is not { } marker || !player.Instance.World.SceneObjects.TryGetValue(marker.Key, out var entry)) return;
+        state = Math.Clamp(state, (byte)1, (byte)2);
         int index = QuestObject.TransitionableIndex(entry.Object.Components);
         if (index < 0) return;
         player.Instance.World.SceneObjects[marker.Key] = (entry.Id, entry.Type, entry.Object with { TransitionState = state });
