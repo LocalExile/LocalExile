@@ -9,8 +9,67 @@ public static partial class Game
 
     static readonly Store<Player, KeystoneRecoveryState> KeystoneRecovery = new();
 
-    static void ApplyRecoveryKeystoneStats(Dictionary<uint, int> stats)
+    const ushort EverlastingSacrificeRow = 1843;
+    const double EverlastingSacrificeSeconds = 4;
+    const int EverlastingSacrificeResistance = 5;
+    static readonly IReadOnlyDictionary<uint, int> EverlastingSacrificeStats =
+        new Dictionary<uint, int> { [Stat.AdditionalMaximumAllResistancesPct] = EverlastingSacrificeResistance };
+    sealed record EverlastingSacrificeWindow(GameArea Area, double Until);
+    static readonly RuleTable<Player, EverlastingSacrificeWindow> EverlastingSacrifices = new();
+
+    static EverlastingSacrificeWindow? ActiveEverlastingSacrifice(Player player) =>
+        EverlastingSacrifices.TryGetValue(player, out var sacrifice) && player.PlayerLife > 0
+        && ReferenceEquals(sacrifice.Area, player.Frames.Area) && ProjectileWorldTime(player) < sacrifice.Until
+            ? sacrifice : null;
+
+    static void EnsureEverlastingSacrificePools(Player player)
     {
+        if (ConditionalItemPools.TryGetValue(player, out var pools)
+            && pools.AppliedEverlastingSacrifice != (ActiveEverlastingSacrifice(player) is not null))
+            player.Pools = PoolsFor(player, player.Pools.Level);
+    }
+
+    static readonly RuleTable<Player, Action> EverlastingSacrificeCallbacks = new();
+
+    internal sealed class EverlastingSacrificeCleanup : IDisposable
+    {
+        public void Dispose()
+        {
+            foreach (var (player, callback) in EverlastingSacrificeCallbacks)
+            {
+                var shield = player.EnergyShield;
+                lock (shield)
+                    if (ReferenceEquals(shield.RecoveryReachedFull, callback)) shield.RecoveryReachedFull = null;
+            }
+        }
+    }
+
+    static void ApplyRecoveryKeystoneStats(Player player, Dictionary<uint, int> stats)
+    {
+        var shield = player.EnergyShield;
+        if (stats.GetValueOrDefault(Stat.KeystoneEverlastingSacrifice) != 0)
+        {
+            var callback = EverlastingSacrificeCallbacks.GetValue(player, static owner => () => SacrificeFullShield(owner));
+            lock (shield)
+            {
+                if (CombatLifetime is not { IsActive: false } && !ReferenceEquals(shield.RecoveryReachedFull, callback))
+                {
+                    shield.RecoveryReachedFull = callback;
+                    if (shield.Full) SacrificeFullShield(player);
+                }
+            }
+        }
+        else if (EverlastingSacrificeCallbacks.TryGetValue(player, out var callback))
+        {
+            lock (shield)
+                if (ReferenceEquals(shield.RecoveryReachedFull, callback)) shield.RecoveryReachedFull = null;
+        }
+        if (ActiveEverlastingSacrifice(player) is { } sacrifice)
+        {
+            StatsChangeAt(sacrifice.Until, () => ProjectileWorldTime(player));
+            const uint key = Stat.AdditionalMaximumAllResistancesPct;
+            stats[key] = ActorScale.Saturate((long)stats.GetValueOrDefault(key) + EverlastingSacrificeResistance);
+        }
         if (stats.GetValueOrDefault(Stat.KeystoneEternalYouth) != 0)
             stats[Stat.CannotRechargeEnergyShield] = 1;
         if (stats.GetValueOrDefault(Stat.KeystoneSoulTether) != 0)
@@ -21,6 +80,18 @@ public static partial class Game
                 stats.TryAdd(Stat.Regenerate1RagePerXManaRegeneration, 25);
             stats[Stat.NoManaRegeneration] = 1;
         }
+    }
+
+    static void SacrificeFullShield(Player player)
+    {
+        if (CombatLifetime is { IsActive: false } || player.PlayerLife == 0 || player.Closed || player.LeavingArea || player.Paused
+            || player.Frames.Area is not { } area) return;
+        player.EnergyShield.Empty();
+        EverlastingSacrifices.AddOrUpdate(player, new(area, ProjectileWorldTime(player) + EverlastingSacrificeSeconds));
+        area.Buffs.Set(player.Id, BuffRows.Spec(EverlastingSacrificeRow, player.Id, EverlastingSacrificeStats,
+            EverlastingSacrificeSeconds));
+        MarkPlayerStats(player, PlayerStatStep.Sources);
+        PresentStats(player);
     }
 
     static int ChainbreakerRageCost(Func<uint, int> get)

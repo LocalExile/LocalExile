@@ -1797,6 +1797,7 @@ public static partial class Game
                     ClearDefiance(player);
                     player.EnergyShield.Empty();
                     KeystoneRecovery.Remove(player);
+                    EverlastingSacrifices.Remove(player);
                     ClearWardBreakOnDeath(player);
                     ClearFlaskMovementImmunity(player);
                     player.LastStunnedOrBlockedStunAt = double.NegativeInfinity;

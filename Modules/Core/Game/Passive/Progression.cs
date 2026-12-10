@@ -421,7 +421,7 @@ public static partial class Game
                 sources[Stat.SkillAreaOfEffectPlusPct] = ActorScale.Saturate(
                     sources.GetValueOrDefault(Stat.SkillAreaOfEffectPlusPct) + (long)lightRadius * areaShare / 100);
         }
-        ApplyRecoveryKeystoneStats(sources);
+        ApplyRecoveryKeystoneStats(player, sources);
         ApplyDamageTakenKeystoneStats(sources);
         if (sources.GetValueOrDefault(Stat.KeystoneQuietMight) != 0)
             sources.TryAdd(Stat.QuietMightKeystoneSpellDamagePlusPctFinalPerPowerCharge, 3);
@@ -2021,6 +2021,7 @@ public static partial class Game
         if (retaliationArmour != 0)
             sources[Stat.PhysicalDamageReductionRatingPlusPct] = ActorScale.Saturate(
                 (long)sources.GetValueOrDefault(Stat.PhysicalDamageReductionRatingPlusPct) + retaliationArmour);
+        ConditionalItemPools.GetOrCreateValue(player).AppliedEverlastingSacrifice = ActiveEverlastingSacrifice(player) is not null;
         var bonus = PassiveBonus(sources, weapons, snapshot.Attributes);
         int rageSpeed = sources.GetValueOrDefault(Stat.MovementSpeedPlusPctPer5Rage);
         int rageArmour = sources.GetValueOrDefault(Stat.ArmourPlusPctPerRage);
