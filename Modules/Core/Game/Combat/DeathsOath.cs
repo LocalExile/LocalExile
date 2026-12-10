@@ -59,11 +59,16 @@ public static partial class Game
                 // The ring: the aura's buff on its source (AuraSource) draws the radius effect, like other auras. The
                 // buff ends on death (CancelOnDeath), so it comes back with the next frame alive.
                 bool alive = player.PlayerLife > 0;
+                if (alive)
+                    player.Area.Buffs.Keep(player.Id, new(DeathsOathAuraBuffRow, player.Id, AuraSource: true, DisplayState: 0)
+                    {
+                        AuraRadius = (byte)Math.Clamp(s.Radius, 1, 255),
+                        AuraFilter = 0x00004004u,
+                    });
                 if (alive != s.Ring)
                 {
                     s.Ring = alive;
-                    if (alive) player.Area.Buffs.Set(player.Id, new(DeathsOathAuraBuffRow, player.Id, AuraSource: true, DisplayState: 0));
-                    else player.Area.Buffs.Clear(player.Id, DeathsOathAuraBuffRow, player.Id, auraSource: true);
+                    if (!alive) player.Area.Buffs.Clear(player.Id, DeathsOathAuraBuffRow, player.Id, auraSource: true);
                     if (GameServer.Core.Diagnostics.ServerTrace.Skills) Console.WriteLine($"[gateway] Death Aura ring {(alive ? "shown" : "hidden")}");
                 }
                 return alive && !InGracePeriod(player);

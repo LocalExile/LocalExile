@@ -2492,17 +2492,37 @@ public static partial class Game
         StanceCatalog.SourceFamily(aura.EffectId) == StanceCatalog.BloodAndSand
             ? (ushort)BuffTag.BloodAndSand : (ushort)0;
 
-    public static IEnumerable<Buff> AuraBuffs(uint id, AuraCatalog.Aura aura, double? seconds = null)
+    static uint AuraSourceFilterMask(AuraCatalog.Aura aura) =>
+        CurseCatalog.Hex(aura.EffectId) || aura.EffectId is "Pride" or "FleshAndStone" or "BloodStance" or "SandStance" or "AspectOfTheSpider"
+            ? 0x00004004u
+            : aura.EffectId is "WarBanner" or "DefianceBanner" or "DreadBanner" or "BloodstainedBanner"
+                ? 0x00020202u
+                : 0x00000203u;
+
+    public static IEnumerable<Buff> AuraBuffs(uint id, AuraCatalog.Aura aura, double? seconds = null) =>
+        AuraBuffs(id, aura, seconds, auraRadius: null, auraFilter: null);
+
+    public static IEnumerable<Buff> AuraBuffs(uint id, AuraCatalog.Aura aura, double? seconds,
+        byte? auraRadius, uint? auraFilter = null)
     {
         ushort tag = OwnAuraBuffTag(aura);
+        byte radius = Math.Max((byte)1, auraRadius ?? (byte)Math.Clamp(AuraCatalog.BaseRadius, 1, 255));
+        uint filter = auraFilter ?? AuraSourceFilterMask(aura);
         if (seconds is not double duration)
         {
-            foreach (var buff in AuraCatalog.Buffs(aura, id, Skills.ActionHash(aura.Effect), aura.AffectsSelf ? null : (byte?)0, tag))
-                yield return aura.EffectId == ManaInfusedStaffEffect ? WithManaStaffBuffValues(buff, aura) : buff;
+            foreach (var raw in AuraCatalog.Buffs(aura, id, Skills.ActionHash(aura.Effect), aura.AffectsSelf ? null : (byte?)0, tag))
+            {
+                var buff = aura.EffectId == ManaInfusedStaffEffect ? WithManaStaffBuffValues(raw, aura) : raw;
+                yield return buff.AuraSource ? buff with { AuraRadius = radius, AuraFilter = filter } : buff;
+            }
             yield break;
         }
         if (aura.SourceBuff is not null)
-            yield return new(aura.BuffRow, id, aura.SkillId, AuraSource: true, DisplayState: 0, Visual: aura.SourceVisual, Tag: tag);
+            yield return new(aura.BuffRow, id, aura.SkillId, AuraSource: true, DisplayState: 0, Visual: aura.SourceVisual, Tag: tag)
+            {
+                AuraRadius = radius,
+                AuraFilter = filter,
+            };
         yield return new(aura.BuffRow, id, aura.SkillId, U68: Buff.Seconds(duration),
             ActiveSkill: tag != (ushort)BuffTag.VaalAura && Skills.ActionHash(aura.Effect) is ushort hash ? (aura.SkillId, hash) : null,
             Visual: aura.BuffVisual, Tag: tag);
