@@ -27,7 +27,8 @@ public static partial class Game
         sentinel.Pulses.Add(new(slam, at, contact, 1, Follows: true, Once: true) { Next = contact });
         if (Emerges.SkillId is ushort emerge)
             player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionStartedNow(sentinel.Id, at.X, at.Y, at.X, at.Y,
-                emerge, monster.NextSequence(), 0x0800, sentinel.Id), "Ascended Absolution emergence", WorldId: sentinel.Id));
+                emerge, monster.NextSequence(), 0x0800, sentinel.Id), "Ascended Absolution emergence",
+                sentinel.Id, monster, WorldId: sentinel.Id));
     }
 
     static bool ReleaseAscendedSentinelAttack(Player player, GolemState.Golem sentinel, GolemState.Action action,
