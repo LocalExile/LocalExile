@@ -448,6 +448,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   3.29: 25% fewer wave packs and kill progress x1.17 (robot-checked).
   3.29: wave packs spawn on ground moving out from the hand, refilling it only where the band has no open ground, and
   a stabilised Breach's rares show their minimap icon (a 3.30 capture; robot-checked).
+  3.29: Vruun rises on the hand 8.5 s after the stabilise, his three Flesh Bells just after him (a 3.30 capture;
+  robot-checked).
   3.29: held loot is released in a spiral round its cell (robot-checked from the log).
   3.29: the Hive Fortress escape pulse is a physical, blockable hit (15% of life ESTIMATED; checked in the client).
   3.29.2: no Abyss inside a Breach Hive's area; the rest of a campaign area keeps its Abyss (robot-checked).

@@ -36,6 +36,8 @@ public sealed class BreachBosses
         public int SpawnY { get; set; }
         public byte Level { get; set; }
         public double NextMechanicAt { get; set; }
+        /// <summary>When his Flesh Bells still to come rise (<see cref="BreachTables.BellDelays"/>), earliest first.</summary>
+        public List<double> BellsAt { get; set; } = [];
         public List<uint> Adds { get; set; } = [];
         public bool Dead { get; set; }
     }
@@ -60,8 +62,10 @@ public sealed class BreachBosses
     static void SaveWild(InstanceState instance, WildBossState state) =>
         instance.ContentState[WildStateKey] = JsonSerializer.Serialize(state, Json);
 
-    /// <summary>Spawns Vruun, Marshal of Xesht (<c>Metadata/Monsters/Breach/WildBreachBoss</c>) at <paramref name="at"/>.</summary>
-    public static async Task<uint> SpawnWildBoss(Player runner, (int X, int Y) at, byte level, BreachAtlas atlas, Random rng)
+    /// <summary>Spawns Vruun, Marshal of Xesht (<c>Metadata/Monsters/Breach/WildBreachBoss</c>) at <paramref name="at"/>.
+    /// <paramref name="bells"/>: his three opening Flesh Bells (<see cref="BreachTables.BellDelays"/>), captured only for the
+    /// stabilise Vruun; the chest and Fortress ones keep the plain bell-or-hand mechanic.</summary>
+    public static async Task<uint> SpawnWildBoss(Player runner, (int X, int Y) at, byte level, BreachAtlas atlas, Random rng, bool bells = false)
     {
         if (runner.Instance is not { } instance) return 0;
         if (Monsters.Find(WildBossId) is not { Supported: true } variety)
@@ -86,6 +90,7 @@ public sealed class BreachBosses
                 SpawnY = at.Y,
                 Level = level,
                 NextMechanicAt = AreaTime(runner) + 6.0,
+                BellsAt = bells ? [.. BellDelays.Select(d => AreaTime(runner) + d)] : [],
             });
             SaveWild(instance, state);
         }
@@ -116,22 +121,29 @@ public sealed class BreachBosses
                     dirty = true;
                     continue;
                 }
-                if (now < rec.NextMechanicAt) continue;
-                rec.NextMechanicAt = now + 7.5;
-                // Trim dead adds
-                rec.Adds.RemoveAll(id => !runner.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0);
-                if (rec.Adds.Count >= 3) continue;
-
                 var pos = boss.Walk.Position(now);
-                string addId = rng.Next(2) == 0 ? WildBossBellId : WildBossHandId;
-                if (Monsters.Find(addId) is { Supported: true } addVar)
+                async Task SpawnAdd(string addId)
                 {
+                    if (Monsters.Find(addId) is not { Supported: true } addVar) return;
                     double a = rng.NextDouble() * Math.Tau;
                     var spot = runner.Layout.Near(((int)Math.Round(pos.X + Math.Cos(a) * 14),
                         (int)Math.Round(pos.Y + Math.Sin(a) * 14)));
                     uint aid = await SpawnMonster(runner, addVar, rec.Level, MonsterRarity.Normal, spot.X, spot.Y, alone: false);
                     if (aid != 0) rec.Adds.Add(aid);
                 }
+                // His three bells right after he rises (retail 3.30); the bell-or-hand mechanic below after that.
+                while (rec.BellsAt.Count > 0 && now >= rec.BellsAt[0])
+                {
+                    rec.BellsAt.RemoveAt(0);
+                    await SpawnAdd(WildBossBellId);
+                    dirty = true;
+                }
+                if (now < rec.NextMechanicAt) continue;
+                rec.NextMechanicAt = now + 7.5;
+                // Trim dead adds
+                rec.Adds.RemoveAll(id => !runner.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0);
+                if (rec.Adds.Count >= 3) continue;
+                await SpawnAdd(rng.Next(2) == 0 ? WildBossBellId : WildBossHandId);
                 dirty = true;
             }
             if (dirty) SaveWild(instance, state);

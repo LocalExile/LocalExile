@@ -216,6 +216,9 @@ public sealed class BreachEncounter
         public float Ease { get; set; }
         public double EaseAt { get; set; }
         public bool BossSpawned { get; set; }
+        /// <summary>When a stabilised Breach's Vruun rises (<see cref="BreachTables.BossDelay"/> after the stabilise), or
+        /// null once he has or when none comes.</summary>
+        public double? BossDueAt { get; set; }
         public bool CompletionAwarded { get; set; }
         /// <summary>The powerful Hiveborn (and Vruun) a stabilised Breach releases at its hand: the Breach is complete, and
         /// its stabilised rewards drop, once they are all dead.</summary>
@@ -778,11 +781,14 @@ public sealed class BreachEncounter
                         await SetState(runner, breach, Enraged, now);
                         await SendLine(members, row, breach, Enraged, atlas, now, "enraged (stabilised)");
                         // Only a Breach that rolls its boss keeps a final fight (its rares and Vruun); without one it
-                        // closes at once and takes its monsters with it (live 3.27). The draw-in is the boss's.
+                        // closes at once and takes its monsters with it (live 3.27). A boss roll draws the players in at
+                        // once; he rises BossDelay later.
                         if (RollsBoss(runner, breach, atlas))
                         {
                             await DrawIn(runner, members, breach, atlas);
                             await SpawnEnrageReinforcements(runner, encounter, breach, atlas);
+                            breach.BossSpawned = true;
+                            breach.BossDueAt = now + BossDelay; // `now` is the frame the stabilise line goes out in
                         }
                         changed = true;
                     }
@@ -797,7 +803,14 @@ public sealed class BreachEncounter
 
                 case Enraged:
                     await SyncMissedDeaths(runner, breach, atlas);
-                    if (now - breach.Since < EnragedSeconds) break;
+                    if (breach.BossDueAt is { } due && now >= due)
+                    {
+                        breach.BossDueAt = null;
+                        await SpawnBoss(runner, breach, atlas);
+                        changed = true;
+                    }
+                    // A Breach with its boss still to come stays open for him.
+                    if (now - breach.Since < EnragedSeconds || breach.BossDueAt is not null) break;
                     // A stabilised Breach stays open until its final group is dead; then it pays out and closes.
                     if (breach.Stabilised)
                     {
@@ -932,18 +945,20 @@ public sealed class BreachEncounter
                 encounter.AllMonsterIds.Add(id);
             }
         }
+    }
 
-        // Wild Breach Boss: Vruun, Marshal of Xesht (rolled by RollsBoss)
-        if (!breach.BossSpawned)
+    /// <summary>Wild Breach Boss: Vruun, Marshal of Xesht (rolled by <see cref="RollsBoss"/>), on the hand
+    /// (<see cref="BreachTables.BossDelay"/>).</summary>
+    static async Task SpawnBoss(Player runner, Breach breach, BreachAtlas atlas)
+    {
+        byte level = AreaLevel(runner);
+        var rng = new Random(unchecked((int)(runner.Seed ^ (uint)(breach.Index * 4999) ^ 0x56525555u)));
+        var bossAt = runner.Layout.Near((breach.X, breach.Y));
+        if (await BreachBosses.SpawnWildBoss(runner, bossAt, level, atlas, rng, bells: true) is var boss and not 0) breach.FinalMonsters.Add(boss);
+        if (atlas.EffectiveBossDuplicateChancePct > 0 && rng.Next(100) < atlas.EffectiveBossDuplicateChancePct)
         {
-            breach.BossSpawned = true;
-            var bossAt = runner.Layout.Near((breach.X + 8, breach.Y + 8));
-            if (await BreachBosses.SpawnWildBoss(runner, bossAt, level, atlas, rng) is var boss and not 0) breach.FinalMonsters.Add(boss);
-            if (atlas.EffectiveBossDuplicateChancePct > 0 && rng.Next(100) < atlas.EffectiveBossDuplicateChancePct)
-            {
-                var dupAt = runner.Layout.Near((breach.X - 8, breach.Y - 8));
-                if (await BreachBosses.SpawnWildBoss(runner, dupAt, level, atlas, rng) is var dup and not 0) breach.FinalMonsters.Add(dup);
-            }
+            var dupAt = runner.Layout.Near((breach.X - 8, breach.Y - 8));
+            if (await BreachBosses.SpawnWildBoss(runner, dupAt, level, atlas, rng) is var dup and not 0) breach.FinalMonsters.Add(dup);
         }
     }
 

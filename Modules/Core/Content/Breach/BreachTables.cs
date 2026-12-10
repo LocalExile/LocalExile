@@ -93,6 +93,14 @@ public static class BreachTables
     /// and closing lines shrink the ring over an ExpandingRadius duration of 5.0). The 2.666 s end clip cut it short.</summary>
     public const double RemoveAfter = 5.0;
 
+    /// <summary>How long after the stabilise Vruun rises on the hand: 8.48 s [capture] (retail 3.30, capture-20261210-153705
+    /// part 2, one Breach; retail raises him when the HexPoleSpawnerDaemon placed at the stabilise dies, so other
+    /// captures may vary; the Breach closes 5 s after the final group, him included, is dead).</summary>
+    public const double BossDelay = 8.48;
+
+    /// <summary>When Vruun's three Flesh Bells come, in seconds after him: 0.85, 1.19, 1.58 [capture] (same capture, one Breach).</summary>
+    public static readonly double[] BellDelays = [0.85, 1.19, 1.58];
+
     /// <summary>How far out the wave reaches at the full ring (cells): retail 3.30 captures' furthest members stood 300
     /// (201228) and 315 (153705) cells from the hand [capture]; 320 fits the latter's medians. That is well beyond the
     /// drawn ring (<see cref="BreachRulesets.FullRadius"/>), as in both captures: the ring catches up. Those players'
