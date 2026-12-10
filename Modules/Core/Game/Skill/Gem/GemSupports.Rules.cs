@@ -217,6 +217,7 @@ public static partial class Game
             + GemQualityBonus(player, selected.Place.Gem);
         var own = SkillsFor(player).EffectStats(selected.Effect, level, quality).ToDictionary(kv => kv.Item1, kv => kv.Item2);
         ApplySupportStats(player, own, supports);
+        ApplySkillSpecificStats(player, selected.Effect, own, stat => RawGemStat(player, stat));
         // The gem level/quality lookup above has already qualified this player's equipment, including for a skill
         // captured immediately after a gear change.
         ApplyHelmetProjectileEnchant(player, gemSkills.EffectId(selected.Effect), equipment, own,
@@ -431,6 +432,7 @@ public static partial class Game
         if (grant.EffectId == JorrhastAnimateWeaponEffect)
             own.TryAdd(Stat.BaseDisplayMinionActorLevel, SkillsFor(player).PlayerLevelReq(grant.Effect, grant.Level));
         ApplySupportStats(player, own, supports);
+        ApplySkillSpecificStats(player, grant.Effect, own, stat => RawGemStat(player, stat));
         // Stats.dat ties toxic_rain_num_of_additional_projectiles to toxic_rain_triggered too (Replica Lioneye's Paws).
         ApplyHelmetProjectileEnchant(player, grant.EffectId, equipment, own, () => requirements.Inactive);
         if (grant.EffectId == IcestormEffect) own[Stat.FirestormUseServerEffects] = 1;
