@@ -630,7 +630,7 @@ public static class BlightTowers
             case "ChillingTower3":
             {
                 int tier = tower.Id[^1] - '0';
-                // Exact 3.29.3c targets: 9/12/15 base, _buff1..3 scales up to 22; chill 30/50/75% (capped 30% on standard monster ailment model, scaled by ring).
+                // Tower chill states its own magnitude: 30/50/75% by tier, with the ring's effect increase.
                 int maxTargets = (tier switch { 1 => 9, 2 => 12, _ => 15 }) + empower * 2;
                 int baseChill = tier switch { 1 => 30, 2 => 50, _ => 75 };
                 int chillPct = Math.Clamp((int)Math.Round(baseChill * (1.0 + ringStats.GetValueOrDefault(Stat.BlightChillingTowerChillEffectPlusPct) / 100.0)), 1, 75);
@@ -639,18 +639,20 @@ public static class BlightTowers
                 for (int i = 0; i < Math.Min(maxTargets, inRange.Count); i++)
                 {
                     var t = inRange[i];
-                    if (!t.Immune)
-                    {
-                        ApplyTowerAilment(t.M, MonsterElementalAilments.Kind.Chill, chillDur, Math.Min(30, chillPct), now);
-                        if (freezeMs > 0) t.M.Ailments.Freeze(freezeMs / 1000.0, now, ZeroStats, s => t.M.Effects[s]);
-                    }
-                    await HitBlightMonster(player, d, t.Id, t.M, EffectiveHit(damage, t.Immune), DamageType.Cold, now, tower.Name);
+                    await HitBlightMonster(player, d, t.Id, t.M, EffectiveHit(damage, t.Immune), DamageType.Cold, now, tower.Name,
+                        onContact: t.Immune ? null : _ =>
+                        {
+                            t.M.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, chillDur, now,
+                                key => key == Stat.ElementalistChillMaximumMagnitudeOverride ? 75 : 0,
+                                key => t.M.Effects[key], area: 1, stated: chillPct);
+                            if (freezeMs > 0) t.M.Ailments.Freeze(freezeMs / 1000.0, now, ZeroStats, s => t.M.Effects[s]);
+                        });
                 }
                 break;
             }
             case "FreezingTower":
             {
-                // Base 2 proj -> _buff1..3 gains Nova + 3/4/5 proj + ring extra proj; always pierces & freezes; optional Brittle anoint.
+                // Base 2 projectiles. Empowered versions fire a nova, and contact has a 100% chance to freeze.
                 int projectiles = 2 + empower + ringStats.GetValueOrDefault(Stat.BlightFreezeboltTowerProjectilesPlus);
                 bool nova = empower >= 1;
                 int brittleChance = ringStats.GetValueOrDefault(Stat.BlightFreezeboltTowerChanceToBrittlePct);
@@ -669,13 +671,14 @@ public static class BlightTowers
                         double perp = Math.Abs(rx * uy - ry * ux);
                         if (proj < 0 || perp > 10.0) continue;
                     }
-                    if (!t.Immune)
-                    {
-                        t.M.Ailments.Freeze(2.0 * (1.0 + empower * 0.15), now, ZeroStats, s => t.M.Effects[s]);
-                        if (brittleChance > 0 && rng.Next(100) < brittleChance)
-                            ApplyTimedControl(d, t.Id, t.M, BrittleStatsKey, now + 4.0, BrittleDebuffStats);
-                    }
-                    await HitBlightMonster(player, d, t.Id, t.M, EffectiveHit(damage, t.Immune), DamageType.Cold, now, tower.Name);
+                    await HitBlightMonster(player, d, t.Id, t.M, EffectiveHit(damage, t.Immune), DamageType.Cold, now, tower.Name,
+                        onContact: t.Immune ? null : taken =>
+                        {
+                            t.M.Ailments.Inflict(taken, critical: false, AilmentThresholdOf(t.M), now,
+                                key => key == Stat.ChanceToFreezePct ? 100 : 0, key => t.M.Effects[key], rng);
+                            if (brittleChance > 0 && rng.Next(100) < brittleChance)
+                                ApplyTimedControl(d, t.Id, t.M, BrittleStatsKey, now + 4.0, BrittleDebuffStats);
+                        });
                     if (++hits >= maxHits) break;
                 }
                 break;
@@ -850,7 +853,7 @@ public static class BlightTowers
     }
 
     static async Task HitBlightMonster(Player player, Defence d, uint id, SpawnedMonster m, int damage, DamageType damageType,
-        double now, string source, bool countsAsHit = true)
+        double now, string source, bool countsAsHit = true, Action<DamagePacket>? onContact = null)
     {
         if (m.Dead || m.Life == 0 || damage <= 0) return;
         // Stone Gaze petrification breaks after 7/8/9/10 hits (DoTs like Meteor Burning Ground do NOT break petrification!).
@@ -868,9 +871,13 @@ public static class BlightTowers
             if (brokePetrify) m.RemoveTemporaryStats(PetrifiedStatsKey);
         }
         // Mitigate through the monster's matching resistance and increased damage taken (Scorch, Smothering, Shock, Malediction, Stone Gaze, Glacial Cage).
-        var (mitigated, _, _) = MonsterHitDamage(m, DamagePacket.Of(damageType, damage, damage), critical: false, attack: false, now, default);
+        var (mitigated, _, taken) = MonsterHitDamage(m, DamagePacket.Of(damageType, damage, damage), critical: false, attack: false, now, default);
         if (mitigated <= 0) return;
-        await HitMonsterFromSource(player, id, m, mitigated, source, playerSource: false, log: false);
+        await HitMonsterFromSource(player, id, m, mitigated, source, playerSource: false, log: false,
+            accepted: onContact is null ? null : () =>
+            {
+                if (!m.Invulnerable && !m.EntranceGrace) onContact(taken);
+            });
     }
 
     static async Task StepBurningGrounds(Player player, Defence d,
