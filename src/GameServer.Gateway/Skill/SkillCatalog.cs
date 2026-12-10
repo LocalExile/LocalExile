@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Collections.Immutable;
 using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
@@ -1440,8 +1441,7 @@ public sealed class SkillCatalog
     /// by the action's sequence (AnimationVariantSelector). Null without data for the variety or key.</summary>
     public MonsterClipContact? MonsterContact(string varietyId, string animationKey, ushort sequence)
     {
-        if (!_monsterContacts.TryGetValue(MonsterCatalog.TimingId(varietyId), out var pools) || !pools.TryGetValue(animationKey, out var pool)
-            || pool.Length == 0) return null;
+        if (MonsterContactPool(varietyId, animationKey) is not { Length: > 0 } pool) return null;
         Span<uint> weights = pool.Length <= 32 ? stackalloc uint[pool.Length] : new uint[pool.Length];
         for (int i = 0; i < pool.Length; i++) weights[i] = (uint)Math.Max(1, pool[i].Weight);
         return pool[AnimationVariantSelector.Select(sequence, weights)];
@@ -1456,9 +1456,74 @@ public sealed class SkillCatalog
     /// <summary>Whether <c>monster_contact_clips</c> has extracted animation pools for <paramref name="varietyId"/>.</summary>
     public bool HasMonsterContacts(string varietyId) => _monsterContacts.ContainsKey(MonsterCatalog.TimingId(varietyId));
 
-    /// <summary>A variety's whole pool for an animation key (every clip the selector may pick), or null.</summary>
+    /// <summary>A variety's whole pool for an animation key (every clip the selector may pick), or null. A pool a mod
+    /// registered (<see cref="RegisterMonsterClips"/>) comes first.</summary>
     public MonsterClipContact[]? MonsterContactPool(string varietyId, string animationKey) =>
-        _monsterContacts.TryGetValue(MonsterCatalog.TimingId(varietyId), out var pools) && pools.TryGetValue(animationKey, out var pool) ? pool : null;
+        RegisteredClips(varietyId, animationKey)
+        ?? (_monsterContacts.TryGetValue(MonsterCatalog.TimingId(varietyId), out var pools) && pools.TryGetValue(animationKey, out var pool) ? pool : null);
+
+    sealed record RegisteredClipPool(long Id, string VarietyId, string AnimationKey, MonsterClipContact[] Pool);
+
+    static ImmutableArray<RegisteredClipPool> _registeredClips = [];
+    static long _registeredClipsNextId;
+
+    /// <summary>Registers the clips a monster plays for one animation key (<c>Melee</c>, <c>SpellProjectile</c>, …),
+    /// for a mod whose client side gives the variety new or retimed clips: a clip appended to a stock rig and named in
+    /// the variety's <c>.act</c>, with its index in the rig's animation list, its length and its contact (the mod's
+    /// <c>.amd</c>), in the <c>.act</c>'s order. The pool replaces the one client.db extracted for that variety and key
+    /// in this catalog's lookups (<see cref="MonsterContactPool"/>, <see cref="MonsterContact(string, string, ushort)"/>,
+    /// <see cref="MeleeClock"/>; other readers of the client tables do not see it); for <c>Melee</c> it is also the
+    /// ordinary melee clock, picked with the clips' weights, and each clip needs a contact. A registered clip counts as complete clock metadata:
+    /// set <c>SlowBeginMs</c>, <c>SlowEndMs</c> and <c>BudgetSeconds</c> when it has a slow span. Keys are separate:
+    /// a key the <c>.act</c> aliases (<c>Puncture = "@Melee"</c>) needs its own registration. A registration is for
+    /// the exact variety Id it names (case-insensitive, the comparison <see cref="MonsterCatalog.TimingId"/> uses) and
+    /// does not follow a re-skin's timing alias: a re-skin uses its stock variety's extracted pools until clips are
+    /// registered under its own Id, and clips registered under the stock Id stay on the stock variety. A weapon-stanced
+    /// variety (<see cref="SkillAnimations.IsStanced"/>, also a re-skin of one) times its stance attacks from the
+    /// client's stance tables: registrations do not change them. The latest
+    /// registration for a variety and key wins. Removed when disposed or when <paramref name="owner"/> unloads
+    /// (<see cref="GameEventOwners"/>).</summary>
+    public static IDisposable RegisterMonsterClips(string owner, string varietyId, string animationKey,
+        IReadOnlyList<MonsterClipContact> pool)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(owner);
+        ArgumentException.ThrowIfNullOrWhiteSpace(varietyId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(animationKey);
+        ArgumentNullException.ThrowIfNull(pool);
+        if (pool.Count == 0) throw new ArgumentException("A clip pool needs at least one clip.", nameof(pool));
+        for (int i = 0; i < pool.Count; i++)
+        {
+            if (pool[i] is not { } clip) throw new ArgumentException($"Clip {i} is null.", nameof(pool));
+            string? problem = string.IsNullOrWhiteSpace(clip.Animation) ? "Animation must not be blank"
+                : clip.LengthMs <= 0 ? "LengthMs must be positive"
+                : clip.ContactMs is < 0 ? "ContactMs must not be negative"
+                : clip.ContactMs is null && animationKey == "Melee" ? "a Melee clip needs ContactMs (the melee clock)"
+                : clip.Weight < 1 ? "Weight must be at least 1"
+                : null;
+            if (problem is not null) throw new ArgumentException($"Clip {i} ({clip.Animation}): {problem}.", nameof(pool));
+        }
+        MonsterClipContact[] clips = [.. pool.Select(c => c with { ClockMetadataAvailable = true })];
+        long id = Interlocked.Increment(ref _registeredClipsNextId);
+        ImmutableInterlocked.Update(ref _registeredClips, list => list.Add(new(id, varietyId, animationKey, clips)));
+        return GameEventOwners.Own(owner, new ClipUndo(() =>
+            ImmutableInterlocked.Update(ref _registeredClips, list => list.RemoveAll(e => e.Id == id))));
+    }
+
+    /// <summary>The latest registered pool for a variety and key, or null.</summary>
+    static MonsterClipContact[]? RegisteredClips(string varietyId, string animationKey)
+    {
+        var list = _registeredClips; // one array reference: replaced whole, never changed in place
+        for (int i = list.Length - 1; i >= 0; i--)
+            if (string.Equals(list[i].VarietyId, varietyId, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(list[i].AnimationKey, animationKey, StringComparison.Ordinal))
+                return list[i].Pool;
+        return null;
+    }
+
+    sealed class ClipUndo(Action undo) : IDisposable
+    {
+        public void Dispose() => undo(); // removal by id: a second dispose (the owner's unload) removes nothing
+    }
 
     private readonly Dictionary<string, Dictionary<string, MonsterClipContact[]>> _monsterContacts;
 
@@ -1466,9 +1531,12 @@ public sealed class SkillCatalog
     /// and boss contact corpus. Null when that separate metadata has not been extracted.</summary>
     public MonsterClipContact? MeleeClock(string varietyId, ushort sequence)
     {
-        if (!_monsterMeleeClocks.TryGetValue(MonsterCatalog.TimingId(varietyId), out var pool) || pool.Length == 0) return null;
+        var registered = RegisteredClips(varietyId, "Melee");
+        var pool = registered ?? _monsterMeleeClocks.GetValueOrDefault(MonsterCatalog.TimingId(varietyId));
+        if (pool is not { Length: > 0 }) return null;
         Span<uint> weights = pool.Length <= 32 ? stackalloc uint[pool.Length] : new uint[pool.Length];
-        weights.Fill(1);
+        // A registered pool is also MonsterContact's Melee pool: weigh it the same so both pick the same clip.
+        for (int i = 0; i < pool.Length; i++) weights[i] = registered is null ? 1 : (uint)pool[i].Weight;
         return pool[AnimationVariantSelector.Select(sequence, weights)];
     }
 

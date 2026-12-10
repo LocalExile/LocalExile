@@ -266,6 +266,7 @@ Switches are plain Gateway members, held under the owner's id until it unloads:
 | `ExchangeRateStore.Use(id, options)` | the [Currency Exchange](../protocol/29-currency-exchange.md) trades by these options |
 | `ExchangeRateStore.Publish(json)` | any time: new rates for the Currency Exchange, which the Gateway saves |
 | `VoiceLines.Play(player, npcId, lineId)` | any time: an NPC speaks an `NPCTextAudio` line (S→C 0x1c7: text and voice), a stock one or one a client mod adds with LocalExile-ClientExtender `voiceLines` (its row is read from `Client/Mods/.merged-cache/content-row-map.json`, so it is right only for clients with the same client mods as the server's client folder); false when the NPC or line is unknown |
+| `SkillCatalog.RegisterMonsterClips(id, variety, key, clips)` | the clips `SkillCatalog` times one animation key by (a clip a client mod appended to a stock rig); latest wins |
 | `GameEventOwners.Own(id, disposable)` | anything else the owner wants released when it unloads |
 | `CharacterBuildApi.For(mod).Capture(player)` / `Prepare(player, json)` | capture the admitted record or validate a version-1 native build; the disposable plan expires after five minutes; `plan.Confirm()` accepts once, then the server drains the old connection and atomically replaces build-owned data; unload cancels unaccepted plans |
 
@@ -279,8 +280,9 @@ copy use the stock variety's extracted animation timing (hit reactions, emerge, 
 the generated tables only have under the stock Id; boss, quest and map roles are not copied. `Id` must be a new variety
 Id (reusing a stock one replaces that monster), and `TimingFrom` the stock `Id` exactly as the catalog returns it (a
 re-skin's Id is rejected, and so is a `TimingFrom` on an Id another re-skin already borrows from). Monsters already
-spawned keep the copy but lose the borrowed timing when the mod unloads. LECE's `examples/MonsterReskin.CheckerCorpse`
-(LECE after 1.6.11) has both halves.
+spawned keep the copy but lose the borrowed timing when the mod unloads. Clips registered with
+`SkillCatalog.RegisterMonsterClips` stay on the variety Id they name: register them under the re-skin's own Id for it
+to use them. LECE's `examples/MonsterReskin.CheckerCorpse` (LECE after 1.6.11) has both halves.
 
 A connection (`Player`) is one player in one area; `Program.PlayerOf(conn)` is its `IPlayer` and `Program.WorldOf(conn)`
 its `IPlayerWorld`, both the Gateway's (character, account,
