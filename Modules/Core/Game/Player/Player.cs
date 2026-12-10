@@ -768,6 +768,8 @@ public static partial class Game
                     GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, physical, physical),
                     AreaTime(player), "death from Scold's Bridle self-damage");
         }
+        if (upfront)
+            TawhanukuOnPaidSpellLocked(player, supported.Effect, (long)cost + life + es + fromEs + rage, playerStats);
         if (upfront && (cost > 0 || life > 0)) QueueKitavaCostTrigger(player, supported, cost, life, playerStats);
         return true;
     }

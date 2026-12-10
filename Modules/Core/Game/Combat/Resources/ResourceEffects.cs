@@ -15,6 +15,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
     internal VaalTemptationState? Temptation;
     internal Dictionary<GemSourceLifetimes.SourceLifetime, double>? VaalTailwindUses;
     internal double MinionLifeLossCarry, MinionShieldLossCarry;
+    internal int TawhanukuPaidSpells;
     public readonly Dictionary<uint, (SpawnedMonster Target, TimedBlind Blind)> Targets = [];
     readonly HashSet<(uint Actor, ushort Buff)> retired = [];
     public sealed record Snapshot(ManaRecoupState.Carried Mana, (double Seconds, int Less)[] Blind,
@@ -25,6 +26,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
     {
         public (uint Amount, double Remaining)[] DelayedHitLifeLoss { get; init; } = [];
         internal VaalTemptationState.Snapshot? Temptation { get; init; }
+        internal int TawhanukuPaidSpells { get; init; }
     }
     public Snapshot? TransferCheckpoint;
     public bool Loading;
@@ -48,6 +50,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
         DelayedHitLifeLoss = [.. DelayedHitLifeLoss.UnorderedItems.Select(loss =>
             (loss.Element, Math.Max(0, loss.Priority - at)))],
         Temptation = Temptation?.Capture(at),
+        TawhanukuPaidSpells = TawhanukuPaidSpells,
     };
     public void CollectRetiredTargets(Player player)
     {
@@ -86,6 +89,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
     public void Restore(Snapshot value, double at)
     {
         Mana.Restore(value.Mana, at); PlayerBlind.Restore(value.Blind, at);
+        TawhanukuPaidSpells = value.TawhanukuPaidSpells;
         if (player is not null && value.Aegis is { } aegis) player.PhysicalAegis.Restore(aegis, this, at);
         if (player is not null && value.Siphoning is { } siphoning) Game.RestoreSiphoning(player, siphoning, at);
         if (player is not null && value.Avatar is { } avatar) Game.RestoreAvatarOfFire(player, avatar, at);
@@ -113,6 +117,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
     public void Clear()
     {
         MinionLifeLossCarry = MinionShieldLossCarry = 0;
+        TawhanukuPaidSpells = 0;
         VaalTailwindUses = null;
         if (player is not null)
         {

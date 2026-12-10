@@ -258,6 +258,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   and has five stored uses with a 250 ms trigger cooldown.
 - Kitava's Thirst triggers distinct socketed spells from a qualifying upfront Mana or Life cost, including costs
   paid by other triggers. The helmet's own spells cannot start another batch.
+- Scold's Bridle and Tawhanuku's Timing use [upfront skill costs](../docs/protocol/11-skills.md#upfront-skill-cost-effects).
 - Squirming Terror rolls for its socketed spell on a credited kill. The spell pays its cost and uses a 500 ms trigger cooldown.
 - The Poet's Pen rotates through that hand's socketed spells at the end of its attack, with a 250 ms trigger cooldown.
 - Asenath's Mark and Chant rotate through the helmet's socketed spells on the owner's bow attack, with a 300 ms trigger cooldown.

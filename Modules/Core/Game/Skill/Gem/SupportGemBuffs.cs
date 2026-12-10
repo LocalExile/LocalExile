@@ -60,6 +60,23 @@ public static partial class Game
         SupportManaSpentLocked(player, skill, own, mana, now);
     }
 
+    static void TawhanukuOnPaidSpellLocked(Player player, int effect, long total, IReadOnlyDictionary<uint, int> stats)
+    {
+        if (stats.GetValueOrDefault(Stat.GainSpellCostAsEnergyShieldEveryFifthCast) <= 0)
+        {
+            if (player.ResourceEffectsState is ResourceEffectsState old && ResourceEffectsCurrent(player, old))
+                old.TawhanukuPaidSpells = 0;
+            return;
+        }
+        if (total <= 0 || player.PlayerLife == 0 || !SkillsFor(player).IsSpell(effect)) return;
+        var state = ResourceEffectsOf(player);
+        // The current client description specifies every third paid upfront spell.
+        if (!ResourceEffectsCurrent(player, state) || ++state.TawhanukuPaidSpells < 3) return;
+        state.TawhanukuPaidSpells = 0;
+        player.EnergyShield.Gain(total);
+        player.Frames.Area?.Life.Resend(player);
+    }
+
     /// <summary>Arcane Surge and Inspiration bookkeeping for one paid supported skill. Called in the area's frame,
     /// after the skill's cost has been paid and before the cast starts.</summary>
     public static void SupportManaSpentLocked(Player player, ushort skillId, IReadOnlyDictionary<uint, int> stats,

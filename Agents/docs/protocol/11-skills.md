@@ -1793,6 +1793,12 @@ Live 2026-10-18 with the Witch's Fireball. Code: `SkillCatalog.EffectStats`, `Ge
 - **Per-level stats** add to a ConstantStats value of the same stat instead of replacing it (Righteous Fire's radius:
   18 + 0 at level 1).
 
+### Upfront skill cost effects
+
+Scold's Bridle deals Physical self-damage for Mana spent on the upfront skill payment. Ongoing channelling costs do not apply.
+Tawhanuku's Timing counts positive upfront spell payments and restores Energy Shield equal to the third payment.
+The counter carries through area transitions and resets when the resource state clears.
+
 ## 9a. Gem skills without a projectile (first version, 2026-10-23)
 
 Only projectile skills (Fireball) and Righteous Fire dealt damage: every other gem skill logged "no projectile". Now
