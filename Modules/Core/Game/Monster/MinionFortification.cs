@@ -32,7 +32,7 @@ public static partial class Game
         if (Get(FortificationSession.OnMeleeHit) == 0 && Get(FortificationSession.ChanceOnMeleeHit) <= 0
             && Get(FortificationSession.DirectMeleeHitDurationMilliseconds) <= 0) return;
         var session = MinionFortification.GetOrCreateValue(fighter);
-        if (session.Hit(now, RawFortificationDamage(rolled, critical: false, 100), target.MaxLife, target.Rarity, Get, random))
+        if (session.Hit(now, RawFortificationDamage(rolled, critical: false, 100), AilmentThresholdOf(target), target.Rarity, Get, random))
             MinionFortificationAt(player, fighter, now);
     }
 

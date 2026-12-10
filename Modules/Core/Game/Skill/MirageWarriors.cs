@@ -678,7 +678,7 @@ public static partial class Game
                 admittedGem = selected;
             }
             var skillStats = admittedGem.Stats;
-            var weapon = WeaponFor(player);
+            var weapon = HandWeapon(player, w.Hand);
             var local = weapon.LocalSources;
             var criticalRoll = w.AttackCritical ?? CaptureSkillCriticalRoll(player, skillId);
             // The warcry that summoned the warrior exerts this attack. It never consumes a player exertion.
@@ -749,6 +749,8 @@ public static partial class Game
                 var bleed = ScaleSnipeIgnite(SupportedBleed(player, skillId, false, playerStats, null, melee: true, 0, capturedInputs), factor);
                 var poison = ScaleSnipePoison(SupportedPoison(player, skillId, false, playerStats, null, 0, capturedInputs), factor);
                 var accuracy = SupportedAccuracy(player, skillId, w.Hand);
+                AttackAccuracyProfile? offAccuracy = w.Hand == AttackHand.Both && off is not null
+                    ? SupportedAccuracy(player, skillId, AttackHand.Off) : null;
                 var pen = Penetration.Of(playerStats, Stats, attack: true, skillStats, local);
                 var ailmentStats = WithWeaponAilmentStats(skillStats, local, otherWeapon: off?.LocalSources);
                 var resMods = HitResistMods(playerStats, skillStats, local);
@@ -834,12 +836,35 @@ public static partial class Game
                     var rolled = WithConditionalSupportDamageLocked(player, skillStats, attack: true, m,
                         GameEvents.WithOutgoingDamage(player, playerStats, m,
                             targetRoll.RollBeforeCritical(contactHit, AreaRng(player), criticalDoubleDamage, out var lightningLuck)), now);
-                    int critChance = CriticalChanceOn(player, id, SupportedCriticalChance(player, skillId),
-                        SupportedCriticalChanceVsBlinded(player, skillId, release: false, null),
-                        SupportedCriticalChanceVsGround(player, skillId, release: false, null));
-                    bool critical = RollCriticalStrike(player, fullLifeStrike.CriticalChance(critChance), skillStats,
-                        attack: true, skillRoll: criticalRoll, playerStats: playerStats)
-                        && EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom);
+                    bool critical;
+                    if (w.Hand == AttackHand.Both && off is not null)
+                    {
+                        int offWeaponCrit = HandWeaponCritical(player, AttackHand.Off, playerStats);
+                        int mainCrit = fullLifeStrike.CriticalChance(CriticalChanceOn(player, id,
+                            SupportedCriticalChanceFor(player, skillId, release: false, extraIncrease: 0, weaponCritical: null),
+                            SupportedCriticalChanceVsBlinded(player, skillId, release: false, null),
+                            SupportedCriticalChanceVsGround(player, skillId, release: false, null)));
+                        int offCrit = fullLifeStrike.CriticalChance(CriticalChanceOn(player, id,
+                            SupportedCriticalChanceFor(player, skillId, release: false, extraIncrease: 0, weaponCritical: offWeaponCrit),
+                            SupportedCriticalChanceVsBlinded(player, skillId, release: false, offWeaponCrit),
+                            SupportedCriticalChanceVsGround(player, skillId, release: false, offWeaponCrit)));
+                        var effectiveOffAccuracy = AccuracyAgainst(player, id, now, offAccuracy!.Value);
+                        int offHitChance = AttackHitChanceAt(player, id, m, now, effectiveOffAccuracy, playerStats, ownerAttack: false);
+                        critical = !m.Effects.CannotBeCrit && RollDualWieldBothHandsCriticalStrike(player,
+                            WeaponCriticalChanceOverride(mainCrit, local), WeaponCriticalChanceOverride(offCrit, off.LocalSources),
+                            out _, skillStats, mainHitChance: hitChance, offHitChance: offHitChance, skillRoll: criticalRoll, playerStats: playerStats);
+                    }
+                    else
+                    {
+                        int? swingCrit = SwingWeaponCritical(player, w.Hand, playerStats);
+                        int critChance = CriticalChanceOn(player, id, SupportedCriticalChance(player, skillId, w.Hand),
+                            SupportedCriticalChanceVsBlinded(player, skillId, release: false, swingCrit),
+                            SupportedCriticalChanceVsGround(player, skillId, release: false, swingCrit));
+                        critical = !m.Effects.CannotBeCrit && RollCriticalStrike(player,
+                            WeaponCriticalChanceOverride(fullLifeStrike.CriticalChance(critChance), local), skillStats,
+                            attack: true, skillRoll: criticalRoll, playerStats: playerStats)
+                            && EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom);
+                    }
                     rolled = targetRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage, lightningLuck);
                     int sourceMultiplier = CriticalMultiplierWithWeapon(critMult, m, local);
                     int multiplier = CriticalMultiplierOn(m, sourceMultiplier, now, playerStats, skillStats);

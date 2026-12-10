@@ -11,42 +11,25 @@ public static class ManaRecoveryRules
     internal static int Cost(int supportedBase, Func<uint, int> player, bool? channelled, double more, bool applyManaEfficiency,
         int focusedPercent)
     {
-        decimal scaled = ModifiedCost(ScaledCost(supportedBase, player, channelled, more, focusedPercent), player, applyManaEfficiency);
-        // Flat total-cost modifiers apply after support multipliers and percentage modifiers. The skill's type,
-        // rather than whether the actor is presently channelling, selects the channel-specific term.
+        // Game.exe 3.29.3c/d cost order (FUN_1428a9940 / FUN_1428aa7c0 / FUN_1428ab210 / FUN_1428ad270):
+        // 1. Base supported cost + increased/reduced cost
+        // 2. Resource-specific %_final (0x377e/0x377f) -> generic CostPlusPctFinal (0x3780) -> Fanaticism/more/etc.
+        // 3. Cost Efficiency (Skill + Mana/Life efficiency according to converted resource)
+        // 4. Flat total cost (0x1ca5/0x3794, and fixed-cost overrides in callers)
+        decimal scaled = ModifiedCost(IncreasedCost(supportedBase, player), player, channelled, more, applyManaEfficiency, focusedPercent);
+        // Flat total-cost modifiers apply after support multipliers, percentage modifiers, and Cost Efficiency. The skill's
+        // type, rather than whether the actor is presently channelling, selects the channel-specific term.
         return (int)Math.Clamp(scaled + FlatManaCost(player, channelled), 0m, int.MaxValue);
     }
 
     /// <summary>A cost per minute (Bladefall of Trarthus's share of maximum mana): the same increases, reductions,
-    /// final multipliers and efficiency as a cost per use, without the flat per-use additions.</summary>
+    /// efficiency and final multipliers as a cost per use, without the flat per-use additions.</summary>
     public static int CostPerMinute(int basePerMinute, Func<uint, int> player)
     {
         if (basePerMinute <= 0) return 0;
-        decimal scaled = ModifiedCost(ScaledCost(basePerMinute, player, channelled: null, more: 1, focusedPercent: 100), player,
-            applyManaEfficiency: true);
+        decimal scaled = ModifiedCost(IncreasedCost(basePerMinute, player), player, channelled: null, more: 1,
+            applyManaEfficiency: true, focusedPercent: 100);
         return (int)Math.Clamp(scaled, 0m, int.MaxValue);
-    }
-
-    static decimal ModifiedCost(decimal scaled, Func<uint, int> player, bool applyManaEfficiency)
-    {
-        // Resource conversion precedes resource-specific efficiency. Mana efficiency cannot reduce a Life cost,
-        // while generic/skill Cost Efficiency reduces both Mana and Life costs.
-        if (!ConvertsManaToLife(player))
-        {
-            scaled = ApplyManaFinalMultipliers(scaled, player);
-            long efficiency = (long)player(Stat.BaseSkillCostEfficiencyPlusPct)
-                + (applyManaEfficiency ? player(ItemChargeCosts.ManaEfficiency) : 0);
-            if (efficiency != 0)
-                scaled = ApplyCostEfficiency(scaled, efficiency);
-        }
-        else
-        {
-            long efficiency = (long)player(Stat.BaseSkillCostEfficiencyPlusPct)
-                + player(Stat.BaseLifeCostEfficiencyPlusPct);
-            if (efficiency != 0)
-                scaled = ApplyCostEfficiency(scaled, efficiency);
-        }
-        return scaled;
     }
 
     static readonly string[] s_manaCostReducedBaseInputs = ["base_cost", "reduction"];
@@ -58,7 +41,7 @@ public static class ManaRecoveryRules
     static readonly string[] s_costAfterEfficiencyInputs = ["scaled", "efficiency"];
     static readonly string[] s_manaCostLifeSplitPctInputs = ["base_split", "attack_split"];
 
-    static decimal ScaledCost(int supportedBase, Func<uint, int> player, bool? channelled, double more, int focusedPercent)
+    static decimal IncreasedCost(int supportedBase, Func<uint, int> player)
     {
         // The published cost takes a floored reduction off the base, not a floored product: base 55 with 47% less and a
         // flat -14 publishes 16 (flooring the product gives 15), 50% less publishes 14 (13). Those samples carry no
@@ -75,6 +58,35 @@ public static class ManaRecoveryRules
         decimal scaled = decimal.Floor(reduced * Math.Max(0m, 100m + costInc) / 100m);
         if (hasOverrides)
             scaled = Quantities.Of("mana_cost_scaled_increased", scaled, s_manaCostScaledIncreasedInputs, [reduced, costInc]);
+        return scaled;
+    }
+
+    static decimal ModifiedCost(decimal scaled, Func<uint, int> player, bool? channelled, double more,
+        bool applyManaEfficiency, int focusedPercent)
+    {
+        bool convertsToLife = ConvertsManaToLife(player);
+        // Resource conversion precedes resource-specific %_final multipliers and Cost Efficiency.
+        // Per Game.exe (FUN_1428a9940 / FUN_1428ab210), %_final cost multipliers run BEFORE Cost Efficiency,
+        // and flat total-cost modifiers run AFTER Cost Efficiency.
+        scaled = ApplyFinalCostMultipliers(scaled, player, isLife: convertsToLife, channelled, more, focusedPercent);
+        long efficiency = convertsToLife
+            ? (long)player(Stat.BaseSkillCostEfficiencyPlusPct) + player(Stat.BaseLifeCostEfficiencyPlusPct)
+            : (long)player(Stat.BaseSkillCostEfficiencyPlusPct)
+                + (applyManaEfficiency ? player(ItemChargeCosts.ManaEfficiency) : 0);
+        return efficiency != 0 ? ApplyCostEfficiency(scaled, efficiency) : scaled;
+    }
+
+    static decimal ApplyTruncatedFinal(decimal scaled, int pct) =>
+        pct == 0 ? scaled : Math.Max(0m, scaled + decimal.Truncate(scaled * pct / 100m));
+
+    static decimal ApplyFinalCostMultipliers(decimal scaled, Func<uint, int> player, bool isLife,
+        bool? channelled, double more, int focusedPercent)
+    {
+        bool hasOverrides = Quantities.HasOverrides;
+        // Game.exe applies resource-specific %_final (0x377e/0x377f) before generic CostPlusPctFinal (0x3780),
+        // each using integer truncation: cost + (pct * cost) / 100.
+        scaled = ApplyTruncatedFinal(scaled, player(isLife ? Stat.LifeCostPlusPctFinal : Stat.ManaCostPlusPctFinal));
+        scaled = ApplyTruncatedFinal(scaled, player(Stat.CostPlusPctFinal));
         scaled = Math.Clamp(FanaticismCost(scaled, player), 0m, int.MaxValue);
         if (more != 1)
         {
@@ -95,6 +107,8 @@ public static class ManaRecoveryRules
             decimal sc = decimal.Round(scaled * Math.Max(0m, 1m + spiritCost / 100m), 0, MidpointRounding.AwayFromZero);
             scaled = !hasOverrides ? sc : Quantities.Of("mana_cost_inspiration_scaled", sc, s_manaCostInspirationScaledInputs, [scaled, spiritCost]);
         }
+        if (!isLife)
+            scaled = ApplyManaFinalMultipliers(scaled, player);
         decimal focused = focusedPercent == 100 ? scaled : decimal.Floor(scaled * focusedPercent / 100m);
         return !hasOverrides ? focused
             : Quantities.Of("mana_cost_focused_scaled", focused, s_manaCostFocusedScaledInputs, [scaled, focusedPercent]);
@@ -133,12 +147,10 @@ public static class ManaRecoveryRules
                 0m, int.MaxValue);
     }
 
-    /// <summary>Splits a skill's effective post-modifier Mana cost into a Life share and remaining Mana share
-    /// (Life6 Mastery's <c>base_skill_cost_life_instead_of_mana_%</c> and Cannibalistic Rite's
-    /// <c>base_attack_skill_cost_life_instead_of_mana_%</c>). Negative flat cost modifiers can
-    /// reduce the effective cost to zero (charging 0 Life and 0 Mana); otherwise the pre-efficiency effective cost is
-    /// partitioned conservatively (life + pre-efficiency mana == total), with Life-specific cost multipliers and
-    /// generic/Life cost efficiency applied to the Life share, and generic/Mana cost efficiency applied to the Mana share.</summary>
+    /// <summary>Splits a skill's Mana cost into a Life share and remaining Mana share (Life6 Mastery's
+    /// <c>base_skill_cost_life_instead_of_mana_%</c> and Cannibalistic Rite's
+    /// <c>base_attack_skill_cost_life_instead_of_mana_%</c>), applying <c>%_final</c> cost multipliers before Cost Efficiency
+    /// and flat total cost modifiers last (matching Game.exe 3.29.3c).</summary>
     public static (int ManaCost, int PreEfficiencyManaCost, int LifeCost) SplitCostToLife(
         int supportedBase, Func<uint, int> player, bool? channelled, double more, int splitPercent) =>
         SplitCostToLife(supportedBase, player, channelled, more, splitPercent, 100);
@@ -147,57 +159,41 @@ public static class ManaRecoveryRules
         int supportedBase, Func<uint, int> player, bool? channelled, double more, int splitPercent, int focusedPercent)
     {
         int split = Math.Clamp(splitPercent, 0, 100);
-        decimal scaled = ScaledCost(supportedBase, player, channelled, more, focusedPercent);
+        decimal increased = IncreasedCost(supportedBase, player);
         long flat = FlatManaCost(player, channelled);
-        int preEfficiencyTotal = (int)Math.Clamp(scaled + flat, 0m, int.MaxValue);
-        if (preEfficiencyTotal <= 0) return (0, 0, 0);
 
-        int rawLife = (int)decimal.Round(preEfficiencyTotal * (decimal)split / 100m, 0, MidpointRounding.AwayFromZero);
-        int rawMana = preEfficiencyTotal - rawLife;
-        decimal scaledLife = decimal.Round(scaled * split / 100m, 0, MidpointRounding.AwayFromZero);
-        decimal scaledMana = scaled - scaledLife;
+        // Split base-increased cost conservatively before resource-specific efficiency and % total cost modifiers.
+        decimal baseLife = decimal.Round(increased * split / 100m, 0, MidpointRounding.AwayFromZero);
+        decimal baseMana = increased - baseLife;
         long flatLife = (long)decimal.Round(flat * (decimal)split / 100m, 0, MidpointRounding.AwayFromZero);
         long flatMana = flat - flatLife;
-        decimal reducedMana = ApplyManaFinalMultipliers(scaledMana, player);
-        int preEfficiencyMana = rawMana == 0 ? 0 : (int)Math.Clamp(rawMana - (scaledMana - reducedMana), 0m, int.MaxValue);
 
         long skillEfficiency = player(Stat.BaseSkillCostEfficiencyPlusPct);
         long lifeEfficiency = skillEfficiency + player(Stat.BaseLifeCostEfficiencyPlusPct);
         long manaEfficiency = skillEfficiency + player(ItemChargeCosts.ManaEfficiency);
 
-        // BaseCostPlusPct was already applied in ScaledCost; only Life-specific percentage modifiers rescale rawLife.
+        // Life share: Life-specific increases -> %_final multipliers -> Life Cost Efficiency -> flat share.
         int lifeSpecificPct = player(Stat.BaseLifeCostPlusPct) + player(Stat.LifeCostPlusPct);
-        int lifeCost = lifeSpecificPct != 0
-            ? (int)Math.Clamp(decimal.Floor(rawLife * Math.Max(0m, 100m + lifeSpecificPct) / 100m), 0m, int.MaxValue)
-            : rawLife;
-        if (lifeCost > 0 && lifeEfficiency != 0)
-        {
-            if (flat == 0)
-                lifeCost = (int)Math.Clamp(ApplyCostEfficiency(lifeCost, lifeEfficiency), 0m, int.MaxValue);
-            else
-            {
-                decimal rescaledLife = lifeSpecificPct != 0
-                    ? Math.Clamp(decimal.Floor(scaledLife * Math.Max(0m, 100m + lifeSpecificPct) / 100m), 0m, int.MaxValue)
-                    : scaledLife;
-                lifeCost = (int)Math.Clamp(ApplyCostEfficiency(rescaledLife, lifeEfficiency) + flatLife, 0m, int.MaxValue);
-            }
-        }
+        decimal lifeScaled = lifeSpecificPct != 0
+            ? decimal.Floor(baseLife * Math.Max(0m, 100m + lifeSpecificPct) / 100m)
+            : baseLife;
+        lifeScaled = ApplyFinalCostMultipliers(lifeScaled, player, isLife: true, channelled, more, focusedPercent);
+        if (lifeEfficiency != 0)
+            lifeScaled = ApplyCostEfficiency(lifeScaled, lifeEfficiency);
 
-        int manaCost = preEfficiencyMana;
-        if (preEfficiencyMana > 0 && manaEfficiency != 0)
-        {
-            manaCost = flat == 0
-                ? (int)Math.Clamp(ApplyCostEfficiency(preEfficiencyMana, manaEfficiency), 0m, int.MaxValue)
-                : (int)Math.Clamp(ApplyCostEfficiency(reducedMana, manaEfficiency) + flatMana, 0m, int.MaxValue);
-        }
+        // Mana share: %_final multipliers -> Mana Cost Efficiency -> flat share.
+        decimal manaPreEff = ApplyFinalCostMultipliers(baseMana, player, isLife: false, channelled, more, focusedPercent);
+        decimal manaScaled = manaEfficiency != 0 ? ApplyCostEfficiency(manaPreEff, manaEfficiency) : manaPreEff;
 
-        int lifeBasisMana = preEfficiencyMana;
-        if (preEfficiencyMana > 0 && skillEfficiency != 0)
-        {
-            lifeBasisMana = flat == 0
-                ? (int)Math.Clamp(ApplyCostEfficiency(preEfficiencyMana, skillEfficiency), 0m, int.MaxValue)
-                : (int)Math.Clamp(ApplyCostEfficiency(reducedMana, skillEfficiency) + flatMana, 0m, int.MaxValue);
-        }
+        // Petrified Blood life-basis Mana share (without Mana-only efficiency).
+        decimal basisScaled = skillEfficiency != 0 ? ApplyCostEfficiency(manaPreEff, skillEfficiency) : manaPreEff;
+
+        // Negative flat cost modifiers can reduce the effective total cost to zero (charging 0 Life and 0 Mana).
+        if (lifeScaled + manaScaled + flat <= 0m) return (0, 0, 0);
+
+        int lifeCost = (int)Math.Clamp(lifeScaled + flatLife, 0m, int.MaxValue);
+        int manaCost = (int)Math.Clamp(manaScaled + flatMana, 0m, int.MaxValue);
+        int lifeBasisMana = (int)Math.Clamp(basisScaled + flatMana, 0m, int.MaxValue);
         return (manaCost, lifeBasisMana, lifeCost);
     }
 
@@ -216,10 +212,27 @@ public static class ManaRecoveryRules
     public static int ResourceCost(decimal scaled, long efficiency) =>
         (int)Math.Clamp(efficiency != 0 ? ApplyCostEfficiency(scaled, efficiency) : scaled, 0, int.MaxValue);
 
-    public static int LifeCost(long nativeLife, Func<uint, int> stat) =>
-        ResourceCost(FanaticismCost(decimal.Floor(nativeLife * Math.Max(0m, 100m + stat(Stat.BaseCostPlusPct)
-            + stat(Stat.BaseLifeCostPlusPct) + stat(Stat.LifeCostPlusPct)) / 100m), stat),
-            (long)stat(Stat.BaseSkillCostEfficiencyPlusPct) + stat(Stat.BaseLifeCostEfficiencyPlusPct));
+    public static int LifeCost(long nativeLife, Func<uint, int> stat)
+    {
+        decimal scaled = decimal.Floor(Math.Max(0L, nativeLife) * Math.Max(0m, 100m + stat(Stat.BaseCostPlusPct)
+            + stat(Stat.BaseLifeCostPlusPct) + stat(Stat.LifeCostPlusPct)) / 100m);
+        scaled = ApplyTruncatedFinal(scaled, stat(Stat.LifeCostPlusPctFinal));
+        scaled = ApplyTruncatedFinal(scaled, stat(Stat.CostPlusPctFinal));
+        scaled = FanaticismCost(scaled, stat);
+        long efficiency = (long)stat(Stat.BaseSkillCostEfficiencyPlusPct) + stat(Stat.BaseLifeCostEfficiencyPlusPct);
+        if (efficiency != 0) scaled = ApplyCostEfficiency(scaled, efficiency);
+        return (int)Math.Clamp(scaled, 0m, int.MaxValue);
+    }
+
+    public static int EnergyShieldCost(long baseEs, Func<uint, int> stat)
+    {
+        decimal scaled = decimal.Floor(Math.Max(0L, baseEs) * Math.Max(0m, 100m + stat(Stat.BaseCostPlusPct)) / 100m);
+        scaled = ApplyTruncatedFinal(scaled, stat(Stat.CostPlusPctFinal));
+        scaled = FanaticismCost(scaled, stat);
+        long efficiency = stat(Stat.BaseSkillCostEfficiencyPlusPct);
+        if (efficiency != 0) scaled = ApplyCostEfficiency(scaled, efficiency);
+        return (int)Math.Clamp(scaled, 0m, int.MaxValue);
+    }
 
     // Fanaticism multiplies each resource cost of a self-cast spell after its increases (ReminderText 229).
     internal static decimal FanaticismCost(decimal scaled, Func<uint, int> stat) =>

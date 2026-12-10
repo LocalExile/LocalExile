@@ -15,8 +15,9 @@ using GameServer.Core.Protocol.Instance;
 public static partial class Game
 {
     // The per-tier block of a map load, the same on every map of the tier: map_hidden_monster_life_+%_final by tier
-    // 1..16, map_hidden_monster_damage_+%_final = tier − 1 (none on tier 1), map_atlas_information = 6912 + tier.
-    static readonly int[] MapHiddenLife = [0, 5, 9, 13, 19, 24, 30, 36, 43, 49, 55, 61, 68, 77, 87, 98, 109];
+    // 1..17 (MonsterMapDifficulty levels 68..84), map_hidden_monster_damage_+%_final = tier − 1 (none on tier 1),
+    // map_atlas_information = 6912 + min(tier, 16).
+    static readonly int[] MapHiddenLife = [0, 5, 9, 13, 19, 24, 30, 36, 43, 49, 55, 61, 68, 77, 87, 98, 109, 117];
 
     // The league blocks a map load carries when the atlas tree holds any node of a family (the node id's atlas_<family>_).
     static readonly Dictionary<string, (uint Stat, int Value)[]> MapLeagueBlocks = new()
@@ -274,7 +275,7 @@ public static partial class Game
         var map = new Dictionary<int, int>();
         if (!ClientTables.Has("AtlasUberMonsterLifeScalingPerLevel")) return map;
         foreach (var row in ClientTables.Table("AtlasUberMonsterLifeScalingPerLevel"))
-            if (row.IntOrNull("AreaLevel") is int lvl && row.IntOrNull("MoreLife") is int life)
+            if (row.IntOrNull("Level") is int lvl && row.IntOrNull("MoreLife") is int life)
                 map[lvl] = life;
         return map;
     }
@@ -417,10 +418,10 @@ public static partial class Game
             int clampedTier = Math.Min(tier, 16);
             Set(Stat.MapTier, tier);
             Set(Stat.MapAtlasInformation, 6912 + clampedTier);
-            int hiddenLife = stats.GetValueOrDefault(Stat.MapIsUberMap) > 0 && UberMonsterLifeByLevel.TryGetValue(84, out int uberLife)
-                ? uberLife : MapHiddenLife[clampedTier];
+            int hiddenLife = stats.GetValueOrDefault(Stat.MapIsUberMap) > 0 && UberMonsterLifeByLevel.TryGetValue(67 + tier, out int uberLife)
+                ? uberLife : MapHiddenLife[tier];
             Set(Stat.MapHiddenMonsterLifePlusPctFinal, hiddenLife);
-            if (tier > 1) Set(Stat.MapHiddenMonsterDamagePlusPctFinal, clampedTier - 1);
+            if (tier > 1) Set(Stat.MapHiddenMonsterDamagePlusPctFinal, tier - 1);
         }
         Set(Stat.MapDeviceType, 1);
         // Stat 0x2a03 (10755, map_atlas_primordial_boss_influence) selects Eldritch Altar UI art (0x140c78279):

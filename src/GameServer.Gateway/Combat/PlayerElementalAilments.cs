@@ -22,6 +22,9 @@ public sealed class PlayerElementalAilments
         public int IgniteDurationPlusPct { get; init; }
         public int FreezeDurationPlusPct { get; init; }
         public int ShockEffectPlusPct { get; init; }
+        /// <summary>Monster-specific ignite final multiplier (<c>monster_ignite_damage_+%_final</c>, Monster.ot -72).
+        /// Null defaults to <see cref="MonsterModEffects.InnateIgniteDamageFinalPct"/> (-72).</summary>
+        public int? MonsterIgniteDamageFinalPct { get; init; }
         /// <summary>The source skill's own stats, for the rules that read more of them than the fields above.</summary>
         public Func<uint, int>? SourceStats { get; init; }
     }
@@ -301,11 +304,14 @@ public sealed class PlayerElementalAilments
                 double burnPct = (settings.SourceStats?.Invoke(Stat.BurnDamagePlusPct) ?? 0)
                     + (long)(settings.SourceStats?.Invoke(Stat.IgniteDamagePlusPct) ?? 0)
                     + settings.IgniteDamageIncreasedPct;
+                int monsterIgniteFinal = (settings.MonsterIgniteDamageFinalPct ?? MonsterModEffects.InnateIgniteDamageFinalPct)
+                    + (settings.SourceStats?.Invoke(Stat.MonsterIgniteDamagePlusPctFinal) ?? 0);
                 double igniteDps = fire * .9 * (critical ? MonsterCriticalAilmentMultiplier : 1)
                     * Math.Max(0, 1 + settings.IgniteDamageFinalPct / 100.0) * Math.Max(0, 1 + burnPct / 100d);
                 if (hasOverrides)
                     igniteDps = Quantities.OfDouble("player_ailment_ignite_dps", igniteDps, s_playerAilmentIgniteDpsInputs,
                         [fire, critical ? 1 : 0, settings.IgniteDamageFinalPct, burnPct]);
+                igniteDps *= Math.Max(0, 1 + monsterIgniteFinal / 100.0);
                 Add(Kind.Ignite, igniteDps,
                     4 * SourceFactor(Stat.ActiveSkillIgniteDurationPlusPctFinal)
                         * Math.Max(0, 1 + ((settings.SourceStats?.Invoke(Stat.IgniteDurationPlusPct) ?? 0) + (long)settings.IgniteDurationPlusPct) / 100d));

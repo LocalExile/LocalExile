@@ -53,6 +53,14 @@ public sealed class MonsterCurses(Action? changed = null)
         public (int Radius, double Seconds, int FireArt, int CausticArt)? AlchemistGround { get; init; }
         public EndTrigger? TriggerOnEnd { get; init; }
         public uint BuffCaster { get; init; } = Caster;
+        public uint LimitOwner { get; init; } = Caster;
+        public uint OwnerPlayerId { get; init; }
+        public int SkillEffect { get; init; }
+        public GemSourceLifetimes.SourceLifetime? SourceLifetime { get; init; }
+        /// <summary>1-based shared target curse slot (#1..#N) filled highest-slot-first; 0 for <see cref="IgnoresLimit"/>.</summary>
+        public int Slot { get; internal set; }
+        /// <summary>Cached hexproof-ignore roll outcome for persistent curse auras with partial chance.</summary>
+        public bool? HexproofIgnored { get; init; }
     }
     public readonly Dictionary<(uint Caster, string Effect), Curse> All = [];
     public readonly Dictionary<(uint Caster, string Effect), Curse> Presented = [];
@@ -61,7 +69,7 @@ public sealed class MonsterCurses(Action? changed = null)
     public bool HexTransferResolved { get; set; }
     public int ReceivedCurseEffect { get; private set; }
     Dictionary<uint, int> stats = [];
-    bool hasHinder, hasUnnerve, hasCursedDamageTaken, hasCriticalPrevention, hasExpandedCurse, hasDelayedBuff, hasMalediction;
+    bool hasHinder, hasUnnerve, hasCursedDamageTaken, hasCriticalPrevention, hasDelayedBuff, hasMalediction;
     List<Curse>? endedTriggers;
 
     public bool HasActive(double now)
@@ -164,43 +172,131 @@ public sealed class MonsterCurses(Action? changed = null)
 
     public void Put(Curse curse, int limit)
     {
-        if (limit < 1 && curse.ExpandedCapacity < 1 && !curse.IgnoresLimit) return;
+        int cap = Math.Max(limit, curse.ExpandedCapacity);
+        if (!curse.IgnoresLimit && cap < 1) return;
         var key = (curse.Caster, curse.Effect);
-        if (All.GetValueOrDefault(key) is { } previous)
+        Curse? previous = All.GetValueOrDefault(key);
+        if (previous is not null)
         {
             if (!curse.IgnoresLimit && previous.IgnoresLimit && previous.Until > curse.Applied) return;
             if (previous.TriggerOnEnd is not null && previous.Until <= curse.Applied)
                 (endedTriggers ??= []).Add(previous);
         }
-        All[key] = curse;
+        uint owner = curse.LimitOwner;
+        // Swapping marks frees any same-owner mark or any mark within this caster's accessible shared slots first,
+        // so replacing a mark does not unnecessarily evict an unrelated hex.
         if (curse.Mark)
-            foreach (var old in All.Values.Where(c => c.Mark && c.Effect != curse.Effect).ToArray()) End((old.Caster, old.Effect));
-        if (!curse.IgnoresLimit && All.Count > limit)
+            foreach (var old in All.Values.Where(c => c.Mark
+                && (c.Caster != curse.Caster || c.Effect != curse.Effect)
+                && (curse.IgnoresLimit || c.LimitOwner == owner || (c.Slot >= 1 && c.Slot <= cap))).ToArray())
+                End((old.Caster, old.Effect));
+
+        bool placed = false;
+        if (curse.IgnoresLimit)
         {
-            var ordinaryCurses = All.Values.Where(c => !c.IgnoresLimit && c.ExpandedCapacity == 0);
-            var ordinary = curse.ExpandedCapacity == 0 ? PreferredEffects(ordinaryCurses, limit)
-                : ordinaryCurses.Select(c => c.Effect).ToHashSet();
+            curse.Slot = 0;
+            All[key] = curse;
+            placed = true;
+        }
+        else
+        {
+            // If this same limit owner's ordinary curse limit shrank, prune their own ordinary curses above the new cap
+            // without touching higher-limit allies/minions occupying higher shared slots.
             if (curse.ExpandedCapacity == 0)
-                foreach (var old in ordinaryCurses.Where(c => !ordinary.Contains(c.Effect)).ToArray())
+                foreach (var old in All.Values.Where(c => !c.IgnoresLimit && c.LimitOwner == owner
+                    && c.ExpandedCapacity == 0 && c.Slot > cap
+                    && (c.Caster != curse.Caster || c.Effect != curse.Effect)).ToArray())
                     End((old.Caster, old.Effect), curse);
 
-            // The extra slots belong to the emitter that granted them. Ordinary spells still use the caster's limit.
-            if (hasExpandedCurse || curse.ExpandedCapacity > 0)
-                foreach (var emitter in All.Values.Where(c => !c.IgnoresLimit && c.ExpandedCapacity > 0).GroupBy(c => c.Caster).ToArray())
+            // Retail 3.29 shared target curse slots (#1..#N), filled highest-slot-first by each entity's limit:
+            // 1. Reuse an existing slot in 1..cap already holding this same curse effect (refresh in place or share effect).
+            int targetSlot = 0;
+            if (previous is { IgnoresLimit: false, Slot: >= 1 } && previous.Slot <= cap)
+                targetSlot = previous.Slot;
+            else
+            {
+                foreach (var c in All.Values)
+                    if (!c.IgnoresLimit && c.Effect == curse.Effect && c.Slot >= 1 && c.Slot <= cap
+                        && (c.Caster != curse.Caster || c.Effect != curse.Effect))
+                    {
+                        targetSlot = c.Slot;
+                        break;
+                    }
+            }
+
+            // 2. Otherwise pick the highest free slot in cap..1.
+            if (targetSlot == 0)
+            {
+                for (int s = cap; s >= 1; s--)
                 {
-                    int specialSlots = Math.Max(0, emitter.Max(c => c.ExpandedCapacity) - ordinary.Count);
-                    var keep = PreferredEffects(emitter.Where(c => !ordinary.Contains(c.Effect)), specialSlots);
-                    foreach (var old in emitter)
-                        if (!ordinary.Contains(old.Effect) && !keep.Contains(old.Effect)) End((old.Caster, old.Effect), curse);
+                    bool used = false;
+                    foreach (var c in All.Values)
+                        if (!c.IgnoresLimit && c.Slot == s && (c.Caster != curse.Caster || c.Effect != curse.Effect))
+                        { used = true; break; }
+                    if (!used) { targetSlot = s; break; }
                 }
+            }
+
+            // 3. If all slots 1..cap are occupied, evict the lowest-priority slot (non-aura before aura, oldest first).
+            if (targetSlot == 0)
+            {
+                int victimSlot = 0;
+                bool victimAura = true;
+                double victimApplied = double.PositiveInfinity;
+                ushort victimBuff = ushort.MaxValue;
+                for (int s = 1; s <= cap; s++)
+                {
+                    bool hasAny = false, hasAura = false;
+                    double maxApplied = double.NegativeInfinity;
+                    ushort maxBuff = 0;
+                    foreach (var c in All.Values)
+                        if (!c.IgnoresLimit && c.Slot == s && (c.Caster != curse.Caster || c.Effect != curse.Effect))
+                        {
+                            hasAny = true;
+                            hasAura |= c.Aura;
+                            if (c.Applied > maxApplied) maxApplied = c.Applied;
+                            if (c.Buff > maxBuff) maxBuff = c.Buff;
+                        }
+                    if (!hasAny) { victimSlot = s; victimAura = false; break; }
+                    bool lower = victimSlot == 0
+                        || (!hasAura && victimAura)
+                        || (hasAura == victimAura && (maxApplied < victimApplied
+                            || (maxApplied == victimApplied && maxBuff < victimBuff)));
+                    if (lower)
+                    {
+                        victimSlot = s;
+                        victimAura = hasAura;
+                        victimApplied = maxApplied;
+                        victimBuff = maxBuff;
+                    }
+                }
+                if (victimSlot != 0 && (curse.Aura || !victimAura))
+                {
+                    foreach (var old in All.Values.Where(c => !c.IgnoresLimit && c.Slot == victimSlot
+                        && (c.Caster != curse.Caster || c.Effect != curse.Effect)).ToArray())
+                        End((old.Caster, old.Effect), curse);
+                    targetSlot = victimSlot;
+                }
+            }
+
+            if (targetSlot > 0)
+            {
+                curse.Slot = targetSlot;
+                All[key] = curse;
+                placed = true;
+            }
+            else if (previous is { IgnoresLimit: false } && previous.Slot > cap && curse.ExpandedCapacity == 0)
+            {
+                End(key, curse);
+            }
         }
+
+        // Preserve unique mark-per-target across all casters, only removing another caster's mark if this mark survived.
+        if (curse.Mark && placed)
+            foreach (var old in All.Values.Where(c => c.Mark && (c.Caster != curse.Caster || c.Effect != curse.Effect)).ToArray())
+                End((old.Caster, old.Effect));
         Rebuild();
     }
-
-    static HashSet<string> PreferredEffects(IEnumerable<Curse> curses, int capacity) =>
-        curses.GroupBy(c => c.Effect).OrderByDescending(g => g.Any(c => c.Aura))
-            .ThenByDescending(g => g.Max(c => c.Applied)).ThenByDescending(g => g.Max(c => c.Buff))
-            .Take(capacity).Select(g => g.Key).ToHashSet();
 
     public void Remove(uint caster, string effect)
     { if (End((caster, effect))) Rebuild(); }
@@ -274,14 +370,13 @@ public sealed class MonsterCurses(Action? changed = null)
     void Rebuild()
     {
         stats = [];
-        hasHinder = hasUnnerve = hasCursedDamageTaken = hasCriticalPrevention = hasExpandedCurse = hasDelayedBuff = hasMalediction = false;
+        hasHinder = hasUnnerve = hasCursedDamageTaken = hasCriticalPrevention = hasDelayedBuff = hasMalediction = false;
         foreach (var curse in All.Values)
         {
             hasHinder |= curse.HinderPct > 0;
             hasUnnerve |= curse.Unnerves;
             hasCursedDamageTaken |= curse.CursedDamageTaken > 0;
             hasCriticalPrevention |= curse.PreventsCriticalStrikes;
-            hasExpandedCurse |= curse.ExpandedCapacity > 0;
             hasDelayedBuff |= curse.Delayed is not null;
             hasMalediction |= double.IsFinite(curse.MaledictionAt);
         }

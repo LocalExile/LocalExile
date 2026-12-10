@@ -154,6 +154,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Map monster elemental ailment avoidance modifiers and T17/Uber area life and damage curves apply offline.
 - Ultimatum: trials, hazards and Inscription; [calibration](../docs/game/league-encounters.md#ultimatum).
 - Map Device scarabs skip the top (map) slot, and go back to the inventory beside a set that opens its area without a
   map (boss fragment sets, invitations); not yet checked in game.

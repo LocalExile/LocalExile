@@ -168,7 +168,7 @@ public static partial class Game
             int hit = MonsterTakesMitigated(target, mitigated, spell: false, now);
             if (hit <= 0 || !CommitMinionFireDamage(player, id, target, hit, at, now, AfflictionEffect, minion)
                 || target.Dead || target.Life == 0) continue;
-            target.Ailments.Inflict(mitigated, critical: false, target.MaxLife, now, stat => MonsterHitAilmentStat(effects, stat),
+            target.Ailments.Inflict(mitigated, critical: false, AilmentThresholdOf(target), now, stat => MonsterHitAilmentStat(effects, stat),
                 stat => target.Effects[stat], AreaRng(player));
             ApplyMinionAilmentsLocked(player, minion, effect, minion.Own, id, target, critical: false, now, profile);
         }

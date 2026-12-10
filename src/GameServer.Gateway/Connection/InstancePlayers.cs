@@ -13,10 +13,13 @@ public sealed class InstancePresence
 {
     readonly System.Collections.Concurrent.ConcurrentDictionary<uint, Player> _players = new();
     readonly System.Collections.Concurrent.ConcurrentDictionary<uint, Player> _transferring = new();
+    readonly System.Threading.Lock _snapshotGate = new();
+    Player[] _playerSnapshot = [];
     public void AddPlayer(Player player)
     {
         _transferring.TryRemove(player.Id, out _);
         _players[player.Id] = player;
+        RefreshSnapshot();
     }
     public void RemovePlayer(uint id)
     {
@@ -24,7 +27,18 @@ public sealed class InstancePresence
             _transferring[id] = removed;
         else if (_transferring.TryGetValue(id, out var existing) && (existing.Closed || !existing.LeavingArea))
             _transferring.TryRemove(new KeyValuePair<uint, Player>(id, existing));
+        RefreshSnapshot();
     }
+    void RefreshSnapshot()
+    {
+        lock (_snapshotGate)
+            _playerSnapshot = _players.IsEmpty ? [] : [.. _players.Values];
+    }
+    /// <summary>Zero-allocation snapshot of all players currently registered in this instance (caller filters by
+    /// <see cref="IsInGame"/> and <c>Id</c>).</summary>
+    public Player[] PlayersSnapshot => Volatile.Read(ref _playerSnapshot);
+    /// <summary>Whether <paramref name="player"/> is currently active in game in this instance.</summary>
+    public static bool IsInGame(Player player) => InGame(player);
     /// <summary>The players in game here now, but <paramref name="id"/>.</summary>
     public Player[] PlayersExcept(uint id) =>
         _players.IsEmpty || (_players.Count == 1 && _players.ContainsKey(id))
@@ -256,6 +270,7 @@ public sealed partial class InstanceState : IHasComponents
     public InstancePresence Presence { get; }
     public void AddPlayer(Player player) => Presence.AddPlayer(player);
     public void RemovePlayer(uint id) => Presence.RemovePlayer(id);
+    public Player[] PlayersSnapshot => Presence.PlayersSnapshot;
     public Player[] PlayersExcept(uint id) => Presence.PlayersExcept(id);
     public Player? Player(uint id) => Presence.Player(id);
     public IEnumerable<Player> InGamePlayers() => Presence.InGamePlayers();

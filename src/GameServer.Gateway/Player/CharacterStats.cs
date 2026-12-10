@@ -423,7 +423,7 @@ public static class CharacterStats
             evasionIntPct = (long)Math.Clamp(Quantities.Of("char_evasion_int_pct", evasionIntPct, s_charEvasionIntPctInputs,
                 [b.EvasionPctPerTenIntelligence, intel]), long.MinValue, long.MaxValue);
         long ordinaryEvasionPct = (long)b.EvasionPct + b.ColdOvercapEvasionPct + evasionIntPct;
-        long evasionDexPct = b.NoDexterityBonuses || b.NoDexterityEvasion ? 0L : dex / 5L;
+        long evasionDexPct = b.NoDexterityBonuses || b.NoDexterityEvasion || dex <= 0 ? 0L : (dex + 4L) / 5L;
         if (hasOverrides)
             evasionDexPct = (long)Math.Clamp(Quantities.Of("evasion_rating_+%_from_dexterity", evasionDexPct, s_evasionFromDexInputs,
                 [dex, b.NoDexterityBonuses || b.NoDexterityEvasion ? 1m : 0m]), long.MinValue, long.MaxValue);

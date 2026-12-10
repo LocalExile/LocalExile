@@ -115,9 +115,9 @@ public static partial class Game
     {
         bool Flag(uint key) => player.GetValueOrDefault(key) != 0 || (own?.GetValueOrDefault(key) ?? 0) != 0;
         return Flag(Stat.GlobalCannotCrit) || Flag(Stat.VirtualGlobalCannotCrit)
-            // Resolute Technique and Precise Technique ("Never deal Critical Strikes"), and the attack-only cannot-crit.
-            || attack && (Flag(Stat.CannotCriticalStrikeWithAttacks)
-                || Flag(Stat.ResoluteTechnique) || Flag(Stat.KeystonePreciseTechnique));
+            // Resolute Technique and Precise Technique ("Never deal Critical Strikes") prohibit both attacks and spells.
+            || Flag(Stat.ResoluteTechnique) || Flag(Stat.KeystonePreciseTechnique)
+            || attack && Flag(Stat.CannotCriticalStrikeWithAttacks);
     }
 
     static int WeaponCriticalChanceOverride(int chance, IReadOnlyDictionary<uint, int>? weaponLocal) =>
@@ -147,18 +147,40 @@ public static partial class Game
             ? BoundFateRotations.TryGetValue(player, out _)
             : playerStats.GetValueOrDefault(Stat.AlwaysCrit) != 0) && !HoldingFishingRod(player)) return false;
         playerStats ??= CharacterPlayerStats(player);
-        if (AlwaysCritical(player, name => name is var key ? playerStats.GetValueOrDefault(key) : 0))
-            return !CriticalProhibitedBy(playerStats, attack, own);
+        // Critical strike prohibitions (Resolute Technique, Precise Technique, GlobalCannotCrit) override always-crit and forced crits.
+        if (CriticalProhibitedBy(playerStats, attack, own)) return false;
+        if (forced || AlwaysCritical(player, name => name is var key ? playerStats.GetValueOrDefault(key) : 0))
+            return true;
         if (chance <= 0) return false;
-        int allowedChance = CriticalProhibitedBy(playerStats, attack, own) ? 0 : chance;
-        if (allowedChance == 0) return false;
         random ??= player.CriticalRandom;
         int luck = skillRoll is null ? CriticalExtraRollsFor(player, playerStats, own) : 0;
-        bool first = skillRoll?.Check(allowedChance, random) ?? CriticalStrikePolicy.Roll(allowedChance, random, luck);
-        if (!spell || forced || !BifurcatesSpellCritical(playerStats, own)) return first;
-        bool second = skillRoll?.CheckSecond(allowedChance, random) ?? CriticalStrikePolicy.Roll(allowedChance, random, luck);
+        bool first = skillRoll?.Check(chance, random) ?? CriticalStrikePolicy.Roll(chance, random, luck);
+        if (!spell || !BifurcatesSpellCritical(playerStats, own)) return first;
+        bool second = skillRoll?.CheckSecond(chance, random) ?? CriticalStrikePolicy.Roll(chance, random, luck);
         twice = first && second;
         return first || second;
+    }
+
+    // Dual-wield attacks that hit with both weapons at once (Dual Strike, Viper Strike, Cleave, etc.) roll and confirm
+    // critical strikes independently per hand; the combined hit is a critical strike if either hand crits.
+    internal static bool RollDualWieldBothHandsCriticalStrike(Player player, int mainChance, int offChance,
+        out bool twice, IReadOnlyDictionary<uint, int>? own = null, int mainHitChance = 100, int offHitChance = 100,
+        SkillCriticalRoll? skillRoll = null, IReadOnlyDictionary<uint, int>? playerStats = null,
+        bool forced = false, Random? random = null)
+    {
+        twice = false;
+        playerStats ??= CharacterPlayerStats(player);
+        if (CriticalProhibitedBy(playerStats, attack: true, own)) return false;
+        bool always = forced || AlwaysCritical(player, name => name is var key ? playerStats.GetValueOrDefault(key) : 0);
+        random ??= player.CriticalRandom;
+        int luck = skillRoll is null ? CriticalExtraRollsFor(player, playerStats, own) : 0;
+        bool mainCrit = always || mainChance > 0
+            && (skillRoll?.Check(mainChance, random) ?? CriticalStrikePolicy.Roll(mainChance, random, luck));
+        if (mainCrit && GameServer.Core.World.EvasionEntropy.ConfirmsCritical(mainHitChance, player.AttackAccuracyRandom))
+            return true;
+        bool offCrit = always || offChance > 0
+            && (skillRoll?.CheckSecond(offChance, random) ?? CriticalStrikePolicy.Roll(offChance, random, luck));
+        return offCrit && GameServer.Core.World.EvasionEntropy.ConfirmsCritical(offHitChance, player.AttackAccuracyRandom);
     }
 
     static bool BifurcatesSpellCritical(IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int>? own) =>
@@ -184,9 +206,11 @@ public static partial class Game
         get(Stat.AlwaysCrit) != 0 || get(Stat.AlwaysCritWhileHoldingFishingRod) != 0 && HoldingFishingRod(player);
 
     // The chance the panel shows under it: 100% where the hit could crit at all; a 0% base still shows 0 although its
-    // hits crit (wiki Baited Breath). Prohibited chances are already 0.
+    // hits crit (wiki Baited Breath). Global prohibitions (RT/PT/GlobalCannotCrit) always force 0.
     static int DisplayedCriticalChance(Player player, int chance, Func<uint, int> get) =>
-        chance > 0 && AlwaysCritical(player, get) ? 10_000 : chance;
+        get(Stat.GlobalCannotCrit) != 0 || get(Stat.VirtualGlobalCannotCrit) != 0
+        || get(Stat.ResoluteTechnique) != 0 || get(Stat.KeystonePreciseTechnique) != 0
+            ? 0 : chance > 0 && AlwaysCritical(player, get) ? 10_000 : chance;
 
     public static int AttackCriticalMultiplier(Player player, IReadOnlyDictionary<uint, int> playerStats,
         int effect = -1, IReadOnlyDictionary<uint, int>? own = null) =>

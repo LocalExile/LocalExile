@@ -29,6 +29,9 @@ public sealed class EnergyShield
     bool recharging;
     /// <summary>The last recovery rate sent was 0 for a recovery ceiling below the maximum (Ghost Dance, Divine Shield).</summary>
     public bool SentRecoveryCapped { get; set; }
+    /// <summary>True while Energy Shield protects Mana instead of Life (Eldritch Battery without Divine Flesh).
+    /// Damage bypassing ES straight to Life does not interrupt ES recharge while ES protects Mana.</summary>
+    public bool ProtectsMana { get; set; }
     /// <summary>Full or Recharging changed (what stat conditions read).</summary>
     public Action? ConditionsChanged;
     /// <summary>Energy Shield recharge transitioned from inactive to active at the supplied game time.</summary>
@@ -97,11 +100,13 @@ public sealed class EnergyShield
     public int Damage(int amount, bool bypass, double now)
     {
         if (amount <= 0) return 0;
-        Interrupt(now);
+        // Recharge is interrupted by damage to ES or the pool ES protects (Life normally; Mana under Eldritch Battery).
+        if (!bypass || !ProtectsMana) Interrupt(now);
         if (bypass && !Quantities.HasOverrides) return amount;
         uint absorbed = bypass ? 0 : Math.Min(Current, (uint)amount);
         if (Quantities.HasOverrides)
             absorbed = (uint)Math.Clamp(Quantities.Of("es_absorbed_hit", absorbed, AbsorbedInputs, [Current, amount, bypass ? 1 : 0]), 0, Math.Min(Current, (uint)amount));
+        if (bypass && ProtectsMana && absorbed > 0) Interrupt(now);
         Current -= absorbed;
         return amount - (int)absorbed;
     }
@@ -278,6 +283,8 @@ public sealed class EnergyShield
     public void Advance(double from, double to, Func<uint, int> get, bool alive, uint recoveryCeiling)
     {
         if (!alive) { Empty(); return; }
+        ProtectsMana = get(Stat.KeystoneDivineFlesh) == 0
+            && (get(Stat.VirtualEnergyShieldProtectsMana) != 0 || get(Stat.KeystoneEldritchBattery) != 0);
         if (NotDelayed(get)) interruptedAt = double.NegativeInfinity;
         if (to <= from) return;
         int ceilingPct = PetrifiedBlood.RecoveryCeilingPct(get);

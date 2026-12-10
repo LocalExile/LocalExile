@@ -1661,6 +1661,7 @@ public static partial class Game
             CarryCooldownTriggers(player, r.Ticket);
             CarryRage(player, r.Ticket);
             CarryVaalSouls(player, r.Ticket);
+            CarryTemporarySummons(player, r.Ticket);
             player.Retire();
             FlushAreaProgress(player);
             LeechOf(player).Clear(AreaTime(player));
