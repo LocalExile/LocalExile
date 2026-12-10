@@ -140,6 +140,7 @@ public static partial class Game
         string why = "unknown inventory";
         string? missing = null;
         byte row = default;
+        (AccountStash Stash, int Tab)? at = null;
         using (ProjectileMutation(player, advance: false, phase: "gem socket"))
         {
             if (PlayerInventories.Row(s.InventoryId) is byte currentRow)
@@ -187,6 +188,20 @@ public static partial class Game
                     }
                 }
             }
+            else if (StashOf(player) is var open && GemStashTab(player, open, s.InventoryId) is int t)
+            {
+                at = (open, t);
+                done = InStashTab(open, t, s.ItemId, (host, store) =>
+                {
+                    if (open.IsSlottedItemSlot(t, host.X, host.Y))
+                    {
+                        why = "move the item out of its dedicated stash slot before socketing";
+                        return null;
+                    }
+                    return items.SocketInto(host, (int)s.Socket, ShapeOf, items.NewItemId, store, out why);
+                }, out var lost);
+                why = lost ?? why;
+            }
         }
         if (missing is not null)
         {
@@ -202,12 +217,73 @@ public static partial class Game
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
             items.NextRevision(PlayerInventories.Cursor), [before.Id], now is null ? [] : [now]),
             $"0x00bf cursor: remove gem {before.Id}" + (now is null ? "" : $", hold gem {now.Id} from the socket"));
+        if (at is (var stash, var inTab))
+        {
+            // An item in a stash tab is not worn: no equipment or skills change.
+            await SendTabChange(player, stash, inTab, [item.Id], [item], $"0x00bf stash tab {inTab}: item {item.Id} with a gem in socket {s.Socket}");
+            return;
+        }
         await Send(player, InstanceItems.InventoryChange(s.InventoryId, items.NextRevision(row), [item.Id],
             [EnergyBladeItem(player, row, item)]),
             $"0x00bf inventory {s.InventoryId}: item {item.Id} with a gem in socket {s.Socket}");
         if (ItemModStats.EquipmentRows.Contains(row)) await SendEquipment(player, items);
         await GameEvents.RunInventoryChanged(player, row);
     }
+
+    // The stash tab whose items take and give gems (0x30, 0x2f; retail captures: a normal tab, a tab in a folder): the open
+    // stash (StashItemsUsable), a tab the client shows, not a trade or folder tab (our rule). A public tab's items are
+    // the player's to change, as with currency used on them (0x71).
+    static int? GemStashTab(Player player, AccountStash stash, uint inventoryId) =>
+        StashItemsUsable(player) && stash.TabOf(inventoryId) is int tab && stash.IsShownTab(tab)
+        && stash.TabType(tab) is not (StashRules.Trade or StashRules.Folder) ? tab : null;
+
+    // A socket change on item itemId in stash tab `tab`: change gets the item and the store that saves its new copy in
+    // the tab (before the cursor changes); both are saved together. Null with lost set when the item is not (or no
+    // longer) there.
+    static T? InStashTab<T>(AccountStash stash, int tab, uint itemId, Func<InventoryItem, Action<InventoryItem>, T?> change,
+        out string? lost) where T : struct
+    {
+        string? gone = "no such item";
+        T? done = null;
+        try
+        {
+            done = Saves.Atomically(() =>
+            {
+                if (stash.Inventory(tab).Items.FirstOrDefault(i => i.Id == itemId) is not { } host) return null;
+                gone = null;
+                InventoryItem? stored = null;
+                T? changed;
+                try
+                {
+                    changed = change(host, c =>
+                    {
+                        stored = stash.Change(tab, c.Id,
+                                current => ReferenceEquals(current, host.Item) ? c.Item : throw new StashItemGone())
+                            ?? throw new StashItemGone();
+                    });
+                }
+                catch
+                {
+                    if (stored is not null)
+                        stash.Change(tab, stored.Id, current => ReferenceEquals(current, stored.Item) ? host.Item : current);
+                    throw;
+                }
+                if (changed is null && stored is not null)
+                {
+                    stash.Change(tab, stored.Id, current => ReferenceEquals(current, stored.Item) ? host.Item : current);
+                    throw new StashCursorChanged();
+                }
+                return changed;
+            });
+        }
+        catch (StashItemGone) { gone = "the item left the tab"; }
+        catch (StashCursorChanged) { gone = "cursor changed"; }
+        lost = gone;
+        return done;
+    }
+
+    sealed class StashItemGone : Exception;
+    sealed class StashCursorChanged : Exception;
 
     // The gem one level up, or null with the reason it cannot level: the "+" (0x31) answers with the reason and Level Up All
     // (0x32) skips that gem without affecting the others. A locked gem, one at its highest level, and one whose next level's
@@ -429,6 +505,7 @@ public static partial class Game
         IReadOnlyList<PlayerSkillSource> removedSources = [];
         string why = "unknown inventory";
         byte row = default;
+        (AccountStash Stash, int Tab)? at = null;
         using (ProjectileMutation(player, advance: false, phase: "gem unsocket"))
         {
             if (PlayerInventories.Row(s.InventoryId) is byte currentRow)
@@ -455,6 +532,12 @@ public static partial class Game
                     }
                 }
             }
+            else if (StashOf(player) is var open && GemStashTab(player, open, s.InventoryId) is int t)
+            {
+                at = (open, t);
+                done = InStashTab(open, t, s.ItemId, (host, store) => items.UnsocketFrom(host, (int)s.Socket, items.NewItemId, store, out why), out var lost);
+                why = lost ?? why;
+            }
         }
         if (done is not { } result)
         {
@@ -462,6 +545,14 @@ public static partial class Game
             return;
         }
         var (item, held) = result;
+        if (at is (var stash, var inTab))
+        {
+            // Retail answers an item in a stash tab with the cursor first, then the tab.
+            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
+                items.NextRevision(PlayerInventories.Cursor), [], [held]), $"0x00bf cursor: hold gem {held.Id}");
+            await SendTabChange(player, stash, inTab, [item.Id], [item], $"0x00bf stash tab {inTab}: item {item.Id} without the gem in socket {s.Socket}");
+            return;
+        }
         await Send(player, InstanceItems.InventoryChange(s.InventoryId, items.NextRevision(row), [item.Id],
             [EnergyBladeItem(player, row, item)]),
             $"0x00bf inventory {s.InventoryId}: item {item.Id} without the gem in socket {s.Socket}");

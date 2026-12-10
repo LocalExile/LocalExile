@@ -554,7 +554,9 @@ public static partial class Game
                 }
                 string flag = rule.Monster is { } monster ? Quests.InstanceFlag("door-kill:" + monster)
                     : Quests.InstanceFlag($"door:{rule.Type}:{at.X},{at.Y}");
-                var obj = new Quests.ObjectRule(rule.Area, rule.Type, flag) { OpensOnUse = rule.Monster is null, GoneWhenTransitioned = true };
+                // A door that opens in place stays, open, after its flag (created transitioned on a later entry).
+                var obj = new Quests.ObjectRule(rule.Area, rule.Type, flag)
+                    { OpensOnUse = rule.Monster is null, GoneWhenTransitioned = !QuestObjectTypes.OpensInPlace(rule.Type) };
                 doors.Add((obj, new(rule.Area, rule.Type, info.Size, flag), at));
             }
         }

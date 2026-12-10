@@ -133,5 +133,6 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Tattoos: 91 rows work in the client and 7 are partial (the seven Forbidden ascendancy tattoos, whose client use
   flow is untraced); two are inert. Replace, tattoo persistence across refund/reallocate and the 50-tattoo cap are
   client-verified (the 51st tattoo is refused). The vendor recipe works (three same-tribe tattoos for one weighted
-  random tattoo of that tribe; not live-checked).
+  random tattoo of that tribe; the weights are not live-checked). The offer shows "A random <tribe> Tattoo" and the
+  tattoo is drawn on accept (live 2026-12-09).
   Docs: [tattoos](../docs/game/tattoos.md).

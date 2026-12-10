@@ -419,11 +419,14 @@ nothing about which in-area gate leads to which arrival (the Warden's Quarters, 
    point. In the game that is a portal or an NPC's boat that appears there (the way to Highgate after Malachai,
    Weylam's boat at The Beacon and the Brine King's Reef, the ways to Oriath from the Act 9 and Act 10 bosses), or a
    town's exit no tile marks (Karui Shores' camp.arm "entrance1" to Oriath, as the atlas's point-only exits). A quest
-   gate on the destination still applies (`Quests.FlagToEnter`).
+   gate on the destination still applies (`Quests.FlagToEnter`). Not for an arrival-only point
+   (`AreaTransitionCatalog.ArrivalOnly`): The Slave Pens' `entrance1` to The Ascent is where The Ascent's Resonator
+   portal lands, and The Aqueduct's `entrance1` to The Upper Sceptre of God where its one-way drop lands; poewiki says
+   neither can be travelled back, so they get no exit.
 7. Delve's mine entrance and exit lead to areas no graph node names (`TryDelveEntrance`: Delve_Hub's
    `foothills_DelveEntrance01` into the mine, the mine's exit back to the hub).
-8. Arrivals: next to the exit back; through a one-way entrance, at that disabled entrance's point
-   (`AreaTransitionCatalog.EntrancePoint`, `AreaLayout.EntranceFrom`).
+8. Arrivals: next to the exit back; at an arrival-only point (6.), on that point; through a one-way entrance, at that
+   disabled entrance's point (`AreaTransitionCatalog.EntrancePoint`, `AreaLayout.EntranceFrom`).
 9. Quest rules ([12](12-quests.md) §5): every exit keeps its tile object's own type (`AreaTransitionObject.SourceType`),
    which `On.Exists` shows or hides by flag. Two exits of one tile record that swap by a flag lead to their own version
    of the area (`On.Exists` with `to`: the Chamber of Innocence's InnocenceToCourts / InnocenceToDestroyedCourts), and

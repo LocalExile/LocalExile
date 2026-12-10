@@ -351,15 +351,20 @@ Mercenaries' 0x285 marks are such calls (`0x61ad` = `merc_enemyinspect_dialogue`
 
 - **Sell**: S→C 0xb8 (write `0x141d6e350`): u32 BE other party (0 = NPC sale → VendorSell, UI +0x7c8), u32 BE your offer,
   u32 BE their offer (both manager-1 inventories, grids `0x1403179d0` / `0x140c5e410`), u8 flags, wstr name, u32 BE
-  NPCs row, u16, u32 BE TradeWindowVisuals row, u16 (+0x54, shown as an error text when set), u16. The offer grids
+  NPCs row, u16, u32 BE TradeWindowVisuals row, u16 (+0x54), u16 (+0x56): BackendErrors ids (1-based) that
+  `0x140c372c0` shows, +0x54 on your side, else +0x56 on the other side's, each with Accept disabled (the vendor's
+  offer over 60 entries: +0x56 = 95, retail 3.30; 24-vendor-recipes.md). The offer grids
   must use an Inventories.dat row that accepts items (row 83 refused every drop; row 0 now). C→S 0xb1 (u32, u8): Cancel
   sent u8 0; Accept assumed u8 1. S→C 0xb9 (u32, u8 accepted) closes the window. The NPC offer is calculated by VendorRecipes from the complete ingredient set; see 24-vendor-recipes.md.
 - **0xb8 flags** (struct +0x50): bit 0 (0x01) = the active trade: the UI state's listener `0x140d60630` keeps the first
   u32 (struct +0x08, the other party; 0 for an NPC sale) at +0x984 and sets +0x988 = 1. Ctrl + click on an inventory item
   (`0x14030e970`, from the grid click handler `0x1402de150` through the grid's vtable +0x4d0) sends 0xb2 only when that
   is set (branch at `0x14030ea6d`); without it the click runs through the other panels' checks and sends nothing. S→C
-  0xb9 with the same id clears it (`0x140d60600`). Bit 4 (0x10) drops the "Mouse over each item to enable accept" rule
-  (`0x140c372c0`). The Gateway sends 0x11.
+  0xb9 with the same id clears it (`0x140d60600`). Bit 4 (0x10): the other side's offer fits the inventory. Without
+  it and with no error id the status (`0x140c372c0`) shows ClientStrings TradeNoSpace "Not enough space to accept this
+  trade" (string id 834 = row 833 + 1) with Accept disabled; with it, the "Mouse over each item" check (835) comes
+  next. Retail 3.30 vendor sale sends 0x19 when the offer fits and 0x09 when it does not (capture-20261209-215736
+  part 2). The Gateway sends 0x11, or 0x01 when the offer does not fit or passes 60 entries.
 - **C→S 0xb2** (16 bytes, write `0x141f9c570`): an item into "Your Offer": u32 BE source inventory (13 = cursor),
   u32 BE item id, u16, u8 x, u8 y, u16 (changes per request). Ctrl + click sends the item's own inventory with
   x = y = 0xff (`0x14216d010`): the Gateway puts it in the offer's first free cell, scanned like a pickup into the

@@ -165,7 +165,9 @@ static partial class Game
 
     static (int? DeathEpoch, bool EsSpent) ApplyEssenceDrainLossLocked(Player player, double amount)
     {
-        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || HardcoreProgressBlocked(player)) return (null, false);
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.Immune
+            || HardcoreProgressBlocked(player))
+            return (null, false);
         var loss = EssenceDrainLosses.GetOrCreateValue(player);
         double total = loss.Fraction + amount;
         double whole = Math.Floor(total);

@@ -27,12 +27,23 @@ sealed partial class VendorRecipes
     readonly Dictionary<int, (ItemCatalog.BaseType Type, int Variant, ItemCatalog.GemType Gem)> _hungryLoopGems = [];
     readonly ItemCatalog.BaseType? _hiddenItem;
     readonly ushort _randomScarabText;
+    readonly ushort _randomCatalystText;
+    readonly ushort[] _randomTattooTexts;
 
     /// <summary>ContentData key of a "A random Scarab" offer placeholder: the scarab ids it cannot become ('|'-joined, the
     /// three-scarab recipe's inputs). The scarab is drawn when the sale is accepted (<see cref="Reveal"/>).</summary>
     internal const string RandomScarabKey = "Vendors/RandomScarab";
+    /// <summary>ContentData key of a "A random Catalyst" placeholder: the type hash (decimal) of the three catalysts sold,
+    /// which it cannot become.</summary>
+    internal const string RandomCatalystKey = "Vendors/RandomCatalyst";
+    /// <summary>ContentData key of a "A random &lt;tribe&gt; Tattoo" placeholder: the tribe (0 Ngamahu .. 9 Valako).</summary>
+    internal const string RandomTattooKey = "Vendors/RandomTattoo";
+    // ClientStrings HiddenItemTattoo<tribe>, in the tribe order of PassiveSkillTattoos.Tribe (TattooCatalogue.VendorPools).
+    static readonly string[] TattooTribes = ["Ngamahu", "Kitava", "Tukohama", "Rongokurai", "Tasalio", "Arohongui", "Ramako", "Hinekora", "Tawhoa", "Valako"];
 
-    internal static bool IsRandomScarab(Item item) => item.ContentData?.ContainsKey(RandomScarabKey) == true;
+    /// <summary>A random recipe output shown as a placeholder ("A random Scarab / Catalyst / &lt;tribe&gt; Tattoo").</summary>
+    internal static bool IsPlaceholder(Item item) => item.ContentData is { } data
+        && (data.ContainsKey(RandomScarabKey) || data.ContainsKey(RandomCatalystKey) || data.ContainsKey(RandomTattooKey));
 
     public VendorRecipes(ItemCatalog catalog, string folder = "data") : this(catalog, folder, null, null) { }
 
@@ -109,10 +120,13 @@ sealed partial class VendorRecipes
         // The vendor window shows a random scarab as the client's "Hidden Item" with the text "A random Scarab".
         _hiddenItem = Exact("Metadata/Items/MicrotransactionCurrency/HiddenItem1x1");
         // The Imprint sends the row + 1 (0 = no text): the row itself showed the one before it, "A random Map" (live).
-        _randomScarabText = ClientTables.TableOrNull("ClientStrings")?.First("Id", "HiddenItemScarab") is { } text
-            ? (ushort)(text.Index + 1) : (ushort)0;
+        _randomScarabText = HiddenText("HiddenItemScarab");
+        _randomCatalystText = HiddenText("HiddenItemCatalyst");
+        _randomTattooTexts = [.. TattooTribes.Select(tribe => HiddenText("HiddenItemTattoo" + tribe))];
 
         IReadOnlyList<ClientRow> Read(string name) => ClientTables.TableOrNull(name) ?? (IReadOnlyList<ClientRow>)[];
+        static ushort HiddenText(string id) =>
+            ClientTables.TableOrNull("ClientStrings")?.First("Id", id) is { } text ? (ushort)(text.Index + 1) : (ushort)0;
     }
 
     void ScarabRecipes(List<Ingredient> pool, List<Item> rewards, List<string> recipes, Random rng)
@@ -158,38 +172,69 @@ sealed partial class VendorRecipes
     /// <summary>The offer shows a random scarab, not the one drawn for the quote (poewiki, 3.13.0: recipe outputs stay hidden
     /// until the trade is complete); <paramref name="drawn"/> only when the client data has no placeholder.</summary>
     Item RandomScarab(Item drawn, IEnumerable<string> excluded) =>
-        _hiddenItem is null || _randomScarabText == 0 ? drawn : ItemCatalog.Create(_hiddenItem) with
+        Hidden(_randomScarabText, RandomScarabKey, string.Join('|', excluded)) ?? drawn;
+
+    /// <summary>The client's Hidden Item with a ClientStrings text ("A random Catalyst"), its draw recorded under
+    /// <paramref name="key"/>; null when the client data has no placeholder or text (the drawn output is shown then).</summary>
+    Item? Hidden(ushort text, string key, string value) =>
+        _hiddenItem is null || text == 0 ? null : ItemCatalog.Create(_hiddenItem) with
         {
-            ImprintText = _randomScarabText,
-            ContentData = new Dictionary<string, string> { [RandomScarabKey] = string.Join('|', excluded) },
+            ImprintText = text,
+            ContentData = new Dictionary<string, string> { [key] = value },
         };
 
-    /// <summary>The rewards paid at acceptance: each random scarab placeholder becomes a scarab drawn now, other than the
-    /// ids it records, stacked by type. Throws when the pool gives none (it gave one for the quote).</summary>
+    /// <summary>The rewards paid at acceptance: each random placeholder (scarab, catalyst, tattoo) becomes an item drawn
+    /// now from its recipe's pool, stacked by type. Throws when the pool gives none (it gave one for the quote).</summary>
     public IReadOnlyList<Item> Reveal(IReadOnlyList<Item> rewards, Random rng)
     {
         var paid = new List<Item>(rewards.Count);
         var drawn = new Dictionary<uint, int>();
         foreach (var reward in rewards)
         {
-            if (reward.ContentData?.GetValueOrDefault(RandomScarabKey) is not { } ids) { paid.Add(reward); continue; }
-            var excluded = new DropWeights();
-            foreach (string id in ids.Split('|', StringSplitOptions.RemoveEmptyEntries)) excluded.Items[id] = 0;
-            var scarab = _scarabDrops.Scarab(rng, level: 0, mods: null, factors: excluded)
-                ?? throw new InvalidOperationException("The vendor has no scarab to give. Review the vendor's offer again.");
-            drawn[scarab.Item.TypeHash] = drawn.GetValueOrDefault(scarab.Item.TypeHash) + 1;
+            if (Draw(reward, rng) is not uint hash) { paid.Add(reward); continue; }
+            drawn[hash] = drawn.GetValueOrDefault(hash) + 1;
         }
         foreach (var (hash, count) in drawn.OrderBy(p => p.Key))
         {
             var type = _catalog.ByHash(hash)!;
             for (int left = count; left > 0;)
             {
-                int n = Math.Min(left, type.MaxStack); left -= n;
+                int n = Math.Min(left, Math.Max(1, (int)type.MaxStack)); left -= n;
                 paid.Add(ItemCatalog.Create(type) with { StackSize = (ushort)n });
             }
         }
         return paid;
     }
+
+    /// <summary>The type a placeholder becomes, drawn now as its recipe draws it; null for an item that is no placeholder.</summary>
+    uint? Draw(Item reward, Random rng)
+    {
+        const string Gone = "The vendor has no {0} to give. Review the vendor's offer again.";
+        if (reward.ContentData is not { } data) return null;
+        if (data.GetValueOrDefault(RandomScarabKey) is { } ids)
+        {
+            var excluded = new DropWeights();
+            foreach (string id in ids.Split('|', StringSplitOptions.RemoveEmptyEntries)) excluded.Items[id] = 0;
+            return (_scarabDrops.Scarab(rng, level: 0, mods: null, factors: excluded)
+                ?? throw new InvalidOperationException(string.Format(Gone, "scarab"))).Item.TypeHash;
+        }
+        if (data.GetValueOrDefault(RandomCatalystKey) is { } sold)
+        {
+            var outputs = CatalystOutputs(uint.Parse(sold, System.Globalization.CultureInfo.InvariantCulture));
+            return outputs.Length > 0 ? outputs[rng.Next(outputs.Length)].Hash : throw new InvalidOperationException(string.Format(Gone, "catalyst"));
+        }
+        if (data.GetValueOrDefault(RandomTattooKey) is { } tribe)
+            return TattooCatalogue.VendorTattoo(int.Parse(tribe, System.Globalization.CultureInfo.InvariantCulture), rng) is { } name
+                && TattooCatalogue.Create(_catalog, name) is { } tattoo
+                ? tattoo.TypeHash : throw new InvalidOperationException(string.Format(Gone, "tattoo"));
+        return null;
+    }
+
+    /// <summary>The catalysts three of <paramref name="sold"/> can become: any other one except Sinistral and Dextral
+    /// (poewiki Catalyst vendor recipe; Tainted is no quality catalyst here, so never in <see cref="_catalysts"/>).</summary>
+    ItemCatalog.BaseType[] CatalystOutputs(uint sold) =>
+        [.. _catalysts.Where(t => t.Hash != sold && !t.Id.EndsWith("QualityPrefix", StringComparison.Ordinal)
+            && !t.Id.EndsWith("QualitySuffix", StringComparison.Ordinal))];
 
     ItemCatalog.BaseType? Exact(string idOrName) =>
         _byId.TryGetValue(idOrName, out var byId) ? byId : _byName.GetValueOrDefault(idOrName);
@@ -489,11 +534,14 @@ sealed partial class VendorRecipes
             {
                 var stacks = pool.Where(i => i.Left > 0 && i.Item.TypeHash == catalyst.Hash).ToList();
                 int exchanges = stacks.Sum(i => i.Left) / 3;
-                if (exchanges == 0) continue;
+                var outputs = CatalystOutputs(catalyst.Hash);
+                if (exchanges == 0 || outputs.Length == 0) continue;
                 SpendStacks(stacks, exchanges * 3);
-                var outputs = _catalysts.Where(t => t.Hash != catalyst.Hash).ToArray();
                 for (int n = 0; n < exchanges; n++)
                 {
+                    // Shown as "A random Catalyst" and drawn on accept (Reveal), as the scarab recipes.
+                    if (Hidden(_randomCatalystText, RandomCatalystKey, catalyst.Hash.ToString(System.Globalization.CultureInfo.InvariantCulture)) is { } hidden)
+                    { rewards.Add(hidden); continue; }
                     var output = outputs[rng.Next(outputs.Length)];
                     currency[output.Hash] = currency.GetValueOrDefault(output.Hash) + 1;
                 }
@@ -518,7 +566,9 @@ sealed partial class VendorRecipes
                 recipes.Add("three tattoos of one tribe");
                 if (TattooCatalogue.VendorTattoo(group.Key, rng) is { } name
                     && TattooCatalogue.Create(_catalog, name) is { } tattoo)
-                    rewards.Add(tattoo);
+                    // Shown as "A random <tribe> Tattoo" and drawn again on accept (Reveal).
+                    rewards.Add(Hidden(_randomTattooTexts[group.Key], RandomTattooKey,
+                        group.Key.ToString(System.Globalization.CultureInfo.InvariantCulture)) ?? tattoo);
             }
             // Currency remainders are returned, not silently sold (like the essence block above).
             foreach (var entry in entries.Where(i => i.Left > 0))

@@ -64,6 +64,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Arrival points: entering through an exit (or `/goto`) puts the player next to the exit back;
   The Twilight Strand → Lioneye's Watch arrives at the town's `entrance1`; in a generated layout a one-way entrance
   arrives at its "entranceNdisabled" point (The Flooded Depths → The Submerged Passage's Depths return);
+  The Ascent → The Slave Pens and The Upper Sceptre of God → The Aqueduct arrive at the `entrance1` point, with no exit
+  back there (poewiki);
   Resurrect at Checkpoint revives outside the last entered intra-area boss room/arena (or at the last exterior gate
   arrival), else next to the area's waypoint once the character has activated it, else at the area arrival point; in a map
   it leaves the map for the map device's area it was entered from, as the official servers do (3.30.0b; #1002).
@@ -199,7 +201,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Multi-client world joining and pickup boundaries remain covered by automated checks.
   See [league modes](../docs/game/league-modes.md).
 - Portals and instance choice: town portals stay open from area to town and are consumed when taken back from town
-  (shared in town only with party members, non-SSF); map guests return to the run owner's hideout; guild hideouts share
+  (shared in town only with party members, non-SSF) and stand on the town's portal spots (its rooms' `TownPortal`
+  lines, the first one no party member holds; retail capture: the first one in ten towns, parties and Oriath
+  ESTIMATED), and the player arrives on that cell; map guests return to the run owner's hideout; guild hideouts share
   the leader's instance with the `GuildHideout` wire flag; the instance chooser lists and admits only your own and your
   party's instances; Labyrinth and Delve refuse Portal Scrolls and "Resurrect at Checkpoint".
   Code: `PortalsFeature.cs`, `GuildFeature.cs`, `InstanceRegistry.cs`, `Player.cs`, `DelveModule.cs`.

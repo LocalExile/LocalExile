@@ -14,7 +14,7 @@ public static partial class Game
     static void ApplyEqualisingHitLocked(Player player, SpawnedMonster source)
     {
         int percent = EqualisingPercent(player, source);
-        if (percent == 0 || player.PlayerLife == 0) return;
+        if (percent == 0 || player.PlayerLife == 0 || player.Immune) return;
         player.PlayerLife -= HitResourceLoss(player.PlayerLife, player.PlayerMaxLife, percent);
         player.PlayerMana -= HitResourceLoss(player.PlayerMana, player.Pools.Mana, percent);
         player.EnergyShield.Spend(HitResourceLoss(player.EnergyShield.Current, player.EnergyShield.Maximum, percent));
@@ -28,7 +28,7 @@ public static partial class Game
 
     static void ApplyCurrentResourceLossOnHitLocked(Player player, SpawnedMonster source)
     {
-        if (player.PlayerLife == 0) return;
+        if (player.PlayerLife == 0 || player.Immune) return;
         int manaPercent = Math.Clamp(source.Effects[Stat.RemovePctOfCurrentManaOnHit], 0, 100);
         int shieldPercent = Math.Clamp(source.Effects[Stat.RemovePctOfCurrentEnergyShieldOnHit], 0, 100);
         uint mana = player.PlayerMana, shield = player.EnergyShield.Current;

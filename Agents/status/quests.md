@@ -138,7 +138,8 @@ Part of [Status](../Status.md); what to build next in this area is in
    (75/50/25% life gates, flood, tide, storm, defensive stance, minions and boss life bar): all three floods,
    tide buff entry/exit, combat and the post-kill Act 7 transition were verified live 2026-11-06.
    A party member can finish while the instance host stays at the entrance or dies; late joins retain valid packets.
-  The Belly side door and the four arena entrances open (the doors go when used or their guardian dies). Malachai's
+  The Belly side doors and the wall to The Harvest open in place with their animation and stay open (when used, after
+  Piety's talk); the four arena doors go when their guardian dies. Malachai's
   first form retreats at 70% life. His second form starts at 92% in the next arena, and his portal returns to Highgate.
   The Ossuary `PurityBox` triggers a skeleton ambush and its lever opens the passage after the Sign is taken.
   Control Blocks spawns `DestroyedOriathObstructions` after `a5q4-KilledBoss`.
