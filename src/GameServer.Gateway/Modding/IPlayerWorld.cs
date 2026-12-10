@@ -278,6 +278,7 @@ public interface IItemCrafting
     /// <summary>Adds a mod with this tag, within the limits.</summary>
     Item? AddTaggedAffix(Item item, (int Prefix, int Suffix) max, Random rng, string tag);
 
-    /// <summary>Turns one random explicit mod whose <c>ModType</c> is a key of the map into the nearest-level mod of the value's type.</summary>
+    /// <summary>Turns one random explicit mod whose <c>ModType</c> is a key of the map into the nearest-level mod of the
+    /// value's type; fractured mods and a side a metamod locks are not candidates.</summary>
     Item? ConvertMod(Item item, IReadOnlyDictionary<string, string> map, Random rng);
 }

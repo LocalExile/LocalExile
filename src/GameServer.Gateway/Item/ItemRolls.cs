@@ -699,9 +699,10 @@ public sealed class ItemRolls
 
     /// <summary>A Harvest "more/less likely to receive the same modifier types" reforge. <paramref name="percent"/> is the
     /// client parameter (900 = ten times the chance of a tag the item already has, -90 = a tenth); a local, documented
-    /// weighting of the ordinary pool, not an official probability.</summary>
+    /// weighting of the ordinary pool, not an official probability. Metamods apply, as for any Harvest reforge: a locked
+    /// side stays and "Cannot Roll" filters the pool when its craft survives (poewiki Metamod).</summary>
     public Item? RollAffinity(Item item, ItemRarity rarity, Random rng, int percent) =>
-        rarity == ItemRarity.Rare ? RollCore(item, rarity, rng, null, null, null, false, null, percent) : null;
+        rarity == ItemRarity.Rare ? RollCore(item, rarity, rng, null, null, null, true, null, percent) : null;
 
     /// <summary>The same as <see cref="Roll(Item, ItemRarity, Random, ValueTuple{int, int}?, ModCatalog.Mod?, int?, bool)"/>,
     /// with only the affixes <paramref name="allow"/> admits (a narrower pool, such as the better tiers of each).</summary>

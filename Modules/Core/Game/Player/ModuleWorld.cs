@@ -412,9 +412,10 @@ public sealed class ModuleItemCrafting : IItemCrafting
     {
         // A unique's explicits are its own rolls, not pool affixes: the bench refuses uniques and unmodifiable items.
         if (item.Rarity == ItemRarity.Unique || !rolls.Modifiable(item)) return null;
-        var fractured = item.FracturedIndexes();
+        // Fractured mods and a side locked by "Prefixes/Suffixes Cannot Be Changed" stay (poewiki Metamod).
+        var rules = new MetacraftRules(item, catalog.Mods);
         var candidates = Enumerable.Range(0, item.Mods.Count).Where(i => item.Mods[i].Section == ModSection.Explicit
-            && !fractured.Contains(i) && catalog.Mods.ByHash(item.Mods[i].Hash) is { } mod && map.ContainsKey(mod.ModType)).ToList();
+            && !rules.Protected(i) && catalog.Mods.ByHash(item.Mods[i].Hash) is { } mod && map.ContainsKey(mod.ModType)).ToList();
         if (candidates.Count == 0) return null;
         int at = candidates[rng.Next(candidates.Count)];
         var source = catalog.Mods.ByHash(item.Mods[at].Hash)!;

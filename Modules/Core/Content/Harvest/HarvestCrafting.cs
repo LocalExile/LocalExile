@@ -231,11 +231,12 @@ public sealed class HarvestCrafting
     static bool IsHarvestItemCraftBase(ItemCatalog.BaseType type) =>
         type.ModDomain is 1 or 10 or 13 or 21 && !string.Equals(type.Class, "HiddenItem", StringComparison.OrdinalIgnoreCase);
 
+    // "Harvest crafts will obey metamods" (poewiki Harvest crafting, Metamod): a reforge, augment or conversion keeps
+    // a locked side and rolls under "Cannot Roll Attack/Caster Modifiers"; it is not refused for having one.
     Item? ApplyItemCraft(Recipe recipe, Item item, Random rng)
     {
         if (ItemModStats.IsLockedByCorruption(item, _catalog.Mods) || item.Mirrored || !item.Identified || item.Rarity == ItemRarity.Unique ||
-            HasSocketedGems(item) || !_items.Modifiable(item)
-            || recipe.Operation != Operation.ReforgeTag && _items.HasExplicitStat(item, Metamods))
+            HasSocketedGems(item) || !_items.Modifiable(item))
             return null;
         if (_catalog.ByHash(item.TypeHash) is not { } type || !IsHarvestItemCraftBase(type))
             return null;
