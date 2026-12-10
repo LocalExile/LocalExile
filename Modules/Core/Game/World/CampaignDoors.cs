@@ -138,7 +138,7 @@ public static class CampaignDoors
             foreach (var rec in level.Records)
                 foreach (var r in rec.Rooms)
                 {
-                    if (!r.Room.Doodads.Any(d => d.Type is LabyrinthTrials.Plaque or LabyrinthTrials.IntroDoor
+                    if (!r.Room.Doodads.Any(d => LabyrinthTrials.IsPlaque(d.Type) || d.Type == LabyrinthTrials.IntroDoor
                         || d.Type.StartsWith("Metadata/Terrain/Labyrinth/", StringComparison.OrdinalIgnoreCase)
                         || LabyrinthTrials.Handles(d.Type) && d.Type != LabyrinthTrials.BarDoor))
                         continue;
@@ -149,7 +149,7 @@ public static class CampaignDoors
                 trialPoints.Add((o.X, o.Y));
             foreach (var o in level.RoomObjects)
                 if (o.Type.StartsWith("Metadata/Terrain/Labyrinth/", StringComparison.OrdinalIgnoreCase)
-                    || o.Type is LabyrinthTrials.Plaque or LabyrinthTrials.IntroDoor)
+                    || LabyrinthTrials.IsPlaque(o.Type) || o.Type == LabyrinthTrials.IntroDoor)
                     trialPoints.Add((o.X, o.Y));
         }
 

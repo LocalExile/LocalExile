@@ -74,6 +74,12 @@ public sealed class MonsterIgnites
         public static Settings From(IEnumerable<(uint Stat, int Value)> rows, string hand, Func<uint, int> get) =>
             From(rows, hand, get, 0);
 
+        static readonly string[] DpsFromMinInputs = ["per_minute", "faster"];
+        static readonly string[] ChanceInputs = ["raw_chance"];
+        static readonly string[] BaseDurInputs = ["base_seconds", "increased"];
+        static readonly string[] EffSecInputs = ["base_sec", "faster", "dur_mult"];
+        static readonly string[] StacksInputs = ["extra"];
+
         public static Settings From(IEnumerable<(uint Stat, int Value)> rows, string hand, Func<uint, int> get,
             int additionalDurationPct)
         {
@@ -82,23 +88,38 @@ public sealed class MonsterIgnites
             bool attackHand = hand is "main_hand" or "off_hand";
             double faster = Faster(get, attackHand);
             if (faster <= 0) return None;
-            double Row(string bound, string kind) =>
-                r.GetValueOrDefault(Stat.Of($"{bound}_ignite_damage_to_deal_per_minute_from_{kind}_{hand}_damage")) / 60.0 * faster;
+            double Row(string bound, string kind)
+            {
+                int perMin = r.GetValueOrDefault(Stat.Of($"{bound}_ignite_damage_to_deal_per_minute_from_{kind}_{hand}_damage"));
+                double code = perMin / 60.0 * faster;
+                return !Quantities.HasOverrides ? code : Quantities.OfDouble("ignite_dps_from_per_minute", code, DpsFromMinInputs, [perMin, faster]);
+            }
             // Shaper of Flames: "Hits always Ignite" (always_ignite). Attack and weapon tincture ignite stats apply to weapon hands only.
             bool tinctureWeapon = attackHand && get(Stat.TinctureApplied) != 0;
-            long chance = (long)get(Stat.BaseChanceToIgnitePct) + get(Stat.ChanceToFreezeShockIgnitePct)
+            long rawChance = (long)get(Stat.BaseChanceToIgnitePct) + get(Stat.ChanceToFreezeShockIgnitePct)
                 + (attackHand ? get(Stat.AttackIgniteChancePct) : 0)
                 + (tinctureWeapon ? get(Stat.ChanceToIgnitePctWithTincturedWeapons) : 0)
-                + (get(Stat.AlwaysIgnite) != 0 ? 100 : 0);
-            double seconds = Ailments.IgniteDurationSeconds
-                * Math.Max(0, 1 + ((double)get(Stat.IgniteDurationPlusPct) + get(Stat.BaseAllAilmentDurationPlusPct) + additionalDurationPct
-                    + (tinctureWeapon ? get(Stat.ElementalAilmentDurationPlusPctWithTincturedWeapons) : 0)) / 100) / faster
-                * DurationMultiplier(get);
-            return new((int)Math.Clamp(chance, 0, 100), Row("minimum", "non_critical"), Row("maximum", "non_critical"),
+                + (get(Stat.AlwaysIgnite) != 0 || attackHand && get(Stat.LocalHitsAlwaysInflictElementalAilments) != 0 ? 100 : 0);
+            int chance = (int)Math.Clamp(rawChance, 0, 100);
+            double durInc = (double)get(Stat.IgniteDurationPlusPct) + get(Stat.BaseAllAilmentDurationPlusPct) + additionalDurationPct
+                + (tinctureWeapon ? get(Stat.ElementalAilmentDurationPlusPctWithTincturedWeapons) : 0);
+            double baseSec = Ailments.IgniteDurationSeconds * Math.Max(0, 1 + durInc / 100);
+            double durMult = DurationMultiplier(get);
+            double seconds = baseSec / faster * durMult;
+            int extraStacks = get(Stat.NumberOfAdditionalIgnitesAllowed);
+            int stacks = (int)Math.Clamp(1L + extraStacks, 1, int.MaxValue);
+            if (Quantities.HasOverrides)
+            {
+                chance = (int)Math.Clamp(Quantities.Of("ignite_chance_clamped", chance, ChanceInputs, [rawChance]), 0, 100);
+                baseSec = Quantities.OfDouble("ignite_base_duration_seconds", baseSec, BaseDurInputs, [Ailments.IgniteDurationSeconds, durInc]);
+                seconds = Quantities.OfDouble("ignite_effective_seconds", baseSec / faster * durMult, EffSecInputs, [baseSec, faster, durMult]);
+                stacks = (int)Math.Clamp(Quantities.Of("ignite_stacks_allowed", stacks, StacksInputs, [extraStacks]), 1, int.MaxValue);
+            }
+            return new(chance, Row("minimum", "non_critical"), Row("maximum", "non_critical"),
                 Row("minimum", "critical"), Row("maximum", "critical"), seconds,
-                Stacks: (int)Math.Clamp(1L + get(Stat.NumberOfAdditionalIgnitesAllowed), 1, int.MaxValue),
+                Stacks: stacks,
                 FireExposure: get(Stat.IgnitesApplyFireResistancePlus),
-                AllDamage: get(Stat.AllDamageCanIgnite) != 0 || tinctureWeapon && get(Stat.AllDamageWithTincturedWeaponsCanIgnite) != 0,
+                AllDamage: MonsterElementalAilments.AllDamageCan("ignite", get) || tinctureWeapon && get(Stat.AllDamageWithTincturedWeaponsCanIgnite) != 0,
                 NeverFromCrit: get(Stat.KeystoneElementalOverload) != 0,
                 OnlyFromCrit: get(Stat.KeystoneAilmentCrit) != 0)
             {
@@ -111,22 +132,38 @@ public sealed class MonsterIgnites
         }
     }
 
+    static readonly string[] FasterInputs = ["faster"];
+    static readonly string[] SelfMinusInputs = ["self_minus"];
+    static readonly string[] MoreDurInputs = ["more_duration"];
+
     /// <summary>The "deal damage faster" factor of the attacker's ignites (1 without one).</summary>
     public static double Faster(Func<uint, int> get) => Faster(get, attack: false);
 
-    static double Faster(Func<uint, int> get, bool attack) =>
-        Math.Max(0, 1 + ((double)get(Stat.FasterBurnPct) + get(Stat.DamagingAilmentsDealDamagePlusPctFaster)
-            + (attack ? get(Stat.FasterBurnFromAttacksPct) : 0)) / 100.0);
+    static double Faster(Func<uint, int> get, bool attack)
+    {
+        double faster = (double)get(Stat.FasterBurnPct) + get(Stat.DamagingAilmentsDealDamagePlusPctFaster)
+            + (attack ? get(Stat.FasterBurnFromAttacksPct) : 0);
+        double code = Math.Max(0, 1 + faster / 100.0);
+        return !Quantities.HasOverrides ? code : Quantities.OfDouble("ignite_faster_multiplier", code, FasterInputs, [faster]);
+    }
 
     /// <summary>The target's base_self_ignite_duration_-% (Fire and Ignite Resistant) on an ignite's duration.</summary>
-    public static double SelfDuration(Func<uint, int> target) =>
-        Math.Max(0, 1 - target(Stat.BaseSelfIgniteDurationMinusPct) / 100.0);
+    public static double SelfDuration(Func<uint, int> target)
+    {
+        int selfMinus = target(Stat.BaseSelfIgniteDurationMinusPct);
+        double code = Math.Max(0, 1 - selfMinus / 100.0);
+        return !Quantities.HasOverrides ? code : Quantities.OfDouble("ignite_self_duration_multiplier", code, SelfMinusInputs, [selfMinus]);
+    }
 
     /// <summary>Sadism's "Supported Skills have 70% less Duration" on their damaging ailments
     /// (support_faster_ailments_ailment_duration_+%_final). Its "deal damage faster" stat alone shortens the duration
     /// proportionally and raises the damage per second, so without this the ailment's total damage would not fall.</summary>
-    public static double DurationMultiplier(Func<uint, int> get) =>
-        Math.Max(0, 1 + get(Stat.SupportFasterAilmentsAilmentDurationPlusPctFinal) / 100.0);
+    public static double DurationMultiplier(Func<uint, int> get)
+    {
+        int moreDur = get(Stat.SupportFasterAilmentsAilmentDurationPlusPctFinal);
+        double code = Math.Max(0, 1 + moreDur / 100.0);
+        return !Quantities.HasOverrides ? code : Quantities.OfDouble("ailment_faster_duration_multiplier", code, MoreDurInputs, [moreDur]);
+    }
 
     // Spread: its proliferation radius in cells (0: it does not spread). Proliferated: the copy another monster's
     // spreading ignite puts on this one, set again every AI tick (<see cref="Proliferated"/>).
@@ -249,14 +286,14 @@ public sealed class MonsterIgnites
                 double dps = Effective(ignite);
                 if (dps <= strongest) continue;
                 strongest = dps;
-                spreadOwner = ignite.Proliferated ? ignite.SpreadOwner : null;
+                spreadOwner = ignite.Proliferated || ignite.Spread == 0 ? ignite.SpreadOwner : null;
             }
             return strongest;
         }
         double total = 0;
         foreach (var ignite in live.OrderByDescending(Effective).Take(limit))
         {
-            if (total == 0 && ignite.Proliferated) spreadOwner = ignite.SpreadOwner;
+            if (total == 0 && (ignite.Proliferated || ignite.Spread == 0)) spreadOwner = ignite.SpreadOwner;
             total += Effective(ignite);
         }
         return total;
@@ -426,7 +463,7 @@ public sealed class MonsterIgnites
         var (min, max) = critical ? (settings.CriticalMin, settings.CriticalMax) : (settings.Min, settings.Max);
         perSecond = min + (Math.Max(min, max) - min) * random.NextDouble();
         return Add(now, perSecond, settings.Seconds, settings.Aggravated, settings.Spread, damageTakenPct,
-            settings.Stacks, settings.Loot, spreadOwner, malediction);
+            settings.Stacks, settings.Loot, settings.Spread > 0 ? spreadOwner : null, malediction);
     }
 
     /// <summary>An ignite already worked out (its chance rolled, its damage and duration final). True when added.</summary>
@@ -447,7 +484,10 @@ public sealed class MonsterIgnites
         Add(now, perSecond, seconds, aggravated, spread, damageTakenPct, 1, default, spreadOwner: null, malediction: malediction);
 
     public bool Add(double now, double perSecond, double seconds, KillLootSupport loot) =>
-        Add(now, perSecond, seconds, false, 0, 0, 1, loot);
+        Add(now, perSecond, seconds, loot, spreadOwner: null);
+
+    public bool Add(double now, double perSecond, double seconds, KillLootSupport loot, Player? spreadOwner) =>
+        Add(now, perSecond, seconds, false, 0, 0, 1, loot, spreadOwner, malediction: false);
 
     bool Add(double now, double perSecond, double seconds, bool aggravated, int spread, int damageTakenPct, int concurrentLimit,
         KillLootSupport loot = default, Player? spreadOwner = null, bool malediction = false)
@@ -458,7 +498,7 @@ public sealed class MonsterIgnites
         if (radius > 0) Interlocked.Increment(ref spreadsAdded);
         active.Add(new(now, now + seconds / expiryRate, perSecond, aggravated, radius,
             DamageTakenPct: Math.Max(0, damageTakenPct), ConcurrentLimit: concurrentLimit, Id: ++nextId, Loot: loot,
-            SpreadOwner: radius > 0 ? spreadOwner : null) { Malediction = malediction });
+            SpreadOwner: spreadOwner) { Malediction = malediction });
         hasConcurrentIgnites |= concurrentLimit > 1;
         LastApplied = now;
         return true;

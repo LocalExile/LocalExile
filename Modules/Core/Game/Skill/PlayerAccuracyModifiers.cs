@@ -82,6 +82,10 @@ public static partial class Game
         if (local is not null || UsesShieldAccuracy(SkillsFor(player), effect))
             localDifference = (local?.GetValueOrDefault(Stat.LocalAccuracyRating) ?? 0L)
                 - (MainHandLocalSources(player)?.GetValueOrDefault(Stat.LocalAccuracyRating) ?? 0);
+        // Sword Mastery: "Off Hand Accuracy is equal to Main Hand Accuracy while wielding a Sword".
+        if (local is not null && weapons.DualWield && weapons.Sword
+            && playerStats.GetValueOrDefault(Stat.OffHandAccuracyEqualToMainHandAccuracyWhileWieldingSword) != 0)
+            localDifference = 0;
         return PlayerAccuracyModifiers.Selected(player.Pools, weapons, Own,
             GolemStat(playerStats, Stat.BootsImplicitAccuracyRatingPlusPctFinal), localDifference,
             blind ? PlayerBlindPenalty(player, playerStats) : 0);

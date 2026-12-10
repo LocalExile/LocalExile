@@ -84,6 +84,8 @@ public static partial class Game
         public bool RenewedAura;
         // The values or a condition changed: PlayerStatsUpdated runs after the step.
         public volatile bool Updated;
+        // The last immutable graph.Values proven to contain no positive curse_on_hit_%_* unique hex stats.
+        public volatile IReadOnlyDictionary<uint, int>? NoUniqueCurseOnHitPctFor;
         public Task Publishing = Task.CompletedTask;
         public int Steps, Builds, Published;
         // Game_TRACE=budget: the runs of each step in the window.
@@ -107,7 +109,10 @@ public static partial class Game
         public AreaBuffs.RowChanges? BuffRows;
         public long BuffRowVersion;
         public int WorldRevision;
+        public int EffectRulesRevision;
         public int QuantitiesVersion;
+        public long FxOverlayRevision = -1;
+        public long StatConditionsRevision = -1;
         public long StatsEventRevision = -1;
         public long PlayerStatSourcesEventRevision = -1;
         public long RequirementAttributeRevision = -1;
@@ -345,19 +350,31 @@ public static partial class Game
                 if (times.Any(t => (t.Now?.Invoke() ?? clock) >= t.At)) { frame.Timed.Remove(step); graph.MarkRule((int)step); }
         if (clock >= frame.MovingCheckAt) PlayerStatInputChanged(player, StatInput.Walk);
         var items = ItemsOfUnread(player);
-        // A world reload or quantity formula change can affect granted skills, panel derivations, and kill rolls on identical equipment.
+        // A world reload, mod fx overlay, or quantity formula change can affect granted skills, panel derivations, and kill rolls on identical equipment.
         int worldRevision = GameData.Current.Revision;
+        int effectRevision = EffectRules.Revision;
         int quantitiesVersion = Quantities.Version;
+        long fxOverlayRev = GameData.OverlayRevision;
+        long condRev = StatConditions.TableRevision;
         bool quantitiesChanged = frame.Items is not null && frame.QuantitiesVersion != quantitiesVersion;
+        bool effectsChanged = frame.Items is not null && frame.EffectRulesRevision != effectRevision;
+        bool fxChanged = frame.Items is not null && (frame.FxOverlayRevision != fxOverlayRev || frame.StatConditionsRevision != condRev);
         if (!ReferenceEquals(items, frame.Items) || items.Changes != frame.ItemChanges
-            || frame.WorldRevision != worldRevision || quantitiesChanged)
+            || frame.WorldRevision != worldRevision || effectsChanged || quantitiesChanged || fxChanged)
         {
             if (frame.Items is not null) graph.MarkInput((int)StatInput.Items);
             if (quantitiesChanged)
                 for (int i = 0; i < PlayerSteps.Length; i++) graph.MarkRule(i);
-            // Reconfigure cached effects even when a world rule or quantity override changed while source stats stayed the same.
-            if (frame.WorldRevision != worldRevision || quantitiesChanged) frame.Updated = true;
-            (frame.Items, frame.ItemChanges, frame.WorldRevision, frame.QuantitiesVersion) = (items, items.Changes, worldRevision, quantitiesVersion);
+            else if (effectsChanged || fxChanged)
+            {
+                graph.MarkRule((int)PlayerStatStep.Sources);
+                if (frame.FxOverlayRevision != fxOverlayRev) graph.MarkRule((int)PlayerStatStep.Auras);
+            }
+            // Reconfigure cached effects even when a world rule, overlay, or quantity override changed while source stats stayed the same.
+            if (frame.WorldRevision != worldRevision || effectsChanged || quantitiesChanged || fxChanged) frame.Updated = true;
+            (frame.Items, frame.ItemChanges, frame.WorldRevision, frame.EffectRulesRevision, frame.QuantitiesVersion,
+                frame.FxOverlayRevision, frame.StatConditionsRevision) =
+                (items, items.Changes, worldRevision, effectRevision, quantitiesVersion, fxOverlayRev, condRev);
         }
         long statsRev = GameEvents.Stats.Revision;
         if (frame.StatsEventRevision != statsRev)
@@ -404,6 +421,8 @@ public static partial class Game
             if (statProbe != 0 && graph.RuleRuns != previousRuns)
                 player.Connection.Performance.StatBuild(statProbe);
         }
+        if (built || !frame.ByFrame)
+            frame.NoUniqueCurseOnHitPctFor = HasAnyUniqueCurseOnHitPct(graph.Values) ? null : graph.Values;
         if (frame.Conditions < 0 || built) CheckConditions(player, frame, graph);
         if (built || frame.Updated)
         {
@@ -609,6 +628,19 @@ public static partial class Game
     // compares against it. Bytes is null after a 0x1b4 update: the client then holds Skills, not the last whole list.
     sealed class SentSkillList { public byte[]? Bytes; public IReadOnlyList<GrantedSkill>? Skills; public bool Detonate; }
     static readonly Store<Player, SentSkillList> SentSkillLists = new();
+
+    /// <summary>Records a mine-detonation flag (Actor flag0 bit7) published apart from the skill list: on the minion roster
+    /// change of a throw or a removal, or on an empty skill update. The client applies the flag on its own (#1963), so the
+    /// skill list it holds now carries it too; left unrecorded, the next stat refresh saw the flag differ and resent every
+    /// skill (0x2bc), which replaces the client's skill instances and drops a held Detonate Mines (D) until it is pressed
+    /// again. The last whole-list bytes carry the old flag, so they are dropped.</summary>
+    internal static void RecordDetonationPublished(Player player, bool detonate)
+    {
+        player.Placed.DetonationPublished = detonate;
+        if (!SentSkillLists.TryGetValue(player, out var sent)) return;
+        lock (sent)
+            if (sent.Detonate != detonate) (sent.Detonate, sent.Bytes) = (detonate, null);
+    }
 
     public static byte[] PlayerSkillsIfChanged(Player player, IReadOnlyList<GrantedSkill> skills) =>
         [.. PlayerSkillsBatchesIfChanged(player, skills).SelectMany(p => p)];

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Storage;
 
 /// <summary>World rules bind a stat to an existing effect: charges on every charge event, recovery (unconditional,
 /// conditional, losses, on-block) and buffs/debuffs/ailments on kill/hit/block, a worn skill's mark on hit and its
@@ -41,6 +42,7 @@ sealed partial class ItemEffectRules
     internal readonly bool NeedsRareHit;
     internal readonly bool HasConditionalKillRecovery;
     internal readonly bool HasBlockRecoveryRules;
+    internal readonly HashSet<string> ClaimedRuleIds = new(StringComparer.Ordinal);
 
     /// <summary>Whose event a rule listens to: the player's, a supported minion's, a totem's, or a hostile monster's.</summary>
     internal enum Actor { Player, Minion, Totem, Monster }
@@ -198,15 +200,30 @@ sealed partial class ItemEffectRules
                 : new(this, actor, kill, hit, whenHit, block, stun, skillUse);
     }
 
-    static readonly RuleTable<GameData.Snapshot, ItemEffectRules> Tables = new();
-    internal static ItemEffectRules Current => Tables.GetValue(GameData.Current, static snapshot => new(snapshot));
+    internal static ItemEffectRules Current => EffectRules.Fast;
+    internal static ItemEffectRules For(Player? player) => EffectRules.FastFor(player);
+    internal static ItemEffectRules For(LeagueRuntime? league) => EffectRules.FastFor(league);
     // Restart with Game_EFFECT_RULES=0 to use the original combat effect mappings.
     internal static readonly bool Enabled = Environment.GetEnvironmentVariable("Game_EFFECT_RULES") != "0";
 
-    ItemEffectRules(GameData.Snapshot snapshot)
+    internal ItemEffectRules(GameData.Snapshot snapshot) : this(snapshot.FxRules) { }
+
+    internal ItemEffectRules(IReadOnlyList<GameDataStore.FxRuleRow> rows, Action<string, string>? refused = null)
     {
         var charges = new ChargeRuleLists();
-        foreach (var row in snapshot.FxRules) Compile(row, charges);
+        foreach (var row in rows)
+        {
+            if (!IsFastPathCandidate(row)) continue;
+            try
+            {
+                Compile(row, charges);
+                ClaimedRuleIds.Add(row.Id);
+            }
+            catch (InvalidDataException ex) when (refused is not null)
+            {
+                refused(row.Id, ex.Message);
+            }
+        }
         lifeOnKill.Compile();
         manaOnKill.Compile();
         shieldOnKill.Compile();
@@ -231,7 +248,7 @@ sealed partial class ItemEffectRules
         HasBlockRecoveryRules = blockRecovery.Count != 0;
     }
 
-    internal static void Validate(GameData.Snapshot snapshot) => Tables.GetValue(snapshot, static data => new(data));
+    internal static void Validate(GameData.Snapshot snapshot) => EffectRules.Validate(snapshot);
 
     internal bool HasBlockRules => blockSupportStats.Count != 0;
     internal bool TriggersOnBlock(IReadOnlyList<(uint Key, int Value)> stats) =>
@@ -411,14 +428,14 @@ public static partial class Game
     internal static void RefreshPlayerActiveEffectRules(Player player, StatMap stats)
     {
         if (!ItemEffectRules.Enabled) return;
-        var current = ItemEffectRules.Current;
+        var current = ItemEffectRules.For(player);
         if (PlayerActiveEffectRules.TryGetValue(player, out var existing) && current.MatchesPlayer(existing, stats)) return;
         PlayerActiveEffectRules.AddOrUpdate(player, current.CompileActor(ItemEffectRules.Actor.Player, stats));
     }
 
     internal static ItemEffectRules.ActorActiveRules? PlayerActiveEffectRulesOf(Player player) =>
         ItemEffectRules.Enabled && PlayerActiveEffectRules.TryGetValue(player, out var active)
-            && ReferenceEquals(active.Rules, ItemEffectRules.Current) ? active : null;
+            && ReferenceEquals(active.Rules, ItemEffectRules.For(player)) ? active : null;
 
     static ItemMarkSource[] MarksForHit(Player player, ItemEffectRules rules)
     {
@@ -446,12 +463,13 @@ public static partial class Game
     {
         if (!ItemEffectRules.Enabled || target.Dead || target.Life == 0 || !target.Hostile
             || player.PlayerLife == 0 || player.Closed || player.LeavingArea || player.Paused) return;
-        var rules = ItemEffectRules.Current;
+        var rules = ItemEffectRules.For(player);
         bool rare = target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique;
         if (rules.NeedsRareHit && !rare) return;
         foreach (var source in MarksForHit(player, rules))
         {
             int effect = source.Grant.Effect;
+            if (RuleTriggeredGrant(player, source.Grant)) continue;
             if (source.Rule.RareOrUnique && !rare || now < player.SkillReadyAt.GetValueOrDefault(effect)) continue;
             if (source.Rule.RequiresNoMark && ActiveMarkTarget(player, now) is not null) continue;
             var gem = SupportedSkill(player, source.Skill);

@@ -87,7 +87,7 @@ public static partial class Game
             if (!catalog.IsSpell(effect) || !(catalog.HasType(effect, "Damage") || catalog.HasType(effect, "DamageOverTime"))
                 || catalog.IsVaal(effect) || catalog.IsChannelled(effect) || catalog.IsInstant(effect)
                 || catalog.HasType(effect, "Minion") || catalog.HasType(effect, "Triggered")
-                || TriggerOnlyReason(spell) is not null || SuspendInTimeGrant(Player) is not { } grant) return null;
+                || TriggerOnlyReason(Player, spell) is not null || SuspendInTimeGrant(Player) is not { } grant) return null;
             var own = catalog.EffectStats(grant.Effect, grant.Level).ToDictionary(p => p.Item1, p => p.Item2);
             double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
                 owner.GetValueOrDefault, own.GetValueOrDefault, DurationKinds(Player, grant.Effect));

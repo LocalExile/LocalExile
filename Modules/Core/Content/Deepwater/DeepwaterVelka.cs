@@ -1380,7 +1380,9 @@ public static partial class DeepwaterVelka
     /// clip keeps the credit).</summary>
     static async Task GrantKill(Player player)
     {
-        foreach (var member in DeepwaterLoot.Members(player))
+        var members = DeepwaterLoot.Members(player).ToList();
+        RecordBloodlineDefeat(player, Descendancies.Find(BloodlineId)?.Index ?? BloodlineRow, members);
+        foreach (var member in members)
         {
             await SetQuestFlags(member, [VelkaDefeatedJustNowFlag, VelkaDefeatedFlag]);
             if (!HasLeagueFlag(member, VelkaKilledLeagueFlag))
@@ -1571,7 +1573,7 @@ public static partial class DeepwaterVelka
                 && !run.Failed && a.AltarEnabled && PlayerWalk.InWalkUpRange(stop, (a.Altar.X, a.Altar.Y), altarReach))
             {
                 byte row = Descendancies.Find(BloodlineId)?.Index ?? BloodlineRow;
-                await OpenDescendancySelector(player, row);
+                await TryOpenBloodlineAltar(player, row);
             }
             await End(action);
             return true;

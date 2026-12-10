@@ -430,6 +430,12 @@ public static partial class Game
         if (m.ActionGeneration != timing.Generation || now >= m.BusyUntil)
         {
             GolemActionClocks.Remove(g);
+            // Lockstep needs the end of the guardian's Smite before it can play the next movement or attack.
+            if (m.ActionGeneration == timing.Generation && !m.Dead && m.Life > 0
+                && g.Definition.Id == "AnimateGuardianAltX"
+                && (player.Connection.LockstepClient || player.Frames.Players().Any(p => p.Connection.LockstepClient)))
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), "guardian Smite ended",
+                    g.Id, m, Action: timing.Generation, WorldId: g.Id));
             return;
         }
         if (timing.LastIcePatch is { } last)
@@ -885,7 +891,9 @@ public static partial class Game
             * MindlessAggressionDamage(ownerStats)
             * MinionNecromancerCorpseDamage(g.Monster.Effects)
             * Math.Max(0, 1 + GolemTether(g.Player, "damage") / 100.0)
-            * (IsHeraldAura(g.Definition.Id) && GolemStat(g.Player, Stat.KeystoneHeraldOfDoom) != 0 ? 1.25 : 1);
+            * (IsHeraldAura(g.Definition.Id) && GolemStat(g.Player, Stat.KeystoneHeraldOfDoom) != 0 ? 1.25 : 1)
+            * HeraldLifeReservationDamageMore(player, HeraldAuraForMinion(player, g), ownerStats)
+            * (g.Monster is { } self && MonsterOnLowLife(self) ? Math.Max(0, 1 + GolemStat(ownerStats, Stat.MinionDamagePlusPctFinalWhileOnLowLifeFromCatarinaBloodline) / 100d) : 1);
         double increasedMultiplier = Math.Max(0, 1 + normalIncrease / 100.0);
         double factor = increasedMultiplier * more;
         return (intrinsicDamagePerSecond * factor,
@@ -1077,6 +1085,7 @@ public static partial class Game
         var settings = physicalAttack ? WeaponImpaleRules(effects.Stats, Stats, attack: true, a.Stats, g.Weapon) : default;
         ImpaleContact? impale = settings.Base.Chance > 0 || target.Impale.Stacks > 0
             ? new(physicalAttack ? rolled[DamageType.Physical].Min : 0, now, settings, random) : null;
+        bool targetWasFullLife = target.MaxLife > 0 && target.Life >= target.MaxLife;
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
             allyAt: from, cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale,
             critical: critical, breakdown: mitigated) is not { } hit) return false;
@@ -1108,6 +1117,8 @@ public static partial class Game
             flags: flags, kind: kind, code: HitCode(mitigated), angle: angle, u3c: knockbackSpeed, u3e: knockbackDistance),
             null, id, target, WorldId: g.Id));
         PhantasmsOnHitLocked(player, target, g.Source, now, AreaRng(player), g);
+        HitLandedLocked(player, target, critical, a.Attack.Spell, a.Stats, CombatActors.Minion, at: now, damage: mitigated,
+            monsterId: id, enemyWasFullLife: targetWasFullLife);
         bool melee = MinionMelee(player, a);
         if (melee && damage > 0) MinionFortifyOnHitLocked(player, g, target, rolled, a.Stats, now, random);
         double physicalShare = rolled[DamageType.Physical].Min / Math.Max(1, rolled.MinTotal);
@@ -1161,11 +1172,6 @@ public static partial class Game
                 && RandomRolls.Chance(GolemStat(g.Own, Stat.VoidSpawnWitheredOnHitChancePct), 100, random))
                 ApplyWitherStacksLocked(target, 1, WitherDurationSeconds(
                     GolemStat(g.Own, Stat.VoidSpawnWitheredBaseDurationMs) / 1000d, Golem), Golem, now, source: null, random);
-            if (RandomRolls.Chance(Golem(Stat.CoverInAshOnHitPct), 100, random))
-            {
-                target.CoveredInAshUntil = Math.Max(target.CoveredInAshUntil, now + HitDebuffSeconds);
-                target.PresentationChanged?.Invoke();
-            }
             if (Golem(Stat.CoverInFrostOnHitPct) is > 0 and var frostChance && RandomRolls.Chance(frostChance, 100, random))
             {
                 target.CoveredInFrostUntil = Math.Max(target.CoveredInFrostUntil, now + HitDebuffSeconds / target.RecipientDebuffRate);
@@ -1252,7 +1258,7 @@ public static partial class Game
         else
         {
             ChargeEvent.Hit? hit = null;
-            foreach (var rule in ItemEffectRules.Current.MinionHitCharges)
+            foreach (var rule in ItemEffectRules.For(owner).MinionHitCharges)
             {
                 int chance = GolemStat(skillStats, rule.Stat);
                 if (chance <= 0) continue;
@@ -1271,7 +1277,7 @@ public static partial class Game
         }
 
         ChargeEvent.Kill? kill = null;
-        foreach (var rule in ItemEffectRules.Current.MinionKillCharges)
+        foreach (var rule in ItemEffectRules.For(owner).MinionKillCharges)
         {
             int chance = GolemStat(skillStats, rule.Stat);
             if (chance <= 0) continue;
@@ -1491,7 +1497,9 @@ public static partial class Game
                     if (now >= hazard.Carry.GetValueOrDefault(id, double.NegativeInfinity))
                     {
                         ApplyWitherStacksLocked(m, 1, 4,
-                            key => key == Stat.WitheredEffectPlusPct ? GolemStat(g.Own, Stat.MinionWitheredEffectPlusPct) : 0, now);
+                            key => key == Stat.WitheredEffectPlusPct
+                                ? GolemStat(g.Own, Stat.MinionWitheredEffectPlusPct) + g.Monster.Mods.Effects[Stat.WitheredEffectPlusPct]
+                                : 0, now);
                         hazard.Carry[id] = now + .3;
                     }
                 }

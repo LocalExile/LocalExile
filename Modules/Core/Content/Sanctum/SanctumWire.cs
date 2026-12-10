@@ -37,15 +37,15 @@ public static class SanctumWire
 
     /// <summary>
     /// Mode 1 (handler <c>0x141758b10</c>): u16 → ruleset <c>+0x158</c>, then u16 → <c>+0x15c</c>. The HUD gold counter
-    /// under the Resolve bar (<c>0x14062e160</c>) prints <c>[+0x15c] "(+" [+0x158] ")"</c>: the SECOND field is the total
-    /// Aureus and the first is the "(+N)" gain (here: Aureus collected in the current room).
+    /// under the Resolve bar (<c>0x14062e160</c>) prints <c>[+0x158] "(+" [+0x15c] ")"</c>: the FIRST field is the total
+    /// Aureus and the second is the "(+N)" gain (here: Aureus collected in the current room).
     /// </summary>
     public static Task SendAureus(Player player, byte rulesetRow, int aureus, int roomAureus = 0)
     {
         var w = new BlobWriter()
             .U8(1)
-            .U16((ushort)Math.Clamp(roomAureus, 0, ushort.MaxValue))
-            .U16((ushort)Math.Clamp(aureus, 0, ushort.MaxValue));
+            .U16((ushort)Math.Clamp(aureus, 0, ushort.MaxValue))
+            .U16((ushort)Math.Clamp(roomAureus, 0, ushort.MaxValue));
         return Send(player, InstanceRulesets.Data(rulesetRow, w.ToArray()),
             $"0x02c9 Sanctum mode 1 (Aureus={aureus}, +{roomAureus})");
     }
@@ -310,7 +310,7 @@ public static class SanctumWire
         foreach (var col in floor.Stages) totalRooms += col.Count;
         w.U8((byte)Math.Clamp(totalRooms, 0, byte.MaxValue));
 
-        bool hideAll = run.HasEffect("AfflictionHideRoomAll");
+        bool hideAll = run.HasEffect("AfflictionHideRoomAll") || run.HasHideRoomAll;
         bool hideEnc = run.HasEffect("AfflictionHideRoomEncounter");
         bool hideRew = run.HasEffect("AfflictionHideRoomReward");
         bool hideAff = run.HasEffect("AfflictionHideRoomAffliction");

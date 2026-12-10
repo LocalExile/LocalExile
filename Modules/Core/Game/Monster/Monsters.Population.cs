@@ -171,7 +171,7 @@ public static partial class Game
         // scattered packs keep away from them (LabyrinthTrials.TrapClearance); what the room file places stands there:
         // its normal / magic / rare pack points (the Lower Prison trial's plaque platform), its monsters (the Imperial
         // Gardens trial's four Devourers) and its spawners' monsters (LabyrinthTrials.Spawners), rare.
-        var trialRooms = placedRooms.Where(r => r.Objects.Any(o => o.Type is LabyrinthTrials.Plaque or LabyrinthTrials.IntroDoor)).ToList();
+        var trialRooms = placedRooms.Where(r => r.Objects.Any(o => LabyrinthTrials.IsPlaque(o.Type) || o.Type == LabyrinthTrials.IntroDoor)).ToList();
         // Any other room of a generated layout places its pack points the same way: the rooms the layout gives a magic
         // or rare pack of their own (The Chamber of Innocence: twelve magic packs).
         // A sub-area an ExtraTerrainFeatures row adds is that row's world area; the map's population stays out (the
@@ -465,6 +465,11 @@ public static partial class Game
         {
             ["Metadata/Monsters/Lion/LionMapWolfColdBoss"] = MonsterRarity.Unique,
             ["Metadata/Monsters/Lion/LionMapWolfLightningBoss"] = MonsterRarity.Unique,
+        },
+        // Ulaman's Depths: the pit chamber's Rooms_Boss1/feature_0*.arm places the Consort of the Depths (poewiki: unique).
+        ["AbyssLeagueBoss"] = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Metadata/Monsters/AbyssTwoLeague/MonolithicSlugDepths"] = MonsterRarity.Unique,
         },
         ["Synthesis_MapGuardian2"] = new(StringComparer.OrdinalIgnoreCase)
         {

@@ -144,7 +144,9 @@ public static partial class Game
     public static async Task PlayerEnteredArea(Player player)
     {
         player.Connection.PlayerSent = true;
+        if (InTown(player)) ClearCountedCharges(player);
         ReconcileDeathAura(player);
+        ReconcileFaminebind(player);
         if (player.Layout.Hash == StashCatalog.MenagerieHub && !player.Character.LeagueQuestFlags.Contains(Quests.League.VisitedMenagerie))
             await SetLeagueQuestFlags(player, [Quests.League.VisitedMenagerie]);
         await Send(player, [], "0x01c1 passive buffs (entering the area)", atGate: () => ForbiddenPassives.PassiveBuffPresentation(player));
@@ -210,13 +212,14 @@ public static partial class Game
         "2_11_atlas", "2_11_lab", "2_11_lab_trailer", "CharacterSelect",
     };
 
-    static HashSet<string> CampaignCombatAreas = new(StringComparer.OrdinalIgnoreCase);
+    // Each genuine campaign combat area and its act (WorldAreas Act).
+    static Dictionary<string, int> CampaignCombatAreas = new(StringComparer.OrdinalIgnoreCase);
     static HashSet<string> VaalSideAreas = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Loads genuine Acts 1–10 campaign combat area IDs and Vaal side areas from <c>client.db</c> <c>WorldAreas</c> at startup.</summary>
     public static void LoadCampaignCombatAreas()
     {
-        var areas = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var areas = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var vaal = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (ClientTables.Has("WorldAreas"))
         {
@@ -237,7 +240,7 @@ public static partial class Game
                 // Standard campaign combat zones are named 1_<act>_... (Acts 1-5) or 2_<act>_... (Acts 6-10).
                 if (id.Length >= 4 && (id[0] == '1' || id[0] == '2') && id[1] == '_' && char.IsAsciiDigit(id[2])
                     && id != TutorialObjects.Strand && !NonCombatHubIds.Contains(id))
-                    areas.Add(id);
+                    areas.TryAdd(id, act);
             }
         }
         CampaignCombatAreas = areas;
@@ -254,7 +257,7 @@ public static partial class Game
 
     /// <summary>True only for genuine Acts 1–10 campaign combat areas (excluding towns, hideouts, hubs, Strand, maps, Vaal side areas, Labyrinth, and league encounters).</summary>
     public static bool IsCampaignCombatArea(string areaId) =>
-        !string.IsNullOrEmpty(areaId) && CampaignCombatAreas.Contains(areaId);
+        !string.IsNullOrEmpty(areaId) && CampaignCombatAreas.ContainsKey(areaId);
 
     /// <summary>Whether random league mechanics may roll or spawn in an area identified by <paramref name="areaHash"/>
     /// and <paramref name="areaId"/> (standard/Atlas maps with Atlas enabled, or genuine Acts 1–10 campaign combat zones).</summary>
@@ -323,6 +326,9 @@ public static partial class Game
         player.InvalidateIncomingHits();
         ClearIncomingHitTriggers(player);
         player.DeathNotificationEpoch = deathEpoch = player.IncomingHitEpoch;
+        RaiseDeathRuleEvent(player, "self");
+        ClearTimedBuffsOnDeath(player);
+        ClearCountedCharges(player);
         RecoverAlliesOnPlayerDeath(player);
         player.PlayerDeaths++;
         int nearbyFrenzyCharges = PlayerStat(player, Stat.GrantXFrenzyChargesToNearbyAlliesOnDeath);
@@ -345,8 +351,9 @@ public static partial class Game
             ClearBeidatEmpowerment(projectiles);
             ClearGhorrEmpowerment(projectiles);
             ClearKtashEmpowerment(projectiles);
-            ClearLyciaEmpowerment(projectiles);
             projectiles.LyciaChannel = null;
+            ClearLyciaEmpowerment(projectiles);
+            RefreshLyciaPanel(projectiles);
         }
         player.Rampage.Clear();
         // Before RetireOwnedCombat drops the orb: its stage icon must be queued for removal with it, and the channel
@@ -747,6 +754,7 @@ public static partial class Game
             PresentStats(player);
         }
         ConsumeCombatRush(player, skillId, supported, AreaTime(player));
+        if (upfront && !triggered) TryLoseFrenzyChargeOnTravelSkillUse(player, supported.Effect, playerStats);
         if (!triggered && cost > 0 && player.PlayerLife > 0
             && playerStats.GetValueOrDefault(Stat.SelfPhysicalDamageOnSkillUsePctManaCost) is int scoldPct and > 0)
         {
@@ -1449,10 +1457,12 @@ public static partial class Game
             lifeTrap = ActorScale.Saturate((long)lifeTrap
                 + DamagePlayerChaosOverTime(player, legacyChaosWhole, now, stats, null, reportDamage: false, allowHealing: false));
         }
-        if (player.Degens.RawChaos > 0 && !player.Immune && incomingStat(Stat.BaseCannotBeDamaged) == 0)
+        double mapChaosRate = MapChaosDegenPerSecond(player);
+        double rawChaosRate = player.Degens.RawChaos + mapChaosRate;
+        if (rawChaosRate > 0 && !player.Immune && incomingStat(Stat.BaseCannotBeDamaged) == 0)
         {
             stats ??= CharacterPlayerStats(player);
-            int chaosLife = ApplyShiftedOverTimeDamageLocked(player, DamageType.Chaos, player.Degens.RawChaos * effectSeconds,
+            int chaosLife = ApplyShiftedOverTimeDamageLocked(player, DamageType.Chaos, rawChaosRate * effectSeconds,
                 recoveryFrom, now, stats, PlayerImmunities(player, stats), out _, out int rawChaosHealing,
                 deferChaosHealing: healsChaos);
             chaosGroundDamage += rawChaosHealing;
@@ -1498,6 +1508,10 @@ public static partial class Game
         return (dissolutionActive, burnLoss, trapLoss);
     }
 
+    static double MapChaosDegenPerSecond(Player player) =>
+        MapModsOf(player) is { } chaosMap
+            ? Math.Max(0, FxAreaPlayerStat(chaosMap, Stat.BaseChaosDamageTakenPerMinute, LeagueFor(player))) / 60d : 0;
+
     // Net ground/Blood Rage life degeneration against unspent excess recovery at the player's active life ceiling
     // (unreserved cap, Petrified Blood Low Life, or "cannot recover above X%"), so covered DoTs hold the ceiling
     // without 1-point client prediction flicker while never erasing damage above excess recovery.
@@ -1507,34 +1521,63 @@ public static partial class Game
         bool dissolutionActive, bool hardcoreBlocked, bool cannotRecoverLife)
     {
         if (dissolutionActive || hardcoreBlocked || cannotRecoverLife
-            || player.Degens.RawChaos != 0 || trapLoss <= 0)
+            || player.Degens.RawChaos != 0
+            || MapChaosDegenPerSecond(player) > 0
+            || trapLoss <= 0)
             return false;
+        return UnusedLifeRecovery(player, recoveryCeilingPct, lifeCap, lifeBefore, afterBurn, lifeAfter, lifeBurn,
+                tinctureLifeDrain, bladefallPayment, nonFlaskLife, oneShotLife, flaskLife) is (var excessContinuous, var excessTotal)
+            && (stepDotDamage <= excessContinuous || trapLoss <= excessTotal);
+    }
+
+    static (uint Flask, uint NonFlask) LifeRecoveryCeilings(Player player, int recoveryCeilingPct, uint lifeCap)
+    {
         uint? statCeiling = PetrifiedBlood.LifeCeiling(player, recoveryCeilingPct);
         uint flaskCeiling = statCeiling is uint sc ? Math.Min(lifeCap, sc) : lifeCap;
-        uint nonFlaskCeiling = Math.Min(flaskCeiling,
-            player.PetrifiedBlood.Active ? PetrifiedBlood.LowLifeMaximum(player) : lifeCap);
-        bool atNonFlaskCeiling = lifeAfter == nonFlaskCeiling && lifeBefore <= nonFlaskCeiling;
-        bool atFlaskCeiling = lifeAfter == flaskCeiling && afterBurn <= flaskCeiling;
-        double excessContinuous = 0, excessTotal = 0;
-        if (atNonFlaskCeiling)
+        return (flaskCeiling, Math.Min(flaskCeiling,
+            player.PetrifiedBlood.Active ? PetrifiedBlood.LowLifeMaximum(player) : lifeCap));
+    }
+
+    // The step's recovery left unspent at the active life ceiling, continuous sources alone and with the one-shot
+    // ones; null while Life is below the ceiling.
+    static (double Continuous, double Total)? UnusedLifeRecovery(Player player, int recoveryCeilingPct, uint lifeCap,
+        uint lifeBefore, uint afterBurn, uint lifeAfter, int lifeBurn, double tinctureLifeDrain, uint bladefallPayment,
+        double nonFlaskLife, double oneShotLife, double flaskLife)
+    {
+        var (flaskCeiling, nonFlaskCeiling) = LifeRecoveryCeilings(player, recoveryCeilingPct, lifeCap);
+        if (lifeAfter == nonFlaskCeiling && lifeBefore <= nonFlaskCeiling)
         {
             double spent = Math.Max(0L, (long)lifeAfter - lifeBefore) + lifeBurn + tinctureLifeDrain + bladefallPayment;
-            excessContinuous = Math.Max(0, nonFlaskLife - oneShotLife + flaskLife - spent);
-            excessTotal = Math.Max(0, nonFlaskLife + flaskLife - spent);
+            return (Math.Max(0, nonFlaskLife - oneShotLife + flaskLife - spent), Math.Max(0, nonFlaskLife + flaskLife - spent));
         }
-        else if (atFlaskCeiling)
+        if (lifeAfter == flaskCeiling && afterBurn <= flaskCeiling)
         {
             double flaskSpent = Math.Max(0L, (long)lifeAfter - afterBurn) + bladefallPayment;
-            excessContinuous = excessTotal = Math.Max(0, flaskLife - flaskSpent);
+            double excess = Math.Max(0, flaskLife - flaskSpent);
+            return (excess, excess);
         }
-        else
-            return false;
-        return stepDotDamage <= excessContinuous || trapLoss <= excessTotal;
+        return null;
+    }
+
+    // Full Life under damage over time: the part of Righteous Fire's burn that the step's continuous non-flask
+    // recovery, unspent at the life ceiling, already covers. Recovery that outpaces the burn keeps Life at the ceiling;
+    // as for ground degeneration, the step's burn before rounding decides whether its whole points are covered.
+    static int RecoveryCoveredBurn(Player player, int recoveryCeilingPct, uint lifeCap, uint lifeBefore,
+        uint afterNonFlask, double continuousLife, int lifeBurn, double burnStep)
+    {
+        if (lifeBurn <= 0) return 0;
+        uint ceiling = LifeRecoveryCeilings(player, recoveryCeilingPct, lifeCap).NonFlask;
+        if (afterNonFlask != ceiling || lifeBefore > ceiling) return 0;
+        double unused = Math.Max(0, continuousLife - ((long)afterNonFlask - lifeBefore));
+        return unused > 0 && unused >= burnStep ? lifeBurn : (int)Math.Min(lifeBurn, Math.Floor(unused));
     }
 
     static void StartResourceRecovery(Player player, PlayerUpdatesState updates)
     {
         ResetDotRounding(player);
+        // Unspent recovery at the life ceiling that the damaging ailments' Life loss may use, with under one point
+        // carried between steps so a slow regeneration still covers a slow damage over time.
+        var ailmentCover = new System.Runtime.CompilerServices.StrongBox<double>();
         double lifeCarry = 0, manaCarry = 0, burnCarry = 0, trapCarry = 0, physicalTrapCarry = 0, legacyChaosCarry = 0, elementalHealingCarry = 0, chaosHealingCarry = 0, flaskCarry = 0, last = updates.Schedule.Now(player);
         player.FlaskEffects.ResumeAt(last);
         double lifeRate = 0, esFromLifeRate = 0, manaRate = 0, burnPerSecond = 0, preventedPerSecond = 0, lifeRegenFactor = 1;
@@ -1544,7 +1587,9 @@ public static partial class Game
         bool recoverySampleMoving = false;
         bool cleanseCurses = false, cleanseAilments = false;
         double? periodicRegenStart = null, periodicShieldRegenStart = null, periodicCleanseStart = null;
+        double? regenPayoffStart = null, defenceRegenStart = null;
         double periodicLifePerSecond = 0, periodicEsPerSecond = 0, periodicShieldRegenPerEvasion = 0, piousScaledFactor = 0, piousWardBreakFactor = 0;
+        double regenPayoffLife = 0, defenceRegenLifeFactor = 0, defenceRegenEsFactor = 0;
         Dictionary<uint, int> recoveryStats = [];
         Func<uint, int> RecoveryStat = key => recoveryStats.GetValueOrDefault(key);
         var cachedRf = player.RighteousFire;
@@ -1554,6 +1599,11 @@ public static partial class Game
             AdvanceUtilityFlasks(player, updates);
             await PublishFlaskChanges(player);
             if (!PlayerUpdatesCurrent(player, updates)) return;
+            if (ConsumePendingFlaskVaalSouls(player))
+            {
+                await SendVaalSouls(player);
+                if (!PlayerUpdatesCurrent(player, updates)) return;
+            }
             await EndGracePeriod(player);
             if (!PlayerUpdatesCurrent(player, updates)) return;
             RighteousFireState? rf = null;
@@ -1590,6 +1640,7 @@ public static partial class Game
                     DiscardLoadingRecovery(player, now);
                     player.UtilityFlaskEffects.ForgetManaRestrictionsThrough(now);
                     periodicRegenStart = periodicShieldRegenStart = periodicCleanseStart = null;
+                    regenPayoffStart = defenceRegenStart = null;
                     corpseRecoveryDue = null;
                     last = now;
                     rates.Stale = true;
@@ -1668,6 +1719,20 @@ public static partial class Game
                     periodicShieldRegenPerEvasion = esAllowed
                         ? Math.Max(0, shieldFromEvasion) / 100d * EnergyShield.RegenerationMultiplier(RecoveryStat)
                         : 0;
+                    // Recovery Mastery: "Every 4 seconds, Recover 1 Life for every 0.1 Life Recovery per second from
+                    // Regeneration" (the stat is the regeneration per minute, 6). The same node stops the regeneration
+                    // itself (life_recovery_from_regeneration_is_not_applied), so this pays out the rate the panel shows.
+                    int regenPayoffPerMinute = RecoveryStat(Stat.Recover1LifePerXLifeRegenerationPerMinuteEvery4Seconds);
+                    regenPayoffLife = regenPayoffPerMinute > 0 ? Math.Max(0, lifeRate) * 60 / regenPayoffPerMinute : 0;
+                    regenPayoffStart = regenPayoffLife > 0 && player.PlayerLife > 0 ? regenPayoffStart ?? now : null;
+                    // Armour and Evasion Mastery: "Every 4 seconds, Regenerate Life equal to 1% of Armour and Evasion
+                    // Rating over 1 second". Regeneration, so the Life regeneration modifiers and Zealot's Oath apply.
+                    int defenceRegenPct = RecoveryStat(Stat.Every4SecondsRegeneratePctOfArmourAndEvasionAsLifeOver1Second);
+                    defenceRegenStart = defenceRegenPct > 0 && player.PlayerLife > 0 ? defenceRegenStart ?? now : null;
+                    defenceRegenLifeFactor = defenceRegenPct > 0 && !zealotsOath
+                        ? defenceRegenPct / 100d * PanelStats.LifeRegenerationMultiplier(RecoveryStat) * lifeRegenFactor : 0;
+                    defenceRegenEsFactor = defenceRegenPct > 0 && convertLifeRegen
+                        ? defenceRegenPct / 100d * EnergyShield.RegenerationMultiplier(RecoveryStat) : 0;
                     if (!zealotsOath && PanelStats.PiousPathActive(RecoveryStat) && !lifeBlocked && esAllowed)
                     {
                         double esRec = Math.Max(0, 1 + RecoveryStat(Stat.EnergyShieldRecoveryRatePlusPct) / 100.0);
@@ -1735,6 +1800,7 @@ public static partial class Game
                     player.LastCritTakenAt = double.NegativeInfinity;
                     player.StationarySince = double.NegativeInfinity;
                     periodicRegenStart = periodicShieldRegenStart = periodicCleanseStart = null;
+                    regenPayoffStart = defenceRegenStart = null;
                     corpseRecoveryDue = null;
                     lifeAfter = lifeBefore;
                     manaAfter = manaBefore;
@@ -1810,6 +1876,7 @@ public static partial class Game
                     if (movingNow) player.StationarySince = double.NegativeInfinity;
                     else if (!double.IsFinite(player.StationarySince)) player.StationarySince = now;
                     bool takingDotNow = player.TrapDegenPerSecond > 0 || burnPerSecond > 0
+                        || MapChaosDegenPerSecond(player) > 0
                         || player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Ignite, now) > 0
                         || player.IncomingAilments.Bleeding(now)
                         || player.IncomingAilments.PoisonStacks(now) > 0
@@ -1832,8 +1899,9 @@ public static partial class Game
                         * Math.Max(0, 1 + RecoveryStat(IncomingResourceDefences.UnhingedSaneDamageFinal) / 100.0);
                     var elementalWindow = burnPerSecond > 0 || player.Degens.Elemental > 0
                         ? GuardDamageOverTime(player, DamageType.Fire) : default;
-                    burnCarry += (InGracePeriod(player) ? 0 : burnPerSecond * PlayerAilmentDamageTakenFactor(player, now))
+                    double burnStep = (InGracePeriod(player) ? 0 : burnPerSecond * PlayerAilmentDamageTakenFactor(player, now))
                         * DegenSeconds(elementalWindow, lethe, recoveryFrom, now) * takenFactor;
+                    burnCarry += burnStep;
                     int burnWhole = (int)Math.Truncate(burnCarry); burnCarry -= burnWhole;
                     bool healsElemental = ConvertsElementalDamageToHealing(DamageType.Fire, RecoveryStat);
                     int lifeBurn = healsElemental ? 0 : DamagePlayerNonChaosOverTime(player, DamageType.Fire, burnWhole, now, RecoveryStat);
@@ -1865,12 +1933,24 @@ public static partial class Game
                         ? PeriodicRegenSeconds(now - shieldStart) - PeriodicRegenSeconds(recoveryFrom - shieldStart) : 0;
                     double periodicShield = periodicShieldSeconds > 0 && periodicShieldRegenPerEvasion > 0
                         ? PlayerEvasion(player, recoveryStats) * periodicShieldRegenPerEvasion * periodicShieldSeconds : 0;
+                    double regenPayoff = regenPayoffStart is double payoffStart
+                        ? (Math.Floor(Math.Max(0, now - payoffStart) / 4) - Math.Floor(Math.Max(0, recoveryFrom - payoffStart) / 4))
+                            * regenPayoffLife
+                        : 0;
+                    double defenceRegenSeconds = defenceRegenStart is double defenceStart
+                        ? PeriodicRegenSeconds(now - defenceStart) - PeriodicRegenSeconds(recoveryFrom - defenceStart) : 0;
+                    double defenceRegenBase = defenceRegenSeconds > 0
+                        ? ((double)player.Pools.ArmourAt(movingNow) + PlayerEvasion(player, recoveryStats)) * defenceRegenSeconds : 0;
+                    double defenceRegenLife = defenceRegenBase * defenceRegenLifeFactor;
+                    if (defenceRegenBase > 0 && defenceRegenEsFactor > 0)
+                        player.EnergyShield.Gain(defenceRegenBase * defenceRegenEsFactor, esCeiling);
                     double itemEsRegen = convertLifeRegen
                         ? player.Pools.EnergyShield * (double)itemAuras.LifePerMinutePct / 6000
                             * EnergyShield.RegenerationMultiplier(RecoveryStat) * seconds
                         : piousEsActive ? itemLifeRegen * piousScaledFactor : 0;
+                    var (zerphiLife, coruscatingEs) = AdvanceUniqueFlaskOverTimeRecovery(player, recoveryFrom, now, RecoveryStat);
                     player.EnergyShield.Gain(leeched.EnergyShield + shieldRecovery + periodicEs + periodicShield
-                        + divineShieldEs + itemEsRegen, esCeiling);
+                        + divineShieldEs + itemEsRegen + coruscatingEs, esCeiling);
                     var fortSession = FortificationOf(player);
                     double fortNow = AreaTime(player);
                     double fortificationLife = fortSession.TakeRecovery(fortNow);
@@ -1900,14 +1980,16 @@ public static partial class Game
                         && !LifeRecovery.NonLeechBlocked(RecoveryStat)
                         && RecoveryStat(Stat.RecoverXLifeWhenFortificationExpiresPerFortificationLost) is int perLost and > 0
                         ? (double)perLost * expiredFortification : 0;
-                    double nonFlaskLife = (suppressLifeRegen ? 0 : lifeRecovery + periodicLife + itemLifeRegen
+                    double nonFlaskLife = (suppressLifeRegen ? 0 : lifeRecovery + periodicLife + itemLifeRegen + defenceRegenLife
                         + (fortificationLife + wardBreakLife + preventedLife + unhingedHitLife) * lifeRegenFactor)
-                        + leeched.Life + recoupLife + lifeRecharge + fortificationExpiryLife + corpseRecovery;
+                        + leeched.Life + recoupLife + lifeRecharge + fortificationExpiryLife + corpseRecovery + regenPayoff;
                     // Vaal Pact: "Cannot Recover Life other than from Leech" — only leech recovers life here; the
                     // regeneration, flask, recoup and other non-leech shares are blocked. Their Energy Shield
                     // conversions under Zealot's Oath above still apply (the stats are not removed).
                     if (life > 0 && RecoveryFlasksRestoreEnergyShield(RecoveryStat)) player.EnergyShield.Gain(life, esCeiling);
-                    if (vaalPact) { nonFlaskLife = leeched.Life; life = 0; }
+                    if (RecoveryStat(Stat.CannotRecoverLife) != 0) { nonFlaskLife = 0; life = 0; }
+                    else if (vaalPact) { nonFlaskLife = leeched.Life; life = 0; }
+                    nonFlaskLife += zerphiLife;
                     double elementalHealing = healsElemental && !player.Immune && !LifeRecovery.NonLeechBlocked(RecoveryStat)
                         ? burnWhole + elementalGroundDamage * trapTakenFactor : 0;
                     elementalHealingCarry = elementalHealing > 0 ? elementalHealingCarry + elementalHealing : 0;
@@ -1923,8 +2005,9 @@ public static partial class Game
                     chaosHealingCarry -= wholeChaosHealing;
                     nonFlaskLife += wholeChaosHealing;
                     // Only the base regeneration rate is known to the client; every other source reaches it by the update.
-                    lifeUnpredicted |= instantLifeChanged || wholeHealing > 0 || wholeChaosHealing > 0 || life > 0 || leeched.Life > 0 || recoupLife > 0 || lifeRecharge > 0 || fortificationExpiryLife > 0 || corpseRecovery > 0
-                        || (!suppressLifeRegen && (periodicLife > 0 || itemLifeRegen > 0 || fortificationLife > 0 || wardBreakLife > 0
+                    lifeUnpredicted |= instantLifeChanged || wholeHealing > 0 || wholeChaosHealing > 0 || life > 0 || zerphiLife > 0 || leeched.Life > 0 || recoupLife > 0 || lifeRecharge > 0 || fortificationExpiryLife > 0 || corpseRecovery > 0
+                        || regenPayoff > 0
+                        || (!suppressLifeRegen && (periodicLife > 0 || itemLifeRegen > 0 || defenceRegenLife > 0 || fortificationLife > 0 || wardBreakLife > 0
                             || unhingedHitLife > 0 || preventedLife > 0));
                     if (manaRestrictions.TracksManaRecoveryRestrictions)
                     {
@@ -1945,18 +2028,27 @@ public static partial class Game
                     AdvanceTincturesLocked(player, now, seconds, recoveryStats, out double tinctureManaDrain,
                         out double tinctureLifeDrain, ref deactivatedTinctures);
                     double earnedMana = mana + manaRecovery + leeched.Mana;
+                    if (RecoveryStat(Stat.NoManaRecovery) != 0) earnedMana = Math.Min(0, earnedMana);
                     double manaSpent = BladefallManaSpent(player, seconds, waivedManaSeconds) + tinctureManaDrain;
-                    double availableManaRecovery = SiphonBlocksManaRecovery(player) ? 0 : Math.Max(0, earnedMana - manaSpent);
+                    double availableManaRecovery = SiphonBlocksManaRecovery(player) || RecoveryStat(Stat.NoManaRecovery) != 0
+                        ? 0 : Math.Max(0, earnedMana - manaSpent);
                     var (agnosticSacrifice, agnosticLife) = AgnosticStep(lifeBefore, player.PlayerMaxLife, lifeCap,
                         manaBefore, player.Pools.Mana, seconds, recoveryStats, availableManaRecovery);
+                    if (vaalPact || RecoveryStat(Stat.CannotRecoverLife) != 0) agnosticLife = 0;
                     if (agnosticLife > 0) { nonFlaskLife += agnosticLife; lifeUnpredicted = true; }
                     // Share fractional carry between instant leech and periodic recovery so sub-integer remainders are never stranded.
                     if (leech.LifeInstantCarry != 0) { lifeCarry += leech.LifeInstantCarry; leech.LifeInstantCarry = 0; }
                     if (leech.ManaInstantCarry != 0) { manaCarry += leech.ManaInstantCarry; leech.ManaInstantCarry = 0; }
                     uint afterNonFlask = PetrifiedBlood.RecoverLife(player, lifeBefore, nonFlaskLife, ref lifeCarry, minimum: 1, ceilingPct: recoveryCeilingPct);
+                    double oneShotLife = fortificationExpiryLife + corpseRecovery + regenPayoff + wholeHealing + wholeChaosHealing + agnosticLife;
+                    // Damage over time that unspent recovery at the life ceiling covers keeps the player on Full Life.
+                    bool recoveryCoversDot = !dissolutionActive && !HardcoreProgressBlocked(player)
+                        && RecoveryStat(Stat.CannotRecoverLife) == 0;
+                    int burnCovered = recoveryCoversDot ? RecoveryCoveredBurn(player, recoveryCeilingPct, lifeCap,
+                        lifeBefore, afterNonFlask, nonFlaskLife - oneShotLife, lifeBurn, burnStep) : 0;
                     uint afterBurn = dissolutionActive
                         ? (lifeBurn > 0 ? (uint)Math.Max(1, Math.Min(afterNonFlask, player.PlayerLifeCap)) : afterNonFlask)
-                        : DissolutionOfTheFlesh.ApplyBurn(player, afterNonFlask, lifeBurn, now, RecoveryStat);
+                        : DissolutionOfTheFlesh.ApplyBurn(player, afterNonFlask, lifeBurn - burnCovered, now, RecoveryStat);
                     if (tinctureLifeDrain > 0)
                         afterBurn = RecoveryPool.Advance(afterBurn, lifeCap, -tinctureLifeDrain, ref player.TinctureEffects.LifeBurnCarry, minimum: 1);
                     uint flaskCap = recoveryCeilingPct < 100
@@ -1975,7 +2067,6 @@ public static partial class Game
                     // active ceiling: cancel the whole-point loss instead of wasting the recovery and then subtracting
                     // the damage, which made the client's predicted Life flicker by 1 (an S→C 0x1b1 every frame). The
                     // DoT still ran (Energy Shield, mana, GameEvents.PlayerDamageOverTime and the recharge delay).
-                    double oneShotLife = fortificationExpiryLife + corpseRecovery + wholeHealing + wholeChaosHealing + agnosticLife;
                     bool netDotLoss = ShouldNetRecoveryDotLoss(player, recoveryCeilingPct, lifeCap, lifeBefore,
                         afterBurn, lifeAfter, lifeBurn, tinctureLifeDrain, bladefallPayment, nonFlaskLife, oneShotLife,
                         life, stepDotDamage, trapLoss, dissolutionActive, HardcoreProgressBlocked(player),
@@ -2003,10 +2094,17 @@ public static partial class Game
                         if (pbDeath = lifeAfter == 0) { player.InvalidateIncomingHits(); ClearWardBreakOnDeath(player); }
                         RecordHardcoreDeath(player);
                     }
+                    // The continuous recovery still unspent at the ceiling covers the damaging ailments' Life loss next.
+                    ailmentCover.Value = recoveryCoversDot && pbLoss <= 0 && (netDotLoss || lifeTrap <= 0)
+                        && UnusedLifeRecovery(player, recoveryCeilingPct, lifeCap, lifeBefore, afterBurn, lifeAfter,
+                            lifeBurn, tinctureLifeDrain, bladefallPayment, nonFlaskLife, oneShotLife, life) is (var unusedLife, _)
+                        ? ailmentCover.Value - Math.Floor(ailmentCover.Value)
+                            + Math.Max(0, unusedLife - (netDotLoss ? trapLoss : 0))
+                        : 0;
                     lifeCommitted = player.PlayerLife;
                     bool survived = CompleteResourceRecoveryLocked(player, recoveryFrom, now, recoveryStats,
                         earnedMana, manaBefore, manaCap, ref manaCarry, manaSpent: manaSpent + agnosticSacrifice,
-                        manaIntegratedBySource: true);
+                        manaIntegratedBySource: true, lifeRecoveryCover: ailmentCover);
                     manaRestrictions.ForgetManaRestrictionsThrough(now);
                     lifeAfter = player.PlayerLife;
                     if (survived) CheckTinctureResourceDeactivationLocked(player, now, recoveryStats, ref deactivatedTinctures);
@@ -2161,9 +2259,12 @@ public static partial class Game
             && StatSourceValues(player).GetValueOrDefault(Stat.ArcaneSurgeDuringManaFlaskEffect) != 0;
         if (changed || arcaneSurgeEnded) RecomputePoolsAndSpeed(player);
         bool endedLifeFlask = ended.Any(e => e.LifePerSecond > 0 && e.BuffRow != 0) && !player.FlaskEffects.AnyLife;
+        bool carrierChanged = ended.Count > 0 && (!player.FlaskEffects.Any || endedLifeFlask)
+            && EffectRules.HasCarrierRules(player, ItemCarrier);
+        if (carrierChanged) MarkPlayerStats(player, PlayerStatStep.Sources);
         bool conditionalChanged = !changed && (!player.FlaskEffects.Any || endedLifeFlask) && ended.Count > 0 && EnsureConditionalItemPools(player);
         if (changed) Console.WriteLine($"[gateway] {player.Connection.Remote} recovery flask during effect ends ({why})");
-        return changed || conditionalChanged || arcaneSurgeEnded;
+        return changed || conditionalChanged || arcaneSurgeEnded || carrierChanged;
     }
 
     // Each entry grants more or less damage to this fire area DoT once its support is admitted.
@@ -2295,19 +2396,22 @@ public static partial class Game
         PvpAreaIds = ids;
     }
 
-    /// <summary>Retail Standard death experience penalty percentage: 0% in Hardcore, town, hideouts, PvP areas, or
-    /// before Act 5 Kitava; 5% after Act 5 Kitava; 10% after Act 10 Kitava (same quest flags as <see cref="ResistancePenalty"/>).</summary>
+    /// <summary>Retail Standard death experience penalty percentage, by the area of death (the wiki's Experience page,
+    /// Death): 0% in Acts 1–5 and the Normal Labyrinth, 5% in Acts 6–10 and the Cruel and Merciless Labyrinths, 10% in
+    /// any area opened from the map device and the Eternal Labyrinth. Any other area (the Azurite Mine, a campaign Vaal
+    /// side area) goes by its level against the same ranges: Act 5 ends at area level 45, Act 10 at 67. Never in
+    /// Hardcore, towns, hideouts, PvP areas or an area that prevents the loss.</summary>
     public static int DeathExperiencePenaltyPercent(Player player)
     {
         if (ForceHardcore || player.Character.Hardcore || InTown(player)
             || HideoutCatalog.ByArea(player.Layout.Hash) is not null
             || PvpAreaIds.Contains(player.Layout.Id) || AreaPreventsExperienceLoss(player)
             || WaivesLinkTargetDeathXpPenalty(player)) return 0;
-        bool act5 = ResistancePenaltyAct5.Any(player.Character.QuestFlags.Contains);
-        bool act10 = ResistancePenaltyAct10.Any(f => player.Character.QuestFlags.Contains(f) && !player.Character.UnearnedQuestFlags.Contains(f));
-        if (act10) return 10;
-        if (act5) return 5;
-        return 0;
+        if (player.Instance?.Map is not null || MapDevices.IsMapArea(player.Layout.Hash)) return 10;
+        if (LabyrinthDay.DifficultyOf(player.Layout.Id) is int labyrinth) return labyrinth switch { 1 => 0, 4 => 10, _ => 5 };
+        if (CampaignCombatAreas.TryGetValue(player.Layout.Id, out int act)) return act <= 5 ? 0 : 5;
+        int level = ServerLevels.PlayedLevel(player.Layout.Id, player.Seed);
+        return level >= 68 ? 10 : level > 45 ? 5 : 0;
     }
 
     /// <summary>Applies the Standard death XP penalty, clamped to the current level's starting XP so a character never
@@ -2711,6 +2815,7 @@ public static partial class Game
         RestoreFortification(player);
         PrepareHideoutWaypoint(player);
         PrepareKaruiBridgeGates(player);
+        PrepareMapTrialReturn(player);
         DepravedTrinity.ConfigureRoutes(player);
         var (layout, name, classRow) = (player.Layout, player.Character.Name, player.Character.ClassRow);
         var cls = SkillsFor(player).ClassFor(classRow);

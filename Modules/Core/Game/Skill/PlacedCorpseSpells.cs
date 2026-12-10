@@ -194,7 +194,7 @@ public static partial class Game
                 int chaos = MonsterHitChaosDamage(monster, resisted, spell: false, now, damage, takenRules);
                 uint lifeBefore = monster.Life;
                 void LeechFromHit() => LeechOnHitTargetLocked(Player, monster,
-                    MonsterTakenComponents(monster, resisted, spell: false, now, takenRules), damage, leech!, id);
+                    MonsterTakenComponents(monster, resisted, spell: false, now, takenRules), damage, leech!, id, critical: critical);
                 if (ApplyTypedMonsterHitLocked(Player, monster, damage, chaos,
                         playerStats: playerHit ? caster : null, allyAt: playerHit ? null : at, cull: cull, critical: critical,
                         onAccepted: leech is null ? null : LeechFromHit, breakdown: resisted) is not { } accepted) continue;

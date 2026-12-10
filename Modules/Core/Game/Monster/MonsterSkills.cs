@@ -156,6 +156,10 @@ public static partial class MonsterSkills
             stats[Stat.PhysicalImmunity] = 1;
             return new(shape, row, seconds is > 0 ? seconds.Value : SelfSeconds, stats);
         }
+        // A variant the family name misses (NecromancerEnfeeble): without its curse row every cast stacked, unseen and unblockable.
+        if (shape == MonsterSkillShape.Curse && row == 0 && skills.EffectId(effect) is { } curseId)
+            foreach (var (name, curse) in CurseCatalog.All)
+                if (curseId.Contains(name, StringComparison.Ordinal)) { row = curse.Buff; break; }
         if (MonsterMark(effect) is > 0 and var markRow) row = markRow;
         if (AllyThornsRow(effect) is > 0 and var thornsRow) row = thornsRow;
         if (effect == IceElementalColdThorns) row = ColdThornsBuffRow;

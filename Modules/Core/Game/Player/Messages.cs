@@ -970,7 +970,11 @@ public static partial class Game
                 using (ProjectileMutation(player, advance: false, phase: "weapon swap"))
                 {
                     finalWeaponSet = swapItems.WeaponSet;
-                    if (wanted != swapItems.WeaponSet)
+                    if (wanted != swapItems.WeaponSet && WeaponSwapHistoricRefusal(player) is { } swapRefusal)
+                    {
+                        Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00de weapon swap to set {wanted + 1}: refused ({swapRefusal})");
+                    }
+                    else if (wanted != swapItems.WeaponSet)
                     {
                         var sourcesBefore = PlayerSkillSourcesLocked(player);
                         var before = new[] { PlayerInventories.Weapon1, PlayerInventories.Offhand1, PlayerInventories.Weapon2, PlayerInventories.Offhand2 }

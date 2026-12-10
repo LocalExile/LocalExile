@@ -353,7 +353,44 @@ public static class AreaTransitionCatalog
         var placed = FromExits(area.Id, area.Hash16, labyrinth ?? area.Connections ?? [], level.Exits, notes, level.Entrances,
             openDisabled: labyrinth is not null, seed: seed);
         if (area.Id == LabyrinthDay.Plaza) placed.AddRange(LabyrinthEntrances(area.Hash16, level, notes));
+        var trialGates = level.RoomObjects.Where(o => o.Type is LabyrinthTrials.MapTrialGate or LabyrinthTrials.MapTrialReturnGate)
+            .Where(o => ServerLevels.WithinReach(level.Walk, level.Width, level.Height, o.X, o.Y, 13)).ToArray();
+        AddMapTrialTransitions(placed, area.Id, area.Hash16, trialGates, seed);
         return placed;
+    }
+
+    internal static void AddMapTrialTransitions(List<AreaTransitionObject> placed, string area, ushort areaHash,
+        IReadOnlyList<PlacedTileObject> rooms, uint seed)
+    {
+        bool inTrial = LabyrinthTrials.For(area) is { } trial && LabyrinthTrials.Tier(trial) == 4;
+        if (inTrial)
+        {
+            foreach (var gate in rooms.Where(o => o.Type is LabyrinthTrials.MapTrialGate or LabyrinthTrials.MapTrialReturnGate)
+                         .DistinctBy(o => (o.X, o.Y)))
+            {
+                placed.RemoveAll(t => t.GridX == gate.X && t.GridY == gate.Y);
+                placed.Add(new AreaTransitionObject(gate.X, gate.Y, areaHash, gate.Model, Rotation: gate.Rotation,
+                    Height: float.IsNaN(gate.Z) ? null : gate.Z) { SourceType = gate.Type });
+            }
+            return;
+        }
+
+        if (!ServerLevels.IsMapArea(area)) return;
+        const string entryRoom = "Metadata/Terrain/Labyrinth/RoomSets/LabyrinthTrial.arm";
+        var entrance = rooms.FirstOrDefault(o => o.Type == LabyrinthTrials.MapTrialGate
+            && o.SourceRoom?.Room.Path.Equals(entryRoom, StringComparison.OrdinalIgnoreCase) == true);
+        if (entrance is null) return;
+        var destinations = LabyrinthTrials.Trials.Where(t => LabyrinthTrials.Tier(t) == 4)
+            .OrderBy(t => t.Area, StringComparer.Ordinal).Select(t => HashOf(t.Area)).OfType<ushort>().ToArray();
+        if (destinations.Length == 0) return;
+        var destination = destinations[(int)(seed % (uint)destinations.Length)];
+        placed.RemoveAll(t => t.GridX == entrance.X && t.GridY == entrance.Y);
+        placed.Add(new AreaTransitionObject(entrance.X, entrance.Y, destination, entrance.Model, Rotation: entrance.Rotation,
+            Height: float.IsNaN(entrance.Z) ? null : entrance.Z)
+        {
+            SourceType = entrance.Type,
+            Label = LabelHash("ObjectDisplayTextLabyrinthTrialDoor"),
+        });
     }
 
     /// <summary>The Aspirants' Plaza's way into the Labyrinth: the entrance tile's LabyrinthAreaTransition (behind the door
@@ -449,6 +486,7 @@ public static class AreaTransitionCatalog
                         Type: teleportType)
                         { TeleportTo = target, Kind = 1, Label = LabelHash(e.Label), SourceType = o.Type, LayoutDisabled = !e.Enabled, Feature = e.Feature, StateMachine = teleportSm });
                     notes.Add($"{what}: teleport{e.Number}{(e.Enabled ? "" : "disabled")}{(e.Label is null ? "" : "-" + e.Label)} to ({target.X}, {target.Y}) within the area ({e.Why})");
+                    placed[^1] = placed[^1] with { TeleportNumber = e.Number };
                     break;
                 case ExitKind.Teleport:
                     notes.Add($"{what}: teleport{e.Number} ({e.Why}), not created");

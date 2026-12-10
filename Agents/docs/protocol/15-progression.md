@@ -303,8 +303,7 @@ penalty are collected in [game/currency-drops.md](../game/currency-drops.md).
 - Phrecia client compatibility and special ascendancy gameplay.
   Selection/points/saves have automated coverage; this slice makes no claim that all 19 classes' gameplay works.
   See [scope and checks](../game/ascendancies.md).
-- The death experience penalty (0% in Acts 1-5 and the Normal Labyrinth, 5% in Acts 6-10 and Cruel/Merciless, 10% in
-  maps and the Eternal Labyrinth) and the boss areas where no experience is gained or lost.
+- The boss areas where no experience is gained or lost.
 - Quest passive-point rewards and cluster/expansion topology; ordinary and ascendancy connectivity are checked.
 - Real drop pools (MonsterVarieties / area drop tables), item rarity and mods, quantity and rarity bonuses; ground
   items only exist on the connection that saw them drop.

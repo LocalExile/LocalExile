@@ -18,12 +18,43 @@ public static partial class Game
     /// <summary>The Mageblood the character wears (belt row 10), or null when it is not worn or its requirements are unmet.</summary>
     public static Item? MagebloodBelt(Player player)
     {
+        if (HasTreeOrEventStat(player, Stat.DisableBeltSlot)) return null;
         var belt = ItemsOf(player).Items(PlayerInventories.Belt).FirstOrDefault();
         return belt is { } worn && !IsInactive(player, worn.Id) && IsMageblood(worn.Item) ? worn.Item : null;
     }
 
     public static bool IsMageblood(Item item) =>
         item.Rarity == ItemRarity.Unique && item.NameWords.Contains(MagebloodWord);
+
+    /// <summary>How many magic utility flasks always apply from worn items from the left (Mageblood) and from the
+    /// right (Foulborn Mageblood, Symbiotic Tide). Both sides apply simultaneously as a union.</summary>
+    public static (int Left, int Right) MagebloodBounds(Player player)
+    {
+        if (CurrentFrameStatSources(player) is { } current)
+            return MagebloodBounds(player, current);
+        var mods = ItemsFor(player).Mods;
+        bool disableBelt = HasTreeOrEventStat(player, Stat.DisableBeltSlot);
+        bool disableAmulet = HasTreeOrEventStat(player, Stat.DisableAmuletSlot);
+        long left = 0, right = 0;
+        foreach (var (row, worn) in EquipmentForStats(player))
+        {
+            if (IsInactive(player, worn.Id)
+                || disableBelt && row == PlayerInventories.Belt
+                || disableAmulet && row == PlayerInventories.Amulet) continue;
+            var sum = PlainItemSum(worn.Item, mods);
+            left += sum.GetValueOrDefault(MagebloodLeftmostStat);
+            right += sum.GetValueOrDefault(MagebloodRightmostStat);
+        }
+        return ((int)Math.Clamp(left, 0, 5), (int)Math.Clamp(right, 0, 5));
+    }
+
+    public static (int Left, int Right) MagebloodBounds(Player player, IReadOnlyDictionary<uint, int> sources) =>
+        (Math.Clamp(sources.GetValueOrDefault(MagebloodLeftmostStat), 0, 5),
+            Math.Clamp(sources.GetValueOrDefault(MagebloodRightmostStat), 0, 5));
+
+    public static (int Left, int Right) MagebloodBounds(Player player, Func<uint, int> stats) =>
+        (Math.Clamp(stats(MagebloodLeftmostStat), 0, 5),
+            Math.Clamp(stats(MagebloodRightmostStat), 0, 5));
 
     /// <summary>Whether the item is a magic utility flask: the flasks Mageblood's mod applies to (not normal or unique
     /// flasks, and not life/mana flasks).</summary>
@@ -53,11 +84,32 @@ public static partial class Game
         MagebloodFlasks(bar, count, Items);
 
     public static IReadOnlyList<InventoryItem> MagebloodFlasks(IEnumerable<InventoryItem> bar, (int Count, bool Rightmost) count,
-        ItemCatalog items)
+        ItemCatalog items) =>
+        MagebloodFlasks(bar, count.Rightmost ? 0 : count.Count, count.Rightmost ? count.Count : 0, items);
+
+    /// <summary>The union of the leftmost <paramref name="leftCount"/> and rightmost <paramref name="rightCount"/>
+    /// magic utility flasks on the flask bar, in bar order without duplicates.</summary>
+    public static IReadOnlyList<InventoryItem> MagebloodFlasks(IEnumerable<InventoryItem> bar, int leftCount, int rightCount,
+        ItemCatalog? items = null)
     {
-        var magic = bar.Where(i => IsMagicUtilityFlask(i.Item, items)).OrderBy(i => i.X).ToList();
-        int take = Math.Clamp(count.Count, 0, magic.Count);
-        return count.Rightmost ? magic[^take..] : magic[..take];
+        var catalog = items ?? Items;
+        var magic = bar.Where(i => IsMagicUtilityFlask(i.Item, catalog)).OrderBy(i => i.X).ToList();
+        int left = Math.Clamp(leftCount, 0, magic.Count);
+        int right = Math.Clamp(rightCount, 0, magic.Count);
+        if (left == 0 && right == 0) return [];
+        if (left + right >= magic.Count) return magic;
+        var selected = new List<InventoryItem>(left + right);
+        int rightStart = magic.Count - right;
+        for (int i = 0; i < magic.Count; i++)
+            if (i < left || i >= rightStart) selected.Add(magic[i]);
+        return selected;
+    }
+
+    internal static bool HasMagebloodActiveFlask(Player player, IReadOnlyDictionary<uint, int>? sources = null)
+    {
+        var (left, right) = sources is not null ? MagebloodBounds(player, sources) : MagebloodBounds(player);
+        return (left > 0 || right > 0)
+            && MagebloodFlasks(ItemsOf(player).Items(PlayerInventories.Flask), left, right, ItemsFor(player)).Count > 0;
     }
 
     /// <summary>The sources of the magic utility flasks Mageblood keeps applied, or none when it is not worn. The flasks'
@@ -65,16 +117,20 @@ public static partial class Game
     public static IReadOnlyList<UtilityFlasks.Source> MagebloodSources(Player player, Func<uint, int> character,
         int? playerLevel = null)
     {
-        if (MagebloodBelt(player) is not { } belt) return [];
+        if (character(Stat.DisableUtilityFlasks) != 0) return [];
+        var (left, right) = MagebloodBounds(player, character);
+        if (left == 0 && right == 0) return [];
         var items = ItemsFor(player);
-        var count = MagebloodFlaskCount(belt, items);
-        if (count.Count == 0) return [];
         double finalMultiplier = MapFlaskEffectMultiplier(player);
         List<UtilityFlasks.Source> sources = [];
-        foreach (var flask in MagebloodFlasks(ItemsOf(player).Items(PlayerInventories.Flask), count, items))
+        foreach (var flask in MagebloodFlasks(ItemsOf(player).Items(PlayerInventories.Flask), left, right, items))
             if (items.ByHash(flask.Item.TypeHash) is { } type && items.UtilityFlaskOf(type) is { } utility)
+            {
+                var flaskCharacter = flask.X >= 0 && flask.X <= byte.MaxValue
+                    ? WithFlaskSlotEffect(player, (byte)flask.X, flask.Item, character) : character;
                 sources.AddRange(ItemUtilityFlaskFor(utility, flask.Item, ItemModStats.Local(flask.Item, items.Mods),
-                    character, playerLevel ?? player.Pools.Level, finalMultiplier).Stats);
+                    flaskCharacter, playerLevel ?? player.Pools.Level, finalMultiplier).Stats);
+            }
         return sources;
     }
 
@@ -88,15 +144,21 @@ public static partial class Game
     /// <summary>The utility flask stats that count now: the running effects deduplicated against Mageblood's permanent
     /// ones. Callers apply this once, not the two sets separately.</summary>
     public static IReadOnlyList<(uint Stat, int Value)> UtilityStats(Player player, Func<uint, int> character,
-        int? playerLevel = null) =>
-        CombineUtilitySources(player.UtilityFlaskEffects.Sources(null, CharacterUtilitySource)
+        int? playerLevel = null)
+    {
+        bool utilityDisabled = character(Stat.DisableUtilityFlasks) != 0;
+        var running = (utilityDisabled
+                ? Enumerable.Empty<UtilityFlasks.Source>()
+                : player.UtilityFlaskEffects.Sources(null, CharacterUtilitySource)
+                    .Concat(DynamicUniqueFlaskSources(player, AreaTime(player))))
             .Concat(KillOnslaughtSources(player, character))
             .Concat(CatOnslaughtSources(player, character))
             .Concat(DancingDervishOnslaughtSources(player, character))
             .Concat(ChargeOnslaughtSources(player, character))
             .Concat(LinkedPeerFlaskSources(player))
-            .Concat(player.RecoveryFlaskStats.Sources(player.FlaskEffects)),
-            MagebloodSources(player, character, playerLevel));
+            .Concat(player.RecoveryFlaskStats.Sources(player.FlaskEffects));
+        return CombineUtilitySources(running, utilityDisabled ? [] : MagebloodSources(player, character, playerLevel));
+    }
 
     /// <summary>Whether any modelled source currently grants Onslaught. Cat's owned effect is independent of the
     /// kill/flask state and therefore remains true when either of those ends.</summary>
@@ -113,6 +175,7 @@ public static partial class Game
     {
         return player.UtilityFlaskEffects.ShowsOnslaught
             || HasMagebloodExtraBuff(player)
+            || player.UtilityFlaskEffects.HasActiveLocalStat(Stat.GainOnslaughtDuringFlaskEffect, AreaTime(player))
             || KillOnslaughtActiveLocked(player)
             || CatOnslaughtActiveLocked(player)
             || DancingDervishManifested(player)
@@ -123,17 +186,20 @@ public static partial class Game
     /// flasks cannot be used (normal and unique ones still can).</summary>
     public static bool MagebloodBlocksFlaskUse(Player player, Item flask) =>
         IsMagicUtilityFlask(flask, ItemsFor(player))
-        && (MagebloodBelt(player) is not null
+        && (MagebloodBounds(player) is not (0, 0)
+            || MagebloodBelt(player) is not null
             || StatSourceValues(player).GetValueOrDefault(Stat.MagicUtilityFlasksCannotBeUsed) != 0);
 
     public static bool MagebloodBlocksFlaskUse(Player player, Item flask, Func<uint, int> stats) =>
         IsMagicUtilityFlask(flask, ItemsFor(player))
-        && (MagebloodBelt(player) is not null || stats(Stat.MagicUtilityFlasksCannotBeUsed) != 0);
+        && (MagebloodBounds(player, stats) is not (0, 0)
+            || MagebloodBelt(player) is not null
+            || stats(Stat.MagicUtilityFlasksCannotBeUsed) != 0);
     /// <summary>After the flask bar changed while Mageblood is worn: apply the new permanent flask stats now (the pools, the
     /// walk speed and the client's stats), instead of waiting for an equipment change or a relogin.</summary>
     public static async Task RefreshMagebloodFlasks(Player player)
     {
-        if (MagebloodBelt(player) is null) return;
+        if (MagebloodBounds(player) is (0, 0) && MagebloodBelt(player) is null) return;
         RecomputePoolsAndSpeed(player);
         await SendPlayerStatSnapshot(player,
             () => PlayerStatsOffFrames(player),

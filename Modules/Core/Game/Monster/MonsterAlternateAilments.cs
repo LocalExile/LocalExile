@@ -143,7 +143,7 @@ public static partial class Game
         if (attacker(Stat.KeystoneElementalOverload) != 0) critical = false;
         if (attacker(Stat.KeystoneAilmentCrit) != 0 && !critical) return 0;
         bool tinctured = attack && attacker(Stat.TinctureApplied) != 0;
-        bool all = attacker(Stat.AllDamageCanIgnite) != 0
+        bool all = MonsterElementalAilments.AllDamageCan("ignite", attacker)
             || tinctured && attacker(Stat.AllDamageWithTincturedWeaponsCanIgnite) != 0;
         bool fireCanIgnite = attacker(Stat.UniqueFireDamageShocks) == 0 && attacker(Stat.FireDamageCannotIgnite) == 0
             && attacker(Stat.VirtualFireDamageCannotIgnite) == 0;
@@ -164,7 +164,8 @@ public static partial class Game
             + attacker(Stat.ChanceToIgnitePct) + target(Stat.ChanceToBeIgnitedPct)
             + (attack ? attacker(Stat.AttackIgniteChancePct) : 0)
             + (tinctured ? attacker(Stat.ChanceToIgnitePctWithTincturedWeapons) : 0);
-        return critical || attacker(Stat.AlwaysIgnite) != 0 || RandomRolls.Chance(ActorScale.Saturate(chance), 100, random)
+        bool critInflicts = critical && target(Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments) == 0;
+        return critInflicts || attacker(Stat.AlwaysIgnite) != 0 || RandomRolls.Chance(ActorScale.Saturate(chance), 100, random)
             ? amount : 0;
     }
 
@@ -187,12 +188,15 @@ public static partial class Game
     {
         var added = new List<(AlternateAilment, RuleAilments.Instance)>();
         if (threshold <= 0) return added;
-        bool secrets = critical && attacker(SecretsOfSuffering) != 0;
+        bool secrets = critical && attacker(SecretsOfSuffering) != 0
+            && target(Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments) == 0;
         int any = attacker(AnyAlternateChance);
         foreach (var a in AlternateAilments)
         {
             // Per hit (Hot paths): a hit without a source of this ailment stops here, before any other stat is read.
-            bool sure = secrets || attacker(a.Always) != 0 || critical && attacker(a.OnCritical) != 0;
+            bool sure = secrets || attacker(a.Always) != 0
+                || critical && attacker(a.OnCritical) != 0
+                    && target(Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments) == 0;
             int chance = attacker(a.Chance) + any;
             bool scorch = a.Kind == AlternateKind.Scorch;
             bool replacing = scorch && attacker(Stat.ApplyScorchInsteadOfIgnite) != 0;

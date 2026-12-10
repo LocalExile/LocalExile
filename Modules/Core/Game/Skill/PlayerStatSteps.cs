@@ -111,17 +111,21 @@ public static partial class Game
                 AddTo(stats, Stat.AvoidAllElementalStatusPct, 100);
             }
             double now = AreaTime(player);
-            if (ChaoticMightRemaining(player, now) is > 0 and var might)
+            if (HasChaoticMight(player, now, out double might))
             {
                 AddTo(stats, Stat.PhysicalDamagePctToAddAsChaos, ChaoticMightPhysicalAsChaos);
-                StatsChangeIn(might);
+                if (might > 0) StatsChangeIn(might);
             }
+            AddDivinationBuffStats(player, stats, now);
             if (GetIn(stats, Stat.MinionDamagePlusPctIfEnemyHitRecently) is int minionHitDamage and not 0
                 && player.RecentEvents.Happened(OwnedEnemyHitRecently, now))
                 AddTo(stats, Stat.MinionDamagePlusPct, minionHitDamage);
             int minionDamageShare = PlayerMinionDamageShare(sources);
             if (minionDamageShare > 0)
                 AddTo(stats, Stat.DamagePlusPct, (long)GetIn(stats, Stat.MinionDamagePlusPct) * minionDamageShare / 100);
+            if (GetIn(stats, Stat.TwoHandedMeleeAreaDamagePlusPct) is int twoHandArea and not 0
+                && WeaponProfileFor(player, activeSet: true).TwoHandMelee)
+                AddTo(stats, Stat.AreaDamagePlusPct, twoHandArea);
             if (MapModsOf(player) is { } map)
             {
                 AddTo(stats, Stat.MapPlayersNoRegenerationIncludingEs, map.Get(Stat.MapPlayersNoRegenerationIncludingEs));
@@ -255,6 +259,15 @@ public static partial class Game
                     stats[NonInstantAttackMore] = (int)Math.Clamp((long)attackMorePerCast * casts.Total, -100, 30);
                 if (casts.Expiry is double pastCast) StatsChangeIn(pastCast - now);
             }
+            // The pools carry these two bonuses (BuildPoolsFor), and ClassAttributes overwrites both increases with the
+            // pools' own. When a window opens or closes, ClassAttributes rebuilds the pools (PlayerEvasion reaches
+            // EnsureConditionalItemPools); the new pools mark the Pools input, so the panel follows on the next stat step.
+            var (rechargeEvasion, rechargeExpiry) = RechargeEvasionWindow(player, sources, now);
+            if (rechargeExpiry is double pastRecharge) StatsChangeIn(pastRecharge - now);
+            var (retaliationArmour, retaliationExpiry) = RetaliationArmourWindow(player, sources, now);
+            if (retaliationExpiry is double pastRetaliation) StatsChangeIn(pastRetaliation - now);
+            if (MasteryWindowPoolsStale(player, rechargeEvasion, retaliationArmour))
+                MarkLaterStep(player, PlayerStatStep.ClassAttributes);
             if (player.RecentEvents.NextExpiry(now) is double expiry) StatsChangeIn(expiry - now);
             if (player.ElementalAilments.NextChangeAt(now) is double ailment) StatsChangeIn(ailment - now);
             if (player.IncomingAilments.NextChangeAt(now) is double incoming) StatsChangeIn(incoming - now);
@@ -334,8 +347,17 @@ public static partial class Game
             }
             var minionAuras = SelectMinionAuras(player, player.Id, auras, player.Pools.AuraEffectPct);
             var personalAuras = WithHeraldScaledOwnAuras(auras.Where(a => a.AffectsSelf), SkillsFor(player), auraPerHerald, heralds);
-            if (GetIn(stats, Stat.KeystoneHeraldOfDoom) != 0)
-                personalAuras = personalAuras.Select(a => a.IsHerald && a.MoreEffectPct == 0 ? a with { MoreEffectPct = 50 } : a);
+            bool loneMessenger = GetIn(stats, Stat.KeystoneHeraldOfDoom) != 0;
+            bool farewellHerald = GetIn(stats, Stat.AlternateAscendancyHeraldBuffEffectPlusPctFinalPer1PctManaReserved) != 0;
+            if (loneMessenger || farewellHerald || auras.Any(a => a.IsHerald && a.SecondaryMoreEffectPct != 0))
+                personalAuras = personalAuras.Select(a =>
+                {
+                    if (!a.IsHerald) return a;
+                    int more = loneMessenger && a.MoreEffectPct == 0 ? 50 : a.MoreEffectPct;
+                    int secondary = farewellHerald ? HeraldBuffMoreEffectPct(player, a, stats) : 0;
+                    return more == a.MoreEffectPct && secondary == a.SecondaryMoreEffectPct ? a
+                        : a with { MoreEffectPct = more, SecondaryMoreEffectPct = secondary };
+                });
             int tempestShieldEffect = GetIn(stats, Stat.TempestShieldBuffEffectPlusPct);
             bool hasSpecificHerald = GetIn(stats, Stat.HeraldOfAshBuffEffectPlusPct) != 0
                 || GetIn(stats, Stat.HeraldOfIceBuffEffectPlusPct) != 0
@@ -512,6 +534,16 @@ public static partial class Game
                 AddTo(stats, Stat.PhysicalDamagePctToConvertToChaos, 100);
                 AddTo(stats, Stat.WitheredOnHitFor2SecondsPctChance, 25);
                 ApplyJewelRound5UnholyMightStats(stats);
+                // Abyssal Bloodline gaze (Ghastly): needs enough minion Abyss Jewels.
+                int gazeWithered = GetIn(stats, Stat.AbyssalGazeUnholyMightOnYouWitheredEffectPlusPctIfEnoughMinionAbyssJewels);
+                int gazePenetration = GetIn(stats, Stat.AbyssalGazeUnholyMightOnYouPenetrateEnemyChaosResistancePctIfEnoughMinionAbyssJewels);
+                if ((gazeWithered != 0 || gazePenetration != 0)
+                    && GetIn(stats, Stat.AbyssalGazeMinionAbyssJewelsNeeded) is > 0 and var minionJewels
+                    && GetIn(stats, Stat.NumberOfMinionAbyssJewels) >= minionJewels)
+                {
+                    if (gazeWithered != 0) AddTo(stats, Stat.WitheredEffectPlusPct, gazeWithered);
+                    if (gazePenetration != 0) AddTo(stats, Stat.ReduceEnemyChaosResistancePct, gazePenetration);
+                }
             }
             ApplyWiseOak(stats, running);
             if (player.FlaskGrounds.Consecrated
@@ -625,13 +657,14 @@ public static partial class Game
         Step(PlayerStatStep.Rampage, (player, stats, _) => WithRampage(player, stats));
         Step(PlayerStatStep.TailOffence, (player, stats, _) =>
         {
+            // Active buffs first (Mantra of Flames adds fire damage), so a derived step sees every added-damage stat.
+            DynamicScalingStats.ApplyActiveBuffStats(player, stats, AreaTime(player));
             // A module's own derived stats (GameEvents.DerivedStats), from this fresh snapshot: never written to the raw sources.
             if (GameEvents.DerivedStats.Any)
                 foreach (var run in GameEvents.DerivedStats.For(player)) run(player, stats);
             int remoraDamage = GetIn(stats, Stat.RemoraLinkGrantsDamagePlusPctWhenOnFullLife);
             if (remoraDamage != 0 && CountsAsFullLife(player.PlayerLife, player.PlayerMaxLife, stats))
                 AddTo(stats, Stat.DamagePlusPct, remoraDamage);
-            DynamicScalingStats.ApplyActiveBuffStats(player, stats, AreaTime(player));
             ComputeStatSnapshotTail(PlayerTailInputs(player, stats), StatSnapshotStage.Offence);
         });
         Step(PlayerStatStep.TailCritical, (player, stats, _) =>

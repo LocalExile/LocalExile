@@ -91,6 +91,7 @@ public static partial class Game
         TickEssenceAurasLocked(player, now);
         TickRemnantAurasLocked(player, now);
         TickMinionStatBuffs(player, now);
+        MinionDelayedDeathsLocked(player, now);
         await GolemsTick(player, now);
         if (!Current()) return;
         await SummonsTick(player, now);
@@ -218,7 +219,7 @@ public static partial class Game
         void Include(PlayerMinions.Aura candidate)
         {
             string family = AuraCatalog.Family(candidate.EffectId);
-            long strength = candidate.Stats.Sum(stat => (long)stat.Value);
+            long strength = SharedAuraStrength(family, candidate.Stats, candidate.PoolBonus);
             strongest ??= new(StringComparer.Ordinal);
             if (!strongest.TryGetValue(family, out var current) || strength > current.Strength)
                 strongest[family] = (candidate, strength);

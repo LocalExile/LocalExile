@@ -27,7 +27,10 @@ public static partial class Game
         bool known = effect >= 0;
         var types = new SkillArea.Types(known && skills.IsMelee(effect), known && skills.IsAttack(effect),
             known && skills.IsWarcry(effect), known && skills.IsVaal(effect),
-            Get(Stat.IsTotem) != 0, Get(Stat.IsTrap) != 0, Get(Stat.IsRemoteMine) != 0);
+            Get(Stat.IsTotem) != 0, Get(Stat.IsTrap) != 0, Get(Stat.IsRemoteMine) != 0)
+        {
+            Bow = known && skills.HasType(effect, "Bow"),
+        };
         if (Get(Stat.GladiatorAreaOfEffectPlusPctFinalWhileWieldingMace) != 0
             && !WeaponProfileFor(player, activeSet: true).Mace
             && ActiveMainHand(player)?.Type?.Class != "Sceptre" && ActiveOffHand(player)?.Type?.Class != "Sceptre")

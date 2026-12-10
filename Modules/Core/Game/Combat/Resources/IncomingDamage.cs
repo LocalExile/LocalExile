@@ -261,6 +261,7 @@ public static partial class Game
         physical = nonChaos == 0 ? 0 : (int)((long)physical * kept.NonChaos / nonChaos);
         other = kept.NonChaos - physical;
         chaos = kept.Chaos;
+        if (enemyHit && physical > 0) RecoverShieldOnPhysicalHitLocked(player, Get, at);
         // Recoup counts the mitigated hit damage before Aegis, guard absorption, Ward and Energy Shield absorb any of it.
         int recoupable = (int)Math.Min(int.MaxValue, (long)physical + other + chaos);
         // Physical, item Elemental, & Primal Aegis follow mitigation and totem redirection. Path of Exile's damage

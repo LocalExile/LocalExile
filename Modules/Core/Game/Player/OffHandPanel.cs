@@ -38,6 +38,8 @@ public static partial class Game
         // Accuracy: the pools' unrounded basis carries the main weapon's local accuracy; swap in the off hand's. As
         // the selected main hand does, keep the pools' final rating when no input differs from the main hand.
         long localDifference = (long)offLocal.GetValueOrDefault(Stat.LocalAccuracyRating) - mainLocal.GetValueOrDefault(Stat.LocalAccuracyRating);
+        // Sword Mastery: Off Hand Accuracy equals Main Hand Accuracy while wielding a Sword.
+        if (Player(Stat.OffHandAccuracyEqualToMainHandAccuracyWhileWieldingSword) != 0 && profile.Sword) localDifference = 0;
         int rating = PlayerAccuracyModifiers.Selected(pools, profile, n => Own(n),
             Player(PlayerAccuracyModifiers.BootsMore), localDifference, blindLess);
         var accuracy = AttackAccuracyProfile.From(pools, player, Stats, own, offLocal) with { Rating = rating };

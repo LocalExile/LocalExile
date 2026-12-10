@@ -91,6 +91,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Legacy items can make the native collected count exceed its current-league denominator.
   Loaded collection categories remain registered across tab changes. Category switching and close/reopen were
   checked live with a populated collection on 3.29.3c.
+  The Breach tab files each Wombgift group into six hidden pages (`AccountStash.Breach`; grid ESTIMATED; robot-checked).
 - `AccountStash.AddTabs` appends general tabs (normal, premium, quad) for a mod; they show in the next tab list
   (0x21, on entering an area) or after a relog. Automated test: `StashAddTabsTests`.
 
@@ -115,6 +116,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   the 60-cell map row (blighted maps only) take items and persist after relog; Ctrl + click (`C→S 0xf5`) routes oils
   and blighted maps (live 2026-11-24). Anointing from the Blight tab (`C→S 0x026b`) is wired offline (live pending).
   Delve sockets (colour 6) now accept only Fossils and reject skill gems (offline verified; live client check pending).
+- Currency paid from the stash (vendors, benches) comes after the inventory, from the leftmost tab in slot order.
+  Not checked live.
 
 ## Not working yet
 

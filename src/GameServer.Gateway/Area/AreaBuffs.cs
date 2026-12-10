@@ -190,6 +190,46 @@ public sealed class AreaBuffs(GameArea area)
         }
     }
 
+    /// <summary>Copies all active BuffDefinitions row indices on <paramref name="entity"/> into <paramref name="destination"/>.</summary>
+    public void CopyActiveRows(uint entity, HashSet<ushort> destination)
+    {
+        destination.Clear();
+        lock (gate)
+        {
+            if (writtenByEntity.TryGetValue(entity, out var wKeys))
+            {
+                double now = area.Time;
+                foreach (var key in wKeys)
+                    if (written[key].Ends > now && !pending.ContainsKey(key))
+                        destination.Add(key.Row);
+            }
+            if (pendingByEntity.TryGetValue(entity, out var pKeys))
+                foreach (var key in pKeys)
+                    if (pending[key] is not null)
+                        destination.Add(key.Row);
+        }
+    }
+
+    /// <summary>Whether any active buff on <paramref name="entity"/> has BuffDefinitions row <paramref name="row"/>.</summary>
+    public bool HasActiveRow(uint entity, ushort row)
+    {
+        lock (gate)
+        {
+            if (writtenByEntity.TryGetValue(entity, out var wKeys))
+            {
+                double now = area.Time;
+                foreach (var key in wKeys)
+                    if (key.Row == row && written[key].Ends > now && !pending.ContainsKey(key))
+                        return true;
+            }
+            if (pendingByEntity.TryGetValue(entity, out var pKeys))
+                foreach (var key in pKeys)
+                    if (key.Row == row && pending[key] is not null)
+                        return true;
+            return false;
+        }
+    }
+
     /// <summary>The live buff on <paramref name="entity"/> published under wire <paramref name="instance"/>, or null
     /// when no active buff matches (expired or already cleared).</summary>
     public Buff? Find(uint entity, ushort instance)

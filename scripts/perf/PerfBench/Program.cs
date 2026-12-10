@@ -13,7 +13,7 @@ using League = GameServer.Core.Accounts.League;
 
 
 // The Gateway's repeatable in-process measurements (Agents/docs/dev/performance.md), run from the repository root:
-//   dotnet run -c Release --project scripts/perf/PerfBench -- <catalogue|area|busy|boss|planner|single|idle|sweep|statflips|fight>
+//   dotnet run -c Release --project scripts/perf/PerfBench -- <catalogue|area|busy|boss|planner|single|idle|sweep|statflips|poolflips|fight>
 // The first-player catalogue loads, an area instance's creation (server level generation, layout, monster population),
 // a busy instance's monster AI with its swings and projectiles, a pinnacle boss's area host pass and controller, the AI
 // planner alone, one player's memory through the town, a combat area and a boss area, and one idle player's per-connection
@@ -55,12 +55,13 @@ static class PerfBenchMain
                 case "sweep": await PerfBench.Area_sweep(); break;
                 case "stats": PerfBench.Player_stat_builds(); break;
                 case "statflips": PerfBench.Statflips_stat_builds(); break;
+                case "poolflips": PerfBench.Poolflips_stat_builds(); break;
                 case "skills": PerfBench.Player_skill_builds(); break;
                 case "fight": await PerfBench.Many_skill_fight(); break;
                 case "pause": await PerfBench.Pause_and_resume(); break;
                 case "rf": await PerfBench.Righteous_fire_toggles(); break;
                 case "charges": ChargeRollsBench.Run(PerfBench.Record); break;
-                default: Console.Error.WriteLine("usage: PerfBench catalogue|area|busy|boss|planner|kits|single|idle|sweep|stats|statflips|skills|fight|pause|rf|charges"); return 2;
+                default: Console.Error.WriteLine("usage: PerfBench catalogue|area|busy|boss|planner|kits|single|idle|sweep|stats|statflips|poolflips|skills|fight|pause|rf|charges"); return 2;
             }
         }
         // The run's save database (EnsureSaves), deleted here: a ProcessExit handler ran too late to let go of it.
@@ -1285,6 +1286,45 @@ static class PerfBench
             p.RetirePlayerUpdates();
             Game.AreaUpdateContext.Value = null;
         }
+    }
+
+    // One player's stat builds (CharacterPlayerStats) for Game_PERF_SECONDS (default 10) per stage while the maximum pools
+    // move by one between calls, as a post-cache buff (charges, fortification, a tincture) or the previous rebuild's own
+    // result moves them: "steady" keeps them, "pools" flips life, mana and energy shield, "attributes" flips strength,
+    // dexterity and intelligence. Plain gear (a Simple Robe) reads none of them, so every rebuild past the first is
+    // wasted (#1959). Reports the time per call and the share of calls that rebuilt the sources sum.
+    public static void Poolflips_stat_builds()
+    {
+        _ = ConsoleLog.Value;
+        using var wire = new Wire();
+        var layout = AreaLayouts.For(AreaTransitionCatalog.HashOf("1_1_2")!.Value, 1);
+        var player = Player(layout, 1, wire);
+        var items = Game.ItemsFor(player);
+        var robe = items.Find("Simple Robe") ?? throw new InvalidOperationException("no Simple Robe");
+        var inventories = Game.ItemsOf(player);
+        inventories.Put(PlayerInventories.BodyArmour, new InventoryItem(inventories.NewItemId(), 0, 0, ItemCatalog.Create(robe)));
+        for (int i = 0; i < 300; i++) Game.CharacterPlayerStats(player);
+        double seconds = double.TryParse(Environment.GetEnvironmentVariable("Game_PERF_SECONDS"), out var s) ? s : 10;
+        Out.WriteLine($"poolflips: looping, pid {Environment.ProcessId}");
+        foreach (string stage in new[] { "steady", "pools", "attributes" })
+        {
+            int calls = 0, builds = 0;
+            var clock = Stopwatch.StartNew();
+            while (clock.Elapsed.TotalSeconds < seconds)
+            {
+                var p = player.Pools;
+                int d = calls % 2 == 0 ? 1 : -1;
+                if (stage == "pools") player.Pools = p with { Life = (uint)(p.Life + d), Mana = (uint)(p.Mana + d), EnergyShield = (uint)(p.EnergyShield + d) };
+                else if (stage == "attributes") player.Pools = p with { Strength = p.Strength + d, Dexterity = p.Dexterity + d, Intelligence = p.Intelligence + d };
+                var before = player.StatSourcesCache;
+                Game.CharacterPlayerStats(player);
+                if (!ReferenceEquals(before, player.StatSourcesCache)) builds++;
+                calls++;
+            }
+            Record("poolflips", $"{stage}: CharacterPlayerStats us per call", clock.Elapsed.TotalMilliseconds * 1000 / calls, "us");
+            Record("poolflips", $"{stage}: calls that rebuilt the sources", builds * 100.0 / calls, "%");
+        }
+        player.Closed = true;
     }
 
     // One player's stat builds while one input flips at a time: poison stacks on and off in the

@@ -37,11 +37,21 @@ public static class GrandSpectrum
     public static bool IsSpectrum(Item item, ModCatalog mods) => item.Rarity == ItemRarity.Unique
         && ItemModStats.Values(item, mods).Any(stat => stat.Id == CountStat && stat.Value > 0);
 
+    static readonly string[] s_grandSpectrumTotalBonusInputs = ["existing", "coeff", "count"];
+
     public static void Apply(Dictionary<uint, int> sources, StatCatalog stats)
     {
         if (!sources.TryGetValue(CountStat, out int count) || count <= 0) return;
+        bool hasOverrides = Quantities.HasOverrides;
         foreach (var (per, output) in Targets)
             if (sources.TryGetValue(per, out int coefficient))
-                sources[output] = (int)Math.Clamp(sources.GetValueOrDefault(output) + (long)coefficient * count, int.MinValue, int.MaxValue);
+            {
+                int existing = sources.GetValueOrDefault(output);
+                int total = (int)Math.Clamp(existing + (long)coefficient * count, int.MinValue, int.MaxValue);
+                if (hasOverrides)
+                    total = (int)Math.Clamp(Quantities.OfDouble("grand_spectrum_total_bonus", total, s_grandSpectrumTotalBonusInputs,
+                        [existing, coefficient, count]), int.MinValue, int.MaxValue);
+                sources[output] = total;
+            }
     }
 }

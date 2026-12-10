@@ -45,7 +45,7 @@ static partial class QuestobjectsRules
             return;
         }
         var (x, y) = player.Layout.Near(centre);
-        byte level = (byte)Math.Clamp(ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
+        byte level = (byte)Math.Clamp(LabyrinthDay.AreaLevel(player.Layout.Id, player.Seed), 1, 100);
         uint id = await SpawnMonster(player, variety, level, MonsterRarity.Unique, x, y, placement: MonsterPlacement.Established);
         Console.WriteLine($"[gateway] {player.Connection.Remote} Argus 0x{id:x} raised at ({x}, {y}), level {level}");
     }

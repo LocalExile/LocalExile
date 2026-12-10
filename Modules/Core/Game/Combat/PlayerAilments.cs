@@ -191,6 +191,8 @@ public static partial class Game
             CancelMeleeRepeats(player, now);
             Interlocked.Increment(ref player.ActionCount);
             SetChannelSkill(player, 0, now);
+            // A held channel starts again when the freeze ends, as after a stun.
+            if (player.Connection.LockstepClient) player.LockstepSkill.Interrupt();
             // A lockstep client's walk ends with the freeze's 0x1d1 instead (ShowFreeze), as with a hit's recovery.
             if (!player.Connection.LockstepClient) player.Walk.Pause(now, frozenUntil - now);
         }
@@ -206,8 +208,11 @@ public static partial class Game
         player.ElementalAilments.DamageTakenFactor(now, increasedPct, PaidChannelSuppressesShock(player))
         * VaalBladeFlurryTakenFactor(player, now);
 
+    /// <param name="lifeRecoveryCover">Life recovery of the same step left unspent at the life ceiling: the whole
+    /// points of damage over time it covers do not lower Life and are taken from it, so recovery that outpaces the
+    /// damage keeps the player on Full Life.</param>
     public static int AdvancePlayerAilmentsLocked(Player player, double from, double until,
-        IReadOnlyDictionary<uint, int> stats)
+        IReadOnlyDictionary<uint, int> stats, System.Runtime.CompilerServices.StrongBox<double>? lifeRecoveryCover = null)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0)
         {
@@ -373,8 +378,12 @@ public static partial class Game
                 cbImmune, cbFactor, physProfile.Weights));
         }
         lifeDamage = PlayerDamageTaken.ApplyDissolutionLifeDamage(player, lifeDamage, until, stats);
-        uint lifeAfter = VaalImmortalCallLife(player, (uint)Math.Max(0, (long)player.PlayerLife - lifeDamage), until);
-        RecordRechargeLifeDamage(player, (long)player.PlayerLife - lifeAfter, until, stats);
+        int covered = lifeDamage > 0 && lifeRecoveryCover is { Value: >= 1 } cover
+            ? (int)Math.Min(lifeDamage, Math.Floor(cover.Value)) : 0;
+        if (covered > 0) lifeRecoveryCover!.Value -= covered;
+        uint lifeAfter = VaalImmortalCallLife(player, (uint)Math.Max(0, (long)player.PlayerLife - (lifeDamage - covered)), until);
+        // The covered damage was still taken, as for the ground degeneration the recovery step nets.
+        RecordRechargeLifeDamage(player, (long)player.PlayerLife - lifeAfter + covered, until, stats);
         player.PlayerLife = lifeAfter;
         if (player.PlayerLife == 0)
         {

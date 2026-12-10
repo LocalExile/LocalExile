@@ -33,9 +33,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [04](../docs/protocol/04-player-entity.md) §6.
 - Loot: retail currency weights (34 enabled core orbs), gems, flasks, equipment, uniques, campaign and map divination
   cards by area tag, scarabs, stacked drops, and class/ilvl-bounded socket counts and one-socket implicits.
+  The 15 scarabs no longer obtainable in 3.29 (poewiki; e.g. the Harbinger scarabs, Scarab of Hunted Traitors) are out
+  of the 3.29 scarab pool, and Cameria's Cut, More is Never Enough and The Deal no longer give them.
   Docs: [15](../docs/protocol/15-progression.md) §3, [drop data](../docs/dev/drop-data-schema.md).
 - Stacked Decks: right-click draws one card to the cursor; Ctrl + right-click draws one into the inventory and names it
-  in chat, Shift + right-click drops one on the ground (C→S 0x57 flag 1 / 2, from inventory or stash).
+  in chat, Shift + right-click drops one on the ground (C→S 0x57 flag 1 / 2, from inventory or stash). The card is
+  drawn from the character's league drops (`DropsFor`), as monster drops are.
 - Volatile Vaal Orb: unique equipment is destroyed or corrupted with its explicits rolled past their ranges.
   Docs: [13](../docs/protocol/13-items.md), "Vaal Orb and corruption".
 
@@ -43,7 +46,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Retail 3.29 loot parity, checked live (maps, strongboxes, chests, party, Valdo, T17): separate player, area, party
   and monster quantity/rarity buckets, over-level penalty, tiered unique pools, boss pools and future league reward
-  pools; party allocation modes (0x99, 0x2bb owner).
+  pools; party allocation modes (0x99, 0x2bb owner). Non-unique map drops are reserved for the map opener while
+  they are in the instance, including in Free for All.
   Docs: [drop data](../docs/dev/drop-data-schema.md).
 - Voidbringer loses mana after a successful skill use, independently of the skill cost.
 - Equipped jewel, weapon and flask modifiers affect qualifying hits, projectiles and recovery.
@@ -62,8 +66,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   sources exclude socket/skill hosts; 3.29.3c picker binding and protocol reclaim pass, with the shift-click gesture
   and 3.29.3d picker untested. Docs: [23](../docs/protocol/23-microtransactions.md).
 
-- Unique-flask mechanics; Oriath explosion parity and Replica Rumi's Petrified remain open.
+- Unique-flask mechanics (including Coruscating Elixir, Zerphi's Last Breath, Lion's Roar, Soul Catcher/Ripper,
+  Vessel of Vinktar self-shock & nearby shock aura, Witchfire Brew / flask curse auras, Wine of the Prophet
+  divination buffs, degrading-speed flasks, and crit-taken / unusable-flask charge rules); Oriath explosion parity
+  and Replica Rumi's Petrified remain open.
   Docs: [13](../docs/protocol/13-items.md) §8a.
+- Classic unique mechanics: Loreweave elemental max-resistance override, Berek's Respite / Abberath's Hooves
+  on-kill ignite proliferation, Dreadarc and unique `curse_on_hit_%_*` hexes, crit life leech & crit-kill IIR,
+  weapon-local elemental ailments & shock-as-though, Badge of the Brotherhood travel Frenzy spend, Nomad 200-Str
+  all-resistance, Bramblejack melee physical reflect, block lightning return, and Matua Tupuna block tar ground.
 
 - NPC divination card exchange supports all 456 active 3.29.3d card definitions and keeps the 14 client-disabled
   cards, including all Grand Spectrum bases and corruption implicits; local weights are not official probabilities.
@@ -99,6 +110,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   awaiting real-client verification.
 - Sacred Orb rerolls: fresh checks of the merged branch, and Ward's character calculations.
   Docs: [13](../docs/protocol/13-items.md), "Sacred Orb".
+- Left/right ring slot stats (#1965): Shavronne's Revelation (and its mutated armour/evasion rolls), Anticipation and
+  Shockwave rings apply only their worn slot's stats (Ring1 left, Ring2 right; not in the third ring slot; a
+  Kalandra's Touch gives its own slot's stats of the ring it reflects). Kalandra ring implicits and spell fork/chain
+  ring-slot stats are still unread.
+  Docs: [13](../docs/protocol/13-items.md), "Left and right ring slot stats".
 - Special defence rules and local requirement percentages. Docs: [13](../docs/protocol/13-items.md) §2-§2d.
 - Yriel and Beacon creation variants use world-data modifier bundles; their gameplay remains partial.
 - Unique items, Mageblood, Headhunter and Replica Headhunter, Bino's Kitchen Knife, The Squire, abyss jewels,
@@ -137,6 +153,14 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Blacksmith's Whetstone** (level-scaled quality not checked live).
   Docs: [13](../docs/protocol/13-items.md), "Blacksmith's Whetstone".
 - **Gemcutter's Prism** (not checked live). Docs: [13](../docs/protocol/13-items.md), "Gemcutter's Prism".
+- **Gemcutters Lens** (input rule from the client's target check; output pool local).
+  Docs: [13](../docs/protocol/13-items.md), "Gemcutters Lens".
+- **Veiled Scarab** (live 2026-12-08: right-click from the inventory and a stash tab, cursor busy, last of a stack;
+  Ctrl / Shift + right-click act as a plain right-click, the client sends no flag for a Veiled Scarab; kept here
+  because the reveal weights are unknown). A vendor gives one random scarab for each Veiled Scarab sold (live
+  2026-12-08: 5 sold to Nessa); the offer shows one "A random Scarab" per scarab and the scarab is drawn on accept
+  (live 2026-12-09).
+  Docs: [13](../docs/protocol/13-items.md), "Veiled Scarab".
 - **Ancient Orb** (not checked live). Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch
   rerolls".
 - **Orb of Chance** (local rule): upgrades Normal bases into chanceable Uniques weighted by `ItemDrops.UniqueWeight`
@@ -161,14 +185,28 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Eldritch Embers.** Docs: [13](../docs/protocol/13-items.md), "Eldritch Ichors and Embers",
   [evidence](../docs/re/eldritch-ember-coe.md).
 - **Cartographer's Chisel, Eldritch Chaos/Exalted Orb and Orb of Unmaking** (local rules, not checked live; the Orb grants one Atlas respec point).
+  The Eldritch Chaos, Exalted and Annulment Orbs act only on the dominant implicit's side (equal tiers refuse).
   Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
 - **Orb of Binding, the Eldritch Orb of Annulment and the Tainted family** (local rules; the Tainted orbs live 2026-11-14).
+  Binding makes up to four linked sockets (existing ones keep their colour, added ones are White), capped by the base
+  capacity plus the item's local max-sockets stat, also below item level 25.
   Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
+- **Orb of Conflict** (local rule, not checked live): the lower of the Eater and Exarch implicits rises more often.
+  Docs: [13](../docs/protocol/13-items.md), "Eldritch Ichors and Embers".
+- **Tempering and Tailoring Orbs** (Heist module; not checked live): add or replace a weapon or body armour Heist
+  enchant, never a White-socket or all-one-colour one; socket enchants are honoured by the socket orbs and the
+  crafting bench.
+  Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
+- **Refracting Fog** (Delirium module; checked live on a medium jewel: 1000 uses gave all 19 medium themes, a new
+  theme on every use but one, a lost click, the passive count and socket kept): rerolls a cluster jewel's
+  small-passive theme, keeping its mods and passive count. Docs: [13](../docs/protocol/13-items.md), "Ancient Orb,
+  chisels and the Eldritch rerolls".
 - **Veiled Chaos/Exalted Orb and Jun's Unveiling** (live 2026-12-04): the orbs add a Veiled prefix or suffix to rare
   items of classes with ItemClasses `CanHaveVeiledMods` (the Exalted one refuses an item that has one), only where
   Betrayal is loaded (`VeiledOrbs`); Jun's "Unveil Items" opens her window (0x7b kind 0x21), where Unveil (C→S 0x243 →
   S→C 0x244, choice in C→S 0x245, shared with the Divine Font) offers three domain-28 mods drawn from the veiled mod's
   seed and teaches their Jun bench crafts (`Unveiling` in the Betrayal module).
+  Corrupted and mirrored items are refused.
 - **Orb of Dominance** (live 2026-11-29): on influenced armour one influenced mod leaves and another goes a tier up,
   the top tier to its Elevated mod, by the client's InfluenceModUpgrades table (`OrbOfDominance` in the Core Game
   module); refusing corrupted and mirrored items is the general currency rule.
@@ -196,9 +234,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   explicit; not checked live). Docs: [13](../docs/protocol/13-items.md), "Fracturing Orb",
   [the game rules](../docs/re/fracturing-mirror-mechanics.md).
 - Mirror of Kalandra copies non-unique equipment, flasks and T1–16 maps, from non-public stash tabs and onto stash
-  tabs too. Docs: [13](../docs/protocol/13-items.md).
+  tabs too. The copy keeps socket colours and links; gems stay in the original. Docs: [13](../docs/protocol/13-items.md).
 - **Hinekora's Lock** (server rules verified live; dual-item 0x29e and type 0x29f foresight wired, live check pending).
   Docs: [13](../docs/protocol/13-items.md), "Hinekora's Lock", [evidence](../docs/re/hinekora-lock.md).
+  Anointing clears the foresight.
 - Labyrinth Divine Font crafting (0x246/0x2a2/0x245/0x247/0x2a3) is wired.
   The font opens its window with S→C 0x7b kind 7 after Izaro (verified live 2026-12-04: window shown,
   +3% quality applied). Its result pick is 1-based and 0 declines, keeping the gem (verified live 2026-12-02).

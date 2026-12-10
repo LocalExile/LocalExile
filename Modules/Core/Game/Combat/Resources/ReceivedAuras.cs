@@ -175,6 +175,16 @@ public static partial class Game
     /// <paramref name="icons"/> is each player aura reaching it, by buff row and caster, for its buff bar.</summary>
     public static Dictionary<uint, int> AllyAuraStats(Player player, uint id, SpawnedMonster body, out List<(ushort Row, uint Source)> icons)
     {
+        var values = AllyAuraStats(player, id, body, out List<(ushort Row, uint Source, ushort SkillId)> detailed);
+        icons = [.. detailed.Select(i => (i.Row, i.Source))];
+        return values;
+    }
+
+    /// <summary>Same as <see cref="AllyAuraStats(Player, uint, SpawnedMonster, out List{ValueTuple{ushort, uint}})"/>
+    /// but includes the caster's skill id on each buff icon so the client binds the buff to the source skill.</summary>
+    public static Dictionary<uint, int> AllyAuraStats(Player player, uint id, SpawnedMonster body,
+        out List<(ushort Row, uint Source, ushort SkillId)> icons)
+    {
         // shortcut: under "non-curse auras only apply to you and linked targets" a Mercenary is never counted as linked;
         // read the Luminary link to it here when that keystone and link skills meet.
         bool linkedOnly = player.Auras.Count > 0 && NonCurseAurasOnlyReachLinks(player);
@@ -182,10 +192,11 @@ public static partial class Game
         if (player.PlayerLife > 0 && !InTown(player) && !linkedOnly)
             foreach (var a in player.Auras.Values)
                 if (!a.SelfOnly && SharedPlayerAura(a.EffectId) && SharedAuraReaches(player, player.Id, a.SkillId, id))
-                    icons.Add((a.BuffRow, player.Id));
+                    icons.Add((a.BuffRow, player.Id, a.SkillId));
         foreach (var p in player.Instance.PlayersExcept(player.Id).Where(p => p.PlayerLife > 0))
             foreach (var a in p.SharedAuras)
-                if (a.Aura.BuffRow != 0 && SharedAuraReaches(player, p.Id, a.Aura.SkillId, id)) icons.Add((a.Aura.BuffRow, p.Id));
+                if (a.Aura.BuffRow != 0 && SharedAuraReaches(player, p.Id, a.Aura.SkillId, id))
+                    icons.Add((a.Aura.BuffRow, p.Id, a.Aura.SkillId));
         return AllyAuraValues(player, id, body, linkedOnly, linked: false, ownEffect: 0, out _, out _);
     }
 
@@ -225,7 +236,11 @@ public static partial class Game
             if (value != 0) values[name] = values.GetValueOrDefault(name) + value;
         }
         foreach (var aura in shared)
+        {
+            if (aura.PoolBonus is { } poolBonus)
+                bonus = AuraCatalog.CombineAuraPoolBonuses(bonus, poolBonus);
             foreach (var (stat, value) in aura.Stats) Add(stat, value);
+        }
         Add(Stat.BaseFireDamageResistancePct, bonus.FireResistance);
         Add(Stat.BaseColdDamageResistancePct, bonus.ColdResistance);
         Add(Stat.BaseLightningDamageResistancePct, bonus.LightningResistance);

@@ -16,20 +16,41 @@ public static class ProjectileSpeed
         Func<uint, int> skillRaw, string? testOverride = null)
     {
         if (SpeedOverride(testOverride) is float forced) return forced;
-        return (float)Scale(Math.Max(0, worldUnitsPerSecond) / (250.0 / 23.0), playerFinal, skillRaw);
+        return (float)Scale(BaseCellsPerSecond(worldUnitsPerSecond), playerFinal, skillRaw);
     }
 
-    internal static double Scale(double speed, Func<uint, int> playerFinal, Func<uint, int> skillRaw)
-    {
-        long increased = (long)playerFinal(Stat.ProjectileSpeedPlusPct) + skillRaw(Stat.BaseProjectileSpeedPlusPct);
-        return speed * Math.Max(0, 1 + increased / 100.0)
-            * Math.Max(0, 1 + playerFinal(Stat.UltimatumProjectileSpeedPlusPctFinal) / 100d)
+    internal static double BaseCellsPerSecond(int worldUnitsPerSecond) =>
+        Math.Max(0, worldUnitsPerSecond) / (250.0 / 23.0);
+
+    internal static double MoreMultiplier(Func<uint, int> playerFinal, Func<uint, int> skillRaw) =>
+        Math.Max(0, 1 + playerFinal(Stat.UltimatumProjectileSpeedPlusPctFinal) / 100d)
             * Math.Max(0, 1 + skillRaw(Stat.ActiveSkillProjectileSpeedPlusPctFinal) / 100d)
             * Math.Max(0, 1 + skillRaw(Stat.SupportSlowerProjectilesProjectileSpeedPlusPctFinal) / 100d)
             * Math.Max(0, 1 + ((long)playerFinal(Stat.PassiveMasteryMoreProjectileSpeedPlusPctFinal)
                 + skillRaw(Stat.PassiveMasteryMoreProjectileSpeedPlusPctFinal)) / 100d)
             * Math.Max(0, 1 + ((long)playerFinal(Stat.PassiveMasteryLessProjectileSpeedPlusPctFinal)
                 + skillRaw(Stat.PassiveMasteryLessProjectileSpeedPlusPctFinal)) / 100d);
+
+    internal static double Scale(double speed, Func<uint, int> playerFinal, Func<uint, int> skillRaw)
+    {
+        long increased = (long)playerFinal(Stat.ProjectileSpeedPlusPct) + skillRaw(Stat.BaseProjectileSpeedPlusPct);
+        return speed * Math.Max(0, 1 + increased / 100.0) * MoreMultiplier(playerFinal, skillRaw);
+    }
+
+    internal static double FrostboltFinalMultiplier(int frostboltFinalPct) =>
+        1 + Math.Max(-99, frostboltFinalPct) / 100d;
+
+    /// <summary>Constant acceleration in cells/s² from <c>frostbolt_projectile_acceleration</c>.
+    /// In the 3.29 client (<c>FUN_141b88290</c> + <c>FUN_141bb6080</c> + <c>FUN_141bb6360</c> + <c>FUN_141b88230</c>),
+    /// elapsed acceleration adds onto <c>100 + projectile_speed_+%</c> before more/less multipliers, so acceleration
+    /// scales base speed by more/less multipliers and <c>frostbolt_projectile_speed_+%_final</c>, excluding
+    /// <c>projectile_speed_+%</c> and <c>base_projectile_speed_+%</c>.</summary>
+    internal static double AccelerationCellsPerSecondSquared(int worldUnitsPerSecond, int acceleration,
+        Func<uint, int> playerFinal, Func<uint, int> skillRaw, int frostboltFinalPct = 0)
+    {
+        if (acceleration <= 0) return 0;
+        return BaseCellsPerSecond(worldUnitsPerSecond) * MoreMultiplier(playerFinal, skillRaw)
+            * FrostboltFinalMultiplier(frostboltFinalPct) * acceleration / 100d;
     }
 
     internal static float? SpeedOverride(string? testOverride) =>

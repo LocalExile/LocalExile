@@ -72,13 +72,13 @@ public static partial class Game
                         now + duration));
                 double contact = SpellCastMs.Value / 1000d
                     * Animations.SpellAreaRelease(SkillsFor(Player).ClassFor(Player.Character.ClassRow).AnimatedObject);
-                RecordActiveSkillImmunity(Player, Action, supportedStats, now, duration, contact);
+                RecordActiveSkillImmunity(Player, Action, supportedStats, now, duration, contact, Gem.Effect);
             }
             else if (SkillsFor(Player).IsAttack(Gem.Effect))
             {
                 double attackSeconds = SupportedAttackSeconds(Player, SkillId, Sequence);
                 double contact = GemAttackContactDelay(Player, Gem.Effect, attackSeconds, out _, out _);
-                RecordActiveSkillImmunity(Player, Action, supportedStats, now, attackSeconds, contact);
+                RecordActiveSkillImmunity(Player, Action, supportedStats, now, attackSeconds, contact, Gem.Effect);
             }
         }
     }
@@ -601,7 +601,7 @@ public static partial class Game
         var context = state.Context;
         ushort skillId = state.SkillId;
         var gem = state.Gem;
-        if (gem.Name is not null) ChargesOnSkillUse(player, gem.Effect, state.VaalCast);
+        if (gem.Name is not null) ChargesOnSkillUse(player, gem.Effect, state.VaalCast, state.To, skillId);
         if (state.VaalCast)
         {
             state.RecoveryGeneration = state.VaalUse!.RecoveryGeneration;
@@ -618,7 +618,7 @@ public static partial class Game
                         if (player.PaidChannel is { } paidChannel)
                             CaptureChannelHitSupport(player, paidChannel, source, ItemsOf(player));
                         if (SupportedChannelSeconds(player, skillId) is double duration)
-                            RecordActiveSkillImmunity(player, state.Action, source.Stats, AreaTime(player), duration);
+                            RecordActiveSkillImmunity(player, state.Action, source.Stats, AreaTime(player), duration, effect: gem.Effect);
                         player.LockstepChannelAimPending = false;
                         player.LastLockstepChannelAim = null;
                     }

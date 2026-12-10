@@ -295,7 +295,7 @@ public static partial class Game
     {
         ushort[] nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)];
         var catalog = LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills;
-        return [.. catalog.For(nodes)
+        List<PassiveGrantedSkills.Grant> grants = [.. catalog.For(nodes)
             .Where(g => AuraCatalog.Supported(g.EffectId) || IsRelicSkill(g.EffectId) || IsPassiveSpectralCompanion(g.EffectId)
                 || IsPassiveGrantedActiveSkill(g.EffectId) || g.EffectId is "SummonHarbingerOfDirectionsUber" or TriggeredMoltenStrikeEffect
                 || CurseCatalog.All.ContainsKey(g.EffectId)
@@ -304,7 +304,78 @@ public static partial class Game
                 .Where(g => g.EffectId is MistyReflectionEffect or WardShatterEffect or MadnessEffect or PenanceMarkEffect
                     or PacifyEffect or DarkEffigyEffect or AfflictionEffect or RavenousEffect or BrineTorrentEffect
                     || IsPassiveSpectralCompanion(g.EffectId))];
+        if (BuiltInDetonateMines(player) is { } detonate) grants.Add(detonate);
+        return grants;
     }
+
+    // The built-in Detonate Mines (GrantedEffects DetonateMines, the skill bar's D slot), apart from the gem's
+    // GemDetonateMines: live 3.30 offers it to a player with a mine skill and no Detonate Mines gem. Character.ot has no
+    // such basic_action, so the client needs it in the skill list. It joins the granted skills on a synthetic node (above
+    // every PassiveSkillGraphId, 65528 in 3.29) so its id stays stable, and runs the gem's detonation path
+    // (IsMineDetonation already names DetonateMines).
+    const ushort BuiltInDetonateMinesNode = 0xFFFF;
+    const string BuiltInDetonateMinesEffect = "DetonateMines";
+    const int MineSkillType = 35;
+
+    static PassiveGrantedSkills.Grant? BuiltInDetonateMines(Player player)
+    {
+        if (!ThrowsMines(player)) return null;
+        var skills = SkillsFor(player);
+        int effect = skills.EffectRow(BuiltInDetonateMinesEffect);
+        if (effect < 0 || skills.Find(0, BuiltInDetonateMinesEffect, 1) is not { } level) return null;
+        return new(BuiltInDetonateMinesNode, (int)level.EffectsPerLevelRow, effect, BuiltInDetonateMinesEffect, 1);
+    }
+
+    /// <summary>An active socketed gem or worn-item skill/support throws mines: a mine active skill, or a support that
+    /// makes its skill a mine.</summary>
+    static bool ThrowsMines(Player player)
+    {
+        var items = ItemsFor(player);
+        var equipment = ItemsOf(player).EquipmentSnapshot();
+        var inactive = InactiveItems.GetValueOrDefault(CharacterName(player));
+        foreach (var place in GemRequirementSnapshot.PlacesIn(equipment))
+            if (inactive?.Contains(place.ItemId) != true)
+                foreach (int effect in items.GemEffects(place.Gem))
+                    if (IsMineGrantEffect(effect)) return true;
+        foreach (var grant in AllWornGrantedSkillsOf(player, equipment))
+            if (inactive?.Contains(grant.Host) != true && IsMineGrantEffect(grant.Effect)) return true;
+        var mods = items.Mods;
+        foreach (var (row, worn) in equipment)
+        {
+            if (inactive?.Contains(worn.Id) == true) continue;
+            foreach (var itemMod in ItemModStats.AllMods(worn.Item))
+            {
+                if (mods.ByHash(itemMod.Hash) is not { } mod) continue;
+                int count = Math.Min(mod.Stats.Count, itemMod.Values.Count);
+                for (int i = 0; i < count; i++)
+                {
+                    uint statId = mod.Stats[i].Id;
+                    if (statId is Stat.LocalRandomSupportGemIndex or Stat.LocalRandomSupportGemIndex1)
+                    {
+                        uint levelStat = statId == Stat.LocalRandomSupportGemIndex
+                            ? Stat.LocalRandomSupportGemLevel : Stat.LocalRandomSupportGemLevel1;
+                        if (ItemModStats.LocalValue(worn.Item, mods, levelStat) > 0
+                            && Supports.RandomSupportEffect(itemMod.Values[i]) is int effect
+                            && IsMineGrantEffect(effect))
+                            return true;
+                    }
+                    else if (row is PlayerInventories.Ring1 or PlayerInventories.Ring2
+                        && statId is Stat.LocalPearlRandomSupportGem1Index or Stat.LocalPearlRandomSupportGem2Index)
+                    {
+                        uint levelStat = statId == Stat.LocalPearlRandomSupportGem1Index
+                            ? Stat.LocalPearlRandomSupportGem1Level : Stat.LocalPearlRandomSupportGem2Level;
+                        if (ItemModStats.LocalValue(worn.Item, mods, levelStat) > 0)
+                            foreach (int effect in Supports.NonActiveSupportEffects(itemMod.Values[i]))
+                                if (IsMineGrantEffect(effect)) return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    static bool IsMineGrantEffect(int effect) =>
+        Supports.Of(effect) is { } gem && (gem.Support ? gem.Added : gem.Types).Contains(MineSkillType);
 
     static bool IsPassiveGrantedActiveSkill(string effectId) =>
         IsSentinelOfRadianceSkill(effectId)
@@ -669,10 +740,10 @@ public static partial class Game
                     : blinded ? blindedProfile : normalProfile;
                 if (MonsterBlocks(m, AreaRng(player), spell: true)) continue;
                 var targetRoll = damageRoll.Against(m, hitAt);
-                var rolled = targetRoll.RollBeforeCritical(profile.Hit, AreaRng(player), criticalDoubleDamage);
+                var rolled = targetRoll.RollBeforeCritical(profile.Hit, AreaRng(player), criticalDoubleDamage, out var lightningLuck);
                 bool critical = RollCriticalStrike(player, CriticalChanceOn(player, id, chance, vsBlinded, vsProfane),
                     out bool twiceCritical, own, attack: false, playerStats: playerStats);
-                rolled = targetRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage);
+                rolled = targetRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage, lightningLuck);
                 int witheredElemental = WitheredElementalHitTaken(m, player.Id, hitAt, playerStats);
                 var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: false, hitAt, mods,
                     PenetrationAgainst(player, id, hitAt, pen),

@@ -24,6 +24,11 @@ public static class HarvestLifeforce
     static readonly LootConstant[] BaseMax = [null!, new("harvest.lifeforce.base_max.tier1", 10), new("harvest.lifeforce.base_max.tier2", 25), new("harvest.lifeforce.base_max.tier3", 57), new("harvest.lifeforce.base_max.tier4", 280)];
     static readonly LootConstant QuantityDivisor = new("harvest.lifeforce.quantity_divisor", 200), BlossomQuantityDivisor = new("harvest.blossom.quantity_divisor", 100);
 
+    // Tier 4 bosses in the Overgrown Grove (the whole-area grove, WorldAreas HarvestLeagueMemoryLine) also drop Crystallised
+    // Rancour (3.29.0, poewiki "very high chance"); the percent is world.db loot_constants harvest.overgrown_grove.rancour_chance_pct.
+    const string OvergrownGroveArea = "HarvestLeagueMemoryLine";
+    static readonly LootConstant OvergrownRancourChance = new("harvest.overgrown_grove.rancour_chance_pct", 80);
+
     // The lifeforce BaseItemTypes Ids by colour (HarvestSeedItems.BaseItem), resolved on the first grove kill.
     static string?[]? _items;
 
@@ -65,7 +70,12 @@ public static class HarvestLifeforce
             drop.Stacks.Add((FaridunItem, 1));
             return;
         }
-        if (tag.Tier >= 4) Blossom(drop, stats);
+        if (tag.Tier >= 4)
+        {
+            Blossom(drop, stats);
+            if (drop.Player.Layout.Id == OvergrownGroveArea && AreaRng(drop.Player).Next(100) < OvergrownRancourChance.Value)
+                drop.Stacks.Add((FaridunItem, 1));
+        }
         // Refiner's Bargain grants random Kingsmarch crops (250% of rolled Lifeforce) instead of Lifeforce.
         if (stats.RandomCropsInstead)
         {

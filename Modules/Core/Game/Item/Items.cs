@@ -149,8 +149,8 @@ public static partial class Game
                     why = $"row {row} keeps its items";
                 else
                 {
-                    if (items.Items(row).FirstOrDefault(i => i.Id == s.ItemId) is { } host
-                        && s.Socket < host.Item.Sockets.Count)
+                    InventoryItem? host = items.Items(row).FirstOrDefault(i => i.Id == s.ItemId);
+                    if (host is not null && s.Socket < host.Item.Sockets.Count)
                     {
                         displacedBefore = host.Item.Sockets[(int)s.Socket].Gem;
                         if (displacedBefore is not null)
@@ -163,6 +163,12 @@ public static partial class Game
                         && Worn(new ItemMoves.Spot(null, row, s.ItemId))
                         && GemRequirementsUnmetAt(player, held.Item, null, targetItemId: s.ItemId) is { } unmet)
                         missing = unmet;
+                    else if (items.Items(PlayerInventories.Cursor) is [var heldJewel, ..]
+                        && ItemModStats.EquipmentRows.Contains(row)
+                        && host is not null && s.Socket < host.Item.Sockets.Count
+                        && host.Item.Sockets[(int)s.Socket].Colour == SocketColour.Abyss
+                        && HistoricSocketRefusal(player, heldJewel.Item, host.Id, (int)s.Socket) is { } historicUnmet)
+                        missing = historicUnmet;
                     else
                     {
                         var sourcesBefore = ItemModStats.EquipmentRows.Contains(row) ? PlayerSkillSourcesLocked(player) : [];
@@ -850,19 +856,12 @@ public static partial class Game
                 .Count(placed => placed.X != x && GrandSpectrum.IsSpectrum(placed.Item, jewelMods)) >= limit)
                 return $"only {limit} Grand Spectrum jewels can be socketed";
         }
-        if (TimelessJewelCatalog.IsTimeless(item, ItemsFor(player)))
+        if (TimelessJewelCatalog.IsHistoric(item, ItemsFor(player)))
         {
-            if (expansion) return "timeless jewels go in an ordinary passive tree socket";
-            int limit = ItemsFor(player).Limits.Get("timeless_jewel", SystemSettings.Default.TimelessJewelLimit);
-            if (limit > 0)
-            {
-                var items = ItemsOf(player);
-                int held = items.Items(PlayerInventories.PassiveJewels)
-                    .Count(i => i.X != x && TimelessJewelCatalog.IsTimeless(i.Item, ItemsFor(player)));
-                if (held >= limit) return limit == 1
-                    ? "only one Historic timeless jewel can be socketed"
-                    : $"only {limit} Historic timeless jewels can be socketed";
-            }
+            if (expansion && TimelessJewelCatalog.IsTimeless(item, ItemsFor(player)))
+                return "timeless jewels go in an ordinary passive tree socket";
+            if (HistoricLimitRefusal(player, ActiveHistoricJewelCount(player, skipPassiveCell: x), 1) is { } historicRefusal)
+                return historicRefusal;
         }
         var radius = RadiusJewelCatalogue.ReadConversion(item, jewelMods);
         if (!spectrum && radius is not { TattooEffectPct: > 0 } && item.Rarity == ItemRarity.Unique && item.NameWords is [var nameWord])
@@ -1216,6 +1215,11 @@ public static partial class Game
         });
         if (deathEpoch is int epoch)
             await RunOnAreaFrame(player, () => PlayerDiedAtEpoch(player, $"death from {type.Name}", epoch));
+        else if (local.GetValueOrDefault(Stat.LocalFlaskRemoveCursesOnUse) != 0 && CurrentRecovery())
+        {
+            await MapHarbinger.ClearHarbingerPlayerCursesAsync(player);
+            await PublishFlaskChanges(player);
+        }
     }
 
     // Gives each life, mana and utility flask in the flask bar up to `charges` charges (int.MaxValue: full) and saves them (or, for
@@ -1907,7 +1911,7 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= use item {use}: refused, item is in public stash tab {stashTab}");
                 return false;
             }
-            if (stashType.Id == StackedDeck)
+            if (IsStackedOpen(stashType))
                 return await UseStackedDecksFromStash(player, items, stash, stashTab, stashItem, stashType, use.Flag);
             if (stashType.Id == Regret)
                 return await UseOrbOfRegretFromStash(player, stash, stashTab, stashItem, stashType);
@@ -1954,7 +1958,7 @@ public static partial class Game
             return await UseSkillBook(player, items, r, item, type);
         if (type.Id == CurrencyEffects.OrbOfUnmaking)
             return await UseOrbOfUnmaking(player, items, r, item, type);
-        if (type.Id == StackedDeck)
+        if (IsStackedOpen(type))
             return await UseStackedDecks(player, items, r, item, type, use.Flag);
         if (type.Id != Regret && type.Name != RegretBook)
         {
@@ -2089,12 +2093,21 @@ public static partial class Game
     }
 
     public const string StackedDeck = "Metadata/Items/DivinationCards/DivinationCardDeck";
+    // Veiled Scarab (CurrencyItems action create_random_scarab, "Right Click to reveal a random Scarab"): opened like a
+    // Stacked Deck. shortcut: reveal weights are not published, so it uses the scarab drop weights; upgrade if they surface.
+    public const string VeiledScarab = "Metadata/Items/Currency/CurrencyStackedScarab";
 
-    static Item? DrawStackedCard(Player player)
+    static bool IsStackedOpen(ItemCatalog.BaseType type) => type.Id is StackedDeck or VeiledScarab;
+
+    static Item? DrawStackedCard(Player player, ItemCatalog.BaseType type) =>
+        DrawStacked(DropsFor(player), AreaRng(player), ItemsFor(player), type.Id);
+
+    internal static Item? DrawStacked(ItemDrops drops, Random rng, ItemCatalog items, string typeId)
     {
-        if (Drops.Card(AreaRng(player), 0)?.Item is { } card) return card;
-        var fallback = ItemsFor(player).Find("The Gambler")
-            ?? ItemsFor(player).All.FirstOrDefault(b => b.Class == "DivinationCard");
+        if (typeId == VeiledScarab) return drops.Scarab(rng, 0)?.Item is { } scarab ? scarab with { StackSize = 1 } : null;
+        if (drops.Card(rng, 0)?.Item is { } card) return card;
+        var fallback = items.Find("The Gambler")
+            ?? items.All.FirstOrDefault(b => b.Class == "DivinationCard");
         return fallback is null ? null : ItemCatalog.Create(fallback) with { StackSize = 1 };
     }
 
@@ -2108,7 +2121,9 @@ public static partial class Game
 
     static async Task SendCardDrawn(Player player, Item card)
     {
-        string name = ItemsFor(player).ByHash(card.TypeHash)?.Name ?? $"0x{card.TypeHash:x8}";
+        // The message names a divination card only; a Veiled Scarab's scarab gets none.
+        if (ItemsFor(player).ByHash(card.TypeHash) is not { Class: "DivinationCard" } drawn) return;
+        string name = drawn.Name;
         await Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.ClientString,
             CardDrawnFromDeckString, stringArgs: [name]), $"0x0018 card drawn from the deck: {name}");
     }
@@ -2121,7 +2136,7 @@ public static partial class Game
         var ground = new WorldItemObject(cell.X, cell.Y, card) { PlayerDropped = true };
         uint id = player.Instance.Ground.Add(ground, player);
         string name = ItemsFor(player).ByHash(card.TypeHash)?.Name ?? $"0x{card.TypeHash:x8}";
-        await SendGroundItem(player, id, ground, $"0x02bb Stacked Deck drew {name} onto the ground at ({cell.X}, {cell.Y})", justDropped: true);
+        await SendGroundItem(player, id, ground, $"0x02bb stacked open drew {name} onto the ground at ({cell.X}, {cell.Y})", justDropped: true);
     }
 
     static async Task<bool> UseStackedDecks(Player player,
@@ -2130,7 +2145,7 @@ public static partial class Game
         if (flag == DeckOpenToInventory) return await UseStackedDeck(player, items, row, item, type, allowCursor: false, announce: true);
         if (flag != DeckOpenToGround) return await UseStackedDeck(player, items, row, item, type);
         if (InTown(player)) return false;
-        if (DrawStackedCard(player) is not { } card) return false;
+        if (DrawStackedCard(player, type) is not { } card) return false;
         if (Saves.Atomically(() => items.ConsumeOne(row, item.Id)) is not { } taken) return false;
         uint inventoryId = PlayerInventories.InventoryId(row);
         await Send(player, InstanceItems.InventoryChange(inventoryId, items.NextRevision(row), [item.Id],
@@ -2146,7 +2161,7 @@ public static partial class Game
         if (flag == DeckOpenToInventory) return await UseStackedDeckFromStash(player, items, stash, tab, item, type, allowCursor: false, announce: true);
         if (flag != DeckOpenToGround) return await UseStackedDeckFromStash(player, items, stash, tab, item, type);
         if (InTown(player)) return false;
-        if (DrawStackedCard(player) is not { } card) return false;
+        if (DrawStackedCard(player, type) is not { } card) return false;
         var taken = Saves.Atomically<(bool Ok, InventoryItem? Left)>(() =>
         {
             if (stash.IsPublic(tab)) return (false, null);
@@ -2165,7 +2180,7 @@ public static partial class Game
     static async Task<bool> UseStackedDeckFromStash(Player player,
         PlayerInventories items, AccountStash stash, int tab, InventoryItem item, ItemCatalog.BaseType type, bool allowCursor = true, bool announce = false)
     {
-        if (DrawStackedCard(player) is not { } card) return false;
+        if (DrawStackedCard(player, type) is not { } card) return false;
         var drawn = Saves.Atomically<
             (InventoryItem? Left, byte DestRow, IReadOnlyList<uint> Removed, IReadOnlyList<InventoryItem> Added)?>
             (() =>
@@ -2203,7 +2218,7 @@ public static partial class Game
         uint destInvId = PlayerInventories.InventoryId(result.DestRow);
         await Send(player,
             InstanceItems.InventoryChange(destInvId, items.NextRevision(result.DestRow), result.Removed, result.Added),
-            $"0x00bf inventory {destInvId}: {type.Name} drew divination card");
+            $"0x00bf inventory {destInvId}: {type.Name} drew one");
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, stash.InventoryOf(tab), item.Id), $"0x0263 {type.Name} used");
         string cardName = ItemsFor(player).ByHash(card.TypeHash)?.Name ?? $"0x{card.TypeHash:x8}";
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= use {type.Name} ({item.Id}) from stash tab {tab}: drew {cardName} -> row {result.DestRow}");
@@ -2213,6 +2228,7 @@ public static partial class Game
 
     // Stacked Deck (C->S 0x57 / 0x58, right-click; Metadata/Items/DivinationCards/DivinationCardDeck): consumes one Stacked Deck
     // and draws a random weighted Divination Card onto the cursor (if empty) or into the main inventory.
+    // A Veiled Scarab opens the same way and draws a scarab (DrawStacked).
     public static Task<bool> UseStackedDeck(Player player,
         PlayerInventories items, byte row, InventoryItem item, ItemCatalog.BaseType type) =>
         UseStackedDeck(player, items, row, item, type, allowCursor: true, announce: false);
@@ -2220,7 +2236,7 @@ public static partial class Game
     public static async Task<bool> UseStackedDeck(Player player,
         PlayerInventories items, byte row, InventoryItem item, ItemCatalog.BaseType type, bool allowCursor, bool announce)
     {
-        if (DrawStackedCard(player) is not { } card) return false;
+        if (DrawStackedCard(player, type) is not { } card) return false;
         var drawn = Saves.Atomically<
             (PlayerInventories.Consumption Taken, byte DestRow, IReadOnlyList<uint> Removed, IReadOnlyList<InventoryItem> Added)?>
             (() =>
@@ -2262,7 +2278,7 @@ public static partial class Game
             uint destInvId = PlayerInventories.InventoryId(result.DestRow);
             await Send(player,
                 InstanceItems.InventoryChange(destInvId, items.NextRevision(result.DestRow), result.Removed, result.Added),
-                $"0x00bf inventory {destInvId}: {type.Name} drew divination card");
+                $"0x00bf inventory {destInvId}: {type.Name} drew one");
         }
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, sourceInvId, item.Id), $"0x0263 {type.Name} used");
         string cardName = ItemsFor(player).ByHash(card.TypeHash)?.Name ?? $"0x{card.TypeHash:x8}";
@@ -2510,7 +2526,7 @@ public static partial class Game
         var random = foreseeing ? ItemRolls.ForeseeRandom(target.Item, used.Item.TypeHash) : AreaRng(player);
         Item? result = null;
         bool handledByCurrencyUse = false;
-        if (!target.Item.Mirrored && !target.Item.Vestigial
+        if (!target.Item.Mirrored
             && type?.Id is not (CurrencyEffects.HinekorasLock or CurrencyEffects.MirrorOfKalandra)
             && GameEvents.CurrencyUse.Any
             && GameEvents.FirstCurrencyRefusal(player, target.Item, used.Item.TypeHash) is null)
@@ -2524,6 +2540,12 @@ public static partial class Game
                     if (currencyContext.ErrorCode is ushort errorCode) await SendItemError(player, errorCode);
                     return;
                 }
+                if (target.Item.Vestigial)
+                {
+                    Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, target is vestigial{where}");
+                    await SendItemError(player, ItemErrorCannotApplyToVestigialItem);
+                    return;
+                }
                 result = currencyContext.Result;
                 handledByCurrencyUse = true;
             }
@@ -2533,7 +2555,7 @@ public static partial class Game
         {
             if (RefusedByState(player, used.Item, target.Item) is ushort stateError)
             {
-                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, target is {(target.Item.Mirrored ? "mirrored" : "corrupted")}{where}");
+                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, target is {(target.Item.Mirrored ? "mirrored" : target.Item.Vestigial ? "vestigial" : "corrupted")}{where}");
                 await SendItemError(player, stateError);
                 return;
             }
@@ -2678,8 +2700,8 @@ public static partial class Game
             || action is "add_flask_seal" or "add_flask_injector");
 
     // The item error a handled currency gets from its target's state, or null: a mirrored item takes only a Scroll of Wisdom
-    // (a Reflective Oil is not modelled), a corrupted one only a Scroll of Wisdom and Tainted currency. An item the server
-    // does not handle keeps its "not handled" log instead of a reason. Vestigial items have no known string and stay silent.
+    // (a Reflective Oil is not modelled), a vestigial item refuses currency (ItemErrorCannotApplyToVestigialItem), and a
+    // corrupted one takes only a Scroll of Wisdom and Tainted currency. An item the server does not handle keeps its "not handled" log.
     static bool RecognizedItemCurrency(Player player, ItemCatalog.BaseType type, bool essence) =>
         CurrencyEffects.Recognizes(ItemsFor(player), type, essence) || InfluencedItems.ExaltedOrbs.ContainsKey(type.Id)
         || type.Id == VaalCorruption.VolatileOrb
@@ -2688,12 +2710,13 @@ public static partial class Game
 
     public static ushort? RefusedByState(Player player, Item currency, Item target)
     {
-        if (!target.Mirrored && !target.Corrupted || ItemsFor(player).ByHash(currency.TypeHash) is not { } type
+        if (!target.Mirrored && !target.Corrupted && !target.Vestigial || ItemsFor(player).ByHash(currency.TypeHash) is not { } type
             || type.Id is not (CurrencyEffects.MirrorOfKalandra or CurrencyEffects.HinekorasLock)
                 && !RecognizedItemCurrency(player, type, EssencesFor(player).Contains(type.Hash)))
             return null;
         if (target.Mirrored) return type.Id == "Metadata/Items/Currency/CurrencyIdentification"
             ? null : InstanceItems.ItemErrorItemMirrored;
+        if (target.Vestigial) return ItemErrorCannotApplyToVestigialItem;
         if (!ItemModStats.IsLockedByCorruption(target, ItemsFor(player).Mods)
             && type.Id is not (CurrencyEffects.VaalOrb or VaalCorruption.AltarCorrupt or VaalCorruption.TempleCorrupt
                 or VaalCorruption.TempleGemCorrupt or CurrencyEffects.MirrorOfKalandra))
@@ -2707,8 +2730,9 @@ public static partial class Game
     const ushort ItemErrorTargetNotIdentified = 0x04BC;
     const ushort ItemErrorSocketsNotEmpty = 0x04CE;
     const ushort ItemErrorItemAlreadyFullyLinked = 0x04CF;
-    // ClientStrings row 2426 ItemErrorTargetNotUnique ("Target is not Unique.").
+    // ClientStrings row 2426 ItemErrorTargetNotUnique ("Target is not Unique."), row 4560 ItemErrorCannotApplyToVestigialItem.
     const ushort ItemErrorTargetNotUnique = 0x097B;
+    const ushort ItemErrorCannotApplyToVestigialItem = 0x11D1;
 
     // The CurrencyItems.Action values whose client validator (3.29.3c: the one registered for the action, e.g. 0x141f86f70
     // for "reroll", 0x141f893c0 for "reroll_socket_numbers", 0x141f8f310 for the Eldritch orbs) refuses an unidentified
@@ -3086,6 +3110,77 @@ public static partial class Game
             await CheckRadiusJewelAchievement(player, done.Placed.Item);
         }
         await GameEvents.RunInventoryChanged(player, done.Row);
+    }
+
+    static int HistoricJewelsInSockets(Item? item, ItemCatalog catalog, int? skipSocket = null)
+    {
+        if (item is null) return 0;
+        int count = 0;
+        for (int i = 0; i < item.Sockets.Count; i++)
+        {
+            if (skipSocket == i) continue;
+            if (item.Sockets[i] is { Colour: SocketColour.Abyss, Gem: { } jewel }
+                && TimelessJewelCatalog.IsHistoric(jewel, catalog))
+                count++;
+        }
+        return count;
+    }
+
+    static int ActiveHistoricJewelCount(Player player, int? skipPassiveCell = null, uint? skipEquipItemId = null,
+        (uint ItemId, int Socket)? skipEquipSocket = null, bool skipActiveWeaponSet = false)
+    {
+        var catalog = ItemsFor(player);
+        var items = ItemsOf(player);
+        int count = 0;
+        foreach (var placed in items.Items(PlayerInventories.PassiveJewels))
+            if (skipPassiveCell != placed.X && TimelessJewelCatalog.IsHistoric(placed.Item, catalog))
+                count++;
+        foreach (byte eqRow in ItemModStats.EquipmentRows)
+        {
+            if (skipActiveWeaponSet && eqRow is PlayerInventories.Weapon1 or PlayerInventories.Offhand1) continue;
+            foreach (var worn in items.Items(eqRow))
+            {
+                if (skipEquipItemId == worn.Id) continue;
+                int? skipSock = skipEquipSocket is { } s && s.ItemId == worn.Id ? s.Socket : null;
+                count += HistoricJewelsInSockets(worn.Item, catalog, skipSock);
+            }
+        }
+        return count;
+    }
+
+    static string? HistoricLimitRefusal(Player player, int existing, int added)
+    {
+        if (added <= 0) return null;
+        int limit = ItemsFor(player).Limits.Get("timeless_jewel", SystemSettings.Default.TimelessJewelLimit);
+        if (limit <= 0 || existing + added <= limit) return null;
+        return limit == 1
+            ? "only one Historic jewel can be socketed"
+            : $"only {limit} Historic jewels can be socketed";
+    }
+
+    static string? HistoricSocketRefusal(Player player, Item jewel, uint hostItemId, int socket) =>
+        TimelessJewelCatalog.IsHistoric(jewel, ItemsFor(player))
+            ? HistoricLimitRefusal(player, ActiveHistoricJewelCount(player, skipEquipSocket: (hostItemId, socket)), 1)
+            : null;
+
+    public static string? HistoricEquipmentPlacementRefusal(InventoryPlacement placement)
+    {
+        if (!ItemModStats.EquipmentRows.Contains(placement.Row)) return null;
+        int added = HistoricJewelsInSockets(placement.Item, ItemsFor(placement.Player));
+        if (added <= 0) return null;
+        return HistoricLimitRefusal(placement.Player,
+            ActiveHistoricJewelCount(placement.Player, skipEquipItemId: placement.Replaced?.Id), added);
+    }
+
+    static string? WeaponSwapHistoricRefusal(Player player)
+    {
+        var catalog = ItemsFor(player);
+        var items = ItemsOf(player);
+        int added = 0;
+        foreach (var entry in items.Items(PlayerInventories.Weapon2)) added += HistoricJewelsInSockets(entry.Item, catalog);
+        foreach (var entry in items.Items(PlayerInventories.Offhand2)) added += HistoricJewelsInSockets(entry.Item, catalog);
+        if (added <= 0) return null;
+        return HistoricLimitRefusal(player, ActiveHistoricJewelCount(player, skipActiveWeaponSet: true), added);
     }
 
     static void CompletePassiveJewelMutationLocked(Player player, IReadOnlyList<PlayerSkillSource> sourcesBefore)

@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using GameServer.Storage;
 
 /// <summary>
@@ -13,6 +14,17 @@ public static class GameData
     {
         public IReadOnlyList<GameDataStore.FxRuleRow> FxRules { get; init; } = [];
         public IReadOnlyDictionary<string, string> FxQuantities { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
+        public IReadOnlyList<GameDataStore.FxModifierRow> FxModifiers { get; init; } = [];
+        public IReadOnlyList<GameDataStore.FxPerRow> FxPerRows { get; init; } = [];
+        public IReadOnlyList<GameDataStore.FxAreaStatRow> FxAreaMonsterStats { get; init; } = [];
+        public IReadOnlyList<GameDataStore.FxAreaStatRow> FxAreaPlayerStats { get; init; } = [];
+        public IReadOnlyList<GameDataStore.FxAliasRow> FxAliases { get; init; } = [];
+        public IReadOnlyList<GameDataStore.FxPerAttributeRow> FxPerAttribute { get; init; } = [];
+        public IReadOnlyList<GameDataStore.FxItemLocalRow> FxItemLocal { get; init; } = [];
+        public IReadOnlyList<(string Family, string Stat)> FxAuraEffects { get; init; } = [];
+        public IReadOnlyList<GameDataStore.EffectSkillRow> EffectSkills { get; init; } = [];
+        public IReadOnlyList<GameDataStore.EffectBuffRow> EffectBuffs { get; init; } = [];
+        public IReadOnlyList<GameDataStore.FxReadsAsRow> FxReadsAs { get; init; } = [];
     }
 
     public static readonly GameEvent<Action<Snapshot>> Validating = new();
@@ -30,6 +42,17 @@ public static class GameData
 
     public static GameDataStore? Store => _store;
     public static Snapshot Current => Volatile.Read(ref _snapshot);
+    public static IReadOnlyList<GameDataStore.FxRuleRow> FxRules => Current.FxRules;
+    public static IReadOnlyList<GameDataStore.EffectSkillRow> EffectSkills => Current.EffectSkills;
+    public static IReadOnlyList<GameDataStore.EffectBuffRow> EffectBuffs => Current.EffectBuffs;
+    public static IReadOnlyList<GameDataStore.FxReadsAsRow> FxReadsAs => Current.FxReadsAs;
+
+    public static IReadOnlyList<GameDataStore.FxAreaStatRow> FxAreaMonsterStats => FxAreaMonsterStatsFor(GameEvents.CurrentLeague());
+    public static IReadOnlyList<GameDataStore.FxAreaStatRow> FxAreaPlayerStats => FxAreaPlayerStatsFor(GameEvents.CurrentLeague());
+    public static IReadOnlyList<GameDataStore.FxAliasRow> FxAliases => FxAliasesFor(GameEvents.CurrentLeague());
+    public static IReadOnlyList<GameDataStore.FxPerAttributeRow> FxPerAttribute => FxPerAttributeFor(GameEvents.CurrentLeague());
+    public static IReadOnlyList<GameDataStore.FxItemLocalRow> FxItemLocal => FxItemLocalFor(GameEvents.CurrentLeague());
+    public static IReadOnlyList<(string Family, string Stat)> FxAuraEffects => FxAuraEffectsFor(GameEvents.CurrentLeague());
 
     /// <summary>Open world.db (bringing it up to date from sql/) and publish its rows. Called once at Gateway startup.</summary>
     public static void Open(string path)
@@ -55,6 +78,18 @@ public static class GameData
         var old = _store;
         _store = null;
         Volatile.Write(ref _snapshot, Empty);
+        lock (OverlayGate)
+        {
+            _fxOverlays.Clear();
+            Volatile.Write(ref _globalMerged, null);
+            _leagueMerged.Clear();
+            Interlocked.Increment(ref _overlayRevision);
+            Volatile.Write(ref _hasFxOverlays, 0);
+        }
+        StatConditions.ResetOverlays();
+        ChargeEffects.LoadTable([]);
+        AuraCatalog.LoadEffectTable([]);
+        RecentEvents.ClearExtraWindows();
         ModRangeProvider.Default.Replace(Empty.ModRanges);
         LimitSettings.Default.Replace(Empty.Limits);
         UniqueWeightProvider.Default.Reset();
@@ -63,6 +98,23 @@ public static class GameData
         SystemSettings.Reset();
         Quantities.Reset();
         old?.Dispose();
+    }
+
+    static void ValidateFxTables(Snapshot snapshot)
+    {
+        foreach (var row in snapshot.FxAliases)
+            if (!double.IsFinite(row.Scale)) throw new FormatException($"fx_aliases {row.Stat}: non-finite scale {row.Scale}");
+        foreach (var row in snapshot.FxPerAttribute)
+        {
+            if (row.Every <= 0) throw new FormatException($"fx_per_attribute {row.Stat}: every must be positive ({row.Every})");
+            if (!double.IsFinite(row.Scale)) throw new FormatException($"fx_per_attribute {row.Stat}: non-finite scale {row.Scale}");
+        }
+        foreach (var row in snapshot.FxItemLocal)
+            if (!double.IsFinite(row.Scale)) throw new FormatException($"fx_item_local {row.Stat}: non-finite scale {row.Scale}");
+        foreach (var row in snapshot.FxAreaMonsterStats)
+            if (!double.IsFinite(row.Scale)) throw new FormatException($"fx_modifiers {row.Stat} (enemies_area): non-finite scale {row.Scale}");
+        foreach (var row in snapshot.FxAreaPlayerStats)
+            if (!double.IsFinite(row.Scale)) throw new FormatException($"fx_modifiers {row.Stat} (players_area): non-finite scale {row.Scale}");
     }
 
     /// <summary>Read the content and publish it. A failed read leaves the previous snapshot in place.</summary>
@@ -77,13 +129,27 @@ public static class GameData
         {
             FxRules = store.LoadFxRules(),
             FxQuantities = store.LoadFxQuantities(),
+            FxModifiers = store.LoadFxModifiers(),
+            FxPerRows = store.LoadFxPerRows(),
+            FxAreaMonsterStats = store.LoadFxAreaMonsterRows(),
+            FxAreaPlayerStats = store.LoadFxAreaPlayerRows(),
+            FxAliases = store.LoadFxAliases(),
+            FxPerAttribute = store.LoadFxPerAttribute(),
+            FxItemLocal = store.LoadFxItemLocal(),
+            FxAuraEffects = store.LoadFxAuraEffects(),
+            EffectSkills = store.LoadEffectSkills(),
+            EffectBuffs = store.LoadEffectBuffs(),
+            FxReadsAs = store.LoadFxReadsAs(),
         };
 
         // Build the catalogues and settings first: a bad payload leaves the previous ranges/limits and catalogues intact.
         foreach (var validate in Validating.All) validate(snapshot);
-        // The drop, weight, and active quantity tables are checked before anything is published, so a bad row changes nothing.
+        // The drop, weight, and active quantity/modifier tables are checked before anything is published, so a bad row changes nothing.
         DropDataValidation.Validate(store);
         Quantities.Validate(snapshot.FxQuantities);
+        ValidateFxTables(snapshot);
+        var (compiledConditions, baseWindows) = StatConditions.ValidateAndCompileBase(snapshot.FxModifiers);
+        var compiledCharges = ChargeEffects.ValidateAndCompile(snapshot.FxPerRows, strict: true);
         GameDataCatalog.Reload(store);
         SystemSettings.Reload(store);
         GameDataWeights.Reload(store);
@@ -92,6 +158,9 @@ public static class GameData
         LimitSettings.Default.Replace(limits);
         Quantities.Load(snapshot.FxQuantities);
         Volatile.Write(ref _snapshot, snapshot);
+        StatConditions.ApplyBaseTable(snapshot.FxModifiers, compiledConditions, baseWindows);
+        ChargeEffects.ApplyCompiledTable(compiledCharges);
+        AuraCatalog.LoadEffectTable(snapshot.FxAuraEffects);
         var (uniqueWeights, uniqueWeightOverrides) = store.UniqueWeightCounts();
         var drop = store.DropCounts();
         Console.WriteLine($"[gateway] game data: revision {snapshot.Revision}, {ranges.Count} mod range override(s), " +
@@ -101,9 +170,199 @@ public static class GameData
             $"{drop.CardAreas} card area(s), {drop.ItemWeights} item weight(s); {GameDataCatalog.Summary}");
     }
 
-    internal static bool AppliesToOwner(string owner, LeagueRuntime league)
+    sealed record FxOverlayEntry(
+        string? Owner,
+        IReadOnlyList<GameDataStore.FxAliasRow>? Aliases,
+        IReadOnlyList<GameDataStore.FxPerAttributeRow>? PerAttribute,
+        IReadOnlyList<GameDataStore.FxItemLocalRow>? ItemLocal,
+        IReadOnlyList<(string Family, string Stat)>? AuraEffects,
+        IReadOnlyList<GameDataStore.FxAreaStatRow>? AreaMonsterStats,
+        IReadOnlyList<GameDataStore.FxAreaStatRow>? AreaPlayerStats);
+
+    sealed record MergedFxTables(
+        int SnapshotRevision,
+        long OverlayRevision,
+        IReadOnlyList<GameDataStore.FxAliasRow> Aliases,
+        IReadOnlyList<GameDataStore.FxPerAttributeRow> PerAttribute,
+        IReadOnlyList<GameDataStore.FxItemLocalRow> ItemLocal,
+        IReadOnlyList<(string Family, string Stat)> AuraEffects,
+        IReadOnlyList<GameDataStore.FxAreaStatRow> AreaMonsterStats,
+        IReadOnlyList<GameDataStore.FxAreaStatRow> AreaPlayerStats);
+
+    static readonly object OverlayGate = new();
+    static readonly List<FxOverlayEntry> _fxOverlays = [];
+    static int _hasFxOverlays;
+    static long _overlayRevision;
+    static MergedFxTables? _globalMerged;
+    static ConditionalWeakTable<LeagueRuntime, MergedFxTables> _leagueMerged = new();
+
+    public static bool HasFxOverlays => Volatile.Read(ref _hasFxOverlays) != 0;
+    public static long OverlayRevision => Volatile.Read(ref _overlayRevision);
+
+    public static LeagueRuntime? CurrentLeague() => GameEvents.CurrentLeague();
+
+    public static IReadOnlyList<GameDataStore.FxAliasRow> FxAliasesFor(LeagueRuntime? league) =>
+        Volatile.Read(ref _hasFxOverlays) == 0 ? Current.FxAliases : MergedFor(league).Aliases;
+
+    public static IReadOnlyList<GameDataStore.FxPerAttributeRow> FxPerAttributeFor(LeagueRuntime? league) =>
+        Volatile.Read(ref _hasFxOverlays) == 0 ? Current.FxPerAttribute : MergedFor(league).PerAttribute;
+
+    public static IReadOnlyList<GameDataStore.FxItemLocalRow> FxItemLocalFor(LeagueRuntime? league) =>
+        Volatile.Read(ref _hasFxOverlays) == 0 ? Current.FxItemLocal : MergedFor(league).ItemLocal;
+
+    public static IReadOnlyList<(string Family, string Stat)> FxAuraEffectsFor(LeagueRuntime? league) =>
+        Volatile.Read(ref _hasFxOverlays) == 0 ? Current.FxAuraEffects : MergedFor(league).AuraEffects;
+
+    public static IReadOnlyList<GameDataStore.FxAreaStatRow> FxAreaMonsterStatsFor(LeagueRuntime? league) =>
+        Volatile.Read(ref _hasFxOverlays) == 0 ? Current.FxAreaMonsterStats : MergedFor(league).AreaMonsterStats;
+
+    public static IReadOnlyList<GameDataStore.FxAreaStatRow> FxAreaPlayerStatsFor(LeagueRuntime? league) =>
+        Volatile.Read(ref _hasFxOverlays) == 0 ? Current.FxAreaPlayerStats : MergedFor(league).AreaPlayerStats;
+
+    static MergedFxTables MergedFor(LeagueRuntime? league)
+    {
+        var snapshot = Current;
+        long ovRev = Volatile.Read(ref _overlayRevision);
+        if (league is null)
+        {
+            var cached = Volatile.Read(ref _globalMerged);
+            if (cached is not null && cached.SnapshotRevision == snapshot.Revision && cached.OverlayRevision == ovRev)
+                return cached;
+        }
+        else if (_leagueMerged.TryGetValue(league, out var cached)
+            && cached.SnapshotRevision == snapshot.Revision && cached.OverlayRevision == ovRev)
+        {
+            return cached;
+        }
+
+        lock (OverlayGate)
+        {
+            snapshot = Current;
+            ovRev = _overlayRevision;
+            if (league is null)
+            {
+                if (_globalMerged is { } existing && existing.SnapshotRevision == snapshot.Revision && existing.OverlayRevision == ovRev)
+                    return existing;
+            }
+            else if (_leagueMerged.TryGetValue(league, out var existing)
+                && existing.SnapshotRevision == snapshot.Revision && existing.OverlayRevision == ovRev)
+            {
+                return existing;
+            }
+
+            List<GameDataStore.FxAliasRow>? aliases = null;
+            List<GameDataStore.FxPerAttributeRow>? perAttr = null;
+            List<GameDataStore.FxItemLocalRow>? itemLocal = null;
+            List<(string Family, string Stat)>? auraEffects = null;
+            List<GameDataStore.FxAreaStatRow>? areaMonster = null;
+            List<GameDataStore.FxAreaStatRow>? areaPlayer = null;
+            foreach (var entry in _fxOverlays)
+            {
+                if (!string.IsNullOrEmpty(entry.Owner) && !AppliesToOwner(entry.Owner, league))
+                    continue;
+                if (entry.Aliases is { Count: > 0 }) (aliases ??= [.. snapshot.FxAliases]).AddRange(entry.Aliases);
+                if (entry.PerAttribute is { Count: > 0 }) (perAttr ??= [.. snapshot.FxPerAttribute]).AddRange(entry.PerAttribute);
+                if (entry.ItemLocal is { Count: > 0 }) (itemLocal ??= [.. snapshot.FxItemLocal]).AddRange(entry.ItemLocal);
+                if (entry.AuraEffects is { Count: > 0 }) (auraEffects ??= [.. snapshot.FxAuraEffects]).AddRange(entry.AuraEffects);
+                if (entry.AreaMonsterStats is { Count: > 0 }) (areaMonster ??= [.. snapshot.FxAreaMonsterStats]).AddRange(entry.AreaMonsterStats);
+                if (entry.AreaPlayerStats is { Count: > 0 }) (areaPlayer ??= [.. snapshot.FxAreaPlayerStats]).AddRange(entry.AreaPlayerStats);
+            }
+            var built = new MergedFxTables(
+                snapshot.Revision, ovRev,
+                aliases is null ? snapshot.FxAliases : [.. aliases],
+                perAttr is null ? snapshot.FxPerAttribute : [.. perAttr],
+                itemLocal is null ? snapshot.FxItemLocal : [.. itemLocal],
+                auraEffects is null ? snapshot.FxAuraEffects : [.. auraEffects],
+                areaMonster is null ? snapshot.FxAreaMonsterStats : [.. areaMonster],
+                areaPlayer is null ? snapshot.FxAreaPlayerStats : [.. areaPlayer]);
+            if (league is null) Volatile.Write(ref _globalMerged, built);
+            else _leagueMerged.AddOrUpdate(league, built);
+            return built;
+        }
+    }
+
+    /// <summary>Registers mod-provided fx table rows (aliases, per-attribute, item-local, aura effects, and area mappings),
+    /// scoped to <paramref name="owner"/> when provided; disposing removes them cleanly.</summary>
+    public static IDisposable AddFxTableOverlay(
+        string? owner = null,
+        IReadOnlyList<GameDataStore.FxAliasRow>? aliases = null,
+        IReadOnlyList<GameDataStore.FxPerAttributeRow>? perAttribute = null,
+        IReadOnlyList<GameDataStore.FxItemLocalRow>? itemLocal = null,
+        IReadOnlyList<(string Family, string Stat)>? auraEffects = null,
+        IReadOnlyList<GameDataStore.FxAreaStatRow>? areaMonsterStats = null,
+        IReadOnlyList<GameDataStore.FxAreaStatRow>? areaPlayerStats = null)
+    {
+        var aliasesCopy = aliases is { Count: > 0 } ? aliases.ToArray() : null;
+        var perAttrCopy = perAttribute is { Count: > 0 } ? perAttribute.ToArray() : null;
+        var itemLocalCopy = itemLocal is { Count: > 0 } ? itemLocal.ToArray() : null;
+        var auraEffectsCopy = auraEffects is { Count: > 0 } ? auraEffects.ToArray() : null;
+        var areaMonsterCopy = areaMonsterStats is { Count: > 0 } ? areaMonsterStats.ToArray() : null;
+        var areaPlayerCopy = areaPlayerStats is { Count: > 0 } ? areaPlayerStats.ToArray() : null;
+        if (aliasesCopy is null && perAttrCopy is null && itemLocalCopy is null
+            && auraEffectsCopy is null && areaMonsterCopy is null && areaPlayerCopy is null)
+            return EmptyDisposable.Instance;
+        if (aliasesCopy is not null)
+            foreach (var r in aliasesCopy)
+                if (!double.IsFinite(r.Scale)) throw new ArgumentException($"fx_aliases {r.Stat}: non-finite scale", nameof(aliases));
+        if (perAttrCopy is not null)
+            foreach (var r in perAttrCopy)
+            {
+                if (r.Every <= 0) throw new ArgumentException($"fx_per_attribute {r.Stat}: every must be positive", nameof(perAttribute));
+                if (!double.IsFinite(r.Scale)) throw new ArgumentException($"fx_per_attribute {r.Stat}: non-finite scale", nameof(perAttribute));
+            }
+        if (itemLocalCopy is not null)
+            foreach (var r in itemLocalCopy)
+                if (!double.IsFinite(r.Scale)) throw new ArgumentException($"fx_item_local {r.Stat}: non-finite scale", nameof(itemLocal));
+        if (areaMonsterCopy is not null)
+            foreach (var r in areaMonsterCopy)
+                if (!double.IsFinite(r.Scale)) throw new ArgumentException($"fx_modifiers {r.Stat}: non-finite scale", nameof(areaMonsterStats));
+        if (areaPlayerCopy is not null)
+            foreach (var r in areaPlayerCopy)
+                if (!double.IsFinite(r.Scale)) throw new ArgumentException($"fx_modifiers {r.Stat}: non-finite scale", nameof(areaPlayerStats));
+
+        var entry = new FxOverlayEntry(string.IsNullOrWhiteSpace(owner) ? null : owner,
+            aliasesCopy, perAttrCopy, itemLocalCopy, auraEffectsCopy, areaMonsterCopy, areaPlayerCopy);
+        lock (OverlayGate)
+        {
+            _fxOverlays.Add(entry);
+            Volatile.Write(ref _globalMerged, null);
+            Interlocked.Increment(ref _overlayRevision);
+            Volatile.Write(ref _hasFxOverlays, 1);
+        }
+        var handle = new FxOverlayHandle(entry);
+        if (!string.IsNullOrWhiteSpace(owner)) GameEventOwners.Own(owner, handle);
+        return handle;
+    }
+
+    sealed class EmptyDisposable : IDisposable
+    {
+        public static readonly EmptyDisposable Instance = new();
+        public void Dispose() { }
+    }
+
+    sealed class FxOverlayHandle(FxOverlayEntry entry) : IDisposable
+    {
+        int _disposed;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            lock (OverlayGate)
+            {
+                if (_fxOverlays.Remove(entry))
+                {
+                    Volatile.Write(ref _globalMerged, null);
+                    Interlocked.Increment(ref _overlayRevision);
+                    Volatile.Write(ref _hasFxOverlays, _fxOverlays.Count > 0 ? 1 : 0);
+                }
+            }
+        }
+    }
+
+    internal static bool AppliesToOwner(string owner, LeagueRuntime? league)
     {
         int rank = GameEventOwners.RankOf(owner);
+        if (league is null)
+            return rank is not (GameEventOwners.LeagueRank or GameEventOwners.LeagueModRank);
         return rank == GameEventOwners.LeagueRank ? league.Id.Equals(owner, StringComparison.OrdinalIgnoreCase)
             : rank == GameEventOwners.ModRank || league.Modules.Contains(owner);
     }

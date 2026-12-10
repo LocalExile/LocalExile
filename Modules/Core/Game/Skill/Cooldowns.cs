@@ -6,6 +6,7 @@ using GameServer.Core.World;
 public static partial class Game
 {
     const int GuardCooldownGroup = 10;
+    const int MineDetonationCooldownGroup = 36; // GrantedEffectsPerLevel CooldownGroup of DetonateMines and GemDetonateMines
     const int GuardCooldownKey = -1 - GuardCooldownGroup;
 
     public static SingleUseCooldown? CooldownFor(Player player, int effect, int level, int quality)
@@ -186,6 +187,8 @@ public static partial class Game
             9 => 9,   // Blink
             GuardCooldownGroup when !skills.IsVaal(effect) => GuardCooldownGroup,
             1 when skills.IsWarcry(effect) && GolemStat(playerStats, Stat.WarcrySkillsShareCooldowns) != 0 => 1,
+            // The skill bar's built-in Detonate Mines (D) and the Detonate Mines gem share one cooldown (poewiki Mine).
+            MineDetonationCooldownGroup when IsMineDetonation(skills.EffectId(effect)) => MineDetonationCooldownGroup,
             _ => null
         };
         var mapped = WithMapCooldown(player, plan with { SharedGroup = shared });
@@ -335,7 +338,7 @@ public static partial class Game
                 double acceptedAt = AreaTime(player);
                 if (reserve && !TryPlanStanceLocked(player, requestedSkill, effect, acceptedAt, out stancePlan)) return false;
             }
-            if (!triggered && skillId is ushort manual && TriggerOnlyReason(SupportedSkill(player, manual)) is not null) return false;
+            if (!triggered && skillId is ushort manual && TriggerOnlyReason(player, SupportedSkill(player, manual)) is not null) return false;
             // A guard skill shares one cooldown with the other guard skills, and its own buff has to be over before a
             // new one starts: Immortal Call's cooldown does not recover during its effect, so it is ready again only
             // after the buff and its 3 s cooldown (real game and Path of Building). Refuse here, before a cooldown use,
@@ -466,8 +469,12 @@ public static partial class Game
             if (reserve && opportunity is { } spent)
             {
                 if (!retainRetaliationUse) SpendRetaliationWindow(player, spent);
+                GainRandomRetaliationRequirement(player, effect, AreaTime(player));
                 if (payer is null || paid is not null)
+                {
                     player.RecentEvents.Record(StatConditions.UsedRetaliation, AreaTime(player));
+                    RecordRetaliationUse(player, effect, AreaTime(player));
+                }
             }
             // Snapshot the charges still held after paying any cooldown bypass. A later charge gain or expiry
             // must not change the attack already admitted by this ticket.
@@ -596,7 +603,9 @@ public static partial class Game
             synchronized.Add(state);
         }
         if (updates.Count == 0) return null;
-        var bytes = InstanceEntities.PlayerSingleUseCooldowns(player.Id, updates, canDetonateMines: CanDetonateMines(player));
+        bool detonation = CanDetonateMines(player);
+        var bytes = InstanceEntities.PlayerSingleUseCooldowns(player.Id, updates, canDetonateMines: detonation);
+        RecordDetonationPublished(player, detonation);
         foreach (var state in synchronized) state.NativeRefreshed();
         return bytes;
     }

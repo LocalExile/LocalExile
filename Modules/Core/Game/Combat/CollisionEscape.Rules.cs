@@ -44,6 +44,7 @@ public static partial class Game
             {
                 Interlocked.Increment(ref player.ActionCount);
                 SetChannelSkill(player, 0, now);
+                if (player.Connection.LockstepClient) player.LockstepSkill.Interrupt();
             }
             player.Walk.Teleport(to.X, to.Y, now);
             if (tell) player.EntryProtection.Reanchor(to);

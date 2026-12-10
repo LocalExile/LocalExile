@@ -147,7 +147,8 @@ public static partial class Game
         if (playerOwned)
         {
             PlagueBearerOnPoisonInflictedLocked(player, appliedDps * seconds);
-            InflictedLocked(player, target, AilmentType.Poison, now + seconds / target.RecipientDebuffRate);
+            InflictedLocked(player, target, AilmentType.Poison, now + seconds / target.RecipientDebuffRate,
+                countAsInflicted: true, playerStats: playerStats);
             if (target.Hostile)
             {
                 player.RecentEvents.Record(StatConditions.PoisonedEnemy, now);
@@ -252,6 +253,7 @@ public static partial class Game
                         if (credited is not null) CollectVaalSoulAtDeathLocked(credited, m);
                         m.Poisons.ClearAtDeath(now, poisonDeath: true);
                         RecordDegenLoot(player.Area, m, m.Poisons.DeathLootAt ?? now, m.Poisons.DeathLoot);
+                        TryProliferateIgniteOnDotKillLocked(player, credited, m, now);
                     }
                     ReportMonsterDotLocked(credited ?? player, id, m, DamageType.Chaos, damage, lifeBefore, shieldBefore, now);
                     hits.Add((id, m, m.Life, source));

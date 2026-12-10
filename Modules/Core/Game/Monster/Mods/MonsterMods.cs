@@ -519,7 +519,8 @@ public static partial class Game
         var stats = CharacterPlayerStats(player);
         int Get(uint stat) => stats.GetValueOrDefault(stat);
         double rechargeAge = now - player.EnergyShield.LastRechargeStartedAt;
-        if (Get(Stat.SelfTakeNoExtraDamageFromCriticalStrikes) != 0
+        // A player who cannot be critically struck also takes no extra damage from a crit a path rolled anyway.
+        if (Get(Stat.SelfTakeNoExtraDamageFromCriticalStrikes) != 0 || Get(Stat.NeverTakeCriticalStrike) != 0
             || Get(Stat.SelfTakeNoExtraDamageFromCriticalStrikesIfEnergyShieldRechargeStartedRecently) != 0
                 && rechargeAge >= 0 && rechargeAge < RecentEvents.WindowSeconds
             || Get(Stat.SelfTakeNoExtraDamageFromCriticalStrikesIfHaveBeenCritRecently) != 0
@@ -528,8 +529,14 @@ public static partial class Game
             && ElusiveFactor(player) > 0)
             return 100;
         int reduction = SelfCriticalReduction(Get);
-        return attacker is not null && Get(Stat.ExtraDamageTakenFromCritPlusPctFromPoisonedEnemy) is int modifier and not 0
-            && attacker.Poisons.Stacks(now) > 0 ? ActorScale.Saturate((long)reduction - modifier) : reduction;
+        if (attacker is null) return reduction;
+        long extra = 0;
+        if (Get(Stat.ExtraDamageTakenFromCritPlusPctFromPoisonedEnemy) is int poisoned and not 0
+            && attacker.Poisons.Stacks(now) > 0) extra += poisoned;
+        // Curse Mastery: "You take 40% reduced Extra Damage from Critical Strikes by Cursed Enemies".
+        if (Get(Stat.ExtraDamageTakenFromCritPlusPctFromCursedEnemy) is int cursed and not 0
+            && attacker.HasCurses && attacker.Curses.HasActive(now)) extra += cursed;
+        return extra != 0 ? ActorScale.Saturate(reduction - extra) : reduction;
     }
 
     public static int SelfCriticalReduction(Func<uint, int> get) =>
@@ -666,9 +673,12 @@ public static partial class Game
 
     /// <summary>One burn tick on a monster (Righteous Fire, fire damage over time), less <see cref="MonsterDotTaken"/>.</summary>
     public static (int Damage, double Carry) MonsterBurn(SpawnedMonster m, DamageOverTime burn, double seconds,
-        double now = double.NaN) =>
+        double now = double.NaN) => MonsterBurn(m, burn, seconds, now, m.Burn);
+
+    static (int Damage, double Carry) MonsterBurn(SpawnedMonster m, DamageOverTime burn, double seconds,
+        double now, double carry) =>
         (burn with { DamagePerSecond = burn.DamagePerSecond * MonsterDotTakenOver(m, burn.Type, now - seconds, now, now) })
-            .Tick(seconds, m.Burn);
+            .Tick(seconds, carry);
 
     static double MonsterDotTakenOver(SpawnedMonster monster, DamageType type, double from, double until, double sample) =>
         from < until && MaimDotTaken.TryGetValue(monster, out var maim) && maim.Overlaps(from, until)
@@ -818,15 +828,24 @@ public static partial class Game
 
     static readonly RuleTable<SpawnedMonster, LeechRecoveryState> MonsterLifeLeeches = new();
 
+    static readonly string[] s_monsterLeechAmountInputs = ["damage", "any_pm", "phys_atk", "phys_atk_pm", "phys", "phys_pm", "ele", "ele_pm"];
+
     static void LeechFromMonsterHit(SpawnedMonster monster, double now, long damage, long physicalAttackDamage = 0,
         double physical = 0, double elemental = 0)
     {
         if (damage <= 0 || Enervated(monster, now) || monster.Dead || monster.Life == 0 || monster.Life >= monster.MaxLife) return;
         var effects = monster.Effects;
-        double amount = damage * (Math.Max(0, effects[Stat.LifeLeechFromAnyDamagePermyriad]) / 10_000d)
-            + Math.Max(0, physicalAttackDamage) * Math.Max(0, effects[Stat.LifeLeechFromPhysicalAttackDamagePermyriad]) / 10_000d
-            + Math.Max(0, physical) * Math.Max(0, effects[Stat.BaseLifeLeechFromPhysicalDamagePermyriad]) / 10_000d
-            + Math.Max(0, elemental) * Math.Max(0, effects[Stat.BaseLifeLeechFromElementalDamagePermyriad]) / 10_000d;
+        int anyPm = effects[Stat.LifeLeechFromAnyDamagePermyriad];
+        int physAtkPm = effects[Stat.LifeLeechFromPhysicalAttackDamagePermyriad];
+        int physPm = effects[Stat.BaseLifeLeechFromPhysicalDamagePermyriad];
+        int elePm = effects[Stat.BaseLifeLeechFromElementalDamagePermyriad];
+        double amount = damage * (Math.Max(0, anyPm) / 10_000d)
+            + Math.Max(0, physicalAttackDamage) * Math.Max(0, physAtkPm) / 10_000d
+            + Math.Max(0, physical) * Math.Max(0, physPm) / 10_000d
+            + Math.Max(0, elemental) * Math.Max(0, elePm) / 10_000d;
+        if (Quantities.HasOverrides)
+            amount = Quantities.OfDouble("monster_leech_amount", amount, s_monsterLeechAmountInputs,
+                [damage, anyPm, physicalAttackDamage, physAtkPm, physical, physPm, elemental, elePm]);
         if (amount > 0) GrantMonsterLifeLeech(monster, now, amount);
     }
 
@@ -891,7 +910,8 @@ public static partial class Game
         }
         double recovery = 0, periodicRecovery = 0;
         if (seconds > 0 && (perSecond > 0 || periodic > 0 || rejuvenation is not null)
-            && (!m.HasCurses || !m.Curses.PreventsRegeneration(now)))
+            && (!m.HasCurses || !m.Curses.PreventsRegeneration(now))
+            && !MonsterCannotRegenLifeFromPoison(m, now))
         {
             double from = now - seconds;
             FrostBombDebuffs.TryGetValue(m, out var frostBomb);

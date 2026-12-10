@@ -54,7 +54,7 @@ static partial class QuestobjectsRules
             Console.WriteLine($"[gateway] {player.Connection.Remote} Izaro's lieutenant {effect.Id}: {effect.Variety} cannot be created");
             return null;
         }
-        byte level = (byte)Math.Clamp(ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
+        byte level = (byte)Math.Clamp(LabyrinthDay.AreaLevel(player.Layout.Id, player.Seed), 1, 100);
         // With its weapons in its Inventories (as Izaro's: without them it swung empty-handed, live 2026-11-11).
         uint id = await SpawnMonster(player, variety, level, MonsterRarity.Unique, at.X, at.Y, rotation: at.Angle,
             placement: MonsterPlacement.Established, ownedLooks: variety.Weapons);

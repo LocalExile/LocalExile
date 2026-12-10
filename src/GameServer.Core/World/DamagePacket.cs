@@ -408,6 +408,8 @@ public sealed class DamageConversion
     private readonly int[,] _gain = new int[5, 5];
     private int _physicalRandomElementGain;
     private int _physicalRandomElementConvert;
+    private int _physicalRandomElementChance;
+    private int _randomElementChanceGain;
 
     /// <summary>Unresolved "gain X% of Physical Damage as Extra Damage of a random Element" percentage.
     /// Real hits resolve this to one element via <see cref="ResolveRandomElement"/> or <see cref="WithRandomElement"/>;
@@ -415,13 +417,18 @@ public sealed class DamageConversion
     public int PhysicalRandomElementGain => _physicalRandomElementGain;
     /// <summary>Unresolved "X% of Physical Damage Converted to a random Element" percentage.</summary>
     public int PhysicalRandomElementConvert => _physicalRandomElementConvert;
-    public bool HasRandomElementGain => _physicalRandomElementGain > 0 || _physicalRandomElementConvert > 0;
+    /// <summary>Per-hit chance (percent) to gain <see cref="RandomElementChanceGainPercent"/> of Physical as extra
+    /// damage of a random element; rolled in <see cref="ResolveRandomElement"/>.</summary>
+    public int PhysicalRandomElementChance => _physicalRandomElementChance;
+    public int RandomElementChanceGainPercent => _randomElementChanceGain;
+    public bool HasRandomElementGain => _physicalRandomElementGain > 0 || _physicalRandomElementConvert > 0
+        || _physicalRandomElementChance > 0;
 
     public bool IsEmpty
     {
         get
         {
-            if (_physicalRandomElementGain != 0 || _physicalRandomElementConvert != 0) return false;
+            if (_physicalRandomElementGain != 0 || _physicalRandomElementConvert != 0 || _physicalRandomElementChance != 0) return false;
             for (int from = 0; from < 5; from++)
                 for (int to = 0; to < 5; to++)
                     if (_global[from, to] != 0 || _skill[from, to] != 0 || _gain[from, to] != 0) return false;
@@ -472,6 +479,16 @@ public sealed class DamageConversion
         return this;
     }
 
+    /// <summary>Add "<paramref name="chancePercent"/>% chance for Hits to gain <paramref name="gainPercent"/>% of Physical
+    /// Damage as Extra Damage of a random Element", rolled once per hit.</summary>
+    public DamageConversion AddPhysicalRandomElementChanceGain(int chancePercent, int gainPercent)
+    {
+        if (chancePercent <= 0 || gainPercent <= 0) return this;
+        _physicalRandomElementChance = Math.Min(100, _physicalRandomElementChance + chancePercent);
+        _randomElementChanceGain = Math.Max(_randomElementChanceGain, gainPercent);
+        return this;
+    }
+
     /// <summary>Add "convert <paramref name="percent"/>% of Physical Damage to a random Element".</summary>
     public DamageConversion AddPhysicalRandomElementConvert(int percent)
     {
@@ -501,7 +518,8 @@ public sealed class DamageConversion
     /// <summary>Roll a random element (Fire, Cold, or Lightning) for any pending random-element conversion and/or gain.</summary>
     public DamageConversion ResolveRandomElement(Random random)
     {
-        if (_physicalRandomElementGain <= 0 && _physicalRandomElementConvert <= 0) return this;
+        bool chanceHit = _physicalRandomElementChance > 0 && random.Next(100) < _physicalRandomElementChance;
+        if (_physicalRandomElementGain <= 0 && _physicalRandomElementConvert <= 0 && !chanceHit) return this;
         var result = new DamageConversion();
         Array.Copy(_global, result._global, _global.Length);
         Array.Copy(_skill, result._skill, _skill.Length);
@@ -514,8 +532,16 @@ public sealed class DamageConversion
         };
         if (_physicalRandomElementConvert > 0)
             result.AddGlobal(DamageType.Physical, RollElement(random), _physicalRandomElementConvert);
+        DamageType gainElement = DamageType.Fire;
         if (_physicalRandomElementGain > 0)
-            result.AddGain(DamageType.Physical, RollElement(random), _physicalRandomElementGain);
+        {
+            gainElement = RollElement(random);
+            result.AddGain(DamageType.Physical, gainElement, _physicalRandomElementGain);
+        }
+        // The chance-based gain shares the always-on gain's element when both apply.
+        if (chanceHit)
+            result.AddGain(DamageType.Physical,
+                _physicalRandomElementGain > 0 ? gainElement : RollElement(random), _randomElementChanceGain);
         return result;
     }
 
@@ -540,6 +566,8 @@ public sealed class DamageConversion
         Array.Copy(_gain, copy._gain, _gain.Length);
         copy._physicalRandomElementGain = _physicalRandomElementGain;
         copy._physicalRandomElementConvert = _physicalRandomElementConvert;
+        copy._physicalRandomElementChance = _physicalRandomElementChance;
+        copy._randomElementChanceGain = _randomElementChanceGain;
         return copy;
     }
 

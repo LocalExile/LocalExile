@@ -5,6 +5,135 @@ using GameServer.Storage;
 
 sealed partial class ItemEffectRules
 {
+    internal static bool IsFastPathCandidate(GameDataStore.FxRuleRow row)
+    {
+        if (row.Id == "granted_mark") return true;
+        if (row.Status != "built" || row.Sources.Count == 0 || row.When.Count == 0 || row.Do.Count == 0
+            || row.If.Any(c => c.Group != 0))
+            return false;
+        string trigger = row.When[0].Trigger;
+        if (trigger == "kill_after_recovery" || row.When.Any(w => w.Trigger != trigger)) return false;
+        var firstDo = row.Do[0];
+        if (row.Do.All(d => (d.Action, d.Target) == ("charge", "self"))
+            && ChargeEvents.Contains(trigger)
+            && row.Position is not null
+            && row.Sources.All(s => s.Kind == "stat")
+            && row.When.All(w => MatchesSafe(w.Args, "{}")
+                || (MatchesSafe(w.Args, """{"who":"minion"}""") && trigger is "kill" or "hit")
+                || (MatchesSafe(w.Args, """{"who":"totem"}""") && trigger is "kill" or "hit" or "when_hit")
+                || (MatchesSafe(w.Args, """{"who":"monster"}""") && trigger is "hit" or "when_hit"))
+            && HasJsonProperty(firstDo.Args, "charge"))
+            return true;
+        if (row.Do.Count != 1 || row.When.Count != 1 || !MatchesSafe(row.When[0].Args, "{}") || row.Position is not null)
+            return false;
+        if (trigger == "kill" && firstDo.Action == "recover" && firstDo.Target == "self"
+            && row.Sources.All(s => s.Kind == "stat")
+            && IsEmptyJsonArray(firstDo.Timers)
+            && IsEmptyJsonObject(firstDo.TargetArgs)
+            && TryGetJsonString(firstDo.Args, "pool") is "life" or "mana" or "energy shield"
+            && !HasJsonProperty(firstDo.Args, "does") && !HasJsonProperty(firstDo.Args, "unit")
+            && (!HasJsonProperty(firstDo.Value, "scale") || MatchesSafe(firstDo.Value, """{"from":"roll","per":"poison","scale":0.01}"""))
+            && (!HasJsonProperty(firstDo.Value, "per")
+                || MatchesSafe(firstDo.Value, """{"from":"roll","per":"level"}""")
+                || MatchesSafe(firstDo.Value, """{"from":"roll","per":"poison","scale":0.01}""")
+                || MatchesSafe(firstDo.Value, """{"from":"roll","per":"wither"}"""))
+            && (row.If.Count == 0 || (row.If.Count == 1
+                && row.If[0].Condition is "enemy_ignited_at_death" or "enemy_chilled_at_death" or "enemy_shocked_at_death"
+                    or "enemy_frozen_at_death" or "enemy_poisoned_at_death" or "enemy_cursed_at_death")))
+            return true;
+        if (trigger == "kill" && firstDo.Action == "remove" && firstDo.Target == "self"
+            && row.Sources.All(s => s.Kind == "stat")
+            && IsEmptyJsonArray(firstDo.Timers)
+            && TryGetJsonString(firstDo.Args, "pool") is "life" or "energy shield"
+            && TryGetJsonString(firstDo.Args, "of") == "maximum"
+            && !HasJsonProperty(firstDo.Args, "does")
+            && row.If.Count == 0)
+            return true;
+        if (trigger == "block" && row.Sources.All(s => s.Kind == "stat")
+            && ((firstDo.Action == "recover" && firstDo.Target == "self" && IsEmptyJsonArray(firstDo.Timers)
+                    && IsFastBlockRecoveryArgs(firstDo.Args))
+                || (firstDo.Action == "buff" && firstDo.Target == "self"
+                    && TryGetJsonString(firstDo.Args, "buff") is "unholy_might" or "elusive")
+                || (firstDo.Action == "debuff" && firstDo.Target == "attacker"))
+            && row.If.All(c => c.Condition is "chance" or "skill_type" or "equipment"))
+            return true;
+        if (trigger == "kill" && firstDo.Action == "buff" && firstDo.Target == "self"
+            && MatchesSafe(firstDo.Args, """{"buff":"onslaught"}""")
+            && row.Sources.All(s => s.Kind == "stat")
+            && row.If.All(c => c.Condition is "chance" or "enemy_taunted"))
+            return true;
+        if (trigger == "hit" && firstDo.Action == "buff" && firstDo.Target == "self"
+            && MatchesSafe(firstDo.Args, """{"buff":"onslaught"}""")
+            && row.Sources.All(s => s.Kind == "stat")
+            && row.If.Count == 0)
+            return true;
+        if (trigger == "kill" && firstDo.Action == "buff" && firstDo.Target == "nearby_enemies"
+            && TryGetJsonString(firstDo.Args, "buff") is "onslaught" or "chaotic_might"
+            && row.If.Any(c => c.Condition == "chance")
+            && row.Sources.All(s => s.Kind == "stat"))
+            return true;
+        if (trigger == "hit" && firstDo.Action == "skill" && firstDo.Target == "enemy"
+            && MatchesSafe(firstDo.Args, """{"skill":"granted"}""")
+            && row.Sources.All(s => s.Kind == "skill")
+            && row.If.Any(c => c.Condition == "has_mark"))
+            return true;
+        if (trigger == "block" && firstDo.Action == "skill" && firstDo.Target == "attacker"
+            && MatchesSafe(firstDo.Args, """{"skill":"supported_socketed"}""")
+            && row.Sources.All(s => s.Kind == "skill"))
+            return true;
+        return false;
+    }
+
+    static string? TryGetJsonString(string json, string prop)
+    {
+        if (string.IsNullOrWhiteSpace(json) || json.Trim() == "{}") return null;
+        try { return JsonNode.Parse(json) is JsonObject obj ? (string?)obj[prop] : null; }
+        catch (JsonException) { return null; }
+        catch (InvalidOperationException) { return null; }
+    }
+
+    static bool IsFastBlockRecoveryArgs(string json)
+    {
+        try
+        {
+            if (JsonNode.Parse(json) is not JsonObject r || r.Count != 2) return false;
+            return ((string?)r["pool"], (string?)r["of"], (string?)r["does"]) is
+                ("life", "maximum", null) or ("mana", "maximum", null)
+                or ("energy shield", "maximum", null) or ("energy shield", "armour", null)
+                or ("energy shield", null, "start_recharge") or ("ward", null, "restore");
+        }
+        catch (JsonException) { return false; }
+        catch (InvalidOperationException) { return false; }
+    }
+
+    static bool HasJsonProperty(string json, string prop)
+    {
+        if (string.IsNullOrWhiteSpace(json) || json.Trim() == "{}") return false;
+        try { return JsonNode.Parse(json) is JsonObject obj && obj.ContainsKey(prop); }
+        catch (JsonException) { return false; }
+    }
+
+    static bool IsEmptyJsonArray(string json)
+    {
+        if (json == "[]" || json.Trim() == "[]") return true;
+        try { return JsonNode.Parse(json) is JsonArray { Count: 0 }; }
+        catch (JsonException) { return false; }
+    }
+
+    static bool IsEmptyJsonObject(string json)
+    {
+        if (json == "{}" || json.Trim() == "{}") return true;
+        try { return JsonNode.Parse(json) is JsonObject { Count: 0 }; }
+        catch (JsonException) { return false; }
+    }
+
+    static bool MatchesSafe(string json, string expected)
+    {
+        if (string.Equals(json, expected, StringComparison.Ordinal)) return true;
+        try { return JsonNode.DeepEquals(JsonNode.Parse(json), JsonNode.Parse(expected)); }
+        catch (JsonException) { return false; }
+    }
+
     // Compile once per world snapshot. Combat only sees resolved stat keys and typed values.
     void Compile(GameDataStore.FxRuleRow row, ChargeRuleLists charges)
     {
@@ -144,10 +273,10 @@ sealed partial class ItemEffectRules
                 2 when (string?)recovery["of"] == "maximum" && Matches(value, """{"from":"roll"}""") => pool.Percent,
                 _ => throw new FormatException("expected flat, per-level or percent-of-maximum recovery from the roll"),
             };
+            ValidateSourcesNotInPool(pool, sources);
             foreach (uint stat in sources)
             {
-                if (!pool.Sources.Add(stat))
-                    throw new FormatException($"{Stats.Name(stat)} already supplies this recovery pool on kill");
+                pool.Sources.Add(stat);
                 amounts.Add(stat);
             }
             return;
@@ -163,10 +292,10 @@ sealed partial class ItemEffectRules
                 ? KillCondition.PerPoisonPermyriad
                 : Matches(value, """{"from":"roll","per":"wither"}""") ? KillCondition.PerWitherPct
                 : throw new FormatException("unsupported per-stack kill recovery value");
+            ValidateSourcesNotInPool(pool, sources);
             foreach (uint stat in sources)
             {
-                if (!pool.Sources.Add(stat))
-                    throw new FormatException($"{Stats.Name(stat)} already supplies this recovery pool on kill");
+                pool.Sources.Add(stat);
                 conditionalKillRecovery.Add(new(stat, poolKind, perStack, Percent: true));
             }
             return;
@@ -188,11 +317,19 @@ sealed partial class ItemEffectRules
             _ => throw new FormatException($"unsupported {entry.Key} condition for this recovery amount"),
         };
         conditions.Remove(entry.Key);
+        ValidateSourcesNotInPool(pool, sources);
         foreach (uint stat in sources)
         {
-            if (!pool.Sources.Add(stat))
-                throw new FormatException($"{Stats.Name(stat)} already supplies this recovery pool on kill");
+            pool.Sources.Add(stat);
             conditionalKillRecovery.Add(new(stat, poolKind, cond, percent));
+        }
+
+        static void ValidateSourcesNotInPool(RecoveryPool pool, uint[] sources)
+        {
+            var seen = new HashSet<uint>();
+            foreach (uint stat in sources)
+                if (pool.Sources.Contains(stat) || !seen.Add(stat))
+                    throw new FormatException($"{Stats.Name(stat)} already supplies this recovery pool on kill");
         }
     }
 
@@ -339,14 +476,22 @@ sealed partial class ItemEffectRules
         var outcomes = row.Do.Select(d => ChargeOutcome(d.Args, d.Timers)).ToArray();
         if (actors.Any(a => a != Actor.Player) && outcomes.Any(o => o.Type is null || o.Does != ChargeGains.Outcome.Gain))
             throw new FormatException("a minion or monster charge rule gains one named charge");
+        foreach (var actor in actors)
+        {
+            var seen = new HashSet<uint>();
+            foreach (uint stat in sources)
+                if (charges.Stats.Contains((trigger, actor, stat)) || !seen.Add(stat))
+                    throw new FormatException($"{Stats.Name(stat)} already has a {trigger} charge rule");
+            if (charges.ByEvent.TryGetValue((trigger, actor), out var existing) && existing.ContainsKey(position))
+                throw new FormatException($"position {position} is already taken for {trigger}");
+        }
         ChargeGains.Rule[] rules = [.. sources.SelectMany(stat => outcomes.Select(o => new ChargeGains.Rule(stat, o.Type, When, !chance, o.Does)))];
         foreach (var actor in actors)
         {
             foreach (uint stat in sources)
-                if (!charges.Stats.Add((trigger, actor, stat)))
-                    throw new FormatException($"{Stats.Name(stat)} already has a {trigger} charge rule");
+                charges.Stats.Add((trigger, actor, stat));
             var byPosition = charges.ByEvent.TryGetValue((trigger, actor), out var known) ? known : charges.ByEvent[(trigger, actor)] = [];
-            if (!byPosition.TryAdd(position, rules)) throw new FormatException($"position {position} is already taken for {trigger}");
+            byPosition.Add(position, rules);
         }
     }
 

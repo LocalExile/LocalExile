@@ -77,6 +77,7 @@ public static partial class Game
         int loss = (int)Math.Min(amount, (long)fighter.Monster.Life);
         if (loss <= 0) return 0;
         fighter.Monster.Life -= (uint)loss;
+        MinionHeldAtOneLife(player, fighter, now);
         player.Minions.OutputQueue.Add(new([], null, fighter.Id, fighter.Monster, PlayerMinions.OutputKind.Life));
         if (fighter.Monster.Life == 0) GolemDieLocked(player, fighter, now, emitLife: false);
         else MinionInstabilityLocked(player, fighter, now);

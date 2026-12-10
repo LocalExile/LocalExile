@@ -33,10 +33,47 @@ public static partial class Game
     public static void LoadPlacedSkillsData()
     {
         TrapVisuals = LoadTrapVisuals();
+        (MineVisuals, MineKinds) = LoadMineVisuals();
         LoadSmokeMineData();
     }
 
     static IReadOnlyDictionary<int, string> TrapVisuals = default!;
+    static IReadOnlyDictionary<(int Kind, int Art), string> MineVisuals = default!;
+    static IReadOnlyDictionary<int, int> MineKinds = default!;
+
+    const string PlainMine = "Metadata/MiscellaneousObjects/RemoteMine";
+
+    /// <summary>The mine objects (SkillMineVariations: SkillMinesKey, art variation → MiscObjects) and each skill effect's
+    /// kind of mine: its ActiveSkills SkillMine (5 cold, 6 fire, 7 lightning for the mine skills), and for a skill made a
+    /// mine (8) the one of its gem's attribute (GrantedEffects Attribute 1/2/3: RemoteMineStr/Dex/Int, which add the
+    /// coloured gem, Gem_STR/DEX/INT.epk), else the plain RemoteMine (1). Live 3.30: Fireball as a mine shows the blue gem.</summary>
+    static (IReadOnlyDictionary<(int, int), string>, IReadOnlyDictionary<int, int>) LoadMineVisuals()
+    {
+        var objects = ClientTables.Table("MiscObjects");
+        var visuals = new Dictionary<(int, int), string>();
+        foreach (var row in ClientTables.Table("SkillMineVariations"))
+            if (objects.Row(row.Int("MiscObject"))?.Text("EffectVirtualPath") is { Length: > 0 } path)
+                visuals.TryAdd((row.Int("SkillMinesKey"), row.Int("__col1")), path);
+        var actives = ClientTables.Table("ActiveSkills");
+        var kinds = new Dictionary<int, int>();
+        foreach (var effect in ClientTables.Table("GrantedEffects"))
+        {
+            if (effect.IntOrNull("ActiveSkill") is not int active || actives.Row(active)?.IntOrNull("SkillMine") is not int kind)
+                continue;
+            if (kind == 8) kind = effect.Int("Attribute") switch { 1 => 2, 2 => 3, 3 => 4, _ => 1 };
+            kinds[effect.Index] = kind;
+        }
+        return (visuals, kinds);
+    }
+
+    /// <summary>The object a mine of this skill effect is thrown as (<see cref="LoadMineVisuals"/>), in the art variation
+    /// mine_art_variation names (0 the ordinary one), the plain RemoteMine without a row.</summary>
+    public static string MineObjectPath(int effect, Func<uint, int> get)
+    {
+        int kind = MineKinds.GetValueOrDefault(effect, 1);
+        return MineVisuals.GetValueOrDefault((kind, get(Stat.MineArtVariation)))
+            ?? MineVisuals.GetValueOrDefault((kind, 0)) ?? PlainMine;
+    }
 
     static IReadOnlyDictionary<int, string> LoadTrapVisuals()
     {
@@ -62,15 +99,31 @@ public static partial class Game
     const ushort MineMinionType = 12;
     static ushort PlacedMinionType(bool mine) => mine ? MineMinionType : TrapMinionType;
 
+    static readonly string[] s_placedDurationSecondsInputs = ["base_seconds", "increased"];
+    static readonly string[] s_trapTriggerRadiusInputs = ["increased"];
+    static readonly string[] s_placedThrowSecondsInputs = ["base_seconds", "speed"];
+
     /// <summary>A trap's or mine's lifetime after landing: base_trap_duration (else 4 s) or base_mine_duration (else 5 s)
     /// with trap_duration_+% or mine_duration_+%.</summary>
-    public static double PlacedDurationSeconds(bool mine, Func<uint, int> get) =>
-        Math.Max(0, get(mine ? Stat.BaseMineDuration : Stat.BaseTrapDuration) is > 0 and var ms ? ms / 1000d : mine ? 5 : 4)
-            * Math.Max(.01, 1 + get(mine ? Stat.MineDurationPlusPct : Stat.TrapDurationPlusPct) / 100d);
+    public static double PlacedDurationSeconds(bool mine, Func<uint, int> get)
+    {
+        int ms = get(mine ? Stat.BaseMineDuration : Stat.BaseTrapDuration);
+        double baseSeconds = ms > 0 ? ms / 1000d : mine ? 5 : 4;
+        int increased = get(mine ? Stat.MineDurationPlusPct : Stat.TrapDurationPlusPct);
+        double code = Math.Max(0, baseSeconds) * Math.Max(.01, 1 + increased / 100d);
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("placed_duration_seconds", code, s_placedDurationSecondsInputs, [baseSeconds, increased]);
+    }
 
     /// <summary>How near an enemy sets a trap off (cells), with trap_trigger_radius_+%. The player's traps have used
     /// 10; Trap.ot and the stats name no base radius.</summary>
-    public static double TrapTriggerRadius(Func<uint, int> get) => 10 * Math.Max(0, 1 + get(Stat.TrapTriggerRadiusPlusPct) / 100d);
+    public static double TrapTriggerRadius(Func<uint, int> get)
+    {
+        int increased = get(Stat.TrapTriggerRadiusPlusPct);
+        double code = 10 * Math.Max(0, 1 + increased / 100d);
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("trap_trigger_radius", code, s_trapTriggerRadiusInputs, [increased]);
+    }
 
     /// <summary>The object's stats: one life, no mana, and which kind it is (Trap.ot's is_trap_object), with the
     /// flight it was thrown for.</summary>
@@ -267,7 +320,12 @@ public static partial class Game
     {
         double speed = Math.Max(0, 1 + PlacedThrowIncrease(get, mine, frenzyCharges, weaponSpeed) / 100d);
         foreach (uint stat in mine ? MineThrowFinal : TrapThrowFinal) speed *= Math.Max(0, 1 + get(stat) / 100d);
-        return (mine ? .3 : .5) / Math.Max(.01, speed);
+        double baseSeconds = mine ? .3 : .5;
+        if (Quantities.HasOverrides)
+            baseSeconds = Quantities.Constant(mine ? "mine_base_throw_seconds" : "trap_base_throw_seconds", baseSeconds);
+        double code = baseSeconds / Math.Max(.01, speed);
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("placed_throw_seconds", code, s_placedThrowSecondsInputs, [baseSeconds, speed]);
     }
 
     static double PlacedThrowActionSeconds(Player player, int effect, Func<uint, int> get, bool mine)
@@ -625,10 +683,11 @@ public static partial class Game
                 var proxy = SkillsFor(player).FindByRow(0x4000, gem.Effect, gem.Level, [.. payload.Select(p => (p.Key, p.Value))]);
                 if (proxy is null) return null;
                 proxy = proxy with { Parent = (player.Id, admission.Skill) };
-                string path = PlacedObjectPath(admission.Mine, Get);
+                string path = admission.Mine ? MineObjectPath(gem.Effect, Get) : PlacedObjectPath(false, Get);
                 double now = AreaTime(player);
                 double flight = PlacedFlightSeconds(admission.Mine, Get);
                 var stats = PlacedObjectStats(admission.Mine, flight);
+                AddPlacedInvulnerableStats(playerStats, admission.Mine, stats);
                 var bytes = new WorldRecordBuilder(player, worldAdmission);
                 bool committed = false;
                 bool spectralTrap = !admission.Mine
@@ -715,7 +774,7 @@ public static partial class Game
                 for (int i = 0; i < born.Count; i++)
                     rosterAdded[i] = new(born[i].Id, admission.Skill, minionType);
                 bytes.World(player.Id, InstanceEntities.PlayerMinionsChange(player.Id, rosterAdded, detonation));
-                player.Placed.DetonationPublished = detonation;
+                RecordDetonationPublished(player, detonation);
                 accepted = true;
                 return bytes.Build();
             }
@@ -740,7 +799,7 @@ public static partial class Game
         bool detonation = CanDetonateMines(player);
         bytes.World(player.Id, InstanceEntities.PlayerMinionsChange(player.Id,
             [new(placed.Id, 0, PlacedMinionType(placed.Mine))], detonation));
-        player.Placed.DetonationPublished = detonation;
+        RecordDetonationPublished(player, detonation);
         player.Placed.Dirty = true;
         player.Minions.StatRevision++;
     }
@@ -765,7 +824,7 @@ public static partial class Game
         bool detonation = CanDetonateMines(player);
         bytes.World(player.Id, InstanceEntities.PlayerMinionsChange(player.Id,
             [new(placed.Id, 0, PlacedMinionType(placed.Mine))], detonation));
-        player.Placed.DetonationPublished = detonation;
+        RecordDetonationPublished(player, detonation);
         player.Placed.Dirty = true;
         player.Minions.StatRevision++;
     }
@@ -1799,7 +1858,8 @@ public static partial class Game
                 hitOrigin: cascade?.Pulse.HitOrigin(m.Walk.Position(now), placed.At),
                 attackerSize: cascade is null ? LivingCollision.PlayerSize : 0, attackerHasReversedStat: cascade is null,
                 extraShockChance: shockNova?.Pulse.ExtraShockChance ?? 0, cascadeBurst: cascade?.Pulse.Burst ?? CascadeBurst.None,
-                decay: new(placed.Mine ? DecayActor.Mine : DecayActor.Trap));
+                decay: new(placed.Mine ? DecayActor.Mine : DecayActor.Trap),
+                who: placed.Mine ? CombatActors.Mine : CombatActors.Trap);
             if (shockConduit) m.Ailments.RemoveActive(ConduitShock, now);
             if (!m.Dead && profile.Ignite.Max > 0)
             {
@@ -2040,6 +2100,7 @@ public static partial class Game
                     else if (conversion) TriggerConversionTrap(player, placed, trigger, now, bytes);
                     else PlacedDamageLocked(player, releasePlaced, now, trigger, bytes);
                     PlacedChargesLocked(player, releasePlaced, enemyForCharges);
+                    OnPlacedTriggerArcaneSurgeLocked(player, placed.Mine, placed.Mine ? enemyForCharges : triggeredByEnemy, now, ownerStats ?? PlayerStatValues(player));
                     // A repeated mine release keeps the original chain position and does not roll again.
                     if (chainDetonation && RandomRolls.Chance(
                         PlayerStatValues(player).GetValueOrDefault(Stat.MinePctChanceToDetonateTwice), 100, AreaRng(player)))
@@ -2102,7 +2163,7 @@ public static partial class Game
                 if (detonation != player.Placed.DetonationPublished)
                 {
                     bytes.World(player.Id, InstanceEntities.PlayerSkillsChange(player.Id, [], [], canDetonateMines: detonation));
-                    player.Placed.DetonationPublished = detonation;
+                    RecordDetonationPublished(player, detonation);
                 }
                 PlacedGroundRecordsLocked(player, now, bytes);
                 return bytes.Count > 0 ? bytes.Build() : null;
@@ -2138,7 +2199,7 @@ public static partial class Game
             state.Leaving.Clear();
             state.Grounds.Clear();
             state.Dirty = true;
-            state.DetonationPublished = false;
+            RecordDetonationPublished(player, false);
             player.Minions.StatRevision++;
         }
 

@@ -1672,9 +1672,11 @@ This enables manual recording and Gateway `/tour`; `tourloop.py` and `client_con
   Of 115 logged failures 107 match (the Delve cells, AbyssLeague and BetrayalTest give up as the client does when no room
   of a node's tag fits and the extra room pool is empty: "No possible rooms found for room at …").
   BetrayalMastermindFight seed 1 fails as the client does in a fill room's tagged slot with no tile in the tile set
-  (`0x141fef200`: a "missiontile" slot then takes a mission tile, any other the second store at param_1[2] + 0x90,
-  the extra room pool's tile store that its rows' tiles go to, neither ported; with no pool row bringing tiles the
-  port fails as the client does, else it stops): "Could not find matching feature tile at (36, 8) with feature name
+  (`0x141fef200`: a "missiontile" slot then takes a mission tile, not ported; any other slot looks in the second
+  store at param_1[2] + 0x90, the extra room pool's tile store that its rows' tiles go to, and places one draw from
+  it with no fit check, ported as `ExtraRoomPool.TileStore` (`Fill.PoolStore`, `RoomTiler.PoolStore`, the dungeon
+  tiler's fallback; Betrayal forts need it: their tower slots only have tiles in Fortress/tiles.tst, #1877); a tagged
+  slot with nothing in either store fails as the client does): "Could not find matching feature tile at (36, 8) with feature name
   'round west'" (churchruin_4.arm). The Sanctum floors: each `.dgr` is one node tagged
   "land", which no room has. The client does not use it: the floor's first graph is rebuilt (`0x141f65080`, a
   callback with the Sanctum state's two room bytes, +0x20 and +0x21, indexes into Data/SanctumRooms) as 6 × 4 cells

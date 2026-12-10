@@ -41,24 +41,25 @@ public static class CurrencyEffects
     public const string OrbOfUnmaking = "Metadata/Items/Currency/CurrencyAtlasPassiveRefund";
 
     /// <summary>Eldritch Chaos Orb, the documented LocalExile rule: a Chaos Orb (all unprotected explicit affixes
-    /// rerolled, new tiers and values) on a rare item that carries an Eldritch implicit; the implicit stays. An item
-    /// without one is refused before the orb is spent.</summary>
+    /// rerolled, new tiers and values) on a rare item that carries an Eldritch implicit; the implicit stays. Only the
+    /// dominant influence's side is rerolled (Exarch: prefixes, Eater: suffixes; the CurrencyItems text); equal tiers or
+    /// no implicit are refused before the orb is spent.</summary>
     public static Item? EldritchChaos(Item item, ItemRolls rolls, Random random) =>
-        rolls.HasEldritchImplicit(item) ? rolls.Chaos(item, random) : null;
+        rolls.EldritchDominantSide(item) is { } side ? rolls.ChaosSide(item, random, side) : null;
 
     /// <summary>Eldritch Exalted Orb, the documented LocalExile rule: an Exalted Orb (one more explicit affix within the
-    /// rare limits) on a rare item that carries an Eldritch implicit; the implicit stays. An item without one is
-    /// refused before the orb is spent.</summary>
+    /// rare limits) on a rare item that carries an Eldritch implicit; the implicit stays. Only the dominant
+    /// influence's side gets the mod; equal tiers, no implicit or a full side are refused before the orb is spent.</summary>
     public static Item? EldritchExalted(Item item, ItemRolls rolls, Random random) =>
-        rolls.HasEldritchImplicit(item) ? rolls.Exalted(item, random) : null;
+        rolls.EldritchDominantSide(item) is { } side ? rolls.ExaltedSide(item, random, side) : null;
 
     public const string EldritchAnnulmentOrb = "Metadata/Items/Currency/CurrencyEldritchRemoveMod";
 
     /// <summary>Eldritch Orb of Annulment, the documented LocalExile rule: an Orb of Annulment (one random unprotected
     /// explicit affix leaves, the implicits stay) on a magic or rare item that carries an Eldritch implicit; the implicit
-    /// stays. An item without one is refused before the orb is spent.</summary>
+    /// stays. Only a mod of the dominant influence's side leaves; equal tiers or no implicit are refused before the orb is spent.</summary>
     public static Item? EldritchAnnulment(Item item, ItemRolls rolls, Random random) =>
-        rolls.HasEldritchImplicit(item) ? rolls.Annul(item, random) : null;
+        rolls.EldritchDominantSide(item) is { } side ? rolls.Annul(item, random, side) : null;
 
     public const string OrbOfConflict = "Metadata/Items/Currency/CurrencyConflictOrb";
 
@@ -76,7 +77,7 @@ public static class CurrencyEffects
     public static Item? Binding(Item item, ItemCatalog.BaseType type, ItemRolls rolls,
         (int Str, int Dex, int Int) requirements, Random random) => Binding(item, type, rolls, requirements, random, null);
 
-    /// <summary>Orb of Binding makes a normal map rare, or upgrades eligible equipment with four linked sockets.
+    /// <summary>Orb of Binding makes a normal map rare, or upgrades eligible equipment with up to four linked sockets.
     /// Existing socket colours stay. Newly added sockets are white.</summary>
     public static Item? Binding(Item item, ItemCatalog.BaseType type, ItemRolls rolls,
         (int Str, int Dex, int Int) requirements, Random random, ModCatalog? mods = null)
@@ -85,10 +86,23 @@ public static class CurrencyEffects
         if (item.Rarity != ItemRarity.Normal || lockedByCorruption || item.Mirrored) return null;
         if (IsMap(item, type) || IsExpeditionLogbook(item, type)) return rolls.Alchemy(item, random);
         if (!type.Components.Contains("Weapon") && !type.Components.Contains("Armour")) return null;
-        if (SocketCapacity(item, type) < 4 || MaximumSockets(item, type) < 4 || item.Sockets.Any(s => s.Gem is not null))
+        // Up to four linked sockets, capped by the base's own maximum; the item-level socket limit does not apply (it works
+        // below item level 25), and ordinary sockets beyond the count are lost. Abyssal sockets stay unlinked at the end.
+        int count = Math.Min(4, LocalSocketCapacity(item, type, mods));
+        if (count == 0 || item.Sockets.Any(s => s.Gem is not null)) return null;
+        var abyss = item.Sockets.Where(s => s.Colour == SocketColour.Abyss).ToArray();
+        if (abyss.Length > 0 && ItemModStats.LocalValue(item, mods ?? Program.Items.Mods, Stat.LocalCannotHaveNonAbyssalSockets) != 0)
             return null;
-        var sockets = item.Sockets.Take(4).Concat(Enumerable.Repeat(new ItemSocket(SocketColour.White), 4)).Take(4).ToArray();
-        return rolls.Alchemy(item with { Sockets = sockets, Links = [4] }, random);
+        int ordinaryCount = Math.Max(0, count - abyss.Length);
+        var ordinary = item.Sockets.Where(s => s.Colour != SocketColour.Abyss)
+            .Take(ordinaryCount)
+            .Concat(Enumerable.Repeat(new ItemSocket(SocketColour.White), ordinaryCount))
+            .Take(ordinaryCount);
+        var sockets = ordinary.Concat(abyss).ToArray();
+        var links = new List<byte>();
+        if (ordinaryCount > 0) links.Add((byte)ordinaryCount);
+        for (int i = 0; i < abyss.Length; i++) links.Add(1);
+        return rolls.Alchemy(item with { Sockets = sockets, Links = links }, random);
     }
 
     public const string TaintedChaosOrb = "Metadata/Items/Currency/CurrencyHellscapeRerollRare";
@@ -175,6 +189,7 @@ public static class CurrencyEffects
     {
         int count = item.Sockets.Count;
         if (count < 2 || count > 6 || count > SocketCapacity(item, type)) return null;
+        if (ItemModStats.LocalValue(item, Program.Items.Mods, Stat.LocalAllSocketsLinked) != 0) return null;
         var edges = LinkEdges(item);
         var groups = new List<(int Start, int Size)>();
         for (int start = 0, i = 1; i <= count; i++)
@@ -220,8 +235,10 @@ public static class CurrencyEffects
             // The new socket sits after the last ordinary one and links to neither neighbour.
             int at = last + 1;
             sockets.Insert(at, new(NewSocketColour(item, Program.Items, type, random)));
-            if (at > 0 && at < count) { edges[at - 1] = false; edges.Insert(at, false); }
-            else if (count > 0) edges.Insert(at == 0 ? 0 : edges.Count, false);
+            // "All Sockets Linked" joins it to the ordinary sockets before it.
+            bool allLinked = ItemModStats.LocalValue(item, Program.Items.Mods, Stat.LocalAllSocketsLinked) != 0;
+            if (at > 0 && at < count) { edges[at - 1] = allLinked; edges.Insert(at, false); }
+            else if (count > 0) edges.Insert(at == 0 ? 0 : edges.Count, allLinked && at > 0);
         }
         else
         {
@@ -349,7 +366,7 @@ public static class CurrencyEffects
             || action.StartsWith("add_great_tangle_implicit_", StringComparison.Ordinal)
             || action is "add_map_alt_quality" or "add_jewellery_quality" or "add_random_jewellery_quality"
                 or "add_armour_quality" or "add_weapon_quality" or "add_flask_quality"
-                or "add_gem_quality" or "corrupt_item" or "special_corrupt_item"
+                or "add_gem_quality" or "reroll_basic_gem" or "corrupt_item" or "special_corrupt_item"
                 or "identify" or "reroll" or "transmute_to_magic" or "transmute_to_rare" or "transmute_to_random"
                 or "add_mod_to_magic" or "reroll_magic" or "convert_to_normal" or "add_mod_to_rare"
                 or "upgrade_magic_to_rare" or "reroll_socket_colours" or "reroll_socket_links" or "reroll_socket_numbers"
@@ -403,6 +420,7 @@ public static class CurrencyEffects
             "add_weapon_quality" => Whetstone(target, random),
             "add_flask_quality" => Glassblower(target, random),
             "add_gem_quality" => Gemcutter(target),
+            "reroll_basic_gem" => targetType is not null ? GemcuttersLens(items, target, targetType, random) : null,
             "corrupt_item" or "special_corrupt_item" => targetType is not null
                 ? Vaal(target, targetType, items.Requirements(targetType), rolls, random) : null,
             "reroll" => Chaos(target, rolls, random),
@@ -528,9 +546,7 @@ public static class CurrencyEffects
 
     public const string MirrorOfKalandra = "Metadata/Items/Currency/CurrencyDuplicate";
 
-    /// <summary>Mirror of Kalandra: a mirrored copy of non-unique equipment, a flask or a tier 1-16 map that is neither
-    /// corrupted nor mirrored, with every property kept (mods and their values, fractured mods, quality, sockets, links,
-    /// socketed gems, name). The original stays as it was. Null when the item cannot be mirrored.</summary>
+    /// <inheritdoc cref="ItemRolls.Mirror"/>
     public static Item? Mirror(Item item, ItemRolls rolls) => rolls.Mirror(item);
 
     public const string GemcuttersPrism = "Metadata/Items/Currency/CurrencyGemQuality";
@@ -540,6 +556,57 @@ public static class CurrencyEffects
     public static Item? Gemcutter(Item item) =>
         !item.Components.Contains("SkillGem") || !item.Components.Contains("Quality") || item.Corrupted || item.Quality >= MaximumQuality ? null
             : item with { Quality = (byte)(item.Quality + 1) };
+
+    /// <summary>Gemcutters Lens (CurrencyItems action reroll_basic_gem: "Changes a Support or Skill Gem into another of the
+    /// same type / Retains Gem Level, Quality and Experience"): an uncorrupted, unmirrored ordinary gem becomes a random
+    /// other ordinary gem of the same kind (support or skill) and colour, as its normal variant. The pool is the gems a
+    /// player can obtain (<see cref="GemSources.DropPool"/>: no Graft, item-granted, legacy or placeholder rows) that are
+    /// not Vaal, Awakened or exceptional (white gems and gems that stop below level 20 included); quality is kept, the level
+    /// too, capped at the new gem's maximum, and the experience when it gives that level in the new gem.</summary>
+    public static Item? GemcuttersLens(ItemCatalog items, Item item, ItemCatalog.BaseType type, Random random)
+    {
+        if (item.Corrupted || item.Mirrored || items.Gem(type) is not { } gem) return null;
+        var all = GemcuttersLensPool(items, gem.IsSupport);
+        if (!all.Any(t => t.Name == type.Name)) return null; // only an ordinary obtainable gem, not a Graft or Vaal one
+        // "Of the same type": the wiki's example is a strength skill gem staying a strength skill gem, so same colour too.
+        var pool = all.Where(t => t.Name != type.Name && items.Gem(t)!.Colour == gem.Colour).ToList();
+        if (pool.Count == 0) return null;
+        var target = pool[random.Next(pool.Count)];
+        var targetGem = items.Gem(target)!;
+        int level = Math.Min(gem.Level(item.GemExperience), targetGem.MaxLevel);
+        return item with
+        {
+            TypeHash = target.Hash, Components = target.Components, VisualIdentity = target.VisualIdentity, GemVariant = 0,
+            GemExperience = targetGem.Level(item.GemExperience) == level ? item.GemExperience : targetGem.ExperienceFor(level),
+            // The text keeps only level, quality and experience: the old gem's skin, skill-bar binding and alternate
+            // quality belong to the old gem (as the Recombinator drops a skin transfer).
+            SkinTransferSource = null, SkillBarGemId = null, AlternateQualityType = null,
+        };
+    }
+
+    /// <summary>The gems a Gemcutters Lens can turn a support (or skill) gem into, one per name.</summary>
+    public static IReadOnlyList<ItemCatalog.BaseType> GemcuttersLensPool(ItemCatalog items, bool support)
+    {
+        var key = (items, items.Revision, GameData.Current.Revision, GemSources.Revision);
+        if (Volatile.Read(ref lensPools) is not { } cached || cached.Key != key)
+        {
+            var rows = GemSources.DropPool(items);
+            List<ItemCatalog.BaseType> Of(bool s) => [.. rows.Select(items.Row).OfType<ItemCatalog.BaseType>()
+                .Where(t => t.Supported && t.DropLevel > 0 && !ItemCatalog.IsLegacyGemTwin(t.Id) && items.Gem(t) is { } g && g.IsSupport == s
+                    && IsBasicGem(g))
+                .OrderBy(t => t.Row).DistinctBy(t => t.Name)];
+            Volatile.Write(ref lensPools, cached = new(key, Of(false), Of(true)));
+        }
+        return support ? cached.Supports : cached.Skills;
+    }
+
+    // The Lens pools for one catalog revision, game data revision and gem overlay revision (GemSources.DropPool reads tables).
+    sealed record LensPools((ItemCatalog, long, int, long) Key, List<ItemCatalog.BaseType> Skills, List<ItemCatalog.BaseType> Supports);
+    static LensPools? lensPools;
+
+    // Exceptional and Awakened: the client refuses them as Lens targets (gem tags exceptional/awakened); Vaal gems are corrupted;
+    // a first variant that cannot be created is a placeholder row.
+    static bool IsBasicGem(ItemCatalog.GemType g) => !g.IsVaalOrAwakened && !g.IsAwakened && !g.IsExceptional && g.Variants is [{ Creatable: true }, ..];
 
     public const string FacetorsLens = "Metadata/Items/Currency/CurrencyAddGemExperience";
 
@@ -587,6 +654,7 @@ public static class CurrencyEffects
     {
         int count = item.Sockets.Count;
         if (count < 2 || count > 6 || count > SocketCapacity(item, type)) return null;
+        if (ItemModStats.LocalValue(item, Program.Items.Mods, Stat.LocalAllSocketsLinked) != 0) return null;
         if (item.Sockets.Any(s => s.Gem is not null)) return null;
         IReadOnlyList<byte> old = item.Links ?? [.. Enumerable.Repeat((byte)1, count)];
         int abyssCount = item.Sockets.Count(s => s.Colour == SocketColour.Abyss);
@@ -636,7 +704,18 @@ public static class CurrencyEffects
     public static int MaximumSockets(Item item, ItemCatalog.BaseType type)
     {
         int levelLimit = item.ItemLevel >= 50 ? 6 : item.ItemLevel >= 35 ? 5 : item.ItemLevel >= 25 ? 4 : item.ItemLevel >= 2 ? 3 : 2;
-        return Math.Min(SocketCapacity(item, type), levelLimit);
+        // The item's own local maximum-sockets modifier (a Heist enchant's -3) lowers the base's capacity, not the
+        // item-level limit: a six-socket base at item level 30 with -3 keeps three.
+        int capacity = LocalSocketCapacity(item, type);
+        return capacity == 0 ? 0 : Math.Min(capacity, levelLimit);
+    }
+
+    /// <summary>The base's socket capacity plus the item's own local maximum-sockets modifier (a Heist enchant's -3), never
+    /// below one socket; the item-level limit of <see cref="MaximumSockets"/> is left out.</summary>
+    public static int LocalSocketCapacity(Item item, ItemCatalog.BaseType type, ModCatalog? mods = null)
+    {
+        int capacity = SocketCapacity(item, type);
+        return capacity == 0 ? 0 : Math.Max(1, capacity + ItemModStats.LocalValue(item, mods ?? Program.Items.Mods, Stat.LocalMaximumSocketsPlus));
     }
 
     public static int SocketCapacity(Item item, ItemCatalog.BaseType type)
@@ -678,14 +757,50 @@ public static class CurrencyEffects
             sockets.Add(isAbyss ? abyss[i - ordinaryCount] : i < ordinary.Length ? ordinary[i]
                 : new(NewSocketColour(item, Program.Items, type, random)));
         }
-        var links = new List<byte>(ItemCatalog.RollSocketLinks(ordinaryCount, random));
+        // An item with "all sockets linked" keeps its ordinary sockets in one group.
+        var links = new List<byte>(ItemModStats.LocalValue(item, Program.Items.Mods, Stat.LocalAllSocketsLinked) != 0
+            ? ordinaryCount > 0 ? [(byte)ordinaryCount] : [] : ItemCatalog.RollSocketLinks(ordinaryCount, random));
         for (int i = 0; i < abyss.Length; i++) links.Add(1);
         return item with { Sockets = sockets, Links = links };
     }
 
     internal static SocketColour NewSocketColour(Item item, ItemCatalog catalog, ItemCatalog.BaseType type, Random random) =>
         item.Rarity == ItemRarity.Unique && ItemModStats.Local(item, catalog.Mods).GetValueOrDefault(Stat.LocalSocketsCannotBeWhite) > 0
-            ? SocketColours.Colour(catalog.Requirements(type), random) : SocketColour.White;
+            ? AllowedColour(item, catalog.Mods, catalog.Requirements(type), random) : SocketColour.White;
+
+    /// <summary>Whether the item's local modifiers forbid sockets of this colour (local_cannot_have_red/green/blue_sockets).</summary>
+    public static bool ColourBanned(Item item, ModCatalog mods, SocketColour colour)
+    {
+        uint stat = colour switch
+        {
+            SocketColour.Red => Stat.LocalCannotHaveRedSockets, SocketColour.Green => Stat.LocalCannotHaveGreenSockets,
+            SocketColour.Blue => Stat.LocalCannotHaveBlueSockets, _ => 0,
+        };
+        return stat != 0 && ItemModStats.LocalValue(item, mods, stat) != 0;
+    }
+
+    /// <summary>A forced colour (<see cref="SocketColours.Colour"/>) drawn deterministically from the RGB colours the
+    /// item allows; when it bans every colour the draw stands.</summary>
+    public static SocketColour AllowedColour(Item item, ModCatalog mods, (int Str, int Dex, int Int) requirements, Random random)
+    {
+        int r = ColourBanned(item, mods, SocketColour.Red) ? 0 : requirements.Str + SocketColours.AttributeWeight;
+        int g = ColourBanned(item, mods, SocketColour.Green) ? 0 : requirements.Dex + SocketColours.AttributeWeight;
+        int b = ColourBanned(item, mods, SocketColour.Blue) ? 0 : requirements.Int + SocketColours.AttributeWeight;
+        int total = r + g + b;
+        if (total <= 0) return SocketColours.Colour(requirements, random);
+        int value = random.Next(total);
+        return value < r ? SocketColour.Red : value < r + g ? SocketColour.Green : SocketColour.Blue;
+    }
+
+    /// <summary>A Chromatic Orb roll for a socket that is not forced to a colour: white, or one of the item's allowed
+    /// RGB colours drawn deterministically.</summary>
+    internal static SocketColour RollAllowed(Item item, ModCatalog mods, (int Str, int Dex, int Int) requirements, Random random)
+    {
+        bool noWhite = item.Rarity == ItemRarity.Unique
+            && ItemModStats.LocalValue(item, mods, Stat.LocalSocketsCannotBeWhite) > 0;
+        return noWhite || random.NextDouble() < SocketColours.NonWhiteChance(item.ItemLevel, item.Quality, chromatic: true)
+            ? AllowedColour(item, mods, requirements, random) : SocketColour.White;
+    }
 
     /// <summary>
     /// Chromatic Orb (3.29): one socket is forced non-white, the rest roll normally (white, or a colour at the item's
@@ -696,10 +811,11 @@ public static class CurrencyEffects
         var ordinary = Enumerable.Range(0, item.Sockets.Count).Where(i => item.Sockets[i].Colour != SocketColour.Abyss).ToArray();
         if (ordinary.Length == 0) return null;
         int forced = ordinary[random.Next(ordinary.Length)];
+        var mods = Program.Items.Mods;
         var sockets = item.Sockets.Select((socket, i) => socket.Colour == SocketColour.Abyss ? socket : socket with
         {
-            Colour = i == forced ? SocketColours.Colour(requirements, random)
-                : SocketColours.Roll(requirements, item.ItemLevel, item.Quality, random, chromatic: true),
+            Colour = i == forced ? AllowedColour(item, mods, requirements, random)
+                : RollAllowed(item, mods, requirements, random),
         }).ToArray();
         return item with { Sockets = sockets };
     }

@@ -13,6 +13,8 @@ public static partial class Game
         FortificationOf(player).SetExpiryRate(now, RecipientEffectTime.Rate(1, Get));
         player.SupportGems.SetArcaneSurgeExpiryRate(now, RecipientEffectTime.Rate(13, Get));
         player.UtilityFlaskEffects.SetExpiryRate(now, RecipientEffectTime.Rate(16, Get));
+        if (player.UtilityFlaskEffects.Any && Get(Stat.DisableUtilityFlasks) != 0)
+            PresentNearby(player);
         RetimeTriggeredGuard(player, now, RecipientEffectTime.Rate(1, Get));
         player.IncomingAilments.SetExpiryRate(now, Get);
         player.EnergyShield.SetRechargeProtection(Get(Stat.KeystoneWickedWard) != 0 ? RecentlySeconds : 0);
@@ -26,10 +28,12 @@ public static partial class Game
         EnsureWardBreakPools(player);
         EnsureOwnAuraPools(player);
         ReconcileDeathAura(player);
+        ReconcileFaminebind(player);
         EnsureFortificationPools(player);
         ConfigureFortificationRecovery(player, player.Pools.Life, Get);
         ConfigureLeech(player, Get, CriticalOnLowLife(player, stats));
         ConfigureKillOnslaught(player, Get);
+        EffectRules.Configure(player, Get, RuleSources(player), SkillHasChanceStatFor(player));
         ConfigureSoulEater(player, stats);
         ObserveWardBreak(player, stats);
         ReconcileRampageSource(player, stats);
@@ -47,5 +51,31 @@ public static partial class Game
             EnsureConditionalItemPools(player);
             MarkPlayerStats(player, PlayerStatStep.Sources);
         }
+    }
+
+    sealed record SkillChanceStatsCache(PlayerInventories Items, long Changes, HashSet<uint> Watched, HashSet<uint> Stats);
+    static readonly RuleTable<Player, SkillChanceStatsCache> SkillChanceStatsByPlayer = new();
+
+    internal static Func<uint, bool>? SkillHasChanceStatFor(Player player)
+    {
+        var watched = EffectRules.SkillChanceStatsFor(player);
+        if (watched.Count == 0) return null;
+        var items = ItemsOf(player);
+        long changes = items.Changes;
+        if (SkillChanceStatsByPlayer.TryGetValue(player, out var cached)
+            && ReferenceEquals(cached.Items, items) && cached.Changes == changes && ReferenceEquals(cached.Watched, watched))
+            return cached.Stats.Count == 0 ? null : cached.Stats.Contains;
+        HashSet<uint>? found = null;
+        foreach (var source in PlayerSkillSourcesNow(player))
+        {
+            if (source.SourceGem is null && source.WornGrant is null) continue;
+            var gemStats = SupportedSkill(player, source.Id).Stats;
+            foreach (uint key in watched)
+                if (gemStats.GetValueOrDefault(key) != 0)
+                    (found ??= []).Add(key);
+        }
+        var stats = found ?? [];
+        SkillChanceStatsByPlayer.AddOrUpdate(player, new(items, changes, watched, stats));
+        return stats.Count == 0 ? null : stats.Contains;
     }
 }
