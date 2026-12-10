@@ -163,8 +163,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   map (boss fragment sets, invitations); not yet checked in game.
 - The device refuses a map below the node's tier (T16 with a Voidstone), no bonus objective below it; Astrolabes and
   Memory Threads are refused on Nightmare and unique nodes. With a Voidstone acquired, Standard completions also
-  complete every normal node of the same or lower tier ([maps](../docs/game/maps.md#in-this-server-today)); checked
-  live.
+  complete every normal and unique map node of the same or lower tier, with bonus objectives and points when the run
+  met its own bonus, announced node by node ([maps](../docs/game/maps.md#in-this-server-today)) (robot-checked).
 
 - **Settlers of Kalguur / Kingsmarch (`Modules/Core/Content/Settlers`, verified live in 3.29.3d):** Karui Shores
   Johan/Faustus intro & tutorial quests, native `kingsmarch.arm` `0x02bb` hub (349 objects, zero client patches),
