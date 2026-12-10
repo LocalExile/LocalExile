@@ -184,9 +184,18 @@ public static partial class Game
                 if (ownHit && appliedCount > 0 && Get(Stat.PoisonDurationPlusPctPerPoisonAppliedRecently) != 0)
                     player.RecentEvents.RecordAmount(PoisonsInflictedEvent, now, appliedCount);
             }
+            ApplyIcefangChillLocked(player, target, now, Get);
         }
         ReservationPoisonLocked(player, now);
         return true;
+    }
+
+    static void ApplyIcefangChillLocked(Player player, SpawnedMonster target, double now, Func<uint, int> get)
+    {
+        const MonsterElementalAilments.Kind chill = MonsterElementalAilments.Kind.Chill;
+        if (get(Stat.NonChilledEnemiesYouPoisonAreChilled) == 0 || !target.Hostile || target.Invulnerable
+            || target.Ailments.Magnitude(chill, now) > 0 || MonsterElementalAilments.CannotInflict("chill", get)) return;
+        InflictedLocked(player, target, target.Ailments.WithoutDamage(chill, 2, now, get, n => target.Effects[n], stated: 10));
     }
 
     static bool ApplyHitPoisonsLocked(MonsterPoisons target, double now, double perSecond, double seconds, int additional, out double appliedDps,
