@@ -58,6 +58,9 @@ public static partial class Game
             case 6821 or 6822:
                 TeleportAscendedSentinel(player, sentinel, action, origin, now);
                 return true;
+            case AscendedDominanceSunderDefault or AscendedDominanceSunderCelestial:
+                BeginAscendedDominanceSunderLocked(player, sentinel, action, origin, now);
+                return true;
             default:
                 return false;
         }
