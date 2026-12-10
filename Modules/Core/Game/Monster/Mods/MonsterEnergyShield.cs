@@ -45,7 +45,8 @@ public static partial class Game
     public static uint ComputeMonsterMaxEnergyShield(MonsterCatalog.Variety? variety, int level, long baseLife, uint maxLife, MonsterModEffects effects)
     {
         if (!MonsterEsEnabled) return 0;
-        int baseEs = variety is not null ? Monsters.BaseEnergyShield(variety, level, baseLife) ?? 0 : 0;
+        int baseEs = (variety is not null ? Monsters.BaseEnergyShield(variety, level, baseLife) ?? 0 : 0)
+            + Math.Max(0, effects[Stat.BaseMaximumEnergyShield]);
         return effects.MaxEnergyShield(baseEs, maxLife);
     }
 

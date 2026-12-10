@@ -221,6 +221,7 @@ public sealed partial class MercenaryModule
         {
             EquippedUniqueCount = computed.EquippedUniqueCount,
             ApplyDamageLocked = (p, amount, now) => ApplyCompanionDamageLocked(p, runtime, amount, now),
+            ApplyTypedDamageLocked = (p, amount, bypassEs, now) => ApplyCompanionDamageLocked(p, runtime, amount, now, bypassEnergyShield: bypassEs),
             ApplyDamageAsync = (p, amount, now) => ApplyCompanionDamageAsync(p, runtime, amount, now),
             OnHitEnemy = (p, target) => OnCompanionHitEnemyLocked(p, runtime, target, AreaTime(p)),
         };
@@ -1028,7 +1029,7 @@ public sealed partial class MercenaryModule
             // 2. Life regeneration, Loyal Bodyguard Recoup, Out-of-Combat Regen, Energy Shield recharge
             bool lifeChanged = StepCompanionResourcesLocked(comp, now, elapsed);
             if (lifeChanged)
-                player.Minions.OutputQueue.Add(new([], null, comp.EntityId, m, PlayerMinions.OutputKind.Life));
+                player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
             if (comp.ShieldPool.Current != comp.LastSentEs)
             {
                 comp.LastSentEs = comp.ShieldPool.Current;
@@ -2523,11 +2524,12 @@ public sealed partial class MercenaryModule
 
     // ---- Taking Damage (Guard / Post-Mitigation / Loyal Bodyguard Diversion), Recoup & Death ----------------------------------
 
-    int ApplyCompanionDamageLocked(Player player, CompanionRuntime comp, int damage, double now, bool enqueueDeathPackets = true)
-        => ApplyCompanionDamageLocked(player, comp, damage, now, enqueueDeathPackets, out _);
+    int ApplyCompanionDamageLocked(Player player, CompanionRuntime comp, int damage, double now,
+        bool enqueueDeathPackets = true, bool bypassEnergyShield = false)
+        => ApplyCompanionDamageLocked(player, comp, damage, now, enqueueDeathPackets, out _, bypassEnergyShield);
 
     int ApplyCompanionDamageLocked(Player player, CompanionRuntime comp, int damage, double now,
-        bool enqueueDeathPackets, out List<uint>? cleanupIds)
+        bool enqueueDeathPackets, out List<uint>? cleanupIds, bool bypassEnergyShield = false)
     {
         cleanupIds = null;
         var m = comp.Monster;
@@ -2550,7 +2552,7 @@ public sealed partial class MercenaryModule
         // Loyal Bodyguard recoup: if permanent mercenary's current Life < player's current Life, recoup 40% (HM 30%) over 4s
         CompanionRecoupHitLocked(player, m, comp.Mercenary.IsPermanent, remaining, comp.Recoup, now);
 
-        if (comp.ShieldPool.Current > 0)
+        if (comp.ShieldPool.Current > 0 && !bypassEnergyShield)
         {
             remaining = comp.ShieldPool.Damage(remaining, bypass: false, now);
             comp.LastSentEs = comp.ShieldPool.Current;
@@ -2576,14 +2578,22 @@ public sealed partial class MercenaryModule
     {
         int taken;
         bool diedHere;
-        uint lifeAfter;
+        uint lifeAfter, esBefore, esAfter;
         List<uint>? cleanupIds;
         using (ProjectileMutation(player))
         {
             bool wasDead = comp.Monster.Dead;
+            esBefore = comp.ShieldPool.Current;
             taken = ApplyCompanionDamageLocked(player, comp, amount, now, enqueueDeathPackets: false, out cleanupIds);
             diedHere = !wasDead && comp.Monster.Dead;
             lifeAfter = comp.Monster.Life;
+            esAfter = comp.ShieldPool.Current;
+        }
+        if (esAfter != esBefore && !diedHere && !comp.Monster.Dead)
+        {
+            await SendWorldRecord(player, comp.EntityId,
+                InstanceProtocol.LifeUpdate(comp.EntityId, esAfter, 0, AreaLife.EnergyShieldPool),
+                $"0x01b1 mercenary 0x{comp.EntityId:x} es {esAfter}");
         }
         if (taken > 0 && !diedHere && !comp.Monster.Dead)
         {

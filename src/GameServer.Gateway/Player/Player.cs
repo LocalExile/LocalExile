@@ -1081,6 +1081,10 @@ public sealed class ActiveCompanion(uint entityId, SpawnedMonster monster, bool 
     /// damage taken by the companion.</summary>
     public Func<Player, int, double, int>? ApplyDamageLocked { get; init; }
 
+    /// <summary>Optional typed damage handler taking <c>bypassEnergyShield</c> (e.g. Chaos damage) inside a locked
+    /// combat frame; returns actual life damage taken.</summary>
+    public Func<Player, int, bool, double, int>? ApplyTypedDamageLocked { get; init; }
+
     /// <summary>Asynchronous damage handler for out-of-frame callers; returns actual life damage taken.</summary>
     public Func<Player, int, double, Task<int>>? ApplyDamageAsync { get; init; }
 

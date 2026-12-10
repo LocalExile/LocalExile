@@ -297,19 +297,32 @@ public static partial class Game
         if (distance > enemy.AggroRange) return false;
         if (!taunted && (otherTaunted || distance >= bestOtherDistance)) return false;
 
-        if (distance > attack.Range + LivingCollision.Size(comp.Monster))
+        double reach = attack.Range + LivingCollision.Size(comp.Monster);
+        if (distance > reach)
         {
             if (MonsterImmobile(enemy)) return false;
             double factor = distance > 0 ? Math.Max(1, attack.Range - 1) / distance : 0;
             var aim = ((int)Math.Round(to.X + (here.X - to.X) * factor), (int)Math.Round(to.Y + (here.Y - to.Y) * factor));
             if (enemy.LastTarget is { } old && (Dist(old, to) < 5 || Dist(old, aim) < 5) && now < enemy.Walk.ArrivesAt) return true;
+            // Back off when a previous chase onto this target ended short/blocked instead of spamming moves at 30 Hz.
+            if (now >= enemy.Walk.ArrivesAt && now < enemy.NextChaseRetryAt)
+                return taunted;
             if (player.Connection.LockstepClient)
             {
                 if (!LockstepTakesMove(here, aim)) aim = to;
-                if (!LockstepTakesMove(here, aim)) return true;
+                if (!LockstepTakesMove(here, aim))
+                {
+                    // Within 2 cells of the companion (too short for a lockstep Move): swing if close enough,
+                    // otherwise back off cleanly rather than stalling forever.
+                    if (distance <= reach + 2) goto SwingAtCompanion;
+                    enemy.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
+                    return taunted;
+                }
                 if (InAreaFrame(player))
                 {
                     int gen = ++enemy.ActionGeneration;
+                    enemy.LastTarget = to;
+                    enemy.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
                     player.Minions.OutputQueue.Add(new([], null, id, enemy, Action: gen, At: aim, WorldId: id));
                     return true;
                 }
@@ -317,10 +330,16 @@ public static partial class Game
             int generation = ++enemy.ActionGeneration;
             enemy.LastTarget = to;
             enemy.Walk.Order(aim.Item1, aim.Item2, now);
+            if (enemy.Walk.Destination == here)
+            {
+                enemy.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
+                return taunted;
+            }
             player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionStarted(id, here.X, here.Y, aim.Item1, aim.Item2,
                 0x2909, NextMonsterMoveSequence(player, enemy), player.MonsterOrderFlags), null, id, enemy, Action: generation, WorldId: id));
             return true;
         }
+    SwingAtCompanion:
         int action = ++enemy.ActionGeneration;
         enemy.BusyUntil = double.PositiveInfinity;
         enemy.LastTarget = null;
@@ -420,7 +439,7 @@ public static partial class Game
             m.Life, m.MaxLife, random, out bool critical, now: now,
             cannotCrit: MonsterAttackCannotCrit(player, source, attack), additionalCritical: BrittleCriticalChance(m, now))
             .Scale(SappedDamageFactor(source, now) * SigilEnemyDamageFactor(player, source, now));
-        double total = 0;
+        double nonChaosTotal = 0, chaosTotal = 0;
         var mitigated = DamagePacket.Empty;
         foreach (var (type, range) in rolled.Components)
         {
@@ -448,19 +467,34 @@ public static partial class Game
             if (value > 0)
             {
                 mitigated = mitigated.Add(type, new(value, value));
-                total += value;
+                if (type == DamageType.Chaos) chaosTotal += value;
+                else nonChaosTotal += value;
             }
         }
-        int finalDamage = (int)Math.Clamp(Math.Round(total), 0, int.MaxValue);
+        int nonChaosDamage = (int)Math.Clamp(Math.Round(nonChaosTotal), 0, int.MaxValue);
+        int chaosDamage = (int)Math.Clamp(Math.Round(chaosTotal), 0, int.MaxValue);
+        int finalDamage = (int)Math.Clamp((long)nonChaosDamage + chaosDamage, 0, int.MaxValue);
         if (finalDamage > 0 && linkDef.SoulLinkEsInterceptPct > 0 && player.EnergyShield.Current > 0)
         {
             int intercept = (int)((long)finalDamage * linkDef.SoulLinkEsInterceptPct / 100);
             int remaining = player.EnergyShield.Damage(intercept, bypass: false, now);
-            finalDamage = Math.Max(0, finalDamage - (intercept - remaining));
+            int absorbed = intercept - remaining;
+            int fromNonChaos = Math.Min(nonChaosDamage, absorbed);
+            nonChaosDamage -= fromNonChaos;
+            chaosDamage = Math.Max(0, chaosDamage - (absorbed - fromNonChaos));
+            finalDamage = nonChaosDamage + chaosDamage;
         }
         if (finalDamage > 0)
         {
-            if (comp.ApplyDamageLocked is { } apply)
+            bool chaosBypasses = m.Effects[Stat.KeystoneChaosInoculation] == 0
+                && m.Effects[Stat.ChaosDamageDoesNotBypassEnergyShield] == 0
+                && m.Effects[Stat.VirtualChaosDamageDoesNotBypassEnergyShield] == 0;
+            if (comp.ApplyTypedDamageLocked is { } applyTyped)
+            {
+                if (nonChaosDamage > 0) applyTyped(player, nonChaosDamage, false, now);
+                if (chaosDamage > 0 && !m.Dead && m.Life > 0) applyTyped(player, chaosDamage, chaosBypasses, now);
+            }
+            else if (comp.ApplyDamageLocked is { } apply)
                 apply(player, finalDamage, now);
             else
             {
