@@ -436,7 +436,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   estimate no longer moves either King form: it changed only the server cell without a packet, so a strafe settle near
   a melee player was reverted and the model snapped back to the ramp start. Some backward dashes still settle with
   20-41-cell corrections when the client cuts its move clip; the measured table is in PR #425.
-  The maze return portal requires interaction, and the King applies ritual movement penalties and effigy debuffs.
+  The maze return portal requires interaction. Rituals apply movement penalties and create blood and swamp ground
+  hazards. Shadow Effigies pulse Shadow Surge and treant effigies emit Mystic Miasma.
   The exact phase triggers, monster Energy Shield, and remaining native animations need more capture evidence.
   Code: `Modules/Core/Game/Monster/KingInMists.cs`, `ItemDrops.KingInMists`, `MapDevice`.
   Docs: [king-in-the-mists](../docs/game/king-in-the-mists.md).

@@ -148,15 +148,13 @@ Each entrance has a `telepad` point, and the exit has the `PortalToggleableRever
 
 Gateway implementation:
 
-- `RunMaze` plays the staff slam and the maze-opening animation, teleports the player to the nearest entrance's
-  `telepad`, applies Branching Affliction for the maze duration, spawns the exit portal effect and a trail of wisp
-  effects along a `ClientPathfinder` route through the maze, and moves the wisps toward the exit every 0.4 s.
-- When the player is within five cells of the exit portal (or after 120 s), the server teleports them back to the arena's
-  `default` point, removes the wisps/portal, puts the humanoid on the mapboss point and starts the transformation.
-- The portal is a visual effect with a proximity return; the portal's click interaction and the full `PortalTransition`
-  object lifecycle are not modelled yet. Branching Affliction is an icon/timer here, not damage over time.
-- Dying or logging out currently stops the maze sequence without advancing to phase 3; the next entry behavior for a
-  half-finished maze is still open.
+- `RunMaze` publishes the return portal before moving the arena party to the maze entrance. Sacred Wisps show the route
+  and Branching Affliction adds a visible stack every four seconds, using the native physical and chaos damage values.
+- Each traveller can click the return portal within six cells. Returning clears that traveller's Affliction. When all
+  travellers have returned, the humanoid moves to the centre for the treant transformation.
+- If the fight's runner dies, disconnects or leaves during the maze, the remaining party is returned and the encounter
+  can advance to the treant. Module unload clears the return portal and its actors, returns live travellers and
+  releases the held humanoid for the next fight controller.
 
 ## Phase 3 — the treant
 
@@ -347,7 +345,7 @@ the two gems/card directly (`ItemDrops.KingInMists`). Corpse items and the altar
   teleports the player to the nearest `maze_entrance.arm` telepad, applies Branching Affliction, builds a **room-graph
   route** from the entrance room to `maze_exit.arm` (BFS over the placed maze rooms, each leg checked with the actual
   walk map), spawns the exit portal, a moving `GuidingLightDaemonMaze_` trail along that route, one `WerewolfMaze` and
-  one `MeleeSpiderMaze`, and auto-returns the player when they reach the exit (see Phase 2 above).
+  one `MeleeSpiderMaze`, and returns each traveller on interaction with the exit (see Phase 2 above).
 - On the maze return: teleports the humanoid back to the mapboss, sets its life to the official 25% husk value (and
   sends `0x1b1`), plays the staff slam and waits for the full `EASVoodooKingBecomeATree` morph (5.5 s), removes the
   humanoid, spawns `VoodooKingBoss3` with full 25,209,864 life and `KingGrace` (7 s, matching the official first-action
