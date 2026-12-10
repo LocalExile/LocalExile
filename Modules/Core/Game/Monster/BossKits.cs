@@ -185,16 +185,17 @@ public static class BossKits
         bool auraAttacks = false)
     {
         if (SolarisLunaris.IsBody(variety) && effect is 6739 or 6740) return false;
+        bool hydraTeleport = variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot;
         if (effect < 0 || effect == GlaceIceNovaEffect || catalog.CastsOnDeath(effect) || IsDamageTakenTrigger(catalog, effect)
             || IsUnsafeGenericTarget(effect) || IsMissingContactAnimationPool(catalog, variety, effect)
             // A summon's movement attack is how it reaches the player (Doubt's spider MonsterFlickerStrike); a boss
-            // keeps only its non-movement skills.
-            || (catalog.IsMovement(effect) && !(forSummon && catalog.IsAttack(effect)))
+            // keeps only its non-movement skills unless it has a scripted travel action.
+            || (catalog.IsMovement(effect) && !hydraTeleport && !(forSummon && catalog.IsAttack(effect)))
             // An aura is no move: it stands on the monster from its spawn (MonsterSkills.Auras).
             || catalog.IsAura(effect) && !(auraAttacks && catalog.IsAttack(effect))) return false;
         string? id = catalog.EffectId(effect);
-        if (variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot) return true;
         if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, id)) return false;
+        if (hydraTeleport) return true;
         if (id == MercenaryPortalOut || effect == MonsterSkills.FleshrendRaisePayload) return false;
         if (MonsterSkills.IsFleshrendRaise(effect)) return true;
         if (id is not null && (id.Contains("Teleport", StringComparison.Ordinal)
