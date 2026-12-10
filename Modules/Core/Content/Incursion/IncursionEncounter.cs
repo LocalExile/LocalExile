@@ -929,7 +929,16 @@ public sealed class IncursionEncounter
         if (LiveOf(kill.Player) is not { } live) return;
         double seconds = IncursionTables.KillSeconds(live.Run.Level, kill.Monster.Rarity);
         if (MapModsOf(kill.Player)?.Get(Stat.MapIncursionKillTimeDoubled) > 0) seconds *= 2;
-        if (!live.Run.Kill(kill.Monster.ObjectId, seconds)) return;
+        if (!live.Run.Kill(kill.Monster.ObjectId, seconds, out var fleeing)) return;
+        if (fleeing.Count > 0)
+        {
+            var area = kill.Player.Area;
+            foreach (uint id in fleeing)
+            {
+                if (!DetachRoomMonster(kill.Player, id)) continue;
+                kill.Later(() => SendWorldRemoval(kill.Player, id, still: () => ReferenceEquals(kill.Player.Area, area)));
+            }
+        }
         Interlocked.Increment(ref live.Dirty);
         if (live.Run.Used != live.Run.Spots.Count - 1 || live.Run.KilledArchitects.Count == 0
             || MapModsOf(kill.Player)?.Get(Stat.MapFinalIncursionArchitectCopiesTemple) is not > 0
@@ -1058,15 +1067,20 @@ public sealed class IncursionEncounter
     {
         foreach (uint id in monsters)
         {
-            bool alive = false;
-            if (player.Area.Monsters.Remove(id, out var m)) { alive = !m.Dead; m.Dead = true; m.Life = 0; m.ActionGeneration++; }
-            else if (player.Area.DormantMonsters.Remove(id, out _)) alive = true;
-            player.Instance.World.MonsterOrigins.TryRemove(id, out _);
-            if (alive) await SendWorldRemoval(player, id);
+            if (DetachRoomMonster(player, id)) await SendWorldRemoval(player, id);
         }
         foreach (uint id in live.RoomObjects) await SendWorldRemoval(player, id);
         live.RoomObjects.Clear();
         live.Treasures.Clear();
+    }
+
+    static bool DetachRoomMonster(Player player, uint id)
+    {
+        bool alive = false;
+        if (player.Area.Monsters.Remove(id, out var m)) { alive = !m.Dead; m.Dead = true; m.Life = 0; m.ActionGeneration++; }
+        else if (player.Area.DormantMonsters.Remove(id, out _)) alive = true;
+        player.Instance.World.MonsterOrigins.TryRemove(id, out _);
+        return alive;
     }
 
     /// <summary>Fades and teleports the character onto a cell (0x00bb + 0x00cb + 0x01b7).</summary>
