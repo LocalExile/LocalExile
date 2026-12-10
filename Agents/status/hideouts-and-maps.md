@@ -617,10 +617,8 @@ Part of [Status](../Status.md); what to build next in this area is in
     Mine windows follow chart-cell origins so the underground position arrow follows the occupied checkpoint.
     Live Azurite (0x227), chart delta (0x22c), and confirmed route echo (0x242) updates are wired (live check pending).
     General biome/encounter parity, darkness damage and consumable use remain partial.
-  - The Crawler stands on the rails by the mine entrance at (408, 310), facing 90°, on every entry; the stash and the
-    guild stash are at (355, 295) and (344, 295), facing 180°.
-    The Sarn Encampment has them at (295, 423) and (285, 418), facing 28° (2026-11-04).
-    The user placed all of these live (2026-10-30).
+  - The Crawler stands on the rails by the mine entrance at (408, 310), facing 90°, on every entry (placed live
+    2026-10-30); the stash and the guild stash stand at hub.arm's own lines, (357, 294) and (347, 292).
   - `/stash_place` and `/guild_stash_place <x> <y> <degrees>` move the stash and the guild stash of any area until the
     player leaves it, to find their places.
   - See [21](../docs/protocol/21-hideouts.md) "Delve".
