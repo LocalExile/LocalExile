@@ -571,6 +571,7 @@ public static partial class Game
         ClearSpectreArcaneSurgeLocked(player, g);
         ClearMinionSoulEaterLocked(player, g);
         MinionFortification.Remove(g);
+        ClearAscendedDominanceSunderLocked(g);
         player.Area.Buffs.Clear(g.Id, FortificationBuffRow, g.Id);
         if (g.Definition.Kind == "Phantasm")
         {

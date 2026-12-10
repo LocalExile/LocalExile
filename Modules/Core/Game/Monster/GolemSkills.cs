@@ -767,7 +767,8 @@ public static partial class Game
             double radius = Raw(Stat.ActiveSkillBaseAreaOfEffectRadius);
             if (radius <= 0) radius = SpectreChargeRoar(golem, effect) is not null ? 60
                 : dominanceSunder || id.Contains("Slam", StringComparison.Ordinal) ? 15 : 10;
-            if (dominanceSunder) radius += Raw(Stat.ActiveSkillBaseRadiusPlus);
+            if (dominanceSunder)
+                radius = Math.Max(0, radius + mods[Stat.ActiveSkillBaseRadiusPlus] + Raw(Stat.ActiveSkillBaseRadiusPlus));
             int areaIncrease = mods[Stat.BaseSkillAreaOfEffectPlusPct] + Raw(Stat.BaseSkillAreaOfEffectPlusPct);
             if (zombieSlam) areaIncrease += Own(Stat.ZombieSlamAreaOfEffectPlusPct);
             radius *= Math.Max(0, 1 + Raw(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100d)

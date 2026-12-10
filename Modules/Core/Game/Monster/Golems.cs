@@ -615,6 +615,7 @@ public static partial class Game
         MinionLifeLeeches.Remove(golem);
         MinionShieldLeeches.Remove(golem);
         MinionFortification.Remove(golem);
+        ClearAscendedDominanceSunderLocked(golem);
         player.Golems.IncomingHits.RemoveAll(hit => ReferenceEquals(hit.Target, golem));
         golem.Pending = null;
         foreach (var hazard in golem.Hazards) if (hazard.Object is uint art)
