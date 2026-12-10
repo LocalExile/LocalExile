@@ -301,6 +301,25 @@ public sealed class DropRoll(Player player, MonsterInfo monster)
         foreach (var transform in Delegate.EnumerateInvocationList(_transforms))
             GameEventOwners.Guard(nameof(DropRoll), nameof(ApplyTransforms), () => transform(drops));
     }
+
+    Action<List<ItemDrops.Drop>>? _placing;
+
+    /// <summary>Registers a callback on the kill's finished drops (after every server rule: corruption, identification,
+    /// stacking), just before they are placed on the ground; it may take drops out of the list. Runs only for a kill
+    /// whose loot is committed, never for an inspection.</summary>
+    public void AddPlacing(Action<List<ItemDrops.Drop>> placing)
+    {
+        ArgumentNullException.ThrowIfNull(placing);
+        _placing += placing;
+    }
+
+    /// <summary>Runs every <see cref="AddPlacing"/> callback on <paramref name="drops"/>, in order.</summary>
+    public void ApplyPlacing(List<ItemDrops.Drop> drops)
+    {
+        if (_placing is null) return;
+        foreach (var placing in Delegate.EnumerateInvocationList(_placing))
+            GameEventOwners.Guard(nameof(DropRoll), nameof(ApplyPlacing), () => placing(drops));
+    }
 }
 
 /// <summary>A kill's experience, before the character and its gems gain it.</summary>
