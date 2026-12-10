@@ -2768,6 +2768,16 @@ public static partial class Game
                 else if (target.Item.Rarity != ItemRarity.Normal)
                     await SendItemError(player, ItemErrorTargetNotNormal);
             }
+            else if (type?.Id is CurrencyEffects.OrbOfAugmentation or CurrencyEffects.FoulbornOrbOfAugmentation
+                or CurrencyEffects.ExaltedOrb or CurrencyEffects.FoulbornExaltedOrb
+                or CurrencyEffects.RegalOrb or CurrencyEffects.FoulbornRegalOrb
+                || refusedAction is "add_mod_to_magic" or "mutated_add_mod_to_magic"
+                    or "add_mod_to_rare" or "mutated_add_mod_to_rare"
+                    or "upgrade_magic_to_rare" or "mutated_upgrade_magic_to_rare")
+            {
+                if (AffixCurrencyRefusalError(player, target.Item, type?.Id, refusedAction) is ushort affixError)
+                    await SendItemError(player, affixError);
+            }
             if (type?.Id is CurrencyEffects.OrbOfFusing or CurrencyEffects.JewellersOrb or CurrencyEffects.TaintedJewellersOrb
                 || refusedAction is "reroll_socket_links" or "reroll_socket_numbers")
             {
@@ -2866,13 +2876,55 @@ public static partial class Game
     }
 
     // ClientStrings row 1211 ItemErrorTargetNotIdentified ("Target is not identified."), row 1229 ItemErrorSocketsNotEmpty
-    // ("Item's Sockets are not empty."), row 1230 ItemErrorItemAlreadyFullyLinked, row 1233 ItemErrorTargetNotNormal,
-    // and row 1265 ItemErrorWrongBaseType (the error code is row + 1).
+    // ("Item's Sockets are not empty."), row 1230 ItemErrorItemAlreadyFullyLinked, row 1232 ItemErrorItemCannotIncreaseRarity,
+    // row 1233 ItemErrorTargetNotNormal, row 1234 ItemErrorTargetNotMagic, row 1235 ItemErrorTargetNotRare,
+    // row 1247 ItemErrorFailedToGenerateMod ("Could not generate Mod."), row 1264 ItemErrorItemTooManyMods,
+    // row 1265 ItemErrorWrongBaseType, and row 6401 ItemErrorTargetUnmodifiable (the error code is row + 1).
     const ushort ItemErrorTargetNotIdentified = 0x04BC;
     const ushort ItemErrorSocketsNotEmpty = 0x04CE;
     const ushort ItemErrorItemAlreadyFullyLinked = 0x04CF;
+    const ushort ItemErrorItemCannotIncreaseRarity = 0x04D1;
     const ushort ItemErrorTargetNotNormal = 0x04D2;
+    const ushort ItemErrorTargetNotMagic = 0x04D3;
+    const ushort ItemErrorTargetNotRare = 0x04D4;
+    const ushort ItemErrorFailedToGenerateMod = 0x04E0;
+    const ushort ItemErrorItemTooManyMods = 0x04F1;
     const ushort ItemErrorWrongBaseType = 0x04F2;
+    const ushort ItemErrorTargetUnmodifiable = 0x1902;
+
+    static ushort? AffixCurrencyRefusalError(Player player, Item target, string? currencyId, string? action)
+    {
+        var catalog = ItemsFor(player);
+        var baseType = catalog.ByHash(target.TypeHash);
+        if (baseType is null || !baseType.Supported || !target.Components.Contains("Mods") || !baseType.Components.Contains("Mods"))
+            return ItemErrorWrongBaseType;
+        if (baseType.Unmodifiable)
+            return ItemErrorTargetUnmodifiable;
+        bool isAugment = currencyId is CurrencyEffects.OrbOfAugmentation or CurrencyEffects.FoulbornOrbOfAugmentation
+            || action is "add_mod_to_magic" or "mutated_add_mod_to_magic";
+        bool isRegal = currencyId is CurrencyEffects.RegalOrb or CurrencyEffects.FoulbornRegalOrb
+            || action is "upgrade_magic_to_rare" or "mutated_upgrade_magic_to_rare";
+        if (isAugment || isRegal)
+        {
+            if (target.Rarity != ItemRarity.Magic) return ItemErrorTargetNotMagic;
+            if (isRegal && (target.Components.Contains("Flask") || target.Components.Contains("Tincture")))
+                return ItemErrorItemCannotIncreaseRarity;
+        }
+        else if (target.Rarity != ItemRarity.Rare)
+            return ItemErrorTargetNotRare;
+        var (maxPrefix, maxSuffix) = isAugment ? (1, 1) : RollsFor(player).RareMaxAffixes(target);
+        int prefixes = 0, suffixes = 0;
+        foreach (var mod in target.Mods)
+        {
+            if (mod.Section != ModSection.Explicit) continue;
+            int? gen = catalog.Mods.ByHash(mod.Hash)?.GenerationType;
+            if (gen == ItemRolls.Prefix) prefixes++;
+            else if (gen == ItemRolls.Suffix) suffixes++;
+        }
+        return prefixes >= maxPrefix && suffixes >= maxSuffix
+            ? ItemErrorItemTooManyMods
+            : ItemErrorFailedToGenerateMod;
+    }
     // ClientStrings row 2426 ItemErrorTargetNotUnique ("Target is not Unique."), row 4560 ItemErrorCannotApplyToVestigialItem.
     const ushort ItemErrorTargetNotUnique = 0x097B;
     const ushort ItemErrorCannotApplyToVestigialItem = 0x11D1;
