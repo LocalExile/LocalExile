@@ -414,15 +414,22 @@ public static partial class Game
                 }
             }
         }
-        // A room NPC this death frees (Quests.NpcRule.FreedBy): its last Transitionable state (UpdateQuestNpcs, QuestNpcs.cs).
+        // A room NPC this death frees (Quests.NpcRule.FreedBy) or transitions via committed kill flags (minion/merc
+        // kills commit quest flags directly via CommitQuestFlags without going through SetQuestFlags): update both
+        // quest objects/chests and quest NPCs so TransitionedBy NPCs (e.g. Helena climbing out of the vines) and
+        // OpensWith chests update immediately.
         bool frees;
         lock (player.QuestNpcs) frees = player.Character.KilledVarieties.Add(variety.Id) && QuestsOf(player).Frees(area, variety.Id);
         if (frees)
         {
             // The freed NPC stays freed after a relog: KilledVarieties is saved with the character.
             CharacterSaves.AddKilledVarieties(CharacterName(player), [variety.Id]);
-            await UpdateQuestNpcs(player, $"{m.Label} died");
         }
+        IReadOnlyList<string> committedKillFlags = dropsCommitted ? QuestsOf(player).OnMonsterKilled(area, variety.Id) : [];
+        if (committedKillFlags.Count > 0)
+            await UpdateQuestObjectStates(player, committedKillFlags);
+        if (frees || committedKillFlags.Count > 0)
+            await UpdateQuestNpcs(player, $"{m.Label} died");
         if (QuestsOf(player).WatchesClear(area))
         {
             bool alive;
