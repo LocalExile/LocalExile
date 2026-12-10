@@ -5,7 +5,7 @@ public static partial class Game
 {
     internal const string ChimeraArea = "MapWorldsChimera";
     const int ChimeraVariety = 5187, ChimeraHiddenAttack = 6110, ChimeraTeleport = 6232;
-    const double ChimeraCloudRadius = 7;
+    const double ChimeraCloudRadius = 7, ChimeraSmokeHitInterval = .7;
     const string ChimeraTeleports = "Metadata/MiscellaneousObjects/TeleportMarker";
     static readonly string[][] ChimeraPitFamilies =
     [
@@ -173,7 +173,7 @@ public static partial class Game
 
             phase.HiddenAt = candidates[AreaRng(player).Next(candidates.Length)];
             phase.Hidden = true;
-            phase.NextHit = now + 1;
+            phase.NextHit = now + ChimeraSmokeHitInterval;
             boss.Walk.Teleport(phase.HiddenAt.X, phase.HiddenAt.Y, now);
             foreach (var spot in spots)
                 await CampaignBossHelpers.SpawnTimedEffect(player, phase.Clouds, spot, ChimeraSmokeArt, double.PositiveInfinity);
@@ -199,7 +199,7 @@ public static partial class Game
         }
 
         if (now < phase.NextHit || boss.Attack is not { } baseAttack) return;
-        phase.NextHit = now + 1;
+        phase.NextHit = now + ChimeraSmokeHitInterval;
         var hit = boss.Kit.FirstOrDefault(entry => entry.Effect == ChimeraHiddenAttack)?.Attack;
         if (hit is null)
         {
