@@ -10,6 +10,7 @@ public static partial class Game
     public static SummonCatalog SummonData = null!;
     const string SummonSaveKey = "Game.SummonedMinions";
     const string GuardianSaveKey = "Game.AnimatedGuardianEquipment";
+    const double SpectreRecoveryOnAreaChange = double.MaxValue;
     static Dictionary<int, int> SpectreOverrides = [];
 
     internal static void LoadOwnedSummonsData()
@@ -429,7 +430,8 @@ public static partial class Game
             string text, guardian, character;
             if (!player.Summons.Restored || player.Summons.LostPersistentOnDeath || InTown(player)) return;
             double now = AreaTime(player);
-            text = JsonSerializer.Serialize(player.Summons.Fighters.Values.Where(g => !g.Monster.Dead && g.Monster.Life > 0 && !MinionHeld(player, g)
+            text = JsonSerializer.Serialize(player.Summons.Fighters.Values.Where(g =>
+                    (!g.Monster.Dead && g.Monster.Life > 0 || PendingSpectreRecovery(g)) && !MinionHeld(player, g)
                     && player.Summons.Definitions.GetValueOrDefault(g.Id)?.Persistent == true
                     && player.Summons.Until.TryGetValue(g.Id, out double until) && double.IsPositiveInfinity(until))
                 .Select(g => SavedSummon(player, g, now)).ToArray());
@@ -449,11 +451,13 @@ public static partial class Game
         object? sourceId = gem.SourceGem is not null ? PlayerInventories.GemIdentity(gem.SourceGem) : null;
         var place = sourceId is null ? default : ItemsOf(player).SocketedGemPlaces().FirstOrDefault(p =>
             ReferenceEquals(PlayerInventories.GemIdentity(p.Gem), sourceId));
+        bool recover = PendingSpectreRecovery(fighter);
         return new(fighter.Definition.Id, fighter.Source, fighter.Monster.Variety!.Id,
-            SavedLifeFraction(fighter.Monster),
+            recover ? 1 : SavedLifeFraction(fighter.Monster),
             fighter.Equipment.Count > 0 ? fighter.Equipment : null,
-            CaptureResources(fighter, now),
-            Host: place.ItemId == 0 ? null : place.ItemId, Socket: place.ItemId == 0 ? null : place.Socket);
+            recover ? null : CaptureResources(fighter, now),
+            Host: place.ItemId == 0 ? null : place.ItemId, Socket: place.ItemId == 0 ? null : place.Socket)
+        { RecoverOnArrival = recover };
     }
 
     internal static ushort RestoredSummonSource(Player player, SummonedMinions.Saved saved) =>
@@ -1453,7 +1457,7 @@ public static partial class Game
                 int bodySize = Monsters.Find(restoredVariety) is { } v ? Math.Clamp(v.ObjectSize - 1, 0, 127) : 1;
                 uint restoredId = await SummonFighter(player, source, definition,
                     NextToPlayer(player, bodySize), restoredVariety: restoredVariety, life: old.Life, restoredEquipment: old.Equipment,
-                    resources: old.Resources, legacyArrival: old.Resources is null, arrival: true);
+                    resources: old.Resources, legacyArrival: old.Resources is null && !old.RecoverOnArrival, arrival: true);
                 if (restoredId == 0)
                 {
                     if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0)
@@ -1489,6 +1493,9 @@ public static partial class Game
         finally { guard.Restoring = false; }
         return state.Restored;
     }
+
+    static bool PendingSpectreRecovery(GolemState.Golem fighter) =>
+        fighter.Definition.Kind == "Spectre" && fighter.Monster.Dead && double.IsFinite(fighter.ReviveAt);
 
     public static async Task SummonsTick(Player player, double now)
     {

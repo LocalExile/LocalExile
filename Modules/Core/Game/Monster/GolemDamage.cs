@@ -614,6 +614,12 @@ public static partial class Game
             player.Summons.RefreshAt = 0;
             player.Minions.StatRevision++;
         }
+        else if (canReform && player.Summons.Definitions.GetValueOrDefault(g.Id) is { Id: "RaiseSpectre", Persistent: true })
+        {
+            // The fallen spectre keeps its slot and source until it can recover in another area.
+            g.ReviveAt = SpectreRecoveryOnAreaChange;
+            SummonBodyDiesLocked(player, g, shown: true, now);
+        }
         player.Golems.RefreshAt = 0;
         if (emitLife)
             player.Minions.OutputQueue.Add(new([], "golem died", g.Id, g.Monster, PlayerMinions.OutputKind.Life));
