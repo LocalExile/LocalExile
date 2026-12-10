@@ -9,7 +9,13 @@ public static partial class Game
     const int HydraTurretEffect = 6012, HydraVariety = 5176, HydraLaneLength = 200;
     const ushort HydraTurretSkill = 0x4000;
     const double HydraTurretContact = 433d / 1166d; // cast_Hydra, DragonTotem/Gold/rig.amd
-    static readonly RuleTable<GameArea, List<HydraTurret>> HydraTurrets = new();
+    static readonly RuleTable<GameArea, HydraTurretSet> HydraTurrets = new();
+
+    sealed class HydraTurretSet
+    {
+        public readonly Dictionary<(string Type, int X, int Y), HydraTurret> Placed = [];
+        public bool Bound;
+    }
 
     sealed class HydraTurret(SpawnedMonster source, (int X, int Y) from, (int X, int Y) aim)
     {
@@ -32,29 +38,36 @@ public static partial class Game
         int level = catalog.MonsterEffectLevel(HydraTurretEffect, boss.Level);
         if (catalog.FindByRow(HydraTurretSkill, HydraTurretEffect, level) is not { } skill) return;
 
-        if (!HydraTurrets.TryGetValue(area, out var turrets))
+        var turrets = HydraTurrets.GetOrCreateValue(area);
+        if (!turrets.Bound)
         {
-            turrets = HydraTurrets.GetValue(area, _ => []);
             var placements = CampaignBossHelpers.AreaPlacements(player);
             foreach (var spot in placements.Of(HydraTurretType + "1").Concat(placements.Of(HydraTurretType + "2")))
             {
+                if (!Current()) return;
+                var key = (spot.Type, spot.X, spot.Y);
+                if (turrets.Placed.ContainsKey(key)) continue;
                 if (QuestObjectTypes.Find(spot.Type) is not { } type
                     || !MonsterObject.CanSerializeActor(type.Components, haveStateMachine: false)) continue;
                 uint id = player.TakeObjectId();
                 var actor = new MonsterObject(spot.X, spot.Y, 1, type.Components, Skills: [skill],
                     Stats: [(Stat.HideMiniLifeBar, 1), (Stat.BaseCannotBeDamaged, 1)])
                 { Rotation = spot.Rotation, Scale = 1.5f, Blocking = false };
-                if (!await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id,
-                    InstanceEntities.ObjectTypeHash(spot.Type), actor.Blob()), "[Hydra] wall turret",
-                    Current, wake: true, awaitBirth: false)) continue;
                 var body = new SpawnedMonster("Hydra Ice Turret", new PlayerWalk(spot.X, spot.Y, 0), 0, 0, 1)
                 { ObjectId = id, Scripted = true, Level = boss.Level };
                 (int X, int Y) Along(int distance) => (
                     spot.X + (int)Math.Round(Math.Sin(spot.Rotation) * distance),
                     spot.Y - (int)Math.Round(Math.Cos(spot.Rotation) * distance));
                 // Start the flight beyond the wall-mounted object's footprint.
-                turrets.Add(new(body, Along(4), Along(HydraLaneLength)) { Next = now + 3 + turrets.Count * .5 });
+                if (!await SendWorldCreate(player, id, () =>
+                {
+                    if (!Current()) return null;
+                    var create = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(spot.Type), actor.Blob());
+                    turrets.Placed.Add(key, new(body, Along(4), Along(HydraLaneLength)) { Next = now + 3 + turrets.Placed.Count * .5 });
+                    return create;
+                }, "[Hydra] wall turret", Current, wake: true, awaitBirth: false)) return;
             }
+            turrets.Bound = true;
         }
 
         if (!Current() || boss.EntranceGrace || !AreaPlayers(player).Any(peer =>
@@ -68,7 +81,7 @@ public static partial class Game
         var attack = new MonsterAttack(HydraTurretSkill, cast, HydraLaneLength, damage)
         { Effect = HydraTurretEffect, Spell = true, Ranged = true, Projectile = projectile };
         double interval = 3 + 3 * Math.Clamp((double)boss.Life / boss.MaxLife, 0, 1);
-        foreach (var turret in turrets)
+        foreach (var turret in turrets.Placed.Values)
         {
             if (now < turret.Next || !Current()) continue;
             turret.Next = now + interval;
