@@ -105,6 +105,8 @@ public sealed partial class DelveModule : IModule
         public uint CompletionEffect;
         public bool ResetNeeded;
         public readonly List<uint> Trail = [];
+        public readonly List<(uint Id, int X, int Y, uint Value)> AzuriteShards = [];
+        public readonly List<uint> ActiveFlares = [];
         public DelveRailRoute? Rail;
         /// <summary>What the next Delve chart (S→C 0x240) carries; /delve_chart sets it (one cell at 0, 0 by default).</summary>
         public (uint A, ushort B, List<InstanceDelve.Cell> Cells)? ChartProbe;
@@ -221,13 +223,19 @@ public sealed partial class DelveModule : IModule
         await GrantBonusSulphite(player, yield, "Sulphite Infusion");
     }
 
-    static byte[] DelveData(IPlayer player)
+    static byte[] DelveData(IPlayer player, byte flag = 0)
     {
         var world = WorldOf(player);
         var equipment = Equipment(world.AccountData);
-        var current = DelveMine.Load(world.AccountData).Current;
+        var mine = DelveMine.Load(world.AccountData);
+        var current = mine.Current;
+        int savedDepth = int.TryParse(world.CharacterData.Get(DepthKey), out int d) ? d : 0;
+        int maxOpened = mine.Opened.Count > 0 ? mine.Opened.Max(p => p.Depth) : 0;
+        ushort deepest = (ushort)Math.Clamp(Math.Max(savedDepth, maxOpened), 0, ushort.MaxValue);
+        ushort mineshaft = (ushort)Math.Clamp(mine.NikoDepth, 0, ushort.MaxValue);
         return InstanceDelve.DelveData(Sulphite(PlayerOf(player), world), equipment.Azurite, equipment.Flares, equipment.Dynamite, equipment.Upgrades,
-            (short)Math.Clamp(current.X, short.MinValue, short.MaxValue), (ushort)Math.Clamp(current.Y, 0, ushort.MaxValue));
+            (short)Math.Clamp(current.X, short.MinValue, short.MaxValue), (ushort)Math.Clamp(current.Y, 0, ushort.MaxValue),
+            deepestDepth: deepest, mineshaftDepth: mineshaft, soloDepth: deepest, flag: flag);
     }
 
     /// <summary>This module's game data, built in a fixed order when it loads: before the Gateway listens, as the
@@ -270,7 +278,21 @@ public sealed partial class DelveModule : IModule
         {
             var modPlayer = PlayerOf(player);
             if (!modPlayer.AreaId.StartsWith("Delve", StringComparison.Ordinal)) return [];
-            return [("0x0228 Delve resources and equipment", DelveData(modPlayer))];
+            byte areaLevel = modPlayer.AreaId == MineId
+                ? MineLevel(module, modPlayer)
+                : (byte)Math.Clamp(ServerLevels.AreaLevel(modPlayer.AreaId), 1, 100);
+            return [
+                ($"0x015b Delve map overlay area level {areaLevel}", InstanceProtocol.MapOverlayNotice(areaLevel)),
+                ("0x0228 Delve resources and equipment", DelveData(modPlayer)),
+            ];
+        });
+        GameEvents.Packet(InstanceProtocol.UseInstantSkillAtLocationId).Add(module.Manifest.Id, async (player, bytes) =>
+        {
+            if (player.Layout.Hash != InstanceDelve.MineArea || bytes.Length < 12) return false;
+            var (x, y, skill) = InstanceProtocol.ReadUseInstantSkillAtLocation(bytes);
+            if (skill is not (InstanceDelve.ThrowFlareSkillId or InstanceDelve.ThrowDynamiteSkillId)) return false;
+            await HandleDelveEquipmentThrow(module, player, skill == InstanceDelve.ThrowFlareSkillId, ((int)x, (int)y));
+            return true;
         });
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, why) =>
         {
@@ -431,7 +453,7 @@ public sealed partial class DelveModule : IModule
             if (bytes.Length != 2) return false;
             var mine = Mine(module, PlayerOf(player));
             var probe = _states.GetOrCreateValue(PlayerOf(player)).ChartProbe;
-            uint a = probe?.A ?? mine.Seed; ushort b = probe?.B ?? 0;
+            uint a = probe?.A ?? mine.Seed; ushort b = probe?.B ?? (ushort)Math.Clamp(mine.NikoDepth, 0, ushort.MaxValue);
             IReadOnlyList<InstanceDelve.Cell> cells = probe is { } value ? value.Cells : mine.Chart();
             await PlayerOf(player).Send(InstanceDelve.Chart(a, b, cells), $"0x0240 Delve chart: {a}, {b}, {cells.Count} cell(s) {string.Join(" ", cells)}");
             var world = WorldOf(PlayerOf(player));
@@ -607,8 +629,109 @@ public sealed partial class DelveModule : IModule
     async Task PublishChart(IModuleContext module, IPlayer player)
     {
         var mine = Mine(module, player);
-        await player.Send(InstanceDelve.Chart(mine.Seed, 0, mine.Chart()), $"Delve chart saved checkpoint ({mine.Current.X}, {mine.Current.Y})");
+        ushort mineshaft = (ushort)Math.Clamp(mine.NikoDepth, 0, ushort.MaxValue);
+        await player.Send(InstanceDelve.Chart(mine.Seed, mineshaft, mine.Chart()), $"Delve chart saved checkpoint ({mine.Current.X}, {mine.Current.Y})");
         await player.Send(DelveData(player), "Delve chart resource snapshot");
+    }
+
+    async Task PublishIncrementalChart(IModuleContext module, IPlayer player, IReadOnlyList<DelveMine.Point> route)
+    {
+        var mine = Mine(module, player);
+        ushort mineshaft = (ushort)Math.Clamp(mine.NikoDepth, 0, ushort.MaxValue);
+        var cells = mine.DeltaChart(route);
+        await player.Send(InstanceDelve.Chart(mine.Seed, mineshaft, cells),
+            $"0x0240 Delve incremental chart ({cells.Count} block(s))");
+    }
+
+    async Task HandleDelveEquipmentThrow(IModuleContext module, Player player, bool isFlare, (int X, int Y) target)
+    {
+        if (!player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        var modPlayer = PlayerOf(player);
+        var world = WorldOf(modPlayer);
+        byte remaining = 0;
+        bool spent = ChangeEquipment(world.AccountData, p =>
+        {
+            if (isFlare)
+            {
+                if (p.Flares == 0) return null;
+                remaining = (byte)(p.Flares - 1);
+                return p with { Flares = remaining };
+            }
+            if (p.Dynamite == 0) return null;
+            remaining = (byte)(p.Dynamite - 1);
+            return p with { Dynamite = remaining };
+        });
+        if (!spent) return;
+
+        await global::Game.SendWorldRecord(player, player.Id, InstanceDelve.EquipmentCount(player.Id, remaining),
+            $"0x022f Delve {(isFlare ? "flare" : "dynamite")} remaining: {remaining}");
+        await modPlayer.Send(DelveData(modPlayer, flag: 2), $"0x0228 Delve mid-instance resync (flag=2, {(isFlare ? "flares" : "dynamite")}={remaining})");
+
+        var spot = player.Layout.Near(target);
+        var state = _states.GetOrCreateValue(modPlayer);
+        var stats = DelveEquipment.Stats(Equipment(world.AccountData)).GroupBy(s => s.Key)
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.Value));
+        int epoch = player.ProjectileEpoch;
+        bool valid() => module.Lifetime.IsActive && !player.Closed && !player.LeavingArea && player.ProjectileEpoch == epoch;
+
+        if (isFlare)
+        {
+            uint flareId = player.TakeObjectId();
+            lock (state.ActiveFlares) state.ActiveFlares.Add(flareId);
+            await global::Game.SendWorldCreate(player, flareId, InstanceEntities.CreateObject(flareId,
+                InstanceEntities.ObjectTypeHash(DelveTrailLightObject.MetadataPath),
+                new DelveTrailLightObject(spot.X, spot.Y).Blob()), $"Delve flare 0x{flareId:x} at {spot}", valid);
+            await global::Game.SendWorldRecord(player, flareId, InstanceProtocol.EnterWakeZone(flareId), null, valid);
+            double baseSec = 10.0 + stats.GetValueOrDefault(Stat.DelveFlareDurationMsPlus) / 1000.0;
+            double durationSec = Math.Clamp(baseSec * (100 + stats.GetValueOrDefault(Stat.DelveFlareDurationPlusPct)) / 100.0, 4.0, 35.0);
+            _ = ExpireFlareAsync(player, modPlayer, state, flareId, durationSec, valid);
+        }
+        else
+        {
+            uint dynId = player.TakeObjectId();
+            var pos = player.Walk.Position(AreaTime(player));
+            float rot = MathF.Atan2(spot.Y - pos.Y, spot.X - pos.X);
+            await global::Game.SendWorldCreate(player, dynId, InstanceEntities.CreateObject(dynId,
+                InstanceEntities.ObjectTypeHash(DelveDynamiteObject.MetadataPath),
+                new DelveDynamiteObject(spot.X, spot.Y, rot).Blob()), $"Delve dynamite 0x{dynId:x} at {spot}", valid);
+            await global::Game.SendWorldRecord(player, dynId, InstanceProtocol.EnterWakeZone(dynId), null, valid);
+            int radius = (int)Math.Clamp(25.0 * (100 + stats.GetValueOrDefault(Stat.DelveDynamiteRadiusPlusPct)) / 100.0, 15.0, 60.0);
+            int dmgPct = Math.Max(100, 100 + stats.GetValueOrDefault(Stat.DelveDynamiteDamagePlusPct));
+            _ = DetonateDynamiteAsync(player, modPlayer, dynId, spot, radius, dmgPct, valid);
+        }
+    }
+
+    static async Task ExpireFlareAsync(Player player, IPlayer modPlayer, State state, uint flareId, double seconds, Func<bool> valid)
+    {
+        try
+        {
+            await AreaDelay(player, seconds);
+            lock (state.ActiveFlares) state.ActiveFlares.Remove(flareId);
+            if (valid()) await RemoveSceneObject(modPlayer, flareId);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
+    }
+
+    static async Task DetonateDynamiteAsync(Player player, IPlayer modPlayer, uint dynId, (int X, int Y) spot,
+        int radius, int dmgPct, Func<bool> valid)
+    {
+        try
+        {
+            await AreaDelay(player, 0.75);
+            if (!valid()) return;
+            await RemoveSceneObject(modPlayer, dynId);
+            if (player.Area is null) return;
+            KeyValuePair<uint, SpawnedMonster>[] targets;
+            using (global::Game.ProjectileMutation(player, advance: false, phase: "delve dynamite"))
+                targets = [.. player.Area.MonstersNear(spot, radius)];
+            foreach (var (id, m) in targets)
+            {
+                if (!m.Hostile || m.Dead || m.Life <= 0) continue;
+                int baseDamage = Math.Max(50, (int)Math.Round(m.MaxLife * 0.25 * (dmgPct / 100.0)));
+                await global::Game.HitMonster(player, id, m, baseDamage, "Delve Dynamite", log: false);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
     }
 
     static async Task CreateCrawlerBody(IPlayer player, State state, int x, int y, float rotation, bool roaming)

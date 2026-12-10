@@ -97,7 +97,20 @@ sealed record DelveRailRoute(IReadOnlyList<(int X, int Y)> Points)
         public void Dispose() { unloaded = true; Cache.Clear(); }
     }
 
-    public static DelveRailRoute? Load(string area, uint seed, string folder = "data")
+    public static DelveRailRoute? Load(string area, uint seed, string folder = "data") =>
+        Load(area, seed, startCell: null, endCell: null, folder);
+
+    /// <summary>Loads a rail segment between two specific checkpoint cells inside an already-loaded terrain window,
+    /// enabling consecutive runs within one mine instance without reloading.</summary>
+    public static DelveRailRoute? LoadSegment(string area, uint seed, byte[] terrain, DelveMine.Point from, DelveMine.Point to, string folder = "data")
+    {
+        var startCell = DelveTerrain.CellOrigin(terrain, from);
+        var endCell = DelveTerrain.CellOrigin(terrain, to);
+        if (startCell is null || endCell is null || startCell == endCell) return null;
+        return Load(area, seed, startCell, endCell, folder);
+    }
+
+    static DelveRailRoute? Load(string area, uint seed, (int X, int Y)? startCell, (int X, int Y)? endCell, string folder)
     {
         var clock = Stopwatch.StartNew();
         try
@@ -105,13 +118,14 @@ sealed record DelveRailRoute(IReadOnlyList<(int X, int Y)> Points)
             var sources = ReadSources();
             if (sources is null) return null;
             var generated = folder == "data" ? ServerLevels.For(area, seed) : null;
-            if (generated is null) return LoadCore(area, seed, folder, null, sources);
+            if (generated is null || startCell is not null || endCell is not null)
+                return LoadCore(area, seed, folder, generated, sources, startCell, endCell);
             var cached = Cache.GetValue(generated, _ => new());
             if (unloaded) Cache.Remove(generated);
             lock (cached)
             {
                 if (cached.Route is not null && cached.Sources == sources) return cached.Route;
-                var route = LoadCore(area, seed, folder, generated, sources);
+                var route = LoadCore(area, seed, folder, generated, sources, null, null);
                 if (route is not null)
                 {
                     cached.Sources = sources; cached.Route = route;
@@ -138,7 +152,8 @@ sealed record DelveRailRoute(IReadOnlyList<(int X, int Y)> Points)
         catch (FileNotFoundException ex) when (ex.FileName == name) { return null; }
     }
 
-    static DelveRailRoute? LoadCore(string area, uint seed, string folder, ServerLevels.Level? generated, Sources sources)
+    static DelveRailRoute? LoadCore(string area, uint seed, string folder, ServerLevels.Level? generated, Sources sources,
+        (int X, int Y)? explicitStart = null, (int X, int Y)? explicitEnd = null)
     {
         // client.db's delve_path_* tables (data/delve-paths.json): each mine room's rail graph, by its .arm path.
         string roomsFile = Path.Combine(folder, "walkability", $"{area}_seed{seed}.rooms.json");
@@ -192,7 +207,14 @@ sealed record DelveRailRoute(IReadOnlyList<(int X, int Y)> Points)
                 if (indexes.TryGetValue(link.Int("from"), out int a) && indexes.TryGetValue(link.Int("to"), out int b)) links.Add((a, b));
             roomNumber++;
         }
-        if (ServerLevels.DelveTerrain(seed) is { } terrain)
+        if (explicitStart is { } fromCell && explicitEnd is { } toCell)
+        {
+            bool InCell(int i, (int X, int Y) at) => nodes[i].At.X >= at.X && nodes[i].At.X < at.X + 25 * 23
+                && nodes[i].At.Y >= at.Y && nodes[i].At.Y < at.Y + 25 * 23;
+            start = checkpoints.FirstOrDefault(i => InCell(i, fromCell), -1);
+            end = checkpoints.FirstOrDefault(i => InCell(i, toCell), -1);
+        }
+        else if (ServerLevels.DelveTerrain(seed) is { } terrain)
         {
             bool InCell(int i, (int X, int Y)? at) => at is { } p && nodes[i].At.X >= p.X && nodes[i].At.X < p.X + 25 * 23
                 && nodes[i].At.Y >= p.Y && nodes[i].At.Y < p.Y + 25 * 23;

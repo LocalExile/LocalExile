@@ -83,6 +83,45 @@ static class DelveTerrain
             }
         return null;
     }
+
+    /// <summary>Grid cell origin of a chart <paramref name="point"/> inside an already-loaded <paramref name="terrain"/>
+    /// window, or null when the point lies outside the window or has no open cell there.</summary>
+    public static (int X, int Y)? CellOrigin(byte[] terrain, DelveMine.Point point)
+    {
+        if (terrain.Length < 10 || terrain[0] != 0x20) return null;
+        int w = terrain[8] & 15, h = terrain[8] >> 4;
+        if (w <= 0 || h <= 0 || terrain.Length < 10 + w * h * 5) return null;
+        int minX = System.Buffers.Binary.BinaryPrimitives.ReadInt16LittleEndian(terrain.AsSpan(2));
+        int minY = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(terrain.AsSpan(4));
+        int lx = point.X - minX, ly = point.Y - minY;
+        if (lx < 0 || lx >= w || ly < 0 || ly >= h) return null;
+        int at = 10 + (ly * w + lx) * 5;
+        if ((terrain[at + 1] & 0xf0) == 0) return null;
+        return ((4 + lx * 25) * 23, (4 + (h - ly - 1) * 25) * 23);
+    }
+
+    /// <summary>True when every step of <paramref name="route"/> is already present and reciprocally connected inside
+    /// <paramref name="terrain"/>, allowing a consecutive run without reloading the instance.</summary>
+    public static bool ContainsConnectedRoute(byte[] terrain, IReadOnlyList<DelveMine.Point> route)
+    {
+        if (route.Count < 2 || terrain.Length < 10 || terrain[0] != 0x20) return false;
+        int w = terrain[8] & 15, h = terrain[8] >> 4;
+        if (w <= 0 || h <= 0 || terrain.Length < 10 + w * h * 5) return false;
+        int minX = System.Buffers.Binary.BinaryPrimitives.ReadInt16LittleEndian(terrain.AsSpan(2));
+        int minY = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(terrain.AsSpan(4));
+        for (int i = 1; i < route.Count; i++)
+        {
+            var a = route[i - 1]; var b = route[i];
+            int ax = a.X - minX, ay = a.Y - minY, bx = b.X - minX, by = b.Y - minY;
+            if (ax < 0 || ax >= w || ay < 0 || ay >= h || bx < 0 || bx >= w || by < 0 || by >= h) return false;
+            int side = b.X > a.X ? 1 : b.X < a.X ? 3 : b.Y > a.Y ? 0 : 2;
+            int opposite = (side + 2) % 4;
+            int atA = 10 + (ay * w + ax) * 5, atB = 10 + (by * w + bx) * 5;
+            if ((terrain[atA + 1] & (1 << (side + 4))) == 0 || (terrain[atB + 1] & (1 << (opposite + 4))) == 0)
+                return false;
+        }
+        return true;
+    }
     public static uint Seed(DelveMine.Point from, DelveMine.Point to) =>
         from == new DelveMine.Point(2, 0) && to == new DelveMine.Point(2, 1) ? 1u :
         to.X > from.X ? 13u : to.X < from.X ? 15u : to.Y < from.Y ? 14u : 12u;

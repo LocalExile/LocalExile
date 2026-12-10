@@ -163,4 +163,28 @@ sealed record DelveMine(int Version, uint Seed, DelveMine.Point Current, IReadOn
             .Take(ushort.MaxValue).OrderBy(b => b.Value != 0).Select(b => new InstanceDelve.Cell(unchecked((ushort)b.Key.BlockX),
                 unchecked((ushort)b.Key.BlockY), b.Value, 0, 0)).ToArray();
     }
+
+    /// <summary>Incremental chart cells for S→C 0x0240 (dispatcher case 0xb5 upserts blocks into the client map):
+    /// only the block(s) touched by <paramref name="touched"/> and their immediate 8-neighbor halo.</summary>
+    public IReadOnlyList<InstanceDelve.Cell> DeltaChart(IReadOnlyList<Point> touched)
+    {
+        var allMasks = new Dictionary<(int BlockX, int BlockY), ulong>();
+        foreach (var p in Opened)
+        {
+            var wire = p.Wire; var block = (wire.BlockX, wire.BlockY);
+            allMasks[block] = allMasks.GetValueOrDefault(block) | (p == new Point(2, 0) ? 0 : 1UL << (wire.CellY * 8 + wire.CellX));
+        }
+        var dirty = new HashSet<(int BlockX, int BlockY)>();
+        foreach (var p in touched)
+        {
+            var w = p.Wire;
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++)
+                    if (w.BlockY + dy >= 0) dirty.Add((w.BlockX + dx, w.BlockY + dy));
+        }
+        return dirty
+            .OrderBy(b => allMasks.GetValueOrDefault(b) != 0)
+            .Select(b => new InstanceDelve.Cell(unchecked((ushort)b.BlockX), unchecked((ushort)b.BlockY), allMasks.GetValueOrDefault(b), 0, 0))
+            .ToArray();
+    }
 }
