@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net.Sockets;
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.Accounts;
@@ -34,24 +35,163 @@ public static partial class Game
         return level;
     }
 
-    // The Escape menu (C→S 0x1d4, 22-pause.md) pauses the area outside towns and hideouts, where the client does not ask
-    // anyway: the Clock stops, the monster AI and the player tick skip their steps, and S→C 0x1d3 pauses the client's world.
-    public static async Task SetPaused(Player player, bool pause)
+    sealed class PauseState
+    {
+        public long LastTick;
+        public long LastTickTimestamp;
+        public bool EscapePaused;
+        public bool StallPaused;
+    }
+
+    static readonly RuleTable<Player, PauseState> PauseStates = new();
+    static readonly TimeSpan ClientStallPauseThreshold = TimeSpan.FromSeconds(1);
+
+    // Client 0x1421494b0 pause exclusions: WorldAreas IsTown, IsHideout, IsLabyrinthAirlock (+0x14e), PvP arenas,
+    // __col51 == 0x33 (ChayulaLeague), plus hardcoded HASH16s HeistHub (0xb5be), HeistHubEndless (0x3064), and
+    // KalguuranSettlersLeague / Kingsmarch (0x8f53). Combat hubs like Delve_Hub (Mine Encampment), Delve_Main,
+    // Delve_Endless, and Menagerie_Hub are intentionally NOT excluded and allow pausing as on retail.
+    static HashSet<ushort> NonPausableAreaHashes = [0xb5be, 0x3064, 0x8f53, 0xcb44, 0xfe2f];
+
+    public static void LoadPauseData()
+    {
+        HashSet<ushort> excluded = [0xb5be, 0x3064, 0x8f53, 0xcb44, 0xfe2f];
+        if (ClientTables.TableOrNull("WorldAreas") is { } areas)
+        {
+            foreach (var r in areas)
+            {
+                if (r.IntOrNull("HASH16") is not (int h and > 0 and <= ushort.MaxValue)) continue;
+                bool nonPausable = r.BoolOrNull("IsTown") == true
+                    || r.BoolOrNull("IsHideout") == true
+                    || r.BoolOrNull("IsLabyrinthAirlock") == true
+                    || (r.IntOrNull("PVPType") ?? 0) != 0
+                    || r.IntOrNull("__col51") == 0x33;
+                if (nonPausable) excluded.Add((ushort)h);
+            }
+        }
+        NonPausableAreaHashes = excluded;
+    }
+
+    /// <summary>Whether the player's current area permits pausing (matching client <c>0x1421494b0</c>): combat areas
+    /// plus combat hubs such as the Azurite Mine Encampment (<c>Delve_Hub</c>) and Menagerie (<c>Menagerie_Hub</c>),
+    /// excluding towns, hideouts, PvP arenas, and social hubs (Rogue Harbour, Kingsmarch, Monastery of the Keepers,
+    /// Aspirants' Plaza).</summary>
+    public static bool CanPauseArea(Player player)
     {
         ushort here = player.Layout.Hash;
-        if (pause && (WaypointCatalog.Areas.IsTown(here) || HideoutCatalog.Hideouts.Any(h => h.AreaHash16 == here)))
+        if ((WaypointCatalog.Areas is { } areas && areas.IsTown(here)) || HideoutCatalog.ByArea(here) is not null)
+            return false;
+        return !NonPausableAreaHashes.Contains(here);
+    }
+
+    static bool IsSoloPausable(Player player) =>
+        player.Instance is { } instance
+        && !instance.Presence.PlayersExcept(player.Id).Any(p => p is { Closed: false })
+        && !instance.Presence.TransferInFlight(player.Id);
+
+    static async Task SendPauseStateSafe(Player player, bool paused, string log)
+    {
+        if (!player.HasClient || !player.Connection.Connected || !player.Connection.PlayerSent
+            || player.Closed || player.LeavingArea) return;
+        try { await SendPausedWorldPacket(player, InstancePause.State(paused), log); }
+        catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
+    }
+
+    public static void RegisterPauseEvents(string owner)
+    {
+        GameEvents.PlayerEntered.Add(owner, OnPlayerEnteredPauseState);
+        GameEvents.AreaTick.Add(owner, GameEvents.Always((player, _) => TickClientStallPause(player)));
+        GameEvents.PausedTick.Add(owner, TickClientStallPause);
+        GameEvents.PlayerLeaving.Add(owner, (player, _) => { PauseStates.Remove(player); return Task.CompletedTask; });
+        GameEvents.TransientClosing.Add(owner, player => PauseStates.Remove(player));
+    }
+
+    /// <summary>Retail emits an initial <c>S→C 0x01d3 00</c> on entering any pausable combat area or combat hub
+    /// (never in towns, hideouts, or non-pausable hubs) to initialize the client's world pause state.</summary>
+    static async Task OnPlayerEnteredPauseState(Player player)
+    {
+        var state = PauseStates.GetValue(player, _ => new());
+        state.LastTick = Volatile.Read(ref player.Ticks);
+        state.LastTickTimestamp = Stopwatch.GetTimestamp();
+        state.EscapePaused = false;
+        state.StallPaused = false;
+        if (!CanPauseArea(player)) return;
+        if (player.Paused || player.PauseHeld || player.Instance?.World.HasModulePause == true) return;
+        await SendPauseStateSafe(player, false, $"0x01d3 initial unpaused state ({player.Layout.Id})");
+    }
+
+    /// <summary>Solo client-stall auto-pause: if a live client stops sending <c>C→S 0x001b</c> heartbeats for ~1 s
+    /// while alone in a pausable area, freeze the world (<c>S→C 0x01d3 03</c>) until heartbeats resume, then wake
+    /// cleanly (<c>S→C 0x01d3 00</c>) unless Escape or a module still holds the pause.</summary>
+    static async Task TickClientStallPause(Player player)
+    {
+        if (player.Closed || player.LeavingArea || !player.HasClient || !player.Connection.Connected
+            || !player.Connection.PlayerSent || player.Instance is not { } instance || !CanPauseArea(player))
+            return;
+        long ticks = Volatile.Read(ref player.Ticks);
+        // Arm only after the client has sent at least one 0x001b heartbeat (never triggers before load or in tests).
+        if (ticks <= 0) return;
+        long nowTs = Stopwatch.GetTimestamp();
+        var state = PauseStates.GetValue(player, _ => new() { LastTick = ticks, LastTickTimestamp = nowTs });
+        if (ticks != state.LastTick)
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x01d4 pause: in a town or hideout, not paused");
+            state.LastTick = ticks;
+            state.LastTickTimestamp = nowTs;
+            if (!state.StallPaused) return;
+            state.StallPaused = false;
+            var world = instance.World;
+            if (state.EscapePaused || player.PauseHeld || world.HasModulePause
+                || !ReferenceEquals(world.PausedBy, player) || world.Clock.IsRunning)
+                return;
+            using (ProjectileMutation(player))
+            {
+                foreach (var changed in GameEvents.PauseChanged.For(player)) changed(player, false);
+                world.Clock.Start();
+                world.PausedBy = null;
+            }
+            Console.WriteLine($"[gateway] {player.Connection.Remote} client heartbeats resumed (tick #{ticks}): resuming solo instance");
+            await SendPauseStateSafe(player, false, "0x01d3 resumed (client heartbeat resumed after stall)");
+            return;
+        }
+
+        if (state.StallPaused || state.EscapePaused || player.Paused || player.PauseHeld
+            || instance.World.HasModulePause || !IsSoloPausable(player))
+            return;
+        var stalledFor = Stopwatch.GetElapsedTime(state.LastTickTimestamp, nowTs);
+        if (stalledFor < ClientStallPauseThreshold) return;
+
+        state.StallPaused = true;
+        using (ProjectileMutation(player))
+        {
+            foreach (var changed in GameEvents.PauseChanged.For(player)) changed(player, true);
+            instance.World.Clock.Stop();
+            instance.World.PausedBy = player;
+        }
+        Console.WriteLine($"[gateway] {player.Connection.Remote} client stalled ({stalledFor.TotalMilliseconds:0} ms since tick #{ticks}): auto-pausing solo instance");
+        await SendPauseStateSafe(player, true, "0x01d3 paused (solo client stall auto-pause)");
+    }
+
+    // The Escape menu (C→S 0x1d4, 22-pause.md) pauses combat areas and combat hubs (including Mine Encampment and
+    // Menagerie) outside towns, hideouts, and non-pausable social hubs: the Clock stops, the monster AI and the player
+    // tick skip their steps, and S→C 0x1d3 pauses the client's world.
+    public static async Task SetPaused(Player player, bool pause)
+    {
+        if (pause && !CanPauseArea(player))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x01d4 pause: in non-pausable area {player.Layout.Id}, not paused");
             return;
         }
         // The clock is the instance's (InstanceWorld): with another player in it, it goes on. A member whose area change
         // is in flight is not in the presence list, but its monsters and the instance are still stepping.
-        if (pause && (player.Instance.Presence.PlayersExcept(player.Id).Any(p => p is { Closed: false })
-            || player.Instance.Presence.TransferInFlight(player.Id)))
+        if (pause && !IsSoloPausable(player))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x01d4 pause: another player is in the instance, not paused");
             return;
         }
+        var state = PauseStates.GetValue(player, _ => new());
+        state.LastTick = Volatile.Read(ref player.Ticks);
+        state.LastTickTimestamp = Stopwatch.GetTimestamp();
+        state.EscapePaused = pause;
+        state.StallPaused = false;
         // Pause is a barrier: commit the preceding combat interval before freezing the world clock.
         // A module-owned pause (the Survivors reward window) must not be released by the client's own Escape-menu
         // unpause: the window's opening can close that menu, and restarting the clock under the open choice would let
@@ -59,17 +199,21 @@ public static partial class Game
         if (!pause && (player.PauseHeld || player.Instance.World.HasModulePause))
         {
             if (player.Instance?.World is { } held && ReferenceEquals(held.PausedBy, player)) held.PausedBy = null;
-            await SendPausedWorldPacket(player, InstancePause.State(true),
-                "0x01d3 still paused (C→S 0x01d4 0 ignored; a module holds the pause)");
+            if (player.Connection.Connected)
+                await SendPausedWorldPacket(player, InstancePause.State(true),
+                    "0x01d3 still paused (C→S 0x01d4 0 ignored; a module holds the pause)");
             return;
         }
         using (ProjectileMutation(player))
         {
-            foreach (var changed in GameEvents.PauseChanged.For(player)) changed(player, pause);
+            bool changedState = pause ? player.Clock.IsRunning : !player.Clock.IsRunning;
+            if (changedState)
+                foreach (var changed in GameEvents.PauseChanged.For(player)) changed(player, pause);
             if (pause) player.Clock.Stop(); else player.Clock.Start();
             if (player.Instance?.World is { } world) world.PausedBy = pause ? player : null;
         }
-        await SendPausedWorldPacket(player, InstancePause.State(pause), $"0x01d3 {(pause ? "paused" : "resumed")} (C→S 0x01d4 {(pause ? 1 : 0)})");
+        if (player.Connection.Connected)
+            await SendPausedWorldPacket(player, InstancePause.State(pause), $"0x01d3 {(pause ? "paused" : "resumed")} (C→S 0x01d4 {(pause ? 1 : 0)})");
     }
 
     // The menu's "Exit to character selection" sends C→S 0x153 without a 0x1d4 0 first (issue #991): the pause ends with
@@ -77,6 +221,11 @@ public static partial class Game
     // (PauseHeld) is left to its module. In the area's frame; true when the clock started again.
     public static bool EndEscapePause(Player pauser)
     {
+        if (PauseStates.TryGetValue(pauser, out var state))
+        {
+            state.EscapePaused = false;
+            state.StallPaused = false;
+        }
         if (pauser.Instance?.World is not { } world || !ReferenceEquals(world.PausedBy, pauser)) return false;
         world.PausedBy = null;
         if (pauser.PauseHeld || world.HasModulePause || world.Clock.IsRunning) return false;
