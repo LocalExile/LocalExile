@@ -14,7 +14,15 @@ public static partial class Game
         EveryFrameAsPlayer(player, () =>
         {
             if (PlayerUpdatesCurrent(player, updates) && player.PendingTransfer is null) return true;
-            if (player.Closed || player.LeavingArea) player.Instance.RemovePlayer(player.Id);
+            if (player.Closed || player.LeavingArea)
+            {
+                if (player.ActionSpeedFloor is not null)
+                {
+                    player.ActionSpeedFloor = null;
+                    foreach (var peer in player.Instance.PlayersExcept(player.Id)) PresentNearby(peer);
+                }
+                player.Instance.RemovePlayer(player.Id);
+            }
             return false;
         }, async player =>
         {
@@ -136,7 +144,9 @@ public static partial class Game
                 AuraRadius.Of(a, player.Pools.AuraAreaPct, SkillsFor(player), Stats),
                 ActorScale.Saturate((long)sharedEffect + a.SupportEffectPct))).Concat(SharedAvianAuras(player))
                 .Concat(SharedEquipmentAndAscendancyAuras(player))];
-        player.Fortification = OwnFortificationShareLocked(player, AreaTime(player));
+        double now = AreaTime(player);
+        player.Fortification = OwnFortificationShareLocked(player, now);
+        UpdateActionSpeedFloorShareLocked(player, now);
         SyncSharedAuraZones(player, player.SharedAuras);
     }
 

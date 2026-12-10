@@ -165,6 +165,11 @@ public static partial class Game
         }
         var fortAlly = MinionAllyFortificationLocked(player, minion, at, auraTime);
         Add(Stat.BaseCriticalStrikeMultiplierPlus, fortAlly.KingmakerCritMulti);
+        uint? actionFloorSource = AllyActionSpeedFloorSourceLocked(player, minion, at, auraTime);
+        if (actionFloorSource is not null)
+            values[Stat.ActionSpeedCannotBeReducedBelowBase] = 1;
+        if (minion.Monster is { } floorTarget)
+            floorTarget.ReceivedActionFloor = actionFloorSource is not null;
         AddMinionSigilLightning(player, at, auraTime, values);
         return values;
     }
@@ -197,7 +202,15 @@ public static partial class Game
             foreach (var a in p.SharedAuras)
                 if (a.Aura.BuffRow != 0 && SharedAuraReaches(player, p.Id, a.Aura.SkillId, id))
                     icons.Add((a.Aura.BuffRow, p.Id, a.Aura.SkillId));
-        return AllyAuraValues(player, id, body, linkedOnly, linked: false, ownEffect: 0, out _, out _);
+        var values = AllyAuraValues(player, id, body, linkedOnly, linked: false, ownEffect: 0, out var at, out double auraTime);
+        uint? actionFloorSource = AllyActionSpeedFloorSourceLocked(player, golem: null, at, auraTime);
+        if (actionFloorSource is uint floorSource)
+        {
+            values[Stat.ActionSpeedCannotBeReducedBelowBase] = 1;
+            icons.Add((GarbActionSpeedFloorBuffRow, floorSource, 0));
+        }
+        body.ReceivedActionFloor = actionFloorSource is not null;
+        return values;
     }
 
     // The auras reaching an allied body (a minion, or a Mercenary): its owner's whose zone holds it (a body-less minion stands
