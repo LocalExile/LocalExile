@@ -13,6 +13,9 @@ using GameServer.Core.Protocol.Instance;
 /// </summary>
 public static class ChargeBuffs
 {
+    /// <summary>BuffDefinitions row <c>brine_charge</c> (30, BuffVisuals 43 <c>brine_charge_visual</c>).</summary>
+    public const ushort BrineChargeBuffRow = 30;
+
     /// <summary>The BuffDefinitions row of each type's buff, or of its special type's when <paramref name="converted"/>.</summary>
     public static ushort Row(ChargeType type, bool converted = false) => (type, converted) switch
     {
@@ -42,5 +45,21 @@ public static class ChargeBuffs
             U68: change.Remaining is double s ? Buff.Seconds(s) : null, Stacks: (ushort)Math.Clamp(change.Count, 0, ushort.MaxValue)));
         return $"{Id(change.Type, change.Converted)} (BuffDefinitions row {row}) × {change.Count}"
             + (change.Remaining is double left ? $", {left:0.###} s" : ", no duration");
+    }
+
+    /// <summary>Applies or clears the player's Brine Charge buff (BuffDefinitions row 30).</summary>
+    public static string ApplyBrine(int count, double? remaining, Player player)
+    {
+        var buffs = player.Area.Buffs;
+        if (count <= 0)
+        {
+            buffs.Clear(player.Id, BrineChargeBuffRow, player.Id);
+            return "brine_charge off";
+        }
+        buffs.Set(player.Id, new(BrineChargeBuffRow, player.Id,
+            U68: remaining is double s ? Buff.Seconds(s) : null,
+            Stacks: (ushort)Math.Clamp(count, 0, ushort.MaxValue)));
+        return $"brine_charge (BuffDefinitions row {BrineChargeBuffRow}) × {count}"
+            + (remaining is double left ? $", {left:0.###} s" : ", no duration");
     }
 }

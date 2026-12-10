@@ -82,7 +82,7 @@ public static partial class Game
         // Charge counts change on almost every hit; the charge ticker publishes the stats once per step instead of
         // rebuilding the full skill list per hit (the 2026-11-05 log: 4 PlayerSkills builds in 80 ms, each inside the
         // send gate, and 0x0025 handlers at 50-200 ms).
-        if (step.CountsChanged) { ChargePoolRefreshes.GetOrCreateValue(player).Pending = true; WakeCharges(player); }
+        if (step.CountsChanged) { MarkPlayerStats(player, PlayerStatStep.Sources); ChargePoolRefreshes.GetOrCreateValue(player).Pending = true; WakeCharges(player); }
         player.Minions.OutputQueue.Add(new([], null, Kind: PlayerMinions.OutputKind.Charges, Charges: accepted));
         return lastKill;
     }
@@ -105,7 +105,7 @@ public static partial class Game
         double expires = session.State.Held(type) > session.Limits(type).Minimum ? session.State.ExpiresAt(type) : double.PositiveInfinity;
         return (count != 0 || old.Buff != 0) && !(old.Count == count &&
             (count == 0 || old.ExpiresAt == expires && old.Converted == session.Converted(type)));
-    });
+    }) || session.BrinePresentationPending();
 
     // All consumers build/acknowledge the entire native change in the area's frame at their actual send gate.
     // No producer may buffer a tail of this presentation for separate later sends.
@@ -113,9 +113,12 @@ public static partial class Game
     {
         var session = ChargesOf(player); double now = ProjectileWorldTime(player);
         var step = session.Refresh(now);
-        if (step.CountsChanged) { ChargePoolRefreshes.GetOrCreateValue(player).Pending = true; WakeCharges(player); }
+        if (step.CountsChanged) { MarkPlayerStats(player, PlayerStatStep.Sources); ChargePoolRefreshes.GetOrCreateValue(player).Pending = true; WakeCharges(player); }
         foreach (var change in session.Presentation(now, () => 1))
             Console.WriteLine($"[gateway] {remote} => charge buff {ChargeBuffs.Apply(change, player, type => ChargeArtVisual(player, type))}");
+        var brine = session.PresentBrine(now, () => 1);
+        if (brine.Changed)
+            Console.WriteLine($"[gateway] {remote} => charge buff {ChargeBuffs.ApplyBrine(brine.Count, brine.Remaining, player)}");
         return (null, step.CountsChanged);
     }
 

@@ -169,6 +169,9 @@ public static partial class Game
             // Special maxima mirror completed standard maxima, including explicit final replacements.
             foreach (var (stat, value) in ChargePanelStats.MirroredMaximums(Get))
                 if (stat is var key) stats[key] = value;
+            stats[Stat.VirtualMaximumBrineCharges] = Get(Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge) > 0
+                || Get(Stat.CurrentBrineCharges) > 0
+                ? Math.Max(0, Get(Stat.VirtualMaximumEnduranceCharges)) : 0;
             // Reap's Blood Charges: the count held, the maximum and the rows' gate (BloodChargePanelRows).
             foreach (var (stat, value) in BloodChargePanelRows(inputs.BloodChargesHeld, inputs.BloodChargesShown, Get, inputs.BloodChargeCapacityBonus))
                 if (stat is var key) stats[key] = value;

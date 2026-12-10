@@ -41,8 +41,22 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
     int pendingLife;
     int pendingSelfColdDamage;
     bool enduranceChargeLost;
+    int brineHeld;
+    double brineExpiresAt = double.NegativeInfinity;
+    double brineExpiryRate = 1;
+    int appliedBrine;
+    Charges.Shown brineShown;
 
     static readonly Charges.Limits Default = new(ChargePanelStats.BaseMaximumCharges, 0, Charges.BaseDurationMs);
+
+    /// <summary>Current Brine Charges held (independent of Endurance Charges; minimum is always 0).</summary>
+    public int BrineHeld => brineHeld;
+
+    /// <summary>When held Brine Charges expire (game clock seconds); −∞ when none are held.</summary>
+    public double BrineExpiresAt => brineExpiresAt;
+
+    /// <summary>Last presented Brine Charge buff state.</summary>
+    public Charges.Shown BrinePresented => brineShown;
 
     /// <summary>When a monster's hit last landed on the player (game clock seconds).</summary>
     public double LastHitAt { get; private set; } = double.NegativeInfinity;
@@ -84,7 +98,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         }
     }
 
-    bool Holds => State.Held(ChargeType.Endurance) > 0 || State.Held(ChargeType.Frenzy) > 0 || State.Held(ChargeType.Power) > 0;
+    bool Holds => State.Held(ChargeType.Endurance) > 0 || State.Held(ChargeType.Frenzy) > 0 || State.Held(ChargeType.Power) > 0 || brineHeld > 0;
 
     // With nothing held the ticker may have left the rate as it last was (TimesCharges): a gain rolled with these stats
     // is timed by their rate. Held charges keep the ticker's, as their deadlines always did.
@@ -115,6 +129,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         Record(Stat.KeystoneQuietMight);
         Record(Stat.KeystoneConduit);
         Record(Stat.EnduranceOnlyConduit);
+        Record(Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge);
         observed = seen;
     }
 
@@ -140,12 +155,15 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         Degeneration.Clear(clock?.Invoke() ?? (double.IsNaN(lastStep) ? 0 : lastStep));
         LastHitAt = double.NegativeInfinity;
         bool any = State.Clear();
+        bool hadBrine = brineHeld > 0;
+        brineHeld = 0;
+        brineExpiresAt = double.NegativeInfinity;
         Array.Clear(expected);
         Array.Clear(forcePresent);
         Array.Fill(holdPresentationUntil, double.NegativeInfinity);
         pendingSelfColdDamage = 0;
         enduranceChargeLost = false;
-        return any;
+        return any || hadBrine;
     }
 
     /// <summary>When a charge of the type was last lost (game clock seconds; −∞: never). Death is not a loss.</summary>
@@ -306,6 +324,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
             observed[ChargeGains.ToMaximumStat(type)] = stats(ChargeGains.ToMaximumStat(type));
         observed[Stat.KeystoneConduit] = stats(Stat.KeystoneConduit);
         observed[Stat.EnduranceOnlyConduit] = stats(Stat.EnduranceOnlyConduit);
+        observed[Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge] = stats(Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge);
         if (e is ChargeEvent.WhenHit) { LastHitAt = now; Degeneration.HitUntil = now + RecentlySeconds; }
         if (e is ChargeEvent.Hit { Critical: true }) Degeneration.CritUntil = now + RecentlySeconds;
         if (e is ChargeEvent.Set set)
@@ -314,6 +333,11 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
             {
                 State.Set(type, set.Count, now, limits[(int)type]);
                 expected[(int)type] = State.Held(type);   // the /charges command is not a loss
+            }
+            if (set.Type is null && set.Count == 0)
+            {
+                brineHeld = 0;
+                brineExpiresAt = double.NegativeInfinity;
             }
             log.Add(set.Type is { } t ? $"{Charges.Name(t)} charges set to {set.Count}" : "charges cleared");
             return;
@@ -364,6 +388,33 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         OnslaughtFromFrenzy?.Invoke(now, (double)perCharge * removable / 1000);
     }
 
+    void SyncBrineExpiryRate(double now)
+    {
+        if (State.ExpiryRate == brineExpiryRate) return;
+        if (brineHeld > 0)
+            brineExpiresAt = RecipientEffectTime.RetimedDeadline(brineExpiresAt, now, brineExpiryRate, State.ExpiryRate);
+        brineExpiryRate = State.ExpiryRate;
+    }
+
+    void ExpireBrine(double now, List<string> log)
+    {
+        if (brineHeld > 0 && now >= brineExpiresAt)
+        {
+            brineHeld = 0;
+            brineExpiresAt = double.NegativeInfinity;
+            log.Add("brine charges expired");
+        }
+    }
+
+    void ClampBrine(List<string> log)
+    {
+        int cap = Math.Max(0, limits[(int)ChargeType.Endurance].Maximum);
+        if (brineHeld <= cap) return;
+        brineHeld = cap;
+        if (cap == 0) brineExpiresAt = double.NegativeInfinity;
+        log.Add($"brine charges down to the maximum {cap}");
+    }
+
     void ExpireCharges(double now, List<string> log)
     {
         foreach (var type in State.Expire(now)) log.Add($"{Charges.Name(type)} charges expired");
@@ -372,9 +423,12 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
     StepResult Finish(double now, List<string> log, Random? rng = null)
     {
         SettleDegeneration(now);
+        SyncBrineExpiryRate(now);
         ExpireCharges(now, log);
+        ExpireBrine(now, log);
         foreach (var type in Charges.Types)
             if (State.Clamp(type, limits[(int)type])) log.Add($"{Charges.Name(type)} charges down to the maximum {limits[(int)type].Maximum}");
+        ClampBrine(log);
         Settle(now, rng ?? Random.Shared, log);
         bool changed = false;
         foreach (var type in Charges.Types)
@@ -382,6 +436,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
             int count = Effective(type);
             if (count != applied[(int)type]) { applied[(int)type] = count; changed = true; }
         }
+        if (brineHeld != appliedBrine) { appliedBrine = brineHeld; changed = true; }
         return new(changed, log);
     }
 
@@ -443,6 +498,40 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         {
             log.Add($"{gain.Source}: cannot gain {Charges.Name(gain.Type)} charges");
             return;
+        }
+        int brineChance = Observed(Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge);
+        if (gain.Type == ChargeType.Endurance && gain.Count > 0 && !Converted(ChargeType.Endurance) && brineChance > 0)
+        {
+            int brineGained = 0;
+            if (gain.ToMaximum)
+            {
+                if (ChargeGains.Rolls(brineChance, rng)) brineGained = gain.Count;
+            }
+            else
+            {
+                for (int i = 0; i < gain.Count; i++)
+                    if (ChargeGains.Rolls(brineChance, rng)) brineGained++;
+            }
+            if (brineGained > 0)
+            {
+                SyncBrineExpiryRate(now);
+                if (brineHeld > 0 && now >= brineExpiresAt) ExpireBrine(now, log);
+                var brineLimits = ChargeMaxima.LimitsOf(ChargeType.Endurance, Observed, State.Held(ChargeType.Endurance));
+                limits[(int)ChargeType.Endurance] = brineLimits;
+                if (brineLimits.Maximum > 0)
+                {
+                    int brineBefore = brineHeld;
+                    bool brineToMax = gain.ToMaximum || ChargeGains.Rolls(Observed(ChargeGains.ToMaximumStat(ChargeType.Endurance)), rng);
+                    brineHeld = brineToMax ? brineLimits.Maximum : Math.Min(brineLimits.Maximum, brineBefore + brineGained);
+                    brineExpiresAt = now + brineLimits.DurationMs / 1000.0 / State.ExpiryRate;
+                    brineExpiryRate = State.ExpiryRate;
+                    log.Add($"{gain.Source}: brine charges {brineBefore} -> {brineHeld}/{brineLimits.Maximum}" +
+                        (brineToMax ? " (to maximum)" : "") + $", {brineLimits.DurationMs / 1000.0:0.###} s");
+                }
+                int remaining = gain.ToMaximum ? 0 : gain.Count - brineGained;
+                if (remaining <= 0) return;
+                gain = gain with { Count = remaining };
+            }
         }
         int after = Math.Min(current.Maximum, State.Effective(gain.Type, current) + gain.Count);
         // The duration of charges counted per Frenzy Charge (frenzy_charge_duration_+%_per_frenzy_charge) uses the count
@@ -508,6 +597,50 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         return changes;
     }
 
+    /// <summary>Whether the Brine Charge buff on the client is out of date.</summary>
+    public bool BrinePresentationPending()
+    {
+        int count = brineHeld;
+        double expires = count > 0 ? brineExpiresAt : double.PositiveInfinity;
+        return (count != 0 || brineShown.Buff != 0)
+            && !(brineShown.Count == count && (count == 0 || brineShown.ExpiresAt == expires));
+    }
+
+    /// <summary>Updates and returns the Brine Charge buff presentation when its count or deadline changed.</summary>
+    public (bool Changed, int Count, double? Remaining) PresentBrine(double now, Func<ushort> nextBuff, bool resend = false)
+    {
+        int count = brineHeld;
+        double expires = count > 0 ? brineExpiresAt : double.PositiveInfinity;
+        if (!resend && brineShown.Count == count && (count == 0 || brineShown.ExpiresAt == expires))
+            return (false, count, null);
+        if (count == 0 && brineShown.Buff == 0)
+            return (false, 0, null);
+        ushort add = count > 0 ? nextBuff() : (ushort)0;
+        double? remaining = count > 0 ? Math.Max(0, expires - now) * State.ExpiryRate : null;
+        brineShown = new(count, expires, add);
+        return (true, count, remaining);
+    }
+
+    /// <summary>Brine Charges carried across an area change, or null when none are active.</summary>
+    public (int Held, double Remaining)? CarryBrine(double now)
+    {
+        SyncBrineExpiryRate(now);
+        return brineHeld > 0 && brineExpiresAt > now ? (brineHeld, (brineExpiresAt - now) * State.ExpiryRate) : null;
+    }
+
+    /// <summary>Restores Brine Charges carried from the previous area.</summary>
+    public void RestoreBrine(int held, double remaining, double now)
+    {
+        if (held <= 0 || remaining <= 0) return;
+        brineHeld = held;
+        brineExpiresAt = now + remaining / State.ExpiryRate;
+        brineExpiryRate = State.ExpiryRate;
+    }
+
     /// <summary>Forgets the buffs sent (a new player object has none).</summary>
-    public void ForgetShown() => Array.Clear(shown);
+    public void ForgetShown()
+    {
+        Array.Clear(shown);
+        brineShown = default;
+    }
 }

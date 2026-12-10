@@ -16,6 +16,7 @@ public static partial class Game
     // The charges an area change hands on, by the destination's ticket (Transfer): kept with the duration they had left.
     // A ticket nobody connects with (a failed load) is forgotten after a few minutes.
     public static readonly ConcurrentDictionary<uint, (DateTime At, List<Charges.Carried> Charges)> CarriedCharges = new();
+    public static readonly ConcurrentDictionary<uint, (DateTime At, int Held, double Remaining)> CarriedBrineCharges = new();
 
     public static ChargeSession ChargesOf(Player player) => ChargeSessions.GetValue(player, _ => new ChargeSession(player.PlayerChargeState,
         (type, at) => player.RecentEvents.Record(type switch
@@ -273,12 +274,17 @@ public static partial class Game
     // it); this one call is the rule. A dead player carries nothing (Resurrect in Town changes area while dead).
     public static void CarryCharges(Player player, uint ticket)
     {
-        List<Charges.Carried> carried;
-        if (player.PlayerLife == 0) ChargesOf(player).Die();
-        carried = ChargesOf(player).State.Carry(AreaTime(player));
+        var session = ChargesOf(player);
+        if (player.PlayerLife == 0) session.Die();
+        double now = AreaTime(player);
+        var carried = session.State.Carry(now);
         foreach (var (old, entry) in CarriedCharges)
             if (DateTime.UtcNow - entry.At > TimeSpan.FromMinutes(5)) CarriedCharges.TryRemove(old, out _);
         if (carried.Count > 0) CarriedCharges[ticket] = (DateTime.UtcNow, carried);
+        foreach (var (old, entry) in CarriedBrineCharges)
+            if (DateTime.UtcNow - entry.At > TimeSpan.FromMinutes(5)) CarriedBrineCharges.TryRemove(old, out _);
+        if (session.CarryBrine(now) is { } brine)
+            CarriedBrineCharges[ticket] = (DateTime.UtcNow, brine.Held, brine.Remaining);
     }
 
     // The character's stat sources with its charges (CharacterStatSources): Character.ot's per-charge stats, what the
@@ -356,6 +362,19 @@ public static partial class Game
             finalAdded[stat] = ActorScale.Saturate((long)finalAdded.GetValueOrDefault(stat) + value);
         foreach (var (stat, value) in ItemChargeCosts.Expand(Coefficient, StandardCount, _ => false))
             finalAdded[stat] = ActorScale.Saturate((long)finalAdded.GetValueOrDefault(stat) + value);
+        int brineHeld = Math.Clamp(session.BrineHeld, 0, Math.Max(0, limits[ChargeType.Endurance].Maximum));
+        stats[Stat.CurrentBrineCharges] = brineHeld;
+        if (brineHeld > 0)
+        {
+            long extraCold = (long)Coefficient(Stat.PhysicalDamagePctToAddAsColdPerBrineCharge) * brineHeld;
+            if (extraCold != 0)
+                finalAdded[Stat.PhysicalDamagePctToAddAsCold] = ActorScale.Saturate(
+                    (long)finalAdded.GetValueOrDefault(Stat.PhysicalDamagePctToAddAsCold) + extraCold);
+            long extraLightning = (long)Coefficient(Stat.PhysicalDamagePctToAddAsLightningPerBrineCharge) * brineHeld;
+            if (extraLightning != 0)
+                finalAdded[Stat.PhysicalDamagePctToAddAsLightning] = ActorScale.Saturate(
+                    (long)finalAdded.GetValueOrDefault(Stat.PhysicalDamagePctToAddAsLightning) + extraLightning);
+        }
         int poisonStacks;
         poisonStacks = player.IncomingAilments.PoisonStacks(AreaTime(player));
         foreach (var (stat, value) in IncomingAilmentEffects.Expand(Coefficient, poisonStacks))
@@ -613,6 +632,11 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} charges carried from the last area: " +
                     string.Join(", ", carried.Select(c => $"{c.Held} {Charges.Name(c.Type)} ({c.Remaining:0.0} s left)")));
             }
+        if (CarriedBrineCharges.TryRemove(player.Ticket, out var carriedBrine))
+        {
+            session.RestoreBrine(carriedBrine.Held, carriedBrine.Remaining, updates.Schedule.Now(player));
+            Console.WriteLine($"[gateway] {player.Connection.Remote} charges carried from the last area: {carriedBrine.Held} brine ({carriedBrine.Remaining:0.0} s left)");
+        }
         session.Woken = () => WakeCharges(player);
         WakeCharges(player);
     }
@@ -678,6 +702,7 @@ public static partial class Game
                 refresh.Pending = held && step.CountsChanged;
                 if (step.CountsChanged)
                 {
+                    MarkPlayerStats(player, PlayerStatStep.Sources);
                     player.Pools = PoolsFor(player, player.Pools.Level);
                     player.ApplyMovementSpeed();
                 }
@@ -696,8 +721,9 @@ public static partial class Game
             if (!PlayerUpdatesCurrent(player, updates)) return;
             if (countsChanged)
             {
-                await SendChargeStats(player,
-                    string.Join(", ", Charges.Types.Select(t => $"{session.Effective(t)} {Charges.Label(t, session.Converted(t))}")));
+                string summary = string.Join(", ", Charges.Types.Select(t => $"{session.Effective(t)} {Charges.Label(t, session.Converted(t))}"));
+                if (session.BrineHeld > 0) summary += $", {session.BrineHeld} brine";
+                await SendChargeStats(player, summary);
             }
         }
         catch (OperationCanceledException) when (updates.Stop.IsCancellationRequested) { }
