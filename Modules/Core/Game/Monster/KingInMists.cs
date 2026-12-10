@@ -1704,20 +1704,40 @@ public static class KingInMists
             }
             else if (which == 1)
             {
-                // CorruptedBloodDegen: red boiling-blood patches around the player, then an extra cast at the fetish.
+                var skill = GolemData.Skill(Game.SkillsFor(player), 5766, fetish.Level);
+                int variation = skill.Stats.GetValueOrDefault(Stat.GroundPhysFireArtVariation);
+                if (GroundKindOf("PhysFireLifeRecover", variation) is not { } blood) return;
+                double duration = skill.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
+                double radius = blood.ArtCells * (1 + skill.Stats.GetValueOrDefault(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100d);
+                // Use the scaled boss hit for the damage rate where the client's ground effect gives only its type.
+                int perMinute = Math.Max(1, (int)Math.Round((boss.Attack?.Damage.AverageTotal ?? 1) * 0.12 * 60));
+                var damage = new Dictionary<uint, int>
+                {
+                    [Stat.BasePhysicalDamageTakenPerMinute] = perMinute,
+                    [Stat.BaseFireDamageTakenPerMinute] = perMinute
+                };
                 for (int i = 0; i < 3; i++)
                 {
-                    var (bx, by) = player.Layout.Near((px + (i - 1) * 7, py + (i % 2 == 0 ? 5 : -5)));
-                    await SpawnEffect(bx, by,
-                        "Metadata/Effects/Spells/monsters_effects/League_Ritual/ritual_rune/blood_pool.ao", 1f);
+                    var at = player.Layout.Near((px + (i - 1) * 7, py + (i % 2 == 0 ? 5 : -5)));
+                    await PlaceHostileGround(player, fetishId, blood, damage, at, radius, duration);
                 }
             }
             else
             {
-                // SummonFrogSwamps: a Viscous Swamp under the player plus ExplosiveToad actors.
                 var (sx, sy) = player.Layout.Near((px, py));
-                await SpawnEffect(sx, sy,
-                    "Metadata/Effects/Spells/monsters_effects/League_Azmeri/monsters/PictFemaleStaff/swamp_pool.ao", 1f);
+                var skill = GolemData.Skill(Game.SkillsFor(player), 5767, fetish.Level);
+                int variation = skill.Stats.GetValueOrDefault(Stat.GroundTarArtVariation);
+                if (GroundKindOf("Tar", variation) is { } tar)
+                {
+                    var swamp = tar with { BuffRow = 2331 };
+                    double duration = skill.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
+                    double radius = swamp.ArtCells * (1 + skill.Stats.GetValueOrDefault(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100d);
+                    var stats = new Dictionary<uint, int>
+                    {
+                        [Stat.BaseMovementVelocityPlusPct] = skill.Stats.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct)
+                    };
+                    await PlaceHostileGround(player, fetishId, swamp, stats, (sx, sy), radius, duration);
+                }
                 await SummonAt(ExplosiveToad, 2, sx, sy);
             }
         }
