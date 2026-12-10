@@ -38,7 +38,7 @@ public static partial class Game
                 continue;
             }
             foreach (var o in at.DistinctBy(o => (o.X, o.Y)))
-                found.Add(new(npc, o.X, o.Y, o.Rotation, area, type, null, roomState: true));
+                found.Add(new(o.Z is float z && !float.IsNaN(z) ? npc with { Height = z } : npc, o.X, o.Y, o.Rotation, area, type, null, roomState: true));
         }
         return found;
     }
