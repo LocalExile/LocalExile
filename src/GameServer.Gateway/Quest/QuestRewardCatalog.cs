@@ -95,8 +95,12 @@ public sealed class QuestRewardCatalog
             if (rolls is null || choice.Level is < 1 or > 100 || choice.Rarity is not (0 or 1 or 2)
                 || !type.Components.Contains("Mods")) return null;
             var (sockets, links) = RewardSockets(type, choice.Level, items, Random.Shared);
-            return rolls.Roll(ItemCatalog.Create(type, sockets, links) with { ItemLevel = (byte)choice.Level },
-                (ItemRarity)choice.Rarity.Value, Random.Shared);
+            var rarity = (ItemRarity)choice.Rarity.Value;
+            var rolled = rolls.Roll(ItemCatalog.Create(type, sockets, links) with { ItemLevel = (byte)choice.Level },
+                rarity, Random.Shared);
+            // Retail rare quest rewards (e.g. Act 5 Return to Oriath rings, Act 6 Essence of Umbra helmets) are
+            // offered and claimed unidentified; magic quest rewards (flasks, tutorial chart, Sanctum relic) stay identified.
+            return rarity == ItemRarity.Rare ? rolled with { Identified = false } : rolled;
         }
         return ItemCatalog.Create(type) with { StackSize = (ushort)Math.Min(choice.Stack, ushort.MaxValue), ItemLevel = (byte)choice.Level };
     }
