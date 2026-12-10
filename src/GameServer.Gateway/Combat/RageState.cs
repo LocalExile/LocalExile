@@ -14,12 +14,19 @@ public sealed class RageState
         public double ActiveDrainFractionPerUnitPerSecond { get; init; }
         public int AdditionalLossPerMinute { get; init; }
 
+        static readonly string[] s_rageMaximumInputs = ["maximum_bonus", "half_maximum"];
+        static readonly string[] s_rageLossDelaySecondsInputs = ["loss_delay_ms", "recovery_pct"];
+        static readonly string[] s_rageLossPerSecondInputs = ["loss_rate_pct"];
+
         public int Maximum
         {
             get
             {
                 long maximum = Math.Clamp(30L + MaximumBonus, 0, int.MaxValue);
-                return (int)(HalfMaximum ? maximum / 2 : maximum);
+                int code = (int)(HalfMaximum ? maximum / 2 : maximum);
+                return !Quantities.HasOverrides ? code
+                    : (int)Math.Clamp(Quantities.OfDouble("rage_maximum", code, s_rageMaximumInputs,
+                        [MaximumBonus, HalfMaximum ? 1 : 0]), 0, int.MaxValue);
             }
         }
 
@@ -30,13 +37,24 @@ public sealed class RageState
             get
             {
                 long rate = 100L + LossDelayRecoveryPercent;
-                return rate > 0 ? Math.Max(0L, 2000L + LossDelayMilliseconds) / (10.0 * rate)
-                    : double.PositiveInfinity;
+                if (rate <= 0) return double.PositiveInfinity;
+                double code = Math.Max(0L, 2000L + LossDelayMilliseconds) / (10.0 * rate);
+                return !Quantities.HasOverrides ? code
+                    : Quantities.OfDouble("rage_loss_delay_seconds", code, s_rageLossDelaySecondsInputs,
+                        [LossDelayMilliseconds, LossDelayRecoveryPercent]);
             }
         }
 
         // rage_decay_speed_+% changes the loss rate. It is separate from recovery of the delay above.
-        public double LossPerSecond => 10 * Math.Max(0, 1 + LossRatePercent / 100.0);
+        public double LossPerSecond
+        {
+            get
+            {
+                double code = 10 * Math.Max(0, 1 + LossRatePercent / 100.0);
+                return !Quantities.HasOverrides ? code
+                    : Quantities.OfDouble("rage_loss_per_second", code, s_rageLossPerSecondInputs, [LossRatePercent]);
+            }
+        }
     }
 
     public readonly record struct Value(int Current, int Maximum, int Effective);
@@ -106,11 +124,15 @@ public sealed class RageState
         return (uint)Math.Min(maximumPool, whole);
     }
 
+    static readonly string[] s_rageEffectiveInputs = ["current", "effect_pct"];
+
     public Value Read(double now, Inputs inputs)
     {
         Advance(now, inputs);
-        int effective = (int)Math.Clamp(decimal.Truncate(current * Math.Max(0m, 100m + inputs.EffectPercent) / 100),
-            0, int.MaxValue);
+        int effective = (int)Math.Clamp(decimal.Truncate(current * Math.Max(0m, 100m + inputs.EffectPercent) / 100), 0, int.MaxValue);
+        if (Quantities.HasOverrides)
+            effective = (int)Math.Clamp(Quantities.Of("rage_effective", effective, s_rageEffectiveInputs,
+                [current, inputs.EffectPercent]), 0m, int.MaxValue);
         return new(current, inputs.Maximum, effective);
     }
 

@@ -99,15 +99,31 @@ public static partial class Game
     const ushort MineMinionType = 12;
     static ushort PlacedMinionType(bool mine) => mine ? MineMinionType : TrapMinionType;
 
+    static readonly string[] s_placedDurationSecondsInputs = ["base_seconds", "increased"];
+    static readonly string[] s_trapTriggerRadiusInputs = ["increased"];
+    static readonly string[] s_placedThrowSecondsInputs = ["base_seconds", "speed"];
+
     /// <summary>A trap's or mine's lifetime after landing: base_trap_duration (else 4 s) or base_mine_duration (else 5 s)
     /// with trap_duration_+% or mine_duration_+%.</summary>
-    public static double PlacedDurationSeconds(bool mine, Func<uint, int> get) =>
-        Math.Max(0, get(mine ? Stat.BaseMineDuration : Stat.BaseTrapDuration) is > 0 and var ms ? ms / 1000d : mine ? 5 : 4)
-            * Math.Max(.01, 1 + get(mine ? Stat.MineDurationPlusPct : Stat.TrapDurationPlusPct) / 100d);
+    public static double PlacedDurationSeconds(bool mine, Func<uint, int> get)
+    {
+        int ms = get(mine ? Stat.BaseMineDuration : Stat.BaseTrapDuration);
+        double baseSeconds = ms > 0 ? ms / 1000d : mine ? 5 : 4;
+        int increased = get(mine ? Stat.MineDurationPlusPct : Stat.TrapDurationPlusPct);
+        double code = Math.Max(0, baseSeconds) * Math.Max(.01, 1 + increased / 100d);
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("placed_duration_seconds", code, s_placedDurationSecondsInputs, [baseSeconds, increased]);
+    }
 
     /// <summary>How near an enemy sets a trap off (cells), with trap_trigger_radius_+%. The player's traps have used
     /// 10; Trap.ot and the stats name no base radius.</summary>
-    public static double TrapTriggerRadius(Func<uint, int> get) => 10 * Math.Max(0, 1 + get(Stat.TrapTriggerRadiusPlusPct) / 100d);
+    public static double TrapTriggerRadius(Func<uint, int> get)
+    {
+        int increased = get(Stat.TrapTriggerRadiusPlusPct);
+        double code = 10 * Math.Max(0, 1 + increased / 100d);
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("trap_trigger_radius", code, s_trapTriggerRadiusInputs, [increased]);
+    }
 
     /// <summary>The object's stats: one life, no mana, and which kind it is (Trap.ot's is_trap_object), with the
     /// flight it was thrown for.</summary>
@@ -304,7 +320,12 @@ public static partial class Game
     {
         double speed = Math.Max(0, 1 + PlacedThrowIncrease(get, mine, frenzyCharges, weaponSpeed) / 100d);
         foreach (uint stat in mine ? MineThrowFinal : TrapThrowFinal) speed *= Math.Max(0, 1 + get(stat) / 100d);
-        return (mine ? .3 : .5) / Math.Max(.01, speed);
+        double baseSeconds = mine ? .3 : .5;
+        if (Quantities.HasOverrides)
+            baseSeconds = Quantities.Constant(mine ? "mine_base_throw_seconds" : "trap_base_throw_seconds", baseSeconds);
+        double code = baseSeconds / Math.Max(.01, speed);
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("placed_throw_seconds", code, s_placedThrowSecondsInputs, [baseSeconds, speed]);
     }
 
     static double PlacedThrowActionSeconds(Player player, int effect, Func<uint, int> get, bool mine)

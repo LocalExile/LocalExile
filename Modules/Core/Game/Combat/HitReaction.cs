@@ -44,21 +44,34 @@ public static class HitReaction
         return damage * (physicalShare * inherent + (1 - physicalShare) * (inherent - .25)) * (melee ? 1 : .75);
     }
 
+    static readonly string[] s_stunChanceInputs = ["damage", "threshold", "reduction", "guaranteed"];
+    static readonly string[] s_monsterStunDurationSecondsInputs = ["base_seconds", "duration_increased", "final_duration_pct", "melee", "target_recovery"];
+
     public static double Chance(StunHit hit, double maxLife)
     {
         if (hit.Damage <= 0 || hit.Failed) return 0;
-        if (hit.Guaranteed) return 100;
         double reduction = hit.ThresholdReductionPct;
         if (reduction > 75) reduction = 75 + 25 * (reduction - 75) / (reduction - 50);
         double chance = 200 * hit.Damage / (maxLife * (1 - reduction / 100));
-        return chance <= 20 ? 0 : Math.Min(100, chance);
+        double code = hit.Guaranteed ? 100 : (chance <= 20 ? 0 : Math.Min(100, chance));
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("stun_chance", code, s_stunChanceInputs,
+                [hit.Damage, maxLife, hit.ThresholdReductionPct, hit.Guaranteed ? 1 : 0]);
     }
 
     // Character.ot's object_inherent_melee_hit_stun_duration_+%_final is 50.
-    static double Seconds(StunHit hit, SpawnedMonster m, double now) => (hit.BaseSeconds > 0 ? hit.BaseSeconds : BaseSeconds)
-        * Math.Max(0, 1 + (hit.DurationPct + (long)Game.IntimidateStunDuration(m, now)) / 100.0)
-        * Math.Max(0, 1 + hit.FinalDurationPct / 100.0)
-        * (hit.Melee ? 1.5 : 1) / Math.Max(.01, 1 + m.Mods.Effects[Stat.BaseStunRecoveryPlusPct] / 100.0);
+    static double Seconds(StunHit hit, SpawnedMonster m, double now)
+    {
+        long durationInc = hit.DurationPct + (long)Game.IntimidateStunDuration(m, now);
+        int targetRecovery = m.Mods.Effects[Stat.BaseStunRecoveryPlusPct];
+        double code = (hit.BaseSeconds > 0 ? hit.BaseSeconds : BaseSeconds)
+            * Math.Max(0, 1 + durationInc / 100.0)
+            * Math.Max(0, 1 + hit.FinalDurationPct / 100.0)
+            * (hit.Melee ? 1.5 : 1) / Math.Max(.01, 1 + targetRecovery / 100.0);
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("monster_stun_duration_seconds", code, s_monsterStunDurationSecondsInputs,
+                [hit.BaseSeconds, durationInc, hit.FinalDurationPct, hit.Melee ? 1 : 0, targetRecovery]);
+    }
 
     /// <summary>Rolls the stun; true when a new recovery started (<c>FlinchUntil</c>), to present. Call in the area's frame.</summary>
     public static bool CanStun(SpawnedMonster m, double now)

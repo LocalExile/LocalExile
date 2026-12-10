@@ -19,6 +19,10 @@ public static class UtilityFlasks
     public sealed record Utility(int BaseRow, ushort BuffRow, string BuffId, IReadOnlyList<(uint Stat, int Value)> Stats,
         double Seconds, int ChargesPerUse, int MaxCharges, ExtraBuff? Extra = null)
     {
+        /// <summary>Raw <c>Flasks.dat</c> RecoveryTime (tenths of a second), used when <c>utility_flask_base_seconds</c>
+        /// is dynamically overridden at runtime.</summary>
+        public int? RecoveryTime { get; init; }
+
         /// <summary>The charges as <see cref="Flasks"/> spends and refills them.</summary>
         public Flasks.Flask Charges => new(0, 0, Seconds, ChargesPerUse, MaxCharges);
 
@@ -254,6 +258,11 @@ public static class UtilityFlasks
 
     /// <summary>The utility flasks by BaseItemTypes row, from the client tables Flasks, BuffDefinitions, BuffTemplates,
     /// ComponentCharges and Stats: every one, whatever its stats do here (<see cref="SupportOf"/>).</summary>
+    static readonly string[] s_utilityFlaskBaseSecondsInputs = ["recovery_time"];
+    static readonly string[] s_utilityFlaskDurationSecondsInputs = ["base_sec", "local_dur", "char_dur", "quality", "local_more"];
+    static readonly string[] s_utilityFlaskOnslaughtEffectInputs = ["effect", "onslaught_pct"];
+    static readonly string[] s_utilityFlaskExpirySecondsInputs = ["started", "ends", "expiry_rate"];
+
     public static Dictionary<int, Utility> Load(string folder, IReadOnlyList<ItemCatalog.BaseType> rows, bool hardMode = false)
     {
         var result = new Dictionary<int, Utility>();
@@ -293,9 +302,11 @@ public static class UtilityFlasks
             bool grantsOnslaught = buff.Ints("GrantedFlags").Any(s => StatId(s) == OnslaughtFlag);
             // RecoveryTime is in tenths of a second, as for life flasks (Quicksilver Flask: 60, 6 s; Path of Building and
             // RePoE 3.29 agree). RecoveryTime2 is the HardMode duration (Quicksilver 20, 2 s).
+            int recoveryTime = f.Int(hardMode && !f.IsNull("RecoveryTime2") ? "RecoveryTime2" : "RecoveryTime");
+            double baseSeconds = recoveryTime / 10.0;
             result.TryAdd(b, new Utility(b, (ushort)bk, buff.Text("Id") ?? "", values,
-                f.Int(hardMode && !f.IsNull("RecoveryTime2") ? "RecoveryTime2" : "RecoveryTime") / 10.0,
-                use.PerUse, use.Max, grantsOnslaught ? onslaughtBuff : null));
+                baseSeconds,
+                use.PerUse, use.Max, grantsOnslaught ? onslaughtBuff : null) { RecoveryTime = recoveryTime });
         }
         return result;
     }
@@ -309,12 +320,24 @@ public static class UtilityFlasks
     public static (IReadOnlyList<Source> Stats, double Seconds) For(Utility u, Item flask,
         IReadOnlyDictionary<uint, int> local, Func<uint, int> character, int playerLevel = 1, double finalMultiplier = 1)
     {
+        bool hasOverrides = Quantities.HasOverrides;
         int Get(uint name) => local.GetValueOrDefault(name);
         double durationInc = PanelStats.FlaskDurationIncrease(character, playerLevel);
+        int localDur = Get(Stat.LocalFlaskDurationPlusPct);
+        int localMore = Get(Stat.LocalFlaskDurationPlusPctFinal);
+        double baseSec = u.Seconds;
+        if (hasOverrides)
+        {
+            double recoveryTime = u.RecoveryTime ?? (u.Seconds * 10.0);
+            baseSec = Quantities.OfDouble("utility_flask_base_seconds", baseSec, s_utilityFlaskBaseSecondsInputs, [recoveryTime]);
+        }
         // PoB Item.lua2421-2447 applies local duration/quality first; global FlaskDuration multiplies that result.
-        double seconds = u.Seconds * (100.0 + Get(Stat.LocalFlaskDurationPlusPct)) / 100.0
+        double seconds = Math.Max(0.1, baseSec * (100.0 + localDur) / 100.0
             * (100.0 + durationInc) / 100.0 * (100.0 + flask.Quality) / 100.0
-            * (100.0 + Get(Stat.LocalFlaskDurationPlusPctFinal)) / 100.0;
+            * (100.0 + localMore) / 100.0);
+        if (hasOverrides)
+            seconds = Quantities.OfDouble("utility_flask_duration_seconds", seconds, s_utilityFlaskDurationSecondsInputs,
+                [baseSec, localDur, durationInc, flask.Quality, localMore]);
         double effect = FlaskEffectScaling.Multiplier(character, playerLevel, Get(Stat.LocalFlaskEffectPlusPct),
             flask.Rarity == ItemRarity.Magic ? character(Stat.MagicUtilityFlaskEffectPlusPct) : 0, finalMultiplier);
         bool Applies(uint stat) => SupportOf(stat) != Support.Unsupported;
@@ -325,13 +348,17 @@ public static class UtilityFlasks
                     : Scale(s.Value, effect)))];
         // A flask's Onslaught scales with the flask's effect modifiers (wiki Silver Flask, Onslaught: since 3.20 Onslaught is
         // a buff and flask effect applies when a flask grants it), added to the character's increased Onslaught effect.
-        double onslaughtEffect = effect + character(Stat.OnslaughtEffectPlusPct) / 100.0;
+        int onslaughtPct = character(Stat.OnslaughtEffectPlusPct);
+        double onslaughtEffect = effect + onslaughtPct / 100.0;
+        if (hasOverrides)
+            onslaughtEffect = Quantities.OfDouble("utility_flask_onslaught_effect", onslaughtEffect, s_utilityFlaskOnslaughtEffectInputs,
+                [effect, onslaughtPct]);
         if ((u.Extra ?? (Get(Stat.GainOnslaughtDuringFlaskEffect) != 0 ? DefaultOnslaught : null)) is { } x)
             stats.AddRange(OnslaughtSources(x, onslaughtEffect));
         // The flask's "during effect" mods, scaled by increased effect too (poewiki, Quality: increased flask effect
         // improves "any of the mods that the flask has rolled"); flags stay as they are.
         stats.AddRange(DuringEffectSources(local, effect));
-        return (stats, Math.Max(0.1, seconds));
+        return (stats, seconds);
     }
 
     /// <summary>Cinderswallow Urn's "Enemies Ignited by you during Effect take X% increased Damage", as a running
@@ -708,7 +735,11 @@ public static class UtilityFlasks
             lock (_lock)
             {
                 effect.Activation = ++_activation;
-                effect.Ends = effect.Started + (effect.Ends - effect.Started) / expiryRate;
+                double ends = effect.Started + (effect.Ends - effect.Started) / expiryRate;
+                if (Quantities.HasOverrides)
+                    ends = Quantities.OfDouble("utility_flask_expiry_seconds", ends, s_utilityFlaskExpirySecondsInputs,
+                        [effect.Started, effect.Ends, expiryRate]);
+                effect.Ends = ends;
                 effect.ExpiryRate = expiryRate;
                 _latest[effect.ItemId] = effect.Activation;
                 if (tracksManaRestrictions)

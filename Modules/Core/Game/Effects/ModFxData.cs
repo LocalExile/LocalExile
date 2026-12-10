@@ -4,7 +4,7 @@ using GameServer.Storage;
 /// <summary>
 /// Data-driven mod rules loader: lets any mod (including pure data-only mods with zero C#) ship
 /// <c>fx_rules.json</c> (or <c>fx_rules/*.json</c>) defining custom <c>fx_rules</c>, <c>disable_rules</c>,
-/// <c>reads_as</c>, <c>effect_skills</c>, and <c>effect_buffs</c> entries.
+/// <c>reads_as</c>, <c>effect_skills</c>, <c>effect_buffs</c>, and <c>fx_quantities</c> entries.
 /// </summary>
 public static class ModFxData
 {
@@ -124,8 +124,8 @@ public static class ModFxData
     public static IDisposable LoadFile(string owner, string path, bool ownHandle = true) =>
         LoadJson(owner, File.ReadAllText(path), ownHandle);
 
-    /// <summary>Loads data-driven fx rules, disabled rule ids, <c>reads_as</c>, <c>effect_skills</c>, and
-    /// <c>effect_buffs</c> rows from JSON text. Disposing the returned handle removes every registered entry.</summary>
+    /// <summary>Loads data-driven fx rules, disabled rule ids, <c>reads_as</c>, <c>effect_skills</c>,
+    /// <c>effect_buffs</c>, and <c>fx_quantities</c> rows from JSON text. Disposing the returned handle removes every registered entry.</summary>
     public static IDisposable LoadJson(string owner, string json, bool ownHandle = true) =>
         LoadJson(owner, null, json, ownHandle);
 
@@ -141,6 +141,7 @@ public static class ModFxData
         var readsAs = new List<GameDataStore.FxReadsAsRow>();
         var effectSkills = new List<GameDataStore.EffectSkillRow>();
         var effectBuffs = new List<GameDataStore.EffectBuffRow>();
+        var quantities = new Dictionary<string, string>(StringComparer.Ordinal);
 
         if (root.TryGetProperty("rules", out var rulesEl) && rulesEl.ValueKind == JsonValueKind.Array)
             foreach (var r in rulesEl.EnumerateArray())
@@ -231,16 +232,51 @@ public static class ModFxData
                 { Console.WriteLine($"[rules] mod '{owner}' skipped invalid effect_buff entry: {ex.Message}"); }
             }
 
+        if (root.TryGetProperty("fx_quantities", out var fqEl) && fqEl.ValueKind == JsonValueKind.Object)
+            foreach (var prop in fqEl.EnumerateObject())
+            {
+                try
+                {
+                    if (string.IsNullOrWhiteSpace(prop.Name))
+                        throw new FormatException("fx_quantities key must be non-empty");
+                    if (prop.Value.ValueKind != JsonValueKind.String)
+                        throw new FormatException($"fx_quantities.{prop.Name} must be a string expression");
+                    string expr = prop.Value.GetString()!;
+                    if (!string.IsNullOrWhiteSpace(expr) && expr != "code")
+                        Formula.ValidateSyntax(expr, prop.Name);
+                    quantities[prop.Name] = expr;
+                }
+                catch (Exception ex) when (ex is FormatException or JsonException or ArgumentException)
+                { Console.WriteLine($"[rules] mod '{owner}' skipped invalid fx_quantities entry '{prop.Name}': {ex.Message}"); }
+            }
+
         IDisposable? overlay = null;
+        IDisposable? quantitiesHandle = null;
         if (rules.Count > 0 || disableRules.Count > 0 || readsAs.Count > 0 || effectSkills.Count > 0 || effectBuffs.Count > 0)
             overlay = EffectRules.ApplyOverlay(owner, rules, disableRules, register: null, rankOverride: rankOverride,
                 readsAs: readsAs, effectSkills: effectSkills, effectBuffs: effectBuffs);
+        try
+        {
+            if (quantities.Count > 0)
+                quantitiesHandle = Quantities.SetScoped(owner, quantities, ownHandle: false);
+        }
+        catch
+        {
+            overlay?.Dispose();
+            throw;
+        }
 
         Console.WriteLine($"[rules] mod '{owner}' loaded data overlay: {rules.Count} rule(s), {disableRules.Count} disabled, " +
-            $"{readsAs.Count} reads_as, {effectSkills.Count} effect_skill(s), {effectBuffs.Count} effect_buff(s)");
+            $"{readsAs.Count} reads_as, {effectSkills.Count} effect_skill(s), {effectBuffs.Count} effect_buff(s), {quantities.Count} fx_quantit{(quantities.Count == 1 ? "y" : "ies")}");
 
-        IDisposable result = overlay ?? NoopDisposable.Instance;
-        if (ownHandle && overlay is not null && !string.IsNullOrWhiteSpace(owner))
+        IDisposable result = (overlay, quantitiesHandle) switch
+        {
+            (not null, not null) => new CompositeDisposable([overlay, quantitiesHandle]),
+            (not null, null) => overlay,
+            (null, not null) => quantitiesHandle,
+            _ => NoopDisposable.Instance,
+        };
+        if (ownHandle && !ReferenceEquals(result, NoopDisposable.Instance) && !string.IsNullOrWhiteSpace(owner))
             GameEventOwners.Own(owner, result);
         return result;
     }

@@ -12,10 +12,17 @@ public static partial class Game
     /// <summary><c>impaled_debuff</c> (<c>BuffDefinitions</c> row 1217).</summary>
     public const ushort ImpaledBuffRow = 1217;
 
+    static readonly string[] s_tauntDurationSecondsInputs = ["base_seconds", "increased"];
+
     /// <summary>How long the player's taunts last: 3 s (wiki Taunt; the Basalt Flask's reminder text), raised by
     /// taunt_duration_+%.</summary>
-    public static double TauntSeconds(Func<uint, int> get) =>
-        FlaskGrounds.TauntSeconds * Math.Max(0, 1 + get(Stat.TauntDurationPlusPct) / 100.0);
+    public static double TauntSeconds(Func<uint, int> get)
+    {
+        int increased = get(Stat.TauntDurationPlusPct);
+        double code = FlaskGrounds.TauntSeconds * Math.Max(0, 1 + increased / 100.0);
+        return !Quantities.HasOverrides ? code
+            : Quantities.OfDouble("taunt_duration_seconds", code, s_tauntDurationSecondsInputs, [FlaskGrounds.TauntSeconds, increased]);
+    }
 
     /// <summary>Taunts the hostile living monsters within <paramref name="radius"/> cells of <paramref name="at"/> for
     /// <paramref name="seconds"/> (a warcry, a Basalt Flask); a new taunt replaces the player's old one on a monster (wiki
