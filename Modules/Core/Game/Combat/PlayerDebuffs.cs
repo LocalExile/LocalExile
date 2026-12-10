@@ -20,11 +20,27 @@ public static partial class Game
     const ushort TemporalChainsPlayerBuffRow = 69;
     const ushort VulnerabilityPlayerBuffRow = 79;
     const ushort SilencePlayerBuffRow = 275;
+    const ushort PacifyPlayerBuffRow = 2339;
     static readonly IReadOnlyDictionary<uint, int> SilencePlayerDebuffStats = new Dictionary<uint, int>
     {
         [Stat.SilenceCannotUseSpellsOrWarcries] = 1,
         [Stat.YouAreCursedWithSilence] = 1,
     };
+    static readonly HashSet<uint> ExtraCurseRecipientStats =
+    [
+        Stat.ActionSpeedMinusPct,
+        Stat.DoedreAuraDamagePlusPctFinal,
+        Stat.BasePhysicalDamageOverTimeTakenPlusPct,
+        Stat.CriticalStrikeChancePlusPct,
+        Stat.BaseCriticalStrikeMultiplierPlus,
+        Stat.BaseSelfCriticalStrikeMultiplierMinusPct,
+        Stat.BaseDamageTakenPlusPct,
+        Stat.DegenEffectPlusPct,
+        Stat.SelfElementalStatusDurationMinusPct,
+        Stat.SilenceCannotUseSpellsOrWarcries,
+        Stat.CannotCastSpells,
+        Stat.CannotUseWarcries,
+    ];
 
     /// <summary>One debuff on the player: its 0x1c1 instance, row, the object it came from, its stats, when it ends
     /// (connection clock seconds; infinity while held) and its holder (null for a timed one).</summary>
@@ -166,6 +182,33 @@ public static partial class Game
         Stats.Name(key) is { } name
         && (name.StartsWith("you_are_cursed_", StringComparison.Ordinal) || name.StartsWith("cursed_by_", StringComparison.Ordinal));
 
+    static bool IsAllowedPlayerCurseStat(ushort row, uint key)
+    {
+        if (key == Stat.BaseDealNoDamage) return row == PacifyPlayerBuffRow;
+        if (CurseRecipientStats.Contains(key) || ExtraCurseRecipientStats.Contains(key) || IsCurseFlagStat(key))
+            return true;
+        if (BuffRows.Of(row) is { GrantedStats: { Count: > 0 } granted })
+            for (int i = 0; i < granted.Count; i++)
+                if (granted[i] == key) return true;
+        return false;
+    }
+
+    // Raw curse skill stat sets include caster-side implicit stats such as base_deal_no_damage (because the curse
+    // cast itself deals no hit damage), skill duration, and base radius. Strip non-recipient stats so being cursed
+    // (for example by Temporal Chains) never zeroes the player's own outgoing damage or mutates their skill stats.
+    static IReadOnlyDictionary<uint, int> SanitizePlayerCurseStats(ushort row, IReadOnlyDictionary<uint, int> stats)
+    {
+        if (stats.Count == 0) return stats;
+        bool clean = true;
+        foreach (var pair in stats)
+            if (!IsAllowedPlayerCurseStat(row, pair.Key)) { clean = false; break; }
+        if (clean) return stats;
+        var filtered = new Dictionary<uint, int>(stats.Count);
+        foreach (var (key, value) in stats)
+            if (IsAllowedPlayerCurseStat(row, key)) filtered[key] = value;
+        return filtered;
+    }
+
     static bool PlayerUnaffectedByCurse(Player player, Func<uint, int> get, ushort row)
     {
         if (get(Stat.UnaffectedByCurses) != 0 || get(Stat.VirtualUnaffectedByCurses) != 0
@@ -300,6 +343,7 @@ public static partial class Game
             return;
         bool curse = PlayerCurseRows.TryGetValue(row, out var definition);
         bool isCurse = curse || row == SilencePlayerBuffRow;
+        if (isCurse) stats = SanitizePlayerCurseStats(row, stats);
         if (allowLinkRedirect && isCurse && holder is null && LinkedCurseRedirectTarget(player, now) is { } linkCaster)
         {
             await ApplyPlayerDebuff(linkCaster, row, caster, stats, seconds, holder: null, endsOnDeath,
@@ -888,6 +932,7 @@ public static partial class Game
                 bool unaffected = isCurse && PlayerUnaffectedByCurse(player, sources.GetValueOrDefault, debuff.Row);
                 foreach (var (name, value) in debuff.Stats)
                 {
+                    if (isCurse && name == Stat.BaseDealNoDamage && debuff.Row != PacifyPlayerBuffRow) continue;
                     if (unaffected && !IsCurseFlagStat(name)) continue;
                     if (isCurse && protectElementalResistance && value < 0 && name is Stat.BaseResistAllElementsPct
                         or Stat.BaseFireDamageResistancePct or Stat.BaseColdDamageResistancePct or Stat.BaseLightningDamageResistancePct)
