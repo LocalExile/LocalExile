@@ -413,7 +413,7 @@ public static class CurrencyEffects
             "add_map_alt_quality" => targetType is not null && items.AlternateQualityOf(currency) is byte qualityType
                 ? Chisel(target, targetType, qualityType) : null,
             "add_jewellery_quality" => targetType is not null && items.AlternateQualityOf(currency) is byte catalystType
-                ? Catalyst(target, targetType, catalystType, items.Mods) : null,
+                ? Catalyst(target, targetType, catalystType, items.Mods, random) : null,
             "add_random_jewellery_quality" => targetType is not null && target.Corrupted && !target.Mirrored
                 ? RandomJewelleryQuality(target, targetType, items.JewelleryCatalystTypes, random) : null,
             "add_armour_quality" => ArmourerScrap(target, random),
@@ -495,21 +495,20 @@ public static class CurrencyEffects
     // The signature compiled mods call, from before mods.
     public static Item? Catalyst(Item item, ItemCatalog.BaseType type, byte qualityType) => Catalyst(item, type, qualityType, null);
 
-    /// <summary>Any jewellery Catalyst (CurrencyItems Action add_jewellery_quality): adds 5% quality to normal,
-    /// 2% to magic, and 1% to rare/unique rings, amulets and belts, up to 20%. Switching to a different catalyst type
-    /// replaces the old quality type and starts from the new gain. Refused on corrupted/mirrored/non-jewellery items,
-    /// or when already at 20% of the same catalyst type.</summary>
-    public static Item? Catalyst(Item item, ItemCatalog.BaseType type, byte qualityType, ModCatalog? mods = null)
+    // The signature compiled mods call, from before the item-level gain.
+    public static Item? Catalyst(Item item, ItemCatalog.BaseType type, byte qualityType, ModCatalog? mods) =>
+        Catalyst(item, type, qualityType, mods, Random.Shared);
+
+    /// <summary>Any jewellery Catalyst (CurrencyItems Action add_jewellery_quality): adds quality to a ring, amulet or
+    /// belt by item level, as the other quality currencies since 3.25 (poewiki's Quality "Amount" table; 1% on a
+    /// unique), up to 20%. Switching to a different catalyst type replaces the old quality type and starts from the new
+    /// gain. Refused on corrupted/mirrored/non-jewellery items, or when already at 20% of the same catalyst type.</summary>
+    public static Item? Catalyst(Item item, ItemCatalog.BaseType type, byte qualityType, ModCatalog? mods, Random random)
     {
         bool lockedByCorruption = mods is null ? item.Corrupted : ItemModStats.IsLockedByCorruption(item, mods);
         if (!IsJewellery(type) || !item.Components.Contains("Mods") || lockedByCorruption || item.Mirrored) return null;
         if (item.AlternateQualityType == qualityType && item.Quality >= MaximumQuality) return null;
-        int gain = item.Rarity switch
-        {
-            ItemRarity.Normal => 5,
-            ItemRarity.Magic => 2,
-            _ => 1,
-        };
+        int gain = QualityGain(item, random);
         int start = item.AlternateQualityType == qualityType ? item.Quality : 0;
         return item with
         {
