@@ -94,9 +94,10 @@ public static class BreachTables
     public const double RemoveAfter = 5.0;
 
     /// <summary>How far out the wave reaches at the full ring (cells): retail 3.30 captures' furthest members stood 300
-    /// (201228) and 315 (153705) cells from the hand [capture]; 320 fits the latter's medians. Those players' atlas radius
-    /// passives are unknown, so the spawn code scales it down linearly with a smaller ring (2/3 at the smallest) and never
-    /// past it (ESTIMATED).</summary>
+    /// (201228) and 315 (153705) cells from the hand [capture]; 320 fits the latter's medians. That is well beyond the
+    /// drawn ring (<see cref="BreachRulesets.FullRadius"/>), as in both captures: the ring catches up. Those players'
+    /// atlas radius passives are unknown, so the spawn code scales it down linearly with a smaller ring (2/3 at the
+    /// smallest) and never past it (ESTIMATED).</summary>
     public const double WaveReach = 320;
 
     /// <summary>The ring of ground the wave spawns on <paramref name="age"/> seconds after the touch (cells from the hand),
