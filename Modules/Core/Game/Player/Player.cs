@@ -759,7 +759,7 @@ public static partial class Game
         }
         ConsumeCombatRush(player, skillId, supported, AreaTime(player));
         if (upfront && !triggered) TryLoseFrenzyChargeOnTravelSkillUse(player, supported.Effect, playerStats);
-        if (!triggered && cost > 0 && player.PlayerLife > 0
+        if (upfront && cost > 0 && player.PlayerLife > 0
             && playerStats.GetValueOrDefault(Stat.SelfPhysicalDamageOnSkillUsePctManaCost) is int scoldPct and > 0)
         {
             int physical = (int)Math.Clamp((long)cost * scoldPct / 100, 0, int.MaxValue);
