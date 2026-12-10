@@ -629,7 +629,8 @@ public static partial class Game
     static void ShowShatterLocked(Player player, (int X, int Y) at, double now)
     {
         // rig.ao names no default animation: Animated bit 3 starts its only clip ("explode", 3 s).
-        if (TakeExplosionArt(player, now)) ShowReservationArtLocked(player, at, ShatterArt, 1f, 3.0, animatedFlags: 8);
+        if (player.Connection.Connected && TakeExplosionArt(player, now))
+            ShowReservationArtLocked(player, at, ShatterArt, 1f, 3.0, animatedFlags: 8);
     }
 
     // Herald of Ash's on-kill explosion: the worn skin's herald_of_ash_impact (MiscAnimatedArtVariations by
@@ -666,17 +667,15 @@ public static partial class Game
     static void ShowReservationArtLocked(Player player, (int X, int Y) at, string art, float scale, double seconds,
         byte animatedFlags = 0)
     {
+        var area = player.Area;
+        var instance = player.Instance;
+        int epoch = player.ProjectileEpoch;
         uint obj = player.TakeObjectId();
         player.Minions.OutputQueue.Add(new(InstanceEntities.CreateObject(obj, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
             new EffectObject(at.X, at.Y, art) { Flags0 = EffectObject.FixedRotation, Scale = scale, AnimatedFlags = animatedFlags }.Blob()),
             $"0x02bb create effect 0x{obj:x} {art} at ({at.X}, {at.Y}), scale {scale:0.###}", WorldId: obj, CreatesObject: true));
         player.Minions.OutputQueue.Add(new(InstanceProtocol.EnterWakeZone(obj), null, WorldId: obj));
-        int epoch = player.ProjectileEpoch;
-        SendAfter(player, seconds, async () =>
-        {
-            if (player.Closed || player.LeavingArea || player.ProjectileEpoch != epoch) return;
-            await SendWorldRemoval(player, obj, null);
-        });
+        RemoveSharedEffectAfter(player, area, instance, epoch, obj, seconds);
     }
 
     static void AddChilledGroundLocked(Player player, (int X, int Y) at, double until, int radius, string artPath)
