@@ -1045,7 +1045,7 @@ public static partial class Game
             ownedEnergyShield: energyShield,
             damagedLife: wireLife,
             ownedInitialDeath: pools.Fatal,
-            ownedLooks: reflection ? Looks(player, ItemsOf(player)) : SummonLooks(fighter),
+            ownedLooks: reflection ? Looks(player, ItemsOf(player)) : SummonLooks(player, fighter),
             ownedBaseData: baseData,
             ownedAdmission: () => (replacement is null || SummonReplacementCurrentLocked(player, replacement))
                 && (animated?.GuardianGear is not { } guardian || AnimatedGuardianGearCurrentLocked(player, guardian))

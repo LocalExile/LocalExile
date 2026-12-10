@@ -1269,6 +1269,7 @@ public static partial class Game
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == use.SkillId);
         string? effectId = SkillsFor(player).EffectId(gem.Effect);
         bool vaalAscension = effectId is "VaalAbsolution" or "VaalDomination";
+        bool corpseRaise = CorpseRaiseEffect(effectId);
         if (m.OwnerId is not null && (m.OwnerId != player.Id
             || !vaalAscension && (!IsOfferingEffect(effectId)
                 || LivingOfferingZombie(player, m, PlayerStat(player, Stat.RaisedZombiesAreUsableAsCorpsesWhenAlive) > 0) is null)))
@@ -1542,6 +1543,8 @@ public static partial class Game
                     return DetonateDeadCorpseInReachLocked(player, use.SkillId, gem.Effect,
                         player.Walk.Position(t), m.Walk.Position(t), use.TargetId, t);
                 }
+                : corpseRaise ? () => TryPlanSummonCorpse(player, use.SkillId, gem.Effect,
+                    m.Walk.Position(ProjectileWorldTime(player)), use.TargetId, out _)
                 : illusoryWarp ? () =>
                 {
                     double t = ProjectileWorldTime(player);
@@ -1560,6 +1563,7 @@ public static partial class Game
             else if (ambush) await SendPlayerMana(player, "Ambush: skill refused, cost back");
             else if (ravenous) await SendPlayerMana(player, "Ravenous: skill refused, cost back");
             else if (detonateDead) await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} (no corpse, nothing paid)");
+            else if (corpseRaise) await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} (no corpse, nothing paid)");
             else if (illusoryWarp) await SendPlayerMana(player, "Illusory Warp: skill refused, cost back");
             return;
         }
@@ -3422,14 +3426,26 @@ public static partial class Game
             bool isMonster = false;
             int heldEffect = player.LockstepSkill.Held
                 ? GemSkillEffects(player).FirstOrDefault(g => g.Id == player.LockstepSkill.Skill).Effect : -1;
+            bool heldCorpseRaise = CorpseRaiseEffect(SkillsFor(player).EffectId(heldEffect));
             var animated = AnimatedCastDefinition(player, heldEffect);
             if (animated is not null && AnimatedGroundTargetHidden(player, targetId)) return;
-            bool keepTarget = animated is null && player.LockstepSkill.KeepObjectTarget;
+            bool keepTarget = animated is null && !heldCorpseRaise && player.LockstepSkill.KeepObjectTarget;
             if (player.Area.Monsters.TryGetValue(targetId, out var monster))
             {
-                if (monster.Dead || monster.Life == 0) return;
+                if (monster.Dead || monster.Life == 0)
+                {
+                    if (!heldCorpseRaise
+                        || !monster.Hostile || monster.CorpseConsumed || monster.Ailments.Shattered
+                        || !CorpseTypeAllowsUse(monster, minionSkill: true))
+                        return;
+                    keepTarget = true;
+                    isMonster = true;
+                }
+                else if (!heldCorpseRaise)
+                {
+                    isMonster = true;
+                }
                 aim = monster.Walk.Position(at);
-                isMonster = true;
             }
             else if (targetId == player.Id)
                 aim = player.Walk.Position(at);
