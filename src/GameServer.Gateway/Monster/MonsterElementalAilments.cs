@@ -612,9 +612,13 @@ public sealed class MonsterElementalAilments
     }
 
     /// <summary>Keep a permanent aura at its current magnitude while its source covers the target.</summary>
-    public bool KeepPermanentAura(Kind kind, ulong source, double now, Func<uint, int> attacker, Func<uint, int> target)
+    public bool KeepPermanentAura(Kind kind, ulong source, double now, Func<uint, int> attacker, Func<uint, int> target) =>
+        KeepPermanentAura(kind, source, now, attacker, target, stated: null, rules: default);
+
+    public bool KeepPermanentAura(Kind kind, ulong source, double now, Func<uint, int> attacker, Func<uint, int> target,
+        int? stated, ShockRules rules = default)
     {
-        double magnitude = Grace || Immune(kind, target) ? 0 : BaseWithoutDamage(kind, attacker, target);
+        double magnitude = Grace || Immune(kind, target) ? 0 : BaseWithoutDamage(kind, attacker, target, stated, rules);
         for (int i = 0; i < effects.Count; i++)
         {
             var effect = effects[i];
@@ -624,7 +628,7 @@ public sealed class MonsterElementalAilments
             break;
         }
         return magnitude > 0 && Apply(new(kind, now, double.PositiveInfinity, magnitude) { AuraSource = source },
-            attacker, target) is not null;
+            attacker, target, new(rules, default)) is not null;
     }
 
     /// <summary>The ground owns its expiry. Its ailment only applies while it still covers the target.</summary>
