@@ -31,6 +31,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Decay, Contagion, Essence Drain, damage auras and the ground from Caustic Arrow, Cold Snap, Creeping Frost, Vortex,
   Flame Dash and Desecrate. Damaging Toxic Rain pods, Plague Bearer infection, Corrupting Fever stacks, Bane,
   Soulrend and Pestilent Strike also participate.
+- Faminebind deals nearby chaos damage while equipped, without applying a monster display buff.
 - Decay applies from supported hits and deals chaos damage over time for eight seconds. Repeated hits refresh it.
 - Innervate grants timed global added lightning damage when a supported hit kills a shocked enemy.
 - The Sentinel's shield modifier doubles hits from compatible triggered socketed skills. Triple damage takes precedence.

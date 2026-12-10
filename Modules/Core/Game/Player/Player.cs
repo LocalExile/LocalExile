@@ -146,6 +146,7 @@ public static partial class Game
         player.Connection.PlayerSent = true;
         if (InTown(player)) ClearCountedCharges(player);
         ReconcileDeathAura(player);
+        ReconcileFaminebind(player);
         if (player.Layout.Hash == StashCatalog.MenagerieHub && !player.Character.LeagueQuestFlags.Contains(Quests.League.VisitedMenagerie))
             await SetLeagueQuestFlags(player, [Quests.League.VisitedMenagerie]);
         await Send(player, [], "0x01c1 passive buffs (entering the area)", atGate: () => ForbiddenPassives.PassiveBuffPresentation(player));
