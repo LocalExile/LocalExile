@@ -21,6 +21,8 @@ public static partial class Game
         LoadGuardianItemAuraRadii();
         LoadAnimatedGuardianPanelSlots();
         LoadSpectreChildrenData();
+        LoadSpectreConstructs();
+        LoadSpectrePassiveAuras();
         LoadVaalAnimatedWeaponPool();
     }
 
@@ -1144,6 +1146,8 @@ public static partial class Game
                     monster.DamageImmune = true;
                 if (definition.Id == "RaiseZombieAltY" && fighter.Abilities.FirstOrDefault(a => a.Effect == 7133) is { } fall)
                     GolemReserveLocked(player, fighter, fall, 0, null, aim, AreaTime(player));
+                if (!pools.Fatal && replacement is { Old.Definition.Kind: "Absolution" } && definition.Family == "VaalAbsolution")
+                    BeginAscendedAbsolutionEmergeLocked(player, fighter, committed);
                 player.Minions.StatRevision++; MarkPlayerStats(player, PlayerStatStep.Golems);
                 if (!pools.Fatal)
                 {
@@ -1214,6 +1218,7 @@ public static partial class Game
         if (fighter.Definition.Kind == "Spectre")
         {
             ClearTurtleBoonLocked(player, fighter);
+            ClearSpectreSpecialAuras(player, fighter);
             ClearSpectreTimedPayloadsLocked(player, fighter);
             ClearMinionSoulEaterLocked(player, fighter);
             foreach (var child in player.Summons.Fighters.Values.Where(child => child.Monster.SummonerId == fighter.Id).ToArray())

@@ -1178,7 +1178,7 @@ public static partial class Game
     static (double Pride, int Flesh) PhysicalEnemyAuraTaken(SpawnedMonster monster, double now, bool hit)
     {
         // Keep fixed scalar modifiers that a caller set independently of a player aura.
-        double pride = double.IsNaN(monster.PrideSince) ? monster.PridePhysicalMore : 0;
+        double pride = SpectrePrideTaken(monster, now, double.IsNaN(monster.PrideSince) ? monster.PridePhysicalMore : 0);
         int flesh = hit && monster.FleshFrom is null ? monster.TakenFromPlayer.Physical : 0;
         if (!PhysicalEnemyAuras.TryGetValue(monster, out var sources)) return (pride, flesh);
 

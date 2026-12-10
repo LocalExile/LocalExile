@@ -530,7 +530,7 @@ public static partial class Game
     /// <summary>The area of effect modifier a hit's shock spreads by (SkillArea.Modifier): the player's panel total
     /// skill_area_of_effect_+% (which holds the player's base form, so that is left out, as AreaPlayerStats does) and the
     /// skill's own stats.</summary>
-    internal static uint AilmentThresholdOf(SpawnedMonster monster)
+    public static uint AilmentThresholdOf(SpawnedMonster monster)
     {
         uint baseLife = monster.MaxLifeWithoutParty ?? monster.MaxLife;
         double scale = MonsterAilmentThresholdScaling;

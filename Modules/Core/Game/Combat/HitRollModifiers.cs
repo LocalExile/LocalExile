@@ -56,7 +56,8 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
             ExtraChaos100Chance = Read(Stat.PctChanceToGain100PctNonChaosDamageToAddAsChaosDamage),
             FireExtraRolls = Read(Stat.ExtraDamageRollsWithFireDamageIfHaveBlockedAttackRecently),
             ColdExtraRolls = Read(Stat.ExtraDamageRollsWithColdDamageIfHaveSuppressedSpellDamageRecently),
-            LightningExtraRolls = Read(Stat.ExtraDamageRollsWithLightningDamageIfHaveBlockedSpellRecently),
+            LightningExtraRolls = Math.Max(Read(Stat.ExtraDamageRollsWithLightningDamage),
+                Read(Stat.ExtraDamageRollsWithLightningDamageIfHaveBlockedSpellRecently)),
             ElementalExtraRolls = Read(Stat.ElementalDamageAdditionalRollsLuckyShocked) != 0 && Read(Stat.IsShocked) != 0 ? 1 : 0,
             NonCritLightningLucky = Read(Stat.ExtraDamageRollsWithLightningDamageOnNonCriticalHits) != 0,
         };

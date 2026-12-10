@@ -5,6 +5,7 @@ public static partial class Game
 {
     const int AscendedAbsolutionPrimary = 11996, AscendedAbsolutionZanaPrimary = 12000;
     const int AscendedAbsolutionBlast = 10307, AscendedAbsolutionDelayedBlast = 10674;
+    const int AscendedAbsolutionEmerge = 7457;
     const int AscendedDominanceSlam = 7453, AscendedDominanceCelestialSlam = 7454;
 
     static bool AscendedAbsolutionCascade(int effect) => effect is 11997 or 12001;
@@ -12,6 +13,23 @@ public static partial class Game
 
     static bool AscendedSentinelTrigger(int effect) =>
         effect is AscendedAbsolutionBlast or AscendedAbsolutionDelayedBlast || AscendedDominanceTeleport(effect);
+
+    static void BeginAscendedAbsolutionEmergeLocked(Player player, GolemState.Golem sentinel, double now)
+    {
+        if (sentinel.Abilities.FirstOrDefault(a => a.Effect == AscendedAbsolutionEmerge) is not { } slam) return;
+        // emerge_vaal_01 lasts 1.733 s in the rig, with its slam event at 0.185 s in the .ao.
+        var monster = sentinel.Monster;
+        var at = monster.Walk.Position(now);
+        const double emergeSeconds = 1.733;
+        monster.BusyUntil = now + emergeSeconds;
+        EmergeStartsLocked(player, monster, emergeSeconds);
+        double contact = now + .185;
+        sentinel.Pulses.Add(new(slam, at, contact, 1, Follows: true, Once: true) { Next = contact });
+        if (Emerges.SkillId is ushort emerge)
+            player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionStartedNow(sentinel.Id, at.X, at.Y, at.X, at.Y,
+                emerge, monster.NextSequence(), 0x0800, sentinel.Id), "Ascended Absolution emergence",
+                sentinel.Id, monster, WorldId: sentinel.Id));
+    }
 
     static bool ReleaseAscendedSentinelAttack(Player player, GolemState.Golem sentinel, GolemState.Action action,
         (int X, int Y) origin, double now)

@@ -197,6 +197,8 @@ public static partial class Game
         { SkitterStepLocked(player, g, here, owner, now); return; }
         if (g.Definition.Kind == "HolyRelic")
         { GolemFollowLocked(player, g, owner, now); return; }
+        if (g.Definition.Kind == "Spectre" && TryReserveSpectrePrideLocked(player, g, here, now)) return;
+        if (g.Definition.Kind == "Spectre" && TryReserveSpectreOverchargeLocked(player, g, here, now)) return;
         if (g.Definition.Kind == "Spectre" && !HasSpectreAura(g, now)
             && g.Abilities.FirstOrDefault(a => SpectreAuraFamily(a.Effect) is not null && GolemReady(g, a, now)) is { } aura)
         {
@@ -312,7 +314,7 @@ public static partial class Game
     static bool GolemUsable(GolemState.Golem g, GolemState.Ability a) =>
         g.Definition.Kind == "Phantasm" ? a.Effect is 9427 or 9428
         : g.Definition.Kind == "Absolution" ? a.Effect is 11994 or 11995
-        : g.Definition.Kind == "VaalAbsolution" ? a.Effect != AscendedAbsolutionDelayedBlast
+        : g.Definition.Kind == "VaalAbsolution" ? a.Effect is not (AscendedAbsolutionDelayedBlast or AscendedAbsolutionEmerge)
         : g.Definition.Kind == "VaalDomination" ? a.Effect is not (AscendedDominanceSlam or AscendedDominanceCelestialSlam)
         : g.Definition.Kind == "AnimatedGuardian" ? a.Effect == (g.Definition.Id == "AnimateGuardianAltX" ? 9638 : 406)
         : g.Definition.Kind == "Zombie" ? g.Definition.Id switch
@@ -743,6 +745,8 @@ public static partial class Game
             return;
         }
         if (a.Effect is 9927 or 9928) HolyRelicRegenerationLocked(player, g, a, now);
+        if (ActivateSpectrePrideLocked(player, g, a, now)) return;
+        if (ActivateSpectreOverchargeLocked(player, g, a, now)) return;
         if (ActivateNativeMinionAuraLocked(player, g, a, now)) return;
         if (a.Effect == 10801)
         {

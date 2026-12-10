@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using System.Text.Json;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
@@ -15,6 +16,8 @@ public sealed class Spot(uint id, int x, int y)
     public int Raising;
     public bool Upgrade;
     public double NextFire;
+    internal bool? CounterOverride;
+    internal SeismicCascade? Seismic;
     /// <summary>Registered GrantedEffects skill ids (0x4100+, disjoint from monster kit 0x4000..0x401f) indexed by Empowering tier 0..3.</summary>
     public ushort[] SkillIds = [];
     /// <summary>Parent EmptyAction* skill id for combo-cast towers (Fireball 1..3, Freezebolt), played via 0x01cd before 0x01ce triggered child.</summary>
@@ -34,6 +37,16 @@ public readonly record struct SpotView(uint Id, int X, int Y, int Row, int Raisi
 
 /// <summary>One active Meteor Tower burning ground zone created by the Burning Ground ring anoint.</summary>
 public readonly record struct BurningGroundZone(int X, int Y, double Until, int Dps, double NextTick);
+
+internal sealed record SeismicCascade(int Count, double Interval, double Start, double Range, int Damage, double StunSeconds, string Source)
+{
+    public int Fired { get; set; }
+}
+
+internal sealed record ShockGroundPatch(uint Id, (int X, int Y) Position, double Until, bool AffectsLightning, int BaseMagnitude, Func<uint, int> Attacker)
+{
+    public HashSet<uint> Targets { get; } = [];
+}
 
 public enum Phase { Ready, Building, Running, Won, Lost }
 
@@ -72,6 +85,7 @@ public sealed class Defence(uint pump, (int X, int Y) cell, float rotation, byte
     public readonly Dictionary<uint, int> PetrifyHitsLeft = [];
     /// <summary>Active Meteor Tower Burning Ground zones.</summary>
     public readonly List<BurningGroundZone> BurningGrounds = [];
+    internal readonly List<ShockGroundPatch> ShockGrounds = [];
     /// <summary>Monsters enhanced by Empowering/Imbuing/Smothering towers under Scarab of Invigoration (Buff 2462).</summary>
     public readonly HashSet<uint> EnhancedMonsters = [];
     public readonly Dictionary<uint, ushort> InvigoratedBuffInstances = [];
@@ -142,6 +156,7 @@ public sealed class SavedSpot
     public ushort[] TriggeredSkillIds = [];
     public bool Upgrade;
     public double NextFire;
+    public bool? CounterOverride;
     public List<uint> Minions = [];
 }
 
@@ -398,10 +413,19 @@ public sealed class BlightEncounter
 
     static bool Framed(Player player) => player.Area.Owned && player.Connection.WorldOutput.Started;
 
-    static async Task Shared(Player player, Func<Player, Task> send)
+    internal static async Task Shared(Player player, Func<Player, Task> send)
     {
-        if (Framed(player)) { await send(player); return; }
-        foreach (var member in Members(player)) await send(member);
+        if (Framed(player))
+        {
+            try { await send(player); }
+            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
+            return;
+        }
+        foreach (var member in Members(player))
+        {
+            try { await send(member); }
+            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
+        }
     }
 
     static Task Update(Player player, uint id, Func<byte[]> make, string log) => Shared(player, member => SendWorldRecord(member, id, make(), log));
@@ -551,6 +575,7 @@ public sealed class BlightEncounter
                 var spot = new Spot(p.Id, p.X, p.Y)
                 {
                     Row = p.Row, Raising = p.Raising, Upgrade = p.Upgrade, NextFire = p.NextFire,
+                    CounterOverride = p.CounterOverride,
                     SkillIds = p.SkillIds ?? [], EmptyActionSkillId = p.EmptyActionSkillId, TriggeredSkillIds = p.TriggeredSkillIds ?? [],
                 };
                 if (p.Minions is { Count: > 0 }) spot.Minions.AddRange(p.Minions);
@@ -594,6 +619,7 @@ public sealed class BlightEncounter
                             Id = s.Id, X = s.X, Y = s.Y, Row = s.Row, Raising = s.Raising,
                             SkillIds = [.. s.SkillIds], EmptyActionSkillId = s.EmptyActionSkillId, TriggeredSkillIds = [.. s.TriggeredSkillIds],
                             Upgrade = s.Upgrade, NextFire = s.NextFire, Minions = [.. s.Minions],
+                            CounterOverride = s.CounterOverride,
                         })],
                         LaneNext = new(d.LaneNext), LaneSpawned = new(d.LaneSpawned), LaneEncounterTypes = new(d.LaneEncounterTypes),
                         LaneRewards = new(d.LaneRewards), BossLanes = [.. d.BossLanes], BossOnlyLanes = [.. d.BossOnlyLanes],
@@ -1179,6 +1205,10 @@ public sealed class BlightEncounter
         if (d.Plan is not { } plan) return;
         var rng = AreaRng(player);
         var stats = AreaStats(player);
+        int playerDamageTaken = stats.GetValueOrDefault(Stat.MapBlightMonstersDamageTakenFromPlayerSourcesPlusPctFinal);
+        if (playerDamageTaken == 0 && stats.GetValueOrDefault(Stat.AtlasKeystoneCassiasPride) > 0) playerDamageTaken = -75;
+        MonsterModSet? laneDamage = playerDamageTaken == 0 ? null : new([], [], new MonsterModEffects(
+            new Dictionary<uint, int> { [Stat.BlightMonstersDamageTakenFromPlayerSourcesPlusPctFinal] = playerDamageTaken }));
         double spawnRateFactor = Math.Max(0.25, 1.0 + stats.GetValueOrDefault(Stat.MapBlightEncounterSpawnRatePlusPct) / 100.0);
         // If a Blighted/Blight-ravaged timer has elapsed (300s - Teal Oil), stop spawning new wave monsters.
         bool timedOut = d.EncounterDuration > 0 && now >= d.StartedAt + Frames(BuildFrames) + d.EncounterDuration;
@@ -1214,7 +1244,8 @@ public sealed class BlightEncounter
                 ? m => m with { StateMachine = m.StateMachine?.Set("blight_boss", 1) }
                 : null;
             uint id = await SpawnMonster(player, variety, d.Level, rarity, end.X, end.Y,
-                log: rarity == MonsterRarity.Unique, alone: false, instanceOwned: true, ownedMaximumLife: ownedLife, shape: bossShape);
+                log: rarity == MonsterRarity.Unique, alone: false, extraMods: laneDamage, instanceOwned: true,
+                ownedMaximumLife: ownedLife, shape: bossShape);
             if (id == 0) continue;
             lock (d)
             {
@@ -1381,8 +1412,7 @@ public sealed class BlightEncounter
 
     // ---- Kills, Damage Scaling & Drops -------------------------------------------------------------------------------------------
 
-    /// <summary>GameEvents.OutgoingDamage: applies Cassia's Pride (-75% player damage vs Blight monsters) and
-    /// Sturdy Construction (+12% + small nodes increased damage taken by Blight monsters). O(1) no-op outside Blight.</summary>
+    /// <summary>GameEvents.OutgoingDamage: applies Sturdy Construction's increased damage taken to lane monsters.</summary>
     public DamagePacket OnOutgoingDamage(Player player, IReadOnlyDictionary<uint, int> playerStats, SpawnedMonster target, DamagePacket rolled)
     {
         if (Of(player) is not { } run) return rolled;
@@ -1394,14 +1424,8 @@ public sealed class BlightEncounter
         if (!isBlightMonster) return rolled;
 
         var stats = AreaStats(player);
-        double factor = 1.0;
-        int cassiasPride = stats.GetValueOrDefault(Stat.MapBlightMonstersDamageTakenFromPlayerSourcesPlusPctFinal);
-        // Atlas Keystone Cassia's Pride (PassiveSkills 4794) grants atlas_keystone_cassias_pride = 1 -> -75% player damage.
-        if (cassiasPride == 0 && stats.GetValueOrDefault(Stat.AtlasKeystoneCassiasPride) > 0) cassiasPride = -75;
-        if (cassiasPride != 0) factor *= Math.Max(0.05, 1.0 + cassiasPride / 100.0);
         int sturdyTakePct = stats.GetValueOrDefault(Stat.MapBlightMonstersTakePlusPctDamage);
-        if (sturdyTakePct != 0) factor *= Math.Max(0.1, 1.0 + sturdyTakePct / 100.0);
-        return Math.Abs(factor - 1.0) < 1e-6 ? rolled : rolled.Scale(factor);
+        return sturdyTakePct == 0 ? rolled : rolled.Scale(Math.Max(0.1, 1.0 + sturdyTakePct / 100.0));
     }
 
     /// <summary>GameEvents.Drops: scales Blight monster drops (Atlas IIQ + Scarab of Invigoration), banks drops for
@@ -1540,6 +1564,8 @@ public sealed class BlightEncounter
 
         int percent = 100 + stats.GetValueOrDefault(Stat.MapBlightTowerCostPlusPct);
         long cost = (long)wanted.Cost * Math.Max(0, percent) / 100 * (stats.GetValueOrDefault(Stat.MapBlightTowerCostDoubled) > 0 ? 2 : 1);
+        uint counterStat = BlightTowers.CounterOverrideStat(wanted.Id);
+        bool counterOverride = counterStat != 0 && global::Game.CharacterPlayerStats(player).GetValueOrDefault(counterStat) > 0;
         uint oldId;
         SpotView built;
         Spot upgradedSpot;
@@ -1553,6 +1579,8 @@ public sealed class BlightEncounter
             d.Spots.Remove(oldId);
             spot.Upgrade = spot.Row > 0;
             spot.Row = (int)row;
+            spot.Seismic = null;
+            spot.CounterOverride = counterOverride;
             spot.Raising = spot.Upgrade ? RaiseSteps : 1;
             spot.SkillIds = [];
             spot.EmptyActionSkillId = 0;

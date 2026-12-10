@@ -148,6 +148,11 @@ public static partial class Game
                     + t.Curses[Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf]) / 100d : 1;
             offense = offense.Scale(ailmentFactor * conditional * Math.Max(0, crit));
         }
+        if (m.BlightTowerDamageMore is double towerMore)
+        {
+            if (t.Effects[Stat.IsBlightChaosMonster] > 0) towerMore *= 0.01;
+            if (towerMore != 1) offense = offense.Scale(towerMore);
+        }
         var rolled = default(HitRollModifiers).Against(t, now).ApplyDamageMultiplier(offense.Roll(random), random);
         if (!blocked && !a.Spell && !a.Secondary)
             TryConsumeHallowingFlameLocked(player, t, ref rolled, now, isMinion: true);
@@ -192,7 +197,7 @@ public static partial class Game
         uint shieldBefore = feedingFrenzy ? MonsterEnergyShieldOf(t).Current : 0;
         if (ApplyMonsterHitCoreLocked(player, t, damage, rampageSource: null, playerStats: null, allyAt: at,
             cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale,
-            critical: critical, breakdown: mitigated) is not { } hit) return null;
+            critical: critical, breakdown: mitigated, playerSource: m.BlightTowerDamageMore is null) is not { } hit) return null;
         HitLandedLocked(player, t, critical, a.Spell, supported?.Stats, CombatActors.Minion, at: now, damage: mitigated,
             monsterId: targetId, enemyWasFullLife: targetWasFullLife);
         bool knockedBack = false;

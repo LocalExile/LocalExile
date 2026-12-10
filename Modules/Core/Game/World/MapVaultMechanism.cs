@@ -808,7 +808,9 @@ public static class MapVaultMechanism
         var drops = DropsFor(player);
         var league = LeagueFor(player);
         var rules = league.Rules;
-        string cardArea = MapRunOf(player)?.Area.DivinationCardArea ?? areaId;
+        var mapRun = MapRunOf(player);
+        string cardArea = mapRun?.Area.DivinationCardArea ?? areaId;
+        string? secondaryCardArea = mapRun?.Area.SecondaryDivinationCardArea;
         var context = DropContext.Container(areaId: areaId, leagueId: league.Id, hardMode: league.HardMode);
 
         var rolled = new List<ItemDrops.Drop>();
@@ -816,11 +818,11 @@ public static class MapVaultMechanism
         rolled.AddRange(drops.Roll(level, MonsterRarity.Rare, rng, increasedRarity: areaIir, quantityMultiplier: pileQty,
             rarityMultiplier: rules.EquipmentRarityMultiplier, mapTier: mapTier, mods: mapMods, areaId: cardArea, scarabQuantity: MapScarabQuantity(mapMods),
             characterLevel: charLevel, areaLevel: level, weights: null, context: context, equipmentLevelBonus: 0,
-            categoryMultipliers: scale.Categories));
+            secondaryCardArea: secondaryCardArea, categoryMultipliers: scale.Categories));
         rolled.AddRange(drops.Roll(level, MonsterRarity.Magic, rng, increasedRarity: areaIir, quantityMultiplier: pileQty,
             rarityMultiplier: rules.EquipmentRarityMultiplier, mapTier: mapTier, mods: mapMods, areaId: cardArea, scarabQuantity: MapScarabQuantity(mapMods),
             characterLevel: charLevel, areaLevel: level, weights: null, context: context, equipmentLevelBonus: 0,
-            categoryMultipliers: scale.Categories));
+            secondaryCardArea: secondaryCardArea, categoryMultipliers: scale.Categories));
         if (level >= PileMapMinLevel.Value && RollMapDropForKill(player, level, MonsterRarity.Rare, mapTier, rng, chanceFactor: 1.0) is { } mapDrop)
             rolled.Add(mapDrop);
         if (drops.Gold(level, MonsterRarity.Rare, rng, multiplier: PileGoldMultiplier.Value * rules.GoldMultiplier * SystemSettings.Default.GoldDropMultiplier,
