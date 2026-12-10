@@ -316,6 +316,9 @@ The nine Abyss inputs retain independent pit plans and reward claims through rel
 extra pits, pack size, guaranteed Spires, Depths entrances, Consorts and non-final pits' Abyssal Crystals. Depths has
 a return to the parent instance and uses the existing generated Lich areas, matched to its monster family. The removed
 non-Lich Depths areas cannot generate in this client. The new inputs reuse the captured crack/pit lifecycle.
+An area's Abyss also takes the pit stats of the Atlas passives and Eagon's mission map (`AbyssEncounter.AdditionalPits`):
+fixed extra pits, the 15% Surpassing chance per Additional Pit Chance node, the 2- and 3-pit chances (Sustained Horde)
+and Trail of Destruction's lucky roll. Another Abyss in an area that has one adds two pits instead (poewiki "Abyss").
 Extra-pit placement, rare-monster distribution and crystal reward count are local models; the base encounter's
 recorded capture evidence does not establish retail parity for them.
 

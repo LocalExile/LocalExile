@@ -224,7 +224,9 @@ public sealed partial class AbyssEncounter
             if (!state.Bodies.Any(b => b.Elite && b.Id == id)) state.EliteIds.TryRemove(id, out _);
     }
 
-    public static int PitCount(IReadOnlyDictionary<uint, int> stats, bool natural)
+    public static int PitCount(IReadOnlyDictionary<uint, int> stats, bool natural) => PitCount(stats, natural, null);
+
+    public static int PitCount(IReadOnlyDictionary<uint, int> stats, bool natural, Random? rng)
     {
         if (stats.GetValueOrDefault(Stat.MapDisableBreachAbyss) > 0 || stats.GetValueOrDefault(Stat.AtlasKeystoneNoExtraContent) > 0
             || (stats.GetValueOrDefault(Stat.MapDisableLeagues) & (1 << AbyssTables.LeagueRow)) != 0) return 0;
@@ -232,7 +234,31 @@ public sealed partial class AbyssEncounter
         natural |= stats.GetValueOrDefault(Stat.MapContainsAbyssDepths) > 0;
         int count = natural ? 1 + 2 * extra : extra > 0 ? 2 * extra - 1 : 0;
         if (count == 1 && stats.GetValueOrDefault(Stat.MapAbyssesCanSpawnCrystals) > 0) count = 2;
+        if (count > 0 && rng is not null) count += AdditionalPits(stats, rng);
         return Math.Min(21, count);
+    }
+
+    /// <summary>
+    /// The pits an Abyss gains from its pit stats (poewiki "Abyss", Atlas passives): <c>map_abyss_num_additional_pits</c>
+    /// (Eagon's mission map), <c>map_abyss_%_chance_for_1_additional_pit_with_overflow</c> (15% each on atlas_abyss_4183,
+    /// 4186, 4188; a Surpassing chance: every full 100% is one pit, the rest a chance of one more), the 2- and 3-pit
+    /// chances (Sustained Horde 20%, Eagon 50%) and <c>map_abyss_lucky_pit_count</c> (Trail of Destruction: the count is
+    /// rolled twice, the higher kept). Draws nothing without a chance stat, so an area without them keeps its encounter.
+    /// </summary>
+    public static int AdditionalPits(IReadOnlyDictionary<uint, int> stats, Random rng)
+    {
+        int S(uint stat) => Math.Max(0, stats.GetValueOrDefault(stat));
+        int Roll()
+        {
+            int pits = S(Stat.MapAbyssNumAdditionalPits);
+            if (S(Stat.MapAbyssPctChanceFor1AdditionalPitWithOverflow) is > 0 and var surpassing)
+                pits += surpassing / 100 + (rng.Next(100) < surpassing % 100 ? 1 : 0);
+            if (S(Stat.MapAbyssPctChanceFor2AdditionalPits) is > 0 and var two && rng.Next(100) < two) pits += 2;
+            if (S(Stat.MapAbyssPctChanceFor3AdditionalPits) is > 0 and var three && rng.Next(100) < three) pits += 3;
+            return pits;
+        }
+        int count = Roll();
+        return S(Stat.MapAbyssLuckyPitCount) > 0 ? Math.Max(count, Roll()) : count;
     }
 
     static bool Current(Player player) => player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;
@@ -317,7 +343,7 @@ public sealed partial class AbyssEncounter
         if (AllOf(player).Count > 0) return null;
         var stats = AreaLeagueStats(player);
         int wanted = PitCount(stats, Rolled(stats, layout.Id, rng, ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES")),
-            LeagueFor(player).HardMode));
+            LeagueFor(player).HardMode), rng);
         if (wanted == 0) return null;
         // Only lattice points the arrival walks to: an arm behind a wall would never be reached.
         var arrival = AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, (layout.SpawnX, layout.SpawnY));
