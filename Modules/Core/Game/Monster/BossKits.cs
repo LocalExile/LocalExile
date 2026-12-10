@@ -1011,6 +1011,11 @@ public static class BossKits
                     new Dictionary<uint, int> { [Stat.BaseChaosDamageTakenPerMinute] = damage }, sandstormRadius, duration / 1000d),
             };
         }
+        if (effect == MinotaurSlamEffect)
+        {
+            double radius = AreaRadius(catalog, effect, level) ?? SkillArea.Radius(23, Get, spell: false);
+            return attack with { AreaRadius = radius, AreaHitsAllPlayers = true, Projectile = null, Stationary = true };
+        }
         if (effectId == "PhoenixFirebomb" || effectId == "ExileDarkPact" && Get(Stat.SkeletalChainsNoMinionsTargetsSelf) != 0)
         {
             int fallback = 14 + (effectId == "ExileDarkPact" ? Get(Stat.SkeletalChainsNoMinionsRadiusPlus) : 0);
