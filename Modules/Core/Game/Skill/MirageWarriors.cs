@@ -704,8 +704,8 @@ public static partial class Game
             var weapon = HandWeapon(player, w.Hand);
             var local = weapon.LocalSources;
             var criticalRoll = w.AttackCritical ?? CaptureSkillCriticalRoll(player, skillId);
-            // The warcry that summoned the warrior exerts this attack. It never consumes a player exertion.
-            double factor = w.DamageFactor * OverexertionDamageMore(skillStats, warcries: 1);
+            // Vaal doubles have no summoning warcry and cannot inherit an exertion from General's Cry.
+            double factor = w.VaalDouble ? w.DamageFactor : w.DamageFactor * OverexertionDamageMore(skillStats, warcries: 1);
             if (IsBoneshatter(gem.Effect))
             {
                 using var mutation = ProjectileMutation(player, advance: false);

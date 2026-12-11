@@ -583,11 +583,13 @@ public static partial class Game
             }
             if (overlay.RetainedAttack is null && context.StrikeIndex == 0 && IsDirectedFissure(state.EffectId) && state.AreaAction is { } fissureAction)
             {
+                if (state.EffectId == VaalVolcanicFissureEffect
+                    && (context.TriggeredCurrent is not null || state.PaidVaal is not { Executed: true })) return false;
                 var source = CaptureExertedAreaAttack(player, skillId, state.AdmittedGem, state.Hand, state.Weapon, state.OffCritical,
                     state.DamageMore, state.DamageMore, "fissure", state.CryExerted == true, state.OtherWarcries, state.RallyingDamage, state.CriticalRoll);
                 ScheduleSnakingFissureLocked(player, skillId, gem, source, state.From, state.To, now, fissureAction,
                     context.Sequence, context.Repeat, state.RadiusMore * state.ChargeRadius, state.CriticalRoll,
-                    state.Ruthless, state.CryExerted == true, state.SeismicExerted, state.RallyingDamage);
+                    state.Ruthless, state.CryExerted == true, state.SeismicExerted, state.RallyingDamage, state.PaidVaal);
                 return false;
             }
             if (overlay.RetainedAttack is null && context.StrikeIndex == 0 && state.EffectId == VaalEarthquakeEffect)

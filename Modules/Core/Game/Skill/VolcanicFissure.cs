@@ -75,7 +75,7 @@ public static partial class Game
             },
             released: () =>
             {
-                if (mirage is null && profile.EndArea is { Radius: > 0 } eruption)
+                if (!arrived && mirage is null && profile.EndArea is { Radius: > 0 } eruption)
                     TriggerEarthshatterSpikesLocked(player, end, eruption.Radius, ProjectileWorldTime(player));
             });
     }
