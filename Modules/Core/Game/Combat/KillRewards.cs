@@ -232,7 +232,7 @@ public static partial class Game
         var lootStats = PlayerStatValues(player);
         var league = LeagueFor(player);
         var balance = league.Rules;
-        var modded = GameEvents.RunDrops(player, ModMonster(m, at));
+        var modded = GameEvents.RunDrops(player, ModMonster(m, at), m.Mods.AffixCount);
         int areaLevel = LabyrinthDay.AreaLevel(player.Layout.Id, player.Seed) is > 0 and var al ? al : m.Level;
         var loot = LootModifiersOf(player, m, areaLevel, at);
         int iir = loot.MonsterIncreasedRarityPct;
@@ -303,7 +303,7 @@ public static partial class Game
             double dropPenalty = loot.CurrencyAndCardPenalty;
             var killContext = DropContext.MonsterKill(m.Rarity, isBoss, m.Variety?.Id,
                 areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
-            var catMults = CategoryMultipliersFor(m, mapMods, loot);
+            var catMults = CategoryMultipliersFor(mapMods, loot);
             // Party bonus multiplies regular monster drops (Currency +100%/player, armour/jewellery/gems +23%/player, Uniques +50%/player in total; cards stay solo) — NEVER Map drops.
             drops.AddRange(DropsFor(player).Roll(
                 m.Level, m.Rarity, rng, iir,

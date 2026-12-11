@@ -217,6 +217,9 @@ public sealed class DropRoll(Player player, MonsterInfo monster)
     /// <summary>What died.</summary>
     public MonsterInfo Monster { get; } = monster;
 
+    /// <summary>The defeated monster's affix count when supplied by the kill pipeline.</summary>
+    public int? MonsterAffixCount { get; internal init; }
+
     /// <summary>Scales how many items drop (1: the server's own).</summary>
     public double Quantity { get; set; } = 1;
 

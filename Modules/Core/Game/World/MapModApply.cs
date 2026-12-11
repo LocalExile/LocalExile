@@ -372,7 +372,7 @@ public static partial class Game
     /// sums T17 scaled + unscaled More Currency/Scarabs into one MORE bucket, folds Maven Chisel &amp; Faridun Wish
     /// final multipliers, wires Atlas Scarab notables (Significant Troves, Amplified Artefacts, Remarkable Relics),
     /// and carries retail 3.26–3.29 Party Currency (+100%/player) and Unique (+50%/player) scaling.</summary>
-    static DropCategoryMultipliers CategoryMultipliersFor(SpawnedMonster monster, MapMods? mods, in LootModifiers loot)
+    static DropCategoryMultipliers CategoryMultipliersFor(MapMods? mods, in LootModifiers loot)
     {
         double currencyMore = 1.0, scarabMore = 1.0, cardMore = 1.0, cardInc = 1.0, scarabExp = 1.0;
         if (mods is not null)
@@ -384,14 +384,8 @@ public static partial class Game
 
             int scarabUber = mods.Get(Stat.MapScarabDropChancePlusPctFinalFromUberMod)
                 + mods.Get(Stat.MapUnscaledScarabDropChancePlusPctFinalFromUberMod);
-            double scarabMonsterInc = 1.0;
-            if (monster.Rarity == MonsterRarity.Unique)
-                scarabMonsterInc += Math.Max(0, mods.Get(Stat.MapUniqueMonsterScarabDropsPlusPct)) / 100.0;
-            else if (monster.Rarity == MonsterRarity.Rare)
-                scarabMonsterInc += Math.Max(0, mods.Get(Stat.MapRareMonsterScarabDropsPlusPctPerModifier)) * monster.Mods.AffixCount / 100.0;
             scarabMore = Math.Max(0, 100 + scarabUber) / 100.0
-                * Math.Max(0, 100 + mods.Get(Stat.MapScarabDropChancePlusPctFinalFromFaridunWish)) / 100.0
-                * scarabMonsterInc;
+                * Math.Max(0, 100 + mods.Get(Stat.MapScarabDropChancePlusPctFinalFromFaridunWish)) / 100.0;
 
             cardInc = Math.Max(0, 100 + mods.Get(Stat.MapDivinationCardDropChancePlusPct)) / 100.0;
             cardMore = Math.Max(0, 100 + mods.Get(Stat.MapDivinationCardDropChancePlusPctFinalFromQuality)) / 100.0

@@ -499,13 +499,12 @@ public static class AtlasKeystoneMechanics
 
         // 1. Scarab drop quantity scaling for Unique and Rare monsters.
         if (drop.Monster.Rarity == MonsterRarity.Unique && mods.Get(Stat.MapUniqueMonsterScarabDropsPlusPct) is int uniqScarab and not 0)
-            drop.Weights.Scarabs *= Math.Max(0, 100 + uniqScarab) / 100.0;
+            drop.Weights.Scarabs *= Math.Max(0, 100L + uniqScarab) / 100.0;
         else if (drop.Monster.Rarity == MonsterRarity.Rare && mods.Get(Stat.MapRareMonsterScarabDropsPlusPctPerModifier) is int perMod and not 0)
         {
-            int modCount = 0;
-            if (drop.Monster.ObjectId != 0 && player.Area?.Monsters.TryGetValue(drop.Monster.ObjectId, out var spawned) == true)
-                foreach (var _ in spawned.Mods.Affixes) modCount++;
-            drop.Weights.Scarabs *= Math.Max(0, 100L + (long)perMod * Math.Max(1, modCount)) / 100.0;
+            int modCount = drop.MonsterAffixCount ?? (drop.Monster.ObjectId != 0
+                && player.Area?.Monsters.TryGetValue(drop.Monster.ObjectId, out var spawned) == true ? spawned.Mods.AffixCount : 0);
+            drop.Weights.Scarabs *= Math.Max(0, 100L + (long)perMod * modCount) / 100.0;
         }
 
         // 2. Remarkable Relics: scarabs_more_likely_less_common_types.
