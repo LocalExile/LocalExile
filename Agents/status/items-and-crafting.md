@@ -163,8 +163,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   2026-12-08: 5 sold to Nessa); the offer shows one "A random Scarab" per scarab and the scarab is drawn on accept
   (live 2026-12-09).
   Docs: [13](../docs/protocol/13-items.md), "Veiled Scarab".
-- **Ancient Orb** (not checked live). Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch
-  rerolls".
+- **Ancient Orb** (item level outcomes live 2026-12-11; quality, sockets and links are kept, which retail rerolls).
+  Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
 - **Orb of Chance** (local rule): upgrades Normal bases into chanceable Uniques weighted by `ItemDrops.UniqueWeight`
   (excludes Synthesised/Fractured/encounter-only/Replica/Foulborn/corrupted/mirrored; refuses Eldritch implicits).
   Docs: [13](../docs/protocol/13-items.md), "Orb of Chance", [admission](../docs/re/chance-coe.md).

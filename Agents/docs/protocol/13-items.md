@@ -1471,9 +1471,15 @@ item overrides remain open. No extracted-data changes are required.
 
 ### Ancient Orb, chisels and the Eldritch rerolls (2026-11-05; local rules)
 
-- **Ancient Orb** reforges an uncorrupted unique piece of equipment as another unique of its item class and inventory
-  size, by the uniques' drop weights, keeping item level, quality, sockets and links; no corrupted or Replica results
-  (`UniqueCatalog.Reforge`).
+- **Ancient Orb** reforges an uncorrupted unique piece of equipment (not a jewel, flask or map, poewiki: since 3.20) as
+  another unique of its item class and inventory size, never one of the same name (3.29), by the uniques' drop weights
+  (estimates); no corrupted or Replica results (`UniqueCatalog.Reforge`). A unique is a result only up to the item's
+  level, counted as at least 40 (poewiki: an item level 2 tower shield rolls only Lycosidae, Trolltimber Spire and
+  Titucius' Span). **Gap:** retail keeps only the item level (poewiki): quality becomes 0, and sockets and links are
+  rolled again, added sockets possibly already linked (a player's retail report, 2026-12-11); the defence roll is
+  rerolled too (poewiki).
+  The server keeps quality, sockets and links, and offers only uniques that can hold the sockets, so no socketed gem
+  is lost.
 - **Cartographer's Chisel** and Maven's Chisel reach the map-quality effect through their `CurrencyItems.Action`
   (`add_map_alt_quality`): 20% of the map's AlternateQualityTypes row (`CurrencyEffects.Chisel`/`TryAction`).
 - **Eldritch Chaos and Eldritch Exalted Orbs** reroll or add to a rare's explicits as Chaos/Exalted do, only on an

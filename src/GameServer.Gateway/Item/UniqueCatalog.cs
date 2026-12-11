@@ -539,19 +539,26 @@ public sealed partial class UniqueCatalog
     bool SameMapKeyClass(ItemCatalog.BaseType catalogued, uint itemType) =>
         catalogued.Class == "MapKey" && items.ByHash(itemType) is { Class: "MapKey" };
 
-    /// <summary>Ancient Orb ("Reforges a unique equipment as another of the same item class"): another unique of the class,
-    /// by <paramref name="weight"/> (ItemDrops.UniqueWeight: a Mageblood stays rare), keeping the item's level, quality,
-    /// sockets, links and identified state. Corrupted and mirrored items are refused, and corrupted and Replica uniques are
-    /// not results. A Foulborn unique reforges too, into an ordinary (non-Foulborn) unique (poewiki "Foulborn unique
-    /// item"). Our own limit: only uniques of the same inventory size, which can hold its sockets, so the item fits
-    /// where it lies and no socketed gem is lost.</summary>
+    /// <summary>The Ancient Orb counts an item below this level as this level (poewiki Ancient Orb, "Item level
+    /// mechanics").</summary>
+    public const int AncientOrbMinimumItemLevel = 40;
+
+    /// <summary>Ancient Orb ("Reforges a unique equipment as another of the same item class"): another unique of the
+    /// class, by <paramref name="weight"/> (ItemDrops.UniqueWeight: a Mageblood stays rare), keeping the item's level,
+    /// quality, sockets, links and identified state. Corrupted and mirrored items and unique jewels (poewiki: not since
+    /// 3.20) are refused, and corrupted and Replica uniques are not results. A unique is a result only when its drop
+    /// level is at most the item's level, counted as at least <see cref="AncientOrbMinimumItemLevel"/> (poewiki: an
+    /// item level 2 tower shield rolls Lycosidae, Trolltimber Spire and Titucius' Span). A Foulborn unique reforges
+    /// too, into an ordinary (non-Foulborn) unique (poewiki "Foulborn unique item"). Our own limit: only uniques that
+    /// can hold the item's sockets, so the item keeps them and no socketed gem is lost.</summary>
     public Item? Reforge(Item item, Func<string, double> weight, Random random)
     {
         if (item.Rarity != ItemRarity.Unique || item.Corrupted || item.Mirrored || item.Vestigial || items.ByHash(item.TypeHash) is not { } current
-            || !ItemDrops.EquipmentClasses.Contains(current.Class)) return null;
+            || !ItemDrops.EquipmentClasses.Contains(current.Class) || current.Class is "Jewel" or "AbyssJewel")
+            return null;
         var candidates = new List<(Definition Definition, double Weight)>();
         var dropLevels = DropDataProvider.Default.Current.UniqueDropLevelsOrEmpty;
-        int ilvl = item.ItemLevel > 0 ? item.ItemLevel : 1;
+        int ilvl = Math.Max((int)item.ItemLevel, AncientOrbMinimumItemLevel);
         foreach (var definition in All)
         {
             if (definition.EncounterOnly || definition.Corrupted || definition.Name.StartsWith("Replica ", StringComparison.Ordinal)
