@@ -1022,6 +1022,15 @@ public static partial class Game
                 if (state.Sunder is not null && !sunderShockwave) state.Sunder.RecordEmitter(id, m.Walk.Position(at));
                 var fortificationDamage = RawFortificationDamage(rolled, critical, multiplier);
                 if (snap.IsStrikeSkill) BeheadOnStrikeLocked(player, m, skillStats, applied.Value.Life == 0, snap.WeaponAttack && state.Weapon.Melee);
+                if (state.EffectId == VaalGlacialHammerEffect && state.PaidVaal is { Executed: true }
+                    && context.TriggeredCurrent is null && !isSplashVictim && !state.VaalGlacialHammerRingReleased)
+                {
+                    state.VaalGlacialHammerRingReleased = true;
+                    var areaStats = SkillAreaStats(player, state.AreaStats, gem.Effect);
+                    double radius = SkillArea.Radius(20, areaStats.GetValueOrDefault, spell: false)
+                        * state.RadiusMore * state.ChargeRadius;
+                    ReleasePlayerVaalGlacialHammerRing(player, gem.Effect, skillStats, m.Walk.Position(at), radius, at);
+                }
                 if (state.EffectId == "VaalCleave" && applied.Value.Life == 0)
                     VaalCleaveOnKillLocked(player, m, skillStats, playerStats);
                 bool fortifiedThisHit = !state.FortificationGranted && (state.FortificationGranted = FortificationOnHitLocked(player, m,
@@ -1102,7 +1111,8 @@ public static partial class Game
         if (overlay.SuspendedSpell is { } savedCrit)
         {
             int chance = CriticalChanceOn(player, id, savedCrit.CriticalChance, savedCrit.CriticalVsBlind, savedCrit.CriticalVsGround);
-            return RollCriticalStrike(player, chance, skillStats, attack: false, skillRoll: state.CriticalRoll, playerStats: playerStats);
+            return RollCriticalStrikeCore(player, chance, out _, skillStats, attack: false, spell: true,
+                state.CriticalRoll, playerStats, forced: false, random: null, state.FinalSpellRepeat);
         }
 
         if (snap.HasElusiveCrit)
@@ -1235,8 +1245,9 @@ public static partial class Game
             criticalChance = TargetStateCriticalChance(player, m, criticalChance, playerStats, skillStats, state.Spell,
                 includeFullLifeIncrease: false, at: at, targetId: id, melee: snap.IsMeleeSkill);
         int targetChance = overlay.ForceCritical || state.ShatteringCritical ? 10_000 : fullLifeStrike.CriticalChance(criticalChance);
-        return RollCriticalStrike(player, WeaponCriticalChanceOverride(targetChance, snap.WeaponLocal), out twiceCritical, skillStats,
-                attack: !state.Spell, skillRoll: state.CriticalRoll, playerStats: playerStats, forced: overlay.ForceCritical || state.ShatteringCritical)
+        return RollCriticalStrikeCore(player, WeaponCriticalChanceOverride(targetChance, snap.WeaponLocal), out twiceCritical, skillStats,
+                attack: !state.Spell, spell: state.Spell, state.CriticalRoll, playerStats,
+                forced: overlay.ForceCritical || state.ShatteringCritical, random: null, state.FinalSpellRepeat)
             && (state.Spell || GameServer.Core.World.EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom));
     }
 

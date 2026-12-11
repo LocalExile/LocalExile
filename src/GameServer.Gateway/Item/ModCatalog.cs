@@ -340,7 +340,12 @@ public sealed class ModCatalog
                 Ranges = ranges,
                 MaxLevel = r.IntOrNull("MaxLevel") is int max && max > 0 ? max : 100,
                 Families = [.. r.Ints("Families")],
-                SpawnWeights = Weights(r, "SpawnWeight_TagsKeys", "SpawnWeight_Values"),
+                // Royale (battle royale mode) rows never roll, like Royale base types (ItemCatalog). Four of them,
+                // MovementVelocity2Royale and three speed suffixes, carry normal item spawn weights but have a lower
+                // level and higher maximum rolls than the normal mods (up to 25% movement speed at level 5). They get
+                // no spawn weights, so no rolling path picks them; an item that already has one still reads it by hash.
+                SpawnWeights = (r.Text("Id") ?? "").Contains("Royale", StringComparison.Ordinal) ? []
+                    : Weights(r, "SpawnWeight_TagsKeys", "SpawnWeight_Values"),
                 GenerationWeights = Weights(r, "GenerationWeight_TagsKeys", "GenerationWeight_Values"),
                 EssenceOnly = r.Bool("IsEssenceOnlyModifier"),
                 Unscalable = r.BoolOrNull("IsUnscalable") == true,

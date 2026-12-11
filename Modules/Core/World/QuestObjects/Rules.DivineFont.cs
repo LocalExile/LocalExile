@@ -251,11 +251,12 @@ static partial class QuestobjectsRules
                 }
                 else
                 {
+                    int maxResults = HasCraftFlag(option, "present_up_to_3") ? 3 : 1;
                     var candidates = IsCorruptedGemCraft(option)
                         ? BuildCorruptedGemCandidates(catalog, slotItem.Item, gemType, HasCraftFlag(option, "input_is_alternate_gem"),
                             HasCraftFlag(option, "output_is_normal_gem"), HasCraftFlag(option, "retain_exp"), AreaRng(player))
                         : BuildTransfiguredCandidates(catalog, slotItem.Item, baseType, gemType,
-                            sameGemOnly: option.Script == "change_gem_to_alternate_gem", AreaRng(player));
+                            sameGemOnly: option.Script == "change_gem_to_alternate_gem", maxResults, AreaRng(player));
                     if (candidates.Count == 0) return;
                     session.PendingResults = candidates;
                     session.PendingSourceItemId = slotItem.Id;
@@ -344,7 +345,7 @@ static partial class QuestobjectsRules
     }
 
     static List<Item> BuildTransfiguredCandidates(ItemCatalog catalog, Item source, ItemCatalog.BaseType baseType,
-        ItemCatalog.GemType gemType, bool sameGemOnly, Random rng)
+        ItemCatalog.GemType gemType, bool sameGemOnly, int maxResults, Random rng)
     {
         var pool = new List<(ItemCatalog.BaseType Type, ItemCatalog.GemVariant Variant)>();
         if (sameGemOnly)
@@ -360,8 +361,8 @@ static partial class QuestobjectsRules
                     && (t.Hash != source.TypeHash || v.Index != source.GemVariant))
                     pool.Add((t, v));
         }
-        var results = new List<Item>(3);
-        int take = Math.Min(3, pool.Count);
+        int take = Math.Min(maxResults, pool.Count);
+        var results = new List<Item>(take);
         for (int i = 0; i < take; i++)
         {
             int pick = rng.Next(pool.Count);

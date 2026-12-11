@@ -94,8 +94,9 @@ public static partial class Game
         foreach (string effect in new[] { "PyroclastMine", "PyroclastMineAltX", "PyroclastMineAltY" })
             definitions[effect] = SkillProjectileDefinition(effect, pyroclast, SkillProjectileParameters(effect, pyroclast));
         const string fissureProjectile = "Metadata/Projectiles/VolcanicSlamMortar";
-        definitions["VolcanicFissure"] = SkillProjectileDefinition("VolcanicFissure", fissureProjectile,
-            SkillProjectileParameters("VolcanicFissure", fissureProjectile));
+        foreach (string effect in new[] { "VolcanicFissure", VaalVolcanicFissureEffect })
+            definitions[effect] = SkillProjectileDefinition(effect, fissureProjectile,
+                SkillProjectileParameters(effect, fissureProjectile));
     }
 
     static partial void ConfigureCatalogProjectileDefinition(int effect, ref ProjectileSkillDefinition? definition)

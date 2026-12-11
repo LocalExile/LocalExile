@@ -77,6 +77,7 @@ public static partial class Game
         public LacerateUse? Lacerate { get; init; }
         public SupportedGem? TriggeredSpellSource { get; init; }
         public IncinerateWave? IncinerateWave { get; init; }
+        public FrostboltNovaUse? FrostboltNova { get; init; }
         public IReadOnlyList<(int X, int Y)>? SuspendExtraAreas { get; init; }
         public SuspendedAreaSpell? SuspendedSpell { get; init; }
 
@@ -240,8 +241,10 @@ public static partial class Game
 
         // Stage 1: Admission & Pre-Contact Plan
         public VaalUseReservation? PaidVaal;
+        public bool VaalGlacialHammerRingReleased;
         public SkillHitPlan HitPlan = default!;
         public bool Spell;
+        public bool FinalSpellRepeat;
         public bool Attack;
         public bool HoldsItsSwing;
         public bool PreservesSwing;
@@ -395,9 +398,10 @@ public static partial class Game
 
         public int SkillStat(uint key) => SkillStats.GetValueOrDefault(key);
 
-        public bool TokenCurrent() => HoldsItsSwing || PreservesSwing
-            ? PlayerStateAllowsAction(Player)
-            : Context.CooldownUse?.Current(Player) ?? (Context.ActionToken is null || Player.ActionCount == Context.ActionToken);
+        public bool TokenCurrent() => Overlay.FrostboltNova is { Attached: true } nova
+            ? nova.Current(Player)
+            : HoldsItsSwing || PreservesSwing ? PlayerStateAllowsAction(Player)
+                : Context.CooldownUse?.Current(Player) ?? (Context.ActionToken is null || Player.ActionCount == Context.ActionToken);
 
         public bool Current() => (Context.TriggeredCurrent?.Invoke() ?? true) && TokenCurrent()
             && (Lacerate?.Current(Player) ?? true)
@@ -411,7 +415,8 @@ public static partial class Game
 
         public bool Replaced()
         {
-            if (Context.TriggeredCurrent is not null || Context.CooldownUse?.Instant == true || Player.ActionCount == Action)
+            if (Context.TriggeredCurrent is not null || Context.CooldownUse?.Instant == true
+                || Overlay.FrostboltNova is { Attached: true } || Player.ActionCount == Action)
                 return false;
             if ((HoldsItsSwing || PreservesSwing) && PlayerStateAllowsAction(Player))
             {

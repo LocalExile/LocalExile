@@ -140,9 +140,18 @@ public static partial class Game
             playerStats: stats, forced: false, random: null);
 
     static bool RollCriticalStrikeCore(Player player, int chance, out bool twice, IReadOnlyDictionary<uint, int>? own,
-        bool attack, bool spell, SkillCriticalRoll? skillRoll, IReadOnlyDictionary<uint, int>? playerStats, bool forced, Random? random)
+        bool attack, bool spell, SkillCriticalRoll? skillRoll, IReadOnlyDictionary<uint, int>? playerStats, bool forced,
+        Random? random, bool finalSpellRepeat = false)
     {
         twice = false;
+        if (spell)
+        {
+            var spellStats = playerStats ?? CharacterPlayerStats(player);
+            bool Has(uint stat) => spellStats.GetValueOrDefault(stat) != 0 || own?.GetValueOrDefault(stat) is not (null or 0);
+            if (!finalSpellRepeat && Has(Stat.SpellSkillsNeverCritExceptOnFinalRepeat)) return false;
+            forced |= finalSpellRepeat && Has(Stat.SpellSkillsAlwaysCritOnFinalRepeat);
+            playerStats = spellStats;
+        }
         if (!forced && chance <= 0 && !(playerStats is null
             ? BoundFateRotations.TryGetValue(player, out _)
             : playerStats.GetValueOrDefault(Stat.AlwaysCrit) != 0) && !HoldingFishingRod(player)) return false;

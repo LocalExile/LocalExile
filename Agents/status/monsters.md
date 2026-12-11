@@ -211,6 +211,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Blood Rain's Corrupted Blood clears on flask cleanse and respects the resulting protection window.
   Docs: [11](../docs/protocol/11-skills.md) §6.
 
+- Yorishi raises blocking ice walls on hit, Neglect's beams track then lock, and Palace totem links slow on contact.
+
 ## Partly working
 
 - Map boss scaling covers multi-phase and barless bosses without double-dipping, plus T17 and Uber tier curves.
@@ -367,6 +369,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Death-triggered skills such as the Noble Dead and Rhys of Abram soul explosions stay out of living monsters’ attack choices.
   Sword-and-shield Blood Champions fire their death daemon's blood projectile nova from where they died, shattered or
   not.
+  Bloodsoaked Fallen (sword-and-shield Blood Champions) burst at their "explode" death clip's contact (1.166 s)
+  and leave (`DeathBursts`, ESTIMATED: no retail capture).
   Arakaali's unsafe generic laser activators and entity-targeted `ArakaaliHide` stay out of generic kits; her dedicated
   controller supplies linked native turret rails, engagement-gated combat/relocation timers, and created
   `TeleportMarkerSerialized1..4` scene objects for native `ArakaaliHide[6885]` corner travel (with server-hidden fallback).

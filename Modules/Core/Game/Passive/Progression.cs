@@ -113,6 +113,8 @@ public static partial class Game
         EnsureAccountAtlasMigrated(player);
         var accountAtlas = LoadAccountAtlasPassives(PersonalStashOf(player));
         var atlasPresets = accountAtlas?.Presets ?? save?.AtlasPassivePresets ?? [];
+        IncompleteAtlasPresetsOnEntry.AddOrUpdate(player,
+            [.. Enumerable.Range(0, atlasPresets.Count).Where(i => HasUnavailableAtlasPassives(atlasPresets[i]))]);
         for (int i = 0; i < player.Character.AtlasPassives.Length; i++)
             player.Character.AtlasPassives[i] = i < atlasPresets.Count ? [.. atlasPresets[i].Where(n => AtlasPassiveNodes.Find(n) is not null).Distinct().Order()] : [];
         player.Character.AtlasPassivePoints = accountAtlas?.Points ?? save?.AtlasPassivePoints ?? 0;
@@ -477,16 +479,25 @@ public static partial class Game
         var c = SkillsFor(player).ClassFor(player.Character.ClassRow);
         var items = ItemsOf(player);
         var allocated = nodes.ToHashSet();
+        var tree = PassivesFor(player);
+        var selectedDefinition = selection is null ? null : Ascendancies.Find(selection);
+        var catalog = ItemsFor(player);
+        var socketedJewels = items.Items(PlayerInventories.PassiveJewels);
+        bool suppressOrdinaryJewels = selectedDefinition is not null && player.Character.MainAscendancy.Allocated.Any(node =>
+            tree.Find(node) is { IsAscendancy: true } passive
+            && AscendancyPolicies.NodeStats(player, selectedDefinition, node, passive.Stats)
+                .Any(stat => stat.Key == Stat.SocketedNonClusterJewelsHaveNoEffect && stat.Value != 0));
+        suppressOrdinaryJewels = suppressOrdinaryJewels || player.Character.DescendancyNodes.Any(node =>
+            tree.Find(node) is { DescendancyKey: > 0 } passive
+            && passive.Stats.Any(stat => stat.Key == Stat.SocketedNonClusterJewelsHaveNoEffect && stat.Value != 0));
+        IReadOnlyList<InventoryItem> ordinaryJewelInputs = suppressOrdinaryJewels ? [] : socketedJewels;
         // Jewels in the passive tree count like worn items (their global mods, requirements and inactive state): the
         // PassiveJewels1 pane holds one per allocated ordinary jewel socket and one per open cluster jewel socket. The
         // Adorned scales corrupted magic jewels in those sockets before their mods are summed.
-        var tree = PassivesFor(player);
-        var catalog = ItemsFor(player);
-        var socketed = items.Items(PlayerInventories.PassiveJewels);
         List<InventoryItem> treeJewels = [];
         List<InventoryItem>? clusterImplicits = null;
         List<InventoryItem>? charms = null;
-        foreach (var jewel in socketed)
+        foreach (var jewel in socketedJewels)
         {
             if (IsCharm(jewel.Item))
             {
@@ -498,7 +509,12 @@ public static partial class Game
             if (!normal && (ClusterSize(jewel.Item) is null || !HasImplicitMods(jewel.Item))) continue;
             bool inTree = tree.JewelNodeForSlot(jewel.X) is { } node && allocated.Contains(node);
             if (!inTree && !ClusterSlotOpen(player, jewel.X)) continue;
-            if (normal) treeJewels.Add(jewel);
+            if (normal)
+            {
+                if (!suppressOrdinaryJewels || ImpossibleEscapeCatalogue.Read(jewel.Item, catalog.Mods) is not null
+                    || RadiusJewelCatalogue.ReadConversion(jewel.Item, catalog.Mods) is { AllocateDisconnected: true })
+                    treeJewels.Add(jewel);
+            }
             else (clusterImplicits ??= []).Add(jewel);
         }
 
@@ -576,30 +592,28 @@ public static partial class Game
         if (player.StatSourcesCache is { } cached && cached.ItemExtraModsRevision == extraModsRev
             && cached.GrantedPassivesRevision == grantedPassivesRev && cached.RequirementAttributeRevision == reqAttrRev
             && cached.Key.Matches(sourcesKey)
-            && (cached.NgamahuJewels is null || cached.NgamahuJewels.SequenceEqual(socketed)))
+            && (cached.NgamahuJewels is null || cached.NgamahuJewels.SequenceEqual(socketedJewels)))
         {
             PublishQualifiedItemLifeReservationPercent(player, cached.Key.QualifiedItemLifeReservationPercent);
             player.Connection.Performance.LookupHit(probe);
             return (new(cached.Sources), cached.Attributes, new(cached.Inactive), cached.Worn);
         }
         using var itemLeagueScope = new GameEvents.ItemLeagueScope(player);
-        var selectedDefinition = selection is null ? null : Ascendancies.Find(selection);
         string missed = probe == 0 ? "" : player.StatSourcesCache is not { } previous ? "first build"
             : previous.ItemExtraModsRevision != extraModsRev || previous.GrantedPassivesRevision != grantedPassivesRev
                 || previous.RequirementAttributeRevision != reqAttrRev ? "mod hooks"
-            : previous.NgamahuJewels is { } priorJewels && !priorJewels.SequenceEqual(socketed) ? "Ngamahu jewels"
+            : previous.NgamahuJewels is { } priorJewels && !priorJewels.SequenceEqual(socketedJewels) ? "Ngamahu jewels"
             : previous.Key.Difference(sourcesKey);
         // A timeless jewel replaces (or augments) the stats of allocated ordinary nodes in its radius. The item is a
         // normal jewel in an ordinary tree socket; its local alternate-tree stats are read by TimelessJewelCatalog.
         var pathJewels = JewelPathEffects.Apply(player, tree, catalog, family, sourcesKey.Nodes,
-            sourcesKey.ClusterPassives, socketed, treeJewels);
+            sourcesKey.ClusterPassives, socketedJewels, treeJewels);
         if (!ReferenceEquals(pathJewels, treeJewels))
         {
             treeJewels = pathJewels;
             worn = WornWithJewels();
         }
-        var timeless = socketed
-            .Where(i => TimelessJewelCatalog.IsTimeless(i.Item, catalog)
+        var timeless = ordinaryJewelInputs.Where(i => TimelessJewelCatalog.IsTimeless(i.Item, catalog)
                 && tree.JewelNodeForSlot(i.X) is { } socket && allocated.Contains(socket))
             .OrderBy(i => i.X)
             .Select(i => (Jewel: i, Socket: tree.JewelNodeForSlot(i.X)!.Value,
@@ -723,7 +737,7 @@ public static partial class Game
         if (forbiddenStats is not null) CheckNgamahu(forbiddenStats);
         if (ngamahuFire || ngamahuStrength != 0)
         {
-            foreach (var jewel in socketed)
+            foreach (var jewel in socketedJewels)
             {
                 if (jewel.Item.Rarity == ItemRarity.Unique || tree.JewelNodeForSlot(jewel.X) is not ushort socket
                     || !allocated.Contains(socket) || !IsNormalJewel(jewel.Item) && ClusterSize(jewel.Item) is null) continue;
@@ -970,7 +984,7 @@ public static partial class Game
         // radius, allocated or not, and grants the skill stat only when the total reaches the requirement. The
         // client applies the same local mods; this keeps the server's stat view in step. Unknown target stats are
         // skipped by ThresholdJewels.Read.
-        foreach (var item in items.Items(PlayerInventories.PassiveJewels))
+        foreach (var item in ordinaryJewelInputs)
         {
             if (Passives.ClusterNodeForSlot(item.X) is not null) continue;
             if (tree.JewelNodeForSlot(item.X) is not ushort thresholdSocket || !allocated.Contains(thresholdSocket))
@@ -1197,14 +1211,15 @@ public static partial class Game
                 return WithGems(ItemModStats.ApplyBaseRequirementOverrides(requirements, catalog.Mods))
                     with { Item = i.Item };
             }).ToList();
-        // Old equipment can contain an off-hand pairing now rejected by placement. Keep the item in its slot,
-        // but exclude it from qualification, granted skills, and stats until the pairing is removed.
+        // Keep equipment blocked by the slot rules in its slot, outside qualification, granted skills and stats.
         uint invalidOffHand = 0;
         var mainHand = equipment.FirstOrDefault(e => e.Row == PlayerInventories.Weapon1).Item;
         var offHand = equipment.FirstOrDefault(e => e.Row == PlayerInventories.Offhand1).Item;
         if (offHand is not null && (UsesBothHandSlots(offHand.Item, catalog.Mods)
             || mainHand is not null && UsesBothHandSlots(mainHand.Item, catalog.Mods)))
             invalidOffHand = offHand.Id;
+        uint invalidHelmet = HelmetSlotDisabled(passives)
+            ? equipment.FirstOrDefault(e => e.Row == PlayerInventories.Helmet).Item?.Id ?? 0 : 0;
         var incompatible = passives.GetValueOrDefault(Stat.KeystoneChaosInoculation) != 0
             ? wornItems.Where(w => IncompatibleWithChaosInoculation(w.Item, catalog.Mods)).Select(w => w.Id).ToHashSet()
             : null;
@@ -1219,15 +1234,15 @@ public static partial class Game
                     (incompatible ??= []).Add(entry.Id);
             }
         }
-        var qualifying = invalidOffHand == 0 && incompatible is not { Count: > 0 }
-            ? wornItems : wornItems.Where(w => w.Id != invalidOffHand && incompatible?.Contains(w.Id) != true).ToList();
+        var qualifying = invalidOffHand == 0 && invalidHelmet == 0 && incompatible is not { Count: > 0 }
+            ? wornItems : wornItems.Where(w => w.Id != invalidOffHand && w.Id != invalidHelmet && incompatible?.Contains(w.Id) != true).ToList();
         // The mod catalog lets the resolver see the hidden modifier that waives requirements.
         HashSet<uint> inactive;
         IReadOnlyList<Item> active;
         {
             // Keep forbiddenGranted out of the method-level display class allocated before the cache-hit fast return.
             ushort? resolveForbidden = forbiddenGranted;
-            (inactive, active) = ItemModStats.ResolveEquipment(qualifying, level ?? player.Pools.Level, active =>
+            (int Str, int Dex, int Int) Totals(IReadOnlyList<ItemModStats.Worn> active)
             {
                 var ids = active.Select(w => w.Id).ToHashSet();
                 var candidateItems = WithQuiverModifierEffect(AbyssJewels.Sources(active.Select(w => w.Item)
@@ -1237,17 +1252,12 @@ public static partial class Game
                 return (RequirementAttribute(player, Stat.Strength, str),
                     RequirementAttribute(player, Stat.Dexterity, dex),
                     RequirementAttribute(player, Stat.Intelligence, intel));
-            }, before, ItemsFor(player).Mods);
-        }
-        // Exempt items must join the active list as well as leave the inactive set, so their mods reach the stats.
-        if (exemptions.Count > 0)
-        {
-            var exempt = qualifying.Where(w => exemptions.Contains(w.Id) && inactive.Contains(w.Id))
-                .Select(w => w.Item).ToList();
-            if (exempt.Count > 0) active = [.. active, .. exempt];
-            inactive.ExceptWith(exemptions);
+            }
+            (inactive, active) = ResolveRestrictedEquipment(qualifying, equipment, level ?? player.Pools.Level,
+                Totals, before, exemptions, catalog.Mods);
         }
         if (invalidOffHand != 0) inactive.Add(invalidOffHand);
+        if (invalidHelmet != 0) inactive.Add(invalidHelmet);
         if (incompatible is { Count: > 0 }) inactive.UnionWith(incompatible);
         // Keep the actual active equipment set before Kalandra's Touch reflection or Necromantic Aegis filtering
         // so influence thresholds (Bound By Destiny) count genuine equipped items without double-counting reflections.
@@ -1590,7 +1600,7 @@ public static partial class Game
             extraModsRev, grantedPassivesRev, reqAttrRev)
         {
             HasConditionalPassives = hasConditionalPassives,
-            NgamahuJewels = ngamahuFire || ngamahuStrength != 0 ? socketed : null,
+            NgamahuJewels = ngamahuFire || ngamahuStrength != 0 ? socketedJewels : null,
         };
         PublishQualifiedItemLifeReservationPercent(player, qualifiedItemReservationPercent);
         player.Connection.Performance.LookupMiss(probe, missed);

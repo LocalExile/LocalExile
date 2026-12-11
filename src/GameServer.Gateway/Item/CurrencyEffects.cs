@@ -81,19 +81,22 @@ public static class CurrencyEffects
     public static Item? Binding(Item item, ItemCatalog.BaseType type, ItemRolls rolls,
         (int Str, int Dex, int Int) requirements, Random random) => Binding(item, type, rolls, requirements, random, null);
 
-    /// <summary>Orb of Binding makes a normal map rare, or upgrades eligible equipment with up to four linked sockets.
-    /// Existing socket colours stay. Newly added sockets are white.</summary>
+    /// <summary>Orb of Binding: the checks, then an Orb of Alchemy, then on a weapon or armour piece up to four linked
+    /// sockets (live: added sockets are White). Anything else an Alchemy takes (maps, jewellery, belts, jewels, cluster
+    /// jewels; not flasks) keeps its sockets as they are (an Unset Ring keeps its one). An item with a socketed gem is
+    /// refused (live).</summary>
     public static Item? Binding(Item item, ItemCatalog.BaseType type, ItemRolls rolls,
         (int Str, int Dex, int Int) requirements, Random random, ModCatalog? mods = null)
     {
         bool lockedByCorruption = mods is null ? item.Corrupted : ItemModStats.IsLockedByCorruption(item, mods);
-        if (item.Rarity != ItemRarity.Normal || lockedByCorruption || item.Mirrored) return null;
-        if (IsMap(item, type) || IsExpeditionLogbook(item, type)) return rolls.Alchemy(item, random);
-        if (!type.Components.Contains("Weapon") && !type.Components.Contains("Armour")) return null;
+        if (item.Rarity != ItemRarity.Normal || lockedByCorruption || item.Mirrored
+            || item.Sockets.Any(s => s.Gem is not null)) return null;
+        if (!type.Components.Contains("Weapon") && !type.Components.Contains("Armour"))
+            return rolls.Alchemy(item, random);
         // Up to four linked sockets, capped by the base's own maximum; the item-level socket limit does not apply (it works
         // below item level 25), and ordinary sockets beyond the count are lost. Abyssal sockets stay unlinked at the end.
         int count = Math.Min(4, LocalSocketCapacity(item, type, mods));
-        if (count == 0 || item.Sockets.Any(s => s.Gem is not null)) return null;
+        if (count == 0) return null;
         var abyss = item.Sockets.Where(s => s.Colour == SocketColour.Abyss).ToArray();
         if (abyss.Length > 0 && ItemModStats.LocalValue(item, mods ?? Program.Items.Mods, Stat.LocalCannotHaveNonAbyssalSockets) != 0)
             return null;
@@ -106,7 +109,7 @@ public static class CurrencyEffects
         var links = new List<byte>();
         if (ordinaryCount > 0) links.Add((byte)ordinaryCount);
         for (int i = 0; i < abyss.Length; i++) links.Add(1);
-        return rolls.Alchemy(item with { Sockets = sockets, Links = links }, random);
+        return rolls.Alchemy(item, random) is { } rare ? rare with { Sockets = sockets, Links = links } : null;
     }
 
     public const string TaintedChaosOrb = "Metadata/Items/Currency/CurrencyHellscapeRerollRare";
@@ -117,12 +120,14 @@ public static class CurrencyEffects
     public const string TaintedArmourersScrap = "Metadata/Items/Currency/CurrencyHellscapeArmourQuality";
     public const string TaintedBlacksmithsWhetstone = "Metadata/Items/Currency/CurrencyHellscapeWeaponQuality";
     public const string TaintedCatalyst = "Metadata/Items/Currency/CurrencyJewelleryQualityVaal";
+    public const string TaintedMythicOrb = "Metadata/Items/Currency/CurrencyHellscapeUpgradeToUnique";
+    public const string TaintedDivineTeardrop = "Metadata/Items/Currency/CurrencyHellscapeUpgradeModTier";
 
     /// <summary>The Tainted (Scourge) currencies this class applies: the ordinary effect, but only on a corrupted item.</summary>
     public static readonly IReadOnlySet<string> TaintedIds = new HashSet<string>
     {
         TaintedChaosOrb, TaintedExaltedOrb, TaintedChromaticOrb, TaintedOrbOfFusing, TaintedJewellersOrb,
-        TaintedArmourersScrap, TaintedBlacksmithsWhetstone, TaintedCatalyst,
+        TaintedArmourersScrap, TaintedBlacksmithsWhetstone, TaintedCatalyst, TaintedMythicOrb, TaintedDivineTeardrop,
     };
 
     /// <summary>Tainted currency (the client's CurrencyItems descriptions): only on a corrupted item, which stays
@@ -149,6 +154,7 @@ public static class CurrencyEffects
             TaintedBlacksmithsWhetstone => RandomQuality(plain, "Weapon", random),
             TaintedCatalyst => RandomJewelleryQuality(plain, type, Program.Items.JewelleryCatalystTypes, random,
                 Program.Items.Mods),
+            TaintedDivineTeardrop => rolls.ChangeAffixTiers(plain, type, random),
             _ => null,
         };
         return result is { } changed ? changed with { Corrupted = true } : null;
@@ -443,7 +449,7 @@ public static class CurrencyEffects
             or GemcuttersPrism or FacetorsLens or FracturingOrb or CartographersChisel or EldritchChaosOrb or EldritchExaltedOrb
             or EldritchAnnulmentOrb or OrbOfBinding or OrbOfUnmaking or OrbOfRemembrance or OrbOfConflict or OrbOfDominance
             or TaintedChaosOrb or TaintedExaltedOrb or TaintedChromaticOrb or TaintedOrbOfFusing or TaintedJewellersOrb
-            or TaintedArmourersScrap or TaintedBlacksmithsWhetstone or TaintedCatalyst
+            or TaintedArmourersScrap or TaintedBlacksmithsWhetstone or TaintedCatalyst or TaintedMythicOrb or TaintedDivineTeardrop
             or LesserEldritchIchor or GreaterEldritchIchor or GrandEldritchIchor or ExceptionalEldritchIchor
             or LesserEldritchEmber or GreaterEldritchEmber or GrandEldritchEmber or ExceptionalEldritchEmber
             or FlaskEnchantments.Enkindling or FlaskEnchantments.Instilling;

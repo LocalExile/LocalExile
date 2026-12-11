@@ -303,6 +303,9 @@ public sealed class MapDevice
     /// <summary>Whether this area (WorldAreas HASH16) is a Unique Map area.</summary>
     public bool IsUniqueMapArea(ushort hash16) => _uniqueMapAreas.Contains(hash16);
 
+    /// <summary>The tier of the legendary map that opens this area (Maps.Tier), or 0 when none does.</summary>
+    public int UniqueMapTier(ushort hash16) => _uniqueByWord.Values.FirstOrDefault(a => a.Hash16 == hash16)?.Tier ?? 0;
+
     /// <summary>Whether this area (WorldAreas HASH16) is an eligible standard/Atlas map area for random league mechanics
     /// (excluding all MapDeviceRecipes destinations such as boss arenas, vaults, safehouses, and unique maps).</summary>
     public bool IsRandomLeagueMapArea(ushort hash16) =>
