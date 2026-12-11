@@ -608,12 +608,19 @@ static class PortalsFeature
             {
                 var (x, y) = TownPortalPosition(player);
                 uint id = player.TakeObjectId();
-                await global::Game.ListStandingPortal(player, id, open.Area, "the portal back");
-                if (!await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(MapPortalObject.MetadataPath),
-                    new MapPortalObject(x, y, -1, MapPortalType, Open: 1).Blob()), $"0x02bb create the portal back 0x{id:x} at ({x}, {y}) to 0x{open.Area:x4}")) return;
-                await global::Game.SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), null);
+                var previousView = Program.ViewOf.Value;
+                Program.ViewOf.Value = player;
+                try
+                {
+                    await global::Game.ListStandingPortal(player, id, open.Area, "the portal back", variation: open.Variation);
+                    if (!await global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(MapPortalObject.MetadataPath),
+                        new MapPortalObject(x, y, -1, MapPortalType, Open: 1).Blob()), $"0x02bb create the portal back 0x{id:x} at ({x}, {y}) to 0x{open.Area:x4}",
+                        wake: true, awaitBirth: false)) return;
+                }
+                finally { Program.ViewOf.Value = previousView; }
                 player.BackPortal = (id, x, y);
-                global::Game.ListPortal(player, id, open.Area, "the portal back", MapPortalListMs);
+                global::Game.ListPortal(player, id, open.Area, "the portal back", global::Game.MapPortalEntryMs,
+                    global::Game.MapPortalRelistMs, variation: open.Variation);
                 // The portal back is shared only with non-SSF party members in this town.
                 if (!player.Character.Ssf && player.Instance is { } town)
                     foreach (var other in GameEvents.ResolvePartyMembers(player))
@@ -797,10 +804,13 @@ static class PortalsFeature
         if (toHideout) { OpenPortals.TryRemove(owner, out _); MapTownPortals[owner] = portal; }
         else { MapTownPortals.TryRemove(owner, out _); OpenPortals[owner] = portal; }
         Console.WriteLine($"[gateway] {player.Connection.Remote} {why}: town portal at ({x}, {y}) of 0x{here:x4} instance {player.InstanceNumber} → 0x{leadsTo:x4}");
-        // 0x8f only reaches a portal the client has finished creating (Game.ListPortal).
+        // 0x8f only reaches a portal the client has finished creating (Game.ListPortal). On area entry (!replace),
+        // wait MapPortalEntryMs so slower town/area loads build the portal entity before 0x8f arrives.
         global::Game.ListPortal(player, id, leadsTo,
             $"the Portal Scroll's portal, to {(toHideout ? "the hideout" : "the last town")}",
-            global::Game.PortalScrollListMs, global::Game.PortalScrollRelistMs);
+            replace ? global::Game.PortalScrollListMs : global::Game.MapPortalEntryMs,
+            replace ? global::Game.PortalScrollRelistMs : global::Game.MapPortalRelistMs,
+            variation: variation);
         if (replace && player.Instance is { } instance)
         {
             foreach (var other in instance.Presence.PlayersExcept(player.Id))
@@ -1039,9 +1049,9 @@ static class PortalsFeature
         global::Game.ListPortal(viewer, id, leadsTo,
             back ? $"{owner}'s portal back, to the area it was opened in"
                 : $"{owner}'s portal, to {(toHideout ? "the hideout" : "the last town")}",
-            replace ? global::Game.PortalScrollListMs : global::Game.MapPortalListMs,
-            replace ? global::Game.PortalScrollRelistMs : null,
-            owner);
+            replace ? global::Game.PortalScrollListMs : global::Game.MapPortalEntryMs,
+            replace ? global::Game.PortalScrollRelistMs : global::Game.MapPortalRelistMs,
+            owner, variation: variation);
     }
     // C→S 0x00e7: an Atlas map node picked in the hideout map device (u16 WorldAreas HASH16, u8). The layout becomes
     // what the next generic map key opens; non-layout nodes (e.g. Atlas Anomalies) are remembered in module data.

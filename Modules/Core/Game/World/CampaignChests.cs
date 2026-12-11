@@ -350,12 +350,16 @@ public static class CampaignChests
             return false;
         }
         var transitions = layout.AreaTransitions.Select(t => (X: t.Transition.GridX, Y: t.Transition.GridY)).ToList();
+        foreach (var t in layout.AreaTransitions)
+            if (t.Transition.TeleportTo is { } target)
+                transitions.Add((target.X, target.Y));
         if (layout.Waypoint is { } wp) transitions.Add((wp.GridX, wp.GridY));
         lock (player.Npcs)
             foreach (var npc in player.Npcs.Values)
                 transitions.Add((npc.X, npc.Y));
         if (StashCatalog.In(layout.Hash) is { } stash)
             transitions.Add((stash.X, stash.Y));
+        var doorways = DoorwayPositions(layout);
         var arrival = (X: layout.SpawnX, Y: layout.SpawnY);
         static bool Near((int X, int Y) a, (int X, int Y) b, int d) =>
             (long)(a.X - b.X) * (a.X - b.X) + (long)(a.Y - b.Y) * (a.Y - b.Y) < (long)d * d;
@@ -389,7 +393,8 @@ public static class CampaignChests
                 reachableCells++;
                 if ((x & 7) == 0 && (y & 7) == 0 && layout.WalkableFor(x, y, 2)
                     && !InFeatureArea(x, y) && !Near((x, y), arrival, 45)
-                    && !transitions.Any(t => Near((x, y), t, 30)))
+                    && !transitions.Any(t => Near((x, y), t, 30))
+                    && !doorways.Any(d => Near((x, y), d, DoorwayClearance)))
                     candidates.Add((x, y));
             }
         if (candidates.Count == 0) return result;
@@ -423,6 +428,7 @@ public static class CampaignChests
         {
             if (placedGroups >= targetGroups || result.Count - scatteredStart >= maxScattered) break;
             if (centres.Any(other => Near(other, c, 24)) || questChestCells.Any(q => Near(q, c, 12))) continue;
+            if (!HasPassageClearance(layout, c.X, c.Y, result)) continue;
 
             bool standalone = themeStandalones.Count > 0 && (themeClusters.Count == 0 || rng.Next(4) == 0);
             if (standalone)
@@ -447,9 +453,12 @@ public static class CampaignChests
                     int dy = k == 0 && attempt == 0 ? 0 : rng.Next(-cluster.Radius, cluster.Radius + 1);
                     int x = c.X + dx, y = c.Y + dy;
                     if ((uint)x >= (uint)layout.GridW || (uint)y >= (uint)layout.GridH || !reach[y * layout.GridW + x]) continue;
-                    if (!layout.WalkableFor(x, y, 1) || InFeatureArea(x, y)) continue;
+                    if (!layout.WalkableFor(x, y, 2) || InFeatureArea(x, y)) continue;
+                    if (Near((x, y), arrival, 30) || transitions.Any(t => Near((x, y), t, 20))) continue;
+                    if (doorways.Any(d => Near((x, y), d, DoorwayClearance))) continue;
                     if (questChestCells.Any(q => Near(q, (x, y), 8))) continue;
                     if (result.Any(existing => Near((existing.X, existing.Y), (x, y), 3))) continue;
+                    if (!HasPassageClearance(layout, x, y, result)) continue;
                     int roll = rng.Next(Math.Max(1, totalWeight));
                     var picked = cluster.Entries[^1].Chest;
                     foreach (var (chest, weight) in cluster.Entries)
@@ -468,6 +477,119 @@ public static class CampaignChests
         }
 
         return result;
+    }
+
+    const int DoorwayClearance = 12;
+
+    static List<(int X, int Y)> DoorwayPositions(AreaLayout layout)
+    {
+        var cells = new List<(int X, int Y)>();
+        if (layout.Level is not { } lvl) return cells;
+        foreach (var o in lvl.TileDoors)
+            cells.Add((o.X, o.Y));
+        static bool IsDoorOrBlocker(string type)
+        {
+            if (ServerLevels.IsOrdinaryDoorType(type)) return true;
+            if (QuestObjectTypes.Find(type) is { } info && info.Components.Contains("TriggerableBlockage")) return true;
+            return type.Contains("Door", StringComparison.OrdinalIgnoreCase)
+                || type.Contains("Gate", StringComparison.OrdinalIgnoreCase)
+                || type.Contains("Blocker", StringComparison.OrdinalIgnoreCase)
+                || type.Contains("Bridge", StringComparison.OrdinalIgnoreCase);
+        }
+        foreach (var o in lvl.RoomObjects)
+            if (IsDoorOrBlocker(o.Type)) cells.Add((o.X, o.Y));
+        foreach (var o in lvl.TileQuestObjects)
+            if (IsDoorOrBlocker(o.Type)) cells.Add((o.X, o.Y));
+        return cells;
+    }
+
+    /// <summary>Verifies that placing a container (with player pass-by clearance) at (<paramref name="cx"/>,
+    /// <paramref name="cy"/>) alongside already-placed containers does not pinch off any open archway, doorway, bridge,
+    /// corridor, or small alcove in a local 17x17 window.</summary>
+    static bool HasPassageClearance(AreaLayout layout, int cx, int cy,
+        IReadOnlyList<PlacedChest> placed)
+    {
+        const int radius = 8;
+        const int size = radius * 2 + 1;
+        const int total = size * size;
+        const int blockHalf = 3;
+
+        Span<byte> cell = stackalloc byte[total]; // bit 0: passable, bit 1: reachable before, bit 2: blocked by chest, bit 3: visited after
+        for (int vy = 0; vy < size; vy++)
+        {
+            int wy = cy + vy - radius;
+            for (int vx = 0; vx < size; vx++)
+            {
+                int wx = cx + vx - radius;
+                if ((uint)wx < (uint)layout.GridW && (uint)wy < (uint)layout.GridH && layout.WalkableFor(wx, wy, 2))
+                    cell[vy * size + vx] = 1;
+            }
+        }
+        int center = radius * size + radius;
+        if ((cell[center] & 1) == 0) return false;
+
+        // 1. Flood-fill locally reachable walkable cells from the candidate before adding the blocker footprint.
+        Span<int> queue = stackalloc int[total];
+        int head = 0, tail = 0;
+        cell[center] |= 2;
+        queue[tail++] = center;
+        int reachedBorder = 0;
+        while (head < tail)
+        {
+            int idx = queue[head++];
+            int x = idx % size, y = idx / size;
+            if (x == 0 || y == 0 || x == size - 1 || y == size - 1) reachedBorder++;
+            if (x > 0 && (cell[idx - 1] & 3) == 1) { cell[idx - 1] |= 2; queue[tail++] = idx - 1; }
+            if (x + 1 < size && (cell[idx + 1] & 3) == 1) { cell[idx + 1] |= 2; queue[tail++] = idx + 1; }
+            if (y > 0 && (cell[idx - size] & 3) == 1) { cell[idx - size] |= 2; queue[tail++] = idx - size; }
+            if (y + 1 < size && (cell[idx + size] & 3) == 1) { cell[idx + size] |= 2; queue[tail++] = idx + size; }
+        }
+        if (reachedBorder < 2) return false;
+
+        // 2. Mark candidate chest + player clearance footprint and any nearby already-placed containers.
+        static void MarkBox(Span<byte> grid, int lx, int ly)
+        {
+            int x0 = Math.Max(0, lx - blockHalf), x1 = Math.Min(size - 1, lx + blockHalf);
+            int y0 = Math.Max(0, ly - blockHalf), y1 = Math.Min(size - 1, ly + blockHalf);
+            for (int y = y0; y <= y1; y++)
+                for (int x = x0; x <= x1; x++)
+                    grid[y * size + x] |= 4;
+        }
+        MarkBox(cell, radius, radius);
+        for (int i = 0; i < placed.Count; i++)
+        {
+            int dx = placed[i].X - cx, dy = placed[i].Y - cy;
+            if (Math.Abs(dx) <= radius + blockHalf && Math.Abs(dy) <= radius + blockHalf)
+                MarkBox(cell, radius + dx, radius + dy);
+        }
+
+        // 3. Every remaining locally reachable cell (interior and border) must stay in one connected component.
+        int start = -1, remaining = 0;
+        for (int i = 0; i < total; i++)
+        {
+            if ((cell[i] & 6) == 2) // reachable before (2) and not blocked (4)
+            {
+                if (start < 0) start = i;
+                remaining++;
+            }
+        }
+        if (start < 0) return false;
+
+        head = 0; tail = 0;
+        cell[start] |= 8;
+        queue[tail++] = start;
+        int visited = 0;
+        while (head < tail)
+        {
+            int idx = queue[head++];
+            visited++;
+            int x = idx % size, y = idx / size;
+            if (x > 0 && (cell[idx - 1] & 14) == 2) { cell[idx - 1] |= 8; queue[tail++] = idx - 1; }
+            if (x + 1 < size && (cell[idx + 1] & 14) == 2) { cell[idx + 1] |= 8; queue[tail++] = idx + 1; }
+            if (y > 0 && (cell[idx - size] & 14) == 2) { cell[idx - size] |= 8; queue[tail++] = idx - size; }
+            if (y + 1 < size && (cell[idx + size] & 14) == 2) { cell[idx + size] |= 8; queue[tail++] = idx + size; }
+        }
+        return visited == remaining;
     }
 
     static async Task Present(Player player, Area area, PlacedChest chest)

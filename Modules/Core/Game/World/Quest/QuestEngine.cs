@@ -414,15 +414,22 @@ public static partial class Game
                 }
             }
         }
-        // A room NPC this death frees (Quests.NpcRule.FreedBy): its last Transitionable state (UpdateQuestNpcs, QuestNpcs.cs).
+        // A room NPC this death frees (Quests.NpcRule.FreedBy) or transitions via committed kill flags (minion/merc
+        // kills commit quest flags directly via CommitQuestFlags without going through SetQuestFlags): update both
+        // quest objects/chests and quest NPCs so TransitionedBy NPCs (e.g. Helena climbing out of the vines) and
+        // OpensWith chests update immediately.
         bool frees;
         lock (player.QuestNpcs) frees = player.Character.KilledVarieties.Add(variety.Id) && QuestsOf(player).Frees(area, variety.Id);
         if (frees)
         {
             // The freed NPC stays freed after a relog: KilledVarieties is saved with the character.
             CharacterSaves.AddKilledVarieties(CharacterName(player), [variety.Id]);
-            await UpdateQuestNpcs(player, $"{m.Label} died");
         }
+        IReadOnlyList<string> committedKillFlags = dropsCommitted ? QuestsOf(player).OnMonsterKilled(area, variety.Id) : [];
+        if (committedKillFlags.Count > 0)
+            await UpdateQuestObjectStates(player, committedKillFlags);
+        if (frees || committedKillFlags.Count > 0)
+            await UpdateQuestNpcs(player, $"{m.Label} died");
         if (QuestsOf(player).WatchesClear(area))
         {
             bool alive;
@@ -593,12 +600,17 @@ public static partial class Game
     {
         bool done = QuestObjectTransitioned(player, rule);
         // A tile record's virtual model; a room line's object keeps its type's own, or takes the line's without one.
-        string? model = at.Z is not null ? at.Model : info.Model ?? (info.OwnModel ? null : at.Model);
-        return new QuestObject(at.X, at.Y, info.Components, at.Rotation, at.Z, model, (byte)(done ? info.States : 1), Blocked: !done).Blob();
+        string? roomModel = string.IsNullOrEmpty(at.Model) ? null : at.Model;
+        string? model = at.VirtualModel ? at.Model : info.Model ?? (info.OwnModel ? null : roomModel);
+        return new QuestObject(at.X, at.Y, info.Components, at.Rotation, at.Z, model, (byte)(done ? info.States : 1), Blocked: !done)
+        {
+            Scale = at.Scale,
+            Flipped = at.Flipped,
+        }.Blob();
     }
 
     static string? QuestObjectModel(GlyphQuest.Placement at, QuestObjectTypes.Info info) =>
-        at.Z is not null ? at.Model : info.Model ?? (info.OwnModel ? info.AnimatedModel : at.Model);
+        at.VirtualModel ? at.Model : info.Model ?? (info.OwnModel ? info.AnimatedModel : string.IsNullOrEmpty(at.Model) ? null : at.Model);
 
     // Mirrors a TriggerableBlockage quest object's .ao walk and sight hulls on the server while blocked (e.g.
     // Act 5 Ossuary_HiddenDoor's 80x24 secret wall) so server walk/blink estimates never clip through closed doors.
@@ -613,11 +625,11 @@ public static partial class Game
         }
         string? model = QuestObjectModel(at, info);
         if (string.IsNullOrEmpty(model)) return;
-        var barrier = ServerLevels.ModelWalkCells(model, at.X, at.Y, at.Rotation);
+        var barrier = ServerLevels.ModelWalkCells(model, at.X, at.Y, at.Rotation, at.Scale, at.Flipped);
         if (barrier.Count == 0) return;
         player.DoorBarriers[id] = barrier;
         if (ServerLevels.HasModelHull(model))
-            player.SightDoorBarriers[id] = ServerLevels.ModelSightCells(model, at.X, at.Y, at.Rotation);
+            player.SightDoorBarriers[id] = ServerLevels.ModelSightCells(model, at.X, at.Y, at.Rotation, at.Scale, at.Flipped);
         else
             player.SightDoorBarriers.Remove(id);
         player.UpdateBarrier();

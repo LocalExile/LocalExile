@@ -1037,6 +1037,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   triggers from non-hit player shock sources as well as hit shocks.
 - Mercenary companions spawn temporary bow clones on Blink Arrow / Mirror Arrow (`BlinkArrowMercenary`,
   `MirrorArrowMercenary`).
+- Garb of the Ephemeral's nearby-ally action-speed floor reaches players, minions and Mercenaries (not checked live).
+- Player ailment and debuff icons (ignite, chill, freeze, shock, scorch, brittle, sap, impale, blind) show with their
+  durations (not checked live; `PlayerElementalAilments.cs`, `RuleAilments.cs`).
 - Delirium `AfflictionSplit*` monster grants resolve their native `AfflictionSplitDemons` varieties via
   `alternate_minion`, and `GeometryTrigger` monster skills resolve child `GrantedEffect` subskills generically.
 - Mana-Infused Staff resets its block wave cooldown across area changes and catches inward-moving enemies; Cursed Ground

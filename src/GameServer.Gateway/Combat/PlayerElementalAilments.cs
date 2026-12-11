@@ -172,6 +172,28 @@ public sealed class PlayerElementalAilments
             return highest ?? 0;
         }
     }
+
+    /// <summary>When the strongest active instance of <paramref name="kind"/> ends (<see cref="double.PositiveInfinity"/>
+    /// while held indefinitely, <see cref="double.NegativeInfinity"/> when inactive).</summary>
+    public double Until(Kind kind, double now)
+    {
+        lock (effects)
+        {
+            double bestMag = -1;
+            double bestUntil = double.NegativeInfinity;
+            foreach (var effect in effects)
+            {
+                if (effect.Kind != kind || effect.From > now || now >= effect.Until) continue;
+                int cmp = effect.Magnitude.CompareTo(bestMag);
+                if (cmp > 0 || cmp == 0 && effect.Until > bestUntil)
+                {
+                    bestMag = effect.Magnitude;
+                    bestUntil = effect.Until;
+                }
+            }
+            return bestUntil;
+        }
+    }
     /// <summary>When the freeze on the player ends; <paramref name="now"/> without one.</summary>
     public double FreezeUntil(double now)
     {
@@ -205,7 +227,7 @@ public sealed class PlayerElementalAilments
     {
         double freeze = unaffectedByFreeze ? 0 : Magnitude(Kind.Freeze, now) * freezeEffect,
             chill = unaffectedByChill || immune[(int)Kind.Chill] || IsProtected(Kind.Chill, now)
-                ? 0 : Math.Max(groundChill, Magnitude(Kind.Chill, now));
+                ? 0 : Math.Max(Math.Clamp(groundChill, 0, 30), Magnitude(Kind.Chill, now));
         double change = (chillReversed && freeze <= 0 ? chill : -Math.Max(freeze, chillReversed ? 0 : chill)) - statReduction;
         double code = Math.Min(actionCeiling, Math.Max(actionFloor, 1 + change / 100));
         return !Quantities.HasOverrides ? code

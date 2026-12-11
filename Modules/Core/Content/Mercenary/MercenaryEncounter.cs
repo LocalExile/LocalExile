@@ -773,7 +773,8 @@ public sealed partial class MercenaryModule
         string displayName = MercenaryTables.FormatName(run.FirstNameHash32, run.SecondNameHash32) ?? build.Name;
         var mapStats = MercenaryEquipment.MapStatsOf(player);
         uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Unique, run.X, run.Y,
-            ownedLooks: GearOf(kind, build, run.Level, run.Seed, run), extraMods: MercenaryEquipment.Effects(run.Equipment, area: mapStats), shape: m => m with
+            ownedLooks: GearOf(kind, build, run.Level, run.Seed, run),
+            extraMods: MercenaryEquipment.DuelEffects(build, run.Level, AreaLevelOf(player), run.Equipment, area: mapStats), shape: m => m with
             {
                 Name = displayName, StateMachine = duel, MercenaryBuild = build.Hash16, HasDialogue = false, NpcFlags = 0,
                 Skills = WithPortalOut(player, variety, run.Level, m.Skills),
@@ -831,7 +832,7 @@ public sealed partial class MercenaryModule
                 new Random(unchecked(run.Seed * 397 ^ build.Row))));
             var mapStats = MercenaryEquipment.MapStatsOf(player);
             uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Unique, at.X, at.Y, instanceOwned: true,
-                ownedLooks: looks, extraMods: MercenaryEquipment.Effects(wild.Equipment, wild.Difficulty, mapStats),
+                ownedLooks: looks, extraMods: MercenaryEquipment.DuelEffects(build, run.Level, AreaLevelOf(player), wild.Equipment, wild.Difficulty, mapStats),
                 ownedKit: KitOf(player, variety, build, run.Level, run.Seed, area: mapStats), shape: o => o with
                 {
                     Name = wild.Name, MercenaryBuild = build.Hash16, HideMinimapIcon = true, // as when idle (PlaceWilds)
@@ -864,6 +865,9 @@ public sealed partial class MercenaryModule
 
     async Task OnPlayerDied(Player player, uint experienceLost)
     {
+        // Purge any ally buffs received from peers' companions immediately on death
+        PurgeReceivedAllyBuffs(player);
+
         // Despawn active companion on player death (stays alive in roster, just leaves area)
         await DespawnCompanion(player);
 

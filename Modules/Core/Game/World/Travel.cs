@@ -812,7 +812,9 @@ public static partial class Game
         string tag = room.Room.Tag ?? "";
         if (file.EndsWith("_exit", StringComparison.OrdinalIgnoreCase)
             || file.Contains("entrance", StringComparison.OrdinalIgnoreCase)
-            || file.Contains("entry", StringComparison.OrdinalIgnoreCase))
+            || file.Contains("entry", StringComparison.OrdinalIgnoreCase)
+            || !RoomHasBossSpawnPoint(room) && (tag.Contains("entrance", StringComparison.OrdinalIgnoreCase)
+                || tag.Contains("entry", StringComparison.OrdinalIgnoreCase)))
             return false;
         // Act 9 The Rotting Core (2_9_10_2): boss_2.arm is the safe Sin/Lilly Black Core hub room, not a boss arena.
         if (layout.Id == DepravedTrinity.Area && file.Equals("boss_2", StringComparison.OrdinalIgnoreCase))

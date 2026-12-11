@@ -682,6 +682,7 @@ public static partial class Game
         if (m.Walk.Destination == from)
         {
             m.Walk.Restore(saved);
+            m.NextChaseRetryAt = at + MonsterAiCadence.RetrySeconds;
             return null;
         }
         m.ClientChase = null;

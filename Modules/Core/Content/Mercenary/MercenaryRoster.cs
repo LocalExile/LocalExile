@@ -879,6 +879,7 @@ public sealed partial class MercenaryModule
             bool skillsChanged = false;
             ushort[] removedSkillIds = [];
             uint life = 0, maxLife = 0;
+            uint? updatedEs = null;
             MonsterCatalog.Variety? variety = null;
             using (ProjectileMutation(player))
             {
@@ -909,9 +910,23 @@ public sealed partial class MercenaryModule
                 if (activeComp is not null)
                 {
                     activeComp.Computed = computed;
+                    uint esBefore = activeComp.ShieldPool.Current;
                     activeComp.ShieldPool.SetMaximum(computed.MaxEnergyShield);
+                    if (activeComp.ShieldPool.Current != esBefore || activeComp.ShieldPool.Current != activeComp.LastSentEs)
+                    {
+                        activeComp.LastSentEs = activeComp.ShieldPool.Current;
+                        player.Area.Life.Set(entityId, AreaLife.EnergyShieldPool, activeComp.ShieldPool.Current);
+                        updatedEs = activeComp.ShieldPool.Current;
+                    }
                     if (player.Companion is { } ac && ac.EntityId == entityId)
+                    {
                         ac.EquippedUniqueCount = computed.EquippedUniqueCount;
+                        if (ac.ActionSpeedFloorAura != computed.HasActionSpeedFloorAura)
+                        {
+                            ac.ActionSpeedFloorAura = computed.HasActionSpeedFloorAura;
+                            NotifyActionSpeedFloorChanged(player);
+                        }
+                    }
                     var oldKit = activeComp.Kit;
                     (updatedSkills, removedSkillIds) = RebuildCompanionKitAndAuras(player, activeComp, kind, build);
                     // The client times each action from its skill record, so a speed change (Haste) sends the records again.
@@ -956,6 +971,13 @@ public sealed partial class MercenaryModule
             {
                 await SendWorldRecord(player, entityId, InstanceProtocol.LifeUpdate(entityId, life),
                     $"0x01b1 mercenary 0x{entityId:x} life {life}/{maxLife}");
+            }
+
+            if (updatedEs is uint currentEs)
+            {
+                await SendWorldRecord(player, entityId,
+                    InstanceProtocol.LifeUpdate(entityId, currentEs, 0, AreaLife.EnergyShieldPool),
+                    $"0x01b1 mercenary 0x{entityId:x} es {currentEs}/{computed.MaxEnergyShield}");
             }
         }
         finally

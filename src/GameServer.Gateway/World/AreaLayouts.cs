@@ -41,10 +41,10 @@ public sealed record AreaLayout(ushort Hash, string Id, int GridW, int GridH, in
     /// <summary>Whether the Gateway generated this layout from the seed (<see cref="ServerLevels"/>).</summary>
     public bool ServerGenerated => CellHeights is not null;
 
-    /// <summary>The ground height at a cell in world units (the client's 0x141d88270 at the cell's centre: the cell's
-    /// height × 7.8125), or null without heights or outside the grid.</summary>
+    /// <summary>The ground height at a cell in world Z (down is positive, matching <see cref="BlobWriter.FixedHeight"/>
+    /// and the client's 0x141e38b40 negation of 0x141d88270: −cellHeight × 7.8125), or null without heights or outside the grid.</summary>
     public float? GroundHeight(int x, int y) =>
-        CellHeights is { } h && x >= 0 && y >= 0 && x < GridW && y < GridH ? h[y * GridW + x] * 7.8125f : null;
+        CellHeights is { } h && x >= 0 && y >= 0 && x < GridW && y < GridH ? -h[y * GridW + x] * 7.8125f : null;
     public bool WalkableFor(int x, int y, int size) => Clearance?.Invoke(x, y, size)
         ?? (Walkable?.Invoke(x, y) != false);
 

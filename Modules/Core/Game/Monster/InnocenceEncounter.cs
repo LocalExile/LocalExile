@@ -54,6 +54,7 @@ public static class InnocenceEncounter
         await fight.Gate.WaitAsync();
         try
         {
+            await fight.SyncViewerBossBar(player);
             if (IsMonsterRunner(player))
                 await fight.Step(player, AreaTime(player));
         }
@@ -64,6 +65,8 @@ public static class InnocenceEncounter
     {
         if (player.Layout.Id != Area) return Task.CompletedTask;
         ClearBeamDebuff(player);
+        if (Fights.TryGetValue(player.Instance, out var fight))
+            fight.DropViewer(player);
         return Task.CompletedTask;
     }
 
@@ -117,6 +120,8 @@ public static class InnocenceEncounter
         readonly (int X, int Y)?[] statuePlacements = new (int X, int Y)?[4];
         readonly (int X, int Y)? cachedArenaMiddle;
         readonly HashSet<uint> adds = [];
+        readonly HashSet<Player> barViewers = [];
+        uint barBossId;
 
         (int X, int Y) arenaMiddle;
         bool statuesPlaced, p1WaveSent, p2Initialized, cleaned, stopped;
@@ -149,6 +154,54 @@ public static class InnocenceEncounter
                     ClearInvulnerableOnUnload(area, sid, sm, CannotBeDamagedBuff);
         }
 
+        public void DropViewer(Player player)
+        {
+            lock (barViewers) barViewers.Remove(player);
+        }
+
+        public async Task SyncViewerBossBar(Player viewer)
+        {
+            if (stopped || !CurrentGameWork || viewer.Closed || viewer.LeavingArea) return;
+            var entry = viewer.Area.Monsters.FirstOrDefault(p => Alive(p.Value) && p.Value.Variety?.Id == Innocence);
+            if (entry.Value is null)
+                entry = viewer.Area.Monsters.FirstOrDefault(p => Alive(p.Value) && p.Value.Variety?.Id == Avarius);
+            if (entry.Value is not { } boss) return;
+            uint bossId = entry.Key;
+            bool engaged = boss.BossBarShown || boss.Aggro || boss.Life < boss.MaxLife || boss.LifePhases?.Active == true;
+            if (!engaged || !MonsterShown(viewer, bossId) || MonsterAsleep(viewer, bossId)) return;
+            await EnsureBossLifeBarVisible(viewer, bossId, boss);
+        }
+
+        async Task EnsureBossLifeBarVisible(Player viewer, uint bossId, SpawnedMonster boss)
+        {
+            if (boss.Variety is not { BossHealthBar: true } v || boss.States is not { } states) return;
+            if (states.IndexOf("boss_life_bar") < 0) return;
+            int smIdx = v.StateMachineComponentIndex;
+            if (smIdx < 0) return;
+            var next = states.Set("boss_life_bar", 1).Set("aggro", 1);
+            boss.States = next;
+            boss.BossBarShown = true;
+            BossBars(viewer).Add(bossId);
+            if (viewer.Instance.World.MonsterOrigins.TryGetValue(bossId, out var origin)
+                && !Equals(origin.Object.StateMachine, next))
+                viewer.Instance.World.MonsterOrigins[bossId] = origin with { Object = origin.Object with { StateMachine = next } };
+            bool send;
+            lock (barViewers)
+            {
+                if (barBossId != bossId)
+                {
+                    barBossId = bossId;
+                    barViewers.Clear();
+                }
+                barViewers.RemoveWhere(p => p.Closed || p.LeavingArea || p.Layout.Id != Area);
+                send = barViewers.Add(viewer);
+            }
+            if (!send) return;
+            await Private(viewer, () => SendWorldRecord(viewer, bossId,
+                InstanceEntities.StateMachineUpdate(bossId, (byte)smIdx, next),
+                $"0x02bc {boss.Label} 0x{bossId:x} StateMachine: boss_life_bar 1, aggro 1"));
+        }
+
         public async Task Step(Player runner, double now)
         {
             if (stopped || !CurrentGameWork || runner.Paused) return;
@@ -174,6 +227,10 @@ public static class InnocenceEncounter
             var pos = boss.Walk.Position(now);
             var target = NearestLivingTarget(runner, pos, now, maxRange: 120, awakeId: bossId);
             if (target is null) return;
+            if (boss.BossBarShown || boss.Aggro || boss.Life < boss.MaxLife)
+                foreach (var p in ActivePlayers(runner))
+                    if (MonsterShown(p, bossId) && !MonsterAsleep(p, bossId))
+                        await EnsureBossLifeBarVisible(p, bossId, boss);
 
             if (!statuesPlaced)
                 await EnsureDormantStatues(runner, bossId, boss.Level, pos);
@@ -218,6 +275,11 @@ public static class InnocenceEncounter
                 nextBulletHellAt = now + 13;
                 Console.WriteLine($"[gateway] Innocence controller active for 0x{bossId:x} with 4 statue phases");
             }
+
+            if (boss.BossBarShown || boss.Aggro || boss.Life < boss.MaxLife || boss.LifePhases.Active)
+                foreach (var p in ActivePlayers(runner))
+                    if (MonsterShown(p, bossId) && !MonsterAsleep(p, bossId))
+                        await EnsureBossLifeBarVisible(p, bossId, boss);
 
             var phases = boss.LifePhases;
             if (phases.Active)

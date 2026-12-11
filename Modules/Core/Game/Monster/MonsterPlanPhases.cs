@@ -404,8 +404,15 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
             // so the same cell is retried after arrival on the bounded retry cadence, and a walk still under way is
             // ordered again on the chase cadence (MonsterAiCadence.TryChase). A walk at its leg's end is still on its
             // way: ordered on, not retried as an arrival.
-            bool onLeg = m.Leg is not null;
-            if (!LockstepReorderDue(player, plan, m, cadence, now) || !cadence.TryChase(m, to, now, player, retryAfterArrival: now >= m.Walk.ArrivesAt && !onLeg, walking: now < m.Walk.ArrivesAt || onLeg)) continue;
+            // A leg only continues immediately when the monster actually reached its leg cell (or is still walking).
+            // If a body/wall stopped it short of m.Leg, clear m.Leg so it backs off on NextChaseRetryAt instead of
+            // restarting the blocked walk clip every 200 ms in place.
+            bool walkingNow = now < m.Walk.ArrivesAt;
+            bool onLeg = m.Leg is { } legCell && (walkingNow || (asker.X, asker.Y) == legCell);
+            if (!onLeg && m.Leg is not null) m.Leg = null;
+            if (!LockstepReorderDue(player, plan, m, cadence, now)
+                || !cadence.TryChase(m, to, now, player, retryAfterArrival: !walkingNow && !onLeg, walking: walkingNow || onLeg))
+                continue;
             m.LastTarget = to;
             m.SwingGeneration = null;
             var before = m.Walk.Save();
@@ -498,7 +505,10 @@ readonly record struct MonsterAbilityPhaseResult(bool Handled, bool InReach, boo
                 }
                 return true;
             }
-            if (crowdedPack && !playerMoving && m.LastTarget is null && m.Walk.Reached && !m.Walk.ReachedGoal
+            // A blocked melee chase (TakeLockstepChase / WalkUpEnds failed to reach) backs off on NextChaseRetryAt
+            // while the player stands still — in normal packs as well as crowded packs — so blocked monsters do not
+            // restart their walk clip in place every 200 ms.
+            if (!playerMoving && m.LastTarget is null && m.Walk.Reached && !m.Walk.ReachedGoal
                 && !MonsterAiCadence.Due(now, m.NextChaseRetryAt)) return true;
             double chaseStagger = crowdedPack ? (id % 6) * MonsterAiCadence.StepSeconds : 0;
             if (!LockstepReorderDue(player, plan, m, cadence, now) || !cadence.TryAttackChase(m, now, player, chaseStagger)) return true;

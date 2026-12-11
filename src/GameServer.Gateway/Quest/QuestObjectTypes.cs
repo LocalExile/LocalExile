@@ -105,26 +105,34 @@ public static class QuestObjectTypes
     }
 
     /// <summary>Where an area (at a seed) places quest objects: by type, its tile records (the Gateway's own generation:
-    /// a placement with the record's height <c>Z</c> and virtual model), else its rooms' lines (no height), else the
-    /// server's own placed rooms (rooms data/room-points.json does not keep, and objects a room's point list names). Each
-    /// source is read once, on the first question.</summary>
+    /// a placement with the record's height <c>Z</c> and virtual model), else the server's own placed rooms (with room-adjusted
+    /// height <c>Z</c>, scale and mirror flag), else its captured room lines. Each source is read once, on the first question.</summary>
     public sealed class AreaPlacements(string area, uint seed, List<string> notes)
     {
         IReadOnlyList<PlacedTileObject>? tiles;
+        IReadOnlyList<PlacedTileObject>? serverRooms;
         IReadOnlyList<AreaPopulation.RoomObject>? rooms;
 
         public List<GlyphQuest.Placement> Of(string type)
         {
             tiles ??= ServerLevels.For(area, seed)?.TileQuestObjects ?? [];
-            var found = tiles.Where(o => o.Type == type).Select(o => new GlyphQuest.Placement(o.Type, o.Model, o.X, o.Y, o.Rotation, o.Z, o.Code)).ToList();
+            var found = tiles.Where(o => o.Type == type)
+                .Select(o => new GlyphQuest.Placement(o.Type, o.Model, o.X, o.Y, o.Rotation, float.IsNaN(o.Z) ? null : o.Z, o.Code)
+                {
+                    Scale = o.Scale,
+                    VirtualModel = true,
+                }).ToList();
+            if (found.Count > 0) return found;
+            serverRooms ??= ServerLevels.For(area, seed)?.RoomObjects ?? [];
+            found = [.. serverRooms.Where(o => o.Type == type)
+                .Select(o => new GlyphQuest.Placement(o.Type, o.Model, o.X, o.Y, o.Rotation, float.IsNaN(o.Z) ? null : o.Z, o.Code)
+                {
+                    Flipped = LabyrinthTrials.PlacedMirrored(o.Code, o.Flip),
+                    Scale = o.Scale,
+                })];
             if (found.Count > 0) return found;
             rooms ??= AreaPopulation.LoadObjects(area, seed, notes);
-            found = [.. rooms.Where(o => o.Type == type).Select(o => new GlyphQuest.Placement(o.Type, o.Model, o.X, o.Y, o.Angle, null, 0))];
-            if (found.Count > 0) return found;
-            // A room data/room-points.json does not keep (its objects are not quest objects: The Ascent's Resonator,
-            // Kitava's socket) or a chest on a room's point list (BlackFlagChest): the server's own placed rooms.
-            return [.. (ServerLevels.For(area, seed)?.RoomObjects ?? []).Where(o => o.Type == type)
-                .Select(o => new GlyphQuest.Placement(o.Type, o.Model, o.X, o.Y, o.Rotation, null, o.Code))];
+            return [.. rooms.Where(o => o.Type == type).Select(o => new GlyphQuest.Placement(o.Type, o.Model, o.X, o.Y, o.Angle, null, 0))];
         }
     }
 }

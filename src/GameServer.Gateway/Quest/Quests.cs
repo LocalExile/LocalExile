@@ -141,6 +141,8 @@ public static partial class Quests
         public int? GoneWithLeagueFlag { get; init; }
         /// <summary>League quest flag id required for this NPC to appear (optional, checked alongside <see cref="ShownBy"/>).</summary>
         public int? ShownByLeagueFlag { get; init; }
+        /// <summary>Keep an already-present NPC in the current instance after <see cref="GoneWith"/> is set (still omitted on later visits).</summary>
+        public bool StayInInstance { get; init; }
     }
     /// <summary>An object type that exists only from <see cref="From"/> and/or until <see cref="Until"/> is set: its .ot
     /// BaseEvents <c>serialisation_start_flag</c> / <c>serialisation_stop_flag</c> (Lilly on the Cathedral Rooftop after
@@ -273,13 +275,19 @@ public static partial class Quests
         public static Rule ScatteredChest(string area, string chestType, string item) => new ChestRule(area, chestType, item) { Scattered = true };
         public static Rule SpawnsNear(string area, string objectType, string variety, string? until = null) => new NearSpawnRule(area, objectType, variety, until);
         public static Rule Drops(string area, string variety, string item) => new DropRule(area, variety, item);
+        // Binary-compatible overload for compiled mods built before stayInInstance.
+        public static Rule Npc(string area, string npcType, string? goneWith, string? transitionedBy, string? shownBy,
+            string? freedBy, string? atObject, byte? transitionedTo, int? goneWithLeagueFlag, int? shownByLeagueFlag) =>
+            Npc(area, npcType, goneWith, transitionedBy, shownBy, freedBy, atObject, transitionedTo,
+                goneWithLeagueFlag, shownByLeagueFlag, stayInInstance: false);
         public static Rule Npc(string area, string npcType, string? goneWith, string? transitionedBy = null, string? shownBy = null,
             string? freedBy = null, string? atObject = null, byte? transitionedTo = null,
-            int? goneWithLeagueFlag = null, int? shownByLeagueFlag = null) =>
+            int? goneWithLeagueFlag = null, int? shownByLeagueFlag = null, bool stayInInstance = false) =>
             new NpcRule(area, npcType, goneWith, transitionedBy, shownBy)
             {
                 FreedBy = freedBy, AtObject = atObject, TransitionedTo = transitionedTo,
                 GoneWithLeagueFlag = goneWithLeagueFlag, ShownByLeagueFlag = shownByLeagueFlag,
+                StayInInstance = stayInInstance,
             };
         public static Rule Exists(string objectType, string? from = null, string? until = null, string? to = null) =>
             new ExistsRule(objectType, from, until) { To = to };
@@ -596,10 +604,15 @@ public static partial class Quests
 
         /// <summary>Whether a room or town NPC of the type stands in the area for a character with these flags.</summary>
         public bool NpcPresent(string areaId, string npcType, Func<string, bool> has, Func<int, bool>? hasLeague = null) =>
+            NpcPresent(areaId, npcType, has, hasLeague, alreadyPresent: false);
+
+        /// <summary>Whether a room or town NPC of the type stands in the area for a character with these flags.</summary>
+        public bool NpcPresent(string areaId, string npcType, Func<string, bool> has, Func<int, bool>? hasLeague, bool alreadyPresent) =>
             Exists(npcType, has) && In<NpcRule>(areaId).Where(r => r.NpcType == npcType)
-                .All(r => (r.ShownBy is null || has(r.ShownBy)) && (r.GoneWith is null || !has(r.GoneWith))
+                .All(r => (r.ShownBy is null || has(r.ShownBy))
+                    && (r.GoneWith is null || !has(r.GoneWith) || alreadyPresent && r.StayInInstance)
                     && (r.ShownByLeagueFlag is not int reqLqf || hasLeague?.Invoke(reqLqf) == true)
-                    && (r.GoneWithLeagueFlag is not int goneLqf || hasLeague?.Invoke(goneLqf) != true));
+                    && (r.GoneWithLeagueFlag is not int goneLqf || hasLeague?.Invoke(goneLqf) != true || alreadyPresent && r.StayInInstance));
 
         /// <summary>Whether the NPC stands in its last Transitionable state (<see cref="NpcRule.TransitionedBy"/>).</summary>
         public bool NpcTransitioned(string areaId, string npcType, Func<string, bool> has) =>

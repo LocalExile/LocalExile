@@ -41,8 +41,8 @@ public static partial class Game
     // The Positioned size (object_size − 1) of area transitions and waypoints (AreaTransition.ot, Waypoint.ot
     // object_size 6): the player walks up to them as the client does (PlayerWalk.WalkUpTo).
     public const int AreaTransitionObjectSize = 5, WaypointObjectSize = 5;
-    // How close a waypoint activates on its own.
-    public const double WaypointActivationRange = 25;
+    // How close a waypoint activates on its own (matches Quests.SightRange: ~2.6 tiles / ~6 m walk-by radius).
+    public const double WaypointActivationRange = 60;
     // The affinity (StashTabAffinityId row 0, "UNUSED0": no item has it) that marks the account's last tab in the tab
     // list, so that S->C 0x7b kind 1 with it opens the stash on that tab.
     public const uint StashSelectAffinity = 0;
