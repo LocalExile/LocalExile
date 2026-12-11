@@ -374,6 +374,8 @@ public sealed class AtlasModule : IModule
             await Send(player, InstanceEntities.AtlasWindowReply(), "0x0091 Atlas window reply");
             if (AtlasFeature.VaultPassMessage(player) is { } pass)
                 await Send(player, pass, "0x012a Atlas Vault Pass");
+            if (global::Game.AtlasPresetsNeedingReload(player) is { Length: > 0 } presets)
+                await PlayerOf(player).Tell($"Atlas presets {string.Join(", ", presets.Select(i => i + 1))} have saved passives that could not be loaded. Restore the matching game data and re-enter before editing them.");
             return true;
         });
         GameEvents.Packet(InstanceMapDevice.AtlasScryId).Add(module.Manifest.Id, async (player, bytes) =>
@@ -1328,9 +1330,18 @@ public static class AtlasFeature
         await Send(player, AtlasTreeNamesMessage(player), $"0x003c Atlas tree names (preset {rename.Preset})");
     }
 
+    static async Task<bool> RefuseIncompleteAtlasPreset(Player player, byte preset)
+    {
+        if (!global::Game.AtlasPresetsNeedingReload(player).Contains(preset)) return false;
+        await PlayerOf(player).Tell($"Atlas preset {preset + 1} has saved passives that could not be loaded. Restore the matching game data and re-enter before editing it.");
+        await SendAtlasSlots(player, "Atlas preset incomplete");
+        return true;
+    }
+
     // C→S 0x40: refund every allocated node in one Atlas preset for gold (GameConstants.AtlasPassiveRespecCost each).
     public static async Task RefundAllAtlasPassives(Player player, byte preset)
     {
+        if (await RefuseIncompleteAtlasPreset(player, preset)) return;
         if (preset >= player.Character.AtlasPassives.Length || !TreeUnlocked(player, preset))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0040 Atlas refund all preset {preset} refused: " +
@@ -1388,6 +1399,7 @@ public static class AtlasFeature
     // C→S 0x41: consume an unused one-off free full reset on an Atlas preset.
     public static async Task ResetAtlasPassivesFree(Player player, byte preset)
     {
+        if (await RefuseIncompleteAtlasPreset(player, preset)) return;
         if (preset >= player.Character.AtlasPassives.Length || !TreeUnlocked(player, preset) || !HasAtlasFreeReset(player))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0041 Atlas free reset preset {preset} refused: " +
@@ -1422,6 +1434,7 @@ public static class AtlasFeature
     public static async Task ChangeAtlasPassive(Player player,
         byte preset, uint node, bool allocate, bool gold = false)
     {
+        if (await RefuseIncompleteAtlasPreset(player, preset)) return;
         if (preset >= player.Character.AtlasPassives.Length || !TreeUnlocked(player, preset) || node > ushort.MaxValue
             || AtlasPassiveNodes.Find((ushort)node) is not { } passive || passive.Id == "atlas_start_node")
         {

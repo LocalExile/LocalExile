@@ -113,6 +113,8 @@ public static partial class Game
         EnsureAccountAtlasMigrated(player);
         var accountAtlas = LoadAccountAtlasPassives(PersonalStashOf(player));
         var atlasPresets = accountAtlas?.Presets ?? save?.AtlasPassivePresets ?? [];
+        IncompleteAtlasPresetsOnEntry.AddOrUpdate(player,
+            [.. Enumerable.Range(0, atlasPresets.Count).Where(i => HasUnavailableAtlasPassives(atlasPresets[i]))]);
         for (int i = 0; i < player.Character.AtlasPassives.Length; i++)
             player.Character.AtlasPassives[i] = i < atlasPresets.Count ? [.. atlasPresets[i].Where(n => AtlasPassiveNodes.Find(n) is not null).Distinct().Order()] : [];
         player.Character.AtlasPassivePoints = accountAtlas?.Points ?? save?.AtlasPassivePoints ?? 0;

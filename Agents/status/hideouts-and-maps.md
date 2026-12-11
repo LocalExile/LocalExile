@@ -46,7 +46,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   holds the Atlas graph (client.db `passive_graph*`, graph `atlas`) and refuses an allocation off the graph, of an
   icon-only node (the masteries), or not touching the start or an allocated node, and a refund that cuts allocated nodes
   off from the start (`AtlasPassives.CanAllocate/CanRefund`; not yet tried live). A save's old nodes are kept
-  as they are. The active preset is saved (module data `atlas.active`), picked with a tab (C→S 0x2a8) and sent last
+  as they are. A preset with unavailable nodes keeps its saved allocations and is read-only until it can reload.
+  The active preset is saved (module data `atlas.active`), picked with a tab (C→S 0x2a8) and sent last
   so the client ends on it; the lists are sorted; the budget adds node-granted points (Unwavering Vision). A refund
   spends one respec point (`atlas.respec`, starting at 0) and an Orb of Unmaking (Kirac's shop) grants one
   ([15](../docs/protocol/15-progression.md) §2; not yet tried live). Trees II and III unlock at 50 and 100 completed

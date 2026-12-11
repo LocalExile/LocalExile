@@ -81,19 +81,49 @@ public static partial class Game
     public static void SetAtlasRespecPoints(Player player, ushort points) =>
         PersonalStashOf(player).ChangeModuleData(AtlasRespecKey, _ => points.ToString());
 
-    public static SavedAccountAtlasPassives? LoadAccountAtlasPassives(AccountStash stash)
+    public static SavedAccountAtlasPassives? LoadAccountAtlasPassives(AccountStash stash) =>
+        ReadAccountAtlasPassives(stash.ModuleData(AtlasPassivesKey));
+
+    static SavedAccountAtlasPassives? ReadAccountAtlasPassives(string? json)
     {
-        string? json = stash.ModuleData(AtlasPassivesKey);
         if (string.IsNullOrWhiteSpace(json)) return null;
         try { return JsonSerializer.Deserialize<SavedAccountAtlasPassives>(json); }
         catch (JsonException) { return null; }
     }
 
+    static readonly RuleTable<Player, int[]> IncompleteAtlasPresetsOnEntry = new();
+
+    static bool HasUnavailableAtlasPassives(IReadOnlyList<ushort> nodes) =>
+        nodes.Any(node => AtlasPassiveNodes.Find(node) is null);
+
+    static List<List<ushort>> StoredAtlasPresets(Player player, SavedAccountAtlasPassives? account) =>
+        account?.Presets ?? CharacterSaves.Load(CharacterName(player))?.AtlasPassivePresets ?? [];
+
+    static bool AtlasPresetNeedsReload(Player player, int preset, IReadOnlyList<ushort> saved) =>
+        (IncompleteAtlasPresetsOnEntry.TryGetValue(player, out var incomplete) && incomplete.Contains(preset))
+        || HasUnavailableAtlasPassives(saved);
+
+    public static int[] AtlasPresetsNeedingReload(Player player)
+    {
+        var saved = StoredAtlasPresets(player, LoadAccountAtlasPassives(PersonalStashOf(player)));
+        return [.. Enumerable.Range(0, saved.Count).Where(preset => AtlasPresetNeedsReload(player, preset, saved[preset]))];
+    }
+
     public static void SaveAccountAtlasPassives(Player player, IReadOnlyList<IReadOnlyList<ushort>> presets, ushort points)
     {
-        var saved = new SavedAccountAtlasPassives([.. presets.Select(p => p.ToList())], points);
-        string json = JsonSerializer.Serialize(saved);
-        PersonalStashOf(player).ChangeModuleData(AtlasPassivesKey, _ => json);
+        PersonalStashOf(player).ChangeModuleData(AtlasPassivesKey, current =>
+        {
+            var saved = new SavedAccountAtlasPassives([.. presets.Select(p => p.ToList())], points);
+            var previous = StoredAtlasPresets(player, ReadAccountAtlasPassives(current));
+            for (int i = 0; i < previous.Count; i++)
+            {
+                if (!AtlasPresetNeedsReload(player, i, previous[i])) continue;
+                // Preserve the whole preset: an omitted node may supply points or connect a branch.
+                while (saved.Presets.Count <= i) saved.Presets.Add([]);
+                saved.Presets[i] = previous[i];
+            }
+            return JsonSerializer.Serialize(saved);
+        });
     }
 
     public static string? SelectedAtlasLayout(Player player) =>
