@@ -217,6 +217,15 @@ public static partial class Game
             + GemQualityBonus(player, selected.Place.Gem);
         var own = SkillsFor(player).EffectStats(selected.Effect, level, quality).ToDictionary(kv => kv.Item1, kv => kv.Item2);
         ApplySupportStats(player, own, supports);
+        if (own.GetValueOrDefault(Stat.SupportVertexManaCostPlusPctFinal) == 0
+            && local.GetValueOrDefault(Stat.LocalDisplaySocketedGemsManaCostMinusPct) is var manaLess and not 0)
+            own[Stat.SupportVertexManaCostPlusPctFinal] = ActorScale.Saturate(-(long)manaLess);
+        if (gemSkills.IsMovement(selected.Effect)
+            && local.GetValueOrDefault(Stat.LocalDisplaySocketedMovementSkillsHaveNoManaCost) != 0)
+            own[Stat.NoManaCost] = 1;
+        if (local.GetValueOrDefault(Stat.LocalDisplaySpendEnergyShieldForCostsBeforeManaForSocketedSkills) != 0)
+            own[Stat.SpendEnergyShieldForCostsBeforeMana] = 1;
+        ApplySocketedDamageModifiers(local, own);
         ApplySkillSpecificStats(player, selected.Effect, own);
         // The gem level/quality lookup above has already qualified this player's equipment, including for a skill
         // captured immediately after a gear change.
@@ -487,6 +496,20 @@ public static partial class Game
             }
         }
         return Supports.Resolve(effect, candidates, SkillsFor(player), weaponClass, level, sourceIsGem, allOneHandMelee, extraSkillTypes);
+    }
+
+    static void ApplySocketedDamageModifiers(IReadOnlyDictionary<uint, int> local, Dictionary<uint, int> own)
+    {
+        // Item mods can also grant a native support that delivers the same effect.
+        CopyFallback(Stat.LocalDisplaySocketedGemsElementalDamagePlusPctFinal, Stat.EssenceSupportElementalDamagePlusPctFinal);
+        CopyFallback(Stat.LocalDisplaySocketedGemsDamageOverTimePlusPctFinal, Stat.EssenceSupportDamageOverTimePlusPctFinal);
+        CopyFallback(Stat.LocalDisplaySocketedGemsDamagePlusPctFinalWhileOnLowLife, Stat.EssenceHysteriaBootsDamagePlusPctFinalWhileOnLowLife);
+
+        void CopyFallback(uint localKey, uint supportKey)
+        {
+            if (own.GetValueOrDefault(supportKey) == 0 && local.GetValueOrDefault(localKey) is var percent and not 0)
+                own[localKey] = percent;
+        }
     }
 
     static void ApplySupportStats(Player player, Dictionary<uint, int> own, IReadOnlyList<GemSupports.Applied> supports)
