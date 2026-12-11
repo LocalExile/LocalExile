@@ -131,7 +131,7 @@ public static partial class Game
         return true;
     }
 
-    static void CommitVaalUse(Player player, VaalUseReservation plan, double? attackDeadline)
+    static bool CommitVaalUse(Player player, VaalUseReservation plan, double? attackDeadline)
     {
         // The caller checked every resource under this same combat lock before changing action/cooldown state.
         var stats = CharacterPlayerStats(player);
@@ -155,7 +155,10 @@ public static partial class Game
             player.PlayerLife -= fireSacrifice.Life;
         }
         ManaSpentLocked(player, plan.Mana, stats);
-        ManaCostSelfHitLocked(player, plan.Mana, stats);
+        if (plan.Life > 0 || plan.Mana > 0)
+            ApplyPaidSupportCostsLocked(player, plan.Skill, SupportedSkill(player, plan.Skill).Stats, plan.Mana, (int)plan.Life, now);
+        if (!SettleSkillPaymentLocked(player, plan.Effect, plan.Mana, (long)plan.Mana + plan.Life + plan.Rage, stats))
+            return false;
         uint adrenaline = Stat.AdrenalineOnVaalSkillUseDurationMs;
         int adrenalineMs = stats.GetValueOrDefault(adrenaline);
         if (adrenalineMs > 0 && !AlreadyHasAdrenaline(player, now, stats)
@@ -165,8 +168,6 @@ public static partial class Game
             player.Pools = PoolsFor(player, player.Pools.Level);
             player.ApplyMovementSpeed();
         }
-        if (plan.Life > 0 || plan.Mana > 0)
-            ApplyPaidSupportCostsLocked(player, plan.Skill, SupportedSkill(player, plan.Skill).Stats, plan.Mana, (int)plan.Life, now);
         uint sacrificed = SacrificeItemLifeLocked(player, plan.Effect, stats) + (plan.FireSacrifice?.Life ?? 0u);
         uint shieldSacrificed = 0;
         if (plan.SacrificePools)
@@ -188,6 +189,7 @@ public static partial class Game
             $"-{plan.Souls} souls, -{plan.Rage} Rage, soul gain prevention {prevention:0.##} s (until t={player.VaalPreventionUntil:0.000})");
         player.VaalUse = plan with { Action = player.ActionCount, Epoch = player.ProjectileEpoch, Life = plan.Life + sacrificed,
             CriticalRoll = CaptureSkillCriticalRoll(player, plan.Skill), RecoveryGeneration = player.ActionInterruptionGeneration };
+        return true;
     }
 
     static double StartVaalPrevention(Player player, ushort skill, double now, double seconds, int temptationPerMinute)

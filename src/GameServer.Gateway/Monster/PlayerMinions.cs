@@ -57,7 +57,10 @@ public sealed class PlayerMinions
     /// within the radius (cells).</summary>
     public sealed record Explosion(DamageType Type, int LifePct, int Radius);
 
-    public sealed record MeleeSequence(MonsterAttack Attack, double StartsAt, double Seconds, int Index, int Remaining);
+    public sealed record MeleeSequence(MonsterAttack Attack, double StartsAt, double Seconds, int Index, int Remaining)
+    {
+        public (double HitMore, double AilmentMore, double BaseStunSeconds)? Ruthless { get; init; }
+    }
 
     // A reserved contact is host-owned data, so the replacement area owner can finish the same
     // attack at its accepted deadline without keeping an old Game callback alive.

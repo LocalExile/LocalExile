@@ -131,10 +131,18 @@ internal static class DeepwaterDredge
     }
 
     /// <summary>Items sent through a capsule are no longer Dredge.</summary>
-    public static void Untrack(Player player, IReadOnlyCollection<uint> sent)
+    public static void Untrack(Player player, IReadOnlyCollection<uint> sent) => Untrack(CharacterName(player), sent);
+
+    public static void Untrack(string character, IReadOnlyCollection<uint> sent)
     {
-        if (sent.Count == 0 || Ids(player).Count == 0) return;
-        Change(player, ids => ids.ExceptWith(sent));
+        if (sent.Count == 0) return;
+        CharacterSaves.ChangeModuleData(character, Key, old =>
+        {
+            var ids = Parse(old);
+            if (!ids.Overlaps(sent)) return null;
+            ids.ExceptWith(sent);
+            return string.Join(',', ids.Order().Select(id => id.ToString(CultureInfo.InvariantCulture)));
+        });
     }
 
     /// <summary>Any end but a ride up (the Bathysphere, or the backup capsule, G): a death, drowning, a portal, a waypoint,

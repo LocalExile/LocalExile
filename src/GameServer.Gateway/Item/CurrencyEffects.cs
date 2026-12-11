@@ -143,7 +143,8 @@ public static class CurrencyEffects
             TaintedJewellersOrb => TaintedJewellers(plain, type, random),
             TaintedArmourersScrap => RandomQuality(plain, "Armour", random),
             TaintedBlacksmithsWhetstone => RandomQuality(plain, "Weapon", random),
-            TaintedCatalyst => RandomJewelleryQuality(plain, type, Program.Items.JewelleryCatalystTypes, random),
+            TaintedCatalyst => RandomJewelleryQuality(plain, type, Program.Items.JewelleryCatalystTypes, random,
+                Program.Items.Mods),
             _ => null,
         };
         return result is { } changed ? changed with { Corrupted = true } : null;
@@ -341,12 +342,35 @@ public static class CurrencyEffects
         return whole + (random.NextDouble() < gain - whole ? 1 : 0);
     }
 
-    static Item? AddQuality(Item item, string component, int gain) =>
-        !item.Components.Contains(component) || !item.Components.Contains("Quality") || item.Quality >= MaximumQuality ? null
-            : item with { Quality = (byte)Math.Min(MaximumQuality, item.Quality + gain) };
+    /// <summary>The quality an item can reach with quality currency: 20%, or its "Maximum Quality is #%"
+    /// (local_maximum_quality_is_%: Ixchel's Temptation, 200), plus every "+#% to Maximum Quality"
+    /// (local_maximum_quality_+: the Foulborn Emperor's Vigilance, 20). Without a mod catalogue, 20%.</summary>
+    public static int MaximumQualityOf(Item item, ModCatalog? mods)
+    {
+        if (mods is null) return MaximumQuality;
+        int set = 0, plus = 0;
+        foreach (var mod in item.Mods)
+            if (mods.ByHash(mod.Hash) is { } row)
+                for (int i = 0; i < row.Stats.Count && i < mod.Values.Count; i++)
+                    if (row.Stats[i].Id == Stat.LocalMaximumQualityIsPct) set = Math.Max(set, mod.Values[i]);
+                    else if (row.Stats[i].Id == Stat.LocalMaximumQualityPlus) plus += mod.Values[i];
+        return Math.Clamp((set > 0 ? set : MaximumQuality) + plus, 0, byte.MaxValue);
+    }
 
+    static Item? AddQuality(Item item, string component, int gain, ModCatalog? mods)
+    {
+        int maximum = MaximumQualityOf(item, mods);
+        return !item.Components.Contains(component) || !item.Components.Contains("Quality")
+            || item.Quality >= maximum ? null
+            : item with { Quality = (byte)Math.Min(maximum, item.Quality + gain) };
+    }
+
+    // The signature compiled mods call, from before the item's maximum quality.
     public static Item? ArmourerScrap(Item item, Random? random = null) =>
-        AddQuality(item, "Armour", QualityGain(item, random ?? Random.Shared));
+        ArmourerScrap(item, random, Program.Items?.Mods);
+
+    public static Item? ArmourerScrap(Item item, Random? random, ModCatalog? mods) =>
+        AddQuality(item, "Armour", QualityGain(item, random ?? Random.Shared), mods);
 
     public const string VaalOrb = "Metadata/Items/Currency/CurrencyCorrupt";
 
@@ -413,12 +437,12 @@ public static class CurrencyEffects
             "add_map_alt_quality" => targetType is not null && items.AlternateQualityOf(currency) is byte qualityType
                 ? Chisel(target, targetType, qualityType) : null,
             "add_jewellery_quality" => targetType is not null && items.AlternateQualityOf(currency) is byte catalystType
-                ? Catalyst(target, targetType, catalystType, items.Mods) : null,
+                ? Catalyst(target, targetType, catalystType, items.Mods, random) : null,
             "add_random_jewellery_quality" => targetType is not null && target.Corrupted && !target.Mirrored
-                ? RandomJewelleryQuality(target, targetType, items.JewelleryCatalystTypes, random) : null,
-            "add_armour_quality" => ArmourerScrap(target, random),
-            "add_weapon_quality" => Whetstone(target, random),
-            "add_flask_quality" => Glassblower(target, random),
+                ? RandomJewelleryQuality(target, targetType, items.JewelleryCatalystTypes, random, items.Mods) : null,
+            "add_armour_quality" => ArmourerScrap(target, random, items.Mods),
+            "add_weapon_quality" => Whetstone(target, random, items.Mods),
+            "add_flask_quality" => Glassblower(target, random, items.Mods),
             "add_gem_quality" => Gemcutter(target),
             "reroll_basic_gem" => targetType is not null ? GemcuttersLens(items, target, targetType, random) : null,
             "corrupt_item" or "special_corrupt_item" => targetType is not null
@@ -495,43 +519,54 @@ public static class CurrencyEffects
     // The signature compiled mods call, from before mods.
     public static Item? Catalyst(Item item, ItemCatalog.BaseType type, byte qualityType) => Catalyst(item, type, qualityType, null);
 
-    /// <summary>Any jewellery Catalyst (CurrencyItems Action add_jewellery_quality): adds 5% quality to normal,
-    /// 2% to magic, and 1% to rare/unique rings, amulets and belts, up to 20%. Switching to a different catalyst type
-    /// replaces the old quality type and starts from the new gain. Refused on corrupted/mirrored/non-jewellery items,
-    /// or when already at 20% of the same catalyst type.</summary>
-    public static Item? Catalyst(Item item, ItemCatalog.BaseType type, byte qualityType, ModCatalog? mods = null)
+    // The signature compiled mods call, from before the item-level gain.
+    public static Item? Catalyst(Item item, ItemCatalog.BaseType type, byte qualityType, ModCatalog? mods) =>
+        Catalyst(item, type, qualityType, mods, Random.Shared);
+
+    /// <summary>Any jewellery Catalyst (CurrencyItems Action add_jewellery_quality): adds quality to a ring, amulet or
+    /// belt by item level, as the other quality currencies since 3.25 (poewiki's Quality "Amount" table; 1% on a
+    /// unique), up to the item's maximum quality (<see cref="MaximumQualityOf"/>, 20%). Switching to a different
+    /// catalyst type replaces the old quality type and starts from the new gain. Refused on corrupted, mirrored or
+    /// non-jewellery items, or when already at the maximum of the same catalyst type.</summary>
+    public static Item? Catalyst(Item item, ItemCatalog.BaseType type, byte qualityType, ModCatalog? mods, Random random)
     {
         bool lockedByCorruption = mods is null ? item.Corrupted : ItemModStats.IsLockedByCorruption(item, mods);
         if (!IsJewellery(type) || !item.Components.Contains("Mods") || lockedByCorruption || item.Mirrored) return null;
-        if (item.AlternateQualityType == qualityType && item.Quality >= MaximumQuality) return null;
-        int gain = item.Rarity switch
-        {
-            ItemRarity.Normal => 5,
-            ItemRarity.Magic => 2,
-            _ => 1,
-        };
+        int maximum = MaximumQualityOf(item, mods ?? Program.Items?.Mods);
+        if (item.AlternateQualityType == qualityType && item.Quality >= maximum) return null;
+        int gain = QualityGain(item, random);
         int start = item.AlternateQualityType == qualityType ? item.Quality : 0;
         return item with
         {
-            Quality = (byte)Math.Min(MaximumQuality, start + gain),
+            Quality = (byte)Math.Min(maximum, start + gain),
             AlternateQualityType = qualityType,
         };
     }
 
-    /// <summary>Tainted Catalyst (add_random_jewellery_quality): applies a random catalyst quality type and random
-    /// quality (1-20%) to a corrupted ring, amulet or belt.</summary>
+    // The signature compiled mods call, from before the item's maximum quality.
     public static Item? RandomJewelleryQuality(Item item, ItemCatalog.BaseType type, IReadOnlyList<byte> catalystTypes, Random random) =>
+        RandomJewelleryQuality(item, type, catalystTypes, random, Program.Items?.Mods);
+
+    /// <summary>Tainted Catalyst (add_random_jewellery_quality): applies a random catalyst quality type and random
+    /// quality, from 1% to the item's maximum quality (<see cref="MaximumQualityOf"/>: 20%, Ixchel's Temptation
+    /// 200%), to a corrupted ring, amulet or belt.</summary>
+    public static Item? RandomJewelleryQuality(Item item, ItemCatalog.BaseType type, IReadOnlyList<byte> catalystTypes,
+        Random random, ModCatalog? mods) =>
         !IsJewellery(type) || !item.Components.Contains("Mods") || item.Mirrored || catalystTypes.Count == 0 ? null
             : item with
             {
                 AlternateQualityType = catalystTypes[random.Next(catalystTypes.Count)],
-                Quality = (byte)random.Next(1, MaximumQuality + 1),
+                Quality = (byte)random.Next(1, MaximumQualityOf(item, mods) + 1),
             };
 
     public const string GlassblowersBauble = "Metadata/Items/Currency/CurrencyFlaskQuality";
 
-    public static Item? Glassblower(Item item, Random? random = null) =>
-        AddQuality(item, item.Components.Contains("Tincture") ? "Tincture" : "Flask", QualityGain(item, random ?? Random.Shared));
+    // The signature compiled mods call, from before the item's maximum quality.
+    public static Item? Glassblower(Item item, Random? random = null) => Glassblower(item, random, Program.Items?.Mods);
+
+    public static Item? Glassblower(Item item, Random? random, ModCatalog? mods) =>
+        AddQuality(item, item.Components.Contains("Tincture") ? "Tincture" : "Flask",
+            QualityGain(item, random ?? Random.Shared), mods);
 
     public const string FracturingOrb = "Metadata/Items/Currency/CurrencyFractureRare";
 
@@ -632,8 +667,11 @@ public static class CurrencyEffects
 
     public const string BlacksmithsWhetstone = "Metadata/Items/Currency/CurrencyWeaponQuality";
 
-    public static Item? Whetstone(Item item, Random? random = null) =>
-        AddQuality(item, "Weapon", QualityGain(item, random ?? Random.Shared));
+    // The signature compiled mods call, from before the item's maximum quality.
+    public static Item? Whetstone(Item item, Random? random = null) => Whetstone(item, random, Program.Items?.Mods);
+
+    public static Item? Whetstone(Item item, Random? random, ModCatalog? mods) =>
+        AddQuality(item, "Weapon", QualityGain(item, random ?? Random.Shared), mods);
 
     /// <summary>Orb of Alchemy: a modifiable normal item becomes an identified rare one with 4-6 new weighted
     /// affixes (CoE's 2/3, 1/4, 1/12) and a rare name. Flasks are magic-only; unknown/unmodifiable bases, non-normal
@@ -937,6 +975,23 @@ public static class CurrencyEffects
         return new(byBaseRow, randomOutcomes, corruptedByClass);
     }
 
+    // One of these mods by spawn weight for the item's tags; uniform when none has a weight (data without weights).
+    static ModCatalog.Mod? PickByWeight(ModCatalog.Mod[] mods, IReadOnlySet<string> itemTags, Random random)
+    {
+        if (mods.Length == 0) return null;
+        long total = 0;
+        foreach (var m in mods) total += Math.Max(0, m.WeightFor(itemTags));
+        if (total <= 0) return mods[random.Next(mods.Length)];
+        long pick = random.NextInt64(total);
+        foreach (var m in mods)
+        {
+            long w = Math.Max(0, m.WeightFor(itemTags));
+            if (pick < w) return m;
+            pick -= w;
+        }
+        return mods[^1];
+    }
+
     static ItemMod RollResonatorMod(ModCatalog.Mod mod, ModSection section, Random random, bool lucky)
     {
         var first = mod.Roll(section, random);
@@ -997,11 +1052,28 @@ public static class CurrencyEffects
         if (fracture && (target.FracturedCount > 0 || target.Influences != ItemInfluence.None || target.Synthesised || !targetType.CanBeFractured))
             return null;
 
-        // Combine tag weight multipliers multiplicatively (0 blocks any mod carrying that tag).
-        var tagMultipliers = new Dictionary<string, double>(StringComparer.Ordinal);
-        foreach (var f in fossils.Concat(extraModifiers))
-            foreach (var (tag, pct) in f.Weights)
-                tagMultipliers[tag] = tagMultipliers.GetValueOrDefault(tag, 1.0) * (pct / 100.0);
+        // Each fossil (and each Tangled outcome) weighs a mod once, even when several of its tags match (poewiki
+        // "Fossil"): 0 when any matching tag blocks it, else the first matching tag's factor in the fossil's list, whose
+        // "more" multipliers come before its "fewer" ones (so Serrated keeps an attack and caster mod at x10).
+        // Different fossils combine multiplicatively; the wiki calls that disputed (additive is the other reading).
+        var weighers = fossils.Concat(extraModifiers).Where(f => f.Weights.Count > 0).Select(f => f.Weights).ToArray();
+        double FossilFactor(IReadOnlySet<string> modTags)
+        {
+            double mult = 1.0;
+            foreach (var weights in weighers)
+            {
+                double factor = 1.0;
+                bool matched = false;
+                foreach (var (tag, pct) in weights)
+                {
+                    if (!modTags.Contains(tag)) continue;
+                    if (pct <= 0) return 0;
+                    if (!matched) { factor = pct / 100.0; matched = true; }
+                }
+                mult *= factor;
+            }
+            return mult;
+        }
 
         var itemTags = rolls.TagsWith(targetType, target.Influences);
         var fractured = target.FracturedIndexes();
@@ -1096,13 +1168,11 @@ public static class CurrencyEffects
         {
             if (baseWeight <= 0 || !seenInPool.Add(mod.Hash)) return;
             if (noTagless && mod.Tags.Count == 0) return;
-            double mult = 1.0;
-            foreach (string tag in mod.Tags)
-                if (tagMultipliers.TryGetValue(tag, out double tm))
-                    mult *= tm;
+            double mult = FossilFactor(mod.Tags);
             if (mult <= 0) return;
             double weight = baseWeight * mult;
-            if (lucky) weight *= 1.0 + mod.Level / 20.0;
+            // Sanctified Fossil: weight × (1 + 0.01 × (level − 40)), the community-recorded curve on poewiki "Fossil".
+            if (lucky) weight *= Math.Max(0.0, 1.0 + 0.01 * (mod.Level - 40));
             if (weight > 0) weightedPool.Add((mod, weight));
         }
 
@@ -1166,15 +1236,17 @@ public static class CurrencyEffects
             }
         }
 
-        // Gilded Fossil: adds an implicit "Item sells for much more to vendors" mod if not already present.
+        // Gilded Fossil: adds an implicit "Item sells for much more to vendors" mod if not already present, picked by
+        // the DoubleModSellPrice mods' spawn weights (6000 for the common payouts down to 1 for the Mirror Shard one).
         foreach (var f in fossils)
         {
             if (f.SellPriceModRows.Count == 0) continue;
             var sellMods = f.SellPriceModRows.Select(items.Mods.Row).OfType<ModCatalog.Mod>().ToArray();
-            if (sellMods.Length > 0 && !mods.Any(m => m.Section == ModSection.Implicit && sellMods.Any(s => s.Hash == m.Hash)))
+            if (sellMods.Length > 0 && !mods.Any(m => m.Section == ModSection.Implicit && sellMods.Any(s => s.Hash == m.Hash))
+                && PickByWeight(sellMods, itemTags, random) is { } sellMod)
             {
                 int insertAt = mods.FindLastIndex(m => m.Section == ModSection.Implicit) + 1;
-                mods.Insert(insertAt, sellMods[random.Next(sellMods.Length)].Roll(ModSection.Implicit, random));
+                mods.Insert(insertAt, sellMod.Roll(ModSection.Implicit, random));
             }
         }
 

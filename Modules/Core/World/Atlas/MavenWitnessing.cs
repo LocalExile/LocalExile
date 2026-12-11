@@ -51,6 +51,7 @@ public static class MavenWitnessing
         ["Positioned", "BaseEvents", "Animated", "InteractionAction", "StateMachine"];
     const byte CrucibleStateMachineComponentIndex = 4;
     const int CrucibleDeviceReach = 8;
+    const string CrucibleReleaseArt = "Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/Maven/monster_spawn_direction/spawnDirection.ao";
 
     static readonly Regex OpenMavenInvitationRegex =
         new(@"open_maven_invitation\s+(\w+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -100,6 +101,9 @@ public static class MavenWitnessing
         public bool RewardClaimed;
         public HashSet<uint> BossIds = [];
         public List<string> PendingBosses = [];
+        public readonly Dictionary<int, (uint Id, bool Grace)> StagedBosses = [];
+        public readonly List<CampaignBossHelpers.TimedEffect> ReleaseEffects = [];
+        public bool Planned;
         public int NextBossIndex;
         public double NextReleaseAt = double.PositiveInfinity;
         public List<ushort> UsedWitnessHashes = [];
@@ -500,10 +504,15 @@ public static class MavenWitnessing
             return async (p, _) =>
             {
                 if (p.Closed || p.LeavingArea) return;
-                if (!CrucibleStates.TryGetValue(p.Instance, out var state) || !state.Started || state.Completed) return;
-                if (state.NextBossIndex >= state.PendingBosses.Count) return;
+                if (!CrucibleStates.TryGetValue(p.Instance, out var state) || !state.Started) return;
                 double now = global::Game.AreaTime(p);
-                if (now < state.NextReleaseAt) return;
+                if (state.Gate.Wait(0))
+                {
+                    try { await CampaignBossHelpers.ExpireEffects(p, state.ReleaseEffects, now); }
+                    finally { state.Gate.Release(); }
+                }
+                if (state.Completed) return;
+                if (state.NextBossIndex >= state.PendingBosses.Count || now < state.NextReleaseAt) return;
                 await ReleaseNextCrucibleBosses(p, state, 1, announceDialog: true, requireDueAt: now);
             };
         }
@@ -720,6 +729,8 @@ public static class MavenWitnessing
             var device = new QuestObject(state.Center.X, state.Center.Y, CrucibleDeviceComponents)
             {
                 StateMachine = new StateMachineData([smVal], 0, ["current_state"]),
+                InteractionFlags = smVal is 0 or 2 ? (byte)1 : (byte)0,
+                Scale = 1.75f,
             };
             await global::Game.SendWorldCreate(player, state.DeviceId,
                 InstanceEntities.CreateObject(state.DeviceId, InstanceEntities.ObjectTypeHash(CrucibleDeviceType), device.Blob()),
@@ -737,6 +748,8 @@ public static class MavenWitnessing
             await global::Game.SpawnNpc(player, observer, at.X, at.Y, 0f);
         }
 
+        if (!state.Started && (run is null || string.Equals(run.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)))
+            await PrepareCrucibleBosses(player, state);
         await FlushQuestFlags(player, "MavenHub entry");
         if (!state.Started)
             await PlayMavenDialog(player, "MavenIntroMultiBossArena");
@@ -779,7 +792,17 @@ public static class MavenWitnessing
 
     internal static async Task StartCrucibleFight(Player player, CrucibleState state)
     {
-        state.Started = true;
+        await PrepareCrucibleBosses(player, state);
+        // One start however many players click at once: the check and the mark go together under the state's gate.
+        int count;
+        await state.Gate.WaitAsync();
+        try
+        {
+            if (state.Started || state.StagedBosses.Count == 0 || player.Closed || player.LeavingArea) return;
+            count = state.StagedBosses.Count;
+            state.Started = true;
+        }
+        finally { state.Gate.Release(); }
         var activeSm = new StateMachineData([1], 0, ["current_state"]);
         var peers = InstancePeers(player);
         if (state.DeviceId != 0)
@@ -794,16 +817,49 @@ public static class MavenWitnessing
             catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
         }
 
-        var (bossVarieties, usedHashes) = ResolveCrucibleBosses(player, state.Fight);
-        state.UsedWitnessHashes = usedHashes;
-        state.BossIds.Clear();
-        state.PendingBosses = bossVarieties;
-        state.NextBossIndex = 0;
-
         bool releaseAll = global::Game.MapModsOf(player)?.Get(Stat.MavenReleaseAllBossesAtOnce) > 0;
-        int initial = releaseAll ? bossVarieties.Count : Math.Min(bossVarieties.Count, bossVarieties.Count >= 6 ? 2 : 1);
+        int initial = releaseAll ? count : count >= 6 ? 2 : 1;
         state.NextReleaseAt = global::Game.AreaTime(player) + 12.0;
         await ReleaseNextCrucibleBosses(player, state, initial, announceDialog: true);
+    }
+
+    static async Task PrepareCrucibleBosses(Player player, CrucibleState state)
+    {
+        var instance = player.Instance;
+        bool Current() => ReferenceEquals(player.Instance, instance) && !player.Closed && !player.LeavingArea;
+        await state.Gate.WaitAsync();
+        try
+        {
+            if (!Current() || state.Started) return;
+            if (!state.Planned)
+            {
+                (state.PendingBosses, state.UsedWitnessHashes) = ResolveCrucibleBosses(player, state.Fight);
+                state.Planned = true;
+            }
+            int total = state.PendingBosses.Count;
+            for (int index = 0; index < total && Current(); index++)
+            {
+                if (state.StagedBosses.ContainsKey(index)) continue;
+                string varietyId = state.PendingBosses[index];
+                if (global::Game.Monsters.Find(varietyId) is not { Supported: true } variety || variety.Id != varietyId)
+                    continue;
+                double angle = Math.Tau * index / total;
+                var pos = player.Layout.Near((state.Center.X + (int)Math.Round(Math.Cos(angle) * 14),
+                    state.Center.Y + (int)Math.Round(Math.Sin(angle) * 14)));
+                int slot = index;
+                await global::Game.SpawnMonster(player, variety, state.AreaLevel, MonsterRarity.Unique, pos.X, pos.Y,
+                    currentAction: null, log: true, alone: false, ownedCurrent: Current, noBodyUntilReleased: true,
+                    owned: (id, boss) =>
+                    {
+                        state.StagedBosses.Add(slot, (id, boss.EntranceGrace));
+                        boss.EntranceGrace = true;
+                        boss.ScriptHeld = true;
+                        boss.BusyUntil = double.PositiveInfinity;
+                        player.Area.Buffs.Set(id, new(AtlasBosses.MavenStasisBuffRow, id));
+                    });
+            }
+        }
+        finally { state.Gate.Release(); }
     }
 
     static async Task<int> ReleaseNextCrucibleBosses(Player player, CrucibleState state, int maxToSpawn, bool announceDialog,
@@ -816,24 +872,21 @@ public static class MavenWitnessing
         {
             if (state.Completed) return 0;
             if (requireDueAt is double dueAt && dueAt < state.NextReleaseAt) return 0;
-            int total = Math.Max(1, state.PendingBosses.Count);
             while (spawnedCount < maxToSpawn && state.NextBossIndex < state.PendingBosses.Count)
             {
                 int index = state.NextBossIndex++;
-                string varietyId = state.PendingBosses[index];
-                if (global::Game.Monsters.Find(varietyId) is not { Supported: true } variety || variety.Id != varietyId)
-                    continue;
-                double angle = 2.0 * Math.PI * index / total;
-                var pos = player.Layout.Near((
-                    state.Center.X + (int)Math.Round(Math.Cos(angle) * 14),
-                    state.Center.Y + (int)Math.Round(Math.Sin(angle) * 14)));
-                uint bossId = await global::Game.SpawnMonster(player, variety, state.AreaLevel, MonsterRarity.Unique,
-                    pos.X, pos.Y, log: true, alone: false);
-                if (bossId != 0)
-                {
-                    state.BossIds.Add(bossId);
-                    spawnedCount++;
-                }
+                if (!state.StagedBosses.Remove(index, out var staged)
+                    || !player.Area.Monsters.TryGetValue(staged.Id, out var boss) || boss.Dead) continue;
+                double now = global::Game.AreaTime(player);
+                boss.EntranceGrace = staged.Grace;
+                boss.NonBlocking = false;
+                boss.ScriptHeld = false;
+                boss.BusyUntil = now;
+                player.Area.Buffs.Clear(staged.Id, AtlasBosses.MavenStasisBuffRow, staged.Id);
+                state.BossIds.Add(staged.Id);
+                spawnedCount++;
+                await CampaignBossHelpers.SpawnTimedEffect(player, state.ReleaseEffects, boss.Walk.Position(now),
+                    CrucibleReleaseArt, now + 1.5);
             }
             if (spawnedCount > 0 || state.NextBossIndex < state.PendingBosses.Count)
                 state.NextReleaseAt = global::Game.AreaTime(player) + 12.0;
@@ -897,24 +950,33 @@ public static class MavenWitnessing
     {
         if (!CrucibleStates.TryGetValue(player.Instance, out var state) || !state.Started || state.Completed)
             return;
-        if (monster.ObjectId != 0) state.BossIds.Remove(monster.ObjectId);
-        // Count living hostile bosses remaining in the Crucible arena.
-        int livingBosses = 0;
-        foreach (var kv in player.Area.Monsters)
+        int livingBosses;
+        bool pending;
+        // BossIds and NextBossIndex change under the gate (ReleaseNextCrucibleBosses); read and change them there too,
+        // and release the gate before releasing more bosses or completing the fight, which take it again.
+        await state.Gate.WaitAsync();
+        try
         {
-            var m = kv.Value;
-            if (!m.Hostile || m.Dead || m.Life <= 0) continue;
-            if (monster.ObjectId != 0 && kv.Key == monster.ObjectId) continue;
-            if (state.BossIds.Contains(kv.Key) || m.Rarity == MonsterRarity.Unique)
-                livingBosses++;
+            if (state.Completed || monster.ObjectId == 0 || !state.BossIds.Remove(monster.ObjectId)) return;
+            livingBosses = state.BossIds.Count(id =>
+                player.Area.Monsters.TryGetValue(id, out var boss) && global::Game.MonsterLiving(boss));
+            pending = state.NextBossIndex < state.PendingBosses.Count;
         }
-        if (state.NextBossIndex < state.PendingBosses.Count)
+        finally { state.Gate.Release(); }
+        if (pending)
         {
             int released = 0;
             if (livingBosses < 2)
                 released = await ReleaseNextCrucibleBosses(player, state, 1, announceDialog: true);
-            if (state.NextBossIndex < state.PendingBosses.Count || released > 0 || livingBosses > 0)
-                return;
+            if (released > 0 || livingBosses > 0) return;
+            await state.Gate.WaitAsync();
+            try
+            {
+                if (state.Completed || state.NextBossIndex < state.PendingBosses.Count) return;
+                livingBosses = state.BossIds.Count(id =>
+                    player.Area.Monsters.TryGetValue(id, out var boss) && global::Game.MonsterLiving(boss));
+            }
+            finally { state.Gate.Release(); }
         }
         if (livingBosses > 0) return;
         await CompleteCrucibleFight(player, state, (monster.X, monster.Y));
@@ -952,8 +1014,14 @@ public static class MavenWitnessing
 
     internal static async Task CompleteCrucibleFight(Player player, CrucibleState state, (int X, int Y) dropAt)
     {
-        if (state.Completed) return;
-        state.Completed = true;
+        // Two last bosses dying at once both reach here: only one completes the fight.
+        await state.Gate.WaitAsync();
+        try
+        {
+            if (state.Completed) return;
+            state.Completed = true;
+        }
+        finally { state.Gate.Release(); }
         var fight = state.Fight;
         string? owner = global::Game.MapRunOf(player)?.Owner;
         bool ownerPresent = false;

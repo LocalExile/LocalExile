@@ -195,6 +195,7 @@ static partial class LegionMonolith
             module.Log($"the monolith's type {InitiatorType} is not in the client data or cannot be written: no monolith");
             return;
         }
+        LegionStasis.BatchKills();
         module.Lifetime.Own(new Cleanup(() =>
         {
             foreach (var (m, _) in Holds) { m.OnNonLethalZero = null; m.EntranceGrace = true; }

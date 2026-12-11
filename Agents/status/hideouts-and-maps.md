@@ -339,8 +339,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   The `atlas_harvest_*` passives (including Crop Rotation via `atlas_keystone_crop_rotation`: all Tier 1 on spawn and
   per-seed tier upgrades on idle crops of other colours at crop completion),
   the three Harvest scarabs and the Idols' same stats apply, all read from
-  `Game.MapModsOf`, except Nature's Favour (lucky Horticrafting outcomes), the Harvest-scarab weighting
-  (`map_harvest_scarab_more_likely_%`) and Refiner's Bargain's crops (its monsters drop no lifeforce and nothing else).
+  `Game.MapModsOf`, except Refiner's Bargain's crops (its monsters drop no lifeforce and nothing else);
+  `map_harvest_scarab_more_likely_%` weights the scarab drops (`ItemDrops.ScarabFactors`). Nature's Favour (lucky
+  Horticrafting outcomes) is not in the 3.29 Atlas tree (PassiveSkills 3960 has no graph node).
   The memory-line grove (`HarvestLeagueMemoryLine`, or its room in a map) has five single crops of 45-47 mixed-colour
   seeds; Corpse-Grown (Faridun) seeds replace Tier 3 seeds wherever `map_harvest_%_chance_for_faridun_seed` is granted.
   Tier 4 bosses in the Overgrown Grove also drop Crystallised Rancour (80% ESTIMATED; not checked in the client).
@@ -617,10 +618,8 @@ Part of [Status](../Status.md); what to build next in this area is in
     Mine windows follow chart-cell origins so the underground position arrow follows the occupied checkpoint.
     Live Azurite (0x227), chart delta (0x22c), and confirmed route echo (0x242) updates are wired (live check pending).
     General biome/encounter parity, darkness damage and consumable use remain partial.
-  - The Crawler stands on the rails by the mine entrance at (408, 310), facing 90°, on every entry; the stash and the
-    guild stash are at (355, 295) and (344, 295), facing 180°. Lioneye's Watch has them at (327, 270) and (317, 270).
-    The Sarn Encampment has them at (295, 423) and (285, 418), facing 28° (2026-11-04).
-    The user placed all of these live (2026-10-30).
+  - The Crawler stands on the rails by the mine entrance at (408, 310), facing 90°, on every entry (placed live
+    2026-10-30); the stash and the guild stash stand at hub.arm's own lines, (357, 294) and (347, 292).
   - `/stash_place` and `/guild_stash_place <x> <y> <degrees>` move the stash and the guild stash of any area until the
     player leaves it, to find their places.
   - See [21](../docs/protocol/21-hideouts.md) "Delve".

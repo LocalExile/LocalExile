@@ -30,7 +30,10 @@ public static partial class Game
         RuthlessBlowMore(RuthlessCounts.GetValue(player, _ => []), skillId, skill);
 
     static RuthlessUse CaptureRuthlessUse(Player player, ushort skillId, Func<uint, int> skill) =>
-        IsRuthlessBlow(RuthlessCounts.GetValue(player, _ => []), skillId, skill)
+        CaptureRuthlessUse(RuthlessCounts.GetValue(player, _ => []), skillId, skill);
+
+    static RuthlessUse CaptureRuthlessUse(Dictionary<ushort, int> counts, ushort skillId, Func<uint, int> skill) =>
+        IsRuthlessBlow(counts, skillId, skill)
             ? new(Math.Max(0, 1 + skill(Stat.SupportRuthlessBigHitDamagePlusPctFinal) / 100d),
                 Math.Max(0, 1 + skill(Stat.SupportRuthlessBlowAilmentDamageFromMeleeHitsPlusPctFinal) / 100d),
                 Math.Max(0, skill(Stat.SupportRuthlessBigHitStunBaseDurationOverrideMs)) / 1000d)

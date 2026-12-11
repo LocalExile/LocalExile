@@ -294,7 +294,12 @@ internal static class DeepwaterExtraction
                 await End(module, player, run, backup: true);
                 break;
             default:
-                lock (run.Gate) run.OpenCapsule[modPlayer.Character] = device.Id;
+                lock (run.Gate)
+                {
+                    if (run.Phase == DeepwaterRun.RunPhase.Ended || device.Sent || device.Called) return true;
+                    run.OpenCapsule[modPlayer.Character] = device.Id;
+                    run.CapsuleUsers.Add(modPlayer.Character);
+                }
                 player.BenchOpen = false;
                 player.StashOpen = false;
                 player.GuildStashOpen = false;
@@ -315,7 +320,92 @@ internal static class DeepwaterExtraction
         if (row != CapsuleRow) return null;
         if (run is null || run.Phase == DeepwaterRun.RunPhase.Ended) return "no Allflame run here";
         if (!DredgeItem(player, item)) return "only Dredge items go into a capsule";
-        lock (run.Gate) return run.OpenCapsule.ContainsKey(CharacterName(player)) && player.ModuleWindow == CapsuleWindow ? null : "no capsule window is open";
+        lock (run.Gate) return UsableCapsule(player, run) is null ? "no capsule window is open" : null;
+    }
+
+    static Device? UsableCapsule(Player player, DeepwaterRun run) =>
+        run.Phase != DeepwaterRun.RunPhase.Ended && !player.Closed && !player.LeavingArea && player.PlayerLife > 0
+            && player.ModuleWindow == CapsuleWindow
+            && OpenCapsuleOf(player, run) is { Sent: false, Called: false } capsule ? capsule : null;
+
+    static PlayerInventories CapsuleItemsOf(Player player, string character) =>
+        PlayerInventories.For(character, global::Game.ItemsFor(player));
+
+    static InventoryItem[] OtherCapsuleItems(Player player, DeepwaterRun run) => run.CapsuleUsers
+        .Where(name => !StringComparer.OrdinalIgnoreCase.Equals(name, CharacterName(player)))
+        .SelectMany(name => CapsuleItemsOf(player, name).Items(CapsuleRow))
+        .ToArray();
+
+    static bool CanOccupy(IEnumerable<InventoryItem> occupied, int x, int y, PlayerInventories.Shape shape)
+    {
+        var slot = InstanceInventories.PlayerDefaults[CapsuleRow];
+        return x >= 0 && y >= 0 && x + shape.Width <= slot.Width && y + shape.Height <= slot.Height
+            && !occupied.Any(i => ShapeOf(i.Item) is { } size
+                && i.X < x + shape.Width && x < i.X + size.Width
+                && i.Y < y + shape.Height && y < i.Y + size.Height);
+    }
+
+    static (byte X, byte Y)? FreeCapsuleCell(InventoryItem[] occupied, PlayerInventories.Shape shape)
+    {
+        var slot = InstanceInventories.PlayerDefaults[CapsuleRow];
+        for (int x = 0; x + shape.Width <= slot.Width; x++)
+            for (int y = 0; y + shape.Height <= slot.Height; y++)
+                if (CanOccupy(occupied, x, y, shape)) return ((byte)x, (byte)y);
+        return null;
+    }
+
+    public static async Task<bool> PickCapsule(Player player, DeepwaterRun? run, InstanceItems.PickUpItem pick)
+    {
+        if (pick.InventoryId != PlayerInventories.InventoryId(CapsuleRow)) return false;
+        if (run is null) return true;
+        var items = ItemsOf(player);
+        InventoryItem? held = null;
+        lock (run.Gate)
+            if (UsableCapsule(player, run) is not null) held = items.PickUp(CapsuleRow, pick.ItemId);
+        if (held is not null)
+            await SendMove(player, items, held, CapsuleRow, PlayerInventories.Cursor);
+        return true;
+    }
+
+    public static Task<bool> PlaceCapsule(Player player, DeepwaterRun? run, InstanceItems.PlaceItem place) =>
+        PlaceCapsule(player, run, place.InventoryId, (int)place.X, (int)place.Y, place.A != 0);
+
+    public static Task<bool> PlaceOnCapsuleItem(Player player, DeepwaterRun? run, InstanceItems.ItemAction action) =>
+        PlaceCapsule(player, run, action.InventoryId, 0, 0, global::Game.OneOf(action), action.ItemId);
+
+    static async Task<bool> PlaceCapsule(Player player, DeepwaterRun? run, uint inventory, int x, int y, bool one, uint? onto = null)
+    {
+        if (inventory != PlayerInventories.InventoryId(CapsuleRow)) return false;
+        if (run is null) return true;
+        var items = ItemsOf(player);
+        PlayerInventories.Placement? done = null;
+        lock (run.Gate)
+        {
+            if (onto is uint target)
+            {
+                if (items.Items(CapsuleRow).FirstOrDefault(item => item.Id == target) is not { } cell) return true;
+                (x, y) = (cell.X, cell.Y);
+            }
+            if (UsableCapsule(player, run) is not null && items.Items(PlayerInventories.Cursor).FirstOrDefault() is { } held
+                && DeepwaterDredge.Dredged(held.Item) && ShapeOf(held.Item) is { } shape
+                && CanOccupy(OtherCapsuleItems(player, run), x, y, shape))
+                done = items.Place(CapsuleRow, x, y, ShapeOf, out _, one: one, player: player);
+        }
+        if (done is null) return true;
+        if (done.Merged || done.Rest is not null)
+        {
+            await global::Game.SendMerged(player, items, done);
+        }
+        else
+        {
+            var modPlayer = PlayerOf(player);
+            await modPlayer.Send(InstanceItems.InventoryChange(inventory, items.NextRevision(CapsuleRow),
+                done.Displaced is { } displaced ? [displaced.Id] : [], [done.Placed]), "0x00bf place an item in the Allflame Capsule");
+            await modPlayer.Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
+                items.NextRevision(PlayerInventories.Cursor), [done.Held.Id], done.Displaced is { } swap ? [swap] : []),
+                "0x00bf update cursor after Allflame Capsule placement");
+        }
+        return true;
     }
 
     /// <summary>The held item carries the Dredge flag (includes stacks split via 0x7c).</summary>
@@ -340,37 +430,55 @@ internal static class DeepwaterExtraction
         byte from = move.Into ? move.FromExpanded ? PlayerInventories.ExpandedInventory : PlayerInventories.MainInventory : CapsuleRow;
         byte to = move.Into ? CapsuleRow : PlayerInventories.MainInventory;
         string what = $"0x0112 Ctrl + click item {move.ItemId} {(move.Into ? "into" : "out of")} the capsule";
-        var it = items.Items(from).FirstOrDefault(i => i.Id == move.ItemId);
-        string? why = null;
-        if (it is null) why = $"not in row {from}";
-        else if (run.Phase == DeepwaterRun.RunPhase.Ended) why = "the run ended";
-        else if (OpenCapsuleOf(player, run) is null || player.ModuleWindow != CapsuleWindow) why = "no capsule window is open";
-        else if (move.Into && !DeepwaterDredge.Dredged(it.Item)) why = "only Dredge items go into a capsule";
-        if (why is null && await Move(player, it!, from, to) is { } placed)
+        InventoryItem? placed = null;
+        lock (run.Gate)
+        {
+            var it = items.Items(from).FirstOrDefault(i => i.Id == move.ItemId);
+            if (UsableCapsule(player, run) is not null && it is not null && (!move.Into || DeepwaterDredge.Dredged(it.Item)))
+            {
+                var shape = ShapeOf(it.Item) ?? new(1, 1, "");
+                var cell = move.Into
+                    ? FreeCapsuleCell([.. items.Items(CapsuleRow), .. OtherCapsuleItems(player, run)], shape)
+                    : items.FreeCell(to, shape.Width, shape.Height, ShapeOf);
+                if (cell is { } target) placed = MoveItem(items, it, from, to, target);
+            }
+        }
+        if (placed is not null)
+        {
+            await SendMove(player, items, placed, from, to);
             module.Log($"{modPlayer.Character} <= {what}: row {from} → row {to} at ({placed.X}, {placed.Y})");
-        else
-            module.Log($"{modPlayer.Character} <= {what}: refused ({why ?? $"no room in row {to}, or it moved"})");
+        }
+        else module.Log($"{modPlayer.Character} <= {what}: refused (capsule unavailable, invalid item or no shared space)");
     }
 
-    /// <summary>Moves an item to the first free cell of <paramref name="to"/> and sends the two 0xbf (remove, add); null
-    /// when it does not fit or is no longer in <paramref name="from"/>.</summary>
+    /// <summary>Moves an item to the first free cell and sends the inventory changes.</summary>
     static async Task<InventoryItem?> Move(Player player, InventoryItem it, byte from, byte to)
     {
         var items = ItemsOf(player);
         var shape = ShapeOf(it.Item) ?? new(1, 1, "");
         if (items.FreeCell(to, shape.Width, shape.Height, ShapeOf) is not { } cell) return null;
+        var placed = MoveItem(items, it, from, to, cell);
+        if (placed is not null) await SendMove(player, items, placed, from, to);
+        return placed;
+    }
+
+    static InventoryItem? MoveItem(PlayerInventories items, InventoryItem it, byte from, byte to, (byte X, byte Y) cell)
+    {
         InventoryItem? placed = null;
         Saves.Atomically(() =>
         {
             if (items.Remove(from, it.Id) is { } taken) placed = items.Put(to, taken with { X = cell.X, Y = cell.Y });
         });
-        if (placed is null) return null;
+        return placed;
+    }
+
+    static async Task SendMove(Player player, PlayerInventories items, InventoryItem placed, byte from, byte to)
+    {
         var modPlayer = PlayerOf(player);
         await modPlayer.Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(from), items.NextRevision(from), [placed.Id], []),
             $"0x00bf inventory {PlayerInventories.InventoryId(from)}: remove item {placed.Id}");
         await modPlayer.Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(to), items.NextRevision(to), [], [placed]),
             $"0x00bf inventory {PlayerInventories.InventoryId(to)}: add item {placed.Id} at ({placed.X}, {placed.Y})");
-        return placed;
     }
 
     // ---- the collection (114) ----
@@ -424,81 +532,95 @@ internal static class DeepwaterExtraction
             return run.OpenCapsule.TryGetValue(CharacterName(player), out uint id) ? run.Devices.FirstOrDefault(d => d.Id == id && d.Kind == Kind.Capsule) : null;
     }
 
-    /// <summary>Ruleset op 2, Send to Surface: the capsule's items (113) go to the character's collection (114, saved with
-    /// the character), the capsule takes off, QuestFlags 3547 is set, the window closes (mode 7) and the deck's count
-    /// follows (mode 4). Needs IsMapOwner, a filled 113, an unsent capsule other than the entry one and another unsent one
-    /// left, the entry one counting (G: "the final Capsule" of ClientStrings 8441). Returns the ids moved.</summary>
+    /// <summary>Ruleset op 2. Send the voyage’s stored items to each depositor’s own surface collection in one save.
+    /// Needs IsMapOwner (the run's controller). The entry or last usable capsule must stay available for calling the
+    /// Bathysphere.</summary>
     public static async Task<IReadOnlyList<uint>> SendToSurface(IModuleContext module, Player player, DeepwaterRun run)
     {
         var modPlayer = PlayerOf(player);
-        var items = ItemsOf(player);
-        var capsule = OpenCapsuleOf(player, run);
-        string? why = null;
-        if (capsule is null) why = "no capsule window open";
-        // G: the client still enables the button there; the real server's answer is unknown.
-        else if (capsule.Entry) why = "the entry capsule can only call the Bathysphere";
-        else if (run.Phase == DeepwaterRun.RunPhase.Ended) why = "the run ended";
-        else if (!player.Character.HasQuestFlag(DeepwaterConstants.MapOwner)) why = "not IsMapOwner";
-        else if (items.Items(CapsuleRow).Count == 0) why = "the capsule is empty";
-        // All or nothing: a capsule that took off with items left behind would leave them to a failure (G: the real
-        // server's answer to a full collection is unknown; ClientStrings has no line for it that is known).
-        else if (!AllFit(items)) why = "the collection (inventory 114) has no room for everything in the capsule";
-        else
-            lock (run.Gate)
+        var members = DeepwaterLoot.Members(player).ToDictionary(CharacterName, StringComparer.OrdinalIgnoreCase);
+        var deliveries = new List<(string Character, PlayerInventories Items, List<InventoryItem> Moved)>();
+        Device? capsule;
+        string? why;
+        bool windowOpen;
+        lock (run.Gate)
+        {
+            capsule = UsableCapsule(player, run);
+            windowOpen = capsule is not null || run.OpenCapsule.ContainsKey(modPlayer.Character) || player.ModuleWindow == CapsuleWindow;
+            var deposits = run.CapsuleUsers.Select(name => (Name: name, Items: CapsuleItemsOf(player, name)))
+                .Where(owner => owner.Items.Items(CapsuleRow).Count > 0).ToArray();
+            if (capsule is null) why = "no usable capsule window open";
+            else if (capsule.Entry) why = "the entry capsule can only call the Bathysphere";
+            // H: the window enables Send to Surface only with IsMapOwner (DeepwaterModule grants it to the run's
+            // controller); guests' deposits still go to their own collections when the controller sends.
+            else if (!player.Character.HasQuestFlag(DeepwaterConstants.MapOwner)) why = "not IsMapOwner";
+            else if (deposits.Length == 0) why = "the capsule is empty";
+            else if (run.Devices.Count(d => d.Kind == Kind.Capsule && !d.Sent && !d.Called) <= 1)
+                why = "the last capsule (the player would be stranded)";
+            else if (deposits.Any(owner => !AllFit(owner.Items))) why = "a surface collection has no room for its deposit";
+            else
             {
-                if (capsule.Sent || capsule.Called) why = "the capsule took off";
-                else if (run.Devices.Count(d => d.Kind == Kind.Capsule && !d.Sent && !d.Called) <= 1) why = "the last capsule (the player would be stranded)";
-                else capsule.Sent = true;
+                Saves.Atomically(() =>
+                {
+                    foreach (var (name, items) in deposits)
+                    {
+                        var moved = new List<InventoryItem>();
+                        foreach (var stored in items.Items(CapsuleRow))
+                        {
+                            var shape = ShapeOf(stored.Item) ?? new(1, 1, "");
+                            var cell = items.FreeCell(CollectionRow, shape.Width, shape.Height, ShapeOf)
+                                ?? throw new InvalidOperationException("The reserved Allflame collection cells have changed.");
+                            var removed = items.Remove(CapsuleRow, stored.Id)
+                                ?? throw new InvalidOperationException("An Allflame Capsule deposit changed during take-off.");
+                            moved.Add(items.Put(CollectionRow, removed with
+                            {
+                                X = cell.X, Y = cell.Y,
+                                Item = removed.Item with { HeaderFlags = (ushort)(removed.Item.HeaderFlags & ~DeepwaterDredge.DredgeFlags) },
+                            }));
+                        }
+                        DeepwaterDredge.Untrack(name, moved.Select(item => item.Id).ToArray());
+                        // QuestFlags 3547 is a session flag (SessionQuestFlags), never saved: the live send below and
+                        // SyncFlags (from the collection) set it.
+                        deliveries.Add((name, items, moved));
+                    }
+                });
+                capsule.Sent = true;
+                why = null;
             }
+        }
+
         if (why is not null)
         {
             module.Log($"{modPlayer.Character} <= 0x02ca DeepwaterRules SendItemsToSurface refused: {why}");
-            // The client closed its window after sending op 2; the server's window state follows. G: the entry capsule's
-            // refusal gets a chat line (the real server's answer is unknown), as its items stay in 113 out of sight and
-            // block Call Bathysphere until taken out.
-            if (capsule is not null) await CloseWindow(player, run);
+            // The client closed its window after sending op 2; the server's window state follows when it had one.
+            if (windowOpen) await CloseWindow(player, run);
             if (capsule is { Entry: true })
                 await modPlayer.Send(InstanceChat.ChatLine("This capsule can only call the Bathysphere. Take the items out of it first."),
-                    "0x0017 chat line: the entry capsule cannot send to the surface (G)");
+                    "0x0017 chat line: the entry capsule cannot send to the surface");
             return [];
         }
-        var moved = new List<InventoryItem>();
-        var removed = new List<uint>();
-        Saves.Atomically(() =>
+
+        foreach (var (name, items, moved) in deliveries)
         {
-            foreach (var it in items.Items(CapsuleRow))
-            {
-                var shape = ShapeOf(it.Item) ?? new(1, 1, "");
-                if (items.FreeCell(CollectionRow, shape.Width, shape.Height, ShapeOf) is not { } cell) break;
-                if (items.Remove(CapsuleRow, it.Id) is null) continue;
-                removed.Add(it.Id);
-                // The items arrive no longer Dredge (G: the wiki's "unmarked … by placing items in the storage space of
-                // an Allflame Capsule" read as the send).
-                moved.Add(items.Put(CollectionRow, it with
-                {
-                    X = cell.X, Y = cell.Y,
-                    Item = it.Item with { HeaderFlags = (ushort)(it.Item.HeaderFlags & ~DeepwaterDredge.DredgeFlags) },
-                }));
-            }
-        });
-        if (removed.Count > 0)
-            await modPlayer.Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(CapsuleRow), items.NextRevision(CapsuleRow), removed, []),
-                $"0x00bf inventory 113: {removed.Count} items sent to the surface");
-        if (moved.Count > 0)
-            await modPlayer.Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(CollectionRow), items.NextRevision(CollectionRow), [], moved),
-                $"0x00bf inventory 114: {moved.Count} items arrive");
-        DeepwaterDredge.Untrack(player, removed);
-        await SetQuestFlags(player, [DeepwaterConstants.StoredItems]);
-        await CloseWindow(player, run);
-        await SendCount(player);
+            if (!members.TryGetValue(name, out var member)) continue;
+            uint[] removed = [.. moved.Select(item => item.Id)];
+            await PlayerOf(member).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(CapsuleRow),
+                items.NextRevision(CapsuleRow), removed, []), "0x00bf remove sent Allflame Capsule items");
+            await PlayerOf(member).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(CollectionRow),
+                items.NextRevision(CollectionRow), [], moved), "0x00bf items arrive in the player's surface collection");
+            await SetQuestFlags(member, [DeepwaterConstants.StoredItems]);
+            await SendCount(member);
+        }
+        foreach (var member in members.Values)
+            await CloseWindow(member, run, capsule);
         AfterWindow(module, player, "the capsule's take-off", async () =>
         {
             await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member => Transition(member, capsule!));
         });
-        int stayed = items.Items(CapsuleRow).Count;
-        module.Log($"{modPlayer.Character} <= 0x02ca DeepwaterRules SendItemsToSurface: capsule 0x{capsule!.Id:x} sent {moved.Count} items to inventory 114"
-            + (stayed > 0 ? $" ({stayed} did not fit and stay)" : ""));
-        return removed;
+        module.Log($"{modPlayer.Character} <= 0x02ca DeepwaterRules SendItemsToSurface: capsule 0x{capsule!.Id:x} sent "
+            + $"{deliveries.Sum(delivery => delivery.Moved.Count)} items for {deliveries.Count} players");
+        return [.. deliveries.Where(delivery => StringComparer.OrdinalIgnoreCase.Equals(delivery.Character, modPlayer.Character))
+            .SelectMany(delivery => delivery.Moved.Select(item => item.Id))];
     }
 
     /// <summary>Whether every item in the capsule (113) finds a cell in the collection (114) at once, placed as
@@ -527,18 +649,21 @@ internal static class DeepwaterExtraction
     public static async Task CallBathysphere(IModuleContext module, Player player, DeepwaterRun run)
     {
         var modPlayer = PlayerOf(player);
-        var capsule = OpenCapsuleOf(player, run);
+        Device? capsule = null;
         double now = AreaTime(player);
         string? why = null;
+        bool windowOpen = false;
         Device? bathysphere = null, start = null;
         if (!run.Voyage) why = "a Chart leaves by its Bathysphere or the backup capsule (G)";
-        else if (capsule is null) why = "no capsule window open";
-        else if (ItemsOf(player).Items(CapsuleRow).Count > 0) why = "the capsule holds items";
         else
             lock (run.Gate)
             {
+                capsule = UsableCapsule(player, run);
+                windowOpen = capsule is not null || run.OpenCapsule.ContainsKey(modPlayer.Character) || player.ModuleWindow == CapsuleWindow;
                 if (run.Phase != DeepwaterRun.RunPhase.Exploring) why = $"the run is {run.Phase}";
-                else if (capsule.Sent || capsule.Called) why = "the capsule took off";
+                else if (capsule is null) why = "no usable capsule window open";
+                else if (run.CapsuleUsers.Any(name => CapsuleItemsOf(player, name).Items(CapsuleRow).Count > 0))
+                    why = "the capsule holds items";
                 else
                 {
                     capsule.Called = true;
@@ -555,11 +680,12 @@ internal static class DeepwaterExtraction
         if (why is not null || bathysphere is null)
         {
             module.Log($"{modPlayer.Character} <= 0x02ca DeepwaterRules RequestExtraction refused: {why}");
-            await CloseWindow(player, run);
+            if (windowOpen) await CloseWindow(player, run);
             return;
         }
         module.Log($"{modPlayer.Character} <= 0x02ca DeepwaterRules RequestExtraction: {capsule!.Name} 0x{capsule.Id:x} calls the Bathysphere 0x{bathysphere.Id:x}, {Descent:0} s");
         await CloseWindow(player, run);
+        await CloseOtherOpenCapsules(player, run, capsule);
         AfterWindow(module, player, "the Bathysphere call", async () =>
         {
             var members = DeepwaterLoot.Members(player).ToList();
@@ -614,13 +740,23 @@ internal static class DeepwaterExtraction
         });
     }
 
-    static async Task CloseWindow(Player player, DeepwaterRun run)
+    static async Task CloseOtherOpenCapsules(Player caller, DeepwaterRun run, Device capsule)
     {
-        lock (run.Gate) run.OpenCapsule.Remove(CharacterName(player));
-        if (player.ModuleWindow == CapsuleWindow)
+        foreach (var member in DeepwaterLoot.Members(caller))
+            if (!ReferenceEquals(member, caller)) await CloseWindow(member, run, capsule);
+    }
+
+    static async Task CloseWindow(Player player, DeepwaterRun run, Device? expected = null)
+    {
+        lock (run.Gate)
         {
-            player.ModuleWindow = null;
-            player.ModuleWindowAnchor = null;
+            if (expected is not null && OpenCapsuleOf(player, run) != expected) return;
+            run.OpenCapsule.Remove(CharacterName(player));
+            if (player.ModuleWindow == CapsuleWindow)
+            {
+                player.ModuleWindow = null;
+                player.ModuleWindowAnchor = null;
+            }
         }
         if (DeepwaterRuleset.CloseCapsule() is { } close)
             await PlayerOf(player).Send(close, "0x02c9 ruleset DeepwaterRules mode 7: close the capsule window");
