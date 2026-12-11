@@ -82,6 +82,7 @@ static class DelveTerrain
         if (point.Depth <= 4 || !ClientTables.Has("DelveBiomes")) return 0;
         var table = ClientTables.Table("DelveBiomes");
         Span<int> weights = stackalloc int[7];
+        weights.Clear(); // Missing and zero-weight biomes must never enter the draw.
         int total = 0;
         for (int b = 0; b < 7; b++)
         {

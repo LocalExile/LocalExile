@@ -782,9 +782,9 @@ lists). Its vtable hooks:
   and lays empty outer entries at `master +0x153` whenever `OuterFillHeightOverride` (`master +0x161`) is set
   (`Delve/master.tsi` sets `OuterFillHeightOverride 0`, while biome cell masters run height fixing).
 
-Verified 1:1 on 3.29.3d (`live.ps1 -Walkmaps` / `proton-recorder.so`) across `FirstMineTerrain`, all 10 biomes,
+Sampled on 3.29.3d (`live.ps1 -Walkmaps` / `proton-recorder.so`) across `FirstMineTerrain`, all 10 biomes,
 cross-biome seams, branched junctions, DarkChest corridors, all 4 obstructions, outer end-caps, city bosses/chambers,
-Niko drill shafts, and a real 5×5 multi-biome retail window (`0` differing tiles/heights/walk/projectile/doodads).
+Niko drill shafts, and a real 5×5 multi-biome retail window (replay needs the captured terrain block for each seed).
 
 ## 3d. Tile graphs (`.tgr`): first stages (`TileGraph.cs`, `FortuneVoronoi.cs`, `VoronoiCells.cs`)
 

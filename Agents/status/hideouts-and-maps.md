@@ -611,7 +611,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   - Delve chart routes now persist completed points/edges and the last successful checkpoint per account/league.
     The entrance layout is used only for the first trip; later edges connect two mine checkpoint rooms in the selected
     direction. Later trips generate fresh native Mines windows with new seeds, varied rooms and authored rail shapes;
-    account history rejects repeated geometry/routes and prevents minimap reuse. Other biomes remain unfinished. Successful destinations expand
+    account history rejects repeated geometry/routes and prevents minimap reuse. Successful destinations expand
     chart blocks down and sideways. A complete neighbour halo preserves the native five-cell fog fade across block corners.
     Each confirmation reaches its selected node, then the Crawler parks.
     Intermediate corridor cells are part of that journey and never become separate checkpoint stops.
@@ -638,9 +638,8 @@ Part of [Status](../Status.md); what to build next in this area is in
     Full `DelvePlugin` level generation (`DelveGeneration.cs`: all 10 biomes, cross-biome seams, city chamber/boss
     sub-areas, obstructions, DarkChest corridors, drill shafts, outer `end_cap.arm` sealing, `FirstMineTerrain`, and
     `OuterFillHeightOverride`), depth-weighted biome assignment for standard biomes `0..6`, and all-biome rail path
-    extraction (426 rooms in `client.db`) are implemented and verified 1:1 against 3.29.3d (tile hash, RNG draws, walk
-    and projectile grids, cell heights, doodads, and transitions). Biome-specific encounter scripts, darkness damage,
-    and Fractured Walls remain partial.
+    extraction (426 rooms in `client.db`) are implemented. Sampled 3.29.3d layouts matched the client.
+    Biome-specific encounter scripts, darkness damage and Fractured Walls remain partial.
   - The Crawler stands on the rails by the mine entrance at (408, 310), facing 90°, on every entry (placed live
     2026-10-30); the stash and the guild stash stand at hub.arm's own lines, (357, 294) and (347, 292).
   - `/stash_place` and `/guild_stash_place <x> <y> <degrees>` move the stash and the guild stash of any area until the
