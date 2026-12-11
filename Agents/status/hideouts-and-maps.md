@@ -635,7 +635,12 @@ Part of [Status](../Status.md); what to build next in this area is in
     Mine windows follow chart-cell origins so the underground position arrow follows the occupied checkpoint.
     Live Azurite shards (`0x0227`), trip cost (`0x022d`), completion ack (`0x022e`), full route `0x022c`, incremental
     `0x0240`, entry `0x015b`, Crawler `0x01b9`, and in-place multi-run routes are wired (live check pending).
-    General biome/encounter parity, darkness damage, and Fractured Walls remain partial.
+    Full `DelvePlugin` level generation (`DelveGeneration.cs`: all 10 biomes, cross-biome seams, city chamber/boss
+    sub-areas, obstructions, DarkChest corridors, drill shafts, outer `end_cap.arm` sealing, `FirstMineTerrain`, and
+    `OuterFillHeightOverride`), depth-weighted biome assignment for standard biomes `0..6`, and all-biome rail path
+    extraction (426 rooms in `client.db`) are implemented and verified 1:1 against 3.29.3d (tile hash, RNG draws, walk
+    and projectile grids, cell heights, doodads, and transitions). Biome-specific encounter scripts, darkness damage,
+    and Fractured Walls remain partial.
   - The Crawler stands on the rails by the mine entrance at (408, 310), facing 90°, on every entry (placed live
     2026-10-30); the stash and the guild stash stand at hub.arm's own lines, (357, 294) and (347, 292).
   - `/stash_place` and `/guild_stash_place <x> <y> <degrees>` move the stash and the guild stash of any area until the

@@ -758,6 +758,34 @@ A sent one-room chart and a 3 × 3 Voyage were traced and captured live (3.29.3d
 Open: the record WorldArea switch to the biome's (+0x30; environments and doodads may read it), the hub record's +0x90 bits 0x10 / 0x20,
 and `killzone=3`, which the client never parses (guess: a server rule, a monster-free radius at the start).
 
+### Delve (`DelveGeneration.cs`)
+
+`DelvePlugin` (`0x141d924f0`, vtable `0x1435c43c0`) builds `Delve_Main` from `0x1d`'s extra-data flag bit `0x20`
+(`0x141ecdad0` / `0x141ecc7d0` / `0x141ecc430`: optional `0x08` return hash and `0x10` block, 8-byte window header
+`(originX, originY, unk16, width | height << 4, pad)`, `width × height` 5-byte cells, optional trailing biome mod
+lists). Its vtable hooks:
+
+- **+0x20** `0x141f35c90`: sizes `delve_main.dgr` to `width × height`, queues `Delve_Hub`, and queues each active
+  unblocked cell whose `DelveFeatures[feature].WorldAreasKey` (`+0x20`) is non-null (chambers/bosses rows 62–79);
+  loads `entrance_up.arm` (`0x141f35a60`) when a cell has `feature == 1`.
+- **+0x30** `0x141f3bd10` → `0x141f36130` (`delve_main.dgr` `graph` nodes for active/empty cells) & `0x141f36820`
+  (`Delve_Hub` `"link"` when `feature == 1` is present; per-cell biome master via `DelveBiomes.WorldAreasKeys` +
+  `DelveLevelScaling` monster level; `0x141ea9f50` neighbor `Blocked` bit; `0x141f38da0` side/outside nodes;
+  `DelveRooms` injection only when the biome's `RoomSet` has no matches for that tag, `0x14210c370`; features 1–5
+  `MineEntrance`/obstructions; `flags & 0x10`/`0x20` drill shafts using unconditional node delete `0x141f54890` and
+  4×4 `RoomSet` exit matching `0x142019150`; `degree < 3 && !isDrill` centre placement, `DarkChest` feature 6 +
+  `rooms.et` fractured wall; `degree > 1` bend insertion `0x141f392d0`).
+- **+0x28** `0x141f3ca60` → `0x141f3bd30`: same-biome horizontal (`0x141f39d00`) and vertical (`0x141f3aaa0` with
+  end-trim `0x141f3a3c0` + undo fallback) joins, cross-biome / obstruction / failed-vertical `0x141f3b940`
+  (`delve_connection.et` corners + middle), and outer-perimeter exit sealing with `SpecialRooms[0]` (`end_cap.arm`).
+- **Outer heights:** `0x14204b780` passes one shared `_fixHeights` flag to `0x1420243d0`, which skips height fixing
+  and lays empty outer entries at `master +0x153` whenever `OuterFillHeightOverride` (`master +0x161`) is set
+  (`Delve/master.tsi` sets `OuterFillHeightOverride 0`, while biome cell masters run height fixing).
+
+Verified 1:1 on 3.29.3d (`live.ps1 -Walkmaps` / `proton-recorder.so`) across `FirstMineTerrain`, all 10 biomes,
+cross-biome seams, branched junctions, DarkChest corridors, all 4 obstructions, outer end-caps, city bosses/chambers,
+Niko drill shafts, and a real 5×5 multi-biome retail window (`0` differing tiles/heights/walk/projectile/doodads).
+
 ## 3d. Tile graphs (`.tgr`): first stages (`TileGraph.cs`, `FortuneVoronoi.cs`, `VoronoiCells.cs`)
 
 `0x14204bb30` sends `.tgr` subgraphs to `0x1420460e0`, then `0x14211cf00` lays them out. Ported so far (The Twilight
