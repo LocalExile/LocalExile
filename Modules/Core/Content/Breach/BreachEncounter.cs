@@ -228,12 +228,14 @@ public sealed class BreachEncounter
         /// <summary>The loot its monsters dropped while it was open, held until it ends (<see cref="OnDrops"/>).</summary>
         [JsonIgnore] internal List<ItemDrops.Drop> HeldLoot { get; } = [];
         /// <summary>The held loot falling once the close is done: the stacks, the centre, when it began, how many fell.</summary>
-        [JsonIgnore] internal List<ItemDrops.Drop>? Falling { get; set; }
+        [JsonIgnore] internal List<Item>? Falling { get; set; }
         [JsonIgnore] internal (int X, int Y) FallFrom { get; set; }
         [JsonIgnore] internal double FallAt { get; set; }
         [JsonIgnore] internal int Fallen { get; set; }
         /// <summary>How many ticks the next falling item has failed to drop (it is tried again, then at the centre).</summary>
         [JsonIgnore] internal int FallTries { get; set; }
+        // Written only on unload. The instance keeps item records, never a reference to a player or item catalogue.
+        [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] internal LootSnapshot? SavedLoot { get; set; }
         [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load."), JsonIgnore] public int Ramp { get; set; }
         [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load."), JsonIgnore] public double KillScore { get; set; }
         [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load."), JsonIgnore] public float LastProgress { get; set; }
@@ -241,6 +243,8 @@ public sealed class BreachEncounter
         [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load."), JsonIgnore] public double TimeBarAt { get; set; }
         [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load."), JsonIgnore] public bool InitiatorRemoved { get; set; }
     }
+
+    internal sealed record LootSnapshot(List<Item> Items, int X, int Y, double At, int Fallen);
 
     /// <summary>The instance's Unstable Breaches.</summary>
     public sealed class Encounter
@@ -264,29 +268,22 @@ public sealed class BreachEncounter
 
     public void Clear()
     {
-        // Held and falling loot is not saved: put what is left on the instance's ground (where the walk was going, else
-        // the hand) so an unload never deletes it; players in the map see it when they next enter.
-        // A tick suspended in a send may resume after this: Fallen = Count stops its walk, and the walk only grows
-        // Falling under the HeldLoot lock, so the snapshot taken under it is whole and nothing lands twice.
+        // Keep loot in the encounter until the scheduled close. A direct ground add here would skip
+        // preparation and party allocation and show held items to the party before the Breach closed.
         unloaded = true;
         foreach (var (instance, encounter) in encounters)
-            foreach (var breach in encounter.Breaches)
+            lock (encounter)
             {
-                List<ItemDrops.Drop> left;
-                lock (breach.HeldLoot)
-                {
-                    left = breach.Falling is { } f ? f.Skip(breach.Fallen).ToList() : [];
-                    if (breach.Falling is { } all) breach.Fallen = all.Count;
-                    left.AddRange(ItemDrops.Stacked(breach.HeldLoot));
-                    breach.HeldLoot.Clear();
-                }
-                if (left.Count == 0) continue;
-                var at = breach.FallFrom != default ? breach.FallFrom : (breach.X, breach.Y);
-                int placed = 0;
-                foreach (var drop in left)
-                    try { instance.Ground.Add(new WorldItemObject(at.X, at.Y, drop.Item)); placed++; }
-                    catch (Exception e) { Console.WriteLine($"[breach] Breach {breach.Index}: an unloaded held item failed to drop: {e.Message}"); }
-                Console.WriteLine($"[breach] Breach {breach.Index}: unloaded; {placed} of {left.Count} held item(s) put on the ground at ({at.X}, {at.Y})");
+                foreach (var b in encounter.Breaches)
+                    lock (b.HeldLoot)
+                    {
+                        if (b.Gone || b.Falling is null && b.HeldLoot.Count == 0) continue;
+                        var items = b.Falling ?? [];
+                        items.AddRange(ItemDrops.Stacked(b.HeldLoot).Select(d => d.Item));
+                        b.HeldLoot.Clear();
+                        b.SavedLoot = new(items, b.FallFrom.X, b.FallFrom.Y, b.FallAt, b.Fallen);
+                    }
+                instance.ContentState[StateKey] = JsonSerializer.Serialize(encounter, serialization);
             }
         encounters.Clear();
         delvePopulateGates.Clear();
@@ -307,6 +304,14 @@ public sealed class BreachEncounter
             {
                 foreach (uint id in b.Monsters) restored.AllMonsterIds.Add(id);
                 FromMainSave(b);
+                if (b.SavedLoot is { } saved)
+                {
+                    b.Falling = saved.Items;
+                    b.FallFrom = (saved.X, saved.Y);
+                    b.FallAt = saved.At;
+                    b.Fallen = saved.Fallen;
+                    b.SavedLoot = null;
+                }
             }
             return restored;
         });
@@ -323,8 +328,12 @@ public sealed class BreachEncounter
         return false;
     }
 
-    void Save(InstanceState instance, Encounter encounter) =>
-        instance.ContentState[StateKey] = JsonSerializer.Serialize(encounter, serialization);
+    void Save(InstanceState instance, Encounter encounter)
+    {
+        // A tick awaiting a send at unload must not overwrite the next load's snapshot.
+        lock (encounter)
+            if (!unloaded) instance.ContentState[StateKey] = JsonSerializer.Serialize(encounter, serialization);
+    }
 
     /// <summary>A close saved by main carries main's ramp Shown/Ease (an Ease of 0.2 s up to 1e6 s), which could hold the
     /// shrink for days: such a Breach gets the won close (100 over 5 s) from its saved start.</summary>
@@ -666,10 +675,15 @@ public sealed class BreachEncounter
         // loot will drop in a spiral near the character's current location").
         uint id = drop.Monster.ObjectId;
         if (encounter.Breaches.FirstOrDefault(b => !b.Gone && b.State != Inactive && b.Monsters.Contains(id)) is not { } breach) return;
-        drop.AddTransform(drops =>
+        // Only committed drops, after map suppression, corruption and identification have run.
+        drop.AddPlacing(drops =>
         {
             // After an unload nothing reads HeldLoot any more: let the drops fall where the monster died.
-            lock (breach.HeldLoot) { if (unloaded) return; breach.HeldLoot.AddRange(drops); }
+            lock (breach.HeldLoot)
+            {
+                if (unloaded || breach.Gone) return;
+                breach.HeldLoot.AddRange(drops);
+            }
             drops.Clear();
         });
     }
@@ -678,20 +692,33 @@ public sealed class BreachEncounter
     /// line, one item at a time, walking
     /// round the player's cell where the close ended (<see cref="LootPerTurn"/> a turn, <see cref="LootRadius"/> out and
     /// <see cref="LootTurnStep"/> further each turn). True once all of it has fallen.</summary>
-    static async Task<bool> DropFallingLoot(Player player, Breach breach, double now)
+    async Task<bool> DropFallingLoot(Player player, Breach breach, double now)
     {
-        if (breach.Falling is not { } falling) return true;
+        if (breach.Falling is not { } falling) return false;
         // The kept currency falls in stacks (e.g. twenty-one Chaos Orbs as 20 and 1), not one world item each; loot of a
         // monster that died during the close joins the walk.
         lock (breach.HeldLoot)
-            if (breach.HeldLoot.Count > 0) { falling.AddRange(ItemDrops.Stacked(breach.HeldLoot)); breach.HeldLoot.Clear(); }
+        {
+            if (unloaded) return false;
+            if (breach.HeldLoot.Count > 0)
+            {
+                falling.AddRange(ItemDrops.Stacked(breach.HeldLoot).Select(d => d.Item));
+                breach.HeldLoot.Clear();
+            }
+        }
         var at = breach.FallFrom;
         double gap = LootGap(falling.Count);
         var instance = player.Instance;
         while (breach.Fallen < falling.Count && now >= breach.FallAt + breach.Fallen * gap)
         {
             if (!Current(player) || !ReferenceEquals(player.Instance, instance)) return false;
-            int i = breach.Fallen;
+            // Claim the item before calling the ground hooks. A concurrent unload saves only the rest.
+            int i;
+            lock (breach.HeldLoot)
+            {
+                if (unloaded) return false;
+                i = breach.Fallen++;
+            }
             double angle = LootWalkAngle(i), radius = LootWalkRadius(i);
             // Near never returns the cell itself (it searches rings 6-20): resolve once, keeping a walkable walk point.
             // An item counts as fallen once it is on the ground: a spot or ground add that fails is tried again next
@@ -704,28 +731,36 @@ public sealed class BreachEncounter
                 var spot = breach.FallTries < FallRetries
                     ? player.Layout.Validated(((int)Math.Round(at.X + Math.Cos(angle) * radius), (int)Math.Round(at.Y + Math.Sin(angle) * radius)))
                     : at;
-                ground = new WorldItemObject(spot.X, spot.Y, falling[i].Item);
+                ground = new WorldItemObject(spot.X, spot.Y, falling[i]);
                 id = player.Instance.Ground.Add(ground, player);
             }
             catch (Exception e)
             {
                 Console.WriteLine($"[breach] Breach {breach.Index}: held item {i} failed to drop (try {breach.FallTries + 1}): {e.Message}");
-                if (breach.FallTries++ < FallRetries) return false;
+                lock (breach.HeldLoot)
+                {
+                    if (!unloaded && breach.FallTries++ < FallRetries)
+                    {
+                        breach.Fallen = i;
+                        return false;
+                    }
+                }
                 breach.FallTries = 0;
-                breach.Fallen = i + 1;
                 continue;
             }
             breach.FallTries = 0;
-            breach.Fallen = i + 1;
             try { await SendGroundItem(player, id, ground, "Unstable Breach monster loot", justDropped: true); }
             catch (Exception e) { Console.WriteLine($"[breach] Breach {breach.Index}: held item {i} is on the ground, its send failed: {e.Message}"); }
         }
         if (breach.Fallen < falling.Count) return false;
         // Loot held while the last drops were awaited joins the walk next tick.
         lock (breach.HeldLoot)
-            if (breach.HeldLoot.Count > 0) return false;
+        {
+            if (unloaded || breach.HeldLoot.Count > 0) return false;
+            breach.Gone = true;
+            breach.Falling = null;
+        }
         if (falling.Count > 0) Console.WriteLine($"[breach] Breach {breach.Index}: {falling.Count} held item(s) fell around the player ({at.X}, {at.Y})");
-        breach.Falling = null;
         return true;
     }
 
@@ -822,6 +857,7 @@ public sealed class BreachEncounter
         bool changed = false;
         foreach (var breach in encounter.Breaches)
         {
+            if (unloaded) break;
             if (breach.Gone) continue;
             switch (breach.State)
             {
@@ -967,22 +1003,12 @@ public sealed class BreachEncounter
                         if (breach.State != Closing) await SetState(runner, breach, Closing, breach.Since);
                         await SendLine(members, row, breach, Closing, atlas, now, "closed");
                     }
-                    // Restored after the closed line (the fall is not saved), or a tick that threw before its fall: loot
-                    // held since falls.
-                    else if (breach.Falling is null)
-                    {
-                        bool held;
-                        lock (breach.HeldLoot) held = breach.HeldLoot.Count > 0;
-                        if (held) StartFall(runner, breach, now);
-                    }
+                    // A tick that threw before starting its fall can still have loot to deliver.
+                    else if (breach.Falling is null) StartFall(runner, breach, now);
                     // The wave and stabilisers go with the closed line; a removal that threw is tried again next tick.
                     if (breach.Monsters.Count > 0) await RemoveWave(runner, encounter, breach);
                     await RemoveStabilisers(runner, breach);
-                    if (await DropFallingLoot(runner, breach, now))
-                    {
-                        breach.Gone = true;
-                        changed = true;
-                    }
+                    if (await DropFallingLoot(runner, breach, now)) changed = true;
                     break;
             }
         }
@@ -1331,7 +1357,7 @@ public sealed class BreachEncounter
 
     static void StartFall(Player runner, Breach breach, double now)
     {
-        breach.Falling = [];
+        breach.Falling ??= [];
         breach.FallFrom = runner.Walk.Position(now);
         breach.FallAt = now + BreachRulesets.Rate;
         breach.Fallen = 0;
