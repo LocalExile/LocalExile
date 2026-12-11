@@ -187,7 +187,7 @@ public static partial class Game
                 },
             };
         }
-        if (m.Variety?.Row == 5312 && nativeEffect == 6655 && profile.EndArea is { } firstImpact
+        if (m.Variety?.Row is 5312 or 5313 && nativeEffect == 6655 && profile.EndArea is { } firstImpact
             && SkillStat(Stat.NumberOfChains) > 0)
         {
             var second = profile with

@@ -739,9 +739,11 @@ public static class BossKits
         var catalog = SkillsFor(player);
         var stats = GolemData.Skill(catalog, effect, level).Stats;
         int Get(uint key) => stats.GetValueOrDefault(key);
-        if (variety.Row == 5312 && effect == 6655 && catalog.Projectile("Metadata/Projectiles/MatriarchFireMortar1") is { } fireMortar)
+        if (Game.DefiledExtractorSawblade.Handles(variety, effect))
+            return Game.DefiledExtractorSawblade.Build(player, variety, level, attack);
+        if (variety.Row is 5312 or 5313 && effect == 6655 && catalog.Projectile("Metadata/Projectiles/MatriarchFireMortar1") is { } fireMortar)
         {
-            int radius = ClientTables.TableOrEmpty("Projectiles").First("Id", fireMortar.Id)?.IntOrNull("CollisionRadius") ?? 1;
+            int radius = catalog.ProjectileContactCells(fireMortar.Id) ?? 1;
             var matriarchMortar = new SkillCatalog.MonsterProjectileInfo(fireMortar.Id, fireMortar.Speed, true, radius)
             {
                 AnimationKey = "SpellProjectile",

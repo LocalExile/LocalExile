@@ -11,15 +11,22 @@ public static partial class Game
         static readonly double[] Contacts = [.086, .362, .638, .914];
 
         internal static bool Handles(MonsterCatalog.Variety? variety, int? effect) =>
-            variety?.Row == 5590 && effect == Effect;
+            variety?.Row is 5590 or 5591 && effect == Effect;
 
-        internal static MonsterAttack? Build(Player player, MonsterCatalog.Variety variety, byte level)
+        internal static double Cooldown(SkillCatalog catalog, byte level)
+        {
+            double cd = catalog.CooldownMs(Effect, catalog.MaxLevelAt(Effect, level)) / 1000d;
+            return cd > 0 ? cd : 5;
+        }
+
+        internal static MonsterAttack? Build(Player player, MonsterCatalog.Variety variety, byte level,
+            MonsterAttack? baseAttack = null)
         {
             var catalog = SkillsFor(player);
             if (catalog.Projectile("Metadata/Projectiles/DeceleratingProjectilesKitava") is not { } row) return null;
             var shot = new SkillCatalog.MonsterProjectileInfo(row.Id, row.Speed, false,
                 catalog.ProjectileContactCells(row.Id) ?? 2);
-            return BossKits.AttackFor(player, variety, level, Effect, 0x4000) with
+            return (baseAttack ?? BossKits.AttackFor(player, variety, level, Effect, 0x4000)) with
             {
                 Effect = Effect, Projectile = shot, Ranged = true, Range = 45,
                 Release = MonsterReleaseFor(player, variety, Effect, catalog.MaxLevelAt(Effect, level), shot),
@@ -74,12 +81,33 @@ public static partial class Game
 
         static readonly RuleTable<GameArea, Dictionary<uint, Stationary>> Blades = new();
 
+        internal static void RemoveOnUnload()
+        {
+            foreach (var (area, blades) in Blades)
+            {
+                uint[] ids;
+                lock (blades)
+                {
+                    if (blades.Count == 0) continue;
+                    ids = [.. blades.Keys];
+                    blades.Clear();
+                }
+                void Remove(GameArea world)
+                {
+                    foreach (uint id in ids)
+                        world.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id));
+                }
+                if (area.Driven && !area.Owned) area.Defer(Remove);
+                else Remove(area);
+            }
+        }
+
         internal static async Task Land(Player player, GameArea area, uint id, SpawnedMonster source,
             MonsterAttack attack, (int X, int Y) at)
         {
             await SendWorldBatch(player, [], admission =>
             {
-                if (!CurrentGameWork || !ReferenceEquals(player.Area, area)) return null;
+                if (!CurrentGameWork || player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, area)) return null;
                 uint saw = player.TakeObjectId();
                 var blob = new BlobWriter().U8(0).U8(0).Positioned(at.X, at.Y);
                 new StateMachineData([], 0).Write(blob);
@@ -87,50 +115,59 @@ public static partial class Game
                 var bytes = new WorldRecordBuilder(player, admission);
                 bytes.Create(saw, InstanceEntities.CreateObject(saw, InstanceEntities.ObjectTypeHash(StationaryType), blob.ToArray()));
                 bytes.Presentation(saw, InstanceProtocol.EnterWakeZone(saw));
-                Blades.GetOrCreateValue(area)[saw] = new(id, source, attack with
-                {
-                    Projectile = null, AreaRadius = Radius,
-                }, at, AreaTime(player) + Windup);
+                var blades = Blades.GetOrCreateValue(area);
+                lock (blades)
+                    blades[saw] = new(id, source, attack with
+                    {
+                        Projectile = null, AreaRadius = Radius,
+                    }, at, AreaTime(player) + Windup);
                 return bytes.Build();
             });
         }
 
         internal static async Task Tick(Player player)
         {
+            if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || !IsMonsterRunner(player)) return;
             var area = player.Area;
-            if (!Blades.TryGetValue(area, out var blades) || blades.Count == 0) return;
+            if (!Blades.TryGetValue(area, out var blades)) return;
+            lock (blades)
+                if (blades.Count == 0) return;
             var contacts = new List<Stationary>();
             await SendWorldBatch(player, [], admission =>
             {
-                if (!CurrentGameWork || player.Paused || !ReferenceEquals(player.Area, area)) return null;
+                if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || !ReferenceEquals(player.Area, area)) return null;
                 double now = AreaTime(player);
                 var bytes = new WorldRecordBuilder(player, admission);
-                foreach (var (id, blade) in blades.ToArray())
+                lock (blades)
                 {
-                    if (now >= blade.Started + Duration + .4)
+                    foreach (var (id, blade) in blades.ToArray())
                     {
-                        blades.Remove(id);
-                        bytes.Remove(id);
-                        continue;
+                        if (now >= blade.Started + Duration + .4)
+                        {
+                            blades.Remove(id);
+                            bytes.Remove(id);
+                            continue;
+                        }
+                        bool pending = false;
+                        while (blade.NextContact < (int)Duration * Contacts.Length
+                            && now >= blade.Started + blade.NextContact / Contacts.Length + Contacts[blade.NextContact % Contacts.Length])
+                        {
+                            blade.NextContact++;
+                            pending = true;
+                        }
+                        if (pending && now < blade.Started + Duration) contacts.Add(blade);
                     }
-                    bool pending = false;
-                    while (blade.NextContact < (int)Duration * Contacts.Length
-                        && now >= blade.Started + blade.NextContact / Contacts.Length + Contacts[blade.NextContact % Contacts.Length])
-                    {
-                        blade.NextContact++;
-                        pending = true;
-                    }
-                    if (pending && now < blade.Started + Duration) contacts.Add(blade);
                 }
                 return bytes.Count == 0 ? null : bytes.Build();
             });
-            if (contacts.Count == 0 || !ReferenceEquals(player.Area, area)) return;
-            var targets = player.Instance.PlayersExcept(player.Id).Prepend(player)
-                .Where(peer => ReferenceEquals(peer.Area, area)).ToArray();
+            if (contacts.Count == 0 || !CurrentGameWork || player.Closed || player.LeavingArea
+                || !ReferenceEquals(player.Area, area) || player.Instance is not { } instance) return;
+            var targets = instance.PlayersExcept(player.Id).Prepend(player)
+                .Where(peer => !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Area, area)).ToArray();
             foreach (var blade in contacts)
                 foreach (var target in targets)
                     await ArenaHazards.Hit(target, blade.SourceId, blade.Source, blade.Attack, at => Dist(at, blade.At) <= Radius,
-                        () => CurrentGameWork && ReferenceEquals(target.Area, area), actorSource: false);
+                        () => CurrentGameWork && !target.Closed && !target.LeavingArea && ReferenceEquals(target.Area, area), actorSource: false);
         }
     }
 }

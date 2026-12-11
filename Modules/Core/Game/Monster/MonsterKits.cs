@@ -270,7 +270,7 @@ public static class MonsterKits
             if (DefiledExtractorSawblade.Handles(variety, effect))
             {
                 if (DefiledExtractorSawblade.Build(player, variety, level) is { } saw)
-                    primaries.Add((0, new(effect, saw, 5)));
+                    primaries.Add((0, new(effect, saw, DefiledExtractorSawblade.Cooldown(catalog, level))));
                 continue;
             }
 

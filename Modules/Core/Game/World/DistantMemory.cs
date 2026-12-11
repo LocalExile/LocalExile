@@ -20,6 +20,9 @@ internal static class DistantMemory
     internal static bool IsPhaseEffect(MonsterCatalog.Variety variety, int effect) =>
         variety.Row == Guardian && effect == MinionPhase;
 
+    internal static bool IsShielded(SpawnedMonster boss) =>
+        boss.Variety?.Row == Guardian && boss.TemporaryStats.ContainsKey(ShieldKey);
+
     internal static MonsterAttack PhaseAttack(Player player, MonsterCatalog.Variety variety, MonsterAttack attack, int effect)
     {
         var catalog = SkillsFor(player);
@@ -36,10 +39,13 @@ internal static class DistantMemory
     internal static async Task BeginWave(Player player, uint id, SpawnedMonster boss)
     {
         if (!MonsterSummonerCurrentLocked(player, id, boss) || Waves.TryGetValue(boss, out _)
+            || boss.TemporaryStats.ContainsKey(ShieldKey)
             || Monsters.Find(Drone.ToString()) is not { Supported: true } variety) return;
         var wave = new Wave();
         Waves.AddOrUpdate(boss, wave);
         boss.ScriptHeld = true;
+        boss.BusyUntil = double.PositiveInfinity;
+        boss.ActionGeneration++;
         boss.SetTemporaryStats(ShieldKey, ShieldStats);
         var area = player.Area;
         bool Current() => ReferenceEquals(area, player.Area) && MonsterSummonerCurrentLocked(player, id, boss);
@@ -78,8 +84,14 @@ internal static class DistantMemory
             if (boss.Variety?.Row != Guardian || !boss.TemporaryStats.ContainsKey(ShieldKey)) continue;
             if (Waves.TryGetValue(boss, out var wave) && wave.Starting) continue;
             if (!boss.Dead && player.Area.Monsters.Values.Any(m => m.SummonerId == id
-                && m.Variety?.Row == Drone && !m.Dead && m.Life > 0)) continue;
+                && m.Variety?.Row == Drone && !m.Dead && m.Life > 0))
+            {
+                boss.ScriptHeld = true;
+                boss.BusyUntil = double.PositiveInfinity;
+                continue;
+            }
             boss.ScriptHeld = false;
+            boss.BusyUntil = AreaTime(player);
             boss.RemoveTemporaryStats(ShieldKey);
             Waves.Remove(boss);
             if (!boss.Dead)

@@ -18,6 +18,7 @@ public static partial class Game
 
     internal static void RemoveMonsterMarkersOnUnload()
     {
+        DefiledExtractorSawblade.RemoveOnUnload();
         foreach (var (area, placed) in MonsterMarkers)
         {
             void Remove(GameArea world)

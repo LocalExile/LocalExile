@@ -1,3 +1,4 @@
+using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using GameServer.Data.Terrain.Generation;
@@ -16,7 +17,12 @@ internal static class VinktarSquare
     const int AllGuardians = 15;
     const string GuardState = "vinktar.guardians";
     const string AvatarState = "vinktar.avatar";
+    const string FixtureState = "vinktar.fixtures";
+    const string GateSceneKey = "VinktarSquare/Gate";
+    const string HolderSceneKey = "VinktarSquare/Holder";
     static readonly Store<InstanceState, Encounter> Runs = new();
+
+    sealed record SavedFixtures(uint GateId, bool GateOpen, uint HolderId, bool HolderOpen);
 
     internal sealed record Guardian(int Row, AreaPopulation.RoomPoint Point);
     internal sealed record Layout(PlacedTileObject Gate, PlacedTileObject Holder, PlacedExit Entry, Guardian[] Guards);
@@ -102,7 +108,48 @@ internal static class VinktarSquare
             || ObjectType(plan.Holder.Type) is not { } holder || !QuestObject.CanSerialize(holder.Components)
             || QuestObject.TransitionableIndex(gate.Components) < 0 || QuestObject.TransitionableIndex(holder.Components) < 0)
             return null;
-        return Runs.GetValue(instance, _ => new(new(plan.Gate, gate), new(plan.Holder, holder), plan.Entry));
+        return Runs.GetValue(instance, inst =>
+        {
+            var encounter = new Encounter(new(plan.Gate, gate), new(plan.Holder, holder), plan.Entry);
+            Hydrate(inst, encounter);
+            return encounter;
+        });
+    }
+
+    static void Hydrate(InstanceState instance, Encounter run)
+    {
+        if (!instance.ContentState.TryGetValue(FixtureState, out var json)) return;
+        try
+        {
+            if (JsonSerializer.Deserialize<SavedFixtures>(json) is not { } saved) return;
+            run.Gate.Id = saved.GateId;
+            run.Gate.Open = saved.GateOpen;
+            run.Holder.Id = saved.HolderId;
+            run.Holder.Open = saved.HolderOpen;
+        }
+        catch (JsonException) { }
+    }
+
+    static void SaveFixtures(InstanceState instance, Encounter run)
+    {
+        instance.ContentState[FixtureState] = JsonSerializer.Serialize(
+            new SavedFixtures(run.Gate.Id, run.Gate.Open, run.Holder.Id, run.Holder.Open));
+        if (run.Gate.Id != 0)
+            instance.World.SceneObjects[GateSceneKey] = (run.Gate.Id, run.Gate.At.Type, FixtureObject(run.Gate, run.Gate.Open));
+        if (run.Holder.Id != 0)
+            instance.World.SceneObjects[HolderSceneKey] = (run.Holder.Id, run.Holder.At.Type, FixtureObject(run.Holder, run.Holder.Open));
+    }
+
+    static QuestObject FixtureObject(Fixture fixture, bool open)
+    {
+        var at = fixture.At;
+        int stage = open ? fixture.Type.States : 1;
+        return new QuestObject(at.X, at.Y, fixture.Type.Components, at.Rotation, at.Z,
+            Model: fixture.Type.OwnModel ? null : at.Model, TransitionState: (byte)stage, Blocked: !open)
+        {
+            InteractionFlags = !open && fixture.Type.Components.Contains("InteractionAction") ? (byte)1 : (byte)0,
+            Scale = at.Scale,
+        };
     }
 
     static int Guardians(InstanceState instance) =>
@@ -118,8 +165,8 @@ internal static class VinktarSquare
         try
         {
             bool clear = GuardiansCleared(Guardians(instance));
-            await Present(player, run.Gate, clear);
-            await Present(player, run.Holder, instance.ContentState.ContainsKey(AvatarState));
+            await Present(player, instance, run, run.Gate, clear);
+            await Present(player, instance, run, run.Holder, instance.ContentState.ContainsKey(AvatarState));
         }
         finally { run.Sync.Release(); }
     }
@@ -132,10 +179,10 @@ internal static class VinktarSquare
         await run.Sync.WaitAsync();
         try
         {
-            if (!Current(kill.Player, instance)) return;
             int mask = RecordGuardian(Guardians(instance), variety.Row);
             instance.ContentState[GuardState] = mask.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            if (GuardiansCleared(mask)) await Present(kill.Player, run.Gate, true);
+            if (GuardiansCleared(mask) && Current(kill.Player, instance))
+                await Present(kill.Player, instance, run, run.Gate, true);
         }
         finally { run.Sync.Release(); }
     }
@@ -175,7 +222,7 @@ internal static class VinktarSquare
             if (id != 0)
             {
                 instance.ContentState[AvatarState] = id.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                if (Current(player, instance)) await Present(player, holder, true);
+                if (Current(player, instance)) await Present(player, instance, run, holder, true);
             }
             return true;
         }
@@ -188,34 +235,45 @@ internal static class VinktarSquare
         }
     }
 
-    static async Task Present(Player player, Fixture fixture, bool open)
+    static async Task Present(Player player, InstanceState instance, Encounter run, Fixture fixture, bool open)
     {
         int stage = open ? fixture.Type.States : 1;
         if (fixture.Id == 0)
         {
             var at = fixture.At;
             uint id = player.TakeObjectId();
-            var shape = new QuestObject(at.X, at.Y, fixture.Type.Components, at.Rotation, at.Z,
-                Model: fixture.Type.OwnModel ? null : at.Model, TransitionState: (byte)stage, Blocked: !open)
-            {
-                InteractionFlags = fixture.Type.Components.Contains("InteractionAction") ? (byte)1 : (byte)0,
-                Scale = at.Scale,
-            };
+            var shape = FixtureObject(fixture, open);
             await SendWorldCreate(player, id, () =>
             {
                 fixture.Id = id;
                 fixture.Open = open;
+                SaveFixtures(instance, run);
                 return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(at.Type), shape.Blob());
+            }, null, wake: true, awaitBirth: false);
+        }
+        else if (!player.Area.Objects.Has(fixture.Id) && !player.Area.Delta.HasCreateFor(fixture.Id, player))
+        {
+            uint id = fixture.Id;
+            var shape = FixtureObject(fixture, open);
+            await SendWorldCreate(player, id, () =>
+            {
+                fixture.Open = open;
+                SaveFixtures(instance, run);
+                return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(fixture.At.Type), shape.Blob());
             }, null, wake: true, awaitBirth: false);
         }
         else if (fixture.Open != open)
         {
-            fixture.Open = open;
             byte component = (byte)QuestObject.TransitionableIndex(fixture.Type.Components);
             if (open && stage > 2)
                 await SendWorldRecord(player, fixture.Id, InstanceEntities.TransitionableUpdate(fixture.Id, component, 2), null);
+            if (!Current(player, instance)) return;
             await SendWorldRecord(player, fixture.Id, InstanceEntities.TransitionableUpdate(fixture.Id, component, (byte)stage), null);
+            if (!Current(player, instance)) return;
             await SendWorldRecord(player, fixture.Id, InstanceEntities.BlockageUpdate(fixture.Id, !open), null);
+            if (!Current(player, instance)) return;
+            fixture.Open = open;
+            SaveFixtures(instance, run);
         }
     }
 }
