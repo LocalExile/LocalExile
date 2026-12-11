@@ -327,6 +327,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Expedition in maps, Acts 6-10 and Logbooks supports explosive placement/undo (`0x02ca` `0x02`), detonation,
   biome remnants, all four wild faction leaders, co-op artifact sharing, Astrolabe/Ruthless scaling, and Locker sync
   ([league encounters](../docs/game/league-encounters.md#expedition-incursion-betrayal-and-pandemonium-scarabs)).
+- In an active Incursion, a Stone of Passage opens the selected room connection and removes the door.
   Logbooks (`WA 1810..1824`) activate via Dannig (`0x00d9`, `PortalVariation = 169`, `0x086a` Logbook mode) or the
   `RandomContentLogbook` Atlas anomaly, with 10 subterranean areas, 35 lore entries, Medved/Vorana/Uhtred/Olroth
   bosses, and the Olroth Bloodline Verisium Altar.

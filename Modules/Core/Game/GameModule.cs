@@ -449,6 +449,9 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DominusEncounter.Area, global::DominusEncounter.Tick));
         module.Lifetime.Own(global::DominusEncounter.CleanupOnUnload());
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::DominusEncounter.Leaving(player));
+        module.Lifetime.Own(MonsterKitHooks.AddEffectFilter((variety, effect, _) => !Rules.UsesPalaceChillingBond(variety, effect)));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea("MapWorldsPalace", Rules.TickPalaceChillingBond));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea("MapAtlasPalace", Rules.TickPalaceChillingBond));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::PietyLunarisEncounter.Area, global::PietyLunarisEncounter.Tick));
         module.Lifetime.Own(global::PietyLunarisEncounter.CleanupOnUnload());
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::PietyLunarisEncounter.Leaving(player));

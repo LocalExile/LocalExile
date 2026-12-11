@@ -211,6 +211,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Blood Rain's Corrupted Blood clears on flask cleanse and respects the resulting protection window.
   Docs: [11](../docs/protocol/11-skills.md) §6.
 
+- Yorishi raises blocking ice walls on hit, Neglect's beams track then lock, and Palace totem links slow on contact.
+
 ## Partly working
 
 - Map boss scaling covers multi-phase and barless bosses without double-dipping, plus T17 and Uber tier curves.
