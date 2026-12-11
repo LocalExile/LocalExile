@@ -205,10 +205,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   defaults under `formula = 'code'` and allow league-scoped runtime and `ModFxData` JSON overrides with `float32`,
   `cbrt`, IEEE-754 double division, and bounded parser depth (435 live-wired formulas across Core, Player, Combat,
   Monsters, Items, Flasks, Skills, and Game modules).
-- Audited modifier tables (`fx_modifiers`, `fx_aliases`, `fx_per_attribute`, `fx_item_local`, `fx_aura_effects`) and
-  league-scoped overlays drive conditional stats, charge scaling, aura effects, aliases, per-attribute stats,
-  slot-gated item local stats, area modifiers, and projected bundle `fx_rules` (`Bundles.ResolveBundleRules`,
-  `MonsterRules` / `Grants` / `AreaGrants` with `include_rules` guard; verified against world.db and Gateway tests).
+- Audited modifier tables (`fx_modifiers`, `fx_aliases`, `fx_per_attribute`, `fx_item_local`, `fx_skill_stats`,
+  `fx_aura_effects`, `fx_rules`) and league-scoped `ModFxData` overlays drive conditional stats, charge scaling, aura
+  effects, aliases, per-attribute stats, slot-gated item local stats, skill-specific stats, area modifiers, projected
+  bundle `fx_rules` (`Bundles.ResolveBundleRules`, `MonsterRules` / `Grants` / `AreaGrants` with `include_rules`
+  guard), and 182 active built effect rules (verified against `world.db`, `ModCompat`, and Gateway tests).
 - Warden shocks, failed freezes and ignite replacement now use their own ailment rules. See the combat roadmap.
 - Surveillance increases damage taken around each living totem. Replacing or moving a totem updates its own affected area.
 
@@ -258,6 +259,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   and has five stored uses with a 250 ms trigger cooldown.
 - Kitava's Thirst triggers distinct socketed spells from a qualifying upfront Mana or Life cost, including costs
   paid by other triggers. The helmet's own spells cannot start another batch.
+- Scold's Bridle and Tawhanuku's Timing use [upfront skill costs](../docs/protocol/11-skills.md#upfront-skill-cost-effects).
 - Squirming Terror rolls for its socketed spell on a credited kill. The spell pays its cost and uses a 500 ms trigger cooldown.
 - The Poet's Pen rotates through that hand's socketed spells at the end of its attack, with a 250 ms trigger cooldown.
 - Asenath's Mark and Chant rotate through the helmet's socketed spells on the owner's bow attack, with a 300 ms trigger cooldown.
@@ -554,7 +556,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md) Â§10f, [20](../docs/protocol/20-damage.md) Â§2e.
 - Player minions: Conviction novas, Multistrike, Ruthless and Melee Splash. Docs: [11](../docs/protocol/11-skills.md) Â§10h.
   Infernal Legion causes self-burn and burning damage nearby. The only living minion receives the linked
-  Companionship reduction against self-burn. Minion Instability explodes a living minion at Low Life.
+  Companionship reduction against self-burn. Minion Instability explodes a living minion at Low Life. Meat Shield
+  scales that hit and its ignite against enemies near the player.
+- Minion Instability applies linked Culling Strike to the explosion hit, with the same 10% threshold as melee hits.
+- Beast companions apply Ruthless hit, ailment and stun modifiers every third supported melee use.
 - Life Recoup. Docs: [20](../docs/protocol/20-damage.md) Â§5.
 - Master Toxicist, Call to Arms, chaos pair resistances, chaos Energy Shield opt-out; Mana Recoup before Ward.
 - Ancestral Commander defences. Docs: [Ancestral Commander](../docs/game/ancestral-commander.md),
@@ -601,6 +606,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Spectre roars grant native charges ([minions](../docs/protocol/11-skills.md#10h-player-minions-that-fight)).
 - Blood Demon Pride ramps per enemy. Spectre proximity, low-life and construct buffs apply to eligible recipients.
 - Itemised spectres cast their ally auras. Animate Guardian shows its gear in the read-only equipment panel.
+- Fallen permanent spectres keep their slot and show a Dead Spectre buff and orb until they recover at full life
+  in a new area.
   See [minions](../docs/protocol/11-skills.md#10h-player-minions-that-fight).
 - Wraithlord counts socketed Ghastly Eyes ([minions](../docs/protocol/11-skills.md#10h-player-minions-that-fight)).
 - Holy Strike summons weapon copies ([minions](../docs/protocol/11-skills.md#10h-player-minions-that-fight)).
@@ -831,6 +838,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Hexblast and its variants keep their primary target, hex-gated splash and hex consumption when cast by spell totems.
 - Summon Reaper of Eviscerating follows its owner, consumes allies and attacks on recast.
 - Predator targeting, Feeding Frenzy buffs, aggressive Skeleton Warrior dashes, defensive targeting and Meat Shield proximity damage.
+  Target selection and committed minion hits check visibility and untargetable encounter phases.
+  Active Herald of Agony crawlers and Herald of Purity sentinels follow the current limit.
   Docs: [11](../docs/protocol/11-skills.md) Â§10h.
 - Minion equipment rules: limits, restrictions, Triad Grip, Speaker's Wreath, Alberon's Warpath, and on-hit ailments.
 - Absolution and Dominating sentinels, Phantasms, direct Vaal Skeletons and Vaal Absolution/Domination ascensions.

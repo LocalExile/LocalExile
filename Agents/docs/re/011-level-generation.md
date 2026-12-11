@@ -601,7 +601,10 @@ shrinks the overlay exclusion of rooms whose own overlap (`.arm` header after ve
 Not ported on this path (no draws in the cave): `0x1420fa910` / `0x1420fb3e0` (RoomOverlap), `0x1420fe260`,
 `0x1420f9a00` (pre-unique rooms). **Unique rooms** (`0x1420f7e90`, ported 2026-10-27): with rows left in the extra
 room pool (§3c2's mission rooms take the others first): when the RoomSet has "mission" rooms (+0x130) and master
-+0x15a is clear (taken to be so), only the oversize rows (+0x61), and nothing without one; then, for the first
++0x15a is clear, only the oversize rows (+0x61), and nothing without one. +0x15a is the master's `MixedMissions`
+(`0x142a0f6f0` stores it at its settings +3, `0x141ff7120` copies that to +0x15a; 2026-12-10): MapLookout and 12
+other masters set it, and there every row goes in, the oversize ones first (Lookout with a Betrayal fort: the fort,
+then a Vaal side area). Then, for the first
 subgraph (+0x92 = 0, or a "teleport" record's +0x91 bit 1, not tracked), the fill records are shuffled
 (`Next(count)`, the shuffle) and `0x1420f80d0` runs twice, the second time only while rows are left: a copy of the
 rows (only the oversize ones as above, else the oversize ones moved to the front by an unstable partition), in order;

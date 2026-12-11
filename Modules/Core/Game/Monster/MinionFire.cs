@@ -27,6 +27,9 @@ public static partial class Game
     static double MinionFireDamage(GolemState.Golem minion, double basis, bool damageOverTime) =>
         basis * MinionAreaDamageFactor(minion.Monster, DamageType.Fire, minion.Own, damageOverTime);
 
+    static double MinionElementalArmyMore(IReadOnlyDictionary<uint, int>? own) =>
+        Math.Max(0, 1 + (own?.GetValueOrDefault(Stat.SupportMinionTotemResistanceElementalDamagePlusPctFinal) ?? 0) / 100d);
+
     static double MinionAreaDamageFactor(SpawnedMonster minion, DamageType type,
         IReadOnlyDictionary<uint, int>? skill, bool damageOverTime = false)
     {
@@ -43,11 +46,14 @@ public static partial class Game
         var support = skill?.Select(p => (p.Key, p.Value)) ?? [];
         if (DamageStats.Prohibited(type, id => Own(id) != 0 || effects[id] != 0 ? 1 : 0)
             || GemSupportDamage.Prohibited(type, support)) return 0;
-        var (general, typed) = GemSupportDamage.Multipliers(DamageTypes.HistoryOf(type), support, MinionAreaDamageTags);
+        var history = DamageTypes.HistoryOf(type);
+        var (general, typed) = GemSupportDamage.Multipliers(history, support, MinionAreaDamageTags);
         double factor = Math.Max(0, 1 + increased / 100d) * general * typed
             * Math.Max(0, 1 + Own(Stat.ActiveSkillMinionDamagePlusPctFinal) / 100d)
             * Math.Max(0, 1 + Own(Stat.SupportMinionDamagePlusPctFinal) / 100d)
             * Math.Max(0, 1 + effects[Stat.NecromancerMinionDamagePlusPctFinal] / 100d);
+        if ((history & DamageTypeHistory.Elemental) != 0)
+            factor *= MinionElementalArmyMore(skill);
         if (damageOverTime)
             factor *= Math.Max(0, 1 + (effects[Stat.DotMultiplierPlus] + effects[Stat.FireDotMultiplierPlus]) / 100d);
         return factor;
@@ -81,6 +87,7 @@ public static partial class Game
                 int basis = GolemStat(minion.Own, Stat.SupportMinionInstabilityMinionBaseFireAreaDamagePerMinute);
                 if (basis <= 0) continue;
                 double dps = MinionFireDamage(minion, basis / 60d, damageOverTime: true)
+                    * MinionTacticsBaseDamage(owner, minion, now, minion.Player)
                     * DoedreSewers.MinionDamageFactor(player);
                 if (dps <= 0) continue;
                 var at = minion.Monster.Walk.Position(now);
@@ -221,6 +228,13 @@ public static partial class Game
         var basePenetration = Penetration.Of(monster.Mods.Effects.Stats, Stats, attack: false);
         int cursedPen = cannotPenetrate == 0 ? GolemStat(minion.Player, Stat.MinionsPenetrateElementalResistancesPctVsCursedEnemies) : 0;
         var rng = AreaRng(player);
+        // Same sources as the minion's melee hits: its own stats, its linked supports, and Kingmaker's nearby aura.
+        var cull = Cull.Of(monster.Mods.Effects.Stats, minion.Own, critical: false, spell: false, weaponHit: false);
+        cull = cull with
+        {
+            Threshold = Math.Max(cull.Threshold, MinionCullLocked(player, minion, at, now).Threshold),
+            MinionRecipient = minion,
+        };
         GolemDieLocked(player, minion, now);
         if (affliction is not null) ExplodeAfflictionLocked(player, minion, affliction.ExplosionPct, at, now);
         if (TakeExplosionArt(player, now))
@@ -231,7 +245,8 @@ public static partial class Game
                 || Dist(target.Walk.Position(now), at) > radius + LivingCollision.Size(target)) continue;
             var added = PoachersAddedPhysical(target, now);
             int physical = added.IsZero ? 0 : added.Scale(MinionAreaDamageFactor(monster, DamageType.Physical, minion.Own)).Roll(rng);
-            var contact = damagePacket.Add(DamageType.Physical, new(physical, physical));
+            double nearby = MeatShieldDamage(player, minion.Own, target, now);
+            var contact = damagePacket.Add(DamageType.Physical, new(physical, physical)).Scale(nearby);
             var penetration = cursedPen != 0 && target.HasCurses && target.Curses.HasActive(now)
                 ? new Penetration.PerType(basePenetration.Fire + cursedPen, basePenetration.Cold + cursedPen,
                     basePenetration.Lightning + cursedPen, basePenetration.Chaos, basePenetration.ColdVsChilled)
@@ -239,9 +254,10 @@ public static partial class Game
             var mitigated = MitigateMonsterHit(target, contact, now, penetration,
                 cannotPenetrateOrIgnore: cannotPenetrate, random: rng);
             int damage = MonsterTakesMitigated(target, mitigated, spell: false, now);
-            if (damage > 0 && CommitMinionFireDamage(player, id, target, damage, at, now, "Minion Instability", minion)
+            if (damage > 0 && CommitMinionFireDamage(player, id, target, damage, at, now, "Minion Instability", minion, cull)
                 && target.Life > 0 && !target.Dead && ignite.Max > 0
-                && IgniteOnHitLocked(player, id, target, ignite, critical: false, now, playerIgnite: false) is { } ignitePackets)
+                && IgniteOnHitLocked(player, id, target, ignite.ScaleDamage(nearby), critical: false, now,
+                    playerIgnite: false) is { } ignitePackets)
                 foreach (var packet in ignitePackets)
                     player.Minions.OutputQueue.Add(new(packet, "Minion Instability ignite", id, target));
         }
@@ -269,6 +285,7 @@ public static partial class Game
         double more = Math.Max(0, 1 + Own(Stat.ActiveSkillMinionDamagePlusPctFinal) / 100d)
             * Math.Max(0, 1 + Own(Stat.SupportMinionDamagePlusPctFinal) / 100d)
             * Math.Max(0, 1 + effects[Stat.NecromancerMinionDamagePlusPctFinal] / 100d);
+        more *= MinionElementalArmyMore(minion.Own);
         var rows = AilmentPanelStats.Compute(new("secondary", false),
             DamagePacket.Of(DamageType.Fire, basis * more, basis * more), new DamageConversion(), MinionStat);
         return WithIgniteSpread(IgniteSettingsFrom(rows, "secondary", MinionStat),
@@ -276,9 +293,10 @@ public static partial class Game
     }
 
     static bool CommitMinionFireDamage(Player player, uint id, SpawnedMonster target, int damage,
-        (int X, int Y) at, double now, string effect, GolemState.Golem minion)
+        (int X, int Y) at, double now, string effect, GolemState.Golem minion, Cull cull = default)
     {
-        var cull = MinionIgniteKillRule(PlayerStatValues(player), target, now);
+        if (MinionIgniteKillRule(PlayerStatValues(player), target, now).CannotKill)
+            cull = cull with { CannotKill = true };
         if (ApplyMonsterHitLocked(player, target, damage, allyAt: at, cull: cull) is not { } hit) return false;
         if (hit.StageStarts)
         {

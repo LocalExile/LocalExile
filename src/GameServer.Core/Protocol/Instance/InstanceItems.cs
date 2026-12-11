@@ -139,6 +139,16 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// Mods component's flag bit 1 (+0x2df, a plain bool: the client refuses crafting on it, 0x141d6c62b).</summary>
     public bool Mirrored { get; init; }
 
+    /// <summary>The Mods component's flag bit 3 (+0x2e1, "disable_mirrored_visuals"): a mirrored item drawn with its normal
+    /// art. The client flips the icon only for mirrored and not this (0x141572510). Reflecting Mist's kept half has it
+    /// (retail capture: kept half 0x000a, cursor copy 0x0002). Kept in <see cref="ContentData"/> under
+    /// <see cref="MirroredVisualsDisabledKey"/>, which the saves keep.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool MirroredVisualsDisabled => ContentData?.ContainsKey(MirroredVisualsDisabledKey) == true;
+
+    /// <summary>The <see cref="ContentData"/> key of <see cref="MirroredVisualsDisabled"/>.</summary>
+    public const string MirroredVisualsDisabledKey = "MirroredVisualsDisabled";
+
     /// <summary>Influences, the Base component's u8 +0xc6. Their mods are ordinary affixes, which these open by tag.</summary>
     public ItemInfluence Influences { get; init; }
 
@@ -338,11 +348,12 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                 // properties 0x142208700 (MagicProperties), u8, u8.
                 case "Mods":
                 {
-                    const ushort coreAndSlotFlags = 0x0002 | 0x0004 | 0x0010 | 0x0020 | 0x0040 | 0x0080 | 0x0100 | 0x0200 | 0x0400;
+                    const ushort coreAndSlotFlags = 0x0002 | 0x0004 | 0x0008 | 0x0010 | 0x0020 | 0x0040 | 0x0080 | 0x0100 | 0x0200 | 0x0400;
                     ItemModsWireExtension ext = ModsWireOf is { } modsWire ? modsWire(this) : default;
                     byte[]? beforeRelic = ext.BeforeRelic is { Length: > 0 } br ? br : null;
                     byte[]? afterMagic = ext.AfterMagicProperties is { Length: > 0 } am ? am : null;
-                    ushort flags = (ushort)((Mirrored ? 0x2 : 0) | (Split ? 0x4 : 0) | (Synthesised ? 0x20 : 0)
+                    ushort flags = (ushort)((Mirrored ? 0x2 : 0) | (Split ? 0x4 : 0) | (MirroredVisualsDisabled ? 0x8 : 0)
+                        | (Synthesised ? 0x20 : 0)
                         | (Foreseeing ? 0x100 : 0) | (Foulborn ? 0x200 : 0) | (RelicStyle is not null ? 0x10 : 0)
                         | (Vestigial ? 0x400 : 0) | (beforeRelic is not null ? 0x40 : 0) | (afterMagic is not null ? 0x80 : 0)
                         | (ext.ExtraFlags & ~coreAndSlotFlags));

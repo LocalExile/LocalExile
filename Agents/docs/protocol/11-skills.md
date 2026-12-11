@@ -1793,6 +1793,18 @@ Live 2026-10-18 with the Witch's Fireball. Code: `SkillCatalog.EffectStats`, `Ge
 - **Per-level stats** add to a ConstantStats value of the same stat instead of replacing it (Righteous Fire's radius:
   18 + 0 at level 1).
 
+### Upfront skill cost effects
+
+3.29's ReminderTextUpfrontCost defines upfront costs as those that are not paid per second. Discrete payments include
+paid channelling ticks and triggered skills. Link skills and Bladefall of Trarthus pay per-second costs separately.
+Kitava's Thirst also requires the payment to use or trigger a skill, so an ongoing channelling tick does not qualify.
+
+Scold's Bridle bases each Physical self-hit on the Mana actually spent on a qualifying payment. Tawhanuku's Timing
+counts positive spell payments and recovers Energy Shield equal to the third payment, subject to recovery restrictions.
+The ring settles before payment self-hits can trigger another spell. The count carries through area transfers and
+clears when the ring's effect is lost or the resource state retires. Vaal resource costs count, but souls and
+sacrifices do not.
+
 ## 9a. Gem skills without a projectile (first version, 2026-10-23)
 
 Only projectile skills (Fireball) and Righteous Fire dealt damage: every other gem skill logged "no projectile". Now

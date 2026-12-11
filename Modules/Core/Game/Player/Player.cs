@@ -745,6 +745,7 @@ public static partial class Game
             cost = 0;
             return false;
         }
+        bool castOnDeath = allowDead && player.PlayerLife == 0;
         if (!PayResolvedSkillCostLocked(player, playerStats, manaCost, life, es, fromEs, rage,
                 cooldownBypass, out cost, out lifeCost)) return false;
         ApplyPaidSupportCostsLocked(player, skillId, own, cost, life);
@@ -759,17 +760,10 @@ public static partial class Game
         }
         ConsumeCombatRush(player, skillId, supported, AreaTime(player));
         if (upfront && !triggered) TryLoseFrenzyChargeOnTravelSkillUse(player, supported.Effect, playerStats);
-        if (!triggered && cost > 0 && player.PlayerLife > 0
-            && playerStats.GetValueOrDefault(Stat.SelfPhysicalDamageOnSkillUsePctManaCost) is int scoldPct and > 0)
-        {
-            int physical = (int)Math.Clamp((long)cost * scoldPct / 100, 0, int.MaxValue);
-            if (physical > 0)
-                ApplyImmediateSelfHitLocked(player,
-                    GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, physical, physical),
-                    AreaTime(player), "death from Scold's Bridle self-damage");
-        }
+        // Kitava's Thirst requires a use or trigger. Channel ticks still pay a discrete cost.
         if (upfront && (cost > 0 || life > 0)) QueueKitavaCostTrigger(player, supported, cost, life, playerStats);
-        return true;
+        return SettleSkillPaymentLocked(player, supported.Effect, cost, (long)cost + life + es + fromEs + rage,
+            playerStats) || castOnDeath;
     }
 
     static bool PayResolvedSkillCostLocked(Player player, IReadOnlyDictionary<uint, int> playerStats, uint manaCost,
@@ -813,7 +807,6 @@ public static partial class Game
             player.RecentEvents.Record(StatConditions.SpentLife, ProjectileWorldTime(player));
         }
         ManaSpentLocked(player, cost, playerStats);
-        ManaCostSelfHitLocked(player, cost, playerStats);
         return true;
     }
 
@@ -2832,6 +2825,8 @@ public static partial class Game
             QuestFlags: PlayerQuestFlags(player), Hideout: HomeHideout(player)?.Hash16 ?? 0, Hideout2: GameEvents.ResolveGuildHideoutHash(player) ?? 0, LeagueQuestFlags: [.. Quests.League.Bits(player.Character.LeagueQuestFlags)],
             Portrait: WornPortrait(player), PortraitFrame: player.Character.PortraitFrame)
         {
+            // Ground labels compare the WorldItem's owner with this key.
+            AllocationKey = player.Id,
             // A worn morph's animation set (WornMorph: the Goblin Shaman Skin in a town or hideout).
             ActorFile = WornMorph(player)?.Actor,
             // The saved Pantheon gods (campaign/pantheon.md §5): the Player component's two bytes.

@@ -1227,9 +1227,9 @@ public sealed class BreachFortress
                 await BreachHive.RaiseFlameWall(player, state.FlameWalls, origin, (state.CoreX, state.CoreY));
                 state.NextFlameWallTickAt = now;
                 break;
-            case 2: // Freeze and Hinder the Hiveborn: GSChayulaSkillFreezePulse
+            case 2: // Freeze and Hinder the Hiveborn: GSChayulaSkillFreezePulse, a real freeze as in the Hive
                 await BreachHive.DamageMonstersNear(player, state.Monsters, state.PendingKills, (state.CoreX, state.CoreY), 65,
-                    BreachHive.AilithSkillHit(BreachHive.FreezePulseEffect, level, atlas), rng, slowSeconds: 6.0);
+                    BreachHive.AilithSkillHit(BreachHive.FreezePulseEffect, level, atlas), rng, freezeSeconds: BreachHive.PulseFreezeSeconds);
                 break;
             case 3: // Distract the Hiveborn with a Decoy (its daemon also casts the freeze pulse)
                 state.DecoyX = pad.X;

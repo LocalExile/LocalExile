@@ -113,6 +113,7 @@ public sealed class SummonedMinions
     public readonly Dictionary<uint, double> Until = [];
     public readonly Dictionary<uint, SummonCatalog.Definition> Definitions = [];
     public readonly Dictionary<uint, GameServer.Core.Protocol.Instance.Item> Weapons = [];
+    public readonly Dictionary<uint, uint> FallenSpectreVisuals = [];
     public sealed record Offering(string Effect, double Until, ushort Buff, ushort Source,
         Dictionary<uint, int> Stats, Dictionary<uint, int> BaseStats, int EffectIncrease)
     {
@@ -153,7 +154,10 @@ public sealed class SummonedMinions
     public (Dictionary<byte, GameServer.Core.Protocol.Instance.Item>? Equipment, uint[]? ItemIds) PresentedGuardianEquipment;
     public sealed record Saved(string Effect, ushort Source, string Variety, double Life,
         Dictionary<byte, GameServer.Core.Protocol.Instance.Item>? Equipment = null,
-        GolemState.MinionResourceSnapshot? Resources = null, uint? Host = null, int? Socket = null);
+        GolemState.MinionResourceSnapshot? Resources = null, uint? Host = null, int? Socket = null)
+    {
+        public bool RecoverOnArrival { get; init; }
+    }
 }
 
 public sealed partial class Player

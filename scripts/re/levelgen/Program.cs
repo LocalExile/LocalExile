@@ -503,7 +503,9 @@ static void Walk(string? areaId, uint seed)
         return;
     }
     // Every area with a seed-1 capture: whether the port's tile hash is the client's, and the cells that differ.
-    foreach (var bin in Directory.GetFiles(Path.Combine(root, "data", "walkability"), "*_seed1.bin").Order())
+    string captures = Path.Combine(root, "data", "walkability");
+    if (!Directory.Exists(captures)) { Console.WriteLine($"no {captures} (live.ps1 -Walkmaps)"); return; }
+    foreach (var bin in Directory.GetFiles(captures, "*_seed1.bin").Order())
     {
         string id = Path.GetFileName(bin)[..^"_seed1.bin".Length];
         try { WalkArea(fs, files, root, id, 1, verbose: false); }
@@ -692,9 +694,10 @@ static void WalkArea(GameFileSystem fs, TerrainCache files, string root, string 
         for (int y = vy; y <= vy + vh; y++)
             Console.WriteLine($"  v{y}: " + string.Join(" ", Enumerable.Range(vx, vw + 1).Select(x =>
                 $"{Path.GetFileNameWithoutExtension(grid.Corner(x, y).Ground ?? "-")}/{grid.Corner(x, y).Flags}")));
-    // LEVELGEN_HULL=x,y: the entry's sub-tile, its planes, and how many of the slot's cells each plane gets right.
+    // LEVELGEN_HULL=x,y: the entry's sub-tile, its planes, and how many of the slot's cells each plane gets right
+    // (needs the capture's .bin; without one, the compare below says so).
     if (Environment.GetEnvironmentVariable("LEVELGEN_HULL") is { Length: > 0 } hr && hr.Split(',').Select(int.Parse).ToArray() is [var hx, var hy] &&
-        grid[hx, hy] is { } he && files.Walk(he.Tile.Path) is { } hw)
+        grid[hx, hy] is { } he && files.Walk(he.Tile.Path) is { } hw && File.Exists(stem + ".bin"))
     {
         var capture = File.ReadAllBytes(stem + ".bin");
         int idx = Enumerable.Range(0, he.Tile.Width * he.Tile.Height).First(i =>
@@ -730,7 +733,8 @@ static void WalkArea(GameFileSystem fs, TerrainCache files, string root, string 
     // LEVELGEN_PROJECTILE=<file>: the port's projectile grid (as the capture's .projectile.bin).
     if (Environment.GetEnvironmentVariable("LEVELGEN_PROJECTILE") is { Length: > 0 } projOut) File.WriteAllBytes(projOut, walk.Projectile);
     Console.WriteLine($"{areaId} seed {seed}: tile hash {grid.Hash()} (client {clientHash}), grid {walk.Width}x{walk.Height}");
-    using (var meta = JsonDocument.Parse(File.ReadAllText(stem + ".json")))
+    if (!File.Exists(stem + ".json")) Console.WriteLine($"no {stem}.json (live.ps1 -Walkmaps)");
+    else using (var meta = JsonDocument.Parse(File.ReadAllText(stem + ".json")))
         Console.WriteLine($"capture: {meta.RootElement.GetProperty("w")}x{meta.RootElement.GetProperty("h")}");
     void Compare(string label, byte[] mine, string file)
     {

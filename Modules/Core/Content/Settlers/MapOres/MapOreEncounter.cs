@@ -1085,7 +1085,7 @@ public sealed class MapOreEncounter
         };
         ushort originArea = player.Layout.Hash;
         ulong originInstance = player.InstanceNumber;
-        string ownerName = CharacterName(player);
+        string ownerName = MapOwnerOf(player) ?? CharacterName(player);
         var run = new MapDevice.Run(ownerName, area, MapMods.None,
             ReturnTo: new(originArea, originInstance, node.X, node.Y))
         {

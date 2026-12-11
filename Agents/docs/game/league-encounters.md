@@ -175,7 +175,7 @@ one frame. The Crystal Daemon (`Daemon/AbyssCrystalDaemon`) has no Emerge action
 The encounter belongs to the instance; the area's object records give a late joiner the pieces. Walking on a crack did not
 start an arm; kills of monsters created 62 to 85 cells from a piece did, one created 91 away did not.
 
-3.29: Abyss is the only source of Abyss Jewels and Stygian Vises (Vise from Ulaman and Amanamu, 5% ESTIMATED), so no other
+3.29: Abyss is the only source of Abyss Jewels and Stygian Vises (Vise from Ulaman and Amanamu, every kill, poewiki), so no other
 reward pool rolls them. No Abyss spawns inside a Breach Hive (3.29.2): the Breach module answers
 `GameEvents.LeagueContentBlockedAt` for the Hive's area (its purple area once placed, else the outer wall ring's reach
 round its planned centre), and the Abyss skips spots and arm cells there; the rest of the area keeps its Abyss. A map's
@@ -316,6 +316,9 @@ The nine Abyss inputs retain independent pit plans and reward claims through rel
 extra pits, pack size, guaranteed Spires, Depths entrances, Consorts and non-final pits' Abyssal Crystals. Depths has
 a return to the parent instance and uses the existing generated Lich areas, matched to its monster family. The removed
 non-Lich Depths areas cannot generate in this client. The new inputs reuse the captured crack/pit lifecycle.
+An area's Abyss also takes the pit stats of the Atlas passives and Eagon's mission map (`AbyssEncounter.AdditionalPits`):
+fixed extra pits, the 15% Surpassing chance per Additional Pit Chance node, the 2- and 3-pit chances (Sustained Horde)
+and Trail of Destruction's lucky roll. Another Abyss in an area that has one adds two pits instead (poewiki "Abyss").
 Extra-pit placement, rare-monster distribution and crystal reward count are local models; the base encounter's
 recorded capture evidence does not establish retail parity for them.
 

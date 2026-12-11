@@ -142,6 +142,7 @@ public static class ModFxData
         var effectSkills = new List<GameDataStore.EffectSkillRow>();
         var effectBuffs = new List<GameDataStore.EffectBuffRow>();
         var quantities = new Dictionary<string, string>(StringComparer.Ordinal);
+        var skillStats = new List<GameDataStore.FxSkillStatRow>();
 
         if (root.TryGetProperty("rules", out var rulesEl) && rulesEl.ValueKind == JsonValueKind.Array)
             foreach (var r in rulesEl.EnumerateArray())
@@ -250,8 +251,26 @@ public static class ModFxData
                 { Console.WriteLine($"[rules] mod '{owner}' skipped invalid fx_quantities entry '{prop.Name}': {ex.Message}"); }
             }
 
+        if (root.TryGetProperty("fx_skill_stats", out var ssEl) && ssEl.ValueKind == JsonValueKind.Array)
+            foreach (var row in ssEl.EnumerateArray())
+            {
+                try
+                {
+                    double scale = row.TryGetProperty("scale", out var sc) ? sc.GetDouble() : 1.0;
+                    if (!double.IsFinite(scale)) throw new FormatException("fx_skill_stats scale must be finite");
+                    skillStats.Add(new(
+                        RequiredString(row, "stat"),
+                        RequiredString(row, "skill"),
+                        RequiredString(row, "gives"),
+                        scale));
+                }
+                catch (Exception ex) when (ex is FormatException or JsonException or InvalidOperationException or ArgumentException)
+                { Console.WriteLine($"[rules] mod '{owner}' skipped invalid fx_skill_stats entry: {ex.Message}"); }
+            }
+
         IDisposable? overlay = null;
         IDisposable? quantitiesHandle = null;
+        IDisposable? skillOverlay = null;
         if (rules.Count > 0 || disableRules.Count > 0 || readsAs.Count > 0 || effectSkills.Count > 0 || effectBuffs.Count > 0)
             overlay = EffectRules.ApplyOverlay(owner, rules, disableRules, register: null, rankOverride: rankOverride,
                 readsAs: readsAs, effectSkills: effectSkills, effectBuffs: effectBuffs);
@@ -259,22 +278,29 @@ public static class ModFxData
         {
             if (quantities.Count > 0)
                 quantitiesHandle = Quantities.SetScoped(owner, quantities, ownHandle: false);
+            if (skillStats.Count > 0)
+                skillOverlay = GameData.AddFxSkillStats(owner, skillStats, ownHandle: false);
         }
         catch
         {
+            quantitiesHandle?.Dispose();
             overlay?.Dispose();
             throw;
         }
 
         Console.WriteLine($"[rules] mod '{owner}' loaded data overlay: {rules.Count} rule(s), {disableRules.Count} disabled, " +
-            $"{readsAs.Count} reads_as, {effectSkills.Count} effect_skill(s), {effectBuffs.Count} effect_buff(s), {quantities.Count} fx_quantit{(quantities.Count == 1 ? "y" : "ies")}");
+            $"{readsAs.Count} reads_as, {effectSkills.Count} effect_skill(s), {effectBuffs.Count} effect_buff(s), " +
+            $"{quantities.Count} fx_quantit{(quantities.Count == 1 ? "y" : "ies")}, {skillStats.Count} skill_stat(s)");
 
-        IDisposable result = (overlay, quantitiesHandle) switch
+        var activeHandles = new List<IDisposable>(3);
+        if (overlay is not null) activeHandles.Add(overlay);
+        if (quantitiesHandle is not null) activeHandles.Add(quantitiesHandle);
+        if (skillOverlay is not null) activeHandles.Add(skillOverlay);
+        IDisposable result = activeHandles.Count switch
         {
-            (not null, not null) => new CompositeDisposable([overlay, quantitiesHandle]),
-            (not null, null) => overlay,
-            (null, not null) => quantitiesHandle,
-            _ => NoopDisposable.Instance,
+            0 => NoopDisposable.Instance,
+            1 => activeHandles[0],
+            _ => new CompositeDisposable(activeHandles),
         };
         if (ownHandle && !ReferenceEquals(result, NoopDisposable.Instance) && !string.IsNullOrWhiteSpace(owner))
             GameEventOwners.Own(owner, result);

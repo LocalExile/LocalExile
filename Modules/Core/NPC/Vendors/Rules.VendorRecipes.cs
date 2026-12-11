@@ -298,9 +298,10 @@ sealed partial class VendorRecipes
         }
         var rng = random;
         var pool = ordered.Select(i => new Ingredient(i, Type(i.Item))).ToList();
-        // An item with a special sell type no table settles takes part in no recipe: it is only sold, at its
-        // ordinary price, by the final pass below (before, the whole sale was refused).
-        var unpriced = pool.Where(i => UnpricedSpecialTypes(i.Item).Count > 0).ToList();
+        // An item with a special sell type (other than 34) takes part in no recipe: it is only sold, at its ordinary
+        // price plus any Gilded Fossil payout, by the final pass below (poewiki "Gilded Fossil": the payout takes
+        // priority over the vendor recipes).
+        var unpriced = pool.Where(i => SpecialTypes(i.Item).Any(t => t != 34)).ToList();
         pool.RemoveAll(unpriced.Contains);
         var rewards = customRewards ?? new List<Item>();
         var recipes = customRecipes ?? new List<string>();
@@ -608,6 +609,8 @@ sealed partial class VendorRecipes
             foreach (int type in UnpricedSpecialTypes(i.Item).Order()) LogUnpricedOnce(type);
             int amount = i.Left;
             i.Left = 0;
+            foreach (int type in SpecialTypes(i.Item).Order())
+                if (FossilSellPayouts.TryGetValue(type, out var payout)) Money(payout.Currency, payout.Count * amount);
             if (i.Item.Sockets.Count == 6 && i.Item.Links?.Contains((byte)6) == true)
                 Money("Orb of Fusing", 20 * amount);
             else if (i.Item.Sockets.Count == 6 && i.Item.Sockets.All(s => s.Colour is >= SocketColour.Red and <= SocketColour.White))
@@ -665,6 +668,8 @@ sealed partial class VendorRecipes
             var type = Type(item);
             int count = item.StackSize;
             foreach (int sellType in UnpricedSpecialTypes(item).Order()) LogUnpricedOnce(sellType);
+            foreach (int sellType in SpecialTypes(item).Order())
+                if (FossilSellPayouts.TryGetValue(sellType, out var payout)) Add(payout.Currency, (long)payout.Count * count);
             if (type.Class == "StackableCurrency")
             {
                 // No client table prices any other currency's basic sale (CurrencyItems carries no price
@@ -878,11 +883,30 @@ sealed partial class VendorRecipes
                 }
     }
 
-    // The sell types >= 9 (other than 34) no table settles, for one item. These sell at the item's
-    // ordinary price (ModPrice) instead of refusing the whole sale; each type is logged once per gateway process.
-    HashSet<int> UnpricedSpecialTypes(Item item) => item.Mods
+    // Gilded Fossil's "Item sells for much more to vendors" implicits (Mods DoubleModSellPrice1-9, sell types
+    // DelveFossilSellPrice1-9 = ModSellPriceTypes rows 20-28) each add one fixed payout to the item's price. No client
+    // table holds the payouts: these are poewiki "Gilded Fossil"'s outcomes (sampled in 3.27; 3.28 changed some, so
+    // they are a best reading). The client shows the payout as a hidden item; this offer shows the real currency.
+    static readonly Dictionary<int, (string Currency, int Count)> FossilSellPayouts = new()
+    {
+        [20] = ("Chaos Orb", 3), [21] = ("Divine Orb", 1), [22] = ("Orb of Alchemy", 5),
+        [23] = ("Stacked Deck", 3), [24] = ("Orb of Alteration", 20), [25] = ("Albino Rhoa Feather", 5),
+        [26] = ("Vaal Orb", 5), [27] = ("Mirror Shard", 2), [28] = ("Vaal Orb", 10),
+    };
+
+    // The special sell types (>= 9) on one item's mods: these keep the item out of the recipes.
+    HashSet<int> SpecialTypes(Item item) => item.Mods
         .SelectMany(m => _sellTypes.GetValueOrDefault(m.Hash) ?? [])
-        .Where(t => t >= 9 && t != 34).ToHashSet();
+        .Where(t => t >= 9).ToHashSet();
+
+    // The special sell types no table settles (not 34, not a Gilded Fossil payout), for one item. These sell at the
+    // item's ordinary price (ModPrice) instead of refusing the whole sale; each type is logged once per gateway process.
+    HashSet<int> UnpricedSpecialTypes(Item item)
+    {
+        var types = SpecialTypes(item);
+        types.RemoveWhere(t => t == 34 || FossilSellPayouts.ContainsKey(t));
+        return types;
+    }
 
     void LogUnpricedOnce(int type)
     {

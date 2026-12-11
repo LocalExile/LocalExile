@@ -28,8 +28,8 @@ manifestos, poewiki/poedb, community measurements; 3.30 notes are used only for 
 
 | Area | File/function | Loot source | Current weights/chances | Data table | Retail source | Status | Test | Live evidence |
 |---|---|---|---|---|---|---|---|---|
-| Boss pools | `ItemDrops.BossDrops` | 112 bosses (72 `per_boss`, 40 `pinnacle`) | normal/uber groups | `drop_boss_pools`, `drop_boss_items` | poewiki boss pages | partial | `DropDataTests` | none |
-| Map bosses (223 of 252) | `BossDrops` → empty | policy `global`: global roll + boss mods | `MonsterMapBoss` +15000% rarity (client) | `drop_bosses.pool_policy` | policy documented; no per-boss pool known | partial | `DropDataTests` | none |
+| Boss pools | `ItemDrops.BossDrops` | 111 bosses (71 `per_boss`, 40 `pinnacle`) | normal/uber groups | `drop_boss_pools`, `drop_boss_items` | poewiki boss pages | partial | `DropDataTests` | none |
+| Map bosses (224 of 252) | `BossDrops` → empty | policy `global`: global roll + boss mods | `MonsterMapBoss` +15000% rarity (client) | `drop_bosses.pool_policy` | policy documented; no per-boss pool known | partial | `DropDataTests` | none |
 | Unique-map bosses (57 of 92) | same | policy `unique_map`: global roll | same | `drop_bosses.pool_policy` | policy documented; rewards tracked in the unique-map work | partial | `DropDataTests` | none |
 | Campaign bosses (267 of 290) | same | policy `campaign`: first-kill bonus + global | — | `drop_bosses.pool_policy` | policy documented; no guaranteed unique known | partial | `DropDataTests` | none |
 | Encounter jewels | `ItemDrops.EncounterJewels` | encounter-only uniques | per-row chance | `drop_boss_items` | poewiki | partial | `DropDataTests` | none |
@@ -71,7 +71,7 @@ manifestos, poewiki/poedb, community measurements; 3.30 notes are used only for 
 | Campaign chests | `CampaignChests.DropLoot` | chests | tier literals; area × party, no player IIQ; no Ruthless chest rows exist | client `Chests`, `loot_constants` (`campaign_chest.*`) | poewiki Drop rate; client map_disable_chest_drop_scaling; `map_disable_chest_drop_scaling` read as "no party bonus for chests" (inferred from client mod id `DisablePartyScalingForChests`; live check open) | partial | none | none |
 | Trick chest | `Rules.TrickChests.DropTrickChestLoot` | Merveil chest | 3 items, rarity 50 (unknown source); area × party | `loot_constants` (`trick_chest.*`) | poewiki Drop rate; client map_disable_chest_drop_scaling | partial | none | none |
 | Vault piles | `MapVaultMechanism.DropTreasurePileLoot` | piles | area × party × league | client | poewiki Drop rate; client map_disable_chest_drop_scaling | partial | `MapMechanicsBatchTests` | none |
-| Breach chests | `BreachTables.DropBreachChestRewards` | chests | no area IIQ/IIR | code | poewiki (area applies) | missing | `BreachRulesetTests` | none |
+| Breach chests | `BreachTables.PlaceBreachChestRewards` | chests | 2–3/4–6 items × area × party × league (`ContainerLoot`), area rarity; no player IIQ | code, `loot_constants` (`breach.chest.*`) | poewiki Chest (area applies, player does not) | partial | none | none |
 | Expedition chests | `ExpeditionEncounter.RollChestRewards` | chests | 0.22/0.08, 3–5/5–8/8–12 | `loot_constants` (`expedition.chest.*`, `expedition.dirt.*`, `expedition.monster.*`) | unknown-source | data | `ExpeditionTests` | none |
 | Deepwater chests | `DeepwaterLoot` | chests | 2–4 items, rarity 100 | client `Chests`, `loot_constants` (`deepwater.rare_chest.*`) | unknown-source | data | none | none |
 | Smuggler's Cache | `HeistCacheEncounter.DropLoot` | markers, contracts, blueprints | literal formulas, 50%, 15/35% | `loot_constants` (`heist.cache.*`) | unknown-source | data | `HeistCacheTests` | none |
@@ -108,21 +108,37 @@ manifestos, poewiki/poedb, community measurements; 3.30 notes are used only for 
 | Harvest card gamble | `HarvestCrafting` | — | — | — | — | out-of-scope: crafting | — | — |
 | gm-commands | `Mods/Source/gm-commands` | — | — | — | — | out-of-scope: a mod | — | — |
 
-## Encounter-only uniques without an encounter source (E4.3, 2026-12-04)
+## Encounter-only uniques without an encounter source (E4.3, 2026-12-11)
 
-`unique_items.encounter_only = 1` keeps a unique out of the global pool, so it drops only where an encounter names it.
-Counted on world.db plus the pending updates: 665 names; 267 have a poewiki/poedb-sourced encounter row
-(`drop_boss_pools`, `drop_boss_items` with confidence `estimated`, `valdo_box_outcomes`).
+`unique_items.encounter_only = 1` keeps a unique out of the global pool, Orb of Chance, Ritual, Ultimatum and Deepwater,
+so it drops only where an encounter names it. Counted on world.db plus the pending updates: 632 names. A source is an
+enabled row in `drop_boss_pools`, `drop_boss_items` or `drop_reward_pools`, a `valdo_box_outcomes` or
+`encounter_jewel_drop_overrides` row, or an enabled divination card's reward (`divination_card_rewards`, or a member of
+its pool in `divination_reward_members`); `heist_curio_rewards` is unread and does not count. 462 names have one, 176
+of them only a card (90 of the 103 Replicas only The Forward Gaze) and 12 only a pool row on Ahuatotli, Aul or Kurgal,
+who spawn in no area yet. The other 170, matched to each unique's poewiki page (Item acquisition, version history):
 
-| Group | Data location | Count | Status |
+| Group | Where | Count | Status |
 |---|---|---|---|
-| Boss rows with confidence `unknown` only (Elder 10, Shaper 11, Lycia 4, Olroth 2, Uber Fear 2, Exarch, Eater, Uber Dread, Atziri, Maven 1 each) | `drop_boss_items` (NULL chance) | 34 names | unknown-source; not rolled while the boss has a sourced unique pool |
-| Settlers Admiral, Bandit Lord, Black Knight boss uniques | `drop_reward_pools` (pending 9_r) | 4 names | unknown-source (server estimate) |
-| Blight chest uniques, Stranglegasp | `BlightChests` name list; chances `blight.unique.*` (pending 9_1) | 7 names | unknown-source |
-| Velka uniques | `DeepwaterVelka.UniqueDropWeights` | 5 names | unknown-source |
-| Breach Genesis special uniques without a row | `BreachGenesisTree` list | 8 of 39 | unknown-source |
-| Simulacrum uniques without a row (The Front Line, Natural Affinity) | `SimulacrumRewards` list | 2 of 9 | unknown-source |
-| No encounter row anywhere (Replicas, timeless jewels, Labyrinth, former Fated and league-vendor uniques...) | only `unique_drop_levels` (a level floor) | 391 names | missing: no encounter attribution; a module may still create them (Heist, Legion, Labyrinth) |
+| Drop-disabled in 3.29: former Fated, Prophecy and league-vendor uniques, retired jewels, Replicas without a Grand Heist row, legacy-base rows | - | 115 | parity: no 3.29 source (5 also named in module code) |
+| Created by module code: Mercenaries, Blight chests, Warband strongboxes, Simulacrum, Machinarium, Sanctum (Lycia's relic uniques), Velka (Stormblood), vendor recipes, Vaal corruption, fishing, Replica unique maps | module literal lists | 30 | built (no world.db row) |
+| Labyrinth treasure chests: Emperor's Cunning, Winds of Change, Xirgil's Crank | `Rules.IzaroChests` drops a rich chest's roll | 3 | not built: Izaro chest themes |
+| Temple of Atzoatl rooms: Apep's Supremacy, Fate of the Vaal, Mask of the Stitched Demon | — | 3 | not built |
+| Delirium unique bosses in maps: Calamitous Visions, Kitava's Teachings, The Siege | — | 3 | not built |
+| Ritual: Qotra's Regulator (tier-2 reward), Waxen Soul (Nameless Rituals) | `RitualFavours` uses the global roll | 2 | not built |
+| Mirage Astral monsters: Saresh's Darkness | — | 1 | not built |
+| Recipes and upgrades: Arborix, Cameria's Avarice, Lost Unity, Magna Eclipsis, Star of Wraeclast, The Goddess Scorned, Reckless Defence, Reclaimed Malevolence, The Utmost | — | 9 | not built |
+| Boss drops with no published rate: Apex Mode (The Unbreakable), Elixir of the Unbroken Circle (Medved) | — | 2 | unknown-source |
+| Unclear wiki acquisition: Apparitions, Combat Focus (its current-base row drops) | — | 2 | unknown-source |
 
-A name list comes from `unique_items` (`encounter_only = 1`) minus the names in the tables above; nothing in this
-section was matched to a retail source.
+Boss rows: a `drop_boss_items` unique with no chance rolls only for a boss without `drop_boss_pools` uniques
+(`ItemDrops.BossDrops`). The 30 such rows on bosses with a pool (Elder 12, Shaper 10, Lycia 4, Uber Neglect 3, Uber
+Elder 1) never rolled: they are `enabled = 0`. The fights' wiki tables do not list them, except Impresence on the
+regular Elder (its single-curse variants are not modelled) and Lycia's four relics, which the Sanctum module drops. The
+92 no-chance rows left duplicate the boss's own pool rows; the Fenumus Mine variant (no pool) rolls its 4. Lycia's
+drops belong to the Sanctum module (`SanctumEncounter.CompleteSanctumRun`), so `Lycia2Boss` has no enabled rows.
+Ahuatotli, Aul, Kurgal, Amanamu, Ulaman and Venarius (regular and Uber) pools follow the wiki's kill samples (Tecrod's
+Gaze and The Apostate now drop; Ahkeli's Mountain is in Ahuatotli's pool and Uzaza's Mountain in Kurgal's, and neither
+the Delve city bosses nor Kurgal spawn yet). Nine uniques that drop
+anywhere in 3.29 were `encounter_only` (the five Harbinger uniques of 3.28.0, Storm's Gift, Dead Reckoning, Unending
+Hunger, Doryani's Catalyst) and are back in the global pool, at their tier's weight.

@@ -52,6 +52,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 ## Partly working
 
 - Tiered MTX bytes (VisibleItem), incremental deltas (0x1ff-0x205, 0x1f7-0x20f), and mannequins (0x5f-0x6f) are built.
+- Tier stats (`TieredMicrotransactions` __col6-8: Night Lotus vines, petal blood, Elemancer variations) join
+  `CosmeticStats` at the worn tier. Seen live 2026-12-10 (on 0.7.3-beta as a core patch).
+- Finishers (`OnKillEffect`): their .ao art plays where a rare or unique monster died (`CosmeticFinishers`), 63 of
+  70; effect packs and corpse scripts are not played. Seen live 2026-12-10 (on 0.7.3-beta as a core patch).
 - Offline local MTX shop & mystery/salvage boxes (`0x12c`–`0x139`, `0x204`–`0x206`, `0x26e`, `0x282`): offline ok.
 - Cosmetics skill target lifetime and request validation (issue [#306](https://github.com/Wrathen/LocalExile/issues/306)).
   Key reuse across gem replacements and acceptance of stale/incompatible picks are reproduced in Gateway tests.
