@@ -214,7 +214,14 @@ public static partial class Game
             Get(Stat.SkillsFireXAdditionalProjectilesFor4SecondsAfterConsuming8SteelAmmo));
         return new(profile, new(player.Id, session.Player.ProjectileEpoch), new(player.Id, session.Player.ProjectileEpoch), 1,
             origin, target)
-            { Payload = shot, ReturnAnchor = new(player.Id, session.Player.ProjectileEpoch) };
+        {
+            Payload = shot, ReturnAnchor = new(player.Id, session.Player.ProjectileEpoch),
+            TargetPierce = Get(Stat.AlwaysPierceBurningEnemies) != 0
+                ? key => player.Area.Monsters.TryGetValue(key.Id, out var monster)
+                    && monster is { Hostile: true, Dead: false, Life: > 0 }
+                    && BurningTarget(player, monster, session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond)
+                : null,
+        };
     }
 
     // The ordinary shot's flight as the server simulates it, and with it the count the client's record carries.

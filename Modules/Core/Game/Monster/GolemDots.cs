@@ -53,6 +53,64 @@ public static partial class Game
         return DamageTypes.IsElemental(type) ? factor * GolemElementalReductionFactor(m.Effects) : factor;
     }
 
+    internal static void ApplyCampaignMinionGroundLocked(Player player, double now, double seconds, DamageType type,
+        Func<(int X, int Y), double> damageRateAt, Dictionary<uint, double> carry, string log, bool chill = false)
+    {
+        foreach (var minion in player.Golems.All.Values.Concat(player.Reservations.Fighters.Values)
+                     .Concat(player.Summons.Fighters.Values).ToArray())
+        {
+            var body = minion.Monster;
+            if (!GolemCurrent(player, minion) || body.Dead || body.Life == 0 || GolemIgnoresDots(minion)) continue;
+            double rate = damageRateAt(body.Walk.Position(now));
+            if (rate <= 0) continue;
+            double from = now - seconds;
+            if (!minion.RestoredInArea && now >= minion.SummonedAt)
+            {
+                from = Math.Max(from, minion.SummonedAt);
+                if (MinionRecentlySummonedImmune(minion, minion.SummonedAt))
+                {
+                    double protectionEnds = minion.SummonedAt + RecentEvents.WindowSeconds;
+                    if (now <= protectionEnds) continue;
+                    from = Math.Max(from, protectionEnds);
+                    // Ground damage can run before this frame's minion update clears the expired immunity.
+                    if (body.Effects[Stat.BaseCannotBeDamaged] > 0)
+                        RefreshGolemLocked(player, minion, minion.Player, now);
+                    if (body.Dead || body.Life == 0) continue;
+                }
+            }
+            double taken = MinionGroundDamageTaken(player, minion, type, now);
+            if (taken <= 0) continue;
+            if (chill && body.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill,
+                    .5, now, _ => 0, key => body.Effects[key], stated: 30) is not null)
+                body.PresentationChanged?.Invoke();
+
+            if (now <= from) continue;
+            double accrued = rate * (now - from) * taken + carry.GetValueOrDefault(minion.Id);
+            double whole = Math.Floor(accrued);
+            int amount = (int)Math.Min(int.MaxValue, whole);
+            carry[minion.Id] = accrued - whole;
+            if (amount == 0) continue;
+
+            bool heals = DamageTypes.IsElemental(type) && body.Effects[Stat.BaseElementalDamageHeals] != 0;
+            if (heals && !RecoverMinionElementalDamageAsLife(body, amount)) continue;
+            int life = heals ? 0 : minion.ShieldPool.Damage(amount,
+                bypass: type == DamageType.Chaos && body.Effects[Stat.ChaosDamageDoesNotBypassEnergyShield] == 0, now);
+            PublishEnergyShieldLocked(player, minion);
+            if (heals || life > 0)
+            {
+                body.Life = (uint)Math.Max(0, (long)body.Life - life);
+                if (life > 0) MinionHeldAtOneLife(player, minion, now);
+                player.Minions.OutputQueue.Add(new([], log, minion.Id, body, PlayerMinions.OutputKind.Life,
+                    DeathKind: DotDeathKind(body, body.Life)));
+            }
+            if (body.Life == 0)
+            {
+                carry.Remove(minion.Id);
+                GolemDieLocked(player, minion, now);
+            }
+        }
+    }
+
     internal static bool RecoverMinionElementalDamageAsLife(SpawnedMonster minion, long amount)
     {
         if (amount <= 0 || minion.Life >= minion.MaxLife || minion.Life == 0
