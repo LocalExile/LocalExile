@@ -39,26 +39,34 @@ public static partial class Game
         if (result.Life > 0 && result.Life < m.Life && m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
             HarvestVaalSoulsAtLifeThresholdLocked(player, m, m.Life, result.Life);
         if (m.Life > 0 && result.Life == 0)
-        {
-            CaptureMadnessExplosionLocked(player, m);
-            double now = ProjectileWorldTime(player);
-            m.Poisons.RememberDeath(now, poisonDeath);
-            m.TauntedAtDeath = m.TauntedUntil > now || DecoyTarget(m, now) is not null
-                || ActiveMinionTaunter(player, m.ObjectId, m, now) is not null;
-            m.WitherStacksAtDeath = ReadWithered(m, now).Count;
-            CaptureLootAilmentsAtDeath(m, now);
-            m.CursedAtDeath = false;
-            m.NonAuraHexUntilAtDeath = 0;
-            foreach (var curse in m.Curses.All.Values)
-            {
-                if (curse.Until <= now) continue;
-                m.CursedAtDeath = true;
-                if (!curse.Aura && !curse.Mark)
-                    m.NonAuraHexUntilAtDeath = Math.Max(m.NonAuraHexUntilAtDeath, curse.Until);
-            }
-            RampageOnKillLocked(player, m, rampageSource, playerStats);
-        }
+            CaptureLethalStateLocked(player, m, rampageSource, playerStats, poisonDeath);
+        else if (result.Life == 1) MapFinalGasp.NoteOwner(player, m);   // a Final Gasp ghost this damage started is this owner's
         return result;
+    }
+
+    /// <summary>What the ordinary lethal hit records on the monster before its life is set to 0 (madness explosion, poison and
+    /// taunt/wither/curse state at death, loot ailments, Rampage on-kill). The owner's kill path and Final Gasp's real death
+    /// both call it, so a death after the ghost window carries the same state.</summary>
+    internal static void CaptureLethalStateLocked(Player player, SpawnedMonster m, bool? rampageSource = null,
+        IReadOnlyDictionary<uint, int>? playerStats = null, bool poisonDeath = false)
+    {
+        CaptureMadnessExplosionLocked(player, m);
+        double now = ProjectileWorldTime(player);
+        m.Poisons.RememberDeath(now, poisonDeath);
+        m.TauntedAtDeath = m.TauntedUntil > now || DecoyTarget(m, now) is not null
+            || ActiveMinionTaunter(player, m.ObjectId, m, now) is not null;
+        m.WitherStacksAtDeath = ReadWithered(m, now).Count;
+        CaptureLootAilmentsAtDeath(m, now);
+        m.CursedAtDeath = false;
+        m.NonAuraHexUntilAtDeath = 0;
+        foreach (var curse in m.Curses.All.Values)
+        {
+            if (curse.Until <= now) continue;
+            m.CursedAtDeath = true;
+            if (!curse.Aura && !curse.Mark)
+                m.NonAuraHexUntilAtDeath = Math.Max(m.NonAuraHexUntilAtDeath, curse.Until);
+        }
+        RampageOnKillLocked(player, m, rampageSource, playerStats);
     }
 
     // Smoke and Rampage apply the same Blind; overlapping sources do not multiply its penalty twice.
@@ -128,8 +136,11 @@ public static partial class Game
         int Get(uint key) => PlayerStat(player, key);
         int heal = Get(Stat.RecoverPctMaximumLifeOnRampageThreshold);
         if (heal > 0 && player.PlayerLife > 0 && !LifeRecovery.NonLeechBlocked(Get))
-            player.PlayerLife = (uint)Math.Min(player.PlayerMaxLife,
-                (long)player.PlayerLife + (long)player.PlayerMaxLife * heal / 100);
+        {
+            double carry = 0;
+            player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife,
+                (long)player.PlayerMaxLife * heal / 100, ref carry);
+        }
         if (Get(Stat.GroundSmokeOnRampageThresholdMs) is int smokeMs and > 0)
         {
             const int radius = 16;

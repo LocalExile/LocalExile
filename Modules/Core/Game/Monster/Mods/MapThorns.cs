@@ -70,6 +70,7 @@ public static partial class Game
             int Skill(uint key) => GolemStat(action.Stats, key);
             int Owner(uint key) => GolemStat(minion.Player, key);
             if (GolemIgnoresDots(minion) || MinionRecentlySummonedImmune(minion, now) || effects[Stat.BaseCannotBeDamaged] != 0
+                || effects.IsImmuneTo(type)
                 || effects[Stat.DamageCannotBeReflected] != 0 || Skill(Stat.DamageCannotBeReflected) != 0
                 || Owner(Stat.MinionsDamageCannotBeReflected) != 0
                 || critical && (effects[Stat.CriticalStrikeDamageCannotBeReflected] != 0 || Skill(Stat.CriticalStrikeDamageCannotBeReflected) != 0)
@@ -110,6 +111,7 @@ public static partial class Game
             PublishEnergyShieldLocked(player, minion);
             if (life <= 0) return;
             body.Life = (uint)Math.Max(0, (long)body.Life - life);
+            MinionHeldAtOneLife(player, minion, now);
             player.Minions.OutputQueue.Add(new([], "map thorns", minion.Id, body, PlayerMinions.OutputKind.Life));
             if (body.Life == 0) GolemDieLocked(player, minion, now);
             else MinionInstabilityLocked(player, minion, now);

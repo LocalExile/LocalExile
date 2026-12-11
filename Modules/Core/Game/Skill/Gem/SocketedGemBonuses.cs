@@ -11,8 +11,7 @@ public static class SocketedGemBonuses
         if (items.ByHash(gem.TypeHash) is not { } type || items.Gem(type) is not { Variants.Count: > 0 } info) return default;
         int variant = info.Variant(gem.GemVariant).Index;
         int Get(uint stat) => local.GetValueOrDefault(stat);
-        int level = Get(Stat.LocalSocketedGemLevelPlus)
-            + Get(info.IsSupport ? Stat.LocalSocketedSupportGemLevelPlus : Stat.LocalSocketedActiveSkillGemLevelPlus);
+        int level = Game.ResolveLocalSocketedGemLevelBonus(host, socket, gem, items, skills, local, playerLevel);
         int quality = Get(Stat.LocalSocketedGemQualityPlus)
             + Get(info.IsSupport ? Stat.LocalSocketedSupportGemQualityPlus : Stat.LocalSocketedActiveSkillGemQualityPlus);
         bool InFamily(uint stat) => skills.FamilyStatRaises(stat, type.Row, variant)
@@ -25,23 +24,12 @@ public static class SocketedGemBonuses
             if (stat is not (Stat.LocalSocketedGemLevelPlus or Stat.LocalSocketedGemQualityPlus
                 or Stat.LocalSocketedSupportGemLevelPlus or Stat.LocalSocketedSupportGemQualityPlus
                 or Stat.LocalSocketedActiveSkillGemLevelPlus or Stat.LocalSocketedActiveSkillGemQualityPlus)
-                && Stats.Name(stat).StartsWith("local_socketed_", StringComparison.Ordinal) && InFamily(stat))
-            {
-                if (Stats.Name(stat).EndsWith("_gem_level_+", StringComparison.Ordinal)) level += value;
-                if (Stats.Name(stat).EndsWith("_gem_quality_+", StringComparison.Ordinal)) quality += value;
-            }
-        if (!skills.FamilyStatRaises(Stat.LocalSocketedVaalGemLevelPlus, type.Row, variant))
-            level += Get(Stat.LocalSocketedNonVaalGemLevelPlus);
-        int filled = host.Sockets.Count(s => s.Gem is not null);
-        level += filled * Get(Stat.LocalSocketedGemLevelPlusPerFilledSocket);
-        if (filled == 1) level += Get(Stat.LocalSocketedGemLevelPlusIfOnlySocketedGem);
-        int divisor = Get(Stat.LocalSocketedSkillGemLevelPlus1PerXPlayerLevels);
-        if (!info.IsSupport && divisor > 0) level += playerLevel / divisor;
-        if (socket >= 0 && socket < host.Sockets.Count)
-        {
-            if (host.Sockets[socket].Colour == SocketColour.Red) level += Get(Stat.LocalSocketedGemsInRedSocketsGetLevelPlus);
-            if (host.Sockets[socket].Colour == SocketColour.Green) quality += Get(Stat.LocalSocketedGemsInGreenSocketsGetQualityPct);
-        }
+                && Stats.Name(stat).StartsWith("local_socketed_", StringComparison.Ordinal) && InFamily(stat)
+                && Stats.Name(stat).EndsWith("_gem_quality_+", StringComparison.Ordinal))
+                quality += value;
+        if (socket >= 0 && socket < host.Sockets.Count
+            && host.Sockets[socket].Colour == SocketColour.Green)
+            quality += Get(Stat.LocalSocketedGemsInGreenSocketsGetQualityPct);
         return (level, quality);
     }
 }

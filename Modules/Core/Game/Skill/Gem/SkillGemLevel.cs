@@ -38,10 +38,13 @@ public static class SkillGemLevel
         return false;
     }
 
+    /// <summary>Maximum effective gem level (Path of Exile hard cap).</summary>
+    public const int MaxEffectiveLevel = 40;
+
     public const uint AllSkillGemQuality = Stat.AllSkillGemQualityPlus;
 
     public static int Resolve(int intrinsic, int supportedBonus, IEnumerable<int> familyBonuses) =>
-        (int)Math.Clamp(intrinsic + (long)supportedBonus + familyBonuses.Sum(value => (long)value), 1, int.MaxValue);
+        (int)Math.Clamp(intrinsic + (long)supportedBonus + familyBonuses.Sum(value => (long)value), 1, MaxEffectiveLevel);
 
     /// <summary>"+1 to Level of all Strength/Dexterity/Intelligence Skill Gems" (the Honoured Warlord, Hunter and Wise
     /// tattoos): a gem's SkillGems GemColour names the attribute it belongs to - 1 red strength, 2 green dexterity,

@@ -10,19 +10,29 @@ public static class PlayerHitMitigation
     public const uint ArmourPercentToElemental = Stat.ArmourPctAppliesToFireColdLightningDamage,
         ArmourPercentToChaos = Stat.BaseArmourPctAppliesToChaosDamage;
 
+    static readonly string[] ShareInputs = ["raw_pct"],
+        DoubledArmourInputs = ["armour", "imbalanced"],
+        ScaledArmourInputs = ["armour", "share"],
+        CappedPdrInputs = ["cap", "from_armour", "extra_reduction"];
+
     /// <summary>The share of armour that applies to a hit's damage of this type, 0-100 (PoB CalcDefence
     /// percentOfArmourApplies, its BASE sum capped at 100): all of it to physical, and to chaos with
     /// base_armour_applies_to_chaos_damage; else "X% of Armour applies to Fire, Cold and Lightning / Chaos Damage from
     /// Hits" (Kahuturoa's Leadership).</summary>
-    public static int ArmourPercent(CharacterStats.Pools pools, DamageType type, Func<uint, int> get) => type switch
+    public static int ArmourPercent(CharacterStats.Pools pools, DamageType type, Func<uint, int> get)
     {
-        DamageType.Physical => get(Stat.KeystonePrismaticBulwark) == 0 && get(Stat.NoPhysicalDamageReduction) == 0 ? 100 : 0,
-        DamageType.Chaos => pools.ArmourAppliesToChaosDamage ? 100 : Math.Clamp(get(ArmourPercentToChaos), 0, 100),
-        DamageType.Lightning when get(Stat.BaseArmourAppliesToLightningDamage) != 0 => 100,
-        _ when DamageTypes.IsElemental(type) => get(Stat.KeystonePrismaticBulwark) != 0
-            ? 100 : Math.Clamp(get(ArmourPercentToElemental), 0, 100),
-        _ => 0,
-    };
+        int raw = type switch
+        {
+            DamageType.Physical => get(Stat.KeystonePrismaticBulwark) == 0 && get(Stat.NoPhysicalDamageReduction) == 0 ? 100 : 0,
+            DamageType.Chaos => pools.ArmourAppliesToChaosDamage ? 100 : get(ArmourPercentToChaos),
+            DamageType.Lightning when get(Stat.BaseArmourAppliesToLightningDamage) != 0 => 100,
+            _ when DamageTypes.IsElemental(type) => get(Stat.KeystonePrismaticBulwark) != 0 ? 100 : get(ArmourPercentToElemental),
+            _ => 0,
+        };
+        int code = Math.Clamp(raw, 0, 100);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("player_hit_armour_share_applies", code, ShareInputs, [raw]), 0, 100);
+    }
 
     /// <summary>Reuse the ordinary armour model for non-physical hits that armour applies to (<paramref name="armourPercent"/>,
     /// <see cref="ArmourPercent"/>; without it, chaos with the 100% flag). Its denominator reads post-resistance damage (PoB
@@ -36,12 +46,21 @@ public static class PlayerHitMitigation
         int armour = effectiveArmour ?? pools.Armour;
         int cap = imbalancedGuard ? 50 : DamageModel.DamageReductionCap;
         if (imbalancedGuard) armour = ActorScale.Saturate(2L * armour);
+        if (Quantities.HasOverrides)
+            armour = (int)Math.Clamp(Quantities.Of("player_hit_armour_imbalanced_doubled", armour, DoubledArmourInputs,
+                [effectiveArmour ?? pools.Armour, imbalancedGuard ? 1 : 0]), int.MinValue, int.MaxValue);
         int share = armourPercent ?? (type == DamageType.Physical || type == DamageType.Chaos && pools.ArmourAppliesToChaosDamage ? 100 : 0);
-        int fromArmour = share > 0 ? DamageModel.ArmourReduction((int)((long)armour * share / 100), damage) : 0;
-        if (type == DamageType.Physical)
-            return DamageModel.Reduce(damage, (int)Math.Min(cap, (long)fromArmour + Math.Max(0, physicalReduction)));
-        if (DamageTypes.IsElemental(type))
-            return DamageModel.Reduce(damage, (int)Math.Min(cap, (long)fromArmour + elementalReduction));
-        return share > 0 ? DamageModel.Reduce(damage, Math.Min(cap, fromArmour)) : damage;
+        int scaledArmour = (int)((long)armour * share / 100);
+        if (Quantities.HasOverrides && share > 0)
+            scaledArmour = (int)Math.Clamp(Quantities.Of("player_hit_armour_scaled_rating", scaledArmour, ScaledArmourInputs, [armour, share]), int.MinValue, int.MaxValue);
+        int fromArmour = share > 0 ? DamageModel.ArmourReduction(scaledArmour, damage) : 0;
+        int extra = type == DamageType.Physical ? Math.Max(0, physicalReduction)
+            : DamageTypes.IsElemental(type) ? elementalReduction : 0;
+        if (type != DamageType.Physical && !DamageTypes.IsElemental(type))
+            return share > 0 ? DamageModel.Reduce(damage, Math.Min(cap, fromArmour)) : damage;
+        int capped = (int)Math.Min(cap, (long)fromArmour + extra);
+        if (Quantities.HasOverrides)
+            capped = (int)Math.Clamp(Quantities.Of("player_hit_mitigation_capped_pct", capped, CappedPdrInputs, [cap, fromArmour, extra]), int.MinValue, cap);
+        return DamageModel.Reduce(damage, capped);
     }
 }

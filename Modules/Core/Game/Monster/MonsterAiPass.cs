@@ -1,0 +1,207 @@
+/// <summary>One player's AI pass over the monsters near them. It owns the per-pass setup and the ordered phase calls;
+/// <c>PlanMonsterAi</c> is a thin facade over it.</summary>
+public static partial class Game
+{
+    internal static class MonsterAiPass
+    {
+        public static MonsterAiPlan Run(Player player, MonsterAiCadence cadence, double now) =>
+            Run(player, cadence, now, clocked: true, think: null);
+
+        /// <summary>The pass's clock and filter. The legacy path clocks itself with <see cref="MonsterAiCadence"/>;
+        /// the area-owned path lets the scheduler name the brains that think this frame and reads the player's active
+        /// state directly.</summary>
+        internal static MonsterAiPlan Run(Player player, MonsterAiCadence cadence, double now, bool clocked,
+            Func<uint, SpawnedMonster, bool>? think)
+        {
+            var plan = new MonsterAiPlan();
+            if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PendingTransfer is not null) return plan;
+            // The instance's ailments and walks are stepped once, by the connection that runs them (SharedMonsters.cs);
+            // each monster's AI runs on its target player's connection (MonsterTargetsLocked).
+            bool runner = IsMonsterRunner(player);
+            // In an instance the area presents them, to every player (MonsterAilmentSystem.cs).
+            if (!player.Paused && runner && !AreaRunsGame(player))
+            {
+                var ailments = AreaAilmentChangesReadOnlyLocked(player, now);
+                if (ailments.Count > 0) plan.Ailments.AddRange(ailments);
+            }
+            bool active = player.AiEnabled && !player.Paused && player.PlayerLife > 0;
+            if (clocked)
+            {
+                if (!cadence.TryBeginStep(now, active)) return plan;
+            }
+            else if (!active) return plan;
+            // Before any order replaces a walk: its steps since the last pass would go unchecked.
+            if (runner) StepWalkers(player, now);
+            using var blockers = player.BeginMonsterBlockerFrame(now);
+            if (player.Connection.LockstepClient && player.Connection.LockstepFrame is { } sending) plan.FrameStart = Math.Min(now, sending.Start);
+            var (px, py) = player.Walk.Position(now);
+            // Entry protection: hostile monsters neither chase nor swing while the player stands protected on the arrival cell.
+            bool protectedEntry = InGracePeriod(player);
+            bool hasRampageWeapons = CurrentRampageWork && player.StandingRampageWorld is { Actors.Count: > 0 };
+            var living = player.Area.SyncLivingMonsters();
+            bool crowdedPack = player.Area.Driven && living.Count > 16;
+            bool playerMoving = player.Walk.Moving(now);
+            var bandit = BanditChoices.In(player);
+            bool banditHeld = bandit is not null && BanditChoices.Held(player, bandit);
+            // Camp guards and the bandit leader wait until the kill/help decision; both are evaluated before the think
+            // filter so Budgeted LOD cannot leave either unheld on a skipped frame. Once decided, release held guards.
+            (int X, int Y)? banditLeaderAnchor = null;
+            if (bandit is not null)
+            {
+                if (banditHeld)
+                {
+                    foreach (var bm in player.Area.Monsters.Values)
+                        if (bm.Hostile && bm.Variety?.Id == bandit.Variety)
+                        {
+                            banditLeaderAnchor = bm.SpawnAnchor;
+                            break;
+                        }
+                }
+                else if (HeldBanditGuards.TryGetValue(player.Area, out var heldGuards) && heldGuards.Count > 0)
+                {
+                    foreach (var guard in heldGuards) guard.EntranceGrace = false;
+                    heldGuards.Clear();
+                }
+            }
+            var frame = new Frame(player, plan, cadence, now, runner, protectedEntry, hasRampageWeapons, crowdedPack,
+                playerMoving, (px, py));
+            // Only the monsters in the grid cells around the player: one beyond the wake zone sleeps on this client and
+            // gets no order, and one that targets another player acts on that player's pass. The query is a Euclid
+            // radius, so it must reach the square's corner (WakeZoneCorner), not just its half-side.
+            foreach (var (id, m) in player.Area.MonstersNear((px, py), WakeZoneCorner + 16))
+            {
+                if (bandit is not null && m.Hostile)
+                {
+                    if (m.Variety?.Id == bandit.Variety)
+                    {
+                        m.EntranceGrace = banditHeld
+                            && player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin) && origin.Object.HasDialogue;
+                        if (m.EntranceGrace)
+                        {
+                            MonsterBrains.SetAggro(m, false);
+                            continue;
+                        }
+                    }
+                    else if (banditHeld && banditLeaderAnchor is { } campCenter
+                        && Dist(m.SpawnAnchor, campCenter) <= BanditChoices.CampHoldRadius)
+                    {
+                        m.EntranceGrace = true;
+                        MonsterBrains.SetAggro(m, false);
+                        HeldBanditGuards.GetOrCreateValue(player.Area).Add(m);
+                        continue;
+                    }
+                }
+                if (think is not null && !think(id, m)) continue;
+                frame.PlanOne(id, m);
+            }
+            PlanMonsterSurround(player, plan, cadence, now, (px, py), blockers, frame.Askers, frame.DecoyChasers);
+            return plan;
+        }
+
+        /// <summary>One player's pass state and the per-monster phase chain. It is a ref struct so a frame allocates
+        /// nothing; the phases read and write the world only through it and <see cref="MonsterPlanStep"/>.</summary>
+        ref struct Frame
+        {
+            readonly Player player;
+            readonly MonsterAiPlan plan;
+            readonly MonsterAiCadence cadence;
+            readonly double now;
+            readonly bool runner;
+            readonly bool protectedEntry;
+            readonly bool hasRampageWeapons;
+            readonly bool crowdedPack;
+            readonly bool playerMoving;
+            readonly (int X, int Y) playerAt;
+            double noticeFactor;
+            public List<(MonsterSurround.Asker Asker, SpawnedMonster M, double D)>? Askers;
+            public List<(MonsterSurround.Asker Asker, SpawnedMonster M, TotemState.Totem Totem)>? DecoyChasers;
+
+            // The acting player's stealth-reduced notice range, one stat lookup for the whole pass (as before).
+            public double NoticeFactor() =>
+                double.IsNaN(noticeFactor) ? noticeFactor = PlayerNoticeRangeFactor(player, now) : noticeFactor;
+
+            public Frame(Player player, MonsterAiPlan plan, MonsterAiCadence cadence, double now, bool runner,
+                bool protectedEntry, bool hasRampageWeapons, bool crowdedPack, bool playerMoving,
+                (int X, int Y) playerAt)
+            {
+                this.player = player;
+                this.plan = plan;
+                this.cadence = cadence;
+                this.now = now;
+                this.runner = runner;
+                this.protectedEntry = protectedEntry;
+                this.hasRampageWeapons = hasRampageWeapons;
+                this.crowdedPack = crowdedPack;
+                this.playerMoving = playerMoving;
+                this.playerAt = playerAt;
+                noticeFactor = double.NaN;
+                Askers = null;
+                DecoyChasers = null;
+            }
+
+            public void PlanOne(uint id, SpawnedMonster m)
+            {
+                if (!MonsterPlanEligible(new(player, id, m, plan, cadence, now, (0, 0)), protectedEntry)) return;
+                var (mx, my) = m.Walk.Position(now);
+                if ((m.Target is null ? runner : ReferenceEquals(m.Target, player))
+                    && MonsterSkills.SampleArcticTrail(m, (mx, my), now) is > 0 and var trailSeconds)
+                    (plan.ArcticTrails ??= []).Add((id, (mx, my), trailSeconds));
+                double d = Math.Sqrt((double)(mx - playerAt.X) * (mx - playerAt.X) + (double)(my - playerAt.Y) * (my - playerAt.Y));
+                // The stealth-reduced notice range is needed only for a hostile monster that has not noticed the
+                // player yet and is inside the raw notice range. An aggroed crowd must not pay for a stat build every
+                // pass (PerfBench planner: 262 KB/step against upstream's 80 KB when it did).
+                double playerNoticeFactor = m.Hostile && !m.Aggro && d <= MonsterNoticeRange(m) ? NoticeFactor() : 1;
+                // Leash, target ownership, aggro, and the brain mirror.
+                var targetPhase = PlanMonsterTarget(new(player, id, m, plan, cadence, now, (mx, my)), runner, d, playerNoticeFactor);
+                if (targetPhase.Skip) return;
+                // Engaged: a slow idle LOD deadline must not delay the next decision. The scheduler reschedules it.
+                if (m.Aggro) MonsterBrains.Wake(m, now);
+                var decoy = targetPhase.Decoy;
+                PlanMonsterKitChoice(new(player, id, m, plan, cadence, now, (mx, my)), d);
+                if (PlanMonsterBossBarAndLeash(new(player, id, m, plan, cadence, now, (mx, my)), d, decoy)) return;
+                if (PlanMonsterStateOnly(new(player, id, m, plan, cadence, now, (mx, my)), out double action)) return;
+                // A swing that has only just been ordered: the client's monster has not begun it while the player is out of
+                // reach, it walks after the player until it can (07 §5), so the chase goes on and the swing is off.
+                // A lockstep client needs no 0x1ac to begin, so it can't be called off: it would stand through the swing.
+                // Nor is a swing at a Decoy or ordinary totem: the player's distance says nothing about it.
+                if (decoy is null && !HasActiveOrdinaryTotemSwing(m) && !player.Connection.LockstepClient && m.Attack is { InPlace: false } ordered && m.SwingGeneration == m.ActionGeneration
+                    && now - m.SwingOrderedAt < SwingOrderSeconds && d > ordered.Range)
+                {
+                    m.BusyUntil = now;
+                    m.ActionGeneration++;
+                    CancelMonsterAction(player.Area, m, cadence);
+                }
+                if (player.Minions.Attacks.TryGetValue(id, out var pendingMinion))
+                {
+                    if (ReferenceEquals(pendingMinion.Monster, m) && (player.Minions.Fights(id) || m.FightsForPlayers)
+                        && TemporaryAllyAttackCurrent(pendingMinion, now))
+                    { plan.MinionSwings.Add(pendingMinion); return; }
+                    player.Minions.Attacks.Remove(id);
+                }
+                if (!m.Aggro || !MonsterAiCadence.Due(now, m.BusyUntil) || cadence.SwingPending(m)) return;
+                // Totems, statues, vines and the like (MovementSpeed 0) never walk: the estimate's minimum speed must not
+                // move them, so they get no chase. Neither does a type the client never walks (Pathfinding immobile),
+                // whatever its speed column says: the client would only hop it to each order's from cell.
+                bool still = MonsterImmobile(m) || m.Walk.MovementBlocked(now);
+                if (PlanMonsterMinionTarget(new(player, id, m, plan, cadence, now, (mx, my)), still)) return;
+                var decoyChasers = DecoyChasers;
+                if (PlanMonsterSpecialActions(new(player, id, m, plan, cadence, now, (mx, my)), d, action, decoy,
+                    hasRampageWeapons, still, ref decoyChasers))
+                {
+                    DecoyChasers = decoyChasers;
+                    return;
+                }
+                DecoyChasers = decoyChasers;
+                // Ranged backoff, LOS, stand-then-act, and the swing order.
+                var abilityPhase = PlanMonsterRangedAndSwing(new(player, id, m, plan, cadence, now, (mx, my)), d, action, still);
+                if (abilityPhase.Handled) return;
+                bool inReach = abilityPhase.InReach;
+                bool blockedShot = abilityPhase.BlockedShot;
+                if (still) return;
+                if (PlanMonsterMeleeChase(new(player, id, m, plan, cadence, now, (mx, my)), d, inReach, crowdedPack, playerMoving)) return;
+                if (PlanMonsterSurroundCandidate(new(player, id, m, plan, cadence, now, (mx, my)), d, blockedShot) is { } asker)
+                    (Askers ??= []).Add((asker, m, d));
+            }
+        }
+    }
+}

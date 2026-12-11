@@ -1,3 +1,5 @@
+using GameServer.Core.Projectiles;
+
 public static partial class Game
 {
     internal sealed class AimedPulseChannel(ushort skill, int generation, (int X, int Y) aim)
@@ -58,6 +60,17 @@ public static partial class Game
         }
 
         var own = SupportedSkill(player, channel.Skill).Stats;
+        var (radius, more, critical) = LightningTendrilsPulse(player, gem.Effect, own, elapsed, pulse);
+        return AreaSkillHitForUse(null, player, channel.Skill, gem, origin, origin, immediate: true,
+            sequence: player.ChannelSkillSequence, actionToken: action, channelGeneration: channel.Generation,
+            hitAndAilmentMore: pact * more, radiusOverride: radius, nearbyOnly: true,
+            targetFilter: (_, at) => AimedPulseChannel.InFront(origin, direction, at),
+            forceCritical: critical);
+    }
+
+    static (int Radius, double More, bool Critical) LightningTendrilsPulse(Player player, int effect,
+        IReadOnlyDictionary<uint, int> own, double elapsed, int pulse, IReadOnlyDictionary<uint, int>? caster = null)
+    {
         int interval = own.GetValueOrDefault(Stat.LightningTendrilsChannelledLargerPulseInterval);
         bool strong = interval > 0 && pulse % interval == 0;
         int radiusPerSecond = own.GetValueOrDefault(Stat.LightningTendrilsChannelledBaseRadiusPlusPerSecondWhileChannelling);
@@ -71,18 +84,49 @@ public static partial class Game
             strongMore += own.GetValueOrDefault(Stat.LightningTendrilsChannelledLargerPulseDamagePlusPctFinal) / 100d;
         }
 
-        string? effect = SkillsFor(player).EffectId(gem.Effect);
-        var area = SkillAreaStats(player, own, gem.Effect);
-        int baseRadius = SkillArea.BaseRadius(effect, area.GetValueOrDefault);
+        var area = SkillAreaStats(player, own, effect, caster);
+        int baseRadius = SkillArea.BaseRadius(SkillsFor(player).EffectId(effect), area.GetValueOrDefault);
         int radius = SkillArea.Radius(baseRadius + addedRadius, area.GetValueOrDefault, spell: true,
             areaMore: Math.Max(0, 1 + areaMore / 100d));
         double focus = FocusedChannelMore(elapsed, own.GetValueOrDefault(Stat.SupportFocusChannelDamagePlusPctFinalPerSecondChannellingUpTo60Pct));
         bool critical = strong && own.GetValueOrDefault(Stat.LightningTendrilsChannelledLargerPulseAlwaysCrit) != 0;
 
-        return AreaSkillHitForUse(null, player, channel.Skill, gem, origin, origin, immediate: true,
-            sequence: player.ChannelSkillSequence, actionToken: action, channelGeneration: channel.Generation,
-            hitAndAilmentMore: pact * focus * Math.Max(0, strongMore), radiusOverride: radius, nearbyOnly: true,
-            targetFilter: (_, at) => AimedPulseChannel.InFront(origin, direction, at),
-            forceCritical: critical);
+        return (radius, focus * Math.Max(0, strongMore), critical);
+    }
+
+    static void TickLightningTendrilsTotem(Player player, TotemState.Totem totem, double range, double now,
+        WorldRecordBuilder bytes)
+    {
+        if (TotemCastSeconds(player, totem.SkillId) is not double interval) return;
+        var spell = SupportedSkill(player, totem.SkillId);
+        var caster = TotemCasterStats(CharacterPlayerStats(player));
+        double elapsed = TotemChannels.TryGetValue(totem, out var active) && active.Active
+            ? Math.Max(0, now - active.StartedAt) : 0;
+        int reach = LightningTendrilsPulse(player, spell.Effect, spell.Stats, elapsed, 1, caster).Radius;
+        var target = PickSpellTotemTarget(player, totem, Math.Min(range, reach), now, preferSight: true);
+        if (target.Monster is null)
+        {
+            StopTotemChannel(player, totem, bytes);
+            return;
+        }
+
+        var origin = totem.At;
+        var aim = NonZeroTotemAim(origin, target.Pos);
+        if (!AdvanceAimedTotemChannel(player, totem, bytes, now, interval, aim, out var channel)) return;
+
+        var (radius, more, critical) = LightningTendrilsPulse(player, spell.Effect, spell.Stats,
+            now - channel.StartedAt, ++channel.Pulses, caster);
+        var direction = ((long)aim.X - origin.X, (long)aim.Y - origin.Y);
+        ushort sequence = channel.Sequence;
+        var session = ProjectilesFor(player);
+        var lifetime = CombatLifetime;
+        long due = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now));
+        session.ScheduleContact(due,
+            () => ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem),
+            () => TotemNovaLocked(player, session, totem, origin, radius, sequence,
+                covers: at => AimedPulseChannel.InFront(origin, direction, at),
+                damageMore: more, ailmentDamageMore: more, forceCritical: critical,
+                targetFilter: (id, _) => player.Area.Monsters.TryGetValue(id, out var m)
+                    && SpellTotemTargetable(player, id, m)));
     }
 }

@@ -169,7 +169,7 @@ public static partial class Game
             if (stat is not (Stat.SupportVoidManipulationChaosDamagePlusPctFinal
                 or Stat.SupportPhysChaosProjectileChaosDamageOverTimePlusPctFinal))
                 more *= Factor(Own(stat));
-        more *= ChargeDamageMore(caster, spell: spellDamage) * GhorrDotMore(player, skill)
+        more *= GhorrDotMore(player, skill)
             * Factor(Own(Stat.SupportCastOnCritSpellDamagePlusPctFinal))
             * Factor(Own(Stat.CastOnDamageTakenDamagePlusPctFinal))
             * Factor(Own(Stat.CastOnWardBreakDamagePlusPctFinal))
@@ -177,13 +177,12 @@ public static partial class Game
             * Factor(Own(Stat.SupportCastWhileChannellingTriggeredSkillDamagePlusPctFinal))
             * Factor(Own(Stat.UniqueRingSupportEffectDamagePlusPctFinal))
             * Factor(Own(Stat.SupportBrutalityPhysicalDamagePlusPctFinal))
-            * Factor(Get(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal))
-            * Factor(Get(Stat.DeliriumAuraDamageOverTimePlusPctFinal));
+            * Factor(Get(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal));
         if (player.Lifetap.Until > now) more *= Factor(Own(Lifetap.DamageStat));
         double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.PhysicalDotMultiplierPlus)
             + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d;
         double dps = baseDps * Factor(increased) * more * Math.Max(0, multiplier)
-            * DamageStats.SkillDotMore(DamageType.Physical, Get);
+            * DamageStats.SkillDotMore(DamageType.Physical, Get, spell: spellDamage, includeCharges: true);
         var damage = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Physical, dps, duration));
         return damage.DamagePerSecond > 0 ? new(player, skill, damage.DamagePerSecond, duration, reap, reap && !totem && mine is null) : null;
 

@@ -5,6 +5,12 @@ public static partial class Game
 {
     internal static readonly uint RingBurningDamageFactorDelta = Stat.Of("server_ring_burning_damage_factor_delta_per_million");
     internal static double RingBurningDamageFactor(int delta) => Math.Max(0, 1 + delta / 1_000_000d);
+
+    static double LifetapDamageOverTimeMore(Player player, double now, Func<uint, int> own)
+    {
+        int more = own(Lifetap.DamageStat);
+        return more != 0 && Lifetap.ActiveAt(player, now) ? Math.Max(0, 1 + more / 100d) : 1;
+    }
 }
 
 /// <summary>Outgoing skill damage from the actual caster's stats, never an implicit owner's stats.</summary>

@@ -22,9 +22,8 @@ public sealed partial class UltimatumModule
         int effect = config.Variety.GrantedEffects![0];
         int behaviour = ClientTables.Table("GrantedEffects")[effect].Int("SkillID");
         var geometry = ClientTables.Table("GeometryAttack").FirstOrDefault(r => r.Int("Id") == behaviour);
-        var stats = GolemData.Skill(SkillsFor(p), effect, level).Stats;
         // Geometry data supplies the shape's reach and spread; field interpretation is checked against the native art.
-        double radius = SkillArea.Radius(Math.Max(1, geometry.IntOrNull("__col6") ?? 16), stats.GetValueOrDefault, true);
+        double radius = SawBlades.Radius(p, config.Variety, level);
         return (radius, config.Kind == UltimatumTables.DaemonKind.Flame ? Math.Max(1, geometry.IntOrNull("__col23") ?? 30) : 180);
     }
 
@@ -40,37 +39,11 @@ public sealed partial class UltimatumModule
         double distance = Distance(here, aim);
         if (config.Kind == UltimatumTables.DaemonKind.Saw)
         {
-            if (!state.Started)
-            {
-                body.Walk.SetSpeed(40, now);
-                var far = p.Layout.Near((aim.X + (aim.X - here.X) * 3, aim.Y + (aim.Y - here.Y) * 3));
-                body.Walk.Order(far.X, far.Y, now);
-                await SendWorldRecord(p, state.Id, InstanceProtocol.ActionStarted(state.Id, here.X, here.Y, far.X, far.Y,
-                    0x2909, body.NextSequence(), p.MonsterOrderFlags), "Ultimatum blade flight");
-            }
-            var attack = DaemonAttack(p, config, live.Level, body.Kit[0].Attack.SkillId) with
-                { CorruptedBlood = new(1, 5, 0, 66) };
-            var shape = DaemonGeometry(p, config, live.Level);
-            var previous = state.Started ? body.Walk.Position(Math.Max(0, now - .5)) : here;
-            bool Swept((int X, int Y) at)
-            {
-                double dx = here.X - previous.X, dy = here.Y - previous.Y;
-                double length = dx * dx + dy * dy;
-                double t = length > 0 ? Math.Clamp(((at.X - previous.X) * dx + (at.Y - previous.Y) * dy) / length, 0, 1) : 0;
-                double x = at.X - previous.X - t * dx, y = at.Y - previous.Y - t * dy;
-                return x * x + y * y <= shape.Radius * shape.Radius;
-            }
-            foreach (var peer in Challengers(p, live))
-                await ArenaHazards.Hit(peer, state.Id, body, attack, Swept,
-                    () => !stopped && live.Run.Current == UltimatumRun.Stage.Fighting && !body.Dead);
+            if (!state.Started) await SawBlades.Launch(p, state.Id, body, here, aim, now, "Ultimatum blade flight");
+            var previous = await SawBlades.Sweep(p, state.Id, body, config.Variety, live.Level, 66, state.Started, here, now,
+                Challengers(p, live), () => !stopped && live.Run.Current == UltimatumRun.Stage.Fighting && !body.Dead);
             if (config.Rank == 4)
-            {
-                int patches = Math.Max(1, (int)Math.Ceiling(Distance(previous, here) / 7));
-                for (int n = 1; n <= patches; n++)
-                    await LeaveBladeBlood(p, live, state, body,
-                        ((int)(previous.X + (here.X - previous.X) * n / (double)patches),
-                         (int)(previous.Y + (here.Y - previous.Y) * n / (double)patches)), now);
-            }
+                await SawBlades.Trail(p, body, live.Level, live.BladeBlood, previous, here, now, "Ultimatum blade blood ground");
             live.Daemons[index] = state with { Started = true, Next = now + .5 };
             return;
         }
@@ -99,11 +72,7 @@ public sealed partial class UltimatumModule
 
     static MonsterAttack DaemonAttack(Player p, UltimatumTables.DaemonConfig config, byte level, ushort skill)
     {
-        int effect = config.Variety.GrantedEffects![0];
-        var stats = GolemData.Skill(SkillsFor(p), effect, level).Stats;
-        int Get(uint key) => stats.GetValueOrDefault(key);
-        return BossKits.AttackFor(p, config.Variety, level, effect, skill) with
-        { NoContact = false, Effect = effect, Ailments = IncomingAilmentSettings(Get) };
+        return SawBlades.Attack(p, config.Variety, level, skill);
     }
 
     async Task TickDaemonCasts(Player p, Live live, double now)
@@ -139,21 +108,4 @@ public sealed partial class UltimatumModule
         body.States = states.Set("charged", value);
         return SendWorldRecord(p, id, InstanceEntities.StateMachineUpdate(id, (byte)component, body.States), "Ultimatum pustule charge");
     }
-
-    async Task LeaveBladeBlood(Player p, Live live, Daemon state, SpawnedMonster source, (int X, int Y) at, double now)
-    {
-        if (GroundKindOf("Blood") is not { } kind || live.BladeBlood.Count >= 256) return;
-        var native = GolemData.Skill(SkillsFor(p), source.Variety!.GrantedEffects![1], live.Level).Stats;
-        double radius = SkillArea.Radius((int)Math.Ceiling(kind.ArtCells), native.GetValueOrDefault, true);
-        double seconds = native.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
-        uint art = p.TakeObjectId();
-        await SendWorldCreate(p, art, () => InstanceEntities.CreateObject(art, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath),
-            new GroundEffectObject(at.X, at.Y, kind.ArtRow, kind.Art, (float)seconds)
-                { Team = 1, Scale = (float)(radius / Math.Max(.1, kind.ArtCells)) }.Blob()), "Ultimatum blade blood ground",
-            afterCreation: () => [InstanceProtocol.EnterWakeZone(art)]);
-        live.BladeBlood.Add(new(art, at.X, at.Y, radius, now + seconds,
-            native.GetValueOrDefault(Stat.BasePhysicalDamageToDealPerMinute) / 60d));
-    }
-
-    public sealed record BladeGround(uint Art, int X, int Y, double Radius, double Until, double PhysicalPerSecond);
 }

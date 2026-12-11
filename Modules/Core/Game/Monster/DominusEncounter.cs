@@ -1,5 +1,6 @@
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
+using GameServer.Data.Terrain.Generation;
 using static CampaignBossHelpers;
 using static Game;
 using static Program;
@@ -41,6 +42,9 @@ public static class DominusEncounter
     const string LightningSoulsArt = "Metadata/Effects/Spells/monsters_effects/act3/dominus/lightning_souls/lightning_souls.ao";
     const string LightningExplosionArt = "Metadata/Effects/Spells/monsters_effects/act3/dominus/lightning_souls/lightningexplosion.ao";
     const string BirdcageModel = "Metadata/Terrain/Doodads/RuinedCity/Scepter_of_god/birdcage.ao";
+    const float ParagonCageLocalX = 189f;
+    const float ParagonCageLocalY = 67f;
+    const float ParagonCageLocalAngle = -0.987783f;
 
     // The client registers Door in MiscObjects. Its two states play the cage model's
     // opening animation and disable interaction once open.
@@ -114,11 +118,24 @@ public static class DominusEncounter
         return Task.CompletedTask;
     }
 
-    static void ClearBloodRain(Player player)
+    internal static int BloodRainStacks(Player player)
+    {
+        if (player.Layout.Id != Area || player.PlayerLife == 0 || !BloodExposures.TryGetValue(player, out var exp)) return 0;
+        lock (exp) return exp.Stacks;
+    }
+
+    internal static void ClearBloodRain(Player player, bool resetInterval = true)
     {
         if (!BloodExposures.TryGetValue(player, out var exp)) return;
+        lock (exp) ClearBloodRainLocked(player, exp, resetInterval);
+    }
+
+    static void ClearBloodRainLocked(Player player, BloodRainExposure exp, bool resetInterval)
+    {
+        if (!resetInterval && exp.Stacks == 0) return;
+        if (exp.Stacks > 0) Array.Clear(exp.Ground.Carry);
         exp.Stacks = 0;
-        exp.NextStackAt = 0;
+        if (resetInterval) exp.NextStackAt = 0;
         exp.Ground.Last = double.NaN;
         if (exp.BuffShown && !player.Closed)
         {
@@ -147,11 +164,12 @@ public static class DominusEncounter
         readonly List<DelayedHit> hits = [];
         readonly HashSet<uint> totems = [];
         readonly HashSet<uint> p2Adds = [];
-        readonly (int X, int Y)? cagePlacement;
+        readonly (int X, int Y, float Rotation)? cagePlacement;
         readonly List<(int X, int Y)> towerLoopSpawners;
 
         public uint CageId;
         public (int X, int Y) CageAt;
+        float cageRotation;
         int cageTransitionIdx = -1;
 
         bool p1Initialized, p1Cleaned;
@@ -167,8 +185,49 @@ public static class DominusEncounter
         {
             this.area = area;
             var placements = LoadAreaPlacements(Area, seed);
-            cagePlacement = placements.Of(ScionCageType).FirstOrDefault() is { } c ? (c.X, c.Y) : null;
+            cagePlacement = placements.Of(ScionCageType).FirstOrDefault() is { } c
+                ? (c.X, c.Y, c.Rotation)
+                : ResolveParagonCagePlacement(seed);
             towerLoopSpawners = [.. placements.Of("Metadata/Monsters/Demonmodular/TowerSpawners/TowerSpawnerLoop").Select(s => (s.X, s.Y))];
+        }
+
+        static (int X, int Y, float Rotation)? ResolveParagonCagePlacement(uint seed)
+        {
+            if (ServerLevels.For(Area, seed) is not { } level) return null;
+            foreach (var record in level.Records)
+                foreach (var room in record.Rooms)
+                {
+                    if (room.Orientation is < 0 or > 7) continue;
+                    string path = room.Room.Path ?? "";
+                    if (!path.EndsWith("/brasstube_paragon_1.arm", StringComparison.OrdinalIgnoreCase)
+                        && !path.EndsWith("/brasstube_paragon_2.arm", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    var doodad = room.Room.Doodads.FirstOrDefault(d =>
+                        d.Model.EndsWith("/birdcage_open.ao", StringComparison.OrdinalIgnoreCase));
+                    var (x, y, angle) = doodad is not null
+                        ? AreaObjects.Place(room, doodad.X, doodad.Y, doodad.Angle)
+                        : AreaObjects.Place(room, ParagonCageLocalX, ParagonCageLocalY, ParagonCageLocalAngle);
+                    return (x, y, angle);
+                }
+            return null;
+        }
+
+        static (int X, int Y) FallbackCageSpot(Player player)
+        {
+            var candidates = player.Layout.AreaTransitions
+                .Select(t => t.Transition)
+                .Where(t => !string.Equals(AreaTransitionCatalog.IdOf(t.DestinationHash16), "1_3_18_1", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            var stairs = candidates
+                .Where(t => t.TeleportTo.HasValue)
+                .OrderByDescending(t => Distance((t.GridX, t.GridY), (player.Layout.SpawnX, player.Layout.SpawnY)))
+                .FirstOrDefault()
+                ?? candidates
+                    .OrderByDescending(t => Distance((t.GridX, t.GridY), (player.Layout.SpawnX, player.Layout.SpawnY)))
+                    .FirstOrDefault();
+            return stairs is not null
+                ? WalkableNear(player, (stairs.GridX, stairs.GridY))
+                : WalkableNear(player, (player.Layout.SpawnX + 12, player.Layout.SpawnY + 8));
         }
 
         public void StopAndClear()
@@ -191,12 +250,21 @@ public static class DominusEncounter
             if (CageId == 0)
             {
                 cageTransitionIdx = QuestObject.TransitionableIndex(info.Components);
-                CageAt = cagePlacement ?? WalkableNear(player, (player.Layout.SpawnX + 12, player.Layout.SpawnY + 8));
+                if (cagePlacement is { } placed)
+                {
+                    CageAt = (placed.X, placed.Y);
+                    cageRotation = placed.Rotation;
+                }
+                else
+                {
+                    CageAt = FallbackCageSpot(player);
+                    cageRotation = 0f;
+                }
                 CageId = player.TakeObjectId();
             }
             bool opened = ClientHasQuestFlag(player, ScionUnlockedFlag);
             var model = QuestObjectTypes.Find(ScionCageType)?.AnimatedModel ?? BirdcageModel;
-            var blob = new QuestObject(CageAt.X, CageAt.Y, info.Components, Model: model, TransitionState: (byte)(opened ? 2 : 1)).Blob();
+            var blob = new QuestObject(CageAt.X, CageAt.Y, info.Components, Rotation: cageRotation, Model: model, TransitionState: (byte)(opened ? 2 : 1)).Blob();
             var previousView = Program.ViewOf.Value;
             Program.ViewOf.Value = player;
             try
@@ -430,35 +498,42 @@ public static class DominusEncounter
                 bool immune = stats.GetValueOrDefault(Stat.ImmuneToCorruptedBlood) != 0
                     || stats.GetValueOrDefault(Stat.CannotBeInflictedByCorruptedBlood) != 0
                     || stats.GetValueOrDefault(Stat.BaseCannotBeDamaged) != 0;
-                if (immune)
-                {
-                    ClearBloodRain(p);
-                    continue;
-                }
-
                 bool outsideBubble = Distance(p.Walk.Position(now), bossPos) > SafeBubbleRadius;
-                if (outsideBubble && now >= exp.NextStackAt)
+                int activeStacks;
+                lock (exp)
                 {
-                    exp.NextStackAt = now + 1.0;
-                    int stacks = exp.Stacks + CorruptedBloodStacks(p, now);
-                    bool prevented = stacks >= 5 && stats.GetValueOrDefault(Stat.CannotGainCorruptedBloodWhileYouHaveAtLeast5Stacks) != 0;
-                    if (exp.Stacks < 10 && !prevented)
+                    if (immune || CorruptedBloodProtected(p, now))
                     {
-                        exp.Stacks++;
-                        exp.BuffShown = true;
-                        p.Area.Buffs.Set(p.Id, new(CorruptedBloodBuffRow, p.Id, Stacks: (ushort)exp.Stacks, U68: Buff.Seconds(3)));
+                        ClearBloodRainLocked(p, exp, resetInterval: true);
+                        continue;
                     }
-                }
-                else if (!outsideBubble && exp.Stacks > 0)
-                {
-                    ClearBloodRain(p);
+
+                    if (outsideBubble && now >= exp.NextStackAt)
+                    {
+                        exp.NextStackAt = now + 1.0;
+                        int stacks = CorruptedBloodStacks(p, now);
+                        bool prevented = stacks >= 5 && stats.GetValueOrDefault(Stat.CannotGainCorruptedBloodWhileYouHaveAtLeast5Stacks) != 0;
+                        if (exp.Stacks < 10 && !prevented)
+                        {
+                            if (exp.Stacks == 0) exp.Ground.Last = double.NaN;
+                            exp.Stacks++;
+                            exp.BuffShown = true;
+                            p.Area.Buffs.Set(p.Id, new(CorruptedBloodBuffRow, p.Id, Stacks: (ushort)exp.Stacks, U68: Buff.Seconds(3)));
+                        }
+                    }
+                    else if (!outsideBubble && exp.Stacks > 0)
+                    {
+                        ClearBloodRainLocked(p, exp, resetInterval: true);
+                    }
+
+                    activeStacks = exp.Stacks;
                 }
 
-                if (exp.Stacks > 0)
+                if (activeStacks > 0)
                 {
-                    double dps = perStackDps * exp.Stacks;
+                    double dps = perStackDps * activeStacks;
                     await ArenaHazards.Ground(p, exp.Ground, now, (_, _) => DamagePacket.Of(DamageType.Physical, dps, dps),
-                        () => !stopped && Alive(boss) && bloodRainActive);
+                        () => !stopped && Alive(boss) && bloodRainActive && BloodRainStacks(p) > 0 && !CorruptedBloodProtected(p, now));
                 }
             }
         }

@@ -12,9 +12,11 @@ public sealed record ProjectileOffenseAlternate(DamagePacket Hit, DamagePacket? 
 public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accuracy, int CriticalChance,
     int CriticalMultiplier, string Label)
 {
+    internal Game.ArrowDistanceCritical? DistanceCritical { get; init; }
     public bool WeaponAttack { get; init; }
     internal bool FiresWandProjectiles { get; init; }
     internal bool DirectAttackContact { get; init; }
+    internal bool Secondary { get; init; }
     public GameServer.Core.Protocol.Instance.Item? SkeletonWeaponContactSource { get; init; }
     /// <summary>Whether an attack hit counts as a projectile attack (false for non-projectile rains and secondary explosions).</summary>
     public bool? ProjectileAttack { get; init; }
@@ -46,6 +48,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     public MonsterIgnites.Settings Bleed { get; init; }
     /// <summary>The maim chance an attack's hits can inflict, captured at release; the default maims nothing.</summary>
     public int MaimChance { get; init; }
+    internal int MaimMovementSlowPct { get; init; }
     /// <summary>The poison damage and duration its hits deal, captured at release (MonsterPoisons); the default poisons
     /// nothing.</summary>
     public MonsterPoisons.Settings Poison { get; init; }
@@ -62,6 +65,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     /// <summary>Caustic Arrow's non-stacking caustic ground cloud, spawned at every arrow impact and end (CausticClouds.cs).</summary>
     public sealed record CausticCloudSpec(int Radius, double Duration, double Dps, int ArtVariation);
     public CausticCloudSpec? CausticCloud { get; init; }
+    public CausticCloudSpec? CausticTrail { get; init; }
     public sealed record GroundBladeSpec(int EveryProjectile, int Maximum, long Lifetime);
     public GroundBladeSpec? GroundBlade { get; init; }
     internal Game.UnearthCorpse? Unearth { get; init; }
@@ -261,11 +265,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
 
     static MonsterIgnites.Settings Scale(MonsterIgnites.Settings value, double more) => value.ScaleDamage(more);
 
-    static MonsterPoisons.Settings Scale(MonsterPoisons.Settings value, double more) => value with
-    {
-        Min = value.Min * more, Max = value.Max * more,
-        CriticalMin = value.CriticalMin * more, CriticalMax = value.CriticalMax * more,
-    };
+    static MonsterPoisons.Settings Scale(MonsterPoisons.Settings value, double more) => value.ScaleDamage(more);
 }
 
 /// <summary>Claimed once by whichever of a use's projectiles hits first.</summary>

@@ -66,7 +66,8 @@ public static partial class Game
         plan = null;
         if (!CurrentGameRules || CombatLifetime is not { IsActive: true } || !player.ProjectileActive(player.ProjectileEpoch)
             || player.Closed || player.LeavingArea || player.RageRetired || player.PlayerLife == 0 || player.Paused
-            || InTown(player) || OwnAuraRestrictionValue(player) != 0 || CastingSpell(player, effect) && SpellsDisabled(player)
+            || InTown(player) || OwnAuraSkillRestricted(player, effect, skillId)
+            || CastingSpell(player, effect) && SpellsDisabled(player)
             || CurrentStanceSourceLocked(player, skillId, effect) is not { } source) return false;
         string sourceEffectId = SkillsFor(player).EffectId(effect) ?? "";
         var current = player.Auras.Values.FirstOrDefault(a => StanceCatalog.IsStance(a.EffectId)
@@ -132,6 +133,18 @@ public static partial class Game
         {
             player.RecentEvents.Record(StatConditions.ChangedStance, plan.AcceptedAt);
             SchedulePerforateCountExpiryLocked(player);
+            // Attack Mastery: "Remove Damaging Ailments when you Change Stance".
+            if (CharacterPlayerStats(player).GetValueOrDefault(Stat.RemoveDamagingAilmentsOnSwappingStance) != 0)
+            {
+                double at = plan.AcceptedAt;
+                ApplyPlayerAilmentsLocked(player, at, ailments =>
+                {
+                    for (int count = ailments.ActiveIgnites(at); count > 0; count--)
+                        ailments.EndIgnite(at, 0);
+                });
+                for (int count = player.IncomingAilments.ActiveDamagingAilments(at); count > 0; count--)
+                    player.IncomingAilments.EndDamagingAilment(at, 0);
+            }
         }
         player.Pools = PoolsFor(player, player.Pools.Level);
         player.ApplyMovementSpeed();
@@ -216,7 +229,8 @@ public static partial class Game
         int area = Value(Stat.BloodSandStanceMeleeSkillsAreaOfEffectPlusPctFinal)
             + Value(blood ? Stat.BloodSandStanceMeleeSkillsAreaOfEffectPlusPctFinalInBloodStance
                 : Stat.BloodSandStanceMeleeSkillsAreaOfEffectPlusPctFinalInSandStance);
-        double buffEffect = Math.Max(0, 1 + Value(Stat.BloodSandStanceBuffEffectPlusPct) / 100.0);
+        double buffEffect = Math.Max(0, 1 + ((long)Value(Stat.BloodSandStanceBuffEffectPlusPct)
+            + StatSourceValues(player).GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct)) / 100d);
         Set(Stat.BloodSandStanceMeleeSkillsAreaDamagePlusPctFinal, damage, buffEffect);
         Set(Stat.BloodSandStanceMeleeSkillsAreaOfEffectPlusPctFinal, area, buffEffect);
         void Set(uint key, int value, double scale)

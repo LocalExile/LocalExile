@@ -9,7 +9,7 @@ namespace GameServer.Core.World;
 /// </summary>
 public sealed class LockstepSkillHold
 {
-    private bool _pending, _held, _repeats;
+    private bool _pending, _held, _repeats, _resume;
     private ushort? _finishedChannel;
 
     public ushort Skill { get; private set; }
@@ -48,6 +48,7 @@ public sealed class LockstepSkillHold
         Channel = null;
         (Aim, Target, Skill, Flags, _repeats) = (aim, target, skill, flags, repeats);
         KeepObjectTarget = keepObjectTarget;
+        _resume = false;
         _pending = _held = true;
     }
 
@@ -58,15 +59,18 @@ public sealed class LockstepSkillHold
     }
 
     /// <summary>C→S 0x193: retarget the held skill onto an object (or clear a stale target) at its live cell.</summary>
-    public void Retarget(uint? target, (int X, int Y) aim)
+    public void Retarget(uint? target, (int X, int Y) aim) => Retarget(target, aim, keepObjectTarget: false);
+
+    public void Retarget(uint? target, (int X, int Y) aim, bool keepObjectTarget)
     {
         if (!_held) return;
         Aim = aim;
         Target = target;
+        KeepObjectTarget = keepObjectTarget;
     }
 
     /// <summary>C→S 0x195, or 0x196 for this skill. A request not yet started still starts.</summary>
-    public void Release() => _held = false;
+    public void Release() { _held = false; _resume = false; }
 
     /// <summary>Consume a pending click that could not start (e.g. insufficient mana) without locking the player.</summary>
     public void ClearPending() => _pending = false;
@@ -75,8 +79,18 @@ public sealed class LockstepSkillHold
     public void Clear(bool finishChannel = false)
     {
         _finishedChannel = finishChannel ? Channel ?? _finishedChannel : null;
-        _pending = _held = false;
+        _pending = _held = _resume = false;
         Channel = null;
+    }
+
+    /// <summary>A stun, freeze or correction ended the running channel: its end goes out in the next frame, and while the button stays down
+    /// the channel starts again once the player is free (the held key's own use, not a new click).</summary>
+    public void Interrupt()
+    {
+        if (Channel is not { } channel) return;
+        _finishedChannel = channel;
+        Channel = null;
+        _resume = _held;
     }
 
     /// <summary>The object it was aimed at is gone: it goes on at the ground.</summary>
@@ -87,8 +101,8 @@ public sealed class LockstepSkillHold
     /// still walking up holds its repeat, but not a click, which only a swing holds.</summary>
     public bool Due(bool free, bool repeat = true)
     {
-        if (!free || !(_pending || repeat && _held && _repeats && Channel is null)) return false;
-        _pending = false;
+        if (!free || !(_pending || repeat && _held && (_repeats || _resume) && Channel is null)) return false;
+        _pending = _resume = false;
         return true;
     }
 

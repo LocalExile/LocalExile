@@ -12,6 +12,7 @@ public sealed class RuleAilments
     public sealed record Instance(int Kind, double From, double Until, double Magnitude)
     {
         public bool AllowsExtraInstance { get; init; }
+        public uint Source { get; init; }
     }
 
     readonly List<Instance> instances = [];
@@ -67,17 +68,28 @@ public sealed class RuleAilments
     /// <summary>Adds an instance starting at <paramref name="now"/> that lasts <paramref name="seconds"/> (already
     /// through the rules' duration modifiers) at the current expiry rate. Returns it, or null when its magnitude or
     /// duration is not positive.</summary>
-    public Instance? Add(int kind, double now, double seconds, double magnitude) =>
-        Add(kind, now, seconds, magnitude, allowsExtraInstance: false);
+    public bool ActiveFrom(int kind, uint source, double now)
+    {
+        if (Volatile.Read(ref count) == 0) return false;
+        lock (instances)
+            return instances.Exists(e => e.Kind == kind && e.Source == source && e.From <= now && now < e.Until);
+    }
 
-    public Instance? Add(int kind, double now, double seconds, double magnitude, bool allowsExtraInstance)
+    static readonly string[] DurationInputs = ["seconds", "rate"],
+        RateInputs = ["rate"];
+
+    public Instance? Add(int kind, double now, double seconds, double magnitude, bool allowsExtraInstance = false, uint source = 0)
     {
         if (!(magnitude > 0) || !(seconds > 0) || double.IsNaN(now)) return null;
         lock (instances)
         {
-            var added = new Instance(kind, now, now + seconds / expiryRate, magnitude) { AllowsExtraInstance = allowsExtraInstance };
+            double duration = seconds / expiryRate;
+            if (Quantities.HasOverrides)
+                duration = Quantities.OfDouble("rule_ailment_duration", duration, DurationInputs, [seconds, expiryRate]);
+            if (!(duration > 0)) return null;
+            var added = new Instance(kind, now, now + duration, magnitude) { AllowsExtraInstance = allowsExtraInstance, Source = source };
             instances.RemoveAll(e => e.Until <= now || !e.AllowsExtraInstance && !allowsExtraInstance
-                && e.Kind == kind && e.Magnitude <= magnitude && e.Until <= added.Until);
+                && e.Kind == kind && e.Source == source && e.Magnitude <= magnitude && e.Until <= added.Until);
             instances.Add(added);
             count = instances.Count + (held?.Count ?? 0);
             return added;
@@ -115,10 +127,12 @@ public sealed class RuleAilments
     {
         lock (instances)
         {
-            rate = Math.Max(.25, rate);
+            double clamped = Math.Max(.25, rate);
+            if (Quantities.HasOverrides)
+                clamped = Math.Max(.25, Quantities.OfDouble("rule_ailment_expiry_rate", clamped, RateInputs, [rate]));
             for (int i = 0; i < instances.Count; i++)
-                instances[i] = instances[i] with { Until = RecipientEffectTime.RetimedDeadline(instances[i].Until, now, expiryRate, rate) };
-            expiryRate = rate;
+                instances[i] = instances[i] with { Until = RecipientEffectTime.RetimedDeadline(instances[i].Until, now, expiryRate, clamped) };
+            expiryRate = clamped;
         }
     }
 

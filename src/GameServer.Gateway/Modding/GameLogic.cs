@@ -18,6 +18,10 @@ public interface IGameLogic
     void WritingWorldDelta(Player player, IReadOnlyList<AreaDelta.Record> delta) { }
     /// <summary>Prepare immutable item-value rules for this game generation, or null for the existing calculation.</summary>
     ItemModStats.ModifierValueRule? ItemModifierValues(Item item, ModCatalog mods) => null;
+    /// <summary>Stats an item gives beyond its modifiers' own values, worked out by a game rule from the item (its
+    /// quality, say), each marked local or not; null when there are none. Unconditional. A rule that remembers its answer
+    /// keys it by the item (immutable), the mod catalog and <c>GameEvents.ItemExtraMods.Revision</c>.</summary>
+    ItemModStats.DerivedValue[]? ItemDerivedValues(Item item, ModCatalog mods) => null;
     /// <summary>An item's additional spawn tag during affix generation, when a game rule grants one.</summary>
     string? ItemAffixTag(Item item, ModCatalog mods) => null;
     /// <summary>One read's client messages, in order, on the connection's handler task.</summary>

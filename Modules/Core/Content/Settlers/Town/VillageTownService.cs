@@ -20,6 +20,15 @@ public static class VillageTownService
 
     static readonly ConcurrentDictionary<TownScope, VillageTownState> States = new();
     static readonly ConcurrentDictionary<Player, byte> OnlinePlayers = new();
+    sealed class StatePublication
+    {
+        public readonly Lock Gate = new();
+        public VillageTownState? State;
+        public byte[]? Content;
+    }
+    static readonly RuleTable<Player, StatePublication> Publications = new();
+    sealed class MutationQueue { public readonly SemaphoreSlim Gate = new(1, 1); }
+    static readonly RuleTable<VillageTownState, MutationQueue> Mutations = new();
 
     /// <summary>Optional external simulation callback invoked inside the state lock with <c>(state, productiveSeconds, nowUtc)</c>.
     /// Return <c>true</c> only when the handler actually mutated state so idle ticks avoid redundant SQLite writes and <c>0x04</c> syncs.</summary>
@@ -36,6 +45,8 @@ public static class VillageTownService
     {
         States.Clear();
         OnlinePlayers.Clear();
+        Publications.Clear();
+        Mutations.Clear();
         OnSimulateTick = null;
         OnStateSynced = null;
     }
@@ -180,17 +191,18 @@ public static class VillageTownService
         }
 
         long rawElapsed = nowUtc - state.LastSimulatedUtc;
-        if (rawElapsed <= 0) return false;
+        if (rawElapsed < 0 || (rawElapsed == 0 && state.PendingSimulationSeconds <= 0)) return false;
 
         long dt = settings.OfflineCatchupEnabled
             ? Math.Min(rawElapsed, MaxOfflineCatchupSeconds)
             : Math.Min(rawElapsed, MaxNoOfflineStepSeconds);
 
-        // Always advance the authoritative clock to nowUtc so we never double-simulate the same seconds.
+        // Unprocessed time from the bounded loop remains separate from the wall clock, including across saves.
         state.LastSimulatedUtc = nowUtc;
 
         double burnMult = Math.Max(0.0, settings.GoldBurnRateMultiplier);
-        double remainingDt = dt;
+        double previousPending = state.PendingSimulationSeconds;
+        double remainingDt = dt + previousPending;
         double totalProductiveSeconds = 0.0;
         bool changed = false;
 
@@ -198,7 +210,8 @@ public static class VillageTownService
         // Step to whichever happens first: end of interval, treasury hits 0, or a Mining/Smelting input depletes,
         // so workers whose ore runs out stop burning treasury wages cleanly mid-offline-catchup.
         const int MaxSteps = 64;
-        for (int step = 0; step < MaxSteps && remainingDt > 1e-6; step++)
+        int step;
+        for (step = 0; step < MaxSteps && remainingDt > 0; step++)
         {
             long activeWageSum = ComputeActiveWageSumLocked(state);
             double effectiveWagePerHour = activeWageSum * burnMult;
@@ -228,10 +241,10 @@ public static class VillageTownService
                 }
             }
 
-            double nextDepleteDt = EarliestInputDepletionSecondsLocked(state, settings);
+            double nextDepleteDt = EarliestInputDepletionSecondsLocked(state, settings, out int depletedRow, out uint depletedStock);
             double nextShipArrivalDt = EarliestShipArrivalSecondsLocked(state);
             double stepDt = Math.Min(maxAffordableDt, Math.Min(nextDepleteDt, nextShipArrivalDt));
-            if (stepDt <= 1e-6)
+            if (stepDt <= 0)
             {
                 if (treasuryRunsOut)
                 {
@@ -244,7 +257,7 @@ public static class VillageTownService
 
             if (effectiveWagePerHour > 0.0)
             {
-                if (treasuryRunsOut && stepDt >= maxAffordableDt - 1e-6)
+                if (treasuryRunsOut && stepDt == maxAffordableDt)
                 {
                     state.TreasuryGold = 0;
                     state.GoldBurnRemainder = 0;
@@ -256,13 +269,15 @@ public static class VillageTownService
                     long wholeUnits = (long)Math.Floor(accum);
                     long goldConsumed = wholeUnits / 3600L;
                     uint newRemainder = (uint)(wholeUnits % 3600L);
+                    uint previousGold = state.TreasuryGold, previousRemainder = state.GoldBurnRemainder;
                     state.TreasuryGold = goldConsumed >= state.TreasuryGold ? 0u : state.TreasuryGold - (uint)goldConsumed;
                     state.GoldBurnRemainder = state.TreasuryGold == 0 ? 0u : newRemainder;
-                    changed = true;
+                    changed |= previousGold != state.TreasuryGold || previousRemainder != state.GoldBurnRemainder;
                 }
             }
 
-            if (VillageWorkersAndEconomy.SimulateProductionLocked(state, stepDt, settings))
+            if (VillageWorkersAndEconomy.SimulateProductionLocked(state, stepDt, settings,
+                stepDt == nextDepleteDt ? depletedRow : -1, depletedStock))
                 changed = true;
             if (AdvanceSailingShipsLocked(state, stepDt))
                 changed = true;
@@ -275,6 +290,9 @@ public static class VillageTownService
             if (treasuryRunsOut && state.TreasuryGold == 0)
                 break;
         }
+
+        state.PendingSimulationSeconds = step == MaxSteps ? Math.Max(0, remainingDt) : 0;
+        changed |= state.PendingSimulationSeconds != previousPending;
 
         // Notify external simulation callbacks on the same authoritative clock & cutoff.
         if (OnSimulateTick is { } tickHandlers)
@@ -370,8 +388,11 @@ public static class VillageTownService
         return false;
     }
 
-    static double EarliestInputDepletionSecondsLocked(VillageTownState state, SettlersSettings settings)
+    static double EarliestInputDepletionSecondsLocked(VillageTownState state, SettlersSettings settings,
+        out int productionRow, out uint inputStock)
     {
+        productionRow = -1;
+        inputStock = 0;
         double miningMult = Math.Max(0.0, settings.MiningSpeedMultiplier);
         double smeltingMult = Math.Max(0.0, settings.SmeltingSpeedMultiplier);
         double earliest = double.PositiveInfinity;
@@ -397,9 +418,13 @@ public static class VillageTownService
 
             long costPerItem = (long)prod.BaseProductionTime * 100L;
             decimal workRemaining = (decimal)stock * costPerItem - state.ProductionProgress[prod.Row];
-            if (workRemaining <= 0m) return 0.001;
-            double sec = (double)(workRemaining / effectiveSpeed);
-            if (sec < earliest) earliest = sec;
+            double sec = workRemaining <= 0m ? 0.001 : (double)(workRemaining / effectiveSpeed);
+            if (sec < earliest)
+            {
+                earliest = sec;
+                productionRow = prod.Row;
+                inputStock = stock;
+            }
         }
         return earliest;
     }
@@ -511,7 +536,37 @@ public static class VillageTownService
         return true;
     }
 
-    /// <summary>Runs a state mutation under lock, persists if it returned true, and syncs to the player.</summary>
+    internal static bool SettleMutationLocked(VillageTownState state, long now)
+    {
+        // Already accrued time remains payable even if UTC moves backwards.
+        state.Dirty |= SimulateLocked(state, Math.Max(now, state.LastSimulatedUtc));
+        return state.PendingSimulationSeconds <= 0;
+    }
+
+    // A command cannot change the configuration used by older productive time. Each batch keeps the simulation's
+    // 64-step limit; yielding outside Gate allows ticks and other towns to run. Commands share one account/league queue.
+    internal static async Task<bool> MutateAfterCatchupAsync(Player player, VillageTownState state, Func<long, bool> mutate)
+    {
+        var queue = Mutations.GetOrCreateValue(state);
+        await queue.Gate.WaitAsync();
+        try
+        {
+            while (!player.Closed && !player.LeavingArea
+                && States.TryGetValue(state.Scope, out var current) && ReferenceEquals(current, state))
+            {
+                lock (state.Gate)
+                {
+                    long now = ClockUtcSeconds();
+                    if (SettleMutationLocked(state, now)) return mutate(now);
+                }
+                await Task.Yield();
+            }
+            return false;
+        }
+        finally { queue.Gate.Release(); }
+    }
+
+    /// <summary>Settles older work in bounded batches, then mutates, persists and syncs the town.</summary>
     public static async Task<bool> SaveAndSyncAsync(
         Player player,
         Func<VillageTownState, bool> mutate,
@@ -521,14 +576,12 @@ public static class VillageTownService
         bool syncQuotas = false)
     {
         var state = GetState(player);
-        long now = ClockUtcSeconds();
-        bool changed;
-        lock (state.Gate)
+        bool changed = await MutateAfterCatchupAsync(player, state, _ =>
         {
-            SimulateLocked(state, now);
-            changed = mutate(state);
+            bool changed = mutate(state);
             if (changed) SaveLocked(state);
-        }
+            return changed;
+        });
         if (!changed) return false;
 
         if (syncWorkers) await SyncWorkersAsync(player, state);
@@ -566,7 +619,7 @@ public static class VillageTownService
     {
         var state = GetState(player);
         long now = ClockUtcSeconds();
-        byte[] workerPkt, recruitPkt, statePkt;
+        byte[] workerPkt, recruitPkt;
         byte[][] shipPkts = new byte[VillageData.ShipCount][];
         byte[][] quotaPkts = new byte[VillageData.PortCount][];
         byte[]?[] mapNamePkts = new byte[VillageData.MapDeviceCount][];
@@ -596,7 +649,6 @@ public static class VillageTownService
                 if (!string.IsNullOrEmpty(mapName))
                     mapNamePkts[d] = InstanceVillage.MapDeviceCurrentMapName((byte)d, mapName);
             }
-            statePkt = InstanceVillage.FullVillageState(state.ToWireSnapshot((ulong)Math.Max(0, now)));
             rewardNotice = state.ActiveRewardNotice;
         }
 
@@ -606,7 +658,7 @@ public static class VillageTownService
             await Program.Send(player, shipPkts[i], $"0x02c9[0x02] village ship {i} state");
         for (int p = 0; p < VillageData.PortCount; p++)
             await Program.Send(player, quotaPkts[p], $"0x02c9[0x03] village port {p + 1} quotas");
-        await Program.Send(player, statePkt, "0x02c9[0x04] full village state");
+        await PublishStateAsync(player, state, force: true);
         for (int d = 0; d < VillageData.MapDeviceCount; d++)
             if (mapNamePkts[d] is { } pkt)
                 await Program.Send(player, pkt, $"0x02c9[0x0d] map device {d} current map name");
@@ -619,12 +671,33 @@ public static class VillageTownService
     public static async Task SyncStateAsync(Player player, VillageTownState? existing = null)
     {
         var state = existing ?? GetState(player);
-        long now = ClockUtcSeconds();
-        byte[] statePkt;
-        lock (state.Gate)
-            statePkt = InstanceVillage.FullVillageState(state.ToWireSnapshot((ulong)Math.Max(0, now)));
-        await Program.Send(player, statePkt, "0x02c9[0x04] full village state");
+        await PublishStateAsync(player, state, force: false);
         await NotifyStateSyncedAsync(player, state);
+    }
+
+    // Typed output admission keeps snapshot/deduplication together in predictive and framed areas.
+    static Task PublishStateAsync(Player player, VillageTownState state, bool force)
+    {
+        if (!player.Connection.Connected) return Task.CompletedTask;
+        return G.SendWorldBatch(player, [], _ =>
+        {
+            lock (state.Gate)
+            {
+                var snapshot = state.ToWireSnapshot((ulong)Math.Max(0, ClockUtcSeconds()));
+                // Only the clock stamps may differ on an unchanged display; compare the complete native payload.
+                var content = InstanceVillage.FullVillageState(snapshot with { StateTimestamp = 0, ServerNowSeconds = 0 });
+                var published = Publications.GetOrCreateValue(player);
+                lock (published.Gate)
+                {
+                    if (!force && ReferenceEquals(published.State, state)
+                        && published.Content is { } previous && content.AsSpan().SequenceEqual(previous)) return null;
+                    published.State = state;
+                    published.Content = content;
+                }
+                return new OutputBatch(OutputRecord.Immediate(InstanceVillage.FullVillageState(snapshot),
+                    "0x02c9[0x04] full village state"));
+            }
+        });
     }
 
     public static async Task SyncWorkersAsync(Player player, VillageTownState? existing = null)

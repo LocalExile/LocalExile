@@ -808,10 +808,15 @@ public static partial class MapHarbinger
                 area.AppliedAllyAuras.Remove(key);
     }
 
+    static double AuraRadius(double basis, int radiusMore) => basis * Math.Max(0, 1 + radiusMore / 100d);
+
+    sealed record CurseEmitter(uint SourceId, string EffectId, ushort BuffRow, (int X, int Y) Pos,
+        double Radius, Dictionary<uint, int> Stats);
+
     static async Task SyncPlayerCurses(Player player, Area area, Player[] members, (int X, int Y)[] positions)
     {
         // Gather curse aura emitters on active Harbingers and King helpers.
-        List<(uint SourceId, string EffectId, ushort BuffRow, (int X, int Y) Pos, double Radius, Dictionary<uint, int> Stats)>? emitters = null;
+        List<CurseEmitter>? emitters = null;
         double now = AreaTime(player);
         byte level = AreaLevel(player);
         foreach (var h in area.Encounters!)
@@ -832,11 +837,20 @@ public static partial class MapHarbinger
                 foreach (var e in emitters)
                 {
                     if (Distance(ppos, e.Pos) <= e.Radius)
-                        (active ??= new(StringComparer.Ordinal))[e.EffectId] = (e.BuffRow, e.SourceId, e.Stats);
+                        (active ??= new(StringComparer.Ordinal))[e.EffectId] = (e.BuffRow, e.SourceId,
+                            e.EffectId == "AvatarEnfeebleAura" ? EnfeebleOnPlayer(member, e.Stats) : e.Stats);
                 }
             }
 
-            if (active is not null && CurseImmune(member)) active = null;
+            if (active is not null)
+            {
+                var stats = CharacterPlayerStats(member);
+                if (CurseImmune(member, now, stats))
+                    active = null;
+                else if (stats.GetValueOrDefault(Stat.Hexproof) != 0 || stats.GetValueOrDefault(Stat.VirtualHexproof) != 0)
+                    foreach (string hex in active.Keys.Where(id => id != "AvatarAssassinsMarkAura").ToArray())
+                        active.Remove(hex);
+            }
             if (active is null)
             {
                 if (ActivePlayerCurses.TryGetValue(member, out var existing) && (existing.Stats.Count > 0 || existing.Holders.Count > 0))
@@ -871,16 +885,21 @@ public static partial class MapHarbinger
         }
     }
 
-    static bool CurseImmune(Player player)
+    static bool CurseImmune(Player player, double now, IReadOnlyDictionary<uint, int> stats) =>
+        player.Immune || InGracePeriod(player) || PlayerCurseImmunityAt(player, now, stats.GetValueOrDefault);
+
+    static Dictionary<uint, int> EnfeebleOnPlayer(Player player, Dictionary<uint, int> curse)
     {
-        if (player.Immune || InGracePeriod(player)) return true;
         var stats = CharacterPlayerStats(player);
-        return PlayerCurseImmunityAt(player, AreaTime(player), stats.GetValueOrDefault)
-            || stats.GetValueOrDefault(Stat.Hexproof) != 0;
+        double factor = Math.Max(0, 1 + stats.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPct) / 100d)
+            * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPctFinal) / 100d);
+        if (factor == 1) return curse;
+        return curse.ToDictionary(kv => kv.Key, kv => kv.Key == Stat.YouAreCursedWithEnfeeble ? kv.Value
+            : (int)Math.Clamp(kv.Value * factor, int.MinValue, int.MaxValue));
     }
 
     static void CollectCurseEmitters(Player player, byte level, double now, uint actorId,
-        ref List<(uint SourceId, string EffectId, ushort BuffRow, (int X, int Y) Pos, double Radius, Dictionary<uint, int> Stats)>? emitters)
+        ref List<CurseEmitter>? emitters)
     {
         if (actorId == 0 || !player.Area.Monsters.TryGetValue(actorId, out var actor) || actor.Dead || actor.Variety is null) return;
         var kit = HarbingerCatalog.KitFor(actor.Variety.Id);
@@ -918,8 +937,8 @@ public static partial class MapHarbinger
                 default:
                     continue;
             }
-            double radius = CurseAuraDefaultRadius * Math.Max(0, 1 + Raw(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100d);
-            (emitters ??= []).Add((actorId, skill.EffectId, buffRow, actor.Walk.Position(now), radius, curseStats));
+            (emitters ??= []).Add(new(actorId, skill.EffectId, buffRow, actor.Walk.Position(now),
+                AuraRadius(CurseAuraDefaultRadius, Raw(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal)), curseStats));
         }
     }
 

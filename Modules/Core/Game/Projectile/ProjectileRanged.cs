@@ -85,7 +85,8 @@ public static partial class Game
         int handAccuracy = HandAccuracy(player, hand, character);
         int criticalChance = CriticalProhibited(player, attack: true)
             ? AttackBaseCriticalStrike.Chance(!weapon.Unarmed, HandWeaponCritical(player, hand, character),
-                player.Pools.CriticalStrikeChancePct + distiller.CriticalChancePct, RawCritical)
+                player.Pools.CriticalStrikeChancePct + distiller.CriticalChancePct
+                    + JewelRound5AttackCriticalChanceBonusPct(character, hand), RawCritical)
             : HandAttackCriticalChance(player, hand, character, 0, extraIncreasedCrit: distiller.CriticalChancePct);
         var ownStats = SkillsFor(player).EffectStats(effect, 1).ToDictionary(s => s.Item1, s => s.Item2);
         if (distiller.Any) AddMasterDistillerStats(ownStats, distiller);
@@ -93,14 +94,26 @@ public static partial class Game
             ? WithDefaultAttackDamageBonuses(character, 0, distiller.PhysicalAsChaosPct)
             : character;
         var impale = WeaponImpaleRules(character, Stats, attack: true, ownStats, sourceWeapon);
+        int criticalMultiplier = ActorScale.Saturate((long)player.Pools.CriticalStrikeMultiplier
+            + JewelRound5HandCriticalMultiplierBonus(shotCharacter, hand));
         var captured = OrdinaryRangedShot.Capture(sourceWeapon, shotCharacter, ownStats, Stats,
-            handAccuracy, criticalChance, player.Pools.CriticalStrikeMultiplier, impale.Base);
+            handAccuracy, criticalChance, criticalMultiplier, impale.Base);
         bool wand = projectileId == OrdinaryRangedAttack.Wand;
+        ArrowDistanceCritical? distanceCritical = null;
+        int arrowDistanceCrit = Get(Stat.ArrowCriticalStrikeChancePlusPctMaxAsDistanceTravelledIncreases);
+        if (!wand && arrowDistanceCrit > 0 && Get(Stat.DisplayCriticalLinkOverridesMainHandCriticalStrikeChance) == 0)
+        {
+            int basis = AttackBaseCriticalStrike.OfMainHand(true, weapon.Critical, RawCritical);
+            long increased = player.Pools.CriticalStrikeChancePct
+                + JewelRound5AttackCriticalChanceBonusPct(character, AttackHand.Main);
+            distanceCritical = CaptureArrowDistanceCritical(player, arrowDistanceCrit, Get(VsBlindedCriticalStat),
+                extra => AttackBaseCriticalStrike.ChanceOfBase(basis, increased + extra, RawCritical));
+        }
         long additionalBlindedIncreased = PlayerHitDamage.VsBlindedDamageStat is var blindedDamageKey
             ? character.GetValueOrDefault(blindedDamageKey) : 0;
         var blindedCapture = additionalBlindedIncreased == 0 ? null
             : OrdinaryRangedShot.Capture(sourceWeapon, shotCharacter, ownStats, Stats,
-                handAccuracy, criticalChance, player.Pools.CriticalStrikeMultiplier, impale.Base,
+                handAccuracy, criticalChance, criticalMultiplier, impale.Base,
                 additionalBlindedIncreased);
         if (Get(Stat.KeystoneLightningPurist) != 0)
         {
@@ -111,7 +124,11 @@ public static partial class Game
         var raw = SupportedAttackDamage.Raw(sourceWeapon, Get, new(handAccuracy));
         var conversion = SupportedAttackDamage.WithWeaponGains(
             DamageStats.Conversion(shotCharacter, Stats, attack: true), sourceWeapon, Get);
-        var ailmentContext = new AilmentPanelStats.Context("main_hand", Spell: false) { WeaponStats = sourceWeapon.LocalSources };
+        var ailmentContext = new AilmentPanelStats.Context("main_hand", Spell: false)
+        {
+            WeaponStats = sourceWeapon.LocalSources,
+            CapturePoisonAgainstVines = true,
+        };
         var ailmentRows = AilmentPanelStats.Compute(ailmentContext, raw, conversion, Get);
         var blindedRows = blindedCapture is null ? null
             : AilmentPanelStats.Compute(ailmentContext, raw, conversion, Get, additionalBlindedIncreased);
@@ -121,6 +138,7 @@ public static partial class Game
         var shot = new ProjectileOffense(captured.Hit, false, captured.Accuracy, captured.CriticalChance,
             captured.CriticalMultiplier, wand ? "ordinary wand" : "ordinary bow")
         {
+            DistanceCritical = distanceCritical,
             WeaponAttack = true,
             WeaponClass = sourceWeapon.ItemClass,
             BowKillTrigger = CaptureBowKillTrigger(player, sourceWeapon, character),
@@ -172,7 +190,7 @@ public static partial class Game
             OffHandWeapon = hand == AttackHand.Off,
             AccuracyMoreUnique = player.Pools.AccuracyMoreVsUniquePct, AccuracyMoreClose = player.Pools.AccuracyMoreInCloseRangePct,
             LocalStunThresholdReduction = sourceWeapon.LocalSources?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0,
-            AlwaysHits = Get(Stat.GlobalAlwaysHit) != 0, FarShot = Get(Stat.PlayerFarShot) != 0,
+            AlwaysHits = AttackAccuracyProfile.AlwaysHits(Get, null, sourceWeapon.LocalSources), FarShot = Get(Stat.PlayerFarShot) != 0,
             PointBlank = Get(Stat.KeystonePointBlank) != 0,
             ReturnMultiplier = ProjectileReturn.DamageMore(Get), Blind = BlindHitInput.Capture(character, weaponLocal: sourceWeapon.LocalSources),
             // The object flies at the height the clip releases it (the bow's nock, the wand's tip).
@@ -238,6 +256,10 @@ public static partial class Game
     {
         var counts = OrdinaryRangedCountStats(player, character);
         var overrides = counts.ToDictionary(s => s.Item1, s => s.Item2);
+        if (StrikesPreviousLocation(character)
+            && SkillEffectId(player, SkillCatalog.FirstSkillId) is { } attack
+            && SkillsFor(player).IsStrike(SkillsFor(player).EffectRow(attack)))
+            overrides[Stat.MeleeStrikeSkillNumberOfPreviousLocationsToStrike] = 1;
         if (character.GetValueOrDefault(Stat.ModifiersToClawAttackSpeedAlsoAffectUnarmedMeleeAttackSpeed) != 0
             || character.GetValueOrDefault(Stat.UniqueBodyArmourUnarmedMeleeAttackSpeedPlusPctFinal) != 0
             || character.GetValueOrDefault(Stat.HollowPalmTechniqueMeleeSkillAttackSpeedPlusPctFinalFromKeystone) != 0)

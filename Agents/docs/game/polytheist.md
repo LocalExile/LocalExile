@@ -183,9 +183,10 @@ Effect text and numbers are the wiki's (from the game's stat descriptions) and t
 - **Devout of Lunaris, Nova Spells Cast at the targeted location instead of around you**
   (`nova_spells_cast_at_target_location`): a self-targeted spell (ActiveSkillTargetTypes 4 or 10: Ice Nova, Discharge,
   Shock Nova) is centred on the caster, and with the stat a self-targeted Nova spell (ActiveSkillType Nova) is centred
-  on the aimed point (`SpellCentre` in `AreaSkillHit`, the client's rule in `FUN_1419439e0`). Totem, mine and trap
-  skills and Novas without a self target (Shockwave Totem, Stormblast Mine, Dark Pact) keep the aimed point either
-  way. The client derives
+  on the aimed point (`SpellCentre` in `AreaSkillHit`, the client's rule in `FUN_1419439e0`). Mine and trap skills
+  and Novas without a self target (Stormblast Mine, Dark Pact) keep the aimed point either way. Shockwave Totem
+  (ActiveSkillTargetTypes `[4,20,22]`, a Nova) goes off on the nearest targetable monster in its range instead of
+  around the totem (`TotemUseLocked`); Shockwave Totem of Authority stays centred on its owner. The client derives
   `virtual_self_targeted_skills_target_location_instead` from this stat, `casting_spell` and `skill_is_nova_skill`
   (`FUN_14289d210`), but network stats run no calculators ([04](../protocol/04-player-entity.md) §4.1a), so the Gateway
   publishes `skill_is_nova_skill` and the derived flag itself in the Nova's record when all three hold. Without the flag

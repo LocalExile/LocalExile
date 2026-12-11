@@ -12,20 +12,35 @@ public sealed class GameDataStore : IDisposable
     public sealed record ModStatOverride(string ModId, int StatIndex, int Minimum, int Maximum);
     public sealed record LimitOverride(string Key, int Value);
     public sealed record SettingRow(string Key, double Value);
-    public sealed record UniqueWeightRow(string Name, double Weight, double RuthlessWeight);
+    public sealed record UniqueWeightRow(string Name, double Weight, double RuthlessWeight, string Confidence = "unknown");
     public sealed record CurrencyWeightRow(string CurrencyId, double Weight, int DropLevel, bool Enabled,
         string Source, string Confidence, string? Notes);
     public sealed record CurrencySourceRow(string CurrencyId, string SourceKind, string SourceId, double Weight,
         int DropLevel, bool Enabled, string Confidence, string Source, string? Notes);
-    public sealed record BossRow(string BossId, string BossName, string? AreaId, string Category, bool Enabled);
+    public sealed record BossRow(string BossId, string BossName, string? AreaId, string Category, bool Enabled,
+        string PoolPolicy = "global");
     public sealed record BossItemRow(string BossId, string ItemId, string ItemKind, double? Chance,
         string Confidence, string Source, string? Notes, double? OverrideChance = null);
-    public sealed record CardAreaRow(string AreaId, string AreaName, string CardId, int MinMapTier, string Source);
+    public sealed record CardAreaRow(string AreaId, string AreaName, string CardId, int MinMapTier, string Source,
+        string Confidence = "unknown");
     public sealed record CardSourceRow(string CardId, string SourceKind, string SourceId, int? MinMapTier,
         int DropLevel, string Confidence, string Source, string? Notes);
     public sealed record ItemWeightRow(string Category, string ItemId, double Weight, bool Enabled, string Source,
         string Confidence, string Patch, string SampledAt, string? Notes);
+    public sealed record BossPoolRow(string BossId, string PoolGroup, string ItemId, string ItemKind,
+        double WeightOrChance, int MinCount, int MaxCount, bool UberOnly, bool Enabled, string Confidence,
+        string Source, string? Notes);
+    public sealed record RewardPoolRow(string PoolId, string EntryId, double Weight, int MinLevel,
+        int MinStack, int MaxStack, bool Enabled, string Source, string? Notes, string Confidence = "unknown",
+        string EntryKind = "item");
+    public sealed record LootConstantRow(string Key, double Value, string Source, string Confidence, string? Notes);
+    public sealed record UniqueDropLevelRow(string Name, string Tier, int MinDropLevel, string Source,
+        string Confidence = "unknown");
     public sealed record ServerLevelAreaRow(string AreaId, bool Generated, uint? SeedInPlaceOfOne);
+    public sealed record EffectSkillRow(string Effect, string How, string? Art, double Scale, double Seconds, int? Radius,
+        int Hits, double Every, int Spread, bool Checked);
+    public sealed record EffectBuffRow(string Effect, string? Buff, string? Routine, double? Seconds, string Stats, bool Checked);
+    public sealed record FxReadsAsRow(string Actor, string Stat, string Reads, double Scale);
 
     private readonly SqliteConnection _db;
     private readonly object _gate = new();
@@ -120,6 +135,189 @@ public sealed class GameDataStore : IDisposable
         }
     }
 
+    bool ColumnExists(string table, string column)
+    {
+        using var command = Command($"SELECT 1 FROM pragma_table_info('{table}') WHERE name = '{column}'");
+        return command.ExecuteScalar() is not null;
+    }
+
+    /// <summary>One <c>fx_modifiers</c> row that has conditions or a plain stat to count onto (<see cref="StatConditions"/>).</summary>
+    public sealed record FxModifierRow(string Stat, int Ord, double Scale, string Conditions, string? CountsAs);
+
+    /// <summary>The enabled <c>fx_modifiers</c> rows with conditions or a <c>counts_as</c> target, in order.</summary>
+    public IReadOnlyList<FxModifierRow> LoadFxModifiers()
+    {
+        lock (_gate)
+        {
+            if (!ColumnExists("fx_modifiers", "counts_as")) return [];
+            using var command = Command("SELECT stat, ord, scale, conditions, counts_as FROM fx_modifiers " +
+                "WHERE enabled = 1 AND target = 'self' AND per IS NULL AND (counts_as IS NOT NULL OR conditions <> '[]') ORDER BY stat, ord");
+            using var reader = command.ExecuteReader();
+            var result = new List<FxModifierRow>();
+            while (reader.Read())
+                result.Add(new(reader.GetString(0), reader.GetInt32(1), reader.GetDouble(2), reader.GetString(3),
+                    reader.IsDBNull(4) ? null : reader.GetString(4)));
+            return result;
+        }
+    }
+
+    /// <summary>One <c>fx_modifiers</c> row whose stat counts once per something the character has (<see cref="ChargeEffects"/>).</summary>
+    public sealed record FxPerRow(string Stat, int Ord, string Target, double Scale, string Per);
+
+    /// <summary>The enabled <c>fx_modifiers</c> rows with a <c>per</c> object, in order.</summary>
+    public IReadOnlyList<FxPerRow> LoadFxPerRows()
+    {
+        lock (_gate)
+        {
+            if (!ColumnExists("fx_modifiers", "per")) return [];
+            using var command = Command("SELECT stat, ord, quantity, scale, per FROM fx_modifiers " +
+                "WHERE enabled = 1 AND per IS NOT NULL ORDER BY stat, ord");
+            using var reader = command.ExecuteReader();
+            var result = new List<FxPerRow>();
+            while (reader.Read())
+                result.Add(new(reader.GetString(0), reader.GetInt32(1), reader.GetString(2), reader.GetDouble(3), reader.GetString(4)));
+            return result;
+        }
+    }
+
+    /// <summary>One <c>fx_modifiers</c> row mapping an area stat to an actor stat (<c>enemies_area</c> or <c>players_area</c>).</summary>
+    public sealed record FxAreaStatRow(string Stat, string TargetStat, double Scale);
+
+    /// <summary>The enabled <c>fx_modifiers</c> rows whose target is the area's monsters (<c>enemies_area</c>), in order.</summary>
+    public IReadOnlyList<FxAreaStatRow> LoadFxAreaMonsterRows() => LoadFxAreaRows("enemies_area");
+
+    /// <summary>The enabled <c>fx_modifiers</c> rows whose target is the area's players (<c>players_area</c>), in order.</summary>
+    public IReadOnlyList<FxAreaStatRow> LoadFxAreaPlayerRows() => LoadFxAreaRows("players_area");
+
+    IReadOnlyList<FxAreaStatRow> LoadFxAreaRows(string target)
+    {
+        lock (_gate)
+        {
+            if (!TableExists("fx_modifiers")) return [];
+            using var command = Command("SELECT stat, quantity, scale FROM fx_modifiers WHERE enabled = 1 AND target = $target ORDER BY stat, ord");
+            command.Parameters.AddWithValue("$target", target);
+            using var reader = command.ExecuteReader();
+            var result = new List<FxAreaStatRow>();
+            while (reader.Read()) result.Add(new(reader.GetString(0), reader.GetString(1), reader.GetDouble(2)));
+            return result;
+        }
+    }
+
+    /// <summary>One <c>fx_aliases</c> row: a stat that also counts as another stat unconditionally.</summary>
+    public sealed record FxAliasRow(string Stat, string CountsAs, double Scale);
+
+    /// <summary>The enabled <c>fx_aliases</c> rows, in order.</summary>
+    public IReadOnlyList<FxAliasRow> LoadFxAliases()
+    {
+        lock (_gate)
+        {
+            if (!TableExists("fx_aliases")) return [];
+            using var command = Command("SELECT stat, counts_as, scale FROM fx_aliases WHERE enabled = 1 ORDER BY stat, ord");
+            using var reader = command.ExecuteReader();
+            var result = new List<FxAliasRow>();
+            while (reader.Read()) result.Add(new(reader.GetString(0), reader.GetString(1), reader.GetDouble(2)));
+            return result;
+        }
+    }
+
+    /// <summary>One <c>fx_per_attribute</c> row: a stat that grants another stat per group of attribute points.</summary>
+    public sealed record FxPerAttributeRow(string Stat, string CountsAs, string Attribute, int Every, double Scale);
+
+    /// <summary>The enabled <c>fx_per_attribute</c> rows, in order.</summary>
+    public IReadOnlyList<FxPerAttributeRow> LoadFxPerAttribute()
+    {
+        lock (_gate)
+        {
+            if (!TableExists("fx_per_attribute")) return [];
+            using var command = Command("SELECT stat, counts_as, attribute, every, scale FROM fx_per_attribute WHERE enabled = 1 ORDER BY stat, ord");
+            using var reader = command.ExecuteReader();
+            var result = new List<FxPerAttributeRow>();
+            while (reader.Read())
+                result.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetInt32(3), reader.GetDouble(4)));
+            return result;
+        }
+    }
+
+    /// <summary>One <c>fx_item_local</c> row: a local item stat projected onto a character stat while worn in <paramref name="Slot"/>.</summary>
+    public sealed record FxItemLocalRow(string Stat, string Slot, string CountsAs, double Scale);
+
+    /// <summary>The enabled <c>fx_item_local</c> rows, in order.</summary>
+    public IReadOnlyList<FxItemLocalRow> LoadFxItemLocal()
+    {
+        lock (_gate)
+        {
+            if (!TableExists("fx_item_local")) return [];
+            using var command = Command("SELECT stat, slot, counts_as, scale FROM fx_item_local WHERE enabled = 1 ORDER BY stat, ord");
+            using var reader = command.ExecuteReader();
+            var result = new List<FxItemLocalRow>();
+            while (reader.Read())
+                result.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetDouble(3)));
+            return result;
+        }
+    }
+
+    /// <summary>The <c>fx_aura_effects</c> rows (an aura or buff family paired with a character effect stat), in order.</summary>
+    public IReadOnlyList<(string Family, string Stat)> LoadFxAuraEffects()
+    {
+        lock (_gate)
+        {
+            if (!TableExists("fx_aura_effects")) return [];
+            using var command = Command("SELECT family, stat FROM fx_aura_effects ORDER BY family, ord");
+            using var reader = command.ExecuteReader();
+            var result = new List<(string, string)>();
+            while (reader.Read()) result.Add((reader.GetString(0), reader.GetString(1)));
+            return result;
+        }
+    }
+
+    public IReadOnlyList<EffectSkillRow> LoadEffectSkills()
+    {
+        lock (_gate)
+        {
+            using (var exists = Command("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'effect_skills'"))
+                if (exists.ExecuteScalar() is null) return [];
+            using var command = Command("SELECT effect, how, art, scale, seconds, radius, hits, every, spread, checked FROM effect_skills WHERE enabled = 1 ORDER BY effect");
+            using var reader = command.ExecuteReader();
+            var result = new List<EffectSkillRow>();
+            while (reader.Read())
+                result.Add(new(reader.GetString(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2),
+                    reader.GetDouble(3), reader.GetDouble(4), reader.IsDBNull(5) ? null : reader.GetInt32(5),
+                    reader.GetInt32(6), reader.GetDouble(7), reader.GetInt32(8), reader.GetInt32(9) != 0));
+            return result;
+        }
+    }
+
+    public IReadOnlyList<EffectBuffRow> LoadEffectBuffs()
+    {
+        lock (_gate)
+        {
+            using (var exists = Command("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'effect_buffs'"))
+                if (exists.ExecuteScalar() is null) return [];
+            using var command = Command("SELECT effect, buff, routine, seconds, stats, checked FROM effect_buffs WHERE enabled = 1 ORDER BY effect");
+            using var reader = command.ExecuteReader();
+            var result = new List<EffectBuffRow>();
+            while (reader.Read())
+                result.Add(new(reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1),
+                    reader.IsDBNull(2) ? null : reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetDouble(3),
+                    reader.GetString(4), reader.GetInt32(5) != 0));
+            return result;
+        }
+    }
+
+    public IReadOnlyList<FxReadsAsRow> LoadFxReadsAs()
+    {
+        lock (_gate)
+        {
+            using (var exists = Command("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'fx_reads_as'"))
+                if (exists.ExecuteScalar() is null) return [];
+            using var command = Command("SELECT actor, stat, reads, scale FROM fx_reads_as ORDER BY actor, stat, ord");
+            using var reader = command.ExecuteReader();
+            var result = new List<FxReadsAsRow>();
+            while (reader.Read()) result.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetDouble(3)));
+            return result;
+        }
+    }
+
     public IReadOnlyList<ModStatOverride> LoadModRanges()
     {
         lock (_gate)
@@ -129,6 +327,20 @@ public sealed class GameDataStore : IDisposable
             var result = new List<ModStatOverride>();
             while (reader.Read())
                 result.Add(new(reader.GetString(0), reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3)));
+            return result;
+        }
+    }
+
+    /// <summary>The active table-driven formulas from <c>fx_quantities</c> (<c>formula = 'table'</c>), by id.</summary>
+    public IReadOnlyDictionary<string, string> LoadFxQuantities()
+    {
+        lock (_gate)
+        {
+            if (!TableExists("fx_quantities")) return new Dictionary<string, string>(StringComparer.Ordinal);
+            using var command = Command("SELECT id, expression FROM fx_quantities WHERE formula = 'table' AND expression IS NOT NULL ORDER BY id");
+            using var reader = command.ExecuteReader();
+            var result = new Dictionary<string, string>(StringComparer.Ordinal);
+            while (reader.Read()) result[reader.GetString(0)] = reader.GetString(1);
             return result;
         }
     }
@@ -149,10 +361,10 @@ public sealed class GameDataStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = Command("SELECT name, weight, ruthless_weight FROM unique_weights ORDER BY name");
+            using var command = Command("SELECT name, weight, ruthless_weight, confidence FROM unique_weights ORDER BY name");
             using var reader = command.ExecuteReader();
             var result = new List<UniqueWeightRow>();
-            while (reader.Read()) result.Add(new(reader.GetString(0), reader.GetDouble(1), reader.GetDouble(2)));
+            while (reader.Read()) result.Add(new(reader.GetString(0), reader.GetDouble(1), reader.GetDouble(2), reader.GetString(3)));
             return result;
         }
     }
@@ -161,10 +373,10 @@ public sealed class GameDataStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = Command("SELECT name, weight, ruthless_weight FROM unique_weight_overrides ORDER BY name");
+            using var command = Command("SELECT name, weight, ruthless_weight, confidence FROM unique_weight_overrides ORDER BY name");
             using var reader = command.ExecuteReader();
             var result = new List<UniqueWeightRow>();
-            while (reader.Read()) result.Add(new(reader.GetString(0), reader.GetDouble(1), reader.GetDouble(2)));
+            while (reader.Read()) result.Add(new(reader.GetString(0), reader.GetDouble(1), reader.GetDouble(2), reader.GetString(3)));
             return result;
         }
     }
@@ -271,12 +483,12 @@ public sealed class GameDataStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = Command("SELECT boss_id, boss_name, area_id, category, enabled FROM drop_bosses ORDER BY boss_id");
+            using var command = Command("SELECT boss_id, boss_name, area_id, category, enabled, pool_policy FROM drop_bosses ORDER BY boss_id");
             using var reader = command.ExecuteReader();
             var rows = new List<BossRow>();
             while (reader.Read())
                 rows.Add(new(reader.GetString(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2),
-                    reader.GetString(3), reader.GetInt32(4) != 0));
+                    reader.GetString(3), reader.GetInt32(4) != 0, reader.GetString(5)));
             return rows;
         }
     }
@@ -289,7 +501,9 @@ public sealed class GameDataStore : IDisposable
                 SELECT d.boss_id, d.item_id, d.item_kind, d.chance, d.confidence, d.source, d.notes, o.chance
                 FROM drop_boss_items AS d LEFT JOIN encounter_jewel_drop_overrides AS o
                   ON d.boss_id = o.boss_id AND d.item_id = o.item_id
+                WHERE d.enabled = 1
                 UNION ALL
+                -- an override-only pair: a drop_boss_items row, enabled or not, owns the pair, so a disabled item never drops
                 SELECT o.boss_id, o.item_id, 'unique', NULL, 'unknown', 'operator override', NULL, o.chance
                 FROM encounter_jewel_drop_overrides AS o
                 WHERE NOT EXISTS (SELECT 1 FROM drop_boss_items AS d WHERE d.boss_id = o.boss_id AND d.item_id = o.item_id)
@@ -310,14 +524,14 @@ public sealed class GameDataStore : IDisposable
         lock (_gate)
         {
             using var command = Command("""
-                SELECT area_id, area_name, card_id, min_map_tier, source
-                FROM drop_card_areas ORDER BY area_id, card_id
+                SELECT area_id, area_name, card_id, min_map_tier, source, confidence
+                FROM drop_card_areas WHERE enabled = 1 ORDER BY area_id, card_id
                 """);
             using var reader = command.ExecuteReader();
             var rows = new List<CardAreaRow>();
             while (reader.Read())
                 rows.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetInt32(3),
-                    reader.GetString(4)));
+                    reader.GetString(4), reader.GetString(5)));
             return rows;
         }
     }
@@ -328,7 +542,7 @@ public sealed class GameDataStore : IDisposable
         {
             using var command = Command("""
                 SELECT card_id, source_kind, source_id, min_map_tier, drop_level, confidence, source, notes
-                FROM drop_card_sources ORDER BY card_id, source_kind, source_id
+                FROM drop_card_sources WHERE enabled = 1 ORDER BY card_id, source_kind, source_id
                 """);
             using var reader = command.ExecuteReader();
             var rows = new List<CardSourceRow>();
@@ -356,6 +570,81 @@ public sealed class GameDataStore : IDisposable
                     reader.IsDBNull(8) ? null : reader.GetString(8)));
             return rows;
         }
+    }
+
+    public IReadOnlyList<BossPoolRow> LoadBossPools()
+    {
+        lock (_gate)
+        {
+            if (!TableExists("drop_boss_pools")) return [];
+            using var command = Command("""
+                SELECT boss_id, pool_group, item_id, item_kind, weight_or_chance, min_count, max_count,
+                       uber_only, enabled, confidence, source, notes
+                FROM drop_boss_pools ORDER BY boss_id, pool_group, item_id
+                """);
+            using var reader = command.ExecuteReader();
+            var rows = new List<BossPoolRow>();
+            while (reader.Read())
+                rows.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
+                    reader.GetDouble(4), reader.GetInt32(5), reader.GetInt32(6), reader.GetInt32(7) != 0,
+                    reader.GetInt32(8) != 0, reader.GetString(9), reader.GetString(10),
+                    reader.IsDBNull(11) ? null : reader.GetString(11)));
+            return rows;
+        }
+    }
+
+    public IReadOnlyList<RewardPoolRow> LoadRewardPools()
+    {
+        lock (_gate)
+        {
+            if (!TableExists("drop_reward_pools")) return [];
+            using var command = Command("""
+                SELECT pool_id, entry_id, weight, min_level, min_stack, max_stack, enabled, source, notes, confidence, entry_kind
+                FROM drop_reward_pools ORDER BY pool_id, entry_id
+                """);
+            using var reader = command.ExecuteReader();
+            var rows = new List<RewardPoolRow>();
+            while (reader.Read())
+                rows.Add(new(reader.GetString(0), reader.GetString(1), reader.GetDouble(2), reader.GetInt32(3),
+                    reader.GetInt32(4), reader.GetInt32(5), reader.GetInt32(6) != 0, reader.GetString(7),
+                    reader.IsDBNull(8) ? null : reader.GetString(8), reader.GetString(9), reader.GetString(10)));
+            return rows;
+        }
+    }
+
+    public IReadOnlyList<UniqueDropLevelRow> LoadUniqueDropLevels()
+    {
+        lock (_gate)
+        {
+            if (!TableExists("unique_drop_levels")) return [];
+            using var command = Command("SELECT name, tier, min_drop_level, source, confidence FROM unique_drop_levels ORDER BY name");
+            using var reader = command.ExecuteReader();
+            var rows = new List<UniqueDropLevelRow>();
+            while (reader.Read())
+                rows.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt32(2), reader.GetString(3), reader.GetString(4)));
+            return rows;
+        }
+    }
+
+    public IReadOnlyList<LootConstantRow> LoadLootConstants()
+    {
+        lock (_gate)
+        {
+            if (!TableExists("loot_constants")) return [];
+            using var command = Command("SELECT key, value, source, confidence, notes FROM loot_constants ORDER BY key");
+            using var reader = command.ExecuteReader();
+            var rows = new List<LootConstantRow>();
+            while (reader.Read())
+                rows.Add(new(reader.GetString(0), reader.GetDouble(1), reader.GetString(2), reader.GetString(3),
+                    reader.IsDBNull(4) ? null : reader.GetString(4)));
+            return rows;
+        }
+    }
+
+    private bool TableExists(string tableName)
+    {
+        using var command = Command("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = $name LIMIT 1", ("$name", tableName));
+        return command.ExecuteScalar() is not null;
     }
 
     private SqliteCommand Command(string sql, params (string Name, object Value)[] parameters)

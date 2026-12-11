@@ -56,11 +56,47 @@ public static class SanctumRelics
         return CreateNamedUnique(pool[0].Name, rng);
     }
 
+    sealed record UniqueRelicStatCache(UniqueCatalog Uniques, long UniquesRevision, ModCatalog Mods, long ModsRevision,
+        Dictionary<string, Dictionary<uint, int>> ByRelic);
+    static UniqueRelicStatCache? _uniqueRelicStatCache;
+
     /// <summary>The mod Ids of the run's Unique Relic (its catalog definition), empty without one.</summary>
     public static string[] ActiveRelicMods(SanctumRun run) =>
-        run.ActiveUniqueRelic is { } name
+        run.ActiveUniqueRelic is { } name && Uniques is not null
             && Uniques.All.FirstOrDefault(u => u.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } def
             ? def.Mods : [];
+
+    /// <summary>Sums a stat value across the catalog mods of the named Sanctum Unique Relic (0 when absent).</summary>
+    public static int UniqueRelicStat(string? uniqueRelicName, uint stat)
+    {
+        if (string.IsNullOrWhiteSpace(uniqueRelicName)) return 0;
+        var uniques = Uniques;
+        var mods = Items?.Mods;
+        if (uniques is null || mods is null) return 0;
+        long uniquesRev = uniques.Revision;
+        long modsRev = mods.Revision;
+        var cache = Volatile.Read(ref _uniqueRelicStatCache);
+        if (cache is null || !ReferenceEquals(cache.Uniques, uniques) || cache.UniquesRevision != uniquesRev
+            || !ReferenceEquals(cache.Mods, mods) || cache.ModsRevision != modsRev)
+        {
+            var built = new Dictionary<string, Dictionary<uint, int>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var def in uniques.All)
+            {
+                if (def.Mods.Length == 0) continue;
+                var stats = new Dictionary<uint, int>();
+                foreach (string modId in def.Mods)
+                {
+                    if (mods.ById(modId) is not { } mod) continue;
+                    foreach (var s in mod.Stats)
+                        stats[s.Id] = stats.GetValueOrDefault(s.Id) + s.Min;
+                }
+                if (stats.Count > 0) built.TryAdd(def.Name, stats);
+            }
+            cache = new UniqueRelicStatCache(uniques, uniquesRev, mods, modsRev, built);
+            Volatile.Write(ref _uniqueRelicStatCache, cache);
+        }
+        return cache.ByRelic.TryGetValue(uniqueRelicName, out var byStat) ? byStat.GetValueOrDefault(stat) : 0;
+    }
 
     /// <summary>
     /// Scans the player's Relic Altar (its relic and special relic slots; never the backpack) for Sanctum Relics and Unique Relics,

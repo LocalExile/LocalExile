@@ -25,6 +25,25 @@ sealed partial class VendorRecipes
     readonly Dictionary<string, ItemCatalog.BaseType> _byId;
     readonly Dictionary<string, ItemCatalog.BaseType> _byName;
     readonly Dictionary<int, (ItemCatalog.BaseType Type, int Variant, ItemCatalog.GemType Gem)> _hungryLoopGems = [];
+    readonly ItemCatalog.BaseType? _hiddenItem;
+    readonly ushort _randomScarabText;
+    readonly ushort _randomCatalystText;
+    readonly ushort[] _randomTattooTexts;
+
+    /// <summary>ContentData key of a "A random Scarab" offer placeholder: the scarab ids it cannot become ('|'-joined, the
+    /// three-scarab recipe's inputs). The scarab is drawn when the sale is accepted (<see cref="Reveal"/>).</summary>
+    internal const string RandomScarabKey = "Vendors/RandomScarab";
+    /// <summary>ContentData key of a "A random Catalyst" placeholder: the type hash (decimal) of the three catalysts sold,
+    /// which it cannot become.</summary>
+    internal const string RandomCatalystKey = "Vendors/RandomCatalyst";
+    /// <summary>ContentData key of a "A random &lt;tribe&gt; Tattoo" placeholder: the tribe (0 Ngamahu .. 9 Valako).</summary>
+    internal const string RandomTattooKey = "Vendors/RandomTattoo";
+    // ClientStrings HiddenItemTattoo<tribe>, in the tribe order of PassiveSkillTattoos.Tribe (TattooCatalogue.VendorPools).
+    static readonly string[] TattooTribes = ["Ngamahu", "Kitava", "Tukohama", "Rongokurai", "Tasalio", "Arohongui", "Ramako", "Hinekora", "Tawhoa", "Valako"];
+
+    /// <summary>A random recipe output shown as a placeholder ("A random Scarab / Catalyst / &lt;tribe&gt; Tattoo").</summary>
+    internal static bool IsPlaceholder(Item item) => item.ContentData is { } data
+        && (data.ContainsKey(RandomScarabKey) || data.ContainsKey(RandomCatalystKey) || data.ContainsKey(RandomTattooKey));
 
     public VendorRecipes(ItemCatalog catalog, string folder = "data") : this(catalog, folder, null, null) { }
 
@@ -98,7 +117,16 @@ sealed partial class VendorRecipes
             if (Exact($"Metadata/Items/Currency/KalguuranRune{i}") is { } from && Exact($"Metadata/Items/Currency/KalguuranRune{i + 1}") is { } to)
             { _upgrades[from.Hash] = to.Hash; _upgradeCosts[from.Hash] = 5; }
 
+        // The vendor window shows a random scarab as the client's "Hidden Item" with the text "A random Scarab".
+        _hiddenItem = Exact("Metadata/Items/MicrotransactionCurrency/HiddenItem1x1");
+        // The Imprint sends the row + 1 (0 = no text): the row itself showed the one before it, "A random Map" (live).
+        _randomScarabText = HiddenText("HiddenItemScarab");
+        _randomCatalystText = HiddenText("HiddenItemCatalyst");
+        _randomTattooTexts = [.. TattooTribes.Select(tribe => HiddenText("HiddenItemTattoo" + tribe))];
+
         IReadOnlyList<ClientRow> Read(string name) => ClientTables.TableOrNull(name) ?? (IReadOnlyList<ClientRow>)[];
+        static ushort HiddenText(string id) =>
+            ClientTables.TableOrNull("ClientStrings")?.First("Id", id) is { } text ? (ushort)(text.Index + 1) : (ushort)0;
     }
 
     void ScarabRecipes(List<Ingredient> pool, List<Item> rewards, List<string> recipes, Random rng)
@@ -129,7 +157,7 @@ sealed partial class VendorRecipes
             foreach (var (entry, used) in taken) entry.Left -= used;
             cursor = probe;
             anyConverted = true;
-            rewards.Add(scarab.Item);
+            rewards.Add(RandomScarab(scarab.Item, excluded.Items.Keys));
             recipes.Add("three scarabs for a different scarab");
         }
         if (!anyConverted) return;
@@ -140,6 +168,73 @@ sealed partial class VendorRecipes
             entry.Left = 0;
         }
     }
+
+    /// <summary>The offer shows a random scarab, not the one drawn for the quote (poewiki, 3.13.0: recipe outputs stay hidden
+    /// until the trade is complete); <paramref name="drawn"/> only when the client data has no placeholder.</summary>
+    Item RandomScarab(Item drawn, IEnumerable<string> excluded) =>
+        Hidden(_randomScarabText, RandomScarabKey, string.Join('|', excluded)) ?? drawn;
+
+    /// <summary>The client's Hidden Item with a ClientStrings text ("A random Catalyst"), its draw recorded under
+    /// <paramref name="key"/>; null when the client data has no placeholder or text (the drawn output is shown then).</summary>
+    Item? Hidden(ushort text, string key, string value) =>
+        _hiddenItem is null || text == 0 ? null : ItemCatalog.Create(_hiddenItem) with
+        {
+            ImprintText = text,
+            ContentData = new Dictionary<string, string> { [key] = value },
+        };
+
+    /// <summary>The rewards paid at acceptance: each random placeholder (scarab, catalyst, tattoo) becomes an item drawn
+    /// now from its recipe's pool, stacked by type. Throws when the pool gives none (it gave one for the quote).</summary>
+    public IReadOnlyList<Item> Reveal(IReadOnlyList<Item> rewards, Random rng)
+    {
+        var paid = new List<Item>(rewards.Count);
+        var drawn = new Dictionary<uint, int>();
+        foreach (var reward in rewards)
+        {
+            if (Draw(reward, rng) is not uint hash) { paid.Add(reward); continue; }
+            drawn[hash] = drawn.GetValueOrDefault(hash) + 1;
+        }
+        foreach (var (hash, count) in drawn.OrderBy(p => p.Key))
+        {
+            var type = _catalog.ByHash(hash)!;
+            for (int left = count; left > 0;)
+            {
+                int n = Math.Min(left, Math.Max(1, (int)type.MaxStack)); left -= n;
+                paid.Add(ItemCatalog.Create(type) with { StackSize = (ushort)n });
+            }
+        }
+        return paid;
+    }
+
+    /// <summary>The type a placeholder becomes, drawn now as its recipe draws it; null for an item that is no placeholder.</summary>
+    uint? Draw(Item reward, Random rng)
+    {
+        const string Gone = "The vendor has no {0} to give. Review the vendor's offer again.";
+        if (reward.ContentData is not { } data) return null;
+        if (data.GetValueOrDefault(RandomScarabKey) is { } ids)
+        {
+            var excluded = new DropWeights();
+            foreach (string id in ids.Split('|', StringSplitOptions.RemoveEmptyEntries)) excluded.Items[id] = 0;
+            return (_scarabDrops.Scarab(rng, level: 0, mods: null, factors: excluded)
+                ?? throw new InvalidOperationException(string.Format(Gone, "scarab"))).Item.TypeHash;
+        }
+        if (data.GetValueOrDefault(RandomCatalystKey) is { } sold)
+        {
+            var outputs = CatalystOutputs(uint.Parse(sold, System.Globalization.CultureInfo.InvariantCulture));
+            return outputs.Length > 0 ? outputs[rng.Next(outputs.Length)].Hash : throw new InvalidOperationException(string.Format(Gone, "catalyst"));
+        }
+        if (data.GetValueOrDefault(RandomTattooKey) is { } tribe)
+            return TattooCatalogue.VendorTattoo(int.Parse(tribe, System.Globalization.CultureInfo.InvariantCulture), rng) is { } name
+                && TattooCatalogue.Create(_catalog, name) is { } tattoo
+                ? tattoo.TypeHash : throw new InvalidOperationException(string.Format(Gone, "tattoo"));
+        return null;
+    }
+
+    /// <summary>The catalysts three of <paramref name="sold"/> can become: any other one except Sinistral and Dextral
+    /// (poewiki Catalyst vendor recipe; Tainted is no quality catalyst here, so never in <see cref="_catalysts"/>).</summary>
+    ItemCatalog.BaseType[] CatalystOutputs(uint sold) =>
+        [.. _catalysts.Where(t => t.Hash != sold && !t.Id.EndsWith("QualityPrefix", StringComparison.Ordinal)
+            && !t.Id.EndsWith("QualitySuffix", StringComparison.Ordinal))];
 
     ItemCatalog.BaseType? Exact(string idOrName) =>
         _byId.TryGetValue(idOrName, out var byId) ? byId : _byName.GetValueOrDefault(idOrName);
@@ -239,6 +334,7 @@ sealed partial class VendorRecipes
             _rolls.Roll(ItemCatalog.Create(type ?? item.Type) with { ItemLevel = item.Item.ItemLevel }, rarity ?? item.Item.Rarity, rng);
 
         RecipeUniques(pool, rewards, rng, Has, Spend, Use);
+        GraspingMailRecipe(pool, rewards, rng, Use);
 
         // The Hungry Loop: vendoring the ring returns every consumed support gem at max level (0% quality) and consumes the ring.
         foreach (var ring in pool.Where(i => i.Left > 0 && i.Item.Rarity == ItemRarity.Unique && i.Item.Identified).ToList())
@@ -268,7 +364,7 @@ sealed partial class VendorRecipes
         foreach (var gem in pool.Where(i => i.Type.Components.Contains("SkillGem")))
         {
             if (gem.Left == 0 || gem.Item.Corrupted || gem.Item.Mirrored || _catalog.Gem(gem.Type) is not { } info) continue;
-            if (info.Variant(gem.Item.GemVariant).Effect2 >= 0) continue;
+            if (info.IsVaal) continue;
             int level = info.Level(gem.Item.GemExperience);
             int target = level;
             bool quality = false;
@@ -324,7 +420,7 @@ sealed partial class VendorRecipes
         // Seven Vaal gems and one Sacrifice fragment (never Mortal fragments).
         while (true)
         {
-            var gems = pool.Where(i => i.Left > 0 && _catalog.Gem(i.Type) is { } g && g.Variant(i.Item.GemVariant).Effect2 >= 0).Take(7).ToArray();
+            var gems = pool.Where(i => i.Left > 0 && _catalog.Gem(i.Type) is { IsVaal: true }).Take(7).ToArray();
             var fragment = Find(i => i.Type.Id.Contains("VaalFragment") && !i.Type.Id.Contains("VaalFragment2"));
             if (gems.Length != 7 || fragment is null) break;
             Use("Vaal Orb", [.. gems, fragment]); Money("Vaal Orb");
@@ -341,7 +437,9 @@ sealed partial class VendorRecipes
         RareSets(pool, Money, Use);
 
         // Reroll three identical unique variants; explicit identities, not just the shared base type, must match.
-        foreach (var group in pool.Where(i => i.Left > 0 && i.Item.Rarity == ItemRarity.Unique && !i.Item.Corrupted && !i.Item.Mirrored && Empty(i.Item))
+        // Foulborn uniques are not rerolled (3.27.0c disabled the 3-to-1 recipe for them).
+        foreach (var group in pool.Where(i => i.Left > 0 && i.Item.Rarity == ItemRarity.Unique && !i.Item.Corrupted && !i.Item.Mirrored
+                     && !i.Item.Foulborn && Empty(i.Item))
                      .GroupBy(i => (i.Item.TypeHash, Mods: string.Join(',', i.Item.Mods.Where(m => m.Section == ModSection.Explicit).Select(m => m.Hash).Order()),
                          Name: string.Join(',', i.Item.NameWords))))
         {
@@ -350,11 +448,13 @@ sealed partial class VendorRecipes
             {
                 var used = list.Take(3).ToArray();
                 var source = used.OrderBy(i => i.Item.ItemLevel).First();
-                var mods = source.Item.Mods.Where(m => m.Section == ModSection.Explicit)
-                    .Select(m => _catalog.Mods.ByHash(m.Hash)?.Roll(m.Section, rng) ?? m).ToList();
-                mods.InsertRange(0, ItemCatalog.Create(source.Type).Mods);
+                // Only the explicit mods are rerolled; the unique's own implicit, enchant and hidden mods stay (a unique's
+                // implicit is not the base type's, so the base's must not be put back).
+                var mods = source.Item.Mods
+                    .Select(m => m.Section == ModSection.Explicit && _catalog.Mods.ByHash(m.Hash) is { } definition ? definition.Roll(m.Section, rng) : m)
+                    .ToList();
                 var rerolled = source.Item with { Mods = mods, Quality = 0, Sockets = [], Links = null, Identified = false, Price = [] };
-                rewards.Add(UniqueCatalog.WithUniqueSockets(rerolled, source.Type, _catalog, rng, fixedOnly: true));
+                rewards.Add(UniqueCatalog.WithUniqueSockets(rerolled, source.Type, _catalog, rng, fixedOnly: false));
                 Use("three identical uniques", used); list.RemoveRange(0, 3);
             }
         }
@@ -375,7 +475,9 @@ sealed partial class VendorRecipes
         }
 
         // Same base type in different rarities.
-        foreach (var group in pool.Where(i => i.Left > 0 && i.Type.Components.Contains("Mods")).GroupBy(i => i.Item.TypeHash))
+        // Maps of the generic tiers skip this: three of a tier in any rarity mix are a map upgrade below.
+        foreach (var group in pool.Where(i => i.Left > 0 && i.Type.Components.Contains("Mods")
+                         && !_genericMapUpgrades.Contains(i.Item.TypeHash)).GroupBy(i => i.Item.TypeHash))
             while (true)
             {
                 var set = new[] { ItemRarity.Normal, ItemRarity.Magic, ItemRarity.Rare }
@@ -392,16 +494,19 @@ sealed partial class VendorRecipes
                 }
             }
 
-        // Five matching magic/rare bases; neither socketed contents nor special components may disappear.
+        // Five matching magic/rare bases (maps: only corrupted ones, never Valdo's); neither socketed contents nor special components may disappear.
         foreach (var group in pool.Where(i => i.Left > 0 && i.Type.Components.Contains("Mods") && Empty(i.Item)
-                         && i.Item.Rarity is ItemRarity.Magic or ItemRarity.Rare).GroupBy(i => (i.Item.TypeHash, i.Item.Rarity)))
+                         && i.Item.Rarity is ItemRarity.Magic or ItemRarity.Rare
+                         && (!i.Item.Corrupted || i.Type.Name is "Breach Ring" or "Thief's Trinket" || i.Type.Id.Contains("Talisman") || CurrencyEffects.IsMap(i.Item, i.Type))
+                         && (!CurrencyEffects.IsMap(i.Item, i.Type) || (i.Item.Corrupted && i.Type.Id != "Metadata/Items/Maps/MapKeyReliquary")))
+                     .GroupBy(i => (i.Item.TypeHash, i.Item.Rarity)))
         {
             var list = group.ToList();
             while (list.Count >= 5)
             {
                 var used = list.Take(5).ToArray();
                 var output = Fresh(used.OrderBy(i => i.Item.ItemLevel).First()) with { Identified = false };
-                if (used[0].Type.Name == "Breach Ring" || used[0].Type.Id.Contains("Talisman")) output = output with { Corrupted = true };
+                if (used[0].Type.Name is "Breach Ring" or "Thief's Trinket" || used[0].Type.Id.Contains("Talisman")) output = output with { Corrupted = true };
                 rewards.Add(output); Use("five matching bases", used); list.RemoveRange(0, 5);
             }
         }
@@ -429,11 +534,14 @@ sealed partial class VendorRecipes
             {
                 var stacks = pool.Where(i => i.Left > 0 && i.Item.TypeHash == catalyst.Hash).ToList();
                 int exchanges = stacks.Sum(i => i.Left) / 3;
-                if (exchanges == 0) continue;
+                var outputs = CatalystOutputs(catalyst.Hash);
+                if (exchanges == 0 || outputs.Length == 0) continue;
                 SpendStacks(stacks, exchanges * 3);
-                var outputs = _catalysts.Where(t => t.Hash != catalyst.Hash).ToArray();
                 for (int n = 0; n < exchanges; n++)
                 {
+                    // Shown as "A random Catalyst" and drawn on accept (Reveal), as the scarab recipes.
+                    if (Hidden(_randomCatalystText, RandomCatalystKey, catalyst.Hash.ToString(System.Globalization.CultureInfo.InvariantCulture)) is { } hidden)
+                    { rewards.Add(hidden); continue; }
                     var output = outputs[rng.Next(outputs.Length)];
                     currency[output.Hash] = currency.GetValueOrDefault(output.Hash) + 1;
                 }
@@ -458,7 +566,9 @@ sealed partial class VendorRecipes
                 recipes.Add("three tattoos of one tribe");
                 if (TattooCatalogue.VendorTattoo(group.Key, rng) is { } name
                     && TattooCatalogue.Create(_catalog, name) is { } tattoo)
-                    rewards.Add(tattoo);
+                    // Shown as "A random <tribe> Tattoo" and drawn again on accept (Reveal).
+                    rewards.Add(Hidden(_randomTattooTexts[group.Key], RandomTattooKey,
+                        group.Key.ToString(System.Globalization.CultureInfo.InvariantCulture)) ?? tattoo);
             }
             // Currency remainders are returned, not silently sold (like the essence block above).
             foreach (var entry in entries.Where(i => i.Left > 0))
@@ -467,6 +577,14 @@ sealed partial class VendorRecipes
                 entry.Left = 0;
             }
         }
+
+        // Veiled Scarab (poewiki: "became a random scarab when right-clicked or vendored"): each one sold is one random
+        // scarab of the drop pool, as its right-click reveal (Game.DrawStacked), drawn when the sale is accepted.
+        bool veiledSold = false;
+        foreach (var veiled in pool.Where(i => i.Left > 0 && i.Type.Id == Game.VeiledScarab))
+            for (; veiled.Left > 0 && _scarabDrops.Scarab(rng) is { } scarab; veiled.Left--, veiledSold = true)
+                rewards.Add(RandomScarab(scarab.Item, []));
+        if (veiledSold) recipes.Add("Veiled Scarabs for random scarabs"); // none drawn: the generic price applies
 
         ScarabRecipes(pool, rewards, recipes, rng);
         FlaskRecipes(pool, rewards, recipes, rng, Has, Spend);
@@ -612,18 +730,24 @@ sealed partial class VendorRecipes
         var offered = pool.Where(i => i.Item.Rarity == ItemRarity.Unique && !i.Item.Mirrored && Empty(i.Item)).ToArray();
         if (offered.Length < 2) return;
         var uniques = _uniques;
-        Ingredient? FindNamed(string name)
+        Ingredient? FindNamed(string name, bool allowCorrupted = true)
         {
             if (uniques.Find(name) is not { } definition || definition.Name != name
                 || uniques.NameWord(definition) is not uint word || Exact(definition.BaseTypeId) is not { } type)
                 return null;
-            return offered.FirstOrDefault(i => i.Left > 0 && i.Type.Hash == type.Hash && i.Item.NameWords.Contains(word));
+            // A Foulborn unique never stands in for its regular version in a recipe (poewiki "Foulborn unique item").
+            return offered.FirstOrDefault(i => i.Left > 0 && !i.Item.Foulborn && (allowCorrupted || !i.Item.Corrupted) && i.Type.Hash == type.Hash && i.Item.NameWords.Contains(word));
         }
 
         bool Award(string name, Ingredient[] materials)
         {
             if (uniques.Find(name) is not { } definition || definition.Name != name) return false;
-            byte itemLevel = materials.Min(i => i.Item.ItemLevel);
+            // The reward cannot be below the unique's own minimum level: its base's drop level, the definition's floor and
+            // the drop table's row (UniqueCatalog.Reforge applies the same three against an Ancient Orb).
+            int minimum = Math.Max(Exact(definition.BaseTypeId)?.DropLevel ?? 0, definition.MinDropLevel ?? 0);
+            if (DropDataProvider.Default.Current.UniqueDropLevelsOrEmpty.TryGetValue(definition.Name, out var dropLevel))
+                minimum = Math.Max(minimum, dropLevel.MinDropLevel);
+            byte itemLevel = (byte)Math.Max(materials.Min(i => i.Item.ItemLevel), minimum);
             if (uniques.Create(definition with { ItemLevel = itemLevel }, rng) is not { } reward) return false;
             var influence = materials[0].Item.Influences;
             if (influence is ItemInfluence.Shaper or ItemInfluence.Elder
@@ -638,7 +762,7 @@ sealed partial class VendorRecipes
         if (rings.Length == 60) Award("Loreweave", rings);
 
         while (has("Orb of Fusing", 1)
-            && FindNamed("Soul Taker") is { } axe && FindNamed("Heartbreaker") is { } dagger
+            && FindNamed("Soul Taker", allowCorrupted: false) is { } axe && FindNamed("Heartbreaker", allowCorrupted: false) is { } dagger
             && Award("Kingmaker", [axe, dagger]))
             spend("Orb of Fusing", 1);
 
@@ -737,7 +861,8 @@ sealed partial class VendorRecipes
                 while (TakeRareSet(rares.Where(i => i.Left > 0 && i.Item.Influences == influence
                     && (!unidentified || !i.Item.Identified)).ToList()) is { } influencedSet)
                 {
-                    money("Exalted Shard", unidentified ? 4 : 2);
+                    // Since 3.28.0: 1 Exalted Orb, 2 when every item is unidentified (was 2 or 4 Exalted Shards).
+                    money("Exalted Orb", unidentified ? 2 : 1);
                     use("full influenced rare set", influencedSet);
                 }
 

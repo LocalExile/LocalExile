@@ -21,12 +21,9 @@ static partial class Game
         GatheringLightningStates.TryGetValue(player, out var state) && ReferenceEquals(player.Area, state.Area)
             && now < state.Until && player.Area.Buffs.Has(player.Id, GatheringLightningBuffRow, player.Id) ? state : null;
 
-    static int GatheringLightningChains(Func<uint, int> get, int stacks)
-    {
-        int chains = Math.Max(0, get(Stat.NumberOfChains) + get(Stat.AdditionalBeamOnlyChains) + stacks);
-        int more = get(Stat.SupportChainCountPlusPctFinal);
-        return more != 0 ? Math.Max(0, (int)(chains * (1 + more / 100d))) : chains;
-    }
+    static int GatheringLightningChains(Func<uint, int> get, int stacks) =>
+        FinalChainCount((long)get(Stat.NumberOfChains) + get(Stat.AdditionalBeamOnlyChains) + stacks,
+            get(Stat.SupportChainCountPlusPctFinal));
 
     static bool IsGatheringLightning(Player player, GrantedSkill skill) =>
         SkillsFor(player).EffectsPerLevel((int)skill.EffectsPerLevelRow) is { } row && IsGatheringLightning(row.Effect);

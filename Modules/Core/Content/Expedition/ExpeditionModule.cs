@@ -5,12 +5,74 @@ using GameServer.Modding;
 namespace GameServer.Modules.Expedition;
 
 /// <summary>
-/// Expedition: map encounters (<see cref="ExpeditionEncounter"/>), Expedition Locker (<c>ExpeditionStorage1</c> row 69,
-/// <see cref="ExpeditionLocker"/>), Dannig's Expedition Map screen (<c>0x3b</c>), and Expedition vendor shops for Tujen,
-/// Gwennen, Rog, and Dannig (<see cref="ExpeditionVendor"/>).
+/// Expedition: map/campaign/Logbook encounters (<see cref="ExpeditionEncounter"/>), Logbook activation &amp; portals
+/// (<see cref="ExpeditionLogbookRun"/>), subterranean side areas (<see cref="ExpeditionSubareas"/>), Ancient Kalguuran
+/// Text lore (<see cref="ExpeditionLore"/>), Medved/Vorana/Uhtred/Olroth bosses &amp; Verisium Altar
+/// (<see cref="ExpeditionBosses"/>), Expedition Locker (<c>ExpeditionStorage1</c> row 69,
+/// <see cref="ExpeditionLocker"/>), and Expedition vendor shops for Gwennen, Tujen, Rog, and Dannig
+/// (<see cref="ExpeditionVendor"/>, <see cref="ExpeditionTujen"/>, <see cref="ExpeditionRog"/>).
 /// </summary>
 public sealed class ExpeditionModule : IModule
 {
+    const string NpcPrefix = "Metadata/NPC/League/Expedition/";
+    static readonly TownNpcs.Town LioneyesAct6 = TownWith(0xb0fb,
+        new(NpcPrefix + "Haggler", 189, 294, 2.55464f),
+        new(NpcPrefix + "Gambler", 184, 301, 2.08847f),
+        new(NpcPrefix + "Dealer", 172, 300, 3.07647f),
+        new(NpcPrefix + "Saga", 163, 296, -2.9516f));
+    static readonly TownNpcs.Town BridgeEncampment = TownWith(0x2a6d,
+        new(NpcPrefix + "Saga", 81, 465, -1.76105f),
+        new(NpcPrefix + "Dealer", 69, 479, 0.375329f),
+        new(NpcPrefix + "Gambler", 56, 477, 0.786636f),
+        new(NpcPrefix + "Haggler", 54, 464, 1.34406f));
+    static readonly TownNpcs.Town SarnAct8 = TownWith(0x0334,
+        new(NpcPrefix + "Saga", 299, 337, -0.538213f),
+        new(NpcPrefix + "Dealer", 278, 301, -2.09553f),
+        new(NpcPrefix + "Haggler", 303, 329, -1.63585f),
+        new(NpcPrefix + "Gambler", 287, 306, -2.32274f));
+    static readonly TownNpcs.Town HighgateAct9 = TownWith(0x23f3,
+        new(NpcPrefix + "Gambler", 151, 289, 1.27707f),
+        new(NpcPrefix + "Haggler", 150, 280, 1.78818f),
+        new(NpcPrefix + "Dealer", 155, 272, 2.77044f),
+        new(NpcPrefix + "Saga", 149, 310, 1.30748f));
+    static readonly TownNpcs.Town OriathDocksAct10 = TownWith(0x95b0,
+        new(NpcPrefix + "Gambler", 595, 248, -3.03754f),
+        new(NpcPrefix + "Haggler", 607, 245, -2.74051f),
+        new(NpcPrefix + "Dealer", 612, 257, -1.33195f),
+        new(NpcPrefix + "Saga", 581, 250, -3.02933f));
+    static readonly TownNpcs.Town Oriath = TownWith(0xf580,
+        new(NpcPrefix + "Gambler", 195, 411, 1.00192f),
+        new(NpcPrefix + "Haggler", 185, 403, 0.877009f),
+        new(NpcPrefix + "Saga", 221, 443, 0.541871f),
+        new(NpcPrefix + "Dealer", 199, 426, 1.12193f));
+    static readonly TownNpcs.Town KaruiShores = TownWith(0xb4e7,
+        new(NpcPrefix + "Dealer", 203, 312, 1.52933f),
+        new(NpcPrefix + "Haggler", 207, 298, 2.59443f),
+        new(NpcPrefix + "Gambler", 219, 293, -2.47691f),
+        new(NpcPrefix + "Saga", 234, 306, -2.20988f));
+
+    static TownNpcs.Town TownWith(ushort area, params TownNpcs.Line[] lines)
+    {
+        var town = TownNpcs.Of(area)!;
+        return new(area, town.AreaId, town.Parts[0].Room, lines);
+    }
+
+    static IReadOnlyList<NpcCatalog.Placement> ExtraTownNpcs(Player player)
+    {
+        var town = player.Layout.Hash switch
+        {
+            0xb0fb => LioneyesAct6,
+            0x2a6d => BridgeEncampment,
+            0x0334 => SarnAct8,
+            0x23f3 => HighgateAct9,
+            0x95b0 => OriathDocksAct10,
+            0xf580 => Oriath,
+            0xb4e7 => KaruiShores,
+            _ => null,
+        };
+        return town is null ? [] : town.Placements(player.Seed, rooms: player.Layout.Level?.Rooms);
+    }
+
     sealed class HideoutState { public uint Locker; }
     sealed class VendorCleanup : IDisposable { public void Dispose() => ExpeditionVendor.ClearAll(); }
     readonly ConditionalWeakTable<GameArea, HideoutState> _hideouts = new();
@@ -21,6 +83,11 @@ public sealed class ExpeditionModule : IModule
         ExpeditionTables.LoadGameData();
         ExpeditionLogbooks.LoadData();
         ExpeditionLocker.LoadGameData();
+        ExpeditionVendor.LoadGameData();
+        ExpeditionLogbookRun.LoadData();
+        ExpeditionSubareas.LoadData();
+        ExpeditionLore.LoadData();
+        ExpeditionBosses.LoadData();
     }
 
     uint? HideoutLockerOf(Player player)
@@ -56,10 +123,24 @@ public sealed class ExpeditionModule : IModule
         var encounter = new ExpeditionEncounter();
         module.Lifetime.Own(encounter);
         module.Lifetime.Own(RegisterDeliriumPauseSource(encounter.IsActivePause));
+        // Keep death-only Expedition zombie skills (CGEExpeditionZombie 5722, GSExpeditionZombieOnDeath 12055) out of
+        // live monster/summon attack kits; their rigs lack SpellAreaOfEffect and death triggers handle them.
+        module.Lifetime.Own(MonsterKitHooks.AddEffectFilter((_, effect, _) => effect is not (5722 or 12055)));
+        encounter.ObstructedAreaBlasted += async ctx =>
+        {
+            await ExpeditionSubareas.OnDetonationBlast(ctx.Player, ctx.BlastCell.X, ctx.BlastCell.Y, ctx.BlastRadius);
+            await ExpeditionBosses.OnDetonationBlast(ctx.Player, ctx.BlastCell.X, ctx.BlastCell.Y, ctx.BlastRadius);
+        };
+        encounter.ExplosiveDetonated += async (player, x, y, radius) =>
+        {
+            await ExpeditionSubareas.OnDetonationBlast(player, x, y, radius);
+            await ExpeditionBosses.OnDetonationBlast(player, x, y, radius);
+        };
         string id = module.Manifest.Id;
         module.Lifetime.Own(GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) =>
             npc.Id.StartsWith("Metadata/NPC/League/Expedition/", StringComparison.Ordinal)
             || npc.Id.StartsWith("Metadata/Monsters/LeagueExpedition/NPC/", StringComparison.Ordinal)));
+        GameEvents.ExtraTownNpcs.Add(id, ExtraTownNpcs);
         GameEvents.MapOpening.Add(id, Opening);
         InstanceEvents.TerrainPluginStates.Add(id, PlanTerrain);
         GameEvents.AreaRuleset.Add(id, encounter.HeaderRuleset);
@@ -68,13 +149,8 @@ public sealed class ExpeditionModule : IModule
         GameEvents.AreaGenerated.Add(id, player => encounter.OnAreaGenerated(module.Log, player));
         GameEvents.PlayerEntered.Add(id, async player =>
         {
-            await ExpeditionLocker.SyncBalancesAsync(player);
+            await ExpeditionVendor.OnPlayerEnteredAsync(player);
             await encounter.OnPlayerEntered(module.Log, player);
-        });
-        GameEvents.PlayerLeaving.Add(id, (player, why) =>
-        {
-            ExpeditionVendor.Clear(player);
-            return encounter.OnPlayerLeaving(module.Log, player, why);
         });
         GameEvents.AreaTick.Add(id, encounter.TickFor);
         GameEvents.Kill.Add(id, encounter.OnKill);
@@ -82,6 +158,11 @@ public sealed class ExpeditionModule : IModule
         GameEvents.GroundItemPreparing.Add(id, ExpeditionLogbooks.Prepare);
         GameEvents.ChestsOpened.Add(id, encounter.OpenNear);
         GameEvents.Packet(InstanceRulesets.ActionId).Add(id, encounter.RulesetAction);
+
+        ExpeditionLogbookRun.Register(module);
+        ExpeditionSubareas.Register(module);
+        ExpeditionLore.Register(module);
+        ExpeditionBosses.Register(module);
 
         // Hideout Expedition Locker station (Metadata/MiscellaneousObjects/Expedition/ExpeditionStash_Hideout).
         GameEvents.HideoutReady.Add(id, async player =>
@@ -107,10 +188,14 @@ public sealed class ExpeditionModule : IModule
             return await encounter.OnUse(player, use, at);
         });
 
-        // Expedition Locker (row 69) & Expedition Map slot (row 41) inventory rules, quick-moves, and stash affinity.
+        // Expedition Locker (row 69), Map slot (row 41), & Rog Deal slot (row 42) inventory rules, quick-moves, and stash affinity.
         GameEvents.InventoryRefusal.Add(id, ExpeditionLocker.Refusal);
         GameEvents.InventoryPick.Add(id, (player, pick) => Task.FromResult(ExpeditionLocker.RefusedPick(module, player, pick)));
         GameEvents.InventoryPlace.Add(id, (player, place) => Task.FromResult(ExpeditionLocker.RefusedPlace(module, player, place)));
+        GameEvents.RowHoldsItems.Add(id, (player, row) =>
+            row == ExpeditionLocker.DealRow
+            || (row == ExpeditionLocker.LockerRow && player.ModuleWindow != ExpeditionLocker.LockerWindow)
+            || (row == ExpeditionLocker.MapMissionRow && player.ModuleWindow != ExpeditionLocker.MapWindow));
         GameEvents.LockerAffinityStore.Add(id, ExpeditionLocker.StoreFromAffinityAsync);
         GameEvents.Packet(InstanceItems.ExpeditionLockerMoveId).Add(id, (player, bytes) => ExpeditionLocker.HandleLockerMoveAsync(module, player, bytes));
         GameEvents.Packet(InstanceItems.ExpeditionMapMoveId).Add(id, (player, bytes) => ExpeditionLocker.HandleMapMoveAsync(module, player, bytes));
@@ -146,16 +231,24 @@ public sealed class ExpeditionModule : IModule
             }
         });
 
+        GameEvents.PlayerLeaving.Add(id, async (player, why) =>
+        {
+            await ExpeditionVendor.OnPlayerLeavingAsync(player);
+            await encounter.OnPlayerLeaving(module.Log, player, why);
+        });
+
         GameEvents.NpcDialogueClosing.Add(id, player =>
         {
             ExpeditionVendor.Clear(player);
             return Task.CompletedTask;
         });
 
-        // Expedition vendor purchase & refresh packets (handled only when an Expedition vendor window is open).
+        // Expedition vendor purchase, refresh (0x0171), Tujen haggle (0x0177), and Rog crafting deal (0x00da) packets.
         GameEvents.Packet(InstanceNpcs.BuyId).Add(id, ExpeditionVendor.HandleBuyAsync);
         GameEvents.Packet(InstanceNpcs.CtrlBuyId).Add(id, ExpeditionVendor.HandleCtrlBuyAsync);
-        GameEvents.Packet(InstanceItems.ExpeditionVendorRerollId).Add(id, ExpeditionVendor.HandleRerollPacketAsync);
+        GameEvents.Packet(InstanceItems.ExpeditionVendorRefreshId).Add(id, ExpeditionVendor.HandleRefreshPacketAsync);
+        GameEvents.Packet(InstanceExpedition.HaggleOfferId).Add(id, ExpeditionTujen.HandleHaggleOfferAsync);
+        GameEvents.Packet(InstanceExpedition.RogDealDecisionId).Add(id, ExpeditionRog.HandleDealDecisionAsync);
         GameEvents.Command(id, "expedition_refresh", "/expedition_refresh (refresh the open Expedition vendor's stock using 1 faction refresh currency)",
             async (player, _) =>
             {
@@ -171,8 +264,35 @@ public sealed class ExpeditionModule : IModule
             && ExpeditionTables.PluginId is not null && ExpeditionTables.RulesetRow is not null && ExpeditionLogbooks.Ready) request.HandledContent.Add("Expedition");
     }
 
-    public static IReadOnlyList<(ushort Plugin, byte[] State)>? PlanTerrain(AreaStatsRequest request) =>
-        ExpeditionTables.AreaId(request.Area) is { } area
-            && AllowsRandomLeagueEncounters(request.Area, area, request.Map)
-            ? ExpeditionEncounter.PluginStates(area, Random.Shared, request.AreaStats, request.HardMode) : null;
+    static bool NeedsExpeditionIntro(string? character)
+    {
+        if (string.IsNullOrEmpty(character)) return false;
+        try
+        {
+            var save = Saves.LoadCharacter(character);
+            if (save?.QuestFlags is not { } flags) return true;
+            return !flags.Contains("ExpeditionEncounterComplete");
+        }
+        catch { return false; }
+    }
+
+    public static IReadOnlyList<(ushort Plugin, byte[] State)>? PlanTerrain(AreaStatsRequest request)
+    {
+        // Logbook areas (WA 1810..1824, including RandomContentLogbook) emit their 0x086a Logbook plugin state
+        // exclusively via ExpeditionLogbookRun / AtlasAnomalies — never as a regular map encounter.
+        if (ExpeditionLogbookRun.IsLogbookAreaHash(request.Area))
+            return null;
+        if (request.Map?.ContentData is { } cd
+            && cd.TryGetValue(ExpeditionLogbookRun.ContentKeyLogbook, out string? flag) && flag == "1")
+            return null;
+        if (ExpeditionTables.AreaId(request.Area) is not { } area
+            || !AllowsRandomLeagueEncounters(request.Area, area, request.Map))
+            return null;
+        int? introFaction = request.Map is null && area is "2_6_2" or "2_6_4" && NeedsExpeditionIntro(request.Character)
+            ? 0 : null;
+        // The plugin state is part of the level cache key, so the roll must repeat for one area seed: derive it from the
+        // area's population seed (as Delirium and Incursion do) instead of Random.Shared.
+        var rollRng = new Random(AreaPopulation.PopulationSeed(request.Area, request.Seed) ^ 0x45787065);
+        return ExpeditionEncounter.PluginStates(area, rollRng, request.AreaStats, request.HardMode, introFaction);
+    }
 }

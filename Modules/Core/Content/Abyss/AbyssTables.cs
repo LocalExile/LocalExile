@@ -26,6 +26,12 @@ public static class AbyssTables
     public const string RewardChest = "Metadata/Chests/LeagueAbyss/FinalChestRareJewellery";
     public const string ChestParentType = "Metadata/Chests/Abyss/AbyssFinalChestTrove";
 
+    /// <summary>The family's Greater Trove: the captured jewellery one for the Pit family (Ulaman's, as the level 45
+    /// capture), the armour one for the Lightless family (Amanamu's; poewiki: his monsters bias armour) [ESTIMATE: no
+    /// capture shows a Lightless chest]. Both rows carry the same mods (39322, 39324).</summary>
+    public static string RewardChestFor(string family) =>
+        family == "Lightless" ? "Metadata/Chests/LeagueAbyss/FinalChestRareArmour" : RewardChest;
+
     /// <summary>The plinth's two properties, both carrying the pit's entity id [capture 1/1].</summary>
     public static readonly uint[] PitPropertyKeys = [0x40f0fc9c, 0x7700c879];
 
@@ -73,10 +79,12 @@ public static class AbyssTables
 
     /// <summary>The captures count 30 frames to the second; the encounter keeps its times in seconds: a piece closes a
     /// step every 16 frames, the wave's first monster comes 18 frames after the pit opens and the next every 4, the chest
-    /// is ready 91 frames after the wave [capture].</summary>
+    /// is ready 90 frames (3.000 s) after it appears [a 3.30 capture; the level 45 one counted 91], and its items come
+    /// 10 frames after the lid's 0x1bd, then one per frame [3.30 capture, 4 chests].</summary>
     public const double Frame = 1.0 / 30;
     public const double CloseStepSeconds = 16 * Frame, WaveFirstSeconds = 18 * Frame, WaveEverySeconds = 4 * Frame,
-        ChestReadySeconds = 91 * Frame;
+        ChestReadySeconds = 90 * Frame;
+    public const int ChestDropFrames = 10;
 
     /// <summary>Transitionable states [capture]: a crack is created open (8, with the 0x80 first-sight bit), closing
     /// 9 / 10 / 11; the pit is created closed (1), opens (2) and ends done (4); the chest is 2 once ready and 3 opened.</summary>
@@ -103,6 +111,13 @@ public static class AbyssTables
 
     /// <summary>The MinimapIcons row of AbyssChestActive (the pit's icon once the chest is there) [data], or -1.</summary>
     public static int ChestIconRow { get; private set; } = -1;
+
+    /// <summary>The wire ids (row + 1; 0: none) of the MinimapIcons rows AbyssPitActive / AbyssPitInactive /
+    /// AbyssCrackActive / AbyssCrackInactive [ESTIMATE: from the MinimapIcons row names; shown while the piece is open, and once it has closed].</summary>
+    public static ushort PitActiveIcon { get; private set; }
+    public static ushort PitInactiveIcon { get; private set; }
+    public static ushort CrackActiveIcon { get; private set; }
+    public static ushort CrackInactiveIcon { get; private set; }
 
     /// <summary>The reward chest's item quantity, in percent more [data: its Chests row's mods, the stat
     /// <c>chest_item_quantity_+%</c> = 300, which makes 4 of the 1 it would drop; the capture's chest dropped 4], and
@@ -133,6 +148,12 @@ public static class AbyssTables
         foreach (var r in ClientTables.TableOrEmpty("MiscAnimated"))
             if (r.TextOrNull("Id") is { Length: > 0 } name) rows.TryAdd(name, (uint)r.Index);
         animRows = rows;
+        ushort Wire(string id) => ClientTables.TableOrEmpty("MinimapIcons").FirstOrDefault(r => r.TextOrNull("Id") == id)
+            is { Table: not null } row ? (ushort)(row.Index + 1) : (ushort)0;
+        PitActiveIcon = Wire("AbyssPitActive");
+        PitInactiveIcon = Wire("AbyssPitInactive");
+        CrackActiveIcon = Wire("AbyssCrackActive");
+        CrackInactiveIcon = Wire("AbyssCrackInactive");
         ChestIconRow = ClientTables.TableOrEmpty("MinimapIcons").FirstOrDefault(r => r.TextOrNull("Id") == "AbyssChestActive")
             is { Table: not null } icon ? icon.Index : -1;
         LeagueRow = ClientTables.TableOrEmpty("CoreLeagues").FirstOrDefault(r => r.TextOrNull("Id") == "Abyss") is { Table: not null } league

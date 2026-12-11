@@ -41,9 +41,9 @@ public static partial class Game
     {
         readonly List<FrostWall> frostWalls = [];
 
-        internal void ReleaseFrostWall(uint actor, int effect, IReadOnlyDictionary<uint, int> own,
-            IReadOnlyDictionary<uint, int> caster, (int X, int Y) from, (int X, int Y) aim,
-            Func<bool> current, Action<FrostWallContact> damage)
+        readonly record struct FrostWallPattern(int Length, long Interval, double Seconds, int DamagePerWall);
+
+        FrostWallPattern? CaptureFrostWall(int effect, IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster)
         {
             int length = own.GetValueOrDefault(Stat.WallMaximumLength);
             long interval = ProjectileRuntime.Time(own.GetValueOrDefault(Stat.WallExpandDelayMs) / 1000d);
@@ -51,7 +51,23 @@ public static partial class Game
                 caster.GetValueOrDefault, own.GetValueOrDefault, DurationKinds(Player, effect));
             seconds *= Math.Max(0, 1 + (caster.GetValueOrDefault(Stat.FrostWallDurationPlusPct)
                 + own.GetValueOrDefault(Stat.FrostWallDurationPlusPct)) / 100d);
-            if (length <= 0 || seconds <= 0) return;
+            return length > 0 && seconds > 0
+                ? new(length, interval, seconds, own.GetValueOrDefault(Stat.FrostWallDamagePlusPctFinalPerActiveWall))
+                : null;
+        }
+
+        internal void ReleaseFrostWall(uint actor, int effect, IReadOnlyDictionary<uint, int> own,
+            IReadOnlyDictionary<uint, int> caster, (int X, int Y) from, (int X, int Y) aim,
+            Func<bool> current, Action<FrostWallContact> damage)
+        {
+            if (CaptureFrostWall(effect, own, caster) is { } pattern)
+                ReleaseFrostWall(actor, pattern, from, aim, current, damage);
+        }
+
+        long ReleaseFrostWall(uint actor, FrostWallPattern pattern, (int X, int Y) from, (int X, int Y) aim,
+            Func<bool> current, Action<FrostWallContact> damage)
+        {
+            var (length, interval, seconds, perWall) = pattern;
 
             var centre = Vector(Player.Layout.WalkableFor(aim.X, aim.Y, 0) ? aim : Player.Layout.Near(aim));
             var normal = (Vector(aim) - Vector(from)).Unit;
@@ -72,7 +88,6 @@ public static partial class Game
             }
 
             var struck = new HashSet<uint>();
-            int perWall = own.GetValueOrDefault(Stat.FrostWallDamagePlusPctFinalPerActiveWall);
             double more = 1 + perWall * .01 * frostWalls.Count(active => !ReferenceEquals(active, wall)
                 && active.Actor == actor && active.Sections.Count > 0 && active.End > Runtime.Now);
             long started = Runtime.Now;
@@ -86,6 +101,7 @@ public static partial class Game
                     Runtime.Schedule(due, () => PlaceSection(point));
             }
             Runtime.Schedule(wall.End, () => EndFrostWall(wall));
+            return wall.End;
 
             void PlaceSection(ProjectileVector point)
             {
@@ -130,6 +146,93 @@ public static partial class Game
             }
         }
 
+        /// <summary>Spawns a ring of temporary Frost Wall segments around <paramref name="centre"/> (e.g. Vaal Glacial
+        /// Hammer's crystalline cage), reusing the same area blockers, projectile surfaces and expiry cleanup.</summary>
+        internal void ReleaseFrostWallRing(uint actor, (int X, int Y) centre, double radius, double seconds,
+            byte team, Func<bool> current)
+        {
+            if (seconds <= 0 || radius < FrostWallBlocker + 4 || !Active || !current()) return;
+            double ringRadius = Math.Clamp(radius, 11, 22);
+            int count = Math.Clamp((int)Math.Round(Math.Tau * ringRadius / FrostWallSectionWidth), 8, 18);
+            double halfChord = Math.Max(2.0, Math.PI * ringRadius / count);
+            var area = Player.Area;
+            var wall = new FrostWall(area, actor, Runtime.Now + ProjectileRuntime.Time(seconds));
+            var areaWalls = FrostWallsByArea.GetOrCreateValue(area);
+            frostWalls.Add(wall);
+            lock (areaWalls)
+            {
+                areaWalls.Add(wall);
+                foreach (var viewer in Player.Frames.Players()) wall.Attach(viewer);
+                wall.Attach(Player);
+            }
+
+            var playersNow = AreaPlayers(Player).Select(p => p.Walk.Position(AreaTime(p))).ToArray();
+            var placed = new HashSet<(int X, int Y)>();
+            for (int i = 0; i < count; i++)
+            {
+                double angle = i * (Math.Tau / count);
+                double nx = Math.Cos(angle), ny = Math.Sin(angle);
+                var point = new ProjectileVector(centre.X + nx * ringRadius, centre.Y + ny * ringRadius);
+                var at = (X: (int)Math.Round(point.X), Y: (int)Math.Round(point.Y));
+                if (!placed.Add(at) || !Player.Layout.WalkableFor(at.X, at.Y, 0) || Player.Barrier.Contains(at)) continue;
+                // Keep wall segments from spawning directly on top of a player and pinning them inside a blocker cell.
+                if (playersNow.Any(p => Math.Abs(p.X - at.X) <= FrostWallBlocker + 1 && Math.Abs(p.Y - at.Y) <= FrostWallBlocker + 1)) continue;
+                uint id = Player.TakeObjectId();
+                var along = new ProjectileVector(-ny, nx);
+                float rotation = (float)Math.Atan2(ny, nx);
+                var half = along * halfChord;
+                var surface = new ProjectileInteraction(id, ProjectileInteractionKind.Solid, point - half, point + half)
+                {
+                    Team = team, StartsAt = Runtime.Now, EndsAt = wall.End,
+                };
+                var surfaces = ProjectileSurfaces.GetOrCreateValue(area);
+                lock (surfaces) surfaces.Add(surface);
+                lock (areaWalls)
+                {
+                    wall.Sections.Add((at, surface));
+                    foreach (var viewer in wall.Viewers)
+                        if (!viewer.Closed && !viewer.LeavingArea && ReferenceEquals(viewer.Area, area))
+                            viewer.SetObjectBlocker(id, at.X, at.Y, FrostWallBlocker, actorOrChest: false);
+                }
+
+                Player.TrackProjectileObject(id);
+                Create(id, () => wall.Ended ? null : InstanceEntities.CreateObject(id,
+                    InstanceEntities.ObjectTypeHash(FrostWallType), TemporaryWallBlob(at.X, at.Y, rotation, blocking: true)),
+                    wake: true, log: "Vaal Glacial Hammer ice wall section");
+            }
+            if (wall.Sections.Count == 0) EndFrostWall(wall);
+            else Runtime.Schedule(wall.End, () => EndFrostWall(wall));
+        }
+
+        void SuspendFrostWall((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem spell,
+            (int X, int Y) from, (int X, int Y) aim, IReadOnlyList<(int X, int Y)> extraAreas, FrostWallPattern pattern,
+            SacrificeUse sacrifice, double hitAndAilmentMore)
+        {
+            if (SuspendInTimeSourceFor(gem.Effect, spell) is not { } suspension
+                || CaptureSuspendedAreaSpell(gem.Id, spell, area: true, addedChaos: 0) is not { } snapshot)
+                return;
+            QueueSuspendedMirage(suspension, gem.Effect, gem.Level, spell.Stats, from, aim, (id, body) =>
+            {
+                bool Current() => Active && Player.PlayerLife > 0
+                    && ReferenceEquals(Player.Area.Monsters.GetValueOrDefault(id), body);
+                // Retain the life sacrifice already paid by the owner's hit, without charging for the replay.
+                var saved = snapshot with
+                {
+                    Actor = id,
+                    Origin = from,
+                    HitInputs = WithSuspendedChaos(snapshot.HitInputs, sacrifice.CapturedAddedChaos),
+                };
+                var critical = new SkillCriticalRoll(saved.CriticalExtraRolls);
+                long end = Runtime.Now;
+                foreach (var centre in extraAreas.Prepend(aim))
+                    end = Math.Max(end, ReleaseFrostWall(id, pattern, from, centre, Current, contact =>
+                        ReplayDelayedMirageHit(gem, saved, contact.At, contact.Radius, critical, Current,
+                            1, hitAndAilmentMore * contact.More * suspension.More,
+                            targetFilter: contact.Covers, onDirectHit: contact.Hit)));
+                return Task.FromResult(end);
+            });
+        }
+
         static void PushFromFrostWall(Player player, SpawnedMonster monster, ProjectileVector section,
             ProjectileVector normal, double now)
         {
@@ -144,7 +247,7 @@ public static partial class Game
                 var cell = (X: (int)Math.Round(to.X), Y: (int)Math.Round(to.Y));
                 if (!player.Layout.WalkableFor(cell.X, cell.Y, body) || player.Barrier.Contains(cell)
                     || ClientPathfinder.ObjectBlocks(player.StationaryBlockers, cell.X, cell.Y, body + 1, reach + 4)) continue;
-                KnockbackCommitLocked(monster, cell, now);
+                KnockbackCommitLocked(monster, cell, now, player.Area);
                 return;
             }
         }

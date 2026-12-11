@@ -54,9 +54,14 @@ public static class BossMods
     /// two below rather than the id alone.</summary>
     const uint KnockbackImmuneStat = Stat.CannotBeKnockedBack;
 
+    /// <summary>A stun cannot land while one runs (<c>StunRepeatImmunityMapBossSuper</c>: the Atlas Memory Incarnations):
+    /// without it a later stun extends the running recovery.</summary>
+    const uint StunWhileStunnedImmuneStat = Stat.CannotBeStunnedWhileStunned;
+
     /// <summary>What a monster's own rows say about it: the mod ids, whether the mods' stats say nothing may shove it,
     /// the repeat-stun immunity they give, and the floor they put under its action speed (0 when the rows state none).</summary>
-    public sealed record Row(HashSet<string> Mods, int StunImmunityMs, int SlowFloorPct = 0, bool NoKnockback = false);
+    public sealed record Row(HashSet<string> Mods, int StunImmunityMs, int SlowFloorPct = 0, bool NoKnockback = false,
+        bool NoStunWhileStunned = false);
 
     static Dictionary<string, Row> Rows = default!;
 
@@ -75,6 +80,17 @@ public static class BossMods
     /// null when the row does not, and the caller falls back to the wiki's rule for uniques.</summary>
     public static int? StunImmunityMilliseconds(MonsterCatalog.Variety? variety) =>
         variety is not null && Rows.GetValueOrDefault(variety.Id) is { StunImmunityMs: > 0 } row ? row.StunImmunityMs : null;
+
+    /// <summary>Whether a stun cannot land while the monster is still recovering from one (its row's
+    /// <c>cannot_be_stunned_while_stunned</c>).</summary>
+    public static bool NoStunWhileStunned(MonsterCatalog.Variety? variety) =>
+        variety is not null && Rows.GetValueOrDefault(variety.Id) is { NoStunWhileStunned: true };
+
+    /// <summary>The floor the monster's own row puts under its action speed (<c>CannotBeSlowedBelowValueBosses</c>, -50% →
+    /// .5), or null when its row states none.</summary>
+    public static double? ActionFloor(MonsterCatalog.Variety? variety) =>
+        variety is not null && Rows.GetValueOrDefault(variety.Id) is { SlowFloorPct: < 0 } row
+            ? Math.Max(.01, 1 + row.SlowFloorPct / 100d) : null;
 
     /// <summary>Whether the monster's death gives no items and no experience.</summary>
     public static bool NoRewards(MonsterCatalog.Variety? variety) => Has(variety, NoDropsOrExperience);
@@ -141,14 +157,14 @@ public static class BossMods
     {
         int statCount = stats?.Count ?? 0;
         // Only inspect the ~hundreds of Mods rows actually referenced by MonsterVarieties instead of all 35k+ rows.
-        var modInfo = new Dictionary<int, (string Id, int StunMs, int SlowFloor, bool NoKnockback)>();
-        (string Id, int StunMs, int SlowFloor, bool NoKnockback) ReadMod(int row)
+        var modInfo = new Dictionary<int, (string Id, int StunMs, int SlowFloor, bool NoKnockback, bool NoRestun)>();
+        (string Id, int StunMs, int SlowFloor, bool NoKnockback, bool NoRestun) ReadMod(int row)
         {
             if (modInfo.TryGetValue(row, out var cached)) return cached;
             var mod = mods[row];
             string id = mod.TextOrNull("Id") ?? "";
             int stunMs = 0, slowFloor = 0;
-            bool noKnockback = false;
+            bool noKnockback = false, noRestun = false;
             if (id.Length > 0 && statCount > 0)
             {
                 for (int slot = 0; slot < StatsKeyColumns.Length; slot++)
@@ -168,9 +184,11 @@ public static class BossMods
                     // A flag stat: the rows that carry it state 1 in both bounds.
                     else if (statId == KnockbackImmuneStat && (mod.IntOrNull(StatMaxColumns[slot]) ?? 0) > 0)
                         noKnockback = true;
+                    else if (statId == StunWhileStunnedImmuneStat && (mod.IntOrNull(StatMaxColumns[slot]) ?? 0) > 0)
+                        noRestun = true;
                 }
             }
-            return modInfo[row] = (id, stunMs, slowFloor, noKnockback);
+            return modInfo[row] = (id, stunMs, slowFloor, noKnockback, noRestun);
         }
         var result = new Dictionary<string, Row>(StringComparer.Ordinal);
         int modCount = mods.Count;
@@ -181,7 +199,7 @@ public static class BossMods
             HashSet<string>? own = null;
             int stunMs = 0;
             int slowFloor = 0;
-            bool noKnockback = false;
+            bool noKnockback = false, noRestun = false;
             for (int c = 0; c < VarietyModColumns.Length; c++)
                 foreach (int row in variety.Ints(VarietyModColumns[c]))
                 {
@@ -192,8 +210,9 @@ public static class BossMods
                     if (info.StunMs > stunMs) stunMs = info.StunMs;
                     if (info.SlowFloor < slowFloor) slowFloor = info.SlowFloor;
                     noKnockback |= info.NoKnockback;
+                    noRestun |= info.NoRestun;
                 }
-            if (own is not null) result[id] = new Row(own, stunMs, slowFloor, noKnockback);
+            if (own is not null) result[id] = new Row(own, stunMs, slowFloor, noKnockback, noRestun);
         }
         return result;
     }

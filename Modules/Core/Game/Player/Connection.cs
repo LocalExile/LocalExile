@@ -39,13 +39,15 @@ public static partial class Game
     public static async Task SetPaused(Player player, bool pause)
     {
         ushort here = player.Layout.Hash;
-        if (pause && (WaypointCatalog.Areas.Find(here) is { IsTown: true } || HideoutCatalog.Hideouts.Any(h => h.AreaHash16 == here)))
+        if (pause && (WaypointCatalog.Areas.IsTown(here) || HideoutCatalog.Hideouts.Any(h => h.AreaHash16 == here)))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x01d4 pause: in a town or hideout, not paused");
             return;
         }
-        // The clock is the instance's (InstanceWorld): with another player in it, it goes on.
-        if (pause && player.Instance.Presence.PlayersExcept(player.Id).Any(p => p is { Closed: false }))
+        // The clock is the instance's (InstanceWorld): with another player in it, it goes on. A member whose area change
+        // is in flight is not in the presence list, but its monsters and the instance are still stepping.
+        if (pause && (player.Instance.Presence.PlayersExcept(player.Id).Any(p => p is { Closed: false })
+            || player.Instance.Presence.TransferInFlight(player.Id)))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x01d4 pause: another player is in the instance, not paused");
             return;
@@ -130,7 +132,14 @@ public static partial class Game
                 if (paused) world.Clock.Stop(); else world.Clock.Start();
             }
         }
-        foreach (var peer in peers.Where(p => p.HasClient && p.Connection.PlayerSent))
-            await SendPausedWorldPacket(peer, InstancePause.State(paused), $"module clock hold {owner}: {(paused ? "paused" : "resumed")}");
+        string label = $"module clock hold {owner}: {(paused ? "paused" : "resumed")}";
+        await Task.WhenAll(peers.Where(p => p.HasClient && p.Connection.PlayerSent)
+            .Select(peer => Send(peer, InstancePause.State(paused), label)));
+
+        static async Task Send(Player peer, byte[] packet, string why)
+        {
+            try { await SendPausedWorldPacket(peer, packet, why); }
+            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
+        }
     }
 }

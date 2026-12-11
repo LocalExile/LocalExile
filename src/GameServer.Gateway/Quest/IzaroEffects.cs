@@ -51,7 +51,7 @@ public static partial class IzaroEffects
         return sum;
     }
 
-    [GeneratedRegex("^(?<m>[A-Za-z]+?)(?<t>Normal|Cruel|Merciless|Endgame)_(?<e>Fire|Cold|Lightning)(?<r>2)?$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex("^(?<m>[A-Za-z]+?)(?<t>Normal|Cruel|Merciless|Endgame)_(?<e>Fire|Cold|Lightning|Vulnerability|TempChains|EleWeakness)(?<r>2)?$", RegexOptions.IgnoreCase)]
     private static partial Regex IdPattern();
 
     // The rows of every tier: PortalSummon<n>_<element>, ChronoStatues<n>_<1 fire, 2 cold, 3 lightning> (their varieties'
@@ -89,7 +89,7 @@ public static partial class IzaroEffects
                 var m = untiered.Success ? untiered : IdPattern().Match(id);
                 if (!m.Success) continue;
                 bool buffed = !r.IsNull("Buff_BuffDefinitionsKey");
-                if (!buffed && !untiered.Success) continue;
+                if (!buffed && !untiered.Success && !id.StartsWith("PowerPylons", StringComparison.Ordinal)) continue;
                 int buff = buffed ? r.Int("Buff_BuffDefinitionsKey") : 0;
                 var map = new Dictionary<uint, int>();
                 if (buffed)
@@ -102,7 +102,7 @@ public static partial class IzaroEffects
                 string variety = r.IntOrNull("MonsterVarietiesKey") is int v
                     && v < varietyRows.Count ? varietyRows[v].Text("Id") ?? "" : "";
                 int element = untiered.Success ? UntieredElement(m.Groups["e"].Value)
-                    : m.Groups["e"].Value.ToLowerInvariant() switch { "fire" => 0, "cold" => 1, _ => 2 };
+                    : m.Groups["e"].Value.ToLowerInvariant() switch { "fire" or "vulnerability" => 0, "cold" or "tempchains" => 1, _ => 2 };
                 all.Add(untiered.Success
                     ? new Effect(id, UntieredMechanic(m.Groups["m"].Value), 0, element, m.Groups["n"].Value == "2", variety, type, (ushort)buff, map)
                     : new Effect(id, m.Groups["m"].Value, m.Groups["t"].Value.ToLowerInvariant() switch { "normal" => 1, "cruel" => 2, "merciless" => 3, _ => 4 },

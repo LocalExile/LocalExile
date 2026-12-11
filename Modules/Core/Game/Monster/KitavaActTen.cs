@@ -55,7 +55,16 @@ static partial class KitavaActTen
             lock (c.Connection.ShownTransitions) shown = c.Connection.ShownTransitions.Remove(objectId);
             if (shown)
             {
-                await SendWorldRemoval(c, objectId, "Kitava portal now leads to Oriath Docks");
+                await Private(c, async () =>
+                {
+                    // Hide the minimap icon (0x02bc MinimapIcon 0x06) before the removal so a sticky icon is erased cleanly
+                    // instead of detached and pinned on the minimap.
+                    string? type = c.Layout.AreaTransitions.FirstOrDefault(t => t.Id == objectId).Transition?.Type;
+                    int miIdx = type is null ? -1 : QuestObjectTypes.Find(type)?.Components.ToList().IndexOf("MinimapIcon") ?? -1;
+                    if (miIdx >= 0)
+                        await SendWorldRecord(c, objectId, InstanceEntities.HideMinimapIcon(objectId, (byte)miIdx), null);
+                    await SendWorldRemoval(c, objectId, "Kitava portal now leads to Oriath Docks");
+                });
             }
         }
         if (changed.Count > 0)
@@ -156,17 +165,17 @@ static partial class KitavaActTen
         {
             players.RemoveAll(p => p.Closed || p.LeavingArea);
             if (!players.Contains(c)) players.Add(c);
-            if (bound.Add(c) && Awake(c))
+            if (Awake(c) && bound.Add(c))
             {
                 if (SkillsFor(c, body.Variety!, body.Level) is { } skills)
-                { await SendWorldRecord(c, id, InstanceEntities.PlayerSkillsChange(id, skills, []), "[Kitava A10] native skill roster"); }
+                { await Private(c, () => SendWorldRecord(c, id, InstanceEntities.PlayerSkillsChange(id, skills, []), "[Kitava A10] native skill roster")); }
                 foreach (uint ally in new[] { sinId, innocenceId }.Where(ally => ally != 0))
                 {
                     KeepAllyVisible(c, ally);
                     if (MonsterShown(c, ally) && c.Area.Monsters.TryGetValue(ally, out var m)
                         && m.Variety!.ComponentsOrBase.ToList().IndexOf("Transitionable") is int component and >= 0)
-                    { await SendWorldRecord(c, ally,
-                        InstanceEntities.TransitionableUpdate(ally, (byte)component, 2), null); }
+                    { await Private(c, () => SendWorldRecord(c, ally,
+                        InstanceEntities.TransitionableUpdate(ally, (byte)component, 2), null)); }
                 }
                 if (stage == 10) RegisterSin(c);
             }
@@ -239,7 +248,19 @@ static partial class KitavaActTen
         {
             if (stopped || !CurrentGameWork || c.Paused) return;
             await CombatMaintenance(c, now);
-            if (stage == 10) { foreach (var p in Present) RegisterSin(p); return; }
+            if (stage == 10)
+            {
+                // A player who joins after the kill still needs the flag and the transitions it shows: without them the
+                // Oriath Docks exit is refused and Sin's portal stays hidden for them.
+                foreach (var p in Present)
+                {
+                    RegisterSin(p);
+                    if (p.Character.HasQuestFlag(Quests.EndGameAvailable)) continue;
+                    await SetQuestFlags(p, [Quests.EndGameAvailable]);
+                    await UpdateShownTransitions(p, "Kitava defeated");
+                }
+                return;
+            }
             var target = Present.FirstOrDefault(p => p.PlayerLife > 0 && !p.Paused && Awake(p) && Distance(p.Walk.Position(now), heartAt) < 170);
             if (target is null) return;
             if (!initialized)
@@ -364,8 +385,9 @@ static partial class KitavaActTen
                 await RemoveHeart(c);
                 // Broadcast Sin's dialogue object transformation ONCE for the whole instance.
                 await ReadySin(c);
-                // Dead in-arena party members also earn EndGameAvailable.
-                foreach (var p in Present.Where(p => Distance(p.Walk.Position(now), heartAt) < 180).ToArray())
+                // Every player still in the instance earns EndGameAvailable, wherever they stand: the Oriath Docks exit is
+                // gated on it and a distant or dead party member was left without it.
+                foreach (var p in Present.ToArray())
                 {
                     await Leaving(p);
                     await SetQuestFlags(p, [Quests.EndGameAvailable]);

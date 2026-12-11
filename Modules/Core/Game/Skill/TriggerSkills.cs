@@ -21,6 +21,8 @@ public static partial class Game
     }
     enum IncomingTriggerKind { DamageTaken, Stunned, WardBreak }
 
+    const string DamageTakenTriggerSupport = "SupportCastWhenDamageTaken";
+
     static readonly Store<Player, DamageTakenTriggers> DamageTriggers = new();
     static readonly Store<Player, DamageTakenTriggers> StunTriggers = new();
     static readonly Store<Player, DamageTakenTriggers> WardBreakTriggers = new();
@@ -50,137 +52,108 @@ public static partial class Game
             IncomingTriggerKind.Stunned => SupportHas(s, Stat.CastOnStunnedPct),
             IncomingTriggerKind.WardBreak => s.Effect.Id == "SupportCastOnWardBreak"
                 || (!gem.Granted && SupportHas(s, Stat.TriggerOnWardBreakPctChance)),
-            _ => s.Effect.Id == "SupportCastWhenDamageTaken",
+            _ => s.Effect.Id == DamageTakenTriggerSupport,
         });
 
-    public static string? TriggerOnlyReason(SupportedGem gem)
+    // ActiveSkillType row indices from client.db (ActiveSkillType.dat).
+    const int ActiveSkillTypeTriggerable = 31;
+    const int ActiveSkillTypeTriggered = 36;
+    const int ActiveSkillTypeChannel = 47;
+    const int ActiveSkillTypeInbuiltTrigger = 49;
+    const int ActiveSkillTypeDisallowTriggerSupports = 122;
+
+    /// <summary>Whether client.db tags this GrantedEffect's active skill with Triggered (36) or InbuiltTrigger (49).</summary>
+    internal static bool HasInbuiltTriggerType(int effect) =>
+        effect >= 0 && Supports.Of(effect) is { } skill
+            && (skill.Types.Contains(ActiveSkillTypeTriggered) || skill.Types.Contains(ActiveSkillTypeInbuiltTrigger));
+
+    /// <summary>Whether client.db allows this skill to be triggered by a trigger support (Triggerable=31, not DisallowTriggerSupports=122).</summary>
+    internal static bool IsTriggerableByData(int effect) =>
+        effect >= 0 && Supports.Of(effect) is { } skill
+            && skill.Types.Contains(ActiveSkillTypeTriggerable)
+            && !skill.Types.Contains(ActiveSkillTypeDisallowTriggerSupports);
+
+    public static string? TriggerOnlyReason(SupportedGem gem) => TriggerOnlyReason(null, gem);
+
+    public static string? TriggerOnlyReason(Player? player, SupportedGem gem)
     {
-        if (gem.WornGrant is { EffectId: JunBloodRageEffect })
-            return "the granting item triggers Blood Rage when you kill an enemy";
-        if (gem.WornGrant is { EffectId: JorrhastAnimateWeaponEffect })
-            return "the granting item triggers Animate Weapon when you kill an enemy";
-        if (gem.WornGrant is { } judgement && IsJudgementPayload(judgement.EffectId))
-            return "this spell is triggered by Queen's Demand";
+        // Specific reasons for active trigger supports and item rules whose wording is surfaced to players and tests.
         if ((gem.Granted && gem.Stats.GetValueOrDefault(Stat.TriggerOnWardBreakPctChance) > 0)
             || gem.Supports.Any(s => SupportHas(s, Stat.TriggerOnWardBreakPctChance)))
             return "this spell can only trigger when Ward breaks";
-        if (gem.Granted && gem.Stats.GetValueOrDefault(Stat.CastOnElementalSpellUsePct) > 0)
-            return "this spell can only trigger when you cast an elemental spell";
-        if (gem.Stats.GetValueOrDefault(Stat.SpellslingerTriggerOnWandAttackPct) > 0)
-            return "this spell can only trigger when Spellslinger fires it";
-        if (CooldownTriggerSupport(gem) is { } timed)
-            return timed.Effect.Id == AutoexertionSupport
-                ? "this warcry can only be triggered by Autoexertion" : "this spell can only be triggered by Automation";
-        if (ItemEffectRules.Enabled && gem.WornGrant is { } grant && ItemEffectRules.MarkFamily(grant.EffectId) is not null)
-            return "this mark is triggered by the granting item";
-        if (gem.WornGrant is { EffectId: GuardianWeaponEffect })
-            return "Animate Guardian's Weapon triggers from a qualifying minion kill";
-        if (GolemStat(gem.Stats, Stat.CastOnLoseCatsStealth) != 0)
-            return "this skill can only trigger when Cat's Stealth is lost";
-        if (gem.Supports.Any(s => s.Effect.Id == "SupportCastWhenDamageTaken"))
+        if (gem.Supports.Any(s => s.Effect.Id == DamageTakenTriggerSupport))
             return "this skill can only trigger when damage is taken";
         if (gem.Supports.Any(s => SupportHas(s, Stat.CastOnStunnedPct)))
             return "this skill can only trigger when stunned";
         if (gem.Supports.Any(s => SupportHas(s, Stat.CastOnDeathPct)))
             return "this skill can only trigger when you die";
+        if (GolemStat(gem.Stats, Stat.CastSpellOnLinkedMeleeKill) != 0)
+            return "this skill can only trigger on a linked melee attack's kill";
+        if (GolemStat(gem.Stats, Stat.UniqueCosprisMaliceColdSpellsTriggered) != 0)
+            return "this skill can only trigger on a melee critical strike with the item it is socketed in";
+        if (CooldownTriggerSupport(gem) is { } timed)
+            return timed.Effect.Id == AutoexertionSupport
+                ? "this warcry can only be triggered by Autoexertion" : "this spell can only be triggered by Automation";
+        if (ItemEffectRules.Enabled && gem.WornGrant is { } grant && ItemEffectRules.MarkFamily(grant.EffectId) is not null)
+            return "this mark is triggered by the granting item";
+        if (EffectRules.Enabled && gem.WornGrant is { } worn && EffectRules.CarrierRuleFor(player, SkillCarrier, key => GolemStat(gem.Stats, key), worn.EffectId))
+            return "this skill is triggered by its item";
+        var itemRules = ItemEffectRules.Enabled ? (player is not null ? ItemEffectRules.For(player) : ItemEffectRules.Current) : null;
+        if (itemRules is not null && gem.Supports.Any(s => s.Effect.Added.Contains(ActiveSkillTypeTriggered)
+            && itemRules.TriggersOnBlock(s.Stats)))
+            return "this socketed spell triggers when you block";
+
+        // Data-driven trigger eligibility from client.db (ActiveSkillTypes Triggered=36 / InbuiltTrigger=49,
+        // support AddedActiveSkillTypes Triggered=36, and spell_uncastable_if_triggerable / attack_unusable_if_triggerable).
+        if (HasInbuiltTriggerType(gem.Effect))
+            return "this skill triggers automatically; manual use is unavailable";
+        if (GolemStat(gem.Stats, Stat.SpellUncastableIfTriggerable) != 0
+            || GolemStat(gem.Stats, Stat.AttackUnusableIfTriggerable) != 0
+            || gem.Supports.Any(s => s.Effect.Added.Contains(ActiveSkillTypeTriggered)))
+            return "this skill can only be triggered; manual use is unavailable";
+
+        // Remaining item/unique grants whose client.db ActiveSkill row is shared with a manually-cast skill.
+        if (gem.WornGrant is { } wornGrant)
+        {
+            if (wornGrant.EffectId == JunBloodRageEffect)
+                return "the granting item triggers Blood Rage when you kill an enemy";
+            if (wornGrant.EffectId == JorrhastAnimateWeaponEffect)
+                return "the granting item triggers Animate Weapon when you kill an enemy";
+            if (IsJudgementPayload(wornGrant.EffectId))
+                return "this spell is triggered by Queen's Demand";
+            if (IsMoonbenderWarp(wornGrant))
+                return "Lightning Warp can only trigger on a hit with the granting weapon";
+            if (IsConsecrateGrant(wornGrant))
+                return "Consecrate triggers on a critical hit against an enemy";
+            if (IsQueensHungerOffering(wornGrant))
+                return "this offering is triggered by The Queen's Hunger";
+        }
+        if (gem.Granted && gem.Stats.GetValueOrDefault(Stat.CastOnElementalSpellUsePct) > 0)
+            return "this spell can only trigger when you cast an elemental spell";
+        if (GolemStat(gem.Stats, Stat.CastOnLoseCatsStealth) != 0)
+            return "this skill can only trigger when Cat's Stealth is lost";
+        if (gem.Stats.GetValueOrDefault(Stat.SpellslingerTriggerOnWandAttackPct) > 0)
+            return "this spell can only trigger when Spellslinger fires it";
         if (gem.Stats.GetValueOrDefault(Stat.SupportManaforgedArrowsManaCostPctThreshold) > 0)
             return "this skill can only trigger after spending Mana on another bow attack";
         if (GolemStat(gem.Stats, Stat.CastSpellOnLinkedAttackCrit) != 0)
             return "this skill can only trigger on a linked attack critical strike";
-        if (GolemStat(gem.Stats, Stat.CastSpellOnLinkedMeleeKill) != 0)
-            return "this skill can only trigger on a linked melee attack's kill";
         if (GolemStat(gem.Stats, Stat.TriggerOnTriggerLinkTargetHit) != 0)
             return "this skill can only trigger on an Intuitive Link target's hit";
         if (GolemStat(gem.Stats, Stat.CastSpellWhileLinkedSkillChannelling) != 0)
             return "this skill can only trigger while a linked skill is channelled";
         if (gem.Stats.GetValueOrDefault(CrucibleChannelSpell) != 0)
             return "this spell triggers when you channel Blade Flurry or Charged Dash";
-        if (GolemStat(gem.Stats, Stat.UniqueCosprisMaliceColdSpellsTriggered) != 0)
-            return "this skill can only trigger on a melee critical strike with the item it is socketed in";
         if (GolemStat(gem.Stats, Stat.UniqueSocketedWarcryTriggered) != 0)
             return "this warcry can only trigger when you lose an Endurance Charge";
         if (FocusTriggerSupport(gem) is not null)
             return "this spell can only trigger when you Focus";
         if (IsSocketedFlameDashPayload(gem))
             return "this Flame Dash triggers on use of a skill socketed in its weapon";
-        if (gem.WornGrant is { } weaponGrant && IsMoonbenderWarp(weaponGrant))
-            return "Lightning Warp can only trigger on a hit with the granting weapon";
-        if (BowKillSupport(gem) is not null)
-            return "this skill can only trigger on a kill with the bow it is socketed in";
-        if (IsKitavaSpell(gem))
-            return "this skill can only trigger when an upfront skill cost meets the helmet's threshold";
         if (SocketedKillSupport(gem) is not null)
             return "this skill can only trigger on a kill";
-        if (PoetsPenSupport(gem) is not null)
-            return "this spell can only trigger on an attack with its weapon";
-        if (AsenathSupport(gem) is not null)
-            return "this spell can only trigger on a bow attack";
-        if (MaloneySupport(gem) is not null)
-            return "this bow skill can only be triggered by the quiver";
-        if (GolemStat(gem.Stats, Stat.UniqueMjolnerLightningSpellsTriggered) != 0)
-            return "this skill can only trigger on a hit with the item it is socketed in";
         if (gem.Stats.GetValueOrDefault(Stat.SpellIsTriggeredOnHit) != 0)
-        {
-            if (gem.Supports.Any(s => s.Effect.Id == SocketedFireOnHitSupport))
-                return "this spell can only trigger on a hit with the weapon it is socketed in";
-            if (gem.Supports.Any(s => s.Effect.Id == UnarmedMeleeCriticalSupport))
-                return "this spell can only trigger on an unarmed melee critical strike";
-        }
-        if (GolemStat(gem.Stats, Stat.SkillTriggeredBySnipe) != 0)
-            return "this skill can only be triggered by Snipe";
-        if (GolemStat(gem.Stats, Stat.TriggeredByFissureSupport) != 0)
-            return "Fissure triggers on a supported slam's ground impact";
-        if (GolemStat(gem.Stats, Stat.TriggeredByCrystalfallSupport) != 0)
-            return "Falling Crystal triggers on a supported slam hit";
-        if (GolemStat(gem.Stats, Stat.TriggeredByFoulgraspSupport) != 0)
-            return "Foulgrasp triggers when a supported Brand is recalled";
-        if (GolemStat(gem.Stats, Stat.TriggeredPrismaticBurst) != 0)
-            return "Prismatic Burst triggers on a supported attack hit";
-        if (GolemStat(gem.Stats, Stat.TriggeredHextoad) != 0)
-            return "Bursting Toad triggers from a supported cursed ground";
-        if (GolemStat(gem.Stats, Stat.TriggeredByInfernalCry) != 0)
-            return "Combust triggers on an attack exerted by Infernal Cry";
-        if (GolemStat(gem.Stats, Stat.TriggeredByShockwaveSupport) != 0)
-            return "this Shockwave triggers on supported melee hits";
-        if (GolemStat(gem.Stats, Stat.TriggeredByPyreSupport) != 0)
-            return "Call the Pyre triggers on supported melee hits against ignited enemies";
-        if (GolemStat(gem.Stats, Stat.TriggeredByBonespireSupport) != 0)
-            return "Seize the Flesh triggers on use of a supported warcry";
-        if (GolemStat(gem.Stats, Stat.TriggeredByKineticInstabilitySupport) != 0)
-            return "Kinetic Flux triggers from attacks supported by Kinetic Instability";
-        if (GolemStat(gem.Stats, Stat.TriggeredByVoidstormSupport) != 0)
-            return "Voidstorm triggers when a supported ranged attack lands";
-        if (GolemStat(gem.Stats, Stat.TriggeredBySupportMovement) != 0)
-            return "Windburst triggers on a supported attack hit after moving";
-        if (GolemStat(gem.Stats, Stat.TriggeredByHivebornSupport) != 0)
-            return "Summon Hiveborn triggers when you use a supported offering";
-        if (gem.WornGrant is { } cascade && IsStormCascadeGrant(cascade))
-            return "Storm Cascade triggers when you attack";
-        if (gem.WornGrant is { } consecrate && IsConsecrateGrant(consecrate))
-            return "Consecrate triggers on a critical hit against an enemy";
-        if (gem.WornGrant is { } offering && IsQueensHungerOffering(offering))
-            return "this offering is triggered by The Queen's Hunger";
-        if (gem.WornGrant is { EffectId: GoreShockwaveEffect })
-            return "Gore Shockwave triggers on melee hits with at least 150 Strength";
-        if (GolemStat(gem.Stats, Stat.TriggeredByDivineCry) != 0)
-            return "this spell triggers on an attack exerted by Battlemage's Cry";
-        if (GolemStat(gem.Stats, Stat.InfernalBoltTriggeredWhenTotemWithThisSkillHitByEnemy) != 0)
-            return "Avenging Flame triggers when its totem is hit by an enemy";
-        if (GolemStat(gem.Stats, Stat.TriggerOnSkillUsePctIfYouHaveASpiritCharge) > 0)
-            return "Spirit Burst triggers on skill use while a Spirit Charge is held";
-        if (gem.Effect >= 0)
-        {
-            string effect = Skills.EffectId(gem.Effect) ?? "";
-            if (IsDoomBlastEffect(effect)) return "Doom Blast triggers when a supported hex ends";
-            if (effect == SummonSacredWispEffect) return "Sacred Wisps are summoned by a supported wand hit";
-            if (IsRelicSkill(effect)) return "Summon Elemental Relic triggers automatically; manual use is unavailable";
-        }
-        if (ItemEffectRules.Enabled && gem.Supports.Any(s => s.Effect.Added.Contains(36)
-            && ItemEffectRules.Current.TriggersOnBlock(s.Stats)))
-            return "this socketed spell triggers when you block";
-        if (GolemStat(gem.Stats, Stat.SpellUncastableIfTriggerable) != 0
-            || gem.Supports.Any(s => s.Effect.Added.Contains(36)))
-            return "this trigger has no server executor; manual use is unavailable";
+            return "this spell can only trigger on a hit with its granting item";
         return null;
     }
     static bool SameTriggerSource(SupportedGem a, SupportedGem b) => a.Effect == b.Effect && a.Level == b.Level
@@ -190,14 +163,15 @@ public static partial class Game
 
     // Every payload needs an independent executor; unsupported mechanics stay unavailable.
     static bool TriggeredSpellExecutable(Player player, ushort id, SupportedGem gem) => SkillsFor(player).IsSpell(gem.Effect)
-        && !SkillsFor(player).IsAttack(gem.Effect) && (!SkillsFor(player).IsTravel(gem.Effect)
+        && !SkillsFor(player).IsAttack(gem.Effect) && IsTriggerableByData(gem.Effect)
+        && (!SkillsFor(player).IsTravel(gem.Effect)
             || IsRegularLightningWarp(SkillsFor(player).EffectId(gem.Effect))
             || SkillsFor(player).EffectId(gem.Effect) is CorpseBodyswapEffect or BodyswapSacrificeEffect
             || IsSocketedFlameDashPayload(gem)
             || FocusTriggerSupport(gem) is not null && CooldownTriggerSelfBuff(SkillsFor(player).EffectId(gem.Effect)))
         && !SkillsFor(player).IsRetaliation(gem.Effect)
-        && Supports.Of(gem.Effect)?.Types.Contains(47) != true && PlacedKind(gem) is (false, false)
-        && gem.Supports.Count(s => s.Effect.Added.Contains(36)) == 1
+        && Supports.Of(gem.Effect)?.Types.Contains(ActiveSkillTypeChannel) != true && PlacedKind(gem) is (false, false)
+        && gem.Supports.Count(s => s.Effect.Added.Contains(ActiveSkillTypeTriggered)) == 1
         && SupportedReservation(player, id) is null && SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is null
         && (IsSocketedFlameDashPayload(gem) || TriggerPayloadAvailable(player, gem));
 
@@ -236,7 +210,7 @@ public static partial class Game
             if (!state.Counters.TryGetValue(skill.Id, out var counter) || !SameTriggerSource(counter.Gem, gem))
                 state.Counters[skill.Id] = counter = new(gem);
             if (TriggerGuardSpell(player, gem) && !GuardAvailableForTrigger(player, at)) continue;
-            if (counter.Pending || at < counter.ReadyAt || at < LinkedTriggersOf(player).ReadyAt.GetValueOrDefault(gem.Effect)) continue;
+            if (counter.Pending || at < counter.ReadyAt || !TriggerCooldownReadyLocked(player, gem.Effect, gem.Level, at)) continue;
             if (kind == IncomingTriggerKind.Stunned)
             {
                 if (!RandomRolls.Chance(gem.Stats.GetValueOrDefault(Stat.CastOnStunnedPct), 100, player.IncomingHitRandom)) continue;
@@ -308,7 +282,7 @@ public static partial class Game
                 var counter = request.Counter; counter.Pending = false;
                 var gem = SupportedSkill(player, request.Skill);
                 double now = Math.Max(request.At, AreaTime(player));
-                if (now < LinkedTriggersOf(player).ReadyAt.GetValueOrDefault(gem.Effect)) continue;
+                if (!TriggerCooldownReadyLocked(player, gem.Effect, gem.Level, now)) continue;
                 if (!state.Counters.TryGetValue(request.Skill, out var current) || !ReferenceEquals(current, counter)
                     || !SameTriggerSource(counter.Gem, gem)
                     || GemSkillInstanceDisabled(player, gem.Effect, request.Skill, triggered: true) is not null
@@ -396,11 +370,13 @@ public static partial class Game
         uint triggerTarget = 0, bool allowDead = false)
     {
         readyAt = 0;
-        if (!current()) return false;
-        var release = PrepareTriggeredPayload(player, session, skillId, aim, current, triggerTarget: triggerTarget, allowDead: allowDead);
+        int triggerKey = CanonicalTriggerCooldownKey(player, gem.Effect, gem.Level);
+        if (!current() || !TriggerCooldownReadyLocked(player, gem.Effect, gem.Level, now)) return false;
+        var release = PrepareTriggeredPayload(player, session, skillId, aim, current, triggerTarget: triggerTarget,
+            allowDead: allowDead, damageTaken: support?.Effect.Id == DamageTakenTriggerSupport);
         if (release is null || !PayMana(player, skillId, out uint mana, out uint life, 100, triggered: true, allowDead: allowDead)) return false;
         var playerStats = CharacterPlayerStats(player);
-        int milliseconds = TriggeredSpellCooldownMilliseconds(player, gem,
+        int milliseconds = TriggeredSpellCooldownMilliseconds(player, skillId, gem,
             support is { } trigger ? SkillsFor(player).CooldownMs(trigger.Gem.Effect, trigger.Gem.Level) : 0);
         long speedPct = (long)playerStats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct)
             + gem.Stats.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct)
@@ -411,21 +387,24 @@ public static partial class Game
             speedPct += (long)playerStats.GetValueOrDefault(Stat.BaseSpellCooldownSpeedPlusPct)
                 + gem.Stats.GetValueOrDefault(Stat.BaseSpellCooldownSpeedPlusPct);
         double rate = Math.Max(0, 1 + speedPct / 100d);
-        readyAt = milliseconds == 0 ? now : rate > 0 ? now + milliseconds / 1000d / rate : double.PositiveInfinity;
-        LinkedTriggersOf(player).ReadyAt[gem.Effect] = readyAt;
+        readyAt = now + SingleUseCooldown.EffectiveSeconds(milliseconds, rate, uses: 1);
+        LinkedTriggersOf(player).ReadyAt[triggerKey] = readyAt;
         release();
         if (mana > 0 || life > 0) session.Enqueue(() => SendSkillCost(player, life, label + " cost"));
         return true;
     }
 
-    static int TriggeredSpellCooldownMilliseconds(Player player, SupportedGem gem, int triggerMilliseconds)
+    static int TriggeredSpellCastTimeCooldown(Player player, ushort skillId, SupportedGem gem) =>
+        gem.Stats.GetValueOrDefault(Stat.SpellCastTimeAddedToCooldownIfTriggered) == 0 ? 0
+            : SpellTimingFor(player, gem.Effect, skillId)?.DurationMilliseconds ?? SkillsFor(player).CastTimeMs(gem.Effect);
+
+    static int TriggeredSpellCooldownMilliseconds(Player player, ushort skillId, SupportedGem gem, int triggerMilliseconds)
     {
         var skills = SkillsFor(player);
         long spellMilliseconds = (long)skills.CooldownMs(gem.Effect, gem.Level)
             + gem.Stats.GetValueOrDefault(Stat.ProjectileSpellCooldownModifierMs);
-        long milliseconds = Math.Max(spellMilliseconds, triggerMilliseconds);
-        if (gem.Stats.GetValueOrDefault(Stat.SpellCastTimeAddedToCooldownIfTriggered) != 0)
-            milliseconds += skills.CastTimeMs(gem.Effect);
+        long milliseconds = Math.Max(spellMilliseconds, triggerMilliseconds)
+            + TriggeredSpellCastTimeCooldown(player, skillId, gem);
         return ActorScale.Saturate(milliseconds);
     }
 
@@ -486,13 +465,13 @@ public static partial class Game
                 int idx = (next + i) % candidates.Count;
                 var (spellId, gem) = candidates[idx];
                 if (GemSkillInstanceDisabled(player, gem.Effect, spellId, triggered: true) is not null) continue;
-                if (now < state.ReadyAt.GetValueOrDefault(gem.Effect)) continue;
+                if (!TriggerCooldownReadyLocked(player, gem.Effect, gem.Level, now)) continue;
 
                 int supportCdMs = GolemStat(gem.Stats, Stat.LocalWeaponTriggerSocketedSpellOnSkillUseDisplayCooldownMs);
                 if (supportCdMs <= 0 && gem.Supports.FirstOrDefault(s => s.Effect.Id == "SupportTriggerSpellOnSkillUse") is { } sup)
                     supportCdMs = SkillsFor(player).CooldownMs(sup.Gem.Effect, sup.Gem.Level);
                 if (supportCdMs <= 0) supportCdMs = 4000;
-                int cdMs = TriggeredSpellCooldownMilliseconds(player, gem, supportCdMs);
+                int cdMs = TriggeredSpellCooldownMilliseconds(player, spellId, gem, supportCdMs);
 
                 double rate = TriggerCooldownRate(player, playerStats, gem);
                 bool Current() => state.Epoch == player.ProjectileEpoch && CurrentGameRules
@@ -509,7 +488,8 @@ public static partial class Game
                     break;
                 }
 
-                state.ReadyAt[gem.Effect] = now + (cdMs / 1000.0) / rate;
+                state.ReadyAt[CanonicalTriggerCooldownKey(player, gem.Effect, gem.Level)] =
+                    now + SingleUseCooldown.EffectiveSeconds(cdMs, rate, uses: 1);
                 state.Rotation[key] = (null, (idx + 1) % candidates.Count);
                 release();
                 if (cost > 0 || lifeCost > 0)

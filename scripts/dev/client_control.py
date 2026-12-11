@@ -18,6 +18,8 @@
     .venv/Scripts/python.exe scripts/dev/client_control.py character:delete CampaignWitch
     .venv/Scripts/python.exe scripts/dev/client_control.py waypoint:travel 1_1_town
     .venv/Scripts/python.exe scripts/dev/client_control.py area:wait 1_1_2
+    .venv/Scripts/python.exe scripts/dev/client_control.py pause
+    echo '{"command":"pause","pause":false}' | .venv/Scripts/python.exe scripts/dev/client_control.py --stdio
     .venv/Scripts/python.exe scripts/dev/client_control.py item:pickup 1027
     echo '{"command":"character:create","name":"CampaignWitch","class":"Witch"}' | .venv/Scripts/python.exe scripts/dev/client_control.py --stdio
     echo '{"command":"inventory:pickup","inventoryId":1,"id":1027}' | .venv/Scripts/python.exe scripts/dev/client_control.py --stdio
@@ -265,6 +267,28 @@ def stash_deposit_packet(request):
         if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= top or (name == "id" and value == 0):
             raise ValueError(f"stash:deposit needs an integer {name}")
     return list(struct.pack(">HHIBBHQ", 0xe0, tab, item, 0, 0, 0, 0))
+
+
+def map_move_packet(request, into):
+    """C->S 0xe4 (into) / 0xe5 (out of) the map device's slots, 12 bytes (21-hideouts.md §5): u32 item id, u8 flags (0),
+    u8 0, u8 0, u8 (0x80 = into the device), u16 the open device object's +0x7b (`device`, default 0; the Gateway reads
+    the direction from where the item is and ignores it). Maps and scarabs go this way, never 0xe8 (Atlas Idols)."""
+    item, device = request.get("id"), request.get("device", 0)
+    for name, value, low, top in (("id", item, 1, 0xffffffff), ("device", device, 0, 0xffff)):
+        if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= top:
+            raise ValueError(f"map:{'put' if into else 'take'} needs an integer {name}")
+    return list(struct.pack(">HIBBBBH", 0xe4 if into else 0xe5, item, 0, 0, 0, 0x80 if into else 0, device))
+
+
+def map_activate_packet(request):
+    """C->S 0xd8 (5 bytes, the map device's Activate button, mode 0xd): u16 target, u8 primordial boss option (0 none,
+    1 Maven, 2 Eater, 3 Exarch). The `target` for the first map button is not known (the Gateway only logs it), so it is
+    required, not guessed."""
+    target, boss = request.get("target"), request.get("boss", 0)
+    for name, value, top in (("target", target, 0xffff), ("boss", boss, 3)):
+        if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= top:
+            raise ValueError(f"map:activate needs an integer {name} (target 0-0xffff, boss 0-3)")
+    return list(struct.pack(">HHB", 0xd8, target, boss))
 
 
 def use_item_packet(request):
@@ -643,7 +667,7 @@ class ClientControl:
                 value=self.status()
                 if value.get("screen") in ("login","characters","game"):
                     return value
-            except (frida.RPCException,frida.InvalidOperationError,frida.ProcessNotFoundError,frida.TransportError):
+            except ((getattr(frida, "RPCException", None) or frida.core.RPCException),frida.InvalidOperationError,frida.ProcessNotFoundError,frida.TransportError):
                 self.close()
             if time.monotonic()>=deadline:
                 raise TimeoutError("Client did not reach a native menu within 60 seconds")
@@ -674,6 +698,25 @@ class ClientControl:
             return self.open()
         if command == "game:status":
             return self.status()
+        if command == "party:accept":
+            return self.rpc("party:accept", party=request.get("party", 0))
+        if command == "party:invite":
+            name = request.get("name") or request.get("text")
+            if not isinstance(name, str) or not name or len(name) > 128:
+                raise ValueError("name must contain 1..128 characters")
+            # C->S 0x93 (PartyInviteId): opcode + the server's compact WStr (u16 code points, one byte for ASCII,
+            # 0x80 + UTF-16LE for BMP, 0xC0 + u32 LE above it), as LoginWriter.WStr writes it.
+            points = [ord(ch) for ch in name]
+            payload = bytearray(len(points).to_bytes(2, "big"))
+            for cp in points:
+                if cp < 0x80:
+                    payload.append(cp)
+                elif cp < 0x10000:
+                    payload += bytes((0x80, cp & 0xff, cp >> 8))
+                else:
+                    payload.append(0xC0)
+                    payload += cp.to_bytes(4, "little")
+            return {**self.rpc("chat", bytes=[0x00, 0x93, *payload]), "name": name}
         if command == "game:resources":
             result = self.rpc("resources")
             deadline = time.monotonic()+5
@@ -764,6 +807,11 @@ class ClientControl:
                 ports = connection_ports(self.pid, stack_port("gateway"))
                 result["replies"] = collect_replies(start, request.get("wait", 1.5), ports=ports)
             return result
+        if command == "pause":
+            # C->S 0x1d4: 01 pauses, 00 resumes; the Gateway answers S->C 0x1d3. Only an area
+            # outside a town or hideout accepts it.
+            paused = bool(request.get("pause", True))
+            return {**self.rpc("interaction", bytes=[0x01, 0xd4, 1 if paused else 0]), "paused": paused}
         if command == "object:interact":
             target = int(request["id"])
             if not 0 < target <= 0xffffffff:
@@ -776,6 +824,13 @@ class ClientControl:
             if request.get("lockstep"):
                 return self.rpc("interaction", bytes=lockstep_interact_packet(target, skill))
             return self.rpc("interaction", bytes=interact_packet(target, skill, bool(request.get("ctrl")), bool(request.get("alt"))))
+        if command in ("map:open", "map:portal"):
+            # The map device (opens its window) or one of its portals (enters the map): the same 0x24 as object:interact.
+            return {**self.rpc("interaction", bytes=interact_packet(request.get("id"))), "id": request["id"]}
+        if command in ("map:put", "map:take"):
+            return {**self.rpc("interaction", bytes=map_move_packet(request, command == "map:put")), "id": request["id"]}
+        if command == "map:activate":
+            return {**self.rpc("interaction", bytes=map_activate_packet(request)), "target": request["target"]}
         if command == "item:pickup":
             return {**self.rpc("interaction", bytes=interact_packet(request.get("id"))), "id": request["id"]}
         if command == "waypoint:travel":
@@ -907,7 +962,7 @@ def main():
             request.setdefault("wait", True)
         if request["command"] == "pantheon:select" and options.text is not None:
             request["row"] = int(request.pop("text"))
-        if request["command"] in ("item:pickup", "item:use") and options.text is not None:
+        if request["command"] in ("item:pickup", "item:use", "map:open", "map:put", "map:take", "map:portal") and options.text is not None:
             request["id"] = int(request.pop("text"), 0)
         result = run_request(control, request)
         print(json.dumps(result, ensure_ascii=True), flush=True)

@@ -35,6 +35,11 @@ public static class WorldLoader
             if (Program.Stats.Names.Count > 0 && Program.Stats.Checksum != Stat.Checksum)
                 throw new InvalidOperationException("The client's Stats table differs from Stat.g.cs; run python scripts/dev/stat_ids.py and rebuild.");
         });
+        Step("fx stat tables", () =>
+        {
+            ChargeEffects.LoadTable(GameData.Current.FxPerRows);
+            AuraCatalog.LoadEffectTable(GameData.Current.FxAuraEffects);
+        });
         Step("skills", () => Program.Skills = new());
         // The jewels the item types are built with: the radius jewels before the ones built on them.
         Step("cluster jewels", ClusterJewels.LoadGameData);
@@ -42,8 +47,8 @@ public static class WorldLoader
         Step("timeless jewels", TimelessJewelCatalog.LoadGameData);
         Step("item types", () => Program.Items = new());
         if (Program.Items.Error is { } error) log?.Invoke($"[gateway] game data: item reference data unavailable: {error}");
-        Step("mutated uniques", () => MutatedUniqueCatalog.LoadGameData(Program.Items.Mods));
         Step("item rolls", () => Program.Rolls = new(Program.Items));
+        Step("delve crafting tables", CurrencyEffects.LoadGameData);
         Step("crafting bench", () => Program.Bench = new(Program.Items, Program.Rolls));
         Step("passive tree", () => Program.Passives = new());
         Step("character stats", CharacterStats.LoadGameData);
@@ -78,7 +83,6 @@ public static class WorldLoader
         // Vendors.
         Step("vendors", VendorCatalog.LoadGameData);
         Step("vendor prices", () => VendorPrices.For(Program.Items));
-        Step("kirac", KiracProgress.LoadGameData);
 
         Loaded = true;
         log?.Invoke($"[gateway] world loaded in {total.ElapsedMilliseconds} ms");

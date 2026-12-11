@@ -40,9 +40,13 @@ Envelope: `u16be opcode, u8 0x9b, compact_uint len, u8[len]`. All integer fields
 
 - Inventories: `87` (`KalguurDisenchanting1`, 12×10), `88` (`KalguurMapping1`, 12×3), `92` (`RecombinatorInput`, 8×4), `93` (`RecombinatorOutput`, 4×4 single-item remove-only).
 - **C→S `0x028f`:** `u16be 0x028f, u8 reserved, u8 n0, u8[n0] slot0Mods, u8 n1, u8[n1] slot1Mods, u8 mode, u8 execute`. Client `0x141d6c8f0` / `0x141d6d700`: `mode == 0` is **Predictable** (selected mods required), `mode != 0` is **Unpredictable** (no selected mods).
+- Recombining keeps fractured mods only from the base item (never more than it had); the other input's come out
+  ordinary, and intangibility is cleared.
 - **S→C `0x0293` (7B):** `u16be 0x0293, u8 mode, u32be chanceBasisPoints` (`chanceBasisPoints / 100.0`%).
 - **S→C `0x0291` (5B):** `u16be 0x0291, u8 successBool, u16le errorOrStatusCode`.
 - **C→S `0x010b` (9B):** `u16be 0x010b, u32be itemId, u8 sourceFlag, u8 intoRecombinator, u8 isOutputInv93`.
+- **C→S `0x0109` (8B, live 2026-12-04):** Ctrl+click in Rog's disenchanting window (row 87): `u16be 0x0109, u32be itemId, u8 fromExpanded, u8 into`.
+- **C→S `0x010a` (9B, live 2026-12-04):** Ctrl+click in a map device (row 88, one grid row per device): `u16be 0x010a, u32be itemId, u8 fromExpanded, u8 into, u8 device` (the open device for a move into it; `0` was seen for a move out).
 
 ## 4. Hub Objects, Persistence & Waypoint Settings
 

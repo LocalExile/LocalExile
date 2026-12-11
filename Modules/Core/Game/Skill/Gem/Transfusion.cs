@@ -33,7 +33,7 @@ public static partial class Game
         for (int index = 0; souls > 0 && index < eligible.Count;)
         {
             var recipient = eligible[index];
-            (recipient.DevouredSouls ??= new()).Soul(now);
+            (recipient.DevouredSouls ??= new(nonPlayer: true)).Soul(now);
             souls--;
             if (PresentMinionDevouredSoulsLocked(player, recipient, now) >= recipient.DevouredSouls.Limit)
                 index++;

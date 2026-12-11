@@ -1,3 +1,5 @@
+using GameServer.Core;
+
 namespace GameServer.Data.Terrain.Generation;
 
 /// <summary><c>0x142050dc0</c>: before the layout, the generator rolls which extra terrain features (league encounters,
@@ -5,12 +7,21 @@ namespace GameServer.Data.Terrain.Generation;
 /// them. Every test reads the area stats the server sent in 0x1d (<see cref="AreaInfo.Stat"/>, 0 without them): with
 /// no stats the rolls are those of a plain campaign area; the server's loads carry the 3.29 league stat (22838)
 /// on every area, map mods and atlas passives, which this port follows in the client's order. The plugins' own feature
-/// rows (world +0xe0 plugins with byte +10, from the server's plugin states) are ported for Expedition and Mercenary
-/// (LevelGenerator.LeaguePluginFeature); not ported here: Ultimatum's, the generation params' feature list (+0x70), and
-/// the layout after a Betrayal fort's row (its late pass).</summary>
+/// rows (world +0xe0 plugins with byte +10, from the server's plugin states) are ported for Expedition (map encounter
+/// and Logbook mode, <c>0x141f3cbb0</c>) and Mercenary (LevelGenerator.LeaguePluginFeature); not ported here:
+/// Ultimatum's, the generation params' feature list (+0x70), and the layout after a Betrayal fort's row (its late pass).</summary>
 public static class ExtraTerrainFeatures
 {
     public sealed record Feature(string Name, int Count);
+
+    /// <summary>A sub-area queued by a terrain plugin during <see cref="Roll"/> (<c>0x141f3d4d0</c>), emitted before
+    /// graph <c>subarea=</c> and pool-row sub-areas in <see cref="LevelGenerator"/>.</summary>
+    internal sealed record PluginSubArea(string FeatureName, int WorldArea);
+
+    /// <summary>A listed terrain plugin's contribution to <see cref="Roll"/>, in the order 0x1d lists plugins: either a
+    /// fixed <c>ExtraTerrainFeatures</c> row name (no draw) or an Expedition Logbook roll (<c>0x141f3cbb0</c>) for a
+    /// faction <c>0..3</c>.</summary>
+    internal readonly record struct PluginRoll(string? Row, int? ExpeditionLogbookFaction = null);
 
     /// <summary>The Vaal side area roll (generator +0xa), which the tile graph's side area nodes use.</summary>
     public const string VaalSideArea = "(vaal side area)";
@@ -18,21 +29,35 @@ public static class ExtraTerrainFeatures
     /// <summary>The discoverable hideout roll (generator +0xb), which the hideout nodes use.</summary>
     public const string DiscoverableHideout = "(discoverable hideout)";
 
+    /// <summary>Whether <see cref="Roll"/> rolls anything for the area: <c>0x142050dc0</c> returns at once for towns, areas
+    /// with randomness off (hideouts), area type 0x13 and HASH16 0x8f53.</summary>
+    public static bool RollsFeatures(AreaInfo area) =>
+        !(area.IsTown || area.RandomnessDisabled || area.AreaType == 0x13 || area.Hash16 == 0x8f53);
+
     /// <param name="pluginRows">The rows the listed terrain plugins push for their states
     /// (<see cref="LevelGenerator.LeaguePluginFeature"/>), in the order 0x1d lists them.</param>
-    public static List<Feature> Roll(AreaInfo area, LevelRandom rng, IReadOnlyList<string>? pluginRows = null)
+    public static List<Feature> Roll(AreaInfo area, LevelRandom rng, IReadOnlyList<string>? pluginRows = null) =>
+        Roll(area, rng, pluginRows?.Select(r => new PluginRoll(r)).ToList(), pluginSubAreas: null);
+
+    internal static List<Feature> Roll(AreaInfo area, LevelRandom rng, IReadOnlyList<PluginRoll>? plugins,
+        List<PluginSubArea>? pluginSubAreas)
     {
         var features = new List<Feature>();
-        if (area.IsTown || area.RandomnessDisabled || area.AreaType == 0x13 || area.Hash16 == 0x8f53) return features;
+        if (!RollsFeatures(area)) return features;
         int Stat(int id) => area.Stat(id);
         // The inline percent roll: chance > 0 and (≥ 100 or Next(100) below it); ≤ 0 never draws.
         bool Roll(int chance) => chance > 0 && (chance >= 100 || rng.Next(100u) < (uint)chance);
 
         // is_blighted_map (10498): seven Blight encounters and nothing else.
         if (Stat(10498) != 0) { features.Add(new("BlightEncounter", 7)); return features; }
-        // The terrain plugins with byte +10 (world +0xe0's plugins, from 0x1d's TerrainPluginState): each registers its
-        // encounter row, with no draw. Only the plugins whose row is ported get a state (LevelGenerator.LeaguePluginFeature).
-        foreach (string row in pluginRows ?? []) features.Add(new(row, 1));
+        // The terrain plugins with byte +10 (world +0xe0's plugins, from 0x1d's TerrainPluginState): fixed encounter
+        // rows draw nothing; ExpeditionPlugin Logbook mode (0x141f3cbb0) rolls boss and subterranean features here.
+        foreach (var plugin in plugins ?? [])
+        {
+            if (plugin.Row is { } row) features.Add(new(row, 1));
+            else if (plugin.ExpeditionLogbookFaction is { } faction)
+                RollExpeditionLogbook(area, rng, faction, features, pluginSubAreas);
+        }
         // (the generation params' +0x70 feature list goes here)
         // map_spawn_envoy (15661): 2 = the Tangle, 3 = the Cleansing Fire quest room.
         switch (Stat(15661))
@@ -44,9 +69,10 @@ public static class ExtraTerrainFeatures
         if (Stat(10209) != 0) return features;
         if (Stat(21265) != 0) features.Add(new("MemoryLineInitiator", 1));
         if (Stat(16965) is var excursions and > 0) features.Add(new("Excursion", excursions));
-        // From here every roll reads the area's WorldAreaLeagueChances row (+0x22a; +0x23e with world +0xd7, taken off).
-        if (area.LeagueChance is null) return features;
-        int Chance(int at) => area.LeagueChance(at);
+        // From here every roll reads the area's WorldAreaLeagueChances row (+0x22a; +0x23e with world +0xd7, the HardMode
+        // flag of 0x1d: 0x142051018).
+        if (area.RolledLeagueChance is not { } leagueChance) return features;
+        int Chance(int at) => leagueChance(at);
 
         // The Deepwater encounters (the 3.29 league; stat 22838 on every area the server runs it in): the entry chance
         // (+180, 100 in every area seen: no draw), then one feature, or two when the second chance (+184) rolls, picked
@@ -67,6 +93,8 @@ public static class ExtraTerrainFeatures
         if (Stat(10048) != 0) return features;
 
         // The Vaal side area (generator +0xa): the chance (+96) with the stats 13838 (additive) and 2362 (+%), or stat 5945.
+        // Never in HardMode, not even forced (0x142051543 jumps past it with world +0xd7 set).
+        if (!area.HardMode)
         {
             int chance = Math.Clamp((Stat(2362) + 100) * (Stat(13838) + Chance(96)) / 100, 0, 100);
             if (Stat(5945) != 0 || Roll(chance)) features.Add(new(VaalSideArea, 1));
@@ -191,6 +219,194 @@ public static class ExtraTerrainFeatures
         return features;
     }
 
+    readonly record struct ExpeditionFeatureRow(int RowIndex, int ExtraFeature, int Faction, int MinLevel, int MaxLevel,
+        int MaxCount, int Area, int[] ExpeditionAreas, int Weight, bool IsBoss);
+
+    static RawDat? TryDat(AreaInfo area, string name)
+    {
+        if (area.Table is not { } table) return null;
+        try { return table(name); }
+        catch (FileNotFoundException) { return null; }
+        catch (NotSupportedException) { return null; }
+    }
+
+    /// <summary><c>0x141f3cbb0</c> → <c>0x141f3d230</c> / <c>0x141f3d4d0</c>: ExpeditionPlugin Logbook feature roll.
+    /// Reads <c>ExpeditionBalancePerLevel</c> (<c>0x141fc6790</c>), <c>ExpeditionTerrainFeatures</c>,
+    /// <c>ExpeditionAreas</c>, and <c>ExtraTerrainFeatures</c> from <see cref="AreaInfo.Table"/> when available (GGPK /
+    /// extracted client), falling back to <see cref="ClientTables"/> (<c>client.db</c>) when running against a v6 pack.</summary>
+    static void RollExpeditionLogbook(AreaInfo area, LevelRandom rng, int faction, List<Feature> features,
+        List<PluginSubArea>? pluginSubAreas)
+    {
+        int level = area.Level & 0xff;
+        var balance = FindExpeditionBalance(area, level);
+        if (balance is not var (bossChance, minFeatures, maxFeatures)) return;
+
+        // 0x141f3cbb0: stat 14744 (0x3998, map_expedition_saga_contains_boss) forces boss without drawing;
+        // else bossChance <= 0 never draws, >= 10000 always true without drawing, else Next(10000) < bossChance.
+        bool wantBoss = area.Stat(14744) != 0
+            || (bossChance >= 1 && (bossChance >= 10000 || rng.Next(10000u) < (uint)bossChance));
+        // 0x142000040 Range(min, max) + stat 14803 (0x39d3, map_expedition_saga_additional_terrain_features).
+        int featureCount = Math.Max(0, rng.Range(minFeatures, maxFeatures) + area.Stat(14803));
+        if (!wantBoss && featureCount == 0) return;
+
+        int currentAreaRow = area.WorldAreaRow >= 0 ? area.WorldAreaRow
+            : area.SubAreaWorldAreaRow?.Invoke(area.Id)
+              ?? ClientTables.TableOrNull("WorldAreas")?.First("Id", area.Id)?.Index ?? -1;
+        var areaMap = LoadExpeditionAreas(area);
+        var rows = LoadExpeditionTerrainFeatures(area);
+        if (rows.Count == 0) return;
+
+        var bossPool = new List<ExpeditionFeatureRow>();
+        var featPool = new List<ExpeditionFeatureRow>();
+        uint bossWeight = 0, featWeight = 0;
+        foreach (var row in rows)
+        {
+            if (row.Faction >= 0 && row.Faction != faction) continue;
+            if (level < row.MinLevel || level > row.MaxLevel) continue;
+            if (row.ExpeditionAreas.Length != 0)
+            {
+                bool matchesArea = false;
+                foreach (int ea in row.ExpeditionAreas)
+                    if ((uint)ea < (uint)areaMap.Length && areaMap[ea] == currentAreaRow) { matchesArea = true; break; }
+                if (!matchesArea) continue;
+            }
+            if (row.IsBoss)
+            {
+                if (wantBoss && row.Weight != 0) { bossPool.Add(row); bossWeight += (uint)row.Weight; }
+            }
+            else if (featureCount != 0 && 0 < row.MaxCount && row.Weight != 0)
+            {
+                featPool.Add(row);
+                featWeight += (uint)row.Weight;
+            }
+        }
+
+        static ExpeditionFeatureRow WeightedPick(List<ExpeditionFeatureRow> pool, uint r)
+        {
+            foreach (var entry in pool)
+            {
+                if (r < (uint)entry.Weight) return entry;
+                r -= (uint)entry.Weight;
+            }
+            return pool[^1];
+        }
+
+        var selected = new List<ExpeditionFeatureRow>();
+        if (wantBoss && bossPool.Count > 0)
+            selected.Add(WeightedPick(bossPool, rng.Next(bossWeight)));
+        for (int i = 0; i < featureCount && featPool.Count > 0; i++)
+        {
+            var pick = WeightedPick(featPool, rng.Next(featWeight));
+            selected.Add(pick);
+            int pickedCount = 0;
+            foreach (var s in selected) if (s.RowIndex == pick.RowIndex) pickedCount++;
+            if (pickedCount >= pick.MaxCount)
+            {
+                int at = featPool.FindIndex(e => e.RowIndex == pick.RowIndex);
+                if (at >= 0) { featWeight -= (uint)featPool[at].Weight; featPool.RemoveAt(at); }
+            }
+        }
+        if (selected.Count == 0) return;
+
+        var etfDat = TryDat(area, "ExtraTerrainFeatures");
+        var etfTable = etfDat is null ? ClientTables.TableOrNull("ExtraTerrainFeatures") : null;
+        string? FeatureName(int index)
+        {
+            if (index < 0) return null;
+            if (etfDat is not null) return index < etfDat.Count ? etfDat.String(index, 0) : null;
+            return etfTable is not null && index < etfTable.Count ? etfTable[index].Text("Id") : null;
+        }
+
+        // 0x141f3d230 (add each selected ExtraFeature once) & 0x141f3d4d0 (queue each selected row's WorldArea sub-area).
+        foreach (var row in selected)
+        {
+            if (FeatureName(row.ExtraFeature) is not { Length: > 0 } name) continue;
+            features.Add(new(name, 1));
+            if (row.Area >= 0) pluginSubAreas?.Add(new(name, row.Area));
+        }
+    }
+
+    /// <summary><c>0x141fc6790</c>: finds the Logbook (<c>__col1 == 1</c>) row of <c>ExpeditionBalancePerLevel</c> for
+    /// <paramref name="level"/> (exact match stops immediately, else highest level below it).</summary>
+    static (int BossChance, int MinFeatures, int MaxFeatures)? FindExpeditionBalance(AreaInfo area, int level)
+    {
+        (int BossChance, int MinFeatures, int MaxFeatures)? best = null;
+        int bestLevel = int.MinValue;
+        if (TryDat(area, "ExpeditionBalancePerLevel") is { } dat)
+        {
+            for (int r = 0; r < dat.Count; r++)
+            {
+                if (!dat.Bool(r, 0x04)) continue;
+                int rowLevel = dat.I32(r, 0x00);
+                if (rowLevel > level) continue;
+                if (rowLevel == level) return (dat.I32(r, 0x1d), dat.I32(r, 0x21), dat.I32(r, 0x25));
+                if (best is null || bestLevel < rowLevel)
+                {
+                    bestLevel = rowLevel;
+                    best = (dat.I32(r, 0x1d), dat.I32(r, 0x21), dat.I32(r, 0x25));
+                }
+            }
+            return best;
+        }
+        if (ClientTables.TableOrNull("ExpeditionBalancePerLevel") is { } table)
+        {
+            for (int r = 0; r < table.Count; r++)
+            {
+                var row = table[r];
+                if (!row.Bool("__col1")) continue;
+                int rowLevel = row.Int("Level");
+                if (rowLevel > level) continue;
+                if (rowLevel == level) return (row.Int("__col8"), row.Int("__col9"), row.Int("__col10"));
+                if (best is null || bestLevel < rowLevel)
+                {
+                    bestLevel = rowLevel;
+                    best = (row.Int("__col8"), row.Int("__col9"), row.Int("__col10"));
+                }
+            }
+        }
+        return best;
+    }
+
+    static int[] LoadExpeditionAreas(AreaInfo area)
+    {
+        if (TryDat(area, "ExpeditionAreas") is { } dat)
+        {
+            var result = new int[dat.Count];
+            for (int r = 0; r < dat.Count; r++) result[r] = dat.Ref(r, 0x00);
+            return result;
+        }
+        if (ClientTables.TableOrNull("ExpeditionAreas") is { } table)
+        {
+            var result = new int[table.Count];
+            for (int r = 0; r < table.Count; r++) result[r] = table[r].IntOrNull("Area") ?? -1;
+            return result;
+        }
+        return [];
+    }
+
+    static List<ExpeditionFeatureRow> LoadExpeditionTerrainFeatures(AreaInfo area)
+    {
+        var result = new List<ExpeditionFeatureRow>();
+        if (TryDat(area, "ExpeditionTerrainFeatures") is { } dat)
+        {
+            for (int r = 0; r < dat.Count; r++)
+                result.Add(new(r, dat.Ref(r, 0x08), dat.Ref(r, 0x18), dat.I32(r, 0x28), dat.I32(r, 0x2c),
+                    dat.I32(r, 0x30), dat.Ref(r, 0x34), dat.RefList(r, 0x44), dat.I32(r, 0x54), dat.Bool(r, 0x58)));
+            return result;
+        }
+        if (ClientTables.TableOrNull("ExpeditionTerrainFeatures") is { } table)
+        {
+            for (int r = 0; r < table.Count; r++)
+            {
+                var row = table[r];
+                result.Add(new(r, row.IntOrNull("ExtraFeature") ?? -1, row.IntOrNull("ExpeditionFaction") ?? -1,
+                    row.Int("MinLevel"), row.Int("MaxLevel"), row.Int("__col5"), row.IntOrNull("Area") ?? -1,
+                    row.Ints("ExpeditionAreas"), row.Int("__col8"), row.Bool("__col9")));
+            }
+        }
+        return result;
+    }
+
     static readonly HashSet<ushort> EmptyRoomAreas =
     [
         28018, 25747, 35484, 42556, 5892, 32697, 48844, 14385, 63065, 23253, 8544, 2279, 33025, 47634, 3775, 41751, 26468, 7088,
@@ -215,21 +431,25 @@ public static class ExtraTerrainFeatures
     public static LeagueRoll LeagueStruct(AreaInfo area, int row)
     {
         var zero = new LeagueRoll(0, 0, 0, 0, 0);
-        if (area.CoreLeagues is not { } cl || row >= cl.Count || !ChanceColumns.TryGetValue(row, out var cols)) return zero;
+        if (area.CoreLeagues is not { } cl || row < 0 || row >= cl.Count) return zero;
         int Stat(int id) => area.Stat(id);
         // A Stats reference (16 bytes) → the 1-based stat id, 0 for none.
         int Ref(int at) => cl.Ref(row, at) is var r and >= 0 ? r + 1 : 0;
         int[] Refs(int at) => cl.RefList(row, at).Select(r => r + 1).ToArray();
         static int Div(int a, int b) => a / b;   // C truncation, as C#
 
-        // 0x141ea8800: the chance from the area's league-chances row (scaled by stat 16341, plus 16357), or stat 16357 alone.
         int chance, follow = 0;
-        if (cols is null) chance = Stat(16357);
+        // 0x142050bb9: in HardMode a row set in map_hard_mode_leagues (17180, a bit per CoreLeagues row; the generator
+        // keeps its four bytes at +0x280) goes straight to 0x141ea8530 at chance 100, no follow-up.
+        if (area.HardMode && row < 32 && (Stat(17180) & (1 << row)) != 0) chance = 100;
+        // 0x141ea8800: the chance from the area's league-chances row (scaled by stat 16341, plus 16357), or stat 16357 alone.
+        else if (!ChanceColumns.TryGetValue(row, out var cols)) return zero;
+        else if (cols is null) chance = Stat(16357);
         else
         {
-            if (area.LeagueChance is null) return zero;
-            chance = Div(area.LeagueChance(cols.Value.Chance) * (Stat(16341) + 100), 100) + Stat(16357);
-            follow = cols.Value.Follow != 0 ? area.LeagueChance(cols.Value.Follow) : 0;
+            if (area.RolledLeagueChance is not { } leagueChance) return zero;
+            chance = Div(leagueChance(cols.Value.Chance) * (Stat(16341) + 100), 100) + Stat(16357);
+            follow = cols.Value.Follow != 0 ? leagueChance(cols.Value.Follow) : 0;
         }
         // 0x141ea8b40: the exclusions.
         int disable = Ref(10);

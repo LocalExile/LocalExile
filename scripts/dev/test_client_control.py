@@ -172,12 +172,15 @@ class ClientControlTests(unittest.TestCase):
         self.assertIn("frameCount.frames++", source)
         self.assertIn("rpc.exports.frames", source)
 
-    def test_play_from_loading_only_after_the_bridges_own_successful_create(self):
-        # A loading screen with no instance is the after-create state only when the bridge's create got result 0.
+    def test_play_from_loading_only_once_after_a_create(self):
+        # The loading state a create leaves replaces selection: no 9 (nor 4) under it and no instance yet. Play from there
+        # once (the bridge's own create got result 0, or no Play went out from this script); logout never runs there.
         source = Path(__file__).with_name("client-control.js").read_text(encoding="utf-8")
-        self.assertIn("const afterCreate = createdAwaitingPlay && current.screen === 'loading'", source)
+        self.assertIn("&& !s.states.includes(9) && !s.states.includes(4);", source)
+        self.assertIn("&& (createdAwaitingPlay || createdLoading(current) && !playSent);", source)
         self.assertIn("if (createSent) { createSent = false; createdAwaitingPlay = lastCreateResult === 0; }", source)
-        self.assertIn("createdAwaitingPlay = false;", source.split("case 'play'")[1].split("case 'create'")[0])
+        self.assertIn("createdAwaitingPlay = false; playSent = true;", source.split("case 'play'")[1].split("case 'create'")[0])
+        self.assertIn("if (createdLoading(current)) throw", source.split("case 'logout'")[1].split("case 'chat'")[0])
 
     def test_pantheon_select_sends_the_row_plus_one(self):
         self.assertEqual(bytes(pantheon_packet({"row": 0})), bytes.fromhex("01ee01"))    # The Brine King

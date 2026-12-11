@@ -42,6 +42,18 @@ public sealed partial class SettlersModule : IModule
         // 1. Kingsmarch Hub World, Karui Shores Intro/Quests, and Core Idle Town Engine.
         // VillageTownService.SimulateLocked advances ships and banks funded seconds for Mapping/Disenchanting step-by-step.
         TownSubsystem.Register(module);
+        // Campaign town Faustus placements from each town room's .arm line (Acts 6–10; Karui Shores stays in TownNpcs).
+        const string faustusId = "Metadata/NPC/League/Kalguur/VillageFaustusTown";
+        const string faustusModel = "Metadata/NPC/League/Heist/Faustus/Faustus.ao";
+        GameEvents.ExtraTownNpcs.Add(module.Manifest.Id, player => player.Layout.Hash switch
+        {
+            StashCatalog.LioneyesWatchAct6 => TownNpcs.PlacementsFor(player, new TownNpcs.Line(faustusId, 242, 362, -1.12649f, Model: faustusModel, Z: -310.462f)),
+            0x2a6d => TownNpcs.PlacementsFor(player, new TownNpcs.Line(faustusId, 55, 385, 1.47594f, Model: faustusModel)),
+            0x0334 => TownNpcs.PlacementsFor(player, new TownNpcs.Line(faustusId, 345, 365, -2.14115f, Model: faustusModel)),
+            0x23f3 => TownNpcs.PlacementsFor(player, new TownNpcs.Line(faustusId, 326, 202, 1.04833f, Model: faustusModel)),
+            StashCatalog.OriathDocks => TownNpcs.PlacementsFor(player, new TownNpcs.Line(faustusId, 617, 321, -1.29781f, Model: faustusModel)),
+            _ => [],
+        });
 
         // 2. Shipping, Atlas Map Runners, Rewards Stash, Disenchanting, and Dual-Mode Recombinator.
         OperationsSubsystem.Register(module);

@@ -78,7 +78,7 @@ public static partial class Game
             {
                 if (ReferenceEquals(zone.Area.Monsters.GetValueOrDefault(monster.ObjectId), monster) && Inside(monster))
                     return false;
-                RemoveCursedGroundHex(zone, monster);
+                RemoveCursedGroundHex(Player, zone, monster, now);
                 return true;
             });
             bool toadDue = at >= zone.NextToad;
@@ -95,8 +95,9 @@ public static partial class Game
                         (nearest, nearestDistance) = (monster, distance);
                 }
                 if (zone.Recipients.Contains(monster) && monster.Curses.All.ContainsKey((zone.Id, zone.Effect))) continue;
+                var doomBlast = DoomBlastForCastLocked(Player, zone.Hex);
                 if (ApplyCurseDataLocked(Player, monster, zone.Skill, zone.Effect, zone.Hex.Stats, now, aura: true,
-                    zone.Stats, auraSource: zone.Id, buffCaster: Player.Id)) zone.Recipients.Add(monster);
+                    zone.Stats, auraSource: zone.Id, endTrigger: doomBlast, buffCaster: Player.Id)) zone.Recipients.Add(monster);
             }
             if (toadDue)
             {
@@ -111,7 +112,7 @@ public static partial class Game
         void ReleaseBurstingToad(CursedGround zone, PlayerSkillSource toad, (int X, int Y) aim)
         {
             if (GemSkillInstanceDisabled(Player, toad.Effect, toad.Id, triggered: true) is not null
-                || !PayMana(Player, toad.Id, out uint mana, out uint life)) return;
+                || !PayMana(Player, toad.Id, out uint mana, out uint life, 100, triggered: true)) return;
             bool lockstep = Player.Connection.LockstepClient;
             ushort sequence = NextLockstepSequence(Player);
             if (!lockstep) sequence &= 0x7fff;
@@ -127,11 +128,12 @@ public static partial class Game
             hit.GetAwaiter().GetResult();
         }
 
-        static void RemoveCursedGroundHex(CursedGround zone, SpawnedMonster monster)
+        static void RemoveCursedGroundHex(Player owner, CursedGround zone, SpawnedMonster monster, double now)
         {
             if (!monster.HasCurses || !monster.Curses.All.ContainsKey((zone.Id, zone.Effect))) return;
             monster.Curses.Remove(zone.Id, zone.Effect);
             monster.PresentationChanged?.Invoke();
+            ReleaseEndedDoomBlastsLocked(owner, monster, now);
         }
 
         void ClearCursedGround()
@@ -158,7 +160,8 @@ public static partial class Game
 
             void RemoveHexes(GameArea _)
             {
-                foreach (var monster in zone.Recipients) RemoveCursedGroundHex(zone, monster);
+                double now = ProjectileWorldTime(Player);
+                foreach (var monster in zone.Recipients) RemoveCursedGroundHex(Player, zone, monster, now);
             }
         }
     }

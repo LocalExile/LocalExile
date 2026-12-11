@@ -6,7 +6,6 @@ public sealed class GolemState
     public sealed record MinionResourceSnapshot(uint Life, double LifeRegeneration, EnergyShield.Snapshot EnergyShield);
     public sealed record Saved(string Effect, ushort Skill, double Life = 1, double ReviveSeconds = 0,
         double SummonedSecondsRemaining = 0, MinionResourceSnapshot? Resources = null, uint? Host = null, int? Socket = null);
-    public sealed record Awaiting(Saved Saved, double At, GemSourceLifetimes.SourceLifetime? GemSource = null);
     public sealed class Golem(uint id, SpawnedMonster monster, GolemCatalog.Definition definition, ushort source,
         GemSourceLifetimes.SourceLifetime? gemSource = null)
     {
@@ -56,6 +55,7 @@ public sealed class GolemState
         public Charges.State? CombatCharges;
         public bool ChargesFollowOwner;
         public SoulEaterState? DevouredSouls;
+        public double LastDevouredCorpseAt = double.NegativeInfinity;
         public IReadOnlyList<GrantedSkill> Skills = [];
         public IReadOnlyList<Ability> Abilities = [];
         public Action? Pending;
@@ -100,7 +100,6 @@ public sealed class GolemState
     }
 
     public readonly Dictionary<uint, Golem> All = [];
-    public readonly List<Awaiting> Waiting = [];
     public readonly List<Incoming> IncomingHits = [];
     public readonly Dictionary<ushort, (uint Source, ushort Instance)> Buffs = [];
     public readonly Dictionary<uint, int> OwnerStats = [];

@@ -39,7 +39,8 @@ public static partial class Game
                 if (recipient.PlayerLife > 0 && recipient.PlayerLife < recipient.PlayerUnreservedLife
                     && Dist(recipient.Walk.Position(now), at) <= SpectreAidRadius)
                 {
-                    recipient.PlayerLife = (uint)Math.Min(recipient.PlayerUnreservedLife, (long)recipient.PlayerLife + healing);
+                    double carry = 0;
+                    recipient.PlayerLife = PetrifiedBlood.RecoverLife(recipient, recipient.PlayerLife, healing, ref carry);
                     recipient.Frames.Area?.Life.Resend(recipient);
                 }
                 foreach (var ally in UtilityFighters(recipient))

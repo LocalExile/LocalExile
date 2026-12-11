@@ -196,13 +196,18 @@ public static partial class Game
             if (enemy is not { Hostile: true, OwnerId: null, Dead: false, Life: > 0, Invulnerable: false, WorldHidden: false }
                 || Dist(centre, enemy.Walk.Position(now)) > KillingBlowImpaleRadius) continue;
             int damage = MonsterImpaleDamage(enemy, stored, now);
-            if (damage <= 0 || ApplyMonsterIndirectDamageLocked(player, enemy, damage, playerStats: stats, allyAt: centre) is not { } hit)
+            if (damage <= 0 || ApplyMonsterIndirectDamageLocked(player, enemy, damage, playerStats: stats, allyAt: centre,
+                singleType: DamageType.Physical) is not { } hit)
                 continue;
             if (hit.Life == 0) SetStats(player, id, [(Stat.HideMiniLifeBar, 1)]);
             session.World(id, InstanceProtocol.LifeUpdate(id, hit.Life),
                 $"killing-blow impale reflection on monster 0x{id:x} for {damage}");
             if (hit.StageStarts) CommitProjectileBossStage(session, id, enemy, at);
-            if (hit.Life != 0) continue;
+            if (hit.Life != 0)
+            {
+                if (hit.Life == 1 && !playerKill) OwnedKillLocked(enemy, 1);
+                continue;
+            }
             if (!playerKill) OwnedKillLocked(enemy, 0);
             CommitProjectileKill(session, id, enemy, at, AreaRng(player), playerKill);
         }

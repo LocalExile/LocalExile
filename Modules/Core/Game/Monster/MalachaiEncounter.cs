@@ -72,6 +72,9 @@ public static class MalachaiEncounter
     static readonly string CoreP1DoneFlag = Quests.InstanceFlag("core-map-p1-done");
     static readonly string CoreP1ThresholdFlag = Quests.InstanceFlag("core-map-p1-threshold");
     static readonly string CoreOrgansSpawnedFlag = Quests.InstanceFlag("core-map-organs-spawned");
+    /// <summary>The Harvest: Malachai's first form left the fight at its 70% threshold (Quests.QuestThreshold), so the
+    /// gate into the Black Core (boss_2.arm) stands and his second form has a place to form in.</summary>
+    public static readonly string Act4P1DoneFlag = Quests.InstanceFlag("act4-malachai-p1-done");
     static string OrganDeadFlag(string varietyId) => Quests.InstanceFlag($"core-map-organ-dead:{varietyId}");
 
     sealed class MouthBox(uint id) { public uint Id { get; } = id; }
@@ -179,7 +182,13 @@ public static class MalachaiEncounter
 
     public static bool? GateShown(Player player, AreaTransitionObject transition)
     {
-        if (player.Instance is null || !IsCoreMapArea(player.Layout.Id)) return null;
+        if (player.Instance is null) return null;
+        if (!IsCoreMapArea(player.Layout.Id))
+            // The Harvest (1_4_6_3): the way into the Black Core (boss_2.arm, teleport9-MalachaiArenaName2 at boss1)
+            // stands only once Malachai's first form left the fight; before that the arena behind it is empty and his
+            // second form forms there only later (Quests.QuestThreshold sets Act4P1DoneFlag).
+            return player.Layout.Id == Area && LabelHashOf("MalachaiArenaName2") is uint act4 && transition.Label == act4
+                ? player.Instance.HasState(Act4P1DoneFlag) : null;
         if (IsCoreEntranceGate(player.Layout, transition))
             return player.Instance.HasState(CoreUnlockedFlag);
         if (IsCorePhase2Gate(player.Layout, transition))
@@ -405,6 +414,9 @@ public static class MalachaiEncounter
                     }
                     else
                     {
+                        int miIdx = QuestObjectTypes.Find(transition.Type)?.Components.ToList().IndexOf("MinimapIcon") ?? -1;
+                        if (miIdx >= 0)
+                            await SendWorldRecord(player, id, InstanceEntities.HideMinimapIcon(id, (byte)miIdx), null);
                         await Game.SendWorldRemoval(player, id, $"0x02bd lock Core gate 0x{id:x}");
                     }
                 }
@@ -479,7 +491,7 @@ public static class MalachaiEncounter
         double nextRuneAt, nextTriBombAt, nextTeleportSlamAt, nextAddAt;
 
         bool p2Initialized, p2Cleaned;
-        uint p2BossId;
+        uint p2BossId, syncedP2BossId;
         int p2HeartsCompleted;
         int activeHeartIndex = -1;
         bool stopped;
@@ -1091,8 +1103,9 @@ public static class MalachaiEncounter
 
         async Task StepPhase2(Player runner, uint bossId, SpawnedMonster boss, double now)
         {
-            bool bossRebound = p2BossId != bossId;
+            bool bossRebound = syncedP2BossId != bossId;
             p2BossId = bossId;
+            syncedP2BossId = bossId;
             if (boss.LifePhases is null)
             {
                 boss.LifePhases = new([75, 50, 25]);

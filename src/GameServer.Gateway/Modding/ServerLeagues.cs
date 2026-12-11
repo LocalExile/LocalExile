@@ -28,6 +28,8 @@ public static class ServerLeagues
     static ImmutableDictionary<string, Func<LeagueRules>> _rules = ImmutableDictionary.Create<string, Func<LeagueRules>>(StringComparer.OrdinalIgnoreCase);
     static ImmutableDictionary<string, LeagueCode> _code = ImmutableDictionary.Create<string, LeagueCode>(StringComparer.OrdinalIgnoreCase);
 
+    // A mod's rules are its code: reading them counts as running it (GameEventOwners.OutsideRuns), as a league's own do below.
+    internal static void AddOutsideRules(string mod, Func<LeagueRules> rules) => AddRules(mod, () => { GameEventOwners.Handed++; return rules(); });
     public static void AddRules(string module, Func<LeagueRules> rules) => ImmutableInterlocked.AddOrUpdate(ref _rules, module, rules, (_, _) => rules);
     public static void RemoveRules(string module) => ImmutableInterlocked.TryRemove(ref _rules, module, out _);
     public static void SetCode(string league, LeagueCode code) => ImmutableInterlocked.AddOrUpdate(ref _code, league, code, (_, _) => code);
@@ -38,7 +40,11 @@ public static class ServerLeagues
 
     public static LeagueRules RulesOf(League league, IReadOnlySet<string> modules)
     {
-        if (_code.GetValueOrDefault(league.Name)?.Rules is { } own) return own;
+        if (_code.GetValueOrDefault(league.Name)?.Rules is { } own)
+        {
+            GameEventOwners.Handed++;
+            return own;
+        }
         foreach (string module in ModulesOf(league))
             if (modules.Contains(module) && _rules.GetValueOrDefault(module) is { } rules) return rules();
         foreach (var (module, rules) in _rules)

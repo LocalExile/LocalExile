@@ -39,6 +39,7 @@ public static partial class Game
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 guild stash ({use}) from ({here.X}, {here.Y}): reached at ({stop.X}, {stop.Y}) in {arrive - now:0.00} s");
         if (arrive > now) await AreaDelay(player, arrive - now);
         if (!PlayerActionCurrent(player, action)) return;
+        player.Shop = null;
         player.StashOpen = false;
         player.TradeStashOpen = false;
         player.BenchOpen = false;
@@ -47,7 +48,7 @@ public static partial class Game
         await RefreshBenchBalance(player, clear: true);
         player.GuildStashOpen = true;
         var guild = GuildStashOf(player);
-        var tabs = guild.Records(null, player.Connection.GuildStashTabsSent, ItemsFor(player));
+        var tabs = guild.Records(null, SnapshotTabsSent(player, guild), ItemsFor(player));
         await Send(player, InstanceStash.TabList(tabs, InstanceStash.Guild), $"0x0136 guild stash tab list: {tabs.Count} tab(s)");
         await Send(player, InstanceWaypoints.OpenUi(InstanceStash.OpenGuildStashUi, player.GuildStashObject, InstanceStash.NoAffinity),
             "0x007b open the guild stash", still: () => PlayerActionCurrent(player, action));

@@ -155,7 +155,9 @@ public sealed class SanctumHub
         var states = hub.DoorStates.Set("open", open ? 1 : 0);
         var info = QuestObjectTypes.Find(AirlockDoorType);
         int smIndex = info is null ? 3 : info.Components.ToList().IndexOf("StateMachine");
-        await Send(player, InstanceEntities.StateMachineUpdate(hub.EntranceDoorId, (byte)Math.Max(0, smIndex), states),
+        // 0x02bc is not an EntityMessage: as this player's own world record it stays ordered behind the frame's queued
+        // records instead of overtaking them on the socket.
+        await SendOwnWorldRecord(player, InstanceEntities.StateMachineUpdate(hub.EntranceDoorId, (byte)Math.Max(0, smIndex), states),
             open ? "0x02bc Sanctum airlock door open" : "0x02bc Sanctum airlock door closed");
         if (hub.DoorwayId != 0) await SanctumEncounter.SendObjectStateTo(player, hub.DoorwayId, "sanctum_ready", open ? 1 : 0);
     }
@@ -291,9 +293,13 @@ public sealed class SanctumHub
         int areaLevel = Math.Clamp((int)tome.Item.ItemLevel, 68, 83);
         var (bonuses, uniqueName, uniqueEntry) = SanctumRelics.CollectRelics(player);
 
-        // The Original Scripture requires area level 83 (3.29 rule).
-        if (string.Equals(uniqueName, SanctumTables.OriginalScriptureName, StringComparison.OrdinalIgnoreCase))
-            areaLevel = 83;
+        // Unique Relics with a Sanctum area level restriction (e.g. The Original Scripture = 83, The Broken Censer = 75)
+        // require a Tome of at least that level; reject at the Altar before consuming the relic or tome.
+        int minAreaLevel = SanctumRelics.UniqueRelicStat(uniqueName, Stat.LocalUniqueRelicSanctumLevelRestriction);
+        if (minAreaLevel <= 0 && string.Equals(uniqueName, SanctumTables.OriginalScriptureName, StringComparison.OrdinalIgnoreCase))
+            minAreaLevel = 83;
+        if (minAreaLevel > 0 && areaLevel < minAreaLevel)
+            return null;
 
         var run = SanctumRun.CreateNew(areaLevel, bonuses, uniqueName, Random.Shared);
         // Retail: the Forbidden Tome becomes "Sanctum Archives Research", which carries this run, and the Unique Relic in

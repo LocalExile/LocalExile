@@ -236,7 +236,12 @@ internal static class DeepwaterExtraction
         {
             if (DeckChestAt(player) is { } chest && await world.WalkUpTo(chest.X, chest.Y, (Info(CollectionChest)?.Size ?? 1) + 2, requestedAt))
             {
+                player.StashOpen = false;
+                player.GuildStashOpen = false;
+                player.TradeStashOpen = false;
+                player.BenchOpen = false;
                 player.ModuleWindow = CollectionWindow;
+                player.ModuleWindowAnchor = (CollectionWindow, chest.X, chest.Y);
                 await modPlayer.Send(InstanceWaypoints.OpenUi(CollectionUi, run.DeckChest), $"0x007b open CollectionInventory (kind 0x{CollectionUi:x2}, inventory 114) at the CollectionChest 0x{run.DeckChest:x} (G)");
             }
             return true;
@@ -290,7 +295,12 @@ internal static class DeepwaterExtraction
                 break;
             default:
                 lock (run.Gate) run.OpenCapsule[modPlayer.Character] = device.Id;
+                player.BenchOpen = false;
+                player.StashOpen = false;
+                player.GuildStashOpen = false;
+                player.TradeStashOpen = false;
                 player.ModuleWindow = CapsuleWindow;
+                player.ModuleWindowAnchor = (CapsuleWindow, device.X, device.Y);
                 await modPlayer.Send(InstanceWaypoints.OpenUi(CapsuleUi, device.Id),
                     $"0x007b open ExtractionInventory (kind 0x{CapsuleUi:x2}, inventory 113) for {device.Name} 0x{device.Id:x} (G: the u32 is the capsule)");
                 break;
@@ -607,7 +617,11 @@ internal static class DeepwaterExtraction
     static async Task CloseWindow(Player player, DeepwaterRun run)
     {
         lock (run.Gate) run.OpenCapsule.Remove(CharacterName(player));
-        if (player.ModuleWindow == CapsuleWindow) player.ModuleWindow = null;
+        if (player.ModuleWindow == CapsuleWindow)
+        {
+            player.ModuleWindow = null;
+            player.ModuleWindowAnchor = null;
+        }
         if (DeepwaterRuleset.CloseCapsule() is { } close)
             await PlayerOf(player).Send(close, "0x02c9 ruleset DeepwaterRules mode 7: close the capsule window");
     }
@@ -952,7 +966,11 @@ internal static class DeepwaterExtraction
             if (removed.Count > 0)
                 await PlayerOf(member).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(CapsuleRow), items.NextRevision(CapsuleRow), removed, []),
                     $"0x00bf inventory 113: {removed.Count} items lost");
-            if (member.ModuleWindow == CapsuleWindow) member.ModuleWindow = null;
+            if (member.ModuleWindow == CapsuleWindow)
+            {
+                member.ModuleWindow = null;
+                member.ModuleWindowAnchor = null;
+            }
             await SetQuestFlags(member,
                 [DeepwaterConstants.CanExtract, DeepwaterConstants.VoyageDefend, .. DeepwaterConstants.TutorialRunFlags.Where(member.Character.HasQuestFlag)], on: false);
             await SendEnd(member, success: false);

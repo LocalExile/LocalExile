@@ -14,7 +14,7 @@ public static partial class Game
         SendSupportGemBuffs, SendLifetap, SendPetrifiedBloodLoss,
         SendPhysicalAegis, SendElementalAegis, SendVoidArrows, SendUnhinged, SyncPhasing, SendLifeAndManaEndings,
         SendAttackerSlows, SendExpandedInventory, SendQuestItems, SendRage, SendFortification, DrainFlaskTriggers,
-        SendConsumedCorpseCharges, SendPlayerStatsChanged,
+        SendConsumedCorpseCharges, SendTimedBuffs, SendPlayerStatsChanged,
     ];
 
     static Task SendPlayerStatsChanged(Player player) =>

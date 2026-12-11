@@ -25,8 +25,11 @@ public static partial class Game
         using (ProjectileMutation(player))
         {
             if (!Current() || !SameTriggerSource(gem, SupportedSkill(player, source))) return false;
+            var origin = player.Walk.Position(ProjectileWorldTime(player));
+            int radius = SkillRadius(player, 20, gem.Stats, spell: true, gem.Effect);
+            areas.AddRange(SpellCascadeAreas(player, gem.Effect, gem.Stats, origin, aim, radius));
             if (!triggered && CastingBeidatSpell(player, source) is { ExtraAreas: > 0 } beidat)
-                AppendBeidatAreas(player, gem.Effect, gem.Stats, player.Walk.Position(ProjectileWorldTime(player)), aim, beidat.ExtraAreas, areas);
+                AppendBeidatAreas(player, gem.Effect, gem.Stats, origin, aim, beidat.ExtraAreas, areas);
             var session = ProjectilesFor(player);
             double more = triggered ? 1 : GhorrDotMore(player, source);
             foreach (var centre in areas)
@@ -46,16 +49,17 @@ public static partial class Game
         int count = Math.Max(1, GolemStat(gem.Stats, Stat.DesecrateNumberOfCorpsesToCreate));
         int maximum = Math.Max(count, GolemStat(gem.Stats, Stat.DesecrateMaximumNumberOfCorpses));
         byte level = (byte)Math.Clamp(Math.Min(GolemStat(gem.Stats, Stat.DesecrateCorpseLevel), Packs.For(player.Layout.Id)?.AreaLevel ?? 1), 1, 100);
-        // Earlier corpses beyond the cap would be replaced by this cast before the player can use them.
+        int corpseLifePlusPct = ActorScale.Saturate((long)gem.Stats.GetValueOrDefault(Stat.MaximumLifePlusPctForCorpsesYouCreate)
+            + CharacterPlayerStats(player).GetValueOrDefault(Stat.MaximumLifePlusPctForCorpsesYouCreate));
         int total = count * areas.Count;
-        for (int i = Math.Max(0, total - maximum); i < total; i++)
+        for (int i = 0; i < total && Current(); i++)
         {
             var centre = areas[i / count];
             double angle = Math.Tau * (i % count) / count;
             var at = (centre.X + (int)(Math.Cos(angle) * 6), centre.Y + (int)(Math.Sin(angle) * 6));
             if (!player.Layout.WalkableFor(at.Item1, at.Item2, 0)) at = centre;
             await SpawnSkillCorpse(player, pool[AreaRng(player).Next(pool.Length)], level, at, player.Summons.Corpses,
-                maximum, Current);
+                maximum, Current, lifePlusPct: corpseLifePlusPct);
         }
         return true;
     }
@@ -117,9 +121,13 @@ public static partial class Game
 
     static Task<uint> SpawnSkillCorpse(Player player, MonsterCatalog.Variety variety, byte level, (int X, int Y) at,
         Queue<uint> corpses, int maximum, Func<bool> current, MonsterPlacement placement = MonsterPlacement.Proposed,
-        bool spectral = false) =>
-        SpawnMonster(player, variety, level, MonsterRarity.Normal, at.X, at.Y,
-            damagedLife: 1, mods: spectral ? SpectralCorpseStats : MonsterModSet.None, unrisen: false,
+        bool spectral = false, int lifePlusPct = 0)
+    {
+        var corpseMods = spectral ? SpectralCorpseStats : MonsterModSet.None;
+        if (lifePlusPct != 0)
+            corpseMods = corpseMods with { Effects = corpseMods.Effects.Plus(Stat.MaximumLifePlusPct, lifePlusPct) };
+        return SpawnMonster(player, variety, level, MonsterRarity.Normal, at.X, at.Y,
+            damagedLife: 1, mods: corpseMods, unrisen: false,
             extraStats: spectral ? [(Stat.IsSpectreCorpse, 1)] : null, ownedInitialDeath: true, placement: placement,
             ownedCurrent: current, owned: (id, corpse) =>
             {
@@ -140,4 +148,5 @@ public static partial class Game
                     player.Instance.World.MonsterOrigins.TryRemove(expired, out _);
                 }
             });
+    }
 }

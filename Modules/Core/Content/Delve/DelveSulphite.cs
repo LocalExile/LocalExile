@@ -248,7 +248,7 @@ public sealed partial class DelveModule
     static async Task ShowDeposit(IModuleContext module, IPlayer modPlayer, SulphiteEncounter encounter, Deposit deposit, bool replace)
     {
         var player = PlayerOf(modPlayer); var world = WorldOf(modPlayer);
-        if (replace) await RemoveSceneObject(modPlayer, deposit.Id);
+        if (replace) await RemoveSceneObject(modPlayer, deposit.Id, minimapIconComponent: 4);
         bool mined = player.Instance.HasState(MinedKey(deposit.Index));
         await global::Game.SendWorldCreate(modPlayer, deposit.Id, InstanceEntities.CreateObject(deposit.Id, InstanceEntities.ObjectTypeHash(deposit.Type),
             MapSulphite.Blob(deposit.X, deposit.Y, player.Layout.GroundHeight(deposit.X, deposit.Y), mined, MapSulphite.Fumes(encounter.Mods))),
@@ -316,7 +316,11 @@ public sealed partial class DelveModule
                 await Send(peer, InstanceNpcs.Talk(0), "0x0084 close Wild Niko dialogue before move");
             peer.RemoveBlocker(WildNikoId);
         }
-        await RemoveSceneObject(modPlayer, WildNikoId);
+        byte? minimapIdx = null;
+        if (npc.Components is { Count: > 0 } comps)
+            for (int i = 0; i < comps.Count; i++)
+                if (comps[i] == "MinimapIcon") { minimapIdx = (byte)i; break; }
+        await RemoveSceneObject(modPlayer, WildNikoId, minimapIdx);
         // Let Positioned follow the client's ground, as town NPCs do; a fixed Z pins Wild Niko above uneven terrain.
         var obj = new NpcObject(at.X, at.Y, npc.Components!, rotation, npc.StateMachine, npc.TransitionState, npc.Model);
         await global::Game.SendWorldCreate(modPlayer, WildNikoId, InstanceEntities.CreateObject(WildNikoId, InstanceEntities.ObjectTypeHash(type), obj.Blob()), "Niko at sulphite deposit");
@@ -360,6 +364,9 @@ public sealed partial class DelveModule
                     int gain = MapSulphite.Yield(encounter.AreaLevel, encounter.Mods,
                         account.Any(member => CharacterName(member).Equals(encounter.Owner, StringComparison.OrdinalIgnoreCase)),
                         accounts.Length);
+                    if (gain > 0 && encounter.Mods.Get(Stat.MapDoubleSulphiteMinedChancePct) is int doublePct and > 0
+                        && AreaRng(recipient).Next(100) < doublePct)
+                        gain *= 2;
                     if (interceptSulphite)
                     {
                         intercepted.Add((account.ToArray(), gain));
@@ -409,9 +416,14 @@ public sealed partial class DelveModule
         }
         finally { state.Gate.Release(); }
         bool allMined = encounter.Deposits.All(d => player.Instance.HasState(MinedKey(d.Index)));
+        bool hasPackedWithEnergy = encounter.Mods.Get(Stat.MapAdditionalMaximumAllElementalResistancesPctPerSulphiteVeinMined) != 0
+            || encounter.Mods.Get(Stat.MapDamagePlusPctPerSulphiteVeinMined) != 0
+            || encounter.Mods.Get(Stat.MapMovementVelocityPlusPctPerSulphiteVeinMined) != 0;
         foreach (var (recipient, before, after) in awards)
         {
+            AtlasKeystoneMechanics.RecordSulphiteVeinMined(recipient);
             var p = PlayerOf(recipient);
+            if (hasPackedWithEnergy) await WorldOf(p).RefreshStats();
             await p.Send(InstanceDelve.SulphiteChanged(before, after), $"Sulphite mined: {before} -> {after} (deposit {deposit.Index + 1})");
             bool firstMine = !recipient.Character.LeagueQuestFlags.Contains(Quests.League.NikoHaveMinedSulphite);
             var unlockFlags = new List<int>();
@@ -432,7 +444,9 @@ public sealed partial class DelveModule
         }
         foreach (var recipient in oreIntercepted)
         {
+            AtlasKeystoneMechanics.RecordSulphiteVeinMined(recipient);
             var p = PlayerOf(recipient);
+            if (hasPackedWithEnergy) await WorldOf(p).RefreshStats();
             bool firstMine = !recipient.Character.LeagueQuestFlags.Contains(Quests.League.NikoHaveMinedSulphite);
             var unlockFlags = new List<int>();
             if (firstMine)

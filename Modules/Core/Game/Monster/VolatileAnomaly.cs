@@ -54,7 +54,7 @@ public static partial class Game
             session.World(orb.Id, InstanceProtocol.ActionStarted(orb.Id, at.X, at.Y, at.X, at.Y, (ushort)(hash & 0x3fff),
                 0xffff, player.MonsterOrderFlags));
         session.PlaceDamageGround(ProjectileSession.Vector(at), radius, seconds, DamageType.Cold, dps, ProjectileRuntime.Time(now),
-            Own(Stat.GroundMaelstromArtVariation), stats);
+            Own(Stat.GroundMaelstromArtVariation), stats, loot: KillLootSupport.Read(gem.Stats));
         session.Enqueue(() => AreaSkillHit(player, orb.Source, (orb.Source, gem.Effect, "Volatile Anomaly",
             gem.Level, gem.Quality, 0), at, at, immediate: true, melee: false, radiusOverride: blast, triggeredCurrent: Current));
     }

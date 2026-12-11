@@ -99,10 +99,16 @@ public static class Charges
     /// floors to milliseconds. <paramref name="maximum"/>: the caller's maximum instead of the panel's (a module that
     /// completes the maxima further).
     /// </summary>
+    static readonly string[] MinimumInputs = ["base_min", "all_min", "maximum"];
+    static readonly string[] DurationInputs = ["increased", "more"];
+
     public static Limits LimitsOf(ChargeType type, Func<uint, int> get, int held = 0, int? maximum = null)
     {
         maximum ??= PanelMaximum(type, get);
-        int minimum = Math.Clamp(get(BaseMinimums[Index(type)]) + get(Stat.MinimumFrenzyPowerEnduranceCharges), 0, maximum.Value);
+        int baseMin = get(BaseMinimums[Index(type)]), allMin = get(Stat.MinimumFrenzyPowerEnduranceCharges);
+        int minimum = Math.Clamp(baseMin + allMin, 0, maximum.Value);
+        if (Quantities.HasOverrides)
+            minimum = (int)Math.Clamp(Quantities.Of("charge_minimum_clamped", minimum, MinimumInputs, [baseMin, allMin, maximum.Value]), 0, maximum.Value);
         int increased = get(Stat.ChargeDurationPlusPct) + get(Stat.BaseChargeDurationPlusPct) + type switch
         {
             ChargeType.Endurance => get(Stat.EnduranceChargeDurationPlusPct),
@@ -111,7 +117,8 @@ public static class Charges
         };
         int more = type == ChargeType.Power ? get(Stat.PowerChargeDurationPlusPctFinal) : 0;
         double ms = BaseDurationMs * Math.Max(0, 100 + increased) / 100.0 * Math.Max(0, 100 + more) / 100.0;
-        return new(maximum.Value, minimum, (int)Math.Floor(ms));
+        if (Quantities.HasOverrides) ms = Quantities.OfDouble("charge_duration_ms", ms, DurationInputs, [increased, more]);
+        return new(maximum.Value, minimum, (int)Math.Clamp(Math.Floor(ms), 0, int.MaxValue));
     }
 
     // The panel's maximum of one type, without a lambda: LimitsOf runs on every stat lookup's condition flags.
@@ -164,6 +171,24 @@ public static class Charges
         /// (Path of Building: max(charges, min(maximum, minimum))).</summary>
         public int Effective(ChargeType type, Limits limits) =>
             Math.Clamp(Math.Max(held[(int)type], limits.Minimum), 0, Math.Max(0, limits.Maximum));
+
+        /// <summary>When a type's minimum decreases (e.g. swapping out or unequipping a minimum-charges item),
+        /// converts the previously held minimum charges into timed held charges clamped to the new maximum.</summary>
+        public bool PreserveDroppedMinimum(ChargeType type, Limits previous, Limits current, double now)
+        {
+            if (current.Minimum >= previous.Minimum) return false;
+            int i = (int)type;
+            int liveHeld = held[i] > 0 && now < expiresAt[i] ? held[i] : 0;
+            int droppedMinimum = Math.Clamp(Math.Min(previous.Minimum, Math.Max(0, previous.Maximum)), 0, Math.Max(0, current.Maximum));
+            // Charges still guaranteed by the new minimum (e.g. Max dropped 4->3 while base min >= 4) must not
+            // become timed charges, and already-strictly-higher timed stacks are untouched.
+            if (droppedMinimum <= current.Minimum || liveHeld > droppedMinimum) return false;
+            double deadline = now + current.DurationMs / 1000.0 / expiryRate;
+            if (liveHeld == droppedMinimum && double.IsFinite(expiresAt[i]) && expiresAt[i] >= deadline) return false;
+            held[i] = droppedMinimum;
+            expiresAt[i] = liveHeld > 0 && double.IsFinite(expiresAt[i]) ? Math.Max(expiresAt[i], deadline) : deadline;
+            return true;
+        }
 
         /// <summary>
         /// Gains <paramref name="count"/> charges of a type at <paramref name="now"/>: added on top of the charges the

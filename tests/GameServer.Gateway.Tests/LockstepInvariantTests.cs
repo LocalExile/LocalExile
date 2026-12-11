@@ -21,7 +21,7 @@ public class LockstepInvariantTests
     [Fact]
     public void AreaDelta_joiner_create_does_not_delay_existing_party_member_and_Take_preserves_undue_only_records()
     {
-        var layout = AreaLayouts.For(AreaLayouts.LioneyesWatch, 1);
+        var layout = new AreaLayout(AreaLayouts.LioneyesWatch, "1_1_town", 64, 64, 32, 32, (_, _) => true, []);
         var m1 = new Player(layout, 1, 1);
         var m2 = new Player(layout, 2, 1);
         var area = new GameArea(1);

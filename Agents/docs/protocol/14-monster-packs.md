@@ -144,6 +144,16 @@ So:
    and 13 `normal`, 99% of them on walkable cells. So the room files do not say where an area's ordinary packs stand,
    or how many it has (§1). A quest room placed where the client placed it is also returned with its points and objects
    (`AreaPopulation.PlacedRoom`).
+   A section-zero point may also name one of the instance's scattered packs by its full Id, without `%area%-` (#1169):
+   Kaom's Stronghold's boss room, whares, carvings and lavafall room carry 32 `kaomwarriorpack` points (row 719, 4–4
+   Kaom warriors), Wraeclast Pantheon's `room_6.arm` two `pantheon-piety1`. Such a point stands that pack, as a
+   `%area%-` point does (`PackCatalog.AreaPacks.Direct`: the instance's scattered packs with a positive range, a map's
+   `chaos-*` draw included); the pack keeps its weighted scattered placement too, and like a `%area%-` point a direct
+   one does not count against the scattered budget (Kaom's Stronghold: 128 warriors at the points on top of its
+   scatter). A name that is not one of those packs places nothing (a hideout's PvP markers name `pvp1`…, the PvP
+   Arena's packs, which a hideout does not list), and a zero-range pack (`pantheon-dominusbosses`, 0–0 with 3 fixed
+   members) is left for later. The captured room index (`client.db` `room_point_*`) has no such points, so they are
+   read from the generated rooms (`AreaPopulation.LayoutRoomPoints`), captured rooms included.
    **Shrine guards** (`ShrineGuards`, `PopulateArea`): a shrine the level generator placed (`Metadata/Shrines/Shrine` in
    its room; `ShrinePlacement`) gets one guard pack at its cell. Which pack and how many come from the shrine's rule:
    a shrine whose `Shrines.MonsterPacks` names packs (the eight apparition shrines, one of 2–9 monsters a pack, in

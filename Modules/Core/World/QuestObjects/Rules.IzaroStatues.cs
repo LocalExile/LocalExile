@@ -27,9 +27,10 @@ static partial class QuestobjectsRules
             var (statue, lift) = (statues[i], arena.Lifts[i]);
             uint id;
             lock (shared.Sync) id = SharedIzaroId(shared.Statues, i, player);
-            await Send(player, [.. InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(statue.Type),
-                IzaroStatues.Blob(statue, lift.At.X, lift.At.Y, FacingCentre(arena, lift.At).Angle, IzaroStatues.Lowered)), .. InstanceProtocol.EnterWakeZone(id)],
-                $"0x02bb {statue.Id} 0x{id:x} under ({lift.At.X}, {lift.At.Y})");
+            await global::Game.Private(player, () => global::Game.SendWorldCreate(player, id,
+                () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(statue.Type),
+                    IzaroStatues.Blob(statue, lift.At.X, lift.At.Y, FacingCentre(arena, lift.At).Angle, IzaroStatues.Lowered)),
+                $"0x02bb {statue.Id} 0x{id:x} under ({lift.At.X}, {lift.At.Y})", wake: true, awaitBirth: false));
             arena.Statues.Add(new StatueSlot(statue, id, lift));
             player.TrialObjects[id] = lift.At with { Type = statue.Type };
         }
@@ -47,8 +48,9 @@ static partial class QuestobjectsRules
                 var slot = order[k];
                 if (arena.Over || !here()) return;
                 slot.State = IzaroStatues.Raising;
-                await BroadcastIzaro(player, [.. LiftState(player, slot.Lift, slot.At, IzaroFights.Raising),
-                    .. InstanceEntities.TransitionableUpdate(slot.Id, IzaroStatues.StatueTransitionable, IzaroStatues.Raising)],
+                await SendLiftState(player, slot.Lift, slot.At, IzaroFights.Raising, null);
+                await BroadcastIzaroRecord(player, slot.Id,
+                    InstanceEntities.TransitionableUpdate(slot.Id, IzaroStatues.StatueTransitionable, IzaroStatues.Raising),
                     $"0x02bc {slot.Statue.Id} 0x{slot.Id:x} rises");
                 _ = StatueRisen(player, arena, slot, here);
             }
@@ -62,7 +64,7 @@ static partial class QuestobjectsRules
     {
         await AreaDelay(player, IzaroStatues.RiseSeconds);
         if (arena.Over || !here() || slot.State != IzaroStatues.Raising) return;
-        await BroadcastIzaro(player, LiftState(player, slot.Lift, slot.At, IzaroFights.Raised),
+        await SendLiftState(player, slot.Lift, slot.At, IzaroFights.Raised,
             $"0x02bc small elevator 0x{slot.Lift:x} up");
         await TurnIzaroStatue(player, arena, slot, on: true);
     }
@@ -79,10 +81,11 @@ static partial class QuestobjectsRules
         if (on) slot.Buff = buff = player.NextBuff++;
         else slot.Buff = 0;
         UpdateIzaroStats(arena);
-        List<byte> bytes = [.. InstanceEntities.TransitionableUpdate(slot.Id, IzaroStatues.StatueTransitionable, on ? IzaroStatues.On : IzaroStatues.Off)];
         if (on) player.Area.Buffs.Set(arena.Izaro, new(slot.Statue.Buff, slot.Id));
         else if (old != 0) player.Area.Buffs.Clear(arena.Izaro, slot.Statue.Buff, slot.Id);
-        await BroadcastIzaro(player, [.. bytes], $"0x02bc {slot.Statue.Id} 0x{slot.Id:x} {(on ? "on" : "off")}");
+        await BroadcastIzaroRecord(player, slot.Id,
+            InstanceEntities.TransitionableUpdate(slot.Id, IzaroStatues.StatueTransitionable, on ? IzaroStatues.On : IzaroStatues.Off),
+            $"0x02bc {slot.Statue.Id} 0x{slot.Id:x} {(on ? "on" : "off")}");
     }
 
     // A click on a statue (UseTrialObject): on, it goes off for IzaroStatues.OffSeconds, then on again while the trial lasts.
@@ -106,8 +109,12 @@ static partial class QuestobjectsRules
     static async Task LowerIzaroStatues(Player player, List<StatueSlot> risen)
     {
         foreach (var s in risen)
-            await BroadcastIzaro(player, [.. InstanceEntities.TransitionableUpdate(s.Id, IzaroStatues.StatueTransitionable, IzaroStatues.Lowering),
-                .. LiftState(player, s.Lift, s.At, IzaroFights.Lowering)], $"0x02bc {s.Statue.Id} 0x{s.Id:x} goes down");
+        {
+            await BroadcastIzaroRecord(player, s.Id,
+                InstanceEntities.TransitionableUpdate(s.Id, IzaroStatues.StatueTransitionable, IzaroStatues.Lowering),
+                $"0x02bc {s.Statue.Id} 0x{s.Id:x} goes down");
+            await SendLiftState(player, s.Lift, s.At, IzaroFights.Lowering, null);
+        }
         if (risen.Count == 0) return;
         var layout = player.Layout;
         _ = AreaFrames.Start(async () =>
@@ -117,8 +124,11 @@ static partial class QuestobjectsRules
             try
             {
                 foreach (var s in risen)
-                    await BroadcastIzaro(player, [.. InstanceEntities.TransitionableUpdate(s.Id, IzaroStatues.StatueTransitionable, IzaroStatues.Down),
-                        .. LiftState(player, s.Lift, s.At, IzaroFights.Down)], null);
+                {
+                    await BroadcastIzaroRecord(player, s.Id,
+                        InstanceEntities.TransitionableUpdate(s.Id, IzaroStatues.StatueTransitionable, IzaroStatues.Down), null);
+                    await SendLiftState(player, s.Lift, s.At, IzaroFights.Down, null);
+                }
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
         });

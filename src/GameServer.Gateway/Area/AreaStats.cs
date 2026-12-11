@@ -17,8 +17,16 @@ public sealed class AreaStats(GameArea area)
     // The keys of each entity's last whole list: a key missing from the next one is cleared.
     readonly Dictionary<uint, HashSet<uint>> listed = [];
     readonly ConcurrentDictionary<uint, IReadOnlyList<(uint Key, int Value)>> lists = new();
-    readonly ConcurrentDictionary<(uint Id, uint Key), int> single = new();
+    readonly Lock singleGate = new();
+    Dictionary<uint, Dictionary<uint, int>> single = [];
     readonly ConcurrentDictionary<uint, IReadOnlyList<(uint Key, int Value)>> created = new();
+    volatile bool publishing;
+
+    /// <summary>True while <see cref="Publish"/> is emitting area-managed stat updates into <see cref="GameArea.Delta"/>.</summary>
+    internal bool IsPublishing => publishing;
+
+    /// <summary>Whether the area has published a value for <paramref name="key"/> on <paramref name="id"/>.</summary>
+    internal bool HasWrittenKey(uint id, uint key) => written.TryGetValue(id, out var values) && values.ContainsKey(key);
 
     /// <summary>The stats the entity's create carried: later changes are written against them.</summary>
     public void Created(uint id, IReadOnlyList<(uint Key, int Value)> stats) => created[id] = stats;
@@ -43,14 +51,21 @@ public sealed class AreaStats(GameArea area)
     /// <summary>The entity's whole list of stats now; what its last list had and this one has not goes to 0.</summary>
     public void SetAll(uint id, IReadOnlyList<(uint Key, int Value)> stats) => lists[id] = stats;
 
-    public void Set(uint id, uint key, int value) => single[(id, key)] = value;
+    public void Set(uint id, uint key, int value)
+    {
+        lock (singleGate)
+        {
+            if (!single.TryGetValue(id, out var stats)) single[id] = stats = [];
+            stats[key] = value;
+        }
+    }
 
     /// <summary>An entity left the area: a later object with its id starts from nothing.</summary>
     public void Removed(uint id)
     {
         area.AssertOwner();
         written.Remove(id); listed.Remove(id); lists.TryRemove(id, out _); created.TryRemove(id, out _);
-        foreach (var key in single.Keys.Where(k => k.Id == id).ToList()) single.TryRemove(key, out _);
+        lock (singleGate) single.Remove(id);
     }
 
     /// <summary>A client that joins the area is written the stats the area wrote of its entities since their creates.</summary>
@@ -82,12 +97,34 @@ public sealed class AreaStats(GameArea area)
                     if (!keys.Contains(key)) Change(changes, id, key, 0);
             listed[id] = keys;
         }
-        foreach (var (id, key) in single.Keys)
-            if (single.TryRemove((id, key), out int value)) Change(changes, id, key, value);
-        foreach (var (id, stats) in changes)
+        Dictionary<uint, Dictionary<uint, int>>? pendingSingle = null;
+        lock (singleGate)
         {
-            area.Delta.Add(id, InstanceEntities.StatsUpdate(id, stats));
-            Written?.Invoke(area, id, stats);
+            if (single.Count > 0)
+            {
+                pendingSingle = single;
+                single = [];
+            }
+        }
+        if (pendingSingle is not null)
+        {
+            foreach (var (id, stats) in pendingSingle)
+                foreach (var (key, value) in stats)
+                    Change(changes, id, key, value);
+        }
+        if (changes.Count == 0) return;
+        publishing = true;
+        try
+        {
+            foreach (var (id, stats) in changes)
+            {
+                area.Delta.Add(id, InstanceEntities.StatsUpdate(id, stats));
+                Written?.Invoke(area, id, stats);
+            }
+        }
+        finally
+        {
+            publishing = false;
         }
     }
 

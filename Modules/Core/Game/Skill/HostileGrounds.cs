@@ -65,36 +65,129 @@ public static partial class Game
     /// keeping its buff with <paramref name="stats"/> on the player standing in it. A kind without art (Art "") sends no
     /// object: the skill's own action draws that ground.</summary>
     public static async Task PlaceHostileGround(Player player, uint owner, GroundKind kind,
-        IReadOnlyDictionary<uint, int> stats, (int X, int Y) at, double radius, double seconds)
+        IReadOnlyDictionary<uint, int> stats, (int X, int Y) at, double radius, double seconds,
+        (int X, int Y)? trailEnd = null)
     {
         if (radius <= 0 || seconds <= 0) return;
-        uint placed = 0;
+        int count = 0;
+        uint first = 0;
+        var grounds = HostileGrounds.GetOrCreateValue(player.Area);
         await SendWorldBatch(player, [], admission =>
         {
             if (player.Closed || player.LeavingArea) return null;
             double now = AreaTime(player);
             if (player.Area.Monsters.TryGetValue(owner, out var source) && MonsterDamageSuppressed(source, now))
                 stats = stats.Where(s => !GroundDamageStat(s.Key)).ToDictionary();
-            uint ground = player.TakeObjectId();
             bool drawn = kind.Art.Length > 0;
-            HostileGrounds.GetOrCreateValue(player.Area)[ground] = new(ground, owner, kind.BuffRow, stats, at, radius,
-                now + seconds, drawn, kind.UseEffectObject);
-            placed = ground;
-            if (!drawn) return null;
             float scale = kind.ArtRadius > 0 ? (float)(radius * WorldPerCell / kind.ArtRadius) : 1;
             var bytes = new WorldRecordBuilder(player, admission);
-            if (kind.UseEffectObject)
-                bytes.Create(ground, InstanceEntities.CreateObject(ground, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
-                    new EffectObject(at.X, at.Y, kind.Art) { Flags0 = EffectObject.FixedRotation }.Blob()));
-            else
-                bytes.Create(ground, InstanceEntities.CreateObject(ground, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath),
-                    new GroundEffectObject(at.X, at.Y, kind.ArtRow, kind.Art, (float)seconds) { Scale = scale, Team = 1 }.Blob()));
-            bytes.Presentation(ground, InstanceProtocol.EnterWakeZone(ground));
-            return bytes.Build();
+            var end = trailEnd ?? at;
+            int segments = (int)Math.Ceiling(Dist(at, end) / Math.Max(1, radius));
+            (int X, int Y)? previous = null;
+            for (int i = 0; i <= segments; i++)
+            {
+                double fraction = segments > 0 ? (double)i / segments : 0;
+                var point = (X: (int)Math.Round(at.X + (end.X - at.X) * fraction),
+                    Y: (int)Math.Round(at.Y + (end.Y - at.Y) * fraction));
+                if (point == previous) continue;
+                previous = point;
+                uint ground = player.TakeObjectId();
+                if (count == 0) first = ground;
+                grounds[ground] = new(ground, owner, kind.BuffRow, stats, point,
+                    radius, now + seconds, drawn, kind.UseEffectObject);
+                count++;
+                if (!drawn) continue;
+                if (kind.UseEffectObject)
+                    bytes.Create(ground, InstanceEntities.CreateObject(ground, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                        new EffectObject(point.X, point.Y, kind.Art) { Flags0 = EffectObject.FixedRotation }.Blob()));
+                else
+                    bytes.Create(ground, InstanceEntities.CreateObject(ground, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath),
+                        new GroundEffectObject(point.X, point.Y, kind.ArtRow, kind.Art, (float)seconds) { Scale = scale, Team = 1 }.Blob()));
+                bytes.Presentation(ground, InstanceProtocol.EnterWakeZone(ground));
+            }
+            return bytes.Count > 0 ? bytes.Build() : null;
         });
-        if (placed != 0)
-            Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{owner:x} leaves {kind.Type} ground 0x{placed:x} (GroundEffects row {kind.ArtRow}) at "
-                + $"({at.X}, {at.Y}), radius {radius:0.#}, {seconds:0.#} s: " + string.Join(", ", stats.Select(s => $"{s.Key} {s.Value}")));
+        if (count != 0)
+            Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{owner:x} leaves {kind.Type} ground 0x{first:x} (GroundEffects row {kind.ArtRow}) at "
+                + $"({at.X}, {at.Y}), radius {radius:0.#}, {seconds:0.#} s: " + string.Join(", ", stats.Select(s => $"{s.Key} {s.Value}"))
+                + (count > 1 ? $" ({count} patches)" : ""));
+    }
+
+    /// <summary>Places a batch of shared area ground patches (such as map ground patches) in one frame/batch,
+    /// broadcasting creates to all clients in the area and recording them in <c>area.Objects</c> for late-join
+    /// and portal re-entry replay.</summary>
+    internal static async Task<List<uint>> PlaceHostileGroundBatch(Player player,
+        IReadOnlyList<(GroundKind Kind, IReadOnlyDictionary<uint, int> Stats, (int X, int Y) At, double Radius)> patches,
+        double seconds)
+    {
+        if (patches.Count == 0 || seconds <= 0 || player.Closed || player.LeavingArea) return [];
+        var area = player.Area;
+        var grounds = HostileGrounds.GetOrCreateValue(area);
+        double placedAt = AreaTime(player);
+        var entries = new List<(uint Id, byte[] CreateBytes)>(patches.Count);
+        var ids = new List<uint>(patches.Count);
+        for (int i = 0; i < patches.Count; i++)
+        {
+            var (kind, stats, at, radius) = patches[i];
+            if (radius <= 0) continue;
+            bool drawn = kind.Art.Length > 0;
+            uint id = player.TakeObjectId();
+            ids.Add(id);
+            grounds[id] = new(id, 0, kind.BuffRow, stats, at, radius, placedAt + seconds, drawn, kind.UseEffectObject);
+            if (!drawn) continue;
+            float scale = kind.ArtRadius > 0 ? (float)(radius * WorldPerCell / kind.ArtRadius) : 1;
+            byte[] create = kind.UseEffectObject
+                ? InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                    new EffectObject(at.X, at.Y, kind.Art) { Flags0 = EffectObject.FixedRotation }.Blob())
+                : InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath),
+                    new GroundEffectObject(at.X, at.Y, kind.ArtRow, kind.Art, (float)seconds) { Scale = scale, Team = 1 }.Blob());
+            entries.Add((id, create));
+        }
+        if (entries.Count == 0) return ids;
+
+        static void EmitDelta(GameArea targetArea, List<(uint Id, byte[] CreateBytes)> created)
+        {
+            foreach (var (id, create) in created)
+            {
+                targetArea.Delta.Add(id, create, null, AreaDelta.Kind.Create);
+                targetArea.Delta.Add(id, InstanceProtocol.EnterWakeZone(id));
+            }
+        }
+
+        if (area.Owned)
+            EmitDelta(area, entries);
+        else if (area.Driven)
+            area.Defer(a => EmitDelta(a, entries));
+        else
+        {
+            var peers = AreaPlayers(player).Where(p => ReferenceEquals(p.Area, area) && !p.Closed && !p.LeavingArea).ToArray();
+            if (peers.Length == 0) peers = [player];
+            foreach (var peer in peers)
+            {
+                await SendWorldBatch(peer, [], admission =>
+                {
+                    if (peer.Closed || peer.LeavingArea || !ReferenceEquals(peer.Area, area)) return null;
+                    var bytes = new WorldRecordBuilder(peer, admission);
+                    foreach (var (id, create) in entries)
+                    {
+                        bytes.Create(id, create);
+                        bytes.Presentation(id, InstanceProtocol.EnterWakeZone(id));
+                    }
+                    return bytes.Count > 0 ? bytes.Build() : null;
+                });
+            }
+        }
+        return ids;
+    }
+
+    /// <summary>The owner's grounds in the player's area end now (a fight's lasting ground when the fight is over); the
+    /// next tick takes them away.</summary>
+    public static void ExpireHostileGrounds(Player player, uint owner)
+    {
+        if (!HostileGrounds.TryGetValue(player.Area, out var grounds)) return;
+        double now = AreaTime(player);
+        foreach (var (id, ground) in grounds)
+            if (ground.Owner == owner && ground.Until > now) grounds[id] = ground with { Until = now };
     }
 
     /// <summary>World units per cell (the client's 10.869565 = 250 / 23).</summary>
@@ -102,6 +195,162 @@ public static partial class Game
 
     // Per connection: the holder of each buff row the grounds keep on the player (one per row, the strongest ground's).
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, Dictionary<ushort, object>> GroundHolders = new();
+    static readonly RuleTable<InstanceState, ConcurrentDictionary<uint, MonsterPlacedObjects.Ground>> EncounterGrounds = new();
+
+    internal static void PlaceEncounterGround(Player player, uint objectId, uint owner, GroundKind kind,
+        IReadOnlyDictionary<uint, int> stats, (int X, int Y) at, double radius, double until) =>
+        EncounterGrounds.GetOrCreateValue(player.Instance)[objectId] =
+            new(objectId, owner, kind.BuffRow, stats, at, radius, until, false);
+
+    internal static void ClearEncounterGrounds(Player player, uint owner)
+    {
+        if (!EncounterGrounds.TryGetValue(player.Instance, out var shared)) return;
+        foreach (var (id, ground) in shared)
+            if (ground.Owner == owner) shared.TryRemove(id, out _);
+    }
+
+    sealed class AreaMapGroundState
+    {
+        public readonly object RegenGate = new();
+        public double LastConsecratedTick = double.NaN;
+    }
+
+    // Per GameArea so Consecrated Ground monster regeneration advances once per frame across all co-op peers.
+    static readonly RuleTable<GameArea, AreaMapGroundState> MapGroundStates = new();
+
+    /// <summary>A map ground patch specification derived from area <see cref="MapMods"/>.</summary>
+    public sealed record MapGroundPatchSpec(string Kind, IReadOnlyDictionary<uint, int> Stats);
+
+    /// <summary>Extracts any map-wide ground patch modifiers (Burning, Desecrated, Chilled, Shocked, Consecrated Ground)
+    /// from <paramref name="mods"/> using the live player-ground stat IDs.</summary>
+    public static IReadOnlyList<MapGroundPatchSpec> MapGroundPatchSpecs(MapMods? mods)
+    {
+        if (mods is null) return [];
+        var specs = new List<MapGroundPatchSpec>();
+
+        long firePerMin = (long)mods.Get(Stat.MapBaseGroundFireDamageToDealPer10Seconds) * 6
+            + mods.Get(Stat.MapBaseGroundFireDamageToDealPerMinute);
+        if (firePerMin > 0)
+            specs.Add(new("Fire", new Dictionary<uint, int>
+            {
+                [Stat.BaseFireDamageTakenPerMinute] = ActorScale.Saturate(firePerMin),
+            }));
+
+        int desecratePerMin = mods.Get(Stat.MapBaseGroundDesecrationDamageToDealPerMinute);
+        if (desecratePerMin > 0)
+            specs.Add(new("Desecration", new Dictionary<uint, int>
+            {
+                [Stat.BaseChaosDamageTakenPerMinute] = desecratePerMin,
+            }));
+
+        int chillMag = mods.Get(Stat.MapGroundIceBaseMagnitude);
+        if (chillMag <= 0 && mods.Get(Stat.MapGroundIce) > 0) chillMag = 10;
+        if (chillMag > 0)
+            specs.Add(new("Ice", new Dictionary<uint, int>
+            {
+                [Stat.ActionSpeedMinusPctFromChill] = chillMag,
+            }));
+
+        int shockMag = mods.Get(Stat.MapGroundLightningBaseMagnitude);
+        if (shockMag <= 0 && mods.Get(Stat.MapGroundLightning) > 0) shockMag = 15;
+        if (shockMag > 0)
+            specs.Add(new("Lightning", new Dictionary<uint, int>
+            {
+                [Stat.BaseDamageTakenPlusPctFromShock] = shockMag,
+            }));
+
+        int consecratedRegen = mods.Get(Stat.MapGroundConsecratedLifeRegenerationRatePerMinutePct);
+        if (consecratedRegen <= 0 && mods.Get(Stat.MapGroundConsecrated) > 0) consecratedRegen = 300;
+        if (consecratedRegen > 0)
+            specs.Add(new("Consecration", new Dictionary<uint, int>
+            {
+                [Stat.MapGroundConsecratedLifeRegenerationRatePerMinutePct] = consecratedRegen,
+            }));
+
+        return specs;
+    }
+
+    internal static void StepConsecratedGroundRegen(GameArea area, IReadOnlyList<MonsterPlacedObjects.Ground> consecrated,
+        double now, Action<uint, uint> onLifeChanged)
+    {
+        if (consecrated.Count == 0) return;
+        double dt = 0;
+        var areaState = MapGroundStates.GetOrCreateValue(area);
+        lock (areaState.RegenGate)
+        {
+            if (double.IsNaN(areaState.LastConsecratedTick))
+                areaState.LastConsecratedTick = now;
+            else if (now > areaState.LastConsecratedTick)
+            {
+                dt = Math.Min(now - areaState.LastConsecratedTick, 1.0);
+                areaState.LastConsecratedTick = now;
+            }
+        }
+        if (dt <= 0) return;
+        double from = now - dt;
+        foreach (var (id, m) in area.Monsters)
+        {
+            if (!m.Hostile || m.Dead || m.EntranceGrace || m.OnNonLethalZero is not null
+                || m.Life == 0 || m.Life >= m.MaxLife
+                || m.Effects[Stat.CannotRecoverLife] != 0
+                || PanelStats.ZealotsOath(key => m.Effects[key])
+                || m.HasCurses && m.Curses.PreventsRegeneration(now)
+                || MonsterCannotRegenLifeFromPoison(m, now)) continue;
+            var pos = m.Walk.Position(now);
+            int bestRate = 0;
+            foreach (var cg in consecrated)
+                if (Dist(pos, cg.At) <= cg.Radius)
+                    bestRate = Math.Max(bestRate, cg.Stats.GetValueOrDefault(Stat.MapGroundConsecratedLifeRegenerationRatePerMinutePct));
+            if (bestRate <= 0) continue;
+            double regenFactor = Math.Max(0, 1 + m.Effects[Stat.LifeRegenerationRatePlusPct] / 100.0)
+                * Math.Max(0, 1 + m.Effects[Stat.LifeRecoveryRatePlusPct] / 100.0);
+            if (regenFactor <= 0) continue;
+            double elapsed = ConsecratedGroundEffectiveSeconds(m, from, now);
+            if (elapsed <= 0) continue;
+            double recovery = (double)m.MaxLife * bestRate / 6000.0 * regenFactor * elapsed;
+            double total = m.Regen + recovery;
+            uint whole = (uint)Math.Min(uint.MaxValue, Math.Truncate(total));
+            m.Regen = total - whole;
+            if (whole == 0) continue;
+            uint after = (uint)Math.Min(m.MaxLife, (long)m.Life + whole);
+            if (after >= m.MaxLife) m.Regen = 0;
+            if (after != m.Life)
+            {
+                m.Life = after;
+                onLifeChanged(id, after);
+            }
+        }
+    }
+
+    // Read-only integration of monster regeneration-suppression windows over [from, now]; MonsterRegeneration owns pruning.
+    static double ConsecratedGroundEffectiveSeconds(SpawnedMonster m, double from, double now)
+    {
+        if (now <= from) return 0;
+        FrostBombDebuffs.TryGetValue(m, out var frostBomb);
+        if (frostBomb is not null && frostBomb.Until <= from) frostBomb = null;
+        double blightReduction = 1 - BlightRegenerationFactor(m, from, now);
+        HinderRegeneration.TryGetValue(m, out var hinder);
+        EnemyRegenWindows.TryGetValue(m, out var windows);
+        double AfterOwnedHits(double first, double last) => EnemyRegenWindowTime(windows, first, last,
+            static (a, b) => Math.Max(0, b - a));
+        double AfterHinder(double first, double last) => hinder?.ReducedTime(first, last, AfterOwnedHits)
+            ?? AfterOwnedHits(first, last);
+        double RecoveryBetween(double first, double last)
+        {
+            if (last <= first) return 0;
+            double baseElapsed = AfterHinder(first, last);
+            double elapsed = baseElapsed;
+            if (frostBomb is not null && elapsed > 0)
+                elapsed -= AfterHinder(Math.Max(first, frostBomb.Started), Math.Min(last, frostBomb.Until))
+                    * Math.Clamp(-frostBomb.Regeneration / 100d, 0, 1);
+            if (blightReduction > 0 && elapsed > 0)
+                elapsed -= baseElapsed * blightReduction;
+            return Math.Max(0, elapsed);
+        }
+        return Enervations.TryGetValue(m, out var enervation) && enervation.Started < now && enervation.Until > from
+            ? RecoveryBetween(from, enervation.Started) + RecoveryBetween(enervation.Until, now)
+            : RecoveryBetween(from, now);
+    }
 
     /// <summary>Each AI step: the grounds whose time is up (or of another area) go, and the player standing in grounds
     /// holds each kind's buff with the strongest one's stats.</summary>
@@ -110,9 +359,11 @@ public static partial class Game
         var area = player.Area;
         HostileGrounds.TryGetValue(area, out var grounds);
         var holders = GroundHolders.GetValue(player, _ => []);
-        if ((grounds is null || grounds.IsEmpty) && holders.Count == 0 && !player.InCausticCloud
+        EncounterGrounds.TryGetValue(player.Instance, out var shared);
+        if ((grounds is null || grounds.IsEmpty) && shared is not { IsEmpty: false } && holders.Count == 0 && !player.InCausticCloud
             && !HasGroundContact(player, GroundContactSource.MonsterSkill)) return;
         Dictionary<ushort, MonsterPlacedObjects.Ground?> standing = [];
+        List<(uint Id, uint Life)>? peerLifeUpdates = null;
         await SendWorldBatch(player, [], admission =>
         {
             if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || !ReferenceEquals(player.Area, area))
@@ -123,28 +374,51 @@ public static partial class Game
                 foreach (var (id, ground) in grounds)
                 {
                     if (now < ground.Until || !grounds.TryRemove(id, out _) || !ground.Drawn) continue;
-                    if (!ground.UsesEffectObject) bytes.World(id, InstanceEntities.GroundEffectUpdate(id, 0, 0f));
-                    bytes.Remove(id);
+                    if (area.Owned)
+                    {
+                        if (!ground.UsesEffectObject) area.Delta.Add(id, InstanceEntities.GroundEffectUpdate(id, 0, 0f));
+                        area.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id));
+                    }
+                    else
+                    {
+                        if (!ground.UsesEffectObject) bytes.World(id, InstanceEntities.GroundEffectUpdate(id, 0, 0f));
+                        bytes.Remove(id);
+                    }
                 }
             var playerAt = player.Walk.Position(now);
             bool exposed = player.PlayerLife > 0 && !InGracePeriod(player);
-            var unaffected = exposed && grounds is { IsEmpty: false } ? UnaffectedByGround(player) : default;
+            var unaffected = exposed && (grounds is { IsEmpty: false } || shared is { IsEmpty: false }) ? UnaffectedByGround(player) : default;
             ushort fireRow = GroundTypes.GetValueOrDefault("Fire").Buff;
             ushort causticRow = GroundTypes.GetValueOrDefault("CausticCloud").Buff;
             ushort fireBuff = unaffected.Burning ? fireRow : (ushort)0;
             ushort iceRow = GroundTypes.GetValueOrDefault("Ice").Buff;
             ushort lightningRow = GroundTypes.GetValueOrDefault("Lightning").Buff;
-            ushort iceBuff = unaffected.Chilled ? iceRow : (ushort)0;
-            ushort lightningBuff = unaffected.Shocked ? lightningRow : (ushort)0;
+            ushort consecrationRow = GroundTypes.GetValueOrDefault("Consecration").Buff;
+            ushort iceBuff = unaffected.Chilled || player.ElementalAilments.IsImmune(PlayerElementalAilments.Kind.Chill)
+                || player.ElementalAilments.IsProtected(PlayerElementalAilments.Kind.Chill, now) ? iceRow : (ushort)0;
+            ushort lightningBuff = unaffected.Shocked || player.ElementalAilments.IsImmune(PlayerElementalAilments.Kind.Shock)
+                || player.ElementalAilments.IsProtected(PlayerElementalAilments.Kind.Shock, now) ? lightningRow : (ushort)0;
             ushort desecrationRow = GroundTypes.GetValueOrDefault("Desecration").Buff;
             ushort desecrationBuff = exposed && DynamicScalingStats.UnaffectedByDesecratedGround(player) ? desecrationRow : (ushort)0;
             var contact = GroundContact.None;
             bool inCaustic = false;
+            List<MonsterPlacedObjects.Ground>? consecrated = null;
             foreach (ushort row in holders.Keys) standing[row] = null;
-            if (exposed && grounds is not null)
-            foreach (var ground in grounds.Values)
+            if (shared is not null)
+                foreach (var (id, ground) in shared)
+                    if (now >= ground.Until) shared.TryRemove(id, out _);
+            IEnumerable<MonsterPlacedObjects.Ground> liveGrounds = grounds?.Values ?? Enumerable.Empty<MonsterPlacedObjects.Ground>();
+            if (shared is not null) liveGrounds = liveGrounds.Concat(shared.Values);
+            foreach (var ground in liveGrounds)
             {
-                if (now >= ground.Until || Dist(playerAt, ground.At) > ground.Radius) continue;
+                if (now >= ground.Until) continue;
+                if (consecrationRow != 0 && ground.BuffRow == consecrationRow
+                    && ground.Stats.GetValueOrDefault(Stat.MapGroundConsecratedLifeRegenerationRatePerMinutePct) > 0)
+                {
+                    (consecrated ??= []).Add(ground);
+                    continue;
+                }
+                if (!exposed || Dist(playerAt, ground.At) > ground.Radius) continue;
                 if (fireRow != 0 && ground.BuffRow == fireRow) contact |= GroundContact.Burning;
                 if (iceRow != 0 && ground.BuffRow == iceRow) contact |= GroundContact.Chilled;
                 if (lightningRow != 0 && ground.BuffRow == lightningRow) contact |= GroundContact.Shocked;
@@ -160,6 +434,17 @@ public static partial class Game
                 }
                 standing[ground.BuffRow] = ground;
             }
+            if (consecrated is not null)
+                StepConsecratedGroundRegen(area, consecrated, now, (id, life) =>
+                {
+                    if (area.Owned)
+                        area.Delta.Add(id, InstanceProtocol.LifeUpdate(id, life));
+                    else
+                    {
+                        bytes.World(id, InstanceProtocol.LifeUpdate(id, life));
+                        (peerLifeUpdates ??= []).Add((id, life));
+                    }
+                });
             bool onBurning = (contact & GroundContact.Burning) != 0;
             bool burningChanged = player.OnBurningGround != onBurning;
             player.OnBurningGround = onBurning;
@@ -172,6 +457,21 @@ public static partial class Game
             }
             return bytes.Count > 0 ? bytes.Build() : null;
         });
+        if (peerLifeUpdates is not null)
+        {
+            foreach (var peer in AreaPlayers(player))
+            {
+                if (ReferenceEquals(peer, player) || !ReferenceEquals(peer.Area, area) || peer.Closed || peer.LeavingArea) continue;
+                await SendWorldBatch(peer, [], admission =>
+                {
+                    if (peer.Closed || peer.LeavingArea || !ReferenceEquals(peer.Area, area)) return null;
+                    var peerBytes = new WorldRecordBuilder(peer, admission);
+                    foreach (var (id, life) in peerLifeUpdates)
+                        peerBytes.World(id, InstanceProtocol.LifeUpdate(id, life));
+                    return peerBytes.Count > 0 ? peerBytes.Build() : null;
+                });
+            }
+        }
         foreach (var (row, ground) in standing)
         {
             if (!ReferenceEquals(player.Area, area)) break;
@@ -185,9 +485,10 @@ public static partial class Game
         }
     }
 
-    // A ground's strength: its damage a minute of every type (the grounds of one kind name one type).
+    // A ground's strength: its damage a minute of every type, chill magnitude, or shock magnitude.
     static long Strength(MonsterPlacedObjects.Ground ground) =>
-        ground.Stats.Where(s => GroundDamageStat(s.Key)).Sum(s => (long)s.Value);
+        ground.Stats.Where(s => s.Key is Stat.ActionSpeedMinusPctFromChill or Stat.BaseDamageTakenPlusPctFromShock
+            || GroundDamageStat(s.Key)).Sum(s => (long)s.Value);
 
     static bool GroundDamageStat(uint stat) => Stats.Name(stat).EndsWith("_damage_taken_per_minute", StringComparison.Ordinal);
 }

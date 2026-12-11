@@ -213,6 +213,9 @@ each object once, where the client has it.
   - `DeepwaterBathysphereDrop` (row 155, 0x2387, ctor `0x141640fd0`): `u32 stages, u32 stage` on a descending
     `ExtractionObject` (`landed` 0); the height is (1 − stage/(stages − 1)) · 1500, and stage ≥ stages plays `land_01`
     and ends the task (`0x141641310`).
+  - `ScaleOverTime` (row 1, 0xe6d1, reader `0x141fdff50`, tick `0x141fe0120`): `f32 startScale, endScale, elapsed,
+    duration` (16 bytes LE). Each tick advances `elapsed` and linearly interpolates the entity's `Positioned` scale
+    (`+0x2b0`) from `startScale` to `endScale` over `duration` seconds without restarting its animation or audio loop.
 - **League quest flags and areas in QuestStates** (H): `__col13` lists league quest flags a state needs, `__col14` those
   it needs missing, and `Area` restricts a state to listed `WorldAreas` rows (empty matches anywhere). Allflame's quests
   (209–211) use these columns (1821 first Chart, 1822 four charted, 1823 first Voyage, 1859 Vesper awakened, 1888 Vesper

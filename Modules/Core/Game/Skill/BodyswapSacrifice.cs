@@ -70,7 +70,7 @@ public static partial class Game
         int area = SkillRadius(player, own, spell: true, effect);
         int radius = (int)Math.Max(1, Math.Floor(area * Math.Sqrt(areaMore)));
         uint life = minion?.Monster.MaxLife ?? 0;
-        if (minion is not null) GolemDieLocked(player, minion, now);
+        if (minion is not null) GolemDieLocked(player, minion, now, ownerConsumed: true);   // consumed, not killed
         return (at, radius, life);
     }
 
@@ -159,8 +159,7 @@ public static partial class Game
         if (target is null || CommitBodyswapSacrifice(player, target, from, device.Effect, device.Own, now) is not { } release)
             return;
         var (to, radius, minionLife) = release;
-        bytes.World(device.Id, InstanceProtocol.ActionStarted(device.Id, from.X, from.Y, to.X, to.Y,
-            0x4000, 0xffff, player.MonsterOrderFlags, targetObjectId: target.ObjectId));
+        PlacedActionRecords(bytes, device.Id, from, to, 0x4000, 0xffff, player.MonsterOrderFlags, targetObjectId: target.ObjectId);
         bytes.World(device.Id, InstanceProtocol.Teleport(device.Id, to.X, to.Y));
         placement.Apply(player, from, radius, now);
         placement.Apply(player, to, radius, now);

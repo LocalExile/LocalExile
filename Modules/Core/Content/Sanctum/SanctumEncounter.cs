@@ -510,7 +510,8 @@ public sealed class SanctumEncounter
 
     static void RevealAhead(SanctumRun run, int floorIdx, int fromStage, int depth)
     {
-        if (floorIdx < 0 || floorIdx >= run.Floors.Count) return;
+        if (floorIdx < 0 || floorIdx >= run.Floors.Count
+            || run.HasHideRoomAll || run.HasEffect("AfflictionHideRoomAll")) return;
         var floor = run.Floors[floorIdx];
         for (int s = fromStage; s <= Math.Min(floor.Stages.Count - 1, fromStage + depth); s++)
             foreach (var n in floor.Stages[s])
@@ -1837,13 +1838,16 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
 
         // The boss uniques (Sandstorm Visage, Eternal Damnation, ...) and extra tomes come only from the run's Unique Relic.
         var relicMods = SanctumRelics.ActiveRelicMods(run);
-        foreach (var (mod, unique, minLevel) in SanctumTables.LyciaRelicUniqueDrops)
-            if (relicMods.Contains(mod) && run.AreaLevel >= minLevel && SanctumRelics.CreateNamedUnique(unique, rng) is { } relicUnique)
-                await DropGroundItem(player, at, relicUnique, $"Lycia {unique} ({run.ActiveUniqueRelic})");
-        foreach (var (mod, tomes) in SanctumTables.LyciaRelicTomeDrops)
-            if (relicMods.Contains(mod) && Items.Find(SanctumTables.ForbiddenTomeBaseId) is { Supported: true } tomeBase)
-                for (int i = 0; i < tomes; i++)
-                    await DropGroundItem(player, at, ItemCatalog.Create(tomeBase), $"Lycia Forbidden Tome ({run.ActiveUniqueRelic})");
+        if (run.AreaLevel >= run.UniqueRelicMinAreaLevel)
+        {
+            foreach (var (mod, unique, minLevel) in SanctumTables.LyciaRelicUniqueDrops)
+                if (relicMods.Contains(mod) && run.AreaLevel >= minLevel && SanctumRelics.CreateNamedUnique(unique, rng) is { } relicUnique)
+                    await DropGroundItem(player, at, relicUnique, $"Lycia {unique} ({run.ActiveUniqueRelic})");
+            foreach (var (mod, tomes) in SanctumTables.LyciaRelicTomeDrops)
+                if (relicMods.Contains(mod) && Items.Find(SanctumTables.ForbiddenTomeBaseId) is { Supported: true } tomeBase)
+                    for (int i = 0; i < tomes; i++)
+                        await DropGroundItem(player, at, ItemCatalog.Create(tomeBase), $"Lycia Forbidden Tome ({run.ActiveUniqueRelic})");
+        }
 
         var p1 = session.Spots.RewardReturnPortalSpot is { } rp
             ? player.Layout.Near((rp.X, rp.Y))
@@ -2798,7 +2802,9 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         if (id == 0 || !ObjectStatesOf(player).TryGetValue(id, out var entry)) return;
         int index = Array.IndexOf(entry.Spec.Components, "StateMachine");
         if (index < 0) return;
-        await Send(player, InstanceEntities.StateMachineUpdate(id, (byte)index, entry.States.Set(state, value)),
+        // 0x02bc is not an EntityMessage: as this player's own world record it stays ordered behind the frame's queued
+        // records instead of overtaking them on the socket.
+        await SendOwnWorldRecord(player, InstanceEntities.StateMachineUpdate(id, (byte)index, entry.States.Set(state, value)),
             $"0x02bc Sanctum object 0x{id:x} {state}={value} (this player)");
     }
 
@@ -2830,11 +2836,8 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
         await SendWorldRemoval(player, id, null);
     }
 
-    static async Task ShowChestOpened(Player player, uint oldId, (int X, int Y, float Angle, string Type) chest)
-    {
-        await SendWorldRemoval(player, oldId, null);
-        await SpawnSanctumObject(player, chest.Type, chest.X, chest.Y, chest.Angle, "Aureus Chest (opened)", opened: true);
-    }
+    static Task ShowChestOpened(Player player, uint oldId, (int X, int Y, float Angle, string Type) chest) =>
+        ChestAnimations.Open(player, oldId);
 
     /// <summary>
     /// Turns on an object's InteractionAction (flags byte 1, reader <c>0x141e218a0</c>), which the create blob writes as 0.

@@ -7,7 +7,9 @@ How many of a league mechanic an area gets, and where the server places it. Code
 ## The roll (client `0x141ea8800` → `0x141ea8cb0`)
 
 The area's WorldAreas row points to two WorldAreaLeagueChances rows: `LeagueChance1` (+0x22a) and `LeagueChance2` (+0x23e,
-used when world +0xd7 is set; the second rows are the `*HardMode` ones, so presumably Ruthless: not checked).
+the `*HardMode` rows, used when world +0xd7 is set: 0x1d's HardMode flag, which the server sends in Ruthless leagues,
+[03](../protocol/03-area-and-world.md) §1). The server's own rolls take the same row (`alternate`,
+`AreaInfo.HardMode`).
 `0x141ea8800` reads each CoreLeagues row's chance from that row by byte offset (a 30-entry jump table at `0x141ea8ac4`):
 
 | CoreLeagues | Chance | Repeat | | CoreLeagues | Chance | Repeat |
@@ -25,8 +27,9 @@ used when world +0xd7 is set; the second rows are the `*HardMode` ones, so presu
 
 The chance is then `chance × (100 + stat 0x3fd5) / 100 + stat 0x3fe5` (two area stats, 0 without map mods). One roll at
 the chance, then rolls at the repeat chance while they succeed, up to CoreLeagues +0x8a (most per area, `__col11`).
-+0x8e (`__col12`) needs a chance; +0xa0 (`__col15`) is never rolled here. Each roll is `0x14205b2a0`: at least 1, and 100
-or `Next(100)` below it.
++0x8e (`__col12`) needs a chance; +0xa0 (`__col15`) is never rolled here: rows 4, 21, 24 and 28 compute their chance in
+their modules (Beyond's row reads stats only: `map_league_content_additional_chance_%` + `map_beyond_rules_chance_%`).
+Each roll is `0x14205b2a0`: at least 1, and 100 or `Next(100)` below it.
 
 The level generator rolls only the mechanics that change the terrain (shrines, Legion, Blight, Breach, Harvest, Settlers:
 [re/011](../re/011-level-generation.md) §3b). The others are the official server's, which is taken to use the same
@@ -63,8 +66,11 @@ of 10 to twice the skill's radius from the geyser; it does not aim at anyone. It
 
 ## Ultimatum
 
-The module places one instance-owned trial for `map_area_contains_ultimatum` in a map, selecting the Vaal kill,
-survival, altar defence or stone-circle row using the four objective chance stats.
+The module places one instance-owned trial for `map_area_contains_ultimatum` in a map, or rolls one where random league
+content may spawn. Row 24 is "not rolled", so the chance is Expedition's: WorldAreaLeagueChances +0x74 (8 in a map
+area; the Ruthless row in a HardMode league), the map's league stats, then `map_ultimatum_encounter_additional_chance_%`,
+`map_ultimatum_encounter_chance_+%` and `map_disable_ultimatum_from_chance`. The trial uses the Vaal kill, survival, altar
+defence or stone-circle row, picked by the four objective chance stats.
 The Trialmaster, altar and runes have scoped connection views; trial progress, spawned actors and banked rewards belong to the instance.
 The NPC's native `in_area` state shows choices, hides him during combat and restores him at the result.
 Confirmed `0x016b` choices start a wave; `0x016a` takes rewards from completed rounds once.
@@ -120,6 +126,8 @@ The guaranteed Trialmaster round owns its skill rotation, three life gates, froz
 physical/elemental projectiles, spear pulses, tether and hostile currency. The 75% and 25% gates stop time; the 50%
 gate places the native currency objects. `MiscBeams.TrialmasterTether` supplies the chain art.
 A paused-tick hook advances the frozen sequence independently of simulation time; combat contacts resume on area time.
+The standalone Tower of Ordeals fight uses the same gates. Each shrine can be claimed once.
+The tether measures from the heart and resolves the snap before removing the heart and chain.
 
 Reward categories include currency, catalysts, cards, equipment, gems, maps and league items. Category chance, tier and
 duplication stats apply; Inscription conversion belongs to the map owner's catalyst reward.
@@ -141,13 +149,53 @@ point in world units in Positioned (flag 0x40) and their MiscAnimated shape row 
 pieces were created one by one as the player walked up, at about 250 cells. An arm's first piece is two steps from the pit;
 the pit's shape (`AbyssPitOne/Two/Three...`) names the directions its arms leave in. A crack is created open (Transitionable
 8 with the 0x80 first-sight bit) and closes 9, 10, 11 one step every 16 frames from its far end; the pit is created closed
-(1), opens (2) once the arms are closed and their 25 monsters dead, and is done (4) after the wave of 10-12. The plinth's two
+(1), opens (2) once the arms are closed and their 25 monsters dead, and is done (4) after the wave of 10-12. The plinth
+(`AbyssCirclePlatformClosedChest_01.ao`, the platform that fills the pit under the chest) carries a fixed height: the
+capture sent 0 (taken as that area's ground; not verified), so the Gateway sends the terrain height of its cell
+(or 0x7fffffff, the client's own terrain, without one); at 0 in a raised area the platform stays under the ground and
+the pit stays open. It stands one cell behind the pit along the pit's rotation: a 3.30 capture's final plinth is at
+pit + (-1, 0) at rotation 0; other rotations turn that offset (ESTIMATED). The capture's other plinths have other
+art (`_05`: -2 cells at rotation 0, -1 in y at π/2) or none (on the pit's cell at π); the level 45 capture's
+pit + (0, -2) has no recorded rotation. The plinth's two
 properties (`0x40f0fc9c`, `0x7700c879`) carry the pit's id; the reward chest (`LeagueAbyss/FinalChestRareJewellery`, the
-pit's cell) carries the area level in its Chest component and is ready 91 frames on (component 6 = 1, Transitionable 2).
+pit's cell) carries the area level in its Chest component and is ready 90 frames on (component 6 = 1, Transitionable 2;
+a 3.30 capture: 3.000 s; the level 45 one counted 91).
 Its open starts with S->C 0x1bd: chest, player, `9002`, `01 00 00`, player, then component 5 = `08 00 00 00` and
-Transitionable 3, and drops 4 items (its row's `chest_item_quantity_+%` is 300). The captures never send `0x1f` AbyssRules.
+Transitionable 3, and drops 4 items (its row's `chest_item_quantity_+%` is 300). Transitionable 3 plays the rig's `open`
+clip (666 ms). A 3.30 capture (4 chests) shows the first item 10 frames after the 0x1bd and the next one per frame, all
+on the chest's cell; the Gateway paces them so, but keeps spreading their cells because this client leaves items
+dropped on one cell stacked there.
+The captures never send `0x1f` AbyssRules.
+Monsters (`AbyssTwoLeague/*`, extending `LeagueAbyssTwo/AbyssTwoBase.ot`) climb out with their `Emerge` basic action
+(skill 0x0101, `abyss_emerge_*` clips, 1.0 to 2.0 s for the wave types; the Consort's is 6.1 s, not seen in a
+capture) aimed at themselves at their own cell, flags 0x0800; nothing else is sent to them until the clip has
+played (3.30 capture). The capture carries the action in the create; a 3.29 client froze and crashed right after
+such creates, so the Gateway sends it as 0x1ab right after the create and keeps the monster busy for the clip plus
+one frame. The Crystal Daemon (`Daemon/AbyssCrystalDaemon`) has no Emerge action.
 The encounter belongs to the instance; the area's object records give a late joiner the pieces. Walking on a crack did not
 start an arm; kills of monsters created 62 to 85 cells from a piece did, one created 91 away did not.
+
+3.29: Abyss is the only source of Abyss Jewels and Stygian Vises (Vise from Ulaman and Amanamu, 5% ESTIMATED), so no other
+reward pool rolls them. No Abyss spawns inside a Breach Hive (3.29.2): the Breach module answers
+`GameEvents.LeagueContentBlockedAt` for the Hive's area (its purple area once placed, else the outer wall ring's reach
+round its planned centre), and the Abyss skips spots and arm cells there; the rest of the area keeps its Abyss. A map's
+manual Hive whose centre is not known before placement keeps the whole map clear of Abyss (defensive fallback).
+Without a scarab, the final pit of an area of level 78 or more can open the Abyssal Depths ("rarely" on the wiki; 10%
+ESTIMATED, `abyss.natural_depths.chance_pct`), rolled once per encounter and following its monster family (Lich). Like
+the scarabs, that roll also adds the family's boss to the final wave: the Consort (Ulaman's Depths) or a Crystal Spire
+(Amanamu's). Not checked in the client.
+
+3.29 parity. Pit and crack minimap icons use the MinimapIcons row names (`AbyssPitActive`/`Inactive`,
+`AbyssCrackActive`/`Inactive`, the final pit `AbyssChestActive`); the mapping is an ESTIMATE (the official captures sent
+none), hand-checked in the client 2026-12-09. A pit that opened the Depths shows `AbyssPitInactive` under its entrance.
+Ulaman and Amanamu get +25% life (3.29.1 notes) through `GameEvents.MonsterSpawnStats`; after the kill three different
+`DepthsLargeChest` rows (random, ESTIMATED) appear. The server has no Spire immunity phase to remove.
+Zorath: four different Zorath's Eyes in the Map Device open The Lightless Hollow through a module-side `MapOpening` recipe, because
+the client's head-socket window has no server path and `MapDeviceRecipes` row 73 lists a dummy item. Eyes drop from Ulaman and
+Amanamu (20%) and Kurgal (50%, preliminary); Zorath's immunity (15 s at half life), unique pool and Crystalfall 10% are
+estimated from poewiki/poedb. No area spawns Kurgal yet (`AbyssLich` builds Ulaman's and Amanamu's arenas only), so
+the Eye of the Inevitable has no drop source and the Hollow cannot be opened in normal play. Its Abyss league row in
+`drop_currency_sources` stays enabled (the other three Eyes' rows are retired), but nothing rolls league rows of that table.
 
 **Testing:** `Game_LEAGUE_CHANCES=Anarchy=100` (CoreLeagues ids, comma-separated) gives that chance in every area the
 Gateway populates. `Game_ENCOUNTERS_AT_ARRIVAL=1` places each encounter about 12 cells from where the player arrives.
@@ -161,8 +209,13 @@ existing master encounter; they do not independently guarantee one. The base sca
 
 The account/league capture store retains the capturable row, variety, level, rarity, modifiers and separate copy IDs.
 Its source identity prevents repeated kills or reload from crediting the same capture twice. The mission snapshot
-keeps each red beast's separate wave and random progression. Native book, itemisation and Blood Altar protocols are
-not implemented by this store. The base mission's level/count mapping, equal red selection weights and map fallback
+keeps each red beast's separate wave and random progression. The Menagerie sends it to the client (S→C 0x21b, ids
+from `BestiaryCaptures.WireId`, with each beast's mods that the client data knows) with every recipe of the game mode
+unlocked (0x220); the Blood Altar
+(0x7b kind 0x17, craft C→S 0x21d) takes the four beasts the panel shows: the named ones, then the others' matches,
+then the lowest-level non-red fillers [ESTIMATE: filler order].
+Itemising is the book's Ctrl + click (C→S 0x221) with a Bestiary Orb; the client offers it only with QuestFlags
+`ThisIsMyHideout`. The base mission's level/count mapping, equal red selection weights and map fallback
 pool remain estimates. The full store retains 1,000 entries and replaces the oldest; the replacement order and the
 50% nearby-party capture roll are local approximations. The official
 [3.20 party change](https://www.pathofexile.com/forum/view-thread/3323944#bestiaryparty-play) establishes per-player
@@ -280,6 +333,19 @@ exclude duplicate modifier families. Logbooks retain each location, faction and 
 stash storage; Infusion prepares four implicits per location on newly generated ground items. The baseline runic
 logbook chance is calibrated at 2%. Each detonated remnant under Infusion adds 20% life, 10% damage, 20% quantity and
 20% rarity to subsequently unearthed monsters; this curve and uniform remnant selection are server calibration.
+
+Expedition Logbooks (`WA 1810..1824`) activate from Dannig's hideout Expedition Map UI (`C→S 0x00d9`,
+`PortalVariation = 169`) or the `RandomContentLogbook` Atlas anomaly (`MapDeviceRecipes[87]`, `WA 1812`), using
+`ExpeditionPlugin` (`0x086a`) Logbook mode (`state[0] & 0x02`), `ExpeditionBalancePerLevel` (`__col1 == 1`: 12–20
+explosives, 35–39 typed chests, 20–25 biome remnants, 135 markers), and `ExpeditionStandaloneLifeScalingPerLevel`.
+Logbooks support retail rarity rolling, faction-gated boss implicits (`Stat 14744`), Faridun implicits (`Stat 22429`),
+and Blessed/Vaal/Mirror/Binding currency crafting. Explosive blasts unearth buried subterranean entrances across all
+10 `ExpeditionTerrainFeatures` side areas (`WA 1827..1836`, including 35 Ancient Kalguuran Text lore entries turned in
+to Dannig) and Medved/Vorana surface chambers, while Uhtred (`WA 1825`) and Olroth (`WA 1826`, 9-state controller,
+2-click dynamite phases, and Verisium Altar unlocking `Descendancy[10]` Olroth Bloodline) inhabit subterranean boss
+arenas. All four vendors (Gwennen Ward gambles, Tujen haggling, Rog 82-deal crafting in row 42, Dannig discounted
+exchanges) enforce level 35+, persist stock across restarts, and apply Runic Astrolabe, Ruthless (`HardMode`), and
+3.29 reward-pool parity (excluding retired Incubators, Timeless Splinters, and Abyss Jewels).
 
 The four Incursion inputs force eligible Alva missions, add the table's 12-16 map packs, increase room population and
 roll the Champions minimum rarity once per incursion. Timelines copies the final incursion's architect outcome once

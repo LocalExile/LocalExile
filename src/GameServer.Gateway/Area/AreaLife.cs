@@ -55,6 +55,9 @@ public sealed class AreaLife(GameArea area)
     /// <summary>A pool the area keeps outside its monsters and players (a totem's life, a golem's energy shield).</summary>
     public void Set(uint id, byte pool, uint current, uint reserved = 0) => set[(id, pool)] = (current, reserved);
 
+    /// <summary>Forgets a departing player so empty areas whose driver has stopped do not retain closed sessions.</summary>
+    public void RemovePlayer(Player player) => players.TryRemove(player, out _);
+
     /// <summary>An entity left the area: a later object with its id starts from nothing.</summary>
     public void Removed(uint id)
     {

@@ -56,8 +56,8 @@ Check four scenarios for every new encounter, station, boss, reward, or portal:
 
 ## 7. Tests, wire fidelity, and PR sizing
 
-- Keep net new tests to `<= 2` in `tests/GameServer.Gateway.Tests/` (deterministic RNG, no sleeps/real-time waits,
-  `[GameFilesFact]` when extracted game files are required). Use the maintainer `extra-tests` label only when justified.
+- Do not include tests in PRs (`tests/` is maintainer-only; modules have no tests). Write and run tests locally if
+  helpful during development, keep them out of commits, and ensure existing Data, Core, and Gateway suites pass.
 - For a covered content or quest surface, run the [fidelity audit](pr-checks.md#fidelity-audit-local) to compare its
   client-contract findings with main. Verify affected area headers, `0x285` indices and asset preloads separately
   using wire evidence or the live client.

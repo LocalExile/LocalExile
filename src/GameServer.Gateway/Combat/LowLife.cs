@@ -7,9 +7,15 @@ public static class LowLife
 {
     public const int DefaultThresholdPct = 50;
 
-    public static int Threshold(int thresholdOverride = 0, int thresholdPercent = 0) =>
-        Math.Clamp(thresholdOverride > 0 ? thresholdOverride
+    static readonly string[] ThresholdInputs = ["override_pct", "threshold_pct"];
+
+    public static int Threshold(int thresholdOverride = 0, int thresholdPercent = 0)
+    {
+        int code = Math.Clamp(thresholdOverride > 0 ? thresholdOverride
             : thresholdPercent > 0 ? thresholdPercent : DefaultThresholdPct, 0, 100);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("low_life_threshold_pct", code, ThresholdInputs, [thresholdOverride, thresholdPercent]), 0, 100);
+    }
 
     public static bool Is(uint currentLife, uint maximumLife, int thresholdPct, bool countsAsLowLife = false)
     {

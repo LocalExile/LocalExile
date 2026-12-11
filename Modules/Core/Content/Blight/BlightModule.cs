@@ -36,6 +36,13 @@ public sealed class BlightModule : IModule
         module.Lifetime.Own(GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) =>
             npc.Id == BlightTables.CassiaWildVariety
             || npc.Id.StartsWith("Metadata/NPC/League/Blight/", StringComparison.Ordinal)));
+        // Town Cassia from Oriath fountain.arm L132 (2_11_town) and Karui Shores camp.arm L164 (2_11_endgame_town).
+        module.Lifetime.Own(GameEvents.ExtraTownNpcs.Add(id, player => player.Layout.Hash switch
+        {
+            StashCatalog.Oriath => TownNpcs.PlacementsFor(player, new TownNpcs.Line("Metadata/NPC/League/Blight/BlightBuilder", 381, 331, -0.806705f)),
+            StashCatalog.KaruiShores => TownNpcs.PlacementsFor(player, new TownNpcs.Line("Metadata/NPC/League/Blight/BlightBuilder", 760, 569, 1.53253f)),
+            _ => [],
+        }));
         module.Lifetime.Own(GameEvents.NpcTalk.Add(id, BlightCassia.OnNpcTalk));
         module.Lifetime.Own(GameEvents.NpcOption.Add(id, BlightAnointing.OnNpcOption));
         module.Lifetime.Own(GameEvents.PlayerEntered.Add(id, encounter.Enter));
@@ -66,10 +73,11 @@ public sealed class BlightModule : IModule
         }));
         module.Lifetime.Own(GameEvents.OutgoingDamage.Add(id, encounter.OnOutgoingDamage));
         module.Lifetime.Own(GameEvents.Drops.Add(id, encounter.OnDrops));
-        module.Lifetime.Own(GameEvents.FinalStatsBuilding.Add(id, (player, stats) =>
+        module.Lifetime.Own(GameEvents.PlayerStatSources.Add(id, (player, stats) =>
         {
             BlightTowers.ApplyPlayerImbuement(player, stats);
             BlightSpores.ApplyStats(player, stats);
+            return stats;
         }));
         module.Lifetime.Own(GameEvents.PlayerLeaving.Add(id, async (player, _) =>
         {

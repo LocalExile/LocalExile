@@ -103,8 +103,12 @@ public static partial class Game
                 var stats = CharacterPlayerStats(player);
                 flame.Start(source, now, stats.GetValueOrDefault(Stat.FireDamageTakenPerSecondWhileFlameTouched),
                     stats.GetValueOrDefault(Stat.LoseAdrenalineOnLosingFlameTouched) != 0, GuardDamageOverTime(player, DamageType.Fire));
-                if (stats.GetValueOrDefault(Stat.GainAdrenalineOnGainingFlameTouched) != 0)
+                if (stats.GetValueOrDefault(Stat.GainAdrenalineOnGainingFlameTouched) != 0
+                    && !AlreadyHasAdrenaline(player, now, stats))
+                {
                     player.WardBreak.SustainAdrenaline(now);
+                    OnAdrenalineGainedLocked(player, now, stats);
+                }
                 player.Area.Buffs.Set(player.Id, new(FlameTouchedBuffRow, player.Id));
                 MarkPlayerStats(player, PlayerStatStep.Sources);
             }

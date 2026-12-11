@@ -74,6 +74,13 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Known:** Forest Tracking derives attack damage from complete groups of final evasion (#243).
   It composes with Steel Willed; allocation/refund/reload, Iron Reflexes and supported damage have automated coverage.
   Other Daughter of Oshabi mechanics and Phrecia client admission remain separate work.
+- **Next:** Bloodline notables still without a consumer ([ascendancies](../docs/game/ascendancies.md) "Bloodlines").
+  Chaos: Corruption's Embrace (keystones by corrupted count; Sacrifice of Blood is Blood Barrier) and the Priests of
+  Yaomac, Kopec and Kamasa with Vaal souls per minute. Shepherd of Souls, Everlasting Sacrifice, Blood Barrier and
+  passive Vaal soul gain have no consumer yet (PR #1918, which had them, closed unmerged).
+  Velka: barnacles, the Brine Rot aura and the crab-arm graft. Farrul: beast-spectre presences and random modifiers.
+  Saresh: Bound Flesh (Blood Phylactery) and Bitter Lash (Cruelty). Olroth: Volatile Runes.
+  Delirious: the insanity effects. Cryogenesis still misses target-state added damage and warcry global base damage.
 - **Known:** family gem levels for Herald, Vaal, Link and Raise Zombie reach the common effective skill level.
   Connected allocation/refund/reload has automated coverage (#244).
   Family-specific execution engines and Phrecia client admission remain separate work.
@@ -83,7 +90,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Known:** Ancestral Commander's defensive, warcry, strike, enemy-aura, Spirit and totem nodes have server
   consumers (Deathrattle, Ancestral Reach and Echo, the Spirits and the totem nodes partly: the Projectile Strike gems
   have no melee hit, the chieftains use only their first skill, Kahuturoa waits for monster crits, only Rejuvenation
-  Totem places a totem, and monsters do not attack totems);
+  Totem places a totem, and ranged/caster monsters still do not attack totems);
   `Game_VERIFIED_ANCESTRAL_COMMANDER=1` opts in.
   **Next:** a live check of the strikes (Ancestral Echo's client side), Born under Fire, the Spirit buffs, the fighting
   chieftains and the totems; Spirit of Rakiata once Marks exist, the chieftains' other skills once monsters use more

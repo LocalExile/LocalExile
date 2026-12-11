@@ -193,7 +193,7 @@ public static partial class Game
             var opts = options ?? new MonsterSpawnOptions();
             byte level = opts.Level > 0
                 ? opts.Level
-                : (byte)Math.Clamp(MapRunOf(player) is { Area.Level: > 0 } map ? map.Area.Level : ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
+                : (byte)Math.Clamp(MapRunOf(player) is { Area.Level: > 0 } map ? map.Area.Level : LabyrinthDay.AreaLevel(player.Layout.Id, player.Seed), 1, 100);
             uint id = await SpawnMonster(player, variety, level, opts.Rarity, x, y,
                 name: opts.Name,
                 friendly: opts.Friendly,

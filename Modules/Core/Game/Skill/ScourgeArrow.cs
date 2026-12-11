@@ -145,6 +145,7 @@ public static partial class Game
             {
                 Speed = thornSpeed, Range = thornSpeed * thornLife, Count = Math.Min(256, thorns),
                 Lifetime = ProjectileRuntime.Time(thornLife), NativeVolley = new() { Nova = true },
+                Pierce = -1, CannotPierce = arrow.Profile.CannotPierce,
                 HitRule = new(ProjectileHitScope.Emission)
             };
             double thornMore = Math.Max(0, 1 + shot.SkillStats.GetValueOrDefault(Stat.VirulentArrowPodProjectileDamagePlusPctFinal) / 100d);

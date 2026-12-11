@@ -52,6 +52,11 @@ converted portion reaches the next type and can be converted again. Skill conver
 conversion fills whatever remains of the 100% cap, and the final conversion for a pair is stored as a whole percent,
 as in Path of Building. Gains are added to the destination without reducing the source, matching the wiki's
 "gain as extra" rule.
+A chance to gain 25/50/100% of non-chaos damage as extra chaos (Harness the Void) rolls each chance per hit and gains
+the sum of the rolled percents. It is still a gain: `PlayerHitDamage.Resolve` keeps the modified chaos of a 100% gain
+on the packet and the hit roll adds the rolled share. Avatar of Fire prohibits the chaos gain. Bloodlust scales its
+physical-origin share against bleeding enemies. Brands, reservation hits, traps, mines, spell totems, Void Shot and
+player-owned corpse explosions roll the owner's chances. Minion attacks use the minion's own stats.
 
 A player hit on a monster rolls each type once and then takes the monster's own base resistance on each type
 (MonsterResistanceCatalog, §4), before the critical multiplier and the life update. A monster's attack on the player
@@ -1030,7 +1035,8 @@ walk starts or ends ([Polytheist](../game/polytheist.md)).
 `RunPlayerTick` keeps the 250 ms cadence for RF on monsters, suppression conditions, waypoints,
 auto-loot and quests; its RF duration also uses elapsed game time. Instant damage and instant
 healing remain immediate. No client executable or packet layout changes are needed. Live visual
-verification: enable /god, damage life with `/blockhit attack physical 10000`, then observe recovery;
+verification: with /god off (a god takes no damage), damage life with `/blockhit attack physical 10000`, then
+observe recovery;
 also check pause, flasks and RF. The new visual behavior awaits that real-client check.
 
 Ordinary Life/Mana regeneration uses the flat source plus its percentage of the full maximum pool, then
@@ -1312,7 +1318,7 @@ mitigation are composed as described in the [projectile module](../game/projecti
   supported incoming shock path are implemented. The monsters' base resistances are in §4, with penetration.
 - Remaining skill-specific increased/more/effectiveness mechanics beyond the documented packet and support paths.
   Weapon-local and character flat ranges retain conversion history and their separate scopes.
-- The alternative ailments' remaining sources (see "Scorch, Brittle and Sap"); the shatter visual and the on-death
+- The alternative ailments' remaining sources (see "Scorch, Brittle and Sap"); the on-death
   effects Shatter suppresses.
   Supported incoming elemental ailments are bounded by [Gambler](../game/gambler.md#incoming-elemental-ailments).
 - Per-monster damage conversion and monster-specific mitigation.
@@ -1599,7 +1605,9 @@ hit that inflicts an elemental ailment counts as killing an affected enemy); it 
   a critical strike or `chance_to_shock_%`. The client's calculator `0x1426f9210` makes `virtual_cold_damage_can_shock`
   (0x1bc6) from keys 0x451a, 0x1bc9 and 0x1b96, and nothing else in the client reads it.
 - **All Damage can Chill, Freeze or Shock.** `all_damage_can_chill`, `all_damage_can_freeze` and `all_damage_can_shock`
-  (Shaper of Storms has the last) make every type of the hit count for that ailment, and one type's
+  (Shaper of Storms has the last) make every type of the hit count for that ailment, as
+  `all_damage_can_ignite_freeze_shock` (Hexblast, Hexblast of Contradiction) does for ignite, freeze and shock but
+  not chill (`MonsterElementalAilments.AllDamageCan`), and one type's
   `{type}_damage_can_{ailment}` (Voltaxic Rift's chaos can shock, physical can chill) that type; for shock,
   `elemental_damage_can_shock` the three elements. `Inflict` takes the hit by type, the physical part after the
   monster's physical reduction; each type counts once, and with several the effect reads their total (wiki Shock).
@@ -1664,9 +1672,11 @@ hit that inflicts an elemental ailment counts as killing an affected enemy); it 
   stats). Its ignite twin (`ignite_X_nearby_enemies_for_4_s_on_killing_ignited_enemy`) is not read.
 - **Shatter** (wiki Shatter, Freeze): a non-unique monster that a hit kills while frozen, the killing hit's own freeze
   included, leaves no corpse. The server ends its ailments, so it spreads nothing and gets no kill shock. A kill by
-  damage over time (Righteous Fire) never shatters. The client's shatter visual is not sent, because the packet that
-  starts it is not known, so the client still shows the corpse; on-death effects that shatter would stop are not
-  modelled either.
+  damage over time (Righteous Fire) never shatters. The server sends the ice burst and its sound as an effect object with
+  the art of MiscObjects `Shatter` (`spells/shatter/rig.ao`, `ShowShatterLocked`; `Game.exe` names none of the `Shatter*`
+  objects). `rig.ao` has no default animation, so Animated bit 3 starts its clip. When the official server picks
+  `ShatterSmall`, `ShatterLarge` or `ShatterEpic` is not known. The client still shows the corpse, and on-death effects
+  that shatter would stop are not modelled.
 - **Proliferation.** A chill, freeze or shock takes the attacker's `virtual_{kind}_proliferation_radius` when it
   lands, as the client's calculators build them (`ProliferationRadius`), each the largest of its sources. Shock
   (`0x14282eef0`): `gloves_shock_proliferation_radius`, `virtual_elemental_status_effect_aura_radius` (the larger of
@@ -1718,7 +1728,7 @@ chill, freeze and shock use the same rows and instances on the player
 walk `0x141e827a0` and the action clips read; network stats run no calculators ([04](04-player-entity.md) §4.1a). A
 freeze is not sent there (−100 would divide the native clip by zero); the server stops the monster instead.
 
-Not modelled: the shatter visual, unique and boss thresholds and their reduced effects, immunities from the monster's
+Not modelled: unique and boss thresholds and their reduced effects, immunities from the monster's
 variety (.ot), Glacial Wave's chill reflected onto the player by Mirrored (wiki: it then acts on the player too), and the
 client's frozen animation (not checked live).
 

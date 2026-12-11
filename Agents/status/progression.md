@@ -31,13 +31,16 @@ Part of [Status](../Status.md); what to build next in this area is in
   including nested clusters (tree art check pending).
   Docs: [15](../docs/protocol/15-progression.md) §2a, [unique jewels](../docs/game/unique-jewels.md).
 - Cluster jewels: a new one has its theme, passive count and sockets, its small passives grant the theme and its
-  notables roll for it; the single-keystone smalls' keystone stats, nesting (including smaller clusters in larger
-  sockets), unidentified/empty-jewel refusal, block bases, refund-point sync and the client's layout; keystones,
-  radius rules and the vendor recipe are missing.
+  notables roll for it; the seven single-keystone smalls' keystones, nesting (including smaller clusters in larger
+  sockets), unidentified/empty-jewel refusal, block bases, refund-point sync, Refund Subtree on removal (a refund
+  point per allocated socket or keystone), the client's layout, the five-jewel vendor recipe and the radius rules
+  (radius jewels allowed but inert in cluster sockets). A single cluster socket or keystone refund costs a refund point
+  or its gold, and a socket holding a jewel is refused (not checked live).
   Small-passive stats and notable IDs with punctuation are recognized.
+  A jewel nested in another cluster jewel keeps its passives on relog.
   Docs: [cluster jewels](../docs/game/cluster-jewels.md).
-- Timeless jewels: the alternate tree in radius, Militant Faith's Devotion mods, and 15 of 18 conqueror keystones
-  (1 partial; Chainbreaker and Second Sight remain open). Docs: [timeless jewels](../docs/game/timeless-jewels.md).
+- Timeless jewels: the alternate tree in radius, Militant Faith's Devotion mods, and 17 of 18 conqueror keystones
+  (1 partial). Docs: [timeless jewels](../docs/game/timeless-jewels.md).
 - Radius unique jewels: 42 implemented (including Thread of Hope donut mod, Variable/Massive variants, and legacy save
   migration) and the 33 threshold jewels; skill-specific consumers are partial.
   Docs: [radius jewels](../docs/game/radius-jewels.md), [list](../docs/game/radius-jewel-list.md).
@@ -45,7 +48,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   [13](../docs/protocol/13-items.md), "What some flasks and Rational Doctrine make".
 - Watcher's Eye, Bound By Destiny, Sublime Vision, The Balance of Terror and Megalomaniac items; their drops and
   conditional consumers are partial. Docs: [unique jewels](../docs/game/unique-jewels.md).
-- Ordinary ascendancy selection, point awards, allocations, paid refunds and saves.
+- Ordinary ascendancy selection, point awards, allocations, paid refunds (refund points or gold) and saves; changing
+  class at the Altar once no main ascendancy node is allocated.
   Docs: [ascendancies](../docs/game/ascendancies.md).
 - Descendancy (the Bloodline and Wildwood classes) and the Wildwood Primalist's nodes; the charm modifiers chain
   projectiles off terrain, add physical damage after a recent critical strike and explode bleeding kills (phasing on
@@ -61,17 +65,42 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Labyrinth boot enchants (conditional 4 s kill/hit/crit windows) and belt taunt area-damage reduction enchant
+  (live client verification pending).
 - Achievements and League Challenges (S→C 0x124–0x127, C→S 0x123): tracks permanent set 2 and active league sets 79/80.
   Progress persists account-wide, syncs packed bitsets on entry, and emits completion and milestone notices (offline).
+- Cluster Jewel notables (checked offline, not live): Overlord mace/sceptre/staff Fortify, Supercharge non-crit
+  Lightning luck, Titanic Swings 2H melee global Area Damage, Unwaveringly Evil chaos stun immunity, Vicious Skewering
+  bleed-impale scaling, Mob Mentality warcry charges, Holy Word / Fiery Aegis Hallowing Flame, Smoking Remains smoke
+  clouds, bow AoE, attribute-scaled Cold damage, flask/burning/max-charge condition aliases, Overwhelming Malice
+  Unholy Might on crit, Master of Fear / Doedre's Apathy Unnerve on cursed enemies, Touch of Cruelty Chaos spell
+  Hinder, Stormrider Power Charge on shocking chilled enemies, Disease Vector poison no-regen, Arcane Pyrotechnics
+  Arcane Surge on trap/mine triggers, and Cover in Ash on hit.
 - Dual Wielding Mastery's different-weapon-types damage. Docs: [20](../docs/protocol/20-damage.md) §2b.
 - Passive mastery effects on defences, attributes and equipment: slot increases (helmet ES, gloves and boots armour,
   body evasion), the all-equipment and socket conditions, per-mastery attributes, six Life masteries, the full-life
   threshold, per-dagger suppression and the shield, claw and dual-wield effects.
-  Staff Mastery can recover life from blocked attacks while wielding the staff.
+  Staff Mastery can recover life from blocked attacks while wielding the staff; Charge Mastery blocks nearby enemy
+  charge gain (`Charges6`), and Mine/Trap Masteries make placed mines and traps invulnerable (`Mine5`, `Trap6`).
   Not checked live: the socket, ring and amulet conditions, Claw2, Leech2 and Reservation2.
-- Hierophant (8/8 nodes; Brand damage and Sign of Purpose recall). Docs: [Hierophant](../docs/game/hierophant.md).
+- Hierophant (8/8 nodes; Brand damage, Sign of Purpose recall and activation from 75% attached duration).
+  Docs: [Hierophant](../docs/game/hierophant.md).
+- Ordinary ascendancy notables (checked offline, not live): Assassin Mistwalker and Toxic Delivery; Deadeye Focal Point,
+  Far Shot, Endless Munitions and Occupying Force; Inquisitor Instruments of Zeal; Chieftain Ngamahu, Flame's Advance;
+  Occultist Vile Bastion and Unhallowed Rite; Elementalist Liege of the Primordial; Gladiator More Than Skill; Guardian
+  Marshal of Divinity; Saboteur Pyromaniac, Demolitions Specialist and Bomb Specialist.
+- Ascendancy notables read through the generic stat handlers (not checked in game): Trickster Soul Drinker,
+  Necromancer Bone Barrier, Reliquarian The Sacred Chalice and Fidelitas' Spike, and the Ascendant's Pathfinder,
+  Slayer and Trickster options.
+- A descendancy node's gold refund (1x a node's gold; statically traced in the client, not checked live).
+- Scion's Reliquarian options: Elevore's Life on suppressing spell damage, Ahn's Might's accuracy, Polaric
+  Devastation's Ash and Frost, Al Dhih's 4-second warcry cooldown (the client's too) and Vaal Caress's Onslaught on
+  using a Vaal skill (checked live); Gloomfang's chaos after a chain (through the hit's chaos modifiers) checked
+  offline, not live.
 - Main-tree keystones The Agnostic, Solipsism, Runebinder (-1 maximum summoned totems), Ghost Dance and Divine Shield
   (not checked live). Docs: [15](../docs/protocol/15-progression.md) §2.
+- Berserker's Defy Pain: Defiance for 10 seconds on losing Life to an enemy hit (at most once per 0.3 s),
+  each gaining 3% of missing Life before an enemy hit, all lost at 10.
 - Blight oil anointing (not checked live): passive allocation from equipped Amulets, Blight Uniques, Stranglegrasp
   (up to 4 distinct anoints), Cowl helmets (2), and `local_can_be_anointed` items (`mod_granted_passive_hash*`,
   deduplicated against allocated tree nodes and reflecting tattooed notables), plus oil crafting for Amulets/Blight
@@ -88,8 +117,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [Phrecia modules](../docs/game/phrecia-modules.md), [Harbinger](../docs/game/harbinger.md),
   [ascendancies](../docs/game/ascendancies.md).
 - Ruthless experience and passive alternatives. Docs: [league modes](../docs/game/league-modes.md).
-- Standard death experience penalty: 5% after Act 5 Kitava and 10% after Act 10 Kitava, clamped to the current level's
-  floor (0% in Hardcore, towns, hideouts, and PvP areas; not checked live). Docs: [15](../docs/protocol/15-progression.md) §1.
+- Standard death experience penalty by the area of death: 0% in Acts 1-5 and the Normal Labyrinth, 5% in Acts 6-10
+  and the Cruel/Merciless Labyrinth, 10% in map device areas and the Eternal Labyrinth, other areas by their level,
+  clamped to the current level's floor (0% in Hardcore, towns, hideouts, and PvP areas).
+  Checked live in Acts 1 and 6 and a map, not yet in the Labyrinth.
+  Docs: [15](../docs/protocol/15-progression.md) §1.
+- Bloodline altars and notables (not checked live): an altar needs a character present at the defeat and keeps its
+  unlock in the save; switching is free.
+  The notables of the Nameless, Oshabi, Aul, Lycia, Catarina, Farrul, Abyssal, Necromantic, Breachlord and Delirious
+  Bloodlines work; the rest wait on the roadmap. Docs: [ascendancies](../docs/game/ascendancies.md).
 
 ## Not working yet
 
@@ -97,5 +133,6 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Tattoos: 91 rows work in the client and 7 are partial (the seven Forbidden ascendancy tattoos, whose client use
   flow is untraced); two are inert. Replace, tattoo persistence across refund/reallocate and the 50-tattoo cap are
   client-verified (the 51st tattoo is refused). The vendor recipe works (three same-tribe tattoos for one weighted
-  random tattoo of that tribe; not live-checked).
+  random tattoo of that tribe; the weights are not live-checked). The offer shows "A random <tribe> Tattoo" and the
+  tattoo is drawn on accept (live 2026-12-09).
   Docs: [tattoos](../docs/game/tattoos.md).

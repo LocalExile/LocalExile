@@ -5,6 +5,8 @@
 /// </summary>
 public sealed class Zone
 {
+    /// <summary>The entity that owns the zone (for automatic cleanup when that entity leaves the area).</summary>
+    public EntityId? Owner { get; init; }
     /// <summary>The entity the zone is centred on; null for a zone at <see cref="At"/>.</summary>
     public EntityId? Follows { get; init; }
     /// <summary>The zone's centre when it follows no entity, or when that entity has no position this frame.</summary>
@@ -62,6 +64,18 @@ public sealed class AreaZones(AreaGrid grid)
     }
 
     internal void Drop(object source) => zones.RemoveAll(z => ReferenceEquals(z.source, source));
+
+    /// <summary>Removes every zone owned by or following <paramref name="owner"/> (e.g. a departed player).</summary>
+    internal void DropOwner(EntityId owner)
+    {
+        for (int i = zones.Count - 1; i >= 0; i--)
+        {
+            var zone = zones[i];
+            if (zone.Owner != owner && zone.Follows != owner) continue;
+            zone.inside.Clear();
+            zones.RemoveAt(i);
+        }
+    }
 
     /// <summary>Updates membership after movement, changes already made to the grid, or changes to a zone.
     /// Entrants come in id order.</summary>

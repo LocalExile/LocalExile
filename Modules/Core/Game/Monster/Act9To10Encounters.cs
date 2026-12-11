@@ -53,12 +53,11 @@ public static class Act9To10Encounters
     static void Register(string id, IModuleLifetime? lifetime)
     {
         // Act 9 — Shakari (2_9_4 The Oasis)
-        GameEvents.AreaTick.Add(id, GameEvents.InArea(ShakariEncounter.Area, ShakariEncounter.Tick));
-        GameEvents.PlayerLeaving.Add(id, (player, _) => ShakariEncounter.Leaving(player));
-        lifetime?.Own(ShakariEncounter.CleanupOnUnload());
+        RegisterEncounter(new(ShakariEncounter.Area, nameof(ShakariEncounter), ctx => new ShakariEncounter(ctx)));
 
         // Act 9 — Kira & Garukhan (2_9_8 The Quarry)
-        GameEvents.AreaTick.Add(id, GameEvents.InArea(GarukhanKiraEncounter.Area, GarukhanKiraEncounter.Tick));
+        RegisterEncounter(new(GarukhanKiraEncounter.Area, nameof(GarukhanKiraEncounter),
+            ctx => new GarukhanKiraEncounter(ctx)));
         GameEvents.MonsterKilled.Add(id, GarukhanKiraEncounter.OnMonsterKilled);
         GameEvents.Kill.Add(id, kill =>
         {
@@ -66,24 +65,23 @@ public static class Act9To10Encounters
             var payload = new MonsterKill(kill.Player, global::Game.ModMonster(kill.Monster, kill.At));
             kill.Later(() => GarukhanKiraEncounter.OnMonsterKilled(payload));
         });
-        GameEvents.PlayerLeaving.Add(id, (player, _) => GarukhanKiraEncounter.Leaving(player));
-        lifetime?.Own(GarukhanKiraEncounter.CleanupOnUnload());
 
         // Act 9 — General Adus (2_9_9), The Basilisk (2_9_6), Storm Blade Mummy Event (2_9_3)
-        GameEvents.PlayerEntered.Add(id, GeneralAdusBasiliskEncounters.OnPlayerEntered);
         GameEvents.ObjectUse.Add(id, GeneralAdusBasiliskEncounters.Use);
         foreach (string area in GeneralAdusBasiliskEncounters.Areas)
-            GameEvents.AreaTick.Add(id, GameEvents.InArea(area, GeneralAdusBasiliskEncounters.Tick));
-        GameEvents.PlayerLeaving.Add(id, (player, _) => GeneralAdusBasiliskEncounters.Leaving(player));
-        lifetime?.Own(GeneralAdusBasiliskEncounters.CleanupOnUnload());
+        {
+            string captured = area;
+            RegisterEncounter(new(captured, nameof(GeneralAdusBasiliskEncounters),
+                ctx => new GeneralAdusBasiliskEncounters(ctx, captured)));
+        }
 
         // Act 9 — Rotting Core Organ Souls (2_9_10_2)
-        GameEvents.AreaTick.Add(id, GameEvents.InArea(RottingCoreSoulsEncounter.Area, RottingCoreSoulsEncounter.Tick));
-        GameEvents.PlayerLeaving.Add(id, (player, _) => RottingCoreSoulsEncounter.Leaving(player));
-        lifetime?.Own(RottingCoreSoulsEncounter.CleanupOnUnload());
+        RegisterEncounter(new(RottingCoreSoulsEncounter.Area, nameof(RottingCoreSoulsEncounter),
+            ctx => new RottingCoreSoulsEncounter(ctx)));
 
         // Act 10 — Bannon Defense & Plaguewing (2_10_1 Cathedral Rooftop)
-        GameEvents.AreaTick.Add(id, GameEvents.InArea(PlaguewingBannonEncounter.Area, PlaguewingBannonEncounter.Tick));
+        RegisterEncounter(new(PlaguewingBannonEncounter.Area, nameof(PlaguewingBannonEncounter),
+            ctx => new PlaguewingBannonEncounter(ctx)));
         GameEvents.MonsterKilled.Add(id, PlaguewingBannonEncounter.OnMonsterKilled);
         GameEvents.Kill.Add(id, kill =>
         {
@@ -91,18 +89,13 @@ public static class Act9To10Encounters
             var payload = new MonsterKill(kill.Player, global::Game.ModMonster(kill.Monster, kill.At));
             kill.Later(() => PlaguewingBannonEncounter.OnMonsterKilled(payload));
         });
-        GameEvents.PlayerLeaving.Add(id, (player, _) => PlaguewingBannonEncounter.Leaving(player));
-        lifetime?.Own(PlaguewingBannonEncounter.CleanupOnUnload());
 
         // Act 10 — Avarius, Reassembled (2_10_4 Desecrated Chambers)
-        GameEvents.AreaTick.Add(id, GameEvents.InArea(AvariusReassembledEncounter.Area, AvariusReassembledEncounter.Tick));
-        GameEvents.PlayerLeaving.Add(id, (player, _) => AvariusReassembledEncounter.Leaving(player));
-        lifetime?.Own(AvariusReassembledEncounter.CleanupOnUnload());
+        RegisterEncounter(new(AvariusReassembledEncounter.Area, nameof(AvariusReassembledEncounter),
+            ctx => new AvariusReassembledEncounter(ctx)));
 
         // Act 10 — Vilenta (2_10_7 Control Blocks)
-        GameEvents.AreaTick.Add(id, GameEvents.InArea(VilentaEncounter.Area, VilentaEncounter.Tick));
-        GameEvents.PlayerLeaving.Add(id, (player, _) => VilentaEncounter.Leaving(player));
-        lifetime?.Own(VilentaEncounter.CleanupOnUnload());
+        RegisterEncounter(new(VilentaEncounter.Area, nameof(VilentaEncounter), ctx => new VilentaEncounter(ctx)));
     }
 
     // ---- Shared internal combat primitives for owned Act 9–10 boss controllers ----

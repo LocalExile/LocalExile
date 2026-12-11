@@ -28,6 +28,17 @@ public static partial class Game
                     (long)stats.GetValueOrDefault(Stat.WardDelayRecoveryPlusPct) + (long)recentCount.Value * wardDelayPerHit);
         }
         int perHit = stats.GetValueOrDefault(RecentEnemyHits.PerHit);
+        int armourSuppressPct = stats.GetValueOrDefault(Stat.SpellSuppressionChanceModifiersApplyToChanceToDoubleArmourEffectOnHitAtPctValue);
+        if (armourSuppressPct > 0)
+        {
+            long suppression = CharacterStats.UncappedSuppressionChance(player.Pools,
+                CountsAsFullLife(player.PlayerLife, player.PlayerMaxLife, stats), player.Walk.Moving(now),
+                now - player.LastEnemyHitAt <= RecentlySeconds, player.PlayerLife > 0 && player.EnergyShield.Full);
+            long bonus = Math.Clamp(suppression, 0, int.MaxValue) * armourSuppressPct / 100;
+            if (bonus > 0)
+                stats[RecentEnemyHits.GenericChance] = ActorScale.Saturate(
+                    (long)stats.GetValueOrDefault(RecentEnemyHits.GenericChance) + bonus);
+        }
         int generic = stats.GetValueOrDefault(RecentEnemyHits.GenericChance);
         if (perHit == 0 && generic == 0)
         {
@@ -49,7 +60,7 @@ public static partial class Game
         EnsureConditionalItemPools(player);
         int Get(uint key) => stats.GetValueOrDefault(key);
         int doubleArmourChance = RecentEnemyHits.Chance(priorContacts, Get(RecentEnemyHits.PerHit), Get(RecentEnemyHits.GenericChance));
-        int armour = HitArmour(player, player.Pools.Armour, stats, projectile);
+        int armour = HitArmour(player, stats, projectile);
         if (!relevant || armour <= 0 || doubleArmourChance == 100)
             return RecentEnemyHits.Resolve(armour, doubleArmourChance, relevant, player.IncomingHitRandom);
         int perMissingShield = Get(Stat.ChanceToDefendWith150PctArmourPctPer5PctMissingEnergyShield);
@@ -70,12 +81,14 @@ public static partial class Game
         return new(armour, doubleArmourChance, false);
     }
 
-    static int HitArmour(Player player, int ordinary, IReadOnlyDictionary<uint, int> stats, bool projectile = false)
+    static int HitArmour(Player player, IReadOnlyDictionary<uint, int> stats, bool projectile)
     {
         if (stats.GetValueOrDefault(Stat.KeystoneVoranasAdaption) != 0) return WardDefenceRating(player);
+        int armour = player.Pools.ArmourAt(player.Walk.Moving(AreaTime(player)));
         return projectile
-            ? PanelStats.ProjectileArmour(player.Pools, stats.GetValueOrDefault(Stat.PhysicalDamageReductionRatingPlusPctAgainstProjectiles))
-            : ordinary;
+            ? PanelStats.ProjectileArmour(player.Pools with { Armour = armour },
+                stats.GetValueOrDefault(Stat.PhysicalDamageReductionRatingPlusPctAgainstProjectiles))
+            : armour;
     }
 
     static int WardDefenceRating(Player player) => ActorScale.Saturate(2L * player.Pools.Ward);

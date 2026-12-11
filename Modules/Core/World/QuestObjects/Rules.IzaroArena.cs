@@ -17,7 +17,7 @@ static partial class QuestobjectsRules
         // The Goddess of Justice on his back (IzaroGoddess).
         public uint Goddess;
         public SpawnedMonster? GoddessMonster;
-        public bool Over, AllGargoylesDeadSaid, AllPortalsDeadSaid;
+        public bool Over, AllGargoylesDeadSaid, AllPortalsDeadSaid, AllFontsDeadSaid;
         // Izaro's elevator: what rises on the small elevators faces it (the original, live).
         public AreaPopulation.RoomObject? Centre;
         public readonly List<(uint Id, AreaPopulation.RoomObject At)> Lifts = [], Railings = [];
@@ -26,8 +26,11 @@ static partial class QuestobjectsRules
         public readonly List<PortalSlot> Portals = [];
         public readonly List<IdolSlot> Idols = [];
         public readonly List<LieutenantSlot> Lieutenants = [];
+        public readonly List<IzaroFont> Fonts = [];
         // The statues an earlier trial left on: their "…2" effects, with the buff on Izaro.
         public readonly List<(IzaroEffects.Effect Effect, ushort Buff)> Returned = [];
+        // Alcove carried monsters placed for this arena, so an abandoned attempt can re-stage them cleanly behind raised railings.
+        public readonly List<(IzaroEffects.Effect Effect, AreaPopulation.RoomObject At, string CarriedId, uint Railing)> CarriedSpawns = [];
     }
 
     static readonly ConditionalWeakTable<Player, IzaroArena> IzaroArenas = new();
@@ -37,7 +40,7 @@ static partial class QuestobjectsRules
     // of the room before it (the right one, largest x, for the first trial: the original, live).
     static async Task<IzaroArena> PlaceIzaroMechanics(Player player,
         IzaroFights.Trial trial, List<AreaPopulation.RoomObject> all, List<(uint Id, AreaPopulation.RoomObject At)> railings, bool beaten,
-        IzaroInstanceObjects shared)
+        IzaroInstanceObjects shared, bool startTrial)
     {
         var arena = new IzaroArena(trial);
         arena.Railings.AddRange(railings);
@@ -49,9 +52,10 @@ static partial class QuestobjectsRules
             var at = smallLifts[i];
             uint lift;
             lock (shared.Sync) lift = SharedIzaroId(shared.SmallLifts, i, player);
-            await Send(player, [.. InstanceEntities.CreateObject(lift, InstanceEntities.ObjectTypeHash(at.Type),
-                IzaroFights.Blob(at.Type, at.Model, at.X, at.Y, at.Angle, IzaroFights.Lowered)), .. InstanceProtocol.EnterWakeZone(lift)],
-                $"0x02bb small elevator 0x{lift:x} at ({at.X}, {at.Y})");
+            await global::Game.Private(player, () => global::Game.SendWorldCreate(player, lift,
+                () => InstanceEntities.CreateObject(lift, InstanceEntities.ObjectTypeHash(at.Type),
+                    IzaroFights.Blob(at.Type, at.Model, at.X, at.Y, at.Angle, IzaroFights.Lowered)),
+                $"0x02bb small elevator 0x{lift:x} at ({at.X}, {at.Y})", wake: true, awaitBirth: false));
             arena.Lifts.Add((lift, at));
         }
         if (!beaten && IzaroEffects.InArena(trial, IzaroStatues.Mechanic)) await PlaceIzaroStatues(player, arena, shared);
@@ -59,13 +63,15 @@ static partial class QuestobjectsRules
         if (!beaten && IzaroEffects.InArena(trial, IzaroPortals.Mechanic)) await PlaceIzaroPortals(player, arena);
         if (!beaten && IzaroEffects.InArena(trial, IzaroChronos.Mechanic)) await PlaceIzaroIdols(player, arena);
         if (!beaten && IzaroEffects.InArena(trial, IzaroLieutenants.Mechanic)) await PlaceIzaroLieutenants(player, arena);
-        await PlaceIzaroCarried(player, arena, all, beaten);
+        if (!beaten && startTrial && IzaroEffects.InArena(trial, IzaroFonts))
+            await PlaceIzaroFonts(player, arena);
+        await PlaceIzaroCarried(player, arena, all, beaten, startTrial);
         return arena;
     }
 
     // What the run's earlier trials left, where the room brings it back (its "…2" secret).
     static async Task PlaceIzaroCarried(Player player, IzaroArena arena,
-        List<AreaPopulation.RoomObject> all, bool beaten)
+        List<AreaPopulation.RoomObject> all, bool beaten, bool startTrial)
     {
         if (player.Character.Name is not { Length: > 0 } character) return;
         var carried = LabyrinthDay.Carried(character).Where(c => c.Trial < arena.Trial.Number).ToList();
@@ -92,16 +98,20 @@ static partial class QuestobjectsRules
                 foreach (var at in new[] { inAlcove, onLedge }.OfType<AreaPopulation.RoomObject>())
                 {
                     uint doodad = player.TakeObjectId();
-                    await Send(player, [.. InstanceEntities.CreateObject(doodad, InstanceEntities.ObjectTypeHash(effect.Type),
-                        IzaroStatues.Blob(effect, at.X, at.Y, at.Angle, IzaroStatues.DoodadOn)), .. InstanceProtocol.EnterWakeZone(doodad)],
-                        $"0x02bb {effect.Id} 0x{doodad:x} at ({at.X}, {at.Y}), left by trial {from}");
+                    await global::Game.Private(player, () => global::Game.SendWorldCreate(player, doodad,
+                        () => InstanceEntities.CreateObject(doodad, InstanceEntities.ObjectTypeHash(effect.Type),
+                            IzaroStatues.Blob(effect, at.X, at.Y, at.Angle, IzaroStatues.DoodadOn)),
+                        $"0x02bb {effect.Id} 0x{doodad:x} at ({at.X}, {at.Y}), left by trial {from}", wake: true, awaitBirth: false));
                 }
                 if (inAlcove is not null) arena.Returned.Add((effect, 0));
             }
             else if (effect.Mechanic == IzaroGargoyles.Mechanic)
             {
                 if (inAlcove is { } at && await SpawnIzaroGargoyle(player, effect, at, id, alcove.Railing) is { } slot)
+                {
                     arena.Gargoyles.Add(slot);
+                    arena.CarriedSpawns.Add((effect, at, id, alcove.Railing));
+                }
                 if (onLedge is { } ledge) await SpawnIzaroGargoyle(player, effect, ledge, id, null);
             }
             else if (effect.Mechanic == IzaroPortals.Mechanic)
@@ -110,6 +120,7 @@ static partial class QuestobjectsRules
                 {
                     (slot.Carried, slot.Railing) = (id, alcove.Railing);
                     arena.Portals.Add(slot);
+                    arena.CarriedSpawns.Add((effect, at, id, alcove.Railing));
                 }
                 if (onLedge is { } ledge) await SpawnIzaroPortal(player, effect, ledge);
             }
@@ -120,6 +131,7 @@ static partial class QuestobjectsRules
                 {
                     slot.Carried = id;
                     arena.Idols.Add(slot);
+                    arena.CarriedSpawns.Add((effect, at, id, alcove.Railing));
                 }
                 if (onLedge is { } ledge) await SpawnIzaroIdol(player, effect, ledge);
             }
@@ -130,8 +142,16 @@ static partial class QuestobjectsRules
                 {
                     (slot.Carried, slot.Railing) = (id, alcove.Railing);
                     arena.Lieutenants.Add(slot);
+                    arena.CarriedSpawns.Add((effect, at, id, alcove.Railing));
                 }
                 if (onLedge is { } ledge) await SpawnIzaroLieutenant(player, effect, ledge);
+            }
+            else if (effect.Mechanic == IzaroFonts)
+            {
+                // Returned fonts are indestructible alcove/ledge doodads behind raised railings.
+                if (inAlcove is { } at && await PlaceReturnedIzaroFont(player, effect, at, from) is { } font && startTrial)
+                    arena.Fonts.Add(font);
+                if (onLedge is { } ledge) await PlaceReturnedIzaroFont(player, effect, ledge, from);
             }
             placed++;
         }
@@ -156,6 +176,7 @@ static partial class QuestobjectsRules
         if (arena.Portals.Any(p => p.Carried is null)) _ = RaiseIzaroPortals(player, arena, here);
         if (arena.Idols.Any(i => i.Carried is null)) _ = RaiseIzaroIdols(player, arena, here);
         if (arena.Lieutenants.Any(l => l.Carried is null)) _ = RaiseIzaroLieutenants(player, arena, here);
+        if (arena.Fonts.Any(f => f.Monster is not null)) _ = RaiseIzaroFonts(player, arena, here);
     }
 
     // Izaro fights: the earlier trials' statues' buffs go on him, their gargoyles come out and their portals open up.
@@ -176,6 +197,7 @@ static partial class QuestobjectsRules
         await ReleaseIzaroPortals(player, arena, here);
         await ReleaseIzaroIdols(player, arena, here);
         await ReleaseIzaroLieutenants(player, arena, here);
+        await ReleaseIzaroFonts(player, arena, here);
         if (arena.GoddessMonster is { } goddess)
             _ = GoddessOfJustice.Run(player, arena.Goddess, goddess, boss, () => here() && !arena.Over);
         _ = RunIzaroGuardians(player, arena, here);
@@ -193,16 +215,18 @@ static partial class QuestobjectsRules
             .Concat(arena.Gargoyles.Where(g => g.Buff != 0).Select(g => g.Effect))
             .Concat(arena.Portals.Where(p => p.Buff != 0).Select(p => p.Effect))
             .Concat(arena.Idols.Where(i => i.Buff != 0).Select(i => i.Effect))
-            .Concat(arena.Lieutenants.Where(l => l.Buff != 0).Select(l => l.Effect)).ToList();
+            .Concat(arena.Lieutenants.Where(l => l.Buff != 0).Select(l => l.Effect))
+            .Concat(arena.Fonts.Where(f => f.Buff != 0).Select(f => f.Effect)).ToList();
         boss.EncounterStats = on.Count == 0 ? null : IzaroEffects.Sum(on);
     }
 
     // The trial ends: what of the arena's mechanic is still on stays on Izaro for the run's later trials (the earlier
     // trials' gargoyles killed here are gone), the risen statues and idols go down with their elevators. His line after the end
     // line: the arena's mechanic's (IzaroFinish…), or null.
-    static async Task<string?> EndIzaroMechanics(Player player)
+    static async Task<string?> EndIzaroMechanics(Player player, IzaroArena? explicitArena = null)
     {
-        if (!IzaroArenas.TryGetValue(player, out var arena)) return null;
+        var arena = explicitArena ?? (IzaroArenas.TryGetValue(player, out var found) ? found : null);
+        if (arena is null) return null;
         string? finish = null;
         List<StatueSlot> risen;
         List<IdolSlot> idolsUp;
@@ -216,7 +240,9 @@ static partial class QuestobjectsRules
         var portals = arena.Portals.Where(p => p.Carried is null && !PortalDead(player, p)).Select(p => p.Effect).ToList();
         var idols = arena.Idols.Where(i => i.Carried is null && IdolLeft(i)).Select(i => i.Effect).ToList();
         var lieutenants = arena.Lieutenants.Where(l => l.Carried is null && !LieutenantDead(player, l)).Select(l => l.Effect).ToList();
-        var left = statues.Concat(gargoyles).Concat(portals).Concat(idols).Concat(lieutenants).Select(e => e.Id).ToList();
+        var fonts = arena.Fonts.Where(f => f.Monster is not null && !IzaroFontDestroyed(player, f)).Select(f => f.Effect).ToList();
+        var left = statues.Concat(gargoyles).Concat(portals).Concat(idols).Concat(lieutenants).Concat(fonts)
+            .Select(e => e.Id).ToList();
         if (player.Character.Name is { Length: > 0 } character)
         {
             if (!trial.Last && left.Count > 0) LabyrinthDay.Carry(character, trial.Number, left);
@@ -228,11 +254,163 @@ static partial class QuestobjectsRules
         else if (arena.Portals.Any(p => p.Carried is null)) finish = IzaroPortals.FinishLine(portals.Count);
         else if (arena.Idols.Any(i => i.Carried is null)) finish = IzaroChronos.FinishLine(idols.Count);
         else if (arena.Lieutenants.Any(l => l.Carried is null)) finish = IzaroLieutenants.FinishLine(lieutenants.Count);
+        else if (arena.Fonts.Any(f => f.Monster is not null)) finish = IzaroFontsFinishLine(fonts.Count);
         risen = [.. arena.Statues.Where(s => s.State is IzaroStatues.On or IzaroStatues.Off)];
         foreach (var s in risen) s.State = IzaroStatues.Lowering;
         idolsUp = [.. arena.Idols.Where(i => i.Carried is null && i.Lift is not null && i.Up)];
         await LowerIzaroStatues(player, risen);
         await LowerIzaroIdols(player, idolsUp);
+        await LowerIzaroFonts(player, [.. arena.Fonts.Where(f => f.Monster is not null)]);
         return finish;
+    }
+
+    static async Task RetireIzaroMonster(Player player, uint id, SpawnedMonster? monster)
+    {
+        if (id == 0) return;
+        bool had = player.Area.Monsters.TryGetValue(id, out var current);
+        var m = current ?? monster;
+        if (m is not null)
+        {
+            m.Dead = true;
+            m.Life = 0;
+            m.ActionGeneration++;
+            m.NoRewards = true;
+        }
+        player.Area.Monsters.Remove(id);
+        player.Instance.World.MonsterOrigins.TryRemove(id, out _);
+        if (had)
+            await BroadcastIzaroRemoval(player, id, null);
+    }
+
+    // An attempt was abandoned (player died, left the arena, or disconnected during the rise): reset/lower active
+    // mechanics, retire spawned mechanic monsters and guardians, raise alcove railings, and re-stage fresh mechanics
+    // when a live player remains in the instance so retrying the trial starts cleanly.
+    static async Task ResetIzaroMechanicsOnAbandon(Player player, IzaroArena arena)
+    {
+        uint izaro = arena.Izaro;
+        foreach (var s in arena.Statues)
+        {
+            s.Generation++;
+            if (s.Buff != 0 && izaro != 0)
+                player.Area.Buffs.Clear(izaro, s.Statue.Buff, s.Id);
+            s.Buff = 0;
+            if (s.State != IzaroStatues.Lowered)
+            {
+                s.State = IzaroStatues.Lowered;
+                await BroadcastIzaroRecord(player, s.Id,
+                    InstanceEntities.TransitionableUpdate(s.Id, IzaroStatues.StatueTransitionable, IzaroStatues.Lowered), null);
+                await SendLiftState(player, s.Lift, s.At, IzaroFights.Down, null);
+            }
+        }
+        for (int i = 0; i < arena.Returned.Count; i++)
+        {
+            var (effect, buff) = arena.Returned[i];
+            if (buff != 0 && izaro != 0)
+                player.Area.Buffs.Clear(izaro, effect.Buff, izaro);
+            arena.Returned[i] = (effect, 0);
+        }
+        foreach (var g in arena.Gargoyles)
+        {
+            if (g.Buff != 0 && izaro != 0)
+                player.Area.Buffs.Clear(izaro, g.Effect.Buff, g.Id);
+            await RetireIzaroMonster(player, g.Id, g.Monster);
+            if (g.Lift is { } l) await SendLiftState(player, l.Id, l.At, IzaroFights.Down, null);
+        }
+        arena.Gargoyles.Clear();
+        arena.AllGargoylesDeadSaid = false;
+        foreach (var p in arena.Portals)
+        {
+            if (p.Buff != 0 && izaro != 0)
+                player.Area.Buffs.Clear(izaro, p.Effect.Buff, p.Id);
+            foreach (var (sid, sm) in player.Area.Monsters.Where(kv => kv.Value.SummonerId == p.Id).ToList())
+                await RetireIzaroMonster(player, sid, sm);
+            await RetireIzaroMonster(player, p.Id, p.Monster);
+            if (p.Lift is { } l) await SendLiftState(player, l.Id, l.At, IzaroFights.Down, null);
+        }
+        arena.Portals.Clear();
+        arena.AllPortalsDeadSaid = false;
+        foreach (var i in arena.Idols)
+        {
+            i.Up = false;
+            i.Monster.ActionGeneration++;
+            if (i.Buff != 0 && izaro != 0)
+                player.Area.Buffs.Clear(izaro, i.Effect.Buff, i.Id);
+            await BroadcastIzaroRecord(player, i.Id, InstanceProtocol.ActionEnded(i.Id), null);
+            await RetireIzaroMonster(player, i.Id, i.Monster);
+            if (i.Lift is { } l) await SendLiftState(player, l.Id, l.At, IzaroFights.Down, null);
+        }
+        arena.Idols.Clear();
+        foreach (var l in arena.Lieutenants)
+        {
+            if (l.Buff != 0 && izaro != 0)
+                player.Area.Buffs.Clear(izaro, l.Effect.Buff, l.Id);
+            await RetireIzaroMonster(player, l.Id, l.Monster);
+            if (l.Lift is { } lift) await SendLiftState(player, lift.Id, lift.At, IzaroFights.Down, null);
+        }
+        arena.Lieutenants.Clear();
+        foreach (var font in arena.Fonts)
+        {
+            if (font.Buff != 0 && izaro != 0)
+                player.Area.Buffs.Clear(izaro, font.Effect.Buff, font.Id);
+            font.Buff = 0;
+            font.Up = false;
+        }
+        var ownFonts = arena.Fonts.Where(f => f.Monster is not null).ToArray();
+        foreach (var font in ownFonts)
+        {
+            await RetireIzaroMonster(player, font.Id, font.Monster);
+            if (font.Lift is { } lift) await SendLiftState(player, lift.Id, lift.At, IzaroFights.Down, null);
+            arena.Fonts.Remove(font);
+        }
+        arena.AllFontsDeadSaid = false;
+        foreach (var (gid, gm) in player.Area.Monsters.Where(kv => kv.Value.Variety?.Id == IzaroGoddess.Guardian).ToList())
+            await RetireIzaroMonster(player, gid, gm);
+        foreach (var (railingId, at) in arena.Railings)
+        {
+            await BroadcastIzaroRecord(player, railingId,
+                InstanceEntities.TransitionableUpdate(railingId, IzaroFights.TransitionableIndex, IzaroFights.RailingUp), null);
+            await BroadcastIzaroRecord(player, railingId, InstanceEntities.BlockageUpdate(railingId, true), null);
+            CloseIzaroDoor(player, railingId, at);
+        }
+        arena.Izaro = 0;
+        arena.Boss = null;
+        if (global::Game.LiveAreaPlayer(player, player.Instance) is not { } live) return;
+        if (IzaroEffects.InArena(arena.Trial, IzaroGargoyles.Mechanic)) await PlaceIzaroGargoyles(live, arena);
+        if (IzaroEffects.InArena(arena.Trial, IzaroPortals.Mechanic)) await PlaceIzaroPortals(live, arena);
+        if (IzaroEffects.InArena(arena.Trial, IzaroChronos.Mechanic)) await PlaceIzaroIdols(live, arena);
+        if (IzaroEffects.InArena(arena.Trial, IzaroLieutenants.Mechanic)) await PlaceIzaroLieutenants(live, arena);
+        if (IzaroEffects.InArena(arena.Trial, IzaroFonts)) await PlaceIzaroFonts(live, arena);
+        foreach (var (effect, at, carriedId, railing) in arena.CarriedSpawns)
+        {
+            if (effect.Mechanic == IzaroGargoyles.Mechanic)
+            {
+                if (await SpawnIzaroGargoyle(live, effect, at, carriedId, railing) is { } slot)
+                    arena.Gargoyles.Add(slot);
+            }
+            else if (effect.Mechanic == IzaroPortals.Mechanic)
+            {
+                if (await SpawnIzaroPortal(live, effect, at) is { } slot)
+                {
+                    (slot.Carried, slot.Railing) = (carriedId, railing);
+                    arena.Portals.Add(slot);
+                }
+            }
+            else if (effect.Mechanic == IzaroChronos.Mechanic)
+            {
+                if (await SpawnIzaroIdol(live, effect, at) is { } slot)
+                {
+                    slot.Carried = carriedId;
+                    arena.Idols.Add(slot);
+                }
+            }
+            else if (effect.Mechanic == IzaroLieutenants.Mechanic)
+            {
+                if (await SpawnIzaroLieutenant(live, effect, at) is { } slot)
+                {
+                    (slot.Carried, slot.Railing) = (carriedId, railing);
+                    arena.Lieutenants.Add(slot);
+                }
+            }
+        }
     }
 }

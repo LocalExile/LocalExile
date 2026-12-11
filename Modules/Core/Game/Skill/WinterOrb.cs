@@ -568,7 +568,7 @@ static partial class Game
             await WinterOrbImpact(player, at);
             if (!player.ProjectileActive(epoch) || !SameTriggerSource(source, SupportedSkill(player, skillId))) return;
             await AreaSkillHitForUse(null, player, skillId, gem, from, at, immediate: true, sequence: sequence,
-                hitAndAilmentMore: damageMore);
+                hitAndAilmentMore: damageMore, projectileImpact: true);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
     }

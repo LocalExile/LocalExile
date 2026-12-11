@@ -8,24 +8,37 @@ public static class VaalRageCost
         int FinalCostPercent = 0, int GenericEfficiencyPercent = 0, int RageEfficiencyPercent = 0,
         bool NoCost = false);
 
+    static readonly string[] SoulsInputs = ["raw_souls", "replaces"],
+        CostInputs = ["base_cost", "raw_souls", "replaces", "inc_pct", "final_pct", "eff_pct"];
+
     public static bool ReplacesSouls(bool conversion, bool vaal, bool attack, bool selfUsed) =>
         conversion && vaal && attack && selfUsed;
 
-    public static int SoulsRequired(int rawSouls, bool conversion, bool vaal, bool attack, bool selfUsed) =>
-        ReplacesSouls(conversion, vaal, attack, selfUsed) ? 0 : Math.Max(0, rawSouls);
+    public static int SoulsRequired(int rawSouls, bool conversion, bool vaal, bool attack, bool selfUsed)
+    {
+        bool replaces = ReplacesSouls(conversion, vaal, attack, selfUsed);
+        int code = replaces ? 0 : Math.Max(0, rawSouls);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("vaal_rage_souls_required", code, SoulsInputs, [rawSouls, replaces ? 1 : 0]), 0, int.MaxValue);
+    }
 
     public static int Calculate(int totalBaseRageCost, int rawSouls, bool conversion, bool vaal, bool attack,
         bool selfUsed, Modifiers modifiers = default)
     {
         if (modifiers.NoCost) return 0;
+        bool replaces = ReplacesSouls(conversion, vaal, attack, selfUsed);
         decimal value = totalBaseRageCost;
-        if (ReplacesSouls(conversion, vaal, attack, selfUsed)) value += rawSouls;
-        value += decimal.Truncate(value * ((decimal)modifiers.GenericIncreasedPercent
-            + modifiers.RageIncreasedPercent) / 100);
-        value += decimal.Truncate(value * modifiers.FinalCostPercent / 100);
-        decimal denominator = 100m + modifiers.GenericEfficiencyPercent + modifiers.RageEfficiencyPercent;
-        if (denominator <= 0) return value == 0 ? 0 : int.MaxValue;
-        return (int)Math.Clamp(decimal.Round(value * 100 / denominator, 0, MidpointRounding.AwayFromZero),
-            0, int.MaxValue);
+        if (replaces) value += rawSouls;
+        long incPct = (long)modifiers.GenericIncreasedPercent + modifiers.RageIncreasedPercent;
+        long effPct = (long)modifiers.GenericEfficiencyPercent + modifiers.RageEfficiencyPercent;
+        value += decimal.Truncate(value * incPct / 100m);
+        value += decimal.Truncate(value * modifiers.FinalCostPercent / 100m);
+        decimal denominator = 100m + effPct;
+        int code = denominator <= 0
+            ? (value == 0 ? 0 : int.MaxValue)
+            : (int)Math.Clamp(decimal.Round(value * 100 / denominator, 0, MidpointRounding.AwayFromZero), 0, int.MaxValue);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("vaal_rage_cost_total", code, CostInputs,
+                [totalBaseRageCost, rawSouls, replaces ? 1 : 0, incPct, modifiers.FinalCostPercent, effPct]), 0, int.MaxValue);
     }
 }

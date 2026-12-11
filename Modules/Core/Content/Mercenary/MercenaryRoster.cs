@@ -873,42 +873,50 @@ public sealed partial class MercenaryModule
             var computed = MercenaryEquipment.ComputeStats(player, kind, build, merc.Level, AreaLevelOf(player), items, merc.IsPermanent,
                 merc.Skills, received);
 
-            // Find spawned entity (either active companion in combat area, or town/hideout NPC)
             uint entityId = 0;
-            CompanionRuntime? activeComp = null;
-            if (companions.TryGetValue(player, out var comp) && comp.Mercenary.Key == key)
-            {
-                entityId = comp.EntityId;
-                activeComp = comp;
-            }
-            else if (loadoutNpcs.TryGetValue(player, out var map))
-            {
-                lock (map)
-                {
-                    foreach (var (id, k) in map)
-                        if (k == key) { entityId = id; break; }
-                }
-            }
-            if (entityId == 0 || !player.Area.Monsters.TryGetValue(entityId, out var monster) || monster.Dead) return;
-
-            // Update monster's server-side mods, MaxLife, MaxES, Kit, Actor.Skills, and ActiveCompanion unique count
-            monster.Mods = computed.Mods;
-            monster.MaxLife = computed.MaxLife;
-            if (monster.Life > monster.MaxLife) monster.Life = monster.MaxLife;
             IReadOnlyList<GrantedSkill>? updatedSkills = null;
             bool skillsChanged = false;
             ushort[] removedSkillIds = [];
-            if (activeComp is not null)
+            uint life = 0, maxLife = 0;
+            MonsterCatalog.Variety? variety = null;
+            using (ProjectileMutation(player))
             {
-                activeComp.Computed = computed;
-                activeComp.ShieldPool.SetMaximum(computed.MaxEnergyShield);
-                if (player.Companion is { } ac && ac.EntityId == entityId)
-                    ac.EquippedUniqueCount = computed.EquippedUniqueCount;
-                var oldKit = activeComp.Kit;
-                (updatedSkills, removedSkillIds) = RebuildCompanionKitAndAuras(player, activeComp, kind, build);
-                // The client times each action from its skill record, so a speed change (Haste) sends the records again.
-                skillsChanged = !oldKit.Select(k => (k.Effect, k.Attack.Seconds, k.Attack.Projectile?.Count))
-                    .SequenceEqual(activeComp.Kit.Select(k => (k.Effect, k.Attack.Seconds, k.Attack.Projectile?.Count)));
+                // Find spawned entity (either active companion in combat area, or town/hideout NPC)
+                CompanionRuntime? activeComp = null;
+                if (companions.TryGetValue(player, out var comp) && comp.Mercenary.Key == key)
+                {
+                    entityId = comp.EntityId;
+                    activeComp = comp;
+                }
+                else if (loadoutNpcs.TryGetValue(player, out var map))
+                {
+                    lock (map)
+                    {
+                        foreach (var (id, k) in map)
+                            if (k == key) { entityId = id; break; }
+                    }
+                }
+                if (entityId == 0 || !player.Area.Monsters.TryGetValue(entityId, out var monster) || monster.Dead) return;
+
+                // Update monster's server-side mods, MaxLife, MaxES, Kit, Actor.Skills, and ActiveCompanion unique count
+                monster.Mods = computed.Mods;
+                monster.MaxLife = computed.MaxLife;
+                if (monster.Life > monster.MaxLife) monster.Life = monster.MaxLife;
+                life = monster.Life;
+                maxLife = monster.MaxLife;
+                variety = monster.Variety;
+                if (activeComp is not null)
+                {
+                    activeComp.Computed = computed;
+                    activeComp.ShieldPool.SetMaximum(computed.MaxEnergyShield);
+                    if (player.Companion is { } ac && ac.EntityId == entityId)
+                        ac.EquippedUniqueCount = computed.EquippedUniqueCount;
+                    var oldKit = activeComp.Kit;
+                    (updatedSkills, removedSkillIds) = RebuildCompanionKitAndAuras(player, activeComp, kind, build);
+                    // The client times each action from its skill record, so a speed change (Haste) sends the records again.
+                    skillsChanged = !oldKit.Select(k => (k.Effect, k.Attack.Seconds, k.Attack.Projectile?.Count))
+                        .SequenceEqual(activeComp.Kit.Select(k => (k.Effect, k.Attack.Seconds, k.Attack.Projectile?.Count)));
+                }
             }
 
             // Diff against last sent snapshot so unchanged equipment/stats/life do not spam the wire
@@ -918,13 +926,13 @@ public sealed partial class MercenaryModule
 
             bool looksChanged = equipmentChanged || prev is null || !LooksEqual(prev.Looks, looks);
             bool statsChanged = prev is null || !StatsEqual(prev.ClientStats, computed.ClientStats);
-            bool lifeChanged = prev is null || prev.Life != monster.Life;
+            bool lifeChanged = prev is null || prev.Life != life;
 
-            RecordEntitySync(player, entityId, looks, computed.ClientStats, monster.Life);
+            RecordEntitySync(player, entityId, looks, computed.ClientStats, life);
 
-            if (looksChanged && monster.Variety is { } variety)
+            if (looksChanged && variety is not null)
             {
-                var dummyObj = new MonsterObject(0, 0, monster.Life, variety.ComponentsOrBase) { Equipped = looks };
+                var dummyObj = new MonsterObject(0, 0, life, variety.ComponentsOrBase) { Equipped = looks };
                 if (InstanceEntities.MonsterEquipmentUpdate(entityId, dummyObj) is { } equipUpdate)
                     await SendWorldRecord(player, entityId, equipUpdate, $"0x02bc mercenary 0x{entityId:x} equipment update");
             }
@@ -945,8 +953,8 @@ public sealed partial class MercenaryModule
 
             if (lifeChanged)
             {
-                await SendWorldRecord(player, entityId, InstanceProtocol.LifeUpdate(entityId, monster.Life),
-                    $"0x01b1 mercenary 0x{entityId:x} life {monster.Life}/{monster.MaxLife}");
+                await SendWorldRecord(player, entityId, InstanceProtocol.LifeUpdate(entityId, life),
+                    $"0x01b1 mercenary 0x{entityId:x} life {life}/{maxLife}");
             }
         }
         finally

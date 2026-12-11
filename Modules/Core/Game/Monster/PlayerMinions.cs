@@ -82,11 +82,16 @@ public static partial class Game
         if (!Current()) return;
         await TickMonsterModSkillTriggers(player);
         if (!Current()) return;
+        await TickMonsterGroundsAndMarks(player);
+        if (!Current()) return;
+        await TickMonsterModBeaconBlasts(player);
+        if (!Current()) return;
         MinionUtilityTick(player, now);
         InfernalLegionTickLocked(player, now);
         TickEssenceAurasLocked(player, now);
         TickRemnantAurasLocked(player, now);
         TickMinionStatBuffs(player, now);
+        MinionDelayedDeathsLocked(player, now);
         await GolemsTick(player, now);
         if (!Current()) return;
         await SummonsTick(player, now);
@@ -214,7 +219,7 @@ public static partial class Game
         void Include(PlayerMinions.Aura candidate)
         {
             string family = AuraCatalog.Family(candidate.EffectId);
-            long strength = candidate.Stats.Sum(stat => (long)stat.Value);
+            long strength = SharedAuraStrength(family, candidate.Stats, candidate.PoolBonus);
             strongest ??= new(StringComparer.Ordinal);
             if (!strongest.TryGetValue(family, out var current) || strength > current.Strength)
                 strongest[family] = (candidate, strength);
@@ -341,8 +346,8 @@ public static partial class Game
                 int damage = MonsterTakesMitigated(m, resisted, spell: false, now);
                 var cull = MinionIgniteKillRule(ownerStats, m, now);
                 int chaosDamage = MonsterHitChaosDamage(m, resisted, spell: false, now, damage);
-                if (ApplyMonsterHitLocked(player, m, damage, rampageSource: null, playerStats: null, allyAt: at,
-                    cull: cull, cullPlayer: null, chaosDamage: chaosDamage) is not { } hit) continue;
+                if (ApplyMonsterHitCoreLocked(player, m, damage, rampageSource: null, playerStats: null, allyAt: at,
+                    cull: cull, cullPlayer: null, chaosDamage: chaosDamage, breakdown: resisted) is not { } hit) continue;
                 if (hit.StageStarts)
                 {
                     CommitBossStage(player, id, m, ProjectileWorldTime(player));
@@ -359,7 +364,10 @@ public static partial class Game
     public static (int X, int Y) NextToPlayer(Player player) => NextToPlayer(player, bodySize: 1);
 
     // A walkable, collision-clear cell just outside the player's footprint for a mover of size bodySize.
-    public static (int X, int Y) NextToPlayer(Player player, int bodySize = 1, uint excludeId = 0)
+    public static (int X, int Y) NextToPlayer(Player player, int bodySize = 1, uint excludeId = 0) =>
+        FindNextToPlayer(player, bodySize, excludeId, requireClear: false) ?? player.Walk.Position(AreaTime(player));
+
+    static (int X, int Y)? FindNextToPlayer(Player player, int bodySize, uint excludeId, bool requireClear)
     {
         int size = Math.Max(0, bodySize);
         var (px, py) = player.Walk.Position(AreaTime(player));
@@ -380,10 +388,11 @@ public static partial class Game
         if (player.Layout.GridW > 0 && player.Layout.GridH > 0
             && CollisionEscape.Find((px, py), player.Layout.GridW, player.Layout.GridH, Floor, blockers, maxRadius: 24, moverSize: size) is { } escaped)
             return escaped;
+        if (requireClear) return null;
         ReadOnlySpan<(int Dx, int Dy)> fallback =
             [(r, 0), (-r, 0), (0, r), (0, -r), (r, r), (-r, -r), (r, -r), (-r, r)];
         foreach (var (dx, dy) in fallback)
             if (Floor(px + dx, py + dy)) return (px + dx, py + dy);
-        return (px, py);
+        return null;
     }
 }

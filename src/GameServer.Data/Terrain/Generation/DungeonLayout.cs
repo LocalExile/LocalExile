@@ -451,7 +451,6 @@ sealed class DungeonLayout(TerrainCache files, LevelRandom rng, List<string> not
             }
             waiting.RemoveRange(share, waiting.Count - share);
         }
-        if (waiting.Any(w => w.Row.Tiles.Count != 0)) throw new NotSupportedException("extra feature tiles (the pool's tile store, +0x90) are not ported");
 
         var saved = Save();
         int left = waiting.Count;

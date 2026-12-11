@@ -47,8 +47,8 @@ static class FriendsFeature
             if (peer is { } owner) Register(owner);
     }
 
-    static Player? Changing(string name) =>
-        Moving.TryGetValue(name, out var m) && DateTime.UtcNow - m.Since < MovingGrace ? m.From : null;
+    static MovingSnapshot? Changing(string name) =>
+        Moving.TryGetValue(name, out var m) && DateTime.UtcNow - m.Since < MovingGrace ? m : null;
 
     static Player? Connected(string name) => Online.TryGetValue(name, out var c) && !c.Closed && !c.LeavingArea ? c : null;
 
@@ -140,7 +140,7 @@ static class FriendsFeature
         {
             if (now - kv.Value.Since < MovingGrace
                 && (string.Equals(kv.Key, senderAccountOrCharacter, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(CharacterName(kv.Value.From), senderAccountOrCharacter, StringComparison.OrdinalIgnoreCase)))
+                    || string.Equals(kv.Value.CharacterName, senderAccountOrCharacter, StringComparison.OrdinalIgnoreCase)))
                 lock (ignored) return ignored.Contains(kv.Key);
         }
         return false;
@@ -152,9 +152,11 @@ static class FriendsFeature
     static byte[] Details(Account a)
     {
         string status = StatusOf(a.Name);
-        return (Connected(a.Name) ?? Changing(a.Name)) is { } c
-            ? InstanceSocial.KnownPlayer(a.Name, CharacterName(c), c.Layout.Hash, PackedClass(c), c.Character.PortraitFrame, WornPortrait(c), status)
-            : InstanceSocial.OfflinePlayer(a.Name, status);
+        if (Connected(a.Name) is { } c)
+            return InstanceSocial.KnownPlayer(a.Name, CharacterName(c), c.Layout.Hash, PackedClass(c), c.Character.PortraitFrame, WornPortrait(c), status);
+        if (Changing(a.Name) is { } m)
+            return InstanceSocial.KnownPlayer(a.Name, m.CharacterName, m.AreaHash, m.PackedClass, m.PortraitFrame, m.WornPortrait, status);
+        return InstanceSocial.OfflinePlayer(a.Name, status);
     }
 
     public static IEnumerable<(string Log, byte[] Message)> Enter(Player c)
@@ -247,7 +249,7 @@ static class FriendsFeature
         Discover(c);
         if (c.Character.Account is not { } name || Accounts.FindAccount(name) is not { } me) return;
         Console.WriteLine($"[gateway] <= 0x0080 social list action 0x{request.U16:x4} from {me.Name}");
-        // Wire byte 0 selects the list (0 friends, 1 ignore); byte 1 is add 0, remove/decline 1, accept 2.
+        // Wire byte 0 selects the list (0 friends, 1 ignore); byte 1 is add 0, remove/decline 1, accept 2, clear 3 (ignore).
         byte list = (byte)(request.U16 & 0xff);
         byte action = (byte)(request.U16 >> 8);
         if (list == 1)
@@ -279,6 +281,29 @@ static class FriendsFeature
 
     static async Task ChangeIgnore(Player c, Account me, string rawTarget, byte action)
     {
+        if (action == 3)
+        {
+            var clearCache = Cache;
+            bool hadEntries;
+            lock (clearCache.AccountGates.GetOrAdd(me.Name, _ => new object()))
+            {
+                var ignored = IgnoredSet(me.Name);
+                lock (ignored) hadEntries = ignored.Count > 0;
+                if (hadEntries)
+                {
+                    Saves.Atomically(() =>
+                    {
+                        lock (ignored) ignored.Clear();
+                        Saves.Db.OnRollback(() => clearCache.Ignores.TryRemove(me.Name, out _));
+                        AccountStash.For(me.Name, Items).ChangeModuleData(IgnoreDataKey, _ => "[]");
+                    });
+                }
+            }
+            Console.WriteLine($"[gateway] ignore: {me.Name} cleared ignore list (hadEntries={hadEntries})");
+            if (c.Commands is { } clearReply)
+                await clearReply.Reply(hadEntries ? "Ignore list cleared." : "Your ignore list is already empty.");
+            return;
+        }
         if (action is not (0 or 1)) return;
         string target = rawTarget.Trim();
         var accounts = Accounts;
@@ -456,16 +481,39 @@ static class FriendsFeature
         // and an online notice on every area change, live 2026-11-05); a player who does not come back is told offline.
         if (c.LeavingArea || c.TransferAccepted)
         {
-            Moving[name] = (DateTime.UtcNow, c);
-            _ = OfflineIfNotBack(name, me, CharacterName(c));
+            Moving[name] = new(DateTime.UtcNow, c.Ticket, CharacterName(c), c.Layout.Hash, PackedClass(c), c.Character.PortraitFrame, WornPortrait(c));
+            if (ExecutionContext.IsFlowSuppressed()) _ = OfflineIfNotBack(name, me, CharacterName(c));
+            else using (ExecutionContext.SuppressFlow()) _ = OfflineIfNotBack(name, me, CharacterName(c));
             return;
         }
         EvictAccountCaches(name, CharacterName(c));
         foreach (var other in Online.Values) await RefreshSafely(other, me);
     }
 
+    public static Task OnTransferFailed(Player c)
+    {
+        if (c.Closed || c.LeavingArea || !c.Listed || c.Character.Account is not { } name) return Task.CompletedTask;
+        Register(c);
+        if (Moving.TryGetValue(name, out var moving) && moving.Ticket == c.Ticket)
+            Moving.TryRemove(new KeyValuePair<string, MovingSnapshot>(name, moving));
+        return Task.CompletedTask;
+    }
+
+    public static async Task CharacterAtRest(Player c)
+    {
+        if (c.Character.Account is not { } name) return;
+        if (!Moving.TryGetValue(name, out var moving) || moving.Ticket != c.Ticket) return;
+        if (!Moving.TryRemove(new KeyValuePair<string, MovingSnapshot>(name, moving))) return;
+        if (Connected(name) is not null) return;
+        EvictAccountCaches(name, CharacterName(c));
+        if (Accounts.FindAccount(name) is { } me)
+            foreach (var other in Online.Values) await RefreshSafely(other, me);
+    }
+
+    readonly record struct MovingSnapshot(DateTime Since, uint Ticket, string CharacterName, ushort AreaHash, byte PackedClass, ushort PortraitFrame, ushort WornPortrait);
+
     // Accounts between two connections of an area change, since when.
-    static readonly ConcurrentDictionary<string, (DateTime Since, Player From)> Moving = new(StringComparer.OrdinalIgnoreCase);
+    static readonly ConcurrentDictionary<string, MovingSnapshot> Moving = new(StringComparer.OrdinalIgnoreCase);
     static readonly TimeSpan MovingGrace = TimeSpan.FromSeconds(60);
 
     static async Task OfflineIfNotBack(string name, Account me, string characterName)

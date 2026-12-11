@@ -54,6 +54,34 @@ public static partial class Game
         return RareOrUniqueEnemyNearbyLocked(player, now);
     }
 
+    static bool UniqueInPresenceForStatSnapshot(Player player, double now)
+    {
+        // Only the area frame owns its grid. Readers elsewhere use its last published condition.
+        if (player.Area.Driven && !player.Area.Owned)
+            return player.StatSourcesCache?.Key.Flags is ReadFlags known
+                && known.TryGetValueUnrecorded(StatConditions.UniqueEnemyInPresence, out bool nearby) && nearby;
+        return UniqueEnemyNearbyLocked(player, now);
+    }
+
+    /// <summary>Whether a living hostile Unique monster is within the 80-cell presence radius (spatial grid).</summary>
+    static bool UniqueEnemyNearbyLocked(Player player, double now)
+    {
+        var area = player.Area;
+        if (area.Monsters.Count == 0) return false;
+        var here = player.Walk.Position(now);
+        var candidates = nearbyRareCandidates ??= [];
+        candidates.Clear();
+        area.Grid.Near(here, PresenceRadius + GameArea.WalkSlack, candidates);
+        foreach (var id in candidates)
+        {
+            if (area.Monsters.TryGetValue(id.Value, out var m) && m.Hostile && !m.Dead && m.Life > 0
+                && m.Rarity == MonsterRarity.Unique
+                && Dist(m.Walk.Position(now), here) <= PresenceRadius)
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>Whether a living hostile Rare or Unique monster is within the 80-cell radius.</summary>
     public static bool RareOrUniqueEnemyNearbyLocked(Player player, double now)
     {
@@ -126,9 +154,11 @@ public static partial class Game
     public static void LoyaltyCritVsMarkedUniqueLocked(Player player, SpawnedMonster m,
         IReadOnlyDictionary<uint, int> stats)
     {
-        if (!CurrentGameWork || player.PlayerLife == 0 || m.Rarity != MonsterRarity.Unique) return;
-        if (m.Curses.All.Values.Any(c => c.Caster == player.Id && c.Mark))
-            TriggerSpiritChieftainLocked(player, CritVsMarkedUniqueTrigger, stats);
+        if (!CurrentGameWork || player.PlayerLife == 0
+            || !m.Hostile || m.Rarity != MonsterRarity.Unique
+            || !m.HasCurses || !m.Curses.HasMark(player.Id, AreaTime(player))) return;
+        if (TriggerSpiritChieftainLocked(player, CritVsMarkedUniqueTrigger, stats))
+            PresentStats(player);
     }
 
     /// <summary>
@@ -143,7 +173,9 @@ public static partial class Game
         if (!CurrentGameWork || player.PlayerLife == 0) return false;
         if (blocked && TriggerSpiritChieftainLocked(player, BlockFromUniqueTrigger, stats)) return true;
         return critical && TriggerSpiritChieftainLocked(player, CritByUniqueTrigger, stats)
-            || lifeLost * 100 >= (long)player.PlayerMaxLife * 15 && TriggerSpiritChieftainLocked(player, SavageHitFromUniqueTrigger, stats);
+            || player.PlayerMaxLife > 0 && lifeLost > 0
+                && lifeLost * 100 >= (long)player.PlayerMaxLife * 15
+                && TriggerSpiritChieftainLocked(player, SavageHitFromUniqueTrigger, stats);
     }
 
     // The allocated Spirit skill with this trigger, if its shared cooldown is ready: its Leadership for its duration
@@ -212,6 +244,7 @@ public static partial class Game
         var own = SkillsFor(player).EffectStats(effect, level).ToDictionary(s => s.Item1, s => s.Item2);
         if (SpiritChieftains.LeadershipOf(own) is not { } leadership
             || SingleUseCooldown.ForSkill(SkillsFor(player), Stats, effect, level, stats, own) is not { } plan) return false;
+        if (leadership.Minion is not null && !CanHaveMinion(stats, OwnedMinionFamily.Other)) return false;
         int Player(uint key) => stats.GetValueOrDefault(key);
         int Own(uint key) => own.GetValueOrDefault(key);
         double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own, minion: true);
@@ -235,9 +268,11 @@ public static partial class Game
     {
         if (player.PlayerLife > 0 && player.SpiritChieftains.Active(AreaTime(player)) is { } buff)
         {
+            if (!CanHaveMinion(stats, OwnedMinionFamily.Other)) return;
             StatsChangeIn(buff.Until - AreaTime(player));
+            int effect = stats.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct);
             foreach (var (key, value) in buff.Stats)
-                stats[key] = (int)Math.Clamp((long)stats.GetValueOrDefault(key) + value, int.MinValue, int.MaxValue);
+                stats[key] = ActorScale.Add(key, stats.GetValueOrDefault(key), ScaleReceivedBuff(value, effect));
         }
     }
 
@@ -248,7 +283,7 @@ public static partial class Game
         if (!CurrentGameWork || player.Closed || player.LeavingArea) return null;
         var spirits = player.SpiritChieftains;
         double now = AreaTime(player);
-        var active = player.PlayerLife > 0 ? spirits.Active(now) : null;
+        var active = player.PlayerLife > 0 && CanHaveOtherMinions(player) ? spirits.Active(now) : null;
         if (ReferenceEquals(active, spirits.Sent)) return null;
         var bytes = new List<byte>();
         if (spirits.Sent is { } old) player.Area.Buffs.Clear(player.Id, old.Row, player.Id);

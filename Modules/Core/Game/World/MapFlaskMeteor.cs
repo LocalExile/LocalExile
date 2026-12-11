@@ -58,7 +58,7 @@ public static partial class Game
                 try
                 {
                     await ArenaHazards.Hit(target, id, source, attack, at => ArenaHazards.Distance(at, spot) <= FlaskMeteorRadius,
-                        () => current() && Present(target), minionFactor);
+                        () => current() && Present(target), minionFactor, actorSource: false);
                 }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException) { }
         }

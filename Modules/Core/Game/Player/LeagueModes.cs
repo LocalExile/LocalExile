@@ -136,9 +136,11 @@ public static partial class Game
         if (!LeagueFor(player).Rules.PersistsVitals) return;
         try
         {
-            if (!player.LeavingArea && player.Character.Id is { } id)
+            // A death inside the transfer window must land: the source session is retired for the handoff, but the
+            // character's death (life 0) is exactly what the save has to carry.
+            if ((!player.LeavingArea || player.PlayerLife == 0) && player.Character.Id is { } id)
                 CharacterSaves.SaveVitals(CharacterName(player), id, player.VitalsSessionId, player.Character.League,
-                    player.PlayerLife, player.PlayerMana);
+                    player.PlayerLife, player.PlayerMana, retire: false, allowRetired: player.PlayerLife == 0);
         }
         catch (Exception e) when (bestEffort)
         {

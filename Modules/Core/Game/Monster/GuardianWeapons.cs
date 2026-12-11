@@ -10,6 +10,25 @@ public static partial class Game
     sealed record GuardianWeaponSummon(ushort Source, WornGrantedSkills.Grant Grant,
         GolemState.Golem Guardian, Item Weapon, (int X, int Y) Position, int Epoch);
     static readonly RuleTable<Player, Queue<GuardianWeaponSummon>> PendingGuardianWeapons = new();
+    static readonly RuleTable<SpawnedMonster, GolemState.Golem> DirectGuardianKills = new();
+    const int GuardianGravebindRadius = 40;
+
+    static IEnumerable<GolemState.Golem> GuardianGravebindRecipients(Player player, SpawnedMonster victim,
+        (int X, int Y) at, double now)
+    {
+        if (player.Closed || player.LeavingArea || HardcoreProgressBlocked(player)) yield break;
+        DirectGuardianKills.TryGetValue(victim, out var directKiller);
+        foreach (var fighter in player.Summons.Fighters.Values)
+        {
+            if (fighter.Definition.Kind != "AnimatedGuardian" || ReferenceEquals(fighter, directKiller)
+                || fighter.Monster.Dead || fighter.Monster.Life == 0 || !GolemCurrent(player, fighter)
+                || Dist(fighter.Monster.Walk.Position(now), at) > GuardianGravebindRadius
+                || fighter.Equipment.GetValueOrDefault(PlayerInventories.Gloves) is not { } gloves
+                || ItemModStats.LocalValue(gloves, ItemsFor(player).Mods,
+                    Stat.LocalDisplayEnemiesKilledNearbyCountAsBeingKilledByYou) == 0) continue;
+            yield return fighter;
+        }
+    }
 
     static int? AnimatedMinionSplashPenalty(GolemState.Golem fighter) =>
         fighter.Definition.Kind is "AnimatedGuardian" or "AnimatedWeapon" or "VaalAnimatedWeapon"

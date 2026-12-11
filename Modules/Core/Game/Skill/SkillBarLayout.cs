@@ -15,7 +15,10 @@ public static class SkillBarLayout
     public static readonly int[] FillOrder = [2, 3, 4, 5, 6, 7, 1, 8, 9, 10, 11, 12];
 
     const string UnassignedKey = "Game.SkillBar.Unassigned";
+    const string UnassignedKeySet2 = "Game.SkillBar.Unassigned.Set2";
     const string GemPrefix = "Gem/";
+
+    static string UnassignedKeyFor(byte weaponSet) => weaponSet == 1 ? UnassignedKeySet2 : UnassignedKey;
 
     internal static string GemBinding(Guid gem, string effect) => $"{GemPrefix}{gem:N}/{effect}";
 
@@ -33,15 +36,21 @@ public static class SkillBarLayout
     }
 
     public static HashSet<string> Unassigned(CharacterSaves.Save? save) =>
-        (save?.ModuleData?.GetValueOrDefault(UnassignedKey) ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
+        Unassigned(save, weaponSet: 0);
 
-    public static void Bind(string character, byte slot, string entry)
+    public static HashSet<string> Unassigned(CharacterSaves.Save? save, byte weaponSet) =>
+        (save?.ModuleData?.GetValueOrDefault(UnassignedKeyFor(weaponSet)) ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
+
+    public static void Bind(string character, byte slot, string entry) =>
+        Bind(character, slot, entry, weaponSet: 0);
+
+    public static void Bind(string character, byte slot, string entry, byte weaponSet)
     {
         Saves.Atomically(() =>
         {
             var save = CharacterSaves.Load(character);
-            string? previous = save?.SkillBar?.GetValueOrDefault(slot);
-            var unassigned = Unassigned(save);
+            string? previous = CharacterSaves.SkillBarForSet(save, weaponSet).GetValueOrDefault(slot);
+            var unassigned = Unassigned(save, weaponSet);
             string effect = BoundGemEffect(entry) ?? entry;
             bool changed = unassigned.Remove(effect);
             if (!string.IsNullOrEmpty(previous) && !previous.StartsWith("Action/"))
@@ -49,8 +58,8 @@ public static class SkillBarLayout
                 string previousEffect = BoundGemEffect(previous) ?? previous;
                 if (previousEffect != effect) changed |= unassigned.Add(previousEffect);
             }
-            if (changed) CharacterSaves.ChangeModuleData(character, UnassignedKey, _ => string.Join('|', unassigned.Order()));
-            CharacterSaves.SetSkillBar(character, slot, entry);
+            if (changed) CharacterSaves.ChangeModuleData(character, UnassignedKeyFor(weaponSet), _ => string.Join('|', unassigned.Order()));
+            CharacterSaves.SetSkillBar(character, slot, entry, weaponSet);
             return true;
         });
     }

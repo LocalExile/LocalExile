@@ -14,6 +14,7 @@ public static partial class Game
             [Stat.AttackAndCastSpeedPlusPct, Stat.MovementVelocityPlusPct]),
         // "+#% Chance to Block Attack Damage if you have been Damaged by a Hit Recently".
         (Stat.BlockChanceOnDamageTakenPct, RecentlyDamagedByHitItemFlag, [Stat.AdditionalBlockPct]),
+        (Stat.ChanceToBlockSpellsPctIfDamagedByAHitRecently, RecentlyDamagedByHitItemFlag, [Stat.AdditionalSpellBlockPct]),
         (Stat.DamagePlusPctPerShock, "_while_shocked", [Stat.DamagePlusPct]),
         (Stat.MovementVelocityPlusPctPerShock, "_while_shocked", [Stat.BaseMovementVelocityPlusPct]),
         (Stat.ArmourPlusPctWhileYouHaveUnbrokenWard, UnbrokenWardItemFlag, [Stat.PhysicalDamageReductionRatingPlusPct]),

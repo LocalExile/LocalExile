@@ -28,14 +28,21 @@ public static class GemSources
         "Enlighten Support",
     };
 
+    /// <summary>Ultra-rare drop-only active gems (e.g. Portal) rolled in a separate rare tier rather than uniformly.</summary>
+    public static readonly HashSet<string> RareDropOnlyGems = new(StringComparer.Ordinal)
+    {
+        "Portal",
+    };
+
     static readonly string[] DropOnlyGems =
     [
         "Empower Support",
         "Enhance Support",
         "Enlighten Support",
         "Portal",
-        "Detonate Mines",
     ];
+
+    public static bool IsRareDropOnlyGem(ItemCatalog.BaseType type) => RareDropOnlyGems.Contains(type.Name);
 
     /// <summary>Registers a gem base type (by <c>BaseItemTypes</c> Id or name) into the natural gem drop pool until the
     /// handle is disposed or <paramref name="owner"/> unloads via <see cref="GameEventOwners"/>.</summary>
@@ -71,6 +78,32 @@ public static class GemSources
         foreach (var offer in QuestRewardCatalog.Load(folder).Offers)
             foreach (var choice in offer.Choices)
                 if (items.Row(choice.ItemRow) is { } type && items.Gem(type) is not null) pool.Add(type.Row);
+        // Include standard non-Royale vendor gems (Lilly Roth / Siosa stock) and indexable supports so standard skills
+        // and all Ruthless drop-only support gems (Inspiration, Spell Totem, Trap, CWDT, CoC, Culling Strike, etc.)
+        // are obtainable in the natural drop pool.
+        if (ClientTables.Has("vendor_gems"))
+        {
+            foreach (var row in ClientTables.Table("vendor_gems"))
+                if (row.Text("Base") is { Length: > 0 } baseId
+                    && !baseId.Contains("Royale", StringComparison.OrdinalIgnoreCase)
+                    && items.Find(baseId) is { Supported: true } type
+                    && items.Gem(type) is not null
+                    && !type.Name.StartsWith("Vaal ", StringComparison.Ordinal)
+                    && !type.Name.StartsWith("Awakened ", StringComparison.Ordinal))
+                    pool.Add(type.Row);
+        }
+        if (ClientTables.Has("IndexableSupportGems") && ClientTables.Has("SkillGems"))
+        {
+            var g = ClientTables.Table("SkillGems");
+            foreach (var row in ClientTables.Table("IndexableSupportGems"))
+                if (row.IntOrNull("SupportGem") is int sgRow && sgRow >= 0 && sgRow < g.Count
+                    && g[sgRow].IntOrNull("BaseItemTypesKey") is int baseRow
+                    && items.Row(baseRow) is { Supported: true } type
+                    && !type.Id.Contains("Royale", StringComparison.OrdinalIgnoreCase)
+                    && !type.Name.StartsWith("Awakened ", StringComparison.Ordinal)
+                    && items.Gem(type) is not null)
+                    pool.Add(type.Row);
+        }
         if (ClientTables.Has("Characters") && ClientTables.Has("SkillGems"))
         {
             var c = ClientTables.Table("Characters");

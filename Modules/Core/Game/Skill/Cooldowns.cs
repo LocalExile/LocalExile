@@ -1,12 +1,58 @@
 using System.Net.Sockets;
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
 
 public static partial class Game
 {
+    const int BlinkCooldownGroup = 9;
     const int GuardCooldownGroup = 10;
+    const int MineDetonationCooldownGroup = 36; // GrantedEffectsPerLevel CooldownGroup of DetonateMines and GemDetonateMines
     const int GuardCooldownKey = -1 - GuardCooldownGroup;
+    const int CanonicalActiveSkillKeyBase = 1_000_000;
+
+    sealed record CanonicalCooldownTable(object Effects, object Active, Dictionary<int, int> BaseByEffect);
+    static CanonicalCooldownTable? CanonicalCooldownCache;
+
+    static int BaseActiveSkillOfEffect(int effect)
+    {
+        if (effect < 0) return -1;
+        var effects = ClientTables.TableOrNull("GrantedEffects");
+        var active = ClientTables.TableOrNull("ActiveSkills");
+        if (effects is null || active is null) return -1;
+        var current = Volatile.Read(ref CanonicalCooldownCache);
+        if (current is null || !ReferenceEquals(current.Effects, effects) || !ReferenceEquals(current.Active, active))
+        {
+            int[] transfigure = new int[active.Count];
+            int idx = 0;
+            foreach (var row in active)
+                transfigure[idx++] = row.IntOrNull("TransfigureBase") ?? -1;
+            var map = new Dictionary<int, int>(effects.Count);
+            int effectRow = 0;
+            foreach (var row in effects)
+            {
+                if (row.IntOrNull("ActiveSkill") is int a && a >= 0 && a < transfigure.Length)
+                {
+                    int b = transfigure[a];
+                    map[effectRow] = b >= 0 && b < transfigure.Length ? b : a;
+                }
+                effectRow++;
+            }
+            current = new(effects, active, map);
+            Volatile.Write(ref CanonicalCooldownCache, current);
+        }
+        return current.BaseByEffect.GetValueOrDefault(effect, -1);
+    }
+
+    // GEPL CooldownGroups shared across normal, transfigured, Trarthan, and triggered variants of the same skill
+    // regardless of skill/trigger type (notably Ice Nova 16, Rain of Arrows 17, Toxic Rain 21, plus Mirror/Blink Arrow,
+    // Bodyswap, Marks, Hydrosphere, and Loyalty/Ancestral Spirit triggers).
+    static bool IsCrossTypeSharedCooldownGroup(int group) => group is
+        13 or 14 or 15 or 16 or 17 or 18 or 19 or 20 or 21 or 22 or 24;
+
+    static int CanonicalActiveSkillKey(int baseActiveSkill, int group) =>
+        CanonicalActiveSkillKeyBase + (group == 36 ? baseActiveSkill : baseActiveSkill + (group + 1) * 100_000);
 
     public static SingleUseCooldown? CooldownFor(Player player, int effect, int level, int quality)
     {
@@ -124,6 +170,10 @@ public static partial class Game
         if (skills.EffectId(effect) == AmbushEffect)
             scoped += Bonus(Stat.AmbushCooldownSpeedPlusPct);
         if (focus) scoped += Bonus(Stat.FocusCooldownSpeedPlusPct);
+        // The map's movement-skill recovery (Pillars of Arun: "Players' Movement Skills have 200% increased Cooldown Recovery
+        // Rate"); the player's own movement_skills_cooldown_speed_+% is SingleUseCooldown's.
+        if (skills.IsMovement(effect))
+            scoped += MapModsOf(player)?.Get(Stat.MapPlayersMovementSkillsCooldownSpeedPlusPct) ?? 0;
         if (Bonus(Stat.PactCooldownSpeedPlusPct) is long pact and not 0 && skills.HasType(effect, "Pact"))
             scoped += pact;
         scoped += WardCooldownRecoveryPct(player, playerStats, own);
@@ -161,6 +211,8 @@ public static partial class Game
             addedMilliseconds = Math.Max(addedMilliseconds, triggerCooldown - skills.CooldownMs(effect, supported.Level));
             minimumUses = skills.CooldownUses(wornTrigger.Gem.Effect, wornTrigger.Gem.Level);
         }
+        addedMilliseconds = ActorScale.Saturate((long)addedMilliseconds
+            + SkillCooldownMinusPctDeltaMs(skills.CooldownMs(effect, supported.Level) + addedMilliseconds, playerStats, own));
         if (SingleUseCooldown.ForSkill(skills, Stats, effect, supported.Level, playerStats, own, addedMilliseconds,
                 minimumUses, managesActivePause: focus) is not { } plan)
             return null;
@@ -170,6 +222,9 @@ public static partial class Game
             plan = plan with { BaseMilliseconds = plan.BaseMilliseconds
                 + MadnessSkillValue(player, Stat.EmbraceMadnessAmountOfCooldownToGainMs) };
         long extraUses = trapUses + (frozenLegion ? Bonus(Stat.FrozenLegionAddedCooldownCount) : 0);
+        // The ordinary support gets the right-ring modifier. The shared plan already counts Shockwave's global stat.
+        if (skills.EffectId(effect) == ShockwaveEffect)
+            extraUses += playerStats.GetValueOrDefault(Stat.LocalRightRingSlotShockwaveSupportAddedCooldownCount);
         if (extraUses != 0)
             plan = plan with { Uses = (int)Math.Clamp(plan.Uses + extraUses, 1, 255) };
         int? shared = skills.CooldownGroup(effect, supported.Level) switch
@@ -177,6 +232,8 @@ public static partial class Game
             9 => 9,   // Blink
             GuardCooldownGroup when !skills.IsVaal(effect) => GuardCooldownGroup,
             1 when skills.IsWarcry(effect) && GolemStat(playerStats, Stat.WarcrySkillsShareCooldowns) != 0 => 1,
+            // The skill bar's built-in Detonate Mines (D) and the Detonate Mines gem share one cooldown (poewiki Mine).
+            MineDetonationCooldownGroup when IsMineDetonation(skills.EffectId(effect)) => MineDetonationCooldownGroup,
             _ => null
         };
         var mapped = WithMapCooldown(player, plan with { SharedGroup = shared });
@@ -190,20 +247,59 @@ public static partial class Game
     }
 
     // A regular guard's cooldown is owned by the group, with the last used guard's base and recovery rate.
+    // Cross-type shared cooldown groups (Ice Nova, Rain of Arrows, Toxic Rain, etc.) share one negative key,
+    // and base / transfigured / Trarthan variants sharing a cooldown group share one canonical ActiveSkill key.
     public static int CooldownKey(Player player, int effect, int level)
     {
         var skills = SkillsFor(player);
         int group = skills.CooldownGroup(effect, level);
         if (group == GuardCooldownGroup && !skills.IsVaal(effect)) return GuardCooldownKey;
+        if (IsCrossTypeSharedCooldownGroup(group) && !skills.IsVaal(effect)) return -1 - group;
         string? id = skills.EffectId(effect);
-        return group >= 0 && (IsDashMovementEffect(id) || IsSummonBeastialCompanionEffect(id)
-            || id is TwisterEffect or CatStealthCryEffect) ? -1 - group : effect;
+        if (group >= 0 && (IsDashMovementEffect(id) || IsSummonBeastialCompanionEffect(id)
+            || id is TwisterEffect or CatStealthCryEffect))
+            return -1 - group;
+        if (group != BlinkCooldownGroup && !skills.IsVaal(effect)
+            && BaseActiveSkillOfEffect(effect) is int baseActiveSkill and >= 0)
+            return CanonicalActiveSkillKey(baseActiveSkill, group);
+        return effect;
     }
 
     public static int CooldownKey(Player player, int effect, ushort skillId)
     {
         var gem = SupportedSkill(player, skillId);
-        return gem.Effect == effect ? CooldownKey(player, effect, gem.Level) : effect;
+        return gem.Effect == effect ? CooldownKey(player, effect, gem.Level) : CooldownKey(player, effect, 1);
+    }
+
+    /// <summary>Canonical key for trigger cooldown tracking across base, transfigured, Trarthan, and cross-type
+    /// variants (Ice Nova, Rain of Arrows, Toxic Rain, etc.) when sharing cooldown type.</summary>
+    public static int CanonicalTriggerCooldownKey(Player player, int effect, int level = 1)
+    {
+        var skills = SkillsFor(player);
+        int group = skills.CooldownGroup(effect, level);
+        if (group == GuardCooldownGroup && !skills.IsVaal(effect)) return GuardCooldownKey;
+        if (IsCrossTypeSharedCooldownGroup(group) && !skills.IsVaal(effect)) return -1 - group;
+        if (!skills.IsVaal(effect) && BaseActiveSkillOfEffect(effect) is int baseActiveSkill and >= 0)
+            return CanonicalActiveSkillKey(baseActiveSkill, group);
+        return effect;
+    }
+
+    internal static bool TriggerCooldownReadyLocked(Player player, int effect, int level, double now)
+    {
+        int triggerKey = CanonicalTriggerCooldownKey(player, effect, level);
+        if (now < LinkedTriggersOf(player).ReadyAt.DirectGetValueOrDefault(triggerKey) - 1e-9) return false;
+        int cdKey = CooldownKey(player, effect, level);
+        if (player.SingleUseCooldowns.TryGetValue(cdKey, out var state))
+        {
+            state.Refresh(now, state.Rate);
+            if (!state.Ready) return false;
+        }
+        else if (cdKey != triggerKey && player.SingleUseCooldowns.TryGetValue(triggerKey, out var sharedState))
+        {
+            sharedState.Refresh(now, sharedState.Rate);
+            if (!sharedState.Ready) return false;
+        }
+        return true;
     }
 
     static (ushort Skill, int Key, SingleUseCooldown Plan, SingleUseCooldownState State)[] SharedCooldownPeers(
@@ -221,13 +317,20 @@ public static partial class Game
         int key, int effect, ushort? skill, SingleUseCooldown plan, double now,
         (ushort Skill, int Key, SingleUseCooldown Plan, SingleUseCooldownState State)[] peers)
     {
-        if (skill is ushort source) player.CooldownSources[key == GuardCooldownKey ? key : effect] = source;
+        if (skill is ushort source)
+        {
+            player.CooldownSources[effect] = source;
+            player.CooldownSources[key] = source;
+        }
         if (plan.SharedGroup is int shared) player.CooldownGroups[key] = shared;
         else player.CooldownGroups.Remove(key);
+        // Blink peers recover their shared cooldown at the used Blink skill's recovery rate (including conditional bonuses).
+        SingleUseCooldownState? blinkRateSource = plan.SharedGroup == BlinkCooldownGroup
+            ? player.SingleUseCooldowns.GetValueOrDefault(key) : null;
         List<(SingleUseCooldownState, int, ushort)> receipts = [];
         foreach (var peer in peers)
         {
-            if (!peer.State.TryUse(now, peer.Plan)) continue;
+            if (!peer.State.TryUse(now, peer.Plan, sharedRateSource: blinkRateSource)) continue;
             player.CooldownGroups[peer.Key] = plan.SharedGroup!.Value;
             player.SkillReadyAt[peer.Key] = now + peer.State.RemainingSeconds;
             receipts.Add((peer.State, peer.State.UseVersion, peer.Skill));
@@ -250,7 +353,7 @@ public static partial class Game
                     .Where(s => !s.FullyRecovered).OrderByDescending(s => s.SpentUses).FirstOrDefault();
                 if (debt is not null)
                 {
-                    state.InheritDebt(debt, now, plan);
+                    state.InheritDebt(debt, now, plan, useSourceRate: group == BlinkCooldownGroup);
                     player.CooldownGroups[key] = group;
                 }
             }
@@ -310,7 +413,7 @@ public static partial class Game
             SingleUseCooldownState? state = null;
             StanceAdmissionPlan? stancePlan = null;
             int key = skillId is ushort requestedKey ? CooldownKey(player, effect, requestedKey)
-                : plan?.SharedGroup == GuardCooldownGroup ? GuardCooldownKey : effect;
+                : plan?.SharedGroup == GuardCooldownGroup ? GuardCooldownKey : CooldownKey(player, effect, 1);
             var sharedUses = new List<(SingleUseCooldownState State, int Version, ushort Skill)>();
             if (player.Closed || player.LeavingArea || player.RageRetired || player.PlayerLife == 0 || player.Paused
                 || requestedAt is double asked && PlayerActionBlocked(player, asked, AreaTime(player), instant)
@@ -326,7 +429,7 @@ public static partial class Game
                 double acceptedAt = AreaTime(player);
                 if (reserve && !TryPlanStanceLocked(player, requestedSkill, effect, acceptedAt, out stancePlan)) return false;
             }
-            if (!triggered && skillId is ushort manual && TriggerOnlyReason(SupportedSkill(player, manual)) is not null) return false;
+            if (!triggered && skillId is ushort manual && TriggerOnlyReason(player, SupportedSkill(player, manual)) is not null) return false;
             // A guard skill shares one cooldown with the other guard skills, and its own buff has to be over before a
             // new one starts: Immortal Call's cooldown does not recover during its effect, so it is ready again only
             // after the buff and its 3 s cooldown (real game and Path of Building). Refuse here, before a cooldown use,
@@ -348,7 +451,13 @@ public static partial class Game
                 if (reserve && !TryVaalAttackDeadline(player, vaal, out vaalAttackDeadline)) return false;
                 if (reserve)
                 {
-                    if (effectId is VaalBladeVortexEffect or VaalReapEffect && IsTotemSkill(player, requested))
+                    if (effectId == "VaalSummonSkeletons" && PlacedKind(SupportedSkill(player, requested)) is var kind
+                        && (kind.Trap || kind.Mine))
+                    {
+                        vaal = PlanVaalSkeletonPlacement(player, vaal, kind.Mine);
+                        if (vaal is null) return false;
+                    }
+                    else if ((effectId is VaalBladeVortexEffect or VaalReapEffect || VaalMinionTotem(effectId)) && IsTotemSkill(player, requested))
                     {
                         vaal.TotemPlacements = 1;
                         if (TotemLimit(player, requested) >= 2 && WantsTwoTotems(player, requested)
@@ -395,17 +504,25 @@ public static partial class Game
                 double now = cooldownAt ?? AreaTime(player);
                 state = CooldownStateLocked(player, key, cooldown, now);
                 if (key == GuardCooldownKey && !state.Ready) return false;
+                int triggerKey = CanonicalTriggerCooldownKey(player, effect,
+                    skillId is ushort requestedForLevel ? SupportedSkill(player, requestedForLevel).Level : 1);
+                if (now < LinkedTriggersOf(player).ReadyAt.DirectGetValueOrDefault(triggerKey) - 1e-9)
+                {
+                    if (triggered || CooldownBypassCharge(player, effect, skillId) is not { } triggerBypass
+                        || !ChargesOf(player).CanSpend(triggerBypass)) return false;
+                    bypass = triggerBypass;
+                }
                 var peers = SharedCooldownPeers(player, effect, key, cooldown, now);
                 state.RefreshForPlan(now, cooldown.RecoveryRate);
                 state.Capacity(cooldown.Uses);
                 if (reserve && IsFrozenLegionEffect(effectId))
                     frozenLegionUses = Math.Max(0, state.Uses - state.SpentUses);
-                if (reserve && state.Ready && CooldownResetTriggered(player, effect, skillId, AreaRng(player), out retainRetaliationUse))
+                if (bypass is null && reserve && state.Ready && CooldownResetTriggered(player, effect, skillId, AreaRng(player), out retainRetaliationUse))
                 {
                     cooldownReset = true;
                     resetBaseMilliseconds = cooldown.BaseMilliseconds;
                 }
-                else if (reserve ? !state.TryUse(now, cooldown) : !state.Ready)
+                else if (bypass is null && (reserve ? !state.TryUse(now, cooldown) : !state.Ready))
                 {
                     // Cooling down: a skill with a cooldown bypass is used for a charge instead (CooldownBypass).
                     if (triggered || CooldownBypassCharge(player, effect, skillId) is not { } charge
@@ -427,6 +544,15 @@ public static partial class Game
             // the use: a later failure (mana spent in between, a cast stopped before its effect) cannot leave the use spent
             // and unpaid, and an accepted use is never refunded. A bypass charge is committed with the quoted cost,
             // since losing the charge may itself change that cost.
+            (double Main, double Off)? preBypassAttackSeconds = null;
+            if (bypass == ChargeType.Frenzy && skillId is ushort bypassSkill && SkillsFor(player).IsAttack(effect))
+            {
+                double main = SupportedAttackSeconds(player, bypassSkill, AttackHand.Main);
+                double off = OffhandWeaponFor(player) is not null
+                    ? SupportedAttackSeconds(player, bypassSkill, AttackHand.Off)
+                    : main;
+                preBypassAttackSeconds = (main, off);
+            }
             (uint Mana, uint Life)? paid = null;
             if (payer is ushort accepted && (plan is not null || attack is not null))
             {
@@ -434,11 +560,20 @@ public static partial class Game
                 paid = (mana, life);
             }
             else if (reserve && bypass is { } unpaidBypass && !ChargesOf(player).Spend(unpaidBypass)) return false;
+            // Defer charge buff/stat presentation until the action's 0x01ab reaches the wire (SendNativeCooldownRefresh
+            // or cancellation releases it; the 0.15 s deadline is a safety cap). Otherwise 0x01c2/0x01c1 can arrive before
+            // 0x01ab, causing the client's 0x141ea4290 to decrement the charge buff a second time or fail on the last charge.
+            if (reserve && bypass is { } spentBypass)
+                ChargesOf(player).HoldPresentation(spentBypass, AreaTime(player) + 0.15);
             if (reserve && opportunity is { } spent)
             {
                 if (!retainRetaliationUse) SpendRetaliationWindow(player, spent);
+                GainRandomRetaliationRequirement(player, effect, AreaTime(player));
                 if (payer is null || paid is not null)
+                {
                     player.RecentEvents.Record(StatConditions.UsedRetaliation, AreaTime(player));
+                    RecordRetaliationUse(player, effect, AreaTime(player));
+                }
             }
             // Snapshot the charges still held after paying any cooldown bypass. A later charge gain or expiry
             // must not change the attack already admitted by this ticket.
@@ -451,6 +586,8 @@ public static partial class Game
             if (attack is { } swing)
                 player.NextAttackAt = AttackTiming.After(swing.At, player.NextAttackAt, swing.Seconds);
             sideEffects();
+            if (!instant && reserve && !triggered && (plan is not null || attack is not null) && skillId is ushort nonInstantSkill)
+                RecordNonInstantSkillBusyLocked(player, nonInstantSkill, effect, 0, player.ActionCount, AreaTime(player));
             if (reserve && vaal is not null) CommitVaalUse(player, vaal, vaalAttackDeadline);
             StanceUseReceipt? stance = stancePlan is { } committedPlan && skillId is ushort receiptSkill
                 ? ApplyStancePlanLocked(player, receiptSkill, committedPlan, player.ActionCount, player.ProjectileEpoch)
@@ -459,6 +596,7 @@ public static partial class Game
                 instant, reserve, bypass is null ? state : null, bypass is null ? state?.UseVersion ?? 0 : 0, stance)
             {
                 SharedUses = sharedUses, Paid = paid, Attack = attack, TotemPlacements = totemPlacements,
+                PreBypassAttackSeconds = preBypassAttackSeconds,
                 FrozenLegionUses = frozenLegionUses,
                 CooldownReset = cooldownReset, ResetBaseMilliseconds = resetBaseMilliseconds
             };
@@ -529,11 +667,20 @@ public static partial class Game
     {
         if (player.SingleUseCooldowns.Count == 0) return;
         var plans = GemSkillEffects(player).GroupBy(g => CooldownKey(player, g.Effect, g.Id)).ToDictionary(g => g.Key, g =>
-            g.Key == GuardCooldownKey
-                ? g.Where(skill => skill.Id == player.CooldownSources.GetValueOrDefault(GuardCooldownKey))
-                    .Select(skill => CooldownForSkill(player, skill.Id)).FirstOrDefault()
-                : g.Select(skill => CooldownFor(player, skill.Effect, skill.Level, skill.Quality))
-                    .FirstOrDefault(plan => plan is not null));
+        {
+            ushort preferred = player.CooldownSources.GetValueOrDefault(g.Key);
+            if (preferred != 0)
+            {
+                var matched = g.Where(skill => skill.Id == preferred)
+                    .Select(skill => CooldownForSkill(player, skill.Id)).FirstOrDefault(plan => plan is not null);
+                if (matched is not null) return matched;
+            }
+            var byEffect = g.Where(skill => player.CooldownSources.GetValueOrDefault(skill.Effect) == skill.Id)
+                .Select(skill => CooldownForSkill(player, skill.Id)).FirstOrDefault(plan => plan is not null);
+            if (byEffect is not null) return byEffect;
+            return g.Key == GuardCooldownKey ? null
+                : g.Select(skill => CooldownForSkill(player, skill.Id)).FirstOrDefault(plan => plan is not null);
+        });
         double now = AreaTime(player);
         foreach (var (key, state) in player.SingleUseCooldowns.ToArray())
         {
@@ -542,7 +689,9 @@ public static partial class Game
             else state.Refresh(now, state.Rate);
             if (plan is { } current) state.Capacity(current.Uses);
             player.SkillReadyAt[key] = now + state.RemainingSeconds;
-            if (plan is null && key != GuardCooldownKey) player.SingleUseCooldowns.Remove(key); // Unsupported mechanics retain the legacy path.
+            // Keep active/held shared state when unequipping a cooldown variant leaves a 0 ms base gem on the same key.
+            if (plan is null && key != GuardCooldownKey && state.FullyRecovered && !state.RecoveryFrozen)
+                player.SingleUseCooldowns.Remove(key);
         }
     }
 
@@ -557,22 +706,37 @@ public static partial class Game
         {
             int key = CooldownKey(player, effect, id);
             if (!player.ClientSkillIds.Contains(id) || !player.SingleUseCooldowns.TryGetValue(key, out var state)
-                || key < 0 && key != GuardCooldownKey && state.NativeSkillId != id) continue;
+                || key == -1 - 36 && state.NativeSkillId != id) continue;
             state.Refresh(now, state.Rate);
             if (!state.NativeRefreshDue(player.Connection.ServerFrame)) continue;
             updates.Add(new(id, state.RecoveryFrozen ? state.TotalBaseMilliseconds / 1000f
-                    : state.FullyRecovered ? 0 : (float)(state.RemainingBaseMilliseconds / 1000),
+                    : state.FullyRecovered ? 0 : (float)(Math.Min(state.RemainingBaseMilliseconds, state.TotalBaseMilliseconds) / 1000),
                 state.TotalBaseMilliseconds / 1000f, state.RecoveryFrozen ? 0f : (float)state.Rate, state.SpentUses));
             synchronized.Add(state);
         }
         if (updates.Count == 0) return null;
-        var bytes = InstanceEntities.PlayerSingleUseCooldowns(player.Id, updates, canDetonateMines: CanDetonateMines(player));
+        bool detonation = CanDetonateMines(player);
+        var bytes = InstanceEntities.PlayerSingleUseCooldowns(player.Id, updates, canDetonateMines: detonation);
+        RecordDetonationPublished(player, detonation);
         foreach (var state in synchronized) state.NativeRefreshed();
         return bytes;
     }
 
+    // A predictive client's cooldown-bypass action (0x141ea4290) decrements its local charge buff before the server
+    // receives the request. When the server ignores or refuses that use without spending a charge, re-publish the
+    // charge buff so the client does not drain to 0 and lock out chaining until the cooldown expires.
+    internal static void ResyncPredictiveBypassCharge(Player player, ushort skillId, int effect)
+    {
+        if (player.Connection.LockstepClient) return;
+        if (SingleUseState(player, effect, skillId) is not { Ready: false }) return;
+        if (CooldownBypassCharge(player, effect, skillId) is not { } charge) return;
+        var charges = ChargesOf(player);
+        if (charges.CanSpend(charge)) charges.ResyncPresentation(charge);
+    }
+
     public static Task SendNativeCooldownRefresh(Player player)
     {
+        if (ChargeSessions.TryGetValue(player, out var charges)) charges.ReleasePresentation();
         if (player.SingleUseCooldowns.Count == 0) return Task.CompletedTask;
         bool dirty = false;
         foreach (var s in player.SingleUseCooldowns.Values)
@@ -591,6 +755,6 @@ public static partial class Game
                 Program.ToArea(player, bytes, "0x02bc player active cooldown progress/rate refresh", only: player);
             return Task.CompletedTask;
         }
-        return Send(player, [], "0x02bc player active cooldown progress/rate refresh", atGate: build);
+        return SendOwnWorldRecord(player, [], "0x02bc player active cooldown progress/rate refresh", atGate: build);
     }
 }

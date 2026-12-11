@@ -158,7 +158,8 @@ public static partial class MapHarbinger
         if (info is not null)
         {
             var stats = player.Instance.KeptAreaStats?.ToDictionary(s => (int)s.Key, s => s.Value) ?? [];
-            normal = ExtraTerrainFeatures.LeagueCount(info with { Stats = stats }, new LevelRandom(player.Seed ^ Salt, false), LeagueRow);
+            normal = ExtraTerrainFeatures.LeagueCount(info with { Stats = stats, HardMode = LeagueFor(player).HardMode },
+                new LevelRandom(player.Seed ^ Salt, false), LeagueRow);
         }
         else
         {

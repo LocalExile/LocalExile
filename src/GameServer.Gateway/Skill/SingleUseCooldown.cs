@@ -2,7 +2,43 @@
 /// consumes base-time units at RecoveryRate; it must not receive a pre-divided cooldown.</summary>
 public readonly record struct SingleUseCooldown(int BaseMilliseconds, int RecoveryPercent, int Uses = 1, int? SharedGroup = null)
 {
-    public double RecoveryRate => Math.Max(0, 1 + RecoveryPercent / 100.0);
+    /// <summary>Path of Exile server tick duration (33 ms). Single-use cooldown durations round up to whole server ticks.</summary>
+    public const double ServerTickSeconds = 0.033;
+
+    static readonly string[] s_cooldownRecoveryRateInputs = ["recovery_percent"];
+    static readonly string[] s_cooldownFinalRecoveryPctInputs = ["recovery_pct", "final_player", "final_own", "specific_player", "specific_own"];
+
+    public double RecoveryRate
+    {
+        get
+        {
+            double code = Math.Max(0, 1 + RecoveryPercent / 100.0);
+            return !Quantities.HasOverrides ? code
+                : Quantities.OfDouble("cooldown_recovery_rate", code, s_cooldownRecoveryRateInputs, [RecoveryPercent]);
+        }
+    }
+
+    /// <summary>Rounds a positive finite duration in seconds up to a whole multiple of <see cref="ServerTickSeconds"/>
+    /// (e.g. 0.150 s -&gt; 0.165 s).</summary>
+    public static double RoundUpToServerTick(double seconds)
+    {
+        if (seconds <= 0) return 0;
+        if (!double.IsFinite(seconds)) return double.PositiveInfinity;
+        return Math.Max(1, Math.Ceiling(seconds / ServerTickSeconds - 1e-9)) * ServerTickSeconds;
+    }
+
+    /// <summary>Effective duration in seconds for a cooldown of <paramref name="baseMilliseconds"/> at
+    /// <paramref name="rate"/>. Single-use cooldowns (<paramref name="uses"/> == 1) round up to whole 33 ms server
+    /// ticks; multi-use stored-charge cooldowns (<paramref name="uses"/> &gt; 1) are exempt per PoE rules.</summary>
+    public static double EffectiveSeconds(int baseMilliseconds, double rate, int uses = 1)
+    {
+        if (baseMilliseconds <= 0) return 0;
+        if (!(rate > 0)) return double.PositiveInfinity;
+        double raw = baseMilliseconds / (1000.0 * rate);
+        return uses == 1 ? RoundUpToServerTick(raw) : raw;
+    }
+
+    public double EffectiveSeconds() => EffectiveSeconds(BaseMilliseconds, RecoveryRate, Uses);
 
     public static SingleUseCooldown? ForSkill(SkillCatalog skills, StatCatalog catalog, int effect, int level,
         IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int> own)
@@ -25,20 +61,29 @@ public readonly record struct SingleUseCooldown(int BaseMilliseconds, int Recove
         int overrideMs = Get(own, Stat.SkillCooldownTimeOverrideMs) is > 0 and var ownOverride
             ? ownOverride
             : Get(player, Stat.SkillCooldownTimeOverrideMs);
+        bool warcry = skills.IsWarcry(effect);
+        // "Warcry Skills' Cooldown Time is 4 seconds" (the Reliquarian's Al Dhih) is the warcry-only form of the 4 s rule.
         int baseMs = overrideMs > 0
             ? overrideMs
-            : (Get(own, Stat.SkillCooldownIs4Seconds) != 0 || Get(player, Stat.SkillCooldownIs4Seconds) != 0)
+            : (Get(own, Stat.SkillCooldownIs4Seconds) != 0 || Get(player, Stat.SkillCooldownIs4Seconds) != 0
+                || warcry && (Get(own, Stat.WarcrySkillsCooldownIs4Seconds) != 0 || Get(player, Stat.WarcrySkillsCooldownIs4Seconds) != 0))
                 ? 4000
                 : native;
         int ms = ActorScale.Saturate((long)baseMs + additionalMilliseconds
             + Get(player, Stat.VirtualCooldownModifierMs) + Get(own, Stat.VirtualCooldownModifierMs));
+        // Attack Mastery: "Stance Skills have +6 seconds to Cooldown".
+        // Only that stat makes a stance skill castable here, so a stance without it keeps the old path.
+        int stanceMs = skills.HasType(effect, "Stance")
+            ? Get(player, Stat.StanceSwapCooldownModifierMs) + Get(own, Stat.StanceSwapCooldownModifierMs)
+            : 0;
+        if (stanceMs != 0) ms = ActorScale.Saturate((long)ms + stanceMs);
         long uses = Math.Max(skills.CooldownUses(effect, level), minimumUses);
         if (uses <= 0 && ms > 0) uses = 1;
         // The hidden "Trigger level X Summon Spirit of ..." skills (the Ancestral Spirit options and the Loyalty
         // tattoos) are neither spells, attacks nor warcries, but their shared cooldown is still a plain stored use.
         string? effectId = skills.EffectId(effect);
-        bool warcry = skills.IsWarcry(effect);
         bool castable = effectId == "Unhinge" || skills.IsSpell(effect) || skills.IsAttack(effect) || warcry
+            || ms > 0 && stanceMs > 0
             || effectId?.StartsWith("TriggerSummonedAncestor", StringComparison.Ordinal) == true;
         if (ms <= 0 || uses <= 0 || !castable || skills.CooldownPausesWhileActive(effect) && !managesActivePause)
             return null;
@@ -69,20 +114,25 @@ public readonly record struct SingleUseCooldown(int BaseMilliseconds, int Recove
             recovery += (long)Get(player, Stat.GeneralsCryCooldownSpeedPlusPct) + Get(own, Stat.GeneralsCryCooldownSpeedPlusPct);
         if (effectId is { } id && id.StartsWith("Summon", StringComparison.Ordinal) && id.Contains("Golem", StringComparison.Ordinal))
             recovery += (long)Get(player, Stat.GolemSkillCooldownRecoveryPlusPct) + Get(own, Stat.GolemSkillCooldownRecoveryPlusPct);
-        int recoveryPercent = (int)Math.Clamp(recovery, -100, int.MaxValue - 100);
+        int preRecoveryPct = (int)Math.Clamp(recovery, -100, int.MaxValue - 100);
+        int recoveryPercent = preRecoveryPct;
         int finalPlayer = Get(player, Stat.BaseCooldownSpeedPlusPctFinal);
         int finalOwn = Get(own, Stat.BaseCooldownSpeedPlusPctFinal);
         int specificPlayer = Get(player, Stat.ActiveSkillCooldownSpeedPlusPctFinalFromSkillSpecificStat);
         int specificOwn = Get(own, Stat.ActiveSkillCooldownSpeedPlusPctFinalFromSkillSpecificStat);
         if (finalPlayer != 0 || finalOwn != 0 || specificPlayer != 0 || specificOwn != 0)
         {
-            double rate = Math.Max(0, 1 + recoveryPercent / 100.0);
+            double rate = Math.Max(0, 1 + preRecoveryPct / 100.0);
             if (finalPlayer != 0) rate *= Math.Max(0, 1 + finalPlayer / 100.0);
             if (finalOwn != 0) rate *= Math.Max(0, 1 + finalOwn / 100.0);
             if (specificPlayer != 0) rate *= Math.Max(0, 1 + specificPlayer / 100.0);
             if (specificOwn != 0) rate *= Math.Max(0, 1 + specificOwn / 100.0);
             recoveryPercent = (int)Math.Clamp(Math.Round((rate - 1) * 100), -100, int.MaxValue - 100);
         }
+        if (Quantities.HasOverrides)
+            recoveryPercent = (int)Math.Clamp(Quantities.OfDouble("cooldown_final_recovery_pct", recoveryPercent,
+                s_cooldownFinalRecoveryPctInputs, [preRecoveryPct, finalPlayer, finalOwn, specificPlayer, specificOwn]),
+                -100, int.MaxValue - 100);
         // Native construction adds 100 in a signed i32. Zero recovery stalls rather than reversing the clock.
         return new(ms, recoveryPercent, (int)uses);
     }
@@ -109,26 +159,108 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
     long nativeRefreshFrame;
     double spentRate;
     int useRecoveryBonusPercent;
+    double? sharedRateOverride;
+    SingleUseCooldownState? sharedRateSource;
+    List<SingleUseCooldownState>? sharedRateFollowers;
+    bool notifyingFollowers;
+    double tickPaddingBaseMilliseconds;
     double lastAt = at;
     public int Uses { get; private set; } = 1;
     public int SpentUses { get; private set; } = remainingBaseMilliseconds > 0 ? 1 : 0;
     public bool FullyRecovered => SpentUses == 0;
 
+    static double SingleUseBudgetMilliseconds(double baseMilliseconds, double rate, int uses)
+    {
+        if (uses != 1 || !(baseMilliseconds > 0) || !(rate > 0) || !double.IsFinite(rate))
+            return baseMilliseconds;
+        return SingleUseCooldown.RoundUpToServerTick(baseMilliseconds / (1000.0 * rate)) * 1000.0 * rate;
+    }
+
+    void SetTickRoundedBudget(double baseMilliseconds, double rate)
+    {
+        double padded = SingleUseBudgetMilliseconds(baseMilliseconds, rate, Uses);
+        tickPaddingBaseMilliseconds = Math.Max(0, padded - baseMilliseconds);
+        RemainingBaseMilliseconds = padded;
+    }
+
+    void RebaseTickPaddingForRate(double nextRate)
+    {
+        if (FullyRecovered || Uses != 1 || !(TotalBaseMilliseconds > 0)) return;
+        double unpaddedRemaining = Math.Max(0, RemainingBaseMilliseconds - tickPaddingBaseMilliseconds);
+        double newPadding = Math.Max(0, SingleUseBudgetMilliseconds(TotalBaseMilliseconds, nextRate, Uses) - TotalBaseMilliseconds);
+        tickPaddingBaseMilliseconds = newPadding;
+        RemainingBaseMilliseconds = unpaddedRemaining + newPadding;
+    }
+
+    void ClearSharedRate()
+    {
+        if (sharedRateSource is { sharedRateFollowers: { } list })
+            list.Remove(this);
+        sharedRateSource = null;
+        sharedRateOverride = null;
+    }
+
+    void DetachSharedRateFollowers()
+    {
+        if (sharedRateFollowers is not { Count: > 0 } followers) return;
+        for (int i = followers.Count - 1; i >= 0; i--)
+            followers[i].ClearSharedRate();
+        followers.Clear();
+    }
+
+    void SyncSharedRate(double now)
+    {
+        if (FullyRecovered) { ClearSharedRate(); return; }
+        if (sharedRateSource is not { } source) return;
+        double next = source.Rate;
+        sharedRateOverride = next;
+        bool rateChanged = next != Rate;
+        Refresh(now, next);
+        if (!FullyRecovered && rateChanged)
+            RebaseTickPaddingForRate(next);
+        if (FullyRecovered) ClearSharedRate();
+    }
+
+    void NotifySharedRateFollowers(double now)
+    {
+        if (notifyingFollowers || sharedRateFollowers is not { Count: > 0 } followers) return;
+        notifyingFollowers = true;
+        try
+        {
+            for (int i = followers.Count - 1; i >= 0; i--)
+                followers[i].SyncSharedRate(now);
+        }
+        finally { notifyingFollowers = false; }
+    }
+
     // A capacity change never erases recharge debt (including when a support is removed then re-linked).
     public void Capacity(int uses) => Uses = Math.Max(1, uses);
 
     // Equipping a new member of a cooling group cannot grant a fresh pool. Keep the existing recovery fraction.
-    public void InheritDebt(SingleUseCooldownState source, double now, SingleUseCooldown plan)
+    public void InheritDebt(SingleUseCooldownState source, double now, SingleUseCooldown plan) =>
+        InheritDebt(source, now, plan, useSourceRate: false);
+
+    public void InheritDebt(SingleUseCooldownState source, double now, SingleUseCooldown plan, bool useSourceRate)
     {
         source.Refresh(now, source.Rate);
         if (source.FullyRecovered) return;
+        ClearSharedRate();
         Capacity(plan.Uses);
         SpentUses = Math.Min(Uses, source.SpentUses);
         TotalBaseMilliseconds = plan.BaseMilliseconds;
-        RemainingBaseMilliseconds = source.TotalBaseMilliseconds > 0
-            ? source.RemainingBaseMilliseconds / source.TotalBaseMilliseconds * plan.BaseMilliseconds : plan.BaseMilliseconds;
+        double effectiveRate = useSourceRate ? source.Rate : plan.RecoveryRate;
+        double fraction = source.TotalBaseMilliseconds > 0
+            ? Math.Min(1.0, source.RemainingBaseMilliseconds / source.TotalBaseMilliseconds) : 1.0;
+        double inherited = fraction * plan.BaseMilliseconds;
+        SetTickRoundedBudget(inherited, effectiveRate);
         lastAt = now;
-        spentRate = Rate = plan.RecoveryRate;
+        spentRate = Rate = effectiveRate;
+        if (useSourceRate)
+        {
+            sharedRateOverride = effectiveRate;
+            sharedRateSource = source;
+            (source.sharedRateFollowers ??= []).Add(this);
+        }
     }
 
     public void Refresh(double now, double rate)
@@ -150,19 +282,35 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         {
             recovered = Math.Max(0, recovered - RemainingBaseMilliseconds);
             SpentUses--;
+            tickPaddingBaseMilliseconds = 0;
             RemainingBaseMilliseconds = SpentUses > 0 ? TotalBaseMilliseconds : 0;
         }
         if (SpentUses > deferred) RemainingBaseMilliseconds = Math.Max(0, RemainingBaseMilliseconds - recovered);
         if (RecoveryFrozen != frozen) nativeDirty = true;
-        if (FullyRecovered && !nativeDirty && nativeRate == Rate) nativeRate = null; // Known aligned completion.
+        if (FullyRecovered)
+        {
+            tickPaddingBaseMilliseconds = 0;
+            ClearSharedRate();
+            DetachSharedRateFollowers();
+            if (!nativeDirty && nativeRate == Rate) nativeRate = null; // Known aligned completion.
+        }
         lastAt = Math.Max(lastAt, now);
-        if (!FullyRecovered && UseVersion > 0 && next != Rate) nativeDirty = true;
+        bool rateChanged = next != Rate;
+        if (!FullyRecovered && UseVersion > 0 && rateChanged) nativeDirty = true;
         Rate = next;
+        if (!FullyRecovered && rateChanged) NotifySharedRateFollowers(now);
     }
 
-    /// <summary>Settles a stat refresh while retaining the bonus captured for the current use.</summary>
+    /// <summary>Settles a stat refresh while retaining the bonus captured for the current use (or the used Blink peer's rate).</summary>
     public void RefreshForPlan(double now, double rate)
     {
+        if (sharedRateOverride is double shared && !FullyRecovered)
+        {
+            double activeShared = sharedRateSource is { FullyRecovered: false } source ? source.Rate : shared;
+            sharedRateOverride = activeShared;
+            Refresh(now, activeShared);
+            if (!FullyRecovered) return;
+        }
         Refresh(now, rate + useRecoveryBonusPercent / 100.0);
         if (useRecoveryBonusPercent == 0 || !FullyRecovered) return;
         useRecoveryBonusPercent = 0;
@@ -176,8 +324,12 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         Refresh(now, Rate);
         if (FullyRecovered) return;
         useRecoveryBonusPercent = percent;
-        Refresh(now, Rate + percent / 100.0);
+        double nextRate = Rate + percent / 100.0;
+        Refresh(now, nextRate);
+        if (!FullyRecovered)
+            RebaseTickPaddingForRate(nextRate);
         nativeDirty = true;
+        NotifySharedRateFollowers(now);
     }
 
     /// <summary>Holds the entry at full while its skill is active: the official client shows that as the skill's own
@@ -187,6 +339,7 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
     {
         Held = true;
         TotalBaseMilliseconds = Math.Max(1, baseMilliseconds);
+        tickPaddingBaseMilliseconds = 0;
         RemainingBaseMilliseconds = TotalBaseMilliseconds;
         nativeDirty = true;
     }
@@ -198,20 +351,40 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         Held = false;
         lastAt = Math.Max(lastAt, now);
         TotalBaseMilliseconds = Math.Max(1, baseMilliseconds);
-        RemainingBaseMilliseconds = TotalBaseMilliseconds;
+        SetTickRoundedBudget(TotalBaseMilliseconds, Rate);
         nativeDirty = true;
     }
 
     public bool Ready => SpentUses < Uses;
     public double RemainingSeconds => Ready ? 0 : Rate > 0 ? RemainingBaseMilliseconds / (1000 * Rate) : double.PositiveInfinity;
-    public bool TryUse(double now, SingleUseCooldown plan)
+
+    public bool TryUse(double now, SingleUseCooldown plan) => TryUse(now, plan, sharedRateSource: null);
+
+    public bool TryUse(double now, SingleUseCooldown plan, SingleUseCooldownState? sharedRateSource)
     {
-        RefreshForPlan(now, plan.RecoveryRate);
-        Capacity(plan.Uses);
-        if (!Ready) return false;
+        if (sharedRateSource is not null)
+        {
+            double sourceRate = Math.Max(0, sharedRateSource.Rate);
+            Refresh(now, sourceRate);
+            Capacity(plan.Uses);
+            if (!Ready) return false;
+            ClearSharedRate();
+            this.sharedRateSource = sharedRateSource;
+            sharedRateOverride = sourceRate;
+            (sharedRateSource.sharedRateFollowers ??= []).Add(this);
+            Rate = sourceRate;
+        }
+        else
+        {
+            ClearSharedRate();
+            DetachSharedRateFollowers();
+            RefreshForPlan(now, plan.RecoveryRate);
+            Capacity(plan.Uses);
+            if (!Ready) return false;
+        }
         // A newly accepted use ends any previous deferral on this skill.
         deferredUseVersion = null;
-        if (FullyRecovered) RemainingBaseMilliseconds = plan.BaseMilliseconds;
+        if (FullyRecovered) SetTickRoundedBudget(plan.BaseMilliseconds, Rate);
         SpentUses++;
         Held = false;
         TotalBaseMilliseconds = plan.BaseMilliseconds;
@@ -230,7 +403,11 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         Refresh(now, Rate);
         if (FullyRecovered) return false;
         deferredUseVersion = version;
-        if (SpentUses == 1) RemainingBaseMilliseconds = TotalBaseMilliseconds;
+        if (SpentUses == 1)
+        {
+            tickPaddingBaseMilliseconds = 0;
+            RemainingBaseMilliseconds = TotalBaseMilliseconds;
+        }
         nativeDirty = true;
         return true;
     }
@@ -240,6 +417,7 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         if (deferredUseVersion != version) return false;
         Refresh(now, Rate);
         deferredUseVersion = null;
+        if (SpentUses == 1) SetTickRoundedBudget(RemainingBaseMilliseconds, Rate);
         nativeDirty = true;
         return true;
     }

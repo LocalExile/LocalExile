@@ -133,6 +133,7 @@ public sealed partial class AccountStash
     {
         lock (_lock)
         {
+            if (tab >= 0 && tab < _tabs.Count && _tabs[tab].Saved.Type == StashRules.Breach) return BreachDestination(tab, item, shapeOf);
             if (tab < 0 || tab >= _tabs.Count || _tabs[tab].Saved.Type != StashRules.Map) return tab;
             // A page addressed directly validates itself (Holds/Place use MapPageTakes).
             if (_tabs[tab].Saved.UniqueCategory != 0) return tab;

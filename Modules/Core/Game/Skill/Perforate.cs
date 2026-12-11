@@ -5,6 +5,8 @@ public static partial class Game
     // BloodSpears reads the final count, stance and variation on the released action. The network skill
     // snapshot does not run the client's virtual count or its GrantedEffects.SkillID calculator.
     const ushort PerforateAction = 0x69ac;
+    internal const int ExilePerforate = 10641;
+    internal const int PerforateBloodBaseRadius = 8;
 
     static int PerforateSpikeCount(Func<uint, int> get, bool changedStance) =>
         Math.Max(0, ActorScale.Saturate((long)get(Stat.BloodSpearsBaseNumberOfSpears)
@@ -37,7 +39,7 @@ public static partial class Game
     static bool PerforateSand(Player player, int effect) =>
         player.Stance == StanceCatalog.SandSelection && SkillsFor(player).BehaviourVariation(effect) != 3;
 
-    static int PerforateBaseRadius(bool sand, bool bloodshed) => sand ? 11 : bloodshed ? 16 : 8;
+    static int PerforateBaseRadius(bool sand, bool bloodshed) => sand ? 11 : bloodshed ? 16 : PerforateBloodBaseRadius;
 
     static double PerforateSandAreaMore(Func<uint, int> get) =>
         Math.Max(0, 1 + get(Stat.SkillAreaOfEffectPlusPctFinalInSandStance) / 100d);
@@ -45,11 +47,44 @@ public static partial class Game
     static double PerforateBloodDamageMore(Func<uint, int> get) =>
         Math.Max(0, 1 + get(Stat.BloodSpearsDamagePlusPctFinalInBloodStance) / 100d);
 
+    static void ReleaseExilePerforate(Player player, uint id, SpawnedMonster monster, MonsterAttack attack, int action,
+        (int X, int Y) aim, ushort sequence)
+    {
+        using var mutation = ProjectileMutation(player);
+        if (!MonsterActionCurrent(player, id, monster, action)) return;
+        var session = ProjectilesFor(player);
+        if (!session.Active) return;
+        var stats = NativeMonsterSkillStats(SkillsFor(player), ExilePerforate, monster.Level);
+        int Own(uint key) => NativeMonsterStat(stats, key);
+        int count = PerforateSpikeCount(Own, changedStance: false);
+        double now = AreaTime(player);
+        var origin = monster.Walk.Position(now);
+        int reach = Math.Max(0, (int)Math.Round(attack.Range));
+        double area = (100 + SkillArea.RadiusPercent(Own, spell: false)) * monster.Effects.AreaScaleFactor;
+        var steps = PerforateSteps(origin, aim, reach, count, sand: false, bloodshed: false, (int)area,
+            Own(Stat.BloodSpearsAoeModifiersApplyToBloodSpearPlacementRangeAtPctValue), sequence, id);
+        var payload = attack with { Damage = attack.Damage.Scale(PerforateBloodDamageMore(Own)) };
+        bool Current() => session.Active && MonsterPresent(player, id, monster);
+        long start = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now));
+        long interval = ProjectileRuntime.Time(.05);
+        for (int index = 0; index < steps.Length; index++)
+        {
+            var step = steps[index];
+            if (step.Radius <= 0 || !MeleeArcSight(player, origin, step.Centre)) continue;
+            session.Runtime.Schedule(start + index * interval, () =>
+            {
+                if (!Current()) return;
+                var hit = payload with { AreaRadius = step.Radius };
+                session.Enqueue(() => MonsterDetachedAreaHit(player, id, monster, hit, step.Centre, step.Radius, sequence, Current));
+            });
+        }
+    }
+
     static void SchedulePerforateLocked(Player player,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem admitted,
         (int X, int Y) from, (int X, int Y) to, ushort sequence, int repeat, AttackHand hand, SkillCatalog.Unarmed weapon,
         int? offCritical, SkillCriticalRoll critical, double radiusMore, double damageMore, RuthlessUse ruthless,
-        bool exerted, bool seismicExerted, double now, int? rallyingDamage = null)
+        bool exerted, bool seismicExerted, double now, int? rallyingDamage = null, uint? mirage = null)
     {
         var session = ProjectilesFor(player);
         var stats = SkillAreaStats(player, admitted.Stats, gem.Effect);
@@ -60,15 +95,17 @@ public static partial class Game
         int reach = Math.Max(0, weapon.Range + StatValue(Stat.AttackMaximumActionDistancePlus));
         int scale = (int)((100 + SkillArea.RadiusPercent(StatValue, spell: false,
             sand ? PerforateSandAreaMore(StatValue) : 1)) * radiusMore);
-        uint repeatsLeft = (uint)Math.Max(0, MeleeAttackRepeats(player, gem.Id) - repeat);
+        uint repeatsLeft = mirage is null ? (uint)Math.Max(0, MeleeAttackRepeats(player, gem.Id) - repeat) : 0;
         var steps = PerforateSteps(from, to, reach, count, sand, bloodshed, scale,
-            StatValue(Stat.BloodSpearsAoeModifiersApplyToBloodSpearPlacementRangeAtPctValue), sequence, player.Id,
+            StatValue(Stat.BloodSpearsAoeModifiersApplyToBloodSpearPlacementRangeAtPctValue), sequence, mirage ?? player.Id,
             repeatsLeft: repeatsLeft);
         if (steps.Length == 0) return;
 
         double more = damageMore * (sand ? 1 : PerforateBloodDamageMore(StatValue));
         var source = CaptureExertedAreaAttack(player, gem.Id, admitted, hand, weapon, offCritical, more, more, "spike",
             exerted, (seismicExerted ? 1 : 0) + (MeleeWarcryTriggersFor(critical)?.Count ?? 0), rallyingDamage, critical);
+        if (mirage is uint actor)
+            source = source with { ProxyActor = (actor, from), MirageProxy = true };
         HashSet<uint>? struck = sand ? [] : null;
         bool Active() => session.Active && player.PlayerLife > 0;
         long start = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now));

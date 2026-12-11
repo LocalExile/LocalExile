@@ -64,7 +64,7 @@ public static class RitualOmens
         return false;
     }
 
-    static async Task<bool> TryConsumeOmen(Player player, string omenId)
+    static async Task<bool> TryConsumeOmen(Player player, string omenId, Action? committed = null)
     {
         bool limited = IsCombatArea(player);
         var state = StateOf(player);
@@ -91,6 +91,7 @@ public static class RitualOmens
                 continue;
             }
             if (limited) state.ConsumedInArea = true;
+            committed?.Invoke();
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row),
                 items.NextRevision(row), [found.Id], taken.Left is { } left ? [left] : []),
                 $"0x00bf Omen consumed: {type.Name}");
@@ -311,10 +312,8 @@ public static class RitualOmens
         {
             await GainFlaskCharges(player, int.MaxValue, "Omen of Refreshment");
         }
-        else if (await TryConsumeOmen(player, Adrenaline))
+        else if (await TryGainOmenAdrenaline(player, st, now))
         {
-            st.NextStatExpiry = st.AdrenalineUntil = now + 10;
-            player.Area.Buffs.Set(player.Id, new(RitualTables.AdrenalineBuffRow, player.Id, U68: Buff.Seconds(10)));
             await SendCharacterStats(player, PlayerStatChange.Build);
         }
         else if (await TryConsumeOmen(player, DeathsDoor))
@@ -329,6 +328,19 @@ public static class RitualOmens
             st.NextStatExpiry = st.DeathDancingUntil = now + 4;
             await SendCharacterStats(player, PlayerStatChange.Build);
         }
+    }
+
+    static Task<bool> TryGainOmenAdrenaline(Player player, PlayerOmenState state, double now)
+    {
+        if (!HasOmen(player, Adrenaline)) return Task.FromResult(false);
+        var stats = global::Game.CharacterPlayerStats(player);
+        if (global::Game.AlreadyHasAdrenaline(player, now, stats)) return Task.FromResult(false);
+        return TryConsumeOmen(player, Adrenaline, () =>
+        {
+            state.NextStatExpiry = state.AdrenalineUntil = now + 10;
+            global::Game.OnAdrenalineGainedLocked(player, now, stats);
+            player.Area.Buffs.Set(player.Id, new(RitualTables.AdrenalineBuffRow, player.Id, U68: Buff.Seconds(10)));
+        });
     }
 
     // ---- 4. Level-Up Omens (GameEvents.PlayerLevelUp) ------------------------------------------------------------------
@@ -360,6 +372,7 @@ public static class RitualOmens
         double now = AreaTime(sheet.Player);
         if (now < st.AdrenalineUntil)
         {
+            sheet.Add(Stat.HasAdrenaline, 1);
             sheet.Add(Stat.DamagePlusPct, 100);
             sheet.Add(Stat.AttackSpeedPlusPct, 25);
             sheet.Add(Stat.BaseCastSpeedPlusPct, 25);

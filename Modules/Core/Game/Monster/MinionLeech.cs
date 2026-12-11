@@ -61,12 +61,12 @@ public static partial class Game
     }
 
     static void GrantMinionLifeLeech(GolemState.Golem minion, SpawnedMonster target, DamagePacket coefficients,
-        DamagePacket mitigated, int damage, double now)
+        DamagePacket mitigated, int damage, double now, int extraPermyriad)
     {
         var monster = minion.Monster;
-        if (ReferenceEquals(coefficients, DamagePacket.Empty) || monster.Life >= monster.MaxLife
+        if ((ReferenceEquals(coefficients, DamagePacket.Empty) && extraPermyriad <= 0) || monster.Life >= monster.MaxLife
             || target.Effects[Stat.CannotHaveLifeLeechedFrom] != 0 || target.Effects[Stat.MapMonstersCannotBeLeechedFrom] != 0) return;
-        double amount = MinionLeechAmount(coefficients, mitigated, damage);
+        double amount = MinionLeechAmount(coefficients, mitigated, damage) + damage * (extraPermyriad / 10_000d);
         if (amount <= 0) return;
         var leech = MinionLifeLeeches.GetOrCreateValue(minion);
         leech.Timed.Configure(now, new(1, monster.MaxLife * LeechLimits.BaseLifeManaRatePercentPerMinute / 6000d, 1));

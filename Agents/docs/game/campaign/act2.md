@@ -80,7 +80,7 @@ a numbered `mapbossN` point was not placed; every numbered area boss is placed n
 | 1_2_9 | The Western Forest | 17 | y | - | **Alira 33: NOT placed** (NPC components; `intbanditfight.arm` `mapboss1`); **Captain Arteri 1419: NOT placed** (spawnable; `passageblock.arm` `mapboss2`) | `BanditDoor`, `CauldronSpawner` (`intbanditfight.arm`); `ArteriLetter` (Info NPC); `SpikeBlockageButton` (Thaumetic Seal), `BlockedPassageTransition` (tile `forest_mountainpass_v01_01.tdt`); `SpikeBlockageForest`/`2`, 4 `SpikeBlockageBlocker` (room `passageblock.arm`) |
 | 1_2_10 | The Weaver's Chambers | 18 | n | - | **The Weaver 979: placed** (`Unique/treasure.arm`, boss bar) | ceiling spider spawners |
 | 1_2_12 | The Wetlands | 19 | y | - | **Oak 42: NOT placed** (NPC components; 4 `bandit_boss_*.arm` `mapboss`) | `BanditDoor`, `TentBanditSpawnerOak1-3`; **`PoisonTree`** and **`IncaTreeTransition`** (tile `forest_caveentrance_inca_v01_02.tdt`); 4 `IncaTreeTransitionBlocker` (room `exit_1.arm`) |
-| 1_2_11 | The Vaal Ruins | 20 | n | `a2q9-PoisonedTree` | - | **`IncaDarknessRelease`** (Ancient Seal; tile `dungeon_bossrelease_v01_01.tdt` record `..._ball_replacement` cell (46, 11)); 8 `IncaDarknessReleaseBlocker` (room `releaseblack.arm`); `CorruptionDevice` |
+| 1_2_11 | The Vaal Ruins | 20 | n | `a2q9-PoisonedTree` | - | **`IncaDarknessRelease`** (Ancient Seal; tile `dungeon_bossrelease_v01_01.tdt` record `..._ball_replacement` cell (46, 11)); 8 `IncaDarknessReleaseBlocker` (room `releaseblack.arm`); **`CorruptionDevice`** (Corruption Altar, room `corruption_altar_1.arm`: placed) |
 | 1_2_8 | The Northern Forest | 21 | y | `a2q8-UnleashedDarkness` | - | `GreustShrine` (Act 7) |
 | 1_2_13 | The Dread Thicket | 21 | n | `a2q8-UnleashedDarkness` | - | - |
 | 1_2_14_2 | The Caverns | 22 | y | `a2q8-UnleashedDarkness` | Q'uru 3323: placed | **`ApexDoor`** + 4 `ApexDoorBlocker` (room `sewer_connection.arm` (149, 57)); `BossArenaEntranceTransition` x2; `Recipe_Door`/`Recipe_Switch` |
@@ -764,9 +764,11 @@ STEPS = [
 The spray contacts are in the actor's `.ao`, not only the rig's `.amd`. Ice projectile animation 1 is flight,
 0 is impact; the summon projectile uses 0 for flight and 1 for impact.
 
-Live, the travel action left Positioned x/y stretches at zero: the actor executed attacks but its body was invisible.
-S→C `0x2bc` to component 0, LE mask `0x20` plus three f32 values `(1,1,1)`, restores the ordinary model.
-The scale needs restoration on resurfacing as well as the clip; an initial update alone does not survive the burrow.
+At its burrow contact, `IncaBossTravel` reads the final `skill_effect_duration` in milliseconds and sets its x/y
+scale to zero. With that stat missing, the lockstep client stayed at 0.366 s in the travel action while the
+server continued attacking. The campaign skill supplies 7000 ms at monster level 23. When the timer expires,
+the native action plays its rise and accepts the next attack. Forcing rig clip 20 at resurfacing retriggers
+the burrow contact and starts a second countdown. The server still updates position and visible scale.
 The actions also need their `0x1ac` acknowledgement; without it, a pending action could remain behind an idle clip.
 Campaign level 23 uses effect level 1, not 23 (`MaxLevelAt(effect, monsterLevel)`).
 The `.ais` is absent from the archive; exact official decision weights and cooldowns are not recoverable from these assets.

@@ -71,6 +71,7 @@ public static partial class Game
         double linger = Math.Max(0, gem.Stats.GetValueOrDefault(Stat.BloodGroundLeavingAreaLastsForMs)) / 1000d;
         int variation = gem.Stats.GetValueOrDefault(Stat.GroundBloodArtVariation);
         session.PlaceDamageGround(ProjectileSession.Vector(centre), radius, blood.Seconds, DamageType.Physical,
-            blood.Dps, session.Runtime.Now, variation > 0 ? variation : VaalReapGroundVariation, linger: linger);
+            blood.Dps, session.Runtime.Now, variation > 0 ? variation : VaalReapGroundVariation, linger: linger,
+            loot: KillLootSupport.Read(gem.Stats));
     }
 }

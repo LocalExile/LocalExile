@@ -2,11 +2,19 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    internal static void ApplySelfHitLocked(Player player, DamagePacket hit, double now, bool reflectedPhysical = false)
+    internal static void ApplySelfHitLocked(Player player, DamagePacket hit, double now, bool reflectedPhysical = false,
+        bool reflectedElemental = false)
     {
         var stats = PlayerStatValues(player);
         int Get(uint stat) => stats.GetValueOrDefault(stat);
         if (player.Immune || Get(Stat.BaseCannotBeDamaged) != 0) return;
+        if (reflectedElemental && (Get(Stat.ImmuneToReflectedDamage) != 0
+            || Get(Stat.CannotTakeReflectedElementalDamage) != 0
+            || Get(Stat.VirtualCannotTakeReflectedElementalDamage) != 0
+            || Get(Stat.MapPlayersCannotTakeReflectedDamage) != 0
+            || (MapModsOf(player)?.Get(Stat.MapPlayersCannotTakeReflectedDamage) ?? 0) != 0))
+            return;
+
         if (reflectedPhysical && (Get(Stat.ImmuneToReflectedDamage) != 0
             || Get(Stat.CannotTakeReflectedPhysicalDamage) != 0
             || Get(Stat.VirtualCannotTakeReflectedPhysicalDamage) != 0
@@ -21,7 +29,10 @@ public static partial class Game
         var armour = IncomingArmourLocked(player, usesArmour, player.RecentEnemyHits.Count(now), stats);
         int reflectedTaken = reflectedPhysical ? ActorScale.Saturate((long)Get(Stat.ReflectDamageTakenPlusPct)
             + Get(Stat.PhysicalReflectDamageTakenPlusPct) + Get(Stat.ReflectDamageTakenAndMinionReflectDamageTakenPlusPct)
-            + Get(Stat.PhysicalReflectDamageTakenAndMinionPhysicalReflectDamageTakenPlusPct)) : 0;
+            + Get(Stat.PhysicalReflectDamageTakenAndMinionPhysicalReflectDamageTakenPlusPct))
+            : reflectedElemental ? ActorScale.Saturate((long)Get(Stat.ReflectDamageTakenPlusPct)
+                + Get(Stat.ElementalReflectDamageTakenPlusPct) + Get(Stat.ReflectDamageTakenAndMinionReflectDamageTakenPlusPct)
+                + Get(Stat.ElementalReflectDamageTakenAndMinionElementalReflectDamageTakenPlusPct)) : 0;
         double hitMore = InfusedChannellingHitFactor(player, now);
         var taken = shifted.Select((type, range) =>
         {
@@ -33,7 +44,8 @@ public static partial class Game
                     MaxResistance(player, type));
             int damage = immune.Contains(type) ? 0 : FortificationDamageTaken(player,
                 TakenAfterResistance(player, type, resisted, armour.EffectiveArmour, stats,
-                    attack: false, ranged: false, spell: false, additionalIncreased: reflectedTaken, hitMore: hitMore));
+                    attack: false, ranged: false, spell: false, additionalIncreased: reflectedTaken,
+                    hitMore: hitMore * ReservationTypedHitTakenFactor(player, type, now)));
 
             return new(damage, damage);
         });
@@ -51,7 +63,7 @@ public static partial class Game
         TrimLeechLocked(player);
         if (taken.MaxTotal > 0 && player.PlayerLife > 0)
             LeechOnHitTakenLocked(player, (int)Math.Min(int.MaxValue, Math.Round(taken.MaxTotal)), now, stats);
-        RecordIncomingHitLocked(player, now, spell: false, blocked: false, suppressed: false,
+        RecordIncomingHitLocked(player, stats, now, spell: false, blocked: false, suppressed: false,
             lifeDamage: toLife, damaged: taken.MaxTotal > 0, enemy: false);
         RecentHitLifeLossOnHitLocked(player, now);
         UnhingedHitRecoveryLocked(player, now, stats);
@@ -137,15 +149,29 @@ public static partial class Game
         DamagePlayerNonChaosOverTime(player, type, damage, now, stat, ref player.NonChaosDotBypassCarry);
 
     static int DamagePlayerNonChaosOverTime(Player player, DamageType type, int damage, double now, Func<uint, int> stat,
-        ref double bypassCarry, double[]? observationWeights = null, DotShares observation = DotShares.ShiftedPhysical)
+        ref double bypassCarry, double[]? observationWeights = null, DotShares observation = DotShares.ShiftedPhysical,
+        bool reportDamage = true)
     {
+        if (damage <= 0 || player.Immune) return 0;
         if (!ConvertsElementalDamageToHealing(type, stat))
         {
-            if (observationWeights is null) GameEvents.RunPlayerDamageOverTime(player, type, damage, now);
-            else ReportShiftedDot(player, observation, observationWeights, type, damage, now);
-            int bypass = ActorScale.Saturate((long)stat(IncomingResourceDefences.BypassStat)
+            if (reportDamage)
+            {
+                if (observationWeights is null) GameEvents.RunPlayerDamageOverTime(player, type, damage, now);
+                else ReportShiftedDot(player, observation, observationWeights, type, damage, now);
+            }
+            int bypass = stat(Stat.KeystoneDivineFlesh) != 0
+                ? 100 : ActorScale.Saturate((long)stat(IncomingResourceDefences.BypassStat)
                 + (type == DamageType.Physical ? stat(Stat.PctPhysicalDamageBypassesEnergyShield) : 0));
-            return IncomingResourceDefences.DamageOverTime(player.EnergyShield, damage, bypass, now, ref bypassCarry);
+            bool protectsMana = stat(Stat.KeystoneDivineFlesh) == 0
+                && (stat(Stat.VirtualEnergyShieldProtectsMana) != 0 || stat(Stat.KeystoneEldritchBattery) != 0);
+            player.EnergyShield.ProtectsMana = protectsMana;
+            int remaining = IncomingResourceDefences.DamageOverTime(player.EnergyShield, damage,
+                protectsMana ? 100 : bypass, now, ref bypassCarry);
+            int lifeLost = DamageManaBeforeLifeOverTime(player, type, remaining, now, stat, protectsMana,
+                ref player.NonChaosDotManaCarry, shieldBypassPct: Math.Clamp(bypass, 0, 100));
+            if (!protectsMana && lifeLost > 0) player.EnergyShield.Interrupt(now);
+            return lifeLost;
         }
         RecoverElementalDamageAsLife(player, damage, stat);
         return 0;
@@ -182,9 +208,10 @@ public static partial class Game
 
     static int DamagePlayerHitFrom(Player player, int physical, int other, int chaos, double at,
         IReadOnlyDictionary<uint, int> playerStats, DamagePacket types, uint attacker, bool enemyHit, bool reportHit,
-        out (DamagePacket? Taken, int Damage) report)
+        out (DamagePacket? Taken, int Damage, double LifeLeech) report, DamagePacket? lifeAndShieldRecoup = null,
+        bool recoupSuppressed = false)
     {
-        report = (reportHit ? DamagePacket.Empty : null, 0);
+        report = (reportHit ? DamagePacket.Empty : null, 0, 0);
         uint lifeBefore = player.PlayerLife;
         if (player.Immune) return 0;
         // "You cannot be Damaged or Killed": base_cannot_be_damaged (BuffDefinitions 261 shrine_godmode, the Divine
@@ -225,9 +252,20 @@ public static partial class Game
         // the physical share.
         int nonChaos = (int)Math.Min(int.MaxValue, (long)physical + other);
         var kept = TotemsTakeHitLocked(player, nonChaos, chaos, at, playerStats);
+        if (lifeAndShieldRecoup is { } recoup)
+        {
+            if (kept.NonChaos != nonChaos || kept.Chaos != chaos)
+            {
+                double nonChaosShare = nonChaos > 0 ? kept.NonChaos / (double)nonChaos : 1;
+                double chaosShare = chaos > 0 ? kept.Chaos / (double)chaos : 1;
+                recoup = recoup.Select((type, range) => range.Scale(type == DamageType.Chaos ? chaosShare : nonChaosShare));
+            }
+            RecoupHitLocked(player, recoup, at, playerStats, recoupSuppressed);
+        }
         physical = nonChaos == 0 ? 0 : (int)((long)physical * kept.NonChaos / nonChaos);
         other = kept.NonChaos - physical;
         chaos = kept.Chaos;
+        if (enemyHit && physical > 0) RecoverShieldOnPhysicalHitLocked(player, Get, at);
         // Recoup counts the mitigated hit damage before Aegis, guard absorption, Ward and Energy Shield absorb any of it.
         int recoupable = (int)Math.Min(int.MaxValue, (long)physical + other + chaos);
         // Physical, item Elemental, & Primal Aegis follow mitigation and totem redirection. Path of Exile's damage
@@ -271,6 +309,7 @@ public static partial class Game
         bool divineFlesh = Get(Stat.KeystoneDivineFlesh) != 0;
         bool protectsMana = !divineFlesh
             && (Get(Stat.VirtualEnergyShieldProtectsMana) != 0 || Get(Stat.KeystoneEldritchBattery) != 0);
+        player.EnergyShield.ProtectsMana = protectsMana;
         int bypass = divineFlesh ? 100 : Get(IncomingResourceDefences.BypassStat);
         int physicalBypass = divineFlesh ? 100 : ActorScale.Saturate((long)bypass + Get(Stat.PctPhysicalDamageBypassesEnergyShield));
         uint shieldBefore = player.EnergyShield.Current;
@@ -312,6 +351,13 @@ public static partial class Game
         if (reportHit)
             report.Damage = ActorScale.Saturate(Math.Min((long)lifeBefore, lifeDamage)
                 + Math.Max(0L, (long)shieldBefore - player.EnergyShield.Current));
+        if (enemyHit && Get(Stat.LifeLeechOnDamageTakenPctPermyriad) is > 0 and var hitLeech)
+        {
+            long actual = Math.Min((long)lifeBefore, lifeDamage) + fromMana
+                + Math.Max(0L, (long)shieldBefore - player.EnergyShield.Current)
+                - (protectsMana ? fromMana - toMana : 0);
+            report.LifeLeech = actual * (hitLeech / 10_000d);
+        }
         RecordRechargeLifeDamage(player, lifeDamage, at, playerStats);
         return lifeDamage;
     }
@@ -333,6 +379,8 @@ public static partial class Game
             CollectVaalSoulAtDeathLocked(player, marked);
             CommitAcceptedKillLocked(player, marked.ObjectId, marked, now, playerKill: true);
         }
+        ReportMonsterHitLocked(player, marked.ObjectId, marked, damage, 0, 0, before, 0,
+            critical: false, directPlayerHit: true, reflected: false, now);
         return (int)Math.Min(damage, Math.Max(0, (long)before - marked.Life));
     }
 
@@ -343,50 +391,85 @@ public static partial class Game
         DamagePlayerChaosOverTime(player, chaosDamage, at, playerStats, null);
 
     static int DamagePlayerChaosOverTime(Player player, int chaosDamage, double at, IReadOnlyDictionary<uint, int> playerStats,
-        double[]? observationWeights)
+        double[]? observationWeights, bool reportDamage = true, bool allowHealing = true)
     {
         if (chaosDamage <= 0) return 0;
-        if (PlayerDamageTaken.TryHealChaosOverTime(player, chaosDamage, at, playerStats)) return 0;
-        if (observationWeights is null) GameEvents.RunPlayerDamageOverTime(player, DamageType.Chaos, chaosDamage, at);
-        else ReportShiftedDot(player, DotShares.ShiftedChaos, observationWeights, DamageType.Chaos, chaosDamage, at);
+        if (allowHealing && PlayerDamageTaken.TryHealChaosOverTime(player, chaosDamage, at, playerStats)) return 0;
+        if (reportDamage)
+        {
+            if (observationWeights is null) GameEvents.RunPlayerDamageOverTime(player, DamageType.Chaos, chaosDamage, at);
+            else ReportShiftedDot(player, DotShares.ShiftedChaos, observationWeights, DamageType.Chaos, chaosDamage, at);
+        }
         int Get(uint key) => playerStats.GetValueOrDefault(key);
-        bool protectsMana = Get(Stat.VirtualEnergyShieldProtectsMana) != 0 || Get(Stat.KeystoneEldritchBattery) != 0;
-        int chaosBypass = Get(Stat.KeystoneDivineFlesh) != 0 ? 100 : ChaosEnergyShieldBypassPct(player, playerStats);
+        bool divineFlesh = Get(Stat.KeystoneDivineFlesh) != 0;
+        bool protectsMana = !divineFlesh
+            && (Get(Stat.VirtualEnergyShieldProtectsMana) != 0 || Get(Stat.KeystoneEldritchBattery) != 0);
+        player.EnergyShield.ProtectsMana = protectsMana;
+        int chaosBypass = divineFlesh ? 100 : ChaosEnergyShieldBypassPct(player, playerStats);
         int remaining = IncomingResourceDefences.DamageOverTime(player.EnergyShield, chaosDamage,
             protectsMana ? 100 : chaosBypass, at, ref player.ChaosDotBypassCarry);
+        int lifeLost = DamageManaBeforeLifeOverTime(player, DamageType.Chaos, remaining, at, Get,
+            protectsMana, ref player.ChaosDotManaCarry, shieldBypassPct: chaosBypass);
+        if (!protectsMana && lifeLost > 0) player.EnergyShield.Interrupt(at);
+        return lifeLost;
+    }
+
+    static int DamageManaBeforeLifeOverTime(Player player, DamageType type, int remaining, double at,
+        Func<uint, int> get, bool shieldProtectsMana, ref double carry, int shieldBypassPct = 0)
+    {
         if (remaining <= 0) return 0;
-        int manaPct = PlayerDamageTaken.ManaBeforeLifePct(GameServer.Core.World.DamageType.Chaos, Get);
+        int manaPct = PlayerDamageTaken.ManaBeforeLifePct(type, get);
         if (manaPct <= 0)
         {
-            player.ChaosDotManaCarry = 0;
+            carry = 0;
             return remaining;
         }
-        bool esProtectsManaFromChaos = protectsMana && chaosBypass == 0;
-        int manaPool = esProtectsManaFromChaos
+        int bypass = Math.Clamp(shieldBypassPct, 0, 100);
+        bool esActive = shieldProtectsMana && bypass < 100;
+        int manaPool = esActive
             ? (int)Math.Min(int.MaxValue, (long)player.PlayerMana + player.EnergyShield.Current)
             : (int)player.PlayerMana;
         int fromMana;
         if (manaPct >= 100)
         {
-            player.ChaosDotManaCarry = 0;
+            carry = 0;
             fromMana = Math.Min(manaPool, remaining);
         }
         else
         {
-            double share = remaining * (manaPct / 100.0) + player.ChaosDotManaCarry;
+            double share = remaining * (manaPct / 100.0) + carry;
             int desired = (int)Math.Floor(share + 1e-9);
-            player.ChaosDotManaCarry = share - desired;
+            carry = share - desired;
             fromMana = Math.Clamp(desired, 0, manaPool);
         }
         if (fromMana > 0)
         {
-            int toMana = esProtectsManaFromChaos ? player.EnergyShield.Damage(fromMana, false, at) : fromMana;
-            player.PlayerMana -= (uint)Math.Min(toMana, player.PlayerMana);
+            if (esActive && bypass == 0)
+            {
+                int toMana = player.EnergyShield.Damage(fromMana, false, at);
+                player.PlayerMana -= (uint)Math.Min(toMana, player.PlayerMana);
+            }
+            else if (esActive)
+            {
+                int desiredEs = (int)Math.Floor(fromMana * (100 - bypass) / 100.0);
+                int esRemainder = desiredEs > 0 ? player.EnergyShield.Damage(desiredEs, false, at) : 0;
+                int toMana = (fromMana - desiredEs) + esRemainder;
+                int manaSpent = (int)Math.Min(toMana, player.PlayerMana);
+                player.PlayerMana -= (uint)manaSpent;
+                // Partial bypass may cap mana spending if player has less Mana than the bypassed share.
+                fromMana -= toMana - manaSpent;
+                if (toMana > 0) player.EnergyShield.Interrupt(at);
+            }
+            else
+            {
+                if (player.EnergyShield.ProtectsMana)
+                    player.EnergyShield.Interrupt(at);
+                player.PlayerMana -= (uint)Math.Min(fromMana, player.PlayerMana);
+            }
         }
         return remaining - fromMana;
     }
 
-    // Routing keeps a physical subtotal and a shared elemental subtotal. Preserve the elements' original proportions.
     static DamagePacket RemainingNonChaosDamageTypes(DamagePacket original, int physical, int elemental)
     {
         var result = GameServer.Core.World.DamagePacket.Empty;
@@ -438,8 +521,11 @@ public static partial class Game
         {
             WardShatterOnBreakLocked(player, wardBefore, now);
             RecordWardBreakTriggers(player, now, attacker);
-            if (player.WardBreak.GrantAdrenaline(now, Get(WardBreakEffects.AdrenalineSource)))
+            int adrenalineMs = Get(WardBreakEffects.AdrenalineSource);
+            if (adrenalineMs > 0 && !AlreadyHasAdrenaline(player, now, stats)
+                && player.WardBreak.GrantAdrenaline(now, adrenalineMs))
             {
+                OnAdrenalineGainedLocked(player, now, stats);
                 player.Pools = PoolsFor(player, player.Pools.Level);
                 player.ApplyMovementSpeed();
             }
@@ -556,8 +642,49 @@ public static partial class Game
         if (stats.GetValueOrDefault(Stat.KeystoneGhostDance) != 0)
             ceiling = Math.Min(ceiling, (uint)Math.Max(0, PlayerEvasion(player, stats)));
         if (stats.GetValueOrDefault(Stat.KeystoneDivineShield) != 0)
-            ceiling = Math.Min(ceiling, (uint)Math.Max(0, player.Pools.Armour));
+            ceiling = Math.Min(ceiling, (uint)Math.Max(0, player.Pools.ArmourAt(player.Walk.Moving(ResourceEffectsTime(player)))));
         return ceiling;
+    }
+
+    /// <summary>Energy Shield's recovery ceiling: the maximum, a "cannot recover above X%" ceiling, and Ghost Dance's /
+    /// Divine Shield's, the lowest of them (the one the recovery tick uses).</summary>
+    public static uint EnergyShieldRecoveryCeiling(Player player, IReadOnlyDictionary<uint, int> stats) =>
+        EnergyShieldCapForKeystones(player,
+            EnergyShieldRecoveryCeiling(player, PetrifiedBlood.RecoveryCeilingPct(stats)), stats);
+
+    /// <summary>The ceiling for an instant gain outside the recovery tick (leech, on kill, on hit, flasks): the recovery
+    /// ceiling, or the current amount while Energy Shield cannot be recovered at all ("Cannot gain Energy Shield").</summary>
+    public static uint EnergyShieldGainCeiling(Player player, IReadOnlyDictionary<uint, int>? stats = null)
+    {
+        stats ??= CharacterPlayerStats(player);
+        if (stats.GetValueOrDefault(Stat.CannotRecoverEnergyShield) != 0 || stats.GetValueOrDefault(Stat.NoEnergyShieldRecovery) != 0)
+            return player.EnergyShield.Current;
+        return EnergyShieldRecoveryCeiling(player, stats);
+    }
+
+    /// <summary>Energy Shield is at, above, or within a short prediction margin of a recovery ceiling below the maximum
+    /// (Ghost Dance, Divine Shield, "cannot recover above X%"). The client's recovery step only clamps to the maximum
+    /// pool, so the recovery rate it predicts from goes out as 0 then (as Petrified Blood's Low Life boundary does for Life).</summary>
+    public static bool EnergyShieldRecoveryCapped(Player player, IReadOnlyDictionary<uint, int> stats, double perMinute)
+    {
+        // Read once, without a delegate: this runs on every Energy Shield send and stats publish.
+        int pct = PetrifiedBlood.RecoveryCeilingPct(stats);
+        if (pct >= 100 && stats.GetValueOrDefault(Stat.KeystoneGhostDance) == 0
+            && stats.GetValueOrDefault(Stat.KeystoneDivineShield) == 0) return false;
+        uint ceiling = EnergyShieldCapForKeystones(player, EnergyShieldRecoveryCeiling(player, pct), stats);
+        return ceiling < player.EnergyShield.Maximum
+            && (long)player.EnergyShield.Current + PetrifiedBlood.RecoveryMargin(perMinute / 60) >= ceiling;
+    }
+
+    /// <summary>The energy_shield_recovery_per_minute value to send (0 when <see cref="EnergyShieldRecoveryCapped"/>). Every
+    /// sender goes through here, so the pool is sent again once when the rate turns 0: a globe the old rate had already
+    /// carried past the ceiling comes back down.</summary>
+    public static int EnergyShieldRecoveryRateToSend(Player player, IReadOnlyDictionary<uint, int> stats, int rate)
+    {
+        bool capped = rate > 0 && EnergyShieldRecoveryCapped(player, stats, rate);
+        if (capped && !player.EnergyShield.SentRecoveryCapped) player.Frames.Area?.Life.ResendPools(player);
+        player.EnergyShield.SentRecoveryCapped = capped;
+        return capped ? 0 : rate;
     }
 
     // Divine Shield: "3% of Physical Damage prevented from Hits Recently (past 4 s) is Regenerated as Energy Shield

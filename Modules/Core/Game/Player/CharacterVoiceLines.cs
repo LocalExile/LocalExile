@@ -120,6 +120,24 @@ public static class CharacterVoiceLines
         ["Metadata/NPC/League/Harvest/HarvestNPCGardenTutorial"] = "Met-Oshabi",
         ["Metadata/NPC/League/Expedition/Gambler"] = "Met-Gwennen",
         ["Metadata/NPC/League/Expedition/GamblerHideout"] = "Met-Gwennen",
+        ["Metadata/Monsters/LeagueExpedition/NPC/ExpeditionGwennen_"] = "Met-Gwennen",
+        ["Metadata/NPC/League/Expedition/Haggler"] = "Met-Tujen",
+        ["Metadata/NPC/League/Expedition/HagglerHideout"] = "Met-Tujen",
+        ["Metadata/Monsters/LeagueExpedition/NPC/ExpeditionTujen"] = "Met-Tujen",
+        ["Metadata/NPC/League/Expedition/Dealer"] = "Met-Rog",
+        ["Metadata/NPC/League/Expedition/DealerHideout"] = "Met-Rog",
+        ["Metadata/Monsters/LeagueExpedition/NPC/ExpeditionRog"] = "Met-Rog",
+        ["Metadata/NPC/League/Expedition/Saga"] = "Met-Dannig",
+        ["Metadata/NPC/League/Expedition/SagaHideout"] = "Met-Dannig",
+        ["Metadata/Monsters/LeagueExpedition/NPC/ExpeditionDannig"] = "Met-Dannig",
+    };
+
+    // QuestFlags in NpcMeetFlags that have no CharacterAudioEvents row (e.g. unlocking cross-NPC gossip rows in NPCTalk).
+    static readonly HashSet<string> NonAudioNpcMeetFlags = new(StringComparer.Ordinal)
+    {
+        "Met-Tujen",
+        "Met-Rog",
+        "Met-Dannig",
     };
 
     // Quest flags whose CharacterAudioEvents row is a companion AudioEvent* flag.
@@ -213,12 +231,18 @@ public static class CharacterVoiceLines
             await GrantAudioFlag(player, flag);
     }
 
-    /// <summary>Grants first-meeting NPC voice-line quest flags when the player opens dialogue with an NPC.</summary>
+    /// <summary>Grants first-meeting NPC voice-line and gossip quest flags when the player opens dialogue with an NPC.</summary>
     public static async Task OnNpcTalked(Player player, string npcId)
     {
         if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
-        if (FlagForNpcMeet(npcId) is { } flag)
-            await GrantAudioFlag(player, flag);
+        if (FlagForNpcMeet(npcId) is not { } flag) return;
+        if (NonAudioNpcMeetFlags.Contains(flag))
+        {
+            if (!player.Character.HasQuestFlag(flag))
+                await Game.SetQuestFlags(player, [flag]);
+            return;
+        }
+        await GrantAudioFlag(player, flag);
     }
 
     /// <summary>Grants companion voice-line quest flags when a trigger quest flag is published (caller holds <c>QuestGate</c>).</summary>

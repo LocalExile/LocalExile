@@ -61,9 +61,8 @@ public static partial class Game
 
     static BannerState? GainValourLocked(Player player, IReadOnlyDictionary<uint, int> stats, int amount)
     {
-        if (amount <= 0 || !HasBannerSource(player)) return null;
-        if (Banners.TryGetValue(player, out var current) && current.Active is not null
-            && stats.GetValueOrDefault(Stat.CanGainBannerResourceWhileBannerIsPlaced) == 0) return null;
+        Banners.TryGetValue(player, out var current);
+        if (amount <= 0 || !CanGainBannerValour(HasBannerSource(player), current?.Active is not null, stats)) return null;
         var state = current ?? Banners.GetOrCreateValue(player);
         state.Valour = Math.Min(MaximumValour(stats), state.Valour
             + amount * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.BannerResourceGainedPlusPct) / 100d));
@@ -91,6 +90,7 @@ public static partial class Game
             : Enumerable.Empty<(PlacedBanner Banner, double Until)>();
         if (player.PlayerLife > 0 && Banners.TryGetValue(player, out var state))
             auras = auras.Concat(state.Lingering.Values.Where(entry => now < entry.Until));
+        int receivedEffect = stats.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct);
         foreach (var group in auras.GroupBy(a => a.Banner.Row))
         {
             double earliest = double.PositiveInfinity;
@@ -107,7 +107,7 @@ public static partial class Game
             }
             if (double.IsFinite(earliest)) StatsChangeIn(earliest - now);
             foreach (var (id, value) in strongest)
-                stats[id] = ActorScale.Add(id, stats.GetValueOrDefault(id), value);
+                stats[id] = ActorScale.Add(id, stats.GetValueOrDefault(id), ScaleReceivedBuff(value, receivedEffect));
         }
     }
 

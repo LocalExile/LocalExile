@@ -15,55 +15,104 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     public bool IgnoreLightningResistance { get; init; }
     public int DoubleDamageVsBleedingChance { get; init; }
     int DoubleStrikeDoubleDamageVsBleedingChance { get; init; }
+    public int MoreAreaDamageChance { get; init; }
+    public bool AreaHit { get; init; }
+    public int ExtraChaos25Chance { get; init; }
+    public int ExtraChaos50Chance { get; init; }
+    public int ExtraChaos100Chance { get; init; }
     public int ElementalExtraRolls { get; init; }
+    public bool NonCritLightningLucky { get; init; }
 
-    public static HitRollModifiers From(Func<uint, int> get) => new(
-        get(Stat.BaseExtraDamageRolls), get(Stat.BaseEnemyExtraDamageRolls),
-        get(Stat.BaseChanceToDealTripleDamagePct), get(Stat.MarauderHiddenAscendancyDamagePlusPctFinal),
-        get(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance),
-        get(Stat.EnemyHitsPctChanceToTreatElementalResistancesAs90Pct),
-        get(Stat.ChanceToDealDoubleDamagePct), get(Stat.SpellChanceToDealDoubleDamagePct),
-        get(Stat.ElementalSkillsDealTripleDamage) != 0)
+    public static HitRollModifiers From(Func<uint, int> get) => From(null, get);
+
+    // The player's ordinary snapshot is a dictionary. Read it directly for per-hit rolls, keeping the same stat
+    // list for skill and minion callers that supply a lookup function.
+    internal static HitRollModifiers From(Dictionary<uint, int> stats) => From(stats, null);
+
+    static HitRollModifiers From(Dictionary<uint, int>? stats, Func<uint, int>? get)
     {
-        EnemyPhysicalExtraRolls = get(Stat.EnemiesExtraDamageRollsWithPhysicalDamage),
-        DebilitateDamagePct = get(Stat.DebilitateDamagePlusPctFinal),
-        SappedDamagePct = get(Stat.SappedDamagePlusPctFinal),
-        ZeroChaosResistance = get(Stat.ZeroChaosResistance) != 0,
-        IgnoreLightningResistance = get(Stat.LightningResistanceDoesNotApplyToLightingDamage) != 0,
-        DoubleDamageVsBleedingChance = get(Stat.ChanceToDealDoubleDamagePctVsBleedingEnemies),
-        DoubleStrikeDoubleDamageVsBleedingChance = get(Stat.DoubleStrikeChanceToDealDoubleDamagePctVsBleedingEnemies),
-        ElementalExtraRolls = get(Stat.ElementalDamageAdditionalRollsLuckyShocked) != 0 && get(Stat.IsShocked) != 0 ? 1 : 0,
-    };
+        int Read(uint key) => stats is null ? get!(key) : stats.TryGetValue(key, out int value) ? value : 0;
+        return new(
+            Read(Stat.BaseExtraDamageRolls), ActorScale.Saturate((long)Read(Stat.BaseEnemyExtraDamageRolls)
+                + (Read(Stat.CursedByVulnerability) != 0 || Read(Stat.YouAreCursedWithVulnerability) != 0
+                    ? Read(Stat.EnemyExtraDamageRollsWhileAffectedByVulnerability) : 0)),
+            Read(Stat.BaseChanceToDealTripleDamagePct), Read(Stat.MarauderHiddenAscendancyDamagePlusPctFinal),
+            Read(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance),
+            Read(Stat.EnemyHitsPctChanceToTreatElementalResistancesAs90Pct),
+            Read(Stat.ChanceToDealDoubleDamagePct), Read(Stat.SpellChanceToDealDoubleDamagePct),
+            Read(Stat.ElementalSkillsDealTripleDamage) != 0)
+        {
+            EnemyPhysicalExtraRolls = Read(Stat.EnemiesExtraDamageRollsWithPhysicalDamage),
+            DebilitateDamagePct = Read(Stat.DebilitateDamagePlusPctFinal),
+            SappedDamagePct = Read(Stat.SappedDamagePlusPctFinal),
+            ZeroChaosResistance = Read(Stat.ZeroChaosResistance) != 0,
+            IgnoreLightningResistance = Read(Stat.LightningResistanceDoesNotApplyToLightingDamage) != 0,
+            DoubleDamageVsBleedingChance = Read(Stat.ChanceToDealDoubleDamagePctVsBleedingEnemies),
+            EnfeebleDamageMorePct = Read(Stat.EnfeebleDamagePlusPctFinal),
+            DoubleStrikeDoubleDamageVsBleedingChance = Read(Stat.DoubleStrikeChanceToDealDoubleDamagePctVsBleedingEnemies),
+            MoreAreaDamageChance = Read(Stat.PctChanceToDeal150PctAreaDamagePlusPctFinal),
+            ExtraChaos25Chance = Read(Stat.PctChanceToGain25PctNonChaosDamageToAddAsChaosDamage),
+            ExtraChaos50Chance = Read(Stat.PctChanceToGain50PctNonChaosDamageToAddAsChaosDamage),
+            ExtraChaos100Chance = Read(Stat.PctChanceToGain100PctNonChaosDamageToAddAsChaosDamage),
+            FireExtraRolls = Read(Stat.ExtraDamageRollsWithFireDamageIfHaveBlockedAttackRecently),
+            ColdExtraRolls = Read(Stat.ExtraDamageRollsWithColdDamageIfHaveSuppressedSpellDamageRecently),
+            LightningExtraRolls = Math.Max(Read(Stat.ExtraDamageRollsWithLightningDamage),
+                Read(Stat.ExtraDamageRollsWithLightningDamageIfHaveBlockedSpellRecently)),
+            ElementalExtraRolls = Read(Stat.ElementalDamageAdditionalRollsLuckyShocked) != 0 && Read(Stat.IsShocked) != 0 ? 1 : 0,
+            NonCritLightningLucky = Read(Stat.ExtraDamageRollsWithLightningDamageOnNonCriticalHits) != 0,
+        };
+    }
 
+    public int FireExtraRolls { get; init; }
+    public int ColdExtraRolls { get; init; }
+    public int LightningExtraRolls { get; init; }
     public int DebilitateDamagePct { get; init; }
     public int SappedDamagePct { get; init; }
+
+    static readonly string[] DoubleDamageInputs = ["base_chance", "skill_chance", "int_val", "per_10_int", "spell_chance", "echo_chance"],
+        SkillLuckInputs = ["current_rolls", "extra_rolls"];
 
     /// <summary>One skill's hit: the skill's own chance to deal double damage (Heavy Strike's gem) adds to the player's,
     /// a spell adds spell_chance_to_deal_double_damage_%, and the final repeat of a spell adds Awakened Spell Echo's
     /// spell_echo_plus_chance_double_damage_%_final. A skill's guarantee, including the socketed trigger support,
     /// is independent of chance modifiers. Attribute-scaled skill stats use complete groups of ten.</summary>
     public HitRollModifiers ForSkill(Func<uint, int> skill, bool spell, bool finalRepeat = false, int intelligence = 0,
-        bool elementalSkill = false, string? effectId = null) => this with
+        bool elementalSkill = false, string? effectId = null, bool area = false)
     {
-        DamageExtraRolls = ActorScale.Saturate((long)DamageExtraRolls + skill(Stat.BaseExtraDamageRolls)),
-        DoubleDamageChance = ActorScale.Saturate((long)DoubleDamageChance + skill(Stat.ChanceToDealDoubleDamagePct)
-            + (long)(Math.Max(0, intelligence) / 10) * skill(Stat.ChanceToDealDoubleDamagePctPer10Intelligence)
-            + (spell ? SpellDoubleDamageChance : 0)
-            + (spell && finalRepeat ? skill(Stat.SpellEchoPlusChanceDoubleDamagePctFinal) : 0)),
-        AlwaysDoubleDamage = AlwaysDoubleDamage || skill(Stat.AlwaysDealDoubleDamage) != 0,
-        DoubleDamageVsBleedingChance = ActorScale.Saturate((long)DoubleDamageVsBleedingChance
-            + skill(Stat.ChanceToDealDoubleDamagePctVsBleedingEnemies)
-            + (TargetStateModifiers.IsDoubleStrikeEffect(effectId)
-                ? (long)DoubleStrikeDoubleDamageVsBleedingChance
-                    + skill(Stat.DoubleStrikeChanceToDealDoubleDamagePctVsBleedingEnemies)
-                : 0)),
-        TripleDamageChance = ElementalTripleDamage && elementalSkill ? 100 : TripleDamageChance,
-    };
+        int skillChance = skill(Stat.ChanceToDealDoubleDamagePct),
+            per10Int = skill(Stat.ChanceToDealDoubleDamagePctPer10Intelligence),
+            spellChance = spell ? SpellDoubleDamageChance : 0,
+            echoChance = spell && finalRepeat ? skill(Stat.SpellEchoPlusChanceDoubleDamagePctFinal) : 0;
+        int doubleDamageChance = ActorScale.Saturate((long)DoubleDamageChance + skillChance
+            + (long)(Math.Max(0, intelligence) / 10) * per10Int + spellChance + echoChance);
+        if (Quantities.HasOverrides)
+            doubleDamageChance = (int)Math.Clamp(Quantities.Of("hit_roll_double_damage_chance", doubleDamageChance,
+                DoubleDamageInputs, [DoubleDamageChance, skillChance, intelligence, per10Int, spellChance, echoChance]), int.MinValue, int.MaxValue);
+        return this with
+        {
+            AreaHit = AreaHit || area,
+            DamageExtraRolls = ActorScale.Saturate((long)DamageExtraRolls + skill(Stat.BaseExtraDamageRolls)),
+            DoubleDamageChance = doubleDamageChance,
+            AlwaysDoubleDamage = AlwaysDoubleDamage || skill(Stat.AlwaysDealDoubleDamage) != 0,
+            DoubleDamageVsBleedingChance = ActorScale.Saturate((long)DoubleDamageVsBleedingChance
+                + skill(Stat.ChanceToDealDoubleDamagePctVsBleedingEnemies)
+                + (TargetStateModifiers.IsDoubleStrikeEffect(effectId)
+                    ? (long)DoubleStrikeDoubleDamageVsBleedingChance
+                        + skill(Stat.DoubleStrikeChanceToDealDoubleDamagePctVsBleedingEnemies)
+                    : 0)),
+            TripleDamageChance = ElementalTripleDamage && elementalSkill ? 100 : TripleDamageChance,
+            NonCritLightningLucky = NonCritLightningLucky || skill(Stat.ExtraDamageRollsWithLightningDamageOnNonCriticalHits) != 0,
+        };
+    }
 
-    internal HitRollModifiers WithSkillLuck(int extraRolls) => extraRolls <= 0 ? this : this with
+    internal HitRollModifiers WithSkillLuck(int extraRolls)
     {
-        DamageExtraRolls = DamageExtraRolls < 0 ? 0 : Math.Max(DamageExtraRolls, extraRolls),
-    };
+        if (extraRolls <= 0) return this;
+        int code = DamageExtraRolls < 0 ? 0 : Math.Max(DamageExtraRolls, extraRolls);
+        int rolls = !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("hit_roll_luck_with_skill", code, SkillLuckInputs, [DamageExtraRolls, extraRolls]), int.MinValue, int.MaxValue);
+        return this with { DamageExtraRolls = rolls };
+    }
 
     /// <summary>Weapon-local double-damage modifiers ("Attacks with this Weapon deal Double Damage" / "...to Chilled Enemies"):
     /// <paramref name="weaponLocal"/> holds the local stats of the hand that made the hit (null for a spell or a shield's
@@ -89,14 +138,18 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         RandomRolls.Chance(ActorScale.Saturate((long)InvertElementalResistanceChance + skillChance), 100, random);
     public bool UsesNinetyResistance(Random random) => RandomRolls.Chance(EnemyHitsNinetyResistanceChance, 100, random);
 
+    public int EnfeebleDamageMorePct { get; init; }
+
     public double DamageFactor => Math.Max(0, (100.0 + DamageMorePct) / 100.0)
+        * Math.Max(0, 1 + EnfeebleDamageMorePct / 100d)
         * Math.Max(0, 1 + DebilitateDamagePct / 100d)
         * Math.Max(0, 1 + SappedDamagePct / 100d)
         * Math.Max(0, (100.0 + NecromancerAuraMorePct) / 100.0);
 
     internal HitRollModifiers WithoutDamageScaling() => this with
     {
-        DamageMorePct = 0, DebilitateDamagePct = 0, SappedDamagePct = 0, NecromancerAuraMorePct = 0,
+        DamageMorePct = 0,
+        EnfeebleDamageMorePct = 0, DebilitateDamagePct = 0, SappedDamagePct = 0, NecromancerAuraMorePct = 0,
     };
 
     internal HitRollModifiers Against(SpawnedMonster target, double now)
@@ -121,15 +174,78 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         DoubleDamageChance = ActorScale.Saturate(DoubleDamageChance + chance),
     };
 
-    // Ordinary hits keep their existing draw order. A critical-only chance defers the one multiplier roll
-    // until the hit has confirmed its critical strike.
-    internal DamagePacket RollBeforeCritical(DamagePacket hit, Random random, long criticalDoubleDamage) =>
-        criticalDoubleDamage == 0 ? RollOutgoingHit(hit, random)
-            : RollHitPacket(DamageFactor == 1 ? hit : hit.Scale(DamageFactor), random);
+    /// <summary>Lucky or unlucky rolls per damage type. Elemental luck while shocked does not stack with global luck
+    /// (the larger count wins, or it cancels one unlucky roll); the per-element luck after a recent block or suppress
+    /// adds on top of the elemental count, and each count is absolute (0 is neither lucky nor unlucky).</summary>
+    internal DamagePacket RollHitPacket(DamagePacket packet, Random random)
+    {
+        int nonElemental = DamageExtraRolls;
+        int elemental = ElementalExtraRolls == 0 ? nonElemental
+            : nonElemental < 0 ? nonElemental + ElementalExtraRolls
+            : Math.Max(nonElemental, ElementalExtraRolls);
+        if (FireExtraRolls == 0 && ColdExtraRolls == 0 && LightningExtraRolls == 0)
+            return elemental == nonElemental ? packet.Roll(random, nonElemental)
+                : packet.RollElemental(random, nonElemental, elemental);
+        return packet.RollPerType(random, nonElemental,
+            ActorScale.Saturate((long)elemental + LightningExtraRolls),
+            ActorScale.Saturate((long)elemental + ColdExtraRolls),
+            ActorScale.Saturate((long)elemental + FireExtraRolls),
+            nonElemental);
+    }
 
-    internal DamagePacket CompleteCriticalMultiplier(DamagePacket rolled, Random random, bool critical, long criticalDoubleDamage) =>
-        criticalDoubleDamage == 0 ? rolled
-            : (critical ? WithExtraDoubleDamage(criticalDoubleDamage) : this).ApplyDamageMultiplier(rolled, random);
+    internal readonly record struct PreCriticalLightningRoll(double Multiplier = 1, int ZeroReplacement = 0);
+
+    bool NeedsNonCritLightningLuck =>
+        NonCritLightningLucky && DamageExtraRolls == 0 && ElementalExtraRolls == 0 && LightningExtraRolls == 0;
+
+    // Ordinary hits keep their existing draw order. A critical-only chance or non-crit lightning luck defers the
+    // multiplier roll until the hit has confirmed whether it was a critical strike.
+    internal DamagePacket RollBeforeCritical(DamagePacket hit, Random random, long criticalDoubleDamage) =>
+        RollBeforeCritical(hit, random, criticalDoubleDamage, out _);
+
+    internal DamagePacket RollBeforeCritical(DamagePacket hit, Random random, long criticalDoubleDamage,
+        out PreCriticalLightningRoll lightningLuck)
+    {
+        lightningLuck = default;
+        bool nonCritLucky = NeedsNonCritLightningLuck;
+        if (criticalDoubleDamage == 0 && !nonCritLucky) return RollOutgoingHit(hit, random);
+        double factor = DamageFactor * RollAreaMoreFactor(random);
+        hit = WithRolledChaosGain(hit, random);
+        var scaled = factor == 1 ? hit : hit.Scale(factor);
+        var rolled = RollHitPacket(scaled, random);
+        if (nonCritLucky)
+        {
+            var range = scaled[DamageType.Lightning];
+            if (!range.IsZero && range.Max > range.Min)
+            {
+                int extra = range.Roll(random);
+                double first = rolled[DamageType.Lightning].Min;
+                if (extra > first)
+                    lightningLuck = first > 0 ? new(extra / first, 0) : new(1, extra);
+            }
+        }
+        return rolled;
+    }
+
+    internal DamagePacket CompleteCriticalMultiplier(DamagePacket rolled, Random random, bool critical, long criticalDoubleDamage,
+        PreCriticalLightningRoll lightningLuck = default)
+    {
+        if (!critical)
+        {
+            if (lightningLuck.Multiplier > 1)
+                rolled = rolled.Select((type, range) =>
+                {
+                    if (type != DamageType.Lightning || range.IsZero) return range;
+                    int scaled = (int)Math.Clamp(Math.Round(range.Min * lightningLuck.Multiplier), 0, int.MaxValue);
+                    return new DamageRange(scaled, scaled);
+                });
+            else if (lightningLuck.ZeroReplacement > 0 && rolled[DamageType.Lightning].IsZero)
+                rolled = rolled.Select((type, range) =>
+                    type == DamageType.Lightning ? new DamageRange(lightningLuck.ZeroReplacement, lightningLuck.ZeroReplacement) : range);
+        }
+        if (criticalDoubleDamage == 0 && !NeedsNonCritLightningLuck) return rolled;
+        return (critical ? WithExtraDoubleDamage(criticalDoubleDamage) : this).ApplyDamageMultiplier(rolled, random);
+    }
 
     internal DamagePacket ApplyDamageMultiplier(DamagePacket rolled, Random random)
     {
@@ -139,17 +255,47 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
 
     /// <summary>Apply the less damage and roll the triple-damage chance, then the double-damage one, then roll each damage
     /// type independently. Critical strike multiplication and target mitigation still belong to the caller.</summary>
-    public DamagePacket RollOutgoingHit(DamagePacket hit, Random random) =>
-        RollHitPacket(hit.Scale(DamageFactor * RollDamageMultiplier(random)), random);
-
-    internal DamagePacket RollHitPacket(DamagePacket packet, Random random)
+    public DamagePacket RollOutgoingHit(DamagePacket hit, Random random)
     {
-        if (ElementalExtraRolls == 0) return packet.Roll(random, DamageExtraRolls);
-        int nonElemRolls = DamageExtraRolls;
-        int elemRolls = nonElemRolls < 0
-            ? nonElemRolls + ElementalExtraRolls
-            : Math.Max(nonElemRolls, ElementalExtraRolls);
-        return packet.RollElemental(random, nonElemRolls, elemRolls);
+        double factor = DamageFactor * RollDamageMultiplier(random) * RollAreaMoreFactor(random);
+        hit = WithRolledChaosGain(hit, random);
+        return RollHitPacket(factor == 1 ? hit : hit.Scale(factor), random);
+    }
+
+    /// <summary>A hit rolled without the double/triple damage multiplier: Brands and their placed area hits, reservation
+    /// skill hits and placed/Arc skills (with their own luck through <see cref="WithSkillLuck"/>) apply it once their
+    /// critical strike is known; item triggers do not apply it yet. The per-hit chances that change the packet itself
+    /// still apply here, and each type is rolled with its own lucky count.</summary>
+    internal DamagePacket RollBeforeDamageMultiplier(DamagePacket hit, Random random) =>
+        RollHitPacket(WithPerHitChances(hit, random), random);
+
+    /// <summary>A hit rolled with a fixed extra-roll count for every type (0 for hits that are never lucky).</summary>
+    internal DamagePacket RollWithExtraRolls(DamagePacket hit, Random random, int extraRolls) =>
+        WithPerHitChances(hit, random).Roll(random, extraRolls);
+
+    /// <summary>The per-hit chances that change the packet itself, Bomb Specialist's 50% more area damage and Harness the
+    /// Void's rolled chaos, for a path that rolls the packet with its own extra rolls (placed area skills, spell totems).</summary>
+    internal DamagePacket WithPerHitChances(DamagePacket hit, Random random)
+    {
+        double areaMore = RollAreaMoreFactor(random);
+        hit = WithRolledChaosGain(hit, random);
+        return areaMore == 1 ? hit : hit.Scale(areaMore);
+    }
+
+    double RollAreaMoreFactor(Random random) =>
+        AreaHit && MoreAreaDamageChance > 0 && RandomRolls.Chance(MoreAreaDamageChance, 100, random) ? 1.5 : 1.0;
+
+    // Harness the Void: each chance rolls on its own and the hit gains the sum of the rolled percentages, before the
+    // damage roll. PlayerHitDamage.Resolve put the modified chaos of a 100% gain on the packet (zero when prohibited).
+    DamagePacket WithRolledChaosGain(DamagePacket hit, Random random)
+    {
+        if (ExtraChaos25Chance <= 0 && ExtraChaos50Chance <= 0 && ExtraChaos100Chance <= 0 || hit.PendingChaosGain.IsZero)
+            return hit;
+        int extraPct = 0;
+        if (ExtraChaos25Chance > 0 && RandomRolls.Chance(ExtraChaos25Chance, 100, random)) extraPct += 25;
+        if (ExtraChaos50Chance > 0 && RandomRolls.Chance(ExtraChaos50Chance, 100, random)) extraPct += 50;
+        if (ExtraChaos100Chance > 0 && RandomRolls.Chance(ExtraChaos100Chance, 100, random)) extraPct += 100;
+        return hit.WithPendingChaosGained(extraPct);
     }
 
     // Triple damage overrides double, so double only rolls when triple misses.

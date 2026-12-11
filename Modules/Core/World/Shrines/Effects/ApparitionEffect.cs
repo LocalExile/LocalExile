@@ -98,12 +98,11 @@ public sealed class ApparitionEffect : IShrineEffect
         var catalog = SkillsFor(player);
         var modifiers = !p.Claimed && MapModsOf(player) is { } map
             ? new MonsterModEffects(MapMonsterEffects(map)).Combine(MapBossEffects(map)) : MonsterModEffects.None;
-        double damageFactor = !p.Claimed && MapDevices.IsMapArea(player.Layout.Hash) ? Monsters.MapBossScaling(level).Damage : 1;
         attacks.Clear();
         foreach (int effect in p.Payloads.Prepend(p.Primary))
         {
             var attack = BossKits.AttackFor(player, p.Body, level, effect, Skill(effect, p)) with { Effect = effect, Scripted = true };
-            attacks[effect] = attack with { Damage = modifiers.Hit(Convert(player, effect, level, attack.Damage).Scale(damageFactor), level) };
+            attacks[effect] = attack with { Damage = modifiers.Hit(Convert(player, effect, level, attack.Damage), level) };
         }
         // Stay beside the target for melee projections; the whirl launches from its summoning point.
         var at = p.Kind == "Redeemer" ? origin : player.Layout.Near((aim.X + 5, aim.Y));
@@ -261,9 +260,11 @@ public sealed class ApparitionEffect : IShrineEffect
             double now = Math.Max(AreaTime(player), hit.At / (double)ProjectileRuntime.QuantaPerSecond);
             if (p.Claimed)
             {
-                if (player.Area.Monsters.GetValueOrDefault(hit.Target.Id) is not { } target
-                    || !ScriptedAllyHitLocked(player, id, source, hit.Target.Id, target, attack, now, hit.Projectile.RandomSource, projectile: true))
+                if (player.Area.Monsters.GetValueOrDefault(hit.Target.Id) is not { } target)
                     return ProjectileHitResult.Miss;
+                bool landed = ScriptedAllyHitLocked(player, id, source, hit.Target.Id, target, attack, now,
+                    hit.Projectile.RandomSource, projectile: true, out bool blocked);
+                if (!landed && !blocked) return ProjectileHitResult.Miss;
                 s.Enqueue(() => PublishMinionOutcomes(player));
                 return ProjectileHitResult.Hit;
             }

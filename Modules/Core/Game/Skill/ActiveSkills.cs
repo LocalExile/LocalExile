@@ -10,17 +10,19 @@ public static partial class Game
     /// equipment is unchanged; otherwise a use works them out as before.
     /// </summary>
     sealed class ActiveSkillSet(IReadOnlyDictionary<uint, int> values, PlayerInventories items, long itemChanges,
-        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem)[] gems, Dictionary<ushort, SupportedGem> supported,
-        IReadOnlyList<(uint, int)>? final)
+        long skillHooksRevision, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem)[] gems,
+        Dictionary<ushort, SupportedGem> supported, IReadOnlyList<(uint, int)>? final)
     {
         public readonly IReadOnlyDictionary<uint, int> Values = values;
         public readonly PlayerInventories Items = items;
         public readonly long ItemChanges = itemChanges;
+        public readonly long SkillHooksRevision = skillHooksRevision;
         public readonly (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem)[] Gems = gems;
         public readonly Dictionary<ushort, SupportedGem> Supported = supported;
         public SocketedHitHex[]? HitHexes;
         // Where the skills come from (PlayerSkillSourcesLocked): made on the first use, kept while the gems are.
         public IReadOnlyList<PlayerSkillSource>? Sources;
+        public (bool Resolved, PlayerSkillSource? Source) PassiveMoltenBurst;
         // The final stats (FinalPlayerStats) and those a skill's area and hits start from (AreaPlayerStats), made on the
         // first use when the build did not leave them.
         public IReadOnlyList<(uint, int)>? Final = final;
@@ -52,9 +54,10 @@ public static partial class Game
         // The same gems with the stats of a later step (a build that found its skills unchanged).
         public ActiveSkillSet WithValues(IReadOnlyDictionary<uint, int> next)
         {
-            var later = new ActiveSkillSet(next, Items, ItemChanges, Gems, Supported, null)
+            var later = new ActiveSkillSet(next, Items, ItemChanges, SkillHooksRevision, Gems, Supported, null)
             {
                 Sources = Sources,
+                PassiveMoltenBurst = PassiveMoltenBurst,
                 HitHexes = HitHexes,
             };
             foreach (var (gem, variation) in ArtVariations) later.ArtVariations[gem] = variation;
@@ -105,11 +108,15 @@ public static partial class Game
             }
             // The skill's own stats and costs over the player's (Merged): written into the graph's values.
             costScope = SkillCostScopeFor(SkillsFor(owner), supported);
+            string? effectId = SkillsFor(owner).EffectId(supported.Effect);
             Dictionary<uint, int> Merge(IReadOnlyDictionary<uint, int> over, double cost, bool? shocked = null)
             {
                 var written = new Dictionary<uint, int>();
                 MergeSkillStatsInto(key => written.TryGetValue(key, out int own) ? own : Tracked(over, key),
                     (key, value) => written[key] = value, costStats, Channelled, cost, costScope, shocked);
+                MinionAndThresholdMechanics.ApplyThresholdJewelSkillStatsInto(effectId,
+                    key => written.TryGetValue(key, out int own) ? own : Tracked(over, key),
+                    (key, value) => written[key] = value);
                 return written;
             }
             merge = graph.AddRule(view =>
@@ -226,8 +233,8 @@ public static partial class Game
     {
         if (!FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame || frame.Graph is not { } graph || build.Gems is null) return;
         var items = ItemsOf(player);
-        ActiveSkillSets.AddOrUpdate(player, new ActiveSkillSet(graph.Values, items, items.Changes, build.Gems,
-            new(build.Supported), [.. final]));
+        ActiveSkillSets.AddOrUpdate(player, new ActiveSkillSet(graph.Values, items, items.Changes, GameHooks.SkillHooksRevision,
+            build.Gems, new(build.Supported), [.. final]));
     }
 
     // A build found the skills unchanged (PlayerSkillsInputs): their gems stay, with the stats of this step.
@@ -236,7 +243,9 @@ public static partial class Game
         if (!ActiveSkillSets.TryGetValue(player, out var set) || !FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame
             || frame.Graph is not { } graph || ReferenceEquals(set.Values, graph.Values)) return;
         var items = ItemsOf(player);
-        if (ReferenceEquals(items, set.Items) && items.Changes == set.ItemChanges) ActiveSkillSets.AddOrUpdate(player, set.WithValues(graph.Values));
+        if (ReferenceEquals(items, set.Items) && items.Changes == set.ItemChanges
+            && set.SkillHooksRevision == GameHooks.SkillHooksRevision)
+            ActiveSkillSets.AddOrUpdate(player, set.WithValues(graph.Values));
     }
 
     // The player's skills as the last build left them, while still current.
@@ -244,7 +253,8 @@ public static partial class Game
     {
         if (!ActiveSkillSets.TryGetValue(player, out var set)) return null;
         if (!FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame || frame.Graph is not { } graph
-            || !ReferenceEquals(graph.Values, set.Values)) return null;
+            || !ReferenceEquals(graph.Values, set.Values)
+            || set.SkillHooksRevision != GameHooks.SkillHooksRevision) return null;
         var items = ItemsOf(player);
         return ReferenceEquals(items, set.Items) && items.Changes == set.ItemChanges ? set : null;
     }

@@ -36,7 +36,9 @@ public static partial class Game
 
     public static Dictionary<uint, int> WithFortification(Player player, Dictionary<uint, int> sources)
     {
-        int Get(uint key) => sources.GetValueOrDefault(key);
+        // Focus reaches the sources with the area's stat buffs, which CharacterStatSources adds after this step: ask the
+        // Focus state itself so the focused maximum (max_fortification_while_focused_+1_per_5) is observed.
+        int Get(uint key) => key == Stat.HasFocus && FocusActive(player) ? 1 : sources.GetValueOrDefault(key);
         var session = FortificationOf(player);
         if (player.PlayerLife == 0 && session.Value.Uncapped > 0) session.Clear();
         var value = session.Observe(AreaTime(player), Get);
@@ -62,7 +64,12 @@ public static partial class Game
     // Called only at an accepted melee damage commit, before any notification can yield to another action/area.
     public static bool FortificationOnHitLocked(Player player, SpawnedMonster target, decimal rawDamage,
         bool melee, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill = null, Random? random = null,
-        bool movement = false)
+        bool movement = false) =>
+        FortificationOnHitLocked(player, target, rawDamage, melee, playerStats, skill, random, movement, extraFortifyMs: 0);
+
+    internal static bool FortificationOnHitLocked(Player player, SpawnedMonster target, decimal rawDamage,
+        bool melee, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill, Random? random,
+        bool movement, int extraFortifyMs)
     {
         if (!melee || !target.Hostile || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0) return false;
         int Get(uint key)
@@ -71,12 +78,14 @@ public static partial class Game
             // "Melee Movement Skills have #% chance to Fortify on Hit".
             if (movement && key == FortificationSession.ChanceOnMeleeHit)
                 value += playerStats.GetValueOrDefault(Stat.MeleeMovementSkillChanceToFortifyOnHitPct);
+            if (extraFortifyMs > 0 && key == Stat.GainFortifyOnMeleeHitMs)
+                value = Math.Max(value, extraFortifyMs);
             return (int)Math.Clamp(value, int.MinValue, int.MaxValue);
         }
         var session = FortificationOf(player);
         double now = AreaTime(player);
         bool wasFortified = session.Read(now).Current > 0;
-        bool gained = session.Hit(now, rawDamage, target.MaxLife,
+        bool gained = session.Hit(now, rawDamage, AilmentThresholdOf(target),
             target.Rarity, Get, random ?? AreaRng(player));
         if (gained && !wasFortified && session.Value.Current > 0)
             EnsureFortificationPools(player);

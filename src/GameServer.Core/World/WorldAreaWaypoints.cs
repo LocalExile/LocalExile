@@ -22,7 +22,31 @@ public sealed class WorldAreaWaypoints
 
     public IReadOnlyList<Entry> Entries { get; }
 
-    public WorldAreaWaypoints(IReadOnlyList<Entry> entries) => Entries = entries;
+    /// <summary>Every area that is a town (WorldAreas <c>IsTown</c>), by HASH16. <see cref="Entries"/> holds only the rows
+    /// with a waypoint, so a town without one (Oriath, <c>2_11_town</c>) is not in it: whether an area is a town is asked
+    /// here, never of the waypoint list.</summary>
+    public IReadOnlySet<ushort> Towns { get; }
+
+    readonly IReadOnlyDictionary<ushort, ushort> _parentTowns;
+
+    public WorldAreaWaypoints(IReadOnlyList<Entry> entries) : this(entries, new HashSet<ushort>(), new Dictionary<ushort, ushort>()) { }
+
+    public WorldAreaWaypoints(IReadOnlyList<Entry> entries, IReadOnlySet<ushort> towns)
+        : this(entries, towns, new Dictionary<ushort, ushort>()) { }
+
+    public WorldAreaWaypoints(IReadOnlyList<Entry> entries, IReadOnlySet<ushort> towns, IReadOnlyDictionary<ushort, ushort> parentTowns)
+    {
+        Entries = entries;
+        Towns = towns;
+        _parentTowns = parentTowns;
+    }
+
+    /// <summary>Whether the area is a town (WorldAreas <c>IsTown</c>), whether or not it has a waypoint.</summary>
+    public bool IsTown(ushort hash16) => Towns.Contains(hash16);
+
+    /// <summary>The area's parent town (WorldAreas <c>ParentTown_WorldAreasKey</c>) by HASH16, or null when the area has none.</summary>
+    public ushort? ParentTown(ushort areaHash) =>
+        _parentTowns.TryGetValue(areaHash, out ushort town) ? town : null;
 
     /// <summary>The bit of an area's waypoint, or null when the area has none.</summary>
     public int? BitOf(ushort hash16)
@@ -42,14 +66,21 @@ public sealed class WorldAreaWaypoints
         try
         {
             var entries = new List<Entry>();
+            var towns = new HashSet<ushort>();
+            var parentTowns = new Dictionary<ushort, ushort>();
             foreach (var r in worldAreas)
             {
+                ushort hash = (ushort)r.Int("HASH16");
+                if (r.Bool("IsTown")) towns.Add(hash);
+                if (r.IntOrNull("ParentTown_WorldAreasKey") is int parentRow && parentRow >= 0 && parentRow < worldAreas.Count
+                    && worldAreas[parentRow].IntOrNull("HASH16") is int parentHash and > 0 and <= ushort.MaxValue)
+                    parentTowns.TryAdd(hash, (ushort)parentHash);
+                if (entries.Count == MaxWaypoints) continue;
                 if (!r.Bool("HasWaypoint")) continue;
                 if (r.IntOrNull("__col51") is not { } kind || !Kinds.Contains(kind)) continue;
-                entries.Add(new(r.Text("Id")!, r.Text("Name") ?? "", (ushort)r.Int("HASH16"), r.Bool("IsTown"), r.Ints("EndQuestFlags")));
-                if (entries.Count == MaxWaypoints) break;
+                entries.Add(new(r.Text("Id")!, r.Text("Name") ?? "", hash, r.Bool("IsTown"), r.Ints("EndQuestFlags")));
             }
-            return new(entries);
+            return new(entries, towns, parentTowns);
         }
         catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or InvalidCastException)
         {

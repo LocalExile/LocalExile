@@ -84,6 +84,8 @@ public sealed class TotemState
         public double DecoyRadius { get; init; }
         public int BodySize { get; init; }
         public double? TauntAt;
+        public double DecoyStunnedUntil;
+        public bool DecoyActionInterrupted;
         /// <summary>A Decoy Totem's chasers: the cell each was last sent to and where it stood then, and the cells an
         /// order never moved a chaser toward (walled in by other bodies), which no chaser is given again.</summary>
         public readonly Dictionary<uint, ((int X, int Y) Slot, (int X, int Y) From)> DecoyOrders = [];
@@ -131,11 +133,17 @@ public sealed class TotemState
         PendingPlacements.Clear();
     }
 
+    static readonly string[] s_totemSharedLimitInputs = ["limit", "ordinary", "max_bonus"];
+    static readonly string[] s_totemRedirectShareInputs = ["damage", "pct", "life"];
+
     public static int SharedLimit(int limit, int? ordinaryLimit, int bonusSlots, IEnumerable<Totem> living)
     {
         if (ordinaryLimit is not int ordinary) return limit;
         int bonus = Math.Max(bonusSlots, living.Select(t => t.BonusSlots).DefaultIfEmpty(0).Max());
-        return Math.Max(limit, (int)Math.Min(int.MaxValue, (long)ordinary + bonus));
+        int code = Math.Max(limit, (int)Math.Min(int.MaxValue, (long)ordinary + bonus));
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.OfDouble("totem_shared_limit", code, s_totemSharedLimitInputs, [limit, ordinary, bonus]),
+                0, int.MaxValue);
     }
 
     /// <summary>The bodies a placement replaces, in order. Each group's bonus raises the shared cap while that
@@ -231,6 +239,9 @@ public sealed class TotemState
     public static (int Taken, uint Life) Redirect(int damage, int pct, uint life)
     {
         int share = (int)Math.Min(life, Math.Max(0, (long)damage * Math.Clamp(pct, 0, 100) / 100));
+        if (Quantities.HasOverrides)
+            share = (int)Math.Clamp(Quantities.Of("totem_redirect_share", share, s_totemRedirectShareInputs, [damage, pct, life]),
+                0m, Math.Min((decimal)life, Math.Max(0, damage)));
         return (damage - share, life - (uint)share);
     }
 }

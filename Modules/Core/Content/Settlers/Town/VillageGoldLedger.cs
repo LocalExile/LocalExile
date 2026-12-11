@@ -98,12 +98,14 @@ public static class VillageGoldLedger
 
     /// <summary>Deposits up to <paramref name="amount"/> gold from the player's <see cref="AccountStash"/> into Kingsmarch treasury.</summary>
     public static TransferResult Deposit(Player player, uint amount, SaveDatabase? villageDb = null)
+        => Deposit(player, amount, villageDb, VillageTownService.ClockUtcSeconds());
+
+    internal static TransferResult Deposit(Player player, uint amount, SaveDatabase? villageDb, long now)
     {
         if (amount == 0) return new(0, G.PersonalStashOf(player).Gold, false);
         var state = VillageTownService.GetState(player);
         var stash = G.PersonalStashOf(player);
         var db = villageDb ?? Saves.Db;
-        long now = VillageTownService.ClockUtcSeconds();
 
         if (!ReferenceEquals(db, Saves.Db))
         {
@@ -131,7 +133,7 @@ public static class VillageGoldLedger
                     state.LastSavedUtc = beforeLastSaved;
                 });
 
-                VillageTownService.SimulateLocked(state, now);
+                if (!VillageTownService.SettleMutationLocked(state, now)) return;
                 uint treasuryRoom = uint.MaxValue - state.TreasuryGold;
                 uint requested = Math.Min(amount, treasuryRoom);
                 if (requested == 0) return;
@@ -164,12 +166,14 @@ public static class VillageGoldLedger
 
     /// <summary>Withdraws up to <paramref name="amount"/> gold from Kingsmarch treasury into the player's <see cref="AccountStash"/>.</summary>
     public static TransferResult Withdraw(Player player, uint amount, SaveDatabase? villageDb = null)
+        => Withdraw(player, amount, villageDb, VillageTownService.ClockUtcSeconds());
+
+    internal static TransferResult Withdraw(Player player, uint amount, SaveDatabase? villageDb, long now)
     {
         if (amount == 0) return new(0, G.PersonalStashOf(player).Gold, false);
         var state = VillageTownService.GetState(player);
         var stash = G.PersonalStashOf(player);
         var db = villageDb ?? Saves.Db;
-        long now = VillageTownService.ClockUtcSeconds();
 
         if (!ReferenceEquals(db, Saves.Db))
         {
@@ -196,7 +200,7 @@ public static class VillageGoldLedger
                     state.LastSavedUtc = beforeLastSaved;
                 });
 
-                VillageTownService.SimulateLocked(state, now);
+                if (!VillageTownService.SettleMutationLocked(state, now)) return;
                 uint playerRoom = uint.MaxValue - stash.Gold;
                 actualWithdraw = Math.Min(Math.Min(amount, state.TreasuryGold), playerRoom);
                 if (actualWithdraw == 0) return;
@@ -237,7 +241,7 @@ public static class VillageGoldLedger
         lock (state.Gate)
         {
             ReconcilePendingLocked(state, stash, villageDb);
-            VillageTownService.SimulateLocked(state, nowUtc);
+            if (!VillageTownService.SettleMutationLocked(state, nowUtc)) return new(0, stash.Gold, false);
             uint treasuryRoom = uint.MaxValue - state.TreasuryGold;
             actualDeposit = Math.Min(Math.Min(amount, treasuryRoom), stash.Gold);
             if (actualDeposit == 0) return new(0, stash.Gold, false);
@@ -314,7 +318,7 @@ public static class VillageGoldLedger
         lock (state.Gate)
         {
             ReconcilePendingLocked(state, stash, villageDb);
-            VillageTownService.SimulateLocked(state, nowUtc);
+            if (!VillageTownService.SettleMutationLocked(state, nowUtc)) return new(0, stash.Gold, false);
             uint playerRoom = uint.MaxValue - stash.Gold;
             actualWithdraw = Math.Min(Math.Min(amount, state.TreasuryGold), playerRoom);
             if (actualWithdraw == 0) return new(0, stash.Gold, false);

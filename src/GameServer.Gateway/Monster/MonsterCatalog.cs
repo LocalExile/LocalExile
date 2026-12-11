@@ -58,6 +58,14 @@ public sealed class MonsterCatalog
         public bool? SlowAnimationsGoToIdle { get; init; }
         /// <summary>The row's HASH16: the key the client's MonsterVarieties table and the statue task use.</summary>
         public ushort Hash16 { get; init; }
+        /// <summary>For an overlay that re-uses another variety's rig (a re-skin a client mod appends): that variety's
+        /// Id, whose extracted animation timing (take-hit, corpse, emerge, contact, melee and stance clips) this one
+        /// uses. See <see cref="TimingId"/>. Null: its own Id. Use the stock variety's <c>Id</c> as the catalog returns
+        /// it (the timing tables match it exactly); another re-skin, or a <c>TimingFrom</c> on an Id another re-skin
+        /// already borrows from, is rejected. Only <see cref="RegisterOverlay"/> honours it (the timing tables are
+        /// process-wide); an instance <see cref="Register"/> ignores it. Monsters already spawned from the overlay lose
+        /// the borrowed timing when it is released (the mod unloads).</summary>
+        public string? TimingFrom { get; init; }
         /// <summary>
         /// The row's movement speed roll range in percent: the two unnamed i32 columns before the f32 that precedes
         /// AilmentThreshold (<c>__col75</c>, <c>__col76</c>; (0, 0) for most rows, (−5, 5) for the Goatmen, (−10, 10)
@@ -74,8 +82,10 @@ public sealed class MonsterCatalog
         public int AilmentThreshold { get; init; }
         /// <summary>The row's MinimumAttackDistance (cells).</summary>
         public int MinimumAttackDistance { get; init; }
-        /// <summary>Passive species Mods.dat rows from ModsKeys and Special_ModsKeys (excluding stance-only ModsKeys2).</summary>
+        /// <summary>Passive species Mods.dat rows from ModsKeys and Special_ModsKeys.</summary>
         public IReadOnlyList<int>? ActiveSpeciesMods { get; init; }
+        /// <summary>Alternate species Mods.dat rows from ModsKeys2.</summary>
+        public IReadOnlyList<int> AlternateSpeciesMods { get; init; } = [];
         /// <summary>Area-tier Mods.dat rows applied in Part 1 (Acts 1–5), Part 2 (Acts 6–10) and Endgame (maps).</summary>
         public IReadOnlyList<int>? Part1Mods { get; init; }
         public IReadOnlyList<int>? Part2Mods { get; init; }
@@ -132,7 +142,7 @@ public sealed class MonsterCatalog
     /// row (the monster then just does not flinch). A clip without a length (a file from before "lengths") has 0 s, so
     /// the 0.4 s minimum applies.
     /// </summary>
-    public IReadOnlyList<HitAnimation> TakeHit(string id) => _takeHit.GetValueOrDefault(id) ?? [];
+    public IReadOnlyList<HitAnimation> TakeHit(string id) => _takeHit.GetValueOrDefault(TimingId(id)) ?? [];
 
     /// <summary>Nothing left to build: the constructor reads the life tables and the take-hit animations. Kept for the game
     /// module's startup warm-up.</summary>
@@ -143,13 +153,13 @@ public sealed class MonsterCatalog
     /// remove_collidability event; client.db's monster_takehit death_unblock), null when it has none: the client then
     /// clears the body with the death itself. 150 without the table (most varieties' value).
     /// </summary>
-    public int? CorpseUnblockMs(string id) => _corpse is { } known ? known.GetValueOrDefault(id) : 150;
+    public int? CorpseUnblockMs(string id) => _corpse is { } known ? known.GetValueOrDefault(TimingId(id)) : 150;
 
     private readonly Dictionary<string, int?>? _corpse;
 
     /// <summary>The variety's DeathFromDegen clip clears the body at another time than its Death clip (client.db's
     /// monster_takehit death_unblockByKind_DeathFromDegen: five Faridun Flesh Hulks, 166 ms against 150).</summary>
-    public bool DegenDeathClipDiffers(string id) => _degenDeath.Contains(id);
+    public bool DegenDeathClipDiffers(string id) => _degenDeath.Contains(TimingId(id));
 
     private readonly HashSet<string> _degenDeath;
 
@@ -188,13 +198,25 @@ public sealed class MonsterCatalog
     /// rows). The column depends on the variety's MonsterTypes row: AltLife1 → AltLife1, else AltLife2 → AltLife2, else
     /// IsPlayerMinion → MinionLife, else MonsterLife. Null when the tables are missing.
     /// </summary>
+    static readonly string[] s_monsterBaseLifeInputs = ["column", "multiplier", "level"];
+    static readonly string[] s_monsterLifeRarityPctInputs = ["rarity"];
+    static readonly string[] s_monsterBaseDamageInputs = ["column", "multiplier", "attack_ms", "ignores_attack_speed", "level"];
+    static readonly string[] s_monsterDamageRarityPctInputs = ["rarity"];
+    static readonly string[] s_monsterAttackSpeedRarityPctInputs = ["rarity"];
+    static readonly string[] s_monsterBaseEvasionInputs = ["base_evasion", "evasive_evasion", "pct"];
+    static readonly string[] s_monsterBaseArmourInputs = ["level_armour", "pct"];
+    static readonly string[] s_monsterBaseEnergyShieldInputs = ["base_life", "es_ratio", "pct"];
+
     public int? BaseLife(Variety v, byte level)
     {
         if (_life is not { } t || level < 1 || level > t.Levels.Count) return null;
         var row = t.Levels[level - 1];
         var type = v.MonsterType >= 0 && v.MonsterType < t.Types.Count ? t.Types[v.MonsterType] : default;
         int column = type.AltLife1 ? row.AltLife1 : type.AltLife2 ? row.AltLife2 : type.Minion ? row.MinionLife : row.MonsterLife;
-        return Math.Max(1, column * v.LifeMultiplier / 100);
+        int code = Math.Max(1, column * v.LifeMultiplier / 100);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.OfDouble("monster_base_life", code, s_monsterBaseLifeInputs,
+                [column, v.LifeMultiplier, level]), 1, int.MaxValue);
     }
 
     /// <summary>
@@ -202,13 +224,20 @@ public sealed class MonsterCatalog
     /// MonsterUnique2 698): the life a magic, rare or unique monster has more than a normal one. Hillock at level 1:
     /// 39 → 311.
     /// </summary>
-    public static int RarityLifePct(MonsterRarity rarity) => rarity switch
+    public static int RarityLifePct(MonsterRarity rarity)
     {
-        MonsterRarity.Magic => 148,
-        MonsterRarity.Rare => 390,
-        MonsterRarity.Unique => 698,
-        _ => 0,
-    };
+        int code = rarity switch
+        {
+            MonsterRarity.Magic => 148,
+            MonsterRarity.Rare => 390,
+            MonsterRarity.Unique => 698,
+            _ => 0,
+        };
+        if (!Quantities.HasOverrides) return code;
+        int r = rarity switch { MonsterRarity.Magic => 1, MonsterRarity.Rare => 2, MonsterRarity.Unique => 3, _ => 0 };
+        return (int)Math.Clamp(Quantities.OfDouble("monster_life_+%_from_rarity", code, s_monsterLifeRarityPctInputs, [r]),
+            int.MinValue, int.MaxValue);
+    }
 
     /// <summary>The maximum life with the rarity's monster_life_+%_final_from_rarity (<see cref="RarityLifePct"/>).</summary>
     public static int LifeWithRarity(int baseLife, MonsterRarity rarity) => (int)((long)baseLife * (100 + RarityLifePct(rarity)) / 100);
@@ -227,8 +256,12 @@ public sealed class MonsterCatalog
         var row = t.Levels[level - 1];
         double baseDmg = type.AltLife1 ? row.AltDamage1 : type.AltLife2 ? row.AltDamage2 : type.Minion ? row.MinionDamage : row.Damage;
         double d = baseDmg * v.DamageMultiplier / 100.0 * (type.IgnoresAttackSpeed ? 1 : v.AttackMs / 1000.0);
+        if (Quantities.HasOverrides)
+            d = Math.Clamp(Quantities.OfDouble("monster_base_damage", d, s_monsterBaseDamageInputs,
+                [baseDmg, v.DamageMultiplier, v.AttackMs, type.IgnoresAttackSpeed ? 1 : 0, level]), 0, int.MaxValue);
         double spread = (type.DamageSpread > 0 ? type.DamageSpread : 20) / 100.0;
-        return (Math.Max(1, (int)Math.Round(d * (1 - spread))), Math.Max(1, (int)Math.Round(d * (1 + spread))));
+        return ((int)Math.Clamp(Math.Round(d * (1 - spread)), 1, int.MaxValue),
+            (int)Math.Clamp(Math.Round(d * (1 + spread)), 1, int.MaxValue));
     }
 
     /// <summary>The rarity's damage and attack speed (its monster mods MonsterMagic5/Rare5/Unique5
@@ -244,6 +277,14 @@ public sealed class MonsterCatalog
             MonsterRarity.Unique => (70, 33),
             _ => (0, 0),
         };
+        if (Quantities.HasOverrides)
+        {
+            int r = rarity switch { MonsterRarity.Magic => 1, MonsterRarity.Rare => 2, MonsterRarity.Unique => 3, _ => 0 };
+            more = (int)Math.Clamp(Quantities.OfDouble("monster_damage_+%_from_rarity", more, s_monsterDamageRarityPctInputs, [r]),
+                int.MinValue, int.MaxValue);
+            faster = (int)Math.Clamp(Quantities.OfDouble("monster_attack_speed_+%_from_rarity", faster, s_monsterAttackSpeedRarityPctInputs, [r]),
+                int.MinValue, int.MaxValue);
+        }
         return ((1 + more / 100.0) * (1 - faster / 100.0), 1 + faster / 100.0);
     }
 
@@ -286,9 +327,12 @@ public sealed class MonsterCatalog
         var row = t.Levels[level - 1];
         if (variety is null || variety.MonsterType < 0 || variety.MonsterType >= t.Types.Count) return row.Evasion;
         int pct = t.Types[variety.MonsterType].Evasion;
-        if (pct <= 0) return row.Evasion;
-        if (pct == 50) return row.EvasiveEvasion;
-        return Math.Max(0, row.Evasion + (int)((long)(row.EvasiveEvasion - row.Evasion) * pct / 50));
+        int code = pct <= 0 ? row.Evasion
+            : pct == 50 ? row.EvasiveEvasion
+            : Math.Max(0, row.Evasion + (int)((long)(row.EvasiveEvasion - row.Evasion) * pct / 50));
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.OfDouble("monster_base_evasion", code, s_monsterBaseEvasionInputs,
+                [row.Evasion, row.EvasiveEvasion, pct]), 0, int.MaxValue);
     }
 
     /// <summary>The evasion of an evasive (high-dexterity) monster at this level: DefaultMonsterStats `EvasiveEvasion`.
@@ -303,7 +347,11 @@ public sealed class MonsterCatalog
         if (_life is not { } t || level < 1 || level > t.Levels.Count) return null;
         if (variety is null || variety.MonsterType < 0 || variety.MonsterType >= t.Types.Count) return 0;
         int pct = t.Types[variety.MonsterType].Armour;
-        return pct <= 0 ? 0 : (int)Math.Clamp((long)t.Levels[level - 1].Armour * pct / 100, 0, int.MaxValue);
+        int levelArmour = t.Levels[level - 1].Armour;
+        int code = pct <= 0 ? 0 : (int)Math.Clamp((long)levelArmour * pct / 100, 0, int.MaxValue);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.OfDouble("monster_base_armour", code, s_monsterBaseArmourInputs, [levelArmour, pct]),
+                0, int.MaxValue);
     }
 
     /// <summary>A variety's base energy shield at this level: ((baseLife × GameConstants.EnergyShieldRatioOfLife / 100)
@@ -313,9 +361,11 @@ public sealed class MonsterCatalog
         if (_life is not { } t || level < 1 || level > t.Levels.Count) return null;
         if (variety is null || baseLife <= 0 || variety.MonsterType < 0 || variety.MonsterType >= t.Types.Count) return 0;
         int pct = t.Types[variety.MonsterType].EnergyShield;
-        if (pct <= 0) return 0;
-        long ratio = baseLife * t.EnergyShieldRatioOfLife / 100;
-        return (int)Math.Clamp(ratio * pct / 100, 0, int.MaxValue);
+        long ratio = pct <= 0 ? 0 : baseLife * t.EnergyShieldRatioOfLife / 100;
+        int code = pct <= 0 ? 0 : (int)Math.Clamp(ratio * pct / 100, 0, int.MaxValue);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.OfDouble("monster_base_energy_shield", code, s_monsterBaseEnergyShieldInputs,
+                [baseLife, t.EnergyShieldRatioOfLife, pct]), 0, int.MaxValue);
     }
 
     /// <summary>A variety's ailment threshold for a monster with <paramref name="maxLife"/>: scales <paramref name="maxLife"/>
@@ -423,6 +473,15 @@ public sealed class MonsterCatalog
                1 + (s.BossDamage[level] + s.MapDamage[level]) / 100.0)
             : (1, 1);
 
+    /// <summary>The map-boss and map-tier hidden life/damage percentages from MonsterMapBossDifficulty and
+    /// MonsterMapDifficulty at <paramref name="level"/> (both write to <c>map_hidden_monster_life_+%_final</c> and
+    /// <c>map_hidden_monster_damage_+%_final</c>).</summary>
+    public (int BossLifePct, int BossDamagePct, int MapLifePct, int MapDamagePct) MapBossDifficultyPct(int level) =>
+        _mapBoss is { } s && level >= 1 && level < s.BossLife.Length
+            ? ((int)Math.Round(s.BossLife[level]), (int)Math.Round(s.BossDamage[level]),
+               (int)Math.Round(s.MapLife[level]), (int)Math.Round(s.MapDamage[level]))
+            : (0, 0, 0, 0);
+
     private sealed record MapBossScalingTable(double[] BossLife, double[] BossDamage, double[] MapLife, double[] MapDamage)
     {
         public static MapBossScalingTable? Load(string folder)
@@ -524,13 +583,80 @@ public sealed class MonsterCatalog
         ArgumentException.ThrowIfNullOrWhiteSpace(owner);
         ValidateOverlay(variety);
         long id = Interlocked.Increment(ref _sharedNextId);
+        // Alias first: a spawn that sees the new variety must also see its timing. Mods load one at a time; two
+        // threads registering the same Id at once may disagree on which overlay and which timing win.
+        var dropAlias = AddTimingAlias(variety);
         ImmutableInterlocked.Update(ref _sharedOverlays, list => list.Add(new(id, owner, variety)));
         Interlocked.Increment(ref _sharedRevision);
         return GameEventOwners.Own(owner, new Undo(() =>
         {
             if (ImmutableInterlocked.Update(ref _sharedOverlays, list => list.RemoveAll(e => e.Id == id)))
                 Interlocked.Increment(ref _sharedRevision);
+            dropAlias();
         }));
+    }
+
+    sealed record TimingAlias(long Key, string Id, string? From);
+
+    static ImmutableArray<TimingAlias> _timingAliasList = [];
+    static ImmutableDictionary<string, string> _timingAliases = ImmutableDictionary<string, string>.Empty;
+    static long _timingAliasNextKey;
+    static readonly Lock _timingAliasLock = new();
+
+    /// <summary>
+    /// The variety Id whose extracted animation timing <paramref name="id"/> uses: the
+    /// <see cref="Variety.TimingFrom"/> of the latest <see cref="RegisterOverlay"/> with that Id (the exact Id,
+    /// case-insensitive), else
+    /// <paramref name="id"/> itself (also when that latest overlay sets no TimingFrom). One step only: name a variety
+    /// that has the timing (a stock one), not another alias. Every lookup of the generated timing tables
+    /// (monster_takehit, monster_contacts, monster_contact_clips, monster_melee_clocks, monster_stances, emerge clips)
+    /// goes through it. Boss, quest and map roles stay on the Id.
+    /// </summary>
+    public static string TimingId(string id)
+    {
+        if (string.IsNullOrEmpty(id)) return id;
+        var map = Volatile.Read(ref _timingAliases);
+        return map.IsEmpty ? id : map.GetValueOrDefault(id, id);
+    }
+
+    static Action AddTimingAlias(Variety variety)
+    {
+        // Every shared registration is recorded (From null = its own timing) so the latest one with an Id decides.
+        string? from = !string.IsNullOrWhiteSpace(variety.TimingFrom)
+            && !string.Equals(variety.TimingFrom, variety.Id, StringComparison.OrdinalIgnoreCase)
+            ? variety.TimingFrom : null;
+        long key;
+        lock (_timingAliasLock)
+        {
+            // One step only: an alias of an alias would silently give the copy no timing.
+            // The list, not the map: a later overlay without TimingFrom only hides an alias until it unloads.
+            if (from is not null
+                && _timingAliasList.Any(e => e.From is not null && string.Equals(e.Id, from, StringComparison.OrdinalIgnoreCase)))
+                throw new ArgumentException($"TimingFrom '{from}' is itself a re-skin; name the stock variety it copies.", nameof(variety));
+            if (from is not null
+                && _timingAliasList.FirstOrDefault(e => string.Equals(e.From, variety.Id, StringComparison.OrdinalIgnoreCase)) is { } borrower)
+                throw new ArgumentException($"'{borrower.Id}' already borrows timing from '{variety.Id}', so it cannot borrow in turn.", nameof(variety));
+            key = ++_timingAliasNextKey;
+            _timingAliasList = _timingAliasList.Add(new(key, variety.Id, from));
+            RebuildTimingAliases();
+        }
+        return () =>
+        {
+            lock (_timingAliasLock)
+            {
+                _timingAliasList = _timingAliasList.RemoveAll(e => e.Key == key);
+                RebuildTimingAliases();
+            }
+        };
+    }
+
+    static void RebuildTimingAliases()
+    {
+        var map = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var e in _timingAliasList)
+            if (e.From is null) map.Remove(e.Id);
+            else map[e.Id] = e.From;
+        Volatile.Write(ref _timingAliases, map.ToImmutable());
     }
 
     /// <summary>Registers a runtime <see cref="Variety"/> overlay on this <see cref="MonsterCatalog"/> instance until
@@ -663,6 +789,8 @@ public sealed class MonsterCatalog
     /// then the display name. Several matches: the first one the blob writer supports.</summary>
     /// <summary>Every MonsterVarieties row (the launcher's suggestions).</summary>
     public IReadOnlyList<Variety> All => CurrentSnapshot().Rows;
+
+    public Variety? Find(int row) => CurrentSnapshot().ByRow.GetValueOrDefault(row);
 
     public Variety? Find(string query)
     {
@@ -883,6 +1011,7 @@ public sealed class MonsterCatalog
                         AilmentThreshold = ailmentThreshold,
                         MinimumAttackDistance = r.IntOrNull("MinimumAttackDistance") ?? 0,
                         ActiveSpeciesMods = activeSpeciesMods,
+                        AlternateSpeciesMods = r.Ints("ModsKeys2"),
                         Part1Mods = part1Mods,
                         Part2Mods = part2Mods,
                         EndgameMods = endgameMods,

@@ -15,7 +15,7 @@ from pathlib import Path
 
 MAX_TITLE_LENGTH = 120
 MAX_STATUS_LINE_LENGTH = 120
-MAX_NET_NEW_TESTS = 2
+MAX_NET_NEW_TESTS = 0
 LARGE_PR_CODE_LINES = 1000
 EXTRA_TESTS_LABEL = "extra-tests"
 
@@ -232,6 +232,10 @@ def get_numstat(merge_base, head, cwd=None):
 
 def get_diff_lines(merge_base, head, paths=None, cwd=None):
     """Yield (path, sign, new_line_no, text) for '+' and '-' lines in a --unified=0 diff."""
+    if paths is not None and len(paths) > 100:
+        for i in range(0, len(paths), 100):
+            yield from get_diff_lines(merge_base, head, paths=paths[i:i + 100], cwd=cwd)
+        return
     args = ["-c", "core.quotePath=false", "diff", "--unified=0", "--no-color", "--no-renames", merge_base, head]
     if paths:
         args.extend(["--", *paths])
@@ -437,26 +441,29 @@ def check_status_and_roadmap_hygiene(merge_base, head, changed_paths, cwd=None):
     return errors
 
 
-def check_test_budget(merge_base, head, changed_paths, labels=(), cwd=None):
-    """Hard-fail net new tests > 2 unless maintainer `extra-tests` label is present, and forbid tests inside Modules/."""
+def check_test_budget(merge_base, head, changed_paths, labels=(), cwd=None, file_statuses=None):
+    """Hard-fail contributor edits under tests/ or net new tests > 0 unless maintainer `extra-tests` label is present."""
+    touched_test_files = [
+        p for p in changed_paths
+        if is_test_path(p) and (file_statuses is None or file_statuses.get(p) != "D")
+    ]
     cs_paths = [p for p in changed_paths if p.lower().endswith(".cs")]
-    if not cs_paths:
-        return [], []
 
     net_tests = 0
     module_test_hits = []
-    for path, sign, line_no, text in get_diff_lines(merge_base, head, paths=cs_paths, cwd=cwd):
-        if COMMENT_LINE_RE.match(text):
-            continue
-        code_part = text.split("//", 1)[0]
-        if not TEST_ATTR_RE.search(code_part):
-            continue
-        if sign == "+":
-            net_tests += 1
-            if path.startswith("Modules/"):
-                module_test_hits.append(f"`{safe(path)}:{line_no}`")
-        elif sign == "-":
-            net_tests -= 1
+    if cs_paths:
+        for path, sign, line_no, text in get_diff_lines(merge_base, head, paths=cs_paths, cwd=cwd):
+            if COMMENT_LINE_RE.match(text):
+                continue
+            code_part = text.split("//", 1)[0]
+            if not TEST_ATTR_RE.search(code_part):
+                continue
+            if sign == "+":
+                net_tests += 1
+                if path.startswith("Modules/"):
+                    module_test_hits.append(f"`{safe(path)}:{line_no}`")
+            elif sign == "-":
+                net_tests -= 1
 
     errors = []
     warnings = []
@@ -464,10 +471,24 @@ def check_test_budget(merge_base, head, changed_paths, labels=(), cwd=None):
         sample = ", ".join(module_test_hits[:5])
         errors.append(
             f"Test attribute added inside `Modules/` ({sample}). "
-            "Per `AGENTS.md`, modules have no tests; place tests in `tests/GameServer.Gateway.Tests/`."
+            "Per `AGENTS.md`, modules have no tests."
         )
 
     has_override = any(lbl.lower() == EXTRA_TESTS_LABEL for lbl in labels)
+    if touched_test_files:
+        sample = ", ".join(f"`{safe(p)}`" for p in touched_test_files[:5])
+        more = f" (+{len(touched_test_files) - 5} more)" if len(touched_test_files) > 5 else ""
+        if has_override:
+            warnings.append(
+                f"Test override (`{EXTRA_TESTS_LABEL}`): PR adds or modifies {len(touched_test_files)} file(s) under `tests/`."
+            )
+        else:
+            errors.append(
+                f"Contributor PRs must not commit tests ({sample}{more}). "
+                f"Per `AGENTS.md`, run tests locally for verification and keep `tests/` out of commits, "
+                f"or ask a maintainer to add the `{EXTRA_TESTS_LABEL}` label when a core test change is required."
+            )
+
     if net_tests > MAX_NET_NEW_TESTS:
         if has_override:
             warnings.append(
@@ -477,8 +498,8 @@ def check_test_budget(merge_base, head, changed_paths, labels=(), cwd=None):
         else:
             errors.append(
                 f"Net added test cases is +{net_tests} (`AGENTS.md` limit is {MAX_NET_NEW_TESTS} per PR). "
-                f"Consolidate related assertions into <= {MAX_NET_NEW_TESTS} tests, or ask a maintainer to add the "
-                f"`{EXTRA_TESTS_LABEL}` label when more tests are genuinely required."
+                f"Keep tests local and out of PR commits, or ask a maintainer to add the "
+                f"`{EXTRA_TESTS_LABEL}` label when a core test change is required."
             )
     return errors, warnings
 
@@ -657,7 +678,9 @@ def evaluate_pr(base, head, title, body, codeowners_path, cwd=None, labels=()):
 
     errors.extend(check_module_layer_paths(file_statuses))
     errors.extend(check_status_and_roadmap_hygiene(merge_base, head, changed_paths, cwd=cwd))
-    test_errors, test_warnings = check_test_budget(merge_base, head, changed_paths, labels=labels, cwd=cwd)
+    test_errors, test_warnings = check_test_budget(
+        merge_base, head, changed_paths, labels=labels, cwd=cwd, file_statuses=file_statuses
+    )
     errors.extend(test_errors)
     warnings.extend(test_warnings)
     warnings.extend(check_uncalled_added_methods(merge_base, head, changed_paths, cwd=cwd))

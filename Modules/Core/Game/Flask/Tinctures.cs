@@ -100,7 +100,7 @@ public static partial class Game
             }
 
             // Activation checks: level requirement, cooldown, resource floor, and active tincture cap.
-            int reqLevel = ItemModStats.LevelRequirement(current.Item, type.DropLevel, catalog.Mods);
+            int reqLevel = SentLevelRequirement(current.Item, type.DropLevel, catalog.Mods);
             if (player.Pools.Level < reqLevel)
             {
                 Console.WriteLine($"[gateway] {remote} <= 0x0070 tincture {slot} ({type.Name}): refused, requires level {reqLevel} (character is {player.Pools.Level})");
@@ -115,7 +115,7 @@ public static partial class Game
             var playerStats = CharacterPlayerStats(player);
             int Get(string name) => TinctureStat(playerStats, name);
             bool lifeBurn = Get("keystone_tinctures_drain_life") != 0;
-            int recoverManaPct = Get("recover_%_maximum_mana_on_activating_tincture");
+            int recoverManaPct = ManaRecoveryBlocked(player, now) ? 0 : Get("recover_%_maximum_mana_on_activating_tincture");
             if (!lifeBurn && player.PlayerMana == 0 && recoverManaPct <= 0)
             {
                 Console.WriteLine($"[gateway] {remote} <= 0x0070 tincture {slot} ({type.Name}): refused, 0 mana");
@@ -421,29 +421,45 @@ public static partial class Game
             int avoidChance = Math.Clamp(TinctureStat(recoveryStats, "chance_to_not_gain_tincture_toxicity_%"), 0, 100);
             int deactivateAt = TinctureStat(recoveryStats, "tinctures_deactivate_on_reaching_X_toxicity");
             int stacksBefore = effects.BurnStacks;
-            bool thresholdDeactivated = false;
-
-            foreach (var active in effects.ActiveSnapshot())
+            int ignored = Math.Max(0, TinctureStat(recoveryStats, "first_X_stacks_of_tincture_toxicity_have_no_effect"));
+            uint maximum = lifeBurn ? player.PlayerMaxLife : player.Pools.Mana;
+            double drainFrom = now - seconds, drain = 0;
+            double Rate() => Tinctures.BurnPerSecond(effects.BurnStacks, maximum, ignored);
+            PriorityQueue<(Tinctures.Active Active, int Steps), (double At, byte Slot)>? due = null;
+            if (deactivateAt > 0 && stacksBefore >= deactivateAt)
             {
-                if (double.IsInfinity(active.NextBurnAt)) continue;
-                int steps = 0;
-                while (now >= active.NextBurnAt && steps++ < 100)
-                {
-                    active.NextBurnAt += active.DebuffInterval;
-                    if (avoidChance > 0 && AreaRng(player).Next(100) < avoidChance) continue;
-                    int next = effects.AddBurnStacks(1);
-                    if (deactivateAt > 0 && next >= deactivateAt)
-                    {
-                        deactivatedIds ??= [];
-                        DeactivateAllTincturesLocked(player, now, recoveryStats,
-                            $"reached {deactivateAt} Mana Burn", allowLinger: true, deactivatedIds);
-                        thresholdDeactivated = true;
-                        statsChanged = true;
-                        break;
-                    }
-                }
-                if (thresholdDeactivated) break;
+                deactivatedIds ??= [];
+                DeactivateAllTincturesLocked(player, now, recoveryStats,
+                    $"reached {deactivateAt} Mana Burn", allowLinger: true, deactivatedIds);
+                statsChanged = true;
             }
+            else
+            {
+                foreach (var active in effects.ActiveSnapshot())
+                    if (active.NextBurnAt <= now)
+                        (due ??= new()).Enqueue((active, 0), (active.NextBurnAt, active.Slot));
+            }
+            while (due is not null && due.TryDequeue(out var entry, out var time))
+            {
+                var active = entry.Active;
+                double burnAt = Math.Max(drainFrom, time.At);
+                drain += Rate() * (burnAt - drainFrom);
+                drainFrom = burnAt;
+                active.NextBurnAt += active.DebuffInterval;
+                if (entry.Steps < 99 && active.NextBurnAt <= now)
+                    due.Enqueue((active, entry.Steps + 1), (active.NextBurnAt, active.Slot));
+                if (avoidChance > 0 && AreaRng(player).Next(100) < avoidChance) continue;
+                int stacks = effects.AddBurnStacks(1);
+                if (deactivateAt <= 0 || stacks < deactivateAt) continue;
+                deactivatedIds ??= [];
+                DeactivateAllTincturesLocked(player, now, recoveryStats,
+                    $"reached {deactivateAt} Mana Burn", allowLinger: true, deactivatedIds);
+                statsChanged = true;
+                break;
+            }
+            if (effects.AnyActive) drain += Rate() * (now - drainFrom);
+            if (lifeBurn) lifeDrain = drain;
+            else manaDrain = drain;
 
             if (effects.AnyActive)
             {
@@ -470,11 +486,6 @@ public static partial class Game
                     SyncTinctureBurnBuffLocked(player, lifeBurn);
                     statsChanged = true;
                 }
-                int ignored = Math.Max(0, TinctureStat(recoveryStats, "first_X_stacks_of_tincture_toxicity_have_no_effect"));
-                double drain = Tinctures.BurnPerSecond(effects.BurnStacks,
-                    lifeBurn ? player.PlayerMaxLife : player.Pools.Mana, ignored) * seconds;
-                if (lifeBurn) lifeDrain = drain;
-                else manaDrain = drain;
             }
         }
 
@@ -634,7 +645,12 @@ public static partial class Game
     // handles The Battle Within (on-hit Mana Burn), Grasping Nightshade (Wither and vines), Wildfire Phloem (Ignite
     // refresh & Covered in Ash on full life), and Nature's Concoction (adjacent flask charges on weapon hit, 0.5 s ICD).
     public static void TinctureOnWeaponHitLocked(Player player, IReadOnlyDictionary<uint, int> playerStats,
-        SpawnedMonster target, uint targetLifeBefore, double now, Random? random = null)
+        SpawnedMonster target, uint targetLifeBefore, double now, Random? random = null) =>
+        TinctureOnWeaponHitLocked(player, playerStats, target, targetLifeBefore, now, random,
+            WeaponFor(player) is { Melee: true, ItemClass: not null });
+
+    static void TinctureOnWeaponHitLocked(Player player, IReadOnlyDictionary<uint, int> playerStats,
+        SpawnedMonster target, uint targetLifeBefore, double now, Random? random, bool meleeWeapon)
     {
         var effects = player.TinctureEffects;
         if (!effects.AnyEffective) return;
@@ -662,15 +678,15 @@ public static partial class Game
 
         if (!effects.AnyActive) return;
 
-        // Nature's Concoction: flasks adjacent to active tinctures gain charges on weapon hit (0.5 s cooldown).
+        // Nature's Concoction: flasks adjacent to active tinctures gain charges on weapon hit (1 s cooldown).
         int adjCharges = Get("flasks_adjacent_to_active_tinctures_gain_X_charges_on_weapon_hit");
-        if (adjCharges > 0 && now - effects.LastAdjacentChargeGrantAt >= 0.5)
+        if (adjCharges > 0 && now - effects.LastAdjacentChargeGrantAt >= 1)
         {
-            effects.LastAdjacentChargeGrantAt = now;
-            foreach (var active in effects.ActiveSnapshot())
+            if (meleeWeapon && target.Hostile)
             {
-                if (active.Slot > 0) effects.QueuePendingAdjacentCharges((byte)(active.Slot - 1), adjCharges);
-                if (active.Slot < 4) effects.QueuePendingAdjacentCharges((byte)(active.Slot + 1), adjCharges);
+                effects.LastAdjacentChargeGrantAt = now;
+                for (byte slot = 0; slot < 5; slot++)
+                    if (effects.HasActiveAdjacentTo(slot)) effects.QueuePendingAdjacentCharges(slot, adjCharges);
             }
         }
 

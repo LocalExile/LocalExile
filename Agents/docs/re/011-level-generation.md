@@ -130,6 +130,11 @@ Vaal side area and trial forcing, shrine and breach counts) and `0x141ea8530` mi
 chance; checked live on five maps with area stats by the client's tile hash (2026-11-14), not yet draw by draw
 (traces do not record the stats). The WorldAreas row in memory
 is the `.datc64` row, so `AreaInfo.Load` reads these offsets from the file (`RawDat`).
+In HardMode (world +0xd7, 0x1d flag bit 0xe: `AreaInfo.HardMode`, a Ruthless league) the rolls read the +0x23e row
+(`0x142051018`, `0x141ea8820`), the Vaal side area block is skipped, stat 5945 included (`0x142051543`), and a
+`CoreLeagues` row whose bit is set in `map_hard_mode_leagues` (17180, kept at generator +0x280 by `0x142042798`) goes
+to `0x141ea8530` at chance 100 with no follow-up (`0x142050bb9`). The Gateway keys a played seed by the flag
+(`ServerLevels`), except where `0x142050dc0` returns at once.
 
 **The extra room pool** (generator +0x40, `ExtraRoomPool.cs`). Each rolled feature that is an `ExtraTerrainFeatures`
 row (`0x141f2f390`: by id; the Vaal side area flag, the discoverable hideout and the shrine count are not rows) goes
@@ -1667,9 +1672,11 @@ This enables manual recording and Gateway `/tour`; `tourloop.py` and `client_con
   Of 115 logged failures 107 match (the Delve cells, AbyssLeague and BetrayalTest give up as the client does when no room
   of a node's tag fits and the extra room pool is empty: "No possible rooms found for room at …").
   BetrayalMastermindFight seed 1 fails as the client does in a fill room's tagged slot with no tile in the tile set
-  (`0x141fef200`: a "missiontile" slot then takes a mission tile, any other the second store at param_1[2] + 0x90,
-  the extra room pool's tile store that its rows' tiles go to, neither ported; with no pool row bringing tiles the
-  port fails as the client does, else it stops): "Could not find matching feature tile at (36, 8) with feature name
+  (`0x141fef200`: a "missiontile" slot then takes a mission tile, not ported; any other slot looks in the second
+  store at param_1[2] + 0x90, the extra room pool's tile store that its rows' tiles go to, and places one draw from
+  it with no fit check, ported as `ExtraRoomPool.TileStore` (`Fill.PoolStore`, `RoomTiler.PoolStore`, the dungeon
+  tiler's fallback; Betrayal forts need it: their tower slots only have tiles in Fortress/tiles.tst, #1877); a tagged
+  slot with nothing in either store fails as the client does): "Could not find matching feature tile at (36, 8) with feature name
   'round west'" (churchruin_4.arm). The Sanctum floors: each `.dgr` is one node tagged
   "land", which no room has. The client does not use it: the floor's first graph is rebuilt (`0x141f65080`, a
   callback with the Sanctum state's two room bytes, +0x20 and +0x21, indexes into Data/SanctumRooms) as 6 × 4 cells

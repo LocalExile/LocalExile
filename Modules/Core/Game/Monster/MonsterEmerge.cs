@@ -102,11 +102,11 @@ public sealed class MonsterEmerge
 
     /// <summary>How long the variety's Emerge clip plays, in seconds (<see cref="DefaultSeconds"/> when unknown).</summary>
     public double Seconds(MonsterCatalog.Variety v) =>
-        _clips.TryGetValue(v.Id, out var clip) && clip.Seconds > 0 ? clip.Seconds : DefaultSeconds;
+        _clips.TryGetValue(MonsterCatalog.TimingId(v.Id), out var clip) && clip.Seconds > 0 ? clip.Seconds : DefaultSeconds;
 
     /// <summary>The variety's Emerge clip's index in its rig (0x1b2 plays it), or null when unknown.</summary>
     public uint? ClipIndex(MonsterCatalog.Variety v) =>
-        _clips.TryGetValue(v.Id, out var clip) && clip.Index >= 0 ? (uint)clip.Index : null;
+        _clips.TryGetValue(MonsterCatalog.TimingId(v.Id), out var clip) && clip.Index >= 0 ? (uint)clip.Index : null;
 
     /// <summary>The rise, in GGG's order and tick: the Transitionable step (0x2bc), then the Emerge action in place aimed
     /// at the monster itself, with the 0x1ac that starts its clip.</summary>

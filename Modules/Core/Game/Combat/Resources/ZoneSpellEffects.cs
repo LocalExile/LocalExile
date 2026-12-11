@@ -88,6 +88,8 @@ public static partial class Game
         public long Mana;
         public double NextStage = placed + 1;
 
+        public bool SelfOnly;
+
         public override ushort Buff => SigilOfPowerBuff;
     }
 
@@ -128,7 +130,10 @@ public static partial class Game
         else
         {
             if (state.Sigils.Remove(player, out var old)) EndZoneSpell(old, now);
-            var sigil = new SigilZone(player, skill, gem.Effect, source, centre, radius, now, duration, gem.Stats);
+            var sigil = new SigilZone(player, skill, gem.Effect, source, centre, radius, now, duration, gem.Stats)
+            {
+                SelfOnly = StatSourceValues(player).GetValueOrDefault(Stat.BuffAurasDontAffectAllies) != 0,
+            };
             state.Sigils.Add(player, sigil);
             ShowZoneSpell(sigil, "Metadata/Effects/Spells/circle_of_power/circle_of_power.ao", basis);
             UpdateZoneRecipients(sigil, now, changedStage: false);
@@ -171,7 +176,12 @@ public static partial class Game
                 area.Sigils.Remove(player);
                 EndZoneSpell(sigil, now);
             }
-            else UpdateZoneRecipients(sigil, now, changedStage: false);
+            else
+            {
+                if (player.StatSourcesCache is { } sources)
+                    sigil.SelfOnly = sources.Sources.GetValueOrDefault(Stat.BuffAurasDontAffectAllies) != 0;
+                UpdateZoneRecipients(sigil, now, changedStage: false);
+            }
         }
         return Task.CompletedTask;
     }
@@ -272,7 +282,8 @@ public static partial class Game
                 key => monster.Effects[key], stated: null, coldTakenFromChill: ChillingAreaIncreasesColdTaken(zone.ColdStats), owner: 0);
             if (applied is not null)
             {
-                zone.Chilled.Add(monster);
+                if (zone.Chilled.Add(monster))
+                    RecoverLifeOnNewChillLocked(zone.Owner, monster, applied);
                 zone.Owner.RecentEvents.Record(StatConditions.ChilledEnemy, now);
             }
             else zone.Chilled.Remove(monster);
@@ -283,7 +294,8 @@ public static partial class Game
 
     static bool ZoneReaches(ZoneSpell zone, Player player, double now) =>
         player is { Closed: false, LeavingArea: false, PlayerLife: > 0 } && ReferenceEquals(player.Area, zone.Area)
-        && zone.Contains(player.Walk.Position(now));
+        && zone.Contains(player.Walk.Position(now))
+        && (zone is not SigilZone { SelfOnly: true } || ReferenceEquals(zone.Owner, player));
 
     static void UpdateZoneRecipients(ZoneSpell zone, double now, bool changedStage)
     {
@@ -328,7 +340,7 @@ public static partial class Game
             AddZoneStat(stats, Stat.SpellAdditionalCriticalStrikeChancePermyriad, (long)shield.CritPerStage * shield.Stages);
             StatsChangeIn(shield.Until - now);
         }
-        AddSigilLightning(area, here, now, stats);
+        AddSigilLightning(area, here, now, stats, player);
         return stats;
     }
 
@@ -337,18 +349,21 @@ public static partial class Game
         if (TryZoneSpellArea(player, out var area)) AddSigilLightning(area, here, now, stats);
     }
 
-    static void AddSigilLightning(ZoneSpellArea area, (int X, int Y) here, double now, Dictionary<uint, int> stats)
+    static void AddSigilLightning(ZoneSpellArea area, (int X, int Y) here, double now, Dictionary<uint, int> stats, Player? recipient = null)
     {
         SigilZone? best = null;
         foreach (var sigil in area.Sigils.Values)
         {
-            if (!sigil.Active(now) || !sigil.Contains(here)) continue;
+            if (!sigil.Active(now) || !sigil.Contains(here) || sigil.SelfOnly && !ReferenceEquals(sigil.Owner, recipient)) continue;
             if (best is null || (long)sigil.LightningMax * sigil.Stages > (long)best.LightningMax * best.Stages)
                 best = sigil;
         }
         if (best is null) return;
-        AddZoneStat(stats, Stat.GlobalMinimumAddedLightningDamage, (long)best.LightningMin * best.Stages);
-        AddZoneStat(stats, Stat.GlobalMaximumAddedLightningDamage, (long)best.LightningMax * best.Stages);
+        int effect = recipient is null ? 0 : stats.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct);
+        AddZoneStat(stats, Stat.GlobalMinimumAddedLightningDamage,
+            ScaleReceivedBuff(ActorScale.Saturate((long)best.LightningMin * best.Stages), effect));
+        AddZoneStat(stats, Stat.GlobalMaximumAddedLightningDamage,
+            ScaleReceivedBuff(ActorScale.Saturate((long)best.LightningMax * best.Stages), effect));
         StatsChangeIn(best.Until - now);
     }
 
@@ -383,7 +398,10 @@ public static partial class Game
     static bool HasFrostShieldZones(Player player) =>
         TryZoneSpellArea(player, out var area) && area.Shields.Count > 0;
 
-    static int AbsorbFrostShield(Player player, (int X, int Y) here, (int X, int Y) enemy, int damage, double now)
+    static int AbsorbFrostShield(Player player, (int X, int Y) here, (int X, int Y) enemy, int damage, double now) =>
+        (int)AbsorbFrostShield(player, here, enemy, (long)damage, now);
+
+    static long AbsorbFrostShield(Player player, (int X, int Y) here, (int X, int Y) enemy, long damage, double now)
     {
         if (damage <= 0 || !TryZoneSpellArea(player, out var area) || area.Shields.Count == 0) return damage;
         FrostShieldZone? best = null;
@@ -391,8 +409,9 @@ public static partial class Game
         foreach (var shield in area.Shields.Values)
         {
             if (!shield.Active(now) || shield.Life <= 0 || !shield.Contains(here)) continue;
-            int percent = shield.Contains(enemy) ? shield.InsideAbsorb : shield.OutsideAbsorb;
-            int share = (int)Math.Min(shield.Life, (long)damage * Math.Clamp(percent, 0, 100) / 100);
+            int percent = Math.Clamp(shield.Contains(enemy) ? shield.InsideAbsorb : shield.OutsideAbsorb, 0, 100);
+            long shareOfHit = damage / 100 * percent + damage % 100 * percent / 100;
+            int share = (int)Math.Min(shield.Life, shareOfHit);
             if (share > absorb) { best = shield; absorb = share; }
         }
         if (best is null) return damage;

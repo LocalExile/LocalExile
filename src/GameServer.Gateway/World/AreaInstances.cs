@@ -13,14 +13,23 @@ public static class AreaInstances
     /// <summary>Whether the area's instance is made again on the next entry: a town (one live instance per league) or a
     /// character's hideout (one per character). A map's own instance is not.</summary>
     public static bool RecreatedOnEntry(ushort area) =>
-        WaypointCatalog.Areas.Find(area) is { IsTown: true } || HideoutCatalog.ByArea(area) is not null;
+        WaypointCatalog.Areas.IsTown(area) || HideoutCatalog.ByArea(area) is not null;
 
-    /// <summary>Asks Auth for the area's live instances and whether the instance is missing from them.</summary>
+    /// <summary>Asks Auth whether the specific instance is no longer live (independently of chooser visibility, so
+    /// party members and map guests accurately detect live instances created by someone else).</summary>
     public static async Task<bool> Gone(Player player, ushort area, ulong instance) =>
-        Gone(await InstanceControl.CallAsync(new ControlRequest { Op = "list", Ticket = player.Ticket, Area = area }), instance);
+        instance != 0 && Gone(await InstanceControl.CallAsync(new ControlRequest
+        {
+            Op = "exists",
+            Ticket = player.Ticket,
+            Area = area,
+            Instance = instance,
+        }), instance);
 
-    /// <summary>Whether the instance list, when it answered, no longer has the instance (a transfer to it would be
-    /// refused).</summary>
+    /// <summary>Whether Auth's answer (<c>exists</c> or <c>list</c>) confirms the instance is no longer live (a transfer
+    /// to it would be refused). Errors or incomplete replies return false so transient failures never drop a route.</summary>
     public static bool Gone(ControlResponse listed, ulong instance) =>
-        listed.Ok && listed.Instances is { } available && available.All(i => i.Id != instance);
+        listed.Ok && (listed.Exists is bool exists
+            ? !exists
+            : listed.Instances is { } available && available.All(i => i.Id != instance));
 }

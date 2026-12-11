@@ -41,7 +41,7 @@ public static partial class Game
         var at = m.Walk.Position(now);
         var stats = new Dictionary<uint, int>();
         int passivePhysToFire = 0;
-        foreach (var aura in PassiveBuffAuras.EnemyAurasFor([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. AnointPassives.GrantedFor(player)], LeagueFor(player).HardMode, EnemyAuraActs))
+        foreach (var aura in PassiveBuffAuras.EnemyAurasFor([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)], LeagueFor(player).HardMode, EnemyAuraActs))
             if (aura.Stats.Count > 0 && Dist(at, playerAt) <= aura.Radius)
                 foreach (var (key, value) in aura.Stats)
                 {
@@ -69,7 +69,7 @@ public static partial class Game
         if (!m.Hostile || player.PlayerLife == 0 || !(stat is var key)) return 0;
         var at = m.Walk.Position(now);
         long sum = 0;
-        foreach (var aura in PassiveBuffAuras.EnemyAurasFor([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. AnointPassives.GrantedFor(player)], LeagueFor(player).HardMode, EnemyAuraActs))
+        foreach (var aura in PassiveBuffAuras.EnemyAurasFor([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)], LeagueFor(player).HardMode, EnemyAuraActs))
             if (Dist(at, playerAt) <= aura.Radius)
                 foreach (var (s, value) in aura.Stats) if (s == key) sum += value;
         return (int)Math.Clamp(sum, int.MinValue, int.MaxValue);
@@ -82,7 +82,7 @@ public static partial class Game
         int value = Math.Min(0, m.Effects[stat]);
         if (!m.Hostile || player.PlayerLife == 0) return value;
         var at = m.Walk.Position(now);
-        foreach (var aura in PassiveBuffAuras.EnemyAurasFor([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated], LeagueFor(player).HardMode, EnemyAuraActs))
+        foreach (var aura in PassiveBuffAuras.EnemyAurasFor([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)], LeagueFor(player).HardMode, EnemyAuraActs))
             if (Dist(at, playerAt) <= aura.Radius)
                 foreach (var (s, v) in aura.Stats) if (s == stat && v < value) value = v;
         return value;

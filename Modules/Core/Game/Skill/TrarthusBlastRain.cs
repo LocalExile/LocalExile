@@ -40,7 +40,7 @@ public static partial class Game
             + Get(Stat.ProjectileDamagePlusPct) + (shot.FromTotem ? Get(Stat.TotemDamagePlusPct) : 0)
             + (trap || mine ? (double)Get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct)
                 + Get(Stat.TrapOrMineDamagePlusPct) + (recentMine ? Get(Stat.MineAreaDamagePlusPctIfDetonatedMineRecently) : 0) : 0);
-        double more = DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal)) * ChargeDamageMore(caster);
+        double more = DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal));
         foreach (uint stat in BowRainBurnMore) more *= Math.Max(0, 1 + Get(stat) / 100d);
         if (trap || mine)
         {
@@ -65,7 +65,7 @@ public static partial class Game
 
     static Task TickTrarthusBurn(Player player) => TrarthusBurnTargets.TryGetValue(player.Area, out var targets)
         ? TickStrongestDots(player, targets, TrarthusBurns.GetOrCreateValue,
-            (monster, now) => MonsterDotTaken(monster, DamageType.Fire, now), "burnt by Blast Rain of Trarthus")
+            (monster, now) => MonsterDotTaken(monster, DamageType.Fire, now), "burnt by Blast Rain of Trarthus", DamageType.Fire)
         : Task.CompletedTask;
 
     static void ApplyTrarthusBurn(Player player, uint id, SpawnedMonster monster, DamageOverTime burn, double now)

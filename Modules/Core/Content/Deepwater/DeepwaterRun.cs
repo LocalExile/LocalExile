@@ -10,8 +10,7 @@ internal sealed class DeepwaterRun
     /// rate_b) and the instance time it was sent at, its drop animation (1-3) and its place in the placing order.</summary>
     public sealed record Lantern(uint Id, int X, int Y, float A, float RateA, float B, float RateB, double SetAt, int Drop, int Order)
     {
-        /// <summary>When its light starts (instance seconds): its drop clip's <c>light</c> event
-        /// (<see cref="DeepwaterLanterns.LightDelay"/> after it is placed). No light before.</summary>
+        /// <summary>When its light starts (instance seconds; immediate on placement).</summary>
         public double LitAt { get; init; }
 
         /// <summary>The task data as the client reads it (4 × f32 LE).</summary>
@@ -75,9 +74,6 @@ internal sealed class DeepwaterRun
     public bool OwnerEntered { get; set; }
     public RunPhase Phase { get; set; } = RunPhase.Exploring;
     public readonly List<Lantern> Lanterns = [];
-    /// <summary>Lanterns placed whose drop clip has not reached its <c>light</c> event: created without their light task,
-    /// which they get when it does (DeepwaterModule.LanternLit).</summary>
-    public readonly HashSet<uint> Unlit = [];
     /// <summary>Per-player <c>Deepwater/Objects/Pointer</c> entity IDs (keyed by <c>player.Id</c>, guarded by <see cref="Gate"/>).</summary>
     public readonly Dictionary<uint, uint> Pointers = [];
     /// <summary>The run's first lantern has not lit yet (it drops after the owner's arrival): until it does nobody drowns,

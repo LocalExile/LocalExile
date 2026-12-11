@@ -31,6 +31,10 @@ public sealed class GameArea(ulong seed)
     public AreaObjectRecords Objects => field ??= new(this);
     /// <summary>The area was generated (its monsters and objects placed): once, by its first player (GameEvents.AreaGenerated).</summary>
     public bool Generated { get; set; }
+    /// <summary>The connection generating the area right now, until it has run GameEvents.AreaGenerated. One that dies or
+    /// throws before that leaves the latch set with nothing placed: it is cleared when that connection leaves, so the
+    /// next player generates the area instead of entering an empty one.</summary>
+    public Player? GeneratedBy { get; set; }
     public readonly AreaZones Zones = new(new AreaGrid());
     /// <summary>The area's awake monsters (and the players' minions in it) by object id.</summary>
     public MonsterTable Monsters => field ??= new(this);

@@ -70,6 +70,7 @@ public static partial class Game
         ClearAmbush(player);
         ClearConvergence(player);
         ClearRetributionConflux(player);
+        ClearShapersPresence(player);
         ClearSteelworm(player);
         ClearWildSavagery(player);
         ClearInnervation(player);
@@ -104,6 +105,7 @@ public static partial class Game
                 }
             foreach (var (player, _) in ConvergenceWindows) ClearConvergence(player);
             foreach (var (player, _) in RetributionConflux) ClearRetributionConflux(player);
+            foreach (var (player, _) in ShapersPresenceWindows) ClearShapersPresence(player);
             foreach (var (player, _) in AmbushBuffs) ClearAmbush(player);
             ClearAllSteelworms();
             foreach (var (player, _) in WildSavagery) ClearWildSavagery(player);
@@ -154,11 +156,12 @@ public static partial class Game
         stats[Stat.IsFrozen] = 1;
         stats[Stat.YouCountAsFrozen] = 1;
         if (now < state.CastFinishes) return stats;
-        Add(Stat.BaseManaRegenerationRatePerMinute, state.ManaRegen);
-        Add(Stat.BaseEnergyShieldRegenerationRatePerMinute, state.ShieldRegen);
+        long effectiveness = Math.Max(0L, 100L + stats.GetValueOrDefault(Stat.BuffEffectOnSelfPlusPct));
+        Add(Stat.BaseManaRegenerationRatePerMinute, state.ManaRegen * effectiveness / 100);
+        Add(Stat.BaseEnergyShieldRegenerationRatePerMinute, state.ShieldRegen * effectiveness / 100);
         return stats;
 
-        void Add(uint key, int amount) => stats[key] = ActorScale.Saturate((long)stats.GetValueOrDefault(key) + amount);
+        void Add(uint key, long amount) => stats[key] = ActorScale.Saturate(stats.GetValueOrDefault(key) + amount);
     }
 
     static (int Physical, int Other, int Chaos) VaalArcticArmourHit(Player player,

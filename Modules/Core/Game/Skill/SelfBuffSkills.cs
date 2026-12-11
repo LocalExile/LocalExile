@@ -118,7 +118,8 @@ public static partial class Game
         public ushort Buff, Skill;
         public int Token;
         public int Level;
-        public double Until, Seconds;
+        public int TriggerAction;
+        public double Until, Seconds, TriggerUntil;
         public int LifeDegenPctPerMinute, ShieldDegenPctPerMinute;
         public readonly Dictionary<uint, int> Stats = [];
     }
@@ -175,7 +176,10 @@ public static partial class Game
 
         bool AddRunning(SelfBuff? buff)
         {
-            if (buff is null || now >= buff.Until) return false;
+            if (buff is null) return false;
+            bool active = now < buff.Until
+                || buff.TriggerAction > 0 && player.ActionCount == buff.TriggerAction && now < buff.TriggerUntil;
+            if (!active) return false;
             foreach (var (key, value) in buff.Stats)
                 stats[key] = stats.GetValueOrDefault(key) + value;
             return true;
@@ -273,14 +277,18 @@ public static partial class Game
         double damageSeconds = SkillDurationModifiers.Seconds(GolemStat(own, Stat.BaseSecondarySkillEffectDuration),
             key => GolemStat(playerStats, key), key => GolemStat(own, key));
         var used = SupportedSkill(player, skillId);
-        double swing = attackSeconds ?? (used.Effect >= 0 && SkillsFor(player).IsAttack(used.Effect)
-            ? SupportedAttackSeconds(player, skillId) : 0);
+        bool meleeAttack = attackSeconds.HasValue
+            || used.Effect >= 0 && SkillsFor(player).IsAttack(used.Effect)
+                && (SkillsFor(player).IsMelee(used.Effect) || WeaponProfileFor(player, activeSet: true).Melee);
+        double swing = !meleeAttack ? 0 : attackSeconds ?? SupportedAttackSeconds(player, skillId);
         var damage = set.PhaseRunDamage ??= new();
         if (Math.Abs(player.PhasingUntil - run.Until) < 1e-9) player.PhasingUntil = now;
         run.Until = now;
         damage.Skill = run.Skill;
         damage.Seconds = damageSeconds;
-        damage.Until = now + damageSeconds + Math.Max(0, swing);
+        damage.Until = now + damageSeconds;
+        damage.TriggerAction = swing > 0 ? player.ActionCount : 0;
+        damage.TriggerUntil = swing > 0 ? now + Math.Max(damageSeconds, swing) : 0;
         damage.Stats.Clear();
         damage.Stats[Stat.PhaseRunMeleePhysicalDamagePlusPctFinal] = GolemStat(own, Stat.PhaseRunMeleePhysicalDamagePlusPctFinal);
         if (!player.Connection.Connected) return;
@@ -293,7 +301,7 @@ public static partial class Game
     // base_physical_damage_%_of_maximum_life/energy_shield_to_deal_per_minute (lethal, as the trial traps' is; energy
     // shield first). A kill while it lasts refreshes its duration (ActiveSkills blood_rage); a new cast restarts it.
     // shortcut: increased buff effect and the degeneration's damage-over-time modifiers are not applied.
-    static async Task StartBloodRage(Player player, ushort skillId)
+    internal static async Task StartBloodRage(Player player, ushort skillId)
     {
         var gem = SupportedSkill(player, skillId);
         var own = gem.Stats;
@@ -351,7 +359,7 @@ public static partial class Game
                     && s.WornGrant is { EffectId: JunBloodRageEffect } grant && grant.Host == source.Host);
                 if (skill?.WornGrant is not { } item) return;
                 double now = AreaTime(player);
-                if (now < LinkedTriggersOf(player).ReadyAt.GetValueOrDefault(skill.Effect)) return;
+                if (!TriggerCooldownReadyLocked(player, skill.Effect, skill.Level, now)) return;
                 var gem = SupportedSkill(player, skill.Id);
                 if (!gem.RequirementsMet || gem.WornGrant != item || PlacedKind(gem) is not (false, false)
                     || IsTotemSkill(player, skill.Id) || gem.Supports.Any(s => s.Effect.Added.Contains(36))

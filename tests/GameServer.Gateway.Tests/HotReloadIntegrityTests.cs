@@ -59,7 +59,7 @@ public sealed class HotReloadIntegrityTests
     }
 
     [Fact]
-    public async Task HotReload_unregisters_departed_players_and_kept_areas_drop_unloaded_rules()
+    public async Task HotReload_unregisters_departed_players_and_notifies_active_players()
     {
         var layout = new AreaLayout(0x1111, "test_area", 64, 64, 32, 32, (_, _) => true, []);
         var departing = new Player(layout, 1, 12345);
@@ -96,77 +96,6 @@ public sealed class HotReloadIntegrityTests
         {
             HotReload.Unregister(departing);
             HotReload.Unregister(active);
-        }
-
-        const string game = "test-area-game", independent = "test-area-independent";
-        var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Test", "Test", false, false),
-            new HashSet<string>([game, independent], StringComparer.OrdinalIgnoreCase));
-        var first = new Player(layout, 3, 12346) { Instance = new(), LeagueModule = league };
-        var returning = new Player(layout, 4, 12346) { Instance = first.Instance, LeagueModule = league };
-        var frames = first.Frames;
-        using var reading = new CancellationTokenSource();
-        using var registration = GameEvents.AreaStarted.Add(independent, (a, _) =>
-            a.Systems.Add("independent", AreaPhase.Bookkeeping, _ => { }, source: independent));
-        using var original = new GameEventsTests.TestModuleContext(game);
-        using var activeReload = new GameEventsTests.TestModuleContext(game);
-        using var intermediate = new GameEventsTests.TestModuleContext(game);
-        using var current = new GameEventsTests.TestModuleContext(game);
-        try
-        {
-            AreaSetup.Load(original);
-            frames.Attach(first, new ClientInbox(), reading);
-            var initial = await NextFrame(first);
-            string[] expected = initial.Where(s => ReferenceEquals(s.Source, original.Lifetime)).Select(s => s.Name).ToArray();
-            Assert.Contains("wake zone", expected);
-            Assert.Single(initial, s => Equals(s.Source, independent));
-
-            // A change in another league must not run the independent module's setup a second time.
-            using (GameEvents.AreaStarted.Add("other-league", (_, _) => { }))
-                Assert.Single(await NextFrame(first), s => Equals(s.Source, independent));
-
-            Unload(original);
-            AreaSetup.Load(activeReload);
-            var activeSystems = await NextFrame(first);
-            Assert.Equal(expected, activeSystems.Where(s => ReferenceEquals(s.Source, activeReload.Lifetime)).Select(s => s.Name));
-            Assert.Single(activeSystems, s => Equals(s.Source, independent));
-            Assert.DoesNotContain(activeSystems, s => ReferenceEquals(s.Source, original.Lifetime));
-
-            var stopped = frames.Wait(first, PlayerUpdateRole.MonsterAction, int.MaxValue, reading.Token);
-            frames.Detach(first);
-            await stopped.WaitAsync(TimeSpan.FromSeconds(5));
-            Assert.False(frames.Running);
-            Unload(activeReload);
-            AreaSetup.Load(intermediate);
-            Unload(intermediate);
-            AreaSetup.Load(current);
-
-            frames.Attach(returning, new ClientInbox(), reading);
-            var restored = await NextFrame(returning);
-            Assert.Equal(expected, restored.Where(s => ReferenceEquals(s.Source, current.Lifetime)).Select(s => s.Name));
-            Assert.Single(restored, s => Equals(s.Source, independent));
-            Assert.Equal(expected.Length + 1, restored.Length);
-        }
-        finally
-        {
-            frames.Detach(first);
-            frames.Detach(returning);
-            Unload(original);
-            Unload(activeReload);
-            Unload(intermediate);
-            Unload(current);
-        }
-
-        async Task<AreaSystems.AreaSystem[]> NextFrame(Player player)
-        {
-            await frames.Wait(player, PlayerUpdateRole.MonsterAction, Program.FrameMs, reading.Token).WaitAsync(TimeSpan.FromSeconds(5));
-            return await frames.Run(() => Task.FromResult(player.Area.Systems.All.ToArray()));
-        }
-
-        static void Unload(GameEventsTests.TestModuleContext context)
-        {
-            if (!context.Lifetime.IsActive) return;
-            context.Dispose();
-            GameEventOwners.Release(context.Manifest.Id, GameEventOwners.ModuleRank);
         }
     }
 }

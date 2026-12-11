@@ -26,6 +26,9 @@ public sealed class KillOnslaught
     // otherwise remove and re-add it every tick (#849 review follow-up).
     const double RepresentSeconds = 1;
     public bool Applied => double.IsFinite(SentUntil);
+    /// <summary>Whether the client would be told something new now: the buff starts, or its shown end moved enough.
+    /// A gain on every hit otherwise waits for the player tick, which presents it anyway.</summary>
+    public bool PresentationDue => !Applied || Until - SentUntil >= RepresentSeconds;
 
     public static IReadOnlyList<(int Chance, double Seconds)> From(Func<uint, int> get)
     {
@@ -47,6 +50,15 @@ public sealed class KillOnslaught
         foreach (var (chance, s) in Rolls)
             if (RandomRolls.Chance(chance, 100, random)) seconds = Math.Max(seconds, s);
         return Gain(now, seconds);
+    }
+
+    /// <summary>A gain of <paramref name="seconds"/> at <paramref name="now"/> (an effect rule's): whether it started
+    /// or lengthened Onslaught. A gain never shortens the Onslaught running.</summary>
+    public bool Extend(double now, double seconds)
+    {
+        if (seconds <= 0 || now + seconds <= Until) return false;
+        Until = now + seconds;
+        return true;
     }
 
     /// <summary>One hit at <paramref name="now"/>: whether it started or lengthened Onslaught ("You gain Onslaught for
@@ -89,13 +101,18 @@ public static partial class Game
     // Read when the player stats are built, not per death: an area hit that kills a pack does not rebuild them per corpse.
     public static void ConfigureKillOnslaught(Player player, Func<uint, int> get)
     {
-        var rolls = ItemEffectRules.Enabled ? ItemEffectRules.Current.OnslaughtRolls(get) : KillOnslaught.From(get);
+        var rules = ItemEffectRules.Enabled ? ItemEffectRules.For(player) : null;
+        var rolls = rules is not null ? rules.OnslaughtRolls(get) : KillOnslaught.From(get);
         var onslaught = KillOnslaughtOf(player);
         onslaught.Rolls = rolls;
-        onslaught.HitMs = get(Stat.GainOnslaughtOnHitDurationMs);
-        onslaught.TauntedKillMs = get(Stat.OnslaughtBuffDurationOnKillingTauntedEnemyMs);
-        onslaught.EnemyOnslaughtChance = get(Stat.ChanceToGrantNearbyEnemiesOnslaughtOnKillPct);
-        onslaught.EnemyChaoticMightChance = get(Stat.ChanceToGrantNearbyEnemiesOldUnholyMightOnKillPct);
+        onslaught.HitMs = rules is not null ? rules.OnslaughtHitMs(get) : get(Stat.GainOnslaughtOnHitDurationMs);
+        onslaught.TauntedKillMs = rules is not null ? rules.OnslaughtTauntedKillMs(get)
+            : get(Stat.OnslaughtBuffDurationOnKillingTauntedEnemyMs);
+        var (enemyOnslaught, enemyChaotic) = rules is not null ? rules.NearbyEnemyKillBuffChances(get)
+            : (get(Stat.ChanceToGrantNearbyEnemiesOnslaughtOnKillPct),
+                get(Stat.ChanceToGrantNearbyEnemiesOldUnholyMightOnKillPct));
+        onslaught.EnemyOnslaughtChance = enemyOnslaught;
+        onslaught.EnemyChaoticMightChance = enemyChaotic;
     }
 
     const int ExtractorEnemyRadius = 40;
@@ -196,6 +213,16 @@ public static partial class Game
     }
 
     public static bool OnslaughtOnKill(Player player) => OnslaughtOnKill(player, AreaTime(player), taunted: false);
+
+    // The Reliquarian's Vaal Caress: "You gain Onslaught for {0} seconds on using a Vaal Skill"
+    // (onslaught_on_vaal_skill_use_duration_ms), the same timed Onslaught as the kill one.
+    public static bool OnslaughtOnVaalUse(Player player)
+    {
+        if (player.PlayerLife == 0) return false;
+        int ms = CharacterPlayerStats(player).GetValueOrDefault(Stat.OnslaughtOnVaalSkillUseDurationMs);
+        return ms > 0 && KillOnslaughtOf(player).Gain(AreaTime(player), ms / 1000d)
+            && Marked(player, PlayerStatStep.Onslaught);
+    }
 
     static bool OnslaughtOnKill(Player player, double now, bool taunted)
     {

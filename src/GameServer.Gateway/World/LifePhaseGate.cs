@@ -18,6 +18,8 @@ public sealed class LifePhaseGate(IReadOnlyList<int> thresholds)
         Active = true;
         return true;
     }
+    public void Cancel() => Active = false;
+
     public void Finish()
     {
         if (!Active) return;

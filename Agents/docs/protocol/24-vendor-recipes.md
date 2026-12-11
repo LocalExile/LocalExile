@@ -31,8 +31,10 @@ all original items. Socketed equipment cannot enter the sale until its gems have
   individually reach 40, so a bare sum of 80 does not necessarily pay twice. Chisel recipes remain disabled.
 - Identical rare-name pairs/triples, their quality bonuses; same-base normal/magic/rare(/unique) sets; five matching
   magic/rare bases; three identical uncorrupted unique variants with matching explicit modifier identities.
-- Three-to-one essence tiers, oils and table-defined map upgrades; five-to-one Kalguuran rune upgrades. No upgrade
-  when the data has no next tier. Unspent units of a successfully matched currency upgrade are returned.
+- Three generic maps of one tier (T1-15, any rarity) -> one normal map a tier higher; five corrupted magic/rare maps
+  of one base -> one uncorrupted (Vaal Temple; never Valdo, 3.26.0e). Three-to-one essence tiers, oils and other
+  table-defined upgrades; five-to-one Kalguuran rune upgrades. No upgrade when the data has no next tier.
+  Unspent units of a successfully matched currency upgrade are returned.
 - Three tattoos of one tribe -> one random tattoo of that tribe (`TattooCatalogue.VendorPool`/`VendorTattoo`). The
   client tables carry `PassiveSkillTattoos.Tribe` (11 on the untagged Honoured/Journey/Ancestral/Forbidden rows) but
   not the recipe weights; they are the wiki's 60,000-tattoo vendoring sample (3:3:3:1:1 per tribe, Kitava may be
@@ -50,7 +52,39 @@ all original items. Socketed equipment cannot enter the sale until its gems have
 - Three flask bases -> next flask base and life + mana + Fusing -> hybrid flask.
 - Loreweave from 60 unique rings, Kingmaker from Soul Taker, Heartbreaker and one Orb of Fusing, and The Taming from
   Berek's Grip, Berek's Pass and Berek's Respite. Kingmaker and The Taming carry uniform Shaper or Elder influence.
+  Kingmaker and the five-matching-bases recipe refuse corrupted inputs; Breach Rings, Thief's Trinkets, Talismans
+  and corrupted maps stay allowed, as their bases are corrupted by nature.
+- A set of influenced rares pays one Exalted Orb (two when all are unidentified), as since 3.28.0.
+- The flask upgrade chain stops at Sanctified; Divine and Eternal flasks cannot be combined.
+- 60 Breach rings (any mix of Cryonic, Enthalpic, Synaptic, Organic and Fugitive, or 60 legacy Breach Rings; any rarity,
+  identified or not, corrupted or split) -> a rare, unidentified Grasping Mail at the rings' average item level, with 1-3
+  Breachlord modifiers (50/33/17%). Each modifier comes from the Breachlord of a random ring among the 60 (legacy rings:
+  any), then by the wiki's weights: Mods.dat gives them a spawn weight of 0. 60 unique rings are still a Loreweave.
 - Three ordinary scarabs yield one eligible scarab of a different type.
+- Each Veiled Scarab sold yields one random scarab of the scarab drop pool (poewiki: it "became a random scarab
+  when right-clicked or vendored").
+- The offer shows the outputs of both scarab recipes as "A random Scarab": `HiddenItem1x1` with the Imprint
+  component's text (flag bit 1, a compact ClientStrings row + 1, `HiddenItemScarab`), one placeholder per scarab (it
+  does not stack). Acceptance checks worst-case inventory room for the placeholders before drawing (preventing
+  full-inventory reroll probing), then draws the scarabs (poewiki, 3.13.0: recipe outputs stay hidden until the trade
+  is complete) and stacks them normally onto matching inventory stacks.
+  `GameEvents.QuoteVendor` returns the placeholders, not the scarabs.
+- The catalyst and tattoo recipes offer their output the same way: one "A random Catalyst" (`HiddenItemCatalyst`)
+  per three catalysts, and one "A random <tribe> Tattoo" (`HiddenItemTattoo<tribe>`, rows in `TattooCatalogue` tribe
+  order) per three tattoos; both are drawn on accept from the recipe's pool, after the same worst-case room check
+  (one free cell per placeholder). Offer limit (retail 3.30, capture
+  2026-12-09 21:57): the window shows at most 60 entries (one placeholder per exchange, leftover inputs as a real
+  stack). With more, the vendor shows the first 60 and S→C 0xb8 is resent without flag 0x10 and with +0x56 = 95
+  (BackendErrors NotEnoughRoomForItem, shown on the vendor's side, Accept disabled); taking items back under the
+  cap sends 0x11 and 0 again. Retail resends 0xb8 on every offer change; so does the Gateway. Whether retail pays
+  anything at the cap is not known (Accept is disabled); the Gateway refuses it. The Gateway does the same for any
+  reward that does not fit (large items too; not retail-checked).
+  Inventory room (retail 3.30, capture 2026-12-09 21:57 part 2): when the vendor's offer would not fit the inventory
+  once the offered items are gone, 0xb8 is resent with 0x10 cleared and no error id (0x09; the client shows "Not
+  enough space to accept this trade", Accept disabled); taking items back until it fits sends 0x19 again. The
+  Gateway checks with the inventory's own placement (the same worst-case check as accepting) on every offer change
+  and sends 0x01 / 0x11. Maps and uniques get no placeholder: no recipe here
+  draws a random map or unique (map upgrades and three identical uniques have a fixed output).
 - Ordinary single-item fallback prices: unidentified magic/rare Transmutation shards, identified affix prices,
   six-explicit rare Augmentation and two-explicit rare Scouring, then Scroll Fragment.
 
@@ -64,7 +98,8 @@ are rejected explicitly until implemented; never silently downgraded to a fragme
 
 A full rare set with the same single influence ([13](13-items.md) §2f) yields two Exalted Shards, or four when
 every piece is unidentified. The three-for-one catalyst exchange samples a different ordinary catalyst
-uniformly. Native output weights are unverified.
+uniformly, never Sinistral or Dextral (poewiki: "Cannot return a Tainted Catalyst, Sinistral Catalyst, or Dextral
+Catalyst"). Native output weights are unverified.
 
 Map upgrades use the target listed in Maps.dat where available and the next regular atlas tier for eligible
 generic map bases. Other named unique combinations, catalyst quality recipes, Breach blessing conversions,

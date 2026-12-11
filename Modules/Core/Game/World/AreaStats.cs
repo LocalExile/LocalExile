@@ -27,7 +27,10 @@ public static partial class Game
         bool known = effect >= 0;
         var types = new SkillArea.Types(known && skills.IsMelee(effect), known && skills.IsAttack(effect),
             known && skills.IsWarcry(effect), known && skills.IsVaal(effect),
-            Get(Stat.IsTotem) != 0, Get(Stat.IsTrap) != 0, Get(Stat.IsRemoteMine) != 0);
+            Get(Stat.IsTotem) != 0, Get(Stat.IsTrap) != 0, Get(Stat.IsRemoteMine) != 0)
+        {
+            Bow = known && skills.HasType(effect, "Bow"),
+        };
         if (Get(Stat.GladiatorAreaOfEffectPlusPctFinalWhileWieldingMace) != 0
             && !WeaponProfileFor(player, activeSet: true).Mace
             && ActiveMainHand(player)?.Type?.Class != "Sceptre" && ActiveOffHand(player)?.Type?.Class != "Sceptre")
@@ -48,6 +51,7 @@ public static partial class Game
         {
             if (IsHeraldAura(id)) typed += Get(Stat.AreaOfEffectPlusPctWithHeraldSkills);
             if (id == "InfernalCry") typed += Get(Stat.InfernalCryAreaOfEffectPlusPct);
+            if (IsBlightChannel(id) || id == VaalBlightEffect) typed += Get(Stat.BlightRadiusPlusPct);
             if (IsDischarge(id) && Get(Stat.DischargeAreaOfEffectPlusPctFinal) is int dischargeArea and not 0)
             {
                 const uint more = Stat.SkillAreaOfEffectPlusPctFinalFromSkillSpecificStat;
@@ -89,6 +93,7 @@ public static partial class Game
         }
         if (player.PlayerLife == 0 && Get(Stat.AreaOfEffectPlusPctWhileDead) is int deadArea and not 0)
             typed = ActorScale.Saturate((long)typed + deadArea);
+        typed = ActorScale.Saturate((long)typed + LightRadiusAreaOfEffectBonusPct(player, stats));
         if (typed != 0)
             stats[SkillArea.Increase] = stats.GetValueOrDefault(SkillArea.Increase) + typed;
         if (Get(Stat.StygianSpireTotemAreaOfEffectPlusPctFinalPerMaximumTotem) is int totemMore and not 0)

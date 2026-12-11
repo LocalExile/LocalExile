@@ -166,7 +166,12 @@ public static class DepravedTrinity
             if (count != 0) c.Area.Buffs.Set(c.Id, new(row, Stacks: (ushort)count)); else c.Area.Buffs.Clear(c.Id, row);
         }
         c.Pools = PoolsFor(c, c.Pools.Level); c.ApplyMovementSpeed();
-        if (!c.Closed && !c.LeavingArea) await SendPlayerStatSnapshot(c, () => PlayerStatsOffFrames(c), null);
+        // The exposures' stacks reach stats through PlayerStatSources: without the mark a frame-built graph keeps the old values.
+        if (!c.Closed && !c.LeavingArea)
+        {
+            MarkPlayerStats(c, PlayerStatStep.Sources);
+            await SendPlayerStatSnapshot(c, () => PlayerStatsOffFrames(c), null);
+        }
     }
     public static Task Leaving(Player c) => !Exposures.TryGetValue(c, out _) ? Task.CompletedTask : ExposureUpdate(c, false, false, 0, clear: true);
     static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt((double)(a.X - b.X) * (a.X - b.X) + (double)(a.Y - b.Y) * (a.Y - b.Y));

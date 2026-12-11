@@ -956,9 +956,14 @@ public static class BlackKnightController
         // Drop boss loot: Gold + Svalinn unique chance + Runegraft chance.
         var dropAt = player.Layout.Near(killAt);
         await SettlersBosses.DropBossGold(player, dropAt, minGold: 8000, maxGold: 15000, ownerOnly: false);
-        await SettlersBosses.TryDropBossUnique(player, dropAt, arena.Level, UniqueDropPool, SvalinnDropChance, scatterIndex: 13);
-        if (AreaRng(player).NextDouble() < 0.35)
-            await SettlersBosses.DropRunegrafts(player, dropAt, arena.Level, 1, 1, scatterBase: 15);
+        await SettlersBosses.TryDropBossUnique(player, dropAt, arena.Level,
+            SettlersBosses.UniquePool("settlers_black_knight_uniques", UniqueDropPool),
+            LootConstants.Get("settlers.boss.black_knight.unique_chance", SvalinnDropChance), scatterIndex: 13);
+        if (AreaRng(player).NextDouble() < LootConstants.Get("settlers.boss.black_knight.runegraft_chance", 0.35))
+        {
+            int grafts = (int)LootConstants.Get("settlers.boss.black_knight.runegraft_count", 1);
+            await SettlersBosses.DropRunegrafts(player, dropAt, arena.Level, grafts, grafts, scatterBase: 15);
+        }
 
         await SettlersBossCallbacks.RaiseBossDefeated(new SettlersBossDefeatedEvent(player, SettlersBossKind.BlackKnight, AreaId, arena.Level));
     }

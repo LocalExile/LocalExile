@@ -94,6 +94,10 @@ public sealed class StashRules
     /// </summary>
     public bool TakesAnything(byte tabType, int x, int y) => y == 0 && _anySlots.TryGetValue(tabType, out var s) && s.Contains(x);
 
+    /// <summary>The crafting/any-item slot indices of a special tab type in ascending slot order
+    /// (Currency/Essence <c>CraftingSlot</c>, Blight <c>CraftingItem</c>, Delve/Ultimatum <c>GenericSlot*</c>).</summary>
+    public IReadOnlyList<int> AnySlots(byte tabType) => _anySlots.TryGetValue(tabType, out var s) ? [.. s.Order()] : [];
+
     /// <summary>Whether cell (x, y) is a crafting input (BlightStashTabLayout CraftingInputs1–3 and CraftingInputCorrupt,
     /// the oils beside the anoint cell): an item the tab holds, where dropped, at its own stack size; never a Ctrl + click
     /// target.</summary>

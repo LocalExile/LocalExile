@@ -13,12 +13,18 @@ public static class SocketColours
     /// The client's exact weights are unknown.</summary>
     public const int AttributeWeight = 12;
 
+    static readonly string[] NonWhiteInputs = ["item_level", "quality", "chromatic"];
+
     /// <summary>The chance that a generated socket is one of the three colours, 5% at item level 1 and 0.25 points per
     /// level (30% at level 100). <paramref name="chromatic"/> adds 0.25 points per 1% item quality (5 points at 20%).
     /// Approximate: the official patch notes give no numbers.</summary>
-    public static double NonWhiteChance(int itemLevel, int quality = 0, bool chromatic = false) =>
-        Math.Clamp(0.05 + 0.0025 * Math.Clamp(itemLevel, 0, 100)
+    public static double NonWhiteChance(int itemLevel, int quality = 0, bool chromatic = false)
+    {
+        double code = Math.Clamp(0.05 + 0.0025 * Math.Clamp(itemLevel, 0, 100)
             + (chromatic ? 0.0025 * Math.Clamp(quality, 0, 100) : 0), 0.05, 0.6);
+        return !Quantities.HasOverrides ? code
+            : Math.Clamp(Quantities.OfDouble("socket_non_white_chance", code, NonWhiteInputs, [itemLevel, quality, chromatic ? 1 : 0]), 0, 1);
+    }
 
     /// <summary>One freshly generated socket: white, or one of the three colours at the item's chance.
     /// <paramref name="noWhite"/> is the 3.29 hidden property some uniques carry (<c>local_sockets_cannot_be_white</c>),

@@ -27,14 +27,18 @@ public static partial class Game
 
     // "Any Flask Effect": a running utility flask, a permanent one from a belt's always-apply effect, or a life/mana
     // flask still recovering. Life and mana flasks keep no utility effect here, but their recovery is a flask effect too.
-    public static bool AnyFlaskEffect(Player player) =>
-        player.UtilityFlaskEffects.Sources().Count > 0 || MagebloodSources(player, _ => 0).Count > 0 || player.FlaskEffects.Any;
+    public static bool AnyFlaskEffect(Player player) => AnyFlaskEffect(player, null);
+
+    public static bool AnyFlaskEffect(Player player, IReadOnlyDictionary<uint, int>? stats) =>
+        player.FlaskEffects.Any
+        || (player.UtilityFlaskEffects.Sources().Count > 0 || MagebloodSources(player, _ => 0).Count > 0)
+            && !UtilityFlasksDisabled(player, stats);
 
     /// <summary>The client's own "during any Flask Effect" conditions and its native flask logic read <c>using_flask</c>
     /// (a stat, not the server's evaluated stats): 1 while any effect is on. Soul Eater's soul visuals are one of them.</summary>
     public static void WithUsingFlask(Player player, StatMap stats)
     {
-        if (Stat.UsingFlask is var key) stats[key] = AnyFlaskEffect(player) ? 1 : 0;
+        if (Stat.UsingFlask is var key) stats[key] = AnyFlaskEffect(player, stats) ? 1 : 0;
     }
 
     static int SoulEaterMaximum(IReadOnlyDictionary<uint, int> stats)
@@ -46,11 +50,11 @@ public static partial class Game
     static bool NearbySoulsActive(Player player, IReadOnlyDictionary<uint, int> stats) =>
         stats.GetValueOrDefault(Stat.MapPlayerConsumeNearbySouls) > 0
         || MapModsOf(player)?.Get(Stat.MapPlayerConsumeNearbySouls) > 0
-        || SoulEaterStatPresent(stats) && AnyFlaskEffect(player);
+        || SoulEaterStatPresent(stats) && AnyFlaskEffect(player, stats);
 
     public static bool SoulEaterActive(Player player, IReadOnlyDictionary<uint, int> stats) =>
-        NearbySoulsActive(player, stats) || SoulEaterHitCooldownMs(stats) > 0
-        || HasWeaponSoulEaterOnKill(player);
+        TimedNearbySoulsActive(player) || NearbySoulsActive(player, stats) || SoulEaterHitCooldownMs(stats) > 0
+        || HasWeaponSoulEaterOnKill(player) || DevouredSoulsActive(player);
 
     static bool HasWeaponSoulEaterOnKill(Player player)
     {
@@ -59,6 +63,16 @@ public static partial class Game
                 && ItemModStats.LocalValue(main.Item, mods, Stat.LocalGainXSoulEaterStacksOnKillVsRareOrUniqueWithThisWeapon) > 0)
             || (ActiveOffHand(player) is { } off
                 && ItemModStats.LocalValue(off.Item, mods, Stat.LocalGainXSoulEaterStacksOnKillVsRareOrUniqueWithThisWeapon) > 0);
+    }
+
+    static bool DevouredSoulsActive(Player player) => player.SoulEater.DevourFed && SoulEaterStacks(player) > 0;
+
+    static bool TimedNearbySoulsActive(Player player)
+    {
+        double remaining = player.SoulEater.NearbyUntil - AreaTime(player);
+        if (remaining <= 0) return false;
+        StatsChangeIn(remaining);
+        return true;
     }
 
     /// <summary>The buff's attack speed part, added to the final main-hand value without rebuilding the pools.</summary>
@@ -83,7 +97,7 @@ public static partial class Game
     {
         bool flask = NearbySoulsActive(player, stats);
         int hitCooldown = SoulEaterHitCooldownMs(stats);
-        bool active = flask || hitCooldown > 0 || HasWeaponSoulEaterOnKill(player);
+        bool active = TimedNearbySoulsActive(player) || flask || hitCooldown > 0 || HasWeaponSoulEaterOnKill(player) || DevouredSoulsActive(player);
         player.SoulEater.Enabled = active;
         player.SoulEater.FlaskFed = flask;
         player.SoulEater.HitFed = hitCooldown > 0;
@@ -114,9 +128,9 @@ public static partial class Game
     /// when the source is active and the player is near. Soul Ascension's hit source does not feed on kills.</summary>
     public static void SoulEaterSoul(Player player, uint id, (int X, int Y) at)
     {
-        if (!player.SoulEater.FlaskFed) return;
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
         double now = AreaTime(player);
+        if (!player.SoulEater.FlaskFed && player.SoulEater.NearbyUntil <= now) return;
         if (Dist(at, player.Walk.Position(now)) > SoulEaterRadius) return;
         player.SoulEater.Soul(now);
         QueueSoul(player, id, at);

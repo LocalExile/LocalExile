@@ -68,11 +68,10 @@ public static class VillageWorkersAndEconomy
 
         var state = VillageTownService.GetState(player);
         var stash = G.PersonalStashOf(player);
-        long now = VillageTownService.ClockUtcSeconds();
         byte[]? recruitPkt = null;
         uint? goldAfter = null;
 
-        lock (state.Gate)
+        await VillageTownService.MutateAfterCatchupAsync(player, state, now =>
         {
             VillageGoldLedger.ReconcilePendingLocked(state, stash);
             Saves.Atomically(() =>
@@ -93,7 +92,6 @@ public static class VillageWorkersAndEconomy
                     goldAfter = after;
                 }
 
-                VillageTownService.SimulateLocked(state, now);
                 PopulateRecruitsLocked(state, isSuper, SettlersModule.Settings, Random.Shared);
                 state.LastRerollUtc = now;
                 state.RerollCostGold = VillageData.RerollCost(false);
@@ -103,7 +101,8 @@ public static class VillageWorkersAndEconomy
                     Saves.FlushSession(Program.CharacterName(player), player.Character.Account, player.Character.League);
                 recruitPkt = InstanceVillage.RecruitPool(state.RecruitPoolFlag, state.ToWireRecruits());
             });
-        }
+            return recruitPkt is not null;
+        });
 
         if (recruitPkt is null) return;
         if (goldAfter is uint remaining)
@@ -118,7 +117,6 @@ public static class VillageWorkersAndEconomy
     {
         var state = VillageTownService.GetState(player);
         var stash = G.PersonalStashOf(player);
-        long now = VillageTownService.ClockUtcSeconds();
 
         TownWorker? hired = null;
         uint hireCost = 0;
@@ -127,7 +125,7 @@ public static class VillageWorkersAndEconomy
         byte[]? recruitPkt = null;
         bool firstHire = false;
 
-        lock (state.Gate)
+        await VillageTownService.MutateAfterCatchupAsync(player, state, now =>
         {
             VillageGoldLedger.ReconcilePendingLocked(state, stash);
             Saves.Atomically(() =>
@@ -142,7 +140,6 @@ public static class VillageWorkersAndEconomy
                     state.LastSavedUtc = beforeLastSaved;
                 });
 
-                VillageTownService.SimulateLocked(state, now);
                 if (recruitIndex >= state.Recruits.Count || state.Workers.Count >= VillageData.MaxWorkers)
                     return;
 
@@ -175,7 +172,8 @@ public static class VillageWorkersAndEconomy
                 addWorkerPkt = InstanceVillage.AddWorker(hired.ToWireHired());
                 recruitPkt = InstanceVillage.RecruitPool(state.RecruitPoolFlag, state.ToWireRecruits());
             });
-        }
+            return hired is not null;
+        });
 
         if (hired is null || addWorkerPkt is null || recruitPkt is null) return;
         await Program.Send(player, InstanceEntities.Gold(goldAfter), $"0x02aa hire worker {hired.Name} (-{hireCost}g, now {goldAfter}g)");
@@ -190,20 +188,19 @@ public static class VillageWorkersAndEconomy
     static async Task HandleFireWorkerAsync(Player player, byte workerIndex)
     {
         var state = VillageTownService.GetState(player);
-        long now = VillageTownService.ClockUtcSeconds();
         bool removed = false;
 
-        lock (state.Gate)
+        await VillageTownService.MutateAfterCatchupAsync(player, state, now =>
         {
-            VillageTownService.SimulateLocked(state, now);
-            if (workerIndex >= state.Workers.Count) return;
+            if (workerIndex >= state.Workers.Count) return false;
             var worker = state.Workers[workerIndex];
             // Do not allow firing workers currently at sea, running a map, or kidnapped.
-            if (IsWorkerLockedInActiveOperationLocked(state, worker)) return;
+            if (IsWorkerLockedInActiveOperationLocked(state, worker)) return false;
             state.Workers.RemoveAt(workerIndex);
             VillageTownService.SaveLocked(state);
             removed = true;
-        }
+            return removed;
+        });
 
         if (!removed) return;
         await Program.Send(player, InstanceVillage.RemoveWorker(workerIndex), $"0x02c9[0x06] remove worker {workerIndex}");
@@ -215,23 +212,21 @@ public static class VillageWorkersAndEconomy
     static async Task HandleAssignWorkerAsync(Player player, byte workerIndex, byte rawJobRow)
     {
         var state = VillageTownService.GetState(player);
-        long now = VillageTownService.ClockUtcSeconds();
         byte targetJob = rawJobRow == InstanceVillage.NoneRow ? VillageData.JobIdling : rawJobRow;
         bool updated = false;
         bool firstAssign = false;
 
-        lock (state.Gate)
+        await VillageTownService.MutateAfterCatchupAsync(player, state, now =>
         {
-            VillageTownService.SimulateLocked(state, now);
-            if (workerIndex >= state.Workers.Count) return;
+            if (workerIndex >= state.Workers.Count) return false;
             var worker = state.Workers[workerIndex];
-            if (worker.AssignedJobRow == targetJob) return;
-            if (IsWorkerLockedInActiveOperationLocked(state, worker)) return;
+            if (worker.AssignedJobRow == targetJob) return false;
+            if (IsWorkerLockedInActiveOperationLocked(state, worker)) return false;
 
             if (targetJob != VillageData.JobIdling)
             {
                 if (!CanAssignWorkerToJobLocked(state, worker, targetJob))
-                    return;
+                    return false;
             }
 
             worker.AssignedJobRow = targetJob;
@@ -242,7 +237,8 @@ public static class VillageWorkersAndEconomy
             }
             VillageTownService.SaveLocked(state);
             updated = true;
-        }
+            return updated;
+        });
 
         if (!updated) return;
         await Program.Send(player, InstanceVillage.SetWorkerJob(workerIndex, targetJob), $"0x02c9[0x07] set worker {workerIndex} -> job {targetJob}");
@@ -330,19 +326,18 @@ public static class VillageWorkersAndEconomy
         if (cropResource == byte.MaxValue) return;
 
         var state = VillageTownService.GetState(player);
-        long now = VillageTownService.ClockUtcSeconds();
         bool changed = false;
 
-        lock (state.Gate)
+        await VillageTownService.MutateAfterCatchupAsync(player, state, now =>
         {
-            VillageTownService.SimulateLocked(state, now);
             if (state.FarmPlotCropResource[plotIndex] != cropResource)
             {
                 state.FarmPlotCropResource[plotIndex] = cropResource;
                 VillageTownService.SaveLocked(state);
                 changed = true;
             }
-        }
+            return changed;
+        });
 
         if (changed) await VillageTownService.SyncStateAsync(player, state);
     }
@@ -352,7 +347,13 @@ public static class VillageWorkersAndEconomy
     static async Task HandleDepositGoldAsync(Player player, uint amount)
     {
         if (amount == 0) return;
-        var res = VillageGoldLedger.Deposit(player, amount);
+        var state = VillageTownService.GetState(player);
+        VillageGoldLedger.TransferResult res = default;
+        await VillageTownService.MutateAfterCatchupAsync(player, state, now =>
+        {
+            res = VillageGoldLedger.Deposit(player, amount, null, now);
+            return res.ActualAmount > 0;
+        });
         if (res.ActualAmount == 0) return;
 
         await Program.Send(player, InstanceEntities.Gold(res.PlayerGoldAfter),
@@ -364,7 +365,13 @@ public static class VillageWorkersAndEconomy
     static async Task HandleWithdrawGoldAsync(Player player, uint amount)
     {
         if (amount == 0) return;
-        var res = VillageGoldLedger.Withdraw(player, amount);
+        var state = VillageTownService.GetState(player);
+        VillageGoldLedger.TransferResult res = default;
+        await VillageTownService.MutateAfterCatchupAsync(player, state, now =>
+        {
+            res = VillageGoldLedger.Withdraw(player, amount, null, now);
+            return res.ActualAmount > 0;
+        });
         if (res.ActualAmount == 0) return;
 
         await Program.Send(player, InstanceEntities.Gold(res.PlayerGoldAfter),
@@ -491,6 +498,10 @@ public static class VillageWorkersAndEconomy
     /// Caller must hold <see cref="VillageTownState.Gate"/>.
     /// </summary>
     public static bool SimulateProductionLocked(VillageTownState state, double dtSeconds, SettlersSettings settings)
+        => SimulateProductionLocked(state, dtSeconds, settings, -1, 0);
+
+    internal static bool SimulateProductionLocked(VillageTownState state, double dtSeconds, SettlersSettings settings,
+        int depletedRow, uint depletedStock)
     {
         if (dtSeconds <= 0.0) return false;
         bool changed = false;
@@ -528,6 +539,9 @@ public static class VillageWorkersAndEconomy
 
             decimal totalWorkDec = (decimal)effectiveSpeed * (decimal)dtSeconds + state.ProductionProgress[prod.Row];
             long totalWork = totalWorkDec >= long.MaxValue ? long.MaxValue : (long)Math.Floor(totalWorkDec);
+            // The event selected this row's exact input boundary. Its quotient may round down in double/decimal
+            // conversion; finish only the stock present before the step, excluding newly mined feedstock.
+            if (prod.Row == depletedRow) totalWork = Math.Max(totalWork, (long)depletedStock * costPerItem);
             long produced = totalWork / costPerItem;
             uint newProgress = (uint)(totalWork % costPerItem);
 

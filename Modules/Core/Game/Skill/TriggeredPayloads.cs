@@ -17,11 +17,15 @@ public static partial class Game
 
     static bool TriggeredArrowRain(string? effect) => effect != ThunderstormEffect && ArrowRain(effect);
 
+    static bool DamageTakenSelfBuff(string? effect) => effect == "BloodRage" || IsRighteousFireEffect(effect);
+
     public static bool TriggerPayloadAvailable(Player player, SupportedGem gem)
     {
         if (SkillsFor(player).IsRetaliation(gem.Effect)) return false;
         string? payload = SkillsFor(player).EffectId(gem.Effect);
         if (FocusTriggerSupport(gem) is not null && (CooldownTriggerSelfBuff(payload) || IsRighteousFireEffect(payload)))
+            return true;
+        if (DamageTakenSelfBuff(payload) && IncomingTriggerSupport(gem, IncomingTriggerKind.DamageTaken) is not null)
             return true;
         if (gem.WornGrant is { EffectId: JunBloodRageEffect })
             return !gem.Supports.Any(s => s.Effect.Added.Any(t => t is 25 or 32 or 35 or 36));
@@ -45,22 +49,23 @@ public static partial class Game
     // Prepare without payment or a player action. The caller commits the primary cast's cost before release.
     internal static Action? PrepareTriggeredPayload(Player player, ProjectileSession session, ushort id,
         (int X, int Y) aim, Func<bool> current, (int X, int Y)? brandOrigin = null, SpawnedMonster? brandedTarget = null,
-        uint triggerTarget = 0, bool allowDead = false)
+        uint triggerTarget = 0, bool allowDead = false, bool damageTaken = false)
     {
         var gem = SupportedSkill(player, id);
         var skill = GemSkillEffects(player).FirstOrDefault(g => g.Id == id);
         if (skill.Name is null || !TriggerPayloadAvailable(player, gem)) return null;
-        if (FocusTriggerSupport(gem) is not null)
+        string? selfBuff = SkillsFor(player).EffectId(gem.Effect);
+        bool focus = FocusTriggerSupport(gem) is not null;
+        if (focus || damageTaken && DamageTakenSelfBuff(selfBuff))
         {
-            string? effect = SkillsFor(player).EffectId(gem.Effect);
-            if (effect == PlagueBearerEffect)
+            if (focus && selfBuff == PlagueBearerEffect)
                 return () => TogglePlagueBearerLocked(player, id, AreaTime(player), automated: true);
-            if (CooldownTriggerSelfBuff(effect))
+            if (CooldownTriggerSelfBuff(selfBuff))
                 return () => session.Enqueue(async () =>
                 {
                     if (current()) await CastSelfBuff(player, id, gem.Effect);
                 });
-            if (IsRighteousFireEffect(effect))
+            if (IsRighteousFireEffect(selfBuff))
                 return player.RighteousFire is not null ? null : () => session.Enqueue(async () =>
                 {
                     if (current())
@@ -147,7 +152,16 @@ public static partial class Game
         {
             var use = new SacrificeUse(player, id, skill.Effect, skill.Gem, triggered: true);
             var critical = CaptureSkillCriticalRoll(player, id);
-            return () => session.ScheduleFallingStorm(skill, aim, 0, current, use, critical, brandedTarget: brandedTarget, triggered: true, allowDead: allowDead);
+            return () =>
+            {
+                Schedule(aim);
+                var origin = brandOrigin ?? player.Walk.Position(AreaTime(player));
+                foreach (var area in SpellCascadeAreas(player, skill.Effect, gem.Stats, origin, aim))
+                    Schedule(area);
+
+                void Schedule((int X, int Y) at) =>
+                    session.ScheduleFallingStorm(skill, at, 0, current, use, critical, brandedTarget: brandedTarget, triggered: true, allowDead: allowDead);
+            };
         }
         if (UsesProjectileRuntime(gem.Effect))
         {
@@ -239,7 +253,7 @@ public static partial class Game
         }
         else if (!fromPlacement && IsBaneEffect(effect))
             BaneContactLocked(player, id, gem, aim, 1, ProjectileWorldTime(player));
-        else if (ContagionCast(player, id, gem.Effect, gem) is { } contagion)
+        else if (ContagionCast(player, id, gem.Effect, gem, fromPlacement) is { } contagion)
             ApplyContagionLocked(player, aim, contagion with
             {
                 DamagePerSecond = contagion.DamagePerSecond * damageMore,

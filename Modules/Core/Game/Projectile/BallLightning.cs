@@ -7,6 +7,13 @@ public static partial class Game
     internal static bool MovingBallLightning(string? effect) =>
         effect is "BallLightning" or "BallLightningAltX" or "BallLightningRoyale";
 
+    internal static string? MonsterBallLightningArt(int effect) => effect switch
+    {
+        2471 => "Metadata/Projectiles/BallLightningTemplar",
+        5229 => "Metadata/Projectiles/EyeBallLightning",
+        _ => null,
+    };
+
     static double BallLightningFrequency(int percent) => Math.Max(.01, 1 + percent / 100d);
 
     // 3.29.3c 0x141a38a30 uses a 200 ms fallback, divided by the same factor

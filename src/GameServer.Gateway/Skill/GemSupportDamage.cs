@@ -42,12 +42,15 @@ public static class GemSupportDamage
         Stat.SupportBrandDamagePlusPctFinal, Stat.UniqueRingSupportEffectDamagePlusPctFinal
     ];
 
+    static readonly string[] s_supportMoreDamageFactorInputs = ["value"];
+
     /// <summary>Each matching support modifier applies once to the portion's complete visited-type set.
     /// Retain the existing two product groups for floating projection, while qualifying both against full history.</summary>
     public static (double GeneralOrPhysical, double ElementalOrChaos) Multipliers(DamageTypeHistory history,
         IEnumerable<(uint Id, int Value)> stats,
         IReadOnlySet<int> types, bool fullEnergyShield = false, bool leechingEnergyShield = false)
     {
+        bool hasOverrides = Quantities.HasOverrides;
         double general = 1, typed = 1;
         foreach (var (id, value) in stats)
             if ((Unconditional.Contains(id)
@@ -56,6 +59,8 @@ public static class GemSupportDamage
                 && Program.Stats.Name(id) is var name && Applies(name, history, types))
             {
                 double factor = Math.Max(0, 1 + value / 100.0);
+                if (hasOverrides)
+                    factor = Quantities.OfDouble("support_more_damage_factor", factor, s_supportMoreDamageFactorInputs, [value]);
                 if (name.Contains("elemental", StringComparison.Ordinal) || name.Contains("_chaos_", StringComparison.Ordinal)
                     || name.Contains("_fire_", StringComparison.Ordinal) || name.Contains("_cold_", StringComparison.Ordinal)
                     || name.Contains("_lightning_", StringComparison.Ordinal)) typed *= factor;
@@ -76,7 +81,8 @@ public static class GemSupportDamage
         if (name.Contains("_cold_", StringComparison.Ordinal) && (history & DamageTypeHistory.Cold) == 0) return false;
         if (name.Contains("_lightning_", StringComparison.Ordinal) && (history & DamageTypeHistory.Lightning) == 0) return false;
         // Cast on Melee Kill's more damage is the triggered spell's: "melee" names its trigger, not the hit.
-        if (name.Contains("melee", StringComparison.Ordinal) && name != "support_cast_on_melee_kill_spell_damage_+%_final"
+        if (name.Contains("melee", StringComparison.Ordinal)
+            && name is not ("support_cast_on_melee_kill_spell_damage_+%_final" or "blood_sand_stance_melee_skills_area_damage_+%_final")
             && !types.Contains(19)) return false;
         // Cast on Ward Break's cast_on_ward_break_damage_+%_final is spell damage only ("less Spell Damage").
         if ((name.Contains("spell", StringComparison.Ordinal) || name == "cast_on_ward_break_damage_+%_final") && !types.Contains(1)) return false;

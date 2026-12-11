@@ -70,7 +70,7 @@ function Get-GatewaySaves {
     if (-not (Test-Path -LiteralPath $log)) { return $null }
     $stream = [IO.File]::Open($log, 'Open', 'Read', 'ReadWrite, Delete')
     try { $text = (New-Object IO.StreamReader($stream)).ReadToEnd() } finally { $stream.Dispose() }
-    $found = [regex]::Matches($text, '\[gateway\] saves: (.+?)\s*$', 'Multiline')
+    $found = [regex]::Matches($text, '\[gateway\] saves: (.+?)(?: \(accounts: [^)]*\))?\s*$', 'Multiline')
     if (-not $found.Count) { return $null }
     [IO.Path]::GetFullPath([IO.Path]::Combine($repo, $found[$found.Count - 1].Groups[1].Value))
 }

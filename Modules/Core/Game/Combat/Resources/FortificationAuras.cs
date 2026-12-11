@@ -183,7 +183,10 @@ public static partial class Game
     {
         var session = FortificationOf(player);
         int GetStat(uint key) => (stats ?? player.StatSourcesCache?.Sources)?.GetValueOrDefault(key) ?? 0;
-        int addedMax = stats is not null ? GetStat(FortificationState.MaximumStat) : session.AddedMaximum;
+        int addedMax = stats is not null
+            ? GetStat(FortificationState.MaximumStat) + GetStat(Stat.MaxFortificationPlus1Per5) / 5
+                + (GetStat(Stat.HasFocus) != 0 ? GetStat(Stat.MaxFortificationWhileFocusedPlus1Per5) / 5 : 0)
+            : session.AddedMaximum;
         int maximum = FortificationState.Maximum(addedMax);
         bool hasChampionFortitude = GetStat(Stat.YouHaveYourMaximumFortification) != 0;
         var ally = allyOverride ?? (skipPeerShare ? default : SelfAllyFortificationBonusLocked(player, now));
@@ -238,13 +241,14 @@ public static partial class Game
         bool countsChanged = eval.Value != sessionValue;
         int extraAttackSpeed = deltaStacks * session.SpeedPerStack + eval.Above20AttackSpeedPct;
         int suppression = eval.SuppressionPct;
+        long recovery = (long)eval.Value.Current * GetStat(Stat.BlockAndStunPlusPctRecoveryPerFortification);
         int minionLifeShare = GetStat(Stat.AdditiveMinionMaximumLifeModifiersApplyToYouAtPctValue);
         int minionLifePct = minionLifeShare != 0
             ? (int)Math.Clamp((long)GetStat(Stat.MinionMaximumLifePlusPct) * minionLifeShare / 100, int.MinValue, int.MaxValue)
             : 0;
 
         if (!countsChanged && !ally.KingmakerCulling && ally.KingmakerCritMulti == 0 && ally.KingmakerIir == 0
-            && extraAttackSpeed == 0 && suppression == 0 && minionLifePct == 0)
+            && extraAttackSpeed == 0 && suppression == 0 && minionLifePct == 0 && recovery == 0)
             return stats;
 
         var next = new Dictionary<uint, int>(stats);
@@ -259,6 +263,8 @@ public static partial class Game
             next[Stat.AttackSpeedPlusPct] = (int)Math.Clamp((long)next.GetValueOrDefault(Stat.AttackSpeedPlusPct) + extraAttackSpeed, int.MinValue, int.MaxValue);
         if (suppression != 0)
             next[Stat.BaseSpellSuppressionChancePct] = (int)Math.Clamp((long)next.GetValueOrDefault(Stat.BaseSpellSuppressionChancePct) + suppression, int.MinValue, int.MaxValue);
+        if (recovery != 0)
+            next[Stat.BaseStunRecoveryPlusPct] = ActorScale.Saturate(next.GetValueOrDefault(Stat.BaseStunRecoveryPlusPct) + recovery);
         if (minionLifePct != 0)
             next[Stat.MaximumLifePlusPct] = (int)Math.Clamp((long)next.GetValueOrDefault(Stat.MaximumLifePlusPct) + minionLifePct, int.MinValue, int.MaxValue);
         return next;

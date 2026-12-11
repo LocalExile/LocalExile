@@ -117,6 +117,7 @@ public static partial class MapEssences
             uint srcInv = fromChar ? PlayerInventories.InventoryId(row) : stash!.InventoryOf(stashTab);
             await Send(player, InstanceItems.ItemUsed(used.Item.TypeHash, srcInv, used.Id),
                 $"0x0263 Vaal Orb used on essence monolith 0x{monolith.Id:x}");
+            await AwardAchievementItem(player, "CorruptMonolith");
             Console.WriteLine(Log($"corrupted outcome={result.Outcome} essences=[{string.Join(',', monolith.Essences)}]"));
             // Show the corrupted essences first, so a forced release breaks the new list rather than recreating after it.
             await PresentDirty(player, area);

@@ -38,6 +38,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [07](../docs/protocol/07-latency-visibility-movement.md) §5.
 - Server frames (S→C 0x2b8 frame length, 0x2b7 frame end every 33 ms): what a lockstep client's world runs on;
   ignored by a predictive client.
+  Lockstep projectile hits can share a frame. The output reader takes ownership of the batch before sending it.
   Code: Gateway `RunWorldFrames` and `WindowsTimerResolution`; the rules at each frame end, `Game.LockstepFrameEnded`.
   Docs: [07](../docs/protocol/07-latency-visibility-movement.md) §6.
 - Area transitions in every area, with their destinations, models (the arch highlighted on hover), rotation and
@@ -63,6 +64,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Arrival points: entering through an exit (or `/goto`) puts the player next to the exit back;
   The Twilight Strand → Lioneye's Watch arrives at the town's `entrance1`; in a generated layout a one-way entrance
   arrives at its "entranceNdisabled" point (The Flooded Depths → The Submerged Passage's Depths return);
+  The Ascent → The Slave Pens and The Upper Sceptre of God → The Aqueduct arrive at the `entrance1` point, with no exit
+  back there (poewiki);
   Resurrect at Checkpoint revives outside the last entered intra-area boss room/arena (or at the last exterior gate
   arrival), else next to the area's waypoint once the character has activated it, else at the area arrival point; in a map
   it leaves the map for the map device's area it was entered from, as the official servers do (3.30.0b; #1002).
@@ -94,7 +97,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Pause: the Escape menu outside towns and hideouts pauses the area (C→S 0x1d4 → S→C 0x1d3): the Gateway's clock
   stops, monsters neither move nor swing, regeneration and flasks wait, and the client pauses its world;
   closing the menu resumes, and so does the pausing player leaving or another player arriving (#991).
-  Code: `InstancePause.cs`, Gateway (`SetPaused`, `EndEscapePause`).
+  Multi-player areas freeze only when every active framed member is paused, preventing a single paused peer from
+  stalling co-op.
+  Code: `InstancePause.cs`, Gateway (`SetPaused`, `EndEscapePause`, `AreaFrames`).
   Docs: [22](../docs/protocol/22-pause.md).
 
 - Instance framing retains split 0x020a and 0x0059 messages at their primary-writer lengths of 3 and 16 bytes.
@@ -108,6 +113,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 ## Partly working
 
 - The area driver stops when its last member leaves during frame catch-up.
+  Late-joining peers replay active object life, direct buff and direct stat snapshots, and `ServerLevels` bounds
+  inactive area metadata by LRU.
 
 - Variable-length C→S 0x0130, 0x0138, 0x0279, 0x027f, 0x02a5 and the length-prefixed 0xF7E0 mod envelope are framed
   without dropping trailing messages; C→S 0x0E verifies its SipHash-2-4 digest against per-ticket `Data8`, and C→S 0x7d
@@ -128,7 +135,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Source: `Modules/Core/World/Shrines`, `src/GameServer.Gateway/World/Shrines`, `ShrineTests`.
   Nova daemons play their native actions; Ice Nova contacts follow the expanding ring. Standing and claimed Shocking
   Shrines use their separate radii and ground counts. The Gull triggers lesser shrines with an initial cooldown and
-  a separate object lifetime; their buffs accept shrine effect and duration modifiers.
+  recovery paused while the object is active; their buffs accept shrine effect and duration modifiers.
   Special shrine rooms share the generated room budget and guard plan; Conqueror buffs can roll influenced rare gear.
   Retained shrines bind to each joining connection without granting spent buffs again.
   Evolution and Apparition Scarabs open their encounters.
@@ -157,14 +164,20 @@ Part of [Status](../Status.md); what to build next in this area is in
   falling projectiles are not right yet: Firestorm and Lightning Storm show only the client's first meteor/bolt, and
   Putrifying's single delayed corpse explosion finds nothing unless corpses already lie within 21 cells (the "Strongbox
   daemon spells" issue). Gems with experience drop at a random level up to 20; Deshret's weapons drop identified; the
-  party's currency bonus applies (not to Diviner's or Cartographer's). Strongbox
+  party's currency bonus applies (not to Diviner's or Cartographer's).
+  3.29: Arcanist's holds no quality currency (not checked in the client).
+  Magic+ boxes spawn unidentified (poewiki); Wisdom or activating identifies them, rolling currency refuses them.
+  The Upper Prison's secret wall hides a rare Chemist's Strongbox (flasks; mods ESTIMATED; robot-checked). Strongbox
   Rogue Exiles spawn on ambush; Vaalsmithed daemons remain open (roadmap, "Vaal Vessels"). Currency changes a closed
   box (C→S 0x74, live: Transmutation, Alteration, Regal, Chaos), Annulment, Divine and Chance (which may make it
   unique, at our 5%) included; a Vaal Orb corrupts it and its contents; unique boxes take none (our choice). The orb is
   consumed from the character inventory or the open stash / currency tab (live: an orb right-clicked in the currency tab
   and clicked on the box), the source's stack updated. Our own:
   `__col2` as the item count, Jumbled Abundance's one-in-four, the freeze's one second, stand-ins for the summons the
-  tables leave empty. Source: `Modules/Core/Game/World/MapStrongboxes.cs` and the `Strongbox*.cs` beside it;
+  tables leave empty. Fixed unique-map objective chests also spawn in Oba's Cursed Trove (`ObaChest1`–`ObaChest3`) and
+  Hall of Grandmasters (two Grandmaster caches, placed across intra-area transitions) alongside Vaults of Atziri;
+  opening one completes the unique map's Atlas objective once per instance.
+  Source: `Modules/Core/Game/World/MapStrongboxes.cs` and the `Strongbox*.cs` beside it;
   [03](../docs/protocol/03-area-and-world.md#strongbox-objects-metadatachestsstrongboxes).
 
 - Lockstep is served whenever the client picks it (no server setting; the log notes Predictive is preferred). The
@@ -181,10 +194,19 @@ Part of [Status](../Status.md); what to build next in this area is in
   SSF wilderness instances and Gateway ground-item state additionally belong to the stable character ID.
   Another character, including one reusing a deleted name, cannot inherit or join that state.
   Automated league/SSF instance checks pass.
-  Shared peer presence preserves SSF town visibility while mutable world state remains private.
+  Shared peer presence shows a second arrival in an SSF town to the players already there (its create and its
+  removal cross the solo-world boundary; a peer's later movement stays in its own world) while mutable world state
+  remains private.
   Other players walk with the Move action the client animates.
   Multi-client world joining and pickup boundaries remain covered by automated checks.
   See [league modes](../docs/game/league-modes.md).
+- Portals and instance choice: town portals stay open from area to town and are consumed when taken back from town
+  (shared in town only with party members, non-SSF) and stand on the town's portal spots (its rooms' `TownPortal`
+  lines, the first one no party member holds; retail capture: the first one in ten towns, parties and Oriath
+  ESTIMATED), and the player arrives on that cell; map guests return to the run owner's hideout; guild hideouts share
+  the leader's instance with the `GuildHideout` wire flag; the instance chooser lists and admits only your own and your
+  party's instances; Labyrinth and Delve refuse Portal Scrolls and "Resurrect at Checkpoint".
+  Code: `PortalsFeature.cs`, `GuildFeature.cs`, `InstanceRegistry.cs`, `Player.cs`, `DelveModule.cs`.
 - **Predictive actor collision.** Player paths include living monsters and published players in the same instance.
   Monster paths use their `MonsterVarieties.ObjectSize` clearance and avoid other living bodies, including friendlies.
   A 50 ms pass steps the player's and the monsters' estimates in time order as the client does (no packets): a step
@@ -210,6 +232,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   an attack follows its target to the swing; the tutorial chest blocks paths; players walk through their own totems
   and minions, which still block monsters.
   Dash can cross visible gaps in either direction and continues walking from its landing on the far side.
+  Dash advances during its fixed cast, and held movement resumes from the landing cell.
   Melee hits land at the swing clip's contact keyframe.
   Resync (S→C 0x128): sent on every stun, after a movement skill, on the client's own request (C→S 0x16 command 8) and by `/oos`;
   it corrects errors of 20 cells or more and leaves smaller ones alone.
@@ -250,6 +273,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   loads the client itself failed to generate, the port fails 112 the same way (115 expected once the gate reruns:
   the Sanctum Cellar, Nave and Vaults now fail as the client does). The 34 areas the client cannot
   generate at seed 1 (and that need no server data) were toured at random seeds the port generates: all 73 loads match.
+  A Betrayal fort (the Fortification job, stat 8609 = 1, on The Vastiri Desert) is laid in from the extra room pool's
+  tiles; verified live (2026-12-07, level 61): the client's tile hash equals the server's on every seed tried, and the
+  fort's walls stop the player. Nothing sets the job stat yet (#1877).
   The Allflame encounter areas (DeepwaterEncounter, DeepwaterEncounterVoyage) are built from the terrain plugin state
   0x1d sends, or the client's default 2 × 2 grid without one ([011](../docs/re/011-level-generation.md) §3c4).
   Verified live (3.29.3d, 2026-11-18): the client's tile hash equals the port's for a one-room chart and a 3 × 3
@@ -311,6 +337,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Checked live 2026-11-03: the class chosen there stays after a relog.
   Cruel (C→S 0x212 = 2) requires level 40, Normal completion and the three Act 6–7 trials. The door and destination
   are per player, and the run keeps the selected day. In both, defeating Izaro in the last arena unlocks the font and its two points.
+  Eternal with Tribute, Gift or Dedication to the Goddess (C→S 0x212 = its LabyrinthBonusItems row + 1 in the high
+  nibble, tier 4 in the low one) opens the door and takes that item. The run is played at the row's AreaLevel (83:
+  0x1d, monsters, drops, Izaro, his chests); Fortune draws Izaro's Treasure from chest tier 5, Opportunity adds 6
+  Divine Font uses and Potential adds the corrupted gem crafts (client Mods and LabyrinthCraftOptions). Not yet
+  checked live.
   Checked live 2026-11-19: the three plaques, all three fights, the return portal and the points after a relog.
   Izaro's three Aspirant's Trials: the corridor's gate opens when used (his prefight line), he rises on the elevator
   with the day's weapon as the player comes into the arena (the mechanic's line) and the arena's doors shut; his life
@@ -328,6 +359,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   2026-11-09. Not settled: his model can be set back after an order. Code: `IzaroSkills.cs`.
   Normal's last two mechanics: the Chrono Statues' idols rise with him, fill and cast their circles, and go down when he
   leaves; the Lieutenants rise one at a time with their weapons and skills. Checked live 2026-11-11.
+  Curse Fonts rise on lifts, curse arena players, cast empowered curses on death, and return in later trials.
   Coming into an arena the instance already holds retires the Izaro it had — dead, out of life, out of the
   connection's monsters and the instance's origins — and sends 0x02bd for him to every player in the instance, so the
   arena holds one fight rather than two. Checked by the build and the suites; not yet with the client.
@@ -403,6 +435,22 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Breach: Unstable Breaches, kill-driven Hives/Fortress, Monastery, Genesis Tree, Wombgifts, Foulborn, Vruun & Tul/Esh.
   Map Hives: burnable wall rings and rifts within reach of the arrival, a burning aura and zone sound, hunting waves,
   loot held to the end; the defence HUD (Ailith, waves) and dissolving corpses in Hives and the Fortress.
+  Unstable Breaches: the HUD's time and kill bars as a 3.27 recording shows them, loot held to the close in stacks.
+  3.29: 25% fewer wave packs and kill progress x1.17 (robot-checked).
+  3.29: held loot is released in a spiral round its cell (robot-checked from the log).
+  3.29: the Hive Fortress escape pulse is a physical, blockable hit (15% of life ESTIMATED; checked in the client).
+  3.29.2: no Abyss inside a Breach Hive's area; the rest of a campaign area keeps its Abyss (robot-checked).
+  Campaign Hives from the Act 6 Mud Flats, found by their stabiliser, never beside an Unstable Breach (checked).
+  Delve's Breach rooms (DelveFeatures row 8, depth 10+) hold an Unstable Breach at the depth's level.
+  A stabilising Breach that releases its boss plays the hand's draw-in effect (robot-checked).
+  Ailith's Freeze Pulse freezes for 3 s (ESTIMATED; Hinder not modelled; robot-checked on Hiveborn).
+  Flesh of Xesht makes a Breach unique its alternate form, keeping sockets, links and enchants (robot-checked).
+  3.29: the Genesis Tree stays open when clicked from afar, so Wombgifts birth from there (not checked in the client).
+
+- Vaal side areas: rolled side areas get a real entrance from the parent's kept `sidearea` node at `parentLevel + 1`,
+  Domain-5 corrupted area mods, a Vaal Vessel chest, co-op shared instance entry, and a return gate to the origin
+  instance; the generator removes the matching `VaalSideArea` pool row.
+  Code: `AreaExits.cs`, `AreaTransitionCatalog.cs`, `VaalSideAreas.cs`.
 
 ## Not working yet
 

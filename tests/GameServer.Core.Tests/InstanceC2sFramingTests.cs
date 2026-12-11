@@ -232,6 +232,37 @@ public class InstanceC2sFramingTests
         Assert.Null(InstanceProtocol.KnownClientLength(id));
     }
 
+    [Fact]
+    public void Audited_opcodes_read_from_their_client_writers_frame_across_all_splits()
+    {
+        foreach (var (id, expectedLength) in new (ushort Id, int Length)[] { (0x00e6, 6), (0x020d, 7), (0x0290, 16) })
+        {
+            Assert.Equal(expectedLength, InstanceProtocol.KnownClientLength(id));
+            byte[] fixedPacket = new byte[expectedLength];
+            fixedPacket[0] = (byte)(id >> 8);
+            fixedPacket[1] = (byte)id;
+            AssertFramesAcrossAllSplits(id, fixedPacket);
+        }
+
+        var w021f = new LoginWriter().U16(0x021f).U8(3);
+        for (int i = 0; i < 3; i++) w021f.U16((ushort)(0x1000 + i));
+        AssertFramesAcrossAllSplits(0x021f, w021f.ToArray());
+
+        AssertFramesAcrossAllSplits(0x02c4,
+            new LoginWriter().U16(0x02c4).U32(0x11223344).U16(7).Blob([1, 2, 3]).ToArray());
+
+        AssertFramesAcrossAllSplits(0x0121,
+            new LoginWriter().U16(0x0121).Bytes(new byte[32]).U8(1).U8(2).WStr("Exile").WStr("Имя😀").ToArray());
+
+        AssertFramesAcrossAllSplits(0x012f,
+            new LoginWriter().U16(0x012f).WStr("one").WStr("два").WStr("流放").ToArray());
+
+        // 0x0208: 14 fixed bytes, then a compact wstr with a one-byte element count (ASCII, 0x80+UTF-16, 0xC0+code point).
+        byte[] text = [3, 0x41, 0x80, 0xE9, 0x00, 0xC0, 0x00, 0xF6, 0x01, 0x00];
+        AssertFramesAcrossAllSplits(0x0208,
+            new LoginWriter().U16(0x0208).U32(1).U32(2).U32(3).Bytes(text).ToArray());
+    }
+
     [Theory]
     [InlineData("0015000181")]                  // 0x0015 chat: invalid tag 0x81
     [InlineData("001500018000D8")]              // 0x0015 chat: surrogate inside 0x80
@@ -244,6 +275,7 @@ public class InstanceC2sFramingTests
     [InlineData("02800000000181")]              // 0x0280 second wstr: invalid tag
     [InlineData("02A700000181")]                // 0x02a7 atlas tree rename: invalid tag
     [InlineData("012C00000001810000000000")]    // 0x012c shop buy: invalid tag in second wstr
+    [InlineData("020800000000000000000000000001FF")] // 0x0208: invalid tag in the u8-counted wstr (14-byte prefix)
     public void Malformed_wstr_bytes_in_SplitClientMessages_never_throw_and_return_unknown(string hex)
     {
         byte[] bad = Convert.FromHexString(hex);

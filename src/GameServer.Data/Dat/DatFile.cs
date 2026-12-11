@@ -168,10 +168,10 @@ public sealed class DatFile
         }
     }
 
-    private static int ColumnSize(SchemaColumn c)
+    internal static int ColumnSize(SchemaColumn c)
         => c.IsArray ? 16 : AtomSize(c.Type) * (c.IsInterval ? 2 : 1);
 
-    private static int AtomSize(DatColumnType t) => t switch
+    internal static int AtomSize(DatColumnType t) => t switch
     {
         DatColumnType.Bool => 1,
         DatColumnType.String => 8,
@@ -187,7 +187,7 @@ public sealed class DatFile
         _ => 1,
     };
 
-    private string ReadString(int varOffset)
+    internal string ReadString(int varOffset)
     {
         if (varOffset < 0 || varOffset > _variable.Length)
             throw new DatFormatException($"string offset {varOffset} out of variable bounds ({_variable.Length})");

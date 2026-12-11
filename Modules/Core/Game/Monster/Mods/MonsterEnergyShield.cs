@@ -5,12 +5,13 @@ using GameServer.Core.Protocol.Instance;
 // 40% × MonsterTypes.EnergyShield% of base life) plus ES mods (maximum_life_%_to_add_as_maximum_energy_shield,
 // maximum_energy_shield_+%). Non-chaos hit and DoT damage is absorbed before Life, chaos bypasses ES unless the
 // monster has chaos_damage_does_not_bypass_energy_shield or Chaos Inoculation, and recharge begins after 4 s without
-// taking damage (scaled by energy_shield_delay_-%) at 20%/s (scaled by energy_shield_recharge_rate_+%, e.g.
-// Merveil/Piety -65%).
+// taking damage (scaled by energy_shield_delay_-%) at 33.333%/s (2000%/min per Monster.ot, scaled by
+// energy_shield_recharge_rate_+%, e.g. Merveil/Piety -65%).
 public static partial class Game
 {
     const double MonsterEsBaseRechargeDelaySeconds = 4.0;
-    const double MonsterEsBaseRechargeRatePerSecond = 0.20;
+    // Monster.ot: energy_shield_recharge_rate_per_minute_% = 2000 (33.333...%/s).
+    const double MonsterEsBaseRechargeRatePerSecond = 20.0 / 60.0;
 
     sealed class MonsterEsState
     {
@@ -144,8 +145,13 @@ public static partial class Game
     /// <summary>Routes a damage-over-time tick through Energy Shield absorption: non-chaos DoTs deplete ES before Life
     /// and interrupt recharge; chaos DoTs interrupt recharge and bypass ES unless CI or Shavronne's-style non-bypass
     /// applies.</summary>
-    public static int ApplyMonsterDotEnergyShieldLocked(GameArea area, SpawnedMonster m, int damage, bool chaos, double now) =>
-        AbsorbMonsterEnergyShieldLocked(area, m, damage, chaos ? damage : 0, now);
+    public static int ApplyMonsterDotEnergyShieldLocked(GameArea area, SpawnedMonster m, int damage, bool chaos, double now)
+    {
+        int lifeDamage = AbsorbMonsterEnergyShieldLocked(area, m, damage, chaos ? damage : 0, now);
+        if (lifeDamage > 0 && m.Kit.Count > 0 && !m.Invulnerable && !m.EntranceGrace)
+            BossKits.TakeDamage(m, Math.Min(m.Life, (long)lifeDamage), dot: true);
+        return lifeDamage;
+    }
 
     /// <summary>Advances a living monster's Energy Shield recharge and converted life regeneration.
     /// Recharge starts after its post-hit delay. Converted regeneration runs during that delay.</summary>
@@ -214,13 +220,17 @@ public static partial class Game
     public static void CleanupDeadMonsterLocked(GameArea area, uint id, SpawnedMonster m, Player? reapHitOwner = null,
         double? reapDamageEnd = null)
     {
+        // A dead body owns no action: release the executor entry so a later body with the same identity is free.
+        ForgetMonsterAction(area, m);
         SettleReapMarksOnDeathLocked(area, m, reapHitOwner, reapDamageEnd);
         MaimDotTaken.Remove(m);
+        TimedWitherResistances.Remove(m);
         ClearMonsterEnergyShieldLocked(area, m);
         ClearMonsterWardLocked(area, id, m);
         ClearMonsterAuraCarrier(area, m);
         ClearMonsterChargesLocked(area, id, m);
         ClearSomaticShellLocked(m);
+        ClearExtinguishedLocked(area, id, m);
         if (id == 0 || m.CorpseConsumed || m.Effects[Stat.BaseMonsterWillBeDeletedOnDeath] == 0) return;
         // Exclude the body immediately from corpse selection, then remove its object after the lethal frame.
         m.CorpseConsumed = true;

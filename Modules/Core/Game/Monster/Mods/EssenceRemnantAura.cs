@@ -141,15 +141,15 @@ public static partial class Game
         double physReduction = PlayerDamageReduction(conn, player).Physical;
         double amount = raw * GuardDamageOverTime(conn, DamageType.Physical).Seconds(from, until)
             * Math.Max(0, 1 - physReduction / 100d)
-            * PlayerAilmentDamageTakenFactor(conn, until, 0) * lethe + state.Carry;
+            * PlayerAilmentDamageTakenFactor(conn, until, 0) * lethe * MonsterPrideTakenFactorLocked(conn, until) + state.Carry;
         int damage = (int)Math.Min(int.MaxValue, Math.Floor(amount));
         state.Carry = amount - damage;
         damage = PlayerTakenOverTime(conn, damage, Get, ref state.TakenCarry,
             IncomingResourceDefences.LessTakenPct(conn.Pools, Get), typedIncreasedPct: Get(Stat.PhysicalDamageTakenPlusPct),
             finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
         GameEvents.RunPlayerDamageOverTime(conn, DamageType.Physical, damage, until);
-        return IncomingResourceDefences.DamageOverTime(conn.EnergyShield, damage,
-            Get(IncomingResourceDefences.BypassStat), until, ref conn.NonChaosDotBypassCarry);
+        return DamagePlayerNonChaosOverTime(conn, DamageType.Physical, damage, until, Get,
+            ref conn.NonChaosDotBypassCarry, reportDamage: false);
     }
 
     public static void TickRemnantAurasLocked(Player conn, double now)
@@ -176,6 +176,7 @@ public static partial class Game
             state.MinionCarry[g.Id] = amount - damage;
             int life = g.ShieldPool.Damage(damage, false, now);
             m.Life = (uint)Math.Max(0, (long)m.Life - life);
+            if (life > 0) MinionHeldAtOneLife(conn, g, now);
             if (damage > 0) conn.Minions.OutputQueue.Add(new([], "Remnant aura damages minion", g.Id, m, PlayerMinions.OutputKind.Life));
             if (m.Life == 0) GolemDieLocked(conn, g, now);
         }

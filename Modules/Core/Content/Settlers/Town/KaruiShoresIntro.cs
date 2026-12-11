@@ -78,6 +78,7 @@ public static class KaruiShoresIntro
         LqfJohanRaulfTalk,
         LqfRaulfIntro,
         LqfRecruitmentEstablished,
+        LqfRecruitHired, // Required client-side by VillageRecruiter.ot (per_player_league_flag_state_visible_1) so Raulf is targetable before the first hire (#1733).
         LqfMiningEstablished,
         LqfSmeltingUnlocked,
         LqfFarmingUnlocked,
@@ -309,7 +310,8 @@ public static class KaruiShoresIntro
 
     public static async Task VisitKingsmarchAsync(Player player, string why)
     {
-        if (player.Closed || player.LeavingArea || player.PendingTransfer is not null) return;
+        if (player.Closed || player.LeavingArea || player.PendingTransfer is not null
+            || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded) return;
         if (!player.Character.LeagueQuestFlags.Contains(LqfKingsmarchUnlocked))
         {
             await PlayerOf(player).Tell("Talk to Johan in Karui Shores to unlock Kingsmarch.");
@@ -431,8 +433,6 @@ public static class KaruiShoresIntro
         var state = VillageTownService.GetState(player);
         lock (state.Gate)
         {
-            if (state.TutorialFlags.HasFlag(VillageTutorialFlags.FirstRecruitHired))
-                desired.Add(LqfRecruitHired);
             if (state.TutorialFlags.HasFlag(VillageTutorialFlags.FirstGoldDeposited))
             {
                 desired.Add(LqfGoldDeposited);

@@ -13,7 +13,7 @@ public sealed class GracePeriod
     readonly Lock _lock = new();
     ushort? _buff;
     bool _protecting;
-    double _until;
+    double _from, _until;
     (int X, int Y) _origin;
 
     public ushort? CurrentBuff { get { lock (_lock) return _buff; } }
@@ -26,7 +26,8 @@ public sealed class GracePeriod
             _buff = town || seconds <= 0 ? null : buff;
             _protecting = _buff is not null;
             _origin = origin;
-            _until = now + seconds;
+            _from = now;
+            _until = _protecting ? now + seconds : now;
             return _buff is not null;
         }
     }
@@ -39,7 +40,8 @@ public sealed class GracePeriod
             _buff = town || hideout ? null : buff;
             _protecting = _buff is not null;
             _origin = origin;
-            _until = now + ResurrectSeconds;
+            _from = now;
+            _until = _protecting ? now + ResurrectSeconds : now;
             return _buff is not null;
         }
     }
@@ -48,8 +50,19 @@ public sealed class GracePeriod
     {
         lock (_lock)
         {
-            _protecting &= now < _until && position == _origin;
+            if (_protecting && (now >= _until || position != _origin)) StopProtecting(now);
             return _protecting;
+        }
+    }
+
+    /// <summary>The entry moved the player to another cell after the protection started (the collision push-out, which
+    /// needs the area's stationary objects and so runs after the monsters are spawned): the protection follows the player
+    /// to where it stands, keeping the deadline it was given. A protection that already ended is not revived.</summary>
+    public void Reanchor((int X, int Y) position)
+    {
+        lock (_lock)
+        {
+            if (_protecting) _origin = position;
         }
     }
 
@@ -61,8 +74,24 @@ public sealed class GracePeriod
             if (!action && _protecting && now < _until && position == _origin) return null;
             var buff = _buff;
             _buff = null;
-            _protecting = false;
+            if (_protecting) StopProtecting(now);
             return buff;
+        }
+    }
+
+    void StopProtecting(double now)
+    {
+        _protecting = false;
+        _until = Math.Clamp(now, _from, _until);
+    }
+
+    /// <summary>Elapsed time outside this entry's protection, including frames spanning its end.</summary>
+    public double UnprotectedSeconds(double from, double until)
+    {
+        lock (_lock)
+        {
+            double protectedSeconds = Math.Max(0, Math.Min(until, _until) - Math.Max(from, _from));
+            return Math.Max(0, until - from - protectedSeconds);
         }
     }
 

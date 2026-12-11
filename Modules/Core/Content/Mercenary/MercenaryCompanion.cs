@@ -27,10 +27,12 @@ public sealed partial class MercenaryModule
         public readonly Dictionary<int, double> LastUsedAt = [];
         public PlayerMinions.Aura[] SharedAuras { get; set; } = [];
         public List<BlasphemyAura> BlasphemyAuras { get; set; } = [];
+        public readonly Dictionary<string, HashSet<SpawnedMonster>> BlasphemyRecipients = new(StringComparer.Ordinal);
+        public readonly HashSet<SpawnedMonster> BlasphemyInRangeScratch = [];
         public readonly List<ActiveSelfBuff> ActiveSelfBuffs = [];
         /// <summary>The player auras reaching it (its owner's and other players'), and their buff-bar icons.</summary>
         public Dictionary<uint, int>? AuraStats;
-        public List<(ushort Row, uint Source)> AuraIcons = [];
+        public List<(ushort Row, uint Source, ushort SkillId)> AuraIcons = [];
         public double LastAuraSync = double.NegativeInfinity;
         /// <summary>The enemy it fights, kept until it dies or gets out of reach.</summary>
         public uint? TargetId;
@@ -140,6 +142,15 @@ public sealed partial class MercenaryModule
 
     // ---- Spawning & Despawning ------------------------------------------------------------------------------------------------
 
+    Task OnPlayerResurrected(Player player)
+    {
+        // A resurrection that changes areas will spawn the follower on entry to the new area.
+        if (player.Closed || player.LeavingArea || player.Companion is not null || IsTownOrHideout(player))
+            return Task.CompletedTask;
+
+        return SpawnActiveCompanionIfEligible(player, LoadRoster(player));
+    }
+
     async Task SpawnActiveCompanionIfEligible(Player player, RosterState roster, (int X, int Y)? spawnAt = null)
     {
         if (IsTownOrHideout(player)) return;
@@ -174,9 +185,7 @@ public sealed partial class MercenaryModule
                 Team = MercenaryWire.AlliedTeam,
                 StateMachine = hired,
                 MercenaryBuild = build.Hash16,
-                HasDialogue = true,
                 NpcFlags = 0,
-                InteractionFlags = 1,
             });
         if (id == 0 || !player.Area.Monsters.TryGetValue(id, out var monster)) return;
 
@@ -185,7 +194,6 @@ public sealed partial class MercenaryModule
         monster.IsAlliedCompanion = true;
         monster.IsPermanentCompanion = merc.IsPermanent;
         monster.Aggro = true;
-        RegisterLoadoutNpc(player, id, key, kind, at);
         RecordEntitySync(player, id, looks, computed.ClientStats, monster.Life);
         RecordPlayerSnapshot(player);
 
@@ -240,14 +248,12 @@ public sealed partial class MercenaryModule
             entityId = comp.EntityId;
             cleanupIds = CollectAndClearCompanionObjects(comp);
             ClearCompanionSharedAuras(player, entityId);
+            ClearCompanionBlasphemyAurasLocked(player, comp, AreaTime(player));
             ClearCompanionTauntsLocked(player, entityId);
             ClearCompanionSelfBuffs(player, comp);
             if (player.Companion?.EntityId == entityId)
                 player.Companion = null;
-            if (loadoutNpcs.TryGetValue(player, out var map))
-                lock (map) map.Remove(entityId);
             RemoveEntitySync(player, entityId);
-            lock (player.Npcs) player.Npcs.Remove(entityId);
             player.Area.Monsters.Remove(entityId);
             player.Instance?.World.Area.Monsters.Remove(entityId);
             player.MinionOrigins.TryRemove(entityId, out _);
@@ -268,7 +274,7 @@ public sealed partial class MercenaryModule
     const ushort MercenaryMinionType = 0x49;
 
     Task SendCompanionMinion(Player player, uint entityId, bool listed) =>
-        Send(player, InstanceEntities.PlayerMinionsChange(player.Id,
+        SendOwnWorldRecord(player, InstanceEntities.PlayerMinionsChange(player.Id,
             [new(entityId, listed ? SkillCatalog.FirstSkillId : (ushort)0, MercenaryMinionType)], CanDetonateMines(player)),
             $"0x02bc player minion {(listed ? "add" : "remove")} mercenary 0x{entityId:x}");
 
@@ -294,6 +300,7 @@ public sealed partial class MercenaryModule
                 comp.Closed = true;
                 CollectAndClearCompanionObjects(comp);
                 ClearCompanionSharedAuras(player, comp.EntityId);
+                ClearCompanionBlasphemyAurasLocked(player, comp, player.Closed ? player.Area.Time : AreaTime(player));
                 ClearCompanionTauntsLocked(player, comp.EntityId);
                 ClearCompanionSelfBuffs(player, comp);
                 companions.Remove(player);
@@ -302,7 +309,6 @@ public sealed partial class MercenaryModule
                 player.Area.Monsters.Remove(comp.EntityId);
                 player.Instance?.World.Area.Monsters.Remove(comp.EntityId);
                 player.MinionOrigins.TryRemove(comp.EntityId, out _);
-                lock (player.Npcs) player.Npcs.Remove(comp.EntityId);
             }
             if (loadoutNpcs.TryGetValue(player, out var map))
             {
@@ -345,7 +351,7 @@ public sealed partial class MercenaryModule
             if (b.BuffRow > 0)
                 player.Area.Buffs.Clear(comp.EntityId, b.BuffRow, comp.EntityId, tag: b.Tag);
         comp.ActiveSelfBuffs.Clear();
-        foreach (var (row, source) in comp.AuraIcons) player.Area.Buffs.Clear(comp.EntityId, row, source);
+        foreach (var (row, source, _) in comp.AuraIcons) player.Area.Buffs.Clear(comp.EntityId, row, source);
         comp.AuraIcons = [];
         comp.AuraStats = null;
         comp.Monster.BuffStats = null;
@@ -379,20 +385,30 @@ public sealed partial class MercenaryModule
             {
                 ushort buffRow = AuraCatalog.BuffRow(family);
                 var baseStats = PlayerMinions.AuraStatsAt(skills, Stats, effect, family, merc.Level);
+                var poolBonus = PlayerMinions.AuraPoolBonusAt(skills, Stats, effect, family, merc.Level);
                 int generosityBonus = suppStats.GetValueOrDefault(Stat.NonCurseAuraEffectPlusPct)
                     + suppStats.GetValueOrDefault(Stat.AuraEffectPlusPct);
+                int specificAuraPct = AuraCatalog.PerAuraEffectStats.TryGetValue(family, out uint specificKey)
+                    ? computed.Mods.Effects[specificKey] + suppStats.GetValueOrDefault(specificKey) : 0;
                 bool noSelf = suppStats.GetValueOrDefault(Stat.AuraCannotAffectSelf) > 0;
                 int effectLevel = skills.MaxLevelAt(effect, merc.Level);
                 var own = skills.EffectStats(effect, effectLevel).ToDictionary(s => s.Item1, s => s.Item2);
-                int radius = SkillArea.Radius(AuraCatalog.BaseRadius, k => own.GetValueOrDefault(k), spell: false);
+                int gearAuraAoe = computed.Mods.Effects[Stat.BaseSkillAreaOfEffectPlusPct]
+                    + computed.Mods.Effects[Stat.BaseAuraAreaOfEffectPlusPct];
+                int radius = SkillArea.Radius(AuraCatalog.BaseRadius,
+                    k => own.GetValueOrDefault(k) + suppStats.GetValueOrDefault(k)
+                        + (k == Stat.BaseSkillAreaOfEffectPlusPct ? gearAuraAoe : 0),
+                    spell: false);
 
                 // Keep base stats unscaled and carry ownAuraBonus so SyncCompanionSharedAuras adds Bestowed Knighthood linearly.
-                int ownAuraBonus = gearAuraPct + generosityBonus;
-                var aura = new PlayerMinions.Aura(family, buffRow, Math.Max(40, radius), baseStats)
+                int ownAuraBonus = gearAuraPct + generosityBonus + specificAuraPct;
+                var aura = new PlayerMinions.Aura(family, buffRow, Math.Max(1, radius), baseStats)
                 {
                     SharesWithAllies = true,
                     AffectsSource = !noSelf,
                     OwnAuraEffectPct = ownAuraBonus,
+                    PoolBonus = poolBonus,
+                    RadiusIncludesSourceArea = true,
                 };
                 sharedAuras.Add(aura);
                 // An attack whose hits grant the aura (Smite) is also one of its attacks: the Warpriest's main one.
@@ -403,12 +419,19 @@ public sealed partial class MercenaryModule
                     supportStatsByEffect[effect] = suppStats;
                 }
             }
-            else if (MercenaryTables.IsBlasphemyCurse(skills, effect)
+            else if (MercenaryTables.IsBlasphemyCurse(skills, skillRow)
                 && MercenaryTables.CanonicalCurseName(skills.EffectId(effect)) is { } blasphemyName)
             {
                 var own = GolemData.Skill(skills, effect, merc.Level).Stats;
-                int radius = SkillArea.Radius(22, k => own.GetValueOrDefault(k) + suppStats.GetValueOrDefault(k), spell: true);
-                blasphemyAuras.Add(new BlasphemyAura(blasphemyName, own, Math.Max(22, radius)));
+                int gearCurseAuraAoe = computed.Mods.Effects[Stat.BaseSkillAreaOfEffectPlusPct]
+                    + computed.Mods.Effects[Stat.BaseAuraAreaOfEffectPlusPct]
+                    + computed.Mods.Effects[Stat.CurseAreaOfEffectPlusPct]
+                    + computed.Mods.Effects[Stat.CurseAuraSkillAreaOfEffectPlusPct];
+                int radius = SkillArea.Radius(22,
+                    k => own.GetValueOrDefault(k) + suppStats.GetValueOrDefault(k)
+                        + (k == Stat.BaseSkillAreaOfEffectPlusPct ? gearCurseAuraAoe : 0),
+                    spell: true);
+                blasphemyAuras.Add(new BlasphemyAura(blasphemyName, own, Math.Max(1, radius)));
             }
             else
             {
@@ -471,6 +494,17 @@ public sealed partial class MercenaryModule
         comp.SupportStatsByEffect.Clear();
         foreach (var (eff, supp) in built.SupportStatsByEffect) comp.SupportStatsByEffect[eff] = supp;
         comp.SharedAuras = built.SharedAuras;
+        if (comp.BlasphemyRecipients.Count > 0)
+        {
+            double now = AreaTime(player);
+            var activeNames = built.BlasphemyAuras.Select(a => a.CanonicalName).ToHashSet(StringComparer.Ordinal);
+            foreach (string oldName in comp.BlasphemyRecipients.Keys.Where(k => !activeNames.Contains(k)).ToArray())
+            {
+                foreach (var enemy in comp.BlasphemyRecipients[oldName])
+                    ScriptedAllyRemoveCurseLocked(player, comp.EntityId, enemy, oldName, now);
+                comp.BlasphemyRecipients.Remove(oldName);
+            }
+        }
         comp.BlasphemyAuras = built.BlasphemyAuras;
 
         if (player.Companion is { } ac && ac.EntityId == comp.EntityId)
@@ -979,6 +1013,7 @@ public sealed partial class MercenaryModule
             if (m.Dead || m.Life == 0 || !player.Area.Monsters.TryGetValue(comp.EntityId, out var held) || !ReferenceEquals(held, m))
             {
                 ClearCompanionSharedAuras(player, comp.EntityId);
+                ClearCompanionBlasphemyAurasLocked(player, comp, now);
                 ClearCompanionTauntsLocked(player, comp.EntityId);
                 ClearCompanionSelfBuffs(player, comp);
                 return;
@@ -1008,14 +1043,16 @@ public sealed partial class MercenaryModule
                 comp.LastAuraSync = now;
                 if (SyncReceivedAurasLocked(player, comp)) auraRefreshKey = comp.Mercenary.Key;
             }
-            if (comp.BlasphemyAuras.Count > 0 && now - comp.LastBlasphemySync >= 0.4)
+            bool grace = InGracePeriod(player);
+            if (!grace && comp.BlasphemyAuras.Count > 0 && now - comp.LastBlasphemySync >= 0.2)
             {
                 comp.LastBlasphemySync = now;
                 SyncCompanionBlasphemyAurasLocked(player, comp, now);
             }
 
             // 4. Tick companion-owned delayed strikes, traps, grounds, and totems/summons
-            launchedProjectile |= StepCompanionHazardsLocked(player, comp, now, ref trapDetonations, ref removals);
+            if (!grace)
+                launchedProjectile |= StepCompanionHazardsLocked(player, comp, now, ref trapDetonations, ref removals);
 
             // Keep NPC click coordinates synchronized with current walk position
             var here = m.Walk.Position(now);
@@ -1023,7 +1060,7 @@ public sealed partial class MercenaryModule
                 if (player.Npcs.TryGetValue(comp.EntityId, out var npc) && (npc.X != here.X || npc.Y != here.Y))
                     player.Npcs[comp.EntityId] = npc with { X = here.X, Y = here.Y };
 
-            if (player.PlayerLife == 0) goto FlushAsync;
+            if (player.PlayerLife == 0 || grace) goto FlushAsync;
 
             // 5. Resolve pending skill contact
             if (comp.PendingAttack is { } pending)
@@ -1204,14 +1241,16 @@ public sealed partial class MercenaryModule
     /// outside the lock, so its combat, its regeneration and its Defence panel all include them.</summary>
     bool SyncReceivedAurasLocked(Player player, CompanionRuntime comp)
     {
-        var values = global::Game.AllyAuraStats(player, comp.EntityId, comp.Monster, out var icons);
+        var values = global::Game.AllyAuraStats(player, comp.EntityId, comp.Monster, out List<(ushort Row, uint Source, ushort SkillId)> icons);
         var next = values.Where(p => p.Value != 0).ToDictionary(p => p.Key, p => p.Value);
         bool same = comp.AuraStats is { } old ? old.Count == next.Count && old.All(p => next.TryGetValue(p.Key, out int v) && v == p.Value)
             : next.Count == 0;
-        foreach (var (row, source) in comp.AuraIcons)
-            if (!icons.Contains((row, source))) player.Area.Buffs.Clear(comp.EntityId, row, source);
-        foreach (var (row, source) in icons)
-            if (!comp.AuraIcons.Contains((row, source))) player.Area.Buffs.Set(comp.EntityId, new(row, source));
+        foreach (var (row, source, _) in comp.AuraIcons)
+            if (!icons.Any(i => i.Row == row && i.Source == source))
+                player.Area.Buffs.Clear(comp.EntityId, row, source);
+        foreach (var (row, source, skillId) in icons)
+            if (!comp.AuraIcons.Contains((row, source, skillId)))
+                player.Area.Buffs.Set(comp.EntityId, new(row, source, skillId));
         comp.AuraIcons = icons;
         if (same) return false;
         comp.AuraStats = next.Count == 0 ? null : next;
@@ -1240,16 +1279,39 @@ public sealed partial class MercenaryModule
     static void SyncCompanionBlasphemyAurasLocked(Player player, CompanionRuntime comp, double now)
     {
         var here = comp.Monster.Walk.Position(now);
+        var inRange = comp.BlasphemyInRangeScratch;
         foreach (var aura in comp.BlasphemyAuras)
         {
+            if (!comp.BlasphemyRecipients.TryGetValue(aura.CanonicalName, out var previous))
+                comp.BlasphemyRecipients[aura.CanonicalName] = previous = [];
+            inRange.Clear();
             foreach (var (_, enemy) in player.Area.MonstersNear(here, aura.Radius + 4))
             {
                 if (!MinionMayTarget(enemy)) continue;
                 if (Dist(here, enemy.Walk.Position(now)) > aura.Radius) continue;
+                inRange.Add(enemy);
                 ScriptedAllyApplyCurseLocked(player, comp.EntityId, enemy, 0, aura.CanonicalName,
                     aura.Stats, now, comp.Computed.StatValues, aura: true);
             }
+            if (previous.Count > 0)
+            {
+                foreach (var old in previous)
+                    if (!inRange.Contains(old))
+                        ScriptedAllyRemoveCurseLocked(player, comp.EntityId, old, aura.CanonicalName, now);
+            }
+            previous.Clear();
+            foreach (var enemy in inRange) previous.Add(enemy);
         }
+        inRange.Clear();
+    }
+
+    static void ClearCompanionBlasphemyAurasLocked(Player player, CompanionRuntime comp, double now)
+    {
+        if (comp.BlasphemyRecipients.Count == 0) return;
+        foreach (var (curseName, recipients) in comp.BlasphemyRecipients)
+            foreach (var enemy in recipients)
+                ScriptedAllyRemoveCurseLocked(player, comp.EntityId, enemy, curseName, now);
+        comp.BlasphemyRecipients.Clear();
     }
 
     bool StepCompanionHazardsLocked(Player player, CompanionRuntime comp, double now,
@@ -1737,10 +1799,21 @@ public sealed partial class MercenaryModule
         comp.PendingAttack = new PendingCompanionAttack(skill, attack, targetId, target, here, aim, contactAt, gen, useOffHand,
             travelLanding, sequence);
 
-        player.Minions.OutputQueue.Add(new(
-            InstanceProtocol.ActionStarted(comp.EntityId, here.X, here.Y, aim.X, aim.Y,
-                attack.SkillId, sequence, player.MonsterOrderFlags, targetObjectId: actionTargetId),
-            null, comp.EntityId, m, WorldId: comp.EntityId));
+        // A strike the client plays by walking to its target is a server-driven action that starts the moment it is
+        // ordered: 0x1ab followed by the same tick's 0x1ac, as MinionAttacks.MinionSwing and Monsters.PlanMonsterAi
+        // send it. Without the 0x1ac the client keeps the action in its walk-to-target state (the aim is the target's
+        // cell, not the actor's) and never plays the swing, while the server's contact still lands on its own clock:
+        // the Mercenary walked into packs and they died with no attack animation.
+        // A melee strike counts even when the tables flag it RangedAttack (Frost Blades: MonsterAttack.InPlace is true,
+        // yet the client's IceStrike action still walks to the target), so the test is IsMelee, not !InPlace.
+        bool walksToTarget = attack.Use is null && actionTargetId is not null
+            && (SkillsFor(player).IsMelee(skill.Effect) || !attack.InPlace);
+        var action = walksToTarget
+            ? InstanceProtocol.ActionStartedNow(comp.EntityId, here.X, here.Y, aim.X, aim.Y,
+                attack.SkillId, sequence, player.MonsterOrderFlags, actionTargetId!.Value)
+            : InstanceProtocol.ActionStarted(comp.EntityId, here.X, here.Y, aim.X, aim.Y,
+                attack.SkillId, sequence, player.MonsterOrderFlags, targetObjectId: actionTargetId);
+        player.Minions.OutputQueue.Add(new(action, null, comp.EntityId, m, WorldId: comp.EntityId));
     }
 
     bool CommitCompanionSkillLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending, double now,
@@ -1775,6 +1848,14 @@ public sealed partial class MercenaryModule
                 ApplyCompanionAreaDamageLocked(player, comp, effect, attack with { Use = null }, landAt, radius, now, pending.UseOffHand,
                     sequence: pending.Sequence);
             }
+            return false;
+        }
+
+        // 3b. Blink Arrow / Mirror Arrow clones (Mercenary bow builds: Manyshot, Sniper, Toxicologist, etc.)
+        if (SkillsFor(player).EffectId(effect) is var arrowCloneId
+            && arrowCloneId is "BlinkArrowMercenary" or "MirrorArrowMercenary")
+        {
+            ExecuteCompanionArrowCloneLocked(player, comp, pending, arrowCloneId == "BlinkArrowMercenary", now);
             return false;
         }
 
@@ -2067,6 +2148,40 @@ public sealed partial class MercenaryModule
             if (durMs > 0) lifetime = Math.Clamp(durMs / 1000.0, 3.0, 20.0);
         }
         comp.ActiveSummons.Add(new CompanionSummon(effect, bodyAttack, placeAt, now + lifetime, now + 0.3));
+    }
+
+    static void ExecuteCompanionArrowCloneLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending,
+        bool isBlink, double now)
+    {
+        int effect = pending.Skill.Effect;
+        var m = comp.Monster;
+        var here = m.Walk.Position(now);
+        var aim = !pending.Target.Dead && MinionMayTarget(pending.Target)
+            ? pending.Target.Walk.Position(now) : pending.Aim;
+        var cloneAt = isBlink ? pending.From : aim;
+        if (isBlink && pending.TravelLanding is null
+            && CompanionTravelLanding(player, m, here, aim) is { } landing)
+        {
+            m.Walk.Teleport(landing.X, landing.Y, now);
+            player.Minions.OutputQueue.Add(new(
+                InstanceProtocol.Teleport(comp.EntityId, landing.X, landing.Y),
+                null, comp.EntityId, m, WorldId: comp.EntityId));
+        }
+        var bowBase = comp.BaseKit.FirstOrDefault(k => k.Effect != effect && k.Attack.Ranged && !k.Attack.Damage.IsZero)?.Attack
+            ?? UnscaledBaseAttack(comp, effect, pending.Skill.Attack) with { Summon = null, Use = null, Ranged = true, Range = 60 };
+        var cloneAttack = bowBase with { Summon = null, Use = null, Trap = null, Strike = null, ComboSteps = null };
+        const int cloneLimit = 3;
+        while (comp.ActiveSummons.Count(s => s.SourceEffect == effect) >= cloneLimit)
+        {
+            int idx = comp.ActiveSummons.FindIndex(s => s.SourceEffect == effect);
+            if (idx >= 0) comp.ActiveSummons.RemoveAt(idx);
+            else break;
+        }
+        double lifetime = 3.0;
+        var native = GolemData.TrySkill(SkillsFor(player), effect, comp.Mercenary.Level, out var ns) ? ns.Item2 : null;
+        if (native is not null && native.GetValueOrDefault(Stat.BaseSkillEffectDuration) is > 0 and var durMs)
+            lifetime = Math.Clamp(durMs / 1000.0, 2.0, 20.0);
+        comp.ActiveSummons.Add(new CompanionSummon(effect, cloneAttack, cloneAt, now + lifetime, now + 0.35));
     }
 
     static void ExecuteCompanionTrapThrowLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending,
@@ -2416,7 +2531,7 @@ public sealed partial class MercenaryModule
     {
         cleanupIds = null;
         var m = comp.Monster;
-        if (comp.Closed || m.Dead || m.Life == 0 || damage <= 0) return 0;
+        if (comp.Closed || m.Dead || m.Life == 0 || damage <= 0 || InGracePeriod(player)) return 0;
         if (m.Mods.Effects[Stat.BaseCannotBeDamaged] != 0) return 0;
 
         comp.LastDamagedAt = now;
@@ -2498,14 +2613,12 @@ public sealed partial class MercenaryModule
         comp.Closed = true;
         var cleanupIds = CollectAndClearCompanionObjects(comp);
         ClearCompanionSharedAuras(player, comp.EntityId);
+        ClearCompanionBlasphemyAurasLocked(player, comp, AreaTime(player));
         ClearCompanionTauntsLocked(player, comp.EntityId);
         ClearCompanionSelfBuffs(player, comp);
 
         if (player.Companion?.EntityId == comp.EntityId)
             player.Companion = null;
-        if (loadoutNpcs.TryGetValue(player, out var map))
-            lock (map) map.Remove(comp.EntityId);
-        lock (player.Npcs) player.Npcs.Remove(comp.EntityId);
 
         byte key = comp.Mercenary.Key;
         MutateRoster(player, r =>
@@ -2525,7 +2638,7 @@ public sealed partial class MercenaryModule
             player.Minions.OutputQueue.Add(new(
                 InstanceEntities.PlayerMinionsChange(player.Id,
                     [new(comp.EntityId, 0, MercenaryMinionType)], CanDetonateMines(player)),
-                $"0x02bc player minion remove mercenary 0x{comp.EntityId:x}"));
+                $"0x02bc player minion remove mercenary 0x{comp.EntityId:x}", WorldId: player.Id) { Private = true });
             player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(comp.EntityId),
                 $"0x02bd remove dead mercenary 0x{comp.EntityId:x}", comp.EntityId, m, RemovesObject: true));
         }

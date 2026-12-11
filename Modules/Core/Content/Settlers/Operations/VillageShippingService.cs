@@ -44,7 +44,7 @@ public sealed class VillageShippingService(IOperationsHost host)
     static readonly string[] MidCurrencyNames =
     [
         "Chaos Orb", "Vaal Orb", "Regal Orb", "Orb of Regret", "Orb of Scouring",
-        "Orb of Horizons", "Harbinger's Orb", "Ancient Orb", "Orb of Annulment",
+        "Ancient Orb", "Orb of Annulment",
         "Exalted Orb", "Eldritch Chaos Orb", "Eldritch Exalted Orb", "Eldritch Orb of Annulment",
     ];
 

@@ -225,10 +225,12 @@ public sealed record BreachAtlas
     /// <summary>Effective max Breach radius factoring <c>map_breach_size_+%</c>.</summary>
     public float EffectiveMaxRadius => (float)Math.Clamp(BreachRulesets.FullRadius * (1.0 + SizePct / 100.0), 100.0, 240.0);
 
+    public double BaseCollapseSeconds => Math.Max(15.0, BreachTables.OpenSeconds / TimeSpeedFactor);
+
     /// <summary>Effective open duration before collapse (seconds): base 60 s scaled by time speed + additional seconds
     /// before collapse from Atlas passives.</summary>
     public double EffectiveCollapseSeconds =>
-        Math.Max(15.0, BreachTables.OpenSeconds / TimeSpeedFactor + AdditionalSecondsBeforeCollapse);
+        BaseCollapseSeconds + AdditionalSecondsBeforeCollapse;
 
     /// <summary>Scales a base Hiveblood reward by map/Atlas Hiveblood quantity, broken spawners (Adaptive Reaction),
     /// and player <c>brequel_resource_gained_+%</c>.</summary>
@@ -284,7 +286,10 @@ public sealed record BreachAtlas
     /// Adaptive Reaction toughness per broken spawner, Incensed Swarm / Resonant Cascade enrage).</summary>
     public MonsterModSet? BuildMonsterMods(int level, bool isBoss, int brokenSpawners = 0, int breachesOpened = 0, bool enraged = false)
     {
-        int lifeScale = isBoss ? BreachTables.BossLifeScale(level) : BreachTables.LifeScale(level);
+        // A wild boss (Vruun) has no Breach level scaling: its MonsterMapBoss mod already gives it the map boss life
+        // (poedb's level-68 Vruun, 919,686, is 6,127 x 6.6 x 7.98 x 2.85 with nothing more); BreachBossLifeScalingPerLevel
+        // (x11.44 at 83) is the Breachlords' in their domains, and on top it gave a T16 Vruun ~400 million life.
+        int lifeScale = isBoss ? 0 : BreachTables.LifeScale(level);
         int extraLife = lifeScale + MonstersLifePct + brokenSpawners * HiveMonstersToughnessPerBrokenSpawnerPct + (enraged ? 35 : 0);
         int extraDmg = MonstersDamagePct + brokenSpawners * (HiveMonstersToughnessPerBrokenSpawnerPct / 2) + (enraged ? 25 : 0);
         int extraSpeed = Math.Max(0, breachesOpened) * MonsterCountAndSpeedPctPerBreachOpened + (enraged ? 20 : 0);

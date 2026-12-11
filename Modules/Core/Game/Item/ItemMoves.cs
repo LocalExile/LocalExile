@@ -81,7 +81,11 @@ public static class ItemMoves
     /// stash id. Null with the reason (nothing changes): the tab doesn't hold it, or it is full.
     /// </summary>
     public static Transfer? InventoryToStash(AccountStash stash, PlayerInventories items, int tab,
-        uint itemId, Func<Item, PlayerInventories.Shape?> shapeOf, out string why)
+        uint itemId, Func<Item, PlayerInventories.Shape?> shapeOf, out string why) =>
+        InventoryToStash(stash, items, tab, itemId, shapeOf, out why, allowCraftingSlot: false);
+
+    public static Transfer? InventoryToStash(AccountStash stash, PlayerInventories items, int tab,
+        uint itemId, Func<Item, PlayerInventories.Shape?> shapeOf, out string why, bool allowCraftingSlot)
     {
         string reason = "";
         var result = Saves.Atomically(() =>
@@ -90,13 +94,31 @@ public static class ItemMoves
             if (items.RowOf(itemId) is not byte from || items.Items(from).FirstOrDefault(i => i.Id == itemId) is not { } item)
             { reason = "the item is not in the inventories"; return null; }
             if (from == PlayerInventories.MercenaryTemporary) { reason = "temporary mercenary gear is locked"; return null; }
+            // A socketed passive jewel leaves only through the pick-up or a swap, which check the tree it holds up
+            // (cluster passives and their Refund Subtree, Passage bypasses) and refresh the tree.
+            if (from == PlayerInventories.PassiveJewels) { reason = "take the jewel out of its socket first"; return null; }
             if (item.Item.MercenaryLocked) { reason = "locked mercenary gear cannot be removed"; return null; }
             if (shapeOf(item.Item) is not { } shape) { reason = "unknown item type"; return null; }
             tab = stash.UniqueDestination(tab, item.Item);
             if (tab < 0) { reason = "the item has no collection slot"; return null; }
             // The client drops a map on the map tab itself, and the map tab holds nothing directly: its page does (#477).
             tab = stash.MapDestination(tab, item.Item, shapeOf);
-            if (!stash.Holds(tab, item.Item)) { reason = $"the {stash.TypeOf(tab)} tab doesn't hold that item"; return null; }
+            if (!stash.Holds(tab, item.Item))
+            {
+                // Direct Ctrl-click (C→S 0x00e0) into a special tab with a crafting/any-item slot (Currency/Essence
+                // CraftingSlot, Blight CraftingItem, Delve/Ultimatum GenericSlot*) places the item into the first empty
+                // crafting slot when the tab doesn't otherwise hold that item type.
+                if (allowCraftingSlot && stash.FreeAnySlot(tab, item.Item) is { } craftingCell)
+                {
+                    var removedForCraft = items.Remove(from, itemId)!;
+                    if (stash.Place(tab, craftingCell.X, craftingCell.Y, removedForCraft, shapeOf, out reason) is not var (craftPlaced, _))
+                        throw new InvalidOperationException($"stash tab {tab} refused item {itemId} at crafting slot ({craftingCell.X}, {craftingCell.Y}): {reason}");
+                    stash.SetLastTab(tab);
+                    return new Transfer(from, itemId, null, tab, [], [craftPlaced], [], []);
+                }
+                reason = $"the {stash.TypeOf(tab)} tab doesn't hold that item";
+                return null;
+            }
             if (shape.MaxStack > 1 || item.Item.Components.Contains("Stack"))
             {
                 if (stash.AddStacked(tab, item.Item, shapeOf, out reason) is not { } stacked) return null;
@@ -725,9 +747,7 @@ public static class ItemMoves
         Saves.Atomically<(InventoryItem?, InventoryItem?, InventoryItem?)?>(() =>
         {
             if (used == target) return null;
-            bool there(Spot s) => s.Tab is int t ? t >= 0 && t < stash.Count && stash.Inventory(t).Items.Any(i => i.Id == s.Id)
-                : items.Items(s.Row).Any(i => i.Id == s.Id);
-            if (change is null && held is null || !there(used) || !there(target)) return null;
+            if (change is null && held is null || !Present(items, stash, used) || !Present(items, stash, target)) return null;
             if (target.Tab is null && items.IsOffered(target.Id)) return null;
             if (held is not null && items.Items(Cursor).Count > 0) return null;
             if (!TakeOne(items, stash, used, out var left)) return null;
@@ -739,6 +759,47 @@ public static class ItemMoves
             }
             return (left, changed, held is null ? null : items.Add(Cursor, 0, 0, held));
         });
+
+    /// <summary>A currency item used on two items, the first consumed (an Awakener's Orb's donor, C→S 0x73), each in a
+    /// character inventory or a stash tab: one leaves the currency's stack, <paramref name="consumed"/> is gone and
+    /// <paramref name="target"/> becomes <paramref name="change"/>, together. Returns the currency's stack as it is now
+    /// (null when it is gone), the consumed item and the changed one, or null (nothing changes) when the three are not
+    /// distinct, one is gone, or the consumed or the changed item is offered in a trade.</summary>
+    public static (InventoryItem? Left, InventoryItem Consumed, InventoryItem Changed)? UseConsuming(PlayerInventories items,
+        AccountStash stash, Spot used, Spot consumed, Spot target, Item change) =>
+        Saves.Atomically<(InventoryItem?, InventoryItem, InventoryItem)?>(() =>
+        {
+            if (used == consumed || used == target || consumed == target
+                || !Present(items, stash, used) || !Present(items, stash, consumed) || !Present(items, stash, target)) return null;
+            if (consumed.Tab is null && items.IsOffered(consumed.Id) || target.Tab is null && items.IsOffered(target.Id)) return null;
+            if (!TakeOne(items, stash, used, out var left)) return null;
+            // All three were checked above; a failure now would leave the currency spent, so it undoes the whole save.
+            var gone = (consumed.Tab is int tab ? stash.Take(tab, consumed.Id) : items.Remove(consumed.Row, consumed.Id))
+                ?? throw new InvalidOperationException($"item {consumed.Id} could not be consumed");
+            var changed = (target.Tab is int targetTab ? stash.Change(targetTab, target.Id, _ => change) : items.Change(target.Row, target.Id, _ => change))
+                ?? throw new InvalidOperationException($"item {target.Id} could not be changed");
+            return (left, gone, changed);
+        });
+
+    /// <summary>A currency item that destroys its target (a double corruption's fourth outcome): one leaves the currency's
+    /// stack and the target is gone, together. Returns the currency's stack as it is now (null when it is gone) and the
+    /// destroyed item, or null (nothing changes) when either item is gone or the target is offered in a trade.</summary>
+    public static (InventoryItem? Left, InventoryItem Destroyed)? UseAndDestroy(PlayerInventories items, AccountStash stash,
+        Spot used, Spot target) =>
+        Saves.Atomically<(InventoryItem?, InventoryItem)?>(() =>
+        {
+            if (used == target || !Present(items, stash, used) || !Present(items, stash, target)) return null;
+            if (target.Tab is null && items.IsOffered(target.Id)) return null;
+            if (!TakeOne(items, stash, used, out var left)) return null;
+            // Both were checked above; a failure now would leave the currency spent, so it undoes the whole save.
+            var gone = (target.Tab is int tab ? stash.Take(tab, target.Id) : items.Remove(target.Row, target.Id))
+                ?? throw new InvalidOperationException($"item {target.Id} could not be destroyed");
+            return (left, gone);
+        });
+
+    static bool Present(PlayerInventories items, AccountStash stash, Spot spot) =>
+        spot.Tab is int t ? t >= 0 && t < stash.Count && stash.Inventory(t).Items.Any(i => i.Id == spot.Id)
+            : items.Items(spot.Row).Any(i => i.Id == spot.Id);
 
     // One currency item leaves its stack, in a stash tab or a character inventory row (the last one removes the stack).
     // False when the stack is gone or offered in a trade; nothing changes then.

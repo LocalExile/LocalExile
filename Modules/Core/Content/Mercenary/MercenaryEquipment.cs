@@ -52,6 +52,7 @@ public static class MercenaryEquipment
     // [ESTIMATE] The wiki (Mercenary, 2026-11) says gear is "always at least magic rarity, typically moderately to
     // well-crafted", sometimes unique (Mercenary-exclusive uniques among them), and an Infamous Mercenary's is better rolled
     // with at least one unique. Retail's chances are server-side; these are this server's.
+    // They are loot_constants rows (mercenary.gear.*); these literals are the fallbacks.
     const int UniqueChancePct = 3, MagicChancePct = 20, ExclusiveUniqueWeight = 10;
     static readonly HashSet<string> ExclusiveUniques = new(StringComparer.Ordinal)
         { "Azadi Crest", "Binds of Bloody Vengeance", "The Ghastly Theatre", "Hand of Heresy", "Howlcrack", "Scornflux" };
@@ -59,6 +60,9 @@ public static class MercenaryEquipment
     public static List<Worn> Roll(MercenaryTables.Class kind, MercenaryTables.Build build, int level, Random rng,
         bool allUnique, UniqueCatalog uniques, int uniqueChancePlusPct = 0)
     {
+        int uniqueChancePct = (int)LootConstants.Get("mercenary.gear.unique_chance_pct", UniqueChancePct);
+        int magicChancePct = (int)LootConstants.Get("mercenary.gear.magic_chance_pct", MagicChancePct);
+        int exclusiveWeight = (int)LootConstants.Get("mercenary.gear.exclusive_unique_weight", ExclusiveUniqueWeight);
         var result = new List<Worn>();
         var looks = MercenaryGear.Of(kind, build, level, rng);
         ushort? arrow = Program.Items.Visual("DefaultArrow");
@@ -105,15 +109,15 @@ public static class MercenaryEquipment
             Item? item = null;
             bool forceThis = look.Slot == forcedUnique || (needInfamousUnique && !rolledUnique && forcedUnique is null && look.Slot != MercenaryGear.Body);
             bool wantUnique = allUnique || forceThis
-                || look.Slot != MercenaryGear.Body && rng.Next(10000) < (long)UniqueChancePct * Math.Max(0L, 100L + uniqueChancePlusPct);
+                || look.Slot != MercenaryGear.Body && rng.Next(10000) < (long)uniqueChancePct * Math.Max(0L, 100L + uniqueChancePlusPct);
             if (wantUnique)
             {
                 var candidates = UniqueCandidates(pool, row);
                 while (candidates.Count > 0 && item is null)
                 {
                     // The Mercenary-exclusive uniques drop only from Mercenaries, so they are weighted up among the rest.
-                    int roll = rng.Next(candidates.Sum(d => ExclusiveUniques.Contains(d.Name) ? ExclusiveUniqueWeight : 1));
-                    int pick = candidates.FindIndex(d => (roll -= ExclusiveUniques.Contains(d.Name) ? ExclusiveUniqueWeight : 1) < 0);
+                    int roll = rng.Next(candidates.Sum(d => ExclusiveUniques.Contains(d.Name) ? exclusiveWeight : 1));
+                    int pick = candidates.FindIndex(d => (roll -= ExclusiveUniques.Contains(d.Name) ? exclusiveWeight : 1) < 0);
                     item = uniques.Create(candidates[pick], rng);
                     candidates.RemoveAt(pick);
                     // Retail: the Mercenary must be within 70% of the item's level requirement, as in CanEquip.
@@ -124,7 +128,7 @@ public static class MercenaryEquipment
                 if (item is null && allUnique) throw new InvalidOperationException($"No mercenary unique for equipment class {row}");
             }
             item ??= Program.Rolls.Roll(ItemCatalog.Create(pool[rng.Next(pool.Length)]) with { ItemLevel = (byte)level },
-                !build.Infamous && rng.Next(100) < MagicChancePct ? ItemRarity.Magic : ItemRarity.Rare, rng);
+                !build.Infamous && rng.Next(100) < magicChancePct ? ItemRarity.Magic : ItemRarity.Rare, rng);
             var wornLook = look with { VisualIdentity = item.VisualIdentity };
             result.Add(new(look.Slot, item with { ItemLevel = (byte)level }, wornLook));
         }
@@ -433,6 +437,7 @@ public static class MercenaryEquipment
         stats[Stat.MaximumLifePlusPct] = stats.GetValueOrDefault(Stat.MaximumLifePlusPct) + difficulty;
         stats[Stat.DamagePlusPct] = stats.GetValueOrDefault(Stat.DamagePlusPct) + difficulty;
         if (area is not null) AddMapMercenaryStats(stats, area, foundInMap: true, allied: false);
+        MonsterModEffects.FoldArmourAndEvasion(stats);
         return new([], [], new MonsterModEffects(stats));
     }
 
@@ -477,6 +482,8 @@ public static class MercenaryEquipment
         var modStats = ItemModStats.Sum(equipped, Program.Items.Mods);
         foreach (var (k, v) in modStats)
             stats[k] = ActorScale.Saturate((long)stats.GetValueOrDefault(k) + v);
+        // Apply empty-socket pool bonuses (e.g. The Untouched Soul) from the mercenary's equipped items.
+        EmptySocketPools.Apply(equipped, stats);
         // The players' auras reaching it (Game.AllyAuraStats): part of its stats, so its combat and its Defence panel agree.
         if (receivedAuras is not null)
             foreach (var (k, v) in receivedAuras)
@@ -585,6 +592,7 @@ public static class MercenaryEquipment
         stats[Stat.MeleePhysicalDamagePlusPct] = stats.GetValueOrDefault(Stat.MeleePhysicalDamagePlusPct) + str / 5;
         stats[Stat.AccuracyRating] = stats.GetValueOrDefault(Stat.AccuracyRating) + dex * 2;
         stats[Stat.EvasionRatingPlusPct] = stats.GetValueOrDefault(Stat.EvasionRatingPlusPct) + dex / 5;
+        stats[Stat.BaseMaximumMana] = stats.GetValueOrDefault(Stat.BaseMaximumMana) + intel / 2;
         stats[Stat.MaximumEnergyShieldPlusPct] = stats.GetValueOrDefault(Stat.MaximumEnergyShieldPlusPct) + intel / 5;
 
         int uniqueCount = equipped.Count(i => i.Rarity == ItemRarity.Unique);
@@ -632,11 +640,36 @@ public static class MercenaryEquipment
 
         AddMapMercenaryStats(stats, MapStatsOf(player), foundInMap: !isPermanent, allied: true);
 
-        // Compute effective Life, ES, Armour, Evasion, and Resistances for client Defence tab (0x1405a8620)
+        // Compute effective Life, Mana, ES, Armour, Evasion, and Resistances for client Defence tab (0x1405a8620)
         var variety = Monsters.Find(kind.AlliedPath) ?? Monsters.Find(kind.Path);
-        int baseLife = (variety is not null ? Monsters.BaseLife(variety, mercLevel) : null) ?? Math.Max(100, mercLevel * 45);
+        int varietyBaseLife = (variety is not null ? Monsters.BaseLife(variety, mercLevel) : null) ?? Math.Max(100, mercLevel * 45);
+        int baseLife = Math.Max(1, ActorScale.Saturate((long)varietyBaseLife + stats.GetValueOrDefault(Stat.BaseMaximumLife)));
+        // "+X to Armour and Evasion Rating" adds X to each rating, for the panel and for combat alike.
+        MonsterModEffects.FoldArmourAndEvasion(stats);
         var modEffects = new MonsterModEffects(stats);
-        uint maxLife = (uint)Math.Max(1, modEffects.MaxLife(baseLife, mercLevel));
+        uint maxLife;
+        if (stats.GetValueOrDefault(Stat.KeystoneChaosInoculation) != 0)
+        {
+            maxLife = 1u;
+        }
+        else
+        {
+            double computedLife = modEffects.MaxLife(baseLife, mercLevel);
+            if (stats.GetValueOrDefault(Stat.KeystoneBloodMagic) != 0)
+                computedLife *= 1.0 + BloodMagic.LifeMorePct / 100.0;
+            maxLife = (uint)Math.Clamp((long)Math.Floor(computedLife), 1L, int.MaxValue);
+        }
+
+        const int DefaultMonsterBaseMana = 200; // Metadata/Monsters/Monster.ot: base_maximum_mana = 200
+        bool noMana = stats.GetValueOrDefault(Stat.KeystoneBloodMagic) != 0
+            || stats.GetValueOrDefault(Stat.NoMana) != 0
+            || stats.GetValueOrDefault(Stat.BaseNoMana) != 0;
+        int maxMana = noMana
+            ? 0
+            : (int)Math.Clamp(
+                (long)Math.Floor(Math.Max(0, ActorScale.Saturate((long)DefaultMonsterBaseMana + stats.GetValueOrDefault(Stat.BaseMaximumMana)))
+                    * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.MaximumManaPlusPct) / 100.0)),
+                0L, int.MaxValue);
 
         int baseEs = stats.GetValueOrDefault(Stat.BaseMaximumEnergyShield);
         int incEs = stats.GetValueOrDefault(Stat.MaximumEnergyShieldPlusPct);
@@ -678,6 +711,7 @@ public static class MercenaryEquipment
 
         clientStats.Add((Stat.IsHiredMercenary, 1));
         clientStats.Add((Stat.MaximumLife, (int)Math.Min(int.MaxValue, maxLife)));
+        clientStats.Add((Stat.MaximumMana, maxMana));
         clientStats.Add((Stat.MaximumEnergyShield, (int)Math.Min(int.MaxValue, maxEs)));
         clientStats.Add((Stat.PhysicalDamageReductionRating, finalArmour));
         clientStats.Add((Stat.EvasionRating, finalEvasion));

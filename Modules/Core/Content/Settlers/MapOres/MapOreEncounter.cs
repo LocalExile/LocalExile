@@ -175,7 +175,7 @@ public sealed class MapOreEncounter
         {
             var info = AreaInfo.Load(GamePack.Default.TryRead, area.Player.Layout.Id, area.Level);
             var byId = rawStats.ToDictionary(s => (int)s.Key, s => s.Value);
-            nativeCount = ExtraTerrainFeatures.LeagueCount(info with { Stats = byId },
+            nativeCount = ExtraTerrainFeatures.LeagueCount(info with { Stats = byId, HardMode = LeagueFor(area.Player).HardMode },
                 new LevelRandom(unchecked((uint)area.Seed ^ RollSalt), false), LeagueChances.Settlers);
         }
         catch (Exception e) when (e is ArgumentException or IOException or KeyNotFoundException)
@@ -1003,7 +1003,7 @@ public sealed class MapOreEncounter
         // 1-2 Runegrafts from 3.29 Runegraft pool.
         if (MapOreTables.Runegrafts.Count > 0)
         {
-            int runegraftCount = rng.Next(100) < 35 ? 2 : 1;
+            int runegraftCount = rng.Next(100) < LootConstants.Get("settlers.map_ore.shipment.runegraft_double_chance_pct", 35) ? 2 : 1;
             for (int r = 0; r < runegraftCount; r++)
             {
                 string rgId = MapOreTables.Runegrafts[rng.Next(MapOreTables.Runegrafts.Count)];
@@ -1012,14 +1012,16 @@ public sealed class MapOreEncounter
             }
         }
 
-        // 2-4 currency drops scaled to area level.
-        int currCount = rng.Next(2, 5);
+        // 2-4 currency drops scaled to area level and league drop rules (Ruthless scarcity).
+        var rules = LeagueFor(player).Rules;
+        double rawCurr = rng.Next((int)LootConstants.Get("settlers.map_ore.shipment.currency_min", 2), (int)LootConstants.Get("settlers.map_ore.shipment.currency_max", 4) + 1) * Math.Max(LootConstants.Get("settlers.map_ore.shipment.item_drop_multiplier_floor", 0.2), rules.ItemDropMultiplier);
+        int currCount = Math.Max(1, (int)Math.Floor(rawCurr) + (rng.NextDouble() < rawCurr - Math.Floor(rawCurr) ? 1 : 0));
         for (int c = 0; c < currCount; c++)
             if (drops.CurrencyDrop(state.AreaLevel, rng) is { } curr)
                 items.Add(curr);
 
-        // Generous gold pile (equivalent to a Unique/chest shipment payout).
-        if (drops.Gold(state.AreaLevel, MonsterRarity.Unique, rng, 2.0 * SystemSettings.Default.GoldDropMultiplier) is { } gold)
+        // Generous gold pile (equivalent to a Unique/chest shipment payout), respecting league GoldMultiplier.
+        if (drops.Gold(state.AreaLevel, MonsterRarity.Unique, rng, LootConstants.Get("settlers.map_ore.shipment.gold_multiplier", 2.0) * rules.GoldMultiplier * SystemSettings.Default.GoldDropMultiplier) is { } gold)
             items.Add(gold);
 
         foreach (var drop in items)

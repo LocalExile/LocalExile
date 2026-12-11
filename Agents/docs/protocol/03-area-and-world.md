@@ -41,9 +41,17 @@ world setters; 3 = second area hash (`AreaState +0xc0` via `0x142149620`, Delve 
 (`0x1421719c0`). The Decorations panel (`0x1408dc5e2`) and the editor (`0x140204fc6`) then read the guild's owned list
 (0x1f4 flags 3) instead of the account's (flags 1), so a personal hideout leaves it clear. With it set in the owner's
 hideout the panel showed only the decorations that need no record (live 2026-11-23).
+0xe (byte 1 bit `0x40`, `0x142151044`) → world `+0xd7` via `0x142149600`: **HardMode** (Ruthless), sent for a league
+whose `dataSet` is `HardMode` (`AreaInstance.HardMode`). Its readers: the level generator's league rolls take the
+WorldAreaLeagueChances row at WorldAreas `+0x23e` instead of `+0x22a`, skip the Vaal side area and force the rows of
+`map_hard_mode_leagues` ([re/011](../re/011-level-generation.md) §3b, so the Gateway generates with it too); the party
+panel (`0x14023bbc0`) shows `PartyQuantityBonusPerAdditionalPlayerHardMode` (53, the label reads +52%) instead of
+`PartyQuantityBonusPerAdditionalPlayer` (23); NPCs take NPCShopSets `ShopRuthless` (`ShopRuthlessGold` with
+`map_gold_coins_enabled`, `0x141ecc150`); the Incursion room generator applies IncursionRooms' HardMode mods
+(`0x141f4cfa0`); Heist generation passes it on (`0x141f45580`).
 
-`AreaInstance.Encode()` defaults to the minimal form, with optional league stat lists, guild hideout flag, return area
-hash and extra terrain data.
+`AreaInstance.Encode()` defaults to the minimal form, with optional league stat lists, guild hideout and HardMode flags,
+return area hash and extra terrain data.
 `TerrainData` sets flag 0x22 bit 2 and appends a big-endian u16 byte count followed by the extra-data bytes.
 The extra-data decoder (`0x141ecdad0`) has its own two-byte flags and little-endian nested records.
 Its first flag byte's bit 5 selects the Delve terrain block (`0x141ecc7d0`).

@@ -17,10 +17,17 @@ public static class AddedBaseCriticalStrike
         return CriticalChanceFinal.Project(basis, increasedPct, player, skill, spell);
     }
 
+    static readonly string[] LocalWeaponInputs = ["intrinsic", "local_base", "local_inc", "fixed_hundred"];
+
     /// <summary>PoB Item.lua2325: native weapon base plus local BASE, then local INC, rounded to permyriad.
     /// Actor/skill additions and global INC are applied later. This step has no global critical-chance cap.</summary>
-    public static int LocalWeaponChance(int intrinsic, int localBase, int localIncrease, bool fixedAtHundred = false) =>
-        fixedAtHundred ? 10000
-        : (int)Math.Clamp(decimal.Round(((long)intrinsic + localBase) * (100m + localIncrease) / 100m,
-            0, MidpointRounding.AwayFromZero), int.MinValue, int.MaxValue);
+    public static int LocalWeaponChance(int intrinsic, int localBase, int localIncrease, bool fixedAtHundred = false)
+    {
+        int code = fixedAtHundred ? 10000
+            : (int)Math.Clamp(decimal.Round(((long)intrinsic + localBase) * (100m + localIncrease) / 100m,
+                0, MidpointRounding.AwayFromZero), int.MinValue, int.MaxValue);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("added_base_crit_local_weapon", code, LocalWeaponInputs,
+                [intrinsic, localBase, localIncrease, fixedAtHundred ? 1 : 0]), int.MinValue, int.MaxValue);
+    }
 }

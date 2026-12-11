@@ -44,7 +44,7 @@ public static partial class Game
             stats[Stat.VirtualChillEffectPlusPct] = ActorScale.Saturate((long)Get(Stat.VirtualChillEffectPlusPct)
                 + Get(Stat.IceSiphonTrapChillEffectPlusPct));
             AddDamageGround(Vector(placed.At), radius, placed.EffectDurationSeconds, DamageType.Cold, dps, Runtime.Now,
-                chillStats: stats, siphoning: links);
+                chillStats: stats, siphoning: links, proxy: true);
             if (ServerTrace.Skills)
                 Console.WriteLine($"[gateway] siphoning trap 0x{placed.Id:x} limit={links.Limit} "
                     + $"radius={radius} duration={placed.EffectDurationSeconds:0.###} dps={dps:0.###}");

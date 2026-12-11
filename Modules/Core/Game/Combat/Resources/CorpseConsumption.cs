@@ -19,6 +19,7 @@ static partial class Game
         player.RecentEvents.RecordAmount(StatConditions.ConsumedCorpse, now);
         QueueSoulwrestPhantasmLocked(player, corpse, now);
         NoteNecromancerCorpseConsumedLocked(player, now);
+        ApplyJewelRound5CorpseConsumedRecoveryLocked(player, CharacterPlayerStats(player));
     }
 
     /// <summary>The killing blow's corpse consumption: true when the corpse was consumed (the caller removes the corpse
@@ -38,10 +39,37 @@ static partial class Game
         if (LifeRecovery.NonLeechBlocked(key => playerStats.GetValueOrDefault(key))) return true;
         var session = LeechOf(player);
         uint before = player.PlayerLife;
-        player.PlayerLife = (uint)Math.Min(player.PlayerMaxLife,
-            (long)player.PlayerLife + player.PlayerMaxLife * (long)CorpseKillLifePct / 100);
+        player.PlayerLife = PetrifiedBlood.RecoverLife(player, before,
+            player.PlayerMaxLife * (long)CorpseKillLifePct / 100, ref session.LifeInstantCarry);
         session.InstantLifeChanged |= before != player.PlayerLife;
         return true;
+    }
+
+    static double RecoveryMasteryConsumeNearbyCorpseLocked(Player player, double now, Func<uint, int> get)
+    {
+        if (!player.Area.HasDeadMonsters) return 0;
+        var session = ProjectilesFor(player);
+        if (!session.Active) return 0;
+        const int radius = 50;
+        var at = player.Walk.Position(now);
+        double bestDistance = radius;
+        uint bestId = uint.MaxValue;
+        SpawnedMonster? best = null;
+        foreach (var (id, corpse) in player.Area.SyncDeadMonsters())
+        {
+            if (!IsCorpse(corpse) || IsSpectreCorpse(corpse) || corpse.Ailments.Shattered
+                || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), corpse))
+                continue;
+            double distance = Dist(corpse.Walk.Position(now), at);
+            if (distance > bestDistance || distance == bestDistance && id >= bestId) continue;
+            bestDistance = distance;
+            bestId = id;
+            best = corpse;
+        }
+        if (best is null) return 0;
+        session.ConsumeSpellCorpse(bestId, best, now);
+        return LifeRecovery.NonLeechBlocked(get) ? 0
+            : player.PlayerMaxLife * (double)get(Stat.ConsumeNearbyCorpseEvery3SecondsToRecoverPctMaximumLife) / 100;
     }
 
     /// <summary>The Devour-supported killing blow's corpse: true when it was consumed (the caller removes the corpse
@@ -52,6 +80,8 @@ static partial class Game
     {
         if (!m.DevourCorpse) return false;
         m.DevourCorpse = false;
+        int soulChance = m.DevourSoulChancePerPower;
+        m.DevourSoulChancePerPower = 0;
         if (m.Ailments.Shattered || !IsCorpse(m)) return false;
         m.CorpseConsumed = true;
         player.Area.Monsters.Remove(id);
@@ -59,7 +89,13 @@ static partial class Game
         {
             NoteCorpseConsumedLocked(player, m);
             player.RecentEvents.Record(StatConditions.ConsumedCorpse, now);
+            if (player.PlayerLife > 0 && RollDevouredSoul(player, m, soulChance))
+                player.SoulEater.DevourSoul(AreaTime(player));
         }
         return true;
     }
+
+    static bool RollDevouredSoul(Player player, SpawnedMonster corpse, int chancePerPower) =>
+        chancePerPower > 0 && RandomRolls.Chance(
+            ActorScale.Saturate((long)chancePerPower * WarcryPower(corpse.Rarity)), 1000, AreaRng(player));
 }

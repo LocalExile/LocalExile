@@ -495,6 +495,8 @@ public sealed class BreachBosses
         state.Orbs.Clear();
 
         // Reveal Breachlord Bloodline Descension Altar
+        if (Descendancies.Find("Breachlord") is { } bloodline)
+            RecordBloodlineDefeat(runner, bloodline.Index, members);
         await SetObjectStates(runner, state.DescensionAltarId, DescensionObjectType, ("visible", 1), ("enabled", 1));
 
         // Award Pinnacle Hiveblood, guaranteed Wombgifts (including Ancient), and quest/league flags
@@ -566,7 +568,7 @@ public sealed class BreachBosses
         {
             if (!PlayerActionCurrent(player, action) || player.PlayerLife == 0 || player.Closed || player.LeavingArea) return true;
             if (isAltar && state.Phase == 4 && Descendancies.Find("Breachlord") is { } bloodline)
-                await OpenDescendancySelector(player, bloodline.Index);
+                await TryOpenBloodlineAltar(player, bloodline.Index);
             else if (isExit && state.Phase == 4)
             {
                 if (MapRunOf(player)?.ReturnTo is { } ret)
@@ -682,6 +684,10 @@ public sealed class BreachBosses
             }
             drop.Items.Add(chosen);
         }
+        // It That Was Esh drops a guaranteed Foulborn Breach unique (poewiki "Foulborn unique item"). The twins share this
+        // one roll, so it drops once, beside their own unique (none of the Breachlord uniques has a Foulborn version).
+        if (BreachGenesisTree.FoulbornBreachUnique(drop.Player, drop.Monster.Level, bossRng) is { } foulbornUnique)
+            drop.Made.Add(foulbornUnique);
         foreach (var (item, kind, chance) in entry.Others)
         {
             if (bossRng.NextDouble() >= chance) continue;

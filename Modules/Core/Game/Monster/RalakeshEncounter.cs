@@ -2,7 +2,6 @@ using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Act6To8Driver;
 using static CampaignBossHelpers;
-using static Game;
 using static Program;
 
 /// <summary>
@@ -19,7 +18,7 @@ using static Program;
 /// <c>KraitynReave[2672]</c>, <c>ChargedAttackBanditBoss[5884]</c>).</item>
 /// </list>
 /// </summary>
-public static class RalakeshEncounter
+internal sealed class RalakeshEncounter : IEncounter
 {
     public const string Area = "2_7_7";
     public const string Greust = "Metadata/Monsters/Ralakesh/Greust/Greust";         // MV 5724
@@ -61,52 +60,73 @@ public static class RalakeshEncounter
     const string VolatileAoeArt = "Metadata/Effects/Spells/monsters_effects/act7/ralakesh_totem/alira_volatile_dead/volatiledead_aoe.ao";
     const string DesecrateArt = "Metadata/Effects/Spells/desecrate/center.ao";
 
-    static readonly RuleTable<InstanceState, Fight> Fights = new();
-    static readonly RuleTable<Player, ArenaHazards.Exposure> DesecrateExposures = new();
+    // Per-instance fight and per-player hazard state: the host owns one encounter object for the area instance.
+    readonly EncounterContext context;
+    readonly Dictionary<Player, ArenaHazards.Exposure> desecrateExposures = [];
+    Fight? fight;
 
-    public static async Task Tick(Player player)
+    public RalakeshEncounter(EncounterContext context) => this.context = context;
+
+    EncounterOutput Output => context.Output;
+    EncounterMath Formulas => context.Formulas;
+    EncounterRng Rng => context.Rng;
+    BossCombat Combat => context.Combat;
+
+    public Task Bind(Player viewer) => Task.CompletedTask;
+
+    public async Task Step(Player runner, double now)
     {
-        if (player.Layout.Id != Area || !CurrentGameWork || !player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Paused)
-            return;
-        if (!Fights.TryGetValue(player.Instance, out var fight))
-        {
-            if (!player.Area.Monsters.Values.Any(m => m.Hostile && IsAvatar(m.Variety?.Id)))
-                return;
-            fight = Fights.GetValue(player.Instance, _ => new Fight(player));
-        }
-        await fight.Gate.WaitAsync();
-        try
-        {
-            if (IsMonsterRunner(player))
-                await fight.Step(player, AreaTime(player));
-        }
-        finally { fight.Gate.Release(); }
+        if (!Current(runner)) return;
+        fight ??= HasBoss(runner) ? new Fight(this, runner) : null;
+        if (fight is null) return;
+        await fight.Step(runner, now);
     }
 
-    static bool IsAvatar(string? id) => id is Greust or Oak or Alira or Kraityn;
-
-    public static Task Leaving(Player player)
+    public Task Leaving(Player player)
     {
-        if (DesecrateExposures.TryGetValue(player, out var exp)) exp.Last = double.NaN;
+        if (desecrateExposures.TryGetValue(player, out var exposure)) exposure.Last = double.NaN;
+        desecrateExposures.Remove(player);
         return Task.CompletedTask;
     }
 
-    public static IDisposable CleanupOnUnload() => new Cleanup();
-    sealed class Cleanup : IDisposable
+    public void Stop()
     {
-        public void Dispose()
-        {
-            foreach (var pair in Fights) pair.Value.StopAndClear();
-            foreach (var pair in DesecrateExposures) pair.Value.Last = double.NaN;
-        }
+        fight?.StopAndClear();
+        fight = null;
+        foreach (var exposure in desecrateExposures.Values) exposure.Last = double.NaN;
+        desecrateExposures.Clear();
+    }
+
+    static bool Current(Player player) =>
+        player.Layout.Id == Area && Game.CurrentGameWork && player.Connection.PlayerSent
+        && !player.Closed && !player.LeavingArea && !player.Paused;
+
+    static bool HasBoss(Player player) =>
+        player.Area.Monsters.Values.Any(m => m.Hostile && IsAvatar(m.Variety?.Id));
+
+    static bool IsAvatar(string? id) => id is Greust or Oak or Alira or Kraityn;
+
+    ArenaHazards.Exposure ExposureFor(Player player) =>
+        desecrateExposures.TryGetValue(player, out var exposure) ? exposure : desecrateExposures[player] = new();
+
+    bool TryExposure(Player player, out ArenaHazards.Exposure exposure) =>
+        desecrateExposures.TryGetValue(player, out exposure!);
+
+    void ResetExposures()
+    {
+        foreach (var exposure in desecrateExposures.Values) exposure.Last = double.NaN;
     }
 
     sealed record DesecratePatch((int X, int Y) At, double Ends, double Radius);
 
     sealed class Fight
     {
-        public readonly SemaphoreSlim Gate = new(1, 1);
+        readonly RalakeshEncounter encounter;
         readonly GameArea area;
+        EncounterOutput Output => encounter.Output;
+        EncounterMath Formulas => encounter.Formulas;
+        EncounterRng Rng => encounter.Rng;
+        BossCombat Combat => encounter.Combat;
         readonly List<(int X, int Y)> spawnerSpots;
 
         readonly List<TimedEffect> effects = [];
@@ -118,8 +138,9 @@ public static class RalakeshEncounter
         bool initialized, transforming, blessed, cleaned, stopped;
         double transformEndsAt, immortalEndsAt, nextChaseAt, nextPrimaryAt, nextSecondaryAt, nextMobilityAt, nextAddAt;
 
-        public Fight(Player owner)
+        public Fight(RalakeshEncounter encounter, Player owner)
         {
+            this.encounter = encounter;
             area = owner.Area;
             var placed = AreaPlacements(owner);
             spawnerSpots = [.. placed.Of("Metadata/Monsters/Ralakesh/BanditSpawnLocator")
@@ -142,7 +163,7 @@ public static class RalakeshEncounter
 
         public async Task Step(Player runner, double now)
         {
-            if (stopped || !CurrentGameWork || runner.Paused) return;
+            if (stopped || !Game.CurrentGameWork || runner.Paused) return;
             await ExpireEffects(runner, effects, now);
             await ResolveHits(runner, hits, effects, now, () => !stopped);
             desecrates.RemoveAll(d => now >= d.Ends);
@@ -175,7 +196,7 @@ public static class RalakeshEncounter
             var target = NearestLivingTarget(runner, pos, now, maxRange: 130, awakeId: bossId);
             if (target is null)
             {
-                ResetExposures(runner);
+                encounter.ResetExposures();
                 return;
             }
 
@@ -317,7 +338,7 @@ public static class RalakeshEncounter
                 if (await CastAction(runner, bossId, boss, 4364, dest, 1.1, now, "[Greust] Charge") is { } gen)
                 {
                     boss.Walk.Teleport(dest.X, dest.Y, now);
-                    await SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, dest.X, dest.Y), null);
+                    await Output.SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, dest.X, dest.Y), null);
                     hits.Add(new(now + 0.55, bossId, boss, dest, 13, PhysicalAttack(boss, blessed ? 1.35 : 1.1, 13), gen, SpearExplodeArt, 1.15f));
                     return;
                 }
@@ -361,7 +382,7 @@ public static class RalakeshEncounter
                 if (await CastAction(runner, bossId, boss, 846, landing, 1.2, now, "[Oak] Leap Slam") is { } gen)
                 {
                     boss.Walk.Teleport(landing.X, landing.Y, now);
-                    await SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, landing.X, landing.Y), null);
+                    await Output.SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, landing.X, landing.Y), null);
                     hits.Add(new(now + 0.65, bossId, boss, landing, 14, PhysicalAttack(boss, 1.3, 14), gen, BuffActiveArt, 1.15f));
                     return;
                 }
@@ -410,7 +431,7 @@ public static class RalakeshEncounter
                 if (await CastAction(runner, bossId, boss, eff, aim, 1.2, now, "[Alira] Volatile Dead") is { } gen)
                 {
                     int orbs = blessed ? 4 : 2;
-                    var rng = AreaRng(runner);
+                    var rng = Rng;
                     var atk = ElementalSpellAttack(boss, DamageType.Fire, blessed ? 1.15 : 0.95, 10.5);
                     for (int i = 0; i < orbs; i++)
                     {
@@ -435,11 +456,11 @@ public static class RalakeshEncounter
             if (now >= nextMobilityAt && dist is >= 10 and <= 58)
             {
                 nextMobilityAt = now + (blessed ? 5.0 : 7.5);
-                var strikeSpot = RingSpot(runner, aim, AreaRng(runner).NextDouble() * Math.Tau, 5);
+                var strikeSpot = RingSpot(runner, aim, Rng.NextDouble() * Math.Tau, 5);
                 if (await CastAction(runner, bossId, boss, 1551, strikeSpot, 0.85, now, "[Kraityn] Flicker Strike") is { } gen)
                 {
                     boss.Walk.Teleport(strikeSpot.X, strikeSpot.Y, now);
-                    await SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, strikeSpot.X, strikeSpot.Y), null);
+                    await Output.SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, strikeSpot.X, strikeSpot.Y), null);
                     hits.Add(new(now + 0.35, bossId, boss, aim, 12, PhysicalAttack(boss, blessed ? 1.3 : 1.05, 12), gen));
                     return;
                 }
@@ -465,7 +486,7 @@ public static class RalakeshEncounter
         async Task SpawnPossessionWave(Player runner, SpawnedMonster boss, string avatar, (int X, int Y) center)
         {
             string[] spirits = [BearSpirit, BoarSpirit, StagSpirit];
-            var rng = AreaRng(runner);
+            var rng = Rng;
             for (int i = 0; i < spirits.Length; i++)
             {
                 var spot = spawnerSpots.Count > 0
@@ -486,7 +507,7 @@ public static class RalakeshEncounter
                 Alira => (AliraArcher, AliraBandit),
                 _ => (KraitynArcher, KraitynBandit),
             };
-            var rng = AreaRng(runner);
+            var rng = Rng;
             for (int i = 0; i < count; i++)
             {
                 var spot = spawnerSpots.Count > 0
@@ -501,14 +522,14 @@ public static class RalakeshEncounter
         {
             if (desecrates.Count == 0)
             {
-                ResetExposures(runner);
+                encounter.ResetExposures();
                 return;
             }
-            var (min, max) = Monsters.BaseDamage(boss.Variety!, boss.Level) ?? (25, 35);
+            var (min, max) = Game.Monsters.BaseDamage(boss.Variety!, boss.Level) ?? (25, 35);
             double dps = (min + max) * 0.4;
-            foreach (var p in ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)))
+            foreach (var p in ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p)))
             {
-                var exp = DesecrateExposures.GetValue(p, _ => new());
+                var exp = encounter.ExposureFor(p);
                 await ArenaHazards.Ground(p, exp, now, (at, isMinion) =>
                     (!isMinion && DynamicScalingStats.UnaffectedByDesecratedGround(p))
                     || !desecrates.Any(z => Distance(at, z.At) <= z.Radius)
@@ -517,13 +538,6 @@ public static class RalakeshEncounter
                     () => !stopped && Alive(boss));
             }
         }
-
-        static void ResetExposures(Player runner)
-        {
-            foreach (var p in ActivePlayers(runner))
-                if (DesecrateExposures.TryGetValue(p, out var exp)) exp.Last = double.NaN;
-        }
-
         async Task Cleanup(Player runner, SpawnedMonster boss)
         {
             cleaned = true;
@@ -533,7 +547,7 @@ public static class RalakeshEncounter
             runner.Area.Buffs.Clear(bossId, RalakeshBuffRow, bossId);
             hits.Clear();
             desecrates.Clear();
-            ResetExposures(runner);
+            encounter.ResetExposures();
             await RetireMonsters(runner, adds);
             adds.Clear();
             await ClearAllEffects(runner, effects);

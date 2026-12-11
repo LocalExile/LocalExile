@@ -18,9 +18,16 @@ static class HideoutEditingFeature
 
     static async Task BroadcastRebuildCollision(Player player, string reason)
     {
-        // Sending encrypts the buffer in place with the recipient's session key.
+        // 0x0161 is not an EntityMessage, so a raw send overtook the frame's queued world records on the socket.
+        // Stamp its world-header order key to uint.MaxValue (WorldOrder.Last) so both the server's frame delta
+        // (StableSortByOrder) and the client's lockstep frame phases (0x142183ce0) execute 0x0161 AFTER all
+        // Teleport/Rotation (0), 0x02bb Create (0xffffffff) and 0x02bd Remove (0xffffffff) records in the frame.
         foreach (var member in AreaPlayers(player))
-            await Send(member, InstanceHideoutEditing.RebuildCollision(), reason);
+        {
+            byte[] packet = InstanceHideoutEditing.RebuildCollision();
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(packet.AsSpan(6), uint.MaxValue);
+            await SendOwnWorldRecord(member, packet, reason);
+        }
     }
 
     static async Task SendInUseDecorations(Player player, bool inUse, IEnumerable<uint> hashes)
@@ -40,9 +47,17 @@ static class HideoutEditingFeature
         return x >= 0 && y >= 0 && x < maxW && y < maxH;
     }
 
+    static bool InEditableHideout(Player player)
+    {
+        if (!OwnHideout(player)) return false;
+        if (global::Game.IsGuildHideoutInstance(player))
+            return HideoutCatalog.ByArea(player.Layout.Hash) is { } current
+                && (!GameEvents.GuildHideoutHash.Any || GameEvents.ResolveGuildHideoutHash(player) == current.Hash16);
+        return HomeHideout(player)?.AreaHash16 == player.Layout.Hash;
+    }
+
     static bool CanEditHere(Player player) =>
-        player.Connection.PlayerSent && player.PendingTransfer is null && OwnHideout(player)
-        && HomeHideout(player)?.AreaHash16 == player.Layout.Hash;
+        player.Connection.PlayerSent && player.PendingTransfer is null && InEditableHideout(player);
 
     static bool CanPlaceDecoration(uint hash)
     {
@@ -169,7 +184,7 @@ static class HideoutEditingFeature
         string what = place.ByHash ? $"hash 0x{place.Id:x8}" : $"record {place.Id}";
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x{(place.ByHash ? InstanceHideoutEditing.PlaceByHashId : InstanceHideoutEditing.PlaceId):x4} place decoration "
             + $"{what} at ({place.X},{place.Y}) rotation {place.Rotation:0.###} variation {place.Variation} mirrored {place.Mirrored}");
-        if (!CanEditHere(player) || player.Character.Account is null || !float.IsFinite(place.Rotation))
+        if (!CanEditHere(player) || (!global::Game.IsGuildHideoutInstance(player) && player.Character.Account is null) || !float.IsFinite(place.Rotation))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} refused hideout place {what}: not the character's own hideout, no account or a bad rotation");
             return;
@@ -179,9 +194,15 @@ static class HideoutEditingFeature
             Console.WriteLine($"[gateway] {player.Connection.Remote} refused hideout place {what} at ({place.X},{place.Y}): out of bounds or unwalkable cell");
             return;
         }
-        if ((place.ByHash ? place.Id : global::Game.Mtx.Find(place.Id)?.MtxTypeHash) is not uint hash)
+        if ((place.ByHash ? place.Id : global::Game.OwnedRecord(player, place.Id)?.MtxTypeHash) is not uint hash)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} refused hideout place {what}: not an owned record");
+            return;
+        }
+        if (place.ByHash && GameEvents.OwnedCosmetics.Any && global::Game.Mtx.ByHash(hash) is not null
+            && !global::Game.OwnedCosmeticHashes(player).Contains(hash))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} refused hideout place {what}: a cosmetic the player does not own");
             return;
         }
         if (HideoutCatalog.DoodadByHash(hash) is ({ } deviceType, _) && HideoutCatalog.IsMapDevice(deviceType))
@@ -517,7 +538,7 @@ static class HideoutEditingFeature
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0209 action 0x{create.Action:x8} is not the Monster Statue Creator");
             return;
         }
-        if (!OwnHideout(player) || HomeHideout(player)?.AreaHash16 != player.Layout.Hash)
+        if (!InEditableHideout(player))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} refused 0x0209 in {player.Layout.Id}: not the character's hideout");
             return;
@@ -549,7 +570,7 @@ static class HideoutEditingFeature
     internal static async Task MoveHideoutObject(Player player, InstanceHideoutEditing.Move move)
     {
         if (!player.Connection.PlayerSent || player.PendingTransfer is not null) return;
-        if (!OwnHideout(player) || HomeHideout(player)?.AreaHash16 != player.Layout.Hash)
+        if (!InEditableHideout(player))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} refused hideout move 0x{move.ObjectId:x}: {player.Layout.Id} is not the character's selected hideout");
             return;
@@ -653,12 +674,14 @@ static class HideoutEditingFeature
     /// replacing saved custom decorations, moving matched functional stations and broadcasting world updates.</summary>
     internal static async Task ImportLayout(Player player, InstanceHideoutEditing.Layout layout)
     {
-        if (player.Closed || player.LeavingArea || !CanEditHere(player) || player.Character.Account is null) return;
+        if (player.Closed || player.LeavingArea || !CanEditHere(player)
+            || (!global::Game.IsGuildHideoutInstance(player) && player.Character.Account is null)) return;
         var gate = ImportGates.GetValue(player.Area, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync();
         try
         {
-            if (player.Closed || player.LeavingArea || !CanEditHere(player) || player.Character.Account is null) return;
+            if (player.Closed || player.LeavingArea || !CanEditHere(player)
+                || (!global::Game.IsGuildHideoutInstance(player) && player.Character.Account is null)) return;
             await ImportLayoutLocked(player, layout);
         }
         finally { gate.Release(); }

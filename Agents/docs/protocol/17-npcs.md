@@ -96,7 +96,7 @@ Every hideout also gets Einhar (`EinharHideout`) and Faustus (`VillageFaustusHid
 
 The Allflame NPCs (`Deepwater` module): NPCs 789–795 opt into `NPCTalk` league-flag filtering and auto-conversations via
 `GameEvents.NpcUsesLeagueFlags` (`__col15` set, `__col16` required, `__col18` refused; `__col17` sets one league flag in
-`2..1910` and uses `1` as a manual-only sentinel that prevents auto-open). Valerie's Coast "Ready for Adventure?"
+`2..1910`; a `__col19` of 1 keeps a row off the "!", see below). Valerie's Coast "Ready for Adventure?"
 (NPCTalk 3932) needs QuestFlags 3551 `DeepwaterNPCSeen` and sets `DeepwaterNPCIntroductionSeen` (3552) plus league flag
 1834 `DeepwaterBoatUnlocked`. `hub.arm`'s Valerie lines (x 84–97) lie off the walkable deck; `DeepwaterProgression`
 places the active deck variant on `ValeriePlacerOne/Two/Three` or beside `CorpseBattery`, and below-deck Valerie
@@ -255,14 +255,24 @@ on those clicks. Ordinary clicks and Continue now execute eligible unstarted int
 the shared quest path, after explicit script continuation/termination. Per-interaction visited rows prevent loops;
 saved start flags prevent replay after reconnect. Eligible reward rows use the existing reward handler at the
 same selection point, preserving its class-filtered inventory, prerequisite checks and atomic claim handling.
-Native selector `0x141e7d430` checks availability, start flag `+0x54`, automatic eligibility `+0x160`
-(NPCTalk `__col33`) and greatest priority `+0x161` (`__col34`), keeping the first row on ties.
-The introduction marker is `__col13`; heard introductions are skipped using their start flag.
-Initial clicks and Continue share this selector: introductions have no separate priority override.
-Availability `0x141e7bb90` also checks context selectors `+0x124/+0x138`, class list `+0x128`,
-minimum level `+0x14c`, league lists `+0xbe/+0xd2` and item/special predicates.
-Automatic quest selection conservatively accepts only rows with empty extra lists, null item/flag conditions,
-zero minimum level and native neutral context/league selectors (60 / `0x777`). Other rows retain manual selection.
+Native selector `0x141e7d430` (NPCTalk rows laid out as schema `validFor` 1) runs over the NPC's rows in order:
+available (`0x141e7bb90` returns `0x3e`), the `__col32` flag `+0x150` unset, automatic `+0x160` (`__col33`) when its
+fifth argument is set, and pending: QuestFlag4 `+0x54` unset (`0x14015d7e0` counts none as set), else the `__col19`
+league flag `+0xe2` unset (not 0 or `0x777`), else `__col23` `+0xfb` when its fourth argument is set. The greatest
+`__col34` priority `+0x161` wins, the first row on ties. There is no category test.
+The "!" over an NPC (`0x1415e0a17`, both arguments 1) is drawn for the winner unless its QuestFlag4 is the flag of
+hash `0xb98a9656` (`NEVER_SET`) or its `__col19` is 1. A click plays that row (live 2026-12-04: Isla's Heist
+"Introduction", NPCTalk 2534, a Gossip row whose only marker is `__col19` 763, shows the "!").
+Availability `0x141e7bb90`: area kind `+0x124` (`__col27`, 60 any) must match and `+0x138` (`__col29`) must not,
+character list `+0x128`, level `+0x14c` (`__col31`), QuestFlag1 all set, QuestFlag2 none set, league lists `+0xbe`
+(`__col16`, all set) and `+0xd2` (`__col18`, none set), keys `+0x114`/`+0x13c` against the area, the item `+0xe7`
+(BaseItemTypes) in the main or expanded inventory (`0x141e7cf60`), the reward offer `+0x74` not taken, an inventory
+`+0x16d`, then a test per category.
+`NpcCatalog.NextConversationOf` mirrors the selector and the "!" test for Gossip, Quests and QuestReward rows. Rows
+with area kinds, character lists, `Music1`/`Music2` keys, a `__col32` flag or an inventory stay manual, and so do rows
+with league columns for an NPC whose league flags no module keeps (`GameEvents.NpcUsesLeagueFlags`).
+Rows pending only through `__col23` (Lilly's Set Sail, Helena's Create Hideout, Kirac's and Eagon's actions, reclaimable
+rewards) are left out: a click opens the NPC's list with them as options, and never warps or runs their action.
 The raw evidence and decoded `semantics.json`/`equipment.json` stay under ignored `F:/LocalExile-RE-Database/Tools/re/out/gameplay-captures/`.
 
 Lilly's "Virtue Gems" rows 950/951 use an account context, outside the generic automatic selector.
@@ -341,15 +351,20 @@ Mercenaries' 0x285 marks are such calls (`0x61ad` = `merc_enemyinspect_dialogue`
 
 - **Sell**: S→C 0xb8 (write `0x141d6e350`): u32 BE other party (0 = NPC sale → VendorSell, UI +0x7c8), u32 BE your offer,
   u32 BE their offer (both manager-1 inventories, grids `0x1403179d0` / `0x140c5e410`), u8 flags, wstr name, u32 BE
-  NPCs row, u16, u32 BE TradeWindowVisuals row, u16 (+0x54, shown as an error text when set), u16. The offer grids
+  NPCs row, u16, u32 BE TradeWindowVisuals row, u16 (+0x54), u16 (+0x56): BackendErrors ids (1-based) that
+  `0x140c372c0` shows, +0x54 on your side, else +0x56 on the other side's, each with Accept disabled (the vendor's
+  offer over 60 entries: +0x56 = 95, retail 3.30; 24-vendor-recipes.md). The offer grids
   must use an Inventories.dat row that accepts items (row 83 refused every drop; row 0 now). C→S 0xb1 (u32, u8): Cancel
   sent u8 0; Accept assumed u8 1. S→C 0xb9 (u32, u8 accepted) closes the window. The NPC offer is calculated by VendorRecipes from the complete ingredient set; see 24-vendor-recipes.md.
 - **0xb8 flags** (struct +0x50): bit 0 (0x01) = the active trade: the UI state's listener `0x140d60630` keeps the first
   u32 (struct +0x08, the other party; 0 for an NPC sale) at +0x984 and sets +0x988 = 1. Ctrl + click on an inventory item
   (`0x14030e970`, from the grid click handler `0x1402de150` through the grid's vtable +0x4d0) sends 0xb2 only when that
   is set (branch at `0x14030ea6d`); without it the click runs through the other panels' checks and sends nothing. S→C
-  0xb9 with the same id clears it (`0x140d60600`). Bit 4 (0x10) drops the "Mouse over each item to enable accept" rule
-  (`0x140c372c0`). The Gateway sends 0x11.
+  0xb9 with the same id clears it (`0x140d60600`). Bit 4 (0x10): the other side's offer fits the inventory. Without
+  it and with no error id the status (`0x140c372c0`) shows ClientStrings TradeNoSpace "Not enough space to accept this
+  trade" (string id 834 = row 833 + 1) with Accept disabled; with it, the "Mouse over each item" check (835) comes
+  next. Retail 3.30 vendor sale sends 0x19 when the offer fits and 0x09 when it does not (capture-20261209-215736
+  part 2). The Gateway sends 0x11, or 0x01 when the offer does not fit or passes 60 entries.
 - **C→S 0xb2** (16 bytes, write `0x141f9c570`): an item into "Your Offer": u32 BE source inventory (13 = cursor),
   u32 BE item id, u16, u8 x, u8 y, u16 (changes per request). Ctrl + click sends the item's own inventory with
   x = y = 0xff (`0x14216d010`): the Gateway puts it in the offer's first free cell, scanned like a pickup into the
@@ -422,7 +437,7 @@ completion flags. Other quest scripts are not thereby implemented.
 
 ### Sources and capture limits
 
-The reviewed [community snapshot](../../../F:/LocalExile-RE-Database/scripts/re/vendor-stock/community-stock.json) compares
+The reviewed [community snapshot](../../../F:/LocalExile-RE-Database/F:/LocalExile-RE-Database/scripts/re/vendor-stock/community-stock.json) compares
 [wiki vendor rewards](https://www.poewiki.net/wiki/List_of_vendor_rewards) with
 [PoEDB quest rewards](https://poedb.tw/us/QuestRewards). Only the wiki identifies vendors;
 agreement does not prove unlock timing or 3.29.3b parity. `snapshot.py` can refresh the source comparison;
@@ -442,7 +457,7 @@ Goods scan columns before rows. Equipment sorts by width descending, height desc
 supplies follow in shop order. Kirac places Unmaking at (0,0), the scarab at (0,1), then maps by ascending tier.
 Generated equipment rolls are observations, not fixed stock templates.
 
-[Gem layout groups](../../../F:/LocalExile-RE-Database/scripts/re/vendor-stock/gem-layout.json) preserve captured ordering and row breaks.
+[Gem layout groups](../../../F:/LocalExile-RE-Database/F:/LocalExile-RE-Database/scripts/re/vendor-stock/gem-layout.json) preserve captured ordering and row breaks.
 Campaign vendors mix colours/supports. Lilly separates them into seven sections; blue active gems overflow,
 producing eight tabs with 79, 54, 92, 53, 103, 10, 66 and 2 items.
 Locked groups consume no space. Other classes append uncaptured gems by level/base row;
@@ -488,5 +503,8 @@ No complete headless native generation ABI is verified; generation remains serve
   assortment are assumptions. Highest completed tier is stored independently; no X±1 rule is inferred.
   Completion uses the owner's active-map unique-monster approximation. Earlier character Atlas records are
   not migrated because reliable tier history is absent.
+- Kirac's map stock kinds (normal / magic unidentified / rare unidentified / rare corrupted from T11) use weights
+  68/26/4/2 and the T11 gate as local guesses. Prices follow the client's `ItemCostPerLevel` (Gold 1,000..9,000 by tier;
+  magic +1, rare +3 Orbs of Chance; 3.30.0 patch notes confirm the Chance costs). No influenced or special maps.
 - Kirac stock/progress is shared per account/league. `/vendor_refresh` charges the native progression cost;
   the native refresh-button packet remains unmapped. Special league shops are outside this implementation.

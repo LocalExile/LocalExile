@@ -24,7 +24,7 @@ public static partial class MapEssences
         // Monolith component's list below it. Applying essence mods here baked them into the preview, so a corruption
         // that changed the essences left the old names in the top section. The essence mods apply on release instead.
         if (Monsters.Find(monolith.Variety) is { Supported: true } rv)
-            (main, mainBuff) = await SpawnEncased(conn, rv, level, MonsterRarity.Rare, monolith.X, monolith.Y, null);
+            (main, mainBuff) = await SpawnEncased(conn, rv, level, monolith.Boss ? MonsterRarity.Unique : MonsterRarity.Rare, monolith.X, monolith.Y, null);
         var minis = monolith.Minis.ToList();
         for (int i = 0; i < minis.Count; i++)
         {
@@ -57,6 +57,9 @@ public static partial class MapEssences
         if (conn.Area.Monsters.TryGetValue(id, out var monster))
         {
             monster.NoRewards = true; monster.Attack = null; monster.Aggro = false;
+            // Exclude transient encased previews from SavedMonster persistence (SavedMonster.Save filters SummonerId is null);
+            // EnsureEncasedPreviews recreates them cleanly on instance restore instead of waking frozen previews hostile.
+            monster.SummonerId = 0;
             monster.EncounterStats = new Dictionary<uint, int> { [Stat.BaseCannotBeDamaged] = 1 };
         }
         // The essence's own effect only: BuffDefinitions 1311 frozen_in_time with its visual overridden to
@@ -76,15 +79,21 @@ public static partial class MapEssences
     /// were made has the monster objects but not their buff and paused animation.</summary>
     public static async Task PresentEncasedState(Player conn, Monolith monolith)
     {
-        foreach (var (id, buff) in new (uint, ushort)[] { (monolith.Preview, monolith.PreviewBuff) }
-            .Concat(monolith.Minis.Select(m => (m.Preview, m.PreviewBuff))))
+        var prevView = Program.ViewOf.Value;
+        Program.ViewOf.Value = conn;
+        try
         {
-            if (id == 0 || buff == 0 || !conn.Area.Monsters.ContainsKey(id)) continue;
-            await SendWorldRecord(conn, id,
-                InstanceEntities.AddBuff(id, buff, 1311, visual: 658), $"essence encased {monolith.Variety}");
-            await SendWorldRecord(conn, id,
-                InstanceProtocol.AnimationUpdate(id, 0, 0, 0), $"essence freeze {monolith.Variety}");
+            foreach (var (id, buff) in new (uint, ushort)[] { (monolith.Preview, monolith.PreviewBuff) }
+                .Concat(monolith.Minis.Select(m => (m.Preview, m.PreviewBuff))))
+            {
+                if (id == 0 || buff == 0 || !conn.Area.Monsters.ContainsKey(id)) continue;
+                await SendWorldRecord(conn, id,
+                    InstanceEntities.AddBuff(id, buff, 1311, visual: 658), $"essence encased {monolith.Variety}");
+                await SendWorldRecord(conn, id,
+                    InstanceProtocol.AnimationUpdate(id, 0, 0, 0), $"essence freeze {monolith.Variety}");
+            }
         }
+        finally { Program.ViewOf.Value = prevView; }
     }
 
     /// <summary>A rebuilt instance (a save's monoliths keep their object ids, which the new instance does not): the
@@ -95,6 +104,8 @@ public static partial class MapEssences
         bool missing = monolith.Preview == 0 || !conn.Area.Monsters.ContainsKey(monolith.Preview)
             || monolith.Minis.Any(m => m.Stage < 2 && (m.Preview == 0 || !conn.Area.Monsters.ContainsKey(m.Preview)));
         if (!missing) return monolith;
+        // Clean up any surviving partial previews before respawning so partial failures never leave orphaned invincible ghosts.
+        RemoveEncasedPreviews(conn, monolith);
         var cleaned = monolith with
         {
             Preview = 0, PreviewBuff = 0,
@@ -109,8 +120,11 @@ public static partial class MapEssences
         var ids = new List<uint> { monolith.Preview };
         ids.AddRange(monolith.Minis.Select(m => m.Preview));
         foreach (uint id in ids)
-            if (id != 0 && conn.Area.Monsters.Remove(id, out var monster))
+            if (id != 0)
             {
+                // Every spawn added an instance origin record (SpawnPackMonster): it must not outlive the preview.
+                conn.Instance?.World.MonsterOrigins.TryRemove(id, out _);
+                if (!conn.Area.Monsters.Remove(id, out var monster)) continue;
                 monster.Dead = true; monster.Life = 0; monster.ActionGeneration++;
                 // The supported world send, not the minion output queue: this runs on a spell/release continuation.
                 _ = SendWorldRemoval(conn, id, "essence encased ends");

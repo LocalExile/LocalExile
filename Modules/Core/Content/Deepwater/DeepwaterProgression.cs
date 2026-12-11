@@ -402,13 +402,12 @@ public static class DeepwaterProgression
         await SpawnBelowDeckValerie(module, player, scene, lines);
     }
 
-    /// <summary>The below-deck Valerie for this progression. After Vesper's awakening (LQF 1859) she stays by his tank
-    /// as ValerieBelowDeckAfterFairgraves at give_flame 1: its .ot maps that state to the per-player league flag
-    /// (per_player_league_flag_state_give_flame_1) and has a create_state_give_flame_01 pose, so the client expects her
-    /// there on a later entry (G: how long she stays is not in the data).</summary>
+    /// <summary>The below-deck Valerie for this progression. Once Vesper's awakening (LQF 1859) is complete, neither
+    /// below-deck variant (#791 / #792) has any available NPCTalk rows (NPCTalk#3972 and #3964–3971 are all gated by
+    /// !LQF 1859), so below-deck Valerie is not spawned on subsequent Sovereign entries.</summary>
     static string? DesiredBelowDeckValerie(Player player)
     {
-        if (HasLeagueFlag(player, VesperFlameGivenLqf)) return ValerieAfterFairgraves;
+        if (HasLeagueFlag(player, VesperFlameGivenLqf)) return null;
         if (HasLeagueFlag(player, ValAllflameHeldSeenLqf) && HasLeagueFlag(player, CraftingTutorialCompletedLqf))
             return ValerieAfterFairgraves;
         if (HasLeagueFlag(player, CraftingTutorialStartedLqf) || HasLeagueFlag(player, ValAllflameHeldSeenLqf))

@@ -9,15 +9,28 @@ public static partial class Game
         ScriptedAllyHitLocked(player, sourceId, source, targetId, target, attack, now, random, projectile,
             baseCritPermyriad: -1, penetration: default, out _);
 
+    public static bool ScriptedAllyHitLocked(Player player, uint sourceId, SpawnedMonster source, uint targetId,
+        SpawnedMonster target, MonsterAttack attack, double now, Random random, bool projectile, out bool blocked) =>
+        ScriptedAllyHitLocked(player, sourceId, source, targetId, target, attack, now, random, projectile,
+            baseCritPermyriad: -1, penetration: default, out _, out blocked);
+
     /// <summary>Extended scripted ally hit supporting weapon/skill base critical strike chance, elemental/chaos
     /// penetration, Resolute Technique (unavoidable/non-crit), physical reduction bypass, and ailment suppression.
     /// <paramref name="hitCode"/> is the hit's largest damage component, for its hit packet's particles.</summary>
     public static bool ScriptedAllyHitLocked(Player player, uint sourceId, SpawnedMonster source, uint targetId,
         SpawnedMonster target, MonsterAttack attack, double now, Random random, bool projectile,
         int baseCritPermyriad, Penetration.PerType penetration, out byte hitCode, bool cannotCrit = false,
+        bool ignoreEvasion = false, bool ignorePhysicalReduction = false, bool cannotInflictAilments = false) =>
+        ScriptedAllyHitLocked(player, sourceId, source, targetId, target, attack, now, random, projectile,
+            baseCritPermyriad, penetration, out hitCode, out _, cannotCrit, ignoreEvasion, ignorePhysicalReduction, cannotInflictAilments);
+
+    public static bool ScriptedAllyHitLocked(Player player, uint sourceId, SpawnedMonster source, uint targetId,
+        SpawnedMonster target, MonsterAttack attack, double now, Random random, bool projectile,
+        int baseCritPermyriad, Penetration.PerType penetration, out byte hitCode, out bool blocked, bool cannotCrit = false,
         bool ignoreEvasion = false, bool ignorePhysicalReduction = false, bool cannotInflictAilments = false)
     {
         hitCode = 0;
+        blocked = false;
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0
             || source.Dead || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(sourceId), source)
             || !MinionMayTarget(target)
@@ -26,17 +39,32 @@ public static partial class Game
         if (!attack.Spell && !ignoreEvasion && !DamageModel.Hits(MonsterAdditionalEvasion(target, DamageModel.AccuracyHitChance(
             EnemyEvasionAt(target, target.Effects, Monsters.BaseEvasion(target.Level) ?? 0, now),
             source.Effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0))), random.Next(100))) return false;
-        if (MonsterBlocks(target, random, attack.Spell)) return false;
+        blocked = !attack.Secondary && MonsterBlocks(target, random, attack.Spell);
         int crit = baseCritPermyriad >= 0 ? baseCritPermyriad
             : attack.Effect is int effect && attack.Spell ? SkillsFor(player).SpellCritChance(effect, source.Level) ?? 0
             : MonsterBaseCritChancePermyriad;
         var rolled = MonsterModHit(source, FriendlyHitAgainst(source, attack, target, now).Roll(random), target.Life, target.MaxLife, random, out bool critical,
             () => target.Effects.NoExtraCriticalDamage ? 100 : target.Effects[Stat.BaseSelfCriticalStrikeMultiplierMinusPct],
-            now: now, cannotCrit: cannotCrit, baseCritPermyriad: crit);
+            now: now, cannotCrit: cannotCrit || target.Effects.CannotBeCrit, baseCritPermyriad: crit);
         rolled = default(HitRollModifiers).Against(target, now).ApplyDamageMultiplier(rolled, random);
         var mitigated = MitigateMonsterHit(target, rolled, now, penetration);
         hitCode = HitCode(mitigated);
         int damage = MonsterTakesMitigated(target, mitigated, attack.Spell, now, ignorePhysicalReduction: ignorePhysicalReduction, random: random);
+        bool melee = !attack.Spell && !attack.Ranged && !attack.Secondary;
+        double physShare = rolled[DamageType.Physical].Min / Math.Max(1, rolled.MinTotal);
+        double stunning = attack.Secondary || source.Effects[Stat.CannotStun] != 0 || critical && mitigated[DamageType.Cold].Min > 0
+            ? 0 : HitReaction.StunningDamage(damage, physShare, melee);
+        var stun = new StunHit(stunning, source.Effects[Stat.BaseStunThresholdReductionPlusPct],
+            source.Effects[Stat.BaseStunDurationPlusPct], Melee: melee)
+        {
+            MonsterAttacker = true,
+            HasEnergyShield = MonsterEnergyShieldOf(target).Current > 0,
+        };
+        if (blocked)
+        {
+            TryBlockedMonsterFlinchLocked(player, targetId, target, stun, now, random);
+            return false;
+        }
         if (ApplyTypedMonsterHitLocked(player, target, damage,
             MonsterHitChaosDamage(target, mitigated, attack.Spell, now, damage, ignorePhysicalReduction: ignorePhysicalReduction),
             allyAt: source.Walk.Position(now)) is not { } hit) return false;
@@ -45,9 +73,9 @@ public static partial class Game
             CommitBossStage(player, targetId, target, now);
             hit = hit with { StageStarts = false };
         }
-        CommitMinionHitLocked(player, targetId, target, hit, damage, now, source.Label, source: source);
+        CommitMinionHitLocked(player, targetId, target, hit, damage, now, source.Label, stun: stun, source: source);
         if (!target.Dead && damage > 0 && !cannotInflictAilments)
-            target.Ailments.Inflict(mitigated, critical, target.MaxLife, now, name => source.Effects[name],
+            target.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(target), now, name => MonsterHitAilmentStat(source.Effects, name),
                 name => target.Effects[name], random);
         return true;
     }
@@ -57,6 +85,20 @@ public static partial class Game
         string curseEffect, IReadOnlyDictionary<uint, int> curseStats, double now,
         IReadOnlyDictionary<uint, int> casterStats, bool aura = false) =>
         ApplyCurseDataLocked(player, target, skillId, curseEffect, curseStats, now, aura, casterStats, casterId: casterId);
+
+    /// <summary>Removes a scripted ally's aura hex from a hostile monster when it leaves range or the ally ends.</summary>
+    public static void ScriptedAllyRemoveCurseLocked(Player player, uint casterId, SpawnedMonster target,
+        string curseEffect, double now)
+    {
+        if (!target.HasCurses || !target.Curses.All.ContainsKey((casterId, curseEffect))) return;
+        target.Curses.Remove(casterId, curseEffect);
+        bool activeTarget = ReferenceEquals(player.Area.Monsters.GetValueOrDefault(target.ObjectId), target);
+        if (target.Curses.Presented.Remove((casterId, curseEffect), out var old) && activeTarget)
+            player.Area.Buffs.Clear(target.ObjectId, old.Row, old.BuffCaster, tag: old.Buff);
+        if (!activeTarget) return;
+        target.PresentationChanged?.Invoke();
+        ReleaseEndedDoomBlastsLocked(player, target, now);
+    }
 
     /// <summary>Shared hostile contacts include the player's ordinary hit defences and owned fighters.</summary>
     public static Task ScriptedEnemyContact(Player player, uint id, SpawnedMonster source, MonsterAttack attack,

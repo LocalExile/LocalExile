@@ -48,7 +48,7 @@ public static class InstanceSocial
     /// <summary>S→C 0xad (vtable 0x1435e6ca8, write 0x1421ab590 → 0x1421c0bf0, read 0x1421ab5e0 → 0x1421c0e10, dispatcher
     /// case 0x2d at 0x142154f52): public party noticeboard listing. Wire: u16 BE count, then per entry: u32 BE partyId
     /// (+0x20), wstr description (+0x00), u8 memberCount (+0x26), u8 minLevel (+0x27), u8 maxLevel (+0x28),
-    /// u8 flagsA (+0x24, default 1), u8 flagsB (+0x25).</summary>
+    /// u8 flagsA (+0x24, default 1: the party's allocation mode, shown in the noticeboard tooltip), u8 flagsB (+0x25).</summary>
     public const ushort PublicPartiesId = 0xad;
 
     public sealed record PublicPartyEntry(uint PartyId, string Description, byte MemberCount, byte MinLevel,
@@ -118,6 +118,10 @@ public static class InstanceSocial
     /// invitation. 0x97 promotes a leader.</summary>
     public const ushort PartyKickId = 0x94;
     public static string ReadPartyKick(ReadOnlySpan<byte> m) => new LoginReader(m[2..]).WStr();
+
+    /// <summary>C→S 0x97: make the named party member leader. Wire: wstr target character.</summary>
+    public const ushort PartyPromoteId = 0x97;
+    public static string ReadPartyPromote(ReadOnlySpan<byte> m) => new LoginReader(m[2..]).WStr();
 
     /// <summary>C→S 0x80: wstr name, two independent bytes (0x141f9b7e0).
     /// First byte selects friends (0) or ignore (1); second is add (0), remove/decline (1), accept (2).
@@ -203,8 +207,16 @@ public static class InstanceSocial
     public static byte[] PartyModifiers(ushort monsterLife, byte players, byte scaling) =>
         new LoginWriter().U16(PartyModifiersId).U16(monsterLife).U8(players).U8(scaling).ToArray();
 
+    /// <summary>C→S 0x99 (4 bytes, class 0x1435cac90, write 0x141f9bc30): u8 <c>(leader ? 0x80 : 0) | allocation mode</c>
+    /// (0 free for all, 1 short, 2 permanent), u8 level scaling (0 enabled, 1 disabled). Bit 7 set: the sender leads its party
+    /// and changes it now; clear: only the sender's preference for a party it will lead. Sent on entering the game and whenever
+    /// the "default loot allocation" or "party level scaling" option changes.</summary>
+    public const ushort PartyOptionsId = 0x99;
+    public const int PartyOptionsLength = 4;
+    public static (bool Leader, byte Mode, byte Scaling) ReadPartyOptions(ReadOnlySpan<byte> m) => ((m[2] & 0x80) != 0, (byte)(m[2] & 0x7f), m[3]);
+
     /// <summary>S→C 0xa9 (class 0x1435e7740, write 0x1421a7f90, read 0x1421a8220; dispatcher case 0x2a): u32 +0x68, wstr
-    /// +0x28, wstr +0x48, u32 +0x68 again, u8 +0x6e, u8 +0x6c, u8 +0x6d, u8 +0x6f, u8 member count, then per member a
+    /// +0x28, wstr +0x48, u32 +0x68 again, u8 +0x6e, u8 +0x6c (the party's item allocation mode), u8 +0x6d (its level scaling: 0 enabled, 1 disabled), u8 +0x6f, u8 member count, then per member a
     /// wstr name (an account name: looked up in the known players, 0xa7) and a u8 status. +0x68 is the party id; +0x6e the
     /// receiving player's own index in the list (0xff none); the second wstr the leader's account name.</summary>
     public static byte[] PartyInfo(uint u68, string s28, string s48, byte b6e, byte b6c, byte b6d, byte b6f,

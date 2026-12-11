@@ -10,17 +10,25 @@ public static partial class Game
         (Stat.GainOnslaughtWhileOnLowLife, "_while_on_low_life"),
         (Stat.GainOnslaughtWhileNotOnLowMana, "_while_not_on_low_mana"),
         (Stat.GainOnslaughtWhileYouHaveFortify, "_while_you_have_fortify"),
+        (Stat.GainOnslaughtDuringLifeFlaskEffect, "_during_life_flask_effect"),
     ];
 
     static IReadOnlyDictionary<string, bool> RequalifyChargeOnslaught(Player player,
         IReadOnlyDictionary<string, bool> captured, IReadOnlyDictionary<uint, int> sources)
     {
         int Get(uint key) => sources.GetValueOrDefault(key);
+        bool mapFlaskOnslaught = (MapModsOf(player)?.Get(Stat.MapPlayersGainOnslaughtDuringFlaskEffect) ?? 0) != 0
+            && captured.GetValueOrDefault(StatConditions.DuringAnyFlaskEffect);
         bool source = CurrentGameWork && !player.Closed && !player.LeavingArea && !player.RageRetired && player.PlayerLife > 0
             && (Get(Stat.BaseShouldHaveOnslaughtFromStat) != 0
+                || mapFlaskOnslaught
                 || SourceOnslaughtPredicates.Any(row => Get(row.Stat) != 0 && captured.GetValueOrDefault(row.Condition)));
         bool onslaught = source || captured.GetValueOrDefault("independent_onslaught");
-        return WithFlags(captured, ("source_onslaught", source), ("_while_have_onslaught", onslaught), ("_while_onslaught_is_active", onslaught));
+        return WithFlags(captured,
+            ("source_onslaught", source),
+            ("_while_have_onslaught", onslaught),
+            ("_while_onslaught_is_active", onslaught),
+            ("_during_onslaught", onslaught));
     }
 
     public static bool ChargeOnslaughtActive(Player player) => CurrentGameWork && !player.Closed

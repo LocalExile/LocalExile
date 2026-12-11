@@ -8,6 +8,9 @@ namespace GameServer.Modules.Shrines;
 sealed class MonsterAuraEffect : IShrineEffect
 {
     static readonly ConditionalWeakTable<SpawnedMonster, Dictionary<ushort, HashSet<MonsterAuraEffect>>> Owners = new();
+    // The maximum life before the first aura and the one the auras produced: a ratio of the truncated value cannot return it.
+    sealed class Memo { public uint Original, Produced; public int Scale; public bool Exact; }
+    static readonly ConditionalWeakTable<SpawnedMonster, Memo> Memos = new();
     readonly Dictionary<uint, SpawnedMonster> affected = [];
     static string Key(ushort row) => $"Shrine/{row}";
 
@@ -52,7 +55,30 @@ sealed class MonsterAuraEffect : IShrineEffect
         {
             int before = was.MaxLife(100000);
             uint oldLife = monster.MaxLife;
-            uint maximum = (uint)Math.Clamp((long)oldLife * effects.MaxLife(100000) / Math.Max(1, before), 1, uint.MaxValue);
+            int after = effects.MaxLife(100000);
+            uint maximum = (uint)Math.Clamp((long)oldLife * after / Math.Max(1, before), 1, uint.MaxValue);
+            bool last = !Owners.TryGetValue(monster, out var owners) || owners.Count == 0;
+            // An external source (Torment, Legion) moved the maximum since the auras did: the memo's baseline is
+            // no longer the pre-aura maximum, so it never restores exactly. The ratio is the honest answer;
+            // the memo is kept for bookkeeping only. A fresh memo is created only when no aura is on
+            // the monster yet, which is the one case whose baseline is the pre-aura maximum.
+            if (!Memos.TryGetValue(monster, out var memo))
+            {
+                memo = new() { Original = oldLife, Produced = oldLife, Scale = before, Exact = true };
+                Memos.AddOrUpdate(monster, memo);
+            }
+            else if (memo.Produced != oldLife)
+            {
+                // The baseline moved by more than aura rounding drift (an external source: Torment, Legion):
+                // the memo's baseline is no longer the pre-aura maximum, so it never restores exactly.
+                memo = new() { Original = oldLife, Produced = oldLife, Scale = before, Exact = false };
+                Memos.AddOrUpdate(monster, memo);
+            }
+            else memo.Produced = oldLife;
+            if (memo.Exact)
+                maximum = (uint)Math.Clamp((long)memo.Original * after / Math.Max(1, memo.Scale), 1, uint.MaxValue);
+            memo.Produced = maximum;
+            if (last) Memos.Remove(monster);
             monster.MaxLife = maximum;
             monster.Life = (uint)Math.Clamp(Math.Ceiling(monster.Life * (double)maximum / Math.Max(1, oldLife)), 0, maximum);
             var stats = new List<(uint, int)> { (Stat.MaximumLife, (int)Math.Min(int.MaxValue, maximum)) };

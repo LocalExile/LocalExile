@@ -243,7 +243,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? playerStats = null) =>
         DamageModel.Hits(RampageAttackHitChance(player, id, target, accuracy, now, playerStats), random.Next(100));
 
-    static RampageStunToken? RampageStatusLocked(Player player, uint id, SpawnedMonster target,
+    internal static RampageStunToken? RampageStatusLocked(Player player, uint id, SpawnedMonster target,
         RampageCatalog.SkillLevel? own, double now)
     {
         if (own is null || target.Dead) return null;
@@ -252,7 +252,7 @@ public static partial class Game
         {
             target.StunSerial++;
             target.ActionGeneration++;
-            target.SwingGeneration = null;
+            CancelMonsterAction(player.Area, target);
             target.FlinchUntil = Math.Max(target.FlinchUntil,
                 now + .35 * (1 + own.Get(Stat.BaseStunDurationPlusPct) / 100.0));
             target.BusyUntil = Math.Max(target.BusyUntil, target.FlinchUntil);

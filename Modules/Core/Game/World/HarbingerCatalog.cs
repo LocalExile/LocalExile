@@ -50,7 +50,7 @@ public static class HarbingerCatalog
     public sealed record VarietyKit(string VarietyId, IReadOnlyList<ActorSkill> Skills, IReadOnlyList<ObeliskAura> ObeliskAuras);
 
     /// <summary>One currency shard entry in the Harbinger drop pool.</summary>
-    public sealed record ShardEntry(string Id, double Weight, int MinStack, int MaxStack);
+    public readonly record struct ShardEntry(string Id, double Weight, int MinStack, int MaxStack);
 
     // Disjoint skill-id base for Harbinger actors (player gems use 0x0102..0x0142, AtlasBosses use 0x4000..0x402c).
     public const ushort SkillIdBase = 0x4040;
@@ -386,6 +386,13 @@ public static class HarbingerCatalog
         return result;
     }
 
+    // loot_constants handles, index-parallel to Shards (keys harbinger.shard.<name>.weight / min_stack / max_stack).
+    static readonly string[] ShardNames =
+        ["transmutation", "alteration", "alchemy", "chaos", "binding", "regal", "annulment", "ancient", "exalted", "fracturing", "mirror"];
+    static readonly LootConstant[] ShardWeight = [.. ShardNames.Select((n, i) => new LootConstant($"harbinger.shard.{n}.weight", Shards[i].Weight))];
+    static readonly LootConstant[] ShardMin = [.. ShardNames.Select((n, i) => new LootConstant($"harbinger.shard.{n}.min_stack", Shards[i].MinStack))];
+    static readonly LootConstant[] ShardMax = [.. ShardNames.Select((n, i) => new LootConstant($"harbinger.shard.{n}.max_stack", Shards[i].MaxStack))];
+
     /// <summary>
     /// Rolls Harbinger or Empowered Obelisk currency shard drops (unaffected by IIQ/IIR).
     /// Returns individual stacks (not coalesced) so Warhoards duplication visibly emits duplicate stacks.
@@ -394,9 +401,14 @@ public static class HarbingerCatalog
         MapMods? mods, Random random)
     {
         var eligible = new List<(ShardEntry Entry, ItemCatalog.BaseType Type)>(Shards.Count);
-        foreach (var entry in Shards)
-            if (catalog.Find(entry.Id) is { Supported: true } type && type.DropLevel <= areaLevel)
-                eligible.Add((entry, type));
+        for (int s = 0; s < Shards.Count; s++)
+            if (catalog.Find(Shards[s].Id) is { Supported: true } type && type.DropLevel <= areaLevel)
+            {
+                // world.db loot_constants (harbinger.shard.<name>.*); the Shards literals are the fallback.
+                var entry = Shards[s];
+                int min = Math.Max(0, (int)ShardMin[s].Value);
+                eligible.Add((new ShardEntry(entry.Id, ShardWeight[s].Value, min, Math.Max(min, (int)ShardMax[s].Value)), type));
+            }
         if (eligible.Count == 0) return [];
 
         int tenths = baseTenths;

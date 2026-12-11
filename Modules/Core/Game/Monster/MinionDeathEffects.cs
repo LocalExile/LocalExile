@@ -14,6 +14,7 @@ public static partial class Game
             || SpectreGroundHex(dead.Definition.Kind) is not null) return;
         dead.DeathEffectsApplied = true;
         player.RecentEvents.Record(StatConditions.OwnedMinionDied, now);
+        RaiseDeathRuleEvent(player, "minion", dead.Monster);
         var stats = PlayerStatValues(player);
         int recovery = GolemStat(stats, Stat.MinionRecoverPctMaximumLifeOnMinionDeath);
         if (recovery > 0)
@@ -57,7 +58,8 @@ public static partial class Game
                 * DoedreSewers.MinionDamageFactor(player) * MapMinionDamageFactor(player);
             if (dps <= 0) return;
             ProjectilesFor(player).PlaceDamageGround(ProjectileSession.Vector(dead.Monster.Walk.Position(now)),
-                SkillArea.Radius(radius, Get, spell: true), seconds, type, dps, ProjectileRuntime.Time(now));
+                SkillArea.Radius(radius, Get, spell: true), seconds, type, dps, ProjectileRuntime.Time(now),
+                loot: KillLootSupport.Read(SupportedSkill(player, dead.Source).Stats));
         }
     }
 

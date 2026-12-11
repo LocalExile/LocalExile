@@ -118,7 +118,8 @@ public static partial class Game
         }
         await SendWorldRecord(player, id, InstanceProtocol.Teleport(id, x, y, 0x7fffffff),
             $"map device button 0x{id:x} follows device 0x{device:x} to ({x},{y})");
-        await Send(player, InstanceHideoutEditing.Rotation(id, d.Rotation), $"map device button rotation {d.Rotation:0.###}");
+        await SendWorldRecord(player, id, InstanceHideoutEditing.Rotation(id, d.Rotation),
+            $"map device button rotation {d.Rotation:0.###}");
     }
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, Dictionary<uint, (uint Device, HideoutCatalog.Doodad At)>> MapDeviceButtons = new();
@@ -134,18 +135,31 @@ public static partial class Game
     /// <summary>Removes the hideout's map device and its button; returns the device as it stood.</summary>
     public static async Task<HideoutCatalog.Doodad?> RemoveHideoutDevice(Player player)
     {
-        List<uint> ids;
+        List<(uint Id, string? Type)> targets = [];
         HideoutCatalog.Doodad? last = null;
         lock (player.HideoutDoodads)
         {
-            ids = [.. player.HideoutDoodads.Where(e => HideoutCatalog.IsPlaced(e.Value)).Select(e => e.Key)];
-            foreach (uint id in ids) { last = player.HideoutDoodads[id]; player.HideoutDoodads.Remove(id); }
+            foreach (var (id, doodad) in player.HideoutDoodads.Where(e => HideoutCatalog.IsPlaced(e.Value)).ToArray())
+            {
+                last = doodad;
+                targets.Add((id, doodad.Type));
+                player.HideoutDoodads.Remove(id);
+            }
         }
-        lock (ButtonsOf(player)) { ids.AddRange(ButtonsOf(player).Keys); ButtonsOf(player).Clear(); }
-        foreach (uint id in ids)
+        lock (ButtonsOf(player))
+        {
+            foreach (var (id, (_, doodad)) in ButtonsOf(player))
+                targets.Add((id, HideoutCatalog.MapDeviceButton(doodad.Hash, doodad.Variation)?.Type));
+            ButtonsOf(player).Clear();
+        }
+        foreach (var (id, type) in targets)
         {
             player.RemoveBlocker(id);
             player.HideoutEditor.Unregister(id);
+            if (type is not null && HideoutCatalog.TypeOf(type) is var (components, _)
+                && components.ToList().IndexOf("MinimapIcon") is int miIdx and >= 0)
+                await SendWorldRecord(player, id, InstanceEntities.HideMinimapIcon(id, (byte)miIdx),
+                    $"0x02bc hide map device minimap icon 0x{id:x}");
             await SendWorldRemoval(player, id, $"0x02bd remove map device object 0x{id:x}: replaced");
         }
         return last;

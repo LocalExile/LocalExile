@@ -32,20 +32,25 @@ public static class BlightTowers
     static readonly ushort[] ImbuingBuffRows = [1392, 1393, 1394, 1395]; // blight_tower_aura_buff_players*
 
     // Summoned minion varieties (MonsterVarieties rows 7942..7946).
+    const double ShockGroundRadius = 8;
+    const double ShockGroundSeconds = 1;
+    const ushort ShockGroundRow = 47;
+    const string ShockGroundArt = "Metadata/Effects/Spells/ground_effects/lightning/lightning_ground_01.ao";
+
     const string MinionRank1 = "Metadata/Monsters/LeagueBlight/BlightTowerSummonedMinionRank1";
     const string MinionRank2 = "Metadata/Monsters/LeagueBlight/BlightTowerSummonedMinionRank2";
     const string MinionRank3 = "Metadata/Monsters/LeagueBlight/BlightTowerSummonedMinionRank3";
     const string MinionScout = "Metadata/Monsters/LeagueBlight/BlightTowerSummonedAirSupportRank4";
     const string MinionSentinel = "Metadata/Monsters/LeagueBlight/BlightTowerSummonedTankRank4";
 
-    // Per-player Imbuing/Temporal Tower aura state: empty outside active Blight aura towers so FinalStatsBuilding is O(1).
+    // Per-player Imbuing/Temporal Tower aura state: empty outside active Blight aura towers so PlayerStatSources is O(1).
     sealed record PlayerAuraState(int Tier, ushort BuffInstance, ushort BuffRow, uint SourceTowerId,
         int EffectPct, int ExtraDamagePct, int ExtraCritPct, bool GrantsOnslaught, bool GrantsStunImmunity, int TemporalActionMinusPct);
     static readonly ConcurrentDictionary<Player, PlayerAuraState> _playerAuras = new();
 
     // Cached Temporal slow stat dictionaries + per-monster applied zone-aura state so SetTemporaryStats only runs on change.
     static readonly ConcurrentDictionary<int, IReadOnlyDictionary<uint, int>> TemporalStatsBySlow = new();
-    sealed class MonsterZoneAuraState { public int SmotheringTier = -1; public int SmotheringKey; public int TemporalSlow; public bool Invigorated; }
+    sealed class MonsterZoneAuraState { public GameArea? Area; public int SmotheringTier = -1; public int SmotheringKey; public int TemporalSlow; public bool Invigorated; }
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SpawnedMonster, MonsterZoneAuraState> MonsterZoneAuras = new();
 
     static readonly IReadOnlyDictionary<uint, int> ImmobilizedStats =
@@ -142,14 +147,40 @@ public static class BlightTowers
         return laneFamily != TowerFamily.None && laneFamily == towerFamily;
     }
 
-    /// <summary>Whether a ring anoint lets this tower deal full (100%) damage to matching-theme immune lanes.</summary>
-    public static bool BypassesImmunity(string towerId, IReadOnlyDictionary<uint, int> ringStats) => towerId switch
+    static bool IsImmune(Defence d, int lane, SpawnedMonster monster, TowerFamily family)
     {
-        "FreezingTower" => ringStats.GetValueOrDefault(Stat.BlightFreezeboltTowerFullDamageColdEnemies) > 0,
-        "ShockingTower1" or "ShockingTower2" or "ShockingTower3" => ringStats.GetValueOrDefault(Stat.BlightShocknovaTowerFullDamageLightningEnemies) > 0,
-        "FlamethrowerTower" => ringStats.GetValueOrDefault(Stat.BlightFlamethrowerTowerFullDamageFireEnemies) > 0,
-        _ => false,
+        bool cold = monster.Effects[Stat.IsBlightColdMonster] > 0;
+        bool lightning = monster.Effects[Stat.IsBlightLightningMonster] > 0;
+        bool physical = monster.Effects[Stat.IsBlightPhysicalMonster] > 0;
+        bool fire = monster.Effects[Stat.IsBlightFireMonster] > 0;
+        bool minion = monster.Effects[Stat.IsBlightChaosMonster] > 0;
+        if (!cold && !lightning && !physical && !fire && !minion)
+            return IsImmune(d, lane, family);
+        return family switch
+        {
+            TowerFamily.Cold => cold,
+            TowerFamily.Lightning => lightning,
+            TowerFamily.Physical => physical,
+            TowerFamily.Fire => fire,
+            TowerFamily.Minion => minion,
+            _ => false,
+        };
+    }
+
+    internal static uint CounterOverrideStat(string towerId) => towerId switch
+    {
+        "FreezingTower" => Stat.BlightFreezeboltTowerFullDamageColdEnemies,
+        "ShockingTower1" or "ShockingTower2" or "ShockingTower3" => Stat.BlightShocknovaTowerFullDamageLightningEnemies,
+        "FlamethrowerTower" => Stat.BlightFlamethrowerTowerFullDamageFireEnemies,
+        _ => 0,
     };
+
+    /// <summary>Whether a ring anoint lets this tower deal full damage to monsters that resist its family.</summary>
+    public static bool BypassesImmunity(string towerId, IReadOnlyDictionary<uint, int> ringStats)
+    {
+        uint key = CounterOverrideStat(towerId);
+        return key != 0 && ringStats.GetValueOrDefault(key) > 0;
+    }
 
     /// <summary>Exact 3.29.3c Empowering Tower damage bonus percent (+50/100/150%, scaled by Empowering ring anoints).</summary>
     public static int EmpoweringDamagePct(int empowerTier, IReadOnlyDictionary<uint, int>? ringStats = null)
@@ -317,7 +348,7 @@ public static class BlightTowers
         return merged ?? EmptyRingStats;
     }
 
-    /// <summary>GameEvents.FinalStatsBuilding: adds Imbuing &amp; Temporal Tower aura stats for players in range (O(1) no-op otherwise).</summary>
+    /// <summary>GameEvents.PlayerStatSources: adds Imbuing &amp; Temporal Tower aura stats for players in range (O(1) no-op otherwise).</summary>
     public static void ApplyPlayerImbuement(Player player, Dictionary<uint, int> stats)
     {
         if (_playerAuras.IsEmpty || !_playerAuras.TryGetValue(player, out var state)) return;
@@ -353,11 +384,89 @@ public static class BlightTowers
         if (!_playerAuras.TryRemove(player, out var prev)) return;
         if (prev.BuffInstance != 0 && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
             await SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, prev.BuffInstance), "0x01c2 remove Blight Imbuing aura");
+        await RefreshPlayerAuraStats(player, "0x01b3 player stats (Blight tower aura cleared)");
+    }
+
+    static async Task RefreshPlayerAuraStats(Player player, string why)
+    {
+        if (player.Closed || player.LeavingArea) return;
+        MarkPlayerStats(player, PlayerStatStep.Sources);
+        player.Pools = PoolsFor(player, Math.Max(1, player.Pools.Level));
+        player.ApplyMovementSpeed();
+        if (player.Connection.PlayerSent)
+            await SendPlayerStatSnapshot(player, () => PlayerStatsOffFrames(player), why);
     }
 
     /// <summary>Clears all cached Imbuing and monster zone-aura states on module unload.</summary>
     public static void ClearAllImbuements()
     {
+        Dictionary<GameArea, List<Player>>? playersByArea = null;
+        foreach (var (player, _) in _playerAuras)
+        {
+            if (!_playerAuras.TryRemove(player, out _) || player.Closed || player.LeavingArea) continue;
+            if (player.Area is { } area)
+                ((playersByArea ??= []).TryGetValue(area, out var list) ? list : playersByArea[area] = []).Add(player);
+            else
+                MarkPlayerStats(player, PlayerStatStep.Sources);
+        }
+        if (playersByArea is not null)
+        {
+            foreach (var (area, players) in playersByArea)
+            {
+                var snapshot = players.ToArray();
+                void Mark()
+                {
+                    foreach (var p in snapshot)
+                        if (!p.Closed && !p.LeavingArea)
+                            MarkPlayerStats(p, PlayerStatStep.Sources);
+                }
+                if (area.Owned || !area.Driven) Mark();
+                else area.Defer(_ => Mark());
+            }
+        }
+        Dictionary<GameArea, List<SpawnedMonster>>? monstersByArea = null;
+        List<SpawnedMonster>? unownedMonsters = null;
+        foreach (var (m, state) in MonsterZoneAuras)
+        {
+            bool hadAny = state.SmotheringTier >= 0 || state.TemporalSlow > 0 || state.Invigorated;
+            var area = state.Area;
+            state.SmotheringTier = -1;
+            state.TemporalSlow = 0;
+            state.Invigorated = false;
+            state.Area = null;
+            if (!hadAny) continue;
+            if (area is not null)
+                ((monstersByArea ??= []).TryGetValue(area, out var list) ? list : monstersByArea[area] = []).Add(m);
+            else
+                (unownedMonsters ??= []).Add(m);
+        }
+        if (unownedMonsters is not null)
+        {
+            foreach (var m in unownedMonsters)
+            {
+                m.RemoveTemporaryStats(SmotheringStatsKey);
+                m.RemoveTemporaryStats(TemporalStatsKey);
+                m.RemoveTemporaryStats(InvigorationStatsKey);
+            }
+        }
+        if (monstersByArea is not null)
+        {
+            foreach (var (area, monsters) in monstersByArea)
+            {
+                var snapshot = monsters.ToArray();
+                void Strip()
+                {
+                    foreach (var m in snapshot)
+                    {
+                        m.RemoveTemporaryStats(SmotheringStatsKey);
+                        m.RemoveTemporaryStats(TemporalStatsKey);
+                        m.RemoveTemporaryStats(InvigorationStatsKey);
+                    }
+                }
+                if (area.Owned || !area.Driven) Strip();
+                else area.Defer(_ => Strip());
+            }
+        }
         _playerAuras.Clear();
         MonsterZoneAuras.Clear();
     }
@@ -386,6 +495,7 @@ public static class BlightTowers
         await StepBurningGrounds(player, d, living, now);
 
         var members = membersOf(player);
+        await StepShockGrounds(player, d, living, now);
         var ringStats = CollectRingAnointStats(members);
         var areaStats = BlightEncounter.AreaStats(player);
 
@@ -435,21 +545,23 @@ public static class BlightTowers
                 continue;
             }
 
+            await StepSeismicCascade(player, d, spot, living, now);
             bool ready;
-            lock (d) ready = now >= spot.NextFire;
+            lock (d) ready = now >= spot.NextFire && spot.Seismic is null;
             if (!ready) continue;
 
             var family = FamilyOf(tower.Id);
             double effectiveRadius = EffectiveRadius(tower, empower, ringStats);
             double interval = BaseInterval(tower.Id, empower, ringStats);
-            bool bypasses = BypassesImmunity(tower.Id, ringStats);
+            bool bypasses = (spot.CounterOverride ?? BypassesImmunity(tower.Id, ringStats))
+                || BypassesImmunity(tower.Id, areaStats);
             bool isPureControl = tower.Id is "IcePrisonTower" or "PetrificationTower";
 
             var inRange = new List<(uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos, double Dist, bool Immune)>();
             foreach (var enemy in living)
             {
                 if (enemy.M.Dead || enemy.M.Life == 0) continue;
-                bool immune = IsImmune(d, enemy.Lane, family);
+                bool immune = IsImmune(d, enemy.Lane, enemy.M, family);
                 if (isPureControl && immune) continue;
                 double dist = Dist(spot.X, spot.Y, enemy.Pos.X, enemy.Pos.Y);
                 if (dist <= effectiveRadius) inRange.Add((enemy.Id, enemy.Lane, enemy.M, enemy.Pos, dist, immune && !bypasses));
@@ -506,14 +618,59 @@ public static class BlightTowers
             if (doubleDmgChance > 0 && AreaRng(player).Next(100) < doubleDmgChance) scaled *= 2.0;
             int scaledDmg = Math.Max(1, (int)Math.Round(scaled));
 
-            await FireDamageTower(player, d, spot, tower, inRange, living, scaledDmg, empower, bypasses, ringStats, now);
+            if (tower.Id is "StunningTower1" or "StunningTower2" or "StunningTower3")
+            {
+                int tier = TierNumberOf(tower);
+                int cascades = Math.Clamp(1 + 2 * tier + empower + ringStats.GetValueOrDefault(Stat.BlightSeismicTowerAdditionalCascadesPlus), 1, 64);
+                int stunDuration = empower * 50 + ringStats.GetValueOrDefault(Stat.BlightSeismicTowerStunDurationPlusPct);
+                double stunSeconds = .75 * Math.Max(.25, 1 + stunDuration / 100d);
+                lock (d)
+                {
+                    spot.Seismic = new(cascades, interval, now, effectiveRadius, scaledDmg, stunSeconds, tower.Name);
+                    spot.NextFire = now + cascades * interval;
+                }
+                await StepSeismicCascade(player, d, spot, living, now);
+                continue;
+            }
+
+            await FireDamageTower(player, d, spot, tower, inRange, living, scaledDmg, empower, bypasses, ringStats, now,
+                effectiveRadius);
+        }
+    }
+
+    static async Task StepSeismicCascade(Player player, Defence d, Spot spot,
+        IReadOnlyList<(uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos)> living, double now)
+    {
+        while (true)
+        {
+            SeismicCascade cascade;
+            double reach;
+            lock (d)
+            {
+                if (spot.Seismic is not { } active || now < active.Start + active.Interval * active.Fired) return;
+                cascade = active;
+                reach = cascade.Range * ++cascade.Fired / cascade.Count;
+                if (cascade.Fired == cascade.Count) spot.Seismic = null;
+            }
+            foreach (var target in living)
+            {
+                if (target.M.Dead || target.M.Life == 0 || Dist(spot.X, spot.Y, target.Pos.X, target.Pos.Y) > reach) continue;
+                bool immune = IsImmune(d, target.Lane, target.M, TowerFamily.Physical);
+                await HitBlightMonster(player, d, target.Id, target.M, immune ? Math.Max(1, cascade.Damage / 100) : cascade.Damage,
+                    DamageType.Physical, now, cascade.Source, onContact: immune ? null : _ =>
+                    {
+                        if (!target.M.CannotBeStunned && !target.M.Effects.CannotBeStunned)
+                            ApplyTimedControl(d, target.Id, target.M, StunStatsKey, now + cascade.StunSeconds, ImmobilizedStats);
+                    });
+            }
         }
     }
 
     static async Task FireDamageTower(Player player, Defence d, Spot spot, BlightTables.Tower tower,
         List<(uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos, double Dist, bool Immune)> inRange,
         List<(uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos)> allLiving,
-        int damage, int empower, bool bypasses, IReadOnlyDictionary<uint, int> ringStats, double now)
+        int damage, int empower, bool bypasses, IReadOnlyDictionary<uint, int> ringStats, double now,
+        double effectiveRadius)
     {
         var rng = AreaRng(player);
         int EffectiveHit(int raw, bool immune) => immune ? Math.Max(1, raw / 100) : raw; // Exact -99% less vs matching lane.
@@ -525,7 +682,7 @@ public static class BlightTowers
             case "ChillingTower3":
             {
                 int tier = tower.Id[^1] - '0';
-                // Exact 3.29.3c targets: 9/12/15 base, _buff1..3 scales up to 22; chill 30/50/75% (capped 30% on standard monster ailment model, scaled by ring).
+                // Tower chill states its own magnitude: 30/50/75% by tier, with the ring's effect increase.
                 int maxTargets = (tier switch { 1 => 9, 2 => 12, _ => 15 }) + empower * 2;
                 int baseChill = tier switch { 1 => 30, 2 => 50, _ => 75 };
                 int chillPct = Math.Clamp((int)Math.Round(baseChill * (1.0 + ringStats.GetValueOrDefault(Stat.BlightChillingTowerChillEffectPlusPct) / 100.0)), 1, 75);
@@ -534,18 +691,20 @@ public static class BlightTowers
                 for (int i = 0; i < Math.Min(maxTargets, inRange.Count); i++)
                 {
                     var t = inRange[i];
-                    if (!t.Immune)
-                    {
-                        ApplyTowerAilment(t.M, MonsterElementalAilments.Kind.Chill, chillDur, Math.Min(30, chillPct), now);
-                        if (freezeMs > 0) t.M.Ailments.Freeze(freezeMs / 1000.0, now, ZeroStats, s => t.M.Effects[s]);
-                    }
-                    await HitBlightMonster(player, d, t.Id, t.M, EffectiveHit(damage, t.Immune), DamageType.Cold, now, tower.Name);
+                    await HitBlightMonster(player, d, t.Id, t.M, EffectiveHit(damage, t.Immune), DamageType.Cold, now, tower.Name,
+                        onContact: t.Immune ? null : _ =>
+                        {
+                            t.M.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, chillDur, now,
+                                key => key == Stat.ElementalistChillMaximumMagnitudeOverride ? 75 : 0,
+                                key => t.M.Effects[key], area: 1, stated: chillPct);
+                            if (freezeMs > 0) t.M.Ailments.Freeze(freezeMs / 1000.0, now, ZeroStats, s => t.M.Effects[s]);
+                        });
                 }
                 break;
             }
             case "FreezingTower":
             {
-                // Base 2 proj -> _buff1..3 gains Nova + 3/4/5 proj + ring extra proj; always pierces & freezes; optional Brittle anoint.
+                // Base 2 projectiles. Empowered versions fire a nova, and contact has a 100% chance to freeze.
                 int projectiles = 2 + empower + ringStats.GetValueOrDefault(Stat.BlightFreezeboltTowerProjectilesPlus);
                 bool nova = empower >= 1;
                 int brittleChance = ringStats.GetValueOrDefault(Stat.BlightFreezeboltTowerChanceToBrittlePct);
@@ -564,13 +723,14 @@ public static class BlightTowers
                         double perp = Math.Abs(rx * uy - ry * ux);
                         if (proj < 0 || perp > 10.0) continue;
                     }
-                    if (!t.Immune)
-                    {
-                        t.M.Ailments.Freeze(2.0 * (1.0 + empower * 0.15), now, ZeroStats, s => t.M.Effects[s]);
-                        if (brittleChance > 0 && rng.Next(100) < brittleChance)
-                            ApplyTimedControl(d, t.Id, t.M, BrittleStatsKey, now + 4.0, BrittleDebuffStats);
-                    }
-                    await HitBlightMonster(player, d, t.Id, t.M, EffectiveHit(damage, t.Immune), DamageType.Cold, now, tower.Name);
+                    await HitBlightMonster(player, d, t.Id, t.M, EffectiveHit(damage, t.Immune), DamageType.Cold, now, tower.Name,
+                        onContact: t.Immune ? null : taken =>
+                        {
+                            t.M.Ailments.Inflict(taken, critical: false, AilmentThresholdOf(t.M), now,
+                                key => key == Stat.ChanceToFreezePct ? 100 : 0, key => t.M.Effects[key], rng);
+                            if (brittleChance > 0 && rng.Next(100) < brittleChance)
+                                ApplyTimedControl(d, t.Id, t.M, BrittleStatsKey, now + 4.0, BrittleDebuffStats);
+                        });
                     if (++hits >= maxHits) break;
                 }
                 break;
@@ -595,6 +755,11 @@ public static class BlightTowers
                         await HitBlightMonster(player, d, t.Id, t.M, EffectiveHit(damage, t.Immune), DamageType.Lightning, now, tower.Name);
                     }
                 }
+                int groundBase = empower switch { 1 => 25, 2 => 30, >= 3 => 35, _ => 15 };
+                int groundShockEffect = (empower switch { 1 => 20, 2 => 30, >= 3 => 40, _ => 0 })
+                    + ringStats.GetValueOrDefault(Stat.BlightShocknovaTowerShockEffectPlusPct);
+                await PlaceShockGrounds(player, d, spot, effectiveRadius, now, bypasses, groundBase, groundShockEffect);
+                await StepShockGrounds(player, d, allLiving, now);
                 break;
             }
             case "LightningStormTower":
@@ -642,31 +807,13 @@ public static class BlightTowers
                             if (cd <= bestChain)
                             {
                                 bestChain = cd;
-                                bool imm = IsImmune(d, cand.Lane, TowerFamily.Lightning) && !bypasses;
+                                bool imm = IsImmune(d, cand.Lane, cand.M, TowerFamily.Lightning) && !bypasses;
                                 next = (cand.Id, cand.Lane, cand.M, cand.Pos, cd, imm);
                             }
                         }
                         if (next is null) break;
                         current = next.Value;
                     }
-                }
-                break;
-            }
-            case "StunningTower1":
-            case "StunningTower2":
-            case "StunningTower3":
-            {
-                // Exact 3.29.3c cascades 3/4/5/6 + ring extra cascades, always stuns with +50/100/150% empower stun duration.
-                int cascades = 3 + empower + ringStats.GetValueOrDefault(Stat.BlightSeismicTowerAdditionalCascadesPlus);
-                int stunDurPct = empower * 50 + ringStats.GetValueOrDefault(Stat.BlightSeismicTowerStunDurationPlusPct);
-                double stunSec = 0.75 * Math.Max(0.25, 1.0 + stunDurPct / 100.0);
-                int maxTargets = cascades * 3;
-                for (int i = 0; i < Math.Min(maxTargets, inRange.Count); i++)
-                {
-                    var t = inRange[i];
-                    if (!t.Immune && !t.M.CannotBeStunned && !t.M.Effects.CannotBeStunned)
-                        ApplyTimedControl(d, t.Id, t.M, StunStatsKey, now + stunSec, ImmobilizedStats);
-                    await HitBlightMonster(player, d, t.Id, t.M, EffectiveHit(damage, t.Immune), DamageType.Physical, now, tower.Name);
                 }
                 break;
             }
@@ -689,7 +836,7 @@ public static class BlightTowers
                         if (enemy.M.Dead || enemy.M.Life == 0) continue;
                         if (Dist(center.Pos.X, center.Pos.Y, enemy.Pos.X, enemy.Pos.Y) <= splashRadius)
                         {
-                            bool imm = IsImmune(d, enemy.Lane, TowerFamily.Fire) && !bypasses;
+                            bool imm = IsImmune(d, enemy.Lane, enemy.M, TowerFamily.Fire) && !bypasses;
                             await HitBlightMonster(player, d, enemy.Id, enemy.M, EffectiveHit(damage, imm), DamageType.Fire, now, tower.Name);
                         }
                     }
@@ -723,7 +870,7 @@ public static class BlightTowers
                         if (enemy.M.Dead || enemy.M.Life == 0) continue;
                         if (Dist(impact.Pos.X, impact.Pos.Y, enemy.Pos.X, enemy.Pos.Y) <= radius)
                         {
-                            bool imm = IsImmune(d, enemy.Lane, TowerFamily.Fire) && !bypasses;
+                            bool imm = IsImmune(d, enemy.Lane, enemy.M, TowerFamily.Fire) && !bypasses;
                             if (!imm && alwaysStun && !enemy.M.CannotBeStunned && !enemy.M.Effects.CannotBeStunned)
                                 ApplyTimedControl(d, enemy.Id, enemy.M, StunStatsKey, now + 1.0, ImmobilizedStats);
                             await HitBlightMonster(player, d, enemy.Id, enemy.M, EffectiveHit(damage, imm), DamageType.Fire, now, tower.Name);
@@ -745,7 +892,7 @@ public static class BlightTowers
     }
 
     static async Task HitBlightMonster(Player player, Defence d, uint id, SpawnedMonster m, int damage, DamageType damageType,
-        double now, string source, bool countsAsHit = true)
+        double now, string source, bool countsAsHit = true, Action<DamagePacket>? onContact = null)
     {
         if (m.Dead || m.Life == 0 || damage <= 0) return;
         // Stone Gaze petrification breaks after 7/8/9/10 hits (DoTs like Meteor Burning Ground do NOT break petrification!).
@@ -763,9 +910,83 @@ public static class BlightTowers
             if (brokePetrify) m.RemoveTemporaryStats(PetrifiedStatsKey);
         }
         // Mitigate through the monster's matching resistance and increased damage taken (Scorch, Smothering, Shock, Malediction, Stone Gaze, Glacial Cage).
-        var (mitigated, _, _) = MonsterHitDamage(m, DamagePacket.Of(damageType, damage, damage), critical: false, attack: false, now, default);
+        var (mitigated, _, taken) = MonsterHitDamage(m, DamagePacket.Of(damageType, damage, damage), critical: false, attack: false, now, default);
         if (mitigated <= 0) return;
-        await HitMonster(player, id, m, mitigated, source, log: false);
+        await HitMonsterFromSource(player, id, m, mitigated, source, playerSource: false, log: false,
+            accepted: onContact is null ? null : () =>
+            {
+                if (!m.Invulnerable && !m.EntranceGrace) onContact(taken);
+            });
+    }
+
+    static async Task PlaceShockGrounds(Player player, Defence d, Spot tower, double range, double now, bool bypasses,
+        int baseMagnitude, int shockEffectPct)
+    {
+        if (player.Instance is not { } instance) return;
+        const int patchCount = 5;
+        double phase = AreaRng(player).NextDouble() * Math.Tau;
+        Func<uint, int> attacker = shockEffectPct == 0
+            ? ZeroStats
+            : key => key == Stat.VirtualShockEffectPlusPct ? shockEffectPct : 0;
+        for (int i = 0; i < patchCount; i++)
+        {
+            double angle = phase + i * Math.Tau / patchCount;
+            var at = player.Layout.Near((tower.X + (int)Math.Round(range * .65 * Math.Cos(angle)),
+                tower.Y + (int)Math.Round(range * .65 * Math.Sin(angle))));
+            uint id = instance.World.TakeObjectId();
+            lock (d) d.ShockGrounds.Add(new(id, at, now + ShockGroundSeconds, bypasses, baseMagnitude, attacker));
+            var visual = new GroundEffectObject(at.X, at.Y, ShockGroundRow, ShockGroundArt, (float)ShockGroundSeconds)
+            {
+                Team = 0,
+                Scale = 2,
+            };
+            await BlightEncounter.Shared(player, member => SendWorldCreate(member, id,
+                () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath), visual.Blob()),
+                "Blight Shock Nova creates shocked ground", wake: true, awaitBirth: false));
+        }
+    }
+
+    static async Task StepShockGrounds(Player player, Defence d,
+        IReadOnlyList<(uint Id, int Lane, SpawnedMonster M, (int X, int Y) Pos)> living, double now)
+    {
+        lock (d)
+            if (d.ShockGrounds.Count == 0) return;
+        List<uint> expired = [];
+        using (ProjectileMutation(player))
+        {
+            lock (d)
+            {
+                for (int i = d.ShockGrounds.Count - 1; i >= 0; i--)
+                {
+                    var patch = d.ShockGrounds[i];
+                    bool active = now < patch.Until;
+                    var covered = new HashSet<uint>();
+                    if (active)
+                        foreach (var enemy in living)
+                            if (!enemy.M.Dead && !enemy.M.Invulnerable && !enemy.M.EntranceGrace && enemy.M.Life > 0
+                                && (patch.AffectsLightning || !IsImmune(d, enemy.Lane, enemy.M, TowerFamily.Lightning))
+                                && Dist(patch.Position.X, patch.Position.Y, enemy.Pos.X, enemy.Pos.Y) <= ShockGroundRadius
+                                && enemy.M.Ailments.KeepGroundAura(MonsterElementalAilments.Kind.Shock, patch.Id,
+                                    patch.Until, now, patch.Attacker, key => enemy.M.Effects[key], patch.Id, default, patch.BaseMagnitude))
+                                covered.Add(enemy.Id);
+                    foreach (uint id in patch.Targets)
+                        if (!covered.Contains(id) && player.Area.Monsters.TryGetValue(id, out var previous))
+                            previous.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, patch.Id);
+                    if (!active)
+                    {
+                        expired.Add(patch.Id);
+                        d.ShockGrounds.RemoveAt(i);
+                    }
+                    else
+                    {
+                        patch.Targets.Clear();
+                        patch.Targets.UnionWith(covered);
+                    }
+                }
+            }
+        }
+        foreach (uint id in expired)
+            await BlightEncounter.Shared(player, member => SendWorldRemoval(member, id, "Blight Shock Nova ground expired"));
     }
 
     static async Task StepBurningGrounds(Player player, Defence d,
@@ -915,8 +1136,7 @@ public static class BlightTowers
         int dmgPct = EmpoweringDamagePct(empower, ringStats)
             + (isSentinel ? ringStats.GetValueOrDefault(Stat.BlightSentinelTowerMinionDamagePlusPct)
                 : isScout ? ringStats.GetValueOrDefault(Stat.BlightScoutTowerMinionDamagePlusPct)
-                : ringStats.GetValueOrDefault(Stat.BlightSummoningTowerMinionDamagePlusPct))
-            + (int)Math.Round((moreDamageFactor - 1.0) * 100.0);
+                : ringStats.GetValueOrDefault(Stat.BlightSummoningTowerMinionDamagePlusPct));
 
         uint baseLife = (uint)Math.Max(1, Monsters.BaseLife(variety, d.Level) ?? 100);
         uint scaledLife = (uint)Math.Clamp(Math.Round(baseLife * Math.Max(0.25, 1.0 + lifePct / 100.0)), 1, int.MaxValue);
@@ -942,6 +1162,7 @@ public static class BlightTowers
                     m.AlliedFighter = true;
                     m.Aggro = true;
                     m.NoRewards = true;
+                    m.BlightTowerDamageMore = moreDamageFactor;
                     if (minionTempStats.Count > 0) m.SetTemporaryStats("blight_tower_minion", minionTempStats);
                 });
             if (id != 0) spawned.Add(id);
@@ -984,14 +1205,17 @@ public static class BlightTowers
         lock (d)
         {
             spots = [.. d.Spots.Values];
+            foreach (var spot in spots) spot.Seismic = null;
             monsterIds = [.. d.Monsters.Keys];
             d.TimedControls.Clear();
             d.PetrifyHitsLeft.Clear();
             d.BurningGrounds.Clear();
             d.InvigoratedBuffInstances.Clear();
         }
+        var members = membersOf(player);
+        await StepShockGrounds(player, d, [], double.PositiveInfinity);
         foreach (var spot in spots) await DismissSpotMinions(player, d, spot);
-        foreach (var member in membersOf(player)) await ClearPlayerImbuement(member);
+        foreach (var member in members) await ClearPlayerImbuement(member);
         foreach (uint id in monsterIds)
         {
             if (!player.Area.Monsters.TryGetValue(id, out var m)) continue;
@@ -1134,6 +1358,7 @@ public static class BlightTowers
                 await SendWorldRecord(member, member.Id, InstanceEntities.AddBuff(member.Id, inst, row, sourceId), $"0x01c1 add Blight Imbuing aura (tier {bestImbue})");
             }
             _playerAuras[member] = new PlayerAuraState(bestImbue, inst, row, sourceId, imbueEffect, imbueExtraDmg, imbueExtraCrit, imbueOnslaught, grantStun, actionMinus);
+            await RefreshPlayerAuraStats(member, "0x01b3 player stats (Blight tower aura updated)");
         }
     }
 
@@ -1170,7 +1395,7 @@ public static class BlightTowers
 
             // Temporal Tower aura (ineffective against Physical-type lanes or unaffected_by_temporal_tower; capped below 100% so enemies crawl rather than deadlock).
             int wantTemporalSlow = 0;
-            if (temporalTowers.Count > 0 && !IsImmune(d, lane, TowerFamily.Physical) && m.Effects[Stat.UnaffectedByTemporalTower] == 0)
+            if (temporalTowers.Count > 0 && !IsImmune(d, lane, m, TowerFamily.Physical) && m.Effects[Stat.UnaffectedByTemporalTower] == 0)
             {
                 int bestTemporal = -1;
                 foreach (var (s, t) in temporalTowers)
@@ -1206,6 +1431,7 @@ public static class BlightTowers
                 if (bestSmother < 0 && wantTemporalSlow == 0 && !coveredByInvig) continue;
                 state = MonsterZoneAuras.GetValue(m, _ => new MonsterZoneAuraState());
             }
+            state.Area = player.Area;
 
             if (state.SmotheringTier != bestSmother || (bestSmother >= 0 && state.SmotheringKey != smothKey))
             {

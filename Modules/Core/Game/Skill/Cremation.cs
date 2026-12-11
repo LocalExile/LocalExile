@@ -3,6 +3,7 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
+    internal const int KirmesCremation = 8812;
     static bool CremationEffect(string? effect) => effect is "Cremation" or "CremationAltX" or "CremationAltY" or "CremationRoyale";
 
     public sealed partial class ProjectileSession
@@ -12,6 +13,62 @@ public static partial class Game
         const string GeyserProjectile = "Metadata/Projectiles/CorpseEruptionProjectile";
         const int GeyserSpread = 21;
         readonly LinkedList<uint> cremationGeysers = new();
+        readonly Dictionary<uint, uint> monsterCremationGeysers = [];
+
+        internal void ReleaseMonsterCremation(uint owner, SpawnedMonster monster, MonsterAttack attack,
+            (int X, int Y) at, int action, ushort sequence)
+        {
+            bool Current() => Active && MonsterPresent(Player, owner, monster);
+            if (!Current() || SkillsFor(Player).Projectile(GeyserProjectile) is not { } mortar) return;
+            var stats = NativeMonsterSkillStats(SkillsFor(Player), KirmesCremation, monster.Level);
+            int Own(uint key) => NativeMonsterStat(stats, key);
+            double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => monster.Effects[key], Own);
+            double rate = 1 + (Own(Stat.CremationFiresProjectilesFasterPlusPctFinal)
+                + monster.Effects[Stat.CremationFiresProjectilesFasterPlusPctFinal]) / 100d;
+            int intervalMs = Own(Stat.CremationBaseFiresProjectileEveryXMs);
+            if (duration <= 0 || rate <= 0 || intervalMs <= 0) return;
+            int count = Math.Clamp(Math.Max(1, Own(Stat.BaseNumberOfProjectiles)) + Own(Stat.NumberOfAdditionalProjectiles)
+                + monster.Effects.AdditionalProjectiles, 1, 32);
+            double area = monster.Effects.AreaScaleFactor;
+            double radius = SkillArea.Radius(SkillArea.BaseRadius("Cremation", Own), Own, spell: true) * area;
+            double spread = SkillArea.Radius(GeyserSpread, Own, spell: true) * area;
+            if (radius <= 0 || spread <= 0) return;
+            var shot = new SkillCatalog.MonsterProjectileInfo(mortar.Id, mortar.Speed, true, 1) { AreaRadius = radius };
+
+            Advance();
+            if (monsterCremationGeysers.TryGetValue(owner, out uint previous)) Remove(previous);
+            uint geyser = Player.TakeObjectId();
+            monsterCremationGeysers[owner] = geyser;
+            Player.TrackProjectileObject(geyser);
+            Create(geyser, () => InstanceEntities.CreateObject(geyser, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                new EffectObject(at.X, at.Y, GeyserArt).Blob()), wake: true);
+            long end = Runtime.Now + ProjectileRuntime.Time(duration);
+            long spacing = Math.Max(1, ProjectileRuntime.Time(intervalMs / (1000d * count * rate)));
+            Runtime.Schedule(end, () => Remove(geyser));
+            Runtime.Schedule(Runtime.Now, Fire);
+
+            void Fire()
+            {
+                if (monsterCremationGeysers.GetValueOrDefault(owner) != geyser) return;
+                if (!Current() || Runtime.Now >= end) { Remove(geyser); return; }
+                var random = AreaRng(Player);
+                double angle = random.NextDouble() * Math.Tau;
+                double distance = Math.Max(1, Math.Sqrt(random.NextDouble()) * spread);
+                var destination = (at.X + (int)Math.Round(Math.Cos(angle) * distance), at.Y + (int)Math.Round(Math.Sin(angle) * distance));
+                var use = MonsterProjectileUse(this, owner, monster, attack with { Projectile = shot }, shot, action,
+                    orderedAim: destination, sequence: sequence, releasedFrom: at);
+                Runtime.Release(use with { Profile = use.Profile with { Count = 1 }, ProjectileTargets = null });
+                Runtime.Schedule(Runtime.Now + spacing, Fire);
+            }
+
+            void Remove(uint id)
+            {
+                if (monsterCremationGeysers.GetValueOrDefault(owner) != id) return;
+                monsterCremationGeysers.Remove(owner);
+                Player.UntrackProjectileObject(id);
+                WorldRecords(id, () => [InstanceProtocol.RemoveObject(id)], remove: true);
+            }
+        }
 
         void ReleaseCremation(ushort skill, (int X, int Y) aim, uint target, bool volcano, double now,
             Func<bool> current, Action<(int X, int Y), int, double> hit, double more)
@@ -52,6 +109,7 @@ public static partial class Game
             count = Math.Clamp(count, 1, 32);
             int chance = Own(Stat.CremationChanceToExplodeNearbyCorpseWhenFiringProjectiles);
             int spread = SkillRadius(Player, GeyserSpread, gem.Stats, spell: true, gem.Effect, stats);
+            double speed = Math.Max(1, ProjectileSpeed.Scale(90, Owner, Own));
             long end = Runtime.Now + ProjectileRuntime.Time(duration);
             long spacing = Math.Max(1, ProjectileRuntime.Time(interval / count));
             Runtime.Schedule(end, () => { if (geyser.List is not null) RemoveCremationGeyser(geyser); });
@@ -77,7 +135,6 @@ public static partial class Game
                 double distance = Math.Sqrt(random.NextDouble()) * spread;
                 var destination = (X: at.X + (int)Math.Round(Math.Cos(angle) * distance),
                     Y: at.Y + (int)Math.Round(Math.Sin(angle) * distance));
-                double speed = Math.Max(1, 90 * (1 + Get(Stat.ProjectileSpeedPlusPct) / 100d));
                 Runtime.Schedule(Runtime.Now + ProjectileRuntime.Time(.17 + distance / speed), () =>
                 {
                     if (!Active || !current()) return;
@@ -100,6 +157,8 @@ public static partial class Game
         {
             foreach (uint id in cremationGeysers) RetireSkillEffectObject(id);
             cremationGeysers.Clear();
+            foreach (uint id in monsterCremationGeysers.Values) RetireSkillEffectObject(id);
+            monsterCremationGeysers.Clear();
         }
     }
 }

@@ -195,7 +195,8 @@ public sealed class ExchangeOrder
         Remaining = HaveCount - (uint)Math.Min(HaveCount, (long)Math.Ceiling(Paid - 1e-9));
         Bought += (uint)fill;
         ClaimWant += (uint)fill;
-        if (Bought == WantCount || Remaining == 0)
+        // Remaining only counts wholly untouched Have items; partial fills on the last item keep filling until WantCount is bought.
+        if (Bought >= WantCount)
         {
             ClaimHave += Remaining;
             Remaining = 0;

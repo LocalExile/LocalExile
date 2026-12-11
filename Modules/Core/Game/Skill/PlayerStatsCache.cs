@@ -81,8 +81,11 @@ public static partial class Game
         public PlayerStatChange? Publish;
         // The graph's values changed: the stats (and the skills that follow them) go to the client.
         public bool PublishValues;
+        public bool RenewedAura;
         // The values or a condition changed: PlayerStatsUpdated runs after the step.
         public volatile bool Updated;
+        // The last immutable graph.Values proven to contain no positive curse_on_hit_%_* unique hex stats.
+        public volatile IReadOnlyDictionary<uint, int>? NoUniqueCurseOnHitPctFor;
         public Task Publishing = Task.CompletedTask;
         public int Steps, Builds, Published;
         // Game_TRACE=budget: the runs of each step in the window.
@@ -101,12 +104,19 @@ public static partial class Game
         public GameArea? Area;
         // The items the steps last saw, and their change count (StatInput.Items).
         public PlayerInventories? Items;
+        public Action? ItemsChangedHandler;
         public long ItemChanges;
         public AreaBuffs.RowChanges? BuffRows;
         public long BuffRowVersion;
         public int WorldRevision;
+        public int EffectRulesRevision;
+        public int QuantitiesVersion;
+        public long FxOverlayRevision = -1;
+        public long StatConditionsRevision = -1;
         public long StatsEventRevision = -1;
         public long PlayerStatSourcesEventRevision = -1;
+        public long RequirementAttributeRevision = -1;
+        public long SkillHooksRevision = -1;
     }
 
     // The pools from what they are built of now (a new Pools marks the steps that read them). Smaller pools hold no more
@@ -207,18 +217,21 @@ public static partial class Game
 
     // In an area's frames: marks the steps that read the change and asks the Stats phase to publish the panel
     // (SendCharacterStats); false off the frames, which publish at once.
-    static bool PublishByFrame(Player player, PlayerStatChange change)
+    static bool PublishByFrame(Player player, PlayerStatChange change, bool renewedAura = false)
     {
         if (!FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame || frame.Graph is not { } graph) return false;
         foreach (var step in PlayerStatChangeReaders[(int)change]) graph.MarkRule((int)step);
         if (change == PlayerStatChange.Build)
             foreach (var input in BuildInputs) graph.MarkInput((int)input);
-        // Only a build or an aura can change the skill set, the reservations or the bar: they take the full publication
-        // (PublishCharacterStats). Any other change is new values (PublishStatValues, which takes the full one itself when
-        // the skill set changed after all).
+        // A build or an aura may change skills, reservations or the bar. A renewal can omit an unchanged
+        // skill list only when no other change has requested the full resync.
         lock (frame)
-            if (change is PlayerStatChange.Build or PlayerStatChange.Auras) frame.Publish ??= change;
-            else frame.PublishValues = true;
+            if (change == PlayerStatChange.Build || change == PlayerStatChange.Auras && !renewedAura) frame.Publish ??= change;
+            else
+            {
+                frame.PublishValues = true;
+                frame.RenewedAura |= renewedAura;
+            }
         return true;
     }
 
@@ -244,6 +257,8 @@ public static partial class Game
                 break;
             case StatInput.EnergyShield:
                 foreach (var step in ConditionReaders) graph.MarkRule((int)step);
+                if (graph.Values.GetValueOrDefault(Stat.UnholyMightWhileYouHaveNoEnergyShield) != 0)
+                    graph.MarkRule((int)PlayerStatStep.UtilityFlasks);
                 break;
             case StatInput.VaalPrevention:
                 graph.MarkRule((int)PlayerStatStep.VaalPrevention);
@@ -285,23 +300,29 @@ public static partial class Game
         long conditions = ManaState(player)
             | (player.PlayerLife == 0 ? 8L : 0) | (CriticalOnLowLife(player, stats) ? 16L : 0)
             | (CountsAsFullLife(player.PlayerLife, player.PlayerMaxLife, stats) ? 32L : 0)
-            | (PetrifiedBloodCapped(player, stats) ? 64L : 0)
+            | (LifeRecoveryCapped(player, stats) ? 64L : 0)
             | (player.Walk.Moving(AreaTime(player)) ? 128L : 0);
         if (Interlocked.Exchange(ref frame.Conditions, conditions) == conditions) return;
         frame.Updated = true;
         foreach (var step in ConditionReaders) graph.MarkRule((int)step);
     }
 
-    static bool PetrifiedBloodCapped(Player player, IReadOnlyDictionary<uint, int> stats)
+    // Life at Petrified Blood's Low Life boundary or a "cannot recover above X%" ceiling (Valdo's Ritual, Executioner's
+    // Presence), within the snapshot's margin: crossing either changes the life_recovery_per_minute the snapshot sends.
+    static bool LifeRecoveryCapped(Player player, IReadOnlyDictionary<uint, int> stats)
     {
-        if (!player.PetrifiedBlood.Active || player.PlayerLife == 0) return false;
+        if (player.PlayerLife == 0) return false;
+        int ceilingPct = PetrifiedBlood.RecoveryCeilingPct(stats);
+        if (!player.PetrifiedBlood.Active && ceilingPct >= 100) return false;
         var recoveryGet = PanelStats.WhileMoving(name => name is var key ? stats.GetValueOrDefault(key) : 0,
             player.Walk.Moving(AreaTime(player)));
         var (lifeRegenPerMinute, _) = PanelStats.LifeRegeneration(
             recoveryGet, player.Pools.Life, player.Pools.EnergyShield,
             LifeRegenerationKeystoneFactor(name => stats.GetValueOrDefault(name)));
         uint margin = PetrifiedBlood.RecoveryMargin(lifeRegenPerMinute / 60);
-        return (long)player.PlayerLife + margin >= (uint)((long)player.PlayerMaxLife * LowLifeThresholdPct(stats) / 100);
+        return player.PetrifiedBlood.Active
+                && (long)player.PlayerLife + margin >= (uint)((long)player.PlayerMaxLife * LowLifeThresholdPct(stats) / 100)
+            || PetrifiedBlood.LifeCeilingReached(player, player.PlayerLife, ceilingPct, margin);
     }
 
     static readonly bool VerifyFrameStats = Environment.GetEnvironmentVariable("Game_STATS_FRAME_VERIFY") == "1";
@@ -329,14 +350,31 @@ public static partial class Game
                 if (times.Any(t => (t.Now?.Invoke() ?? clock) >= t.At)) { frame.Timed.Remove(step); graph.MarkRule((int)step); }
         if (clock >= frame.MovingCheckAt) PlayerStatInputChanged(player, StatInput.Walk);
         var items = ItemsOfUnread(player);
-        // A world reload can change granted skills and kill rolls on otherwise identical equipment.
+        // A world reload, mod fx overlay, or quantity formula change can affect granted skills, panel derivations, and kill rolls on identical equipment.
         int worldRevision = GameData.Current.Revision;
-        if (!ReferenceEquals(items, frame.Items) || items.Changes != frame.ItemChanges || frame.WorldRevision != worldRevision)
+        int effectRevision = EffectRules.Revision;
+        int quantitiesVersion = Quantities.Version;
+        long fxOverlayRev = GameData.OverlayRevision;
+        long condRev = StatConditions.TableRevision;
+        bool quantitiesChanged = frame.Items is not null && frame.QuantitiesVersion != quantitiesVersion;
+        bool effectsChanged = frame.Items is not null && frame.EffectRulesRevision != effectRevision;
+        bool fxChanged = frame.Items is not null && (frame.FxOverlayRevision != fxOverlayRev || frame.StatConditionsRevision != condRev);
+        if (!ReferenceEquals(items, frame.Items) || items.Changes != frame.ItemChanges
+            || frame.WorldRevision != worldRevision || effectsChanged || quantitiesChanged || fxChanged)
         {
             if (frame.Items is not null) graph.MarkInput((int)StatInput.Items);
-            // Reconfigure cached effects even when a world rule changed but its source stat still has the same value.
-            if (frame.WorldRevision != worldRevision) frame.Updated = true;
-            (frame.Items, frame.ItemChanges, frame.WorldRevision) = (items, items.Changes, worldRevision);
+            if (quantitiesChanged)
+                for (int i = 0; i < PlayerSteps.Length; i++) graph.MarkRule(i);
+            else if (effectsChanged || fxChanged)
+            {
+                graph.MarkRule((int)PlayerStatStep.Sources);
+                if (frame.FxOverlayRevision != fxOverlayRev) graph.MarkRule((int)PlayerStatStep.Auras);
+            }
+            // Reconfigure cached effects even when a world rule, overlay, or quantity override changed while source stats stayed the same.
+            if (frame.WorldRevision != worldRevision || effectsChanged || quantitiesChanged || fxChanged) frame.Updated = true;
+            (frame.Items, frame.ItemChanges, frame.WorldRevision, frame.EffectRulesRevision, frame.QuantitiesVersion,
+                frame.FxOverlayRevision, frame.StatConditionsRevision) =
+                (items, items.Changes, worldRevision, effectRevision, quantitiesVersion, fxOverlayRev, condRev);
         }
         long statsRev = GameEvents.Stats.Revision;
         if (frame.StatsEventRevision != statsRev)
@@ -350,11 +388,25 @@ public static partial class Game
             if (frame.PlayerStatSourcesEventRevision >= 0) graph.MarkRule((int)PlayerStatStep.Sources);
             frame.PlayerStatSourcesEventRevision = sourcesRev;
         }
+        long reqAttrRev = GameEvents.RequirementAttribute.Revision;
+        if (frame.RequirementAttributeRevision != reqAttrRev)
+        {
+            if (frame.RequirementAttributeRevision >= 0) graph.MarkRule((int)PlayerStatStep.Sources);
+            frame.RequirementAttributeRevision = reqAttrRev;
+        }
+        long skillHooksRev = GameHooks.SkillHooksRevision;
+        bool skillHooksChanged = frame.SkillHooksRevision >= 0 && frame.SkillHooksRevision != skillHooksRev;
+        frame.SkillHooksRevision = skillHooksRev;
         // A moving or newly spawned enemy can cross the radius while the player stands still.
-        if (player.StatSourcesCache?.Key.Flags is ReadFlags watched
-            && watched.TryGetValueUnrecorded(NearbyRareOrUniqueFlag, out bool wasNearby)
-            && wasNearby != (player.PlayerLife > 0 && RareOrUniqueForStatSnapshot(player, clock)))
-            graph.MarkRule((int)PlayerStatStep.Sources);
+        if (player.StatSourcesCache?.Key.Flags is ReadFlags watched)
+        {
+            if (watched.TryGetValueUnrecorded(NearbyRareOrUniqueFlag, out bool wasNearby)
+                && wasNearby != (player.PlayerLife > 0 && RareOrUniqueForStatSnapshot(player, clock)))
+                graph.MarkRule((int)PlayerStatStep.Sources);
+            if (watched.TryGetValueUnrecorded(StatConditions.UniqueEnemyInPresence, out bool wasUniqueInPresence)
+                && wasUniqueInPresence != (player.PlayerLife > 0 && UniqueInPresenceForStatSnapshot(player, clock)))
+                graph.MarkRule((int)PlayerStatStep.Sources);
+        }
         if (frame.BuffRows is { } buffRows && buffRows.Version != frame.BuffRowVersion)
             graph.MarkRule((int)PlayerStatStep.TailOffence);
         runningFrame = frame;
@@ -369,6 +421,8 @@ public static partial class Game
             if (statProbe != 0 && graph.RuleRuns != previousRuns)
                 player.Connection.Performance.StatBuild(statProbe);
         }
+        if (built || !frame.ByFrame)
+            frame.NoUniqueCurseOnHitPctFor = HasAnyUniqueCurseOnHitPct(graph.Values) ? null : graph.Values;
         if (frame.Conditions < 0 || built) CheckConditions(player, frame, graph);
         if (built || frame.Updated)
         {
@@ -376,10 +430,10 @@ public static partial class Game
             PlayerStatsUpdated(player, graph.Values);
         }
         // The skills follow the stats in the same phase (ActiveSkills): a use in the next frame reads them.
-        if (built)
+        if (built || skillHooksChanged || quantitiesChanged)
         {
             // Maxima and reservations follow the stats: the Life component compares the pools at the frame's end.
-            player.Frames.Area?.Life.Changed(player);
+            if (built) player.Frames.Area?.Life.Changed(player);
             PlayerSkills(player);
             ReadyActiveSkills(player);
         }
@@ -400,15 +454,19 @@ public static partial class Game
         }
         RunStatPresentations(player);
         PlayerStatChange? why;
+        bool renewedAura;
         lock (frame)
         {
-            if (built) frame.PublishValues = true;
+            if (built || skillHooksChanged || quantitiesChanged) frame.PublishValues = true;
             if (!frame.Publishing.IsCompleted || frame.Publish is null && !frame.PublishValues) return;
-            (why, frame.Publish, frame.PublishValues) = (frame.Publish, null, false);
+            renewedAura = frame.RenewedAura && frame.Publish is null;
+            why = renewedAura ? PlayerStatChange.Auras : frame.Publish;
+            frame.Publish = null;
+            frame.RenewedAura = frame.PublishValues = false;
             frame.Published++;
         }
         frame.Publishing = AsPlayer(player, updates, () => why is { } asked
-            ? PublishCharacterStats(player, asked)
+            ? PublishCharacterStats(player, asked, renewedAura)
             : PublishStatValues(player));
     }
 
@@ -464,7 +522,10 @@ public static partial class Game
         player.PhysicalAegis.Changed = () => PresentStats(player);
         player.BlockersChanged = () => PresentNearby(player);
         player.AuraStatsDirtied = () => PresentNearby(player);
-        ItemsOf(player).Changed = () => PresentStats(player);
+        var items = ItemsOf(player);
+        Action onItemsChanged = () => PresentStats(player);
+        frame.ItemsChangedHandler = onItemsChanged;
+        items.Changed = onItemsChanged;
         On(PlayerStatChangeReaders[(int)PlayerStatChange.IncomingAilments],
             a => player.IncomingAilments.Changed = () => { a(); PresentStats(player); });
         On(PlayerStatChangeReaders[(int)PlayerStatChange.ElementalAilments],
@@ -478,6 +539,16 @@ public static partial class Game
     internal static void MarkLaterStep(Player player, PlayerStatStep step)
     {
         if (runningFrame is not null) MarkPlayerStats(player, step);
+    }
+
+    internal static void ReleaseFrameStats(Player player)
+    {
+        if (!FrameStatsOf.TryGetValue(player, out var frame)) return;
+        if (frame.ItemsChangedHandler is { } handler && ItemsOfUnread(player) is { } items
+            && ReferenceEquals(items.Changed, handler))
+            items.Changed = null;
+        frame.ItemsChangedHandler = null;
+        frame.Items = null;
     }
 
     /// <summary>Whether the area's Stats phase publishes the player's stats when they change: a send of them after a change
@@ -557,6 +628,19 @@ public static partial class Game
     // compares against it. Bytes is null after a 0x1b4 update: the client then holds Skills, not the last whole list.
     sealed class SentSkillList { public byte[]? Bytes; public IReadOnlyList<GrantedSkill>? Skills; public bool Detonate; }
     static readonly Store<Player, SentSkillList> SentSkillLists = new();
+
+    /// <summary>Records a mine-detonation flag (Actor flag0 bit7) published apart from the skill list: on the minion roster
+    /// change of a throw or a removal, or on an empty skill update. The client applies the flag on its own (#1963), so the
+    /// skill list it holds now carries it too; left unrecorded, the next stat refresh saw the flag differ and resent every
+    /// skill (0x2bc), which replaces the client's skill instances and drops a held Detonate Mines (D) until it is pressed
+    /// again. The last whole-list bytes carry the old flag, so they are dropped.</summary>
+    internal static void RecordDetonationPublished(Player player, bool detonate)
+    {
+        player.Placed.DetonationPublished = detonate;
+        if (!SentSkillLists.TryGetValue(player, out var sent)) return;
+        lock (sent)
+            if (sent.Detonate != detonate) (sent.Detonate, sent.Bytes) = (detonate, null);
+    }
 
     public static byte[] PlayerSkillsIfChanged(Player player, IReadOnlyList<GrantedSkill> skills) =>
         [.. PlayerSkillsBatchesIfChanged(player, skills).SelectMany(p => p)];

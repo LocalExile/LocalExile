@@ -70,6 +70,11 @@ public sealed class InstanceWorld
     /// <summary>The area's packs were placed (or restored): a later connection places none.</summary>
     public bool Populated;
 
+    /// <summary>The connection placing the instance's packs right now, until it settles them (<see cref="Populated"/>).
+    /// A connection that dies or is refused while it populates leaves the packs to the next one, which takes the claim
+    /// over: the latch alone would keep the instance with what was placed so far and no encounters for its whole life.</summary>
+    public Player? Populating;
+
     /// <summary>The connection the monsters' walks were last built for: the area's view (AreaFrames.View), whose loops step
     /// them in the area's frame; before the frames start, the first one in.</summary>
     public Player? Runner;

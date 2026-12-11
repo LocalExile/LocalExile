@@ -19,6 +19,41 @@ static partial class Game
         _ => 0,
     };
 
+    internal static int HeraldManaReservationPct(Player player, AuraCatalog.Aura aura) =>
+        !aura.IsHerald || player.Pools.Mana == 0 ? 0
+            : (int)Math.Clamp((long)AuraCatalog.RequiredMana(player.Pools, [aura]) * 100 / player.Pools.Mana, 0, 100);
+
+    internal static int HeraldLifeReservationPct(Player player, AuraCatalog.Aura aura) =>
+        !aura.IsHerald || player.Pools.Life == 0 ? 0
+            : (int)Math.Clamp((long)AuraCatalog.RequiredLife(player.Pools, [aura]) * 100 / player.Pools.Life, 0, 100);
+
+    internal static int HeraldBuffMoreEffectPct(Player player, AuraCatalog.Aura aura, IReadOnlyDictionary<uint, int> sources)
+    {
+        if (!aura.IsHerald) return 0;
+        int perPct = sources.GetValueOrDefault(Stat.AlternateAscendancyHeraldBuffEffectPlusPctFinalPer1PctManaReserved);
+        if (perPct == 0) return 0;
+        return ActorScale.Saturate((long)HeraldManaReservationPct(player, aura) * perPct);
+    }
+
+    internal static double HeraldLifeReservationDamageMore(Player player, AuraCatalog.Aura? aura, IReadOnlyDictionary<uint, int> stats)
+    {
+        if (aura is null || !aura.IsHerald) return 1;
+        int perPct = GolemStat(stats, Stat.AlternateAscendancyHeraldMinionAndHeraldDamagePlusPctFinalPer1PctLifeReserved);
+        if (perPct == 0) return 1;
+        int lifePct = HeraldLifeReservationPct(player, aura);
+        return lifePct <= 0 ? 1 : Math.Max(0, 1 + (long)perPct * lifePct / 100.0);
+    }
+
+    internal static AuraCatalog.Aura? HeraldAuraForMinion(Player player, GolemState.Golem golem)
+    {
+        if (!IsHeraldAura(golem.Definition.Id)) return null;
+        if (player.Auras.TryGetValue(golem.Source, out var exact) && exact.IsHerald) return exact;
+        string family = AuraCatalog.Family(golem.Definition.Id);
+        foreach (var aura in player.Auras.Values)
+            if (aura.IsHerald && AuraCatalog.Family(aura.EffectId) == family) return aura;
+        return null;
+    }
+
     static IEnumerable<AuraCatalog.Aura> WithHeraldScaledOwnAuras(IEnumerable<AuraCatalog.Aura> auras,
         SkillCatalog skills, int perHerald, int heralds)
     {

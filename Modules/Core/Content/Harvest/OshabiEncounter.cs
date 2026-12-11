@@ -282,7 +282,7 @@ public static class OshabiEncounter
         if (!tree)
         {
             if (PlayerActionCurrent(player, action) && Descendancies.Find("Oshabi") is { } bloodline)
-                await OpenDescendancySelector(player, bloodline.Index);
+                await TryOpenBloodlineAltar(player, bloodline.Index);
             await End(action);
             return true;
         }
@@ -495,6 +495,8 @@ public static class OshabiEncounter
         state.Done = true;
         Keep(player, state);
         var members = SacredGrove.Members(player).ToList();
+        if (Descendancies.Find("Oshabi") is { } bloodline)
+            RecordBloodlineDefeat(player, bloodline.Index, members);
         Console.WriteLine($"[harvest] {state.Log} defeated; {DefeatedFlag} for {string.Join(", ", members.Select(CharacterName))}");
         await SetStates(player, state, (state.Tree, "oshabi_death", 1), (state.Tree, "reset_colour", 1));
         foreach (var member in members)

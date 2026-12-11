@@ -10,17 +10,27 @@ public static partial class Game
     public static void StartMonsterDamageOverTime(GameArea area, Player player, object source)
     {
         var frames = player.Frames;
-        Task pass = Task.CompletedTask;
+        var running = new System.Runtime.CompilerServices.StrongBox<bool>();
         area.Systems.Add("monster damage over time", AreaPhase.Ailments, a =>
         {
-            if (!(a.HasActiveDots || HasFrigidBondDamage(a) || HasSearingBondDamage(a) || HasPestilentDamage(a)
+            if (running.Value
+                || !(a.HasActiveDots || HasFrigidBondDamage(a) || HasSearingBondDamage(a) || HasPestilentDamage(a)
                     || HasSoulrendDamage(a) || HasDarktongueKissDamage(a) || HasFleshrendDamage(a) || HasBlightDamage(a) || HasScorchingRayDamage(a)
                     || HasTrarthusBurn(a) || HasConflagrationBurn(a) || HasCorruptedBloodDamage(a) || HasBloodSpellDamage(a))
-                || !pass.IsCompleted || !CurrentGameWork || frames.View is not { } view || view.Closed || view.LeavingArea
+                || !CurrentGameWork || frames.View is not { } view || view.Closed || view.LeavingArea
                 || view.Paused || !view.Connection.PlayerSent || view.PlayerUpdatesState is not PlayerUpdatesState updates
                 || !PlayerUpdatesCurrent(view, updates)) return;
-            var player = view;
-            pass = AsPlayer(view, updates, async () =>
+            running.Value = true;
+            _ = RunMonsterDotPass(view, updates, running);
+        }, source: source);
+    }
+
+    static async Task RunMonsterDotPass(Player view, PlayerUpdatesState updates,
+        System.Runtime.CompilerServices.StrongBox<bool> running)
+    {
+        try
+        {
+            await AsPlayer(view, updates, async () =>
             {
                 await BurnIgnited(view);
                 await BleedMonsters(view);
@@ -34,6 +44,10 @@ public static partial class Game
                 await TickContagions(view);
                 await TickEssenceDrains(view);
             });
-        }, source: source);
+        }
+        finally
+        {
+            running.Value = false;
+        }
     }
 }

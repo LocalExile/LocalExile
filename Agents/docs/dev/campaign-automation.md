@@ -242,7 +242,9 @@ or `CanChangePantheon`)} (`GameEvents.StateBuilding`: a module adds its own fiel
 Dev commands used: `/state`, `/kill <target>` (`boss`: the unique monsters and those with the big boss life bar or a
 boss stage; a lethal hit of the monster's life through the skill-hit path: death,
 experience, drops, quest flags; a boss's stage is skipped), `/quest_preset <Id>`, `/quest_flag <flag> [off]`,
-`/tp …`, `/pantheon [<god> …]` (the Pantheon module), `/god immune` / `/god off` (immune: no damage from hits or ailment ticks; kept per character like `/god`).
+`/tp …`, `/pantheon [<god> …]` (the Pantheon module), `/god immune` / `/god off` (immune is the same as
+`/god on`: no damage taken and no life or energy shield lost to enemies or the area, only the character's skill
+costs (life costs, Bladefall) still apply; kept per character).
 
 ## Checks
 

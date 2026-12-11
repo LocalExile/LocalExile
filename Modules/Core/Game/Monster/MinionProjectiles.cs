@@ -115,7 +115,7 @@ public static partial class Game
             return ProjectileHitResult.Miss;
         var landed = MinionHitTargetLocked(player, shot.MinionId, shot.Monster, contact.Target.Id, target, now,
             contact.Projectile.RandomSource, checkReach: false, shot.Attack, shot.Accuracy,
-            ProjectileSession.FlameWallAddedFire(contact.Projectile));
+            addedFire: ProjectileSession.FlameWallAddedFire(contact.Projectile));
         if (landed is not { } accepted) return ProjectileHitResult.Miss;
         ProjectileSession.ApplyFlameWallBurn(contact, target, player.Area);
         var hit = accepted.Hit;

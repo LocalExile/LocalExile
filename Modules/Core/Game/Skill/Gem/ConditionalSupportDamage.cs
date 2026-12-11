@@ -56,23 +56,25 @@ public static partial class Game
         return new(min, Math.Max(min, max));
     }
 
+    static bool AttackSupportOnFullLife(Player player) =>
+        player.PlayerLife > 0 && player.PlayerMaxLife > 0 && (player.PlayerLife >= player.PlayerMaxLife
+            || CountsAsFullLife(player.PlayerLife, player.PlayerMaxLife, SelfCurseConditionInputs(player)));
+
     // Call in the area's frame, after the per-target outgoing damage hooks.
     public static DamagePacket WithConditionalSupportDamageLocked(Player player, IReadOnlyDictionary<uint, int>? skill,
         bool attack, SpawnedMonster target, DamagePacket rolled, double now, bool immolateResolved = false)
     {
         int Get(uint name) => skill is not null && name is var k ? skill.GetValueOrDefault(k) : 0;
         bool fullLife = attack && Get(Stat.SupportDamageWhileOnFullLifePlusPctFinal) != 0
-            && player.PlayerLife > 0 && player.PlayerMaxLife > 0
-            && (player.PlayerLife >= player.PlayerMaxLife
-                || CountsAsFullLife(player.PlayerLife, player.PlayerMaxLife, SelfCurseConditionInputs(player)));
+            && AttackSupportOnFullLife(player);
         int recentIgnites = Get(Stat.SupportRecentIgnitesDamagePerRecentIgnitePlusPctFinal) != 0
             ? RecentlyIgnitedCount(player, now) : 0;
         double more = ConditionalSupportMore(skill, attack, target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
             FlaskRecovery.LowLife(target.Life, target.MaxLife), fullLife,
-            Lifetap.ActiveAt(player, now), target.Poisons.Stacks(now), powerCharges: ChargesOf(player).Effective(ChargeType.Power),
+            Lifetap.ActiveAt(player, now), target.Poisons.Stacks(now), powerCharges: StandardChargeCount(player, ChargeType.Power),
             arcaneSurge: Get(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge) != 0
                 && ArcaneSurgeActive(player, now), recentIgnites: recentIgnites,
-            enduranceCharges: ChargesOf(player).Effective(ChargeType.Endurance));
+            enduranceCharges: StandardChargeCount(player, ChargeType.Endurance));
         var packet = more == 1 ? rolled : rolled.Scale(more);
         if (attack && target.Bleeds.Burning && Get(Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies) is int bloodlust and not 0)
             packet = packet.ScalePhysicalOrigin(1 + bloodlust / 100.0);

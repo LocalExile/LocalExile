@@ -26,18 +26,24 @@ static partial class Game
             * Math.Max(.01, 1 + context.Own(Stat.SupportSlowerProjectilesProjectileSpeedPlusPctFinal) / 100d)
             * Math.Max(.01, 1 + context.Get(Stat.ActiveSkillProjectileSpeedPlusPctFinal) / 100d);
         double speedFactor = Math.Max(1d, 100 + ordinarySpeed + speedBonus) / Math.Max(1d, 100 + ordinarySpeed);
+        ProjectileProfile ShapeArrow(ProjectileProfile arrow) => arrow with
+        {
+            Count = energy ? 0 : arrow.Count,
+            Speed = arrow.Speed * speedFactor,
+            Range = Math.Min(arrow.Range, Math.Max(1, 28 * flightFactor)),
+            LaunchArea = surging ? null : cone,
+            EndArea = surging ? cone : null,
+            EndAreaReasons = surging ? SurgingEndReasons : null,
+        };
+        var profile = use.Profile;
+        // The Arrow Nova carrier lands at the aim; only the arrows it releases can stop on enemies.
+        profile = surging && profile.CountConsumer == ProjectileCountConsumer.Children && profile.EndEmission is { } nova
+            ? profile with { EndEmission = nova with { Child = ShapeArrow(nova.Child) } }
+            : ShapeArrow(profile);
         var shot = (ProjectileOffense)use.Payload!;
         return use with
         {
-            Profile = use.Profile with
-            {
-                Count = energy ? 0 : use.Profile.Count,
-                Speed = use.Profile.Speed * speedFactor,
-                Range = Math.Min(use.Profile.Range, Math.Max(1, 28 * flightFactor)),
-                LaunchArea = surging ? null : cone,
-                EndArea = surging ? cone : null,
-                EndAreaReasons = surging ? SurgingEndReasons : null,
-            },
+            Profile = profile,
             Payload = shot with
             {
                 AreaVisual = Art.AnimatedInPlaceOf("Metadata/Effects/Spells/shrapnel_shot/shrapnelshot_aoe.ao", context.Variation),

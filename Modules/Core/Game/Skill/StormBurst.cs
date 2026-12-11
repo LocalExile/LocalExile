@@ -100,10 +100,17 @@ public static partial class Game
     public sealed partial class ProjectileSession
     {
         internal void AddStormBurstOrbs(AimedPulseChannel channel, StormBurstChannel burst,
-            (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, double more)
+            (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, double more) =>
+            AddStormBurstOrbs(burst, Player.Walk.Position(ProjectileWorldTime(Player)), () => channel.Aim,
+                () => StormBurstHolding(Player, channel, burst, ProjectileWorldTime(Player))
+                    && GemSourceLifetimeCurrentLocked(Player, channel.Skill, burst.Effect, burst.Source),
+                () => CaptureSkillCriticalRoll(Player, channel.Skill),
+                (orb, radius, scale, phase) => StormBurstHit(channel, burst, gem, orb, radius, scale, phase), more);
+
+        internal void AddStormBurstOrbs(StormBurstChannel burst, (int X, int Y) start, Func<(int X, int Y)> target,
+            Func<bool> holding, Func<SkillCriticalRoll> critical, Action<StormBurstOrb, int, double, string> hit, double more)
         {
-            var start = Player.Walk.Position(ProjectileWorldTime(Player));
-            var aim = StormBurstCell(Player, Vector(channel.Aim), start);
+            var aim = StormBurstCell(Player, Vector(target()), start);
             var direction = Vector(aim) - Vector(start);
             var outward = direction.Length > 0 ? direction.Unit * -1 : new ProjectileVector(-1, 0);
             var rng = AreaRng(Player);
@@ -115,34 +122,33 @@ public static partial class Game
                     + new ProjectileVector(-outward.Y, outward.X) * rng.Next(-6, 7);
                 var cell = StormBurstCell(Player, centre, aim);
                 var orb = new StormBurstOrb(++burst.Emitted, cell, outward, Runtime.Now + burst.Duration,
-                    CaptureSkillCriticalRoll(Player, channel.Skill), more);
+                    critical(), more);
                 burst.Orbs.Add(orb);
                 Effect(cell.X, cell.Y, StormBurstOrbArt, burst.Duration,
                     captureRemoval: remove => orb.Remove = remove, captureMovement: move => orb.Move = move);
-                StormBurstHit(channel, burst, gem, orb, burst.Radius, 1, "spawn");
-                ScheduleStormBurstLeap(channel, burst, gem, orb);
+                hit(orb, burst.Radius, 1, "spawn");
+                ScheduleStormBurstLeap(burst, orb, target, holding, hit);
             }
         }
 
-        void ScheduleStormBurstLeap(AimedPulseChannel channel, StormBurstChannel burst,
-            (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, StormBurstOrb orb)
+        void ScheduleStormBurstLeap(StormBurstChannel burst, StormBurstOrb orb, Func<(int X, int Y)> target,
+            Func<bool> holding, Action<StormBurstOrb, int, double, string> hit)
         {
             long jump = Runtime.Now + burst.Interval;
             ScheduleContact(Math.Min(jump, orb.Expires), () => burst.ReleasedAt is null, () =>
             {
                 if (!burst.Orbs.Contains(orb)) return;
-                if (jump <= orb.Expires && StormBurstHolding(Player, channel, burst, ProjectileWorldTime(Player))
-                    && GemSourceLifetimeCurrentLocked(Player, channel.Skill, burst.Effect, burst.Source))
+                if (jump <= orb.Expires && holding())
                 {
-                    var toward = Vector(channel.Aim) - Vector(orb.Position);
+                    var toward = Vector(target()) - Vector(orb.Position);
                     var direction = burst.Repel ? (toward.Length > 0 ? toward.Unit * -1 : orb.Outward) : toward.Unit;
                     var step = burst.Repel ? StormBurstJumpDistance : Math.Min(toward.Length, StormBurstJumpDistance);
                     orb.Position = StormBurstCell(Player, Vector(orb.Position) + direction * step, orb.Position);
                     orb.Move?.Invoke(orb.Position.X, orb.Position.Y, 0);
-                    StormBurstHit(channel, burst, gem, orb, burst.Radius, 1, "jump");
+                    hit(orb, burst.Radius, 1, "jump");
                     if (Runtime.Now < orb.Expires)
                     {
-                        ScheduleStormBurstLeap(channel, burst, gem, orb);
+                        ScheduleStormBurstLeap(burst, orb, target, holding, hit);
                         return;
                     }
                 }
@@ -152,18 +158,23 @@ public static partial class Game
 
         internal void DetonateStormBurst(AimedPulseChannel channel, StormBurstChannel burst)
         {
-            long at = burst.ReleasedAt!.Value;
             var gem = GemSkillEffects(Player).FirstOrDefault(g => g.Id == channel.Skill && g.Effect == burst.Effect);
             bool valid = Player.PlayerLife > 0 && gem.Name is not null
                 && GemSourceLifetimeCurrentLocked(Player, channel.Skill, burst.Effect, burst.Source)
                 && GemSkillInstanceDisabled(Player, burst.Effect, channel.Skill) is null;
+            DetonateStormBurst(burst, valid, (orb, radius, scale, phase) => StormBurstHit(channel, burst, gem, orb, radius, scale, phase));
+        }
+
+        internal static void DetonateStormBurst(StormBurstChannel burst, bool valid, Action<StormBurstOrb, int, double, string> hit)
+        {
+            long at = burst.ReleasedAt!.Value;
             foreach (var orb in burst.Orbs)
             {
                 orb.Remove?.Invoke();
                 if (!valid || at >= orb.Expires) continue;
                 long remainingJumps = (orb.Expires - at) / burst.Interval;
                 double scale = Math.Max(1, burst.DamagePerJump * remainingJumps / 100d);
-                StormBurstHit(channel, burst, gem, orb, burst.ExplosionRadius, scale, "release");
+                hit(orb, burst.ExplosionRadius, scale, "release");
             }
             burst.Orbs.Clear();
         }

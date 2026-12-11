@@ -27,8 +27,15 @@ public static class AccuracyRating
             + (weapon.TwoHandMelee ? get(Stat.TwoHandedMeleeAccuracyRatingPlusPct) : 0)
             + Families(weapon).Sum(family => get(family.Increased));
 
-    public static int Calculate(long basis, long increased) => (int)BigInteger.Min(int.MaxValue,
-        BigInteger.Max(0, basis) * BigInteger.Max(0, (BigInteger)100 + increased) / 100);
+    static readonly string[] FinalInputs = ["basis", "increased"];
+
+    public static int Calculate(long basis, long increased)
+    {
+        int code = (int)BigInteger.Min(int.MaxValue,
+            BigInteger.Max(0, basis) * BigInteger.Max(0, (BigInteger)100 + increased) / 100);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("accuracy_rating_final", code, FinalInputs, [basis, increased]), 0, int.MaxValue);
+    }
 
     public static int Selected(CharacterStats.Pools pools, WeaponProfile weapon, Func<uint, long> own)
     {

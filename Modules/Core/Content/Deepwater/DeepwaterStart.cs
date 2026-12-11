@@ -472,6 +472,7 @@ public sealed partial class DeepwaterModule
             if (success)
             {
                 await SetTutorialFlags(module, owner, live, DeepwaterConstants.FirstVoyageLeagueFlag, DeepwaterConstants.VoyagesEnabledLeagueFlag);
+                await AwardAchievementItem(owner, "DeepwaterLeagueChallenge2_2");
                 await DeepwaterUpgrades.TryGrantRunCompletionPiece(module, owner, voyage: true, live);
             }
             return;
@@ -502,6 +503,10 @@ public sealed partial class DeepwaterModule
             return;
         }
         module.Log($"{plan.Owner}: the Chart succeeded; chart {placed.Id} is charted ({string.Join(", ", charted.Mods.Where(m => m.Section == ModSection.Implicit).Select(m => catalog.Mods.ByHash(m.Hash)?.Id))}) at {placed.X} in 104");
+        await AwardAchievementItem(owner, "DeepwaterLeagueChallenge1_3");
+        if (active.Item.Chart is { } chart
+            && ClientTables.TableOrEmpty("DeepwaterRooms").Row(chart.Room)?.TextOrNull("Id") is "SandyAnchorField1" or "SandyAnchorField2")
+            await AwardAchievementItem(owner, "DeepwaterLeagueChallenge4_1");
         if (live)
         {
             await SendRow(owner, DeepwaterLocker.ActiveRow, [active.Id], [], $"remove item {active.Id} (charted)");

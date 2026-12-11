@@ -18,6 +18,7 @@ public static class GameDataCatalog
     static TimelessJewelCatalog.Entry[] _timeless = [];
     static IReadOnlyDictionary<string, (uint Stat, int Value)[]> _tattoos = Empty<(uint, int)[]>();
     static IReadOnlyDictionary<string, ushort> _visuals = Empty<ushort>();
+    static IReadOnlyDictionary<string, (string Original, string Foulborn)[]> _foulborn = Empty<(string, string)[]>();
     static long _revision;
 
     public static long Revision => Volatile.Read(ref _revision);
@@ -29,6 +30,9 @@ public static class GameDataCatalog
     public static TimelessJewelCatalog.Entry[] TimelessJewels => Volatile.Read(ref _timeless);
     public static IReadOnlyDictionary<string, (uint Stat, int Value)[]> TattooEffects => Volatile.Read(ref _tattoos);
     public static IReadOnlyDictionary<string, ushort> JewelVisuals => Volatile.Read(ref _visuals);
+    /// <summary>unique_item_foulborn_mods by <see cref="UniqueCatalog.NameKey"/> of the unique's name: each Foulborn mod
+    /// (a <c>MutatedUnique*</c> Mods Id) and the original mod it replaces.</summary>
+    public static IReadOnlyDictionary<string, (string Original, string Foulborn)[]> FoulbornMods => Volatile.Read(ref _foulborn);
 
     public static string Summary =>
         $"{Uniques.Length} unique item(s), {RadiusJewels.Length} radius jewel(s), {UniqueJewelGlobals.Length + UniqueJewelSpecials.Length} unique jewel(s), " +
@@ -46,6 +50,7 @@ public static class GameDataCatalog
         Volatile.Write(ref _timeless, []);
         Volatile.Write(ref _tattoos, Empty<(uint, int)[]>());
         Volatile.Write(ref _visuals, Empty<ushort>());
+        Volatile.Write(ref _foulborn, Empty<(string, string)[]>());
         Interlocked.Increment(ref _revision);
     }
 
@@ -58,6 +63,10 @@ public static class GameDataCatalog
         var tattoos = LoadTattoos(store);
         var visuals = Enabled(store.LoadRows("jewel_visuals", "name"))
             .ToDictionary(row => Text(row, "name"), row => (ushort)Int(row, "hash"), StringComparer.OrdinalIgnoreCase);
+        var foulborn = store.LoadRows("unique_item_foulborn_mods", "name, original_mod, foulborn_mod")
+            .GroupBy(row => UniqueCatalog.NameKey(Text(row, "name")), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Select(row => (Text(row, "original_mod"), Text(row, "foulborn_mod"))).ToArray(),
+                StringComparer.OrdinalIgnoreCase);
 
         Volatile.Write(ref _uniques, uniques);
         Volatile.Write(ref _radius, radius);
@@ -68,6 +77,7 @@ public static class GameDataCatalog
         Volatile.Write(ref _timeless, timeless);
         Volatile.Write(ref _tattoos, tattoos);
         Volatile.Write(ref _visuals, visuals);
+        Volatile.Write(ref _foulborn, foulborn);
         Interlocked.Increment(ref _revision);
     }
 
@@ -94,7 +104,8 @@ public static class GameDataCatalog
                 groups[key].Any() ? [.. groups[key].Select(g => new UniqueCatalog.RollGroup((int)Int(g, "count"),
                     [.. options[Key(g, "name", "base_type", "grp")].Select(o => Text(o, "mod"))],
                     IntOrNull(g, "high_level"), IntOrNull(g, "high_level_count"),
-                    [.. options[Key(g, "name", "base_type", "grp")].Select(o => o.ContainsKey("weight") ? (int)Int(o, "weight") : 1)]))] : null,
+                    [.. options[Key(g, "name", "base_type", "grp")].Select(o => o.ContainsKey("weight") ? (int)Int(o, "weight") : 1)])
+                    { Section = g.ContainsKey("section") ? (ModSection)(byte)Int(g, "section") : ModSection.Explicit })] : null,
                 (int)Int(row, "jewel_limit")) { EncounterItemLevelBonus = IntOrNull(row, "encounter_item_level_bonus"),
                     RollCorruptedImplicit = row.ContainsKey("roll_corrupted_implicit") && Bool(row, "roll_corrupted_implicit"),
                     VisualIdentityId = identities.GetValueOrDefault(key),

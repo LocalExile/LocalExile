@@ -3,7 +3,7 @@
 An ascendancy is a second class chosen for an existing character.
 This change supplies the server's choice and passive-point lifecycle through chat commands.
 The Ascendancy Chamber's font opens the native class selector (S→C 0x7b kind 0x0a; the client picks the selector for an
-unascended class byte, else the passive tree) and its Ascend sends C→S 0x39 with the Ascendancy.dat row (0x3a: a
+unascended class byte or a tree with no main ascendancy node, else the passive tree) and its Ascend sends C→S 0x39 with the Ascendancy.dat row (0x3a: a
 Descendancy row). It does not implement every special effect of the 19 Phrecia classes.
 
 ## What can be used
@@ -69,10 +69,19 @@ Use the native Refund Passives operation, or `/reset_ascendancy` to refund the w
 An ordinary passive costs one refund point; an ascendancy node or selected choice effect costs five.
 A multiple-choice parent costs one ascendancy allocation point but zero refund points; its selected effect costs
 zero extra allocation points but five refund points to remove.
-Gold respec and `/reset_passives` affect ordinary nodes only.
+A single-node gold respec (C→S 0x36 with the gold flag) also refunds an ascendancy node or choice effect, for five
+times an ordinary passive's gold at the character's level (one per refund point it would cost;
+`GameConstants.AscendancyRespecCost`, the client's `0x141f01950`); a descendancy node costs one regret or one node's
+gold, as an ordinary node (that price is not checked live). Refund All (0x37) and `/reset_passives` affect ordinary
+nodes only.
+At Bestel, picking a choice effect also picks its parent (0 gold), and for that pair the screen keeps "2 unconfirmed
+Passive Skill refunds" until it closes, although both 0x36 were answered (live 2026-12-05).
 The server refuses any refund that would disconnect a branch or remove ordinary points that are still spent.
 Refund the dependent ordinary nodes first.
-Once all ascendancy nodes are refunded, `/ascendancy normal <name>` can choose another ordinary class.
+Once all main ascendancy nodes are refunded, `/ascendancy normal <name>`, or the Altar's selector in any Labyrinth's
+Ascendancy Chamber (C→S 0x39; the client offers it again then, `0x140dcb330`), can choose another ordinary class;
+descendancy nodes do not block it. The Altar takes a choice (the first one too) only once Izaro is beaten in that
+instance, as its font does.
 
 ## Saves and validation
 
@@ -188,6 +197,28 @@ Clean source, embedded Gateway/Core/Host revisions and the live Gateway path/CWD
 Gateway SHA-256: `4ea9695a9d9e8b2fac257060b97fa5aae81b6a7674fafc7e266bc2362189c826`.
 The solution built without warnings; Core 638, Data 18 and Gateway 3500 tests passed with public extracted data.
 Full Daughter of Oshabi gameplay and Phrecia client admission remain separate work.
+
+## Bloodlines
+
+A Bloodline altar opens for a character that was present when its encounter was completed (the instance snapshots the
+party then; latecomers are not added) and saves the unlock; switching Bloodline is free.
+Rules the code cannot tell:
+
+- Afarud Ritual (Necromantic): the clock of a damageable minion starts when it arrives in an area, so a new area or a
+  revival restarts it and a replaced minion keeps it.
+  Only whole seconds count, up to 150% increased damage and 50% increased damage taken.
+  Minions that cannot be damaged are left out.
+- Prolonged Servitude (Catarina): the first lethal hit leaves the minion at 1 Life and it dies the stat's seconds later,
+  even if healed.
+  A held minion dies with its area and is not saved.
+  The 20% more damage while on low life applies to hits, damage over time and ground effects.
+- Mania (Delirious): each second while affected by Glorious Madness, every nearby enemy gets one stack from each such
+  player (cap 15 per monster, 15 s each; the oldest goes first).
+  The radius is Slayer's "nearby", as the client names none.
+- Cryogenesis (Breachlord): added damage becomes Lightning (Intelligence strictly highest) or Cold (Dexterity strictly
+  highest), in the stat snapshot and in each hit.
+  The weapon's own damage and Elemental Hit's added damage keep their type.
+  Added damage that depends on the target's state and warcry global base damage are not converted yet.
 
 ## Validation and limits
 

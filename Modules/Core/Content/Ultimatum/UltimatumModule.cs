@@ -16,7 +16,7 @@ public sealed partial class UltimatumModule : IModule
     static string PreviewKey(Player p) => $"Ultimatum/Preview/{p.Id}";
     readonly ConditionalWeakTable<InstanceState, Live> runs = new();
     readonly ConditionalWeakTable<Player, View> views = new();
-    bool stopped;
+    volatile bool stopped;
 
     sealed class View
     {
@@ -47,8 +47,10 @@ public sealed partial class UltimatumModule : IModule
         public readonly List<BladeGround> BladeBlood = [.. saved.BladeBlood ?? []];
         public readonly Dictionary<uint, double> Births = saved.Births ?? [];
         public double NextEscalation;
-        public TrialmasterState? Boss = saved.Boss;
-        public long BossTick = System.Diagnostics.Stopwatch.GetTimestamp();
+        TrialmasterFight? fight;
+        public TrialmasterFight Fight => Volatile.Read(ref fight)
+            ?? LazyInitializer.EnsureInitialized(ref fight, () => new TrialmasterFight((X, Y), Level, Snapshot.Boss, this));
+        public TrialmasterState? Boss { get => Fight.Boss; set => Fight.Boss = value; }
         public readonly string Owner = saved.Owner;
         public readonly int X = saved.X, Y = saved.Y;
         public readonly byte Level = saved.Level, Encounter = saved.Encounter;
@@ -69,7 +71,7 @@ public sealed partial class UltimatumModule : IModule
         public uint[] Runes = saved.Runes ?? [];
         public readonly Dictionary<uint, AltarContact> Contacts = [];
         public double NextAuras;
-        public readonly Dictionary<uint, AuraRecipient> EnemyAuras = [];
+        public readonly Dictionary<uint, EnemyAuraRecipient> EnemyAuras = [];
     }
     sealed record Kept(string Owner, int X, int Y, byte Level, byte Encounter, int Total,
         CharacterSaves.SavedItem Preview, UltimatumRun.Snapshot Run, uint[]? Members = null,
@@ -84,35 +86,45 @@ public sealed partial class UltimatumModule : IModule
     public void Load(IModuleContext module)
     {
         UltimatumTables.LoadData();
+        LoadScarabs();
         LoadObjectives();
         string id = module.Manifest.Id;
+        bossPause = $"Ultimatum/Trialmaster/{module.Lifetime.Generation}";
         module.Lifetime.Own(new Cleanup(() =>
         {
             stopped = true;
             foreach (var entry in views) ClearPlayerEffects(entry.Key);
             foreach (var entry in runs)
+            {
                 if (InGame.Keys.FirstOrDefault(p => ReferenceEquals(p.Instance, entry.Key)) is { } peer)
                 {
                     ClearEnemyAuras(peer, entry.Value); ClearTotemEffects(peer, entry.Value); ClearDaemonEffects(peer);
                     ClearMonsterEffects(peer, entry.Value);
-                    foreach (var member in Clients(peer)) _ = ReleasePlayerDebuff(member, bossTetherOwner);
-                    _ = ReleasePause(peer); _ = SetModulePause(peer, BossPause, false);
+                    _ = ReleasePause(peer);
                 }
-                else { entry.Key.World.SetModulePauseHold(PauseOwner, false); entry.Key.World.SetModulePauseHold(BossPause, false); }
+                else entry.Key.World.SetModulePauseHold(PauseOwner, false);
+                StopTrialmaster(entry.Key, entry.Value.Fight);
+            }
+            foreach (var (instance, fight) in standaloneTrialmasters)
+                StopTrialmaster(instance, fight);
+            standaloneTrialmasters.Clear();
             runs.Clear(); views.Clear();
         }));
+        GameEvents.ScriptedMonster.Add(id, StandaloneTrialmasterPlan);
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(StandaloneTrialmasterArea, TickStandaloneTrialmaster));
         GameEvents.AreaPopulated.Add(id, area => Place(module, area));
         GameEvents.PlayerEntered.Add(id, Enter);
         GameEvents.PausedTick.Add(id, async p =>
         {
-            if (Of(p) is { } live && (live.Run.Current == UltimatumRun.Stage.Choosing || live.Boss?.FreezeSeconds > 0)
-                && await live.Gate.WaitAsync(0))
-                try
-                {
-                    if (live.Boss?.FreezeSeconds > 0) await TickFrozenBoss(p, live);
-                    else await TickDecision(p, live);
-                }
-                finally { live.Gate.Release(); }
+            var fight = p.Layout.Id == StandaloneTrialmasterArea ? StandaloneTrialmaster(p) : Of(p)?.Fight;
+            if (fight is null || !(fight.Trial?.Run.Current == UltimatumRun.Stage.Choosing || fight.Boss?.FreezeSeconds > 0)
+                || !await fight.Gate.WaitAsync(0)) return;
+            try
+            {
+                if (fight.Boss?.FreezeSeconds > 0) await TickFrozenBoss(p, fight);
+                else if (fight.Trial is { } live) await TickDecision(p, live);
+            }
+            finally { fight.Gate.Release(); }
         });
         // The first player frame can bind its tick before population has placed the trial.
         GameEvents.AreaTick.Add(id, p => p.Instance.ContentState.ContainsKey(StateKey) || CanPlace(p)
@@ -137,8 +149,9 @@ public sealed partial class UltimatumModule : IModule
         GameEvents.PlayerDied.Add(id, (p, _) => Fail(p, deferIfBusy: true));
         GameEvents.PlayerLeaving.Add(id, async (p, _) =>
         {
-            ClearPlayerEffects(p); await ReleasePlayerDebuff(p, bossTetherOwner);
+            ClearPlayerEffects(p); visibleTimeStopMarkers.Remove(p);
             await ClearGroundRecipient(p); await Fail(p);
+            await LeaveStandaloneTrialmaster(p);
         });
         GameEvents.StateBuilding.Add(id, Describe);
         GameEvents.MapOpening.Add(id, request =>
@@ -180,11 +193,16 @@ public sealed partial class UltimatumModule : IModule
     static IReadOnlyDictionary<uint, int> Stats(Player p) => p.Instance.KeptAreaStats ?? AreaLeagueStats(p);
     static int S(Player p, string id) => Stats(p).GetValueOrDefault(Stat.Of(id));
     static bool FaridunModifiers(Player p) => Stats(p).GetValueOrDefault(Stat.MapUltimatumFaridunSpecialModifiersEnabled) > 0;
+    static bool ReadyClient(Player peer, InstanceState instance) =>
+        peer.HasClient && peer.Connection.PlayerSent && !peer.Closed && !peer.LeavingArea
+        && ReferenceEquals(peer.Instance, instance);
+
     static IEnumerable<Player> Clients(Player p)
     {
-        if (p.HasClient && p.Instance.Player(p.Id) is not null) yield return p;
-        foreach (var peer in p.Instance.PlayersExcept(p.Id))
-            if (peer.HasClient && ReferenceEquals(peer.Instance, p.Instance)) yield return peer;
+        var instance = p.Instance;
+        if (ReadyClient(p, instance) && instance.Player(p.Id) is not null) yield return p;
+        foreach (var peer in instance.PlayersExcept(p.Id))
+            if (ReadyClient(peer, instance)) yield return peer;
     }
     static bool Owner(Player p, Live run) => CharacterName(p) == run.Owner;
     static bool Active(Player p, Live live) => live.Party.Find(CharacterName(p))?.Status == UltimatumParty.Status.Active;
@@ -239,14 +257,35 @@ public sealed partial class UltimatumModule : IModule
         return peer is null ? Task.CompletedTask : SayTrialmaster(peer, UltimatumTables.PickTrialmasterAudio(result, previous), result);
     }
 
-    static bool CanPlace(Player p) => MapDevices.IsMapArea(p.Layout.Hash)
-        && S(p, "map_area_contains_ultimatum") > 0 && S(p, "map_nuke_everything") == 0
-        && S(p, "atlas_keystone_no_extra_content") == 0 && (S(p, "map_disable_leagues") & (1 << 24)) == 0;
+    const int NaturalRollSalt = 0x554c544e;
+
+    /// <summary>Whether the area may hold the trial: forced by its map stats, or a map that rolls random league content
+    /// (no boss arena, vault or unique map), where <see cref="Rolls"/> decides. The tick binds on this, before population.</summary>
+    static bool CanPlace(Player p) => MapDevices.IsMapArea(p.Layout.Hash) && S(p, "map_nuke_everything") == 0
+        && S(p, "atlas_keystone_no_extra_content") == 0 && (S(p, "map_disable_leagues") & (1 << LeagueChances.Ultimatum)) == 0
+        && (S(p, "map_area_contains_ultimatum") > 0 || AllowsRandomLeagueEncounters(p));
+
+    /// <summary>Whether the trial is placed: forced (<c>map_area_contains_ultimatum</c>), or the natural roll. CoreLeagues
+    /// row 24 is one the generator does not roll (+0xa0 set, as Expedition's row 21), so the chance is Expedition's: the
+    /// area's WorldAreaLeagueChances chance (+116; the Ruthless row in a HardMode league), the map's league stats, then
+    /// the row's own stats. The row's disable stat holds unless its chance +% stat is above 0.</summary>
+    static bool Rolls(Player p, int seed)
+    {
+        if (S(p, "map_area_contains_ultimatum") > 0) return true;
+        if (S(p, "map_disable_ultimatum_from_chance") != 0 && S(p, "map_ultimatum_encounter_chance_+%") <= 0) return false;
+        int natural = LeagueChances.Current.ChanceOf(p.Layout.Id, LeagueChances.Ultimatum, LeagueFor(p).HardMode).Chance;
+        int baseChance = S(p, "map_extra_content_has_no_base_chance_to_spawn") > 0 || natural <= 0 ? 0 : natural;
+        long chance = baseChance * Math.Max(0L, 100L + S(p, "map_league_base_chance_+%_final")) / 100
+            + S(p, "map_league_content_additional_chance_%") + S(p, "map_ultimatum_encounter_additional_chance_%");
+        long multiplier = Math.Max(0L, 100L + S(p, "map_ultimatum_encounter_chance_+%"));
+        long percent = Math.Clamp(chance, 0L, 10000L) * Math.Min(multiplier, 10000L) / 100;
+        return percent > 0 && (percent >= 100 || new Random(seed ^ NaturalRollSalt).Next(100) < percent);
+    }
 
     async Task Place(IModuleContext module, AreaPopulated area)
     {
         var p = area.Player;
-        if (stopped || Of(p) is not null || !CanPlace(p)) return;
+        if (stopped || Of(p) is not null || !CanPlace(p) || !Rolls(p, area.Seed)) return;
         var rng = new Random(area.Seed ^ 0x554c5449);
         if (Npcs.Find(UltimatumTables.Trialmaster) is not { Supported: true }
             || UltimatumTables.Monsters.Count == 0 || UltimatumTables.MonsterChoices.Count < 3) return;
@@ -275,7 +314,12 @@ public sealed partial class UltimatumModule : IModule
 
     async Task Enter(Player p)
     {
-        if (Of(p) is not { } live || Npcs.Find(UltimatumTables.Trialmaster) is not { Supported: true } npc) return;
+        if (Of(p) is not { } live)
+        {
+            if (p.Layout.Id == StandaloneTrialmasterArea) await EnterStandaloneTrialmaster(p);
+            return;
+        }
+        if (Npcs.Find(UltimatumTables.Trialmaster) is not { Supported: true } npc) return;
         var view = views.GetValue(p, _ => new());
         // A new scene has a new inventory manager even if restored NPC ids happen to match the previous scene.
         view.Preview = false;
@@ -292,7 +336,9 @@ public sealed partial class UltimatumModule : IModule
         {
             await Pause(p, live);
             await ShowObjectives(p, live);
-            await RestoreTrialmaster(p, live);
+            await RestoreTrialmaster(p, live.Fight);
+            if (live.Fight.Boss is { FreezeSeconds: > 0 } frozen)
+                await PresentTimeStopMarkers(p, frozen.Casts ?? []);
             // Object construction supplies the NPC and altar globals before ClientUltimatum resolves its anchor.
             await PlayerOf(p).Send(InstanceRulesets.Attach(InstanceUltimatum.RulesetRow));
             if (live.Run.Current == UltimatumRun.Stage.Failed) await EndFight(p, live);
@@ -308,7 +354,9 @@ public sealed partial class UltimatumModule : IModule
         await live.Gate.WaitAsync();
         try
         {
-            if (live.Run.Current is UltimatumRun.Stage.Failed or UltimatumRun.Stage.Claimed) return true;
+            if (live.Run.Current == UltimatumRun.Stage.Failed) return true;
+            if (live.Run.Current == UltimatumRun.Stage.Claimed)
+                return !(Descendancies.Find("Trialmaster") is { } chaos && CanUseBloodlineAltar(p, chaos.Index));
             if (live.Run.Current == UltimatumRun.Stage.Waiting)
             {
                 if (!Owner(p, live) || p.PlayerLife == 0) return true;
@@ -486,7 +534,7 @@ public sealed partial class UltimatumModule : IModule
         Keep(p, live);
         foreach (uint id in spawned)
             if (p.Area.Monsters.TryGetValue(id, out var monster)) monster.EntranceGrace = false;
-        await RestoreTrialmaster(p, live);
+        await RestoreTrialmaster(p, live.Fight);
     }
 
     /// <summary>Lethal Rare Monsters' client description adds two modifiers; the ordinary pool owns weights and caps.</summary>
@@ -595,7 +643,7 @@ public sealed partial class UltimatumModule : IModule
                 int activeBefore = live.Party.Active.Count();
                 EnemyAuras(p, live, now);
                 EscalateMonsters(p, live, now);
-                await TickTrialmaster(p, live, now);
+                await TickTrialmaster(p, live.Fight, now);
                 if (p.Paused) { Keep(p, live); return; }
                 live.Run.Objective?.Advance(seconds, Challengers(p, live).Select(peer => peer.Walk.Position(now)));
                 if (live.Run.Objective?.State.Kind == UltimatumObjective.Kind.Defense) await Defend(p, live, now);
@@ -640,8 +688,22 @@ public sealed partial class UltimatumModule : IModule
     async Task Finish(Player p, Live live)
     {
         if (!live.Run.Ready) return;
+        bool defeatedTrialmaster = live.Run.BossRound;
         await RemoveFighters(p, live);
         if (!live.Run.Finish(live.Preview, live.Encounter, FaridunModifiers(p))) return;
+        if (defeatedTrialmaster)
+        {
+            var eligible = p.Frames.Players()
+                .Where(peer => !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Instance, p.Instance))
+                .Concat(Challengers(p, live))
+                .Prepend(p)
+                .Distinct()
+                .ToArray();
+            if (Descendancies.Find("Trialmaster") is { } chaos)
+                RecordBloodlineDefeat(p, chaos.Index, eligible);
+            foreach (var peer in eligible)
+                await SetQuestFlags(peer, ["TrialmasterDefeatedInCombat"]);
+        }
         live.Party.Bank(name => new Random(RewardSeed(live.Run.Seed, name, live.Run.Completed)).Next(100)
             < Math.Clamp(S(p, "map_ultimatum_reward_duplicated_chance_%"), 0, 100));
         BeginDecision(live);
@@ -664,7 +726,7 @@ public sealed partial class UltimatumModule : IModule
         ClearMonsterEffects(p, live);
         ClearTotemEffects(p, live);
         ClearDaemonEffects(p);
-        await ClearTrialmaster(p, live);
+        await ClearTrialmaster(p, live.Fight);
         foreach (var blood in live.BladeBlood) await SendWorldRemoval(p, blood.Art, "Ultimatum blood ground ended");
         live.BladeBlood.Clear(); live.DaemonCasts.Clear();
         var removed = new List<uint>();

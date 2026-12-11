@@ -25,9 +25,10 @@ public static class Hierophant
     /// <summary>"{0}% increased Area of Effect per 50 Unreserved Maximum Mana, up to 100%".</summary>
     public const int ManaPerAreaStep = 50, AreaCap = 100;
 
-    /// <summary>Divine Guidance: the increased damage from the summed <c>maximum_mana_+%</c>, truncated toward zero.</summary>
+    /// <summary>Divine Guidance: converts the sum of additive maximum mana modifiers to increased damage.</summary>
     public static int DamageFromMana(Func<uint, int> get) =>
-        get(ManaModifiersToDamage) == 0 ? 0 : (int)((long)get(Stat.MaximumManaPlusPct) * ManaToDamagePct / 100);
+        get(ManaModifiersToDamage) == 0 ? 0 : (int)(((long)get(Stat.MaximumManaPlusPct)
+            + get(Stat.MaximumLifeManaAndEnergyShieldPlusPct)) * ManaToDamagePct / 100);
 
     /// <summary>Sanctuary of Thought: X% per whole 50 unreserved maximum mana, the product capped at 100.</summary>
     public static int AreaFromMana(int perStep, int unreservedMana) =>
@@ -49,6 +50,7 @@ public static class Hierophant
     public static State Of(Player player) => States.GetValue(player, _ => new());
 
     public static long Revision(Player player) => States.TryGetValue(player, out var state) ? state.Revision : 0;
+    internal static int TotemCount(Player player) => States.TryGetValue(player, out var state) ? state.Totems : 0;
 
     // The passive and item sum (the stat sources cache), without what PlayerStats adds.
     static int Raw(Player player, uint name) => name is var key && player.StatSourcesCache is { } cached

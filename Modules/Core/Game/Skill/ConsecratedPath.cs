@@ -70,9 +70,8 @@ public static partial class Game
         bool Has(uint key) => Skill(key) != 0 || PlayerStat(key) != 0;
         bool profane = Has(Stat.ConsecratedPathAndPurifyingFlameCreateProfaneGroundInsteadOfConsecratedGround)
             || Has(Stat.CreateProfaneGroundInsteadOfConsecratedGround);
-        var kind = FlaskGrounds.Kind.ProfaneGround;
         var ground = profane
-            ? new FlaskGrounds.Ground(kind, at.X, at.Y, groundRadius, now + seconds, QueueGroundArtLocked(player, kind, at, groundRadius))
+            ? CreateOwnProfaneGroundLocked(player, at, groundRadius, now + seconds, stats)
             : CreateOwnConsecratedGroundLocked(player, at, groundRadius, now + seconds, stats);
         player.FlaskGrounds.Add(ground);
         PresentNearby(player);

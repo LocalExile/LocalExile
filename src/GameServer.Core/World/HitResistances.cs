@@ -72,6 +72,9 @@ public static class HitResistances
     public static bool Ignores(DamageType type, in Strike strike, in Mods mods) =>
         (!DamageTypes.IsElemental(type) || mods.CannotPenetrateOrIgnore == 0) && Ignored(type, strike, mods);
 
+    static readonly string[] FinalValueInputs = ["capped", "invert", "penetration"];
+    static readonly string[] EffectivePenInputs = ["base_pen", "crit_pen", "non_crit_pen", "is_crit", "cannot_pen"];
+
     /// <summary>
     /// The resistance one type of the hit mitigates with, resolved for the pass that applies cap-then-pen
     /// (<see cref="DamageModel.Mitigate(DamagePacket, Func{DamageType, DamageModel.ResistanceValue})"/>: the value
@@ -86,9 +89,11 @@ public static class HitResistances
     {
         var effective = Effective(type, target, strike, mods);
         double resistance = DamageModel.Capped(effective.Value, effective.Maximum);
-        if (invertElemental && !strike.OverTime && DamageTypes.IsElemental(type)
-            && !(mods.CannotPenetrateOrIgnore == 0 && Ignored(type, strike, mods))) resistance = -resistance;
-        return resistance - effective.Penetration;
+        bool inverted = invertElemental && !strike.OverTime && DamageTypes.IsElemental(type)
+            && !(mods.CannotPenetrateOrIgnore == 0 && Ignored(type, strike, mods));
+        double code = (inverted ? -resistance : resistance) - effective.Penetration;
+        return !CoreQuantities.HasOverrides ? code
+            : CoreQuantities.OfDouble("hit_resistance_final_value", code, FinalValueInputs, [resistance, inverted ? 1 : 0, effective.Penetration]);
     }
 
     public static DamageModel.ResistanceValue Effective(DamageType type, DamageModel.ResistanceValue target,
@@ -99,7 +104,11 @@ public static class HitResistances
         if (elemental && mods.CannotPenetrateOrIgnore != 0) return target with { Penetration = 0 };
         if (Ignored(type, strike, mods)) return new(0);
         if (!elemental) return target;
-        return target with { Penetration = target.Penetration + StrikePenetration(strike, mods) };
+        int pen = target.Penetration + StrikePenetration(strike, mods);
+        if (CoreQuantities.HasOverrides)
+            pen = (int)Math.Clamp(CoreQuantities.Of("hit_resistance_effective_pen", pen, EffectivePenInputs,
+                [target.Penetration, mods.CriticalPenetration, mods.NonCriticalPenetration, strike.Critical ? 1 : 0, mods.CannotPenetrateOrIgnore]), int.MinValue, int.MaxValue);
+        return target with { Penetration = pen };
     }
 
     /// <summary>What the rules did to one type, for the hit's log line: "fire 40 ignored", "cold 30→20 (pen 10)",

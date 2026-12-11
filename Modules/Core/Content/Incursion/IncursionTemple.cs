@@ -105,24 +105,54 @@ public sealed class IncursionTemple
 
     HashSet<int> FamiliesPresent() => [.. _rooms.Keys.Select(Family).OfType<int>()];
 
+    /// <summary>Maps a <c>temple_3.dgr</c> room slot node to the client's <c>0x142fe7690</c> slot ordinal (0..10),
+    /// ordered by temple row (<c>Y / 30</c>) then <c>X</c> so slots 4 and 5 match the client's door table.</summary>
+    public int ClientSlotIndex(int slotNode)
+    {
+        var ordered = ClientSlots();
+        for (int i = 0; i < ordered.Count; i++)
+            if (ordered[i] == slotNode) return i;
+        return -1;
+    }
+
+    /// <summary>Maps a client <c>0x142fe7690</c> slot ordinal (0..10) back to its <c>temple_3.dgr</c> room slot node.</summary>
+    public int? SlotNodeForClientSlot(int clientSlot)
+    {
+        var ordered = ClientSlots();
+        return clientSlot >= 0 && clientSlot < ordered.Count ? ordered[clientSlot] : null;
+    }
+
+    List<int> ClientSlots() => [.. _graph.Slots.OrderBy(s => (_graph.Nodes[s].Y / 30, _graph.Nodes[s].X))];
+
     /// <summary>
     /// An incursion: any slot below tier 3, its room, its resident architect (unless killed) and one other architect
     /// not in the temple and not killed [external]; two others for a tier-0 slot. Null when the temple is open, no slot or no free
     /// architect is left. A slot already opened can be drawn again: a temple is 12 incursions over 11 slots, and a
     /// room's tiers 2 and 3 come from opening the same slot again.
     /// </summary>
-    public PickedRoom? Pick(int level, Random rng)
+    public PickedRoom? Pick(int level, Random rng) => Pick(level, rng, null);
+
+    /// <summary><see cref="Pick(int, Random)"/> excluding slots already planned in the same area.</summary>
+    public PickedRoom? Pick(int level, Random rng, IReadOnlySet<int>? excludeSlots)
     {
         if (IsOpen) return null;
         // A slot whose resident the server cannot write at this level is not drawn: the run's architects come from the same
         // test (IncursionTables.Usable), so what is picked is what is created.
-        var slots = _graph.Slots.Where(s => Tier(s) < 3 && (Family(s) is not { } f || _killed.Contains(f) || IncursionTables.Usable(f, level))).ToList();
+        var slots = _graph.Slots.Where(s => (excludeSlots is null || !excludeSlots.Contains(s))
+            && Tier(s) < 3 && (Family(s) is not { } f || _killed.Contains(f) || IncursionTables.Usable(f, level))).ToList();
         if (slots.Count == 0) return null;
-        int slot = slots[rng.Next(slots.Count)];
+        return PickForSlot(slots[rng.Next(slots.Count)], level, rng);
+    }
+
+    /// <summary>Draws architects for a specific temple slot node (e.g. a slot already built by <c>IncursionPastPlugin</c>).</summary>
+    public PickedRoom? PickForSlot(int slot, int level, Random rng)
+    {
+        if (IsOpen || !_rooms.ContainsKey(slot) || Tier(slot) >= 3) return null;
+        if (Family(slot) is { } f && !_killed.Contains(f) && !IncursionTables.Usable(f, level)) return null;
         var present = FamiliesPresent();
         var free = IncursionTables.TempleFamilies
-            .Where(f => !present.Contains(f.Key) && !_killed.Contains(f.Key) && f.Value.ContainsKey(1) && IncursionTables.Usable(f.Key, level))
-            .Select(f => f.Key).ToList();
+            .Where(fam => !present.Contains(fam.Key) && !_killed.Contains(fam.Key) && fam.Value.ContainsKey(1) && IncursionTables.Usable(fam.Key, level))
+            .Select(fam => fam.Key).ToList();
         int? resident = Family(slot);
         if (resident is { } r && _killed.Contains(r)) resident = null;
         if (resident is not null)

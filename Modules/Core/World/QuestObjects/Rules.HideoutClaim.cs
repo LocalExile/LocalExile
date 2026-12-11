@@ -51,6 +51,11 @@ static partial class QuestobjectsRules
             var pos = monster.Walk.Position(now);
             if (InsideBounds(pos, bounds)) count++;
         }
+        // The instance's monsters that are placed but not created yet (far from every player, InstanceWorld.HeldBackMonsters):
+        // they are the area's, alive and hostile, standing where they rise. Counting only the created ones cleared a claim
+        // whose whole population was still held back (QuestEngine.QuestChestReady counts both).
+        foreach (var held in HeldBackLocked(player))
+            if (held.Hostile && held.Life > 0 && InsideBounds((held.X, held.Y), bounds)) count++;
         return count;
     }
 
@@ -154,6 +159,10 @@ static partial class QuestobjectsRules
             state.Entered = true;
             if (!ClientHasQuestFlag(player, Quests.HideoutFound))
                 await SetQuestFlags(player, [Quests.HideoutFound]);
+            // Standalone Hideout*_Claim zones inherit scattered packs from their parent spawn area (PackCatalog.For),
+            // and HideoutForest_Claim also spawns its WorldAreas Bosses (Nadia the Soothing and Aidan the Frenzied).
+            // LivingHostilesInBounds counts both live monsters and HeldBackMonsters, and CheckHideoutClaimCleared waits
+            // until PopulateArea has settled before clearing the claim.
             await CheckHideoutClaimCleared(player, state);
         }
         if (state.Cleared)
@@ -183,6 +192,12 @@ static partial class QuestobjectsRules
     static async Task CheckHideoutClaimCleared(Player player, HideoutClaimState state)
     {
         if (state.Cleared) return;
+        // While a connection is placing the instance's packs (PopulateArea → ClaimMonsterHost) the area has no monsters to
+        // count yet: an empty count then says nothing about it, and the claim would be won before any fighting. The test is
+        // ClaimMonsterHost's own (a pass that died or left is not one), so a claim is never held for good; the tick after
+        // the pass settles evaluates it again.
+        if (player.Instance is { World: var world } && !world.Populated && world.Populating is { } placing
+            && !placing.Closed && !placing.LeavingArea && InGame.ContainsKey(placing)) return;
         if (LivingHostilesInBounds(player, state.Bounds) > 0) return;
         lock (state)
         {

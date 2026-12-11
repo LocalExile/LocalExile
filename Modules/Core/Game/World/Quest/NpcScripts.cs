@@ -17,9 +17,13 @@ public static partial class Game
     {
         ["PantheonScreen"] = 0x14,
         ["AtlasPassiveTreeScreen"] = InstanceWaypoints.AtlasUi,
+        ["DescendancyClassSelectorWindow"] = InstanceWaypoints.DescendancySelectUi,
         ["CharacterPassiveTreeScreen"] = InstanceNpcs.PassiveTreeUi,
         ["HideoutSelectionWindow"] = InstanceNpcs.HideoutSelectionUi,
         ["DelveMapScreen"] = 0x1c,
+        // Einhar's "View Bestiary" (NPCTalk 1561, 1573, 1594, 1608, 1862): the Bestiary book; it asks for the beasts itself
+        // (C→S 0x21e, answered by the Bestiary module).
+        ["BestiaryScreen"] = 0x15,
         ["KalguurRecombinatorWindow"] = InstanceVillage.RecombinatorWindowUi,
         ["KalguurRecruitmentWindow"] = InstanceVillage.RecruitmentWindowUi,
         ["KalguurTownMapWindow"] = InstanceVillage.TownMapWindowUi,
@@ -75,7 +79,7 @@ public static partial class Game
     /// <summary>Whether the row does something when its talk ends (or at once without a talk).</summary>
     public static bool EndsWithScript(NpcCatalog.Talk talk) =>
         talk.NextChat is not null || talk.FinishesChat || talk.AreaTransition is not null || talk.OpenScreenRequest is not null
-        || talk.GoToKingsmarch || talk.UnlocksHideout || talk.CreatesHideout
+        || talk.OpenDescendancyScreen is not null || talk.GoToKingsmarch || talk.UnlocksHideout || talk.CreatesHideout
         || talk.RulesetEvents.Count > 0 || talk.MavenDialogs.Count > 0 || talk.ScriptTextAudios.Count > 0 || talk.PlayAnimations.Count > 0;
 
     // The row's world changes, when it is chosen: the NPC's own Transitionable steps on (Dialla withers, NPCTalk 534),
@@ -118,8 +122,8 @@ public static partial class Game
         byte last = NpcTransitionStates(npc.Npc);
         if (npc.State >= last) return;
         npc.State++;
-        await SendWorldRecord(player, npcId, InstanceEntities.TransitionableUpdate(npcId, (byte)component, npc.State),
-            $"0x02bc npc 0x{npcId:x} {npc.Npc.Name} transitions to state {npc.State} ({why})");
+        await Private(player, () => SendWorldRecord(player, npcId, InstanceEntities.TransitionableUpdate(npcId, (byte)component, npc.State),
+            $"0x02bc npc 0x{npcId:x} {npc.Npc.Name} transitions to state {npc.State} ({why})"));
     }
 
     // The NPC type's Transitionable num_states (object-types.json; 2 when the type does not say).
@@ -211,7 +215,7 @@ public static partial class Game
             return true;
         }
         bool closes = talk.FinishesChat || talk.AreaTransition is not null || talk.OpenScreenRequest is not null
-            || talk.GoToKingsmarch || talk.CreatesHideout;
+            || talk.OpenDescendancyScreen is not null || talk.GoToKingsmarch || talk.CreatesHideout;
         bool hasPostActions = talk.UnlocksHideout || talk.RulesetEvents.Count > 0 || talk.MavenDialogs.Count > 0
             || talk.ScriptTextAudios.Count > 0 || talk.PlayAnimations.Count > 0;
         if (!closes && !hasPostActions) return false;
@@ -278,9 +282,41 @@ public static partial class Game
         if (talk.OpenScreenRequest is var (screen, screenArg))
         {
             if (ScriptScreens.TryGetValue(screen, out byte kind))
-                await Send(player, InstanceWaypoints.OpenUi(kind, screenArg),
-                    $"0x007b open {screen} (arg {screenArg}, NPCTalk {talk.Row})");
+            {
+                if (kind == InstanceWaypoints.DescendancySelectUi)
+                {
+                    // The argument is a Descendancy.dat row: a Bloodline one opens only through its altar's unlock.
+                    if (screenArg is > 0 and <= byte.MaxValue && Descendancies.Rows.Any(r => r.Index == screenArg))
+                    {
+                        if (DescendancyCatalog.IsBloodline((byte)screenArg)) await TryOpenBloodlineAltar(player, (byte)screenArg);
+                        else await OpenDescendancySelector(player, (byte)screenArg);
+                    }
+                    else Console.WriteLine($"[gateway] {player.Connection.Remote} NPCTalk {talk.Row}: SendOpenScreen({screen}, {screenArg}) is not a Descendancy.dat row");
+                }
+                else
+                    await Send(player, InstanceWaypoints.OpenUi(kind, screenArg),
+                        $"0x007b open {screen} (arg {screenArg}, NPCTalk {talk.Row})");
+            }
             else Console.WriteLine($"[gateway] {player.Connection.Remote} NPCTalk {talk.Row}: SendOpenScreen({screen}) is not mapped");
+        }
+        if (talk.OpenDescendancyScreen is { Length: > 0 } descId)
+        {
+            if (Descendancies.Find(descId) is { } desc)
+            {
+                if (DescendancyCatalog.IsBloodline(desc.Index))
+                    await TryOpenBloodlineAltar(player, desc.Index);
+                else
+                    await OpenDescendancySelector(player, desc.Index);
+            }
+            else Console.WriteLine($"[gateway] {player.Connection.Remote} NPCTalk {talk.Row}: SendOpenDescendancySelectScreen({descId}) is not in Descendancy.dat");
+        }
+        if (talk.Script.Contains("GoToSanctumEntrance(", StringComparison.OrdinalIgnoreCase)
+            && AreaTransitionCatalog.HashOf(WaypointCatalog.SanctumHub) is { } sanctumHash
+            && player.Layout.Hash != sanctumHash)
+        {
+            await ChangeArea(player, new PendingTransfer(sanctumHash, 0, false, AtSpawn: true) { TransitionType = InstanceTransfer.TransitionWaypoint },
+                $"{npc.Npc.Name}: {talk.Option} (GoToSanctumEntrance)");
+            return true;
         }
         if (talk.AreaTransition is var (area, index, delay))
         {
@@ -351,7 +387,7 @@ public static partial class Game
         lock (player.QuestObjects) objects = [.. player.QuestObjects.Where(o => o.Value.Rule.ObjectType == type).Select(o => (o.Key, o.Value.Info))];
         foreach (var (id, info) in objects)
             if (GameServer.Core.Protocol.Instance.QuestObject.TransitionableIndex(info.Components) is int index and >= 0)
-                await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)index, (byte)info.States),
-                    $"0x02bc quest object 0x{id:x} {type.Split('/')[^1]} Transitionable → {info.States} ({why})");
+                await Private(player, () => SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)index, (byte)info.States),
+                    $"0x02bc quest object 0x{id:x} {type.Split('/')[^1]} Transitionable → {info.States} ({why})"));
     }
 }

@@ -8,6 +8,12 @@ public static partial class Game
         (Stat.MapPlayerHasLevelXVulnerability, "Vulnerability", Stat.YouAreCursedWithVulnerability, 79),
         (Stat.MapPlayerHasLevelXTemporalChains, "TemporalChains", Stat.YouAreCursedWithTemporalChains, 69),
         (Stat.MapPlayerHasLevelXElementalWeakness, "ElementalWeakness", Stat.YouAreCursedWithElementalWeakness, 70),
+        (Stat.MapPlayerHasLevelXEnfeeble, "Enfeeble", Stat.YouAreCursedWithEnfeeble, 76),
+        // The Putrid Cloister and The Twilight Temple (unique map mods) curse the player with these too.
+        (Stat.MapPlayerHasLevelXFlammability, "Flammability", Stat.YouAreCursedWithFlammability, 71),
+        (Stat.MapPlayerHasLevelXFrostbite, "Frostbite", Stat.YouAreCursedWithFrostbite, 72),
+        (Stat.MapPlayerHasLevelXConductivity, "Conductivity", Stat.YouAreCursedWithConductivity, 73),
+        (Stat.MapPlayerHasLevelXDespair, "Despair", Stat.YouAreCursedWithDespair, 1016),
     ];
 
     static readonly ConditionalWeakTable<SkillCatalog, ConcurrentDictionary<(string Effect, int Level), (uint, int)[]>> MapHexRows = new();
@@ -56,7 +62,8 @@ public static partial class Game
                     "Flammability" => Get(Stat.VirtualUnaffectedByFlammability) != 0,
                     "Frostbite" => Get(Stat.VirtualUnaffectedByFrostbite) != 0,
                     "Conductivity" => Get(Stat.VirtualUnaffectedByConductivity) != 0,
-                    "Enfeeble" => Get(Stat.VirtualUnaffectedByEnfeeble) != 0,
+                    "Enfeeble" => Get(Stat.VirtualUnaffectedByEnfeeble) != 0
+                        || Get(Stat.UnaffectedByEnfeebleWhileAffectedByGrace) != 0 && HasAura("Grace"),
                     _ => false,
                 }) continue;
 

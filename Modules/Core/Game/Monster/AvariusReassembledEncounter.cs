@@ -2,7 +2,6 @@ using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Act9To10Encounters;
 using static CampaignBossHelpers;
-using static Game;
 using static Program;
 
 /// <summary>
@@ -19,7 +18,7 @@ using static Program;
 /// (<c>23</c>).</item>
 /// </list>
 /// </summary>
-public static class AvariusReassembledEncounter
+internal sealed class AvariusReassembledEncounter : IEncounter
 {
     public const string Area = "2_10_4";
     public const string AvariusWickerman = "Metadata/Monsters/AvariusCasticus/AvariusCasticusWickerman";       // [5469]
@@ -54,37 +53,41 @@ public static class AvariusReassembledEncounter
     const string PhaseKey = "AvariusWickerman";
     static readonly int[] PhaseThresholds = [66, 33];
 
-    static readonly RuleTable<InstanceState, Fight> Fights = new();
+    // Per-instance fight: the host owns one encounter object for the area instance.
+    readonly EncounterContext context;
+    Fight? fight;
 
-    public static async Task Tick(Player player)
+    public AvariusReassembledEncounter(EncounterContext context) => this.context = context;
+
+    EncounterOutput Output => context.Output;
+    EncounterMath Formulas => context.Formulas;
+    BossCombat Combat => context.Combat;
+    EncounterRng Rng => context.Rng;
+
+    public Task Bind(Player viewer) => Task.CompletedTask;
+
+    public async Task Step(Player runner, double now)
     {
-        if (player.Layout.Id != Area || !CurrentGameWork || !player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Paused)
-            return;
-        if (!Fights.TryGetValue(player.Instance, out var fight))
-        {
-            bool present = player.Area.Monsters.Values.Any(m => m.Variety?.Id == AvariusWickerman);
-            if (!present) return;
-            fight = Fights.GetValue(player.Instance, _ => new Fight(player));
-        }
-        await fight.Gate.WaitAsync();
-        try
-        {
-            if (IsMonsterRunner(player))
-                await fight.Step(player, AreaTime(player));
-        }
-        finally { fight.Gate.Release(); }
+        if (!Current(runner)) return;
+        fight ??= HasBoss(runner) ? new Fight(this, runner) : null;
+        if (fight is null) return;
+        await fight.Step(runner, now);
     }
 
-    public static Task Leaving(Player player) => Task.CompletedTask;
+    public Task Leaving(Player player) => Task.CompletedTask;
 
-    public static IDisposable CleanupOnUnload() => new Cleanup();
-    sealed class Cleanup : IDisposable
+    public void Stop()
     {
-        public void Dispose()
-        {
-            foreach (var pair in Fights) pair.Value.StopAndClear();
-        }
+        fight?.StopAndClear();
+        fight = null;
     }
+
+    static bool Current(Player player) =>
+        player.Layout.Id == Area && Game.CurrentGameWork && player.Connection.PlayerSent
+        && !player.Closed && !player.LeavingArea && !player.Paused;
+
+    static bool HasBoss(Player player) =>
+        player.Area.Monsters.Values.Any(m => m.Variety?.Id == AvariusWickerman);
 
     sealed class BulletHellNova(uint sourceId, SpawnedMonster source, (int X, int Y) origin, double started, double ends)
     {
@@ -102,7 +105,11 @@ public static class AvariusReassembledEncounter
 
     sealed class Fight
     {
-        public readonly SemaphoreSlim Gate = new(1, 1);
+        readonly AvariusReassembledEncounter encounter;
+        EncounterOutput Output => encounter.Output;
+        EncounterMath Formulas => encounter.Formulas;
+        BossCombat Combat => encounter.Combat;
+        EncounterRng Rng => encounter.Rng;
         readonly GameArea area;
         readonly List<TimedEffect> effects = [];
         readonly List<DelayedAttack> attacks = [];
@@ -118,8 +125,9 @@ public static class AvariusReassembledEncounter
         int rotation;
         BulletHellNova? activeNova;
 
-        public Fight(Player owner)
+        public Fight(AvariusReassembledEncounter encounter, Player owner)
         {
+            this.encounter = encounter;
             area = owner.Area;
             var placed = AreaPlacements(owner);
             var spots = placed.Of(CorruptedGuardian);
@@ -136,7 +144,7 @@ public static class AvariusReassembledEncounter
 
         public async Task Step(Player runner, double now)
         {
-            if (stopped || !CurrentGameWork || runner.Paused) return;
+            if (stopped || !Game.CurrentGameWork || runner.Paused) return;
             await ExpireEffects(runner, effects, now);
             await StepDelayedAttacks(runner, now);
 
@@ -220,7 +228,7 @@ public static class AvariusReassembledEncounter
 
             await StepBulletHell(runner, now);
 
-            if (activeNova is not null || now < boss.BusyUntil || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0)
+            if (activeNova is not null || now < boss.BusyUntil || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0)
                 return;
 
             var aim = target.Walk.Position(now);
@@ -314,7 +322,7 @@ public static class AvariusReassembledEncounter
 
             int livingCultists = adds.Count(aid => !activeGuardians.Contains(aid)
                 && runner.Area.Monsters.TryGetValue(aid, out var m) && Alive(m));
-            var rng = AreaRng(runner);
+            var rng = Rng;
             for (int i = 0; i < 2 && livingCultists + i < 5; i++)
             {
                 var cSpot = RingSpot(runner, arenaCenter, rng.NextDouble() * Math.Tau, 22);

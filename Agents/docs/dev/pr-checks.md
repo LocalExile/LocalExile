@@ -28,8 +28,7 @@ that fails names itself and the error.
 
 `.github/workflows/tests.yml` builds the solution and runs the Data, Core and Gateway suites on every pull request, on a
 machine that has only what is in git. A test that needs an extracted game file shows as skipped there
-(`GameFilesFact`, `ClientArchiveFact` in `tests/GameServer.Gateway.Tests/Needs.cs`): 18 of 1076 on 2026-11-17, the
-level generation and some boss rooms, which still need a local run.
+(`GameFilesFact`, `ClientArchiveFact` in `tests/GameServer.Gateway.Tests/Needs.cs`).
 
 ## Protected files
 
@@ -54,7 +53,7 @@ Use the copy on `main`, not the pull request's own.
 |---|---|
 | `BLOCKED` | waits on another pull request, named in a comment |
 | `protected-files` | changes a path in `.github/CODEOWNERS`, so it needs that path's owner (managed automatically by `.github/workflows/pr-hygiene.yml`) |
-| `extra-tests` | maintainer override allowing a pull request to exceed the `<= 2` net new tests cap in `PR hygiene` |
+| `extra-tests` | maintainer override allowing a pull request to add or modify files under `tests/` in `PR hygiene` |
 
 A maintainer who starts on a pull request or an issue assigns themselves; one with no assignee is free.
 
@@ -79,7 +78,9 @@ checking out PR code):
     removal of misplaced content are allowed.
   - Added prose lines in `Agents/status/*.md` stay `<= 120` characters, and touched status or roadmap files cannot
     keep duplicate bullet or table entries introduced by the PR. Separate tables may repeat column headings.
-  - Net added tests (attributes ending in `Fact` or `Theory`) must stay `<= 2` unless a maintainer adds the `extra-tests` label; no test attributes inside `Modules/`.
+  - Contributor PRs cannot add or modify files under `tests/` or add net new test attributes (`Fact`/`Theory`) unless a
+    maintainer adds the `extra-tests` label; no test attributes inside `Modules/`. Contributors may still run tests
+    locally for verification without committing them.
 - **Advisory warnings**
   - The unused-method check flags new method names with no other match in production code. Check the callers before
     removing a method. Published mods and reflection can use methods the search misses.
@@ -89,10 +90,6 @@ checking out PR code):
   `.github/CODEOWNERS`.
 - Authors should resolve failing `PR hygiene` and `Tests` checks before requesting maintainer review rather than relying
   on maintainers to push hygiene fix-up commits.
-
-The Gateway suite checks compiled Game module fields for raw `ConditionalWeakTable` storage, including catalog
-caches. `RuleTableUsageTests` exempts existing fields by exact declaring type and name. Use `RuleTable` or `Store`
-for new state that must clear on unload.
 
 ## Fidelity audit (local)
 

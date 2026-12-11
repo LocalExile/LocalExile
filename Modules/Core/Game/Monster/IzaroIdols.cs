@@ -79,7 +79,13 @@ static class IzaroIdols
                 List<(int X, int Y)> spots;
                 idol.Life = 1;
                 spots = Spots(player);
-                await Send(player, [.. InstanceProtocol.ChannelFinished(id, channelSeq), .. InstanceProtocol.ActionEnded(id), .. InstanceProtocol.ActorAnimation(id, 1, SummonAnimation)], $"idol 0x{id:x} casts {spots.Count} circles");
+                // Each record is its own world record of the idol: only the first id of a concatenated buffer is routed
+                // into the frame, and 0x01ae is not an EntityMessage, so the rest overtook the queued frame records.
+                await SendWorldRecord(player, id, InstanceProtocol.ChannelFinished(id, channelSeq),
+                    $"0x01ae idol 0x{id:x} channel 0x{channelSeq:x4} ended");
+                await SendWorldRecord(player, id, InstanceProtocol.ActionEnded(id), $"0x01ac idol 0x{id:x} action ended");
+                await SendWorldRecord(player, id, InstanceProtocol.ActorAnimation(id, 1, SummonAnimation),
+                    $"0x01d1 idol 0x{id:x} casts {spots.Count} circles");
                 _ = Circles(player, id, idol, burst, element, spots);
                 await AreaDelay(player, IzaroChronos.SitSeconds);
             }
@@ -118,34 +124,38 @@ static class IzaroIdols
         {
             var circles = new List<uint>();
             var orbs = new List<uint>();
-            List<byte> show = [];
+            // One record per object: only the first id of a concatenated buffer is routed into the frame and kept in the
+            // area's records, so every later create, wake and removal bypassed both.
             foreach (var s in spots)
             {
                 uint effect = player.NextObjectId++, orb = player.NextObjectId++;
                 circles.Add(effect);
                 orbs.Add(orb);
-                show.AddRange([.. InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
-                    new EffectObject(s.X, s.Y, IzaroChronos.CircleArt(element)).Blob()), .. InstanceProtocol.EnterWakeZone(effect),
-                    .. InstanceEntities.CreateObject(orb, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
-                    new EffectObject(s.X, s.Y, IzaroChronos.OrbArt(element)).Blob()), .. InstanceProtocol.EnterWakeZone(orb)]);
+                await Send(player, InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                    new EffectObject(s.X, s.Y, IzaroChronos.CircleArt(element)).Blob()), null);
+                await Send(player, InstanceProtocol.EnterWakeZone(effect), null);
+                await Send(player, InstanceEntities.CreateObject(orb, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                    new EffectObject(s.X, s.Y, IzaroChronos.OrbArt(element)).Blob()), null);
+                await Send(player, InstanceProtocol.EnterWakeZone(orb), null);
             }
-            await Send(player, [.. show], null);
             await AreaDelay(player, IzaroChronos.OrbStartSeconds);
             if (Gone()) return;
-            await Send(player, [.. orbs.SelectMany(o => InstanceProtocol.AnimationUpdate(o, 0, IzaroChronos.OrbLoopClip, 1))], null);
+            foreach (uint o in orbs)
+                await Send(player, InstanceProtocol.AnimationUpdate(o, 0, IzaroChronos.OrbLoopClip, 1), null);
             await AreaDelay(player, IzaroChronos.FuseSeconds - IzaroChronos.OrbStartSeconds);
             if (Gone()) return;
             var bursts = new List<uint>();
-            List<byte> burstBytes = [.. circles.SelectMany(InstanceProtocol.RemoveObject),
-                .. orbs.SelectMany(o => InstanceProtocol.AnimationUpdate(o, 0, IzaroChronos.OrbEndClip, 1))];
+            foreach (uint c in circles) await Send(player, InstanceProtocol.RemoveObject(c), null);
+            foreach (uint o in orbs)
+                await Send(player, InstanceProtocol.AnimationUpdate(o, 0, IzaroChronos.OrbEndClip, 1), null);
             foreach (var s in spots)
             {
                 uint effect = player.NextObjectId++;
                 bursts.Add(effect);
-                burstBytes.AddRange([.. InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
-                    new EffectObject(s.X, s.Y, IzaroChronos.BurstArt(element)).Blob()), .. InstanceProtocol.EnterWakeZone(effect)]);
+                await Send(player, InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                    new EffectObject(s.X, s.Y, IzaroChronos.BurstArt(element)).Blob()), null);
+                await Send(player, InstanceProtocol.EnterWakeZone(effect), null);
             }
-            await Send(player, [.. burstBytes], null);
             MonsterHitOutcome? outcome = null;
             await Send(player, [], $"idol 0x{id:x}'s circles burst", atGate: () =>
             {
@@ -159,7 +169,9 @@ static class IzaroIdols
             });
             if (outcome is not null) await PresentMonsterHit(player, id, outcome);
             await AreaDelay(player, IzaroChronos.ExplodeSeconds);
-            if (!Gone()) await Send(player, [.. bursts.Concat(orbs).SelectMany(InstanceProtocol.RemoveObject)], null);
+            if (!Gone())
+                foreach (uint spent in bursts.Concat(orbs))
+                    await Send(player, InstanceProtocol.RemoveObject(spent), null);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
         { if (!player.Closed) Console.WriteLine($"[gateway] {player.Connection.Remote} idol 0x{id:x}'s circles stopped: {ServerLog.Describe(ex)}"); }

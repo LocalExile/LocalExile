@@ -9,12 +9,15 @@ using GameServer.Core.World;
 // on the critical strike chance of every hit against the target, Sap on the damage the sapped monster's hits deal.
 public static partial class Game
 {
+    static readonly string[] AltEffectInputs = ["damage", "threshold", "cap", "base_value", "modifiers"],
+        AltNonHitInputs = ["cap", "without_hit", "modifiers"];
     public enum AlternateKind { Scorch, Brittle, Sap }
 
     /// <summary>One alternate ailment's rules. <paramref name="Base"/>: its effect at a hit equal to the ailment
     /// threshold, <c>Base × (damage / threshold)^0.4</c> floored (PoB CalcOffence: 50 for Scorch, 10 for Brittle, 100/3
-    /// for Sap), up to <paramref name="Cap"/> (ReminderText: up to 30%, +6% and 20%; PoB data.nonDamagingAilment), with
-    /// no minimum. <paramref name="WithoutHit"/>: its effect from a source that is no hit (ReminderTextScorchNonHit: 10%,
+    /// for Sap), up to <paramref name="Cap"/> (ReminderText: up to 30%, +6% and 20%; PoB data.nonDamagingAilment),
+    /// discarding hit values below <see cref="Minimum"/> (2% Scorch, 1% Brittle, 2% Sap). <paramref name="WithoutHit"/>:
+    /// its effect from a source that is no hit (ReminderTextScorchNonHit: 10%,
     /// ReminderTextBrittleNonHit: +2%, ReminderTextSapNonHit: 6%). Brittle's numbers are in hundredths of a percent (PoB
     /// precision 2), the unit of the stat its buff grants. <paramref name="StatName"/> names it in the stats (Brittle is
     /// frostburn), <paramref name="Can"/> in all_damage_can_X. Its buff is BuffDefinitions <paramref name="BuffRow"/>
@@ -25,6 +28,7 @@ public static partial class Game
         int Sign, uint? SelfEffect, uint? Threshold, uint? TakenCan, uint? WhenHit, bool OnPlayer)
     {
         public uint Always { get; init; }
+        public int Minimum { get; init; }
         public uint VirtualEffect { get; } = Stat.Of($"virtual_{StatName}_effect_+%");
         public uint VirtualDuration { get; } = Stat.Of($"virtual_{StatName}_duration_+%");
         public uint Never { get; } = Stat.Of($"never_{StatName}");
@@ -43,17 +47,17 @@ public static partial class Game
         new(AlternateKind.Scorch, "scorch", "scorched", DamageType.Fire, "scorch", Stat.Of("chance_to_scorch_%"),
             Stat.Of("scorch_on_critical_strike"), Stat.Of("chance_to_inflict_scorch_on_enemy_on_block_%"), 50, 30, 10, 1243,
             Player.FixedBuffInstances, -1, Stat.Of("scorch_ailment_effect_on_self_+%"), null, Stat.Of("all_damage_taken_can_scorch"),
-            Stat.Of("chance_to_be_scorched_when_hit_%"), OnPlayer: true) { Always = Stat.VirtualAlwaysInflictScorch },
+            Stat.Of("chance_to_be_scorched_when_hit_%"), OnPlayer: true) { Always = Stat.VirtualAlwaysInflictScorch, Minimum = 2 },
         // frostburn ("Brittle"): enemy_additional_critical_strike_chance_against_self, divided by 100 in its description.
         new(AlternateKind.Brittle, "frostburn", "frostburned", DamageType.Cold, "inflict_brittle", Stat.Of("chance_to_inflict_frostburn_%"),
             Stat.Of("frostburn_on_critical_strike"), Stat.Of("chance_to_inflict_brittle_on_enemy_on_block_%"), 1000, 600, 200, 1244,
             (ushort)(Player.FixedBuffInstances + 1), 1, null, Stat.Of("brittle_ailment_threshold_+%_final"), null, null, OnPlayer: true)
-            { Always = Stat.VirtualAlwaysInflictFrostburn },
+            { Always = Stat.VirtualAlwaysInflictFrostburn, Minimum = 100 },
         // sapped: sapped_damage_+%_final, negative.
         new(AlternateKind.Sap, "sap", "sapped", DamageType.Lightning, "sap", Stat.Of("chance_to_inflict_sapped_%"),
             Stat.Of("sap_on_critical_strike"), Stat.Of("chance_to_inflict_sap_on_enemy_on_block_%"), 100 / 3.0, 20, 6, 1245,
             (ushort)(Player.FixedBuffInstances + 2), -1, null, Stat.Of("sap_ailment_threshold_+%_final"), Stat.Of("all_damage_taken_can_sap"),
-            Stat.Of("chance_to_be_sapped_when_hit_%"), OnPlayer: true) { Always = Stat.VirtualAlwaysInflictSapped },
+            Stat.Of("chance_to_be_sapped_when_hit_%"), OnPlayer: true) { Always = Stat.VirtualAlwaysInflictSapped, Minimum = 2 },
     ];
 
     /// <summary>Their base duration (ReminderText: "for 4 seconds"; PoB duration 4).</summary>
@@ -79,14 +83,21 @@ public static partial class Game
 
     /// <summary>The effect a hit's <paramref name="damage"/> of the ailment gives against <paramref name="threshold"/>,
     /// through the effect <paramref name="modifiers"/>, floored and capped; 0 when it gives none.</summary>
-    public static int AlternateMagnitude(AlternateAilment a, double damage, double threshold, double modifiers) =>
-        damage <= 0 || threshold <= 0 ? 0
+    public static int AlternateMagnitude(AlternateAilment a, double damage, double threshold, double modifiers)
+    {
+        int code = damage <= 0 || threshold <= 0 ? 0
             : (int)Math.Min(a.Cap, Math.Floor(a.Base * Math.Pow(damage / threshold, .4) * Math.Max(0, modifiers)));
+        if (code < a.Minimum) code = 0;
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.OfDouble("alternate_ailment_effect", code, AltEffectInputs, [damage, threshold, a.Cap, a.Base, modifiers]), 0, int.MaxValue);
+    }
 
     // The attacker's increased effect (the panel's virtual_X_effect_+%: the ailment's own, its element's and "Non-Damaging
     // Ailments") and the target's on itself.
     static double AlternateEffectModifier(AlternateAilment a, Func<uint, int> attacker, Func<uint, int> target) =>
-        Math.Max(0, 1 + attacker(a.VirtualEffect) / 100.0) * AlternateEffectOnSelf(a, target);
+        Math.Max(0, 1 + attacker(a.VirtualEffect) / 100.0)
+        * Math.Max(0, 1 + attacker(Stat.VirtualNonDamagingAilmentEffectPlusPctFinal) / 100.0)
+        * AlternateEffectOnSelf(a, target);
 
     static double AlternateEffectOnSelf(AlternateAilment a, Func<uint, int> target) =>
         Math.Max(0, 1 + ((long)target(Stat.NonDamagingAilmentEffectPlusPctOnSelf) + (a.SelfEffect is uint self ? target(self) : 0)
@@ -135,7 +146,7 @@ public static partial class Game
         if (attacker(Stat.KeystoneElementalOverload) != 0) critical = false;
         if (attacker(Stat.KeystoneAilmentCrit) != 0 && !critical) return 0;
         bool tinctured = attack && attacker(Stat.TinctureApplied) != 0;
-        bool all = attacker(Stat.AllDamageCanIgnite) != 0
+        bool all = MonsterElementalAilments.AllDamageCan("ignite", attacker)
             || tinctured && attacker(Stat.AllDamageWithTincturedWeaponsCanIgnite) != 0;
         bool fireCanIgnite = attacker(Stat.UniqueFireDamageShocks) == 0 && attacker(Stat.FireDamageCannotIgnite) == 0
             && attacker(Stat.VirtualFireDamageCannotIgnite) == 0;
@@ -156,7 +167,8 @@ public static partial class Game
             + attacker(Stat.ChanceToIgnitePct) + target(Stat.ChanceToBeIgnitedPct)
             + (attack ? attacker(Stat.AttackIgniteChancePct) : 0)
             + (tinctured ? attacker(Stat.ChanceToIgnitePctWithTincturedWeapons) : 0);
-        return critical || attacker(Stat.AlwaysIgnite) != 0 || RandomRolls.Chance(ActorScale.Saturate(chance), 100, random)
+        bool critInflicts = critical && target(Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments) == 0;
+        return critInflicts || attacker(Stat.AlwaysIgnite) != 0 || RandomRolls.Chance(ActorScale.Saturate(chance), 100, random)
             ? amount : 0;
     }
 
@@ -171,20 +183,23 @@ public static partial class Game
     /// </summary>
     public static List<(AlternateAilment A, RuleAilments.Instance Instance)> AlternateAilmentsOnHit(RuleAilments store,
         DamagePacket damage, bool critical, double threshold, double now, Func<uint, int> attacker, Func<uint, int> target,
-        Random random) => AlternateAilmentsOnHit(store, damage, critical, threshold, now, attacker, target, random, attack: false);
+        Random random, uint source = 0) => AlternateAilmentsOnHit(store, damage, critical, threshold, now, attacker, target, random, attack: false, source: source);
 
     static List<(AlternateAilment A, RuleAilments.Instance Instance)> AlternateAilmentsOnHit(RuleAilments store,
         DamagePacket damage, bool critical, double threshold, double now, Func<uint, int> attacker, Func<uint, int> target,
-        Random random, bool attack)
+        Random random, bool attack, uint source = 0)
     {
         var added = new List<(AlternateAilment, RuleAilments.Instance)>();
         if (threshold <= 0) return added;
-        bool secrets = critical && attacker(SecretsOfSuffering) != 0;
+        bool secrets = critical && attacker(SecretsOfSuffering) != 0
+            && target(Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments) == 0;
         int any = attacker(AnyAlternateChance);
         foreach (var a in AlternateAilments)
         {
             // Per hit (Hot paths): a hit without a source of this ailment stops here, before any other stat is read.
-            bool sure = secrets || attacker(a.Always) != 0 || critical && attacker(a.OnCritical) != 0;
+            bool sure = secrets || attacker(a.Always) != 0
+                || critical && attacker(a.OnCritical) != 0
+                    && target(Stat.CriticalStrikesOnYouDoNotAlwaysInflictElementalAilments) == 0;
             int chance = attacker(a.Chance) + any;
             bool scorch = a.Kind == AlternateKind.Scorch;
             bool replacing = scorch && attacker(Stat.ApplyScorchInsteadOfIgnite) != 0;
@@ -193,7 +208,10 @@ public static partial class Game
             if (sure || chance > 0)
             {
                 double ordinary = AlternateInflicting(a, damage, attacker, critical);
-                if (ordinary > 0 && (sure || RandomRolls.Chance(chance, 100, random))) inflicting = ordinary;
+                if (ordinary > 0 && (sure || RandomRolls.Chance(chance, 100, random))
+                    && !RandomRolls.Chance(ActorScale.Saturate((long)target(a.Avoid)
+                        + target(a.BaseAvoid) + target(Stat.AvoidAllElementalStatusPct)), 100, random))
+                    inflicting = ordinary;
             }
             if (replacing)
             {
@@ -207,7 +225,7 @@ public static partial class Game
             double scaled = threshold * (a.Threshold is uint stat ? Math.Max(0, 1 + target(stat) / 100.0) : 1);
             int magnitude = AlternateMagnitude(a, inflicting * asThough, scaled, AlternateEffectModifier(a, attacker, target));
             bool extraScorch = scorch && attacker(Stat.CanApplyAdditionalScorch) != 0;
-            if (store.Add((int)a.Kind, now, AlternateSeconds(a, attacker), magnitude, extraScorch) is { } instance)
+            if (store.Add((int)a.Kind, now, AlternateSeconds(a, attacker), magnitude, extraScorch, source) is { } instance)
                 added.Add((a, instance));
         }
         return added;
@@ -216,24 +234,24 @@ public static partial class Game
     /// <summary>The Scorch, Brittle and Sap a player's hit inflicts on a monster (<see cref="AlternateAilmentsOnHit"/>),
     /// none during an encounter's grace (SpawnedMonster.EntranceGrace). Under the Monsters lock.</summary>
     public static List<(AlternateAilment A, RuleAilments.Instance Instance)> AlternateAilmentsOnHitLocked(SpawnedMonster m,
-        DamagePacket damage, bool critical, double now, Func<uint, int> attacker, Random random) =>
-        AlternateAilmentsOnHitLocked(m, damage, critical, now, attacker, random, attack: false);
+        DamagePacket damage, bool critical, double now, Func<uint, int> attacker, Random random, uint source = 0) =>
+        AlternateAilmentsOnHitLocked(m, damage, critical, now, attacker, random, attack: false, source: source);
 
     static List<(AlternateAilment A, RuleAilments.Instance Instance)> AlternateAilmentsOnHitLocked(SpawnedMonster m,
-        DamagePacket damage, bool critical, double now, Func<uint, int> attacker, Random random, bool attack) =>
+        DamagePacket damage, bool critical, double now, Func<uint, int> attacker, Random random, bool attack, uint source = 0) =>
         m.EntranceGrace ? [] : AlternateAilmentsOnHit(m.RuleAilments, damage, critical, AilmentThresholdOf(m), now,
-            attacker, name => m.Effects[name], random, attack);
+            attacker, name => m.Effects[name], random, attack, source);
 
     /// <summary>A Scorch, Brittle or Sap from a source that is no hit ("Scorch Enemies when you Block their Damage"):
     /// the ailment's set effect (10%, +2%, 6%) through the effect modifiers, up to its cap, for 4 s.</summary>
     public static RuleAilments.Instance? AlternateAilmentWithoutHit(RuleAilments store, AlternateKind kind, double now,
-        Func<uint, int> attacker, Func<uint, int> target)
+        Func<uint, int> attacker, Func<uint, int> target, uint source = 0)
     {
         var a = AlternateAilmentOf(kind);
         if (CannotInflictAlternate(a, attacker) || AlternateImmune(a, target)) return null;
         int magnitude = (int)Math.Min(a.Cap, Math.Floor(a.WithoutHit * AlternateEffectModifier(a, attacker, target)));
         return store.Add((int)kind, now, AlternateSeconds(a, attacker), magnitude,
-            kind == AlternateKind.Scorch && attacker(Stat.CanApplyAdditionalScorch) != 0);
+            kind == AlternateKind.Scorch && attacker(Stat.CanApplyAdditionalScorch) != 0, source);
     }
 
     /// <summary>The player's "X% chance to Scorch Enemies when you Block their Damage" (and Brittle's, Sap's) on the
@@ -242,7 +260,7 @@ public static partial class Game
     {
         foreach (var a in AlternateAilments)
             if (RandomRolls.Chance(stats(a.OnBlock), 100, Random.Shared) && !m.EntranceGrace
-                && AlternateAilmentWithoutHit(m.RuleAilments, a.Kind, now, stats, name => m.Effects[name]) is not null)
+                && AlternateAilmentWithoutHit(m.RuleAilments, a.Kind, now, stats, name => m.Effects[name], player.Id) is not null)
                 GainHeraldHivePressureLocked(player);
     }
 
@@ -299,7 +317,7 @@ public static partial class Game
         double now, IReadOnlyDictionary<uint, int> stats, PlayerElementalAilments.HitSettings settings, bool critical = false)
     {
         if (blocked || player.Immune || player.Closed || player.LeavingArea || player.PlayerLife == 0 || InGracePeriod(player)
-            || player.PlayerMaxLife == 0) return;
+            || player.Pools.LifeBasedHitThreshold == 0) return;
         int Get(uint key) => stats.GetValueOrDefault(key);
         int critAvoid = critical ? Math.Max(0, Get(Stat.AvoidAilmentsPctFromCrit)) : 0;
         foreach (var a in AlternateAilments)
@@ -309,7 +327,7 @@ public static partial class Game
                 + m.Effects[a.Chance] + (a.WhenHit is uint whenHit ? Get(whenHit) : 0);
             double damage = a.TakenCan is uint can && Get(can) != 0 ? taken.MinTotal : taken[a.Element].Min;
             if (chance <= 0 || damage <= 0 || !RandomRolls.Chance(chance, 100, player.IncomingHitRandom)) continue;
-            int magnitude = AlternateMagnitude(a, damage, player.PlayerMaxLife, AlternateEffectOnSelf(a, Get));
+            int magnitude = AlternateMagnitude(a, damage, player.Pools.LifeBasedHitThreshold, AlternateEffectOnSelf(a, Get));
             AlternateOnPlayerLocked(player, a, magnitude, now, Get, player.IncomingHitRandom, critAvoid);
         }
     }
@@ -341,8 +359,13 @@ public static partial class Game
     {
         if (player.PlayerLife == 0) return;
         foreach (var (a, instance) in added)
-            AlternateOnPlayerLocked(player, a, Math.Min(a.Cap, Math.Floor(instance.Magnitude * AlternateEffectOnSelf(a, playerStats))),
-                now, playerStats, random);
+        {
+            double mods = AlternateEffectOnSelf(a, playerStats);
+            double mag = Math.Min(a.Cap, Math.Floor(instance.Magnitude * mods));
+            if (Quantities.HasOverrides)
+                mag = Math.Clamp(Quantities.OfDouble("alternate_ailment_non_hit_effect", mag, AltNonHitInputs, [a.Cap, instance.Magnitude, mods]), 0, a.Cap);
+            AlternateOnPlayerLocked(player, a, mag, now, playerStats, random);
+        }
     }
 
     static void AddPlayerSapStats(Player player, Dictionary<uint, int> sources)

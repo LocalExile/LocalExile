@@ -6,7 +6,8 @@ public static partial class Game
         int spent, double now, double effectPower, Func<uint, int> character)
     {
         double lifeRecovery = 0;
-        if (local.GetValueOrDefault(Stat.LocalUniqueFlaskInstantlyRecoversPctMaximumLife) is > 0 and var heal)
+        if (local.GetValueOrDefault(Stat.LocalUniqueFlaskInstantlyRecoversPctMaximumLife) is > 0 and var heal
+            && !LifeRecovery.NonLeechBlocked(character))
             lifeRecovery = Math.Floor(player.PlayerMaxLife * (double)heal * effectPower / 100);
         if (local.GetValueOrDefault(Stat.LocalFlaskLoseAllEnduranceChargesAndRecoverPctLifeForEachOnUse) is > 0 and var healPerCharge)
         {
@@ -23,14 +24,7 @@ public static partial class Game
                 Automation(player).Packets.Add(new([], $"player life {life} (flask)", FlaskOutputPool.Life));
             }
         }
-        if (local.GetValueOrDefault(Stat.LocalFlaskGainChargesConsumedAsVaalSoulsOnUse) == 0
-            || player.VaalSoulsRetired || player.VaalPreventionUntil > VaalResourceTime(player)
-            || VaalImmortalCallActive(player, now)
-            || SoulGainPreventedByStats(CharacterPlayerStats(player))) return false;
-        RefreshVaalSouls(player);
-        int gained = 0;
-        while (gained < spent && player.VaalSouls.Gain()) gained++;
-        return gained > 0;
+        return ApplyVaalSoulsOnFlaskUseLocked(player, local, spent, now);
     }
 
     static void AccrueUtilityFlaskDamage(Player player, double now)

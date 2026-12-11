@@ -19,7 +19,15 @@ public static class LabyrinthDay
     public sealed record Day(LabyrinthLayout Layout, IReadOnlyList<string?> Areas);
 
     /// <summary>The day and difficulty selected at the plaza, with the first room's area hash.</summary>
-    public sealed record Entry(uint Seed, int Difficulty, ushort Destination);
+    public sealed record Entry(uint Seed, int Difficulty, ushort Destination)
+    {
+        /// <summary>The select window's option beyond the difficulty (C→S 0x212's high nibble: a LabyrinthBonusItems row,
+        /// 1-based; 0 none), kept with the run for the rules to read back (<see cref="OptionOf"/>).</summary>
+        public int Option { get; init; }
+
+        /// <summary>The level the run's rooms are played at; 0: each area's own WorldAreas level.</summary>
+        public int Level { get; init; }
+    }
 
     public static Entry? EntryFor(uint seed, int difficulty) =>
         For(seed, difficulty).Areas.FirstOrDefault() is { } first && AreaTransitionCatalog.HashOf(first) is ushort hash
@@ -74,6 +82,8 @@ public static class LabyrinthDay
     {
         public readonly uint Seed = seed;
         public readonly int Difficulty = difficulty;
+        public int Option { get; init; }
+        public int Level { get; init; }
         public readonly Dictionary<int, (ulong Instance, uint Seed)> Rooms = [];
         public readonly HashSet<int> Visited = [];
         // Rooms a glyph statue showed without the character having been in them (Reveal).
@@ -90,6 +100,21 @@ public static class LabyrinthDay
     static readonly ConcurrentDictionary<string, Run> Runs = new(StringComparer.Ordinal);
     // Which room of a run an instance is (its area and the seed the run gave it): its generation and 0x1d's node.
     static readonly ConcurrentDictionary<(string Area, uint Seed), LabyrinthNodeKey> RunRooms = new();
+    // The option and level of the run a room's instance belongs to (Entry.Option, Entry.Level), when it has either.
+    static readonly ConcurrentDictionary<(string Area, uint Seed), (int Option, int Level)> RunRoomOptions = new();
+
+    /// <summary>The plaza option (<see cref="Entry.Option"/>) of the run a room's instance belongs to, or 0.</summary>
+    public static int OptionOf(string areaId, uint instanceSeed) =>
+        RunRoomOptions.TryGetValue((areaId, instanceSeed), out var o) ? o.Option : 0;
+
+    /// <summary>The level a room's instance is played at: its run's <see cref="Entry.Level"/>, else 0 (the area's own).</summary>
+    public static int LevelOf(string areaId, uint instanceSeed) =>
+        RunRoomOptions.TryGetValue((areaId, instanceSeed), out var o) ? o.Level : 0;
+
+    /// <summary>The level an area's instance is played at: a Labyrinth run's (<see cref="LevelOf"/>), else the area's
+    /// WorldAreas level.</summary>
+    public static int AreaLevel(string areaId, uint instanceSeed) =>
+        LevelOf(areaId, instanceSeed) is > 0 and var level ? level : ServerLevels.AreaLevel(areaId);
 
     static int IndexOf(Day day, int row) => day.Layout.Nodes.ToList().FindIndex(n => n.Row == row);
 
@@ -106,9 +131,10 @@ public static class LabyrinthDay
         if (fromArea == Plaza && sourceType == Entrance)
         {
             if (entry is null || entry.Destination != destination) return null;
-            run = Runs[character] = new Run(entry.Seed, entry.Difficulty);
+            run = Runs[character] = new Run(entry.Seed, entry.Difficulty) { Option = entry.Option, Level = entry.Level };
             to = 0;
-            Console.WriteLine($"[gateway] {character}: Labyrinth run {run.Number} of day {run.Seed}, difficulty {run.Difficulty}, starts");
+            Console.WriteLine($"[gateway] {character}: Labyrinth run {run.Number} of day {run.Seed}, difficulty {run.Difficulty}"
+                + (run.Option != 0 ? $", option {run.Option}, level {run.Level}" : "") + ", starts");
         }
         else
         {
@@ -127,6 +153,7 @@ public static class LabyrinthDay
             uint seed = (uint)(HashCode.Combine(character, run.Number, to) & 0x7fffffff) | 2;
             run.Rooms[to] = (0, seed);
             RunRooms[(day.Areas[to]!, seed)] = new LabyrinthNodeKey(run.Seed, day.Layout.Nodes[to].Row, run.Difficulty);
+            if (run.Option != 0 || run.Level > 0) RunRoomOptions[(day.Areas[to]!, seed)] = (run.Option, run.Level);
             return new PendingTransfer(destination, 0, true)
             {
                 Seed = seed,

@@ -29,7 +29,7 @@ public sealed class ShrinesModule : IModule
         module.Lifetime.Own(GameEvents.MapOpening.Add(id, ShrineMapAdmission.Check));
         module.Lifetime.Own(GameEvents.Drops.Add(id, ApparitionRewards.Drops));
         module.Lifetime.Own(GameEvents.BuffCancel.Add(id, ShrineManager.CancelBuff));
-        module.Lifetime.Own(GameEvents.PlayerLeaving.Add(id, (player, _) => { ShrineGearEffects.LeaveArea(player); return ShrineManager.LeaveArea(player); }));
+        module.Lifetime.Own(GameEvents.PlayerLeaving.Add(id, (player, _) => { LesserShrines.LeaveArea(player); ShrineGearEffects.LeaveArea(player); return ShrineManager.LeaveArea(player); }));
         // The claimed shrines' buff stats join the character's own sum, so the hit, crit, armour and resistance paths
         // reading it see them; the buff's expiry takes them out again.
         module.Lifetime.Own(GameEvents.PlayerStatSources.Add(id, (player, stats) => ShrineGearEffects.AddStats(player, ShrineManager.AddStats(player, stats))));

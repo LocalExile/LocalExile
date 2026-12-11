@@ -47,6 +47,12 @@ public static class TimelessJewelCatalog
     public static bool IsTimeless(Item item, ItemCatalog items) =>
         items.ByHash(item.TypeHash)?.Id == BaseId;
 
+    /// <summary>A jewel with the Historic limit: a timeless jewel or one of Zorath's Abyss jewels, whose mod is a
+    /// UniqueJewelAlternateTreeAbyss* row.</summary>
+    public static bool IsHistoric(Item item, ItemCatalog items) =>
+        IsTimeless(item, items) || item.Mods.Any(m =>
+            items.Mods.ByHash(m.Hash)?.Id.StartsWith("UniqueJewelAlternateTreeAbyss", StringComparison.Ordinal) == true);
+
     /// <summary>Create a timeless jewel. <paramref name="displayedSeed"/> is what the tooltip or a calculator shows:
     /// Elegant Hubris multiplies its stored 100..8000 seed by 20, the other jewels do not. <paramref name="random"/>
     /// lets a caller (a test) make the seed and the Militant Faith devotion mods deterministic.</summary>

@@ -20,61 +20,102 @@ public static class ForbiddenJewels
 
     static readonly HashSet<string> Excluded = new(StringComparer.Ordinal)
     {
-        "AscendancyChieftan12", "AscendancyTrickster14",
+        "AscendancyChieftan12",
     };
 
     static IReadOnlyDictionary<string, IReadOnlyList<int>> byClass = new Dictionary<string, IReadOnlyList<int>>();
+    static IReadOnlyDictionary<string, IReadOnlyList<int>> uberByClass = new Dictionary<string, IReadOnlyList<int>>();
     static IReadOnlyDictionary<int, int> classRowOf = new Dictionary<int, int>();
 
     /// <summary>Fills this type's game data at startup (the world loader, before the Gateway listens): each class's
     /// eligible notables and each notable's class.</summary>
     public static void LoadGameData()
     {
-        var notables = Load();
-        classRowOf = notables.SelectMany(p => p.Value.Select(g => (Graph: g, Row: Array.FindIndex(Classes,
+        var (normal, uber) = Load();
+        classRowOf = normal.Concat(uber)
+            .SelectMany(p => p.Value.Select(g => (Graph: g, Row: Array.FindIndex(Classes,
                 c => c.Equals(p.Key, StringComparison.OrdinalIgnoreCase)))))
             .GroupBy(x => x.Graph).ToDictionary(g => g.Key, g => g.First().Row);
-        byClass = notables;
+        byClass = normal;
+        uberByClass = uber;
     }
 
     public static bool Is(string uniqueName) => uniqueName is Flame or Flesh;
 
     public static bool IsClass(string name) => Classes.Contains(name, StringComparer.OrdinalIgnoreCase);
 
-    static IReadOnlyDictionary<string, IReadOnlyList<int>> Load()
+    public static bool IsUberVariant(string name, out string? className)
+    {
+        className = null;
+        if (name.Equals("Uber", StringComparison.OrdinalIgnoreCase)) return true;
+        if (name.StartsWith("Uber ", StringComparison.OrdinalIgnoreCase))
+        {
+            string candidate = name["Uber ".Length..].Trim();
+            if (IsClass(candidate))
+            {
+                className = candidate;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static (IReadOnlyDictionary<string, IReadOnlyList<int>> Normal, IReadOnlyDictionary<string, IReadOnlyList<int>> Uber) Load()
     {
         var classOf = new Dictionary<int, string>();
         foreach (var row in ClientTables.TableOrEmpty("Ascendancy"))
             if (row.Text("Id") is { } id && id is not ("Reliquarian" or "Luminary")
                 && row.IntOrNull("Character") is int character && character >= 0 && character < Classes.Length)
                 classOf[row.Index] = Classes[character];
-        var result = Classes.ToDictionary(c => c, _ => new List<int>(), StringComparer.OrdinalIgnoreCase);
+        var activeGraph0 = new HashSet<int>();
+        if (PassiveGraphs.Available)
+            foreach (var row in PassiveGraphs.Nodes(AscendancyCatalog.NormalGraph))
+                if (row.IntOrNull("id") is int nodeId)
+                    activeGraph0.Add(nodeId);
+        var normal = Classes.ToDictionary(c => c, _ => new List<int>(), StringComparer.OrdinalIgnoreCase);
+        var uber = Classes.ToDictionary(c => c, _ => new List<int>(), StringComparer.OrdinalIgnoreCase);
         foreach (var row in ClientTables.TableOrEmpty("PassiveSkills"))
         {
             if (row.IntOrNull("AscendancyKey") is not int ascendancy || !classOf.TryGetValue(ascendancy, out var cls)) continue;
             string id = row.Text("Id") ?? "", name = row.Text("Name") ?? "";
             if (row.Bool("IsAscendancyStartingNode") || Excluded.Contains(id) || name.Length == 0 || name.StartsWith('[')
-                || id.StartsWith("AscendancySpecialEldritch", StringComparison.Ordinal)
                 || id.StartsWith("AscendancyCustom", StringComparison.Ordinal)) continue;
+            if (row.IntOrNull("PassiveSkillGraphId") is not (int graph and > 0)) continue;
+            bool inActiveTree = activeGraph0.Count == 0 || activeGraph0.Contains(graph);
+            bool isUber = id == "AscendancyTrickster14"
+                || (id.StartsWith("AscendancySpecialEldritch", StringComparison.Ordinal) && !inActiveTree);
+            if (isUber)
+            {
+                uber[cls].Add(graph);
+                continue;
+            }
+            if (!inActiveTree) continue;
             bool pick = cls == "Scion"
                 ? row.Bool("IsMultipleChoiceOption") || row.Bool("IsNotable") && !row.Bool("IsMultipleChoice")
                 : row.Bool("IsNotable") && !row.Bool("IsMultipleChoice");
-            if (pick && row.IntOrNull("PassiveSkillGraphId") is int graph and > 0) result[cls].Add(graph);
+            if (pick) normal[cls].Add(graph);
         }
-        return result.ToDictionary(p => p.Key, p => (IReadOnlyList<int>)p.Value, StringComparer.OrdinalIgnoreCase);
+        return (
+            normal.ToDictionary(p => p.Key, p => (IReadOnlyList<int>)p.Value, StringComparer.OrdinalIgnoreCase),
+            uber.ToDictionary(p => p.Key, p => (IReadOnlyList<int>)p.Value, StringComparer.OrdinalIgnoreCase));
     }
 
-    /// <summary>A notable for a new jewel: of <paramref name="className"/> when given, else of a random class (each
-    /// class equally likely, then each of its notables).</summary>
-    public static int? Roll(string? className, Random random)
+    static int? RollFrom(IReadOnlyDictionary<string, IReadOnlyList<int>> notables, string? className, Random random)
     {
-        var notables = byClass;
         var classes = className is not null && notables.ContainsKey(className) ? [className]
             : notables.Where(p => p.Value.Count > 0).Select(p => p.Key).ToArray();
         if (classes.Length == 0) return null;
         var pool = notables[classes[random.Next(classes.Length)]];
         return pool.Count == 0 ? null : pool[random.Next(pool.Count)];
     }
+
+    /// <summary>A notable for a new jewel: of <paramref name="className"/> when given, else of a random class (each
+    /// class equally likely, then each of its notables).</summary>
+    public static int? Roll(string? className, Random random) => RollFrom(byClass, className, random);
+
+    /// <summary>An Uber Eldritch notable for a new jewel (Drop from Uber Eater of Worlds / Uber Searing Exarch):
+    /// of <paramref name="className"/> when given, else of a random class that has Uber notables.</summary>
+    public static int? RollUber(string? className, Random random) => RollFrom(uberByClass, className, random);
 
     /// <summary>The Characters.dat row of the class whose ascendancy holds <paramref name="graph"/>; null for a node no
     /// Forbidden jewel can grant.</summary>
@@ -113,7 +154,10 @@ public static class ForbiddenJewels
         {
             if (catalog.ByHash(mods[i].Hash) is not { } mod || mod.Stats.Count == 0
                 || mod.Stats[0].Id is not (Stat.UniqueJewelGrantsNotableHashPart1 or Stat.UniqueJewelGrantsNotableHashPart2)) continue;
-            if (Roll(className, random) is int graph)
+            int? rolled = className is not null && IsUberVariant(className, out var uberClass)
+                ? RollUber(uberClass, random)
+                : Roll(className, random);
+            if (rolled is int graph)
                 mods[i] = mods[i] with { Values = [graph, .. mods[i].Values.Skip(1)] };
         }
     }

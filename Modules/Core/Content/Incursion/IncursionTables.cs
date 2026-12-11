@@ -84,8 +84,10 @@ public static class IncursionTables
     static IReadOnlyList<Room> _fillers = [];
     static IReadOnlyDictionary<int, IReadOnlyDictionary<int, int>> _families = new Dictionary<int, IReadOnlyDictionary<int, int>>();
     static IReadOnlyList<Bracket> _brackets = [];
+    static Dictionary<ushort, string> _areas = [];
     static int? _rulesetRow;
     static int _leagueRow = -1;
+    static ushort? _pluginId;
 
     /// <summary>Builds the tables (the module's LoadData).</summary>
     public static void LoadGameData()
@@ -113,6 +115,13 @@ public static class IncursionTables
         _leagueRow = ClientTables.TableOrEmpty("CoreLeagues").FirstOrDefault(r => r.TextOrNull("Id") == "Incursion") is { } league ? league.Index : -1;
         _rulesetRow = ClientTables.TableOrEmpty("Rulesets").FirstOrDefault(r => r.TextOrNull("Id") == "IncursionRules") is { } rules
             ? rules.Index : null;
+        _pluginId = ClientTables.TableOrEmpty("TerrainPlugins").FirstOrDefault(r => r.TextOrNull("Id") == "IncursionPastPlugin") is { } plugin
+            && plugin.IntOrNull("__col1") is int code and > 0 and <= ushort.MaxValue ? (ushort)code : null;
+        var areas = new Dictionary<ushort, string>();
+        foreach (var r in ClientTables.TableOrEmpty("WorldAreas"))
+            if (r.IntOrNull("HASH16") is int h and > 0 and <= ushort.MaxValue && r.TextOrNull("Id") is { Length: > 0 } id)
+                areas.TryAdd((ushort)h, id);
+        _areas = areas;
         _packs = LoadPacks();
         IncursionRoom.LoadGameData(_rooms.Select(r => r.PastArm));
         IncursionTemple.LoadGameData();
@@ -197,6 +206,10 @@ public static class IncursionTables
     /// <summary>A room's IncursionRooms HASH16, 0 for a row out of range.</summary>
     public static ushort RoomHash16(int room) => room >= 0 && room < _rooms.Count ? (ushort)_rooms[room].Hash16 : (ushort)0;
 
+    /// <summary>The IncursionRooms row with <paramref name="hash16"/> that has a past room file, or null.</summary>
+    public static Room? RoomByHash16(ushort hash16) =>
+        hash16 == 0 ? null : _rooms.FirstOrDefault(r => r.Hash16 == hash16 && r.PastArm.Length > 0);
+
     /// <summary>The closed-door spots of a past room, by direction: the offset from the room centre and the rotation
     /// [capture 107/107].</summary>
     public static readonly IReadOnlyDictionary<string, ((int X, int Y) Offset, float Rotation)> DoorSpots =
@@ -234,4 +247,10 @@ public static class IncursionTables
 
     /// <summary>The Rulesets row <c>IncursionRules</c>, null when the table has none.</summary>
     public static byte? RulesetRow => _rulesetRow is int row && row is >= 0 and <= byte.MaxValue ? (byte)row : null;
+
+    /// <summary>The TerrainPlugins <c>__col1</c> id of <c>IncursionPastPlugin</c> (32669 = <c>0x7f9d</c>), null without the table.</summary>
+    public static ushort? PluginId => _pluginId;
+
+    /// <summary>The WorldAreas Id of <paramref name="areaHash"/>, or null.</summary>
+    public static string? AreaId(ushort areaHash) => _areas.GetValueOrDefault(areaHash);
 }

@@ -11,7 +11,8 @@ public static partial class Game
         if (flesh is null) return 1;
         int area = stat?.Invoke(Stat.FleshAndStoneAreaOfEffectPlusPct) ?? PlayerStat(player, Stat.FleshAndStoneAreaOfEffectPlusPct);
         double radius = FleshAndStoneRadius(player, flesh, area);
-        double reduction = AuraCatalog.FleshAndStoneDamageReduction(flesh, 0, SkillsFor(player), Stats);
+        int effect = stat?.Invoke(Stat.BuffEffectOnSelfPlusPct) ?? PlayerStat(player, Stat.BuffEffectOnSelfPlusPct);
+        double reduction = AuraCatalog.FleshAndStoneDamageReduction(flesh, effect, SkillsFor(player), Stats);
         return Math.Max(0, 1 + reduction * AuraCatalog.DistanceEffect(
             Dist(source.Walk.Position(now), player.Walk.Position(now)), radius) / 100.0);
     }

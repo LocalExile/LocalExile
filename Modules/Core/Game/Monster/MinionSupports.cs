@@ -37,7 +37,8 @@ public static partial class Game
     {
         // Monster GrantedEffects (e.g. monster_projectile_spell) omit player-gem ActiveSkillType.Multicastable (21),
         // while Raise Spectre already passes SupportSpellEcho stats when linked; still honour Excluded skill types.
-        if (!MinionSupportRules.TryGetValue("SupportSpellEcho", out var rule) || Supports.Of(effect) is not { } info) return 0;
+        if (AscendedSentinelTrigger(effect) || !MinionSupportRules.TryGetValue("SupportSpellEcho", out var rule)
+            || Supports.Of(effect) is not { } info) return 0;
         if (GemSupports.Matches(rule.Excluded, info.Types.ToHashSet(), false)) return 0;
         return SpellRepeats(player, effect, own);
     }
@@ -93,17 +94,20 @@ public static partial class Game
             action.UseAilmentMore = action.UseDamageMore == 1 ? 1
                 : Math.Max(0, 1 + Own(Stat.SupportRuthlessBlowAilmentDamageFromMeleeHitsPlusPctFinal) / 100d);
         }
-        double more = action.RepeatIndex == 0 ? 1 : Math.Max(0, 1 + Own(action.RepeatIndex switch
-        {
-            1 => Stat.MultistrikeDamagePlusPctFinalOnFirstRepeat,
-            2 => Stat.MultistrikeDamagePlusPctFinalOnSecondRepeat,
-            _ => Stat.MultistrikeDamagePlusPctFinalOnThirdRepeat
-        }) / 100d);
+        double more = MinionRepeatDamageMore(action.RepeatIndex, Own);
         IReadOnlyDictionary<uint, int> stats = original.Stats;
         if (action.UseDamageMore != 1 && Stat.SupportRuthlessBigHitStunBaseDurationOverrideMs is var stun)
             stats = new Dictionary<uint, int>(stats) { [stun] = Own(Stat.SupportRuthlessBigHitStunBaseDurationOverrideMs) };
         return MinionDamageScale(original, action.UseDamageMore * more, action.UseAilmentMore * more, stats);
     }
+
+    static double MinionRepeatDamageMore(int index, Func<uint, int> own) => index == 0 ? 1
+        : Math.Max(0, 1 + own(index switch
+        {
+            1 => Stat.MultistrikeDamagePlusPctFinalOnFirstRepeat,
+            2 => Stat.MultistrikeDamagePlusPctFinalOnSecondRepeat,
+            _ => Stat.MultistrikeDamagePlusPctFinalOnThirdRepeat
+        }) / 100d);
 
     static bool RepeatMinionActionLocked(Player player, GolemState.Golem fighter, double now)
     {

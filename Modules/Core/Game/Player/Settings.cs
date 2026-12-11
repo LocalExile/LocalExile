@@ -31,7 +31,11 @@ public static partial class Game
     // S→C 0x55 flags (11-skills.md §8): standard = bit2 (Resurrect at Checkpoint) + bit3 (Resurrect in Town); hardcore =
     // bit0 (a single Exit button, "Exit to the character selection screen", which sends C→S 0x153). Before the character
     // has a town (The Twilight Strand) only bit2, as in the real game.
-    public static byte DeathScreenFlags(Player player) => ForceHardcore || player.Character.Hardcore ? (byte)0x01 : player.Character.LastTown == 0 ? (byte)0x04 : (byte)0x0c;
+    public static byte DeathScreenFlags(Player player) =>
+        ForceHardcore || player.Character.Hardcore ? (byte)0x01
+        : LabyrinthDay.DifficultyOf(player.Layout.Id) is not null || GameEvents.IsCheckpointResurrectBlocked(player) ? (byte)0x08
+        : player.Character.LastTown == 0 ? (byte)0x04
+        : (byte)0x0c;
     // PoB's "recently": the last 4 seconds.
     public const double RecentlySeconds = 4;
     // The Positioned size (object_size − 1) of area transitions and waypoints (AreaTransition.ot, Waypoint.ot

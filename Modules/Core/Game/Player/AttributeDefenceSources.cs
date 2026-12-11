@@ -15,6 +15,7 @@ public static class AttributeDefenceSources
         (Stat.MaximumEnergyShieldPlusPer5Strength, Stat.BaseMaximumEnergyShield, 5),
         // The Armour Mastery's "+1 Armour per 2 Strength", a flat rating.
         (Stat.XToArmourPer2Strength, Stat.BasePhysicalDamageReductionRating, 2),
+        (Stat.MaximumEnergyShieldPlusPer5Strength, Stat.BaseMaximumEnergyShield, 5),
     ];
 
     public static bool IsInput(uint name) =>

@@ -53,7 +53,7 @@ public sealed partial class Character
     /// this session, when the fullest preset counts as active.</summary>
     public int AtlasPreset = -1;
     /// <summary>The cluster jewel nodes allocated in the tree's expansion cells: the client's own small ids, sent with
-    /// the expansion flag (C->S 0x34/0x36) and carried in 0x33's second list. Empty until a cluster jewel is socketed.
+    /// the expansion flag (C->S 0x34/0x36) and carried in 0x33's third list. Empty until a cluster jewel is socketed.
     /// </summary>
     public HashSet<ushort> ClusterPassives = [];
     public AscendancyProgress MainAscendancy = new();
@@ -62,6 +62,8 @@ public sealed partial class Character
     public byte DescendancyRow;
     // The descendancy layer's allocated nodes (PassiveSkills rows with that DescendancyKey); sent in 0x33 with the rest.
     public HashSet<ushort> DescendancyNodes = [];
+    // The Descendancy.dat rows (3.29 Bloodlines / Wildwood) this character has unlocked at their altars.
+    public HashSet<byte> UnlockedDescendancies = [];
     // The Descendancy row the server last offered with 0x7b kind 0x4c, and the area it offered it in. C->S 0x3a is
     // accepted only for that row in that area, so a client cannot pick a row the server did not present.
     public byte OfferedDescendancyRow;
@@ -81,6 +83,8 @@ public sealed partial class Character
     // Refund points (0x33's first u16; Orbs of Regret), saved with the character; /add_refund_points grants them for now.
     public ushort RefundPoints;
     // The monster varieties that died in this instance, for NPCs a death frees (Quests.NpcRule.FreedBy); under QuestNpcs' lock.
+    // The varieties whose death freed one are saved with the character (CharacterSaves.AddKilledVarieties) and read back at
+    // login, so a freed NPC stays freed after a relog.
     public readonly HashSet<string> KilledVarieties = new(StringComparer.Ordinal);
     /// <summary>The character's quest flags (QuestFlags.dat Ids), saved in data/saves/.</summary>
     public HashSet<string> QuestFlags = [];

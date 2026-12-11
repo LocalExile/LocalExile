@@ -105,7 +105,7 @@ static partial class Sirus
         readonly List<Patch> patches = [];
         readonly List<Quad> quads = [];
         readonly HashSet<(int, Player, uint)> struck = [];
-        readonly Dictionary<(Player, uint), ArenaHazards.GroundCarry> carry = [];
+        readonly Dictionary<(Player, uint), (ArenaHazards.GroundCarry Shielded, double BypassingChaos)> carry = [];
         int group, special, apparitionRotation;
         /// <summary>`Sirus_Trace=1` logs every decision and every gate that holds (the splitter lives here, in the
         /// server, not in the client: the client only plays the action it is sent).</summary>

@@ -3,7 +3,7 @@ public static class OwnedCountItemStats
 {
     public const string Totems = "Item.ActiveTotems", Skeletons = "Item.ActiveSkeletons",
         RagingSpirits = "Item.ActiveRagingSpirits", Zombies = "Item.ActiveZombies", Spectres = "Item.ActiveSpectres",
-        TrapsAndMines = "Item.ActiveTrapsAndMines";
+        Phantasms = "Item.ActivePhantasms", TrapsAndMines = "Item.ActiveTrapsAndMines";
     public static readonly (uint Input, string Count, uint[] Outputs)[] Rules =
     [
         (Stat.XArmourPerActiveTotem, Totems, [Stat.BasePhysicalDamageReductionRating]),
@@ -15,6 +15,8 @@ public static class OwnedCountItemStats
         (Stat.ManaRegenerationRatePlusPctPerRaisedSpectre, Spectres, [Stat.ManaRegenerationRatePlusPct]),
         (Stat.SpellDamagePlusPctPerSummonedSkeleton, Skeletons, [Stat.SpellDamagePlusPct]),
         (Stat.AttackDamagePlusPctPerRaisedZombie, Zombies, [Stat.AttackDamagePlusPct]),
+        (Stat.GlobalDefencesPlusPctPerRaisedSpectre, Spectres, [Stat.GlobalDefencesPlusPct]),
+        (Stat.MovementSpeedPlusPctPerSummonedPhantasm, Phantasms, [Stat.BaseMovementVelocityPlusPct]),
     ];
 
     public static bool IsCoefficient(uint stat) => Rules.Any(r => r.Input == stat);
@@ -33,7 +35,7 @@ public static class OwnedCountItemStats
             string? key = minion.Kind switch
             {
                 "Skeleton" => Skeletons, "RagingSpirit" => RagingSpirits, "Zombie" => Zombies, "Spectre" => Spectres,
-                _ => null,
+                "Phantasm" => Phantasms, _ => null,
             };
             if (key is not null) measured[key]++;
         }

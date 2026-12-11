@@ -58,7 +58,7 @@ public static class DeepwaterDucats
 
     static readonly HashSet<string> AmuletTagOnly = ["amulet"];
 
-    // All 25 single-attribute (Str, Dex, Int) mod triplets in 3.29.3 Mods.dat, matched 1-to-1 by tier and group.
+    // Single-attribute (Str, Dex, Int) mod triplets in 3.29.3 Mods.dat, matched 1-to-1 by tier and group.
     static readonly (string Str, string Dex, string Int)[] GenteelTriplets =
     [
         // Flat Equipment (Domain 1, gen 2)
@@ -77,12 +77,15 @@ public static class DeepwaterDucats
         // % Attribute Conqueror Body/Amulet (Domain 1, gen 2)
         ("PercentageStrengthBodyInfluence1", "PercentageDexterityBodyInfluence1", "PercentageIntelligenceBodyInfluence1"),
         ("PercentageStrengthBodyInfluence2_", "PercentageDexterityBodyInfluence2", "PercentageIntelligenceBodyInfluence2___"),
+        ("PercentageStrengthBodyInfluenceMaven_", "PercentageDexterityBodyInfluenceMaven_", "PercentageIntelligenceBodyInfluenceMaven"),
         // % Attribute Hunter (Domain 1, gen 2)
         ("PercentageStrengthInfluence1", "PercentageDexterityInfluence1_", "PercentageIntelligenceInfluence1_"),
         ("PercentageStrengthInfluence2_", "PercentageDexterityInfluence2", "PercentageIntelligenceInfluence2"),
+        ("PercentageStrengthInfluenceMaven_", "PercentageDexterityInfluenceMaven", "PercentageIntelligenceInfluenceMaven_"),
         // % Attribute Elder/Shaper (Domain 1, gen 2)
         ("PercentageStrengthUber1_", "PercentageDexterityUber1", "PercentageIntelligenceUber1"),
         ("PercentageStrengthUber2__", "PercentageDexterityUber2", "PercentageIntelligenceUber2"),
+        ("PercentageStrengthUberMaven__", "PercentageDexterityUberMaven", "PercentageIntelligenceUberMaven__"),
         // Cluster Jewel Large/Medium (Domain 21, gen 2)
         ("AfflictionJewelSmallPassivesGrantStr", "AfflictionJewelSmallPassivesGrantDex_", "AfflictionJewelSmallPassivesGrantInt_"),
         ("AfflictionJewelSmallPassivesGrantStr2_", "AfflictionJewelSmallPassivesGrantDex2", "AfflictionJewelSmallPassivesGrantInt2_"),
@@ -189,7 +192,7 @@ public static class DeepwaterDucats
     {
         if (ducatHash == ChangelingHash) return ApplyChangeling(catalog, random);
         if (target is null || targetType is null) return null;
-        if (target.Corrupted || target.Mirrored || target.Vestigial || !target.Components.Contains("Mods") || targetType.Unmodifiable)
+        if (ItemModStats.IsLockedByCorruption(target, catalog.Mods) || target.Mirrored || target.Vestigial || !target.Components.Contains("Mods") || targetType.Unmodifiable)
             return null;
 
         if (ducatHash == BrinehookHash) return ApplyBrinehook(catalog, rolls, target, targetType, random);
@@ -206,10 +209,11 @@ public static class DeepwaterDucats
 
     /// <summary>Tzamoto's Ducat (#5445): requires Intangibility &gt; 0. 50% clears Intangibility (returns 1 copy),
     /// 50% destroys the item (returns null with <paramref name="destroyed"/> = true).</summary>
-    public static Item? ApplyTzamoto(Item target, Random random, out bool destroyed)
+    public static Item? ApplyTzamoto(Item target, Random random, out bool destroyed, ModCatalog? mods = null)
     {
         destroyed = false;
-        if (target.Corrupted || target.Mirrored || target.Vestigial || target.Intangibility == 0) return null;
+        bool lockedByCorruption = mods is null ? target.Corrupted : ItemModStats.IsLockedByCorruption(target, mods);
+        if (lockedByCorruption || target.Mirrored || target.Vestigial || target.Intangibility == 0) return null;
         if (random.Next(2) == 0)
             return ItemRolls.ClearForesee(target) with { Intangibility = 0 };
         destroyed = true;

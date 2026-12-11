@@ -1,6 +1,5 @@
 using GameServer.Core.Chat;
 using GameServer.Core.Protocol.Instance;
-using GameServer.Core.World;
 using static Program;
 
 namespace GameServer.Modules.Social;
@@ -14,6 +13,11 @@ public static class PartyRoster
     public const int Capacity = 6;
     const int MaxDescriptionLength = 120;
     static readonly TimeSpan TransferGrace = TimeSpan.FromSeconds(60);
+    // How often a deferred cleanup looks for the character coming back on its next connection.
+    static readonly TimeSpan TransferPoll = TimeSpan.FromSeconds(5);
+    // How long an arrival can still come after Auth accepted the move (capped so a client that crashes mid-load does
+    // not linger in the party as a multi-minute ghost).
+    static readonly TimeSpan TransferFlight = TimeSpan.FromSeconds(60);
     // BCL-only values survive a collectible Social reload without retaining the old module's types.
     static T Keep<T>(string name, Func<T> create) where T : class
     {
@@ -32,6 +36,11 @@ public static class PartyRoster
         Keep("Invites", () => new Dictionary<(uint, string), (Player, Player)>());
     static readonly Dictionary<uint, HashSet<Player>> Removed = Keep("Removed", () => new Dictionary<uint, HashSet<Player>>());
     static readonly Dictionary<uint, string> PublicDescriptions = Keep("PublicDescriptions", () => new Dictionary<uint, string>());
+    // The party's item allocation mode and level scaling (C→S 0x99 from its leader), and what each player last asked for:
+    // a new party starts with its leader's preference. BCL-only types, so they survive a Social reload.
+    static readonly Dictionary<uint, (byte Mode, byte Scaling)> Options = Keep("Options", () => new Dictionary<uint, (byte, byte)>());
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, byte[]> Preferences =
+        Keep("Preferences", () => new System.Runtime.CompilerServices.ConditionalWeakTable<Player, byte[]>());
     static uint nextId = 0x100;
 
     static bool Same(Player a, Player b) => ReferenceEquals(a, b)
@@ -61,11 +70,54 @@ public static class PartyRoster
         Humans.Remove(id);
         Companions.Remove(id);
         PublicDescriptions.Remove(id);
+        Options.Remove(id);
         foreach (var key in Invites.Keys.Where(k => k.Party == id).ToArray())
         {
             Forget(id, Invites[key].To);
             Invites.Remove(key);
         }
+    }
+
+    /// <summary>The party's allocation mode and level scaling (call under <see cref="Gate"/>).</summary>
+    static (byte Mode, byte Scaling) OptionsOf(uint party)
+    {
+        if (Options.TryGetValue(party, out var set)) return set;
+        var leader = Humans.GetValueOrDefault(party)?.FirstOrDefault();
+        var derived = leader is not null && Preferences.TryGetValue(leader, out var asked) ? (asked[0], asked[1]) : ((byte)0, (byte)0);
+        // Pinned on first use, so a later Promote cannot change the party's mode without a 0x99 from its leader.
+        if (leader is not null) Options[party] = derived;
+        return derived;
+    }
+
+    /// <summary>C→S 0x0099: the player's loot allocation mode and level scaling. As the party's leader (bit 7) it changes the
+    /// party now, and every member hears it (0xa9); otherwise it is only the preference for a party the player will lead.
+    /// Ruthless is always free for all: a mode other than 0 is refused with BackendErrors 590.</summary>
+    public static async Task SetPartyOptions(Player player, bool leader, byte mode, byte scaling)
+    {
+        if (mode > 2) mode = 1; // the client shows anything above 2 as Short
+        if (scaling > 1) scaling = 1;
+        if (LeagueFor(player).HardMode && mode != 0)
+        {
+            // The client sends its stored mode on every area entry; only a leader's change in a party is refused out loud.
+            if (leader && PartyOf(player) != 0)
+            {
+                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0099 allocation mode {mode} refused: Ruthless is free for all");
+                await Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
+                    InstanceProtocol.BackendErrorId.LootAllocationOptionDisabledInHardMode));
+            }
+            mode = 0;
+        }
+        Preferences.AddOrUpdate(player, [mode, scaling]);
+        if (!leader) return;
+        uint party;
+        lock (Gate)
+        {
+            party = Find(player);
+            if (party == 0 || !IsLeader(player, party) || OptionsOf(party) == (mode, scaling)) return;
+            Options[party] = (mode, scaling);
+        }
+        Console.WriteLine($"[gateway] <= 0x0099 {CharacterName(player)} sets party 0x{party:x} allocation mode {mode}, level scaling {scaling}");
+        await Publish(party);
     }
 
     public static uint PartyOf(Player c) { lock (Gate) return Find(c); }
@@ -151,7 +203,7 @@ public static class PartyRoster
     // sent again as it was, it reached the client as noise and ended its stream ("Unable to deserialise packet").
     static Task Send(Player c, byte[] packet) => !c.Closed && c.Connection.Outbox is { } send
         ? send(packet, null) : Task.CompletedTask;
-    static byte LevelOf(Player c) => (byte)Math.Clamp(Progression.LevelFor(c.Character.Experience, CharacterStats.LevelStarts), 1, 100);
+    static byte LevelOf(Player c) => (byte)Math.Clamp(GameServer.Core.World.Progression.LevelFor(c.Character.Experience, CharacterStats.LevelStarts), 1, 100);
 
     // The third field is the player's own area as a WorldAreas HASH16 (0xa7 +0xa8), not their level: the party panel's row
     // resolves it for the member's area name and offers the travel button only for an area, so a level shows
@@ -179,7 +231,7 @@ public static class PartyRoster
                 }
                 if (minLevel == byte.MaxValue) { minLevel = 1; maxLevel = 1; }
                 candidates.Add((members[0].Character.Account,
-                    new InstanceSocial.PublicPartyEntry(partyId, description, (byte)Math.Clamp(Count(partyId), 1, Capacity), minLevel, maxLevel)));
+                    new InstanceSocial.PublicPartyEntry(partyId, description, (byte)Math.Clamp(Count(partyId), 1, Capacity), minLevel, maxLevel, FlagsA: OptionsOf(partyId).Mode)));
             }
         }
         // Check ignore lists outside Gate: cache misses read AccountStash/SQLite.
@@ -256,15 +308,17 @@ public static class PartyRoster
             Player[] removed, humans;
             (string Account, string Character, byte[] Known)[] guests;
             string? description;
+            (byte Mode, byte Scaling) options;
             lock (Gate)
             {
+                options = OptionsOf(party);
                 removed = Removed.Remove(party, out var pending) ? [.. pending] : [];
                 humans = Humans.TryGetValue(party, out var list) ? [.. list] : [];
                 guests = Companions.TryGetValue(party, out var extra) ? [.. extra] : [];
                 description = PublicDescriptions.GetValueOrDefault(party);
             }
             foreach (var c in removed)
-                await Deliver(c, async () => { await Send(c, InstanceSocial.PartyRemove(party)); await SetPartySize(c, 1); });
+                await Deliver(c, async () => { await Send(c, InstanceSocial.PartyRemove(party)); if (c.PartyId == party) { await SetPartySize(c, 1); c.PartyId = 0; c.PartyAllocationMode = 0; } });
             if (humans.Length == 0) return;
             var leader = humans[0];
             string title = description ?? CharacterName(leader);
@@ -278,9 +332,11 @@ public static class PartyRoster
                 {
                     foreach (var human in humans) await Send(to, Known(human));
                     foreach (var guest in guests) await Send(to, [.. guest.Known]);
+                    to.PartyId = party;
+                    to.PartyAllocationMode = options.Mode;
                     await SetPartySize(to, entries.Length);
                     await Send(to, InstanceSocial.PartyInfo(party, title, leader.Character.Account ?? CharacterName(leader),
-                        ownIndex, 0, 0, 0, entries));
+                        ownIndex, options.Mode, options.Scaling, 0, entries));
                 });
             }
         }
@@ -425,14 +481,21 @@ public static class PartyRoster
     }
 
     /// <summary>Cleans up party membership and pending invitations when a human player actually disconnects.
-    /// Area transfers defer cleanup by <see cref="TransferGrace"/> so clients that close mid-transfer are still evicted
-    /// if they never rebind via <see cref="Rebind"/>.</summary>
+    /// An area change defers cleanup (<see cref="DisconnectIfNotRebound"/>) so a member that comes back on its next
+    /// connection keeps its place via <see cref="Rebind"/>, and one that never does is still evicted.</summary>
     public static async Task DisconnectHuman(Player c, string why)
     {
-        if (why != "disconnected") return;
+        // An area change runs the leaving event once, with the area change's own reason (ChangeArea): its connection's
+        // end does not run it a second time.
+        if (why != "disconnected" && why != "left the area") return;
         if (c.LeavingArea || c.PendingTransfer is not null)
         {
-            _ = DisconnectIfNotRebound(c);
+            bool hasPartyOrInvite;
+            lock (Gate)
+                hasPartyOrInvite = Find(c) != 0 || Invites.Values.Any(inv => Same(inv.From, c) || Same(inv.To, c));
+            if (!hasPartyOrInvite) return;
+            if (ExecutionContext.IsFlowSuppressed()) _ = DisconnectIfNotRebound(c);
+            else using (ExecutionContext.SuppressFlow()) _ = DisconnectIfNotRebound(c);
             return;
         }
         await RemoveDisconnectedHuman(c);
@@ -442,7 +505,24 @@ public static class PartyRoster
     {
         try
         {
-            await Task.Delay(TransferGrace);
+            // The area change is still running on this connection (the client's acknowledgement, Auth's move, the
+            // destination's generation): the character has not left yet, and a refused move resumes it here.
+            while (!c.Closed && (c.LeavingArea || c.PendingTransfer is not null)) await Task.Delay(TransferPoll);
+            if (!c.Closed) return;
+            if (c.TransferAccepted)
+            {
+                // Auth accepted the move and the client was told to connect to its destination: poll until it arrives
+                // or TransferFlight elapses (do not sleep an additional TransferGrace afterwards).
+                DateTime flightUntil = DateTime.UtcNow + TransferFlight;
+                while (!InGameNow(c) && DateTime.UtcNow < flightUntil) await Task.Delay(TransferPoll);
+            }
+            else
+            {
+                // Mid-transfer disconnect without acceptance: CharacterAtRest prunes immediately once save finishes;
+                // bounded fallback grace covers disconnects where CharacterAtRest does not fire.
+                DateTime graceUntil = DateTime.UtcNow + TransferGrace;
+                while (!InGameNow(c) && DateTime.UtcNow < graceUntil && PartyOf(c) != 0) await Task.Delay(TransferPoll);
+            }
             await RemoveDisconnectedHuman(c, requireOffline: true);
         }
         catch (Exception ex)
@@ -451,13 +531,20 @@ public static class PartyRoster
         }
     }
 
+    /// <summary>Immediately prunes a character from its party when the Gateway confirms it is at rest (logout,
+    /// character selection, or a mid-transfer disconnect whose transfer was never accepted).</summary>
+    public static Task CharacterAtRest(Player c) => RemoveDisconnectedHuman(c, requireOffline: true);
+
+    /// <summary>The character is in game on some connection: this one resumed after a refused area change, or the next
+    /// one arrived (the old <see cref="Player"/> is replaced in the roster by <see cref="Rebind"/>).</summary>
+    static bool InGameNow(Player c) => !c.Closed || InGame.Keys.Any(p => !ReferenceEquals(p, c) && !p.Closed && Same(p, c));
+
     static async Task RemoveDisconnectedHuman(Player c, bool requireOffline = false)
     {
         HashSet<uint> affected = [];
         lock (Gate)
         {
-            if (requireOffline && InGame.Keys.Any(p => !ReferenceEquals(p, c) && !p.Closed && Same(p, c)))
-                return;
+            if (requireOffline && InGameNow(c)) return;
             uint party = Find(c);
             if (party != 0 && RemoveHuman(c, party)) affected.Add(party);
             foreach (var key in Invites.Keys.Where(k => Same(Invites[k].From, c) || Same(Invites[k].To, c)).ToArray())
@@ -493,6 +580,26 @@ public static class PartyRoster
         if (!RemoveHuman(c, party)) return false;
         await Publish(party);
         await BanditChoices.OnPartyChanged(c);
+        return true;
+    }
+
+    public static async Task<bool> Promote(Player actor, string name)
+    {
+        uint party;
+        lock (Gate)
+        {
+            party = Find(actor);
+            if (party == 0) return false;
+            var members = Humans[party];
+            if (!ReferenceEquals(members[0], actor) || !Available(actor)) return true;
+            int target = members.FindIndex(1, member => Available(member) && InGame.ContainsKey(member)
+                && string.Equals(CharacterName(member), name, StringComparison.OrdinalIgnoreCase));
+            if (target < 0) return true;
+            var leader = members[target];
+            members.RemoveAt(target);
+            members.Insert(0, leader);
+        }
+        await Publish(party);
         return true;
     }
 

@@ -33,21 +33,57 @@ public static class Slayer
     // values in 0x1c1), CancelOnDeath. Headsman was once called Bane of Legends.
     const ushort MovementBuffRow = 1341, AttackSpeedBuffRow = 1342;
 
+    static readonly string[] NearbyInputs = ["per_enemy", "nearby"],
+        KillAreaInputs = ["per_kill", "killed"],
+        UpToCapInputs = ["count", "per_unit", "cap"],
+        DamageMoreInputs = ["is_unique", "unique_more", "has_killed", "kill_more"];
+
     /// <summary>Overwhelm's crit multiplier: +X per nearby enemy, the product capped at +100 (client 0x14276e1f0:
     /// <c>min(100, S[26a6] × S[18a1])</c>, no lower bound).</summary>
-    public static long CritMultiplierFromNearby(Func<uint, int> get) =>
-        Math.Min(100, (long)get(CritPerNearbyEnemy) * get(NearbyEnemies));
+    public static long CritMultiplierFromNearby(Func<uint, int> get)
+    {
+        int perEnemy = get(CritPerNearbyEnemy), nearby = get(NearbyEnemies);
+        long code = Math.Min(100, (long)perEnemy * nearby);
+        return !Quantities.HasOverrides ? code
+            : (long)Math.Clamp(Quantities.Of("slayer_crit_from_nearby", code, NearbyInputs, [perEnemy, nearby]), int.MinValue, int.MaxValue);
+    }
 
     /// <summary>Impact's increased area: X per enemy killed recently, the product capped at 50 (client 0x14274c820,
     /// RE area-increased-terms §4: <c>min(50, S[26a2] × S[1f22])</c>).</summary>
-    public static long AreaFromKills(Func<uint, int> get) =>
-        Math.Min(50, (long)get(AreaPerEnemyKilled) * get(EnemiesKilledRecently));
+    public static long AreaFromKills(Func<uint, int> get)
+    {
+        int perKill = get(AreaPerEnemyKilled), killed = get(EnemiesKilledRecently);
+        long code = Math.Min(50, (long)perKill * killed);
+        return !Quantities.HasOverrides ? code
+            : (long)Math.Clamp(Quantities.Of("slayer_area_from_kills", code, KillAreaInputs, [perKill, killed]), int.MinValue, int.MaxValue);
+    }
 
     /// <summary>A count stopped where the capped product above stops changing (10 enemies at +10 per enemy, 10 kills at
     /// 5% per kill). The tick compares these to decide a resend; the counts it sends stay uncapped, as other stats read
     /// them with their own caps (the client reads number_of_nearby_enemies in about ten calculators).</summary>
-    public static int UpToCap(int count, int perUnit, int cap) =>
-        perUnit > 0 ? Math.Min(count, (cap + perUnit - 1) / perUnit) : count;
+    public static int UpToCap(int count, int perUnit, int cap)
+    {
+        int code = perUnit > 0 ? Math.Min(count, (cap + perUnit - 1) / perUnit) : count;
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("slayer_up_to_cap", code, UpToCapInputs, [count, perUnit, cap]), int.MinValue, int.MaxValue);
+    }
+
+    /// <summary>Whether moving between two enemy counts changes any of the player's nearby bonuses.</summary>
+    internal static bool NearbyEffectsChanged(int before, int after, int critPerEnemy, IReadOnlyDictionary<uint, int> stats)
+    {
+        if (before == after) return false;
+        int lower = Math.Min(before, after);
+        bool ProductChanges(int perEnemy, int cap) => perEnemy != 0 && (long)lower * perEnemy < cap;
+        if (ProductChanges(critPerEnemy, 100)
+            || ProductChanges(stats.GetValueOrDefault(Stat.MovementSpeedPlusPctPerNearbyEnemyUpTo50Pct), 50)
+            || ProductChanges(stats.GetValueOrDefault(Stat.AttackAndCastSpeedPlusPctPerNearbyEnemyUpTo30Pct), 30)) return true;
+        // Both Lunaris bonuses use the first eight enemies (PlayerDamageReduction and BuildPoolsFor).
+        if (lower < 8 && (stats.GetValueOrDefault(Stat.PhysicalDamageReductionPctPerNearbyEnemy) != 0
+            || stats.GetValueOrDefault(Stat.MovementSpeedPlusPctPerNearbyEnemy) != 0)) return true;
+        if ((before == 1 || after == 1) && (stats.GetValueOrDefault(Stat.PhysicalDamageReductionPctIfOnlyOneEnemyNearby) != 0
+            || stats.GetValueOrDefault(Stat.SelfTakeNoExtraDamageFromCriticalStrikesIfOnlyOneNearbyEnemy) != 0)) return true;
+        return (before >= 5) != (after >= 5) && stats.GetValueOrDefault(Stat.AdditionalBlockPctWith5OrMoreNearbyEnemies) != 0;
+    }
 
     // Other stats the client reads in the same calculators as number_of_nearby_enemies (0x18a1: 0x14251aa40,
     // 0x142525b99, 0x142710f20, 0x142753203, 0x14285d770) or number_of_enemies_killed_recently (0x1f22, area
@@ -63,9 +99,18 @@ public static class Slayer
         [Stat.AreaOfEffectPlusPctPerEnemyKilledRecently, Stat.AreaOfEffectPlusPctPerEnemyKilledRecentlyUpTo25Pct];
 
     /// <summary>Bane of Legends' two more multipliers on one hit, against a unique target or not.</summary>
-    public static double DamageMore(Func<uint, int> get, bool uniqueTarget) =>
-        (uniqueTarget ? Math.Max(0, 1 + get(MoreVsUnique) / 100.0) : 1)
-        * (get(HaveKilledRecently) != 0 ? Math.Max(0, 1 + get(MoreIfKilledRecently) / 100.0) : 1);
+    public static double DamageMore(Func<uint, int> get, bool uniqueTarget)
+    {
+        bool hasOverrides = Quantities.HasOverrides;
+        int isUnique = uniqueTarget ? 1 : 0;
+        int uniqueMore = uniqueTarget || hasOverrides ? get(MoreVsUnique) : 0;
+        int hasKilled = get(HaveKilledRecently) != 0 ? 1 : 0;
+        int killMore = hasKilled != 0 || hasOverrides ? get(MoreIfKilledRecently) : 0;
+        double code = (isUnique != 0 ? Math.Max(0, 1 + uniqueMore / 100.0) : 1)
+            * (hasKilled != 0 ? Math.Max(0, 1 + killMore / 100.0) : 1);
+        return !hasOverrides ? code
+            : Math.Max(0, Quantities.OfDouble("slayer_damage_more", code, DamageMoreInputs, [isUnique, uniqueMore, hasKilled, killMore]));
+    }
 
     public sealed class State
     {
@@ -190,13 +235,12 @@ public static class Slayer
         }
         int movement = now < state.MovementUntil ? Raw(player, MovementOnKill) : 0;
         int attackSpeed = now < state.AttackSpeedUntil ? Raw(player, AttackSpeedOnRareKill) : 0;
-        // The counts sent are the real ones; a resend happens when a value one of the player's stats reads changes.
-        // With only Slayer's stats that is each count up to where its capped product stops (at one for Bane's
-        // "killed recently" alone); another stat reading a count makes every change of it count.
-        int Near(int count) => otherNearby ? count : UpToCap(count, critPerEnemy, 100);
+        // The counts sent are the real ones; a resend happens only when a reader's effective value/threshold changes.
         int Kills(int count) => otherKills ? count : areaPerKill != 0 ? UpToCap(count, areaPerKill, 50) : Math.Min(count, 1);
-        changed = (Near(nearby), Kills(killed), movement, attackSpeed, close)
-            != (Near(state.Nearby), Kills(state.Killed), state.Movement, state.AttackSpeed, state.Close);
+        bool nearbyChanged = alive && countNearby
+            ? NearbyEffectsChanged(state.Nearby, nearby, critPerEnemy, currentStats) : state.Nearby != 0;
+        changed = nearbyChanged || (Kills(killed), movement, attackSpeed, close)
+            != (Kills(state.Killed), state.Movement, state.AttackSpeed, state.Close);
         Present(player, ref state.MovementBuff, ref state.MovementShown, MovementBuffRow, movement != 0, state.MovementUntil, now, packets);
         Present(player, ref state.AttackSpeedBuff, ref state.AttackSpeedShown, AttackSpeedBuffRow, attackSpeed != 0,
             state.AttackSpeedUntil, now, packets);

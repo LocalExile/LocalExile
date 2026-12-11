@@ -209,6 +209,9 @@ public static class ShrineRegistry
             BeforeActivation = [() => new ShockNovaEffect()],
             AfterActivation = [() => new ShockNovaEffect()],
         });
+        Register(new ShrineDefinition { Id = "GreaterCold", AfterActivation = [() => new IceNovaEffect()] });
+        Register(new ShrineDefinition { Id = "GreaterLightning", AfterActivation = [() => new ShockNovaEffect()] });
+        Register(new ShrineDefinition { Id = "GreaterSkeletons", AfterActivation = [() => new SkeletonSummonEffect()] });
     }
 
     /// <summary>The effects a shrine of this row runs while it is unclaimed: the registered ones, then the data row's

@@ -37,6 +37,11 @@ public static class MonsterKitHooks
     /// skill-scoped <c>StateMachine</c> flags via <see cref="Game.SetMonsterStateAsync"/>).</summary>
     public delegate void ActionLifecycleObserver(Player player, uint monsterId, SpawnedMonster monster, int effect, ActionLifecyclePhase phase, double now);
 
+    /// <summary>Resolver deciding a module owns a skill's contact: when it returns <c>true</c> the native swing lands
+    /// nothing (no hit packet, damage, evasion roll or on-hit trigger) while the action still completes its normal
+    /// cadence, and the module lands the hit on its own clock.</summary>
+    public delegate bool ContactOwner(Player player, uint monsterId, SpawnedMonster monster, MonsterAttack attack);
+
     /// <summary>Provider of additional state-machine defaults/transitions for a variety (used by S5 and encounter
     /// modules).</summary>
     public delegate StateMachineData? StateTransitionProvider(MonsterCatalog.Variety variety, StateMachineData? current);
@@ -46,6 +51,7 @@ public static class MonsterKitHooks
     static ImmutableArray<ComboBindingProvider> comboProviders = [];
     static ImmutableArray<ClipEventObserver> clipObservers = [];
     static ImmutableArray<ActionLifecycleObserver> actionObservers = [];
+    static ImmutableArray<ContactOwner> contactOwners = [];
     static ImmutableArray<StateTransitionProvider> stateProviders = [];
     static int effectFilterVersion;
     static int comboProviderVersion;
@@ -54,6 +60,7 @@ public static class MonsterKitHooks
     public static bool HasComboProviders => !comboProviders.IsEmpty;
     public static bool HasClipObservers => !clipObservers.IsEmpty;
     public static bool HasActionLifecycleObservers => !actionObservers.IsEmpty;
+    public static bool HasContactOwners => !contactOwners.IsEmpty;
     public static bool HasStateProviders => !stateProviders.IsEmpty;
 
     /// <summary>Monotonic version incremented whenever effect filters change (for cache-key invalidation).</summary>
@@ -112,6 +119,13 @@ public static class MonsterKitHooks
         return new Token(() => { lock (Gate) actionObservers = actionObservers.Remove(observer); });
     }
 
+    public static IDisposable AddContactOwner(ContactOwner owner)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        lock (Gate) contactOwners = contactOwners.Add(owner);
+        return new Token(() => { lock (Gate) contactOwners = contactOwners.Remove(owner); });
+    }
+
     public static IDisposable AddStateTransitions(StateTransitionProvider provider)
     {
         ArgumentNullException.ThrowIfNull(provider);
@@ -157,6 +171,15 @@ public static class MonsterKitHooks
             list[i](player, monsterId, monster, effect, phase, now);
     }
 
+    /// <summary>Whether a module owns this swing's contact and lands it instead of the native contact.</summary>
+    public static bool OwnsContact(Player player, uint monsterId, SpawnedMonster monster, MonsterAttack attack)
+    {
+        var list = contactOwners;
+        for (int i = 0; i < list.Length; i++)
+            if (list[i](player, monsterId, monster, attack)) return true;
+        return false;
+    }
+
     /// <summary>Applies registered state-transition providers in registration order.</summary>
     public static StateMachineData? ApplyStateTransitions(MonsterCatalog.Variety variety, StateMachineData? current)
     {
@@ -175,6 +198,7 @@ public static class MonsterKitHooks
             comboProviders = [];
             clipObservers = [];
             actionObservers = [];
+            contactOwners = [];
             stateProviders = [];
             Interlocked.Increment(ref effectFilterVersion);
             Interlocked.Increment(ref comboProviderVersion);

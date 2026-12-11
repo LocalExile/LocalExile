@@ -69,7 +69,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Client control distinguishes explicit password login from a remembered native form submission.
   Password replacement clears the outgoing saved-credential flag and retains the Remember Password preference.
   A remembered-form regression reaches character selection through normal Auth; saved-login preservation is mocked.
-  Code: `scripts/dev/client-control.js`, `scripts/dev/test-client-login-writer.cjs`.
+  On 3.29.3d the bridge accepts LECE 1.6.0's inline hooks on the socket writer and the instance send;
+  3.29.3c (release and 3.29.3.5 hotfix) does not.
+  Code: `scripts/dev/client-control.js`, `scripts/dev/test-client-login-writer.cjs`,
+  `scripts/dev/test-client-control-specs.cjs`.
   Docs: [client control](../docs/dev/client-control.md).
 
 ## Partly working
@@ -120,6 +123,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   character made and played in that league got the mod's content in a map, a Standard character did not.
   Loose `.cs` files in a mod's folder compile with Roslyn when it loads, so saving one reloads it; errors go to `/mod`, the log and chat.
   Live: a script saved into a running Gateway's `Mods/Binaries/` loaded, and a broken edit reported its line.
+  New areas: `mod.json` `"areas"` copies a game area under its own id, name and HASH16 into the level generator's
+  WorldAreas and client.db, and a mod's `files/` is read before `data/game-files.zip` (`DatAppend`, `ModAreaRows`); the
+  client gets the same row from the mod's LECE datpatch ([modding](../docs/dev/modding.md), "New areas").
   Settings: a mod's or module's `settings.json` declares what can be tuned (ten types, defaults, limits); the user's values
   are in `data/mods/` and `data/modules/`, checked, and a change reloads it ([modding](../docs/dev/modding.md), "Settings").
   A user's modules per league are added and removed in `data/league-modules.json`, over the leagues' own lists.
@@ -155,6 +161,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Code: `src/GameServer.Modding/`, `ModHost.cs`, `ModLoadContext.cs`, `ModScripts.cs`, `ServerLeagues.cs`, `Program.Mods.cs`,
   `Modules/Core/Game/Player/ModuleWorld.cs`, `Modules/`, `src/GameServer.Modding/Mod.props`.
   Docs: [modding](../docs/dev/modding.md).
+
+- `/god` (gm-commands) sets `Player.Immune`: no damage and no life or energy shield lost to enemies or the area, and
+  no execute (Oba's trove, drowning, a linked target's death, a monster's Culling Strike); the character's skill costs
+  (life costs, Bladefall) still apply. Robot-checked against a lethal `/hit` (2026-12-09).
 
 - Read-only passive graph tooling exports pinned 3.29.3c topology and a merged PSG as `data/` analysis artifacts.
   Parsing and merging have automated round-trip, malformed-input and ordinary-tree preservation coverage.
@@ -231,13 +241,13 @@ Nothing yet.
 ## Tests
 
 The three suites are `tests/GameServer.Core.Tests`, `tests/GameServer.Data.Tests` and `tests/GameServer.Gateway.Tests`.
-Gateway tests cover the Gateway and its module interactions; rules for new tests: AGENTS.md.
-The Gateway suite checks that an idle summon tick allocates under 512 bytes after Corpse Pact cleanup.
+Gateway tests cover core Gateway invariants (saves, hot reload, module/mod hosts, client builds, lockstep); `tests/` is
+maintainer-only (`AGENTS.md`, contributors run local tests without committing them).
 
 ## Tooling
 
-PR hygiene checks the template, status entries and test budget, and flags possible unused methods for review.
-The Gateway suite checks save round-trips and module cache fields. Separate checks cover docs, SQL and protected files.
+PR hygiene checks the template, status entries and maintainer-only `tests/` policy, and flags possible unused methods.
+The Gateway suite checks save round-trips and framework invariants. Separate checks cover docs, SQL and protected files.
 See the [PR checks](../docs/dev/pr-checks.md) and [review checklist](../docs/dev/review-checklist.md).
 
 Everything used to work out the protocol is in the repository: the Ghidra, Frida and Python scripts in `F:/LocalExile-RE-Database/scripts/re/`,

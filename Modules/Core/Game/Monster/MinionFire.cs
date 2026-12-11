@@ -80,7 +80,8 @@ public static partial class Game
             {
                 int basis = GolemStat(minion.Own, Stat.SupportMinionInstabilityMinionBaseFireAreaDamagePerMinute);
                 if (basis <= 0) continue;
-                double dps = MinionFireDamage(minion, basis / 60d, damageOverTime: true);
+                double dps = MinionFireDamage(minion, basis / 60d, damageOverTime: true)
+                    * DoedreSewers.MinionDamageFactor(player);
                 if (dps <= 0) continue;
                 var at = minion.Monster.Walk.Position(now);
                 double radius = MinionFireRadius(minion, 15 + GolemStat(minion.Own, Stat.InfernalLegionMinionsHaveBurningEffectRadiusPlus));
@@ -157,6 +158,8 @@ public static partial class Game
             int damage = (int)Math.Min(int.MaxValue, Math.Floor(total));
             state.Carry[id] = (target, total - Math.Floor(total));
             if (damage == 0) continue;
+            uint lifeBefore = target.Life;
+            uint shieldBefore = CaptureMonsterShieldForDotLocked(player.Area, target);
             int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, target, damage, chaos: false, AreaTime(player));
             bool stageStarts = false;
             if (lifeDamage > 0) (target.Life, stageStarts) = TakeOwnerDamageLocked(player, target, lifeDamage);
@@ -170,6 +173,8 @@ public static partial class Game
                 OwnedKillLocked(target, 0);
                 TriggerElementalRelicLocked(player, target, hit: false, killed: true, field.At);
             }
+            else if (target.Life == 1) OwnedKillLocked(target, 1);
+            ReportMonsterDotLocked(player, id, target, DamageType.Fire, damage, lifeBefore, shieldBefore, now);
             if (stageStarts) CommitBossStage(player, id, target, now);
             CommitAcceptedHitLocked(player, id, target, new(target.Life, false), damage, now,
                 "Infernal Legion", playerKill: false, damageOverTime: true);
@@ -208,7 +213,8 @@ public static partial class Game
         }
         double radius = MinionFireRadius(minion, 22);
         double basis = monster.MaxLife * (percent / 100d);
-        double raw = MinionFireDamage(minion, basis, damageOverTime: false);
+        double raw = MinionFireDamage(minion, basis, damageOverTime: false)
+            * DoedreSewers.MinionDamageFactor(player);
         var damagePacket = DamagePacket.Of(DamageType.Fire, raw, raw);
         var ignite = raw > 0 ? MinionInstabilityIgnite(minion, basis) : MonsterIgnites.Settings.None;
         int cannotPenetrate = monster.Mods.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances];

@@ -1,3 +1,4 @@
+using GameServer.Core.Projectiles;
 using GameServer.Core.World;
 
 public static partial class Game
@@ -35,11 +36,14 @@ public static partial class Game
 
         internal bool IsShockwave { get; private set; }
         internal double ShockwaveMore { get; }
+        internal double DueAt => dueAt;
+        internal (int X, int Y) Centre => centre;
+        internal bool HasWaveSegments => headingSegments < maxSegments && !Superseded;
 
         internal SunderWave(Player player, (int X, int Y) from, (int X, int Y) aim,
             IReadOnlyDictionary<uint, int> skillStats, IReadOnlyDictionary<uint, int> areaStats,
             double radiusFactor, int epoch, uint excluded, uint? onlyTarget, ISet<uint>? once,
-            Func<uint, (int X, int Y), bool>? filter)
+            Func<uint, (int X, int Y), bool>? filter, bool mirage = false)
         {
             this.player = player;
             this.epoch = epoch;
@@ -53,7 +57,7 @@ public static partial class Game
             dueAt = AreaTime(player);
             maxSegments = skillStats.GetValueOrDefault(Stat.SunderWaveMaxSteps);
             minimumSegments = skillStats.GetValueOrDefault(Stat.SunderWaveMinSteps);
-            if (minimumSegments > 0) generation = ++session.SunderWaveGeneration;
+            if (!mirage && minimumSegments > 0) generation = ++session.SunderWaveGeneration;
             radiusGrowth = skillStats.GetValueOrDefault(Stat.SunderWaveRadiusPlusPerStep);
             baseRadiusPlus = areaStats.GetValueOrDefault(Stat.ActiveSkillBaseRadiusPlus);
             int delay = skillStats.GetValueOrDefault(Stat.BaseSunderWaveDelayMs);
@@ -97,40 +101,50 @@ public static partial class Game
                     using (ProjectileMutation(player))
                     {
                         if (!Active) return false;
-                        IsShockwave = true;
-                        int count = Math.Min(emitters.Count, shockwaveLimit);
-                        var rng = AreaRng(player);
-                        for (int i = 0; i < count; i++)
-                        {
-                            int pick = rng.Next(i, emitters.Count);
-                            (emitters[i], emitters[pick]) = (emitters[pick], emitters[i]);
-                            var (id, at) = emitters[i];
-                            Collect(targets, at, shockwaveRadius, id);
-                        }
-                        if (redirects > 0) TryRedirect();
-                        emitters.Clear();
+                        AppendShockwaves(targets);
                     }
                     if (targets.Count > before) return true;
                 }
 
-                if (headingSegments >= maxSegments || Superseded
-                    || !await WaitProjectileTime(player, dueAt, epoch)) return false;
+                if (!HasWaveSegments || !await WaitProjectileTime(player, dueAt, epoch)) return false;
 
                 using (ProjectileMutation(player))
                 {
-                    if (!Active || Superseded) return false;
-                    if (segments > 0 && !TryAdvance()) return false;
-                    int radius = Math.Max(0, (int)Math.Floor((WaveBaseRadius + baseRadiusPlus + segments * radiusGrowth) * waveScale));
-                    segments++;
-                    headingSegments++;
-                    dueAt += interval;
-                    IsShockwave = false;
-                    TriggerEarthshatterSpikesLocked(player, centre, radius, ProjectileWorldTime(player));
-                    Collect(targets, centre, radius);
+                    if (!Active || !AppendWaveSegment(targets)) return false;
                 }
                 if (targets.Count > before) return true;
             }
             return false;
+        }
+
+        internal bool AppendWaveSegment(List<(uint Id, SpawnedMonster M)> targets)
+        {
+            if (!HasWaveSegments || segments > 0 && !TryAdvance()) return false;
+            int radius = Math.Max(0, (int)Math.Floor((WaveBaseRadius + baseRadiusPlus + segments * radiusGrowth) * waveScale));
+            segments++;
+            headingSegments++;
+            dueAt += interval;
+            IsShockwave = false;
+            TriggerEarthshatterSpikesLocked(player, centre, radius, ProjectileWorldTime(player));
+            Collect(targets, centre, radius);
+            return true;
+        }
+
+        internal void AppendShockwaves(List<(uint Id, SpawnedMonster M)> targets)
+        {
+            if (emitters.Count == 0) return;
+            IsShockwave = true;
+            int count = Math.Min(emitters.Count, shockwaveLimit);
+            var rng = AreaRng(player);
+            for (int i = 0; i < count; i++)
+            {
+                int pick = rng.Next(i, emitters.Count);
+                (emitters[i], emitters[pick]) = (emitters[pick], emitters[i]);
+                var (id, at) = emitters[i];
+                Collect(targets, at, shockwaveRadius, id);
+            }
+            if (redirects > 0) TryRedirect();
+            emitters.Clear();
         }
 
         void Collect(List<(uint Id, SpawnedMonster M)> targets, (int X, int Y) at, int radius, uint emitter = 0)
@@ -199,5 +213,53 @@ public static partial class Game
             redirects--;
             return true;
         }
+    }
+
+    static void ScheduleMirageSunder(Player player, MirageWarrior warrior, SupportedGem admitted,
+        SkillCatalog.Unarmed weapon, SkillCriticalRoll critical, (int X, int Y) from, (int X, int Y) to, double now, double damageFactor)
+    {
+        var session = ProjectilesFor(player);
+        var gem = warrior.LinkedEffect;
+        var area = SkillAreaStats(player, admitted.Stats, gem.Effect);
+        var wave = new SunderWave(player, from, to, admitted.Stats, area, 1, player.ProjectileEpoch,
+            excluded: 0, onlyTarget: null, once: null, filter: null, mirage: true);
+        var attack = CaptureAreaAttack(player, gem.Id, admitted, warrior.Hand, weapon, null,
+            damageFactor, damageFactor, "wave") with { ProxyActor = (warrior.Id, from), MirageProxy = true };
+        var shock = attack with
+        {
+            Phase = "shockwave",
+            HitMore = attack.HitMore * wave.ShockwaveMore,
+            AilmentMore = attack.AilmentMore * wave.ShockwaveMore,
+        };
+        bool Current() => session.Active && player.PlayerLife > 0;
+        void RecordEmitter(uint id)
+        {
+            if (player.Area.Monsters.TryGetValue(id, out var enemy) && !enemy.Invulnerable)
+                wave.RecordEmitter(id, enemy.Walk.Position(ProjectileWorldTime(player)));
+        }
+        void Release(IReadOnlyList<(uint Id, SpawnedMonster M)> targets, RetainedAreaAttack source, Action<uint>? onHit)
+        {
+            if (targets.Count == 0) return;
+            var centre = wave.Centre;
+            var hit = AreaSkillHitForUse(RuthlessUse.None, player, gem.Id, gem, centre, centre, immediate: true, sequence: 0xffff,
+                criticalRoll: critical, triggeredCurrent: Current, scheduledSession: session, retainedAttack: source,
+                contactTargets: targets.Select(t => t.Id).ToArray(), onDirectHit: onHit, allowMeleeSplash: false);
+            if (!hit.IsCompleted) throw new InvalidOperationException("Scheduled Mirage Warrior Sunder must not yield.");
+            hit.GetAwaiter().GetResult();
+        }
+        void Schedule(double when) => session.Runtime.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(when)), Advance);
+        void Advance()
+        {
+            if (!Current()) return;
+            var targets = new List<(uint Id, SpawnedMonster M)>();
+            if (!wave.AppendWaveSegment(targets)) return;
+            Release(targets, attack, RecordEmitter);
+            targets.Clear();
+            wave.AppendShockwaves(targets);
+            Release(targets, shock, null);
+            if (wave.HasWaveSegments) Schedule(wave.DueAt);
+        }
+
+        Schedule(now);
     }
 }

@@ -108,6 +108,7 @@ public static class SolarisLunaris
             CampaignBossHelpers.SetInvulnerable(c, id, m, held);
             if (!held) { m.BusyUntil = now; return; }
             m.ActionGeneration++; m.SwingGeneration = null; m.StunSerial++; m.FlinchUntil = 0;
+            CancelMonsterAction(c.Area, m);
             m.Leg = null;
             var at = m.Walk.Position(now); m.Walk.Teleport(at.X, at.Y, now);
         }

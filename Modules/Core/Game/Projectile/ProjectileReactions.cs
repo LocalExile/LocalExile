@@ -74,6 +74,7 @@ public static partial class Game
                 + $" target=0x{id:x} damage={damage} life={hit.Life}/{target.MaxLife}");
         if (critical && shot.ActualCaster is null) CommitProjectileCritFlasks(session, now, random);
         if (hit.Life == 0 && shot.FromTotem) TotemKillLocked(target, 0);
+        else if (hit.Life == 1 && shot.ActualCaster is not null) { if (shot.FromTotem) TotemKillLocked(target, 1); else OwnedKillLocked(target, 1); }   // marks a Final Gasp ghost's lethal source only
         if (hit.Life == 0) CommitProjectileKill(session, id, target, contact.At, contact.Projectile.RewardRandomSource, playerKill: shot.ActualCaster is null, skillStats: shot.SkillStats);
         if (hit.StageStarts) CommitProjectileBossStage(session, id, target, contact.At);
         // Charges affect the next chronological hit/use, rather than waiting for the presentation ticker.
@@ -109,6 +110,7 @@ public static partial class Game
         monster.BusyUntil = recoveryAt / (double)ProjectileRuntime.QuantaPerSecond;
         monster.StageEffectAt = effectAt / (double)ProjectileRuntime.QuantaPerSecond;
         monster.StageActionStarted = true;
+        CampaignBossHelpers.SetInvulnerable(session.Player, id, monster, true, BossForms.CannotBeDamagedBuff);
         if (!session.Player.Connection.LockstepClient) monster.Walk.Order(pos.X, pos.Y, now);
         ushort stageSeq = monster.NextSequence();
         session.World(id, () =>
@@ -145,14 +147,16 @@ public static partial class Game
         double now = at / (double)ProjectileRuntime.QuantaPerSecond;
         var position = monster.Walk.Position(now);
         if (monster.ShockedAtDeath is null) CaptureLootAilmentsAtDeath(monster, now);
-        if (!playerKill && GravebindCreditsKill(player, position, now)) playerKill = true;
+        bool creditedByGravebind = !playerKill && GravebindCreditsKill(player, position, now);
+        if (playerKill) RecordVaalDeathFortification(player, monster);
+        playerKill |= creditedByGravebind;
         // The projectile's lethal hit froze this decision before the output queue can publish it.
         TinctureKillBonus? tinctureKill;
         bool destroyCorpse;
         tinctureKill = playerKill ? TakeTinctureKill(player, monster) : null;
         destroyCorpse = playerKill && TakeUnhingedHitKillLocked(player, monster);
-        if (playerKill) QueueMadnessExplosionLocked(player, id, monster);
         QueueEssenceDeathSpawnLocked(player, id, monster);
+        if (playerKill) QueueMadnessExplosionLocked(player, id, monster);
         if (!destroyCorpse || HardcoreProgressBlocked(player) || monster.Variety is null || !monster.Hostile)
             StopCorpseBlocking(player, id, monster);
         DetonateExplosiveFusesOnDeath(monster, session);
@@ -193,7 +197,7 @@ public static partial class Game
         var killer = PlayerOf(player);
         var modMonster = ModMonster(monster, position);
         var partyShares = PartyExperienceShares(player, position);
-        ShareKill(player, id, monster, variety, position, partyShares);
+        ShareKill(player, id, monster, variety, position, partyShares, now);
         if (playerKill)
         {
             WitchbaneOnKill(player, monster, now);
@@ -208,12 +212,17 @@ public static partial class Game
             GainChaoticMightOnKill(player, now);
             if (GrantKillBuffsLocked(player, monster, meleeKill, now, random))
                 session.EnqueueLater(() => SendWardBreak(player));
+            if (TryRollJewelRound5PunishmentOnKill(player, PlayerStatValues(player), now, random, out var punishment))
+                session.EnqueueLater(() => AddPlayerDebuff(player, punishment.Buff, player.Id, punishment.Stats, punishment.BaseSeconds, endsOnDeath: true));
             var killSkill = skillStats ?? TakeAcceptedKillSkill(player);
-            ChargesOnKill(player, monster, killSkill);
+            var killEvent = ChargesOnKillEvent(player, monster, killSkill);
             if (RecoverOnKill(player, monster, tinctureKill) is int deathEpoch)
                 session.EnqueueLater(() => PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch));
             else if (player.PlayerLife > 0)
-                GainPhasingOnKill(player);
+            {
+                if (killEvent is not null) GainAfterKillRecovery(player, killEvent);
+                else GainPhasingOnKill(player);
+            }
             QueueEquipmentKillTriggersLocked(player, monster, position);
             var explosionStats = PlayerStatValues(player);
             var explosionEquipment = CaptureKillEquipment(player, monster, position, now, explosionStats);
@@ -226,12 +235,12 @@ public static partial class Game
             session.EnqueueLater(async () => await ExplodeOnKill(player, id, monster, position, totemOnly: true));
         SoulEaterSoul(player, id, position);
         MinionSoulEaterSoulLocked(player, monster, position, now);
-        MonsterKits.GrantKinDeathChargesLocked(player.Area, id, monster, now);
+        MonsterKits.GrantKinDeathChargesLocked(player.Area, id, monster, now, player);
         session.EnqueueLater(() => MonsterKits.ExecuteDeathSkills(player, id, monster, position));
         bool firstBossKill = HasUnsetKillQuestFlag(player, variety.Id);
         if (CommitQuestFlags(player, QuestFlagsOnKill(player, variety.Id)) is { } quest)
             session.EnqueueLater(() => PublishQuestFlags(player, quest));
-        var kill = new KillContext(player, monster, variety.Id, position) { PlayerKill = playerKill };
+        var kill = new KillContext(player, monster, variety.Id, position) { PlayerKill = playerKill, CreditedByGravebind = creditedByGravebind };
         foreach (var run in GameEvents.Kill.For(player)) run(kill);
         foreach (var send in kill.Afterwards) session.EnqueueLater(send);
         uint xp = 0, gemXp = 0;
@@ -256,6 +265,8 @@ public static partial class Game
                 session.Packet(PassivesMessage(player).Bytes);
                 session.Enqueue(() => BroadcastLevelChange(player, level));
                 session.Enqueue(() => GameEvents.RunLevelUp(player, before, level));
+                session.Enqueue(() => CheckLevelAchievements(player, level));
+                session.Enqueue(() => GameEvents.RunPlayerLevelUp(player, level));
                 // Account-level persistence is a projection of the committed XP ledger.
                 session.Enqueue(async () => { await SynchronizeAccountLevel(player); });
             }
@@ -264,8 +275,8 @@ public static partial class Game
         {
             int flaskChargesPct = ActorScale.Saturate((long)(tinctureKill?.FlaskChargesPct ?? 0)
                 + BleedingKillFlaskChargesPct(player, monster.BleedSourcesAtDeath?.Contains(player.Id) == true));
-            CommitProjectileFlaskGain(session, (_, _) => FlaskCharges.FullShortcut ? int.MaxValue
-                : FlaskCharges.KillCharges(monster.Rarity, ItemsFor(player).Mods, flaskChargesPct),
+            double? killGain = null;
+            CommitProjectileFlaskGain(session, (_, _) => killGain ??= ScaledKillFlaskCharges(player, monster.Rarity, flaskChargesPct),
                 MarkedKillFlaskGain(player, monster));
         }
         // The map overlay's "X monsters remain" (S→C 0x1a0): coalesced once per batch instead of once per kill.
@@ -365,7 +376,7 @@ public static partial class Game
         if (!player.FlaskChargeCarry.CritReady(at)) return;
         var catalog = ItemsFor(player);
         var flasks = ItemsOf(player).Items(PlayerInventories.Flask);
-        var bar = new List<(uint Id, int Chance, bool Full)>(flasks.Count);
+        var bar = new List<(uint Id, int Chance, int Sure, bool Full)>(flasks.Count);
         bool anyNotFull = false;
         foreach (var f in flasks)
         {
@@ -374,7 +385,8 @@ public static partial class Game
                 || catalog.FlaskChargesOf(type) is not { } basis
                 || f.Item.Charges >= FlaskCharges.Of(basis, local).MaxCharges;
             if (!full) anyNotFull = true;
-            bar.Add((f.Id, local.GetValueOrDefault(Stat.LocalRechargeOnCritPct), full));
+            bar.Add((f.Id, local.GetValueOrDefault(Stat.LocalRechargeOnCritPct),
+                local.GetValueOrDefault(Stat.LocalRechargeOnCrit), full));
         }
         if (!anyNotFull) return;
         var stats = PlayerStatValues(player);

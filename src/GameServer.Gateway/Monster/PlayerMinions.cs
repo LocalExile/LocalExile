@@ -44,11 +44,20 @@ public sealed class PlayerMinions
         /// <summary>The emitter's own increased aura effect % (e.g. Generosity + gear) kept separate from <see cref="Stats"/>
         /// so owner-granted bonuses (such as Luminary's Bestowed Knighthood) add linearly before scaling.</summary>
         public int OwnAuraEffectPct { get; init; }
+        /// <summary>Optional <see cref="CharacterStats.Bonus"/> pool stats (armour, evasion, ES, resistances, accuracy,
+        /// crit, speed) for shared companion/minion auras so <c>Progression</c> and allied receivers consume them
+        /// without polluting <c>PlayerStatSteps</c> raw stats.</summary>
+        public CharacterStats.Bonus? PoolBonus { get; init; }
+        /// <summary>True when <see cref="Radius"/> already folds the emitter's own area-of-effect modifiers
+        /// additively with support/gem AoE, so zone publishing must not multiply by the monster's AoE again.</summary>
+        public bool RadiusIncludesSourceArea { get; init; }
     }
 
     /// <summary>A death explosion: this percent of the minion's maximum life as this type of damage to the hostile monsters
     /// within the radius (cells).</summary>
     public sealed record Explosion(DamageType Type, int LifePct, int Radius);
+
+    public sealed record MeleeSequence(MonsterAttack Attack, double StartsAt, double Seconds, int Index, int Remaining);
 
     // A reserved contact is host-owned data, so the replacement area owner can finish the same
     // attack at its accepted deadline without keeping an old Game callback alive.
@@ -56,6 +65,7 @@ public sealed class PlayerMinions
         SpawnedMonster Target, (int X, int Y) To, double ContactAt)
     {
         public bool Started;
+        public MeleeSequence? Repeats { get; init; }
         public double? TemporaryAllyUntil { get; init; }
     }
     public readonly Dictionary<uint, Attack> Attacks = [];
@@ -65,14 +75,26 @@ public sealed class PlayerMinions
     public sealed record RighteousFireRingReceipt(RighteousFireState State, uint Ring);
     public sealed record Output(byte[] Packet, string? Log, uint? TargetId = null, SpawnedMonster? Target = null,
         OutputKind Kind = OutputKind.Packet, double Until = 0, int Action = 0,
-        AreaTransitionObject? Transition = null, MonsterInfo? Kill = null, IReadOnlyList<AcceptedCharges>? Charges = null, byte? InventoryRow = null, IReadOnlyList<uint>? ItemIds = null, (int X, int Y)? At = null, (ushort Row, byte Level)? MonsterType = null,
-        RighteousFireRingReceipt? RighteousFireRing = null, uint? WorldId = null, bool CreatesObject = false, bool RemovesObject = false, byte DeathKind = 0);
+        AreaTransitionObject? Transition = null, MonsterInfo? Kill = null, IReadOnlyList<AcceptedCharges>? Charges = null, IReadOnlyList<(byte Row, uint[] Items)>? GemRows = null, long GemLayout = 0, (int X, int Y)? At = null, (ushort Row, byte Level)? MonsterType = null,
+        RighteousFireRingReceipt? RighteousFireRing = null, uint? WorldId = null, bool CreatesObject = false, bool RemovesObject = false, byte DeathKind = 0)
+    {
+        /// <summary>This player's own view (a quest item's ground object or private minion roster update): its create
+        /// and records are sent with the player as the viewer, so they never enter the area's shared record.</summary>
+        public bool Private { get; init; }
+    }
     public sealed record AcceptedCharges(bool KillEvent, bool Critical, MonsterRarity Rarity, string? Effect,
         IReadOnlyDictionary<uint, int>? Skill, bool Primary, double At, bool Killed = false, bool Frozen = false,
         int Poisons = 0, bool Bleeding = false, bool Marked = false, bool SelfBleeding = false, bool SelfPoisoned = false)
     {
         public bool NoArmour { get; init; }
         public bool NoEvasion { get; init; }
+        public SpawnedMonster? Monster { get; init; }
+        public bool Ignited { get; init; }
+        public bool Chilled { get; init; }
+        public bool Shocked { get; init; }
+        public bool Cursed { get; init; }
+        public int WitherStacks { get; init; }
+        public bool Taunted { get; init; }
     }
     public sealed record FlaskReward(MonsterRarity Rarity, IReadOnlyDictionary<uint, double>? CritGains = null)
     {
@@ -120,6 +142,57 @@ public sealed class PlayerMinions
         var (a, b) = (At(low), At(low + 1));
         return [.. a.Keys.Union(b.Keys).Select(k =>
             (k, (int)Math.Floor(a.GetValueOrDefault(k) + (b.GetValueOrDefault(k) - a.GetValueOrDefault(k)) * share)))];
+    }
+
+    /// <summary>The <see cref="CharacterStats.Bonus"/> pool stats an aura skill grants at <paramref name="minionLevel"/>,
+    /// interpolated across bracketing gem levels just like <see cref="AuraStatsAt"/>. Returns null when the aura grants
+    /// no pool-level bonus fields.</summary>
+    public static CharacterStats.Bonus? AuraPoolBonusAt(SkillCatalog skills, StatCatalog stats, int effect,
+        string effectId, int minionLevel)
+    {
+        int low = skills.MaxLevelAt(effect, minionLevel);
+        int lowReq = skills.PlayerLevelReq(effect, low), highReq = skills.PlayerLevelReq(effect, low + 1);
+        double share = highReq > lowReq ? Math.Clamp((minionLevel - lowReq) / (double)(highReq - lowReq), 0, 1) : 0;
+        CharacterStats.Bonus At(int level) => AuraCatalog.Bonus([new(0, effect, effectId, effectId, 0, 0, 0, 0, level)], 0,
+            skills, stats);
+        var (a, b) = (At(low), At(low + 1));
+        int LerpI(int lo, int hi) => (int)Math.Floor(lo + (hi - lo) * share);
+        long LerpL(long lo, long hi) => (long)Math.Floor(lo + (hi - lo) * share);
+        decimal LerpD(decimal lo, decimal hi) => (decimal)Math.Floor((double)lo + (double)(hi - lo) * share);
+
+        int fire = LerpI(a.FireResistance, b.FireResistance);
+        int cold = LerpI(a.ColdResistance, b.ColdResistance);
+        int lightning = LerpI(a.LightningResistance, b.LightningResistance);
+        int chaos = LerpI(a.ChaosResistance, b.ChaosResistance);
+        int fireMax = LerpI(a.FireMaxResistance, b.FireMaxResistance);
+        int coldMax = LerpI(a.ColdMaxResistance, b.ColdMaxResistance);
+        int lightningMax = LerpI(a.LightningMaxResistance, b.LightningMaxResistance);
+        int chaosMax = LerpI(a.ChaosMaxResistance, b.ChaosMaxResistance);
+        long accuracy = LerpL(a.Accuracy, b.Accuracy);
+        long crit = LerpL(a.CriticalStrikeChancePct, b.CriticalStrikeChancePct);
+        long spellOnlyCrit = LerpL(a.SpellCriticalStrikeChancePct - a.CriticalStrikeChancePct,
+            b.SpellCriticalStrikeChancePct - b.CriticalStrikeChancePct);
+        int attackSpeed = LerpI(a.AttackSpeedPct, b.AttackSpeedPct);
+        int moveSpeed = LerpI(a.MovementVelocityPct, b.MovementVelocityPct);
+        decimal armour = LerpD(a.Armour, b.Armour);
+        decimal evasion = LerpD(a.Evasion, b.Evasion);
+        decimal armourMore = LerpD(a.ArmourMorePct, b.ArmourMorePct);
+        decimal evasionMore = LerpD(a.EvasionMorePct, b.EvasionMorePct);
+        int energyShield = LerpI(a.EnergyShield, b.EnergyShield);
+
+        if (fire == 0 && cold == 0 && lightning == 0 && chaos == 0
+            && fireMax == 0 && coldMax == 0 && lightningMax == 0 && chaosMax == 0
+            && accuracy == 0 && crit == 0 && spellOnlyCrit == 0
+            && attackSpeed == 0 && moveSpeed == 0
+            && armour == 0 && evasion == 0 && armourMore == 0 && evasionMore == 0 && energyShield == 0)
+            return null;
+
+        return new CharacterStats.Bonus(
+            FireResistance: fire, ColdResistance: cold, LightningResistance: lightning, ChaosResistance: chaos,
+            FireMaxResistance: fireMax, ColdMaxResistance: coldMax, LightningMaxResistance: lightningMax, ChaosMaxResistance: chaosMax,
+            Accuracy: accuracy, CriticalStrikeChancePct: crit, SpellCriticalStrikeChancePct: crit + spellOnlyCrit,
+            AttackSpeedPct: attackSpeed, MovementVelocityPct: moveSpeed,
+            Armour: armour, Evasion: evasion, ArmourMorePct: armourMore, EvasionMorePct: evasionMore, EnergyShield: energyShield);
     }
 }
 

@@ -2,7 +2,6 @@ using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Act9To10Encounters;
 using static CampaignBossHelpers;
-using static Game;
 using static Program;
 
 /// <summary>
@@ -18,7 +17,7 @@ using static Program;
 /// (<c>NoRewards = true</c>), plus <c>Garukhan_Sandwall</c> arena gating.</item>
 /// </list>
 /// </summary>
-public static class GarukhanKiraEncounter
+internal sealed class GarukhanKiraEncounter : IEncounter
 {
     public const string Area = "2_9_8";
     public const string Garukhan = "Metadata/Monsters/Garukhan/Garukhan";                    // [6103]
@@ -69,27 +68,58 @@ public static class GarukhanKiraEncounter
         [Stat.BaseMovementVelocityPlusPct] = -25,
     };
 
-    static readonly RuleTable<InstanceState, Fight> Fights = new();
+    // Per-instance fight: the host owns one encounter object for the area instance.
+    readonly EncounterContext context;
+    Fight? fight;
 
-    public static async Task Tick(Player player)
+    public GarukhanKiraEncounter(EncounterContext context) => this.context = context;
+
+    EncounterOutput Output => context.Output;
+    EncounterMath Formulas => context.Formulas;
+    BossCombat Combat => context.Combat;
+    EncounterRng Rng => context.Rng;
+
+    /// <summary>Per-viewer arena gates, synced before the one host step.</summary>
+    public async Task Bind(Player player)
     {
-        if (player.Layout.Id != Area || !CurrentGameWork || !player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Paused)
-            return;
-        if (!Fights.TryGetValue(player.Instance, out var fight))
-        {
-            bool present = player.Area.Monsters.Values.Any(m => m.Variety?.Id is Garukhan or Kira);
-            if (!present) return;
-            fight = Fights.GetValue(player.Instance, _ => new Fight(player));
-        }
-        await fight.Gate.WaitAsync();
-        try
-        {
-            SyncGatesForPlayer(player, fight.Gates);
-            if (IsMonsterRunner(player))
-                await fight.Step(player, AreaTime(player));
-        }
-        finally { fight.Gate.Release(); }
+        if (player.Layout.Id == Area && fight is not null)
+            await PresentGatesForPlayer(player, fight.Gates);
     }
+
+    public async Task Step(Player runner, double now)
+    {
+        if (!Current(runner)) return;
+        fight ??= HasBoss(runner) ? new Fight(this, runner) : null;
+        if (fight is null) return;
+        await fight.Step(runner, now);
+    }
+
+    public async Task Leaving(Player player)
+    {
+        if (player.Layout.Id != Area) return;
+        if (fight is not null)
+        {
+            ReleaseGatesForPlayer(player, fight.Gates);
+            await fight.ReleasePlayerDebuffs(player);
+        }
+    }
+
+    public void Stop()
+    {
+        if (fight is not null)
+        {
+            fight.StopAndClear();
+            ReleaseGatesForArea(context.Area, fight.Gates);
+            fight = null;
+        }
+    }
+
+    static bool Current(Player player) =>
+        player.Layout.Id == Area && Game.CurrentGameWork && player.Connection.PlayerSent
+        && !player.Closed && !player.LeavingArea && !player.Paused;
+
+    static bool HasBoss(Player player) =>
+        player.Area.Monsters.Values.Any(m => m.Variety?.Id is Garukhan or Kira);
 
     public static async Task OnMonsterKilled(MonsterKill kill)
     {
@@ -97,34 +127,14 @@ public static class GarukhanKiraEncounter
         await GrantKiraKilledFlags(kill.Player);
     }
 
-    public static async Task Leaving(Player player)
-    {
-        if (player.Layout.Id != Area) return;
-        if (Fights.TryGetValue(player.Instance, out var fight))
-        {
-            ReleaseGatesForPlayer(player, fight.Gates);
-            await fight.ReleasePlayerDebuffs(player);
-        }
-    }
-
-    public static IDisposable CleanupOnUnload() => new Cleanup();
-    sealed class Cleanup : IDisposable
-    {
-        public void Dispose()
-        {
-            foreach (var pair in Fights) pair.Value.StopAndClear();
-            ReleaseAllGatesOnUnload();
-        }
-    }
-
     static async Task GrantKiraKilledFlags(Player runner)
     {
         foreach (var p in ActivePlayers(runner))
         {
-            if (!ClientHasQuestFlag(p, KilledKiraFlag))
+            if (!Game.ClientHasQuestFlag(p, KilledKiraFlag))
             {
-                await SetQuestFlags(p, [KilledKiraFlag]);
-                await UpdateQuestObjectStates(p, [KilledKiraFlag]);
+                await Game.SetQuestFlags(p, [KilledKiraFlag]);
+                await Game.UpdateQuestObjectStates(p, [KilledKiraFlag]);
             }
         }
     }
@@ -144,7 +154,11 @@ public static class GarukhanKiraEncounter
 
     sealed class Fight
     {
-        public readonly SemaphoreSlim Gate = new(1, 1);
+        readonly GarukhanKiraEncounter encounter;
+        EncounterOutput Output => encounter.Output;
+        EncounterMath Formulas => encounter.Formulas;
+        BossCombat Combat => encounter.Combat;
+        EncounterRng Rng => encounter.Rng;
         public readonly List<ArenaGate> Gates = [];
 
         readonly GameArea area;
@@ -170,8 +184,9 @@ public static class GarukhanKiraEncounter
         double nextSpecial, nextTornado, nextAddWave, nextTornadoStep, nextStormTick;
         int rotation;
 
-        public Fight(Player owner)
+        public Fight(GarukhanKiraEncounter encounter, Player owner)
         {
+            this.encounter = encounter;
             area = owner.Area;
             var placed = AreaPlacements(owner);
             kiraPlacement = placed.Of(KiraPlacementType).FirstOrDefault() is { } kp ? (kp.X, kp.Y) : null;
@@ -194,8 +209,8 @@ public static class GarukhanKiraEncounter
             stopped = true;
             foreach (var p in stormExposures.Keys.ToArray())
             {
-                _ = ReleasePlayerDebuff(p, stormHolder);
-                _ = ReleasePlayerDebuff(p, blindHolder);
+                _ = Combat.ReleasePlayerDebuff(p, stormHolder);
+                _ = Combat.ReleasePlayerDebuff(p, blindHolder);
             }
             stormExposures.Clear();
         }
@@ -203,13 +218,13 @@ public static class GarukhanKiraEncounter
         public async Task ReleasePlayerDebuffs(Player p)
         {
             stormExposures.Remove(p);
-            await ReleasePlayerDebuff(p, stormHolder);
-            await ReleasePlayerDebuff(p, blindHolder);
+            await Combat.ReleasePlayerDebuff(p, stormHolder);
+            await Combat.ReleasePlayerDebuff(p, blindHolder);
         }
 
         public async Task Step(Player runner, double now)
         {
-            if (stopped || !CurrentGameWork || runner.Paused) return;
+            if (stopped || !Game.CurrentGameWork || runner.Paused) return;
             await ExpireEffects(runner, effects, now);
             await StepSweeps(runner, now);
 
@@ -253,7 +268,7 @@ public static class GarukhanKiraEncounter
             if (!kiraSpawned)
             {
                 kiraSpawned = true;
-                bool alreadyKilled = ActivePlayers(runner).All(p => ClientHasQuestFlag(p, KilledKiraFlag));
+                bool alreadyKilled = ActivePlayers(runner).All(p => Game.ClientHasQuestFlag(p, KilledKiraFlag));
                 if (!alreadyKilled)
                 {
                     var kSpot = kiraPlacement ?? RingSpot(runner, arenaCenter, 1.2, 16);
@@ -326,7 +341,7 @@ public static class GarukhanKiraEncounter
                 await SpawnSandWave(runner, bossId, boss.Level, 2);
             }
 
-            if (now < boss.BusyUntil || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0) return;
+            if (now < boss.BusyUntil || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0) return;
 
             var aim = target.Walk.Position(now);
             double dist = Distance(pos, aim);
@@ -456,7 +471,7 @@ public static class GarukhanKiraEncounter
         async Task SpawnSandWave(Player runner, uint bossId, byte level, int count)
         {
             int living = adds.Count(id => id != kiraId && runner.Area.Monsters.TryGetValue(id, out var m) && Alive(m));
-            var rng = AreaRng(runner);
+            var rng = Rng;
             for (int i = 0; i < count && living + i < 6; i++)
             {
                 var spot = minionSpawners.Count > 0
@@ -494,23 +509,23 @@ public static class GarukhanKiraEncounter
         {
             if (!sandstormActive || now < nextStormTick) return;
             nextStormTick = now + 0.3;
-            var (minDmg, maxDmg) = Monsters.BaseDamage(boss.Variety!, boss.Level) ?? (28, 42);
+            var (minDmg, maxDmg) = Game.Monsters.BaseDamage(boss.Variety!, boss.Level) ?? (28, 42);
             double stormDps = (minDmg + maxDmg) * 0.55;
 
             foreach (var p in ActivePlayers(runner))
             {
                 var at = p.Walk.Position(now);
                 double dist = Distance(at, arenaCenter);
-                bool inStorm = p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p) && dist > safeRadius && dist <= 135;
+                bool inStorm = p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p) && dist > safeRadius && dist <= 135;
                 if (inStorm)
                 {
-                    await HoldPlayerDebuff(p, stormHolder, SandstormBuff, bossId, SandstormDebuffStats);
-                    await HoldPlayerDebuff(p, blindHolder, BlindedBuff, bossId, EmptyStats);
+                    await Combat.HoldPlayerDebuff(p, stormHolder, SandstormBuff, bossId, SandstormDebuffStats);
+                    await Combat.HoldPlayerDebuff(p, blindHolder, BlindedBuff, bossId, EmptyStats);
                 }
                 else
                 {
-                    await ReleasePlayerDebuff(p, stormHolder);
-                    await ReleasePlayerDebuff(p, blindHolder);
+                    await Combat.ReleasePlayerDebuff(p, stormHolder);
+                    await Combat.ReleasePlayerDebuff(p, blindHolder);
                 }
 
                 if (!stormExposures.TryGetValue(p, out var exp))

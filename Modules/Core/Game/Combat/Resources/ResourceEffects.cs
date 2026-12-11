@@ -8,7 +8,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
     public IModuleLifetime? Rules { get; } = rules;
     public IModuleLifetime? Source { get; } = source;
     public long Generation;
-    public readonly ManaRecoupState Mana = new();
+    public readonly ManaRecoupState Mana = new(player?.UtilityFlaskEffects);
     internal readonly PriorityQueue<uint, double> DelayedHitLifeLoss = new();
     public readonly TimedBlind PlayerBlind = new();
     internal FlameTouchedState? FlameTouched;
@@ -175,6 +175,7 @@ public static partial class Game
         player.RecentEvents.RecordAmount(StatConditions.SpentMana, ResourceEffectsTime(player), amount);
         SigilManaSpent(player, amount, AreaTime(player));
         RecordArcaneWakeManaSpentLocked(player, amount, AreaTime(player));
+        RecordZerphiManaSpentLocked(player, amount, AreaTime(player));
         var state = ResourceEffectsOf(player);
         if (!ResourceEffectsCurrent(player, state)) return;
         int Get(uint key) => playerStats.GetValueOrDefault(key);
@@ -191,7 +192,7 @@ public static partial class Game
             && player.PlayerMana >= UnreservedMana(player))
         { state.Mana.Take(at); state.Mana.DiscardRecoveryFraction(); }
     }
-    static void RecordUsedSkillLocked(Player player, double now, int effect = -1, bool activated = true)
+    static void RecordUsedSkillLocked(Player player, double now, int effect = -1, bool activated = true, ushort? manualSkill = null)
     {
         if (MapSkillActionSpeedPerUse(player) != 0)
         {
@@ -215,8 +216,51 @@ public static partial class Game
             if (skills.IsSpell(effect) && !skills.IsAttack(effect)) player.RecentEvents.Record(StatConditions.CastSpell, now);
         }
         var raw = StatSourceValues(player);
+        // Caster Mastery: "25% chance to open nearby Chests when you Cast a Spell" (direct spell casts only; not totems, traps or mines).
+        if (activated && effect >= 0 && manualSkill is ushort castSkill
+            && raw.GetValueOrDefault(Stat.OpenNearbyChestsOnCastChancePct) is > 0 and var chestChance)
+        {
+            var skills = SkillsFor(player);
+            if (skills.IsSpell(effect) && !skills.IsAttack(effect)
+                && !skills.HasType(effect, "SummonsTotem") && !skills.HasType(effect, "Trapped") && !skills.HasType(effect, "RemoteMined")
+                && !skills.HasType(effect, "Triggered") && !skills.HasType(effect, "InbuiltTrigger"))
+            {
+                var supported = SupportedSkill(player, castSkill);
+                if (supported.Stats.GetValueOrDefault(Stat.IsTotem) == 0 && PlacedKind(supported) is (false, false)
+                    && !supported.Supports.Any(s => s.Effect.Added.Contains(36))
+                    && GameServer.Core.World.RandomRolls.Chance(chestChance, 100, AreaRng(player)))
+                {
+                    var chestAt = player.Walk.Position(now);
+                    ProjectilesFor(player).Enqueue(async () =>
+                    {
+                        if (!player.Closed && !player.LeavingArea && player.PlayerLife > 0)
+                            await GameEvents.RunChestsOpened(player, chestAt, Slayer.NearbyRadius);
+                    });
+                }
+            }
+        }
         if (activated && effect >= 0) BlindOnElementalSkillUseLocked(player, effect, now, raw);
         ApplySiphoningSkillUseLocked(player, now, raw);
+        if (activated && effect >= 0
+            && raw.GetValueOrDefault(Stat.RecoverPctOfMaximumManaOver1SecondOnGuardSkillUse) is > 0 and var manaPercent
+            && SkillsFor(player).IsGuard(effect))
+        {
+            var state = ResourceEffectsOf(player);
+            if (ResourceEffectsCurrent(player, state))
+                state.Mana.RecoverOver(ResourceEffectsTime(player),
+                    player.Pools.Mana * (decimal)manaPercent / 100m, 1, ManaRecoupRate(PlayerStatValues(player).GetValueOrDefault));
+        }
+        // Chaos Mastery: "Lose 10% of Life and Energy Shield when you use a Chaos Skill" (of maximum; Life stays at 1 or more).
+        if (activated && effect >= 0
+            && raw.GetValueOrDefault(Stat.LosePctOfLifeAndEnergyShieldWhenYouUseAChaosSkill) is > 0 and var lifeShieldPct
+            && player.PlayerLife > 0 && SkillsFor(player).HasType(effect, "Chaos"))
+        {
+            long lifeLoss = (long)player.PlayerMaxLife * Math.Min(lifeShieldPct, 100) / 100;
+            player.PlayerLife -= (uint)Math.Min(player.PlayerLife - 1L, lifeLoss);
+            double shieldCarry = 0;
+            player.EnergyShield.Lose(player.EnergyShield.Maximum * (long)Math.Min(lifeShieldPct, 100) / 100, ref shieldCarry);
+            player.Frames.Area?.Life.Resend(player);
+        }
         long loss = activated ? Math.Max(0, raw.GetValueOrDefault(Stat.LoseXManaWhenYouUseSkill)) : 0;
         if (activated && raw.GetValueOrDefault(Stat.LosePctOfManaWhenYouUseAnAttackSkill) is > 0 and var percent
             && (effect < 0 || SkillsFor(player).IsAttack(effect)))
@@ -238,7 +282,7 @@ public static partial class Game
         if (raw.GetValueOrDefault(Stat.Recover10PctManaOnSkillUsePctChanceWhileAffectedByClarity) is int clarity and not 0
             && AffectingAuras(player).Any(a => a.AffectsSelf && a.EffectId == "Clarity"))
             chance = ActorScale.Saturate((long)chance + clarity);
-        if (chance <= 0) return;
+        if (chance <= 0 || ManaRecoveryBlocked(player, now)) return;
 
         uint cap = (uint)UnreservedMana(player);
         if (player.PlayerMana < cap && RandomRolls.Chance(chance, 100, AreaRng(player)))
@@ -251,7 +295,13 @@ public static partial class Game
         { state.Mana.Take(now); state.Mana.DiscardRecoveryFraction(); }
     }
     public static bool CompleteResourceRecoveryLocked(Player player, double from, double now,
-        IReadOnlyDictionary<uint, int> stats, double earnedMana, uint manaBefore, uint manaCap, ref double manaCarry)
+        IReadOnlyDictionary<uint, int> stats, double earnedMana, uint manaBefore, uint manaCap, ref double manaCarry) =>
+        CompleteResourceRecoveryLocked(player, from, now, stats, earnedMana, manaBefore, manaCap, ref manaCarry, 0);
+
+    static bool CompleteResourceRecoveryLocked(Player player, double from, double now,
+        IReadOnlyDictionary<uint, int> stats, double earnedMana, uint manaBefore, uint manaCap, ref double manaCarry,
+        double manaSpent, bool manaIntegratedBySource = false,
+        System.Runtime.CompilerServices.StrongBox<double>? lifeRecoveryCover = null)
     {
         if (player.WitchbaneImmunityUntil is > 0 and var expiry && now >= expiry)
         {
@@ -260,7 +310,7 @@ public static partial class Game
             MarkPlayerStats(player, PlayerStatStep.SelfVulnerability);
         }
         AdvanceWardLocked(player, now);
-        AdvancePlayerAilmentsLocked(player, from, now, stats);
+        AdvancePlayerAilmentsLocked(player, from, now, stats, lifeRecoveryCover);
         if (player.PlayerLife > 0) AdvanceSiphoningDamageLocked(player, now, stats);
         if (player.PlayerLife > 0) AdvanceHerEmbraceDamageLocked(player, now, stats);
         if (player.PlayerLife > 0) AdvanceFlameTouchedDamage(player, now, stats);
@@ -277,9 +327,17 @@ public static partial class Game
             player.EnergyShield.Empty(); ClearWardBreakOnDeath(player); return false;
         }
         var state = ResourceEffectsOf(player);
-        double recoup = ResourceEffectsCurrent(player, state) ? state.Mana.Take(now) : 0;
+        double recoup = ResourceEffectsCurrent(player, state) ? state.Mana.Take(now)
+            * PanelStats.FinalRecoverySpeedMultiplier(stats.GetValueOrDefault, Stat.ManaRecoverySpeedPlusPctFinalFromMap) : 0;
+        if ((manaIntegratedBySource ? SiphonBlocksManaRecovery(player) : ManaRecoveryBlocked(player, now))
+            || stats.GetValueOrDefault(Stat.NoManaRecovery) != 0)
+        {
+            recoup = 0;
+            earnedMana = Math.Min(earnedMana, 0);
+            manaCarry = Math.Min(manaCarry, 0);
+        }
         // Advance from live PlayerMana so Chaos DoT Mana-before-Life drain applied above is preserved.
-        player.PlayerMana = RecoveryPool.Advance(player.PlayerMana, manaCap, earnedMana + recoup, ref manaCarry);
+        player.PlayerMana = RecoveryPool.Advance(player.PlayerMana, manaCap, earnedMana + recoup - manaSpent, ref manaCarry);
         if (player.PlayerMana >= manaCap && ResourceEffectsCurrent(player, state)) state.Mana.DiscardRecoveryFraction();
         return true;
     }

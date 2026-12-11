@@ -14,6 +14,14 @@ internal static class DeepwaterPlanner
     /// <summary>Mods domain 40, generation type 3: the 66 border modifiers. They carry no spawn weights.</summary>
     const int BorderDomain = 40, BorderGeneration = 3;
     const string HardModeOnly = "HardMode";
+    // Border mods in Mods.dat whose rolled stat values have no matching rule in
+    // Metadata/StatDescriptions/deepwater_implicit_stat_descriptions.txt (0x140419720), causing the client to render
+    // the raw mod Id. DeepwaterBorderMagicMonsterMods2 rolls map_magic_monster_num_additional_modifiers = 2, while
+    // deepwater_implicit_stat_descriptions.txt only defines a rule for value 1.
+    static readonly HashSet<string> UndescribedBorderMods = new(StringComparer.Ordinal)
+    {
+        "DeepwaterBorderMagicMonsterMods2",
+    };
 
     sealed record SavedMod(string Id, int[] Values);
     sealed record Saved(List<SavedMod> Border, int Rerolls);
@@ -28,7 +36,8 @@ internal static class DeepwaterPlanner
         {
             if (CharacterSaves.ModuleData(CharacterName(player), SaveKey) is { } json && JsonSerializer.Deserialize<Saved>(json) is { } saved)
             {
-                var border = saved.Border.Select(s => mods.ById(s.Id) is { } mod ? new ItemMod(ModSection.Implicit, mod.Hash, s.Values) : null).ToList();
+                var border = saved.Border.Select(s => !UndescribedBorderMods.Contains(s.Id) && mods.ById(s.Id) is { } mod
+                    ? new ItemMod(ModSection.Implicit, mod.Hash, s.Values) : null).ToList();
                 if (border.All(b => b is not null)) return new([.. border!], saved.Rerolls);
             }
         }
@@ -103,7 +112,9 @@ internal static class DeepwaterPlanner
     static List<ItemMod> Roll(Player player, Random random)
     {
         bool hard = LeagueFor(player).HardMode;
-        var allBorder = ItemsFor(player).Mods.All.Where(m => m.Domain == BorderDomain && m.GenerationType == BorderGeneration).ToList();
+        var allBorder = ItemsFor(player).Mods.All
+            .Where(m => m.Domain == BorderDomain && m.GenerationType == BorderGeneration && !UndescribedBorderMods.Contains(m.Id))
+            .ToList();
         HashSet<string>? hardModeFamilies = hard
             ? allBorder.Where(m => m.Id.EndsWith(HardModeOnly, StringComparison.Ordinal)).Select(m => BorderFamily(m.Id)).ToHashSet(StringComparer.Ordinal)
             : null;

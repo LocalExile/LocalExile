@@ -62,7 +62,7 @@ public static partial class Game
                 var hit = PlayerHitDamage.Resolve(woven.Add(DamageType.Physical, contact.AddedPhysical),
                     HitStat, conversion, spell: false, area: true,
                     secondary: true, additionalIncreased: increased + target.HitIncrease);
-                var rows = AilmentPanelStats.Compute(new("secondary", false), woven, conversion, TargetStat,
+                var rows = AilmentPanelStats.Compute(new("secondary", false) { CapturePoisonAgainstVines = true }, woven, conversion, TargetStat,
                     increased + target.AilmentIncrease);
                 var ignite = IgniteSettingsFrom(rows, "secondary", TargetStat, player);
                 var poison = PoisonSettingsFrom(rows, "secondary", TargetStat, player: player);
@@ -76,7 +76,7 @@ public static partial class Game
                 ? Profile(increased) : normal;
             var penetration = Penetration.Of(playerStats, Stats, attack: false);
             var resistanceMods = HitResistMods(playerStats);
-            var hitRolls = HitRollsFor(playerStats);
+            var hitRolls = HitRollsFor(playerStats) with { AreaHit = true };
             bool previousSecondary = player.Reservations.Secondary;
             player.Reservations.Secondary = true;
             try
@@ -107,7 +107,7 @@ public static partial class Game
                     var elemental = ReadElementalHitResistances(target, rolled, now, penetration, strike, defenses);
                     var mitigated = rolled.Select((type, range) =>
                     {
-                        if (range.IsZero) return range;
+                        if (range.IsZero || target.Effects.IsImmuneTo(type)) return default;
                         var (resistanceType, value) = ElementalHitResistance(target, type, penetration, now, strike, defenses, elemental);
                         return range.Scale(Math.Max(0, 1 - HitResistances.FinalValue(resistanceType, value, strike, defenses, invert) / 100));
                     });

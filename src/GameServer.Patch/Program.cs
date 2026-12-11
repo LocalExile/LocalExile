@@ -67,7 +67,7 @@ var app = builder.Build();
 
 int patchTcpPort = GameServer.Core.ServerConfig.PatchPort;
 var config = PatchServerConfig.From(Environment.GetEnvironmentVariable, listenUrl, passthroughFlag);
-_ = Task.Run(() => ServePatchProtocol(patchTcpPort, config.WebRoot, config.BackupWebRoot));
+_ = Task.Run(() => ServePatchProtocol(patchTcpPort, config.WebRoot, config.BackupWebRoot, app.Lifetime.ApplicationStopping));
 
 string cdnBase = config.CdnBase;
 string gatewayList = LoadGatewayList();
@@ -82,9 +82,8 @@ var http = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = true, Con
     Timeout = TimeSpan.FromMinutes(10),
 };
 
-int served = 0, passthrough = 0, failed = 0;
-var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-int logged = 0;
+int served = 0, passthrough = 0, failed = 0, logged = 0;
+var seen = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
 
 app.Run(async ctx =>
 {
@@ -95,15 +94,12 @@ app.Run(async ctx =>
     {
         ctx.Response.ContentType = "text/plain";
         await ctx.Response.Body.WriteAsync(gatewayListBytes);
-        served++;
+        Interlocked.Increment(ref served);
         return;
     }
 
-    if (logged < 30 && seen.Add(path))
-    {
+    if (Volatile.Read(ref logged) < 30 && seen.TryAdd(path, 0) && Interlocked.Increment(ref logged) <= 30)
         Console.WriteLine($"[patch] {req.Method} {path}{req.QueryString}");
-        logged++;
-    }
 
     if (!config.CdnPassthrough)
     {
@@ -124,31 +120,48 @@ app.Run(async ctx =>
         if (resp.Content.Headers.ContentType is { } ct) ctx.Response.ContentType = ct.ToString();
         if (resp.Content.Headers.ContentLength is { } cl) ctx.Response.ContentLength = cl;
         await resp.Content.CopyToAsync(ctx.Response.Body, ctx.RequestAborted);
-        passthrough++;
-        if (passthrough % 500 == 0)
-            Console.WriteLine($"[patch] pass={passthrough} gw={served} fail={failed}");
+        int passCount = Interlocked.Increment(ref passthrough);
+        if (passCount % 500 == 0)
+            Console.WriteLine($"[patch] pass={passCount} gw={Volatile.Read(ref served)} fail={Volatile.Read(ref failed)}");
     }
     catch (Exception ex)
     {
-        failed++;
-        if (failed <= 20) Console.WriteLine($"[patch] proxy-fail {target}: {ex.GetType().Name}: {ex.Message}");
+        int failCount = Interlocked.Increment(ref failed);
+        if (failCount <= 20) Console.WriteLine($"[patch] proxy-fail {target}: {ex.GetType().Name}: {ex.Message}");
         if (!ctx.Response.HasStarted) ctx.Response.StatusCode = StatusCodes.Status502BadGateway;
     }
 });
 
-Console.WriteLine($"[patch] totals: pass={passthrough} gw={served} fail={failed}");
 app.Run();
+Console.WriteLine($"[patch] totals: pass={Volatile.Read(ref passthrough)} gw={Volatile.Read(ref served)} fail={Volatile.Read(ref failed)}");
 return 0;
 
 // Answers with the GGPK's root hash, so the client's local data always looks current.
-static async Task ServePatchProtocol(int port, string webRoot, string backupWebRoot)
+static async Task ServePatchProtocol(int port, string webRoot, string backupWebRoot, CancellationToken stopping)
 {
     var listener = new TcpListener(IPAddress.Loopback, port);
     listener.Start();
     Console.WriteLine($"[patch] patching protocol on tcp/{port}, web root={webRoot}, backup={backupWebRoot}");
-    while (true)
+    try
     {
-        using var tcp = await listener.AcceptTcpClientAsync();
+        while (!stopping.IsCancellationRequested)
+        {
+            TcpClient tcp;
+            try { tcp = await listener.AcceptTcpClientAsync(stopping); }
+            catch (OperationCanceledException) when (stopping.IsCancellationRequested) { break; }
+            _ = HandlePatchClientAsync(tcp, webRoot, backupWebRoot, stopping);
+        }
+    }
+    finally
+    {
+        listener.Stop();
+    }
+}
+
+static async Task HandlePatchClientAsync(TcpClient tcp, string webRoot, string backupWebRoot, CancellationToken stopping)
+{
+    using (tcp)
+    {
         string peer = tcp.Client.RemoteEndPoint?.ToString() ?? "?";
         try
         {
@@ -156,11 +169,16 @@ static async Task ServePatchProtocol(int port, string webRoot, string backupWebR
             byte[] buf = new byte[256];
             int have = 0;
             byte? version;
-            while ((version = PatchProtocol.TryReadHello(buf.AsSpan(0, have))) is null)
+            using (var helloTimeout = CancellationTokenSource.CreateLinkedTokenSource(stopping))
             {
-                int n = await stream.ReadAsync(buf.AsMemory(have));
-                if (n == 0) throw new IOException("closed before hello");
-                have += n;
+                helloTimeout.CancelAfter(TimeSpan.FromSeconds(15));
+                while ((version = PatchProtocol.TryReadHello(buf.AsSpan(0, have))) is null)
+                {
+                    if (have == buf.Length) throw new InvalidDataException("hello exceeded buffer");
+                    int n = await stream.ReadAsync(buf.AsMemory(have), helloTimeout.Token);
+                    if (n == 0) throw new IOException("closed before hello");
+                    have += n;
+                }
             }
             // Read per connection: live.ps1 refreshes it before each client start. Without it the connection closes: a
             // wrong hash would make the client start patching.
@@ -168,14 +186,19 @@ static async Task ServePatchProtocol(int port, string webRoot, string backupWebR
             Console.WriteLine($"[patch] {peer} hello v{version}{(version == PatchProtocol.ExpectedVersion ? "" : " (unexpected)")}; root hash {Convert.ToHexString(hash).ToLowerInvariant()}");
             if (!hash.AsSpan().ContainsAnyExcept((byte)0))
                 Console.WriteLine($"[patch] zero root hash: expected for a Steam install (no Content.ggpk). A standalone client's Content.ggpk with a zero root hash makes it try to patch and time out at \"Checking resources\"; close the client and run GameServer.Patch root-hash <Content.ggpk> --repair --save (LocalExile does this on start)");
-            await stream.WriteAsync(PatchProtocol.EncodeWelcome(hash, webRoot, backupWebRoot));
+            await stream.WriteAsync(PatchProtocol.EncodeWelcome(hash, webRoot, backupWebRoot), stopping);
             // A client that still wants to patch sends more requests; log them (not implemented).
-            while (true)
+            while (!stopping.IsCancellationRequested)
             {
-                int n = await stream.ReadAsync(buf);
+                int n = await stream.ReadAsync(buf, stopping);
                 if (n == 0) break;
                 Console.WriteLine($"[patch] {peer} sent {n} more bytes (unhandled): {Convert.ToHexString(buf, 0, Math.Min(n, 64))}");
             }
+        }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested) { }
+        catch (OperationCanceledException)
+        {
+            Console.WriteLine($"[patch] {peer} hello timed out");
         }
         catch (Exception ex) when (ex is IOException or SocketException or InvalidDataException or System.Text.Json.JsonException or FormatException)
         {

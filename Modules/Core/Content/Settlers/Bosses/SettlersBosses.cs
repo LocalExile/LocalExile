@@ -922,6 +922,17 @@ public static class SettlersBosses
         return total;
     }
 
+    /// <summary>The weighted unique list of a Settlers boss from the <c>drop_reward_pools</c> pool <paramref name="poolId"/>
+    /// (entry_id = unique name), or the code <paramref name="fallback"/> (logged by <c>LootConstants.RewardPool</c>) when the pool is missing.</summary>
+    internal static IReadOnlyList<(string Name, int Weight)> UniquePool(string poolId, IReadOnlyList<(string Name, int Weight)> fallback)
+    {
+        if (LootConstants.RewardPool(poolId) is not { } rows) return fallback;
+        var pool = new List<(string Name, int Weight)>(rows.Count);
+        foreach (var r in rows)
+            if (r.Enabled && r.Weight > 0) pool.Add((r.EntryId, Math.Max(1, (int)Math.Round(r.Weight))));
+        return pool;
+    }
+
     internal static async Task<bool> TryDropBossUnique(Player owner, (int X, int Y) at, int areaLevel,
         IReadOnlyList<(string Name, int Weight)> pool, double dropChance, int scatterIndex)
     {
@@ -951,6 +962,7 @@ public static class SettlersBosses
         var catalog = ItemsFor(owner);
         var rng = AreaRng(owner);
         int count = rng.Next(minCount, maxCount + 1);
+        // The choice is uniform over every Runegraft the client lists (ValidRunegraftIds): no published weights, so there is no pool row.
         int dropped = 0;
         for (int i = 0; i < count; i++)
         {

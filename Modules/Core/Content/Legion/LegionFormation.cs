@@ -108,13 +108,40 @@ sealed class LegionFormation
     public string Describe() => $"{(_orderly ? "rows" : "loose")} {_width:0}x{_depth:0} spacing {_pitch:0.#}";
 
     /// <summary>The cell of one member standing in the band, or null when none is free and walkable (the member is skipped).
-    /// <paramref name="body"/> is its size in cells; <paramref name="centred"/> puts it in the middle of the rear (the general).</summary>
-    public (int X, int Y)? Place(int fromPct, int toPct, int body, bool centred)
+    /// <paramref name="body"/> is its size in cells; <paramref name="centred"/> puts it in the middle of the rear (the general);
+    /// <paramref name="guaranteed"/> falls back to relaxed spacing / nearest open walkable spot so Generals and War Chests
+    /// never silently vanish in tight or heavily juiced encounters.</summary>
+    public (int X, int Y)? Place(int fromPct, int toPct, int body, bool centred, bool guaranteed = false)
     {
         int walk = body;   // walkability takes the real size; the capped one is for spacing
         body = Body(body);
-        return (_orderly ? PlaceOnGrid(fromPct, toPct, body, walk, centred) : PlaceLoose(fromPct, toPct, body, walk, centred))
+        var spot = (_orderly ? PlaceOnGrid(fromPct, toPct, body, walk, centred) : PlaceLoose(fromPct, toPct, body, walk, centred))
             ?? PlaceNearest(fromPct, toPct, body, walk);
+        if (spot is not null || !guaranteed) return spot;
+        // Fallback for high-priority members (Generals, War Hoards, War Chests): sample relaxed spacing across the army
+        // wedge first, then accept any walkable open cell near the band centre so chests never drop on narrow maps.
+        for (int i = 0; i < 48; i++)
+        {
+            double pct = Math.Clamp(fromPct + _rng.NextDouble() * Math.Max(10, toPct - fromPct), 0, 100);
+            double along = pct / 100.0 * _depth;
+            double lateral = (_rng.NextDouble() - 0.5) * _width;
+            var (x, y) = At(along, lateral);
+            if (Open(x, y, Math.Min(walk, 2)) && !Crowded(x, y, body, factor: 0.45))
+            {
+                Remember(x, y, body);
+                return (x, y);
+            }
+        }
+        var target = At((fromPct + toPct) / 200.0 * _depth, (_rng.NextDouble() - 0.5) * _width * 0.5);
+        var fallback = _player.Layout.Near(target);
+        if (Open(fallback.X, fallback.Y, 1))
+        {
+            Remember(fallback.X, fallback.Y, body);
+            return fallback;
+        }
+        var nearMonolith = _player.Layout.Near((_cx, _cy));
+        Remember(nearMonolith.X, nearMonolith.Y, body);
+        return nearMonolith;
     }
 
     /// <summary>The last resort when the band and the block hold no free slot (a block packed by its soldiers): the nearest free walkable

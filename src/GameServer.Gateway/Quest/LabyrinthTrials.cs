@@ -35,6 +35,9 @@ public static class LabyrinthTrials
         MultiSwitch = "Metadata/Terrain/Labyrinth/Objects/Puzzle_Parts/Switch_Multi",
         OpenDoor = "Metadata/Terrain/Labyrinth/Objects/Puzzle_Parts/Door_Open",
         Plaque = "Metadata/QuestObjects/Labyrinth/LabyrinthTrialPlaque",
+        MapEndPlaque = "Metadata/QuestObjects/Labyrinth/EndGameLabyrinthTrialPlaque",
+        MapTrialGate = "Metadata/QuestObjects/Labyrinth/LabyrinthTrialPortal",
+        MapTrialReturnGate = "Metadata/Terrain/Labyrinth/Objects/MapLabyrinthTrialReturnPortal",
         // The ElegantHouse tiles' thin walls a hit breaks (Smashable: transition_on_damage_taken, attackable; its
         // transition plays the break and removes its collision).
         SmashableWall = "Metadata/Terrain/Labyrinth/Objects/LabyrinthSmashableDoor",
@@ -42,6 +45,9 @@ public static class LabyrinthTrials
         // it (hide_hover; num_states 3, 2 pulled).
         HiddenWall = "Metadata/Terrain/Labyrinth/Objects/HiddenDoor_Long",
         HiddenSwitch = "Metadata/Terrain/Labyrinth/Objects/HiddenDoor_Switch",
+        // The Upper Prison's secret wall to the Chemist's Strongbox (prison_slidingdoor_virtual.et's tile
+        // hidden_prison_secretwall_openanimation_v01_01.tdt): the long one's components, num_states 3.
+        HiddenWallShort = "Metadata/Terrain/Labyrinth/Objects/HiddenDoor_Short",
         Portal = "Metadata/Terrain/Labyrinth/Objects/LabyrinthTrialReturnPortal",
         // The Sarn Encampment statue's state: opened by its plaque with the Normal trials done (QuestObjects Act3Objects).
         // The server's own flag (no QuestFlags row): LabyrinthAccess, set with it, every character has through the plaza's
@@ -1332,6 +1338,8 @@ public static class LabyrinthTrials
         "alcove_railing.ao" => (17, 2.5),
         "eleganthouse_thinwallstraight_smashable_openanimation_v01_01_animation.ao" => (11.5, 2.5),
         "gardendry_wall_straight_secretwall_v01_01_openanimation.ao" => (11.5, 4),
+        // The Upper Prison's sliding secret wall: its .ao walk Hull, about ±17 × ±14.
+        "hidden_prison_secretwall_openanimation_v01_01_sliding_animation.ao" => (17, 14),
         _ => (14, 6),
     };
 
@@ -1417,6 +1425,7 @@ public static class LabyrinthTrials
         [LabyrinthWiring.CounterDoor] = ["Positioned", "InteractionAction", "BaseEvents", "Animated", "Transitionable", "TriggerableBlockage", "MinimapIcon"],
         [SmashableWall] = ["Positioned", "BaseEvents", "Animated", "Stats", "InteractionAction", "Transitionable", "TriggerableBlockage"],
         [HiddenWall] = ["Positioned", "BaseEvents", "Animated", "Transitionable", "TriggerableBlockage", "MinimapIcon"],
+        [HiddenWallShort] = ["Positioned", "BaseEvents", "Animated", "Transitionable", "TriggerableBlockage", "MinimapIcon"],
         [HiddenSwitch] = ["Positioned", "Transitionable", "BaseEvents", "Animated", "InteractionAction"],
         [StatueSpawner] = ["Positioned", "BaseEvents", "Animated", "Transitionable", "TriggerableBlockage"],
         [LabyrinthWiring.OnceMultiSwitch] = ["Positioned", "Transitionable", "InteractionAction", "BaseEvents", "Animated", "MinimapIcon"],
@@ -1435,7 +1444,10 @@ public static class LabyrinthTrials
 
     /// <summary>Whether it is a door a lever or a counter opens (Door_Closed, Door_Counter), or the trial's own door or a
     /// plain one.</summary>
-    public static bool IsDoor(string type) => type is IntroDoor or Door or BarDoor or LabyrinthWiring.CounterDoor or SmashableWall or HiddenWall;
+    public static bool IsDoor(string type) => type is IntroDoor or Door or BarDoor or LabyrinthWiring.CounterDoor or SmashableWall or HiddenWall or HiddenWallShort;
+
+    /// <summary>A secret wall the hidden switches open (the Labyrinth's long one, the Upper Prison's short one).</summary>
+    public static bool IsHiddenWall(string type) => type is HiddenWall or HiddenWallShort;
 
     /// <summary>Whether an opened Locked Door goes once its opening has played (the trials' bars, lifted out of the way);
     /// the Labyrinth's rooms' gates (<c>DryGarden_SmallGate</c>, <c>RuinedTemple_SmallGate</c>) swing open and stay (live
@@ -1449,19 +1461,21 @@ public static class LabyrinthTrials
 
     /// <summary>Whether a tile object is sent at its tile line's height (the smashable walls hang 101 up, their upper part
     /// in the floor without it; live 2026-11-01).</summary>
-    public static bool AtTileHeight(string type) => type is SmashableWall or HiddenWall || IsStatueSpawner(type);
+    public static bool AtTileHeight(string type) => type is SmashableWall or HiddenWall or HiddenWallShort || IsStatueSpawner(type);
 
     /// <summary>Whether a door in this Transitionable state blocks the way.</summary>
     public static bool Blocks(string type, byte state) => type == OpenDoor ? state == Open : state == Closed;
 
     /// <summary>Positioned sizes (object_size − 1): the doors and the lever 4, the plaque and the portal 6, a smashable
     /// wall 6, a hidden switch 8.</summary>
-    public static int Size(string type) => type switch { Plaque or Portal or SmashableWall => 5, HiddenSwitch => 7, IzaroFights.Gate => IzaroFights.GateSize, _ => 3 };
+    public static int Size(string type) => type switch { Plaque or MapEndPlaque or Portal or SmashableWall => 5, HiddenSwitch => 7, IzaroFights.Gate => IzaroFights.GateSize, _ => 3 };
+
+    public static bool IsPlaque(string type) => type is Plaque or MapEndPlaque;
 
     public static bool Handles(string type) => Components.ContainsKey(Kind(type));
 
     // The Components row of a type: a plate's (Plate), a statue spawner's (they share StatueSpawner.ot's).
-    static string Kind(string type) => IsStatueSpawner(type) ? StatueSpawner : Plate(type);
+    static string Kind(string type) => IsPlaque(type) ? Plaque : IsStatueSpawner(type) ? StatueSpawner : Plate(type);
 
     /// <summary>The Labyrinth tiles' statues that wake (<c>Metadata/Monsters/Statue/*/Spawner_LabyrinthStatue*</c>,
     /// extending <c>StatueSpawner.ot</c>: server-only, Transitionable, blocked; transitioned, its stone is hidden), and the
@@ -1517,7 +1531,7 @@ public static class LabyrinthTrials
         trial.Flag.StartsWith("Normal", StringComparison.Ordinal) ? 1 : trial.Flag.StartsWith("Cruel", StringComparison.Ordinal) ? 2
         : trial.Flag.StartsWith("Merciless", StringComparison.Ordinal) ? 3 : 4;
 
-    static Dictionary<string, Trial> All = default!;
+    static Dictionary<string, Trial> All = [];
 
     static Dictionary<string, Trial> LoadAll()
     {

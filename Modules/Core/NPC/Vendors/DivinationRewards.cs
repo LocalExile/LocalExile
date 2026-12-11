@@ -114,6 +114,12 @@ static class DivinationRewards
         int quality = reward.QualityMax > 0 ? random.Next(reward.Quality, reward.QualityMax + 1) : reward.Quality;
         item = item with { ItemLevel = (byte)Math.Clamp(levelOfItem, 1, 100), StackSize = (ushort)reward.Count,
             Quality = quality > 0 ? (byte)quality : item.Quality };
+        if (quality > 0 && CurrencyEffects.IsJewellery(type))
+        {
+            var catalysts = items.JewelleryCatalystTypes;
+            if (catalysts.Count == 0) return null;
+            item = item with { AlternateQualityType = catalysts[random.Next(catalysts.Count)] };
+        }
         if (reward.Equipment is { } rule)
             item = DivinationEquipmentRewards.Apply(item, type, reward, rule, items, rolls, random);
         else if (reward.Kind == "rare") item = rolls.Alchemy(item, random);
@@ -126,6 +132,12 @@ static class DivinationRewards
             item = item with { Sockets = [.. Enumerable.Range(0, 6).Select(_ => new ItemSocket(
                 reward.WhiteSockets ? SocketColour.White : SocketColours.Roll(requirements, item.ItemLevel, item.Quality, random)))],
                 Links = [6] };
+        }
+        if (reward.Corrupted && reward.Equipment is { Special: "elder_guardian", Modifiers: 8 })
+        {
+            if (item.Mods.Count(mod => mod.Section == ModSection.Explicit) != 8
+                || CorruptionImplicits(item, type, items, random, 1, keepExisting: true) is not { } corruptedMap) return null;
+            item = corruptedMap;
         }
         // A card's Corrupted equipment reward guarantees one corruption implicit where possible. Maps and gems
         // keep their own reward rules; a named corruption implicit or a naturally corrupted Talisman is already handled.
@@ -141,19 +153,20 @@ static class DivinationRewards
         return item with { Identified = reward.Equipment?.Unidentified != true, Corrupted = item.Corrupted || reward.Corrupted };
     }
 
-    static Item? CorruptionImplicits(Item item, ItemCatalog.BaseType type, ItemCatalog items, Random random, int count)
+    static Item? CorruptionImplicits(Item item, ItemCatalog.BaseType type, ItemCatalog items, Random random, int count,
+        bool keepExisting = false)
     {
         if (!type.Components.Contains("Mods") || type.Components.Contains("SkillGem")) return null;
-        var kept = item.Mods.Where(m => m.Section != ModSection.Implicit).ToList();
+        var kept = item.Mods.Where(m => keepExisting || m.Section != ModSection.Implicit).ToList();
         var families = new HashSet<int>();
         var hashes = new HashSet<ushort>();
         for (int index = 0; index < count; index++)
         {
             var pool = items.Mods.All.Where(m => m.GenerationType == 5 && m.Domain == type.ModDomain
-                && m.Level <= item.ItemLevel && m.WeightFor(type.Tags) > 0
+                && m.Level <= item.ItemLevel && (!keepExisting || item.ItemLevel <= m.MaxLevel) && m.WeightFor(type.Tags) > 0
                 && !hashes.Contains(m.Hash) && !m.Families.Any(families.Contains)).ToArray();
             if (pool.Length == 0)
-                return index == 0 && count == 1 ? item with { Corrupted = true } : null;
+                return !keepExisting && index == 0 && count == 1 ? item with { Corrupted = true } : null;
             long draw = random.NextInt64(pool.Sum(m => (long)m.WeightFor(type.Tags)));
             var picked = pool[^1];
             foreach (var mod in pool)

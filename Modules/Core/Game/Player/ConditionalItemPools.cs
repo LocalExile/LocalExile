@@ -80,7 +80,9 @@ public static partial class Game
                 || player.RighteousFire is { } rf && RighteousFireOwnerCurrentLocked(player, rf)
                 || FlameTouchedActive(player)),
             ["_while_chilled"] = ailments.Chill > 0,
+            ["_while_chilled_or_frozen"] = ailments.Chill > 0 || ailments.Freeze,
             ["_while_frozen"] = ailments.Freeze, ["_while_shocked"] = ailments.Shock > 0,
+            ["_while_do_not_have_iron_reflexes"] = lowLifeSources.GetValueOrDefault(Stat.KeystoneIronReflexes) == 0,
             ["_while_blinded"] = alive && player.ResourceEffectsState is ResourceEffectsState blindOwner
                 && ResourceEffectsCurrent(player, blindOwner) && blindOwner.PlayerBlind.Read(now).Less > 0,
             ["_while_fortified"] = fortification.Current > 0,
@@ -97,6 +99,10 @@ public static partial class Game
         foreach (var (key, value) in ConditionalRings(EquipmentForStats(player), activeRings).Flags) flags[key] = value;
         flags["_while_you_have_fortify"] = flags["_while_fortified"];
         flags[StatConditions.UsingPride] = reservationSnapshot.Auras.Any(static aura => aura.EffectId == "Pride");
+        int pStr = player.Pools.Strength, pDex = player.Pools.Dexterity, pInt = player.Pools.Intelligence;
+        int topAttr = Math.Max(pStr, Math.Max(pDex, pInt));
+        int secondAttr = pStr == topAttr ? Math.Max(pDex, pInt) : pDex == topAttr ? Math.Max(pStr, pInt) : Math.Max(pStr, pDex);
+        flags["_while_two_highest_attributes_equal"] = topAttr > 0 && topAttr == secondAttr;
         // The uniques spell the life/mana states with "when"; the same state answers both keys.
         foreach (var (when, whileKey) in WhenFlags) flags[when] = flags[whileKey];
         var weapons = WeaponProfileFor(player);
@@ -107,12 +113,16 @@ public static partial class Game
         flags["_while_wielding_bow"] = weapons.Bow;
         flags["_while_holding_bow"] = weapons.Bow;
         flags["_while_wielding_wand"] = weapons.Wand;
-        bool flask = player.FlaskEffects.Any || player.UtilityFlaskEffects.ActiveAt(now)
-            || MagebloodBelt(player) is { } belt
-                && MagebloodFlasks(ItemsOf(player).Items(PlayerInventories.Flask), MagebloodFlaskCount(belt)).Count > 0;
+        flags["_while_wielding_mace_sceptre_staff"] = weapons.Mace || weapons.Staff;
+        bool utilityFlask = (player.UtilityFlaskEffects.ActiveAt(now)
+                || HasMagebloodActiveFlask(player, lowLifeSources))
+            && !UtilityFlasksDisabled(player, lowLifeSources);
+        bool flask = player.FlaskEffects.Any || utilityFlask;
         flags["_while_using_flask"] = flags["_during_flask_effect"] = flags[StatConditions.DuringAnyFlaskEffect] = flask;
         flags["_if_affected_by_no_flasks"] = !flask;
         flags["_while_affected_by_a_mana_flask"] = alive && player.FlaskEffects.AnyMana;
+        flags["_while_under_effect_of_life_or_mana_flask"] = alive && (player.FlaskEffects.AnyLife || player.FlaskEffects.AnyMana);
+        flags["_while_affected_by_a_life_flask"] = alive && player.FlaskEffects.AnyLife;
         // The raw gear snapshot already collected above retains each nearby modifier under its original id.
         if (lowLifeSources.ContainsKey(Stat.AttackSpeedPlusPctIfRareOrUniqueEnemyNearby)
             || lowLifeSources.ContainsKey(Stat.CriticalStrikeMultiplierPlusIfRareOrUniqueEnemyNearby)
@@ -135,11 +145,15 @@ public static partial class Game
         // only a cache hit per worn item. Otherwise the flag stays absent, which ItemModStats reads as
         // the mod counting as before — and no such mod is worn anyway. The flag rides the stat-sum cache
         // key, so a pinnacle boss entering or leaving presence recomputes the sources.
-        if (WornHasCelestialPresenceMod(player, activeItems))
+        var (hasCelestialPresence, hasUniquePresence) = WornPresenceMods(player, activeItems);
+        if (hasCelestialPresence)
             flags[StatConditions.CelestialBossInPresence] = alive && CelestialBossInPresenceLocked(player, now);
+        if (hasUniquePresence)
+            flags[StatConditions.UniqueEnemyInPresence] = alive && UniqueInPresenceForStatSnapshot(player, now);
         flags["_while_onslaught_is_active"] = onslaught;
         flags["_while_have_onslaught"] = onslaught;
         flags["_during_onslaught"] = onslaught;
+        flags["_during_life_flask_effect"] = alive && player.FlaskEffects.AnyLife;
         // ChannelSkill also hands ordinary casts and placements to the action dispatcher.
         // The payment check here reads combat state only. Skill qualification itself builds item stats.
         bool channelling = player.PaidChannel is { } payment && ChannelPaymentActionCurrent(player, payment, now);
@@ -153,6 +167,9 @@ public static partial class Game
         flags["_if_you_have_beast_minion"] = HasSourceValidBeastMinion(player);
         flags["_if_golem_summoned_in_past_8_seconds"] =
             GolemSummonedInPastEightSeconds(player, AreaTime(player));
+        flags["_if_havent_summoned_totem_in_past_2_seconds"] =
+            !(player.RecentEvents.LastWindow(StatConditions.SummonedTotem) is { } totemWindow
+                && now >= totemWindow.From && now - totemWindow.From < 2.0);
         flags["_in_blood_stance"] = flags["_while_in_blood_stance"] = blood;
         flags["_in_sand_stance"] = flags["_while_in_sand_stance"] = sand;
         flags["_if_changed_stance_recently"] = flags["_while_changed_stance_recently"] = changedStance;
@@ -164,6 +181,9 @@ public static partial class Game
         flags["_while_not_cursed"] = alive && !cursed;
         flags["has_cats_stealth"] = catsStealth;
         flags["has_cats_agility"] = catsAgility;
+        bool focused = FocusActive(player);
+        flags["_while_focused"] = focused;
+        flags["_during_focus"] = focused;
         flags["_while_you_have_cat_aspect"] = catAspect;
         flags["_while_have_cat_aspect"] = catAspect;
         flags["_if_you_have_cat_aspect"] = catAspect;
@@ -178,7 +198,8 @@ public static partial class Game
         Func<uint, int> observed = charges.ObservedStat;   // one delegate for the three types
         foreach (var type in Charges.Types)
         {
-            SetChargeConditionFlags(flags, type, charges.Effective(type), charges.Limits(type).Maximum,
+            var limits = charges.Limits(type);
+            SetChargeConditionFlags(flags, type, charges.Effective(type), limits.Minimum, limits.Maximum,
                 charges.Converted(type), alive, ChargeScaling.CountsAsMaximum(type, observed));
         }
         var equipmentFlags = QualifiedEquipmentItemFlags(flags, EquipmentForStats(player), ItemsFor(player), activeRings);
@@ -255,7 +276,23 @@ public static partial class Game
     // A named event is answerable only when a production commit records it. Other mechanics retain their dedicated
     // stat id until their owning subsystem supplies the event; an absent unsupported event is not evidence of false.
     // Each entry needs a production Record call; the slice that adds an event's recorder adds it here, never earlier.
-    public static readonly IReadOnlySet<string> TrackedItemRecentEvents = new HashSet<string>(TrackedCurseCastEvents())
+    public static readonly IReadOnlySet<string> TrackedItemRecentEvents = new LiveTrackedRecentEvents();
+
+    sealed class LiveTrackedRecentEvents : IReadOnlySet<string>
+    {
+        public int Count => _trackedRecentEvents.Count;
+        public bool Contains(string item) => _trackedRecentEvents.Contains(item) || EffectRules.HasRememberedEvent(item);
+        public bool IsProperSubsetOf(IEnumerable<string> other) => _trackedRecentEvents.IsProperSubsetOf(other);
+        public bool IsProperSupersetOf(IEnumerable<string> other) => _trackedRecentEvents.IsProperSupersetOf(other);
+        public bool IsSubsetOf(IEnumerable<string> other) => _trackedRecentEvents.IsSubsetOf(other);
+        public bool IsSupersetOf(IEnumerable<string> other) => _trackedRecentEvents.IsSupersetOf(other);
+        public bool Overlaps(IEnumerable<string> other) => _trackedRecentEvents.Overlaps(other);
+        public bool SetEquals(IEnumerable<string> other) => _trackedRecentEvents.SetEquals(other);
+        public IEnumerator<string> GetEnumerator() => _trackedRecentEvents.GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    static readonly IReadOnlySet<string> _trackedRecentEvents = new HashSet<string>(TrackedCurseCastEvents())
     {
         StatConditions.HitEnemy, StatConditions.KilledEnemy, StatConditions.KilledCursedEnemy,
         StatConditions.Crit, StatConditions.BeenHit,
@@ -270,7 +307,7 @@ public static partial class Game
         StatConditions.UsedMovementSkill, StatConditions.UsedDash,
         StatConditions.UsedFireSkill, StatConditions.UsedColdSkill, StatConditions.UsedVaalSkill, StatConditions.UsedRetaliation,
         StatConditions.UsedRubyFlask, StatConditions.UsedSapphireFlask, StatConditions.UsedTopazFlask,
-        StatConditions.UsedAmethystFlask, StatConditions.ChangedStance,
+        StatConditions.UsedAmethystFlask, StatConditions.UsedLifeFlask, StatConditions.ChangedStance,
         StatConditions.GainedFrenzyCharge, StatConditions.GainedPowerCharge, StatConditions.GainedEnduranceCharge,
         // Hit outcomes (RecordHit/RecordCriticalOutcome), mine detonation; the curse casts come from the constructor.
         StatConditions.NonCrit, StatConditions.Crit8Seconds, StatConditions.DetonatedMine,
@@ -321,6 +358,8 @@ public static partial class Game
         // build; only this record can tell whether the pools still match the poison count now.
         public int AppliedPoisonStacks = -1;
         public int AppliedStationaryArmour;
+        public int AppliedRechargeEvasion;
+        public int AppliedRetaliationArmour;
         public long CheckedInventoryMutations = -1;
         public int CheckedPassivesCount = -1;
         public int CheckedTattooRevision = -1;
@@ -338,17 +377,24 @@ public static partial class Game
     static readonly Store<Player, ConditionalItemPoolState> ConditionalItemPools = new();
 
     /// <summary>Whether any of the given items carries a mod with a nonzero
-    /// <c>local_influence_mod_requires_celestial_boss_presence</c> (Stats 15802, IsLocal): the one
-    /// question the pinnacle-presence flag needs, answered per item from the local-sum cache
-    /// (<see cref="ItemModStats.LocalValue"/>), never a fresh mod scan or <c>ItemModStats.Sum</c>.</summary>
-    static bool WornHasCelestialPresenceMod(Player player, IEnumerable<Item>? activeItems)
+    /// <c>local_influence_mod_requires_celestial_boss_presence</c> (Stats 15802) or
+    /// <c>local_influence_mod_requires_unique_monster_presence</c> (IsLocal): answered in a single pass per item
+    /// from the local-sum cache (<see cref="ItemModStats.LocalValuePair"/>), never a fresh mod scan.</summary>
+    static (bool Celestial, bool Unique) WornPresenceMods(Player player, IEnumerable<Item>? activeItems)
     {
-        if (activeItems is null) return false;
+        if (activeItems is null) return (false, false);
+        bool celestial = false, unique = false;
         var mods = ItemsFor(player).Mods;
         foreach (var item in activeItems)
-            if (ItemModStats.LocalValue(item, mods, Stat.LocalInfluenceModRequiresCelestialBossPresence) != 0)
-                return true;
-        return false;
+        {
+            var (c, u) = ItemModStats.LocalValuePair(item, mods,
+                Stat.LocalInfluenceModRequiresCelestialBossPresence,
+                Stat.LocalInfluenceModRequiresUniqueMonsterPresence);
+            if (c != 0) celestial = true;
+            if (u != 0) unique = true;
+            if (celestial && unique) break;
+        }
+        return (celestial, unique);
     }
 
     static bool IsConditionalPoolStat(uint id, string name) =>
@@ -398,6 +444,42 @@ public static partial class Game
         return double.IsFinite(elapsed) ? (int)Math.Clamp(Math.Floor(elapsed) * perSecond, 0, 100) : 0;
     }
 
+    const double RechargeEvasionSeconds = 2;
+
+    // "Increased Evasion Rating if Energy Shield Recharge has started in the past 2 seconds" (Evasion and Energy Shield Mastery).
+    static int RechargeEvasion(Player player, IReadOnlyDictionary<uint, int>? sources, double now) =>
+        RechargeEvasionWindow(player, sources, now).Evasion;
+
+    // The bonus and when its window ends. Every recharge start already marks Sources (EnergyShield.Recharging raises
+    // ConditionsChanged), so only a holder needs a timed wake for the end.
+    static (int Evasion, double? Expiry) RechargeEvasionWindow(Player player, IReadOnlyDictionary<uint, int>? sources, double now)
+    {
+        int pct = sources?.GetValueOrDefault(Stat.EvasionRatingPlusPctIfEnergyShieldRechargeStartedInPast2Seconds) ?? 0;
+        if (pct == 0) return (0, null);
+        // Allow small negative skew from the projectile clock without letting a future timestamp hold the buff forever.
+        double started = player.EnergyShield.LastRechargeStartedAt;
+        return double.IsFinite(started) && now - started >= -0.1 && now - started < RechargeEvasionSeconds
+            ? (pct, started + RechargeEvasionSeconds) : (0, null);
+    }
+
+    static int RetaliationArmour(Player player, IReadOnlyDictionary<uint, int>? sources, double now) =>
+        RetaliationArmourWindow(player, sources, now).Armour;
+
+    // Retaliation Mastery's armour and when the oldest counted use leaves its window.
+    static (int Armour, double? Expiry) RetaliationArmourWindow(Player player, IReadOnlyDictionary<uint, int>? sources, double now)
+    {
+        int pct = sources?.GetValueOrDefault(Stat.ArmourPlusPctPerRetaliationUsedInPast10Seconds) ?? 0;
+        if (pct == 0) return (0, null);
+        var used = player.RecentEvents.CountIndexed(RetaliationUseHistory, now, RetaliationUseSeconds, 0);
+        return (ActorScale.Saturate((long)pct * used.Distinct), used.Expiry);
+    }
+
+    // Whether the pools hold another Evasion and Energy Shield or Retaliation Mastery bonus than the one due now.
+    static bool MasteryWindowPoolsStale(Player player, int rechargeEvasion, int retaliationArmour) =>
+        ConditionalItemPools.TryGetValue(player, out var state)
+            ? state.AppliedRechargeEvasion != rechargeEvasion || state.AppliedRetaliationArmour != retaliationArmour
+            : rechargeEvasion != 0 || retaliationArmour != 0;
+
     // A changed condition must reach the final pools as well as the raw stat dictionary. Compare effective sources:
     // another hit can extend the same four-second window without requiring another pool build.
     public static bool EnsureConditionalItemPools(Player player)
@@ -419,7 +501,9 @@ public static partial class Game
         // poison count from the last sum build, which a cache hit never refreshes.
         double now = AreaTime(player);
         int poisonStacks = player.IncomingAilments.PoisonStacks(now);
-        bool sameStationaryArmour = state.AppliedStationaryArmour == StationaryArmour(player, cached?.Sources, now);
+        bool sameStationaryArmour = state.AppliedStationaryArmour == StationaryArmour(player, cached?.Sources, now)
+            && state.AppliedRechargeEvasion == RechargeEvasion(player, cached?.Sources, now)
+            && state.AppliedRetaliationArmour == RetaliationArmour(player, cached?.Sources, now);
         // -1: the pools were never built through PoolsFor, which as before this record means "no poison seen" (the old
         // first-build shortcut required a zero count), not a change: a rebuild here would reset a fresh player's pools.
         bool samePoison = state.AppliedPoisonStacks < 0 ? poisonStacks == 0 : poisonStacks == state.AppliedPoisonStacks;
@@ -505,7 +589,10 @@ public static partial class Game
                 state.HasConditionalPools = current.HasConditionalPassives
                     || state.HasConditionalWorn
                     || current.Key.Flags?.ContainsKey(StatConditions.CelestialBossInPresence) == true
-                    || current.Sources.GetValueOrDefault(Stat.MovementSpeedPlusPctWhileNotUsingFlask) != 0;
+                    || current.Key.Flags?.ContainsKey(StatConditions.UniqueEnemyInPresence) == true
+                    || current.Sources.GetValueOrDefault(Stat.MovementSpeedPlusPctWhileNotUsingFlask) != 0
+                    || current.Sources.GetValueOrDefault(Stat.GainOnslaughtDuringLifeFlaskEffect) != 0
+                    || (MapModsOf(player)?.Get(Stat.MapPlayersGainOnslaughtDuringFlaskEffect) ?? 0) != 0;
             }
             else if (HasAnyBeastCompanionState(player))
                 state.HasBeastCompanions = true;
@@ -516,7 +603,9 @@ public static partial class Game
         int onslaughtEffect = Stat.OnslaughtEffectPlusPct is var effectKey
             ? current?.Sources.GetValueOrDefault(effectKey) ?? 0 : 0;
         bool sameOnslaughtEffect = state.AppliedOnslaughtEffect == onslaughtEffect;
-        sameStationaryArmour = state.AppliedStationaryArmour == StationaryArmour(player, current?.Sources, now);
+        sameStationaryArmour = state.AppliedStationaryArmour == StationaryArmour(player, current?.Sources, now)
+            && state.AppliedRechargeEvasion == RechargeEvasion(player, current?.Sources, now)
+            && state.AppliedRetaliationArmour == RetaliationArmour(player, current?.Sources, now);
         // ReferenceEquals(before, current) alone cannot tell a poison change apart: a cache hit returns
         // the same result object, so the poison count has to be checked against the pools' own record.
         if (current is null || !providersChanged && ReferenceEquals(before, current) && sameElusive && sameOnslaughtEffect

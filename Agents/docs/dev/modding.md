@@ -62,13 +62,46 @@ Mods/Binaries/<id>/
   its rules.
 - A mod keeps what it saves in `data/mods/<id>/`, not in its own folder, which an update replaces.
 
+## New areas
+
+A mod may add areas: a copy of a game area (its tiles, rooms, topology and monsters) under its own id and name. The
+client gets the area from the mod's LECE datpatch (a `WorldAreas` append cloned from the same area); the server from
+`mod.json`. Both must hold the same row, or the client cannot enter it.
+
+```
+Mods/Binaries/<id>/
+  mod.json            { "areas": [{ "id": "MapLeceBeach", "name": "Lece Beach", "copyOf": "MapWorldsBeach",
+                                    "hash16": 61319, "overrides": { "AreaLevel": 70 } }], ... }
+  files/              game files read before data/game-files.zip: the pack's path under it (files/Metadata/...)
+  sql/updates/world/  server_level_areas (area_id, generated = 1): the Gateway generates the area
+```
+
+- `hash16` is the area's `HASH16`, the number the client and the server name it by: the one LECE gives the
+  datpatch row (its content-row-map), 1 to 65535 and no other area's. `overrides` set `WorldAreas` columns of one
+  value (numbers, strings, bools) by their names in `data/schema/schema.min.json`; `Id`, `Name` and `HASH16` come
+  from the area's own fields.
+- The server appends the areas, the mods in name order then each one's in its order, after the game's rows: to the
+  `WorldAreas` the level generator reads (`GamePack`, `DatAppend.Areas`: each array copied; one shared with another
+  row crashes the client, so the mod's datpatch row must own its arrays too) and to client.db (`ModAreaRows`, with
+  the copy's rows of the atlas tables `area_transition_*` and `area_topolog*`, so `/goto` finds it). LECE appends
+  the client's in its own order: the rows' indexes match when both list the same areas in the same order.
+- A declaration that is not valid, an area whose id or HASH16 is another's, or one at another row in client.db than in
+  the game files (a mod's own `files/Data/WorldAreas.datc64`) stops the server at start. Areas and `files/` are read at
+  start only: a reload or `/mod_enable` takes effect after a restart. Turned off, a mod's areas leave client.db at the
+  next start (`mod_areas` records what was applied); while client SQL updates are pending they are taken out first and
+  put back after, so the game's rows keep their numbers.
+- Not copied: `area_topology_nodes` and `area_transition_connection_status` (nothing reads them yet), and no game area
+  gets an exit to the new one: it is reached by `/goto` or a mod's own portal.
+- A file in `files/` takes the pack's place, and a new path (a mod's own `.arm`, `.tgr`, ...) is read as well; the
+  last mod in name order wins.
+
 ## Scripts
 
-Loose `.cs` files directly in `Mods/Binaries/<id>/` are compiled with Roslyn, in memory, when the mod loads, so saving one
+Loose `.cs` files in `Mods/Binaries/<id>/` and `Mods/Binaries/<id>/Server/` are compiled with Roslyn, in memory, when the mod loads, so saving one
 reloads it under the rules of [Reloading](#reloading) (about 0.4 s, plus a second or two for the first compile).
 
 ```csharp
-// Mods/Binaries/ping/ping.cs
+// Mods/Binaries/ping/Server/ping.cs
 public sealed class Ping : IMod
 {
     public void Load(IModContext mod) => GameEvents.Command(mod.Manifest.Id, "ping", "/ping", (conn, args) => conn.Commands!.Reply("pong"));
@@ -78,7 +111,8 @@ public sealed class Ping : IMod
 - A script's folder needs no `mod.json`: without one its kind is `script`, its version `0`. With one, `depends` and `enabled`
   work as for any mod, and a `.dll` beside the scripts loads as well.
 - Every file has the usings of `System`, `System.Collections.Generic`, `System.IO`, `System.Linq`, `System.Threading`,
-  `System.Threading.Tasks` and `GameServer.Modding`, and nullable checks on. All the folder's `.cs` files are one assembly.
+  `System.Threading.Tasks` and `GameServer.Modding`, and nullable checks on. All `.cs` files in the mod root (shared) and
+  `Server/` are compiled as one assembly (`Client/` is excluded).
 - They compile against the framework, `GameServer.Modding`, the Gateway (whose types, `GameEvents` among them, are in the
   global namespace), `GameServer.Core`, the `.dll` files in the folder and the assemblies of the mods in `depends`.
 - A compile error is the mod's reason in `/mod`, in the log and in chat (`file.cs(line,column): CS0000 text`, the first five).
@@ -89,7 +123,7 @@ public sealed class Ping : IMod
 The official mods live in [LocalExile-Mods](https://github.com/LocalExile/LocalExile-Mods) (its `AGENTS.md` has the
 layout and the rules); Waypoint's Browse panel installs them. A project mod's source goes in `Mods/Source/<id>/` (Waypoint
 puts it there when the mod has no release); `src/GameServer.Modding/Mod.props`, which the root `Directory.Build.props`
-imports for a project under `Mods/Source/`, builds `<Name>.csproj` into `Mods/Binaries/<id>/` as `<id>.dll`, with the
+imports for a project under `Mods/Source/`, builds `Server/<Name>.csproj` (or legacy `<Name>.csproj`) into `Mods/Binaries/<id>/` as `<id>.dll`, with the
 `mod.json` and `settings.json` beside it, and compiles against `GameServer.Modding` without copying it. `Mods/` is
 gitignored: what is in it is the user's.
 To make a new one, copy a small mod of LocalExile-Mods (`itemquantity`: a `.csproj`, one class, `mod.json` and
@@ -191,15 +225,28 @@ in the leagues that list it, then a listed mod's; the other mods' run in every l
 | `AreaGenerated` | the area is ready: after the client's "area generated", with the monsters and objects placed | |
 | `ObjectUse` | a click on an object the Gateway's own objects did not take | `true`: it was this owner's |
 | `MonsterKilled` | a hostile monster died by the player's hand: before its experience and drops, right after them for a projectile's kill (a bow, a spell) | |
+| `MonsterName` | a monster object is being created for a player (`variety`, `rarity`, `level`, `friendly`, current name) | return a non-empty name to override what the client shows |
+| `OwnedKillCountsAsYours` | a monster dies to the player's minion, totem, trap, or mine | return `true` to credit the kill as the player's own (on-kill effects, charges, kill events) |
+| `CorpseRaisable` | Raise Spectre / Raise Zombie / corpse-raising minion skills check a corpse (`player`, `corpse`, `family`) | `true` or `false` overrides eligibility; `null` keeps the game's default rules |
 | `MonsterHitTaken` | a monster hit lands. `Incoming` gives damage by type before avoidance, `Taken` gives it after mitigation, and `Damage` counts life and energy shield lost | |
 | `PlayerDamageOverTime` | a typed damage tick reaches the player's resources. Amounts include mitigation and precede energy shield and life allocation | |
+| `MonsterHitDealt` | a hit is applied to a monster (under the combat lock). `Damage` is the post-mitigation hit total before life/ES clamping, `LifeLost`/`ShieldLost` are actual resources removed, `Physical`/`Fire`/`Cold`/`Lightning`/`Chaos` apportion `Damage` when typed, and `Critical`/`DirectPlayerHit`/`KillingBlow`/`Reflected` classify the hit | |
+| `MonsterDamageOverTime` | a typed damage-over-time tick is applied to a monster (under the combat lock), with mitigated `Damage`, actual `LifeLost`/`ShieldLost`, `Type`, and `KillingBlow` | |
 | `Drops` | its drops, before they roll | `Quantity`, `Rarity`, `Gold`, `MapRelated` (multipliers, on top of the league's), `Weights` (factors on the server's own kill roll: the kinds, a map's base card and scarab chances and its extra card, scarab and currency drops, and single currency, card and scarab types), `Cancel`, `Items` (extra items, named as `/item` takes them), `Stacks` (stackable items with a count, split at the item's stack size), `Made` (extra items, already made and rolled), `AddTransform` (a change to the rolled drops) |
+| `ChestDrops` | a chest, strongbox, or corrupted strongbox finishes rolling drops, before stacking and ground publication | add, edit, or remove `ItemDrops.Drop` entries in the list |
 | `Gambles` | a gamble window as it opens (an NPC whose shop is the black market, window kind 10), with `CharacterLevel` and `PriceLevel` | `Offers` (add, remove or reprice offers) |
 | `FeatureFilled` | asked with an `ExtraTerrainFeatures` row's Id when a map links that row's sub-area to it (the Sacred Grove) | `true`: this owner fills it; without one the gates into it are not shown |
 | `InventorySlot` | each of the player's inventories as it is registered with the client on entering an area (S→C 0xc0) | another kind or flags for the row; the first answer wins |
 | `InventoryRefusal`, `InventoryPlacementRefusal` | the held item about to go into an inventory row (C→S 0x2a, 0x4a); `InventoryPlacementRefusal` also carries `Replaced`, the single item swapped onto the cursor if any | a reason refuses it; the first one wins |
 | `Experience` | its experience, after the level penalty, before the character and gems gain it | `Experience` |
 | `Stats` | whenever the server rebuilds the character's stats | stats added by `Stats.dat` id, like the `gm-commands` mod's `/god`: life and mana pools are not rebuilt from them, and the panel shows them at its next refresh |
+| `GemLevelStats` | `SkillCatalog.EffectStats` finishes resolving a gem skill's per-level stats (`effectId`, `level`, mutable stats dictionary), filtered by the active league | add, change, or remove per-level base stats for a gem skill |
+| `SpellRepeatCount` | resolving the repeat count of a player's spell cast (`player`, `skillId`, `effectId`, current repeats) | return a replacement repeat count (clamped `>= 0`), or `null` to keep it |
+| `RequirementAttribute` | checking a character attribute against a gem's attribute requirement (`player`, `attribute`, current value) | return a replacement attribute value, or `null` to keep the character's own |
+| `OwnedCosmetics` | the cosmetics a player owns are needed (Microtransactions panel, store owned marks, Cosmetics tab picks, hideout decorations, worn checks) | return the owned records (or add duplicate records under ids from `GameEvents.ModCosmeticIds` up); nobody subscribed means every cosmetic |
+| `OwnedHideouts` | personal hideout rows a player can pick are needed (hideout list, Helena's choice, home hideout) | return the owned `Hideouts` rows; an unowned selected hideout falls back to the default or first owned |
+| `AtlasExtraPointsSpent`, `AtlasPresetChanged` | building Atlas passive slots / checking point budgets, and after switching or changing an Atlas preset | `AtlasExtraPointsSpent` deducts extra mod-tree spent points from the shared Atlas point pool; `AtlasPresetChanged` notifies subscribers |
+| `GameHooks.SkillTypes`, `GameHooks.Supports`, `GameHooks.SkillStats`, `GameHooks.MapAtlas` | `Modules/Core/Game` hooks for socketed skill support resolution and Atlas map stat composition (same owner/league `GameEvent<T>` lifecycle) | extra active skill types, modified `GemSupports.Applied` lists, post-support skill stats, and composed Atlas map stats |
 | `ItemModsWire` | serializing an item's `Mods` component (league-scoped via the active `GameArea` / viewer / acting player; check `Item.ContentData` for fast early-out) | flag-only bits, bit-6 bytes before `RelicStyle`, and bit-7 bytes between `MagicProperties` and `MemoryStrands` (core masks its own bits and derives bits 6/7 from non-empty payloads) |
 | `ItemExtraMods` | serializing `MagicProperties` or computing item stats, requirements, mod scaling and item-granted skills/supports (league-scoped via the active `GameArea` / viewer / acting player; check `Item.ContentData` for fast early-out) | derived `ItemMod`s applied without mutating `Item.Mods` or persisting synthetic rows; caches key by league and invalidate on unload |
 | `GrantedPassives` | resolving active equipment stats (`EquipmentStatSources`) | extra `PassiveSkillGraphId`s granted by active items or mod state, deduplicated against allocated passives and applied with their stats, attributes (including equipment qualification) and self-buffs |
@@ -218,8 +265,24 @@ Switches are plain Gateway members, held under the owner's id until it unloads:
 | `ChatRoutes.Use(id, host, port)` | global, trade and whisper chat go through this [chat server](../protocol/10-chat-and-commands.md) instead of the local one |
 | `ExchangeRateStore.Use(id, options)` | the [Currency Exchange](../protocol/29-currency-exchange.md) trades by these options |
 | `ExchangeRateStore.Publish(json)` | any time: new rates for the Currency Exchange, which the Gateway saves |
+| `VoiceLines.Play(player, npcId, lineId)` | any time: an NPC speaks an `NPCTextAudio` line (S→C 0x1c7: text and voice), a stock one or one a client mod adds with LocalExile-ClientExtender `voiceLines` (its row is read from `Client/Mods/.merged-cache/content-row-map.json`, so it is right only for clients with the same client mods as the server's client folder); false when the NPC or line is unknown |
+| `SkillCatalog.RegisterMonsterClips(id, variety, key, clips)` | the clips `SkillCatalog` times one animation key by (a clip a client mod appended to a stock rig); latest wins |
 | `GameEventOwners.Own(id, disposable)` | anything else the owner wants released when it unloads |
 | `CharacterBuildApi.For(mod).Capture(player)` / `Prepare(player, json)` | capture the admitted record or validate a version-1 native build; the disposable plan expires after five minutes; `plan.Confirm()` accepts once, then the server drains the old connection and atomically replaces build-owned data; unload cancels unaccepted plans |
+
+A client mod (LocalExile-ClientExtender) can append rows to the client's tables. Its merge writes them to
+`Client/Mods/.merged-cache/` with `content-row-map.json`, which says where each one went: `ContentRowMap.Load()` reads
+it (null without the file) and `Find(table, key)` gives the row index and hashes for a patch entry's `key`. A new
+monster is a `MonsterVarieties` row the server must know too: register a `MonsterCatalog.Variety` with that `Row` and
+`Hash16` through `MonsterCatalog.RegisterOverlay(id, variety)` (released when the mod unloads). A re-skin copies its
+stock variety (`stock with { Row = …, Id = …, Name = …, Hash16 = …, TimingFrom = stock.Id }`): `TimingFrom` makes the
+copy use the stock variety's extracted animation timing (hit reactions, emerge, contacts, melee clocks, stances), which
+the generated tables only have under the stock Id; boss, quest and map roles are not copied. `Id` must be a new variety
+Id (reusing a stock one replaces that monster), and `TimingFrom` the stock `Id` exactly as the catalog returns it (a
+re-skin's Id is rejected, and so is a `TimingFrom` on an Id another re-skin already borrows from). Monsters already
+spawned keep the copy but lose the borrowed timing when the mod unloads. Clips registered with
+`SkillCatalog.RegisterMonsterClips` stay on the variety Id they name: register them under the re-skin's own Id for it
+to use them. LECE's `examples/MonsterReskin.CheckerCorpse` (LECE after 1.6.11) has both halves.
 
 A connection (`Player`) is one player in one area; `Program.PlayerOf(conn)` is its `IPlayer` and `Program.WorldOf(conn)`
 its `IPlayerWorld`, both the Gateway's (character, account,
@@ -270,6 +333,12 @@ inputs (`Game.OnClientMessages`), sets its network mode, and ends it as a connec
 one. `Player.HasClient` is false for it; `takesPartIn` says whether its account earns progress (`EarnsProgress`:
 achievements, play time, kill and death counts) and whether it is found by name (`Listed`), both off by default. The
 `playerbots` mod in LocalExile-Mods is the example.
+
+A visual effect: `Game.PlayEffect(player, "<path>.ao", (x, y), seconds, scale)` shows an effect object at a grid spot
+to every player in the player's area and removes it after `seconds` of the area's time, also when that player has left
+by then; a player who enters meanwhile sees it too. The `.ao` can be a game file or one a client mod ships. It plays the
+effect's first clip, which also fires the clip's sounds (`playClip: false` leaves it still), and returns the object's
+id. A Core module reload drops the pending removal: the effect then lasts until the area ends.
 
 The PR tests check compiled official mods against the proposed server. From the repository root, run
 `dotnet build GameServer.slnx -c Release`, then `dotnet run --project scripts/dev/mod-compat -c Release`.

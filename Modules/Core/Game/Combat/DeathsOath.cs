@@ -160,7 +160,7 @@ public static partial class Game
             dps *= Math.Max(0, 1 + lifetap / 100d);
         dps = dps * Math.Max(0, 100 + Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)) / 100;
         int deliriumMore = stats.GetValueOrDefault(Stat.DeliriumAuraDamageOverTimePlusPctFinal);
-        return dps * Math.Max(0, 1 + deliriumMore / 100d) * ChargeDamageMore(stats);
+        return dps * Math.Max(0, 1 + deliriumMore / 100d) * ChargeDamageMore(stats) * TricksterDamageOverTimeMore(stats);
     }
 
     // GameEvents.MonsterKilled: the killer wearing Death's Oath takes its chaos degeneration for its duration.

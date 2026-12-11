@@ -4,8 +4,6 @@ using System.Text.Json.Nodes;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
-using GameServer.Data.Ggpk;
-using GameServer.Data.Terrain.Generation;
 using GameServer.Modding;
 using static Game;
 using static Program;
@@ -85,7 +83,6 @@ public static partial class MapBeyond
 
     static readonly Store<InstanceState, Area> Areas = new();
     static readonly Store<Player, Dictionary<uint, byte>> Presented = new();
-    static readonly ConcurrentDictionary<(string Area, int Level), AreaInfo?> AreaInfos = new();
 
     // Non-core / supporter / Mirage stats not acted on; reported once on map opening if present.
     static readonly uint[] Unsupported =
@@ -158,18 +155,17 @@ public static partial class MapBeyond
         return Math.Clamp(baseChance * Math.Max(0, 100 + increasedPct) / 100.0, 0, 100);
     }
 
-    static bool RollLeague(Player player, byte level)
+    /// <summary>The map's Beyond roll. CoreLeagues row 4 is a row the generator does not roll (+0xa0 set, as Expedition's),
+    /// so <c>ExtraTerrainFeatures.LeagueCount</c> gives 0 for it. The chance is the one the row's struct reads: no
+    /// WorldAreaLeagueChances column (the row reads stats only), <c>map_league_content_additional_chance_%</c> plus the row's
+    /// own <c>map_beyond_rules_chance_%</c>, after the generator's exclusions (the row's bit of <c>map_disable_leagues</c>,
+    /// <c>map_nuke_everything</c>, <c>atlas_keystone_no_extra_content</c>), only where random league content may spawn:
+    /// a unique map or boss arena entered for the invasion stats alone stays invasion-only.</summary>
+    static bool RollLeague(Player player)
     {
-        var info = AreaInfos.GetOrAdd((player.Layout.Id, level), k =>
-        {
-            try { return AreaInfo.Load(GamePack.Default.TryRead, k.Area, k.Level); }
-            catch (Exception e) when (e is ArgumentException or FileNotFoundException) { return null; }
-        });
-        if (info is not null)
-        {
-            var stats = player.Instance.KeptAreaStats?.ToDictionary(s => (int)s.Key, s => s.Value) ?? [];
-            return ExtraTerrainFeatures.LeagueCount(info with { Stats = stats }, new LevelRandom(player.Seed ^ Salt, false), LeagueRow) > 0;
-        }
+        if (!AllowsRandomLeagueEncounters(player)
+            || (AreaStat(player, Stat.MapDisableLeagues) & (1 << LeagueRow)) != 0 || AreaStat(player, Stat.MapNukeEverything) != 0
+            || AreaStat(player, Stat.AtlasKeystoneNoExtraContent) != 0) return false;
         int chance = Math.Clamp(AreaStat(player, Stat.MapBeyondRulesChancePct) + AreaStat(player, Stat.MapLeagueContentAdditionalChancePct), 0, 100);
         return chance > 0 && (chance >= 100 || new Random(unchecked((int)(player.Seed ^ Salt))).Next(100) < chance);
     }
@@ -216,7 +212,7 @@ public static partial class MapBeyond
                 else
                 {
                     byte level = AreaLevel(player);
-                    bool rolled = !forced && hasMap && RollLeague(player, level);
+                    bool rolled = !forced && hasMap && RollLeague(player);
                     bool active = forced || rolled || invasion;
                     int factionRow = -1;
                     if (active)

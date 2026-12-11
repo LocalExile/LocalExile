@@ -149,21 +149,34 @@ public sealed class GolemCatalog
         return result;
     }
 
+    static readonly string[] LimitInputs = ["skill_base", "base_allowed", "allowed", "primordial_count", "primordial_bonus", "doubled"],
+        BuffEffectInputs = ["player_effect", "own_effect", "family_effect", "per_golem", "count", "is_elemental", "elemental_effect"];
+
     public static int Limit(int skillBase, Func<uint, int> player)
     {
-        long value = Math.Max(1, skillBase) + (long)player(Stat.BaseNumberOfGolemsAllowed) + player(Stat.NumberOfGolemsAllowed);
-        if (player(Stat.PrimordialJewelCount) >= 3) value += player(Stat.NumberOfGolemsAllowedWith3PrimordialJewels);
-        if (player(Stat.DoubleGolemLimit) != 0) value *= 2;
-        return (int)Math.Clamp(value, 0, 100);
+        int baseAllowed = player(Stat.BaseNumberOfGolemsAllowed), allowed = player(Stat.NumberOfGolemsAllowed),
+            primordialCount = player(Stat.PrimordialJewelCount), primordialBonus = player(Stat.NumberOfGolemsAllowedWith3PrimordialJewels),
+            doubled = player(Stat.DoubleGolemLimit) != 0 ? 1 : 0;
+        long value = Math.Max(1, skillBase) + (long)baseAllowed + allowed;
+        if (primordialCount >= 3) value += primordialBonus;
+        if (doubled != 0) value *= 2;
+        int code = (int)Math.Clamp(value, 0, 100);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("golem_limit", code, LimitInputs, [skillBase, baseAllowed, allowed, primordialCount, primordialBonus, doubled]), 0, 100);
     }
 
     public static int BuffEffect(Definition definition, Func<uint, int> player, Func<uint, int> own, int count)
     {
         string family = definition.Kind switch { "Flame" => "fire", "Carrion" => "bone", _ => definition.Kind.ToLowerInvariant() };
-        int effect = player(Stat.GolemBuffEffectPlusPct) + own(Stat.GolemBuffEffectPlusPct)
-            + player(Stat.Of("base_" + family + "_golem_granted_buff_effect_+%"))
-            + player(Stat.GolemBuffEffectPlusPctPerSummonedGolem) * count;
-        if (definition.Kind is "Flame" or "Ice" or "Lightning") effect += player(Stat.ElementalGolemGrantedBuffEffectPlusPct);
-        return Math.Max(-100, effect);
+        int playerEffect = player(Stat.GolemBuffEffectPlusPct), ownEffect = own(Stat.GolemBuffEffectPlusPct),
+            familyEffect = player(Stat.Of("base_" + family + "_golem_granted_buff_effect_+%")),
+            perGolem = player(Stat.GolemBuffEffectPlusPctPerSummonedGolem),
+            isElemental = definition.Kind is "Flame" or "Ice" or "Lightning" ? 1 : 0,
+            elementalEffect = isElemental != 0 ? player(Stat.ElementalGolemGrantedBuffEffectPlusPct) : 0;
+        long effect = (long)playerEffect + ownEffect + familyEffect + (long)perGolem * count + elementalEffect;
+        int code = (int)Math.Clamp(effect, -100, int.MaxValue);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.Of("golem_buff_effect_pct", code, BuffEffectInputs,
+                [playerEffect, ownEffect, familyEffect, perGolem, count, isElemental, elementalEffect]), -100, int.MaxValue);
     }
 }

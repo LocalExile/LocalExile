@@ -191,6 +191,20 @@ public sealed class QuestRewardCatalog
         return added;
     });
 
+    /// <summary>Claims a Gold quest reward directly into the account's league gold balance (<c>S→C 0x02aa</c>)
+    /// and records the offer as taken in one save transaction, instead of placing a GoldCoin item into inventory.</summary>
+    public static uint? ClaimGold(string character, string? takenFlag, QuestItemFlags? quest, AccountStash stash,
+        uint amount, int? leagueFlag = null, AccountStash? leagueFlags = null) => Saves.Atomically(() =>
+    {
+        var saved = (CharacterSaves.Load(character)?.QuestFlags ?? []).ToHashSet();
+        bool league = leagueFlag is not null && leagueFlags is not null;
+        if (league && leagueFlags!.LeagueQuestFlags.Contains(leagueFlag!.Value)) return (uint?)null;
+        if ((!league || takenFlag is not null || quest is not null) && Taken(takenFlag, quest, saved.Contains)) return null;
+        uint total = stash.AddGold(amount);
+        RecordOfferTaken(character, saved, takenFlag, quest, leagueFlag, leagueFlags);
+        return total;
+    });
+
     /// <summary>Claims a quest reward directly into a specific inventory row and cell (<c>C→S 0x0088</c>): main or
     /// expanded inventory (exact cell, stack merge, or single-item swap to cursor), equipment/flask slot, or empty cursor,
     /// recording the offer as taken in the same transaction.</summary>

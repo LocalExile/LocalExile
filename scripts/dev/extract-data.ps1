@@ -54,8 +54,8 @@ $manifest = @(
        Args = @('run', '--project', 'F:/LocalExile-RE-Database/scripts/re/atlas', '--', 'Client', 'hideouts'); Version = 4; Needs = @('tables', 'object-types')
        UsedBy = 'hideouts and their decorations (21-hideouts.md)' }
     @{ Name = 'animation-contacts'; Outputs = @('data\animation-contacts.json'); Runner = 'python'
-       Args = @('F:/LocalExile-RE-Database/scripts/re/anim_contacts.py'); Version = 11; Needs = @('tables')
-       UsedBy = 'class spell contacts, rig animation indices, the default attack''s stance clips (their contact and lock_cancelling keyframes as the client plays them, the ACT-selected wand variant), ACT-selected ordinary wand release timing, the contact keyframes'' positions: where an arrow or wand bolt leaves (11-skills.md), every contact frame of a clip, and all named events and clip lengths including clips without contact' }
+       Args = @('F:/LocalExile-RE-Database/scripts/re/anim_contacts.py'); Version = 12; Needs = @('tables')
+       UsedBy = 'class spell contacts, rig animation indices, the default attack''s stance clips (their contact and lock_cancelling keyframes as the client plays them, the ACT-selected wand variant), ACT-selected ordinary wand release timing, the contact keyframes'' positions: where an arrow or wand bolt leaves (11-skills.md), every contact frame of a clip, and all named events and clip lengths including clips without contact, and the clip the client plays for any action (each ACT action''s clips per stance with combos in order, the .ao views and Melee damage windows): lockstep action timing' }
     # monster-contacts: the clips a variety plays for its projectile attacks, with their contact keyframe's time and position:
     # when and from where a Sand Spitter mortar leaves (the skill's own animation key, the native clip selector). v5: every
     # contact of a clip with several (one release each), the effects' own animation keys, .act clips that name an effect.
@@ -86,7 +86,7 @@ $manifest = @(
        Args = @('run', '--project', 'F:/LocalExile-RE-Database/scripts/re/game-pack', '--', 'constants'); Version = 2; Needs = @()
        UsedBy = 'the Patch server''s root hash of the local GGPK (live.ps1 refreshes it before each client start; the HNC mask is in client.db)' }
     @{ Name = 'game-pack'; Outputs = @('data\game-files.zip'); Runner = 'dotnet'; Servers = $true
-       Args = @('run', '--project', 'F:/LocalExile-RE-Database/scripts/re/game-pack', '--', 'pack'); Version = 6; Needs = @()
+       Args = @('run', '--project', 'F:/LocalExile-RE-Database/scripts/re/game-pack', '--', 'pack'); Version = 7; Needs = @()
        UsedBy = 'the files of server-side level generation (ServerLevels) and the Phrecia classes'' graph check (GamePack)' }
     @{ Name = 'stat-descriptions'; Outputs = @('data\stat-descriptions.txt'); Runner = 'dotnet'
        Args = @('run', '--project', 'F:/LocalExile-RE-Database/scripts/re/game-pack', '--', 'stat-descriptions'); Version = 2; Needs = @()

@@ -278,7 +278,8 @@ public static partial class Game
             active.Variety, active.SkillStats, active.Intrinsic, id, monster);
         combat.Auras = MinionAuraStats(player, combat);
         var abilities = GolemAbilities(player, variety, monster.Level, combat, CharacterPlayerStats(player), now);
-        return abilities.FirstOrDefault(a => a.Skill == attack.SkillId)
+        return (attack.Effect is int effect ? abilities.FirstOrDefault(a => a.Effect == effect) : null)
+            ?? abilities.FirstOrDefault(a => a.Skill == attack.SkillId)
             ?? abilities.FirstOrDefault(a => a.Attack.Spell == attack.Spell);
     }
 

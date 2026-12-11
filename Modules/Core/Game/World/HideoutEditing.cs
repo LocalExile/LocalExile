@@ -4,9 +4,17 @@ using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
-    public static bool OwnHideout(Player player) => HideoutCatalog.ByArea(player.Layout.Hash) is not null
-        && (player.InstanceOwner is null || string.Equals(player.InstanceOwner, CharacterName(player), StringComparison.OrdinalIgnoreCase)
-            || player.Character.Account is not null && string.Equals(HideoutAccount(player, true), player.Character.Account, StringComparison.OrdinalIgnoreCase));
+    public static bool OwnHideout(Player player)
+    {
+        if (HideoutCatalog.ByArea(player.Layout.Hash) is null) return false;
+        if (IsGuildHideoutInstance(player))
+            return !player.Character.Ssf
+                && (!GameEvents.GuildStorageKey.Any || SameGuildHideoutOwner(player))
+                && GameEvents.CanManageGuildStash(player);
+        return player.InstanceOwner is null
+            || string.Equals(player.InstanceOwner, CharacterName(player), StringComparison.OrdinalIgnoreCase)
+            || player.Character.Account is not null && string.Equals(HideoutAccount(player, true), player.Character.Account, StringComparison.OrdinalIgnoreCase);
+    }
 
     public static IReadOnlyDictionary<string, HideoutPlacement>? SavedHideoutPlacements(Player player) =>
         SharedHideout(player, instanceOwner: true) is { } shared

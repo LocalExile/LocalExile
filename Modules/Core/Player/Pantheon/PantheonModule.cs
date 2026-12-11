@@ -32,7 +32,11 @@ public sealed class PantheonModule : IModule
         GameEvents.NpcOptionPicked.Add(module.Manifest.Id, PantheonRules.UnlockSoulFromItem);
         GameEvents.ItemUse.Add(module.Manifest.Id, PantheonRules.UseCapturedSoul);
         GameEvents.AreaQuestFlags.Add(module.Manifest.Id, PantheonRules.SharedSoulFlags);
-        GameEvents.PlayerEntered.Add(module.Manifest.Id, PantheonRules.RestoreSharedSouls);
+        GameEvents.PlayerEntered.Add(module.Manifest.Id, async player =>
+        {
+            await PantheonRules.RestoreSharedSouls(player);
+            await PantheonRules.SyncPanelLeagueFlags(player);
+        });
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, PantheonRules.WithGods);
         GameEvents.StateBuilding.Add(module.Manifest.Id, (player, state) => state["pantheon"] = PantheonRules.Json(player));
         GameEvents.CommandsBuilding.Add(module.Manifest.Id, (commands, player) => commands
@@ -91,6 +95,22 @@ static class PantheonRules
         }
     }
 
+    /// <summary>Grants the panel's league quest flags only for Divine Vessel soul upgrades the character has actually
+    /// earned (after An End to Hunger, matching <see cref="RestoreSharedSouls"/>). Act 6–10 base god kills never grant
+    /// Divine Vessel upgrade league flags.</summary>
+    internal static async Task SyncPanelLeagueFlags(Player player)
+    {
+        if (!player.Character.EarnedQuestFlag(Quests.EndGameAvailable) || PantheonCatalog.Default.Souls.Count == 0) return;
+        List<int> missing = [];
+        foreach (var soul in PantheonCatalog.Default.Souls)
+            if (soul.LeagueQuestFlag > 1 && soul.LeagueQuestFlag <= Quests.League.Count
+                && ClientHasQuestFlag(player, soul.UpgradeFlag)
+                && !player.Character.LeagueQuestFlags.Contains(soul.LeagueQuestFlag))
+                missing.Add(soul.LeagueQuestFlag);
+        if (missing.Count == 0) return;
+        await global::Game.SetLeagueQuestFlags(player, missing.Distinct());
+    }
+
     static void EnsureSharedSoulData(Player player)
     {
         var stash = global::Game.PersonalStashOf(player);
@@ -138,6 +158,8 @@ static class PantheonRules
     /// and the place allows it; the client hears the choice back either way (a refusal shows the gods it had).</summary>
     internal static async Task ChooseGod(Player player, byte wire)
     {
+        // The god's panel league flags, when the kill that unlocked it happened in this area (no entry since).
+        await SyncPanelLeagueFlags(player);
         var god = PantheonCatalog.Default.ByWire(wire);
         if (god is null || !PantheonCatalog.Unlocked(god, f => ClientHasQuestFlag(player, f)))
         {
@@ -242,6 +264,10 @@ static class PantheonRules
             await global::Game.PublishQuestFlags(player, commit, on);
         }
         finally { player.Character.QuestGate.Release(); }
+        if (soul.LeagueQuestFlag > 1 && soul.LeagueQuestFlag <= Quests.League.Count
+            && ClientHasQuestFlag(player, soul.UpgradeFlag)
+            && !player.Character.LeagueQuestFlags.Contains(soul.LeagueQuestFlag))
+            await global::Game.SetLeagueQuestFlags(player, [soul.LeagueQuestFlag]);
         await RefreshSoulStats(player);
         return true;
     }

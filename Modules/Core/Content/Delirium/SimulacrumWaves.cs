@@ -5,7 +5,7 @@ namespace GameServer.Modules.Delirium;
 
 public sealed partial class DeliriumModule
 {
-    static readonly int[] RewardKinds = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 13, 14, 15, 17, 19, 20, 22, 23, 24, 25];
+    static readonly int[] RewardKinds = [0, 1, 2, 3, 4, 5, 6, 8, 10, 11, 13, 14, 15, 17, 19, 20, 23, 24, 25];
 
     static double Setting(string key, double fallback) => SystemSettings.Default.Values.TryGetValue(key, out var v) ? v : fallback;
     static int WaveProgressGoal(int wave) => (int)Math.Clamp(Math.Round(SimulacrumRules.Population(wave) * 1.28
@@ -90,6 +90,15 @@ public sealed partial class DeliriumModule
         _ => null,
     };
 
+    /// <summary>What an ordinary map modifier's stat does to monsters (the generic map path of Game.MapMonsterEffects),
+    /// or null when the map path does not turn it into a monster stat: a wave modifier is admitted only when every
+    /// stat is in the hand-written list or has such a translation.</summary>
+    static Dictionary<uint, int>? MapMonsterStats(uint source, int value)
+    {
+        var effects = global::Game.MapMonsterEffects(new MapMods(new Dictionary<uint, int> { [source] = value }));
+        return effects.Count > 0 ? effects : null;
+    }
+
     Run PrepareWave(Player player, int wave, Run previous)
     {
         var random = AreaRng(player);
@@ -127,14 +136,28 @@ public sealed partial class DeliriumModule
             [Stat.MapMonstersAdditionalChaosResistance] = Stat.BaseChaosDamageResistancePct,
             [Stat.MapMonstersMovementSpeedCannotBeReducedBelowBase] = Stat.MovementSpeedCannotBeReducedBelowBase,
             [Stat.MapMonstersRemoveEnemyFlaskChargeOnHitPctChance] = Stat.MapMonstersRemoveEnemyFlaskChargeOnHitPctChance,
-            // Read by AlternateAilmentsOnPlayerLocked. Sapped stays out: Sap on the player's damage is not modelled.
+            // Read by AlternateAilmentsOnPlayerLocked (Sap writes sapped_damage_+%_final, applied in HitRollModifiers.DamageFactor).
             [Stat.MapMonstersChanceToScorchPct] = Stat.ChanceToScorchPct,
             [Stat.MapMonstersChanceToInflictBrittlePct] = Stat.ChanceToInflictFrostburnPct,
+            // Monster consumers that read the same value scale: MergeMonsterModAilments (always_ignite, all_damage_can_shock),
+            // MonsterPenetration, MonsterModEffects.AreaScaleFactor and the alternate ailments' on-self effect. Chill (no monster
+            // reader of all_damage_can_chill), random curses and the phys-reduction penalty are not in this list; stats the map
+            // path translates (Maim, spells' Hinder: MapModApply) pass through MapMonsterStats below and are admitted there.
+            [Stat.MapMonstersChanceToInflictSappedPct] = Stat.ChanceToInflictSappedPct,
+            [Stat.MapMonstersAlwaysIgnite] = Stat.AlwaysIgnite,
+            [Stat.MapMonstersAllDamageCanShock] = Stat.AllDamageCanShock,
+            [Stat.MapMonstersReduceEnemyFireResistancePct] = Stat.BaseReduceEnemyFireResistancePct,
+            [Stat.MapMonstersReduceEnemyColdResistancePct] = Stat.BaseReduceEnemyColdResistancePct,
+            [Stat.MapMonstersReduceEnemyLightningResistancePct] = Stat.BaseReduceEnemyLightningResistancePct,
+            [Stat.MapMonstersReduceEnemyChaosResistancePct] = Stat.ReduceEnemyChaosResistancePct,
+            [Stat.MapMonstersAreaOfEffectPlusPct] = Stat.BaseSkillAreaOfEffectPlusPct,
+            // map_monster_non_damaging_ailment_effect_+%_on_self stays out: on monsters only Scorch/Brittle/Sap read it,
+            // chill and shock (MonsterElementalAilments.EffectModifier) do not yet.
         };
         var candidates = ClientTables.Table("AfflictionEndgameWaveMods")
             .Where(r => r.Int("__col3") > 0 && wave >= r.Int("__col1") && wave <= r.Int("__col2"))
             .Select(r => (Mod: mods.Row(r.Int("ModsKey")), Weight: r.Int("__col3")))
-            .Where(r => r.Mod is { Stats.Count: > 0 } && r.Mod.Stats.All(s => supported.ContainsKey(s.Id)))
+            .Where(r => r.Mod is { Stats.Count: > 0 } && r.Mod.Stats.All(s => supported.ContainsKey(s.Id) || MapMonsterStats(s.Id, 1) is not null))
             .Select(r => (Mod: r.Mod!, r.Weight)).DistinctBy(r => r.Mod.Id).ToList();
         var families = new HashSet<int>();
         while (candidates.Count > 0 && descriptions.Count < SimulacrumRules.ModifierCount(wave))
@@ -149,10 +172,25 @@ public sealed partial class DeliriumModule
             for (int i = 0; i < mod.Stats.Count; i++)
             {
                 uint source = mod.Stats[i].Id;
-                string stat = Stats.Name(supported[source]);
                 int value = rolled.Values[i];
+                if (!supported.ContainsKey(source))
+                {
+                    foreach (var (monsterStat, amount) in MapMonsterStats(source, value) ?? [])
+                    {
+                        string name = Stats.Name(monsterStat);
+                        effects[name] = effects.GetValueOrDefault(name) + amount;
+                    }
+                    continue;
+                }
+                string stat = Stats.Name(supported[source]);
                 if (source == Stat.MapMonstersPoisonOnHit) value = value != 0 ? 100 : 0;
                 effects[stat] = effects.GetValueOrDefault(stat) + value;
+                // "All Monster Damage from Hits always Ignites": ignite is sized from fire damage unless all damage can ignite.
+                if (source == Stat.MapMonstersAlwaysIgnite && value != 0)
+                {
+                    string anyDamage = Stats.Name(Stat.AllDamageCanIgnite);
+                    effects[anyDamage] = effects.GetValueOrDefault(anyDamage) + 1;
+                }
             }
             foreach (int family in mod.Families) families.Add(family);
             descriptions.Add(mods.Describe(rolled));
@@ -301,6 +339,8 @@ public sealed partial class DeliriumModule
         foreach (var item in output) await SendGroundItem(player, item.Id, item.Item, null, justDropped: true);
         foreach (uint id in leftovers)
             await SendWorldRemoval(player, id, $"0x02bd remove monster 0x{id:x} (Simulacrum wave {wave} over)");
+        if (wave == SimulacrumRules.Waves && Descendancies.Find("Delirious") is { } bloodline)
+            RecordBloodlineDefeat(player, bloodline.Index, Clients(player));
         await PublishStarter(player, run, recreate: true);
         await Broadcast(player, $"Simulacrum wave {wave}/15 complete — {output.Count} rewards. " +
             (wave == 15 ? "All waves defeated. The Delirious Bloodline is now available." : "Collect your loot, then interact with the entity to start the next wave."));

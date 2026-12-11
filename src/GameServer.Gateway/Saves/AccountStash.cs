@@ -23,13 +23,15 @@ public sealed partial class AccountStash
 
     public static uint InventoryId(int tab) => FirstInventoryId + (uint)tab;
 
-    /// <summary>The guild stash's tabs and items (S→C 0x7b kind 2, 0x136 kind 1) take ranges of their own, so the client
-    /// never mixes them up with the personal stash's: inventory ids from 0x900, item ids from 0x50000000.</summary>
-    public const uint GuildFirstInventoryId = 0x900, GuildFirstItemId = 0x50000000;
+    /// <summary>The guild stash's tabs and items (S→C 0x7b kind 2, 0x136 kind 1) take disjoint ranges of their own so they
+    /// never collide with personal (0x800..0x3fff, 14,336 tabs) or trade (0x8000..0xffff) tabs: inventory ids from 0x4000,
+    /// item ids from 0x50000000.</summary>
+    public const uint GuildFirstInventoryId = 0x4000, GuildFirstItemId = 0x50000000;
 
-    /// <summary>The async-trade merchant stash's tabs and items (S→C 0x7b kind 0x63, 0x136 kind 2) take their own range
-    /// in manager 0: inventory ids from 0xa00, item ids from 0x60000000.</summary>
-    public const uint TradeFirstInventoryId = 0xa00, TradeFirstItemId = 0x60000000;
+    /// <summary>The async-trade merchant stash's tabs and items (S→C 0x7b kind 0x63, 0x136 kind 2) take a disjoint range in
+    /// manager 0 (well clear of personal 0x800..0x3fff and guild 0x4000..0x7fff): inventory ids from 0x8000, item ids from
+    /// 0x60000000.</summary>
+    public const uint TradeFirstInventoryId = 0x8000, TradeFirstItemId = 0x60000000;
 
     /// <summary>The size of each stash's item id range (personal 0x40000000…, guild 0x50000000…, trade 0x60000000…).</summary>
     const uint ItemIdRange = 0x10000000;
@@ -95,7 +97,10 @@ public sealed partial class AccountStash
         public SavedTab Saved = saved;
         public readonly List<InventoryItem> Items = [];
         public uint Revision;
-        public (byte W, byte H) Grid => Types.TryGetValue(Saved.Type, out var t) ? (t.Width, t.Height) : ((byte)12, (byte)12);
+        // A Breach page (AccountStash.Breach): its grid is not in the client data; 12 × 8 fills the panel's frame (run
+        // 20261208-142814: a 12 × 12 grid ran four rows past it), ESTIMATED.
+        public (byte W, byte H) Grid => Saved is { Type: StashRules.Breach, UniqueCategory: not 0 } ? ((byte)12, (byte)8)
+            : Types.TryGetValue(Saved.Type, out var t) ? (t.Width, t.Height) : ((byte)12, (byte)12);
     }
 
     static readonly ConcurrentDictionary<string, AccountStash> ByAccount = new(StringComparer.OrdinalIgnoreCase);
@@ -142,6 +147,16 @@ public sealed partial class AccountStash
     /// and characters playing in <paramref name="league"/>.</summary>
     public static AccountStash ForLeague(string? league, ItemCatalog catalog) =>
         Create(LeagueKey(league), catalog, FirstInventoryId, FirstItemId, []);
+
+    /// <summary>Shared module-data container for a guild hideout, persisted in <c>characters.db</c> under a canonical
+    /// key without double-prefixing <c>guild:</c> or allocating unused guild stash starter tabs.</summary>
+    public static AccountStash ForGuildData(string guildOwner, ItemCatalog catalog)
+    {
+        string normalized = guildOwner.StartsWith("guild:", StringComparison.OrdinalIgnoreCase)
+            ? guildOwner[6..]
+            : guildOwner;
+        return Create("guild-hideout:" + normalized, catalog, GuildFirstInventoryId, GuildFirstItemId, []);
+    }
 
     /// <summary>The guild stash of the account (no guilds yet: each account is its own guild), scoped to the full league.
     /// Standard retains the legacy "guild:&lt;account&gt;" key. SSF never opens or creates a guild stash.</summary>
@@ -310,6 +325,7 @@ public sealed partial class AccountStash
                 stash.Persist([.. repaired]);
             // A map tab gets a page per tier (#477): the client shows a map only on a page of its own.
             stash.EnsureMapChildren();
+            stash.EnsureBreachChildren();
             stash.EnsureUniqueChildren();
             return stash;
         });
@@ -541,21 +557,21 @@ public sealed partial class AccountStash
                 if (saved.Hidden || saved.Public || saved.UniqueCategory != 0 || saved.Type == StashRules.Folder) continue;
                 if ((saved.Affinities & itemMask) == 0) continue;
 
-                // Validate that the tab (or its Unique/Map destination child) can actually hold this item.
+                // Validate that the tab (or its Unique/Map/Breach destination child) can actually hold this item.
                 int dest = i;
                 if (saved.Type == StashRules.Unique)
                 {
                     dest = UniqueDestination(i, item);
                     if (dest < 0) continue;
                 }
-                else if (saved.Type == StashRules.Map)
+                else if (saved.Type is StashRules.Map or StashRules.Breach)
                 {
                     if (shapeOf is not null)
                     {
                         dest = MapDestination(i, item, shapeOf);
                         if (dest == i || !Holds(dest, item)) continue;
                     }
-                    else if (MapIdentity(item).Group < 0) continue;
+                    else if (saved.Type == StashRules.Map ? MapIdentity(item).Group < 0 : !WombgiftGroups.ContainsKey(item.TypeHash)) continue;
                 }
                 else if (!Holds(i, item)) continue;
 
@@ -883,7 +899,7 @@ public sealed partial class AccountStash
                 // Keep the inventory registered for deltas and manual drops. Detach ordinary panel pages on reopen
                 // so the native client builds only the visible page; collection children and vendor prices retain bindings.
                 bool detached = openingWith is not null && registered && !t.Saved.Hidden && t.Saved.UniqueCategory == 0
-                    && t.Saved.Type is not (StashRules.Unique or StashRules.Map) && !StashRules.PreloadsForPrices(t.Saved.Type, t.Items, openingWith);
+                    && t.Saved.Type is not (StashRules.Unique or StashRules.Map or StashRules.Breach) && !StashRules.PreloadsForPrices(t.Saved.Type, t.Items, openingWith);
                 records.Add(new InstanceStash.Tab((ushort)i, t.Saved.Name,
                     detached || t.Saved.UniqueCategory != 0 && !registered || t.Saved.Type == StashRules.Folder ? 0 : InventoryOf(i),
                     t.Saved.Type, t.Saved.R, t.Saved.G, t.Saved.B,
@@ -939,6 +955,29 @@ public sealed partial class AccountStash
         return it;
     }
 
+    /// <summary>Atomically validates and takes <paramref name="itemId"/> from <paramref name="tab"/> under one lock,
+    /// returning null without mutation if the tab is hidden/missing, not public when <paramref name="requirePublic"/>
+    /// is set, or <paramref name="match"/> rejects the current tab name and item.</summary>
+    public InventoryItem? TakeMatching(int tab, uint itemId, Func<string, InventoryItem, bool> match, bool requirePublic = false)
+    {
+        InventoryItem it;
+        lock (_lock)
+        {
+            if (tab < 0 || tab >= _tabs.Count) return null;
+            var t = _tabs[tab];
+            if (t.Saved.Hidden || t.Saved.UniqueCategory != 0) return null;
+            if (requirePublic && !t.Saved.Public) return null;
+            int at = t.Items.FindIndex(i => i.Id == itemId);
+            if (at < 0) return null;
+            it = t.Items[at];
+            if (!match(t.Saved.Name, it)) return null;
+            t.Items.RemoveAt(at);
+            if (it.Item.Note is { Length: > 0 }) _itemNotesDirty = true;
+        }
+        Persist(tab);
+        return it;
+    }
+
     /// <summary>The free input cell beside the blight tab's anoint cell that Ctrl + click on <paramref name="oilId"/>
     /// fills while the anoint cell holds an item (retail, 2026-11-24): the first empty one of
     /// <see cref="StashRules.AnointInputs"/>, as (slot, 0). Null when the anoint cell is empty, the oil already sits in an
@@ -960,6 +999,28 @@ public sealed partial class AccountStash
             full = true;
             return null;
         }
+    }
+
+    static bool IsTradePriceLine(string line)
+    {
+        var trimmed = line.AsSpan().TrimStart();
+        return HasTradeDirective(trimmed, "~price")
+            || HasTradeDirective(trimmed, "~b/o")
+            || HasTradeDirective(trimmed, "~exact")
+            || HasTradeDirective(trimmed, "~skip");
+
+        static bool HasTradeDirective(ReadOnlySpan<char> span, string directive) =>
+            span.StartsWith(directive, StringComparison.OrdinalIgnoreCase)
+            && (span.Length == directive.Length || char.IsWhiteSpace(span[directive.Length]));
+    }
+
+    /// <summary>Keeps non-trade item notes (e.g. legacy unique patch notes, mod notes, custom notes) when an item lands in a
+    /// private stash tab, stripping only trade-listing price directives (<c>~price</c>, <c>~b/o</c>, <c>~exact</c>, <c>~skip</c>).</summary>
+    static string? PrivateTabNote(string? note)
+    {
+        if (string.IsNullOrEmpty(note)) return null;
+        string kept = string.Join('\n', note.Split('\n').Where(line => !IsTradePriceLine(line)));
+        return kept.Length > 0 ? kept : null;
     }
 
     /// <summary>Atomically moves one oil from <paramref name="oilId"/> in a blight tab into the first free input cell
@@ -990,7 +1051,7 @@ public sealed partial class AccountStash
             if (CellIn(t, oil.Item, targetSlot, 0, out _) is not var (cx, cy)) return null;
             if (InTheWay(t, cx, cy, shape, shapeOf).Count > 0) { full = true; return null; }
             var oneItem = oil.Item with { StackSize = 1 };
-            if (!t.Saved.Public && oneItem.Note is not null) oneItem = oneItem with { Note = null };
+            if (!t.Saved.Public && oneItem.Note is not null) oneItem = oneItem with { Note = PrivateTabNote(oneItem.Note) };
             var placed = new InventoryItem(_nextItemId++, (byte)cx, (byte)cy, oneItem);
             InventoryItem? left = null;
             if (oil.Item.StackSize > 1)
@@ -1026,11 +1087,17 @@ public sealed partial class AccountStash
         { why = "quest items cannot be stored in the stash"; return null; }
         if (t.Saved.UniqueCategory != 0)
         {
-            // A map tab's page (AccountStash.Map) takes a map at the first free cell; every other hidden child is a
-            // unique collection category with one cell per unique.
+            // A map tab's page (AccountStash.Map) takes a map at the first free cell, a Breach tab's page
+            // (AccountStash.Breach) its own Wombgift; every other hidden child is a unique collection category with one
+            // cell per unique.
             if (t.Saved.Type == StashRules.Map)
             {
                 if (!MapPageTakes(t.Saved.UniqueCategory, item)) { why = "the map page takes maps only"; return null; }
+                return (x, y);
+            }
+            if (t.Saved.Type == StashRules.Breach)
+            {
+                if (!BreachPageTakes(t.Saved.UniqueCategory, item)) { why = "the Breach page takes its own Wombgift only"; return null; }
                 return (x, y);
             }
             if (_rules.Uniques.Find(item) is not { } unique || unique.Category != t.Saved.UniqueCategory)
@@ -1052,6 +1119,8 @@ public sealed partial class AccountStash
         }
         if (!_rules.Holds(t.Saved.Type, item.TypeHash)) { why = $"the {TypeName(t)} tab doesn't hold that item"; return null; }
         if (!_rules.Slotted(t.Saved.Type)) return (x, y);
+        if (PlayerInventories.HasSocketedGem(item))
+        { why = $"a {TypeName(t)} tab's item slots do not hold socketed items"; return null; }
         if (_rules.IsOverflowSlot(t.Saved.Type, x, y)) return (x, y);   // a spare cell under the crafting slot: where dropped
         if (_rules.IsInputSlot(t.Saved.Type, x, y)) return (x, y);      // a crafting input beside the anoint cell: where dropped
         if (_rules.TakesInTrialSlot(t.Saved.Type, item.TypeHash))
@@ -1080,10 +1149,20 @@ public sealed partial class AccountStash
             ? [.. t.Items.Where(i => i.X == x && i.Y == y)]
             : [.. t.Items.Where(i => shapeOf(i.Item) is { } s && i.X < x + shape.Width && x < i.X + s.Width && i.Y < y + shape.Height && y < i.Y + s.Height)];
 
+    /// <summary>Whether (<paramref name="x"/>, <paramref name="y"/>) in <paramref name="tab"/> is a dedicated slotted
+    /// stack cell (e.g. a Delve Resonator slot) rather than a grid tab or generic/crafting slot.</summary>
+    public bool IsSlottedItemSlot(int tab, int x, int y)
+    {
+        lock (_lock)
+            return tab >= 0 && tab < _tabs.Count && _tabs[tab].Saved.UniqueCategory == 0
+                && _rules.Slotted(_tabs[tab].Saved.Type)
+                && !_rules.TakesAnything(_tabs[tab].Saved.Type, x, y);
+    }
+
     // How many of an item one cell of the tab holds: a currency tab's slot more than the item's own stack (not its crafting
-    // slot, which holds any item at its own stack size).
+    // slot, which holds any item at its own stack size). Items holding a socketed gem/jewel/fossil never stack.
     int MaxStack(TabState t, Item item, PlayerInventories.Shape shape, int x, int y) =>
-        !item.Components.Contains("Stack") ? 1 :
+        !item.Components.Contains("Stack") || PlayerInventories.HasSocketedGem(item) ? 1 :
         _rules.TakesAnything(t.Saved.Type, x, y) || _rules.IsInputSlot(t.Saved.Type, x, y) || _rules.IsMapSlot(t.Saved.Type, x, y)
             ? shape.MaxStack : _rules.MaxStack(t.Saved.Type, item.TypeHash) ?? shape.MaxStack;
 
@@ -1114,9 +1193,10 @@ public sealed partial class AccountStash
             // A character's id (counted from 1 per character) becomes a stash id: two characters' items never share one.
             // An item keeps the id this stash gave it; one from a character or the other stash gets one of this stash's.
             var placed = held with { Id = OwnId(held.Id) ? held.Id : _nextItemId++, X = (byte)x, Y = (byte)y };
-            if (placed.Item.Note is { Length: > 0 } || displaced?.Item.Note is { Length: > 0 }) _itemNotesDirty = true;
-            // A price note lives only in a public tab: retail clears it when the item lands in one that isn't (2026-11-24).
-            if (!t.Saved.Public && placed.Item.Note is not null) placed = placed with { Item = placed.Item with { Note = null } };
+            // Trade price lines (~price / ~b/o) live only in a public tab; all other item notes (legacy unique notes,
+            // mod notes, custom notes) stay on the item in every private/Unique/special tab.
+            if (!t.Saved.Public && placed.Item.Note is not null) placed = placed with { Item = placed.Item with { Note = PrivateTabNote(placed.Item.Note) } };
+            if (placed.Item.Note is { Length: > 0 } || displaced?.Item.Note is { Length: > 0 } || held.Item.Note is { Length: > 0 }) _itemNotesDirty = true;
             t.Items.Add(placed);
             result = (placed, displaced);
         }
@@ -1141,10 +1221,25 @@ public sealed partial class AccountStash
             if (CellIn(t, held.Item, x, y, out _) is not var (cx, cy)) return null;
             int max = MaxStack(t, held.Item, shape, cx, cy);
             if (max <= 1 || held.Item.MercenaryContract is not null || held.Item.ContentData is { Count: > 0 }) return null;
-            if (InTheWay(t, cx, cy, shape, shapeOf) is not [var under] || under.Item.TypeHash != held.Item.TypeHash || under.Item.MercenaryContract is not null || under.Item.ContentData is { Count: > 0 } || under.Item.StackSize >= max) return null;
+            bool slotted = _rules.Slotted(t.Saved.Type);
+            string? incomingNote = !t.Saved.Public && held.Item.Note is not null ? PrivateTabNote(held.Item.Note) : held.Item.Note;
+            if (InTheWay(t, cx, cy, shape, shapeOf) is not [var under] || under.Item.TypeHash != held.Item.TypeHash
+                || under.Item.MercenaryContract is not null || under.Item.ContentData is { Count: > 0 }
+                || PlayerInventories.HasSocketedGem(under.Item)
+                || under.Item.StackSize >= max
+                || (!slotted && !PlayerInventories.CanMergeNotes(under.Item.Note, incomingNote)))
+                return null;
             int moved = Math.Min(Math.Min(held.Item.StackSize, most), max - under.Item.StackSize);
-            var bigger = under with { Item = under.Item with { StackSize = (ushort)(under.Item.StackSize + moved) } };
-            var grown = _rules.Slotted(t.Saved.Type) ? bigger : PlayerInventories.Completed(bigger, shape);
+            var bigger = under with
+            {
+                Item = under.Item with
+                {
+                    StackSize = (ushort)(under.Item.StackSize + moved),
+                    Note = PlayerInventories.MergeNotes(under.Item.Note, incomingNote),
+                },
+            };
+            var grown = slotted ? bigger : PlayerInventories.Completed(bigger, shape);
+            if (!string.Equals(under.Item.Note, grown.Item.Note, StringComparison.Ordinal)) _itemNotesDirty = true;
             t.Items[t.Items.IndexOf(under)] = grown;
             result = (grown, moved);
         }
@@ -1186,19 +1281,28 @@ public sealed partial class AccountStash
                 spots = [.. overflow.Select(s => (s, 0))];
             }
             else return null;
-            if (!t.Saved.Public && item.Note is not null) item = item with { Note = null };   // as in Place
+            if (!t.Saved.Public && item.Note is not null) item = item with { Note = PrivateTabNote(item.Note) };   // as in Place
             int SlotMax(int sx, int sy) => Math.Max(1, MaxStack(t, item, shape, sx, sy));
             left = item.StackSize;
             foreach (var s in t.Items.Where(i => item.MercenaryContract is null && i.Item.MercenaryContract is null
                          && item.ContentData is not { Count: > 0 } && i.Item.ContentData is not { Count: > 0 }
+                         && !PlayerInventories.HasSocketedGem(i.Item)
                          && i.Item.TypeHash == item.TypeHash && SlotMax(i.X, i.Y) is int max && max > 1 && i.Item.StackSize < max
-                         && (slotted ? spots.Contains((i.X, i.Y)) : string.Equals(i.Item.Note, item.Note, StringComparison.Ordinal)))
-                         .OrderBy(i => slotted ? spots.IndexOf((i.X, i.Y)) : 0).ThenByDescending(i => i.Item.StackSize).ToList())
+                         && (slotted ? spots.Contains((i.X, i.Y)) : PlayerInventories.CanMergeNotes(i.Item.Note, item.Note)))
+                         .OrderBy(i => slotted ? spots.IndexOf((i.X, i.Y)) : string.Equals(i.Item.Note, item.Note, StringComparison.Ordinal) ? 0 : 1)
+                         .ThenByDescending(i => i.Item.StackSize).ToList())
             {
                 if (left == 0) break;
                 int take = Math.Min(left, SlotMax(s.X, s.Y) - s.Item.StackSize);
                 left -= take;
-                var bigger = s with { Item = s.Item with { StackSize = (ushort)(s.Item.StackSize + take) } };
+                var bigger = s with
+                {
+                    Item = s.Item with
+                    {
+                        StackSize = (ushort)(s.Item.StackSize + take),
+                        Note = PlayerInventories.MergeNotes(s.Item.Note, item.Note),
+                    },
+                };
                 var grown = slotted ? bigger : PlayerInventories.Completed(bigger, shape);
                 if (!string.Equals(s.Item.Note, grown.Item.Note, StringComparison.Ordinal)) _itemNotesDirty = true;
                 t.Items[t.Items.IndexOf(s)] = grown;
@@ -1254,8 +1358,8 @@ public sealed partial class AccountStash
                 if (slot >= t.Grid.W * t.Grid.H || create(type) is not { } item || shapeOf(item) is not { } shape) { skipped++; continue; }
                 var (x, y) = SlotCell(t, slot);
                 int at = t.Items.FindIndex(i => i.X == x && i.Y == y);
-                // Another type in the slot (two layout rows naming one slot): leave it.
-                if (at >= 0 && t.Items[at].Item.TypeHash != type) { skipped++; continue; }
+                // Another type or a socketed item in the slot (two layout rows naming one slot): leave it.
+                if (at >= 0 && (t.Items[at].Item.TypeHash != type || PlayerInventories.HasSocketedGem(t.Items[at].Item))) { skipped++; continue; }
                 // A divination card is filled to its complete set.
                 int max = t.Saved.Type == StashRules.Divination ? Math.Max(1, (int)shape.MaxStack) : MaxStack(t, item, shape, -1, -1);
                 int room = max - (at >= 0 ? t.Items[at].Item.StackSize : 0);
@@ -1380,6 +1484,24 @@ public sealed partial class AccountStash
         return null;
     }
 
+    /// <summary>First empty crafting/any-item slot (e.g. Currency/Essence <c>CraftingSlot</c>, Blight <c>CraftingItem</c>,
+    /// Delve/Ultimatum <c>GenericSlot*</c>) in <paramref name="tab"/> for a direct Ctrl-click of a non-quest item that the
+    /// tab does not otherwise hold, or null when the tab has no empty crafting slot.</summary>
+    public (byte X, byte Y)? FreeAnySlot(int tab, Item item)
+    {
+        lock (_lock)
+        {
+            if (tab < 0 || tab >= _tabs.Count) return null;
+            if (item.Components.Contains("Quest") || _rules.IsQuestItem(item.TypeHash)) return null;
+            var t = _tabs[tab];
+            if (t.Saved.UniqueCategory != 0) return null;
+            foreach (int slot in _rules.AnySlots(t.Saved.Type))
+                if (!t.Items.Any(i => i.X == slot && i.Y == 0))
+                    return ((byte)slot, (byte)0);
+            return null;
+        }
+    }
+
     /// <summary>Where Ctrl + click puts an item that doesn't stack: its slot in a slotted tab when the slot is empty, else
     /// the first free cell; null when there is none or the tab doesn't hold it.</summary>
     public (byte X, byte Y)? CellFor(int tab, Item item, Func<Item, PlayerInventories.Shape?> shapeOf)
@@ -1396,7 +1518,7 @@ public sealed partial class AccountStash
                     .Select(c => ((byte, byte)?)c).FirstOrDefault();
             if (CellIn(t, item, 0, 0, out _) is not var (sx, sy)) return null;
             if (t.Saved.UniqueCategory != 0)
-                return t.Saved.Type == StashRules.Map
+                return t.Saved.Type is StashRules.Map or StashRules.Breach
                     ? FreeCellIn(t, shape.Width, shape.Height, shapeOf)
                     : t.Items.Any(i => i.X == sx && i.Y == sy) ? null : ((byte)sx, (byte)sy);
             if (!_rules.Slotted(t.Saved.Type)) return FreeCellIn(t, shape.Width, shape.Height, shapeOf);
@@ -1449,16 +1571,46 @@ public sealed partial class AccountStash
     }
 
     /// <summary>
-    /// Takes <paramref name="amount"/> of an item type from the stash's stacks, in any tab (smallest stacks first), in one
-    /// save (a vendor takes its price from the stash too). Null (nothing changes) when the stash holds fewer.
+    /// Takes <paramref name="amount"/> of an item type from the stash's stacks, in any visible non-folder tab, leftmost
+    /// tab first as the tab buttons show them (resolving folder parent Position, else index) and within a tab in slot
+    /// order (column, then row), in one save (a vendor takes its price from the stash too; callers pay from the inventory
+    /// before they call this). Null (nothing changes) when the stash holds fewer.
     /// </summary>
     public Payment? Pay(uint itemType, int amount)
     {
         var tabs = new Dictionary<int, (List<uint> Removed, List<InventoryItem> Changed)>();
         lock (_lock)
         {
-            var stacks = _tabs.SelectMany((t, tab) => t.Items.Where(i => i.Item.TypeHash == itemType).Select(i => (Tab: tab, Item: i)))
-                .OrderBy(s => s.Item.Item.StackSize).ToList();
+            bool SkipTab(int tab)
+            {
+                var saved = _tabs[tab].Saved;
+                if (saved.Hidden || saved.Type == StashRules.Folder) return true;
+                int parent = saved.Parent;
+                for (int hops = 0; hops < 4 && parent != ushort.MaxValue && parent < _tabs.Count; hops++)
+                {
+                    if (_tabs[parent].Saved.Hidden) return true;
+                    parent = _tabs[parent].Saved.Parent;
+                }
+                return false;
+            }
+            (int Outer, int Inner, int Tab) TabOrder(int tab)
+            {
+                var saved = _tabs[tab].Saved;
+                int pos = saved.Position ?? tab;
+                if (saved.Parent != ushort.MaxValue && saved.Parent < _tabs.Count)
+                {
+                    int parentIdx = saved.Parent;
+                    var parent = _tabs[parentIdx].Saved;
+                    int outer = parent.Position ?? parentIdx;
+                    if (parent.Parent != ushort.MaxValue && parent.Parent < _tabs.Count)
+                        outer = _tabs[parent.Parent].Saved.Position ?? parent.Parent;
+                    return (outer, pos, tab);
+                }
+                return (pos, -1, tab);
+            }
+            var stacks = _tabs.SelectMany((t, tab) => SkipTab(tab) ? []
+                    : t.Items.Where(i => i.Item.TypeHash == itemType).Select(i => (Tab: tab, Item: i)))
+                .OrderBy(s => TabOrder(s.Tab)).ThenBy(s => s.Item.X).ThenBy(s => s.Item.Y).ToList();
             if (stacks.Sum(s => (int)s.Item.Item.StackSize) < amount) return null;
             foreach (var (tab, s) in stacks)
             {

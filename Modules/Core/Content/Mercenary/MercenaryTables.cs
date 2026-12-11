@@ -465,6 +465,17 @@ public static class MercenaryTables
         return id.Contains("Blasphemy", StringComparison.OrdinalIgnoreCase) || skills.IsAura(grantedEffect);
     }
 
+    /// <summary>Same as <see cref="IsBlasphemyCurse(SkillCatalog, int)"/>, also honoring <see cref="SkillRow.Name"/>
+    /// (e.g. <c>Blasphemy Enfeeble</c>, whose <c>GrantedEffects</c> id is <c>EnfeebleMercenary</c> without a Blasphemy suffix).</summary>
+    public static bool IsBlasphemyCurse(SkillCatalog skills, SkillRow skillRow)
+    {
+        if (skillRow.GrantedEffect < 0 || skills.EffectId(skillRow.GrantedEffect) is not { } id) return false;
+        if (CanonicalCurseName(id) is not { } canonical || !CurseCatalog.Hex(canonical)) return false;
+        return skillRow.Name.Contains("Blasphemy", StringComparison.OrdinalIgnoreCase)
+            || id.Contains("Blasphemy", StringComparison.OrdinalIgnoreCase)
+            || skills.IsAura(skillRow.GrantedEffect);
+    }
+
     /// <summary>Added-damage effectiveness multiplier (<c>1 + DamageEffectiveness / 10000</c>) for a mercenary skill at
     /// <paramref name="actorLevel"/>, matching <c>GrantedEffectStatSetsPerLevel</c>.</summary>
     public static double DamageEffectiveness(int grantedEffect, int actorLevel)

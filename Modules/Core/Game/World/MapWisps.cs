@@ -51,7 +51,7 @@ public static class MapWisps
 
     // Revival rebuilds rarity and species effects first. Reapply the saved colours once at the usual spawn stage.
     internal static IReadOnlyList<ItemMod> AffixesForRevival(MonsterModSet original) =>
-        original.AppliedSources.Contains(Content, StringComparer.Ordinal)
+        original.Effects[Stat.NumberOfWispTypesOnMonster] > 0 || original.AppliedSources.Contains(Content, StringComparer.Ordinal)
             ? original.Mods.Where(mod => !Kinds.Any(kind => kind.Hash == mod.Hash)).ToArray() : original.Mods;
 
     public static MonsterModSet Apply(Player player, MonsterCatalog.Variety variety, MonsterModSet mods, int pack, int x, int y,
@@ -65,12 +65,20 @@ public static class MapWisps
         var amounts = revivedFrom is not null && revivedFrom.AppliedSources.Contains(Content, StringComparer.Ordinal)
             ? Kinds.Select(kind => revivedFrom.Effects[kind.Amount]).ToArray()
             : Amounts(wisps, new Random(unchecked((int)player.Seed ^ identity ^ 0x57495350)));
+        return ApplyAmounts(mods, amounts, Content);
+    }
+
+    public static MonsterModSet ApplyAmounts(MonsterModSet mods, ReadOnlySpan<int> amounts, string source = Content)
+    {
+        if (Kinds.Count != 3 || amounts.Length < 3 || mods.AppliedSources.Contains(source, StringComparer.Ordinal)
+            || mods.Effects[Stat.CannotHaveAzmeriDust] > 0 || mods.Effects[Stat.NumberOfWispTypesOnMonster] > 0)
+            return mods;
         var stats = new Dictionary<uint, int>();
         var all = mods.Mods.ToList();
         int types = 0;
         for (int i = 0; i < Kinds.Count; i++)
         {
-            int amount = amounts[i]; if (amount == 0) continue;
+            int amount = amounts[i]; if (amount <= 0) continue;
             types++;
             var kind = Kinds[i];
             var values = new Dictionary<uint, int>
@@ -109,7 +117,7 @@ public static class MapWisps
             stats[Stat.BaseSkillAreaOfEffectPlusPct] = ActorScale.Saturate((100L + mods.Effects[Stat.BaseSkillAreaOfEffectPlusPct]) * area / 100);
         if (stats.GetValueOrDefault(Stat.CriticalStrikeChancePlusPctFinalFromAzmeriDust) is int crit and > 0)
             stats[Stat.CriticalStrikeChancePlusPct] = ActorScale.Saturate((100L + mods.Effects[Stat.CriticalStrikeChancePlusPct]) * crit / 100);
-        return mods with { Mods = all, Effects = mods.Effects.Combine(stats), AppliedSources = [.. mods.AppliedSources, Content] };
+        return mods with { Mods = all, Effects = mods.Effects.Combine(stats), AppliedSources = [.. mods.AppliedSources, source] };
     }
 
     public static void Show(Player player, uint id, SpawnedMonster monster)

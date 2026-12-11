@@ -27,9 +27,22 @@ using GameServer.Core;
 // GameServer.Auth. Auth control: 127.0.0.1:Game_AUTH_CONTROL_PORT (20495); without it every ticket gets Lioneye's Watch.
 
 // The client tables (ClientTables) are in data/client.db, built and brought up to date from sql/ before anything reads
-// them (Agents/docs/dev/databases.md). Its lines go to standard error: the commands below print JSON.
-try { GameServer.Storage.SqlUpdater.Update(ClientTables.DefaultPath, "client", log: Console.Error.WriteLine); }
-catch (Exception e) when (e is GameServer.Storage.SqlUpdateException or IOException or Microsoft.Data.Sqlite.SqliteException)
+// them (Agents/docs/dev/databases.md). Its lines go to the server log; for the commands below, which print JSON on
+// standard output, to standard error. A server run's standard error holds only failures (live.ps1 stops on any line).
+Action<string> sqlLog = args.Length == 0 ? Console.WriteLine : Console.Error.WriteLine;
+try
+{
+    // With the mods' new areas (mod.json "areas") after the game's own rows.
+    var modAreas = GameServer.Core.Accounts.ModAreas.On;
+    GameServer.Storage.ModAreaRows.Update(ClientTables.DefaultPath, modAreas, sqlLog);
+    // The level generator's WorldAreas (the game files with the same areas) is read now: an area it cannot make, or
+    // makes at another row, stops the start instead of the first time the area is generated.
+    if (modAreas.Count > 0 && File.Exists(GameServer.Data.Ggpk.GamePack.DefaultFile))
+        GameServer.Data.Dat.DatAppend.CheckRows(GameServer.Storage.ModAreaRows.RowsOf(ClientTables.DefaultPath),
+            GameServer.Data.Ggpk.GamePack.Default.Read("Data/WorldAreas.datc64"));
+}
+catch (Exception e) when (e is GameServer.Storage.SqlUpdateException or IOException or InvalidDataException
+    or System.Text.Json.JsonException or Microsoft.Data.Sqlite.SqliteException or GameServer.Data.Dat.DatFormatException)
 {
     Console.Error.WriteLine($"[gateway] {ClientTables.DefaultPath} can't be built: {e.Message}");
     return 1;
@@ -192,8 +205,9 @@ Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
 using var instancePruner = Program.Instances.StartIdlePruning(cancellationToken: cts.Token);
 // Keep a persistent reverse control link to Auth so Auth can notify Gateway mods on character creation.
 _ = GatewayControl.RunAsync(cts.Token);
-// Character and stash saves stay in memory during active gameplay and flush to SQLite on area leave, exit, disconnect,
-// or Gateway shutdown (no periodic background SQLite writes during gameplay).
+// Periodically checkpoint dirty pinned character and stash saves to SQLite in the background so a crash loses at most
+// one checkpoint interval instead of the whole map; clean sessions perform zero SQLite writes.
+_ = Program.RunPeriodicSaveCheckpointsAsync(Program.SaveCheckpointInterval, cts.Token);
 AppDomain.CurrentDomain.ProcessExit += (_, _) => SaveUnsavedProgressNow("the Gateway stops");
 
 while (!cts.IsCancellationRequested)
@@ -226,6 +240,24 @@ public sealed partial class Program
 
     /// <summary>Tickets whose connection arrives at a given cell (back through a town portal).</summary>
     public static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, (int X, int Y)> SpotArrivals = new();
+    /// <summary>Tickets whose connection asks <see cref="GameEvents.ArrivalSpot"/> for its arrival cell (value-type kind
+    /// and expiry tick, never a module delegate).</summary>
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, (byte Kind, long ExpiresTick)> ArrivalKinds = new();
+
+    const long ArrivalKindTtlMs = 120_000;
+
+    /// <summary>Records a value-type arrival kind for <paramref name="ticket"/> with bounded TTL eviction.</summary>
+    public static void RecordArrivalKind(uint ticket, byte kind)
+    {
+        long now = Environment.TickCount64;
+        if (ArrivalKinds.Count >= 64)
+            foreach (var entry in ArrivalKinds)
+                if (entry.Value.ExpiresTick <= now) ArrivalKinds.TryRemove(entry.Key, out _);
+        ArrivalKinds[ticket] = (kind, now + ArrivalKindTtlMs);
+    }
+
+    internal static byte? TakeArrivalKind(uint ticket) =>
+        ArrivalKinds.TryRemove(ticket, out var entry) && entry.ExpiresTick > Environment.TickCount64 ? entry.Kind : null;
     // The game data the rules read, built at startup by WorldLoader before the Gateway listens.
     // The skills granted to players (the default attack).
     public static SkillCatalog Skills = null!;
@@ -276,4 +308,10 @@ public sealed partial class Program
     // The server frame length (ms, S→C 0x2b8): a lockstep client's world advances by these frames. Game_FRAME_MS overrides.
     public static readonly byte FrameMs =
         byte.TryParse(Environment.GetEnvironmentVariable("Game_FRAME_MS"), out var fm) && fm > 0 ? fm : (byte)33;
+
+    // Background dirty-save checkpoint cadence in seconds (0 disables periodic checkpoints; default 45 s).
+    public static readonly TimeSpan SaveCheckpointInterval =
+        int.TryParse(Environment.GetEnvironmentVariable("Game_SAVE_CHECKPOINT_SECONDS"), out int checkpointSeconds) && checkpointSeconds >= 0
+            ? TimeSpan.FromSeconds(checkpointSeconds)
+            : TimeSpan.FromSeconds(45);
 }

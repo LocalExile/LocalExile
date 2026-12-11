@@ -2,6 +2,8 @@ using GameServer.Core.Projectiles;
 
 public static partial class Game
 {
+    internal const string VaalBurningArrowEffect = "VaalBurningArrow";
+
     static partial void RegisterProjectileSkillDefinitions(Dictionary<string, ProjectileSkillDefinition> definitions,
         ref bool requireExplicitProfiles)
     {
@@ -15,20 +17,47 @@ public static partial class Game
         const string tetheringArrow = "Metadata/Projectiles/TetheringArrow";
         foreach (string effect in new[] { "EnsnaringArrow", "EnsnaringArrowAltX", "EnsnaringArrowAltY", "EnsnaringArrowRoyale" })
             definitions[effect] = SkillProjectileDefinition(effect, tetheringArrow, SkillProjectileParameters(effect, tetheringArrow));
+        const string lightningSlash = "Metadata/Projectiles/LightningSlash";
+        definitions[VaalLightningStrikeEffect] = SkillProjectileDefinition(VaalLightningStrikeEffect, lightningSlash,
+            SkillProjectileParameters(VaalLightningStrikeEffect, lightningSlash));
         const string holyFlameProjectile = "Metadata/Projectiles/TotemHolyFireSpray";
         foreach (string effect in new[] { "HolyFlameTotem", "HolyFlameTotemAltX", "HolyFlameTotemRoyale" })
             definitions[effect] = SkillProjectileDefinition(effect, holyFlameProjectile,
                 SkillProjectileParameters(effect, holyFlameProjectile));
+        const string lightningTrap = "Metadata/Projectiles/LightningTrap";
+        definitions["VaalLightningTrap"] = SkillProjectileDefinition("VaalLightningTrap", lightningTrap,
+            SkillProjectileParameters("VaalLightningTrap", lightningTrap));
         const string shrapnelBallista = "Metadata/Projectiles/CrossbowShotgunProjectile";
         definitions[SteelShrapnelBallistaEffect] = SkillProjectileDefinition(SteelShrapnelBallistaEffect, shrapnelBallista,
             SkillProjectileParameters(SteelShrapnelBallistaEffect, shrapnelBallista));
         const string frostBlade = "Metadata/Projectiles/IceStrikeProjectileNew";
         definitions["FrostBlades"] = SkillProjectileDefinition("FrostBlades", frostBlade,
             SkillProjectileParameters("FrostBlades", frostBlade));
+        const string powerSiphon = "Metadata/Projectiles/PowerSiphonProjectile";
+        definitions[VaalPowerSiphonEffect] = SkillProjectileDefinition(VaalPowerSiphonEffect, powerSiphon,
+            SkillProjectileParameters(VaalPowerSiphonEffect, powerSiphon));
+        const string splitArrow = "Metadata/Projectiles/VaalSplitArrowDefault";
+        definitions[VaalSplitArrowEffect] = SkillProjectileDefinition(VaalSplitArrowEffect, splitArrow,
+            SkillProjectileParameters(VaalSplitArrowEffect, splitArrow));
+        const string lightningArrow = "Metadata/Projectiles/VaalLightningArrow";
+        definitions[VaalLightningArrowEffect] = SkillProjectileDefinition(VaalLightningArrowEffect, lightningArrow,
+            SkillProjectileParameters(VaalLightningArrowEffect, lightningArrow));
+        const string iceArrow = "Metadata/Projectiles/IceArrow";
+        definitions[VaalIceShotEffect] = SkillProjectileDefinition(VaalIceShotEffect, iceArrow,
+            SkillProjectileParameters(VaalIceShotEffect, iceArrow));
+        const string burningArrow = "Metadata/Projectiles/VaalBurningArrow";
+        definitions[VaalBurningArrowEffect] = SkillProjectileDefinition(VaalBurningArrowEffect, burningArrow,
+            SkillProjectileParameters(VaalBurningArrowEffect, burningArrow));
+        const string causticArrow = "Metadata/Projectiles/VaalCausticArrow";
+        definitions[VaalCausticArrowEffect] = SkillProjectileDefinition(VaalCausticArrowEffect, causticArrow,
+            SkillProjectileParameters(VaalCausticArrowEffect, causticArrow));
         const string galvanicArrow = "Metadata/Projectiles/ShrapnelShot";
         foreach (string effect in new[] { "GalvanicArrow", "GalvanicArrowAltX", "GalvanicArrowAltY" })
             definitions[effect] = SkillProjectileDefinition(effect, galvanicArrow, SkillProjectileParameters(effect, galvanicArrow));
         const string ember = "Metadata/Projectiles/Ember";
+        const string moltenChunk = "Metadata/Projectiles/MoltenStrikeChunk";
+        definitions[TriggeredMoltenStrikeEffect] = SkillProjectileDefinition(TriggeredMoltenStrikeEffect, moltenChunk,
+            SkillProjectileParameters(TriggeredMoltenStrikeEffect, moltenChunk));
         foreach (string effect in new[] { "BlazingSalvo", "BlazingSalvoRoyale" })
             definitions[effect] = SkillProjectileDefinition(effect, ember, SkillProjectileParameters(effect, ember));
         foreach (string effect in new[] { "BallLightning", "BallLightningAltX", "BallLightningRoyale" })
@@ -45,7 +74,7 @@ public static partial class Game
             definitions[effect] = SkillProjectileDefinition(effect, VenomGyreProjectile,
                 SkillProjectileParameters(effect, VenomGyreProjectile));
         const string spectralWeaponProjectile = "Metadata/Projectiles/ThrownWeapon";
-        foreach (string effect in new[] { SpectralHelixEffect, SpectralHelixTrapEffect })
+        foreach (string effect in new[] { SpectralHelixEffect, SpectralHelixTrapEffect, VaalSpectralThrowEffect })
             definitions[effect] = SkillProjectileDefinition(effect, spectralWeaponProjectile,
                 SkillProjectileParameters(effect, spectralWeaponProjectile));
         RegisterEyeOfWinter(definitions);
@@ -154,6 +183,8 @@ public static partial class Game
                     && Stat.VirtualKinecticBlastNumberOfClusters is var key)
                     stats[key] = area.Count;
                 if (IsSpectralHelix(effect)) stats[Stat.SpectralSpiralWeaponNumberOfBounces] = profile.TerrainBounces;
+                if (effect == VaalLightningArrowEffect)
+                    stats[Stat.VirtualVaalLightningArrowNumberOfRedirects] = profile.ZigZags;
             }
         };
 
@@ -197,7 +228,8 @@ public static partial class Game
                 {
                     int level = Math.Clamp(context.Own(Stat.UnearthBaseCorpseLevel)
                         + context.Get(Stat.UnearthAdditionalCorpseLevel), 1, 100);
-                    var corpse = new UnearthCorpse((byte)level, context.Get(Stat.DesecrateMaximumNumberOfCorpses));
+                    var corpse = new UnearthCorpse((byte)level, context.Get(Stat.DesecrateMaximumNumberOfCorpses),
+                        context.Get(Stat.MaximumLifePlusPctForCorpsesYouCreate));
                     return use with { Payload = shot with { Unearth = corpse } };
                 }
                 if (effect is "RollingMagma" or "RollingMagmaAltX" or "RollingMagmaAltY" or "RollingMagmaRoyale"
@@ -214,6 +246,8 @@ public static partial class Game
                     return use with { Profile = profile, Payload = shot with
                         { DamageMorePerGroundBounce = context.Get(Stat.ThresholdJewelMagmaOrbDamagePlusPctFinalPerChain) } };
                 }
+                if (effect == VaalCausticArrowEffect)
+                    return ReleaseVaalCausticArrow(context, use, shot, Get);
                 if (GatewayProjectileSkillProfiles.IsCausticArrow(effect) && effect != "CausticArrowAltX")
                 {
                     int radius = (int)(use.Profile.ContactArea?.Radius ?? 12);

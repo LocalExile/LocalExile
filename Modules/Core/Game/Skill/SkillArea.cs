@@ -11,6 +11,11 @@
 /// </summary>
 public static class SkillArea
 {
+    static readonly string[] RadiusPercentInputs = ["area_modifier", "radius_final"],
+        RadiusMultInputs = ["more_area"],
+        BaseModInputs = ["increased"],
+        ChargeMoreInputs = ["per_charge", "removable_charges"];
+
     public static bool IsCyclone(string? effect) => effect is "Cyclone" or "CycloneAltX" or "VaalCyclone";
 
     /// <summary>Explicit data wins. Cyclone's base radius is not in its exported stat set (PoB: 16 cells). The player's
@@ -25,7 +30,7 @@ public static class SkillArea
             : effect == Game.VaalReapEffect ? 23
             : effect == "VaalGroundSlam" ? GroundSlamWave.VaalBaseRadius : IsCyclone(effect) ? 16 : effect == "RollingMagma" ? 14
             : effect == Game.SmokeMineEffect ? Game.SmokeMineCloudRadius
-            : effect is "Earthquake" or "Earthshatter" or "EarthshatterAltX" or "EarthshatterAltY" ? 18
+            : effect is "Earthquake" or Game.VaalEarthquakeEffect or "Earthshatter" or "EarthshatterAltX" or "EarthshatterAltY" ? 18
             : effect is "ConsecratedPath" or "ConsecratedPathAltX" ? 23
             : Game.LacerateEffect(effect) ? LacerateWaves.BaseRadius
             : Game.CleaveAttack(effect) ? Game.CleaveBaseRadius
@@ -77,14 +82,22 @@ public static class SkillArea
     /// <summary>The combined increased-area input before more multipliers: a skill's own base (when the stats hold
     /// one) plus the player's total, with the spell-only increase for spells.</summary>
     public static int Increased(Func<uint, int> get, bool spell) =>
-        get(Stat.BaseSkillAreaOfEffectPlusPct) + get(Stat.SkillAreaOfEffectPlusPct) + (spell ? get(Stat.SpellAreaOfEffectPlusPct) : 0);
+        get(Stat.BaseSkillAreaOfEffectPlusPct) + get(Stat.SkillAreaOfEffectPlusPct)
+        + (spell ? get(Stat.SpellAreaOfEffectPlusPct)
+            + (get(Stat.IsNotHandCast) == 0 ? get(Stat.FanaticismHandCastAreaOfEffectPlusPct) : 0) : 0);
 
     /// <summary>The client's precomputed radius percentage (0x1591), not the increased area percentage.</summary>
     public static int RadiusPercent(Func<uint, int> get, bool spell) => RadiusPercent(get, spell, 1);
 
-    internal static int RadiusPercent(Func<uint, int> get, bool spell, double areaMore) =>
-        (int)Math.Clamp((long)Math.Floor(100 * Math.Sqrt(Modifier(get, spell) * areaMore))
-            * Math.Max(0L, 100L + get(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal)) / 100 - 100, -100, int.MaxValue);
+    internal static int RadiusPercent(Func<uint, int> get, bool spell, double areaMore)
+    {
+        double areaModifier = Modifier(get, spell) * areaMore;
+        int radiusFinal = get(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal);
+        int code = (int)Math.Clamp((long)Math.Floor(100 * Math.Sqrt(areaModifier))
+            * Math.Max(0L, 100L + radiusFinal) / 100 - 100, -100, int.MaxValue);
+        return !Quantities.HasOverrides ? code
+            : (int)Math.Clamp(Quantities.OfDouble("skill_area_radius_percent", code, RadiusPercentInputs, [areaModifier, radiusFinal]), -100, int.MaxValue);
+    }
 
     /// <summary>Supports' more or less area, each a "_final" multiplier on the supported skill: Spell Cascade, Arcanist
     /// Brand, Corrupting Cry and Blessed Call (only a warcry carries the last two).</summary>
@@ -100,13 +113,18 @@ public static class SkillArea
 
     /// <summary>A "more area" percentage as the radius multiplier it gives: the square root of (1 + more), as the area
     /// modifier is (Fist of War's 59% more area is ×1.26 radius, not ×1.59).</summary>
-    public static double RadiusMultiplier(int moreAreaPercent) => Math.Sqrt(Math.Max(0, 1 + moreAreaPercent / 100.0));
+    public static double RadiusMultiplier(int moreAreaPercent)
+    {
+        double code = Math.Sqrt(Math.Max(0, 1 + moreAreaPercent / 100.0));
+        return !Quantities.HasOverrides ? code : Quantities.OfDouble("skill_area_radius_multiplier", code, RadiusMultInputs, [moreAreaPercent]);
+    }
 
     /// <summary>The area modifier: (1 + increased) × each more multiplier, at least 0.</summary>
     public static double Modifier(Func<uint, int> get, bool spell)
     {
         int increased = Increased(get, spell);
         double mod = Math.Max(0, 1 + increased / 100.0);
+        if (Quantities.HasOverrides) mod = Quantities.OfDouble("skill_area_base_mod", mod, BaseModInputs, [increased]);
         foreach (uint more in MoreArea) mod *= Math.Max(0, 1 + get(more) / 100.0);
         foreach (uint more in SupportMoreArea) mod *= Math.Max(0, 1 + get(more) / 100.0);
         if (get(Stat.IsTotem) != 0)
@@ -115,12 +133,21 @@ public static class SkillArea
             mod *= Math.Max(0, 1 + get(Stat.BladestormAreaOfEffectPlusPctFinalWhileInSandstorm) / 100.0);
         // Discharge: more area per removable charge it will spend (the charges above the minimum).
         if (get(MorePerRemovableCharge) is int perCharge and not 0)
-            mod *= Math.Max(0, 1 + perCharge * Charges.Types.Sum(t => Math.Max(0, get(Stat.Of($"current_removable_{Charges.Name(t)}_charges")))) / 100.0);
+        {
+            int removable = Charges.Types.Sum(t => Math.Max(0, get(Stat.Of($"current_removable_{Charges.Name(t)}_charges"))));
+            double chargeMore = Math.Max(0, 1 + perCharge * removable / 100.0);
+            if (Quantities.HasOverrides)
+                chargeMore = Quantities.OfDouble("skill_area_charge_more", chargeMore, ChargeMoreInputs, [perCharge, removable]);
+            mod *= chargeMore;
+        }
         return mod;
     }
 
     /// <summary>The ActiveSkillTypes a skill's type-scoped increased area follows (<see cref="TypedIncrease"/>).</summary>
-    public readonly record struct Types(bool Melee, bool Attack, bool Warcry, bool Vaal, bool Totem, bool Trap, bool Mine);
+    public readonly record struct Types(bool Melee, bool Attack, bool Warcry, bool Vaal, bool Totem, bool Trap, bool Mine)
+    {
+        public bool Bow { get; init; }
+    }
 
     /// <summary>The increased area scoped to a skill's types (passives and items: "increased Area of Effect for Melee
     /// Skills", "... for Attacks" and so on), which the panel total skill_area_of_effect_+% does not hold. A Herald has
@@ -129,7 +156,8 @@ public static class SkillArea
         (types.Melee ? get(Stat.MeleeSkillsAreaOfEffectPlusPct) : 0) + (types.Attack ? get(Stat.AttackAreaOfEffectPlusPct) : 0)
         + (types.Warcry ? get(Stat.WarcrySkillAreaOfEffectPlusPct) : 0) + (types.Vaal ? get(Stat.VaalSkillsAreaOfEffectPlusPct) : 0)
         + (types.Totem ? get(Stat.TotemSkillAreaOfEffectPlusPct) : 0) + (types.Trap ? get(Stat.TrapSkillAreaOfEffectPlusPct) : 0)
-        + (types.Mine ? get(Stat.MineAreaOfEffectPlusPct) : 0) + (types.Trap || types.Mine ? get(Stat.TrapAndMineAreaOfEffectPlusPct) : 0);
+        + (types.Mine ? get(Stat.MineAreaOfEffectPlusPct) : 0) + (types.Trap || types.Mine ? get(Stat.TrapAndMineAreaOfEffectPlusPct) : 0)
+        + (types.Bow ? get(Stat.AreaOfEffectPlusPctWithBowSkills) : 0);
 
     /// <summary>The panel total of increased area, where <see cref="TypedIncrease"/> is added for a skill.</summary>
     public const uint Increase = Stat.SkillAreaOfEffectPlusPct;

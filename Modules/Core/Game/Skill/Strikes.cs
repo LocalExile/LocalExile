@@ -8,6 +8,12 @@ public static partial class Game
     // the use's sequence, the player's cell and the target cell; later uses it records itself as they start (0x142060ba0).
     const ushort SkillLocationMemoryBuffRow = 1451;
 
+    // For a Strike, the client's calculator (0x14289ced0) accepts main hand types 0 through 17
+    // except wands (6) and bows, including an empty hand.
+    static bool StrikesPreviousLocation(IReadOnlyDictionary<uint, int> stats, int skillGrant = 0) =>
+        stats.GetValueOrDefault(Stat.MeleeStrikeSkillStrikePreviousLocation) + skillGrant != 0
+        && stats.GetValueOrDefault(Stat.MainHandWeaponType) is >= 0 and <= 17 and not (6 or WeaponTypeStats.Bow);
+
     // A Strike use's extra targets, decided as its swing starts, as the client decides them when its melee action starts
     // (StrikeTargets): the spirit strikes (Ancestral Reach) and the previous location to strike again (Ancestral Echo),
     // whose use also records this one. The returned message, when not null, adds the skill's skill_location_memory buff.
@@ -37,8 +43,7 @@ public static partial class Game
                 .Select(e => new StrikeTargets.Candidate(e.Key, e.Value.Walk.Position(now), LivingCollision.Size(e.Value))),
             playerAt, StrikeTargets.Range(Get(Stat.ExtraTargetTargetingDistancePlusPct)), count, sequence, player.Id,
             mainTarget == 0 ? new HashSet<uint>() : [mainTarget]);
-        if (!recordLocation || Get(Stat.MeleeStrikeSkillStrikePreviousLocation) == 0
-            || !StrikeTargets.StrikesPreviousLocation(Get, strike: true, WeaponProfileFor(player, activeSet: true).Melee))
+        if (!recordLocation || !StrikesPreviousLocation(stats, ownStats.GetValueOrDefault(Stat.MeleeStrikeSkillStrikePreviousLocation)))
             return (spirit, null, null);
         var echo = player.StrikeLocations.UseWithOrigin(skillId, playerAt, centre);
         var (_, added) = player.StrikeLocations.Buff(skillId, () => 1);

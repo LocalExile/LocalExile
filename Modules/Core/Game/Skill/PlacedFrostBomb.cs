@@ -37,23 +37,35 @@ public static partial class Game
             });
         }
 
-        internal void ReleaseFrostBomb(int effect, IReadOnlyDictionary<uint, int> own, (int X, int Y) centre,
-            Func<bool> current, Action<FrostBombImpact> hit)
+        readonly record struct FrostBombPattern(double Duration, double Debuff, double HitMore,
+            double AilmentMore, int Radius, int Exposure, int Recovery);
+
+        FrostBombPattern CaptureFrostBomb(int effect, IReadOnlyDictionary<uint, int> own,
+            IReadOnlyDictionary<uint, int> caster)
         {
-            var caster = CharacterPlayerStats(Player);
             int Own(uint key) => own.GetValueOrDefault(key);
             int Source(uint key) => caster.GetValueOrDefault(key);
             int Get(uint key) => ActorScale.Add(key, Own(key), Source(key));
             double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Source, Own);
             double debuff = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration), Source, Own);
-            if (duration <= 0) return;
             double steps = Math.Floor(duration * 10 + 1e-9);
             double More(uint key) => Math.Max(0, 1 + Own(key) * steps / 100);
-            double hitMore = More(Stat.ActiveSkillHitDamagePlusPctFinalPer100msDuration);
-            double ailmentMore = More(Stat.ActiveSkillAilmentDamagePlusPctFinalPer100msDuration);
-            int radius = SkillRadius(Player, own, spell: true, effect);
-            int exposure = InflictedExposure(Get, DamageType.Cold, Own(Stat.BaseColdDamageResistancePct));
-            int recovery = Own(Stat.LifeRegenerationRatePlusPct);
+            return new(duration, debuff, More(Stat.ActiveSkillHitDamagePlusPctFinalPer100msDuration),
+                More(Stat.ActiveSkillAilmentDamagePlusPctFinalPer100msDuration),
+                SkillRadius(Player, own, spell: true, effect),
+                InflictedExposure(Get, DamageType.Cold, Own(Stat.BaseColdDamageResistancePct)),
+                Own(Stat.LifeRegenerationRatePlusPct));
+        }
+
+        internal void ReleaseFrostBomb(int effect, IReadOnlyDictionary<uint, int> own, (int X, int Y) centre,
+            Func<bool> current, Action<FrostBombImpact> hit) =>
+            ReleaseFrostBomb(CaptureFrostBomb(effect, own, CharacterPlayerStats(Player)), centre, current, hit);
+
+        long ReleaseFrostBomb(FrostBombPattern pattern, (int X, int Y) centre, Func<bool> current,
+            Action<FrostBombImpact> hit)
+        {
+            var (duration, debuff, hitMore, ailmentMore, radius, exposure, recovery) = pattern;
+            if (duration <= 0) return Runtime.Now;
             long end = Runtime.Now + ProjectileRuntime.Time(duration);
             Effect(centre.X, centre.Y, "Metadata/Effects/Spells/frost_bomb/ice_crystal_loop.ao",
                 ProjectileRuntime.Time(duration));
@@ -66,6 +78,7 @@ public static partial class Game
                     ProjectileRuntime.Time(1.5), radius);
                 hit(new(centre, radius, ProjectileWorldTime(Player), hitMore, ailmentMore));
             });
+            return end;
 
             void Pulse()
             {
@@ -82,6 +95,28 @@ public static partial class Game
                 long next = Runtime.Now + ProjectileRuntime.Time(.5);
                 if (next < end) Runtime.Schedule(next, Pulse);
             }
+        }
+
+        void SuspendFrostBomb((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
+            SupportedGem spell, (int X, int Y) aim, IReadOnlyList<(int X, int Y)> extraAreas, FrostBombPattern pattern,
+            double damageMore, double hitAndAilmentMore)
+        {
+            if (SuspendInTimeSourceFor(gem.Effect, spell) is not { } suspension
+                || CaptureSuspendedAreaSpell(gem.Id, spell, area: true, addedChaos: 0) is not { } snapshot) return;
+            var from = Player.Walk.Position(ProjectileWorldTime(Player));
+            QueueSuspendedMirage(suspension, gem.Effect, gem.Level, spell.Stats, from, aim, (id, body) =>
+            {
+                bool Current() => Active && Player.PlayerLife > 0
+                    && ReferenceEquals(Player.Area.Monsters.GetValueOrDefault(id), body);
+                var saved = snapshot with { Actor = id, Origin = from };
+                var critical = new SkillCriticalRoll(saved.CriticalExtraRolls);
+                long end = Runtime.Now;
+                foreach (var centre in extraAreas.Prepend(aim))
+                    end = Math.Max(end, ReleaseFrostBomb(pattern, centre, Current, impact =>
+                        ReplayDelayedMirageHit(gem, saved, impact.Centre, impact.Radius, critical, Current,
+                            damageMore, hitAndAilmentMore * suspension.More, impact.HitMore, impact.AilmentMore)));
+                return Task.FromResult(end);
+            });
         }
     }
 }

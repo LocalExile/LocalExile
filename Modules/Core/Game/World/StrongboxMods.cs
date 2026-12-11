@@ -124,10 +124,12 @@ public static class StrongboxMods
     {
         string? name = rarity switch { 1 => "ChestMagic", 2 => "ChestRare", 3 => "ChestUnique", _ => null };
         if (name is null || Program.Stats.Key(id) is not uint key) return 0;
+        // By Id: each of the box's stat reads went through the whole Mods table (0.5 s for one Arcanist's box, 2026-12-05).
         int total = 0;
-        foreach (var mod in catalog.All.Where(m => m.Id == name + "1" || m.Id == name + "2"))
-            for (int i = 0; i < mod.Stats.Count; i++)
-                if (mod.Stats[i].Id == key) total += mod.RangeAt(i).Min;
+        foreach (string row in (ReadOnlySpan<string>)[name + "1", name + "2"])
+            if (catalog.ById(row) is { } mod)
+                for (int i = 0; i < mod.Stats.Count; i++)
+                    if (mod.Stats[i].Id == key) total += mod.RangeAt(i).Min;
         return total;
     }
 

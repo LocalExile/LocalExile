@@ -106,10 +106,14 @@ public sealed partial class MercenaryModule : IModule
         {
             foreach (var (p, comp) in companions)
             {
-                comp.Closed = true;
-                ClearCompanionSharedAuras(p, comp.EntityId);
-                ClearCompanionTauntsLocked(p, comp.EntityId);
-                if (p.Companion?.EntityId == comp.EntityId) p.Companion = null;
+                using (ProjectileMutation(p))
+                {
+                    comp.Closed = true;
+                    ClearCompanionSharedAuras(p, comp.EntityId);
+                    ClearCompanionBlasphemyAurasLocked(p, comp, p.Closed ? p.Area.Time : AreaTime(p));
+                    ClearCompanionTauntsLocked(p, comp.EntityId);
+                    if (p.Companion?.EntityId == comp.EntityId) p.Companion = null;
+                }
             }
             PendingWarrants.Clear();
             Plans.Clear();
@@ -156,6 +160,7 @@ public sealed partial class MercenaryModule : IModule
         GameEvents.PlayerLeaving.Add(id, OnPlayerLeaving);
         GameEvents.TransientClosing.Add(id, CloseCompanionTransient);
         GameEvents.PlayerDied.Add(id, OnPlayerDied);
+        GameEvents.Resurrected.Add(id, OnPlayerResurrected);
         GameEvents.Kill.Add(id, OnKill);
         GameEvents.Kill.Add(id, WildKilled);
         GameEvents.MapOpening.Add(id, Opening);

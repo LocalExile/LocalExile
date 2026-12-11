@@ -123,18 +123,21 @@ public static partial class Game
         return list;
     }
 
-    /// <summary>Scales a mercenary's non-curse aura stat values by <paramref name="nonCurseAuraEffectPct"/> (e.g. +50%
-    /// from Bestowed Knighthood).</summary>
+    /// <summary>Scales a mercenary's non-curse aura stat values and pool bonus by <paramref name="nonCurseAuraEffectPct"/>
+    /// (e.g. +50% from Bestowed Knighthood), preserving boolean immunity flags and matching <see cref="AuraCatalog"/> rounding.</summary>
     public static PlayerMinions.Aura ScaleCompanionNonCurseAura(PlayerMinions.Aura aura, int nonCurseAuraEffectPct)
     {
         if (nonCurseAuraEffectPct == 0) return aura;
-        double factor = Math.Max(0, 1 + nonCurseAuraEffectPct / 100.0);
         var scaled = aura.Stats
-            .Select(s => (s.Key, (int)Math.Round(s.Value * factor, MidpointRounding.AwayFromZero)))
+            .Select(s => (s.Key, AuraCatalog.ScaleAuraStat(aura.EffectId, s.Key, s.Value, nonCurseAuraEffectPct)))
             .ToArray();
+        var scaledPool = aura.PoolBonus is { } pool
+            ? AuraCatalog.ScaleAuraPoolBonus(aura.EffectId, pool, nonCurseAuraEffectPct)
+            : null;
         return aura with
         {
             Stats = scaled,
+            PoolBonus = scaledPool,
             BuffValues = aura.BuffValues is null ? null : [.. scaled.Select(s => unchecked((uint)s.Item2))],
         };
     }
@@ -413,7 +416,7 @@ public static partial class Game
             }
             return false;
         }
-        var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack.Damage, random, !attack.Spell && !attack.Secondary).Roll(random),
+        var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack, random).Roll(random),
             m.Life, m.MaxLife, random, out bool critical, now: now,
             cannotCrit: MonsterAttackCannotCrit(player, source, attack), additionalCritical: BrittleCriticalChance(m, now))
             .Scale(SappedDamageFactor(source, now) * SigilEnemyDamageFactor(player, source, now));
@@ -421,6 +424,7 @@ public static partial class Game
         var mitigated = DamagePacket.Empty;
         foreach (var (type, range) in rolled.Components)
         {
+            if (m.Effects.IsImmuneTo(type)) continue;
             var resistance = MonsterHitResistance(m, type, default, now);
             resistance = resistance with { Penetration = Math.Max(0, MonsterPenetration(source.Effects, type)) };
             if (type != DamageType.Physical)

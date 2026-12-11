@@ -13,7 +13,7 @@ public static partial class Game
 
     public sealed partial class ProjectileSession
     {
-        sealed record FlameWall(GameArea Area, uint Id, DamageGround Primary, DamageGround Secondary,
+        sealed record FlameWall(GameArea Area, uint Id, uint CapacityOwner, DamageGround Primary, DamageGround Secondary,
             ProjectileInteraction Surface)
         {
             public bool Ended;
@@ -40,8 +40,10 @@ public static partial class Game
                 ground.Source.RegisterDamageGround(area, state, ground, at, at + ground.Linger);
         }
 
-        internal void ReleaseFlameWall(uint actor, int effect, IReadOnlyDictionary<uint, int> own,
-            IReadOnlyDictionary<uint, int> caster, (int X, int Y) from, (int X, int Y) target, double more)
+        readonly record struct FlameWallPattern(int Length, int Limit, double Duration, double SecondaryDuration,
+            double PrimaryDps, double SecondaryDps, DamageRange AddedFire);
+
+        FlameWallPattern? CaptureFlameWall(int effect, IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster)
         {
             int length = own.GetValueOrDefault(Stat.WallMaximumLength);
             int limit = own.GetValueOrDefault(Stat.NumberOfAllowedFirewalls);
@@ -50,12 +52,28 @@ public static partial class Game
                 caster.GetValueOrDefault, own.GetValueOrDefault, kinds);
 
             double duration = Seconds(Stat.BaseSkillEffectDuration);
-            if (length <= 0 || limit <= 0 || duration <= 0) return;
+            if (length <= 0 || limit <= 0 || duration <= 0) return null;
             double secondaryDuration = Seconds(Stat.BaseSecondarySkillEffectDuration);
             var stats = SkillAreaStats(Player, own, effect, caster);
             double Burn(uint stat, double seconds) =>
-                FireSpellGroundDps(own, caster, stats, seconds, own.GetValueOrDefault(stat)) * more;
+                FireSpellGroundDps(own, caster, stats, seconds, own.GetValueOrDefault(stat));
+            var addedFire = new DamageRange(own.GetValueOrDefault(Stat.FlameWallMinimumAddedFireDamage),
+                own.GetValueOrDefault(Stat.FlameWallMaximumAddedFireDamage)).Normalized.NonNegative;
+            return new(length, limit, duration, secondaryDuration, Burn(Stat.BaseFireDamageToDealPerMinute, duration),
+                Burn(Stat.SecondaryBaseFireDamageToDealPerMinute, secondaryDuration), addedFire);
+        }
 
+        internal void ReleaseFlameWall(uint actor, int effect, IReadOnlyDictionary<uint, int> own,
+            IReadOnlyDictionary<uint, int> caster, (int X, int Y) from, (int X, int Y) target, double more)
+        {
+            if (CaptureFlameWall(effect, own, caster) is { } pattern)
+                ReleaseFlameWall(actor, Player.Id, pattern, from, target, more);
+        }
+
+        long ReleaseFlameWall(uint actor, uint capacityOwner, FlameWallPattern pattern,
+            (int X, int Y) from, (int X, int Y) target, double more)
+        {
+            var (length, limit, duration, secondaryDuration, primaryDps, secondaryDps, addedFire) = pattern;
             var at = Player.Layout.WalkableFor(target.X, target.Y, 0) ? target : Player.Layout.Near(target);
             var centre = Vector(at);
             var direction = (Vector(target) - Vector(from)).Unit;
@@ -63,17 +81,16 @@ public static partial class Game
             var half = new ProjectileVector(-direction.Y, direction.X) * (length * .5);
             var area = Player.Area;
             long start = Runtime.Now;
-            while (flameWalls.Count >= limit) EndFlameWall(flameWalls[0], start);
+            while (flameWalls.Count(wall => wall.CapacityOwner == capacityOwner) >= limit)
+                EndFlameWall(flameWalls.First(wall => wall.CapacityOwner == capacityOwner), start);
 
             var primary = AddDamageGround(centre - half, FlameWallHalfWidth, duration, DamageType.Fire,
-                Burn(Stat.BaseFireDamageToDealPerMinute, duration), start, segmentEnd: centre + half,
+                primaryDps * more, start, segmentEnd: centre + half,
                 wallBurn: FlameWallBurn.Primary);
             var secondary = AddDamageGround(centre - half, FlameWallHalfWidth, duration, DamageType.Fire,
-                Burn(Stat.SecondaryBaseFireDamageToDealPerMinute, secondaryDuration), start, segmentEnd: centre + half,
+                secondaryDps * more, start, segmentEnd: centre + half,
                 linger: ProjectileRuntime.Time(secondaryDuration), wallBurn: FlameWallBurn.Secondary);
             uint id = Player.TakeObjectId();
-            var addedFire = new DamageRange(own.GetValueOrDefault(Stat.FlameWallMinimumAddedFireDamage),
-                own.GetValueOrDefault(Stat.FlameWallMaximumAddedFireDamage)).Normalized.NonNegative;
             var augment = new FlameWallAugment(area, secondary, addedFire);
             var surface = new ProjectileInteraction(id, ProjectileInteractionKind.Augment, centre - half, centre + half)
             {
@@ -91,7 +108,7 @@ public static partial class Game
             };
             var surfaces = ProjectileSurfaces.GetOrCreateValue(area);
             lock (surfaces) surfaces.Add(surface);
-            var wall = new FlameWall(area, id, primary, secondary, surface);
+            var wall = new FlameWall(area, id, capacityOwner, primary, secondary, surface);
             flameWalls.Add(wall);
 
             var states = FlameWallStates.Set("parent_gameobject_id", unchecked((int)actor));
@@ -108,6 +125,24 @@ public static partial class Game
             Create(wall.Id, () => wall.Ended ? null : InstanceEntities.CreateObject(wall.Id,
                 InstanceEntities.ObjectTypeHash(FlameWallType), bytes), wake: true, log: "Flame Wall");
             Runtime.Schedule(primary.End, () => EndFlameWall(wall, primary.End));
+            return primary.End;
+        }
+
+        void SuspendFlameWall((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
+            SupportedGem spell, (int X, int Y) from, (int X, int Y) aim, IReadOnlyList<(int X, int Y)> extraAreas, double more)
+        {
+            if (SuspendInTimeSourceFor(gem.Effect, spell) is not { } suspension) return;
+            var caster = new Dictionary<uint, int>(suspension.Owner);
+            caster.Remove(Stat.KeystoneAncestralBond);
+            caster.Remove(Stat.DealNoDamageYourself);
+            if (CaptureFlameWall(gem.Effect, spell.Stats, caster) is not { } pattern) return;
+            QueueSuspendedMirage(suspension, gem.Effect, gem.Level, spell.Stats, from, aim, (id, _) =>
+            {
+                long end = Runtime.Now;
+                foreach (var at in extraAreas.Prepend(aim))
+                    end = Math.Max(end, ReleaseFlameWall(id, id, pattern, from, at, more * suspension.More));
+                return Task.FromResult(end);
+            });
         }
 
         void EndFlameWall(FlameWall wall, long at)

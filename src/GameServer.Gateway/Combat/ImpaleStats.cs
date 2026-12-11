@@ -22,6 +22,11 @@ public static class ImpaleStats
     public static Settings FromSecondaryHit(IReadOnlyDictionary<uint, int> character, IReadOnlyDictionary<uint, int> own) =>
         FromDamageKind(character, own, null, attack: false, spell: false, critical: false, additionalAttackChance: 0);
 
+    static readonly string[] ChanceInputs = ["raw_chance"];
+    static readonly string[] HitsInputs = ["base_hits", "extra_hits"];
+    static readonly string[] DurationInputs = ["base_dur", "inc_pct"];
+    static readonly string[] ReflectedInputs = ["direct", "reflected"];
+
     static Settings FromDamageKind(IReadOnlyDictionary<uint, int> character, IReadOnlyDictionary<uint, int>? own,
         IReadOnlyDictionary<uint, int>? weaponLocal, bool attack, bool spell, bool critical, long additionalAttackChance)
     {
@@ -33,10 +38,23 @@ public static class ImpaleStats
         if (spell)
             chance += Get(Stat.SpellsImpaleOnHitPctChance) + (critical ? Get(Stat.SpellImpaleOnCritPctChance) : 0);
         long effect = Get(Stat.ImpaleDebuffEffectPlusPct) + (spell ? Get(Stat.ImpaleEffectPlusPctForImpalesInfictedBySpells) : 0);
-        return new((int)Math.Clamp(chance, 0, 100), (int)Math.Clamp(effect, int.MinValue, int.MaxValue),
-            (int)Math.Clamp(ImpaleState.HitsPerStack + Get(Stat.ImpaledDebuffNumberOfReflectedHits), 0, int.MaxValue),
-            ImpaleState.BaseDuration * Math.Max(0, 1 + Get(Stat.ImpaledDebuffDurationPlusPct) / 100.0));
+        long extraHits = Get(Stat.ImpaledDebuffNumberOfReflectedHits);
+        long durPct = Get(Stat.ImpaledDebuffDurationPlusPct);
+        int chanceCapped = (int)Math.Clamp(chance, 0, 100);
+        int hitsTotal = (int)Math.Clamp(ImpaleState.HitsPerStack + extraHits, 0, int.MaxValue);
+        double duration = ImpaleState.BaseDuration * Math.Max(0, 1 + durPct / 100.0);
+        if (Quantities.HasOverrides)
+        {
+            chanceCapped = (int)Math.Clamp(Quantities.Of("impale_chance_capped", chanceCapped, ChanceInputs, [chance]), 0, 100);
+            hitsTotal = (int)Math.Clamp(Quantities.Of("impale_hits_total", hitsTotal, HitsInputs, [ImpaleState.HitsPerStack, extraHits]), 0, int.MaxValue);
+            duration = Quantities.OfDouble("impale_duration_scaled", duration, DurationInputs, [ImpaleState.BaseDuration, durPct]);
+        }
+        return new(chanceCapped, (int)Math.Clamp(effect, int.MinValue, int.MaxValue), hitsTotal, duration);
     }
 
-    public static int AddReflected(int direct, int reflected) => (int)Math.Clamp((long)direct + reflected, 0, int.MaxValue);
+    public static int AddReflected(int direct, int reflected)
+    {
+        int code = (int)Math.Clamp((long)direct + reflected, 0, int.MaxValue);
+        return !Quantities.HasOverrides ? code : (int)Math.Clamp(Quantities.Of("impale_reflected_total", code, ReflectedInputs, [direct, reflected]), 0, int.MaxValue);
+    }
 }

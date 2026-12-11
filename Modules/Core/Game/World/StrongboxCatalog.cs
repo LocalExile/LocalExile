@@ -5,6 +5,35 @@ using GameServer.Core.Protocol.Instance;
 public static class StrongboxCatalog
 {
     public const string AtziriVessel = "VaultsOfAtziriUnique";
+    public static readonly string[] ObaChests = ["ObaChest1", "ObaChest2", "ObaChest3"];
+    public static readonly string[] GrandmasterCaches =
+    [
+        "GrandmasterGemcutters",
+        "GrandmasterArcanists",
+        "GrandmasterCartographers",
+        "GrandmasterOrnateStrongbox",
+        "GrandmasterUniqueItem",
+        "GrandmasterSameBaseType",
+        "GrandmasterVaalVessel",
+        "GrandmasterLargeStrongbox",
+    ];
+    static readonly HashSet<string> FixedUniqueIds =
+        new([AtziriVessel, .. ObaChests, .. GrandmasterCaches], StringComparer.Ordinal);
+
+    public static bool IsFixedUniqueMapChest(string? uniqueChestId) =>
+        uniqueChestId is not null && FixedUniqueIds.Contains(uniqueChestId);
+
+    public static bool HasFixedUniqueMapChests(string areaId) => areaId is
+        "MapWorldsVaalPyramidUnique" or "MapWorldsTortureChamberUnique" or "MapWorldsPromenadeUnique";
+
+    public static bool IsUniqueMapObjectiveChest(string areaId, string? uniqueChestId) =>
+        uniqueChestId is not null && areaId switch
+        {
+            "MapWorldsVaalPyramidUnique" => uniqueChestId == AtziriVessel,
+            "MapWorldsTortureChamberUnique" => Array.IndexOf(ObaChests, uniqueChestId) >= 0,
+            "MapWorldsPromenadeUnique" => Array.IndexOf(GrandmasterCaches, uniqueChestId) >= 0,
+            _ => false,
+        };
     /// <summary>Fills this type's game data at startup (the world loader, before the Gateway listens).</summary>
     public static void LoadGameData()
     {
@@ -43,7 +72,8 @@ public static class StrongboxCatalog
         Data = loaded;
         var uniques = LoadUniques();
         UniqueData = uniques.Where(u => u.Weight > 0).ToArray();
-        FixedVessel = uniques.FirstOrDefault(u => u.Id == AtziriVessel);
+        FixedUniques = uniques.Where(u => FixedUniqueIds.Contains(u.Id))
+            .ToDictionary(u => u.Id, StringComparer.Ordinal);
         return loaded;
     }
     public static IReadOnlyList<Definition> All => Data;
@@ -167,13 +197,17 @@ public static class StrongboxCatalog
     /// <param name="unique">A unique box: its own model, and its name (Words) in ObjectMagicProperties.</param>
     public static byte[] Blob(Definition type, int x, int y, bool started, bool opened, byte rarity,
         IReadOnlyList<ItemMod>? mods, IReadOnlyList<(uint Key, int Value)>? stats, UniqueBox? unique, byte chestFlags = 0, bool corrupted = false) =>
+        Blob(type, x, y, started, opened, rarity, mods, stats, unique, chestFlags, corrupted, identified: true);
+
+    public static byte[] Blob(Definition type, int x, int y, bool started, bool opened, byte rarity,
+        IReadOnlyList<ItemMod>? mods, IReadOnlyList<(uint Key, int Value)>? stats, UniqueBox? unique, byte chestFlags, bool corrupted, bool identified) =>
         new QuestObject(x, y, type.Components, Model: unique?.Model ?? type.Model, Opened: opened)
         {
             StateMachine = type.States?.Set("started", started ? 1 : 0).Set("opened", opened ? 1 : 0),
             Mods = mods ?? type.Mods, Rarity = rarity, Stats = stats ?? [],
             NameWords = unique is null ? [] : [unique.NameWord],
             ChestFlags = chestFlags,
-            Corrupted = corrupted,
+            Corrupted = corrupted, Identified = identified,
         }.Blob();
 
     /// <summary>A unique strongbox (UniqueChests): its name (a Words row's HASH32), its own model, the area level from which
@@ -182,10 +216,11 @@ public static class StrongboxCatalog
         int ChestRow, IReadOnlyList<int> ModRows);
 
     static IReadOnlyList<UniqueBox> UniqueData = [];
-    static UniqueBox? FixedVessel;
+    static IReadOnlyDictionary<string, UniqueBox> FixedUniques = new Dictionary<string, UniqueBox>(StringComparer.Ordinal);
     /// <summary>The unique strongboxes that spawn (SpawnWeight above 0) on a strongbox type the server creates.</summary>
     public static IReadOnlyList<UniqueBox> Uniques => UniqueData;
-    public static UniqueBox? FindUnique(string id) => id == AtziriVessel ? FixedVessel : Uniques.FirstOrDefault(u => u.Id == id);
+    public static UniqueBox? FindUnique(string id) =>
+        FixedUniques.TryGetValue(id, out var fixedBox) ? fixedBox : Uniques.FirstOrDefault(u => u.Id == id);
 
     static IReadOnlyList<UniqueBox> LoadUniques()
     {
@@ -195,7 +230,7 @@ public static class StrongboxCatalog
         foreach (var row in ClientTables.Table("UniqueChests"))
         {
             var id = row.Text("Id") ?? "";
-            if (row.IntOrNull("SpawnWeight") is not int weight || weight <= 0 && id != AtziriVessel
+            if (row.IntOrNull("SpawnWeight") is not int weight || weight <= 0 && !FixedUniqueIds.Contains(id)
                 || row.IntOrNull("ChestsKey") is not int chest
                 || All.All(t => t.Row != chest) || row.IntOrNull("WordsKey") is not int word || (uint)word >= words.Length) continue;
             result.Add(new(row.Index, id, words[word].Text("Text") ?? "", words[word].UInt("HASH32"),

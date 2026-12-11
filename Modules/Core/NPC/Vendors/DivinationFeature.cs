@@ -53,6 +53,7 @@ static class DivinationFeature
                     $"0x015c divination card turn-in effect 0x{cardTypeHash:x8}");
                 await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(Row),
                     ItemsOf(player).NextRevision(Row), [changed.Id], [changed]), "divination card set exchanged");
+                await AwardAchievementItem(player, "HandInFullSetDivinationCards");
             }
             return true;
         });
@@ -78,7 +79,11 @@ static class DivinationFeature
     static void Close(Player player)
     {
         Sessions.Remove(player);
-        if (player.ModuleWindow == Owner) player.ModuleWindow = null;
+        if (player.ModuleWindow == Owner)
+        {
+            player.ModuleWindow = null;
+            player.ModuleWindowAnchor = null;
+        }
     }
 
     static uint VisualForNpc(int npcRow)
@@ -104,6 +109,7 @@ static class DivinationFeature
         player.BenchOpen = false;
         player.InNpcTalk = false;
         player.ModuleWindow = Owner;
+        player.ModuleWindowAnchor = (Owner, npc.X, npc.Y);
         Sessions.Add(player, new(id, npc));
         uint visual = VisualForNpc(npc.Npc.Row);
         await Send(player, InstanceDivination.Open(visual), $"open NPC divination window (visual {visual})");

@@ -13,7 +13,24 @@ public static partial class Game
         public readonly Dictionary<uint, Func<Player, Task>> Collisions = [];
     }
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameArea, AreaFixtures> Fixtures = new();
-    static AreaFixtures FixturesOf(Player player) => Fixtures.GetValue(player.Area, _ => new());
+    static AreaFixtures FixturesOf(Player player) => Fixtures.GetValue(player.Area, Recover);
+
+    // A hot reload empties this table while the area and its objects live on: a player entering the hideout again was
+    // sent its stash but could not open it. The stash and the guild stash are found again among the area's objects.
+    static AreaFixtures Recover(GameArea area)
+    {
+        var fixtures = new AreaFixtures();
+        uint stashType = InstanceEntities.ObjectTypeHash(StashObject.MetadataPath);
+        uint guildType = InstanceEntities.ObjectTypeHash(StashObject.GuildMetadataPath);
+        HashSet<uint> types = [stashType, guildType];
+        foreach (var (id, type, _) in area.Objects.SnapshotCreates())
+        {
+            if (area.Objects.StaticPosition(id, types) is not { } at) continue;
+            if (type == stashType && fixtures.Stash == 0) (fixtures.Stash, fixtures.StashAt) = (id, at);
+            else if (type == guildType && fixtures.GuildStash == 0) (fixtures.GuildStash, fixtures.GuildStashAt) = (id, at);
+        }
+        return fixtures;
+    }
 
     /// <summary>An area object's collision: every player in the area now, and each one who enters later.</summary>
     public static async Task RegisterStationaryCollision(Player player, uint id, string type, int x, int y,

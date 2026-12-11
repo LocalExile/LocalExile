@@ -44,6 +44,10 @@ public static class ApparitionRewards
         }
         if (candidates is not { Count: > 0 }) return drop;
         var influence = candidates.Count == 1 ? candidates[0] : candidates[random.Next(candidates.Count)];
-        return drop with { Item = rolls.Roll(item with { Influences = influence }, ItemRarity.Rare, random) };
+        return drop with
+        {
+            Item = InfluencedItems.WithInfluencedAffix(rolls, drop.Type,
+                rolls.Roll(item with { Influences = influence }, ItemRarity.Rare, random), random),
+        };
     }
 }

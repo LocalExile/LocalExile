@@ -13,6 +13,10 @@ public sealed class ImpaleState
 
     readonly List<(double Stored, int HitsLeft, double ExpiresAt, int IgnorePhysicalReductionChance, int OverwhelmPhysicalReductionPct)> _stacks = [];
     double _cannotBeImpaledUntil = double.NegativeInfinity;
+    int _lastStoredCount, _lastStoredEffect;
+    ulong _nextStoredToken, _lastStoredToken;
+
+    public ulong LastStoredToken => _lastStoredToken;
 
     public int Stacks => _stacks.Count;
 
@@ -33,14 +37,42 @@ public sealed class ImpaleState
         return Store(physicalDamage, now, effectPercent, hits, duration, 1, 0, 0);
     }
 
+    static readonly string[] StoredInputs = ["physical_damage", "stored_share", "effect_percent"];
+    static readonly string[] RemainingHitsInputs = ["hits_left"];
+    static readonly string[] ReflectedInputs = ["stored", "hits_left", "consume_all"];
+
     bool Store(double physicalDamage, double now, int effectPercent, int hits, double duration, int count,
         int ignorePhysicalReductionChance, int overwhelmPhysicalReductionPct)
     {
         if (now < _cannotBeImpaledUntil) return false;
         double stored = physicalDamage * StoredShare * Math.Max(0, 1 + effectPercent / 100.0);
+        if (Quantities.HasOverrides)
+            stored = Quantities.OfDouble("impale_stored_damage", stored, StoredInputs, [physicalDamage, StoredShare, effectPercent]);
         if (!double.IsFinite(stored) || stored <= 0 || hits <= 0 || !double.IsFinite(duration) || duration <= 0) return false;
         for (int i = 0; i < count; i++)
             _stacks.Add((stored, hits, now + duration, ignorePhysicalReductionChance, overwhelmPhysicalReductionPct));
+        _lastStoredCount = count;
+        _lastStoredEffect = effectPercent;
+        _lastStoredToken = ++_nextStoredToken;
+        return true;
+    }
+
+    /// <summary>Adjusts the exact impale stacks recorded under <paramref name="token"/> when that same hit also
+    /// satisfied an ailment condition (e.g. Vicious Skewering when bleeding is inflicted).</summary>
+    public bool ScaleStoredByToken(ulong token, int extraEffectPercent)
+    {
+        if (extraEffectPercent == 0 || token == 0 || _lastStoredToken != token || _lastStoredCount <= 0) return false;
+        int count = Math.Min(_lastStoredCount, _stacks.Count);
+        _lastStoredCount = 0;
+        _lastStoredToken = 0;
+        double oldFactor = Math.Max(0, 1 + _lastStoredEffect / 100.0);
+        if (count <= 0 || oldFactor <= 0) return false;
+        double ratio = Math.Max(0, 1 + ((long)_lastStoredEffect + extraEffectPercent) / 100.0) / oldFactor;
+        for (int i = _stacks.Count - count; i < _stacks.Count; i++)
+        {
+            var s = _stacks[i];
+            _stacks[i] = (s.Stored * ratio, s.HitsLeft, s.ExpiresAt, s.IgnorePhysicalReductionChance, s.OverwhelmPhysicalReductionPct);
+        }
         return true;
     }
 
@@ -54,8 +86,11 @@ public sealed class ImpaleState
         for (int i = _stacks.Count - 1; i >= 0; i--)
         {
             var stack = _stacks[i];
-            if (stack.HitsLeft <= 1) _stacks.RemoveAt(i);
-            else _stacks[i] = (stack.Stored, stack.HitsLeft - 1, stack.ExpiresAt,
+            int nextHits = stack.HitsLeft - 1;
+            if (Quantities.HasOverrides)
+                nextHits = (int)Math.Clamp(Quantities.Of("impale_remaining_hits", nextHits, RemainingHitsInputs, [stack.HitsLeft]), 0, int.MaxValue);
+            if (nextHits <= 0) _stacks.RemoveAt(i);
+            else _stacks[i] = (stack.Stored, nextHits, stack.ExpiresAt,
                 stack.IgnorePhysicalReductionChance, stack.OverwhelmPhysicalReductionPct);
         }
     }
@@ -118,6 +153,8 @@ public sealed class ImpaleState
         {
             var stack = _stacks[i];
             double amount = consumeAll ? stack.Stored * stack.HitsLeft : stack.Stored;
+            if (Quantities.HasOverrides)
+                amount = Quantities.OfDouble("impale_reflected_amount", amount, ReflectedInputs, [stack.Stored, stack.HitsLeft, consumeAll ? 1 : 0]);
             into.Add(new(amount, stack.IgnorePhysicalReductionChance, stack.OverwhelmPhysicalReductionPct));
         }
         if (consumeAll) _stacks.Clear();

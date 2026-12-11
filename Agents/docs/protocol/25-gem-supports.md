@@ -272,11 +272,11 @@ elements 0 and 2 in `0x1417c7260`; `[0, 0, 0]` selects default art without the s
 The native actor is presentation for the existing server-side archer, outside the summon combat roster.
 Its autonomous actions use sequence `0xffff`, independently of the player's action counter.
 Consuming that counter for the visual actor inserted extra player sequence values between real attacks.
-The head attachment still controls model orientation: dropping its rotation with attachment kind 4 leaves
-the mirage fixed in world space rather than letting its action aim turn the mesh (native predictive check).
-Independent facing and the reported client CPU spikes remain unresolved; a rendered character model alone
-is not evidence that either is correct.
-Microtransaction variants and independent Occupying Force archers remain unverified.
+Granting the mirage actor a proxy skill (`0x4000`) with the owner's bow stats, `skill_is_non_pathing`,
+and parent `(playerId, skillId)` lets its `0xffff` action turn the `Head_Attachment` (kind `0`, flags `3`)
+model independently toward each target to draw and release its bow while idle orientation follows the player;
+detached Occupying Force archers and Vaal Ice Shot Mirage Sharpshooters turn and draw via the same proxy skill.
+Microtransaction variants remain unverified, and reported client CPU spikes remain unresolved.
 
 ## Remaining execution gaps
 

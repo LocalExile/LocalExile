@@ -18,7 +18,7 @@ using static Program;
 /// on Plaguewing's death so <c>BannonRooftop</c> transitions to standing state 2.</item>
 /// </list>
 /// </summary>
-public static class PlaguewingBannonEncounter
+internal sealed class PlaguewingBannonEncounter : IEncounter
 {
     public const string Area = "2_10_1";
     // Verified exact MonsterVarieties.Id in client.db (singular "Monster", not "Monsters"):
@@ -54,21 +54,42 @@ public static class PlaguewingBannonEncounter
     const string XExplosionArt = "Metadata/Effects/Spells/monsters_effects/kitava_demon/x_explosion.ao";
     const string CausticGroundArt = "Metadata/Effects/Spells/ground_effects/caustic/caustic_01.ao";
 
-    static readonly RuleTable<InstanceState, Fight> Fights = new();
+    // Per-instance fight: the host owns one encounter object for the area instance.
+    readonly EncounterContext context;
+    Fight? fight;
 
-    public static async Task Tick(Player player)
+    public PlaguewingBannonEncounter(EncounterContext context) => this.context = context;
+
+    EncounterOutput Output => context.Output;
+    EncounterMath Formulas => context.Formulas;
+    BossCombat Combat => context.Combat;
+    EncounterRng Rng => context.Rng;
+
+    public Task Bind(Player viewer) => Task.CompletedTask;
+
+    public async Task Step(Player runner, double now)
     {
-        if (player.Layout.Id != Area || !CurrentGameWork || !player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Paused)
-            return;
-        var fight = Fights.GetValue(player.Instance, _ => new Fight(player));
-        await fight.Gate.WaitAsync();
-        try
-        {
-            if (IsMonsterRunner(player))
-                await fight.Step(player, AreaTime(player));
-        }
-        finally { fight.Gate.Release(); }
+        if (!Current(runner)) return;
+        // The Bannon defense starts by proximity, so the fight exists before a boss is required.
+        fight ??= new Fight(this, runner);
+        await fight.Step(runner, now);
     }
+
+    public async Task Leaving(Player player)
+    {
+        if (player.Layout.Id != Area) return;
+        if (fight is not null) await fight.ReleasePlayerDebuffs(player);
+    }
+
+    public void Stop()
+    {
+        fight?.StopAndClear();
+        fight = null;
+    }
+
+    static bool Current(Player player) =>
+        player.Layout.Id == Area && Game.CurrentGameWork && player.Connection.PlayerSent
+        && !player.Closed && !player.LeavingArea && !player.Paused;
 
     public static async Task OnMonsterKilled(MonsterKill kill)
     {
@@ -76,30 +97,14 @@ public static class PlaguewingBannonEncounter
         await GrantRescuedBannon(kill.Player);
     }
 
-    public static async Task Leaving(Player player)
-    {
-        if (player.Layout.Id != Area) return;
-        if (Fights.TryGetValue(player.Instance, out var fight))
-            await fight.ReleasePlayerDebuffs(player);
-    }
-
-    public static IDisposable CleanupOnUnload() => new Cleanup();
-    sealed class Cleanup : IDisposable
-    {
-        public void Dispose()
-        {
-            foreach (var pair in Fights) pair.Value.StopAndClear();
-        }
-    }
-
     static async Task GrantRescuedBannon(Player runner)
     {
         foreach (var p in ActivePlayers(runner))
         {
-            if (!ClientHasQuestFlag(p, RescuedBannonFlag))
+            if (!Game.ClientHasQuestFlag(p, RescuedBannonFlag))
             {
-                await SetQuestFlags(p, [RescuedBannonFlag]);
-                await UpdateQuestObjectStates(p, [RescuedBannonFlag]);
+                await Game.SetQuestFlags(p, [RescuedBannonFlag]);
+                await Game.UpdateQuestObjectStates(p, [RescuedBannonFlag]);
             }
         }
     }
@@ -110,7 +115,11 @@ public static class PlaguewingBannonEncounter
 
     sealed class Fight
     {
-        public readonly SemaphoreSlim Gate = new(1, 1);
+        readonly PlaguewingBannonEncounter encounter;
+        EncounterOutput Output => encounter.Output;
+        EncounterMath Formulas => encounter.Formulas;
+        BossCombat Combat => encounter.Combat;
+        EncounterRng Rng => encounter.Rng;
         readonly GameArea area;
         readonly List<TimedEffect> effects = [];
         readonly List<CausticPool> pools = [];
@@ -130,8 +139,9 @@ public static class PlaguewingBannonEncounter
         double waveTimeoutAt, nextSpecial, nextPoolTick;
         int rotation;
 
-        public Fight(Player owner)
+        public Fight(PlaguewingBannonEncounter encounter, Player owner)
         {
+            this.encounter = encounter;
             area = owner.Area;
             var placed = AreaPlacements(owner);
             bannonSpot = placed.Of(BannonRooftopType).FirstOrDefault() is { } b ? (b.X, b.Y) : null;
@@ -148,19 +158,19 @@ public static class PlaguewingBannonEncounter
                 boss.WorldHidden = false;
             }
             foreach (var p in causticExposures.Keys.ToArray())
-                _ = ReleasePlayerDebuff(p, causticHolder);
+                _ = Combat.ReleasePlayerDebuff(p, causticHolder);
             causticExposures.Clear();
         }
 
         public async Task ReleasePlayerDebuffs(Player p)
         {
             causticExposures.Remove(p);
-            await ReleasePlayerDebuff(p, causticHolder);
+            await Combat.ReleasePlayerDebuff(p, causticHolder);
         }
 
         public async Task Step(Player runner, double now)
         {
-            if (stopped || !CurrentGameWork || runner.Paused) return;
+            if (stopped || !Game.CurrentGameWork || runner.Paused) return;
             await ExpireEffects(runner, effects, now);
             pools.RemoveAll(p => now >= p.Until);
             await StepDelayedAttacks(runner, now);
@@ -186,7 +196,7 @@ public static class PlaguewingBannonEncounter
             {
                 if (nearPlayer is null) return;
                 // Skip ambush waves if all active players already rescued Bannon.
-                if (ActivePlayers(runner).All(p => ClientHasQuestFlag(p, RescuedBannonFlag)))
+                if (ActivePlayers(runner).All(p => Game.ClientHasQuestFlag(p, RescuedBannonFlag)))
                 {
                     if (bossEntry.Value is null) return;
                     waveStage = 3;
@@ -204,7 +214,7 @@ public static class PlaguewingBannonEncounter
                 {
                     plaguewingHeld = true;
                     SetInvulnerable(runner, bossEntry.Key, held, true, CannotBeDamagedBuff);
-                    await SetWorldHidden(runner, bossEntry.Key, held, true);
+                    await Combat.SetWorldHidden(runner, bossEntry.Key, held, true);
                 }
 
                 bool waveAlive = waveAdds.Any(id => runner.Area.Monsters.TryGetValue(id, out var m) && Alive(m));
@@ -272,14 +282,14 @@ public static class PlaguewingBannonEncounter
                 plaguewingId = existingId;
                 plaguewingHeld = false;
                 await TeleportBoss(runner, existingId, existingBoss, spawnAt, now);
-                await SetWorldHidden(runner, existingId, existingBoss, false);
+                await Combat.SetWorldHidden(runner, existingId, existingBoss, false);
                 SetInvulnerable(runner, existingId, existingBoss, false, CannotBeDamagedBuff);
             }
-            else if (Monsters.Find(Plaguewing) is { Supported: true } v)
+            else if (Game.Monsters.Find(Plaguewing) is { Supported: true } v)
             {
                 byte level = (byte)Math.Clamp(ServerLevels.AreaLevel(runner.Layout.Id), 1, 100);
                 var safe = WalkableNear(runner, spawnAt);
-                plaguewingId = await SpawnMonster(runner, v, level, MonsterRarity.Unique, safe.X, safe.Y,
+                plaguewingId = await Game.SpawnMonster(runner, v, level, MonsterRarity.Unique, safe.X, safe.Y,
                     instanceOwned: true,
                     owned: (_, m) => { m.Aggro = true; m.EntranceGrace = false; },
                     ownedCurrent: () => !stopped && !cleaned);
@@ -294,7 +304,7 @@ public static class PlaguewingBannonEncounter
             if (boss.Effects[Stat.BaseCannotBeDamaged] != 0)
                 SetInvulnerable(runner, bossId, boss, false, CannotBeDamagedBuff);
             if (boss.WorldHidden)
-                await SetWorldHidden(runner, bossId, boss, false);
+                await Combat.SetWorldHidden(runner, bossId, boss, false);
 
             var pos = boss.Walk.Position(now);
             var target = NearestLivingTarget(runner, pos, now, maxRange: 130, awakeId: bossId);
@@ -311,7 +321,7 @@ public static class PlaguewingBannonEncounter
                 nextSpecial = now + 2.2;
             }
 
-            if (now < boss.BusyUntil || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0) return;
+            if (now < boss.BusyUntil || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0) return;
 
             var aim = target.Walk.Position(now);
             double dist = Distance(pos, aim);
@@ -349,7 +359,7 @@ public static class PlaguewingBannonEncounter
                     if (await CastAction(runner, bossId, boss, PlaguewingEffects, CausticMortarEffect, aim, now, DamageType.Chaos, 1.2, 12, "Plaguewing", forceSpell: true) is { } mortar)
                     {
                         await SpawnTimedEffect(runner, effects, pos, MortarBuildupArt, now + 1.4, scale: 1.2f);
-                        var rng = AreaRng(runner);
+                        var rng = Rng;
                         for (int i = 0; i < 3; i++)
                         {
                             var drop = i == 0 ? aim : RingSpot(runner, aim, rng.NextDouble() * Math.Tau, 11);
@@ -382,6 +392,10 @@ public static class PlaguewingBannonEncounter
                 if (a.IsDash)
                 {
                     await TeleportBoss(runner, a.SourceId, a.Source, a.To, now);
+                    var destination = a.Source.Walk.Position(now);
+                    var trailStats = GolemData.Skill(SkillsFor(runner), WhirlingBladesEffect, a.Source.Level).Stats;
+                    await MonsterSkills.PlaceWhirlingTrail(runner, a.SourceId, a.From, destination,
+                        trailStats, trailStats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d);
                     await HitSegment(runner, a.SourceId, a.Source, a.Attack, a.From, a.To, a.Radius, () => !stopped && Alive(a.Source));
                 }
                 else
@@ -402,17 +416,17 @@ public static class PlaguewingBannonEncounter
         {
             if (now < nextPoolTick) return;
             nextPoolTick = now + 0.25;
-            var (minDmg, maxDmg) = Monsters.BaseDamage(boss.Variety!, boss.Level) ?? (30, 46);
+            var (minDmg, maxDmg) = Game.Monsters.BaseDamage(boss.Variety!, boss.Level) ?? (30, 46);
             double chaosDps = (minDmg + maxDmg) * 0.55;
 
             foreach (var p in ActivePlayers(runner))
             {
                 var at = p.Walk.Position(now);
-                bool inPool = p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p) && pools.Any(pool => Distance(at, pool.At) <= pool.Radius);
+                bool inPool = p.PlayerLife > 0 && !p.Paused && !Formulas.InGracePeriod(p) && pools.Any(pool => Distance(at, pool.At) <= pool.Radius);
                 if (inPool)
-                    await HoldPlayerDebuff(p, causticHolder, CausticCloudBuff, bossId, EmptyStats);
+                    await Combat.HoldPlayerDebuff(p, causticHolder, CausticCloudBuff, bossId, EmptyStats);
                 else
-                    await ReleasePlayerDebuff(p, causticHolder);
+                    await Combat.ReleasePlayerDebuff(p, causticHolder);
 
                 if (!causticExposures.TryGetValue(p, out var exp))
                     causticExposures[p] = exp = new();

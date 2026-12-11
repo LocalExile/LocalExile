@@ -52,15 +52,19 @@ public static partial class Game
     public static IEnumerable<QuestNpc> AppearedBefore(Player player, QuestObjectTypes.AreaPlacements? placed = null)
     {
         string area = player.Layout.Id;
+        var yielded = new HashSet<string>(StringComparer.Ordinal);
         foreach (var rule in QuestsOf(player).Appearing(area).Where(r => r.GoneWith is not null))
         {
-            if (!QuestsOf(player).OnMonsterKilled(area, rule.Variety).Any(f => ClientHasQuestFlag(player, f))) continue;
+            // The death the rule follows is a plain kill, a multi-boss fight's last kill or a quest threshold: Shavronne
+            // and Brutus in Act 6's tower have only Seen and KilledAll, so OnMonsterKilled alone never re-appeared Sin.
+            if (!QuestsOf(player).SpawnEncounterFinished(area, rule.Variety, f => ClientHasQuestFlag(player, f))) continue;
             var pos = player.Instance.RememberedPosition(NpcAppearanceKey(rule.Variety));
             if (pos is null && rule.AtObject is { } fallback && placed is not null && !ClientHasQuestFlag(player, rule.GoneWith!)
                 && placed.Of(fallback).FirstOrDefault() is { } spot)
                 pos = (spot.X, spot.Y);
             if (pos is not { } at
                 || Npcs.Find(rule.NpcType) is not { Supported: true } npc || npc.Id != rule.NpcType) continue;
+            if (!yielded.Add(rule.NpcType)) continue;
             var (x, y) = player.Layout.Walkable is { } walks && !walks(at.X, at.Y) ? player.Layout.Near(at) : at;
             if (npc.Components?.Contains("Transitionable") == true)
                 npc = npc with { TransitionState = NpcTransitionStates(npc) };
@@ -121,7 +125,12 @@ public static partial class Game
                     player.InNpcTalk = false;
                     await Send(player, InstanceNpcs.Talk(0), $"0x0084 close dialogue for despawning quest npc 0x{id:x} {c.Npc.Name}");
                 }
-                await Game.SendWorldRemoval(player, id, $"0x02bd quest npc 0x{id:x} {c.Npc.Name} goes: {why}");
+                await Private(player, async () =>
+                {
+                    if (c.Npc.Components?.ToList().IndexOf("MinimapIcon") is int miIdx and >= 0)
+                        await SendWorldRecord(player, id, InstanceEntities.HideMinimapIcon(id, (byte)miIdx), null);
+                    await Game.SendWorldRemoval(player, id, $"0x02bd quest npc 0x{id:x} {c.Npc.Name} goes: {why}");
+                });
             }
             else if (want && transitioned && transitionable)
             {
@@ -132,8 +141,8 @@ public static partial class Game
                 {
                     spawned.State = last;
                     int component = c.Npc.Components!.ToList().IndexOf("Transitionable");
-                    await SendWorldRecord(player, c.Id, InstanceEntities.TransitionableUpdate(c.Id, (byte)component, last),
-                        $"0x02bc quest npc 0x{c.Id:x} {c.Npc.Name} transitions to state {last}: {why}");
+                    await Private(player, () => SendWorldRecord(player, c.Id, InstanceEntities.TransitionableUpdate(c.Id, (byte)component, last),
+                        $"0x02bc quest npc 0x{c.Id:x} {c.Npc.Name} transitions to state {last}: {why}"));
                 }
             }
         }

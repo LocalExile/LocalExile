@@ -485,6 +485,10 @@ public sealed class ItemCatalog
         /// <summary>What makes this base a cluster jewel (its size, passive counts, enchantments and themes), or null.</summary>
         public ClusterJewels.Base? Cluster { get; init; }
 
+        /// <summary>BaseItemTypes IgnoreQuantBonus: items whose drop rate is unaffected by item quantity bonuses
+        /// (Cartographer's Chisel, Orb of Horizons, Atlas Idols).</summary>
+        public bool IgnoreQuantBonus { get; init; }
+
         /// <summary>Its ItemClasses row (-1 unknown): the worn item's weapon type the client checks skills against is this
         /// row + 1 (11-skills.md "Weapon restrictions").</summary>
         public int ClassRow { get; init; } = -1;
@@ -495,6 +499,10 @@ public sealed class ItemCatalog
         /// <summary>ItemClasses CanBeFractured: true for equipment, flasks, jewels, maps, contracts and logbooks;
         /// false for currency, gems, fragments, tinctures and relics. The Fracturing Orb's class check.</summary>
         public bool CanBeFractured { get; init; }
+
+        /// <summary>ItemClasses CanHaveVeiledMods: weapons, armour, jewellery, quivers and shields; not jewels, flasks or
+        /// maps. The Veiled Chaos and Exalted Orbs' class check.</summary>
+        public bool CanHaveVeiledMods { get; init; }
 
         /// <summary>ItemClasses <c>__col21</c> (unnamed in the dat schema): true for the equipment classes (weapons,
         /// armour, jewellery and quivers) and false for flasks, jewels, maps and currency. The Mirror of Kalandra's
@@ -512,7 +520,10 @@ public sealed class ItemCatalog
         /// legacy unstackable fragment base, or null.</summary>
         public int? FragmentBaseItemTypesRow { get; init; }
 
-        public bool Supported => Components.Count > 0 && Item.CanSerialize(Components);
+        /// <remarks>A Transformed type (the Energy Blade swords) is not: it is only an item with its original item, which
+        /// EnergyBlade.cs builds itself; standing alone (/item, a drop) the client derefs the missing original at
+        /// 0x1401297ca when the inventory opens (0x1424ac220 → 0x1421f2980 → items_entity_get_object_type).</remarks>
+        public bool Supported => Components.Count > 0 && Item.CanSerialize(Components) && !Components.Contains("Transformed");
         /// <summary>Several of the type share one cell (a Stack component and a CurrencyItems StackSize above 1).</summary>
         public bool Stackable => MaxStack > 1;
         /// <summary>A full stack becomes one of this BaseItemTypes row (CurrencyItems FullStack_BaseItemTypesKey: 5 Scroll
@@ -625,6 +636,14 @@ public sealed class ItemCatalog
             ? CurrentSnapshot().Rows.FirstOrDefault(t => t.Id == type.Id.Replace("/DelveSocketable", "/DelveStackableSocketable")) ?? type
             : type;
 
+    /// <summary>The ordinary base an orphan Transformed type (an Energy Blade saved without its original item) loads as:
+    /// the lowest-level droppable base of its item class that fits in its cells, or null when the type isn't Transformed
+    /// or there is none. The client crashes on a Transformed item without an original, so it can't be kept as is.</summary>
+    public BaseType? TransformedStandIn(BaseType type) =>
+        !type.Components.Contains("Transformed") ? null
+            : CurrentSnapshot().Rows.Where(t => ItemDrops.Droppable(t) && t.Class == type.Class && t.Width <= type.Width && t.Height <= type.Height)
+                .OrderBy(t => t.DropLevel).ThenBy(t => t.Row).FirstOrDefault();
+
     /// <summary>Modern stackable Fragment Stash base type for legacy unstackable fragments (<c>FragmentBaseItemTypesKey</c>)
     /// that do not themselves occupy a Fragment Stash slot.</summary>
     public BaseType? NormalizedFragment(BaseType type)
@@ -661,6 +680,9 @@ public sealed class ItemCatalog
         /// <summary>A Vaal gem's own row (IsVaalVariant), or an Awakened or exceptional upgrade (RegularVariant set, with
         /// an experience type other than an ordinary GemProgressionN).</summary>
         public bool IsVaalOrAwakened { get; init; }
+
+        /// <summary>Whether the SkillGems row represents a Vaal gem.</summary>
+        public bool IsVaal { get; init; }
         /// <summary>The base item row SkillGems links to for its Vaal version, if it has one.</summary>
         public int? VaalBaseRow { get; init; }
 
@@ -706,11 +728,14 @@ public sealed class ItemCatalog
     /// not Vaal or awakened, one per name, by drop level then name.</summary>
     public IReadOnlyList<BaseType> ShopGems(int colour, bool support) =>
         [.. CurrentSnapshot().Rows.Where(t => t.Supported && t.DropLevel > 0 && !t.Name.Contains("Playtest") && !t.Id.Contains("Royale")
-                // Same-name legacy rows differ in progression/pricing; these are absent from the official vendor capture.
-                && t.Id is not ("Metadata/Items/Gems/SkillGemNewPhaseRun" or "Metadata/Items/Gems/SkillGemNewArcticArmour"
-                    or "Metadata/Items/Gems/SkillGemConvocation")
+                && !IsLegacyGemTwin(t.Id)
                 && Gem(t) is { } g && g.Colour == colour && g.IsSupport == support && !g.IsVaalOrAwakened && g.Variants is [{ Creatable: true }, ..])
             .DistinctBy(t => t.Name).OrderBy(t => t.DropLevel).ThenBy(t => t.Name)];
+
+    /// <summary>Same-name legacy gem rows: they differ in progression/pricing and are absent from the official vendor capture,
+    /// so a list of gems by name keeps the other row.</summary>
+    public static bool IsLegacyGemTwin(string id) => id is "Metadata/Items/Gems/SkillGemNewPhaseRun"
+        or "Metadata/Items/Gems/SkillGemNewArcticArmour" or "Metadata/Items/Gems/SkillGemConvocation";
 
     /// <summary>The local full gem shop: every writable, creatable variant, including transfigured and Vaal gems.
     /// Keep the catalog's creatability checks: placeholder and unsupported awakened rows are not safe to create.
@@ -998,7 +1023,7 @@ public sealed class ItemCatalog
             result.TryAdd(baseRow, new GemType(baseRow, r.Bool("IsSupport"), variants,
                 thresholds.GetValueOrDefault(expType) ?? [])
             {
-                Colour = Row(r, "GemColour"), IsVaalOrAwakened = vaal || (upgrade && !ordinaryUpgrade),
+                Colour = Row(r, "GemColour"), IsVaal = vaal, IsVaalOrAwakened = vaal || (upgrade && !ordinaryUpgrade),
                 VaalBaseRow = r.IntOrNull("VaalVariant_BaseItemTypesKey"),
                 IsAwakened = baseName.StartsWith("Awakened ", StringComparison.Ordinal),
                 IsExceptional = exceptionalTags.Count > 0 ? exceptional : exceptionalFallback,
@@ -1098,10 +1123,14 @@ public sealed class ItemCatalog
         return layouts[random.Next(layouts.Length)];
     }
 
-    public (IReadOnlyList<ItemSocket> Sockets, IReadOnlyList<byte>? Links) DropSockets(BaseType type, int level, Random random)
+    public (IReadOnlyList<ItemSocket> Sockets, IReadOnlyList<byte>? Links) DropSockets(BaseType type, int level, Random random) =>
+        DropSockets(type, level, random, quality: 0, noWhite: false);
+
+    public (IReadOnlyList<ItemSocket> Sockets, IReadOnlyList<byte>? Links) DropSockets(BaseType type, int level, Random random,
+        byte quality, bool noWhite)
     {
         if (!type.Components.Contains("Sockets") || ResonatorSockets(type) > 0 || type.Id == AbyssJewels.StygianVise || type.HasOneSocket)
-            return DefaultSockets(type, level, random: random);
+            return DefaultSockets(type, level, quality, random, noWhite);
         int capacity = Math.Min(SystemSettings.Default.SocketMax(type.Class), DropSocketCounts.Length);
         int total = 0, maximum = 0;
         while (maximum < capacity && DropSocketCounts[maximum].Level <= level)
@@ -1119,7 +1148,7 @@ public sealed class ItemCatalog
         var sockets = new List<ItemSocket>(count);
         var requirements = Requirements(type);
         for (int i = 0; i < count; i++)
-            sockets.Add(new(SocketColours.Roll(requirements, level, 0, random)));
+            sockets.Add(new(SocketColours.Roll(requirements, level, quality, random, noWhite: noWhite)));
         return (sockets, RollSocketLinks(count, random));
     }
 
@@ -1204,6 +1233,7 @@ public sealed class ItemCatalog
         var stances = new List<byte>();
         var unmodifiableClasses = new List<bool>();
         var fracturableClasses = new List<bool>();
+        var veilableClasses = new List<bool>();
         var mirrorableClasses = new List<bool>();
         var corruptibleClasses = new List<bool>();
         if (ClientTables.Has("ItemClasses"))
@@ -1215,6 +1245,8 @@ public sealed class ItemCatalog
                 r.BoolOrNull("Unmodifiable") == true)];
             fracturableClasses = [.. itemClassesTable.Select(r =>
                 r.BoolOrNull("CanBeFractured") == true)];
+            veilableClasses = [.. itemClassesTable.Select(r =>
+                r.BoolOrNull("CanHaveVeiledMods") == true)];
             // __col21 is unnamed in the dat schema. Its true set is exactly the equipment classes (weapons, armour,
             // jewellery, quivers); flasks, jewels, maps and currency are false, which is the Mirror's "non-unique
             // equipment" rule from the wiki.
@@ -1308,12 +1340,15 @@ public sealed class ItemCatalog
                     Cluster = clusters.GetValueOrDefault(rows.Count),
                     GroundSize = r.IntOrNull("SizeOnGround") is int ground ? (byte)ground : (byte)1,
                     Quest = quest,
+                    IgnoreQuantBonus = r.BoolOrNull("IgnoreQuantBonus") == true,
                     ClassRow = r.IntOrNull("ItemClassesKey") is int cr ? cr : -1,
                     Unmodifiable = r.BoolOrNull("Unmodifiable") == true ||
                         r.IntOrNull("ItemClassesKey") is int uc &&
                         uc >= 0 && uc < unmodifiableClasses.Count && unmodifiableClasses[uc],
                     CanBeFractured = r.IntOrNull("ItemClassesKey") is int fc &&
                         fc >= 0 && fc < fracturableClasses.Count && fracturableClasses[fc],
+                    CanHaveVeiledMods = r.IntOrNull("ItemClassesKey") is int vc &&
+                        vc >= 0 && vc < veilableClasses.Count && veilableClasses[vc],
                     CanBeMirrored = r.IntOrNull("ItemClassesKey") is int mc &&
                         mc >= 0 && mc < mirrorableClasses.Count && mirrorableClasses[mc],
                     CanBeCorrupted = r.IntOrNull("ItemClassesKey") is int cc &&

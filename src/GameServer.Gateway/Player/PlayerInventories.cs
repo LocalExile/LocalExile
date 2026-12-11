@@ -12,7 +12,7 @@ public sealed partial class PlayerInventories
 {
     public const byte MainInventory = 0, BodyArmour = 1, Weapon1 = 2, Offhand1 = 3, Helmet = 4, Amulet = 5,
         Ring1 = 6, Ring2 = 7, Gloves = 8, Boots = 9, Belt = 10, Flask = 11, MapDevice = 13, Weapon2 = 14,
-        Offhand2 = 15, CraftingBench = 16, PassiveJewels = 23, AtlasUpgrades = 39, HarvestCrafting = 43,
+        Offhand2 = 15, CraftingBench = 16, PassiveJewels = 23, AnimatedGuardianEquipment = 24, AtlasUpgrades = 39, HarvestCrafting = 43,
         HeistNpcEquipmentFirst = 45, HeistNpcEquipmentCount = 9,
         ExpandedInventory = 84, MavenInvitations = 86, KalguurDisenchanting = 87, KalguurMapping = 88,
         RecombinatorInput = 92, RecombinatorOutput = 93, MemoryLineMaps = 94, BrequelStorage = 101,
@@ -159,10 +159,21 @@ public sealed partial class PlayerInventories
     /// <summary>Monotonic count of all inventory mutations (saved and unsaved).</summary>
     public long Mutations => Interlocked.Read(ref _mutations);
 
+    long _gemLayout;
+    /// <summary>Counts every change that can change which gems the client's S→C 0x00c3 lands on (a saved change, a gem
+    /// level-up, an unsaved change in a <see cref="GemExperienceRows"/> row) and every full resend of gem rows
+    /// (<see cref="GemRowsResent"/>), but not a kill's gem experience. A 0x00c3 queued while it is unchanged reaches the
+    /// gems that earned it.</summary>
+    public long GemLayout => Interlocked.Read(ref _gemLayout);
+
+    /// <summary>The client was sent its gem rows in full: a 0x00c3 queued before would count their experience twice.</summary>
+    public void GemRowsResent() => Interlocked.Increment(ref _gemLayout);
+
     void Persist(bool saveWeaponSet = false)
     {
         Interlocked.Increment(ref _changes);
         Interlocked.Increment(ref _mutations);
+        Interlocked.Increment(ref _gemLayout);
         if (_owner is not { } owner) return;
         Saves.Atomically(() =>
         {
@@ -256,6 +267,7 @@ public sealed partial class PlayerInventories
         bool IsFossil = false)
     {
         public bool UsesBothHands { get; init; }
+        public bool RequiresCorruptedGems { get; init; }
     }
 
     /// <summary>A stack that reached its max becomes its full-stack item (one of it, same id and cell).</summary>
@@ -314,7 +326,11 @@ public sealed partial class PlayerInventories
             if (PlaceCore(row, x, y, shapeOf, out _, expandedAllowed: true, preview: true) is not { Displaced: { } under, Held: var held }) return null;
             if (one && held.Item.StackSize > 1) return null;
             return under.Item.TypeHash == held.Item.TypeHash && shapeOf(held.Item) is { MaxStack: > 1 } shape
-                && under.Item.StackSize < shape.MaxStack ? null : under;
+                && held.Item.MercenaryContract is null && under.Item.MercenaryContract is null
+                && held.Item.ContentData is not { Count: > 0 } && under.Item.ContentData is not { Count: > 0 }
+                && !HasSocketedGem(held.Item) && !HasSocketedGem(under.Item)
+                && under.Item.StackSize < shape.MaxStack
+                && CanMergeNotes(under.Item.Note, held.Item.Note) ? null : under;
         }
     }
 
@@ -329,6 +345,7 @@ public sealed partial class PlayerInventories
     Placement? PlaceCore(byte row, int x, int y, Func<Item, Shape?> shapeOf, out string why, bool one = false, bool expandedAllowed = false,
         InventoryItem? incoming = null, bool preview = false, bool allowDisplace = true, Player? player = null)
     {
+        if (row == AnimatedGuardianEquipment) { why = "Animated Guardian equipment is read-only"; return null; }
         if (!preview && player is not null && GameEvents.InventoryRefusal.Any)
         {
             Item? candidate = incoming?.Item;
@@ -391,7 +408,9 @@ public sealed partial class PlayerInventories
             bool canMerge = inTheWay is [var mergeTarget] && mergeTarget.Item.TypeHash == held.Item.TypeHash
                 && held.Item.MercenaryContract is null && mergeTarget.Item.MercenaryContract is null
                 && held.Item.ContentData is not { Count: > 0 } && mergeTarget.Item.ContentData is not { Count: > 0 }
-                && shape.MaxStack > 1 && mergeTarget.Item.StackSize < shape.MaxStack;
+                && !HasSocketedGem(held.Item) && !HasSocketedGem(mergeTarget.Item)
+                && shape.MaxStack > 1 && mergeTarget.Item.StackSize < shape.MaxStack
+                && CanMergeNotes(mergeTarget.Item.Note, held.Item.Note);
             if (!allowDisplace && inTheWay.Count > 0 && !canMerge) { why = "cell is occupied"; return null; }
             if (inTheWay is [var lockedTarget] && lockedTarget.Item.MercenaryLocked && !IsPermanentMercenaryRow(row))
             { why = "locked mercenary gear cannot be removed"; return null; }
@@ -399,13 +418,17 @@ public sealed partial class PlayerInventories
             if (preview) return new(row, held with { X = (byte)x, Y = (byte)y }, held, inTheWay.FirstOrDefault(), FromRow: fromRow);
             var items = ItemsIn(row);
             int amount = one ? 1 : held.Item.StackSize;
-            if (inTheWay is [var under] && under.Item.TypeHash == held.Item.TypeHash
-                && held.Item.MercenaryContract is null && under.Item.MercenaryContract is null
-                && held.Item.ContentData is not { Count: > 0 } && under.Item.ContentData is not { Count: > 0 }
-                && shape.MaxStack > 1 && under.Item.StackSize < shape.MaxStack)
+            if (canMerge && inTheWay is [var under])
             {
                 int moved = Math.Min(amount, shape.MaxStack - under.Item.StackSize);
-                var filled = Completed(under with { Item = under.Item with { StackSize = (ushort)(under.Item.StackSize + moved) } }, shape);
+                var filled = Completed(under with
+                {
+                    Item = under.Item with
+                    {
+                        StackSize = (ushort)(under.Item.StackSize + moved),
+                        Note = MergeNotes(under.Item.Note, held.Item.Note),
+                    },
+                }, shape);
                 items[items.IndexOf(under)] = filled;
                 InventoryItem? rest = null;
                 if (moved < held.Item.StackSize)
@@ -544,6 +567,40 @@ public sealed partial class PlayerInventories
         return result is { } r ? (r.Item, r.HeldNow) : null;
     }
 
+    /// <summary>
+    /// <see cref="Socket"/> for an item kept outside the character (in a stash tab): <paramref name="host"/> is that
+    /// item and <paramref name="store"/> saves its changed copy before the cursor changes (throw to refuse). Run it in
+    /// <c>Saves.Atomically</c> with the store's own save. <paramref name="store"/> is invoked outside <c>_lock</c>.
+    /// </summary>
+    public (InventoryItem Item, InventoryItem HeldBefore, InventoryItem? HeldNow)? SocketInto(InventoryItem host, int socket,
+        Func<Item, Shape?> shapeOf, Func<uint> newId, Action<InventoryItem> store, out string why)
+    {
+        InventoryItem held, changed;
+        Item? old;
+        bool splitStack;
+        lock (_lock)
+        {
+            if (!PrepareSocketLocked(host, socket, shapeOf, null, out held, out old, out changed, out splitStack, out why))
+                return null;
+        }
+        store(changed);
+        uint? displacedId = !splitStack && old is not null ? newId() : null;
+        (InventoryItem, InventoryItem, InventoryItem?)? result;
+        lock (_lock)
+        {
+            var cursor = ItemsIn(Cursor);
+            if (cursor.Count != 1 || cursor[0].Id != held.Id || !ReferenceEquals(cursor[0].Item, held.Item))
+            {
+                why = "cursor changed";
+                return null;
+            }
+            var now = CommitSocketCursorLocked(cursor, held, old, splitStack, incoming: null, displacedId);
+            result = (changed, held, now);
+        }
+        Persist();
+        return result;
+    }
+
     (InventoryItem Item, InventoryItem HeldBefore, InventoryItem? HeldNow)? SocketCore(byte row, uint itemId, int socket,
         Func<Item, Shape?> shapeOf, Func<uint> newId, out string why, Item? incoming = null, bool preview = false)
     {
@@ -551,61 +608,86 @@ public sealed partial class PlayerInventories
         {
             why = "";
             if (row == MercenaryTemporary) { why = "temporary mercenary gear is locked"; return null; }
-            var cursor = ItemsIn(Cursor);
-            if (incoming is null && cursor.Count == 0) { why = "nothing held"; return null; }
-            if (incoming is not null && cursor.Count != 0) { why = "something is held"; return null; }
-            var held = incoming is null ? cursor[0] : new InventoryItem(0, 0, 0, incoming);
-            var heldShape = shapeOf(held.Item);
-            var heldClass = heldShape?.Class;
             var items = ItemsIn(row);
             int at = items.FindIndex(i => i.Id == itemId);
             if (at < 0) { why = "no such item"; return null; }
             if (_offered.ContainsKey(itemId)) { why = "offered for sale"; return null; }
-            var item = items[at];
-            if (item.Item.MercenaryLocked) { why = "locked mercenary gear cannot be modified"; return null; }
-            if (socket < 0 || socket >= item.Item.Sockets.Count) { why = "no such socket"; return null; }
-            var sockets = item.Item.Sockets.ToList();
-            var colour = sockets[socket].Colour;
-            if (colour == SocketColour.Abyss)
-            {
-                if (heldClass != "AbyssJewel") { why = "an Abyss socket requires an Abyss jewel"; return null; }
-            }
-            else if (colour == SocketColour.Delve)
-            {
-                if (heldShape?.IsFossil != true) { why = "a Delve socket requires a Fossil"; return null; }
-                if (item.Item.StackSize > 1) { why = "split the resonator stack before socketing a Fossil"; return null; }
-                for (int i = 0; i < sockets.Count; i++)
-                    if (i != socket && sockets[i].Gem?.TypeHash == held.Item.TypeHash)
-                    { why = "cannot socket identical Fossils into the same Resonator"; return null; }
-                if (held.Item.StackSize > 1 && sockets[socket].Gem is not null)
-                { why = "cannot swap a stack of Fossils into an occupied socket"; return null; }
-            }
-            else if (heldClass is not ("Active Skill Gem" or "Support Skill Gem"))
-            {
-                why = "the held item is not a gem";
+            var host = items[at];
+            if (!PrepareSocketLocked(host, socket, shapeOf, incoming, out var held, out var old, out var changed, out bool splitStack, out why))
                 return null;
-            }
-            var old = sockets[socket].Gem;
-            if (preview) return (item, held, old is null ? null : new InventoryItem(0, 0, 0, old));
-            bool splitStack = incoming is null && colour == SocketColour.Delve && held.Item.StackSize > 1;
-            sockets[socket] = sockets[socket] with { Gem = splitStack ? held.Item with { StackSize = 1 } : held.Item };
-            items[at] = item with { Item = item.Item with { Sockets = sockets } };
-            _gemSourceLifetimes.RetireSocket(item.Id, socket);
-            InventoryItem? now;
-            if (splitStack)
-            {
-                now = held with { Item = held.Item with { StackSize = (ushort)(held.Item.StackSize - 1) } };
-                cursor[0] = now;
-            }
-            else
-            {
-                if (incoming is null) cursor.RemoveAt(0);
-                _heldFrom = null;
-                now = old is null ? null : new InventoryItem(newId(), 0, 0, old);
-                if (now is not null) cursor.Add(now);
-            }
-            return (items[at], held, now);
+            if (preview) return (host, held, old is null ? null : new InventoryItem(0, 0, 0, old));
+            items[at] = changed;
+            _gemSourceLifetimes.RetireSocket(changed.Id, socket);
+            uint? displacedId = !splitStack && old is not null ? newId() : null;
+            var now = CommitSocketCursorLocked(ItemsIn(Cursor), held, old, splitStack, incoming, displacedId);
+            return (changed, held, now);
         }
+    }
+
+    bool PrepareSocketLocked(InventoryItem item, int socket, Func<Item, Shape?> shapeOf, Item? incoming,
+        out InventoryItem held, out Item? old, out InventoryItem changed, out bool splitStack, out string why)
+    {
+        why = "";
+        held = default!;
+        old = null;
+        changed = default!;
+        splitStack = false;
+        var cursor = ItemsIn(Cursor);
+        if (incoming is null && cursor.Count == 0) { why = "nothing held"; return false; }
+        if (incoming is not null && cursor.Count != 0) { why = "something is held"; return false; }
+        held = incoming is null ? cursor[0] : new InventoryItem(0, 0, 0, incoming);
+        var heldShape = shapeOf(held.Item);
+        var heldClass = heldShape?.Class;
+        if (item.Item.MercenaryLocked) { why = "locked mercenary gear cannot be modified"; return false; }
+        if (socket < 0 || socket >= item.Item.Sockets.Count) { why = "no such socket"; return false; }
+        var sockets = item.Item.Sockets.ToList();
+        var colour = sockets[socket].Colour;
+        if (colour == SocketColour.Abyss)
+        {
+            if (heldClass != "AbyssJewel") { why = "an Abyss socket requires an Abyss jewel"; return false; }
+        }
+        else if (colour == SocketColour.Delve)
+        {
+            if (heldShape?.IsFossil != true) { why = "a Delve socket requires a Fossil"; return false; }
+            if (item.Item.StackSize > 1) { why = "split the resonator stack before socketing a Fossil"; return false; }
+            for (int i = 0; i < sockets.Count; i++)
+                if (i != socket && sockets[i].Gem?.TypeHash == held.Item.TypeHash)
+                { why = "cannot socket identical Fossils into the same Resonator"; return false; }
+            if (held.Item.StackSize > 1 && sockets[socket].Gem is not null)
+            { why = "cannot swap a stack of Fossils into an occupied socket"; return false; }
+        }
+        else if (heldClass is not ("Active Skill Gem" or "Support Skill Gem"))
+        {
+            why = "the held item is not a gem";
+            return false;
+        }
+        if ((heldClass is "Active Skill Gem" or "Support Skill Gem") && !held.Item.Corrupted
+            && shapeOf(item.Item)?.RequiresCorruptedGems == true)
+        {
+            why = "this item can only socket corrupted gems";
+            return false;
+        }
+        old = sockets[socket].Gem;
+        splitStack = incoming is null && colour == SocketColour.Delve && held.Item.StackSize > 1;
+        sockets[socket] = sockets[socket] with { Gem = splitStack ? held.Item with { StackSize = 1 } : held.Item };
+        changed = item with { Item = item.Item with { Sockets = sockets } };
+        return true;
+    }
+
+    InventoryItem? CommitSocketCursorLocked(List<InventoryItem> cursor, InventoryItem held, Item? old, bool splitStack,
+        Item? incoming, uint? displacedId)
+    {
+        if (splitStack)
+        {
+            var remaining = held with { Item = held.Item with { StackSize = (ushort)(held.Item.StackSize - 1) } };
+            cursor[0] = remaining;
+            return remaining;
+        }
+        if (incoming is null) cursor.RemoveAt(0);
+        _heldFrom = null;
+        var now = old is null ? null : new InventoryItem(displacedId!.Value, 0, 0, old);
+        if (now is not null) cursor.Add(now);
+        return now;
     }
 
     /// <summary>Takes the gem out of socket <paramref name="socket"/> onto the (empty) cursor. Returns the item as it is
@@ -617,33 +699,76 @@ public sealed partial class PlayerInventories
         return result;
     }
 
+    /// <summary><see cref="Unsocket"/> for an item kept outside the character (in a stash tab), as
+    /// <see cref="SocketInto"/>. <paramref name="store"/> is invoked outside <c>_lock</c>.</summary>
+    public (InventoryItem Item, InventoryItem Held)? UnsocketFrom(InventoryItem host, int socket, Func<uint> newId,
+        Action<InventoryItem> store, out string why)
+    {
+        Item gem;
+        InventoryItem changed;
+        lock (_lock)
+        {
+            if (!PrepareUnsocketLocked(host, socket, out gem, out changed, out why))
+                return null;
+        }
+        store(changed);
+        uint heldId = newId();
+        (InventoryItem, InventoryItem) result;
+        lock (_lock)
+        {
+            var cursor = ItemsIn(Cursor);
+            if (cursor.Count > 0)
+            {
+                why = "cursor changed";
+                return null;
+            }
+            _heldFrom = null;
+            var held = new InventoryItem(heldId, 0, 0, gem);
+            cursor.Add(held);
+            result = (changed, held);
+        }
+        Persist();
+        return result;
+    }
+
     (InventoryItem Item, InventoryItem Held)? UnsocketCore(byte row, uint itemId, int socket, Func<uint> newId, out string why)
     {
         lock (_lock)
         {
             why = "";
             if (row == MercenaryTemporary) { why = "temporary mercenary gear is locked"; return null; }
-            var cursor = ItemsIn(Cursor);
-            if (cursor.Count > 0) { why = "something is held"; return null; }
             var items = ItemsIn(row);
             int at = items.FindIndex(i => i.Id == itemId);
             if (at < 0) { why = "no such item"; return null; }
             if (_offered.ContainsKey(itemId)) { why = "offered for sale"; return null; }
-            var item = items[at];
-            if (item.Item.MercenaryLocked) { why = "locked mercenary gear cannot be modified"; return null; }
-            if (socket < 0 || socket >= item.Item.Sockets.Count || item.Item.Sockets[socket].Gem is not { } gem) { why = "no gem in that socket"; return null; }
-            var sockets = item.Item.Sockets.ToList();
-            sockets[socket] = sockets[socket] with { Gem = null };
-            items[at] = item with { Item = item.Item with { Sockets = sockets } };
-            _gemSourceLifetimes.RetireSocket(item.Id, socket);
+            if (!PrepareUnsocketLocked(items[at], socket, out var gem, out var changed, out why))
+                return null;
+            items[at] = changed;
+            _gemSourceLifetimes.RetireSocket(changed.Id, socket);
             _heldFrom = null;
             var held = new InventoryItem(newId(), 0, 0, gem);
-            cursor.Add(held);
-            return (items[at], held);
+            ItemsIn(Cursor).Add(held);
+            return (changed, held);
         }
     }
 
-    /// <summary>The gems socketed in the items of the visible equipment rows, in row and socket order.</summary>
+    bool PrepareUnsocketLocked(InventoryItem item, int socket, out Item gem, out InventoryItem changed, out string why)
+    {
+        why = "";
+        gem = default!;
+        changed = default!;
+        if (ItemsIn(Cursor).Count > 0) { why = "something is held"; return false; }
+        if (item.Item.MercenaryLocked) { why = "locked mercenary gear cannot be modified"; return false; }
+        if (socket < 0 || socket >= item.Item.Sockets.Count || item.Item.Sockets[socket].Gem is not { } found)
+        { why = "no gem in that socket"; return false; }
+        gem = found;
+        var sockets = item.Item.Sockets.ToList();
+        sockets[socket] = sockets[socket] with { Gem = null };
+        changed = item with { Item = item.Item with { Sockets = sockets } };
+        return true;
+    }
+
+    /// <summary>The gems socketed in the items of <see cref="SocketedGemRows"/>, in row and socket order.</summary>
     public IReadOnlyList<Item> SocketedGems() => [.. SocketedGemsByItem().Select(g => g.Gem)];
 
     /// <summary><see cref="SocketedGems"/> with the id of the item each gem is in.</summary>
@@ -671,13 +796,18 @@ public sealed partial class PlayerInventories
         }
     }
 
+    /// <summary>The rows a skill-bar bind finds its gem's host in: the equipment rows (which are the skill sources) and
+    /// the second weapon set, where a weapon swap moves the gems of the set that is no longer in the hands (a bind for a
+    /// gem of the other set must still find its host and keep the binding, which travels with the gem).</summary>
+    static readonly byte[] SkillBarHostRows = [.. ItemModStats.EquipmentRows, Weapon2, Offhand2];
+
     /// <summary>Persists an id for the same physical gem selected by the bind request.</summary>
     public Guid? EnsureSkillBarGemId(uint hostId, int socket, Item selected)
     {
         Guid id;
         lock (_lock)
         {
-            var hostRow = ItemModStats.EquipmentRows.FirstOrDefault(row =>
+            var hostRow = SkillBarHostRows.FirstOrDefault(row =>
                 _items.TryGetValue(row, out var list) && list.Any(item => item.Id == hostId));
             if (hostRow == MainInventory) return null;
             var items = _items[hostRow];
@@ -705,7 +835,7 @@ public sealed partial class PlayerInventories
     public IReadOnlyList<(byte Row, uint ItemId, int Socket, Item Gem)> SocketedGemPlaces()
     {
         lock (_lock)
-            return [.. VisibleSlots.Keys.Order().SelectMany(r => (_items.TryGetValue(r, out var l) ? l : []).Select(i => (Row: r, Item: i)))
+            return [.. SocketedGemRows.SelectMany(r => (_items.TryGetValue(r, out var l) ? l : []).Select(i => (Row: r, Item: i)))
                 .SelectMany(x => x.Item.Item.Sockets.Select((s, socket) => (x.Row, x.Item.Id, socket, s.Gem, s.Colour)).Where(g => g.Colour is not (SocketColour.Abyss or SocketColour.Delve) && g.Gem is not null)
                     .Select(g => (g.Row, g.Id, g.socket, g.Gem!)))];
     }
@@ -778,7 +908,11 @@ public sealed partial class PlayerInventories
                         }
                     if (gems.Count == 0) continue;
                     var updated = host with { Sockets = sockets };
-                    if (finishHost is not null) updated = finishHost(host, updated);
+                    if (finishHost is not null)
+                    {
+                        updated = finishHost(host, updated);
+                        Interlocked.Increment(ref _gemLayout);
+                    }
                     _unsaved = true;
                     Interlocked.Increment(ref _mutations);
                     items[at] = original with { Item = updated };
@@ -809,6 +943,7 @@ public sealed partial class PlayerInventories
         MavenInvitations => itemClass is global::MapDevice.MiscClass or "QuestItem",
         MemoryLineMaps => global::MapDevice.AcceptsMemoryLineClass(itemClass),
         Flask => itemClass is "LifeFlask" or "ManaFlask" or "HybridFlask" or "UtilityFlask" or "UtilityFlaskCritical" or "Tincture",
+        AnimatedGuardianEquipment => false,
         _ => true,
     };
 
@@ -1104,8 +1239,13 @@ public sealed partial class PlayerInventories
         [1] = 2, [2] = 0, [3] = 1, [4] = 4, [5] = 11, [6] = 8, [7] = 9, [8] = 5, [9] = 6, [10] = 10,
     };
 
-    /// <summary>The rows whose socketed gems gain experience: the visible equipment rows and the second weapon set.</summary>
-    static readonly byte[] GemExperienceRows = [.. VisibleSlots.Keys.Order(), Weapon2, Offhand2];
+    /// <summary>The rows whose socketed gems are the character's socketed gems: the visible equipment rows and the third
+    /// ring slot (row 102, Ring3), which <see cref="ItemModStats.EquipmentRows"/> counts as equipment (its gems are skill
+    /// sources) although the model does not show the ring.</summary>
+    static readonly byte[] SocketedGemRows = [.. VisibleSlots.Keys.Append(Ring3).Order()];
+
+    /// <summary>The rows whose socketed gems gain experience: <see cref="SocketedGemRows"/> and the second weapon set.</summary>
+    static readonly byte[] GemExperienceRows = [.. SocketedGemRows, Weapon2, Offhand2];
 
     public static bool ShowsOnModel(byte row) => VisibleSlots.ContainsKey(row);
 
@@ -1151,6 +1291,9 @@ public sealed partial class PlayerInventories
                     _items[other] = inHand;
                 }
                 WeaponSet = desiredSet;
+                // The rows changed here, before Persist counts the mutation: a snapshot taken in between must not be
+                // kept under the old count (it would serve the other weapon set's items until the next mutation).
+                Interlocked.Increment(ref _mutations);
             }
             Persist(saveWeaponSet: true);
         }
@@ -1237,6 +1380,7 @@ public sealed partial class PlayerInventories
             if (at < 0) return null;
             _unsaved = true;
             Interlocked.Increment(ref _mutations);
+            if (GemExperienceRows.Contains(row)) Interlocked.Increment(ref _gemLayout);
             return items[at] = items[at] with { Item = change(items[at].Item) };
         }
     }
@@ -1355,20 +1499,46 @@ public sealed partial class PlayerInventories
         return result;
     }
 
+    /// <summary>Whether an item currently holds any socketed gem, jewel, or Delve fossil (making it unstackable).</summary>
+    internal static bool HasSocketedGem(Item item) => item.Sockets.Any(s => s.Gem is not null);
+
+    /// <summary>Whether two stacks' notes are compatible for merging: either side may be unmarked, or both carry the same note.</summary>
+    internal static bool CanMergeNotes(string? targetNote, string? incomingNote) =>
+        string.IsNullOrEmpty(targetNote) || string.IsNullOrEmpty(incomingNote)
+        || string.Equals(targetNote, incomingNote, StringComparison.Ordinal);
+
+    /// <summary>Preserves an existing note when merging an unmarked stack with a noted one.</summary>
+    internal static string? MergeNotes(string? targetNote, string? incomingNote) =>
+        !string.IsNullOrEmpty(targetNote) ? targetNote
+        : !string.IsNullOrEmpty(incomingNote) ? incomingNote
+        : null;
+
     Stacking StackInto(byte row, List<InventoryItem> items, Item item, Func<Item, Shape?> shapeOf, ref uint nextId,
         bool stacksOnly = false)
     {
+        if (row == AnimatedGuardianEquipment) return new([], [], item.StackSize);
         var shape = shapeOf(item) ?? new(1, 1, "");
-        int max = Math.Max((int)shape.MaxStack, 1), left = item.StackSize;
+        int max = HasSocketedGem(item) ? 1 : Math.Max((int)shape.MaxStack, 1), left = item.StackSize;
         var changed = new List<InventoryItem>();
         var added = new List<InventoryItem>();
         if (max > 1 && item.MercenaryContract is null && item.ContentData is not { Count: > 0 })
-            foreach (var s in items.Where(i => !_offered.ContainsKey(i.Id) && i.Item.MercenaryContract is null && i.Item.ContentData is not { Count: > 0 } && i.Item.TypeHash == item.TypeHash && i.Item.StackSize < max).OrderByDescending(i => i.Item.StackSize).ToList())
+            foreach (var s in items.Where(i => !_offered.ContainsKey(i.Id) && i.Item.MercenaryContract is null
+                         && i.Item.ContentData is not { Count: > 0 } && !HasSocketedGem(i.Item) && i.Item.TypeHash == item.TypeHash
+                         && i.Item.StackSize < max && CanMergeNotes(i.Item.Note, item.Note))
+                         .OrderBy(i => string.Equals(i.Item.Note, item.Note, StringComparison.Ordinal) ? 0 : 1)
+                         .ThenByDescending(i => i.Item.StackSize).ToList())
             {
                 if (left == 0) break;
                 int take = Math.Min(left, max - s.Item.StackSize);
                 left -= take;
-                var grown = Completed(s with { Item = s.Item with { StackSize = (ushort)(s.Item.StackSize + take) } }, shape);
+                var grown = Completed(s with
+                {
+                    Item = s.Item with
+                    {
+                        StackSize = (ushort)(s.Item.StackSize + take),
+                        Note = MergeNotes(s.Item.Note, item.Note),
+                    },
+                }, shape);
                 items[items.IndexOf(s)] = grown;
                 changed.Add(grown);
             }
@@ -1607,7 +1777,12 @@ public sealed partial class PlayerInventories
 
     /// <summary>The character's items: as saved, or the class's start kit (saved at once) when it has no save. A saved item
     /// the game data doesn't know stops the load (<see cref="UnknownSavedItemException"/>) and the save stays as it is.</summary>
+    // The lookup of a loaded character allocates nothing: the creating lambda captures its arguments, so it lives in its own
+    // method and is reached only when the character is not loaded yet.
     public static PlayerInventories For(string character, ItemCatalog catalog, string folder = "data") =>
+        ByCharacter.TryGetValue(character, out var loaded) ? loaded : Load(character, catalog, folder);
+
+    static PlayerInventories Load(string character, ItemCatalog catalog, string folder) =>
         ByCharacter.GetOrAdd(character, name =>
         {
             var saved = FromSave(name, catalog);

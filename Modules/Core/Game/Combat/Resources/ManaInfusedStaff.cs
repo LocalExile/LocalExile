@@ -11,7 +11,8 @@ public static partial class Game
 
     sealed class ManaStaffBlockCooldown
     {
-        public double ReadyAt;
+        public GameArea? Area;
+        public double ReadyAt = double.NegativeInfinity;
     }
 
     static readonly Store<Player, ManaStaffBlockCooldown> ManaStaffBlockCooldowns = new();
@@ -62,6 +63,11 @@ public static partial class Game
         if (player.Auras.Count == 0 || !CurrentGameWork || player.Closed || player.LeavingArea || player.Paused
             || player.PendingTransfer is not null || ManaStaffAura(player) is not { } aura) return;
         var cooldown = ManaStaffBlockCooldowns.GetOrCreateValue(player);
+        if (!ReferenceEquals(cooldown.Area, player.Area))
+        {
+            cooldown.Area = player.Area;
+            cooldown.ReadyAt = double.NegativeInfinity;
+        }
         if (now < cooldown.ReadyAt || WeaponRestricted(player, aura.Effect) is not null) return;
         var gem = GemSkillEffects(player).FirstOrDefault(gem => gem.Id == aura.SkillId && gem.Effect == aura.Effect);
         if (gem.Name is null) return;
@@ -104,7 +110,6 @@ public static partial class Game
 
             void Contact()
             {
-                double inner = radius * (double)index / steps;
                 double outer = radius * (double)++index / steps;
                 var pending = AreaSkillHitForUse(null, Player, aura.SkillId, gem, origin, origin, immediate: true,
                     radiusOverride: (int)Math.Ceiling(outer), once: hit, criticalRoll: critical, nearbyOnly: true,
@@ -113,7 +118,7 @@ public static partial class Game
                     {
                         double dx = at.X - origin.X, dy = at.Y - origin.Y;
                         double distanceSquared = dx * dx + dy * dy;
-                        return distanceSquared >= inner * inner && distanceSquared <= outer * outer
+                        return distanceSquared <= outer * outer
                             && Player.Area.Monsters.TryGetValue(id, out var monster) && !monster.WorldHidden;
                     });
                 if (!pending.IsCompleted) throw new InvalidOperationException("Mana-Infused Staff wave contact must not yield.");
