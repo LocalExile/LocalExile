@@ -256,6 +256,24 @@ public sealed class GameDataStore : IDisposable
         }
     }
 
+    /// <summary>One <c>fx_skill_stats</c> row: a character stat mapped onto a single skill's own stats.</summary>
+    public sealed record FxSkillStatRow(string Stat, string Skill, string Gives, double Scale);
+
+    /// <summary>The enabled <c>fx_skill_stats</c> rows, in order.</summary>
+    public IReadOnlyList<FxSkillStatRow> LoadFxSkillStats()
+    {
+        lock (_gate)
+        {
+            if (!TableExists("fx_skill_stats")) return [];
+            using var command = Command("SELECT stat, skill, gives, scale FROM fx_skill_stats WHERE enabled = 1 ORDER BY stat, ord");
+            using var reader = command.ExecuteReader();
+            var result = new List<FxSkillStatRow>();
+            while (reader.Read())
+                result.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetDouble(3)));
+            return result;
+        }
+    }
+
     /// <summary>The <c>fx_aura_effects</c> rows (an aura or buff family paired with a character effect stat), in order.</summary>
     public IReadOnlyList<(string Family, string Stat)> LoadFxAuraEffects()
     {

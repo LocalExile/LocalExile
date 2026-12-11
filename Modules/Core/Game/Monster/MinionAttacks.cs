@@ -11,6 +11,8 @@ public static partial class Game
 {
     public const string EinharMonsterType = "Metadata/Monsters/Masters/Einhar";
 
+    static readonly RuleTable<BeastCompanions.ActiveBeast, Dictionary<ushort, int>> BeastRuthlessCounts = new();
+
     sealed record FriendlyAttackDamage(DamagePacket Raw, MonsterModEffects Mods, byte Level, double Effectiveness);
     static readonly RuleTable<MonsterAttack, FriendlyAttackDamage> FriendlyAttackDamageInputs = new();
 
@@ -97,7 +99,7 @@ public static partial class Game
     internal static MinionContact? MinionHitTargetLocked(Player player, uint id, SpawnedMonster m,
         uint targetId, SpawnedMonster targetMonster, double now, Random random, bool checkReach,
         MonsterAttack? attack = null, int? accuracy = null, GolemState.Ability? beastAttack = null,
-        double damageMore = 1, DamageRange addedFire = default)
+        double damageMore = 1, DamageRange addedFire = default, RuthlessUse? ruthless = null)
     {
         var t = targetMonster;
         if (!CurrentGameWork || (attack ?? m.Attack) is not { } a || m.Dead || !player.Minions.Fights(id) && !m.FightsForPlayers || !player.Area.Monsters.TryGetValue(id, out var self)
@@ -114,6 +116,12 @@ public static partial class Game
         bool blocked = !a.Secondary && MonsterBlocks(t, random, spell: a.Spell);
         var supportedFromBeast = BeastSupportedAttack(player, id, m, a, now, out var beast);
         var supported = beastAttack ?? supportedFromBeast;
+        double baseStunSeconds = 0;
+        if (supported is not null && ruthless is { } blow)
+        {
+            supported = MinionDamageScale(supported, blow.HitMore, blow.AilmentMore);
+            baseStunSeconds = blow.BaseStunSeconds;
+        }
         MinionHitProfile? profile = null;
         if (supported is not null) MinionHitProfiles.TryGetValue(supported, out profile);
         DamagePacket offense = supported is not null
@@ -165,7 +173,7 @@ public static partial class Game
         double stunning = a.Secondary || effects[Stat.CannotStun] != 0 || critical && mitigated[DamageType.Cold].Min > 0
             ? 0 : HitReaction.StunningDamage(damage, physShare, melee);
         var stun = new StunHit(stunning, effects[Stat.BaseStunThresholdReductionPlusPct],
-            effects[Stat.BaseStunDurationPlusPct], Melee: melee)
+            effects[Stat.BaseStunDurationPlusPct], Melee: melee, BaseSeconds: baseStunSeconds)
         {
             MonsterAttacker = true,
             HasEnergyShield = MonsterEnergyShieldOf(t).Current > 0,
@@ -239,14 +247,21 @@ public static partial class Game
         MonsterAttack attack, double startsAt)
     {
         if (attack.Spell || attack.Ranged || attack.Projectile is not null || attack.Effect is not int effect
-            || player.Beasts.Active is not { } beast || beast.Id != id || !ReferenceEquals(beast.Monster, minion)) return null;
+            || player.Beasts.Active is not { } beast || beast.Id != id || !ReferenceEquals(beast.Monster, minion)
+            || !SkillsFor(player).IsMelee(effect)) return null;
         int Get(uint stat) => beast.SkillStats.GetValueOrDefault(stat);
         int repeats = Math.Clamp(Get(Stat.BaseMeleeAttackRepeatCount), 0, 3);
-        if (repeats == 0 || Get(Stat.DisableAttackRepeats) != 0 || Get(Stat.DisableSkillRepeats) != 0
-            || !SkillsFor(player).IsMelee(effect) || !MinionSupportMatches(effect, "SupportMultistrike")) return null;
-        double seconds = Math.Max(.1, attack.Seconds /
+        if (repeats > 0 && (Get(Stat.DisableAttackRepeats) != 0 || Get(Stat.DisableSkillRepeats) != 0
+            || !MinionSupportMatches(effect, "SupportMultistrike"))) repeats = 0;
+        var ruthless = Get(Stat.SupportRuthlessBigHitMaxCount) > 0 && MinionSupportMatches(effect, "SupportRuthless")
+            ? CaptureRuthlessUse(BeastRuthlessCounts.GetValue(beast, _ => []), attack.SkillId, Get) : RuthlessUse.None;
+        if (repeats == 0 && ruthless == RuthlessUse.None) return null;
+        double seconds = repeats == 0 ? attack.Seconds : Math.Max(.1, attack.Seconds /
             Math.Max(.01, 1 + Get(Stat.SupportMultipleAttacksMeleeAttackSpeedPlusPctFinal) / 100d));
-        return new(attack, startsAt, seconds, 0, repeats);
+        return new(attack, startsAt, seconds, 0, repeats)
+        {
+            Ruthless = ruthless == RuthlessUse.None ? null : (ruthless.HitMore, ruthless.AilmentMore, ruthless.BaseStunSeconds),
+        };
     }
 
     static void ReserveBeastMeleeRepeat(Player player, PlayerMinions.Attack previous, MonsterAttack attack,
@@ -347,8 +362,10 @@ public static partial class Game
                     var supported = BeastSupportedAttack(player, id, m, a, now, out _);
                     double repeatMore = attack.Repeats is { Index: > 0 } swing && player.Beasts.Active is { } source
                         ? MinionRepeatDamageMore(swing.Index, source.SkillStats.GetValueOrDefault) : 1;
+                    RuthlessUse? ruthless = attack.Repeats?.Ruthless is { } blow
+                        ? new(blow.HitMore, blow.AilmentMore, blow.BaseStunSeconds) : null;
                     landed = MinionHitTargetLocked(player, id, m, target.Id, target.Monster, now, random,
-                        checkReach: true, attack: a, beastAttack: supported, damageMore: repeatMore);
+                        checkReach: true, attack: a, beastAttack: supported, damageMore: repeatMore, ruthless: ruthless);
                     if (landed is { } accepted)
                     {
                         bool owned = player.Minions.Owns(id, m);
@@ -366,7 +383,8 @@ public static partial class Game
                                 var otherAt = other.Walk.Position(now);
                                 if (Dist(otherAt, to) > splash.Radius + LivingCollision.Size(other)) continue;
                                 if (MinionHitTargetLocked(player, id, m, otherId, other, now, random,
-                                        checkReach: false, attack: a, beastAttack: supported, damageMore: splash.More * repeatMore) is { } splashHit)
+                                        checkReach: false, attack: a, beastAttack: supported, damageMore: splash.More * repeatMore,
+                                        ruthless: ruthless) is { } splashHit)
                                     CommitContact(otherId, other, splashHit, otherAt);
                             }
                         }
