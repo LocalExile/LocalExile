@@ -53,9 +53,12 @@ public sealed partial class DelveModule
     {
         var mine = Mine(module, player);
         byte level = MineLevel(module, player);
-        if (ServerLevels.DelveTerrain(player.Seed) is null && mine.LastScene is { Terrain: { } saved } scene && scene.SceneSeed == player.Seed)
+        if (ServerLevels.DelveTerrain(player.Seed) is null)
         {
-            if (ServerLevels.PrepareDelve(player.Seed, level, saved) is not null)
+            byte[] terrain = mine.LastScene is { Terrain: { } saved } scene && scene.SceneSeed == player.Seed
+                ? saved
+                : DelveTerrain.Data(player.Seed);
+            if (ServerLevels.PrepareDelve(player.Seed, level, terrain) is not null)
                 PlayerOf(player).Use(AreaLayouts.For(InstanceDelve.MineArea, player.Seed));
         }
         return new(ServerLevels.DelveTerrain(player.Seed) ?? DelveTerrain.Data(player.Seed), [2]) { Level = level };

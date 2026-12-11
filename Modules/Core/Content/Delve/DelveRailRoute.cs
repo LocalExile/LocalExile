@@ -197,29 +197,30 @@ sealed record DelveRailRoute(IReadOnlyList<(int X, int Y)> Points)
                 int index = nodes.Count;
                 indexes.Add(node.Int("index"), index);
                 nodes.Add(((p.X, p.Y), type, roomNumber));
-                if (type.Contains("/DelveNode", StringComparison.Ordinal))
+                if (type.Contains("/DelveNode", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (path.Contains("/entrance_", StringComparison.Ordinal)) start = index;
-                    else if (path.Contains("/encounter_", StringComparison.Ordinal)) checkpoints.Add(index);
+                    if (path.Contains("/entrance_", StringComparison.OrdinalIgnoreCase)) start = index;
+                    else if (path.Contains("/encounter_", StringComparison.OrdinalIgnoreCase)) checkpoints.Add(index);
                 }
             }
             foreach (var link in linksOf[graph])
                 if (indexes.TryGetValue(link.Int("from"), out int a) && indexes.TryGetValue(link.Int("to"), out int b)) links.Add((a, b));
             roomNumber++;
         }
+        var anchors = start >= 0 ? checkpoints.Prepend(start).ToList() : checkpoints;
         if (explicitStart is { } fromCell && explicitEnd is { } toCell)
         {
             bool InCell(int i, (int X, int Y) at) => nodes[i].At.X >= at.X && nodes[i].At.X < at.X + 25 * 23
                 && nodes[i].At.Y >= at.Y && nodes[i].At.Y < at.Y + 25 * 23;
-            start = checkpoints.FirstOrDefault(i => InCell(i, fromCell), -1);
-            end = checkpoints.FirstOrDefault(i => InCell(i, toCell), -1);
+            start = anchors.FirstOrDefault(i => InCell(i, fromCell), -1);
+            end = anchors.FirstOrDefault(i => InCell(i, toCell), -1);
         }
         else if (ServerLevels.DelveTerrain(seed) is { } terrain)
         {
             bool InCell(int i, (int X, int Y)? at) => at is { } p && nodes[i].At.X >= p.X && nodes[i].At.X < p.X + 25 * 23
                 && nodes[i].At.Y >= p.Y && nodes[i].At.Y < p.Y + 25 * 23;
-            start = checkpoints.Single(i => InCell(i, DelveTerrain.Anchor(terrain, false)));
-            end = checkpoints.Single(i => InCell(i, DelveTerrain.Anchor(terrain, true)));
+            start = anchors.FirstOrDefault(i => InCell(i, DelveTerrain.Anchor(terrain, false)), -1);
+            end = anchors.FirstOrDefault(i => InCell(i, DelveTerrain.Anchor(terrain, true)), -1);
         }
         else if (start >= 0 && checkpoints.Count > 0) end = checkpoints[^1];
         else if (checkpoints.Count >= 2)

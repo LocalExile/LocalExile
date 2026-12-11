@@ -108,6 +108,7 @@ public sealed partial class DelveModule : IModule
         public readonly List<(uint Id, int X, int Y, uint Value)> AzuriteShards = [];
         public readonly List<uint> ActiveFlares = [];
         public DelveRailRoute? Rail;
+        public bool RailUnavailable;
         /// <summary>What the next Delve chart (S→C 0x240) carries; /delve_chart sets it (one cell at 0, 0 by default).</summary>
         public (uint A, ushort B, List<InstanceDelve.Cell> Cells)? ChartProbe;
     }
@@ -589,10 +590,10 @@ public sealed partial class DelveModule : IModule
     {
         var world = WorldOf(player);
         var state = _states.GetOrCreateValue(player);
-        if (world.AreaHash is not (Hub or InstanceDelve.MineArea) || state.Crawler != 0) return;
+        if (world.AreaHash is not (Hub or InstanceDelve.MineArea) || state.Crawler != 0 || state.RailUnavailable) return;
         var rails = world.AreaHash == InstanceDelve.MineArea ? DelveRailRoute.Load(player.AreaId, PlayerOf(player).Seed) : null;
         state.Rail = rails;
-        if (world.AreaHash == InstanceDelve.MineArea && rails is null) return;
+        if (world.AreaHash == InstanceDelve.MineArea && rails is null) { state.RailUnavailable = true; return; }
         bool savedDestination = world.AreaHash == InstanceDelve.MineArea && PlayerOf(player).Instance.HasState(DestinationFlag(player));
         var (x, y) = world.AreaHash == Hub ? CrawlerAt : rails!.Points[savedDestination ? ^1 : 0];
         const uint id = 0x0d200000;
