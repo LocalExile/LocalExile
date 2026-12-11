@@ -77,7 +77,7 @@ essence upgrading remain separate features.
   [the evidence](../docs/re/annulment-coe.md).
   The four Eldritch Ichors and Embers add tiered Eater/Exarch implicits and have CoE base/tier checks. The Orb of
   Conflict and the Eldritch orbs read the dominant side from the implicit tiers; no separate state is stored.
-  Orb of Intention (memory-influenced maps) remains.
+  Memory Strands on Originator-map drops use estimated odds (`OriginatorStrandDrops`); Petals do not raise them yet.
   Heist socket enchants are not yet honoured by the Ritual omens (Omen of the Jeweller, Omen of Trichromatism) or the
   Vaal Orb's socket reroll.
   See [the Ichor evidence](../docs/re/eldritch-ichor-coe.md)
