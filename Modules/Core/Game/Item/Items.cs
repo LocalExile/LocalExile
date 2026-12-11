@@ -2537,6 +2537,7 @@ public static partial class Game
             CurrencyEffects.EldritchAnnulmentOrb => CurrencyEffects.EldritchAnnulment(target, RollsFor(player), random),
             CurrencyEffects.OrbOfConflict => CurrencyEffects.Conflict(target, RollsFor(player), random),
             CurrencyEffects.OrbOfDominance => OrbOfDominance.Apply(ItemsFor(player), target, random),
+            CurrencyEffects.OrbOfIntention => OrbOfIntention.Apply(ItemsFor(player), target, random),
             CurrencyEffects.OrbOfBinding => ItemsFor(player).ByHash(target.TypeHash) is { } bindingType
                 ? CurrencyEffects.Binding(target, bindingType, RollsFor(player), ItemsFor(player).Requirements(bindingType), random, ItemsFor(player).Mods)
                 : null,
@@ -2759,6 +2760,15 @@ public static partial class Game
             string? refusedAction = type is not null ? ItemsFor(player).CurrencyAction(type) : null;
             if (type?.Id == VaalCorruption.VolatileOrb && target.Item.Rarity != ItemRarity.Unique)
                 await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorTargetNotUnique);
+            else if (type?.Id == CurrencyEffects.OrbOfIntention
+                && OrbOfIntention.Check(ItemsFor(player), target.Item) is var intention and not OrbOfIntention.Refusal.None)
+                await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, intention switch
+                {
+                    OrbOfIntention.Refusal.Mirrored => InstanceItems.ItemErrorItemMirrored,
+                    OrbOfIntention.Refusal.Corrupted => InstanceItems.ItemErrorTargetCorrupted,
+                    OrbOfIntention.Refusal.Maximum => ItemErrorTooManyZanaInfluenceEnchants,
+                    _ => ItemErrorWrongBaseType,
+                });
             else if (type?.Id == CurrencyEffects.OrbOfRemembrance || refusedAction == "apply_zana_influence")
             {
                 if (target.Item.Vestigial)
@@ -2970,6 +2980,8 @@ public static partial class Game
     // ClientStrings row 2426 ItemErrorTargetNotUnique ("Target is not Unique."), row 4560 ItemErrorCannotApplyToVestigialItem.
     const ushort ItemErrorTargetNotUnique = 0x097B;
     const ushort ItemErrorCannotApplyToVestigialItem = 0x11D1;
+    // ClientStrings 7812 ItemErrorTooManyZanaInfluenceEnchants ("Maximum number of Orbs of Intention applied to this Map").
+    const ushort ItemErrorTooManyZanaInfluenceEnchants = 7812 + 1;
 
     // The CurrencyItems.Action values whose client validator (3.29.3c: the one registered for the action, e.g. 0x141f86f70
     // for "reroll", 0x141f893c0 for "reroll_socket_numbers", 0x141f8f310 for the Eldritch orbs) refuses an unidentified

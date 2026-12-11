@@ -75,6 +75,9 @@ public static class CurrencyEffects
     /// <summary>Orb of Dominance: its rules are the Core Game module's (OrbOfDominance, through CurrencyResult).</summary>
     public const string OrbOfDominance = "Metadata/Items/Currency/CurrencyUpgradeInfluenceMod";
 
+    /// <summary>Orb of Intention: its rules are the Core Game module's (OrbOfIntention, through CurrencyResult).</summary>
+    public const string OrbOfIntention = "Metadata/Items/Currency/CurrencyMoreZanaInfluencedItems";
+
     public const string OrbOfBinding = "Metadata/Items/Currency/CurrencyUpgradeToRareAndSetSockets";
 
     // The signature compiled mods call, from before mods.
@@ -448,6 +451,7 @@ public static class CurrencyEffects
             or ArmourersScrap or SacredOrb or BlacksmithsWhetstone or OrbOfChance or VaalOrb or GlassblowersBauble
             or GemcuttersPrism or FacetorsLens or FracturingOrb or CartographersChisel or EldritchChaosOrb or EldritchExaltedOrb
             or EldritchAnnulmentOrb or OrbOfBinding or OrbOfUnmaking or OrbOfRemembrance or OrbOfConflict or OrbOfDominance
+            or OrbOfIntention
             or TaintedChaosOrb or TaintedExaltedOrb or TaintedChromaticOrb or TaintedOrbOfFusing or TaintedJewellersOrb
             or TaintedArmourersScrap or TaintedBlacksmithsWhetstone or TaintedCatalyst or TaintedMythicOrb or TaintedDivineTeardrop
             or LesserEldritchIchor or GreaterEldritchIchor or GrandEldritchIchor or ExceptionalEldritchIchor
