@@ -31,10 +31,14 @@ public static partial class Game
                 && (fullCost is null || current.Item.Charges >= fullCost.MaxCharges));
         if (!CurrentUse()) return false;
         // Mageblood: its magic utility flasks are always on and cannot be used (the client enforces the mod; this is the
-        // server backstop).
+        // server backstop, emitting S→C 0x0263 ItemErrorItemUnusable 0x04b3 on manual presses as retail does).
         if (MagebloodBlocksFlaskUse(player, flask.Item))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): refused, Mageblood's magic utility flasks cannot be used");
+            if (signal is null)
+                await Send(player, InstanceItems.ItemUsed(flask.Item.TypeHash,
+                    PlayerInventories.InventoryId(PlayerInventories.Flask), flask.Id, result: InstanceItems.ItemErrorItemUnusable),
+                    $"0x0263 flask {slot} ({type.Name}) refused: Mageblood (0x04b3)");
             return false;
         }
         // The character's flask stats (passives and gear: increased flask effect, duration and charges used) and the
@@ -48,6 +52,10 @@ public static partial class Game
         if (MagebloodBlocksFlaskUse(player, flask.Item, Get))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): refused, magic utility flasks cannot be used");
+            if (signal is null)
+                await Send(player, InstanceItems.ItemUsed(flask.Item.TypeHash,
+                    PlayerInventories.InventoryId(PlayerInventories.Flask), flask.Id, result: InstanceItems.ItemErrorItemUnusable),
+                    $"0x0263 flask {slot} ({type.Name}) refused: Mageblood (0x04b3)");
             return false;
         }
         if (Get(Stat.DisableUtilityFlasks) != 0)

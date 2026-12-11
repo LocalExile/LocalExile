@@ -475,10 +475,15 @@ static class VendorsFeature
     internal static bool IsQuestItem(Player player, Item item) =>
         item.Components.Contains("Quest") || ItemsFor(player).Stash.IsQuestItem(item.TypeHash);
 
+    static InventoryItem TradeLocked(InventoryItem it) =>
+        it with { Item = it.Item with { HeaderFlags = (ushort)(it.Item.HeaderFlags | Item.TradeLockedHeaderFlag) } };
+
+    sealed record SaleQuoteState(List<uint> Before, List<InventoryItem> Reward, bool Full, bool NoRoom,
+        bool VendorAccepted, bool WasVendorAccepted, bool Current, string? RefusalReply, IReadOnlyList<string> Recipes);
+
     // An item goes into the sell offer (C→S 0xb2, or 0x2a on the offer inventory) from the inventory it is in (the cursor, or
-    // the main inventory on a Ctrl-click); the NPC answers with one Scroll Fragment per offered item in its own offer. As in
-    // the saved item and its inventory cell remain reserved until the sale ends (PlayerInventories.Offer).
-    // The client sees the item only in its offer grid.
+    // the main inventory on a Ctrl-click); the NPC answers with its quote in its own offer. The durable item stays visible and
+    // locked (headerFlags = 0x0001) in its waiting inventory cell until the sale ends (PlayerInventories.Offer), matching retail.
     internal static async Task OfferForSale(Player player, NpcSale sale,
         uint fromInventory, uint itemId, byte x, byte y, bool sendReward = true)
     {
@@ -511,17 +516,33 @@ static class VendorsFeature
             Console.WriteLine($"[gateway] {player.Connection.Remote} sell offer: item {itemId} is not in inventory {fromInventory} (or no cell to wait in)");
             return;
         }
-        // Keep the durable item in its reserved server cell, but show it only in the offer grid.
-        await Send(player, InstanceItems.InventoryChange(fromInventory, items.NextRevision(row), [offered.Id], []),
-            $"0x00bf inventory {fromInventory}: hide offered item {offered.Id}");
+        // Retail sends 0xb8 before the 0xbf inventory updates so the client updates offer acceptance/status ahead of the
+        // grid callbacks (0x140c37e00 -> 0x140c372c0).
+        SaleQuoteState? quote = sendReward ? EvaluateSaleReward(player, sale) : null;
+        if (quote is not null) await SendSaleWindowUpdate(player, sale, quote);
+        // Keep the durable item visible and locked (headerFlags = 0x0001) in its waiting inventory cell.
+        var locked = TradeLocked(offered);
+        if (row == PlayerInventories.Cursor)
+        {
+            await Send(player, InstanceItems.InventoryChange(fromInventory, items.NextRevision(row), [offered.Id], []),
+                $"0x00bf cursor: clear offered item {offered.Id}");
+            uint waitsInv = PlayerInventories.InventoryId(waits);
+            await Send(player, InstanceItems.InventoryChange(waitsInv, items.NextRevision(waits), [], [locked]),
+                $"0x00bf inventory {waitsInv}: lock offered item {offered.Id} at ({locked.X}, {locked.Y})");
+        }
+        else
+        {
+            await Send(player, InstanceItems.InventoryChange(fromInventory, items.NextRevision(row), [offered.Id], [locked]),
+                $"0x00bf inventory {fromInventory}: lock offered item {offered.Id}");
+        }
         if (row == PlayerInventories.Flask) await ReconcileTincturesAfterFlaskBarChange(player);
+        if (quote is not null) await SendSaleRewardItems(player, sale, quote);
         var inOffer = offered with { X = x, Y = y };
         await Send(player, InstanceItems.InventoryChange(sale.Mine, ++sale.MineRevision, [], [inOffer], NpcShops.Manager),
             $"0x00bf sell offer: item {inOffer.Id} at ({x}, {y})");
-        if (sendReward) await SendSaleReward(player, sale);
     }
 
-    // Taking an offered item back restores its original inventory view and removes its offer entry.
+    // Taking an offered item back unlocks its inventory entry in place and removes its offer entry.
     internal static async Task TakeFromSale(Player player, NpcSale sale, uint itemId, bool sendReward = true)
     {
         var items = ItemsOf(player);
@@ -530,15 +551,24 @@ static class VendorsFeature
             Console.WriteLine($"[gateway] {player.Connection.Remote} sell offer item {itemId}: not offered");
             return;
         }
+        SaleQuoteState? quote = sendReward ? EvaluateSaleReward(player, sale) : null;
+        if (quote is not null) await SendSaleWindowUpdate(player, sale, quote);
         await Send(player, InstanceItems.InventoryChange(sale.Mine, ++sale.MineRevision, [itemId], [], NpcShops.Manager),
             $"0x00bf sell offer: remove item {itemId} (back in inventory {PlayerInventories.InventoryId(row)} at ({back.X}, {back.Y}))");
-        await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), [], [back]),
-            $"0x00bf return item {back.Id} to inventory {PlayerInventories.InventoryId(row)}");
-        if (sendReward) await SendSaleReward(player, sale);
+        await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), [back.Id], [back]),
+            $"0x00bf unlock item {back.Id} in inventory {PlayerInventories.InventoryId(row)}");
+        if (quote is not null) await SendSaleRewardItems(player, sale, quote);
     }
 
     // Quote once on each offer change. The same immutable outputs are displayed and paid at acceptance.
     internal static async Task SendSaleReward(Player player, NpcSale sale)
+    {
+        var quote = EvaluateSaleReward(player, sale);
+        await SendSaleWindowUpdate(player, sale, quote);
+        await SendSaleRewardItems(player, sale, quote);
+    }
+
+    static SaleQuoteState EvaluateSaleReward(Player player, NpcSale sale)
     {
         var items = ItemsOf(player);
         var offered = items.Offered().OrderBy(i => i.Id).ToList();
@@ -568,40 +598,59 @@ static class VendorsFeature
             for (int x = cell.X; x < cell.X + shape.Width; x++)
                 for (int y = cell.Y; y < cell.Y + shape.Height; y++) occupied[x, y] = true;
             // Random recipe outputs are hidden until acceptance, matching the native vendor UI behavior since 3.13.
+            // Vendor offer items carry headerFlags = 0x0001 on the wire (retail 3.30 capture).
             var preview = item.Rarity != ItemRarity.Normal ? item with { Identified = false } : item;
-            reward.Add(new(items.NewItemId(), cell.X, cell.Y, preview));
+            reward.Add(TradeLocked(new(items.NewItemId(), cell.X, cell.Y, preview)));
         }
-        if (sale.QuoteError is not null && !full) { reward.Clear(); await player.Commands!.Reply(sale.QuoteError); }
+        string? refusalReply = sale.QuoteError is not null && !full ? sale.QuoteError : null;
+        if (refusalReply is not null) reward.Clear();
         // Retail 3.30 (capture-20261209-215736 part 2): an offer that does not fit the inventory clears 0xb8's 0x10
-        // ("Not enough space to accept this trade", Accept disabled). Same room check as accepting it (CloseSale).
+        // ("Not enough space to accept this trade", Accept disabled) while keeping vendor-accepted 0x08 (0x09 vs 0x19).
         bool noRoom = sale.QuoteError is null && !items.CanExchange(WorstCase(quote.Rewards), ShapeOf);
+        bool vendorAccepted = offered.Count > 0 && sale.QuoteError is null && !full;
         List<uint> before;
         bool current;
+        bool wasVendorAccepted;
         lock (player.Npcs)
         {
             current = player.Sale == sale;
+            wasVendorAccepted = sale.QuotedItems.Count > 0 && sale.Reward.Count > 0;
             before = [.. sale.Reward.Select(r => r.Id)];
             sale.Reward = reward;
             sale.QuotedItems = offered;
             sale.QuotedRewards = quote.Rewards;
         }
-        await Send(player, InstanceItems.InventoryChange(sale.Theirs, ++sale.TheirsRevision, before, reward, NpcShops.Manager),
-            $"0x00bf {sale.Npc.Npc.Name}'s offer: {reward.Count} reward stack(s); {string.Join(", ", quote.Recipes)}");
-        // Retail resends 0xb8 on every offer change; over the cap without 0x10 (Accept disabled) and with the error.
-        if (current) await SendSaleWindow(player, sale, full, noRoom);   // a closed sale's window stays closed
+        return new(before, reward, full, noRoom, vendorAccepted, wasVendorAccepted, current, refusalReply, quote.Recipes);
     }
+
+    static async Task SendSaleWindowUpdate(Player player, NpcSale sale, SaleQuoteState quote)
+    {
+        if (quote.RefusalReply is { } err) await player.Commands!.Reply(err);
+        if (!quote.Current) return;   // a closed sale's window stays closed
+        // Retail clears vendor-accepted (0x11) then re-sets it (0x19) whenever an already-quoted offer changes.
+        if (quote.WasVendorAccepted) await SendSaleWindow(player, sale, quote.Full, quote.NoRoom, vendorAccepted: false);
+        if (quote.VendorAccepted || !quote.WasVendorAccepted)
+            await SendSaleWindow(player, sale, quote.Full, quote.NoRoom, vendorAccepted: quote.VendorAccepted);
+    }
+
+    static Task SendSaleRewardItems(Player player, NpcSale sale, SaleQuoteState quote) =>
+        Send(player, InstanceItems.InventoryChange(sale.Theirs, ++sale.TheirsRevision, quote.Before, quote.Reward, NpcShops.Manager),
+            $"0x00bf {sale.Npc.Npc.Name}'s offer: {quote.Reward.Count} reward stack(s); {string.Join(", ", quote.Recipes)}");
 
     // Placeholders ("A random Scarab / Catalyst / Tattoo") go last as 1x1 stacks: worst-case room before the draw.
     static Item[] WorstCase(IReadOnlyList<Item> rewards) =>
         [.. rewards.Where(i => !VendorRecipes.IsPlaceholder(i)), .. rewards.Where(VendorRecipes.IsPlaceholder)];
 
-    static Task SendSaleWindow(Player player, NpcSale sale, bool full = false, bool noRoom = false)
+    static Task SendSaleWindow(Player player, NpcSale sale, bool full = false, bool noRoom = false,
+        bool vendorAccepted = false, bool playerAccepted = false)
     {
-        int visualsRow = CharacterPlayerStats(player).GetValueOrDefault(Stat.MtxKrampusArmourAlternateTradeWindowVisuals) > 0 ? 1 : 0;
-        byte flags = full || noRoom || sale.QuoteError is not null
-            ? InstanceNpcs.TradeActive : (byte)(InstanceNpcs.TradeActive | InstanceNpcs.TradeHasRoom);
+        int visualsRow = CharacterPlayerStats(player).GetValueOrDefault(Stat.MtxKrampusArmourAlternateTradeWindowVisuals) > 0 ? 1 : -1;
+        byte flags = InstanceNpcs.TradeActive;
+        if (!full && !noRoom && sale.QuoteError is null) flags |= InstanceNpcs.TradeHasRoom;
+        if (vendorAccepted) flags |= InstanceNpcs.TradeOtherAccepted;
+        if (playerAccepted) flags |= InstanceNpcs.TradePlayerAccepted;
         ushort error = full ? InstanceProtocol.BackendErrorId.NotEnoughRoomForItem : (ushort)0;
-        return Send(player, InstanceNpcs.TradeOpen(0, sale.Mine, sale.Theirs, flags, sale.Npc.Npc.Name, sale.Npc.Npc.Row, visualsRow, error),
+        return Send(player, InstanceNpcs.TradeOpen(0, sale.Mine, sale.Theirs, flags, "", sale.Npc.Npc.Row, visualsRow, error),
             $"0x00b8 sell window with {sale.Npc.Npc.Name} (offers {sale.Mine}, {sale.Theirs}, visuals {visualsRow}, flags 0x{flags:x2}, error {error})");
     }
 
@@ -662,6 +711,7 @@ static class VendorsFeature
             if (refused is null)
                 try { paid = VendorSales.Reveal(sale.QuotedRewards, Game.AreaRng(player)); }
                 catch (InvalidOperationException ex) { refused = ex.Message; }
+            var offeredInPlace = refused is null ? items.OfferedInPlace() : [];
             if (refused is null && (added = items.Sell(paid, ShapeOf)) is null)
                 refused = "Not enough room in your inventory for the complete vendor reward.";
             if (refused is not null)
@@ -673,27 +723,60 @@ static class VendorsFeature
             Console.WriteLine($"[gateway] {player.Connection.Remote} sale accepted: {offered.Count} item(s), {paid.Count} reward stack(s): "
                 + string.Join(", ", paid.Select(i => $"{ItemsFor(player).ByHash(i.TypeHash)?.Name ?? $"0x{i.TypeHash:x8}"} x{i.StackSize}")));
             await CheckVendorRecipeAchievements(player, paid);
-            // Offered items were already removed from the client's inventory view.
-            if (added is { Any: true })
+            lock (player.Npcs) if (player.Sale == sale) player.Sale = null;
+            // Retail accept sequence (3.30 capture): 0xb8 both-accepted (0x1d) -> 0xb8 cleared (0x11) -> 0x18 TradeAccepted
+            // -> 0xb9 TradeClose -> 0xc1 RemoveInventory (mine, theirs) -> 0xbf removing locked offered items + adding rewards.
+            await SendSaleWindow(player, sale, vendorAccepted: true, playerAccepted: true);
+            await SendSaleWindow(player, sale, vendorAccepted: false, playerAccepted: false);
+            if (!player.Closed && !player.LeavingArea)
+                await Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
+                    InstanceProtocol.BackendErrorId.TradeAccepted), "0x0018 vendor trade accepted");
+            await Send(player, InstanceNpcs.TradeClose(0, accepted: true), "0x00b9 sell window closed (accepted)");
+            await Send(player, InstanceInventories.RemoveInventory(sale.Mine, NpcShops.Manager),
+                $"0x00c1 remove sell offer {sale.Mine} (manager {NpcShops.Manager})");
+            await Send(player, InstanceInventories.RemoveInventory(sale.Theirs, NpcShops.Manager),
+                $"0x00c1 remove {sale.Npc.Npc.Name}'s offer {sale.Theirs} (manager {NpcShops.Manager})");
+            var mainOfferedIds = offeredInPlace.Where(o => o.Row == PlayerInventories.MainInventory).Select(o => o.Item.Id).ToList();
+            List<uint> removedMain = added is { Any: true } ? [.. mainOfferedIds, .. added.RemovedIds] : mainOfferedIds;
+            IReadOnlyList<InventoryItem> addedMain = added is { Any: true } ? added.AddedItems : [];
+            if (removedMain.Count > 0 || addedMain.Count > 0)
                 await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.MainInventory),
-                    items.NextRevision(PlayerInventories.MainInventory),
-                    added.RemovedIds, added.AddedItems),
-                    $"0x00bf inventory 1: sold items out, {added.Changed.Count} stack(s) grown, {added.Added.Count} new (the NPC's offer)");
+                    items.NextRevision(PlayerInventories.MainInventory), removedMain, addedMain),
+                    $"0x00bf inventory 1: {mainOfferedIds.Count} sold item(s) out, {added?.Changed.Count ?? 0} stack(s) grown, {added?.Added.Count ?? 0} new (the NPC's offer)");
+            bool modelChanged = false;
+            foreach (var group in offeredInPlace.Where(o => o.Row != PlayerInventories.MainInventory).GroupBy(o => o.Row))
+            {
+                uint invId = PlayerInventories.InventoryId(group.Key);
+                await Send(player, InstanceItems.InventoryChange(invId, items.NextRevision(group.Key),
+                    [.. group.Select(o => o.Item.Id)], []),
+                    $"0x00bf inventory {invId}: {group.Count()} sold item(s) out");
+                if (PlayerInventories.ShowsOnModel(group.Key)) modelChanged = true;
+            }
+            if (modelChanged) await SendEquipment(player, items);
         }
-        else if (sale is not null)
+        else
         {
-            // Restore the hidden inventory view before closing the offer.
-            var returned = items.CancelOffers();
-            foreach (var group in returned.GroupBy(i => i.Row))
-                await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(group.Key), items.NextRevision(group.Key),
-                    [], [.. group.Select(i => i.Item)]), $"0x00bf sale cancelled: restore {group.Count()} item(s)");
+            var returned = sale is not null ? items.CancelOffers() : [];
+            lock (player.Npcs) if (player.Sale == sale) player.Sale = null;
+            await Send(player, InstanceNpcs.TradeClose(0, accepted: false), "0x00b9 sell window closed (cancelled)");
+            if (sale is not null)
+            {
+                await Send(player, InstanceInventories.RemoveInventory(sale.Mine, NpcShops.Manager),
+                    $"0x00c1 remove sell offer {sale.Mine} (manager {NpcShops.Manager})");
+                await Send(player, InstanceInventories.RemoveInventory(sale.Theirs, NpcShops.Manager),
+                    $"0x00c1 remove {sale.Npc.Npc.Name}'s offer {sale.Theirs} (manager {NpcShops.Manager})");
+            }
+            if (sale is not null && !player.Closed && !player.LeavingArea)
+            {
+                await Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
+                    InstanceProtocol.BackendErrorId.TradeCancelled), "0x0018 vendor trade cancelled");
+                // Unlock every offered item in place (removing the locked entry first so 0x1421fbc55 does not deduplicate).
+                foreach (var group in returned.GroupBy(i => i.Row))
+                    await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(group.Key), items.NextRevision(group.Key),
+                        [.. group.Select(i => i.Item.Id)], [.. group.Select(i => i.Item)]),
+                        $"0x00bf sale cancelled: unlock {group.Count()} item(s)");
+            }
         }
-        lock (player.Npcs) if (player.Sale == sale) player.Sale = null;
-        await Send(player, InstanceNpcs.TradeClose(0, accepted), $"0x00b9 sell window closed ({(accepted ? "accepted" : "cancelled")})");
-        if (sale is not null && !player.Closed && !player.LeavingArea)
-            await Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
-                accepted ? InstanceProtocol.BackendErrorId.TradeAccepted : InstanceProtocol.BackendErrorId.TradeCancelled),
-                $"0x0018 vendor trade {(accepted ? "accepted" : "cancelled")}");
         // The client is still talking to the NPC (session +0xd7c0 = 2, +0xd7c4 = the NPC, live 2026-10-19) and the player cannot
         // move until 0x84 with object 0 ends the talk (which also plays the NPC's NPCAudios2 farewell, FUN_142150700).
         // Cancel sends 0x85 for it, Accept sends nothing, so end it here.

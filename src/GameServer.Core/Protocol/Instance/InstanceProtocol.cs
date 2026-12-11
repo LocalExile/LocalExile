@@ -729,6 +729,8 @@ public static class InstanceProtocol
     public static class BackendErrorId
     {
         public const ushort NotEnoughRoomForItem = 95;
+        public const ushort EnteredArea = 138;
+        public const ushort FailedToApplyCurrency = 150;
         public const ushort PlayerSlain = 198;
         public const ushort TradeAccepted = 224;
         public const ushort TradeCancelled = 225;
@@ -746,12 +748,16 @@ public static class InstanceProtocol
     /// Wire: <c>u16 BE encodedId</c>, <c>u16 BE npcRow</c> (<c>0xffff</c> = none), <c>u16 LE flags</c> (raw),
     /// <c>u32 BE holdTimeMs</c>, <c>u32 LE chatColour</c> (raw <c>ChatColours.dat</c> row), <c>u8 numArgCount</c>,
     /// <c>u8 strArgCount</c>, <c>numArgCount × (u8 slot, CompactInt value)</c>, <c>strArgCount × WStr</c>.
+    /// <paramref name="flags"/> defaults to <see cref="DirectedMessageFlags"/>: the retail 3.30 capture (2026-12-10) sets
+    /// 0x0002 on every message addressed to the receiving player (EnteredArea, FailedToApplyCurrency, TradeAccepted,
+    /// ChestLocked, ClientStrings notices) and leaves it 0 only on the PlayerSlain announcement (<see cref="DeathMessage"/>).
+    /// Numeric argument slots seen there: 7 = <c>WorldAreas</c> row, 9 = item error (<c>ClientStrings</c> row + 1).
     /// </summary>
     public static byte[] GameMessage(
         GameMessageSource source,
         ushort id,
         ushort npcRow = 0xffff,
-        ushort flags = 0,
+        ushort flags = DirectedMessageFlags,
         uint holdTimeMs = 0,
         uint chatColour = 0,
         IReadOnlyList<(byte Slot, int Value)>? numericArgs = null,
@@ -784,12 +790,39 @@ public static class InstanceProtocol
         return w.ToArray();
     }
 
+    /// <summary>S→C 0x18 <c>flags</c> retail sets on a message addressed to the receiving player.</summary>
+    public const ushort DirectedMessageFlags = 0x0002;
+
+    /// <summary>S→C 0x18 numeric argument slot carrying a <c>WorldAreas</c> row (EnteredArea).</summary>
+    public const byte MessageSlotWorldArea = 7;
+
+    /// <summary>S→C 0x18 numeric argument slot carrying an item error (<c>ClientStrings</c> row + 1, FailedToApplyCurrency).</summary>
+    public const byte MessageSlotItemError = 9;
+
     /// <summary>
     /// S→C 0x18 death announcement (<see cref="BackendErrorId.PlayerSlain"/> = 198, <c>"{0} has been slain."</c>).
-    /// Measured on official 3.29.3 captures.
+    /// Measured on official 3.29.3 captures; flags 0 (retail 3.30 capture: <c>0018 00c6 ffff 0000 ...</c>).
     /// </summary>
     public static byte[] DeathMessage(string characterName) =>
-        GameMessage(GameMessageSource.BackendError, BackendErrorId.PlayerSlain, stringArgs: [characterName]);
+        GameMessage(GameMessageSource.BackendError, BackendErrorId.PlayerSlain, flags: 0, stringArgs: [characterName]);
+
+    /// <summary>
+    /// S→C 0x18 BackendErrors EnteredArea (1-based 138, <c>"You have entered {0}."</c>) with the area's <c>WorldAreas</c>
+    /// row in slot 7. Retail sends it once per instance connection (3.30 capture: 28/28, e.g. <c>0018 008a ffff 0200
+    /// 00000000 00000000 01 00 07 80a7</c> for <c>2_11_endgame_town</c> row 167).
+    /// </summary>
+    public static byte[] EnteredAreaMessage(int worldAreaRow) =>
+        GameMessage(GameMessageSource.BackendError, BackendErrorId.EnteredArea,
+            numericArgs: [(MessageSlotWorldArea, worldAreaRow)]);
+
+    /// <summary>
+    /// S→C 0x18 BackendErrors FailedToApplyCurrency (1-based 150, <c>"Failed to apply item: {0}"</c>) with the item error
+    /// (<c>ClientStrings</c> row + 1) in slot 9. Retail sends it right before the refusing S→C 0x263 carrying the same
+    /// error (3.30 capture: <c>0018 0096 ffff 0200 00000000 00000000 01 00 09 84bd</c>, then 0x263 result <c>0x04bd</c>).
+    /// </summary>
+    public static byte[] FailedToApplyCurrencyMessage(ushort itemError) =>
+        GameMessage(GameMessageSource.BackendError, BackendErrorId.FailedToApplyCurrency,
+            numericArgs: [(MessageSlotItemError, itemError)]);
 
     public const ushort AwardDisplayId = 0x01d5, CraftAwardId = 0x01d6, ClientStringNoticeId = 0x02cc;
 
@@ -876,16 +909,23 @@ public static class InstanceProtocol
     public const ushort FadeMoveId = 0xcb;
 
     /// <summary>S→C 0xcb (class 0x1435e7860, dispatcher case 0x3d, read 0x1421ab370; no object header): u32 object id,
-    /// i32 x, i32 y, f32 seconds, u32, f32, f32 (all big-endian), u8 flags (bit0 fade, bit1 altClear, bit2 → trailing
-    /// u8 clearStyle). The case calls the world's slot +0x350 (0x141659e10), which hands the object, the seconds and
-    /// the cell to 0x14218ba10 and, when the object is the local player and bit0 is set, darkens the screen over
-    /// 0.8 × seconds (0x1410c3720). On expiry (0x141659f70), clearStyle 1 clears over 2.0 s, 2 over 3.0 s, bit1 clears
-    /// over 1.5 s after 2.0 − 0.2 × seconds, else default 0.8 × seconds.</summary>
-    public static byte[] FadeMove(uint objectId, int x, int y, float seconds, bool fade = true, bool altClear = false, byte? clearStyle = null)
+    /// i32 x, i32 y, f32 seconds, f32 rotation (facing angle in radians → +0x18; retail 3.30 capture sends e.g. pi),
+    /// f32 f1 (+0x28), f32 f2 (+0x2c) (all big-endian), u8 flags (bit0 fade, bit1 altClear, bit2 → trailing
+    /// u8 clearStyle). The case calls the world's slot +0x350 (0x141659e10), which hands the object, the seconds,
+    /// the cell, and the facing rotation to 0x14218ba10 and, when the object is the local player and bit0 is set,
+    /// darkens the screen over 0.8 × seconds (0x1410c3720). On expiry (0x141659f70), clearStyle 1 clears over 2.0 s,
+    /// 2 over 3.0 s, bit1 clears over 1.5 s after 2.0 − 0.2 × seconds, else default 0.8 × seconds.</summary>
+    public static byte[] FadeMove(uint objectId, int x, int y, float seconds, bool fade = true, bool altClear = false, byte? clearStyle = null) =>
+        FadeMove(objectId, x, y, seconds, rotation: 0f, fade, altClear, clearStyle);
+
+    /// <summary>Overload specifying facing <paramref name="rotation"/> in radians (+0x18).</summary>
+    public static byte[] FadeMove(uint objectId, int x, int y, float seconds, float rotation, bool fade = true, bool altClear = false, byte? clearStyle = null)
     {
         byte flags = (byte)((fade ? 0x01 : 0) | (altClear ? 0x02 : 0) | (clearStyle.HasValue ? 0x04 : 0));
         var w = new LoginWriter().U16(FadeMoveId).U32(objectId).U32((uint)x).U32((uint)y)
-            .U32(BitConverter.SingleToUInt32Bits(seconds)).U32(0).U32(0).U32(0).U8(flags);
+            .U32(BitConverter.SingleToUInt32Bits(seconds))
+            .U32(BitConverter.SingleToUInt32Bits(rotation))
+            .U32(0).U32(0).U8(flags);
         if (clearStyle is byte style) w.U8(style);
         return w.ToArray();
     }

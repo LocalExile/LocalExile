@@ -112,14 +112,33 @@ public static class BestiaryRecipes
     }
 
     /// <summary>The four beasts the recipe takes from <paramref name="beasts"/> (list order), the first being the one whose
-    /// level sets the result's item level (the panel's top-left slot); null when the list cannot fill it.</summary>
-    public static IReadOnlyList<BestiaryCaptures.Beast>? Pick(Recipe recipe, IReadOnlyList<BestiaryCaptures.Beast> beasts)
+    /// level sets the result's item level (the panel's top-left slot); null when the list cannot fill it. When
+    /// <paramref name="preferredWireIds"/> is provided (from C→S 0x021f manual Blood Altar slot overrides), matching beasts
+    /// from that list are consumed ahead of automatic picks.</summary>
+    public static IReadOnlyList<BestiaryCaptures.Beast>? Pick(Recipe recipe, IReadOnlyList<BestiaryCaptures.Beast> beasts) =>
+        Pick(recipe, beasts, null);
+
+    public static IReadOnlyList<BestiaryCaptures.Beast>? Pick(Recipe recipe, IReadOnlyList<BestiaryCaptures.Beast> beasts,
+        IReadOnlyList<ushort>? preferredWireIds)
     {
+        var preferred = new List<BestiaryCaptures.Beast>();
+        if (preferredWireIds is { Count: > 0 })
+        {
+            var seenWire = new HashSet<ushort>();
+            foreach (ushort wireId in preferredWireIds)
+            {
+                if (!seenWire.Add(wireId)) continue;
+                var match = beasts.FirstOrDefault(b => BestiaryCaptures.WireId(b.Id) == wireId);
+                if (match is not null) preferred.Add(match);
+            }
+        }
         var used = new HashSet<ulong>();
         var picked = new List<BestiaryCaptures.Beast>();
         foreach (var c in recipe.Components.Where(c => c.Named))
         {
-            if (beasts.FirstOrDefault(b => !used.Contains(b.Id) && Meets(c, b)) is not { } beast) return null;
+            var beast = preferred.FirstOrDefault(b => !used.Contains(b.Id) && Meets(c, b))
+                ?? beasts.FirstOrDefault(b => !used.Contains(b.Id) && Meets(c, b));
+            if (beast is null) return null;
             used.Add(beast.Id);
             picked.Add(beast);
         }
@@ -127,11 +146,20 @@ public static class BestiaryRecipes
         foreach (var c in others)
         {
             if (picked.Count >= BeastsPerRecipe) break;
-            if (beasts.Where(b => !used.Contains(b.Id) && Meets(c, b)).OrderBy(b => b.Level).FirstOrDefault() is not { } beast) return null;
+            var beast = preferred.FirstOrDefault(b => !used.Contains(b.Id) && Meets(c, b))
+                ?? beasts.Where(b => !used.Contains(b.Id) && Meets(c, b)).OrderBy(b => b.Level).FirstOrDefault();
+            if (beast is null) return null;
             used.Add(beast.Id);
             picked.Add(beast);
         }
         int fillerRarity = others.FirstOrDefault()?.Rarity ?? 0;
+        // Explicit manual overrides (C→S 0x021f) honor player-picked red or yellow rare beasts; only auto-fill protects red beasts.
+        foreach (var beast in preferred.Where(b => !used.Contains(b.Id) && (int)b.Rarity >= fillerRarity))
+        {
+            if (picked.Count >= BeastsPerRecipe) break;
+            used.Add(beast.Id);
+            picked.Add(beast);
+        }
         foreach (var beast in beasts.Where(b => !used.Contains(b.Id) && !IsRed(b.CapturableRow) && (int)b.Rarity >= fillerRarity)
             .OrderBy(b => b.Level))
         {

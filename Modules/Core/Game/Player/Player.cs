@@ -150,6 +150,11 @@ public static partial class Game
         if (player.Layout.Hash == StashCatalog.MenagerieHub && !player.Character.LeagueQuestFlags.Contains(Quests.League.VisitedMenagerie))
             await SetLeagueQuestFlags(player, [Quests.League.VisitedMenagerie]);
         await Send(player, [], "0x01c1 passive buffs (entering the area)", atGate: () => ForbiddenPassives.PassiveBuffPresentation(player));
+        // "You have entered {0}." (BackendErrors EnteredArea, the area's WorldAreas row in slot 7): retail sends it to the
+        // entering player on every instance connection, town and hideout included (3.30 capture: 28/28 connections).
+        if (ClientTables.TableOrNull("WorldAreas")?.First("Id", player.Layout.Id) is { } areaRow)
+            await Send(player, InstanceProtocol.EnteredAreaMessage(areaRow.Index),
+                $"0x0018 You have entered {player.Layout.Id} (WorldAreas row {areaRow.Index})");
     }
 
     public static async Task StartGracePeriod(Player player)
@@ -2924,17 +2929,34 @@ public static partial class Game
         // The player's inventories (id = row + 1), needed by UI built on entering (flask bar → row 11), with the character's items.
         var items = PlayerInventories.For(string.IsNullOrEmpty(name) ? "Exile" : name, ItemsFor(player));
         if (ItemsFor(player).Error is not null) Console.WriteLine($"[gateway] items: {ItemsFor(player).Error}");
+        (uint Left, uint Top, uint Right, uint Bottom)? mapDeviceBlocked =
+            player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked6thMapDeviceSlot) ? null
+            : player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked5thMapDeviceSlot) ? (2u, 1u, 3u, 2u)
+            : (2u, 0u, 3u, 2u);
         foreach (var row in InstanceInventories.PlayerDefaults)
         {
             var slot = GameEvents.ResolveInventorySlot(player, row);
             var inside = GameEvents.ResolveInventoryItems(player, slot.Row) ?? items.Items(slot.Row);
             uint invId = PlayerInventories.InventoryId(slot.Row);
+            byte flags = slot.Flags;
+            bool removeOnly = slot.Row is 114 or PlayerInventories.AnimatedGuardianEquipment
+                || (slot.Row == PlayerInventories.ExpandedInventory && ExpandedInventoryMode(player) == 2);
+            // Retail sends 0x61 (SingleItem|NotWritable|SkipScans) on inactive weapon-swap rows (14/15) and 0x60 on
+            // AnimatedGuardianEquipment (row 24), plus 0x20 on remove-only inventories (3.30 capture).
+            if (slot.Row is PlayerInventories.Weapon2 or PlayerInventories.Offhand2 or PlayerInventories.AnimatedGuardianEquipment)
+                flags |= InstanceInventories.FlagNotWritable | InstanceInventories.FlagSkipScans;
+            else if (removeOnly)
+                flags |= InstanceInventories.FlagNotWritable;
             messages.Add(($"0x00c0 inventory {invId} row {slot.Row}" + (inside.Count > 0 ? $" items {inside.Count}" : ""),
-                InstanceInventories.AddInventory(invId, slot, items: inside)));
-            if (slot.Row is 114 or PlayerInventories.AnimatedGuardianEquipment
-                || (slot.Row == PlayerInventories.ExpandedInventory && ExpandedInventoryMode(player) == 2))
+                InstanceInventories.AddInventory(invId, slot, items: inside, flags: flags)));
+            if (removeOnly)
                 messages.Add(($"0x00c2 inventory {invId} row {slot.Row} remove-only",
-                    InstanceInventories.InventoryPermissions(invId, notWritable: true, skipScans: false)));
+                    InstanceInventories.InventoryPermissions(invId, notWritable: true, skipScans: slot.Row == PlayerInventories.AnimatedGuardianEquipment)));
+            if (mapDeviceBlocked is var (bl, bt, br, bb)
+                && slot.Row is PlayerInventories.MapDevice or PlayerInventories.MemoryLineMaps
+                && !inside.Any(i => i.X >= bl && i.X < br && i.Y >= bt && i.Y < bb))
+                messages.Add(($"0x00bf inventory {invId} row {slot.Row} blocked rect ({bl},{bt},{br},{bb})",
+                    InstanceItems.InventoryChange(invId, items.NextRevision(slot.Row), [], [], 0, mapDeviceBlocked)));
         }
         messages.AddRange(AtlasPresetMessages(player, "player"));
         if (ExtraPlayerMessages is { } extra)
@@ -3028,7 +3050,8 @@ public static partial class Game
                 if (!PreloadsForPrices(personal.TabType(t), inside, ItemsFor(player)) || !player.Connection.StashTabsSent.Add(t)) continue;
                 player.Connection.StashTabsPreloadedOnly.Add(t);
                 messages.Add(($"0x00c0 stash tab {t} inventory {personal.InventoryOf(t)}: {inside.Count} item(s) (currency for shop prices)",
-                    InstanceInventories.AddInventory(personal.InventoryOf(t), slot, 0, inside)));
+                    InstanceInventories.AddInventory(personal.InventoryOf(t), slot, 0, inside,
+                        flags: (byte)(slot.Flags | InstanceInventories.FlagAccount))));
             }
             // The attributes once more as a stats update. UI built on entering caches them (0x141e869c0 reads the Stats
             // component's getter); live 2026-10-18 the cache held 0 while the getter returned 14/14/32.

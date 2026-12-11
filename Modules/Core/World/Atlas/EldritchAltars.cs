@@ -606,8 +606,8 @@ public static class EldritchAltars
         if (ctx is null) return;
         if (!EldritchInfluence.IsEldritchMonster(ctx, monster.ObjectId, monster.VarietyId)) return;
 
-        // Advance story non-boss step on Eldritch monster kill (once per instance).
-        await EldritchInfluence.OnEldritchMonsterKilled(player, ctx, monster);
+        // Advance story non-boss step and repeatable 28-map witness on first influenced pack engagement.
+        await EldritchInfluence.OnEldritchMonsterKilled(player, ctx, monster, peers);
 
         // Decrement remaining count in this monster's Eldritch pack and roll Altar spawn on pack completion
         // (or periodic kill threshold if monster was not tracked by pack index).
@@ -708,6 +708,8 @@ public static class EldritchAltars
             await global::Game.SendWorldCreate(player, altar.EntityId, createPacket,
                 $"0x02bb replay {ctx.Boss} Eldritch Altar 0x{altar.EntityId:x} (activated={altar.Activated})");
         }
+        if (Volatile.Read(ref ctx.AltarsActivated) > 0 && BuildLiveAreaStatsPacket(player, ctx.PlayerDropSnapshot) is { } areaStatsPacket)
+            await Send(player, areaStatsPacket, $"0x019d AreaStats replay (altars={ctx.AltarsActivated})");
     }
 
     // ---- Handling C→S 0x028e (SelectEldritchAltar) ----
@@ -809,6 +811,7 @@ public static class EldritchAltars
             ApplyCombatStatsToMonsters(player, ctx, bossCombatSnapshot, isBoss: true);
 
         byte[] activatePacket = PrimordialAltarObject.ActivatedUpdate(altar.EntityId, doodads: true);
+        byte[]? areaStatsPacket = BuildLiveAreaStatsPacket(player, ctx.PlayerDropSnapshot);
         var livePeers = InstanceClients(player).Where(p => !p.Closed && !p.LeavingArea && p.Connection.PlayerSent).ToList();
         await global::Game.SendToAreaMembers(livePeers, async peer =>
         {
@@ -824,6 +827,9 @@ public static class EldritchAltars
             if (peer.Closed || peer.LeavingArea || !peer.Connection.PlayerSent) continue;
             try
             {
+                if (areaStatsPacket is not null)
+                    await Send(peer, areaStatsPacket.ToArray(),
+                        $"0x019d AreaStats live update (altar #{ctx.AltarsActivated})");
                 await Send(peer, hudPacket.ToArray(),
                     $"0x02c9 AtlasPrimordialBossInfluenceRules sub-id 0 (altar #{ctx.AltarsActivated})");
                 if (playerStatsChanged)
@@ -879,6 +885,25 @@ public static class EldritchAltars
             return InstanceRulesets.PrimordialAltarHud([], [], [], [], [], []);
         lock (ctx.Gate)
             return BuildHudPacketLocked(ctx);
+    }
+
+    static byte[]? BuildLiveAreaStatsPacket(Player player, IReadOnlyDictionary<uint, int>? playerDropStats)
+    {
+        if (player.Instance is null) return null;
+        var primary = new Dictionary<uint, int>(player.Instance.AreaStats(() => global::Game.AreaLeagueStats(player)));
+        var secondary = new Dictionary<uint, int>(player.Instance.AreaDisplayStats(() => new Dictionary<uint, int>()));
+        if (playerDropStats is { Count: > 0 })
+        {
+            foreach (var (statId, value) in playerDropStats)
+            {
+                if (value == 0) continue;
+                primary[statId] = (int)Math.Clamp((long)primary.GetValueOrDefault(statId) + value, int.MinValue, int.MaxValue);
+                secondary[statId] = (int)Math.Clamp((long)secondary.GetValueOrDefault(statId) + value, int.MinValue, int.MaxValue);
+            }
+        }
+        return InstanceProtocol.AreaStats(
+            [.. primary.OrderBy(kv => kv.Key).Select(kv => (kv.Key, kv.Value))],
+            [.. secondary.OrderBy(kv => kv.Key).Select(kv => (kv.Key, kv.Value))]);
     }
 
     static byte[] BuildHudPacketLocked(EldritchInfluence.InstanceContext ctx) =>
