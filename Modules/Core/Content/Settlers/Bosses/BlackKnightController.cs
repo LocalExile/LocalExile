@@ -407,6 +407,7 @@ public static class BlackKnightController
         try
         {
             if (!arena.PresentedPlayers.Add(player)) return;
+            await SettlersBosses.SendPendingRemovals(player);
             await SettlersBosses.ForViewer(player, async () =>
             {
                 foreach (var node in arena.Deposits)
@@ -1033,6 +1034,7 @@ public static class BlackKnightController
 
     internal static async Task OnPlayerLeaving(Player player)
     {
+        SettlersBosses.PendingRemovals.TryRemove(player, out _);
         if (Arenas.TryGetValue(player.Instance, out var arena))
         {
             await arena.Gate.WaitAsync();

@@ -528,7 +528,25 @@ public static class SettlersBosses
             m.ActionGeneration++;
         }
         player.Instance.World.MonsterOrigins.TryRemove(id, out _);
+        bool shared = ActivePlayers(player).Contains(player);
         await Shared(player, member => SendWorldRemoval(PlayerOf(member), id, null));
+        // While the area is being populated the arriving player is not sent yet, so Shared skips them, but the populated
+        // monster was already created on their client: without this it stayed there (a second, kneeling Black Knight).
+        if (!shared && !player.Closed)
+        {
+            if (!Framed(player)) await SendWorldRemoval(PlayerOf(player), id, null);
+            else PendingRemovals.GetOrAdd(player, _ => []).Add(id);
+        }
+    }
+
+    /// <summary>Removals that could not reach an arriving player yet; the arena sends them once it presents itself.</summary>
+    internal static readonly System.Collections.Concurrent.ConcurrentDictionary<Player, List<uint>> PendingRemovals = new();
+
+    internal static async Task SendPendingRemovals(Player player)
+    {
+        if (!PendingRemovals.TryRemove(player, out var ids)) return;
+        foreach (var id in ids)
+            await SendWorldRemoval(PlayerOf(player), id, null);
     }
 
     internal static async Task EnsureBossBar(Player runner, uint bossId, SpawnedMonster boss)

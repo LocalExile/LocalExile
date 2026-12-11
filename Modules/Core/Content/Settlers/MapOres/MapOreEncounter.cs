@@ -1038,37 +1038,34 @@ public sealed class MapOreEncounter
 
     // ---- 8. Starfall Crater Sub-Area Entrance ----
 
+    // No state.Gate here: ChangeArea raises PlayerLeaving, whose handler (OnPlayerLeaving) takes the gate,
+    // so holding it across the transfer deadlocked the area (lockstep and Tick stalled for good).
     async Task EnterStarfallCrater(Player player, InstanceOres state, OreNodeState node)
     {
-        await state.Gate.WaitAsync();
-        try
+        var area = new MapDevice.MapArea(MapOreTables.StarfallAreaHash16, MapOreTables.StarfallAreaId, "Starfall Crater", 0)
         {
-            var area = new MapDevice.MapArea(MapOreTables.StarfallAreaHash16, MapOreTables.StarfallAreaId, "Starfall Crater", 0)
+            Level = Math.Max(83, state.AreaLevel),
+        };
+        ushort originArea = player.Layout.Hash;
+        ulong originInstance = player.InstanceNumber;
+        string ownerName = CharacterName(player);
+        var run = new MapDevice.Run(ownerName, area, MapMods.None,
+            ReturnTo: new(originArea, originInstance, node.X, node.Y))
+        {
+            Atlas = false,
+        };
+        await ChangeArea(player, new PendingTransfer(area.Hash16, node.SubAreaInstance, node.SubAreaInstance == 0, AtSpawn: true)
+        {
+            TransitionType = InstanceTransfer.TransitionMapPortal,
+            Map = run,
+            Done = response =>
             {
-                Level = Math.Max(83, state.AreaLevel),
-            };
-            ushort originArea = player.Layout.Hash;
-            ulong originInstance = player.InstanceNumber;
-            string ownerName = CharacterName(player);
-            var run = new MapDevice.Run(ownerName, area, MapMods.None,
-                ReturnTo: new(originArea, originInstance, node.X, node.Y))
-            {
-                Atlas = false,
-            };
-            await ChangeArea(player, new PendingTransfer(area.Hash16, node.SubAreaInstance, node.SubAreaInstance == 0, AtSpawn: true)
-            {
-                TransitionType = InstanceTransfer.TransitionMapPortal,
-                Map = run,
-                Done = response =>
-                {
-                    if (!response.Ok) return;
-                    node.SubAreaInstance = response.Instance;
-                    RecordCustomReturnOrigin(area.Hash16, response.Instance,
-                        originArea, originInstance, node.X, node.Y, ownerName, variation: 0);
-                },
-            }, "Starfall Crater entrance");
-        }
-        finally { state.Gate.Release(); }
+                if (!response.Ok) return;
+                node.SubAreaInstance = response.Instance;
+                RecordCustomReturnOrigin(area.Hash16, response.Instance,
+                    originArea, originInstance, node.X, node.Y, ownerName, variation: 0);
+            },
+        }, "Starfall Crater entrance");
     }
 
     // ---- Tick Loop: Waves, Verisium Channel, Amber Tree Defense, Marker Light-Up, Tornadoes ----
