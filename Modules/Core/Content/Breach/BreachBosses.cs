@@ -65,7 +65,10 @@ public sealed class BreachBosses
     /// <summary>Spawns Vruun, Marshal of Xesht (<c>Metadata/Monsters/Breach/WildBreachBoss</c>) at <paramref name="at"/>.
     /// <paramref name="bells"/>: his three opening Flesh Bells (<see cref="BreachTables.BellDelays"/>), captured only for the
     /// stabilise Vruun; the chest and Fortress ones keep the plain bell-or-hand mechanic.</summary>
-    public static async Task<uint> SpawnWildBoss(Player runner, (int X, int Y) at, byte level, BreachAtlas atlas, Random rng, bool bells = false)
+    public static Task<uint> SpawnWildBoss(Player runner, (int X, int Y) at, byte level, BreachAtlas atlas, Random rng) =>
+        SpawnWildBoss(runner, at, level, atlas, rng, bells: false);
+
+    public static async Task<uint> SpawnWildBoss(Player runner, (int X, int Y) at, byte level, BreachAtlas atlas, Random rng, bool bells)
     {
         if (runner.Instance is not { } instance) return 0;
         if (Monsters.Find(WildBossId) is not { Supported: true } variety)

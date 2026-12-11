@@ -174,6 +174,14 @@ public static class BreachTables
     public const int LootPerTurn = 36;
     public const double LootRadius = 16, LootTurnStep = 6;
 
+    /// <summary>The walk widens for at most this many turns (40 cells out), then stays on that circle: the captures'
+    /// 42-133 items reach the fourth turn at most, and a juiced Breach's hundreds of stacks must not land off screen
+    /// or across walls. ESTIMATED.</summary>
+    public const int LootMaxTurns = 4;
+
+    /// <summary>How far out the <paramref name="i"/>-th held item falls.</summary>
+    public static double LootWalkRadius(int i) => LootRadius + LootTurnStep * Math.Min(i / LootPerTurn, LootMaxTurns);
+
     /// <summary>When Vruun's three Flesh Bells come, in seconds after him: 0.85, 1.19, 1.58 [capture] (153705, one Breach;
     /// 204414's four came 0.85-5.95 s after him, 0.27-0.35 s apart, so what starts them is not known).</summary>
     public static readonly double[] BellDelays = [0.85, 1.19, 1.58];

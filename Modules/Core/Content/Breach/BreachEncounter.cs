@@ -271,7 +271,10 @@ public sealed class BreachEncounter
         {
             var restored = JsonSerializer.Deserialize<Encounter>(text, serialization) ?? new();
             foreach (var b in restored.Breaches)
+            {
                 foreach (uint id in b.Monsters) restored.AllMonsterIds.Add(id);
+                FromMainSave(b);
+            }
             return restored;
         });
     }
@@ -289,6 +292,14 @@ public sealed class BreachEncounter
 
     void Save(InstanceState instance, Encounter encounter) =>
         instance.ContentState[StateKey] = JsonSerializer.Serialize(encounter, serialization);
+
+    /// <summary>A close saved by main carries main's ramp Ease (1e6 s for a tiny step), which would hold the shrink for
+    /// days: such a Breach gets the won close (100 over 5 s) from its saved start.</summary>
+    internal static void FromMainSave(Breach b)
+    {
+        if (!b.Gone && b.State >= ClosingEnraged && b.Line != Closing && !(b.Ease > 0 && b.Ease <= CloseFrom(CloseRadius).Seconds))
+            (b.Shown, b.Ease) = CloseFrom(CloseRadius);
+    }
 
     static BreachAtlas AtlasOf(Player player, Encounter encounter) => encounter.Atlas ??= BreachAtlas.From(player);
 
@@ -637,12 +648,15 @@ public sealed class BreachEncounter
         while (breach.Fallen < falling.Count && now >= breach.FallAt + breach.Fallen * gap)
         {
             int i = breach.Fallen++;
-            double angle = i * Math.Tau / LootPerTurn, radius = LootRadius + LootTurnStep * (i / LootPerTurn);
+            double angle = i * Math.Tau / LootPerTurn, radius = LootWalkRadius(i);
             // Near never returns the cell itself (it searches rings 6-20): resolve once, keeping a walkable walk point.
             var spot = player.Layout.Validated(((int)Math.Round(at.X + Math.Cos(angle) * radius), (int)Math.Round(at.Y + Math.Sin(angle) * radius)));
             await DropGroundItem(player, spot, falling[i].Item, "Unstable Breach monster loot", resolved: true);
         }
         if (breach.Fallen < falling.Count) return false;
+        // Loot held while the last drops were awaited joins the walk next tick.
+        lock (breach.HeldLoot)
+            if (breach.HeldLoot.Count > 0) return false;
         if (falling.Count > 0) Console.WriteLine($"[breach] Breach {breach.Index}: {falling.Count} held item(s) fell around the player ({at.X}, {at.Y})");
         breach.Falling = null;
         return true;
@@ -769,8 +783,9 @@ public sealed class BreachEncounter
                     await CheckStabiliserProximity(runner, members, breach, atlas);
                     await SpawnWave(runner, encounter, breach, atlas, now);
                     float max = atlas.EffectiveMaxRadius;
-                    // A save from before the kill bar was a radius: start it where a touch would.
-                    if (breach.KillRadius <= 0) breach.KillRadius = KillStart * max;
+                    // A save from before the kill bar was a radius: give it a touch's head start over the timer, so it
+                    // does not collapse on its first tick (main's score is not convertible).
+                    if (breach.KillRadius <= 0) breach.KillRadius = (TimerRadius(Clock(breach, atlas, now)) + KillStart) * max;
                     // Two bars (3.30 capture): the kill bar (the ring's target) moves only with the kills; the timer (the
                     // ground the client draws) runs on its own up to it. A full kill bar stabilises the Breach once the
                     // timer has run up to it; the timer catching the kill bar first collapses it.
@@ -786,10 +801,11 @@ public sealed class BreachEncounter
                         // once; he rises when its rares are dead.
                         if (RollsBoss(runner, breach, atlas))
                         {
-                            await DrawIn(runner, members, breach, atlas);
-                            await SpawnEnrageReinforcements(runner, encounter, breach, atlas);
+                            // Committed first: a failed send or spawn below must not win the Breach without Vruun.
                             breach.BossSpawned = true;
                             breach.BossDue = true;
+                            await DrawIn(runner, members, breach, atlas);
+                            await SpawnEnrageReinforcements(runner, encounter, breach, atlas);
                         }
                         changed = true;
                         break;
