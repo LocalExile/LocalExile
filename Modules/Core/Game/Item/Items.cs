@@ -2801,6 +2801,17 @@ public static partial class Game
                 else if (target.Item.Rarity != ItemRarity.Normal)
                     await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorTargetNotNormal);
             }
+            else if (type?.Id == CurrencyEffects.OrbOfUnravelling || refusedAction == "consume_zana_influence_upgrade_mods")
+            {
+                if (target.Item.Vestigial)
+                    await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorCannotApplyToVestigialItem);
+                else if (target.Item.Mirrored)
+                    await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, InstanceItems.ItemErrorItemMirrored);
+                else if (target.Item.Corrupted || ItemModStats.IsLockedByCorruption(target.Item, ItemsFor(player).Mods))
+                    await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, InstanceItems.ItemErrorTargetCorrupted);
+                else if (target.Item.MemoryStrands == 0)
+                    await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, ItemErrorNoMemoryStrands);
+            }
             else if (type?.Id is CurrencyEffects.OrbOfAugmentation or CurrencyEffects.FoulbornOrbOfAugmentation
                 or CurrencyEffects.ExaltedOrb or CurrencyEffects.FoulbornExaltedOrb
                 or CurrencyEffects.RegalOrb or CurrencyEffects.FoulbornRegalOrb
@@ -2850,7 +2861,7 @@ public static partial class Game
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {type!.Name} ({used.Id}) on item {target.Id}: " + (type.Id == CurrencyEffects.SacredOrb ? $"defence base roll {target.Item.DefenceBaseRoll} -> {identified.Item.DefenceBaseRoll}"
             : type.Id == CurrencyEffects.OrbOfRemembrance ? $"memory strands {target.Item.MemoryStrands} -> {identified.Item.MemoryStrands}"
             : isEssence || type.Id is Wisdom or FlaskEnchantments.Enkindling or FlaskEnchantments.Instilling or CurrencyEffects.OrbOfAlchemy or CurrencyEffects.ChaosOrb or CurrencyEffects.DivineOrb or CurrencyEffects.BlessedOrb or CurrencyEffects.OrbOfScouring or CurrencyEffects.OrbOfTransmutation or CurrencyEffects.OrbOfAlteration or CurrencyEffects.OrbOfAugmentation or CurrencyEffects.RegalOrb or CurrencyEffects.ExaltedOrb or CurrencyEffects.OrbOfAnnulment or CurrencyEffects.AncientOrb or CurrencyEffects.ArmourersScrap or CurrencyEffects.BlacksmithsWhetstone or CurrencyEffects.OrbOfChance or CurrencyEffects.VaalOrb or VaalCorruption.AltarCorrupt or VaalCorruption.TempleCorrupt or VaalCorruption.TempleGemCorrupt or VaalCorruption.DjinnOrb or VaalCorruption.VolatileOrb or CurrencyEffects.GlassblowersBauble or CurrencyEffects.GemcuttersPrism or CurrencyEffects.FracturingOrb or CurrencyEffects.LesserEldritchIchor or CurrencyEffects.GreaterEldritchIchor or CurrencyEffects.GrandEldritchIchor or CurrencyEffects.ExceptionalEldritchIchor or CurrencyEffects.LesserEldritchEmber or CurrencyEffects.GreaterEldritchEmber or CurrencyEffects.GrandEldritchEmber or CurrencyEffects.ExceptionalEldritchEmber
-                || InfluencedItems.ExaltedOrbs.ContainsKey(type.Id)
+                || InfluencedItems.ExaltedOrbs.ContainsKey(type.Id) || type.Id == CurrencyEffects.OrbOfUnravelling
             ? string.Join("; ", identified.Item.Mods.Select(ItemsFor(player).Mods.Describe))
             : $"sockets {string.Join(" ", identified.Item.Sockets.Select(k => k.Colour))}; link groups {string.Join(",", identified.Item.Links ?? [])}")
             + (type.Id != CurrencyEffects.OrbOfRemembrance && target.Item.MemoryStrands != identified.Item.MemoryStrands
@@ -2994,8 +3005,10 @@ public static partial class Game
     // ClientStrings row 2426 ItemErrorTargetNotUnique ("Target is not Unique."), row 4560 ItemErrorCannotApplyToVestigialItem.
     const ushort ItemErrorTargetNotUnique = 0x097B;
     const ushort ItemErrorCannotApplyToVestigialItem = 0x11D1;
-    // ClientStrings 7812 ItemErrorTooManyZanaInfluenceEnchants ("Maximum number of Orbs of Intention applied to this Map").
-    const ushort ItemErrorTooManyZanaInfluenceEnchants = 7812 + 1;
+    // ClientStrings row 7811 ItemErrorNoZanaInfluence ("Item does not have any Memory Strands"), row 7812
+    // ItemErrorTooManyZanaInfluenceEnchants ("Maximum number of Orbs of Intention applied to this Map").
+    const ushort ItemErrorNoMemoryStrands = 0x1E84;
+    const ushort ItemErrorTooManyZanaInfluenceEnchants = 0x1E85;
 
     // The CurrencyItems.Action values whose client validator (3.29.3c: the one registered for the action, e.g. 0x141f86f70
     // for "reroll", 0x141f893c0 for "reroll_socket_numbers", 0x141f8f310 for the Eldritch orbs) refuses an unidentified

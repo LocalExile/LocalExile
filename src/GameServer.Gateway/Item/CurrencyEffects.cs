@@ -44,6 +44,10 @@ public static class CurrencyEffects
     /// (10–100) on a normal equipment item.</summary>
     public const string OrbOfRemembrance = "Metadata/Items/Currency/CurrencyAddZanaInfluence";
 
+    /// <summary>Orb of Unravelling (CurrencyItems Action consume_zana_influence_upgrade_mods): consumes all Memory Strands
+    /// on an item to try to upgrade its explicit mods (<see cref="ItemRolls.Unravel"/>).</summary>
+    public const string OrbOfUnravelling = "Metadata/Items/Currency/CurrencyRemoveZanaInfluence";
+
     /// <summary>Eldritch Chaos Orb, the documented LocalExile rule: a Chaos Orb (all unprotected explicit affixes
     /// rerolled, new tiers and values) on a rare item that carries an Eldritch implicit; the implicit stays. Only the
     /// dominant influence's side is rerolled (Exarch: prefixes, Eater: suffixes; the CurrencyItems text); equal tiers or
@@ -409,7 +413,8 @@ public static class CurrencyEffects
                 or "upgrade_magic_to_rare" or "reroll_socket_colours" or "reroll_socket_links" or "reroll_socket_numbers"
                 or "reroll_mod_values" or "reroll_implicit_mod" or "reroll_variable_defences"
                 or "remove_random_mod" or "fracture_random_mod" or "add_flask_seal" or "add_flask_injector"
-                or "conflict_orb" or "apply_zana_influence" or "reroll_rare_eldritch" or "add_mod_to_rare_eldritch"
+                or "conflict_orb" or "apply_zana_influence" or "consume_zana_influence_upgrade_mods"
+                or "reroll_rare_eldritch" or "add_mod_to_rare_eldritch"
                 or "remove_random_mod_eldritch"
                 or "delve_currency_reroll" or "delve_currency_upgrade"
                 or "mutated_add_mod_to_magic" or "mutated_upgrade_magic_to_rare" or "mutated_add_mod_to_rare");
@@ -509,6 +514,7 @@ public static class CurrencyEffects
             "remove_random_mod" => Annulment(target, rolls, random),
             "conflict_orb" => Conflict(target, rolls, random),
             "apply_zana_influence" => targetType is not null ? Remembrance(target, targetType, random) : null,
+            "consume_zana_influence_upgrade_mods" => rolls.Unravel(target, random),
             "reroll_rare_eldritch" => EldritchChaos(target, rolls, random),
             "add_mod_to_rare_eldritch" => EldritchExalted(target, rolls, random),
             "remove_random_mod_eldritch" => EldritchAnnulment(target, rolls, random),
