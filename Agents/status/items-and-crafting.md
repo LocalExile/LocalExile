@@ -253,8 +253,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   runic monsters and chests (verified live 2026-12-11; the monster mod with a dev-added Empowered Elements, which no
   3.29 content grants). Docs: [13](../docs/protocol/13-items.md), "Fracturing Orb",
   [the game rules](../docs/re/fracturing-mirror-mechanics.md).
-- Mirror of Kalandra copies non-unique equipment, flasks and T1–16 maps, from non-public stash tabs and onto stash
-  tabs too. The copy keeps socket colours and links; gems stay in the original. Docs: [13](../docs/protocol/13-items.md).
+- Mirror of Kalandra (live 2026-12-11) copies non-unique equipment, flasks and T1–16 maps, from non-public stash tabs
+  and onto stash tabs too. The copy keeps socket colours and links; gems stay in the original.
+  Docs: [13](../docs/protocol/13-items.md).
 - Reflecting Mist (live 2026-12-09) turns a plain rare ring or amulet into two mirrored copies: explicit mods scaled
   by one 130–160% roll, each mod positive on one copy and negative (or its Inverted row) on the other, mostly an even
   split. Refusals follow the client's checks (veiled, influenced, synthesised, corrupted, mirrored, socketed, not
