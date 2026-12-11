@@ -848,9 +848,10 @@ public sealed class ItemRolls
         }
         // A required-tag reforge must use the roll restrictions present before it removes the old explicits.
         var generation = requiredTag is not null ? rules : new MetacraftRules(item with { Mods = kept }, catalog.Mods);
-        var pool = ItemPool(t, item, Math.Min(item.ItemLevel, maxModLevel ?? item.ItemLevel))
+        IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool = ItemPool(t, item, Math.Min(item.ItemLevel, maxModLevel ?? item.ItemLevel))
             .Where(p => (!(respectMetamods || requiredTag is not null) || generation.Allows(p.Mod))
                 && (allow is null || allow(p.Mod))).ToList();
+        pool = RateTiers(pool);
         var chosen = new List<ModCatalog.Mod>(count + 2);
         var usedHashes = new HashSet<uint>();
         var usedFamilies = new HashSet<int>();
@@ -969,8 +970,7 @@ public sealed class ItemRolls
         {
             if (mods[i].Section != ModSection.Explicit || fractured.Contains(i)
                 || catalog.Mods.ByHash(mods[i].Hash) is not { Families.Count: > 0 } current) continue;
-            var family = available.Where(affix => affix.GenerationType == current.GenerationType && affix.ModType == current.ModType
-                && affix.Families.SequenceEqual(current.Families)).OrderBy(affix => affix.Level).ThenBy(affix => affix.Row).ToArray();
+            var family = TierFamily(available, current);
             int at = Array.FindIndex(family, mod => mod.Hash == current.Hash);
             if (at < 0 || family.Length < 2) continue;
             eligible = true;
@@ -1160,6 +1160,50 @@ public sealed class ItemRolls
             !have.Any(h => h.Families.Intersect(p.Mod.Families).Any()) && (requiredTag is null || p.Mod.Tags.Contains(requiredTag)))];
     }
 
+    /// <summary>The tiers of <paramref name="mod"/>'s affix among <paramref name="available"/>, lowest first: the
+    /// mods of its side with its ModType and families (one family's tiers, as Mods.dat orders them by Level).</summary>
+    static ModCatalog.Mod[] TierFamily(IEnumerable<ModCatalog.Mod> available, ModCatalog.Mod mod) =>
+        [.. available.Where(affix => SameTierFamily(affix, mod)).OrderBy(affix => affix.Level).ThenBy(affix => affix.Row)];
+
+    static bool SameTierFamily(ModCatalog.Mod a, ModCatalog.Mod b) =>
+        a.GenerationType == b.GenerationType && a.ModType == b.ModType && a.Families.SequenceEqual(b.Families);
+
+    /// <summary>Memory Strands of the item a currency is crafting, set by <see cref="WithMemoryStrands{T}"/> for the
+    /// rolls of that one craft (0 outside one).</summary>
+    [ThreadStatic] static int t_memoryStrands;
+
+    /// <summary>Runs <paramref name="craft"/> with the modifier tier rating of an item with <paramref name="strands"/>
+    /// Memory Strands: every random explicit it adds rolls from <see cref="RateTiers"/>.</summary>
+    public static T WithMemoryStrands<T>(int strands, Func<T> craft)
+    {
+        int outer = t_memoryStrands;
+        t_memoryStrands = strands;
+        try { return craft(); }
+        finally { t_memoryStrands = outer; }
+    }
+
+    /// <summary>Memory Strands' modifier tier rating, 3.29 (poewiki Memory strand, measured by /u/Macookta): with
+    /// s &gt; 0 strands each affix keeps only its top <c>floor(100 / (2.5s + 147.5) × (tiers − 1)) + 1</c> tiers of
+    /// those its item level allows, and the dropped lower tiers leave the pool with their weight, so affixes with many
+    /// low tiers get rarer. The pool unchanged without strands.</summary>
+    IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> RateTiers(IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool) =>
+        t_memoryStrands <= 0 ? pool : RateTiers(pool, t_memoryStrands);
+
+    static List<(ModCatalog.Mod Mod, int Weight)> RateTiers(IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool, int strands)
+    {
+        double share = 100.0 / (2.5 * strands + 147.5);
+        var kept = new HashSet<uint>();
+        var families = pool.Select(p => p.Mod).DistinctBy(m => m.Hash)
+            .GroupBy(m => (m.GenerationType, m.ModType, Families: string.Join(',', m.Families)));
+        foreach (var family in families)
+        {
+            var tiers = family.OrderByDescending(m => m.Level).ThenByDescending(m => m.Row).ToArray();
+            int top = (int)Math.Floor(share * (tiers.Length - 1)) + 1;
+            for (int i = 0; i < top; i++) kept.Add(tiers[i].Hash);
+        }
+        return [.. pool.Where(p => kept.Contains(p.Mod.Hash))];
+    }
+
     /// <summary>The Foulborn orbs' "higher level modifiers being more likely" (their CurrencyItems text): each eligible
     /// affix weighs <c>weight × (1 + Mods.Level / 20)</c>, the rule Deepwater's vat used, so low tiers can still roll.</summary>
     static IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> FavorHigherTiers(IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool) =>
@@ -1172,6 +1216,7 @@ public sealed class ItemRolls
         if (spawnTag is not null)
             allowed = [.. allowed.Where(p => p.Mod.SpawnWeights.Any(w => w.Tag == spawnTag && w.Weight > 0))];
         if (allowed.Count == 0) return null;
+        allowed = RateTiers(allowed);
         if (favorHigherTiers) allowed = FavorHigherTiers(allowed);
         return AddExplicit(item, Pick(allowed, rng), rng);
     }
