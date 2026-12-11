@@ -513,10 +513,6 @@ public sealed class ItemCatalog
         /// Vaal also admits anything with a Map or MapKey component.</summary>
         public bool CanBeCorrupted { get; init; }
 
-        /// <summary>ItemClasses CanUpgradeRarity (native +0x70, 25 equipment classes including weapons, armour,
-        /// jewellery, quivers, shields and fishing rods): the Orb of Remembrance equipment-class check (0x141f8ffb0).</summary>
-        public bool CanUpgradeRarity { get; init; }
-
         /// <summary>Referenced by DelveCraftingModifiers with a display name: socketable in Delve resonators.</summary>
         public bool IsFossil { get; init; }
 
@@ -1240,7 +1236,6 @@ public sealed class ItemCatalog
         var veilableClasses = new List<bool>();
         var mirrorableClasses = new List<bool>();
         var corruptibleClasses = new List<bool>();
-        var upgradeableClasses = new List<bool>();
         if (ClientTables.Has("ItemClasses"))
         {
             var itemClassesTable = ClientTables.Table("ItemClasses");
@@ -1259,8 +1254,6 @@ public sealed class ItemCatalog
                 r.BoolOrNull("__col21") == true)];
             corruptibleClasses = [.. itemClassesTable.Select(r =>
                 r.BoolOrNull("CanBeCorrupted") == true)];
-            upgradeableClasses = [.. itemClassesTable.Select(r =>
-                r.BoolOrNull("CanUpgradeRarity") == true)];
         }
         List<string> tagIds = [];
         if (ClientTables.Has("Tags"))
@@ -1360,8 +1353,6 @@ public sealed class ItemCatalog
                         mc >= 0 && mc < mirrorableClasses.Count && mirrorableClasses[mc],
                     CanBeCorrupted = r.IntOrNull("ItemClassesKey") is int cc &&
                         cc >= 0 && cc < corruptibleClasses.Count && corruptibleClasses[cc],
-                    CanUpgradeRarity = r.IntOrNull("ItemClassesKey") is int ur &&
-                        ur >= 0 && ur < upgradeableClasses.Count && upgradeableClasses[ur],
                     IsFossil = name.Length > 0 && fossilRows.Contains(rows.Count),
                     FragmentBaseItemTypesRow = r.IntOrNull("FragmentBaseItemTypesKey"),
                 });

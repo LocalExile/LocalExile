@@ -2539,9 +2539,6 @@ public static partial class Game
             CurrencyEffects.OrbOfBinding => ItemsFor(player).ByHash(target.TypeHash) is { } bindingType
                 ? CurrencyEffects.Binding(target, bindingType, RollsFor(player), ItemsFor(player).Requirements(bindingType), random, ItemsFor(player).Mods)
                 : null,
-            CurrencyEffects.OrbOfRemembrance => ItemsFor(player).ByHash(target.TypeHash) is { } remembranceType
-                ? CurrencyEffects.Remembrance(target, remembranceType, random)
-                : null,
             _ when type is not null && InfluencedItems.ExaltedOrbs.TryGetValue(type.Id, out var exaltInfluence) =>
                 InfluencedItems.Exalt(ItemsFor(player), RollsFor(player), target, exaltInfluence, random),
             _ when CurrencyEffects.TaintedIds.Contains(type!.Id) => ItemsFor(player).ByHash(target.TypeHash) is { } taintedType
@@ -2760,11 +2757,21 @@ public static partial class Game
                 await SendItemError(player, ItemErrorTargetNotUnique);
             else if (type?.Id == CurrencyEffects.OrbOfRemembrance || refusedAction == "apply_zana_influence")
             {
-                if (ItemsFor(player).ByHash(target.Item.TypeHash) is not { } remType
-                    || !(remType.CanUpgradeRarity || remType.Components.Contains("Weapon") || remType.Components.Contains("Armour")
+                if (target.Item.Vestigial)
+                    await SendItemError(player, ItemErrorCannotApplyToVestigialItem);
+                else if (target.Item.Mirrored)
+                    await SendItemError(player, InstanceItems.ItemErrorItemMirrored);
+                else if (target.Item.Corrupted || ItemModStats.IsLockedByCorruption(target.Item, ItemsFor(player).Mods))
+                    await SendItemError(player, InstanceItems.ItemErrorTargetCorrupted);
+                else if (!target.Item.Identified)
+                    await SendItemError(player, ItemErrorTargetNotIdentified);
+                else if (ItemsFor(player).ByHash(target.Item.TypeHash) is not { } remType
+                    || !(remType.Components.Contains("Weapon") || remType.Components.Contains("Armour")
                         || remType.Class is "Amulet" or "Ring" or "Belt" or "Quiver")
                     || !target.Item.Components.Contains("Mods"))
                     await SendItemError(player, ItemErrorWrongBaseType);
+                else if (remType.Unmodifiable)
+                    await SendItemError(player, ItemErrorTargetUnmodifiable);
                 else if (target.Item.Rarity != ItemRarity.Normal)
                     await SendItemError(player, ItemErrorTargetNotNormal);
             }
@@ -2895,6 +2902,10 @@ public static partial class Game
     static ushort? AffixCurrencyRefusalError(Player player, Item target, string? currencyId, string? action)
     {
         var catalog = ItemsFor(player);
+        if (target.Vestigial) return ItemErrorCannotApplyToVestigialItem;
+        if (target.Mirrored) return InstanceItems.ItemErrorItemMirrored;
+        if (ItemModStats.IsLockedByCorruption(target, catalog.Mods)) return InstanceItems.ItemErrorTargetCorrupted;
+        if (!target.Identified) return ItemErrorTargetNotIdentified;
         var baseType = catalog.ByHash(target.TypeHash);
         if (baseType is null || !baseType.Supported || !target.Components.Contains("Mods") || !baseType.Components.Contains("Mods"))
             return ItemErrorWrongBaseType;

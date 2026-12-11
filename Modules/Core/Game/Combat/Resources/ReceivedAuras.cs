@@ -203,7 +203,7 @@ public static partial class Game
                 if (a.Aura.BuffRow != 0 && SharedAuraReaches(player, p.Id, a.Aura.SkillId, id))
                     icons.Add((a.Aura.BuffRow, p.Id, a.Aura.SkillId));
         var values = AllyAuraValues(player, id, body, linkedOnly, linked: false, ownEffect: 0, out var at, out double auraTime);
-        uint? actionFloorSource = AllyActionSpeedFloorSourceLocked(player, golem: null, at, auraTime);
+        uint? actionFloorSource = AllyActionSpeedFloorSourceLocked(player, golem: null, at, auraTime, excludeEntityId: id);
         if (actionFloorSource is uint floorSource)
         {
             values[Stat.ActionSpeedCannotBeReducedBelowBase] = 1;

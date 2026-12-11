@@ -56,10 +56,7 @@ static class BrutusHookPolish
     static void OnAction(Player player, uint monsterId, SpawnedMonster monster, int effect,
         MonsterKitHooks.ActionLifecyclePhase phase, double now)
     {
-        if (phase != MonsterKitHooks.ActionLifecyclePhase.Started || !IsBrutus(monster)) return;
-        if (effect is HookEffect or BossKits.BrutusMultiSlamEffect or BossKits.BrutusGroundSlamEffect)
-            StopMovingForStationaryAttack(player, monsterId, monster, effect, now);
-        if (effect != HookEffect) return;
+        if (phase != MonsterKitHooks.ActionLifecyclePhase.Started || !IsBrutus(monster) || effect != HookEffect) return;
         if (monster.Kit.FirstOrDefault(k => k.Effect == HookEffect) is not { } entry) return;
         double factor = MonsterActionFactor(monster, now);
         if (factor <= 0) return;
@@ -80,32 +77,6 @@ static class BrutusHookPolish
             if (!StillCasting(player, monsterId, monster, cast) || InGracePeriod(player)) return;
             await LandHook(player, monsterId, monster, MonsterFrenzyAttackDamage(monster, entry.Attack), cast);
         });
-    }
-
-    static void StopMovingForStationaryAttack(Player player, uint monsterId, SpawnedMonster monster, int effect, double now)
-    {
-        var at = monster.Walk.Position(now);
-        bool wasMoving = monster.Walk.Moving(now) || monster.Walk.Destination != at || monster.ClientActionWalkStop is not null;
-        monster.Walk.Cancel(now);
-        monster.Walk.Teleport(at.X, at.Y, now);
-        monster.ClientActionWalkStop = null;
-        if (!wasMoving) return;
-        int action = monster.ActionGeneration;
-        _ = SendStopWalkAsync(player, monsterId, monster, action, at, effect);
-    }
-
-    static async Task SendStopWalkAsync(Player player, uint monsterId, SpawnedMonster monster, int action, (int X, int Y) at, int effect)
-    {
-        try
-        {
-            await SendWorldRecord(player, monsterId, InstanceProtocol.Teleport(monsterId, at.X, at.Y),
-                $"0x01b7 Brutus 0x{monsterId:x} stops moving for effect {effect}",
-                still: () => MonsterActionCurrent(player, monsterId, monster, action));
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"[gateway] Brutus stop-walk send failed: {ServerLog.Describe(ex)}");
-        }
     }
 
     static async Task LandHook(Player player, uint monsterId, SpawnedMonster monster, MonsterAttack attack, Cast cast)

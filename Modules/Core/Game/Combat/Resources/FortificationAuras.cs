@@ -142,13 +142,20 @@ public static partial class Game
         return grants;
     }
 
+    static ActiveCompanion? LiveCompanionWithGarbLocked(Player player) =>
+        player.Companion is { ActionSpeedFloorAura: true } c && !c.Monster.Dead && c.Monster.Life > 0 ? c : null;
+
     public static ActionSpeedFloorShare? OwnActionSpeedFloorShareLocked(Player player, double now)
     {
         if (player.PlayerLife == 0 || InTown(player)) return null;
         bool own = OwnEquippedGarbActionSpeedFloorLocked(player);
         var ag = LiveAnimatedGuardianWithGarbLocked(player);
-        if (!own && ag is null) return null;
-        return new(own, GarbActionSpeedFloorRadius, ag is not null ? ag.Monster.Walk.Position(now) : null);
+        var comp = LiveCompanionWithGarbLocked(player);
+        if (!own && ag is null && comp is null) return null;
+        return new(own, GarbActionSpeedFloorRadius,
+            ag is not null ? ag.Monster.Walk.Position(now) : null,
+            own ? player.Walk.Position(now) : null,
+            comp is not null ? comp.Monster.Walk.Position(now) : null);
     }
 
     internal static void UpdateActionSpeedFloorShareLocked(Player player, double now)
@@ -166,11 +173,14 @@ public static partial class Game
     {
         if (player.PlayerLife == 0 || InTown(player)) return null;
         var peers = player.Instance?.PlayersExcept(player.Id);
-        if (player.Summons.GuardianEquipment.Count == 0 && (peers is null || peers.Length == 0)) return null;
+        var comp = LiveCompanionWithGarbLocked(player);
+        if (player.Summons.GuardianEquipment.Count == 0 && comp is null && (peers is null || peers.Length == 0)) return null;
         var here = player.Walk.Position(now);
         if (LiveAnimatedGuardianWithGarbLocked(player) is { } ag
             && Dist(here, ag.Monster.Walk.Position(now)) <= GarbActionSpeedFloorRadius)
             return ag.Id;
+        if (comp is not null && Dist(here, comp.Monster.Walk.Position(now)) <= GarbActionSpeedFloorRadius)
+            return comp.EntityId;
         if (peers is not null)
             for (int i = 0; i < peers.Length; i++)
             {
@@ -180,12 +190,18 @@ public static partial class Game
                     return peer.Id;
                 if (share.AnimatedGuardianAt is { } peerAg && Dist(here, peerAg) <= share.Radius)
                     return peer.Id;
+                if (share.CompanionAt is { } peerComp && Dist(here, peerComp) <= share.Radius)
+                    return peer.Id;
             }
         return null;
     }
 
     public static uint? AllyActionSpeedFloorSourceLocked(Player player, GolemState.Golem? golem,
-        (int X, int Y) allyAt, double now)
+        (int X, int Y) allyAt, double now) =>
+        AllyActionSpeedFloorSourceLocked(player, golem, allyAt, now, excludeEntityId: 0);
+
+    public static uint? AllyActionSpeedFloorSourceLocked(Player player, GolemState.Golem? golem,
+        (int X, int Y) allyAt, double now, uint excludeEntityId)
     {
         if (player.PlayerLife == 0 || InTown(player)) return null;
         if (OwnEquippedGarbActionSpeedFloorLocked(player)
@@ -194,6 +210,9 @@ public static partial class Game
         if (LiveAnimatedGuardianWithGarbLocked(player) is { } ag && !ReferenceEquals(ag, golem)
             && Dist(allyAt, ag.Monster.Walk.Position(now)) <= GarbActionSpeedFloorRadius)
             return ag.Id;
+        if (LiveCompanionWithGarbLocked(player) is { } comp && comp.EntityId != excludeEntityId
+            && Dist(allyAt, comp.Monster.Walk.Position(now)) <= GarbActionSpeedFloorRadius)
+            return comp.EntityId;
         if (player.Instance is { } instance)
             foreach (var peer in instance.PlayersExcept(player.Id))
             {
@@ -202,6 +221,8 @@ public static partial class Game
                     return peer.Id;
                 if (share.AnimatedGuardianAt is { } peerAg && Dist(allyAt, peerAg) <= share.Radius)
                     return peer.Id;
+                if (share.CompanionAt is { } peerComp && Dist(allyAt, peerComp) <= share.Radius)
+                    return peer.Id;
             }
         return null;
     }
@@ -209,12 +230,13 @@ public static partial class Game
     static Task SendActionSpeedFloor(Player player)
     {
         double now = AreaTime(player);
+        var comp = LiveCompanionWithGarbLocked(player);
         if (player.Connection.PlayerSent && (player.ActionSpeedFloor is not null
-            || player.Summons.GuardianEquipment.Count > 0 || OwnEquippedGarbActionSpeedFloorLocked(player)))
+            || player.Summons.GuardianEquipment.Count > 0 || comp is not null || OwnEquippedGarbActionSpeedFloorLocked(player)))
             UpdateActionSpeedFloorShareLocked(player, now);
         bool hadPresented = PresentedGarbFloor.TryGetValue(player, out var presented) && presented.Source is not null;
         var peers = player.Instance?.PlayersExcept(player.Id);
-        if (!hadPresented && player.Summons.GuardianEquipment.Count == 0
+        if (!hadPresented && player.Summons.GuardianEquipment.Count == 0 && comp is null
             && (peers is null || peers.Length == 0 || !peers.Any(p => p.PlayerLife > 0 && p.ActionSpeedFloor is not null)))
             return Task.CompletedTask;
 

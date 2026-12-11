@@ -115,19 +115,24 @@ public sealed partial class MercenaryModule : IModule
                     ClearCompanionBlasphemyAurasLocked(p, comp, p.Closed ? p.Area.Time : AreaTime(p));
                     ClearCompanionTauntsLocked(p, comp.EntityId);
                     ClearCompanionAllyBuffsLocked(p, comp, ref allyRefresh);
+                    bool hadFloorAura = p.Companion?.EntityId == comp.EntityId && p.Companion.ActionSpeedFloorAura;
                     if (p.Companion?.EntityId == comp.EntityId) p.Companion = null;
+                    if (hadFloorAura) NotifyActionSpeedFloorChanged(p);
                 }
             }
             foreach (var (p, holder) in playerAllyBuffs)
             {
-                var cleared = holder.ClearAll();
-                if (cleared.Length > 0)
+                using (ProjectileMutation(p))
                 {
-                    foreach (var g in cleared)
-                        if (g.Area == p.Area)
-                            p.Area.Buffs.Clear(p.Id, g.BuffRow, g.SourceEntityId, tag: g.Tag);
-                    InvalidatePlayerStatSources(p);
-                    (allyRefresh ??= []).Add(p);
+                    var cleared = holder.ClearAll();
+                    if (cleared.Length > 0)
+                    {
+                        foreach (var g in cleared)
+                            if (g.Area == p.Area)
+                                p.Area.Buffs.Clear(p.Id, g.BuffRow, g.SourceEntityId, tag: g.Tag);
+                        InvalidatePlayerStatSources(p);
+                        (allyRefresh ??= []).Add(p);
+                    }
                 }
             }
             PendingWarrants.Clear();

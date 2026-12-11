@@ -29,10 +29,13 @@ public static class MercenaryEquipment
         bool HasShield,
         bool HasQuiver,
         bool IsDualWielding,
-        int ShieldArmour = 0,
-        int ShieldEvasion = 0,
-        int ShieldEnergyShield = 0)
+        int ShieldArmour,
+        int ShieldEvasion,
+        int ShieldEnergyShield)
     {
+        public EquippedWeapons(WeaponHand? mainHand, WeaponHand? offHand, bool hasShield, bool hasQuiver, bool isDualWielding)
+            : this(mainHand, offHand, hasShield, hasQuiver, isDualWielding, 0, 0, 0) { }
+
         public static readonly EquippedWeapons None = new(null, null, false, false, false);
     }
 
@@ -46,6 +49,7 @@ public static class MercenaryEquipment
         IReadOnlyList<(uint Key, int Value)> ClientStats)
     {
         public EquippedWeapons Weapons { get; init; } = EquippedWeapons.None;
+        public bool HasActionSpeedFloorAura { get; init; }
     }
 
     static readonly HashSet<string> TwoHandClasses = new(
@@ -466,16 +470,11 @@ public static class MercenaryEquipment
         {
             var item = worn.Item;
             if (Program.Items.ByHash(item.TypeHash) is not { } bt || !bt.Components.Contains("Armour")) continue;
-            var local = ItemModStats.Sum([item], Program.Items.Mods, local: true);
-            var (baseArm, baseEva, baseShield) = Program.Items.Defences(bt)?.AtRoll(item.DefenceBaseRoll) ?? (0, 0, 0);
-            int quality = item.Quality;
-            double armPct = 1.0 + (local.GetValueOrDefault(Stat.LocalPhysicalDamageReductionRatingPlusPct) + quality) / 100.0;
-            double evaPct = 1.0 + (local.GetValueOrDefault(Stat.LocalEvasionRatingPlusPct) + quality) / 100.0;
-            double esPct = 1.0 + (local.GetValueOrDefault(Stat.LocalEnergyShieldPlusPct) + quality) / 100.0;
-            gearArmour += (int)Math.Round((baseArm + local.GetValueOrDefault(Stat.LocalBasePhysicalDamageReductionRating)) * armPct);
-            gearEvasion += (int)Math.Round((baseEva + local.GetValueOrDefault(Stat.LocalBaseEvasionRating)) * evaPct);
-            gearEs += (int)Math.Round((baseShield + local.GetValueOrDefault(Stat.LocalEnergyShield)) * esPct);
-            gearBlock += Program.Items.ShieldBlock(bt) + local.GetValueOrDefault(Stat.LocalAdditionalBlockChancePct);
+            var (itemArm, itemEva, itemEs, itemBlock) = ArmourDefences(item, bt);
+            gearArmour += itemArm;
+            gearEvasion += itemEva;
+            gearEs += itemEs;
+            gearBlock += itemBlock;
         }
         if (gearArmour > 0) stats[Stat.BasePhysicalDamageReductionRating] = stats.GetValueOrDefault(Stat.BasePhysicalDamageReductionRating) + gearArmour;
         if (gearEvasion > 0) stats[Stat.BaseEvasionRating] = stats.GetValueOrDefault(Stat.BaseEvasionRating) + gearEvasion;
@@ -571,7 +570,7 @@ public static class MercenaryEquipment
         int gearArmour = 0, gearEvasion = 0, gearEs = 0, gearBlock = 0;
         int shieldArmour = 0, shieldEvasion = 0, shieldEs = 0;
         WeaponHand? mainHand = null, offHand = null;
-        bool hasShield = false, hasQuiver = false;
+        bool hasShield = false, hasQuiver = false, hasActionSpeedFloorAura = false;
         var skillCatalog = SkillsFor(player);
 
         WeaponHand? BuildWeaponHand(Item item, ItemCatalog.BaseType bt)
@@ -609,16 +608,12 @@ public static class MercenaryEquipment
                 else offHand ??= BuildWeaponHand(item, bt);
             }
 
+            if (!hasActionSpeedFloorAura
+                && ItemModStats.LocalValue(item, Program.Items.Mods, Stat.LocalDisplayNearbyAlliesActionSpeedCannotBeReducedBelowBase) != 0)
+                hasActionSpeedFloorAura = true;
+
             if (!bt.Components.Contains("Armour")) continue;
-            var local = ItemModStats.Sum([item], Program.Items.Mods, local: true);
-            var (baseArm, baseEva, baseShield) = Program.Items.Defences(bt)?.AtRoll(item.DefenceBaseRoll) ?? (0, 0, 0);
-            int quality = item.Quality;
-            double armPct = 1.0 + (local.GetValueOrDefault(Stat.LocalPhysicalDamageReductionRatingPlusPct) + quality) / 100.0;
-            double evaPct = 1.0 + (local.GetValueOrDefault(Stat.LocalEvasionRatingPlusPct) + quality) / 100.0;
-            double esPct = 1.0 + (local.GetValueOrDefault(Stat.LocalEnergyShieldPlusPct) + quality) / 100.0;
-            int itemArm = (int)Math.Round((baseArm + local.GetValueOrDefault(Stat.LocalBasePhysicalDamageReductionRating)) * armPct);
-            int itemEva = (int)Math.Round((baseEva + local.GetValueOrDefault(Stat.LocalBaseEvasionRating)) * evaPct);
-            int itemEs = (int)Math.Round((baseShield + local.GetValueOrDefault(Stat.LocalEnergyShield)) * esPct);
+            var (itemArm, itemEva, itemEs, itemBlock) = ArmourDefences(item, bt);
             gearArmour += itemArm;
             gearEvasion += itemEva;
             gearEs += itemEs;
@@ -628,7 +623,7 @@ public static class MercenaryEquipment
                 shieldEvasion = itemEva;
                 shieldEs = itemEs;
             }
-            gearBlock += Program.Items.ShieldBlock(bt) + local.GetValueOrDefault(Stat.LocalAdditionalBlockChancePct);
+            gearBlock += itemBlock;
         }
         bool isDualWielding = mainHand is not null && offHand is not null;
         if (isDualWielding)
@@ -816,6 +811,17 @@ public static class MercenaryEquipment
         return new ComputedStats(new([], [], modEffects), stats, maxLife, maxEs, uniqueCount, clientStats)
         {
             Weapons = weapons,
+            HasActionSpeedFloorAura = hasActionSpeedFloorAura,
         };
+    }
+
+    static (int Armour, int Evasion, int EnergyShield, int Block) ArmourDefences(Item item, ItemCatalog.BaseType bt)
+    {
+        var (armour, evasion, energyShield) = Program.Items.Defences(bt) is { } defs
+            ? ItemDefences.Calculate(item, defs, Program.Items.Mods)
+            : (0, 0, 0);
+        int block = Program.Items.ShieldBlock(bt)
+            + ItemModStats.LocalValue(item, Program.Items.Mods, Stat.LocalAdditionalBlockChancePct);
+        return (armour, evasion, energyShield, block);
     }
 }

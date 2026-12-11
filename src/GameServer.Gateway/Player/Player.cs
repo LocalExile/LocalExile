@@ -1077,6 +1077,9 @@ public sealed class ActiveCompanion(uint entityId, SpawnedMonster monster, bool 
     /// <summary>Number of unique items currently equipped on this companion (for per-unique scaling stats).</summary>
     public int EquippedUniqueCount { get; set; }
 
+    /// <summary>True when this companion's equipment grants the nearby-allies action-speed floor aura.</summary>
+    public bool ActionSpeedFloorAura { get; set; }
+
     /// <summary>Synchronous hit/diversion damage handler invoked inside a locked combat frame; returns actual life
     /// damage taken by the companion.</summary>
     public Func<Player, int, double, int>? ApplyDamageLocked { get; init; }

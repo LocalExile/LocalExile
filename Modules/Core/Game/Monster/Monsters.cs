@@ -2449,8 +2449,20 @@ public static partial class Game
             }
             var aim = a.AreaAtSelf ? from : playerAt;
             uint aimedObject = a.AreaAtSelf ? id : player.Id;
-            return walkUp ? InstanceProtocol.ActionStartedNow(id, from.X, from.Y, aim.X, aim.Y, a.SkillId, seq, 0, aimedObject)
+            byte[]? stopTeleport = null;
+            if (a.StationaryAttack)
+            {
+                bool wasMoving = m.Walk.Moving(now) || m.Walk.Moving(startedAt)
+                    || m.Walk.Destination != from || m.ClientActionWalkStop is not null;
+                m.Walk.Cancel(now);
+                m.Walk.Teleport(from.X, from.Y, now);
+                m.ClientActionWalkStop = null;
+                if (wasMoving)
+                    stopTeleport = InstanceProtocol.Teleport(id, from.X, from.Y);
+            }
+            byte[] actionBytes = walkUp ? InstanceProtocol.ActionStartedNow(id, from.X, from.Y, aim.X, aim.Y, a.SkillId, seq, 0, aimedObject)
                 : InstanceProtocol.ActionStarted(id, from.X, from.Y, aim.X, aim.Y, a.SkillId, seq, player.MonsterOrderFlags, targetObjectId: aimedObject);
+            return stopTeleport is null ? actionBytes : [.. stopTeleport, .. actionBytes];
         }, ServerTrace.Combat || ServerTrace.Ai
             ? (a.Summon is not null ? $"0x01d1 monster 0x{id:x} ({m.Label}) summons, cast time {seconds:0.00} s"
                 : $"0x01ab monster 0x{id:x} ({m.Label}) attacks the player with {(a.Effect is int used ? SkillsFor(player).EffectId(used) : null) ?? "its attack"} 0x{a.SkillId:x4}, attack time {seconds:0.00} s")

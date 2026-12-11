@@ -32,32 +32,39 @@ static partial class QuestobjectsRules
         if (exclude is null) return;
 
         int removed = 0;
-        var held = instance.World.HeldBackMonsters;
-        for (int i = held.Count - 1; i >= 0; i--)
+        List<uint> removedIds = [];
+        double now = AreaTime(player);
+        using (ProjectileMutation(player, advance: false))
         {
-            var m = held[i];
-            if (m.Rarity == MonsterRarity.Unique) continue;
-            if (!exclude(m.X, m.Y)) continue;
-            held.RemoveAt(i);
-            removed++;
+            var held = instance.World.HeldBackMonsters;
+            for (int i = held.Count - 1; i >= 0; i--)
+            {
+                var m = held[i];
+                if (m.Rarity == MonsterRarity.Unique) continue;
+                if (!exclude(m.X, m.Y)) continue;
+                held.RemoveAt(i);
+                removed++;
+            }
+
+            foreach (var (id, monster) in player.Area.Monsters.ToArray())
+            {
+                if (monster.Dead || monster.Rarity == MonsterRarity.Unique || monster.Variety?.BossHealthBar == true) continue;
+                var pos = monster.Walk.Position(now);
+                if (!exclude(pos.X, pos.Y)) continue;
+                if (player.Area.Monsters.Remove(id, out var gone))
+                {
+                    gone.Dead = true;
+                    gone.Life = 0;
+                    gone.ActionGeneration++;
+                }
+                instance.World.MonsterOrigins.TryRemove(id, out _);
+                removedIds.Add(id);
+                removed++;
+            }
         }
 
-        double now = AreaTime(player);
-        foreach (var (id, monster) in player.Area.Monsters.ToArray())
-        {
-            if (monster.Dead || monster.Rarity == MonsterRarity.Unique || monster.Variety?.BossHealthBar == true) continue;
-            var pos = monster.Walk.Position(now);
-            if (!exclude(pos.X, pos.Y)) continue;
-            if (player.Area.Monsters.Remove(id, out var gone))
-            {
-                gone.Dead = true;
-                gone.Life = 0;
-                gone.ActionGeneration++;
-            }
-            instance.World.MonsterOrigins.TryRemove(id, out _);
+        foreach (uint id in removedIds)
             await SendWorldRemoval(player, id, null);
-            removed++;
-        }
 
         if (removed > 0)
             await SendRemainingMonsters(player, force: true);

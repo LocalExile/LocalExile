@@ -415,7 +415,7 @@ public static class CurrencyEffects
     public static Item? Remembrance(Item item, ItemCatalog.BaseType type, Random random) =>
         item.Rarity == ItemRarity.Normal && !item.Corrupted && !item.Mirrored && !type.Unmodifiable
         && item.Components.Contains("Mods")
-        && (type.CanUpgradeRarity || type.Components.Contains("Weapon") || type.Components.Contains("Armour")
+        && (type.Components.Contains("Weapon") || type.Components.Contains("Armour")
             || type.Class is "Amulet" or "Ring" or "Belt" or "Quiver")
             ? item with { MemoryStrands = RollRemembranceStrands(random) } : null;
 

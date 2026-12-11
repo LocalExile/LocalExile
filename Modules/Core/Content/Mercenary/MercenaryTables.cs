@@ -988,8 +988,9 @@ public static class MercenaryTables
         ushort quickGuardRow = BuffRows.Find("quick_guard");
         if (quickGuardRow > 0)
         {
+            // TriggeredGuards.WithTriggeredGuard already grants ImmuneToBleeding for QuickGuard.
             map["QuickGuardAllyMercenary"] = new AllyBuffSpec(quickGuardRow, 0, false,
-                new Dictionary<uint, int> { [Stat.ImmuneToBleeding] = 1 }, [], IsGuardAlly: true);
+                new Dictionary<uint, int>(), [], IsGuardAlly: true);
         }
         return map;
     }

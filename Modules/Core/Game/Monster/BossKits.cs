@@ -419,7 +419,7 @@ public static class BossKits
                     {
                         // BrutusHookPolish owns this contact (MonsterKitHooks.AddContactOwner): the native swing lands
                         // nothing, and the module lands the skill's own scaled attack at the clip's contact.
-                        Attack = entry.Attack with { Ranged = true, Range = BrutusHookRange },
+                        Attack = entry.Attack with { Ranged = true, Range = BrutusHookRange, StationaryAttack = true },
                         MinRange = BrutusHookMinRange,
                     },
                     BrutusGroundSlamEffect => entry with
@@ -1002,7 +1002,7 @@ public static class BossKits
             "BloodwingThrownShieldProjectileMap" => "Metadata/Projectiles/BloodwingShieldThrow",
             "ChattersThrowShieldProjectile" => "Metadata/Projectiles/ChattersShieldThrow",
             "SpectralShieldThrowAltMercenary" => "Metadata/Projectiles/TrarthanShieldThrow",
-            "SpectralShieldThrowMercenary" => "Metadata/Projectiles/ShieldThrow",
+            "SpectralShieldThrow" => "Metadata/Projectiles/ShieldThrow",
             _ => null,
         };
         if (namedProjectile is not null && catalog.Projectile(namedProjectile) is { } named)

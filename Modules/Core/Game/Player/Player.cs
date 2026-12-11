@@ -1332,10 +1332,6 @@ public static partial class Game
                     InstanceEntities.RemoveBuff(player.Id, overloadBuff), "0x01c2 elemental overload window ended");
                 if (!PlayerUpdatesCurrent(player, state)) return;
             }
-            if (!player.RuleAilments.Idle)
-                foreach (var (packet, log) in AlternateAilmentBuffs(player.Id, "player", player.RuleAilments, AreaTime(player)))
-                    await Send(player, packet, log);
-            if (!PlayerUpdatesCurrent(player, state)) return;
             await SendTemporaryAuraExpiry(player);
             if (!PlayerUpdatesCurrent(player, state)) return;
             if (player.BladefallTrarthus is { PaysLife: true, OutOfLife: true })

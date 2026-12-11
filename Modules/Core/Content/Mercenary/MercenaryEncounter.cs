@@ -865,6 +865,9 @@ public sealed partial class MercenaryModule
 
     async Task OnPlayerDied(Player player, uint experienceLost)
     {
+        // Purge any ally buffs received from peers' companions immediately on death
+        PurgeReceivedAllyBuffs(player);
+
         // Despawn active companion on player death (stays alive in roster, just leaves area)
         await DespawnCompanion(player);
 

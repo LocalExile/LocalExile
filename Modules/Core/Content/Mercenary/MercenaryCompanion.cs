@@ -76,7 +76,16 @@ public sealed partial class MercenaryModule
         ushort Tag,
         IReadOnlyDictionary<uint, int> Stats,
         double Until,
-        bool IsGuardAlly = false);
+        bool IsGuardAlly = false,
+        int Strength = 0);
+
+    static int AllyBuffStrength(IReadOnlyDictionary<uint, int> stats)
+    {
+        long total = 0;
+        foreach (var v in stats.Values)
+            total += Math.Abs((long)v);
+        return (int)Math.Min(int.MaxValue, total);
+    }
 
     /// <summary>Copy-on-write per-player ally-buff storage: writes synchronize on <c>gate</c> and publish an immutable
     /// array so <see cref="WithCompanionAllyBuffStats"/> reads O(1) lock-free with zero allocations on the hot stat path.</summary>
@@ -296,6 +305,7 @@ public sealed partial class MercenaryModule
         var activeHandle = new ActiveCompanion(id, monster, merc.IsPermanent)
         {
             EquippedUniqueCount = computed.EquippedUniqueCount,
+            ActionSpeedFloorAura = computed.HasActionSpeedFloorAura,
             ApplyDamageLocked = (p, amount, now) => ApplyCompanionDamageLocked(p, runtime, amount, now),
             ApplyTypedDamageLocked = (p, amount, bypassEs, now) => ApplyCompanionDamageLocked(p, runtime, amount, now, bypassEnergyShield: bypassEs),
             ApplyDamageAsync = (p, amount, now) => ApplyCompanionDamageAsync(p, runtime, amount, now),
@@ -304,6 +314,7 @@ public sealed partial class MercenaryModule
 
         companions.AddOrUpdate(player, runtime);
         player.Companion = activeHandle;
+        if (activeHandle.ActionSpeedFloorAura) NotifyActionSpeedFloorChanged(player);
         if (runtime.SharedAuras.Length > 0)
             SyncCompanionSharedAuras(player, activeHandle, runtime.SharedAuras, AreaTime(player), scaleByLuminary: true);
 
@@ -330,8 +341,10 @@ public sealed partial class MercenaryModule
             ClearCompanionTauntsLocked(player, entityId);
             ClearCompanionSelfBuffs(player, comp);
             ClearCompanionAllyBuffsLocked(player, comp, ref allyRefresh);
+            bool hadFloorAura = player.Companion?.EntityId == entityId && player.Companion.ActionSpeedFloorAura;
             if (player.Companion?.EntityId == entityId)
                 player.Companion = null;
+            if (hadFloorAura) NotifyActionSpeedFloorChanged(player);
             RemoveEntitySync(player, entityId);
             player.Area.Monsters.Remove(entityId);
             player.Instance?.World.Area.Monsters.Remove(entityId);
@@ -386,12 +399,15 @@ public sealed partial class MercenaryModule
                 ClearCompanionSelfBuffs(player, comp);
                 ClearCompanionAllyBuffsLocked(player, comp, ref allyRefresh);
                 companions.Remove(player);
+                bool hadFloorAura = player.Companion?.EntityId == comp.EntityId && player.Companion.ActionSpeedFloorAura;
                 if (player.Companion?.EntityId == comp.EntityId)
                     player.Companion = null;
+                if (hadFloorAura) NotifyActionSpeedFloorChanged(player);
                 player.Area.Monsters.Remove(comp.EntityId);
                 player.Instance?.World.Area.Monsters.Remove(comp.EntityId);
                 player.MinionOrigins.TryRemove(comp.EntityId, out _);
             }
+            PurgeReceivedAllyBuffsLocked(player);
             if (loadoutNpcs.TryGetValue(player, out var map))
             {
                 uint[] npcIds;
@@ -2283,18 +2299,20 @@ public sealed partial class MercenaryModule
             var g = grants[i];
             if (g.Area != area || g.Until <= now) continue;
             StatsChangeIn(g.Until - now);
-            // Only the strongest active copy per BuffRow applies.
-            bool duplicate = false;
-            for (int j = 0; j < i; j++)
+            // Only the strongest active copy per BuffRow applies (first on ties).
+            bool superseded = false;
+            for (int j = 0; j < grants.Length; j++)
             {
-                var prev = grants[j];
-                if (prev.Area == area && prev.Until > now && prev.BuffRow == g.BuffRow)
+                if (j == i) continue;
+                var other = grants[j];
+                if (other.Area != area || other.Until <= now || other.BuffRow != g.BuffRow) continue;
+                if (other.Strength > g.Strength || (other.Strength == g.Strength && j < i))
                 {
-                    duplicate = true;
+                    superseded = true;
                     break;
                 }
             }
-            if (duplicate) continue;
+            if (superseded) continue;
             foreach (var (key, value) in g.Stats)
                 if (value != 0)
                     sources[key] = ActorScale.Add(key, sources.GetValueOrDefault(key), value);
@@ -2316,9 +2334,9 @@ public sealed partial class MercenaryModule
         for (int i = comp.IssuedAllyBuffs.Count - 1; i >= 0; i--)
         {
             var b = comp.IssuedAllyBuffs[i];
-            bool alive = now < b.Until && !b.Recipient.Closed && !b.Recipient.LeavingArea
+            bool alive = !b.Recipient.Closed && !b.Recipient.LeavingArea
                 && b.Recipient.PlayerLife > 0 && b.Recipient.Area == b.Area
-                && (!b.IsGuardAlly || HasActiveAllyQuickGuard(b.Recipient, b.SourceEntityId, now));
+                && (b.IsGuardAlly ? HasActiveAllyQuickGuard(b.Recipient, b.SourceEntityId, now) : now < b.Until);
             if (alive) continue;
             comp.IssuedAllyBuffs.RemoveAt(i);
             RemoveAllyBuffGrantLocked(b, ref refresh);
@@ -2357,6 +2375,39 @@ public sealed partial class MercenaryModule
             InvalidatePlayerStatSources(grant.Recipient);
             (refresh ??= []).Add(grant.Recipient);
         }
+    }
+
+    bool PurgeReceivedAllyBuffsLocked(Player player)
+    {
+        if (!playerAllyBuffs.TryGetValue(player, out var holder)) return false;
+        var cleared = holder.ClearAll();
+        if (cleared.Length == 0) return false;
+        foreach (var g in cleared)
+            if (g.Area == player.Area)
+                player.Area.Buffs.Clear(player.Id, g.BuffRow, g.SourceEntityId, tag: g.Tag);
+        InvalidatePlayerStatSources(player);
+        return true;
+    }
+
+    void PurgeReceivedAllyBuffs(Player player)
+    {
+        bool purged;
+        using (ProjectileMutation(player))
+            purged = PurgeReceivedAllyBuffsLocked(player);
+        if (purged && !player.Closed && !player.LeavingArea && player.PlayerLife > 0)
+        {
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+            RecomputePoolsAndSpeed(player);
+        }
+    }
+
+    static void NotifyActionSpeedFloorChanged(Player player)
+    {
+        if (!player.Closed && !player.LeavingArea)
+            PresentNearby(player);
+        if (player.Instance is { } instance)
+            foreach (var peer in instance.PlayersExcept(player.Id))
+                PresentNearby(peer);
     }
 
     static void RefreshAllyBuffRecipientsOutsideLock(HashSet<Player>? recipients, Player? directPlayer = null)
@@ -2453,8 +2504,9 @@ public sealed partial class MercenaryModule
                     if (ReferenceEquals(old.Recipient, recipient) && old.Effect == effect)
                         comp.IssuedAllyBuffs.RemoveAt(i);
                 }
+                double guardUntil = AllyQuickGuardUntil(recipient, comp.EntityId, now) ?? (now + duration);
                 comp.IssuedAllyBuffs.Add(new ActiveAllyBuff(recipient, player.Area, comp.EntityId, effect, spec.BuffRow, 0,
-                    EmptyAllyBuffStats, now + duration, IsGuardAlly: true));
+                    EmptyAllyBuffStats, guardUntil, IsGuardAlly: true));
                 InvalidatePlayerStatSources(recipient);
                 (allyStatRefresh ??= []).Add(recipient);
                 continue;
@@ -2467,7 +2519,8 @@ public sealed partial class MercenaryModule
                 RemoveAllyBuffGrantLocked(old, ref allyStatRefresh);
             }
             ushort tag = recipient.NextBuff++;
-            var grant = new ActiveAllyBuff(recipient, player.Area, comp.EntityId, effect, spec.BuffRow, tag, buffStats, now + duration);
+            var grant = new ActiveAllyBuff(recipient, player.Area, comp.EntityId, effect, spec.BuffRow, tag, buffStats,
+                now + duration, Strength: AllyBuffStrength(buffStats));
             comp.IssuedAllyBuffs.Add(grant);
             playerAllyBuffs.GetOrCreateValue(recipient).Add(grant);
             var wireBuff = global::BuffRows.Spec(spec.BuffRow, comp.EntityId, buffStats, duration, tag: tag);
@@ -3138,8 +3191,10 @@ public sealed partial class MercenaryModule
             allyRefresh = null;
         }
 
+        bool hadFloorAura = player.Companion?.EntityId == comp.EntityId && player.Companion.ActionSpeedFloorAura;
         if (player.Companion?.EntityId == comp.EntityId)
             player.Companion = null;
+        if (hadFloorAura) NotifyActionSpeedFloorChanged(player);
 
         byte key = comp.Mercenary.Key;
         MutateRoster(player, r =>

@@ -919,7 +919,14 @@ public sealed partial class MercenaryModule
                         updatedEs = activeComp.ShieldPool.Current;
                     }
                     if (player.Companion is { } ac && ac.EntityId == entityId)
+                    {
                         ac.EquippedUniqueCount = computed.EquippedUniqueCount;
+                        if (ac.ActionSpeedFloorAura != computed.HasActionSpeedFloorAura)
+                        {
+                            ac.ActionSpeedFloorAura = computed.HasActionSpeedFloorAura;
+                            NotifyActionSpeedFloorChanged(player);
+                        }
+                    }
                     var oldKit = activeComp.Kit;
                     (updatedSkills, removedSkillIds) = RebuildCompanionKitAndAuras(player, activeComp, kind, build);
                     // The client times each action from its skill record, so a speed change (Haste) sends the records again.

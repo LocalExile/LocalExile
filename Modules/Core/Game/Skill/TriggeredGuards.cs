@@ -446,8 +446,13 @@ public static partial class Game
     /// <summary>True when <paramref name="recipient"/> currently holds an active ally-cast Steelskin guard from
     /// <paramref name="sourceEntityId"/> with absorb pool remaining.</summary>
     public static bool HasActiveAllyQuickGuard(Player recipient, uint sourceEntityId, double now) =>
+        AllyQuickGuardUntil(recipient, sourceEntityId, now) is not null;
+
+    /// <summary>Actual expiry time (after recipient expiry-rate scaling) of an active ally-cast Steelskin guard from
+    /// <paramref name="sourceEntityId"/>, or <see langword="null"/> if none is active.</summary>
+    public static double? AllyQuickGuardUntil(Player recipient, uint sourceEntityId, double now) =>
         CurrentTriggeredGuard(recipient, now) is { Until: > 0, FromAlly: true, Remaining: > 0 } guard
-        && guard.SourceEntityId == sourceEntityId;
+        && guard.SourceEntityId == sourceEntityId ? guard.Until : null;
 
     /// <summary>Applies an ally-cast Steelskin guard (e.g. a Mercenary's <c>QuickGuardAllyMercenary</c>) through the
     /// real <see cref="TriggeredGuards"/> hit-absorption pipeline without modifying the recipient's own guard cooldowns

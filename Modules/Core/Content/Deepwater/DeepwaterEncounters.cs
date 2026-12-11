@@ -69,8 +69,8 @@ internal static class DeepwaterEncounters
 
     const string SaveKey = "Deepwater/encounters";
     const string CampaignLinkedSaveKey = "Deepwater/campaignLinkedRewards";
-    // Campaign Allflame chests guarantee one linked rare per character in Act 3 Crematorium (4-link armour) and
-    // Act 5 Slave Pens (5-link body armour) in non-HardMode leagues.
+    // Campaign Deepwater encounter chests (Coral Nest, Cursed Treasure, Brinerot Plunder) guarantee one linked rare
+    // per character in Act 3 Crematorium (4-link armour) and Act 5 Slave Pens (5-link body armour) in non-HardMode leagues.
     static readonly Dictionary<string, (int Links, bool BodyArmourOnly)> CampaignLinkedDrops = new(StringComparer.Ordinal)
     {
         ["1_3_3_1"] = (4, false),
@@ -735,13 +735,19 @@ internal static class DeepwaterEncounters
             {
                 string name = CharacterName(member);
                 if (string.IsNullOrEmpty(name) || !seen.Add(name)) continue;
-                if (!TryClaimCampaignLinkedDrop(name, player.Layout.Id)) continue;
-                if (RollCampaignLinkedRare(player, level, guarantee.Links, guarantee.BodyArmourOnly, rng) is { } linked)
+                if (HasClaimedCampaignLinkedDrop(name, player.Layout.Id)) continue;
+                if (RollCampaignLinkedRare(player, level, guarantee.Links, guarantee.BodyArmourOnly, rng) is { } linked
+                    && TryClaimCampaignLinkedDrop(name, player.Layout.Id))
                     drops.Add(linked);
             }
         }
         return drops;
     }
+
+    static bool HasClaimedCampaignLinkedDrop(string character, string areaId) =>
+        CharacterSaves.ModuleData(character, CampaignLinkedSaveKey) is { Length: > 0 } existing
+        && existing.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Contains(areaId, StringComparer.Ordinal);
 
     static bool TryClaimCampaignLinkedDrop(string character, string areaId) =>
         CharacterSaves.ChangeModuleData(character, CampaignLinkedSaveKey, existing =>

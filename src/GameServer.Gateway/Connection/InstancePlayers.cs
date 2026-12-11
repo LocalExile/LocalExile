@@ -7,7 +7,8 @@ public sealed record FortificationShare(int ChampionFortification, int ChampionR
     int KingmakerFortify, bool KingmakerCulling, int KingmakerCritMulti, int KingmakerIir, int KingmakerRadius,
     (int X, int Y)? AnimatedGuardianAt);
 
-public sealed record ActionSpeedFloorShare(bool OwnAura, int Radius, (int X, int Y)? AnimatedGuardianAt);
+public sealed record ActionSpeedFloorShare(bool OwnAura, int Radius, (int X, int Y)? AnimatedGuardianAt,
+    (int X, int Y)? WearerAt = null, (int X, int Y)? CompanionAt = null);
 
 /// <summary>The players of one Auth instance: the area's, and in an SSF town the other solo worlds' sharing it (chat,
 /// party and friends see them; their world state stays apart). A player is in it from entering until leaving.</summary>
