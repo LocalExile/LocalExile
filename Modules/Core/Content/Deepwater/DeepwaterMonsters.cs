@@ -19,6 +19,7 @@ internal static class DeepwaterMonsters
 
     // G: the spacing between planned centres, their clearance, and the safe ring around the start (the .ot's killzone 3).
     const int Apart = 25, Clearance = 3, StartClear = 36, Tries = 60;
+    const string FriendlyJellyfish = "Metadata/Monsters/DeepwaterLeague/FriendlyJellyfish";
     /// <summary>The highest run level (G: as a map's).</summary>
     public const int MaxLevel = 84;
 
@@ -66,6 +67,8 @@ internal static class DeepwaterMonsters
         var taken = new List<(int X, int Y)>();
         var plan = new List<Pack>();
         var notes = new List<string>();
+        var jellyfish = run.Plan?.Global.GetValueOrDefault(Stat.ChartPacksHaveFriendlyJellyfish) > 0
+            ? Monsters.Find(FriendlyJellyfish) : null;
         foreach (var cell in run.Board.Cells)
         {
             int count = PacksPerRoom.GetValueOrDefault(cell.Room);
@@ -92,6 +95,8 @@ internal static class DeepwaterMonsters
                     Spawnable, random.Next(), size: packSize, occupied: taken);
                 if (members.Count == 0) continue;
                 taken.AddRange(members.Select(m => (m.X, m.Y)));
+                if (jellyfish is { Supported: true })
+                    members.Add(new AreaPopulation.Spawn(jellyfish.Row, at.X, at.Y, MonsterRarity.Normal, kind.Id));
                 plan.Add(new Pack(cell.Index, kind, at.X, at.Y, rarity, members));
                 kinds.Add(kind.Id.Replace("Deepwater", "") + (rarity == MonsterRarity.Normal ? "" : $"({rarity})"));
             }
@@ -352,6 +357,9 @@ internal static class DeepwaterMonsters
         if (player.Closed || player.LeavingArea) return 0;
         if (Monsters.Find(m.Variety.ToString()) is not { Supported: true } variety) return 0;
         byte level = (byte)Math.Clamp(run.Level, 1, MaxLevel);
+        if (variety.Id == FriendlyJellyfish)
+            return await SpawnMonster(player, variety, level, MonsterRarity.Normal, m.X, m.Y,
+                friendly: true, log: false, alone: false, instanceOwned: true, nonBlocking: true);
         var runMods = run.RunMods ?? ModsFor(level, null);
         int cell = run.CellIndex(m.X, m.Y);
         // map_rare_monsters_trapped_in_essences: imprison rare monsters in Essence monoliths (respecting cell/upgrade mods).
