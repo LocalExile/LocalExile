@@ -161,6 +161,23 @@ public static class BlackKnightController
         public double NextTickAt;
         public double CurrentAngle;
         public uint BeamEffectId;
+        public double ShownAngle;
+    }
+
+    /// <summary>The beam starts at the tip of the boss's sword, a few cells in front of him.</summary>
+    static (int X, int Y) BeamOrigin((int X, int Y) boss, double angle) =>
+        (boss.X + (int)Math.Round(4 * Math.Cos(angle)), boss.Y + (int)Math.Round(4 * Math.Sin(angle)));
+
+    /// <summary>The beam effect has a fixed rotation: re-create it whenever the laser has turned, so it follows the player.</summary>
+    static async Task AimBeam(Player player, ArenaState arena, LaserState laser, (int X, int Y) boss)
+    {
+        if (Math.Abs(Math.IEEERemainder(laser.CurrentAngle - laser.ShownAngle, Math.Tau)) < 0.06) return;
+        uint old = laser.BeamEffectId;
+        arena.Effects.RemoveAll(e => e.Id == old);
+        await SettlersBosses.Shared(player, member => SendWorldRemoval(PlayerOf(member), old, null));
+        laser.BeamEffectId = await SettlersBosses.SpawnTimedEffect(player, arena.Effects, BeamOrigin(boss, laser.CurrentAngle), ArtLaserBeam,
+            laser.EndsAt, scale: 1.2f, rotation: (float)laser.CurrentAngle);
+        laser.ShownAngle = laser.CurrentAngle;
     }
 
     sealed class PersistedState
@@ -793,12 +810,13 @@ public static class BlackKnightController
         double angle = Math.Atan2(tPos.Y - bPos.Y, tPos.X - bPos.X);
         await SettlersBosses.Speak(player, arena.BossId, SettlersBosses.BlackKnightNpcRow, LinesEpicSlamEnd);
         await SettlersBosses.PlayBossSkill(player, arena.BossId, boss, BossEffects, EffectBeam, tPos, now, duration);
-        uint fxId = await SettlersBosses.SpawnTimedEffect(player, arena.Effects, bPos, ArtLaserBeam, now + duration, scale: 1.2f, rotation: (float)angle);
+        uint fxId = await SettlersBosses.SpawnTimedEffect(player, arena.Effects, BeamOrigin(bPos, angle), ArtLaserBeam, now + duration, scale: 1.2f, rotation: (float)angle);
         arena.ActiveLaser = new LaserState
         {
             EndsAt = now + duration,
             NextTickAt = now + 0.35,
             CurrentAngle = angle,
+            ShownAngle = angle,
             BeamEffectId = fxId,
         };
     }
@@ -823,6 +841,7 @@ public static class BlackKnightController
             double delta = Math.IEEERemainder(desired - laser.CurrentAngle, Math.Tau);
             // Smooth sweep speed so players can kite behind cover pillars.
             laser.CurrentAngle += Math.Clamp(delta, -0.18, 0.18);
+            await AimBeam(player, arena, laser, bPos);
         }
 
         const double maxLen = 78.0;
