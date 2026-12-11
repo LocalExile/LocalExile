@@ -98,7 +98,12 @@ public static partial class Game
         return caster;
     }
 
-    public static double? TotemCastSeconds(Player player, ushort skill)
+    public static double? TotemCastSeconds(Player player, ushort skill) => TotemCastSeconds(player, skill, 0);
+
+    static double? TotemCastSeconds(Player player, TotemState.Totem totem, double now) =>
+        TotemCastSeconds(player, totem.SkillId, AllyArcaneSurgeAt(player, totem, totem.Id, now).CastSpeed);
+
+    static double? TotemCastSeconds(Player player, ushort skill, int arcaneSurgeCastSpeed)
     {
         var gem = SupportedSkill(player, skill);
         if (SkillsFor(player).IsAttack(gem.Effect)) return TotemAttackSeconds(player, skill);
@@ -108,8 +113,8 @@ public static partial class Game
         int Read(uint name) => name == Stat.IsTotem ? 0 : Get(name);
         var owner = CharacterPlayerStats(player);
         int speed = FinalCastSpeedPct(Read, player,
-            CastSpeedPct(owner)
-            + GolemStat(gem.Stats, Stat.BaseCastSpeedPlusPct) + Get(Stat.TotemSkillCastSpeedPlusPct)
+            CastSpeedPct(owner) - GolemStat(owner, Stat.ArcaneSurgeCastSpeedPlusPct)
+            + GolemStat(gem.Stats, Stat.BaseCastSpeedPlusPct) + Get(Stat.TotemSkillCastSpeedPlusPct) + arcaneSurgeCastSpeed
             + TaggedCastSpeedBonusPct(player, gem.Effect, owner.GetValueOrDefault, gem.Stats.GetValueOrDefault));
         return SpellCastTiming.ForSkill(SkillsFor(player), gem.Effect, speed)?.DurationMilliseconds is int ms
             ? Math.Max(TickSeconds, ms / 1000d / TotemActionSpeedFactor(1.0, owner)) : null;
@@ -307,7 +312,7 @@ public static partial class Game
                 totem.NextCast = now + .25;
             return;
         }
-        if (TotemCastSeconds(player, totem.SkillId) is not double seconds) return;
+        if (TotemCastSeconds(player, totem, now) is not double seconds) return;
 
         var aim = corpse?.Walk.Position(now) ?? totem.At;
         uint target = corpse?.ObjectId ?? 0;
@@ -561,7 +566,7 @@ public static partial class Game
                 continue;
             }
             if ((formation is null && target.Monster is null && summon is null && golem is null)
-                || TotemCastSeconds(player, totem.SkillId) is not double seconds)
+                || TotemCastSeconds(player, totem, now) is not double seconds)
             {
                 if (nativeChannel) StopTotemChannel(player, totem, bytes);
                 if (movement is not null) TryFollowOwnerCrabLocked(player, totem, movement, player.Walk.Position(now), now, bytes);
