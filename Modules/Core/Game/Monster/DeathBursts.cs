@@ -16,9 +16,11 @@ public static class DeathBursts
 
     public static bool Bursts(string varietyId) => Varieties.Contains(varietyId);
 
-    /// <summary>Whether the corpse is still there to burst: not taken by another path, not shattered (the client already
-    /// broke it apart; the shatter handling keeps it) and still the area's entry for that id.</summary>
-    public static bool Removable(bool consumed, bool shattered, bool stillInArea) => !consumed && !shattered && stillInArea;
+    /// <summary>Whether the corpse is still there to burst: not taken by another path and still the area's entry for that
+    /// id. A shattered one bursts too if the shatter left the body in the area: the client still ends the death clip
+    /// upright (robot run 20261211-082920, a Fallen shattered by a Hexblast crit). A shatter that removed it fails
+    /// stillInArea.</summary>
+    public static bool Removable(bool consumed, bool stillInArea) => !consumed && stillInArea;
 
     /// <summary>Who performs the burst: the killer while in the area, else the first other player still in it.</summary>
     public static T? Actor<T>(T killer, IEnumerable<T> others, Func<T, bool> inArea) where T : class
@@ -43,7 +45,8 @@ public static partial class Game
             bool removed = false;
             using (ProjectileMutation(actor, advance: false))
             {
-                if (DeathBursts.Removable(m.CorpseConsumed, m.Ailments.Shattered, ReferenceEquals(area.Monsters.GetValueOrDefault(id), m)))
+                // re-checked under the area's mutation scope: an actor that left in between would scope the wrong area
+                if (Here(actor) && DeathBursts.Removable(m.CorpseConsumed, ReferenceEquals(area.Monsters.GetValueOrDefault(id), m)))
                 {
                     m.CorpseConsumed = true;
                     area.Monsters.Remove(id);
