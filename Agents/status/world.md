@@ -7,6 +7,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Presentation polish across core modules: `0x0263`/`0x0225`/`0x0174` item/currency/utility-flask audio and FX, `0x00bb`+`0x00cb` fade teleports, portal `TransitionType` audio, keyed `AreaEnvironments` (`0x00df`), in-place Act 3/5/7 doors, and delayed animated despawns ([31](../docs/protocol/31-presentation-audio-and-polish.md)).
 - Map entry and re-entry report the level of the instance to the client.
+- Unique maps: Hall of Grandmasters opens waves, Death and Taxes advances avatars, and Fairgraves starts Mao Kun.
 
 - Rotting Core: organ portals and Black Heart work; the blood passage brings players and shared arena loot to Lilly
   ([Act 9](../docs/game/campaign/act9.md)).
