@@ -154,7 +154,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [13](../docs/protocol/13-items.md), "Armourer's Scrap".
 - **Blacksmith's Whetstone** (live 2026-12-10: as Armourer's Scrap).
   Docs: [13](../docs/protocol/13-items.md), "Blacksmith's Whetstone".
-- **Gemcutter's Prism** (not checked live). Docs: [13](../docs/protocol/13-items.md), "Gemcutter's Prism".
+- **Gemcutter's Prism** (live 2026-12-11). Docs: [13](../docs/protocol/13-items.md), "Gemcutter's Prism".
 - **Gemcutters Lens** (input rule from the client's target check; output pool local).
   Docs: [13](../docs/protocol/13-items.md), "Gemcutters Lens".
 - **Veiled Scarab** (live 2026-12-08: right-click from the inventory and a stash tab, cursor busy, last of a stack;
@@ -163,7 +163,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   2026-12-08: 5 sold to Nessa); the offer shows one "A random Scarab" per scarab and the scarab is drawn on accept
   (live 2026-12-09).
   Docs: [13](../docs/protocol/13-items.md), "Veiled Scarab".
-- **Ancient Orb** (item level outcomes live 2026-12-11; quality, sockets and links are kept, which retail rerolls).
+- **Ancient Orb** (live 2026-12-11: item level outcomes, a different unique each time, influence removed, unique
+  jewels and flasks refused; quality, sockets and links are kept, which retail rerolls).
   Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
 - **Orb of Chance** (local rule): upgrades Normal bases into chanceable Uniques weighted by `ItemDrops.UniqueWeight`
   (excludes Synthesised/Fractured/encounter-only/Replica/Foulborn/corrupted/mirrored; refuses Eldritch implicits).
@@ -186,21 +187,22 @@ Part of [Status](../Status.md); what to build next in this area is in
   [evidence](../docs/re/eldritch-ichor-coe.md).
 - **Eldritch Embers.** Docs: [13](../docs/protocol/13-items.md), "Eldritch Ichors and Embers",
   [evidence](../docs/re/eldritch-ember-coe.md).
-- **Cartographer's Chisel and the Maven's Chisels** (unique maps live 2026-12-11; the rest not checked live).
+- **Cartographer's Chisel and the Maven's Chisels** (live 2026-12-11: tier 1 and 16 of each rarity, unique maps,
+  type swaps, corrupted refused; Avarice only).
   Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
-- **Eldritch Chaos, Exalted and Annulment Orbs** (a lone implicit live 2026-12-11; the rest not checked live): act only
-  on the dominant implicit's side (equal tiers refuse).
+- **Eldritch Chaos, Exalted and Annulment Orbs** (live 2026-12-11, metamods included): act only on the dominant
+  implicit's side (equal tiers refuse).
   Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
 - **Orb of Unmaking** (live 2026-12-11: the Atlas shows the points and a removal takes one): grants one Atlas respec
   point.
   Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
-- **Orb of Binding** (not checked live): up to four linked sockets (existing ones keep their colour, added ones White,
-  more than four lost), capped by the base capacity plus the item's local max-sockets stat, also below item level 25;
-  anything else an Orb of Alchemy takes keeps its sockets.
+- **Orb of Binding** (live 2026-12-11 on one base per class): up to four linked sockets (existing ones keep their
+  colour, added ones White, more than four lost), capped by the base capacity plus the item's local max-sockets stat,
+  also below item level 25; anything else an Orb of Alchemy takes keeps its sockets.
   Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
 - **The Tainted family** (local rules; live 2026-11-14).
   Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
-- **Orb of Conflict** (local rule, not checked live): the lower of the Eater and Exarch implicits rises more often.
+- **Orb of Conflict** (live 2026-12-11): the lower of the Eater and Exarch implicits rises more often.
   Docs: [13](../docs/protocol/13-items.md), "Eldritch Ichors and Embers".
 - **Tempering and Tailoring Orbs** (Heist module; not checked live): add or replace a weapon or body armour Heist
   enchant, never a White-socket or all-one-colour one; socket enchants are honoured by the socket orbs and the
