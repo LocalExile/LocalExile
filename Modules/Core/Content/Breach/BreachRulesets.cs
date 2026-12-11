@@ -20,6 +20,11 @@ public static class BreachRulesets
     /// <summary>The arena's full radius (cells): 150.</summary>
     public const float FullRadius = 150;
 
+    [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")] public const int Steps = 172;
+    [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")] public const float StartRadius = 39;
+    [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")] public const double CountPerStep = 6.17;
+    [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")] public const float FullValue = 4.0f;
+
     /// <summary>The elapsed (f32[3]) the lines carry; the client takes it off the ease.</summary>
     public const float Rate = 0.033f;
 
@@ -32,6 +37,30 @@ public static class BreachRulesets
     public const uint EstablishedFailed = 5;
 
     // ---- ExpandingBrequelEncounterRules (#164 = 0xa4) ----------------------------------------------------------------
+
+    [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")]
+    public static double Progress(double count) => count <= 0 ? 0 : 20 * count / (count + 190) + 0.086 * count;
+
+    [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")]
+    public static byte[] Body(byte index, int x, int y, int state, int step)
+    {
+        if (state is BreachTables.Inactive or BreachTables.ClosingEnraged or BreachTables.Closing) return Body(index, x, y, state);
+        var (progress, radius, value) = Ramp(step);
+        return Body(index, x, y, state, progress, radius, value, FullRadius);
+    }
+
+    [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")]
+    public static float KillBar(float progress) => Math.Clamp(progress, 0f, 100f) / 100f;
+
+    [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")]
+    static (float Progress, float Radius, float Value) Ramp(int step)
+    {
+        int k = Math.Clamp(step, 0, Steps - 1);
+        double growth = (double)k / (Steps - 1), count = CountPerStep * k;
+        float radius = (float)(StartRadius + (FullRadius - StartRadius) * growth);
+        float value = k == Steps - 1 ? FullValue : (float)(8 + 43 * growth - Rate * count);
+        return ((float)Progress(count), radius, value);
+    }
 
     /// <summary>An inactive line, or a close of 100 over 5 s (a won Breach's, 3.30 capture).</summary>
     public static byte[] Body(byte index, int x, int y, int state) => state is BreachTables.Inactive

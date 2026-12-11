@@ -232,6 +232,14 @@ public sealed class BreachEncounter
         [JsonIgnore] internal (int X, int Y) FallFrom { get; set; }
         [JsonIgnore] internal double FallAt { get; set; }
         [JsonIgnore] internal int Fallen { get; set; }
+        /// <summary>How many raises of Vruun threw before he was up (three end the wait, <see cref="Advance"/>).</summary>
+        [JsonIgnore] internal int BossTries { get; set; }
+        [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load."), JsonIgnore] public int Ramp { get; set; }
+        [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load."), JsonIgnore] public double KillScore { get; set; }
+        [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load."), JsonIgnore] public float LastProgress { get; set; }
+        [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load."), JsonIgnore] public double TimeBar { get; set; }
+        [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load."), JsonIgnore] public double TimeBarAt { get; set; }
+        [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load."), JsonIgnore] public bool InitiatorRemoved { get; set; }
     }
 
     /// <summary>The instance's Unstable Breaches.</summary>
@@ -645,10 +653,12 @@ public sealed class BreachEncounter
             if (breach.HeldLoot.Count > 0) { falling.AddRange(ItemDrops.Stacked(breach.HeldLoot)); breach.HeldLoot.Clear(); }
         var at = breach.FallFrom;
         double gap = LootGap(falling.Count);
+        var instance = player.Instance;
         while (breach.Fallen < falling.Count && now >= breach.FallAt + breach.Fallen * gap)
         {
+            if (!Current(player) || !ReferenceEquals(player.Instance, instance)) return false;
             int i = breach.Fallen++;
-            double angle = i * Math.Tau / LootPerTurn, radius = LootWalkRadius(i);
+            double angle = LootWalkAngle(i), radius = LootWalkRadius(i);
             // Near never returns the cell itself (it searches rings 6-20): resolve once, keeping a walkable walk point.
             var spot = player.Layout.Validated(((int)Math.Round(at.X + Math.Cos(angle) * radius), (int)Math.Round(at.Y + Math.Sin(angle) * radius)));
             await DropGroundItem(player, spot, falling[i].Item, "Unstable Breach monster loot", resolved: true);
@@ -794,16 +804,16 @@ public sealed class BreachEncounter
                         if (now < stabiliseAt) break;
                         breach.StabiliseAt = null;
                         breach.Stabilised = true;
-                        await SetState(runner, breach, Enraged, now);
-                        await SendLine(members, row, breach, Enraged, atlas, now, "enraged (stabilised)");
                         // Only a Breach that rolls its boss keeps a final fight (its rares and Vruun); without one it
                         // closes at once and takes its monsters with it (live 3.27). A boss roll draws the players in at
-                        // once; he rises when its rares are dead.
-                        if (RollsBoss(runner, breach, atlas))
+                        // once; he rises when its rares are dead. The roll is committed before any send: a failed send
+                        // or spawn below must not win the Breach without Vruun.
+                        bool boss = RollsBoss(runner, breach, atlas);
+                        if (boss) (breach.BossSpawned, breach.BossDue) = (true, true);
+                        await SetState(runner, breach, Enraged, now);
+                        await SendLine(members, row, breach, Enraged, atlas, now, "enraged (stabilised)");
+                        if (boss)
                         {
-                            // Committed first: a failed send or spawn below must not win the Breach without Vruun.
-                            breach.BossSpawned = true;
-                            breach.BossDue = true;
                             await DrawIn(runner, members, breach, atlas);
                             await SpawnEnrageReinforcements(runner, encounter, breach, atlas);
                         }
@@ -861,8 +871,18 @@ public sealed class BreachEncounter
                     // Vruun rises in the frame the last of the stabilise rares dies (3.30 captures, 5 Breaches).
                     if (breach.BossDue && Alive(runner, breach.FinalMonsters) == 0)
                     {
-                        breach.BossDue = false;
-                        await SpawnBoss(runner, breach, atlas);
+                        // Cleared once he is up; a raise that throws before he is (a transient send or spawn failure)
+                        // is tried again next tick, three times at most. A spawn that returns no monster is final.
+                        try
+                        {
+                            await SpawnBoss(runner, breach, atlas);
+                            breach.BossDue = false;
+                        }
+                        catch when (breach.Bosses.Count > 0 || ++breach.BossTries >= 3)
+                        {
+                            breach.BossDue = false;
+                            throw;
+                        }
                         changed = true;
                     }
                     if (now - breach.Since < EnragedSeconds || breach.BossDue) break;

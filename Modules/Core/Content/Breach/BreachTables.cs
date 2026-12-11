@@ -171,6 +171,11 @@ public static class BreachTables
 
     /// <summary>The held loot's walk around the player: 36 items a turn, 16 cells out, 6 further each turn. ESTIMATED from
     /// the capture's items (10° apart, 10-30 cells from their centre, two turns).</summary>
+    [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")] public const double OpenSeconds = 60;
+    [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")] public const double RemoveAfter = 5.0;
+    [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")] public const double WaveMaxDistance = 110;
+    [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")] public const double RulesetGap = 0.2;
+
     public const int LootPerTurn = 36;
     public const double LootRadius = 16, LootTurnStep = 6;
 
@@ -180,7 +185,12 @@ public static class BreachTables
     public const int LootMaxTurns = 4;
 
     /// <summary>How far out the <paramref name="i"/>-th held item falls.</summary>
-    public static double LootWalkRadius(int i) => LootRadius + LootTurnStep * Math.Min(i / LootPerTurn, LootMaxTurns);
+    public static double LootWalkRadius(int i) => LootRadius + LootTurnStep * (i / LootPerTurn % (LootMaxTurns + 1));
+
+    /// <summary>The <paramref name="i"/>-th held item's angle: <see cref="LootPerTurn"/> a turn; after the widest
+    /// turn the walk starts again from the inner circle, each lap turned by a golden-ratio share of a step.</summary>
+    public static double LootWalkAngle(int i) =>
+        (i % LootPerTurn + i / LootPerTurn / (LootMaxTurns + 1) * 0.6180339887 % 1) * Math.Tau / LootPerTurn;
 
     /// <summary>When Vruun's three Flesh Bells come, in seconds after him: 0.85, 1.19, 1.58 [capture] (153705, one Breach;
     /// 204414's four came 0.85-5.95 s after him, 0.27-0.35 s apart, so what starts them is not known).</summary>
@@ -509,7 +519,8 @@ public static class BreachTables
     public static async Task Broadcast(List<Player> members, byte[] message, string? log)
     {
         for (int i = 0; i < members.Count; i++)
-            await Send(members[i], message.ToArray(), i == 0 ? log : null);
+            try { await Send(members[i], message.ToArray(), i == 0 ? log : null); }
+            catch (Exception e) { Console.WriteLine($"[breach] a line to {members[i].Character} failed: {e.Message}"); }
     }
 
     public static Task DropGroundItem(Player player, (int X, int Y) near, Item item, string log) =>
