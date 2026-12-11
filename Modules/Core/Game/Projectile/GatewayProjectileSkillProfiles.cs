@@ -224,7 +224,7 @@ public static class GatewayProjectileSkillProfiles
                 EndArea = new("pyroclast-mine", 0),
                 EndAreaReasons = new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing },
             };
-        else if (effect == "VolcanicFissure")
+        else if (effect is "VolcanicFissure" or Game.VaalVolcanicFissureEffect)
             p = p with
             {
                 Count = p.Count + Math.Max(0, get(Stat.VolcanicFissureNumberOfAdditionalProjectiles)),

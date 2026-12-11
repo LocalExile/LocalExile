@@ -9,6 +9,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   `0x01c1` bit-6 replace and live aura metadata, `0x01af`/`0x01b0`/`0x0261` hit/block/stun/kill feedback, and solo
   stall auto-pause.
 - Vaal Earthquake spends souls for a slam and delayed aftershock, then deals footstep hits while moving.
+- Vaal Cleave spends souls and grants kill buffs. Vaal Double Strike creates two doubles that strike and expire.
+- Vaal Glacial Hammer raises an ice ring on hit. Vaal Volcanic Fissure releases projectiles at each of six eruptions.
 - Mods can observe monster hits and typed damage over time on players. [Combat hooks](../docs/dev/modding.md#hooks)
 - Equipment-granted Fire, Cold, Lightning and Elemental Aegis shields absorb matching elemental hits and recharge
   after ten seconds; Balefire's Scorching Ray, Ruthless Arborix's Dash, Eber's Unification's Void Gaze,

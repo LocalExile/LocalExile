@@ -37,13 +37,17 @@ public static class VolcanicFissureSweep
 
 public static partial class Game
 {
+    internal const string VaalVolcanicFissureEffect = "VaalVolcanicFissure";
+
     static bool IsVolcanicFissure(int effect) => Skills.EffectId(effect) == "VolcanicFissure";
+
+    static bool IsDirectedFissure(string? effect) => effect is "VolcanicFissureAltX" or VaalVolcanicFissureEffect;
 
     static void ScheduleFissureEruption(Player player, ProjectileSession session, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) from, (int X, int Y) end, double now, int epoch, SkillCriticalRoll roll,
         ushort sequence, int repeat, double more, bool cryExerted, bool seismicExerted, double radiusMore,
-        int? rallyingDamage, ProjectileUse? prepared = null, uint? mirage = null)
+        int? rallyingDamage, ProjectileUse? prepared = null, uint? mirage = null, bool arrived = false)
     {
         var origin = ProjectileSession.Vector(end);
         var direction = (origin - ProjectileSession.Vector(from)).Unit;
@@ -58,7 +62,8 @@ public static partial class Game
             NativeVolley = new() { Angles = RandomVolleyAngles(sequence, use.Profile.Count, mirage ?? player.Id, aim - origin, (uint)repeat) },
             EndArea = use.Profile.EndArea is { } area ? area with { Radius = area.Radius * radiusMore } : null
         };
-        session.Schedule(ProjectileRuntime.Time(now + GroundSlamWave.AdvanceSeconds(Dist(from, end))),
+        double travel = arrived ? 0 : GroundSlamWave.AdvanceSeconds(Dist(from, end));
+        session.Schedule(ProjectileRuntime.Time(now + travel),
             () => player.ProjectileActive(epoch) && player.PlayerLife > 0,
             () => use with
             {
@@ -70,7 +75,7 @@ public static partial class Game
             },
             released: () =>
             {
-                if (mirage is null && profile.EndArea is { Radius: > 0 } eruption)
+                if (!arrived && mirage is null && profile.EndArea is { Radius: > 0 } eruption)
                     TriggerEarthshatterSpikesLocked(player, end, eruption.Radius, ProjectileWorldTime(player));
             });
     }

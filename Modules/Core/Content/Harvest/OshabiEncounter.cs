@@ -503,6 +503,8 @@ public static class OshabiEncounter
             await SetQuestFlags(member, [DefeatedFlag]);
         if (state.AltarOn && state.Altar is { } altar)
             await SetStates(player, state, (altar, "visible", 1), (altar, "enabled", 1));
+        if (player.Layout.Id == AreaId)
+            await GameEvents.RunMapObjectiveCompleted(player, state.Log);
         uint[] adds;
         // Her own kit summons Vine Hammers (the boss AI, not Adds): they go with the encounter's adds.
         lock (state.Adds)
