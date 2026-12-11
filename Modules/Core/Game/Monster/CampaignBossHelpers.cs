@@ -382,6 +382,27 @@ internal static class CampaignBossHelpers
         return gate;
     }
 
+    /// <summary>Rehydrates an existing gate handle from persisted instance state after hot-reload without allocating a
+    /// new object id or emitting a duplicate <c>0x02bb</c> create.</summary>
+    public static ArenaGate? RestoreGate(InstanceState instance, uint id, string objectType, GlyphQuest.Placement at,
+        bool locked, byte lockedState, byte unlockedState, string? fallbackModel = null)
+    {
+        if (id == 0 || QuestObjectTypes.Find(objectType) is not { } info || !QuestObject.CanSerialize(info.Components))
+            return null;
+        int trIdx = QuestObject.TransitionableIndex(info.Components);
+        if (trIdx < 0) return null;
+        bool hasBlockage = info.Components.Contains("TriggerableBlockage");
+        int size = Math.Max(2, info.Size);
+        string? model = info.OwnModel ? null : (string.IsNullOrEmpty(at.Model) ? info.Model ?? fallbackModel : at.Model);
+        var gate = new ArenaGate(id, objectType, model, at.X, at.Y, at.Rotation, at.Z, trIdx, size, hasBlockage, lockedState, unlockedState)
+        {
+            Locked = locked,
+            Components = info.Components,
+        };
+        SaveGateSceneObject(instance, gate);
+        return gate;
+    }
+
     static string GateSceneKey(ArenaGate gate) => $"ArenaGate/{gate.Type}:{gate.X},{gate.Y}";
 
     static void SaveGateSceneObject(InstanceState instance, ArenaGate gate) =>
