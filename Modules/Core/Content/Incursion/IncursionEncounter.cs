@@ -933,10 +933,25 @@ public sealed class IncursionEncounter
         if (fleeing.Count > 0)
         {
             var area = kill.Player.Area;
+            var instance = kill.Player.Instance;
             foreach (uint id in fleeing)
             {
                 if (!DetachRoomMonster(kill.Player, id)) continue;
-                kill.Later(() => SendWorldRemoval(kill.Player, id, still: () => ReferenceEquals(kill.Player.Area, area)));
+                kill.Later(async () =>
+                {
+                    if (!kill.Player.Closed && !kill.Player.LeavingArea && ReferenceEquals(kill.Player.Area, area))
+                    {
+                        await SendWorldRemoval(kill.Player, id, still: () => ReferenceEquals(kill.Player.Area, area));
+                        return;
+                    }
+                    foreach (var peer in instance.PlayersExcept(kill.Player.Id))
+                    {
+                        if (peer.Closed || peer.LeavingArea || !ReferenceEquals(peer.Area, area)) continue;
+                        await SendWorldRemoval(peer, id, still: () => ReferenceEquals(peer.Area, area));
+                        return;
+                    }
+                    area.Objects.RecordDirect(id, InstanceProtocol.RemoveObject(id), AreaDelta.Kind.Remove, kill.Player);
+                });
             }
         }
         Interlocked.Increment(ref live.Dirty);

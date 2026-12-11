@@ -1383,14 +1383,15 @@ public static partial class Game
             var cull = shockwave
                 ? Cull.Of(null, skill.Stats, crit, spell: true) with { RecoverLifePct = 0, CannotKill = cannotKill }
                 : new Cull(0, 0, CannotKill: cannotKill);
+            double flameSurgeGroundDps = flameSurgeExistingIgnite > 0 ? m.Ignites.PerSecond(now) * flameSurgeExistingIgnite / 100d : 0;
             if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: totem.At, cull: cull,
                 critical: crit, breakdown: mitigated, impaleBonus: damage - directDamage) is not { } accepted) return;
             if (ElementalOverloadCritLocked(player, totem.SkillId, SkillsFor(player).EffectId(skill.Effect), ownerStats, crit)
                 is { } overload)
                 session.Packet(overload);
-            if (flameSurgeExistingIgnite > 0)
+            if (flameSurgeGroundDps > 0)
                 session.PlaceFlameSurgeGround(m, skill.Effect, combusting: false, now,
-                    m.Ignites.PerSecond(now) * flameSurgeExistingIgnite / 100d, skill.Stats, caster, totem);
+                    flameSurgeGroundDps, skill.Stats, caster, totem);
             if (bloodDebuff is not null) ApplyBloodSpellLocked(player.Area, id, m, bloodDebuff, now);
             onHit?.Invoke(id);
             if (!attack) ArcaneSurgeOnSpellHitLocked(player, ownerStats, m);

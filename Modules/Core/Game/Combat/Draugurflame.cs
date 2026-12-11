@@ -12,6 +12,7 @@ public static partial class Game
         public readonly int Epoch = epoch;
         // A newer, stronger ignite always outlives and supersedes the older, weaker one.
         public readonly LinkedList<(double Until, double Damage)> Ignites = new();
+        public int ShownDamagePerMinute = -1;
     }
 
     static readonly RuleTable<Player, DraugurflameState> Draugurflames = new();
@@ -41,7 +42,6 @@ public static partial class Game
             && ReferenceEquals(player.Area, state.Area) && player.ProjectileEpoch == state.Epoch
             && state.Ignites.Last is { } latest && latest.Value.Until > AreaTime(player);
 
-        var stats = new Dictionary<uint, int>(playerStats ?? CharacterPlayerStats(player));
         StartDamageAura(player, new DamageAura
         {
             Name = "Draugurflame",
@@ -53,15 +53,25 @@ public static partial class Game
             Skill = 0,
             Marks = [],
             Running = Running,
-            Valid = Running,
+            Valid = () =>
+            {
+                if (!Running()) return false;
+                double time = AreaTime(player);
+                int dpm = DamagePerMinute(Strongest(state, time));
+                if (dpm != state.ShownDamagePerMinute)
+                {
+                    state.ShownDamagePerMinute = dpm;
+                    state.Area.Buffs.Keep(player.Id, Presentation(player, state, time, dpm));
+                }
+                return true;
+            },
             SourceCurrent = () => Running() && !InGracePeriod(player),
             Active = () => !InGracePeriod(player),
             Damage = seconds =>
             {
                 double time = AreaTime(player);
                 double dps = Strongest(state, time);
-                state.Area.Buffs.Keep(player.Id, Presentation(player, state, time, dps));
-                return (new DamageOverTime(DamageType.Fire, dps, seconds), stats, default);
+                return (new DamageOverTime(DamageType.Fire, dps, seconds), PlayerStatValues(player), default);
             },
             Stopped = () =>
             {
@@ -80,8 +90,12 @@ public static partial class Game
             active.Ignites.AddLast((until, igniteDps));
         }
 
-        void Show(DraugurflameState active, double time) =>
-            active.Area.Buffs.Set(player.Id, Presentation(player, active, time, Strongest(active, time)));
+        void Show(DraugurflameState active, double time)
+        {
+            int dpm = DamagePerMinute(Strongest(active, time));
+            active.ShownDamagePerMinute = dpm;
+            active.Area.Buffs.Set(player.Id, Presentation(player, active, time, dpm));
+        }
     }
 
     static double Strongest(DraugurflameState state, double now)
@@ -90,9 +104,11 @@ public static partial class Game
         return (state.Ignites.First?.Value.Damage ?? 0) * DraugurflameIgniteShare;
     }
 
-    static Buff Presentation(Player player, DraugurflameState state, double now, double dps) =>
+    static int DamagePerMinute(double dps) => (int)Math.Clamp(dps * 60, 0, int.MaxValue);
+
+    static Buff Presentation(Player player, DraugurflameState state, double now, int damagePerMinute) =>
         BuffRows.Spec(DraugurflameBuff, player.Id, new Dictionary<uint, int>
         {
-            [Stat.GhostFurnaceFireDamageToDealPerMinute] = (int)Math.Clamp(dps * 60, 0, int.MaxValue),
+            [Stat.GhostFurnaceFireDamageToDealPerMinute] = damagePerMinute,
         }, (state.Ignites.Last?.Value.Until ?? now) - now);
 }

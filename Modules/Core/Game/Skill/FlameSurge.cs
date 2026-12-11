@@ -35,7 +35,7 @@ public static partial class Game
             int cooldown = combusting ? 1000 : own.GetValueOrDefault(Stat.FlameSurgeBurningGroundCreationCooldownMs);
             ready = contact + ProjectileRuntime.Time(Math.Max(0, cooldown) / 1000d);
             PlaceDamageGround(Vector(target.Walk.Position(now)), radius, duration, DamageType.Fire, dps, contact,
-                loot: KillLootSupport.Read(own), proxy: totem is not null, totem: totem);
+                loot: KillLootSupport.Read(own), proxy: totem is not null);
         }
     }
 }

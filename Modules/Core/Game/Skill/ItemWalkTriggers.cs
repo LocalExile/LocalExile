@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -195,7 +196,8 @@ public static partial class Game
         {
             if (skills.EffectId(source.Effect) != UnseenStrikeEffect) continue;
             var gem = SupportedSkill(player, source.Id);
-            if (!gem.RequirementsMet || gem.WornGrant is not { } grant || !AllWornGrantedSkillsOf(player).Contains(grant)
+            if (!gem.RequirementsMet || gem.WornGrant is not { } grant || IsInactive(player, grant.Host)
+                || !AllWornGrantedSkillsOf(player).Contains(grant)
                 || GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null) continue;
 
             const int targetRange = 55;
@@ -333,7 +335,8 @@ public static partial class Game
             player.Area?.Buffs.Clear(player.Id, ShatteredShieldBuffRow, player.Id);
             dirty = true;
         }
-        if (ArcaneWakeStates.TryGetValue(player, out _))
+        if (ArcaneWakeStates.TryGetValue(player, out _)
+            || player.FlaskGrounds.Any && player.FlaskGrounds.Grounds.Any(g => g.Kind == FlaskGrounds.Kind.Slipstream))
         {
             ClearArcaneWake(player);
             dirty = true;
@@ -346,6 +349,9 @@ public static partial class Game
         foreach (var (player, _) in ItemWalkStates) ClearItemWalkTriggers(player);
         foreach (var (player, _) in ShieldShatterStates) ClearItemWalkTriggers(player);
         foreach (var (player, _) in ArcaneWakeStates) ClearItemWalkTriggers(player);
+        foreach (var (_, owners) in SlipstreamOwners)
+            foreach (var (player, _) in owners)
+                ClearItemWalkTriggers(player);
     }
 
     sealed class ArcaneWakeState
@@ -358,7 +364,7 @@ public static partial class Game
     const int SlipstreamRadius = 4;
     const string SlipstreamMonsterStat = "arcane-wake-slipstream";
     static readonly RuleTable<Player, ArcaneWakeState> ArcaneWakeStates = new();
-    static readonly RuleTable<GameArea, HashSet<Player>> SlipstreamOwners = new();
+    static readonly RuleTable<GameArea, ConcurrentDictionary<Player, byte>> SlipstreamOwners = new();
 
     /// <summary>Strongest Slipstream covering the player's current cell.</summary>
     public static int ArcaneWakeActionSpeedPct(Player player, double now) =>
@@ -369,8 +375,8 @@ public static partial class Game
     static int SlipstreamActionSpeedAt(Player viewer, (int X, int Y) at, double now)
     {
         int strongest = 0;
-        if (!SlipstreamOwners.TryGetValue(viewer.Area, out var owners)) return 0;
-        foreach (var owner in owners)
+        if (!SlipstreamOwners.TryGetValue(viewer.Area, out var owners) || owners.IsEmpty) return 0;
+        foreach (var (owner, _) in owners)
             if (!owner.Closed && !owner.LeavingArea && ReferenceEquals(owner.Area, viewer.Area))
                 strongest = Math.Max(strongest, owner.FlaskGrounds.SlipstreamAt(at, now));
         return strongest;
@@ -378,15 +384,12 @@ public static partial class Game
 
     static void SyncSlipstreamZones(Player owner)
     {
+        if (owner.Area is not { } area) return;
         var grounds = owner.FlaskGrounds.Grounds.Where(g => g.Kind == FlaskGrounds.Kind.Slipstream).ToArray();
-        if (grounds.Length > 0) SlipstreamOwners.GetOrCreateValue(owner.Area).Add(owner);
-        else if (SlipstreamOwners.TryGetValue(owner.Area, out var owners))
-        {
-            owners.Remove(owner);
-            if (owners.Count == 0) SlipstreamOwners.Remove(owner.Area);
-        }
+        if (grounds.Length > 0) SlipstreamOwners.GetOrCreateValue(area)[owner] = 0;
+        else if (SlipstreamOwners.TryGetValue(area, out var owners)) owners.TryRemove(owner, out _);
         SyncZones(owner, owner.Id, ZoneKind.Slipstreams, grounds.Select(g => (g.Id, g.Radius, (g.X, g.Y))),
-            new(id => IsPlayerId(id.Value) || owner.Area.Monsters.GetValueOrDefault(id.Value) is { Dead: false, Life: > 0 } ? 0 : null,
+            new(id => IsPlayerId(id.Value) || area.Monsters.GetValueOrDefault(id.Value) is { Dead: false, Life: > 0 } ? 0 : null,
                 Changed: id => UpdateSlipstreamRecipient(owner, id.Value, AreaTime(owner))));
     }
 
@@ -415,12 +418,37 @@ public static partial class Game
         else owner.Area.Buffs.Set(id, new(ArcaneWakeBuffRow, id, Values: [unchecked((uint)-speed)]));
     }
 
+    static void PurgeSlipstreamGroundArt(Player player, GameArea area, List<FlaskGrounds.Ground> grounds)
+    {
+        if (grounds.Count == 0) return;
+        List<uint>? ids = null;
+        foreach (var g in grounds)
+            if (g.Object is uint obj) (ids ??= []).Add(obj);
+        if (ids is null) return;
+        if (area.Owned)
+        {
+            foreach (uint obj in ids)
+                area.Delta.RemoveSharedObject(obj, InstanceProtocol.RemoveObject(obj),
+                    $"0x02bd remove effect 0x{obj:x} (Slipstream ends)");
+            return;
+        }
+        foreach (uint obj in ids)
+            area.Objects.RecordDirect(obj, InstanceProtocol.RemoveObject(obj), AreaDelta.Kind.Remove, player);
+        if (area.Driven)
+            area.Defer(a =>
+            {
+                foreach (uint obj in ids)
+                    a.Delta.RemoveSharedObject(obj, InstanceProtocol.RemoveObject(obj),
+                        $"0x02bd remove effect 0x{obj:x} (Slipstream ends)");
+            });
+    }
+
     static void ClearArcaneWake(Player player)
     {
         ArcaneWakeStates.Remove(player);
-        foreach (var ground in player.FlaskGrounds.Remove(FlaskGrounds.Kind.Slipstream))
-            RemoveGroundArtLocked(player, ground);
-        if (player.Area is null) return;
+        var removed = player.FlaskGrounds.Remove(FlaskGrounds.Kind.Slipstream);
+        if (player.Area is not { } area) return;
+        PurgeSlipstreamGroundArt(player, area, removed);
         SyncSlipstreamZones(player);
         UpdateSlipstreamRecipient(player, player.Id, AreaTime(player));
     }
