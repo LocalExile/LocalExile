@@ -205,10 +205,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   defaults under `formula = 'code'` and allow league-scoped runtime and `ModFxData` JSON overrides with `float32`,
   `cbrt`, IEEE-754 double division, and bounded parser depth (435 live-wired formulas across Core, Player, Combat,
   Monsters, Items, Flasks, Skills, and Game modules).
-- Audited modifier tables (`fx_modifiers`, `fx_aliases`, `fx_per_attribute`, `fx_item_local`, `fx_aura_effects`) and
-  league-scoped overlays drive conditional stats, charge scaling, aura effects, aliases, per-attribute stats,
-  slot-gated item local stats, area modifiers, and projected bundle `fx_rules` (`Bundles.ResolveBundleRules`,
-  `MonsterRules` / `Grants` / `AreaGrants` with `include_rules` guard; verified against world.db and Gateway tests).
+- Audited modifier tables (`fx_modifiers`, `fx_aliases`, `fx_per_attribute`, `fx_item_local`, `fx_skill_stats`,
+  `fx_aura_effects`, `fx_rules`) and league-scoped `ModFxData` overlays drive conditional stats, charge scaling, aura
+  effects, aliases, per-attribute stats, slot-gated item local stats, skill-specific stats, area modifiers, projected
+  bundle `fx_rules` (`Bundles.ResolveBundleRules`, `MonsterRules` / `Grants` / `AreaGrants` with `include_rules`
+  guard), and 182 active built effect rules (verified against `world.db`, `ModCompat`, and Gateway tests).
 - Warden shocks, failed freezes and ignite replacement now use their own ailment rules. See the combat roadmap.
 - Surveillance increases damage taken around each living totem. Replacing or moving a totem updates its own affected area.
 
