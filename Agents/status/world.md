@@ -444,9 +444,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Breach: Unstable Breaches, kill-driven Hives/Fortress, Monastery, Genesis Tree, Wombgifts, Foulborn, Vruun & Tul/Esh.
   Map Hives: burnable wall rings and rifts within reach of the arrival, a burning aura and zone sound, hunting waves,
   loot held to the end; the defence HUD (Ailith, waves) and dissolving corpses in Hives and the Fortress.
-  Unstable Breaches: the HUD's time and kill bars as a 3.27 recording shows them, loot held to the close in stacks.
-  3.29: 25% fewer wave packs and kill progress x1.17 (robot-checked).
-  3.29: held loot is released in a spiral round its cell (robot-checked from the log).
+  Unstable Breaches use 25% fewer wave packs in 3.29. Waves move outward as the ring grows, and kills advance
+  the bar by experience and rarity. Killing the marked rares can summon Vruun and three Flesh Bells.
+  The hand stays after the ring closes and stacked loot falls around the player. Ring, boss and payout timings
+  are estimates for 3.29 based on 3.30 captures.
   3.29: the Hive Fortress escape pulse is a physical, blockable hit (15% of life ESTIMATED; checked in the client).
   3.29.2: no Abyss inside a Breach Hive's area; the rest of a campaign area keeps its Abyss (robot-checked).
   Campaign Hives from the Act 6 Mud Flats, found by their stabiliser, never beside an Unstable Breach (checked).
