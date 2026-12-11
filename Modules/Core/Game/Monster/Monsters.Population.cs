@@ -26,7 +26,9 @@ public static partial class Game
         if (cached is not null && cached.AreaId == layout.Id && cached.Hash == layout.Hash && cached.Seed == player.Seed
             && cached.Extra == extra)
             return cached.Packs;
-        var packs = InstancePacks(layout.Id, layout.Hash, player.Seed, extra);
+        var packs = Packs.For(layout.Id) is not { } raw ? null
+            : AreaPopulation.ForInstance(GameEvents.RunInstancePacks(player, raw), AreaPopulation.PopulationSeed(layout.Hash, player.Seed),
+                PoolSpawnable, null, extra);
         InstancePackCache.AddOrUpdate(player.Instance, new InstancePackEntry(layout.Id, layout.Hash, player.Seed, extra, packs));
         return packs;
     }
@@ -74,7 +76,10 @@ public static partial class Game
             || MapModsOf(player)?.Get(Stat.MapNukeEverything) > 0) return;
         var layout = ArrivalLayout(player).Layout;
         if (layout.Walkable is null || layout.Id == Sirus.Area
-            || Packs.For(layout.Id) is not { } area || (area.Scattered.Count == 0 && area.Pool.Count == 0 && area.Bosses.Count == 0)) return;
+            || Packs.For(layout.Id) is not { } area) return;
+        // An area the data leaves without packs (the Endless Ledge's zones past the first) may still be stocked by a league mod.
+        if (area.Scattered.Count == 0 && area.Pool.Count == 0 && area.Bosses.Count == 0) area = GameEvents.RunInstancePacks(player, area);
+        if (area.Scattered.Count == 0 && area.Pool.Count == 0 && area.Bosses.Count == 0) return;
         if (layout.Id == "AzmeriLeagueBoss") area = area with { Scattered = [], Pool = [] };
         PopulationsAhead.AddOrUpdate(player, Task.Run(() =>
         {
@@ -129,6 +134,7 @@ public static partial class Game
         // The Ashen Fields' boss depends on the character's Act 2 bandit choice (MapBossOverride).
         area = MapBossOverride.Apply(area, Quests.Names(PlayerQuestFlags(player)), row => Monsters.Find(row.ToString())?.Id);
         var notes = new List<string>();
+        area = GameEvents.RunInstancePacks(player, area);
         // When entering a Vaal side area from a parent area (campaign act or map), prefer that parent's act/map pack
         // pool over the static VaalArea fallback so Act 6 and map side areas match their parent's monster families.
         if (AreaTransitionCatalog.IsVaalSideArea(layout.Hash)

@@ -397,6 +397,23 @@ public static class GameEvents
     /// a league encounter's monsters and objects here (<see cref="LeagueChances"/> rolls how many).</summary>
     public static readonly GameEvent<Func<AreaPopulated, Task>> AreaPopulated = new();
 
+    /// <summary>A new instance's packs, before its share of the shared map pool is drawn: return them changed (another
+    /// Scattered list, an empty Pool, <see cref="PackCatalog.AreaPacks.MapRarity"/>) or as they came. Everything that
+    /// picks from the instance's packs (the population, strongbox guards) sees the answer.</summary>
+    public static readonly GameEvent<Func<Player, PackCatalog.AreaPacks, PackCatalog.AreaPacks>> InstancePacks = new();
+
+    public static PackCatalog.AreaPacks RunInstancePacks(Player player, PackCatalog.AreaPacks area)
+    {
+        if (!InstancePacks.Any) return area;
+        foreach (var (owner, run) in InstancePacks.Subscribers(player))
+        {
+            var current = area;
+            GameEventOwners.Guard(owner, nameof(InstancePacks), () => { current = run(player, current) ?? current; });
+            area = current;
+        }
+        return area;
+    }
+
     /// <summary>The player has used an area transition to another room of this instance.</summary>
     public static readonly GameEvent<Func<Player, Task>> LocalGateUsed = new();
 

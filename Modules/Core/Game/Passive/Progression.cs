@@ -3239,8 +3239,10 @@ public static partial class Game
         byte baseClass = (byte)Skills.ClassFor(player.Character.ClassRow).IntegerId;
         var chosen = Ascendancies.Choices(baseClass).FirstOrDefault(d => d.Identity.Family == AscendancyFamily.Normal && d.TableRow == row);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0039 ascendancy row {row} chosen: {chosen?.Name ?? "not one of this class's"}");
-        if (chosen is null || !LabyrinthDay.IsChamber(player.Layout.Id)) return;
-        if (!player.Instance.HasState(IzaroFights.Beaten))
+        bool hideoutChoice = LeagueFor(player).Rules.AscendancyChoiceInHideout && HideoutCatalog.ByArea(player.Layout.Hash) is not null
+            && player.Character.MainAscendancy is { EarnedPoints: > 0, Selection: null };
+        if (chosen is null || !(LabyrinthDay.IsChamber(player.Layout.Id) || hideoutChoice)) return;
+        if (!hideoutChoice && !player.Instance.HasState(IzaroFights.Beaten))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} {chosen.Name} refused: Izaro is not beaten in this instance");
             return;

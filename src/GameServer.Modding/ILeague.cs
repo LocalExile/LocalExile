@@ -65,6 +65,14 @@ public sealed record LeagueRules
     public IReadOnlyList<string>? GemVendors { get; init; }
     /// <summary>Support gems are in the gem tabs.</summary>
     public bool SellsSupportGems { get; init; } = true;
+    /// <summary>Gem vendors (hideout Lilly too) sell only gems the character's level can use.</summary>
+    public bool GemVendorsFollowLevel { get; init; }
+    /// <summary>Any NPC may hand out a quest reward window a module opened (Endless Strand's hideout Lilly), not only the
+    /// NPCs whose dialogue offers it.</summary>
+    public bool QuestRewardsAtAnyNpc { get; init; }
+    /// <summary>An unascended character with earned ascendancy points may choose the class in a hideout (the selector
+    /// a module opened), not only at the Ascendancy Chamber's font (Endless Delve's Altar of Ascendancy).</summary>
+    public bool AscendancyChoiceInHideout { get; init; }
     /// <summary>Gems in the ordinary stock are for sale.</summary>
     public bool SellsGemsInGoods { get; init; } = true;
     /// <summary>Item classes left out of every shop's ordinary stock.</summary>
