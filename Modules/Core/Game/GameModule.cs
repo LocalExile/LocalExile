@@ -481,6 +481,8 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::KitavaActTen.Leaving(player));
         GameEvents.PlayerEntered.Add(id, global::HallOfGrandmasters.Enter);
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::HallOfGrandmasters.Area, global::HallOfGrandmasters.Tick));
+        GameEvents.PlayerEntered.Add(id, global::DeathAndTaxes.Enter);
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DeathAndTaxes.Area, global::DeathAndTaxes.Tick));
         // Act 6-10 dedicated campaign boss encounter controllers.
         global::Act6To8Encounters.Register(module);
         global::Act9To10Encounters.Register(module);
