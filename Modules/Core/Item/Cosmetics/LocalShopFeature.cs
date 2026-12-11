@@ -168,7 +168,7 @@ public static class LocalShopFeature
     public static async Task HandleReload(Player player)
     {
         if (player.Closed || player.LeavingArea) return;
-        var owned = CombinedOwned(player);
+        var owned = CosmeticsFeature.WithEquippedFlags(player, CombinedOwned(player));
         await Send(player, InstanceShop.EncodePoints(DefaultOfflinePoints),
             $"0x0131 local offline shop points ({DefaultOfflinePoints})");
         await Send(player, InstanceShop.EncodePaymentPackagesResult(0, "{\"packages\":[]}"),

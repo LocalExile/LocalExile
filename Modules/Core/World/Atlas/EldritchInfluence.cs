@@ -94,9 +94,10 @@ public static class EldritchInfluence
         public bool MapBossDead;
         public bool StoryStepAdvanced;
         public bool TrackerStepAdvanced;
+        public int TrackerDelta;
         public bool QuestInvitationDropped;
-        public readonly HashSet<string> PendingMiniInvitationPeers = new(StringComparer.OrdinalIgnoreCase);
-        public readonly HashSet<string> PendingBossInvitationPeers = new(StringComparer.OrdinalIgnoreCase);
+        public readonly HashSet<string> TrackerAdvancedPeers = new(StringComparer.OrdinalIgnoreCase);
+        public readonly HashSet<string> DeferredMilestonePeers = new(StringComparer.OrdinalIgnoreCase);
     }
 
     // Quest / LeagueQuestFlag constants verified against client.db & act11-protocol-spec.md.
@@ -607,9 +608,13 @@ public static class EldritchInfluence
     }
 
     /// <summary>Advances Eldritch story progression (non-boss story steps 0, 1, 3..6) and the repeatable 28-map
-    /// Eldritch witness counter on first influenced pack engagement, deferring 14/28 invitation drops to the Map Boss.</summary>
+    /// Eldritch witness counter on first influenced pack engagement, leaving 14/28 invitation milestones unconsumed
+    /// until the Map Boss dies.</summary>
+    public static Task OnEldritchMonsterKilled(Player player, InstanceContext ctx, MonsterInfo monster) =>
+        OnEldritchMonsterKilled(player, ctx, monster, null);
+
     public static async Task OnEldritchMonsterKilled(Player player, InstanceContext ctx, MonsterInfo monster,
-        IReadOnlyList<Player>? peers = null)
+        IReadOnlyList<Player>? peers)
     {
         if (global::Game.MapRunOf(player) is not { Atlas: true } run) return;
         var livePeers = peers ?? [player];
@@ -617,7 +622,7 @@ public static class EldritchInfluence
             await TryAdvanceStoryNonBossStep(player, ctx, run.Area.Tier, livePeers);
         if (!ctx.TrackerStepAdvanced)
             await TryAdvanceRepeatableTrack(player, ctx, ctx.Boss, run.Area.Tier, monster, livePeers,
-                deferInvitationToBoss: true);
+                rng: null, deferInvitationToBoss: true);
     }
 
     /// <summary>Handles Eldritch story progression, quest invitation drops, and repeatable 28-map tracker advancement
@@ -669,33 +674,9 @@ public static class EldritchInfluence
         }
 
         // 3. Repeatable 28-map track (Progress 8: LQF 212 Tangle / LQF 328 Cleansing Fire already set, T14+).
-        // Normally advanced on first influenced pack engagement with invitations deferred to the Map Boss;
-        // fall back here if the player reached the boss without killing any Eldritch pack first.
-        if (!ctx.TrackerStepAdvanced)
-        {
-            await TryAdvanceRepeatableTrack(player, ctx, boss, tier, monster, peers, deferInvitationToBoss: false);
-        }
-        else if (_bosses.TryGetValue(boss, out var bossConfig))
-        {
-            string miniInvId = _baseItemIds.GetValueOrDefault(bossConfig.MiniBossInvitationRow,
-                boss == PrimordialBoss.Tangle ? TradeWrithingInvitationId : TradePolaricInvitationId);
-            string bossInvId = _baseItemIds.GetValueOrDefault(bossConfig.BossInvitationRow,
-                boss == PrimordialBoss.Tangle ? TradeScreamingInvitationId : TradeIncandescentInvitationId);
-            foreach (var peer in peers)
-            {
-                string key = peer.Character.Account ?? CharacterName(peer);
-                bool dropMini, dropBoss;
-                lock (ctx.Gate)
-                {
-                    dropMini = ctx.PendingMiniInvitationPeers.Remove(key);
-                    dropBoss = ctx.PendingBossInvitationPeers.Remove(key);
-                }
-                if (dropMini && miniInvId.Length > 0)
-                    await global::Game.DropGroundItem(peer, miniInvId, at, monster.Name);
-                if (dropBoss && bossInvId.Length > 0)
-                    await global::Game.DropGroundItem(peer, bossInvId, at, monster.Name);
-            }
-        }
+        // Non-milestone peers advance on first influenced pack engagement; milestone peers (14/28) and peers who
+        // reached the boss without an earlier pack kill advance and drop invitations atomically here.
+        await TryAdvanceRepeatableTrack(player, ctx, boss, tier, monster, peers, rng: null, deferInvitationToBoss: false);
     }
 
     static async Task TryAdvanceStoryNonBossStep(Player player, InstanceContext ctx, int tier, IReadOnlyList<Player>? peers = null)
@@ -724,36 +705,54 @@ public static class EldritchInfluence
         }
     }
 
-    /// <summary>Advances the post-story 28-map (50 HardMode) repeatable Eldritch tracker, drops (or defers to the
-    /// Map Boss) tradeable mini-boss/pinnacle invitations at 14 and 28 (25 and 50 HardMode), resets at cap, and sends
-    /// the minimal 7-byte <c>0x01a3</c> (<c>sections = 0</c>) tracker update.</summary>
+    /// <summary>Advances the post-story 28-map (50 HardMode) repeatable Eldritch tracker, drops tradeable
+    /// mini-boss/pinnacle invitations at 14 and 28 (25 and 50 HardMode), resets at cap, and sends the <c>0x01a3</c>
+    /// (<c>sections = 0</c>) tracker update with preserved Scried Map Pairs. When <paramref name="deferInvitationToBoss"/>
+    /// is true (first influenced pack kill), milestone peers reaching 14 or 28 are left unconsumed in storage until
+    /// <see cref="OnMapBossKilled"/> so leaving, dying, or reloading never destroys an invitation.</summary>
+    public static Task TryAdvanceRepeatableTrack(Player player, InstanceContext ctx, PrimordialBoss boss,
+        int tier, MonsterInfo monster, IReadOnlyList<Player> peers, Random? rng = null) =>
+        TryAdvanceRepeatableTrack(player, ctx, boss, tier, monster, peers, rng, deferInvitationToBoss: false);
+
     public static async Task TryAdvanceRepeatableTrack(Player player, InstanceContext ctx, PrimordialBoss boss,
-        int tier, MonsterInfo monster, IReadOnlyList<Player> peers, Random? rng = null,
-        bool deferInvitationToBoss = false)
+        int tier, MonsterInfo monster, IReadOnlyList<Player> peers, Random? rng, bool deferInvitationToBoss)
     {
         if (!_bosses.TryGetValue(boss, out var config)) return;
         var repeatStep = _steps.TryGetValue(boss, out var list) ? list.FirstOrDefault(s => s.Progress == 8) : null;
         int minTier = repeatStep?.MinMapTier ?? 14;
         if (tier < minTier) return;
 
-        // Only claim the per-instance witness step if at least one peer has unlocked the repeatable track.
-        if (!peers.Any(p => p.Character.LeagueQuestFlags.Contains(config.StoryCompleteLeagueFlag))) return;
-
-        bool claimed;
+        // Collect eligible peers that have not yet been handled in this phase (fast O(1) RAM skip on subsequent pack kills).
+        List<(Player Peer, string Key)> pending = [];
+        int delta;
         lock (ctx.Gate)
         {
             if (ctx.TrackerStepAdvanced) return;
-            ctx.TrackerStepAdvanced = true;
-            claimed = true;
+            foreach (var peer in peers)
+            {
+                if (!peer.Character.LeagueQuestFlags.Contains(config.StoryCompleteLeagueFlag)) continue;
+                string key = peer.Character.Account ?? CharacterName(peer);
+                if (ctx.TrackerAdvancedPeers.Contains(key)) continue;
+                if (deferInvitationToBoss && ctx.DeferredMilestonePeers.Contains(key)) continue;
+                pending.Add((peer, key));
+            }
+            if (pending.Count == 0)
+            {
+                if (!deferInvitationToBoss) ctx.TrackerStepAdvanced = true;
+                return;
+            }
+            if (ctx.TrackerDelta == 0)
+            {
+                var areaStats = global::Game.MapModsOf(player);
+                int doubleChance = areaStats?.Get(boss == PrimordialBoss.Tangle
+                    ? Stat.MapTangleDoubleProgressChancePct
+                    : Stat.MapCleansingFireDoubleProgressChancePct) ?? 0;
+                ctx.TrackerDelta = doubleChance > 0 && (rng ?? Random.Shared).Next(100) < doubleChance ? 2 : 1;
+            }
+            delta = ctx.TrackerDelta;
+            if (!deferInvitationToBoss) ctx.TrackerStepAdvanced = true;
         }
-        if (!claimed) return;
 
-        rng ??= Random.Shared;
-        var areaStats = global::Game.MapModsOf(player);
-        int doubleChance = areaStats?.Get(boss == PrimordialBoss.Tangle
-            ? Stat.MapTangleDoubleProgressChancePct
-            : Stat.MapCleansingFireDoubleProgressChancePct) ?? 0;
-        int delta = doubleChance > 0 && rng.Next(100) < doubleChance ? 2 : 1;
         string trackerKey = boss == PrimordialBoss.Tangle ? TangleTrackerKey : CleansingTrackerKey;
         int maxSteps = ctx.HardMode ? 50 : 28;
         int miniStep = maxSteps / 2; // 14 (25 HardMode)
@@ -763,50 +762,54 @@ public static class EldritchInfluence
         string bossInvId = _baseItemIds.GetValueOrDefault(config.BossInvitationRow,
             boss == PrimordialBoss.Tangle ? TradeScreamingInvitationId : TradeIncandescentInvitationId);
 
-        foreach (var peer in peers)
+        foreach (var (peer, key) in pending)
         {
-            if (!peer.Character.LeagueQuestFlags.Contains(config.StoryCompleteLeagueFlag)) continue;
             var modPeer = PlayerOf(peer);
             var data = WorldOf(modPeer).AccountData;
-            int before = 0, after = 0;
-            bool dropMini = false, dropBoss = false;
+            bool advanced = false, deferred = false, dropMini = false, dropBoss = false;
             Saves.Atomically(() =>
             {
+                lock (ctx.Gate)
+                {
+                    if (ctx.TrackerAdvancedPeers.Contains(key)) return;
+                    if (deferInvitationToBoss && ctx.DeferredMilestonePeers.Contains(key)) return;
+                }
                 int cur = int.TryParse(data.Get(trackerKey), out int parsed) ? Math.Clamp(parsed, 0, maxSteps) : 0;
-                before = cur;
                 int next = cur + delta;
-                if (cur < miniStep && next >= miniStep)
+                bool hitsMini = cur < miniStep && next >= miniStep;
+                bool hitsBoss = !hitsMini && next >= maxSteps;
+                if (deferInvitationToBoss && (hitsMini || hitsBoss))
+                {
+                    lock (ctx.Gate) ctx.DeferredMilestonePeers.Add(key);
+                    deferred = true;
+                    return;
+                }
+                if (hitsMini)
                 {
                     dropMini = true;
                     next = miniStep; // never skip past the mini-boss invitation milestone
                 }
-                else if (next >= maxSteps)
+                else if (hitsBoss)
                 {
                     dropBoss = true;
                     next = 0;
                 }
-                after = next;
                 data.Change(trackerKey, _ => next.ToString());
-            });
-            if (deferInvitationToBoss)
-            {
-                string key = peer.Character.Account ?? CharacterName(peer);
                 lock (ctx.Gate)
                 {
-                    if (dropMini) ctx.PendingMiniInvitationPeers.Add(key);
-                    if (dropBoss) ctx.PendingBossInvitationPeers.Add(key);
+                    ctx.TrackerAdvancedPeers.Add(key);
+                    ctx.DeferredMilestonePeers.Remove(key);
                 }
-            }
-            else
-            {
-                if (dropMini && miniInvId.Length > 0)
-                    await global::Game.DropGroundItem(peer, miniInvId, (monster.X, monster.Y), monster.Name);
-                if (dropBoss && bossInvId.Length > 0)
-                    await global::Game.DropGroundItem(peer, bossInvId, (monster.X, monster.Y), monster.Name);
-            }
+                advanced = true;
+            });
+            if (deferred || !advanced) continue;
+            if (dropMini && miniInvId.Length > 0)
+                await global::Game.DropGroundItem(peer, miniInvId, (monster.X, monster.Y), monster.Name);
+            if (dropBoss && bossInvId.Length > 0)
+                await global::Game.DropGroundItem(peer, bossInvId, (monster.X, monster.Y), monster.Name);
             var (tangle, cleansing) = AtlasFeature.PrimordialTrackerCounts(data);
             byte stones = AtlasProgress.VoidstoneMask(AtlasFeature.SlotsOf(modPeer));
-            await Send(peer, AtlasProgress.TrackerDeltaMessage(stones, tangle, cleansing),
+            await Send(peer, AtlasProgress.TrackerDeltaMessage(stones, tangle, cleansing, AtlasProgress.ScryPairs(data)),
                 $"0x01a3 Atlas Eldritch witness delta (tangle {tangle}, cleansing {cleansing}, voidstones 0x{stones:X2})");
         }
     }

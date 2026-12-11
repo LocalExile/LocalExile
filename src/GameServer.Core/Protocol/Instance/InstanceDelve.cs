@@ -52,8 +52,9 @@ public static class InstanceDelve
     /// <summary>S→C 0x022e (2 bytes, read 0x1400f1180, dispatcher case 0xad): Delve encounter completion ack.</summary>
     public static byte[] EncounterComplete() => [0x02, 0x2e];
 
-    /// <summary>S→C 0x022f (13 bytes, world group, read 0x141fe44d0): lockstep Flare/Dynamite remaining count
-    /// (standard 12-byte WorldRecord header + <c>u8 remainingCount</c>).</summary>
+    /// <summary>S→C 0x022f (13 bytes, world group, read 0x141fe44d0, handler FUN_1415e18c0): lockstep Delve Flare
+    /// remaining count (standard 12-byte WorldRecord header + <c>u8 flaresRemaining</c>). In 3.29 this unconditionally
+    /// writes <c>session + 0xd87c</c> (<c>raw14[8]</c> = Flares), so emit it only for Flare throws (not Dynamite).</summary>
     public static byte[] EquipmentCount(uint playerObjectId, byte remainingCount, uint orderKey = 0, ushort checkpoint = 0) =>
         new LoginWriter().U16(EquipmentCountId).U32(playerObjectId).U32(orderKey).U16(checkpoint).U8(remainingCount).ToArray();
 
@@ -120,7 +121,8 @@ public static class InstanceDelve
 
     /// <summary>The resource snapshot with the account's saved chart focus (native i16 X / u16 Y), depth records
     /// (<c>raw20[4:6]</c> deepest depth, <c>raw20[18:20]</c> mineshaft depth, <c>raw14[2:4]</c> solo depth,
-    /// <c>raw14[10] = 0x0a</c>), and sync <paramref name="flag"/> (0 on entry/chart, 2 on mid-instance resync).</summary>
+    /// <c>raw14[10] = 0x0a</c> Delve Solo Streak 0..10 per 3.29 FUN_140443130 / ClientStrings DelveSoloStreak),
+    /// and sync <paramref name="flag"/> (0 on entry/chart, 2 on mid-instance resync).</summary>
     public static byte[] DelveData(ushort sulphite, uint azurite, byte flares, byte dynamite,
         IReadOnlyList<byte>? upgrades, short chartX, ushort chartY,
         ushort deepestDepth, ushort mineshaftDepth = 0, ushort soloDepth = 0, byte flag = 0)
@@ -136,7 +138,7 @@ public static class InstanceDelve
         System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(raw14.AsSpan(2), soloDepth);
         System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(raw14.AsSpan(4), chartY);
         System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(raw14.AsSpan(6), chartX);
-        raw14[8] = flares; raw14[9] = dynamite; raw14[10] = 0x0a;
+        raw14[8] = flares; raw14[9] = dynamite; raw14[10] = 0x0a; // DelveSoloStreak (0..10)
         return new LoginWriter().U16(DelveDataId).U8(flag).Bytes(raw20).Bytes(raw14).ToArray();
     }
 
@@ -295,7 +297,8 @@ public sealed record WalkBlockerObject(int GridX, int GridY)
 }
 
 /// <summary>Physical Azurite shard (<c>Metadata/Terrain/Leagues/Delve/Objects/DelveAzuriteShard</c>, 33B retail blob:
-/// Positioned, Transitionable, Animated, Magnetic; awake on create).</summary>
+/// Positioned, Transitionable, Animated with flag <c>0x08</c> 12-byte payload <c>(animId=2, animTime=0, animParam=0)</c>;
+/// ClientMagnetic reads 0 bytes at creation; awake on create so callers must not emit a separate <c>0x01a9</c>).</summary>
 public sealed record DelveAzuriteShardObject(int GridX, int GridY, float Rotation = 0)
 {
     public const string MetadataPath = "Metadata/Terrain/Leagues/Delve/Objects/DelveAzuriteShard";
@@ -304,15 +307,15 @@ public sealed record DelveAzuriteShardObject(int GridX, int GridY, float Rotatio
         .U8(0x02).U8(0)                                             // awake flag, 0 base data entries
         .I32(GridX).I32(GridY).F32(Rotation).U16(0).U8(0).U8(0)     // Positioned
         .U8(1)                                                      // Transitionable: state 1
-        .U8(0x08)                                                   // Animated
-        .U8(0x02).Zeros(11)                                         // Magnetic (12B)
-        .U8(0)                                                      // tasks
+        .U8(0x08).U32(2).F32(0).U32(0)                              // Animated (flag 0x08: u32 animId, f32 animTime, u32 animParam)
+        .U8(0)                                                      // tasks (ClientMagnetic reads 0 bytes)
         .ToArray();
 }
 
 /// <summary>Thrown Delve Dynamite (<c>Metadata/Terrain/Leagues/Delve/Objects/Dynamite/DelveDynamiteBase</c>, 40B retail blob:
-/// 1 base property, Positioned, Animated, LimitedLifespan; awake on create).</summary>
-public sealed record DelveDynamiteObject(int GridX, int GridY, float Rotation = 0, float LifespanScale = 1f)
+/// 1 base property, Positioned, Animated with flag <c>0x08</c> 12-byte payload <c>(animId=0, animTime=0, animParam)</c>;
+/// LimitedLifespan reads 0 bytes at creation; awake on create so callers must not emit a separate <c>0x01a9</c>).</summary>
+public sealed record DelveDynamiteObject(int GridX, int GridY, float Rotation = 0, float AnimParam = 1f)
 {
     public const string MetadataPath = "Metadata/Terrain/Leagues/Delve/Objects/Dynamite/DelveDynamiteBase";
 
@@ -320,8 +323,7 @@ public sealed record DelveDynamiteObject(int GridX, int GridY, float Rotation = 
         .U8(0x02).U8(1)                                             // awake flag, 1 base data entry
         .U32(0x4ac375a4u).U8(0).U8(1).U8(0x0a).U8(1)                // base property (3.29 vtype 0x0a; FUN_141dfe5a0)
         .I32(GridX).I32(GridY).F32(Rotation).U16(0).U8(0).U8(0)     // Positioned
-        .U8(0x08)                                                   // Animated
-        .Zeros(8).F32(LifespanScale)                                // LimitedLifespan (12B)
-        .U8(0)                                                      // tasks
+        .U8(0x08).U32(0).F32(0).F32(AnimParam)                      // Animated (flag 0x08: u32 animId, f32 animTime, f32 animParam)
+        .U8(0)                                                      // tasks (LimitedLifespan reads 0 bytes)
         .ToArray();
 }

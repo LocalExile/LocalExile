@@ -663,7 +663,7 @@ public static partial class Game
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0
             || OpenStashOrNull(player) is not { IsTrade: false } stash) return;
-        if (move.Tabs is not [var (firstTab, firstAffinity), ..])
+        if (move.Tabs.Count == 0)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e1 move item {move.ItemId} to its affinity tab: refused (no tab named): {hex}");
             return;
@@ -707,15 +707,12 @@ public static partial class Game
         }
         if (!anyMoved)
         {
-            var fallback = move.Tabs.FirstOrDefault(t => t.Tab != InstanceStash.LockerTabIndex);
-            if (fallback.Tab != 0 || fallback.Affinity != 0 || firstTab != InstanceStash.LockerTabIndex)
-            {
-                ushort refusalTab = fallback != default ? fallback.Tab : firstTab;
-                byte refusalAffinity = fallback != default ? fallback.Affinity : firstAffinity;
-                if (refusalTab != InstanceStash.LockerTabIndex)
-                    await Send(player, InstanceStash.EncodeAffinityMoveResult(false, refusalTab, 0, refusalAffinity, kind),
-                        $"0x00d5 affinity move refused: tab {refusalTab} affinity={refusalAffinity} kind={kind}");
-            }
+            (ushort Tab, byte Affinity)? fallback = null;
+            foreach (var entry in move.Tabs)
+                if (entry.Tab != InstanceStash.LockerTabIndex) { fallback = entry; break; }
+            if (fallback is var (refusalTab, refusalAffinity))
+                await Send(player, InstanceStash.EncodeAffinityMoveResult(false, refusalTab, 0, refusalAffinity, kind),
+                    $"0x00d5 affinity move refused: tab {refusalTab} affinity={refusalAffinity} kind={kind}");
         }
     }
 

@@ -278,13 +278,26 @@ public sealed partial class DelveModule : IModule
         {
             var modPlayer = PlayerOf(player);
             if (!modPlayer.AreaId.StartsWith("Delve", StringComparison.Ordinal)) return [];
-            byte areaLevel = modPlayer.AreaId == MineId
-                ? MineLevel(module, modPlayer)
-                : (byte)Math.Clamp(ServerLevels.AreaLevel(modPlayer.AreaId), 1, 100);
-            return [
-                ($"0x015b Delve map overlay area level {areaLevel}", InstanceProtocol.MapOverlayNotice(areaLevel)),
-                ("0x0228 Delve resources and equipment", DelveData(modPlayer)),
-            ];
+            if (modPlayer.AreaId == MineId)
+            {
+                byte areaLevel = MineLevel(module, modPlayer);
+                return [
+                    ($"0x015b Delve map overlay area level {areaLevel}", InstanceProtocol.MapOverlayNotice(areaLevel)),
+                    ("0x0228 Delve resources and equipment", DelveData(modPlayer)),
+                ];
+            }
+            return [("0x0228 Delve resources and equipment", DelveData(modPlayer))];
+        });
+        // Grant built-in Delve Flare and Dynamite skills to the Actor skill list in Delve_Main so 3.29 HUD buttons
+        // (FUN_1401de970 / FUN_1401dd860) show and hotkeys emit C→S 0x0190 with 0x8300 / 0x8b00.
+        GameEvents.GrantedSkills.Add(module.Manifest.Id, player =>
+        {
+            if (player.Layout.Id != MineId) return [];
+            var skills = SkillsFor(player);
+            List<GrantedSkill> extra = [];
+            if (skills.Find(InstanceDelve.ThrowFlareSkillId, "Flare", 1) is { } flare) extra.Add(flare);
+            if (skills.Find(InstanceDelve.ThrowDynamiteSkillId, "Dynamite", 1) is { } dynamite) extra.Add(dynamite);
+            return extra;
         });
         GameEvents.Packet(InstanceProtocol.UseInstantSkillAtLocationId).Add(module.Manifest.Id, async (player, bytes) =>
         {
@@ -663,8 +676,9 @@ public sealed partial class DelveModule : IModule
         });
         if (!spent) return;
 
-        await global::Game.SendWorldRecord(player, player.Id, InstanceDelve.EquipmentCount(player.Id, remaining),
-            $"0x022f Delve {(isFlare ? "flare" : "dynamite")} remaining: {remaining}");
+        if (isFlare)
+            await global::Game.SendWorldRecord(player, player.Id, InstanceDelve.EquipmentCount(player.Id, remaining),
+                $"0x022f Delve flare remaining: {remaining}");
         await modPlayer.Send(DelveData(modPlayer, flag: 2), $"0x0228 Delve mid-instance resync (flag=2, {(isFlare ? "flares" : "dynamite")}={remaining})");
 
         var spot = player.Layout.Near(target);
@@ -694,7 +708,6 @@ public sealed partial class DelveModule : IModule
             await global::Game.SendWorldCreate(player, dynId, InstanceEntities.CreateObject(dynId,
                 InstanceEntities.ObjectTypeHash(DelveDynamiteObject.MetadataPath),
                 new DelveDynamiteObject(spot.X, spot.Y, rot).Blob()), $"Delve dynamite 0x{dynId:x} at {spot}", valid);
-            await global::Game.SendWorldRecord(player, dynId, InstanceProtocol.EnterWakeZone(dynId), null, valid);
             int radius = (int)Math.Clamp(25.0 * (100 + stats.GetValueOrDefault(Stat.DelveDynamiteRadiusPlusPct)) / 100.0, 15.0, 60.0);
             int dmgPct = Math.Max(100, 100 + stats.GetValueOrDefault(Stat.DelveDynamiteDamagePlusPct));
             _ = DetonateDynamiteAsync(player, modPlayer, dynId, spot, radius, dmgPct, valid);

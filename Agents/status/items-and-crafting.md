@@ -284,7 +284,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Retail wire parity (offline verified): `0x0018` `FailedToApplyCurrency` + `0x0263`, `0x0018` `EnteredArea`,
   ground gold `WorldPopupIcon` (`entityId = 0`), vendor sale lock flags/`0x00b8`/`0x00c1` teardown, `0x00c0`
   flags (`0x04`/`0x08`/`0x20`/`0x40`) + `0x00bf` Map Device blocked-rect, Unique `FlavourText` HASH16, `SkillGem`
-  `+0x40`, awake `WorldItem` `InteractionAction = 1`, and Mageblood `0x0263` `0x04b3`.
+  `+0x40`, `WorldItem` `InteractionAction = 1`, and Mageblood `0x0263` `0x04b3`.
 
 ## Not working yet
 

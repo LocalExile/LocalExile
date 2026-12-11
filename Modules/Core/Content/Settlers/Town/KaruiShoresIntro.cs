@@ -108,7 +108,7 @@ public static class KaruiShoresIntro
         public bool FaustusNearbyPlayed;
     }
     static readonly ConditionalWeakTable<Player, TickAccumulator> TickAccumulators = new();
-    static readonly System.Collections.Concurrent.ConcurrentDictionary<TownScope, byte> KnownActiveTowns = new();
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<TownScope, bool> KnownActiveTowns = new();
 
     public static void ResetCaches() => KnownActiveTowns.Clear();
 
@@ -129,21 +129,21 @@ public static class KaruiShoresIntro
         var scope = VillageTownService.ScopeOf(player);
         if (IsVillageHubArea(player))
         {
-            KnownActiveTowns[scope] = 0;
+            KnownActiveTowns[scope] = true;
             return true;
         }
-        if (KnownActiveTowns.ContainsKey(scope)) return true;
         if (player.Character.LeagueQuestFlags.Contains(LqfKingsmarchUnlocked)
             || player.Character.LeagueQuestFlags.Contains(LqfJohanTownIntro))
         {
-            KnownActiveTowns[scope] = 0;
+            KnownActiveTowns[scope] = true;
             return true;
         }
+        if (KnownActiveTowns.TryGetValue(scope, out bool active)) return active;
         if (!Saves.IsOpen) return false;
         var (account, league) = VillageStore.ScopeOf(player);
-        if (VillageStore.Load(account, league) is null) return false;
-        KnownActiveTowns[scope] = 0;
-        return true;
+        bool exists = VillageStore.Load(account, league) is not null;
+        KnownActiveTowns[scope] = exists;
+        return exists;
     }
 
     /// <summary>Area-local quest flags granted in Kingsmarch (<c>IsKingsmarchArea</c> + <c>IsMapOwner</c>).</summary>

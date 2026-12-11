@@ -86,7 +86,7 @@ public sealed partial class DelveModule
             var player = PlayerOf(leaving);
             if (_states.TryGetValue(player, out var leavingState))
             {
-                lock (leavingState.AzuriteShards) leavingState.AzuriteShards.Clear();
+                await CreditRemainingAzuriteShards(player, leavingState, notifyClient: false);
                 lock (leavingState.ActiveFlares) leavingState.ActiveFlares.Clear();
             }
             foreach (var attempt in _attempts.Values.Where(a => ReferenceEquals(a.Player, player)))
@@ -207,9 +207,7 @@ public sealed partial class DelveModule
         uint[] flareIds;
         lock (state.ActiveFlares) { flareIds = [.. state.ActiveFlares]; state.ActiveFlares.Clear(); }
         foreach (uint id in flareIds) await RemoveSceneObject(modPlayer, id);
-        (uint Id, int X, int Y, uint Value)[] leftoverShards;
-        lock (state.AzuriteShards) { leftoverShards = [.. state.AzuriteShards]; state.AzuriteShards.Clear(); }
-        foreach (var shard in leftoverShards) await RemoveSceneObject(modPlayer, shard.Id);
+        await CreditRemainingAzuriteShards(modPlayer, state, notifyClient: true);
         bool completed = !forceStart && (state.Journey?.Completed == true || player.Instance.HasState(DestinationFlag(modPlayer)));
         var start = completed ? rail.Points[^1] : rail.Points[0];
         if (completed) await EnsureDestinationLight(modPlayer, state, start);
@@ -234,5 +232,31 @@ public sealed partial class DelveModule
         await ChangeArea(player,
             new PendingTransfer(InstanceDelve.MineArea, 0, true, AtSpawn: true) { Seed = attempt.Seed, TransitionType = InstanceTransfer.TransitionWaypoint }, "Delve route segment");
         if (!player.LeavingArea) await AbortTrip(module, modPlayer, attempt, "departure refused");
+    }
+
+    static async Task CreditRemainingAzuriteShards(IPlayer modPlayer, State state, bool notifyClient)
+    {
+        (uint Id, int X, int Y, uint Value)[] leftover;
+        lock (state.AzuriteShards)
+        {
+            if (state.AzuriteShards.Count == 0) return;
+            leftover = [.. state.AzuriteShards];
+            state.AzuriteShards.Clear();
+        }
+        uint totalAdded = 0;
+        foreach (var shard in leftover) totalAdded += shard.Value;
+        uint finalBalance = 0;
+        if (totalAdded > 0)
+            ChangeEquipment(WorldOf(modPlayer).AccountData, p => { finalBalance = p.Azurite + totalAdded; return p with { Azurite = finalBalance }; });
+        var player = PlayerOf(modPlayer);
+        if (notifyClient && !player.Closed && !player.LeavingArea)
+        {
+            foreach (var shard in leftover) await RemoveSceneObject(modPlayer, shard.Id);
+            if (totalAdded > 0)
+                await modPlayer.Send(InstanceDelve.AzuriteChanged(finalBalance),
+                    $"0x0227 Delve auto-credited {leftover.Length} remaining azurite shard(s) (+{totalAdded}) -> {finalBalance}");
+            if (finalBalance >= AzuriteNiko.Value && !player.Character.HasQuestFlag("NikoHaveEnoughAzurite"))
+                await SetQuestFlags(player, ["NikoHaveEnoughAzurite"]);
+        }
     }
 }

@@ -510,7 +510,7 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                 // The network reader copies the flags byte verbatim; unlike the native copy it does not derive
                 // bit 5 (or bit 4) from the variant/support index. Normalize them here for both standalone and nested gems.
                 case "SkillGem": w.I32(GemExperience).U32((uint)GemVariant)
-                    .U8((byte)((GemFlags & ~0x20) | (GemVariant > 0 ? 0x20 : 0) | (SupportGemIndex > 0 ? 0x10 : 0)))
+                    .U8((byte)((GemFlags & ~0x30) | (GemVariant > 0 ? 0x20 : 0) | (SupportGemIndex > 0 ? 0x10 : 0)))
                     .U16(SupportGemIndex); break;
                 // StoredExperience slot 5 (0x141ebaec0; write slot 4 0x141ebae80): one u32 at +0x18 (Facetor's Lens,
                 // Magmatic Ore). Shares GemExperience so it persists in the existing gem_experience column without
@@ -639,22 +639,24 @@ public sealed record WorldItemObject(int GridX, int GridY, Item Item)
     /// <summary>The player placed this item on the ground, rather than a monster or script drop.</summary>
     public bool PlayerDropped { get; init; }
 
-    /// <summary>Whether the WorldItem creation blob marks the object awake (<c>blob[0] |= 0x02</c>).</summary>
+    /// <summary>Whether the WorldItem creation blob marks the object awake (<c>blob[0] |= 0x02</c>). Leave <c>false</c>
+    /// when the caller also emits S→C <c>0x01a9</c> (<c>EnterWakeZone</c>) to avoid client double-wake errors.</summary>
     public bool Awake { get; init; }
 
-    /// <summary>InteractionAction component byte (retail sends 1 on live ground items).</summary>
+    /// <summary>InteractionAction component byte (retail sends 1 on live ground items; 0 for bare <see cref="Blob()"/>).</summary>
     public byte InteractionAction { get; init; }
 
     public byte[] Blob() => Blob(justDropped: false, tasks: null, owner: 0, remainingMs: 0, awake: Awake, interactionAction: InteractionAction);
 
     /// <summary>
-    /// Serializes the WorldItem creation blob for a live ground drop (awake <c>0x02</c> and <c>InteractionAction = 1</c>
-    /// matching retail 3.30 capture). Optional zero-payload <paramref name="tasks"/> (each a <c>GameObjectTasks</c>
-    /// HASH16, little-endian; inline reader <c>0x141ee6950</c>) are attached to the object so a later S→C <c>0x2c3</c>
-    /// <see cref="InstanceEntities.UpdateTask"/> can trigger them (e.g. <c>AutoPickupWorldItem</c>, <c>0x9c67</c>).
+    /// Serializes the WorldItem creation blob for a live ground drop (preserving <see cref="Awake"/> so callers that emit
+    /// S→C <c>0x01a9</c> do not double-wake, and writing <see cref="InteractionAction"/> when set, else <c>1</c>).
+    /// Optional zero-payload <paramref name="tasks"/> (each a <c>GameObjectTasks</c> HASH16, little-endian; inline reader
+    /// <c>0x141ee6950</c>) are attached to the object so a later S→C <c>0x2c3</c> <see cref="InstanceEntities.UpdateTask"/>
+    /// can trigger them (e.g. <c>AutoPickupWorldItem</c>, <c>0x9c67</c>).
     /// </summary>
     public byte[] Blob(bool justDropped, IReadOnlyList<ushort>? tasks = null, uint owner = 0, uint remainingMs = 0) =>
-        Blob(justDropped, tasks, owner, remainingMs, awake: true, interactionAction: 1);
+        Blob(justDropped, tasks, owner, remainingMs, awake: Awake, interactionAction: InteractionAction != 0 ? InteractionAction : (byte)1);
 
     /// <summary>Overload with explicit <paramref name="awake"/> and <paramref name="interactionAction"/> bytes.</summary>
     public byte[] Blob(bool justDropped, IReadOnlyList<ushort>? tasks, uint owner, uint remainingMs, bool awake, byte interactionAction)

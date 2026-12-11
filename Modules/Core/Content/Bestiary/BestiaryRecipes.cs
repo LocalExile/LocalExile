@@ -115,8 +115,11 @@ public static class BestiaryRecipes
     /// level sets the result's item level (the panel's top-left slot); null when the list cannot fill it. When
     /// <paramref name="preferredWireIds"/> is provided (from C→S 0x021f manual Blood Altar slot overrides), matching beasts
     /// from that list are consumed ahead of automatic picks.</summary>
+    public static IReadOnlyList<BestiaryCaptures.Beast>? Pick(Recipe recipe, IReadOnlyList<BestiaryCaptures.Beast> beasts) =>
+        Pick(recipe, beasts, null);
+
     public static IReadOnlyList<BestiaryCaptures.Beast>? Pick(Recipe recipe, IReadOnlyList<BestiaryCaptures.Beast> beasts,
-        IReadOnlyList<ushort>? preferredWireIds = null)
+        IReadOnlyList<ushort>? preferredWireIds)
     {
         var preferred = new List<BestiaryCaptures.Beast>();
         if (preferredWireIds is { Count: > 0 })

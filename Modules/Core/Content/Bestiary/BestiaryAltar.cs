@@ -341,9 +341,9 @@ public static class BestiaryAltar
     /// <summary>C→S 0x021f: stores per-player manual beast wire ID overrides for the Blood Altar, or clears them on count 0.</summary>
     public static void SetManualBeasts(IModuleContext module, Player player, ReadOnlySpan<byte> bytes)
     {
-        if (bytes.Length < 3) return;
+        if (!InMenagerie(player) || SlotClosed(player) is not null || bytes.Length < 3) return;
         int count = bytes[2];
-        if (bytes.Length < 3 + count * 2) return;
+        if (count > BestiaryRecipes.BeastsPerRecipe || bytes.Length < 3 + count * 2) return;
         if (count == 0)
         {
             ManualBeasts.Remove(player);
@@ -426,6 +426,10 @@ public static class BestiaryAltar
             {
                 var entry = items.Items(row).FirstOrDefault(i => i.Id == itemId);
                 if (entry is null || items.IsOffered(entry.Id)) continue;
+                if (entry.Item.Components.Contains("Quest") || ItemsFor(player).Stash.IsQuestItem(entry.Item.TypeHash)
+                    || entry.Item.MercenaryLocked || entry.Item.SkinTransferSource is not null
+                    || GameEvents.FirstInventoryRefusal(player, Slot, entry.Item, null, 0, 0) is not null)
+                    return;
                 var shape = ShapeOf(entry.Item);
                 if (shape is { Width: > 2 } or { Height: > 4 }) return;
                 items.Remove(row, entry.Id);
@@ -441,6 +445,10 @@ public static class BestiaryAltar
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(movedFrom),
             items.NextRevision(movedFrom), [itemId], []),
             $"0x00bf Blood Altar Ctrl+click removed item {itemId} from row {movedFrom}");
+        if (movedFrom == PlayerInventories.ExpandedInventory)
+            await SyncExpandedInventory(player);
+        await GameEvents.RunInventoryChanged(player, movedFrom);
+        await GameEvents.RunInventoryChanged(player, Slot);
     }
 
     // ---- crafting ----------------------------------------------------------------------------------------------------

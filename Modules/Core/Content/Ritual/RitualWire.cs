@@ -149,7 +149,8 @@ static class RitualWire
         Favours(tribute, 0, rows, altars, done);
 
     /// <summary>S→C 0x007b kind 0x38: opens the Ritual favour window bound to Manager-1 <paramref name="inventoryId"/>
-    /// (<paramref name="fromAltar"/> = true passes argB = 1 when opened by clicking an altar, 0 from HUD button C→S 0x0169).</summary>
+    /// (<paramref name="fromAltar"/> = true passes argB = 1 matching retail when opened from an altar; 3.29 client
+    /// <c>FUN_142169dd0</c> case <c>0x38</c> ignores argB and forwards only <paramref name="inventoryId"/>).</summary>
     public static byte[] OpenFavoursWindow(uint inventoryId = ShopInventoryId, bool fromAltar = false) =>
         InstanceWaypoints.OpenUi(FavoursUiKind, inventoryId, fromAltar ? 1u : 0u);
 

@@ -171,7 +171,7 @@ public static class CosmeticsFeature
     // personal hideout list includes all exported templates; the guild list stays empty.
     internal static async Task AnswerMtxRequest(Player player, InstanceMicrotransactions.Lists asked)
     {
-        var owned = LocalShopFeature.CombinedOwned(player);
+        var owned = WithEquippedFlags(player, LocalShopFeature.CombinedOwned(player));
         if (asked.HasFlag(InstanceMicrotransactions.Lists.Records))
             await Send(player, InstanceMicrotransactions.Added(owned, InstanceMicrotransactions.Records),
                 $"0x01f4 microtransactions: {owned.Count} owned (the panel's records)");
@@ -377,6 +377,26 @@ public static class CosmeticsFeature
         || player.Character.SkillSlots.Values.Any(s => s.RecordId == recordId)
         || ExtraCosmetics(player).Any(e => e.Id == recordId);
 
+    internal static IReadOnlyList<InstanceMicrotransactions.Record> WithEquippedFlags(Player player,
+        IReadOnlyList<InstanceMicrotransactions.Record> records)
+    {
+        if (records.Count == 0) return records;
+        HashSet<uint>? equipped = null;
+        foreach (var w in WornCosmetics(player)) if (w.Id != 0) (equipped ??= []).Add(w.Id);
+        foreach (var s in player.Character.SkillSlots.Values) if (s.RecordId != 0) (equipped ??= []).Add(s.RecordId);
+        foreach (var e in ExtraCosmetics(player)) if (e.Id != 0) (equipped ??= []).Add(e.Id);
+        if (equipped is null) return records;
+        var stamped = new InstanceMicrotransactions.Record[records.Count];
+        for (int i = 0; i < records.Count; i++)
+        {
+            var r = records[i];
+            stamped[i] = equipped.Contains(r.Id)
+                ? r with { Flags8 = (byte)(r.Flags8 | InstanceMicrotransactions.RecordFlagInUse) }
+                : r;
+        }
+        return stamped;
+    }
+
     internal static async Task SetSlotTier(Player player, (byte Slot, byte Tier) change)
     {
         if (player.Closed || player.LeavingArea) return;
@@ -441,7 +461,9 @@ public static class CosmeticsFeature
         if (LocalShopFeature.FindRecord(player, recordId) is not { } record) return;
         await Send(player, InstanceMicrotransactions.RecordStatReset(record.Id),
             $"0x0211 reset MTX stat counter for record {record.Id}");
-        await Send(player, InstanceMicrotransactions.RecordUpsert(record with { Qword = 0 }, isStore: false, isGuild: false, justReceived: false),
+        byte flags8 = RecordStillEquipped(player, record.Id) ? InstanceMicrotransactions.RecordFlagInUse : (byte)0;
+        await Send(player, InstanceMicrotransactions.RecordUpsert(record with { Qword = 0, Flags8 = flags8 },
+                isStore: false, isGuild: false, justReceived: false),
             $"0x0204 upsert MTX record {record.Id} after stat reset");
     }
 
