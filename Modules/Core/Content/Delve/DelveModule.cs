@@ -603,7 +603,9 @@ public sealed partial class DelveModule : IModule
         bool mine = world.AreaHash == InstanceDelve.MineArea;
         float rotation = mine ? new DelveJourney(rails!.Points, 0).Heading(0) : CrawlerRotation;
         await CreateCrawlerBody(player, state, x, y, rotation, roaming: mine && Mine(module, player).Pending is not null);
-        await BlockCrawler(module, player, state, x, y, rotation);
+        // ResetScene places the mine's blockers at the saved checkpoint. Creating them here
+        // too replaces all three awake objects in the same frame.
+        if (!mine) await BlockCrawler(module, player, state, x, y, rotation);
         if (mine && rails is { } rail)
         {
             foreach (var (point, checkpointId, completed) in new[] { (rail.Points[0], id + 5, true), (rail.Points[^1], id + 4, savedDestination) })

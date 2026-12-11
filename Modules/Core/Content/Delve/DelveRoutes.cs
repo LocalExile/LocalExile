@@ -224,6 +224,7 @@ public sealed partial class DelveModule
             await global::Game.FadeTeleportPlayer(player, (start.X + 10, start.Y), "Delve scene reset");
         }
         await global::Game.SendWorldRecord(modPlayer, state.Crawler, InstanceProtocol.AnimationUpdate(state.Crawler, 0, 0, 1));
+        if (forceStart) return; // StartTrip removes any parked blockers before the Crawler moves.
         var presentation = new DelveJourney(rail.Points, 0);
         await BlockCrawler(module, modPlayer, state, start.X, start.Y, presentation.Heading(completed ? presentation.Length : 0));
     }
