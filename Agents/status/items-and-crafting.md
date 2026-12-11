@@ -270,8 +270,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [13](../docs/protocol/13-items.md), "Currency metamod protection".
 - Repeat currency use by type on passives (`C→S 0x78`) and world objects (`C→S 0x79`) routes to Tattoo/Scouring,
   Strongbox and Essence handlers (offline verified; live client check pending).
-- Divine Vessels drop as the one-cell base used by the fragment stash. Both empty base types can capture
-  Pantheon souls in matching Atlas maps and unlock upgrades at Sin (soul capture not checked live).
+- Divine Vessels drop as the one-cell base used by the fragment stash. Both empty base types capture Pantheon
+  souls in matching Atlas maps (verified live 2026-12-11); right-clicking a soul unlocks its upgrade, also before An
+  End to Hunger, and a repeat soul turns it off and on again (verified live). Sin's hand-in is not checked live.
   Docs: [pantheon](../docs/game/campaign/pantheon.md).
 - Foulborn jewels (all 29), section-scoped unique roll groups (Ralakesh's Impatience and 3.29
   Eyes of the Greatwolf), and `Can be modified while Corrupted` crafting work offline (live check pending).
