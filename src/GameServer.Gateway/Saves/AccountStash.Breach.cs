@@ -6,8 +6,9 @@ using GameServer.Core.Protocol.Instance;
 /// group 0x01 Provisioning, 0x11 Lavish, 0x21 Ancient or 0x31 Mysterious, and asks 0x142481d00 (stash type 22) for the
 /// page count, 6, giving keys <c>(page &lt;&lt; 56) | group</c>: 24 in all (BreachStashTabSubStashGroup holds the four
 /// buttons). A page is a hidden child tab of the Breach tab with that key, like a map tab page (AccountStash.Map).
-/// The Growing Wombgift (GraftItemFruit) has no group. The page grid is not in the client data: 12 × 8, the panel's
-/// frame, is ESTIMATED.
+/// The Growing Wombgift (GraftItemFruit) has no group: 3.27.0i removed it with Fleshgraft and the implants (poewiki
+/// Growing_Wombgift), so the four groups are all of 3.29's Wombgifts. The page grid is not in the client data: 12 × 8,
+/// the panel's frame, is ESTIMATED.
 /// </summary>
 public sealed partial class AccountStash
 {
