@@ -382,7 +382,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Blight: pump, lanes, Fast-Forward (`0x0264`), Blight HUD (`0x0266`–`0x0269`, decoded from 3.29.3d readers), all 30
   towers, themed waves/bosses, the pump's loot explosion (lane monsters' drops burst from it on win or loss; the bank
-  is held in memory only, so a defence that never ends, by a Gateway restart or module reload, loses it),
+  survives a module reload in the instance snapshot and is lost on Gateway restart),
   Blighted/Blight-ravaged maps (`AtlasNode 144` `0xf0bc`), all 9 Scarabs, Atlas passives,
   Cassia (`NpcUsesLeagueFlags`, completion-gated anointing), anointing (`0x007b` `0x28`/`0x00f4`/`0x026b`), Oil
   Extractor, and spores (live-verified on 3.29.3d for Blighted/Blight-ravaged maps, regular map + Scarab, towers, waves,

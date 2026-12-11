@@ -304,6 +304,8 @@ public sealed class DropRoll(Player player, MonsterInfo monster)
 
     Action<List<ItemDrops.Drop>>? _placing;
 
+    public bool HasPlacing => _placing is not null;
+
     /// <summary>Registers a callback on the kill's finished drops (after every server rule: corruption, identification,
     /// stacking), just before they are placed on the ground; it may take drops out of the list. Runs only for a kill
     /// whose loot is committed, never for an inspection.</summary>

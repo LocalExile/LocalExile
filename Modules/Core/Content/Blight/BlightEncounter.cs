@@ -91,7 +91,6 @@ public sealed class Defence(uint pump, (int X, int Y) cell, float rotation, byte
     public readonly Dictionary<uint, ushort> InvigoratedBuffInstances = [];
     public ushort NextTowerBuffInstance = 0x2000;
     /// <summary>Monster loot banked during the defence, burst at the pump when it ends, won or lost.</summary>
-    // shortcut: not in SavedDefence, so a module reload mid-defence loses the bank; persist it if reloads matter.
     public readonly List<Item> BankedPumpLoot = [];
     /// <summary>The killer of each banked item's monster, by character name (no live Player held): the burst drops
     /// the item as theirs (ground allocation) when they are still in the area.</summary>
@@ -149,6 +148,7 @@ public sealed class SavedDefence
     public Dictionary<uint, int> PathIndex = [];
     public List<uint> Resolved = [];
     public List<BlightChestState> Chests = [];
+    public List<(Item Item, string? Killer)>? BankedLoot;
 }
 
 public sealed class SavedSpot
@@ -604,15 +604,32 @@ public sealed class BlightEncounter
             foreach (var (id, i) in s.PathIndex) d.PathIndex[id] = i;
             d.Resolved.UnionWith(s.Resolved);
             foreach (var c in s.Chests) d.Chests[c.Id] = c;
+            if (s.BankedLoot is not null)
+                foreach (var (item, killer) in s.BankedLoot)
+                {
+                    d.BankedPumpLoot.Add(item);
+                    if (killer is not null) d.BankedPumpKillers[item] = killer;
+                }
             if (d.Phase != Phase.Ready) d.Plan = MakePlan(player, d);
             run.Defences.Add(d);
         }
         return run;
     }
 
-    void Save(Player player, Run run)
+    // Snapshot the potentially large item lists only at module unload, outside the periodic tick.
+    internal void SaveForReload()
     {
-        if (player.Instance is not { } instance) return;
+        foreach (var (instance, run) in Runs)
+            Save(instance, run, includeLoot: true);
+    }
+
+    static void Save(Player player, Run run)
+    {
+        if (player.Instance is { } instance) Save(instance, run, includeLoot: false);
+    }
+
+    static void Save(InstanceState instance, Run run, bool includeLoot)
+    {
         var saved = new SavedRun();
         lock (run.Gate)
             foreach (var d in run.Defences)
@@ -639,6 +656,8 @@ public sealed class BlightEncounter
                         PathIndex = new(d.PathIndex), Resolved = [.. d.Resolved],
                         Monsters = [.. d.Monsters.Select(m => new SavedMonster { Id = m.Key, Lane = m.Value.Lane, Rarity = m.Value.Rarity })],
                         Chests = [.. d.Chests.Values],
+                        BankedLoot = includeLoot && d.BankedPumpLoot.Count > 0
+                            ? [.. d.BankedPumpLoot.Select(i => (i, d.BankedPumpKillers.GetValueOrDefault(i)))] : null,
                     });
         instance.ContentState[StateKey] = JsonSerializer.Serialize(saved, Json);
     }

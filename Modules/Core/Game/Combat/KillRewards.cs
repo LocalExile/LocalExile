@@ -395,10 +395,14 @@ public static partial class Game
                     drops[i] = drops[i] with { Item = magic with { Identified = true } };
         var stacked = ItemDrops.Stacked(drops);
         if (!award || modded is null) return stacked;
-        var placed = stacked.ToList();
-        modded.ApplyPlacing(placed);
+        if (modded.HasPlacing)
+        {
+            var placed = stacked as List<ItemDrops.Drop> ?? stacked.ToList();
+            modded.ApplyPlacing(placed);
+            stacked = placed;
+        }
         modded.Award();
-        return placed;
+        return stacked;
     }
 
     static void FullyLinkDrops(List<ItemDrops.Drop> drops)
