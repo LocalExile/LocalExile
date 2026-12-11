@@ -675,22 +675,31 @@ public sealed class BreachEncounter
             int i = breach.Fallen;
             double angle = LootWalkAngle(i), radius = LootWalkRadius(i);
             // Near never returns the cell itself (it searches rings 6-20): resolve once, keeping a walkable walk point.
-            // An item counts as fallen only once dropped: a failed drop is tried again next tick, its last try at the
-            // centre, and only an item that fails there too is given up (logged).
+            // An item counts as fallen once it is on the ground: a spot or ground add that fails is tried again next
+            // tick, its last try at the centre, and only an item that fails there too is given up (logged). A failed
+            // send is not retried: the item is already on the ground (a retry would add it twice).
+            WorldItemObject ground;
+            uint id;
             try
             {
                 var spot = breach.FallTries < FallRetries
                     ? player.Layout.Validated(((int)Math.Round(at.X + Math.Cos(angle) * radius), (int)Math.Round(at.Y + Math.Sin(angle) * radius)))
                     : at;
-                await DropGroundItem(player, spot, falling[i].Item, "Unstable Breach monster loot", resolved: true);
+                ground = new WorldItemObject(spot.X, spot.Y, falling[i].Item);
+                id = player.Instance.Ground.Add(ground, player);
             }
             catch (Exception e)
             {
                 Console.WriteLine($"[breach] Breach {breach.Index}: held item {i} failed to drop (try {breach.FallTries + 1}): {e.Message}");
                 if (breach.FallTries++ < FallRetries) return false;
+                breach.FallTries = 0;
+                breach.Fallen = i + 1;
+                continue;
             }
             breach.FallTries = 0;
             breach.Fallen = i + 1;
+            try { await SendGroundItem(player, id, ground, "Unstable Breach monster loot", justDropped: true); }
+            catch (Exception e) { Console.WriteLine($"[breach] Breach {breach.Index}: held item {i} is on the ground, its send failed: {e.Message}"); }
         }
         if (breach.Fallen < falling.Count) return false;
         // Loot held while the last drops were awaited joins the walk next tick.
