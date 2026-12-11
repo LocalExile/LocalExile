@@ -263,12 +263,21 @@ public sealed class BreachEncounter
 
     public void Clear()
     {
-        foreach (var (_, encounter) in encounters)
+        // Held and falling loot is not saved: put what is left on the instance's ground (where the walk was going, else
+        // the hand) so an unload never deletes it; players in the map see it when they next enter.
+        foreach (var (instance, encounter) in encounters)
             foreach (var breach in encounter.Breaches)
             {
-                int held, falling = breach.Falling is { } f ? f.Count - breach.Fallen : 0;
-                lock (breach.HeldLoot) held = breach.HeldLoot.Count;
-                if (held + falling > 0) Console.WriteLine($"[breach] Breach {breach.Index}: unloaded with {held} held and {falling} falling item(s) not dropped");
+                List<ItemDrops.Drop> left = breach.Falling is { } f ? f.Skip(breach.Fallen).ToList() : [];
+                lock (breach.HeldLoot) { left.AddRange(ItemDrops.Stacked(breach.HeldLoot)); breach.HeldLoot.Clear(); }
+                breach.Falling = null;
+                if (left.Count == 0) continue;
+                var at = breach.FallFrom != default ? breach.FallFrom : (breach.X, breach.Y);
+                int placed = 0;
+                foreach (var drop in left)
+                    try { instance.Ground.Add(new WorldItemObject(at.X, at.Y, drop.Item)); placed++; }
+                    catch (Exception e) { Console.WriteLine($"[breach] Breach {breach.Index}: an unloaded held item failed to drop: {e.Message}"); }
+                Console.WriteLine($"[breach] Breach {breach.Index}: unloaded; {placed} of {left.Count} held item(s) put on the ground at ({at.X}, {at.Y})");
             }
         encounters.Clear();
         delvePopulateGates.Clear();
