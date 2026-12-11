@@ -175,6 +175,7 @@ public sealed class GameModule : IModule, IDisposable
         Rules.LoadMapAreaStats();
         global::Game.LoadSynthesisPool();
         AtlasKeystoneMechanics.LoadGameData();
+        global::Game.LoadSkillSpecificStatsData();
         Rules.LoadAchievementsData();
     }
 

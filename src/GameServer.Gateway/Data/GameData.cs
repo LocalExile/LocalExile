@@ -21,6 +21,7 @@ public static class GameData
         public IReadOnlyList<GameDataStore.FxAliasRow> FxAliases { get; init; } = [];
         public IReadOnlyList<GameDataStore.FxPerAttributeRow> FxPerAttribute { get; init; } = [];
         public IReadOnlyList<GameDataStore.FxItemLocalRow> FxItemLocal { get; init; } = [];
+        public IReadOnlyList<GameDataStore.FxSkillStatRow> FxSkillStats { get; init; } = [];
         public IReadOnlyList<(string Family, string Stat)> FxAuraEffects { get; init; } = [];
         public IReadOnlyList<GameDataStore.EffectSkillRow> EffectSkills { get; init; } = [];
         public IReadOnlyList<GameDataStore.EffectBuffRow> EffectBuffs { get; init; } = [];
@@ -52,6 +53,7 @@ public static class GameData
     public static IReadOnlyList<GameDataStore.FxAliasRow> FxAliases => FxAliasesFor(GameEvents.CurrentLeague());
     public static IReadOnlyList<GameDataStore.FxPerAttributeRow> FxPerAttribute => FxPerAttributeFor(GameEvents.CurrentLeague());
     public static IReadOnlyList<GameDataStore.FxItemLocalRow> FxItemLocal => FxItemLocalFor(GameEvents.CurrentLeague());
+    public static IReadOnlyList<GameDataStore.FxSkillStatRow> FxSkillStats => FxSkillStatsFor(GameEvents.CurrentLeague());
     public static IReadOnlyList<(string Family, string Stat)> FxAuraEffects => FxAuraEffectsFor(GameEvents.CurrentLeague());
 
     /// <summary>Open world.db (bringing it up to date from sql/) and publish its rows. Called once at Gateway startup.</summary>
@@ -111,6 +113,8 @@ public static class GameData
         }
         foreach (var row in snapshot.FxItemLocal)
             if (!double.IsFinite(row.Scale)) throw new FormatException($"fx_item_local {row.Stat}: non-finite scale {row.Scale}");
+        foreach (var row in snapshot.FxSkillStats)
+            if (!double.IsFinite(row.Scale)) throw new FormatException($"fx_skill_stats {row.Stat}: non-finite scale {row.Scale}");
         foreach (var row in snapshot.FxAreaMonsterStats)
             if (!double.IsFinite(row.Scale)) throw new FormatException($"fx_modifiers {row.Stat} (enemies_area): non-finite scale {row.Scale}");
         foreach (var row in snapshot.FxAreaPlayerStats)
@@ -136,6 +140,7 @@ public static class GameData
             FxAliases = store.LoadFxAliases(),
             FxPerAttribute = store.LoadFxPerAttribute(),
             FxItemLocal = store.LoadFxItemLocal(),
+            FxSkillStats = store.LoadFxSkillStats(),
             FxAuraEffects = store.LoadFxAuraEffects(),
             EffectSkills = store.LoadEffectSkills(),
             EffectBuffs = store.LoadEffectBuffs(),
@@ -177,7 +182,8 @@ public static class GameData
         IReadOnlyList<GameDataStore.FxItemLocalRow>? ItemLocal,
         IReadOnlyList<(string Family, string Stat)>? AuraEffects,
         IReadOnlyList<GameDataStore.FxAreaStatRow>? AreaMonsterStats,
-        IReadOnlyList<GameDataStore.FxAreaStatRow>? AreaPlayerStats);
+        IReadOnlyList<GameDataStore.FxAreaStatRow>? AreaPlayerStats,
+        IReadOnlyList<GameDataStore.FxSkillStatRow>? SkillStats = null);
 
     sealed record MergedFxTables(
         int SnapshotRevision,
@@ -187,7 +193,8 @@ public static class GameData
         IReadOnlyList<GameDataStore.FxItemLocalRow> ItemLocal,
         IReadOnlyList<(string Family, string Stat)> AuraEffects,
         IReadOnlyList<GameDataStore.FxAreaStatRow> AreaMonsterStats,
-        IReadOnlyList<GameDataStore.FxAreaStatRow> AreaPlayerStats);
+        IReadOnlyList<GameDataStore.FxAreaStatRow> AreaPlayerStats,
+        IReadOnlyList<GameDataStore.FxSkillStatRow> SkillStats);
 
     static readonly object OverlayGate = new();
     static readonly List<FxOverlayEntry> _fxOverlays = [];
@@ -209,6 +216,9 @@ public static class GameData
 
     public static IReadOnlyList<GameDataStore.FxItemLocalRow> FxItemLocalFor(LeagueRuntime? league) =>
         Volatile.Read(ref _hasFxOverlays) == 0 ? Current.FxItemLocal : MergedFor(league).ItemLocal;
+
+    public static IReadOnlyList<GameDataStore.FxSkillStatRow> FxSkillStatsFor(LeagueRuntime? league) =>
+        Volatile.Read(ref _hasFxOverlays) == 0 ? Current.FxSkillStats : MergedFor(league).SkillStats;
 
     public static IReadOnlyList<(string Family, string Stat)> FxAuraEffectsFor(LeagueRuntime? league) =>
         Volatile.Read(ref _hasFxOverlays) == 0 ? Current.FxAuraEffects : MergedFor(league).AuraEffects;
@@ -256,6 +266,7 @@ public static class GameData
             List<(string Family, string Stat)>? auraEffects = null;
             List<GameDataStore.FxAreaStatRow>? areaMonster = null;
             List<GameDataStore.FxAreaStatRow>? areaPlayer = null;
+            List<GameDataStore.FxSkillStatRow>? skillStats = null;
             foreach (var entry in _fxOverlays)
             {
                 if (!string.IsNullOrEmpty(entry.Owner) && !AppliesToOwner(entry.Owner, league))
@@ -266,6 +277,7 @@ public static class GameData
                 if (entry.AuraEffects is { Count: > 0 }) (auraEffects ??= [.. snapshot.FxAuraEffects]).AddRange(entry.AuraEffects);
                 if (entry.AreaMonsterStats is { Count: > 0 }) (areaMonster ??= [.. snapshot.FxAreaMonsterStats]).AddRange(entry.AreaMonsterStats);
                 if (entry.AreaPlayerStats is { Count: > 0 }) (areaPlayer ??= [.. snapshot.FxAreaPlayerStats]).AddRange(entry.AreaPlayerStats);
+                if (entry.SkillStats is { Count: > 0 }) (skillStats ??= [.. snapshot.FxSkillStats]).AddRange(entry.SkillStats);
             }
             var built = new MergedFxTables(
                 snapshot.Revision, ovRev,
@@ -274,7 +286,8 @@ public static class GameData
                 itemLocal is null ? snapshot.FxItemLocal : [.. itemLocal],
                 auraEffects is null ? snapshot.FxAuraEffects : [.. auraEffects],
                 areaMonster is null ? snapshot.FxAreaMonsterStats : [.. areaMonster],
-                areaPlayer is null ? snapshot.FxAreaPlayerStats : [.. areaPlayer]);
+                areaPlayer is null ? snapshot.FxAreaPlayerStats : [.. areaPlayer],
+                skillStats is null ? snapshot.FxSkillStats : [.. skillStats]);
             if (league is null) Volatile.Write(ref _globalMerged, built);
             else _leagueMerged.AddOrUpdate(league, built);
             return built;
@@ -290,7 +303,41 @@ public static class GameData
         IReadOnlyList<GameDataStore.FxItemLocalRow>? itemLocal = null,
         IReadOnlyList<(string Family, string Stat)>? auraEffects = null,
         IReadOnlyList<GameDataStore.FxAreaStatRow>? areaMonsterStats = null,
-        IReadOnlyList<GameDataStore.FxAreaStatRow>? areaPlayerStats = null)
+        IReadOnlyList<GameDataStore.FxAreaStatRow>? areaPlayerStats = null) =>
+        AddFxTableOverlay(owner, aliases, perAttribute, itemLocal, auraEffects, areaMonsterStats, areaPlayerStats, skillStats: null);
+
+    /// <summary>Registers mod-provided <c>fx_skill_stats</c> rows, scoped to <paramref name="owner"/> when provided.</summary>
+    public static IDisposable AddFxSkillStats(string? owner, IReadOnlyList<GameDataStore.FxSkillStatRow> skillStats) =>
+        AddFxTableOverlay(owner, null, null, null, null, null, null, skillStats, ownHandle: true);
+
+    /// <summary>Registers mod-provided <c>fx_skill_stats</c> rows, optionally attaching lifetime ownership to <paramref name="owner"/>.</summary>
+    public static IDisposable AddFxSkillStats(string? owner, IReadOnlyList<GameDataStore.FxSkillStatRow> skillStats, bool ownHandle) =>
+        AddFxTableOverlay(owner, null, null, null, null, null, null, skillStats, ownHandle);
+
+    /// <summary>Registers mod-provided fx table rows (aliases, per-attribute, item-local, skill-specific, aura effects, and area mappings),
+    /// scoped to <paramref name="owner"/> when provided; disposing removes them cleanly.</summary>
+    public static IDisposable AddFxTableOverlay(
+        string? owner,
+        IReadOnlyList<GameDataStore.FxAliasRow>? aliases,
+        IReadOnlyList<GameDataStore.FxPerAttributeRow>? perAttribute,
+        IReadOnlyList<GameDataStore.FxItemLocalRow>? itemLocal,
+        IReadOnlyList<(string Family, string Stat)>? auraEffects,
+        IReadOnlyList<GameDataStore.FxAreaStatRow>? areaMonsterStats,
+        IReadOnlyList<GameDataStore.FxAreaStatRow>? areaPlayerStats,
+        IReadOnlyList<GameDataStore.FxSkillStatRow>? skillStats) =>
+        AddFxTableOverlay(owner, aliases, perAttribute, itemLocal, auraEffects, areaMonsterStats, areaPlayerStats, skillStats, ownHandle: true);
+
+    /// <summary>Registers mod-provided fx table rows with explicit lifetime ownership control.</summary>
+    public static IDisposable AddFxTableOverlay(
+        string? owner,
+        IReadOnlyList<GameDataStore.FxAliasRow>? aliases,
+        IReadOnlyList<GameDataStore.FxPerAttributeRow>? perAttribute,
+        IReadOnlyList<GameDataStore.FxItemLocalRow>? itemLocal,
+        IReadOnlyList<(string Family, string Stat)>? auraEffects,
+        IReadOnlyList<GameDataStore.FxAreaStatRow>? areaMonsterStats,
+        IReadOnlyList<GameDataStore.FxAreaStatRow>? areaPlayerStats,
+        IReadOnlyList<GameDataStore.FxSkillStatRow>? skillStats,
+        bool ownHandle)
     {
         var aliasesCopy = aliases is { Count: > 0 } ? aliases.ToArray() : null;
         var perAttrCopy = perAttribute is { Count: > 0 } ? perAttribute.ToArray() : null;
@@ -298,8 +345,9 @@ public static class GameData
         var auraEffectsCopy = auraEffects is { Count: > 0 } ? auraEffects.ToArray() : null;
         var areaMonsterCopy = areaMonsterStats is { Count: > 0 } ? areaMonsterStats.ToArray() : null;
         var areaPlayerCopy = areaPlayerStats is { Count: > 0 } ? areaPlayerStats.ToArray() : null;
+        var skillStatsCopy = skillStats is { Count: > 0 } ? skillStats.ToArray() : null;
         if (aliasesCopy is null && perAttrCopy is null && itemLocalCopy is null
-            && auraEffectsCopy is null && areaMonsterCopy is null && areaPlayerCopy is null)
+            && auraEffectsCopy is null && areaMonsterCopy is null && areaPlayerCopy is null && skillStatsCopy is null)
             return EmptyDisposable.Instance;
         if (aliasesCopy is not null)
             foreach (var r in aliasesCopy)
@@ -313,6 +361,9 @@ public static class GameData
         if (itemLocalCopy is not null)
             foreach (var r in itemLocalCopy)
                 if (!double.IsFinite(r.Scale)) throw new ArgumentException($"fx_item_local {r.Stat}: non-finite scale", nameof(itemLocal));
+        if (skillStatsCopy is not null)
+            foreach (var r in skillStatsCopy)
+                if (!double.IsFinite(r.Scale)) throw new ArgumentException($"fx_skill_stats {r.Stat}: non-finite scale", nameof(skillStats));
         if (areaMonsterCopy is not null)
             foreach (var r in areaMonsterCopy)
                 if (!double.IsFinite(r.Scale)) throw new ArgumentException($"fx_modifiers {r.Stat}: non-finite scale", nameof(areaMonsterStats));
@@ -321,7 +372,7 @@ public static class GameData
                 if (!double.IsFinite(r.Scale)) throw new ArgumentException($"fx_modifiers {r.Stat}: non-finite scale", nameof(areaPlayerStats));
 
         var entry = new FxOverlayEntry(string.IsNullOrWhiteSpace(owner) ? null : owner,
-            aliasesCopy, perAttrCopy, itemLocalCopy, auraEffectsCopy, areaMonsterCopy, areaPlayerCopy);
+            aliasesCopy, perAttrCopy, itemLocalCopy, auraEffectsCopy, areaMonsterCopy, areaPlayerCopy, skillStatsCopy);
         lock (OverlayGate)
         {
             _fxOverlays.Add(entry);
@@ -330,7 +381,7 @@ public static class GameData
             Volatile.Write(ref _hasFxOverlays, 1);
         }
         var handle = new FxOverlayHandle(entry);
-        if (!string.IsNullOrWhiteSpace(owner)) GameEventOwners.Own(owner, handle);
+        if (ownHandle && !string.IsNullOrWhiteSpace(owner)) GameEventOwners.Own(owner, handle);
         return handle;
     }
 

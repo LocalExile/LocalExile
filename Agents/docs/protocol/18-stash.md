@@ -29,7 +29,7 @@ Animated (`chest_v01_01.ao`), MinimapIcon (`icon = "StashPlayer"`), InteractionA
 (`ObjectDisplayTextStash`), Targetable, StateMachine (`open`). The blob is an NPC's without the NPC component:
 Positioned as an NPC's (`… 00 02 00 01`), Animated `00`, MinimapIcon `00`, InteractionAction `00`, tasks `00`
 (`StashObject`). It is not in the town tiles' `.tmd` records, so the server places it: `StashCatalog` (Lioneye's
-Watch at (319, 272), next to Nessa). A click sends C→S 0x24 with skill `0x0266`, as for NPCs and the waypoint.
+Watch at its room's own `Stash` line, (313, 279) in Act 1). A click sends C→S 0x24 with skill `0x0266`, as for NPCs and the waypoint.
 
 The lid is the client's own: its StateMachine `open` is a client-block state the blob does not carry, and
 `UpdateStashDoodadAnimation` (`0x1417ef1d0`) plays `open_idle` / `closed_idle` when called with `true` (the model

@@ -54,6 +54,8 @@ public static partial class Game
             if (character(Stat.RemoveBleedOnLifeFlaskUse) != 0)
                 player.IncomingAilments.RemoveOrProtectBleeding(now, 0);
         }
+        if (use.ManaPerUse > 0)
+            player.RecentEvents.Record("used_mana_flask", now);
         ApplyMinionRecoveryFlasksLocked(player, flask.Item, (byte)slot, use, recovery, local, character, now);
         static void RaiseFlaskUseEvent(Player player, uint flaskId, string flaskKind)
         {

@@ -121,7 +121,8 @@ public static partial class Game
             return;
         DeathWishChannels.Remove(player);
         ClearDeathWishBuffsLocked(player, channel);
-        if (channel.MarkedMinions.Count == 0 || !DeathWishCurrent(player, channel) || PlayerActionBlocked(player, now, now))
+        if (player.PlayerLife == 0 || channel.MarkedMinions.Count == 0
+            || !DeathWishCurrent(player, channel) || PlayerActionBlocked(player, now, now))
             return;
 
         double pact = lycia?.Generation == channel.Generation ? lycia.Pact.DamageMore : 1;
