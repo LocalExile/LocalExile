@@ -611,8 +611,7 @@ public static partial class Game
 
     // A spell's hold from its start: until the client lets a Move cut it short (its cast window, or Flame Dash's skipped
     // start-up). HoldLockstepSkill's, and a walked-up spell's from where it arrives (StartLockstepGroundSpell).
-    static void HoldLockstepSpell(Player player, ushort skill, int effect, ushort sequence, double start, double hold,
-        int? animationRepeats = null)
+    static void HoldLockstepSpell(Player player, ushort skill, int effect, ushort sequence, double start, double hold)
     {
         player.LockstepTotemHoldUntil = 0;
         if (LockstepSkippedCast(player, skill, effect, sequence, start, hold) is { } skipped)
@@ -623,7 +622,7 @@ public static partial class Game
         else
         {
             player.LockstepBusyUntil = start + hold;
-            player.LockstepCastWindow = LockstepSpellMoveWindow(player, skill, effect, start, hold, animationRepeats);
+            player.LockstepCastWindow = LockstepSpellMoveWindow(player, skill, effect, start, hold);
         }
     }
 
@@ -1082,8 +1081,7 @@ public static partial class Game
         return Animations.SkippedCastWindow(ao, AnimationWeaponProfileFor(player), CastAnimationKind.Projectile, start, duration);
     }
 
-    static GameServer.Core.World.LockstepCastWindow? LockstepSpellMoveWindow(Player player, ushort skill, int effect, double start,
-        double duration, int? animationRepeats = null)
+    static GameServer.Core.World.LockstepCastWindow? LockstepSpellMoveWindow(Player player, ushort skill, int effect, double start, double duration)
     {
         // Ordinary non-channelled spells share the clip gate (0x141942b50). Ordinary repeats allow its early window
         // only on the first cast and its late window only on the final cast (0x1419e6460).
@@ -1091,7 +1089,7 @@ public static partial class Game
         if (duration <= 0 || !skills.IsSpell(effect) || skills.IsAttack(effect) || skills.IsChannelled(effect)
             || skills.IsInstant(effect) || skills.IsMovement(effect) || IsTotemSkill(player, skill)
             || PlacedKind(SupportedSkill(player, skill)) is not { Trap: false, Mine: false }) return null;
-        int repeats = animationRepeats ?? SpellRepeats(player, skill, effect);
+        int repeats = SpellRepeats(player, skill, effect);
         var own = SupportedStats(player, skill);
         bool Has(uint name) => name is var key && own.GetValueOrDefault(key) != 0;
         // These overrides bypass the repeat-stage gate; retain the full hold until their separate windows are modeled.

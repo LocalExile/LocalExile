@@ -5,8 +5,9 @@ public static partial class Game
 {
     const string FrostboltNovaEffect = "IceNovaAltX";
 
-    sealed class FrostboltNovaUse(int epoch)
+    sealed class FrostboltNovaUse(int epoch, int repeats)
     {
+        public int Repeats => repeats;
         public long[] Bolts = [];
         public bool Attached => Bolts.Length > 0;
         public bool Current(Player player) => player.ProjectileActive(epoch) && player.PlayerLife > 0;
@@ -34,7 +35,7 @@ public static partial class Game
             if (use is not null)
             {
                 use.Bolts = chosen.Select(bolt => bolt.Id).ToArray();
-                EndFrostboltNovaCastHold(state, now);
+                EndFrostboltNovaCastHold(state, use.Repeats, now);
             }
             TraceWave(chosen);
             return chosen.Select(Cell).ToList();
@@ -52,16 +53,20 @@ public static partial class Game
         }
     }
 
-    static void EndFrostboltNovaCastHold(AreaHitExecutionState state, double now)
+    static void EndFrostboltNovaCastHold(AreaHitExecutionState state, int repeats, double now)
     {
         var player = state.Player;
-        int effect = state.Gem.Effect;
         if (!player.Connection.LockstepClient || player.ActionCount != state.Action || player.LockstepBusyUntil <= now
-            || SpellTimingFor(player, effect, state.SkillId)?.DurationSeconds is not double duration || duration <= 0) return;
-        double single = duration / PlayerActionFactor(player);
-        int repeats = SpellRepeats(player, state.SkillId, effect);
-        double start = player.LockstepBusyUntil - single * (1 + repeats);
-        if (start <= now)
-            HoldLockstepSpell(player, state.SkillId, effect, state.Context.Sequence, start, single, animationRepeats: 0);
+            || player.HitRecovery.Active(now)) return;
+        // Remove only the repeat animations. Use the timing already admitted at the start of the cast:
+        // a buff expiring or chill landing before contact must not move its original cancellation keyframes.
+        var window = player.LockstepCastWindow;
+        double start = window?.Start ?? player.LockstepActionStartedAt;
+        double duration = window?.Duration ?? player.LockstepBusyUntil - start;
+        if (start > now || duration <= 0 || player.LockstepBusyUntil > start + duration + 1e-9) return;
+        double single = duration / (1d + repeats);
+        player.LockstepBusyUntil = start + single;
+        if (window is { } cast)
+            player.LockstepCastWindow = cast with { Duration = single, LateFrom = cast.LateFrom - (duration - single) };
     }
 }
