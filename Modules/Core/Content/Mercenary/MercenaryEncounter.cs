@@ -1127,6 +1127,8 @@ public sealed partial class MercenaryModule
         var inv = ItemsOf(player);
         byte? assignedKey = null;
         HiredMercenary? hiredRecord = null;
+        // One more than 20 levels above the player is hired to the reserve: it cannot follow yet.
+        bool joins = run.HireJoinImmediately && MercenaryTables.UsableBy(run.Level, player.Pools.Level);
         IReadOnlyList<InventoryItem> placedItems = [];
         IReadOnlyList<uint> oldIds = [];
 
@@ -1151,7 +1153,7 @@ public sealed partial class MercenaryModule
                     ReviveCost = MercenaryTables.ReviveGoldCost(run.Level, build.Infamous),
                 };
                 roster.Slots[key] = hiredRecord;
-                if (run.HireJoinImmediately) roster.InvitedKey = key;
+                if (joins) roster.InvitedKey = key;
             });
 
             if (assignedKey is byte k && PlayerInventories.MercenaryRowForKey(k) is byte row)
@@ -1174,7 +1176,7 @@ public sealed partial class MercenaryModule
         await Send(player, InstanceMercenaries.AreaInsert(hiredRecord.ToWireRecord()),
             $"0x02c9 ruleset 0xa2 sub 3 insert permanent mercenary key {slotKey}");
 
-        if (run.HireJoinImmediately)
+        if (joins)
         {
             await Send(player, InstanceMercenaries.AreaSetInvited(slotKey),
                 $"0x02c9 ruleset 0xa2 sub 6 invited key {slotKey}");
@@ -1225,9 +1227,15 @@ public sealed partial class MercenaryModule
                     LastAreaSeed = player.Seed,
                 };
                 roster.Slots[3] = tempRecord;
-                // Only set invited to temporary if no permanent mercenary is currently invited
-                if (roster.InvitedKey is null || !roster.Slots.ContainsKey(roster.InvitedKey.Value))
+                // The recruit follows at once (it is only worth having now). A permanent follower goes to the reserve and
+                // follows again when the recruit leaves: kept invited, it stayed out and the recruit was left standing as a
+                // static body that only said its line.
+                if (MercenaryTables.UsableBy(run.Level, player.Pools.Level))
+                {
+                    if (roster.InvitedKey is byte was && was != 3 && roster.Slots.ContainsKey(was))
+                        roster.InvitedBeforeTemporary = was;
                     roster.InvitedKey = 3;
+                }
             });
 
             var toPlace = run.GearItems.Count > 0 ? run.GearItems : MercenaryEquipment.ToInventoryItems(run.Equipment);

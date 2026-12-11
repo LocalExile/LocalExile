@@ -275,6 +275,13 @@ Part of [Status](../Status.md); what to build next in this area is in
   party markers, without map icons. Rucksack items fill from cell (0,0), the cell the client's Take Item checks.
   A duel won in the campaign recruits for that area and the next two (the map only in maps). A hired Mercenary is the
   owner's minion of kind `0x49` under the default attack, which shows its portrait and life bar top-left.
+  Every Mercenary wears its build's own armour art (`MercenaryBuildVisualOverrides`) whatever armour it holds; weapons,
+  quiver and jewellery show the items. Voice lines cover every event of the class .ot Functions (approach, walking
+  off, duel combat, win, Infamous take-item, rematch, inspect, invite, reserve, revive, gear change, combat, unique
+  kill, owner death, retreat, dismiss), with the Mysterious Diver's and Ruckus's own voices. A follower uses cooldown
+  skills when ready and rotates its attacks, holds targeted skills while a wall blocks its line and walks closer.
+  A temporary recruit sends the permanent follower to the reserve until it leaves. One over 20 levels above its owner
+  stays out.
   A surviving follower returns when its owner resurrects at a checkpoint in the same instance.
   In combat areas, the owner opens the follower's loadout from its portrait.
   Only permanent Mercenaries wait in town or a hideout (`hired_state` 2, with nameplates): a Luminary's at the town's

@@ -11,7 +11,17 @@ public sealed partial class MercenaryModule
     {
         public Dictionary<byte, HiredMercenary> Slots { get; set; } = [];
         public byte? InvitedKey { get; set; }
+        /// <summary>The permanent follower a temporary recruit (key 3) replaced: it follows again when the recruit leaves.</summary>
+        public byte? InvitedBeforeTemporary { get; set; }
         public List<byte[]> ExiledPairs { get; set; } = [];
+    }
+
+    /// <summary>The temporary recruit left (expired or dismissed): the follower it replaced follows again, if still hired.</summary>
+    static void TemporaryLeft(RosterState r)
+    {
+        if (r.InvitedKey == 3)
+            r.InvitedKey = r.InvitedBeforeTemporary is byte back && r.Slots.TryGetValue(back, out var m) && !m.Dead ? back : null;
+        r.InvitedBeforeTemporary = null;
     }
 
     /// <summary>One hired mercenary (keys <c>0..2</c> permanent in <c>Mercenary1..3</c>; key <c>3</c> temporary in <c>MercenaryTemporary</c>).</summary>
@@ -91,6 +101,7 @@ public sealed partial class MercenaryModule
         if (roster.InvitedKey is byte k && roster.Slots.TryGetValue(k, out var rec))
         {
             if (rec.IsPermanent && !CanHavePermanentFollower(player)) return null;
+            if (!MercenaryTables.UsableBy(rec.Level, player.Pools.Level)) return null;
             return k;
         }
         return null;
@@ -147,7 +158,7 @@ public sealed partial class MercenaryModule
             if (temp.TemporaryMapOnly || temp.RemainingAreas <= 0)
             {
                 r.Slots.Remove(3);
-                if (r.InvitedKey == 3) r.InvitedKey = null;
+                TemporaryLeft(r);
                 clearedTemp = true;
             }
             else
@@ -565,13 +576,16 @@ public sealed partial class MercenaryModule
         if (!IsTownOrHideout(player)) return true;
         var roster = LoadRoster(player);
         if (!roster.Slots.TryGetValue(key, out var merc) || merc.Dead) return true;
-        if (merc.Level > player.Pools.Level + 20) return true;
+        if (!MercenaryTables.UsableBy(merc.Level, player.Pools.Level)) return true;
         if (merc.IsPermanent && !CanHavePermanentFollower(player)) return true;
 
         roster = MutateRoster(player, r =>
         {
             if (r.Slots.TryGetValue(key, out var m) && !m.Dead)
+            {
                 r.InvitedKey = key;
+                r.InvitedBeforeTemporary = null; // the player's own choice stands
+            }
         });
         await Send(player, InstanceMercenaries.AreaSetInvited(roster.InvitedKey),
             $"0x02c9 ruleset 0xa2 sub 6 invite key {key}");
@@ -643,7 +657,14 @@ public sealed partial class MercenaryModule
             {
                 if (!r.Slots.Remove(key)) return;
                 removed = true;
-                if (r.InvitedKey == key) { r.InvitedKey = null; wasInvited = true; }
+                if (r.InvitedBeforeTemporary == key) r.InvitedBeforeTemporary = null;
+                if (r.InvitedKey == key)
+                {
+                    wasInvited = true;
+                    if (key == 3) TemporaryLeft(r);
+                    else r.InvitedKey = null;
+                }
+                else if (key == 3) r.InvitedBeforeTemporary = null;
             });
             if (removed && invRow is byte row)
                 clearedIds = ItemsOf(player).ClearRow(row);
@@ -670,7 +691,12 @@ public sealed partial class MercenaryModule
 
         await Send(player, InstanceMercenaries.AreaRemove(key), $"0x02c9 ruleset 0xa2 sub 1 dismiss key {key}");
         if (wasInvited)
-            await Send(player, InstanceMercenaries.AreaSetInvited(null), "0x02c9 ruleset 0xa2 sub 6 invited cleared on dismiss");
+        {
+            await Send(player, InstanceMercenaries.AreaSetInvited(roster.InvitedKey),
+                roster.InvitedKey is byte back ? $"0x02c9 ruleset 0xa2 sub 6 key {back} follows again" : "0x02c9 ruleset 0xa2 sub 6 invited cleared on dismiss");
+            if (roster.InvitedKey is not null && !IsTownOrHideout(player))
+                await SpawnActiveCompanionIfEligible(player, roster);
+        }
         return true;
     }
 
