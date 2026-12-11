@@ -2512,16 +2512,16 @@ public static partial class Game
                 CurrencyEffects.EldritchEmberTier(type!.Id) is int emberTier
                     ? CurrencyEffects.EldritchEmber(target, emberType, emberTier, RollsFor(player), random)
                     : null,
-            CurrencyEffects.ArmourersScrap => CurrencyEffects.ArmourerScrap(target, random),
+            CurrencyEffects.ArmourersScrap => CurrencyEffects.ArmourerScrap(target, random, ItemsFor(player).Mods),
             CurrencyEffects.SacredOrb => ItemsFor(player).ByHash(target.TypeHash) is { } defenceType
                 ? CurrencyEffects.Sacred(target, ItemsFor(player).Defences(defenceType), random, ItemsFor(player).Mods) : null,
-            CurrencyEffects.BlacksmithsWhetstone => CurrencyEffects.Whetstone(target, random),
+            CurrencyEffects.BlacksmithsWhetstone => CurrencyEffects.Whetstone(target, random, ItemsFor(player).Mods),
             CurrencyEffects.OrbOfChance => OrbOfChanceUnique.Apply(ItemsFor(player), RollsFor(player),
                 UniquesFor(player), DropsFor(player), target, random),
             CurrencyEffects.AncientOrb => UniquesFor(player).Reforge(target, DropsFor(player).UniqueWeight, random),
             FlaskEnchantments.Enkindling or FlaskEnchantments.Instilling => ItemsFor(player).ByHash(target.TypeHash) is { } flaskType
                 ? FlaskEnchantments.Apply(target, flaskType, ItemsFor(player).Mods, type.Id == FlaskEnchantments.Instilling, random) : null,
-            CurrencyEffects.GlassblowersBauble => CurrencyEffects.Glassblower(target, random),
+            CurrencyEffects.GlassblowersBauble => CurrencyEffects.Glassblower(target, random, ItemsFor(player).Mods),
             CurrencyEffects.GemcuttersPrism => CurrencyEffects.Gemcutter(target),
             CurrencyEffects.FracturingOrb => CurrencyEffects.Fracture(target, RollsFor(player), random),
             CurrencyEffects.VaalOrb or VaalCorruption.AltarCorrupt => VaalCorruption.Apply(ItemsFor(player), RollsFor(player), UniquesFor(player),

@@ -143,7 +143,8 @@ public static class CurrencyEffects
             TaintedJewellersOrb => TaintedJewellers(plain, type, random),
             TaintedArmourersScrap => RandomQuality(plain, "Armour", random),
             TaintedBlacksmithsWhetstone => RandomQuality(plain, "Weapon", random),
-            TaintedCatalyst => RandomJewelleryQuality(plain, type, Program.Items.JewelleryCatalystTypes, random),
+            TaintedCatalyst => RandomJewelleryQuality(plain, type, Program.Items.JewelleryCatalystTypes, random,
+                Program.Items.Mods),
             _ => null,
         };
         return result is { } changed ? changed with { Corrupted = true } : null;
@@ -341,12 +342,35 @@ public static class CurrencyEffects
         return whole + (random.NextDouble() < gain - whole ? 1 : 0);
     }
 
-    static Item? AddQuality(Item item, string component, int gain) =>
-        !item.Components.Contains(component) || !item.Components.Contains("Quality") || item.Quality >= MaximumQuality ? null
-            : item with { Quality = (byte)Math.Min(MaximumQuality, item.Quality + gain) };
+    /// <summary>The quality an item can reach with quality currency: 20%, or its "Maximum Quality is #%"
+    /// (local_maximum_quality_is_%: Ixchel's Temptation, 200), plus every "+#% to Maximum Quality"
+    /// (local_maximum_quality_+: the Foulborn Emperor's Vigilance, 20). Without a mod catalogue, 20%.</summary>
+    public static int MaximumQualityOf(Item item, ModCatalog? mods)
+    {
+        if (mods is null) return MaximumQuality;
+        int set = 0, plus = 0;
+        foreach (var mod in item.Mods)
+            if (mods.ByHash(mod.Hash) is { } row)
+                for (int i = 0; i < row.Stats.Count && i < mod.Values.Count; i++)
+                    if (row.Stats[i].Id == Stat.LocalMaximumQualityIsPct) set = Math.Max(set, mod.Values[i]);
+                    else if (row.Stats[i].Id == Stat.LocalMaximumQualityPlus) plus += mod.Values[i];
+        return Math.Clamp((set > 0 ? set : MaximumQuality) + plus, 0, byte.MaxValue);
+    }
 
+    static Item? AddQuality(Item item, string component, int gain, ModCatalog? mods)
+    {
+        int maximum = MaximumQualityOf(item, mods);
+        return !item.Components.Contains(component) || !item.Components.Contains("Quality")
+            || item.Quality >= maximum ? null
+            : item with { Quality = (byte)Math.Min(maximum, item.Quality + gain) };
+    }
+
+    // The signature compiled mods call, from before the item's maximum quality.
     public static Item? ArmourerScrap(Item item, Random? random = null) =>
-        AddQuality(item, "Armour", QualityGain(item, random ?? Random.Shared));
+        ArmourerScrap(item, random, Program.Items?.Mods);
+
+    public static Item? ArmourerScrap(Item item, Random? random, ModCatalog? mods) =>
+        AddQuality(item, "Armour", QualityGain(item, random ?? Random.Shared), mods);
 
     public const string VaalOrb = "Metadata/Items/Currency/CurrencyCorrupt";
 
@@ -437,12 +461,12 @@ public static class CurrencyEffects
             "add_map_alt_quality" => targetType is not null && items.AlternateQualityOf(currency) is byte qualityType
                 ? Chisel(target, targetType, qualityType) : null,
             "add_jewellery_quality" => targetType is not null && items.AlternateQualityOf(currency) is byte catalystType
-                ? Catalyst(target, targetType, catalystType, items.Mods) : null,
+                ? Catalyst(target, targetType, catalystType, items.Mods, random) : null,
             "add_random_jewellery_quality" => targetType is not null && target.Corrupted && !target.Mirrored
-                ? RandomJewelleryQuality(target, targetType, items.JewelleryCatalystTypes, random) : null,
-            "add_armour_quality" => ArmourerScrap(target, random),
-            "add_weapon_quality" => Whetstone(target, random),
-            "add_flask_quality" => Glassblower(target, random),
+                ? RandomJewelleryQuality(target, targetType, items.JewelleryCatalystTypes, random, items.Mods) : null,
+            "add_armour_quality" => ArmourerScrap(target, random, items.Mods),
+            "add_weapon_quality" => Whetstone(target, random, items.Mods),
+            "add_flask_quality" => Glassblower(target, random, items.Mods),
             "add_gem_quality" => Gemcutter(target),
             "reroll_basic_gem" => targetType is not null ? GemcuttersLens(items, target, targetType, random) : null,
             "corrupt_item" or "special_corrupt_item" => targetType is not null
@@ -520,43 +544,54 @@ public static class CurrencyEffects
     // The signature compiled mods call, from before mods.
     public static Item? Catalyst(Item item, ItemCatalog.BaseType type, byte qualityType) => Catalyst(item, type, qualityType, null);
 
-    /// <summary>Any jewellery Catalyst (CurrencyItems Action add_jewellery_quality): adds 5% quality to normal,
-    /// 2% to magic, and 1% to rare/unique rings, amulets and belts, up to 20%. Switching to a different catalyst type
-    /// replaces the old quality type and starts from the new gain. Refused on corrupted/mirrored/non-jewellery items,
-    /// or when already at 20% of the same catalyst type.</summary>
-    public static Item? Catalyst(Item item, ItemCatalog.BaseType type, byte qualityType, ModCatalog? mods = null)
+    // The signature compiled mods call, from before the item-level gain.
+    public static Item? Catalyst(Item item, ItemCatalog.BaseType type, byte qualityType, ModCatalog? mods) =>
+        Catalyst(item, type, qualityType, mods, Random.Shared);
+
+    /// <summary>Any jewellery Catalyst (CurrencyItems Action add_jewellery_quality): adds quality to a ring, amulet or
+    /// belt by item level, as the other quality currencies since 3.25 (poewiki's Quality "Amount" table; 1% on a
+    /// unique), up to the item's maximum quality (<see cref="MaximumQualityOf"/>, 20%). Switching to a different
+    /// catalyst type replaces the old quality type and starts from the new gain. Refused on corrupted, mirrored or
+    /// non-jewellery items, or when already at the maximum of the same catalyst type.</summary>
+    public static Item? Catalyst(Item item, ItemCatalog.BaseType type, byte qualityType, ModCatalog? mods, Random random)
     {
         bool lockedByCorruption = mods is null ? item.Corrupted : ItemModStats.IsLockedByCorruption(item, mods);
         if (!IsJewellery(type) || !item.Components.Contains("Mods") || lockedByCorruption || item.Mirrored) return null;
-        if (item.AlternateQualityType == qualityType && item.Quality >= MaximumQuality) return null;
-        int gain = item.Rarity switch
-        {
-            ItemRarity.Normal => 5,
-            ItemRarity.Magic => 2,
-            _ => 1,
-        };
+        int maximum = MaximumQualityOf(item, mods ?? Program.Items?.Mods);
+        if (item.AlternateQualityType == qualityType && item.Quality >= maximum) return null;
+        int gain = QualityGain(item, random);
         int start = item.AlternateQualityType == qualityType ? item.Quality : 0;
         return item with
         {
-            Quality = (byte)Math.Min(MaximumQuality, start + gain),
+            Quality = (byte)Math.Min(maximum, start + gain),
             AlternateQualityType = qualityType,
         };
     }
 
-    /// <summary>Tainted Catalyst (add_random_jewellery_quality): applies a random catalyst quality type and random
-    /// quality (1-20%) to a corrupted ring, amulet or belt.</summary>
+    // The signature compiled mods call, from before the item's maximum quality.
     public static Item? RandomJewelleryQuality(Item item, ItemCatalog.BaseType type, IReadOnlyList<byte> catalystTypes, Random random) =>
+        RandomJewelleryQuality(item, type, catalystTypes, random, Program.Items?.Mods);
+
+    /// <summary>Tainted Catalyst (add_random_jewellery_quality): applies a random catalyst quality type and random
+    /// quality, from 1% to the item's maximum quality (<see cref="MaximumQualityOf"/>: 20%, Ixchel's Temptation
+    /// 200%), to a corrupted ring, amulet or belt.</summary>
+    public static Item? RandomJewelleryQuality(Item item, ItemCatalog.BaseType type, IReadOnlyList<byte> catalystTypes,
+        Random random, ModCatalog? mods) =>
         !IsJewellery(type) || !item.Components.Contains("Mods") || item.Mirrored || catalystTypes.Count == 0 ? null
             : item with
             {
                 AlternateQualityType = catalystTypes[random.Next(catalystTypes.Count)],
-                Quality = (byte)random.Next(1, MaximumQuality + 1),
+                Quality = (byte)random.Next(1, MaximumQualityOf(item, mods) + 1),
             };
 
     public const string GlassblowersBauble = "Metadata/Items/Currency/CurrencyFlaskQuality";
 
-    public static Item? Glassblower(Item item, Random? random = null) =>
-        AddQuality(item, item.Components.Contains("Tincture") ? "Tincture" : "Flask", QualityGain(item, random ?? Random.Shared));
+    // The signature compiled mods call, from before the item's maximum quality.
+    public static Item? Glassblower(Item item, Random? random = null) => Glassblower(item, random, Program.Items?.Mods);
+
+    public static Item? Glassblower(Item item, Random? random, ModCatalog? mods) =>
+        AddQuality(item, item.Components.Contains("Tincture") ? "Tincture" : "Flask",
+            QualityGain(item, random ?? Random.Shared), mods);
 
     public const string FracturingOrb = "Metadata/Items/Currency/CurrencyFractureRare";
 
@@ -660,8 +695,11 @@ public static class CurrencyEffects
 
     public const string BlacksmithsWhetstone = "Metadata/Items/Currency/CurrencyWeaponQuality";
 
-    public static Item? Whetstone(Item item, Random? random = null) =>
-        AddQuality(item, "Weapon", QualityGain(item, random ?? Random.Shared));
+    // The signature compiled mods call, from before the item's maximum quality.
+    public static Item? Whetstone(Item item, Random? random = null) => Whetstone(item, random, Program.Items?.Mods);
+
+    public static Item? Whetstone(Item item, Random? random, ModCatalog? mods) =>
+        AddQuality(item, "Weapon", QualityGain(item, random ?? Random.Shared), mods);
 
     /// <summary>Orb of Alchemy: a modifiable normal item becomes an identified rare one with 4-6 new weighted
     /// affixes (CoE's 2/3, 1/4, 1/12) and a rare name. Flasks are magic-only; unknown/unmodifiable bases, non-normal

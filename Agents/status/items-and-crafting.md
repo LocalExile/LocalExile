@@ -150,9 +150,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Exalted Orb.** Docs: [13](../docs/protocol/13-items.md), "Exalted Orb", [evidence](../docs/re/exalted-coe.md).
 - **Orb of Annulment.** Docs: [13](../docs/protocol/13-items.md), "Orb of Annulment",
   [evidence](../docs/re/annulment-coe.md).
-- **Armourer's Scrap** (level-scaled quality not checked live).
+- **Armourer's Scrap** (live 2026-12-10: item-level gain, uniques, refusals, worn, stash, relog, maximum quality).
   Docs: [13](../docs/protocol/13-items.md), "Armourer's Scrap".
-- **Blacksmith's Whetstone** (level-scaled quality not checked live).
+- **Blacksmith's Whetstone** (live 2026-12-10: as Armourer's Scrap).
   Docs: [13](../docs/protocol/13-items.md), "Blacksmith's Whetstone".
 - **Gemcutter's Prism** (not checked live). Docs: [13](../docs/protocol/13-items.md), "Gemcutter's Prism".
 - **Gemcutters Lens** (input rule from the client's target check; output pool local).
@@ -199,10 +199,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   enchant, never a White-socket or all-one-colour one; socket enchants are honoured by the socket orbs and the
   crafting bench.
   Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
-- **Refracting Fog** (Delirium module; checked live on a medium jewel: 1000 uses gave all 19 medium themes, a new
-  theme on every use but one, a lost click, the passive count and socket kept): rerolls a cluster jewel's
-  small-passive theme, keeping its mods and passive count. Docs: [13](../docs/protocol/13-items.md), "Ancient Orb,
-  chisels and the Eldritch rerolls".
+- **Refracting Fog** (Delirium module; live 2026-12-10: usage can keep the current item's theme): rerolls a cluster
+  jewel's small-passive theme among its size's themes, keeping its mods and passive count.
+  Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
 - **Veiled Chaos/Exalted Orb and Jun's Unveiling** (live 2026-12-04): the orbs add a Veiled prefix or suffix to rare
   items of classes with ItemClasses `CanHaveVeiledMods` (the Exalted one refuses an item that has one), only where
   Betrayal is loaded (`VeiledOrbs`); Jun's "Unveil Items" opens her window (0x7b kind 0x21), where Unveil (C→S 0x243 →
@@ -231,10 +230,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   for the expanded 3.29 Vaal Orb targets). Currency cannot be used out of a public stash tab; currency other than quality and flask enchants is
   refused on a worn item ("Item is currently equipped."), and on mirrored (except Scroll of Wisdom) or corrupted
   targets with the client's reason ("Item is mirrored.", "Target is corrupted.").
-- **Glassblower's Bauble** (level-scaled quality not checked live).
+- **Glassblower's Bauble** (live 2026-12-10: as Armourer's Scrap, tinctures, flasks above 20% refused).
   Docs: [13](../docs/protocol/13-items.md), "Glassblower's Bauble".
-- **Catalysts and Tainted Catalyst** (not checked live): apply jewellery quality (+5/+2/+1 up to 20%, switching replaces
-  type; Tainted rolls random type and 1–20% on corrupted jewellery), with Sinistral/Dextral prefix/suffix scaling.
+- **Catalysts and Tainted Catalyst** (live 2026-12-10: item-level gain, 1% on uniques, cap, type switch, relog):
+  apply jewellery quality (by item level as Armourer's Scrap, 1% on uniques, up to the maximum quality, switching
+  replaces type; Tainted rolls random type and 1% to the maximum on corrupted jewellery, Ixchel's Temptation 1–200%,
+  live), with Sinistral/Dextral prefix/suffix scaling.
   Three catalysts of one type vendor for "A random Catalyst", drawn on accept from the other ordinary catalysts
   (never Sinistral or Dextral; live 2026-12-09).
   Docs: [13](../docs/protocol/13-items.md), [24](../docs/protocol/24-vendor-recipes.md).
