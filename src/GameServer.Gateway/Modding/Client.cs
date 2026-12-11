@@ -93,6 +93,8 @@ public static class Client
         if (!channel.Connected) return false;
 
         var payload = new ReadOnlyMemory<byte>(payloadBytes);
+        if (row == DefaultRulesetId)
+            await LeceHandshake.ObserveAsync(channel, payload); // not consumed: LECE server mods read the handshake too
         if (await channel.DispatchRulesetLocalAsync(row, payload))
             return true;
 

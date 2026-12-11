@@ -40,6 +40,9 @@ try
     if (modAreas.Count > 0 && File.Exists(GameServer.Data.Ggpk.GamePack.DefaultFile))
         GameServer.Data.Dat.DatAppend.CheckRows(GameServer.Storage.ModAreaRows.RowsOf(ClientTables.DefaultPath),
             GameServer.Data.Ggpk.GamePack.Default.Read("Data/WorldAreas.datc64"));
+    // LECE clients send the same digest in their handshake; travel to the mod areas needs a match (LeceHandshake).
+    LeceHandshake.Configure(modAreas, modAreas.Count == 0 ? null
+        : GameServer.Core.Accounts.ModAreaDigest.Compute(modAreas, GameServer.Storage.ModAreaRows.RowsOf(ClientTables.DefaultPath)));
 }
 catch (Exception e) when (e is GameServer.Storage.SqlUpdateException or IOException or InvalidDataException
     or System.Text.Json.JsonException or Microsoft.Data.Sqlite.SqliteException or GameServer.Data.Dat.DatFormatException)
