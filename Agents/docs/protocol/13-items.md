@@ -1278,8 +1278,9 @@ u16 0x029d, u16 key (BE, the client's +0xe1fa counter), u32 currency inventory, 
 u32 target inventory, u32 target item (all BE)
 ```
 
-Captured: `029C 0001 00000001 0000054D 00000001 0000054F` = key 1, Orb of Alchemy 1357 on wand 1359. Sender
-`0x142173fa0`, reader `0x141fa52d0`; it only sends when both inventories are the player inventory (`client+0xc9d0`).
+Captured: `029D 0001 00000001 0000054D 00000001 0000054F` = key 1, Orb of Alchemy 1357 on wand 1359. Sender
+`0x142173fa0`, reader `0x141fa52d0`. The currency can be in a stash tab: `029D 0002 00000807 4000002B 00000001
+40000051` came from an orb in stash inventory 0x807 (live 2026-12-11).
 The client sends 0x71 immediately after the 0x29d on the same use: 0x29d asks for the preview, 0x71 is the commit.
 The currency and the target are looked up as for 0x71 (`Game.Locate`), so either can be in a stash tab.
 
