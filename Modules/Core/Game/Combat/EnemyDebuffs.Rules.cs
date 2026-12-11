@@ -535,7 +535,7 @@ public static partial class Game
     const string LightningResistEqualsYours = "nearby_enemies_lightning_resist_equal_to_yours";
 
     // The player's own side of the step: what every monster's step reads. Its Hash changes when any of it does.
-    sealed record EnemyDebuffScope(bool Alive, IReadOnlyList<PassiveBuffAuras.Aura> Auras, ushort? PrideBuff, (int Min, int Max) PrideValues,
+    sealed record EnemyDebuffScope(bool Alive, IReadOnlyList<PassiveBuffAuras.Aura> Auras, ushort? PrideBuff, ushort PrideSkill, (int Min, int Max) PrideValues,
         int FleshRadius, int FleshPhysical, int? LightningEquals, bool ZeroChaosResistance,
         int? RamakoFireDotResist, bool SettlingAsh, int ChampionTauntRadius,
         int PerAilmentType, CurseAura[] Curses, FlaskCurseAura[] FlaskCurses, IReadOnlyDictionary<uint, int>? CurseStats,
@@ -737,7 +737,7 @@ public static partial class Game
             hash.Add(playerStats.GetValueOrDefault(Stat.ElementalistChillMaximumMagnitudeOverride));
             hash.Add(playerStats.GetValueOrDefault(Stat.PermanentDamagePlusPctPerSecondOfChill));
         }
-        hash.Add(pride?.Buff); hash.Add(prideValues); hash.Add(fleshRadius); hash.Add(fleshPhysical); hash.Add(lightningEquals); hash.Add(zeroChaosResistance);
+        hash.Add(pride?.Buff); hash.Add(pride?.SkillId); hash.Add(prideValues); hash.Add(fleshRadius); hash.Add(fleshPhysical); hash.Add(lightningEquals); hash.Add(zeroChaosResistance);
         if (impurities is not null)
             foreach (var (row, until) in impurities) { hash.Add(row); hash.Add(until); }
         hash.Add(nearbyFlaskShock);
@@ -755,7 +755,7 @@ public static partial class Game
         foreach (var c in curses) { hash.Add(c.Aura.SkillId); hash.Add(c.Radius); hash.Add(c.MadnessSeconds); }
         foreach (var c in flaskCurses) { hash.Add(c.Effect); hash.Add(c.Level); hash.Add(c.Radius); }
         if (curseStats is not null) hash.Add(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(curseStats));
-        return new(alive, auras, pride?.Buff, prideValues, fleshRadius, fleshPhysical, lightningEquals, zeroChaosResistance,
+        return new(alive, auras, pride?.Buff, pride?.SkillId ?? 0, prideValues, fleshRadius, fleshPhysical, lightningEquals, zeroChaosResistance,
             ramakoFireDotResist, settlingAsh, championTauntRadius, perAilmentType, curses, flaskCurses, curseStats,
             [.. cursedCorpses.Select(c => c.Id)], alive && StatOf(playerStats, Stat.EnemiesNearMarkedEnemyAreBlinded) > 0,
             impurities, nearbyChill ? playerStats : null, chillRadius, nearbyFlaskShock ? playerStats : null, nearbyExposures,
@@ -1005,7 +1005,20 @@ public static partial class Game
         foreach (var aura in scope.Auras)
         {
             if (!living || !In(aura.Definition)) continue;
-            if (!m.PlayerAuras.ContainsKey((player.Id, aura.Definition)))
+            if (aura.Definition == AuraCatalog.PrideBuffRow)
+            {
+                // Retail sends Pride on enemies with SourceSkill and List = [minPct, maxPct] (e.g. [19, 39]).
+                ushort prideTag = (ushort)(HashCode.Combine(scope.PrideSkill, scope.PrideValues.Min, scope.PrideValues.Max) & 0xFFFF);
+                if (prideTag == 0) prideTag = 1;
+                if (!m.PlayerAuras.TryGetValue((player.Id, aura.Definition), out ushort shown) || shown != prideTag)
+                {
+                    m.PlayerAuras[(player.Id, aura.Definition)] = prideTag;
+                    player.Area.Buffs.Set(id, new(aura.Definition, player.Id, scope.PrideSkill,
+                        List: [(uint)Math.Max(0, scope.PrideValues.Min), (uint)Math.Max(0, scope.PrideValues.Max)]));
+                    counts[0]++;
+                }
+            }
+            else if (!m.PlayerAuras.ContainsKey((player.Id, aura.Definition)))
             {
                 m.PlayerAuras[(player.Id, aura.Definition)] = 1;
                 player.Area.Buffs.Set(id, new(aura.Definition, player.Id));
