@@ -49,14 +49,14 @@ public static partial class Game
 
         var item = ground.Item;
         if (item.Rarity != ItemRarity.Unique && Items.ByHash(item.TypeHash) is { } type && CurrencyEffects.IsMap(item, type)
-            && MapDevice.ForInstance(player) is { } run)
+            && MapOwnerOf(player) is { Length: > 0 } owner)
         {
             var opener = !player.Closed && !player.LeavingArea && player.Connection.PlayerSent
-                && string.Equals(player.Character.Name, run.Owner, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(player.Character.Name, owner, StringComparison.OrdinalIgnoreCase)
                 ? player
                 : instance.InGamePlayers().FirstOrDefault(peer =>
                     ReferenceEquals(peer.Instance, instance)
-                    && string.Equals(peer.Character.Name, run.Owner, StringComparison.OrdinalIgnoreCase));
+                    && string.Equals(peer.Character.Name, owner, StringComparison.OrdinalIgnoreCase));
             if (opener is not null) return new GroundAllocation(opener, long.MaxValue);
         }
 
