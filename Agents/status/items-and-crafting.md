@@ -191,7 +191,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Eldritch Chaos, Exalted and Annulment Orbs** (a lone implicit live 2026-12-11; the rest not checked live): act only
   on the dominant implicit's side (equal tiers refuse).
   Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
-- **Orb of Unmaking** (local rule, not checked live): grants one Atlas respec point.
+- **Orb of Unmaking** (live 2026-12-11: the Atlas shows the points and a removal takes one): grants one Atlas respec
+  point.
   Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
 - **Orb of Binding and the Tainted family** (local rules; the Tainted orbs live 2026-11-14).
   Binding makes up to four linked sockets (existing ones keep their colour, added ones are White), capped by the base
