@@ -739,6 +739,17 @@ public static class BossKits
         var catalog = SkillsFor(player);
         var stats = GolemData.Skill(catalog, effect, level).Stats;
         int Get(uint key) => stats.GetValueOrDefault(key);
+        if (variety.Row == 5312 && effect == 6655 && catalog.Projectile("Metadata/Projectiles/MatriarchFireMortar1") is { } fireMortar)
+        {
+            int radius = ClientTables.TableOrEmpty("Projectiles").First("Id", fireMortar.Id)?.IntOrNull("CollisionRadius") ?? 1;
+            var matriarchMortar = new SkillCatalog.MonsterProjectileInfo(fireMortar.Id, fireMortar.Speed, true, radius)
+            {
+                AnimationKey = "SpellProjectile",
+                AreaRadius = SkillArea.Radius(12, Get, spell: true),
+            };
+            return attack with { Projectile = matriarchMortar, Ranged = true, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, matriarchMortar) };
+        }
         var names = stats.Where(p => p.Value != 0).Select(p => Stats.Name(p.Key)).OfType<string>().ToList();
         var kind = ActionClasses.OfEffect(effect);
         // The Sentry's Blast Rain uses the action radius and delayed ground impacts, not a direct weapon contact.

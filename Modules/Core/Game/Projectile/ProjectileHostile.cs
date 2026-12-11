@@ -187,6 +187,31 @@ public static partial class Game
                 },
             };
         }
+        if (m.Variety?.Row == 5312 && nativeEffect == 6655 && profile.EndArea is { } firstImpact
+            && SkillStat(Stat.NumberOfChains) > 0)
+        {
+            var second = profile with
+            {
+                Id = "Metadata/Projectiles/MatriarchFireMortar2",
+                Count = 1,
+                Range = firstImpact.Radius * 2,
+                HideVisual = false,
+                EndArea = firstImpact with
+                {
+                    Stage = "Matriarch fire mortar second impact",
+                    Multiplier = DamageFactor(SkillStat(Stat.FireMortarSecondHitDamagePlusPctFinal)),
+                },
+            };
+            profile = profile with
+            {
+                Id = "Metadata/Projectiles/MatriarchFireMortar1",
+                EndArea = firstImpact with { Stage = "Matriarch fire mortar first impact" },
+                EndEmission = new(second)
+                {
+                    EndReasons = new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing },
+                },
+            };
+        }
         if (a.Effect == 5107 && profile.Lobbed)
             profile = profile with { GroundChains = Math.Clamp(SkillStat(Stat.NumberOfChains), 0, 32) };
         if (SkillStat(Stat.LightningTrapProjectilesLeaveShockingGround) != 0
