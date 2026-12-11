@@ -282,7 +282,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   ([encounters](../docs/game/league-encounters.md)); remaining families still report provider diagnostics.
   Resplendent Tempests and Wildwood Wisps apply typed effects and rewards; unexported curves use replica balance.
   Terrors' boss kit skills inherit map damage, speed, projectile and area modifiers alongside their default attacks.
-  Bestiary captures persist per account and league; mission identities and claims survive module reload.
+  Bestiary captures persist per account and league; mission identities and claims survive module reload, and Einhar
+  missions drive the native HUD tracker (`S→C 0x015f` `NonQuestTrackerRecord`, live check pending).
   Mission beasts cannot die: their life stops at 1, they are held, and 1.8 s later the capture, harpoon and loot come
   together; the beast is removed 6.8 s after the net (official capture). The netted beast carries the trapped, captured
   and disappearing buffs; Einhar's net throw is not shown yet. Mission beasts show a Bestiary minimap icon until the
@@ -607,7 +608,8 @@ Part of [Status](../Status.md); what to build next in this area is in
     Azurite, upgrade levels and flare/dynamite counts persist per account/league with atomic costs, caps and rollback.
     Server transactions have automated coverage; live purchases remain unverified because the current balance is zero.
     Equipment stats and depths (`0x0228`) are sent in Delve areas, and in-mine Flare/Dynamite throwing (`0x0190` /
-    `0x022f`) works; darkness damage and Fractured Walls remain partial.
+    `0x022f`) and darkness/light buffs (`delve_immunity`, `delve_degen_buff`, `delve_monster_light_weakness_*`,
+    depth-scaled darkness degen and monster darkness immunity) work; Fractured Walls remain partial (live check pending).
   - Delve chart routes now persist completed points/edges and the last successful checkpoint per account/league.
     The entrance layout is used only for the first trip; later edges connect two mine checkpoint rooms in the selected
     direction. Later trips generate fresh native Mines windows with new seeds, varied rooms and authored rail shapes;
@@ -634,8 +636,8 @@ Part of [Status](../Status.md); what to build next in this area is in
     DelveOwner enables chart continuity; Niko and Crawler center it on the last saved account checkpoint.
     Mine windows follow chart-cell origins so the underground position arrow follows the occupied checkpoint.
     Live Azurite shards (`0x0227`), trip cost (`0x022d`), completion ack (`0x022e`), full route `0x022c`, incremental
-    `0x0240`, entry `0x015b`, Crawler `0x01b9`, and in-place multi-run routes are wired (live check pending).
-    General biome/encounter parity, darkness damage, and Fractured Walls remain partial.
+    `0x0240`, entry `0x015b`, Crawler `0x01b9`/`0x01bb` (`StopMovement`), and in-place multi-run routes are wired (live check pending).
+    General biome/encounter parity and Fractured Walls remain partial.
   - The Crawler stands on the rails by the mine entrance at (408, 310), facing 90°, on every entry (placed live
     2026-10-30); the stash and the guild stash stand at hub.arm's own lines, (357, 294) and (347, 292).
   - `/stash_place` and `/guild_stash_place <x> <y> <degrees>` move the stash and the guild stash of any area until the
