@@ -150,17 +150,26 @@ public static partial class Game
 
     // The boss turned into the NPC that appeared (Quests.AppearsRule.ReplacesBody: Piety, the Abomination): its body leaves
     // instead of lying under her, as BossForms.Finish removes a form's body.
-    static async Task RemoveReplacedBody(Player player, SpawnedMonster m)
+    static async Task RemoveReplacedBody(Player player, GameArea area, InstanceState? instance, AreaFrames frames, SpawnedMonster m)
     {
-        var area = player.Area;
         uint id = area.Monsters.FirstOrDefault(p => ReferenceEquals(p.Value, m)).Key;
         if (id == 0 || !m.Dead) return;
         m.CorpseConsumed = true;
         area.Monsters.Remove(id);
-        player.Instance?.World?.MonsterOrigins.TryRemove(id, out _);
-        player.ReleaseCorpseBody(id, m);
-        foreach (var peer in player.Frames.Players()) peer.ReleaseCorpseBody(id, m);
-        await SendWorldRemoval(player, id, $"0x02bd {m.Label}'s body leaves: the NPC it turned into stands there");
+        instance?.World?.MonsterOrigins.TryRemove(id, out _);
+        if (ReferenceEquals(player.Area, area)) player.ReleaseCorpseBody(id, m);
+        foreach (var peer in frames.Players())
+            if (ReferenceEquals(peer.Area, area)) peer.ReleaseCorpseBody(id, m);
+        Player? viewer = !player.Closed && !player.LeavingArea && !player.Connection.WorldOutput.Closed
+            && ReferenceEquals(player.Area, area)
+            ? player
+            : instance is not null && LiveAreaPlayer(player, instance) is { } live
+                && ReferenceEquals(live.Area, area) && !live.Connection.WorldOutput.Closed
+                ? live : null;
+        if (CurrentGameWork && viewer is not null)
+            await SendWorldRemoval(viewer, id, $"0x02bd {m.Label}'s body leaves: the NPC it turned into stands there");
+        else
+            area.Objects.RecordDirect(id, InstanceProtocol.RemoveObject(id), AreaDelta.Kind.Remove, player);
     }
 
     // A monster died: the NPCs that appear where it fell (Quests.AppearsRule: Sin beside each god).

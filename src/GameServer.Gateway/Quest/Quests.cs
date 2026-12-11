@@ -283,6 +283,11 @@ public static partial class Quests
             };
         public static Rule Exists(string objectType, string? from = null, string? until = null, string? to = null) =>
             new ExistsRule(objectType, from, until) { To = to };
+        // The 7-parameter signature compiled mods call, from before replacesBody.
+        public static Rule Appears(string area, string variety, string npcType, string? goneWith, bool stayAfterReward,
+            bool advanceOnAppearance, string? atObject) =>
+            Appears(area, variety, npcType, goneWith, stayAfterReward, advanceOnAppearance, atObject, replacesBody: false);
+
         public static Rule Appears(string area, string variety, string npcType, string? goneWith = null, bool stayAfterReward = false,
             bool advanceOnAppearance = false, string? atObject = null, bool replacesBody = false) =>
             new AppearsRule(area, variety, npcType, goneWith, stayAfterReward)

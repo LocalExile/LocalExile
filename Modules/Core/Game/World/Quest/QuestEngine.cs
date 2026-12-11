@@ -365,8 +365,11 @@ public static partial class Game
         }
         if (QuestsOf(player).AppearOnKill(area, variety.Id) is { Count: > 0 } appearing)
         {
+            var bossArea = player.Area;
+            var bossInstance = player.Instance;
+            var bossFrames = player.Frames;
             await QuestNpcsAppear(player, variety, at);
-            if (appearing.Any(r => r.ReplacesBody)) await RemoveReplacedBody(player, m);
+            if (appearing.Any(r => r.ReplacesBody)) await RemoveReplacedBody(player, bossArea, bossInstance, bossFrames, m);
         }
         string? next = area == BossForms.MaelstromArea && variety.Id == BossForms.MaelstromFirst
             ? BossForms.MaelstromSecond : QuestsOf(player).SecondForm(area, variety.Id);

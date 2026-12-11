@@ -179,7 +179,13 @@ public static partial class Game
         if (playerKill) QueueItemKillImpaleReflectionLocked(player, monster, now);
         // A shattered kill leaves no corpse: it goes with its burst (Shatter.cs).
         bool shattered = ShatterCorpseLocked(player, id, monster);
-        if (shattered) session.Enqueue(() => SendShatter(player, id, monster, position));
+        if (shattered)
+        {
+            var shatterArea = player.Area;
+            var shatterInstance = player.Instance;
+            int shatterEpoch = player.ProjectileEpoch;
+            session.Enqueue(() => SendShatter(player, id, monster, position, shatterArea, shatterInstance, shatterEpoch));
+        }
         // Hit-kill corpse destruction (Axe Mastery, Kitava's Feast, Unhinged, Pyre, Cremator): remove the corpse before
         // death skills (e.g. Porcupine spines), corpse consumption, or targeting can observe it.
         bool corpseDestroyed = !shattered && destroyCorpse && DestroyHitKillCorpseLocked(player, id, monster);

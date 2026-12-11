@@ -15,6 +15,7 @@ public static partial class Game
     {
         if (!m.Ailments.Shattered || m.CorpseConsumed || player.Area.Monsters.GetValueOrDefault(id) != m) return false;
         player.Area.Monsters.Remove(id);
+        player.Instance?.World?.MonsterOrigins.TryRemove(id, out _);
         player.ReleaseCorpseBody(id, m);
         foreach (var peer in player.Frames.Players()) peer.ReleaseCorpseBody(id, m);
         return true;
@@ -22,25 +23,39 @@ public static partial class Game
 
     /// <summary>The shatter burst where the monster stood (sized by its MonsterVarieties row), the monster's removal in the
     /// same frame, and the burst's removal 3 s later.</summary>
-    public static async Task SendShatter(Player player, uint id, SpawnedMonster m, (int X, int Y) at)
+    public static Task SendShatter(Player player, uint id, SpawnedMonster m, (int X, int Y) at) =>
+        SendShatter(player, id, m, at, player.Area, player.Instance, player.ProjectileEpoch);
+
+    internal static async Task SendShatter(Player player, uint id, SpawnedMonster m, (int X, int Y) at,
+        GameArea area, InstanceState? instance, int epoch)
     {
-        if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
-        uint effect = player.TakeObjectId();
+        Player? LiveViewer()
+        {
+            if (!player.Closed && !player.LeavingArea && !player.Connection.WorldOutput.Closed
+                && player.ProjectileEpoch == epoch && ReferenceEquals(player.Area, area))
+                return player;
+            return instance is not null && LiveAreaPlayer(player, instance) is { } peer
+                && ReferenceEquals(peer.Area, area) && !peer.Connection.WorldOutput.Closed
+                ? peer : null;
+        }
+        if (!CurrentGameWork || LiveViewer() is not { } viewer)
+        {
+            area.Objects.RecordDirect(id, InstanceProtocol.RemoveObject(id), AreaDelta.Kind.Remove, player);
+            return;
+        }
+        uint effect = viewer.TakeObjectId();
+        int effectEpoch = viewer.ProjectileEpoch;
         // shortcut: the official facing looks random; this spreads it by object id, upgrade if the facing is ever decoded.
         var shatter = new ShatterObject(id, at.X, at.Y, id % 628 / 100f, m.Variety?.ShatterSize ?? 2);
-        await SendWorldCreate(player, effect, () => InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(shatter.TypePath),
+        bool created = await SendWorldCreate(viewer, effect, () => InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(shatter.TypePath),
                 shatter.Blob()),
             $"0x02bb create {shatter.TypePath} 0x{effect:x} at ({at.X}, {at.Y}) (0x{id:x} {m.Label} shattered)",
             wake: true, awaitBirth: false);
-        await SendWorldRemoval(player, id, $"0x02bd monster 0x{id:x} ({m.Label}) shattered");
-        var area = player.Area;
-        SendAfter(player, ShatterArtSeconds, async () =>
-        {
-            if (!CurrentGameWork) return;
-            if (!player.Closed && !player.LeavingArea) { await SendWorldRemoval(player, effect, null); return; }
-            var remove = InstanceProtocol.RemoveObject(effect);
-            if (area.Owned) area.Delta.RemoveSharedObject(effect, remove);
-            else area.Objects.RecordDirect(effect, remove, AreaDelta.Kind.Remove, player);
-        });
+        if (CurrentGameWork && LiveViewer() is { } removalViewer)
+            await SendWorldRemoval(removalViewer, id, $"0x02bd monster 0x{id:x} ({m.Label}) shattered");
+        else
+            area.Objects.RecordDirect(id, InstanceProtocol.RemoveObject(id), AreaDelta.Kind.Remove, player);
+        if (created)
+            RemoveSharedEffectAfter(viewer, area, instance, effectEpoch, effect, ShatterArtSeconds);
     }
 }
