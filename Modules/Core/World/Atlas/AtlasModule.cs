@@ -56,7 +56,7 @@ public sealed class AtlasModule : IModule
         return earned;
     }
 
-    static async Task PublishBonusPoints(Player player, IPlayer modPlayer, int earned, string label)
+    internal static async Task PublishBonusPoints(Player player, IPlayer modPlayer, int earned, string label)
     {
         await AtlasFeature.SyncTreeFlags(player);
         if (earned == 0) return;
@@ -111,37 +111,42 @@ public sealed class AtlasModule : IModule
                 var mapRun = global::Game.MapRunOf(peer);
                 bool again = AtlasProgress.Completed(data).Contains(node.Id);
                 bool completed = AtlasProgress.Complete(data, [node]);
-                bool caughtUp = StandardCatchUp.Apply(peer, data, node);
+                bool meetsBonus = mapRun is { Atlas: true } run && AtlasProgress.MeetsBonusObjective(run, node);
+                var caughtUp = StandardCatchUp.Apply(peer, data, node, meetsBonus);
                 EldritchInfluence.SyncKiracProgress(peer, data, mapRun?.Area.Tier);
-                bool bonus = mapRun is { Atlas: true } run && AtlasProgress.MeetsBonusObjective(run, node)
-                    && AtlasProgress.CompleteBonus(data, [node]);
+                bool bonus = meetsBonus && AtlasProgress.CompleteBonus(data, [node]);
                 bool alreadyBonus = bonus || AtlasProgress.BonusCompleted(data).Contains(node.Id);
                 bool witnessed = monster is { } witnessBoss && await MavenWitnessing.OnMapBossKilled(player, peer, witnessBoss, node);
                 witnessedAny |= witnessed;
                 int earned = bonus ? ApplyBonusPoints(peer, data) : 0;
                 var (tangle, cleansing) = AtlasFeature.PrimordialTrackerCounts(data);
-                if (completed || witnessed)
+                try
                 {
-                    await Send(peer, AtlasProgress.NodeMessage(node, bonus: completed ? bonus : alreadyBonus,
-                        witnessed: witnessed, tangleCount: tangle, cleansingCount: cleansing),
-                        $"0x01a4 Atlas map {(completed ? "completed" : "witnessed")}: {node.Name} ({node.Id}) by {description}{(witnessed ? " [Maven witnessed]" : "")}");
-                    await AtlasFeature.Refresh(peer);
-                    if (completed) await modPeer.Tell($"Atlas: {node.Name} completed.");
+                    if (completed || witnessed)
+                    {
+                        await Send(peer, AtlasProgress.NodeMessage(node, bonus: completed ? bonus : alreadyBonus,
+                            witnessed: witnessed, tangleCount: tangle, cleansingCount: cleansing),
+                            $"0x01a4 Atlas map {(completed ? "completed" : "witnessed")}: {node.Name} ({node.Id}) by {description}{(witnessed ? " [Maven witnessed]" : "")}");
+                        await AtlasFeature.Refresh(peer);
+                        if (completed) await modPeer.Tell($"Atlas: {node.Name} completed.");
+                    }
+                    // A map completed before: the client announces any 0x1a4 after the area entry as "{0} (Complete)"
+                    // (ClientStrings AtlasMapCompleteNotification, Agents/docs/re/013-atlas-progress.md section 3), so the
+                    // corner shows every run's completion; the node is already in both sets.
+                    else
+                    {
+                        if (again)
+                            await Send(peer, AtlasProgress.NodeMessage(node, bonus: alreadyBonus, witnessed: false,
+                                tangleCount: tangle, cleansingCount: cleansing),
+                                $"0x01a4 Atlas map completed again: {node.Name} ({node.Id}) by {description}");
+                        // A bonus objective done on a later run still refreshes the Atlas, repeat completion or not.
+                        if (bonus) await AtlasFeature.Refresh(peer);
+                    }
+                    if (bonus) await PublishBonusPoints(peer, modPeer, earned, "Atlas bonus objective completed");
+                    else if (completed) await AtlasFeature.SyncTreeFlags(peer);
                 }
-                // A map completed before: the client announces any 0x1a4 after the area entry as "{0} (Complete)"
-                // (ClientStrings AtlasMapCompleteNotification, Agents/docs/re/013-atlas-progress.md section 3), so the
-                // corner shows every run's completion; the node is already in both sets.
-                else
-                {
-                    if (again)
-                        await Send(peer, AtlasProgress.NodeMessage(node, bonus: alreadyBonus, witnessed: false,
-                            tangleCount: tangle, cleansingCount: cleansing),
-                            $"0x01a4 Atlas map completed again: {node.Name} ({node.Id}) by {description}");
-                    // A bonus objective done on a later run still refreshes the Atlas, repeat completion or not.
-                    if (bonus || caughtUp) await AtlasFeature.Refresh(peer);
-                }
-                if (bonus) await PublishBonusPoints(peer, modPeer, earned, "Atlas bonus objective completed");
-                else if (completed) await AtlasFeature.SyncTreeFlags(peer);
+                // The catch-up is saved after the run's own node is sent (Apply's doc), and also when a send above failed.
+                finally { await StandardCatchUp.Announce(peer, data, caughtUp, mapRun?.Area.Tier); }
                 await MemoryTears.OnMapCompleted(peer, node);
                 await AstrolabesAndVaults.OnMapCompleted(peer, node);
                 await GameEvents.RunMapCompleted(peer);

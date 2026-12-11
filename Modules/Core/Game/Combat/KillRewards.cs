@@ -399,7 +399,14 @@ public static partial class Game
                 if (drops[i].Item is { Rarity: ItemRarity.Magic, Identified: false } magic)
                     drops[i] = drops[i] with { Item = magic with { Identified = true } };
         var stacked = ItemDrops.Stacked(drops);
-        if (award) modded?.Award();
+        if (!award || modded is null) return stacked;
+        if (modded.HasPlacing)
+        {
+            var placed = stacked as List<ItemDrops.Drop> ?? stacked.ToList();
+            modded.ApplyPlacing(placed);
+            stacked = placed;
+        }
+        modded.Award();
         return stacked;
     }
 

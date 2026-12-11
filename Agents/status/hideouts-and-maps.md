@@ -164,8 +164,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   map (boss fragment sets, invitations); not yet checked in game.
 - The device refuses a map below the node's tier (T16 with a Voidstone), no bonus objective below it; Astrolabes and
   Memory Threads are refused on Nightmare and unique nodes. With a Voidstone acquired, Standard completions also
-  complete every normal node of the same or lower tier ([maps](../docs/game/maps.md#in-this-server-today)); checked
-  live.
+  complete every normal and unique map node of the same or lower tier, with bonus objectives and points when the run
+  met its own bonus, announced node by node ([maps](../docs/game/maps.md#in-this-server-today)) (robot-checked).
 
 - **Settlers of Kalguur / Kingsmarch (`Modules/Core/Content/Settlers`, verified live in 3.29.3d):** Karui Shores
   Johan/Faustus intro & tutorial quests, native `kingsmarch.arm` `0x02bb` hub (349 objects, zero client patches),
@@ -385,7 +385,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [Legion](../docs/game/legion.md).
 
 - Blight: pump, lanes, Fast-Forward (`0x0264`), Blight HUD (`0x0266`–`0x0269`, decoded from 3.29.3d readers), all 30
-  towers, themed waves/bosses, Blighted/Blight-ravaged maps (`AtlasNode 144` `0xf0bc`), all 9 Scarabs, Atlas passives,
+  towers, themed waves/bosses, the pump's loot explosion (lane monsters' drops burst from it on win or loss; the bank
+  survives a module reload in the instance snapshot and is lost on Gateway restart),
+  Blighted/Blight-ravaged maps (`AtlasNode 144` `0xf0bc`), all 9 Scarabs, Atlas passives,
   Cassia (`NpcUsesLeagueFlags`, completion-gated anointing), anointing (`0x007b` `0x28`/`0x00f4`/`0x026b`), Oil
   Extractor, and spores (live-verified on 3.29.3d for Blighted/Blight-ravaged maps, regular map + Scarab, towers, waves,
   chests, Cassia anointing, and Oil Extractor; HUD live check pending).

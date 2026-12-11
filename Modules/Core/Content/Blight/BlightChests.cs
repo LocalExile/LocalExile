@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
 
@@ -204,8 +205,56 @@ public static class BlightChests
         return Math.Max(1, total);
     }
 
+    /// <summary>Bursts the monster drops banked during the defence (<see cref="BlightEncounter.BankPumpLoot"/>)
+    /// around the pump, whether the encounter was won or lost. <paramref name="area"/>, <paramref name="instance"/> and
+    /// <paramref name="layout"/> are the pump's, captured before the encounter's end awaited anything: the player who ended
+    /// it may have left since. The burst is shown by that player while still there, else by another player in the area;
+    /// with nobody left the items still land on the instance's ground (seen on re-entry).</summary>
+    public static async Task BurstPumpLoot(Player player, Defence d, GameArea area, InstanceState instance, AreaLayout layout)
+    {
+        bool Here(Player p) => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, area);
+        List<(Item Item, string? Killer)> banked;
+        lock (d)
+        {
+            banked = [.. d.BankedPumpLoot.Select(i => (i, d.BankedPumpKillers.GetValueOrDefault(i)))];
+            d.BankedPumpLoot.Clear();
+            d.BankedPumpKillers.Clear();
+        }
+        if (banked.Count == 0 || Environment.GetEnvironmentVariable("Game_DROPS") == "0") return;
+        var actor = DeathBursts.Actor(player, instance.PlayersExcept(player.Id), Here);
+        Player[] present = [.. instance.PlayersExcept(player.Id).Prepend(player).Where(Here)];
+        Player? Live(string? name) => name is null ? null
+            : Array.Find(present, p => string.Equals(p.Character.Name, name, StringComparison.OrdinalIgnoreCase));
+        // each item is dropped by its killer while still here (ground allocation), else by whoever shows the burst, else
+        // under the killer's name (the instance ground hands it to that character later, also when the shower's loot is
+        // refused); a mod refusing loot to a present player keeps only that player's own items off the ground (a
+        // name-owned item is checked when its owner enters)
+        var items = banked.Select(b => (b.Item, By: BurstOwner(Live(b.Killer), actor, b.Killer, GameEvents.AllowsLoot)))
+            .Where(b => b.By is not Player p || GameEvents.AllowsLoot(p)).ToList();
+        var placed = PlaceItemsAround(instance, layout, ItemsFor(player), d.Cell.X, d.Cell.Y, items, "Blight pump lootsplosion",
+            actor is null ? Random.Shared : AreaRng(actor));
+        var failed = new HashSet<Player>();
+        bool CanShow(Player p) => !failed.Contains(p) && Here(p);
+        foreach (var (id, ground, log) in placed)
+        {
+            // a viewer that leaves or whose send fails mid-burst hands the rest to another player still here
+            while (actor is not null)
+            {
+                if (!CanShow(actor)) { actor = DeathBursts.Actor(actor, instance.PlayersExcept(actor.Id), CanShow); continue; }
+                try { await SendGroundItem(actor, id, ground, log, justDropped: true); break; }
+                catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { failed.Add(actor); }
+            }
+            if (actor is null) break;  // nobody left: the rest is seen on re-entry
+        }
+    }
+
+    /// <summary>Who a banked item is dropped by: its killer while present, else the player showing the burst (unless a
+    /// mod refuses them loot and the killer is known), else the killer's name; null with neither.</summary>
+    internal static object? BurstOwner<T>(T? live, T? actor, string? killer, Func<T, bool> allowsLoot) where T : class =>
+        live ?? (actor is not null && (killer is null || allowsLoot(actor)) ? actor : (object?)killer);
+
     /// <summary>Spawns victory reward chests (standard/Blighted lane chests, Blightheart GigaChest, or Templar Ingenuity
-    /// salvaged tower chests) and bursts banked pump lootsplosion drops around the pump.</summary>
+    /// salvaged tower chests).</summary>
     public static async Task SpawnVictoryChests(Player player, Defence d,
         Func<Player, Func<Player, Task>, Task> shared,
         Func<Player, IReadOnlyList<Player>> membersOf)
@@ -217,12 +266,9 @@ public static class BlightChests
         bool towersAreChests = areaStats.GetValueOrDefault(Stat.MapBlightTowersAreChests) > 0;
         int luckyBudget = Math.Max(0, areaStats.GetValueOrDefault(Stat.BlightedMapChestRewardLuckyCount));
         var created = new List<BlightChestState>();
-        List<Item> bankedLoot;
 
         lock (d)
         {
-            bankedLoot = [.. d.BankedPumpLoot];
-            d.BankedPumpLoot.Clear();
             if (d.Chests.Count > 0) return;
 
             if (giga)
@@ -308,10 +354,6 @@ public static class BlightChests
 
         foreach (var chest in created)
             await ShowChest(player, chest, shared, membersOf);
-
-        // Pump victory lootsplosion: burst banked monster drops around the Blight pump!
-        if (bankedLoot.Count > 0 && GameEvents.AllowsLoot(player) && Environment.GetEnvironmentVariable("Game_DROPS") != "0")
-            await DropItemsAround(player, d.Cell.X, d.Cell.Y, bankedLoot, "Blight pump lootsplosion", rng);
     }
 
     /// <summary>Creates a chest object in the area (and blocks walking on it).</summary>
@@ -840,24 +882,33 @@ public static class BlightChests
     }
 
     static List<(uint Id, WorldItemObject Ground, string Log)> PlaceItemsAround(Player player, int x, int y,
-        IReadOnlyList<Item> items, string label, Random rng)
+        IReadOnlyList<Item> items, string label, Random rng) =>
+        PlaceItemsAround(player.Instance, player.Layout, ItemsFor(player), x, y, [.. items.Select(i => (i, (object?)player))],
+            label, rng);
+
+    /// <summary>Farthest a burst item lands from its source, in cells [estimated]: a big burst (the pump's loot
+    /// explosion) spreads one more cell per 25 items up to this.</summary>
+    internal const int MaxBurstDistance = 12;
+
+    internal static int BurstDistance(int i) => Math.Min(MaxBurstDistance, 3 + (i % 5) + i / 25);
+
+    static List<(uint Id, WorldItemObject Ground, string Log)> PlaceItemsAround(InstanceState instance, AreaLayout layout,
+        ItemCatalog catalog, int x, int y, IReadOnlyList<(Item Item, object? By)> items, string label, Random rng)
     {
         var placed = new List<(uint Id, WorldItemObject Ground, string Log)>(items.Count);
         for (int i = 0; i < items.Count; i++)
         {
+            var (item, by) = items[i];
             double angle = i * 2.399963229728653 + rng.NextDouble();
-            int dist = 3 + (i % 5);
-            var at = player.Layout.Near((x + (int)Math.Round(Math.Cos(angle) * dist), y + (int)Math.Round(Math.Sin(angle) * dist)));
-            var ground = new WorldItemObject(at.X, at.Y, items[i]);
-            uint id = player.Instance.Ground.Add(ground, player);
-            string name = ItemsFor(player).ByHash(items[i].TypeHash)?.Name ?? "item";
-            placed.Add((id, ground, $"{label} drops {name} x{items[i].StackSize}"));
+            int dist = BurstDistance(i);
+            var at = layout.Near((x + (int)Math.Round(Math.Cos(angle) * dist), y + (int)Math.Round(Math.Sin(angle) * dist)));
+            var ground = new WorldItemObject(at.X, at.Y, item);
+            uint id = instance.Ground.Add(ground, by);
+            string name = catalog.ByHash(item.TypeHash)?.Name ?? "item";
+            placed.Add((id, ground, $"{label} drops {name} x{item.StackSize}"));
         }
         return placed;
     }
-
-    static Task DropItemsAround(Player player, int x, int y, IReadOnlyList<Item> items, string label, Random rng) =>
-        PresentPlacedLoot(player, PlaceItemsAround(player, x, y, items, label, rng));
 
     static async Task PresentPlacedLoot(Player viewer, IReadOnlyList<(uint Id, WorldItemObject Ground, string Log)> placed)
     {

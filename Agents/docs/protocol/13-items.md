@@ -280,7 +280,8 @@ rows over later website data when modifier values differ by game version.
 ### Ordinary random affixes
 
 `ItemRolls.cs`. An affix can roll when its Mods.dat row has the base's BaseItemTypes **ModDomain** (1 items, flasks
-their own), GenerationType 1 (prefix) or 2 (suffix), Level at most the item level, is not essence-only, and has a
+their own), GenerationType 1 (prefix) or 2 (suffix), Level at most the item level, is not essence-only, is not a
+battle royale row (Id containing `Royale`: `ModCatalog` gives those no spawn weights), and has a
 weight above 0 for the item's **tags**: the first of its SpawnWeight tags the item has gives the weight, the first
 matching GenerationWeight tag multiplies it by weight / 100. An item's tags are the `tag = "…"` lines of the Base
 sections along its `.it` chain (`ot_components.py --items` writes them to `data/item-types.json` as `tags`)

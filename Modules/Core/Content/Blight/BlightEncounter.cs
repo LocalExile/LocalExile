@@ -90,8 +90,11 @@ public sealed class Defence(uint pump, (int X, int Y) cell, float rotation, byte
     public readonly HashSet<uint> EnhancedMonsters = [];
     public readonly Dictionary<uint, ushort> InvigoratedBuffInstances = [];
     public ushort NextTowerBuffInstance = 0x2000;
-    /// <summary>Monster loot banked during the defence to burst at the pump on victory (lootsplosion).</summary>
+    /// <summary>Monster loot banked during the defence, burst at the pump when it ends, won or lost.</summary>
     public readonly List<Item> BankedPumpLoot = [];
+    /// <summary>The killer of each banked item's monster, by character name (no live Player held): the burst drops
+    /// the item as theirs (ground allocation) when they are still in the area.</summary>
+    internal readonly Dictionary<Item, string> BankedPumpKillers = new(ReferenceEqualityComparer.Instance);
     /// <summary>Total Blight monsters slain (scales Blightheart GigaChest rewards).</summary>
     public int KilledCount;
     /// <summary>Extra lane chests awarded by slain Blight bosses (Atlas Notable Blightspawn).</summary>
@@ -145,6 +148,7 @@ public sealed class SavedDefence
     public Dictionary<uint, int> PathIndex = [];
     public List<uint> Resolved = [];
     public List<BlightChestState> Chests = [];
+    public List<(Item Item, string? Killer)>? BankedLoot;
 }
 
 public sealed class SavedSpot
@@ -261,7 +265,6 @@ public sealed class BlightEncounter
     public const int RaiseSteps = 9;
     const double TowerInterval = 1.0;
     const int PumpReach = 4;
-    const int MaxBankedLootsplosionItems = 24;
     const string StateKey = "Blight", NoPumps = "[]";
 
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true, NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
@@ -433,7 +436,11 @@ public sealed class BlightEncounter
 
     static async Task Tell(Player player, Func<byte[]> make, string log)
     {
-        foreach (var member in Members(player)) await Send(member, make(), log);
+        foreach (var member in Members(player))
+        {
+            try { await Send(member, make(), log); }
+            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
+        }
     }
 
     static async Task RegisterType(Player player, int row, byte level, string log)
@@ -597,15 +604,32 @@ public sealed class BlightEncounter
             foreach (var (id, i) in s.PathIndex) d.PathIndex[id] = i;
             d.Resolved.UnionWith(s.Resolved);
             foreach (var c in s.Chests) d.Chests[c.Id] = c;
+            if (s.BankedLoot is not null)
+                foreach (var (item, killer) in s.BankedLoot)
+                {
+                    d.BankedPumpLoot.Add(item);
+                    if (killer is not null) d.BankedPumpKillers[item] = killer;
+                }
             if (d.Phase != Phase.Ready) d.Plan = MakePlan(player, d);
             run.Defences.Add(d);
         }
         return run;
     }
 
-    void Save(Player player, Run run)
+    // Snapshot the potentially large item lists only at module unload, outside the periodic tick.
+    internal void SaveForReload()
     {
-        if (player.Instance is not { } instance) return;
+        foreach (var (instance, run) in Runs)
+            Save(instance, run, includeLoot: true);
+    }
+
+    static void Save(Player player, Run run)
+    {
+        if (player.Instance is { } instance) Save(instance, run, includeLoot: false);
+    }
+
+    static void Save(InstanceState instance, Run run, bool includeLoot)
+    {
         var saved = new SavedRun();
         lock (run.Gate)
             foreach (var d in run.Defences)
@@ -632,6 +656,8 @@ public sealed class BlightEncounter
                         PathIndex = new(d.PathIndex), Resolved = [.. d.Resolved],
                         Monsters = [.. d.Monsters.Select(m => new SavedMonster { Id = m.Key, Lane = m.Value.Lane, Rarity = m.Value.Rarity })],
                         Chests = [.. d.Chests.Values],
+                        BankedLoot = includeLoot && d.BankedPumpLoot.Count > 0
+                            ? [.. d.BankedPumpLoot.Select(i => (i, d.BankedPumpKillers.GetValueOrDefault(i)))] : null,
                     });
         instance.ContentState[StateKey] = JsonSerializer.Serialize(saved, Json);
     }
@@ -1084,6 +1110,8 @@ public sealed class BlightEncounter
     public async Task Tick(Player player, double now)
     {
         if (Of(player) is not { } run) return;
+        // the pump's area, captured before any await: the loot explosion lands there even if the player left meanwhile
+        PumpArea pump = new(player.Area, player.Instance, player.Layout);
         List<Defence> defences;
         lock (run.Gate) defences = [.. run.Defences];
         foreach (var d in defences)
@@ -1093,14 +1121,14 @@ public sealed class BlightEncounter
             if (phase is Phase.Ready) continue;
             await Timeline(player, d, now);
             if (phase is Phase.Won or Phase.Lost) { await RemoveFoundations(player, d, now); continue; }
-            await Settle(player, d, now);
+            await Settle(player, d, now, pump);
             await RaiseTowers(player, d, now);
             if (d.Phase == Phase.Running)
             {
                 await Spawn(player, d, now);
                 await March(player, d, now);
                 await BlightTowers.StepTowers(player, d, now, Members, VarietyOf, Update);
-                await CheckEnd(player, d, now);
+                await CheckEnd(player, d, now, pump);
             }
             else if (d.Phase == Phase.Building)
             {
@@ -1145,7 +1173,7 @@ public sealed class BlightEncounter
         }
     }
 
-    async Task Settle(Player player, Defence d, double now)
+    async Task Settle(Player player, Defence d, double now, PumpArea pump)
     {
         List<(uint Id, SpawnedMonster M, MonsterRarity Rarity)> leaked = [];
         lock (d)
@@ -1169,7 +1197,7 @@ public sealed class BlightEncounter
             await SendPumpStates(player, d, $"health {d.Durability}");
             await Tell(player, () => InstanceBlight.PumpDurability((byte)Math.Clamp(d.Durability, 0, byte.MaxValue)),
                 $"0x0266 Blight pump durability {d.Durability}");
-            if (d.Durability == 0) { await Finish(player, d, now, won: false); return; }
+            if (d.Durability == 0) { await Finish(player, d, now, pump, won: false); return; }
         }
     }
 
@@ -1253,6 +1281,10 @@ public sealed class BlightEncounter
                 log: rarity == MonsterRarity.Unique, alone: false, extraMods: laneDamage, instanceOwned: true,
                 ownedMaximumLife: ownedLife, shape: bossShape);
             if (id == 0) continue;
+            // A lane monster has no home to leash back to: it walks to the pump and only stops to fight on the way
+            // (poewiki Blight league). Its anchor at the lane's end walked it back there for good (CanLeashReturn).
+            using (ProjectileMutation(player))
+                if (player.Area.Monsters.TryGetValue(id, out var spawned)) spawned.ForgetSpawnAnchor();
             lock (d)
             {
                 d.LaneSpawned[lane] = index;
@@ -1271,14 +1303,13 @@ public sealed class BlightEncounter
         lock (d)
             foreach (var (id, info) in d.Monsters)
             {
-                if (d.Resolved.Contains(id) || !d.PathIndex.TryGetValue(id, out int index) || index <= 0) continue;
+                if (d.Resolved.Contains(id) || !d.PathIndex.TryGetValue(id, out int index) || index < 0) continue;
                 // Never interrupt aggro'd monsters or an active skill/EmptyAction* combo (BusyUntil) by incrementing ActionGeneration.
                 if (!player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0 || m.Aggro || now < m.Walk.ArrivesAt || now < m.BusyUntil) continue;
                 if (m.Ailments.ActionFactor(now) <= 0 || m.Effects[Stat.ActionSpeedMinusPct] >= 100) continue;
                 var path = plan.Lanes[info.Lane].Path;
                 var from = m.Walk.Position(now);
-                int next = Math.Max(0, Math.Min(index, path.Count - 1) - 8);
-                while (next > 0 && Math.Max(Math.Abs(path[next].X - from.X), Math.Abs(path[next].Y - from.Y)) < 3) next = Math.Max(0, next - 8);
+                if (NextLaneStep(path, index, from, now - m.Walk.ArrivesAt) is not int next) continue;
                 d.PathIndex[id] = next;
                 m.ActionGeneration++;
                 m.Walk.Order(path[next].X, path[next].Y, now);
@@ -1289,17 +1320,37 @@ public sealed class BlightEncounter
                 "Blight enemy walks its lane");
     }
 
-    async Task CheckEnd(Player player, Defence d, double now)
+    /// <summary>Seconds a last-leg monster stands short of the pump before it is ordered on again,
+    /// so one blocked by bodies is not re-ordered every tick [estimated].</summary>
+    const double LastLegRetrySeconds = 1;
+
+    /// <summary>The lane cell a monster at <paramref name="from"/> walks to next,
+    /// 8 cells on from <paramref name="index"/>; null when it gets no order. On its last leg (index 0) a monster that
+    /// has stood short of the pump for <see cref="LastLegRetrySeconds"/> walks on to it.</summary>
+    internal static int? NextLaneStep(IReadOnlyList<(int X, int Y)> path, int index, (int X, int Y) from,
+        double idleSeconds)
+    {
+        static bool Near((int X, int Y) a, (int X, int Y) b) => Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y)) < 3;
+        if (path.Count == 0 || index < 0 || index == 0 && (Near(path[0], from) || !(idleSeconds >= LastLegRetrySeconds))) return null;  // NaN waits
+        int next = Math.Max(0, Math.Min(index, path.Count - 1) - 8);
+        while (next > 0 && Near(path[next], from)) next = Math.Max(0, next - 8);
+        return next;
+    }
+
+    async Task CheckEnd(Player player, Defence d, double now, PumpArea pump)
     {
         bool done;
         lock (d)
             done = d.Plan is { } plan && plan.Lanes.Count > 0
                 && Enumerable.Range(0, plan.Lanes.Count).All(l => d.LaneSpawned.GetValueOrDefault(l) >= LaneTargetCount(d, l))
                 && d.Monsters.Keys.All(d.Resolved.Contains);
-        if (done) await Finish(player, d, now, won: true);
+        if (done) await Finish(player, d, now, pump, won: true);
     }
 
-    async Task Finish(Player player, Defence d, double now, bool won)
+    /// <summary>The area, instance and layout of a defence's pump, as they were when its tick started.</summary>
+    readonly record struct PumpArea(GameArea Area, InstanceState Instance, AreaLayout Layout);
+
+    async Task Finish(Player player, Defence d, double now, PumpArea pump, bool won)
     {
         List<(uint Id, SpawnedMonster M)> left = [];
         lock (d)
@@ -1316,33 +1367,37 @@ public sealed class BlightEncounter
                 if (player.Area.Monsters.TryGetValue(id, out var m)) left.Add((id, m));
             }
         }
-        await BlightTowers.CleanupDefence(player, d, Members);
-        foreach (var (id, m) in left)
+        try
         {
-            bool sentFailed = false;
-            if (!won && m.States is { } cur && cur.IndexOf("encounter_failed") >= 0 && m.Variety is { } v)
+            await BlightTowers.CleanupDefence(player, d, Members);
+            foreach (var (id, m) in left)
             {
-                var comps = v.ComponentsOrBase;
-                int smIdx = -1;
-                for (int cIdx = 0; cIdx < comps.Count; cIdx++)
-                    if (comps[cIdx] == "StateMachine") { smIdx = cIdx; break; }
-                if (smIdx >= 0)
+                bool sentFailed = false;
+                if (!won && m.States is { } cur && cur.IndexOf("encounter_failed") >= 0 && m.Variety is { } v)
                 {
-                    var failed = cur.Set("encounter_failed", 1);
-                    m.States = failed;
-                    await Update(player, id, () => InstanceEntities.StateMachineUpdate(id, (byte)smIdx, failed),
-                        $"Blight monster 0x{id:x} encounter_failed=1");
-                    sentFailed = true;
+                    var comps = v.ComponentsOrBase;
+                    int smIdx = -1;
+                    for (int cIdx = 0; cIdx < comps.Count; cIdx++)
+                        if (comps[cIdx] == "StateMachine") { smIdx = cIdx; break; }
+                    if (smIdx >= 0)
+                    {
+                        var failed = cur.Set("encounter_failed", 1);
+                        m.States = failed;
+                        await Update(player, id, () => InstanceEntities.StateMachineUpdate(id, (byte)smIdx, failed),
+                            $"Blight monster 0x{id:x} encounter_failed=1");
+                        sentFailed = true;
+                    }
                 }
+                await RemoveMonster(player, id, m, delaySeconds: sentFailed ? 0.6 : 0);
             }
-            await RemoveMonster(player, id, m, delaySeconds: sentFailed ? 0.6 : 0);
+            await SendPumpStates(player, d, won ? "success" : "fail");
+            await SendPumpTransition(player, d, 4);
+            await BroadcastHudSnapshot(player, d, now);
+            await Tell(player, () => InstanceBlight.EncounterState(won ? InstanceBlight.StateVictory : InstanceBlight.StateDefeat),
+                $"0x0267 Blight encounter {(won ? "victory" : "defeat")}");
         }
-        await SendPumpStates(player, d, won ? "success" : "fail");
-        await SendPumpTransition(player, d, 4);
-        await BroadcastHudSnapshot(player, d, now);
-        await Tell(player, () => InstanceBlight.EncounterState(won ? InstanceBlight.StateVictory : InstanceBlight.StateDefeat),
-            $"0x0267 Blight encounter {(won ? "victory" : "defeat")}");
-
+        // the phase is already final, so no later tick gets here again: a failed send above must not keep the bank
+        finally { await BlightChests.BurstPumpLoot(player, d, pump.Area, pump.Instance, pump.Layout); }
         var stats = AreaStats(player);
         var members = Members(player);
         if (won)
@@ -1434,8 +1489,9 @@ public sealed class BlightEncounter
         return sturdyTakePct == 0 ? rolled : rolled.Scale(Math.Max(0.1, 1.0 + sturdyTakePct / 100.0));
     }
 
-    /// <summary>GameEvents.Drops: scales Blight monster drops (Atlas IIQ + Scarab of Invigoration), banks drops for
-    /// the Pump Victory Lootsplosion, drops anointed items on bosses (if stat active), and converts maps under Blightreach.</summary>
+    /// <summary>GameEvents.Drops: scales Blight monster drops (Atlas IIQ + Scarab of Invigoration), banks the drops for
+    /// the pump's loot explosion, drops anointed items on bosses (if stat active), and converts maps under
+    /// Blightreach.</summary>
     public void OnDrops(DropRoll roll)
     {
         var player = roll.Player;
@@ -1495,22 +1551,25 @@ public sealed class BlightEncounter
                         roll.Made.Add(jew);
             }
         }
-        // Bank a sample of monster drops for the Pump Victory Lootsplosion when defence finishes.
-        roll.AddTransform(drops =>
+        roll.AddPlacing(drops => BankPumpLoot(owner, drops, player));
+    }
+
+    /// <summary>Banks every drop of a Blighted monster killed while the defence runs, for the pump's loot explosion
+    /// (<see cref="BlightChests.BurstPumpLoot"/>); nothing drops at the corpse. poewiki Blight (game content):
+    /// "Completing or failing a Blight encounter will cause items that would have dropped from defeated Blighted
+    /// monsters to drop from the pump in a loot explosion."</summary>
+    public static void BankPumpLoot(Defence owner, List<ItemDrops.Drop> drops, Player? killer)
+    {
+        lock (owner)
         {
-            if (drops.Count == 0) return;
-            lock (owner)
+            if (owner.Phase != Phase.Running) return;
+            foreach (var drop in drops)
             {
-                if (owner.Phase != Phase.Running || owner.BankedPumpLoot.Count >= MaxBankedLootsplosionItems) return;
-                // Keep up to 1 item per qualifying kill banked for the pump explosion (rest drop normally).
-                int take = Math.Min(1, MaxBankedLootsplosionItems - owner.BankedPumpLoot.Count);
-                for (int i = 0; i < take && drops.Count > 0; i++)
-                {
-                    owner.BankedPumpLoot.Add(drops[^1].Item);
-                    drops.RemoveAt(drops.Count - 1);
-                }
+                owner.BankedPumpLoot.Add(drop.Item);
+                if (killer?.Character.Name is { } name) owner.BankedPumpKillers[drop.Item] = name;
             }
-        });
+            drops.Clear();
+        }
     }
 
     /// <summary>A kill (the player's or a minion's): grants Blight resource, increments kill counter, and rolls Blightspawn boss extra chests.</summary>
