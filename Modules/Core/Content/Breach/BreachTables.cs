@@ -166,6 +166,9 @@ public static class BreachTables
     /// not in the captures).</summary>
     public const double LootSeconds = 4.4;
 
+    /// <summary>How many more ticks a falling item that failed to drop is tried (the last at the fall's centre).</summary>
+    public const int FallRetries = 2;
+
     /// <summary>The time between two falling items of <paramref name="count"/>.</summary>
     public static double LootGap(int count) => LootSeconds / Math.Max(1, count);
 

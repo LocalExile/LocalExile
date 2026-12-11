@@ -232,6 +232,8 @@ public sealed class BreachEncounter
         [JsonIgnore] internal (int X, int Y) FallFrom { get; set; }
         [JsonIgnore] internal double FallAt { get; set; }
         [JsonIgnore] internal int Fallen { get; set; }
+        /// <summary>How many ticks the next falling item has failed to drop (it is tried again, then at the centre).</summary>
+        [JsonIgnore] internal int FallTries { get; set; }
         [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load."), JsonIgnore] public int Ramp { get; set; }
         [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load."), JsonIgnore] public double KillScore { get; set; }
         [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load."), JsonIgnore] public float LastProgress { get; set; }
@@ -261,6 +263,13 @@ public sealed class BreachEncounter
 
     public void Clear()
     {
+        foreach (var (_, encounter) in encounters)
+            foreach (var breach in encounter.Breaches)
+            {
+                int held, falling = breach.Falling is { } f ? f.Count - breach.Fallen : 0;
+                lock (breach.HeldLoot) held = breach.HeldLoot.Count;
+                if (held + falling > 0) Console.WriteLine($"[breach] Breach {breach.Index}: unloaded with {held} held and {falling} falling item(s) not dropped");
+            }
         encounters.Clear();
         delvePopulateGates.Clear();
         areaInfos.Clear();
@@ -663,15 +672,25 @@ public sealed class BreachEncounter
         while (breach.Fallen < falling.Count && now >= breach.FallAt + breach.Fallen * gap)
         {
             if (!Current(player) || !ReferenceEquals(player.Instance, instance)) return false;
-            int i = breach.Fallen++;
+            int i = breach.Fallen;
             double angle = LootWalkAngle(i), radius = LootWalkRadius(i);
             // Near never returns the cell itself (it searches rings 6-20): resolve once, keeping a walkable walk point.
+            // An item counts as fallen only once dropped: a failed drop is tried again next tick, its last try at the
+            // centre, and only an item that fails there too is given up (logged).
             try
             {
-                var spot = player.Layout.Validated(((int)Math.Round(at.X + Math.Cos(angle) * radius), (int)Math.Round(at.Y + Math.Sin(angle) * radius)));
+                var spot = breach.FallTries < FallRetries
+                    ? player.Layout.Validated(((int)Math.Round(at.X + Math.Cos(angle) * radius), (int)Math.Round(at.Y + Math.Sin(angle) * radius)))
+                    : at;
                 await DropGroundItem(player, spot, falling[i].Item, "Unstable Breach monster loot", resolved: true);
             }
-            catch (Exception e) { Console.WriteLine($"[breach] Breach {breach.Index}: held item {i} failed to drop: {e.Message}"); }
+            catch (Exception e)
+            {
+                Console.WriteLine($"[breach] Breach {breach.Index}: held item {i} failed to drop (try {breach.FallTries + 1}): {e.Message}");
+                if (breach.FallTries++ < FallRetries) return false;
+            }
+            breach.FallTries = 0;
+            breach.Fallen = i + 1;
         }
         if (breach.Fallen < falling.Count) return false;
         // Loot held while the last drops were awaited joins the walk next tick.
