@@ -187,6 +187,31 @@ public static partial class Game
                 },
             };
         }
+        if (m.Variety?.Row is 5312 or 5313 && nativeEffect == 6655 && profile.EndArea is { } firstImpact
+            && SkillStat(Stat.NumberOfChains) > 0)
+        {
+            var second = profile with
+            {
+                Id = "Metadata/Projectiles/MatriarchFireMortar2",
+                Count = 1,
+                Range = firstImpact.Radius * 2,
+                HideVisual = false,
+                EndArea = firstImpact with
+                {
+                    Stage = "Matriarch fire mortar second impact",
+                    Multiplier = DamageFactor(SkillStat(Stat.FireMortarSecondHitDamagePlusPctFinal)),
+                },
+            };
+            profile = profile with
+            {
+                Id = "Metadata/Projectiles/MatriarchFireMortar1",
+                EndArea = firstImpact with { Stage = "Matriarch fire mortar first impact" },
+                EndEmission = new(second)
+                {
+                    EndReasons = new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing },
+                },
+            };
+        }
         if (a.Effect == 5107 && profile.Lobbed)
             profile = profile with { GroundChains = Math.Clamp(SkillStat(Stat.NumberOfChains), 0, 32) };
         if (SkillStat(Stat.LightningTrapProjectilesLeaveShockingGround) != 0
@@ -266,6 +291,9 @@ public static partial class Game
         }
         if (nativeTargets is not null)
             profile = profile with { ContactCells = SkillsFor(player).ProjectileContactCells(projectile.Metadata) };
+        bool defiledSaw = DefiledExtractorSawblade.Handles(m.Variety, a.Effect);
+        if (defiledSaw) profile = DefiledExtractorSawblade.Flight(profile);
+        var projectileArea = player.Area;
         var owner = session.ActorKey(id, m);
         double flightCells = projectile.Lobbed ? landing : (aim - origin).Length;
         var presentation = MonsterProjectilePresentation(SkillsFor(player).Clips(projectile.Metadata), flightCells / profile.Speed);
@@ -289,7 +317,8 @@ public static partial class Game
                         MinionDamageFactor = Math.Max(0, 1 + SkillStat(Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d),
                         CloseRangePenaltyPct = Math.Clamp(SkillStat(Stat.MonsterReversePointBlankDamageMinusPctAtMinimumRange), 0, 100),
                         SecondFormCriticalIncreasePct = secondFormCritical,
-                        OnEnd = a.Effect == 5572 && a.Summon is { } orb ? at => MonsterSummon(player, id, m, orb, at)
+                        OnEnd = defiledSaw ? at => DefiledExtractorSawblade.Land(player, projectileArea, id, m, a, at)
+                            : a.Effect == 5572 && a.Summon is { } orb ? at => MonsterSummon(player, id, m, orb, at)
                             : a.Ground is null ? null : at => LeaveSkillGround(player, id, a, at) } };
     }
 

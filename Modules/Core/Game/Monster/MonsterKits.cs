@@ -267,6 +267,13 @@ public static class MonsterKits
             bool comboParent = SkillCatalog.IsEmptyAction(effect) && MonsterCombos.HasCombo(catalog, variety, effect);
             if (IsExcludedOrdinaryEffect(catalog, variety, effect, id, comboParent)) continue;
 
+            if (DefiledExtractorSawblade.Handles(variety, effect))
+            {
+                if (DefiledExtractorSawblade.Build(player, variety, level) is { } saw)
+                    primaries.Add((0, new(effect, saw, DefiledExtractorSawblade.Cooldown(catalog, level))));
+                continue;
+            }
+
             // 0. S3 EmptyAction* combo parent (fires bound children on clip events via 0x1ce / 0x2bb); one whose combo
             // does not build plays as any other skill.
             if (comboParent)

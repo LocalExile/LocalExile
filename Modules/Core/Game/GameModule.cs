@@ -1,6 +1,7 @@
 using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
+using GameServer.Data.Terrain.Generation;
 using GameServer.Modding;
 using Rules = global::Game;
 
@@ -430,6 +431,10 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.ObjectUse.Add(id, global::MalachaiEncounter.Use);
         module.Lifetime.Own(global::MalachaiEncounter.CleanupOnUnload());
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::MalachaiEncounter.Leaving(player));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::VinktarSquare.Area, global::VinktarSquare.Tick));
+        GameEvents.ObjectUse.Add(id, global::VinktarSquare.Use);
+        GameEvents.MonsterKilled.Add(id, global::VinktarSquare.Kill);
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DistantMemory.Area, global::DistantMemory.Tick));
         GameEvents.AreaGenerated.Add(id, global::MapVaultMechanism.OnAreaGenerated);
         GameEvents.PlayerEntered.Add(id, global::MapVaultMechanism.OnPlayerEntered);
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::MapVaultMechanism.MapWorldsVault, global::MapVaultMechanism.Tick));
@@ -574,6 +579,14 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
 
     public IModuleLifetime? Lifetime { get; }
     public bool WorldAdmissionActive => Lifetime is { IsActive: true } && ReferenceEquals(Lifetime, Rules.CombatLifetime);
+    public void AddGeneratedObjects(string area, TerrainCache files, GenerationResult layout,
+        List<PlacedExit> exits, List<PlacedTileObject> questObjects)
+    {
+        if (area != VinktarSquare.Area) return;
+        VinktarSquare.AddTelepads(files, layout, exits);
+        questObjects.AddRange(AreaObjects.TileObjects(files, layout,
+            type => type.Equals(VinktarSquare.StaffHolder, StringComparison.OrdinalIgnoreCase)));
+    }
     public ItemModStats.ModifierValueRule? ItemModifierValues(Item item, ModCatalog mods) =>
         HeistModifierMagnitudes.For(item, mods);
     public ItemModStats.DerivedValue[]? ItemDerivedValues(Item item, ModCatalog mods) =>

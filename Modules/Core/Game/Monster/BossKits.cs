@@ -194,6 +194,8 @@ public static class BossKits
             || (catalog.IsMovement(effect) && !hydraTeleport && !(forSummon && catalog.IsAttack(effect)))
             // An aura is no move: it stands on the monster from its spawn (MonsterSkills.Auras).
             || catalog.IsAura(effect) && !(auraAttacks && catalog.IsAttack(effect))) return false;
+        if (DistantMemory.IsPhaseEffect(variety, effect))
+            return !MonsterKitHooks.HasEffectFilters || MonsterKitHooks.AllowEffect(variety, effect, catalog.EffectId(effect));
         string? id = catalog.EffectId(effect);
         if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, id)) return false;
         if (hydraTeleport) return true;
@@ -465,6 +467,16 @@ public static class BossKits
             if (!kept && !saresh && boundChildren is not null && boundChildren.Contains(effect) && !MonsterSkills.IsFleshrendRaise(effect)) continue;
             int effectLevel = catalog.MaxLevelAt(effect, level);
             double cooldown = catalog.CooldownMs(effect, effectLevel) / 1000d;
+            if (DistantMemory.IsPhaseEffect(variety, effect))
+            {
+                if (player.Layout.Id != DistantMemory.Area) continue;
+                ushort phaseId = (ushort)(0x4000 + kit.Count);
+                var phaseBase = AttackFor(player, variety, level, effect, phaseId) with { Effect = effect };
+                var phaseAttack = DistantMemory.PhaseAttack(player, variety, phaseBase, effect);
+                var (phaseMinRange, phaseGroup) = KitSkillConstraints(catalog, effect, level, phaseAttack.Range);
+                kit.Add(new(effect, phaseAttack, Math.Max(cooldown, 8)) { MinRange = phaseMinRange, CooldownGroup = phaseGroup });
+                continue;
+            }
             bool isBarrage = BossMoves.IsBarrage(catalog, effect);
             bool isTeleport = BossMoves.IsTeleport(catalog, effect);
             int trigger = DamageTakenThreshold(catalog, effect, effectLevel);
@@ -727,6 +739,19 @@ public static class BossKits
         var catalog = SkillsFor(player);
         var stats = GolemData.Skill(catalog, effect, level).Stats;
         int Get(uint key) => stats.GetValueOrDefault(key);
+        if (Game.DefiledExtractorSawblade.Handles(variety, effect))
+            return Game.DefiledExtractorSawblade.Build(player, variety, level, attack);
+        if (variety.Row is 5312 or 5313 && effect == 6655 && catalog.Projectile("Metadata/Projectiles/MatriarchFireMortar1") is { } fireMortar)
+        {
+            int radius = catalog.ProjectileContactCells(fireMortar.Id) ?? 1;
+            var matriarchMortar = new SkillCatalog.MonsterProjectileInfo(fireMortar.Id, fireMortar.Speed, true, radius)
+            {
+                AnimationKey = "SpellProjectile",
+                AreaRadius = SkillArea.Radius(12, Get, spell: true),
+            };
+            return attack with { Projectile = matriarchMortar, Ranged = true, ReleaseEffect = effect,
+                Release = MonsterReleaseFor(player, variety, effect, level, matriarchMortar) };
+        }
         var names = stats.Where(p => p.Value != 0).Select(p => Stats.Name(p.Key)).OfType<string>().ToList();
         var kind = ActionClasses.OfEffect(effect);
         // The Sentry's Blast Rain uses the action radius and delayed ground impacts, not a direct weapon contact.

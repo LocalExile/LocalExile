@@ -18,6 +18,7 @@ public static partial class Game
 
     internal static void RemoveMonsterMarkersOnUnload()
     {
+        DefiledExtractorSawblade.RemoveOnUnload();
         foreach (var (area, placed) in MonsterMarkers)
         {
             void Remove(GameArea world)
@@ -73,6 +74,7 @@ public static partial class Game
     /// impact art whose time is up leaves.</summary>
     static async Task MonsterMarkersTick(Player player)
     {
+        await DefiledExtractorSawblade.Tick(player);
         var area = player.Area;
         if (!MonsterMarkers.TryGetValue(area, out var placed) || (placed.Markers.Count == 0 && placed.Impacts.Count == 0))
             return;
