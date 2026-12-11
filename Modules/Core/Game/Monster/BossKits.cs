@@ -19,6 +19,7 @@ public static class BossKits
     public const string BrutusVariety = "Metadata/Monsters/Brute/BossBrute";
     public const double BrutusSpikeRadius = 16, BrutusSpikeDelay = 0.15, BrutusSpikeImpactSeconds = 3.5;
     internal const int BrutusGroundSlamEffect = 4003;
+    internal const int BrutusMultiSlamEffect = 8089;
     public const double BrutusHookRange = 80, BrutusHookMinRange = 30, BrutusSlamRange = 60;
 
     static uint ProjectileMinimumRangeStat;
@@ -189,6 +190,9 @@ public static class BossKits
         bool hydraTeleport = variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot;
         if (effect < 0 || effect == GlaceIceNovaEffect || catalog.CastsOnDeath(effect) || IsDamageTakenTrigger(catalog, effect)
             || IsUnsafeGenericTarget(effect) || IsMissingContactAnimationPool(catalog, variety, effect)
+            // Suicide explosions self-detonate at melee reach (EssenceDeathEffects / MonsterKits.BuildDeathSkills) and
+            // must never be admitted as repeatable ranged spells in a summon or boss kit.
+            || SkillCatalog.ActionTypeId(effect) is "SuicideExplosion" or "SuicideExplosionSelf"
             // A summon's movement attack is how it reaches the player (Doubt's spider MonsterFlickerStrike); a boss
             // keeps only its non-movement skills unless it has a scripted travel action.
             || (catalog.IsMovement(effect) && !hydraTeleport && !(forSummon && catalog.IsAttack(effect)))
@@ -336,7 +340,7 @@ public static class BossKits
         foreach (bool trigger in new[] { false, true })
             foreach (int effect in candidates)
                 if (effect >= 0 && !effects.Contains(effect) && !catalog.CastsOnDeath(effect) && !IsLeavePortal(catalog, effect)
-                    && !IsUnsafeGenericTarget(effect)
+                    && (!IsUnsafeGenericTarget(effect) || (includeCompanionExtras && !trigger && catalog.HasType(effect, "Buff") && !catalog.IsAura(effect)))
                     && !IsMissingContactAnimationPool(catalog, variety, effect)
                     && !(MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, catalog.EffectId(effect)))
                     && IsDamageTakenTrigger(catalog, effect) == trigger
@@ -415,7 +419,7 @@ public static class BossKits
                     {
                         // BrutusHookPolish owns this contact (MonsterKitHooks.AddContactOwner): the native swing lands
                         // nothing, and the module lands the skill's own scaled attack at the clip's contact.
-                        Attack = entry.Attack with { Ranged = true, Range = BrutusHookRange },
+                        Attack = entry.Attack with { Ranged = true, Range = BrutusHookRange, StationaryAttack = true },
                         MinRange = BrutusHookMinRange,
                     },
                     BrutusGroundSlamEffect => entry with
@@ -427,6 +431,18 @@ public static class BossKits
                             AreaRadius = GroundSlamWave.GenericAreaRadius,
                             StationaryAttack = true,
                         },
+                    },
+                    BrutusMultiSlamEffect => entry with
+                    {
+                        // GrantedEffectStatSets row 8081 carries action_attack_or_cast_time_uses_animation_length and
+                        // active_skill_attack_speed_+%_final = -25%, so the client plays the 3.5 s multislam clip over
+                        // 3.5 / 0.75 = 4.667 s. Match Attack.Seconds so BusyUntil and combo slam timings stay synced.
+                        Attack = entry.Attack with
+                        {
+                            Seconds = entry.Attack.Seconds / 0.75,
+                            StationaryAttack = true,
+                        },
+                        CooldownSeconds = Math.Max(entry.CooldownSeconds, entry.Attack.Seconds / 0.75 + 1.5),
                     },
                     _ => entry,
                 })];
@@ -985,6 +1001,8 @@ public static class BossKits
             "HydraForkArrow" => "Metadata/Projectiles/HydraSnipeArrow",
             "BloodwingThrownShieldProjectileMap" => "Metadata/Projectiles/BloodwingShieldThrow",
             "ChattersThrowShieldProjectile" => "Metadata/Projectiles/ChattersShieldThrow",
+            "SpectralShieldThrowAltMercenary" => "Metadata/Projectiles/TrarthanShieldThrow",
+            "SpectralShieldThrow" => "Metadata/Projectiles/ShieldThrow",
             _ => null,
         };
         if (namedProjectile is not null && catalog.Projectile(namedProjectile) is { } named)

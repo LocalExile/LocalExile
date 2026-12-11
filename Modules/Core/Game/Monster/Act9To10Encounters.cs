@@ -246,6 +246,6 @@ public static class Act9To10Encounters
     {
         var safe = WalkableNear(runner, dest);
         boss.Walk.Teleport(safe.X, safe.Y, now);
-        await SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, safe.X, safe.Y), log);
+        await SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, safe.X, safe.Y, worldZ: InstanceProtocol.FollowTerrainZ), log);
     }
 }

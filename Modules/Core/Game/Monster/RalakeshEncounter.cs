@@ -338,7 +338,7 @@ internal sealed class RalakeshEncounter : IEncounter
                 if (await CastAction(runner, bossId, boss, 4364, dest, 1.1, now, "[Greust] Charge") is { } gen)
                 {
                     boss.Walk.Teleport(dest.X, dest.Y, now);
-                    await Output.SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, dest.X, dest.Y), null);
+                    await Output.SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, dest.X, dest.Y, worldZ: InstanceProtocol.FollowTerrainZ), null);
                     hits.Add(new(now + 0.55, bossId, boss, dest, 13, PhysicalAttack(boss, blessed ? 1.35 : 1.1, 13), gen, SpearExplodeArt, 1.15f));
                     return;
                 }
@@ -382,7 +382,7 @@ internal sealed class RalakeshEncounter : IEncounter
                 if (await CastAction(runner, bossId, boss, 846, landing, 1.2, now, "[Oak] Leap Slam") is { } gen)
                 {
                     boss.Walk.Teleport(landing.X, landing.Y, now);
-                    await Output.SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, landing.X, landing.Y), null);
+                    await Output.SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, landing.X, landing.Y, worldZ: InstanceProtocol.FollowTerrainZ), null);
                     hits.Add(new(now + 0.65, bossId, boss, landing, 14, PhysicalAttack(boss, 1.3, 14), gen, BuffActiveArt, 1.15f));
                     return;
                 }
@@ -460,7 +460,7 @@ internal sealed class RalakeshEncounter : IEncounter
                 if (await CastAction(runner, bossId, boss, 1551, strikeSpot, 0.85, now, "[Kraityn] Flicker Strike") is { } gen)
                 {
                     boss.Walk.Teleport(strikeSpot.X, strikeSpot.Y, now);
-                    await Output.SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, strikeSpot.X, strikeSpot.Y), null);
+                    await Output.SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, strikeSpot.X, strikeSpot.Y, worldZ: InstanceProtocol.FollowTerrainZ), null);
                     hits.Add(new(now + 0.35, bossId, boss, aim, 12, PhysicalAttack(boss, blessed ? 1.3 : 1.05, 12), gen));
                     return;
                 }

@@ -775,7 +775,7 @@ public static class AdmiralValeriusController
                         pPos.X + (int)Math.Round(wave.Dir.Dx * 12),
                         pPos.Y + (int)Math.Round(wave.Dir.Dy * 12)));
                     p.Walk.Teleport(pushed.X, pushed.Y, now);
-                    await SendWorldRecord(PlayerOf(p), p.Id, InstanceProtocol.Teleport(p.Id, pushed.X, pushed.Y), null);
+                    await SendWorldRecord(PlayerOf(p), p.Id, InstanceProtocol.Teleport(p.Id, pushed.X, pushed.Y, worldZ: InstanceProtocol.FollowTerrainZ), null);
                 }
             }
         }

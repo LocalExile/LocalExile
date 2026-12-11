@@ -538,8 +538,9 @@ public static partial class Game
         var list = (closed == 0 ? [] : new List<InstanceMapDevice.Portal> { new(closed, 0) })
             .Concat(ids.Select(p => new InstanceMapDevice.Portal(p.Id, area, owner, style,
                 run is null ? PortalVariation(player, p.Id) : MapPortalVariation(run, p.Index)))).ToList();
-        await Send(player, InstanceMapDevice.Portals(deviceId, list, RunBossKilled(run)),
-            $"0x008f map device 0x{deviceId:x} portals: {ids.Count} open to 0x{area:x4}{(closed == 0 ? "" : $", 0x{closed:x} closed")}");
+        byte areaLevel = (byte)Math.Clamp(run?.Area.Level ?? 0, 0, byte.MaxValue);
+        await Send(player, InstanceMapDevice.Portals(deviceId, list, RunBossKilled(run), areaLevel),
+            $"0x008f map device 0x{deviceId:x} portals: {ids.Count} open to 0x{area:x4} (level {areaLevel}){(closed == 0 ? "" : $", 0x{closed:x} closed")}");
     }
 
     static ushort MapPortalVariation(MapDevice.OpenMap run, int index)

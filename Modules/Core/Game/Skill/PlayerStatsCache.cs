@@ -111,6 +111,7 @@ public static partial class Game
         // The items the steps last saw, and their change count (StatInput.Items).
         public PlayerInventories? Items;
         public Action? ItemsChangedHandler;
+        public Action? RuleAilmentsChangedHandler;
         public long ItemChanges;
         public AreaBuffs.RowChanges? BuffRows;
         public long BuffRowVersion;
@@ -536,6 +537,12 @@ public static partial class Game
             a => player.IncomingAilments.Changed = () => { a(); PresentStats(player); });
         On(PlayerStatChangeReaders[(int)PlayerStatChange.ElementalAilments],
             a => player.ElementalAilments.Changed = () => { a(); PresentStats(player); });
+        On([PlayerStatStep.Sources, PlayerStatStep.OvercapCrit, PlayerStatStep.TailCritical], a =>
+        {
+            Action onRuleAilmentsChanged = () => { a(); PresentStats(player); };
+            frame.RuleAilmentsChangedHandler = onRuleAilmentsChanged;
+            player.RuleAilments.Changed = onRuleAilmentsChanged;
+        });
         return graph;
     }
 
@@ -554,6 +561,10 @@ public static partial class Game
             && ReferenceEquals(items.Changed, handler))
             items.Changed = null;
         frame.ItemsChangedHandler = null;
+        if (frame.RuleAilmentsChangedHandler is { } ruleHandler
+            && ReferenceEquals(player.RuleAilments.Changed, ruleHandler))
+            player.RuleAilments.Changed = null;
+        frame.RuleAilmentsChangedHandler = null;
         frame.Items = null;
     }
 

@@ -214,7 +214,7 @@ abstract class AtlasBossFight
     protected async Task Teleport(Player player, (int X, int Y) to, double now)
     {
         boss.Walk.Teleport(to.X, to.Y, now);
-        await All(InstanceProtocol.Teleport(id, to.X, to.Y));
+        await All(InstanceProtocol.Teleport(id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ));
     }
 
     /// <summary>The intermission shield: an invisible cannot-be-damaged buff (the boss's own row, so the client shows the

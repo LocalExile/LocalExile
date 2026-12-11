@@ -424,11 +424,17 @@ public static partial class Game
                 }
                 var to = m.Walk.Position(now);
                 if (thunder) ShowHeraldOfThunderStrikeLocked(player, aura, to, id);
-                // Immediate kind 3 before the life update reaches the client's result consumer; 0xffff has no consuming action.
-                player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionHit(player.Id, 0xffff, id,
-                    flags: MonsterHitFlags(blocked: false, critical), kind: 0x03, code: HitCode(mitigated),
-                    angle: HitAngle(to.X - origin.X, to.Y - origin.Y)), aura.Name + " triggered hit", id, m, WorldId: player.Id));
-                CommitAcceptedHitLocked(player, id, m, hit, damage, now, aura.Name, playerKill: true, deferKill: thunderKill, stun: stun);
+                ushort stunMs = RollActionHitRecoveryLocked(player, id, m, stun ?? new(damage), now, AreaRng(player));
+                ushort hitFlags = (ushort)(MonsterHitFlags(blocked: false, critical)
+                    | (stunMs > 0 ? InstanceProtocol.ActionHitStun : 0)
+                    | (hit.Life == 0 ? InstanceProtocol.ActionHitKillingBlow : 0));
+                // Immediate kind 3 before the life update reaches the client's result consumer; 0xfffe/0xffff have no
+                // consuming action, and even 0xfffe avoids 3.29.3c FUN_141e97e20 ES stun suppression ((seq * 0x41a7) & 1).
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionHit(player.Id, (ushort)(stunMs > 0 ? 0xfffe : 0xffff), id,
+                    flags: hitFlags, kind: 0x03, code: HitCode(mitigated),
+                    angle: HitAngle(to.X - origin.X, to.Y - origin.Y), u34: stunMs),
+                    aura.Name + " triggered hit", id, m, WorldId: player.Id));
+                CommitAcceptedHitLocked(player, id, m, hit, damage, now, aura.Name, playerKill: true, deferKill: thunderKill, stun: default(StunHit));
                 if (thunderKill)
                 {
                     if (ConsumeDevouredCorpseLocked(player, id, m, now))
@@ -688,6 +694,6 @@ public static partial class Game
         player.EnergyShield.Empty();
         player.EnergyShield.Recover((uint)Math.Clamp(old.Shield, 0, uint.MaxValue));
         history.Clear();
-        return InstanceProtocol.Teleport(player.Id, old.X, old.Y);
+        return InstanceProtocol.Teleport(player.Id, old.X, old.Y, worldZ: InstanceProtocol.FollowTerrainZ);
     }
 }

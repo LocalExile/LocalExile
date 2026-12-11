@@ -191,7 +191,7 @@ internal sealed class TukohamaEncounter : IEncounter
                 shieldPhaseActive = true;
                 SetInvulnerable(runner, bossId, boss, true, ShieldBuffRow);
                 boss.Walk.Teleport(center.X, center.Y, now);
-                await Output.SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, center.X, center.Y), null);
+                await Output.SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, center.X, center.Y, worldZ: InstanceProtocol.FollowTerrainZ), null);
                 await SpawnTimedEffect(runner, effects, center, ShieldArt, now + 3.0, scale: 1.3f);
                 await SpawnShieldTotems(runner, boss, now);
                 Console.WriteLine($"[gateway] Tukohama 0x{bossId:x}: 50% HP invulnerability phase -> {shieldTotems.Count} Protection totem(s)");

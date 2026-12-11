@@ -130,10 +130,21 @@ static class QuestObjectsFeature
             else
             {
                 // Pre-register ZombieBite@1 so the handoff when the bite starts needs no extra round-trip.
-                if (Monsters.Find(TutorialObjects.Zombie) is { Supported: true } zombie && !player.MonsterTypes.Contains((zombie.Row, 1)))
-                    await Send(player, [], $"0x0020 monster type {zombie.Id}@1 (row {zombie.Row})", atGate: () =>
-                        !player.Closed && !player.LeavingArea && player.MonsterTypes.Add((zombie.Row, 1))
-                            ? InstanceEntities.MonsterTypes([((ushort)zombie.Row, 1)]) : null);
+                if (Monsters.Find(TutorialObjects.Zombie) is { Supported: true } zombie)
+                {
+                    bool registered;
+                    lock (player.Area.MonsterTypes) registered = player.Area.MonsterTypes.Contains((zombie.Row, 1));
+                    if (!registered)
+                        await Send(player, [], $"0x0020 monster type {zombie.Id}@1 (row {zombie.Row})", atGate: () =>
+                        {
+                            if (player.Closed || player.LeavingArea) return null;
+                            bool added;
+                            lock (player.Area.MonsterTypes) added = player.Area.MonsterTypes.Add((zombie.Row, 1));
+                            if (!added) return null;
+                            player.Connection.SentMonsterTypes.TryAdd(((ushort)zombie.Row, 1), 0);
+                            return InstanceEntities.MonsterTypes([((ushort)zombie.Row, 1)], preload: 0);
+                        });
+                }
                 player.TutorialSceneId = player.TakeObjectId();
                 await global::Game.SendWorldCreate(player, player.TutorialSceneId, InstanceEntities.CreateObject(player.TutorialSceneId, InstanceEntities.ObjectTypeHash(TutorialObjects.Spawner),
                     TutorialObjects.SceneBlob(spawn.X,spawn.Y,spawn.Angle)), "0x02bb opening bite zombie scene");

@@ -586,8 +586,10 @@ public static class MonsterKits
                     }
                     dmg = converted;
                 }
+                // SuicideExplosion::execute (3.29.3d, 0x141a462cc): floor(15 * radius_percentage / 100), honoring
+                // active_skill_area_of_effect_radius_+%_final (e.g. SpawnSuicideExplosion's -20% -> 12 cells).
                 double kRadius = BossKits.AreaRadius(catalog, effect, level) is > 0 and var kr ? kr
-                    : Math.Max(10, 15 * Math.Max(0.5, 1 + Get(Stat.BaseSkillAreaOfEffectPlusPct) / 100.0));
+                    : Math.Max(1, SkillArea.Radius(15, Get, spell: true));
                 attack = attack with { Damage = dmg, AreaRadius = kRadius, AreaAtSelf = true, Secondary = true, Spell = catalog.IsSpell(effect) };
                 (list ??= []).Add(new DeathSkillSpec(effect, attack, null, kRadius, null, null, false, 100));
                 continue;

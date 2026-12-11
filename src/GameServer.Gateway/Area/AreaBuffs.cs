@@ -11,13 +11,24 @@ public sealed record Buff(ushort Row, uint Source = 0, ushort SourceSkill = 0, I
     bool AuraSource = false, byte? DisplayState = null, ushort? Stacks = null, ushort? U82 = null, IReadOnlyList<uint>? List = null,
     ushort Tag = 0, bool KeepInstance = false)
 {
+    /// <summary>Aura source radius in grid cells (wire byte, clamped to >= 1 when <see cref="AuraSource"/> is set).</summary>
+    public byte AuraRadius { get; init; } = 1;
+    /// <summary>Aura source target filter mask (e.g. <c>0x203</c> ally/self, <c>0x4004</c> enemy, <c>0x20202</c> banner).</summary>
+    public uint AuraFilter { get; init; }
+    /// <summary>Additional auraSource byte written when <see cref="AuraSource"/> is set.</summary>
+    public byte AuraExtra8 { get; init; }
+    /// <summary>Additional auraSource u16 written when <see cref="AuraSource"/> is set.</summary>
+    public ushort AuraExtra16 { get; init; }
+
     public bool Same(Buff other) => U68 == other.U68 && SameBesidesDuration(other);
 
     /// <summary>The same buff, its countdown aside (a re-statement that computed its remaining time again).</summary>
     public bool SameBesidesDuration(Buff other) => Row == other.Row && Source == other.Source && SourceSkill == other.SourceSkill
         && F6c == other.F6c && Visual == other.Visual && ActiveSkill == other.ActiveSkill
         && AuraSource == other.AuraSource && DisplayState == other.DisplayState && Stacks == other.Stacks && U82 == other.U82
-        && Tag == other.Tag && (Values ?? []).SequenceEqual(other.Values ?? []) && (List ?? []).SequenceEqual(other.List ?? []);
+        && Tag == other.Tag && AuraRadius == other.AuraRadius && AuraFilter == other.AuraFilter
+        && AuraExtra8 == other.AuraExtra8 && AuraExtra16 == other.AuraExtra16
+        && (Values ?? []).SequenceEqual(other.Values ?? []) && (List ?? []).SequenceEqual(other.List ?? []);
 
     /// <summary>The client's u68: a countdown of this many seconds from the instance's creation.</summary>
     public static uint Seconds(double seconds) => BitConverter.SingleToUInt32Bits((float)Math.Max(0, seconds));
@@ -28,12 +39,16 @@ public sealed record Buff(ushort Row, uint Source = 0, ushort SourceSkill = 0, I
     /// always carry u82 (<see cref="BuffRows.WireU82"/>), and rows whose native client behaviour dereferences
     /// <c>Buff+0x80</c> unchecked always receive at least their minimum list words (<see cref="BuffRows.WireList"/>).
     /// Callers can supply or omit any of these safely, as <see cref="BuffRows.Spec"/> does.</summary>
-    public byte[] Add(uint entity, ushort instance)
+    public byte[] Add(uint entity, ushort instance) => Add(entity, instance, replace: false);
+
+    public byte[] Add(uint entity, ushort instance, bool replace)
     {
         var info = BuffRows.Of(Row);
+        byte radius = AuraSource ? Math.Max((byte)1, AuraRadius) : AuraRadius;
         return InstanceEntities.AddBuff(entity, instance, Row, Source, SourceSkill,
             BuffRows.WireValues(info, Values), U68, F6c, Visual, ActiveSkill, AuraSource, DisplayState, Stacks,
-            BuffRows.WireU82(info, U82), BuffRows.WireList(info, List));
+            BuffRows.WireU82(info, U82), BuffRows.WireList(info, List),
+            replace: replace, auraRadius: radius, auraFilter: AuraFilter, auraExtra8: AuraExtra8, auraExtra16: AuraExtra16);
     }
 }
 
@@ -359,19 +374,26 @@ public sealed class AreaBuffs(GameArea area)
                     }
                     bool timed = buff.U68 is not null;
                     if (had && !timed && was.Buff.Same(buff)) continue;
-                    // The client runs a buff's countdown from its instance's creation: a timed refresh (even with the same
-                    // U68) or duration change needs a new instance unless KeepInstance updates it in place.
-                    if (had && (timed || was.Buff.U68 is not null) && !buff.KeepInstance)
+                    // Client 0x141e14d80: bit 6 (replace=true) rebuilds the existing buff instance in place (0x141e09e20),
+                    // restarting its countdown and updating Values without RemoveBuff+AddBuff churn or icon flicker.
+                    // KeepInstance leaves bit 6 clear so Winter Orb / Cyclone / Rampage keep their running countdown clock.
+                    bool replace = false;
+                    bool valuesChanged = had && !(was.Buff.Values ?? []).SequenceEqual(buff.Values ?? []);
+                    if (had && (timed || was.Buff.U68 is not null || valuesChanged) && !buff.KeepInstance)
                     {
-                        area.Delta.Add(entity, InstanceEntities.RemoveBuff(entity, was.Instance));
-                        had = false;
+                        if (was.Ends > now) replace = true;
+                        else
+                        {
+                            area.Delta.Add(entity, InstanceEntities.RemoveBuff(entity, was.Instance));
+                            had = false;
+                        }
                     }
                     ushort instance = had ? was.Instance : Take();
                     double ends = buff.U68 is uint u68 ? now + BitConverter.UInt32BitsToSingle(u68) / CountdownRate(buff)
                         : double.PositiveInfinity;
                     SetWrittenLocked(key, (instance, buff, ends));
                     if (double.IsFinite(ends)) expiries.Enqueue((key, instance), ends);
-                    area.Delta.Add(entity, buff.Add(entity, instance));
+                    area.Delta.Add(entity, buff.Add(entity, instance, replace: replace));
                 }
                 pending.Clear();
                 pendingByEntity.Clear();

@@ -95,7 +95,7 @@ public static partial class Game
         int radius = CorpseBodyswapRadius(player, gem.Effect, source.Stats, target.Corpse);
         if (target.Corpse) session.ConsumeSpellCorpse(target.Id, target.Monster, now);
         player.Walk.Teleport(to.X, to.Y, now);
-        session.World(player.Id, InstanceProtocol.Teleport(player.Id, to.X, to.Y), "Bodyswap landing");
+        session.World(player.Id, InstanceProtocol.Teleport(player.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ), "Bodyswap landing");
         Hit(from);
         Hit(to);
         if (target.Corpse)
@@ -154,7 +154,7 @@ public static partial class Game
             if (target.Corpse) session.ConsumeSpellCorpse(target.Id, target.Monster, contact, playerConsumes: false);
             totem.Relocate(to);
             if (totem.Movement is null) player.SetObjectBlocker(totem.Id, to.X, to.Y, totem.BodySize, true);
-            session.World(totem.Id, InstanceProtocol.Teleport(totem.Id, to.X, to.Y), "Bodyswap totem landing");
+            session.World(totem.Id, InstanceProtocol.Teleport(totem.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ), "Bodyswap totem landing");
             var critical = CaptureSkillCriticalRoll(player, totem.SkillId);
             double more = Math.Max(0, 1 + GolemStat(source.Stats, Stat.SupportTotemDamagePlusPctFinal) / 100d);
             TotemNovaLocked(player, session, totem, from, radius, sequence, sharedCritical: critical);
@@ -174,7 +174,7 @@ public static partial class Game
         var session = ProjectilesFor(player);
         int radius = CorpseBodyswapRadius(player, device.Effect, device.Own, target.Corpse, device.Offense?.Caster);
         PlacedActionRecords(bytes, device.Id, from, to, 0x4000, 0xffff, player.MonsterOrderFlags, targetObjectId: target.Id);
-        bytes.World(device.Id, InstanceProtocol.Teleport(device.Id, to.X, to.Y));
+        bytes.World(device.Id, InstanceProtocol.Teleport(device.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ));
         if (target.Corpse) session.ConsumeSpellCorpse(target.Id, target.Monster, now, playerConsumes: false);
         placement.Apply(player, from, radius, now);
         placement.Apply(player, to, radius, now);

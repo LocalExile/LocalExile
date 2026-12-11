@@ -50,13 +50,16 @@ public static partial class Game
         if (shot.HitPacket)
         {
             // S→C 0x1af before the life update, as the melee default attack sends it: an immediate package (kind 3) for the
-            // shot's action with blood (0x0001), the generic particles (0x4000) of its largest damage type, the critical
-            // bit when it crit, and the main-hand bit (0x0200: the weapon's own effect and stat selection), which GGG's
-            // server sets on every bow hit (live capture 2026-10-29, Agents/docs/protocol/11-skills.md §17).
+            // shot's action with blood/weapon impact (0x0001 when physical damage is dealt, 0x0200/0x0100 main/off hand),
+            // the generic particles and elemental impact sound (0x4000) of its largest damage type, and the critical bit
+            // when it crit (3.29.3c FUN_141602cd0, Agents/docs/protocol/11-skills.md §17).
             // Derived byte 2 matches the retained projectile action in Actor +0x1e8..+0x1f0 after the root attack ends.
             var direction = contact.Projectile.Direction;
-            byte code = HitCode(shot.Hit, damage, target.MaxLife, critical || hit.Life == 0);
-            ushort flags = (ushort)(0x4000 | HitTypeFlag(code) | (shot.Spell ? 0 : 0x0200) | (critical ? 0x0020 : 0));
+            var hitPacket = contact.IsArea ? shot.AreaHit ?? shot.Hit : shot.Hit;
+            byte code = HitCode(hitPacket, damage, target.MaxLife, critical || hit.Life == 0);
+            bool hasPhysical = hitPacket[DamageType.Physical].Max > 0;
+            ushort handFlag = shot.Spell ? (ushort)0 : shot.OffHandWeapon ? (ushort)0x0100 : (ushort)0x0200;
+            ushort flags = (ushort)(0x4000 | HitTypeFlag(code) | (hasPhysical ? 0x0001 : 0) | handFlag | (critical ? 0x0020 : 0));
             byte kind = 0x03, angle = HitAngle((int)Math.Round(direction.X * 1000), (int)Math.Round(direction.Y * 1000));
             ConsumeNativeKnockbackLocked(target, ref flags, ref kind, ref angle, out ushort u3c, out ushort u3e);
             // The emitter is the attacker: the player, or his totem. Only the player's own hit goes into his turn of the frame
@@ -75,7 +78,7 @@ public static partial class Game
         if (critical && shot.ActualCaster is null) CommitProjectileCritFlasks(session, now, random);
         if (hit.Life == 0 && shot.FromTotem) TotemKillLocked(target, 0);
         else if (hit.Life == 1 && shot.ActualCaster is not null) { if (shot.FromTotem) TotemKillLocked(target, 1); else OwnedKillLocked(target, 1); }   // marks a Final Gasp ghost's lethal source only
-        if (hit.Life == 0) CommitProjectileKill(session, id, target, contact.At, contact.Projectile.RewardRandomSource, playerKill: shot.ActualCaster is null, skillStats: shot.SkillStats);
+        if (hit.Life == 0) CommitProjectileKill(session, id, target, contact.At, contact.Projectile.RewardRandomSource, playerKill: shot.ActualCaster is null, skillStats: shot.SkillStats, meleeKill: false, killerId: contact.Projectile.Use.Emitter.Id);
         if (hit.StageStarts) CommitProjectileBossStage(session, id, target, contact.At);
         // Charges affect the next chronological hit/use, rather than waiting for the presentation ticker.
         var charges = ChargesOf(player);
@@ -140,7 +143,11 @@ public static partial class Game
         CommitProjectileKill(session, id, monster, at, random, playerKill, skillStats, meleeKill: false);
 
     public static void CommitProjectileKill(ProjectileSession session, uint id, SpawnedMonster monster, long at, Random random,
-        bool playerKill, IReadOnlyDictionary<uint, int>? skillStats, bool meleeKill)
+        bool playerKill, IReadOnlyDictionary<uint, int>? skillStats, bool meleeKill) =>
+        CommitProjectileKill(session, id, monster, at, random, playerKill, skillStats, meleeKill, killerId: 0);
+
+    internal static void CommitProjectileKill(ProjectileSession session, uint id, SpawnedMonster monster, long at, Random random,
+        bool playerKill, IReadOnlyDictionary<uint, int>? skillStats, bool meleeKill, uint killerId)
     {
         var player = session.Player;
         if (player.Area.Owned) player.Area.Delta.DiscardActions(id);
@@ -150,6 +157,7 @@ public static partial class Game
         bool creditedByGravebind = !playerKill && GravebindCreditsKill(player, position, now);
         if (playerKill) RecordVaalDeathFortification(player, monster);
         playerKill |= creditedByGravebind;
+        SetStats(player, id, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
         // The projectile's lethal hit froze this decision before the output queue can publish it.
         TinctureKillBonus? tinctureKill;
         bool destroyCorpse;
@@ -176,6 +184,9 @@ public static partial class Game
         TransferCursesOnDeathLocked(player, monster, now);
         // Match ordinary kills: corpses stay until area teardown, and impales retain their own expiry/hit state.
         if (HardcoreProgressBlocked(player) || monster.Variety is not { } variety || !monster.Hostile) return;
+        uint creditedId = playerKill ? player.Id : killerId;
+        if (!KingInMists.IsFetish(variety) && TryBuildActorOnKill(player, id, monster, creditedId) is { } onKill)
+            session.World(creditedId, onKill, $"0x0261 actor on kill killer=0x{creditedId:x} victim=0x{id:x}");
         if (playerKill) QueueItemKillImpaleReflectionLocked(player, monster, now);
         // A shattered kill leaves no corpse: it goes with its burst (Shatter.cs).
         bool shattered = ShatterCorpseLocked(player, id, monster);

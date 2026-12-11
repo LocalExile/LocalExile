@@ -1609,7 +1609,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
     {
         boss.Walk.Teleport(to.X, to.Y, now);
         // One shared record for a framed party (SendToAreaMembers), each unframed viewer its own.
-        await SendToAreaMembers(Watchers(), peer => SendWorldRecord(peer, id, InstanceProtocol.Teleport(id, to.X, to.Y),
+        await SendToAreaMembers(Watchers(), peer => SendWorldRecord(peer, id, InstanceProtocol.Teleport(id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ),
             $"0x01b7 {Name} 0x{id:x} teleports to ({to.X}, {to.Y})"));
     }
 

@@ -1262,7 +1262,7 @@ public static class MalachaiEncounter
         {
             var dest = WalkableNear(runner, aim);
             boss.Walk.Teleport(dest.X, dest.Y, now);
-            await SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, dest.X, dest.Y), null);
+            await SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, dest.X, dest.Y, worldZ: InstanceProtocol.FollowTerrainZ), null);
             await SpawnTimedEffect(runner, effects, dest, GroundSlamArt, now + 2.2, scale: 1.2f);
             bursts.Add(new(now + 1.4, dest, 15, GroundSlamArt, DamageType.Physical, 1.75, bossId, boss));
         }

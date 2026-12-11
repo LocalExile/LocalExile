@@ -111,7 +111,7 @@ public static partial class Game
                     if (Player.Layout.WalkableFor(cell.Item1, cell.Item2, 0) && !Player.Barrier.Contains(cell))
                     {
                         at = next;
-                        if (cell != centre) World(id, InstanceProtocol.Teleport(id, cell.Item1, cell.Item2));
+                        if (cell != centre) World(id, InstanceProtocol.Teleport(id, cell.Item1, cell.Item2, worldZ: InstanceProtocol.FollowTerrainZ));
                     }
                 }
                 Runtime.Schedule(Runtime.Now + step, Advance);

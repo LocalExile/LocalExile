@@ -136,20 +136,33 @@ public static class InstanceEntities
     public static byte[] AddBuff(uint objectId, ushort buffInstance, ushort buffRow, uint sourceId = 0, ushort sourceSkill = 0,
         IReadOnlyList<uint>? values = null, uint? u68 = null, float? f6c = null, ushort? visual = null,
         (ushort Id, ushort Action)? activeSkill = null, bool auraSource = false, byte? displayState = null, ushort? stacks = null,
-        ushort? u82 = null, IReadOnlyList<uint>? list = null)
+        ushort? u82 = null, IReadOnlyList<uint>? list = null) =>
+        AddBuff(objectId, buffInstance, buffRow, sourceId, sourceSkill, values, u68, f6c, visual, activeSkill, auraSource,
+            displayState, stacks, u82, list, replace: false);
+
+    public static byte[] AddBuff(uint objectId, ushort buffInstance, ushort buffRow, uint sourceId, ushort sourceSkill,
+        IReadOnlyList<uint>? values, uint? u68, float? f6c, ushort? visual,
+        (ushort Id, ushort Action)? activeSkill, bool auraSource, byte? displayState, ushort? stacks,
+        ushort? u82, IReadOnlyList<uint>? list, bool replace, byte auraRadius = 1, uint auraFilter = 0,
+        byte auraExtra8 = 0, ushort auraExtra16 = 0)
     {
+        // Flags bit6 (no field, → +0x81, reader 0x141fe6090): the add replaces the buff instance already there in place,
+        // without a 0x1c2 first (68 980 of retail's 0x1c1 in the 3.30 capture). Bit0's fields (+0x76 u8, +0x7c u32,
+        // +0x77 u8, +0x78 u16): retail sends the aura's radius in cells (65..84) and its target filter mask.
+        if (auraSource && auraRadius == 0) throw new ArgumentOutOfRangeException(nameof(auraRadius), "0 turns the aura source off");
         // flags bit1: u32 +0x68; bit7: f32 +0x6c (read right after bit1's field); bit4: u16 BE a BuffVisuals row in place
         // of the BuffDefinitions row's (+0x38; read after bits 2 and 3, a row past the table keeps none): a skill
         // effect's art (BuffVisualsArtVariations).
         // Bit3 associates a skill buff with the skill-bar icon: ActionTypes HASH16 first, then the server skill id.
         // SourceSkill alone identifies the caster's source and does not enable AuraFrame/AuraCircle.
         byte flags = (byte)((u68 is null ? 0 : 0x02) | (f6c is null ? 0 : 0x80) | (visual is null ? 0 : 0x10)
-            | (activeSkill is null ? 0 : 0x08) | (auraSource ? 0x01 : 0) | (displayState is null ? 0 : 0x20) | (stacks is null ? 0 : 0x04));
+            | (activeSkill is null ? 0 : 0x08) | (auraSource ? 0x01 : 0) | (displayState is null ? 0 : 0x20) | (stacks is null ? 0 : 0x04)
+            | (replace ? 0x40 : 0));
         var w = new LoginWriter().U16(AddBuffId).U32(objectId).U32(0).U16(0).U16(buffInstance).U16(buffRow).U32(sourceId).U16(sourceSkill).U8(flags);
         // Nonzero +0x76 becomes Buff +0x30: Render selects EPKFiles2 (m_AuraEffectPack), rather than
         // EPKFiles1 (m_EffectPack). All four bit0 fields must precede the remaining optional fields.
         // The supported player auras use EPKs, not a radius-scaled MiscAnimated3 ring.
-        if (auraSource) w.U8(1).U32(0).U8(0).U16(0);
+        if (auraSource) w.U8(auraRadius).U32(auraFilter).U8(auraExtra8).U16(auraExtra16);
         if (u68 is { } a) w.U32(a);
         if (f6c is { } f) w.U32(BitConverter.SingleToUInt32Bits(f));
         if (stacks is { } n) w.U16(n);   // bit2: the stacks (charges) count, after bit7's field and before bit3's
@@ -854,6 +867,20 @@ public static class InstanceEntities
 
 public static partial class InstanceInventories
 {
+    /// <summary>0xc0 inventory flags (reader 0x1421fb650 → Inventory constructor 0x1421f45a0).</summary>
+    public const byte FlagSingleItem = 0x01;
+    public const byte FlagEquipment = 0x02;
+    /// <summary>Account-scoped inventory (Inventories.dat column 6, stored at Inventory+0x14a).</summary>
+    public const byte FlagAccount = 0x04;
+    /// <summary>Followed immediately by a raw little-endian u64 sub-tab key (Inventory+0x158, e.g. Map/Unique sub-tabs).</summary>
+    public const byte FlagSubTabKey = 0x08;
+    /// <summary>Followed before item count by 4 × u32 BE blocked-cell rect (left, top, right, bottom → 0x1421f4930).</summary>
+    public const byte FlagBlockedRect = 0x10;
+    /// <summary>Non-writable / remove-only inventory (Inventory+0x160; matches 0xc2 notWritable).</summary>
+    public const byte FlagNotWritable = 0x20;
+    /// <summary>Excluded from client item scans (Inventory+0x161; matches 0xc2 skipScans, e.g. 0x61 inactive weapon swap).</summary>
+    public const byte FlagSkipScans = 0x40;
+
     /// <summary>One Inventories.dat row the player starts with: row index (the manager's type slot), the row's InventoryType
     /// enum (first u32) and its grid size.</summary>
     public readonly record struct Slot(byte Row, byte Kind, byte Width, byte Height)
@@ -868,7 +895,10 @@ public static partial class InstanceInventories
         /// (0x141e869c0; see Program.SendPlayer for why they must arrive as a stats update).</summary>
         public bool Equipment => Array.IndexOf(EquipmentRows, Row) >= 0;
 
-        public byte Flags => (byte)((SingleItem ? 1 : 0) | (Equipment ? 2 : 0));
+        /// <summary>Account-scoped inventory: Inventories.dat column 6, sent as flag bit 2 (0x04, +0x14a).</summary>
+        public bool Account => Array.IndexOf(AccountRows, Row) >= 0;
+
+        public byte Flags => (byte)((SingleItem ? FlagSingleItem : 0) | (Equipment ? FlagEquipment : 0) | (Account ? FlagAccount : 0));
     }
 
     /// <summary>The Inventories.dat rows whose column 4 is set (3.29.3b).</summary>
@@ -878,6 +908,11 @@ public static partial class InstanceInventories
     static readonly byte[] SingleItemRows =
         [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 15, 16, 17, 18, 19, 20, 21, 22, 27, 28, 31, 33, 35, 37, 41, 42, 43, 44, 54, 55,
          66, 67, 71, 74, 78, 81, 82, 93, 98, 100, 102, 103, 105, 109, 111];
+
+    /// <summary>The Inventories.dat rows whose column 6 is set (3.29.3c/d): account-scoped inventories (flag 0x04).</summary>
+    static readonly byte[] AccountRows =
+        [39, 40, 45, 46, 47, 48, 49, 50, 51, 52, 53, 56, 58, 59, 60, 61, 62, 69, 73, 75, 77, 85, 86, 87, 88, 89, 90, 91,
+         92, 93, 94, 95, 96, 97, 101, 104, 107, 108, 110, 111, 112, 115, 116];
 
     public const byte CursorRow = 12;
 
@@ -909,18 +944,32 @@ public static partial class InstanceInventories
     ];
 
     /// <summary>
-    /// S→C 0xc0 (dispatcher case 0x35, class 0x1431b4368, write 0x140b178b0): add an empty inventory. u8 manager
+    /// S→C 0xc0 (dispatcher case 0x35, class 0x1431b4368, write 0x140b178b0): add an inventory. u8 manager
     /// (0x1421713e0: 0 = the player's, at instance+0xc890), u32 inventory id, inventory object (0x1421fb3d0 / reader
-    /// 0x1421fb650: u8 kind +0x140, u8 Inventories.dat row +0x144, u8 width, u8 height, u8 flags, compact-int item count),
-    /// u8 +0x28, u8 +0x29 (unused: no reader, GGG sends 0). Flags bit 0: <see cref="Slot.SingleItem"/>, bit 1:
-    /// <see cref="Slot.Equipment"/>. 0x141d65c80 files the id under its row; UI such as the flask bar looks it up by row (row 11).
+    /// 0x1421fb650: u8 kind +0x140, u8 Inventories.dat row +0x144, u8 width, u8 height, u8 flags, optional raw u64 LE
+    /// subTabKey when bit 3 set, optional 4 × u32 BE blocked rect when bit 4 set, compact-int item count),
+    /// u8 +0x28, u8 +0x29 (unused: no reader, GGG sends 0). Flags: bit 0 <see cref="FlagSingleItem"/>, bit 1
+    /// <see cref="FlagEquipment"/>, bit 2 <see cref="FlagAccount"/>, bit 3 <see cref="FlagSubTabKey"/>, bit 4
+    /// <see cref="FlagBlockedRect"/>, bit 5 <see cref="FlagNotWritable"/>, bit 6 <see cref="FlagSkipScans"/>.
+    /// 0x141d65c80 files the id under its row; UI such as the flask bar looks it up by row (row 11).
     /// Each item (0x1421fc010): u32 id, u8 x, u8 y, the item (<see cref="Item.Wire"/>).
     /// </summary>
     public static byte[] AddInventory(uint inventoryId, Slot slot, byte manager = 0, IReadOnlyList<InventoryItem>? items = null,
-        byte? flags = null)
+        byte? flags = null) =>
+        AddInventory(inventoryId, slot, manager, items, flags, subTabKey: null, blockedRect: null);
+
+    /// <summary>Overload supporting <see cref="FlagSubTabKey"/> (raw u64 LE sub-tab key) and
+    /// <see cref="FlagBlockedRect"/> (4 × u32 BE blocked-cell rect).</summary>
+    public static byte[] AddInventory(uint inventoryId, Slot slot, byte manager, IReadOnlyList<InventoryItem>? items,
+        byte? flags, ulong? subTabKey, (uint Left, uint Top, uint Right, uint Bottom)? blockedRect = null)
     {
+        byte wireFlags = flags ?? slot.Flags;
+        if (subTabKey.HasValue) wireFlags |= FlagSubTabKey; else wireFlags &= unchecked((byte)~FlagSubTabKey);
+        if (blockedRect.HasValue) wireFlags |= FlagBlockedRect; else wireFlags &= unchecked((byte)~FlagBlockedRect);
         var w = new LoginWriter().U16(InstanceEntities.AddInventoryId).U8(manager).U32(inventoryId)
-            .U8(slot.Kind).U8(slot.Row).U8(slot.Width).U8(slot.Height).U8(flags ?? slot.Flags);
+            .U8(slot.Kind).U8(slot.Row).U8(slot.Width).U8(slot.Height).U8(wireFlags);
+        if (subTabKey is ulong key) w.RawU64(key);
+        if (blockedRect is var (left, top, right, bottom)) w.U32(left).U32(top).U32(right).U32(bottom);
         InstanceProtocol.CompactUInt(w, (uint)(items?.Count ?? 0));
         foreach (var it in items ?? []) w.U32(it.Id).U8(it.X).U8(it.Y).Bytes(it.Item.Wire());
         return w.U8(0).U8(0).ToArray();
@@ -1098,6 +1147,12 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
     public MonsterLifeData? LifeData { get; init; }
     /// <summary>The current Energy Shield wire snapshot; the authoritative owned-minion value remains its server double.</summary>
     public uint EnergyShield { get; init; }
+    /// <summary>The monster's mana pool value written into the Life component (0 by default for existing Core tests;
+    /// retail monsters carry non-zero mana).</summary>
+    public uint Mana { get; init; }
+    /// <summary>Trailing f32 at Stats +0x2c and byte at +0x30 (retail sends 3.0f and 1; defaults stay 0 for existing Core tests).</summary>
+    public float StatsTrailingFloat { get; init; }
+    public byte StatsTrailingFlag { get; init; }
     public IReadOnlyList<VisibleItem>? Equipped { get; init => field = Owned.List(value); }
     /// <summary>The blob's base data entries (key, kind byte, u32 value); none for an ordinary monster. A raised zombie's create
     /// carries <see cref="OwnerKey"/> (the player's object id), <see cref="SourceKey"/> and <see cref="SelfKey"/> (its own).</summary>
@@ -1239,7 +1294,7 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
                 // blocking is the type's own unless overridden as non-blocking (flags1 0x0a).
                 case "Positioned": w.Positioned(GridX, GridY, Rotation, (ushort)(Team | (IsMinion ? 0x8000 : 0)), scale: Scale,
                     blocking: Blocking ? null : false, blocksNoWalker: !Blocking); break;
-                case "Stats": w.Stats(Stats).U32(0).U32(0).U8(0); break;
+                case "Stats": w.Stats(Stats).U32(0).F32(StatsTrailingFloat).U8(StatsTrailingFlag); break;
                 // base magic properties (0x142208700, Instance.MagicProperties): u16 flags (bits 0-2 rarity → +0x7c,
                 // 0 = normal; bit 3 identified → +0x78, which gates the name and the explicit list), u8 +0x7a, the mod
                 // lists; then the own flags. Without bit 3 the client tags the monster "Unidentified". Bit 7 (0x80)
@@ -1250,7 +1305,7 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
                     break;
                 case "Buffs": w.U16(0); break;
                 // life, mana, energy shield pools (current, reserved, i16, u32, u32), then the flags byte.
-                case "Life": Pool(w, Life); Pool(w, 0); Pool(w, EnergyShield); w.U8(LifeData?.Flags ?? 0); break;
+                case "Life": Pool(w, Life); Pool(w, Mana); Pool(w, EnergyShield); w.U8(LifeData?.Flags ?? 0); break;
                 case "Animated":
                     w.U8((byte)((AnimatedObject is null ? 0 : 1) | (Parent != 0 ? 4 : 0)));
                     if (AnimatedObject is not null) w.WStr32(AnimatedObject);
@@ -1943,6 +1998,15 @@ public sealed record PlayerObject(string Name, byte ClassIndex, int GridX, int G
     public IReadOnlyCollection<int>? LeagueQuestFlags { get; init => field = Owned.Collection(value); } = Owned.Collection(LeagueQuestFlags);
     public IReadOnlyList<VaalSoulBudget>? Souls { get; init => field = Owned.List(value); } = Owned.List(Souls);
 
+    /// <summary>The blob's first byte (0x141ec4a40: bit 1 = 0x02 wakes the object on creation). Retail sets 0x02 on every
+    /// player create; default stays 0 so existing Core unit tests keep their exact byte assertions.</summary>
+    public byte ObjectFlags { get; init; }
+    /// <summary>Life component flags byte (0x141e72810). Retail sends 1 on player creates; default stays 0 for existing Core tests.</summary>
+    public byte LifeFlags { get; init; }
+    /// <summary>Trailing f32 at Stats +0x2c and byte at +0x30 (retail sends 3.0f and 1; defaults stay 0 for existing Core tests).</summary>
+    public float StatsTrailingFloat { get; init; }
+    public byte StatsTrailingFlag { get; init; }
+
     /// <summary>Start in the client's washed-up beach state, which handles lying down and getting up on input.</summary>
     public bool WashedUp { get; init; }
     public float Rotation { get; init; }
@@ -2002,19 +2066,19 @@ public sealed record PlayerObject(string Name, byte ClassIndex, int GridX, int G
 
     void WriteHeader(BlobWriter w)
     {
-        w.U8(0);            // object flags (0x141ec4a40: bit0 → +0x8c|0x80, bit1 → +0x8d|2)
+        w.U8(ObjectFlags);  // object flags (0x141ec4a40: bit0 → +0x8c|0x80, bit1 → +0x8d|2)
         w.U8(0);            // base data entry count (0x141dedf80)
         // Positioned (BlobWriter.Positioned): the type's +0x21 prefix (Sector) is off; blocking is the character type's
         // own (true for every class's .ot).
         w.Positioned(GridX, GridY, Rotation);
-        // comp1 = Stats (0x1421c98b0): compact-int count of (compact-int key, value) pairs, then u32 +0x28, u32 +0x2c, u8
+        // comp1 = Stats (0x1421c98b0): compact-int count of (compact-int key, value) pairs, then u32 +0x28, f32 +0x2c, u8
         // +0x30. Keys are the client's stat ids (Stats.dat row + 1).
-        w.Stats(Stats).U32(0).U32(0).U8(0);
-        // comp3 (0x141e14b30): u16 count of entries (u16, u8, 0x141e0a210 record).
+        w.Stats(Stats).U32(0).F32(StatsTrailingFloat).U8(StatsTrailingFlag);
+        // comp3 = Buffs (0x141e14b30): u16 entry count (active buffs are published via AreaBuffs so instance ids stay owned).
         w.U16(0);
         // Life (0x141e72890): life, mana and energy shield pools (0x141e72410), then a flags byte (0x141e72810).
         Pool(w, Life, LifeReserved); Pool(w, Mana, ManaReserved); Pool(w, EnergyShield);
-        w.U8(0);
+        w.U8(LifeFlags);
         // Animated (0x141e5afd0): flags. Bit0 + !bit1: u32 char count + UTF-16LE animated-object path; the client loads it
         // when it differs from the current one or none is set (+0x260 null), creating the 0x308-byte AO instance.
         if (AnimatedObject is null) w.U8(0);

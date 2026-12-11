@@ -120,6 +120,19 @@ public static partial class Game
         // their cell-based minimum range and scattered destinations above, not this untraced lob model.
         double landing = Math.Max(0.5, Math.Max((aim - origin).Length, projectile.MinimumRange / WorldUnits.PerCell - ahead));
         var target = projectile.Lobbed ? origin + toward * landing : aim;
+        // Multi-projectile lobbed mortars without an angular fan (e.g. SlaveCatcherNetThrow's 3 nets with
+        // projectile_spread_radius = 20) must scatter their landing points instead of stacking every projectile's
+        // EndArea onto the exact same cell for an unavoidable count-times shotgun.
+        if (projectile.Lobbed && count > 1 && nativeTargets is null && projectile.SpreadRadians == 0)
+        {
+            long rawSpread = (long)projectile.SpreadRadius
+                + (long)(count - 1) * SkillStat(Stat.ProjectileSpreadRadiusPerAdditionalProjectile);
+            int fallbackSpread = (int)Math.Ceiling(projectile.AreaRadius > 0 ? projectile.AreaRadius : MonsterMortarRadius());
+            int lobSpread = (int)Math.Clamp(rawSpread > 0 ? rawSpread : fallbackSpread, 1, 40);
+            nativeTargets = Enumerable.Range(0, count)
+                .Select(i => MonsterMortarTarget(from, origin, target, 0, lobSpread, sequence, id, i))
+                .ToArray();
+        }
         var profile = MonsterProjectileProfile(projectile, speed, landing, Math.Max(distance, a.Range) * 1.5 + 5);
         profile = profile with
         {

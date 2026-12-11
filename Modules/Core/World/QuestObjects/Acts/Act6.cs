@@ -119,6 +119,7 @@ sealed class Act6 : Act
                 On.Seen(ShavronnesTower, Act6Monsters.Shavronne, "a6q2-SeenBoss"),
                 On.Seen(ShavronnesTower, Act6Monsters.Brutus, "a6q2-SeenBoss"),
                 On.KilledAll(ShavronnesTower, [Act6Monsters.Shavronne, Act6Monsters.Brutus], "a6q2-KilledBoss"),
+                new DisabledTeleportRule(ShavronnesTower, "a6q2-KilledBoss"),
                 On.Appears(ShavronnesTower, Act6Monsters.Shavronne, Act6Npcs.SinShavronne, "SinShavronneReward", stayAfterReward: true),
                 On.Appears(ShavronnesTower, Act6Monsters.Brutus, Act6Npcs.SinShavronne, "SinShavronneReward", stayAfterReward: true),
             },

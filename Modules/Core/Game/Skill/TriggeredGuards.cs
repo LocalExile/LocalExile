@@ -18,6 +18,8 @@ public static partial class Game
         public double Physical = 1, Elemental = 1;
         public DamageTakenWindow PhysicalDamageWindow, ElementalDamageWindow;
         public ushort Buff, Skill;
+        public uint SourceEntityId;
+        public bool FromAlly;
         public string Effect = "";
         public SupportedGem? Gem;
         public ProjectileSession? Session;
@@ -48,11 +50,14 @@ public static partial class Game
         if (guard.Until > 0 && now >= guard.Until) EndTriggeredGuard(player, guard, guard.Until);
         return guard;
     }
+    static uint GuardSource(Player player, TriggeredGuard guard) =>
+        guard.SourceEntityId != 0 ? guard.SourceEntityId : player.Id;
+
     public static bool TriggerGuardReady(Player player, double now)
     {
         var guard = CurrentTriggeredGuard(player, now);
         if (guard is null) return true;
-        if (guard.Until > 0 && guard.Effect != VaalMoltenShellEffect) return false;
+        if (guard.Until > 0 && !guard.FromAlly && guard.Effect != VaalMoltenShellEffect) return false;
         if (player.SingleUseCooldowns.GetValueOrDefault(GuardCooldownKey) is not { } state
             || state.UseVersion != guard.CooldownVersion) return true;
         state.Refresh(now, state.Rate);
@@ -79,18 +84,20 @@ public static partial class Game
             guard.ElementalDamageWindow = guard.ElementalDamageWindow with { End = now };
         }
         guard.Until = guard.NextPulseAt = 0;
+        guard.Remaining = 0;
+        guard.Percent = 0;
         guard.Ended = true;
         guard.Armour = 0;
         guard.LightningDamage = 0;
         guard.LifeRegenPerMinute = 0;
-        bool regular = guard.Effect != VaalMoltenShellEffect;
+        bool regular = !guard.FromAlly && guard.Effect != VaalMoltenShellEffect;
         if (regular) guard.VeteranGuardLostAt = now;
         var cooldown = player.SingleUseCooldowns.GetValueOrDefault(GuardCooldownKey);
         bool resume = regular && cooldown is not null && cooldown.UseVersion == guard.CooldownVersion;
         if (resume) cooldown!.Resume(now, cooldown.TotalBaseMilliseconds);
         if (guard.Session is not { } session) return;
         ushort buff = guard.Buff; guard.Buff = 0;
-        if (buff != 0) player.Area.Buffs.Clear(player.Id, GuardRow(guard.Effect), player.Id);
+        if (buff != 0) player.Area.Buffs.Clear(player.Id, GuardRow(guard.Effect), GuardSource(player, guard));
         if (triggerExplosion && MoltenShellGuard(guard.Effect))
             ReflectMoltenShellDamage(player, guard, guard.Absorbed, now);
         player.Pools = PoolsFor(player, player.Pools.Level);
@@ -258,6 +265,8 @@ public static partial class Game
         int Get(uint name) => Own(name) + GolemStat(playerStats, name);
         var guard = TriggeredGuards.GetValue(player, _ => new(player.ProjectileEpoch, CombatLifetime));
         guard.Gem = gem; guard.Skill = skill; guard.Session = session;
+        guard.SourceEntityId = 0;
+        guard.FromAlly = false;
         guard.Effect = effect!;
         guard.Physical = guard.Elemental = 1;
         guard.Percent = guard.Remaining = guard.Absorbed = guard.AbsorbedSincePulse = guard.Armour = guard.Reflection
@@ -421,14 +430,94 @@ public static partial class Game
         PresentTriggeredGuard(player, now);
     }
 
+    /// <summary>True when <paramref name="recipient"/> can receive an ally-cast Steelskin guard without clobbering
+    /// an active player-cast guard or redundantly refreshing a still-healthy ally guard from the same source.</summary>
+    public static bool CanApplyAllyQuickGuard(Player recipient, uint sourceEntityId, double now)
+    {
+        if (recipient.Closed || recipient.LeavingArea || recipient.PendingTransfer is not null || recipient.PlayerLife == 0)
+            return false;
+        if (CurrentTriggeredGuard(recipient, now) is not { Until: > 0 } existing) return true;
+        if (!existing.FromAlly) return false;
+        if (existing.SourceEntityId == sourceEntityId && existing.Remaining > 0 && now < existing.Until - 0.5)
+            return false;
+        return true;
+    }
+
+    /// <summary>True when <paramref name="recipient"/> currently holds an active ally-cast Steelskin guard from
+    /// <paramref name="sourceEntityId"/> with absorb pool remaining.</summary>
+    public static bool HasActiveAllyQuickGuard(Player recipient, uint sourceEntityId, double now) =>
+        AllyQuickGuardUntil(recipient, sourceEntityId, now) is not null;
+
+    /// <summary>Actual expiry time (after recipient expiry-rate scaling) of an active ally-cast Steelskin guard from
+    /// <paramref name="sourceEntityId"/>, or <see langword="null"/> if none is active.</summary>
+    public static double? AllyQuickGuardUntil(Player recipient, uint sourceEntityId, double now) =>
+        CurrentTriggeredGuard(recipient, now) is { Until: > 0, FromAlly: true, Remaining: > 0 } guard
+        && guard.SourceEntityId == sourceEntityId ? guard.Until : null;
+
+    /// <summary>Applies an ally-cast Steelskin guard (e.g. a Mercenary's <c>QuickGuardAllyMercenary</c>) through the
+    /// real <see cref="TriggeredGuards"/> hit-absorption pipeline without modifying the recipient's own guard cooldowns
+    /// or overwriting an active player-cast guard.</summary>
+    public static bool StartAllyQuickGuard(Player recipient, uint sourceEntityId, int absorbPct, int absorbLimit,
+        double durationSeconds, double now)
+    {
+        if (recipient.Closed || recipient.LeavingArea || recipient.PendingTransfer is not null || recipient.PlayerLife == 0)
+            return false;
+        if (absorbPct <= 0 || absorbLimit <= 0 || durationSeconds <= 0) return false;
+        if (CurrentTriggeredGuard(recipient, now) is { Until: > 0 } existing)
+        {
+            if (!existing.FromAlly) return false;
+            if (existing.SourceEntityId != sourceEntityId && existing.Remaining > absorbLimit) return false;
+            EndTriggeredGuard(recipient, existing, now, triggerExplosion: false);
+        }
+        var session = ProjectilesFor(recipient);
+        var playerStats = CharacterPlayerStats(recipient);
+        var guard = TriggeredGuards.GetValue(recipient, _ => new(recipient.ProjectileEpoch, CombatLifetime));
+        guard.Gem = null;
+        guard.Skill = 0;
+        guard.Session = session;
+        guard.Effect = "QuickGuard";
+        guard.SourceEntityId = sourceEntityId;
+        guard.FromAlly = true;
+        guard.CooldownVersion = -1;
+        guard.Physical = guard.Elemental = 1;
+        guard.Percent = Math.Clamp(absorbPct, 0, 100);
+        guard.Remaining = absorbLimit;
+        guard.Absorbed = guard.AbsorbedSincePulse = guard.Armour = guard.Reflection
+            = guard.LightningDamage = guard.LifeRegenPerMinute = 0;
+        guard.ExpiryRate = RecipientEffectTime.Rate(1, key => GolemStat(playerStats, key));
+        double duration = durationSeconds / guard.ExpiryRate;
+        guard.Until = now + duration;
+        guard.Ended = false;
+        guard.NextPulseAt = 0;
+        recipient.IncomingAilments.RemoveOrProtectBleeding(now, 0);
+        AfterSeconds(recipient, duration, () => { _ = CurrentTriggeredGuard(recipient, AreaTime(recipient)); });
+        guard.Buff = recipient.NextBuff++;
+        session.Enqueue(() => SendCharacterStats(recipient, PlayerStatChange.Sources));
+        PresentTriggeredGuard(recipient, now);
+        return true;
+    }
+
+    /// <summary>Clears an active ally-cast Steelskin guard from <paramref name="sourceEntityId"/> (e.g. on companion
+    /// death, despawn, or module unload). Leaves player-cast guards and other allies' guards untouched.</summary>
+    public static bool ClearAllyQuickGuard(Player recipient, uint sourceEntityId, double now)
+    {
+        if (!TriggeredGuards.TryGetValue(recipient, out var guard) || !TriggeredGuardCurrent(recipient, guard)
+            || !guard.FromAlly || guard.SourceEntityId != sourceEntityId || guard.Until <= 0)
+            return false;
+        EndTriggeredGuard(recipient, guard, now, triggerExplosion: false);
+        return true;
+    }
+
     // The guard's buff: its countdown and what it has left to absorb (list[0]); a new guard or a hit sets it again.
     public static void PresentTriggeredGuard(Player player, double now)
     {
         if (CurrentTriggeredGuard(player, now, advancePulse: true) is not { Until: > 0 } guard) return;
         // Non-recovery definitions have no inline stats. The guard's native backend reads additional-data[0]
         // through Buff+0x80 (0x141f84000); an empty list leaves a null pointer and crashes the HUD.
-        player.Area.Buffs.Set(player.Id, new(GuardRow(guard.Effect), player.Id, guard.Skill, U68: Buff.Seconds(guard.Until - now),
-            ActiveSkill: SkillsFor(player).ActionHash(guard.Gem!.Effect) is ushort action ? (guard.Skill, action) : null,
+        ushort? action = guard.Gem is { } gem ? SkillsFor(player).ActionHash(gem.Effect) : null;
+        player.Area.Buffs.Set(player.Id, new(GuardRow(guard.Effect), GuardSource(player, guard), guard.Skill,
+            U68: Buff.Seconds(guard.Until - now),
+            ActiveSkill: action is ushort a ? (guard.Skill, a) : null,
             List: [(uint)guard.Remaining], KeepInstance: true));
     }
 

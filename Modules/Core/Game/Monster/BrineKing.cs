@@ -48,7 +48,12 @@ public static class BrineKing
     {
         if (!player.Closed) player.Area.Buffs.Clear(player.Id, row);
     }
-    public static Task Leaving(Player player) => TideAt(player, false, 0);
+    public static Task Leaving(Player player)
+    {
+        if (Fights.TryGetValue(player.Instance, out var fight))
+            fight.DropViewer(player);
+        return TideAt(player, false, 0);
+    }
     static async Task TideAt(Player player, bool active, double rawDps)
     {
         var tide = Tides.GetValue(player, _ => new());
@@ -78,8 +83,17 @@ public static class BrineKing
         var catalog = Game.SkillsFor(player);
         return [.. Effects.Select(effect =>
         {
+            int effectLevel = catalog.MonsterEffectLevel(effect, level);
             var use = Attack(player, variety, level, effect);
-            return catalog.FindByRow(Skill(effect), effect, level, Game.WithBehaviourVariation(player, effect, use.SkillStats()));
+            var own = Game.MonsterActionSkillStats(player, effect, effectLevel, use);
+            var merged = new List<(uint, int)>(own);
+            var seen = new HashSet<uint>(own.Select(static s => s.Item1));
+            foreach (var (stat, value) in catalog.EffectStats(effect, effectLevel))
+                if (seen.Add(stat)) merged.Add((stat, value));
+            // BrineKingTideRush (FUN_141c763c0) reads skill_effect_duration (0x168) rather than base_skill_effect_duration.
+            if (effect is 6354 or 6355 && seen.Add(Stat.SkillEffectDuration))
+                merged.Add((Stat.SkillEffectDuration, 5000));
+            return catalog.FindByRow(Skill(effect), effect, effectLevel, merged);
         }).OfType<GrantedSkill>()];
     }
 
@@ -124,6 +138,8 @@ public static class BrineKing
         await fight.Gate.WaitAsync();
         try
         {
+            if (found is { } current)
+                fight.SyncBossReference(current.Id, current.Monster, player);
             await fight.Bind(player);
             if (IsMonsterRunner(player)) await fight.Step(player, AreaTime(player));
         }
@@ -133,8 +149,8 @@ public static class BrineKing
     public sealed class Fight
     {
         public readonly SemaphoreSlim Gate = new(1);
-        readonly uint id;
-        readonly SpawnedMonster boss;
+        uint id;
+        SpawnedMonster boss;
         readonly GameArea area;
         readonly List<Player> players = [];
         readonly HashSet<Player> bound = [];
@@ -153,7 +169,8 @@ public static class BrineKing
         readonly List<Surf> surfs = [];
         readonly (int X, int Y) center;
         readonly List<GlyphQuest.Placement> spawners;
-        readonly double radius, speed;
+        readonly double radius;
+        double speed;
         double floodAt = double.NaN, nextSlam, nextCharge, nextUpheaval, nextRush, rushUntil, nextMinion, nextChase, nextStorm, nextOrb, nextWaveHit, expandUntil;
         double emergeUntil = double.NaN;
         int floodStep;
@@ -191,30 +208,66 @@ public static class BrineKing
             Console.WriteLine($"[gateway] Brine King controller: arena {center}, radius {radius:0.0}, {spawners.Count} minion markers, completed phases {Phases.Completed}");
         }
 
+        public void DropViewer(Player player)
+        {
+            lock (bound)
+            {
+                bound.Remove(player);
+                waveViews.Remove(player);
+            }
+        }
+
+        public void SyncBossReference(uint nextId, SpawnedMonster nextBoss, Player player)
+        {
+            if (nextId == id && ReferenceEquals(nextBoss, boss)) return;
+            id = nextId;
+            boss = nextBoss;
+            speed = boss.Walk.Speed;
+            CampaignBossHelpers.SyncSavedPhases(player.Instance, boss, PhaseKey, PhaseThresholds);
+            if (!boss.EntranceGrace)
+            {
+                emergeUntil = 0;
+                boss.States = boss.States?.Set("rock_mode", 1);
+            }
+            lock (bound) bound.Clear();
+        }
+
         public async Task Bind(Player player)
         {
-            players.RemoveAll(p => p.Closed || p.LeavingArea);
+            players.RemoveAll(p => p.Closed || p.LeavingArea || p.Layout.Id != Area);
             if (!players.Contains(player)) players.Add(player);
+            bool needSkillBind;
+            lock (bound)
+            {
+                bound.RemoveWhere(p => p.Closed || p.LeavingArea || p.Layout.Id != Area);
+                waveViews.RemoveWhere(p => p.Closed || p.LeavingArea || p.Layout.Id != Area);
+                needSkillBind = !boss.Dead && boss.Life > 0 && Awake(player) && bound.Add(player);
+            }
             // A joining client's first tick precedes SyncInstanceMonsters. Never update an Actor it has not
             // received yet, or one outside its wake zone; defer the rebind until that client can read it.
-            if (!boss.Dead && boss.Life > 0 && Awake(player) && bound.Add(player))
+            if (needSkillBind)
             {
                 var skills = SkillsFor(player, boss.Variety!, boss.Level, boss.Attack!)!;
-                boss.ActionGeneration++; boss.SwingGeneration = null;
                 if (player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
                     player.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { Skills = skills, StateMachine = boss.States } };
-                await SendWorldRecord(player, id, InstanceEntities.PlayerSkillsChange(id, skills,
-                    boss.Attack is { } old && !skills.Any(s => s.Id == old.SkillId) ? [old.SkillId] : []), "[Brine King] full actor skill list");
+                await Private(player, () => SendWorldRecord(player, id, InstanceEntities.PlayerSkillsChange(id, skills, []),
+                    "[Brine King] full actor skill list"));
+                if (boss.States is { } states && boss.Variety is { StateMachineComponentIndex: >= 0 and int smIdx }
+                    && (boss.BossBarShown || !boss.EntranceGrace))
+                    await Private(player, () => SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, (byte)smIdx, states),
+                        "[Brine King] sync state machine"));
                 if (Phases.Active && floodStep >= 2) await Basic(player, "ChangeToStance2", AreaTime(player), viewer: player);
             }
-            if (waveId != 0 && waveViews.Add(player))
+            bool needWaveBind;
+            lock (bound) needWaveBind = waveId != 0 && waveViews.Add(player);
+            if (needWaveBind)
             {
                 bool exists;
                 lock (player.QuestObjects) exists = player.QuestObjects.ContainsKey(waveId);
                 if (exists)
                 {
                     if (waveState != 1)
-                        await SendWorldRecord(player, waveId, InstanceEntities.TransitionableUpdate(waveId, 3, waveState), null);
+                        await Private(player, () => SendWorldRecord(player, waveId, InstanceEntities.TransitionableUpdate(waveId, 3, waveState), null));
                 }
                 else RegisterWaveObject(player);
             }
@@ -264,11 +317,25 @@ public static class BrineKing
                 await State(player, "rock_mode", 1);
                 boss.EntranceGrace = false;
                 CampaignBossHelpers.MarkStarted(runner.Instance, PhaseKey);
+                // Anchor Phase 1 skill timers to combat start rather than zone entry so TidalRush does not
+                // fire immediately on the emerge completion tick and lock out slams/upheaval/charge.
+                nextSlam = now + 1.2;
+                nextUpheaval = now + 4.5;
+                nextCharge = now + 6.5;
+                nextRush = now + 12.0;
+                if (!boss.BossBarShown && boss.Variety is { BossHealthBar: true } && boss.States?.IndexOf("boss_life_bar") >= 0)
+                {
+                    boss.BossBarShown = true; BossBars(player).Add(id);
+                    await ShowBossLifeBar(id, boss, player);
+                    SyncOriginStates(player);
+                }
+                return;
             }
             if (!boss.BossBarShown && boss.Variety is { BossHealthBar: true } && boss.States?.IndexOf("boss_life_bar") >= 0)
             {
                 boss.BossBarShown = true; BossBars(player).Add(id);
                 await ShowBossLifeBar(id, boss, player);
+                SyncOriginStates(player);
             }
             bool begin = Phases.Begin(boss.Life, boss.MaxLife);
             if (begin || Phases.Active && double.IsNaN(floodAt))
@@ -330,8 +397,9 @@ public static class BrineKing
             {
                 rushUntil = 0; Phases.DamageTakenPercent = 100;
                 boss.Walk.SetSpeed(speed, now);
-                await State(player, "tide_rush", 0);
+                // Cast BrineKingTidalRushDisable while tide_rush is still 1 (FUN_141c75f40 CanUse checks tide_rush == 1).
                 await Cast(player, 6355, pos, now);
+                await State(player, "tide_rush", 0);
                 return;
             }
             if (now < boss.BusyUntil || now < boss.FlinchUntil) return;
@@ -352,7 +420,7 @@ public static class BrineKing
             {
                 nextCharge = now + 10;
                 var dest = player.Layout.Near(playerAt);
-                if (await Cast(player, 4365, dest, now) is { } generation)
+                if (dest != pos && await Cast(player, 4365, dest, now) is { } generation)
                 {
                     var attack = Attack(player, boss.Variety!, boss.Level, 4365);
                     boss.Walk.SetSpeed(speed * 2.2, now);
@@ -404,18 +472,35 @@ public static class BrineKing
             }
         }
 
+        void SyncOriginStates(Player player)
+        {
+            if (boss.States is not null && player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
+                player.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { StateMachine = boss.States } };
+        }
+
         async Task<int?> Cast(Player player, int effect, (int X, int Y) target, double now)
         {
             var attack = Attack(player, boss.Variety!, boss.Level, effect);
-            // Reset any prior BrineKingCharge speed boost before starting the next action.
+            // Reset any prior BrineKingCharge speed boost and stop any active walk so non-pathing skills do not slide.
             boss.Walk.SetSpeed(rushUntil > now ? speed * 0.6 : speed, now);
-            var p = boss.Walk.Position(now); boss.Walk.Order(p.X, p.Y, now);
+            var p = boss.Walk.Position(now);
+            bool wasMoving = boss.Walk.Moving(now) || boss.Walk.Destination != p;
+            boss.Walk.Cancel(now);
+            boss.Walk.Teleport(p.X, p.Y, now);
             int generation = ++boss.ActionGeneration;
-            boss.BusyUntil = now + attack.Seconds + 0.2;
+            boss.BusyUntil = now + attack.Seconds + 0.2 + player.LockstepActionTail;
+            // BrineKingCharge (4365, TargetTypes=[15]), Melee (406), and Cleaves (6759/6761) target the player entity.
+            uint? targetObj = effect is 4365 or MeleeEffect or 6759 or 6761 ? player.Id : null;
             bool sent = await SendMonsterAction(player, id, boss, generation, () =>
             {
-                var p = boss.Walk.Position(AreaTime(player));
-                return InstanceProtocol.ActionStarted(id, p.X, p.Y, target.X, target.Y, Skill(effect), player.NextActionSequence(), 0x0408);
+                var cur = boss.Walk.Position(AreaTime(player));
+                ushort seq = player.Connection.LockstepClient ? boss.NextSequence() : player.NextActionSequence();
+                byte[] start = InstanceProtocol.ActionStarted(id, cur.X, cur.Y, target.X, target.Y,
+                    Skill(effect), seq, player.MonsterOrderFlags, targetObjectId: targetObj);
+                byte[] end = InstanceProtocol.ActionEnded(id);
+                return wasMoving
+                    ? [.. InstanceProtocol.Teleport(id, cur.X, cur.Y, worldZ: InstanceProtocol.FollowTerrainZ), .. start, .. end]
+                    : [.. start, .. end];
             }, $"[Brine King] skill {effect}, phase {Phases.Completed}");
             return sent ? generation : null;
         }
@@ -427,7 +512,8 @@ public static class BrineKing
             {
                 var here = boss.Walk.Position(AreaTime(player));
                 boss.Walk.Order(target.X, target.Y, AreaTime(player));
-                return InstanceProtocol.ActionStarted(id, here.X, here.Y, target.X, target.Y, 0x2909, player.NextActionSequence(), 0x0408);
+                ushort seq = player.Connection.LockstepClient ? boss.NextSequence() : player.NextActionSequence();
+                return InstanceProtocol.ActionStarted(id, here.X, here.Y, target.X, target.Y, 0x2909, seq, player.MonsterOrderFlags);
             }, "[Brine King] move");
         }
 
@@ -437,7 +523,7 @@ public static class BrineKing
             var at = boss.Walk.Position(now);
             var record = InstanceProtocol.ActionStartedNow(id, at.X, at.Y, at.X, at.Y, skill, player.NextActionSequence(), 0x0800, id);
             if (viewer is null) await All(id, record, monster: true);
-            else await SendWorldRecord(viewer, id, record, "[Brine King] restore defensive stance");
+            else await Private(viewer, () => SendWorldRecord(viewer, id, record, "[Brine King] restore defensive stance"));
         }
 
         async Task State(Player player, string name, int value)

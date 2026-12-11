@@ -272,7 +272,7 @@ public static class PietyLunarisEncounter
             nextFormActionAt = now + 1.8;
 
             boss.Walk.Teleport(portal.At.X, portal.At.Y, now);
-            await SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, portal.At.X, portal.At.Y), null);
+            await SendWorldRecord(runner, bossId, InstanceProtocol.Teleport(bossId, portal.At.X, portal.At.Y, worldZ: InstanceProtocol.FollowTerrainZ), null);
 
             string art = portal.IsFire ? RedTransformArt : BlueTransformArt;
             await SpawnTimedEffect(runner, effects, portal.At, art, now + 2.2, scale: 1.15f);

@@ -1,3 +1,4 @@
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 
 // The area's monsters are its own (InstanceWorld): every connection in it reads and hits the same objects on the area's
@@ -152,21 +153,28 @@ public static partial class Game
     }
 
 
-    // The area's wake zone is the official square, not a circle: a monster or a corpse is in it while
-    // max(|dx|, |dy|) <= 172 around any player in the area, and every client is told when that changes
-    // (S->C 0x1a9 / 0x1aa). One number both ways: no hysteresis band. A monster at (172, 172) is still awake,
-    // where the old Euclid circle (171 out, 163 back) had already put it to sleep at (121, 121). Asleep, a live
-    // monster's walk stands and the AI gives it no order. Players far apart each keep their own surroundings awake.
-    const int WakeZoneHalfSide = 172;
-    // The Euclid reach of the square's corner (ceil(172 * sqrt(2))): the radius a grid query needs to cover every
-    // monster the square wakes.
-    const int WakeZoneCorner = 244;
+    // The area's wake zone and relevance bubble align to the client's 23-cell tile grid (retail 3.30 capture):
+    // a 15×15-tile wake square (Chebyshev tile distance <= 7) and a 21×21-tile relevance bubble (<= 10).
+    // One threshold both ways: no hysteresis band. Asleep, a live monster's walk stands and the AI gives it no order.
+    // Players far apart each keep their own surroundings awake.
+    public const int TileSize = 23;
+    public const int WakeZoneTileRadius = 7;
+    public const int RelevanceTileRadius = 10;
+    const int WakeZoneHalfSide = WakeZoneTileRadius * TileSize + (TileSize - 1);
+    // The Euclid reach of the 15×15-tile square's farthest corner (ceil(8 * 23 * sqrt(2))): the radius a grid query
+    // needs to cover every monster the square wakes.
+    const int WakeZoneCorner = 261;
 
-    /// <summary>Whether a monster or corpse at <paramref name="at"/> is in the wake zone of the player at
-    /// <paramref name="player"/>: the official square, max(|dx|, |dy|) &lt;= 172. The same test decides leaving
-    /// and coming back.</summary>
+    static int TileOf(int cell) => cell >= 0 ? cell / TileSize : (cell - TileSize + 1) / TileSize;
+
+    /// <summary>Chebyshev distance between two grid cells measured in 23-cell terrain tiles.</summary>
+    public static int TileDistance((int X, int Y) a, (int X, int Y) b) =>
+        Math.Max(Math.Abs(TileOf(a.X) - TileOf(b.X)), Math.Abs(TileOf(a.Y) - TileOf(b.Y)));
+
+    /// <summary>Whether a monster or corpse at <paramref name="at"/> is in the 15×15-tile wake zone of the player at
+    /// <paramref name="player"/>: Chebyshev tile distance &lt;= 7.</summary>
     public static bool InWakeZone((int X, int Y) at, (int X, int Y) player) =>
-        Math.Max(Math.Abs((long)at.X - player.X), Math.Abs((long)at.Y - player.Y)) <= WakeZoneHalfSide;
+        TileDistance(at, player) <= WakeZoneTileRadius;
 
     internal static void StepAreaWake(Player view)
     {
@@ -208,16 +216,16 @@ public static partial class Game
         // and stay skipped.
         bool corpse = m.Dead || m.Life <= 0;
         var at = m.Walk.Position(now);
-        long nearest = long.MaxValue;
+        int nearest = int.MaxValue;
         for (int i = 0; i < players.Length; i++)
         {
-            var p = players[i];
-            long dist = Math.Max(Math.Abs((long)at.X - p.X), Math.Abs((long)at.Y - p.Y));
+            int dist = TileDistance(at, players[i]);
             if (dist < nearest) nearest = dist;
         }
-        if (!m.Asleep && nearest > WakeZoneHalfSide)
+        if (!m.Asleep && nearest > WakeZoneTileRadius)
         {
             m.Asleep = true;
+            EquipmentStancesShown(view).Remove(id);
             if (!corpse)
             {
                 m.Walk.StopAt(now);
@@ -227,17 +235,20 @@ public static partial class Game
                 m.ActionGeneration++;
                 CancelMonsterAction(area, m);
             }
-            area.Delta.Add(id, InstanceProtocol.LeaveWakeZone(id), $"0x01aa monster 0x{id:x} leaves the area's wake zone");
+            area.Delta.Add(id, InstanceProtocol.LeaveWakeZone(id, InstanceProtocol.WorldOrderEnd, 0),
+                $"0x01aa monster 0x{id:x} leaves the area's wake zone");
         }
-        else if (m.Asleep && nearest <= WakeZoneHalfSide)
+        else if (m.Asleep && nearest <= WakeZoneTileRadius)
         {
             m.Asleep = false;
             MonsterBrains.Wake(m, now);
             area.Delta.Add(id, InstanceProtocol.EnterWakeZone(id), $"0x01a9 monster 0x{id:x} enters the area's wake zone");
             if (!corpse)
             {
-                // Back where the server has it (its walk stood while it slept).
-                area.Delta.Add(id, InstanceProtocol.Teleport(id, at.X, at.Y));
+                if (EquipmentStancesShown(view).Add(id)
+                    && view.Instance.World.MonsterOrigins.GetValueOrDefault(id) is { } origin
+                    && InstanceEntities.MonsterEquipmentUpdate(id, origin.Object) is { } equipStance)
+                    area.Delta.Add(id, equipStance);
                 if (Arakaali.StanceUpdateLocked(view, id, now) is { } stance) area.Delta.Add(id, stance);
             }
         }
@@ -269,24 +280,32 @@ public static partial class Game
     // What the area has shown every client once: bosses' life bars and scene objects (by object id).
     sealed class AreaShown
     {
-        public readonly HashSet<uint> BossBars = [], Scenes = [], Stances = [];
+        public readonly HashSet<uint> BossBars = [], Scenes = [], Stances = [], EquipmentStances = [];
     }
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameArea, AreaShown> Shown = new();
     /// <summary>The bosses whose life bar the area's clients were shown.</summary>
     public static HashSet<uint> BossBars(Player player) => Shown.GetOrCreateValue(player.Area).BossBars;
     /// <summary>The bosses whose second stance the area's clients were shown (Arakaali).</summary>
     public static HashSet<uint> StancesShown(Player player) => Shown.GetOrCreateValue(player.Area).Stances;
+    /// <summary>The monsters whose initial weapon stance (0x02bc Inventories) has been sent once awake.</summary>
+    static HashSet<uint> EquipmentStancesShown(Player player) => Shown.GetOrCreateValue(player.Area).EquipmentStances;
     /// <summary>The scene objects the area's clients were given.</summary>
     public static HashSet<uint> Scenes(Player player) => Shown.GetOrCreateValue(player.Area).Scenes;
 
     // The Gateway's join hand-over is the loaded rules': set when they load and taken back when they unload. So is the
     // failed-transfer hand-over (GameEvents.TransferResolved: a refused move leaves the player in the area it left).
     static readonly Action<Player> Join = JoinArea;
+    static readonly Func<Player, byte, IReadOnlyList<(ushort Row, byte Level)>> PreloadTypes = InitialMonsterTypes;
+    static readonly Func<Player, byte, (IReadOnlyList<uint> ObjectTypes, IReadOnlyList<ushort> Mods)> PreloadArea = BuildAreaPreloads;
+    static readonly Func<Player, IReadOnlyList<(ushort Row, byte Slot, float Seconds)>> EnvOverrides = AreaEnvironments.SnapshotOverrides;
     static readonly Func<Player, PendingTransfer, ControlResponse, Task> Returning =
         (player, _, answer) => { if (!answer.Ok) ReturnToArea(player); return Task.CompletedTask; };
     public static IDisposable InstallJoining()
     {
         Volatile.Write(ref Program.Joining, Join);
+        Volatile.Write(ref Program.PreloadMonsterTypes, PreloadTypes);
+        Volatile.Write(ref Program.AreaPreloads, PreloadArea);
+        Volatile.Write(ref Program.AreaEnvironmentOverrides, EnvOverrides);
         Volatile.Write(ref AreaLife.ReservedMana, ReservedManaOf);
         Volatile.Write(ref PetrifiedBlood.CeilingPctOf, RecoveryCeilingPctOf);
         Volatile.Write(ref AreaStats.Written, RelayWalk);
@@ -301,11 +320,108 @@ public static partial class Game
         public void Dispose()
         {
             Interlocked.CompareExchange(ref Program.Joining, null, Join);
+            Interlocked.CompareExchange(ref Program.PreloadMonsterTypes, null, PreloadTypes);
+            Interlocked.CompareExchange(ref Program.AreaPreloads, null, PreloadArea);
+            Interlocked.CompareExchange(ref Program.AreaEnvironmentOverrides, null, EnvOverrides);
             Interlocked.CompareExchange(ref AreaLife.ReservedMana, null, ReservedManaOf);
             Interlocked.CompareExchange(ref PetrifiedBlood.CeilingPctOf, null, RecoveryCeilingPctOf);
             Interlocked.CompareExchange(ref AreaStats.Written, null, RelayWalk);
             returning.Dispose();
         }
+    }
+
+    sealed record ArchnemesisCache(object CacheKey, (ushort Hash16, int Level)[] Entries);
+    static volatile ArchnemesisCache? _archnemesisCache;
+
+    static (ushort Hash16, int Level)[] GetSpawnableArchnemesisMods()
+    {
+        if (!ClientTables.Has("ArchnemesisMods") || !ClientTables.Has("Mods")) return [];
+        object key = ClientTables.CacheKey;
+        if (_archnemesisCache is { } cached && ReferenceEquals(cached.CacheKey, key)) return cached.Entries;
+        var mods = ClientTables.Table("Mods");
+        var seen = new HashSet<ushort>();
+        var list = new List<(ushort Hash16, int Level)>();
+        foreach (var row in ClientTables.Table("ArchnemesisMods"))
+        {
+            int modRow = row.IntOrNull("Mod") ?? -1;
+            if (modRow < 0 || modRow >= mods.Count) continue;
+            var mod = mods[modRow];
+            if (mod.Int("Domain") != 3) continue;
+            int genType = mod.Int("GenerationType");
+            if (genType is not (1 or 2)) continue;
+            if (!mod.Ints("SpawnWeight_Values").Any(w => w > 0)) continue;
+            ushort hash16 = (ushort)mod.Int("HASH16");
+            if (seen.Add(hash16)) list.Add((hash16, mod.Int("Level")));
+        }
+        list.Sort((a, b) => a.Hash16.CompareTo(b.Hash16));
+        var entries = list.ToArray();
+        _archnemesisCache = new(key, entries);
+        return entries;
+    }
+
+    static (IReadOnlyList<uint> ObjectTypes, IReadOnlyList<ushort> Mods) BuildAreaPreloads(Player player, byte areaLevel)
+    {
+        var objects = new List<uint>();
+        var seen = new HashSet<uint>();
+        void AddPath(string? path)
+        {
+            if (string.IsNullOrEmpty(path)) return;
+            uint h = InstanceEntities.ObjectTypeHash(path);
+            if (h != 0 && seen.Add(h)) objects.Add(h);
+        }
+        AddPath(SkillsFor(player).ClassFor(player.Character.ClassRow).ObjectType);
+        foreach (var (_, transition) in player.Layout.AreaTransitions) AddPath(transition.Type);
+        foreach (var (_, effect) in player.Layout.Effects) AddPath(effect.Type);
+        if (player.Layout.Waypoint is not null) AddPath(WaypointObject.MetadataPath);
+        bool town = InTown(player);
+        bool hideout = HideoutCatalog.ByArea(player.Layout.Hash) is not null;
+        if (!town) AddPath(MapPortalObject.MetadataPath);
+        if (!town && !hideout)
+        {
+            AddPath(WorldItemObject.MetadataPath);
+            AddPath(EffectObject.TypePath);
+        }
+        if (town || hideout) return (objects, []);
+        int effectiveLevel = areaLevel > 0 ? areaLevel
+            : MapRunOf(player) is { Area.Level: > 0 } run ? run.Area.Level
+            : Math.Max(1, InstancePacks(player)?.AreaLevel ?? 1);
+        var allMods = GetSpawnableArchnemesisMods();
+        var mods = new List<ushort>(allMods.Length);
+        for (int i = 0; i < allMods.Length; i++)
+            if (allMods[i].Level <= effectiveLevel) mods.Add(allMods[i].Hash16);
+        return (objects, mods);
+    }
+
+    static IReadOnlyList<(ushort Row, byte Level)> InitialMonsterTypes(Player player, byte areaLevel)
+    {
+        if (Environment.GetEnvironmentVariable("Game_MONSTERS") == "0" || Monsters.Error is not null) return [];
+        var seen = new HashSet<(ushort Row, byte Level)>();
+        var list = new List<(ushort Row, byte Level)>();
+        void AddRow(int row, byte lvl)
+        {
+            if (row is < 0 or > ushort.MaxValue) return;
+            if (Monsters.Find(row) is not { Supported: true }) return;
+            var entry = ((ushort)row, lvl);
+            if (seen.Add(entry)) list.Add(entry);
+        }
+        if (player.Instance?.Monsters is { Count: > 0 } saved)
+        {
+            foreach (var s in saved) AddRow(s.Variety, s.Level);
+            return list;
+        }
+        if (InstancePacks(player) is not { } packs) return list;
+        int resolved = areaLevel > 0 ? areaLevel : packs.AreaLevel;
+        if (MapRunOf(player) is { Area.Level: > 0 } run) resolved = run.Area.Level;
+        else if (LabyrinthDay.LevelOf(player.Layout.Id, player.Seed) is > 0 and var labLevel) resolved = labLevel;
+        byte level = (byte)Math.Clamp(resolved, 1, 100);
+        foreach (var (pack, _) in packs.Scattered)
+            foreach (var e in pack.Entries) AddRow(e.Variety, level);
+        foreach (var (pack, _) in packs.Pool)
+            foreach (var e in pack.Entries) AddRow(e.Variety, level);
+        foreach (var pack in packs.Named.Values)
+            foreach (var e in pack.Entries) AddRow(e.Variety, level);
+        foreach (int boss in packs.Bosses) AddRow(boss, level);
+        return list;
     }
 
     // A connection's first frame in the area (Program.Joining): what its client is missing of the area goes in the
@@ -317,9 +433,16 @@ public static partial class Game
         var area = player.Area;
         var world = player.Instance.World;
         double now = AreaTime(player);
-        if (area.MonsterTypes.Count > 0)
-            area.Delta.Add(0, InstanceEntities.MonsterTypes([.. area.MonsterTypes.Select(t => ((ushort)t.Row, t.Level))]),
-                $"0x0020 the area's {area.MonsterTypes.Count} monster type(s)", AreaDelta.Kind.Message, only: player);
+        List<(ushort Row, byte Level)>? missing = null;
+        lock (area.MonsterTypes)
+        {
+            foreach (var t in area.MonsterTypes)
+                if (player.Connection.SentMonsterTypes.TryAdd(((ushort)t.Row, t.Level), 0))
+                    (missing ??= []).Add(((ushort)t.Row, t.Level));
+        }
+        if (missing is { Count: > 0 })
+            area.Delta.Add(0, InstanceEntities.MonsterTypes(missing, preload: 0),
+                $"0x0020 the area's {missing.Count} monster type(s)", AreaDelta.Kind.Message, only: player);
         foreach (var (id, m) in area.Monsters.Concat(area.DormantMonsters).OrderBy(e => e.Key))
         {
             if (player.Connection.WorldOutput.HasDirect(id) || area.Delta.HasCreateFor(id, player)) continue;
@@ -389,6 +512,7 @@ public static partial class Game
             Life = corpse ? 1u : m.Life,
             EnergyShield = corpse ? 0u : MonsterEnergyShieldOf(m) is { Max: > 0 } es ? es.Current : o.Object.EnergyShield,
             Team = m.TemporarilyAllied ? (ushort)0 : o.Object.Team,
+            ObjectFlags = m.Asleep ? (byte)(o.Object.ObjectFlags & ~0x02) : (byte)(o.Object.ObjectFlags | 0x02),
         };
         // One that has risen meanwhile is created risen (targetable), not in the wait it was placed in.
         if (!corpse && !dormant && m.Variety is { } v && Emerges.Kind(v, m.Rarity) != EmergeKind.None
@@ -398,10 +522,8 @@ public static partial class Game
         var create = InstanceEntities.CreateObject(id, o.Type, shown.Blob());
         System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(create.AsSpan(6), uint.MaxValue);
         area.Delta.Add(id, create, $"0x02bb monster 0x{id:x} where the area has it", AreaDelta.Kind.Create, only: only, except: except);
-        // Flag 0x02 (an owned object) wakes it in its create: a second wake would be a duplicate on an awake object.
-        if (!m.Asleep && (shown.ObjectFlags & 0x02) == 0) area.Delta.Add(id, InstanceProtocol.EnterWakeZone(id), null, only: only, except: except);
         if (corpse) area.Delta.Add(id, InstanceProtocol.LifeUpdate(id, 0), null, only: only, except: except);
-        if (InstanceEntities.MonsterEquipmentUpdate(id, shown) is { } stance) area.Delta.Add(id, stance, null, only: only, except: except);
+        if (!m.Asleep && InstanceEntities.MonsterEquipmentUpdate(id, shown) is { } stance) area.Delta.Add(id, stance, null, only: only, except: except);
         if (m.OwnerId is uint ownerId && player.Frames.Players().FirstOrDefault(p => p.Id == ownerId) is { } ownerPlayer
             && MirageWarriorPeerDisplay(ownerPlayer, id, id) is { } warriorDisplay)
             area.Delta.Add(id, warriorDisplay, null, only: only, except: except);
@@ -431,14 +553,13 @@ public static partial class Game
         var at = shown.Walk.Position(now);
         var playerObject = shown.PeerTemplate! with { GridX = at.X, GridY = at.Y, Life = shown.PlayerLife,
             Skills = shown.PeerTemplate!.Skills?.Where(s => s.Id != TutorialObjects.WashedUpSkillId).ToList(),
-            QuestFlags = [], LeagueQuestFlags = [], WashedUp = false, Rotation = 0 };
+            QuestFlags = [], LeagueQuestFlags = [], WashedUp = false, Rotation = 0, ObjectFlags = 0x02 };
         // In a town another player stands and walks in the town stance (Stats.dat use_town_stance).
         if (InTown(viewer))
             playerObject = playerObject with { Stats = [.. (playerObject.Stats ?? []).Where(s => s.Key != TownStanceStat), (TownStanceStat, 1)] };
         var create = InstanceEntities.CreateObject(shown.Id, shown.PeerType, playerObject.Blob());
         System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(create.AsSpan(6), uint.MaxValue);
         yield return (create, AreaDelta.Kind.Create);
-        yield return (InstanceProtocol.EnterWakeZone(shown.Id), AreaDelta.Kind.World);
         yield return (InstanceEntities.PlayerEquipmentUpdate(shown.Id, playerObject.Equipped ?? []), AreaDelta.Kind.World);
     }
 
@@ -494,11 +615,17 @@ public static partial class Game
     /// every client of the area is told once, and a client not in the area's frames yet is told now.</summary>
     static async Task RegisterMonsterType(Player player, ushort row, byte level, string? log)
     {
-        if (!player.Area.MonsterTypes.Add((row, level))) return;
-        var bytes = InstanceEntities.MonsterTypes([(row, level)]);
+        bool added;
+        lock (player.Area.MonsterTypes) added = player.Area.MonsterTypes.Add((row, level));
+        if (!added) return;
+        var bytes = InstanceEntities.MonsterTypes([(row, level)], preload: 0);
         bool direct = !player.Connection.WorldOutput.Started;
         if (player.Area.Owned) player.Area.Delta.Add(0, bytes, log, AreaDelta.Kind.Message, except: direct ? player : null);
         // Direct writes encrypt in place. The area keeps its plaintext for other clients.
-        if (direct) await Send(player, bytes.ToArray(), log);
+        if (direct)
+        {
+            player.Connection.SentMonsterTypes.TryAdd((row, level), 0);
+            await Send(player, bytes.ToArray(), log);
+        }
     }
 }

@@ -23,6 +23,9 @@ public sealed class RuleAilments
     // Active and held entries, published for Magnitude's lock-free empty check.
     int count;
 
+    /// <summary>An ailment was added, updated, removed, or retimed (the presentation that shows it follows).</summary>
+    public Action? Changed;
+
     /// <summary>Nothing runs and nothing is shown.</summary>
     public bool Idle { get { lock (instances) return instances.Count == 0 && held is not { Count: > 0 } && shown.Count == 0; } }
 
@@ -46,6 +49,32 @@ public sealed class RuleAilments
                 foreach (var e in held.Values)
                     if (e.Kind == kind && e.From <= now && now < e.Until) strongest = Math.Max(strongest, e.Magnitude);
             return strongestExtra + Math.Max(strongest, secondExtra);
+        }
+    }
+
+    /// <summary>When the strongest active instance of <paramref name="kind"/> ends (<see cref="double.PositiveInfinity"/>
+    /// while held indefinitely, <see cref="double.NegativeInfinity"/> when inactive).</summary>
+    public double Until(int kind, double now)
+    {
+        if (Volatile.Read(ref count) == 0) return double.NegativeInfinity;
+        lock (instances)
+        {
+            double bestMag = -1;
+            double bestUntil = double.NegativeInfinity;
+            void Consider(Instance e)
+            {
+                if (e.Kind != kind || !(e.From <= now && now < e.Until)) return;
+                int cmp = e.Magnitude.CompareTo(bestMag);
+                if (cmp > 0 || cmp == 0 && e.Until > bestUntil)
+                {
+                    bestMag = e.Magnitude;
+                    bestUntil = e.Until;
+                }
+            }
+            foreach (var e in instances) Consider(e);
+            if (held is not null)
+                foreach (var e in held.Values) Consider(e);
+            return bestUntil;
         }
     }
 
@@ -81,24 +110,27 @@ public sealed class RuleAilments
     public Instance? Add(int kind, double now, double seconds, double magnitude, bool allowsExtraInstance = false, uint source = 0)
     {
         if (!(magnitude > 0) || !(seconds > 0) || double.IsNaN(now)) return null;
+        Instance added;
         lock (instances)
         {
             double duration = seconds / expiryRate;
             if (Quantities.HasOverrides)
                 duration = Quantities.OfDouble("rule_ailment_duration", duration, DurationInputs, [seconds, expiryRate]);
             if (!(duration > 0)) return null;
-            var added = new Instance(kind, now, now + duration, magnitude) { AllowsExtraInstance = allowsExtraInstance, Source = source };
+            added = new Instance(kind, now, now + duration, magnitude) { AllowsExtraInstance = allowsExtraInstance, Source = source };
             instances.RemoveAll(e => e.Until <= now || !e.AllowsExtraInstance && !allowsExtraInstance
                 && e.Kind == kind && e.Source == source && e.Magnitude <= magnitude && e.Until <= added.Until);
             instances.Add(added);
             count = instances.Count + (held?.Count ?? 0);
-            return added;
         }
+        Changed?.Invoke();
+        return added;
     }
 
     /// <summary>Holds an effect while an external source reaches the target, without changing timed applications.</summary>
     public void Hold(int kind, uint source, double now, double until, double magnitude)
     {
+        bool changed = false;
         lock (instances)
         {
             if (magnitude > 0 && now < until)
@@ -106,61 +138,86 @@ public sealed class RuleAilments
                 held ??= [];
                 var key = (kind, source);
                 if (!held.TryGetValue(key, out var current) || current.Until != until || current.Magnitude != magnitude)
+                {
                     held[key] = new(kind, now, until, magnitude);
+                    changed = true;
+                }
             }
-            else held?.Remove((kind, source));
+            else if (held?.Remove((kind, source)) == true)
+                changed = true;
             count = instances.Count + (held?.Count ?? 0);
         }
+        if (changed) Changed?.Invoke();
     }
 
     public void Release(int kind, uint source)
     {
+        bool changed;
         lock (instances)
         {
-            held?.Remove((kind, source));
+            changed = held?.Remove((kind, source)) == true;
             count = instances.Count + (held?.Count ?? 0);
         }
+        if (changed) Changed?.Invoke();
     }
 
     /// <summary>The owner's effects now expire at <paramref name="rate"/> (at least a quarter of the normal speed).</summary>
     public void SetExpiryRate(double now, double rate)
     {
+        bool retimed;
         lock (instances)
         {
             double clamped = Math.Max(.25, rate);
             if (Quantities.HasOverrides)
                 clamped = Math.Max(.25, Quantities.OfDouble("rule_ailment_expiry_rate", clamped, RateInputs, [rate]));
+            retimed = clamped != expiryRate && instances.Count > 0;
             for (int i = 0; i < instances.Count; i++)
                 instances[i] = instances[i] with { Until = RecipientEffectTime.RetimedDeadline(instances[i].Until, now, expiryRate, clamped) };
             expiryRate = clamped;
         }
+        if (retimed) Changed?.Invoke();
     }
 
     /// <summary>Removes every instance of one ailment kind. Presentation clears the old buff on its next pass.</summary>
     public void Remove(int kind)
     {
+        bool removed;
         lock (instances)
         {
-            instances.RemoveAll(e => e.Kind == kind);
+            removed = instances.RemoveAll(e => e.Kind == kind) > 0;
             if (held is not null)
                 foreach (var (key, _) in held)
-                    if (key.Kind == kind) held.Remove(key);
+                    if (key.Kind == kind) removed |= held.Remove(key);
             count = instances.Count + (held?.Count ?? 0);
         }
+        if (removed) Changed?.Invoke();
     }
 
     /// <summary>Ends every instance; the next <see cref="Present"/> reports the kinds that were shown as gone.</summary>
-    public void Clear() { lock (instances) { instances.Clear(); held?.Clear(); count = 0; } }
+    public void Clear()
+    {
+        bool had;
+        lock (instances)
+        {
+            had = instances.Count > 0 || held is { Count: > 0 };
+            instances.Clear();
+            held?.Clear();
+            count = 0;
+        }
+        if (had) Changed?.Invoke();
+    }
 
     /// <summary>Removes active instances of the specified kind and leaves other kinds and future effects alone.</summary>
     public bool RemoveActive(int kind, double now)
     {
+        int removed;
         lock (instances)
         {
-            int removed = instances.RemoveAll(e => e.Kind == kind && e.From <= now && now < e.Until);
+            removed = instances.RemoveAll(e => e.Kind == kind && e.From <= now && now < e.Until);
             count = instances.Count + (held?.Count ?? 0);
-            return removed > 0;
         }
+        if (removed > 0) Changed?.Invoke();
+        return removed > 0;
     }
 
     /// <summary>The kinds whose strongest magnitude (truncated) at <paramref name="now"/> differs from what was last

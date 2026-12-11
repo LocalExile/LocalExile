@@ -125,9 +125,9 @@ sealed class Act3 : Act
             new Quest("a3q1")
             {
                 On.Near(CityOfSarn, Act3Objects.ClarissaSlums, "a3q1-SeenGirl"),
-                On.Npc(CityOfSarn, Act3Objects.ClarissaSlums, goneWith: "a3q1-RescuedGirl", freedBy: Act3Monsters.GuardCaptain),
+                On.Npc(CityOfSarn, Act3Objects.ClarissaSlums, goneWith: "a3q1-RescuedGirl", freedBy: Act3Monsters.GuardCaptain, transitionedTo: 2, stayInInstance: true),
                 On.Near(Slums, Act3Objects.ClarissaSlums, "a3q1-SeenGirl"),
-                On.Npc(Slums, Act3Objects.ClarissaSlums, goneWith: "a3q1-RescuedGirl", freedBy: Act3Monsters.GuardCaptain),
+                On.Npc(Slums, Act3Objects.ClarissaSlums, goneWith: "a3q1-RescuedGirl", freedBy: Act3Monsters.GuardCaptain, transitionedTo: 2, stayInInstance: true),
                 On.Npc(SarnEncampment, Act3Objects.ClarissaTown, null, shownBy: "a3q1-RescuedGirl"),
                 On.Seen(Crematorium, Act3Monsters.PietyEscape, "a3q2-SeenPiety"),
                 On.Threshold(Crematorium, Act3Monsters.PietyEscape, 50, Act3Objects.PietyFled, "AudioEventDrivenOffPiety"),

@@ -839,11 +839,11 @@ public sealed class RitualEncounter
             return false;
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return true;
 
-        // Clicking a completed altar opens the Ritual Favour window!
+        // Clicking a completed altar opens the Ritual Favour window (0x007b kind 0x38 argB = 1).
         if (altar.State == Done)
         {
             await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null);
-            await RitualFavours.HandleOpen(player, this);
+            await RitualFavours.HandleOpen(player, this, fromAltar: true);
             return true;
         }
 
@@ -1502,20 +1502,29 @@ public sealed class RitualEncounter
         var all = Monsters.All;
         if (row < 0 || row >= all.Count || all[row] is not { Supported: true } variety || !InMap(player.Layout, cell)) return 0;
         byte level = (byte)Math.Clamp(state.Level, 1, 100);
-        if (player.Area.MonsterTypes.Add((variety.Row, level)))
+        bool added;
+        lock (player.Area.MonsterTypes) added = player.Area.MonsterTypes.Add((variety.Row, level));
+        if (added)
         {
-            var types = InstanceEntities.MonsterTypes([((ushort)variety.Row, level)]);
+            var types = InstanceEntities.MonsterTypes([((ushort)variety.Row, level)], preload: 0);
             string log = $"0x0020 {variety.Id}@{level}";
             // The direct send encrypts its buffer in place, so the entry queued for the frame flush keeps the plaintext
             // and the direct send gets a copy; a player sent one directly is left out of the flush, and peers of an area
             // this connection does not own get copies, as no flush reaches them.
             bool direct = !player.Connection.WorldOutput.Started;
             if (player.Area.Owned) player.Area.Delta.Add(0, types, log, AreaDelta.Kind.Message, except: direct ? player : null);
-            if (direct) await Send(player, types.ToArray(), log);
+            if (direct)
+            {
+                player.Connection.SentMonsterTypes.TryAdd(((ushort)variety.Row, level), 0);
+                await Send(player, types.ToArray(), log);
+            }
             if (!player.Area.Owned)
                 foreach (var peer in InstanceClients(player))
                     if (!ReferenceEquals(peer, player))
+                    {
+                        peer.Connection.SentMonsterTypes.TryAdd(((ushort)variety.Row, level), 0);
                         await Send(peer, types.ToArray(), log);
+                    }
         }
         uint id = player.TakeObjectId();
         state.Mine.Add(id);

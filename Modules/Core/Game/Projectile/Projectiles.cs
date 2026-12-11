@@ -1117,7 +1117,8 @@ public static partial class Game
                 if (ownedHit.Value.Life == 0)
                 {
                     CommitProjectileKill(this, contact.Target.Id, target, contact.At,
-                        contact.Projectile.RewardRandomSource, playerKill: false);
+                        contact.Projectile.RewardRandomSource, playerKill: false, skillStats: null, meleeKill: false,
+                        killerId: contact.Projectile.Use.Emitter.Id);
                     if (shot.RampageSkill?.Get(Stat.ExplodeOnKillPctFireDamageToDeal) is int pct and > 0)
                         Enqueue(() => RampageKillExplosion(Player, ownedEpoch,
                             contact.Target.Id, target, pct));

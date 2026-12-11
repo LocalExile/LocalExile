@@ -2527,7 +2527,7 @@ public static class ExpeditionBosses
     {
         var safe = WalkableNear(runner, dest);
         boss.Walk.Teleport(safe.X, safe.Y, now);
-        await Shared(runner, member => SendWorldRecord(PlayerOf(member), bossId, InstanceProtocol.Teleport(bossId, safe.X, safe.Y), null));
+        await Shared(runner, member => SendWorldRecord(PlayerOf(member), bossId, InstanceProtocol.Teleport(bossId, safe.X, safe.Y, worldZ: InstanceProtocol.FollowTerrainZ), null));
     }
 
     static async Task<bool> PlayBossSkillAsync(Player runner, uint bossId, SpawnedMonster boss,

@@ -202,7 +202,7 @@ public static partial class VaalOversoul
                 if (now < surfaceAt) return;
                 burrowing = false;
                 boss.Walk.Teleport(destination.X, destination.Y, now);
-                await All(InstanceProtocol.Teleport(id, destination.X, destination.Y), true);
+                await All(InstanceProtocol.Teleport(id, destination.X, destination.Y, worldZ: InstanceProtocol.FollowTerrainZ), true);
                 await All(ModelScale(), true);
                 readyAt = now + .8;
                 Console.WriteLine($"[gateway] Vaal Oversoul: re-emerged at {destination}");

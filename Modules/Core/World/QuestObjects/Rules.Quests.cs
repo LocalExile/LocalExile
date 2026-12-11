@@ -52,10 +52,21 @@ static partial class QuestobjectsRules
             // Pre-register ZombieBite@1 if not already registered, then immediately hand off from the un-targetable
             // scene prop to the real combat monster playing its native Emerge = "bite" clip so it is attackable
             // the very instant it starts biting the wounded exile.
-            if(Monsters.Find(TutorialObjects.Zombie) is { Supported:true } zombie && !player.MonsterTypes.Contains((zombie.Row, 1)))
-                await Send(player, [], $"0x0020 monster type {zombie.Id}@1 (row {zombie.Row})", atGate: () =>
-                    !player.Closed && !player.LeavingArea && player.MonsterTypes.Add((zombie.Row, 1))
-                        ? InstanceEntities.MonsterTypes([((ushort)zombie.Row, 1)]) : null);
+            if (Monsters.Find(TutorialObjects.Zombie) is { Supported: true } zombie)
+            {
+                bool registered;
+                lock (player.Area.MonsterTypes) registered = player.Area.MonsterTypes.Contains((zombie.Row, 1));
+                if (!registered)
+                    await Send(player, [], $"0x0020 monster type {zombie.Id}@1 (row {zombie.Row})", atGate: () =>
+                    {
+                        if (player.Closed || player.LeavingArea) return null;
+                        bool added;
+                        lock (player.Area.MonsterTypes) added = player.Area.MonsterTypes.Add((zombie.Row, 1));
+                        if (!added) return null;
+                        player.Connection.SentMonsterTypes.TryAdd(((ushort)zombie.Row, 1), 0);
+                        return InstanceEntities.MonsterTypes([((ushort)zombie.Row, 1)], preload: 0);
+                    });
+            }
             if(player.Closed) return;
             if(player.TutorialSceneId!=0)
             {

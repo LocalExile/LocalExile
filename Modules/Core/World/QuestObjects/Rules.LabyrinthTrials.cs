@@ -636,7 +636,7 @@ static partial class QuestobjectsRules
                 player.Walk.Teleport(to.X, to.Y, AreaTime(player));
                 await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null);
                 await global::Game.SendTransitionFade(player, to, "the trial's return portal");
-                await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, to.X, to.Y),
+                await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ),
                     $"0x01b7 trial portal: back to the trial's door at ({to.X}, {to.Y})");
                 return true;
         }
@@ -1315,7 +1315,7 @@ static partial class QuestobjectsRules
         Interlocked.Increment(ref player.ActionCount);
         player.Walk.Teleport(to.X, to.Y, AreaTime(player));
         await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null);
-        await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, to.X, to.Y), $"0x01b7 thrown back from tile trap 0x{t.Id:x} to ({to.X}, {to.Y})");
+        await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ), $"0x01b7 thrown back from tile trap 0x{t.Id:x} to ({to.X}, {to.Y})");
     }
 
     // A pressure spike trap's click: spiketrap_trigger.ao, whose default clip plays the Trigger sound, as an effect object
@@ -1871,7 +1871,7 @@ static partial class QuestobjectsRules
                     if (r.Path is { } jumping && jumping.Jumps.Contains((((int)r.From.X, (int)r.From.Y), ((int)r.To.X, (int)r.To.Y))))
                     {
                         (r.From, r.LegStart, r.LegEnd) = (r.To, now, now);
-                        await global::Game.SendWorldRecord(player, r.Id, InstanceProtocol.Teleport(r.Id, (int)r.To.X, (int)r.To.Y),
+                        await global::Game.SendWorldRecord(player, r.Id, InstanceProtocol.Teleport(r.Id, (int)r.To.X, (int)r.To.Y, worldZ: InstanceProtocol.FollowTerrainZ),
                             $"0x01b7 trial roomba 0x{r.Id:x} jumps to ({r.To.X}, {r.To.Y})");
                         continue;
                     }

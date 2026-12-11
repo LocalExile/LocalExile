@@ -1016,14 +1016,17 @@ public static partial class MapStrongboxes
                 (RogueExiles.Any ? "" : " (no module spawns rogue exiles)"));
         }
         if (StrongboxCatalog.Find(box.Type) is { } opened)
-            // After the lid's creak, as the guards: a daemon's spell at 0 s buried it under the skill's own sound. A
-            // live member of the instance runs them: the trap daemons must not be skipped when the opener left by then.
+        {
+            // Traps without chest_play_warning_sound (Arctic freeze, Incandescent ignite, Whispering curse, Reaper's
+            // revive, sandstorms) fire immediately on activation; warning-telegraphed traps wait for the warning cue.
+            CastDaemons(player, area, opened, box, new Random(unchecked((int)player.Seed ^ box.Index * 9973 ^ box.Cycle * 31)), warningOnly: false);
             SendAfter(player, OpenClipSeconds, () =>
             {
                 if (Survivor(player) is { } viewer)
-                    CastDaemons(viewer, area, opened, box, new Random(unchecked((int)viewer.Seed ^ box.Index * 9973 ^ box.Cycle * 31)));
+                    CastDaemons(viewer, area, opened, box, new Random(unchecked((int)viewer.Seed ^ box.Index * 9973 ^ box.Cycle * 31)), warningOnly: true);
                 return Task.CompletedTask;
             });
+        }
     }
 
     public static List<AreaPopulation.Spawn> Guards(Player player, Box box) => Guards(player, box, false);

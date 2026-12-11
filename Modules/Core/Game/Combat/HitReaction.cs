@@ -366,6 +366,35 @@ public static partial class Game
         return fresh;
     }
 
+    /// <summary>Rolls monster stun or block recovery for an <c>S→C 0x01af ActionHit</c> that drives the client's
+    /// native directional TakeHit (<c>0x141e9cda0</c>, <see cref="InstanceProtocol.ActionHitStun"/>) or Block
+    /// (<c>0x141e9ced0</c>, <see cref="InstanceProtocol.ActionHitBlocked"/> | <see cref="InstanceProtocol.ActionHitStun"/>)
+    /// reaction via <c>u34</c> (ms), without emitting a duplicate <c>0x01d1</c> TakeHit.</summary>
+    internal static ushort RollActionHitRecoveryLocked(Player player, uint id, SpawnedMonster m, StunHit stun,
+        double now, Random random, bool log = false)
+    {
+        if (stun.Damage <= 0 || stun.Failed) return 0;
+        if (m.Life == 0 || m.Dead || m.HitAnimations is not { Count: > 0 })
+        {
+            // Still run TryFlinch so lethal hits / clip-less monsters grant on-stun charges, Fortify, life on stun, etc.
+            if (CurrentGameWork && !player.Closed && !player.LeavingArea && !player.RageRetired
+                && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), m))
+                HitReaction.TryFlinch(m, stun, now, random);
+            return 0;
+        }
+        if (!MonsterPresent(player, id, m)) return 0;
+        if (!HitReaction.TryFlinch(m, stun, now, random)) return 0;
+        float seconds = (float)Math.Max(0, m.FlinchUntil - now);
+        if (m.Walk.OnFrames(now)) m.Walk.Cancel(now);
+        if (player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame)
+            m.FlinchUntil = LockstepRecoveryEnds(frame, seconds);
+        ushort ms = (ushort)Math.Clamp((int)Math.Round(seconds * 1000f, MidpointRounding.AwayFromZero), 1, ushort.MaxValue);
+        if (log)
+            Console.WriteLine($"[gateway] {player.Connection.Remote} => 0x01af monster 0x{id:x} {(stun.Blocked ? "block" : "stun")} recovery {ms} ms, " +
+                $"action {m.ActionGeneration}, recovery until {m.FlinchUntil:0.000}");
+        return ms;
+    }
+
     internal static bool TryBlockedMonsterFlinchLocked(Player player, uint id, SpawnedMonster monster, StunHit stun,
         double now, Random random)
     {

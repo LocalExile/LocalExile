@@ -75,6 +75,9 @@ public static class ArenaHazards
             foreach (var g in affectsMinions
                 ? p.Golems.All.Values.Concat(p.Reservations.Fighters.Values).Concat(p.Summons.Fighters.Values).ToArray() : [])
                 if (!g.Monster.Dead && inside(g.Monster.Walk.Position(now))) GolemTakeHitLocked(p, g, id, source, minion, now, area: true, actorSource);
+            if (affectsMinions && p.Companion is { } comp && CompanionAliveInArea(p, comp)
+                && inside(comp.Monster.Walk.Position(now)))
+                CompanionTakeEnemyHitLocked(p, comp, id, source, minion, now, area: true);
             if (p.PlayerLife == 0 || !inside(p.Walk.Position(now))) return null;
             outcome = CommitMonsterHitLocked(p, id, source, attack, now, p.Walk.Position(now),
                 source.Walk.Position(now), false, p.NextActionSequence());
@@ -149,6 +152,45 @@ public static class ArenaHazards
                 if (minionShieldChanged || lifeDamage > 0 || healed) p.Minions.OutputQueue.Add(new([], "arena ground changes minion life", g.Id, g.Monster, PlayerMinions.OutputKind.Life,
                     DeathKind: DotDeathKind(g.Monster, g.Monster.Life)));
                 if (g.Monster.Life == 0) GolemDieLocked(p, g, now);
+            }
+            if (affectsMinions && p.Companion is { } comp && CompanionAliveInArea(p, comp)
+                && !comp.Monster.Invulnerable && comp.Monster.Effects[global::Stat.BaseCannotBeDamaged] == 0)
+            {
+                var packet = rawAt(comp.Monster.Walk.Position(now), true);
+                if (!packet.IsZero)
+                {
+                    if (!e.TypedMinionCarry.TryGetValue(comp.EntityId, out var carry))
+                        e.TypedMinionCarry[comp.EntityId] = carry = new double[5];
+                    bool chaosBypasses = comp.Monster.Effects[global::Stat.KeystoneChaosInoculation] == 0
+                        && comp.Monster.Effects[global::Stat.ChaosDamageDoesNotBypassEnergyShield] == 0
+                        && comp.Monster.Effects[global::Stat.VirtualChaosDamageDoesNotBypassEnergyShield] == 0;
+                    int nonChaosDot = 0, chaosDot = 0;
+                    foreach (var type in DamageTypes.ConversionOrder)
+                    {
+                        int slot = (int)type;
+                        if (comp.Monster.Effects.IsImmuneTo(type)) { carry[slot] = 0; continue; }
+                        var res = MonsterHitResistance(comp.Monster, type, default, now);
+                        double factor = type == DamageType.Physical
+                            ? Math.Max(0, 1 - Math.Min(90, comp.Monster.Effects.PhysicalReduction) / 100.0)
+                            : Math.Max(0, 1 - Math.Min(res.Value, res.Maximum) / 100.0);
+                        double amount = packet[type].Min * factor * seconds + carry[slot];
+                        int dmg = (int)Math.Min(int.MaxValue, Math.Floor(amount));
+                        carry[slot] = amount - dmg;
+                        if (type == DamageType.Chaos) chaosDot += dmg;
+                        else nonChaosDot += dmg;
+                    }
+                    if (nonChaosDot > 0 || chaosDot > 0)
+                    {
+                        if (comp.ApplyTypedDamageLocked is { } applyTyped)
+                        {
+                            if (nonChaosDot > 0) applyTyped(p, nonChaosDot, false, now);
+                            if (chaosDot > 0 && !comp.Monster.Dead && comp.Monster.Life > 0)
+                                applyTyped(p, chaosDot, chaosBypasses, now);
+                        }
+                        else if (comp.ApplyDamageLocked is { } apply)
+                            apply(p, nonChaosDot + chaosDot, now);
+                    }
+                }
             }
             return before == p.PlayerLife && reservedBefore == p.PlayerReservedLife
                 ? null

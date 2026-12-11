@@ -28,8 +28,14 @@ public static class MercenaryEquipment
         WeaponHand? OffHand,
         bool HasShield,
         bool HasQuiver,
-        bool IsDualWielding)
+        bool IsDualWielding,
+        int ShieldArmour,
+        int ShieldEvasion,
+        int ShieldEnergyShield)
     {
+        public EquippedWeapons(WeaponHand? mainHand, WeaponHand? offHand, bool hasShield, bool hasQuiver, bool isDualWielding)
+            : this(mainHand, offHand, hasShield, hasQuiver, isDualWielding, 0, 0, 0) { }
+
         public static readonly EquippedWeapons None = new(null, null, false, false, false);
     }
 
@@ -43,6 +49,7 @@ public static class MercenaryEquipment
         IReadOnlyList<(uint Key, int Value)> ClientStats)
     {
         public EquippedWeapons Weapons { get; init; } = EquippedWeapons.None;
+        public bool HasActionSpeedFloorAura { get; init; }
     }
 
     static readonly HashSet<string> TwoHandClasses = new(
@@ -441,6 +448,76 @@ public static class MercenaryEquipment
         return new([], [], new MonsterModEffects(stats));
     }
 
+    /// <summary>Hostile duel combat modifiers for an encounter or escort Mercenary: combines retail
+    /// <c>MercenaryBuildExtraStats</c>, worn gear affixes and local Armour/Evasion/ES/Block, innate attribute bonuses,
+    /// <c>Mercenary.ot</c>'s unique damage/speed cancellation (<c>-70%</c> / <c>-33%</c> so <c>MonsterUnique5/8</c> do
+    /// not double-multiply <c>ExtraStats.damage_+% </c>), baseline unique resistances (since <c>Mercenary*</c> varieties
+    /// have <c>Resistances = None</c>), and encounter life/ES scaling to compensate for <c>LifeMultiplier = 22..46</c>.</summary>
+    public static MonsterModSet DuelEffects(MercenaryTables.Build build, byte level, byte areaLevel,
+        IReadOnlyList<Worn> equipment, int difficulty = 0, IReadOnlyDictionary<uint, int>? area = null)
+    {
+        const int DuelEncounterLifeMorePct = 300; // 4x on top of LifeMultiplier (22..46) * Unique2 (7.98x) * ExtraStats
+        const int DuelBaseEleResPct = 30;
+        const int DuelBaseChaosResPct = 15;
+
+        var stats = MercenaryTables.EvaluateExtraStats(build, level, areaLevel);
+        var modStats = ItemModStats.Sum(equipment.Select(e => e.Item), Program.Items.Mods);
+        foreach (var (k, v) in modStats)
+            stats[k] = ActorScale.Saturate((long)stats.GetValueOrDefault(k) + v);
+
+        int gearArmour = 0, gearEvasion = 0, gearEs = 0, gearBlock = 0;
+        foreach (var worn in equipment)
+        {
+            var item = worn.Item;
+            if (Program.Items.ByHash(item.TypeHash) is not { } bt || !bt.Components.Contains("Armour")) continue;
+            var (itemArm, itemEva, itemEs, itemBlock) = ArmourDefences(item, bt);
+            gearArmour += itemArm;
+            gearEvasion += itemEva;
+            gearEs += itemEs;
+            gearBlock += itemBlock;
+        }
+        if (gearArmour > 0) stats[Stat.BasePhysicalDamageReductionRating] = stats.GetValueOrDefault(Stat.BasePhysicalDamageReductionRating) + gearArmour;
+        if (gearEvasion > 0) stats[Stat.BaseEvasionRating] = stats.GetValueOrDefault(Stat.BaseEvasionRating) + gearEvasion;
+        if (gearEs > 0)
+            stats[Stat.BaseMaximumEnergyShield] = ActorScale.Saturate(
+                (long)stats.GetValueOrDefault(Stat.BaseMaximumEnergyShield) + (long)gearEs * (100 + DuelEncounterLifeMorePct) / 100);
+        if (gearBlock > 0) stats[Stat.MonsterBaseBlockPct] = stats.GetValueOrDefault(Stat.MonsterBaseBlockPct) + gearBlock;
+
+        int allAttr = stats.GetValueOrDefault(Stat.AdditionalAllAttributes);
+        int str = Math.Max(0, stats.GetValueOrDefault(Stat.Strength) + stats.GetValueOrDefault(Stat.BaseStrength)
+            + stats.GetValueOrDefault(Stat.AdditionalStrength) + stats.GetValueOrDefault(Stat.AdditionalStrengthAndDexterity)
+            + stats.GetValueOrDefault(Stat.AdditionalStrengthAndIntelligence) + stats.GetValueOrDefault(Stat.BaseStrengthAndDexterity)
+            + stats.GetValueOrDefault(Stat.BaseStrengthAndIntelligence) + allAttr);
+        int dex = Math.Max(0, stats.GetValueOrDefault(Stat.Dexterity) + stats.GetValueOrDefault(Stat.BaseDexterity)
+            + stats.GetValueOrDefault(Stat.AdditionalDexterity) + stats.GetValueOrDefault(Stat.AdditionalStrengthAndDexterity)
+            + stats.GetValueOrDefault(Stat.AdditionalDexterityAndIntelligence) + stats.GetValueOrDefault(Stat.BaseStrengthAndDexterity)
+            + stats.GetValueOrDefault(Stat.BaseDexterityAndIntelligence) + allAttr);
+        int intel = Math.Max(0, stats.GetValueOrDefault(Stat.Intelligence) + stats.GetValueOrDefault(Stat.BaseIntelligence)
+            + stats.GetValueOrDefault(Stat.AdditionalIntelligence) + stats.GetValueOrDefault(Stat.AdditionalStrengthAndIntelligence)
+            + stats.GetValueOrDefault(Stat.AdditionalDexterityAndIntelligence) + stats.GetValueOrDefault(Stat.BaseStrengthAndIntelligence)
+            + stats.GetValueOrDefault(Stat.BaseDexterityAndIntelligence) + allAttr);
+        stats[Stat.BaseMaximumLife] = stats.GetValueOrDefault(Stat.BaseMaximumLife) + str / 2;
+        stats[Stat.AccuracyRating] = stats.GetValueOrDefault(Stat.AccuracyRating) + dex * 2;
+        stats[Stat.EvasionRatingPlusPct] = stats.GetValueOrDefault(Stat.EvasionRatingPlusPct) + dex / 5;
+        stats[Stat.MaximumEnergyShieldPlusPct] = stats.GetValueOrDefault(Stat.MaximumEnergyShieldPlusPct) + intel / 5;
+
+        // Metadata/Monsters/Mercenaries/Mercenary.ot innate modifiers cancelling MonsterUnique5 (+70%) and MonsterUnique8 (+33%/-33%).
+        stats[Stat.MonsterRarityDamagePlusPctFinal] = stats.GetValueOrDefault(Stat.MonsterRarityDamagePlusPctFinal) - 70;
+        stats[Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal] =
+            stats.GetValueOrDefault(Stat.MonsterRarityAttackCastSpeedPlusPctAndDamageMinusPctFinal) - 33;
+
+        // Baseline unique-duel resistances (Mercenary* varieties have Resistances = None) and encounter boss-tier life scaling.
+        stats[Stat.BaseResistAllElementsPct] = stats.GetValueOrDefault(Stat.BaseResistAllElementsPct) + DuelBaseEleResPct;
+        stats[Stat.BaseChaosDamageResistancePct] = stats.GetValueOrDefault(Stat.BaseChaosDamageResistancePct) + DuelBaseChaosResPct;
+        stats[MonsterModCatalog.EncounterLifeStat] = stats.GetValueOrDefault(MonsterModCatalog.EncounterLifeStat) + DuelEncounterLifeMorePct;
+
+        stats[Stat.MaximumLifePlusPct] = stats.GetValueOrDefault(Stat.MaximumLifePlusPct) + difficulty;
+        stats[Stat.DamagePlusPct] = stats.GetValueOrDefault(Stat.DamagePlusPct) + difficulty;
+        if (area is not null) AddMapMercenaryStats(stats, area, foundInMap: true, allied: false);
+        MonsterModEffects.FoldArmourAndEvasion(stats);
+        return new([], [], new MonsterModEffects(stats));
+    }
+
     /// <summary>The map's stats on a Mercenary in a map. Faith in Arms, Trarthan Vapours and the Aura Effect / Cooldown
     /// Recovery small nodes ("Mercenaries found in your Maps") apply to encounter/wild Mercenaries and temporary Mercenaries
     /// hired in that map (<paramref name="foundInMap"/>), not permanent Luminary followers brought from the roster. Contract
@@ -491,8 +568,9 @@ public static class MercenaryEquipment
 
         // Local armour / evasion / energy shield from equipped Armour items, and local weapon/quiver/shield stats
         int gearArmour = 0, gearEvasion = 0, gearEs = 0, gearBlock = 0;
+        int shieldArmour = 0, shieldEvasion = 0, shieldEs = 0;
         WeaponHand? mainHand = null, offHand = null;
-        bool hasShield = false, hasQuiver = false;
+        bool hasShield = false, hasQuiver = false, hasActionSpeedFloorAura = false;
         var skillCatalog = SkillsFor(player);
 
         WeaponHand? BuildWeaponHand(Item item, ItemCatalog.BaseType bt)
@@ -530,17 +608,22 @@ public static class MercenaryEquipment
                 else offHand ??= BuildWeaponHand(item, bt);
             }
 
+            if (!hasActionSpeedFloorAura
+                && ItemModStats.LocalValue(item, Program.Items.Mods, Stat.LocalDisplayNearbyAlliesActionSpeedCannotBeReducedBelowBase) != 0)
+                hasActionSpeedFloorAura = true;
+
             if (!bt.Components.Contains("Armour")) continue;
-            var local = ItemModStats.Sum([item], Program.Items.Mods, local: true);
-            var (baseArm, baseEva, baseShield) = Program.Items.Defences(bt)?.AtRoll(item.DefenceBaseRoll) ?? (0, 0, 0);
-            int quality = item.Quality;
-            double armPct = 1.0 + (local.GetValueOrDefault(Stat.LocalPhysicalDamageReductionRatingPlusPct) + quality) / 100.0;
-            double evaPct = 1.0 + (local.GetValueOrDefault(Stat.LocalEvasionRatingPlusPct) + quality) / 100.0;
-            double esPct = 1.0 + (local.GetValueOrDefault(Stat.LocalEnergyShieldPlusPct) + quality) / 100.0;
-            gearArmour += (int)Math.Round((baseArm + local.GetValueOrDefault(Stat.LocalBasePhysicalDamageReductionRating)) * armPct);
-            gearEvasion += (int)Math.Round((baseEva + local.GetValueOrDefault(Stat.LocalBaseEvasionRating)) * evaPct);
-            gearEs += (int)Math.Round((baseShield + local.GetValueOrDefault(Stat.LocalEnergyShield)) * esPct);
-            gearBlock += Program.Items.ShieldBlock(bt) + local.GetValueOrDefault(Stat.LocalAdditionalBlockChancePct);
+            var (itemArm, itemEva, itemEs, itemBlock) = ArmourDefences(item, bt);
+            gearArmour += itemArm;
+            gearEvasion += itemEva;
+            gearEs += itemEs;
+            if (equipRow == PlayerInventories.Offhand1 && bt.ClassRow == MercenaryTables.ShieldClassRow)
+            {
+                shieldArmour = itemArm;
+                shieldEvasion = itemEva;
+                shieldEs = itemEs;
+            }
+            gearBlock += itemBlock;
         }
         bool isDualWielding = mainHand is not null && offHand is not null;
         if (isDualWielding)
@@ -553,7 +636,8 @@ public static class MercenaryEquipment
         {
             gearBlock += stats.GetValueOrDefault(Stat.DualWieldOrShieldBlockPct);
         }
-        var weapons = new EquippedWeapons(mainHand, offHand, hasShield, hasQuiver, isDualWielding);
+        var weapons = new EquippedWeapons(mainHand, offHand, hasShield, hasQuiver, isDualWielding,
+            shieldArmour, shieldEvasion, shieldEs);
         if (gearArmour > 0) stats[Stat.BasePhysicalDamageReductionRating] = stats.GetValueOrDefault(Stat.BasePhysicalDamageReductionRating) + gearArmour;
         if (gearEvasion > 0) stats[Stat.BaseEvasionRating] = stats.GetValueOrDefault(Stat.BaseEvasionRating) + gearEvasion;
         if (gearEs > 0) stats[Stat.BaseMaximumEnergyShield] = stats.GetValueOrDefault(Stat.BaseMaximumEnergyShield) + gearEs;
@@ -727,6 +811,17 @@ public static class MercenaryEquipment
         return new ComputedStats(new([], [], modEffects), stats, maxLife, maxEs, uniqueCount, clientStats)
         {
             Weapons = weapons,
+            HasActionSpeedFloorAura = hasActionSpeedFloorAura,
         };
+    }
+
+    static (int Armour, int Evasion, int EnergyShield, int Block) ArmourDefences(Item item, ItemCatalog.BaseType bt)
+    {
+        var (armour, evasion, energyShield) = Program.Items.Defences(bt) is { } defs
+            ? ItemDefences.Calculate(item, defs, Program.Items.Mods)
+            : (0, 0, 0);
+        int block = Program.Items.ShieldBlock(bt)
+            + ItemModStats.LocalValue(item, Program.Items.Mods, Stat.LocalAdditionalBlockChancePct);
+        return (armour, evasion, energyShield, block);
     }
 }

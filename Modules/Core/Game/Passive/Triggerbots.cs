@@ -200,7 +200,7 @@ public static partial class Game
                         var (tx, ty) = NextToPlayer(player, 0, bot.Id);
                         bot.Monster.Walk = player.NewMonsterWalk(bot.Id, tx, ty, bot.Monster.Walk.Speed, 0, false);
                         bot.MoveOrderAt = now;
-                        (orders ??= []).Add((bot.Id, InstanceProtocol.Teleport(bot.Id, tx, ty)));
+                        (orders ??= []).Add((bot.Id, InstanceProtocol.Teleport(bot.Id, tx, ty, worldZ: InstanceProtocol.FollowTerrainZ)));
                         continue;
                     }
                     if (now - bot.MoveOrderAt < 0.25) continue;

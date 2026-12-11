@@ -28,6 +28,8 @@ public static partial class MapStrongboxes
 
     /// <summary>The radius (cells) of a daemon whose skill gives none: OUR choice, the reach of an Ice Nova (26).</summary>
     const int DefaultRadius = 26;
+    /// <summary>Base duration of Arctic strongbox freeze (ChestFreeze has no duration stat in client.db; PoE's max base freeze is 3 s).</summary>
+    const double ChestFreezeSeconds = 3;
 
     /// <summary>The official art of a strongbox's corpse explosion (MiscAnimated <c>StrongboxExplosion</c>): its one-shot
     /// "animate" clip (1000 ms) carries Audio/…/Chests/Strongbox/NewStrongBoxExplode.ogg.</summary>
@@ -73,10 +75,12 @@ public static partial class MapStrongboxes
     static double Now => DateTime.UtcNow.Ticks / (double)TimeSpan.TicksPerSecond;
 
     /// <summary>Starts the box's spell daemons (they run on their own; the box does not wait for them).</summary>
-    static void CastDaemons(Player player, Area area, StrongboxCatalog.Definition type, Box box, Random random)
+    static void CastDaemons(Player player, Area area, StrongboxCatalog.Definition type, Box box, Random random,
+        bool? warningOnly = null)
     {
-        foreach (var (mod, daemon, skills) in Daemons(player, type, box))
+        foreach (var (mod, daemon, skills, warning) in Daemons(player, type, box))
         {
+            if (warningOnly is bool want && warning != want) continue;
             var curses = skills.Where(CurseSkills.ContainsKey).ToArray();
             var cast = curses.Length > 0 ? [curses[random.Next(curses.Length)]] : skills;
             foreach (string skill in cast)
@@ -196,15 +200,15 @@ public static partial class MapStrongboxes
             switch (skill)
             {
                 case "ChestIceNova":
-                    await HitPlayers(player, at, radius, DamageType.Cold, Hit("spell"));
+                    await HitPlayers(runner, at, radius, DamageType.Cold, Hit("spell"));
                     // No ground: the chest's nova leaves none (the old ice.ao left a field of ice spikes standing under
                     // the box, live 2026-11-22), whatever the skill's ice_nova_places_ground_ice says.
                     break;
                 case "ChestExplode":
                     // The box's own explosion art: MiscAnimated StrongboxExplosion, its "animate" clip carrying
                     // NewStrongBoxExplode (the Unstable mod's hit had no visual at all before).
-                    await FallingArt(player, at, StrongboxExplodeAo, 1.2);
-                    await HitPlayers(player, at, radius, DamageType.Fire, Hit("secondary"));
+                    await FallingArt(runner, at, StrongboxExplodeAo, 1.2);
+                    await HitPlayers(runner, at, radius, DamageType.Fire, Hit("secondary"));
                     break;
                 case "ChestFirestorm" or "ChestLightningStorm":
                 {
@@ -232,28 +236,27 @@ public static partial class MapStrongboxes
                     break;
                 }
                 case "ChestCausticCloud":
-                    await HitPlayers(player, at, radius, DamageType.Chaos, Hit("spell"));
-                    AddZone(player, area, new(at, radius, Now + seconds, DamageType.Chaos, Get("base_chaos_damage_to_deal_per_minute") / 60.0, null, 0),
+                    await HitPlayers(runner, at, radius, DamageType.Chaos, Hit("spell"));
+                    AddZone(runner, area, new(at, radius, Now + seconds, DamageType.Chaos, Get("base_chaos_damage_to_deal_per_minute") / 60.0, null, 0),
                         $"Metadata/Effects/Spells/ground_effects/caustic/caustic_0{Math.Clamp(Get("ground_caustic_art_variation") + 1, 1, 3)}.ao");
                     break;
                 case "ChestFreeze":
-                    // No stat gives the freeze's length: OUR choice, one second.
-                    Ailment(player, at, radius, PlayerElementalAilments.Kind.Freeze, 100, 1);
+                    Ailment(runner, at, radius, PlayerElementalAilments.Kind.Freeze, 100, ChestFreezeSeconds);
                     break;
                 case "ChestIgnite":
-                    Ailment(player, at, radius, PlayerElementalAilments.Kind.Ignite, Get("base_fire_damage_to_deal_per_minute") / 60.0, Math.Max(1, seconds));
+                    Ailment(runner, at, radius, PlayerElementalAilments.Kind.Ignite, Get("base_fire_damage_to_deal_per_minute") / 60.0, Math.Max(1, seconds));
                     break;
                 case "StrongboxCorpseExplode":
-                    await ExplodeCorpses(player, at, radius, Hit("secondary"));
+                    await ExplodeCorpses(runner, at, radius, Hit("secondary"));
                     break;
                 case "ChestReviveAllWithOnslaught":
-                    await Revive(player, area, box, radius);
+                    await Revive(runner, area, box, radius);
                     break;
                 case "ChestSummonSandstormDaemon":
-                    await Sandstorms(player, area, box, catalog, row, random);
+                    await Sandstorms(runner, area, box, catalog, row, random);
                     break;
                 default:
-                    if (CurseSkills.TryGetValue(skill, out var curse)) await Curse(player, at, radius, curse, stats, Math.Max(1, seconds));
+                    if (CurseSkills.TryGetValue(skill, out var curse)) await Curse(runner, at, radius, curse, stats, Math.Max(1, seconds));
                     break;
             }
             await Task.Delay(TimeSpan.FromSeconds(1));
@@ -381,14 +384,18 @@ public static partial class MapStrongboxes
     {
         foreach (var player in PlayersNear(source, at, radius).ToArray())
         {
-            if (player.Immune || InGracePeriod(player)) continue;
-            var stats = CharacterPlayerStats(player);
-            double now = AreaTime(player);
-            var defences = PlayerElementalDefencesAt(player, now, stats.GetValueOrDefault);
-            double duration = kind == PlayerElementalAilments.Kind.Ignite
-                ? seconds * LetheShadeAilmentDuration(stats.GetValueOrDefault) : seconds;
-            ApplyPlayerAilmentsLocked(player, now, a => a.Inflict(kind, magnitude, duration, now, defences, player.IncomingHitRandom));
-            double after = player.ElementalAilments.Magnitude(kind, now);
+            if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.Immune || InGracePeriod(player)) continue;
+            double duration, after;
+            using (ProjectileMutation(player, advance: false))
+            {
+                if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.Immune || InGracePeriod(player)) continue;
+                var stats = CharacterPlayerStats(player);
+                double now = AreaTime(player);
+                var defences = PlayerElementalDefencesAt(player, now, stats.GetValueOrDefault);
+                duration = seconds * LetheShadeAilmentDuration(stats.GetValueOrDefault);
+                ApplyPlayerAilmentsLocked(player, now, a => a.Inflict(kind, magnitude, duration, now, defences, player.IncomingHitRandom));
+                after = player.ElementalAilments.Magnitude(kind, now);
+            }
             Console.WriteLine($"[map-content] strongbox daemon {kind} {magnitude:0.#} for {duration:0.#} s on {CharacterName(player)}: " +
                 (after > 0 ? $"active ({after:0.#})" : "avoided or immune"));
         }
