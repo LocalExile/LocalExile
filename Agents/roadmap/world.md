@@ -143,6 +143,11 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Ship Upgrades → Fairgraves → Vesper Crafting → Kishara's Rest Velka & Cressie → Velka Bloodline) with live-client
   verification.
 
+### Unstable Breaches
+
+- Compare the ring speed, enraged duration and loot spacing against 3.29 captures. The available 3.30
+  captures cover payouts of 42–133 items, leaving smaller drops unverified.
+
 ### Unimplemented campaign league mechanics
 
 - **Known:** campaign areas in Acts 1–10 now spawn Strongboxes (with Rogue Exiles), Essences, Voltaxic Sulphite,
