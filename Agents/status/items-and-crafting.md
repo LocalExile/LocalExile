@@ -289,7 +289,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Currency metamods: prefix/suffix locks and attack/caster restrictions.
   Docs: [13](../docs/protocol/13-items.md), "Currency metamod protection".
 - Repeat currency use by type on passives (`C→S 0x78`) and world objects (`C→S 0x79`) routes to Tattoo/Scouring,
-  Strongbox and Essence handlers (offline verified; live client check pending).
+  Strongbox and Essence handlers (world objects verified live 2026-12-12; passives not checked live).
 - Divine Vessels drop as the one-cell base used by the fragment stash. Both empty base types capture Pantheon
   souls in matching Atlas maps (verified live 2026-12-11); right-clicking a soul unlocks its upgrade, also before An
   End to Hunger, and a repeat soul turns it off and on again (verified live). Sin's hand-in is not checked live.
