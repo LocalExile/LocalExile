@@ -53,7 +53,7 @@ public static partial class Game
                 || IsCracklingLance(SkillsFor(player).EffectId(effect)) || IsHexblastEffect(SkillsFor(player).EffectId(effect))
                 || IsFlameSurgeTotemSpell(SkillsFor(player).EffectId(effect))
                 || IsLightningConduit(SkillsFor(player).EffectId(effect)) || IsBloodSpell(SkillsFor(player).EffectId(effect))
-                || SkillsFor(player).EffectId(effect) is ManabondEffect or IcestormEffect or "StormCall"
+                || SkillsFor(player).EffectId(effect) is ManabondEffect or IcestormEffect or "StormCall" or "StormCallAltX"
                 || IsVortex(SkillsFor(player).EffectId(effect))
                 || SkillsFor(player).EffectId(effect) is "ColdSnap" or "ColdSnapAltX" or "ColdSnapAltY" or "ColdSnapRoyale"
                 || IsVoltaxicBurst(SkillsFor(player).EffectId(effect)) || IsFrostWall(SkillsFor(player).EffectId(effect))
@@ -870,7 +870,7 @@ public static partial class Game
                 });
                 continue;
             }
-            if (effect == "StormCall")
+            if (effect is "StormCall" or "StormCallAltX")
             {
                 bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
                 session.ScheduleContact(ProjectileRuntime.Time(totem.NextCast), Current, () =>
