@@ -62,15 +62,20 @@ public static class BreachRulesets
         return ((float)Progress(count), radius, value);
     }
 
+    static float NonNegative(float f) => float.IsFinite(f) ? Math.Max(0f, f) : 0f;
+
     /// <summary>An inactive line, or a close of 100 over 5 s (a won Breach's, 3.30 capture).</summary>
     public static byte[] Body(byte index, int x, int y, int state) => state is BreachTables.Inactive
         ? Body(index, x, y, state, 0f, 0f, 0f)
         : Body(index, x, y, state, BreachTables.CloseRadius, 0f, BreachTables.CloseFrom(BreachTables.CloseRadius).Seconds);
 
     /// <summary>Kill-driven 44-byte ExpandingBrequelEncounterRules body (reader 0x141686ef0):
-    /// u8 0, u8 breachIndex, i32 LE x, i32 LE y, u8 state, ExpandingRadius (29B), f32 LE maxRadius.</summary>
+    /// u8 0, u8 breachIndex, i32 LE x, i32 LE y, u8 state, ExpandingRadius (29B), f32 LE maxRadius.
+    /// A close (state 3 or 4) is main's fixed one, 100 over 5 s, whatever is passed.</summary>
     public static byte[] Body(byte index, int x, int y, int state, float progress, float radius, float timerValue, float maxRadius = FullRadius)
-        => Body(index, x, y, state, progress, radius, timerValue, maxRadius, -Rate, 0);
+        => state is BreachTables.ClosingEnraged or BreachTables.Closing
+            ? Body(index, x, y, state, 100f, 0f, 5f, maxRadius, -Rate, 0)
+            : Body(index, x, y, state, progress, radius, timerValue, maxRadius, -Rate, 0);
 
     internal static byte[] Body(byte index, int x, int y, int state, float progress, float radius, float timerValue,
         float maxRadius, float holdRemaining, float holdDuration)
@@ -85,9 +90,9 @@ public static class BreachRulesets
         body[10] = (byte)state;
         if (state != BreachTables.Inactive)
         {
-            float p = Math.Max(0f, progress);
+            float p = NonNegative(progress);
             float r = state is BreachTables.ClosingEnraged or BreachTables.Closing ? 0f : Math.Clamp(radius, 0f, maxRadius);
-            float v = Math.Max(0f, timerValue);
+            float v = NonNegative(timerValue);
             float second = state is BreachTables.Enraged or BreachTables.Closing ? v : Rate;
             WriteExpandingRadius(body.AsSpan(11, 29), p, r, v, second, holdTimer: holdRemaining, param14: holdDuration);
         }

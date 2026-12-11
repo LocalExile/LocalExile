@@ -232,8 +232,6 @@ public sealed class BreachEncounter
         [JsonIgnore] internal (int X, int Y) FallFrom { get; set; }
         [JsonIgnore] internal double FallAt { get; set; }
         [JsonIgnore] internal int Fallen { get; set; }
-        /// <summary>How many raises of Vruun threw before he was up (three end the wait, <see cref="Advance"/>).</summary>
-        [JsonIgnore] internal int BossTries { get; set; }
         [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load."), JsonIgnore] public int Ramp { get; set; }
         [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load."), JsonIgnore] public double KillScore { get; set; }
         [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load."), JsonIgnore] public float LastProgress { get; set; }
@@ -661,7 +659,8 @@ public sealed class BreachEncounter
             double angle = LootWalkAngle(i), radius = LootWalkRadius(i);
             // Near never returns the cell itself (it searches rings 6-20): resolve once, keeping a walkable walk point.
             var spot = player.Layout.Validated(((int)Math.Round(at.X + Math.Cos(angle) * radius), (int)Math.Round(at.Y + Math.Sin(angle) * radius)));
-            await DropGroundItem(player, spot, falling[i].Item, "Unstable Breach monster loot", resolved: true);
+            try { await DropGroundItem(player, spot, falling[i].Item, "Unstable Breach monster loot", resolved: true); }
+            catch (Exception e) { Console.WriteLine($"[breach] Breach {breach.Index}: held item {i} failed to drop: {e.Message}"); }
         }
         if (breach.Fallen < falling.Count) return false;
         // Loot held while the last drops were awaited joins the walk next tick.
@@ -794,8 +793,9 @@ public sealed class BreachEncounter
                     await SpawnWave(runner, encounter, breach, atlas, now);
                     float max = atlas.EffectiveMaxRadius;
                     // A save from before the kill bar was a radius: give it a touch's head start over the timer, so it
-                    // does not collapse on its first tick (main's score is not convertible).
-                    if (breach.KillRadius <= 0) breach.KillRadius = (TimerRadius(Clock(breach, atlas, now)) + KillStart) * max;
+                    // does not collapse on its first tick, but below a full bar so it does not stabilise on it either
+                    // (main's score is not convertible).
+                    if (breach.KillRadius <= 0) breach.KillRadius = Math.Min(TimerRadius(Clock(breach, atlas, now)) + KillStart, 0.95) * max;
                     // Two bars (3.30 capture): the kill bar (the ring's target) moves only with the kills; the timer (the
                     // ground the client draws) runs on its own up to it. A full kill bar stabilises the Breach once the
                     // timer has run up to it; the timer catching the kill bar first collapses it.
@@ -814,7 +814,9 @@ public sealed class BreachEncounter
                         await SendLine(members, row, breach, Enraged, atlas, now, "enraged (stabilised)");
                         if (boss)
                         {
-                            await DrawIn(runner, members, breach, atlas);
+                            // The draw-in is a visual: its failure must not keep the rares from rising.
+                            try { await DrawIn(runner, members, breach, atlas); }
+                            catch (Exception e) { Console.WriteLine($"[breach] Breach {breach.Index}: draw-in failed: {e.Message}"); }
                             await SpawnEnrageReinforcements(runner, encounter, breach, atlas);
                         }
                         changed = true;
@@ -871,18 +873,10 @@ public sealed class BreachEncounter
                     // Vruun rises in the frame the last of the stabilise rares dies (3.30 captures, 5 Breaches).
                     if (breach.BossDue && Alive(runner, breach.FinalMonsters) == 0)
                     {
-                        // Cleared once he is up; a raise that throws before he is (a transient send or spawn failure)
-                        // is tried again next tick, three times at most. A spawn that returns no monster is final.
-                        try
-                        {
-                            await SpawnBoss(runner, breach, atlas);
-                            breach.BossDue = false;
-                        }
-                        catch when (breach.Bosses.Count > 0 || ++breach.BossTries >= 3)
-                        {
-                            breach.BossDue = false;
-                            throw;
-                        }
+                        // Cleared first and never retried: a raise that threw may already have put him up, and a
+                        // second Vruun is worse than a Breach won without him.
+                        breach.BossDue = false;
+                        await SpawnBoss(runner, breach, atlas);
                         changed = true;
                     }
                     if (now - breach.Since < EnragedSeconds || breach.BossDue) break;
@@ -1106,8 +1100,12 @@ public sealed class BreachEncounter
         breach.State = state;
         breach.Since = now;
         var (_, states, index) = Initiator!.Value;
-        await SendWorldRecord(runner, breach.Initiator, InstanceEntities.StateMachineUpdate(breach.Initiator, index, states.Set("encounter_state", state)),
-            $"0x02bc Breach {breach.Index} Initiator 0x{breach.Initiator:x} encounter_state {state}");
+        try
+        {
+            await SendWorldRecord(runner, breach.Initiator, InstanceEntities.StateMachineUpdate(breach.Initiator, index, states.Set("encounter_state", state)),
+                $"0x02bc Breach {breach.Index} Initiator 0x{breach.Initiator:x} encounter_state {state}");
+        }
+        catch (Exception e) { Console.WriteLine($"[breach] Breach {breach.Index}: the hand's state {state} failed to send: {e.Message}"); }
     }
 
     /// <summary>The timer's age: the seconds since the touch less Clawed Open's holds, run at the atlas's time speed.</summary>
@@ -1159,11 +1157,11 @@ public sealed class BreachEncounter
             // ring meets the closed line.
             float done = (float)Math.Clamp((now - breach.Since) / breach.Ease, 0.0, 1.0);
             body = BreachRulesets.Body(breach.Index, breach.X, breach.Y, state, breach.Shown * (1 - done), 0,
-                Math.Max(BreachRulesets.Rate, breach.Ease * (1 - done)), max);
+                Math.Max(BreachRulesets.Rate, breach.Ease * (1 - done)), max, -BreachRulesets.Rate, 0);
         }
-        else if (state is Closing && breach.Ease > 0)
-            // The closed line carries elapsed = Ease.
-            body = BreachRulesets.Body(breach.Index, breach.X, breach.Y, state, breach.Shown, 0, breach.Ease, max);
+        else if (state is Closing && breach.Ease > 0 && breach.Ease <= CloseFrom(CloseRadius).Seconds)
+            // The closed line carries elapsed = Ease (a Breach finished under main, with its ramp's Ease, gets the fixed one).
+            body = BreachRulesets.Body(breach.Index, breach.X, breach.Y, state, breach.Shown, 0, breach.Ease, max, -BreachRulesets.Rate, 0);
         else
             body = BreachRulesets.Body(breach.Index, breach.X, breach.Y, state);
         return InstanceRulesets.Data(row, body);

@@ -138,7 +138,8 @@ public sealed class BreachBosses
                 while (rec.BellsAt.Count > 0 && now >= rec.BellsAt[0])
                 {
                     rec.BellsAt.RemoveAt(0);
-                    await SpawnAdd(WildBossBellId);
+                    try { await SpawnAdd(WildBossBellId); }
+                    catch (Exception e) { Console.WriteLine($"[breach] Vruun 0x{rec.BossId:x}: a bell failed to spawn: {e.Message}"); }
                     dirty = true;
                 }
                 if (now < rec.NextMechanicAt) continue;

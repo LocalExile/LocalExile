@@ -169,13 +169,13 @@ public static class BreachTables
     /// <summary>The time between two falling items of <paramref name="count"/>.</summary>
     public static double LootGap(int count) => LootSeconds / Math.Max(1, count);
 
-    /// <summary>The held loot's walk around the player: 36 items a turn, 16 cells out, 6 further each turn. ESTIMATED from
-    /// the capture's items (10° apart, 10-30 cells from their centre, two turns).</summary>
     [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")] public const double OpenSeconds = 60;
     [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")] public const double RemoveAfter = 5.0;
     [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")] public const double WaveMaxDistance = 110;
     [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")] public const double RulesetGap = 0.2;
 
+    /// <summary>The held loot's walk around the player: 36 items a turn, 16 cells out, 6 further each turn. ESTIMATED from
+    /// the capture's items (10° apart, 10-30 cells from their centre, two turns).</summary>
     public const int LootPerTurn = 36;
     public const double LootRadius = 16, LootTurnStep = 6;
 
