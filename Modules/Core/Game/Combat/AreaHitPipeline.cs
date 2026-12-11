@@ -245,6 +245,12 @@ public static partial class Game
                 context.StrikeSeconds ?? SupportedAttackSeconds(player, skillId, state.Hand),
                 out state.FistPlacementDelay, out state.ContactClip, out state.ContactFraction) + context.RepeatDelay;
         }
+        else if (overlay.FrostboltNova is not null)
+        {
+            double seconds = castDuration.Value / 1000d;
+            double contact = seconds * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+            state.Delay = Math.Max(.05, contact) + context.Repeat * Math.Max(TickSeconds, seconds) + context.RepeatDelay;
+        }
         else
         {
             state.Delay = overlay.RetainedAttack is not null ? 0 : state.Spell
@@ -678,24 +684,10 @@ public static partial class Game
                     state.RadiusMore * state.ChargeRadius, state.Epoch, overlay.ExcludeMonster,
                     overlay.SingleStrikeTarget, overlay.Once, overlay.TargetFilter);
 
-            List<(int X, int Y)>? centres = null;
-            if (frostboltCap > 0 && player.ProjectileRuntime is { Active: true } session)
-            {
-                var frostbolts = session.Runtime.Projectiles
-                    .Where(p => p.Use.Owner.Id == player.Id
-                        && p.Use.Payload is ProjectileOffense { FromTotem: false, FromTrapOrMine: false } shot
-                        && SkillsFor(player).EffectId(shot.Effect) is "FrostBolt" or "FrostBoltAltX" or "FrostBoltAltY" or "FrostBoltRoyale")
-                    .Select(p => (X: (int)Math.Round(p.Position.X), Y: (int)Math.Round(p.Position.Y)))
-                    .Where(p => Dist(state.To, p) <= Math.Max(60, state.Radius + 30))
-                    .OrderBy(p => Dist(state.To, p))
-                    .Take(frostboltCap)
-                    .ToList();
-                if (frostbolts.Count > 0)
-                {
-                    centres = frostbolts;
-                    state.FrostboltMore = Math.Max(0, 1 + state.SkillStat(global::Stat.IceNovaDamageWhenCastOnFrostboltPlusPctFinal) / 100.0);
-                }
-            }
+            var centres = frostboltCap > 0 ? FrostboltNovaCentres(state, frostboltCap, now) : null;
+            if (centres is { Count: 0 }) return false;
+            if (centres is not null)
+                state.FrostboltMore = Math.Max(0, 1 + state.SkillStat(global::Stat.IceNovaDamageWhenCastOnFrostboltPlusPctFinal) / 100.0);
 
             bool shapeUsesNearby = overlay.Boneshatter is not null || state.Lacerate is not null
                 || state.Cleave is not null || state.ReaveArc is not null || state.CrushingFist || overlay.NearbyOnly || state.ShockConduit;

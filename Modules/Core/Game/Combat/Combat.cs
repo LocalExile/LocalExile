@@ -2982,6 +2982,8 @@ public static partial class Game
         }
         if (SkillsFor(player).EffectId(gem.Effect) == VaalReaveEffect)
             StartVaalReave(player, supported.Stats);
+        var frostboltNova = effectId == FrostboltNovaEffect && spellRepeats > 0
+            ? new FrostboltNovaUse(player.ProjectileEpoch) : null;
         double sealGap = seals == 0 ? 0 : (CastMs(player, gem.Effect, skillId) ?? 0) / 10000d;
         for (int release = 0; release <= Math.Max(spellRepeats, meleeRepeats) + seals; release++)
         {
@@ -3076,6 +3078,7 @@ public static partial class Game
                     RallyingDamage = rallyingDamage, TraumaUse = traumaUse, RepeatTargets = repeatTargets,
 
                     SuspendExtraAreas = suspendExtraAreas,
+                    FrostboltNova = centre == to ? frostboltNova : null,
                 },
             }));
             Hit(to, spell && !channelled && release == 0 ? cascadeAreas : null);
