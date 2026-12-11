@@ -2,6 +2,18 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
+    // A two-item preview must never be visible to a one-item use. IDs can repeat across stash and inventory.
+    static readonly RuleTable<Player, AwakenForesight> AwakenPreviews = new();
+
+    internal sealed record AwakenForesight(ItemMoves.Spot CurrencySpot, Item Currency, ItemMoves.Spot DonorSpot,
+        Item Donor, ItemMoves.Spot TargetSpot, Item Target, Item Preview)
+    {
+        public bool Matches(ItemMoves.Spot usedSpot, Item used, ItemMoves.Spot donorSpot, Item donor,
+            ItemMoves.Spot targetSpot, Item target) =>
+            usedSpot == CurrencySpot && donorSpot == DonorSpot && targetSpot == TargetSpot
+            && ReferenceEquals(used, Currency) && ReferenceEquals(donor, Donor) && ReferenceEquals(target, Target);
+    }
+
     // C→S 0x73: an item used on two others. The Awakener's Orb is the only one (CurrencyUseType 4): the first item clicked
     // gives its influence and is destroyed, the second is reforged (InfluencedItems.Awaken). Refused as 0x71 refuses: the
     // currency in a public stash tab, locked mercenary gear, a worn item (ItemErrorItemEquipped), a mirrored or corrupted
@@ -40,7 +52,7 @@ public static partial class Game
             return;
         }
         // A Hinekora's Lock on the target: its seed decides the result, and the lock is spent with the orb. The use
-        // commits the item a two-item preview (0x29e) showed for this orb and target, as the one-item path does.
+        // commits the preview only while the orb, donor and locked target are all unchanged.
         bool foreseeing = target.Item.Foreseeing;
         var random = foreseeing ? ItemRolls.ForeseeRandom(target.Item, used.Item.TypeHash) : AreaRng(player);
         if (InfluencedItems.Awaken(ItemsFor(player), RollsFor(player), donor.Item, target.Item, random, out string refusal) is not { } result)
@@ -48,22 +60,28 @@ public static partial class Game
             Refused(refusal);
             return;
         }
-        bool cached = foreseeing && player.ForesightRequest is { Preview: not null } foresight
-            && foresight.TargetId == target.Id && foresight.CurrencyId == used.Id
-            && foresight.Seed == target.Item.ForeseeSeed;
-        result = cached ? player.ForesightRequest!.Value.Preview!
+        result = foreseeing && AwakenPreviews.TryGetValue(player, out var preview)
+            && preview.Matches(usedSpot, used.Item, donorSpot, donor.Item, targetSpot, target.Item)
+            ? preview.Preview
             : GameEvents.ResolveCurrencyCrafted(player, target.Item, result, used.Item.TypeHash, random, used.Item,
                 preview: false);
-        if (foreseeing)
+        if (foreseeing) result = ItemRolls.ClearForesee(result);
+
+        // Shared stash contents may have changed during the roll. Recheck before consuming either item.
+        bool Current(uint inventoryId, ItemMoves.Spot spot, Item expected) =>
+            Locate(items, stash, inventoryId, spot.Id) is var (found, entry)
+            && found == spot && ReferenceEquals(entry?.Item, expected);
+        if (Saves.Atomically(() =>
+                Current(use.InventoryId, usedSpot, used.Item) && Current(use.FirstInventoryId, donorSpot, donor.Item)
+                && Current(use.SecondInventoryId, targetSpot, target.Item)
+                    ? ItemMoves.UseConsuming(items, stash, usedSpot, donorSpot, targetSpot, result) : null)
+            is not var (left, _, changed))
         {
-            player.ForesightRequest = null;
-            result = ItemRolls.ClearForesee(result);
-        }
-        if (ItemMoves.UseConsuming(items, stash, usedSpot, donorSpot, targetSpot, result) is not var (left, _, changed))
-        {
-            Refused("an item is gone or offered in a trade");
+            Refused("an item changed, is gone or is offered in a trade");
             return;
         }
+        AwakenPreviews.Remove(player);
+        if (foreseeing) player.ForesightRequest = null;
         // One 0xbf per place, the ids it lost and the items it has now; the client needs the currency removed and added
         // again for its smaller stack.
         var places = new List<(ItemMoves.Spot Spot, List<uint> Gone, List<InventoryItem> Now, List<string> What)>();
@@ -97,6 +115,8 @@ public static partial class Game
         InventoryItem used, ItemMoves.Spot donorSpot, InventoryItem donor, ItemMoves.Spot targetSpot,
         InventoryItem target)
     {
+        if (donorSpot == targetSpot || usedSpot == donorSpot || usedSpot == targetSpot)
+            return ("the three items must be distinct", null);
         if (usedSpot.Tab is int publicTab && stash.IsPublic(publicTab))
             return ($"the currency is in public stash tab {publicTab}", null);
         foreach (var (spot, item) in new[] { (usedSpot, used), (donorSpot, donor), (targetSpot, target) })
@@ -126,7 +146,7 @@ public static partial class Game
     static Item? AwakenPreview(Player player, AccountStash stash, ItemMoves.Spot usedSpot, InventoryItem used,
         ItemMoves.Spot donorSpot, InventoryItem donor, ItemMoves.Spot targetSpot, InventoryItem target)
     {
-        if (!target.Item.Foreseeing || donor.Id == target.Id) return null;
+        if (!target.Item.Foreseeing) return null;
         if ((usedSpot.Tab is not null || donorSpot.Tab is not null || targetSpot.Tab is not null)
             && !StashItemsUsable(player)) return null;
         if (AwakenRefusal(player, stash, usedSpot, used, donorSpot, donor, targetSpot, target) is not null) return null;

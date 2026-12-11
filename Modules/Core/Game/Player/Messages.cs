@@ -1482,6 +1482,7 @@ public static partial class Game
         uint targetInventory, uint targetId)
     {
         if (player.Closed || player.LeavingArea) return;
+        AwakenPreviews.Remove(player);
         var items = ItemsOf(player);
         var stash = StashOf(player);
         var (usedSpot, currency) = currencyId != 0 ? Locate(items, stash, currencyInventory, currencyId) : default;
@@ -1498,6 +1499,7 @@ public static partial class Game
     static async Task SendDualForesightPreview(Player player, InstanceItems.DualCurrencyApplicationForesightRequest req)
     {
         if (player.Closed || player.LeavingArea) return;
+        AwakenPreviews.Remove(player);
         var items = ItemsOf(player);
         var stash = StashOf(player);
         var (usedSpot, currency) = Locate(items, stash, req.CurrencyInventory, req.CurrencyId);
@@ -1508,8 +1510,10 @@ public static partial class Game
             && ItemsFor(player).ByHash(currency.Item.TypeHash) is { Id: InfluencedItems.AwakenersOrb })
         {
             Item? awakened = AwakenPreview(player, stash, usedSpot, currency, firstSpot, first, secondSpot, second);
-            player.ForesightRequest = (req.Key, req.CurrencyInventory, req.CurrencyId, req.SecondTargetInventory,
-                req.SecondTargetId, second.Item.ForeseeSeed, awakened);
+            player.ForesightRequest = null;
+            if (awakened is not null)
+                AwakenPreviews.AddOrUpdate(player, new(usedSpot, currency.Item, firstSpot, first.Item,
+                    secondSpot, second.Item, awakened));
             await Send(player, InstanceItems.CurrencyApplicationForesightResult(req.Key,
                     awakened is null ? InstanceItems.CurrencyApplicationForesightFailure : (ushort)0,
                     awakened is null ? [] : [awakened]),
