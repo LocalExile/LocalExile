@@ -5,7 +5,8 @@ using static Game;
 /// <c>map_disable_chest_drop_scaling</c>): the area's quantity and rarity (map mods, Eldritch altars, Meticulous
 /// Appraiser, as <see cref="Game.LootModifiersOf"/> builds them) and the party's bonus apply; the player's own
 /// quantity and rarity never do. A party-exempt container (Cartographer's, Diviner's, fixed contents, or an area with
-/// the disable stat) gets no party bonus. League rewards, boss drops and natural maps do not use this.
+/// the disable stat) gets no party bonus. Breach chests (Clasped Hands, Grasping Coffers) are chests and use it too;
+/// other league rewards, boss drops and natural maps do not.
 /// </summary>
 public readonly record struct ContainerLoot(LootModifiers Area, PartyFactors Party)
 {

@@ -1415,6 +1415,10 @@ public static partial class Game
         if (GameEvents.FirstCurrencyRefusal(player, target.Item, currency.Item.TypeHash) is not null) return null;
         var random = ItemRolls.ForeseeRandom(target.Item, currency.Item.TypeHash);
         string? currencyId = currencyType?.Id;
+        // Reflecting Mist: the preview is the item the target turns into (poewiki: the Lock previews one of the two).
+        if (currencyId == CurrencyEffects.ReflectingMist)
+            return RollsFor(player).ReflectRefusal(target.Item) is null
+                ? RollsFor(player).Reflect(target.Item, random).Kept : null;
         Item? raw;
         if (!target.Item.Mirrored && !target.Item.Vestigial
             && currencyId is not (CurrencyEffects.HinekorasLock or CurrencyEffects.MirrorOfKalandra)

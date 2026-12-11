@@ -79,7 +79,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - NPC divination card exchange supports all 456 active 3.29.3d card definitions and keeps the 14 client-disabled
   cards, including all Grand Spectrum bases and corruption implicits; local weights are not official probabilities.
-  Docs: [17](../docs/protocol/17-npcs.md).
+  The reward is taken out of the slot by click or drag. Docs: [17](../docs/protocol/17-npcs.md).
 - Heist enchantment magnitudes and implicit-modifier magnitudes apply through Core Game, including the doubled and
   tripled implicits of The Grey Spire and String of Servitude (live check pending).
   Current native tooltip comparison is pending ([13 §2c](../docs/protocol/13-items.md)).
@@ -150,9 +150,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Exalted Orb.** Docs: [13](../docs/protocol/13-items.md), "Exalted Orb", [evidence](../docs/re/exalted-coe.md).
 - **Orb of Annulment.** Docs: [13](../docs/protocol/13-items.md), "Orb of Annulment",
   [evidence](../docs/re/annulment-coe.md).
-- **Armourer's Scrap** (level-scaled quality not checked live).
+- **Armourer's Scrap** (live 2026-12-10: item-level gain, uniques, refusals, worn, stash, relog, maximum quality).
   Docs: [13](../docs/protocol/13-items.md), "Armourer's Scrap".
-- **Blacksmith's Whetstone** (level-scaled quality not checked live).
+- **Blacksmith's Whetstone** (live 2026-12-10: as Armourer's Scrap).
   Docs: [13](../docs/protocol/13-items.md), "Blacksmith's Whetstone".
 - **Gemcutter's Prism** (not checked live). Docs: [13](../docs/protocol/13-items.md), "Gemcutter's Prism".
 - **Gemcutters Lens** (input rule from the client's target check; output pool local).
@@ -199,10 +199,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   enchant, never a White-socket or all-one-colour one; socket enchants are honoured by the socket orbs and the
   crafting bench.
   Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
-- **Refracting Fog** (Delirium module; checked live on a medium jewel: 1000 uses gave all 19 medium themes, a new
-  theme on every use but one, a lost click, the passive count and socket kept): rerolls a cluster jewel's
-  small-passive theme, keeping its mods and passive count. Docs: [13](../docs/protocol/13-items.md), "Ancient Orb,
-  chisels and the Eldritch rerolls".
+- **Refracting Fog** (Delirium module; live 2026-12-10: usage can keep the current item's theme): rerolls a cluster
+  jewel's small-passive theme among its size's themes, keeping its mods and passive count.
+  Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
 - **Veiled Chaos/Exalted Orb and Jun's Unveiling** (live 2026-12-04): the orbs add a Veiled prefix or suffix to rare
   items of classes with ItemClasses `CanHaveVeiledMods` (the Exalted one refuses an item that has one), only where
   Betrayal is loaded (`VeiledOrbs`); Jun's "Unveil Items" opens her window (0x7b kind 0x21), where Unveil (C→S 0x243 →
@@ -212,6 +211,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Orb of Dominance** (live 2026-11-29): on influenced armour one influenced mod leaves and another goes a tier up,
   the top tier to its Elevated mod, by the client's InfluenceModUpgrades table (`OrbOfDominance` in the Core Game
   module); refusing corrupted and mirrored items is the general currency rule.
+- **Orb of Remembrance** (live 2026-12-09): a normal weapon, armour piece, amulet, ring, belt or quiver gets 10-100
+  Memory Strands, rerolled if it had some (`apply_zana_influence` in `CurrencyEffects`). The distribution is fitted
+  to 2255 measured 3.29 uses (estimated formula, see `Remembrance`). Strands do not yet affect anything (added mods
+  are not weighted toward higher tiers and do not consume them; no Orb of Unravelling).
 - **Influenced Exalted Orbs** (right-click and Allflame crafting; not checked live): a rare item with no influence gets
   the orb's influence and one mod of its pool; Ichors and Embers refuse influenced items, and influenced drops get an
   influenced affix. Docs: [13](../docs/protocol/13-items.md) §2f.
@@ -227,10 +230,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   for the expanded 3.29 Vaal Orb targets). Currency cannot be used out of a public stash tab; currency other than quality and flask enchants is
   refused on a worn item ("Item is currently equipped."), and on mirrored (except Scroll of Wisdom) or corrupted
   targets with the client's reason ("Item is mirrored.", "Target is corrupted.").
-- **Glassblower's Bauble** (level-scaled quality not checked live).
+- **Glassblower's Bauble** (live 2026-12-10: as Armourer's Scrap, tinctures, flasks above 20% refused).
   Docs: [13](../docs/protocol/13-items.md), "Glassblower's Bauble".
-- **Catalysts and Tainted Catalyst** (not checked live): apply jewellery quality (+5/+2/+1 up to 20%, switching replaces
-  type; Tainted rolls random type and 1–20% on corrupted jewellery), with Sinistral/Dextral prefix/suffix scaling.
+- **Catalysts and Tainted Catalyst** (live 2026-12-10: item-level gain, 1% on uniques, cap, type switch, relog):
+  apply jewellery quality (by item level as Armourer's Scrap, 1% on uniques, up to the maximum quality, switching
+  replaces type; Tainted rolls random type and 1% to the maximum on corrupted jewellery, Ixchel's Temptation 1–200%,
+  live), with Sinistral/Dextral prefix/suffix scaling.
   Three catalysts of one type vendor for "A random Catalyst", drawn on accept from the other ordinary catalysts
   (never Sinistral or Dextral; live 2026-12-09).
   Docs: [13](../docs/protocol/13-items.md), [24](../docs/protocol/24-vendor-recipes.md).
@@ -239,6 +244,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   [the game rules](../docs/re/fracturing-mirror-mechanics.md).
 - Mirror of Kalandra copies non-unique equipment, flasks and T1–16 maps, from non-public stash tabs and onto stash
   tabs too. The copy keeps socket colours and links; gems stay in the original. Docs: [13](../docs/protocol/13-items.md).
+- Reflecting Mist (live 2026-12-09) turns a plain rare ring or amulet into two mirrored copies: explicit mods scaled
+  by one 130–160% roll, each mod positive on one copy and negative (or its Inverted row) on the other, mostly an even
+  split. Refusals follow the client's checks (veiled, influenced, synthesised, corrupted, mirrored, socketed, not
+  rare). The second copy lands on the cursor, as on retail; only its art is flipped.
+  Docs: [13](../docs/protocol/13-items.md).
 - **Hinekora's Lock** (server rules verified live; dual-item 0x29e and type 0x29f foresight wired, live check pending).
   Docs: [13](../docs/protocol/13-items.md), "Hinekora's Lock", [evidence](../docs/re/hinekora-lock.md).
   Anointing clears the foresight.

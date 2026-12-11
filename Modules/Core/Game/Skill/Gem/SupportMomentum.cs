@@ -3,6 +3,8 @@ using GameServer.Core.World;
 public static partial class Game
 {
     const ushort SwiftnessBuffRow = 2221; // support_momentum_buff is a non-recovery row. Its movement stat goes in the player stats.
+    // BuffDefinitions 2220 "momentum" (visible, ShowCount, count stat base_current_momentum): the stack icon.
+    const ushort MomentumBuffRow = 2220;
     static readonly Store<Player, MomentumState> Momenta = new();
 
     readonly record struct MomentumGain(int Maximum, int MovementPerStack, double Duration, double Interval);
@@ -168,6 +170,13 @@ public static partial class Game
         }
         if (state.ShownStacks != state.Stacks || movementChanged)
         {
+            if (state.ShownStacks != state.Stacks)
+            {
+                if (state.Stacks > 0)
+                    player.Area.Buffs.Set(player.Id, new(MomentumBuffRow, player.Id, Stacks: (ushort)state.Stacks));
+                else
+                    player.Area.Buffs.Clear(player.Id, MomentumBuffRow, player.Id);
+            }
             state.ShownStacks = state.Stacks;
             if (movementChanged) RebuildPools(player);
             if (!PublishByFrame(player, PlayerStatChange.Sources)) PresentStats(player);
@@ -179,6 +188,7 @@ public static partial class Game
         if (!Momenta.TryGetValue(player, out var state)) return;
         Momenta.Remove(player);
         player.Area.Buffs.Clear(player.Id, SwiftnessBuffRow, player.Id);
+        player.Area.Buffs.Clear(player.Id, MomentumBuffRow, player.Id);
         if (state.ShownUntil > 0 || state.Until > 0 || state.Movement != 0) RebuildPools(player);
         if (!PublishByFrame(player, PlayerStatChange.Sources)) PresentStats(player);
     }

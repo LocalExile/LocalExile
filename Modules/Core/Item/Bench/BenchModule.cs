@@ -70,7 +70,7 @@ static class BenchFeature
         {
             uint benchId = player.TakeObjectId();
             var obj = new HideoutObject(bench.X, bench.Y, bench.Rotation, components,
-                new HideoutDoodad(bench.Hash, (byte)bench.Variation), [.. states.Select(_ => 0)]);
+                new HideoutDoodad(bench.Hash, (byte)bench.Variation), [.. states.Select(_ => 0)]) { SharedTimers = HideoutCatalog.SharedTimers(bench.Type!) };
             await global::Game.SendWorldCreate(player, benchId, () => InstanceEntities.CreateObject(benchId,
                 InstanceEntities.ObjectTypeHash(bench.Type!), obj.Blob()),
                     $"0x02bb create crafting bench 0x{benchId:x} left of guild stash at ({bench.X}, {bench.Y})", wake: true, awaitBirth: false);
@@ -94,7 +94,8 @@ static class BenchFeature
             return;
         }
         uint benchId = player.TakeObjectId();
-        var obj = new HideoutObject(bench.X, bench.Y, bench.Rotation, components, States: [.. states.Select(_ => 0)], Model: bench.Model);
+        var obj = new HideoutObject(bench.X, bench.Y, bench.Rotation, components, States: [.. states.Select(_ => 0)], Model: bench.Model)
+            { SharedTimers = HideoutCatalog.SharedTimers(bench.Type) };
         await global::Game.SendWorldCreate(player, benchId, InstanceEntities.CreateObject(benchId,
             InstanceEntities.ObjectTypeHash(bench.Type), obj.Blob()),
             $"0x02bb create crafting bench 0x{benchId:x} at ({bench.X}, {bench.Y}) of {player.Layout.Id}");

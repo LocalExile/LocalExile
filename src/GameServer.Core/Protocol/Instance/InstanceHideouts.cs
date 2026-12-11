@@ -8,13 +8,16 @@ namespace GameServer.Core.Protocol.Instance;
 /// Animated, InteractionAction, HideoutDoodad, StateMachine, MinimapIcon). Components are written in the type's order
 /// (<paramref name="Components"/>: the deserialized ones, data/object-types.json); a type with any other component is
 /// refused (<see cref="CanSerialize"/>). StateMachine: one value per shared state (<paramref name="States"/>, in the
-/// type's order), no timers.
+/// type's order), then <see cref="SharedTimers"/> idle timers.
 /// </summary>
 public sealed record HideoutObject(int GridX, int GridY, float Rotation, IReadOnlyList<string> Components, HideoutDoodad? Doodad = null,
     IReadOnlyList<int>? States = null, string? Model = null)
 {
     public IReadOnlyList<string> Components { get; init => field = Owned.List(value); } = Owned.List(Components);
     public IReadOnlyList<int>? States { get; init => field = Owned.List(value); } = Owned.List(States);
+    /// <summary>The type's define_shared_timer count: the client's StateMachine reader requires the type's timer count
+    /// (#2031: the Djinn map devices' countdown). Each is written idle.</summary>
+    public int SharedTimers { get; init; }
     static readonly HashSet<string> Supported = ["Positioned", "BaseEvents", "Animated", "InteractionAction", "HideoutDoodad", "StateMachine", "MinimapIcon", "ItemDisplayCase",
         "Functions", "ControlZone", "TriggerableBlockage"];
 
@@ -33,8 +36,9 @@ public sealed record HideoutObject(int GridX, int GridY, float Rotation, IReadOn
                 case "InteractionAction": w.U8(0); break;
                 case "HideoutDoodad": (Doodad ?? throw new ArgumentException("a HideoutDoodad component needs its doodad")).Write(w); break;
                 case "StateMachine":
-                    w.U8((byte)(States?.Count ?? 0)).U8(0);
+                    w.U8((byte)(States?.Count ?? 0)).U8((byte)SharedTimers);
                     foreach (int v in States ?? []) w.CompactI(v).U8(0);   // value, flags
+                    for (int i = 0; i < SharedTimers; i++) w.F32(0f).U8(0);  // idle: seconds left, paused
                     break;
                 case "MinimapIcon": w.U8(0); break;
                 case "TriggerableBlockage": w.U8(0); break;                       // not blocked (QuestObject's form)

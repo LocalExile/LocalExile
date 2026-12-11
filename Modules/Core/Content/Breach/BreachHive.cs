@@ -1685,7 +1685,7 @@ public sealed class BreachHive
     /// <summary>How long Ailith's Breach Thread freezes the Hiveborn its Freeze Pulse hits. The wiki gives no duration
     /// ("temporarily inflicts Freeze and Hinder"): the earlier 3 s stall is kept. ESTIMATED. Hinder is left out: a monster
     /// has no general timed movement-speed debuff to apply.</summary>
-    const double PulseFreezeSeconds = 3.0;
+    internal const double PulseFreezeSeconds = 3.0;
     const double BombardRange = 75, MeteorRadius = 15;
     const string SmallMeteorArt = "Metadata/Effects/Spells/NPC/League/Chayula/spawnedskill_meteor/150_meteor.ao";
 
