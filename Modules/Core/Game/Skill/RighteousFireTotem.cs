@@ -32,6 +32,7 @@ public static partial class Game
         Action? removeRing = null;
         ProjectilesFor(player).PresentTotemRighteousFireRing(totem, radius, remove => removeRing = remove);
 
+        var shield = TotemVitality.GetOrCreateValue(totem).Shield;
         bool burning = true;
         bool Current() => burning && ReferenceEquals(player.Area, area) && totem.Life > 1 && SpellTotemCurrent(player, totem);
         double selfCarry = 0;
@@ -59,11 +60,21 @@ public static partial class Game
                 var variety = Monsters.Find(totem.VarietyId);
                 int baseResistance = variety is null ? 0 : Monsters.BaseResistance(variety, totem.Level, DamageType.Fire) ?? 0;
                 int resistance = DamageModel.Capped(baseResistance + TotemElementalResistanceBonus(CharacterPlayerStats(player)));
-                int burn = gem.Stats.GetValueOrDefault(Stat.BaseNonlethalFireDamagePctOfMaximumLifeTakenPerMinute, 5400);
-                selfCarry += totem.MaxLife * (Math.Max(0, burn) / 6000d) * (1 - resistance / 100d) * FrameSeconds;
-                uint loss = (uint)Math.Clamp(Math.Floor(selfCarry), 0, totem.Life - 1);
-                totem.Life -= loss;
+                int lifeBurn = gem.Stats.GetValueOrDefault(Stat.BaseNonlethalFireDamagePctOfMaximumLifeTakenPerMinute, 5400);
+                int shieldBurn = gem.Stats.GetValueOrDefault(Stat.BaseNonlethalFireDamagePctOfMaximumEnergyShieldTakenPerMinute, 4200);
+                double burnPerSecond = (totem.MaxLife * (double)lifeBurn + shield.Maximum * (double)shieldBurn) / 6000d;
+                if (burnPerSecond <= 0) return true;
+                selfCarry += burnPerSecond * (1 - resistance / 100d) * FrameSeconds;
+                double time = AreaTime(player);
+                int loss = (int)Math.Min(Math.Floor(selfCarry), int.MaxValue);
+                if (loss == 0)
+                {
+                    shield.Interrupt(time);
+                    return true;
+                }
                 selfCarry -= loss;
+                int lifeLoss = shield.Damage(loss, bypass: false, time);
+                totem.Life -= Math.Min((uint)lifeLoss, totem.Life - 1);
                 return burning = totem.Life > 1;
             },
             Damage = seconds =>
@@ -72,8 +83,9 @@ public static partial class Game
                 var caster = TotemCasterStats(CharacterPlayerStats(player));
                 caster[Stat.DamagePlusPct] = ActorScale.Saturate((long)caster.GetValueOrDefault(Stat.DamagePlusPct)
                     + caster.GetValueOrDefault(Stat.TotemDamagePlusPct));
-                double basis = totem.MaxLife
-                    * (live.Stats.GetValueOrDefault(Stat.BaseRighteousFirePctOfMaxLifeToDealToNearbyPerMinute, 4200) / 6000d);
+                int lifePct = live.Stats.GetValueOrDefault(Stat.BaseRighteousFirePctOfMaxLifeToDealToNearbyPerMinute, 4200);
+                int shieldPct = live.Stats.GetValueOrDefault(Stat.BaseRighteousFirePctOfMaxEnergyShieldToDealToNearbyPerMinute, 4200);
+                double basis = (totem.MaxLife * (double)lifePct + shield.Maximum * (double)shieldPct) / 6000d;
                 double dps = ScaleRighteousFireDps(basis, caster, live.Stats)
                     * Math.Max(0, 1 + live.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d)
                     * Math.Max(0, 1 + live.Stats.GetValueOrDefault(Stat.SupportAdditionalTotemDamagePlusPctFinal) / 100d);
