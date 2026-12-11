@@ -1802,6 +1802,7 @@ public static partial class Game
                     ClearDefiance(player);
                     player.EnergyShield.Empty();
                     KeystoneRecovery.Remove(player);
+                    PeriodicRetaliations.Remove(player);
                     ClearEverlastingSacrifice(player);
                     ClearWardBreakOnDeath(player);
                     ClearFlaskMovementImmunity(player);
@@ -1820,6 +1821,7 @@ public static partial class Game
                 }
                 else
                 {
+                    TickPeriodicRetaliationLocked(player, now, RecoveryStat);
                     if (DissolutionOfTheFlesh.Step(player, now, recoveryStats)) lifeUnpredicted = true;
                     uint lifeCap = LifeCap(player);
                     double corpseRecovery = 0;

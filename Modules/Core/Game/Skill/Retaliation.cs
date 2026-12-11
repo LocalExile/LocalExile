@@ -81,6 +81,36 @@ public static partial class Game
         OpenRetaliationWindow(player, catalog, pick, pickGate, now);
     }
 
+    sealed class PeriodicRetaliation
+    {
+        public GameArea? Area;
+        public int IntervalMilliseconds;
+        public double NextAt;
+    }
+
+    static readonly RuleTable<Player, PeriodicRetaliation> PeriodicRetaliations = new();
+
+    static void TickPeriodicRetaliationLocked(Player player, double now, Func<uint, int> get)
+    {
+        int interval = get(Stat.RetaliationSkillsBecomeUsableEveryXMs);
+        if (interval <= 0 || InTown(player) || get(Stat.KeystoneRetaliationHits) != 0)
+        {
+            PeriodicRetaliations.Remove(player);
+            return;
+        }
+
+        var timer = PeriodicRetaliations.GetOrCreateValue(player);
+        double seconds = interval / 1000d;
+        if (!ReferenceEquals(timer.Area, player.Area) || timer.IntervalMilliseconds != interval)
+        {
+            (timer.Area, timer.IntervalMilliseconds, timer.NextAt) = (player.Area, interval, now + seconds);
+            return;
+        }
+        if (now < timer.NextAt) return;
+        timer.NextAt += (1 + Math.Floor((now - timer.NextAt) / seconds)) * seconds;
+        OpenRetaliationWindows(player, blocked: true, now);
+    }
+
     // Arsenal of Vengeance: every sixth enemy hit (counted per area) opens the windows of damaging Retaliation Skills.
     sealed class ArsenalHits { public GameArea? Area; public int Count; }
     static readonly RuleTable<Player, ArsenalHits> ArsenalOfVengeanceHits = new();
