@@ -138,7 +138,8 @@ public static class ItemModStats
                 // A mod that displays an aura for other creatures ("Nearby Enemies have 50% increased Fire and Cold
                 // Resistances") carries that aura's stats in the same row; they belong to the nearby enemies or allies,
                 // never to the wearer (Eye of Malice, The Admiral). No seeded unique mixes one with self stats.
-                if (row.Stats.Any(IsOthersAura)) continue;
+                bool othersAura = row.Stats.Any(IsOthersAura);
+                if (othersAura && !local) continue;
                 long basePercent = EffectPercent(mod, row, effect);
                 long taggedBonus = mod.Section == ModSection.Explicit ? ExplicitModTagScaling.BonusPercentFor(row, in taggedEffect) : 0;
                 // Eldritch "while a Pinnacle Boss is in your Presence": a mod carrying the condition stat only
@@ -154,6 +155,7 @@ public static class ItemModStats
                         || !local && sourceBound && StatConditions.SourceLocalCondition(row.Stats[s].Name))
                     {
                         uint id = row.Stats[s].Id;
+                        if (othersAura && !IsHelmetEnemyAuraDisplay(id)) continue;
                         string name = row.Stats[s].Name;
                         var state = StatConditions.Of(name, subject);
                         // Unknown source relationships retain the local view instead of leaking into a global one.
@@ -203,6 +205,11 @@ public static class ItemModStats
         row.Domain == 28
         || row.Tags.Contains("unveiled_mod")
         || row.Id.StartsWith("JunMasterVeiled", StringComparison.Ordinal);
+
+    static bool IsHelmetEnemyAuraDisplay(uint id) => id is
+        Stat.LocalDisplayNearbyEnemyPhysicalDamageTakenPlusPct or Stat.LocalDisplayNearbyEnemyElementalDamageTakenPlusPct
+        or Stat.LocalDisplayNearbyEnemyFireDamageResistancePct or Stat.LocalDisplayNearbyEnemyColdDamageResistancePct
+        or Stat.LocalDisplayNearbyEnemyLightningDamageResistancePct or Stat.LocalDisplayNearbyEnemyChaosDamageResistancePct;
 
     /// <summary>How much the item's untagged effect stats raise this modifier: only explicit affixes are affected, by
     /// the all-explicit stat, the stat for their own side, and unveiled modifier effect. Tagged explicit-mod scalers
