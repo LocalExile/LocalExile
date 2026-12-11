@@ -31,9 +31,7 @@ public static partial class Game
     static readonly IReadOnlyDictionary<uint, int> MarkedForDeathStats =
         new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPct] = 50 };
 
-    // loot_constants (map_boss.*): chance factor of the boss's extra-map rolls, and the map tier from which the guardian/synthesis drops apply.
-    static readonly LootConstant BossExtraMapChanceFactor = new("map_boss.extra_map_chance_factor", 100),
-        GuardianMinTier = new("map_boss.guardian_min_tier", 14);
+    static readonly LootConstant BossExtraMapChanceFactor = new("map_boss.extra_map_chance_factor", 100);
 
     static int MapDeathMarkDuration(Player player, SpawnedMonster monster) =>
         monster.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
@@ -423,15 +421,13 @@ public static partial class Game
         (Stat.MapBossChanceToDropJunScarabPct, "Metadata/Items/Scarabs/ScarabBetrayal"),
     ];
 
-    /// <summary>Atlas passive &amp; Scarab map-boss extra drops (Enriched Entities currency, Fated Conflict unique,
-    /// Chittering Champions scarab, Shaping the World adjacent map, Remnants of the Past Shaper/Elder guardian map,
-    /// Vivid Memories Synthesis map, Cartography Scarab of Singularity unique map, extra card/map, and master scarabs).</summary>
+    /// <summary>Map-boss currency, uniques, extra cards and maps, Singularity unique maps, and master scarabs.
+    /// The Atlas drop event handles adjacent maps, guardian maps, Synthesis maps, and Chittering Champions.</summary>
     static IEnumerable<ItemDrops.Drop> AtlasBossExtraDrops(Player player, int monsterLevel, int mapTier, string? areaId,
         Random rng, DropWeights? weights, MapDropEquity? equity)
     {
         if (mapTier <= 0 || MapModsOf(player) is not { } mods) yield break;
         var drops = DropsFor(player);
-        var catalog = ItemsFor(player);
         int extraCurrency = mods.Get(Stat.MapBossDropsAdditionalCurrencyItems);
         for (int i = 0; i < extraCurrency; i++)
             if (drops.CurrencyDrop(monsterLevel, rng, excludeScrolls: true, weights: weights) is { } cur)
@@ -454,8 +450,7 @@ public static partial class Game
             && drops.Card(rng, monsterLevel, areaId, mapTier, weights, null, MapRunOf(player)?.Area.SecondaryDivinationCardArea) is { } card)
             yield return card;
 
-        int extraMapPermyriad = mods.Get(Stat.MapBossChanceToDropAdditionalMapPermillage) * 10
-            + mods.Get(Stat.MapBossAdditionalChanceToDropAdjacentMapPermyriad);
+        int extraMapPermyriad = mods.Get(Stat.MapBossChanceToDropAdditionalMapPermillage) * 10;
         if (extraMapPermyriad > 0 && rng.Next(10000) < extraMapPermyriad
             && RollMapDropForKill(player, monsterLevel, MonsterRarity.Unique, mapTier, rng, BossExtraMapChanceFactor.Value, equity) is { } bossMap)
             yield return bossMap;
@@ -466,37 +461,8 @@ public static partial class Game
             if (drops.UniqueMapDrop(monsterLevel, rng, itemLevel: monsterLevel + 2) is { } uMap)
                 yield return uMap;
 
-        // Remnants of the Past: Shaper Guardian Map (MapKeyShaperGuardian) & Elder Guardian / Vivid Memories Synthesis Map.
-        int shaperGuardianPermyriad = mods.Get(Stat.MapBossChanceToDropAdditionalShaperGuardianMapPermyriad);
-        if (mapTier >= GuardianMinTier.Value && shaperGuardianPermyriad > 0 && rng.Next(10000) < shaperGuardianPermyriad
-            && catalog.Find("Metadata/Items/Maps/MapKeyShaperGuardian") is { Supported: true } shaperMap)
-            yield return new(ItemCatalog.Create(shaperMap) with { ItemLevel = (byte)Math.Clamp(monsterLevel + 2, 1, 100) }, shaperMap);
-
-        int elderGuardianPermyriad = mods.Get(Stat.MapBossChanceToDropAdditionalElderGuardianMapPermyriad);
-        if (mapTier >= GuardianMinTier.Value && elderGuardianPermyriad > 0 && rng.Next(10000) < elderGuardianPermyriad
-            && RollMapDropForKill(player, monsterLevel, MonsterRarity.Unique, Math.Max((int)GuardianMinTier.Value, mapTier), rng, BossExtraMapChanceFactor.Value, equity) is { } elderMap)
-            yield return elderMap;
-
-        int synthPermyriad = mods.Get(Stat.MapBossSynthesisMapDropAdditionalChancePermyriad);
-        if (mapTier >= GuardianMinTier.Value && synthPermyriad > 0 && rng.Next(10000) < synthPermyriad)
-        {
-            var synthPool = catalog.MapStock.Where(m => m.Item.Rarity == ItemRarity.Unique
-                && (m.Name == "Cortex" || m.Name.EndsWith("Distant Memory", StringComparison.Ordinal))).ToArray();
-            if (synthPool.Length > 0)
-            {
-                var chosen = synthPool[rng.Next(synthPool.Length)];
-                yield return new(chosen.Item with { ItemLevel = (byte)Math.Clamp(monsterLevel + 2, 1, 100), Identified = false }, chosen.Type);
-            }
-        }
-
         if (!ScarabsDisabled(mods))
         {
-            // Chittering Champions: map boss chance to drop an additional Scarab.
-            int bossScarabPermillage = mods.Get(Stat.MapBossChanceToDropAdditionalScarabPermillage);
-            if (bossScarabPermillage > 0 && rng.Next(1000) < bossScarabPermillage
-                && MapScarab(drops, rng, monsterLevel, mods, weights) is { } extraBossScarab)
-                yield return extraBossScarab;
-
             foreach (var (statId, prefix) in BossMasterScarabStats)
             {
                 int pct = mods.Get(statId);

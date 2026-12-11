@@ -25,6 +25,7 @@ public static class AtlasKeystoneMechanics
     static readonly string[] ConquerorBossModIds = ["MapConquerorContainsBoss1_", "MapConquerorContainsBoss2", "MapConquerorContainsBoss3_", "MapConquerorContainsBoss4"];
     static readonly string[] SynthesisUniqueNames = ["Altered Distant Memory", "Augmented Distant Memory", "Twisted Distant Memory", "Rewritten Distant Memory", "Cortex"];
     const string ShaperGuardianMapId = "Metadata/Items/Maps/MapKeyShaperGuardian";
+    static readonly LootConstant GuardianMinTier = new("map_boss.guardian_min_tier", 14);
 
     static IReadOnlyDictionary<ushort, ushort[]> AdjacentNodes = FrozenDictionary<ushort, ushort[]>.Empty;
     static IReadOnlyDictionary<string, HashSet<string>> AreaBossVarieties = FrozenDictionary<string, HashSet<string>>.Empty;
@@ -517,7 +518,7 @@ public static class AtlasKeystoneMechanics
         // 3. Map Boss drops (Chittering Champions, Shaping the World, Remnants of the Past, Conquered Conquerors, Vivid Memories).
         if (!IsMapBoss(player, drop.Monster)) return;
 
-        bool isT14Plus = run.Area.Tier >= 14;
+        bool guardianTier = run.Area.Tier >= GuardianMinTier.Value;
         DropContext? lazyCtx = null;
         DropContext BossContext() => lazyCtx ??= DropContext.MonsterKill(drop.Monster.Rarity, true, drop.Monster.VarietyId,
             areaId: player.Layout.Id, leagueId: LeagueFor(player).Id, hardMode: LeagueFor(player).HardMode);
@@ -541,18 +542,15 @@ public static class AtlasKeystoneMechanics
                     drop.Made.Add(adjMap);
         }
 
-        // Guardian, Conqueror, and Synthesis boss map drops require a T14+ source map.
-        if (!isT14Plus) return;
-
         // Remnants of the Past: Shaper / Elder Guardian maps.
-        if (mods.Get(Stat.MapBossChanceToDropAdditionalShaperGuardianMapPermyriad) is int shaperPermyriad and > 0
+        if (guardianTier && mods.Get(Stat.MapBossChanceToDropAdditionalShaperGuardianMapPermyriad) is int shaperPermyriad and > 0
             && RollFraction(shaperPermyriad / 10_000.0, rng) is int shaperCount && shaperCount > 0)
         {
             for (int i = 0; i < shaperCount; i++)
                 if (RollShaperGuardianMap(level, items, RollsFor(player), rng) is { } shaperMap)
                     drop.Made.Add(shaperMap);
         }
-        if (mods.Get(Stat.MapBossChanceToDropAdditionalElderGuardianMapPermyriad) is int elderPermyriad and > 0
+        if (guardianTier && mods.Get(Stat.MapBossChanceToDropAdditionalElderGuardianMapPermyriad) is int elderPermyriad and > 0
             && RollFraction(elderPermyriad / 10_000.0, rng) is int elderCount && elderCount > 0)
         {
             for (int i = 0; i < elderCount; i++)
@@ -561,7 +559,7 @@ public static class AtlasKeystoneMechanics
         }
 
         // Conquered Conquerors: map_boss_atlas_exile_map_drop_chance_+% (T14+ bosses have base 2.5% chance scaled by (100 + pct)%).
-        if (mods.Get(Stat.MapBossAtlasExileMapDropChancePlusPct) is int conqPct and > 0)
+        if (run.Area.Tier >= 14 && mods.Get(Stat.MapBossAtlasExileMapDropChancePlusPct) is int conqPct and > 0)
         {
             double conqChance = 0.025 * Math.Max(0, 100 + conqPct) / 100.0;
             if (RollFraction(conqChance, rng) is int conqCount && conqCount > 0)
@@ -571,7 +569,7 @@ public static class AtlasKeystoneMechanics
         }
 
         // Vivid Memories: map_boss_synthesis_map_drop_additional_chance_permyriad.
-        if (mods.Get(Stat.MapBossSynthesisMapDropAdditionalChancePermyriad) is int synthPermyriad and > 0
+        if (guardianTier && mods.Get(Stat.MapBossSynthesisMapDropAdditionalChancePermyriad) is int synthPermyriad and > 0
             && RollFraction(synthPermyriad / 10_000.0, rng) is int synthCount && synthCount > 0)
         {
             for (int i = 0; i < synthCount; i++)
