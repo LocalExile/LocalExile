@@ -404,6 +404,8 @@ public static partial class Game
             return true;
         }
         EnemyFortifyOnHitLocked(player, attacker, source, attack, rolled, m.MaxLife, m.Rarity, now);
+        if (!area && !attack.Ranged && !attack.Spell && !attack.Secondary)
+            ArmYorishiIcePrison(player, attacker, source, attack, m.Walk.Position(now));
         StealChargesOnMonsterHitLocked(player, attacker, source, g, now, random);
         GainMonsterHitChargesLocked(player.Area, attacker, source, now, random);
         double leechScale = mitigated.MinTotal > 0 ? damageAfterInterception / mitigated.MinTotal : 0;
