@@ -107,6 +107,14 @@ public sealed partial class DelveModule : IModule
         public readonly List<uint> Trail = [];
         public readonly List<(uint Id, int X, int Y, uint Value)> AzuriteShards = [];
         public readonly List<uint> ActiveFlares = [];
+        public readonly object LightLock = new();
+        public readonly Dictionary<uint, (int X, int Y)> TrailLights = [];
+        public readonly Dictionary<uint, (int X, int Y)> FlareLights = [];
+        public readonly Dictionary<uint, uint> LitMonsters = [];
+        public readonly HashSet<uint> DarkImmuneMonsters = [];
+        public uint PlayerLightSource;
+        public int DarknessStacks;
+        public double DarknessClock, DarknessCarry;
         public DelveRailRoute? Rail;
         /// <summary>What the next Delve chart (S→C 0x240) carries; /delve_chart sets it (one cell at 0, 0 by default).</summary>
         public (uint A, ushort B, List<InstanceDelve.Cell> Cells)? ChartProbe;
@@ -307,10 +315,16 @@ public sealed partial class DelveModule : IModule
             await HandleDelveEquipmentThrow(module, player, skill == InstanceDelve.ThrowFlareSkillId, ((int)x, (int)y));
             return true;
         });
+        GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, seconds) =>
+            player.Layout.Id == MineId ? StepDarkness(module, player, seconds) : Task.CompletedTask));
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, why) =>
         {
             if (why == "disconnected") _lastWorldArea.TryRemove(CharacterName(player), out _);
-            if (_states.TryGetValue(PlayerOf(player), out var st)) st.GeneratorOpen = false;
+            if (_states.TryGetValue(PlayerOf(player), out var st))
+            {
+                st.GeneratorOpen = false;
+                ResetDarknessState(player, st, clearBuffs: false);
+            }
             return Task.CompletedTask;
         });
         GameEvents.AreaHeader.Add(module.Manifest.Id, player =>
@@ -696,6 +710,7 @@ public sealed partial class DelveModule : IModule
                 InstanceEntities.ObjectTypeHash(DelveTrailLightObject.MetadataPath),
                 new DelveTrailLightObject(spot.X, spot.Y).Blob()), $"Delve flare 0x{flareId:x} at {spot}", valid);
             await global::Game.SendWorldRecord(player, flareId, InstanceProtocol.EnterWakeZone(flareId), null, valid);
+            RegisterFlareLight(player, state, flareId, spot);
             double baseSec = 10.0 + stats.GetValueOrDefault(Stat.DelveFlareDurationMsPlus) / 1000.0;
             double durationSec = Math.Clamp(baseSec * (100 + stats.GetValueOrDefault(Stat.DelveFlareDurationPlusPct)) / 100.0, 4.0, 35.0);
             _ = ExpireFlareAsync(player, modPlayer, state, flareId, durationSec, valid);
@@ -720,6 +735,7 @@ public sealed partial class DelveModule : IModule
         {
             await AreaDelay(player, seconds);
             lock (state.ActiveFlares) state.ActiveFlares.Remove(flareId);
+            UnregisterFlareLight(player, state, flareId);
             if (valid()) await RemoveSceneObject(modPlayer, flareId);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
@@ -750,6 +766,8 @@ public sealed partial class DelveModule : IModule
     static async Task CreateCrawlerBody(IPlayer player, State state, int x, int y, float rotation, bool roaming)
     {
         uint id = state.Crawler;
+        var crawlerPlayer = PlayerOf(player);
+        ClearLightSourceAuras(crawlerPlayer, id);
         await RemoveSceneObject(player, id, state.CrawlerMinimapIndex ?? 4);
         state.CrawlerMinimapIndex = roaming ? (byte)8 : (byte)4;
         foreach (uint part in Enumerable.Range(1, 3).Select(n => id + (uint)n))
@@ -763,6 +781,11 @@ public sealed partial class DelveModule : IModule
         // DelveMapViewer's own transition callbacks select clips for its waypoint model, not this two-clip rig.
         // Explicitly select idle_01 (rig index 0), which loops the running engine's shake and sound.
         await global::Game.SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, 0, 1), "Crawler idle_01");
+        if (crawlerPlayer.Layout.Id == MineId)
+        {
+            var (crawlerRadius, _, _) = DelveLightStats(crawlerPlayer, player, state);
+            AttachLightSourceAuras(crawlerPlayer, id, (byte)Math.Clamp(crawlerRadius, 1, byte.MaxValue));
+        }
         foreach (var (model, bone, light) in new[] {
             (DelveCrawlerAttachmentObject.LeftWheel, "aux_L_wheel_attachment", false),
             (DelveCrawlerAttachmentObject.RightWheel, "aux_R_wheel_attachment", false),

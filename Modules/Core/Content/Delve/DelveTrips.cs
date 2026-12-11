@@ -54,7 +54,10 @@ public sealed partial class DelveModule
             currentState.Rail = inPlaceRail;
             if (currentState.DestinationLight != 0)
             {
-                await RemoveSceneObject(modPlayer, currentState.DestinationLight);
+                uint oldLight = currentState.DestinationLight;
+                lock (currentState.LightLock) currentState.TrailLights.Remove(oldLight);
+                ClearLightSourceAuras(player, oldLight);
+                await RemoveSceneObject(modPlayer, oldLight);
                 currentState.DestinationLight = 0;
             }
             if (currentState.CompletionEffect != 0)
@@ -192,6 +195,7 @@ public sealed partial class DelveModule
                 InstanceEntities.ObjectTypeHash(DelveTrailLightObject.MetadataPath),
                 new DelveTrailLightObject(at.X, at.Y, previousLamp).Blob()), $"Delve trail lamp {lamp} at {at}, link {previousLamp}", valid);
             await global::Game.SendWorldRecord(player, lamp, InstanceProtocol.EnterWakeZone(lamp), null, valid);
+            RegisterTrailLight(player, state, lamp, at);
             state.Trail.Add(lamp); previousLamp = lamp; lastLampAt = along;
         }
         try
@@ -223,6 +227,10 @@ public sealed partial class DelveModule
                 if (moving != advance)
                 {
                     moving = advance;
+                    if (!advance)
+                        await global::Game.SendWorldRecord(player, state.Crawler,
+                            InstanceProtocol.StopMovement(state.Crawler, stop: true, InstanceProtocol.WorldOrderKey(state.Crawler), 0x2000),
+                            "0x01bb Delve Crawler paused", valid);
                     await global::Game.SendWorldRecord(player, state.Crawler, InstanceProtocol.AnimationUpdate(state.Crawler, 0, advance ? 1u : 0u, 1), null, valid);
                 }
                 if (!advance) continue;
@@ -304,6 +312,9 @@ public sealed partial class DelveModule
                     if (lastLampAt < trip.Length - .001) await PlaceLamp(trip.Length);
                     await spawnWork;
                     await SpawnEncounters(spawnQueue);
+                    await global::Game.SendWorldRecord(player, state.Crawler,
+                        InstanceProtocol.StopMovement(state.Crawler, stop: true, InstanceProtocol.WorldOrderKey(state.Crawler), 0x2000),
+                        "0x01bb Delve Crawler arrived", valid);
                     await global::Game.SendWorldRecord(player, state.Crawler, InstanceProtocol.AnimationUpdate(state.Crawler, 0, 0, 1), "Delve Crawler arrived", valid);
                     Console.WriteLine($"[gateway] {player.Connection.Remote} Delve trip finished at {target}, sulphite {trip.Charged}/{trip.Cost}");
                     await BlockCrawler(module, modPlayer, state, target.X, target.Y, heading);

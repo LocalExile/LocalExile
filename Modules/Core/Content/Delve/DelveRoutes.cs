@@ -180,9 +180,12 @@ public sealed partial class DelveModule
                 if (!player.Closed && !player.LeavingArea)
                     foreach (uint id in monsters) await RemoveSceneObject(modPlayer, id);
             }
-            if (!PlayerOf(modPlayer).Closed && !PlayerOf(modPlayer).LeavingArea)
+            var abortPlayer = PlayerOf(modPlayer);
+            ClearAllTrailLights(abortPlayer, state);
+            if (!abortPlayer.Closed && !abortPlayer.LeavingArea)
                 foreach (uint id in state.Trail) await RemoveSceneObject(modPlayer, id);
             state.Trail.Clear();
+            ResetDarknessState(abortPlayer, state, clearBuffs: !abortPlayer.Closed && !abortPlayer.LeavingArea);
         }
         var leavingPlayer = PlayerOf(modPlayer);
         if (!leavingPlayer.Closed && !leavingPlayer.LeavingArea && leavingPlayer.Connection.PlayerSent)
@@ -202,11 +205,17 @@ public sealed partial class DelveModule
         var player = PlayerOf(modPlayer);
         if ((state.Rail ??= DelveRailRoute.Load(modPlayer.AreaId, player.Seed)) is not { } rail) return;
         if (state.Trail.Contains(state.DestinationLight)) state.DestinationLight = 0;
+        ClearAllTrailLights(player, state);
         foreach (uint id in state.Trail) await RemoveSceneObject(modPlayer, id);
         state.Trail.Clear();
         uint[] flareIds;
         lock (state.ActiveFlares) { flareIds = [.. state.ActiveFlares]; state.ActiveFlares.Clear(); }
-        foreach (uint id in flareIds) await RemoveSceneObject(modPlayer, id);
+        foreach (uint id in flareIds)
+        {
+            UnregisterFlareLight(player, state, id);
+            await RemoveSceneObject(modPlayer, id);
+        }
+        ResetDarknessState(player, state, clearBuffs: true);
         await CreditRemainingAzuriteShards(modPlayer, state, notifyClient: true);
         bool completed = !forceStart && (state.Journey?.Completed == true || player.Instance.HasState(DestinationFlag(modPlayer)));
         var start = completed ? rail.Points[^1] : rail.Points[0];

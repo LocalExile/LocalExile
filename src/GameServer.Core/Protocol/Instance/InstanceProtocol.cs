@@ -600,7 +600,14 @@ public static class InstanceProtocol
     public static byte[] MonstersRemaining(int remaining) =>
         new LoginWriter().U16(MonstersRemainingId).U8((byte)Math.Min(Math.Max(remaining, 0), byte.MaxValue)).ToArray();
 
-    public const ushort TeleportId = 0x1b7, MoveToId = 0x1ba, EnterWakeZoneId = 0x1a9, LeaveWakeZoneId = 0x1aa;
+    public const ushort TeleportId = 0x1b7, MoveToId = 0x1ba, StopMovementId = 0x1bb, EnterWakeZoneId = 0x1a9, LeaveWakeZoneId = 0x1aa;
+
+    /// <summary>S→C 0x1bb (world group, class 0x1435e8218, read 0x141fe6e00 → Positioned 0x141e38590; 13 bytes):
+    /// immediately halts a moving object's interpolated velocity and clears its move target. Retail: 22 in the 3.30
+    /// capture (opcode 0x01c8, e.g. <c>01c8 00002506 00002506 2000 01</c> on Delve actors).</summary>
+    public static byte[] StopMovement(uint objectId, bool stop = true, uint orderKey = 0, ushort checkpoint = 0) =>
+        new LoginWriter().U16(StopMovementId).U32(objectId).U32(orderKey).U16(checkpoint)
+            .U8(stop ? (byte)1 : (byte)0).ToArray();
 
     /// <summary>
     /// S→C 0x1a9 (world group, class 0x1435e8238, header only): the object entered the wake zone. The world handler sets
