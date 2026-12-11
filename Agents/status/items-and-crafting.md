@@ -246,8 +246,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Three catalysts of one type vendor for "A random Catalyst", drawn on accept from the other ordinary catalysts
   (never Sinistral or Dextral; live 2026-12-09).
   Docs: [13](../docs/protocol/13-items.md), [24](../docs/protocol/24-vendor-recipes.md).
-- **Fracturing Orb** (verified live). Fractured drops from monster mods and Expedition runic monsters (one random
-  explicit; not checked live). Docs: [13](../docs/protocol/13-items.md), "Fracturing Orb",
+- **Fracturing Orb** (verified live). Fractured drops (one random explicit) from monster mods and from Expedition
+  runic monsters and chests (verified live 2026-12-11; the monster mod with a dev-added Empowered Elements, which no
+  3.29 content grants). Docs: [13](../docs/protocol/13-items.md), "Fracturing Orb",
   [the game rules](../docs/re/fracturing-mirror-mechanics.md).
 - Mirror of Kalandra copies non-unique equipment, flasks and T1–16 maps, from non-public stash tabs and onto stash
   tabs too. The copy keeps socket colours and links; gems stay in the original. Docs: [13](../docs/protocol/13-items.md).
