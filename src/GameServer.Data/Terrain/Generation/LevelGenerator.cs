@@ -257,8 +257,9 @@ public static class LevelGenerator
         if (deepwater is not null) notes.Add($"Deepwater grid {deepwater.Size}x{deepwater.Size}: " + string.Join(", ", deepwater.Cells.Select(c => $"{c.Room}/{c.Orientation}")));
         var incursionPast = incursionEntries.Count > 0
             ? new IncursionPastGeneration(files, incursionEntries, hash => area.IncursionPastArm?.Invoke(hash)) : null;
-        var secondaries = SubAreas(files, area, topology.Graph, hideout, topologyVariant, pool, rng, notes, delveTerrain is not null, deepwater is not null, pluginSubAreas, incursionPast);
         var delve = delveTerrain is null ? null : new DelveGeneration(files, delveTerrain);
+        var secondaries = SubAreas(files, area, topology.Graph, hideout, topologyVariant, pool, rng, notes, delve, deepwater is not null, pluginSubAreas, incursionPast);
+        if (delve is not null) delve.FirstCellRecord = 1 + secondaries.Count;
         var labyrinth = area.IsLabyrinth ? new LabyrinthPass(files.Raw, area.Id, area.IsLabyrinthBoss, labyrinthNode) : null;
         // A tile graph with sub-areas goes through the subgraph records too (0x142050560), as their primary.
         bool dgr = topology.Graph.EndsWith(".dgr", StringComparison.OrdinalIgnoreCase) || secondaries.Count != 0;
@@ -308,13 +309,13 @@ public static class LevelGenerator
     /// mask. The node filter <c>0x14203cce0</c> (league= nodes) is left to <see cref="TileGraphGenerator.Prepare"/>,
     /// which stops on them.</summary>
     static List<SubArea> SubAreas(TerrainCache files, AreaInfo area, string graphPath, bool hideout, int variant,
-        ExtraRoomPool pool, LevelRandom rng, List<string> notes, bool delve = false, bool deepwater = false,
+        ExtraRoomPool pool, LevelRandom rng, List<string> notes, DelveGeneration? delve = null, bool deepwater = false,
         IReadOnlyList<ExtraTerrainFeatures.PluginSubArea>? pluginSubAreas = null,
         IncursionPastGeneration? incursionPast = null)
     {
         var graph = TileGraph.Parse(files.Text(graphPath) ?? throw new FileNotFoundException(graphPath));
         var ids = new List<(string Id, string? Tag)>();
-        if (delve && area.Id == "Delve_Main") ids.Add(("Delve_Hub", null));
+        var delveSubs = delve is not null && area.Id == "Delve_Main" ? delve.SubAreas() : null;
         // DeepwaterPlugin's +0x20 (0x141f32870 → 0x14204d8e0): the boat, before the graph's own sub-areas.
         if (deepwater) ids.Add((DeepwaterGeneration.Hub, null));
         foreach (var n in graph.Nodes)
@@ -355,6 +356,10 @@ public static class LevelGenerator
         foreach (var sub in pluginSubAreas ?? [])
             Add($"{sub.FeatureName}'s world area #{sub.WorldArea}", area.SubAreaRow?.Invoke(sub.WorldArea),
                 feature: sub.FeatureName, featureWorldArea: sub.WorldArea);
+        if (delveSubs is not null)
+            foreach (var sub in delveSubs)
+                if (sub.AreaId is { } areaId) Add(areaId, area.SubArea?.Invoke(areaId));
+                else Add($"Delve sub-area #{sub.WorldAreaRow}", area.SubAreaRow?.Invoke(sub.WorldAreaRow), subAreaWorldArea: sub.WorldAreaRow);
         foreach (var (id, tag) in ids)
             Add(id, area.SubArea?.Invoke(id), subAreaTag: tag, subAreaWorldArea: tag is null ? -1 : area.SubAreaWorldAreaRow?.Invoke(id) ?? -1);
         // 0x14204dd90, then: each row in the extra room pool that names a world area (+0x51) adds it the same way
@@ -468,7 +473,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         // a group of the first record's FileGroups (master +0x268): its masters that no record uses yet (0x1420572d0),
         // Next(count) picks one (MapWorldsShapersRealm's "BossArenas" and "Gauntlets", 2026-10-27).
         string masterPath = parent < 0 && Master is not null ? Master : TerrainText.Resolve(graphPath, graph.MasterFile);
-        masterPath = Delve?.Master(graphPath, masterPath) ?? masterPath;
+        masterPath = Delve?.Master(graphPath, records?.Count ?? 0, masterPath) ?? masterPath;
         if (parent >= 0 && records is { Count: > 0 } && !graph.MasterFile.EndsWith(".tsi", StringComparison.OrdinalIgnoreCase)
             && records[0].Master.TryGetValue("FileGroups", out var fgp)
             && FileGroups(TerrainText.Resolve(records[0].MasterPath, fgp)).GetValueOrDefault(graph.MasterFile) is { } group)
@@ -603,8 +608,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
             }
             else
             {
-                var t = i == 0 ? this : new DungeonTiler(files, rng, notes, pool) { Hideout = Hideout, Labyrinth = Labyrinth, Delve = Delve, Deepwater = Deepwater, IncursionPast = IncursionPast, Town = Town, _records = records, _areaMaster = _areaMaster,
-                    _fixHeights = Delve is not null && r.Path == DelveGeneration.CellGraph ? new(false) : _fixHeights };
+                var t = i == 0 ? this : new DungeonTiler(files, rng, notes, pool) { Hideout = Hideout, Labyrinth = Labyrinth, Delve = Delve, Deepwater = Deepwater, IncursionPast = IncursionPast, Town = Town, _records = records, _areaMaster = _areaMaster, _fixHeights = _fixHeights };
                 t.Tilise(r, grid, records, i);
                 store = t._store;
                 roomsOf.Add(t._placed);
@@ -614,7 +618,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
             PostUniqueTiles.Run(rng, grid, vx, vy, vw, vh, store, notes);
         }
         LevelGenerator.HeightStage?.Invoke("outer<", grid);
-        Delve?.Join(grid, rng);
+        Delve?.Join(grid, rng, records.Select(r => new DelveGeneration.CellRecord(r.X, r.Y, r.W, r.H, r.MasterPath, r.Master)).ToList());
         Deepwater?.Join(grid, rng, records.Select(r => new DeepwaterGeneration.CellRecord(r.X, r.Y, r.W, r.H, r.MasterPath, r.Master)).ToList());
         for (int i = records.Count - 1; i >= 0; i--) outers[i]();
         LevelGenerator.HeightStage?.Invoke("outer>", grid);
@@ -800,7 +804,6 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
     void Outer(Subgraph r)
     {
         _view = (r.X + r.Margins.Left, r.Y + r.Margins.Top, r.X + r.W - r.Margins.Right, r.Y + r.H - r.Margins.Bottom);
-        if (Delve is not null && r.Path == DelveGeneration.CellGraph) _fixHeights.Value = false;
         OuterGround(r.Master, r.MasterPath);
         if (r.Margins == (0, 0, 0, 0)) return;
         new OuterBuffer(files, rng, new OuterBuffer.View(_grid, r.X, r.Y, r.W, r.H), _view.X0 - r.X, _view.Y0 - r.Y,
@@ -833,7 +836,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         bool share = true, int record = -1)
     {
         var graph = TileGraph.Parse(files.Text(graphPath) ?? throw new FileNotFoundException(graphPath));
-        Delve?.Prepare(graph, graphPath, record, rng);
+        Delve?.Prepare(graph, graphPath, record, rng, () => RoomSetOf(master, masterPath));
         Deepwater?.Prepare(graph, record, rng);
         IncursionPast?.Prepare(graph, record);
         // A Sanctum floor's .dgr is one node tagged "land"; the client rebuilds the first graph (0x141f65080): 6 × 4
@@ -1633,7 +1636,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
     /// the tile's grid where it fits takes the tile at orientation 0 (<c>0x142024d40</c>: the footprint's vertices take
     /// the plain height, master +0x153 taken as 0, and flag 2), no draw, and null comes back; else the grid's start
     /// (0, or 1 for a grid of 3 one entry out).</summary>
-    internal static int? OuterGroundStart(TileGrid grid, TileDef tile, (int X0, int Y0, int X1, int Y1) view, bool fixHeights)
+    internal static int? OuterGroundStart(TileGrid grid, TileDef tile, (int X0, int Y0, int X1, int Y1) view, bool fixHeights, int plainHeight = 0)
     {
         var (x0, y0, x1, y1) = view;
         int a = OuterAlign(tile, view), tw = tile.Width, th = tile.Height, vw = x1 - x0, vh = y1 - y0;
@@ -1649,10 +1652,10 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
                         for (int u = 0; u <= tw; u++)
                         {
                             ref var c = ref grid.Corner(x + u, y + v);
-                            c.Height = 0;
+                            c.Height = (sbyte)plainHeight;
                             c.Flags |= 2;
                         }
-                    grid.Place(tile, 0, x, y, 0);
+                    grid.Place(tile, 0, x, y, (short)plainHeight);
                 }
         return null;
     }
@@ -1675,7 +1678,12 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         // The view is the subgraph's rectangle (0x142001f10): the layout inside the outer buffer, which 0x1420267f0 fills.
         var (x0, y0, x1, y1) = _view;
         var tile = OuterTile(files, _fills, ground);
-        if (OuterGroundStart(_grid, tile, _view, fixHeights: _fixHeights.Value && (ground.Flags & 1) == 0) is not { } a) return;
+        // 0x1420243d0 lines 178-190: OuterFillHeightOverride (master +0x161 / +0x153) disables height fixing and lays
+        // empty outer entries at the override height instead.
+        int overrideHeight = 0;
+        bool hasHeightOverride = master.TryGetValue("OuterFillHeightOverride", out var heightOverrideText)
+            && int.TryParse(heightOverrideText, out overrideHeight);
+        if (OuterGroundStart(_grid, tile, _view, fixHeights: _fixHeights.Value && (ground.Flags & 1) == 0 && !hasHeightOverride, overrideHeight) is not { } a) return;
         int tw = tile.Width, th = tile.Height, vw = x1 - x0, vh = y1 - y0;
         bool Fits(int x, int y) => OuterFits(_grid, tile, _view, a, x, y);
         // 0x142025180: the written heights at the four corners of the tile covering the entry (1 × 1 when empty).
