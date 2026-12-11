@@ -594,14 +594,12 @@ public sealed class BreachEncounter
         }
     }
 
-    /// <summary>Honors Atlas Breach monster drop quantity/rarity/unique chance on Breach wave monsters.</summary>
+    /// <summary>Applies Atlas Breach loot modifiers to Breach wave monsters.</summary>
     public void OnDrops(DropRoll drop)
     {
         if (drop.Player.Instance is not { } instance || Of(instance) is not { } encounter) return;
         if (!encounter.AllMonsterIds.Contains(drop.Monster.ObjectId)) return;
         var atlas = AtlasOf(drop.Player, encounter);
-        if (atlas.MonsterQuantityPct != 0)
-            drop.Quantity *= Math.Max(0.25, 1.0 + atlas.MonsterQuantityPct / 100.0);
         if (atlas.BrequelMonsterRarityPct != 0)
             drop.Rarity *= Math.Max(0.25, 1.0 + atlas.BrequelMonsterRarityPct / 100.0);
         if (atlas.MonsterUniqueItemDropChancePct != 0)
@@ -1095,7 +1093,8 @@ public sealed class BreachEncounter
         if (age < 0 || age >= WaveSeconds) return;
         double cascade = atlas.ResonantCascadeFactor(breach.OpenedOrder);
         // The curve counts members, so 25% fewer packs is 25% fewer members due (3.29.0, WaveFactor329).
-        int due = (int)Math.Floor(ExpectedWaveMembers(age) * cascade * WaveFactor329);
+        double packSize = Math.Max(0, 1 + atlas.MonsterQuantityPct / 100.0);
+        int due = (int)Math.Min(int.MaxValue, Math.Floor(ExpectedWaveMembers(age) * cascade * WaveFactor329 * packSize));
         if (breach.Spawned >= due) return;
         var layout = runner.Layout;
         if (!encounter.Reach.TryGetValue(breach.Index, out var reach) && layout.Walkable is { } walkable)
@@ -1121,7 +1120,7 @@ public sealed class BreachEncounter
                     (int X, int Y) at = ((int)Math.Round(breach.X + radius * Math.Cos(angle)), (int)Math.Round(breach.Y + radius * Math.Sin(angle)));
                     if (Open(at.X, at.Y)) { centre = at; break; }
                 }
-                double packFactor = (MapModsOf(runner)?.PackSizeFactor ?? 1.0) * cascade;
+                double packFactor = (MapModsOf(runner)?.PackSizeFactor ?? 1.0) * cascade * packSize;
                 var spawns = AreaPopulation.AtPacks([(pack, centre.X, centre.Y, rarity)], Open,
                     v => Monsters.Find(v.ToString()) is { Supported: true }, rng.Next(), packFactor);
                 breach.Spawned += Math.Max(1, spawns.Count);

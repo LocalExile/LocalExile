@@ -4,6 +4,7 @@ using System.Text.Json;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
+using GameServer.Core.World;
 
 public static partial class Game
 {
@@ -670,6 +671,29 @@ public static partial class Game
         if (definition.Family is "AnimatedWeapon" or "VaalAnimatedWeapon")
             seconds *= Math.Max(0, 100d + GolemStat(playerStats, Stat.JorrhastsBlacksteelAnimateWeaponDurationPlusPctFinal)) / 100d;
         return seconds;
+    }
+
+    static void RefreshRagingSpiritDurationOnHit(Player player, GolemState.Golem minion, SpawnedMonster target,
+        IReadOnlyDictionary<uint, int> ownerStats, double now, Random random)
+    {
+        if (target.Rarity is not (MonsterRarity.Rare or MonsterRarity.Unique)
+            || !player.Summons.Definitions.TryGetValue(minion.Id, out var definition)
+            || definition.Family != "RagingSpirit"
+            || !player.Summons.Until.TryGetValue(minion.Id, out double previousExpiry)
+            || !double.IsFinite(previousExpiry) || previousExpiry <= now
+            || !RandomRolls.Chance(GolemStat(ownerStats, Stat.RagingSpiritsRefreshDurationOnHitVsRareOrUniquePctChance), 100, random))
+            return;
+
+        var gem = SupportedSkill(player, minion.Source) with { Stats = minion.Own };
+        double expiry = now + SummonDuration(player, definition, gem);
+        if (expiry <= previousExpiry) return;
+        player.Summons.Until[minion.Id] = expiry;
+        foreach (var living in player.Minions.All)
+        {
+            if (living.Id != minion.Id || !ReferenceEquals(living.Monster, minion.Monster)) continue;
+            living.Until = expiry;
+            break;
+        }
     }
 
     static bool SummonNeedsCorpse(SummonCatalog.Definition definition, IReadOnlyDictionary<uint, int> playerStats) =>

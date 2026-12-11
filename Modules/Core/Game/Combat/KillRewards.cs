@@ -232,7 +232,7 @@ public static partial class Game
         var lootStats = PlayerStatValues(player);
         var league = LeagueFor(player);
         var balance = league.Rules;
-        var modded = GameEvents.RunDrops(player, ModMonster(m, at));
+        var modded = GameEvents.RunDrops(player, ModMonster(m, at), m.Mods.AffixCount);
         int areaLevel = LabyrinthDay.AreaLevel(player.Layout.Id, player.Seed) is > 0 and var al ? al : m.Level;
         var loot = LootModifiersOf(player, m, areaLevel, at);
         int iir = loot.MonsterIncreasedRarityPct;
@@ -303,7 +303,7 @@ public static partial class Game
             double dropPenalty = loot.CurrencyAndCardPenalty;
             var killContext = DropContext.MonsterKill(m.Rarity, isBoss, m.Variety?.Id,
                 areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
-            var catMults = CategoryMultipliersFor(m, mapMods, loot);
+            var catMults = CategoryMultipliersFor(mapMods, loot);
             // Party bonus multiplies regular monster drops (Currency +100%/player, armour/jewellery/gems +23%/player, Uniques +50%/player in total; cards stay solo) — NEVER Map drops.
             drops.AddRange(DropsFor(player).Roll(
                 m.Level, m.Rarity, rng, iir,
@@ -317,9 +317,14 @@ public static partial class Game
                     + (mapMods?.Get(Stat.DisplayMapFinalBossDropsHigherLevelGear) is > 0 and var higher && IsMapBoss(player, m) ? higher : 0),
                 secondaryCardArea: map?.Area.SecondaryDivinationCardArea, categoryMultipliers: catMults,
                 areaCardPack: m.DropsAreaCard));
-            if (!noMaps && RollMapDropForKill(player, m.Level, m.Rarity, mapTier, rng, (modded?.MapRelated ?? 1) * synthesised.Maps) is { } mapDrop)
+            // A preview must account for the current bank without depositing or spending the map's equity.
+            var equity = player.Instance is not { } lootInstance ? null
+                : award ? LootStateOf(lootInstance).Equity
+                : LootStateIfAny(lootInstance)?.Equity.Copy() ?? new MapDropEquity();
+            if (!noMaps && RollMapDropForKill(player, m.Level, m.Rarity, mapTier, rng,
+                (modded?.MapRelated ?? 1) * synthesised.Maps, equity) is { } mapDrop)
             {
-                if (mapDrop.Type.Id == "Metadata/Items/Maps/MapKeyNightmareBoss" && player.Instance is not null)
+                if (award && mapDrop.Type.Id == "Metadata/Items/Maps/MapKeyNightmareBoss" && player.Instance is not null)
                     Interlocked.Increment(ref LootStateOf(player.Instance).NightmareMapsDropped);
                 drops.Add(mapDrop);
                 if (mapDrop.Type.Class != ItemDrops.GoldClass && mapMods is not null && mapMods.Get(Stat.MapDroppedMapsAreDuplicatedChancePermillage) is int dupPerm and > 0
@@ -354,7 +359,7 @@ public static partial class Game
             // The Atlas "map boss drops ..." stats belong to the map's own boss, not to every unique in the map (rogue
             // exiles, league uniques).
             if (m.Rarity == MonsterRarity.Unique && mapTier > 0 && MapEssences.IsMapBoss(player, m.Variety))
-                drops.AddRange(AtlasBossExtraDrops(player, m.Level, mapTier, cardArea, rng, modded?.Weights));
+                drops.AddRange(AtlasBossExtraDrops(player, m.Level, mapTier, cardArea, rng, modded?.Weights, equity));
             // A map's own boss and Synthesised drops: only in a map, so other kills build no iterator for them.
             if (mapMods is not null)
             {

@@ -263,11 +263,11 @@ public static partial class Game
                     + context.RepeatDelay;
         }
 
-        bool isFinalSpellRepeat = state.Spell && context.Repeat > 0 && context.Repeat == SpellRepeats(player, skillId, gem.Effect);
+        state.FinalSpellRepeat = state.Spell && context.Repeat > 0 && context.Repeat == SpellRepeats(player, skillId, gem.Effect);
         state.AreaStats = state.SkillStats;
         int RepeatAreaStat(uint key) => key == global::Stat.FinalRepeatOfSpellsAreaOfEffectPlusPct
             ? ActorScale.Saturate((long)state.SkillStat(key) + PlayerStat(player, key)) : state.SkillStat(key);
-        int repeatArea = state.Spell ? RepeatSpellAreaIncrease(RepeatAreaStat, context.Repeat, isFinalSpellRepeat) : 0;
+        int repeatArea = state.Spell ? RepeatSpellAreaIncrease(RepeatAreaStat, context.Repeat, state.FinalSpellRepeat) : 0;
         if (repeatArea != 0)
             state.AreaStats = new Dictionary<uint, int>(state.SkillStats)
             { [SkillArea.BaseIncreased] = ActorScale.Saturate((long)state.SkillStats.GetValueOrDefault(SkillArea.BaseIncreased) + repeatArea) };

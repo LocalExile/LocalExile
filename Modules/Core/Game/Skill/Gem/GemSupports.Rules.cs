@@ -170,9 +170,8 @@ public static partial class Game
         int group = GemSupports.LinkGroup(host, selected.Place.Socket);
         int Quality(int socket, Item gem)
         {
-            int colour = ItemsFor(player).ByHash(gem.TypeHash) is { } b ? ItemsFor(player).Gem(b)?.Colour ?? 0 : 0;
             return gem.Quality + LocalBonus(socket, gem).Quality
-                + (colour is >= 1 and <= 3 && (int)host.Sockets[socket].Colour == colour ? 10 : 0);
+                + SocketedGemBonuses.ColourQuality(host.Sockets[socket].Colour, gem, ItemsFor(player), local);
         }
         var candidates = new List<GemSupports.Candidate>();
         foreach (var p in places.Where(p => p.ItemId == selected.Place.ItemId
@@ -393,9 +392,8 @@ public static partial class Game
             SocketedGemBonuses.For(host, socket, gem, ItemsFor(player), SkillsFor(player), local, player.Pools.Level);
         int Quality(int socket, Item gem)
         {
-            int colour = ItemsFor(player).ByHash(gem.TypeHash) is { } type ? ItemsFor(player).Gem(type)?.Colour ?? 0 : 0;
             return gem.Quality + LocalBonus(socket, gem).Quality
-                + (colour is >= 1 and <= 3 && (int)host.Sockets[socket].Colour == colour ? 10 : 0);
+                + SocketedGemBonuses.ColourQuality(host.Sockets[socket].Colour, gem, ItemsFor(player), local);
         }
         var candidates = new List<GemSupports.Candidate>();
         AddBodyArmourAscendancySupports(player, host, candidates);

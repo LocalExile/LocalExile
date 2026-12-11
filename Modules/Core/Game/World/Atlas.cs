@@ -376,13 +376,17 @@ public static partial class Game
     /// populated so Atlas passives are never double-counted on top of composed map area stats.</summary>
     public static Dictionary<uint, int> AreaLeagueStats(Player player)
     {
-        if (MapRunOf(player) is not null && player.Instance?.KeptAreaStats is { Count: > 0 } kept)
-            return new Dictionary<uint, int>(kept);
-        Dictionary<uint, int> stats = [];
-        if (MapModsOf(player) is { } mods)
-            foreach (var (name, value) in mods.Stats) stats[name] = stats.GetValueOrDefault(name) + value;
-        if (MapRunOf(player) is not { Atlas: false } && MapDevices.IsRandomLeagueMapArea(player.Layout.Hash))
-            foreach (var (name, value) in AtlasStats(player)) stats[name] = stats.GetValueOrDefault(name) + value;
+        bool randomMap = MapDevices.IsRandomLeagueMapArea(player.Layout.Hash);
+        if (MapRunOf(player) is not { } map)
+            return randomMap ? AtlasStats(player) : [];
+        if (player.Instance?.KeptAreaStats is { } kept)
+            return new(kept);
+        var stats = new Dictionary<uint, int>(map.Mods.Stats);
+        if (map.Atlas && randomMap)
+        {
+            var (atlas, _, _, _) = LoadMapAtlas(player.Character.League, map.Owner, map.Mods, player.Seed);
+            foreach (var (name, value) in atlas) stats[name] = stats.GetValueOrDefault(name) + value;
+        }
         return stats;
     }
 }

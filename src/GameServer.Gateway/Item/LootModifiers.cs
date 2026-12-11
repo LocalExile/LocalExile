@@ -25,6 +25,8 @@ public sealed class MapDropEquity
     double _banked;
     readonly Lock _gate = new();
 
+    public MapDropEquity Copy() => new() { _banked = Banked };
+
     public static double ValueOfTier(int tier) => Math.Pow(3.0, Math.Clamp(tier, 1, 16) - 1);
 
     public double Banked
