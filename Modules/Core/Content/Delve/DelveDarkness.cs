@@ -110,6 +110,24 @@ public sealed partial class DelveModule
         state.DarkImmuneMonsters.Clear();
     }
 
+    sealed class DarknessCleanup(Action run) : IDisposable
+    {
+        public void Dispose() => run();
+    }
+
+    void ClearAllDarkImmuneMonsters()
+    {
+        foreach (var (modPlayer, state) in _states)
+        {
+            var player = PlayerOf(modPlayer);
+            if (player.Area is null) continue;
+            foreach (uint mid in state.DarkImmuneMonsters)
+                if (player.Area.Monsters.TryGetValue(mid, out var m) && !m.Dead) m.DamageImmune = false;
+            state.DarkImmuneMonsters.Clear();
+            state.LitMonsters.Clear();
+        }
+    }
+
     async Task StepDarkness(IModuleContext module, Player player, double seconds)
     {
         if (player.Layout.Id != MineId || !player.Connection.PlayerSent || player.Closed || player.LeavingArea
@@ -190,15 +208,16 @@ public sealed partial class DelveModule
                         {
                             uint nextLife = player.PlayerLife > (uint)toLife ? player.PlayerLife - (uint)toLife : 0u;
                             player.PlayerLife = nextLife;
-                            await global::Game.SendWorldRecord(player, player.Id,
-                                InstanceProtocol.LifeUpdate(player.Id, nextLife, player.PlayerReservedLife),
-                                $"Delve darkness degen ({state.DarknessStacks} stacks)");
+                            player.Frames.Area?.Life.Changed(player);
                             if (nextLife == 0)
                             {
                                 player.Area.Buffs.Clear(player.Id, DelveDegenBuff, 0);
                                 state.DarknessStacks = 0;
                                 state.DarknessClock = 0;
                                 state.DarknessCarry = 0;
+                                await global::Game.SendWorldRecord(player, player.Id,
+                                    InstanceProtocol.LifeUpdate(player.Id, 0, player.PlayerReservedLife),
+                                    "Delve darkness death");
                                 await PlayerDied(player, "succumbed to the Delve darkness");
                             }
                         }

@@ -261,6 +261,7 @@ public sealed partial class DelveModule : IModule
         LoadData();
         DelveRailRoute.Warmup();
         module.Lifetime.Own(DelveRailRoute.ForgetOnUnload());
+        module.Lifetime.Own(new DarknessCleanup(ClearAllDarkImmuneMonsters));
         RegisterSulphite(module);
         RegisterTrips(module);
         GameEvents.NpcUsesLeagueFlags.Add(module.Manifest.Id, (_, npc) =>

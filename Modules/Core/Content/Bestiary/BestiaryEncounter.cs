@@ -308,7 +308,7 @@ public sealed partial class BestiaryEncounter
     /// gated by <c>EinharMission-Received/Complete/Failed</c>), or clears it with an empty batch on exit.</summary>
     static async Task SyncTracker(Player player, BestiaryRun? run)
     {
-        if (BestiaryTables.EinharNpcRow == 0) return;
+        if (player.Closed || !player.Connection.PlayerSent || BestiaryTables.EinharNpcRow == 0) return;
         if (run is null)
         {
             await Send(player, InstanceTimers.NonQuestTrackerRecord(BestiaryTables.EinharNpcRow,
