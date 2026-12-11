@@ -400,6 +400,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.Kill.Add(id, global::Game.MapRestlessDead);
         GameEvents.MonsterHitTaken.Add(id, global::Game.MapRandomCurseOnHit);
         GameEvents.Kill.Add(id, global::Game.MapSynthesisKill);
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::SareshPhase.Area, global::SareshPhase.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::VaalOversoul.Area, global::VaalOversoul.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DepravedTrinity.Area, global::DepravedTrinity.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::Arakaali.Area, global::Arakaali.Tick));

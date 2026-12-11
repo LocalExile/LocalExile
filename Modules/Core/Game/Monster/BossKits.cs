@@ -184,6 +184,7 @@ public static class BossKits
     public static bool IsUsable(SkillCatalog catalog, MonsterCatalog.Variety variety, int effect, bool forSummon = false,
         bool auraAttacks = false)
     {
+        if (SareshPhase.Continuation(variety, effect)) return true;
         if (SolarisLunaris.IsBody(variety) && effect is 6739 or 6740) return false;
         bool hydraTeleport = variety.Row == 5176 && effect == MonsterSkills.HydraTeleportShot;
         if (effect < 0 || effect == GlaceIceNovaEffect || catalog.CastsOnDeath(effect) || IsDamageTakenTrigger(catalog, effect)
@@ -279,7 +280,7 @@ public static class BossKits
         // the actor's default attack, so a build whose Skills1 starts with a hex or buff must not leave a Use skill there.
         int primary = -1;
         for (int i = 0; i < kit.Count; i++)
-            if (kit[i].Attack.Use is null && kit[i].TriggerThreshold == 0)
+            if (!kit[i].ContinuationOnly && kit[i].Attack.Use is null && kit[i].TriggerThreshold == 0)
             {
                 if (kit[i].CooldownSeconds <= 0) { primary = i; break; }
                 if (primary < 0) primary = i;
@@ -460,7 +461,8 @@ public static class BossKits
         {
             // The first entry stays a monster's own attack whatever it is; the other entries must be something.
             bool kept = kit.Count == 0 && keepFirst;
-            if (!kept && boundChildren is not null && boundChildren.Contains(effect) && !MonsterSkills.IsFleshrendRaise(effect)) continue;
+            bool saresh = SareshPhase.Continuation(variety, effect);
+            if (!kept && !saresh && boundChildren is not null && boundChildren.Contains(effect) && !MonsterSkills.IsFleshrendRaise(effect)) continue;
             int effectLevel = catalog.MaxLevelAt(effect, level);
             double cooldown = catalog.CooldownMs(effect, effectLevel) / 1000d;
             bool isBarrage = BossMoves.IsBarrage(catalog, effect);
@@ -522,6 +524,12 @@ public static class BossKits
             {
                 var markStats = GolemData.Skill(catalog, effect, level).Stats;
                 resolvedUse = new MonsterSkillUse(MonsterSkillShape.Curse, 0, 10.0, markStats);
+            }
+            if (SareshPhase.Continuation(variety, effect))
+            {
+                var continuation = AttackFor(player, variety, level, effect, id) with { Effect = effect };
+                kit.Add(new(effect, continuation, 0) { ContinuationOnly = true });
+                continue;
             }
             if (resolvedUse is { } use)
             {
@@ -1673,6 +1681,7 @@ public static class BossKits
         for (int i = 0; i < count; i++)
         {
             var entry = kit[i];
+            if (entry.ContinuationOnly) continue;
             var atk = entry.Attack;
             // Cheap geometric & cooldown filters first before touching usability/corpse/summon queries.
             if (atk.Range < distance) continue;
@@ -1808,7 +1817,7 @@ public static class BossKits
         for (int i = 0; i < kit.Count; i++)
         {
             var entry = kit[i];
-            if (entry.TriggerThreshold != 0 || (isArakaali && !Arakaali.Allowed(monster, entry.Effect))) continue;
+            if (entry.ContinuationOnly || entry.TriggerThreshold != 0 || (isArakaali && !Arakaali.Allowed(monster, entry.Effect))) continue;
             var atk = entry.Attack;
             bool ok = IsSkillUsable(player, monsterId, monster, atk, now, usable, cachedAreaLists);
             bool noCooldown = entry.CooldownSeconds <= 0;
