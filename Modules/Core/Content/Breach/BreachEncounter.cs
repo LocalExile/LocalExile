@@ -260,17 +260,26 @@ public sealed class BreachEncounter
     readonly ConcurrentDictionary<(string Area, byte Level), AreaInfo?> areaInfos = new();
     readonly JsonSerializerOptions serialization = new() { TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
     static readonly ConditionalWeakTable<MonsterCatalog.Variety, MonsterCatalog.Variety> Transitioned = new();
+    volatile bool unloaded;
 
     public void Clear()
     {
         // Held and falling loot is not saved: put what is left on the instance's ground (where the walk was going, else
         // the hand) so an unload never deletes it; players in the map see it when they next enter.
+        // A tick suspended in a send may resume after this: Fallen = Count stops its walk, and the walk only grows
+        // Falling under the HeldLoot lock, so the snapshot taken under it is whole and nothing lands twice.
+        unloaded = true;
         foreach (var (instance, encounter) in encounters)
             foreach (var breach in encounter.Breaches)
             {
-                List<ItemDrops.Drop> left = breach.Falling is { } f ? f.Skip(breach.Fallen).ToList() : [];
-                lock (breach.HeldLoot) { left.AddRange(ItemDrops.Stacked(breach.HeldLoot)); breach.HeldLoot.Clear(); }
-                breach.Falling = null;
+                List<ItemDrops.Drop> left;
+                lock (breach.HeldLoot)
+                {
+                    left = breach.Falling is { } f ? f.Skip(breach.Fallen).ToList() : [];
+                    if (breach.Falling is { } all) breach.Fallen = all.Count;
+                    left.AddRange(ItemDrops.Stacked(breach.HeldLoot));
+                    breach.HeldLoot.Clear();
+                }
                 if (left.Count == 0) continue;
                 var at = breach.FallFrom != default ? breach.FallFrom : (breach.X, breach.Y);
                 int placed = 0;
@@ -659,7 +668,8 @@ public sealed class BreachEncounter
         if (encounter.Breaches.FirstOrDefault(b => !b.Gone && b.State != Inactive && b.Monsters.Contains(id)) is not { } breach) return;
         drop.AddTransform(drops =>
         {
-            lock (breach.HeldLoot) breach.HeldLoot.AddRange(drops);
+            // After an unload nothing reads HeldLoot any more: let the drops fall where the monster died.
+            lock (breach.HeldLoot) { if (unloaded) return; breach.HeldLoot.AddRange(drops); }
             drops.Clear();
         });
     }
