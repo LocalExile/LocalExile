@@ -20,11 +20,18 @@ public static class AbyssTables
 
     /// <summary>The reward chest the level 45 capture created at the pit's cell (a Chests row, "Greater Abyssal Trove"
     /// [capture 1/1, data]). The Chests table has 14 more <c>LeagueAbyss/FinalChest*</c> rows (Magic, Armour, Currency,
-    /// Weapon...) whose choice no capture shows, so only this one is made [ESTIMATE: that every Abyss gives this one]. Its
+    /// Weapon...) whose ordinary weights are not captured [ESTIMATE: this is the default]. Its
     /// own .ot is not among the extracted object types: the row's InheritsFrom (<see cref="ChestParentType"/>) gives the
     /// components, the same list the captured create has.</summary>
     public const string RewardChest = "Metadata/Chests/LeagueAbyss/FinalChestRareJewellery";
     public const string ChestParentType = "Metadata/Chests/Abyss/AbyssFinalChestTrove";
+    public const string ScarabChest = "Metadata/Chests/LeagueAbyss/FinalChestRareScarabs";
+    public const string ScarabChestParentType = "Metadata/Chests/Abyss/AbyssFinalChestBase";
+
+    /// <summary>Skittering Darkness enables the replacement, but its weight is absent from the client tables [ESTIMATE].</summary>
+    public const int ScarabChestChancePct = 25;
+    public static bool HasScarabChest { get; private set; }
+    public static int ScarabChestQuantityPct { get; private set; }
 
     /// <summary>The family's Greater Trove: the captured jewellery one for the Pit family (Ulaman's, as the level 45
     /// capture), the armour one for the Lightless family (Amanamu's; poewiki: his monsters bias armour) [ESTIMATE: no
@@ -160,10 +167,14 @@ public static class AbyssTables
             ? league.Index : LeagueChances.Abyss;
         EnvironmentRow = ClientTables.TableOrEmpty("Environments").FirstOrDefault(r => r.TextOrNull("Id") == "LeagueAbyss") is { Table: not null } env
             ? (ushort)env.Index : (ushort)363;
-        var chest = ClientTables.TableOrEmpty("Chests").FirstOrDefault(r => r.TextOrNull("Id") == RewardChest);
+        var chests = ClientTables.TableOrEmpty("Chests");
+        var chest = chests.FirstOrDefault(r => r.TextOrNull("Id") == RewardChest);
         HasRewardChest = chest.Table is not null;
         ChestQuantityPct = HasRewardChest ? StatOf(chest, "chest_item_quantity_+%") : 0;
         ChestRarityPct = HasRewardChest ? StatOf(chest, "chest_item_rarity_+%") : 0;
+        var scarabChest = chests.FirstOrDefault(r => r.TextOrNull("Id") == ScarabChest);
+        HasScarabChest = scarabChest.Table is not null;
+        ScarabChestQuantityPct = HasScarabChest ? StatOf(scarabChest, "chest_item_quantity_+%") : 0;
         Families = LoadFamilies();
     }
 

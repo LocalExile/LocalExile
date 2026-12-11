@@ -2542,6 +2542,7 @@ public static partial class Game
                 : null,
             _ when type is not null && InfluencedItems.ExaltedOrbs.TryGetValue(type.Id, out var exaltInfluence) =>
                 InfluencedItems.Exalt(ItemsFor(player), RollsFor(player), target, exaltInfluence, random),
+            CurrencyEffects.TaintedMythicOrb => RollTaintedMythic(player, target, random),
             _ when CurrencyEffects.TaintedIds.Contains(type!.Id) => ItemsFor(player).ByHash(target.TypeHash) is { } taintedType
                 ? CurrencyEffects.Tainted(type.Id, target, taintedType, RollsFor(player), random)
                 : null,
@@ -2710,7 +2711,8 @@ public static partial class Game
             // currency (a Reflective Oil is not modelled).
             result = type?.Id == CurrencyEffects.HinekorasLock
                 ? RollsFor(player).ApplyLock(target.Item, random)
-                : target.Item.Vestigial || (target.Item.Mirrored && type?.Id != Wisdom) ? null
+                : target.Item.Vestigial && type?.Id != CurrencyEffects.AncientOrb
+                    || (target.Item.Mirrored && type?.Id != Wisdom) ? null
                 : ItemModStats.IsLockedByCorruption(target.Item, ItemsFor(player).Mods) && type?.Id != Wisdom
                     && type?.Id != VaalCorruption.DjinnOrb && !CurrencyEffects.TaintedIds.Contains(type?.Id ?? "") ? null
                 : type?.Id == CurrencyEffects.FacetorsLens
@@ -2736,6 +2738,7 @@ public static partial class Game
         }
         bool hasCachedForesight = foreseeing && type?.Id != CurrencyEffects.HinekorasLock
             && player.ForesightRequest is { } foresightReq && foresightReq.TargetId == target.Id
+            && foresightReq.TargetInventoryId == use.TargetInventoryId && foresightReq.InventoryId == use.InventoryId
             && foresightReq.CurrencyId == used.Id && foresightReq.Seed == target.Item.ForeseeSeed;
         if (!hasCachedForesight && result is not null && type?.Id != CurrencyEffects.HinekorasLock)
             result = GameEvents.ResolveCurrencyCrafted(player, target.Item, result, used.Item.TypeHash, random, used.Item, preview: false);
@@ -2807,9 +2810,10 @@ public static partial class Game
         }
         // The currency and the changed item are saved together, with the quest flags the use sets (GameEvents.CurrencyQuestFlags).
         var useFlags = GameEvents.QuestFlagsOfCurrencyUse(player, used.Item);
+        var expected = type?.Id is CurrencyEffects.TaintedDivineTeardrop or CurrencyEffects.TaintedMythicOrb ? target.Item : null;
         bool uniqueReveal = target.Item.Rarity != ItemRarity.Unique && result.Rarity == ItemRarity.Unique;
         if (await CommitUse(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type!.Name, result, null, useFlags, uniqueReveal,
-            useEffect: type.Id != VaalCorruption.VolatileOrb)
+            useEffect: type.Id != VaalCorruption.VolatileOrb, expected: expected)
             is not { Changed: { } identified }) return;
         if (targetTab is null && targetRow == PlayerInventories.Flask)
         {
@@ -2827,6 +2831,31 @@ public static partial class Game
                 || InfluencedItems.ExaltedOrbs.ContainsKey(type.Id)
             ? string.Join("; ", identified.Item.Mods.Select(ItemsFor(player).Mods.Describe))
             : $"sockets {string.Join(" ", identified.Item.Sockets.Select(k => k.Colour))}; link groups {string.Join(",", identified.Item.Links ?? [])}"));
+    }
+
+    static Item? RollTaintedMythic(Player player, Item target, Random rng)
+    {
+        if (!target.Corrupted || target.Mirrored || target.Vestigial || target.Rarity == ItemRarity.Unique
+            || target.StackSize > 1 || target.Sockets.Any(socket => socket.Gem is not null)) return null;
+        var items = ItemsFor(player);
+        if (items.ByHash(target.TypeHash) is not { Supported: true, Unmodifiable: false } type
+            || CurrencyEffects.IsMap(target, type)) return null;
+        var uniques = UniquesFor(player);
+        var drops = DropsFor(player);
+        var candidates = uniques.All.Where(unique => unique.BaseTypeId == type.Id
+            && !unique.EncounterOnly && !unique.Corrupted && !unique.Mirrored
+            && !unique.Name.StartsWith("Replica ", StringComparison.Ordinal) && drops.UniqueWeight(unique.Name) > 0).ToArray();
+        if (candidates.Length == 0) return null;
+        // The drop catalog's absolute weights leave a failed roll for rare uniques. The extra destruction
+        // gate is a local estimate and gives a destruction outcome even for a base with total weight >= 1.
+        var chosen = rng.Next(2) == 0 ? drops.PickUnique(candidates, rng) : null;
+        if (chosen is null) return VaalCorruption.Destroyed;
+        if (OrbOfChanceUnique.TryBuildChancedUnique(items, uniques, type, target, chosen, rng) is not { } item) return null;
+        if (chosen.Implicits is null) return item;
+        var implicits = target.Mods.Where(mod => mod.Section == ModSection.Implicit
+            && items.Mods.ByHash(mod.Hash)?.GenerationType == ItemRolls.CorruptedImplicit).ToArray();
+        return implicits.Length == 0 ? item
+            : item with { Mods = [.. implicits, .. item.Mods.Where(mod => mod.Section != ModSection.Implicit)] };
     }
 
     // Where an item named by (inventory id, item id) is: a stash tab when the inventory is one (decided by the inventory, not
@@ -2858,8 +2887,9 @@ public static partial class Game
             || action is "add_flask_seal" or "add_flask_injector");
 
     // The item error a handled currency gets from its target's state, or null: a mirrored item takes only a Scroll of Wisdom
-    // (a Reflective Oil is not modelled), a vestigial item refuses currency (ItemErrorCannotApplyToVestigialItem), and a
-    // corrupted one takes only a Scroll of Wisdom and Tainted currency. An item the server does not handle keeps its "not handled" log.
+    // (a Reflective Oil is not modelled), a vestigial item refuses currency (ItemErrorCannotApplyToVestigialItem)
+    // except an Ancient Orb, which makes it a regular unique (poewiki), and a corrupted one takes only a Scroll of
+    // Wisdom and Tainted currency. An item the server does not handle keeps its "not handled" log.
     static bool RecognizedItemCurrency(Player player, ItemCatalog.BaseType type, bool essence) =>
         CurrencyEffects.Recognizes(ItemsFor(player), type, essence) || InfluencedItems.ExaltedOrbs.ContainsKey(type.Id)
         || type.Id == VaalCorruption.VolatileOrb
@@ -2874,7 +2904,7 @@ public static partial class Game
             return null;
         if (target.Mirrored) return type.Id == "Metadata/Items/Currency/CurrencyIdentification"
             ? null : InstanceItems.ItemErrorItemMirrored;
-        if (target.Vestigial) return ItemErrorCannotApplyToVestigialItem;
+        if (target.Vestigial && type.Id != CurrencyEffects.AncientOrb) return ItemErrorCannotApplyToVestigialItem;
         if (!ItemModStats.IsLockedByCorruption(target, ItemsFor(player).Mods)
             && type.Id is not (CurrencyEffects.VaalOrb or VaalCorruption.AltarCorrupt or VaalCorruption.TempleCorrupt
                 or VaalCorruption.TempleGemCorrupt or CurrencyEffects.MirrorOfKalandra))
@@ -2981,7 +3011,7 @@ public static partial class Game
     static async Task<bool> CommitDestroy(Player player, PlayerInventories items, AccountStash stash,
         ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name, InventoryItem? destroyed = null)
     {
-        if (ItemMoves.UseAndDestroy(items, stash, used, target) is not var (left, _))
+        if (ItemMoves.UseAndDestroy(items, stash, used, target, destroyed?.Item) is not var (left, _))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {name} on item {target.Id}: refused (the currency or the target is gone, or offered in a trade)");
             return false;
@@ -3009,15 +3039,22 @@ public static partial class Game
     // items. Null when nothing changed.
     static async Task<(InventoryItem? Changed, InventoryItem? Held)?> CommitUse(Player player, PlayerInventories items, AccountStash stash,
         ItemMoves.Spot used, ItemMoves.Spot target, uint currencyTypeHash, string name, Item? change, Item? held,
-        IReadOnlyCollection<string>? questFlags = null, bool revealFlash = false, bool useEffect = true, bool heldAfterUse = false)
+        IReadOnlyCollection<string>? questFlags = null, bool revealFlash = false, bool useEffect = true,
+        bool heldAfterUse = false, Item? expected = null)
     {
         bool flagged = questFlags is { Count: > 0 };
-        if (Saves.Atomically(() =>
+        (InventoryItem? Left, InventoryItem? Changed, InventoryItem? Held)? applied;
+        try
+        {
+            applied = Saves.Atomically(() =>
             {
-                var moved = ItemMoves.Use(items, stash, used, target, change, held);
+                var moved = ItemMoves.UseInTransaction(items, stash, used, target, change, held, expected);
                 if (moved is not null && flagged) CharacterSaves.ChangeQuestFlags(CharacterName(player), questFlags!, true);
                 return moved;
-            }) is not var (left, changed, heldItem))
+            });
+        }
+        catch (ItemMoves.CurrencyTargetChanged) { applied = null; }
+        if (applied is not var (left, changed, heldItem))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 {name} on item {target.Id}: refused (the currency or the target is gone, or something is held)");
             return null;

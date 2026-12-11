@@ -21,6 +21,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Items: the start kit, moving, equipping, sockets, dropping, stacks and `/item`.
   Docs: [13](../docs/protocol/13-items.md) §4a.
 - Item mods: rarities, mod lists, magic and rare rolls, identification and their stats on the character.
+  Battle royale mods (Id containing `Royale`) never roll.
   Docs: [13](../docs/protocol/13-items.md) §2a-§2c, [item crafter](../docs/dev/item-crafter.md).
 - Item states: influences, split, synthesised, corrupted, mirrored, fractured, crafted and enchanted mods.
   Docs: [13](../docs/protocol/13-items.md) §2f.
@@ -154,7 +155,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [13](../docs/protocol/13-items.md), "Armourer's Scrap".
 - **Blacksmith's Whetstone** (live 2026-12-10: as Armourer's Scrap).
   Docs: [13](../docs/protocol/13-items.md), "Blacksmith's Whetstone".
-- **Gemcutter's Prism** (not checked live). Docs: [13](../docs/protocol/13-items.md), "Gemcutter's Prism".
+- **Gemcutter's Prism** (live 2026-12-11). Docs: [13](../docs/protocol/13-items.md), "Gemcutter's Prism".
 - **Gemcutters Lens** (input rule from the client's target check; output pool local).
   Docs: [13](../docs/protocol/13-items.md), "Gemcutters Lens".
 - **Veiled Scarab** (live 2026-12-08: right-click from the inventory and a stash tab, cursor busy, last of a stack;
@@ -163,8 +164,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   2026-12-08: 5 sold to Nessa); the offer shows one "A random Scarab" per scarab and the scarab is drawn on accept
   (live 2026-12-09).
   Docs: [13](../docs/protocol/13-items.md), "Veiled Scarab".
-- **Ancient Orb** (not checked live). Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch
-  rerolls".
+- **Ancient Orb** (live 2026-12-11: item level outcomes, a different unique each time, influence removed, unique
+  jewels and flasks refused, quality to 0, sockets, links and the defence roll rerolled, a vestigial unique becomes a
+  regular one).
+  Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
 - **Orb of Chance** (local rule): upgrades Normal bases into chanceable Uniques weighted by `ItemDrops.UniqueWeight`
   (excludes Synthesised/Fractured/encounter-only/Replica/Foulborn/corrupted/mirrored; refuses Eldritch implicits).
   Docs: [13](../docs/protocol/13-items.md), "Orb of Chance", [admission](../docs/re/chance-coe.md).
@@ -186,14 +189,22 @@ Part of [Status](../Status.md); what to build next in this area is in
   [evidence](../docs/re/eldritch-ichor-coe.md).
 - **Eldritch Embers.** Docs: [13](../docs/protocol/13-items.md), "Eldritch Ichors and Embers",
   [evidence](../docs/re/eldritch-ember-coe.md).
-- **Cartographer's Chisel, Eldritch Chaos/Exalted Orb and Orb of Unmaking** (local rules, not checked live; the Orb grants one Atlas respec point).
-  The Eldritch Chaos, Exalted and Annulment Orbs act only on the dominant implicit's side (equal tiers refuse).
+- **Cartographer's Chisel and the Maven's Chisels** (live 2026-12-11: tier 1 and 16 of each rarity, unique maps,
+  type swaps, corrupted refused; Avarice only).
   Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
-- **Orb of Binding, the Eldritch Orb of Annulment and the Tainted family** (local rules; the Tainted orbs live 2026-11-14).
-  Binding makes up to four linked sockets (existing ones keep their colour, added ones are White), capped by the base
-  capacity plus the item's local max-sockets stat, also below item level 25.
+- **Eldritch Chaos, Exalted and Annulment Orbs** (live 2026-12-11, metamods included): act only on the dominant
+  implicit's side (equal tiers refuse).
   Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
-- **Orb of Conflict** (local rule, not checked live): the lower of the Eater and Exarch implicits rises more often.
+- **Orb of Unmaking** (live 2026-12-11: the Atlas shows the points and a removal takes one): grants one Atlas respec
+  point.
+  Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
+- **Orb of Binding** (live 2026-12-11 on one base per class): up to four linked sockets (existing ones keep their
+  colour, added ones White, more than four lost), capped by the base capacity plus the item's local max-sockets stat,
+  also below item level 25; anything else an Orb of Alchemy takes keeps its sockets.
+  Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
+- **The Tainted family** (local rules; live 2026-11-14).
+  Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
+- **Orb of Conflict** (live 2026-12-11): the lower of the Eater and Exarch implicits rises more often.
   Docs: [13](../docs/protocol/13-items.md), "Eldritch Ichors and Embers".
 - **Tempering and Tailoring Orbs** (Heist module; not checked live): add or replace a weapon or body armour Heist
   enchant, never a White-socket or all-one-colour one; socket enchants are honoured by the socket orbs and the
@@ -239,17 +250,20 @@ Part of [Status](../Status.md); what to build next in this area is in
   Three catalysts of one type vendor for "A random Catalyst", drawn on accept from the other ordinary catalysts
   (never Sinistral or Dextral; live 2026-12-09).
   Docs: [13](../docs/protocol/13-items.md), [24](../docs/protocol/24-vendor-recipes.md).
-- **Fracturing Orb** (verified live). Fractured drops from monster mods and Expedition runic monsters (one random
-  explicit; not checked live). Docs: [13](../docs/protocol/13-items.md), "Fracturing Orb",
+- **Fracturing Orb** (verified live). Fractured drops (one random explicit) from monster mods and from Expedition
+  runic monsters and chests (verified live 2026-12-11; the monster mod with a dev-added Empowered Elements, which no
+  3.29 content grants). Docs: [13](../docs/protocol/13-items.md), "Fracturing Orb",
   [the game rules](../docs/re/fracturing-mirror-mechanics.md).
-- Mirror of Kalandra copies non-unique equipment, flasks and T1–16 maps, from non-public stash tabs and onto stash
-  tabs too. The copy keeps socket colours and links; gems stay in the original. Docs: [13](../docs/protocol/13-items.md).
+- Mirror of Kalandra (live 2026-12-11) copies non-unique equipment, flasks and T1–16 maps, from non-public stash tabs
+  and onto stash tabs too. The copy keeps socket colours and links; gems stay in the original.
+  Docs: [13](../docs/protocol/13-items.md).
 - Reflecting Mist (live 2026-12-09) turns a plain rare ring or amulet into two mirrored copies: explicit mods scaled
   by one 130–160% roll, each mod positive on one copy and negative (or its Inverted row) on the other, mostly an even
   split. Refusals follow the client's checks (veiled, influenced, synthesised, corrupted, mirrored, socketed, not
   rare). The second copy lands on the cursor, as on retail; only its art is flipped.
   Docs: [13](../docs/protocol/13-items.md).
-- **Hinekora's Lock** (server rules verified live; dual-item 0x29e and type 0x29f foresight wired, live check pending).
+- **Hinekora's Lock** (server rules verified live; the Awakener's Orb's two-item 0x29e preview and the Shift by-type
+  0x29f preview live 2026-12-11).
   Docs: [13](../docs/protocol/13-items.md), "Hinekora's Lock", [evidence](../docs/re/hinekora-lock.md).
   Anointing clears the foresight.
 - Labyrinth Divine Font crafting (0x246/0x2a2/0x245/0x247/0x2a3) is wired.
@@ -262,8 +276,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [13](../docs/protocol/13-items.md), "Currency metamod protection".
 - Repeat currency use by type on passives (`C→S 0x78`) and world objects (`C→S 0x79`) routes to Tattoo/Scouring,
   Strongbox and Essence handlers (offline verified; live client check pending).
-- Divine Vessels drop as the one-cell base used by the fragment stash. Both empty base types can capture
-  Pantheon souls in matching Atlas maps and unlock upgrades at Sin (soul capture not checked live).
+- Divine Vessels drop as the one-cell base used by the fragment stash. Both empty base types capture Pantheon
+  souls in matching Atlas maps (verified live 2026-12-11); right-clicking a soul unlocks its upgrade, also before An
+  End to Hunger, and a repeat soul turns it off and on again (verified live). Sin's hand-in is not checked live.
   Docs: [pantheon](../docs/game/campaign/pantheon.md).
 - Foulborn jewels (all 29), section-scoped unique roll groups (Ralakesh's Impatience and 3.29
   Eyes of the Greatwolf), and `Can be modified while Corrupted` crafting work offline (live check pending).

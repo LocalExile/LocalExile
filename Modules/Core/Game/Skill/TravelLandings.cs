@@ -54,17 +54,28 @@ public static partial class Game
             && SameTriggerSource(source, SupportedSkill(player, gem.Id));
         // At the cast clip's contact like every other spell, not at its end: the next action arrives about then
         // and would retire this one (current) with its cost already paid.
-        double windup = triggered ? 0 : cast.Value / 1000d
+        double interval = cast.Value / 1000d;
+        double windup = triggered ? 0 : interval
             * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
-        long release = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(started + windup));
-        session.Runtime.Schedule(release, () =>
+        int repeats = triggered || vaal ? 0 : SpellRepeats(player, gem.Id, gem.Effect);
+        SacrificeUse? sacrifice = null;
+        for (int repeat = 0; repeat <= repeats; repeat++)
+        {
+            int index = repeat;
+            long release = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(started + windup + index * interval));
+            session.Runtime.Schedule(release, () => Release(index));
+        }
+        return true;
+
+        void Release(int repeat)
         {
             if (!SourceCurrent() || !current()
                 || !vaal && session.WarpCount >= Own(Stat.MaxNumberOfLightningWarpMarkers)) return;
             double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
             var origin = vaal || session.WarpCount == 0 ? player.Walk.Position(now) : session.LastWarpDestination;
             var landing = MovementLanding(player, gem.Effect, origin, aim);
-            if (origin == landing || player.Walk.Speed <= 0) return;
+            // Repeats may use the exact destination of the preceding marker.
+            if ((origin == landing && (repeat == 0 || aim != landing)) || player.Walk.Speed <= 0) return;
             var playerStats = CharacterPlayerStats(player);
             int walkMs = (int)Math.Min(int.MaxValue, 1000 * Dist(origin, landing) / player.Walk.Speed);
             double delay = .1 + SkillDurationModifiers.Seconds(walkMs, n => GolemStat(playerStats, n), Own);
@@ -76,8 +87,8 @@ public static partial class Game
                 });
                 return;
             }
-            var sacrifice = new SacrificeUse(player, gem.Id, gem.Effect, gem.Gem, triggered: triggered);
-            sacrifice.AddedChaos(() => session.Enqueue(() => SendPlayerMana(player, "Lightning Warp sacrifice")));
+            var castSacrifice = sacrifice ??= new SacrificeUse(player, gem.Id, gem.Effect, gem.Gem, triggered: triggered);
+            castSacrifice.AddedChaos(() => session.Enqueue(() => SendPlayerMana(player, "Lightning Warp sacrifice")));
             long due = Math.Max(session.Runtime.Now, session.LastWarpTime) + ProjectileRuntime.Time(delay);
             session.WarpCount++;
             session.LastWarpTime = due;
@@ -90,13 +101,13 @@ public static partial class Game
                 {
                     if (await CommitTravelLanding(player, landing, SourceCurrent) is not { } departure) return;
                     Task Hit((int X, int Y) at) => AreaSkillHit(player, gem.Id, gem, at, at,
-                        immediate: true, criticalRoll: critical, sacrifice: sacrifice, triggeredCurrent: SourceCurrent);
+                        immediate: true, criticalRoll: critical, repeat: repeat,
+                        sacrifice: castSacrifice, triggeredCurrent: SourceCurrent);
                     await Hit(departure);
-                    await Hit(landing);
+                    if (departure != landing) await Hit(landing);
                 });
             });
-        });
-        return true;
+        }
     }
 
     static void WarpEnemies(Player player, ProjectileSession session,

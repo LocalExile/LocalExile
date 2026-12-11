@@ -158,6 +158,7 @@ public sealed partial class UniqueCatalog
         // Existing items keep their sockets; only newly generated ones are affected.
         ["Dialla's Malefaction|Metadata/Items/Armours/BodyArmours/BodyInt8"] = ["LocalNoWhiteSocketsUnique__1"],
         ["Skin of the Loyal|Metadata/Items/Armours/BodyArmours/BodyInt1"] = ["LocalNoWhiteSocketsUnique__1"],
+        ["Skin of the Lords|Metadata/Items/Armours/BodyArmours/BodyInt1"] = ["LocalNoWhiteSocketsUnique__1"],
         ["Doedre's Damning|Metadata/Items/Rings/Ring3"] = ["LevelRequirementOverrideUnique__1"],
         ["Kalandra's Touch|Metadata/Items/Rings/MirrorRing"] = ["LevelRequirementOverrideUnique__1"],
         ["Kaom's Sign|Metadata/Items/Rings/Ring2"] = ["LevelRequirementOverrideUnique__1"],
@@ -539,26 +540,36 @@ public sealed partial class UniqueCatalog
     bool SameMapKeyClass(ItemCatalog.BaseType catalogued, uint itemType) =>
         catalogued.Class == "MapKey" && items.ByHash(itemType) is { Class: "MapKey" };
 
-    /// <summary>Ancient Orb ("Reforges a unique equipment as another of the same item class"): another unique of the class,
-    /// by <paramref name="weight"/> (ItemDrops.UniqueWeight: a Mageblood stays rare), keeping the item's level, quality,
-    /// sockets, links and identified state. Corrupted and mirrored items are refused, and corrupted and Replica uniques are
-    /// not results. A Foulborn unique reforges too, into an ordinary (non-Foulborn) unique (poewiki "Foulborn unique
-    /// item"). Our own limit: only uniques of the same inventory size, which can hold its sockets, so the item fits
-    /// where it lies and no socketed gem is lost.</summary>
+    /// <summary>The Ancient Orb counts an item below this level as this level (poewiki Ancient Orb, "Item level
+    /// mechanics").</summary>
+    public const int AncientOrbMinimumItemLevel = 40;
+
+    /// <summary>Ancient Orb ("Reforges a unique equipment as another of the same item class"): another unique of the
+    /// class, by <paramref name="weight"/> (ItemDrops.UniqueWeight: a Mageblood stays rare), keeping the item's level
+    /// and identified state. Sockets, links and the defence roll are rolled as on a drop of that level, and quality
+    /// goes to 0 (poewiki: "Quality, sockets and links, and defense percentile are randomized"; a player's retail
+    /// report: quality 0, new sockets can come linked). Corrupted and mirrored items, unique jewels (poewiki: not since
+    /// 3.20) and, as our own rule so no gem is lost, items with a socketed gem are refused; corrupted and Replica
+    /// uniques are not results. A unique is a result only when its drop
+    /// level is at most the item's level, counted as at least <see cref="AncientOrbMinimumItemLevel"/> (poewiki: an
+    /// item level 2 tower shield rolls Lycosidae, Trolltimber Spire and Titucius' Span). A Foulborn unique reforges
+    /// too, into an ordinary (non-Foulborn) unique (poewiki "Foulborn unique item"), and a vestigial one into a regular
+    /// unique without the vestigial flag (poewiki Ancient Orb).</summary>
     public Item? Reforge(Item item, Func<string, double> weight, Random random)
     {
-        if (item.Rarity != ItemRarity.Unique || item.Corrupted || item.Mirrored || item.Vestigial || items.ByHash(item.TypeHash) is not { } current
-            || !ItemDrops.EquipmentClasses.Contains(current.Class)) return null;
+        if (item.Rarity != ItemRarity.Unique || item.Corrupted || item.Mirrored
+            || item.Sockets.Any(s => s.Gem is not null) || items.ByHash(item.TypeHash) is not { } current
+            || !ItemDrops.EquipmentClasses.Contains(current.Class) || current.Class is "Jewel" or "AbyssJewel")
+            return null;
         var candidates = new List<(Definition Definition, double Weight)>();
         var dropLevels = DropDataProvider.Default.Current.UniqueDropLevelsOrEmpty;
-        int ilvl = item.ItemLevel > 0 ? item.ItemLevel : 1;
+        int ilvl = Math.Max((int)item.ItemLevel, AncientOrbMinimumItemLevel);
         foreach (var definition in All)
         {
             if (definition.EncounterOnly || definition.Corrupted || definition.Name.StartsWith("Replica ", StringComparison.Ordinal)
                 || weight(definition.Name) is not (> 0 and var chance) || items.Find(definition.BaseTypeId) is not { Supported: true } type
                 || type.Class != current.Class || type.Width != current.Width || type.Height != current.Height
-                || Identity(definition, type) is not { } name || item.NameWords.Contains(name.Word)
-                || item.Sockets.Count > CurrencyEffects.SocketCapacity(item, type)) continue;
+                || Identity(definition, type) is not { } name || item.NameWords.Contains(name.Word)) continue;
             // Retail Ancient Orb enforces unique drop-level requirements against the item's item level.
             int minLevel = Math.Max(type.DropLevel, definition.MinDropLevel ?? 0);
             if (dropLevels.TryGetValue(definition.Name, out var dlRow)) minLevel = Math.Max(minLevel, dlRow.MinDropLevel);
@@ -573,11 +584,13 @@ public sealed partial class UniqueCatalog
             if (pick < chance) { chosen = definition; break; }
             pick -= chance;
         }
-        return Create(chosen, random) is { } created ? created with
+        if (Create(chosen with { ItemLevel = item.ItemLevel }, random) is not { } created
+            || items.ByHash(created.TypeHash) is not { } createdType) return null;
+        return UniqueCatalog.WithUniqueSockets(created, createdType, items, random, naturalDropSockets: true) with
         {
-            ItemLevel = item.ItemLevel, Quality = item.Quality, Sockets = item.Sockets, Links = item.Links, Identified = item.Identified,
+            ItemLevel = item.ItemLevel, Quality = 0, Identified = item.Identified,
             SkinTransferSource = item.SkinTransferSource, Foulborn = false,
-        } : null;
+        };
     }
 
     sealed record UniqueName(uint Word, ushort VisualIdentity, bool SyntheticWord = false);

@@ -185,7 +185,7 @@ public sealed class StashRules
 
     /// <summary>How many of the item type one cell of the tab holds, or null for the item's own stack size.</summary>
     public ushort? MaxStack(byte tabType, uint itemType) =>
-        Slotted(tabType) ? tabType is Currency or Ultimatum && _currencyTabStack.TryGetValue(itemType, out var n) ? n : SlotStack : null;
+        Slotted(tabType) ? tabType is Currency or Ultimatum or Delirium && _currencyTabStack.TryGetValue(itemType, out var n) ? n : SlotStack : null;
 
     public static StashRules Load(string folder, IReadOnlyList<ItemCatalog.BaseType> rows)
     {

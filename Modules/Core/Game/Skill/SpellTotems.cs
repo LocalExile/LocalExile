@@ -39,6 +39,7 @@ public static partial class Game
             || SkillsFor(player).EffectId(effect) is BloodOfferingEffect or CorpseBodyswapEffect or BodyswapSacrificeEffect or WitherEffect or ForceWallEffect or FlameWallEffect
             || IsChannelledSpellTotemEffect(player, effect) || VolatileDeadEffect(SkillsFor(player).EffectId(effect)) || IsStormbind(player, effect)
             || CurseCatalog.All.ContainsKey(SkillsFor(player).EffectId(effect) ?? "")
+            || IsContagionEffect(SkillsFor(player).EffectId(effect))
             || (ArcProxyEffect(SkillsFor(player).EffectId(effect)) || IsAbsolutionHitSpell(player, effect) || SpellTotemNova(player, effect)
                 || ShockNovaEffect(SkillsFor(player).EffectId(effect)) || GlacialCascadeEffect(SkillsFor(player).EffectId(effect))
                 || BladefallEffect(SkillsFor(player).EffectId(effect)) || FrostBombEffect(SkillsFor(player).EffectId(effect))
@@ -52,7 +53,7 @@ public static partial class Game
                 || IsCracklingLance(SkillsFor(player).EffectId(effect)) || IsHexblastEffect(SkillsFor(player).EffectId(effect))
                 || IsFlameSurgeTotemSpell(SkillsFor(player).EffectId(effect))
                 || IsLightningConduit(SkillsFor(player).EffectId(effect)) || IsBloodSpell(SkillsFor(player).EffectId(effect))
-                || SkillsFor(player).EffectId(effect) is ManabondEffect or IcestormEffect or "StormCall"
+                || SkillsFor(player).EffectId(effect) is ManabondEffect or IcestormEffect or "StormCall" or "StormCallAltX"
                 || IsVortex(SkillsFor(player).EffectId(effect))
                 || SkillsFor(player).EffectId(effect) is "ColdSnap" or "ColdSnapAltX" or "ColdSnapAltY" or "ColdSnapRoyale"
                 || IsVoltaxicBurst(SkillsFor(player).EffectId(effect)) || IsFrostWall(SkillsFor(player).EffectId(effect))
@@ -857,7 +858,19 @@ public static partial class Game
                         CaptureSkillCriticalRoll(player, totem.SkillId), totem: totem, sequence: sequence));
                 continue;
             }
-            if (effect == "StormCall")
+            if (IsContagionEffect(effect))
+            {
+                bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
+                session.ScheduleContact(ProjectileRuntime.Time(totem.NextCast), Current, () =>
+                {
+                    var skill = SupportedSkill(player, totem.SkillId);
+                    if (ContagionCast(player, totem.SkillId, skill.Effect, skill, totem: true) is not { } cast) return;
+                    var centre = SpellCentre(player, skill.Effect, totem.At, ReleaseAim());
+                    ApplyContagionLocked(player, centre, cast with { SpreadAo = ContagionSkinAo(player, gem.Gem) });
+                });
+                continue;
+            }
+            if (effect is "StormCall" or "StormCallAltX")
             {
                 bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
                 session.ScheduleContact(ProjectileRuntime.Time(totem.NextCast), Current, () =>
@@ -983,7 +996,7 @@ public static partial class Game
                         int radius = SkillRadius(player, spell.Stats, spell: true, gem.Effect);
                         TotemNovaLocked(player, session, totem, centre, radius, sequence);
                         if (IsVortex(effect))
-                            session.PlaceVortexTotemGround(gem.Effect, spell.Stats, caster, centre, more);
+                            session.PlaceVortexTotemGround(totem, gem.Effect, spell.Stats, caster, centre, more);
                         else
                             session.PlaceColdSnapTotemGround(gem, centre, spell, caster, more);
                     }

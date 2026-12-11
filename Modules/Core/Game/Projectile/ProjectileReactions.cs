@@ -182,6 +182,7 @@ public static partial class Game
                 HitSummonsOnDeathLocked(player, id, monster, now);
         }
         TransferCursesOnDeathLocked(player, monster, now);
+        QueueDeathBurst(player, id, monster, position);
         // Match ordinary kills: corpses stay until area teardown, and impales retain their own expiry/hit state.
         if (HardcoreProgressBlocked(player) || monster.Variety is not { } variety || !monster.Hostile) return;
         uint creditedId = playerKill ? player.Id : killerId;
