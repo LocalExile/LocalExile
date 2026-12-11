@@ -159,6 +159,6 @@ World updates `2026_12_09_212811_fx_modifier_tables.sql` and pending `01_fx_tabl
 - `fx_item_local`: 17 slot-gated (`any`, `left_ring`, `right_ring`) local-to-global item stat projections (`Game.ApplyItemLocalRows` via `ItemModStats.LocalReadOnly`, deduplicated against `ItemStatAliases.RingSlotStats` and reflecting Kalandra's Touch).
 - `fx_skill_stats`: 288 client-verified skill-specific character-to-skill stat mappings (`Game.ApplySkillSpecificStats` applied during skill snapshot assembly in `GemSupports.Rules` and `PassiveGrantedSkills.Rules`, matching active/Vaal/Transfigured skill variants and supporting per-league `"fx_skill_stats"` JSON overlays in `ModFxData` via `GameData.AddFxSkillStats`).
 - `fx_aura_effects`: per-aura effect link (`Smite`) in `AuraCatalog`, where non-Aura skills keep generic `auraEffectPct` zeroed before adding per-aura effect.
-- `fx_rules`: 183 active built effect rules (`109` baseline + `74` net-new audited non-overlapping area, buff, charge, curse, debuff, flask, ground, item, minion, monster, nearby, and recovery rules).
+- `fx_rules`: 182 active built effect rules (`109` baseline + `73` net-new audited non-overlapping area, buff, charge, curse, debuff, flask, ground, item, minion, monster, nearby, and recovery rules).
 
 Mods can register league-scoped runtime overlays via `StatConditions.AddOverlay(owner, rows)`, `GameData.AddFxTableOverlay(owner, ...)`, and `GameData.AddFxSkillStats(owner, rows)`, scoped by owner rank and league (`GameEventOwners.Own`) and released cleanly on unload or `GameData.Close()`.
