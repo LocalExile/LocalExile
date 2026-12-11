@@ -57,7 +57,6 @@ public sealed partial class MercenaryModule
         public double LastBlasphemySync = double.NegativeInfinity;
         public double RegenCarry;
         public bool NextOffHand;
-        public bool LastActionWasSpecial;
         public PendingCompanionAttack? PendingAttack;
         /// <summary>The element its last Wild Strike rolled: that use's conversion and follow-up.</summary>
         public DamageType? StrikeElement;
@@ -1243,6 +1242,8 @@ public sealed partial class MercenaryModule
             if (chosen is null)
             {
                 double desiredRange = DesiredCompanionRange(comp);
+                // In reach but behind a wall: walk round it to a cell near the target rather than wait where it stands.
+                if (!CompanionSeesLocked(player, here, tgt.At)) desiredRange = Math.Min(desiredRange, BlockedApproachRange);
                 int targetSize = Math.Max(0, LivingCollision.Size(tgt.Monster));
                 bool moved = ApproachCompanionTargetLocked(player, comp, here, tgt.At, desiredRange, targetSize, now);
                 if (moved)
@@ -1735,6 +1736,13 @@ public sealed partial class MercenaryModule
 
     const double BlockedTargetBackoffSeconds = 4.0;
 
+    /// <summary>[ESTIMATE] How near (cells) a Mercenary walks to a target it cannot see, to get a clear line to it.</summary>
+    const double BlockedApproachRange = 10.0;
+
+    /// <summary>Whether nothing that blocks sight (a wall, not a low obstacle) stands between the two cells.</summary>
+    static bool CompanionSeesLocked(Player player, (int X, int Y) from, (int X, int Y) to) =>
+        player.Layout.Sight is not { } sight || !ClientPathfinder.LineBelow(from, to, sight, 1);
+
     /// <summary>Retail: an allied Mercenary is an aggressive ally. Its MonsterVarieties row gives MinAgroRange 105 and
     /// MaxAgroRange 200 (a Raised Zombie: 45 and 45), so it notices an enemy within 105 cells of itself and keeps chasing
     /// the one it fights until that enemy is 200 cells away (<see cref="Game.MonsterNoticeRange"/>,
@@ -1753,7 +1761,7 @@ public sealed partial class MercenaryModule
             var at = current.Walk.Position(now);
             // An enemy behind a wall is not kept, so one beside it takes over.
             if (Dist(here, at) <= leash && Dist(ownerAt, at) <= CompanionTeleportDistance
-                && (player.Layout.Sight is not { } sight || !ClientPathfinder.LineBelow(here, at, sight, 1)))
+                && CompanionSeesLocked(player, here, at))
                 return (held, current, at);
         }
         var best = NearestCompanionTargetLocked(player, here, ownerAt, now, notice, CompanionTeleportDistance, comp.BlockedTargetsUntil);
@@ -1777,7 +1785,6 @@ public sealed partial class MercenaryModule
         Player player, (int X, int Y) here, (int X, int Y) ownerAt, double now, double reach, double ownerReach,
         Dictionary<uint, double>? blockedUntil = null)
     {
-        var sight = player.Layout.Sight;
         (uint Id, SpawnedMonster Monster, (int X, int Y) At)? bestClear = null;
         double bestClearDist = double.MaxValue;
         (uint Id, SpawnedMonster Monster, (int X, int Y) At)? bestOccluded = null;
@@ -1789,7 +1796,7 @@ public sealed partial class MercenaryModule
             var at = enemy.Walk.Position(now);
             double d = Dist(here, at);
             if (d > reach || Dist(ownerAt, at) > ownerReach) continue;
-            bool clear = sight is null || !ClientPathfinder.LineBelow(here, at, sight, 1);
+            bool clear = CompanionSeesLocked(player, here, at);
             if (clear)
             {
                 if (d < bestClearDist) { bestClearDist = d; bestClear = (id, enemy, at); }
@@ -1860,7 +1867,7 @@ public sealed partial class MercenaryModule
             int x = targetAt.X + (int)Math.Round(dx / d * back);
             int y = targetAt.Y + (int)Math.Round(dy / d * back);
             if (!player.Layout.WalkableFor(x, y, size) || player.Barrier.Contains((x, y))) continue;
-            if (player.Layout.Sight is { } sight && ClientPathfinder.LineBelow(from, (x, y), sight, 1)) continue;
+            if (!CompanionSeesLocked(player, from, (x, y))) continue;
             bool blocked = false;
             foreach (var cell in ClientPathfinder.Line(from, (x, y)))
                 if (player.Barrier.Contains(cell)) { blocked = true; break; }
@@ -1876,6 +1883,10 @@ public sealed partial class MercenaryModule
         var catalog = SkillsFor(player);
         int targetSize = Math.Max(0, LivingCollision.Size(target));
         bool IsReady(MonsterKitSkill s) => !comp.Cooldowns.TryGetValue(s.Effect, out double readyAt) || now >= readyAt;
+        // A skill aimed at the target needs a clear line to it: in reach behind a wall, a projectile hit the wall and a
+        // strike swung at it. Without one it closes in instead (the tick's approach), or the blocked-target backoff moves
+        // it on to an enemy it can see.
+        bool sightClear = CompanionSeesLocked(player, here, targetAt);
 
         // 1. Self-buffs / Ally target buffs (Prismplate, Impenetrable Bastion, etc.) / Warcries / Guards when in combat
         var ownerAt = player.Walk.Position(now);
@@ -1904,7 +1915,7 @@ public sealed partial class MercenaryModule
         foreach (var skill in comp.Kit)
         {
             if (skill.TriggerThreshold > 0 || skill.Attack.Use is not { Shape: MonsterSkillShape.Curse }) continue;
-            if (!IsReady(skill) || distance > skill.Attack.Range + targetSize) continue;
+            if (!IsReady(skill) || !sightClear || distance > skill.Attack.Range + targetSize) continue;
             string? canonical = MercenaryTables.CanonicalCurseName(catalog.EffectId(skill.Effect));
             if (canonical is not null && TargetAlreadyCursedBy(comp, target, canonical, now)) continue;
             return (skill, null);
@@ -1943,6 +1954,7 @@ public sealed partial class MercenaryModule
         {
             if (skill.TriggerThreshold > 0 || skill.Attack.Use is not null || skill.Attack.Summon is not null) continue;
             if (!IsReady(skill)) continue;
+            if (!sightClear && !skill.Attack.AreaAtSelf) continue;
             if (distance > skill.Attack.Range + targetSize + lockstepGrace) continue;
             if (skill.MinRange > 0 && distance < skill.MinRange) continue;
 
@@ -1968,8 +1980,9 @@ public sealed partial class MercenaryModule
                 attackPool.Add(skill);
         }
 
-        // The main attack (most damage per second) leads the pool; every third pool action goes to the secondary attack
-        // used least recently, so the others still come up.
+        // The attack pool takes turns: the skill in reach used least recently goes next, so a build with two damage skills
+        // uses both alike rather than its strongest two swings in three (it read as a basic attack on repeat). The main
+        // attack (most damage per second) still decides whether it closes in.
         if (attackPool.Count > 0)
         {
             var primary = PrimaryCompanionAttack(comp);
@@ -1983,9 +1996,8 @@ public sealed partial class MercenaryModule
                 && !(comp.Monster.LastTarget is not null && now >= comp.Monster.Walk.ArrivesAt)
                 && now >= comp.Monster.NextChaseRetryAt;
             if (closeIn) fallbackMelee = null;
-            bestPlain = closeIn ? null : primaryInReach && (comp.AttackPoolActions % 3 != 2 || others.Count == 0)
-                ? attackPool.First(s => s.Effect == primary!.Effect)
-                : others.FirstOrDefault() ?? attackPool[0];
+            bestPlain = closeIn ? null
+                : attackPool.MinBy(s => comp.LastUsedAt.GetValueOrDefault(s.Effect, double.NegativeInfinity));
         }
 
         // 5. Travel / Gap-closer (Leap Slam, Shield Charge, Flicker Strike, Flame Dash, Frostblink) when target is at mid/far range
@@ -2002,16 +2014,15 @@ public sealed partial class MercenaryModule
             }
         }
 
-        // Alternate specials and plain skills so cooldown specials fire promptly without starving 0-cd rotation
-        if (bestSpecial is not null && (bestPlain is null || !comp.LastActionWasSpecial))
+        // A cooldown skill in reach goes as soon as it is ready: its cooldown already spaces it out, and holding it back a
+        // turn after another one kept the Mercenary on its plain attacks.
+        if (bestSpecial is not null)
             return (bestSpecial, null);
         if (bestPlain is not null)
         {
             comp.AttackPoolActions++;
             return (bestPlain, null);
         }
-        if (bestSpecial is not null)
-            return (bestSpecial, null);
         if (fallbackMelee is not null)
             return (fallbackMelee, null);
 
@@ -2044,7 +2055,6 @@ public sealed partial class MercenaryModule
         m.BusyUntil = now + duration;
         m.LastTarget = null;
         comp.LastUsedAt[skill.Effect] = now;
-        comp.LastActionWasSpecial = skill.CooldownSeconds > 0 && skill.Attack.Use is null;
 
         if (skill.CooldownSeconds > 0)
             comp.Cooldowns[skill.Effect] = now + skill.CooldownSeconds;
