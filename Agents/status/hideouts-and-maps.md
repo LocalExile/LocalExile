@@ -334,7 +334,6 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Expedition in maps, Acts 6-10 and Logbooks supports explosive placement/undo (`0x02ca` `0x02`), detonation,
   biome remnants, all four wild faction leaders, co-op artifact sharing, Astrolabe/Ruthless scaling, and Locker sync
   ([league encounters](../docs/game/league-encounters.md#expedition-incursion-betrayal-and-pandemonium-scarabs)).
-- In an active Incursion, a Stone of Passage opens the selected room connection and removes the door.
   Logbooks (`WA 1810..1824`) activate via Dannig (`0x00d9`, `PortalVariation = 169`, `0x086a` Logbook mode) or the
   `RandomContentLogbook` Atlas anomaly, with 10 subterranean areas, 35 lore entries, Medved/Vorana/Uhtred/Olroth
   bosses, and the Olroth Bloodline Verisium Altar.
@@ -342,7 +341,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   and Dannig (discounted exchanges `0x0173`) persist stock across restarts and refresh via `0x0171`
   ([protocol](../docs/protocol/21-hideouts.md#expedition-logbooks-explosives-and-vendors-3293cd)).
   Map and Act 6 Coast encounters are client-verified; Logbook, subarea, boss and vendor flows need live checks.
-- Incursion: per-instance past rooms and portals, one architect choice per room and Time Dilation; temple pending.
+- Incursions have per-instance past rooms and portals, one architect choice per room and Time Dilation.
+  A Stone of Passage opens a selected connection and removes its door. The present-day temple is pending.
 - Betrayal (Jun, map master mission): Transportation or Intervention, kneel, MakeChoice; board pending.
   A completed mission sets LQF 592 (Jun's Invite to Hideout); Jun stands in the Oasis vault, Highgate, Karui Shores.
 

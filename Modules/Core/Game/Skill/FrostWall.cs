@@ -36,23 +36,26 @@ public static partial class Game
 
     static uint[] DiscardFrostWall(FrostWall wall)
     {
-        wall.Ended = true;
         var areaWalls = FrostWallsByArea.GetOrCreateValue(wall.Area);
         Player[] viewers;
+        (ProjectileInteraction Surface, uint Id)[] sections;
         lock (areaWalls)
         {
+            if (wall.Ended) return [];
+            wall.Ended = true;
             areaWalls.Remove(wall);
+            sections = [.. wall.Sections.Select(s => (s.Surface, (uint)s.Surface.Id))];
             viewers = [.. wall.Viewers];
             wall.Viewers.Clear();
         }
         var surfaces = ProjectileSurfaces.GetOrCreateValue(wall.Area);
         lock (surfaces)
-            foreach (var (_, surface) in wall.Sections)
+            foreach (var (surface, _) in sections)
                 surfaces.Remove(surface);
-        uint[] ids = [.. wall.Sections.Select(section => (uint)section.Surface.Id)];
+        uint[] ids = [.. sections.Select(section => section.Id)];
         foreach (uint id in ids)
             foreach (var viewer in viewers)
-                viewer.RemoveBlocker(id);
+                if (ReferenceEquals(viewer.Area, wall.Area)) viewer.RemoveBlocker(id);
         return ids;
     }
 

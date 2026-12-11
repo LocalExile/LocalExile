@@ -3459,7 +3459,8 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) frozen: its swing is cancelled");
                 return null;
             }
-            if (hammerAim is { } centre && a.Effect is int hammer)
+            // Yorishi's area-owned wall is armed on a landed hit (including a minion), never at the cast aim as well.
+            if (hammerAim is { } centre && a.Effect is int hammer && !IsYorishiIcePrison(m, a))
                 SpawnVaalGlacialHammerRing(player, id, m, hammer, centre);
             outcome = CommitMonsterHitLocked(player, id, m, a, now, player.Walk.Position(now), m.Walk.Position(now), checkRange: true, sequence: sequence);
             return outcome?.HitPacket;

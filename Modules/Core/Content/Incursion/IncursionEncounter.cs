@@ -58,9 +58,9 @@ public sealed class IncursionEncounter
         public bool Opened;
     }
 
-    /// <summary>The instance's incursions with what they need to run: Alva and her portal, the run's room and who is in it.</summary>
     internal sealed record PassageDoor(string Direction, (int X, int Y) Cell);
 
+    /// <summary>The instance's incursions with what they need to run: Alva and her portal, the run's room and who is in it.</summary>
     internal sealed class Live(IncursionRun run)
     {
         public readonly IncursionRun Run = run;
@@ -1087,19 +1087,24 @@ public sealed class IncursionEncounter
         if (live.Doors.IsEmpty || !CanUsePassage(kill.Player, live)
             || ItemsFor(kill.Player).Find(PassageStone) is not { Supported: true } type) return;
 
+        var instance = kill.Player.Instance;
         var ground = new WorldItemObject(kill.At.X, kill.At.Y, ItemCatalog.Create(type));
         uint id;
         lock (live.PassageStones)
         {
             if (live.Run.Current != IncursionRun.Stage.Inside || live.Run.Left is not > 0
                 || live.PassageStones.Count + live.HeldStones.Values.Sum() >= live.Doors.Count) return;
-            id = kill.Player.Instance.Ground.Add(ground, kill.Player);
+            id = instance.Ground.Add(ground, kill.Player);
             live.PassageStones.Add(id);
+            Interlocked.Increment(ref live.Dirty);
         }
         kill.Later(async () =>
         {
-            if (ReferenceEquals(kill.Player.Instance.Ground.Get(id), ground))
-                await SendGroundItem(kill.Player, id, ground, "Incursion Stone of Passage", justDropped: true);
+            if (!ReferenceEquals(instance.Ground.Get(id), ground)) return;
+            var sender = !kill.Player.Closed && !kill.Player.LeavingArea && ReferenceEquals(kill.Player.Instance, instance)
+                ? kill.Player : instance.PlayersExcept(kill.Player.Id).FirstOrDefault(c => !c.Closed && !c.LeavingArea);
+            if (sender is not null)
+                await SendGroundItem(sender, id, ground, "Incursion Stone of Passage", justDropped: true);
         });
     }
 

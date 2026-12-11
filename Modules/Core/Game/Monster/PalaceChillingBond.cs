@@ -9,8 +9,9 @@ public static partial class Game
     const double ChillingBondSampleSeconds = .10;
     static readonly RuleTable<GameArea, PalaceBond> PalaceBonds = new();
 
-    sealed class PalaceBond
+    sealed class PalaceBond(InstanceWorld world)
     {
+        public readonly InstanceWorld World = world;
         public int NextVariant;
         public int PendingReach;
         public double Next, Ends, Sample;
@@ -24,16 +25,32 @@ public static partial class Game
     internal static bool UsesPalaceChillingBond(MonsterCatalog.Variety variety, int effect) =>
         variety.Row == PalaceDominus && effect >= FirstChillingBond && effect < FirstChillingBond + ChillingBondVariants;
 
+    internal static Task LeavePalaceBond(Player player) => PalaceBonds.TryGetValue(player.Area, out var state)
+        ? ReleasePlayerDebuff(player, state) : Task.CompletedTask;
+
+    static void CleanupPalaceBonds()
+    {
+        foreach (var (area, state) in PalaceBonds)
+        {
+            foreach (var peer in state.World.Frames.Players())
+                if (ReferenceEquals(peer.Area, area) && !peer.Closed) _ = ReleasePlayerDebuff(peer, state);
+            OnGuardianArea(area, world =>
+            {
+                foreach (var link in state.Links) RemoveGuardianObject(world, link.Id);
+                RetireMonsters(world, state.World, state.Totems);
+            });
+        }
+    }
+
     internal static async Task TickPalaceChillingBond(Player player)
     {
-        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || !IsMonsterRunner(player)) return;
         var area = player.Area;
-        var (id, boss) = area.Monsters.FirstOrDefault(entry => entry.Value.Variety?.Row == PalaceDominus);
+        var (id, boss) = area.Monsters.FirstOrDefault(entry => entry.Value.Variety?.Row == PalaceDominus && !entry.Value.Dead);
         bool present = boss is not null && MonsterPresent(player, id, boss);
         if (!PalaceBonds.TryGetValue(area, out var state))
         {
             if (!present) return;
-            state = PalaceBonds.GetValue(area, _ => new());
+            state = PalaceBonds.GetValue(area, _ => new(player.Instance.World));
         }
         double now = AreaTime(player);
         if (!present || now >= state.Ends && state.Totems.Count > 0)
@@ -53,9 +70,10 @@ public static partial class Game
             }
         }
 
-        if (boss is null || !boss.Aggro) return;
-        if (state.Next == 0) state.Next = now + 5;
-        if (now >= state.Next && now >= boss.BusyUntil && boss.ClientSwingAt is null)
+        // Existing beams still lose endpoints and release their slow if Dominus drops aggro.
+        bool canCast = player.AiEnabled && boss is { Aggro: true };
+        if (canCast && state.Next == 0) state.Next = now + 5;
+        if (canCast && boss is not null && now >= state.Next && now >= boss.BusyUntil && boss.ClientSwingAt is null)
         {
             await CreatePalaceBond(player, id, boss, state, now);
             return;
@@ -139,16 +157,19 @@ public static partial class Game
 
         async Task LinkTotems(uint first, uint second)
         {
-            if (!LivingTotem(player, first) || !LivingTotem(player, second)) return;
-            var from = player.Area.Monsters[first].Walk.Position(now);
-            var to = player.Area.Monsters[second].Walk.Position(now);
+            bool Current() => GuardianRunner(player) && ReferenceEquals(player.Instance.World, state.World)
+                && LivingTotem(player, first) && LivingTotem(player, second);
+            if (!Current() || !player.Area.Monsters.TryGetValue(first, out var start)
+                || !player.Area.Monsters.TryGetValue(second, out var end)) return;
+            var from = start.Walk.Position(now);
+            var to = end.Walk.Position(now);
             if (from == to || Dist(from, to) > state.PendingReach) return;
             uint beamId = player.TakeObjectId();
             var beam = new BeamEffectObject(from.X, from.Y, first, to.X * BeamEffectObject.WorldPerCell,
                 to.Y * BeamEffectObject.WorldPerCell, second, ChillingBondBeam);
             if (await SendWorldCreate(player, beamId, () => InstanceEntities.CreateObject(beamId,
                 InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath), beam.Blob()), "[Palace] Chilling Bond",
-                wake: true))
+                still: Current, wake: true, awaitBirth: false))
                 state.Links.Add(new(beamId, first, second, from, to));
         }
     }
