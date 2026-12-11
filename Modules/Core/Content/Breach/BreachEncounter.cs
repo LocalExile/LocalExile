@@ -299,13 +299,18 @@ public sealed class BreachEncounter
     void Save(InstanceState instance, Encounter encounter) =>
         instance.ContentState[StateKey] = JsonSerializer.Serialize(encounter, serialization);
 
-    /// <summary>A close saved by main carries main's ramp Ease (1e6 s for a tiny step), which would hold the shrink for
-    /// days: such a Breach gets the won close (100 over 5 s) from its saved start.</summary>
+    /// <summary>A close saved by main carries main's ramp Shown/Ease (an Ease of 0.2 s up to 1e6 s), which could hold the
+    /// shrink for days: such a Breach gets the won close (100 over 5 s) from its saved start.</summary>
     internal static void FromMainSave(Breach b)
     {
-        if (!b.Gone && b.State >= ClosingEnraged && b.Line != Closing && !(b.Ease > 0 && b.Ease <= CloseFrom(CloseRadius).Seconds))
+        if (!b.Gone && b.State >= ClosingEnraged && b.Line != Closing && !OwnClose(b))
             (b.Shown, b.Ease) = CloseFrom(CloseRadius);
     }
+
+    /// <summary>Whether Shown/Ease are a close <see cref="Close"/> set (<see cref="CloseFrom"/>: Ease = Shown / CloseSpeed,
+    /// at most the won close's); main's ramp values almost never are.</summary>
+    static bool OwnClose(Breach b) =>
+        b.Ease >= 0 && b.Ease <= CloseFrom(CloseRadius).Seconds && Math.Abs(b.Shown - b.Ease * CloseSpeed) < 0.01;
 
     static BreachAtlas AtlasOf(Player player, Encounter encounter) => encounter.Atlas ??= BreachAtlas.From(player);
 
@@ -547,7 +552,10 @@ public sealed class BreachEncounter
         if (!await encounter.Gate.WaitAsync(0)) return;
         try
         {
-            if (await Advance(runner, encounter)) Save(instance, encounter);
+            bool changed = true;
+            // A tick that throws still saves what it committed (e.g. Vruun's raise cleared before his spawn).
+            try { changed = await Advance(runner, encounter); }
+            finally { if (changed) Save(instance, encounter); }
         }
         finally { encounter.Gate.Release(); }
     }
@@ -658,8 +666,11 @@ public sealed class BreachEncounter
             int i = breach.Fallen++;
             double angle = LootWalkAngle(i), radius = LootWalkRadius(i);
             // Near never returns the cell itself (it searches rings 6-20): resolve once, keeping a walkable walk point.
-            var spot = player.Layout.Validated(((int)Math.Round(at.X + Math.Cos(angle) * radius), (int)Math.Round(at.Y + Math.Sin(angle) * radius)));
-            try { await DropGroundItem(player, spot, falling[i].Item, "Unstable Breach monster loot", resolved: true); }
+            try
+            {
+                var spot = player.Layout.Validated(((int)Math.Round(at.X + Math.Cos(angle) * radius), (int)Math.Round(at.Y + Math.Sin(angle) * radius)));
+                await DropGroundItem(player, spot, falling[i].Item, "Unstable Breach monster loot", resolved: true);
+            }
             catch (Exception e) { Console.WriteLine($"[breach] Breach {breach.Index}: held item {i} failed to drop: {e.Message}"); }
         }
         if (breach.Fallen < falling.Count) return false;
@@ -792,9 +803,9 @@ public sealed class BreachEncounter
                     await CheckStabiliserProximity(runner, members, breach, atlas);
                     await SpawnWave(runner, encounter, breach, atlas, now);
                     float max = atlas.EffectiveMaxRadius;
-                    // A save from before the kill bar was a radius: give it a touch's head start over the timer, so it
-                    // does not collapse on its first tick, but below a full bar so it does not stabilise on it either
-                    // (main's score is not convertible).
+                    // A save from before the kill bar was a radius: give it a touch's head start over the timer, capped
+                    // below a full bar so it does not stabilise on its first tick (a save near main's 60 s timeout, whose
+                    // timer is past the cap, collapses at once; main's score is not convertible).
                     if (breach.KillRadius <= 0) breach.KillRadius = Math.Min(TimerRadius(Clock(breach, atlas, now)) + KillStart, 0.95) * max;
                     // Two bars (3.30 capture): the kill bar (the ring's target) moves only with the kills; the timer (the
                     // ground the client draws) runs on its own up to it. A full kill bar stabilises the Breach once the
@@ -898,17 +909,22 @@ public sealed class BreachEncounter
                     if (breach.Line != Closing)
                     {
                         if (now - breach.Since < breach.Ease) break;
+                        // The fall is committed before the sends, so a send that throws cannot lose the held loot.
+                        StartFall(runner, breach, now);
+                        changed = true;
                         await SendLine(members, row, breach, Closing, atlas, now, "closed");
                         await RemoveWave(runner, encounter, breach);
                         await RemoveStabilisers(runner, breach);
-                        breach.Falling = [];
-                        breach.FallFrom = runner.Walk.Position(now);
-                        breach.FallAt = now + BreachRulesets.Rate;
-                        breach.Fallen = 0;
-                        changed = true;
                     }
-                    // Restored after the closed line (the fall is not saved): its wave may still stand.
-                    else if (breach.Falling is null) await RemoveWave(runner, encounter, breach);
+                    // Restored after the closed line (the fall is not saved), or a tick that threw before its fall: its
+                    // wave may still stand, and loot held since falls.
+                    else if (breach.Falling is null)
+                    {
+                        await RemoveWave(runner, encounter, breach);
+                        bool held;
+                        lock (breach.HeldLoot) held = breach.HeldLoot.Count > 0;
+                        if (held) StartFall(runner, breach, now);
+                    }
                     if (await DropFallingLoot(runner, breach, now))
                     {
                         breach.Gone = true;
@@ -1151,16 +1167,16 @@ public sealed class BreachEncounter
         else if (state == Enraged)
             // Stabilised: the stabilising line again, run to its end (retail sends it with elapsed = duration).
             body = BreachRulesets.Body(breach.Index, breach.X, breach.Y, state, breach.Shown, breach.Target, breach.Ease, max);
-        else if (state is ClosingEnraged && breach.Ease > 0)
+        else if (state is ClosingEnraged && OwnClose(breach))
         {
             // The shrink Close set, from Shown to 0 over Ease; a player entering mid-shrink gets the rest of it, so the
             // ring meets the closed line.
-            float done = (float)Math.Clamp((now - breach.Since) / breach.Ease, 0.0, 1.0);
+            float done = breach.Ease > 0 ? (float)Math.Clamp((now - breach.Since) / breach.Ease, 0.0, 1.0) : 1f;
             body = BreachRulesets.Body(breach.Index, breach.X, breach.Y, state, breach.Shown * (1 - done), 0,
                 Math.Max(BreachRulesets.Rate, breach.Ease * (1 - done)), max, -BreachRulesets.Rate, 0);
         }
-        else if (state is Closing && breach.Ease > 0 && breach.Ease <= CloseFrom(CloseRadius).Seconds)
-            // The closed line carries elapsed = Ease (a Breach finished under main, with its ramp's Ease, gets the fixed one).
+        else if (state is Closing && OwnClose(breach))
+            // The closed line carries elapsed = Ease (a Breach finished under main, with its ramp's values, gets the fixed one).
             body = BreachRulesets.Body(breach.Index, breach.X, breach.Y, state, breach.Shown, 0, breach.Ease, max, -BreachRulesets.Rate, 0);
         else
             body = BreachRulesets.Body(breach.Index, breach.X, breach.Y, state);
@@ -1255,6 +1271,14 @@ public sealed class BreachEncounter
             StateMachine = v.StateMachine is { } sm && sm.IndexOf("minimap_icon") >= 0 ? sm.Set("minimap_icon", 1) : v.StateMachine,
         });
 
+    static void StartFall(Player runner, Breach breach, double now)
+    {
+        breach.Falling = [];
+        breach.FallFrom = runner.Walk.Position(now);
+        breach.FallAt = now + BreachRulesets.Rate;
+        breach.Fallen = 0;
+    }
+
     static async Task RemoveStabilisers(Player runner, Breach breach)
     {
         foreach (var stab in breach.Stabilisers)
@@ -1287,7 +1311,8 @@ public sealed class BreachEncounter
                 if (dormant) area.DormantMonsters.Remove(id);
                 else area.Monsters.Remove(id);
                 runner.Instance.World.MonsterOrigins.TryRemove(id, out _);
-                await SendWorldRemoval(runner, id, $"0x02bd Breach {breach.Index} wave monster 0x{id:x} removed");
+                try { await SendWorldRemoval(runner, id, $"0x02bd Breach {breach.Index} wave monster 0x{id:x} removed"); }
+                catch (Exception e) { Console.WriteLine($"[breach] Breach {breach.Index}: wave monster 0x{id:x} removal failed to send: {e.Message}"); }
             }
         }
         breach.Monsters.Clear();

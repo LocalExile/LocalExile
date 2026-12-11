@@ -81,7 +81,9 @@ public sealed class BreachBosses
             alone: false, extraMods: extra);
         if (id == 0) return 0;
 
-        await SetMonsterStates(runner, id, ("minimap_icon", 1), ("boss_life_bar", 1), ("spawned_in_breach", 1), ("breachenraged", 1));
+        // Once he is up his id is returned whatever a send below does, so the Breach waits for him.
+        try { await SetMonsterStates(runner, id, ("minimap_icon", 1), ("boss_life_bar", 1), ("spawned_in_breach", 1), ("breachenraged", 1)); }
+        catch (Exception e) { Console.WriteLine($"[breach] Vruun 0x{id:x}: his states failed to send: {e.Message}"); }
         var state = WildOf(instance) ?? WildStates.GetValue(instance, _ => new WildBossState { Atlas = atlas });
         await state.Gate.WaitAsync();
         try
@@ -99,7 +101,8 @@ public sealed class BreachBosses
         }
         finally { state.Gate.Release(); }
         foreach (var m in Members(runner))
-            await PlayerOf(m).Tell("Vruun, Marshal of Xesht emerges from the Breach!");
+            try { await PlayerOf(m).Tell("Vruun, Marshal of Xesht emerges from the Breach!"); }
+            catch (Exception e) { Console.WriteLine($"[breach] Vruun 0x{id:x}: a member's notice failed: {e.Message}"); }
         Console.WriteLine($"[breach] Spawned Vruun 0x{id:x} at ({at.X}, {at.Y}), level {level}");
         return id;
     }
@@ -135,8 +138,9 @@ public sealed class BreachBosses
                     if (aid != 0) rec.Adds.Add(aid);
                 }
                 // His three bells right after he rises (retail 3.30); the bell-or-hand mechanic below after that.
-                while (rec.BellsAt.Count > 0 && now >= rec.BellsAt[0])
+                while (rec.BellsAt is { Count: > 0 } bells && now >= bells[0])
                 {
+                    if (!Current(runner) || !ReferenceEquals(runner.Instance, instance)) break;
                     rec.BellsAt.RemoveAt(0);
                     try { await SpawnAdd(WildBossBellId); }
                     catch (Exception e) { Console.WriteLine($"[breach] Vruun 0x{rec.BossId:x}: a bell failed to spawn: {e.Message}"); }
