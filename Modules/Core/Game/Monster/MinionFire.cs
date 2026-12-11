@@ -238,7 +238,8 @@ public static partial class Game
                 || Dist(target.Walk.Position(now), at) > radius + LivingCollision.Size(target)) continue;
             var added = PoachersAddedPhysical(target, now);
             int physical = added.IsZero ? 0 : added.Scale(MinionAreaDamageFactor(monster, DamageType.Physical, minion.Own)).Roll(rng);
-            var contact = damagePacket.Add(DamageType.Physical, new(physical, physical));
+            double nearby = MeatShieldDamage(player, minion.Own, target, now);
+            var contact = damagePacket.Add(DamageType.Physical, new(physical, physical)).Scale(nearby);
             var penetration = cursedPen != 0 && target.HasCurses && target.Curses.HasActive(now)
                 ? new Penetration.PerType(basePenetration.Fire + cursedPen, basePenetration.Cold + cursedPen,
                     basePenetration.Lightning + cursedPen, basePenetration.Chaos, basePenetration.ColdVsChilled)
@@ -248,7 +249,8 @@ public static partial class Game
             int damage = MonsterTakesMitigated(target, mitigated, spell: false, now);
             if (damage > 0 && CommitMinionFireDamage(player, id, target, damage, at, now, "Minion Instability", minion)
                 && target.Life > 0 && !target.Dead && ignite.Max > 0
-                && IgniteOnHitLocked(player, id, target, ignite, critical: false, now, playerIgnite: false) is { } ignitePackets)
+                && IgniteOnHitLocked(player, id, target, ignite.ScaleDamage(nearby), critical: false, now,
+                    playerIgnite: false) is { } ignitePackets)
                 foreach (var packet in ignitePackets)
                     player.Minions.OutputQueue.Add(new(packet, "Minion Instability ignite", id, target));
         }
