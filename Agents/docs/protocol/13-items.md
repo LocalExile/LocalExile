@@ -837,7 +837,8 @@ tables; it changes nothing itself, the server's 0xbf does.
   stash tab the tab's stack shrinks (`AccountStash.Shrink`, written first) and the held part gets a character item id.
   Some panels' plain click on a stack also sends 0x7c, with amount = min(stack size, max stack) (the item-click handlers
   `0x1402efca0`, `0x1402f02f0`, `0x140302c40`, `0x140308b30`, `0x140309050`; the divination card trade slot, live
-  2026-12-09): an amount of the whole stack or more is the pick-up. Character rows go through the 0x28 path and its
+  2026-12-09): an amount of the whole stack or more on an item with a Stack component is the pick-up (the client
+  sends 0x7c only for those; anything else is refused as a split). Character rows go through the 0x28 path and its
   guards; a stash tab's whole stack is taken by `ItemMoves.SplitFromStash` ([18](18-stash.md)).
 - **Full stacks become their item:** CurrencyItems `FullStack_BaseItemTypesKey` (28 types: 5 Scroll Fragments → a
   Scroll of Wisdom, 20 shards → their orb, 100 splinters → their Breachstone or Emblem …). A stack that reaches its max
@@ -1245,8 +1246,9 @@ says "heavily skewed against a fully negative/positive result"): an even split ~
 from even. The target stays in place as one copy; the other goes onto the cursor, and the use is refused while
 something is held (as with the Mirror of Kalandra). Order, as a current retail client sends it (ids there 0x232 /
 0x270 / 0xc5): 0x225 effect, 0x263 used, 0xbf on the target's inventory (target and Mist replaced), then one server
-frame later 0xbf on the cursor (inventory 0x0d) adding the copy at 0,0; ours sends it in the next area frame
-(a pause holds it; a module reload that drops the timer sends it at once). The 3.29.3d client holds the
+frame later 0xbf on the cursor (inventory 0x0d) adding the copy at 0,0; ours sends it a frame of real time later
+on the area's frame context (not an area timer, which a pause stops while the use's handling blocks the resume). The
+3.29.3d client holds the
 copy: clicking an empty cell places it (robot 2026-12-09).
 Retail's 0x225 seventh u32 is the target's ItemVisualIdentity HASH16 (0xf71f `Amulet8`, 0xfbe2 `Ring5` in the
 capture); ours sends 0. With the target in a stash tab the order is the same (robot 2026-12-11). A Hinekora's Lock on

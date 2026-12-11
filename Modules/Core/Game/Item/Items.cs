@@ -1925,15 +1925,15 @@ public static partial class Game
     // its id), the split-off part is held as a new item (0xbf cursor).
     public static async Task SplitStack(Player player, InstanceItems.SplitStack split, string hex)
     {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x007c split {split}: refused (closed or dead): {hex}");
+            return;
+        }
         var items = ItemsOf(player);
         int amount = (int)Math.Min(split.Amount, ushort.MaxValue);
         if (OpenStashOrNull(player) is { } stash && stash.TabOf(split.InventoryId) is int tab)
         {
-            if (player.Closed || player.LeavingArea || player.PlayerLife == 0)
-            {
-                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x007c split {split} in stash tab {tab}: refused (closed or dead): {hex}");
-                return;
-            }
             // From a stash tab: the tab's stack shrinks and the split-off part is held with a character id, in one transaction.
             if (ItemMoves.SplitFromStash(stash, items, tab, split.ItemId, amount, ShapeOf) is not var (left, part))
             {
@@ -2688,10 +2688,16 @@ public static partial class Game
                 }
                 // Under Hinekora's Lock the seeded roll is the previewed one (Messages.ComputeForesightPreview); Reflect clears
                 // the Lock's state on both copies.
+                if (items.Items(PlayerInventories.Cursor).Count > 0)
+                {
+                    Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 Reflecting Mist on item {target.Id}: refused, cursor not empty{where}");
+                    return;
+                }
                 var (kept, reflected) = RollsFor(player).Reflect(target.Item, random);
-                if (foreseeing) player.ForesightRequest = null;
                 if (await CommitUse(player, items, stash, usedSpot, targetSpot, used.Item.TypeHash, type.Name, kept, reflected,
                         heldAfterUse: true) is not { Held: { } mistCopy }) return;
+                // A refused use keeps Hinekora's Lock's previewed state, as the other currency does.
+                if (foreseeing) player.ForesightRequest = null;
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 Reflecting Mist ({used.Id}) on item {target.Id}: reflected, copy {mistCopy.Id} on the cursor{where}; from: "
                     + string.Join("; ", target.Item.Mods.Select(ItemsFor(player).Mods.Describe)) + " | kept: "
                     + string.Join("; ", kept.Mods.Select(ItemsFor(player).Mods.Describe)) + " | copy: " + string.Join("; ", reflected.Mods.Select(ItemsFor(player).Mods.Describe)));
@@ -2939,8 +2945,9 @@ public static partial class Game
         List<InventoryItem> usedNow = left is { } l ? [l] : [];
         string spent = $"{name} used" + (left is null ? ", stack gone" : $", {left.Item.StackSize} left");
         // Retail order for a held copy that comes with a change (a current retail client's Reflecting Mist capture): the
-        // effect, the currency used, the inventory change, then the cursor in the next server frame (an area frame here:
-        // a pause holds it; a module reload dropping the timer sends it at once instead of blocking this connection).
+        // effect, the currency used, the inventory change, then the cursor in the next server frame. A frame of real time on
+        // the frame's context, not an area timer: this runs in the connection's own message handling, and a pause stops the
+        // area's timers while the handling must end for the resume (C→S 0x1d4) to be read (AreaFrames.Input).
         if (heldAfterUse) await SendCurrencyUsed(player, stash, used, target, changed, currencyTypeHash, name, revealFlash, useEffect, effectFirst: true);
         if (changed is null)
             await SendPlace(used, [used.Id], usedNow, spent);
@@ -2954,9 +2961,11 @@ public static partial class Game
         }
         if (heldItem is not null)
         {
-            if (heldAfterUse) await AreaDelayEndingOnDrop(player, FrameMs / 1000d);
-            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor), items.NextRevision(PlayerInventories.Cursor), [], [heldItem]),
-                $"0x00bf cursor: {name} made item {heldItem.Id}");
+            if (heldAfterUse) await Task.Delay(FrameMs);
+            // A connection that closed or left the area meanwhile gets the saved cursor with its next inventory instead.
+            if (!heldAfterUse || (!player.Closed && !player.LeavingArea))
+                await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor), items.NextRevision(PlayerInventories.Cursor), [], [heldItem]),
+                    $"0x00bf cursor: {name} made item {heldItem.Id}");
         }
         if (!heldAfterUse) await SendCurrencyUsed(player, stash, used, target, changed, currencyTypeHash, name, revealFlash, useEffect);
         if (flagged) await SetQuestFlags(player, questFlags!);

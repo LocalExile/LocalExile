@@ -348,7 +348,7 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                 // properties 0x142208700 (MagicProperties), u8, u8.
                 case "Mods":
                 {
-                    const ushort coreAndSlotFlags = 0x0002 | 0x0004 | 0x0010 | 0x0020 | 0x0040 | 0x0080 | 0x0100 | 0x0200 | 0x0400;
+                    const ushort coreAndSlotFlags = 0x0002 | 0x0004 | 0x0008 | 0x0010 | 0x0020 | 0x0040 | 0x0080 | 0x0100 | 0x0200 | 0x0400;
                     ItemModsWireExtension ext = ModsWireOf is { } modsWire ? modsWire(this) : default;
                     byte[]? beforeRelic = ext.BeforeRelic is { Length: > 0 } br ? br : null;
                     byte[]? afterMagic = ext.AfterMagicProperties is { Length: > 0 } am ? am : null;

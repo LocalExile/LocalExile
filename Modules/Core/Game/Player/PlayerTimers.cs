@@ -72,12 +72,7 @@ public static partial class Game
     static Task PlayerAreaDelay(Player player, double seconds, CancellationToken stopping = default) =>
         AreaDelayCore(player, seconds, stopping, playerOwned: true);
 
-    /// <summary><see cref="AreaDelay"/> that also ends when its timer is dropped (a module reload): for a wait inside a
-    /// player's own message handling, which must not stay blocked (Reflecting Mist's copy onto the cursor).</summary>
-    static Task AreaDelayEndingOnDrop(Player player, double seconds) =>
-        AreaDelayCore(player, seconds, default, playerOwned: false, endOnDrop: true);
-
-    static Task AreaDelayCore(Player player, double seconds, CancellationToken stopping, bool playerOwned, bool endOnDrop = false)
+    static Task AreaDelayCore(Player player, double seconds, CancellationToken stopping, bool playerOwned)
     {
         if (!player.Frames.Running)
             return AreaUpdateContext.Value is { } state
@@ -93,7 +88,7 @@ public static partial class Game
         InArea(player, a =>
         {
             if (stopping.IsCancellationRequested || (playerOwned && player.Closed)) { reg.Dispose(); return; }
-            Volatile.Write(ref scheduled, ScheduleAreaDelay(a, frames, done, reg, owner, CombatLifetime, endOnDrop));
+            Volatile.Write(ref scheduled, ScheduleAreaDelay(a, frames, done, reg, owner, CombatLifetime));
             if (stopping.IsCancellationRequested) Volatile.Read(ref scheduled)?.Cancel();
         });
         return done.Task;
@@ -101,12 +96,12 @@ public static partial class Game
 
     // Separate closure scope so the timer's OnEnd/OnCancel delegates never hoist Player from AreaDelayCore's InArea callback.
     static AreaTimer ScheduleAreaDelay(GameArea area, long frames, TaskCompletionSource done,
-        CancellationTokenRegistration reg, EntityId? owner, object? source, bool endOnDrop = false) =>
+        CancellationTokenRegistration reg, EntityId? owner, object? source) =>
         area.Timers.Add(new AreaTimer
         {
             EndFrame = area.Frame + frames,
             OnEnd = _ => { reg.Dispose(); done.TrySetResult(); },
-            OnCancel = endOnDrop ? () => { reg.Dispose(); done.TrySetResult(); } : reg.Dispose,
+            OnCancel = reg.Dispose,
             Owner = owner,
             Source = source,
         }, area.Frame);

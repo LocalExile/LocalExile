@@ -1333,9 +1333,10 @@ public sealed partial class PlayerInventories
     }
 
     /// <summary>The item <paramref name="itemId"/> in <paramref name="row"/> when a split of <paramref name="amount"/>
-    /// asks for all of it (amount at least its stack size), otherwise null.</summary>
+    /// asks for all of it (positive amount at least its stack size on a stackable item), otherwise null.</summary>
     public InventoryItem? WholeStack(byte row, uint itemId, int amount) =>
-        Items(row).FirstOrDefault(i => i.Id == itemId) is { } stack && amount >= stack.Item.StackSize ? stack : null;
+        amount > 0 && Items(row).FirstOrDefault(i => i.Id == itemId) is { } stack
+        && stack.Item.Components.Contains("Stack") && amount >= stack.Item.StackSize ? stack : null;
 
     (InventoryItem Stack, InventoryItem Held)? SplitCore(byte row, uint itemId, int amount, out string why)
     {

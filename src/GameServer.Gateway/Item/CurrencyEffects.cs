@@ -409,7 +409,8 @@ public static class CurrencyEffects
     /// mean 35 and deviation 25 rounded and redrawn outside 10-100 (proposed in the post's comments; it matches
     /// every 5-strand bucket of the data within sampling noise).</summary>
     public static Item? Remembrance(Item item, ItemCatalog.BaseType type, Random random) =>
-        item.Rarity == ItemRarity.Normal && !item.Corrupted && !item.Mirrored
+        item.Rarity == ItemRarity.Normal && !item.Corrupted && !item.Mirrored && !type.Unmodifiable
+        && item.Components.Contains("Mods")
         && (type.Components.Contains("Weapon") || type.Components.Contains("Armour")
             || type.Class is "Amulet" or "Ring" or "Belt" or "Quiver")
             ? item with { MemoryStrands = RollRemembranceStrands(random) } : null;

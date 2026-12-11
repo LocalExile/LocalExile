@@ -656,7 +656,7 @@ public sealed class ItemRolls
         if (item.Synthesised) return 0x132B;
         if (item.Influences != ItemInfluence.None) return 0x1320;
         if (item.Rarity != ItemRarity.Rare) return 0x04D4;
-        if (item.Sockets.Count > 0) return 0x1975;
+        if (item.Sockets.Count > 0 || item.Components.Contains("Sockets")) return 0x1975;
         return type.CanBeMirrored ? null : 0x04C9;
     }
 
@@ -700,7 +700,13 @@ public sealed class ItemRolls
                 ? Math.Sign(v) * (int)((long)Math.Abs(v) * percent / 100) : v).ToArray();
             var up = item.Mods[i] with { Values = values };
             var down = InvertedOf(mod.Id) is { } inverted
-                ? up with { Hash = inverted.Hash }
+                ? up with
+                {
+                    Hash = inverted.Hash,
+                    Values = values.Select((v, s) => s < mod.Stats.Count && mod.Stats[s].Scalable
+                        && s < inverted.Stats.Count && inverted.Stats[s].Id == mod.Stats[s].Id
+                        && inverted.Stats[s].Max < 0 ? -v : v).ToArray(),
+                }
                 : up with { Values = values.Select((v, s) => s < mod.Stats.Count && mod.Stats[s].Scalable ? -v : v).ToArray() };
             (kept[i], copy[i]) = positive.Contains(i) ? (up, down) : (down, up);
         }

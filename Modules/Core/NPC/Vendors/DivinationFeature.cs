@@ -36,6 +36,7 @@ static class DivinationFeature
             Close(player);
             return Task.CompletedTask;
         });
+        module.Lifetime.Own(GameEvents.RowHoldsItems.Add(module.Manifest.Id, (player, row) => row == Row && !Current(player)));
         GameEvents.InventoryPick.Add(module.Manifest.Id, (player, pick) =>
             Task.FromResult(pick.InventoryId == PlayerInventories.InventoryId(Row) && !Current(player)));
         GameEvents.InventoryPlace.Add(module.Manifest.Id, (player, place) =>
