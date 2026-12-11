@@ -34,6 +34,31 @@ public static partial class Game
             foreach (var wall in walls) wall.Attach(player);
     }
 
+    static uint[] DiscardFrostWall(FrostWall wall)
+    {
+        var areaWalls = FrostWallsByArea.GetOrCreateValue(wall.Area);
+        Player[] viewers;
+        (ProjectileInteraction Surface, uint Id)[] sections;
+        lock (areaWalls)
+        {
+            if (wall.Ended) return [];
+            wall.Ended = true;
+            areaWalls.Remove(wall);
+            sections = [.. wall.Sections.Select(s => (s.Surface, (uint)s.Surface.Id))];
+            viewers = [.. wall.Viewers];
+            wall.Viewers.Clear();
+        }
+        var surfaces = ProjectileSurfaces.GetOrCreateValue(wall.Area);
+        lock (surfaces)
+            foreach (var (surface, _) in sections)
+                surfaces.Remove(surface);
+        uint[] ids = [.. sections.Select(section => section.Id)];
+        foreach (uint id in ids)
+            foreach (var viewer in viewers)
+                if (ReferenceEquals(viewer.Area, wall.Area)) viewer.RemoveBlocker(id);
+        return ids;
+    }
+
     internal sealed record FrostWallContact((int X, int Y) At, int Radius, double More,
         Func<uint, (int X, int Y), bool> Covers, Action<uint> Hit);
 
@@ -255,27 +280,8 @@ public static partial class Game
         void EndFrostWall(FrostWall wall)
         {
             if (wall.Ended) return;
-            wall.Ended = true;
             frostWalls.Remove(wall);
-            var areaWalls = FrostWallsByArea.GetOrCreateValue(wall.Area);
-            (ProjectileInteraction Surface, uint Id)[] sections;
-            Player[] viewers;
-            lock (areaWalls)
-            {
-                areaWalls.Remove(wall);
-                sections = [.. wall.Sections.Select(s => (s.Surface, (uint)s.Surface.Id))];
-                viewers = [.. wall.Viewers];
-                wall.Viewers.Clear();
-            }
-            var surfaces = ProjectileSurfaces.GetOrCreateValue(wall.Area);
-            lock (surfaces)
-                foreach (var (surface, _) in sections)
-                    surfaces.Remove(surface);
-            foreach (var (_, id) in sections)
-            {
-                foreach (var viewer in viewers) viewer.RemoveBlocker(id);
-                RemoveTemporaryWallObject(wall.Area, id);
-            }
+            foreach (uint id in DiscardFrostWall(wall)) RemoveTemporaryWallObject(wall.Area, id);
         }
 
         void ClearFrostWalls()

@@ -25,7 +25,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Act 11 pinnacle bosses (Maven, Infinite Hunger, Black Star, Eater of Worlds, Searing Exarch, and Incarnations of
   Neglect, Fear, and Dread) have dedicated multi-phase controllers and boss drop tables; live verification and tuning
   remain pending except Fear's ([status](../status/monsters.md#partly-working)); Fear's Orb Fire values and late
-  joiners' view of its memory remain open.
+  joiners' view of its memory remain open. Calibrate Neglect's beam width and lock delay against a reference.
   Hits can make monsters flee ([11](../docs/protocol/11-skills.md) §6); a live check should settle the flee distance
   and whether the real server walks a fleeing monster with Monster.ot's `Flee` action instead of Move.
   Inherited Life corpse/sinking flags and the source eligibility predicate are implemented for ordinary creation
