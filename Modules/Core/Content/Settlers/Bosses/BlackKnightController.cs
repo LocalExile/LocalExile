@@ -538,11 +538,9 @@ public static class BlackKnightController
             arena.NextIntermissionWaveAt = now + 1.0;
             await SettlersBosses.PlayBossSkill(player, arena.BossId, boss, BossEffects, EffectSummonPillars, arena.Centre, now, 2.2);
             await SettlersBosses.Speak(player, arena.BossId, SettlersBosses.BlackKnightNpcRow, LinesPillarSlam);
-            // Spawn shrinking ring of stone pillar walls + laser cover pillars.
-            double ringRadius = phaseIndex == 0 ? 52.0 : 38.0;
-            int count = phaseIndex == 0 ? 12 : 10;
-            await SpawnPillarRing(player, arena, ringRadius, count, isLaserCover: false);
-            await SpawnPillarRing(player, arena, 24.0, 4, isLaserCover: true);
+            // Only the laser covers rise: the stone wall ring made the player glide on the client (server and client
+            // disagreed on its blocked cells) until the boss died.
+            await SpawnPillarRing(player, arena, 24.0, 3, isLaserCover: true);
         }
         else
         {
