@@ -98,7 +98,7 @@ public static partial class Game
     public static (uint Owner, uint RemainingMs) AllocationWire(Player player, uint id)
     {
         if (player.Instance.Ground.AllocationOf(id) is not { } held) return (0, 0);
-        if (OwnerLostHold(player.Instance.Ground, held)) return (0, 0); // no player ticked since: the release has not run yet
+        // Departure releases the hold on the area frame. Until then a create must show the same hold as pickup.
         long left = held.Remaining(Environment.TickCount64);
         return left <= 0 ? (0, 0) : (held.Owner.Id, (uint)Math.Min(left, 0x7fffffff));
     }
