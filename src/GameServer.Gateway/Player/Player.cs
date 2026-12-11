@@ -882,8 +882,13 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>Instance-local pack identifier from AreaPopulation.Spawn (0 when spawned standalone).</summary>
     public int PackId { get; init; }
     public bool DropsAreaCard { get; init; }
-    /// <summary>Original spawn cell for leash return when pulled past 2 × AggroRange.</summary>
-    public (int X, int Y) SpawnAnchor { get; init; }
+    /// <summary>Original spawn cell for leash return when pulled past 2 × AggroRange.
+    /// default = no leash return.</summary>
+    public (int X, int Y) SpawnAnchor { get => spawnAnchor; init => spawnAnchor = value; }
+    (int X, int Y) spawnAnchor;
+    /// <summary>Drops the leash: the monster no longer walks back to <see cref="SpawnAnchor"/> (a Blight lane monster
+    /// has no home). SpawnAnchor stays init-only for compiled mods.</summary>
+    public void ForgetSpawnAnchor() => spawnAnchor = default;
     /// <summary>True while walking back to <see cref="SpawnAnchor"/> after breaking pursuit.</summary>
     public bool ReturningHome;
     /// <summary>Earliest area time a ranged monster may perform another MinimumAttackDistance backoff move.</summary>

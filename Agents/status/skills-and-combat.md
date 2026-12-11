@@ -10,6 +10,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   (`[remaining, initial, absorbPct, 0, 0]` + `Stacks`), `0x01af`/`0x01b0`/`0x0261` hit/block/stun/kill feedback,
   and solo stall auto-pause.
 - Vaal Earthquake spends souls for a slam and delayed aftershock, then deals footstep hits while moving.
+- Vaal Cleave spends souls and grants kill buffs. Vaal Double Strike creates two doubles that strike and expire.
+- Vaal Glacial Hammer raises an ice ring on hit. Vaal Volcanic Fissure releases projectiles at each of six eruptions.
 - Mods can observe monster hits and typed damage over time on players. [Combat hooks](../docs/dev/modding.md#hooks)
 - Equipment-granted Fire, Cold, Lightning and Elemental Aegis shields absorb matching elemental hits and recharge
   after ten seconds; Balefire's Scorching Ray, Ruthless Arborix's Dash, Eber's Unification's Void Gaze,
@@ -451,8 +453,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Mirage Archer spawns non-blocking on the client (`Positioned.blocking = false`, `flags1 0x08`) so it does not trap
   player movement onto diagonals. Its attacks select the nearest eligible target within 80 cells through the area grid.
   Docs: [11](../docs/protocol/11-skills.md) Â§10.
-- Ice Nova of Frostbolts expands from up to two active player Frostbolt projectiles near the aimed point with its native
-  more-damage multiplier (not checked live). Docs: [11](../docs/protocol/11-skills.md) Â§9a.
+- Ice Nova of Frostbolts expands from up to two nearby Frostbolts. Linked Spell Echo adds a wave on those same bolts
+  for one mana cost. Docs: [11](../docs/protocol/11-skills.md) Â§9a.
+- Beast companions apply Multistrike repeat and Melee Splash modifiers to hits and damaging ailments.
+- Greater Spell Echo scales each repeated minion spell hit. A Flame Sentinel demonstrates both repeat steps.
 - Double Strike of Momentum gains stages per started pair of swings, including Multistrike repeats. The stage counter,
   attack cadence and skill panel follow each gain and reset on movement.
 - Glacial Hammer's third strike amplifies Freeze duration from hit damage, and strikes shatter frozen non-unique

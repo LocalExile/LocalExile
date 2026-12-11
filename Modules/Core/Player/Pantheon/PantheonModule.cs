@@ -227,10 +227,11 @@ static class PantheonRules
             global::Game.QuestFlagCommit? commit = null;
             bool on = true;
             bool alreadyUnlocked = false;
+            // No EndGameAvailable check: a soul unlocks its upgrade before An End to Hunger, whose effects only apply
+            // after it (ClientStrings PantheonUpgradeUnavailableTillEndgame; PantheonCatalog.ChosenStats).
             Saves.Atomically(() =>
             {
                 if (player.Closed || player.LeavingArea || global::Game.HardcoreProgressBlocked(player)
-                    || direct && !player.Character.EarnedQuestFlag(Quests.EndGameAvailable)
                     || items.Items(row).FirstOrDefault(i => i.Id == vessel.Id)?.Item != vessel.Item) return;
                 EnsureSharedSoulData(player);
                 bool upgraded = ClientHasQuestFlag(player, soul.UpgradeFlag);

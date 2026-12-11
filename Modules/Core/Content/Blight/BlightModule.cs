@@ -22,6 +22,7 @@ public sealed class BlightModule : IModule
         var encounter = new BlightEncounter();
         module.Lifetime.Own(new Cleanup(() =>
         {
+            encounter.SaveForReload();
             encounter.Runs.Clear();
             BlightTowers.ClearAllImbuements();
             BlightEncounter.ClearBlightreach();

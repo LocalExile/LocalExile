@@ -2706,7 +2706,7 @@ public static partial class Game
         double reoccurrenceMore = Math.Max(0, 1 + GolemStat(supported.Stats, Stat.SupportSpellRapidFireRepeatUseDamagePlusPctFinal) / 100d);
         int reoccurrenceBonusPerStep = seals > 0
             ? GolemStat(CharacterPlayerStats(player), Stat.AlternateAscendancyRapidFireSupportUseDamagePlusPctFinalPerReoccurance) : 0;
-        if (UsesProjectileRuntime(gem.Effect) && !IsVolcanicFissure(gem.Effect)
+        if (UsesProjectileRuntime(gem.Effect) && !IsVolcanicFissure(gem.Effect) && !IsDirectedFissure(SkillsFor(player).EffectId(gem.Effect))
             && !CremationEffect(SkillsFor(player).EffectId(gem.Effect)))
             return ScheduleGemProjectile(player, skillId, gem, to,
                 actionToken ?? cooldownUse?.ActionToken ?? player.ActionCount, recoveryGeneration, cooldownUse, criticalRoll,
@@ -2982,6 +2982,8 @@ public static partial class Game
         }
         if (SkillsFor(player).EffectId(gem.Effect) == VaalReaveEffect)
             StartVaalReave(player, supported.Stats);
+        var frostboltNova = effectId == FrostboltNovaEffect && spellRepeats > 0
+            ? new FrostboltNovaUse(player.ProjectileEpoch, spellRepeats) : null;
         double sealGap = seals == 0 ? 0 : (CastMs(player, gem.Effect, skillId) ?? 0) / 10000d;
         for (int release = 0; release <= Math.Max(spellRepeats, meleeRepeats) + seals; release++)
         {
@@ -3076,6 +3078,9 @@ public static partial class Game
                     RallyingDamage = rallyingDamage, TraumaUse = traumaUse, RepeatTargets = repeatTargets,
 
                     SuspendExtraAreas = suspendExtraAreas,
+                    // Unleash reoccurrences also have repeat == 0. They select their own centres without
+                    // replacing the original bolts that Spell Echo follows or shortening the cast hold again.
+                    FrostboltNova = centre == to && (release == 0 || repeat > 0) ? frostboltNova : null,
                 },
             }));
             Hit(to, spell && !channelled && release == 0 ? cascadeAreas : null);
@@ -5050,6 +5055,7 @@ public static partial class Game
         (int X, int Y) at, playerAt;
         at = m.Walk.Position(now); playerAt = player.Walk.Position(now);
         var explosionEquipment = playerKill ? CaptureKillEquipment(player, m, at, now) : default;
+        QueueDeathBurst(player, id, m, at);
         bool blocked = HardcoreProgressBlocked(player);
         await SendVaalSouls(player);
         // Every kill in a survivors run feeds the run's own experience, whoever landed it (survivors-mode.md).

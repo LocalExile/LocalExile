@@ -27,7 +27,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   clock, with pauses and default attacks between throws; then read every class and stance's Melee views from the ACT
   and .ao in `scripts/re/anim_contacts.py` instead of `SpectralThrowRelease`'s table.
   Done when: each hit lands as the drawn weapon reaches the monster, out and back, for every class and weapon.
-- Verify transfigured Ice Nova repeats when the area expands from Frostbolts.
+- Verify Ice Nova of Deep Freeze with repeat supports.
+- Verify Greater Spell Echo repeat area and Awakened Spell Echo final-repeat double damage on minion spells.
 - **Cyclone's area:** check the `/set_aoe` radius live.
 
 ### The player's real stats
@@ -174,8 +175,8 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
 
 - Native acceptance of duplicates, removal/readd, cooldown refresh, held death notifications, Vaal Haste/Grace aura
   costs, death/resurrection and slow destination loading ([27](../docs/protocol/27-vaal-souls.md)).
-  Validate the [modular Behemoth candidate](../docs/game/behemoth.md) natively; other Vaal executors and official
-  distribution/capacity parity remain open.
+  Validate the [modular Behemoth candidate](../docs/game/behemoth.md) and the remaining Vaal executors.
+  Compare official soul distribution and capacity across weapon swaps, area transitions and gem replacement.
   Check Vaal Sweep push reach, Vaal Lightning Warp timing and Warchief's slam coverage with the client.
   Verify Absolution's emergence radius and the official sentinel AI cadence.
 

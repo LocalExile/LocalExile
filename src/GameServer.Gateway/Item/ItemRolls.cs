@@ -951,6 +951,31 @@ public sealed class ItemRolls
         return result with { Mods = mods, NameWords = rarity == ItemRarity.Rare ? RareName(t, rng) : [] };
     }
 
+    /// <summary>Moves each eligible affix one tier within its family. A roll past an end keeps the affix.</summary>
+    public Item? ChangeAffixTiers(Item item, ItemCatalog.BaseType type, Random rng)
+    {
+        if (item.Rarity != ItemRarity.Rare || !TryModifiable(item, out _)
+            || !ItemDrops.EquipmentClasses.Contains(type.Class) && type.Class is not ("Jewel" or "AbyssJewel")
+            || ClusterJewels.ThemeOf(type, item) is not null) return null;
+        var available = Pool(type, item).Select(entry => entry.Mod).ToArray();
+        var fractured = item.FracturedIndexes();
+        var mods = item.Mods.ToArray();
+        bool eligible = false;
+        for (int i = 0; i < mods.Length; i++)
+        {
+            if (mods[i].Section != ModSection.Explicit || fractured.Contains(i)
+                || catalog.Mods.ByHash(mods[i].Hash) is not { Families.Count: > 0 } current) continue;
+            var family = available.Where(affix => affix.GenerationType == current.GenerationType && affix.ModType == current.ModType
+                && affix.Families.SequenceEqual(current.Families)).OrderBy(affix => affix.Level).ThenBy(affix => affix.Row).ToArray();
+            int at = Array.FindIndex(family, mod => mod.Hash == current.Hash);
+            if (at < 0 || family.Length < 2) continue;
+            eligible = true;
+            int next = at + (rng.Next(2) == 0 ? -1 : 1);
+            if ((uint)next < (uint)family.Length) mods[i] = family[next].Roll(ModSection.Explicit, rng);
+        }
+        return eligible ? item with { Mods = mods } : null;
+    }
+
     /// <summary>Divine Orb: every explicit mod keeps its place and tier and rerolls only its values (a new tier would
     /// change the mod, and the client reorders the tooltip by mod). Null when the item has no explicit mods.</summary>
     public Item? Reforge(Item item, Random rng, UniqueCatalog.StatRoll? own = null)

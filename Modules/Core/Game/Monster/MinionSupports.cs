@@ -81,7 +81,9 @@ public static partial class Game
                 action.RepeatsRemaining = repeats;
                 action.RepeatCriticalRoll = AreaRng(player).Next(10_000);
             }
-            return action.RepeatCriticalRoll is int roll ? MinionDamageScale(original, 1, 1, criticalRoll: roll) : original;
+            if (action.RepeatCriticalRoll is not int roll) return original;
+            double echoMore = GreaterEchoHitMore(action.RepeatIndex, Own);
+            return MinionDamageScale(original, echoMore, 1, criticalRoll: roll);
         }
         if (!MinionMelee(player, original)) return original;
         if (action.RepeatIndex == 0)

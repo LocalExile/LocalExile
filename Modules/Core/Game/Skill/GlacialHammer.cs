@@ -1,5 +1,18 @@
 public static partial class Game
 {
+    const string VaalGlacialHammerEffect = "VaalGlacialHammer";
+
+    static void ReleasePlayerVaalGlacialHammerRing(Player player, int effect, IReadOnlyDictionary<uint, int> stats,
+        (int X, int Y) centre, double radius, double now)
+    {
+        double duration = SkillDurationModifiers.Seconds(stats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+            CharacterPlayerStats(player).GetValueOrDefault, stats.GetValueOrDefault, DurationKinds(player, effect));
+        var session = ProjectilesFor(player);
+        bool Current() => session.Active && !player.LeavingArea && !player.Closed && player.PlayerLife > 0;
+        session.ScheduleContact(GameServer.Core.Projectiles.ProjectileRuntime.Time(now), Current,
+            () => session.ReleaseFrostWallRing(player.Id, centre, radius, duration, team: 0, Current));
+    }
+
     sealed class GlacialHammerSequence
     {
         internal ushort Skill;

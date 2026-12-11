@@ -117,10 +117,13 @@ public static partial class Game
         var supportedFromBeast = BeastSupportedAttack(player, id, m, a, now, out var beast);
         var supported = beastAttack ?? supportedFromBeast;
         double baseStunSeconds = 0;
-        if (supported is not null && ruthless is { } blow)
+        if (supported is not null)
         {
-            supported = MinionDamageScale(supported, blow.HitMore, blow.AilmentMore);
-            baseStunSeconds = blow.BaseStunSeconds;
+            double hitMore = damageMore * (ruthless?.HitMore ?? 1);
+            double ailmentMore = damageMore * (ruthless?.AilmentMore ?? 1);
+            if (hitMore != 1 || ailmentMore != 1)
+                supported = MinionDamageScale(supported, hitMore, ailmentMore);
+            baseStunSeconds = ruthless?.BaseStunSeconds ?? 0;
         }
         MinionHitProfile? profile = null;
         if (supported is not null) MinionHitProfiles.TryGetValue(supported, out profile);

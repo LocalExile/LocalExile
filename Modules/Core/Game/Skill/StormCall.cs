@@ -334,6 +334,12 @@ public static partial class Game
             if (use.Impact is { } art)
                 Effect(marker.At.X, marker.At.Y, art, ProjectileRuntime.Time(StormCallImpactArtSeconds), radius);
             TotemNovaLocked(Player, this, totem, marker.At, radius, use.Sequence, sharedCritical: use.Critical);
+            if (SkillsFor(Player).EffectId(skill.Effect) == "StormCallAltX")
+            {
+                double more = Math.Max(0, 1 + skill.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d)
+                    * Math.Max(0, 1 + skill.Stats.GetValueOrDefault(Stat.SupportAdditionalTotemDamagePlusPctFinal) / 100d);
+                PlaceStormCallBlood(marker.At, radius, skill.Stats, caster, more, totem: totem);
+            }
         }
 
         internal void SuspendStormCall((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem spell,
@@ -440,7 +446,7 @@ public static partial class Game
         }
 
         internal void PlaceStormCallBlood((int X, int Y) at, int radius, IReadOnlyDictionary<uint, int> own,
-            IReadOnlyDictionary<uint, int> caster, double damageMore, bool? mine = null)
+            IReadOnlyDictionary<uint, int> caster, double damageMore, bool? mine = null, TotemState.Totem? totem = null)
         {
             int Own(uint stat) => own.GetValueOrDefault(stat);
             int Caster(uint stat) => caster.GetValueOrDefault(stat);
@@ -453,6 +459,8 @@ public static partial class Game
                 increased += DamageStats.SpellIncrease(s => ActorScale.Saturate(Get(s)));
             if (mine is { } isMine)
                 increased += Get(isMine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
+            else if (totem is not null)
+                increased += Get(Stat.TotemDamagePlusPct);
             double more = StormCallGroundMore.Aggregate(damageMore, (m, key) => m * Math.Max(0, 1 + Own(key) / 100d));
             if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
                 more *= PlayerHitDamage.SpellDamageMore(Caster, DamageTypeHistory.Physical);
@@ -464,7 +472,7 @@ public static partial class Game
             var damage = new SkillDamageContext(SkillHitKind.Spell, caster)
                 .OverTime(new DamageOverTime(DamageType.Physical, dps, duration));
             PlaceDamageGround(Vector(at), radius, duration, DamageType.Physical, damage.DamagePerSecond, Runtime.Now, TrarthusBloodArt,
-                loot: KillLootSupport.Read(own));
+                loot: KillLootSupport.Read(own), proxy: totem is not null, totem: totem);
         }
     }
 }

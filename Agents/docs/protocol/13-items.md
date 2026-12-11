@@ -280,7 +280,8 @@ rows over later website data when modifier values differ by game version.
 ### Ordinary random affixes
 
 `ItemRolls.cs`. An affix can roll when its Mods.dat row has the base's BaseItemTypes **ModDomain** (1 items, flasks
-their own), GenerationType 1 (prefix) or 2 (suffix), Level at most the item level, is not essence-only, and has a
+their own), GenerationType 1 (prefix) or 2 (suffix), Level at most the item level, is not essence-only, is not a
+battle royale row (Id containing `Royale`: `ModCatalog` gives those no spawn weights), and has a
 weight above 0 for the item's **tags**: the first of its SpawnWeight tags the item has gives the weight, the first
 matching GenerationWeight tag multiplies it by weight / 100. An item's tags are the `tag = "…"` lines of the Base
 sections along its `.it` chain (`ot_components.py --items` writes them to `data/item-types.json` as `tags`)
@@ -1278,8 +1279,9 @@ u16 0x029d, u16 key (BE, the client's +0xe1fa counter), u32 currency inventory, 
 u32 target inventory, u32 target item (all BE)
 ```
 
-Captured: `029C 0001 00000001 0000054D 00000001 0000054F` = key 1, Orb of Alchemy 1357 on wand 1359. Sender
-`0x142173fa0`, reader `0x141fa52d0`; it only sends when both inventories are the player inventory (`client+0xc9d0`).
+Captured: `029D 0001 00000001 0000054D 00000001 0000054F` = key 1, Orb of Alchemy 1357 on wand 1359. Sender
+`0x142173fa0`, reader `0x141fa52d0`. The currency can be in a stash tab: `029D 0002 00000807 4000002B 00000001
+40000051` came from an orb in stash inventory 0x807 (live 2026-12-11).
 The client sends 0x71 immediately after the 0x29d on the same use: 0x29d asks for the preview, 0x71 is the commit.
 The currency and the target are looked up as for 0x71 (`Game.Locate`), so either can be in a stash tab.
 
@@ -1295,6 +1297,13 @@ The 0x71 commit uses the preview stored for the matching key/currency/target/see
 `seed ^ currencyTypeHash` result), clears the flag and seed, consumes the currency and sends the normal 0xbf. The
 preview item and the committed item are byte-for-byte the same payload. Bench, Harvest, essence and every successful
 currency clear the state; a refused modification keeps it.
+
+An Awakener's Orb asks with **C→S 0x029e** (28 bytes: key, the currency, then the donor and the target, each an
+inventory and an item id; live 2026-12-11). The preview is the awakened target from its Lock seed, and the 0x73 use
+commits that item only while the orb, donor and target are unchanged in their original inventories. This preview
+is separate from a single-item use (`AwakenersOrb.cs`). A Shift-held currency whose stack is
+used up asks with **C→S 0x029f** by type (25 bytes, live 2026-12-11, [Hinekora's Lock](../re/hinekora-lock.md));
+the server previews from a stack of that type.
 
 The client's preview popup is the item popup's foresight element (`HinekoraForesightPopupIcon`,
 `HinekorasLockFutureSight`). The item popup's controller sends 0x29d when a currency is used in use mode on a
@@ -1471,11 +1480,17 @@ item overrides remain open. No extracted-data changes are required.
 
 ### Ancient Orb, chisels and the Eldritch rerolls (2026-11-05; local rules)
 
-- **Ancient Orb** reforges an uncorrupted unique piece of equipment as another unique of its item class and inventory
-  size, by the uniques' drop weights, keeping item level, quality, sockets and links; no corrupted or Replica results
-  (`UniqueCatalog.Reforge`).
+- **Ancient Orb** reforges an uncorrupted unique piece of equipment (not a jewel, flask or map, poewiki: since 3.20) as
+  another unique of its item class and inventory size, never one of the same name (3.29), by the uniques' drop weights
+  (estimates); no corrupted or Replica results (`UniqueCatalog.Reforge`). A unique is a result only up to the item's
+  level, counted as at least 40 (poewiki: an item level 2 tower shield rolls only Lycosidae, Trolltimber Spire and
+  Titucius' Span). Only the item level is kept: quality becomes 0, and sockets, links and the defence roll are rolled
+  as on a drop of that level (poewiki; a player's retail report, 2026-12-11: quality 0, new sockets can come linked).
+  An item with a socketed gem is refused, our own rule so no gem is lost. A vestigial unique, which takes no other
+  currency, becomes a regular unique without the vestigial flag (poewiki).
 - **Cartographer's Chisel** and Maven's Chisel reach the map-quality effect through their `CurrencyItems.Action`
-  (`add_map_alt_quality`): 20% of the map's AlternateQualityTypes row (`CurrencyEffects.Chisel`/`TryAction`).
+  (`add_map_alt_quality`): 20% of the map's AlternateQualityTypes row (`CurrencyEffects.Chisel`/`TryAction`), on any
+  tier and rarity since 3.28 (poewiki), unique maps included (live 2026-12-11).
 - **Eldritch Chaos and Eldritch Exalted Orbs** reroll or add to a rare's explicits as Chaos/Exalted do, only on an
   item carrying an Eater of Worlds or Searing Exarch implicit, which stays. The **Eldritch Orb of Annulment** is an
   Annulment under the same condition.
@@ -1484,9 +1499,13 @@ item overrides remain open. No extracted-data changes are required.
   Metamod); equal tiers are refused before spending.
 - **Orb of Unmaking**, used from the bag (C→S 0x58), grants one Atlas passive respec point and is consumed
   (CurrencyItems "Grants an atlas passive skill refund point"; [15](15-progression.md) §2).
-- **Orb of Binding** turns a normal uncorrupted weapon or armour piece into a rare (as Alchemy) with up to four linked
-  sockets: existing sockets keep their colour and added ones are White. The cap is the base's socket capacity plus the
-  item's local maximum-sockets stat; the item-level socket limit does not apply (it works below item level 25).
+- **Orb of Binding** checks the item (normal, not corrupted or mirrored, no socketed gem), rolls it rare as an Orb of
+  Alchemy (so no flask), then gives a weapon or armour piece up to four linked sockets: existing sockets keep their
+  colour and added ones are White. Anything else the Alchemy takes (maps, logbooks, rings, amulets, belts, jewels,
+  cluster jewels) keeps its sockets as they are (an Unset Ring keeps its one). The White sockets, the items taken and
+  the refusals follow a player's retail report (2026-12-11).
+  The cap is the base's socket capacity plus the item's local maximum-sockets stat; the item-level socket limit does
+  not apply (it works below item level 25).
 - **Tempering and Tailoring Orbs** (Heist module) add or replace a weapon or body armour Heist enchant: an equally
   likely row of `WeaponEnchantmentHeist*`/`ArmourEnchantmentHeist*` (no weights) up to the item level, never the
   White-socket or all-sockets-one-colour ones (3.29).
