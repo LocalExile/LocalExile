@@ -1041,9 +1041,10 @@ public static partial class Game
                     extraFortifyMs: ClusterNotableMechanics.OverlordFortifyMs(playerStats, snap.SweepWeaponClass, snap.SecondSweepWeaponClass)));
                 if (fortifiedThisHit) AfterFortificationGainLocked(player, playerStats);
                 stun = stun with { FortificationDamage = fortificationDamage, Fortified = fortifiedThisHit };
-                if (!state.RageGranted) state.RageGranted = RageOnHitWithWeaponLocked(player, attack: !state.Spell,
-                    melee: snap.IsMeleeSkill, critical, snap.SweepWeaponClass,
-                    skillStats, playerStats: playerStats, secondWeaponClass: snap.SecondSweepWeaponClass, target: m);
+                if (!state.RageGranted)
+                    state.RageGranted = RageOnHitWithWeaponLocked(player, attack: !state.Spell,
+                        melee: snap.IsMeleeSkill, critical, snap.SweepWeaponClass, skillStats, playerStats: playerStats,
+                        secondWeaponClass: snap.SecondSweepWeaponClass, target: m, retaliation: state.Retaliation);
                 if (snap.IsMeleeSkill)
                 {
                     if ((state.CriticalRoll.CorruptingCryExerts is not null || state.WarcryTriggers is not null) && !isSplashVictim)
