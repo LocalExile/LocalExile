@@ -1768,16 +1768,16 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         });
     }
 
-    /// <summary>The boss comes back in <paramref name="stance"/>: its record takes the stance and it is created again
-    /// (the client has no stance order of its own for this actor; the cinematic returns it the same way).</summary>
-    async Task EnterStance(Player player, byte stance)
+    /// <summary>Switches the boss's <c>.act</c> stance in place via <c>S→C 0x01b5</c> (<see cref="InstanceProtocol.SetStance"/>)
+    /// and records the stance on <c>MonsterOrigins</c> for late joiners.</summary>
+    async Task EnterStance(Player player, byte stance, bool emitWhenZero = false)
     {
         if (player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
             player.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { ActorStance = stance } };
-        if (stance == 0) return;
-        await SetWorldHidden(player, id, boss, true);
-        await SetWorldHidden(player, id, boss, false);
-        await SendToAreaMembers(Present(), peer => ShowBossLifeBar(id, boss, peer));
+        if (stance == 0 && !emitWhenZero) return;
+        await SendWorldRecord(player, id,
+            InstanceProtocol.SetStance(id, stance, InstanceProtocol.WorldOrderKey(id), 0xa001),
+            $"0x01b5 {Name} 0x{id:x} stance {stance}");
     }
 
     /// <summary>The phase ends: the end clip (the stance's ChangeToStance1) unless it was cut short, the stance record
@@ -1795,7 +1795,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         portalGeneration++;
         double now = AreaTime(player);
         if (!aborted && !boss.Dead) await PlayBasic(player, id, boss.Walk.Position(now), "ChangeToStance1");
-        await EnterStance(player, 0);
+        await EnterStance(player, 0, emitWhenZero: aborted);
         await SetMonsterStateAsync(player, id, boss, "phased", 0);
         player.Area.Buffs.Clear(id, ImmunityRow, id);
         foreach (var (portal, _) in portals.ToArray()) await ClosePortal(player, portal, now: aborted);

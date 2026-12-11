@@ -600,7 +600,13 @@ public static class InstanceProtocol
     public static byte[] MonstersRemaining(int remaining) =>
         new LoginWriter().U16(MonstersRemainingId).U8((byte)Math.Min(Math.Max(remaining, 0), byte.MaxValue)).ToArray();
 
-    public const ushort TeleportId = 0x1b7, MoveToId = 0x1ba, StopMovementId = 0x1bb, EnterWakeZoneId = 0x1a9, LeaveWakeZoneId = 0x1aa;
+    public const ushort SetStanceId = 0x1b5, TeleportId = 0x1b7, MoveToId = 0x1ba, StopMovementId = 0x1bb, EnterWakeZoneId = 0x1a9, LeaveWakeZoneId = 0x1aa;
+
+    /// <summary>S→C 0x1b5 (world group, class 0x1435e84d8, read 0x141fe44d0 → Actor 0x14219aa10 case 6 →
+    /// <c>0x141e9d3f0</c>; 13 bytes): switches an actor's <c>.act</c> stance index in place without recreating the
+    /// object. Retail: 810 in the 3.30 capture (opcode 0x01c2, e.g. <c>01c2 000001ef 000001ef a001 01</c>).</summary>
+    public static byte[] SetStance(uint objectId, byte stance, uint orderKey = 0, ushort checkpoint = 0) =>
+        new LoginWriter().U16(SetStanceId).U32(objectId).U32(orderKey).U16(checkpoint).U8(stance).ToArray();
 
     /// <summary>S→C 0x1bb (world group, class 0x1435e8218, read 0x141fe6e00 → Positioned 0x141e38590; 13 bytes):
     /// immediately halts a moving object's interpolated velocity and clears its move target. Retail: 22 in the 3.30

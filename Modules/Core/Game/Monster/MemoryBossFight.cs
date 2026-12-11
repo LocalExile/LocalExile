@@ -41,12 +41,18 @@ abstract class MemoryBossFight(uint id, SpawnedMonster boss, Player player) : At
         await SetWorldHidden(player, id, boss, false);
     }
 
-    /// <summary>Shows the boss at <c>render = 2</c> with its reveal functions; later creates take the fighting stance.</summary>
+    /// <summary>Shows the boss at <c>render = 2</c> with its reveal functions; switches out of <see cref="CineStance"/>
+    /// via <c>S→C 0x01b5</c> and updates <c>MonsterOrigins</c> for later creates.</summary>
     protected async Task Reveal(Player player)
     {
         if (boss.WorldHidden) await SetWorldHidden(player, id, boss, false);
         if (player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin) && origin.Object.ActorStance != 0)
+        {
             player.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { ActorStance = 0 } };
+            await SendWorldRecord(player, id,
+                InstanceProtocol.SetStance(id, 0, InstanceProtocol.WorldOrderKey(id), 0xa001),
+                $"0x01b5 {Name} 0x{id:x} fighting stance");
+        }
         await SetMonsterStateAsync(player, id, boss, "render", 2);
         foreach (string function in RevealFunctions)
             await SendWorldRecord(player, id, InstanceEntities.CallFunction(id, function), null);
