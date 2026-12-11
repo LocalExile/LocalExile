@@ -39,7 +39,7 @@ public sealed partial class MercenaryModule
     static readonly Dictionary<string, string> DiverEvents = new(StringComparer.Ordinal)
     {
         ["JoinParty"] = "DefeatedJoin", ["Banish"] = "DefeatedBanish", ["SetToReserve"] = "Reserve",
-        ["TakeItemGeneric"] = "DefeatedTakeItem", ["TakeItemRare"] = "DefeatedTakeItemRare", ["KillUnique"] = "KillRare",
+        ["TakeItemGeneric"] = "DefeatedTakeItem", ["KillUnique"] = "KillRare",
     };
 
     /// <summary>The class's voice: its encounter variety's name after "Mercenary" (<c>MercenaryWitch2_</c> → <c>Witch2</c>).</summary>
@@ -63,7 +63,9 @@ public sealed partial class MercenaryModule
             foreach (string? voice in new[] { OwnVoiceOf(build), ClassVoiceOf(kind) })
             {
                 if (voice is null) continue;
-                string name = voice == "DW" && DiverEvents.TryGetValue(evt, out var own) ? own : evt;
+                // Both Duelist .ot files use the same Take Item line even for Infamous builds.
+                string name = evt == "TakeItemRare" && voice is "Duelist1" or "Duelist2" or "DW" ? "TakeItemGeneric" : evt;
+                if (voice == "DW" && DiverEvents.TryGetValue(name, out var own)) name = own;
                 if (lines.First("Id", $"Merc_{voice}_{name}_Random") is { } line && line.Index <= ushort.MaxValue)
                     return ((ushort)npc.Index, (ushort)line.Index);
             }
@@ -147,9 +149,12 @@ public sealed partial class MercenaryModule
         string? function = null, why = null;
         if (stage is Stage.Met or Stage.Talk)
         {
+            // Stage is shared by the party. Only a player who opened the panel can walk away from a conversation.
+            if (stage == Stage.Talk && !GotEncounterInventories(player)) return;
             double distance = Dist(player.Walk.Position(now), m.Walk.Position(now));
             lock (run)
             {
+                if (run.Stage != stage || run.Body != body) return;
                 if (stage == Stage.Met && !run.Approached && distance <= ApproachRange)
                 {
                     run.Approached = true;
