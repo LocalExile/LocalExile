@@ -554,7 +554,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md) Â§10f, [20](../docs/protocol/20-damage.md) Â§2e.
 - Player minions: Conviction novas, Multistrike, Ruthless and Melee Splash. Docs: [11](../docs/protocol/11-skills.md) Â§10h.
   Infernal Legion causes self-burn and burning damage nearby. The only living minion receives the linked
-  Companionship reduction against self-burn. Minion Instability explodes a living minion at Low Life.
+  Companionship reduction against self-burn. Minion Instability explodes a living minion at Low Life. Meat Shield
+  scales that hit and its ignite against enemies near the player.
 - Life Recoup. Docs: [20](../docs/protocol/20-damage.md) Â§5.
 - Master Toxicist, Call to Arms, chaos pair resistances, chaos Energy Shield opt-out; Mana Recoup before Ward.
 - Ancestral Commander defences. Docs: [Ancestral Commander](../docs/game/ancestral-commander.md),
@@ -601,7 +602,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Spectre roars grant native charges ([minions](../docs/protocol/11-skills.md#10h-player-minions-that-fight)).
 - Blood Demon Pride ramps per enemy. Spectre proximity, low-life and construct buffs apply to eligible recipients.
 - Itemised spectres cast their ally auras. Animate Guardian shows its gear in the read-only equipment panel.
-- Fallen permanent spectres keep their slot and return at full life in a new area that allows summons.
+- Fallen permanent spectres keep their slot and show a Dead Spectre buff and orb until they recover at full life
+  in a new area.
   See [minions](../docs/protocol/11-skills.md#10h-player-minions-that-fight).
 - Wraithlord counts socketed Ghastly Eyes ([minions](../docs/protocol/11-skills.md#10h-player-minions-that-fight)).
 - Holy Strike summons weapon copies ([minions](../docs/protocol/11-skills.md#10h-player-minions-that-fight)).
@@ -832,6 +834,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Hexblast and its variants keep their primary target, hex-gated splash and hex consumption when cast by spell totems.
 - Summon Reaper of Eviscerating follows its owner, consumes allies and attacks on recast.
 - Predator targeting, Feeding Frenzy buffs, aggressive Skeleton Warrior dashes, defensive targeting and Meat Shield proximity damage.
+  Target selection and committed minion hits check visibility and untargetable encounter phases.
+  Active Herald of Agony crawlers and Herald of Purity sentinels follow the current limit.
   Docs: [11](../docs/protocol/11-skills.md) Â§10h.
 - Minion equipment rules: limits, restrictions, Triad Grip, Speaker's Wreath, Alberon's Warpath, and on-hit ailments.
 - Absolution and Dominating sentinels, Phantasms, direct Vaal Skeletons and Vaal Absolution/Domination ascensions.

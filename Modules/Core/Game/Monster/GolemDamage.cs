@@ -619,6 +619,7 @@ public static partial class Game
             // The fallen spectre keeps its slot and source until it can recover in another area.
             g.ReviveAt = SpectreRecoveryOnAreaChange;
             SummonBodyDiesLocked(player, g, shown: true, now);
+            ShowFallenSpectreLocked(player, g, now);
         }
         player.Golems.RefreshAt = 0;
         if (emitLife)

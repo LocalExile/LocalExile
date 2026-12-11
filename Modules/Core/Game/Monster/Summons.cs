@@ -1221,6 +1221,7 @@ public static partial class Game
             player.Area.Buffs.Clear(fighter.Id, MirageWarriorDisplayBuffRow);
         if (fighter.Definition.Kind == "Spectre")
         {
+            RemoveFallenSpectreVisualLocked(player, fighter.Id);
             ClearTurtleBoonLocked(player, fighter);
             ClearSpectreSpecialAuras(player, fighter);
             ClearSpectreTimedPayloadsLocked(player, fighter);
