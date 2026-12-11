@@ -1480,11 +1480,9 @@ item overrides remain open. No extracted-data changes are required.
   another unique of its item class and inventory size, never one of the same name (3.29), by the uniques' drop weights
   (estimates); no corrupted or Replica results (`UniqueCatalog.Reforge`). A unique is a result only up to the item's
   level, counted as at least 40 (poewiki: an item level 2 tower shield rolls only Lycosidae, Trolltimber Spire and
-  Titucius' Span). **Gap:** retail keeps only the item level (poewiki): quality becomes 0, and sockets and links are
-  rolled again, added sockets possibly already linked (a player's retail report, 2026-12-11); the defence roll is
-  rerolled too (poewiki).
-  The server keeps quality, sockets and links, and offers only uniques that can hold the sockets, so no socketed gem
-  is lost.
+  Titucius' Span). Only the item level is kept: quality becomes 0, and sockets, links and the defence roll are rolled
+  as on a drop of that level (poewiki; a player's retail report, 2026-12-11: quality 0, new sockets can come linked).
+  An item with a socketed gem is refused, our own rule so no gem is lost.
 - **Cartographer's Chisel** and Maven's Chisel reach the map-quality effect through their `CurrencyItems.Action`
   (`add_map_alt_quality`): 20% of the map's AlternateQualityTypes row (`CurrencyEffects.Chisel`/`TryAction`), on any
   tier and rarity since 3.28 (poewiki), unique maps included (live 2026-12-11).

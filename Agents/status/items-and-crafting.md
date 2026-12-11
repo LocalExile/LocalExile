@@ -164,7 +164,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   (live 2026-12-09).
   Docs: [13](../docs/protocol/13-items.md), "Veiled Scarab".
 - **Ancient Orb** (live 2026-12-11: item level outcomes, a different unique each time, influence removed, unique
-  jewels and flasks refused; quality, sockets and links are kept, which retail rerolls).
+  jewels and flasks refused, quality to 0, sockets, links and the defence roll rerolled).
   Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
 - **Orb of Chance** (local rule): upgrades Normal bases into chanceable Uniques weighted by `ItemDrops.UniqueWeight`
   (excludes Synthesised/Fractured/encounter-only/Replica/Foulborn/corrupted/mirrored; refuses Eldritch implicits).
