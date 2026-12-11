@@ -508,7 +508,7 @@ public static partial class Game
         void CopyFallback(uint localKey, uint supportKey)
         {
             if (own.GetValueOrDefault(supportKey) == 0 && local.GetValueOrDefault(localKey) is var percent and not 0)
-                own[localKey] = percent;
+                own[supportKey] = percent;
         }
     }
 
