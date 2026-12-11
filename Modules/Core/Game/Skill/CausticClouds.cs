@@ -205,7 +205,7 @@ public static partial class Game
             long at = ProjectileRuntime.Time(now);
             var point = Vector(position);
             return state.Grounds.Any(ground => ground.ChillStats is not null && ground.Start <= at && at < ground.End
-                && ground.Source.Active && ReferenceEquals(ground.Source.Player, owner)
+                && ReferenceEquals(ground.Source.Player, owner) && ActiveDamageGround(ground)
                 && GroundCoversPoint(ground, point, GroundRadiusAt(ground, at)));
         }
 

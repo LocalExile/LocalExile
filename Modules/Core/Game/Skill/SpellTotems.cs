@@ -996,7 +996,7 @@ public static partial class Game
                         int radius = SkillRadius(player, spell.Stats, spell: true, gem.Effect);
                         TotemNovaLocked(player, session, totem, centre, radius, sequence);
                         if (IsVortex(effect))
-                            session.PlaceVortexTotemGround(gem.Effect, spell.Stats, caster, centre, more);
+                            session.PlaceVortexTotemGround(totem, gem.Effect, spell.Stats, caster, centre, more);
                         else
                             session.PlaceColdSnapTotemGround(gem, centre, spell, caster, more);
                     }
