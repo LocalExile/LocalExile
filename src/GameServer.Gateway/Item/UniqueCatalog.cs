@@ -552,10 +552,11 @@ public sealed partial class UniqueCatalog
     /// uniques are not results. A unique is a result only when its drop
     /// level is at most the item's level, counted as at least <see cref="AncientOrbMinimumItemLevel"/> (poewiki: an
     /// item level 2 tower shield rolls Lycosidae, Trolltimber Spire and Titucius' Span). A Foulborn unique reforges
-    /// too, into an ordinary (non-Foulborn) unique (poewiki "Foulborn unique item").</summary>
+    /// too, into an ordinary (non-Foulborn) unique (poewiki "Foulborn unique item"), and a vestigial one into a regular
+    /// unique without the vestigial flag (poewiki Ancient Orb).</summary>
     public Item? Reforge(Item item, Func<string, double> weight, Random random)
     {
-        if (item.Rarity != ItemRarity.Unique || item.Corrupted || item.Mirrored || item.Vestigial
+        if (item.Rarity != ItemRarity.Unique || item.Corrupted || item.Mirrored
             || item.Sockets.Any(s => s.Gem is not null) || items.ByHash(item.TypeHash) is not { } current
             || !ItemDrops.EquipmentClasses.Contains(current.Class) || current.Class is "Jewel" or "AbyssJewel")
             return null;

@@ -1482,7 +1482,8 @@ item overrides remain open. No extracted-data changes are required.
   level, counted as at least 40 (poewiki: an item level 2 tower shield rolls only Lycosidae, Trolltimber Spire and
   Titucius' Span). Only the item level is kept: quality becomes 0, and sockets, links and the defence roll are rolled
   as on a drop of that level (poewiki; a player's retail report, 2026-12-11: quality 0, new sockets can come linked).
-  An item with a socketed gem is refused, our own rule so no gem is lost.
+  An item with a socketed gem is refused, our own rule so no gem is lost. A vestigial unique, which takes no other
+  currency, becomes a regular unique without the vestigial flag (poewiki).
 - **Cartographer's Chisel** and Maven's Chisel reach the map-quality effect through their `CurrencyItems.Action`
   (`add_map_alt_quality`): 20% of the map's AlternateQualityTypes row (`CurrencyEffects.Chisel`/`TryAction`), on any
   tier and rarity since 3.28 (poewiki), unique maps included (live 2026-12-11).

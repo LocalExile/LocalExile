@@ -2710,7 +2710,8 @@ public static partial class Game
             // currency (a Reflective Oil is not modelled).
             result = type?.Id == CurrencyEffects.HinekorasLock
                 ? RollsFor(player).ApplyLock(target.Item, random)
-                : target.Item.Vestigial || (target.Item.Mirrored && type?.Id != Wisdom) ? null
+                : target.Item.Vestigial && type?.Id != CurrencyEffects.AncientOrb
+                    || (target.Item.Mirrored && type?.Id != Wisdom) ? null
                 : ItemModStats.IsLockedByCorruption(target.Item, ItemsFor(player).Mods) && type?.Id != Wisdom
                     && type?.Id != VaalCorruption.DjinnOrb && !CurrencyEffects.TaintedIds.Contains(type?.Id ?? "") ? null
                 : type?.Id == CurrencyEffects.FacetorsLens
@@ -2858,8 +2859,9 @@ public static partial class Game
             || action is "add_flask_seal" or "add_flask_injector");
 
     // The item error a handled currency gets from its target's state, or null: a mirrored item takes only a Scroll of Wisdom
-    // (a Reflective Oil is not modelled), a vestigial item refuses currency (ItemErrorCannotApplyToVestigialItem), and a
-    // corrupted one takes only a Scroll of Wisdom and Tainted currency. An item the server does not handle keeps its "not handled" log.
+    // (a Reflective Oil is not modelled), a vestigial item refuses currency (ItemErrorCannotApplyToVestigialItem)
+    // except an Ancient Orb, which makes it a regular unique (poewiki), and a corrupted one takes only a Scroll of
+    // Wisdom and Tainted currency. An item the server does not handle keeps its "not handled" log.
     static bool RecognizedItemCurrency(Player player, ItemCatalog.BaseType type, bool essence) =>
         CurrencyEffects.Recognizes(ItemsFor(player), type, essence) || InfluencedItems.ExaltedOrbs.ContainsKey(type.Id)
         || type.Id == VaalCorruption.VolatileOrb
@@ -2874,7 +2876,7 @@ public static partial class Game
             return null;
         if (target.Mirrored) return type.Id == "Metadata/Items/Currency/CurrencyIdentification"
             ? null : InstanceItems.ItemErrorItemMirrored;
-        if (target.Vestigial) return ItemErrorCannotApplyToVestigialItem;
+        if (target.Vestigial && type.Id != CurrencyEffects.AncientOrb) return ItemErrorCannotApplyToVestigialItem;
         if (!ItemModStats.IsLockedByCorruption(target, ItemsFor(player).Mods)
             && type.Id is not (CurrencyEffects.VaalOrb or VaalCorruption.AltarCorrupt or VaalCorruption.TempleCorrupt
                 or VaalCorruption.TempleGemCorrupt or CurrencyEffects.MirrorOfKalandra))
