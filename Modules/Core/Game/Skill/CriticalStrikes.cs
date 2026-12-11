@@ -144,6 +144,7 @@ public static partial class Game
         Random? random, bool finalSpellRepeat = false)
     {
         twice = false;
+        forced |= skillRoll?.Forced == true;
         if (spell)
         {
             var spellStats = playerStats ?? CharacterPlayerStats(player);
@@ -180,7 +181,7 @@ public static partial class Game
         twice = false;
         playerStats ??= CharacterPlayerStats(player);
         if (CriticalProhibitedBy(playerStats, attack: true, own)) return false;
-        bool always = forced || AlwaysCritical(player, name => name is var key ? playerStats.GetValueOrDefault(key) : 0);
+        bool always = forced || skillRoll?.Forced == true || AlwaysCritical(player, name => name is var key ? playerStats.GetValueOrDefault(key) : 0);
         random ??= player.CriticalRandom;
         int luck = skillRoll is null ? CriticalExtraRollsFor(player, playerStats, own) : 0;
         bool mainCrit = always || mainChance > 0
@@ -198,13 +199,16 @@ public static partial class Game
     static int BifurcatedCriticalMultiplier(int multiplier, bool twice) => twice && multiplier > 100
         ? ActorScale.Saturate(100L + 2L * (multiplier - 100)) : multiplier;
 
-    public static SkillCriticalRoll CaptureSkillCriticalRoll(Player player, ushort skillId)
+    public static SkillCriticalRoll CaptureSkillCriticalRoll(Player player, ushort skillId) =>
+        CaptureSkillCriticalRoll(player, skillId, forced: false);
+
+    static SkillCriticalRoll CaptureSkillCriticalRoll(Player player, ushort skillId, bool forced)
     {
         int effect = SkillEffectId(player, skillId) is { } id ? SkillsFor(player).EffectRow(id) : -1;
         var own = skillId == SkillCatalog.FirstSkillId
             ? SkillsFor(player).EffectStats(effect, 1).ToDictionary(kv => kv.Item1, kv => kv.Item2)
             : SupportedSkill(player, skillId).Stats;
-        return new(CriticalExtraRollsFor(player, CharacterPlayerStats(player), own));
+        return new(CriticalExtraRollsFor(player, CharacterPlayerStats(player), own)) { Forced = forced };
     }
 
     // Baited Breath (always_crit_while_holding_fishing_rod): while holding a Fishing Rod every hit is a critical strike

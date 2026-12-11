@@ -141,11 +141,24 @@ public static partial class Game
     const string RetaliationUseHistory = "retaliation_use_history";
     const double RetaliationUseSeconds = 10;
 
-    static void RecordRetaliationUse(Player player, int effect, double now)
+    static readonly RuleTable<Player, Dictionary<int, int>> CruelRetortUses = new();
+
+    static bool RecordRetaliationUse(Player player, int effect, double now)
     {
         player.RecentEvents.RecordIndexed(RetaliationUseHistory, effect, now, RetaliationUseSeconds);
         if (player.StatSourcesCache?.Sources.GetValueOrDefault(Stat.ArmourPlusPctPerRetaliationUsedInPast10Seconds) is not (null or 0))
             MarkPlayerStats(player, PlayerStatStep.Sources);
+
+        if (PlayerStatValues(player).GetValueOrDefault(Stat.EveryFourthRetaliationUsedIsACriticalStrike) == 0)
+        {
+            CruelRetortUses.Remove(player);
+            return false;
+        }
+        if (!DamagingRetaliation(SkillsFor(player), effect)) return false;
+        var uses = CruelRetortUses.GetOrCreateValue(player);
+        int next = (uses.GetValueOrDefault(effect) + 1) % 4;
+        uses[effect] = next;
+        return next == 0;
     }
 
     static void SpendRetaliationWindow(Player player, RetaliationGate gate)

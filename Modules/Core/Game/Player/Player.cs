@@ -1803,6 +1803,7 @@ public static partial class Game
                     player.EnergyShield.Empty();
                     KeystoneRecovery.Remove(player);
                     PeriodicRetaliations.Remove(player);
+                    CruelRetortUses.Remove(player);
                     ClearEverlastingSacrifice(player);
                     ClearWardBreakOnDeath(player);
                     ClearFlaskMovementImmunity(player);
