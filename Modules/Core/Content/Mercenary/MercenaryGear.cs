@@ -85,10 +85,6 @@ public static class MercenaryGear
     /// <summary>Whether <paramref name="slot"/> is one of the four armour model slots a build's visual override can fill.</summary>
     public static bool IsArmourSlot(byte slot) => slot is Body or Helmet or Gloves or Boots;
 
-    /// <summary>The model slots the build's own armour art fills (<see cref="ArmourOf"/>). Retail keeps this art whatever armour
-    /// the mercenary wears: the official encounter visuals show it while the mercenary's Inventories hold rolled armour.</summary>
-    public static IReadOnlySet<byte> ArmourSlotsOf(MercenaryTables.Build build) => ArmourOf(build).Select(v => v.Slot).ToHashSet();
-
     /// <summary>Everything this mercenary wears, in slot order. Which base item fills a weapon or jewellery slot is not in the
     /// official data (only the classes are), so it is drawn uniformly from <paramref name="rng"/> among the bases a mercenary of
     /// this level can wear.</summary>

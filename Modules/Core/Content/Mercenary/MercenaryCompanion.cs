@@ -1986,8 +1986,6 @@ public sealed partial class MercenaryModule
         if (attackPool.Count > 0)
         {
             var primary = PrimaryCompanionAttack(comp);
-            var others = attackPool.Where(s => s.Effect != primary?.Effect)
-                .OrderBy(s => comp.LastUsedAt.GetValueOrDefault(s.Effect, double.NegativeInfinity)).ToList();
             bool primaryInReach = primary is not null && attackPool.Any(s => s.Effect == primary.Effect);
             // Out of reach of its main attack it closes in (or uses a special or travel skill), except on a secondary turn and
             // once its walk has ended without reaching or is backing off from a blocked chase.
