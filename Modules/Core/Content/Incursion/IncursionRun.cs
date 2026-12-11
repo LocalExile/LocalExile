@@ -121,14 +121,19 @@ public sealed class IncursionRun(IReadOnlyList<(int X, int Y)> spots, byte level
     /// <summary>A kill of one of the run's monsters (by the character or a minion): it adds <paramref name="seconds"/> and
     /// moves the bar; an architect's kill adds the same and is counted for the temple, not in the bar. False for anything
     /// that is not a live monster of the run.</summary>
-    public bool Kill(uint id, double seconds)
+    public bool Kill(uint id, double seconds) => Kill(id, seconds, out _);
+
+    internal bool Kill(uint id, double seconds, out IReadOnlyList<uint> fleeing)
     {
+        fleeing = [];
         lock (gate)
         {
             if (stage != Stage.Inside || !monsters.Remove(id)) return false;
             if (architects.TryGetValue(id, out int row))
             {
-                if (!killedArchitects.Contains(row)) killedArchitects.Add(row);
+                if (killedArchitects.Count != 0) return false;
+                killedArchitects.Add(row);
+                fleeing = architects.Keys.Where(monsters.Remove).ToArray();
             }
             else killed++;
             left += seconds;

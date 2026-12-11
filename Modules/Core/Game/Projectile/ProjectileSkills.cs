@@ -30,6 +30,9 @@ public static partial class Game
         const string shrapnelBallista = "Metadata/Projectiles/CrossbowShotgunProjectile";
         definitions[SteelShrapnelBallistaEffect] = SkillProjectileDefinition(SteelShrapnelBallistaEffect, shrapnelBallista,
             SkillProjectileParameters(SteelShrapnelBallistaEffect, shrapnelBallista));
+        const string hiddenBlade = "Metadata/Projectiles/HiddenBlade";
+        definitions[UnseenStrikeEffect] = SkillProjectileDefinition(UnseenStrikeEffect, hiddenBlade,
+            SkillProjectileParameters(UnseenStrikeEffect, hiddenBlade));
         const string frostBlade = "Metadata/Projectiles/IceStrikeProjectileNew";
         definitions["FrostBlades"] = SkillProjectileDefinition("FrostBlades", frostBlade,
             SkillProjectileParameters("FrostBlades", frostBlade));

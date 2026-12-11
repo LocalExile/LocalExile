@@ -154,12 +154,19 @@ public static partial class Game
     // presentation cannot be stranded in an old timer when Game is replaced.
     // The grounds are zones (one per ground, at it) reaching the player and the hostile monsters; a walker in or out
     // presents them again.
+    static void RemoveGroundArtLocked(Player player, FlaskGrounds.Ground ground)
+    {
+        if (ground.Object is uint obj) Automation(player).Packets.Add(new(InstanceProtocol.RemoveObject(obj),
+            $"0x02bd remove effect 0x{obj:x} ({ground.Kind} ends)", WorldId: obj, RemovesObject: true));
+    }
+
     const ZoneKind FlaskGroundZones = ZoneKind.FlaskGrounds;
 
     static void SyncFlaskGroundZones(Player player)
     {
         var hostile = ReachesHostileMonsters(player, body: false);
-        SyncZones(player, player.Id, FlaskGroundZones, player.FlaskGrounds.Grounds.Select(g => (g.Id, g.Radius, (g.X, g.Y))),
+        SyncZones(player, player.Id, FlaskGroundZones, player.FlaskGrounds.Grounds
+            .Where(ground => ground.Kind != FlaskGrounds.Kind.Slipstream).Select(g => (g.Id, g.Radius, (g.X, g.Y))),
             new(id => IsPlayerId(id.Value) ? 0 : hostile(id), Changed: id =>
             {
                 PresentNearby(player);
@@ -334,9 +341,8 @@ public static partial class Game
         }
         var pending = Automation(player);
         var endedGrounds = state.Expire(now);
-        foreach (var ground in endedGrounds)
-            if (ground.Object is uint obj) pending.Packets.Add(new(InstanceProtocol.RemoveObject(obj),
-                $"0x02bd remove effect 0x{obj:x} ({ground.Kind} ends)", WorldId: obj, RemovesObject: true));
+        foreach (var ground in endedGrounds) RemoveGroundArtLocked(player, ground);
+        if (endedGrounds.Any(ground => ground.Kind == FlaskGrounds.Kind.Slipstream)) SyncSlipstreamZones(player);
         if (endedGrounds.Any(g => g.Kind == FlaskGrounds.Kind.ConsecratedGround || g.Kind == FlaskGrounds.Kind.ProfaneGround && g.GrantsChaoticMight))
             WakeAlliesForGrounds(player);
         foreach (uint gone in state.BlindedMonsters().Except(player.Area.Monsters.Keys)) state.SetBlinded(gone, false, () => 0);

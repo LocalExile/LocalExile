@@ -21,6 +21,8 @@ public sealed class DamageAura
     public required ushort Skill { get; init; }
     public ushort? Visual { get; init; }
     public bool AppliesBurning { get; init; }
+    internal bool FixedOutgoingDamage { get; init; }
+    internal Action? Stopped { get; init; }
     /// <summary>The marks on the monsters inside: monster id → its buff id. The owner's end removes them.</summary>
     public required Dictionary<uint, ushort> Marks { get; init; }
     /// <summary>Whether the aura still runs (in the area's frame); once false the zone goes.</summary>
@@ -99,6 +101,13 @@ public static partial class Game
                 a.Zones.Remove(zone);
                 auras.Remove(aura);
                 aura.Applications.Clear();
+                if (aura.Stopped is { } stopped)
+                {
+                    foreach (uint id in aura.Marks.Keys) a.Buffs.Clear(id, aura.BuffRow, player.Id);
+                    foreach (var (id, _) in aura.Left) a.Buffs.Clear(id, aura.BuffRow, player.Id);
+                    aura.Marks.Clear();
+                    stopped();
+                }
             });
         });
     }
@@ -133,7 +142,7 @@ public static partial class Game
                         continue;
                     }
                     aura.Applications.TryAdd(id.Value, now);
-                    double dealt = damageOverTime.DamagePerSecond * RavenousDealtFactor(player, m);
+                    double dealt = damageOverTime.DamagePerSecond * (aura.FixedOutgoingDamage ? 1 : RavenousDealtFactor(player, m));
                     var (damage, carry) = MonsterBurn(m, damageOverTime with { DamagePerSecond = dealt }, seconds, now,
                         aura.IndependentCarry?.GetValueOrDefault(id.Value) ?? m.Burn);
                     if (aura.IndependentCarry is { } independent) independent[id.Value] = carry;
