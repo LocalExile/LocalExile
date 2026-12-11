@@ -187,17 +187,31 @@ public sealed class BetrayalEncounter
         var layout = player.Layout;
         if (!AllowsRandomLeagueEncounters(player) || player.Instance is not { } instance || layout.Walkable is not { } walkable || lives.TryGetValue(instance, out _)) return;
         var rng = new Random(area.Seed ^ 0x4a756e21);
-        if (!BetrayalPlan.Rolled(layout.Id, AreaLeagueStats(player), MapDevices.IsMapArea(layout.Hash), rng,
+        Job? plannedJob = null;
+        if (instance.KeptAreaStats is { } stats && stats.TryGetValue(Stat.BetrayalJobIndex, out int mask))
+        {
+            if (mask == 0) return;
+            var jobs = Enum.GetValues<Job>().Where(job => (BetrayalPlan.JobBit(job) & mask) != 0).ToArray();
+            if (jobs.Length == 0) return;
+            plannedJob = mask == -1 ? Job.Fortification : jobs[rng.Next(jobs.Length)];
+        }
+        else if (!BetrayalPlan.Rolled(layout.Id, AreaLeagueStats(player), MapDevices.IsMapArea(layout.Hash), rng,
             LeagueFor(player).HardMode, BetrayalPlan.ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES")))) return;
         if (Members.Count == 0) return;
         var owner = Owner(player) ?? player;
         var board = BetrayalRanks.Read(WorldOf(owner).CharacterData.Get(BetrayalRanks.SaveKey));
         instance.ContentState["Betrayal.interrogation.pending"] = JsonSerializer.Serialize(board.Where(p => p.Value.Turns > 0).Select(p => p.Key).ToArray());
-        if (BetrayalPlan.Pick(board, rng) is not { } member) return;
+        if ((BetrayalPlan.Pick(board, rng, plannedJob) ?? BetrayalPlan.Pick(board, rng)) is not { } member) return;
         bool Floor(int x, int y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 0);
         var taken = area.Taken.ToList();
         var arrival = AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, (layout.SpawnX, layout.SpawnY));
-        BetrayalPlan.Plan? plan = null;
+        var plan = BetrayalPlan.PlaceTerrain(member, layout.Level, Floor);
+        if (plan is null && member.Job is (Job.Fortification or Job.Research))
+        {
+            // Native features can fail placement for some seeds. Still run an encounter the map can host.
+            if (BetrayalPlan.Pick(board, rng) is not { } fallback) return;
+            member = fallback;
+        }
         for (int tries = 0; tries < 8 && plan is null; tries++)
         {
             if (AreaPopulation.EncounterSpot(area, taken, rng)
@@ -290,7 +304,7 @@ public sealed class BetrayalEncounter
             {
                 case BetrayalRun.Stage.Waiting:
                     double now = AreaTime(player);
-                    if (Clients(player).Any(c => c.PlayerLife > 0 && Distance(c.Walk.Position(now), run.Plan.Spot) <= StartDistance)
+                    if (Clients(player).Any(c => CanStart(c, run.Plan, now))
                         && run.Advance(BetrayalRun.Stage.Waiting))
                         await Start(player, live);
                     break;
@@ -307,6 +321,16 @@ public sealed class BetrayalEncounter
             if (hadTimers || before != live.Run.Current) Persist(player, live);
             live.Gate.Release();
         }
+    }
+
+    static bool CanStart(Player player, BetrayalPlan.Plan plan, double now)
+    {
+        if (player.PlayerLife <= 0) return false;
+        var at = player.Walk.Position(now);
+        if (plan.ActivationCell is not { } arrival) return Distance(at, plan.Spot) <= StartDistance;
+        return Distance(at, arrival) <= StartDistance && player.Layout.Level is { } level
+            && level.Records.Any(r => r.FeatureRow == LaboratoryFeature
+                && at.X >= r.X * 23 && at.Y >= r.Y * 23 && at.X < (r.X + r.W) * 23 && at.Y < (r.Y + r.H) * 23);
     }
 
     /// <summary>The member comes out at the first cart (or the spot): Jun leaves, the Intervention's ruleset goes active, the
@@ -335,7 +359,12 @@ public sealed class BetrayalEncounter
             foreach (var member in Clients(player))
                 if (!ClientHasQuestFlag(member, StartedFlag))
                     await SetQuestFlags(member, [StartedFlag]);
-            var arrivalLine = (plan.Job == Job.Transportation ? JunArrivalCartAudio : JunArrivalInterventionAudio) ?? JunGenericIntroAudio;
+            var arrivalLine = (plan.Job switch
+            {
+                Job.Transportation => JunArrivalCartAudio,
+                Job.Intervention => JunArrivalInterventionAudio,
+                _ => null,
+            }) ?? JunGenericIntroAudio;
             await SayJun(player, arrivalLine, $"arrival ({plan.Job})");
         }
         var cell = plan.MemberCell;
@@ -405,6 +434,7 @@ public sealed class BetrayalEncounter
             await Leave(player, live);
             return;
         }
+        if (plan.Job is Job.Fortification or Job.Research) return;
         // A server object, not a monster: a monster id would make AreaObjectRecords skip it as a shared monster.
         run.Portal = instance.World.TakeObjectId();
         byte[] portal = BetrayalWire.Create(run.Portal, BetrayalWire.EffectType, BetrayalWire.PortalBody(cell, plan.MemberRotation, run.Member));
@@ -496,7 +526,12 @@ public sealed class BetrayalEncounter
         await SayMember(player, live, CueDefeated, "defeated");
         if (AllOf(player).All(l => l.Run.Current >= BetrayalRun.Stage.Defeated))
         {
-            var readyLine = plan.Job == Job.Transportation ? JunChoicesCartAudio : JunChoicesInterventionAudio;
+            var readyLine = plan.Job switch
+            {
+                Job.Transportation => JunChoicesCartAudio,
+                Job.Intervention => JunChoicesInterventionAudio,
+                _ => null,
+            };
             await SayJun(player, readyLine, $"choices ready ({plan.Job})");
         }
     }
