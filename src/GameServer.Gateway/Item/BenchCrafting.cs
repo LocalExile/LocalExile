@@ -46,7 +46,9 @@ public sealed class BenchCrafting
     SocketColour RollColour(Item item, (int Str, int Dex, int Int) requirements, Random rng) =>
         CurrencyEffects.RollAllowed(item, catalog.Mods, requirements, rng);
 
-    public Result? Apply(int row, Item item, Random rng)
+    public Result? Apply(int row, Item item, Random rng) => Apply(row, item, rng, chanceUnique: null);
+
+    public Result? Apply(int row, Item item, Random rng, Func<Item, Random, Item?>? chanceUnique)
     {
         if (Find(row) is not { } recipe || catalog.ByHash(item.TypeHash) is not { } type ||
             !recipe.Classes.Contains(type.ClassRow) || item.Mirrored || item.Vestigial || !item.Components.Contains("Mods") ||
@@ -219,11 +221,18 @@ public sealed class BenchCrafting
                 || rolls.HasEldritchImplicit(item)
                 || HasRunesmithingEnchant(item))
                 return null;
-            var rarity = (ItemRarity)rng.Next(3);
-            // Flasks and tinctures are magic-only (ItemRolls.IsMagicOnly): the reroll can never make one rare.
-            if (rarity == ItemRarity.Rare && (item.Components.Contains("Flask") || item.Components.Contains("Tincture")))
-                rarity = ItemRarity.Magic;
-            result = rolls.Roll(item, rarity, rng) with { Identified = true };
+            if (chanceUnique?.Invoke(item, rng) is { } chancedUnique)
+            {
+                result = chancedUnique;
+            }
+            else
+            {
+                var rarity = (ItemRarity)rng.Next(3);
+                // Flasks and tinctures are magic-only (ItemRolls.IsMagicOnly): the reroll can never make one rare.
+                if (rarity == ItemRarity.Rare && (item.Components.Contains("Flask") || item.Components.Contains("Tincture")))
+                    rarity = ItemRarity.Magic;
+                result = rolls.Roll(item, rarity, rng) with { Identified = true };
+            }
         }
         else if (recipe.Action is 8 or 9)
         {

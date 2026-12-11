@@ -14,27 +14,46 @@ using GameServer.Core.Protocol.Instance;
 public static class OrbOfChanceUnique
 {
     /// <summary>
-    /// Base probability of rolling a Unique when the target base has full drop weight (<c>TotalWeight &gt;= 1.0</c>).
-    /// Bases whose chanceable uniques sum to less than <c>1.0</c> scale proportionally by <c>TotalWeight</c>
-    /// (matching <see cref="ItemDrops.PickUnique"/>), so T0-only bases stay appropriately rare while common bases
-    /// succeed at roughly 1-2%.
+    /// Default base probability of rolling a Unique on a capped base (<c>TotalWeight &gt;= PoolWeightCap</c>) in PoE 3.29
+    /// (~0.4%, 1 in 250). Live rolls read <see cref="ActiveBaseUniqueChance"/> from
+    /// <c>system_settings.chance_orb_base_unique_chance_pct</c> (e.g. set to <c>9.9</c> for PoE 3.30 rates).
+    /// Bases whose chanceable uniques sum to less than <c>PoolWeightCap</c> (~0.406, just under one T5's 0.42 weight)
+    /// scale proportionally by <c>TotalWeight / PoolWeightCap</c> (matching <see cref="ItemDrops.PickUnique"/> and
+    /// poewiki's gold-gambling / Orb of Chance pool-weight model).
     /// </summary>
-    public const double BaseUniqueChance = 0.02;
+    public const double BaseUniqueChance = 0.004;
+
+    /// <summary>Live base probability of rolling a Unique on a capped base from <c>system_settings</c>.</summary>
+    public static double ActiveBaseUniqueChance =>
+        SystemSettings.Default.ChanceOrbBaseUniqueChancePct / 100.0;
 
     /// <summary>One chanceable unique definition and its active drop weight.</summary>
     public readonly record struct ChanceableCandidate(UniqueCatalog.Definition Definition, double Weight);
 
     /// <summary>Immutable per-base candidate table for zero-allocation Orb of Chance rolls.</summary>
-    public sealed class BaseUniquePool(ChanceableCandidate[] candidates, double totalWeight)
+    public sealed class BaseUniquePool
     {
-        public ChanceableCandidate[] Candidates { get; } = candidates;
-        public double TotalWeight { get; } = totalWeight;
+        public BaseUniquePool(ChanceableCandidate[] candidates, double totalWeight)
+            : this(candidates, totalWeight, ItemDrops.DefaultUniquePoolWeightCap) { }
+
+        public BaseUniquePool(ChanceableCandidate[] candidates, double totalWeight, double poolWeightCap)
+        {
+            Candidates = candidates;
+            TotalWeight = totalWeight;
+            PoolWeightCap = double.IsFinite(poolWeightCap) && poolWeightCap > 0
+                ? poolWeightCap
+                : ItemDrops.DefaultUniquePoolWeightCap;
+        }
+
+        public ChanceableCandidate[] Candidates { get; }
+        public double TotalWeight { get; }
+        public double PoolWeightCap { get; }
 
         /// <summary>Effective probability that an Orb of Chance on this base upgrades to a Unique.</summary>
         public double EffectiveUniqueChance =>
-            Candidates.Length == 0 || TotalWeight <= 0
+            Candidates.Length == 0 || TotalWeight <= 0 || ActiveBaseUniqueChance <= 0
                 ? 0.0
-                : BaseUniqueChance * Math.Min(1.0, TotalWeight);
+                : Math.Clamp(ActiveBaseUniqueChance * Math.Min(1.0, TotalWeight / PoolWeightCap), 0.0, 1.0);
     }
 
     sealed record CacheSnapshot(
@@ -62,23 +81,50 @@ public static class OrbOfChanceUnique
         if (!TryAdmit(catalog, rolls, item, out var type))
             return null;
 
-        // Synthesised and Fractured Normal bases cannot chance into Uniques in PoE 3.29 (Eldritch-implicit
-        // targets are already refused by TryAdmit before spending the orb).
-        if (!item.Synthesised && item.FracturedCount == 0)
-        {
-            if (CandidatesFor(catalog, uniques, drops, type.Id) is { Candidates.Length: > 0, TotalWeight: > 0 } pool)
-            {
-                double uniqueChance = pool.EffectiveUniqueChance;
-                if (uniqueChance > 0 && random.NextDouble() < uniqueChance)
-                {
-                    var chosen = PickCandidate(pool, random);
-                    if (TryBuildChancedUnique(catalog, uniques, type, item, chosen.Definition, random) is { } uniqueItem)
-                        return uniqueItem;
-                }
-            }
-        }
+        if (TryRollUnique(catalog, uniques, drops, type, item, random, guaranteed: false) is { } uniqueItem)
+            return uniqueItem;
 
         return rolls.Chance(item, random);
+    }
+
+    /// <summary>
+    /// Attempts to upgrade <paramref name="item"/> into a chanceable Unique of its base type, shared by
+    /// <see cref="Apply"/>, Crafting Bench <c>Action 7</c> ("Reroll the Rarity of a non-Unique item"), and Ritual's
+    /// Omen of Fortune (<paramref name="guaranteed"/> = <c>true</c>). Returns <c>null</c> when the target is
+    /// ineligible (Synthesised, Fractured, Unique, or no chanceable pool) or when the probability roll does not hit.
+    /// </summary>
+    public static Item? TryRollUnique(ItemCatalog catalog, UniqueCatalog uniques, ItemDrops drops,
+        Item item, Random random, bool guaranteed = false)
+    {
+        if (item.Rarity == ItemRarity.Unique
+            || catalog.ByHash(item.TypeHash) is not { Supported: true, Unmodifiable: false } type
+            || !type.Components.Contains("Mods")
+            || type.Components.Contains("Flask")
+            || type.Components.Contains("Tincture"))
+            return null;
+
+        return TryRollUnique(catalog, uniques, drops, type, item, random, guaranteed);
+    }
+
+    static Item? TryRollUnique(ItemCatalog catalog, UniqueCatalog uniques, ItemDrops drops,
+        ItemCatalog.BaseType type, Item item, Random random, bool guaranteed)
+    {
+        // Synthesised and Fractured bases cannot chance into Uniques in PoE 3.29.
+        if (item.Synthesised || item.FracturedCount > 0)
+            return null;
+
+        if (CandidatesFor(catalog, uniques, drops, type.Id) is not { Candidates.Length: > 0, TotalWeight: > 0 } pool)
+            return null;
+
+        if (!guaranteed)
+        {
+            double uniqueChance = pool.EffectiveUniqueChance;
+            if (uniqueChance <= 0 || random.NextDouble() >= uniqueChance)
+                return null;
+        }
+
+        var chosen = PickCandidate(pool, random);
+        return TryBuildChancedUnique(catalog, uniques, type, item, chosen.Definition, random);
     }
 
     /// <summary>
@@ -141,7 +187,11 @@ public static class OrbOfChanceUnique
     /// snapshot and exposed for deterministic unit tests with custom weights.
     /// </summary>
     public static Dictionary<string, BaseUniquePool> BuildLookup(ItemCatalog catalog, UniqueCatalog uniques,
-        Func<string, double> uniqueWeight)
+        Func<string, double> uniqueWeight) =>
+        BuildLookup(catalog, uniques, uniqueWeight, ItemDrops.DefaultUniquePoolWeightCap);
+
+    public static Dictionary<string, BaseUniquePool> BuildLookup(ItemCatalog catalog, UniqueCatalog uniques,
+        Func<string, double> uniqueWeight, double poolWeightCap)
     {
         var grouped = new Dictionary<string, List<ChanceableCandidate>>(StringComparer.OrdinalIgnoreCase);
         var all = uniques.All;
@@ -182,7 +232,7 @@ public static class OrbOfChanceUnique
             for (int i = 0; i < list.Count; i++)
                 total += list[i].Weight;
             if (total > 0)
-                result[baseId] = new BaseUniquePool([.. list], total);
+                result[baseId] = new BaseUniquePool([.. list], total, poolWeightCap);
         }
         return result;
     }
@@ -414,7 +464,7 @@ public static class OrbOfChanceUnique
 
             var rebuilt = new CacheSnapshot(
                 catalog, uniques, itemRev, uniqueRev, dropRev,
-                BuildLookup(catalog, uniques, drops.UniqueWeight));
+                BuildLookup(catalog, uniques, drops.UniqueWeight, drops.EffectiveUniquePoolWeightCap()));
             Volatile.Write(ref slot.Snapshot, rebuilt);
             return rebuilt;
         }

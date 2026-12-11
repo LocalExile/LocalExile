@@ -175,7 +175,11 @@ static class BenchFeature
         }
         var items = ItemsOf(player);
         var stash = PersonalStashOf(player);
-        var result = ItemMoves.CraftAtBench(items, stash, Bench, request.Recipe, AreaRng(player));
+        var itemCatalog = ItemsFor(player);
+        var uniqueCatalog = UniquesFor(player);
+        var drops = DropsFor(player);
+        var result = ItemMoves.CraftAtBench(items, stash, Bench, request.Recipe, AreaRng(player),
+            (target, rng) => OrbOfChanceUnique.TryRollUnique(itemCatalog, uniqueCatalog, drops, target, rng));
         if (result is null)
         {
             var target = items.Items(PlayerInventories.CraftingBench).Select(i => i.Item).FirstOrDefault();
