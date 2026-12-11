@@ -47,7 +47,7 @@ public static partial class Game
     /// <summary>What the ordinary lethal hit records on the monster before its life is set to 0 (madness explosion, poison and
     /// taunt/wither/curse state at death, loot ailments, Rampage on-kill). The owner's kill path and Final Gasp's real death
     /// both call it, so a death after the ghost window carries the same state.</summary>
-    internal static void CaptureLethalStateLocked(Player player, SpawnedMonster m, bool? rampageSource = null,
+    public static void CaptureLethalStateLocked(Player player, SpawnedMonster m, bool? rampageSource = null,
         IReadOnlyDictionary<uint, int>? playerStats = null, bool poisonDeath = false)
     {
         CaptureMadnessExplosionLocked(player, m);

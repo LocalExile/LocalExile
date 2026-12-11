@@ -324,7 +324,7 @@ public static partial class Game
         if (attack.Repeats is { Index: > 0 } repeat && !await WaitForSwingTime(repeat.StartsAt)) return;
         if (!attack.Started)
             await SendWorldRecord(player, id, [],
-                $"0x01ab minion 0x{id:x} ({m.Label}) attacks monster 0x{target.Id:x}, attack time {attack.Repeats?.Seconds ?? a.Seconds:0.00} s", atGate: () =>
+                $"0x01ab minion 0x{id:x} ({m.Label}) attacks monster 0x{target.Id:x} with skill 0x{a.SkillId:x4}, attack time {attack.Repeats?.Seconds ?? a.Seconds:0.00} s", atGate: () =>
                 {
                     if (!Current() || attack.Started) return null;
                     attack.Started = true;
