@@ -21,6 +21,7 @@ public static partial class Game
 {
     public const string GeneralsCrySupportEffect = "GeneralsCrySupport";
     public const string UniqueMirageWarriorsEffect = "UniqueMirageWarriors";
+    const string VaalDoubleStrikeEffect = "VaalDoubleStrike";
 
     /// <summary>BuffDefinitions 1748 (<c>mirage_archer_mirage_display_buff</c>) with BuffVisuals 1215 (<c>mirage_warrior_visual</c>).</summary>
     const ushort MirageWarriorDisplayBuffRow = 1748;
@@ -60,17 +61,18 @@ public static partial class Game
         public bool Channelled;
         public double ChannelInterval;
         public bool Repeating;
+        public bool VaalDouble;
     }
 
-    sealed record SaviourReflectionRequest(ushort AttackSkillId, SupportedGem AttackGem,
-        SupportedGem ReflectionGem, (int X, int Y) At, int Epoch);
+    sealed record RepeatingMirageRequest(ushort AttackSkillId, SupportedGem AttackGem,
+        SupportedGem SourceGem, (int X, int Y) At, int Epoch, bool VaalDouble = false);
 
     sealed class MirageWarriorState(int epoch, object? rules)
     {
         public readonly int Epoch = epoch;
         public readonly object? Rules = rules;
         public readonly List<MirageWarrior> Warriors = [];
-        public readonly List<SaviourReflectionRequest> PendingReflections = [];
+        public readonly List<RepeatingMirageRequest> PendingMirages = [];
     }
 
     static readonly RuleTable<Player, MirageWarriorState> MirageWarriors = new();
@@ -137,13 +139,14 @@ public static partial class Game
         return result;
     }
 
+    static string MirageCharacterClass(Player player) => player.Character.ClassRow switch
+    {
+        0 => "Marauder", 1 => "Witch", 2 => "Scion", 3 => "Ranger", 4 => "Duelist", 5 => "Shadow", _ => "Templar",
+    };
+
     static MonsterCatalog.Variety? MirageWarriorVariety(Player player)
     {
-        string cls = player.Character.ClassRow switch
-        {
-            0 => "Marauder", 1 => "Witch", 2 => "Scion", 3 => "Ranger", 4 => "Duelist", 5 => "Shadow", _ => "Templar",
-        };
-        return Monsters.Find($"Metadata/Monsters/MirageWarrior/MirageWarrior{cls}")
+        return Monsters.Find($"Metadata/Monsters/MirageWarrior/MirageWarrior{MirageCharacterClass(player)}")
             ?? Monsters.Find("Metadata/Monsters/MirageWarrior/MirageWarriorDuelist");
     }
 
@@ -342,20 +345,26 @@ public static partial class Game
             && (target.Types.Contains(5) || target.Types.Contains(6) || target.Types.Contains(15) || target.Types.Contains(16)))
             return false; // exclude totem/trap/mine/vaal
         var state = MirageWarriorStateOfLocked(player);
-        state.PendingReflections.Add(new(attackSkillId, attackGem, reflectionGem, at, player.ProjectileEpoch));
+        state.PendingMirages.Add(new(attackSkillId, attackGem, reflectionGem, at, player.ProjectileEpoch));
         return true;
     }
 
-    static async Task DrainSaviourReflections(Player player, double now)
+    static void QueueVaalDoubleLocked(Player player, ushort skillId, SupportedGem gem, (int X, int Y) at)
     {
-        if (!MirageWarriors.TryGetValue(player, out var state) || state.PendingReflections.Count == 0) return;
-        SaviourReflectionRequest[] pending = [.. state.PendingReflections];
-        state.PendingReflections.Clear();
-        if (MirageWarriorVariety(player) is not { Supported: true } variety) return;
+        var state = MirageWarriorStateOfLocked(player);
+        int count = Math.Clamp(gem.Stats.GetValueOrDefault(Stat.NumberOfMonstersToSummon), 0, 8);
+        for (int i = 0; i < count; i++)
+            state.PendingMirages.Add(new(skillId, gem, gem, at, player.ProjectileEpoch, VaalDouble: true));
+    }
+
+    static async Task DrainRepeatingMirages(Player player, double now)
+    {
+        if (!MirageWarriors.TryGetValue(player, out var state) || state.PendingMirages.Count == 0) return;
+        RepeatingMirageRequest[] pending = [.. state.PendingMirages];
+        state.PendingMirages.Clear();
         var rules = CombatLifetime;
         var looks = Looks(player, ItemsOf(player));
         var extraStats = new (uint Key, int Value)[] { (Stat.HideMiniLifeBar, 1) };
-        var movement = new MonsterMovement { SpeedFactor = MirageWarriorBaseSpeedFactor, ThroughBodies = true };
         byte level = (byte)Math.Clamp(player.Pools.Level, 1, 100);
         var playerStats = CharacterPlayerStats(player);
         int PlayerStat(uint k) => playerStats.GetValueOrDefault(k);
@@ -367,18 +376,31 @@ public static partial class Game
                 && !player.Closed && !player.LeavingArea && player.ProjectileActive(req.Epoch) && player.PlayerLife > 0;
             if (!Current()) break;
 
-            int Own(uint k) => GolemStat(req.ReflectionGem.Stats, k);
-            int maxReflections = Math.Clamp(Own(Stat.MaximumNumberOfMirageWarriors) is > 0 and var cap ? cap : 2, 1, 10);
-            double duration = Math.Max(0.5, SkillDurationModifiers.Seconds(
-                Own(Stat.BaseSkillEffectDuration) is > 0 and var dur ? dur : 10_000,
-                PlayerStat, Own, DurationKinds(player, req.ReflectionGem.Effect)));
-            int dmgPct = Own(Stat.SkillUsedByMirageWarriorDamagePlusPctFinal);
-            double damageFactor = Math.Max(0, 1 + (dmgPct != 0 ? dmgPct : -50) / 100.0);
+            var variety = req.VaalDouble
+                ? Monsters.Find($"Metadata/Monsters/Clone/{MirageCharacterClass(player)}Clone")
+                : MirageWarriorVariety(player);
+            if (variety is not { Supported: true }) continue;
 
-            // Cap active Saviour reflections at MaximumNumberOfMirageWarriors (replace oldest repeating reflection).
+            int Own(uint k) => GolemStat(req.SourceGem.Stats, k);
+            int limit = req.VaalDouble
+                ? Math.Clamp(Own(Stat.MaximumNumberOfSummonedDoubles), 1, 8)
+                : Math.Clamp(Own(Stat.MaximumNumberOfMirageWarriors) is > 0 and var cap ? cap : 2, 1, 10);
+            double duration = SkillDurationModifiers.Seconds(
+                Own(Stat.BaseSkillEffectDuration) is > 0 and var dur ? dur : 10_000,
+                PlayerStat, Own, DurationKinds(player, req.SourceGem.Effect));
+            if (!req.VaalDouble) duration = Math.Max(.5, duration);
+            if (duration <= 0) continue;
+            int dmgPct = Own(Stat.SkillUsedByMirageWarriorDamagePlusPctFinal);
+            double damageFactor = req.VaalDouble ? 1 : Math.Max(0, 1 + (dmgPct != 0 ? dmgPct : -50) / 100.0);
+            double speedFactor = req.VaalDouble ? Math.Max(.01, 1 + Own(Stat.DoublesHaveMovementSpeedPlusPct) / 100d)
+                : MirageWarriorBaseSpeedFactor;
+            var movement = new MonsterMovement { SpeedFactor = speedFactor, ThroughBodies = true };
+            string label = req.VaalDouble ? "Vaal Double Strike double" : "saviour reflection";
+
             List<uint> replaced = [];
-            var repeating = state.Warriors.Where(w => w.Repeating).OrderBy(w => w.SpawnedAt).ToList();
-            while (repeating.Count >= maxReflections)
+            var repeating = state.Warriors.Where(w => w.Repeating && w.VaalDouble == req.VaalDouble)
+                .OrderBy(w => w.SpawnedAt).ToList();
+            while (repeating.Count >= limit)
             {
                 var oldest = repeating[0];
                 repeating.RemoveAt(0);
@@ -388,7 +410,7 @@ public static partial class Game
                 replaced.Add(oldest.Id);
             }
             foreach (uint oldId in replaced)
-                await SendWorldRemoval(player, oldId, $"0x02bd saviour reflection 0x{oldId:x} replaced");
+                await SendWorldRemoval(player, oldId, $"0x02bd {label} 0x{oldId:x} replaced");
 
             var spawnAt = player.Layout.WalkableFor(req.At.X, req.At.Y, 0) ? req.At : player.Walk.Position(now);
             var actorSkill = BuildMirageWarriorSkill(player, req.AttackSkillId, req.AttackGem);
@@ -420,18 +442,19 @@ public static partial class Game
                         ExpiresAt = spawnNow + duration,
                         Channelled = SkillsFor(player).IsChannelled(req.AttackGem.Effect),
                         Repeating = true,
+                        VaalDouble = req.VaalDouble,
                     };
                     MirageWarriorStateOfLocked(player).Warriors.Add(warrior);
                 });
             if (id != 0 && warrior is not null)
                 await SendWorldRecord(player, id, MirageWarriorDisplay(id),
-                    $"0x01c1 saviour reflection 0x{id:x} visual", still: Current);
+                    $"0x01c1 {label} 0x{id:x} visual", still: Current);
         }
     }
 
     public static async Task MirageWarriorsTick(Player player, double now)
     {
-        await DrainSaviourReflections(player, now);
+        await DrainRepeatingMirages(player, now);
         List<uint> toDespawn = [];
         List<(uint Id, byte[] Packet, string? Log)> actions = [];
         List<(MirageWarrior Warrior, bool FollowUp)> toStrike = [];
@@ -469,10 +492,10 @@ public static partial class Game
                         var target = PickMirageWarriorTargetLocked(player, here, w.TargetId, now);
                         if (target is not { } picked) continue;
                         w.TargetId = picked.Id;
-                        if (w.ActivatedAt is null)
+                        if (!w.Repeating && w.ActivatedAt is null)
                         {
                             w.ActivatedAt = now;
-                            var older = state.Warriors.Where(other => other != w && !other.Replaced
+                            var older = state.Warriors.Where(other => other != w && !other.Repeating && !other.Replaced
                                 && other.Phase != MirageWarriorPhase.Done && other.ExpiresAt > now
                                 && other.ActivatedAt is not null)
                                 .OrderBy(other => other.ActivatedAt).ThenBy(other => other.SpawnedAt).ToList();

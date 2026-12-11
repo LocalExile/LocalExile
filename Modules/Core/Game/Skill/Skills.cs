@@ -536,7 +536,7 @@ public static partial class Game
             bool gatheringLightning = IsGatheringLightning(effect);
             // These melee and projectile actions select their native behaviour through this stat.
             if (IsLeapSlam(player, effect) || gatheringLightning || skills.ActionHash(effect) is HolyHammersAction or EarthshatterFissures.Action
-                || effectId is "VolcanicFissureAltX" or "SparkAltY" or "BallLightningAltX"
+                || IsDirectedFissure(effectId) || effectId is "SparkAltY" or "BallLightningAltX"
                 || IsTrarthusChainHook(effectId) || IsRainOfArrowsVariant(effectId) || IsStormRain(effectId)
                 || IsChargedDash(player, effect) || IsIceSpear(effectId) || IsWaveOfConviction(effectId) || IsSpectralHelix(effectId))
                 stats[Stat.SkillBehaviourVariation] = skills.BehaviourVariation(effect);

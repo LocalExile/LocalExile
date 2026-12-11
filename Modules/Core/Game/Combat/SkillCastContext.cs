@@ -240,6 +240,7 @@ public static partial class Game
 
         // Stage 1: Admission & Pre-Contact Plan
         public VaalUseReservation? PaidVaal;
+        public bool VaalGlacialHammerRingReleased;
         public SkillHitPlan HitPlan = default!;
         public bool Spell;
         public bool Attack;

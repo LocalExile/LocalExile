@@ -1022,6 +1022,15 @@ public static partial class Game
                 if (state.Sunder is not null && !sunderShockwave) state.Sunder.RecordEmitter(id, m.Walk.Position(at));
                 var fortificationDamage = RawFortificationDamage(rolled, critical, multiplier);
                 if (snap.IsStrikeSkill) BeheadOnStrikeLocked(player, m, skillStats, applied.Value.Life == 0, snap.WeaponAttack && state.Weapon.Melee);
+                if (state.EffectId == VaalGlacialHammerEffect && state.PaidVaal is { Executed: true }
+                    && context.TriggeredCurrent is null && !isSplashVictim && !state.VaalGlacialHammerRingReleased)
+                {
+                    state.VaalGlacialHammerRingReleased = true;
+                    var areaStats = SkillAreaStats(player, state.AreaStats, gem.Effect);
+                    double radius = SkillArea.Radius(20, areaStats.GetValueOrDefault, spell: false)
+                        * state.RadiusMore * state.ChargeRadius;
+                    ReleasePlayerVaalGlacialHammerRing(player, gem.Effect, skillStats, m.Walk.Position(at), radius, at);
+                }
                 if (state.EffectId == "VaalCleave" && applied.Value.Life == 0)
                     VaalCleaveOnKillLocked(player, m, skillStats, playerStats);
                 bool fortifiedThisHit = !state.FortificationGranted && (state.FortificationGranted = FortificationOnHitLocked(player, m,

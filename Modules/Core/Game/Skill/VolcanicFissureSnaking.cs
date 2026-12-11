@@ -22,6 +22,11 @@ public static partial class Game
         int blast = (int)Math.Floor(SkillArea.Radius(14, Get, spell: false) * radiusMore);
         double speed = SnakingFissureSpeed * Math.Max(.01, 1 + Get(Stat.VolcanicFissureSpeedPlusPct) / 100d);
         int additional = Math.Max(0, Get(Stat.VaalVolcanicFissureCrackRepeatCount));
+        var volley = SkillsFor(player).EffectId(gem.Effect) == VaalVolcanicFissureEffect
+            ? CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: source.Hand,
+                sequence, cryExerted: cryExerted, repeat: repeat, from: from, capturedSkill: source.Gem,
+                hitAndAilmentMore: source.HitMore, rallyingDamage: rallyingDamage, seismicExerted: seismicExerted)
+            : null;
         bool Current() => session.Active && player.PlayerLife != 0 && !player.LeavingArea && !player.Closed;
         bool Walkable((int X, int Y) point) =>
             player.Layout.WalkableFor(point.X, point.Y, 0) && !player.Barrier.Contains(point);
@@ -186,7 +191,15 @@ public static partial class Game
                     if (contacted.Add(id)) targets.Add(id);
                 }
                 TriggerEarthshatterSpikesLocked(player, end, blast, time);
-                Hit(end, blast, targets, id => lastBlast.Add(id), "fissure eruption");
+                if (volley is null)
+                    Hit(end, blast, targets, id => lastBlast.Add(id), "fissure eruption");
+                else
+                {
+                    lastBlast.UnionWith(targets);
+                    ScheduleFissureEruption(player, session, skillId, gem, start, end, time, player.ProjectileEpoch,
+                        criticalRoll, sequence, repeat + additional - remaining, more: 1, cryExerted, seismicExerted,
+                        radiusMore, rallyingDamage, prepared: volley, arrived: true);
+                }
                 if (remaining > 0)
                     session.Runtime.Schedule(at + ProjectileRuntime.Time(SnakingFissureContinuation),
                         () => Continue(end, remaining - 1, lastBlast));

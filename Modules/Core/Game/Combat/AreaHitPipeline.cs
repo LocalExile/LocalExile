@@ -444,6 +444,9 @@ public static partial class Game
             if (state.HolyPath) CreateConsecratedPathGroundLocked(player, state.Centre, state.SkillStats, now);
             if (state.EffectId == VaalReapEffect && context.Repeat == 0)
                 ReleasePlayerVaalReapLocked(player, state.AdmittedGem, skillId, state.Centre, state.Radius, state.DamageMore, now);
+            if (state.EffectId == VaalDoubleStrikeEffect && overlay.RetainedAttack is null
+                && context.TriggeredCurrent is null && state.PaidVaal is { Executed: true })
+                QueueVaalDoubleLocked(player, skillId, state.AdmittedGem, state.From);
             state.AddedChaos = state.Sacrifice?.AddedChaos() ?? 0;
             if (overlay.SuspendExtraAreas is not null && state.OwnerContact && context.TriggeredCurrent is null
                 && player.ActionInterruptionGeneration == state.InterruptionGeneration)
@@ -578,7 +581,7 @@ public static partial class Game
                 state.FlurryBonus = BladeFlurryStageBonus(flurry.Source.Stats, flurry.Stages, flurry.Maximum);
                 state.HitAndAilmentMore *= state.FlurryBonus.Damage;
             }
-            if (overlay.RetainedAttack is null && context.StrikeIndex == 0 && state.EffectId == "VolcanicFissureAltX" && state.AreaAction is { } fissureAction)
+            if (overlay.RetainedAttack is null && context.StrikeIndex == 0 && IsDirectedFissure(state.EffectId) && state.AreaAction is { } fissureAction)
             {
                 var source = CaptureExertedAreaAttack(player, skillId, state.AdmittedGem, state.Hand, state.Weapon, state.OffCritical,
                     state.DamageMore, state.DamageMore, "fissure", state.CryExerted == true, state.OtherWarcries, state.RallyingDamage, state.CriticalRoll);
