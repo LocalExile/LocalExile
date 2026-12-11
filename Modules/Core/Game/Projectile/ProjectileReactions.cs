@@ -177,9 +177,18 @@ public static partial class Game
         // Match ordinary kills: corpses stay until area teardown, and impales retain their own expiry/hit state.
         if (HardcoreProgressBlocked(player) || monster.Variety is not { } variety || !monster.Hostile) return;
         if (playerKill) QueueItemKillImpaleReflectionLocked(player, monster, now);
+        // A shattered kill leaves no corpse: it goes with its burst (Shatter.cs).
+        bool shattered = ShatterCorpseLocked(player, id, monster);
+        if (shattered)
+        {
+            var shatterArea = player.Area;
+            var shatterInstance = player.Instance;
+            int shatterEpoch = player.ProjectileEpoch;
+            session.Enqueue(() => SendShatter(player, id, monster, position, shatterArea, shatterInstance, shatterEpoch));
+        }
         // Hit-kill corpse destruction (Axe Mastery, Kitava's Feast, Unhinged, Pyre, Cremator): remove the corpse before
         // death skills (e.g. Porcupine spines), corpse consumption, or targeting can observe it.
-        bool corpseDestroyed = destroyCorpse && DestroyHitKillCorpseLocked(player, id, monster);
+        bool corpseDestroyed = !shattered && destroyCorpse && DestroyHitKillCorpseLocked(player, id, monster);
         if (corpseDestroyed)
             session.Enqueue(async () =>
             {

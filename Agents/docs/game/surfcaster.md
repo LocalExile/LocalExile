@@ -128,8 +128,7 @@ Three legal eight-point builds cover all 18 non-start nodes:
   spread includes shocks inflicted on enemies you kill).
   The stronger shock applies to the corpse, and each of them spreads as far as its own radius reaches.
   A non-unique monster that a hit kills while frozen, the killing hit's freeze included, shatters and leaves no corpse
-  (wiki Shatter), so it spreads nothing and gets no kill shock; the server ends its ailments, but the client still
-  shows the corpse, because the shatter packet is not known.
+  (wiki Shatter), so it spreads nothing and gets no kill shock; it leaves in the kill frame with an ice burst.
   With Stormy Seas all the damage is cold.
   Without shock effect or freeze duration modifiers, a cold hit shocks above 15% only from 5.8% of the threshold,
   where it also freezes for 0.35 s, so a killing hit of that size shatters a non-unique monster.
@@ -238,7 +237,7 @@ every monster within 1.5 m of it show the shocked icon for two seconds (`0x01c1 
 Put the added lightning back and kill a unique monster with a cold critical strike above its life: its corpse shows
 the hit's shock (`0x01c1 monster … Shock 50%` for a hit well above its life), not 15%, and nearby monsters get the
 same.
-A normal monster killed by a big cold hit shatters: nothing spreads from it, though its corpse stays on screen.
+A normal monster killed by a big cold hit shatters: nothing spreads from it, and it leaves no corpse.
 Its buffs go (`0x01c2 monster …`) only if it already showed ailments from an earlier hit; a one-hit kill sends none.
 
 For Glacial Wave, allocate build B, give the attack the same lightning (Stormy Seas makes it cold) and chill a

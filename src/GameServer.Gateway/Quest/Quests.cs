@@ -161,6 +161,9 @@ public static partial class Quests
     {
         /// <summary>Advance the newly created NPC once to release its paused entrance animation.</summary>
         public bool AdvanceOnAppearance { get; init; }
+        /// <summary>The NPC is the boss itself turning back (PietyBelly's create state plays untransform_defeated; a dead
+        /// PietyBeastBoss hides all its meshes): the boss's body leaves as the NPC appears.</summary>
+        public bool ReplacesBody { get; init; }
         /// <summary>Room/tile object where the NPC stands on a later visit to a fresh instance while the kill flag is
         /// set and <see cref="GoneWith"/> is not (when no death site is remembered in this instance).</summary>
         public string? AtObject { get; init; }
@@ -280,9 +283,17 @@ public static partial class Quests
             };
         public static Rule Exists(string objectType, string? from = null, string? until = null, string? to = null) =>
             new ExistsRule(objectType, from, until) { To = to };
+        // The 7-parameter signature compiled mods call, from before replacesBody.
+        public static Rule Appears(string area, string variety, string npcType, string? goneWith, bool stayAfterReward,
+            bool advanceOnAppearance, string? atObject) =>
+            Appears(area, variety, npcType, goneWith, stayAfterReward, advanceOnAppearance, atObject, replacesBody: false);
+
         public static Rule Appears(string area, string variety, string npcType, string? goneWith = null, bool stayAfterReward = false,
-            bool advanceOnAppearance = false, string? atObject = null) =>
-            new AppearsRule(area, variety, npcType, goneWith, stayAfterReward) { AdvanceOnAppearance = advanceOnAppearance, AtObject = atObject };
+            bool advanceOnAppearance = false, string? atObject = null, bool replacesBody = false) =>
+            new AppearsRule(area, variety, npcType, goneWith, stayAfterReward)
+            {
+                AdvanceOnAppearance = advanceOnAppearance, AtObject = atObject, ReplacesBody = replacesBody,
+            };
         public static Rule HandIn(string npc, string option, string item, int? row = null) => new HandInRule(npc, option, item) { Row = row };
         public static Rule TalkRow(int row, params string[] flags) => new TalkRowRule(row, flags);
         public static Rule Portal(string area, string atObject, string to, string type) => new PortalRule(area, atObject, to, type);

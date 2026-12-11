@@ -635,6 +635,7 @@ public static class CampaignChests
         if (!Catalog.TryGetValue(chest.Type, out var def)) return;
         if (!player.Instance.OpenChest(chest.X, chest.Y)) return;
         if (def.Tier == ChestTier.Breakable) Interlocked.Decrement(ref area.RemainingBreakables);
+        if (MapStrongboxes.BarrelBlasts(chest.Type)) _ = MapStrongboxes.BarrelBlast(player, (chest.X, chest.Y));
 
         // S→C 0x01bd (ChestUpdate) opens the chest in place: no entity removal/recreation flash, plays the client's
         // native directional open/break animation and SoundEvents from frame 0, and drops the nameplate.

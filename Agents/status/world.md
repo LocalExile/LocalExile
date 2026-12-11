@@ -112,6 +112,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- An exploding barrel (Chests ModsKeys: ChestBarrelExplosion) hits the players within 12 cells with its BarrelExplosion
+  fire damage 51 ms after it breaks; the radius is estimated from 3.30 captures (hit at 10 cells, missed at 15), and
+  monsters are not hit (no capture explosion hit one). `BarrelBlast.cs`.
 - The area driver stops when its last member leaves during frame catch-up.
   Late-joining peers replay active object life, direct buff and direct stat snapshots, and `ServerLevels` bounds
   inactive area metadata by LRU.

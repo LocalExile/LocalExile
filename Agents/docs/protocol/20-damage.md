@@ -1318,8 +1318,7 @@ mitigation are composed as described in the [projectile module](../game/projecti
   supported incoming shock path are implemented. The monsters' base resistances are in §4, with penetration.
 - Remaining skill-specific increased/more/effectiveness mechanics beyond the documented packet and support paths.
   Weapon-local and character flat ranges retain conversion history and their separate scopes.
-- The alternative ailments' remaining sources (see "Scorch, Brittle and Sap"); the on-death
-  effects Shatter suppresses.
+- The alternative ailments' remaining sources (see "Scorch, Brittle and Sap").
   Supported incoming elemental ailments are bounded by [Gambler](../game/gambler.md#incoming-elemental-ailments).
 - Per-monster damage conversion and monster-specific mitigation.
 - Damage reflection, specialized leech conversions/conditions, conditional gain on hit, and Mana and Energy Shield
@@ -1672,11 +1671,13 @@ hit that inflicts an elemental ailment counts as killing an affected enemy); it 
   stats). Its ignite twin (`ignite_X_nearby_enemies_for_4_s_on_killing_ignited_enemy`) is not read.
 - **Shatter** (wiki Shatter, Freeze): a non-unique monster that a hit kills while frozen, the killing hit's own freeze
   included, leaves no corpse. The server ends its ailments, so it spreads nothing and gets no kill shock. A kill by
-  damage over time (Righteous Fire) never shatters. The server sends the ice burst and its sound as an effect object with
-  the art of MiscObjects `Shatter` (`spells/shatter/rig.ao`, `ShowShatterLocked`; `Game.exe` names none of the `Shatter*`
-  objects). `rig.ao` has no default animation, so Animated bit 3 starts its clip. When the official server picks
-  `ShatterSmall`, `ShatterLarge` or `ShatterEpic` is not known. The client still shows the corpse, and on-death effects
-  that shatter would stop are not modelled.
+  damage over time (Righteous Fire) never shatters. In the kill frame the server removes the monster (`0x02bd`) and
+  creates a `Metadata/Effects/Spells/shatter/Shatter*` object (`ShatterObject`, `SendShatter`) sized by the variety's
+  MonsterVarieties `__col14` (`ShatterSmall`, `Shatter`, `ShatterLarge`, `ShatterEpic`), which it removes 3 s later,
+  as the official server does (Blood Aqueduct capture: 443/443 frozen kills, bursts removed after 2997-3032 ms).
+  Cast-on-death skills still go off: all 51 shattered official Blood Champions fired their blood projectiles.
+  Attack-on-death skills (`attack_on_death_%`, only the Porcupine Goliath spine nova) do not: the death animation fires
+  them and a shattered monster plays none (wiki Shatter; 14 shattered official spikers, no spines).
 - **Proliferation.** A chill, freeze or shock takes the attacker's `virtual_{kind}_proliferation_radius` when it
   lands, as the client's calculators build them (`ProliferationRadius`), each the largest of its sources. Shock
   (`0x14282eef0`): `gloves_shock_proliferation_radius`, `virtual_elemental_status_effect_aura_radius` (the larger of
