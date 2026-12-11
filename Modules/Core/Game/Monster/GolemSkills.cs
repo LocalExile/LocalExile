@@ -764,18 +764,8 @@ public static partial class Game
             if (id.Contains("Whirling", StringComparison.Ordinal) || id.Contains("Cyclone", StringComparison.Ordinal) || id.Contains("Leap", StringComparison.Ordinal)) range = 45;
             bool dominanceSunder = AscendedDominanceSunder(effect);
             if (dominanceSunder) range = DominanceSunderLength;
-            double radius = Raw(Stat.ActiveSkillBaseAreaOfEffectRadius);
-            if (radius <= 0) radius = SpectreChargeRoar(golem, effect) is not null ? 60
-                : dominanceSunder || id.Contains("Slam", StringComparison.Ordinal) ? 15 : 10;
-            if (dominanceSunder)
-                radius = Math.Max(0, radius + mods[Stat.ActiveSkillBaseRadiusPlus] + Raw(Stat.ActiveSkillBaseRadiusPlus));
-            int areaIncrease = mods[Stat.BaseSkillAreaOfEffectPlusPct] + Raw(Stat.BaseSkillAreaOfEffectPlusPct);
-            if (zombieSlam) areaIncrease += Own(Stat.ZombieSlamAreaOfEffectPlusPct);
-            radius *= Math.Max(0, 1 + Raw(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100d)
-                * Math.Sqrt(Math.Max(0, 1 + areaIncrease / 100d))
-                * SkillArea.RadiusMultiplier(Raw(Stat.ActiveSkillAreaOfEffectPlusPctFinal));
-            if (Raw(Stat.IsAreaDamage) != 0)
-                radius *= SkillArea.RadiusMultiplier(mods[Stat.SupportConcentratedEffectSkillAreaOfEffectPlusPctFinal]);
+            double radius = GolemSkillRadius(golem, effect, id, mods, Raw,
+                zombieSlam ? Own(Stat.ZombieSlamAreaOfEffectPlusPct) : 0);
             ushort skill = (ushort)(0x4000 + index);
             var contact = projectile is null ? null : MonsterReleaseFor(player, variety, effect, level, projectile);
             double? contactFraction = dominanceSunder
@@ -923,6 +913,24 @@ public static partial class Game
         skills.Projectile(metadata) is { } p
             ? new(p.Id, p.Speed, lobbed, skills.ProjectileContactCells(p.Id) ?? 2)
             : null;
+
+    static double GolemSkillRadius(GolemState.Golem golem, int effect, string id, MonsterModEffects mods,
+        Func<uint, int> raw, int extraIncreasedArea = 0)
+    {
+        bool dominanceSunder = AscendedDominanceSunder(effect);
+        double radius = raw(Stat.ActiveSkillBaseAreaOfEffectRadius);
+        if (radius <= 0) radius = SpectreChargeRoar(golem, effect) is not null ? 60
+            : dominanceSunder || id.Contains("Slam", StringComparison.Ordinal) ? 15 : 10;
+        if (dominanceSunder)
+            radius = Math.Max(0, radius + mods[Stat.ActiveSkillBaseRadiusPlus] + raw(Stat.ActiveSkillBaseRadiusPlus));
+        double areaIncrease = (double)mods[Stat.BaseSkillAreaOfEffectPlusPct] + raw(Stat.BaseSkillAreaOfEffectPlusPct) + extraIncreasedArea;
+        radius *= Math.Max(0, 1 + raw(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100d)
+            * Math.Sqrt(Math.Max(0, 1 + areaIncrease / 100d))
+            * SkillArea.RadiusMultiplier(raw(Stat.ActiveSkillAreaOfEffectPlusPctFinal));
+        if (raw(Stat.IsAreaDamage) != 0)
+            radius *= SkillArea.RadiusMultiplier(mods[Stat.SupportConcentratedEffectSkillAreaOfEffectPlusPctFinal]);
+        return radius;
+    }
 
     public static IReadOnlyList<GrantedSkill> GolemNativeSkills(Player player, byte level, IReadOnlyList<GolemState.Ability> abilities)
     {
