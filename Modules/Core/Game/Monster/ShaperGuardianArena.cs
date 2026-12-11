@@ -25,6 +25,7 @@ public static partial class Game
         public void Dispose()
         {
             guardianArenasUnloading = true;
+            CleanupPalaceBonds();
             foreach (var (area, turrets) in HydraTurrets)
                 OnGuardianArea(area, world =>
                 {
