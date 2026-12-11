@@ -168,6 +168,7 @@ public static class SettlersBosses
             BanditLordController.ResetOnUnload();
             SoakedDebuffs.Clear();
             Volatile.Write(ref SoakedHolders, 0);
+            ClearAllPendingRemovals();
             SettlersBossCallbacks.Reset();
         }
     }
@@ -296,6 +297,7 @@ public static class SettlersBosses
 
     static async Task OnPlayerLeaving(Player player, string reason)
     {
+        ClearPendingRemovals(player);
         // Clear any lingering Soaked to the Bone debuff when leaving Sailor's Folly.
         if (Volatile.Read(ref SoakedHolders) > 0 && SoakedDebuffs.TryGetValue(player, out var soaked))
         {
@@ -528,7 +530,51 @@ public static class SettlersBosses
             m.ActionGeneration++;
         }
         player.Instance.World.MonsterOrigins.TryRemove(id, out _);
+        bool shared = ActivePlayers(player).Contains(player);
         await Shared(player, member => SendWorldRemoval(PlayerOf(member), id, null));
+        // While the area is being populated the arriving player is not sent yet, so Shared skips them, but the populated
+        // monster was already created on their client: without this it stayed there (a second, kneeling Black Knight).
+        if (!shared && !player.Closed)
+        {
+            if (!Framed(player)) await SendWorldRemoval(PlayerOf(player), id, null);
+            else QueuePendingRemoval(player, id);
+        }
+    }
+
+    /// <summary>Removals that could not reach an arriving player yet; each boss arena drains them on presentation.</summary>
+    static readonly Lock PendingRemovalsGate = new();
+    static readonly Dictionary<Player, List<uint>> PendingRemovals = [];
+
+    static void QueuePendingRemoval(Player player, uint id)
+    {
+        lock (PendingRemovalsGate)
+        {
+            if (!PendingRemovals.TryGetValue(player, out var ids))
+                PendingRemovals[player] = ids = [];
+            ids.Add(id);
+        }
+    }
+
+    internal static void ClearPendingRemovals(Player player)
+    {
+        lock (PendingRemovalsGate) PendingRemovals.Remove(player);
+    }
+
+    internal static void ClearAllPendingRemovals()
+    {
+        lock (PendingRemovalsGate) PendingRemovals.Clear();
+    }
+
+    internal static async Task SendPendingRemovals(Player player)
+    {
+        List<uint>? ids;
+        lock (PendingRemovalsGate)
+        {
+            if (!PendingRemovals.Remove(player, out ids) || ids.Count == 0) return;
+        }
+        foreach (uint id in ids)
+            if (!player.Closed && !player.LeavingArea)
+                await SendWorldRemoval(PlayerOf(player), id, null);
     }
 
     internal static async Task EnsureBossBar(Player runner, uint bossId, SpawnedMonster boss)
@@ -843,6 +889,47 @@ public static class SettlersBosses
             player.DoorBarriers[objectId] = cells;
             player.UpdateBarrier();
         }
+    }
+
+    /// <summary>Stamps (or clears) an object's exact .ao <c>Hull</c> walk and sight layers (<see cref="ServerLevels.ModelWalkCells"/>
+    /// / <see cref="ServerLevels.ModelSightCells"/>) so server movement matches the client's <c>TriggerableBlockage</c>
+    /// stamp cell-for-cell; falls back to <see cref="SetDiscBarrier"/> if the type's model has no Hull.</summary>
+    internal static bool SetModelBarrier(Player player, uint objectId, string type, int x, int y, float rotation,
+        bool blocked, int fallbackRadius = 3, bool update = true)
+    {
+        if (!blocked)
+        {
+            bool removed = player.DoorBarriers.Remove(objectId);
+            removed |= player.SightDoorBarriers.Remove(objectId);
+            if (removed && update) player.UpdateBarrier();
+            return removed;
+        }
+        string? model = ObjectInfo(type)?.AnimatedModel;
+        if (!string.IsNullOrEmpty(model) && ServerLevels.HasModelHull(model))
+        {
+            var walk = ServerLevels.ModelWalkCells(model, x, y, rotation);
+            if (walk.Count > 0)
+            {
+                player.DoorBarriers[objectId] = walk;
+                player.SightDoorBarriers[objectId] = ServerLevels.ModelSightCells(model, x, y, rotation);
+                if (update) player.UpdateBarrier();
+                return true;
+            }
+        }
+        if (update)
+        {
+            SetDiscBarrier(player, objectId, x, y, fallbackRadius, true);
+            return true;
+        }
+        var cells = new HashSet<(int X, int Y)>();
+        int r2 = fallbackRadius * fallbackRadius;
+        for (int dx = -fallbackRadius; dx <= fallbackRadius; dx++)
+            for (int dy = -fallbackRadius; dy <= fallbackRadius; dy++)
+                if (dx * dx + dy * dy <= r2) cells.Add((x + dx, y + dy));
+        if (cells.Count == 0) return false;
+        player.DoorBarriers[objectId] = cells;
+        player.SightDoorBarriers.Remove(objectId);
+        return true;
     }
 
     internal static void SetDiscBarrier(Player player, uint objectId, int x, int y, int radius, bool blocked)

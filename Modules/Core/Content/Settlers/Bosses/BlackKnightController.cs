@@ -406,6 +406,7 @@ public static class BlackKnightController
         await arena.Gate.WaitAsync();
         try
         {
+            await SettlersBosses.SendPendingRemovals(player);
             if (!arena.PresentedPlayers.Add(player)) return;
             await SettlersBosses.ForViewer(player, async () =>
             {
@@ -415,6 +416,7 @@ public static class BlackKnightController
                     await SettlersBosses.CreateQuestObj(player, node.Id, node.Type, node.X, node.Y, node.Rotation,
                         model: node.Model, states: sm, hideMinimap: node.State != 1);
                 }
+                bool barriersDirty = false;
                 foreach (var pillar in arena.Pillars)
                 {
                     if (pillar.Destroyed || !pillar.Spawned) continue;
@@ -422,8 +424,9 @@ public static class BlackKnightController
                     if (pillar.IsLaserCover && sm is not null) sm = sm.Set("cracked", pillar.Cracked);
                     await SettlersBosses.CreateQuestObj(player, pillar.Id, pillar.Type, pillar.X, pillar.Y, pillar.Rotation,
                         blocked: true, states: sm, hideMinimap: true);
-                    SettlersBosses.SetDiscBarrier(player, pillar.Id, pillar.X, pillar.Y, pillar.IsLaserCover ? 3 : 4, true);
+                    barriersDirty |= SettlersBosses.SetModelBarrier(player, pillar.Id, pillar.Type, pillar.X, pillar.Y, pillar.Rotation, true, update: false);
                 }
+                if (barriersDirty) player.UpdateBarrier();
             });
         }
         finally { arena.Gate.Release(); }
@@ -537,11 +540,12 @@ public static class BlackKnightController
             arena.NextIntermissionWaveAt = now + 1.0;
             await SettlersBosses.PlayBossSkill(player, arena.BossId, boss, BossEffects, EffectSummonPillars, arena.Centre, now, 2.2);
             await SettlersBosses.Speak(player, arena.BossId, SettlersBosses.BlackKnightNpcRow, LinesPillarSlam);
-            // Spawn shrinking ring of stone pillar walls + laser cover pillars.
-            double ringRadius = phaseIndex == 0 ? 52.0 : 38.0;
-            int count = phaseIndex == 0 ? 12 : 10;
-            await SpawnPillarRing(player, arena, ringRadius, count, isLaserCover: false);
-            await SpawnPillarRing(player, arena, 24.0, 4, isLaserCover: true);
+            // Outer wall ring (non-shattering LaserPillarType at hand-placed arena-wall coordinates) plus 4 inner laser
+            // cover pillars at radius 24 so the player can shelter behind cover during the sweeping beam. Both use
+            // LaserPillarType (proj_circle = "0 0 5") with exact ModelWalkCells/ModelSightCells barriers instead of
+            // PillarType (whose 55-cell offset Hull caused client/server walkability disagreement and gliding).
+            await SpawnWallPillars(player, arena, phaseIndex == 0 ? CoverWave80 : CoverWave40);
+            await SpawnLaserCoverRing(player, arena, 24.0, 4);
         }
         else
         {
@@ -587,9 +591,26 @@ public static class BlackKnightController
         Persist(player, arena);
     }
 
-    static async Task SpawnPillarRing(Player player, ArenaState arena, double radius, int count, bool isLaserCover)
+    // Non-shattering perimeter wall pillars at 80 % and 40 % life (placed by hand in the live client).
+    static readonly (int X, int Y)[] CoverWave80 = [(459, 515), (455, 520), (448, 526), (463, 508), (441, 530), (434, 534), (425, 537), (467, 497), (468, 488), (468, 479), (468, 470), (465, 460), (461, 450), (455, 443), (449, 437), (443, 431), (435, 427), (427, 425), (418, 424), (408, 424), (399, 427), (390, 430), (382, 436), (375, 442), (367, 451), (362, 459), (358, 468), (358, 477), (358, 485), (359, 494), (362, 503), (366, 511), (372, 520), (379, 527), (387, 532), (396, 535), (405, 537), (414, 538)];
+    static readonly (int X, int Y)[] CoverWave40 = [(458, 457), (460, 466), (462, 476), (462, 486), (460, 497), (455, 505), (450, 513), (443, 520), (434, 525), (425, 528), (417, 530), (408, 530), (399, 528), (389, 525), (382, 519), (375, 511), (371, 503), (367, 496), (366, 486), (366, 477), (366, 469), (369, 460), (375, 453), (381, 446), (389, 440), (397, 435), (406, 432), (415, 430), (424, 432), (432, 433), (440, 438), (446, 444), (452, 451)];
+
+    static async Task SpawnWallPillars(Player player, ArenaState arena, (int X, int Y)[] spots)
     {
-        string type = isLaserCover ? LaserPillarType : PillarType;
+        foreach (var (px, py) in spots)
+        {
+            if (player.Layout.Walkable is { } walk && !walk(px, py)) continue;
+            if (arena.Pillars.Any(p => !p.Destroyed && SettlersBosses.Near((p.X, p.Y), (px, py), 2))) continue;
+            uint pid = player.Instance.World.NewMonsterId();
+            double spawnAt = AreaTime(player) + 1.2;
+            float rotation = (float)Math.Atan2(py - arena.Centre.Y, px - arena.Centre.X);
+            arena.Pillars.Add(new PillarObj { Id = pid, Type = LaserPillarType, X = px, Y = py, Rotation = rotation, IsLaserCover = false, SpawnAt = spawnAt });
+            await SettlersBosses.SpawnTimedEffect(player, arena.Effects, (px, py), ArtPillarBuildup, spawnAt);
+        }
+    }
+
+    static async Task SpawnLaserCoverRing(Player player, ArenaState arena, double radius, int count)
+    {
         var rng = AreaRng(player);
         double offset = rng.NextDouble() * Math.Tau;
         for (int i = 0; i < count; i++)
@@ -598,20 +619,18 @@ public static class BlackKnightController
             int px = arena.Centre.X + (int)Math.Round(Math.Cos(angle) * radius);
             int py = arena.Centre.Y + (int)Math.Round(Math.Sin(angle) * radius);
             if (player.Layout.Walkable is { } walk && !walk(px, py)) continue;
-            // Avoid overlapping existing active pillars.
-            if (arena.Pillars.Any(p => !p.Destroyed && SettlersBosses.Near((p.X, p.Y), (px, py), 6))) continue;
-
+            // LaserPillarType has proj_circle radius 5: keep inner cover pillars cleanly separated from existing ones.
+            if (arena.Pillars.Any(p => !p.Destroyed && SettlersBosses.Near((p.X, p.Y), (px, py), 10))) continue;
             uint pid = player.Instance.World.NewMonsterId();
             double spawnAt = AreaTime(player) + 1.2;
-            var pillar = new PillarObj { Id = pid, Type = type, X = px, Y = py, Rotation = (float)angle, IsLaserCover = isLaserCover, SpawnAt = spawnAt };
-            arena.Pillars.Add(pillar);
-
+            arena.Pillars.Add(new PillarObj { Id = pid, Type = LaserPillarType, X = px, Y = py, Rotation = (float)angle, IsLaserCover = true, SpawnAt = spawnAt });
             await SettlersBosses.SpawnTimedEffect(player, arena.Effects, (px, py), ArtPillarBuildup, spawnAt);
         }
     }
 
     static async Task StepPendingPillars(Player player, ArenaState arena, double now)
     {
+        List<Player>? dirtyMembers = null;
         foreach (var pillar in arena.Pillars)
         {
             if (pillar.Destroyed || pillar.Spawned || now < pillar.SpawnAt) continue;
@@ -621,9 +640,15 @@ public static class BlackKnightController
             {
                 await SettlersBosses.CreateQuestObj(member, pillar.Id, pillar.Type, pillar.X, pillar.Y, pillar.Rotation,
                     blocked: true, states: sm, hideMinimap: true);
-                SettlersBosses.SetDiscBarrier(member, pillar.Id, pillar.X, pillar.Y, pillar.IsLaserCover ? 3 : 4, true);
+                if (SettlersBosses.SetModelBarrier(member, pillar.Id, pillar.Type, pillar.X, pillar.Y, pillar.Rotation, true, update: false))
+                {
+                    dirtyMembers ??= [];
+                    if (!dirtyMembers.Contains(member)) dirtyMembers.Add(member);
+                }
             }
         }
+        if (dirtyMembers is not null)
+            foreach (var member in dirtyMembers) member.UpdateBarrier();
     }
 
     static async Task TriggerRockfallWave(Player player, ArenaState arena, SpawnedMonster boss, Player target, double now, bool heavy)
@@ -861,7 +886,7 @@ public static class BlackKnightController
                     await SettlersBosses.SpawnTimedEffect(player, arena.Effects, (hitPillar.X, hitPillar.Y), ArtPillarExplode, now + 1.0);
                     foreach (var member in SettlersBosses.ActivePlayers(player))
                     {
-                        SettlersBosses.SetDiscBarrier(member, hitPillar.Id, hitPillar.X, hitPillar.Y, 3, false);
+                        SettlersBosses.SetModelBarrier(member, hitPillar.Id, hitPillar.Type, hitPillar.X, hitPillar.Y, hitPillar.Rotation, false);
                         await SendWorldRecord(PlayerOf(member), hitPillar.Id, InstanceEntities.BlockageUpdate(hitPillar.Id, false), null);
                         RemoveAfterDelay(member, hitPillar.Id, 0.5, $"0x02bd remove shattered Black Knight pillar 0x{hitPillar.Id:x}");
                     }
@@ -918,6 +943,7 @@ public static class BlackKnightController
         await SettlersBosses.ClearEffects(player, arena.Effects);
 
         // Retract and unblock all spawned stone pillars on both server and client TriggerableBlockage.
+        List<Player>? dirtyMembers = null;
         foreach (var pillar in arena.Pillars)
         {
             if (pillar.Destroyed) continue;
@@ -927,10 +953,16 @@ public static class BlackKnightController
             if (retract is not null) await SettlersBosses.UpdateObjStates(player, pillar.Id, pillar.Type, retract);
             foreach (var member in SettlersBosses.ActivePlayers(player))
             {
-                SettlersBosses.SetDiscBarrier(member, pillar.Id, pillar.X, pillar.Y, pillar.IsLaserCover ? 3 : 4, false);
+                if (SettlersBosses.SetModelBarrier(member, pillar.Id, pillar.Type, pillar.X, pillar.Y, pillar.Rotation, false, update: false))
+                {
+                    dirtyMembers ??= [];
+                    if (!dirtyMembers.Contains(member)) dirtyMembers.Add(member);
+                }
                 await SendWorldRecord(PlayerOf(member), pillar.Id, InstanceEntities.BlockageUpdate(pillar.Id, false), null);
             }
         }
+        if (dirtyMembers is not null)
+            foreach (var member in dirtyMembers) member.UpdateBarrier();
 
         // Despawn helper daemon cleanly.
         if (arena.DaemonId != 0)
